@@ -75,6 +75,36 @@ for (const by of ["key", "in_reply_to"])
     });
   });
 
+// Review of #10328: a card's identity carries its graph — the answer to №7 [41] of one graph does
+// not quench the repeat of №7 [41] in another graph.
+test("an answer in one graph does not drop the same-numbered card's repeat in another graph", async () => {
+  await withMux(async ({ fake, mux, session }) => {
+    const a = await session();
+    ok(await a.stand({ realm: REALM, karta: 931, name: "answered-realm" }), "stands");
+    const channel_id = channelOf(fake, "answered-realm");
+    await muxCarrying(fake, mux, [channel_id]);
+    const original = { ...ask(41), channel_id, id: "card-r-41" };
+    mux.push(original);
+    await waitFor("the card", () => a.heard("card-r-41"));
+    const answered = await a.rpc("tools/call", {
+      name: "iskron_case",
+      arguments: { action: "answer", room: "№7", key: original.line.key, text: "да", realm: REALM },
+    });
+    ok(answered, "the answer");
+    const other = {
+      ...original,
+      id: "card-r-41-other-graph",
+      room: { ...original.room, id: "r-other", realm: "@nks/drugoy" },
+      repeat: true,
+      repeat_n: 1,
+    };
+    mux.push(other);
+    await waitFor("the other graph's repeat in the turn", () =>
+      a.frames.some((f) => f.t === "rpc" && JSON.stringify(f).includes("card-r-41-other-graph")),
+    );
+  });
+});
+
 test("card envelopes are sanitized before delivery and do not become event identities", async () => {
   await withMux(async ({ fake, mux, session }) => {
     const a = await session();
