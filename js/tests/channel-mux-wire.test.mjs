@@ -43,6 +43,38 @@ test("a deliberate repeat keeps the card entry but a new frame id; a network dup
   });
 });
 
+// #10328: the session answered the card itself — the bridge saw the answer go out — so the
+// server's later repeat of that card enters no turn; a repeat of another card still does.
+for (const by of ["key", "in_reply_to"])
+  test(`a repeat of a card this session answered (by ${by}) goes to no one`, async () => {
+    await withMux(async ({ fake, mux, session }) => {
+      const a = await session();
+      ok(await a.stand({ realm: REALM, karta: 931, name: `answered-${by}` }), "stands");
+      const channel_id = channelOf(fake, `answered-${by}`);
+      await muxCarrying(fake, mux, [channel_id]);
+      const original = { ...ask(41), channel_id, id: "card-41" };
+      mux.push(original);
+      await waitFor("the card", () => a.heard("card-41"));
+      const how = by === "key" ? { key: original.line.key } : { in_reply_to: "[41]" };
+      const answered = await a.rpc("tools/call", {
+        name: "iskron_case",
+        arguments: { action: "answer", room: "№7", text: "да", realm: REALM, ...how },
+      });
+      ok(answered, "the answer");
+      mux.push({ ...original, id: "card-41-repeat", repeat: true, repeat_n: 1 });
+      const other = { ...ask(42, undefined, {}, "другой ключ"), channel_id, id: "card-42" };
+      mux.push(other);
+      mux.push({ ...other, id: "card-42-repeat", repeat: true, repeat_n: 1 });
+      await waitFor("the other card's repeat", () => a.heard("card-42-repeat"));
+      await sleep(300);
+      // Notifications into the session only — the journal line naming the dropped repeat is no turn.
+      const turn = a.frames.filter(
+        (f) => f.t === "rpc" && JSON.stringify(f).includes("card-41-repeat"),
+      );
+      assert.equal(turn.length, 0, "the answered card's repeat entered the turn");
+    });
+  });
+
 test("card envelopes are sanitized before delivery and do not become event identities", async () => {
   await withMux(async ({ fake, mux, session }) => {
     const a = await session();
