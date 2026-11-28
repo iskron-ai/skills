@@ -38,7 +38,8 @@ const COVER =
 const PUSHED = "To github.com:o/r.git\n * [new branch]      feat/x -> feat/x";
 const AGAIN = "To github.com:o/r.git\n   a1b2c3d..e4f5a6b  feat/x -> feat/x";
 const PUSH_WORD = /пуш — не отгрузка\. Исполни/;
-const AGAIN_WORD = /повторный пуш — не отгрузка: по дельте — самопроверка и ревью по AGENTS\.md\./;
+const AGAIN_WORD =
+  /повторный пуш — не отгрузка: самопроверка дельты по AGENTS\.md; ревью — раз на готовую пачку\./;
 const MERGE_WORD = /мерж: .*контур #12/;
 
 /** A repository with the cover (null — none), the process standing in it; git — a real one on

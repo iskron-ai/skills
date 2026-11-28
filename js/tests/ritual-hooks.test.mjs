@@ -992,7 +992,7 @@ test("a repeated push into an open PR wakes with one line, the first push with t
   assert.doesNotMatch(full, /повторный пуш/);
   assert.match(
     line,
-    /^\[iskron\] повторный пуш — не отгрузка: по дельте — самопроверка \(«Самопроверка этапа»\) и ревью\.$/,
+    /^\[iskron\] повторный пуш — не отгрузка: самопроверка дельты \(«Самопроверка этапа»\); ревью — раз на готовую пачку\.$/,
   );
   assert.doesNotMatch(line, /Исполни самопроверку/);
 });

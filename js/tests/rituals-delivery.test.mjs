@@ -313,12 +313,12 @@ test("a repeated push gets one line, the first push the full word", async () => 
     [
       HEADED,
       /^\[iskron\] пуш — не отгрузка\. Исполни самопроверку и правила ревью\/PR по AGENTS\.md, «Самопроверка этапа»\.$/,
-      /^\[iskron\] повторный пуш — не отгрузка: по дельте — самопроверка \(«Самопроверка этапа»\) и ревью\.$/,
+      /^\[iskron\] повторный пуш — не отгрузка: самопроверка дельты \(«Самопроверка этапа»\); ревью — раз на готовую пачку\.$/,
     ],
     [
       EN_HEADED,
       /^\[iskron\] a push ships nothing: .*, «Self-check of the stage» and the review section\)\. Shipping is the merge\.$/,
-      /^\[iskron\] a repeated push ships nothing new: over the delta — self-check \(«Self-check of the stage»\) and review\.$/,
+      /^\[iskron\] a repeated push ships nothing new: self-check the delta \(«Self-check of the stage»\); review — once per ready batch\.$/,
     ],
   ];
   // The delivery's lines of what a carrier said after the call: OpenCode appends them to the
