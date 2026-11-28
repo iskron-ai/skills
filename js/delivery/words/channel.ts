@@ -10,6 +10,8 @@ export interface ChannelWords {
   /** silent — секунд молчания, ping — интервал пинга в секундах. */
   hung: (silent: number, ping: number) => string;
   rollout: () => string;
+  /** holder — the daemon session already holding this seat's channel (#310). */
+  twice: (holder: string) => string;
 }
 
 export const CHANNEL: Readonly<Record<Lang, ChannelWords>> = {
@@ -22,6 +24,8 @@ export const CHANNEL: Readonly<Record<Lang, ChannelWords>> = {
     hung: (silent, ping) =>
       `соединение молчит ${silent} с при пинге раз в ${ping} с — подвисло без закрытия; переоткрываю тем же адресом. Кадры, пришедшие за время молчания, могли пропасть — сверь дела: ${FRAME_TEXT.ru.myCases()}; прямое слово — попроси переслать`,
     rollout: () => "служба не отвечает — идёт раскатка, держу тот же токен",
+    twice: (holder) =>
+      `канал этого места уже держит сессия ${holder} этого демона — вторая подписка не послана, кадры остаются у неё; это место у этой сессии отнято (4000)`,
   },
   en: {
     deadTokenAdvice: (code) =>
@@ -32,5 +36,7 @@ export const CHANNEL: Readonly<Record<Lang, ChannelWords>> = {
     hung: (silent, ping) =>
       `the connection has been silent for ${silent} s with a ping every ${ping} s — hung without closing; reopening at the same address. Frames that arrived during the silence may be lost — check the cases: ${FRAME_TEXT.en.myCases()}; a direct word — ask for it again`,
     rollout: () => "the service is not answering — a rollout is under way, keeping the same token",
+    twice: (holder) =>
+      `this seat's channel is already held by session ${holder} of this daemon — the second subscription was not sent, the frames stay with that session; this session has lost the seat (4000)`,
   },
 };
