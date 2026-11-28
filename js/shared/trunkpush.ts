@@ -60,6 +60,16 @@ export const namesTrunk = (runs: string[]): boolean =>
 export const refFlags = (output: string): string[] =>
   [...output.matchAll(REF_LINE)].map((m) => m[1] ?? "");
 
+/** A line that looks like a ref line — a flag, a blank, then `from -> to`, a `[…]` summary or a hash range. */
+const REF_LIKE = /^ ?[ *+\-!=][\t ](?=.* -> |\s*\[|\s*[0-9a-f]{4,}\.\.)/;
+
+/**
+ * Lines of the report that look like ref lines but REF_LINE did not take — cut short, set off by
+ * a tab: what they name is unknown, so no outcome is drawn from the readable ones alone (#11443).
+ */
+export const unreadRefLines = (output: string): number =>
+  output.split("\n").filter((l) => REF_LIKE.test(l) && !new RegExp(REF_LINE.source).test(l)).length;
+
 /**
  * Whether a push (its argument runs, what it printed) went to the trunk; null — not knowable. A
  * quiet push prints no report, and the session's folder need not be where it ran: with no refspec
