@@ -90,6 +90,23 @@ test("iskron_stand: rows with the arrow count and marks — the fragment is the 
   assert.equal(lines.at(-1), W.foot(false, 100));
 });
 
+// A row with no arrow count: the tail begins with the description's dash itself — the fragment is
+// all after it, a dash inside the description included (review of #916–#918).
+test("iskron_stand: a row without the arrow count keeps its description whole", async (t) => {
+  const { text } = await stood(t, {
+    rules: [
+      {
+        row: "  📌 Правило без счёта (#34, phenomenon, Pt/Va/Ad, v1) — Не удаляй данные — без согласия…",
+      },
+      { row: "  📌 Правило с одним тире (#35, phenomenon, Pt/Va/Ad, v1) — Спрашивай до правки…" },
+    ],
+  });
+  assert.deepEqual(sliceIn(text).split("\n").slice(1, -1), [
+    "  📌 Правило без счёта (#34) — Не удаляй данные — без согласия…",
+    "  📌 Правило с одним тире (#35) — Спрашивай до правки…",
+  ]);
+});
+
 // A released rule (the volitive mode of the row's head) is not a rule, whatever wording carries
 // its mark: the mode says it, not the prose — a row in another wording is skipped the same.
 test("iskron_stand: a released rule is skipped by its mode, in any wording of the mark", async (t) => {
