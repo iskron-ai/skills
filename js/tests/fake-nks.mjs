@@ -296,6 +296,7 @@ export async function startFakeNks(opts = {}) {
     seatModels: new Map(),
     seatPatches: [], // { id, body, auth, realm } — PATCH места, как дошли
     seatPatchRefuse: 0, // код отказа следующих PATCH места; 0 — принимает
+    seatPatchDelays: [], // мс задержки следующих PATCH места по порядку прихода — до применения и ответа
     resolverRefs: false, // /control {resolverRefs:true}: прямой вызов api с «rN» — 404, как после выпуска
     apiShortRefused: [], // { method, path, realm } — прямые вызовы, отвергнутые за «rN»
     // Графы учётки: iskron_realm list печатает оба имени — rN и @owner/slug.
@@ -689,6 +690,8 @@ export async function startFakeNks(opts = {}) {
       );
       if (!inRealm) return json(res, 404, { error: "no such standing" });
       if (st.seatPatchRefuse) return json(res, st.seatPatchRefuse, { error: "refused" });
+      const delay = st.seatPatchDelays.shift();
+      if (delay) await new Promise((r) => setTimeout(r, delay));
       if (b.model === null) st.seatModels.delete(id);
       else if (typeof b.model === "string") st.seatModels.set(id, b.model);
       return json(res, 200, { standing_id: id, model: st.seatModels.get(id) ?? null });
