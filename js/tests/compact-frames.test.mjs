@@ -171,12 +171,19 @@ test("a clipped stale batch has one mine hint, with shown cursors but no repeate
 test("queued legacy count-only frames remain quiet, including the old stale head", () => {
   for (const lang of ["ru", "en"]) {
     const T = FRAME_TEXT[lang];
-    const old =
+    // The line as earlier bridges printed it: room and since bare numbers (before #335).
+    const call = 'iskron_case(realm="nks-dev", action="history", room=7, since=0)';
+    const old = T.count("№7 «Стенд»", 1, 0) + T.noneYours() + T.inFull(call) + ".";
+    assert(quiet(old), old);
+    assert(quiet(`${STALE[lang].head(1, 1, true)}\n${old}`), old);
+    // The line as this bridge prints it: room and since quoted (#335).
+    const now =
       T.count("№7 «Стенд»", 1, 0) +
       T.noneYours() +
       T.inFull(T.caseHistory('realm="nks-dev", action="history", room="7"', 0)) +
       ".";
-    assert(quiet(old), old);
-    assert(quiet(`${STALE[lang].head(1, 1, true)}\n${old}`), old);
+    assert(now.includes('room="7", since="0"'), now);
+    assert(quiet(now), now);
+    assert(quiet(`${STALE[lang].head(1, 1, true)}\n${now}`), now);
   }
 });
