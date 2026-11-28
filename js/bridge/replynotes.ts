@@ -15,7 +15,7 @@ export async function noteReply(msg: JsonRpcMessage, reply: JsonRpcMessage): Pro
   const a = msg.params?.arguments;
   // The harness's own seat call: what the server took for the seat's model (#334).
   if (msg.params?.name === tool("channel") && a && SEAT_CALLS.has(String(a.action)))
-    if (!reply.error && !reply.result?.isError) seatCallModel(a);
+    if (!reply.error && !reply.result?.isError) seatCallModel(a, reply);
   // A graph named by another alias than the seat's (r5 for @owner/slug) is resolved first,
   // or the write would miss the seat it went through (#8592).
   const realm = msg.params?.arguments?.realm;

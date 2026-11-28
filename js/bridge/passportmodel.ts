@@ -10,12 +10,15 @@
 import { apiBase } from "../shared/channel.ts";
 import { namedFetch } from "../shared/http.ts";
 import { scoped } from "../shared/scope.ts";
-import { standingIdIn } from "./hold.ts";
+import { heldPlaces, standingIdIn } from "./hold.ts";
 import { H } from "./holdstate.ts";
 import { headers, TIMEOUT_MS } from "./orderack.ts";
 import { rememberModel, seatModelOf } from "./placefields.ts";
-import { apiRealm } from "./realms.ts";
+import { apiRealm, sameRealm } from "./realms.ts";
+import { rememberedPlace, standingIdOf } from "./standing.ts";
 import { log } from "./streams.ts";
+import { state } from "./transport.ts";
+import type { JsonRpcMessage } from "./types.ts";
 
 interface Seat {
   want: string;
@@ -80,12 +83,37 @@ export async function followSeatModel(model: unknown, realm: string): Promise<vo
 /** The seat calls that name the model. */
 export const SEAT_CALLS = new Set(["register", "connect", "mint"]);
 
+/**
+ * The held seat an accepted seat call was for: by the standing id its answer names, else by graph,
+ * role and name as the binding stores them (rememberedPlace). A seat this bridge does not hold —
+ * null: standingIdIn alone would give the main seat's id for an unknown graph.
+ */
+function heldSeatOf(
+  args: Record<string, unknown>,
+  reply: JsonRpcMessage,
+): { id: string; realm: string } | null {
+  const held = heldPlaces()
+    .map((p) => ({ id: standingIdIn(p.realm), realm: p.realm }))
+    .filter((h): h is { id: string; realm: string } => !!h.id);
+  const named = standingIdOf(reply);
+  if (named) return held.find((h) => h.id === named) ?? null;
+  const want = rememberedPlace(args.realm, args.karta, args.name);
+  const seat = [state.standing, ...state.places].find(
+    (p) =>
+      !!p &&
+      sameRealm(p.realm, want.realm) &&
+      String(p.karta) === want.karta &&
+      (p.name ?? "") === (want.name ?? ""),
+  );
+  return (seat && held.find((h) => h.realm === seat.realm)) ?? null;
+}
+
 /** A seat call (register/connect/mint) the server accepted with `model`: confirmed, or owed a PATCH. */
-export function seatCallModel(args: Record<string, unknown>): void {
-  const realm = String(args.realm ?? "");
-  const id = realm ? standingIdIn(realm) : null;
+export function seatCallModel(args: Record<string, unknown>, reply: JsonRpcMessage): void {
   const sent = seatModelOf(args.model);
-  if (!id || !sent) return;
+  const seat = sent ? heldSeatOf(args, reply) : null;
+  if (!seat) return;
+  const { id, realm } = seat;
   const s = seatOf(id);
   s.confirmed = sent;
   if (!s.want || sent === s.want) return;
