@@ -13,6 +13,7 @@ import { harnessName } from "./client.ts";
 import { observeContext, observeSkill } from "./context-gate.ts";
 import { isParked } from "./hold.ts";
 import { onDispatcher, tickFor } from "./muxhold.ts";
+import { followSeatModel } from "./passportmodel.ts";
 import { rememberUsage } from "./placefields.ts";
 import { registerMove } from "./ratelimit.ts";
 import { skillsNeedRegister } from "./skillwatch.ts";
@@ -97,6 +98,7 @@ export async function runUsage(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
   }
   U.latest = u;
   rememberUsage(u);
+  if (s && u.model) void followSeatModel(u.model, s.realm).catch(() => {}); // #334
   const tact = !!s && byTact(u);
   // register stays for a changed skill set; the numbers it no longer carries under the dispatcher.
   const due = gap && ((!tact && moved(U.published, u)) || (!!s && skillsNeedRegister(s)));

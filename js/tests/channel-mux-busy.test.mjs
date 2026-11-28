@@ -93,6 +93,32 @@ test("usage goes in the tact, no register replay for it; the last numbers before
   );
 });
 
+// #334: the seat's model follows the harness's usage tick — a changed one is patched onto the seat
+// (not a register replay), once; the same model again patches nothing.
+test("the seat's model follows the usage tick: a changed model is patched onto the seat, once", async () => {
+  await withMux(
+    async ({ fake, mux, session }) => {
+      const a = await session();
+      ok(await a.stand({ realm: REALM, karta: 931, name: "model-a", model: "opus-5" }), "stands");
+      const chan = channelOf(fake, "model-a");
+      await muxCarrying(fake, mux, [chan]);
+      const id = seatIdOf(fake, "model-a");
+      const registers = fake.state.counts.register_standing;
+      await a.rpc("iskron/usage", { tokens: 1000, model: "anthropic/glm-5.3" });
+      await waitFor("the seat's model", () => fake.state.seatModels.get(id) === "glm-5.3");
+      await a.rpc("iskron/usage", { tokens: 2000, model: "anthropic/glm-5.3" });
+      await sleep(300);
+      const patches = fake.state.seatPatches.filter((p) => p.id === id);
+      assert.deepEqual(
+        patches.map((p) => p.body),
+        [{ model: "glm-5.3" }],
+      );
+      assert.equal(fake.state.counts.register_standing, registers, "no register for it");
+    },
+    { daemonEnv: { ISKRON_USAGE_GAP_MS: "1" } },
+  );
+});
+
 test("a seat id unknown on a channel of one seat: the tact line goes without standing_id and lands; standing_required is a journal line", async () => {
   await withMux(
     async ({ fake, mux, session, journal }) => {
