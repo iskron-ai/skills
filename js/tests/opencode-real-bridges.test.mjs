@@ -166,6 +166,56 @@ test("real bridges: a child standing as a satellite carries its own session's mo
   }
 });
 
+// #11439 review: OpenCode with the real bridge — a seat beside in a second graph is heard by the
+// plugin itself: the stand answer names no watchdog line to follow, and its frame reaches the session.
+test("real bridges: a seat beside in a second graph — the plugin hears it itself, its frame is prompted", async () => {
+  const fake = await startFakeNks({ pat: "nks_pat_plugin" });
+  await fake.control({ richTools: true });
+  const dir = mkdtempSync(join(tmpdir(), "iskron-beside-oc-"));
+  const rec = await plugin(
+    {
+      ISKRON_BRIDGE_PATH: REAL_BRIDGE,
+      ISKRON_BRIDGE_URL: fake.mcpUrl,
+      ISKRON_BRIDGE_TOKEN: "nks_pat_plugin",
+      ISKRON_BRIDGE_NO_BROWSER: "1",
+    },
+    { location: { directory: dir }, sessions: [{ id: "root", location: { directory: dir } }] },
+  );
+  try {
+    await until(() => rec.tools().has("iskron_channel"), "the server's tools", 15000);
+    await rec.call("iskron_stand", { realm: "@nks/nks-dev", karta: 931, name: "proba" }, "root");
+    const b = await rec.call(
+      "iskron_stand",
+      { realm: "@nks/drugoy", karta: 48, name: "proba-b" },
+      "root",
+    );
+    assert.match(b.content, /встаёт рядом на канале/, b.content);
+    assert.doesNotMatch(b.content, /по строке «Слушать» выше/, `no such line here:\n${b.content}`);
+    assert.match(b.content, /плагин OpenCode принимает сам/, b.content);
+    const id = [...fake.state.channels.values()]
+      .map((c) => c.places.get("@nks/drugoy"))
+      .find(Boolean)?.standing_id;
+    const frame = {
+      type: "message",
+      id: "beside-oc-1",
+      to_standing_id: id,
+      to_standing: "@tester:proba-b",
+      realm: "@nks/drugoy",
+      karta_seq: 48,
+      body: "слово месту рядом",
+    };
+    await fake.control({ ws_send: JSON.stringify(frame) });
+    await until(
+      () => rec.prompts.some((p) => String(p.text ?? "").includes("слово месту рядом")),
+      "the beside seat's frame prompted into the session",
+      8000,
+    );
+  } finally {
+    await rec.stop();
+    await fake.stop();
+  }
+});
+
 // №664: one satellite name in two graphs is two seats (#5838). The child's bridge revoked its seat
 // in A and was refused in B: the launcher's revoke for B goes and its refusal is loud; for A it
 // is not sent again. A name-only match let A's success hide B's refusal — «место снято», B hung.

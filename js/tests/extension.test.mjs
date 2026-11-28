@@ -1426,6 +1426,54 @@ async function asideMessages(name, frames, n) {
   }
 }
 
+// #11439 review: pi with the real bridge — a seat beside in a second graph is heard by the
+// extension itself: the stand answer names no watchdog line to follow, and its frame enters a turn.
+test("real bridge pi: a seat beside in a second graph — the extension hears it itself, its frame arrives", async () => {
+  const fake = await startFakeNks({ pat: "nks_pat_beside" });
+  await fake.control({ richTools: true });
+  const auth = mkdtempSync(join(SANDBOX, "beside-"));
+  const rec = await session({
+    ISKRON_BRIDGE_PATH: BUILT_BRIDGE,
+    ISKRON_BRIDGE_URL: fake.mcpUrl,
+    ISKRON_BRIDGE_TOKEN: "nks_pat_beside",
+    ISKRON_BRIDGE_AUTH_DIR: auth,
+    ISKRON_BRIDGE_NO_BROWSER: "1",
+    ISKRON_BRIDGE_DAEMON: "0",
+  });
+  try {
+    const stand = (args) =>
+      rec.tools.get("iskron_stand").execute("id", args, undefined, () => {}, rec.ctx);
+    await stand({ realm: "@nks/nks-dev", karta: 931, name: "proba" });
+    const b = await stand({ realm: "@nks/drugoy", karta: 48, name: "proba-b" });
+    const text = b.content.map((c) => c.text ?? "").join("\n");
+    assert.match(text, /встаёт рядом на канале/, text);
+    assert.doesNotMatch(text, /по строке «Слушать» выше/, `no such line for pi:\n${text}`);
+    assert.match(text, /расширение pi принимает само/, text);
+    const id = [...fake.state.channels.values()]
+      .map((c) => c.places.get("@nks/drugoy"))
+      .find(Boolean)?.standing_id;
+    const frame = {
+      type: "message",
+      id: "beside-pi-1",
+      to_standing_id: id,
+      to_standing: "@tester:proba-b",
+      realm: "@nks/drugoy",
+      karta_seq: 48,
+      body: "слово месту рядом",
+    };
+    await fake.control({ ws_send: JSON.stringify(frame) });
+    for (let i = 0; i < 40 && !JSON.stringify(rec.messages).includes("слово месту рядом"); i++)
+      await new Promise((r) => setTimeout(r, 100));
+    assert.ok(
+      JSON.stringify(rec.messages).includes("слово месту рядом"),
+      "the beside seat's frame entered pi",
+    );
+  } finally {
+    await rec.stop();
+    await fake.stop();
+  }
+});
+
 // Contract #7334 → #7333: a role's graph inbox must not cut the current turn.
 for (const mode of ["deliver", "stop", "write-error", "restart"]) {
   test(`notified receipt: real bridge pi actual context message ${mode}`, () =>
