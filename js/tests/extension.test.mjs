@@ -1410,7 +1410,7 @@ const CASE7 = "№7 «Стенд»";
 /** Строка счёта дела проб без адресованных месту (#6574). */
 const countOf = (n, since) =>
   `${CASE7}: записей ${n}, тебе 0; ` +
-  `целиком — iskron_case(realm="nks-dev", action="history", room=7, since=${since}).`;
+  `целиком — iskron_case(realm="nks-dev", action="history", room="7", since="${since}").`;
 
 async function asideMessages(name, frames, n) {
   const { events, env } = eventsEnv(name);

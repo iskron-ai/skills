@@ -42,7 +42,7 @@ function compact(lang: (typeof LANGS)[number]): string {
   const history = esc(flat(T.inFull(T.caseHistory(ARGS, N))))
     .replace(ARGS, "[^()]*")
     .replace(NUM, String.raw`-?\d+`);
-  const template = esc(flat(T.inFull(T.caseHistory('realm=R, action="history", room=N', "S"))));
+  const template = esc(flat(T.inFull(T.caseHistory('realm=R, action="history", room="N"', "S"))));
   const fallback = esc(flat(T.inFull("")));
   const cursor = String.raw`·realm="(?:[^"\\]|\\.)*",since=\d+`;
   const line = `${count}(?:${gone})?`;

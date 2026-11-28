@@ -146,7 +146,8 @@ export const FRAME_TEXT: Readonly<Record<Lang, FrameTextWords>> = {
     askAnswered: (n, by) => `; вопрос [${n}] к тебе закрыт: ответил ${by}`,
     askMoved: (n, to) => `; вопрос [${n}] к тебе переадресован ${to}`,
     inFull: (cases) => `целиком — ${cases || FRAME_TEXT.ru.myCases()}`,
-    caseHistory: (args, since) => `${tool("case")}(${args}, since=${since})`,
+    // since a string, as the tool's schema takes it (#335): the printed call runs as printed.
+    caseHistory: (args, since) => `${tool("case")}(${args}, since="${since}")`,
     lifeCheckReply: () =>
       `Ответь действием: обнови занятость — ${tool("stand")}(realm, status=<чем занят>) — или скажи в деле.`,
     lifeCheckSeat: (name) => `Предупреждено место: ${name || "место не названо платформой"}.`,
@@ -178,7 +179,7 @@ export const FRAME_TEXT: Readonly<Record<Lang, FrameTextWords>> = {
     askAnswered: (n, by) => `; your question [${n}] is closed: answered by ${by}`,
     askMoved: (n, to) => `; your question [${n}] is re-asked of ${to}`,
     inFull: (cases) => `in full — ${cases || FRAME_TEXT.en.myCases()}`,
-    caseHistory: (args, since) => `${tool("case")}(${args}, since=${since})`,
+    caseHistory: (args, since) => `${tool("case")}(${args}, since="${since}")`,
     lifeCheckReply: () =>
       `Answer with an action: update your status — ${tool("stand")}(realm, status=<what you are doing>) — or say a word in the case.`,
     lifeCheckSeat: (name) => `Seat warned: ${name || "the platform did not name the seat"}.`,

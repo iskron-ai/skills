@@ -415,7 +415,7 @@ function cursorOf(frames: Frame[]): { realm: string; room: string; since: number
   if (entries.some((e) => !e || !Number.isSafeInteger(Number(e)) || Number(e) < 1)) return null;
   return {
     realm: c.realm,
-    room: JSON.stringify(room.seq ?? room.id),
+    room: JSON.stringify(String(room.seq ?? room.id)), // a string, as the tool takes it (#335)
     since: Math.min(...entries.map(Number)) - 1,
   };
 }
@@ -425,7 +425,7 @@ export function batchPointer(frames: Frame[]): string {
   const c = cursors[0];
   if (!c || cursors.some((cursor) => !cursor)) return T().inFull("");
   if (cursors.length > 1)
-    return T().inFull(T().caseHistory('realm=R, action="history", room=N', "S"));
+    return T().inFull(T().caseHistory('realm=R, action="history", room="N"', "S"));
   return T().inFull(
     T().caseHistory(`realm=${JSON.stringify(c.realm)}, action="history", room=${c.room}`, c.since),
   );

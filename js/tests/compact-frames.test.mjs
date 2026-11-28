@@ -174,7 +174,7 @@ test("queued legacy count-only frames remain quiet, including the old stale head
     const old =
       T.count("№7 «Стенд»", 1, 0) +
       T.noneYours() +
-      T.inFull(T.caseHistory('realm="nks-dev", action="history", room=7', 0)) +
+      T.inFull(T.caseHistory('realm="nks-dev", action="history", room="7"', 0)) +
       ".";
     assert(quiet(old), old);
     assert(quiet(`${STALE[lang].head(1, 1, true)}\n${old}`), old);
