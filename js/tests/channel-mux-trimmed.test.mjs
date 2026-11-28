@@ -27,3 +27,34 @@ test("status_trimmed of a tact line goes to the daemon's journal, not into the s
     await waitFor("the journal line", () => /status_trimmed/.test(journal()));
   });
 });
+
+// #289 (per #163): the agent hears the limit and the cut tail on the dispatcher path too — in the
+// reply to its own call; the server's later word of trimming rides the next tool reply.
+test("a busy line over the limit through the dispatcher: the reply names the limit and the cut tail; the server's word follows in the next reply", async () => {
+  await withMux(async ({ fake, mux, session }) => {
+    const a = await session();
+    const r = await a.stand({ realm: REALM, karta: 931, name: "trim-b" });
+    assert.ok(r.result && !r.result.isError, textOf(r));
+    const chan = channelOf(fake, "trim-b");
+    await muxCarrying(fake, mux, [chan]);
+    const said = await a.stand({ realm: REALM, status: LONG });
+    const text = textOf(said);
+    assert.ok(!said.result?.isError, text);
+    assert.match(text, /64 знак/, `the reply names the limit:\n${text}`);
+    assert.match(text, /срезано: «[^»]*обрезал»/, `the reply names the cut tail:\n${text}`);
+    await waitFor("the server's status_trimmed", () =>
+      mux.trimmed.some((t) => t.channel_id === chan),
+    );
+    await sleep(300);
+    const next = textOf(
+      await a.rpc("tools/call", { name: "iskron_look", arguments: { realm: REALM, node_id: "1" } }),
+    );
+    const server = mux.trimmed.find((t) => t.channel_id === chan).doing;
+    assert.ok(next.includes(server), `the next reply carries the server's line:\n${next}`);
+    assert.match(next, /обрезано до 64/, `and the server's limit word:\n${next}`);
+    const after = textOf(
+      await a.rpc("tools/call", { name: "iskron_look", arguments: { realm: REALM, node_id: "1" } }),
+    );
+    assert.ok(!after.includes(server), "the server's word rides one reply, once");
+  });
+});

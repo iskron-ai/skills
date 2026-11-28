@@ -3294,6 +3294,51 @@ test("r5 and the slug of the SAME graph are one graph: another name there is ref
   assert.equal(fake.state.counts.connect, 1);
 });
 
+// #11439 follow-up: the second graph's «Слушать» line names its key — and that key's watchdog is
+// the one that hears its frames, the id-less frame (graph and address only) too; A's hears none.
+for (const [how, env] of [
+  ["the full bridge", {}],
+  [
+    "through the machine's daemon",
+    {
+      ISKRON_BRIDGE_DAEMON: "1",
+      ISKRON_BRIDGE_DAEMON_WAIT_MS: "10000",
+      ISKRON_BRIDGE_DAEMON_IDLE_MS: "300",
+    },
+  ],
+])
+  test(`two graphs (${how}): the listener the second place's answer names is the one its frames reach, also without to_standing_id`, async (t) => {
+    const { fake, b, keyA, keyB, watch } = await twoGraphs(
+      t,
+      { realm: NKS, karta: 931, name: "proba" },
+      { realm: DRUGOY, karta: 48, name: "proba-b" },
+      INIT,
+      async () => {},
+      env,
+    );
+    assert.match(
+      textOf(b),
+      new RegExp(`Слушать: .*watchdog ${keyB.replace(/\./g, "\\.")}`),
+      textOf(b),
+    );
+    const wa = watch(keyA);
+    const wb = watch(keyB);
+    await waitUntil(() => wa.out.includes("слушаю стояние"), "watchdog A to attach");
+    await waitUntil(() => wb.out.includes("слушаю стояние"), "watchdog B to attach");
+    const frame = liveFrame("b-9", DRUGOY, "proba-b", 48, "", "слово второму графу");
+    delete frame.to_standing_id;
+    await fake.control({ ws_send: JSON.stringify(frame) });
+    await waitUntil(
+      () => wb.out.includes("слово второму графу"),
+      "B's frame at the named listener",
+    );
+    await pause(300);
+    assert.ok(
+      !wa.out.includes("слово второму графу"),
+      `B's frame went to A's listener:\n${wa.out}`,
+    );
+  });
+
 test("two graphs: within each graph the one-place rule still holds (#5154)", async (t) => {
   const { fake, stand, keyA, keyB } = await twoGraphs(
     t,
@@ -5374,6 +5419,8 @@ test("a busy line the server trims: every status move names the accepted line an
       text.includes(`: ${fake.state.status}; строка обрезана сервером: переназови: обрезано до 64`),
       `${what}: ${text}`,
     );
+    // #289: the limit in characters and the cut tail, on the POST path too.
+    assert.match(text, /предел — 64 знаков.*; срезано: «[^»]+знаков»/, `${what}: ${text}`);
     assert.ok(
       !text.includes(long),
       `${what}: the sent line is named, not the accepted one:\n${text}`,

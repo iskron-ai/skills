@@ -6,10 +6,18 @@ export const CONTEXT_DOOR = "iskron";
 export const CONTEXT_GATE: Readonly<
   Record<
     Lang,
-    { refused: string; confirmed: string; field: string; storage: (why: string) => string }
+    {
+      refused: string;
+      confirmed: string;
+      field: string;
+      storage: (why: string) => string;
+      alias: (given: string, canon: string) => string;
+    }
   >
 > = {
   ru: {
+    alias: (given, canon) =>
+      `Подтверждение не принято: адрес «${given}» мост не связал с графом своего места (${canon}) без чтения списка графов, а ограда списка не читает. Запись не отправлена. Повтори полным адресом: iskron_stand(realm="${canon}", context_restored=true).`,
     storage: (why) =>
       `Ограда контекста не сохранена или не прочитана: ${why}. Запись не отправлена; чтение доступно. Ошибка хранения не подтверждает готовность.`,
     refused:
@@ -20,6 +28,8 @@ export const CONTEXT_GATE: Readonly<
       "Явно подтвердить перечитывание двери (скилла iskron) после обвала контекста. Только своё уже удерживаемое место; локально, без register и нового стояния.",
   },
   en: {
+    alias: (given, canon) =>
+      `Confirmation not accepted: the bridge did not link the address "${given}" to its seat's graph (${canon}) without reading the graph list, and the gate reads no list. The write was not sent. Repeat with the full address: iskron_stand(realm="${canon}", context_restored=true).`,
     storage: (why) =>
       `Context recovery metadata could not be saved or read: ${why}. The write was not sent; reads remain available. Storage failure does not confirm readiness.`,
     refused:

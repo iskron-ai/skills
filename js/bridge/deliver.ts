@@ -61,6 +61,7 @@ import { isStandCall } from "./stand.ts";
 import { resumeByOrigin, standForHarness } from "./standdelivery.ts";
 import { ensureStanding, isUnattributed, noteStanding, replyText } from "./standing.ts";
 import { localStatus } from "./status.ts";
+import { withHeard } from "./statusheard.ts";
 import { loadServerCache, saveServerCache, sleep } from "./store.ts";
 import { emit, log } from "./streams.ts";
 import { localSuspend } from "./suspend.ts";
@@ -119,7 +120,7 @@ function ownClient(): boolean {
 
 /** The delivery-behind notice, once per session, into the first tool reply with a body. */
 function withNotice(reply: JsonRpcMessage): JsonRpcMessage {
-  const content = reply?.result?.content;
+  const content = withHeard(reply)?.result?.content; // the server's late busy-line word (#289)
   if (!Array.isArray(content)) return reply;
   const notice = takeNotice();
   if (notice && !content.some((c) => NOTICE_MARK.test(c?.text ?? ""))) {
@@ -145,7 +146,7 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
   if (refuseLaunch(msg)) return;
   const local = LOCAL.reduce((got, f) => got ?? f(msg), contextCall(msg));
   if (local) {
-    emit(await local);
+    emit(withHeard(await local));
     return;
   }
   const isInit = msg?.method === "initialize";

@@ -31,6 +31,13 @@ export function unheardListenBlock(realm?: string): string | null {
   return words(LISTEN).unheard(listenLine(key));
 }
 
+/** The harness hears every seat of the channel itself (pi's extension, the OpenCode plugin); null — it needs a watchdog. */
+export function selfHeard(): "pi" | "opencode" | null {
+  const client = clientName();
+  if (!NOTIFIED_CLIENTS.has(client)) return null;
+  return client === PI_CLIENT ? "pi" : "opencode";
+}
+
 /** The own harness's single listen line for seat `key`. */
 function listenLine(key: string): string {
   const W = words(LISTEN);

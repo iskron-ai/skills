@@ -59,11 +59,21 @@ function clockNotice(
         : "line due";
   const ref = `${ru ? "дело" : "case"} №${f.room ?? unknown} (id: ${f.roomId ?? unknown}, ${ru ? "граф" : "realm"}: ${f.realm ?? unknown}) [${f.entry ?? unknown}], ${ru ? "ключ" : "key"}: ${f.key ?? unknown}`;
   const who = `${kind === "card_unanswered" ? (ru ? "адресат" : "recipient") : ru ? "держатель" : "holder"}: ${f.standing ?? unknown} (id: ${f.standingId ?? unknown}, ${ru ? "роль" : "role"}: ${f.karta ?? unknown})`;
+  // A card's listening facts are printed only as they arrived (#252): an absent one is no «no».
   const facts =
     kind === "card_unanswered"
-      ? `${ru ? "слушает" : "listening"}: ${flag(f.listening)}; ${ru ? "последний ход" : "last action"}: ${f.lastAct ?? unknown}; ${ru ? "роль позвана" : "role called"}: ${flag(f.roleCalled)}`
-      : `${ru ? "срок" : "due"}: ${f.due ?? unknown}; ${ru ? "передано постановщику" : "escalated"}: ${flag(f.escalated)}`;
-  return `${head}: ${ref}; ${who}; ${facts}`;
+      ? [
+          f.listening === null ? "" : `${ru ? "слушает" : "listening"}: ${flag(f.listening)}`,
+          f.lastAct === null ? "" : `${ru ? "последний ход" : "last action"}: ${f.lastAct}`,
+          f.roleCalled === null
+            ? ""
+            : `${ru ? "роль позвана" : "role called"}: ${flag(f.roleCalled)}`,
+        ]
+      : [
+          `${ru ? "срок" : "due"}: ${f.due ?? unknown}`,
+          `${ru ? "передано постановщику" : "escalated"}: ${flag(f.escalated)}`,
+        ];
+  return [`${head}: ${ref}`, who, ...facts.filter(Boolean)].join("; ");
 }
 
 export interface FrameTextWords {
@@ -136,7 +146,8 @@ export const FRAME_TEXT: Readonly<Record<Lang, FrameTextWords>> = {
     askAnswered: (n, by) => `; вопрос [${n}] к тебе закрыт: ответил ${by}`,
     askMoved: (n, to) => `; вопрос [${n}] к тебе переадресован ${to}`,
     inFull: (cases) => `целиком — ${cases || FRAME_TEXT.ru.myCases()}`,
-    caseHistory: (args, since) => `${tool("case")}(${args}, since=${since})`,
+    // since a string, as the tool's schema takes it (#335): the printed call runs as printed.
+    caseHistory: (args, since) => `${tool("case")}(${args}, since="${since}")`,
     lifeCheckReply: () =>
       `Ответь действием: обнови занятость — ${tool("stand")}(realm, status=<чем занят>) — или скажи в деле.`,
     lifeCheckSeat: (name) => `Предупреждено место: ${name || "место не названо платформой"}.`,
@@ -168,7 +179,7 @@ export const FRAME_TEXT: Readonly<Record<Lang, FrameTextWords>> = {
     askAnswered: (n, by) => `; your question [${n}] is closed: answered by ${by}`,
     askMoved: (n, to) => `; your question [${n}] is re-asked of ${to}`,
     inFull: (cases) => `in full — ${cases || FRAME_TEXT.en.myCases()}`,
-    caseHistory: (args, since) => `${tool("case")}(${args}, since=${since})`,
+    caseHistory: (args, since) => `${tool("case")}(${args}, since="${since}")`,
     lifeCheckReply: () =>
       `Answer with an action: update your status — ${tool("stand")}(realm, status=<what you are doing>) — or say a word in the case.`,
     lifeCheckSeat: (name) => `Seat warned: ${name || "the platform did not name the seat"}.`,

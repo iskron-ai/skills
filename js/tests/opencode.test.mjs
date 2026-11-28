@@ -9382,7 +9382,7 @@ test("a dead child bridge is replaced by a fresh child bridge that resumes the c
 /** Строка счёта дела проб без адресованных месту (#6574). */
 const countOf = (n, since, zachin = "Стенд") =>
   `№7 «${zachin}»: записей ${n}, тебе 0; ` +
-  `целиком — iskron_case(realm="nks-dev", action="history", room=7, since=${since}).\nкарточек без ответа: неизвестно`;
+  `целиком — iskron_case(realm="nks-dev", action="history", room="7", since="${since}").\nкарточек без ответа: неизвестно`;
 
 test("a room frame to me reaches the agent short: case, entry, words, who, no answer call; a word to all queues as a count, a platform record with no author is the platform's", async () => {
   const b = bridgeEnv("room");
@@ -9546,7 +9546,7 @@ test("room kinds: closing steers a busy agent despite stack=defer and says who m
     assert.equal(r1.delivery, "steer", "an invite to my role interrupts");
     assert.match(
       r1.text,
-      /^№7 «Стенд»: записей 5, тебе 1; [^\n]*since=43\)\.\n/,
+      /^№7 «Стенд»: записей 5, тебе 1; [^\n]*since="43"\)\.\n/,
       "the counts waiting ride in front of the next prompt, the invite under them (#9654)",
     );
     assert.match(r1.text, /\n\[68\] @aleksei:probe зовёт 🚚 Поставщик плитки в дело/);
@@ -9722,7 +9722,7 @@ test("room kinds: a said in flight, bodies and aborts not to me prompt nothing a
     assert.equal(rec.prompts.length, 1);
     const loudP = rec.prompts[0];
     assert.equal(loudP.delivery, "steer", "body of a word to me with stack=interrupt steers");
-    assert.match(loudP.text, /^№7 «Стенд»: записей 3, тебе 1; [^\n]*since=53\)\.\n/);
+    assert.match(loudP.text, /^№7 «Стенд»: записей 3, тебе 1; [^\n]*since="53"\)\.\n/);
     assert.match(loudP.text, /\n\[61\] текст слова \[60\] от @aleksei:probe/);
     assert.match(
       loudP.text,
@@ -10363,7 +10363,7 @@ test("while the burst prompt waits in the session's queue, new case frames wait 
     await until(() => rec.prompts.length === 2, "the held frames after the take");
     assert.equal(rec.prompts[1].delivery, "queue");
     const held = rec.prompts[1].text.split("\n");
-    assert.match(held[0], /^№7 «Стенд»: записей 3, тебе 3; [^\n]*since=242\)\.$/);
+    assert.match(held[0], /^№7 «Стенд»: записей 3, тебе 3; [^\n]*since="242"\)\.$/);
     assert.deepEqual(
       held.slice(1, -1).map((l) => /\[(\d+)\]/.exec(l)?.[1]),
       ["243", "244", "245"],

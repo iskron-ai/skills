@@ -83,21 +83,26 @@ let n = 0;
 function stop(entries, extra = {}, dir = repo({ agents: null })) {
   const transcript = join(dir, `t${n++}.jsonl`);
   writeFileSync(transcript, entries.map((e) => JSON.stringify(e)).join("\n") + "\n");
-  return claudeRaw(dir, { hook_event_name: "Stop", transcript_path: transcript, ...extra });
+  const out = claudeRaw(dir, { hook_event_name: "Stop", transcript_path: transcript, ...extra });
+  // #11362: the plugin never continues a turn itself — the lost word is said, not a new turn.
+  assert.ok(!out || (!("decision" in out) && !("continue" in out)), JSON.stringify(out));
+  return out;
 }
 
 test("hooks.json: the rituals entry on Stop", () => {
   assert.equal(ritesOf("Stop").length, 1);
 });
 
-test("a frame's turn ending with text and no word laid: go on with the wake word, once", () => {
+// Was {decision:"block", reason} — a continued turn; the continuation is removed (#11362): the
+// word is shown, the turn ends.
+test("a frame's turn ending with text and no word laid: the wake word is shown, the turn not continued, once", () => {
   const frame = notice("bx1", "Дело №5: слово [3]");
   const turn = [...armed, frame, thought(), said("Владелец, вопрос: брать?")];
   const out = stop(turn);
-  assert.equal(out?.decision, "block", JSON.stringify(out));
-  assert.match(out.reason, WAKE);
-  assert.match(out.reason, /iskron_case line/);
-  assert.match(out.reason, /человеку ask/);
+  assert.equal(out?.systemMessage ? "said" : null, "said", JSON.stringify(out));
+  assert.match(out.systemMessage, WAKE);
+  assert.match(out.systemMessage, /iskron_case line/);
+  assert.match(out.systemMessage, /человеку ask/);
   assert.equal(stop(turn, { stop_hook_active: true }), null, "the turn it woke is not woken again");
 });
 
@@ -119,7 +124,7 @@ test("the exit-on-frame watchdog under a background shell: its exit 0 is a frame
     said("слушаю"),
   ];
   const out = stop([...shell, exited("b77", "tu2", "completed", 0), said("ответ в консоль?")]);
-  assert.equal(out?.decision, "block", JSON.stringify(out));
+  assert.equal(out?.systemMessage ? "said" : null, "said", JSON.stringify(out));
   const dead = [...shell, exited("b77", "tu2", "failed", 1), said("токен умер?")];
   assert.equal(stop(dead), null, "a loud exit is no frame");
 });
@@ -160,7 +165,10 @@ test("no wake word: the turn spoke, a human spoke, another task woke it, no text
   const expired = "[Monitor expired after 30m with 9 events delivered. Re-arm it]";
   assert.equal(stop([...armed, notice("bx1", expired), said("перевзвёл?")]), null, "expiry");
   const backfill = `${hello}\nДело №5: слово [3]`;
-  assert.equal(stop([...armed, notice("bx1", backfill), said("вопрос?")])?.decision, "block");
+  assert.equal(
+    stop([...armed, notice("bx1", backfill), said("вопрос?")])?.systemMessage ? "said" : null,
+    "said",
+  );
   const tail = [...armed, frame, called("r", "Read", { file_path: "x" })];
   assert.equal(stop(tail), null, "the turn ended on a call, not text");
   const limit = { ...said("You've hit your limit", "stop_sequence"), isApiErrorMessage: true };
@@ -180,8 +188,10 @@ test("a ledger result answers the frame's turn without a duplicate message (#101
   assert.equal(stop([...armed, frame, line, result("ledger", "ok"), said(text)]), null);
   const read = called("read", CASE, { action: "read", room: "5" });
   assert.equal(
-    stop([...armed, frame, read, result("read", "case"), said(text)])?.decision,
-    "block",
+    stop([...armed, frame, read, result("read", "case"), said(text)])?.systemMessage
+      ? "said"
+      : null,
+    "said",
     "reading the ledger does not answer the turn",
   );
 });
@@ -190,14 +200,21 @@ test("the cover's rituals field: without `turn` the word keeps silent, with it o
   const turn = [...armed, notice("bx1", "кадр"), said("в консоль?")];
   const field = (rituals) => COVER.replace("  stamp:", `  rituals:${rituals}\n  stamp:`);
   assert.equal(stop(turn, {}, repo({ agents: field(" start push") })), null, "start push");
-  assert.equal(stop(turn, {}, repo({ agents: field(" start turn") }))?.decision, "block");
-  assert.equal(stop(turn, {}, repo())?.decision, "block", "no field — every ritual");
+  assert.equal(
+    stop(turn, {}, repo({ agents: field(" start turn") }))?.systemMessage ? "said" : null,
+    "said",
+  );
+  assert.equal(
+    stop(turn, {}, repo())?.systemMessage ? "said" : null,
+    "said",
+    "no field — every ritual",
+  );
 });
 
 test("the turn is judged alone: a word laid in an earlier turn does not count", () => {
   const earlier = [called("c", CASE, { action: "say" }), result("c", "ok"), said("сказал")];
   const out = stop([...armed, ...earlier, notice("bx1", "кадр"), said("в консоль?")]);
-  assert.equal(out?.decision, "block");
+  assert.equal(out?.systemMessage ? "said" : null, "said");
 });
 
 // Case №2730 [6]: a console the owner sits at, woken after every service frame answered by a line.
@@ -208,13 +225,25 @@ test("no wake word (#9345): a human wrote lately, a short line with no question,
   const lately = [at(human("заступай на вахту"), 10 * 60_000), ...armed.slice(1)];
   assert.equal(stop([...lately, frame, said("брать?")]), null, "a human wrote 10 min ago");
   const before = [at(human("заступай на вахту"), 40 * 60_000), ...armed.slice(1)];
-  assert.equal(stop([...before, frame, said("брать?")])?.decision, "block", "40 min ago");
+  assert.equal(
+    stop([...before, frame, said("брать?")])?.systemMessage ? "said" : null,
+    "said",
+    "40 min ago",
+  );
   assert.equal(stop([...armed, frame, said("принял, жду CI")]), null, "a receipt");
-  assert.equal(stop([...armed, frame, said(long)])?.decision, "block", "past 280 characters");
+  assert.equal(
+    stop([...armed, frame, said(long)])?.systemMessage ? "said" : null,
+    "said",
+    "past 280 characters",
+  );
   // The texts the watchdog prints: an unaddressed record's count, wrapped; with a question to me.
   const counts = frameToText(roomSaid("defer", 63), "");
   const wrapped = counts.replace("; ", ";\n");
   assert.equal(stop([...armed, notice("bx1", wrapped), said("брать?")]), null, "counts only");
   const yours = `${counts}\n${frameToText(ask(80), "")}`;
-  assert.equal(stop([...armed, notice("bx1", yours), said("брать?")])?.decision, "block", "yours");
+  assert.equal(
+    stop([...armed, notice("bx1", yours), said("брать?")])?.systemMessage ? "said" : null,
+    "said",
+    "yours",
+  );
 });

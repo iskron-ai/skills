@@ -1410,7 +1410,7 @@ const CASE7 = "№7 «Стенд»";
 /** Строка счёта дела проб без адресованных месту (#6574). */
 const countOf = (n, since) =>
   `${CASE7}: записей ${n}, тебе 0; ` +
-  `целиком — iskron_case(realm="nks-dev", action="history", room=7, since=${since}).`;
+  `целиком — iskron_case(realm="nks-dev", action="history", room="7", since="${since}").`;
 
 async function asideMessages(name, frames, n) {
   const { events, env } = eventsEnv(name);
@@ -1425,6 +1425,54 @@ async function asideMessages(name, frames, n) {
     await rec.stop();
   }
 }
+
+// #11439 review: pi with the real bridge — a seat beside in a second graph is heard by the
+// extension itself: the stand answer names no watchdog line to follow, and its frame enters a turn.
+test("real bridge pi: a seat beside in a second graph — the extension hears it itself, its frame arrives", async () => {
+  const fake = await startFakeNks({ pat: "nks_pat_beside" });
+  await fake.control({ richTools: true });
+  const auth = mkdtempSync(join(SANDBOX, "beside-"));
+  const rec = await session({
+    ISKRON_BRIDGE_PATH: BUILT_BRIDGE,
+    ISKRON_BRIDGE_URL: fake.mcpUrl,
+    ISKRON_BRIDGE_TOKEN: "nks_pat_beside",
+    ISKRON_BRIDGE_AUTH_DIR: auth,
+    ISKRON_BRIDGE_NO_BROWSER: "1",
+    ISKRON_BRIDGE_DAEMON: "0",
+  });
+  try {
+    const stand = (args) =>
+      rec.tools.get("iskron_stand").execute("id", args, undefined, () => {}, rec.ctx);
+    await stand({ realm: "@nks/nks-dev", karta: 931, name: "proba" });
+    const b = await stand({ realm: "@nks/drugoy", karta: 48, name: "proba-b" });
+    const text = b.content.map((c) => c.text ?? "").join("\n");
+    assert.match(text, /встаёт рядом на канале/, text);
+    assert.doesNotMatch(text, /по строке «Слушать» выше/, `no such line for pi:\n${text}`);
+    assert.match(text, /расширение pi принимает само/, text);
+    const id = [...fake.state.channels.values()]
+      .map((c) => c.places.get("@nks/drugoy"))
+      .find(Boolean)?.standing_id;
+    const frame = {
+      type: "message",
+      id: "beside-pi-1",
+      to_standing_id: id,
+      to_standing: "@tester:proba-b",
+      realm: "@nks/drugoy",
+      karta_seq: 48,
+      body: "слово месту рядом",
+    };
+    await fake.control({ ws_send: JSON.stringify(frame) });
+    for (let i = 0; i < 40 && !JSON.stringify(rec.messages).includes("слово месту рядом"); i++)
+      await new Promise((r) => setTimeout(r, 100));
+    assert.ok(
+      JSON.stringify(rec.messages).includes("слово месту рядом"),
+      "the beside seat's frame entered pi",
+    );
+  } finally {
+    await rec.stop();
+    await fake.stop();
+  }
+});
 
 // Contract #7334 → #7333: a role's graph inbox must not cut the current turn.
 for (const mode of ["deliver", "stop", "write-error", "restart"]) {
@@ -2078,6 +2126,34 @@ test("a waiting tact cannot open a turn after session shutdown", async () => {
   assert.equal(rec.messages.length, 0, "shutdown must cancel the waiting tact");
   await rec.fire("agent_end");
   assert.equal(rec.messages.length, 0, "late agent_end cannot wake the session");
+});
+
+// #11362: released with ended — the agent's session ended (the end gate): a tact already held
+// for the busy turn's end opens no turn — neither at agent_end nor by the idle poll.
+test("a waiting tact is cancelled by released.ended", async () => {
+  const { events, env } = eventsEnv("ended-tact");
+  const rec = await session(env);
+  try {
+    rec.busy(true);
+    const f = {
+      type: "message",
+      id: "tact-ended",
+      origin: "platform",
+      provenance: { via: "platform", wake: "look_up" },
+      body: "waiting tact",
+    };
+    push(events, { kind: "backlog", frames: [f], text: "waiting tact" });
+    await delay(300);
+    assert.equal(rec.messages.length, 0);
+    push(events, { kind: "released", key: "k", text: "session ended", own: true, ended: true });
+    await delay(200);
+    await rec.fire("agent_end");
+    rec.busy(false);
+    await delay(1300);
+    assert.equal(rec.messages.length, 0, "released.ended must cancel the waiting tact");
+  } finally {
+    await rec.stop();
+  }
 });
 
 test("session_shutdown is idempotent and quiets both halves", async () => {

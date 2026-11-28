@@ -157,6 +157,11 @@ export async function hearingSession(t, cover, extra = {}, opts = {}) {
     sent,
     jobs,
     inTask,
+    logs,
+    /** The wake word as the plugin's log line (#11362): the turn's end opens no turn. */
+    wakes: () => logs.filter((l) => l.includes(TURN.ru.wake())).length,
+    /** The bridge's word to the ear: the seat is released, the hearing stops. */
+    release: () => box.send({ kind: "released", key: KEY, text: "probe" }),
     /** The root's turn driver retired: agent/status idle. */
     idle: () => status("idle"),
     /** A frame of the hearing: laid into the session as one message. */

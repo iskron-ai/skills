@@ -4316,7 +4316,7 @@ test("room kinds under the Monitor watchdog: progress and said defer wait; closi
   assert.ok(!wd.out.includes("стопкой defer"), `said defer text leaked:\n${wd.out}`);
   assert.match(
     wd.out,
-    /целиком — iskron_case\(realm="nks-dev", action="history", room=7, since=43\)/,
+    /целиком — iskron_case\(realm="nks-dev", action="history", room="7", since="43"\)/,
   );
   wd.proc.kill("SIGKILL");
   await wd.done;
@@ -4363,7 +4363,7 @@ test("an auto record about a child case batches in words and leaves no unknown-k
   assert.ok(Date.now() - sent >= 1800, "auto waited for the batch window, not interrupting");
   // #6574: auto — запись дела не месту, текст не доставляется; счёт и указатель.
   assert.ok(!wd.out.includes("дочернее дело №12 закрыто"), `auto words leaked:\n${wd.out}`);
-  assert.match(wd.out, /iskron_case\(realm="nks-dev", action="history", room=7, since=79\)/);
+  assert.match(wd.out, /iskron_case\(realm="nks-dev", action="history", room="7", since="79"\)/);
   assert.ok(!wd.out.includes("неизвестен"), `auto printed as unknown:\n${wd.out}`);
   assert.ok(
     !bridge.stderr.includes("неизвестен"),
@@ -5523,7 +5523,7 @@ test("the exit watchdog: closing flushes the batch of counts, the watchdog leave
   const r1 = await first.done;
   assert.equal(r1.exit, 0);
   assert.match(first.out, /^№7 «Стенд»: записей 2, тебе 1/);
-  assert.match(first.out, /iskron_case\(realm="nks-dev", action="history", room=7, since=48\)/);
+  assert.match(first.out, /iskron_case\(realm="nks-dev", action="history", room="7", since="48"\)/);
   assert.ok(!first.out.includes("[49] "), `progress words handed over:\n${first.out}`);
   assert.match(first.out, /\n\[50\] ведущий [^\n]*предлагает закрыть дело/);
   const second = runClient("watchdog-exit", dir, key, 3000);
@@ -5755,7 +5755,7 @@ const ASIDE = "@aleksei:probe → @boris:probe";
 /** Строка счёта дела проб без адресованных месту (#6574). */
 const countOf = (n, since) =>
   `№7 «Стенд»: записей ${n}, тебе 0; ` +
-  `целиком — iskron_case(realm="nks-dev", action="history", room=7, since=${since}).`;
+  `целиком — iskron_case(realm="nks-dev", action="history", room="7", since="${since}").`;
 /** The same count with the word to me under it, counted in it (#9654). */
 const countMine = (n, since) => countOf(n + 1, since).replace("тебе 0", "тебе 1");
 
@@ -6380,7 +6380,7 @@ test("a case batch under Monitor has one count head and full addressed words, no
   // How to read it whole stands in the head: a cut takes the tail, not the head.
   assert.match(
     lines[head],
-    /^№7 «Стенд»: записей 6, тебе 2; целиком — iskron_case\(realm="nks-dev", action="history", room=7, since=399\)\.$/,
+    /^№7 «Стенд»: записей 6, тебе 2; целиком — iskron_case\(realm="nks-dev", action="history", room="7", since="399"\)\.$/,
   );
   // No hint about an «older tool without since»: the delivery ships the tool with since.
   assert.doesNotMatch(wd.out, /старый тул|older tool/);
@@ -6550,7 +6550,7 @@ test("watchdog-codex: progress starts no turn; closing carries the batch count i
   // #6574: a ledger line not to the seat rides into the thread as a count, no words.
   assert.ok(
     second.startsWith(
-      '№7 «Стенд»: записей 2, тебе 1; целиком — iskron_case(realm="nks-dev", action="history", room=7, since=46).\n',
+      '№7 «Стенд»: записей 2, тебе 1; целиком — iskron_case(realm="nks-dev", action="history", room="7", since="46").\n',
     ),
     second,
   );
