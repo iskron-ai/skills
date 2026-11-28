@@ -2080,6 +2080,34 @@ test("a waiting tact cannot open a turn after session shutdown", async () => {
   assert.equal(rec.messages.length, 0, "late agent_end cannot wake the session");
 });
 
+// #11362: released with ended — the agent's session ended (the end gate): a tact already held
+// for the busy turn's end opens no turn — neither at agent_end nor by the idle poll.
+test("a waiting tact is cancelled by released.ended", async () => {
+  const { events, env } = eventsEnv("ended-tact");
+  const rec = await session(env);
+  try {
+    rec.busy(true);
+    const f = {
+      type: "message",
+      id: "tact-ended",
+      origin: "platform",
+      provenance: { via: "platform", wake: "look_up" },
+      body: "waiting tact",
+    };
+    push(events, { kind: "backlog", frames: [f], text: "waiting tact" });
+    await delay(300);
+    assert.equal(rec.messages.length, 0);
+    push(events, { kind: "released", key: "k", text: "session ended", own: true, ended: true });
+    await delay(200);
+    await rec.fire("agent_end");
+    rec.busy(false);
+    await delay(1300);
+    assert.equal(rec.messages.length, 0, "released.ended must cancel the waiting tact");
+  } finally {
+    await rec.stop();
+  }
+});
+
 test("session_shutdown is idempotent and quiets both halves", async () => {
   const { log, reply, env } = bridgeEnv("shutdown");
   const rec = await session(env);
