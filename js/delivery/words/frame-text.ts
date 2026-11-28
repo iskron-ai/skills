@@ -59,11 +59,21 @@ function clockNotice(
         : "line due";
   const ref = `${ru ? "дело" : "case"} №${f.room ?? unknown} (id: ${f.roomId ?? unknown}, ${ru ? "граф" : "realm"}: ${f.realm ?? unknown}) [${f.entry ?? unknown}], ${ru ? "ключ" : "key"}: ${f.key ?? unknown}`;
   const who = `${kind === "card_unanswered" ? (ru ? "адресат" : "recipient") : ru ? "держатель" : "holder"}: ${f.standing ?? unknown} (id: ${f.standingId ?? unknown}, ${ru ? "роль" : "role"}: ${f.karta ?? unknown})`;
+  // A card's listening facts are printed only as they arrived (#252): an absent one is no «no».
   const facts =
     kind === "card_unanswered"
-      ? `${ru ? "слушает" : "listening"}: ${flag(f.listening)}; ${ru ? "последний ход" : "last action"}: ${f.lastAct ?? unknown}; ${ru ? "роль позвана" : "role called"}: ${flag(f.roleCalled)}`
-      : `${ru ? "срок" : "due"}: ${f.due ?? unknown}; ${ru ? "передано постановщику" : "escalated"}: ${flag(f.escalated)}`;
-  return `${head}: ${ref}; ${who}; ${facts}`;
+      ? [
+          f.listening === null ? "" : `${ru ? "слушает" : "listening"}: ${flag(f.listening)}`,
+          f.lastAct === null ? "" : `${ru ? "последний ход" : "last action"}: ${f.lastAct}`,
+          f.roleCalled === null
+            ? ""
+            : `${ru ? "роль позвана" : "role called"}: ${flag(f.roleCalled)}`,
+        ]
+      : [
+          `${ru ? "срок" : "due"}: ${f.due ?? unknown}`,
+          `${ru ? "передано постановщику" : "escalated"}: ${flag(f.escalated)}`,
+        ];
+  return [`${head}: ${ref}`, who, ...facts.filter(Boolean)].join("; ");
 }
 
 export interface FrameTextWords {

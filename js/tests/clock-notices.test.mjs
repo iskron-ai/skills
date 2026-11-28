@@ -34,9 +34,27 @@ test("nullable role recipient and unknown facts are not false or zero", () => {
     role_called: null,
   });
   assert.match(batchLine(f), /163/);
-  assert.match(batchLine(f), /слушает: неизвестно/);
-  assert.match(batchLine(f), /последний ход: неизвестно/);
-  assert.match(batchLine(f), /роль позвана: неизвестно/);
+  // #252: a fact that did not arrive is not printed — no «unknown» that reads as an alarm.
+  for (const text of [batchLine(f), frameToText(f, "")]) {
+    assert.doesNotMatch(text, /слушает|последний ход|роль позвана/, text);
+    assert.doesNotMatch(text, /; *$/, text);
+  }
+});
+
+test("a card notice prints each listening fact only when it arrived, never branching on kind (#252)", () => {
+  const f = clockNotice("card_unanswered", { listening: true, last_act_at: null });
+  delete f.provenance.notice_data.role_called;
+  const line = batchLine(f);
+  assert.match(line, /слушает: да/);
+  assert.doesNotMatch(line, /последний ход|роль позвана/, line);
+  const none = clockNotice("card_unanswered");
+  for (const k of ["listening", "last_act_at", "role_called"])
+    delete none.provenance.notice_data[k];
+  assert.doesNotMatch(
+    batchLine(none),
+    /слушает|последний ход|роль позвана|неизвестно;?$/,
+    batchLine(none),
+  );
 });
 
 test("line_due distinguishes server escalation false and true", () => {
@@ -91,7 +109,7 @@ test("invalid scalar types, arrays and timestamps stay unknown, not coerced", ()
     const f = clockNotice();
     f.provenance.notice_data = notice_data;
     assert.doesNotMatch(frameToText(f, ""), /SECRET|SERVER-BODY|\[object Object\]/);
-    assert.match(batchLine(f), /слушает: неизвестно/);
+    assert.doesNotMatch(batchLine(f), /слушает/, "no data — no listening fact (#252)");
   }
 });
 
