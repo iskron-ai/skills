@@ -12,6 +12,7 @@ import { holdsChannel, ledKey } from "./hold.ts";
 import { keyOf } from "./holdrecord.ts";
 import { noteTaken } from "./holdstate.ts";
 import { normKarta, normName } from "./names.ts";
+import { SEAT_CALLS, seatCallModel } from "./passportmodel.ts";
 import { noteLocaleEcho } from "./placefields.ts";
 import { extraIn } from "./places.ts";
 import { canonRealm, otherRealm, resolveRealms, unknownRealm, unresolvedWord } from "./realms.ts";
@@ -211,7 +212,10 @@ async function answer(name: string, args: Record<string, unknown>): Promise<Answ
     rememberMindRealmList(replyText(got), structured);
   if (name === tool("channel")) {
     noteLocaleEcho(args, replyText(got), structured);
-    if (!got.error && !got.result?.isError) noteTaken(args); // the stand call's stop guard (standundo.ts)
+    if (!got.error && !got.result?.isError) {
+      noteTaken(args); // the stand call's stop guard (standundo.ts)
+      if (SEAT_CALLS.has(String(args.action))) seatCallModel(args); // the seat's model (#334)
+    }
     if (args.action === "register") noteStanding(msg, got);
     if (args.action === "connect") got = absorbChannelReply(msg, got);
   }
