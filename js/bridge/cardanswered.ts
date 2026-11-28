@@ -1,5 +1,5 @@
 // A card this session already answered (graph @nks/nks-dev, node #10328): the bridge saw its
-// own iskron_case answer go out and succeed, so a later repeat of that card (repeat: true) enters
+// own case-tool answer go out and succeed, so a later repeat of that card (repeat: true) enters
 // no turn — the agent would answer twice. Only what this process saw; the case is not read.
 import { tool } from "../delivery/index.ts";
 import { type Frame } from "../shared/channel.ts";
