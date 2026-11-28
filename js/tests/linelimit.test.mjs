@@ -29,6 +29,12 @@ const BIG_ERROR = { code: -32602, message: "x".repeat(2048 * KIB) };
 const BIG_UNNAMED = { code: "x".repeat(64 * KIB), message: "x".repeat(2048 * KIB) };
 /** What only the «carried out» verdict says — never of an isError result or an error. */
 const APPLIED = { ru: /исполнен|применена/, en: /carried out|is applied/ };
+// The advice holds for every tool: limit and narrower fields — no fold, no single graph instead of
+// realm="*" (the channel list has no fold; walking graphs is refused by the tool itself).
+const NARROW = (msg) => {
+  assert.match(msg, /Сузь вызов: меньший limit или более узкие поля выбора/);
+  assert.doesNotMatch(msg, /fold=true|realm="\*"/);
+};
 
 function harness(url, dir, daemon, env = {}) {
   const proc = spawn(
@@ -137,7 +143,7 @@ for (const daemon of [false, true]) {
         /ответ сервера — 2\.0 МБ, больше предела строки харнеса \(1\.0 МБ\)/,
       );
       assert.match(big.msg.error.message, /Ничего не сломалось/);
-      assert.match(big.msg.error.message, /fold=true/);
+      NARROW(big.msg.error.message);
       assert.match(
         big.msg.error.message,
         /исполнен — запись, если это была запись, применена/,
@@ -165,7 +171,7 @@ for (const daemon of [false, true]) {
       assert.doesNotMatch(err.msg.error.message, APPLIED.ru, "an error applied nothing");
       assert.match(err.msg.error.message, /ошибкой JSON-RPC \(код -32602\)/);
       assert.match(err.msg.error.message, /ничего не применено/);
-      assert.match(err.msg.error.message, /fold=true/);
+      NARROW(err.msg.error.message);
       const list = await b.call("tools/list");
       assert.ok(list.msg.result?.tools, "the transport is alive after the refusal");
     });
@@ -183,7 +189,7 @@ for (const daemon of [false, true]) {
         /часть вызова могла примениться \(пачка отказывает и после части своих записей\) — перечитай цель, прежде чем повторять/,
       );
       assert.doesNotMatch(ref.msg.error.message, /ничего не применено/);
-      assert.match(ref.msg.error.message, /fold=true/);
+      NARROW(ref.msg.error.message);
       const list = await b.call("tools/list");
       assert.ok(list.msg.result?.tools, "the transport is alive after the refusal");
     });
