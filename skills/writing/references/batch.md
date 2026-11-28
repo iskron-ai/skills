@@ -24,4 +24,4 @@ Inline `arrows` на фабриках — та же каноническая ф�
 
 ## Изменяющие операции
 
-`arrow_update`, `arrow_delete`, `arrow_reconnect`, `update_node`, `delete_node` требуют `params.basis_version` из прочитанной версии; устаревшая ограда отвергает всю дельту. Один `reasoning` — на всю дельту; per-op reasoning игнорируется. Если хотя бы одна операция не проходит, не записывается ничего.
+`arrow_update`, `arrow_delete`, `arrow_reconnect`, `update_node`, `delete_node` требуют `params.basis_version` из прочитанной версии; устаревшая ограда отвергает всю дельту. Один `reasoning` — на всю дельту; per-op reasoning игнорируется. Если хотя бы одна операция не проходит, не записывается ничего. `update_node` в пакете меняет тело только целиком (`description`); замену фрагмента (`description_replace`) пакет отвергает — её делай одиночным `iskron_update`.
