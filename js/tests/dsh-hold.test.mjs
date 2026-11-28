@@ -14,20 +14,16 @@ import { hearingSession, isWake, LONG, text, until } from "./dsh-session.mjs";
 
 const HEADLESS = { get: (name) => (name === "headlessStartup" ? { task: "brief" } : undefined) };
 
-test("(а) headless: the wake word after the turn leaves the task, once", async (t) => {
+// Was: the wake word left the task as a followup and opened the next turn; removed by #11362 —
+// the word is the plugin's log line, the task holds the idle for frames only.
+test("(а) headless: the lost word is a log line; the task holds the idle and sends nothing", async (t) => {
   const s = await hearingSession(t, null, HEADLESS);
   const laid = await s.frame("hold-1");
   await s.turn({ entered: [laid], steps: [[text(LONG)]] });
-  const wakes = s.sent.filter(isWake);
-  assert.equal(wakes.length, 1);
-  assert.ok(s.inTask.has(wakes[0]), "the wake word went from inside the task");
+  assert.equal(s.wakes(), 1);
+  assert.equal(s.sent.filter(isWake).length, 0, "no wake word into the session");
   assert.equal(s.jobs.length, 1);
-  assert.ok(await until(() => s.jobs[0].settled), "the task ended: the next turn may run");
-  // The wake word's own turn: no second word; its idle is held again, the ear lives.
-  await s.turn({ entered: [wakes[0]], steps: [[text(LONG)]] });
-  assert.equal(s.sent.filter(isWake).length, 1);
-  assert.equal(s.jobs.length, 2);
-  assert.equal(s.jobs[1].settled, false);
+  assert.equal(s.jobs[0].settled, false, "the idle is held while the ear lives");
 });
 
 test("(б) headless: a frame during the task leaves through it", async (t) => {
@@ -89,9 +85,8 @@ test("headless: the task is no watching human — a frame's lost word still wake
   const laid = await s.frame("hold-5");
   assert.ok(await until(() => s.jobs[0]?.settled), "the frame left the first hold");
   await s.turn({ entered: [laid], steps: [[text(LONG)]] });
-  const wakes = s.sent.filter(isWake);
-  assert.equal(wakes.length, 1);
-  assert.ok(s.inTask.has(wakes[0]), "the wake word went from inside the hold");
+  assert.equal(s.wakes(), 1, "the lost word is still said — as a log line");
+  assert.equal(s.sent.filter(isWake).length, 0);
 });
 
 for (const argv of [
@@ -105,7 +100,7 @@ for (const argv of [
     const s = await hearingSession(t);
     const laid = await s.frame("hold-4");
     await s.turn({ entered: [laid], steps: [[text(LONG)]] });
-    const wakes = s.sent.filter(isWake);
-    assert.equal(wakes.length, 1);
-    assert.ok(s.inTask.has(wakes[0]));
+    assert.equal(s.jobs.length, 1, "headless: the idle is held");
+    assert.equal(s.wakes(), 1);
+    assert.equal(s.sent.filter(isWake).length, 0);
   });

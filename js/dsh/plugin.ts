@@ -5,11 +5,11 @@
 // agent gets the start word in its system prompt (start.ts, #10921) and its seat by the cover
 // before the first model request (rootseat.ts, #11076); a compacted session
 // gets its role back (compaction.ts); a shell call that pushed or merged gets its lines as a
-// turn (rites.ts, #11071); a frame's turn that lost its word in the console wakes the session
-// (turnend.ts) — in headless through a task holding the root's idle (hold.ts, #11071); a disposed
-// session hears nothing more.
+// turn (rites.ts, #11071); a frame's turn that lost its word in the console gets the wake word as
+// a log line, opening no turn (turnend.ts, #11362); in headless a task holds the root's idle for
+// frames (hold.ts, #11071); a disposed session hears nothing more.
 /* eslint-disable @typescript-eslint/no-explicit-any -- dsh SDK events without a schema */
-import { DSH } from "../delivery/index.ts";
+import { DSH, TURN } from "../delivery/index.ts";
 import { markFrame } from "../shared/frame-text.ts";
 import { words } from "../shared/lang.ts";
 import { ritualCover } from "../shared/ritualcover.ts";
@@ -47,7 +47,9 @@ export function apply(ctx: DshCtx): void {
   // No cover — on, a frame proves the seat; else by the cover's rituals field.
   const turns = createTurnEnds({
     on: () => ritualCover(process.cwd())?.on.has(TURN_RITE) ?? true,
-    wake: (text) => hold.wake(turnMessage(text)),
+    // A log line, never a turn of the plugin's own (#11362; as OpenCode's turnend.ts). dsh gives
+    // no tool reply to ride: tools/post-execute's result has no shape common to every tool.
+    wake: (text) => log(words(TURN).logged("root", text)),
     watched: () => !headless,
   });
   // A word of the hearing: into the root's first step, the turn running, a held idle, a new turn.
@@ -81,7 +83,11 @@ export function apply(ctx: DshCtx): void {
       first.begin(payload.agent);
     }
     headless = isHeadless(ctx);
-    if (!hearing) hearing = startHearing(heard, log, startedAt);
+    if (!hearing)
+      hearing = startHearing(heard, log, startedAt, () => {
+        turns.forget();
+        hold.end();
+      });
   });
   // Waterfalls before the root's first model request wait for its seating, no longer: the
   // prompt's assembly (system-prompt/assemble, context.scope — the agent; dsh-agent

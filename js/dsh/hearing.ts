@@ -49,6 +49,7 @@ export function startHearing(
   agent: () => DshAgent | null,
   log: (text: string) => void,
   startedAt = Date.now(),
+  onStop: () => void = () => {},
 ): Hearing {
   const W = () => words(DSH);
   const state = { key: null as string | null };
@@ -59,6 +60,7 @@ export function startHearing(
   const stop = (): void => {
     if (stopped) return;
     stopped = true;
+    onStop(); // the seat is over: the turn's tracker and any held word go with it (#11362)
     cancelWait?.();
     cancelWait = null;
     detach?.();
