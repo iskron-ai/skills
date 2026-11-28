@@ -527,6 +527,24 @@ const againCases = [
     "To github.com:o/r.git\n ! [rejected]        feat/x -> feat/x (non-fast-forward)\nerror: failed to push some refs",
     false,
   ],
+  // a ref line the judge cannot read beside an update — cut short, or set off by a tab — may be a
+  // new ref: nothing is known to be a repeat, the full word stays (review of #918)
+  [
+    "git push origin feat/x feat/y 2>&1 | cut -c1-30",
+    "To github.com:o/r.git\n   1234567..89abcde  feat/x -> feat/x\n * [new branch]      feat/y",
+    false,
+  ],
+  [
+    "git push origin feat/x feat/y",
+    "To github.com:o/r.git\n   1234567..89abcde  feat/x -> feat/x\n *\t[new branch]\tfeat/y -> feat/y",
+    false,
+  ],
+  // the forge's own lines around the report are no ref lines: a repeat stays a repeat
+  [
+    "git push",
+    "remote: \nremote: View pull request for feat/x:\nremote:   https://github.com/o/r/pull/7\nremote: \nTo github.com:o/r.git\n   1234567..89abcde  feat/x -> feat/x",
+    true,
+  ],
   ["git push -q origin feat/x 2>&1 | tail -3", "", false],
   ["git push", "", false],
   ["git push", "Everything up-to-date\n", false],

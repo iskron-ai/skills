@@ -93,10 +93,15 @@ const brief = (s: string): string => {
 /** A released rule (the volitive mode of the row's head) is no rule, in any wording of its mark. */
 const RELEASED = /\b[A-Z][a-z]\/[A-Z][a-z]\/Vs\b/;
 
-/** The description's fragment of a row's tail: the ` · …` segments before it are arrows and marks. */
+/**
+ * The description's fragment of a row's tail: the ` · …` segments before it are arrows and marks.
+ * A row without them begins its tail with the dash itself — all after it is the description.
+ */
 const fragment = (tail: string): string => {
-  const at = tail.indexOf(" — ");
-  return at < 0 ? "" : tail.slice(at + 3);
+  const t = tail.trimStart();
+  if (t.startsWith("— ")) return t.slice(2);
+  const at = t.indexOf(" — ");
+  return at < 0 ? "" : t.slice(at + 3);
 };
 
 /** Recovery must retry a failed read; ordinary starts retain the soft diagnostic (#9817). */
