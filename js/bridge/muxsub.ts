@@ -6,6 +6,7 @@ import { type Frame, type Holder, type HoldOptions } from "../shared/channel.ts"
 import { bindScope, currentScope } from "../shared/scope.ts";
 import { sessionOfBridge } from "./holdrecord.ts";
 import { type Lost, type TickEntry } from "./muxtick.ts";
+import { heardStatus } from "./statusheard.ts";
 
 const SEEN_MAX = 1000;
 
@@ -13,6 +14,8 @@ export interface Sub {
   secret: string;
   /** The daemon session (shared/scope.ts) that holds it: one channel, one holding session (#310). */
   scope: string;
+  /** The server's answer to a tact busy line, kept for the holding session's next reply (#289). */
+  heard: (f: Frame) => void;
   sessionId: () => string | null;
   o: HoldOptions;
   /** The ref of the subscribe in flight on the current connection. */
@@ -91,6 +94,7 @@ export function newSub(secret: string, o: HoldOptions): Sub {
   return {
     secret,
     scope: currentScope().id,
+    heard: bindScope(heardStatus),
     sessionId: bindScope(sessionOfBridge),
     o,
     ref: null,

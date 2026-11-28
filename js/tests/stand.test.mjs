@@ -5419,6 +5419,8 @@ test("a busy line the server trims: every status move names the accepted line an
       text.includes(`: ${fake.state.status}; строка обрезана сервером: переназови: обрезано до 64`),
       `${what}: ${text}`,
     );
+    // #289: the limit in characters and the cut tail, on the POST path too.
+    assert.match(text, /предел — 64 знаков.*; срезано: «[^»]+знаков»/, `${what}: ${text}`);
     assert.ok(
       !text.includes(long),
       `${what}: the sent line is named, not the accepted one:\n${text}`,
