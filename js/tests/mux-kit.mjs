@@ -67,7 +67,7 @@ export const alive = (pid) => {
 };
 
 /** Одна MCP-сессия демона по шву: кадры копятся, ответы — по id. */
-async function seamSession(dir, fake, extra = []) {
+async function seamSession(dir, fake, extra = [], init = INIT) {
   const hello = helloFrame({
     build: "v7.9.0+test",
     path: BRIDGE,
@@ -99,7 +99,7 @@ async function seamSession(dir, fake, extra = []) {
     bye: () => (link.send({ t: "bye", why: "probe" }), link.close()),
     close: () => link.close(),
   };
-  await s.rpc("initialize", INIT);
+  await s.rpc("initialize", init);
   link.send({ t: "rpc", msg: { jsonrpc: "2.0", method: "notifications/initialized" } });
   return s;
 }
@@ -175,8 +175,9 @@ export async function withMux(
       (await entrance(dir)).close();
     }
     /** extra — аргументы моста сессии сверх общих (например, --satellite). */
-    const session = async (extra = []) => {
-      const s = await seamSession(dir, fake, extra);
+    /** init — the harness's handshake (clientInfo names it; pi by default). */
+    const session = async (extra = [], init = INIT) => {
+      const s = await seamSession(dir, fake, extra, init);
       closers.push(() => s.close());
       return s;
     };

@@ -114,7 +114,8 @@ export const STAND: Readonly<Record<Lang, StandWords>> = {
     noSocket: () => "Сокета у моста нет — слушать нечем; проверь ответ connect.",
     besideNoDoor: () =>
       "Место записано, но двери у него нет — сокет канала моста не жив; кадры этого графа сюда не придут.",
-    besideHeard: () => "Сокет канала держит этот мост — кадры места этого графа идут его сторожу.",
+    besideHeard: () =>
+      "Сокет канала держит этот мост, но у места этого графа своя дверь: сторож основного места кадров этого графа не слышит — слушай это место по строке «Слушать» выше.",
     heldAlready: () => "Сокет держит этот мост (hello получен при открытии сокета).",
     hello: (pending) => `hello получен: ожидало кадров — ${pending}.`,
     noLocalSocket: (why) =>
@@ -197,7 +198,7 @@ export const STAND: Readonly<Record<Lang, StandWords>> = {
     besideNoDoor: () =>
       "The seat is recorded, but it has no door — the bridge's channel socket is not alive; this graph's frames will not come here.",
     besideHeard: () =>
-      "This bridge holds the channel socket — this graph's seat frames go to its watchdog.",
+      "This bridge holds the channel socket, but this graph's seat has its own door: the main seat's watchdog does not hear this graph's frames — listen to this seat by the «Listen» line above.",
     heldAlready: () => "This bridge holds the socket (hello came when the socket opened).",
     hello: (pending) => `hello received: frames waiting — ${pending}.`,
     noLocalSocket: (why) =>
