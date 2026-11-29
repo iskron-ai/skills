@@ -24,6 +24,7 @@ test("duplicate MCP entries are removed and named once in the root's next reply"
         impostor: { type: "local", command: ["node", "/opt/unrelated/iskron-bridge.mjs"] },
         unrelated: { type: "local", command: ["node", "iskron.mjs"] },
         remote: { type: "remote", url: "https://mcp.iskron.ru/" },
+        alternate: { type: "remote", url: "https://mcp.iskron.ai/" },
         other: { type: "local", command: ["node", "/other/server.mjs"] },
         disabled: { type: "local", command: ["node", "/missing/iskron.mjs"], disabled: true },
       },
@@ -32,12 +33,12 @@ test("duplicate MCP entries are removed and named once in the root's next reply"
   try {
     assert.deepEqual(
       [...rec.mcp().keys()],
-      ["reporter", "impostor", "unrelated", "other", "disabled"],
+      ["reporter", "impostor", "unrelated", "alternate", "other", "disabled"],
     );
     await rec.ctx.mcp.reload();
     assert.deepEqual(
       [...rec.mcp().keys()],
-      ["reporter", "impostor", "unrelated", "other", "disabled"],
+      ["reporter", "impostor", "unrelated", "alternate", "other", "disabled"],
     );
     const before = rec.said();
     assert.match(before, /local/);
@@ -63,6 +64,41 @@ test("duplicate MCP entries are removed and named once in the root's next reply"
     };
     await rec.hooks["tool.execute.after"][0]({ sessionID: "root", status: "completed" });
     assert.equal(reads, 0, "a root with no pending notice needs no session lookup");
+  } finally {
+    await rec.stop();
+  }
+});
+
+test("remote entries match only the bridge's explicitly selected server", async () => {
+  const rec = await plugin(
+    { ISKRON_ROOT_SEAT: "0", ISKRON_BRIDGE_URL: "https://mcp.iskron.ai/" },
+    {
+      initialMcp: {
+        ru: { type: "remote", url: "https://mcp.iskron.ru/" },
+        en: { type: "remote", url: "https://mcp.iskron.ai/" },
+        foreign: { type: "remote", url: "https://other.test/" },
+      },
+    },
+  );
+  try {
+    assert.deepEqual([...rec.mcp().keys()], ["ru", "foreign"]);
+  } finally {
+    await rec.stop();
+  }
+});
+
+test("an invalid bridge server leaves remote entries untouched", async () => {
+  const rec = await plugin(
+    { ISKRON_ROOT_SEAT: "0", ISKRON_BRIDGE_URL: "not a URL" },
+    {
+      initialMcp: {
+        ru: { type: "remote", url: "https://mcp.iskron.ru/" },
+        en: { type: "remote", url: "https://mcp.iskron.ai/" },
+      },
+    },
+  );
+  try {
+    assert.deepEqual([...rec.mcp().keys()], ["ru", "en"]);
   } finally {
     await rec.stop();
   }
