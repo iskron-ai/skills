@@ -20,6 +20,7 @@ test("duplicate MCP entries are removed and named once in the root's next reply"
         local: { type: "local", command: ["node", "/pkg/skills/establish-mcp/scripts/iskron.mjs"] },
         home: { type: "local", command: ["node", "~/.iskron-bridge/iskron-bridge.mjs"] },
         reporter: { type: "local", command: ["node", "/opt/unrelated/iskron-reporter.mjs"] },
+        impostor: { type: "local", command: ["node", "/opt/unrelated/iskron-bridge.mjs"] },
         unrelated: { type: "local", command: ["node", "iskron.mjs"] },
         remote: { type: "remote", url: "https://mcp.iskron.ru/" },
         other: { type: "local", command: ["node", "/other/server.mjs"] },
@@ -28,9 +29,15 @@ test("duplicate MCP entries are removed and named once in the root's next reply"
     },
   );
   try {
-    assert.deepEqual([...rec.mcp().keys()], ["reporter", "unrelated", "other", "disabled"]);
+    assert.deepEqual(
+      [...rec.mcp().keys()],
+      ["reporter", "impostor", "unrelated", "other", "disabled"],
+    );
     await rec.ctx.mcp.reload();
-    assert.deepEqual([...rec.mcp().keys()], ["reporter", "unrelated", "other", "disabled"]);
+    assert.deepEqual(
+      [...rec.mcp().keys()],
+      ["reporter", "impostor", "unrelated", "other", "disabled"],
+    );
     const before = rec.said();
     assert.match(before, /local/);
     assert.match(before, /remote/);

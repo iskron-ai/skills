@@ -1,16 +1,16 @@
 // Doctor reports possible matches; the runtime removes only a proven delivery path.
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 import {
   BRIDGE_FILE,
   BRIDGE_NAME,
   BRIDGE_SKILL,
-  HOME_BRIDGE_FILE,
   LANGS,
   PRODUCT,
   SERVER_URLS,
 } from "../delivery/index.ts";
+import { homeBridgePath } from "./home.ts";
 import { escapeRe } from "./regex.ts";
 
 const bridgePart = new RegExp(
@@ -37,7 +37,7 @@ export function isDeliveryBridge(v: unknown, loaded: string | null, cwd: string)
     const path = resolve(cwd, expanded);
     return (
       (loaded !== null && path === resolve(loaded)) ||
-      basename(path) === HOME_BRIDGE_FILE ||
+      path === resolve(homeBridgePath()) ||
       path.replaceAll("\\", "/").endsWith(suffix)
     );
   });
