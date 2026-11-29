@@ -1,0 +1,55 @@
+// An archived session is ended — one rule across the plugin (graph @nks/nks-dev, nodes #11476,
+// #11362, #9256): delivery already refuses an archived session (host.ts accepting); a runner that
+// creates its sessions archived grew a live root seat each. Archived from birth (or by its first
+// prompt) — never seated, its tools raise no bridge; archived later — ended as a deleted one is,
+// its end reported to the server as session_closed; out of the archive — as any live session.
+/* eslint-disable @typescript-eslint/no-explicit-any -- SDK events and answers without a schema */
+import { archivedIn } from "./host.ts";
+import type { Context } from "./plugin.ts";
+
+export interface ArchiveDoors {
+  /** The session went into the archive: ended as a deleted one is (plugin.ts). */
+  end(session: string): void;
+  /** Archived before anything was seated: its calls raise no bridge (`on`), or again do. */
+  hold(session: string, on: boolean): void;
+  /** Out of the archive after an end: the end goes, words reach it again. */
+  revive(session: string): void;
+}
+
+export function createArchive(ctx: Context, d: ArchiveDoors) {
+  const archived = new Set<string>();
+  const note = (session: string): void => {
+    if (archived.has(session)) return;
+    archived.add(session);
+    d.hold(session, true);
+  };
+  return {
+    /** The directory a root seats in; an archived session has none — it is not seated (rootseat.ts). */
+    async directoryOf(session: string): Promise<string | null> {
+      const info: any = await ctx.session.get({ sessionID: session } as any).catch(() => null);
+      if (archivedIn(info)) {
+        note(session);
+        return null;
+      }
+      const dir = info?.location?.directory ?? info?.data?.location?.directory;
+      return typeof dir === "string" && dir.trim() ? dir : null;
+    },
+    onEvent(ev: any): void {
+      const session: unknown = ev?.data?.sessionID;
+      if (typeof session !== "string") return;
+      if (ev.type === "session.created" && archivedIn(ev.data)) return note(session);
+      if (ev.type !== "session.updated") return;
+      if (archivedIn(ev.data)) {
+        if (archived.has(session)) return;
+        archived.add(session);
+        d.end(session);
+      } else if (archived.delete(session)) {
+        d.hold(session, false);
+        d.revive(session);
+      }
+    },
+    forget: (session: string) => void archived.delete(session),
+  };
+}
+
+/* eslint-enable @typescript-eslint/no-explicit-any */
