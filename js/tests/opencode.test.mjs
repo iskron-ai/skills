@@ -1396,9 +1396,12 @@ const standIn = () => {
   writeFileSync(script, "setTimeout(() => {}, 60000);\n");
   return script;
 };
-for (const mode of ["exit", "ignore", "stand", "unreadable"])
+// "published": the host publishes the stop's own archive as session.updated (OpenCode does) —
+// the plugin's own archive is no end of the session by the archive rule (#11476, review).
+for (const mode of ["exit", "published", "ignore", "stand", "unreadable"])
   test(`scoped stop: full terminal ack observes bound client ${mode}`, async () => {
     const sid = `scoped-client-${mode}`;
+    const exits = mode === "exit" || mode === "published";
     const script = standIn();
     const oldPath = process.env.PATH;
     if (mode === "ignore")
@@ -1429,7 +1432,7 @@ for (const mode of ["exit", "ignore", "stand", "unreadable"])
     const rec = await plugin(b.env, {
       app: { name: "opencode", version: "2.2.7" },
       sessions,
-      faults: { updateGate },
+      faults: { updateGate, publishUpdates: mode === "published" },
     });
     const halted = () => callsIn(calls).filter((c) => c.name === "iskron/halted");
     try {
@@ -1447,7 +1450,7 @@ for (const mode of ["exit", "ignore", "stand", "unreadable"])
       await until(() => halted().length === 1, "terminal ack", 10000);
       assert.deepEqual(
         halted()[0].arguments,
-        mode === "exit"
+        exits
           ? { order: sid, ok: true }
           : {
               order: sid,
@@ -1455,7 +1458,7 @@ for (const mode of ["exit", "ignore", "stand", "unreadable"])
               code: mode === "stand" ? "stop_superseded" : "client_exit_unconfirmed",
             },
       );
-      if (mode === "exit") {
+      if (exits) {
         await until(() => client.signalCode !== null, "actual child exit");
         assert.equal(client.signalCode, "SIGTERM");
       } else {

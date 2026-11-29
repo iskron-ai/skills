@@ -4,6 +4,7 @@
 // prompt) — never seated, its tools raise no bridge; archived later — ended as a deleted one is,
 // its end reported to the server as session_closed; out of the archive — as any live session.
 /* eslint-disable @typescript-eslint/no-explicit-any -- SDK events and answers without a schema */
+import { stopArchived } from "./cuts.ts";
 import { archivedIn } from "./host.ts";
 import type { Context } from "./plugin.ts";
 
@@ -39,6 +40,7 @@ export function createArchive(ctx: Context, d: ArchiveDoors) {
       if (typeof session !== "string") return;
       if (ev.type === "session.created" && archivedIn(ev.data)) return note(session);
       if (ev.type !== "session.updated") return;
+      if (archivedIn(ev.data) && stopArchived(session)) return; // the stop's own archive
       if (archivedIn(ev.data)) {
         if (archived.has(session)) return;
         archived.add(session);
