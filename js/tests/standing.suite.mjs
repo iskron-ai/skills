@@ -5544,6 +5544,7 @@ test("watchdog-codex on one's own close puts the batch the bridge flushed into t
   const door = await startFakeCodex(
     join(home, "app-server-control", "app-server-control.sock"),
     log,
+    { readDelayMs: 300 },
   );
   t.after(() => door.stop());
   const wd = runClient("watchdog-codex", dir, key, 15_000, {
@@ -5551,20 +5552,32 @@ test("watchdog-codex on one's own close puts the batch the bridge flushed into t
     CODEX_THREAD_ID: "thread-flush",
   });
   await waitFor(() => wd.err.includes("слушаю стояние"), "the codex watchdog to attach");
+  // Every failure names what each side saw: the watchdog, the door's log, the bridge.
+  const seen = () =>
+    `\n--- watchdog:\n${wd.err}\n--- thread:\n${readFileSync(log, "utf8")}\n--- bridge:\n${bridge.stderr}`;
   await sendRoom(fake, progress(49));
   await new Promise((r) => setTimeout(r, 500));
-  assert.doesNotMatch(readFileSync(log, "utf8"), /записей/, "the batch is still held");
+  assert.doesNotMatch(readFileSync(log, "utf8"), /записей/, `the batch is still held${seen()}`);
   const reply = await bridge.call("tools/call", 7, {
     name: "iskron_channel",
     arguments: { action: "close", realm: "nks-dev" },
   });
-  assert.ok(!reply.result?.isError, JSON.stringify(reply));
+  assert.ok(!reply.result?.isError, `${JSON.stringify(reply)}${seen()}`);
   const r = await wd.done;
-  assert.equal(r.exit, 0, `one's own close is not a lost bridge:\n${wd.err}`);
+  assert.equal(r.exit, 0, `one's own close is not a lost bridge:${seen()}`);
+  // The watchdog's exit is no sign the door has read what it was sent: the bytes the watchdog
+  // wrote before it died are read on the door's own turn — the door here reads 300 ms late. Its
+  // log is waited for; the watchdog is gone, so whatever arrives was sent before the exit.
+  const turn = /turn\/start[^\n]*записей 1, тебе 0/;
+  await waitFor(
+    () => turn.test(readFileSync(log, "utf8")),
+    "the door to read the turn",
+    5000,
+  ).catch(() => {});
   assert.match(
     readFileSync(log, "utf8"),
-    /turn\/start[^\n]*записей 1, тебе 0/,
-    `the flushed batch reached the thread before the exit:\n${wd.err}`,
+    turn,
+    `the flushed batch reached the thread before the exit:${seen()}`,
   );
 });
 

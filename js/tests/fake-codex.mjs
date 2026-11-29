@@ -58,7 +58,14 @@ function unframe(buf) {
 export function startFakeCodex(
   socketPath,
   logFile,
-  { mute = false, turnDelayMs = 0, upgradeDelayMs = 0, refuseTurns = 0, closeTurns = 0 } = {},
+  {
+    mute = false,
+    turnDelayMs = 0,
+    upgradeDelayMs = 0,
+    refuseTurns = 0,
+    closeTurns = 0,
+    readDelayMs = 0,
+  } = {},
 ) {
   let refuse = refuseTurns;
   let close = closeTurns;
@@ -78,7 +85,11 @@ export function startFakeCodex(
       "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
     );
     let buf = Buffer.alloc(0);
-    socket.on("data", (c) => {
+    // readDelayMs: what arrives is read this late, in order — a daemon busy when the client exits.
+    socket.on("data", (c) =>
+      readDelayMs ? void setTimeout(() => read(c), readDelayMs).unref() : read(c),
+    );
+    const read = (c) => {
       buf = Buffer.concat([buf, c]);
       const { out, rest } = unframe(buf);
       buf = rest;
@@ -131,7 +142,7 @@ export function startFakeCodex(
           );
         }
       }
-    });
+    };
     socket.on("error", () => {});
   });
   return new Promise((resolve) => {
