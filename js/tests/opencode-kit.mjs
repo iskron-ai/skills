@@ -3,6 +3,7 @@
 // (fakeCtx) and its cleanup. Each test file is its own process, so each gets its own sandbox.
 import assert from "node:assert/strict";
 import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,6 +14,33 @@ import { BUILT_BRIDGE, BUILT_PLUGIN } from "./built.mjs";
 const SOURCE = process.env.ISKRON_OPENCODE_PLUGIN || BUILT_PLUGIN;
 /** The real bridge of this checkout — for the one probe that measures the plugin's stop against it. */
 export const REAL_BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
+
+/**
+ * Real bridges the plugin under probe raised, until each exits: the plugin's stop only signals
+ * them (shared/bridge-client.ts stop — SIGTERM, SIGKILL after its grace) and the bridge still
+ * writes its upstream close into the auth dir (#9174) — a probe removing that dir waits first.
+ */
+const cp = createRequire(import.meta.url)("node:child_process");
+const realBridges = new Set();
+if (!cp.spawn.__ocProbe) {
+  const spawn = cp.spawn;
+  cp.spawn = function (...a) {
+    const child = spawn.apply(this, a);
+    const bridge = (p) => p === REAL_BRIDGE || (typeof p === "string" && p.endsWith("/iskron.mjs"));
+    if (Array.isArray(a[1]) && a[1].some(bridge)) {
+      realBridges.add(child);
+      child.once("exit", () => realBridges.delete(child));
+    }
+    return child;
+  };
+  cp.spawn.__ocProbe = true;
+  syncBuiltinESMExports();
+}
+/** Waits up to `ms` for the real bridges raised so far to exit; the live ones, by pid and args. */
+export async function realBridgesExited(ms = 15_000) {
+  for (const end = Date.now() + ms; realBridges.size && Date.now() < end;) await delay(50);
+  return [...realBridges].map((c) => `${c.pid} ${c.spawnargs.slice(1).join(" ")}`);
+}
 
 export const SANDBOX = mkdtempSync(join(tmpdir(), "iskron-opencode-"));
 const COPY = join(SANDBOX, "iskron.js");
