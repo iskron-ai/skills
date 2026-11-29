@@ -1,12 +1,6 @@
-// Incremental parser for Antigravity's transcript_full.jsonl (graph @nks/nks-dev, node #11537).
-// Reads only bytes appended past the stored offset so hook latency stays flat on long sessions.
-// Extracts:
-//   - cumulative token counts (input, output, cache_read, cache_write, by_model) and current
-//     window context + model from PLANNER_RESPONSE / CHECKPOINT steps;
-//   - standing keys strictly from DONE tool-result steps that answer this conversation's own
-//     stand tool calls (never from user input or model prose).
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-
+// Entry parser for Antigravity's transcript_full.jsonl (graph @nks/nks-dev, node #11537).
+// Extracts cumulative token usage (with by_model) and standing keys strictly from DONE tool-result
+// steps answering this conversation's own stand tool calls — never from errors, later steps, or prose.
 import { TOOL_PREFIX } from "../delivery/index.ts";
 
 export interface AgyTokenKinds {
@@ -14,6 +8,11 @@ export interface AgyTokenKinds {
   output: number;
   cache_read: number;
   cache_write: number;
+}
+
+export interface PendingStand {
+  step: number;
+  id?: string;
 }
 
 export interface AgyTranscriptState {
@@ -24,12 +23,15 @@ export interface AgyTranscriptState {
   last_context: number | null;
   /** Standing keys observed in this conversation's own stand tool responses, newest first. */
   standing_keys: string[];
-  /** Pending stand tool-call step windows awaiting their GENERIC DONE tool result. */
-  pending_stand: number[];
+  /** Exact tool-result step indices awaiting this conversation's own stand calls. */
+  pending_stand: PendingStand[];
 }
 
 const STAND_TOOL = `${TOOL_PREFIX}stand`;
-const STAND_MARKER = `[${STAND_TOOL}]`;
+const STAND_LINE_RE = new RegExp(
+  `^\\[${STAND_TOOL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\] `,
+  "m",
+);
 const WATCHDOG_KEY_RE = /\bwatchdog(?:-exit)?\s+([^\s"'\\]+)/;
 const MAX_STANDING_KEYS = 8;
 const MAX_PENDING_STEPS = 16;
@@ -50,12 +52,13 @@ export function emptyTranscriptState(): AgyTranscriptState {
   };
 }
 
-function isStandCall(call: unknown): boolean {
-  if (!call || typeof call !== "object") return false;
-  const c = call as { name?: unknown; args?: { ToolName?: unknown } };
-  if (c.name === STAND_TOOL) return true;
-  if (c.name === "call_mcp_tool" && c.args?.ToolName === STAND_TOOL) return true;
-  return false;
+function standCallOf(call: unknown): { id?: string } | null {
+  if (!call || typeof call !== "object") return null;
+  const c = call as { id?: unknown; name?: unknown; args?: { ToolName?: unknown } };
+  const ok =
+    c.name === STAND_TOOL || (c.name === "call_mcp_tool" && c.args?.ToolName === STAND_TOOL);
+  if (!ok) return null;
+  return typeof c.id === "string" && c.id ? { id: c.id } : {};
 }
 
 function addTokens(
@@ -80,7 +83,10 @@ function recordStandingKey(state: AgyTranscriptState, key: string): void {
   );
 }
 
-function applyEntry(state: AgyTranscriptState, entry: Record<string, unknown>): void {
+export function applyTranscriptEntry(
+  state: AgyTranscriptState,
+  entry: Record<string, unknown>,
+): void {
   const type = entry.type;
   const stepIdx = typeof entry.step_index === "number" ? entry.step_index : -1;
 
@@ -93,13 +99,10 @@ function applyEntry(state: AgyTranscriptState, entry: Record<string, unknown>): 
     const cacheRead = num(entry.cache_read_tokens);
     const cacheWrite = num(entry.cache_write_tokens ?? entry.cache_creation_tokens);
     const model = typeof entry.model === "string" ? entry.model.trim() : "";
-
     if (input || output || cacheRead || cacheWrite) {
       addTokens(state.totals, input, output, cacheRead, cacheWrite);
-      if (model) {
-        const bucket = (state.by_model[model] ??= zero());
-        addTokens(bucket, input, output, cacheRead, cacheWrite);
-      }
+      if (model)
+        addTokens((state.by_model[model] ??= zero()), input, output, cacheRead, cacheWrite);
     }
     if (type === "PLANNER_RESPONSE") {
       if (model) state.last_model = model;
@@ -107,9 +110,8 @@ function applyEntry(state: AgyTranscriptState, entry: Record<string, unknown>): 
       const calls = Array.isArray(entry.tool_calls) ? entry.tool_calls : [];
       if (stepIdx >= 0 && calls.length) {
         for (let k = 0; k < calls.length; k++) {
-          if (isStandCall(calls[k])) {
-            state.pending_stand.push(stepIdx + 1 + k);
-          }
+          const hit = standCallOf(calls[k]);
+          if (hit) state.pending_stand.push({ step: stepIdx + 1 + k, ...hit });
         }
         if (state.pending_stand.length > MAX_PENDING_STEPS) {
           state.pending_stand = state.pending_stand.slice(-MAX_PENDING_STEPS);
@@ -119,65 +121,17 @@ function applyEntry(state: AgyTranscriptState, entry: Record<string, unknown>): 
     return;
   }
 
-  if (type === "GENERIC" && entry.status === "DONE" && typeof entry.content === "string") {
-    if (!state.pending_stand.length) return;
-    // Match the expected step index (allowing a small positive drift if a system step intervened).
-    const idx = state.pending_stand.findIndex((expected) =>
-      stepIdx >= 0 ? stepIdx >= expected && stepIdx <= expected + 2 : true,
-    );
-    if (idx < 0) return;
-    if (!entry.content.includes(STAND_MARKER)) return;
-    const m = WATCHDOG_KEY_RE.exec(entry.content);
-    if (m?.[1]) {
-      recordStandingKey(state, m[1]);
-      state.pending_stand.splice(idx, 1);
-    }
-  }
-}
-
-/** Advance transcript state incrementally from `path`; tolerates missing or truncated files. */
-export function advanceTranscript(
-  path: string,
-  prev: AgyTranscriptState | null,
-): AgyTranscriptState {
-  let state = prev ? structuredClone(prev) : emptyTranscriptState();
-  let fd: number;
-  try {
-    fd = openSync(path, "r");
-  } catch {
-    return state;
-  }
-  try {
-    const size = fstatSync(fd).size;
-    if (size < state.offset) state = emptyTranscriptState();
-    if (size <= state.offset) return state;
-    const len = size - state.offset;
-    const buf = Buffer.allocUnsafe(len);
-    let got = 0;
-    while (got < len) {
-      const n = readSync(fd, buf, got, len - got, state.offset + got);
-      if (n <= 0) break;
-      got += n;
-    }
-    const slice = buf.subarray(0, got);
-    const lastNl = slice.lastIndexOf(0x0a);
-    if (lastNl < 0) return state; // incomplete trailing line — wait for newline
-    const text = slice.subarray(0, lastNl).toString("utf8");
-    state.offset += lastNl + 1;
-    for (const raw of text.split("\n")) {
-      const line = raw.trim();
-      if (!line) continue;
-      try {
-        const parsed = JSON.parse(line) as Record<string, unknown>;
-        if (parsed && typeof parsed === "object") applyEntry(state, parsed);
-      } catch {}
-    }
-    return state;
-  } finally {
-    try {
-      closeSync(fd);
-    } catch {}
-  }
+  if (stepIdx < 0 || !state.pending_stand.length) return;
+  // Exact step match only; any entry at or past expected consumes it (failed or skipped stand
+  // never falls through to a following read_file or other tool result).
+  const matched = state.pending_stand.find((p) => p.step === stepIdx);
+  state.pending_stand = state.pending_stand.filter((p) => p.step > stepIdx);
+  if (!matched || type !== "GENERIC" || entry.status !== "DONE" || entry.error) return;
+  const resultId = typeof entry.tool_call_id === "string" ? entry.tool_call_id : undefined;
+  if (matched.id && resultId && matched.id !== resultId) return;
+  if (typeof entry.content !== "string" || !STAND_LINE_RE.test(entry.content)) return;
+  const m = WATCHDOG_KEY_RE.exec(entry.content);
+  if (m?.[1]) recordStandingKey(state, m[1]);
 }
 
 /** Convert accumulated transcript state into the bridge's usage snapshot params (#6401). */
@@ -188,11 +142,8 @@ export function usageParamsOf(
   const s = state.totals;
   const spent = s.input + s.output + s.cache_write;
   const hasAnyTokens = spent > 0 || s.cache_read > 0;
-  const model =
-    state.last_model ||
-    (fallbackModel && fallbackModel.trim() && fallbackModel.trim() !== "auto"
-      ? fallbackModel.trim()
-      : "");
+  const fb = fallbackModel?.trim() ?? "";
+  const model = state.last_model || (fb && fb !== "auto" ? fb : "");
   if (!hasAnyTokens && state.last_context === null && !model) return null;
   const out: Record<string, unknown> = {};
   if (hasAnyTokens) {
