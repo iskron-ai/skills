@@ -1,4 +1,4 @@
-// The server's word of a child's end (graph @nks/nks-dev, nodes #11362 п.6, #11359): the parent of
+// The server's word of a child's end (graph @nks/nks-dev, nodes #11362 point 6, #11359): the parent of
 // an ended child gets an ordinary queued platform message (like card_unanswered): provenance.via
 // "platform", provenance.notice "child_ended", provenance.notice_data {standing_id, standing, by,
 // reason}, and a body — the server's text in the parent's language. It is the only word of the

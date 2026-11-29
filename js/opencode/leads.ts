@@ -6,7 +6,7 @@
 // its turn only interrupts the turn (#7493, the owner's word in №607 [41]); a parent's cancel
 // that cut it by cascade is a word to the parent (cascade.ts). No idle ceiling: waiting for a
 // human is not neglect. A plugin reload is no end: the child returns (children.ts). At the end
-// the child's bridge goes down, the parent learns of it by the server's child_ended (#11362 п.6),
+// the child's bridge goes down, the parent learns of it by the server's child_ended (#11362 point 6),
 // and nothing reaches the child's session any more (#7505). Contract — leaddoors.ts, words — leadwords.ts.
 
 import { tool } from "../delivery/index.ts";
@@ -44,7 +44,7 @@ export function createLeads(d: LeadDoors): Leads {
 
   /**
    * The end: the bridge ends its run and goes down (ended). The parent learns of the seat's end
-   * only by the server's child_ended (#11362 п.6) — no word of the plugin's own, no window; the
+   * only by the server's child_ended (#11362 point 6) — no word of the plugin's own, no window; the
    * child's last text is the harness's task result. Words to the parent stay only where no seat
    * end of the server is: an unreturned seat (lost) and a seat its bridge could not end
    * (unrevokedWord, not waking). own — the launcher's revoke: no correction word here. A parent

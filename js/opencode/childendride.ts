@@ -1,5 +1,5 @@
 // The server's child_ended on its way into the parent's prompt (graph @nks/nks-dev, node #11362
-// п.6; review №5823 round 2): the notice is the parent's only word of a child's end, so its body
+// point 6; review №5823 round 2): the notice is the parent's only word of a child's end, so its body
 // must reach a prompt as is. One past the shown part of a stale or wake-up batch (its count only),
 // or piled, is not in the turn: it stays pending for its session and rides the next prompt into it.
 import { type Frame } from "../shared/channel.ts";
