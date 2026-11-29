@@ -717,6 +717,8 @@ const placeRevokes = (fake) =>
   fake.state.calls
     .filter((c) => c.name === "iskron_channel" && c.arguments.action === "revoke")
     .map((c) => c.arguments.standing);
+/** The end events the fake took by a socket's token (#11362), in order. */
+const endEventsOf = (fake) => fake.state.endEvents.map((e) => e.event);
 const endBridge = (b) =>
   new Promise((r) => {
     if (b.proc.exitCode !== null) return r();
@@ -757,7 +759,9 @@ test("a planned daemon change pauses a satellite whose bridge lives: its place a
       await endBridge(s);
       await waitFor("the run's case left", () => caseLeaves(fake).length > 0, 10_000);
       assert.deepEqual(caseLeaves(fake), ["№44"], journalOf(dir));
-      assert.deepEqual(placeRevokes(fake), [`${SAT_CALLER}.sub-1`], journalOf(dir));
+      await waitFor("the place ended", () => !fake.state.places.has(SAT_SEAT), 10_000);
+      assert.deepEqual(endEventsOf(fake), ["subagent_ended"], journalOf(dir));
+      assert.deepEqual(placeRevokes(fake), [], `no revoke by name:\n${journalOf(dir)}`);
     } finally {
       d.cleanup();
     }
@@ -886,7 +890,7 @@ test("a pause asked in the handover window whose re-arm loses the cap still land
   });
 });
 
-test("a satellite whose bridge is gone when the daemon hands over ends as before: case left, place revoked", async () => {
+test("a satellite whose bridge is gone when the daemon hands over ends as before: case left, its end reported", async () => {
   await withFake(async ({ fake, dir, bridge }) => {
     const d = await updatableDaemon(dir, { ISKRON_BRIDGE_DAEMON_GRACE_MS: "60000" });
     try {
@@ -901,8 +905,9 @@ test("a satellite whose bridge is gone when the daemon hands over ends as before
       d.bump();
       await waitFor("the run's case left", () => caseLeaves(fake).length > 0, 30_000);
       assert.deepEqual(caseLeaves(fake), ["№66"], journalOf(dir));
-      await waitFor("the place revoked", () => !fake.state.places.has(SAT_SEAT), 10_000);
-      assert.deepEqual(placeRevokes(fake), [`${SAT_CALLER}.sub-1`], journalOf(dir));
+      await waitFor("the place ended", () => !fake.state.places.has(SAT_SEAT), 10_000);
+      assert.deepEqual(endEventsOf(fake), ["subagent_ended"], journalOf(dir));
+      assert.deepEqual(placeRevokes(fake), [], `no revoke by name:\n${journalOf(dir)}`);
     } finally {
       d.cleanup();
     }

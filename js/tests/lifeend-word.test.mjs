@@ -27,7 +27,8 @@ test("the harness's word ends the seat by its socket's token, no revoke by name"
       r.result.revoked.some((s) => s.name === "word-s"),
       `ended by the bridge itself: ${JSON.stringify(r)}`,
     );
-    assert.equal(fake.state.counts.stops, 1, `one stop by token:\n${journalOf(dir)}`);
+    assert.deepEqual(fake.state.endEvents, [{ event: "session_closed" }], journalOf(dir));
+    assert.equal(fake.state.counts.stops, 0, `no stop by token:\n${journalOf(dir)}`);
     assert.equal(revokesOf(fake, "word-s"), 0, "no revoke by name");
     assert.ok(closed(fake, "word-s"), "the seat is off the board at once");
     assert.ok(!existsSync(recordOf(dir, "word-s")), "its hold record dropped");
@@ -78,6 +79,6 @@ for (const absent of [404, 405])
         assert.ok(!existsSync(recordOf(dir, "word-o")), "its hold record dropped");
         assert.match(journalOf(dir), new RegExp(`no stop by token on this api \\(${absent}`));
       },
-      { stopAbsent: absent },
+      { stopAbsent: absent, endEvent: 404 },
     );
   });

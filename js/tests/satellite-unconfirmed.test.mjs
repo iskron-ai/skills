@@ -18,7 +18,7 @@ for (const [scenario, failed, expiry, expected] of [
     const first = await up(undefined, undefined, ["--satellite"]);
     const initial = await stand(first, args);
     assert.equal(placeOf(initial), `${caller}.sub-1`, textOf(initial));
-    if (failed) await fake.control({ mcpDrop: 2, mcpDropAction: "iskron_channel:revoke" });
+    if (failed) fake.state.endEvent = "drop"; // the end event goes unanswered
     const end = (await first.call("iskron/end", {})).result;
     assert.equal(end.failed.length, failed ? 1 : 0, JSON.stringify(end));
     await first.stop();

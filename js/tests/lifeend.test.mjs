@@ -71,7 +71,7 @@ test("a dead agent's seat beside in another graph closes with its main seat", as
       throw new Error(`${e.message}\n${journalOf(dir)}`);
     });
     assert.equal(revokesOf(fake, "die-b"), 0, `no revoke by name:\n${journalOf(dir)}`);
-    assert.equal(fake.state.counts.stops, 1, "one stop for the channel");
+    assert.deepEqual(fake.state.endEvents, [{ event: "process_died" }], "one end for the channel");
   });
 });
 
@@ -305,7 +305,7 @@ for (const absent of [404, 405])
         assert.equal(revokesOf(fake, "die-o"), 1, "the revoke by name");
         await waitFor("the hold record dropped", () => !existsSync(recordOf(dir, "die-o")), 5_000);
       },
-      { stopAbsent: absent },
+      { stopAbsent: absent, endEvent: 404 },
     );
   });
 
@@ -323,7 +323,7 @@ test("an end whose revoke is gone only by the reply's prose answers it as probab
       assert.deepEqual(r.result?.failed, [], JSON.stringify(r));
       assert.ok(existsSync(recordOf(dir, "die-p")), "the hold record stays");
     },
-    { stopAbsent: 404 },
+    { stopAbsent: 404, endEvent: 404 },
   );
 });
 
@@ -331,10 +331,15 @@ test("an end whose revoke is gone only by the reply's prose answers it as probab
 // another home took the name in the window, and a revoke by name would close its live seat.
 // An api without the stop by token: the board's check (with the token's stop see above).
 for (const [how, opts, mute, said] of [
-  ["listens on it", { stopAbsent: 404 }, false, /someone listens on it — another holder took it/],
+  [
+    "listens on it",
+    { stopAbsent: 404, endEvent: 404 },
+    false,
+    /someone listens on it — another holder took it/,
+  ],
   [
     "turned its address (its socket not on the board)",
-    { statusRotates: true, stopAbsent: 404 },
+    { statusRotates: true, stopAbsent: 404, endEvent: 404 },
     true,
     /its socket's address was turned — another holder took it/,
   ],
@@ -395,7 +400,7 @@ test("an end whose revoke is refused keeps the hold record, and the death window
       );
       await waitFor("the hold record dropped", () => !existsSync(recordOf(dir, "die-f")), 5_000);
     },
-    { stopAbsent: 404 },
+    { stopAbsent: 404, endEvent: 404 },
   );
 });
 
