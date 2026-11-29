@@ -26,7 +26,7 @@ async function stage(t) {
   const s = await setup(t);
   const project = realpathSync(s.cwd);
   writeAgents(project);
-  s.fake.state.tools = ["iskron_add_vimarsha", "iskron_channel"].map((name) => ({
+  s.fake.state.tools = ["iskron_add_vimarsha", "iskron_channel", "iskron_stand"].map((name) => ({
     name,
     description: name,
     inputSchema: { type: "object" },
@@ -113,3 +113,31 @@ test(
     assert.doesNotMatch(oc.said(), /новая посадка запрещена/, oc.said());
   },
 );
+
+// Review round 3: the rule is every session's, a child's too — a child archived before this
+// instance heard of it (its session.created passed before the plugin loaded) stands no satellite;
+// a cold child that is not archived stands as before.
+for (const archived of [true, false])
+  test(
+    `a cold ${archived ? "archived" : "live"} child's stand: ${archived ? "refused, no satellite seat" : "stands its satellite as before"}`,
+    T,
+    async (t) => {
+      const { fake, oc } = await stage(t);
+      oc.create("root");
+      await oc.turn("root", "привет");
+      await until(() => heardSeats(fake).length === 1, "the root seated", 20_000);
+      oc.create("kid", { parentID: "root", emit: false, archived });
+      const stand = { tool: "iskron_stand", input: { realm: "@nks/nks-dev" } };
+      const r = await oc.turn("kid", "встань", () => [stand]);
+      const sub = () => heardSeats(fake).filter((n) => /\.sub-\d+$/.test(n));
+      if (archived) {
+        await sleep(1000);
+        const refused = r.calls[0]?.error ?? "";
+        assert.ok(refused && !NOT_REGISTERED.test(refused), JSON.stringify(r.calls));
+        assert.deepEqual(sub(), [], `no satellite seat:\n${oc.said()}`);
+      } else {
+        assert.ok(!r.calls[0]?.error, JSON.stringify(r.calls));
+        await until(() => sub().length === 1, "the live child's satellite", 20_000);
+      }
+    },
+  );

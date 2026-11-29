@@ -23,15 +23,39 @@ export interface ArchiveDoors {
 export function createArchive(ctx: Context, d: ArchiveDoors) {
   const archived = new Set<string>();
   const ends = new Map<string, object>(); // the archive whose end is under way, by session
+  // Sessions whose verdict is settled — read once or heard by an event — and the reads in flight:
+  // a session this instance never heard of (a cold child) is read once, not per call.
+  const known = new Map<string, Promise<void> | true>();
   const note = (session: string): void => {
     if (archived.has(session)) return;
     archived.add(session);
     d.hold(session, true);
   };
   return {
+    /**
+     * Before the tools half raises a bridge or forwards a stand for a session, root or child: its
+     * own info, read once; archived — held like one archived from birth, its calls refused.
+     * Unreadable — not settled, read again next time; the stop's own archive is the stop's.
+     */
+    vet(session: string): Promise<void> | void {
+      const k = known.get(session);
+      if (k) return k === true ? undefined : k;
+      if (stopArchived(session)) return;
+      const read = ctx.session.get({ sessionID: session } as any).then(
+        (info: any) => {
+          if (known.get(session) !== read) return; // an event settled it meanwhile
+          known.set(session, true);
+          if (archivedIn(info) && !stopArchived(session)) note(session);
+        },
+        () => void (known.get(session) === read && known.delete(session)),
+      );
+      known.set(session, read);
+      return read;
+    },
     /** The directory a root seats in; an archived session has none — it is not seated (rootseat.ts). */
     async directoryOf(session: string): Promise<string | null> {
       const info: any = await ctx.session.get({ sessionID: session } as any).catch(() => null);
+      if (info) known.set(session, true);
       if (archivedIn(info)) {
         note(session);
         return null;
@@ -42,6 +66,9 @@ export function createArchive(ctx: Context, d: ArchiveDoors) {
     onEvent(ev: any): void {
       const session: unknown = ev?.data?.sessionID;
       if (typeof session !== "string") return;
+      // An event with the session's info (or its archive) says it: no read needed.
+      const of = ev.type === "session.created" || ev.type === "session.updated";
+      if (of && (ev.data?.info || archivedIn(ev.data))) known.set(session, true);
       if (ev.type === "session.created" && archivedIn(ev.data)) return note(session);
       if (ev.type !== "session.updated") return;
       if (archivedIn(ev.data) && stopArchived(session)) return; // the stop's own archive
@@ -57,7 +84,11 @@ export function createArchive(ctx: Context, d: ArchiveDoors) {
         d.revive(session);
       }
     },
-    forget: (session: string) => void (archived.delete(session), ends.delete(session)),
+    forget(session: string): void {
+      archived.delete(session);
+      ends.delete(session);
+      known.delete(session);
+    },
   };
 }
 

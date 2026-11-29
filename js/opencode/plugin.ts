@@ -144,7 +144,10 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
       ctx,
       say,
       heard,
-      rootOf,
+      // Every session's bridge is found by its root, so the archive verdict is read first: a
+      // session archived before this instance heard of it — a cold child — raises no bridge and
+      // stands no satellite; the half's guards then refuse it (archive.ts vet, #11476).
+      async (s) => (await archive.vet(s), rootOf(s)),
       (s) => flushUsage(s),
       closed,
       // No channel half — no interrupt: the order's stop is refused, not reported executed.
