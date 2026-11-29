@@ -6,6 +6,7 @@
 // Claude Code and Codex, pi) has no answer to give: there the stop is executed when the bridge
 // gave the stop word to every door and to the harness and let the seat go (stophold.ts).
 import { envName, HALTS_CAPABILITY, method } from "../delivery/index.ts";
+import { scoped } from "../shared/scope.ts";
 import { state } from "./transport.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
@@ -18,13 +19,49 @@ const CODE = /^[a-z][a-z0-9_]{0,63}$/;
 /** Orders waiting for their harness's answer: null — executed, a code — refused with it. */
 const waiting = new Map<string, (code: string | null) => void>();
 
+/** Per-session hook-based halt state (Antigravity PreInvocation hook, #11537). */
+const hookHalt = scoped(() => ({
+  active: false,
+  stopped: null as { order?: string; text: string } | null,
+}));
+
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {};
 
-/** The session's harness confirms its stop (declared in initialize). */
+/** Mark that this session has a live stop-confirming hook attached; true on first activation. */
+export function markHookHalts(): boolean {
+  if (hookHalt.active) return false;
+  hookHalt.active = true;
+  return true;
+}
+
+/** Record an agent stop so a PreInvocation hook can terminate the turn and confirm the order. */
+export function noteHookStop(text: string, order?: string): void {
+  hookHalt.stopped = { text, ...(order ? { order } : {}) };
+}
+
+/**
+ * Consume the stop state from a PreInvocation hook: if this session is stopped (and has not
+ * taken a fresh seat since), confirms any awaiting order and returns the stop message.
+ */
+export function takeHookStop(): { order?: string; text: string } | null {
+  if (!hookHalt.stopped) return null;
+  if (state.standing) {
+    hookHalt.stopped = null;
+    return null;
+  }
+  const stop = hookHalt.stopped;
+  if (stop.order) {
+    const done = waiting.get(stop.order);
+    done?.(null);
+  }
+  return stop;
+}
+
+/** The session's harness confirms its stop (declared in initialize or via a bound hook). */
 export const confirmsHalts = (): boolean =>
-  HALTS_CAPABILITY in obj(obj(obj(state.initParams).capabilities).experimental);
+  HALTS_CAPABILITY in obj(obj(obj(state.initParams).capabilities).experimental) || hookHalt.active;
 
 /**
  * The harness's answer for this order, or SILENT after `ms`. Hung in the same tick the stop is

@@ -38,6 +38,7 @@ import {
 } from "../shared/seam-host.ts";
 import { compareVersions } from "../shared/semver.ts";
 import { VERSION, versionIn } from "../shared/version.ts";
+import { createAgyHookHost } from "./agy-hook-host.ts";
 import { BUILD } from "./build.ts";
 import { parseArgs } from "./config.ts";
 import { idleWatch } from "./daemon-idle.ts";
@@ -93,21 +94,16 @@ const JOURNAL_MAX = 256_000;
 /** Exit code: this grant's daemon is already alive — the spawner waits for it instead of going full. */
 export const DAEMON_BUSY_EXIT = 75;
 
-const SELF = (() => {
+const tryOf = <T>(fn: () => T, fallback: T): T => {
   try {
-    return fileURLToPath(import.meta.url);
+    return fn();
   } catch {
-    return process.argv[1] ?? "";
-  }
-})();
-
-const versionOfFile = (path: string): string | null => {
-  try {
-    return versionIn(readFileSync(path, "utf8"));
-  } catch {
-    return null;
+    return fallback;
   }
 };
+const SELF = tryOf(() => fileURLToPath(import.meta.url), process.argv[1] ?? "");
+const versionOfFile = (path: string): string | null =>
+  tryOf(() => versionIn(readFileSync(path, "utf8")), null);
 
 export async function daemonMain(argv: string[]): Promise<void> {
   const successor = argv.includes("--successor");
@@ -142,6 +138,7 @@ export async function daemonMain(argv: string[]): Promise<void> {
 
   const sessions = new Map<string, SeamSession>();
   const engines = new Map<string, BridgeSession>();
+  const agyHook = createAgyHookHost(engines);
   /** Sessions whose thin bridge is attached now. */
   const attached = new Set<string>();
   /** Thin bridge pid per session: seam cut but bridge alive means it is within the reattach window. */
@@ -257,6 +254,7 @@ export async function daemonMain(argv: string[]): Promise<void> {
         ),
       ),
     }),
+    hook: (req) => agyHook.handle(req),
     draining: () => draining,
     // A pause asked during handover becomes a harness pause (suspend.ts), not a refusal.
     answerDraining(id, msg) {
@@ -321,6 +319,7 @@ export async function daemonMain(argv: string[]): Promise<void> {
             if (sessions.get(id) !== traced) return;
             sessions.delete(id);
             engines.delete(id);
+            agyHook.drop(id);
             log(`session ${id} ended: ${why}`);
             if (opened?.scope) {
               const death: Promise<void> = runIn(opened.scope, () => endDeadRun(DEATH_MS))

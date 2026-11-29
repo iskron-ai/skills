@@ -83,6 +83,30 @@ export interface SeamHello {
   probe?: boolean;
   /** Sessionless machine inventory; used together with probe for old daemon compatibility. */
   snapshot?: boolean;
+  /** Sessionless harness hook message (e.g. Antigravity); used together with probe for old daemon compatibility. */
+  hook?: SeamHookRequest;
+}
+
+export interface SeamHookRequest {
+  harness: "antigravity";
+  event: "PreInvocation" | "PostInvocation" | "Stop";
+  conversation_id: string;
+  /** Standing keys observed strictly in this conversation's own stand tool answers, newest first. */
+  standing_keys?: string[];
+  /** Usage snapshot parsed from the conversation transcript. */
+  usage?: Record<string, unknown>;
+}
+
+export interface SeamHookResponse {
+  /** True when the daemon matched conversation_id to a live harness session. */
+  bound: boolean;
+  /** True when the usage snapshot was taken by the bound session. */
+  usage_pushed?: boolean;
+  /** Present when the bound session was stopped by an order or the owner. */
+  stop?: {
+    order?: string;
+    text: string;
+  };
 }
 
 export interface SeamWelcome {
@@ -102,6 +126,7 @@ export interface SeamWelcome {
   path?: string;
   snapshot?: MachineSnapshot;
   snapshot_error?: "snapshot failed";
+  hook?: SeamHookResponse;
 }
 
 export interface SeamLog {

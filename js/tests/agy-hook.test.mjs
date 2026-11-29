@@ -1,0 +1,499 @@
+// Пробы плагина хуков Antigravity (agy): поверхность #11537 — тонкий хук-скрипт
+// (hook.mjs) говорит только по локальному сокету демона моста, связывает беседу с
+// местом строго по ответу iskron_stand в transcriptPath, кладёт расход в attrs.usage
+// (с by_model) и подтверждает приказ останова в PreInvocation (terminationBehavior=terminate,
+// ack="confirmed", исход halt_confirmed).
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { connectSeam, helloFrame, patShaOf } from "../shared/seam.ts";
+import { seamSocketPath } from "../shared/seam-entrance.ts";
+import { BUILT_AGY_HOOK, BUILT_BRIDGE, REPO } from "./built.mjs";
+import { startFakeNks } from "./fake-nks.mjs";
+import { entrance, env as kitEnv, NODE, rpc } from "./status-kit.mjs";
+
+const PAT = "nks_pat_agy_hook";
+const NKS = "@nks/nks-dev";
+
+function runHook(event, stdinObj, authDir) {
+  const r = spawnSync(NODE, [BUILT_AGY_HOOK, event], {
+    input: JSON.stringify({ hookEventName: event, ...stdinObj }),
+    encoding: "utf8",
+    timeout: 5000,
+    env: {
+      ...process.env,
+      ISKRON_BRIDGE_AUTH_DIR: authDir,
+      ISKRON_BRIDGE_NO_UPDATE: "1",
+    },
+  });
+  assert.equal(r.status, 0, `hook ${event} exited ${r.status}: ${r.stderr}`);
+  return JSON.parse(r.stdout.trim());
+}
+
+async function until(pred, label, ms = 10_000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = pred();
+    if (v) return v;
+    await new Promise((r) => setTimeout(r, 30));
+  }
+  throw new Error(`timeout waiting for ${label}`);
+}
+
+function registersOf(fake, name) {
+  return fake.state.placeArgs.filter((a) => a.action === "register" && a.name === name);
+}
+
+function seatIdOf(fake, name) {
+  return [...fake.state.channels.values()]
+    .map((c) => c.places.get(NKS))
+    .find((p) => p?.name === name)?.standing_id;
+}
+
+function textOf(r) {
+  return (r?.result?.content ?? []).map((c) => c.text ?? "").join("\n");
+}
+
+function writeTranscript(file, entries) {
+  writeFileSync(file, entries.map((e) => JSON.stringify(e)).join("\n") + "\n", "utf8");
+}
+
+async function openAgySession(dir, fake, cwd, name, karta = 931) {
+  const hello = helloFrame({
+    build: "v8.16.10+test",
+    path: BUILT_BRIDGE,
+    argv: [fake.mcpUrl, "--auth-dir", dir],
+    patSha: patShaOf(PAT),
+  });
+  hello.cwd = cwd;
+  const link = await connectSeam(seamSocketPath(dir), hello, 5000);
+  await rpc(
+    link,
+    "initialize",
+    {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "antigravity-client", version: "v1.0.0" },
+    },
+    1,
+  );
+  const stood = await rpc(
+    link,
+    "tools/call",
+    { name: "iskron_stand", arguments: { realm: "nks-dev", karta, name, cwd } },
+    2,
+  );
+  assert.ok(!stood.result?.isError, `stand ${name} failed: ${textOf(stood)}`);
+  return { link, standText: textOf(stood) };
+}
+
+test("agy plugin manifest, fail-open hooks.json, and small hook bundle", () => {
+  const dir = join(REPO, "skills", "establish-mcp", "references", "agy-plugin");
+  const manifest = JSON.parse(readFileSync(join(dir, "plugin.json"), "utf8"));
+  assert.ok(typeof manifest.name === "string" && manifest.name.length > 0);
+  const hooks = JSON.parse(readFileSync(join(dir, "hooks.json"), "utf8"));
+  const entry = hooks[manifest.name];
+  assert.ok(entry, "hooks.json top-level key must match plugin.json name");
+  assert.equal(
+    entry.PreToolUse,
+    undefined,
+    "PreToolUse is fail-closed on timeout and must not be registered",
+  );
+  assert.equal(
+    entry.PostToolUse,
+    undefined,
+    "PostToolUse is unnecessary — transcript flushes by PostInvocation",
+  );
+  for (const ev of ["PreInvocation", "PostInvocation", "Stop"]) {
+    assert.ok(Array.isArray(entry[ev]) && entry[ev].length === 1, `${ev} must have one handler`);
+    const h = entry[ev][0];
+    assert.equal(h.type, "command");
+    assert.match(h.command, /\.\/hook\.mjs/);
+    assert.ok(h.timeout >= 2, `${ev} timeout must leave headroom above cold start`);
+  }
+  assert.ok(existsSync(BUILT_AGY_HOOK), `built hook missing: ${BUILT_AGY_HOOK}`);
+  const size = statSync(BUILT_AGY_HOOK).size;
+  assert.ok(size < 65_536, `hook.mjs should stay small, got ${size} bytes`);
+});
+
+test("no daemon running -> silent pass-through on PreInvocation, PostInvocation, Stop", () => {
+  const dir = mkdtempSync(join(tmpdir(), "agy-nod-"));
+  try {
+    const base = {
+      conversationId: "conv-no-daemon",
+      cwd: dir,
+      transcriptPath: join(dir, "missing.jsonl"),
+      modelName: "gemini-4-neon-high",
+      workspacePaths: [dir],
+    };
+    assert.deepEqual(runHook("PreInvocation", base, dir), {
+      injectSteps: [],
+      terminationBehavior: "",
+    });
+    assert.deepEqual(runHook("PostInvocation", base, dir), {
+      injectSteps: [],
+      terminationBehavior: "",
+    });
+    assert.deepEqual(runHook("Stop", base, dir), { decision: "stop" });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("agy hook binds strictly by iskron_stand answer, isolates same-cwd conversations, publishes usage + by_model, and confirms stop in PreInvocation", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "agy-live-"));
+  const work = join(dir, "repo");
+  const auth = join(dir, "auth");
+  mkdirSync(work, { recursive: true });
+  mkdirSync(auth, { recursive: true });
+  const fake = await startFakeNks({ pat: PAT });
+  const d = spawn(NODE, [BUILT_BRIDGE, "daemon", "--auth-dir", auth], {
+    env: {
+      ...kitEnv,
+      ISKRON_BRIDGE_TOKEN: PAT,
+      ISKRON_USAGE_GAP_MS: "1",
+      ISKRON_ORDER_HALT_MS: "5000",
+    },
+    stdio: "ignore",
+  });
+  let linkA;
+  let linkB;
+  t.after(async () => {
+    linkA?.close();
+    linkB?.close();
+    const exited = new Promise((r) => d.once("exit", r));
+    d.kill("SIGKILL");
+    await exited;
+    await fake.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  (await entrance(auth)).close();
+  const sA = await openAgySession(auth, fake, work, "agy-seat-a");
+  linkA = sA.link;
+  const sB = await openAgySession(auth, fake, work, "agy-seat-b");
+  linkB = sB.link;
+
+  await until(() => seatIdOf(fake, "agy-seat-a") && seatIdOf(fake, "agy-seat-b"), "both seat ids");
+  await until(() => fake.state.orders.reads >= 2, "open orders read");
+
+  // Before any hook fires, stop.ack is honestly "word" and harness_version is preserved.
+  const initRegA = registersOf(fake, "agy-seat-a").at(-1);
+  assert.equal(initRegA.attrs.harness, "antigravity-client");
+  assert.equal(initRegA.attrs.harness_version, "v1.0.0");
+  assert.equal(initRegA.attrs.stop?.ack, "word");
+
+  // Transcript A: real iskron_stand tool call + response + model usage.
+  const tpA = join(dir, "t-a.jsonl");
+  writeTranscript(tpA, [
+    {
+      step_index: 0,
+      source: "USER_EXPLICIT",
+      type: "USER_INPUT",
+      status: "DONE",
+      content: "stand",
+    },
+    {
+      step_index: 1,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      model: "gemini-4-neon-high",
+      input_tokens: 1200,
+      cache_read_tokens: 10000,
+      output_tokens: 150,
+      tool_calls: [
+        {
+          name: "call_mcp_tool",
+          args: { ServerName: "iskron", ToolName: "iskron_stand", Arguments: {} },
+        },
+      ],
+    },
+    { step_index: 2, source: "MODEL", type: "GENERIC", status: "DONE", content: sA.standText },
+  ]);
+
+  // Transcript B: real iskron_stand for seat B in the SAME cwd.
+  const tpB = join(dir, "t-b.jsonl");
+  writeTranscript(tpB, [
+    {
+      step_index: 1,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      model: "gemini-3.8-flash-low",
+      input_tokens: 500,
+      cache_read_tokens: 2000,
+      output_tokens: 50,
+      tool_calls: [
+        {
+          name: "call_mcp_tool",
+          args: { ServerName: "iskron", ToolName: "iskron_stand", Arguments: {} },
+        },
+      ],
+    },
+    { step_index: 2, source: "MODEL", type: "GENERIC", status: "DONE", content: sB.standText },
+  ]);
+
+  // Transcript C: same cwd, quotes seat A's stand output in USER_INPUT, NEVER called iskron_stand.
+  const tpC = join(dir, "t-c.jsonl");
+  writeTranscript(tpC, [
+    {
+      step_index: 0,
+      source: "USER_EXPLICIT",
+      type: "USER_INPUT",
+      status: "DONE",
+      content: sA.standText,
+    },
+    {
+      step_index: 1,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      model: "evil-hijack-model",
+      input_tokens: 999999,
+      cache_read_tokens: 0,
+      output_tokens: 999,
+      content: sA.standText,
+    },
+  ]);
+
+  // 1) Conversation C must NOT bind or touch seat A.
+  runHook(
+    "PostInvocation",
+    { conversationId: "conv-c", cwd: work, transcriptPath: tpC, modelName: "evil-hijack-model" },
+    auth,
+  );
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(
+    registersOf(fake, "agy-seat-a").at(-1).attrs.usage,
+    undefined,
+    "unstood conversation must not touch seat A",
+  );
+
+  // 2) Conversation A binds and publishes usage + upgrades stop.ack to "confirmed".
+  runHook(
+    "PostInvocation",
+    { conversationId: "conv-a", cwd: work, transcriptPath: tpA, modelName: "gemini-4-neon-high" },
+    auth,
+  );
+  await until(
+    () => registersOf(fake, "agy-seat-a").some((r) => r.attrs?.usage?.context === 11200),
+    "seat A usage register",
+  );
+  const regA1 = registersOf(fake, "agy-seat-a").at(-1);
+  assert.equal(regA1.attrs.usage.model, "gemini-4-neon-high");
+  assert.equal(regA1.attrs.usage.context, 11200);
+  assert.equal(regA1.attrs.usage.tokens, 1350);
+  assert.equal(regA1.attrs.usage.input, 1200);
+  assert.equal(regA1.attrs.usage.output, 150);
+  assert.equal(regA1.attrs.usage.cache_read, 10000);
+  assert.deepEqual(regA1.attrs.usage.by_model["gemini-4-neon-high"], {
+    input: 1200,
+    output: 150,
+    cache_read: 10000,
+    cache_write: 0,
+  });
+  assert.equal(regA1.attrs.stop?.ack, "confirmed");
+  assert.equal(registersOf(fake, "agy-seat-b").at(-1).attrs.usage, undefined, "seat B untouched");
+
+  // 3) Incremental append on Transcript A (new model) does not double-count step 1.
+  writeTranscript(tpA, [
+    ...readFileSync(tpA, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l)),
+    {
+      step_index: 3,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      model: "gemini-3.8-flash-low",
+      input_tokens: 300,
+      cache_read_tokens: 11000,
+      output_tokens: 40,
+      content: "ok",
+    },
+  ]);
+  runHook(
+    "Stop",
+    { conversationId: "conv-a", cwd: work, transcriptPath: tpA, modelName: "gemini-3.8-flash-low" },
+    auth,
+  );
+  await until(
+    () =>
+      registersOf(fake, "agy-seat-a").some((r) => r.attrs?.usage?.model === "gemini-3.8-flash-low"),
+    "seat A incremental usage",
+  );
+  const regA2 = registersOf(fake, "agy-seat-a").at(-1);
+  assert.equal(regA2.attrs.usage.tokens, 1690);
+  assert.equal(regA2.attrs.usage.context, 11300);
+  assert.deepEqual(regA2.attrs.usage.by_model["gemini-4-neon-high"], {
+    input: 1200,
+    output: 150,
+    cache_read: 10000,
+    cache_write: 0,
+  });
+  assert.deepEqual(regA2.attrs.usage.by_model["gemini-3.8-flash-low"], {
+    input: 300,
+    output: 40,
+    cache_read: 11000,
+    cache_write: 0,
+  });
+
+  // 4) Conversation B binds independently in the same cwd.
+  runHook(
+    "PostInvocation",
+    { conversationId: "conv-b", cwd: work, transcriptPath: tpB, modelName: "gemini-3.8-flash-low" },
+    auth,
+  );
+  await until(
+    () => registersOf(fake, "agy-seat-b").some((r) => r.attrs?.usage?.context === 2500),
+    "seat B usage",
+  );
+
+  // 5) Owner sends stop order for seat A -> PreInvocation terminates conv A and confirms halt_confirmed!
+  const idA = seatIdOf(fake, "agy-seat-a");
+  const orderId = "ord-agy-1";
+  const frame = JSON.stringify({
+    type: "stop",
+    order_id: orderId,
+    standing_id: idA,
+    by: "person",
+    issued_at: new Date().toISOString(),
+    ack_window_seconds: 60,
+    to_standing: "@tester:agy-seat-a",
+    to_standing_id: idA,
+  });
+  fake.state.orders.list.set(orderId, { id: orderId, standing_id: idA, state: "issued" });
+  await fake.control({ ws_send_many: [frame] });
+  await until(
+    () => fake.state.orders.acks.some((x) => x.id === orderId && x.state === "accepted"),
+    "stop order accepted",
+  );
+
+  // Conv B in the same cwd is NOT terminated!
+  const preB = runHook(
+    "PreInvocation",
+    { conversationId: "conv-b", cwd: work, transcriptPath: tpB },
+    auth,
+  );
+  assert.equal(preB.terminationBehavior, "");
+
+  // Conv A IS terminated by PreInvocation, and daemon acks stopped/halt_confirmed!
+  const preA = runHook(
+    "PreInvocation",
+    { conversationId: "conv-a", cwd: work, transcriptPath: tpA },
+    auth,
+  );
+  assert.equal(preA.terminationBehavior, "terminate");
+  assert.ok(
+    typeof preA.injectSteps?.[0]?.errorMessage?.userMessage === "string" &&
+      preA.injectSteps[0].errorMessage.userMessage.length > 0,
+    `expected errorMessage in PreInvocation terminate: ${JSON.stringify(preA)}`,
+  );
+  await until(
+    () => fake.state.orders.acks.some((x) => x.id === orderId && x.state === "stopped"),
+    "stop order stopped outcome",
+  );
+  const stoppedAck = fake.state.orders.acks.find((x) => x.id === orderId && x.state === "stopped");
+  assert.equal(stoppedAck.reason_code, "halt_confirmed");
+
+  // 6) CHECKPOINT without model counts in totals on seat B without polluting by_model or clobbering last_model.
+  writeTranscript(tpB, [
+    ...readFileSync(tpB, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l)),
+    {
+      step_index: 3,
+      source: "SYSTEM",
+      type: "CHECKPOINT",
+      status: "DONE",
+      input_tokens: 100,
+      cache_read_tokens: 400,
+      output_tokens: 20,
+    },
+  ]);
+  runHook("PostInvocation", { conversationId: "conv-b", cwd: work, transcriptPath: tpB }, auth);
+  await until(
+    () => registersOf(fake, "agy-seat-b").some((r) => r.attrs?.usage?.tokens === 670),
+    "seat B checkpoint totals",
+  );
+  const regB = registersOf(fake, "agy-seat-b").at(-1);
+  assert.equal(regB.attrs.usage.model, "gemini-3.8-flash-low");
+  assert.equal(regB.attrs.usage.context, 2500);
+  assert.deepEqual(Object.keys(regB.attrs.usage.by_model), ["gemini-3.8-flash-low"]);
+
+  // 7) Taking a fresh seat after stop clears the old stop on PreInvocation.
+  const freshStand = await rpc(
+    linkA,
+    "tools/call",
+    {
+      name: "iskron_stand",
+      arguments: { realm: "nks-dev", karta: 931, name: "agy-seat-a-new", cwd: work },
+    },
+    3,
+  );
+  assert.ok(!freshStand.result?.isError, textOf(freshStand));
+  const preAfterFresh = runHook(
+    "PreInvocation",
+    { conversationId: "conv-a", cwd: work, transcriptPath: tpA },
+    auth,
+  );
+  assert.equal(preAfterFresh.terminationBehavior, "");
+});
+
+test("old daemon without hook support -> silent pass-through on PreInvocation, PostInvocation, Stop", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "agy-oldd-"));
+  const runDir = join(dir, "run");
+  mkdirSync(runDir, { recursive: true, mode: 0o700 });
+  const sock = seamSocketPath(dir);
+  const srv = createServer((socket) => {
+    socket.once("data", () => {
+      socket.write(
+        JSON.stringify({
+          t: "welcome",
+          seam: 1,
+          build: "v8.16.10+old",
+          pid: process.pid,
+          session: null,
+          resumed: false,
+        }) + "\n",
+      );
+      socket.end();
+    });
+  });
+  await new Promise((res) => srv.listen(sock, res));
+  t.after(async () => {
+    await new Promise((res) => srv.close(() => res()));
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const base = {
+    conversationId: "conv-old-daemon",
+    cwd: dir,
+    transcriptPath: join(dir, "missing.jsonl"),
+    modelName: "gemini-4-neon-high",
+  };
+  assert.deepEqual(runHook("PreInvocation", base, dir), {
+    injectSteps: [],
+    terminationBehavior: "",
+  });
+  assert.deepEqual(runHook("PostInvocation", base, dir), {
+    injectSteps: [],
+    terminationBehavior: "",
+  });
+  assert.deepEqual(runHook("Stop", base, dir), { decision: "stop" });
+});

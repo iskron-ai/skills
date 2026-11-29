@@ -15,6 +15,7 @@ import { type Door } from "./door.ts";
 import { broadcast, type ChannelEvent, forgetSeat, notify, releasedAsOwn } from "./hold.ts";
 import { type Frame, H, noteEndedSeat, whenStopped } from "./holdstate.ts";
 import { holdWords } from "./holdwords.ts";
+import { noteHookStop } from "./orderhalt.ts";
 import { dropExtra, extraPlaces, type Place } from "./places.ts";
 import { releasedBySibling } from "./siblingrelease.ts";
 import { standingLog } from "./store.ts";
@@ -42,6 +43,7 @@ function stopAgent(key: string, how: string, reason: string, order?: string): vo
   standingLog(`stopped ${key}: ${how}${reason ? ` (${reason})` : ""}`);
   dropUnsent(key, [H.door, ...extraPlaces().map((p) => p.door)]);
   H.stopped = { n: H.stopped.n + 1, key, text };
+  noteHookStop(text, order);
   const ev: ChannelEvent = {
     kind: "stopped",
     key,
