@@ -1746,9 +1746,16 @@ test("платформа потеряла привязку при живой с�
 
 test("a lost upstream session is re-established transparently", async (t) => {
   await withFake(t, {}, async ({ fake, dir, spawnBridge }) => {
-    const bridge = spawnBridge();
+    const bridge = spawnBridge({ ISKRON_BRIDGE_LANG: "en" });
     await authorize(bridge, dir);
     assert.ok((await bridge.call("initialize", 2, INIT_PARAMS)).result);
+    const call = () => ({
+      name: "iskron_update",
+      arguments: { realm: "nks-dev", node_id: 1, basis_version: 1 },
+    });
+    const text = (reply) => JSON.stringify(reply.result?.content);
+    const before = await bridge.call("tools/call", 20, call());
+    assert.doesNotMatch(text(before), /MCP session changed/i);
     await fake.control({ kill_session: true });
 
     const answer = await bridge.call("tools/list", 3);
@@ -1761,6 +1768,11 @@ test("a lost upstream session is re-established transparently", async (t) => {
       answer.result.tools.map((t) => t.name),
       ["nks_orient", "iskron_stand"],
     );
+    const first = await bridge.call("tools/call", 4, call());
+    assert.match(text(first), /MCP session changed/i);
+    assert.match(text(first), /read.*before/i);
+    const second = await bridge.call("tools/call", 5, call());
+    assert.doesNotMatch(text(second), /MCP session changed/i);
   });
 });
 

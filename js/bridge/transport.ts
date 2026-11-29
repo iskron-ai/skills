@@ -1,7 +1,7 @@
-import { ID_PREFIX, SERVER_LOCALE } from "../delivery/index.ts";
+import { ID_PREFIX, SERVER_LOCALE, SESSION_CHANGE } from "../delivery/index.ts";
 import { withFieldsAsked } from "../shared/fields.ts";
 import { namedFetch } from "../shared/http.ts";
-import { lang } from "../shared/lang.ts";
+import { lang, words } from "../shared/lang.ts";
 import { scoped } from "../shared/scope.ts";
 import { noteServerDate } from "./clock.ts";
 import { CFG } from "./config.ts";
@@ -20,6 +20,7 @@ import { loginPublished } from "./oauth/flow.ts";
 import { repeatable } from "./repeat.ts";
 import { throughGate } from "./returngate.ts";
 import { closeSession, noteOpened } from "./sessionclose.ts";
+import { hearLater } from "./statusheard.ts";
 import { loadStore, saveServerCache } from "./store.ts";
 import { debug, emit, log } from "./streams.ts";
 import { heardListChanged, isListChanged } from "./toolsync.ts";
@@ -413,6 +414,7 @@ export async function reinitialize(): Promise<void> {
     try {
       if (!state.initParams) throw new UpstreamError("session lost before initialize", "session");
       log("upstream session lost — re-initializing transparently");
+      const oldId = state.sessionId;
       void letGo("re-initialize");
       const id = `${ID_PREFIX}bridge-reinit-${++state.reinitCounter}`;
       let result: JsonRpcMessage | null = null;
@@ -432,6 +434,10 @@ export async function reinitialize(): Promise<void> {
         );
       }
       if (got.result?.protocolVersion) state.protocolVersion = got.result.protocolVersion;
+      if (oldId && oldId !== state.sessionId)
+        hearLater(
+          words(SESSION_CHANGE).changed(oldId.slice(-8), state.sessionId?.slice(-8) ?? "?"),
+        );
       // The answer that was swallowed here used to leave the handshake cache
       // (deliver.ts, #4790) quoting whatever the harness's own initialize saw
       // last — stale the moment the server ships a new version between the two.
