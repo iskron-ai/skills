@@ -54,6 +54,7 @@ import {
   lostMarkers,
   plugin,
   REAL_BRIDGE,
+  realBridgesExited,
   SANDBOX,
   stopMarks,
   until,
@@ -5952,17 +5953,18 @@ test("the owner's stop of a root in one instance takes down its child's satellit
         event("frame", { frame: frame("после стопа корня"), raw: "" }),
       );
     await delay(500);
+    // The takedown is the other instance's, read off the stop on disk: waited for, not timed.
+    const ended = () => callsIn(calls).some((c) => c.name === "iskron/end" && c.pid === childPid);
+    await until(ended, "the child's satellite taken down by its own bridge", 8000).catch(() => {});
     const woke = B.prompts.filter((p) => p.sessionID === "child");
     assert.deepEqual(woke, [], "no frame wakes the child under the stopped root");
-    assert.ok(
-      callsIn(calls).some((c) => c.name === "iskron/end" && c.pid === childPid),
-      "the child's satellite is taken down by its own bridge",
-    );
+    assert.ok(ended(), "the child's satellite is taken down by its own bridge");
     assert.deepEqual(
       callsIn(calls).find((c) => c.name === "iskron/end" && c.pid === childPid).arguments,
       { event: "subagent_ended" },
       "the child's bridge is told a subagent ended (#11362)",
     );
+    await until(() => B.interrupts.length > 0, "the child's interrupt", 8000).catch(() => {});
     assert.deepEqual(
       B.interrupts,
       [{ sessionID: "child", resume: false }],
@@ -10750,11 +10752,13 @@ for (const probe of [
       assert.equal(fake.state.writes.length, 0, "no graph writes");
     } finally {
       await rec.stop();
+      // The stopped bridge still logs its upstream session's close into the auth dir (#9174):
+      // the dir goes only once the bridge process has exited (opencode-kit, realBridgesExited).
+      const alive = await realBridgesExited();
       await fake.stop();
       rmSync(repo, { recursive: true, force: true });
-      // The stopped bridge still logs its upstream session's close into the auth dir (#9174);
-      // on CI the close's fetch can take seconds to fail.
       rmSync(auth, { recursive: true, force: true, maxRetries: 40, retryDelay: 200 });
+      assert.deepEqual(alive, [], "the plugin's bridge outlived its stop");
       if (priorAuth === undefined) delete process.env.ISKRON_BRIDGE_AUTH_DIR;
       else process.env.ISKRON_BRIDGE_AUTH_DIR = priorAuth;
       if (priorDaemon === undefined) delete process.env.ISKRON_BRIDGE_DAEMON;
