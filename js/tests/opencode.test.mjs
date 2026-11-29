@@ -920,7 +920,8 @@ test("each root session gets its own bridge, and a frame goes to the session who
     await until(() => /канал слушает/.test(rec.said()), "the hello line");
     assert.equal(rec.prompts.length, 0, "hello must not wake the agent");
     appendFileSync(`${b.events}.${pidB}`, event("frame", { frame: frame("для второй"), raw: "" }));
-    appendFileSync(`${b.events}.${pidA}`, event("frame", { frame: frame("для первой"), raw: "" }));
+    const first = { ...frame("для первой"), realm: "@nks/nks-dev" };
+    appendFileSync(`${b.events}.${pidA}`, event("frame", { frame: first, raw: "" }));
     await until(() => rec.prompts.length === 2, "both frames to be prompted");
     const to = Object.fromEntries(rec.prompts.map((p) => [p.sessionID, p.text]));
     assert.match(to["s-a"], /для первой/);
@@ -932,8 +933,8 @@ test("each root session gets its own bridge, and a frame goes to the session who
     );
     assert.match(
       to["s-a"],
-      /^роль #1226 \(@alari:telegram-bot\)\nдля первой\nкарточек без ответа: неизвестно$/,
-      "who speaks and the text once — short (#6081); delivery asks no answer (#6574)",
+      /^роль #1226 \(@alari:telegram-bot\)\nдля первой\nответ: iskron_channel\(action="send", realm=@nks\/nks-dev, karta=1226, standing=@alari:telegram-bot, in_reply_to=msg-1, text=…\)\nкарточек без ответа: неизвестно$/,
+      "who speaks and the text once — short (#6081); a direct word names its reply door (#9128)",
     );
   } finally {
     await rec.stop();
@@ -10079,7 +10080,7 @@ test("a direct word and a human word amid a case burst steer apart and whole; th
     await rec.call("iskron_channel", { action: "connect" }, "s-direct");
     const [pid] = pidsOf(b.log);
     // Both carry stack=defer: a stack is a case's word, not a reason to queue a direct word.
-    const direct = { ...directWord("direct-9"), stack: "defer" };
+    const direct = { ...directWord("direct-9"), stack: "defer", realm: "@nks/nks-dev" };
     const human = saidFrame("defer", 230);
     human.provenance = { ...human.provenance, as_person: true };
     appendFileSync(
@@ -10093,8 +10094,8 @@ test("a direct word and a human word amid a case burst steer apart and whole; th
     assert.equal(steered.length, 2, "neither word waits in the case queue");
     assert.match(
       steered[0].text,
-      /^роль #48 \(@alari:sosed\)\nпрямое слово соседа\nкарточек без ответа: неизвестно$/,
-      "the direct word goes whole and short: who and the text, no answer call (#6574)",
+      /^роль #48 \(@alari:sosed\)\nпрямое слово соседа\nответ: iskron_channel\(action="send", realm=@nks\/nks-dev, karta=48, standing=@alari:sosed, in_reply_to=direct-9, text=…\)\nкарточек без ответа: неизвестно$/,
+      "the direct word goes whole and short: who, the text and its reply door (#9128)",
     );
     assert.match(steered[1].text, /^№7 «Стенд» \[230\] слово от @aleksei:probe \(человек\)\n/);
     assert.match(
@@ -10117,7 +10118,7 @@ test("a direct word and a human word amid a case burst steer apart and whole; th
 // realm и karta (роль адресата-человека — from_karta_seq, иначе user_karta_seq), standing —
 // имя места, не id. Части нет — строка «адреса для ответа нет: …» вместо молчания, чтобы
 // агент не искал адрес. Слово делателя строк не получает.
-test("a person's direct word carries a full send under its text; a missing address part is said aloud, a doer's word carries no line", async () => {
+test("a direct word — a person's or a doer's — carries a full send under its text; a missing address part is said aloud", async () => {
   const b = bridgeEnv("human-direct");
   const rec = await plugin(b.env);
   try {
@@ -10140,7 +10141,7 @@ test("a person's direct word carries a full send under its text; a missing addre
         // id места не называет его: standing у send — адрес или половина имени.
         windowWord("win-10", { from_standing_id: "3c7a9e1b-seat", user_karta_seq: 1226 }),
         windowWord("win-13", { from_standing: "@dmitry:window" }, ""),
-        directWord("peer-9"),
+        { ...directWord("peer-9"), realm: "@nks/nks-dev" },
         windowWord(null, { from_standing: "@dmitry:bridge", from_karta_seq: 1226 }),
       ]),
     );
@@ -10174,7 +10175,10 @@ test("a person's direct word carries a full send under its text; a missing addre
       byWord("СЛОВО-ИЗ-ОКНА-win-13"),
       /^человек @dmitry \(@dmitry:window\)\nСЛОВО-ИЗ-ОКНА-win-13\nадреса для ответа нет: графа, роли человека$/,
     );
-    assert.match(byWord("прямое слово соседа"), /^роль #48 \(@alari:sosed\)\nпрямое слово соседа$/);
+    assert.match(
+      byWord("прямое слово соседа"),
+      /^роль #48 \(@alari:sosed\)\nпрямое слово соседа\nответ: iskron_channel\(action="send", realm=@nks\/nks-dev, karta=48, standing=@alari:sosed, in_reply_to=peer-9, text=…\)$/,
+    );
     assert.match(
       byWord("СЛОВО-ИЗ-ОКНА-БЕЗ-ID"),
       /^человек @dmitry \(@dmitry:bridge\)\nСЛОВО-ИЗ-ОКНА-БЕЗ-ID\nадреса для ответа нет: id слова$/,

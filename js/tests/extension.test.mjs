@@ -2067,6 +2067,26 @@ test("room kinds leave non-room frames and the old room shape as on main: all st
   }
 });
 
+// A doer's direct word names its id and reply line, as a person's does (#9128): without it the
+// doer answered by opening a case.
+test("pi: a doer's direct word enters with its id and reply line", async () => {
+  const { events, env } = eventsEnv("direct-reply");
+  const rec = await session(env);
+  try {
+    push(events, frame({ ...directWord("agent-word-2"), realm: "@nks/nks-dev" }));
+    for (let i = 0; i < 40 && !rec.messages.length; i++) await delay(100);
+    const text = String(rec.messages[0]?.msg.content ?? "");
+    assert.ok(
+      text.includes(
+        'ответ: iskron_channel(action="send", realm=@nks/nks-dev, karta=48, standing=@alari:sosed, in_reply_to=agent-word-2, text=…)',
+      ),
+      text,
+    );
+  } finally {
+    await rec.stop();
+  }
+});
+
 test("a stale burst enters the turn once, with its bodies", async () => {
   const { events, env } = eventsEnv("stale");
   const rec = await session(env);

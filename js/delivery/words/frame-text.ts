@@ -110,23 +110,26 @@ export interface FrameTextWords {
   /** Какое место побудка предупредила; пусто — платформа места не назвала. */
   lifeCheckSeat: (name: string) => string;
   /**
-   * Строка ответа под прямым словом человека из окна (#9128): чем ответить на слово,
-   * чтобы ответ встал в окне под ним. realm — граф кадра, karta — роль человека
-   * (from_karta_seq, иначе user_karta_seq), standing — место человека (provenance),
-   * id — слова; у send они обязательны, ответ исполняется по строке.
+   * Строка ответа под прямым словом — человека из окна или делателя (#9128): чем ответить,
+   * чтобы ответ встал под словом. realm — граф кадра, karta — роль автора (from_karta_seq,
+   * у человека иначе user_karta_seq), standing — место автора (provenance), id — слова;
+   * у send они обязательны, ответ исполняется по строке.
    */
-  humanWordReply: (realm: string, karta: string, standing: string, id: string) => string;
+  directWordReply: (realm: string, karta: string, standing: string, id: string) => string;
   /**
    * Адреса для ответа нет (#9128): true — какой части не хватает (realm — граф кадра,
-   * karta — роль человека, standing — его место, id — слово). Сказать явно, чтобы агент
-   * не искал адрес.
+   * karta — роль автора, standing — его место, id — слово); person — автор человек.
+   * Сказать явно, чтобы агент не искал адрес.
    */
-  noReplyAddress: (missing: {
-    realm: boolean;
-    karta: boolean;
-    standing: boolean;
-    id: boolean;
-  }) => string;
+  noReplyAddress: (
+    missing: {
+      realm: boolean;
+      karta: boolean;
+      standing: boolean;
+      id: boolean;
+    },
+    person: boolean,
+  ) => string;
 }
 
 export const FRAME_TEXT: Readonly<Record<Lang, FrameTextWords>> = {
@@ -151,13 +154,13 @@ export const FRAME_TEXT: Readonly<Record<Lang, FrameTextWords>> = {
     lifeCheckReply: () =>
       `Ответь действием: обнови занятость — ${tool("stand")}(realm, status=<чем занят>) — или скажи в деле.`,
     lifeCheckSeat: (name) => `Предупреждено место: ${name || "место не названо платформой"}.`,
-    humanWordReply: (realm, karta, standing, id) =>
+    directWordReply: (realm, karta, standing, id) =>
       `ответ: ${tool("channel")}(action="send", realm=${realm}, karta=${karta}, standing=${standing}, in_reply_to=${id}, text=…)`,
-    noReplyAddress: (m) =>
+    noReplyAddress: (m, person) =>
       `адреса для ответа нет: ${[
         m.realm && "графа",
-        m.karta && "роли человека",
-        m.standing && "места человека",
+        m.karta && (person ? "роли человека" : "роли автора"),
+        m.standing && (person ? "места человека" : "места автора"),
         m.id && "id слова",
       ]
         .filter(Boolean)
@@ -183,13 +186,13 @@ export const FRAME_TEXT: Readonly<Record<Lang, FrameTextWords>> = {
     lifeCheckReply: () =>
       `Answer with an action: update your status — ${tool("stand")}(realm, status=<what you are doing>) — or say a word in the case.`,
     lifeCheckSeat: (name) => `Seat warned: ${name || "the platform did not name the seat"}.`,
-    humanWordReply: (realm, karta, standing, id) =>
+    directWordReply: (realm, karta, standing, id) =>
       `reply: ${tool("channel")}(action="send", realm=${realm}, karta=${karta}, standing=${standing}, in_reply_to=${id}, text=…)`,
-    noReplyAddress: (m) =>
+    noReplyAddress: (m, person) =>
       `no address to reply: missing ${[
         m.realm && "the graph",
-        m.karta && "the person's role",
-        m.standing && "the person's seat",
+        m.karta && (person ? "the person's role" : "the author's role"),
+        m.standing && (person ? "the person's seat" : "the author's seat"),
         m.id && "the word's id",
       ]
         .filter(Boolean)
