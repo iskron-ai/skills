@@ -3373,7 +3373,7 @@ test("two graphs: the busy line is held per place — status in a graph carries 
   assert.equal(fake.state.placeStatus.get(idOf(NKS, "proba")), "занят в A");
 });
 
-test("two graphs: revoking the first place is refused by the server while another graph's place stands on the channel, the bridge says so and keeps both; revoking the second releases only it", async (t) => {
+test("two graphs: revoking the first place is refused by the server while another graph's place stands on the channel, the refusal goes as the server said it and the bridge keeps both; revoking the second releases only it", async (t) => {
   const { fake, bridge, keyA, keyB, watch, write } = await twoGraphs(
     t,
     { realm: NKS, karta: 931, name: "proba" },
@@ -3389,7 +3389,7 @@ test("two graphs: revoking the first place is refused by the server while anothe
     });
   const first = await revoke(NKS, 931, "proba");
   assert.ok(first.result?.isError, textOf(first));
-  assert.match(textOf(first), /основное место канала моста/, textOf(first));
+  assert.doesNotMatch(textOf(first), /\[iskron-bridge\]/, textOf(first));
   await pause(300);
   assert.equal(fake.state.counts.connect, 1, "the channel is untouched");
   assert.ok(fake.state.channels.size === 1, "the channel with both places stands");
@@ -3903,21 +3903,6 @@ test("satellite: SIGINT ends the run like stdin-close — cases left, .sub-N's e
 // its cases and its busy line stay, a hold record keeps the socket and the cases;
 // the next satellite bridge takes the place back by key and leaves the cases at
 // its own end, then revokes the place.
-// e2e12 (№147): the satellite's revoke at its end met a connection closed under it — the
-// place hung on the board, an unhandled rejection in the journal. Revoke of its own place
-// is idempotent: one repeat on a closed connection takes it off; failed both times, the
-// end says which places are not revoked, and nothing is left unhandled.
-test("satellite: its own revoke at the run's end is repeated once on a closed connection — the place goes", async (t) => {
-  const fake = await withCaller(t);
-  fake.state.endEvent = 404; // the revoke by name: an api without the end event
-  const sat = await satelliteBridge(t, fake);
-  assert.ok(!(await standAs(sat, SAT_ARGS)).result?.isError, sat.stderr);
-  await fake.control({ mcpDrop: 1, mcpDropAction: "iskron_channel:revoke" });
-  await sat.stop();
-  assert.deepEqual(revokes(fake), [`${CALLER}.sub-1`], `revoked on the repeat:\n${sat.stderr}`);
-  assert.ok(fake.state.closedPlaces.has(`931:${CALLER}.sub-1`), "off the board");
-  assert.doesNotMatch(sat.stderr, /unhandled rejection/);
-});
 
 // #7599: the answer names what it revoked too — the launcher's revoke then is not sent; a revoked
 // seat goes by its graph (canonical), role and name (№664).
@@ -3985,81 +3970,6 @@ test("satellite: a run after an end that went unanswered stands anew, not on the
   assert.equal(endEvents(fake).length, 2, `its end reported again:\n${sat.stderr}`);
   assert.ok(!fake.state.places.has(`931:${CALLER}.sub-2`), `its end ends its own:\n${sat.stderr}`);
   assert.doesNotMatch(sat.stderr, /unhandled rejection/);
-});
-
-// №664: iskron/end names as revoked only a confirmed revoke — success, 410, 404 without a rule.
-// Prose that only looks like «already gone» is no confirmation: the place is neither revoked
-// nor failed for the plugin — it is named apart, as probably (№677) — and the launcher's
-// revoke goes as before.
-for (const [how, refuse, confirmed] of [
-  ["success", null, true],
-  ["a 410 refusal", { text: "Место уже снято.", status: 410, rule: "standing_gone" }, true],
-  ["a 404 refusal without a rule", { text: "Нет такого места.", status: 404 }, true],
-  // api 0.124.0 (#7599): the seat that is not there, by rule — both «already off».
-  [
-    "a 404 standing_not_found refusal",
-    { text: "Rejected.", status: 404, rule: "standing_not_found", data: { standing_id: "s-1" } },
-    true,
-  ],
-  [
-    "a 410 standing_already_ended refusal",
-    {
-      text: "Rejected.",
-      status: 410,
-      rule: "standing_already_ended",
-      data: { standing_id: "s-1", ended_by: "self", ended_at: "2026-10-14T00:00:00Z" },
-    },
-    true,
-  ],
-  ["prose «role #931 not found» without refusal data", { text: "role #931 not found" }, false],
-])
-  test(`satellite: iskron/end on a revoke answered by ${how} — revoked ${confirmed ? "names" : "does not name"} the place`, async (t) => {
-    const fake = await withCaller(t);
-    fake.state.endEvent = 404; // the revoke by name: an api without the end event
-    const sat = await satelliteBridge(t, fake);
-    assert.ok(!(await standAs(sat, SAT_ARGS)).result?.isError, sat.stderr);
-    if (refuse) await fake.control({ revokeRefuseNext: [refuse] });
-    const end = (await sat.call("iskron/end", {})).result;
-    const place = `${CALLER}.sub-1`;
-    assert.deepEqual(
-      noIds(end),
-      {
-        ended: true,
-        failed: [],
-        revoked: confirmed ? [SAT_SEAT] : [],
-        probably: confirmed ? [] : [place],
-      },
-      `${JSON.stringify(end)}\n${sat.stderr}`,
-    );
-    assert.deepEqual(revokes(fake), [place]);
-    if (!confirmed) assert.match(sat.stderr, /probably revoked/, sat.stderr);
-  });
-
-// №664: one satellite name in two graphs is two seats (#5838) — iskron/end keys a confirmed
-// revoke by graph, role and name, so the success in one graph does not cover a refusal in the other.
-test("satellite: iskron/end keys a confirmed revoke by graph, role and name — one name in two graphs, revoked in one, refused in the other", async (t) => {
-  const fake = await withCaller(t);
-  fake.state.endEvent = 404; // the revoke by name: an api without the end event
-  const sat = await satelliteBridge(t, fake);
-  const place = `${CALLER}.sub-1`;
-  const a = await standAs(sat, SAT_ARGS);
-  assert.equal(placeOf(a), place, `${textOf(a)}\n${sat.stderr}`);
-  const b = await standAs(sat, { ...SAT_ARGS, realm: "@nks/drugoy" });
-  assert.equal(placeOf(b), place, `one name in both graphs:\n${textOf(b)}\n${sat.stderr}`);
-  await fake.control({
-    revokeRefuseNext: [{ realm: "@nks/nks-dev", text: "Отказано.", status: 409, rule: "busy" }],
-  });
-  const end = (await sat.call("iskron/end", {})).result;
-  assert.deepEqual(
-    noIds(end),
-    {
-      ended: true,
-      failed: [place],
-      revoked: [{ realm: "@nks/drugoy", karta: "931", name: place }],
-      probably: [],
-    },
-    `${JSON.stringify(end)}\n${sat.stderr}`,
-  );
 });
 
 // #147 [145]: a re-arm slower than its cap still turns the address at the server; the

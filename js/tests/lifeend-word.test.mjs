@@ -1,7 +1,7 @@
 // Конец по слову харнеса (iskron/end, удалённая сессия) снимает места токеном своего сокета, как
 // окно смерти (граф @nks/nks-dev, узлы #7493, #9232): мост другой машины, взявший имя, пока конец
 // ждал выходов из дел и снимка расхода, держит место — проверка токена и снятие у сервера разом.
-// Прежний revoke по имени — только на api без этой ручки. На прежней сборке
+// Ответ без ручки события ничего не снимает (lifeend-event.test.mjs). На прежней сборке
 // (ISKRON_BRIDGE_PATH) конец снимал по имени: место нового держателя снято, стопа нет.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -60,25 +60,3 @@ test("the name taken by another machine before the word's stop: not current, the
     assert.ok(!existsSync(recordOf(dir, "word-g")), "the dead run's own record dropped");
   });
 });
-
-// An api without the stop (404 without a rule, 405): the end asks it first, then revokes by name.
-for (const absent of [404, 405])
-  test(`an api without the stop by token (${absent}): the word's end falls back to a revoke by name`, async () => {
-    await withFake(
-      async ({ fake, dir, bridge }) => {
-        const a = await bridge();
-        await stood(a, "word-o");
-        const r = await a.request("iskron/end");
-        assert.ok(
-          r.result?.revoked?.some((s) => s.name === "word-o"),
-          JSON.stringify(r),
-        );
-        assert.equal(fake.state.counts.stops, 1, "the stop asked first");
-        assert.equal(revokesOf(fake, "word-o"), 1, "then the revoke by name");
-        assert.ok(closed(fake, "word-o"), "the seat is off the board");
-        assert.ok(!existsSync(recordOf(dir, "word-o")), "its hold record dropped");
-        assert.match(journalOf(dir), new RegExp(`no stop by token on this api \\(${absent}`));
-      },
-      { stopAbsent: absent, endEvent: 404 },
-    );
-  });

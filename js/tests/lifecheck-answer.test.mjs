@@ -103,7 +103,7 @@ test("on the dispatcher: present while the session holds the channel, gone once 
 // event's channel, lives on there, and is not in ended[]. gone is only what ended[] names: the
 // spared seat is unknown, its sibling on the same channel gone. On the former build the whole
 // channel of an ended run said gone.
-for (const endEvent of [true, 404])
+for (const endEvent of [true])
   test(`on the dispatcher after an end (${endEvent === true ? "end event" : "the stop, no route"}): a seat the server spared is unknown, its ended sibling gone`, async () => {
     await withMux(async ({ fake, mux, session, journal }) => {
       fake.state.endEvent = endEvent;

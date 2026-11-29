@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { startFakeNks } from "./fake-nks.mjs";
-import { delay, plugin, REAL_BRIDGE, until } from "./opencode-kit.mjs";
+import { plugin, REAL_BRIDGE, until } from "./opencode-kit.mjs";
 
 // №664: against the real bridge — the child's own end at its run's end went unanswered: no
 // confirmation, so the launcher's revoke still goes and takes the seat off the board.
@@ -216,69 +216,3 @@ test("real bridges: a seat beside in a second graph — the plugin hears it itse
     await fake.stop();
   }
 });
-
-// №664: one satellite name in two graphs is two seats (#5838). The child's bridge revoked its seat
-// in A and was refused in B: the launcher's revoke for B goes and its refusal is loud; for A it
-// is not sent again. A name-only match let A's success hide B's refusal — «место снято», B hung.
-for (const [graph, own] of [
-  ["@nks/nks-dev", false],
-  ["@nks/drugoy", true],
-])
-  test(`real bridges: one name in two graphs, the child's revoke refused in @nks/nks-dev — the launcher's revoke in ${graph} ${own ? "is not sent again" : "goes, its refusal loud"}`, async () => {
-    // the child's revoke by name: an api without the end event
-    const fake = await startFakeNks({ pat: "nks_pat_plugin", endEvent: 404 });
-    await fake.control({ richTools: true });
-    const dir = mkdtempSync(join(tmpdir(), "iskron-lead-two-"));
-    const rec = await plugin(
-      {
-        ISKRON_BRIDGE_PATH: REAL_BRIDGE,
-        ISKRON_BRIDGE_URL: fake.mcpUrl,
-        ISKRON_BRIDGE_TOKEN: "nks_pat_plugin",
-        ISKRON_BRIDGE_NO_BROWSER: "1",
-      },
-      {
-        location: { directory: dir },
-        sessions: [
-          { id: "root", location: { directory: dir } },
-          { id: "child", parentID: "root", location: { directory: dir } },
-        ],
-      },
-    );
-    const revokesIn = (realm) =>
-      fake.state.calls.filter(
-        (c) =>
-          c.name === "iskron_channel" &&
-          c.arguments.action === "revoke" &&
-          c.arguments.realm === realm,
-      );
-    try {
-      await until(() => rec.tools().has("iskron_channel"), "the server's tools", 15000);
-      const rootName = own ? "proba-two-other" : "proba-two-own";
-      const name = `${rootName}.sub-1`;
-      for (const realm of ["@nks/nks-dev", "@nks/drugoy"]) {
-        const root = await rec.call("iskron_stand", { realm, karta: 931, name: rootName }, "root");
-        assert.match(root.content, /стояние/, root.content);
-        const sat = await rec.call("iskron_stand", { realm }, "child");
-        assert.ok(sat.content.includes(name), `one name in both graphs:\n${sat.content}`);
-      }
-      const refused = { realm: "@nks/nks-dev", text: "Отказано.", status: 409, rule: "busy" };
-      await fake.control({ revokeRefuseNext: [refused, refused] });
-      const said = await rec
-        .call("iskron_channel", { realm: graph, action: "revoke", standing: name }, "root")
-        .then(
-          (r) => r.content,
-          (e) => e.message,
-        );
-      await delay(300);
-      if (own) {
-        assert.match(said, /место снято/, said);
-        assert.equal(revokesIn(graph).length, 1, "only the child's own revoke");
-      } else {
-        assert.match(said, /место НЕ снято/, said);
-        assert.equal(revokesIn(graph).length, 2, "the child's own revoke, then the launcher's");
-      }
-    } finally {
-      await rec.stop();
-      await fake.stop();
-    }
-  });
