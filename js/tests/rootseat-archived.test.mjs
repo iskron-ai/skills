@@ -14,7 +14,11 @@ import { heardSeats, rootPlugin, writeAgents } from "./rootseat-kit.mjs";
 
 const T = { timeout: 60_000 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const WRITE = { tool: "iskron_add_phenomenon", input: { realm: "@nks/nks-dev", name: "x" } };
+const WRITE = {
+  tool: "iskron_add_vimarsha",
+  input: { realm: "@nks/nks-dev", name: "probe", given_as: "ding" },
+};
+const NOT_REGISTERED = /is not registered/;
 
 async function stage(t) {
   let oc = null;
@@ -22,6 +26,11 @@ async function stage(t) {
   const s = await setup(t);
   const project = realpathSync(s.cwd);
   writeAgents(project);
+  s.fake.state.tools = ["iskron_add_vimarsha", "iskron_channel"].map((name) => ({
+    name,
+    description: name,
+    inputSchema: { type: "object" },
+  }));
   oc = await rootPlugin(s, project);
   return { ...s, oc };
 }
@@ -38,8 +47,9 @@ test(
     await sleep(500);
     assert.equal(connects(fake), 0, `no stand:\n${oc.said()}`);
     assert.deepEqual(heardSeats(fake), [], "no seat on the board");
+    const refused = r.calls[0]?.error ?? "";
     assert.ok(
-      r.calls[0]?.error,
+      refused && !NOT_REGISTERED.test(refused),
       `the archived session's tool is refused: ${JSON.stringify(r.calls)}`,
     );
     assert.equal(globalThis.__iskronProbeSpawned ?? 0, spawned, "no bridge raised for it");
@@ -70,5 +80,36 @@ test(
     await sleep(200);
     await oc.turn("live", "снова");
     await until(() => heardSeats(fake).length === 1, "seated again out of the archive", 20_000);
+  },
+);
+
+// Review: the end waits for the last usage snapshot; out of the archive before it ran, the end is
+// dropped — the live session is not stopped by an archive that is no more.
+test(
+  "archived, then out of the archive before its end ran: the late end is dropped, the session stays live",
+  T,
+  async (t) => {
+    const { fake, oc } = await stage(t);
+    oc.create("back");
+    await oc.turn("back", "привет");
+    await until(() => heardSeats(fake).length === 1, "the root seated", 20_000);
+    const model = { id: "m1", providerID: "p" };
+    oc.emit({ type: "session.step.started", data: { sessionID: "back", model } });
+    const tokens = { input: 10, output: 1, reasoning: 0, cache: { read: 0, write: 0 } };
+    oc.emit({ type: "session.usage.updated", data: { sessionID: "back", tokens } });
+    await sleep(100);
+    await fake.control({ standingRegisterDelayMs: 1500 }); // the usage answer comes late
+    const registers = fake.state.counts.register_standing;
+    oc.archive("back");
+    await sleep(100);
+    oc.archive("back", false);
+    await sleep(2500); // past the usage answer and the end it held
+    await fake.control({ standingRegisterDelayMs: 0 });
+    assert.ok(fake.state.counts.register_standing > registers, "the usage went late, as staged");
+    assert.deepEqual(fake.state.endEvents, [], "no end of a session out of the archive");
+    assert.equal(heardSeats(fake).length, 1, `the seat lives:\n${oc.said()}`);
+    const r = await oc.turn("back", "дальше", () => [WRITE]);
+    assert.ok(!r.calls[0]?.error, `the live session's tool works: ${JSON.stringify(r.calls)}`);
+    assert.doesNotMatch(oc.said(), /новая посадка запрещена/, oc.said());
   },
 );

@@ -9,8 +9,11 @@ import { archivedIn } from "./host.ts";
 import type { Context } from "./plugin.ts";
 
 export interface ArchiveDoors {
-  /** The session went into the archive: ended as a deleted one is (plugin.ts). */
-  end(session: string): void;
+  /**
+   * The session went into the archive: ended as a deleted one is (plugin.ts). `still` — this
+   * archive stands: false once out of it, and an end deferred past that is dropped.
+   */
+  end(session: string, still: () => boolean): void;
   /** Archived before anything was seated: its calls raise no bridge (`on`), or again do. */
   hold(session: string, on: boolean): void;
   /** Out of the archive after an end: the end goes, words reach it again. */
@@ -19,6 +22,7 @@ export interface ArchiveDoors {
 
 export function createArchive(ctx: Context, d: ArchiveDoors) {
   const archived = new Set<string>();
+  const ends = new Map<string, object>(); // the archive whose end is under way, by session
   const note = (session: string): void => {
     if (archived.has(session)) return;
     archived.add(session);
@@ -44,13 +48,16 @@ export function createArchive(ctx: Context, d: ArchiveDoors) {
       if (archivedIn(ev.data)) {
         if (archived.has(session)) return;
         archived.add(session);
-        d.end(session);
+        const mark = {};
+        ends.set(session, mark);
+        d.end(session, () => ends.get(session) === mark);
       } else if (archived.delete(session)) {
+        ends.delete(session); // an end still waiting is dropped: this archive is no more
         d.hold(session, false);
         d.revive(session);
       }
     },
-    forget: (session: string) => void archived.delete(session),
+    forget: (session: string) => void (archived.delete(session), ends.delete(session)),
   };
 }
 

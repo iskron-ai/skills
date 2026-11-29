@@ -160,7 +160,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
 
   // An archived session is ended (archive.ts, #11476): never seated, its end reported.
   const archive = createArchive(ctx, {
-    end: (s) => ended(s, "session_closed"),
+    end: (s, still) => ended(s, "session_closed", still),
     hold: (s, on) => half.archived(s, on),
     revive: (s) => {
       ch?.revived(s);
@@ -324,13 +324,16 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
     isLead: (s) => half.leadOf(s) !== null,
   });
   /** The session ended — deleted, or archived (#11476): everything of it goes, its end to the server. */
-  function ended(id: string, event: EndEvent): void {
+  // `still` — the end still stands when the last usage snapshot is answered: an archived session
+  // taken out of the archive meanwhile is live again (archive.ts revives it), its end is dropped.
+  function ended(id: string, event: EndEvent, still = () => true): void {
     for (const x of [hookContext, spawnStarts, commands, pulse, turns, compaction, rootSeats])
       x.forget(id);
     for (const x of [onboard, rites]) x.forget(id);
     for (const m of [roots, seen, createdHere, parents]) m.delete(id);
     ch?.gone(id);
     void usage.flush(id).finally(() => {
+      if (!still()) return;
       usage.forget(id);
       half.forget(id, event);
     });
