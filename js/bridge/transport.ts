@@ -198,6 +198,7 @@ export async function post(msg: JsonRpcMessage, heard: (m: JsonRpcMessage) => vo
     if (msg.method && msg.id !== undefined && m.id === msg.id) answered = true;
     if (
       answerSession &&
+      answerSession === state.sessionId &&
       msg.id !== undefined &&
       m.id === msg.id &&
       (msg.method !== "initialize" || (!!m.result && !m.error))
@@ -343,7 +344,7 @@ export async function post(msg: JsonRpcMessage, heard: (m: JsonRpcMessage) => vo
     throw new UpstreamError("session expired upstream", "session", null, UpstreamError.NOT_SENT);
   }
   const sid = res.headers.get("mcp-session-id");
-  if (sid) {
+  if (sid && (isInit || sentSession === state.sessionId)) {
     if (sid !== state.sessionId && !isInit) {
       // The server turned the session over UNDER this call: whatever it just did
       // ran in a session nobody registered. The reply below carries the mark; the
@@ -365,7 +366,7 @@ export async function post(msg: JsonRpcMessage, heard: (m: JsonRpcMessage) => vo
     // idempotent call per turnover buys attribution on both.
   }
   // Only the session this answer opened may be marked as bound by its sign.
-  answerSession = state.sessionId;
+  answerSession = sid ?? sentSession ?? state.sessionId;
   if (res.status === 202 || res.status === 204) {
     requireAnswer();
     return;

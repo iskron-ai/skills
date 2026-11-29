@@ -65,6 +65,7 @@ function startBridge(serverUrl, authDir, extraEnv = {}, { browser = false } = {}
   const waiters = new Map();
   let out = "";
   let stderr = "";
+  const notifications = [];
   proc.stdout.on("data", (c) => {
     out += c;
     let nl;
@@ -73,6 +74,7 @@ function startBridge(serverUrl, authDir, extraEnv = {}, { browser = false } = {}
       out = out.slice(nl + 1);
       if (!line) continue;
       const msg = JSON.parse(line);
+      if (msg.id === undefined) notifications.push(msg);
       const w = waiters.get(msg.id);
       if (w) {
         waiters.delete(msg.id);
@@ -86,6 +88,7 @@ function startBridge(serverUrl, authDir, extraEnv = {}, { browser = false } = {}
 
   return {
     proc,
+    notifications,
     get stderr() {
       return stderr;
     },
@@ -1409,6 +1412,40 @@ test("повторное рукопожатие харнеса после зак
     assert.match(JSON.stringify(next), /Сессия MCP сменилась/);
     const later = await bridge.call("tools/call", 6, args);
     assert.doesNotMatch(JSON.stringify(later), /Сессия MCP сменилась/);
+  });
+});
+
+test("a late read from the previous session does not reverse the confirmed session", async (t) => {
+  await withFake(t, {}, async ({ fake, dir, spawnBridge }) => {
+    const bridge = spawnBridge();
+    await authorize(bridge, dir);
+    assert.ok((await bridge.call("initialize", 2, INIT_PARAMS)).result);
+    const oldId = [...fake.state.sessions][0];
+    let release;
+    fake.state.holdRead = new Promise((resolve) => (release = resolve));
+    const old = bridge.call("tools/call", 3, { name: "hold_probe", arguments: {} });
+    try {
+      await waitFor(
+        () => bridge.notifications.some((m) => m.method === "notifications/probe"),
+        "held read headers",
+      );
+      assert.ok((await bridge.call("initialize", 4, INIT_PARAMS)).result);
+      const newId = [...fake.state.sessions].find((id) => id !== oldId);
+      assert.ok(newId);
+      release();
+      const oldReply = await old;
+      const args = {
+        name: "iskron_update",
+        arguments: { realm: "nks-dev", node_id: 1, basis_version: 1 },
+      };
+      const next = await bridge.call("tools/call", 5, args);
+      const later = await bridge.call("tools/call", 6, args);
+      const all = JSON.stringify([oldReply, next, later]);
+      assert.equal((all.match(/Сессия MCP сменилась/g) ?? []).length, 1, all);
+      assert.ok(all.includes(`${oldId.slice(-8)} → ${newId.slice(-8)}`), all);
+    } finally {
+      release();
+    }
   });
 });
 
