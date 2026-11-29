@@ -19,7 +19,7 @@ import { test } from "node:test";
 import { BUILT_BRIDGE, REPO } from "./built.mjs";
 import { until } from "./ownseat-kit.mjs";
 import { heardSeats, heldBy, rootPlugin } from "./rootseat-kit.mjs";
-import { call, R, STAND, stand, stood } from "./rootseat-move-kit.mjs";
+import { call, R, STAND, stand, stood, WRITE } from "./rootseat-move-kit.mjs";
 
 const T = { timeout: 90_000 };
 const SOURCE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
@@ -65,7 +65,7 @@ async function updated(t, { prompt = false, daemon = false, past = false, keepOl
     const [bridge, code] = ["iskron.mjs", "opencode-plugin.js"].map((f) =>
       released(PAST, `${SCRIPTS}/${f}`),
     );
-    if (!bridge || !code) return t.skip(`the ${PAST} tag is not in this clone`);
+    if (!bridge || !code) return void t.skip(`the ${PAST} tag is not in this clone`);
     lay(copy, 0, bridge);
     plugin = join(home, "past-plugin.js");
     writeFileSync(plugin, code);
@@ -120,8 +120,30 @@ async function updated(t, { prompt = false, daemon = false, past = false, keepOl
   return { x, name };
 }
 
+/** The stop word of an owner's stop in a turn's context (halts.ts) — ru or en. */
+const STOPPED = /остановлен|stopped/;
+
+/**
+ * The session is served after the update, not stopped: its next turn carries no stop word, and
+ * that turn's status-only stand and write go through — the write signed by the session's seat.
+ */
+async function serves(x) {
+  const bad = [];
+  const next = await x.ocA.turn("root", "после обновления", () => [
+    { tool: STAND.tool, input: { realm: R, status: "работаю" } },
+    WRITE,
+  ]);
+  if (STOPPED.test(next.told)) bad.push(`the next turn is told it is stopped: ${next.told}`);
+  for (const c of next.calls) if (c.error) bad.push(`${c.tool} refused: ${c.error}`);
+  const author = x.s.fake.state.writes.at(-1)?.author;
+  if (!heardSeats(x.s.fake).includes(author))
+    bad.push(`the write carried ${author ?? "no author"}`);
+  return bad;
+}
+
 const HOWS = [{}, { prompt: true }, { daemon: true }, { prompt: true, daemon: true }];
 for (const keepOld of [false, true]) HOWS.push({ prompt: true, daemon: true, past: true, keepOld });
+HOWS.push({ prompt: true, daemon: true, keepOld: true });
 const label = (how) =>
   `${how.prompt ? "a first prompt's seat" : "an explicit seat"}${how.daemon ? ", the machine's daemon" : ""}${how.past ? `, from ${PAST}` : ""}${how.keepOld ? ", the old instance still loaded" : ""}`;
 
@@ -130,7 +152,9 @@ for (const how of HOWS)
     `after a self-update mid-session a status-only stand sets the busy line of the session's own seat — no refusal, no take (${label(how)})`,
     T,
     async (t) => {
-      const { x, name } = await updated(t, how);
+      const u = await updated(t, how);
+      if (!u) return; // the past release is not in this clone
+      const { x, name } = u;
       const busy = await call(x, x.ocA, {
         tool: STAND.tool,
         input: { realm: R, status: "после обновления" },
@@ -144,6 +168,7 @@ for (const how of HOWS)
         how.keepOld ? names.filter((n) => n === name) : [],
         "no other name stood",
       );
+      assert.deepEqual(await serves(x), [], "the session is served, not stopped");
     },
   );
 
@@ -152,7 +177,9 @@ for (const how of HOWS)
     `after a self-update mid-session a nameless stand of the same role leaves one seat — the session's own, never a second beside (${label(how)})`,
     T,
     async (t) => {
-      const { x, name } = await updated(t, how);
+      const u = await updated(t, how);
+      if (!u) return; // the past release is not in this clone
+      const { x, name } = u;
       const again = await call(x, x.ocA, STAND);
       assert.ok(!again.error, `the nameless stand was refused: ${again.error}`);
       await new Promise((r) => setTimeout(r, 500));
@@ -161,5 +188,26 @@ for (const how of HOWS)
       assert.deepEqual(heldBy(x.s.dir, "root"), heard, "one record of the session, the heard one");
       // an explicit seat is re-taken under its name; a provisional one is replaced (by design)
       if (!how.prompt) assert.deepEqual(heard, [name], "the session's own seat");
+      assert.deepEqual(await serves(x), [], "the session is served, not stopped");
     },
   );
+
+// The owner's stop stays a stop (#7439): after the same update and the replacing stand, the
+// owner takes the session's seat off — its next turn is told it is stopped.
+test(
+  `after a self-update mid-session the owner's stop still stops the session (${label(HOWS[5])})`,
+  T,
+  async (t) => {
+    const u = await updated(t, HOWS[5]);
+    if (!u) return; // the past release is not in this clone
+    const { x } = u;
+    const again = await call(x, x.ocA, STAND);
+    assert.ok(!again.error, `the nameless stand was refused: ${again.error}`);
+    await new Promise((r) => setTimeout(r, 500));
+    const [seat] = heardSeats(x.s.fake);
+    await x.s.fake.control({ ws_close_name: { name: seat, code: 4001, reason: "revoked:person" } });
+    await until(() => STOPPED.test(x.ocA.said()), "the owner's stop heard", 10_000);
+    const next = await x.ocA.turn("root", "после снятия");
+    assert.match(next.told, STOPPED, "the next turn is told it is stopped");
+  },
+);

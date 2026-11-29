@@ -4,11 +4,13 @@ import { STAND_MOVES, type StandMovesWords, tool } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { type Answer, callTool, short } from "./call.ts";
 import { holdsStanding } from "./hold.ts";
+import { sessionOfBridge } from "./holdrecord.ts";
 import { setRevokingBeside, stoppedDuring } from "./holdstate.ts";
 import { holdWords } from "./holdwords.ts";
 import { dropExtra, extraIn, extraOf, extraPlaces } from "./places.ts";
 import { sameRealm } from "./realms.ts";
 import { standingsInRealm } from "./refusal.ts";
+import { noteOwnRelease } from "./siblingrelease.ts";
 import { sw } from "./standwords.ts";
 import { type Standing, state } from "./transport.ts";
 
@@ -40,6 +42,7 @@ export async function releasePrior(
   const beside = extraOf(realm, prior.karta, name)?.door.key;
   const args = { action: "revoke", realm, karta: String(prior.karta), standing: name };
   if (beside) setRevokingBeside(beside, true);
+  noteOwnRelease(prior.karta, name, sessionOfBridge()); // another bridge of this session hears it ended (#11496)
   const r = await callTool(tool("channel"), args).finally(() => {
     if (beside) setRevokingBeside(beside, false);
   });
