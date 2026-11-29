@@ -1,5 +1,22 @@
 # Changelog
 
+## [8.16.10](https://github.com/iskron-ai/skills/compare/v8.16.9...v8.16.10) (2026-11-29)
+
+
+### Bug Fixes
+
+* **bridge,opencode,pi,dsh,cli:** bridge debts — wakes, card repeats, seat end, short realm, busy-line limit ([#931](https://github.com/iskron-ai/skills/issues/931)) ([d8c42ba](https://github.com/iskron-ai/skills/commit/d8c42ba8bc42556039935286aa0b0da2049e0478))
+* **bridge,opencode,skills:** the end of a seat goes by the end event alone; the model-facing life check goes; talk and open_room named as the surface takes them ([#933](https://github.com/iskron-ai/skills/issues/933)) ([4d24d35](https://github.com/iskron-ai/skills/commit/4d24d35e078c601d7fd4ecff8c7d8c81773fc780))
+* **bridge,rites:** mind rows without arrow count keep their description; an unread push-report line keeps the full word ([#11437](https://github.com/iskron-ai/skills/issues/11437), [#11443](https://github.com/iskron-ai/skills/issues/11443)) ([#929](https://github.com/iskron-ai/skills/issues/929)) ([0a70e4a](https://github.com/iskron-ai/skills/commit/0a70e4adb0eb9c120aef51db307cd2ec18136245))
+* **bridge,standing:** the stand answer names Antigravity CLI (agy) and its one listener recipe — a background run_command with watchdog-exit; the skill standing carries it too ([#917](https://github.com/iskron-ai/skills/issues/917)) ([41d1fb6](https://github.com/iskron-ai/skills/commit/41d1fb6a7399402c3dc7b5277af45b46ee50562b))
+* **bridge:** the mind slice reads the server's rows with the arrow count and marks; a released rule is skipped by its mode ([#916](https://github.com/iskron-ai/skills/issues/916)) ([de302c9](https://github.com/iskron-ai/skills/commit/de302c913817c308725061c6c2f47517430cebb7))
+* **iskronify:** the 41→42 lift probes the harnesses in use; an unused one is a named limit, not a condition ([#11486](https://github.com/iskron-ai/skills/issues/11486)) ([#935](https://github.com/iskron-ai/skills/issues/935)) ([7910d0a](https://github.com/iskron-ai/skills/commit/7910d0a0cd10623b200da42dd4e125a4aad333fc))
+* **opencode,bridge:** one MCP session per harness session — the plugin switches off Iskron mcp entries, a re-opened session is named ([#932](https://github.com/iskron-ai/skills/issues/932)) ([fd29711](https://github.com/iskron-ai/skills/commit/fd297115f5718f6e0535e4ee0989346f9548a769))
+* **opencode,cli,dsh:** shorten push ritual on repeated push into existing PR branch ([#11443](https://github.com/iskron-ai/skills/issues/11443)) ([#918](https://github.com/iskron-ai/skills/issues/918)) ([b6d6029](https://github.com/iskron-ai/skills/commit/b6d60295b21205111be7100f17dfbcea7de90dba))
+* **skills:** a batch changes a body whole; a fragment replace goes as a single update ([#930](https://github.com/iskron-ai/skills/issues/930)) ([4c4cea6](https://github.com/iskron-ai/skills/commit/4c4cea6dee85a466b0cfa4d8f998fa9094c36e81))
+* **skills:** a constitutive kriya arrow may ride the same batch; telos review opens the case on the transformation; talk and open_room carry their required fields ([#934](https://github.com/iskron-ai/skills/issues/934)) ([ad935cd](https://github.com/iskron-ai/skills/commit/ad935cdf90698a7b90a99989f8cc98e12963230a))
+* **standing:** the agy recipe claims only what was observed — a second graph's seat listens by its own line, not seen live ([#937](https://github.com/iskron-ai/skills/issues/937)) ([dbc0954](https://github.com/iskron-ai/skills/commit/dbc0954ea9a74b236ddf3ed993bae9ad2a818bea))
+
 ## [8.16.9](https://github.com/iskron-ai/skills/compare/v8.16.8...v8.16.9) (2026-11-28)
 
 
