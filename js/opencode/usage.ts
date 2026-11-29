@@ -22,8 +22,11 @@ export interface UsagePayload {
 }
 
 type Kinds = { input: number; output: number; cache_read: number; cache_write: number };
-/** A session's snapshot as held: the step's model ref and the last cumulative counters ride along. */
-type Held = UsagePayload & { ref?: string; last?: Kinds };
+/**
+ * A session's snapshot as held: the step's model ref, the counters the current model counts from
+ * (`last`) and whether any step began (`stepped`) ride along, unsent.
+ */
+type Held = UsagePayload & { ref?: string; last?: Kinds; stepped?: boolean };
 const KINDS = ["input", "output", "cache_read", "cache_write"] as const;
 
 /**
@@ -101,7 +104,7 @@ export function createUsageFeed(opts: {
         clearTimeout(timer);
       }
     }
-    const { ref, last: _last, ...p } = u;
+    const { ref, last: _last, stepped: _stepped, ...p } = u;
     if (ref && windows.has(ref)) p.window = windows.get(ref);
     if (p.by_model) p.by_model = structuredClone(p.by_model); // the snapshot as of now
     await opts
@@ -147,6 +150,7 @@ export function createUsageFeed(opts: {
           delete u.window;
           u.ref = ref;
           u.model = ref;
+          u.stepped = true;
           void loadWindows();
           break;
         }
@@ -157,11 +161,10 @@ export function createUsageFeed(opts: {
         case "session.usage.updated": {
           if (!ev.data?.tokens) return;
           const cur = kinds(ev.data.tokens);
-          // Growth before any step names a model waits for it: it is that first step's model's.
-          if (u.model) {
-            grow((u.by_model ??= {}), u.model, u.last, cur);
-            u.last = cur;
-          }
+          // Growth before any step waits for it: it is that first step's model's. Growth in a
+          // step of no known model is no model's: the total keeps it, by_model does not.
+          if (u.model) grow((u.by_model ??= {}), u.model, u.last, cur);
+          if (u.model || u.stepped) u.last = cur;
           Object.assign(u, { tokens: spent(ev.data.tokens), ...cur });
           break;
         }

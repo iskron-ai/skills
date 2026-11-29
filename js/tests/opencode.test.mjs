@@ -2343,6 +2343,54 @@ test("usage events reach the holding session's bridge as iskron/usage, with the 
   }
 });
 
+/** A held session fed by usage events, its iskron/usage arguments as the bridge got them (#6401). */
+async function usageStage(name) {
+  const calls = join(SANDBOX, `${name}.calls`);
+  writeFileSync(calls, "");
+  const b = bridgeEnv(name, { FB_CALLS: calls, ISKRON_USAGE_DEBOUNCE_MS: 50 });
+  const rec = await plugin(b.env, { sessions: [{ id: name, location: { directory: "/work/u" } }] });
+  const sent = () =>
+    readFileSync(calls, "utf8")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+      .filter((c) => c.name === "iskron/usage")
+      .map((c) => c.arguments);
+  const tok = (input) => ({ input, output: 0, reasoning: 0, cache: { read: 0, write: 0 } });
+  const emit = (type, data) => rec.emit({ type, data: { sessionID: name, ...data } });
+  await serverTools(rec);
+  await rec.call("iskron_channel", { action: "connect" }, name);
+  appendFileSync(`${b.events}.${pidOf(b.log)}`, event("held", { key: `${name}--931--nks-dev` }));
+  await until(() => rec.said().includes(`мост держит место ${name}--931--nks-dev`), "held");
+  return {
+    rec,
+    sent,
+    step: (id) => emit("session.step.started", { model: id ? { id, providerID: "p" } : {} }),
+    use: (input) => emit("session.usage.updated", { tokens: tok(input) }),
+    ended: (input) => emit("session.step.ended", { tokens: tok(input) }),
+  };
+}
+const kindsOf = (input) => ({ input, output: 0, cache_read: 0, cache_write: 0 });
+
+// #6401, review: a step whose model is unknown spends for no model — the total keeps it, by_model
+// does not — and the next known model starts from the counter at its own step's start.
+test("usage: an unknown model's step is credited to no model, the next model counts from its own start", async () => {
+  const u = await usageStage("usage-unknown");
+  try {
+    u.step("m1");
+    u.use(100);
+    u.step(null);
+    u.use(150);
+    u.step("m2");
+    u.use(200);
+    await until(() => u.sent().at(-1)?.input === 200, "the second model's call");
+    assert.deepEqual(u.sent().at(-1).by_model, { "p/m1": kindsOf(100), "p/m2": kindsOf(50) });
+  } finally {
+    await u.rec.stop();
+  }
+});
+
 // The session's word on its turn for the seat's pulse (graph nks-dev: #7529): busy on
 // session.status busy, idle with turn_at at the turn's end, interrupted on an interrupt —
 // each change to the holding session's bridge as iskron/pulse.
