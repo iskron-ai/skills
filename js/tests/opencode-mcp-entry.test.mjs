@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
+import { dirname } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -62,6 +63,26 @@ test("duplicate MCP entries are removed and named once in the root's next reply"
     };
     await rec.hooks["tool.execute.after"][0]({ sessionID: "root", status: "completed" });
     assert.equal(reads, 0, "a root with no pending notice needs no session lookup");
+  } finally {
+    await rec.stop();
+  }
+});
+
+test("relative bridge arguments are resolved only against the entry cwd", async () => {
+  const bridge = fileURLToPath(new URL("./fake-bridge.mjs", import.meta.url));
+  const rec = await plugin(
+    { ISKRON_ROOT_SEAT: "0", ISKRON_BRIDGE_PATH: bridge },
+    {
+      location: { directory: dirname(bridge) },
+      initialMcp: {
+        wrong: { type: "local", command: ["node", "fake-bridge.mjs"], cwd: "/opt/unrelated" },
+        unknown: { type: "local", command: ["node", "fake-bridge.mjs"] },
+        actual: { type: "local", command: ["node", "fake-bridge.mjs"], cwd: dirname(bridge) },
+      },
+    },
+  );
+  try {
+    assert.deepEqual([...rec.mcp().keys()], ["wrong", "unknown"]);
   } finally {
     await rec.stop();
   }

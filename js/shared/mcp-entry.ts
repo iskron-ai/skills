@@ -1,6 +1,6 @@
 // Doctor reports possible matches; the runtime removes only a proven delivery path.
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 
 import {
   BRIDGE_FILE,
@@ -32,9 +32,15 @@ export function looksLikeBridge(v: unknown): string {
 
 export function isDeliveryBridge(v: unknown, loaded: string | null, cwd: string): boolean {
   const suffix = `/skills/${BRIDGE_SKILL}/scripts/${BRIDGE_FILE}`;
+  const entryCwd = (v as { cwd?: unknown } | null)?.cwd;
+  const base =
+    typeof entryCwd === "string" && entryCwd
+      ? resolve(cwd, entryCwd.startsWith("~/") ? join(homedir(), entryCwd.slice(2)) : entryCwd)
+      : null;
   return commandParts(v).some((part) => {
     const expanded = part.startsWith("~/") ? join(homedir(), part.slice(2)) : part;
-    const path = resolve(cwd, expanded);
+    if (!isAbsolute(expanded) && !base) return false;
+    const path = resolve(base ?? cwd, expanded);
     return (
       (loaded !== null && path === resolve(loaded)) ||
       path === resolve(homeBridgePath()) ||
