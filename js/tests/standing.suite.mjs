@@ -5544,6 +5544,7 @@ test("watchdog-codex on one's own close puts the batch the bridge flushed into t
   const door = await startFakeCodex(
     join(home, "app-server-control", "app-server-control.sock"),
     log,
+    { readDelayMs: 300 },
   );
   t.after(() => door.stop());
   const wd = runClient("watchdog-codex", dir, key, 15_000, {
@@ -5551,20 +5552,32 @@ test("watchdog-codex on one's own close puts the batch the bridge flushed into t
     CODEX_THREAD_ID: "thread-flush",
   });
   await waitFor(() => wd.err.includes("слушаю стояние"), "the codex watchdog to attach");
+  // Every failure names what each side saw: the watchdog, the door's log, the bridge.
+  const seen = () =>
+    `\n--- watchdog:\n${wd.err}\n--- thread:\n${readFileSync(log, "utf8")}\n--- bridge:\n${bridge.stderr}`;
   await sendRoom(fake, progress(49));
   await new Promise((r) => setTimeout(r, 500));
-  assert.doesNotMatch(readFileSync(log, "utf8"), /записей/, "the batch is still held");
+  assert.doesNotMatch(readFileSync(log, "utf8"), /записей/, `the batch is still held${seen()}`);
   const reply = await bridge.call("tools/call", 7, {
     name: "iskron_channel",
     arguments: { action: "close", realm: "nks-dev" },
   });
-  assert.ok(!reply.result?.isError, JSON.stringify(reply));
+  assert.ok(!reply.result?.isError, `${JSON.stringify(reply)}${seen()}`);
   const r = await wd.done;
-  assert.equal(r.exit, 0, `one's own close is not a lost bridge:\n${wd.err}`);
+  assert.equal(r.exit, 0, `one's own close is not a lost bridge:${seen()}`);
+  // The watchdog's exit is no sign the door has read what it was sent: the bytes the watchdog
+  // wrote before it died are read on the door's own turn — the door here reads 300 ms late. Its
+  // log is waited for; the watchdog is gone, so whatever arrives was sent before the exit.
+  const turn = /turn\/start[^\n]*записей 1, тебе 0/;
+  await waitFor(
+    () => turn.test(readFileSync(log, "utf8")),
+    "the door to read the turn",
+    5000,
+  ).catch(() => {});
   assert.match(
     readFileSync(log, "utf8"),
-    /turn\/start[^\n]*записей 1, тебе 0/,
-    `the flushed batch reached the thread before the exit:\n${wd.err}`,
+    turn,
+    `the flushed batch reached the thread before the exit:${seen()}`,
   );
 });
 
@@ -6694,6 +6707,26 @@ for (const graphFirst of [true, false]) {
       env: { ISKRON_BRIDGE_ROOM_BATCH_MS: "300" },
     });
     await waitFor(() => fake.state.ws.size === 1, "the socket");
+    // The question is its printed frame, not its bare number: a random seat id once carried the
+    // digits 5829 (…4a139d582940, CI) and a bare /5829/ read the hello as the question. That
+    // seat id is pinned here, so a bare-number match fails every run, not one in thousands.
+    const question = /событие графа|"vimarsha_seq":\s*5829\b/;
+    await fake.control({
+      ws_send: JSON.stringify({
+        type: "hello",
+        pending: 0,
+        standings: [
+          {
+            karta_seq: 931,
+            pending: 0,
+            realm: "@nks/nks-dev",
+            standing: "@tester:proba",
+            standing_id: "312903fb-9a82-4dc7-b270-4a139d582940",
+          },
+        ],
+        ping_interval_seconds: 30,
+      }),
+    });
     const busy = runClient("watchdog", dir, key, 8000);
     t.after(() => busy.proc.kill("SIGKILL"));
     await waitFor(() => busy.out.includes("слушаю стояние"), "the current watchdog");
@@ -6701,12 +6734,13 @@ for (const graphFirst of [true, false]) {
     const room = { ...progress(733320), event_id: 733320 };
     for (const f of graphFirst ? [graph, room] : [room, graph]) await sendRoom(fake, f);
     await new Promise((resolve) => setTimeout(resolve, 800));
-    assert.doesNotMatch(busy.out, /5829|записей/, "no timer interrupts the current arm");
+    assert.doesNotMatch(busy.out, question, "no timer interrupts the current arm");
+    assert.doesNotMatch(busy.out, /записей/, "no timer interrupts the current arm");
     busy.proc.kill("SIGKILL");
     await busy.done;
     const next = runClient("watchdog", dir, key, 8000);
     t.after(() => next.proc.kill("SIGKILL"));
-    await waitFor(() => next.out.includes("5829"), "the pending question at rearm");
+    await waitFor(() => /"vimarsha_seq":\s*5829\b/.test(next.out), "the pending question at rearm");
     assert.doesNotMatch(next.out, /записей/, "room copy adds no count");
     await waitSeen(standings, "ev:733320");
     next.proc.kill("SIGKILL");
@@ -6715,7 +6749,8 @@ for (const graphFirst of [true, false]) {
     t.after(() => again.proc.kill("SIGKILL"));
     await waitFor(() => again.out.includes("слушаю стояние"), "the next arm");
     await new Promise((resolve) => setTimeout(resolve, 300));
-    assert.doesNotMatch(again.out, /5829|записей/, "read graph and room are not replayed");
+    assert.doesNotMatch(again.out, question, "read graph and room are not replayed");
+    assert.doesNotMatch(again.out, /записей/, "read graph and room are not replayed");
     again.proc.kill("SIGKILL");
     await again.done;
   });
@@ -7006,7 +7041,12 @@ test("graph inbox contract: owner stop drops the bridge's pending soft batch", a
   await new Promise((resolve) => setTimeout(resolve, 300));
   await fake.control({ ws_close: 4001, ws_close_reason: "revoked:person" });
   assert.equal((await wd.done).exit, 0, wd.err);
-  assert.doesNotMatch(wd.out, /5829/, "stopped pending graph is not handed out");
+  // The question's frame, not its bare number: the hello's random seat id may carry 5829.
+  assert.doesNotMatch(
+    wd.out,
+    /событие графа|"vimarsha_seq":\s*5829\b/,
+    "stopped pending graph is not handed out",
+  );
   assert.ok(!bridge.notifications.some((n) => n.params?.data?.kind === "backlog"));
   const marks = readdirSync(standings)
     .filter((f) => f.endsWith(".seen"))
