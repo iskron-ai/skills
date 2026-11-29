@@ -1385,6 +1385,12 @@ test("повторное рукопожатие харнеса после зак
       (await bridge.call("initialize", 2, INIT_PARAMS)).result,
       "сессия должна существовать",
     );
+    const args = {
+      name: "iskron_update",
+      arguments: { realm: "nks-dev", node_id: 1, basis_version: 1 },
+    };
+    const first = await bridge.call("tools/call", 20, args);
+    assert.doesNotMatch(JSON.stringify(first), /Сессия MCP сменилась/);
     await fake.control({ kill_session: true }); // простой за порогом — сессии больше нет
     const again = await bridge.call("initialize", 3, INIT_PARAMS);
     assert.ok(
@@ -1399,6 +1405,10 @@ test("повторное рукопожатие харнеса после зак
     assert.equal(fake.state.counts.init_unknown_session ?? 0, 0, "ни одного 404 на рукопожатии");
     const list = await bridge.call("tools/list", 4, {});
     assert.ok(list.result?.tools?.length, `вызов после рукопожатия: ${JSON.stringify(list)}`);
+    const next = await bridge.call("tools/call", 5, args);
+    assert.match(JSON.stringify(next), /Сессия MCP сменилась/);
+    const later = await bridge.call("tools/call", 6, args);
+    assert.doesNotMatch(JSON.stringify(later), /Сессия MCP сменилась/);
   });
 });
 

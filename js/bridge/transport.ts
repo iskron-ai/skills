@@ -229,6 +229,7 @@ export async function post(msg: JsonRpcMessage, heard: (m: JsonRpcMessage) => vo
   const gate = admit();
   if (gate.refused) throw new DownError(null, UpstreamError.NOT_SENT, false, gate.waitMs);
   const isInit = msg?.method === "initialize";
+  const previousSession = isInit ? state.sessionId : null;
   if (isInit && state.sessionId) {
     // An initialize opens a session and never rides one (the MCP spec): the id
     // of a session the server has closed makes every repeat of it a 404
@@ -343,7 +344,7 @@ export async function post(msg: JsonRpcMessage, heard: (m: JsonRpcMessage) => vo
       );
     }
     if (sid !== state.sessionId) {
-      noteSessionChange(state.sessionId, sid);
+      noteSessionChange(previousSession ?? state.sessionId, sid);
       noteOpened(sid);
     }
     state.sessionId = sid; // a session id may ride any answer, including an empty one
