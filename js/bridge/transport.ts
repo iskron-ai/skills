@@ -68,6 +68,11 @@ export const state = scoped(() => ({
   returned: null as string | null,
 }));
 
+function noteSessionChange(oldId: string | null, newId: string | null): void {
+  if (oldId && oldId !== newId)
+    hearLater(words(SESSION_CHANGE).changed(oldId.slice(-8), newId?.slice(-8) ?? "?"));
+}
+
 /**
  * A knock of this session's return through the machine's gate (returngate.ts, #11375). A
  * session that already came back through it does not wait again (#11413): its re-registration
@@ -337,7 +342,10 @@ export async function post(msg: JsonRpcMessage, heard: (m: JsonRpcMessage) => vo
         `upstream replaced the session mid-call (${state.sessionId} -> ${sid}) — this call may have gone unattributed`,
       );
     }
-    if (sid !== state.sessionId) noteOpened(sid);
+    if (sid !== state.sessionId) {
+      noteSessionChange(state.sessionId, sid);
+      noteOpened(sid);
+    }
     state.sessionId = sid; // a session id may ride any answer, including an empty one
     state.sessionToken = token;
     // A session opened with the header is bound at the handshake on a surface that
@@ -434,10 +442,7 @@ export async function reinitialize(): Promise<void> {
         );
       }
       if (got.result?.protocolVersion) state.protocolVersion = got.result.protocolVersion;
-      if (oldId && oldId !== state.sessionId)
-        hearLater(
-          words(SESSION_CHANGE).changed(oldId.slice(-8), state.sessionId?.slice(-8) ?? "?"),
-        );
+      noteSessionChange(oldId, state.sessionId);
       // The answer that was swallowed here used to leave the handshake cache
       // (deliver.ts, #4790) quoting whatever the harness's own initialize saw
       // last — stale the moment the server ships a new version between the two.

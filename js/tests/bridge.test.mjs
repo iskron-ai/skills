@@ -1483,6 +1483,8 @@ test("a silent mid-call session turnover rebinds before the next write", async (
       assert.match(bridge.stderr, /upstream replaced the session mid-call/);
       const write = await bridge.call("tools/call", 6, { name: "iskron_channel", arguments: SEND });
       assert.equal(write.result?.isError, undefined, JSON.stringify(write));
+      assert.match(JSON.stringify([read, write]), /Сессия MCP сменилась/);
+      assert.equal((JSON.stringify([read, write]).match(/Сессия MCP сменилась/g) ?? []).length, 1);
       assert.match(write.result.content[0].text, /принято стоянием proba/);
       assert.equal(fake.state.counts.unattributed, 0);
     },
