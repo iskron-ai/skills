@@ -9,13 +9,8 @@ export interface LeadWords {
   placeClosed: () => string;
   placeEvictedRefusal: () => string;
   placeClosedRefusal: () => string;
-  /** done — endKept либо endPlain; said — итог, пусто — текста нет. */
-  end: (who: string, why: string, done: string, said: string) => string;
-  /** Пометка усечённого итога: показано shown знаков из total. */
-  cut: (shown: number, total: number) => string;
-  endKept: (who: string, kept: string) => string;
-  endPlain: () => string;
-  keptLine: (who: string, place: string) => string;
+  /** Строка журнала о конце (не слово родителю: о конце ему говорит child_ended сервера). */
+  endSaid: (who: string, why: string) => string;
   keptSaid: (who: string, place: string) => string;
   unrevokedUnknown: (who: string) => string;
   /** places — места через запятую. */
@@ -37,8 +32,6 @@ export interface LeadWords {
   endUnwritten: (sessionID: string, message: string) => string;
   endUnlifted: (sessionID: string, message: string) => string;
   notDown: (who: string, message: string) => string;
-  /** The server's child_ended told the parent: the plugin's own end word is not sent. */
-  serverSaidEnd: (who: string) => string;
   leftSeat: () => string;
   leftCases: () => string;
   leftCase: (room: string) => string;
@@ -83,27 +76,19 @@ export const LEAD: Readonly<Record<Lang, LeadWords>> = {
       "его место-спутник отозвано не через запустившего или закрыто платформой (4001)",
     placeEvictedRefusal: () => "её место-спутник вытеснено другим держателем",
     placeClosedRefusal: () => "её место-спутник отозвано или закрыто платформой (4001)",
-    cut: (shown, total) =>
-      `\n[итог усечён: показано ${shown} из ${total} знаков — целиком в его деле]`,
-    end: (who, why, done, said) =>
-      `Искрон: субагент ${who} КОНЧЕН — ${why}. Конец поручения, не ход: ${done}` +
-      `Итог — свидетельство, не приёмка; проверь дело и носитель:\n${said || "(текста нет — смотри его дело)"}`,
-    endKept: (who, kept) =>
-      `${keptRu(who, kept)}; снять его — iskron_channel(action="revoke", standing="${kept}"), только словом человека. `,
-    endPlain: () =>
-      "мост субагента гасится: из дел он выходит, место снимается (не снимется — скажу отдельно). ",
-    keptLine: keptRu,
+    endSaid: (who, why) =>
+      `Искрон: субагент ${who} кончен — ${why}; родителю о конце места скажет сервер (child_ended)`,
     keptSaid: (who, place) => `Искрон: ${keptRu(who, place)}`,
     unrevokedUnknown: (who) =>
       `Искрон: мост субагента ${who} погашен; снял ли он место — не ответил: осталось на доске — сними iskron_channel(action="revoke").`,
     unrevoked: (who, places, first) =>
       `Искрон: у субагента ${who} место не снято (сеть): ${places} — сними iskron_channel(action="revoke", standing="${first}").`,
     turn: (place) =>
-      `Искрон: ${place} сдал ход, не поручение; ждёт кадров дела. Итог придёт словом «КОНЧЕН». Отпустить — iskron_channel(action="revoke", standing="${place}").`,
+      `Искрон: ${place} сдал ход, не поручение; ждёт кадров дела. О конце скажет сервер (child_ended). Отпустить — iskron_channel(action="revoke", standing="${place}").`,
     notice: (child, place) =>
-      `Искрон: <subagent sessionID="${child}" state="completed"> — конец ХОДА ${place}, не поручения: ведущий ждёт кадров дела. Итог — слово «КОНЧЕН». Отпустить — iskron_channel(action="revoke", standing="${place}").`,
+      `Искрон: <subagent sessionID="${child}" state="completed"> — конец ХОДА ${place}, не поручения: ведущий ждёт кадров дела. О конце скажет сервер (child_ended). Отпустить — iskron_channel(action="revoke", standing="${place}").`,
     release: (who) =>
-      `Искрон: субагент ${who} отпущен — его мост погашен, из дел он выведен, место снято на платформе; итог лёг сюда синтетикой.`,
+      `Искрон: субагент ${who} отпущен — его мост погашен, из дел он выведен, место снято на платформе.`,
     unreleased: (who, why) =>
       `Искрон: субагент ${who} кончен и его мост погашен, но место НЕ снято — платформа ответила: ${why}. ` +
       `Оно висит на доске: повтори iskron_channel(action="revoke", standing="${who}", karta) или скажи человеку.`,
@@ -126,8 +111,6 @@ export const LEAD: Readonly<Record<Lang, LeadWords>> = {
     endUnlifted: (sessionID, message) =>
       `Искрон: субагент сессии ${sessionID} встал снова, но запись его конца на диске не снята (${message}) — после перезагрузки плагина он снова будет считаться кончившимся`,
     notDown: (who, message) => `Искрон: мост субагента ${who} не погашен после итога — ${message}`,
-    serverSaidEnd: (who) =>
-      `Искрон: о конце субагента ${who} родителю сказал сервер (child_ended) — своё слово плагин не шлёт`,
     leftSeat: () => "ушёл с места по исходу",
     leftCases: () => "ушёл из дел по исходу",
     leftCase: (room) => `вышел из дела №${room} по исходу`,
@@ -176,30 +159,22 @@ export const LEAD: Readonly<Record<Lang, LeadWords>> = {
       "its satellite seat was revoked not through the launcher or closed by the platform (4001)",
     placeEvictedRefusal: () => "its satellite seat was evicted by another holder",
     placeClosedRefusal: () => "its satellite seat was revoked or closed by the platform (4001)",
-    cut: (shown, total) =>
-      `\n[outcome truncated: ${shown} of ${total} characters shown — whole in its case]`,
-    end: (who, why, done, said) =>
-      `Iskron: subagent ${who} ENDED — ${why}. This is the end of the errand, not a turn: ${done}` +
-      `The outcome is its last word — testimony, not acceptance; its case and the carrier hold the grounds:\n${said || "(it left no text — see its case)"}`,
-    endKept: (who, kept) =>
-      `${keptEn(who, kept)}; to revoke it — iskron_channel(action="revoke", standing="${kept}"), only on the human's word. `,
-    endPlain: () =>
-      "the subagent's bridge goes down: it leaves its cases, its seat is revoked (if it is not, I will say so separately). ",
-    keptLine: keptEn,
+    endSaid: (who, why) =>
+      `Iskron: subagent ${who} has ended — ${why}; the server tells the parent of its seat's end (child_ended)`,
     keptSaid: (who, place) => `Iskron: ${keptEn(who, place)}`,
     unrevokedUnknown: (who) =>
       `Iskron: the bridge of subagent ${who} is down; whether it revoked its seat it did not answer: if it is left on the board — revoke it with iskron_channel(action="revoke").`,
     unrevoked: (who, places, first) =>
       `Iskron: subagent ${who}'s seat was not revoked (network): ${places} — revoke it with iskron_channel(action="revoke", standing="${first}").`,
     turn: (place) =>
-      `Iskron: subagent ${place} handed over a turn, not the errand — it goes on and waits for frames of its case; the outcome lands here at its end. ` +
+      `Iskron: subagent ${place} handed over a turn, not the errand — it goes on and waits for frames of its case; the server tells of its end (child_ended). ` +
       `To release it earlier — iskron_channel(action="revoke", standing="${place}").`,
     notice: (child, place) =>
       `Iskron: the OpenCode notice <subagent sessionID="${child}" state="completed"> is the end of a TURN of subagent ${place}, not of the errand: ` +
-      `it is a lead, stands on its own seat and waits for frames of its case. Do not count it finished — the outcome lands here with the word «ENDED» at its end. ` +
+      `it is a lead, stands on its own seat and waits for frames of its case. Do not count it finished — the server tells of its end (child_ended). ` +
       `To release it earlier — iskron_channel(action="revoke", standing="${place}").`,
     release: (who) =>
-      `Iskron: subagent ${who} is released — its bridge is down, it is out of its cases, its seat is revoked on the platform; the outcome landed here as a synthetic message.`,
+      `Iskron: subagent ${who} is released — its bridge is down, it is out of its cases, its seat is revoked on the platform.`,
     unreleased: (who, why) =>
       `Iskron: subagent ${who} has ended and its bridge is down, but its seat is NOT revoked — the platform answered: ${why}. ` +
       `It hangs on the board: repeat iskron_channel(action="revoke", standing="${who}", karta) or tell the human.`,
@@ -225,8 +200,6 @@ export const LEAD: Readonly<Record<Lang, LeadWords>> = {
       `Iskron: the subagent of session ${sessionID} stood again, but the record of its end was not removed from disk (${message}) — after a plugin reload it will count as ended again`,
     notDown: (who, message) =>
       `Iskron: the bridge of subagent ${who} was not put down after the outcome — ${message}`,
-    serverSaidEnd: (who) =>
-      `Iskron: the server told the parent of subagent ${who}'s end (child_ended) — the plugin sends no word of its own`,
     leftSeat: () => "left its seat by the outcome",
     leftCases: () => "left its cases by the outcome",
     leftCase: (room) => `left case №${room} by the outcome`,

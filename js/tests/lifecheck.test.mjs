@@ -1,12 +1,11 @@
 // Побудка о живости (дело №1046): кадр платформы с provenance.wake="life_check" — не такт.
-// Ни свёртка тактов, ни пачка побудки его не берут и не вытесняют; в OpenCode он идёт
-// отдельным промптом в очередь корня, а место дочерней сессии ребёнка не будит — корню строка о нём.
+// Ни свёртка тактов, ни пачка побудки его не берут и не вытесняют; в OpenCode он хода не
+// открывает вовсе — живость спрашивают у моста, не у сессии (#11362).
 // Исходники импортируются напрямую (Node снимает типы), как в eventcopy.test.mjs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { Backlog } from "../bridge/backlog.ts";
-import { FRAME_MARK } from "../delivery/protocol.ts";
 import { foldedTacts, isLifeCheck, isTact, onlyTacts, splitBatch } from "../shared/seen.ts";
 
 process.env.ISKRON_BRIDGE_LANG = "ru";
@@ -86,20 +85,20 @@ const opencode = (parents = new Map()) => {
 const frameEv = (f) => ({ data: { kind: "frame", frame: f, raw: JSON.stringify(f) } });
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test("OpenCode: a life check is one queued prompt, the platform's text, the warned seat and the way to answer, no counts riding", async () => {
-  const { ch, prompts } = opencode();
+// #11362: liveness is the bridge's to answer (a control frame), never a turn — the older message
+// frame of a life check opens no prompt in OpenCode, root or child, named seat or not.
+test("OpenCode: a life check frame opens no prompt — root or child, its seat named or not", async () => {
+  const { ch, prompts } = opencode(new Map([["kid", "root"]]));
   ch.onEvent("A", frameEv(life("life-1", { to_standing: "@alari:host.repo.opus-5" })));
   ch.onEvent("A", frameEv(life("life-2")));
-  await pause(50);
-  assert.equal(prompts.length, 2);
-  assert.equal(prompts[0].sessionID, "A");
-  assert.equal(prompts[0].delivery, "queue");
-  const head = `${FRAME_MARK} 8 ч нет твоего действия. Если не обновишь статус, будешь погашен.\n\n`;
-  assert.equal(prompts[0].text, `${head}Предупреждено место: host.repo.opus-5.\n${REPLY_RU}`);
-  assert.equal(
-    prompts[1].text,
-    `${head}Предупреждено место: место не названо платформой.\n${REPLY_RU}`,
+  ch.onEvent(
+    "kid",
+    { data: { kind: "held", key: "k", place: { realm: "@x/dev", karta: "931", name: "s.sub-1" } } },
+    true,
   );
+  ch.onEvent("kid", frameEv(life("life-3")), true);
+  await pause(50);
+  assert.deepEqual(prompts, [], "a life check opened a turn");
 });
 
 // Case №1046: the frame names its seat by id only — the bridge gives it the name of its seat with
@@ -120,53 +119,6 @@ test("a life check addressed by id only gets its seat's name from the bridge; an
 
 const REPLY_RU =
   "Ответь действием: обнови занятость — iskron_stand(realm, status=<чем занят>) — или скажи в деле.";
-
-// Решение ведущего №1046 («root»): место дочерней сессии ребёнка не будит — корню строка о
-// нём с вызовом revoke; строки «обнови занятость» корню нет: его занятость ребёнка не спасает.
-test("OpenCode: a child session's life check wakes not the child: its root gets a line about the seat, with revoke, without the status line", async () => {
-  const { ch, prompts } = opencode(
-    new Map([
-      ["kid", "mid"],
-      ["mid", "root"],
-    ]),
-  );
-  ch.onEvent(
-    "kid",
-    { data: { kind: "held", key: "k", place: { realm: "@x/dev", karta: "931", name: "s.sub-1" } } },
-    true,
-  );
-  ch.onEvent("kid", frameEv(life()), true);
-  // Без «held» — место по адресу кадра; корень неизвестен — самый свежий.
-  ch.onEvent(
-    "orphan",
-    frameEv(life("life-2", { to_standing: "@alari:o.sub-2", karta_seq: 48, realm: "@x/dev" })),
-    true,
-  );
-  await pause(50);
-  assert.deepEqual(
-    prompts.map((p) => p.sessionID),
-    ["root", "fresh"],
-    "the child was woken",
-  );
-  assert.ok(prompts.every((p) => p.delivery === "queue"));
-  assert.match(prompts[0].text, /место субагента s\.sub-1 предупреждено/);
-  assert.ok(
-    prompts[0].text.includes(
-      'iskron_channel(realm="@x/dev", action="revoke", standing="s.sub-1", karta=931)',
-    ),
-    prompts[0].text,
-  );
-  assert.ok(
-    prompts[1].text.includes(
-      'iskron_channel(realm="@x/dev", action="revoke", standing="o.sub-2", karta=48)',
-    ),
-    prompts[1].text,
-  );
-  for (const p of prompts) {
-    assert.ok(!p.text.includes("обнови занятость"), `the status line went to the root:\n${p.text}`);
-    assert.ok(!p.text.includes("погашен"), "the child's warning text went to the root");
-  }
-});
 
 // Общий текст кадра — у pi и сторожей (Monitor, exit, Codex): тело и строка хода ответа.
 test("the shared frame text of a life check: the platform's text, then the way to answer — ru and en", async () => {
@@ -193,11 +145,4 @@ test("the shared frame text of a life check: the platform's text, then the way t
   );
   assert.equal(FRAME_TEXT.en.lifeCheckSeat("o.sub-2"), "Seat warned: o.sub-2.");
   assert.equal(FRAME_TEXT.en.lifeCheckSeat(""), "Seat warned: the platform did not name the seat.");
-  const { OPENCODE } = await import("../delivery/index.ts");
-  assert.ok(
-    OPENCODE.en
-      .lifeCheckChild("s.sub-1", "931", "@x/dev")
-      .includes('iskron_channel(realm="@x/dev", action="revoke", standing="s.sub-1", karta=931)'),
-  );
-  assert.match(OPENCODE.ru.lifeCheckChild("", "", ""), /standing="<имя места>", karta=<роль>/);
 });

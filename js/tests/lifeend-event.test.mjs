@@ -2,8 +2,9 @@
 // <api>/channel/ws/{token}/event {event} — the api ends the session's seats, its ended[] is the
 // authority. Every way of ending goes through it: the harness's word (a deleted OpenCode session —
 // session_deleted, a lead subagent's end — subagent_ended) and the death window (process_died).
-// An api without the route (404 with no rule, 405 — the shape deployed today) falls back once to
-// the stop by the same token. On the former build (ISKRON_BRIDGE_PATH) no end event was sent.
+// There is no other path (api 0.212.0 carries the route on every battle): an answer without the
+// route ends nothing — no stop by token, no revoke by name. On the former build
+// (ISKRON_BRIDGE_PATH) such an answer fell back to the stop by the same token.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
@@ -70,17 +71,18 @@ test("a dead agent's end after the window goes as one end event, process_died", 
 });
 
 for (const absent of [404, 405])
-  test(`an api without the end-event route (${absent}): one try, then the stop by token once, logged`, async () => {
+  test(`an end event answered ${absent} with no rule ends nothing: no stop by token, no revoke by name`, async () => {
     await withFake(
       async ({ fake, dir, bridge }) => {
         const a = await bridge();
         await stood(a, "ev-old");
         const r = await a.request("iskron/end", { event: "session_deleted" });
         assert.equal(r.result?.ended, true, JSON.stringify(r));
+        assert.deepEqual(r.result?.failed, ["ev-old"], JSON.stringify(r));
         assert.equal(fake.state.endEvents.length, 1, "the end event tried once");
-        assert.equal(fake.state.counts.stops, 1, `the stop by token once:\n${journalOf(dir)}`);
-        assert.ok(closed(fake, "ev-old"), "the seat is off the board");
-        assert.match(journalOf(dir), /no end-event route on this api \((404|405)/);
+        assert.equal(fake.state.counts.stops, 0, `no stop by token:\n${journalOf(dir)}`);
+        assert.equal(revokesOf(fake, "ev-old"), 0, "no revoke by name");
+        assert.ok(!closed(fake, "ev-old"), "nothing ended by the bridge");
       },
       { endEvent: absent },
     );

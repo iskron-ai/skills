@@ -336,11 +336,11 @@ export async function startFakeNks(opts = {}) {
     stopAbsent: opts.stopAbsent ?? 0, // 404 | 405: api без снятия по ws-токену (№675)
     // The end event by the ws token (#11362): POST /api/channel/ws/{token}/event {event,
     // session_id?}. endEvent: true — the route answers 200 {ended:[ids], event} (a token not
-    // current — 404 ws_token_not_current, nothing ended); 404 (no rule) | 405 — an api without
-    // it, the shape deployed today (the default: 404); {status, rule} — that refusal, nothing ended
-    // (403 human_seat_needs_front, 422 event_unknown | session_id_invalid); "drop" — the
+    // current — 404 ws_token_not_current, nothing ended; the default: api 0.212.0 is on both
+    // battles); 404 (no rule) | 405 — an api without it; {status, rule} — that refusal, nothing
+    // ended (403 human_seat_needs_front, 422 event_unknown | session_id_invalid); "drop" — the
     // connection cut with no answer. stopKeeps applies: a seat another channel holds is not ended.
-    endEvent: opts.endEvent ?? 404,
+    endEvent: opts.endEvent ?? true,
     endEvents: [], // every end event's body as it came, answered or not
     takeInWindow: null, // "karta:name": чужой connect сразу после последней сверки моста (№677)
     stopKeeps: new Set(), // "karta:name": места, которые держит другой живой канал, — снятие по токену их не снимает
@@ -2179,10 +2179,13 @@ export async function startFakeNks(opts = {}) {
           }
           // As the real surface: only the revoked place's socket is closed — the
           // socket of another place the same bridge holds stays up (#5154).
+          // The close names who revoked: a revoke by a session of the seat's own account is
+          // revoked:self (stop words, #7492); revokeReason — another (the owner's revoked:person).
+          const why = Buffer.from(st.revokeReason ?? "revoked:self");
           for (const sock of st.ws) {
             if ((st.wsNames.get(sock) ?? name) !== name) continue;
             if (chan && st.wsChans.get(sock) === chan && !empty) continue;
-            sock.write(wsFrame(0x8, Buffer.from([4001 >> 8, 4001 & 0xff])));
+            sock.write(wsFrame(0x8, Buffer.concat([Buffer.from([4001 >> 8, 4001 & 0xff]), why])));
             setTimeout(() => sock.end(), 100).unref();
           }
           if (chan && empty) {

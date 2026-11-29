@@ -2020,10 +2020,9 @@ test("a tact held for a busy session goes past its own bound when no idle comes 
   }
 });
 
-// Case #1046: the platform warns a silent seat once — a frame with provenance.wake="life_check"
-// (api 0.130.0, not observed on the wire). It is its own prompt into the root session, queued:
-// an idle session wakes, a running turn is not cut; the platform's text as is and the way to
-// answer below it, in the session's language. A tact after it does not take its place.
+// Case #1046 → #11362: a silent seat's liveness the server asks the bridge by a control frame,
+// never the session. The older message frame with provenance.wake="life_check" opens no turn:
+// no prompt, nothing interrupted — idle or busy, root or child.
 const lifeCheck = (id = "life-1") => {
   const frame = {
     type: "message",
@@ -2036,83 +2035,32 @@ const lifeCheck = (id = "life-1") => {
   };
   return event("frame", { frame, raw: JSON.stringify(frame) });
 };
-const LIFE_REPLY_RU =
-  "Ответь действием: обнови занятость — iskron_stand(realm, status=<чем занят>) — или скажи в деле.";
 
-test("a life check at an idle session is one prompt of its own, queued: the platform's text and the way to answer", async () => {
-  const b = bridgeEnv("life-idle");
-  const rec = await plugin(b.env, { inboxIds: true });
-  try {
-    await serverTools(rec);
-    await rec.call("iskron_channel", { action: "connect" }, "s-life");
-    appendFileSync(`${b.events}.${pidOf(b.log)}`, lifeCheck());
-    await until(() => rec.prompts.length === 1, "the life check prompt");
-    const p = rec.prompts[0];
-    assert.equal(p.sessionID, "s-life");
-    assert.equal(p.delivery, "queue", "a running turn is not cut");
-    assert.ok(p.marked, "the delivery's mark is on the prompt");
-    assert.equal(
-      p.text,
-      "8 ч нет твоего действия. Если не обновишь статус, будешь погашен: следующая проверка около 14:00Z.\n\n" +
-        `Предупреждено место: host.repo.opus-5.\n${LIFE_REPLY_RU}`,
-    );
-    assert.match(rec.said(), /побудка о живости, кадр life-1/);
-    await delay(300);
-    assert.equal(rec.prompts.length, 1, "one warning, one prompt");
-    assert.equal(rec.interrupts.length, 0, "nothing is interrupted");
-  } finally {
-    await rec.stop();
-  }
-});
-
-test("a life check into a busy session is queued at once, the turn not cut; a tact after it waits and does not take its place", async () => {
-  const b = bridgeEnv("life-busy");
-  const rec = await plugin(b.env, { inboxIds: true });
-  try {
-    await serverTools(rec);
-    await rec.call("iskron_channel", { action: "connect" }, "s-life-b");
-    const pid = pidOf(b.log);
-    rec.emit({ type: "session.status", data: { sessionID: "s-life-b", status: { type: "busy" } } });
-    await delay(100);
-    appendFileSync(`${b.events}.${pid}`, lifeCheck());
-    await until(() => rec.prompts.length === 1, "the life check queued behind the turn");
-    assert.equal(rec.prompts[0].delivery, "queue");
-    assert.match(rec.prompts[0].text, /будешь погашен/);
-    appendFileSync(`${b.events}.${pid}`, tactBurst(1));
-    await delay(400);
-    assert.equal(rec.prompts.length, 1, "the tact went into a busy turn");
-    assert.equal(rec.interrupts.length, 0, "the busy turn was cut");
-    rec.emit({ type: "session.idle", data: { sessionID: "s-life-b" } });
-    await until(() => rec.prompts.length === 2, "the tact at idle");
-    assert.match(rec.prompts[1].text, /вахта 1/);
-    assert.doesNotMatch(rec.prompts[1].text, /погашен/, "the tact carries the life check");
-    assert.match(rec.prompts[0].text, /погашен/, "the life check prompt stays as laid");
-  } finally {
-    await rec.stop();
-  }
-});
-
-test("a life check speaks the session's language: the way to answer in English", async () => {
-  const b = bridgeEnv("life-en");
-  const rec = await plugin({ ...b.env, ISKRON_BRIDGE_LANG: "en" }, { inboxIds: true });
-  try {
-    await serverTools(rec);
-    await rec.call("iskron_channel", { action: "connect" }, "s-life-en");
-    appendFileSync(`${b.events}.${pidOf(b.log)}`, lifeCheck("life-en"));
-    await until(() => rec.prompts.length === 1, "the life check prompt");
-    assert.match(rec.prompts[0].text, /^8 ч нет твоего действия\./, "the platform's text as is");
-    assert.ok(
-      rec.prompts[0].text.endsWith(
-        "Answer with an action: update your status — iskron_stand(realm, status=<what you are doing>) — or say a word in the case.",
-      ),
-      rec.prompts[0].text,
-    );
-    assert.match(rec.prompts[0].text, /\nSeat warned: host\.repo\.opus-5\.\n/);
-    assert.doesNotMatch(rec.prompts[0].text, /Ответь|Предупреждено/);
-  } finally {
-    await rec.stop();
-  }
-});
+for (const busy of [false, true])
+  test(`an old life check frame into ${busy ? "a busy" : "an idle"} session opens no turn: no prompt, nothing interrupted; a tact after it still wakes`, async () => {
+    const b = bridgeEnv(`life-none-${busy}`);
+    const rec = await plugin(b.env, { inboxIds: true });
+    const s = `s-life-${busy}`;
+    try {
+      await serverTools(rec);
+      await rec.call("iskron_channel", { action: "connect" }, s);
+      const pid = pidOf(b.log);
+      if (busy)
+        rec.emit({ type: "session.status", data: { sessionID: s, status: { type: "busy" } } });
+      await delay(100);
+      appendFileSync(`${b.events}.${pid}`, lifeCheck());
+      await delay(500);
+      assert.deepEqual(rec.prompts, [], "the life check opened no turn");
+      assert.equal(rec.interrupts.length, 0, "nothing is interrupted");
+      appendFileSync(`${b.events}.${pid}`, tactBurst(1));
+      if (busy) rec.emit({ type: "session.idle", data: { sessionID: s } });
+      await until(() => rec.prompts.length === 1, "the tact");
+      assert.match(rec.prompts[0].text, /вахта 1/);
+      assert.doesNotMatch(rec.prompts[0].text, /погашен/, "the tact carries no life check");
+    } finally {
+      await rec.stop();
+    }
+  });
 
 // A new root session asks its bridge to take back the place of its directory
 // before the first call: the record a previous plugin instance left on disk
@@ -5438,7 +5386,7 @@ test("an evicted satellite seat is not holding: no loss marker for it, and its b
     );
     // A satellite seat taken away ends the lead (#147 [140]): its busy line is refused, not
     // sent at all — under the root's role or any other.
-    await until(() => rec.synthetics.some((s) => /КОНЧЕН/.test(s.text)), "the evicted lead's end");
+    await until(() => endsSaid(rec).length === 1, "the evicted lead's end");
     await assert.rejects(
       rec.call("iskron_stand", { realm: "nks-dev", status: "после отъёма" }, "child"),
       /вытеснено другим держателем — поручение кончено/,
@@ -5599,7 +5547,11 @@ function turn(rec, text, sessionID = "child") {
 const settle = (rec, sessionID = "child") =>
   rec.emit({ type: "session.execution.succeeded", data: { sessionID } });
 
+/** The plugin's former end word into the parent — gone (#11362 п.6): none may appear. */
 const ends = (rec) => rec.synthetics.filter((s) => / КОНЧЕН —/.test(s.text));
+/** The child's end as the plugin journals it, «<why>» each: the parent hears of it from the server. */
+const endsSaid = (rec) =>
+  [...rec.said().matchAll(/субагент \S+ кончен — ([^;\n]*); родителю/g)].map((m) => m[1]);
 
 // The host archived a lead child while the plugin was down: it ended, though no local end mark
 // names it and the session is still readable — its satellite's seat is not returned to it.
@@ -5765,25 +5717,6 @@ test("a lead child's failed turn is told to its parent once per run of failures,
   }
 });
 
-// The end carries the child's last text as testimony, not acceptance, and a cut is said, not
-// hidden behind an ellipsis.
-test("a lead child's end names its last word testimony and says how much of a long one is shown", async () => {
-  const { rec, childPid } = await leadChild("lead-cut");
-  try {
-    turn(rec, "а".repeat(4100));
-    await until(() => rec.synthetics.some((s) => /сдал ход/.test(s.text)), "the turn word");
-    await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "child");
-    settle(rec);
-    await until(() => !alive(childPid), "the child's bridge to go");
-    await until(() => ends(rec).length === 1, "the end in the parent");
-    const text = ends(rec)[0].text;
-    assert.match(text, /Итог — свидетельство, не приёмка; проверь дело и носитель/);
-    assert.match(text, /\[итог усечён: показано 4000 из 4100 знаков/);
-  } finally {
-    await rec.stop();
-  }
-});
-
 // #147 [150], e2e10 on OpenCode 2.0.22: the human cancels the PARENT's turn while the child
 // runs (background=false) — OpenCode's task tool interrupts the child too, with the same
 // reason «user» (subagent.ts: onInterrupt → sessions.interrupt(child)). That is a dropped
@@ -5829,26 +5762,27 @@ for (const order of ["parent first", "child first"])
   });
 
 // #147 [140] 1а: a satellite place the platform takes away (evicted 4000, gone idle 4002) or
-// its owner takes off (stopped 4001, #7440) ends the lead like a revoke — a word to the parent
-// without waking it — instead of a bridge without a place the reaper puts out half an hour
-// later, the parent told nothing. A stop also interrupts the child's running turn.
+// its owner takes off (stopped 4001, #7440) ends the lead like a revoke — the parent hears of it
+// from the server (child_ended, #11362 п.6) — instead of a bridge without a place the reaper puts
+// out half an hour later. A stop also interrupts the child's running turn.
 for (const kind of ["evicted", "dead", "stopped"])
-  test(`a lead child whose satellite place is ${kind} is ended with a word to the parent, not left to the reaper`, async () => {
+  test(`a lead child whose satellite place is ${kind} is ended, not left to the reaper — no plugin word into the parent`, async () => {
     const { b, rec, childPid } = await leadChild(`lead-${kind}`);
     try {
       const code = { dead: 4002, stopped: 4001, evicted: 4000 }[kind];
       const text = `ДЕЛАТЕЛЬ: канал закрыт кодом ${code} — токен мёртв. Зови connect`;
       appendFileSync(`${b.events}.${childPid}`, event(kind, { code, text }));
       await until(() => !alive(childPid), "the placeless child's bridge to go");
-      await until(() => ends(rec).length === 1, "the end in the parent");
-      assert.match(ends(rec)[0].text, /КОНЧЕН[\s\S]*место-спутник/);
+      await until(() => endsSaid(rec).length === 1, "the child's end");
+      assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
+      assert.match(endsSaid(rec)[0], /место-спутник/);
       assert.doesNotMatch(
-        ends(rec)[0].text,
+        endsSaid(rec)[0],
         /токен мёртв/,
         "a 4001 after a revoke is no dead token",
       );
-      if (kind !== "evicted") assert.match(ends(rec)[0].text, /отозвано/);
-      assert.equal(ends(rec)[0].resume, false, "the loss of the place does not wake the parent");
+      if (kind !== "evicted") assert.match(endsSaid(rec)[0], /отозвано/);
+      assert.equal(rec.synthetics.filter((s) => s.sessionID === "root").length, 0);
       if (kind === "stopped")
         assert.deepEqual(
           rec.interrupts,
@@ -6627,9 +6561,9 @@ test("the root's second stop after its held interrupts its descendants' turns ag
 });
 
 // e2e12 (№147): the parent was told «место снято» while the child's revoke had failed. The
-// end's word says the place is being taken down; the child's bridge ends its run after it
-// (iskron/end), and places not revoked come as a correction — not a second «КОНЧЕН», not waking.
-test("a lead child's end: a place its bridge could not revoke comes after «КОНЧЕН» as a correction that does not wake the parent", async () => {
+// child's bridge ends its run (iskron/end), and places not revoked come as a correction — the
+// one word of the plugin's own at an end (no seat end of the server to tell of), not waking.
+test("a lead child's end: a place its bridge could not revoke comes as a correction that does not wake the parent", async () => {
   const { rec, childPid } = await leadChild("lead-unrevoked", { FB_END_FAILED: SUB });
   try {
     await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "child");
@@ -6637,55 +6571,28 @@ test("a lead child's end: a place its bridge could not revoke comes after «КО
     await until(() => !alive(childPid), "the child's bridge to go");
     const fix = () => rec.synthetics.find((s) => /место не снято/.test(s.text));
     await until(fix, "the correction in the parent");
-    assert.equal(ends(rec).length, 1, "one «КОНЧЕН»");
-    assert.doesNotMatch(ends(rec)[0].text, /не снято/);
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
     assert.equal(fix().sessionID, "root");
     assert.match(fix().text, /место не снято \(сеть\): host\.repo\.opus-5\.sub-1/);
-    assert.doesNotMatch(fix().text, /КОНЧЕН/);
     assert.equal(fix().resume, false, "the correction does not wake the parent");
-    assert.ok(rec.synthetics.indexOf(ends(rec)[0]) < rec.synthetics.indexOf(fix()));
   } finally {
     await rec.stop();
   }
 });
 
-test("a lead child's end with its place revoked: no word after «КОНЧЕН»", async () => {
+test("a lead child's end with its place revoked: no word of the plugin's into the parent", async () => {
   const { rec, childPid } = await leadChild("lead-revoked");
   try {
     await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "child");
     settle(rec);
     await until(() => !alive(childPid), "the child's bridge to go");
-    await until(() => ends(rec).length === 1, "the end in the parent");
+    await until(() => endsSaid(rec).length === 1, "the child's end");
     await delay(300);
-    assert.equal(
-      rec.synthetics.filter((s) => s.sessionID === "root").length,
-      1,
-      "only «КОНЧЕН» in the parent",
+    assert.deepEqual(
+      rec.synthetics.filter((s) => s.sessionID === "root"),
+      [],
+      "nothing of the plugin's in the parent",
     );
-  } finally {
-    await rec.stop();
-  }
-});
-
-// 7.2.8 live (№147): with the child's run ended first (revoke with a retry, ~2 s), «КОНЧЕН»
-// lay down after OpenCode's own synthetic had woken the parent — it woke twice. The word
-// goes first, the bridge's iskron/end after it.
-test("a lead child's end: «КОНЧЕН» is laid before the child's bridge is asked to end its run", async () => {
-  const { rec } = await leadChild("lead-word-first");
-  const runEnded = () =>
-    readFileSync(join(SANDBOX, "lead-word-first.calls"), "utf8").includes('"name":"iskron/end"');
-  const synthetic = rec.ctx.session.synthetic;
-  let endedBeforeWord = null;
-  rec.ctx.session.synthetic = async (o) => {
-    if (/КОНЧЕН/.test(o.text)) endedBeforeWord = runEnded();
-    return synthetic(o);
-  };
-  try {
-    await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "child");
-    settle(rec);
-    await until(() => ends(rec).length === 1, "the end in the parent");
-    assert.equal(endedBeforeWord, false, "iskron/end went out only after the word");
-    await until(runEnded, "the run's end after the word");
   } finally {
     await rec.stop();
   }
@@ -6704,7 +6611,8 @@ for (const kind of ["leave", "evicted"])
         await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "child");
       else appendFileSync(`${b.events}.${childPid}`, event("evicted", { code: 4000, text: "x" }));
       if (kind === "leave") settle(rec);
-      await until(() => ends(rec).length === 1, "the end in the parent");
+      await until(() => endsSaid(rec).length === 1, "the child's end");
+      assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
       assert.ok(alive(childPid), "the child's bridge still ends its run");
       const before = sent().length;
       await assert.rejects(
@@ -6880,15 +6788,15 @@ test("a satellite of a root place with a long name — its base cut by the bridg
     await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "child");
     settle(rec);
     await until(() => !alive(childPid), "the satellite's bridge to go with its end");
-    await until(() => ends(rec).length === 1, "the end in the parent");
-    assert.match(ends(rec)[0].text, /место снимается/);
-    assert.doesNotMatch(ends(rec)[0].text, /не спутником/);
+    await until(() => endsSaid(rec).length === 1, "the child's end");
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
+    assert.doesNotMatch(rec.said(), /не спутником/, "taken down as a satellite");
   } finally {
     await rec.stop();
   }
 });
 
-test("a child that leaves its place by the outcome is ended: its bridge goes, the parent gets its last word marked as the end, its writes are refused", async () => {
+test("a child that leaves its place by the outcome is ended at its turn's end: its bridge goes, no plugin word into the parent, its writes are refused", async () => {
   const { rec, childPid, sent } = await leadChild("lead-leave");
   try {
     rec.emit({ type: "session.execution.started", data: { sessionID: "child" } });
@@ -6901,13 +6809,9 @@ test("a child that leaves its place by the outcome is ended: its bridge goes, th
     });
     rec.emit({ type: "session.execution.succeeded", data: { sessionID: "child" } });
     await until(() => !alive(childPid), "the child's bridge to go with its leave");
-    await until(() => ends(rec).length === 1, "the end in the parent");
-    const [end] = ends(rec);
-    assert.equal(end.sessionID, "root");
-    assert.match(
-      end.text,
-      /host\.repo\.opus-5\.sub-1 КОНЧЕН — ушёл с места[\s\S]*Конец поручения, не ход[\s\S]*Итог: мост починен\./,
-    );
+    await until(() => endsSaid(rec).length === 1, "the child's end");
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
+    assert.match(endsSaid(rec)[0], /^ушёл с места по исходу$/);
     assert.ok(
       !rec.synthetics.some((s) => /сдал ход/.test(s.text)),
       "the last turn is the end, not a turn",
@@ -6918,45 +6822,6 @@ test("a child that leaves its place by the outcome is ended: its bridge goes, th
       /дочерняя сессия кончена/,
     );
     assert.equal(sent().length, before, "the refused write reached no bridge");
-  } finally {
-    await rec.stop();
-  }
-});
-
-// The end's word goes into the parent BEFORE the child's bridge is put out: OpenCode
-// lays its own synthetic into the parent when the child goes quiet, and the plugin's
-// «КОНЧЕН» must stand in the parent's queue ahead of it.
-test("a child's end: the word into the parent is laid before the child's bridge is put out", async () => {
-  const { rec, childPid } = await leadChild("lead-order");
-  const synthetic = rec.ctx.session.synthetic;
-  let bridgeDuringWord = null;
-  rec.ctx.session.synthetic = async (o) => {
-    await delay(300); // the bridge, if put out first, is gone by now
-    if (/КОНЧЕН/.test(o.text)) bridgeDuringWord = alive(childPid);
-    return synthetic(o);
-  };
-  try {
-    await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "child");
-    settle(rec);
-    await until(() => ends(rec).length === 1, "the end in the parent");
-    assert.equal(bridgeDuringWord, true, "the child's bridge lives while the end's word is laid");
-    await until(() => !alive(childPid), "the child's bridge to go after the word");
-  } finally {
-    await rec.stop();
-  }
-});
-
-// OpenCode's own synthetic wakes the parent when the child goes quiet; a queued
-// «КОНЧЕН» would lie down only after that turn (seen live: +4.8 s). The end goes
-// steer — into the running turn at its next step — and wakes an idle parent.
-test("a child's end goes into the parent steer, waking it", async () => {
-  const { rec } = await leadChild("lead-steer");
-  try {
-    await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "child");
-    settle(rec);
-    await until(() => ends(rec).length === 1, "the end in the parent");
-    assert.equal(ends(rec)[0].delivery, "steer");
-    assert.equal(ends(rec)[0].resume, true);
   } finally {
     await rec.stop();
   }
@@ -6986,8 +6851,9 @@ test("a one-shot child launched into a case is ended by leaving that case — an
     await rec.call("iskron_case", { realm: "@nks/nks-dev", action: "leave", room: "№77" }, "child");
     settle(rec);
     await until(() => !alive(childPid), "the child's bridge to go with leaving its case");
-    await until(() => ends(rec).length === 1, "the end in the parent");
-    assert.match(ends(rec)[0].text, /вышел из дела №77 по исходу/);
+    await until(() => endsSaid(rec).length === 1, "the child's end");
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
+    assert.match(endsSaid(rec)[0], /вышел из дела №77 по исходу/);
   } finally {
     await rec.stop();
   }
@@ -7162,7 +7028,8 @@ test("iskron_room does not join or end a child's errand case", async () => {
     await rec.call("iskron_case", { action: "leave", room: "№77" }, "child");
     settle(rec);
     await until(() => !alive(childPid), "iskron_case to end the child's errand");
-    await until(() => ends(rec).length === 1, "the case outcome in the parent");
+    await until(() => endsSaid(rec).length === 1, "the child's end by the case leave");
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
   } finally {
     await rec.stop();
   }
@@ -7202,8 +7069,9 @@ test("a child's case leave without a room ends it", async () => {
     await rec.call("iskron_case", { realm: "nks-dev", action: "leave" }, "child");
     settle(rec);
     await until(() => !alive(childPid), "the child's bridge to go with leaving all its cases");
-    await until(() => ends(rec).length === 1, "the end in the parent");
-    assert.match(ends(rec)[0].text, /ушёл из дел по исходу/);
+    await until(() => endsSaid(rec).length === 1, "the child's end");
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
+    assert.match(endsSaid(rec)[0], /ушёл из дел по исходу/);
   } finally {
     await rec.stop();
   }
@@ -7233,8 +7101,9 @@ test("the launcher's revoke of its child's place ends the child for good: the ch
       "the revoke names the seat and its role",
     );
     assert.match(word.content, /отпущен[\s\S]*место снято/);
-    await until(() => ends(rec).length === 1, "the end in the parent");
-    assert.match(ends(rec)[0].text, /отпущен словом запустившего[\s\S]*наполовину/);
+    await until(() => endsSaid(rec).length === 1, "the child's end");
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
+    assert.match(endsSaid(rec)[0], /отпущен словом запустившего/);
     await delay(200);
     assert.deepEqual(
       [...rec.prompts, ...rec.synthetics].filter((p) => p.sessionID === "child"),
@@ -7249,7 +7118,7 @@ test("the launcher's revoke of its child's place ends the child for good: the ch
     await assert.rejects(rec.call("iskron_case", { action: "say" }, "child"), /отпустил/);
     assert.equal(pidsOf(b.log).length, bridges, "no bridge raised for the released child");
     await delay(300);
-    assert.equal(ends(rec).length, 1, "it is not a lead again");
+    assert.equal(endsSaid(rec).length, 1, "it is not a lead again");
   } finally {
     await rec.stop();
   }
@@ -7264,7 +7133,8 @@ test("the launcher's revoke the platform refuses is a loud refusal of the launch
       /место НЕ снято[\s\S]*403 нет права/,
     );
     await until(() => !alive(childPid), "the child is ended all the same");
-    await until(() => ends(rec).length === 1, "the end in the parent");
+    await until(() => endsSaid(rec).length === 1, "the child's end");
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
   } finally {
     await rec.stop();
   }
@@ -7342,7 +7212,8 @@ test("the launcher's revoke after the child's bridge revoked its seat itself: no
     );
     assert.match(word.content, /отпущен[\s\S]*место снято/);
     await until(() => !alive(childPid), "the child's bridge to go");
-    await until(() => ends(rec).length === 1, "the end in the parent");
+    await until(() => endsSaid(rec).length === 1, "the child's end");
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
     await delay(300);
     const launcher = sent().filter((c) => c.pid === rootPid && c.arguments.action === "revoke");
     assert.deepEqual(launcher, [], "the seat its bridge revoked is not revoked again");
@@ -7550,7 +7421,8 @@ test("an ended lead is woken by nothing: frames, piles, batches and a held tact 
     rec.emit({ type: "session.text.ended", data: { sessionID: "child", text: "Итог: готово." } });
     rec.emit({ type: "session.execution.succeeded", data: { sessionID: "child" } });
     rec.emit({ type: "session.idle", data: { sessionID: "child" } });
-    await until(() => ends(rec).length === 1, "the end in the parent");
+    await until(() => endsSaid(rec).length === 1, "the child's end");
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
     await until(() => !alive(childPid), "the child's bridge to go");
     await delay(300);
     assert.deepEqual(
@@ -7571,9 +7443,9 @@ test("an ended lead is woken by nothing: frames, piles, batches and a held tact 
 
 // Review of №652 (P1): a nested lead's outcome went to its parent straight as a waking synthetic,
 // past the channel's ban — the launcher revoked the child, the grandchild ended, and its «КОНЧЕН»
-// woke the ended child. An ended parent gets nothing: the word goes up to the nearest live
-// ancestor without waking it.
-test("a grandchild's outcome under an ended child goes to the nearest live ancestor without waking, nothing into the child", async () => {
+// woke the ended child. An ended parent gets nothing; the plugin has no end word of its own any
+// more (#11362 п.6) — the grandchild's end lays nothing anywhere.
+test("a grandchild's end under an ended child lays nothing into the child, nor a plugin word anywhere", async () => {
   const { rec, pids } = await lineage(
     "lead-grand-outcome",
     (_, i) => `${ROOT_PLACE.name}.sub-${i}`,
@@ -7586,23 +7458,20 @@ test("a grandchild's outcome under an ended child goes to the nearest live ances
       "root",
     );
     await until(() => !alive(pids.child), "the child's bridge to go on the launcher's word");
-    await until(() => ends(rec).length === 1, "the child's end in the root");
+    await until(() => endsSaid(rec).length === 1, "the child's end");
     rec.emit({ type: "session.text.ended", data: { sessionID: "grand", text: "Итог внука." } });
     await delay(50);
     await rec.call("iskron_case", { realm: "nks-dev", action: "leave" }, "grand");
     settle(rec, "grand");
     await until(() => !alive(pids.grand), "the grandchild's bridge to go with its leave");
-    await until(() => ends(rec).length === 2, "the grandchild's end somewhere");
+    await until(() => endsSaid(rec).length === 2, "the grandchild's end");
     await delay(300);
     assert.deepEqual(
       [...rec.prompts, ...rec.synthetics].filter(child),
       [],
       "nothing laid into the ended child — it would wake it",
     );
-    const grand = ends(rec)[1];
-    assert.equal(grand.sessionID, "root", "the outcome goes to the nearest live ancestor");
-    assert.match(grand.text, /Итог внука/);
-    assert.equal(grand.resume, false, "an outcome passed up does not wake the ancestor");
+    assert.deepEqual(ends(rec), [], "no plugin end word anywhere");
   } finally {
     await rec.stop();
   }
@@ -7611,7 +7480,7 @@ test("a grandchild's outcome under an ended child goes to the nearest live ances
 // Review of №652, round 6 (P1): «ended» lived in one plugin instance, while OpenCode holds an
 // instance per location (#4266) — the grandchild served by another location's instance laid its
 // outcome into its revoked parent's session with resume. The end is seen by every instance.
-test("a grandchild in another location's instance ends after its parent's revoke: nothing into the ended parent, the outcome to the live root unwoken", async () => {
+test("a grandchild in another location's instance ends after its parent's revoke: nothing into the ended parent, no plugin word anywhere", async () => {
   const calls = join(SANDBOX, "lead-grand-two.calls");
   writeFileSync(calls, "");
   const b = bridgeEnv("lead-grand-two", { FB_CALLS: calls, FB_TOOLS: LEAD_TOOLS });
@@ -7646,23 +7515,21 @@ test("a grandchild in another location's instance ends after its parent's revoke
       "root",
     );
     await until(() => !alive(pids.child), "the child's bridge to go on the launcher's word");
-    await until(() => ends(A).length === 1, "the child's end in the root");
+    await until(() => endsSaid(A).length === 1, "the child's end");
     B.emit({ type: "session.text.ended", data: { sessionID: "grand", text: "Итог внука B." } });
     await delay(50);
     await B.call("iskron_case", { realm: "nks-dev", action: "leave" }, "grand");
     settle(B, "grand");
     await until(() => !alive(pids.grand), "the grandchild's bridge to go with its leave");
-    await until(() => ends(B).length === 1, "the grandchild's end somewhere");
+    // A's capture holds B's lines too (opencode-kit chains them): both ends, in either instance.
+    await until(() => endsSaid(A).length === 2, "the grandchild's end");
     await delay(300);
     assert.deepEqual(
       [...A.prompts, ...A.synthetics, ...B.prompts, ...B.synthetics].filter(child),
       [],
       "nothing laid into the child ended in the other instance",
     );
-    const grand = ends(B)[0];
-    assert.equal(grand.sessionID, "root", "the outcome goes to the nearest live ancestor");
-    assert.match(grand.text, /Итог внука B/);
-    assert.equal(grand.resume, false, "an outcome passed up does not wake the ancestor");
+    assert.deepEqual([...ends(A), ...ends(B)], [], "no plugin end word anywhere");
   } finally {
     await B.stop();
     await A.stop();
@@ -7678,7 +7545,8 @@ test("a lead's end survives a plugin reload: a word about its subagent in the ne
   try {
     await rec.call("iskron_case", { realm: "nks-dev", action: "leave" }, "child");
     settle(rec);
-    await until(() => ends(rec).length === 1, "the end in the parent");
+    await until(() => endsSaid(rec).length === 1, "the child's end");
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
     first = null;
     await rec.stop();
     for (const f of lostMarkers()) rmSync(f, { force: true }); // the root's return is not under test
@@ -7884,8 +7752,9 @@ test("a lead child in two cases is not ended by leaving the first — only by le
     await rec.call("iskron_case", { realm: "nks-dev", action: "leave", room: "#80" }, "child");
     settle(rec);
     await until(() => !alive(childPid), "the child's bridge to go with its last case");
-    await until(() => ends(rec).length === 1, "the end in the parent");
-    assert.match(ends(rec)[0].text, /вышел из дела №80 по исходу/);
+    await until(() => endsSaid(rec).length === 1, "the child's end");
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
+    assert.match(endsSaid(rec)[0], /вышел из дела №80 по исходу/);
   } finally {
     await rec.stop();
   }
@@ -7913,7 +7782,8 @@ test("a lead child in case №77 of two graphs is not ended by leaving it in one
     );
     settle(rec);
     await until(() => !alive(childPid), "the child's bridge to go with its last case");
-    await until(() => ends(rec).length === 1, "the end in the parent");
+    await until(() => endsSaid(rec).length === 1, "the child's end");
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
   } finally {
     await rec.stop();
   }
@@ -7931,7 +7801,8 @@ const caseRun = async (name, steps, env = {}) => {
       if (ended) {
         settle(rec); // the leave rode in a live turn; its settlement is the end's release
         await until(() => !alive(childPid), `the child's bridge to go with ${action} ${realm}`);
-        await until(() => ends(rec).length === 1, "the end in the parent");
+        await until(() => endsSaid(rec).length === 1, "the child's end");
+        assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
       } else if (action === "leave") {
         await delay(300);
         assert.ok(alive(childPid), `${action} ${realm} is no outcome`);
@@ -8031,8 +7902,9 @@ test("a deleted lead child session: its bridge goes and the parent gets the end"
   try {
     rec.emit({ type: "session.deleted", data: { sessionID: "child" } });
     await until(() => !alive(childPid), "the child's bridge to go with its session");
-    await until(() => ends(rec).length === 1, "the end in the parent");
-    assert.match(ends(rec)[0].text, /сессия субагента удалена/);
+    await until(() => endsSaid(rec).length === 1, "the child's end");
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
+    assert.match(endsSaid(rec)[0], /сессия субагента удалена/);
   } finally {
     await rec.stop();
   }
@@ -8089,8 +7961,9 @@ test("two children of one parent in one case: A's word to B wakes only B, neithe
     await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "A");
     settle(rec, "A");
     await until(() => !alive(seat.A.pid), "A's bridge to go with its leave");
-    await until(() => ends(rec).length === 1, "A's end in the parent");
-    assert.match(ends(rec)[0].text, /sub-1 КОНЧЕН/);
+    await until(() => endsSaid(rec).length === 1, "A's end");
+    assert.match(rec.said(), /субагент \S+\.sub-1 кончен/);
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
     await delay(300);
     assert.ok(alive(seat.B.pid), "B stands on");
     assert.deepEqual(
@@ -8189,9 +8062,9 @@ test("marker-child: a reload pauses the child's bridge and the next instance tak
     await second.call("iskron_case", { realm: "nks-dev", action: "leave", room: "№77" }, "child");
     settle(second);
     await until(() => !alive(newPid), "the child's bridge to go with leaving its errand's case");
-    await until(() => ends(second).length === 1, "the end in the parent");
-    assert.match(ends(second)[0].text, /вышел из дела №77 по исходу/);
-    assert.equal(ends(second)[0].sessionID, "root");
+    await until(() => endsSaid(second).length === 1, "the child's end");
+    assert.match(endsSaid(second)[0], /вышел из дела №77 по исходу/);
+    assert.deepEqual(ends(second), [], "no plugin end word into the parent");
   } finally {
     await second.stop();
   }
@@ -8239,8 +8112,11 @@ test("marker-child: a marker laid after the next instance loaded is taken at the
     assert.equal(saidBy(all()), back.pid, "the child's write goes by its own satellite");
     await second.call("iskron_case", { realm: "nks-dev", action: "leave", room: "№77" }, "child");
     settle(second);
-    await until(() => ends(second).length === 1, "the end in the parent");
-    assert.match(ends(second)[0].text, /вышел из дела №77 по исходу/);
+    // first.stop() unhooked second's stderr capture (opencode-kit): the end is read off the calls.
+    const ended = () => all().some((c) => c.name === "iskron/end" && c.pid === back.pid);
+    await until(ended, "the child's run ended by its own satellite");
+    await delay(300);
+    assert.deepEqual(ends(second), [], "no plugin end word into the parent");
   } finally {
     await second.stop();
   }
@@ -8261,27 +8137,6 @@ test("marker-child: a child whose session cannot be read after a reload is ended
     );
     assert.equal(all().length, before, "the refused write reached no bridge");
     assert.ok(!all().some((c) => c.name === "iskron/resume" && c.arguments.session === "child"));
-  } finally {
-    await second.stop();
-  }
-});
-
-// The child's last text is its result at the end: it rides the marker through a
-// reload (seen live: a revoke after a reload gave «(текста он не оставил)»).
-test("marker-child: the child's last text survives a reload and is its result at the end", async () => {
-  const { second } = await reloadedChild("reload-last", {}, null, true);
-  try {
-    const word = await second.call(
-      "iskron_channel",
-      { realm: "nks-dev", action: "revoke", standing: `@me:${SUB}` },
-      "root",
-    );
-    assert.match(word.content, /отпущен/);
-    await until(() => ends(second).length === 1, "the end in the parent");
-    assert.match(
-      ends(second)[0].text,
-      /Итог — свидетельство, не приёмка; проверь дело и носитель:\nжду соседа/,
-    );
   } finally {
     await second.stop();
   }
@@ -8477,7 +8332,8 @@ test("OpenCode's «completed» notice of a live lead child's turn gets the plugi
     assert.equal(byTool.length, 1, "the task tool's result is read too");
     await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "child");
     settle(rec);
-    await until(() => ends(rec).length === 1, "the end in the parent");
+    await until(() => endsSaid(rec).length === 1, "the child's end");
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
     assert.deepEqual(
       await ask({ role: "user", content: [{ type: "text", text: notice("child") }] }),
       [],
@@ -10928,13 +10784,10 @@ test("the bridge the plugin raises speaks the session language: accept-language 
   }
 });
 
-// child_ended (graph @nks/nks-dev, nodes #11362, #11359): the parent of an ended child gets the
-// server's platform notice — as any frame, steering — and the plugin's own «КОНЧЕН» is then not
-// also sent. The rule for a server without it: until the first notice is seen in the process the
-// end goes as before (word first, then the run's end, №147), and a notice of an end already told
-// is not delivered; once seen, the run ends first and the plugin's word goes only if no notice
-// came within the window. The process-wide mark is reset around each probe.
-const KNOWN = "__iskronChildEndedKnown";
+// child_ended (graph @nks/nks-dev, nodes #11362 п.6, #11359): the parent learns of a child's seat
+// end only by the server's child_ended — as any frame; the plugin has no end word of its own and
+// no window waiting for the notice. The child's last text is not the plugin's to carry either:
+// the harness gives it to the parent as the task's result.
 // The server's shape (nks-api): an ordinary queued platform message, like card_unanswered; its
 // body — the server's text in the parent's language, passed as is.
 const CE_BODY = "Субагент host.repo.opus-5.sub-1 закончил: сессия кончена.";
@@ -10968,45 +10821,19 @@ const rootTurns = (rec) =>
   rec.prompts.filter((p) => p.sessionID === "root").length +
   rec.synthetics.filter((s) => s.sessionID === "root").length;
 
-test("child_ended on a server first seen sending it: the plugin's word went first, the notice of that end is not a second turn", async () => {
-  delete globalThis[KNOWN];
-  const { b, rec, rootPid, calls } = await leadChild("ce-first", CE_IDS);
-  try {
-    await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "child");
-    settle(rec);
-    await until(() => ends(rec).length === 1, "the plugin's word in the parent, as before");
-    await runEnded(calls);
-    await delay(200); // the run's end answered: the told end knows its seat's id
-    noticeTo(b, rootPid, `@tester:${SUB}`);
-    await until(() => /child_ended сервера о @tester:/.test(rec.said()), "the notice held back");
-    await delay(300);
-    assert.equal(rootTurns(rec), 1, "one turn in the parent");
-    assert.ok(globalThis[KNOWN], "the server is now known to send the notice");
-  } finally {
-    await rec.stop();
-    delete globalThis[KNOWN];
-  }
-});
-
 for (const kind of ["backlog", "frame"])
-  test(`child_ended (${kind}) on a server known to send it: one parent turn — the server's body as is, nothing of the plugin's own`, async () => {
-    globalThis[KNOWN] = true;
-    const { b, rec, rootPid, calls } = await leadChild(`ce-known-${kind}`, {
-      ISKRON_OPENCODE_CHILD_ENDED_MS: 5000,
-      ...CE_IDS,
-    });
+  test(`a child's seat ends on the server (child_ended as ${kind}): the parent gets exactly the server's frame — its body as is, no plugin word`, async () => {
+    const { b, rec, rootPid, calls } = await leadChild(`ce-only-${kind}`, CE_IDS);
     try {
       await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "child");
       settle(rec);
-      await until(
-        () => callsIn(calls).some((c) => c.name === "iskron/end"),
-        "the child's run ends first",
-      );
+      await runEnded(calls);
+      await delay(300);
+      assert.equal(rootTurns(rec), 0, `nothing of the plugin's own in the parent:\n${rec.said()}`);
       noticeTo(b, rootPid, `@tester:${SUB}`, kind);
-      await until(() => /о конце субагента .* сказал сервер/.test(rec.said()), "the end heard");
       await until(() => rootTurns(rec) > 0, "the notice in the parent");
       await delay(300);
-      assert.equal(ends(rec).length, 0, "no «КОНЧЕН» of the plugin's own");
+      assert.deepEqual(ends(rec), [], "no «КОНЧЕН» of the plugin's own");
       const into = rec.prompts.filter((p) => p.sessionID === "root");
       assert.equal(into.length, 1, `the server's notice in the parent:\n${rec.said()}`);
       if (kind === "backlog") assert.equal(into[0].delivery, "queue", "a queued wake-up");
@@ -11015,19 +10842,13 @@ for (const kind of ["backlog", "frame"])
       assert.equal(rootTurns(rec), 1, "one turn in the parent");
     } finally {
       await rec.stop();
-      delete globalThis[KNOWN];
     }
   });
 
 // Round 2 п.1: a notice past the shown part of a stale batch (its count only) did not go into
-// the prompt, yet it was counted: the server's text never reached the agent and the plugin's own
-// end word was suppressed. Now it rides the prompt as is, and only then counts.
-test("child_ended past the shown part of a stale batch: its body rides the prompt, then it counts", async () => {
-  globalThis[KNOWN] = true;
-  const { b, rec, rootPid, calls } = await leadChild("ce-cut", {
-    ISKRON_OPENCODE_CHILD_ENDED_MS: 5000,
-    ...CE_IDS,
-  });
+// the prompt: the server's text never reached the agent. It rides the prompt as is.
+test("child_ended past the shown part of a stale batch: its body rides the prompt", async () => {
+  const { b, rec, rootPid, calls } = await leadChild("ce-cut", CE_IDS);
   try {
     await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "child");
     settle(rec);
@@ -11042,67 +10863,20 @@ test("child_ended past the shown part of a stale batch: its body rides the promp
     const { text, keys } = staleBatch(frames, () => false);
     assert.ok(!text.includes(CE_BODY), "the notice is past the batch's shown part");
     appendFileSync(`${b.events}.${rootPid}`, event("stale", { frames, marks: keys, text }));
-    await until(() => /о конце субагента .* сказал сервер/.test(rec.said()), "the end heard");
-    const into = rec.prompts.filter((p) => p.sessionID === "root");
-    assert.ok(
-      into.some((p) => p.text.includes(CE_BODY)),
-      `the server's body went into a prompt:\n${into.map((p) => p.text).join("\n---\n")}`,
+    await until(
+      () => rec.prompts.some((p) => p.sessionID === "root" && p.text.includes(CE_BODY)),
+      "the server's body in a prompt to the parent",
     );
-    assert.equal(ends(rec).length, 0, "the plugin's own word only without the server's");
+    assert.deepEqual(ends(rec), [], "no plugin word");
   } finally {
     await rec.stop();
-    delete globalThis[KNOWN];
   }
 });
 
-// Round 2 п.3: a seat name is reused — a notice for the next child of the same name (its own
-// standing_id) is not this child's end: this one's own word goes after the window, the notice
-// goes to the parent as itself.
-test("child_ended for a new seat of the same name is not this child's end: matched by standing_id", async () => {
-  globalThis[KNOWN] = true;
-  const { b, rec, rootPid, calls } = await leadChild("ce-reuse", {
-    ISKRON_OPENCODE_CHILD_ENDED_MS: 1500,
-    ...CE_IDS,
-  });
-  try {
-    await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "child");
-    settle(rec);
-    await runEnded(calls);
-    const other = childEnded(
-      `@tester:${SUB}`,
-      "sid-sub-2",
-      "Субагент того же имени, новый, кончен.",
-    );
-    appendFileSync(
-      `${b.events}.${rootPid}`,
-      event("frame", { frame: other, raw: JSON.stringify(other) }),
-    );
-    await until(() => ends(rec).length === 1, "this child's own word after the window");
-    assert.doesNotMatch(
-      rec.said(),
-      /о конце субагента .* сказал сервер/,
-      "not swallowed as its end",
-    );
-    assert.ok(
-      rec.prompts.some((p) => p.sessionID === "root" && /того же имени/.test(p.text)),
-      "the other seat's notice went to the parent as itself",
-    );
-  } finally {
-    await rec.stop();
-    delete globalThis[KNOWN];
-  }
-});
-
-// nks-api #48: an end that is the parent's own act (the launcher's revoke of its child's seat) gets
-// no child_ended. Nothing waits for one: the plugin's word goes at once, the launcher's call is
-// not held for the window, and a notice arriving after all is a told end, not a second turn. On
-// the former build the release waited the whole window for a notice that never comes.
-test("the launcher's revoke on a server that sends child_ended: no wait for a notice — the word at once, nothing held", async () => {
-  globalThis[KNOWN] = true;
-  const { b, rec, rootPid, calls } = await leadChild("ce-own", {
-    ISKRON_OPENCODE_CHILD_ENDED_MS: 6000,
-    ...CE_IDS,
-  });
+// nks-api #48: the launcher's revoke of its child's seat is the parent's own act — its answer is
+// the tool's reply; nothing goes into the parent's session, nothing waits for a notice.
+test("the launcher's revoke: its answer at once, no word into the parent", async () => {
+  const { rec, calls } = await leadChild("ce-own", CE_IDS);
   try {
     const at = Date.now();
     const word = await rec.call(
@@ -11112,51 +10886,10 @@ test("the launcher's revoke on a server that sends child_ended: no wait for a no
     );
     assert.match(word.content, /отпущен/);
     assert.ok(Date.now() - at < 4000, `the launcher's call was held ${Date.now() - at} ms`);
-    await until(() => ends(rec).length === 1, "the end word in the parent", 3000);
     await runEnded(calls);
-    await delay(200);
-    noticeTo(b, rootPid, `@tester:${SUB}`); // should the server send one after all
-    await until(() => /child_ended сервера о @tester:/.test(rec.said()), "a told end, held back");
     await delay(300);
-    assert.equal(rootTurns(rec), 1, "one turn in the parent");
+    assert.equal(rootTurns(rec), 0, "no turn in the parent");
   } finally {
     await rec.stop();
-    delete globalThis[KNOWN];
-  }
-});
-
-test("a platform message without notice child_ended is no child's end: the plugin's own word after the window", async () => {
-  globalThis[KNOWN] = true;
-  const { b, rec, rootPid } = await leadChild("ce-other", { ISKRON_OPENCODE_CHILD_ENDED_MS: 800 });
-  try {
-    await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "child");
-    settle(rec);
-    const f = childEnded(`@tester:${SUB}`);
-    f.provenance = { ...f.provenance, notice: "card_unanswered" };
-    const top = { type: "notice", notice: "child_ended", standing: `@tester:${SUB}` };
-    for (const x of [f, top])
-      appendFileSync(
-        `${b.events}.${rootPid}`,
-        event("frame", { frame: x, raw: JSON.stringify(x) }),
-      );
-    await until(() => ends(rec).length === 1, "the plugin's word: neither was a child_ended");
-  } finally {
-    await rec.stop();
-    delete globalThis[KNOWN];
-  }
-});
-
-test("child_ended known but silent this time: after the window the plugin's own word, once", async () => {
-  globalThis[KNOWN] = true;
-  const { rec } = await leadChild("ce-silent", { ISKRON_OPENCODE_CHILD_ENDED_MS: 300 });
-  try {
-    await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "child");
-    settle(rec);
-    await until(() => ends(rec).length === 1, "the plugin's word after the window");
-    await delay(300);
-    assert.equal(rootTurns(rec), 1, "one turn in the parent");
-  } finally {
-    await rec.stop();
-    delete globalThis[KNOWN];
   }
 });

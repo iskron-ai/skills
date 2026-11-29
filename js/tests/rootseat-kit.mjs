@@ -124,9 +124,10 @@ export function heldBy(dir, session) {
 /**
  * Экземпляр плагина в project для учётки подставного сервера ownseat-kit (fake, dir — каталог
  * гранта); мосты плагина — настоящие, из этой рабочей копии. env — переменные этого экземпляра
- * (другой мост, срок посадки); known — сессии {id, parentID?}, что уже лежат на диске к загрузке.
+ * (другой мост, срок посадки); known — сессии {id, parentID?}, что уже лежат на диске к загрузке;
+ * file — другая сборка плагина (прошлый выпуск), иначе копия под пробой.
  */
-export async function rootPlugin({ fake, dir }, project, env = {}, known = []) {
+export async function rootPlugin({ fake, dir }, project, env = {}, known = [], file = COPY) {
   for (const k of PER_PROBE) delete process.env[k];
   Object.assign(process.env, {
     ISKRON_BRIDGE_PATH: BRIDGE,
@@ -139,7 +140,7 @@ export async function rootPlugin({ fake, dir }, project, env = {}, known = []) {
     HOME: SANDBOX,
     ...env,
   });
-  const def = (await import(`${pathToFileURL(COPY).href}?n=${++seq}`)).default;
+  const def = (await import(`${pathToFileURL(file).href}?n=${++seq}`)).default;
   const sessions = new Map(); // id → { id, parentID?, location }
   const contexts = new Map(known.map((k) => [k.id, k.context ?? []]));
   const contextCalls = [];

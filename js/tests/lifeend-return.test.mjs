@@ -73,6 +73,7 @@ test("a seat taken back within the dead instance's window by a bridge that then 
       },
     );
     await delay(DEATH_MS);
-    assert.equal(fake.state.counts.stops, 1, `one stop:\n${journalOf(dir)}`);
+    assert.equal(fake.state.endEvents.length, 1, `one end event:\n${journalOf(dir)}`);
+    assert.equal(fake.state.counts.stops, 0, `no stop by token:\n${journalOf(dir)}`);
   });
 });

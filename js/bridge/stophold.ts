@@ -16,6 +16,7 @@ import { broadcast, type ChannelEvent, forgetSeat, notify, releasedAsOwn } from 
 import { type Frame, H, noteEndedSeat, whenStopped } from "./holdstate.ts";
 import { holdWords } from "./holdwords.ts";
 import { dropExtra, extraPlaces, type Place } from "./places.ts";
+import { releasedBySibling } from "./siblingrelease.ts";
 import { standingLog } from "./store.ts";
 import { log } from "./streams.ts";
 import { state } from "./transport.ts";
@@ -121,7 +122,13 @@ function seatEnded(key: string, frame: Frame): void {
   if (!namesMain(id, frame))
     return log(`standing_ended for seat ${id || "unnamed"}, not one this bridge knows — ignored`);
   if (releasedAsOwn("standing_ended")) return; // the frame outran the answer of the session's own revoke or close
-  stopAgent(key, "standing_ended", reason);
+  stopOrSibling(key, "standing_ended", reason, id);
+}
+
+/** The session's own release by its other bridge is no stop (siblingrelease.ts, #11496). */
+function stopOrSibling(key: string, what: string, reason: string, id = H.door?.standingId): void {
+  if (!releasedBySibling(id || null, reason, what)) return stopAgent(key, what, reason);
+  forgetSeat(holdWords().revokedOwn());
 }
 
 /** Whom a frame or an order is addressed to (api: to_standing_id, to_standing). */
@@ -146,5 +153,5 @@ function namesMain(id: string, to: Addressed): boolean {
 }
 
 whenStopped((key, code, reason, ended) =>
-  ended ? seatEnded(key, ended) : stopAgent(key, `close ${code}`, reason),
+  ended ? seatEnded(key, ended) : stopOrSibling(key, `close ${code}`, reason),
 );

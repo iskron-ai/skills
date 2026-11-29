@@ -6,12 +6,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { startFakeNks } from "./fake-nks.mjs";
-import { delay, plugin, REAL_BRIDGE, until } from "./opencode-kit.mjs";
+import { plugin, REAL_BRIDGE, until } from "./opencode-kit.mjs";
 
-// №664: against the real bridge — the child's own revoke at its run's end met only prose that
-// looks like «already gone» («role #931 not found», no refusal data): no confirmation, so the
-// launcher's revoke still goes and takes the seat off the board.
-test("real bridges: the child's revoke answered by bare prose is not taken as revoked — the launcher's revoke goes and the seat leaves the board", async () => {
+// №664: against the real bridge — the child's own end at its run's end went unanswered: no
+// confirmation, so the launcher's revoke still goes and takes the seat off the board.
+test("real bridges: the child's end gone unanswered is not taken as ended — the launcher's revoke goes and the seat leaves the board", async () => {
   const fake = await startFakeNks({ pat: "nks_pat_plugin" });
   await fake.control({ richTools: true });
   const dir = mkdtempSync(join(tmpdir(), "iskron-lead-real-"));
@@ -42,7 +41,7 @@ test("real bridges: the child's revoke answered by bare prose is not taken as re
     const sub = [...fake.state.places.keys()].find((k) => /\.sub-\d+$/.test(k));
     assert.ok(sub, `the child stood as a satellite:\n${child.content}\n${rec.said()}`);
     const name = sub.replace(/^\d+:/, "");
-    await fake.control({ revokeRefuseNext: [{ text: "role #931 not found" }] });
+    fake.state.endEvent = "drop"; // the child's end event goes unanswered
     await rec.call(
       "iskron_channel",
       { realm: "nks-dev", action: "revoke", standing: name },
@@ -52,7 +51,8 @@ test("real bridges: the child's revoke answered by bare prose is not taken as re
     const revokes = fake.state.calls.filter(
       (c) => c.name === "iskron_channel" && c.arguments.action === "revoke",
     );
-    assert.equal(revokes.length, 2, "the child's own revoke, then the launcher's");
+    assert.equal(fake.state.endEvents.length, 1, "the child's own end");
+    assert.equal(revokes.length, 1, "then the launcher's revoke");
   } finally {
     await rec.stop();
     await fake.stop();
@@ -60,9 +60,9 @@ test("real bridges: the child's revoke answered by bare prose is not taken as re
 });
 
 // #7599: the launcher names its graph short («nks-dev»); its bridge resolves it (#8191), so the
-// child's confirmed revoke matches and the launcher's revoke does not go. Were it sent, it would
+// child's confirmed end matches and the launcher's revoke does not go. Were it sent, it would
 // meet the seat already off (404 standing_not_found) — «место снято» either way, never «НЕ снято».
-test("real bridges: the launcher's revoke in a short graph of a seat the child's bridge already revoked is not sent again — «место снято», no «НЕ снято»", async () => {
+test("real bridges: the launcher's revoke in a short graph of a seat the child's bridge already ended is not sent — «место снято», no «НЕ снято»", async () => {
   const fake = await startFakeNks({ pat: "nks_pat_plugin" });
   await fake.control({ richTools: true, revokeGone: 404 });
   const dir = mkdtempSync(join(tmpdir(), "iskron-lead-gone-"));
@@ -103,7 +103,8 @@ test("real bridges: the launcher's revoke in a short graph of a seat the child's
     const revokes = fake.state.calls.filter(
       (c) => c.name === "iskron_channel" && c.arguments.action === "revoke",
     );
-    assert.equal(revokes.length, 1, "the child's own revoke only");
+    assert.equal(fake.state.endEvents.length, 1, "the child's own end");
+    assert.equal(revokes.length, 0, "no revoke by name");
     assert.match(said, /место снято/, said);
     assert.doesNotMatch(said, /НЕ снято|повтори/, said);
   } finally {
@@ -215,68 +216,3 @@ test("real bridges: a seat beside in a second graph — the plugin hears it itse
     await fake.stop();
   }
 });
-
-// №664: one satellite name in two graphs is two seats (#5838). The child's bridge revoked its seat
-// in A and was refused in B: the launcher's revoke for B goes and its refusal is loud; for A it
-// is not sent again. A name-only match let A's success hide B's refusal — «место снято», B hung.
-for (const [graph, own] of [
-  ["@nks/nks-dev", false],
-  ["@nks/drugoy", true],
-])
-  test(`real bridges: one name in two graphs, the child's revoke refused in @nks/nks-dev — the launcher's revoke in ${graph} ${own ? "is not sent again" : "goes, its refusal loud"}`, async () => {
-    const fake = await startFakeNks({ pat: "nks_pat_plugin" });
-    await fake.control({ richTools: true });
-    const dir = mkdtempSync(join(tmpdir(), "iskron-lead-two-"));
-    const rec = await plugin(
-      {
-        ISKRON_BRIDGE_PATH: REAL_BRIDGE,
-        ISKRON_BRIDGE_URL: fake.mcpUrl,
-        ISKRON_BRIDGE_TOKEN: "nks_pat_plugin",
-        ISKRON_BRIDGE_NO_BROWSER: "1",
-      },
-      {
-        location: { directory: dir },
-        sessions: [
-          { id: "root", location: { directory: dir } },
-          { id: "child", parentID: "root", location: { directory: dir } },
-        ],
-      },
-    );
-    const revokesIn = (realm) =>
-      fake.state.calls.filter(
-        (c) =>
-          c.name === "iskron_channel" &&
-          c.arguments.action === "revoke" &&
-          c.arguments.realm === realm,
-      );
-    try {
-      await until(() => rec.tools().has("iskron_channel"), "the server's tools", 15000);
-      const rootName = own ? "proba-two-other" : "proba-two-own";
-      const name = `${rootName}.sub-1`;
-      for (const realm of ["@nks/nks-dev", "@nks/drugoy"]) {
-        const root = await rec.call("iskron_stand", { realm, karta: 931, name: rootName }, "root");
-        assert.match(root.content, /стояние/, root.content);
-        const sat = await rec.call("iskron_stand", { realm }, "child");
-        assert.ok(sat.content.includes(name), `one name in both graphs:\n${sat.content}`);
-      }
-      const refused = { realm: "@nks/nks-dev", text: "Отказано.", status: 409, rule: "busy" };
-      await fake.control({ revokeRefuseNext: [refused, refused] });
-      const said = await rec
-        .call("iskron_channel", { realm: graph, action: "revoke", standing: name }, "root")
-        .then(
-          (r) => r.content,
-          (e) => e.message,
-        );
-      await delay(300);
-      if (own) {
-        assert.match(said, /место снято/, said);
-        assert.equal(revokesIn(graph).length, 1, "only the child's own revoke");
-      } else {
-        assert.match(said, /место НЕ снято/, said);
-        assert.equal(revokesIn(graph).length, 2, "the child's own revoke, then the launcher's");
-      }
-    } finally {
-      await rec.stop();
-      await fake.stop();
-    }
-  });

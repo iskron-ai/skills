@@ -1,9 +1,10 @@
 // The end of a lead subagent carries the errand's outcome — №1225 [38]/[45], the live
 // distinguisher of №1237: the parent's folder and the child's folder are different locations,
 // the deciding instance missed the turn's execution.started, and the end sealed while the
-// child's turn was still streaming — «КОНЧЕН» carried a stale intermediate word, and a late
+// child's turn was still streaming — the end came on a stale intermediate word, and a late
 // callback 16 s later revived the lead and told the parent «сдал ход — продолжает» past the
-// sealed end. Probes: the end waits for the live turn's final text; a late held, a marker's
+// sealed end. The parent hears of the end from the server (child_ended, #11362 п.6). Probes:
+// the end waits for the live turn's end; a late held, a marker's
 // back() and late lifecycle events wake no one over a sealed end; a new session under the same
 // place name stands freely (the seal is keyed by session, not by name); a dispatch-marked turn
 // is released by interrupted/failed — no eternal wait for text that never comes.
@@ -115,7 +116,11 @@ function turn(rec, text, sessionID = "child") {
   rec.emit({ type: "session.execution.succeeded", data: { sessionID } });
 }
 
+/** The plugin's former end word into the parent — gone (#11362 п.6): none may appear. */
 const ends = (rec) => rec.synthetics.filter((s) => / КОНЧЕН —/.test(s.text));
+/** The child's end as the plugin journals it, «<why>» each: the parent hears of it from the server. */
+const endsSaid = (rec) =>
+  [...rec.said().matchAll(/субагент \S+ кончен — ([^;\n]*); родителю/g)].map((m) => m[1]);
 const turnWords = (rec) => rec.synthetics.filter((s) => /сдал ход, не поручение/.test(s.text));
 const callsIn = (file) =>
   readFileSync(file, "utf8")
@@ -128,7 +133,7 @@ const callsIn = (file) =>
 // the last case must wait for that turn's end and carry its FINAL text, not the intermediate
 // word of a part that had ended earlier; the bridge goes down, the end record is laid, and the
 // late events of the ended session tell nothing more («продолжает» does not come).
-test("the end waits for a live turn it had not seen started: «КОНЧЕН» carries the turn's final word", async () => {
+test("the end waits for a live turn it had not seen started: it ends at the turn's end, no plugin word into the parent", async () => {
   const { _b, rec, childPid } = await leadChild("endword-live-turn");
   try {
     await rec.call("iskron_case", { realm: "nks-dev", action: "join", room: "#77" }, "child");
@@ -143,6 +148,7 @@ test("the end waits for a live turn it had not seen started: «КОНЧЕН» ca
     // The leave call returns inside that live turn; the end must not seal on its answer alone.
     await rec.call("iskron_case", { realm: "nks-dev", action: "leave", room: "№77" }, "child");
     await delay(300); // the platform's word about the last case settles
+    assert.deepEqual(endsSaid(rec), [], "not ended on the leave's answer inside a live turn");
     // The turn settles in view: its final text, then its end.
     rec.emit({
       type: "session.text.ended",
@@ -153,10 +159,9 @@ test("the end waits for a live turn it had not seen started: «КОНЧЕН» ca
       },
     });
     rec.emit({ type: "session.execution.succeeded", data: { sessionID: "child" } });
-    await until(() => ends(rec).length === 1, "the end in the parent");
-    assert.match(ends(rec)[0].text, /вышел из дела №77 по исходу/);
-    assert.match(ends(rec)[0].text, /CHANGES_REQUESTED/, "the outcome carries the final verdict");
-    assert.doesNotMatch(ends(rec)[0].text, /EN-голова закреплена/, "not the intermediate word");
+    await until(() => endsSaid(rec).length === 1, "the child's end");
+    assert.match(endsSaid(rec)[0], /вышел из дела №77 по исходу/);
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
     await until(() => !alive(childPid), "the child's bridge to go");
     assert.ok(
       stopMarks().some((f) => /opencode-ended\./.test(f)),
@@ -212,13 +217,9 @@ test("a pending leave accepted before the stop survives the reload: the end stil
   try {
     await until(() => second.tools().has("iskron_case"), "the tools", 8000);
     // Принятый pending продолжается сам: конец приходит родителю без нового события хода.
-    await until(() => ends(second).length === 1, "the end after the reload", 8000);
-    assert.match(ends(second)[0].text, /вышел из дела №77/);
-    assert.match(
-      ends(second)[0].text,
-      /EN-голова закреплена/,
-      "the end carries the freshest text the marker had",
-    );
+    await until(() => endsSaid(second).length === 1, "the end after the reload", 8000);
+    assert.match(endsSaid(second)[0], /вышел из дела №77/);
+    assert.deepEqual(ends(second), [], "no plugin end word into the parent");
   } finally {
     await second.stop();
   }
@@ -306,7 +307,7 @@ test("a new session under the same place name as an ended lead stands freely; th
     // The leave rode in a live turn (its dispatch is the evidence): the turn settles, then the end.
     rec.emit({ type: "session.execution.succeeded", data: { sessionID: "child" } });
     await until(() => !alive(childPid), "the old child's bridge to go");
-    await until(() => ends(rec).length === 1, "the end in the parent");
+    await until(() => endsSaid(rec).length === 1, "the old child's end");
     // The successor: a new session stands under the same name — no refusal from the old end.
     await rec.call("iskron_stand", { realm: "nks-dev" }, "child2");
     const child2Pid = pidsOf(b.log).at(-1);
@@ -320,7 +321,8 @@ test("a new session under the same place name as an ended lead stands freely; th
     rec.emit({ type: "session.execution.succeeded", data: { sessionID: "child" } });
     await delay(400);
     assert.equal(rec.synthetics.length, heard, "the old session's late callback is silent");
-    assert.equal(ends(rec).length, 1, "no second end");
+    assert.equal(endsSaid(rec).length, 1, "no second end");
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
     assert.ok(alive(child2Pid), "the new child's bridge lives");
   } finally {
     await rec.stop();
@@ -401,7 +403,8 @@ test("a dispatch-marked turn is released by an interruption: the leave after it 
       type: "session.execution.interrupted",
       data: { sessionID: "child", reason: "user" },
     });
-    await until(() => ends(rec).length === 1, "the end without any turn text");
+    await until(() => endsSaid(rec).length === 1, "the end without any turn text");
+    assert.deepEqual(ends(rec), [], "no plugin end word into the parent");
     await until(() => !alive(childPid), "the child's bridge to go");
   } finally {
     await rec.stop();

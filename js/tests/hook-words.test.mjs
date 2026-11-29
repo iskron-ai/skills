@@ -60,9 +60,8 @@ const cases = [
   ["PLUGIN.stoppedTurn", ["СТОП: работу кончи, место не занимай"], 160, [/СТОП/, /человек/, /iskron_stand/]],
   ["PLUGIN.evicted", ["4003"], 300, [/4003/, /имя.N/, /iskron_stand/, /take=true/, /человека/]],
   ["LEAD.cascade", ["agent"], 210, [/не кончен/, /дело/, /revoke/, /agent/]],
-  ["LEAD.end", ["agent", "исход", "место снято. ", "ДИНАМИЧЕСКИЙ ИТОГ"], 220, [/КОНЧЕН/, /не ход/, /не приёмка/, /ДИНАМИЧЕСКИЙ ИТОГ/]],
-  ["LEAD.turn", ["agent"], 190, [/не поручение/, /КОНЧЕН/, /revoke/, /agent/]],
-  ["LEAD.notice", ["ses_child", "agent"], 290, [/ses_child/, /state="completed"/, /ХОДА/, /не поручения/, /КОНЧЕН/, /revoke/]],
+  ["LEAD.turn", ["agent"], 190, [/не поручение/, /child_ended/, /revoke/, /agent/]],
+  ["LEAD.notice", ["ses_child", "agent"], 290, [/ses_child/, /state="completed"/, /ХОДА/, /не поручения/, /child_ended/, /revoke/]],
   ["LEAD.ask", ["agent", "ДИНАМИЧЕСКОЕ РАЗРЕШЕНИЕ"], 230, [/только человек/, /окне/, /ДИНАМИЧЕСКОЕ РАЗРЕШЕНИЕ/]],
   ["BACKLOG.head", [12, 20, 5, 3], 120, [/12/, /20/, /5/, /7/, /3/, /отдельно/]],
   ["STALE.head", [12, 5, true], 190, [/12/, /5/, /7/, /адресованные/, /счётом/, /iskron_case/]],
@@ -126,8 +125,6 @@ test("optional addresses and sections are not invented; counts keep their branch
   assert.match(words.PLUGIN.ru.dead(4002), /4002.*просто[юя].*iskron_stand/);
   assert.equal(words.BACKLOG.ru.head(1, 0, 1, 0), "Побудка: кадров 1.");
   assert.equal(words.STALE.ru.head(1, 1), "Лежалых кадров: 1.");
-  assert.match(words.LEAD.ru.end("agent", "исход", "", ""), /дело/);
   const payload = "НЕ СОКРАЩАТЬ: пользователь/агент\n".repeat(100);
-  assert.ok(words.LEAD.ru.end("agent", "исход", "", payload).endsWith(payload));
   assert.ok(words.LEAD.ru.ask("agent", payload).includes(payload));
 });

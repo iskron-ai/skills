@@ -1,6 +1,6 @@
 // A satellite's end (graph @nks/nks-dev, nodes #11362, #6593; review №5823 [97] п.4): reported by
-// the end event by its own token; the revoke by name is ONLY the one fallback on an api without
-// the route (404 with no rule, 405). A refusal (403, 422), a network error, and a seat the
+// the end event by its own token; never a revoke by name while it holds a socket — an answer
+// without the route (404 with no rule, 405) neither. A refusal (403, 422), a network error, and a seat the
 // event's ended[] does not name (another holder's now) revoke nothing — a revoke by name there
 // would bypass the server's word and could take off a new holder of the name. On the former
 // build each of those fell into a revoke by name.
@@ -57,14 +57,16 @@ for (const [what, endEvent, keeps] of [
   });
 
 for (const absent of [404, 405])
-  test(`a satellite's end on an api without the route (${absent}): the one fallback — a revoke by name`, async () => {
+  test(`a satellite's end answered ${absent} with no rule: no revoke by name`, async () => {
     await withFake(
       async ({ fake, dir, bridge }) => {
         const s = await satellite(fake, dir, bridge);
         const before = revokes(fake);
         const r = await s.request("iskron/end", { event: "subagent_ended" });
         assert.equal(r.result?.ended, true, JSON.stringify(r));
-        assert.equal(revokes(fake) - before, 1, `one revoke by name:\n${journalOf(dir)}`);
+        assert.deepEqual(r.result?.failed, [NAME], JSON.stringify(r));
+        assert.equal(revokes(fake) - before, 0, `no revoke by name:\n${journalOf(dir)}`);
+        assert.ok(!closed(fake, NAME), "the seat is left to the server's word");
       },
       { endEvent: absent },
     );

@@ -1,7 +1,6 @@
 // Слова плагина OpenCode (граф @nks/nks-dev, узел #6806 п.7): дверь, половина «тулы»,
 // тул состояния моста, команды «/», вложение кадров в сессию.
 import type { Lang } from "../lang.ts";
-import { tool } from "../protocol.ts";
 
 export interface OpencodeWords {
   channelDown: (message: string) => string;
@@ -50,13 +49,6 @@ export interface OpencodeWords {
   tact: () => string;
   tactWaits: () => string;
   tactWaitsFolded: () => string;
-  /** The life check's label in the log (channel.ts). */
-  lifeCheck: () => string;
-  /**
-   * The root's line about a child session's seat the platform warned (case #1046): the child is
-   * not woken. Empty name, role or graph — a placeholder.
-   */
-  lifeCheckChild: (name: string, karta: string, realm: string) => string;
   /** text — начало кадра. */
   childGone: (frame: string, id: string, text: string) => string;
   /** text — начало кадра. */
@@ -66,8 +58,6 @@ export interface OpencodeWords {
   sessionUnknown: (id: string, frame: string) => string;
   /** The hold of a session not known to be live is full: its oldest frame goes. */
   holdFull: (id: string, frame: string) => string;
-  /** The server's child_ended for an end the plugin already told the parent of: not delivered. */
-  childEndedTold: (standing: string) => string;
   nowhere: (frame: string, text: string) => string;
   halted: (frame: string, id: string) => string;
   /** The pulse (#7529): the session holds so many frames laid and not taken by its turn yet. */
@@ -143,11 +133,6 @@ export const OPENCODE: Readonly<Record<Lang, OpencodeWords>> = {
     tact: () => "такт внимания",
     tactWaits: () => "Искрон: такт внимания ждёт конца хода сессии",
     tactWaitsFolded: () => "Искрон: такт внимания ждёт конца хода сессии — прежний ждущий свёрнут",
-    lifeCheck: () => "побудка о живости",
-    lifeCheckChild: (name, karta, realm) =>
-      `Искрон: место субагента ${name || "<имя места>"} предупреждено платформой о живости: ` +
-      `работает — ответит своим ходом; кончён — отпусти: ${tool("channel")}(realm="${realm || "<граф>"}", ` +
-      `action="revoke", standing="${name || "<имя места>"}", karta=${karta || "<роль>"}).`,
     childGone: (frame, id, text) =>
       `Искрон: ${frame} на место дочерней сессии ${id}, которой больше нет, — корню не переадресую; ` +
       `запись дела остаётся в деле (iskron_case history), прямое слово корню не дошло; место дочерней сессии — лишнее на канале, где корень стоит дальше: снимать ли его revoke, решай, зная цену (standing) —${text}`,
@@ -159,8 +144,6 @@ export const OPENCODE: Readonly<Record<Lang, OpencodeWords>> = {
       `Искрон: сессия ${id} — неизвестно, жива ли: хост не ответил — ${frame} держится в памяти плагина, пока хост не скажет; ход не открывается`,
     holdFull: (id, frame) =>
       `Искрон: сессия ${id} — держится слишком много кадров, пока хост молчит о ней; старейший (${frame}) не доставлен`,
-    childEndedTold: (standing) =>
-      `Искрон: child_ended сервера о ${standing} не вложен — о том конце родителю уже сказал плагин`,
     nowhere: (frame, text) =>
       `Искрон: ${frame} ВЛОЖИТЬ НЕКУДА — плагин не видел живой корневой сессии; запись дела остаётся в деле (iskron_case history), прямое слово не дошло — ` +
       text,
@@ -244,11 +227,6 @@ export const OPENCODE: Readonly<Record<Lang, OpencodeWords>> = {
     tactWaits: () => "Iskron: the attention tact waits for the end of the session's turn",
     tactWaitsFolded: () =>
       "Iskron: the attention tact waits for the end of the session's turn — the previous waiting one is folded",
-    lifeCheck: () => "life check",
-    lifeCheckChild: (name, karta, realm) =>
-      `Iskron: the subagent's seat ${name || "<seat name>"} was warned by the platform about liveness: ` +
-      `working — it answers with its own move; ended — release it: ${tool("channel")}(realm="${realm || "<graph>"}", ` +
-      `action="revoke", standing="${name || "<seat name>"}", karta=${karta || "<role>"}).`,
     childGone: (frame, id, text) =>
       `Iskron: ${frame} for the seat of child session ${id}, which no longer exists — not readdressing it to the root; ` +
       `a case record stays in the case (iskron_case history), a direct word did not reach the root; the child session's seat is extra on a channel where the root stands on: whether to revoke it, decide knowing the cost (standing) —${text}`,
@@ -260,8 +238,6 @@ export const OPENCODE: Readonly<Record<Lang, OpencodeWords>> = {
       `Iskron: session ${id} — not known to be live: the host did not answer — the ${frame} is held in the plugin's memory until the host tells; no turn opens`,
     holdFull: (id, frame) =>
       `Iskron: session ${id} — too many frames held while the host is silent about it; the oldest (${frame}) was not delivered`,
-    childEndedTold: (standing) =>
-      `Iskron: the server's child_ended of ${standing} was not delivered — the plugin already told the parent of that end`,
     nowhere: (frame, text) =>
       `Iskron: ${frame} HAS NOWHERE TO GO — the plugin has seen no live root session; a case record stays in the case (iskron_case history), a direct word did not arrive — ` +
       text,

@@ -50,6 +50,27 @@ for (const [how, end] of [
     });
   });
 
+// A seat ends whole (#11446): a refused revoke of the channel's main seat is the server's word
+// as it came — the bridge adds no text of its own that seats beside hold the channel.
+test("a refused revoke of the main seat while a seat beside stands: the server's refusal as it came", async () => {
+  await withFake(async ({ fake, bridge }) => {
+    const a = await bridge();
+    await stood(a, "die-h");
+    const rb = await a.request("tools/call", {
+      name: "iskron_stand",
+      arguments: { realm: "drugoy", karta: 48, name: "die-h" },
+    });
+    assert.ok(!rb.result?.isError, `beside: ${textOf(rb)}`);
+    fake.state.revokeRefuseNext = [{ text: "Отказано.", status: 409, rule: "busy" }];
+    const r = await a.request("tools/call", {
+      name: "iskron_channel",
+      arguments: { action: "revoke", realm: "nks-dev", karta: 931, standing: "die-h" },
+    });
+    assert.ok(r.result?.isError, JSON.stringify(r));
+    assert.doesNotMatch(textOf(r), /iskron-bridge/, textOf(r));
+  });
+});
+
 // The stop by the dead socket's token ends the whole channel (#7621 v2): the seat beside goes
 // with the main one in that one call, no revoke by name — no race with a new holder.
 test("a dead agent's seat beside in another graph closes with its main seat", async () => {
@@ -71,7 +92,7 @@ test("a dead agent's seat beside in another graph closes with its main seat", as
       throw new Error(`${e.message}\n${journalOf(dir)}`);
     });
     assert.equal(revokesOf(fake, "die-b"), 0, `no revoke by name:\n${journalOf(dir)}`);
-    assert.equal(fake.state.counts.stops, 1, "one stop for the channel");
+    assert.deepEqual(fake.state.endEvents, [{ event: "process_died" }], "one end for the channel");
   });
 });
 
@@ -285,9 +306,10 @@ test("a satellite dead in the middle of its first connect: no socket, the seat e
   });
 });
 
-// An api without the stop (404 without a rule, 405): the board's check and a revoke by name.
+// The end event answered without the route (404 without a rule, 405): the window ends nothing —
+// no stop by token, no board's check, no revoke by name; the seat goes by the platform's term.
 for (const absent of [404, 405])
-  test(`an api without the stop by token (${absent}): the dead seat closes by the board and a revoke`, async () => {
+  test(`an end event answered ${absent} with no rule after the death window: nothing closed by the bridge`, async () => {
     await withFake(
       async ({ fake, dir, bridge }) => {
         const a = await bridge();
@@ -295,108 +317,43 @@ for (const absent of [404, 405])
         a.proc.kill("SIGKILL");
         await a.gone();
         await waitFor(
-          "the seat closed after the window",
-          () => closed(fake, "die-o"),
+          "the window's end event",
+          () => fake.state.endEvents.length > 0,
           15_000,
         ).catch((e) => {
           throw new Error(`${e.message}\n${journalOf(dir)}`);
         });
-        assert.match(journalOf(dir), new RegExp(`no stop by token on this api \\(${absent}`));
-        assert.equal(revokesOf(fake, "die-o"), 1, "the revoke by name");
-        await waitFor("the hold record dropped", () => !existsSync(recordOf(dir, "die-o")), 5_000);
+        await delay(1_000);
+        assert.ok(!closed(fake, "die-o"), `not closed by the bridge:\n${journalOf(dir)}`);
+        assert.equal(fake.state.counts.stops, 0, "no stop by token");
+        assert.equal(revokesOf(fake, "die-o"), 0, "no revoke by name");
       },
-      { stopAbsent: absent },
+      { endEvent: absent },
     );
   });
 
-// A revoke whose reply only reads as gone (prose without refusal data) is not confirmed: the
-// bridge says it apart from failed, and the hold record stays for the window. The end revokes
-// by name only on an api without the stop by token (lifeend-word.test.mjs).
-test("an end whose revoke is gone only by the reply's prose answers it as probably, the record kept", async () => {
-  await withFake(
-    async ({ fake, dir, bridge }) => {
-      const a = await bridge();
-      await stood(a, "die-p");
-      fake.state.revokeRefuseNext = [{ text: "Место уже снято." }];
-      const r = await a.request("iskron/end");
-      assert.deepEqual(r.result?.probably, ["die-p"], JSON.stringify(r));
-      assert.deepEqual(r.result?.failed, [], JSON.stringify(r));
-      assert.ok(existsSync(recordOf(dir, "die-p")), "the hold record stays");
-    },
-    { stopAbsent: 404 },
-  );
-});
-
-// №677: the death window checks the server, not only this machine's socket — a bridge of
-// another home took the name in the window, and a revoke by name would close its live seat.
-// An api without the stop by token: the board's check (with the token's stop see above).
-for (const [how, opts, mute, said] of [
-  ["listens on it", { stopAbsent: 404 }, false, /someone listens on it — another holder took it/],
-  [
-    "turned its address (its socket not on the board)",
-    { statusRotates: true, stopAbsent: 404 },
-    true,
-    /its socket's address was turned — another holder took it/,
-  ],
-])
-  test(`the name taken by another home within the window — the board ${how}: the dead seat is not revoked`, async () => {
-    await withFake(async ({ fake, dir, bridge, home }) => {
-      const a = await bridge();
-      await stood(a, "die-t");
-      a.proc.kill("SIGKILL");
-      await a.gone();
-      // The dead session's end has released its socket: the take below is no eviction of it.
-      await waitFor(
-        "the dead socket released",
-        () => !fake.state.places.get("931:die-t")?.listening,
-      );
-      const b = await bridge(home());
-      const r = await b.request("tools/call", {
-        name: "iskron_stand",
-        arguments: { realm: "nks-dev", karta: 931, name: "die-t", take: true },
-      });
-      assert.ok(!r.result?.isError, textOf(r));
-      // A holder that keeps no socket between its windows: the board does not hear it.
-      if (mute) fake.state.places.get("931:die-t").listening = false;
-      await waitFor(
-        "the window's judgement",
-        () => said.test(journalOf(dir)) || closed(fake, "die-t"),
-        15_000,
-      ).catch((e) => {
-        throw new Error(`${e.message}\n${journalOf(dir)}`);
-      });
-      await delay(500);
-      assert.ok(!closed(fake, "die-t"), `the new holder's seat lives:\n${journalOf(dir)}`);
-      assert.match(journalOf(dir), said);
-      assert.ok(fake.state.places.has("931:die-t"), "the seat is on the board");
-      assert.ok(!existsSync(recordOf(dir, "die-t")), "the dead agent's own record is dropped");
-    }, opts);
+test("an end whose event went unanswered keeps the hold record, and the death window repeats the end", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const a = await bridge();
+    await stood(a, "die-f");
+    fake.state.endEvent = "drop"; // the end event goes unanswered
+    const r = await a.request("iskron/end");
+    fake.state.endEvent = true;
+    assert.ok(
+      r.result?.failed?.includes("die-f"),
+      `the refusal is in the answer: ${JSON.stringify(r)}`,
+    );
+    assert.ok(!closed(fake, "die-f"), "the seat stands");
+    assert.ok(existsSync(recordOf(dir, "die-f")), "the hold record stays for the repeat");
+    a.proc.stdin.end();
+    await a.gone();
+    await waitFor("the repeat closed the seat", () => closed(fake, "die-f"), 15_000).catch((e) => {
+      throw new Error(`${e.message}\n${journalOf(dir)}`);
+    });
+    await waitFor("the hold record dropped", () => !existsSync(recordOf(dir, "die-f")), 5_000);
+    assert.equal(fake.state.endEvents.length, 2, "the window repeated the end event");
+    assert.equal(revokesOf(fake, "die-f"), 0, "no revoke by name");
   });
-
-test("an end whose revoke is refused keeps the hold record, and the death window repeats the revoke", async () => {
-  await withFake(
-    async ({ fake, dir, bridge }) => {
-      const a = await bridge();
-      await stood(a, "die-f");
-      fake.state.revokeRefuseNext = [{ text: "Отказано (503): сбой", status: 503, rule: "x" }];
-      const r = await a.request("iskron/end");
-      assert.ok(
-        r.result?.failed?.includes("die-f"),
-        `the refusal is in the answer: ${JSON.stringify(r)}`,
-      );
-      assert.ok(!closed(fake, "die-f"), "the seat stands");
-      assert.ok(existsSync(recordOf(dir, "die-f")), "the hold record stays for the repeat");
-      a.proc.stdin.end();
-      await a.gone();
-      await waitFor("the repeat closed the seat", () => closed(fake, "die-f"), 15_000).catch(
-        (e) => {
-          throw new Error(`${e.message}\n${journalOf(dir)}`);
-        },
-      );
-      await waitFor("the hold record dropped", () => !existsSync(recordOf(dir, "die-f")), 5_000);
-    },
-    { stopAbsent: 404 },
-  );
 });
 
 // №677: the agent dies while its first connect is in flight — the run's end finds no seat, and
