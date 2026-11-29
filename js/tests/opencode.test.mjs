@@ -6735,7 +6735,17 @@ for (const kind of ["leave", "evicted"])
 // the activity's beat, so a stall does not read as quiet, and the keepalive is waited for long
 // past its stretch — the claim is that it comes, not how soon.
 test("keepalive: a held place creates and removes a child of its session after a quiet stretch; no place or fresh activity — nothing", async () => {
-  const b = bridgeEnv("keepalive", { FB_TOOLS: LEAD_TOOLS });
+  // The seat watcher (keep.ts) asks the bridge on a random first beat within WATCH_MS (5 min by
+  // default): the fake bridge, with no answer prepared, says it holds nothing, and the held place
+  // is no holder — no keepalive for good. That beat came inside the probe now and then (the 30 s
+  // timeout). The watcher runs at once here, and the bridge's answer agrees with its held event.
+  const resume = join(SANDBOX, "keepalive.resume");
+  writeFileSync(resume, JSON.stringify({ resumed: false, holding: true, key: "k-root" }));
+  const b = bridgeEnv("keepalive", {
+    FB_TOOLS: LEAD_TOOLS,
+    FB_RESUME: resume,
+    ISKRON_BRIDGE_WATCH_MS: 300,
+  });
   const env = { ...b.env, ISKRON_KEEPALIVE_MS: 1200 };
   const rec = await plugin(env);
   try {
@@ -6754,7 +6764,13 @@ test("keepalive: a held place creates and removes a child of its session after a
     await delay(1600); // the activity lasts past the stretch
     clearInterval(busy);
     assert.deepEqual(rec.updates, [], "fresh activity — nothing laid");
-    await until(() => rec.updates.length > 1, "the keepalive after the quiet stretch", 30_000);
+    await until(
+      () => rec.updates.length > 1,
+      "the keepalive after the quiet stretch",
+      30_000,
+    ).catch((e) => {
+      throw new Error(`${e.message}\nupdates: ${JSON.stringify(rec.updates)}\n${rec.said()}`);
+    });
     assert.equal(rec.updates[0].create?.parentID, "root", "a child of the place's session");
     assert.deepEqual(rec.updates[1], { remove: { sessionID: "ka-1" } }, "removed at once");
     assert.deepEqual(rec.prompts, [], "the session is not prompted");
@@ -6768,7 +6784,10 @@ test("keepalive: a held place creates and removes a child of its session after a
 // a create answer without an id is said loudly instead of passing in silence.
 test("keepalive: a helper session not removed is said honestly and removed on the next tick; an answer without an id is loud", async () => {
   const run = async (name, faults) => {
-    const b = bridgeEnv(name, { FB_TOOLS: LEAD_TOOLS });
+    // The watcher's beat agrees with the held event, as in the probe above.
+    const resume = join(SANDBOX, `${name}.resume`);
+    writeFileSync(resume, JSON.stringify({ resumed: false, holding: true, key: "k-root" }));
+    const b = bridgeEnv(name, { FB_TOOLS: LEAD_TOOLS, FB_RESUME: resume });
     const rec = await plugin({ ...b.env, ISKRON_KEEPALIVE_MS: 300 }, { faults });
     await until(() => rec.tools().has("iskron_stand"), "the stand tool", 8000);
     await rec.call("iskron_stand", { realm: "nks-dev", karta: "#931" }, "root");
