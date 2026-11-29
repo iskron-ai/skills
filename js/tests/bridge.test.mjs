@@ -1788,6 +1788,27 @@ test("a lost upstream session is re-established transparently", async (t) => {
   });
 });
 
+test("a refused recovery preserves the previous session for the next successful open", async (t) => {
+  await withFake(t, {}, async ({ fake, dir, spawnBridge }) => {
+    const bridge = spawnBridge();
+    await authorize(bridge, dir);
+    assert.ok((await bridge.call("initialize", 2, INIT_PARAMS)).result);
+    await fake.control({ kill_session: true });
+    fake.state.initRefuse = { status: 400 };
+    const args = {
+      name: "iskron_update",
+      arguments: { realm: "nks-dev", node_id: 1, basis_version: 1 },
+    };
+    const failed = await bridge.call("tools/call", 3, args);
+    assert.match(JSON.stringify(failed), /session recovery failed/);
+    fake.state.initRefuse = null;
+    const recovered = await bridge.call("tools/call", 4, args);
+    assert.match(JSON.stringify(recovered), /Сессия MCP сменилась/);
+    const later = await bridge.call("tools/call", 5, args);
+    assert.doesNotMatch(JSON.stringify(later), /Сессия MCP сменилась/);
+  });
+});
+
 test("an upstream fault comes back as an error for that id, and the bridge stays up", async (t) => {
   await withFake(t, {}, async ({ fake, dir, spawnBridge }) => {
     const bridge = spawnBridge();

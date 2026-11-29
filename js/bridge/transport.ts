@@ -38,6 +38,7 @@ export interface Standing {
 // One server session per bridge session (shared/scope.ts): the machine daemon has many.
 export const state = scoped(() => ({
   sessionId: null as string | null,
+  confirmedSession: null as string | null, // survives a failed reopen
   protocolVersion: null as string | null,
   initParams: null as unknown, // params of the harness's initialize, for transparent replay
   reinitCounter: 0,
@@ -195,6 +196,15 @@ export async function post(msg: JsonRpcMessage, heard: (m: JsonRpcMessage) => vo
   };
   const onMessage = (m: JsonRpcMessage): void => {
     if (msg.method && msg.id !== undefined && m.id === msg.id) answered = true;
+    if (
+      answerSession &&
+      msg.id !== undefined &&
+      m.id === msg.id &&
+      (msg.method !== "initialize" || (!!m.result && !m.error))
+    ) {
+      noteSessionChange(state.confirmedSession, answerSession);
+      state.confirmedSession = answerSession;
+    }
     if (boundByHeader && msg.id !== undefined && m.id === msg.id) noteBinding(m);
     if (isListChanged(m)) heardListChanged(msg, emit);
     else heard(m);
@@ -229,7 +239,6 @@ export async function post(msg: JsonRpcMessage, heard: (m: JsonRpcMessage) => vo
   const gate = admit();
   if (gate.refused) throw new DownError(null, UpstreamError.NOT_SENT, false, gate.waitMs);
   const isInit = msg?.method === "initialize";
-  const previousSession = isInit ? state.sessionId : null;
   if (isInit && state.sessionId) {
     // An initialize opens a session and never rides one (the MCP spec): the id
     // of a session the server has closed makes every repeat of it a 404
@@ -344,7 +353,6 @@ export async function post(msg: JsonRpcMessage, heard: (m: JsonRpcMessage) => vo
       );
     }
     if (sid !== state.sessionId) {
-      noteSessionChange(previousSession ?? state.sessionId, sid);
       noteOpened(sid);
     }
     state.sessionId = sid; // a session id may ride any answer, including an empty one
@@ -423,7 +431,6 @@ export async function reinitialize(): Promise<void> {
     try {
       if (!state.initParams) throw new UpstreamError("session lost before initialize", "session");
       log("upstream session lost — re-initializing transparently");
-      const oldId = state.sessionId;
       void letGo("re-initialize");
       const id = `${ID_PREFIX}bridge-reinit-${++state.reinitCounter}`;
       let result: JsonRpcMessage | null = null;
@@ -443,7 +450,6 @@ export async function reinitialize(): Promise<void> {
         );
       }
       if (got.result?.protocolVersion) state.protocolVersion = got.result.protocolVersion;
-      noteSessionChange(oldId, state.sessionId);
       // The answer that was swallowed here used to leave the handshake cache
       // (deliver.ts, #4790) quoting whatever the harness's own initialize saw
       // last — stale the moment the server ships a new version between the two.
