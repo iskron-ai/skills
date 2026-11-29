@@ -636,6 +636,40 @@ test("turn_end hands the session's spend to the bridge as iskron/usage once a pl
   }
 });
 
+// #6401: the model answers name their model — the spend goes split by it as by_model too.
+test("turn_end hands the spend split by model as by_model; the former keys unchanged", async () => {
+  const calls = join(SANDBOX, "usage-models.calls");
+  const { env } = bridgeEnv("usage-models", {
+    FB_TOOLS: STAND_AND_CASE,
+    FB_CALLS: calls,
+    FB_STAND_HELD: "host.repo.opus-5",
+  });
+  const rec = await session(env);
+  const usage = () => toolCalls(calls).filter((c) => c.name === "iskron/usage");
+  rec.ctx.model = { id: "m2", provider: "p" };
+  const answer = (model, input, output, cacheRead, cacheWrite) => ({
+    type: "message",
+    message: { role: "assistant", model, usage: { input, output, cacheRead, cacheWrite } },
+  });
+  rec.ctx.sessionManager = {
+    getEntries: () => [answer("m1", 900, 100, 5000, 1000), answer("m2", 50, 10, 7000, 0)],
+  };
+  try {
+    await rec.tools
+      .get("iskron_stand")
+      .execute("id", { realm: "@nks/nks-dev", karta: "#931" }, undefined, () => {}, {});
+    await rec.fire("turn_end", { type: "turn_end" });
+    const args = usage().at(-1)?.arguments;
+    assert.equal(args?.tokens, 2060, JSON.stringify(args));
+    assert.deepEqual(args?.by_model, {
+      m1: { input: 900, output: 100, cache_read: 5000, cache_write: 1000 },
+      m2: { input: 50, output: 10, cache_read: 7000, cache_write: 0 },
+    });
+  } finally {
+    await rec.stop();
+  }
+});
+
 // The turn's word for the seat's pulse (graph nks-dev: #7529) belongs to its session: a new
 // session_start raises a new bridge, and the old session's turn_at and read_at do not ride to it.
 test("a new session's pulse carries none of the previous session's turn and read clocks", async () => {
@@ -2062,6 +2096,26 @@ test("room kinds leave non-room frames and the old room shape as on main: all st
       assert.equal(rec.messages[i].opts.deliverAs, way, `${f.id} must go ${way}`),
     );
     assert.doesNotMatch(rec.messages[1].msg.content, /^№/, "a graph event is not a room frame");
+  } finally {
+    await rec.stop();
+  }
+});
+
+// A doer's direct word names its id and reply line, as a person's does (#9128): without it the
+// doer answered by opening a case.
+test("pi: a doer's direct word enters with its id and reply line", async () => {
+  const { events, env } = eventsEnv("direct-reply");
+  const rec = await session(env);
+  try {
+    push(events, frame({ ...directWord("agent-word-2"), realm: "@nks/nks-dev" }));
+    for (let i = 0; i < 40 && !rec.messages.length; i++) await delay(100);
+    const text = String(rec.messages[0]?.msg.content ?? "");
+    assert.ok(
+      text.includes(
+        'ответ: iskron_channel(action="send", realm=@nks/nks-dev, karta=48, standing=@alari:sosed, in_reply_to=agent-word-2, text=…)',
+      ),
+      text,
+    );
   } finally {
     await rec.stop();
   }

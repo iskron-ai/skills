@@ -7079,6 +7079,24 @@ test("room kinds leave the Monitor watchdog's other frames and the old room shap
   await wd.done;
 });
 
+// Live (v8.16.9, watchdog-exit): a doer's direct word printed no id and no reply door, and the
+// doer opened a case instead of answering. Every direct word names its reply line (#9128).
+test("the exit watchdog prints a doer's direct word with its id and reply line", async (t) => {
+  const { fake, dir, key } = await connected(t);
+  await waitFor(() => fake.state.ws.size === 1, "the socket");
+  const wd = runClient("watchdog-exit", dir, key, 8000);
+  await waitFor(() => wd.err.includes("слушаю стояние"), "the exit watchdog to attach");
+  await sendRoom(fake, { ...directWord("agent-word-1"), realm: "@nks/nks-dev" });
+  const r = await wd.done;
+  assert.equal(r.exit, 0, wd.err);
+  assert.ok(
+    wd.out.includes(
+      'ответ: iskron_channel(action="send", realm=@nks/nks-dev, karta=48, standing=@alari:sosed, in_reply_to=agent-word-1, text=…)',
+    ),
+    wd.out,
+  );
+});
+
 test("room kinds leave the exit watchdog's other frames and the old room shape as on main: each wakes it", async (t) => {
   const { fake, dir, key } = await connected(t, {
     env: { ISKRON_BRIDGE_ROOM_BATCH_MS: "10000" },
