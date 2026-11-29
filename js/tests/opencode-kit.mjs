@@ -229,6 +229,14 @@ function fakeCtx({
         const session = sessions.find((s) => s.id === o.sessionID);
         if (session)
           session.time = { ...session.time, archived: o.archived ? Date.now() : undefined };
+        // publishUpdates — the host publishes the change as OpenCode does: session.updated.
+        if (session && faults.publishUpdates) {
+          queue.push({
+            type: "session.updated",
+            data: { sessionID: o.sessionID, info: structuredClone(session) },
+          });
+          wake?.();
+        }
       },
       // A move — the twin's wake of an unloaded spelling (twins.ts); moveFails — it throws.
       move: async (o) => {

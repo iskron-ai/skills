@@ -59,6 +59,8 @@ export interface DoctorWords {
   claudeNoManual: () => string;
   ocNoPlugin: (copy: string) => string;
   ocNoPackaged: (copy: string) => string;
+  /** Плагин старше моста (поставки рядом нет, #11531): build — сборка плагина, bridge — версия моста. */
+  ocBehind: (copy: string, build: string, bridge: string) => string;
   ocSame: (copy: string) => string;
   ocDiffers: (copy: string, packaged: string) => string;
   ocUnreadable: (p: string) => string;
@@ -160,6 +162,8 @@ export const DOCTOR: Readonly<Record<Lang, DoctorWords>> = {
       `OpenCode: плагина нет (${copy}) — его кладёт establish-mcp при подключении`,
     ocNoPackaged: (copy) =>
       `OpenCode: плагин ${copy} стоит; рядом с этим файлом поставки плагина нет, сверить не с чем`,
+    ocBehind: (copy, build, bridge) =>
+      `OpenCode: плагин ${copy} — сборка ${build}, мост v${bridge}: плагин отстал — подкоманда update моста кладёт плагин выпуска`,
     ocSame: (copy) => `OpenCode: плагин ${copy} — та же сборка, что в поставке`,
     ocDiffers: (copy, packaged) =>
       `OpenCode: плагин ${copy} — ДРУГИЕ байты, обновите из поставки: cp "${packaged}" ${copy}`,
@@ -262,6 +266,8 @@ export const DOCTOR: Readonly<Record<Lang, DoctorWords>> = {
     ocNoPlugin: (copy) => `OpenCode: no plugin (${copy}) — establish-mcp places it on connect`,
     ocNoPackaged: (copy) =>
       `OpenCode: the plugin ${copy} is installed; there is no plugin next to this delivery file, nothing to compare with`,
+    ocBehind: (copy, build, bridge) =>
+      `OpenCode: the plugin ${copy} — build ${build}, the bridge v${bridge}: the plugin lags — the bridge's update subcommand lays the release's plugin`,
     ocSame: (copy) => `OpenCode: the plugin ${copy} — the same build as in the delivery`,
     ocDiffers: (copy, packaged) =>
       `OpenCode: the plugin ${copy} — DIFFERENT bytes, update from the delivery: cp "${packaged}" ${copy}`,

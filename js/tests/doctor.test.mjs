@@ -290,6 +290,37 @@ test("doctor names an mcp entry of the same bridge next to the OpenCode plugin",
   }
 });
 
+// #11531: the home bridge stands alone (no packaged plugin beside it) and the plugin is an older
+// build — doctor said «сверить не с чем». The plugin's build is compared with the bridge's own
+// version apart: an older one is named as lagging, with the way to lay the release's.
+test("doctor compares the OpenCode plugin's build with the bridge when no packaged plugin lies beside", async () => {
+  const fake = await startFakeNks();
+  const home = mkdtempSync(join(tmpdir(), "iskron-doctor-"));
+  try {
+    const alone = join(home, ".iskron-bridge");
+    mkdirSync(alone, { recursive: true });
+    const bridge = join(alone, "iskron-bridge.mjs");
+    writeFileSync(bridge, readFileSync(FILE));
+    const cfg = join(home, ".config", "opencode");
+    mkdirSync(join(cfg, "plugins"), { recursive: true });
+    writeFileSync(join(cfg, "plugins", "iskron.js"), 'var VERSION = "8.0.0";\n');
+    const authDir = mkdtempSync(join(tmpdir(), "iskron-doctor-auth-"));
+    const out = await new Promise((resolve) => {
+      const proc = spawn(NODE, [bridge, "doctor", fake.mcpUrl, "--auth-dir", authDir], {
+        env: { ...process.env, ISKRON_BRIDGE_DAEMON: "0", HOME: home },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let text = "";
+      proc.stdout.on("data", (c) => (text += c));
+      proc.on("exit", () => resolve(text));
+    });
+    assert.match(out, /OpenCode: плагин \S+ — сборка v8\.0\.0[^\n]*отстал[^\n]*update/, out);
+    assert.doesNotMatch(out, /сверить не с чем/, out);
+  } finally {
+    await fake.stop();
+  }
+});
+
 // `opencode mcp add` без --global пишет в конфиг ПРОЕКТА (поверхность #5559):
 // смотреть только глобальный файл значит молчать там, где запись вероятнее.
 // И наоборот: чужой сервер, чей путь лежит в каталоге со словом iskron, своим

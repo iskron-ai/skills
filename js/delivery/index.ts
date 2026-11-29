@@ -15,7 +15,7 @@ export { MIND_MISSING, MIND_PRESENT, MIND_ROW } from "./patterns/mind.ts";
 export { MINE_NONE, MINE_ROW } from "./patterns/mine.ts";
 export { REPO_SIGNS } from "./patterns/reposigns.ts";
 export { SAT_LOGIN_RE, SAT_OLD_FLAG_RE } from "./patterns/satprobe.ts";
-export { SECTIONS } from "./patterns/sections.ts";
+export { LAYOUT_LABEL, SECTIONS } from "./patterns/sections.ts";
 export {
   BRIDGE_FILE,
   BRIDGE_NAME,
@@ -78,6 +78,7 @@ export {
   type CaseLineWords,
   FRAME_TEXT,
   type FrameTextWords,
+  type PersonDelivery,
 } from "./words/frame-text.ts";
 export { HANDOFF, type HandoffWords } from "./words/handoff.ts";
 export { HEARING, type HearingWords } from "./words/hearing.ts";

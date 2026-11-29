@@ -923,6 +923,28 @@ async function usageBridge(t, { gap = "0", init = PI_INIT, args = [], fake: give
 const usageRegisters = (fake) => sentToChannel(fake).filter((a) => a.action === "register");
 const SPEND = { tokens: 1000, input: 700, output: 300, cache_read: 40000, cache_write: 0 };
 
+// #6401: by_model {<model>: {input, output, cache_read, cache_write}} — the same counters split by
+// model, cumulative; the former keys unchanged. Malformed entries are not carried.
+test("iskron/usage carries by_model into attrs.usage, the former keys unchanged", async (t) => {
+  const { fake, bridge } = await usageBridge(t);
+  const stood = await bridge.call("tools/call", {
+    name: "iskron_stand",
+    arguments: { realm: "nks-dev", karta: 931, name: "proba" },
+  });
+  assert.ok(!stood.result?.isError, textOf(stood));
+  const by_model = {
+    "p/m1": { input: 600, output: 200, cache_read: 30000, cache_write: 0 },
+    "p/m2": { input: 100, output: 100, cache_read: 10000, cache_write: 0 },
+    bad: { input: "x" },
+  };
+  const r = await bridge.call("iskron/usage", { ...SPEND, model: "p/m2", by_model });
+  assert.equal(r.result?.pushed, true, JSON.stringify(r));
+  const usage = fake.state.placeAttrs.get("931:proba")?.usage;
+  assert.deepEqual(usage?.by_model, { "p/m1": by_model["p/m1"], "p/m2": by_model["p/m2"] });
+  assert.equal(usage?.tokens, 1000, JSON.stringify(usage));
+  assert.equal(usage?.model, "p/m2", JSON.stringify(usage));
+});
+
 test("iskron/usage puts the session's spend into the place's attrs, once per real move", async (t) => {
   const { fake, bridge } = await usageBridge(t);
   const stood = await bridge.call("tools/call", {

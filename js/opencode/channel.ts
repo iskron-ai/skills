@@ -48,6 +48,7 @@ export interface Channel {
   status(session: string, busy: boolean): void;
   /** The session was deleted: its waiting tact has nowhere to go (tacts.ts), its stop goes (halts.ts). */
   gone(session: string): void;
+  revived(session: string): void;
   /** The session or an ancestor is stopped (another instance's stop too): its turn is cut once; false — not stopped. */
   halt(session: string): boolean;
   /**
@@ -324,6 +325,8 @@ export function setupChannel(
       halts.gone(session);
       cuts.forget(session);
     },
+    /** Out of the archive (#11476): the session's end goes, words reach it again. */
+    revived: (session: string) => ends.lift(session),
     // Each reading cuts the descendants this instance serves, a child born during the wait too;
     // other instances cut theirs by the same stops (plugin.ts sweep).
     async halted(session, signal) {

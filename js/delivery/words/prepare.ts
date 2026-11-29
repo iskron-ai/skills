@@ -39,9 +39,10 @@ export interface PrepareWords {
   /**
    * Сообщение memory-guard; graph — rN обложки (полного адреса без сети нет); section — заголовок
    * раздела персистентности из AGENTS.md репо (#9351), null — не узнан (AGENTS.md без раздела),
-   * не передан — раздел шаблона (хук репо, который пишет prepare по шаблону).
+   * не передан — раздел шаблона (хук репо, который пишет prepare по шаблону). layout — так же
+   * подпись раскладки репо (дом ловушек, #9913): null — её нет, не передана — шаблонная.
    */
-  guard: (graph: string, section?: string | null) => string;
+  guard: (graph: string, section?: string | null, layout?: string | null) => string;
   /** keys — названные дважды ключи обложки (cover.repeat) или незнакомые ритуалы (cover.rituals). */
   left: (item: PrepareLeft, keys?: string) => string;
   /** Стоящий хук-скрипт, который prepare не узнал как хук этого рода: своего рядом не пишет. */
@@ -74,8 +75,8 @@ export const PREPARE: Readonly<Record<Lang, PrepareWords>> = {
       `# Reality — против чего проверяется заявка\n\nНосители ещё не установлены${caseNo ? `; дело выравнивания №${caseNo}` : ""}. До их установления поведенческие заявки не принимаются.\n`,
     start: ({ graph, holon, role }) =>
       `До действий исполни «Старт» двери iskron до готовности. Обложка AGENTS.md: граф ${graph}${holon ? `, контур #${holon}` : ""}${role ? `, роль #${role}` : ""}. Своё место повторно не занимай; субагент пишет только своим мостом-спутником.`,
-    guard: (graph, section = "Правила персистентности") =>
-      `BLOCKED: локальная память запрещена целиком (AGENTS.md${section ? `, «${section}»` : ""}). Правила/команды/свойства кода репо → AGENTS.md; ловушки → дом по «Раскладке»; смысл кода и состояние проекта → граф ${graph}; личное вне проекта, включая факты машины → minding. Полный маршрут — в AGENTS.md; директорию памяти не меняй.`,
+    guard: (graph, section = "Правила персистентности", layout = "Раскладка") =>
+      `BLOCKED: локальная память запрещена целиком (AGENTS.md${section ? `, «${section}»` : ""}). Правила/команды/свойства кода репо → AGENTS.md; ловушки → ${layout === "Раскладка" ? "дом по «Раскладке»" : layout ? `дом по «${layout}»` : "их дом по AGENTS.md"}; смысл кода и состояние проекта → граф ${graph}; личное вне проекта, включая факты машины → minding. Полный маршрут — в AGENTS.md; директорию памяти не меняй.`,
     left: (item, keys) =>
       ({
         "cover.repeat": `ключ ${keys} стоит во фронтматтере AGENTS.md дважды — строгий YAML его отвергает, AGENTS.md не тронут: оставь одно значение и повтори prepare`,
@@ -114,8 +115,8 @@ export const PREPARE: Readonly<Record<Lang, PrepareWords>> = {
       `# Reality — what a claim is checked against\n\nCarriers are not established yet${caseNo ? `; alignment case №${caseNo}` : ""}. Until they are, behavioral claims are not accepted.\n`,
     start: ({ graph, holon, role }) =>
       `Read the Start section of the iskron door before acting and finish it as readiness, not reading. Addresses are the iskron: cover of AGENTS.md: graph ${graph}${holon ? `, focus holon #${holon}` : ""}${role ? `, agent role #${role}` : ""}. Standing on watch or before the first write to the graph or a case, one call: iskron_stand; a reading session takes no seat. start <graph> <role> <case №N> enters that case; a subagent stands on its own satellite bridge (iskron_stand with satellite_of) and does not write to the graph on the bridge of its caller.`,
-    guard: (graph, section = "Persistence rules") =>
-      `BLOCKED: local agent memory is forbidden entirely, by directory (AGENTS.md${section ? `, «${section}»` : ""}). Route the fact: repo conventions, rituals, commands and code properties → AGENTS.md; gotchas → their home by «Layout» (GOTCHAS.md or the graph); the meaning of code (decisions, grounds), project state, servers and dated duties → the graph ${graph}; a fact of the user outside the project, machine facts included → personal memory through minding. This memory-guard keeps the directory frozen.`,
+    guard: (graph, section = "Persistence rules", layout = "Layout") =>
+      `BLOCKED: local agent memory is forbidden entirely, by directory (AGENTS.md${section ? `, «${section}»` : ""}). Route the fact: repo conventions, rituals, commands and code properties → AGENTS.md; gotchas → ${layout === "Layout" ? "their home by «Layout» (GOTCHAS.md or the graph)" : layout ? `their home by «${layout}»` : "their home named in AGENTS.md"}; the meaning of code (decisions, grounds), project state, servers and dated duties → the graph ${graph}; a fact of the user outside the project, machine facts included → personal memory through minding. This memory-guard keeps the directory frozen.`,
     left: (item, keys) =>
       ({
         "cover.repeat": `the key ${keys} stands twice in the front matter of AGENTS.md — strict YAML refuses it, AGENTS.md is untouched: keep one value and run prepare again`,

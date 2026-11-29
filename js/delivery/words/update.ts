@@ -7,6 +7,8 @@ export interface UpdateWords {
   reexecNewer: (homeVersion: string, version: string, path: string) => string;
   restartFailed: (error: string) => string;
   versionMismatch: (got: string, version: string) => string;
+  /** У установленного плагина OpenCode версии не прочесть — положен релизный (#11531). */
+  pluginUnread: (path: string, version: string) => string;
   /** Что с мостом в доме — первая часть строки отставания. */
   bridgeDownloaded: () => string;
   /** self — путь запущенного моста. */
@@ -38,6 +40,8 @@ export const UPDATE: Readonly<Record<Lang, UpdateWords>> = {
       `домашняя копия новее этой сборки (v${homeVersion} > v${version}) — запускаюсь ею: ${path}`,
     restartFailed: (error) => `перезапуск не удался: ${error}`,
     versionMismatch: (got, version) => `скачанный мост называет v${got}, релиз — v${version}`,
+    pluginUnread: (path, version) =>
+      `у плагина OpenCode ${path} версии не прочесть — положен плагин релиза v${version}`,
     bridgeDownloaded: () => `Свежий мост уже скачан в ~/${HOME_DIR} и поднимется новой сессией.`,
     downloadFailed: (error, self) =>
       `Скачать свежий мост не вышло (${error}); повтори: node "${self}" update.`,
@@ -64,6 +68,8 @@ export const UPDATE: Readonly<Record<Lang, UpdateWords>> = {
     restartFailed: (error) => `restart failed: ${error}`,
     versionMismatch: (got, version) =>
       `the downloaded bridge names v${got}, the release — v${version}`,
+    pluginUnread: (path, version) =>
+      `the OpenCode plugin ${path} names no readable version — the release's v${version} is laid`,
     bridgeDownloaded: () =>
       `The fresh bridge is already downloaded into ~/${HOME_DIR} and comes up with a new session.`,
     downloadFailed: (error, self) =>
