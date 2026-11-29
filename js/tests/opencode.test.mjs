@@ -54,6 +54,7 @@ import {
   lostMarkers,
   plugin,
   REAL_BRIDGE,
+  realBridgesExited,
   SANDBOX,
   stopMarks,
   until,
@@ -10750,11 +10751,13 @@ for (const probe of [
       assert.equal(fake.state.writes.length, 0, "no graph writes");
     } finally {
       await rec.stop();
+      // The stopped bridge still logs its upstream session's close into the auth dir (#9174):
+      // the dir goes only once the bridge process has exited (opencode-kit, realBridgesExited).
+      const alive = await realBridgesExited();
       await fake.stop();
       rmSync(repo, { recursive: true, force: true });
-      // The stopped bridge still logs its upstream session's close into the auth dir (#9174);
-      // on CI the close's fetch can take seconds to fail.
       rmSync(auth, { recursive: true, force: true, maxRetries: 40, retryDelay: 200 });
+      assert.deepEqual(alive, [], "the plugin's bridge outlived its stop");
       if (priorAuth === undefined) delete process.env.ISKRON_BRIDGE_AUTH_DIR;
       else process.env.ISKRON_BRIDGE_AUTH_DIR = priorAuth;
       if (priorDaemon === undefined) delete process.env.ISKRON_BRIDGE_DAEMON;
