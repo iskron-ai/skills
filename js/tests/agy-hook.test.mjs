@@ -970,6 +970,198 @@ test("after old session drop or daemon restart, old conversation never binds to 
   );
 });
 
+test("take:true rotates holder generation so evicted conversation A cannot write usage or catch stop of new holder B (same standing_id)", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "agy-take-"));
+  const work = join(dir, "repo");
+  const auth = join(dir, "auth");
+  mkdirSync(work, { recursive: true });
+  mkdirSync(auth, { recursive: true });
+  const fake = await startFakeNks({ pat: PAT });
+  const d = spawn(NODE, [BRIDGE, "daemon", "--auth-dir", auth], {
+    env: {
+      ...kitEnv,
+      ISKRON_BRIDGE_TOKEN: PAT,
+      ISKRON_USAGE_GAP_MS: "1",
+      ISKRON_ORDER_HALT_MS: "3000",
+    },
+    stdio: "ignore",
+  });
+  let linkA;
+  let linkB;
+  t.after(async () => {
+    linkA?.close();
+    linkB?.close();
+    const exited = new Promise((r) => d.once("exit", r));
+    d.kill("SIGKILL");
+    await exited;
+    await fake.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  (await entrance(auth)).close();
+  // 1) Conversation A stands on "taken-seat" and binds.
+  const sA = await openAgySession(auth, fake, work, "taken-seat");
+  linkA = sA.link;
+  const idA = await until(() => seatIdOf(fake, "taken-seat"), "seat id A");
+  const tpA = join(dir, "t-a.jsonl");
+  writeTranscript(tpA, [
+    {
+      step_index: 1,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      model: "model-a",
+      input_tokens: 100,
+      cache_read_tokens: 0,
+      output_tokens: 10,
+      tool_calls: [
+        {
+          name: "call_mcp_tool",
+          args: { ServerName: "iskron", ToolName: "iskron_stand", Arguments: {} },
+        },
+      ],
+    },
+    { step_index: 2, source: "MODEL", type: "GENERIC", status: "DONE", content: sA.standText },
+  ]);
+  runHook(
+    "PostInvocation",
+    { conversationId: "conv-take-a", cwd: work, transcriptPath: tpA },
+    auth,
+  );
+  await until(
+    () => registersOf(fake, "taken-seat").some((r) => r.attrs?.usage?.model === "model-a"),
+    "A usage published",
+  );
+
+  // 2) Conversation B takes the SAME live seat with take:true (same standing_id UUID, rotated socket!).
+  const sB = await openAgySession(auth, fake, work, "taken-seat", 931, { take: true });
+  linkB = sB.link;
+  const idB = seatIdOf(fake, "taken-seat");
+  assert.equal(idB, idA, "take:true reuses the live seat's standing_id UUID");
+  const tpB = join(dir, "t-b.jsonl");
+  writeTranscript(tpB, [
+    {
+      step_index: 1,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      model: "model-b",
+      input_tokens: 200,
+      cache_read_tokens: 0,
+      output_tokens: 20,
+      tool_calls: [
+        {
+          name: "call_mcp_tool",
+          args: { ServerName: "iskron", ToolName: "iskron_stand", Arguments: {} },
+        },
+      ],
+    },
+    { step_index: 2, source: "MODEL", type: "GENERIC", status: "DONE", content: sB.standText },
+  ]);
+  runHook(
+    "PostInvocation",
+    { conversationId: "conv-take-b", cwd: work, transcriptPath: tpB },
+    auth,
+  );
+  await until(
+    () => registersOf(fake, "taken-seat").some((r) => r.attrs?.usage?.model === "model-b"),
+    "B usage published",
+  );
+  const regsAfterB = registersOf(fake, "taken-seat").length;
+
+  // 3) Evicted conversation A sends a new PostInvocation -> MUST NOT write model-a-stale into B's seat!
+  writeTranscript(tpA, [
+    ...readFileSync(tpA, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l)),
+    {
+      step_index: 3,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      model: "model-a-stale",
+      input_tokens: 55555,
+      cache_read_tokens: 0,
+      output_tokens: 55,
+      content: "stale from A",
+    },
+  ]);
+  runHook(
+    "PostInvocation",
+    { conversationId: "conv-take-a", cwd: work, transcriptPath: tpA },
+    auth,
+  );
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(
+    registersOf(fake, "taken-seat")
+      .slice(regsAfterB)
+      .some((r) => r.attrs?.usage?.model === "model-a-stale"),
+    false,
+    "evicted conversation A must NOT write usage into new holder B's seat",
+  );
+
+  // 4) Close A's evicted socket with 4000 (as real NKS does on take), then owner stops B.
+  await fake.control({ ws_close_old: { name: "taken-seat", code: 4000 } });
+  await new Promise((r) => setTimeout(r, 80));
+  const orderId = "ord-take-b";
+  fake.state.orders.list.set(orderId, { id: orderId, standing_id: idB, state: "issued" });
+  await fake.control({
+    ws_send_many: [
+      JSON.stringify({
+        type: "stop",
+        order_id: orderId,
+        standing_id: idB,
+        by: "person",
+        issued_at: new Date().toISOString(),
+        ack_window_seconds: 60,
+        to_standing: "@tester:taken-seat",
+        to_standing_id: idB,
+      }),
+    ],
+  });
+  await until(
+    () => fake.state.orders.acks.some((x) => x.id === orderId && x.state === "accepted"),
+    "B stop accepted",
+  );
+
+  const preA = runHook(
+    "PreInvocation",
+    { conversationId: "conv-take-a", cwd: work, transcriptPath: tpA },
+    auth,
+  );
+  assert.equal(
+    preA.terminationBehavior,
+    "",
+    `evicted conversation A must NOT receive B's stop: ${JSON.stringify(preA)}`,
+  );
+
+  const preB = runHook(
+    "PreInvocation",
+    { conversationId: "conv-take-b", cwd: work, transcriptPath: tpB },
+    auth,
+  );
+  assert.equal(preB.terminationBehavior, "terminate");
+  runHook(
+    "Stop",
+    {
+      conversationId: "conv-take-b",
+      cwd: work,
+      transcriptPath: tpB,
+      terminationReason: "TERMINAL_CUSTOM_HOOK",
+    },
+    auth,
+  );
+  await until(
+    () => fake.state.orders.acks.some((x) => x.id === orderId && x.state === "stopped"),
+    "B stop halt_confirmed",
+  );
+  assert.equal(
+    fake.state.orders.acks.find((x) => x.id === orderId && x.state === "stopped").reason_code,
+    "halt_confirmed",
+  );
+});
+
 test("old daemon without hook support -> silent pass-through on PreInvocation, PostInvocation, Stop", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "agy-oldd-"));
   const runDir = join(dir, "run");

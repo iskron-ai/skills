@@ -1,24 +1,31 @@
 // Daemon-side handler for Antigravity hooks (graph @nks/nks-dev, node #11537).
-// Matches every hook request strictly by the server-assigned standing_id UUID returned by that
-// conversation's own stand tool call (never by seat name/key or directory): after a session
-// ends, restarts, or another holder takes the same seat name, stale standing_ids stay unbound.
+// Matches every hook request strictly by BOTH the server standing_id UUID AND the latest holder
+// generation (sha256 of the socket URL, rotated on every take/reissue, ordered by monotonic seq):
+// evicted or superseded holders, dropped sessions, and new holders of the same name never cross-bind.
 import { isAntigravityClient } from "../shared/clients.ts";
 import { runIn } from "../shared/scope.ts";
-import { type SeamHookRequest, type SeamHookResponse } from "../shared/seam.ts";
+import { type SeamHookRef, type SeamHookRequest, type SeamHookResponse } from "../shared/seam.ts";
 import { harnessName } from "./client.ts";
-import { H } from "./holdstate.ts";
-import { confirmHookStop, hookStoppedId, markHookHalts, takeHookStop } from "./orderhalt.ts";
+import { currentHolderGen, H } from "./holdstate.ts";
+import { confirmHookStop, hookStoppedRef, markHookHalts, takeHookStop } from "./orderhalt.ts";
 import { extraPlaces } from "./places.ts";
 import { type BridgeSession } from "./session.ts";
 import { applyUsage } from "./usage.ts";
 
-function sessionMatchesStandingId(engine: BridgeSession, standingId: string): boolean {
-  if (!engine.scope) return false;
+function seatHolderOf(
+  engine: BridgeSession,
+  standingId: string,
+): { gen: string; seq: number } | null {
+  if (!engine.scope) return null;
   return runIn(engine.scope, () => {
-    if (!isAntigravityClient(harnessName())) return false;
-    if (H.door?.standingId === standingId) return true;
-    if (hookStoppedId() === standingId) return true;
-    return extraPlaces().some((p) => p.door.standingId === standingId);
+    if (!isAntigravityClient(harnessName())) return null;
+    const stopped = hookStoppedRef();
+    if (stopped && stopped.id === standingId) return { gen: stopped.gen, seq: stopped.seq };
+    const live = currentHolderGen();
+    if (!live) return null;
+    if (H.door?.standingId === standingId) return live;
+    if (extraPlaces().some((p) => p.door.standingId === standingId)) return live;
+    return null;
   });
 }
 
@@ -26,13 +33,19 @@ function findSession(
   engines: Map<string, BridgeSession>,
   req: SeamHookRequest,
 ): BridgeSession | null {
-  if (!Array.isArray(req.standing_ids) || !req.standing_ids.length) return null;
-  for (const raw of req.standing_ids) {
-    if (typeof raw !== "string" || !raw.trim()) continue;
-    const sid = raw.trim();
+  if (!Array.isArray(req.standing_refs) || !req.standing_refs.length) return null;
+  for (const raw of req.standing_refs) {
+    if (!raw || typeof raw.id !== "string" || typeof raw.gen !== "string") continue;
+    const ref: SeamHookRef = { id: raw.id.trim(), gen: raw.gen.trim() };
+    if (!ref.id || !ref.gen) continue;
+    // Across all sessions holding or recently stopped on ref.id, only the newest holder (max seq)
+    // is authoritative: an earlier holder whose generation was superseded by take:true stays unbound.
+    let winner: { engine: BridgeSession; gen: string; seq: number } | null = null;
     for (const engine of engines.values()) {
-      if (sessionMatchesStandingId(engine, sid)) return engine;
+      const h = seatHolderOf(engine, ref.id);
+      if (h && (!winner || h.seq > winner.seq)) winner = { engine, gen: h.gen, seq: h.seq };
     }
+    if (winner && winner.gen === ref.gen) return winner.engine;
   }
   return null;
 }

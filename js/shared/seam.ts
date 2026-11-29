@@ -87,12 +87,19 @@ export interface SeamHello {
   hook?: SeamHookRequest;
 }
 
+export interface SeamHookRef {
+  /** Server standing_id UUID of the seat life. */
+  id: string;
+  /** 16-hex holder generation fingerprint (rotates on take/socket reissue). */
+  gen: string;
+}
+
 export interface SeamHookRequest {
   harness: "antigravity";
   event: "PreInvocation" | "PostInvocation" | "Stop";
   conversation_id: string;
-  /** Server standing_id UUIDs observed strictly in this conversation's own stand answers, newest first. */
-  standing_ids?: string[];
+  /** Seat life + holder generation pairs observed strictly in this conversation's own stand answers, newest first. */
+  standing_refs?: SeamHookRef[];
   /** Usage snapshot parsed from the conversation transcript. */
   usage?: Record<string, unknown>;
   /** Stop hook terminationReason reported by the harness (e.g. TERMINAL_CUSTOM_HOOK). */

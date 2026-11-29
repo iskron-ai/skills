@@ -22,7 +22,14 @@ const waiting = new Map<string, (code: string | null) => void>();
 /** Per-session hook-based halt state (Antigravity PreInvocation + Stop hook, #11537). */
 const hookHalt = scoped(() => ({
   active: false,
-  stopped: null as { order?: string; standingId?: string; text: string; delivered: boolean } | null,
+  stopped: null as {
+    order?: string;
+    standingId?: string;
+    holderGen?: string;
+    holderSeq?: number;
+    text: string;
+    delivered: boolean;
+  } | null,
 }));
 
 type Obj = Record<string, unknown>;
@@ -36,19 +43,31 @@ export function markHookHalts(): boolean {
   return true;
 }
 
-/** Record an agent stop (tagged with the stopped seat life's standingId) for PreInvocation. */
-export function noteHookStop(text: string, standingId?: string, order?: string): void {
+/** Record an agent stop (tagged with seat standingId + holderGen + seq) for PreInvocation. */
+export function noteHookStop(
+  text: string,
+  standingId?: string,
+  holderGen?: string,
+  holderSeq?: number,
+  order?: string,
+): void {
   hookHalt.stopped = {
     text,
     delivered: false,
     ...(standingId ? { standingId } : {}),
+    ...(holderGen ? { holderGen } : {}),
+    ...(holderSeq ? { holderSeq } : {}),
     ...(order ? { order } : {}),
   };
 }
 
-/** The stopped seat life's standingId while this session remains stopped without a fresh seat. */
-export const hookStoppedId = (): string | null =>
-  hookHalt.stopped && !state.standing ? (hookHalt.stopped.standingId ?? null) : null;
+/** The stopped holder's (id, gen, seq) while this session remains stopped without a fresh seat. */
+export const hookStoppedRef = (): { id: string; gen: string; seq: number } | null => {
+  const s = hookHalt.stopped;
+  return s && !state.standing && s.standingId && s.holderGen
+    ? { id: s.standingId, gen: s.holderGen, seq: s.holderSeq ?? 0 }
+    : null;
+};
 
 /**
  * Return the stop message to a PreInvocation hook so it can emit terminationBehavior="terminate".

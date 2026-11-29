@@ -13,7 +13,14 @@ import { STOP, type StopWho } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { type Door } from "./door.ts";
 import { broadcast, type ChannelEvent, forgetSeat, notify, releasedAsOwn } from "./hold.ts";
-import { type Frame, H, noteEndedSeat, whenStopped } from "./holdstate.ts";
+import {
+  currentHolderGen,
+  type Frame,
+  H,
+  holderGenOf,
+  noteEndedSeat,
+  whenStopped,
+} from "./holdstate.ts";
 import { holdWords } from "./holdwords.ts";
 import { noteHookStop } from "./orderhalt.ts";
 import { dropExtra, extraPlaces, type Place } from "./places.ts";
@@ -49,7 +56,14 @@ function stopAgent(
   standingLog(`stopped ${key}: ${how}${reason ? ` (${reason})` : ""}`);
   dropUnsent(key, [H.door, ...extraPlaces().map((p) => p.door)]);
   H.stopped = { n: H.stopped.n + 1, key, text };
-  noteHookStop(text, standingId || H.door?.standingId || undefined, order);
+  const liveGen = currentHolderGen();
+  noteHookStop(
+    text,
+    standingId || H.door?.standingId || undefined,
+    liveGen?.gen ?? holderGenOf(H.currentUrl) ?? undefined,
+    liveGen?.seq ?? H.holderSeq,
+    order,
+  );
   const ev: ChannelEvent = {
     kind: "stopped",
     key,

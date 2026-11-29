@@ -4,6 +4,7 @@ import { type SpawnedFor } from "../shared/spawned-for.ts";
 import { claimReceipt } from "./claimseat.ts";
 import { harnessName } from "./client.ts";
 import { heldKey, standingIdIn } from "./hold.ts";
+import { holderGeneration } from "./holdstate.ts";
 import { seatProof } from "./seatproof.ts";
 import { skillCatchupNotice } from "./skillcatchup.ts";
 import { type JsonRpcMessage } from "./types.ts";
@@ -19,9 +20,14 @@ export async function standAnswer(
   const proof = seatProof(heldKey(realm));
   const receipt = basis ? claimReceipt(proof.place ?? {}) : undefined;
   const notice = isError ? null : await skillCatchupNotice();
-  // Antigravity hooks bind strictly by this seat life's standing_id from transcript_full.jsonl (#11537).
+  // Antigravity hooks bind strictly by seat life standing_id + live holder_gen (#11537).
   const sid = !isError && isAntigravityClient(harnessName()) ? standingIdIn(realm) : null;
-  const out = [...(notice ? [notice] : []), ...lines, ...(sid ? [`standing_id: ${sid}`] : [])];
+  const gen = sid ? holderGeneration() : null;
+  const out = [
+    ...(notice ? [notice] : []),
+    ...lines,
+    ...(sid && gen ? [`standing_id: ${sid} holder_gen: ${gen}`] : []),
+  ];
   return {
     jsonrpc: "2.0",
     id: msg.id,

@@ -15,14 +15,19 @@ export interface PendingStand {
   id?: string;
 }
 
+export interface StandingRef {
+  id: string;
+  gen: string;
+}
+
 export interface AgyTranscriptState {
   offset: number;
   totals: AgyTokenKinds;
   by_model: Record<string, AgyTokenKinds>;
   last_model: string;
   last_context: number | null;
-  /** Server standing_id UUIDs observed in this conversation's own stand tool responses, newest first. */
-  standing_ids: string[];
+  /** Seat life standing_id + holder_gen pairs from this conversation's own stand answers, newest first. */
+  standing_refs: StandingRef[];
   /** Exact tool-result step indices awaiting this conversation's own stand calls. */
   pending_stand: PendingStand[];
 }
@@ -32,8 +37,8 @@ const STAND_LINE_RE = new RegExp(
   `^\\[${STAND_TOOL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\] `,
   "m",
 );
-const STANDING_ID_RE = /^standing_id:\s*([^\s]+)\s*$/m;
-const MAX_STANDING_IDS = 8;
+const STANDING_REF_RE = /^standing_id:\s*([^\s]+)\s+holder_gen:\s*([0-9a-f]{16})\s*$/m;
+const MAX_STANDING_REFS = 8;
 const MAX_PENDING_STEPS = 16;
 
 const zero = (): AgyTokenKinds => ({ input: 0, output: 0, cache_read: 0, cache_write: 0 });
@@ -47,7 +52,7 @@ export function emptyTranscriptState(): AgyTranscriptState {
     by_model: {},
     last_model: "",
     last_context: null,
-    standing_ids: [],
+    standing_refs: [],
     pending_stand: [],
   };
 }
@@ -74,13 +79,12 @@ function addTokens(
   dst.cache_write += cw;
 }
 
-function recordStandingId(state: AgyTranscriptState, id: string): void {
-  const clean = id.trim();
-  if (!clean) return;
-  state.standing_ids = [clean, ...state.standing_ids.filter((x) => x !== clean)].slice(
-    0,
-    MAX_STANDING_IDS,
-  );
+function recordStandingRef(state: AgyTranscriptState, id: string, gen: string): void {
+  const cleanId = id.trim();
+  const cleanGen = gen.trim();
+  if (!cleanId || !cleanGen) return;
+  const rest = state.standing_refs.filter((r) => !(r.id === cleanId && r.gen === cleanGen));
+  state.standing_refs = [{ id: cleanId, gen: cleanGen }, ...rest].slice(0, MAX_STANDING_REFS);
 }
 
 export function applyTranscriptEntry(
@@ -130,8 +134,8 @@ export function applyTranscriptEntry(
   const resultId = typeof entry.tool_call_id === "string" ? entry.tool_call_id : undefined;
   if (matched.id && resultId && matched.id !== resultId) return;
   if (typeof entry.content !== "string" || !STAND_LINE_RE.test(entry.content)) return;
-  const m = STANDING_ID_RE.exec(entry.content);
-  if (m?.[1]) recordStandingId(state, m[1]);
+  const m = STANDING_REF_RE.exec(entry.content);
+  if (m?.[1] && m[2]) recordStandingRef(state, m[1], m[2]);
 }
 
 /** Convert accumulated transcript state into the bridge's usage snapshot params (#6401). */
