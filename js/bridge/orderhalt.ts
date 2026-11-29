@@ -41,6 +41,9 @@ export function noteHookStop(text: string, order?: string): void {
   hookHalt.stopped = { text, delivered: false, ...(order ? { order } : {}) };
 }
 
+/** True while this session is stopped by an order/revocation and has not taken a fresh seat. */
+export const isHookStopped = (): boolean => !!hookHalt.stopped && !state.standing;
+
 /**
  * Return the stop message to a PreInvocation hook so it can emit terminationBehavior="terminate".
  * Does NOT confirm awaitHalt yet: confirmation waits for the harness's Stop(TERMINAL_CUSTOM_HOOK)

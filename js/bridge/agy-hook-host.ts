@@ -7,7 +7,7 @@ import { runIn } from "../shared/scope.ts";
 import { type SeamHookRequest, type SeamHookResponse } from "../shared/seam.ts";
 import { harnessName } from "./client.ts";
 import { H } from "./holdstate.ts";
-import { confirmHookStop, markHookHalts, takeHookStop } from "./orderhalt.ts";
+import { confirmHookStop, isHookStopped, markHookHalts, takeHookStop } from "./orderhalt.ts";
 import { extraPlaces } from "./places.ts";
 import { type BridgeSession } from "./session.ts";
 import { applyUsage } from "./usage.ts";
@@ -21,7 +21,9 @@ function sessionMatchesKey(engine: BridgeSession, key: string): boolean {
   if (!engine.scope) return false;
   return runIn(engine.scope, () => {
     if (!isAntigravityClient(harnessName())) return false;
-    if (H.currentKey === key || H.stopped.key === key) return true;
+    // Live held seats only — never H.stopped.key, so a new conversation taking the same
+    // deterministic seat name never binds to an earlier stopped session.
+    if (H.currentKey === key) return true;
     return extraPlaces().some((p) => p.door.key === key);
   });
 }
@@ -34,7 +36,15 @@ export function createAgyHookHost(engines: Map<string, BridgeSession>): AgyHookH
     const conv = typeof req.conversation_id === "string" ? req.conversation_id.trim() : "";
     if (!conv) return null;
 
-    // Explicit standing keys from this conversation's own stand responses take priority.
+    // A conversation already bound to a stopped session keeps that binding by conversationId so
+    // it receives its own stop even if another conversation later takes the same seat name.
+    const boundId = bindings.get(conv);
+    const boundEngine = boundId ? engines.get(boundId) : undefined;
+    if (boundId && boundEngine?.scope && runIn(boundEngine.scope, isHookStopped)) {
+      return { id: boundId, engine: boundEngine };
+    }
+
+    // Explicit standing keys from this conversation's own stand responses match live seats only.
     if (Array.isArray(req.standing_keys)) {
       for (const raw of req.standing_keys) {
         if (typeof raw !== "string" || !raw.trim()) continue;
@@ -48,14 +58,12 @@ export function createAgyHookHost(engines: Map<string, BridgeSession>): AgyHookH
       }
     }
 
-    const boundId = bindings.get(conv);
     if (!boundId) return null;
-    const engine = engines.get(boundId);
-    if (!engine?.scope) {
+    if (!boundEngine?.scope) {
       bindings.delete(conv);
       return null;
     }
-    return { id: boundId, engine };
+    return { id: boundId, engine: boundEngine };
   }
 
   return {

@@ -72,7 +72,7 @@ function writeTranscript(file, entries) {
   writeFileSync(file, entries.map((e) => JSON.stringify(e)).join("\n") + "\n", "utf8");
 }
 
-async function openAgySession(dir, fake, cwd, name, karta = 931) {
+async function openAgySession(dir, fake, cwd, name, karta = 931, extraArgs = {}) {
   const hello = helloFrame({
     build: "v8.16.10+test",
     path: BRIDGE,
@@ -94,7 +94,7 @@ async function openAgySession(dir, fake, cwd, name, karta = 931) {
   const stood = await rpc(
     link,
     "tools/call",
-    { name: "iskron_stand", arguments: { realm: "nks-dev", karta, name, cwd } },
+    { name: "iskron_stand", arguments: { realm: "nks-dev", karta, name, cwd, ...extraArgs } },
     2,
   );
   assert.ok(!stood.result?.isError, `stand ${name} failed: ${textOf(stood)}`);
@@ -634,6 +634,162 @@ test("PreInvocation re-binds via persisted standing_keys after daemon restart an
   );
   const unknownAck = fake.state.orders.acks.find((x) => x.id === orderId && x.state === "unknown");
   assert.equal(unknownAck.reason_code, "harness_silent");
+});
+
+test("stopped old session never stops a new conversation standing on the same deterministic seat name", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "agy-samename-"));
+  const work = join(dir, "repo");
+  const auth = join(dir, "auth");
+  mkdirSync(work, { recursive: true });
+  mkdirSync(auth, { recursive: true });
+  const fake = await startFakeNks({ pat: PAT });
+  const d = spawn(NODE, [BRIDGE, "daemon", "--auth-dir", auth], {
+    env: {
+      ...kitEnv,
+      ISKRON_BRIDGE_TOKEN: PAT,
+      ISKRON_USAGE_GAP_MS: "1",
+      ISKRON_ORDER_HALT_MS: "3000",
+    },
+    stdio: "ignore",
+  });
+  let linkOld;
+  let linkNew;
+  t.after(async () => {
+    linkOld?.close();
+    linkNew?.close();
+    const exited = new Promise((r) => d.once("exit", r));
+    d.kill("SIGKILL");
+    await exited;
+    await fake.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  (await entrance(auth)).close();
+  // 1) Old conversation stands on "same-name" and binds.
+  const sOld = await openAgySession(auth, fake, work, "same-name");
+  linkOld = sOld.link;
+  await until(() => seatIdOf(fake, "same-name"), "old seat id");
+  await until(() => fake.state.orders.reads >= 1, "open orders read");
+
+  const tpOld = join(dir, "t-old.jsonl");
+  writeTranscript(tpOld, [
+    {
+      step_index: 1,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      model: "gemini-4-neon-high",
+      input_tokens: 100,
+      cache_read_tokens: 900,
+      output_tokens: 10,
+      tool_calls: [
+        {
+          name: "call_mcp_tool",
+          args: { ServerName: "iskron", ToolName: "iskron_stand", Arguments: {} },
+        },
+      ],
+    },
+    { step_index: 2, source: "MODEL", type: "GENERIC", status: "DONE", content: sOld.standText },
+  ]);
+  runHook("PostInvocation", { conversationId: "conv-old", cwd: work, transcriptPath: tpOld }, auth);
+  await until(
+    () => registersOf(fake, "same-name").some((r) => r.attrs?.stop?.ack === "confirmed"),
+    "old seat confirmed",
+  );
+
+  // 2) Owner stops the old seat — old session stays alive in the daemon with H.stopped set.
+  const oldId = seatIdOf(fake, "same-name");
+  const orderId = "ord-same-name-old";
+  fake.state.orders.list.set(orderId, { id: orderId, standing_id: oldId, state: "issued" });
+  await fake.control({
+    ws_send_many: [
+      JSON.stringify({
+        type: "stop",
+        order_id: orderId,
+        standing_id: oldId,
+        by: "person",
+        issued_at: new Date().toISOString(),
+        ack_window_seconds: 60,
+        to_standing: "@tester:same-name",
+        to_standing_id: oldId,
+      }),
+    ],
+  });
+  await until(
+    () => fake.state.orders.acks.some((x) => x.id === orderId && x.state === "accepted"),
+    "old order accepted",
+  );
+
+  // Simulate the stopped seat having closed on the server so a new session can take "same-name" fresh.
+  fake.state.channels.clear();
+  // 3) New conversation opens a second session in the SAME daemon and takes the SAME seat name!
+  const sNew = await openAgySession(auth, fake, work, "same-name", 931, { take: true });
+  linkNew = sNew.link;
+  const keyOf = (txt) => /\bwatchdog(?:-exit)?\s+([^\s"'\\]+)/.exec(txt)?.[1];
+  assert.equal(
+    keyOf(sNew.standText),
+    keyOf(sOld.standText),
+    "both sessions must share the same deterministic key",
+  );
+  const tpNew = join(dir, "t-new.jsonl");
+  writeTranscript(tpNew, [
+    {
+      step_index: 1,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      model: "gemini-3.8-flash-low",
+      input_tokens: 200,
+      cache_read_tokens: 1800,
+      output_tokens: 20,
+      tool_calls: [
+        {
+          name: "call_mcp_tool",
+          args: { ServerName: "iskron", ToolName: "iskron_stand", Arguments: {} },
+        },
+      ],
+    },
+    { step_index: 2, source: "MODEL", type: "GENERIC", status: "DONE", content: sNew.standText },
+  ]);
+
+  // New conversation's PostInvocation + PreInvocation MUST bind to the new live holder, NOT get stopped!
+  runHook("PostInvocation", { conversationId: "conv-new", cwd: work, transcriptPath: tpNew }, auth);
+  const preNew = runHook(
+    "PreInvocation",
+    { conversationId: "conv-new", cwd: work, transcriptPath: tpNew },
+    auth,
+  );
+  assert.equal(
+    preNew.terminationBehavior,
+    "",
+    `new conversation on the same name must NOT receive old session's stop: ${JSON.stringify(preNew)}`,
+  );
+
+  // Meanwhile, the old conversation STILL receives its own stop and confirms halt_confirmed!
+  const preOld = runHook(
+    "PreInvocation",
+    { conversationId: "conv-old", cwd: work, transcriptPath: tpOld },
+    auth,
+  );
+  assert.equal(preOld.terminationBehavior, "terminate");
+  runHook(
+    "Stop",
+    {
+      conversationId: "conv-old",
+      cwd: work,
+      transcriptPath: tpOld,
+      terminationReason: "TERMINAL_CUSTOM_HOOK",
+    },
+    auth,
+  );
+  await until(
+    () => fake.state.orders.acks.some((x) => x.id === orderId && x.state === "stopped"),
+    "old order halt_confirmed",
+  );
+  assert.equal(
+    fake.state.orders.acks.find((x) => x.id === orderId && x.state === "stopped").reason_code,
+    "halt_confirmed",
+  );
 });
 
 test("old daemon without hook support -> silent pass-through on PreInvocation, PostInvocation, Stop", async (t) => {
