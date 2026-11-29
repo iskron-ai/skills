@@ -166,7 +166,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.16.9";
+var VERSION = "8.16.10";
 
 // js/delivery/words/asks.ts
 var ASK = {
@@ -222,8 +222,15 @@ function clockNotice(lang2, kind2, f) {
   const head2 = kind2 === "card_unanswered" ? ru ? "карточка без ответа" : "unanswered card" : ru ? "срок строки" : "line due";
   const ref = `${ru ? "дело" : "case"} №${f.room ?? unknown} (id: ${f.roomId ?? unknown}, ${ru ? "граф" : "realm"}: ${f.realm ?? unknown}) [${f.entry ?? unknown}], ${ru ? "ключ" : "key"}: ${f.key ?? unknown}`;
   const who = `${kind2 === "card_unanswered" ? ru ? "адресат" : "recipient" : ru ? "держатель" : "holder"}: ${f.standing ?? unknown} (id: ${f.standingId ?? unknown}, ${ru ? "роль" : "role"}: ${f.karta ?? unknown})`;
-  const facts = kind2 === "card_unanswered" ? `${ru ? "слушает" : "listening"}: ${flag(f.listening)}; ${ru ? "последний ход" : "last action"}: ${f.lastAct ?? unknown}; ${ru ? "роль позвана" : "role called"}: ${flag(f.roleCalled)}` : `${ru ? "срок" : "due"}: ${f.due ?? unknown}; ${ru ? "передано постановщику" : "escalated"}: ${flag(f.escalated)}`;
-  return `${head2}: ${ref}; ${who}; ${facts}`;
+  const facts = kind2 === "card_unanswered" ? [
+    f.listening === null ? "" : `${ru ? "слушает" : "listening"}: ${flag(f.listening)}`,
+    f.lastAct === null ? "" : `${ru ? "последний ход" : "last action"}: ${f.lastAct}`,
+    f.roleCalled === null ? "" : `${ru ? "роль позвана" : "role called"}: ${flag(f.roleCalled)}`
+  ] : [
+    `${ru ? "срок" : "due"}: ${f.due ?? unknown}`,
+    `${ru ? "передано постановщику" : "escalated"}: ${flag(f.escalated)}`
+  ];
+  return [`${head2}: ${ref}`, who, ...facts.filter(Boolean)].join("; ");
 }
 var FRAME_TEXT = {
   ru: {
@@ -241,7 +248,8 @@ var FRAME_TEXT = {
     askAnswered: (n, by) => `; вопрос [${n}] к тебе закрыт: ответил ${by}`,
     askMoved: (n, to) => `; вопрос [${n}] к тебе переадресован ${to}`,
     inFull: (cases) => `целиком — ${cases || FRAME_TEXT.ru.myCases()}`,
-    caseHistory: (args2, since) => `${tool("case")}(${args2}, since=${since})`,
+    // since a string, as the tool's schema takes it (#335): the printed call runs as printed.
+    caseHistory: (args2, since) => `${tool("case")}(${args2}, since="${since}")`,
     lifeCheckReply: () => `Ответь действием: обнови занятость — ${tool("stand")}(realm, status=<чем занят>) — или скажи в деле.`,
     lifeCheckSeat: (name) => `Предупреждено место: ${name || "место не названо платформой"}.`,
     humanWordReply: (realm, karta, standing, id) => `ответ: ${tool("channel")}(action="send", realm=${realm}, karta=${karta}, standing=${standing}, in_reply_to=${id}, text=…)`,
@@ -267,7 +275,7 @@ var FRAME_TEXT = {
     askAnswered: (n, by) => `; your question [${n}] is closed: answered by ${by}`,
     askMoved: (n, to) => `; your question [${n}] is re-asked of ${to}`,
     inFull: (cases) => `in full — ${cases || FRAME_TEXT.en.myCases()}`,
-    caseHistory: (args2, since) => `${tool("case")}(${args2}, since=${since})`,
+    caseHistory: (args2, since) => `${tool("case")}(${args2}, since="${since}")`,
     lifeCheckReply: () => `Answer with an action: update your status — ${tool("stand")}(realm, status=<what you are doing>) — or say a word in the case.`,
     lifeCheckSeat: (name) => `Seat warned: ${name || "the platform did not name the seat"}.`,
     humanWordReply: (realm, karta, standing, id) => `reply: ${tool("channel")}(action="send", realm=${realm}, karta=${karta}, standing=${standing}, in_reply_to=${id}, text=…)`,
@@ -422,12 +430,14 @@ var RITES = {
   ru: {
     lifecycle: () => "Жизненный цикл сессии",
     push: (check) => `[iskron] пуш — не отгрузка. Исполни самопроверку и правила ревью/PR по AGENTS.md${check ? `, «${check}»` : ""}.`,
+    again: (check) => `[iskron] повторный пуш — не отгрузка: самопроверка дельты${check ? ` («${check}»)` : " по AGENTS.md"}; ревью — раз на готовую пачку.`,
     merge: (holon, ...heads) => `[iskron] мерж: исполни акты после мержа по AGENTS.md${cite(heads) ? ` (${cite(heads)})` : ""}${holon ? `; контур #${holon}` : ""}.`,
     early: (graph) => `[iskron] граф ${graph}; контура и роли нет. Продолжи iskronify, «Первый граф», с недостающего шага; номера не выдумывай.`
   },
   en: {
     lifecycle: () => "Session lifecycle",
     push: (check) => `[iskron] a push ships nothing: self-check the diff, a vocabulary pass over the PR text; review — once per ready batch (AGENTS.md${check ? `, «${check}» and the review section` : ""}). Shipping is the merge.`,
+    again: (check) => `[iskron] a repeated push ships nothing new: self-check the delta${check ? ` («${check}»)` : " (AGENTS.md)"}; review — once per ready batch.`,
     merge: (holon, ...heads) => `[iskron] merge — the after-merge acts of AGENTS.md${cite(heads) ? ` (${cite(heads)})` : ""}: weave ${holon ? `holon #${holon}` : "the holon"}, advance the map, modes by evidence, close along the axis, reconcile, vocabulary pass; feedback reflection — if AGENTS.md calls for it; work by reference from an agent — only the transformation seed and the delivery modes.`,
     early: (graph) => `[iskron] the AGENTS.md cover names graph ${graph}, with no holon and agent role in it yet — continue the onboarding: the «First graph» branch of the iskronify skill, from the missing step; do not invent holon or role numbers.`
   }
@@ -631,8 +641,9 @@ var TURNED_EN = `${TWO_ENTRIES_EN} Otherwise ${TAKE_PATH_EN}.`;
 // js/delivery/words/statuspost.ts
 var STATUS_POST = {
   ru: {
-    trimmedBy: (message) => `строка обрезана сервером: ${message}`,
-    trimmed: () => "сервер обрезал строку; переназови короче",
+    trimmed: (limit, cut, message) => (message ? `строка обрезана сервером: ${message}; предел — ${limit} знаков` : `строка длиннее предела в ${limit} знаков и легла обрезанной`) + " (предел известен мосту, сервер его в ответе числом не назвал)" + (cut ? `; срезано: «${cut}»` : "") + "; переназови короче",
+    serverTrimmed: (doing, limit, message) => `[iskron-bridge] сервер обрезал строку занятости${limit ? ` до ${limit} знаков` : ""}: легла «${doing}»${message ? ` (${message})` : ""}; переназови короче`,
+    serverRejected: (code, message) => `[iskron-bridge] сервер отверг строку занятости: ${code || "без кода"}${message ? ` — ${message}` : ""}; строка не легла`,
     noAnswer: (error) => `Отказано (мост): статусный адрес не ответил — ${error}`,
     gone: (body) => `Отказано (404) поверхностью: ${body || "без тела"} — этот адрес места больше не адресует: его мог повернуть connect другого держателя, а мог держать другой экземпляр моста той же сессии. Чей он теперь, мост отсюда не знает.`,
     refused: (status, body) => `Отказано (${status}) поверхностью: ${body || "без тела"}`,
@@ -641,8 +652,9 @@ var STATUS_POST = {
     late: () => "предел вышел, пока строка ждала очереди"
   },
   en: {
-    trimmedBy: (message) => `the server trimmed the line: ${message}`,
-    trimmed: () => "the server trimmed the line; rename it shorter",
+    trimmed: (limit, cut, message) => (message ? `the server trimmed the line: ${message}; the limit is ${limit} characters` : `the line is longer than the limit of ${limit} characters and was laid trimmed`) + " (the bound the bridge knows; the server did not name it as a number)" + (cut ? `; cut off: «${cut}»` : "") + "; rename it shorter",
+    serverTrimmed: (doing, limit, message) => `[iskron-bridge] the server trimmed the busy line${limit ? ` to ${limit} characters` : ""}: laid «${doing}»${message ? ` (${message})` : ""}; rename it shorter`,
+    serverRejected: (code, message) => `[iskron-bridge] the server refused the busy line: ${code || "no code"}${message ? ` — ${message}` : ""}; the line was not laid`,
     noAnswer: (error) => `Refused (bridge): the status address did not answer — ${error}`,
     gone: (body) => `Refused (404) by the surface: ${body || "no body"} — this seat address no longer addresses: another holder's connect may have turned it, or another instance of the same session's bridge may have held it. Whose it is now, the bridge cannot know from here.`,
     refused: (status, body) => `Refused (${status}) by the surface: ${body || "no body"}`,
@@ -1910,7 +1922,8 @@ function cursorOf(frames) {
   if (entries.some((e) => !e || !Number.isSafeInteger(Number(e)) || Number(e) < 1)) return null;
   return {
     realm: c.realm,
-    room: JSON.stringify(room.seq ?? room.id),
+    room: JSON.stringify(String(room.seq ?? room.id)),
+    // a string, as the tool takes it (#335)
     since: Math.min(...entries.map(Number)) - 1
   };
 }
@@ -1919,7 +1932,7 @@ function batchPointer(frames) {
   const c = cursors[0];
   if (!c || cursors.some((cursor) => !cursor)) return T().inFull("");
   if (cursors.length > 1)
-    return T().inFull(T().caseHistory('realm=R, action="history", room=N', "S"));
+    return T().inFull(T().caseHistory('realm=R, action="history", room="N"', "S"));
   return T().inFull(
     T().caseHistory(`realm=${JSON.stringify(c.realm)}, action="history", room=${c.room}`, c.since)
   );
@@ -2389,6 +2402,13 @@ function log(msg) {
   else writeTo(process.stderr, line);
 }
 
+// js/bridge/realms.ts
+var aliases = scoped(() => /* @__PURE__ */ new Map());
+var R = scoped(() => ({ listing: null }));
+
+// js/bridge/cardanswered.ts
+var S2 = scoped(() => ({ answered: /* @__PURE__ */ new Set() }));
+
 // js/shared/stalebatch.ts
 var STALE_BURST_KEEP = 20;
 var BODY_CAP = 800;
@@ -2424,7 +2444,7 @@ function ridingOf(riding, frames, has) {
 var BACKLOG_MS = Number(process.env[envName("BRIDGE_BACKLOG_MS")]) || 1500;
 
 // js/bridge/holdrecord.ts
-var S2 = scoped(() => /* @__PURE__ */ new Map());
+var S3 = scoped(() => /* @__PURE__ */ new Map());
 var H = scoped(() => ({ session: null }));
 var B = scoped(() => /* @__PURE__ */ new Map());
 
@@ -2824,7 +2844,7 @@ var SAFE_ACTIONS = {
 var LIMIT_MS = ((v) => Number.isFinite(v) && v > 0 ? v : 2e4)(
   Number(process.env[envName("BRIDGE_RETURN_LIMIT_MS")])
 );
-var S3 = scoped(() => ({
+var S4 = scoped(() => ({
   stay: null,
   /** When the current stay began, and the time at the gate before it. */
   from: 0,
@@ -2832,19 +2852,19 @@ var S3 = scoped(() => ({
   asking: /* @__PURE__ */ new Set()
 }));
 var tell = () => {
-  for (const ask of [...S3.asking]) ask();
+  for (const ask of [...S4.asking]) ask();
 };
 function stayAt(left) {
   const now2 = Date.now();
-  if (S3.stay) S3.spent += now2 - S3.from;
+  if (S4.stay) S4.spent += now2 - S4.from;
   const me = { left };
-  S3.stay = me;
-  S3.from = now2;
+  S4.stay = me;
+  S4.from = now2;
   tell();
   return () => {
-    if (S3.stay !== me) return;
-    S3.spent += Date.now() - S3.from;
-    S3.stay = null;
+    if (S4.stay !== me) return;
+    S4.spent += Date.now() - S4.from;
+    S4.stay = null;
     tell();
   };
 }
@@ -3053,6 +3073,9 @@ async function send(c) {
   note(`closing upstream session ${s.id} (${why}): ${outcome}`);
 }
 
+// js/bridge/statusheard.ts
+var S5 = scoped(() => ({ told: /* @__PURE__ */ new Set(), later: [] }));
+
 // js/shared/toolreads.ts
 var READ_TOOLS2 = new Set(["look", "orient", "search", "semantic_search"].map(tool));
 var READ_ACTIONS = {
@@ -3093,6 +3116,8 @@ var T2 = scoped(() => ({
 // js/bridge/transport.ts
 var state = scoped(() => ({
   sessionId: null,
+  confirmedSession: null,
+  // survives a failed reopen
   protocolVersion: null,
   initParams: null,
   // params of the harness's initialize, for transparent replay
@@ -3189,10 +3214,6 @@ var GAP_MS = Number(process.env[envName("PULSE_GAP_MS")]) || 3e4;
 var replay = null;
 var onFellBack = (fn) => void (replay = fn);
 
-// js/bridge/realms.ts
-var aliases = scoped(() => /* @__PURE__ */ new Map());
-var R = scoped(() => ({ listing: null }));
-
 // js/bridge/places.ts
 var extras = scoped(() => /* @__PURE__ */ new Map());
 
@@ -3216,6 +3237,15 @@ function inTurn(url, fn, open = false) {
 }
 
 // js/bridge/statuspost.ts
+function cutOf(sent, doing) {
+  const head2 = doing.replace(/…$/, "").trimEnd();
+  return sent.startsWith(head2) ? sent.slice(head2.length).trim() : "";
+}
+var trimOf = (sent, doing, message) => ({
+  doing,
+  message,
+  cut: cutOf(sent, doing)
+});
 var TRIMMED = "trimmed_to_limit";
 var LIMIT = 64;
 var obj2 = (v) => v && typeof v === "object" ? v : {};
@@ -3237,7 +3267,7 @@ function acceptedIn(body, sent) {
   if (!w.code) return told === null ? {} : { doing: told };
   const doing = told ?? trimToWord(sent, LIMIT);
   const message = typeof w.message === "string" ? w.message.trim() : "";
-  return { doing, trimmed: { doing, message } };
+  return { doing, trimmed: trimOf(sent, doing, message) };
 }
 var late = () => words(STATUS_POST).noAnswer(words(STATUS_POST).late());
 async function postStatus(url, text3, until, standingId) {
@@ -3482,7 +3512,8 @@ function turnMessage(text3) {
     source: { kind: CLIENTS.dsh }
   };
 }
-function startHearing(agent, log2, startedAt = Date.now()) {
+function startHearing(agent, log2, startedAt = Date.now(), onStop = () => {
+}) {
   const W3 = () => words(DSH);
   const state2 = { key: null };
   let detach = null;
@@ -3491,6 +3522,7 @@ function startHearing(agent, log2, startedAt = Date.now()) {
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    onStop();
     cancelWait?.();
     cancelWait = null;
     detach?.();
@@ -3660,7 +3692,7 @@ function createHold(log2) {
 // js/shared/trunkpush.ts
 import { execFileSync } from "node:child_process";
 var TRUNK = /^(?:refs\/heads\/)?(?:main|master)$/;
-var REF_LINE = /^ [ *+-] \S+(?: \S+)*? +\S+ -> (\S+)/gm;
+var REF_LINE = /^ ([ *+-]) \S+(?: \S+)*? +\S+ -> (\S+)/gm;
 var words2 = (args2) => args2.match(/(?:\\.|'[^']*'|"(?:[^"\\]|\\.)*"|[^ '"\\])+/g) ?? [];
 function git(cwd, ...a) {
   try {
@@ -3693,8 +3725,11 @@ function targets(args2) {
 }
 var isTrunk = (branch) => TRUNK.test(branch);
 var namesTrunk = (runs) => runs.some((args2) => (targets(args2) ?? []).some((r) => TRUNK.test(r)));
+var refFlags = (output) => [...output.matchAll(REF_LINE)].map((m) => m[1] ?? "");
+var REF_LIKE = /^ ?[ *+\-!=][\t ](?=.* -> |\s*\[|\s*[0-9a-f]{4,}\.\.)/;
+var unreadRefLines = (output) => output.split("\n").filter((l) => REF_LIKE.test(l) && !new RegExp(REF_LINE.source).test(l)).length;
 function toTrunk(runs, output, cwd, quiet2 = false) {
-  const printed = [...output.matchAll(REF_LINE)].map((m) => m[1] ?? "");
+  const printed = [...output.matchAll(REF_LINE)].map((m) => m[2] ?? "");
   if (printed.length) return printed.some((r) => TRUNK.test(r));
   const branch = () => cwd ? git(cwd, "symbolic-ref", "--short", "-q", "HEAD") : "";
   if (quiet2) return namesTrunk(runs) ? true : isTrunk(branch()) ? null : false;
@@ -3779,6 +3814,11 @@ function pushedTo(c, cwd) {
   const to = toTrunk(pushRuns(c), c.output, cwd, QUIET.test(c.command));
   return to === null ? null : to ? "trunk" : "branch";
 }
+function pushedAgain(c) {
+  const flags = refFlags(c.output);
+  if (!flags.length || unreadRefLines(c.output) > 0) return false;
+  return flags.every((f) => f === " " || f === "+");
+}
 function merged(c) {
   if (HELD.test(c.output)) return false;
   const noop = "-h|--help|--auto|--disable-auto";
@@ -3791,7 +3831,7 @@ function shellNotes(cover, call, dir, skip = () => false) {
   const { on, holon, sections } = cover;
   const push = on.has("push") && !skip("push") ? pushedTo(call, dir) : null;
   const said = [];
-  if (push === "branch") said.push(W3.push(sections.check));
+  if (push === "branch") said.push((pushedAgain(call) ? W3.again : W3.push)(sections.check));
   if (push === "trunk" || on.has("merge") && !skip("merge") && merged(call))
     said.push(W3.merge(holon, ...mergeHeads(sections, push === "trunk")));
   return said;
@@ -4260,9 +4300,10 @@ var HEAD2 = "";
 var ARGS = "";
 var N = 1234567;
 var NUM = new RegExp(String(N), "g");
+var eitherQuote = (pattern, value) => pattern.replaceAll(`="${value}"`, `="?${value}"?`);
 function countLine(lang2) {
   const T3 = FRAME_TEXT[lang2];
-  const call = esc3(flat(T3.caseHistory(ARGS, N))).replace(ARGS, `[^()]*`).replace(NUM, String.raw`-?\d+`);
+  const call = eitherQuote(esc3(flat(T3.caseHistory(ARGS, N))), String(N)).replace(ARGS, `[^()]*`).replace(NUM, String.raw`-?\d+`);
   const cases = `(?:${call}(?:;${call})*|${esc3(flat(T3.myCases()))})`;
   const count = esc3(flat(T3.count(HEAD2, N, 0))).replace(HEAD2, ".+?").replace(NUM, String.raw`\d+`);
   return `${count}[^()]*?${esc3(flat(T3.noneYours()))}${esc3(flat(T3.inFull(ARGS))).replace(ARGS, cases)}\\.`;
@@ -4275,8 +4316,11 @@ function compact2(lang2) {
   const caseHead2 = esc3(flat(ROOM[lang2].case(HEAD2))).replace(HEAD2, "[^«»():;]+") + "(?:«[^»]*»)?";
   const count = esc3(flat(T3.count(HEAD2, N, 0))).replace(HEAD2, caseHead2).replace(NUM, String.raw`\d+`);
   const gone = esc3(flat(T3.supersededLines(N))).replace(NUM, String.raw`\d+`);
-  const history = esc3(flat(T3.inFull(T3.caseHistory(ARGS, N)))).replace(ARGS, "[^()]*").replace(NUM, String.raw`-?\d+`);
-  const template = esc3(flat(T3.inFull(T3.caseHistory('realm=R, action="history", room=N', "S"))));
+  const history = eitherQuote(esc3(flat(T3.inFull(T3.caseHistory(ARGS, N)))), String(N)).replace(ARGS, "[^()]*").replace(NUM, String.raw`-?\d+`);
+  const template = ["N", "S"].reduce(
+    (p, v) => eitherQuote(p, v),
+    esc3(flat(T3.inFull(T3.caseHistory('realm=R, action="history", room="N"', "S"))))
+  );
   const fallback = esc3(flat(T3.inFull("")));
   const cursor = String.raw`·realm="(?:[^"\\]|\\.)*",since=\d+`;
   const line = `${count}(?:${gone})?`;
@@ -4415,7 +4459,9 @@ function apply(ctx) {
   const hold = createHold(notDelivered);
   const turns = createTurnEnds({
     on: () => ritualCover(process.cwd())?.on.has(TURN_RITE) ?? true,
-    wake: (text3) => hold.wake(turnMessage(text3)),
+    // A log line, never a turn of the plugin's own (#11362; as OpenCode's turnend.ts). dsh gives
+    // no tool reply to ride: tools/post-execute's result has no shape common to every tool.
+    wake: (text3) => log2(words(TURN).logged("root", text3)),
     watched: () => !headless
   });
   const route = (m) => agent ? hold.through(m) ?? toTurn(raw, agent.followup, m) : notDelivered("no live agent");
@@ -4439,7 +4485,11 @@ function apply(ctx) {
       first.begin(payload.agent);
     }
     headless = isHeadless(ctx);
-    if (!hearing) hearing = startHearing(heard, log2, startedAt);
+    if (!hearing)
+      hearing = startHearing(heard, log2, startedAt, () => {
+        turns.forget();
+        hold.end();
+      });
   });
   on("system-prompt/assemble", async (_assembly, context, next) => {
     const a = context?.scope;

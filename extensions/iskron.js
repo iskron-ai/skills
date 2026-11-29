@@ -59,7 +59,7 @@ var STANDING_CAPABILITY = `${PRODUCT}/standing`;
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.16.9";
+var VERSION = "8.16.10";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -140,8 +140,15 @@ function clockNotice(lang2, kind2, f) {
   const head = kind2 === "card_unanswered" ? ru ? "карточка без ответа" : "unanswered card" : ru ? "срок строки" : "line due";
   const ref = `${ru ? "дело" : "case"} №${f.room ?? unknown} (id: ${f.roomId ?? unknown}, ${ru ? "граф" : "realm"}: ${f.realm ?? unknown}) [${f.entry ?? unknown}], ${ru ? "ключ" : "key"}: ${f.key ?? unknown}`;
   const who = `${kind2 === "card_unanswered" ? ru ? "адресат" : "recipient" : ru ? "держатель" : "holder"}: ${f.standing ?? unknown} (id: ${f.standingId ?? unknown}, ${ru ? "роль" : "role"}: ${f.karta ?? unknown})`;
-  const facts = kind2 === "card_unanswered" ? `${ru ? "слушает" : "listening"}: ${flag(f.listening)}; ${ru ? "последний ход" : "last action"}: ${f.lastAct ?? unknown}; ${ru ? "роль позвана" : "role called"}: ${flag(f.roleCalled)}` : `${ru ? "срок" : "due"}: ${f.due ?? unknown}; ${ru ? "передано постановщику" : "escalated"}: ${flag(f.escalated)}`;
-  return `${head}: ${ref}; ${who}; ${facts}`;
+  const facts = kind2 === "card_unanswered" ? [
+    f.listening === null ? "" : `${ru ? "слушает" : "listening"}: ${flag(f.listening)}`,
+    f.lastAct === null ? "" : `${ru ? "последний ход" : "last action"}: ${f.lastAct}`,
+    f.roleCalled === null ? "" : `${ru ? "роль позвана" : "role called"}: ${flag(f.roleCalled)}`
+  ] : [
+    `${ru ? "срок" : "due"}: ${f.due ?? unknown}`,
+    `${ru ? "передано постановщику" : "escalated"}: ${flag(f.escalated)}`
+  ];
+  return [`${head}: ${ref}`, who, ...facts.filter(Boolean)].join("; ");
 }
 var FRAME_TEXT = {
   ru: {
@@ -159,7 +166,8 @@ var FRAME_TEXT = {
     askAnswered: (n2, by) => `; вопрос [${n2}] к тебе закрыт: ответил ${by}`,
     askMoved: (n2, to) => `; вопрос [${n2}] к тебе переадресован ${to}`,
     inFull: (cases) => `целиком — ${cases || FRAME_TEXT.ru.myCases()}`,
-    caseHistory: (args, since) => `${tool("case")}(${args}, since=${since})`,
+    // since a string, as the tool's schema takes it (#335): the printed call runs as printed.
+    caseHistory: (args, since) => `${tool("case")}(${args}, since="${since}")`,
     lifeCheckReply: () => `Ответь действием: обнови занятость — ${tool("stand")}(realm, status=<чем занят>) — или скажи в деле.`,
     lifeCheckSeat: (name) => `Предупреждено место: ${name || "место не названо платформой"}.`,
     humanWordReply: (realm, karta, standing, id) => `ответ: ${tool("channel")}(action="send", realm=${realm}, karta=${karta}, standing=${standing}, in_reply_to=${id}, text=…)`,
@@ -185,7 +193,7 @@ var FRAME_TEXT = {
     askAnswered: (n2, by) => `; your question [${n2}] is closed: answered by ${by}`,
     askMoved: (n2, to) => `; your question [${n2}] is re-asked of ${to}`,
     inFull: (cases) => `in full — ${cases || FRAME_TEXT.en.myCases()}`,
-    caseHistory: (args, since) => `${tool("case")}(${args}, since=${since})`,
+    caseHistory: (args, since) => `${tool("case")}(${args}, since="${since}")`,
     lifeCheckReply: () => `Answer with an action: update your status — ${tool("stand")}(realm, status=<what you are doing>) — or say a word in the case.`,
     lifeCheckSeat: (name) => `Seat warned: ${name || "the platform did not name the seat"}.`,
     humanWordReply: (realm, karta, standing, id) => `reply: ${tool("channel")}(action="send", realm=${realm}, karta=${karta}, standing=${standing}, in_reply_to=${id}, text=…)`,
@@ -472,8 +480,9 @@ var TURNED_EN = `${TWO_ENTRIES_EN} Otherwise ${TAKE_PATH_EN}.`;
 // js/delivery/words/statuspost.ts
 var STATUS_POST = {
   ru: {
-    trimmedBy: (message) => `строка обрезана сервером: ${message}`,
-    trimmed: () => "сервер обрезал строку; переназови короче",
+    trimmed: (limit, cut, message) => (message ? `строка обрезана сервером: ${message}; предел — ${limit} знаков` : `строка длиннее предела в ${limit} знаков и легла обрезанной`) + " (предел известен мосту, сервер его в ответе числом не назвал)" + (cut ? `; срезано: «${cut}»` : "") + "; переназови короче",
+    serverTrimmed: (doing, limit, message) => `[iskron-bridge] сервер обрезал строку занятости${limit ? ` до ${limit} знаков` : ""}: легла «${doing}»${message ? ` (${message})` : ""}; переназови короче`,
+    serverRejected: (code, message) => `[iskron-bridge] сервер отверг строку занятости: ${code || "без кода"}${message ? ` — ${message}` : ""}; строка не легла`,
     noAnswer: (error) => `Отказано (мост): статусный адрес не ответил — ${error}`,
     gone: (body) => `Отказано (404) поверхностью: ${body || "без тела"} — этот адрес места больше не адресует: его мог повернуть connect другого держателя, а мог держать другой экземпляр моста той же сессии. Чей он теперь, мост отсюда не знает.`,
     refused: (status, body) => `Отказано (${status}) поверхностью: ${body || "без тела"}`,
@@ -482,8 +491,9 @@ var STATUS_POST = {
     late: () => "предел вышел, пока строка ждала очереди"
   },
   en: {
-    trimmedBy: (message) => `the server trimmed the line: ${message}`,
-    trimmed: () => "the server trimmed the line; rename it shorter",
+    trimmed: (limit, cut, message) => (message ? `the server trimmed the line: ${message}; the limit is ${limit} characters` : `the line is longer than the limit of ${limit} characters and was laid trimmed`) + " (the bound the bridge knows; the server did not name it as a number)" + (cut ? `; cut off: «${cut}»` : "") + "; rename it shorter",
+    serverTrimmed: (doing, limit, message) => `[iskron-bridge] the server trimmed the busy line${limit ? ` to ${limit} characters` : ""}: laid «${doing}»${message ? ` (${message})` : ""}; rename it shorter`,
+    serverRejected: (code, message) => `[iskron-bridge] the server refused the busy line: ${code || "no code"}${message ? ` — ${message}` : ""}; the line was not laid`,
     noAnswer: (error) => `Refused (bridge): the status address did not answer — ${error}`,
     gone: (body) => `Refused (404) by the surface: ${body || "no body"} — this seat address no longer addresses: another holder's connect may have turned it, or another instance of the same session's bridge may have held it. Whose it is now, the bridge cannot know from here.`,
     refused: (status, body) => `Refused (${status}) by the surface: ${body || "no body"}`,
@@ -1330,6 +1340,13 @@ function log(msg) {
   else writeTo(process.stderr, line);
 }
 
+// js/bridge/realms.ts
+var aliases = scoped(() => /* @__PURE__ */ new Map());
+var R = scoped(() => ({ listing: null }));
+
+// js/bridge/cardanswered.ts
+var S2 = scoped(() => ({ answered: /* @__PURE__ */ new Set() }));
+
 // js/shared/clock-notices.ts
 var rec = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
 var text = (v) => typeof v === "string" && v.length > 0 && v.length <= 256 && [...v].every((c) => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127) ? v : null;
@@ -1747,7 +1764,8 @@ function cursorOf(frames) {
   if (entries.some((e) => !e || !Number.isSafeInteger(Number(e)) || Number(e) < 1)) return null;
   return {
     realm: c.realm,
-    room: JSON.stringify(room.seq ?? room.id),
+    room: JSON.stringify(String(room.seq ?? room.id)),
+    // a string, as the tool takes it (#335)
     since: Math.min(...entries.map(Number)) - 1
   };
 }
@@ -1756,7 +1774,7 @@ function batchPointer(frames) {
   const c = cursors[0];
   if (!c || cursors.some((cursor) => !cursor)) return T().inFull("");
   if (cursors.length > 1)
-    return T().inFull(T().caseHistory('realm=R, action="history", room=N', "S"));
+    return T().inFull(T().caseHistory('realm=R, action="history", room="N"', "S"));
   return T().inFull(
     T().caseHistory(`realm=${JSON.stringify(c.realm)}, action="history", room=${c.room}`, c.since)
   );
@@ -1801,7 +1819,7 @@ function ridingOf(riding, frames, has) {
 var BACKLOG_MS = Number(process.env[envName("BRIDGE_BACKLOG_MS")]) || 1500;
 
 // js/bridge/holdrecord.ts
-var S2 = scoped(() => /* @__PURE__ */ new Map());
+var S3 = scoped(() => /* @__PURE__ */ new Map());
 var H = scoped(() => ({ session: null }));
 var B = scoped(() => /* @__PURE__ */ new Map());
 
@@ -2201,7 +2219,7 @@ var SAFE_ACTIONS = {
 var LIMIT_MS = ((v) => Number.isFinite(v) && v > 0 ? v : 2e4)(
   Number(process.env[envName("BRIDGE_RETURN_LIMIT_MS")])
 );
-var S3 = scoped(() => ({
+var S4 = scoped(() => ({
   stay: null,
   /** When the current stay began, and the time at the gate before it. */
   from: 0,
@@ -2209,19 +2227,19 @@ var S3 = scoped(() => ({
   asking: /* @__PURE__ */ new Set()
 }));
 var tell = () => {
-  for (const ask of [...S3.asking]) ask();
+  for (const ask of [...S4.asking]) ask();
 };
 function stayAt(left) {
   const now2 = Date.now();
-  if (S3.stay) S3.spent += now2 - S3.from;
+  if (S4.stay) S4.spent += now2 - S4.from;
   const me = { left };
-  S3.stay = me;
-  S3.from = now2;
+  S4.stay = me;
+  S4.from = now2;
   tell();
   return () => {
-    if (S3.stay !== me) return;
-    S3.spent += Date.now() - S3.from;
-    S3.stay = null;
+    if (S4.stay !== me) return;
+    S4.spent += Date.now() - S4.from;
+    S4.stay = null;
     tell();
   };
 }
@@ -2430,6 +2448,9 @@ async function send(c) {
   note(`closing upstream session ${s.id} (${why}): ${outcome}`);
 }
 
+// js/bridge/statusheard.ts
+var S5 = scoped(() => ({ told: /* @__PURE__ */ new Set(), later: [] }));
+
 // js/shared/toolreads.ts
 var READ_TOOLS2 = new Set(["look", "orient", "search", "semantic_search"].map(tool));
 var READ_ACTIONS = {
@@ -2470,6 +2491,8 @@ var T2 = scoped(() => ({
 // js/bridge/transport.ts
 var state = scoped(() => ({
   sessionId: null,
+  confirmedSession: null,
+  // survives a failed reopen
   protocolVersion: null,
   initParams: null,
   // params of the harness's initialize, for transparent replay
@@ -2566,10 +2589,6 @@ var GAP_MS = Number(process.env[envName("PULSE_GAP_MS")]) || 3e4;
 var replay = null;
 var onFellBack = (fn) => void (replay = fn);
 
-// js/bridge/realms.ts
-var aliases = scoped(() => /* @__PURE__ */ new Map());
-var R = scoped(() => ({ listing: null }));
-
 // js/bridge/places.ts
 var extras = scoped(() => /* @__PURE__ */ new Map());
 
@@ -2593,6 +2612,15 @@ function inTurn(url, fn, open = false) {
 }
 
 // js/bridge/statuspost.ts
+function cutOf(sent, doing) {
+  const head = doing.replace(/…$/, "").trimEnd();
+  return sent.startsWith(head) ? sent.slice(head.length).trim() : "";
+}
+var trimOf = (sent, doing, message) => ({
+  doing,
+  message,
+  cut: cutOf(sent, doing)
+});
 var TRIMMED = "trimmed_to_limit";
 var LIMIT = 64;
 var obj2 = (v) => v && typeof v === "object" ? v : {};
@@ -2614,7 +2642,7 @@ function acceptedIn(body, sent) {
   if (!w.code) return told === null ? {} : { doing: told };
   const doing = told ?? trimToWord(sent, LIMIT);
   const message = typeof w.message === "string" ? w.message.trim() : "";
-  return { doing, trimmed: { doing, message } };
+  return { doing, trimmed: trimOf(sent, doing, message) };
 }
 var late = () => words(STATUS_POST).noAnswer(words(STATUS_POST).late());
 async function postStatus(url, text2, until, standingId) {
@@ -2726,9 +2754,7 @@ function setupChannel(pi) {
   pi.on("session_shutdown", async () => {
     ended = true;
     ctxRef = null;
-    if (tactPoll) clearInterval(tactPoll);
-    tactPoll = null;
-    tact = null;
+    dropTact();
     if (asideTimer) clearTimeout(asideTimer);
     asideTimer = null;
     aside.splice(0);
@@ -2820,6 +2846,11 @@ function setupChannel(pi) {
   }
   let tact = null;
   let tactPoll = null;
+  function dropTact() {
+    if (tactPoll) clearInterval(tactPoll);
+    tactPoll = null;
+    tact = null;
+  }
   function releaseTact() {
     if (tactPoll) clearInterval(tactPoll);
     tactPoll = null;
@@ -2947,9 +2978,11 @@ function setupChannel(pi) {
       case "note":
         if (ctxRef?.hasUI && ev.text) ctxRef.ui.notify(P.note(ev.text), "warning");
         return;
+      case "released":
+        if (ev.ended) dropTact();
+        return;
       case "attached":
       case "held":
-      case "released":
       case "lost":
       case "resumed":
         return;
