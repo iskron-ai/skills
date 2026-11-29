@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import { rmSync } from "node:fs";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { plugin, SANDBOX } from "./opencode-kit.mjs";
+
+after(() => rmSync(SANDBOX, { recursive: true, force: true }));
+
+test("duplicate MCP entries are removed and named once in the root's next reply", async () => {
+  const rec = await plugin(
+    {
+      ISKRON_ROOT_SEAT: "0",
+      ISKRON_BRIDGE_LANG: "en",
+      ISKRON_BRIDGE_PATH: fileURLToPath(new URL("./fake-bridge.mjs", import.meta.url)),
+    },
+    {
+      sessions: [{ id: "root" }, { id: "child", parentID: "root" }],
+      initialMcp: {
+        local: { type: "local", command: ["node", "/missing/iskron.mjs"] },
+        remote: { type: "remote", url: "https://mcp.iskron.ru/" },
+        other: { type: "local", command: ["node", "/other/server.mjs"] },
+        disabled: { type: "local", command: ["node", "/missing/iskron.mjs"], disabled: true },
+      },
+    },
+  );
+  try {
+    assert.deepEqual([...rec.mcp().keys()], ["other", "disabled"]);
+    await rec.ctx.mcp.reload();
+    assert.deepEqual([...rec.mcp().keys()], ["other", "disabled"]);
+    const before = rec.said();
+    assert.match(before, /local/);
+    assert.match(before, /remote/);
+    const reply = async (sessionID) => {
+      const event = { sessionID, status: "completed", result: { content: "" } };
+      for (const hook of rec.hooks["tool.execute.after"] ?? []) await hook(event);
+      return event.result.content;
+    };
+    assert.equal(await reply("child"), "");
+    const note = await reply("root");
+    assert.match(note, /local/);
+    assert.match(note, /remote/);
+    assert.match(note, /plugin/i);
+    assert.equal(await reply("root"), "");
+  } finally {
+    await rec.stop();
+  }
+});

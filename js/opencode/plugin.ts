@@ -27,6 +27,7 @@ import { homeOf, sessionDirectory } from "./host.ts";
 import { createKeepAlive, keepaliveTitle } from "./keepalive.ts";
 import { teller } from "./leaddoors.ts";
 import { channelEnds } from "./leadends.ts";
+import { guardMcpEntries } from "./mcp-entries.ts";
 import { sliceBy } from "./mindslice.ts";
 import { annotate } from "./notice.ts";
 import { createOnboardStart } from "./onboardstart.ts";
@@ -44,15 +45,12 @@ import { createTurnEnds } from "./turnend.ts";
 import { createTwins, sweepAll } from "./twins.ts";
 import { createUsageFeed } from "./usage.ts";
 import { createWaits } from "./waits.ts";
-
 export type Context = Plugin.Context;
-
 /** How often an instance looks for its children under a stop it was not told of (another server, a reload). */
 const SWEEP_MS = 5_000;
 /** The refusal of an order's stop when the channel half (the interrupt) did not come up. */
 const CHANNEL_DOWN = "channel_down";
 const nothing = (): void => {};
-
 /* eslint-disable @typescript-eslint/no-explicit-any -- SDK events and answers without a schema */
 async function setup(ctx: Context): Promise<() => Promise<void>> {
   // A guard registration failure must fail loading, not silently allow questions.
@@ -178,6 +176,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
       pulse.seated(s);
   };
   try {
+    await guardMcpEntries(ctx, say).catch((e: Error) => say(e.message, "error"));
     half = await setupTools(
       ctx,
       say,

@@ -89,6 +89,7 @@ export { LINE_LIMIT, type LineCut, type LineLimitWords } from "./words/linelimit
 export { LISTEN, type ListenWords } from "./words/listen.ts";
 export { LOST, type LostWords } from "./words/lostplaces.ts";
 export { MACHINE_STATUS, type MachineStatusWords } from "./words/machinestatus.ts";
+export { MCP_ENTRY } from "./words/mcpentry.ts";
 export { MIND_SLICE, type MindSliceWords } from "./words/mindslice.ts";
 export { MOMENT, type MomentWords } from "./words/moment.ts";
 export { NAMES, type NameWords } from "./words/names.ts";
