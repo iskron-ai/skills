@@ -14,7 +14,7 @@ import { cardFrame } from "../shared/open-cards.ts";
 import { carryGraphMarks, deliveryKeys, isLifeCheck } from "../shared/seen.ts";
 import { separateGraphBatch } from "../shared/softbatch.ts";
 import { authDir } from "./bridge-io.ts";
-import { endToldAlready, laidEnds, rideEnds } from "./childendride.ts";
+import { laidEnds, noteEnds, rideEnds } from "./childendride.ts";
 import { createCuts } from "./cuts.ts";
 import { processDescendants, processParent, shareLineage } from "./cutwait.ts";
 import { createHolds, live } from "./endgate.ts";
@@ -394,8 +394,7 @@ export function setupChannel(
           return;
         }
       }
-      const told = endToldAlready(session, ev); // child_ended: as any frame or batch (childended.ts)
-      if (told) return say(W.childEndedTold(told), "info");
+      noteEnds(session, ev); // child_ended: as any frame or batch, its body rides to a prompt (childendride.ts)
       switch (ev.kind) {
         case "frame": {
           const frame = cardFrame(ev.frame ?? null);
