@@ -792,6 +792,184 @@ test("stopped old session never stops a new conversation standing on the same de
   );
 });
 
+test("after old session drop or daemon restart, old conversation never binds to new holder of the same seat name", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "agy-drop-"));
+  const work = join(dir, "repo");
+  const auth = join(dir, "auth");
+  mkdirSync(work, { recursive: true });
+  mkdirSync(auth, { recursive: true });
+  const fake = await startFakeNks({ pat: PAT });
+  const spawnDaemon = () =>
+    spawn(NODE, [BRIDGE, "daemon", "--auth-dir", auth], {
+      env: {
+        ...kitEnv,
+        ISKRON_BRIDGE_TOKEN: PAT,
+        ISKRON_USAGE_GAP_MS: "1",
+        ISKRON_ORDER_HALT_MS: "3000",
+      },
+      stdio: "ignore",
+    });
+
+  let d = spawnDaemon();
+  let linkOld;
+  let linkNew;
+  t.after(async () => {
+    linkOld?.close();
+    linkNew?.close();
+    const exited = new Promise((r) => d.once("exit", r));
+    d.kill("SIGKILL");
+    await exited;
+    await fake.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  (await entrance(auth)).close();
+  // 1) Old conversation stands on "reused-name" and binds.
+  const sOld = await openAgySession(auth, fake, work, "reused-name");
+  linkOld = sOld.link;
+  const oldId = await until(() => seatIdOf(fake, "reused-name"), "old seat id");
+  const tpOld = join(dir, "t-old.jsonl");
+  writeTranscript(tpOld, [
+    {
+      step_index: 1,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      model: "old-model",
+      input_tokens: 111,
+      cache_read_tokens: 0,
+      output_tokens: 11,
+      tool_calls: [
+        {
+          name: "call_mcp_tool",
+          args: { ServerName: "iskron", ToolName: "iskron_stand", Arguments: {} },
+        },
+      ],
+    },
+    { step_index: 2, source: "MODEL", type: "GENERIC", status: "DONE", content: sOld.standText },
+  ]);
+  runHook(
+    "PostInvocation",
+    { conversationId: "conv-old-drop", cwd: work, transcriptPath: tpOld },
+    auth,
+  );
+  await until(
+    () => registersOf(fake, "reused-name").some((r) => r.attrs?.usage?.model === "old-model"),
+    "old seat usage",
+  );
+
+  // 2) Old session ends cleanly with bye and is dropped from daemon (daemon.ts:322); server frees the name.
+  await new Promise((res) => {
+    linkOld.onFrame((f) => {
+      if (f.t === "bye-ok") res();
+    });
+    linkOld.send({ t: "bye", why: "test-drop" });
+    setTimeout(res, 1500).unref();
+  });
+  linkOld.close();
+  linkOld = null;
+  fake.state.channels.clear();
+
+  // 3) New conversation stands on the EXACT SAME name "reused-name" with a fresh standing_id!
+  const sNew = await openAgySession(auth, fake, work, "reused-name", 931, { take: true });
+  linkNew = sNew.link;
+  const newId = await until(() => seatIdOf(fake, "reused-name"), "new seat id");
+  assert.notEqual(newId, oldId, "new holder of reused name must get a fresh standing_id");
+  const regsBefore = registersOf(fake, "reused-name").length;
+
+  // Old conversation sends PostInvocation with fresh tokens -> MUST NOT touch the new holder!
+  writeTranscript(tpOld, [
+    ...readFileSync(tpOld, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l)),
+    {
+      step_index: 3,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      model: "stale-old-model",
+      input_tokens: 77777,
+      cache_read_tokens: 0,
+      output_tokens: 77,
+      content: "stale",
+    },
+  ]);
+  runHook(
+    "PostInvocation",
+    { conversationId: "conv-old-drop", cwd: work, transcriptPath: tpOld },
+    auth,
+  );
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(
+    registersOf(fake, "reused-name")
+      .slice(regsBefore)
+      .some((r) => r.attrs?.usage?.model === "stale-old-model"),
+    false,
+    "old conversation after drop must NOT push usage onto new holder of the same name",
+  );
+
+  // Owner stops the NEW holder -> old conversation's PreInvocation MUST NOT receive new holder's stop!
+  const orderId = "ord-new-holder";
+  fake.state.orders.list.set(orderId, { id: orderId, standing_id: newId, state: "issued" });
+  await fake.control({
+    ws_send_many: [
+      JSON.stringify({
+        type: "stop",
+        order_id: orderId,
+        standing_id: newId,
+        by: "person",
+        issued_at: new Date().toISOString(),
+        ack_window_seconds: 60,
+        to_standing: "@tester:reused-name",
+        to_standing_id: newId,
+      }),
+    ],
+  });
+  await until(
+    () => fake.state.orders.acks.some((x) => x.id === orderId && x.state === "accepted"),
+    "new holder stop accepted",
+  );
+  const preStale = runHook(
+    "PreInvocation",
+    { conversationId: "conv-old-drop", cwd: work, transcriptPath: tpOld },
+    auth,
+  );
+  assert.equal(
+    preStale.terminationBehavior,
+    "",
+    `old conversation after drop must NOT receive new holder's stop: ${JSON.stringify(preStale)}`,
+  );
+
+  // 4) Also after daemon restart: new holder on same name must NOT bind to old conversation!
+  linkNew.close();
+  linkNew = null;
+  await new Promise((r) => {
+    d.once("exit", r);
+    d.kill("SIGKILL");
+  });
+  fake.state.channels.clear();
+  d = spawnDaemon();
+  (await entrance(auth)).close();
+  const sAfterRestart = await openAgySession(auth, fake, work, "reused-name", 931, { take: true });
+  linkNew = sAfterRestart.link;
+  await until(() => seatIdOf(fake, "reused-name"), "post-restart seat id");
+  const regsRestartBefore = registersOf(fake, "reused-name").length;
+  runHook(
+    "PreInvocation",
+    { conversationId: "conv-old-drop", cwd: work, transcriptPath: tpOld },
+    auth,
+  );
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(
+    registersOf(fake, "reused-name")
+      .slice(regsRestartBefore)
+      .some((r) => r.attrs?.stop?.ack === "confirmed"),
+    false,
+    "old conversation after daemon restart must NOT bind to new holder of the same name",
+  );
+});
+
 test("old daemon without hook support -> silent pass-through on PreInvocation, PostInvocation, Stop", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "agy-oldd-"));
   const runDir = join(dir, "run");

@@ -37,13 +37,19 @@ function dropUnsent(key: string, doors: (Door | null | undefined)[]): void {
   if (n) standingLog(`stopped ${key}: ${n} undelivered frame(s) dropped, not given`);
 }
 
-function stopAgent(key: string, how: string, reason: string, order?: string): void {
+function stopAgent(
+  key: string,
+  how: string,
+  reason: string,
+  order?: string,
+  standingId?: string,
+): void {
   const text = stopWord(state.standing?.name ?? "", reason);
   log(text);
   standingLog(`stopped ${key}: ${how}${reason ? ` (${reason})` : ""}`);
   dropUnsent(key, [H.door, ...extraPlaces().map((p) => p.door)]);
   H.stopped = { n: H.stopped.n + 1, key, text };
-  noteHookStop(text, order);
+  noteHookStop(text, standingId || H.door?.standingId || undefined, order);
   const ev: ChannelEvent = {
     kind: "stopped",
     key,
@@ -78,7 +84,7 @@ export function stopSeatByOrder(
   const reason = by ? `revoked:${by}` : "";
   const seat = seatOf(id, to);
   if (seat === "main" && H.currentKey)
-    stopAgent(H.currentKey, `stop order ${order}`, reason, order);
+    stopAgent(H.currentKey, `stop order ${order}`, reason, order, id);
   else if (seat && seat !== "main") stopBeside(seat, reason);
   return seat === null ? null : seat === "main" ? "main" : "beside";
 }

@@ -91,8 +91,8 @@ export interface SeamHookRequest {
   harness: "antigravity";
   event: "PreInvocation" | "PostInvocation" | "Stop";
   conversation_id: string;
-  /** Standing keys observed strictly in this conversation's own stand tool answers, newest first. */
-  standing_keys?: string[];
+  /** Server standing_id UUIDs observed strictly in this conversation's own stand answers, newest first. */
+  standing_ids?: string[];
   /** Usage snapshot parsed from the conversation transcript. */
   usage?: Record<string, unknown>;
   /** Stop hook terminationReason reported by the harness (e.g. TERMINAL_CUSTOM_HOOK). */

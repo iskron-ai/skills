@@ -38,7 +38,7 @@ import {
 } from "../shared/seam-host.ts";
 import { compareVersions } from "../shared/semver.ts";
 import { VERSION, versionIn } from "../shared/version.ts";
-import { createAgyHookHost } from "./agy-hook-host.ts";
+import { handleAgyHook } from "./agy-hook-host.ts";
 import { BUILD } from "./build.ts";
 import { parseArgs } from "./config.ts";
 import { idleWatch } from "./daemon-idle.ts";
@@ -138,7 +138,6 @@ export async function daemonMain(argv: string[]): Promise<void> {
 
   const sessions = new Map<string, SeamSession>();
   const engines = new Map<string, BridgeSession>();
-  const agyHook = createAgyHookHost(engines);
   /** Sessions whose thin bridge is attached now. */
   const attached = new Set<string>();
   /** Thin bridge pid per session: seam cut but bridge alive means it is within the reattach window. */
@@ -254,7 +253,7 @@ export async function daemonMain(argv: string[]): Promise<void> {
         ),
       ),
     }),
-    hook: (req) => agyHook.handle(req),
+    hook: (req) => handleAgyHook(engines, req),
     draining: () => draining,
     // A pause asked during handover becomes a harness pause (suspend.ts), not a refusal.
     answerDraining(id, msg) {
@@ -319,7 +318,6 @@ export async function daemonMain(argv: string[]): Promise<void> {
             if (sessions.get(id) !== traced) return;
             sessions.delete(id);
             engines.delete(id);
-            agyHook.drop(id);
             log(`session ${id} ended: ${why}`);
             if (opened?.scope) {
               const death: Promise<void> = runIn(opened.scope, () => endDeadRun(DEATH_MS))

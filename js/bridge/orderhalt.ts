@@ -22,7 +22,7 @@ const waiting = new Map<string, (code: string | null) => void>();
 /** Per-session hook-based halt state (Antigravity PreInvocation + Stop hook, #11537). */
 const hookHalt = scoped(() => ({
   active: false,
-  stopped: null as { order?: string; text: string; delivered: boolean } | null,
+  stopped: null as { order?: string; standingId?: string; text: string; delivered: boolean } | null,
 }));
 
 type Obj = Record<string, unknown>;
@@ -36,13 +36,19 @@ export function markHookHalts(): boolean {
   return true;
 }
 
-/** Record an agent stop so a PreInvocation hook can terminate the turn. */
-export function noteHookStop(text: string, order?: string): void {
-  hookHalt.stopped = { text, delivered: false, ...(order ? { order } : {}) };
+/** Record an agent stop (tagged with the stopped seat life's standingId) for PreInvocation. */
+export function noteHookStop(text: string, standingId?: string, order?: string): void {
+  hookHalt.stopped = {
+    text,
+    delivered: false,
+    ...(standingId ? { standingId } : {}),
+    ...(order ? { order } : {}),
+  };
 }
 
-/** True while this session is stopped by an order/revocation and has not taken a fresh seat. */
-export const isHookStopped = (): boolean => !!hookHalt.stopped && !state.standing;
+/** The stopped seat life's standingId while this session remains stopped without a fresh seat. */
+export const hookStoppedId = (): string | null =>
+  hookHalt.stopped && !state.standing ? (hookHalt.stopped.standingId ?? null) : null;
 
 /**
  * Return the stop message to a PreInvocation hook so it can emit terminationBehavior="terminate".

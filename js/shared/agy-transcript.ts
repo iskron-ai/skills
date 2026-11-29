@@ -21,8 +21,8 @@ export interface AgyTranscriptState {
   by_model: Record<string, AgyTokenKinds>;
   last_model: string;
   last_context: number | null;
-  /** Standing keys observed in this conversation's own stand tool responses, newest first. */
-  standing_keys: string[];
+  /** Server standing_id UUIDs observed in this conversation's own stand tool responses, newest first. */
+  standing_ids: string[];
   /** Exact tool-result step indices awaiting this conversation's own stand calls. */
   pending_stand: PendingStand[];
 }
@@ -32,8 +32,8 @@ const STAND_LINE_RE = new RegExp(
   `^\\[${STAND_TOOL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\] `,
   "m",
 );
-const WATCHDOG_KEY_RE = /\bwatchdog(?:-exit)?\s+([^\s"'\\]+)/;
-const MAX_STANDING_KEYS = 8;
+const STANDING_ID_RE = /^standing_id:\s*([^\s]+)\s*$/m;
+const MAX_STANDING_IDS = 8;
 const MAX_PENDING_STEPS = 16;
 
 const zero = (): AgyTokenKinds => ({ input: 0, output: 0, cache_read: 0, cache_write: 0 });
@@ -47,7 +47,7 @@ export function emptyTranscriptState(): AgyTranscriptState {
     by_model: {},
     last_model: "",
     last_context: null,
-    standing_keys: [],
+    standing_ids: [],
     pending_stand: [],
   };
 }
@@ -74,12 +74,12 @@ function addTokens(
   dst.cache_write += cw;
 }
 
-function recordStandingKey(state: AgyTranscriptState, key: string): void {
-  const clean = key.trim();
+function recordStandingId(state: AgyTranscriptState, id: string): void {
+  const clean = id.trim();
   if (!clean) return;
-  state.standing_keys = [clean, ...state.standing_keys.filter((k) => k !== clean)].slice(
+  state.standing_ids = [clean, ...state.standing_ids.filter((x) => x !== clean)].slice(
     0,
-    MAX_STANDING_KEYS,
+    MAX_STANDING_IDS,
   );
 }
 
@@ -130,8 +130,8 @@ export function applyTranscriptEntry(
   const resultId = typeof entry.tool_call_id === "string" ? entry.tool_call_id : undefined;
   if (matched.id && resultId && matched.id !== resultId) return;
   if (typeof entry.content !== "string" || !STAND_LINE_RE.test(entry.content)) return;
-  const m = WATCHDOG_KEY_RE.exec(entry.content);
-  if (m?.[1]) recordStandingKey(state, m[1]);
+  const m = STANDING_ID_RE.exec(entry.content);
+  if (m?.[1]) recordStandingId(state, m[1]);
 }
 
 /** Convert accumulated transcript state into the bridge's usage snapshot params (#6401). */

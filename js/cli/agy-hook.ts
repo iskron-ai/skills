@@ -115,7 +115,7 @@ async function main(): Promise<void> {
     const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
     const file = agyCursorPath(authDir, conv);
     const prev = readAgyCursor(file);
-    let standingKeys = prev?.standing_keys.length ? prev.standing_keys : undefined;
+    let standingIds = prev?.standing_ids?.length ? prev.standing_ids : undefined;
     let usage: Record<string, unknown> | undefined;
     if (
       (event === "PostInvocation" || event === "Stop") &&
@@ -124,7 +124,7 @@ async function main(): Promise<void> {
     ) {
       const next = advanceTranscript(input.transcriptPath, prev);
       if (!prev || next.offset !== prev.offset) writeAgyCursor(file, agyCursorDir(authDir), next);
-      standingKeys = next.standing_keys.length ? next.standing_keys : undefined;
+      standingIds = next.standing_ids.length ? next.standing_ids : undefined;
       usage = usageParamsOf(next, input.modelName) ?? undefined;
     }
     const reason = typeof input.terminationReason === "string" ? input.terminationReason : "";
@@ -132,7 +132,7 @@ async function main(): Promise<void> {
       harness: "antigravity",
       event,
       conversation_id: conv,
-      ...(standingKeys ? { standing_keys: standingKeys } : {}),
+      ...(standingIds ? { standing_ids: standingIds } : {}),
       ...(usage ? { usage } : {}),
       ...(event === "Stop" && reason ? { termination_reason: reason } : {}),
     });
