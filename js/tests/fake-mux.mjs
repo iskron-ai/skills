@@ -4,7 +4,8 @@
 // unsubscribe → channel_closed{…, 1000, unsubscribed}; отказ подписки — error{ref, code}.
 // Садится на сервер fake-nks.mjs: секрет — адрес сокета из connect, канал и места — его.
 // mode "old" — сервер без диспетчера: апгрейд по адресу диспетчера отвечает 404;
-// mode "down" — диспетчер есть, но лежит: 503; mode "cut" — обрыв до всякого ответа;
+// mode "down" — диспетчер есть, но лежит: 503; "downOnce" — один 503, затем mux;
+// mode "cut" — обрыв до всякого ответа;
 // "cutGet404"/"cutGet405" — апгрейд рвётся, а простой GET отвечает 404/405; "old405" — апгрейд 405.
 // Тот же адрес простым GET без апгрейда: 404 без диспетчера, 426 с ним, 503 лежащий.
 import { createHash, randomUUID } from "node:crypto";
@@ -12,8 +13,16 @@ import { createHash, randomUUID } from "node:crypto";
 import { clientFrames, wsFrame } from "./fake-nks.mjs";
 
 const ACCEPT = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-const REFUSED = { old: 404, down: 503, old405: 405 };
-const PLAIN = { old: 404, down: 503, mux: 426, cutGet404: 404, cutGet405: 405, old405: 405 };
+const REFUSED = { old: 404, down: 503, downOnce: 503, old405: 405 };
+const PLAIN = {
+  old: 404,
+  down: 503,
+  downOnce: 503,
+  mux: 426,
+  cutGet404: 404,
+  cutGet405: 405,
+  old405: 405,
+};
 /** Апгрейд рвётся до ответа. */
 const CUT = new Set(["cut", "cutGet404", "cutGet405"]);
 /** Предел объекта usage в записи такта, байт (#8620 v19). */
@@ -253,6 +262,7 @@ export function attachMux(fake, opts = {}) {
     }
     const answered = REFUSED[mux.mode] ?? 101;
     mux.attempts.push({ at: Date.now(), path: u.pathname, answered });
+    if (mux.mode === "downOnce") mux.mode = "mux";
     socket.on("error", () => {}); // a refused upgrade may be reset by the bridge first
     if (answered !== 101) socket.end(`HTTP/1.1 ${answered} Refused\r\nContent-Length: 0\r\n\r\n`);
     else open(req, socket);

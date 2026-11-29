@@ -163,8 +163,6 @@ test("5xx on /channel/mux: another try after a pause, never a socket per seat", 
       const a = await session();
       await a.stand({ realm: REALM, karta: 931, name: "down-a" }); // слушания нет, пока диспетчер лежит
       const ca = channelOf(fake, "down-a");
-      await waitFor("the dispatcher's 503", () => mux.attempts.length >= 1);
-      mux.mode = "mux";
       await muxCarrying(fake, mux, [ca], 15_000);
       const [first, second] = mux.attempts;
       assert.deepEqual(
@@ -179,7 +177,7 @@ test("5xx on /channel/mux: another try after a pause, never a socket per seat", 
       mux.say("down-a", "A после 503");
       await waitFor("A to hear", () => a.heard("A после 503"));
     },
-    { mode: "down" },
+    { mode: "downOnce" },
   );
 });
 
