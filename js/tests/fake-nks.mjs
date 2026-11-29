@@ -2179,10 +2179,13 @@ export async function startFakeNks(opts = {}) {
           }
           // As the real surface: only the revoked place's socket is closed — the
           // socket of another place the same bridge holds stays up (#5154).
+          // The close names who revoked: a revoke by a session of the seat's own account is
+          // revoked:self (stop words, #7492); revokeReason — another (the owner's revoked:person).
+          const why = Buffer.from(st.revokeReason ?? "revoked:self");
           for (const sock of st.ws) {
             if ((st.wsNames.get(sock) ?? name) !== name) continue;
             if (chan && st.wsChans.get(sock) === chan && !empty) continue;
-            sock.write(wsFrame(0x8, Buffer.from([4001 >> 8, 4001 & 0xff])));
+            sock.write(wsFrame(0x8, Buffer.concat([Buffer.from([4001 >> 8, 4001 & 0xff]), why])));
             setTimeout(() => sock.end(), 100).unref();
           }
           if (chan && empty) {

@@ -183,7 +183,7 @@ async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
     (a.take === true || replaces) &&
     ledThere?.name &&
     (ledThere.name !== name || String(ledThere.karta) !== karta)
-      ? { ...ledThere }
+      ? { ...ledThere, id: standingIdIn(realm) } // the seat life a release ends (siblingrelease.ts)
       : null;
   if (parts && fitted && fitted.cut.length) {
     const what = fitted.cut.map((k) => sw().cutPart(k)).join(", ");

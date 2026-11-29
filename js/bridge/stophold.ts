@@ -13,7 +13,6 @@ import { STOP, type StopWho } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { type Door } from "./door.ts";
 import { broadcast, type ChannelEvent, forgetSeat, notify, releasedAsOwn } from "./hold.ts";
-import { sessionOfBridge } from "./holdrecord.ts";
 import { type Frame, H, noteEndedSeat, whenStopped } from "./holdstate.ts";
 import { holdWords } from "./holdwords.ts";
 import { dropExtra, extraPlaces, type Place } from "./places.ts";
@@ -123,13 +122,12 @@ function seatEnded(key: string, frame: Frame): void {
   if (!namesMain(id, frame))
     return log(`standing_ended for seat ${id || "unnamed"}, not one this bridge knows — ignored`);
   if (releasedAsOwn("standing_ended")) return; // the frame outran the answer of the session's own revoke or close
-  stopOrSibling(key, "standing_ended", reason);
+  stopOrSibling(key, "standing_ended", reason, id);
 }
 
 /** The session's own release by its other bridge is no stop (siblingrelease.ts, #11496). */
-function stopOrSibling(key: string, what: string, reason: string): void {
-  if (!releasedBySibling(state.standing, sessionOfBridge(), what))
-    return stopAgent(key, what, reason);
+function stopOrSibling(key: string, what: string, reason: string, id = H.door?.standingId): void {
+  if (!releasedBySibling(id || null, reason, what)) return stopAgent(key, what, reason);
   forgetSeat(holdWords().revokedOwn());
 }
 

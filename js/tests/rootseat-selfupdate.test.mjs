@@ -212,3 +212,56 @@ test(
     assert.match(next.told, STOPPED, "the next turn is told it is stopped");
   },
 );
+
+/** The stop heard after `from` characters of the instance's journal, then the next turn. */
+async function stoppedAfter(x, from) {
+  await until(() => STOPPED.test(x.ocA.said().slice(from)), "the owner's stop heard", 10_000);
+  return x.ocA.turn("root", "после снятия");
+}
+
+// Sol round 2 on #933: the own-release note matched by role and name quieted an owner's stop of
+// a new life of the same name. The session takes the replaced seat back (take=true) — a new
+// seat life — and the owner takes it off: a stop, and no automatic new seat after it.
+test(
+  `after a self-update the session re-takes the replaced seat by name, the owner takes it off: a stop, no new seat stood (${label(HOWS[5])})`,
+  T,
+  async (t) => {
+    const u = await updated(t, HOWS[5]);
+    if (!u) return; // the past release is not in this clone
+    const { x, name } = u;
+    const again = await call(x, x.ocA, STAND);
+    assert.ok(!again.error, `the nameless stand was refused: ${again.error}`);
+    await new Promise((r) => setTimeout(r, 500));
+    const back = await call(x, x.ocA, {
+      tool: STAND.tool,
+      input: { realm: R, karta: "931", name, take: true },
+    });
+    assert.ok(!back.error, `the take back was refused: ${back.error}`);
+    await until(() => heardSeats(x.s.fake).includes(name), "the replaced seat taken back");
+    x.mark = x.s.fake.state.placeArgs.length;
+    const from = x.ocA.said().length;
+    await x.s.fake.control({ ws_close_name: { name, code: 4001, reason: "revoked:person" } });
+    const next = await stoppedAfter(x, from);
+    assert.match(next.told, STOPPED, "the next turn is told it is stopped");
+    await new Promise((r) => setTimeout(r, 500));
+    assert.deepEqual(stood(x), [], "no seat stood after the owner's stop");
+  },
+);
+
+// The note quiets only the session's own release: the replaced seat's end with the owner's
+// reason (revoked:person) inside the note's window is a stop all the same.
+test(
+  `after a self-update the replaced seat's end with the owner's reason inside the window still stops (${label(HOWS[5])})`,
+  T,
+  async (t) => {
+    const u = await updated(t, HOWS[5]);
+    if (!u) return; // the past release is not in this clone
+    const { x } = u;
+    const from = x.ocA.said().length;
+    x.s.fake.state.revokeReason = "revoked:person"; // the revoke lands as the owner's
+    const again = await call(x, x.ocA, STAND);
+    assert.ok(!again.error, `the nameless stand was refused: ${again.error}`);
+    const next = await stoppedAfter(x, from);
+    assert.match(next.told, STOPPED, "the next turn is told it is stopped");
+  },
+);

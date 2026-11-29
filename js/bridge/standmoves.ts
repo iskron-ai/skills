@@ -4,7 +4,6 @@ import { STAND_MOVES, type StandMovesWords, tool } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { type Answer, callTool, short } from "./call.ts";
 import { holdsStanding } from "./hold.ts";
-import { sessionOfBridge } from "./holdrecord.ts";
 import { setRevokingBeside, stoppedDuring } from "./holdstate.ts";
 import { holdWords } from "./holdwords.ts";
 import { dropExtra, extraIn, extraOf, extraPlaces } from "./places.ts";
@@ -36,13 +35,15 @@ const STANDS_IN_REALM = "channel_already_stands_in_realm";
  */
 export async function releasePrior(
   realm: string,
-  prior: Standing,
+  prior: Standing & { id?: string | null },
 ): Promise<{ ok: boolean; note: string }> {
   const name = prior.name ?? "";
   const beside = extraOf(realm, prior.karta, name)?.door.key;
   const args = { action: "revoke", realm, karta: String(prior.karta), standing: name };
   if (beside) setRevokingBeside(beside, true);
-  noteOwnRelease(prior.karta, name, sessionOfBridge()); // another bridge of this session hears it ended (#11496)
+  // Another bridge of this session may hear this very seat life end (#11496): its id, taken
+  // when the stand began — the door is the new seat's by now.
+  noteOwnRelease(prior.id ?? null);
   const r = await callTool(tool("channel"), args).finally(() => {
     if (beside) setRevokingBeside(beside, false);
   });
