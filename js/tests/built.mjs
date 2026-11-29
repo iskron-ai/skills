@@ -19,6 +19,14 @@ export const BUILT_PLUGIN = join(BUILT, "skills", "establish-mcp", "scripts", "o
 export const BUILT_EXTENSION = join(BUILT, "extensions", "iskron.js");
 export const BUILT_ONBOARD_HOOK = join(BUILT, "hooks", "onboard.mjs");
 export const BUILT_RITUALS_HOOK = join(BUILT, "hooks", "rituals.mjs");
+export const BUILT_AGY_HOOK = join(
+  BUILT,
+  "skills",
+  "establish-mcp",
+  "references",
+  "agy-plugin",
+  "hook.mjs",
+);
 export const BUILT_TEMPLATE = join(
   BUILT,
   "skills",

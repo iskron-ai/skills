@@ -13,8 +13,16 @@ import { STOP, type StopWho } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { type Door } from "./door.ts";
 import { broadcast, type ChannelEvent, forgetSeat, notify, releasedAsOwn } from "./hold.ts";
-import { type Frame, H, noteEndedSeat, whenStopped } from "./holdstate.ts";
+import {
+  currentHolderGen,
+  type Frame,
+  H,
+  holderGenOf,
+  noteEndedSeat,
+  whenStopped,
+} from "./holdstate.ts";
 import { holdWords } from "./holdwords.ts";
+import { noteHookStop } from "./orderhalt.ts";
 import { dropExtra, extraPlaces, type Place } from "./places.ts";
 import { releasedBySibling } from "./siblingrelease.ts";
 import { standingLog } from "./store.ts";
@@ -36,12 +44,26 @@ function dropUnsent(key: string, doors: (Door | null | undefined)[]): void {
   if (n) standingLog(`stopped ${key}: ${n} undelivered frame(s) dropped, not given`);
 }
 
-function stopAgent(key: string, how: string, reason: string, order?: string): void {
+function stopAgent(
+  key: string,
+  how: string,
+  reason: string,
+  order?: string,
+  standingId?: string,
+): void {
   const text = stopWord(state.standing?.name ?? "", reason);
   log(text);
   standingLog(`stopped ${key}: ${how}${reason ? ` (${reason})` : ""}`);
   dropUnsent(key, [H.door, ...extraPlaces().map((p) => p.door)]);
   H.stopped = { n: H.stopped.n + 1, key, text };
+  const liveGen = currentHolderGen();
+  noteHookStop(
+    text,
+    standingId || H.door?.standingId || undefined,
+    liveGen?.gen ?? holderGenOf(H.currentUrl) ?? undefined,
+    liveGen?.seq ?? H.holderSeq,
+    order,
+  );
   const ev: ChannelEvent = {
     kind: "stopped",
     key,
@@ -76,7 +98,7 @@ export function stopSeatByOrder(
   const reason = by ? `revoked:${by}` : "";
   const seat = seatOf(id, to);
   if (seat === "main" && H.currentKey)
-    stopAgent(H.currentKey, `stop order ${order}`, reason, order);
+    stopAgent(H.currentKey, `stop order ${order}`, reason, order, id);
   else if (seat && seat !== "main") stopBeside(seat, reason);
   return seat === null ? null : seat === "main" ? "main" : "beside";
 }

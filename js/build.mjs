@@ -25,6 +25,7 @@ const OUTPUTS = [
   "extensions/iskron.js",
   "skills/establish-mcp/scripts/opencode-plugin.js",
   "skills/establish-mcp/references/dsh-plugin/index.js",
+  "skills/establish-mcp/references/agy-plugin/hook.mjs",
   "skills/product-roadmap/references/roadmap-template.html",
   "hooks/onboard.mjs",
   "hooks/rituals.mjs",
@@ -37,6 +38,7 @@ const PENDING = new Map([
   ["hooks/onboard.mjs", [7, 15, 0]],
   ["hooks/rituals.mjs", [7, 30, 0]],
   ["skills/establish-mcp/references/dsh-plugin/index.js", [8, 6, 0]],
+  ["skills/establish-mcp/references/agy-plugin/hook.mjs", [8, 16, 11]],
 ]);
 
 const common = {
@@ -104,6 +106,13 @@ async function produce() {
   outputs.set(
     "skills/establish-mcp/references/dsh-plugin/index.js",
     await bundleNode("js/dsh/plugin.ts"),
+  );
+
+  // Хук Antigravity (agy): малый отдельный файл для hooks.json плагина — говорит только с
+  // локальным сокетом демона моста, без сети (граф nks-dev: #11537).
+  outputs.set(
+    "skills/establish-mcp/references/agy-plugin/hook.mjs",
+    await bundleNode("js/cli/agy-hook.ts"),
   );
 
   // Рендер роадмапа инлайнится в html-шаблон на месте метки; data-объект

@@ -38,6 +38,7 @@ import {
 } from "../shared/seam-host.ts";
 import { compareVersions } from "../shared/semver.ts";
 import { VERSION, versionIn } from "../shared/version.ts";
+import { handleAgyHook } from "./agy-hook-host.ts";
 import { BUILD } from "./build.ts";
 import { parseArgs } from "./config.ts";
 import { idleWatch } from "./daemon-idle.ts";
@@ -93,21 +94,16 @@ const JOURNAL_MAX = 256_000;
 /** Exit code: this grant's daemon is already alive — the spawner waits for it instead of going full. */
 export const DAEMON_BUSY_EXIT = 75;
 
-const SELF = (() => {
+const tryOf = <T>(fn: () => T, fallback: T): T => {
   try {
-    return fileURLToPath(import.meta.url);
+    return fn();
   } catch {
-    return process.argv[1] ?? "";
-  }
-})();
-
-const versionOfFile = (path: string): string | null => {
-  try {
-    return versionIn(readFileSync(path, "utf8"));
-  } catch {
-    return null;
+    return fallback;
   }
 };
+const SELF = tryOf(() => fileURLToPath(import.meta.url), process.argv[1] ?? "");
+const versionOfFile = (path: string): string | null =>
+  tryOf(() => versionIn(readFileSync(path, "utf8")), null);
 
 export async function daemonMain(argv: string[]): Promise<void> {
   const successor = argv.includes("--successor");
@@ -257,6 +253,7 @@ export async function daemonMain(argv: string[]): Promise<void> {
         ),
       ),
     }),
+    hook: (req) => handleAgyHook(engines, req),
     draining: () => draining,
     // A pause asked during handover becomes a harness pause (suspend.ts), not a refusal.
     answerDraining(id, msg) {
