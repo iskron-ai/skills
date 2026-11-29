@@ -17,6 +17,23 @@ export interface UsagePayload {
   model?: string;
   context?: number;
   window?: number;
+  /** The same counters split by model, cumulative (#6401). */
+  by_model?: Record<string, Kinds>;
+}
+
+type Kinds = { input: number; output: number; cache_read: number; cache_write: number };
+/** A session's snapshot as held: the step's model ref and the last cumulative counters ride along. */
+type Held = UsagePayload & { ref?: string; last?: Kinds };
+const KINDS = ["input", "output", "cache_read", "cache_write"] as const;
+
+/**
+ * The session's cumulative counters grew by `cur - prev`: the growth is the current step's model's
+ * (#6401). A counter below the last — the harness restarted the count: the whole is the growth.
+ */
+function grow(by: Record<string, Kinds>, model: string, prev: Kinds | undefined, cur: Kinds): void {
+  const reset = !!prev && KINDS.some((k) => cur[k] < prev[k]);
+  const m = (by[model] ??= { input: 0, output: 0, cache_read: 0, cache_write: 0 });
+  for (const k of KINDS) m[k] += cur[k] - (prev && !reset ? prev[k] : 0);
 }
 
 const DEBOUNCE_MS = Number(process.env[envName("USAGE_DEBOUNCE_MS")] || 10_000);
@@ -27,7 +44,7 @@ const n = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ?
 const spent = (t: any): number => n(t?.input) + n(t?.output) + n(t?.reasoning) + n(t?.cache?.write);
 const inWindow = (t: any): number => n(t?.input) + n(t?.cache?.read) + n(t?.cache?.write);
 /** By kind: reasoning is model output. */
-const kinds = (t: any): UsagePayload => ({
+const kinds = (t: any): Kinds => ({
   input: n(t?.input),
   output: n(t?.output) + n(t?.reasoning),
   cache_read: n(t?.cache?.read),
@@ -47,7 +64,7 @@ export function createUsageFeed(opts: {
   /** The bridge holding the session's own seat; null — no seat, nowhere to send. */
   bridgeOf: (session: string) => Bridge | null;
 }): UsageFeed {
-  const bySession = new Map<string, UsagePayload & { ref?: string }>();
+  const bySession = new Map<string, Held>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const windows = new Map<string, number>(); // "provider/model" → limit.context
   let listed: Promise<void> | null = null;
@@ -70,11 +87,7 @@ export function createUsageFeed(opts: {
 
   // Snapshots go one at a time: otherwise the last could overtake the previous and the seat keep old numbers.
   const inFlight = new Map<string, Promise<void>>();
-  const send = async (
-    session: string,
-    timeoutMs: number,
-    snapshot?: UsagePayload & { ref?: string },
-  ): Promise<void> => {
+  const send = async (session: string, timeoutMs: number, snapshot?: Held): Promise<void> => {
     const u = snapshot ?? bySession.get(session);
     if (!u) return;
     if (snapshot) {
@@ -88,18 +101,15 @@ export function createUsageFeed(opts: {
         clearTimeout(timer);
       }
     }
-    const { ref, ...p } = u;
+    const { ref, last: _last, ...p } = u;
     if (ref && windows.has(ref)) p.window = windows.get(ref);
+    if (p.by_model) p.by_model = structuredClone(p.by_model); // the snapshot as of now
     await opts
       .bridgeOf(session)
       ?.request(method("usage"), p, { timeoutMs })
       .catch(() => {});
   };
-  const flush = (
-    session: string,
-    timeoutMs = 10_000,
-    snapshot?: UsagePayload & { ref?: string },
-  ): Promise<void> => {
+  const flush = (session: string, timeoutMs = 10_000, snapshot?: Held): Promise<void> => {
     clearTimeout(timers.get(session));
     timers.delete(session);
     // Numbers are taken when sent, not when queued: the last snapshot goes.
@@ -144,10 +154,17 @@ export function createUsageFeed(opts: {
           if (!ev.data?.tokens) return;
           u.context = inWindow(ev.data.tokens);
           break;
-        case "session.usage.updated":
+        case "session.usage.updated": {
           if (!ev.data?.tokens) return;
-          Object.assign(u, { tokens: spent(ev.data.tokens), ...kinds(ev.data.tokens) });
+          const cur = kinds(ev.data.tokens);
+          // Growth before any step names a model waits for it: it is that first step's model's.
+          if (u.model) {
+            grow((u.by_model ??= {}), u.model, u.last, cur);
+            u.last = cur;
+          }
+          Object.assign(u, { tokens: spent(ev.data.tokens), ...cur });
           break;
+        }
         default:
           return;
       }

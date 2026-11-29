@@ -2313,7 +2313,8 @@ test("usage events reach the holding session's bridge as iskron/usage, with the 
     });
     rec.emit({ type: "session.step.ended", data: { sessionID: "s-use", tokens: tok } });
     rec.emit({ type: "session.usage.updated", data: { sessionID: "s-use", tokens: tok } });
-    await until(() => usageCalls().length > 0, "the usage call");
+    // The step's own snapshot may go first, before the spend is split (#6401).
+    await until(() => usageCalls().some((c) => c.arguments.by_model), "the usage call");
     assert.deepEqual(usageCalls().at(-1).arguments, {
       tokens: 2000,
       input: 900,
@@ -2323,6 +2324,19 @@ test("usage events reach the holding session's bridge as iskron/usage, with the 
       model: "p/m1",
       context: 51900,
       window: 200000,
+      by_model: { "p/m1": { input: 900, output: 100, cache_read: 50000, cache_write: 1000 } },
+    });
+    // #6401: the next model's step — the cumulative counters grow, the growth is that model's.
+    rec.emit({
+      type: "session.step.started",
+      data: { sessionID: "s-use", model: { id: "m2", providerID: "p" } },
+    });
+    const more = { input: 1000, output: 150, reasoning: 10, cache: { read: 60000, write: 1000 } };
+    rec.emit({ type: "session.usage.updated", data: { sessionID: "s-use", tokens: more } });
+    await until(() => usageCalls().at(-1).arguments.model === "p/m2", "the second model's call");
+    assert.deepEqual(usageCalls().at(-1).arguments.by_model, {
+      "p/m1": { input: 900, output: 100, cache_read: 50000, cache_write: 1000 },
+      "p/m2": { input: 100, output: 60, cache_read: 10000, cache_write: 0 },
     });
   } finally {
     await rec.stop();
@@ -8486,6 +8500,7 @@ test("usage: a child's spend reaches its own bridge at its end, before the bridg
       cache_read: 100,
       cache_write: 1,
       model: "p/m-child",
+      by_model: { "p/m-child": { input: 200, output: 15, cache_read: 100, cache_write: 1 } },
     });
     rec.emit({ type: "session.execution.succeeded", data: { sessionID: "root" } });
     await until(() => usageCalls().some((c) => c.pid === rootPid), "the root's snapshot");

@@ -636,6 +636,40 @@ test("turn_end hands the session's spend to the bridge as iskron/usage once a pl
   }
 });
 
+// #6401: the model answers name their model — the spend goes split by it as by_model too.
+test("turn_end hands the spend split by model as by_model; the former keys unchanged", async () => {
+  const calls = join(SANDBOX, "usage-models.calls");
+  const { env } = bridgeEnv("usage-models", {
+    FB_TOOLS: STAND_AND_CASE,
+    FB_CALLS: calls,
+    FB_STAND_HELD: "host.repo.opus-5",
+  });
+  const rec = await session(env);
+  const usage = () => toolCalls(calls).filter((c) => c.name === "iskron/usage");
+  rec.ctx.model = { id: "m2", provider: "p" };
+  const answer = (model, input, output, cacheRead, cacheWrite) => ({
+    type: "message",
+    message: { role: "assistant", model, usage: { input, output, cacheRead, cacheWrite } },
+  });
+  rec.ctx.sessionManager = {
+    getEntries: () => [answer("m1", 900, 100, 5000, 1000), answer("m2", 50, 10, 7000, 0)],
+  };
+  try {
+    await rec.tools
+      .get("iskron_stand")
+      .execute("id", { realm: "@nks/nks-dev", karta: "#931" }, undefined, () => {}, {});
+    await rec.fire("turn_end", { type: "turn_end" });
+    const args = usage().at(-1)?.arguments;
+    assert.equal(args?.tokens, 2060, JSON.stringify(args));
+    assert.deepEqual(args?.by_model, {
+      m1: { input: 900, output: 100, cache_read: 5000, cache_write: 1000 },
+      m2: { input: 50, output: 10, cache_read: 7000, cache_write: 0 },
+    });
+  } finally {
+    await rec.stop();
+  }
+});
+
 // The turn's word for the seat's pulse (graph nks-dev: #7529) belongs to its session: a new
 // session_start raises a new bridge, and the old session's turn_at and read_at do not ride to it.
 test("a new session's pulse carries none of the previous session's turn and read clocks", async () => {
