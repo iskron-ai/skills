@@ -920,7 +920,8 @@ test("each root session gets its own bridge, and a frame goes to the session who
     await until(() => /канал слушает/.test(rec.said()), "the hello line");
     assert.equal(rec.prompts.length, 0, "hello must not wake the agent");
     appendFileSync(`${b.events}.${pidB}`, event("frame", { frame: frame("для второй"), raw: "" }));
-    appendFileSync(`${b.events}.${pidA}`, event("frame", { frame: frame("для первой"), raw: "" }));
+    const first = { ...frame("для первой"), realm: "@nks/nks-dev" };
+    appendFileSync(`${b.events}.${pidA}`, event("frame", { frame: first, raw: "" }));
     await until(() => rec.prompts.length === 2, "both frames to be prompted");
     const to = Object.fromEntries(rec.prompts.map((p) => [p.sessionID, p.text]));
     assert.match(to["s-a"], /для первой/);
@@ -932,8 +933,8 @@ test("each root session gets its own bridge, and a frame goes to the session who
     );
     assert.match(
       to["s-a"],
-      /^роль #1226 \(@alari:telegram-bot\)\nдля первой\nкарточек без ответа: неизвестно$/,
-      "who speaks and the text once — short (#6081); delivery asks no answer (#6574)",
+      /^роль #1226 \(@alari:telegram-bot\)\nдля первой\nответ: iskron_channel\(action="send", realm=@nks\/nks-dev, karta=1226, standing=@alari:telegram-bot, in_reply_to=msg-1, text=…\)\nкарточек без ответа: неизвестно$/,
+      "who speaks and the text once — short (#6081); a direct word names its reply door (#9128)",
     );
   } finally {
     await rec.stop();
@@ -1395,9 +1396,12 @@ const standIn = () => {
   writeFileSync(script, "setTimeout(() => {}, 60000);\n");
   return script;
 };
-for (const mode of ["exit", "ignore", "stand", "unreadable"])
+// "published": the host publishes the stop's own archive as session.updated (OpenCode does) —
+// the plugin's own archive is no end of the session by the archive rule (#11476, review).
+for (const mode of ["exit", "published", "ignore", "stand", "unreadable"])
   test(`scoped stop: full terminal ack observes bound client ${mode}`, async () => {
     const sid = `scoped-client-${mode}`;
+    const exits = mode === "exit" || mode === "published";
     const script = standIn();
     const oldPath = process.env.PATH;
     if (mode === "ignore")
@@ -1428,7 +1432,7 @@ for (const mode of ["exit", "ignore", "stand", "unreadable"])
     const rec = await plugin(b.env, {
       app: { name: "opencode", version: "2.2.7" },
       sessions,
-      faults: { updateGate },
+      faults: { updateGate, publishUpdates: mode === "published" },
     });
     const halted = () => callsIn(calls).filter((c) => c.name === "iskron/halted");
     try {
@@ -1446,7 +1450,7 @@ for (const mode of ["exit", "ignore", "stand", "unreadable"])
       await until(() => halted().length === 1, "terminal ack", 10000);
       assert.deepEqual(
         halted()[0].arguments,
-        mode === "exit"
+        exits
           ? { order: sid, ok: true }
           : {
               order: sid,
@@ -1454,7 +1458,7 @@ for (const mode of ["exit", "ignore", "stand", "unreadable"])
               code: mode === "stand" ? "stop_superseded" : "client_exit_unconfirmed",
             },
       );
-      if (mode === "exit") {
+      if (exits) {
         await until(() => client.signalCode !== null, "actual child exit");
         assert.equal(client.signalCode, "SIGTERM");
       } else {
@@ -2312,7 +2316,8 @@ test("usage events reach the holding session's bridge as iskron/usage, with the 
     });
     rec.emit({ type: "session.step.ended", data: { sessionID: "s-use", tokens: tok } });
     rec.emit({ type: "session.usage.updated", data: { sessionID: "s-use", tokens: tok } });
-    await until(() => usageCalls().length > 0, "the usage call");
+    // The step's own snapshot may go first, before the spend is split (#6401).
+    await until(() => usageCalls().some((c) => c.arguments.by_model), "the usage call");
     assert.deepEqual(usageCalls().at(-1).arguments, {
       tokens: 2000,
       input: 900,
@@ -2322,9 +2327,87 @@ test("usage events reach the holding session's bridge as iskron/usage, with the 
       model: "p/m1",
       context: 51900,
       window: 200000,
+      by_model: { "p/m1": { input: 900, output: 100, cache_read: 50000, cache_write: 1000 } },
+    });
+    // #6401: the next model's step — the cumulative counters grow, the growth is that model's.
+    rec.emit({
+      type: "session.step.started",
+      data: { sessionID: "s-use", model: { id: "m2", providerID: "p" } },
+    });
+    const more = { input: 1000, output: 150, reasoning: 10, cache: { read: 60000, write: 1000 } };
+    rec.emit({ type: "session.usage.updated", data: { sessionID: "s-use", tokens: more } });
+    await until(() => usageCalls().at(-1).arguments.model === "p/m2", "the second model's call");
+    assert.deepEqual(usageCalls().at(-1).arguments.by_model, {
+      "p/m1": { input: 900, output: 100, cache_read: 50000, cache_write: 1000 },
+      "p/m2": { input: 100, output: 60, cache_read: 10000, cache_write: 0 },
     });
   } finally {
     await rec.stop();
+  }
+});
+
+/** A held session fed by usage events, its iskron/usage arguments as the bridge got them (#6401). */
+async function usageStage(name) {
+  const calls = join(SANDBOX, `${name}.calls`);
+  writeFileSync(calls, "");
+  const b = bridgeEnv(name, { FB_CALLS: calls, ISKRON_USAGE_DEBOUNCE_MS: 50 });
+  const rec = await plugin(b.env, { sessions: [{ id: name, location: { directory: "/work/u" } }] });
+  const sent = () =>
+    readFileSync(calls, "utf8")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+      .filter((c) => c.name === "iskron/usage")
+      .map((c) => c.arguments);
+  const tok = (input) => ({ input, output: 0, reasoning: 0, cache: { read: 0, write: 0 } });
+  const emit = (type, data) => rec.emit({ type, data: { sessionID: name, ...data } });
+  await serverTools(rec);
+  await rec.call("iskron_channel", { action: "connect" }, name);
+  appendFileSync(`${b.events}.${pidOf(b.log)}`, event("held", { key: `${name}--931--nks-dev` }));
+  await until(() => rec.said().includes(`мост держит место ${name}--931--nks-dev`), "held");
+  return {
+    rec,
+    sent,
+    step: (id) => emit("session.step.started", { model: id ? { id, providerID: "p" } : {} }),
+    use: (input) => emit("session.usage.updated", { tokens: tok(input) }),
+    ended: (input) => emit("session.step.ended", { tokens: tok(input) }),
+  };
+}
+const kindsOf = (input) => ({ input, output: 0, cache_read: 0, cache_write: 0 });
+
+// #6401, review: a step whose model is unknown spends for no model — the total keeps it, by_model
+// does not — and the next known model starts from the counter at its own step's start.
+test("usage: an unknown model's step is credited to no model, the next model counts from its own start", async () => {
+  const u = await usageStage("usage-unknown");
+  try {
+    u.step("m1");
+    u.use(100);
+    u.step(null);
+    u.use(150);
+    u.step("m2");
+    u.use(200);
+    await until(() => u.sent().at(-1)?.input === 200, "the second model's call");
+    assert.deepEqual(u.sent().at(-1).by_model, { "p/m1": kindsOf(100), "p/m2": kindsOf(50) });
+  } finally {
+    await u.rec.stop();
+  }
+});
+
+// #6401, review: a step's snapshot is the numbers as of that step's end — later growth of the
+// same step does not reach into it before it is sent.
+test("usage: a step's snapshot is not changed by growth after it", async () => {
+  const u = await usageStage("usage-snap");
+  try {
+    u.step("m1");
+    u.use(100);
+    u.ended(100);
+    u.use(200); // m1's step goes on past its snapshot
+    await until(() => u.sent().some((a) => a.input === 200), "the later snapshot");
+    const first = u.sent().find((a) => a.input === 100);
+    assert.deepEqual(first?.by_model, { "p/m1": kindsOf(100) }, JSON.stringify(u.sent()));
+  } finally {
+    await u.rec.stop();
   }
 });
 
@@ -6652,7 +6735,17 @@ for (const kind of ["leave", "evicted"])
 // the activity's beat, so a stall does not read as quiet, and the keepalive is waited for long
 // past its stretch — the claim is that it comes, not how soon.
 test("keepalive: a held place creates and removes a child of its session after a quiet stretch; no place or fresh activity — nothing", async () => {
-  const b = bridgeEnv("keepalive", { FB_TOOLS: LEAD_TOOLS });
+  // The seat watcher (keep.ts) asks the bridge on a random first beat within WATCH_MS (5 min by
+  // default): the fake bridge, with no answer prepared, says it holds nothing, and the held place
+  // is no holder — no keepalive for good. That beat came inside the probe now and then (the 30 s
+  // timeout). The watcher runs at once here, and the bridge's answer agrees with its held event.
+  const resume = join(SANDBOX, "keepalive.resume");
+  writeFileSync(resume, JSON.stringify({ resumed: false, holding: true, key: "k-root" }));
+  const b = bridgeEnv("keepalive", {
+    FB_TOOLS: LEAD_TOOLS,
+    FB_RESUME: resume,
+    ISKRON_BRIDGE_WATCH_MS: 300,
+  });
   const env = { ...b.env, ISKRON_KEEPALIVE_MS: 1200 };
   const rec = await plugin(env);
   try {
@@ -6671,7 +6764,13 @@ test("keepalive: a held place creates and removes a child of its session after a
     await delay(1600); // the activity lasts past the stretch
     clearInterval(busy);
     assert.deepEqual(rec.updates, [], "fresh activity — nothing laid");
-    await until(() => rec.updates.length > 1, "the keepalive after the quiet stretch", 30_000);
+    await until(
+      () => rec.updates.length > 1,
+      "the keepalive after the quiet stretch",
+      30_000,
+    ).catch((e) => {
+      throw new Error(`${e.message}\nupdates: ${JSON.stringify(rec.updates)}\n${rec.said()}`);
+    });
     assert.equal(rec.updates[0].create?.parentID, "root", "a child of the place's session");
     assert.deepEqual(rec.updates[1], { remove: { sessionID: "ka-1" } }, "removed at once");
     assert.deepEqual(rec.prompts, [], "the session is not prompted");
@@ -6685,7 +6784,10 @@ test("keepalive: a held place creates and removes a child of its session after a
 // a create answer without an id is said loudly instead of passing in silence.
 test("keepalive: a helper session not removed is said honestly and removed on the next tick; an answer without an id is loud", async () => {
   const run = async (name, faults) => {
-    const b = bridgeEnv(name, { FB_TOOLS: LEAD_TOOLS });
+    // The watcher's beat agrees with the held event, as in the probe above.
+    const resume = join(SANDBOX, `${name}.resume`);
+    writeFileSync(resume, JSON.stringify({ resumed: false, holding: true, key: "k-root" }));
+    const b = bridgeEnv(name, { FB_TOOLS: LEAD_TOOLS, FB_RESUME: resume });
     const rec = await plugin({ ...b.env, ISKRON_KEEPALIVE_MS: 300 }, { faults });
     await until(() => rec.tools().has("iskron_stand"), "the stand tool", 8000);
     await rec.call("iskron_stand", { realm: "nks-dev", karta: "#931" }, "root");
@@ -8485,6 +8587,7 @@ test("usage: a child's spend reaches its own bridge at its end, before the bridg
       cache_read: 100,
       cache_write: 1,
       model: "p/m-child",
+      by_model: { "p/m-child": { input: 200, output: 15, cache_read: 100, cache_write: 1 } },
     });
     rec.emit({ type: "session.execution.succeeded", data: { sessionID: "root" } });
     await until(() => usageCalls().some((c) => c.pid === rootPid), "the root's snapshot");
@@ -10079,7 +10182,7 @@ test("a direct word and a human word amid a case burst steer apart and whole; th
     await rec.call("iskron_channel", { action: "connect" }, "s-direct");
     const [pid] = pidsOf(b.log);
     // Both carry stack=defer: a stack is a case's word, not a reason to queue a direct word.
-    const direct = { ...directWord("direct-9"), stack: "defer" };
+    const direct = { ...directWord("direct-9"), stack: "defer", realm: "@nks/nks-dev" };
     const human = saidFrame("defer", 230);
     human.provenance = { ...human.provenance, as_person: true };
     appendFileSync(
@@ -10093,8 +10196,8 @@ test("a direct word and a human word amid a case burst steer apart and whole; th
     assert.equal(steered.length, 2, "neither word waits in the case queue");
     assert.match(
       steered[0].text,
-      /^роль #48 \(@alari:sosed\)\nпрямое слово соседа\nкарточек без ответа: неизвестно$/,
-      "the direct word goes whole and short: who and the text, no answer call (#6574)",
+      /^роль #48 \(@alari:sosed\)\nпрямое слово соседа\nответ: iskron_channel\(action="send", realm=@nks\/nks-dev, karta=48, standing=@alari:sosed, in_reply_to=direct-9, text=…\)\nкарточек без ответа: неизвестно$/,
+      "the direct word goes whole and short: who, the text and its reply door (#9128)",
     );
     assert.match(steered[1].text, /^№7 «Стенд» \[230\] слово от @aleksei:probe \(человек\)\n/);
     assert.match(
@@ -10117,7 +10220,7 @@ test("a direct word and a human word amid a case burst steer apart and whole; th
 // realm и karta (роль адресата-человека — from_karta_seq, иначе user_karta_seq), standing —
 // имя места, не id. Части нет — строка «адреса для ответа нет: …» вместо молчания, чтобы
 // агент не искал адрес. Слово делателя строк не получает.
-test("a person's direct word carries a full send under its text; a missing address part is said aloud, a doer's word carries no line", async () => {
+test("a direct word — a person's or a doer's — carries a full send under its text; a missing address part is said aloud", async () => {
   const b = bridgeEnv("human-direct");
   const rec = await plugin(b.env);
   try {
@@ -10140,7 +10243,7 @@ test("a person's direct word carries a full send under its text; a missing addre
         // id места не называет его: standing у send — адрес или половина имени.
         windowWord("win-10", { from_standing_id: "3c7a9e1b-seat", user_karta_seq: 1226 }),
         windowWord("win-13", { from_standing: "@dmitry:window" }, ""),
-        directWord("peer-9"),
+        { ...directWord("peer-9"), realm: "@nks/nks-dev" },
         windowWord(null, { from_standing: "@dmitry:bridge", from_karta_seq: 1226 }),
       ]),
     );
@@ -10174,7 +10277,10 @@ test("a person's direct word carries a full send under its text; a missing addre
       byWord("СЛОВО-ИЗ-ОКНА-win-13"),
       /^человек @dmitry \(@dmitry:window\)\nСЛОВО-ИЗ-ОКНА-win-13\nадреса для ответа нет: графа, роли человека$/,
     );
-    assert.match(byWord("прямое слово соседа"), /^роль #48 \(@alari:sosed\)\nпрямое слово соседа$/);
+    assert.match(
+      byWord("прямое слово соседа"),
+      /^роль #48 \(@alari:sosed\)\nпрямое слово соседа\nответ: iskron_channel\(action="send", realm=@nks\/nks-dev, karta=48, standing=@alari:sosed, in_reply_to=peer-9, text=…\)$/,
+    );
     assert.match(
       byWord("СЛОВО-ИЗ-ОКНА-БЕЗ-ID"),
       /^человек @dmitry \(@dmitry:bridge\)\nСЛОВО-ИЗ-ОКНА-БЕЗ-ID\nадреса для ответа нет: id слова$/,

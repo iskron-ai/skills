@@ -43,6 +43,7 @@ import { VERSION, versionIn } from "../shared/version.ts";
 import { codexCopies } from "./codexcache.ts";
 import { type Launch, launchReport, openCodeRuntimeWord } from "./doctornode.ts";
 import { secondPathReport } from "./doctorpaths.ts";
+import { pluginAgainstBridge } from "./doctorplugin.ts";
 import { skillsReport } from "./doctorskills.ts";
 import { BRIDGE_FILE_RE, PLUGIN_KEY_RE, PRODUCT_RE } from "./installnames.ts";
 import { openCodeMcpEntries } from "./opencode-config.ts";
@@ -385,7 +386,8 @@ export function harnessReport(): void {
     const copy = join(opencodeDir, "plugins", PLUGIN_COPY_FILE);
     const packaged = join(dirname(fileURLToPath(import.meta.url)), PLUGIN_FILE);
     if (!existsSync(copy)) out(dw().ocNoPlugin(copy));
-    else if (!existsSync(packaged)) out(dw().ocNoPackaged(copy));
+    else if (!existsSync(packaged))
+      out(pluginAgainstBridge(copy)); // #11531
     else {
       const same = sameBytes(copy, packaged);
       if (typeof same === "string") out(dw().ocUnreadable(same));

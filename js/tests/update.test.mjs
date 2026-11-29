@@ -40,6 +40,8 @@ const SELF = readFileSync(FILE, "utf8");
 const versionIn = (text) => /^(?:const|let|var)\s+VERSION\s*=\s*"([^"]+)"/m.exec(text)?.[1] ?? null;
 const MINE = versionIn(SELF);
 const NEWER = "99.0.0";
+/** An OpenCode plugin build of version v, as the release lays it and versionIn reads it. */
+const pluginBuild = (v) => `const VERSION = "${v}";\n// plugin ${v}\n`;
 /** Та же сборка, назвавшаяся новее: версия — единственное, чем дом судит о старшинстве. */
 const newerBuild = () => SELF.replace(/^((?:const|let|var) VERSION = ")[^"]+(")/m, `$1${NEWER}$2`);
 
@@ -103,7 +105,7 @@ async function releases(
     if (req.url === `/raw/${tag}/skills/establish-mcp/scripts/iskron.mjs`)
       return end(200, newerBuild());
     if (req.url === `/raw/${tag}/skills/establish-mcp/scripts/opencode-plugin.js`)
-      return end(200, "// plugin 99\n");
+      return end(200, pluginBuild(tag.replace(/^v/, "")));
     if (req.url === `/raw/${tag}/SETUP.md`) return end(200, "# Установка 99\n");
     end(404, "нет");
   });
@@ -602,6 +604,44 @@ test("update: fetches the release on demand and reports what was laid where", as
   );
   assert.equal(versionIn(readFileSync(h.bridgePath, "utf8")), NEWER);
   assert.ok(existsSync(join(authDir, "SETUP.md")));
+});
+
+// #11531: the home bridge became the release by another way (a running bridge's self-update), and
+// `update` said «не отстал» by the bridge alone — the OpenCode plugin stayed the previous build.
+// The plugin is compared with the release apart from the bridge: an older one is laid; the same
+// one is not written; a newer one stays — never a downgrade; an unreadable version is laid, said.
+for (const [what, before, laid] of [
+  ["the previous plugin", pluginBuild("0.0.1"), true],
+  ["the release plugin", pluginBuild(MINE), false],
+  ["a newer plugin", pluginBuild(NEWER), false],
+  ["a plugin of no readable version", "// plugin of no version\n", true],
+])
+  test(`update at the release's bridge version with ${what} at home: the plugin ${laid ? "is laid" : "is not written"}`, async (t) => {
+    const h = home(t);
+    const rel = await releases(t, `v${MINE}`);
+    const plugins = join(h.root, ".config", "opencode", "plugins");
+    mkdirSync(plugins, { recursive: true });
+    const plugin = join(plugins, "iskron.js");
+    writeFileSync(plugin, before);
+    const r = await runUpdate(h, rel, join(h.root, "auth"));
+    assert.equal(r.code, 0, r.err);
+    assert.equal(readFileSync(plugin, "utf8"), laid ? pluginBuild(MINE) : before, r.out);
+    assert.equal(/положено: .*iskron\.js/.test(r.out), laid, r.out);
+    const unread = !versionIn(before);
+    assert.equal(/версии не прочесть/.test(r.out), unread, r.out);
+  });
+
+test("update to a newer release keeps a plugin newer than that release — no downgrade", async (t) => {
+  const h = home(t);
+  const rel = await releases(t, `v${NEWER}`);
+  const plugins = join(h.root, ".config", "opencode", "plugins");
+  mkdirSync(plugins, { recursive: true });
+  const plugin = join(plugins, "iskron.js");
+  writeFileSync(plugin, pluginBuild("100.0.0"));
+  const r = await runUpdate(h, rel, join(h.root, "auth"));
+  assert.equal(r.code, 0, r.err);
+  assert.equal(versionIn(readFileSync(h.bridgePath, "utf8")), NEWER, r.out);
+  assert.equal(readFileSync(plugin, "utf8"), pluginBuild("100.0.0"), r.out);
 });
 
 // Anonymous GitHub API gives 60 requests an hour per external address, and every

@@ -57,6 +57,83 @@ test("a card notice prints each listening fact only when it arrived, never branc
   );
 });
 
+// #11372, #6867: a card to a PERSON — the server names the recipient's kind and the delivery to
+// the person's fronts; the seat's facts (listening, role called) are no person's and are not
+// printed; whether the person read it the server does not know, and that is said so.
+const PERSON = {
+  room: { id: "b5a3f0de-0000-4000-8000-000000000001", number: 1548, realm: "@cloudless/fluence" },
+  entry_id: 35,
+  key: "PR spectrum-ng: VL в mesh на чтение",
+  took_text: true,
+  listening: false,
+  last_act_at: null,
+  to: { standing_id: null, standing: null, karta_seq: 2111, kind: "person" },
+  delivery: {
+    fronts: [
+      { front: "window", taken: true },
+      { front: null, taken: false },
+    ],
+    read: "unknown",
+  },
+};
+const personNotice = (data = {}) => {
+  const f = clockNotice("card_unanswered");
+  f.provenance.notice_data = { ...PERSON, ...data };
+  return f;
+};
+
+test("a card notice to a person names the person and the fronts' delivery, no seat facts (#11372)", () => {
+  const f = personNotice();
+  for (const text of [frameToText(f, ""), batchLine(f), batchText([f])]) {
+    assert.match(text, /адресат — человек \(роль #2111\)/, text);
+    assert.match(text, /window: забрал/, text);
+    assert.match(text, /без имени: не забрал/, text);
+    assert.match(text, /прочитано: неизвестно/, text);
+    assert.match(text, /№1548/, text);
+    assert.doesNotMatch(text, /роль позвана|слушает|позови|адресат: /, text);
+  }
+  const details = JSON.stringify(cardFrame(f));
+  assert.match(details, /"kind":"person"/, details);
+  assert.match(details, /"front":"window","taken":true/, details);
+  setLang("en");
+  try {
+    const line = batchLine(f);
+    assert.match(line, /recipient — a person \(role #2111\)/, line);
+    assert.match(line, /window: took it; unnamed: did not take it; read: unknown/, line);
+    assert.doesNotMatch(line, /role called|listening|call (him|them)/, line);
+  } finally {
+    setLang("ru");
+  }
+});
+
+test("a person's malformed fronts are counted and said, not dropped silently; no fronts — said so", () => {
+  const f = personNotice({
+    delivery: {
+      fronts: [{ front: "bot", taken: true }, { front: 5, taken: true }, "SECRET", { front: "x" }],
+      read: "unknown",
+    },
+  });
+  const line = batchLine(f);
+  assert.match(line, /bot: забрал/, line);
+  assert.match(line, /фронтов неверной формы: 3/, line);
+  assert.doesNotMatch(line, /SECRET|\[object Object\]/, line);
+  assert.match(
+    batchLine(personNotice({ delivery: { fronts: [], read: "unknown" } })),
+    /ни одним фронтом не взята/,
+  );
+  assert.match(batchLine(personNotice({ delivery: undefined })), /доставка: неизвестно/);
+});
+
+test("an agent's card notice is as before: seat facts, role called, no delivery line", () => {
+  const line = batchLine(clockNotice());
+  assert.match(
+    line,
+    /адресат: @h:recipient \(id: seat-id, роль: 163\); слушает: нет; последний ход: 2026-11-10T12:00:00Z; роль позвана: да$/,
+    line,
+  );
+  assert.doesNotMatch(line, /человек|прочитано|забрал/, line);
+});
+
 test("line_due distinguishes server escalation false and true", () => {
   assert.match(batchLine(clockNotice("line_due")), /передано постановщику: нет/);
   assert.match(

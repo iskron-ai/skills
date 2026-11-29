@@ -317,6 +317,14 @@ export async function rootPlugin({ fake, dir }, project, env = {}, known = [], f
         release();
       };
     },
+    /** Сессия ушла в архив (on) или вышла из него: session.get читает это, событие session.updated. */
+    archive(id, on = true) {
+      const s = sessions.get(id);
+      if (!s) return;
+      if (on) s.time = { ...s.time, archived: Date.now() };
+      else if (s.time) delete s.time.archived;
+      emit({ type: "session.updated", data: { sessionID: id, info: structuredClone(s) } });
+    },
     /** OpenCode перенёс сессию в другой каталог: её session.get читает уже новый. */
     move(id, directory) {
       const s = sessions.get(id);
@@ -337,8 +345,9 @@ export async function rootPlugin({ fake, dir }, project, env = {}, known = [], f
       return notes.filter((n) => n.id === id).map((n) => n.text);
     },
     /** Сессия есть в project; emit=false — её session.created ушло до загрузки экземпляра. */
-    create(id, { parentID, emit: send = true, directory = project } = {}) {
+    create(id, { parentID, emit: send = true, directory = project, archived = false } = {}) {
       const s = { id, location: { directory }, ...(parentID ? { parentID } : {}) };
+      if (archived) s.time = { archived: Date.now() };
       sessions.set(id, s);
       const data = { sessionID: id, projectID: "prj", location: s.location, title: "проба" };
       if (parentID) data.parentID = parentID;
