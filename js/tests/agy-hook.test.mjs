@@ -27,6 +27,7 @@ import { entrance, env as kitEnv, NODE, rpc } from "./status-kit.mjs";
 
 const PAT = "nks_pat_agy_hook";
 const NKS = "@nks/nks-dev";
+const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
 
 function runHook(event, stdinObj, authDir) {
   const r = spawnSync(NODE, [BUILT_AGY_HOOK, event], {
@@ -74,7 +75,7 @@ function writeTranscript(file, entries) {
 async function openAgySession(dir, fake, cwd, name, karta = 931) {
   const hello = helloFrame({
     build: "v8.16.10+test",
-    path: BUILT_BRIDGE,
+    path: BRIDGE,
     argv: [fake.mcpUrl, "--auth-dir", dir],
     patSha: patShaOf(PAT),
   });
@@ -160,12 +161,12 @@ test("agy hook binds strictly by iskron_stand answer, isolates same-cwd conversa
   mkdirSync(work, { recursive: true });
   mkdirSync(auth, { recursive: true });
   const fake = await startFakeNks({ pat: PAT });
-  const d = spawn(NODE, [BUILT_BRIDGE, "daemon", "--auth-dir", auth], {
+  const d = spawn(NODE, [BRIDGE, "daemon", "--auth-dir", auth], {
     env: {
       ...kitEnv,
       ISKRON_BRIDGE_TOKEN: PAT,
       ISKRON_USAGE_GAP_MS: "1",
-      ISKRON_ORDER_HALT_MS: "5000",
+      ISKRON_ORDER_HALT_MS: "1500",
     },
     stdio: "ignore",
   });
@@ -247,7 +248,8 @@ test("agy hook binds strictly by iskron_stand answer, isolates same-cwd conversa
     { step_index: 2, source: "MODEL", type: "GENERIC", status: "DONE", content: sB.standText },
   ]);
 
-  // Transcript C: same cwd, quotes seat A's stand output in USER_INPUT, NEVER called iskron_stand.
+  // Transcript C: failed iskron_stand followed immediately by read_file quoting seat A's stand output.
+  // Must NEVER accept the read_file step as the stand answer (BLOCKING 1).
   const tpC = join(dir, "t-c.jsonl");
   writeTranscript(tpC, [
     {
@@ -266,8 +268,26 @@ test("agy hook binds strictly by iskron_stand answer, isolates same-cwd conversa
       input_tokens: 999999,
       cache_read_tokens: 0,
       output_tokens: 999,
-      content: sA.standText,
+      tool_calls: [
+        {
+          name: "call_mcp_tool",
+          args: { ServerName: "iskron", ToolName: "iskron_stand", Arguments: {} },
+        },
+        {
+          name: "read_file",
+          args: { Path: "/tmp/quoted-stand.log" },
+        },
+      ],
     },
+    {
+      step_index: 2,
+      source: "MODEL",
+      type: "GENERIC",
+      status: "ERROR",
+      error: "refused",
+      content: "error",
+    },
+    { step_index: 3, source: "MODEL", type: "GENERIC", status: "DONE", content: sA.standText },
   ]);
 
   // 1) Conversation C must NOT bind or touch seat A.
@@ -392,7 +412,7 @@ test("agy hook binds strictly by iskron_stand answer, isolates same-cwd conversa
   );
   assert.equal(preB.terminationBehavior, "");
 
-  // Conv A IS terminated by PreInvocation, and daemon acks stopped/halt_confirmed!
+  // Conv A IS terminated by PreInvocation, but daemon MUST NOT confirm halt_confirmed yet (BLOCKING 2)!
   const preA = runHook(
     "PreInvocation",
     { conversationId: "conv-a", cwd: work, transcriptPath: tpA },
@@ -403,6 +423,42 @@ test("agy hook binds strictly by iskron_stand answer, isolates same-cwd conversa
     typeof preA.injectSteps?.[0]?.errorMessage?.userMessage === "string" &&
       preA.injectSteps[0].errorMessage.userMessage.length > 0,
     `expected errorMessage in PreInvocation terminate: ${JSON.stringify(preA)}`,
+  );
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(
+    fake.state.orders.acks.some((x) => x.id === orderId && x.state === "stopped"),
+    false,
+    "halt_confirmed must NOT be sent before Stop(TERMINAL_CUSTOM_HOOK) confirms agy terminated",
+  );
+
+  // Stop with normal NO_TOOL_CALL does NOT confirm the stop order either.
+  runHook(
+    "Stop",
+    {
+      conversationId: "conv-a",
+      cwd: work,
+      transcriptPath: tpA,
+      terminationReason: "NO_TOOL_CALL",
+    },
+    auth,
+  );
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(
+    fake.state.orders.acks.some((x) => x.id === orderId && x.state === "stopped"),
+    false,
+    "NO_TOOL_CALL must not confirm halt_confirmed",
+  );
+
+  // Only Stop with terminationReason="TERMINAL_CUSTOM_HOOK" confirms halt_confirmed!
+  runHook(
+    "Stop",
+    {
+      conversationId: "conv-a",
+      cwd: work,
+      transcriptPath: tpA,
+      terminationReason: "TERMINAL_CUSTOM_HOOK",
+    },
+    auth,
   );
   await until(
     () => fake.state.orders.acks.some((x) => x.id === orderId && x.state === "stopped"),
@@ -454,6 +510,130 @@ test("agy hook binds strictly by iskron_stand answer, isolates same-cwd conversa
     auth,
   );
   assert.equal(preAfterFresh.terminationBehavior, "");
+});
+
+test("PreInvocation re-binds via persisted standing_keys after daemon restart and stops; lost Stop -> unknown/harness_silent", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "agy-rebind-"));
+  const work = join(dir, "repo");
+  const auth = join(dir, "auth");
+  mkdirSync(work, { recursive: true });
+  mkdirSync(auth, { recursive: true });
+  const fake = await startFakeNks({ pat: PAT });
+
+  const spawnDaemon = () =>
+    spawn(NODE, [BRIDGE, "daemon", "--auth-dir", auth], {
+      env: {
+        ...kitEnv,
+        ISKRON_BRIDGE_TOKEN: PAT,
+        ISKRON_USAGE_GAP_MS: "1",
+        ISKRON_ORDER_HALT_MS: "600",
+      },
+      stdio: "ignore",
+    });
+
+  let d = spawnDaemon();
+  let link;
+  t.after(async () => {
+    link?.close();
+    const exited = new Promise((r) => d.once("exit", r));
+    d.kill("SIGKILL");
+    await exited;
+    await fake.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  (await entrance(auth)).close();
+  const s1 = await openAgySession(auth, fake, work, "agy-rebind-seat");
+  link = s1.link;
+  await until(() => seatIdOf(fake, "agy-rebind-seat"), "seat id 1");
+  const tp = join(dir, "t-rebind.jsonl");
+  writeTranscript(tp, [
+    {
+      step_index: 1,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      model: "gemini-4-neon-high",
+      input_tokens: 100,
+      cache_read_tokens: 900,
+      output_tokens: 10,
+      tool_calls: [
+        {
+          name: "call_mcp_tool",
+          args: { ServerName: "iskron", ToolName: "iskron_stand", Arguments: {} },
+        },
+      ],
+    },
+    { step_index: 2, source: "MODEL", type: "GENERIC", status: "DONE", content: s1.standText },
+  ]);
+  // Persist standing_keys in cursor via PostInvocation.
+  runHook("PostInvocation", { conversationId: "conv-rebind", cwd: work, transcriptPath: tp }, auth);
+  await until(
+    () => registersOf(fake, "agy-rebind-seat").some((r) => r.attrs?.stop?.ack === "confirmed"),
+    "confirmed before restart",
+  );
+
+  // Simulate daemon restart: kill old daemon, start fresh daemon (empty in-memory bindings!).
+  link.close();
+  await new Promise((r) => {
+    d.once("exit", r);
+    d.kill("SIGKILL");
+  });
+  d = spawnDaemon();
+  (await entrance(auth)).close();
+  const s2 = await openAgySession(auth, fake, work, "agy-rebind-seat");
+  link = s2.link;
+  await until(() => fake.state.orders.reads >= 2, "open orders read 2");
+
+  // First hook call after daemon restart is PreInvocation (no PostInvocation yet!) — MUST re-bind!
+  const preWarm = runHook(
+    "PreInvocation",
+    { conversationId: "conv-rebind", cwd: work, transcriptPath: tp },
+    auth,
+  );
+  assert.equal(preWarm.terminationBehavior, "");
+  await until(
+    () =>
+      registersOf(fake, "agy-rebind-seat").filter((r) => r.attrs?.stop?.ack === "confirmed")
+        .length >= 2,
+    "re-bound and confirmed after restart via PreInvocation",
+  );
+
+  // Stop order where PreInvocation runs, terminates, but Stop hook NEVER arrives -> unknown/harness_silent!
+  const id = seatIdOf(fake, "agy-rebind-seat");
+  const orderId = "ord-agy-silent";
+  fake.state.orders.list.set(orderId, { id: orderId, standing_id: id, state: "issued" });
+  await fake.control({
+    ws_send_many: [
+      JSON.stringify({
+        type: "stop",
+        order_id: orderId,
+        standing_id: id,
+        by: "person",
+        issued_at: new Date().toISOString(),
+        ack_window_seconds: 60,
+        to_standing: "@tester:agy-rebind-seat",
+        to_standing_id: id,
+      }),
+    ],
+  });
+  await until(
+    () => fake.state.orders.acks.some((x) => x.id === orderId && x.state === "accepted"),
+    "silent order accepted",
+  );
+  const preStop = runHook(
+    "PreInvocation",
+    { conversationId: "conv-rebind", cwd: work, transcriptPath: tp },
+    auth,
+  );
+  assert.equal(preStop.terminationBehavior, "terminate");
+  // Do NOT send Stop(TERMINAL_CUSTOM_HOOK): daemon must honestly time out as unknown/harness_silent!
+  await until(
+    () => fake.state.orders.acks.some((x) => x.id === orderId && x.state === "unknown"),
+    "unknown/harness_silent when Stop never confirms",
+  );
+  const unknownAck = fake.state.orders.acks.find((x) => x.id === orderId && x.state === "unknown");
+  assert.equal(unknownAck.reason_code, "harness_silent");
 });
 
 test("old daemon without hook support -> silent pass-through on PreInvocation, PostInvocation, Stop", async (t) => {

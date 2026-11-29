@@ -25,6 +25,7 @@ RELEASE_COMMITTER="noreply@github.com"
 outputs=(
   skills/establish-mcp/scripts/iskron.mjs
   skills/establish-mcp/scripts/opencode-plugin.js
+  skills/establish-mcp/references/agy-plugin/hook.mjs
   extensions/iskron.js
   skills/product-roadmap/references/roadmap-template.html
   hooks/onboard.mjs
