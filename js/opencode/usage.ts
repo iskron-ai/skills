@@ -106,7 +106,7 @@ export function createUsageFeed(opts: {
     }
     const { ref, last: _last, stepped: _stepped, ...p } = u;
     if (ref && windows.has(ref)) p.window = windows.get(ref);
-    if (p.by_model) p.by_model = structuredClone(p.by_model); // the snapshot as of now
+    if (p.by_model) p.by_model = structuredClone(p.by_model); // a held one — as of its send
     await opts
       .bridgeOf(session)
       ?.request(method("usage"), p, { timeoutMs })
@@ -174,7 +174,8 @@ export function createUsageFeed(opts: {
       bySession.set(session, u);
       // Fill samples cannot be coalesced: a high and low step in one debounce window
       // are the recovery signal (#10121). Calls await this ordered queue before writing.
-      if (ev.type === "session.step.ended") void flush(session, 3_000, { ...u });
+      // The step's snapshot as of now, nested counters too: later growth must not reach into it.
+      if (ev.type === "session.step.ended") void flush(session, 3_000, structuredClone(u));
       else schedule(session);
     },
     // No pending snapshot — wait for the one in flight: the bridge does not leave the seat before its answer.

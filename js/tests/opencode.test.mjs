@@ -2391,6 +2391,23 @@ test("usage: an unknown model's step is credited to no model, the next model cou
   }
 });
 
+// #6401, review: a step's snapshot is the numbers as of that step's end — later growth of the
+// same step does not reach into it before it is sent.
+test("usage: a step's snapshot is not changed by growth after it", async () => {
+  const u = await usageStage("usage-snap");
+  try {
+    u.step("m1");
+    u.use(100);
+    u.ended(100);
+    u.use(200); // m1's step goes on past its snapshot
+    await until(() => u.sent().some((a) => a.input === 200), "the later snapshot");
+    const first = u.sent().find((a) => a.input === 100);
+    assert.deepEqual(first?.by_model, { "p/m1": kindsOf(100) }, JSON.stringify(u.sent()));
+  } finally {
+    await u.rec.stop();
+  }
+});
+
 // The session's word on its turn for the seat's pulse (graph nks-dev: #7529): busy on
 // session.status busy, idle with turn_at at the turn's end, interrupted on an interrupt —
 // each change to the holding session's bridge as iskron/pulse.
