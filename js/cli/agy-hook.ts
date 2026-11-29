@@ -1,8 +1,6 @@
 // Antigravity (agy) lifecycle hook — standalone small bundle (graph @nks/nks-dev, node #11537).
 // Registered in agy-plugin/hooks.json on fail-open events only: PreInvocation, PostInvocation, Stop.
 // Never talks to the network, never spawns a daemon, never blocks a turn: absent daemon -> exit 0.
-import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -10,11 +8,14 @@ import { join } from "node:path";
 import { envName, HOME_DIR, PRODUCT } from "../delivery/index.ts";
 import {
   advanceTranscript,
-  type AgyTranscriptState,
-  usageParamsOf,
-} from "../shared/agy-transcript.ts";
+  agyCursorDir,
+  agyCursorPath,
+  readAgyCursor,
+  writeAgyCursor,
+} from "../shared/agy-cursor.ts";
+import { usageParamsOf } from "../shared/agy-transcript.ts";
 import { SEAM_PROTOCOL, type SeamHookRequest, type SeamHookResponse } from "../shared/seam.ts";
-import { seamRunDir, seamSocketPath } from "../shared/seam-entrance.ts";
+import { seamSocketPath } from "../shared/seam-entrance.ts";
 import { VERSION } from "../shared/version.ts";
 
 type AgyEvent = "PreInvocation" | "PostInvocation" | "Stop";
@@ -27,41 +28,19 @@ interface HookInput {
   cwd?: string;
   hookEventName?: string;
   modelName?: string;
+  terminationReason?: string;
   transcriptPath?: string;
 }
 
-function passThrough(event: AgyEvent): Record<string, unknown> {
-  if (event === "Stop") return { decision: "stop" };
-  return { injectSteps: [], terminationBehavior: "" };
-}
+const passThrough = (event: AgyEvent): Record<string, unknown> =>
+  event === "Stop" ? { decision: "stop" } : { injectSteps: [], terminationBehavior: "" };
 
-function resolveEvent(arg: string | undefined, input: HookInput): AgyEvent {
+const resolveEvent = (arg: string | undefined, input: HookInput): AgyEvent => {
   const raw = arg || input.hookEventName || "";
-  if (raw === "PreInvocation" || raw === "PostInvocation" || raw === "Stop") return raw;
-  return "PostInvocation";
-}
-
-function cursorPath(authDir: string, conversationId: string): string {
-  const hash = createHash("sha256").update(conversationId).digest("hex").slice(0, 16);
-  return join(seamRunDir(authDir), "agy-cursors", `${hash}.json`);
-}
-
-function readCursor(file: string): AgyTranscriptState | null {
-  try {
-    return JSON.parse(readFileSync(file, "utf8")) as AgyTranscriptState;
-  } catch {
-    return null;
-  }
-}
-
-function writeCursor(file: string, dir: string, state: AgyTranscriptState): void {
-  try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const tmp = `${file}.tmp-${process.pid}`;
-    writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 });
-    renameSync(tmp, file);
-  } catch {}
-}
+  return raw === "PreInvocation" || raw === "PostInvocation" || raw === "Stop"
+    ? raw
+    : "PostInvocation";
+};
 
 function sendToDaemon(
   socketPath: string,
@@ -69,14 +48,12 @@ function sendToDaemon(
   req: SeamHookRequest,
 ): Promise<SeamHookResponse | null> {
   return new Promise((resolve) => {
-    let settled = false;
+    let done = false;
     const finish = (v: SeamHookResponse | null): void => {
-      if (settled) return;
-      settled = true;
+      if (done) return;
+      done = true;
       clearTimeout(timer);
-      try {
-        so.destroy();
-      } catch {}
+      so.destroy();
       resolve(v);
     };
     const timer = setTimeout(() => finish(null), SOCKET_TIMEOUT_MS);
@@ -107,11 +84,8 @@ function sendToDaemon(
       const nl = buf.indexOf("\n");
       if (nl < 0) return;
       try {
-        const frame = JSON.parse(buf.slice(0, nl).trim()) as {
-          t?: string;
-          hook?: SeamHookResponse;
-        };
-        finish(frame?.t === "welcome" && frame.hook ? frame.hook : null);
+        const f = JSON.parse(buf.slice(0, nl).trim()) as { t?: string; hook?: SeamHookResponse };
+        finish(f?.t === "welcome" && f.hook ? f.hook : null);
       } catch {
         finish(null);
       }
@@ -123,9 +97,8 @@ async function readStdin(): Promise<HookInput> {
   const chunks: Buffer[] = [];
   for await (const c of process.stdin) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c)));
   const raw = Buffer.concat(chunks).toString("utf8").trim();
-  if (!raw) return {};
   try {
-    return JSON.parse(raw) as HookInput;
+    return raw ? (JSON.parse(raw) as HookInput) : {};
   } catch {
     return {};
   }
@@ -137,50 +110,40 @@ async function main(): Promise<void> {
   const fallback = passThrough(event);
   try {
     const conv = typeof input.conversationId === "string" ? input.conversationId.trim() : "";
-    if (!conv) {
-      process.stdout.write(JSON.stringify(fallback));
-      return;
-    }
+    if (!conv) return void process.stdout.write(JSON.stringify(fallback));
     const authDir = process.env[envName("BRIDGE_AUTH_DIR")] || join(homedir(), HOME_DIR);
-    const socketPath = seamSocketPath(authDir);
     const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
-
-    let standingKeys: string[] | undefined;
+    const file = agyCursorPath(authDir, conv);
+    const prev = readAgyCursor(file);
+    let standingKeys = prev?.standing_keys.length ? prev.standing_keys : undefined;
     let usage: Record<string, unknown> | undefined;
     if (
       (event === "PostInvocation" || event === "Stop") &&
       typeof input.transcriptPath === "string" &&
       input.transcriptPath
     ) {
-      const file = cursorPath(authDir, conv);
-      const prev = readCursor(file);
       const next = advanceTranscript(input.transcriptPath, prev);
-      if (!prev || next.offset !== prev.offset) {
-        writeCursor(file, join(seamRunDir(authDir), "agy-cursors"), next);
-      }
-      if (next.standing_keys.length) standingKeys = next.standing_keys;
-      const u = usageParamsOf(next, input.modelName);
-      if (u) usage = u;
+      if (!prev || next.offset !== prev.offset) writeAgyCursor(file, agyCursorDir(authDir), next);
+      standingKeys = next.standing_keys.length ? next.standing_keys : undefined;
+      usage = usageParamsOf(next, input.modelName) ?? undefined;
     }
-
-    const reply = await sendToDaemon(socketPath, cwd, {
+    const reason = typeof input.terminationReason === "string" ? input.terminationReason : "";
+    const reply = await sendToDaemon(seamSocketPath(authDir), cwd, {
       harness: "antigravity",
       event,
       conversation_id: conv,
       ...(standingKeys ? { standing_keys: standingKeys } : {}),
       ...(usage ? { usage } : {}),
+      ...(event === "Stop" && reason ? { termination_reason: reason } : {}),
     });
-
-    if (event === "PreInvocation" && reply?.stop?.text) {
-      process.stdout.write(
-        JSON.stringify({
-          injectSteps: [{ errorMessage: { userMessage: reply.stop.text } }],
-          terminationBehavior: "terminate",
-        }),
-      );
-      return;
-    }
-    process.stdout.write(JSON.stringify(fallback));
+    const out =
+      event === "PreInvocation" && reply?.stop?.text
+        ? {
+            injectSteps: [{ errorMessage: { userMessage: reply.stop.text } }],
+            terminationBehavior: "terminate",
+          }
+        : fallback;
+    process.stdout.write(JSON.stringify(out));
   } catch {
     process.stdout.write(JSON.stringify(fallback));
   }

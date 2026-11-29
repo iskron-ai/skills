@@ -19,10 +19,10 @@ const CODE = /^[a-z][a-z0-9_]{0,63}$/;
 /** Orders waiting for their harness's answer: null — executed, a code — refused with it. */
 const waiting = new Map<string, (code: string | null) => void>();
 
-/** Per-session hook-based halt state (Antigravity PreInvocation hook, #11537). */
+/** Per-session hook-based halt state (Antigravity PreInvocation + Stop hook, #11537). */
 const hookHalt = scoped(() => ({
   active: false,
-  stopped: null as { order?: string; text: string } | null,
+  stopped: null as { order?: string; text: string; delivered: boolean } | null,
 }));
 
 type Obj = Record<string, unknown>;
@@ -36,14 +36,15 @@ export function markHookHalts(): boolean {
   return true;
 }
 
-/** Record an agent stop so a PreInvocation hook can terminate the turn and confirm the order. */
+/** Record an agent stop so a PreInvocation hook can terminate the turn. */
 export function noteHookStop(text: string, order?: string): void {
-  hookHalt.stopped = { text, ...(order ? { order } : {}) };
+  hookHalt.stopped = { text, delivered: false, ...(order ? { order } : {}) };
 }
 
 /**
- * Consume the stop state from a PreInvocation hook: if this session is stopped (and has not
- * taken a fresh seat since), confirms any awaiting order and returns the stop message.
+ * Return the stop message to a PreInvocation hook so it can emit terminationBehavior="terminate".
+ * Does NOT confirm awaitHalt yet: confirmation waits for the harness's Stop(TERMINAL_CUSTOM_HOOK)
+ * so a lost reply or fail-open timeout never reports a false halt_confirmed.
  */
 export function takeHookStop(): { order?: string; text: string } | null {
   if (!hookHalt.stopped) return null;
@@ -51,12 +52,20 @@ export function takeHookStop(): { order?: string; text: string } | null {
     hookHalt.stopped = null;
     return null;
   }
+  hookHalt.stopped.delivered = true;
+  const { order, text } = hookHalt.stopped;
+  return { text, ...(order ? { order } : {}) };
+}
+
+/** Confirm an awaiting stop order once the harness reports Stop with TERMINAL_CUSTOM_HOOK. */
+export function confirmHookStop(terminationReason?: string): boolean {
+  if (terminationReason !== "TERMINAL_CUSTOM_HOOK") return false;
   const stop = hookHalt.stopped;
-  if (stop.order) {
-    const done = waiting.get(stop.order);
-    done?.(null);
-  }
-  return stop;
+  if (!stop?.delivered || !stop.order) return false;
+  const done = waiting.get(stop.order);
+  if (!done) return false;
+  done(null);
+  return true;
 }
 
 /** The session's harness confirms its stop (declared in initialize or via a bound hook). */

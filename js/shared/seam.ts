@@ -95,6 +95,8 @@ export interface SeamHookRequest {
   standing_keys?: string[];
   /** Usage snapshot parsed from the conversation transcript. */
   usage?: Record<string, unknown>;
+  /** Stop hook terminationReason reported by the harness (e.g. TERMINAL_CUSTOM_HOOK). */
+  termination_reason?: string;
 }
 
 export interface SeamHookResponse {

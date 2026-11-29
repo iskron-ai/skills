@@ -7,7 +7,7 @@ import { runIn } from "../shared/scope.ts";
 import { type SeamHookRequest, type SeamHookResponse } from "../shared/seam.ts";
 import { harnessName } from "./client.ts";
 import { H } from "./holdstate.ts";
-import { markHookHalts, takeHookStop } from "./orderhalt.ts";
+import { confirmHookStop, markHookHalts, takeHookStop } from "./orderhalt.ts";
 import { extraPlaces } from "./places.ts";
 import { type BridgeSession } from "./session.ts";
 import { applyUsage } from "./usage.ts";
@@ -72,6 +72,7 @@ export function createAgyHookHost(engines: Map<string, BridgeSession>): AgyHookH
           return { bound: true };
         }
         if (req.event === "PostInvocation" || req.event === "Stop") {
+          if (req.event === "Stop") confirmHookStop(req.termination_reason);
           const params =
             req.usage && typeof req.usage === "object" && !Array.isArray(req.usage)
               ? req.usage
