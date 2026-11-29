@@ -604,6 +604,27 @@ test("update: fetches the release on demand and reports what was laid where", as
   assert.ok(existsSync(join(authDir, "SETUP.md")));
 });
 
+// #11531: the home bridge became the release by another way (a running bridge's self-update), and
+// `update` said «не отстал» by the bridge alone — the OpenCode plugin stayed the previous build.
+// The plugin is compared with the release apart from the bridge: a different one is laid; the
+// same one is not written.
+for (const [what, before, laid] of [
+  ["the previous plugin", "// plugin previous\n", true],
+  ["the release plugin", "// plugin 99\n", false],
+])
+  test(`update at the release's bridge version with ${what} at home: the plugin ${laid ? "is laid" : "is not written"}`, async (t) => {
+    const h = home(t);
+    const rel = await releases(t, `v${MINE}`);
+    const plugins = join(h.root, ".config", "opencode", "plugins");
+    mkdirSync(plugins, { recursive: true });
+    const plugin = join(plugins, "iskron.js");
+    writeFileSync(plugin, before);
+    const r = await runUpdate(h, rel, join(h.root, "auth"));
+    assert.equal(r.code, 0, r.err);
+    assert.equal(readFileSync(plugin, "utf8"), "// plugin 99\n", r.out);
+    assert.equal(/положено: .*iskron\.js/.test(r.out), laid, r.out);
+  });
+
 // Anonymous GitHub API gives 60 requests an hour per external address, and every
 // bridge behind it (watches, subagent satellites, update) spends the same budget
 // (graph @nks/nks-dev, vimarsha #6467). The releases page is not that API: its

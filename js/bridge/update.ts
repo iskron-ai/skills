@@ -211,18 +211,25 @@ export async function downloadRelease(
     writeAtomic(home, bridge);
     written.push(home);
   }
-  const plugin = opencodePluginPath();
-  if (existsSync(plugin)) {
-    const fresh = await fetchText(`${base}/skills/${BRIDGE_SKILL}/scripts/${PLUGIN_FILE}`);
-    if (readFileSync(plugin, "utf8") !== fresh) {
-      writeAtomic(plugin, fresh);
-      written.push(plugin);
-    }
-  }
+  written.push(...(await layPlugin(base)));
   const setup = await fetchText(`${base}/SETUP.md`);
   writeAtomic(setupPathOf(authDir), setup);
   written.push(setupPathOf(authDir));
   return written;
+}
+
+/**
+ * The installed OpenCode plugin against the release's, apart from the bridge (#11531): the home
+ * bridge may become the release by another way while the plugin stays an older build. A
+ * different one is laid; the same one is not written. Not installed — nothing.
+ */
+async function layPlugin(base: string): Promise<string[]> {
+  const plugin = opencodePluginPath();
+  if (!existsSync(plugin)) return [];
+  const fresh = await fetchText(`${base}/skills/${BRIDGE_SKILL}/scripts/${PLUGIN_FILE}`);
+  if (readFileSync(plugin, "utf8") === fresh) return [];
+  writeAtomic(plugin, fresh);
+  return [plugin];
 }
 
 /**
@@ -256,9 +263,11 @@ export async function checkLatest(
     if (latest.version && compareVersions(latest.version, VERSION) > 0) {
       latest.downloaded = await downloadRelease(tag as string, latest.version, authDir);
     } else if (force && tag) {
-      // On demand the installer is always taken: install steps may change without a new bridge build.
+      // On demand the installer is always taken: install steps may change without a new bridge
+      // build; and the plugin, which may lag the bridge (#11531).
+      const plugin = await layPlugin(`${RAW_URL}/${tag}`);
       writeAtomic(setupPathOf(authDir), await fetchText(`${RAW_URL}/${tag}/SETUP.md`));
-      latest.downloaded = [setupPathOf(authDir)];
+      latest.downloaded = [...plugin, setupPathOf(authDir)];
     }
   } catch (e) {
     latest.error = (e as Error).message;
