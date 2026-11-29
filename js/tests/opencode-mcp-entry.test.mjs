@@ -40,8 +40,36 @@ test("duplicate MCP entries are removed and named once in the root's next reply"
     const note = await reply("root");
     assert.match(note, /local/);
     assert.match(note, /remote/);
-    assert.match(note, /plugin/i);
+    assert.match(note, /switched off in this OpenCode session/);
+    assert.match(note, /config file still holds them/);
+    assert.match(note, /doctor names the file/);
     assert.equal(await reply("root"), "");
+    let reads = 0;
+    const get = rec.ctx.session.get;
+    rec.ctx.session.get = async (...args) => {
+      reads++;
+      return get(...args);
+    };
+    await rec.hooks["tool.execute.after"][0]({ sessionID: "root", status: "completed" });
+    assert.equal(reads, 0, "a root with no pending notice needs no session lookup");
+  } finally {
+    await rec.stop();
+  }
+});
+
+test("without matching entries completed tools do not read the session", async () => {
+  const rec = await plugin(
+    { ISKRON_ROOT_SEAT: "0" },
+    { initialMcp: { other: { type: "local", command: ["node", "/other/server.mjs"] } } },
+  );
+  try {
+    let reads = 0;
+    rec.ctx.session.get = async () => {
+      reads++;
+      return { id: "root" };
+    };
+    await rec.hooks["tool.execute.after"][0]({ sessionID: "root", status: "completed" });
+    assert.equal(reads, 0, "no matching entries needs no session lookup");
   } finally {
     await rec.stop();
   }

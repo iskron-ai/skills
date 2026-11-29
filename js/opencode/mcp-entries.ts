@@ -35,17 +35,17 @@ export async function guardMcpEntries(ctx: Context, say: Say): Promise<void> {
     if (added.length) say(words(MCP_ENTRY).removed(added.join(", ")), "warning");
   });
   await ctx.tool.hook("execute.after", async (event) => {
-    if (event.status !== "completed") return;
+    if (event.status !== "completed" || !found.size) return;
     const session = String(event.sessionID);
+    const seen = delivered.get(session) ?? new Set<string>();
+    const pending = [...found].filter((name) => !seen.has(name));
+    if (!pending.length) return;
     try {
       const info = await ctx.session.get({ sessionID: event.sessionID });
       if (info.parentID) return;
     } catch {
       return;
     }
-    const seen = delivered.get(session) ?? new Set<string>();
-    const pending = [...found].filter((name) => !seen.has(name));
-    if (!pending.length) return;
     for (const name of pending) seen.add(name);
     delivered.set(session, seen);
     putNote(session, words(MCP_ENTRY).removed(pending.join(", ")));
