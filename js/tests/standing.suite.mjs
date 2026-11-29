@@ -6694,6 +6694,26 @@ for (const graphFirst of [true, false]) {
       env: { ISKRON_BRIDGE_ROOM_BATCH_MS: "300" },
     });
     await waitFor(() => fake.state.ws.size === 1, "the socket");
+    // The question is its printed frame, not its bare number: a random seat id once carried the
+    // digits 5829 (…4a139d582940, CI) and a bare /5829/ read the hello as the question. That
+    // seat id is pinned here, so a bare-number match fails every run, not one in thousands.
+    const question = /событие графа|"vimarsha_seq":\s*5829\b/;
+    await fake.control({
+      ws_send: JSON.stringify({
+        type: "hello",
+        pending: 0,
+        standings: [
+          {
+            karta_seq: 931,
+            pending: 0,
+            realm: "@nks/nks-dev",
+            standing: "@tester:proba",
+            standing_id: "312903fb-9a82-4dc7-b270-4a139d582940",
+          },
+        ],
+        ping_interval_seconds: 30,
+      }),
+    });
     const busy = runClient("watchdog", dir, key, 8000);
     t.after(() => busy.proc.kill("SIGKILL"));
     await waitFor(() => busy.out.includes("слушаю стояние"), "the current watchdog");
@@ -6701,12 +6721,13 @@ for (const graphFirst of [true, false]) {
     const room = { ...progress(733320), event_id: 733320 };
     for (const f of graphFirst ? [graph, room] : [room, graph]) await sendRoom(fake, f);
     await new Promise((resolve) => setTimeout(resolve, 800));
-    assert.doesNotMatch(busy.out, /5829|записей/, "no timer interrupts the current arm");
+    assert.doesNotMatch(busy.out, question, "no timer interrupts the current arm");
+    assert.doesNotMatch(busy.out, /записей/, "no timer interrupts the current arm");
     busy.proc.kill("SIGKILL");
     await busy.done;
     const next = runClient("watchdog", dir, key, 8000);
     t.after(() => next.proc.kill("SIGKILL"));
-    await waitFor(() => next.out.includes("5829"), "the pending question at rearm");
+    await waitFor(() => /"vimarsha_seq":\s*5829\b/.test(next.out), "the pending question at rearm");
     assert.doesNotMatch(next.out, /записей/, "room copy adds no count");
     await waitSeen(standings, "ev:733320");
     next.proc.kill("SIGKILL");
@@ -6715,7 +6736,8 @@ for (const graphFirst of [true, false]) {
     t.after(() => again.proc.kill("SIGKILL"));
     await waitFor(() => again.out.includes("слушаю стояние"), "the next arm");
     await new Promise((resolve) => setTimeout(resolve, 300));
-    assert.doesNotMatch(again.out, /5829|записей/, "read graph and room are not replayed");
+    assert.doesNotMatch(again.out, question, "read graph and room are not replayed");
+    assert.doesNotMatch(again.out, /записей/, "read graph and room are not replayed");
     again.proc.kill("SIGKILL");
     await again.done;
   });
@@ -7006,7 +7028,12 @@ test("graph inbox contract: owner stop drops the bridge's pending soft batch", a
   await new Promise((resolve) => setTimeout(resolve, 300));
   await fake.control({ ws_close: 4001, ws_close_reason: "revoked:person" });
   assert.equal((await wd.done).exit, 0, wd.err);
-  assert.doesNotMatch(wd.out, /5829/, "stopped pending graph is not handed out");
+  // The question's frame, not its bare number: the hello's random seat id may carry 5829.
+  assert.doesNotMatch(
+    wd.out,
+    /событие графа|"vimarsha_seq":\s*5829\b/,
+    "stopped pending graph is not handed out",
+  );
   assert.ok(!bridge.notifications.some((n) => n.params?.data?.kind === "backlog"));
   const marks = readdirSync(standings)
     .filter((f) => f.endsWith(".seen"))
