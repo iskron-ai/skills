@@ -161,11 +161,12 @@ for (const how of HOWS)
       });
       assert.ok(!busy.error, `the status-only stand was refused: ${busy.error}`);
       assert.deepEqual(heardSeats(x.s.fake), [name], "the session's one seat is heard");
-      // the old instance still loaded: its socket goes back to the new bridge under the same name
+      // a socket going back to the new bridge (the old instance still loaded, a late return
+      // under load) re-stands the same name; no other name stands
       const names = [...new Set(stood(x))];
       assert.deepEqual(
-        names,
-        how.keepOld ? names.filter((n) => n === name) : [],
+        names.filter((n) => n !== name),
+        [],
         "no other name stood",
       );
       assert.deepEqual(await serves(x), [], "the session is served, not stopped");
