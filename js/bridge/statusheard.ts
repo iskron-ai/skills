@@ -11,6 +11,11 @@ const S = scoped(() => ({ told: new Set<string>(), later: [] as string[] }));
 const MAX = 8;
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
+/** A session-scoped word for the next tool reply, without opening a turn. */
+export function hearLater(text: string): void {
+  S.later = [...S.later, text];
+}
+
 /** A trimmed line the tool reply already named: the server's same word is not said again. */
 export function toldTrim(doing: string): void {
   const told = S.told;

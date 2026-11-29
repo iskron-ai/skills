@@ -65,6 +65,7 @@ function startBridge(serverUrl, authDir, extraEnv = {}, { browser = false } = {}
   const waiters = new Map();
   let out = "";
   let stderr = "";
+  const notifications = [];
   proc.stdout.on("data", (c) => {
     out += c;
     let nl;
@@ -73,6 +74,7 @@ function startBridge(serverUrl, authDir, extraEnv = {}, { browser = false } = {}
       out = out.slice(nl + 1);
       if (!line) continue;
       const msg = JSON.parse(line);
+      if (msg.id === undefined) notifications.push(msg);
       const w = waiters.get(msg.id);
       if (w) {
         waiters.delete(msg.id);
@@ -86,6 +88,7 @@ function startBridge(serverUrl, authDir, extraEnv = {}, { browser = false } = {}
 
   return {
     proc,
+    notifications,
     get stderr() {
       return stderr;
     },
@@ -1385,6 +1388,12 @@ test("повторное рукопожатие харнеса после зак
       (await bridge.call("initialize", 2, INIT_PARAMS)).result,
       "сессия должна существовать",
     );
+    const args = {
+      name: "iskron_update",
+      arguments: { realm: "nks-dev", node_id: 1, basis_version: 1 },
+    };
+    const first = await bridge.call("tools/call", 20, args);
+    assert.doesNotMatch(JSON.stringify(first), /Сессия MCP сменилась/);
     await fake.control({ kill_session: true }); // простой за порогом — сессии больше нет
     const again = await bridge.call("initialize", 3, INIT_PARAMS);
     assert.ok(
@@ -1399,6 +1408,44 @@ test("повторное рукопожатие харнеса после зак
     assert.equal(fake.state.counts.init_unknown_session ?? 0, 0, "ни одного 404 на рукопожатии");
     const list = await bridge.call("tools/list", 4, {});
     assert.ok(list.result?.tools?.length, `вызов после рукопожатия: ${JSON.stringify(list)}`);
+    const next = await bridge.call("tools/call", 5, args);
+    assert.match(JSON.stringify(next), /Сессия MCP сменилась/);
+    const later = await bridge.call("tools/call", 6, args);
+    assert.doesNotMatch(JSON.stringify(later), /Сессия MCP сменилась/);
+  });
+});
+
+test("a late read from the previous session does not reverse the confirmed session", async (t) => {
+  await withFake(t, {}, async ({ fake, dir, spawnBridge }) => {
+    const bridge = spawnBridge();
+    await authorize(bridge, dir);
+    assert.ok((await bridge.call("initialize", 2, INIT_PARAMS)).result);
+    const oldId = [...fake.state.sessions][0];
+    let release;
+    fake.state.holdRead = new Promise((resolve) => (release = resolve));
+    const old = bridge.call("tools/call", 3, { name: "hold_probe", arguments: {} });
+    try {
+      await waitFor(
+        () => bridge.notifications.some((m) => m.method === "notifications/probe"),
+        "held read headers",
+      );
+      assert.ok((await bridge.call("initialize", 4, INIT_PARAMS)).result);
+      const newId = [...fake.state.sessions].find((id) => id !== oldId);
+      assert.ok(newId);
+      release();
+      const oldReply = await old;
+      const args = {
+        name: "iskron_update",
+        arguments: { realm: "nks-dev", node_id: 1, basis_version: 1 },
+      };
+      const next = await bridge.call("tools/call", 5, args);
+      const later = await bridge.call("tools/call", 6, args);
+      const all = JSON.stringify([oldReply, next, later]);
+      assert.equal((all.match(/Сессия MCP сменилась/g) ?? []).length, 1, all);
+      assert.ok(all.includes(`${oldId.slice(-8)} → ${newId.slice(-8)}`), all);
+    } finally {
+      release();
+    }
   });
 });
 
@@ -1483,6 +1530,8 @@ test("a silent mid-call session turnover rebinds before the next write", async (
       assert.match(bridge.stderr, /upstream replaced the session mid-call/);
       const write = await bridge.call("tools/call", 6, { name: "iskron_channel", arguments: SEND });
       assert.equal(write.result?.isError, undefined, JSON.stringify(write));
+      assert.match(JSON.stringify([read, write]), /Сессия MCP сменилась/);
+      assert.equal((JSON.stringify([read, write]).match(/Сессия MCP сменилась/g) ?? []).length, 1);
       assert.match(write.result.content[0].text, /принято стоянием proba/);
       assert.equal(fake.state.counts.unattributed, 0);
     },
@@ -1746,9 +1795,16 @@ test("платформа потеряла привязку при живой с�
 
 test("a lost upstream session is re-established transparently", async (t) => {
   await withFake(t, {}, async ({ fake, dir, spawnBridge }) => {
-    const bridge = spawnBridge();
+    const bridge = spawnBridge({ ISKRON_BRIDGE_LANG: "en" });
     await authorize(bridge, dir);
     assert.ok((await bridge.call("initialize", 2, INIT_PARAMS)).result);
+    const call = () => ({
+      name: "iskron_update",
+      arguments: { realm: "nks-dev", node_id: 1, basis_version: 1 },
+    });
+    const text = (reply) => JSON.stringify(reply.result?.content);
+    const before = await bridge.call("tools/call", 20, call());
+    assert.doesNotMatch(text(before), /MCP session changed/i);
     await fake.control({ kill_session: true });
 
     const answer = await bridge.call("tools/list", 3);
@@ -1761,6 +1817,32 @@ test("a lost upstream session is re-established transparently", async (t) => {
       answer.result.tools.map((t) => t.name),
       ["nks_orient", "iskron_stand"],
     );
+    const first = await bridge.call("tools/call", 4, call());
+    assert.match(text(first), /MCP session changed/i);
+    assert.match(text(first), /read.*before/i);
+    const second = await bridge.call("tools/call", 5, call());
+    assert.doesNotMatch(text(second), /MCP session changed/i);
+  });
+});
+
+test("a refused recovery preserves the previous session for the next successful open", async (t) => {
+  await withFake(t, {}, async ({ fake, dir, spawnBridge }) => {
+    const bridge = spawnBridge();
+    await authorize(bridge, dir);
+    assert.ok((await bridge.call("initialize", 2, INIT_PARAMS)).result);
+    await fake.control({ kill_session: true });
+    fake.state.initRefuse = { status: 400 };
+    const args = {
+      name: "iskron_update",
+      arguments: { realm: "nks-dev", node_id: 1, basis_version: 1 },
+    };
+    const failed = await bridge.call("tools/call", 3, args);
+    assert.match(JSON.stringify(failed), /session recovery failed/);
+    fake.state.initRefuse = null;
+    const recovered = await bridge.call("tools/call", 4, args);
+    assert.match(JSON.stringify(recovered), /Сессия MCP сменилась/);
+    const later = await bridge.call("tools/call", 5, args);
+    assert.doesNotMatch(JSON.stringify(later), /Сессия MCP сменилась/);
   });
 });
 

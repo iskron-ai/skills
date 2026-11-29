@@ -91,6 +91,7 @@ function fakeCtx({
   location = undefined, // ctx.location — the location this instance is loaded for
   faults = {}, // the session API's failures a probe asks for (keepalive)
   initialTools = [],
+  initialMcp = {},
 } = {}) {
   const prompts = [];
   const synthetics = [];
@@ -101,6 +102,22 @@ function fakeCtx({
   const hooks = {};
   const tools = registry(initialTools);
   const commands = registry();
+  const mcpTransforms = [];
+  let mcpEntries = new Map(Object.entries(initialMcp));
+  const replayMcp = () => {
+    mcpEntries = new Map(Object.entries(initialMcp));
+    const editor = {
+      list: () => [...mcpEntries.entries()],
+      get: (name) => mcpEntries.get(name),
+      set: (name, value) => mcpEntries.set(name, value),
+      remove: (name) => mcpEntries.delete(name),
+      update: (name, fn) => {
+        const value = mcpEntries.get(name);
+        if (value) fn(value);
+      },
+    };
+    for (const transform of mcpTransforms) transform(editor);
+  };
   const queue = [];
   let wake = null;
   const stderr = [];
@@ -126,6 +143,14 @@ function fakeCtx({
       },
     },
     command: { transform: commands.transform, reload: commands.reload },
+    mcp: {
+      transform: async (cb) => {
+        mcpTransforms.push(cb);
+        replayMcp();
+        return { dispose: async () => {} };
+      },
+      reload: async () => replayMcp(),
+    },
     session: {
       // A deleted session is a thrown NotFound in OpenCode; an unlisted one is
       // simply a root the probe never described.
@@ -232,6 +257,7 @@ function fakeCtx({
     archives,
     tools: () => tools.get(),
     commands: () => commands.get(),
+    mcp: () => mcpEntries,
     hooks,
     /**
      * A tool call that meets a permission check, the order OpenCode 2.0.24 runs them in:

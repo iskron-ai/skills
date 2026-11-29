@@ -89,6 +89,7 @@ export { LINE_LIMIT, type LineCut, type LineLimitWords } from "./words/linelimit
 export { LISTEN, type ListenWords } from "./words/listen.ts";
 export { LOST, type LostWords } from "./words/lostplaces.ts";
 export { MACHINE_STATUS, type MachineStatusWords } from "./words/machinestatus.ts";
+export { MCP_ENTRY } from "./words/mcpentry.ts";
 export { MIND_SLICE, type MindSliceWords } from "./words/mindslice.ts";
 export { MOMENT, type MomentWords } from "./words/moment.ts";
 export { NAMES, type NameWords } from "./words/names.ts";
@@ -130,6 +131,7 @@ export { RUN_END, type RunEndWords } from "./words/runend.ts";
 export { SATELLITE, type SatelliteWords } from "./words/satellite.ts";
 export { SAT_PROBE, type SatProbeWords } from "./words/satprobe.ts";
 export { type Kin, SEPARATE, type SeparateWords } from "./words/separate.ts";
+export { SESSION_CHANGE } from "./words/sessionchange.ts";
 export { SKILL_CATCHUP } from "./words/skillcatchup.ts";
 export { STALE, type StaleWords } from "./words/stalebatch.ts";
 export { STAND, type StandWords } from "./words/stand.ts";

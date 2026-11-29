@@ -42,7 +42,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { Backlog } from "../bridge/backlog.ts";
@@ -103,6 +103,12 @@ import {
   withdraw,
   withheld,
 } from "./room-frames.mjs";
+
+// Split registrations across files, as in stand.test.mjs, to bound each CI file's runtime.
+const PARTS = 3;
+const PART = Number(process.env.ISKRON_OPENCODE_PART ?? 1) - 1;
+let registered = 0;
+const test = (...args) => (registered++ % PARTS === PART ? nodeTest(...args) : undefined);
 
 const FAKE_BRIDGE = join(dirname(fileURLToPath(import.meta.url)), "fake-bridge.mjs");
 const RESUMED_WORD = /сам вернул место|мост вернул /;
@@ -291,6 +297,7 @@ test("list_changed from the bridge re-reads the tools and reloads them", async (
     assert.match(rec.said(), /сервер сменил тулы/);
   } finally {
     await rec.stop();
+    rmSync(join(SANDBOX, "auth", "opencode-tools.json"), { force: true });
   }
 });
 

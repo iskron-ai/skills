@@ -1428,6 +1428,14 @@ export async function startFakeNks(opts = {}) {
         res.writeHead(202, extra);
         return res.end();
       }
+      if (msg.method === "tools/call" && msg.params?.name === "hold_probe" && st.holdRead) {
+        res.writeHead(200, { "content-type": "text/event-stream", "mcp-session-id": sid });
+        res.write(`data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/probe" })}\n\n`);
+        await st.holdRead;
+        return res.end(
+          `data: ${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: "held read" }] } })}\n\n`,
+        );
+      }
       if (msg.method === "tools/list" && st.listError) {
         return json(
           res,
