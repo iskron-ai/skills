@@ -1513,7 +1513,18 @@ async function notifiedContext(mode) {
       readdirSync(folder).find((f) => f.endsWith(".graph-retirements.json")),
     );
     assert.equal(JSON.parse(readFileSync(ledger, "utf8")).entries.length, 1);
+    /** The turn's admission (before_agent_start): the messages it lays into the context. */
+    const admitted = async () => {
+      const got = [];
+      for (const fn of rec.handlers.get("before_agent_start") ?? []) {
+        const result = await fn({}, rec.ctx);
+        if (result?.message) got.push({ role: "custom", ...result.message });
+      }
+      return got;
+    };
     if (mode === "restart") {
+      const open = () => [...fake.state.ws].filter((s) => fake.state.wsNames.get(s) === "proba");
+      const before = new Set(open());
       await rec.stop();
       await fake.control({ places: [{ karta: "931", name: "proba", listening: false }] });
       rec = await session(env);
@@ -1526,18 +1537,29 @@ async function notifiedContext(mode) {
           () => {},
           rec.ctx,
         );
+      // The frames go to the sockets open at the send: only the new bridge's, once the stopped
+      // one's is gone and the new one is up — else they land on the dying socket and are lost.
+      const fresh = () => {
+        const now = open();
+        return now.length === 1 && !before.has(now[0]);
+      };
+      for (let i = 0; i < 100 && !fresh(); i++) await new Promise((r) => setTimeout(r, 50));
+      assert.ok(fresh(), "one socket of the seat: the new bridge's, the stopped one's gone");
       for (const f of [old, latest, old])
         await fake.control({ ws_send: JSON.stringify({ ...f, id: `restart-${f.id}` }) });
       await new Promise((r) => setTimeout(r, 300));
       assert.ok(!marks().includes("ev:10"));
       assert.ok(!marks().includes("ev:9"));
       assert.equal(JSON.parse(readFileSync(ledger, "utf8")).entries[0].eventKey, "ev:10");
+      // The admission is read once the frames reached the new bridge's pi — not on the clock.
+      for (
+        let i = 0;
+        i < 100 && !/ACTUAL_CONTEXT_LATEST/.test(JSON.stringify(await admitted()));
+        i++
+      )
+        await new Promise((r) => setTimeout(r, 100));
     }
-    const messages = [];
-    for (const fn of rec.handlers.get("before_agent_start") ?? []) {
-      const result = await fn({}, rec.ctx);
-      if (result?.message) messages.push({ role: "custom", ...result.message });
-    }
+    const messages = await admitted();
     assert.ok(!marks().includes("ev:10"), "selection before insertion is not handoff");
     if (mode === "stop") {
       await fake.control({ ws_close: 4001, ws_close_reason: "revoked:person" });
