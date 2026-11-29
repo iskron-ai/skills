@@ -78,6 +78,7 @@ export {
   type CaseLineWords,
   FRAME_TEXT,
   type FrameTextWords,
+  type PersonDelivery,
 } from "./words/frame-text.ts";
 export { HANDOFF, type HandoffWords } from "./words/handoff.ts";
 export { HEARING, type HearingWords } from "./words/hearing.ts";

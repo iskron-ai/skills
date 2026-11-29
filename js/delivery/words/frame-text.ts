@@ -17,6 +17,15 @@ export interface ClockNoticeFacts {
   roleCalled: boolean | null;
   due: string | null;
   escalated: boolean | null;
+  /** A card to a person (#11372): its seat facts are none; delivery — null, none arrived. */
+  person: { delivery: PersonDelivery | null } | null;
+}
+
+/** The server's delivery of a card to a person's fronts; `malformed` — entries not shown. */
+export interface PersonDelivery {
+  fronts: { front: string | null; taken: boolean }[];
+  malformed: number;
+  read: string | null;
 }
 
 export interface OpenCardFacts {
@@ -40,6 +49,30 @@ function openCard(lang: Lang, c: OpenCardFacts): string {
     : `  №${c.room} [${c.entry}], key ${c.key}: asked by ${who}, since ${c.askedAt}`;
 }
 
+/**
+ * A card to a person (#11372): the person, then the server's delivery to its fronts as it came —
+ * no seat facts, nothing inferred; whether it was read the server does not know, and says so.
+ */
+function personCard(lang: Lang, f: ClockNoticeFacts, head: string): string {
+  const ru = lang === "ru";
+  const role = f.karta === null ? "" : ` (${ru ? "роль" : "role"} #${f.karta})`;
+  const who = ru ? `адресат — человек${role}` : `recipient — a person${role}`;
+  const d = f.person?.delivery ?? null;
+  const lastAct = f.lastAct ? [`${ru ? "последний ход" : "last action"}: ${f.lastAct}`] : [];
+  if (!d)
+    return [head, who, ...lastAct, ru ? "доставка: неизвестно" : "delivery: unknown"].join("; ");
+  const fronts = d.fronts.map(
+    (x) =>
+      `${x.front ?? (ru ? "без имени" : "unnamed")}: ${x.taken ? (ru ? "забрал" : "took it") : ru ? "не забрал" : "did not take it"}`,
+  );
+  if (!d.fronts.length && !d.malformed)
+    fronts.push(ru ? "ни одним фронтом не взята" : "taken by no front");
+  if (d.malformed)
+    fronts.push(ru ? `фронтов неверной формы: ${d.malformed}` : `malformed fronts: ${d.malformed}`);
+  const read = !d.read || d.read === "unknown" ? (ru ? "неизвестно" : "unknown") : d.read;
+  return [head, who, ...lastAct, ...fronts, `${ru ? "прочитано" : "read"}: ${read}`].join("; ");
+}
+
 function clockNotice(
   lang: Lang,
   kind: "card_unanswered" | "line_due",
@@ -58,6 +91,7 @@ function clockNotice(
         ? "срок строки"
         : "line due";
   const ref = `${ru ? "дело" : "case"} №${f.room ?? unknown} (id: ${f.roomId ?? unknown}, ${ru ? "граф" : "realm"}: ${f.realm ?? unknown}) [${f.entry ?? unknown}], ${ru ? "ключ" : "key"}: ${f.key ?? unknown}`;
+  if (kind === "card_unanswered" && f.person) return personCard(lang, f, `${head}: ${ref}`);
   const who = `${kind === "card_unanswered" ? (ru ? "адресат" : "recipient") : ru ? "держатель" : "holder"}: ${f.standing ?? unknown} (id: ${f.standingId ?? unknown}, ${ru ? "роль" : "role"}: ${f.karta ?? unknown})`;
   // A card's listening facts are printed only as they arrived (#252): an absent one is no «no».
   const facts =
