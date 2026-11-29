@@ -12,6 +12,17 @@ export const SECTIONS = {
     (/мерж|merge/i.test(h) && /граф|graph/i.test(h)) || /every merge/i.test(h),
   /** Пуш в ствол — слово мержа на пуше в main/master, прежде заголовка мержа (№2720). */
   trunk: (h: string): boolean => /пуш|push/i.test(h) && /main|master|ствол/i.test(h),
-  /** Правила персистентности — отказ memory-guard. */
-  persist: (h: string): boolean => /персистент|persistence/i.test(h),
+  /** Правила персистентности — отказ memory-guard (в nks-mcp — «Where meaning lives», #9913). */
+  persist: (h: string): boolean =>
+    /персистент|persistence|where meaning lives|где живёт смысл/i.test(h),
 } as const;
+
+/**
+ * Подпись раскладки репо — дом ловушек, на который ссылается отказ memory-guard (#9913): пункт
+ * «**Раскладка**» или заголовок; как стоит в файле. Нет — null.
+ */
+export const LAYOUT_LABEL = (text: string): string | null =>
+  /\*\*(Раскладка|Layout)\*\*|^#{1,6}\s+(Раскладка|Layout)\s*$/m
+    .exec(text)
+    ?.slice(1)
+    .find(Boolean) ?? null;

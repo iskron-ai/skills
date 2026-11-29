@@ -255,6 +255,30 @@ test("свой плагин ритуалов OpenCode назван на снят
   assert.ok(!items(prepare(bare, ADDR).out.left).includes("opencode.rituals"), "гейт остаётся");
 });
 
+// #9913: отказ guard отсылал к разделам шаблона («Правила персистентности», «Layout»), которых
+// в AGENTS.md репо нет — там «Where meaning lives» и «Раскладка». Адреса отказа — из файла репо;
+// раздела нет — отказ его не называет.
+test("отказ guard называет разделы AGENTS.md репо, не шаблона; нет раздела — не называет", () => {
+  const message = (dir) =>
+    /echo '([^']*)' >&2/.exec(commands(settings(dir), "PreToolUse")[0])?.[1] ?? "";
+  const own = repo();
+  writeFileSync(
+    join(own, "AGENTS.md"),
+    "# widget\n\n## Where meaning lives\n- **Раскладка**: README папок.\n",
+  );
+  prepare(own, ADDR);
+  const msg = message(own);
+  assert.match(msg, /«Where meaning lives»/, msg);
+  assert.match(msg, /«Раскладк/, msg);
+  assert.doesNotMatch(msg, /Правила персистентности|Persistence rules|«Layout»/, msg);
+  const bare = repo();
+  writeFileSync(join(bare, "AGENTS.md"), "# widget\n\nНичего о памяти.\n");
+  prepare(bare, ADDR);
+  const none = message(bare);
+  assert.doesNotMatch(none, /Правила персистентности|«Раскладк|«Layout»/, none);
+  assert.match(none, /граф r7/, none);
+});
+
 // Guard прежней поставки — те же адреса, старые слова: признак устаревания — нынешний текст,
 // а не форма старого; переписывается на месте, не остаётся «kept» и не дублируется.
 test("guard старыми словами при тех же адресах — устаревший: переписан на месте", () => {
