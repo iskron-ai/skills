@@ -3,8 +3,8 @@ import { join } from "node:path";
 
 import { envName, MCP_ENTRY } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
-import { mcpEntryKind } from "../shared/mcp-entry.ts";
-import { authDir } from "./bridge-io.ts";
+import { isDeliveryBridge, mcpEntryKind } from "../shared/mcp-entry.ts";
+import { authDir, findBridge } from "./bridge-io.ts";
 import type { Context } from "./plugin.ts";
 import { putNote, wireNotes } from "./replynotes.ts";
 import type { Say } from "./tools.ts";
@@ -27,7 +27,12 @@ export async function guardMcpEntries(ctx: Context, say: Say): Promise<void> {
   await ctx.mcp.transform((editor) => {
     const added: string[] = [];
     for (const [name, entry] of editor.list()) {
-      if (entry.disabled || !mcpEntryKind(entry, server())) continue;
+      if (entry.disabled) continue;
+      const own =
+        entry.type === "local"
+          ? isDeliveryBridge(entry, findBridge().path, ctx.location?.directory ?? process.cwd())
+          : mcpEntryKind(entry, server()) === "http";
+      if (!own) continue;
       editor.remove(name);
       if (!found.has(name)) added.push(name);
       found.add(name);

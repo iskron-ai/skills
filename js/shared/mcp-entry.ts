@@ -1,5 +1,16 @@
-// The same recognition is used by the OpenCode runtime and the configuration doctor.
-import { BRIDGE_NAME, LANGS, PRODUCT, SERVER_URLS } from "../delivery/index.ts";
+// Doctor reports possible matches; the runtime removes only a proven delivery path.
+import { homedir } from "node:os";
+import { basename, join, resolve } from "node:path";
+
+import {
+  BRIDGE_FILE,
+  BRIDGE_NAME,
+  BRIDGE_SKILL,
+  HOME_BRIDGE_FILE,
+  LANGS,
+  PRODUCT,
+  SERVER_URLS,
+} from "../delivery/index.ts";
 import { escapeRe } from "./regex.ts";
 
 const bridgePart = new RegExp(
@@ -7,18 +18,34 @@ const bridgePart = new RegExp(
 );
 const normalize = (url: string): string => url.replace(/\/+$/, "");
 
-export function bridgeCommand(v: unknown): string {
+function commandParts(v: unknown): string[] {
   const e = (v ?? {}) as { command?: string | string[]; args?: string[] };
-  const parts = [
+  return [
     ...(Array.isArray(e.command) ? e.command : e.command ? [e.command] : []),
     ...(Array.isArray(e.args) ? e.args : []),
   ].map(String);
-  return parts.find((p) => bridgePart.test(p)) ?? "";
+}
+
+export function looksLikeBridge(v: unknown): string {
+  return commandParts(v).find((p) => bridgePart.test(p)) ?? "";
+}
+
+export function isDeliveryBridge(v: unknown, loaded: string | null, cwd: string): boolean {
+  const suffix = `/skills/${BRIDGE_SKILL}/scripts/${BRIDGE_FILE}`;
+  return commandParts(v).some((part) => {
+    const expanded = part.startsWith("~/") ? join(homedir(), part.slice(2)) : part;
+    const path = resolve(cwd, expanded);
+    return (
+      (loaded !== null && path === resolve(loaded)) ||
+      basename(path) === HOME_BRIDGE_FILE ||
+      path.replaceAll("\\", "/").endsWith(suffix)
+    );
+  });
 }
 
 export function mcpEntryKind(v: unknown, server?: string | null): "bridge" | "http" | null {
   const e = (v ?? {}) as { type?: string; url?: unknown };
-  if (e.type !== "remote" && bridgeCommand(v)) return "bridge";
+  if (e.type !== "remote" && looksLikeBridge(v)) return "bridge";
   if (e.type === "local" || typeof e.url !== "string") return null;
   const urls = server ? [server] : LANGS.map((l) => SERVER_URLS[l]);
   return urls.some((url) => normalize(url) === normalize(e.url as string)) ? "http" : null;

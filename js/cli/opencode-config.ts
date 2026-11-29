@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { HARNESS, type HarnessWords } from "../delivery/index.ts";
 import { parseJsonc } from "../shared/jsonc.ts";
 import { words } from "../shared/lang.ts";
-import { bridgeCommand, mcpEntryKind } from "../shared/mcp-entry.ts";
+import { looksLikeBridge, mcpEntryKind } from "../shared/mcp-entry.ts";
 
 const hw = (): HarnessWords => words(HARNESS);
 
@@ -72,7 +72,9 @@ export function openCodeMcpEntries(out: (s: string) => void): void {
           continue;
         }
         out(
-          kind === "bridge" ? hw().ocBridge(name, file, bridgeCommand(v)) : hw().ocHttp(name, file),
+          kind === "bridge"
+            ? hw().ocBridge(name, file, looksLikeBridge(v))
+            : hw().ocHttp(name, file),
         );
       }
     } catch {
