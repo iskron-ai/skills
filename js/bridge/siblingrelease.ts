@@ -7,8 +7,10 @@
 // The note names the exact seat life released — its platform standing id: a re-take of the same
 // name is a new seat with a new id the note never matches. It quiets only the end the server
 // signs as a revoke by a session of the seat's own account (revoked:self); the owner's
-// revoked:person, revoked:silent, any other or none — a stop, note or not. A note is spent on its
-// first match and lives a short while; the daemon's sessions share it (process-wide).
+// revoked:person, revoked:silent, any other or none — a stop, note or not. The note lives only
+// while the own revoke is in flight (the 4001 may beat its answer) or accepted: a refusal, a
+// transport error or an unknown outcome drops it at once — the seat lives on. Accepted, it is
+// spent on its first match or after a short while; the daemon's sessions share it (process-wide).
 import { log } from "./streams.ts";
 
 const WINDOW_MS = 30_000;
@@ -22,6 +24,11 @@ export function noteOwnRelease(id: string | null): void {
   const now = Date.now();
   for (const [k, at] of notes) if (now - at > WINDOW_MS) notes.delete(k);
   notes.set(id, now);
+}
+
+/** The own revoke of seat life `id` was not accepted (refused, failed, unknown): the seat lives — no note. */
+export function dropOwnRelease(id: string | null): void {
+  if (id) notes.delete(id);
 }
 
 /** The end (`what`, `reason`) of seat life `id` is the session's own release by another of its bridges. */

@@ -265,3 +265,25 @@ test(
     assert.match(next.told, STOPPED, "the next turn is told it is stopped");
   },
 );
+
+// Sol round 3 on #933: the note outlived a REFUSED revoke — the prior seat lives on, and a later
+// revoked:self of it (self is the account, #7492: another session of it) was quieted. The note
+// lives only while the own revoke is in flight or accepted; a refusal drops it.
+test(
+  `after a self-update the replacing stand's revoke is refused: the prior seat lives, a later revoked:self of it stops (${label(HOWS[5])})`,
+  T,
+  async (t) => {
+    const u = await updated(t, HOWS[5]);
+    if (!u) return; // the past release is not in this clone
+    const { x, name } = u;
+    x.s.fake.state.revokeRefuseNext = [{ text: "Отказано.", status: 409, rule: "busy" }];
+    await call(x, x.ocA, STAND);
+    await new Promise((r) => setTimeout(r, 500));
+    assert.ok(x.s.fake.state.places.has(`931:${name}`), "the prior seat lives on the board");
+    const from = x.ocA.said().length;
+    await x.s.fake.control({ ws_close_name: { name, code: 4001, reason: "revoked:self" } });
+    const next = await stoppedAfter(x, from);
+    assert.match(next.told, STOPPED, "the next turn is told it is stopped");
+    assert.doesNotMatch(x.ocA.said().slice(from), /released by another bridge/);
+  },
+);
