@@ -10,7 +10,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startFakeNks } from "../js/tests/fake-nks.mjs";
 import { PAT } from "../js/tests/ownseat-kit.mjs";
-import { sse } from "./rootseat-realign-run.mjs";
+import { sse } from "./sse-reply.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const opt = (name, fallback) => { const a = process.argv.slice(2).find((x) => x.startsWith(`--${name}=`)); return a ? resolve(a.slice(name.length + 3)) : fallback; };

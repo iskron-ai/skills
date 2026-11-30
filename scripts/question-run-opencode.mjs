@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 import { BUILT_BRIDGE, BUILT_PLUGIN } from "../js/tests/built.mjs";
 import { startFakeNks } from "../js/tests/fake-nks.mjs";
 import { PAT } from "../js/tests/ownseat-kit.mjs";
-import { sse } from "./rootseat-realign-run.mjs";
+import { sse } from "./sse-reply.mjs";
 
 if (process.argv.some((a) => a.startsWith("--project="))) {
   await import("./question-run-project.mjs");
