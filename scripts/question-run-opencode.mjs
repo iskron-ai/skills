@@ -13,12 +13,16 @@ import { startFakeNks } from "../js/tests/fake-nks.mjs";
 import { PAT } from "../js/tests/ownseat-kit.mjs";
 import { sse } from "./rootseat-realign-run.mjs";
 
+if (process.argv.some((a) => a.startsWith("--project="))) {
+  await import("./question-run-project.mjs");
+  process.exit(process.exitCode ?? 0);
+}
 const exec = promisify(execFile);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const args = process.argv.slice(2), outArg = args.shift();
 const scopeIndex = args.indexOf("--scope"), scope = scopeIndex < 0 ? "own" : args[scopeIndex + 1];
 if (!outArg || outArg.startsWith("--") || !["own", "none", "foreign"].includes(scope)) {
-  console.error("usage: question-run-opencode.mjs <fresh-out-dir> [--scope own|none|foreign] [--negative] [--keep]");
+  console.error("usage: question-run-opencode.mjs <fresh-out-dir> [--scope own|none|foreign] [--negative] [--keep]\n   or: question-run-opencode.mjs --project=<git dir> --out=<fresh dir> [--plugin=…] [--bridge=…] [--frozen=…] [--keep]");
   process.exit(2);
 }
 const out = resolve(outArg), negative = args.includes("--negative"), keep = args.includes("--keep");
