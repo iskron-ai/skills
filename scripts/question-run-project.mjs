@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startFakeNks } from "../js/tests/fake-nks.mjs";
 import { PAT } from "../js/tests/ownseat-kit.mjs";
@@ -98,10 +98,9 @@ try {
     const list = JSON.parse(readFileSync(frozen, "utf8")), bad = [];
     const used = { [pluginSrc]: pluginSha, [bridgeSrc]: bridgeSha };
     const rows = list.map((e) => {
-      const copy = sha(readFileSync(join(dirname(frozen), e.file)));
-      const inProject = !relative(project, e.source).startsWith("..") && !isAbsolute(relative(project, e.source));
-      const live = used[e.source] ?? (inProject && existsSync(e.source) ? sha(readFileSync(e.source)) : null);
-      if (copy !== e.sha256 || (live !== null && live !== e.sha256)) bad.push(e.source);
+      const copyPath = join(dirname(frozen), e.file), copy = existsSync(copyPath) ? sha(readFileSync(copyPath)) : null;
+      const live = used[e.source] ?? (existsSync(e.source) ? sha(readFileSync(e.source)) : null);
+      if (copy !== e.sha256 || live !== e.sha256) bad.push(`${e.source}${live === null ? " (missing)" : copy === null ? " (frozen copy missing)" : ""}`);
       return { source: e.source, frozenSha256: e.sha256, frozenCopySha256: copy, usedSha256: live };
     });
     for (const src of [pluginSrc, bridgeSrc]) if (!list.some((e) => e.source === src)) bad.push(`${src} (not frozen)`);
