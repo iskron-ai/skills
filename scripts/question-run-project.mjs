@@ -3,7 +3,7 @@
 // Writes nothing into the project; scripted provider and loopback NKS, no model, no graph.
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -51,7 +51,30 @@ const end = (ok, detail) => {
   steps.push(s); console.log(`${s.verdict} ${s.step}: ${detail}`);
   if (!ok) throw new Stop(`${s.step}: ${detail}`);
 };
-const gitState = async () => ({ head: (await native(["git", "-C", project, "rev-parse", "HEAD"])).stdout.trim(), status: (await native(["git", "-C", project, "status", "--porcelain", "--ignored"])).stdout });
+/** Bytes of a path git names: a file's sha256, a link's target, null when absent. Content is hashed, never inspected. */
+const fingerprint = (path) => {
+  try { const st = lstatSync(path); return st.isSymbolicLink() ? `link:${readlinkSync(path)}` : st.isFile() ? sha(readFileSync(path)) : st.isDirectory() ? "dir" : `other:${st.mode}`; } catch { return null; }
+};
+/** HEAD, status text and the sha256 of every file under each path `status --porcelain --ignored -z` names. */
+const gitState = async () => {
+  const head = (await native(["git", "-C", project, "rev-parse", "HEAD"])).stdout.trim();
+  const status = (await native(["git", "-C", project, "status", "--porcelain", "--ignored"])).stdout;
+  const top = (await native(["git", "-C", project, "rev-parse", "--show-toplevel"])).stdout.trim() || project;
+  const tokens = (await native(["git", "-C", project, "status", "--porcelain", "--ignored", "-z"])).stdout.split("\0"), named = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (!tokens[i]) continue;
+    named.push(tokens[i].slice(3));
+    if (/[RC]/.test(tokens[i].slice(0, 2))) named.push(tokens[++i]);
+  }
+  const files = {};
+  for (const rel of named) {
+    const abs = join(top, rel);
+    if (rel.endsWith("/") && fingerprint(abs) === "dir") {
+      for (const e of readdirSync(abs, { recursive: true, withFileTypes: true })) if (!e.isDirectory()) { const p = join(e.parentPath, e.name); files[relative(top, p)] = fingerprint(p); }
+    } else files[rel] = fingerprint(abs);
+  }
+  return { head, status, files };
+};
 const redact = (env) => Object.fromEntries(Object.entries(env).map(([k, v]) => [k, /TOKEN|PASSWORD|API_KEY/.test(k) ? "<redacted>" : v]));
 let fake, llm, serve, events, stream, env, opencode, before, after, carrier = {}, stopped = null;
 try {
@@ -88,7 +111,7 @@ try {
 
   begin("project-before", "the actual directory, recorded before the run");
   before = await gitState(); carrier.gitBefore = before;
-  end(/^[0-9a-f]{40}$/.test(before.head), `HEAD ${before.head}, ${before.status.split("\n").filter(Boolean).length} status lines`);
+  end(/^[0-9a-f]{40}$/.test(before.head), `HEAD ${before.head}, ${before.status.split("\n").filter(Boolean).length} status lines, ${Object.keys(before.files).length} named files hashed`);
 
   fake = await startFakeNks({ pat: PAT });
   await fake.control({ richTools: true, structured: true });
@@ -187,9 +210,11 @@ try {
   if (fake) { carrier.fakeNks = { url: fake.mcpUrl, placeActions: fake.state.placeArgs.map((p) => p.action) }; await fake.stop(); }
   if (llm) { llm.closeAllConnections(); await new Promise((r) => llm.close(r)); }
   const a = clock(); after = await gitState(); carrier.gitAfter = after;
-  const same = !!before && before.head === after.head && before.status === after.status;
+  const changed = before ? [...new Set([...Object.keys(before.files), ...Object.keys(after.files)])].filter((p) => before.files[p] !== after.files[p]) : [];
+  const same = !!before && before.head === after.head && before.status === after.status && changed.length === 0;
   const untouched = !before ? "NOT-RECORDED" : same ? "PASS" : "FAIL";
-  const b = clock(); steps.push({ step: "project-untouched", criterion: "nothing written into the project: git HEAD and status --ignored before = after", verdict: untouched, detail: !before ? "stopped before the project was recorded" : same ? `HEAD ${after.head}, status identical` : "HEAD or status differ", wall_ns: [a.wall, b.wall], monotonic_ns: [a.mono, b.mono] });
+  const why = !before ? "stopped before the project was recorded" : same ? `HEAD ${after.head}, status and ${Object.keys(after.files).length} named files identical` : [before.head !== after.head && "HEAD differs", before.status !== after.status && "status differs", changed.length && `bytes differ: ${changed.slice(0, 20).join(", ")}`].filter(Boolean).join("; ");
+  const b = clock(); steps.push({ step: "project-untouched", criterion: "nothing written into the project: HEAD, status --ignored and the sha256 of every file it names before = after", verdict: untouched, detail: why, wall_ns: [a.wall, b.wall], monotonic_ns: [a.mono, b.mono] });
   console.log(`${untouched} project-untouched`);
   carrier.steps = steps; carrier.receipts = receipts; carrier.stopped = stopped;
   save("carrier.json", carrier);
