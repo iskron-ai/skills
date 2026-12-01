@@ -59,8 +59,12 @@ const caseCall = (bridge, id, args) =>
     arguments: { realm: "nks-dev", room: "7", ...args },
   });
 
+/** A history reply in its own form: entry headers `[N] <timestamp> ·`, indented. */
+const historyReply = (lines) => ({ content: [{ type: "text", text: lines.join("\n") }] });
+const entry = (n, body) => `  [${n}] 2026-11-30T21:10:44Z · ${body}`;
+
 test("entries a history read returned are not replayed to a re-armed watchdog-exit", async (t) => {
-  const history = { content: [{ type: "text", text: "[7] a\n[8] b\n[10] c\n[13] d" }] };
+  const history = historyReply([entry(7, "a"), entry(8, "b"), entry(10, "c"), entry(13, "d")]);
   const { fake, dir, key, bridge } = await seat(t, { callResults: { iskron_case: history } });
   await sendRoom(fake, { ...said("interrupt", 10), addressee: ME, body: "ПРОЧИТАННОЕ-10" });
   await sleep(500); // into the ring: no watchdog is attached
@@ -69,6 +73,20 @@ test("entries a history read returned are not replayed to a re-armed watchdog-ex
   const wd = watch(t, dir, key);
   await waitFor(() => /слушаю стояние/.test(wd.out + wd.err), "the watchdog to attach");
   await quietThenGenuine(fake, wd, ["ПРОЧИТАННОЕ-10"]);
+});
+
+test("an entry a history reply only mentions in a body stays undelivered and wakes watchdog-exit", async (t) => {
+  const history = historyReply([entry(7, "see [10] for it"), "    quoted: [10] the word"]);
+  const { fake, dir, key, bridge } = await seat(t, { callResults: { iskron_case: history } });
+  await sendRoom(fake, { ...said("interrupt", 10), addressee: ME, body: "НЕПРОЧИТАННОЕ-10" });
+  await sleep(500); // into the ring: no watchdog is attached
+  const r = await caseCall(bridge, 52, { action: "history", since: "6" });
+  assert.ok(!r.result?.isError, JSON.stringify(r));
+  const wd = runClient("watchdog-exit", dir, key, 8000);
+  t.after(() => wd.proc.kill("SIGKILL"));
+  const { exit } = await wd.done;
+  assert.equal(exit, 0, `no wake on the unread entry 10:\n${wd.out}\n--- log:\n${wd.err}`);
+  assert.match(wd.out, /НЕПРОЧИТАННОЕ-10/);
 });
 
 test("the seat's own join and own word never wake watchdog-exit", async (t) => {

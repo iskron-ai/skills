@@ -29,12 +29,18 @@ export function inCase(frame: Frame | null | undefined, realm: unknown, room: st
 const entryOf = (frame: Frame): number =>
   Number(str((frame as Record<string, unknown>).entry_id) || str(obj(frame.line).entry_id));
 
-/** Entry numbers a history reply names: structured items, else `[N]` in its text. */
+/**
+ * An entry header of the history reply's text: indentation, `[N] <timestamp> ·`. A `[N]` in a
+ * body is a reference, not a returned entry: marking it would hide an unread record.
+ */
+const ENTRY_HEAD = /^[ \t]*\[(\d+)\][ \t]+[^\s·]+[ \t]+·/gm;
+
+/** Entry numbers a history reply returned: structured items when present, else entry headers. */
 function returned(reply: JsonRpcMessage): Set<number> {
   const items = obj(structuredOf(reply)).items;
   const nums = Array.isArray(items)
     ? items.map((i) => Number(str(obj(i).n) || str(obj(i).entry_id) || str(obj(i).id)))
-    : [...replyText(reply).matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
+    : [...replyText(reply).matchAll(ENTRY_HEAD)].map((m) => Number(m[1]));
   return new Set(nums.filter((n) => Number.isSafeInteger(n) && n > 0));
 }
 
