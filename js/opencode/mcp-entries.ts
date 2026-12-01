@@ -17,9 +17,13 @@ function server(): string | null {
   }
 }
 
-/** Suppress the parallel MCP transport in this location. */
+/**
+ * Suppress the parallel MCP transport in this location — only once the plugin has its own
+ * bridge (graph @nks/nks-dev, node #11646): without it that entry is the session's one path.
+ */
 export async function guardMcpEntries(ctx: Context, say: Say): Promise<void> {
-  if (!ctx.mcp?.transform) return;
+  const bridge = findBridge().path;
+  if (!ctx.mcp?.transform || !bridge) return;
   const found = new Set<string>();
   const delivered = new Map<string, Set<string>>();
   await ctx.mcp.transform((editor) => {
@@ -29,7 +33,7 @@ export async function guardMcpEntries(ctx: Context, say: Say): Promise<void> {
       if (entry.disabled) continue;
       const own =
         entry.type === "local"
-          ? isDeliveryBridge(entry, findBridge().path, ctx.location?.directory ?? process.cwd())
+          ? isDeliveryBridge(entry, bridge, ctx.location?.directory ?? process.cwd())
           : selected !== null && mcpEntryKind(entry, selected) === "http";
       if (!own) continue;
       editor.remove(name);

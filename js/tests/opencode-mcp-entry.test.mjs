@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { plugin, SANDBOX } from "./opencode-kit.mjs";
+
+const BRIDGE = fileURLToPath(new URL("./fake-bridge.mjs", import.meta.url));
 
 after(() => rmSync(SANDBOX, { recursive: true, force: true }));
 
@@ -69,9 +71,37 @@ test("duplicate MCP entries are removed and named once in the root's next reply"
   }
 });
 
+// #11646: no bridge of the plugin's own — the entry that reaches the graph is the session's one path.
+test("without the plugin's bridge the delivery entries stay and no removal is said", async () => {
+  const rec = await plugin(
+    {
+      ISKRON_ROOT_SEAT: "0",
+      ISKRON_BRIDGE_LANG: "en",
+      ISKRON_BRIDGE_PATH: join(SANDBOX, "no-such-bridge.mjs"),
+    },
+    {
+      initialMcp: {
+        local: { type: "local", command: ["node", "~/.iskron-bridge/iskron-bridge.mjs"] },
+        remote: { type: "remote", url: "https://mcp.iskron.ru/" },
+      },
+    },
+  );
+  try {
+    assert.deepEqual([...rec.mcp().keys()], ["local", "remote"], "the working entries stay");
+    assert.match(rec.said(), /the bridge was not found/);
+    assert.doesNotMatch(rec.said(), /switched off|remove them/, rec.said());
+  } finally {
+    await rec.stop();
+  }
+});
+
 test("remote entries match only the bridge's explicitly selected server", async () => {
   const rec = await plugin(
-    { ISKRON_ROOT_SEAT: "0", ISKRON_BRIDGE_URL: "https://mcp.iskron.ai/" },
+    {
+      ISKRON_ROOT_SEAT: "0",
+      ISKRON_BRIDGE_URL: "https://mcp.iskron.ai/",
+      ISKRON_BRIDGE_PATH: BRIDGE,
+    },
     {
       initialMcp: {
         ru: { type: "remote", url: "https://mcp.iskron.ru/" },
@@ -126,7 +156,7 @@ test("relative bridge arguments are resolved only against the entry cwd", async 
 
 test("without matching entries completed tools do not read the session", async () => {
   const rec = await plugin(
-    { ISKRON_ROOT_SEAT: "0" },
+    { ISKRON_ROOT_SEAT: "0", ISKRON_BRIDGE_PATH: BRIDGE },
     { initialMcp: { other: { type: "local", command: ["node", "/other/server.mjs"] } } },
   );
   try {
