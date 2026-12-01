@@ -2551,6 +2551,17 @@ export async function startFakeNks(opts = {}) {
               },
           extra,
         );
+      // As the surface (fixtures/surface.json, #6876): answer names the ask by in_reply_to, required.
+      if (
+        msg.method === "tools/call" &&
+        msg.params?.name === "iskron_case" &&
+        msg.params.arguments?.action === "answer" &&
+        !msg.params.arguments?.in_reply_to
+      ) {
+        const text = "answer: in_reply_to is required — the [N] of the ask";
+        const result = { isError: true, content: [{ type: "text", text }] };
+        return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
+      }
       if (msg.method === "tools/call" && /^iskron_(add_|update)/.test(msg.params?.name ?? "")) {
         const realm = msg.params.arguments?.realm;
         const bound = authorOf(sid, realm); // место канала в графе записи (#5838)

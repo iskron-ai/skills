@@ -1,5 +1,7 @@
 // #11647 (граф @nks/nks-dev): ответ на карточку глушит повторы только её самой, не всех карточек
-// её ключа — уточнение, заданное тем же ключом, — другая карточка, и её повтор доходит.
+// её ключа — уточнение, заданное тем же ключом, — другая карточка, и её повтор доходит. Ответ
+// называет вопрос по in_reply_to — поверхность его требует (#6876); ответ без него фейк, как
+// сервер, отвергает, и он не глушит ничего.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -8,41 +10,33 @@ import { ask } from "./room-frames.mjs";
 
 const REALM = "nks-dev";
 const KEY = "вопрос по ключу";
-const ok = (r, what) => assert.ok(r.result && !r.result.isError, `${what}: ${textOf(r)}`);
 
-for (const by of ["key", "in_reply_to"])
-  test(`an answer to [12] (by ${by}) mutes [12]'s repeats, not those of [13] on the same key`, async () => {
+for (const how of [{ in_reply_to: "[12]" }, {}])
+  test(`an answer ${how.in_reply_to ? "to [12]" : "without in_reply_to"} leaves [13]'s repeat on the same key`, async () => {
     await withMux(async ({ fake, mux, session }) => {
       const a = await session();
-      const name = `cardkey-${by.replaceAll("_", "-")}`;
-      ok(await a.stand({ realm: REALM, karta: 931, name }), "stands");
+      const name = `cardkey-${how.in_reply_to ? "named" : "bare"}`;
+      const stood = await a.stand({ realm: REALM, karta: 931, name });
+      assert.ok(stood.result && !stood.result.isError, textOf(stood));
       const channel_id = channelOf(fake, name);
       await muxCarrying(fake, mux, [channel_id]);
-      const card = (n) => ({ ...ask(n, undefined, {}, KEY), channel_id, id: `card-${by}-${n}` });
-      const twelve = card(12);
-      const thirteen = card(13);
-      mux.push(twelve);
-      await waitFor("[12]", () => a.heard(twelve.id));
-      // By key alone the answer is to the card last seen on it — [13] comes after the answer.
-      if (by === "in_reply_to") {
-        mux.push(thirteen);
-        await waitFor("[13]", () => a.heard(thirteen.id));
+      const card = (n) => ({ ...ask(n, undefined, {}, KEY), channel_id, id: `${name}-${n}` });
+      const [twelve, thirteen] = [card(12), card(13)];
+      for (const c of [twelve, thirteen]) {
+        mux.push(c);
+        await waitFor(c.id, () => a.heard(c.id));
       }
-      const how = by === "key" ? {} : { in_reply_to: "[12]" };
       const answered = await a.rpc("tools/call", {
         name: "iskron_case",
         arguments: { action: "answer", room: "№7", key: KEY, text: "да", realm: REALM, ...how },
       });
-      ok(answered, "the answer");
-      if (by === "key") {
-        mux.push(thirteen);
-        await waitFor("[13]", () => a.heard(thirteen.id));
-      }
+      assert.equal(!!answered.result?.isError, !how.in_reply_to, textOf(answered));
       mux.push({ ...twelve, id: `${twelve.id}-repeat`, repeat: true, repeat_n: 1 });
       mux.push({ ...thirteen, id: `${thirteen.id}-repeat`, repeat: true, repeat_n: 1 });
       const inTurn = (id) => a.frames.some((f) => f.t === "rpc" && JSON.stringify(f).includes(id));
       await waitFor("[13]'s repeat in the turn", () => inTurn(`${thirteen.id}-repeat`), 5000);
       await sleep(300);
-      assert.ok(!inTurn(`${twelve.id}-repeat`), "the answered card's repeat entered the turn");
+      // Only an answer the server took mutes its own card.
+      assert.equal(inTurn(`${twelve.id}-repeat`), !how.in_reply_to, "[12]'s repeat");
     });
   });
