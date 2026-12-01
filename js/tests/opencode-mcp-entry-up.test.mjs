@@ -2,8 +2,8 @@
 // ответил списком тулов; моста нет, он не встал или не ответил — запись остаётся единственным путём
 // к графу, и слово называет беду моста, а не велит убрать запись.
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -66,10 +66,19 @@ for (const [label, tools] of [
     }
   });
 
-test("a bridge that answered with its tool list: the delivery entries go", async () => {
-  const rec = await raise({ ISKRON_BRIDGE_PATH: BRIDGE });
+// The list comes after setup, the entries are connected by then: only OpenCode's reload of the
+// MCP entries takes the second transport down — a transform alone leaves it connected.
+test("a bridge that answered with graph tools: the connected entries go on the reload", async () => {
+  const cache = join(process.env.ISKRON_BRIDGE_AUTH_DIR, "opencode-tools.json");
+  mkdirSync(dirname(cache), { recursive: true });
+  writeFileSync(cache, JSON.stringify([{ name: "iskron_look", inputSchema: { type: "object" } }]));
+  const rec = await raise({ ISKRON_BRIDGE_PATH: BRIDGE, FB_LIST_DELAY_MS: "400" });
   try {
-    await until(() => rec.mcp().size === 0, "the entries removed");
+    assert.deepEqual([...rec.mcp().keys()], ["local", "remote"], "connected before the list");
+    await until(() => /the bridge is up/.test(rec.said()), "the bridge's list");
+    await delay(300);
+    assert.deepEqual([...rec.mcp().keys()], [], "the connected entries are gone");
+    assert.ok(rec.mcpReloads() >= 1, "by OpenCode's reload");
     assert.match(rec.said(), /the bridge is up/);
     assert.match(rec.said(), REMOVAL);
   } finally {
