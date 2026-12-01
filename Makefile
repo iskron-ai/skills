@@ -56,8 +56,12 @@ typecheck:
 test: build-js
 	@node scripts/run-tests.mjs --test-timeout=300000 js/tests/*.test.mjs
 
+# Coverage only of this tree: the probes lay copies of the bundles into temp homes, and the
+# runner reports each copy as a file of its own — line tables of ~60 copies of a 27k-line
+# bundle took its heap to the 4 GB limit.
+COVERAGE_IN := $(foreach d,js dist scripts skills,--test-coverage-include='$(d)/**')
 test-coverage: build-js
-	@node scripts/run-tests.mjs --test-timeout=300000 --experimental-test-coverage js/tests/*.test.mjs
+	@node scripts/run-tests.mjs --test-timeout=300000 --experimental-test-coverage $(COVERAGE_IN) js/tests/*.test.mjs
 
 # One suite at a time, for the red-probe discipline (see AGENTS.md).
 test-watchdog: build-js
