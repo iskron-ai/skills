@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.17.1](https://github.com/iskron-ai/skills/compare/v8.17.0...v8.17.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **opencode,bridge:** keep the delivery MCP entry while the plugin has no bridge; mute a card's repeat only for the card answered ([#952](https://github.com/iskron-ai/skills/issues/952)) ([fe6fa9a](https://github.com/iskron-ai/skills/commit/fe6fa9a3262b6dde19316f722d30fb944c97101a))
+
 ## [8.17.0](https://github.com/iskron-ai/skills/compare/v8.16.10...v8.17.0) (2026-12-01)
 
 
