@@ -22,36 +22,20 @@ function server(): string | null {
  * Suppress the parallel MCP transport in this location — only once the plugin's own bridge has
  * answered with the graph's tools (`up`, graph @nks/nks-dev, node #11646): a bridge missing,
  * failing to start or to answer, or a list without graph tools, leaves that entry as the
- * session's one path to the graph. Judged again on every fresh catalogue (list_changed): the
- * first with graph tools removes the entries; removal is one-way — the entries reach the same
- * server, so a catalogue that lost its graph tools is said, not met by a second transport.
+ * session's one path to the graph.
  */
-export async function guardMcpEntries(
-  ctx: Context,
-  say: Say,
-  watch: (cb: (kind: Listed) => void) => void,
-): Promise<void> {
+export async function guardMcpEntries(ctx: Context, say: Say, up: Promise<Listed>): Promise<void> {
   if (!ctx.mcp?.transform) return;
   const found = new Set<string>();
   const delivered = new Map<string, Set<string>>();
-  let removed = false;
-  let told: Listed | null = null; // the word is said once per change of the catalogue
-  const judge = async (kind: Listed): Promise<void> => {
+  const arm = async (): Promise<void> => {
     const bridge = findBridge().path;
-    if (!bridge || kind === "none") return;
-    if (kind === "graph" && !removed) {
-      removed = true;
-      await suppress(bridge);
-      await ctx.mcp.reload(); // the entries already connected go only on the reload
-    } else if (kind === "toolless" && told !== kind) {
-      say(removed ? words(MCP_ENTRY).lost() : words(MCP_ENTRY).kept(), "warning");
-    }
-    told = kind;
+    const listed = bridge ? await up : "none";
+    if (listed === "toolless") say(words(MCP_ENTRY).kept(), "warning");
+    if (!bridge || listed !== "graph") return;
+    await suppress(bridge);
+    await ctx.mcp.reload(); // the entries already connected go only on the reload
   };
-  let queue = Promise.resolve();
-  watch((kind) => {
-    queue = queue.then(() => judge(kind)).catch((e: Error) => say(e.message, "error"));
-  });
   const suppress = (bridge: string) =>
     ctx.mcp.transform((editor) => {
       const added: string[] = [];
@@ -69,6 +53,7 @@ export async function guardMcpEntries(
       }
       if (added.length) say(words(MCP_ENTRY).removed(added.join(", ")), "warning");
     });
+  void arm().catch((e: Error) => say(e.message, "error"));
   await ctx.tool.hook("execute.after", async (event) => {
     if (event.status !== "completed" || !found.size) return;
     const session = String(event.sessionID);

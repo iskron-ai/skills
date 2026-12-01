@@ -139,11 +139,10 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
       pulse.seated(s);
   };
   // The parallel MCP entries go only once this plugin's bridge answered (#11646).
-  const watchers: ((kind: Listed) => void)[] = [];
+  let listed = (_up: Promise<Listed>): void => {};
+  const up = new Promise<Listed>((r) => (listed = (p) => void p.then(r, () => r("none"))));
   try {
-    await guardMcpEntries(ctx, say, (cb) => watchers.push(cb)).catch((e: Error) =>
-      say(e.message, "error"),
-    );
+    await guardMcpEntries(ctx, say, up).catch((e: Error) => say(e.message, "error"));
     half = await setupTools(
       ctx,
       say,
@@ -164,7 +163,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   } catch (e) {
     say(words(PLUGIN).notRaised((e as Error).message), "error");
   }
-  for (const w of watchers) half.catalogue(w);
+  listed(half.listed);
 
   // An archived session is ended (archive.ts, #11476): never seated, its end reported.
   const archive = createArchive(ctx, {

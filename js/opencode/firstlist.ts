@@ -25,28 +25,6 @@ export function listedKind(seen: boolean, list: any[]): Listed {
   return graph ? "graph" : "toolless";
 }
 
-/** The catalogue's verdict to its watchers: on the first list, then on every reread (#11646). */
-export function catalogueWatch(kind: () => Listed, first: Promise<void>) {
-  const watchers: ((k: Listed) => void)[] = [];
-  let ready = false;
-  const tell = (): void => watchers.forEach((w) => w(kind()));
-  void first.then(() => ((ready = true), tell()));
-  return {
-    tell: (): void => void (ready && tell()),
-    watch(cb: (k: Listed) => void): void {
-      watchers.push(cb);
-      if (ready) cb(kind());
-    },
-  };
-}
-
-/** The first list in the background, and the catalogue's verdicts on it and on every reread. */
-export function firstList(o: FirstListOptions) {
-  const first = listInBackground(o);
-  const kind = (): Listed => listedKind(o.state.serverSeen, o.state.listed);
-  return { first, catalogue: catalogueWatch(kind, first) };
-}
-
 /** How long setup waits for the server's first tool list when there is no cached one. */
 export const COLD_LIST_MS = 10_000;
 
