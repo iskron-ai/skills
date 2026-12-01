@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -24,7 +24,13 @@ const AGY_INIT = {
   capabilities: {},
   clientInfo: { name: "antigravity", version: "1.0.0" },
 };
-const scratch = (p) => mkdtempSync(join(tmpdir(), p));
+const gone = (d) => rmSync(d, { recursive: true, force: true });
+/** A scratch dir removed after the test (`t`); without `t` — the test removes it itself. */
+const scratch = (p, t = null) => {
+  const d = mkdtempSync(join(tmpdir(), p));
+  t?.after(() => gone(d));
+  return d;
+};
 const textOf = (r) => (r.result?.content ?? []).map((c) => c.text ?? "").join("\n");
 
 function doctor(home, url, authDir, env = {}) {
@@ -42,10 +48,10 @@ function doctor(home, url, authDir, env = {}) {
 test("doctor: Antigravity absent reads as not installed; present — entry, plugin hooks, skills", async (t) => {
   const fake = await startFakeNks();
   t.after(() => fake.stop());
-  const bare = scratch("agy-doctor-");
+  const bare = scratch("agy-doctor-", t);
   const none = await doctor(bare, fake.mcpUrl, join(bare, "grant"), { ISKRON_BRIDGE_DAEMON: "0" });
   assert.match(none, /Antigravity: не установлен \(.*\.gemini\/config нет\)/, none);
-  const home = scratch("agy-doctor-");
+  const home = scratch("agy-doctor-", t);
   const cfg = join(home, ".gemini", "config");
   const plugin = join(cfg, "plugins", "iskron-agy");
   mkdirSync(plugin, { recursive: true });
@@ -92,9 +98,16 @@ function agyBridge(t, url, authDir, cwd) {
         ISKRON_BRIDGE_DAEMON: "0",
       },
       stdio: ["pipe", "pipe", "pipe"],
+      detached: true, // its own group: the shell and the bridge under it go together
     },
   );
-  t.after(() => proc.kill("SIGKILL"));
+  const closed = new Promise((r) => proc.once("close", r)); // the bridge's pipes too
+  t.after(async () => {
+    try {
+      process.kill(-proc.pid, "SIGKILL");
+    } catch {}
+    await closed;
+  });
   const waiters = new Map();
   let buf = "";
   proc.stdout.on("data", (c) => {
@@ -120,7 +133,9 @@ test("two parallel agy sessions in one repo stand on names apart, each tied to i
   t.after(() => fake.stop());
   const dir = scratch("agy-names-");
   const names = [];
-  for (const b of [agyBridge(t, fake.mcpUrl, dir, HERE), agyBridge(t, fake.mcpUrl, dir, HERE)]) {
+  const bridges = [agyBridge(t, fake.mcpUrl, dir, HERE), agyBridge(t, fake.mcpUrl, dir, HERE)];
+  t.after(() => gone(dir)); // after the bridges are killed: hooks run in order
+  for (const b of bridges) {
     assert.ok((await b.call("initialize", AGY_INIT)).result);
     const args = { realm: "nks-dev", karta: 931, model: "gemini-4" };
     const r = await b.call("tools/call", { name: "iskron_stand", arguments: args });
@@ -166,6 +181,7 @@ test("a thin bridge older than the daemon: doctor names it, its first tool reply
       } catch {}
     }
     await fake.stop();
+    gone(home);
   });
   const hello = helloFrame({
     build: "v0.0.1+probe",
