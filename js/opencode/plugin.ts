@@ -140,9 +140,10 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   };
   // The parallel MCP entries go only once this plugin's bridge answered (#11646).
   const watchers: ((kind: Listed) => void)[] = [];
+  let stopGuard = (): void => {};
   try {
-    await guardMcpEntries(ctx, say, (cb) => watchers.push(cb)).catch((e: Error) =>
-      say(e.message, "error"),
+    stopGuard = await guardMcpEntries(ctx, say, (cb) => watchers.push(cb)).catch(
+      (e: Error) => (say(e.message, "error"), stopGuard),
     );
     half = await setupTools(
       ctx,
@@ -460,6 +461,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
 
   // The stop waits for the subagents' bridges to pause (children.ts): a reload is not their end.
   return async () => {
+    stopGuard(); // no reload retry outlives the plugin
     hookContext.stop();
     commands.stop();
     rootSeats.stop();

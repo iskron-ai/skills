@@ -22,7 +22,7 @@ const LOST = /lost the graph tools/;
 after(() => rmSync(SANDBOX, { recursive: true, force: true }));
 
 /** A plugin whose bridge lists `first`; `change(list)` makes the server's list `list` and says so. */
-async function raise(label, first) {
+async function raise(label, first, env = {}, ctx = {}) {
   const file = join(SANDBOX, `${label}-tools.json`);
   const flag = join(SANDBOX, `${label}-changed`);
   writeFileSync(file, JSON.stringify(first));
@@ -33,8 +33,9 @@ async function raise(label, first) {
       ISKRON_BRIDGE_PATH: BRIDGE,
       FB_TOOLS_FILE: file,
       FB_CHANGED: flag,
+      ...env,
     },
-    { initialMcp: ENTRIES },
+    { initialMcp: ENTRIES, ...ctx },
   );
   const change = (list) => {
     writeFileSync(file, JSON.stringify(list));
@@ -58,27 +59,45 @@ test("empty at start, graph tools by list_changed: the entries go on the reload"
   }
 });
 
-// A failed reload removed nothing: the entries count as removed only once a reload succeeded, the
-// failure is said once per streak, and the next graph catalogue tries again.
-test("failed MCP reloads: the next graph catalogue tries again and the entries go", async () => {
-  const { rec, change } = await raise("reload-fails", []);
-  const GRAPH2 = [...GRAPH, { name: "iskron_orient", inputSchema: { type: "object" } }];
-  try {
-    await until(() => /answered without graph tools/.test(rec.said()), "the toolless word");
-    rec.failMcpReloads(2);
-    for (const [list, n] of [
-      [GRAPH, 1],
-      [GRAPH2, 2],
-    ]) {
-      change(list);
-      await until(() => rec.mcpReloads() >= n, `failed reload ${n}`);
-      await delay(100);
+// A failed reload removed nothing: the entries count as removed only once a reload succeeded; the
+// guard retries on its own backoff (here from 100 ms), no list_changed needed, the failure said
+// once per streak.
+const FAILED = /reload of MCP entries failed/;
+for (const fails of [1, 2])
+  test(`${fails} failed MCP reload(s), no list_changed: the backoff retry removes the entries`, async () => {
+    const { rec } = await raise(
+      `retry-${fails}`,
+      GRAPH,
+      { ISKRON_MCP_RELOAD_RETRY_MS: "100" },
+      { mcpReloadFails: fails },
+    );
+    try {
+      await until(() => FAILED.test(rec.said()), "the failure said");
       assert.deepEqual([...rec.mcp().keys()], ["local", "remote"], "still on after a failure");
+      await until(() => rec.mcp().size === 0, "the entries removed by the retry");
+      assert.equal(rec.mcpReloads(), fails + 1);
+      assert.equal(rec.said().match(new RegExp(FAILED, "g")).length, 1, "said once per streak");
+    } finally {
+      await rec.stop();
     }
-    assert.equal(rec.said().match(/reload of MCP entries failed/g)?.length, 1, "said once");
-    change(GRAPH);
-    await until(() => rec.mcp().size === 0, "the entries removed by the next reload");
-    assert.equal(rec.mcpReloads(), 3);
+  });
+
+// The transform follows the target alone: a reload that failed leaves nothing armed, so once the
+// catalogue lost its graph tools the harness's own next reload keeps the fallback entries.
+test("graph, failed reload, catalogue emptied: the harness's reload keeps the entries", async () => {
+  const { rec, change } = await raise(
+    "reload-then-empty",
+    GRAPH,
+    { ISKRON_MCP_RELOAD_RETRY_MS: "60000" },
+    { mcpReloadFails: 1 },
+  );
+  try {
+    await until(() => FAILED.test(rec.said()), "the failure said");
+    change([]);
+    await until(() => /answered without graph tools/.test(rec.said()), "the toolless word");
+    await rec.ctx.mcp.reload();
+    assert.deepEqual([...rec.mcp().keys()], ["local", "remote"], "the fallback stays");
+    assert.doesNotMatch(rec.said(), /switched off/, rec.said());
   } finally {
     await rec.stop();
   }

@@ -120,6 +120,7 @@ function fakeCtx({
   faults = {}, // the session API's failures a probe asks for (keepalive)
   initialTools = [],
   initialMcp = {},
+  mcpReloadFails: failsAtStart = 0, // the first MCP reloads that fail (failMcpReloads later)
 } = {}) {
   const prompts = [];
   const synthetics = [];
@@ -132,7 +133,7 @@ function fakeCtx({
   const commands = registry();
   const mcpTransforms = [];
   let mcpEntries = new Map(Object.entries(initialMcp));
-  let [mcpConnected, mcpReloads, mcpReloadFails] = [false, 0, 0];
+  let [mcpConnected, mcpReloads, mcpReloadFails] = [false, 0, failsAtStart];
   const replayMcp = () => {
     mcpEntries = new Map(Object.entries(initialMcp));
     const editor = {
@@ -368,6 +369,7 @@ const ENV_KEYS = [
   "ISKRON_OPENCODE_CLIENT_PID",
   "ISKRON_MCP_HANDSHAKE_MS",
   "ISKRON_MCP_AUTH_POLL_MS",
+  "ISKRON_MCP_RELOAD_RETRY_MS",
   "ISKRON_BRIDGE_IDLE_MS",
   "ISKRON_BRIDGE_REAP_MS",
   "FB_LOG",
