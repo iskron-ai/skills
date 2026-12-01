@@ -10,6 +10,7 @@
 // Тот же адрес простым GET без апгрейда: 404 без диспетчера, 426 с ним, 503 лежащий.
 import { createHash, randomUUID } from "node:crypto";
 
+import { noteAsk } from "./fake-asks.mjs";
 import { clientFrames, wsFrame } from "./fake-nks.mjs";
 
 const ACCEPT = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -332,6 +333,7 @@ export function attachMux(fake, opts = {}) {
     },
     /** Кадр сервера как есть — во все живые соединения. */
     push(obj) {
+      noteAsk(st, obj); // an ask opens its key, closing the older ask on it (fake-asks.mjs)
       for (const c of live()) send(c, obj);
     },
     /** Придержанные квитанции канала — в дело: кредит пополняется. */
