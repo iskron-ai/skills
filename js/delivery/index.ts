@@ -70,6 +70,7 @@ export { COMPACTION, type CompactionWords } from "./words/compaction.ts";
 export { DEAF, type DeafWords } from "./words/deaf.ts";
 export { DIRECT_READ_WORD, type DirectReadWords } from "./words/direct-reads.ts";
 export { DOCTOR, type DoctorWords } from "./words/doctor.ts";
+export { AGY, type AgyWords } from "./words/doctoragy.ts";
 export { HARNESS, type HarnessWords } from "./words/doctorharness.ts";
 export { DOOR, type DoorWords } from "./words/door.ts";
 export { DSH, type DshWords } from "./words/dsh.ts";
