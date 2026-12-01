@@ -1,5 +1,27 @@
 # Changelog
 
+## [8.17.0](https://github.com/iskron-ai/skills/compare/v8.16.10...v8.17.0) (2026-12-01)
+
+
+### Features
+
+* **bridge,agy:** Antigravity hooks plugin for usage telemetry and PreInvocation confirm-stop ([#11537](https://github.com/iskron-ai/skills/issues/11537)) ([#941](https://github.com/iskron-ai/skills/issues/941)) ([af19fda](https://github.com/iskron-ai/skills/commit/af19fda17f1b788ed6c7e892ef658f3a32b75e6e))
+* **chief-of-staff,assistant,iskronify:** «the owner decided» in a commission is a link to the owner's own record; a retelling reads as the commissioner's word ([#949](https://github.com/iskron-ai/skills/issues/949)) ([75a6950](https://github.com/iskron-ai/skills/commit/75a6950f8ef6be75b30a6449509ff627bc089c3f))
+* **recall:** route «ты правда ничего не помнишь?», did we discuss, where were we, save this and research phrasing (hypothesis, experiment, article, literature) through the door's phrasebook ([#944](https://github.com/iskron-ai/skills/issues/944)) ([0b49d4f](https://github.com/iskron-ai/skills/commit/0b49d4fe0dfb86ae92984c5631b63478932bd6fd))
+* **scripts:** question-run takes a project directory and the installed delivery, witnesses the loaded plugin and the question refusal in one session ([#943](https://github.com/iskron-ai/skills/issues/943)) ([b966e15](https://github.com/iskron-ai/skills/commit/b966e1557df68a994904a0786c679eb1e8ea5b6f))
+
+
+### Bug Fixes
+
+* **bridge,opencode,pi,cli:** every direct word carries its reply line; update lays a lagging OpenCode plugin; prepare's guard names the repo's sections; by_model in usage ([#938](https://github.com/iskron-ai/skills/issues/938)) ([50fec9c](https://github.com/iskron-ai/skills/commit/50fec9c6410db4cafcdf44104eefb9b45313414a))
+* **bridge:** quiet watchdogs on read, own and left-case frames; doctor sees Antigravity; per-session agy seat names ([#946](https://github.com/iskron-ai/skills/issues/946)) ([9bc10f5](https://github.com/iskron-ai/skills/commit/9bc10f5a6a0f5ef0586f51b108dcbd3d92a10a89))
+* **iskron,chief-of-staff,assistant,iskronify:** the owner-decision rule lives once in the case reference with its ask-the-source step; the commissioning skills point to it ([#950](https://github.com/iskron-ai/skills/issues/950)) ([6bcd79b](https://github.com/iskron-ai/skills/commit/6bcd79b87ef4c36dad10c4e4bf44fddf99e3180c))
+* **iskron,iskronify:** phrasebook routes match what intake, inquiry and recall do; the verifier counts an expected refusal as the expected value ([#947](https://github.com/iskron-ai/skills/issues/947)) ([02375ba](https://github.com/iskron-ai/skills/commit/02375ba02ded038f1188c63cd84f4a50d1d2949c))
+* **iskron:** a person's direct word with its provenance is the owner's record; a link is asked only of another's retelling ([#951](https://github.com/iskron-ai/skills/issues/951)) ([cc2b9dd](https://github.com/iskron-ai/skills/commit/cc2b9dd174909deb6a45ef1de8e1d881d082317e))
+* **iskronify:** the verifier checks an expected refusal against what its contract sets, not always code and message ([#948](https://github.com/iskron-ai/skills/issues/948)) ([fb32491](https://github.com/iskron-ai/skills/commit/fb3249191bd003685ec283a6579735a170e39f52))
+* **iskronify:** the verifier role keeps its verdict carrier apart from scratch and counts only executable checks as verified ([#945](https://github.com/iskron-ai/skills/issues/945)) ([04541dc](https://github.com/iskron-ai/skills/commit/04541dc5bb63d4cc82e1798ff68b12539474a4b7))
+* **onboarding:** the repository topic answers the readiness key repository_linked too ([#939](https://github.com/iskron-ai/skills/issues/939)) ([e1e0edd](https://github.com/iskron-ai/skills/commit/e1e0edda31813d030004d7d50267d5a05fa7e8be))
+
 ## [8.16.10](https://github.com/iskron-ai/skills/compare/v8.16.9...v8.16.10) (2026-11-29)
 
 
