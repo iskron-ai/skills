@@ -65,8 +65,8 @@ export interface ToolsHalf {
   children(): string[];
   /** An ancestor of the child was stopped: its seat goes down as by its own 4001 (#7440, #6625). */
   halt(child: string): void;
-  /** The plugin's own bridge's first tool list: with graph tools, without them, none (#11646). */
-  listed: Promise<Listed>;
+  /** Each verdict of the bridge's catalogue: its first list, then every reread (#11646). */
+  catalogue(cb: (kind: Listed) => void): void;
 }
 
 export const idleHalf = (): ToolsHalf => ({
@@ -90,7 +90,7 @@ export const idleHalf = (): ToolsHalf => ({
   moved() {},
   children: () => [],
   halt() {},
-  listed: Promise.resolve("none"),
+  catalogue() {},
 });
 
 /* eslint-enable @typescript-eslint/no-explicit-any */

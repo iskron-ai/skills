@@ -14,7 +14,7 @@ import {
 } from "./bridge-io.ts";
 import { createChildren } from "./children.ts";
 import { answerHalt } from "./cuts.ts";
-import { listedKind, listInBackground, waitListed } from "./firstlist.ts";
+import { firstList, waitListed } from "./firstlist.ts";
 import { type Halted, idleHalf, type SpawnBasis, type ToolsHalf } from "./half.ts";
 import { createHandoff } from "./handoff.ts";
 import * as holder from "./holder.ts";
@@ -284,7 +284,7 @@ export async function setupTools(
     refreshToolList(
       b,
       state,
-      () => ctx.tool.reload(),
+      async () => (await ctx.tool.reload(), catalogue.tell()), // a changed list: judged again (#11646)
       say,
       () => !stopped,
     );
@@ -416,7 +416,7 @@ export async function setupTools(
   if (!cold) say(W.cached(state.listed.length), "info");
 
   let missed = false;
-  const firstListed = listInBackground({
+  const { first: firstListed, catalogue } = firstList({
     spawn,
     shake,
     spare: { get: () => spare, set: (s) => (spare = s) },
@@ -483,7 +483,7 @@ export async function setupTools(
       // A lead ends as by the launcher's revoke — its bridge takes the seat off; any other child's bridge goes down with it.
       if (!(slot.satelliteOf && leads.heard(child, "stopped", slot.place))) forget(child);
     },
-    listed: firstListed.then(() => listedKind(state.serverSeen, state.listed)),
+    catalogue: catalogue.watch,
     async stop() {
       stopped = true;
       reap();
