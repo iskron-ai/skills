@@ -3,6 +3,7 @@ import { words } from "../shared/lang.ts";
 import { isDeliveryBridge, mcpEntryKind } from "../shared/mcp-entry.ts";
 import { selectedServer } from "../shared/server-choice.ts";
 import { authDir, findBridge } from "./bridge-io.ts";
+import type { Listed } from "./half.ts";
 import type { Context } from "./plugin.ts";
 import { putNote, wireNotes } from "./replynotes.ts";
 import type { Say } from "./tools.ts";
@@ -19,16 +20,19 @@ function server(): string | null {
 
 /**
  * Suppress the parallel MCP transport in this location — only once the plugin's own bridge has
- * answered with the server's tool list (`up`, graph @nks/nks-dev, node #11646): a bridge missing,
- * failing to start or to answer leaves that entry as the session's one path to the graph.
+ * answered with the graph's tools (`up`, graph @nks/nks-dev, node #11646): a bridge missing,
+ * failing to start or to answer, or a list without graph tools, leaves that entry as the
+ * session's one path to the graph.
  */
-export async function guardMcpEntries(ctx: Context, say: Say, up: Promise<boolean>): Promise<void> {
+export async function guardMcpEntries(ctx: Context, say: Say, up: Promise<Listed>): Promise<void> {
   if (!ctx.mcp?.transform) return;
   const found = new Set<string>();
   const delivered = new Map<string, Set<string>>();
   const arm = async (): Promise<void> => {
     const bridge = findBridge().path;
-    if (!bridge || !(await up)) return;
+    const listed = bridge ? await up : "none";
+    if (listed === "toolless") say(words(MCP_ENTRY).kept(), "warning");
+    if (!bridge || listed !== "graph") return;
     await suppress(bridge);
     await ctx.mcp.reload(); // the entries already connected go only on the reload
   };

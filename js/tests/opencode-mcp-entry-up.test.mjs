@@ -45,6 +45,27 @@ test("a readable bridge that exits at once: the entries stay, the bridge's failu
   }
 });
 
+// The stand tool the bridge adds itself is no path to the graph.
+const STAND_ONLY = [
+  { name: "iskron_stand", description: "stand", inputSchema: { type: "object" } },
+];
+for (const [label, tools] of [
+  ["an empty tool list", []],
+  ["only the bridge's own stand tool", STAND_ONLY],
+])
+  test(`${label}: the entries stay and the bridge without graph tools is said`, async () => {
+    const rec = await raise({ ISKRON_BRIDGE_PATH: BRIDGE, FB_TOOLS: JSON.stringify(tools) });
+    try {
+      await until(() => /the bridge is up/.test(rec.said()), "the bridge's list");
+      await delay(300);
+      assert.deepEqual([...rec.mcp().keys()], ["local", "remote"], "the working entries stay");
+      assert.doesNotMatch(rec.said(), REMOVAL, rec.said());
+      assert.match(rec.said(), /answered without graph tools/);
+    } finally {
+      await rec.stop();
+    }
+  });
+
 test("a bridge that answered with its tool list: the delivery entries go", async () => {
   const rec = await raise({ ISKRON_BRIDGE_PATH: BRIDGE });
   try {
