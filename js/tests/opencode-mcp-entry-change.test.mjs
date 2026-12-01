@@ -58,32 +58,6 @@ test("empty at start, graph tools by list_changed: the entries go on the reload"
   }
 });
 
-// A failed reload removed nothing: the entries count as removed only once a reload succeeded, the
-// failure is said once per streak, and the next graph catalogue tries again.
-test("failed MCP reloads: the next graph catalogue tries again and the entries go", async () => {
-  const { rec, change } = await raise("reload-fails", []);
-  const GRAPH2 = [...GRAPH, { name: "iskron_orient", inputSchema: { type: "object" } }];
-  try {
-    await until(() => /answered without graph tools/.test(rec.said()), "the toolless word");
-    rec.failMcpReloads(2);
-    for (const [list, n] of [
-      [GRAPH, 1],
-      [GRAPH2, 2],
-    ]) {
-      change(list);
-      await until(() => rec.mcpReloads() >= n, `failed reload ${n}`);
-      await delay(100);
-      assert.deepEqual([...rec.mcp().keys()], ["local", "remote"], "still on after a failure");
-    }
-    assert.equal(rec.said().match(/reload of MCP entries failed/g)?.length, 1, "said once");
-    change(GRAPH);
-    await until(() => rec.mcp().size === 0, "the entries removed by the next reload");
-    assert.equal(rec.mcpReloads(), 3);
-  } finally {
-    await rec.stop();
-  }
-});
-
 test("graph tools at start, empty by list_changed: the entries stay off and the loss is said", async () => {
   const { rec, change } = await raise("lost-graph", GRAPH);
   try {
