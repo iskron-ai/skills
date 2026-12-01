@@ -41,10 +41,12 @@ import { seamRunDir } from "../shared/seam-entrance.ts";
 import { compareVersions } from "../shared/semver.ts";
 import { VERSION, versionIn } from "../shared/version.ts";
 import { codexCopies } from "./codexcache.ts";
+import { agyReport } from "./doctoragy.ts";
 import { type Launch, launchReport, openCodeRuntimeWord } from "./doctornode.ts";
 import { secondPathReport } from "./doctorpaths.ts";
 import { pluginAgainstBridge } from "./doctorplugin.ts";
 import { skillsReport } from "./doctorskills.ts";
+import { thinLagReport } from "./doctorthin.ts";
 import { BRIDGE_FILE_RE, PLUGIN_KEY_RE, PRODUCT_RE } from "./installnames.ts";
 import { openCodeMcpEntries } from "./opencode-config.ts";
 import { subagentsReport } from "./subagents.ts";
@@ -396,6 +398,7 @@ export function harnessReport(): void {
     if (existsSync(copy)) out(openCodeRuntimeWord());
   }
   openCodeMcpEntries(out);
+  agyReport(out);
   for (const codexHome of codexHomes()) {
     out(dw().codexHome(codexHome));
     codexPluginReport(codexHome);
@@ -445,6 +448,7 @@ async function daemonReport(): Promise<void> {
         d.path,
       ),
     );
+    await thinLagReport(out, CFG.authDir); // thin bridges older than the daemon (#11593)
   } else if (d.unsafe) out(dw().daemonUnsafe(d.why));
   else out(dw().daemonSilent(d.socket, d.why));
 }

@@ -75,6 +75,8 @@ export interface SeamHello {
   env: Record<string, string>;
   cwd: string;
   pid: number;
+  /** The thin bridge's parent — the harness process; one per harness session (#11593). */
+  ppid?: number;
   /** Personal token fingerprint (sha256, 16 chars); null — OAuth login. A daemon with another refuses. */
   patSha?: string | null;
   /** Local session id for reattach; absent — a new session. */
@@ -261,6 +263,7 @@ export function helloFrame(o: {
     env: seamEnv(),
     cwd: process.cwd(),
     pid: process.pid,
+    ppid: process.ppid,
     session: o.session ?? null,
     patSha: o.patSha ?? null,
     ...(o.probe ? { probe: true } : {}),

@@ -5,12 +5,14 @@ import { tool } from "../delivery/index.ts";
 import { resolveAgainstLed } from "./call.ts";
 import { noteCardAnswer } from "./cardanswered.ts";
 import { noteCaseEntry } from "./caseexit.ts";
+import { noteCaseLeft } from "./caseleft.ts";
 import { SEAT_CALLS, seatCallModel } from "./passportmodel.ts";
 import { adopts, mainProvisional, noteWork } from "./provisional.ts";
 import type { JsonRpcMessage } from "./types.ts";
 
 export async function noteReply(msg: JsonRpcMessage, reply: JsonRpcMessage): Promise<void> {
   noteCaseEntry(msg.params?.name, msg.params?.arguments, reply);
+  noteCaseLeft(msg.params?.name, msg.params?.arguments, reply); // a left case's closing is quiet
   noteCardAnswer(msg, reply); // a later repeat of this card enters no turn (#10328)
   const a = msg.params?.arguments;
   // The harness's own seat call: what the server took for the seat's model (#334).

@@ -84,6 +84,7 @@
 - `words/cli.ts` — слова подкоманд (`CLI`): справка `--help`, строка выравнивания дома, `update`, `use`.
 - `words/doctor.ts` — слова `doctor` (`DOCTOR`): сборка, дом, сервер, грант, релиз, плагины харнесов, демон машины.
 - `words/doctorharness.ts` — слова `doctor` о харнесах (`HARNESS`): команда записи в PATH, второй путь мимо моста, отставание скиллов, записи mcp OpenCode.
+- `words/doctoragy.ts` — слова `doctor` об Antigravity и о тонком мосте старше демона (`AGY`), с ними же строка первого ответа сессии (#11593).
 - `words/subagents.ts` — слова раздела «субагенты» `doctor` (`SUBAGENT`), метка строки-действия и формы записи спутника; эталон кода записи — `SATELLITE_CODE` в `product.ts`.
 - `words/satprobe.ts` — слова пробы моста-спутника (`SAT_PROBE`); образцы разбираемой ею прозы (`SAT_LOGIN_RE`, `SAT_OLD_FLAG_RE`) — в `patterns/satprobe.ts`.
 - `words/rituals.ts` — слова `check-rituals` (`RITUALS`); имя раздела хуков скилла бутстрапа — `HOOKS_SECTION` в `product.ts`.

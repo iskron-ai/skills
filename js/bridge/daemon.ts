@@ -58,14 +58,9 @@ import { sessionSnapshot } from "./snapshot.ts";
 import { rotateJournal } from "./store.ts";
 import { log, setProcessLog } from "./streams.ts";
 import { localSuspend, pauseSettled } from "./suspend.ts";
+import { noteSessionLag } from "./thinlag.ts";
 import { bearer, letGo, state } from "./transport.ts";
-import {
-  pendNotice,
-  startFreshnessWatch,
-  syncHome,
-  tellNotice,
-  updatesDisabled,
-} from "./update.ts";
+import { startFreshnessWatch, syncHome, tellNotice, updatesDisabled } from "./update.ts";
 
 /** A duration in ms from the environment variable `name`, else `dflt` (thin.ts reads it too). */
 export const ms = (name: string, dflt: number): number => {
@@ -283,6 +278,7 @@ export async function daemonMain(argv: string[]): Promise<void> {
                 env: hello.env ?? {},
                 cwd: hello.cwd,
                 pid: hello.pid,
+                ...(typeof hello.ppid === "number" && hello.ppid > 0 ? { ppid: hello.ppid } : {}),
                 path: hello.path,
                 patSha: hello.patSha ?? null,
               },
@@ -342,10 +338,9 @@ export async function daemonMain(argv: string[]): Promise<void> {
       log(
         `session ${id} for pid ${hello.pid} (${hello.build}, ${hello.path}) argv=${JSON.stringify(hello.argv)}`,
       );
-      if (lastNotice && opened?.scope) {
-        const notice = lastNotice;
-        runIn(opened.scope, () => pendNotice(notice));
-      }
+      // The release lag, and a thin bridge older than this daemon (#11593), in the first tool reply.
+      const last = lastNotice;
+      if (opened?.scope) runIn(opened.scope, () => noteSessionLag(last, hello.build));
       newerBridge(hello);
       return traced;
     },
