@@ -95,8 +95,8 @@ var SECTIONS = {
   merge: (h) => /мерж|merge/i.test(h) && /граф|graph/i.test(h) || /every merge/i.test(h),
   /** Пуш в ствол — слово мержа на пуше в main/master, прежде заголовка мержа (№2720). */
   trunk: (h) => /пуш|push/i.test(h) && /main|master|ствол/i.test(h),
-  /** Правила персистентности — отказ memory-guard. */
-  persist: (h) => /персистент|persistence/i.test(h)
+  /** Правила персистентности — отказ memory-guard (в nks-mcp — «Where meaning lives», #9913). */
+  persist: (h) => /персистент|persistence|where meaning lives|где живёт смысл/i.test(h)
 };
 
 // js/delivery/product.ts
@@ -109,8 +109,10 @@ var HOME_DIR = `.${BRIDGE_NAME}`;
 var HOME_BRIDGE_FILE = `${BRIDGE_NAME}.mjs`;
 var RUNTIME_PREFIX = PRODUCT;
 var GLOBAL_PREFIX = `__${PRODUCT}`;
+var BRIDGE_SKILL = "establish-mcp";
 var BRIDGE_FILE = `${PRODUCT}.mjs`;
 var PLUGIN_COPY_FILE = `${PRODUCT}.js`;
+var SKILL_SET = "iskron-ai/skills";
 var SUB_ENTRY_PREFIX = `${PRODUCT}-sub`;
 var CLIENTS = {
   opencode: `opencode-${PRODUCT}`,
@@ -135,6 +137,7 @@ var STRUCTURED_CAPABILITY = `${PRODUCT}/structured`;
 var SPAWN_LINE = `${PRODUCT}/spawned_for:`;
 var HALTS_CAPABILITY = `${PRODUCT}/halts`;
 var STANDING_CAPABILITY = `${PRODUCT}/standing`;
+var SERVER_LOCALE = { ru: "ru", en: "en" };
 
 // js/delivery/spawned-for.ts
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
@@ -166,7 +169,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.16.10";
+var VERSION = "8.17.0";
 
 // js/delivery/words/asks.ts
 var ASK = {
@@ -215,12 +218,31 @@ function openCard(lang2, c) {
   const who = c.standing && role2 ? `${c.standing} (${role2})` : c.standing ?? role2 ?? (ru ? "неизвестно кто" : "unknown");
   return ru ? `  №${c.room} [${c.entry}], ключ ${c.key}: спросил ${who}, с ${c.askedAt}` : `  №${c.room} [${c.entry}], key ${c.key}: asked by ${who}, since ${c.askedAt}`;
 }
+function personCard(lang2, f, head2) {
+  const ru = lang2 === "ru";
+  const role2 = f.karta === null ? "" : ` (${ru ? "роль" : "role"} #${f.karta})`;
+  const who = ru ? `адресат — человек${role2}` : `recipient — a person${role2}`;
+  const d = f.person?.delivery ?? null;
+  const lastAct = f.lastAct ? [`${ru ? "последний ход" : "last action"}: ${f.lastAct}`] : [];
+  if (!d)
+    return [head2, who, ...lastAct, ru ? "доставка: неизвестно" : "delivery: unknown"].join("; ");
+  const fronts = d.fronts.map(
+    (x) => `${x.front ?? (ru ? "без имени" : "unnamed")}: ${x.taken ? ru ? "забрал" : "took it" : ru ? "не забрал" : "did not take it"}`
+  );
+  if (!d.fronts.length && !d.malformed)
+    fronts.push(ru ? "ни одним фронтом не взята" : "taken by no front");
+  if (d.malformed)
+    fronts.push(ru ? `фронтов неверной формы: ${d.malformed}` : `malformed fronts: ${d.malformed}`);
+  const read = !d.read || d.read === "unknown" ? ru ? "неизвестно" : "unknown" : d.read;
+  return [head2, who, ...lastAct, ...fronts, `${ru ? "прочитано" : "read"}: ${read}`].join("; ");
+}
 function clockNotice(lang2, kind2, f) {
   const ru = lang2 === "ru";
   const unknown = ru ? "неизвестно" : "unknown";
   const flag = (v) => v === null ? unknown : v ? ru ? "да" : "yes" : ru ? "нет" : "no";
   const head2 = kind2 === "card_unanswered" ? ru ? "карточка без ответа" : "unanswered card" : ru ? "срок строки" : "line due";
   const ref = `${ru ? "дело" : "case"} №${f.room ?? unknown} (id: ${f.roomId ?? unknown}, ${ru ? "граф" : "realm"}: ${f.realm ?? unknown}) [${f.entry ?? unknown}], ${ru ? "ключ" : "key"}: ${f.key ?? unknown}`;
+  if (kind2 === "card_unanswered" && f.person) return personCard(lang2, f, `${head2}: ${ref}`);
   const who = `${kind2 === "card_unanswered" ? ru ? "адресат" : "recipient" : ru ? "держатель" : "holder"}: ${f.standing ?? unknown} (id: ${f.standingId ?? unknown}, ${ru ? "роль" : "role"}: ${f.karta ?? unknown})`;
   const facts = kind2 === "card_unanswered" ? [
     f.listening === null ? "" : `${ru ? "слушает" : "listening"}: ${flag(f.listening)}`,
@@ -252,11 +274,11 @@ var FRAME_TEXT = {
     caseHistory: (args2, since) => `${tool("case")}(${args2}, since="${since}")`,
     lifeCheckReply: () => `Ответь действием: обнови занятость — ${tool("stand")}(realm, status=<чем занят>) — или скажи в деле.`,
     lifeCheckSeat: (name) => `Предупреждено место: ${name || "место не названо платформой"}.`,
-    humanWordReply: (realm, karta, standing, id) => `ответ: ${tool("channel")}(action="send", realm=${realm}, karta=${karta}, standing=${standing}, in_reply_to=${id}, text=…)`,
-    noReplyAddress: (m) => `адреса для ответа нет: ${[
+    directWordReply: (realm, karta, standing, id) => `ответ: ${tool("channel")}(action="send", realm=${realm}, karta=${karta}, standing=${standing}, in_reply_to=${id}, text=…)`,
+    noReplyAddress: (m, person) => `адреса для ответа нет: ${[
       m.realm && "графа",
-      m.karta && "роли человека",
-      m.standing && "места человека",
+      m.karta && (person ? "роли человека" : "роли автора"),
+      m.standing && (person ? "места человека" : "места автора"),
       m.id && "id слова"
     ].filter(Boolean).join(", ")}`
   },
@@ -278,11 +300,11 @@ var FRAME_TEXT = {
     caseHistory: (args2, since) => `${tool("case")}(${args2}, since="${since}")`,
     lifeCheckReply: () => `Answer with an action: update your status — ${tool("stand")}(realm, status=<what you are doing>) — or say a word in the case.`,
     lifeCheckSeat: (name) => `Seat warned: ${name || "the platform did not name the seat"}.`,
-    humanWordReply: (realm, karta, standing, id) => `reply: ${tool("channel")}(action="send", realm=${realm}, karta=${karta}, standing=${standing}, in_reply_to=${id}, text=…)`,
-    noReplyAddress: (m) => `no address to reply: missing ${[
+    directWordReply: (realm, karta, standing, id) => `reply: ${tool("channel")}(action="send", realm=${realm}, karta=${karta}, standing=${standing}, in_reply_to=${id}, text=…)`,
+    noReplyAddress: (m, person) => `no address to reply: missing ${[
       m.realm && "the graph",
-      m.karta && "the person's role",
-      m.standing && "the person's seat",
+      m.karta && (person ? "the person's role" : "the author's role"),
+      m.standing && (person ? "the person's seat" : "the author's seat"),
       m.id && "the word's id"
     ].filter(Boolean).join(", ")}`
   }
@@ -346,6 +368,68 @@ var DSH = {
   }
 };
 
+// js/delivery/words/hold.ts
+var HOLD = {
+  ru: {
+    newSocket: () => "новый сокет",
+    revokedOwn: () => "снято своим revoke",
+    closedOwn: () => "канал закрыт своим close этой сессии — место отпущено, токен жив; встать снова — iskron_stand",
+    resumeFailed: () => "возврат с диска не удался",
+    tokenDead: () => "место погасло по простою (4002)",
+    parked: (reason) => `мост ушёл с места (${reason}) — сокет закрыт, место цело; возврат — сторож или iskron_stand`,
+    evicted: (code) => `ДЕЛАТЕЛЬ: закрытие ${code} — место отняли, слушает другой держатель; записи в этот граф мост не отправит, пока не встанешь своим местом — его подписью они легли бы; слух здесь — iskron_stand без name встанет рядом на имя.N; отбить место (take=true): ${TAKE.ru.rule()}`,
+    evictedBeside: (code, name, base) => `ДЕЛАТЕЛЬ: закрытие ${code} — место отняли (${name}), слушает другой держатель; его место не перехватываю и им не подписываюсь — встаю рядом на ${base}.N со слухом сам; исход — следующим словом, место и команду сторожа скажет iskron_stand тем же вызовом; вытеснить ту сессию (take=true): ${TAKE.ru.rule()}`,
+    besideDone: (name, said) => `Искрон: место ${name} отняли (4000) — мост встал рядом своим местом со слухом. ${said}`,
+    besideFailed: (name, base, said) => `Искрон: место ${name} отняли (4000), встать рядом мост не смог — слуха нет: ${said} Ход — iskron_stand с name=${base} без take: мост встанет рядом на ${base}.N со слухом.`,
+    evictedRefusal: (name, base) => `Отказано (мост): место ${name} отняли (4000), его слушает другой держатель, а встать рядом мост пока не смог — запись легла бы под его подписью; вызов не отправлен. Ход — iskron_stand с name=${base} без take: мост встанет рядом на ${base}.N со слухом; затем повтори вызов.`,
+    besideOther: (place, ok, said) => ok ? `Место другого графа ${place} было на отнятом канале — встало снова на новом. ${said}` : `Место другого графа ${place} было на отнятом канале и снова не встало — слуха там нет: ${said} Ход — iskron_stand в том графе тем же именем.`,
+    takenBySession: () => "место взял новый мост этой же сессии — этот экземпляр отпускает сокет, слух — у нового",
+    dead: (advice) => `ДЕЛАТЕЛЬ: ${advice}`,
+    alive: (version) => `ДЕЛАТЕЛЬ: сокет рвут, а служба отвечает (${version}) — место держу, переоткрываю реже; не пройдёт — спроси о токене`
+  },
+  en: {
+    newSocket: () => "new socket",
+    revokedOwn: () => "revoked by this session",
+    closedOwn: () => "the channel was closed by this session's own close — the seat is released, the token is alive; to stand again — iskron_stand",
+    resumeFailed: () => "resume from disk failed",
+    tokenDead: () => "the seat went out after idling (4002)",
+    parked: (reason) => `the bridge left the seat (${reason}) — socket closed, seat intact; to return use the watchdog or iskron_stand`,
+    evicted: (code) => `DOER: close ${code} — the seat was taken, another holder is listening; the bridge sends no writes into this graph until you stand on your own seat — they would go under its signature; to listen here, iskron_stand without name stands beside on name.N; to retake the seat (take=true): ${TAKE.en.rule()}`,
+    evictedBeside: (code, name, base) => `DOER: close ${code} — the seat ${name} was taken, another holder is listening; not taking it over and not signing with it — standing beside as ${base}.N with hearing myself; the outcome comes next, iskron_stand with the same call tells the seat and the watchdog command; evicting that session (take=true): ${TAKE.en.rule()}`,
+    besideDone: (name, said) => `Iskron: the seat ${name} was taken (4000) — the bridge stood beside on its own seat with hearing. ${said}`,
+    besideFailed: (name, base, said) => `Iskron: the seat ${name} was taken (4000), and the bridge could not stand beside — no hearing: ${said} The move — iskron_stand with name=${base} without take: the bridge stands beside as ${base}.N with hearing.`,
+    evictedRefusal: (name, base) => `Refused (bridge): the seat ${name} was taken (4000), another holder listens on it, and the bridge could not stand beside yet — the write would go under its signature; the call was not sent. The move — iskron_stand with name=${base} without take: the bridge stands beside as ${base}.N with hearing; then repeat the call.`,
+    besideOther: (place, ok, said) => ok ? `The seat of another graph ${place} was on the taken channel — it stands again on the new one. ${said}` : `The seat of another graph ${place} was on the taken channel and did not stand again — no hearing there: ${said} The move — iskron_stand in that graph with the same name.`,
+    takenBySession: () => "a new bridge of this same session took the seat — this instance lets the socket go, the hearing is the new one's",
+    dead: (advice) => `DOER: ${advice}`,
+    alive: (version) => `DOER: the socket keeps being cut while the service answers (${version}) — holding the seat, reopening less often; if it fails, ask about the token`
+  }
+};
+
+// js/delivery/words/linelimit.ts
+var ruVerdict = (cut) => {
+  if (cut.kind === "result")
+    return "Вызов дошёл до сервера и исполнен — запись, если это была запись, применена; перечитай цель, прежде чем повторять";
+  if (cut.kind === "refusal")
+    return "Сервер ответил отказом, слишком длинным, чтобы его показать: часть вызова могла примениться (пачка отказывает и после части своих записей) — перечитай цель, прежде чем повторять";
+  return `Сервер ответил ошибкой JSON-RPC (код ${cut.code}), слишком длинной, чтобы её показать: этим вызовом ничего не применено`;
+};
+var enVerdict = (cut) => {
+  if (cut.kind === "result")
+    return "The call reached the server and was carried out — a write, if it was one, is applied; re-read the target before retrying";
+  if (cut.kind === "refusal")
+    return "The server answered with a refusal too long to show: part of the call may have been applied (a batch can refuse after some of its writes) — re-read the target before retrying";
+  return `The server answered with a JSON-RPC error (code ${cut.code}) too long to show: nothing was applied by this call`;
+};
+var LINE_LIMIT = {
+  ru: {
+    tooLong: (size, limit, cut) => `ответ сервера — ${size} МБ, больше предела строки харнеса (${limit} МБ); мост его не передал, чтобы не оборвать транспорт MCP. Ничего не сломалось: следующие вызовы идут как прежде. ${ruVerdict(cut)}. Сузь вызов: меньший limit или более узкие поля выбора — те, что принимает этот тул`
+  },
+  en: {
+    tooLong: (size, limit, cut) => `the server's answer is ${size} MB, over the harness's line limit (${limit} MB); the bridge did not pass it on, so as not to break the MCP transport. Nothing broke: the next calls go as before. ${enVerdict(cut)}. Narrow the call: a smaller limit or narrower selection fields — those this tool accepts`
+  }
+};
+
 // js/delivery/words/onboardstart.ts
 var ONBOARD_START = {
   ru: {
@@ -373,7 +457,7 @@ var PREPARE = {
 Носители ещё не установлены${caseNo ? `; дело выравнивания №${caseNo}` : ""}. До их установления поведенческие заявки не принимаются.
 `,
     start: ({ graph, holon, role: role2 }) => `До действий исполни «Старт» двери iskron до готовности. Обложка AGENTS.md: граф ${graph}${holon ? `, контур #${holon}` : ""}${role2 ? `, роль #${role2}` : ""}. Своё место повторно не занимай; субагент пишет только своим мостом-спутником.`,
-    guard: (graph, section = "Правила персистентности") => `BLOCKED: локальная память запрещена целиком (AGENTS.md${section ? `, «${section}»` : ""}). Правила/команды/свойства кода репо → AGENTS.md; ловушки → дом по «Раскладке»; смысл кода и состояние проекта → граф ${graph}; личное вне проекта, включая факты машины → minding. Полный маршрут — в AGENTS.md; директорию памяти не меняй.`,
+    guard: (graph, section = "Правила персистентности", layout = "Раскладка") => `BLOCKED: локальная память запрещена целиком (AGENTS.md${section ? `, «${section}»` : ""}). Правила/команды/свойства кода репо → AGENTS.md; ловушки → ${layout === "Раскладка" ? "дом по «Раскладке»" : layout ? `дом по «${layout}»` : "их дом по AGENTS.md"}; смысл кода и состояние проекта → граф ${graph}; личное вне проекта, включая факты машины → minding. Полный маршрут — в AGENTS.md; директорию памяти не меняй.`,
     left: (item, keys) => ({
       "cover.repeat": `ключ ${keys} стоит во фронтматтере AGENTS.md дважды — строгий YAML его отвергает, AGENTS.md не тронут: оставь одно значение и повтори prepare`,
       "cover.rituals": `ритуал ${keys} в поле rituals: обложки поставка не знает — он ничего не включает; её ритуалы: start push merge guard turn. Исправь имя или сними его`,
@@ -403,7 +487,7 @@ var PREPARE = {
 Carriers are not established yet${caseNo ? `; alignment case №${caseNo}` : ""}. Until they are, behavioral claims are not accepted.
 `,
     start: ({ graph, holon, role: role2 }) => `Read the Start section of the iskron door before acting and finish it as readiness, not reading. Addresses are the iskron: cover of AGENTS.md: graph ${graph}${holon ? `, focus holon #${holon}` : ""}${role2 ? `, agent role #${role2}` : ""}. Standing on watch or before the first write to the graph or a case, one call: iskron_stand; a reading session takes no seat. start <graph> <role> <case №N> enters that case; a subagent stands on its own satellite bridge (iskron_stand with satellite_of) and does not write to the graph on the bridge of its caller.`,
-    guard: (graph, section = "Persistence rules") => `BLOCKED: local agent memory is forbidden entirely, by directory (AGENTS.md${section ? `, «${section}»` : ""}). Route the fact: repo conventions, rituals, commands and code properties → AGENTS.md; gotchas → their home by «Layout» (GOTCHAS.md or the graph); the meaning of code (decisions, grounds), project state, servers and dated duties → the graph ${graph}; a fact of the user outside the project, machine facts included → personal memory through minding. This memory-guard keeps the directory frozen.`,
+    guard: (graph, section = "Persistence rules", layout = "Layout") => `BLOCKED: local agent memory is forbidden entirely, by directory (AGENTS.md${section ? `, «${section}»` : ""}). Route the fact: repo conventions, rituals, commands and code properties → AGENTS.md; gotchas → ${layout === "Layout" ? "their home by «Layout» (GOTCHAS.md or the graph)" : layout ? `their home by «${layout}»` : "their home named in AGENTS.md"}; the meaning of code (decisions, grounds), project state, servers and dated duties → the graph ${graph}; a fact of the user outside the project, machine facts included → personal memory through minding. This memory-guard keeps the directory frozen.`,
     left: (item, keys) => ({
       "cover.repeat": `the key ${keys} stands twice in the front matter of AGENTS.md — strict YAML refuses it, AGENTS.md is untouched: keep one value and run prepare again`,
       "cover.rituals": `the delivery knows no ritual ${keys} in the cover's rituals: field — it switches nothing on; its rituals: start push merge guard turn. Fix the name or drop it`,
@@ -421,6 +505,85 @@ Carriers are not established yet${caseNo ? `; alignment case №${caseNo}` : ""}
     })[item],
     unread: (item, hook) => item === "hook.guard" ? `"${hook}" stands, and prepare could not tell whether it is the memory-guard — none of its own was put beside it: read the script; if it is, do nothing, if not, add it by iskronify Step 4 (references/hooks.md)` : `"${hook}" stands, and prepare could not tell whether it is the start hook: read the script; if it is, take it off (the delivery carries the start and keeps silent beside its own), if not, do nothing`,
     head: (kind2) => ({ done: "done", kept: "already there", left: "for the model" })[kind2]
+  }
+};
+
+// js/delivery/words/resume.ts
+var via = "iskron_stand";
+var RESUME = {
+  ru: {
+    failed: () => "возврат на место не удался",
+    returnedParked: (pending2) => pending2 === null ? "возврат на место, с которого мост уходил; hello за 4 с не пришёл" : `возврат на место, с которого мост уходил (ожидало кадров — ${pending2})`,
+    legacy: (n) => `есть место прежней сборки без сессии: ${n} — вернуть: ${via}(name="${n}")`,
+    noRecord: (key, cwd) => `своей записи держания ${key ? `с ключом ${key}` : `для каталога ${cwd ?? "?"}`} нет`,
+    rejoin: () => `место могло истечь у платформы и выйти из своих дел — после ${via} войди заново в дела, где тебя ждут: iskron_case(action="join", room="№N")`,
+    foreignDir: (foreign) => `в каталоге лежат записи мест, на которых эта сессия не стояла (${foreign}); по одному каталогу они не берутся, место займёт ${via}`,
+    neighbourKey: (keys) => `на месте ${keys} стояла другая сессия — место соседа возврат не берёт; своё место займёт ${via}`,
+    left: (left) => `место отпущено словом держателя (leave): ${left} — само не вернётся, вернуть: ${via} тем же именем`,
+    staleKey: (stale, fresher) => `место ${stale} не взято возвратом: у этой сессии в той же роли есть запись свежее — ${fresher}; вернуть место: ${via}(name="${fresher}"), прежнее — ${via}(name="${stale}")`,
+    alreadyHolding: () => "мост уже держит это место",
+    byRecord: () => "возврат по записи",
+    otherSeat: (key, led) => `${key}: мост ведёт другое место ${led}`,
+    liveBridge: (key) => `${key}: держит живой мост`,
+    ownNotTaken: (key, why) => `${key}: держит прежний мост этой сессии, взять не вышло — ${why}`,
+    noHello: (key) => `${key}: hello не пришёл — запись цела, сторож повторит возврат; не ждёшь — ${via}`,
+    stale: (key) => `${key}: запись протухла — место займёт ${via}`,
+    registerRefused: (text3) => `register отказал — ${text3}`,
+    registerWaited: (seconds) => `register переждал предел частоты источника (${seconds} с) и встал`,
+    othersInDir: (others) => `в том же каталоге записи и других мест: ${others}`,
+    notYours: () => 'место не твоё — iskron_channel(action="leave") отпустит его, канал цел',
+    nothingToReturn: (skipped) => `возвращать нечего — ${skipped}`,
+    noKeyNoCwd: () => "ни key, ни cwd не передан",
+    noSeatNoKeyNoCwd: () => "места нет, ни key, ни cwd не передан",
+    leftByWord: (key) => `место ${key} отпущено словом держателя (leave) — сторож его не поднимает; вернуть: ${via} тем же именем`,
+    watchdogReason: () => "сторож слуха",
+    boardUnread: (text3) => `доска не прочиталась — ${text3}`,
+    noSeatOnBoard: () => "своего места на доске нет",
+    listening: () => "слушаю",
+    gaveUp: (key, limit) => `Искрон: доска читает место ${key} не слушающим и после ${limit} переоткрытий сокета — больше не рву; проверь доску и сервер, вернуть слух — ${via} тем же именем: другую сессию на месте он не тронет и встанет рядом; take=true: ${TAKE.ru.rule()}.`,
+    deafBoard: () => "доска не читает слушающим",
+    reopened: (pending2) => pending2 === null ? "сокет переоткрыт, hello за 4 с не пришёл" : `сокет переоткрыт: ожидало кадров — ${pending2}`,
+    busyRestored: (kept3) => `; занятость возвращена: ${kept3}`,
+    busyNotRestored: (body) => `; занятость не возвращена: ${body}`,
+    busyForeign: () => "; прежняя строка занятости не возвращена — скажи свою",
+    fromDisk: (pending2, busy) => `возврат места с диска после перезапуска моста — сокет открыт заново тем же адресом (ожидало кадров — ${pending2})${busy}`
+  },
+  en: {
+    failed: () => "the return to the seat failed",
+    returnedParked: (pending2) => pending2 === null ? "the return to the seat the bridge had left; hello did not come in 4 s" : `the return to the seat the bridge had left (frames waiting — ${pending2})`,
+    legacy: (n) => `there is a seat of an earlier build without a session: ${n} — to bring it back: ${via}(name="${n}")`,
+    noRecord: (key, cwd) => `there is no own hold record ${key ? `with the key ${key}` : `for the directory ${cwd ?? "?"}`}`,
+    rejoin: () => `the seat may have expired at the platform and left its cases — after ${via} join again the cases that wait for you: iskron_case(action="join", room="№N")`,
+    foreignDir: (foreign) => `the directory holds records of seats this session did not stand on (${foreign}); they are not taken by directory alone, ${via} will take the seat`,
+    neighbourKey: (keys) => `another session stood on the seat ${keys} — a return does not take a neighbour's seat; ${via} will take your own`,
+    left: (left) => `the seat was released by the holder's word (leave): ${left} — it will not return by itself, to bring it back: ${via} with the same name`,
+    staleKey: (stale, fresher) => `the seat ${stale} is not taken by the return: this session has a fresher record in the same role — ${fresher}; to bring the seat back: ${via}(name="${fresher}"), the former one — ${via}(name="${stale}")`,
+    alreadyHolding: () => "the bridge already holds this seat",
+    byRecord: () => "return by record",
+    otherSeat: (key, led) => `${key}: the bridge leads another seat ${led}`,
+    liveBridge: (key) => `${key}: held by a live bridge`,
+    ownNotTaken: (key, why) => `${key}: a former bridge of this session holds it, taking it failed — ${why}`,
+    noHello: (key) => `${key}: hello did not come — the record is intact, the watchdog will repeat the return; if you do not wait — ${via}`,
+    stale: (key) => `${key}: the record went stale — ${via} will take the seat`,
+    registerRefused: (text3) => `register refused — ${text3}`,
+    registerWaited: (seconds) => `register waited out the source's rate limit (${seconds} s) and stood`,
+    othersInDir: (others) => `the same directory holds records of other seats too: ${others}`,
+    notYours: () => 'the seat is not yours — iskron_channel(action="leave") will release it, the channel stays intact',
+    nothingToReturn: (skipped) => `nothing to return — ${skipped}`,
+    noKeyNoCwd: () => "neither key nor cwd was passed",
+    noSeatNoKeyNoCwd: () => "no seat, and neither key nor cwd was passed",
+    leftByWord: (key) => `the seat ${key} was released by the holder's word (leave) — the watchdog does not raise it; to bring it back: ${via} with the same name`,
+    watchdogReason: () => "the hearing watchdog",
+    boardUnread: (text3) => `the board could not be read — ${text3}`,
+    noSeatOnBoard: () => "the own seat is not on the board",
+    listening: () => "listening",
+    gaveUp: (key, limit) => `Iskron: the board reads the seat ${key} as not listening and after ${limit} socket reopenings — I no longer tear it; check the board and the server, to restore hearing — ${via} with the same name: it leaves another session on the seat alone and stands beside; take=true: ${TAKE.en.rule()}.`,
+    deafBoard: () => "the board does not read it as listening",
+    reopened: (pending2) => pending2 === null ? "the socket is reopened, hello did not come in 4 s" : `the socket is reopened: frames waiting — ${pending2}`,
+    busyRestored: (kept3) => `; busy line restored: ${kept3}`,
+    busyNotRestored: (body) => `; busy line not restored: ${body}`,
+    busyForeign: () => "; the former busy line is not restored — say your own",
+    fromDisk: (pending2, busy) => `the seat returned from disk after the bridge restarted — the socket reopened at the same address (frames waiting — ${pending2})${busy}`
   }
 };
 
@@ -620,6 +783,16 @@ var ROOT_SEAT = {
   }
 };
 
+// js/delivery/words/sessionchange.ts
+var SESSION_CHANGE = {
+  en: {
+    changed: (oldId, newId) => `MCP session changed (${oldId} → ${newId}). Reads in the old session do not count for the write guard; reread the node before changing it.`
+  },
+  ru: {
+    changed: (oldId, newId) => `Сессия MCP сменилась (${oldId} → ${newId}). Чтения старой сессии не учитываются оградой записи; перечитай узел перед изменением.`
+  }
+};
+
 // js/delivery/words/stalebatch.ts
 var STALE = {
   ru: {
@@ -675,6 +848,16 @@ var TURN = {
     wake: () => `${FRAME_MARK} no human at the console: progress and outcome — ${tool("case")} line by key; say with to for a reply or action; to the human — ask or answer their question. Nothing to pass on — the turn is over, no text needed.`,
     notLaid: (session, why) => `the turn's end word did not enter session ${session}: ${why}`,
     logged: (session, text3) => `the turn's end word of session ${session} — to the log, the plugin opens no turn: ${text3}`
+  }
+};
+
+// js/delivery/words/unnamed.ts
+var UNNAMED = {
+  ru: {
+    refused: (action) => `Отказано (мост): ${action} без имени места — место роли с пустым именем мост не занимает (его адрес совпал бы с местом человека, а снять его нечем); вызов не отправлен. Назови место явно: name (строчные латинские буквы, цифры, «.», «_», «-»). Безымянное место самого человека — karta="me" при ISKRON_BRIDGE_OWNER_ROLE=1 в окружении моста, которую ставит он сам.`
+  },
+  en: {
+    refused: (action) => `Refused (bridge): ${action} without a seat name — the bridge does not take a role seat with an empty name (its address would coincide with the human's seat, and nothing could take it off); the call was not sent. Name the seat explicitly: name (lower-case Latin letters, digits, «.», «_», «-»). The human's own unnamed seat is karta="me" with ISKRON_BRIDGE_OWNER_ROLE=1 in the bridge's environment, set by the human.`
   }
 };
 
@@ -772,9 +955,9 @@ function buildOf(selfUrl) {
 // js/shared/http.ts
 var USER_AGENT = `${BRIDGE_NAME}/${VERSION}`;
 function namedFetch(input, init = {}) {
-  const headers = new Headers(init.headers);
-  headers.set("user-agent", USER_AGENT);
-  return fetch(input, { ...init, headers });
+  const headers2 = new Headers(init.headers);
+  headers2.set("user-agent", USER_AGENT);
+  return fetch(input, { ...init, headers: headers2 });
 }
 
 // js/shared/lang.ts
@@ -848,6 +1031,9 @@ var shortSocketDir = () => join(
 );
 var HOLD_RECORD_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
 var holdFilePathOf = (authDir, key) => join(standingsDirOf(authDir), `${hashOf(key)}.hold`);
+var baseFilePathOf = (authDir, key) => join(standingsDirOf(authDir), `${hashOf(key)}.base`);
+var takingFilePathOf = (authDir, key) => join(standingsDirOf(authDir), `${hashOf(key)}.taking`);
+var spoolFilePathOf = (authDir, key) => join(standingsDirOf(authDir), `${hashOf(key)}.spool`);
 function seenFilePathOf(authDir, key, server = "") {
   if (!server) return join(standingsDirOf(authDir), `${hashOf(key)}.seen`);
   let origin2 = server;
@@ -883,7 +1069,14 @@ var wordsIn = (dict, l) => dict[l ?? lang()];
 
 // js/shared/channel.ts
 var SILENT_FLOOR_MS = Number(process.env[envName("CHANNEL_SILENT_FLOOR_MS")]) || 6e4;
+var EVICTED_CODE = 4e3;
 var FLAP_PAUSES_MS = (process.env[envName("CHANNEL_FLAP_MS")] || "5000,10000,20000,40000,60000").split(",").map(Number).filter((n) => Number.isFinite(n) && n > 0);
+function httpOrigin(socketUrl) {
+  return new URL(socketUrl).origin.replace(/^wss:/, "https:").replace(/^ws:/, "http:");
+}
+function apiBase(socketUrl) {
+  return httpOrigin(socketUrl) + "/api";
+}
 function classifyOrigin(frame, myKarta) {
   const p = frame.provenance ?? {};
   const noAuthor = p.via === "room" && p.from_karta_seq == null && !p.from_standing;
@@ -895,6 +1088,17 @@ function classifyOrigin(frame, myKarta) {
   if (myKarta != null && p.from_karta_seq != null && String(p.from_karta_seq) === String(myKarta))
     return "sibling";
   return "peer";
+}
+function isDirectWord(frame) {
+  if (frame?.type !== "message") return false;
+  const f = frame;
+  if (f.room || typeof f.event_kind === "string" && f.event_kind.startsWith("room."))
+    return false;
+  const p = frame.provenance ?? {};
+  if (p.via === "graph" || p.via === "room") return false;
+  const origin2 = frame.origin ?? classifyOrigin(frame);
+  if (origin2 === "platform") return false;
+  return origin2 === "human" || !!p.from_standing || p.from_karta_seq != null;
 }
 
 // js/shared/room-fields.ts
@@ -973,22 +1177,22 @@ function addressedMine(frame) {
 }
 var quote = (s) => s ? words(CASE_LINE).quote(s) : "";
 function formOf(fields) {
-  const W3 = words(ASK);
+  const W4 = words(ASK);
   const form = str(fields.form);
-  if (form === "yes_no") return W3.yesNo();
-  if (form === "free") return W3.free();
+  if (form === "yes_no") return W4.yesNo();
+  if (form === "free") return W4.free();
   if (form !== "choice" || !Array.isArray(fields.options)) return "";
   const options = fields.options.map((o) => {
     const x = obj(o);
     const ctx = str(x.context);
     return `${str(x.id)} ${quote(str(x.label))}${ctx ? ` (${ctx})` : ""}`;
   }).join(", ");
-  return W3.choice(need(options));
+  return W4.choice(need(options));
 }
 function askValues(kind2, line, fields) {
   if (kind2 !== "ask")
     return { reply: [str(fields.choice), quote(str(line.done))].filter(Boolean).join("; ") };
-  const W3 = words(ASK);
+  const W4 = words(ASK);
   const to = toOf(fields);
   const k = obj(to.karta);
   const seat = addresseeOf(to.standing);
@@ -996,17 +1200,17 @@ function askValues(kind2, line, fields) {
   const rec4 = obj(fields.recommendation);
   return {
     to: str(k.name) || (str(k.seq) ? `#${str(k.seq)}` : ""),
-    to_place: place ? W3.place(need(place)) : "",
+    to_place: place ? W4.place(need(place)) : "",
     form: formOf(fields),
-    advice: str(rec4.option) || str(rec4.why) ? W3.advice(need(str(rec4.option) || "—"), opt(" — ", rec4.why)) : ""
+    advice: str(rec4.option) || str(rec4.why) ? W4.advice(need(str(rec4.option) || "—"), opt(" — ", rec4.why)) : ""
   };
 }
 function askText(kind2, cause, v) {
-  const W3 = words(ASK);
+  const W4 = words(ASK);
   const invite = cause ? pick(INVITE_CAUSES, cause) : void 0;
-  if (invite) return W3[invite](need(v.who), need(v.standing));
+  if (invite) return W4[invite](need(v.who), need(v.standing));
   if (kind2 === "progress" && str(v.withdraws))
-    return W3.withdrawn(
+    return W4.withdrawn(
       need(v.withdraws),
       need(v.key),
       need(v.done),
@@ -1014,7 +1218,7 @@ function askText(kind2, cause, v) {
       need(v.author)
     );
   if (kind2 === "ask")
-    return W3.ask(
+    return W4.ask(
       need(v.author),
       need(v.to),
       opt(" ", v.to_place),
@@ -1023,8 +1227,8 @@ function askText(kind2, cause, v) {
       opt("; ", v.form),
       opt("; ", v.advice)
     );
-  if (kind2 === "answer") return W3.answer(need(v.author), need(v.refers_to), need(v.reply));
-  if (kind2 === "ack") return W3.ack(need(v.refers_to), opt(": ", v.reply), need(v.author));
+  if (kind2 === "answer") return W4.answer(need(v.author), need(v.refers_to), need(v.reply));
+  if (kind2 === "ack") return W4.ack(need(v.refers_to), opt(": ", v.reply), need(v.author));
   return void 0;
 }
 
@@ -1152,50 +1356,50 @@ function whoOf(fields) {
   const ka = obj(fields.karta);
   return str(st.standing) || str(st.name) || str(ka.name);
 }
-function kindText(kind2, v, f, pending, aborted) {
-  const W3 = words(ROOM);
+function kindText(kind2, v, f, pending2, aborted) {
+  const W4 = words(ROOM);
   const n = (k) => need(v[k]);
   const lapsed = obj(obj(f.line).author).kind === "platform";
-  if (pending) return W3.saidPending(n("author"));
-  if (aborted) return lapsed ? W3.bodyLapsed(n("refers_to")) : W3.bodyAborted(n("refers_to"));
+  if (pending2) return W4.saidPending(n("author"));
+  if (aborted) return lapsed ? W4.bodyLapsed(n("refers_to")) : W4.bodyAborted(n("refers_to"));
   if (kind2 === "auto")
-    return pick(words(ROOM_AUTO), str(v.code))?.(n("room")) ?? W3.auto(n("code"), n("room"));
+    return pick(words(ROOM_AUTO), str(v.code))?.(n("room")) ?? W4.auto(n("code"), n("room"));
   const ask = askText(kind2, str(v.cause), v);
   if (ask !== void 0) return ask;
   const reasoning = opt("; ", v.reasoning);
   const op = kind2 === "node" ? pick(NODE_OPS, str(v.op)) : void 0;
-  if (op) return W3[op](n("seq"), n("name"), reasoning);
+  if (op) return W4[op](n("seq"), n("name"), reasoning);
   switch (kind2) {
     case "said":
-      return W3.said(n("author"));
+      return W4.said(n("author"));
     case "body":
-      return W3.body(n("refers_to"), n("author"));
+      return W4.body(n("refers_to"), n("author"));
     case "closing":
-      return W3.closing(n("author"), n("ends_at"), str(v.evidence));
+      return W4.closing(n("author"), n("ends_at"), str(v.evidence));
     case "closed":
-      return W3.closed(n("reason"));
+      return W4.closed(n("reason"));
     case "objection":
-      return W3.objection(n("author"), n("reason"));
+      return W4.objection(n("author"), n("reason"));
     case "late_objection":
-      return W3.lateObjection(n("author"));
+      return W4.lateObjection(n("author"));
     case "progress":
-      return W3.progress(n("key"), n("done"), n("verdict"), opt(" — ", v.note), n("author"));
+      return W4.progress(n("key"), n("done"), n("verdict"), opt(" — ", v.note), n("author"));
     case "opened":
-      return W3.opened(n("author"));
+      return W4.opened(n("author"));
     case "joined":
-      return W3.joined(n("who"));
+      return W4.joined(n("who"));
     case "left":
-      return W3.left(n("who"), str(v.reason));
+      return W4.left(n("who"), str(v.reason));
     case "invite":
-      return W3.invite(n("author"), n("who"));
+      return W4.invite(n("author"), n("who"));
     case "withdraw":
-      return W3.withdraw(n("author"));
+      return W4.withdraw(n("author"));
     case "retract":
-      return W3.retract(n("author"), n("refers_to"), v.after_ack === true);
+      return W4.retract(n("author"), n("refers_to"), v.after_ack === true);
     case "node":
-      return W3.node(n("seq"), n("name"), n("realm"), reasoning);
+      return W4.node(n("seq"), n("name"), n("realm"), reasoning);
     case "link":
-      return W3.link(n("room"), n("rel"));
+      return W4.link(n("room"), n("rel"));
     default:
       return "";
   }
@@ -1248,14 +1452,14 @@ function roomKind(frame) {
     // Observed on the wire (#5893 §4.2, case №1010 [8]): line.fields.after_ack.
     after_ack: fields.after_ack === true
   };
-  const W3 = words(ROOM);
+  const W4 = words(ROOM);
   const rule = RULES[kind2];
   const author = str(values.author);
   if (!rule)
     return {
       kind: kind2,
       rule: "batch",
-      words: W3.unknown(need(kind2)),
+      words: W4.unknown(need(kind2)),
       author,
       phase: null,
       known: false
@@ -1270,22 +1474,22 @@ function roomKind(frame) {
     const id = need(counts ? values.entry_id : values.refers_to);
     const by = need(values.author);
     const addressee = need(to.label);
-    const run = (n) => n === 0 ? W3.asideBody(by, addressee, id) : n > 1 ? W3.asideRun(by, addressee, W3.messages(n), id) : W3.aside(by, addressee, id);
+    const run = (n) => n === 0 ? W4.asideBody(by, addressee, id) : n > 1 ? W4.asideRun(by, addressee, W4.messages(n), id) : W4.aside(by, addressee, id);
     const aside = { pair, counts, run };
     const words3 = run(counts ? 1 : 0);
     return { kind: kind2, rule: "batch", words: words3, author, phase: null, known: true, aside };
   }
-  const pending = kind2 === "said" && f.body_pending === true && !str(f.body) && !str(line.done);
+  const pending2 = kind2 === "said" && f.body_pending === true && !str(f.body) && !str(line.done);
   const aborted = kind2 === "body" && fields.aborted === true;
-  let text3 = kindText(kind2, values, f, pending, aborted);
+  let text3 = kindText(kind2, values, f, pending2, aborted);
   if (kind2 === "closing") {
     const may = Array.isArray(fields.may_object) ? fields.may_object.map((m) => typeof m === "string" ? m : str(obj(m).id)) : [];
     const myId = str(f.to_standing_id);
     const mayI = !!myId && may.includes(myId);
-    text3 += "; " + (mayI ? W3.closingMay(need(values.entry_id)) : W3.closingNot());
+    text3 += "; " + (mayI ? W4.closingMay(need(values.entry_id)) : W4.closingNot());
   }
   const stack = rule === "stack" ? f.stack === "defer" ? "batch" : "interrupt" : rule === "mine" ? inviteMine(f) ? "interrupt" : "batch" : rule === "addressed" ? addressedMine(f) ? "interrupt" : "batch" : rule;
-  const phase = pending ? "pending" : aborted ? "aborted" : null;
+  const phase = pending2 ? "pending" : aborted ? "aborted" : null;
   const bodyInWords = !!str(line.done) && (ASK_KINDS.has(kind2) || kind2 === "progress" || kind2 === "node");
   return {
     kind: kind2,
@@ -1319,6 +1523,11 @@ function namesAddress(f, kind2) {
   const to = kind2 === "ask" ? obj(fields.to).standing : fields.to;
   if (named(to) || named(f.addressee)) return true;
   return (kind2 === "invite" || kind2 === "withdraw") && (named(fields.standing) || named(fields.karta));
+}
+function ownRecord(frame) {
+  const f = frame;
+  if (byMe(f)) return true;
+  return f.event_kind === "room.joined" && seatIs(f, obj(obj(f.line).fields).standing) === true;
 }
 
 // js/shared/addressed.ts
@@ -1372,6 +1581,7 @@ function addressedToMine(frame) {
     return false;
   }
   const closed = rk && ASK_CLOSERS.has(rk.kind) ? askMemory(f) : "";
+  if (ownRecord(frame)) return false;
   const seat = rk ? seatOf(frame, rk.kind) : null;
   if (rk?.kind === "body") {
     const word2 = obj(f.word);
@@ -1392,7 +1602,7 @@ function addressedToMine(frame) {
   if (closed) f.closes_mine = closed;
   if (rk && ASK_CLOSERS.has(rk.kind) && f.addressed === true) return true;
   if (rk?.kind === "invite" || rk?.kind === "withdraw") return inviteMine(f);
-  if (rk && LOUD_KINDS.has(rk.kind)) return true;
+  if (rk && LOUD_KINDS.has(rk.kind)) return f.addressed !== false;
   if (rk && (ASK_KINDS.has(rk.kind) || rk.kind === "retract") || askFromPerson(f)) return false;
   return (frame.origin ?? classifyOrigin(frame, str(f.karta_seq) || void 0)) === "human";
 }
@@ -1415,6 +1625,20 @@ function kind(frame) {
   const p = frame.provenance;
   return frame.type === "message" && p?.via === "platform" && p.auth === "none" && (p.notice === "card_unanswered" || p.notice === "line_due") ? p.notice : null;
 }
+function deliveryOf(v) {
+  const d = rec(v);
+  if (!Array.isArray(d.fronts)) return null;
+  const fronts = [];
+  let malformed = 0;
+  for (const e of d.fronts) {
+    const x = rec(e);
+    const name = x.front === null ? null : text(x.front);
+    const taken = bool(x.taken);
+    if (taken === null || name === null && x.front !== null) malformed++;
+    else fronts.push({ front: name, taken });
+  }
+  return { fronts, malformed, read: text(d.read) };
+}
 function dataOf(frame, notice) {
   const d = rec(frame.provenance?.notice_data);
   const r = rec(d.room);
@@ -1424,11 +1648,16 @@ function dataOf(frame, notice) {
     standing: text(who.standing),
     karta_seq: number(who.karta_seq)
   };
+  const person = notice === "card_unanswered" && who.kind === "person";
   return {
     room: { id: text(r.id), number: number(r.number), realm: text(r.realm) },
     entry_id: number(d.entry_id),
     key: text(d.key),
-    ...notice === "card_unanswered" ? {
+    ...notice === "card_unanswered" ? person ? {
+      to: { ...seat, kind: "person" },
+      last_act_at: timestamp(d.last_act_at),
+      delivery: deliveryOf(d.delivery)
+    } : {
       to: seat,
       listening: bool(d.listening),
       last_act_at: timestamp(d.last_act_at),
@@ -1454,7 +1683,8 @@ function clockNoticeText(frame) {
     lastAct: "last_act_at" in d ? d.last_act_at : null,
     roleCalled: "role_called" in d ? d.role_called : null,
     due: "due_at" in d ? d.due_at : null,
-    escalated: "escalated" in d ? d.escalated : null
+    escalated: "escalated" in d ? d.escalated : null,
+    person: "delivery" in d ? { delivery: d.delivery } : null
   });
 }
 
@@ -1477,12 +1707,12 @@ function superseded(frames) {
     if (line.kind !== "progress" || !key || line.verdict === "bad" || addressedToMine(f)) return;
     const k = `${idOf(rec2(r.room).id) || idOf(rec2(r.room).seq)}|${key}`;
     const e = Number(r.entry_id ?? line.entry_id);
-    const at2 = Number.isFinite(e) ? e : i;
+    const at3 = Number.isFinite(e) ? e : i;
     const was = last.get(k);
-    if (!was) return void last.set(k, { frame: f, at: at2 });
-    if (at2 >= was.at) {
+    if (!was) return void last.set(k, { frame: f, at: at3 });
+    if (at3 >= was.at) {
       out2.add(was.frame);
-      last.set(k, { frame: f, at: at2 });
+      last.set(k, { frame: f, at: at3 });
     } else out2.add(f);
   });
   return out2;
@@ -1501,17 +1731,17 @@ function card(value) {
   const r = rec(c.room);
   const a = rec(c.asker);
   const [id, num, realm] = [text(r.id), number(r.number), text(r.realm)];
-  const [entry, key, at2] = [number(c.entry_id), text(c.key), timestamp(c.asked_at)];
+  const [entry, key, at3] = [number(c.entry_id), text(c.key), timestamp(c.asked_at)];
   const standing_id = orNull(a.standing_id, text);
   const standing = orNull(a.standing, text);
   const karta_seq = orNull(a.karta_seq, number);
-  if (!id || !num || !realm || !entry || !key || !at2 || c.asker !== a) return null;
+  if (!id || !num || !realm || !entry || !key || !at3 || c.asker !== a) return null;
   if (standing_id === void 0 || standing === void 0 || karta_seq === void 0) return null;
   return {
     room: { id, number: num, realm },
     entry_id: entry,
     key,
-    asked_at: at2,
+    asked_at: at3,
     asker: { standing_id, standing, karta_seq }
   };
 }
@@ -1526,10 +1756,10 @@ function itemsOf(v) {
 function openCards(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const v = value;
-  const { count, oldest_at: at2 } = v;
+  const { count, oldest_at: at3 } = v;
   if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) return null;
-  if (count === 0) return at2 === null ? { count, oldest_at: null, ...itemsOf(v) } : null;
-  const oldest = timestamp(at2);
+  if (count === 0) return at3 === null ? { count, oldest_at: null, ...itemsOf(v) } : null;
+  const oldest = timestamp(at3);
   return oldest ? { count, oldest_at: oldest, ...itemsOf(v) } : null;
 }
 var openCardsText = (frame) => {
@@ -1605,9 +1835,9 @@ function carryGraphMarks(frame, keys) {
 }
 var evOf = (v) => typeof v === "number" || typeof v === "string" && v ? `ev:${v}` : "";
 function eventKeyOf(frame) {
-  const via = frame?.provenance?.via;
-  if (via === "room") return evOf(frame?.event_id);
-  if (via !== "graph") return "";
+  const via2 = frame?.provenance?.via;
+  if (via2 === "room") return evOf(frame?.event_id);
+  if (via2 !== "graph") return "";
   const body = frame?.body;
   if (!body || typeof body !== "object" || Array.isArray(body)) return "";
   return evOf(body.event_id);
@@ -1798,18 +2028,19 @@ function tail(frame, withReply) {
   return parts.length ? `, ${parts.join(", ")}` : "";
 }
 var markFrame = (text3) => `${FRAME_MARK} ${text3}`;
-function humanWordReply(frame, origin2) {
-  if (origin2 !== "human") return "";
+function directWordReply(frame, origin2) {
+  if (!isDirectWord({ ...frame, origin: origin2 })) return "";
+  const person = origin2 === "human";
   const f = frame;
   const p = rec3(frame.provenance);
-  const karta = idOf3(p.from_karta_seq) || idOf3(p.user_karta_seq);
+  const karta = idOf3(p.from_karta_seq) || (person ? idOf3(p.user_karta_seq) : "");
   const missing = {
     realm: !idOf3(f.realm),
     karta: !karta,
     standing: !idOf3(p.from_standing),
     id: !idOf3(frame.id)
   };
-  return Object.values(missing).every((x) => !x) ? T().humanWordReply(need(f.realm), need(karta), need(p.from_standing), need(frame.id)) : T().noReplyAddress(missing);
+  return Object.values(missing).every((x) => !x) ? T().directWordReply(need(f.realm), need(karta), need(p.from_standing), need(frame.id)) : T().noReplyAddress(missing, person);
 }
 function frameToText(frame, raw, withCase = true) {
   const text3 = frameText(frame, raw, withCase);
@@ -1844,7 +2075,7 @@ function frameText(frame, raw, withCase) {
   }
   const lines = [`${whoOf2(frame, true) || "?"}${tail(frame, true)}`];
   if (text3) lines.push(text3);
-  const reply = humanWordReply(frame, origin2);
+  const reply = directWordReply(frame, origin2);
   if (reply) lines.push(reply);
   if (isLifeCheck(frame)) lines.push(T().lifeCheckSeat(warnedSeat(frame)), T().lifeCheckReply());
   return lines.join("\n");
@@ -2007,13 +2238,13 @@ function repeatedKeys(text3) {
   let block = null;
   for (const line of f ? f.lines.slice(1, f.end) : []) {
     const kv = PAIR.exec(line);
-    const at2 = line.search(/\S/);
-    if (!kv || line[at2] === "-") continue;
+    const at3 = line.search(/\S/);
+    if (!kv || line[at3] === "-") continue;
     const name = unquote(kv[1]);
-    if (at2 === 0) block = TOP.test(line) ? { root: name, at: -1 } : null;
-    else if (!block || block.at >= 0 && block.at !== at2) continue;
-    else block.at = at2;
-    const key = at2 === 0 ? name : `${block?.root}.${name}`;
+    if (at3 === 0) block = TOP.test(line) ? { root: name, at: -1 } : null;
+    else if (!block || block.at >= 0 && block.at !== at3) continue;
+    else block.at = at3;
+    const key = at3 === 0 ? name : `${block?.root}.${name}`;
     (seen.has(key) ? twice : seen).add(key);
   }
   return [...twice];
@@ -2077,14 +2308,14 @@ function hasCover(text3, cover = COVER) {
   return !!pairs && formsIn(pairs, cover).length > 0;
 }
 function formOf2(pairs, cover = COVER) {
-  const W3 = words(ROOT_SEAT);
+  const W4 = words(ROOT_SEAT);
   const listed = (keys) => keys.map((k) => `'${k}'`).join(", ");
   const found = formsIn(pairs, cover);
   if (found.length > 1)
-    return { why: W3.manyForms(cover.file, listed(found.map(([, f]) => f.graph))) };
+    return { why: W4.manyForms(cover.file, listed(found.map(([, f]) => f.graph))) };
   const [lang2, form] = found[0] ?? [];
   const all = [cover.root, ...Object.values(cover.forms).map((f) => f.graph)];
-  if (!lang2 || !form) return { why: W3.noForm(cover.file, listed(all)) };
+  if (!lang2 || !form) return { why: W4.noForm(cover.file, listed(all)) };
   return { lang: lang2, form };
 }
 var LEAD2 = /^[\s`'"<]*/;
@@ -2097,37 +2328,37 @@ var distinct = (re, v) => [
   ...new Set([...v.matchAll(re)].map((m) => m[1]))
 ];
 function seatOfBlock(block, cover = COVER) {
-  const W3 = words(ROOT_SEAT);
+  const W4 = words(ROOT_SEAT);
   const key = (f) => `${cover.root}.${f}`;
   const graph = block.get("graph")?.trim();
-  if (!graph) return { why: W3.noKey(cover.file, key("graph")) };
+  if (!graph) return { why: W4.noKey(cover.file, key("graph")) };
   if (!/^(?:r\d+|@[\w.-]+\/[\w.-]*\w)$/.test(graph))
-    return { why: W3.noGraph(cover.file, key("graph")) };
+    return { why: W4.noGraph(cover.file, key("graph")) };
   const role2 = block.get("agent_role")?.trim();
-  if (!role2) return { why: W3.noKey(cover.file, key("agent_role")) };
-  if (!/^\d+$/.test(role2)) return { why: W3.notNumber(cover.file, key("agent_role")) };
+  if (!role2) return { why: W4.noKey(cover.file, key("agent_role")) };
+  if (!/^\d+$/.test(role2)) return { why: W4.notNumber(cover.file, key("agent_role")) };
   return { realm: graph, karta: role2 };
 }
 function seatOfPairs(pairs, cover = COVER) {
-  const W3 = words(ROOT_SEAT);
+  const W4 = words(ROOT_SEAT);
   const of = formOf2(pairs, cover);
   if ("why" in of) return of;
   const keys = of.form;
   const graph = pairs.get(keys.graph)?.trim();
-  if (!graph) return { why: W3.noKey(cover.file, keys.graph) };
+  if (!graph) return { why: W4.noKey(cover.file, keys.graph) };
   const role2 = pairs.get(keys.role)?.trim();
-  if (!role2) return { why: W3.noKey(cover.file, keys.role) };
+  if (!role2) return { why: W4.noKey(cover.file, keys.role) };
   const g = graphOfSlot(graph.replace(LEAD2, ""), keys.graphJoins ?? []);
-  if (!g) return { why: W3.noGraph(cover.file, keys.graph) };
-  if ("many" in g) return { why: W3.manyGraphs(cover.file, keys.graph, g.many.join(", ")) };
+  if (!g) return { why: W4.noGraph(cover.file, keys.graph) };
+  if ("many" in g) return { why: W4.manyGraphs(cover.file, keys.graph, g.many.join(", ")) };
   const r = role2.replace(LEAD2, "");
   const roles = distinct(roleRef(keys.roleQuotes, "g"), r);
   if (roles.length > 1)
-    return { why: W3.manyRoles(cover.file, keys.role, roles.map((n) => `#${n}`).join(", ")) };
+    return { why: W4.manyRoles(cover.file, keys.role, roles.map((n) => `#${n}`).join(", ")) };
   const first = roleRef(keys.roleQuotes).exec(r);
   if (!first)
     return {
-      why: W3.noRoleRef(cover.file, keys.role, `#N ${keys.roleQuotes[0]}…${keys.roleQuotes[1]}`)
+      why: W4.noRoleRef(cover.file, keys.role, `#N ${keys.roleQuotes[0]}…${keys.roleQuotes[1]}`)
     };
   return { realm: g.realm, karta: first[1] };
 }
@@ -2165,12 +2396,12 @@ var text2 = (path) => {
   }
 };
 function repoRoot(dir) {
-  let at2 = resolve3(dir);
+  let at3 = resolve3(dir);
   for (; ; ) {
-    if (exists(join4(at2, ".git"))) return at2;
-    const up = dirname(at2);
-    if (up === at2) return null;
-    at2 = up;
+    if (exists(join4(at3, ".git"))) return at3;
+    const up = dirname(at3);
+    if (up === at3) return null;
+    at3 = up;
   }
 }
 function startHook(settings, mark) {
@@ -2281,11 +2512,11 @@ var SPEAKING = /* @__PURE__ */ new Map([
 ]);
 function speaks(name, input) {
   if (typeof name !== "string") return false;
-  const is = (t) => name === t || name.endsWith(`__${t}`);
+  const is2 = (t) => name === t || name.endsWith(`__${t}`);
   const i = input;
-  if (is(tool("stand"))) return i?.status != null;
+  if (is2(tool("stand"))) return i?.status != null;
   for (const [t, acts] of SPEAKING)
-    if (is(t)) return typeof i?.action === "string" && acts.has(i.action);
+    if (is2(t)) return typeof i?.action === "string" && acts.has(i.action);
   return false;
 }
 var marked = (text3) => text3.trimStart().startsWith(FRAME_MARK);
@@ -2372,10 +2603,50 @@ var CFG = new Proxy({}, {
 // js/bridge/linelimit.ts
 var MIB = 1024 * 1024;
 var LIMIT_ENV = envName("BRIDGE_MAX_LINE_BYTES");
+function lineLimit() {
+  const raw = envOf(LIMIT_ENV)?.trim();
+  const v = Number(raw);
+  return raw && Number.isInteger(v) && v >= 0 ? v : MIB;
+}
+var mb = (bytes) => (bytes / MIB).toFixed(1);
+function cutOf(msg) {
+  if (msg.error !== void 0 && msg.error !== null) {
+    const code = msg.error.code;
+    const named2 = typeof code === "number" || typeof code === "string" && code.length <= 32;
+    return { kind: "error", code: named2 ? code : "?" };
+  }
+  return msg.result?.isError === true ? { kind: "refusal" } : { kind: "result" };
+}
+function harnessLine(msg, log2) {
+  const line = JSON.stringify(msg);
+  const limit = lineLimit();
+  const size = Buffer.byteLength(line, "utf8");
+  if (!limit || size <= limit) return line + "\n";
+  const isResponse = msg.method === void 0 && msg.id !== void 0 && msg.id !== null;
+  if (!isResponse) {
+    log2(
+      `a ${msg.method ?? "message"} of ${size} bytes is over the harness's line limit of ${limit} — dropped`
+    );
+    return null;
+  }
+  log2(
+    `the answer to ${JSON.stringify(msg.id)} is ${size} bytes, over the harness's line limit of ${limit} — refused in its place`
+  );
+  const refusal = {
+    jsonrpc: "2.0",
+    id: msg.id,
+    error: {
+      code: -32001,
+      message: `${BRIDGE_NAME} ${BUILD}: ${words(LINE_LIMIT).tooLong(mb(size), mb(limit), cutOf(msg))}.`
+    }
+  };
+  return JSON.stringify(refusal) + "\n";
+}
 
 // js/bridge/streams.ts
 var deadStreams = /* @__PURE__ */ new WeakSet();
 var out = scoped(() => ({ stream: null }));
+var sessionStream = () => out.stream ?? process.stdout;
 var processLog = null;
 function canWrite(s) {
   return !!s && !deadStreams.has(s) && !s.destroyed && s.writable !== false;
@@ -2401,68 +2672,29 @@ function log(msg) {
   if (sink) sink(line);
   else writeTo(process.stderr, line);
 }
-
-// js/bridge/realms.ts
-var aliases = scoped(() => /* @__PURE__ */ new Map());
-var R = scoped(() => ({ listing: null }));
-
-// js/bridge/cardanswered.ts
-var S2 = scoped(() => ({ answered: /* @__PURE__ */ new Set() }));
-
-// js/shared/stalebatch.ts
-var STALE_BURST_KEEP = 20;
-var BODY_CAP = 800;
-var shownOf = (frames, body) => body.shown.filter((i) => Number.isSafeInteger(i) && i >= 0).map((i) => frames[i]).filter((f) => f?.type === "message");
-function batchBodyText(frames, body, riding = []) {
-  const shown = shownOf(frames, body);
-  const bodies = underCounts(
-    [...riding, ...shown],
-    textShown(shown, BODY_CAP),
-    body.incomplete,
-    frames
-  );
-  return [body.head, ...bodies].filter(Boolean).join("\n\n");
+function debug(msg) {
+  if (CFG?.debug) log(`debug: ${msg}`);
 }
-function staleBatch(all, has, riding = [], headed = true) {
-  const { shown: frames, kept: kept3, keys } = splitBatch(all, STALE_BURST_KEEP, has);
-  const count = kept3.length;
-  if (!count) return { text: "", keys };
-  const body = {
-    // Headless or not, a batch that did not fit whole says what was left out.
-    head: headed || count > frames.length ? words(STALE).head(count, frames.length) : "",
-    shown: frames.map((f) => all.indexOf(f)),
-    incomplete: count > frames.length
-  };
-  return { text: batchBodyText(all, body, ridingOf(riding, frames, has)), keys, body };
+function emit(msg) {
+  if (!out.stream && processLog)
+    return processLog(`emit outside of a session, dropped: ${JSON.stringify(msg).slice(0, 200)}
+`);
+  const s = sessionStream();
+  const line = s === process.stdout ? harnessLine(msg, log) : JSON.stringify(msg) + "\n";
+  if (line) writeTo(s, line);
 }
-function ridingOf(riding, frames, has) {
-  const own = new Set(frames.flatMap((f) => deliveryKeys(f)));
-  return riding.filter((f) => !frames.includes(f) && !eventIn(f, (k) => has(k) || own.has(k)));
-}
-
-// js/bridge/backlog.ts
-var BACKLOG_MS = Number(process.env[envName("BRIDGE_BACKLOG_MS")]) || 1500;
-
-// js/bridge/holdrecord.ts
-var S3 = scoped(() => /* @__PURE__ */ new Map());
-var H = scoped(() => ({ session: null }));
-var B = scoped(() => /* @__PURE__ */ new Map());
-
-// js/bridge/roomstack.ts
-var ROOM_BATCH_MS = Number(process.env[envName("BRIDGE_ROOM_BATCH_MS")]) || 6e4;
-
-// js/bridge/sweep.ts
-var SEEN_FILE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1e3;
-
-// js/shared/clients.ts
-var OPENCODE_CLIENT = CLIENTS.opencode;
-var PI_CLIENT = CLIENTS.pi;
-var HARNESS_VERSION_ENV = envName("HARNESS_VERSION");
-var SKILLS_ROOT_ENV = envName("SKILLS_ROOT");
 
 // js/shared/fields.ts
 var FIELDS_CAPABILITY = STRUCTURED_CAPABILITY;
 var FIELDS_CAPABILITIES = { experimental: { [FIELDS_CAPABILITY]: {} } };
+var obj2 = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+function withFieldsAsked(initParams) {
+  const p = obj2(initParams);
+  const caps = obj2(p.capabilities);
+  const exp = obj2(caps.experimental);
+  if (FIELDS_CAPABILITY in exp) return p;
+  return { ...p, capabilities: { ...caps, experimental: { ...exp, [FIELDS_CAPABILITY]: {} } } };
+}
 
 // js/bridge/store.ts
 import { createHash as createHash3 } from "node:crypto";
@@ -2523,6 +2755,53 @@ function storePath() {
   const h = b64url(sha256(u.origin + u.pathname)).slice(0, 10);
   return join6(CFG.authDir, `${u.hostname}_${h}.json`);
 }
+function loadStore() {
+  try {
+    return JSON.parse(readFileSync8(storePath(), "utf8"));
+  } catch {
+    return {};
+  }
+}
+function saveStore(patch) {
+  mkdirSync(CFG.authDir, { recursive: true, mode: 448 });
+  const next = {
+    ...loadStore(),
+    ...patch,
+    server_url: CFG.serverUrl,
+    updated_at: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  const tmp = `${storePath()}.tmp-${process.pid}`;
+  try {
+    writeFileSync2(tmp, JSON.stringify(next, null, 2), { mode: 384 });
+    renameSync2(tmp, storePath());
+  } catch (e) {
+    try {
+      unlinkSync(tmp);
+    } catch {
+    }
+    throw e;
+  }
+  return next;
+}
+function serverCachePath() {
+  return storePath() + ".server-answers";
+}
+function loadServerCache() {
+  try {
+    return JSON.parse(readFileSync8(serverCachePath(), "utf8"));
+  } catch {
+    return {};
+  }
+}
+function saveServerCache(patch) {
+  try {
+    mkdirSync(CFG.authDir, { recursive: true, mode: 448 });
+    const tmp = `${serverCachePath()}.tmp-${process.pid}`;
+    writeFileSync2(tmp, JSON.stringify({ ...loadServerCache(), ...patch }), { mode: 384 });
+    renameSync2(tmp, serverCachePath());
+  } catch {
+  }
+}
 function grantLogPath() {
   return join6(CFG.authDir, "grant.log");
 }
@@ -2541,11 +2820,17 @@ function appendJournal(path, msg) {
     if (!lines.length) return;
     mkdirSync(CFG.authDir, { recursive: true, mode: 448 });
     rotateJournal(path, 128e3);
-    const at2 = `${(/* @__PURE__ */ new Date()).toISOString()} pid=${process.pid} ${BUILD}`;
-    appendFileSync2(path, lines.map((l) => `${at2} ${l}
+    const at3 = `${(/* @__PURE__ */ new Date()).toISOString()} pid=${process.pid} ${BUILD}`;
+    appendFileSync2(path, lines.map((l) => `${at3} ${l}
 `).join(""), { mode: 384 });
   } catch {
   }
+}
+function standingsLogPath() {
+  return join6(CFG.authDir, "standings.log");
+}
+function standingLog(msg) {
+  appendJournal(standingsLogPath(), msg);
 }
 function downPath() {
   return storePath() + ".down";
@@ -2574,6 +2859,35 @@ function clearDown() {
   try {
     unlinkSync(downPath());
   } catch {
+  }
+}
+
+// js/bridge/clock.ts
+var SKEW_NOISE_MS = 5e3;
+var SKEW_MATERIAL_MS = 3e4;
+var clockSkewMs = null;
+function skewMs() {
+  if (clockSkewMs === null) {
+    const s = Number(loadStore().clock_skew_ms);
+    clockSkewMs = Number.isFinite(s) ? s : 0;
+  }
+  return clockSkewMs;
+}
+function noteServerDate(res) {
+  const d = Date.parse(res?.headers?.get("date") || "");
+  if (!Number.isFinite(d)) return;
+  const measured = d - Date.now();
+  const skew = Math.abs(measured) < SKEW_NOISE_MS ? 0 : measured;
+  const prev = skewMs();
+  clockSkewMs = skew;
+  if (Math.abs(skew - prev) >= SKEW_MATERIAL_MS) {
+    try {
+      saveStore({ clock_skew_ms: skew });
+    } catch {
+    }
+    grantLog(
+      skew === 0 ? "machine clock is back in step with the server" : `machine clock is ${Math.round(Math.abs(skew) / 1e3)}s ${skew > 0 ? "behind" : "ahead of"} the server — token hours are judged by the server's clock (fix NTP to stop paying a 401 per rotation)`
+    );
   }
 }
 
@@ -2810,6 +3124,32 @@ function downHttp(knock, status, body, retryAfter) {
   );
 }
 
+// js/bridge/handshake.ts
+var boundByHandshake = (answer) => {
+  const sign = (answer?.result?.capabilities?.experimental ?? {})[STANDING_CAPABILITY];
+  return sign?.bound === true && sign.opened !== true;
+};
+
+// js/bridge/oauth/authlock.ts
+import {
+  mkdirSync as mkdirSync3,
+  readdirSync as readdirSync2,
+  readFileSync as readFileSync10,
+  renameSync as renameSync4,
+  unlinkSync as unlinkSync3,
+  writeFileSync as writeFileSync4
+} from "node:fs";
+function authLockPath() {
+  return storePath() + ".auth-pending";
+}
+function readAuthLock() {
+  try {
+    return JSON.parse(readFileSync10(authLockPath(), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 // js/bridge/oauth/discovery.ts
 var REGISTRATION_REUSE_MS = 45 * 6e4;
 
@@ -2831,6 +3171,19 @@ var never = new Promise(() => {
 var CLAIM_WAIT_MS = Number(process.env[envName("BRIDGE_CLAIM_WAIT_MS")]) || 15e3;
 var LANDED_POLL_MS = Number(process.env[envName("BRIDGE_LANDED_POLL_MS")]) || 2e3;
 var RELEASE_GAP_MS = Number(process.env[envName("BRIDGE_RELEASE_GAP_MS")]) || 0;
+var linkPrefix = (port) => `http://127.0.0.1:${port}/login?k=`;
+var grantPrint = (t) => {
+  const both = [t?.refresh_token, t?.access_token].filter(Boolean).join("|");
+  return both ? b64url(sha256(both)).slice(0, 16) : "";
+};
+function published(l) {
+  if (!l?.authorize_url || !l.state || !l.verifier) return false;
+  if (!l.authorize_url.startsWith(linkPrefix(l.callback_port))) return false;
+  return l.grant === void 0 || grantPrint(loadStore().tokens) === l.grant;
+}
+function loginPublished() {
+  return published(readAuthLock());
+}
 
 // js/bridge/repeat.ts
 var OWN_CALL_PREFIX = `${ID_PREFIX}bridge-call-`;
@@ -2839,12 +3192,25 @@ var SAFE_ACTIONS = {
   [tool("channel")]: /* @__PURE__ */ new Set(["list"]),
   [tool("realm")]: /* @__PURE__ */ new Set(["list"])
 };
+function repeatable(msg) {
+  if (msg?.id === void 0 || msg?.id === null) return true;
+  if (msg.method === "initialize" || msg.method === "tools/list") return true;
+  if (msg.method !== "tools/call") return false;
+  const name = String(msg.params?.name ?? "");
+  if (READ_TOOLS.has(name)) return true;
+  const action = String(msg.params?.arguments?.action ?? "");
+  if (ownPlaceEnd(msg, name, action)) return true;
+  return !!SAFE_ACTIONS[name]?.has(action);
+}
+function ownPlaceEnd(msg, name, action) {
+  return name === tool("channel") && (action === "revoke" || action === "close") && String(msg.id ?? "").startsWith(OWN_CALL_PREFIX);
+}
 
 // js/bridge/gatestay.ts
 var LIMIT_MS = ((v) => Number.isFinite(v) && v > 0 ? v : 2e4)(
   Number(process.env[envName("BRIDGE_RETURN_LIMIT_MS")])
 );
-var S4 = scoped(() => ({
+var S2 = scoped(() => ({
   stay: null,
   /** When the current stay began, and the time at the gate before it. */
   from: 0,
@@ -2852,19 +3218,19 @@ var S4 = scoped(() => ({
   asking: /* @__PURE__ */ new Set()
 }));
 var tell = () => {
-  for (const ask of [...S4.asking]) ask();
+  for (const ask of [...S2.asking]) ask();
 };
 function stayAt(left) {
   const now2 = Date.now();
-  if (S4.stay) S4.spent += now2 - S4.from;
+  if (S2.stay) S2.spent += now2 - S2.from;
   const me = { left };
-  S4.stay = me;
-  S4.from = now2;
+  S2.stay = me;
+  S2.from = now2;
   tell();
   return () => {
-    if (S4.stay !== me) return;
-    S4.spent += Date.now() - S4.from;
-    S4.stay = null;
+    if (S2.stay !== me) return;
+    S2.spent += Date.now() - S2.from;
+    S2.stay = null;
     tell();
   };
 }
@@ -3023,6 +3389,15 @@ var note = (line) => {
   log(line);
   grantLog(line);
 };
+function noteOpened(id) {
+  note(`opened upstream session ${id}`);
+}
+function closeSession(s, why) {
+  const p = gated({ s, why, server: CFG.serverUrl, scope: currentScope() });
+  flying.add(p);
+  void p.finally(() => flying.delete(p));
+  return p;
+}
 var gated = (c) => runIn(c.scope, () => {
   if (CFG.serverUrl !== c.server)
     return Promise.resolve(unsent(c.s.id, "its session's scope is gone"));
@@ -3050,15 +3425,15 @@ onAnswered(() => {
 async function send(c) {
   const { s, why } = c;
   if (loadDown()) return keep(c);
-  const headers = { "mcp-session-id": s.id };
-  if (s.token) headers.authorization = `Bearer ${s.token}`;
-  if (s.protocolVersion) headers["mcp-protocol-version"] = s.protocolVersion;
+  const headers2 = { "mcp-session-id": s.id };
+  if (s.token) headers2.authorization = `Bearer ${s.token}`;
+  if (s.protocolVersion) headers2["mcp-protocol-version"] = s.protocolVersion;
   let outcome;
   try {
     const res = await throughWindow(
       () => namedFetch(c.server, {
         method: "DELETE",
-        headers,
+        headers: headers2,
         signal: AbortSignal.timeout(CLOSE_MS)
       })
     );
@@ -3074,7 +3449,16 @@ async function send(c) {
 }
 
 // js/bridge/statusheard.ts
-var S5 = scoped(() => ({ told: /* @__PURE__ */ new Set(), later: [] }));
+var S3 = scoped(() => ({ told: /* @__PURE__ */ new Set(), later: [] }));
+var MAX = 8;
+function hearLater(text3) {
+  S3.later = [...S3.later, text3];
+}
+function toldTrim(doing) {
+  const told = S3.told;
+  told.add(doing);
+  for (const d of told) if (told.size > MAX) told.delete(d);
+}
 
 // js/shared/toolreads.ts
 var READ_TOOLS2 = new Set(["look", "orient", "search", "semantic_search"].map(tool));
@@ -3096,6 +3480,7 @@ var READ_ACTIONS = {
 };
 
 // js/bridge/toolsync.ts
+var LIST_CHANGED = "notifications/tools/list_changed";
 var T2 = scoped(() => ({
   served: null,
   // each harness session has its own list
@@ -3112,6 +3497,41 @@ var T2 = scoped(() => ({
   actions: /* @__PURE__ */ new Set()
   // known schemas in this session, never a process-wide help list
 }));
+var isListChanged = (m) => m?.method === LIST_CHANGED && (m.id === void 0 || m.id === null);
+function tell2(emit2, why, again = false) {
+  if (T2.told && !again) return;
+  T2.told = true;
+  log(`${why} — telling the harness (tools/list_changed)`);
+  emit2({ jsonrpc: "2.0", method: LIST_CHANGED });
+}
+function heardListChanged(sent, emit2) {
+  T2.actions.clear();
+  if (T2.listing.has(sent)) return void T2.heldBack.add(sent);
+  tell2(emit2, `the server said its tool list changed (answering ${sent?.method})`);
+}
+
+// js/shared/seat.ts
+var normKarta = (k) => String(k ?? "").trim().replace(/^#/, "");
+
+// js/bridge/names.ts
+var normName = (n) => typeof n === "string" ? n.trim() : "";
+
+// js/bridge/unnamed.ts
+var SEAT_MOVES = /* @__PURE__ */ new Set(["connect", "mint", "register"]);
+var HUMAN = /* @__PURE__ */ new Set(["me", "realm-owner"]);
+function unnamedSeatRefusal(msg) {
+  if (msg?.method !== "tools/call" || msg.params?.name !== tool("channel")) return null;
+  const a = msg.params.arguments ?? {};
+  const action = String(a.action);
+  if (!SEAT_MOVES.has(action) || normName(a.name)) return null;
+  if (envOf(envName("BRIDGE_OWNER_ROLE"))?.trim() === "1" && HUMAN.has(normKarta(a.karta)))
+    return null;
+  return {
+    jsonrpc: "2.0",
+    id: msg.id,
+    result: { isError: true, content: [{ type: "text", text: words(UNNAMED).refused(action) }] }
+  };
+}
 
 // js/bridge/transport.ts
 var state = scoped(() => ({
@@ -3150,7 +3570,456 @@ var state = scoped(() => ({
   // The session that came back through the machine's return gate: its further returns are its tail (#11413).
   returned: null
 }));
+function noteSessionChange(oldId, newId) {
+  if (oldId && oldId !== newId)
+    hearLater(words(SESSION_CHANGE).changed(oldId.slice(-8), newId?.slice(-8) ?? "?"));
+}
+async function throughReturn(knock, opens = false) {
+  const back = !opens && !!state.sessionId && state.returned === state.sessionId;
+  const got = await throughGate(CFG.serverUrl, knock, back ? "tail" : "return");
+  state.returned = state.sessionId === state.goneSession ? null : state.sessionId;
+  return got;
+}
+function letGo(why) {
+  const id = state.sessionId;
+  state.sessionId = null;
+  state.sessionToken = null;
+  state.returned = null;
+  if (!id || id === state.goneSession) return Promise.resolve();
+  return closeSession({ id, token: bearer(), protocolVersion: state.protocolVersion }, why);
+}
+function standingHeader() {
+  const s = state.standing;
+  if (!s?.realm || s.karta == null || !s.name) return null;
+  const h = `${s.realm} ${s.karta} ${s.name}`;
+  if (!/^[\x21-\x7e]+ [\x21-\x7e]+ [\x21-\x7e]+$/.test(h)) return null;
+  return h;
+}
+async function* sseEvents(body) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  while (true) {
+    const { done: done2, value } = await reader.read();
+    if (done2) break;
+    buf += decoder.decode(value, { stream: true });
+    let m;
+    while ((m = /\r?\n\r?\n/.exec(buf)) !== null) {
+      const raw = buf.slice(0, m.index);
+      buf = buf.slice(m.index + m[0].length);
+      const data = raw.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, "")).join("\n");
+      if (data) yield data;
+    }
+  }
+}
+var TLS_REFUSALS = /* @__PURE__ */ new Set([
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UNABLE_TO_GET_ISSUER_CERT",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "CERT_HAS_EXPIRED",
+  "CERT_NOT_YET_VALID",
+  "CERT_UNTRUSTED",
+  "CERT_REVOKED",
+  "ERR_TLS_CERT_ALTNAME_INVALID"
+]);
+var bearer = () => CFG.pat ?? loadStore().tokens?.access_token ?? null;
+var seatLeft = () => false;
+var seatLeftJudgedBy = (judge) => {
+  seatLeft = judge;
+};
+async function post2(msg, heard) {
+  let answered2 = false;
+  let boundByHeader = null;
+  let answerSession = null;
+  const noteBinding = (answer) => {
+    if (!boundByHeader || !boundByHandshake(answer)) return;
+    if (standingHeader() !== boundByHeader || state.places.length > 0) return;
+    if (seatLeft()) return;
+    if (!answerSession || state.sessionId !== answerSession) return;
+    state.standingSession = state.sessionId;
+    log(
+      `standing bound by the handshake header (${state.standing?.name ?? "unnamed"}) — no register replay`
+    );
+  };
+  const onMessage = (m) => {
+    if (msg.method && msg.id !== void 0 && m.id === msg.id) answered2 = true;
+    if (answerSession && answerSession === state.sessionId && msg.id !== void 0 && m.id === msg.id && (msg.method !== "initialize" || !!m.result && !m.error)) {
+      noteSessionChange(state.confirmedSession, answerSession);
+      state.confirmedSession = answerSession;
+    }
+    if (boundByHeader && msg.id !== void 0 && m.id === msg.id) noteBinding(m);
+    if (isListChanged(m)) heardListChanged(msg, emit);
+    else heard(m);
+  };
+  const requireAnswer = () => {
+    if (msg.method && msg.id !== void 0 && !answered2)
+      throw new UpstreamError(
+        "upstream ended the response without an answer",
+        "network",
+        null,
+        UpstreamError.UNKNOWN,
+        true
+      );
+  };
+  const unnamed = unnamedSeatRefusal(msg);
+  if (unnamed) return void onMessage(unnamed);
+  const headers2 = {
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream"
+  };
+  const locale = SERVER_LOCALE[lang()];
+  if (locale) headers2["accept-language"] = locale;
+  const token = bearer();
+  if (token) headers2.authorization = `Bearer ${token}`;
+  else if (loginPublished())
+    throw new UpstreamError("unauthorized (login pending)", "auth", null, UpstreamError.NOT_SENT);
+  const gate = admit();
+  if (gate.refused) throw new DownError(null, UpstreamError.NOT_SENT, false, gate.waitMs);
+  const isInit = msg?.method === "initialize";
+  if (isInit && state.sessionId) {
+    log(`initialize under a held session id (${state.sessionId}) — sent without it`);
+    void letGo("the harness re-initialized");
+  }
+  const sentSession = state.sessionId;
+  if (sentSession) headers2["mcp-session-id"] = sentSession;
+  if (state.protocolVersion) headers2["mcp-protocol-version"] = state.protocolVersion;
+  boundByHeader = isInit ? standingHeader() : null;
+  if (boundByHeader) headers2["x-nks-standing"] = boundByHeader;
+  const sent = isInit ? { ...msg, params: withFieldsAsked(msg.params) } : msg;
+  const send2 = () => namedFetch(CFG.serverUrl, {
+    method: "POST",
+    headers: headers2,
+    body: JSON.stringify(sent),
+    signal: AbortSignal.timeout(CFG.timeoutMs)
+  });
+  let res;
+  try {
+    res = await send2().catch((e) => {
+      if (!closedUnder(e) || !repeatable(msg)) throw e;
+      log(
+        `upstream connection closed under ${msg?.method} before the answer — sending it once more`
+      );
+      return send2();
+    });
+  } catch (e) {
+    const err = e;
+    const timedOut = err.name === "TimeoutError";
+    const code = errorCode(e);
+    const message = errorMessage(e);
+    const tls = TLS_REFUSALS.has(code ?? "");
+    const reason = timedOut ? `no answer within ${CFG.timeoutMs}ms` : (code && !message.includes(code) ? `${message} (${code})` : message) + (tls ? " — the server's certificate is not trusted on this machine (a corporate TLS inspection?); give the bridge the organisation's CA in NODE_EXTRA_CA_CERTS" : "");
+    const neverLeft = !timedOut && (tls || NEVER_LEFT.has(code ?? ""));
+    const outcome = neverLeft ? UpstreamError.NOT_SENT : UpstreamError.UNKNOWN;
+    const again = !timedOut && !tls;
+    const down = neverLeft && !tls;
+    if (!down) {
+      gate.knock.release();
+      throw new UpstreamError(`upstream unreachable: ${reason}`, "network", null, outcome, again);
+    }
+    throw new DownError(`upstream unreachable: ${reason}`, outcome, again, failed(gate.knock, 0));
+  }
+  noteServerDate(res);
+  if (DOWN_HTTP.has(res.status)) {
+    const body = await res.text().catch(() => "");
+    const pause2 = retryAfterMs(res.headers.get("retry-after"), body);
+    throw downHttp(gate.knock, res.status, body.slice(0, 300), pause2);
+  }
+  answered(gate.knock);
+  if (res.status === 401) {
+    const challenge = res.headers.get("www-authenticate") || "";
+    const body = await res.text().catch(() => "");
+    if (sentSession && /credential_mismatch/i.test(`${challenge} ${body}`))
+      throw new UpstreamError(
+        "session credential mismatch",
+        "session",
+        null,
+        UpstreamError.NOT_SENT
+      );
+    throw new UpstreamError(challenge || "unauthorized", "auth", token, UpstreamError.NOT_SENT);
+  }
+  if (res.status === 404 && sentSession) {
+    res.body?.cancel?.();
+    state.goneSession = sentSession;
+    if (state.returned === sentSession) state.returned = null;
+    throw new UpstreamError("session expired upstream", "session", null, UpstreamError.NOT_SENT);
+  }
+  const sid = res.headers.get("mcp-session-id");
+  if (sid && (isInit || sentSession === state.sessionId)) {
+    if (sid !== state.sessionId && !isInit) {
+      log(
+        `upstream replaced the session mid-call (${state.sessionId} -> ${sid}) — this call may have gone unattributed`
+      );
+    }
+    if (sid !== state.sessionId) {
+      noteOpened(sid);
+    }
+    state.sessionId = sid;
+    state.sessionToken = token;
+  }
+  answerSession = sid ?? sentSession ?? state.sessionId;
+  if (res.status === 202 || res.status === 204) {
+    requireAnswer();
+    return;
+  }
+  if (!res.ok) {
+    const text4 = (await res.text().catch(() => "")).slice(0, 300);
+    throw new UpstreamError(
+      `upstream HTTP ${res.status}: ${text4}`,
+      "http",
+      null,
+      res.status < 500 ? UpstreamError.NOT_SENT : UpstreamError.UNKNOWN
+    );
+  }
+  const ctype = res.headers.get("content-type") || "";
+  if (ctype.includes("text/event-stream")) {
+    try {
+      for await (const data of res.body ? sseEvents(res.body) : []) {
+        try {
+          onMessage(JSON.parse(data));
+        } catch {
+          debug(`unparseable SSE data: ${data.slice(0, 120)}`);
+        }
+      }
+    } catch (e) {
+      throw new UpstreamError(
+        `upstream stream broke mid-response: ${errorMessage(e)}`,
+        "network",
+        null,
+        UpstreamError.UNKNOWN,
+        true
+      );
+    }
+    requireAnswer();
+    return;
+  }
+  const text3 = await res.text();
+  if (text3.trim()) {
+    try {
+      onMessage(JSON.parse(text3));
+    } catch {
+      throw new UpstreamError(`upstream sent unparseable JSON: ${text3.slice(0, 200)}`, "http");
+    }
+  }
+  requireAnswer();
+}
 var reinit = scoped(() => ({ inFlight: null }));
+var reinitHooks = [];
+async function reinitialize() {
+  if (reinit.inFlight) return reinit.inFlight;
+  reinit.inFlight = (async () => {
+    try {
+      if (!state.initParams) throw new UpstreamError("session lost before initialize", "session");
+      log("upstream session lost — re-initializing transparently");
+      void letGo("re-initialize");
+      const id = `${ID_PREFIX}bridge-reinit-${++state.reinitCounter}`;
+      let result = null;
+      await throughReturn(
+        () => post2({ jsonrpc: "2.0", id, method: "initialize", params: state.initParams }, (m) => {
+          if (m.id === id) result = m;
+        }),
+        true
+      );
+      const got = result;
+      if (!got || got.error) {
+        throw new UpstreamError(
+          `re-initialize refused: ${JSON.stringify(got?.error ?? null)}`,
+          "session"
+        );
+      }
+      if (got.result?.protocolVersion) state.protocolVersion = got.result.protocolVersion;
+      if (got.result) saveServerCache({ init: got.result });
+      await post2({ jsonrpc: "2.0", method: "notifications/initialized" }, () => {
+      });
+      log(`session re-established (${state.sessionId || "no session id"})`);
+      for (const hook of reinitHooks) void hook();
+    } finally {
+      reinit.inFlight = null;
+    }
+  })();
+  return reinit.inFlight;
+}
+
+// js/bridge/fields.ts
+var is = {
+  str: (v) => v === void 0 || typeof v === "string",
+  num: (v) => v === void 0 || typeof v === "number" && Number.isFinite(v),
+  bool: (v) => v === void 0 || typeof v === "boolean",
+  strOrNull: (v) => v === void 0 || v === null || typeof v === "string"
+};
+var SEAT_KEYS = {
+  seat_id: is.str,
+  karta_seq: is.num,
+  karta_name: is.str,
+  standing: is.str,
+  listening: is.bool,
+  state: is.str,
+  pending: is.num,
+  inbound: is.strOrNull,
+  locale: is.str,
+  satellite_of: is.strOrNull,
+  realm: is.str,
+  doing: is.str,
+  opened: is.bool
+};
+
+// js/bridge/realms.ts
+var aliases = scoped(() => /* @__PURE__ */ new Map());
+var R = scoped(() => ({ listing: null }));
+var trimmed = (r) => String(r ?? "").trim();
+function canonRealm(r) {
+  const t = trimmed(r);
+  if (t.startsWith("@")) return t;
+  return aliases.get(t) ?? t;
+}
+var resolvedRealm = (r) => canonRealm(r).startsWith("@");
+function realmRelation(a, b) {
+  const x = trimmed(a);
+  const y = trimmed(b);
+  if (x && x === y) return "same";
+  if (!resolvedRealm(x) || !resolvedRealm(y)) return "unknown";
+  return canonRealm(x) === canonRealm(y) ? "same" : "other";
+}
+var sameRealm = (a, b) => realmRelation(a, b) === "same";
+
+// js/shared/canon.ts
+import { realpathSync } from "node:fs";
+import { sep } from "node:path";
+function canonDir(p) {
+  let real = p;
+  try {
+    real = realpathSync.native(p);
+  } catch {
+  }
+  while (real.length > 1 && (real.endsWith("/") || real.endsWith(sep))) real = real.slice(0, -1);
+  return real;
+}
+var sameDir = (a, b) => !!a && !!b && (a === b || canonDir(a) === canonDir(b));
+
+// js/shared/mindslice.ts
+var C = scoped(() => ({
+  entries: /* @__PURE__ */ new WeakMap(),
+  listing: null
+}));
+
+// js/bridge/holdrecord.ts
+import { mkdirSync as mkdirSync4, readdirSync as readdirSync3, readFileSync as readFileSync11, unlinkSync as unlinkSync4, writeFileSync as writeFileSync5 } from "node:fs";
+var holdFilePathFor = (key) => holdFilePathOf(CFG.authDir, key);
+function keyOf2(realm, karta, name) {
+  return `${name || "_"}--${karta}--${realm}`.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 120);
+}
+function formerKeysIn(rec4, key = "") {
+  const f = rec4?.formerKey;
+  const all = Array.isArray(f) ? f : f ? [f] : [];
+  return [...new Set(all.filter((k) => typeof k === "string" && k && k !== key))];
+}
+var S4 = scoped(() => /* @__PURE__ */ new Map());
+var H = scoped(() => ({ session: null }));
+var sessionOfBridge = () => H.session;
+var B = scoped(() => /* @__PURE__ */ new Map());
+var baseOnDisk = (key) => {
+  try {
+    return readFileSync11(baseFilePathOf(CFG.authDir, key), "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+};
+function seatBaseOf(key) {
+  const known = B.get(key);
+  if (known) return known;
+  const base = readHoldRecord(key, true)?.base ?? baseOnDisk(key);
+  if (base) B.set(key, base);
+  return base ?? null;
+}
+function readHoldRecord(key, anyAge = false) {
+  try {
+    const r = JSON.parse(readFileSync11(holdFilePathFor(key), "utf8"));
+    if (!r || typeof r.url !== "string" || !r.realm || r.karta == null) return null;
+    if (anyAge) return r;
+    if (typeof r.at !== "number" || Date.now() - r.at > HOLD_RECORD_MAX_AGE_MS) {
+      dropHoldRecord(key);
+      return null;
+    }
+    return r;
+  } catch {
+    return null;
+  }
+}
+function formerKeysOf(key) {
+  return formerKeysIn(readHoldRecord(key, true), key);
+}
+function dropOwnHoldRecord(key, url) {
+  const r = readHoldRecord(key, true);
+  if (!r || !url || r.url === url) dropHoldRecord(key);
+}
+function dropHoldRecord(key) {
+  try {
+    unlinkSync4(holdFilePathFor(key));
+  } catch {
+  }
+}
+
+// js/shared/stalebatch.ts
+var STALE_BURST_KEEP = 20;
+var BODY_CAP = 800;
+var shownOf = (frames, body) => body.shown.filter((i) => Number.isSafeInteger(i) && i >= 0).map((i) => frames[i]).filter((f) => f?.type === "message");
+function batchBodyText(frames, body, riding = []) {
+  const shown = shownOf(frames, body);
+  const bodies = underCounts(
+    [...riding, ...shown],
+    textShown(shown, BODY_CAP),
+    body.incomplete,
+    frames
+  );
+  return [body.head, ...bodies].filter(Boolean).join("\n\n");
+}
+function staleBatch(all, has, riding = [], headed = true) {
+  const { shown: frames, kept: kept3, keys } = splitBatch(all, STALE_BURST_KEEP, has);
+  const count = kept3.length;
+  if (!count) return { text: "", keys };
+  const body = {
+    // Headless or not, a batch that did not fit whole says what was left out.
+    head: headed || count > frames.length ? words(STALE).head(count, frames.length) : "",
+    shown: frames.map((f) => all.indexOf(f)),
+    incomplete: count > frames.length
+  };
+  return { text: batchBodyText(all, body, ridingOf(riding, frames, has)), keys, body };
+}
+function ridingOf(riding, frames, has) {
+  const own = new Set(frames.flatMap((f) => deliveryKeys(f)));
+  return riding.filter((f) => !frames.includes(f) && !eventIn(f, (k) => has(k) || own.has(k)));
+}
+
+// js/bridge/backlog.ts
+var BACKLOG_MS = Number(process.env[envName("BRIDGE_BACKLOG_MS")]) || 1500;
+
+// js/bridge/cardanswered.ts
+var S5 = scoped(() => ({ answered: /* @__PURE__ */ new Set() }));
+
+// js/bridge/roomstack.ts
+var ROOM_BATCH_MS = Number(process.env[envName("BRIDGE_ROOM_BATCH_MS")]) || 6e4;
+
+// js/bridge/sweep.ts
+import { existsSync, readdirSync as readdirSync4, readFileSync as readFileSync12, statSync as statSync3, unlinkSync as unlinkSync5 } from "node:fs";
+import { connect as connectLocal } from "node:net";
+function localSocketAlive(sock) {
+  return new Promise((resolve5) => {
+    if (process.platform !== "win32" && !existsSync(sock)) return resolve5(false);
+    const probe = connectLocal(sock);
+    const done2 = (v) => {
+      probe.destroy();
+      resolve5(v);
+    };
+    probe.once("connect", () => done2(true));
+    probe.once("error", () => done2(false));
+    probe.setTimeout(1e3, () => done2(false));
+  });
+}
+var SEEN_FILE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1e3;
+
+// js/bridge/door.ts
+var ENV_KEY = "env";
 
 // js/bridge/endedseats.ts
 var KEEP_MS = 10 * 6e4;
@@ -3167,6 +4036,8 @@ var H2 = scoped(() => ({
   door: null,
   currentKey: null,
   currentUrl: null,
+  lastGenUrl: null,
+  holderSeq: 0,
   currentStatusUrl: null,
   /** key of the place taken from this bridge by close 4000 */
   evictedKey: null,
@@ -3206,20 +4077,147 @@ var H2 = scoped(() => ({
   /** seats a stand call in flight took or bound again (connect, register answered): a stop meanwhile takes them off */
   taken: null
 }));
+var E = {
+  next: null,
+  stop: null,
+  order: null,
+  pulse: null,
+  life: null
+};
+function whenEvicted(fn) {
+  E.next = fn;
+}
+var handingOver = null;
+var handoverReason = () => handingOver ?? H2.handingOver;
+
+// js/bridge/holdwords.ts
+var holdWords = () => words(HOLD);
+
+// js/shared/clients.ts
+var OPENCODE_CLIENT = CLIENTS.opencode;
+var PI_CLIENT = CLIENTS.pi;
+var HARNESS_VERSION_ENV = envName("HARNESS_VERSION");
+var SKILLS_ROOT_ENV = envName("SKILLS_ROOT");
+
+// js/bridge/client.ts
+var clientInfo = () => state.initParams?.clientInfo;
+function harnessName() {
+  const info = clientInfo();
+  return typeof info?.name === "string" ? info.name : "";
+}
+
+// js/bridge/places.ts
+var extras = scoped(() => /* @__PURE__ */ new Map());
+var keyOfPlace = (s) => keyOf2(s.realm, s.karta, s.name ?? "");
+var extraPlaces = () => [...extras.values()];
+var extraIn = (realm) => extraPlaces().find((p) => sameRealm(p.standing.realm, realm));
+function extraOf(realm, karta, name) {
+  const p = extraIn(realm);
+  return p && String(p.standing.karta) === normKarta(karta) && (p.standing.name ?? "") === normName(name) ? p : void 0;
+}
+var besideWord = (data) => emit({
+  jsonrpc: "2.0",
+  method: "notifications/message",
+  params: { level: "info", logger: LOGGERS.channel, data }
+});
+function dropExtra(key, reason, forget, as, ended = false) {
+  const p = extras.get(key);
+  if (!p) return;
+  extras.delete(key);
+  const former = formerKeysOf(key);
+  const handover = !forget && !as ? handoverReason() : null;
+  if (handover) {
+    p.door.broadcast({ kind: "handover", key, text: handover });
+    p.door.close();
+    return standingLog(`handed over ${key} beside the channel: ${handover}`);
+  }
+  if (as === "own") {
+    if (ended) p.door.dropBatches();
+    else p.door.flushBatches();
+    p.door.broadcast({ kind: "released", key, text: reason, own: true, ...ended && { ended } });
+  } else if (as === "beside")
+    p.door.broadcast({ kind: "released", key, text: reason, beside: true });
+  p.door.close();
+  if (forget) {
+    dropHoldRecord(key);
+    state.places = state.places.filter((s) => keyOfPlace(s) !== key);
+  }
+  standingLog(`released ${key}: ${reason}${forget ? " (record dropped)" : ""}`);
+  if (!handoverReason())
+    for (const k of [key, ...former]) besideWord({ kind: "beside-gone", key: k, text: reason });
+}
+function dropAllExtras(reason, forget, own = false, ended = false) {
+  for (const k of [...extras.keys()])
+    dropExtra(k, reason, forget, own || ended ? "own" : void 0, ended);
+  if (forget) state.places = [];
+}
+
+// js/bridge/away.ts
+var A = scoped(() => ({ away: false }));
+
+// js/bridge/caseexit.ts
+var LEAVE_CAP_MS = Number(process.env[envName("CASE_LEAVE_MS")]) || 1500;
+var joined = scoped(() => /* @__PURE__ */ new Map());
+
+// js/bridge/muxprobe.ts
+var muxUrlOf = (socketUrl) => `${apiBase(socketUrl).replace(/^http/, "ws")}/channel/mux`;
 
 // js/bridge/muxtick.ts
 var GAP_MS = Number(process.env[envName("PULSE_GAP_MS")]) || 3e4;
 
+// js/bridge/muxsub.ts
+var EVERY = /* @__PURE__ */ Symbol("every seat");
+var kindOf2 = (e) => "status" in e.fields ? "status" : "usage";
+function holdEarly(s, e) {
+  const covered = (x) => kindOf2(x) === kindOf2(e) && (typeof e.scope !== "string" || x.scope === e.scope);
+  s.early = s.early.filter((x) => !covered(x)).concat(e);
+}
+function seatsFor(s, scope) {
+  if (typeof scope === "string") return [scope];
+  if (scope === EVERY && s.standings.length) return s.standings;
+  if (s.standings.length === 1) return s.standings;
+  return s.seats <= 1 && !s.standings.length ? [null] : [];
+}
+var entryOf = (channel, id, fields) => ({
+  channel_id: channel,
+  ...id ? { standing_id: id } : {},
+  ...fields
+});
+function secretOf(url) {
+  try {
+    const m = /\/channel\/(?:ws|status)\/([^/?#]+)$/.exec(new URL(url).pathname);
+    return m ? decodeURIComponent(m[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
 // js/bridge/muxhold.ts
+var muxes = /* @__PURE__ */ new Map();
 var replay = null;
 var onFellBack = (fn) => void (replay = fn);
-
-// js/bridge/places.ts
-var extras = scoped(() => /* @__PURE__ */ new Map());
-
-// js/bridge/spool.ts
-var HANDOFF_MS = Number(process.env[envName("BRIDGE_DAEMON_HANDOFF_MS")]) || 12e3;
-var DRAIN_MS = HANDOFF_MS + 5e3;
+var at = (url) => {
+  const secret = url ? secretOf(url) : null;
+  const m = url && secret ? muxes.get(muxUrlOf(url)) : void 0;
+  return m && secret ? { m, secret } : null;
+};
+function tickFor(url, scope, fields, lost) {
+  const h = at(url);
+  const s = h?.m.heldOf(h.secret);
+  if (!h || !s || !h.m.carries(h.secret)) return false;
+  if (!s.live || !s.channel) return holdEarly(s, { url: url ?? "", scope, fields, lost }), true;
+  const seats = seatsFor(s, scope);
+  for (const id of seats) h.m.ticker.put(entryOf(s.channel, id, fields), lost);
+  return seats.length > 0;
+}
+var onDispatcher = (url) => {
+  const h = at(url);
+  return !!h && h.m.carries(h.secret);
+};
+var liveOnDispatcher = (url) => {
+  const h = at(url);
+  return !!h && h.m.carries(h.secret) && !!h.m.liveOf(h.secret);
+};
 
 // js/bridge/statusturn.ts
 var tails = /* @__PURE__ */ new Map();
@@ -3235,20 +4233,29 @@ function inTurn(url, fn, open = false) {
   });
   return next;
 }
+function inTurnWithin(url, ms, fn, late2) {
+  const until = Date.now() + ms;
+  let timer;
+  const expired = new Promise((resolve5) => {
+    timer = setTimeout(() => resolve5(late2()), ms);
+    timer.unref?.();
+  });
+  return Promise.race([inTurn(url, () => fn(until)), expired]).finally(() => clearTimeout(timer));
+}
 
 // js/bridge/statuspost.ts
-function cutOf(sent, doing) {
+function cutOf2(sent, doing) {
   const head2 = doing.replace(/…$/, "").trimEnd();
   return sent.startsWith(head2) ? sent.slice(head2.length).trim() : "";
 }
 var trimOf = (sent, doing, message) => ({
   doing,
   message,
-  cut: cutOf(sent, doing)
+  cut: cutOf2(sent, doing)
 });
 var TRIMMED = "trimmed_to_limit";
 var LIMIT = 64;
-var obj2 = (v) => v && typeof v === "object" ? v : {};
+var obj3 = (v) => v && typeof v === "object" ? v : {};
 function trimToWord(text3, max) {
   const chars = [...text3];
   const head2 = chars.slice(0, max - 1).join("");
@@ -3258,23 +4265,43 @@ function trimToWord(text3, max) {
 function acceptedIn(body, sent) {
   let parsed = {};
   try {
-    parsed = obj2(JSON.parse(body));
+    parsed = obj3(JSON.parse(body));
   } catch {
   }
   const warnings = Array.isArray(parsed.warnings) ? parsed.warnings : [];
-  const w = obj2(warnings.find((x) => obj2(x).code === TRIMMED));
+  const w = obj3(warnings.find((x) => obj3(x).code === TRIMMED));
   const told = typeof parsed.doing === "string" ? parsed.doing : null;
   if (!w.code) return told === null ? {} : { doing: told };
   const doing = told ?? trimToWord(sent, LIMIT);
   const message = typeof w.message === "string" ? w.message.trim() : "";
   return { doing, trimmed: trimOf(sent, doing, message) };
 }
+function byTick(url, text3, scope) {
+  if (!tickFor(url, scope, { status: text3 })) return null;
+  if ([...text3].length <= LIMIT) return { ok: true, body: "", doing: text3 };
+  const doing = trimToWord(text3, LIMIT);
+  toldTrim(doing);
+  return { ok: true, body: "", doing, trimmed: trimOf(text3, doing, "") };
+}
+async function publishStatusTo(url, text3, timeoutMs = 5e3, standingId = null) {
+  const ticked = byTick(url, text3, standingId);
+  if (ticked) return ticked;
+  const w = words(STATUS_POST);
+  if (onDispatcher(url))
+    return { ok: false, body: liveOnDispatcher(url) ? w.seatUnnamed() : w.notSubscribed() };
+  return inTurnWithin(
+    url,
+    timeoutMs,
+    (until) => postStatus(url, text3, until, standingId),
+    () => ({ ok: false, body: late() })
+  );
+}
 var late = () => words(STATUS_POST).noAnswer(words(STATUS_POST).late());
 async function postStatus(url, text3, until, standingId) {
   const left = until - Date.now();
   if (left <= 0) return { ok: false, body: late() };
   const signal = AbortSignal.timeout(left);
-  const post2 = () => namedFetch(url, {
+  const post3 = () => namedFetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(
@@ -3284,9 +4311,9 @@ async function postStatus(url, text3, until, standingId) {
   });
   let res;
   try {
-    res = await post2().catch((e) => {
+    res = await post3().catch((e) => {
       if (!closedUnder(e) || signal.aborted) throw e;
-      return post2();
+      return post3();
     });
   } catch (e) {
     return { ok: false, body: words(STATUS_POST).noAnswer(e.message) };
@@ -3303,6 +4330,244 @@ onFellBack(
   })
 );
 
+// js/bridge/holdkeep.ts
+var FRESHEN_MS = Number(process.env[envName("HOLD_FRESHEN_MS")]) || HOLD_RECORD_MAX_AGE_MS / 12;
+
+// js/bridge/pauserecord.ts
+var P = scoped(() => ({
+  kind: null,
+  /** the pause answer for a repeated request (already paused, seat released) */
+  answer: null,
+  /** the address turned by the re-arm connect (a lost ceiling too) */
+  turned: null,
+  /** the address last written into the pause record */
+  written: "",
+  write: null,
+  connect: null
+}));
+
+// js/bridge/orderhalt.ts
+var HALT_WAIT_MS = Number(process.env[envName("ORDER_HALT_MS")]) || 2e4;
+var hookHalt = scoped(() => ({
+  active: false,
+  stopped: null
+}));
+
+// js/bridge/skillset.ts
+import { dirname as dirname2, join as join7, resolve as resolve4 } from "node:path";
+var BRIDGE_IN_SET = join7(BRIDGE_SKILL, "scripts", BRIDGE_FILE);
+var R2 = scoped(() => ({ identity: "", root: null, missing: "" }));
+
+// js/bridge/skillwatch.ts
+var W2 = scoped(() => ({
+  announced: /* @__PURE__ */ new Map(),
+  checkedAt: 0,
+  disk: "",
+  installed: void 0,
+  pending: false,
+  missingSince: null,
+  unsettled: false
+}));
+
+// js/bridge/placefields.ts
+var P2 = scoped(() => ({
+  model: "",
+  /** Session usage (usage.ts, #6271): the last snapshot rides in every register. */
+  usage: null,
+  satelliteOf: "",
+  satelliteOfId: "",
+  localeWarned: false
+}));
+var extras2 = scoped(() => /* @__PURE__ */ new Map());
+
+// js/bridge/satellite.ts
+var SATELLITE_TTL_S = Number(process.env[envName("BRIDGE_SATELLITE_TTL")]) || 300;
+var claims = scoped(() => /* @__PURE__ */ new Set());
+
+// js/bridge/status.ts
+var S6 = scoped(() => ({
+  lastPublished: "",
+  /** The last accepted line per seat (address key): sent, landed (the answer's doing) and trim. */
+  accepted: /* @__PURE__ */ new Map()
+}));
+
+// js/bridge/context-state.ts
+var S7 = scoped(() => ({ pending: null, fault: null }));
+
+// js/bridge/context-gate.ts
+var S8 = scoped(() => ({ last: null }));
+
+// js/bridge/orderjournal.ts
+var KEEP_MS2 = 24 * 36e5;
+
+// js/bridge/orderack.ts
+var RETRY_MS = (process.env[envName("ORDER_RETRY_MS")] || "1000,2000,5000,15000,30000,60000").split(",").map(Number).filter((n) => Number.isFinite(n) && n > 0);
+var P3 = scoped(() => ({ timer: null, step: 0 }));
+
+// js/bridge/passportmodel.ts
+var S9 = scoped(() => /* @__PURE__ */ new Map());
+
+// js/shared/ratelimit.ts
+var RATE_LIMIT_WAIT_S = 60;
+var RESUME_MARGIN_S = 15;
+var RESUME_ANSWER_MS = (RATE_LIMIT_WAIT_S + RESUME_MARGIN_S) * 1e3;
+
+// js/bridge/usage.ts
+var MIN_GAP_MS = Number(process.env[envName("USAGE_GAP_MS")] || 6e4);
+var FLUSH_CAP_MS = Number(process.env[envName("CASE_LEAVE_MS")]) || 1500;
+var U = scoped(() => ({
+  published: null,
+  latest: null,
+  at: 0
+}));
+var USAGE_MAX = Math.min(Number(process.env[envName("USAGE_MAX_BYTES")]) || 2048, 2048);
+
+// js/bridge/runend.ts
+var R3 = scoped(() => ({
+  run: null,
+  /** the run's seats and busy address while a handover pause lasts */
+  held: null,
+  /**
+   * the session's own seats left on the board at its end, their platform ids by key, the status
+   * address of their socket, and its address when the main seat is among them: the death
+   * window's; `now` — a satellite's, it has no window
+   */
+  dead: null,
+  /**
+   * how a seat answered after the run's end goes — never by a socket: with the death window
+   * (the run ended closing its seats), at once (a satellite's end), or into the hold record
+   * for the return (a handover, a pause or an announced absence: latehold.ts)
+   */
+  late: null,
+  /** the platform ids of the seats this run's end covered — the plugin's `end` answers them */
+  ids: []
+}));
+
+// js/shared/spawned-for.ts
+var invalid = () => {
+  throw new Error(words(SPAWNED_FOR).invalid());
+};
+function parseSpawn(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
+  const a = value;
+  if (Object.keys(a).length !== 2 || !Number.isSafeInteger(a.invite) || Number(a.invite) <= 0 || typeof a.room !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(a.room))
+    return invalid();
+  return { invite: a.invite, room: a.room.toLowerCase() };
+}
+function spawnLine(text3, role2) {
+  try {
+    const keys = [...text3.matchAll(/("(?:\\.|[^"\\])*")\s*:/g)].map(
+      (m) => JSON.parse(m[1])
+    );
+    if (keys.length !== new Set(keys).size) return invalid();
+    const v = JSON.parse(text3);
+    if (!role2 || !v || typeof v !== "object" || !Object.hasOwn(v, "karta"))
+      return { pair: parseSpawn(v) };
+    const { karta, ...pair } = v;
+    if (!Number.isSafeInteger(karta) || Number(karta) <= 0) return invalid();
+    return { pair: parseSpawn(pair), karta };
+  } catch {
+    return invalid();
+  }
+}
+function firstLineSpawn(text3) {
+  const first = text3.split(/\r?\n/, 1)[0];
+  if (!first.startsWith(SPAWN_LINE)) return void 0;
+  const body = first.slice(SPAWN_LINE.length);
+  const at3 = body.indexOf("{");
+  if (at3 < 0 || body.slice(0, at3).trim() !== "") return invalid();
+  let end = -1;
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  for (let i = at3; i < body.length; i++) {
+    const ch = body[i];
+    if (escaped) escaped = false;
+    else if (quoted && ch === "\\") escaped = true;
+    else if (quoted) quoted = ch !== '"';
+    else if (ch === '"') quoted = true;
+    else if (ch === "{") depth++;
+    else if (ch === "}" && --depth === 0) {
+      end = i;
+      break;
+    }
+  }
+  if (end < 0) return invalid();
+  const { pair, karta } = spawnLine(body.slice(at3, end + 1), true);
+  const role2 = karta === void 0 ? {} : { karta };
+  const below = (() => {
+    if (text3.length === first.length) return "";
+    return text3.slice(first.length + (text3.charCodeAt(first.length) === 10 ? 1 : 2));
+  })();
+  const after2 = body.slice(end + 1);
+  if (after2 === "") return { pair, rest: below, ...role2 };
+  if (after2[0] !== " " && after2[0] !== "	") return invalid();
+  const brief = after2.replace(/^[ \t]+/, "");
+  if (!brief) return invalid();
+  return { pair, rest: below ? `${brief}
+${below}` : brief, ...role2 };
+}
+
+// js/bridge/claimseat.ts
+var S10 = scoped(() => ({
+  identities: /* @__PURE__ */ new Map(),
+  receipts: /* @__PURE__ */ new Map()
+}));
+
+// js/bridge/spawned-for.ts
+var S11 = scoped(() => ({
+  target: null,
+  pair: void 0,
+  refused: null
+}));
+
+// js/bridge/taking.ts
+import { mkdirSync as mkdirSync5, readFileSync as readFileSync13, unlinkSync as unlinkSync6, writeFileSync as writeFileSync6 } from "node:fs";
+var pathOf = (key) => takingFilePathOf(CFG.authDir, key);
+var alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+};
+function takerOf(key) {
+  try {
+    const t = JSON.parse(readFileSync13(pathOf(key), "utf8"));
+    return typeof t.session === "string" && alive(t.pid) ? t.session : null;
+  } catch {
+    return null;
+  }
+}
+var OWN = scoped(() => /* @__PURE__ */ new Map());
+var ownTaking = (key) => OWN.get(key) ?? null;
+
+// js/bridge/call.ts
+var Q = scoped(() => ({ chain: Promise.resolve() }));
+
+// js/bridge/holdcanon.ts
+var unsaid = scoped(() => /* @__PURE__ */ new Set());
+
+// js/bridge/leave.ts
+var K = scoped(() => ({
+  /** Busy line cleared by the leave — restored with the seat. */
+  status: "",
+  /** Busy lines of seats in other graphs cleared by the same leave — each to its seat (#5838). */
+  beside: []
+}));
+
+// js/bridge/registergate.ts
+var MAIN_SEAT = Object.freeze({ id: null, main: true });
+
+// js/bridge/lostplaces.ts
+var THIN_RESUME_ID = `${ID_PREFIX}thin-resume-`;
+
+// js/bridge/resumewords.ts
+var resumeWords = new Proxy({}, {
+  get: (_, k) => words(RESUME)[k]
+});
+
 // js/bridge/seatorigin.ts
 import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
 
@@ -3312,6 +4577,301 @@ var SERVICE_ID = `${ID_PREFIX}service-`;
 // js/bridge/seatorigin.ts
 var origin = new AsyncLocalStorage2();
 
+// js/bridge/releases.ts
+var RELEASES_URL = process.env[envName("BRIDGE_RELEASES_URL")]?.trim() || `https://api.github.com/repos/${SKILL_SET}/releases/latest`;
+var RELEASES_PAGE_URL = process.env[envName("BRIDGE_RELEASES_PAGE_URL")]?.trim() || (process.env[envName("BRIDGE_RELEASES_URL")]?.trim() ? null : `https://github.com/${SKILL_SET}/releases/latest`);
+var TAG_TTL_MS = 60 * 60 * 1e3;
+
+// js/shared/seam.ts
+var REPLAY_ID_PREFIX = `${ID_PREFIX}thin-replay-`;
+var DAEMON_ENV = envName("BRIDGE_DAEMON");
+var NO_DAEMON_ENV = envName("BRIDGE_NO_DAEMON");
+var TOKEN_ENV = envName("BRIDGE_TOKEN");
+
+// js/bridge/skillrefresh.ts
+var S12 = scoped(() => ({ refreshing: null }));
+
+// js/bridge/update.ts
+var RAW_URL = process.env[envName("BRIDGE_RAW_URL")]?.trim() || `https://raw.githubusercontent.com/${SKILL_SET}`;
+var envMs2 = (name, dflt) => {
+  const v = Number(process.env[name]);
+  return process.env[name]?.trim() && Number.isFinite(v) && v >= 0 ? v : dflt;
+};
+var CHECK_INTERVAL_MS = envMs2(envName("BRIDGE_CHECK_INTERVAL_MS"), 6 * 60 * 60 * 1e3);
+var FAILED_RETRY_MS = 15 * 60 * 1e3;
+var CHECK_SPREAD_MS = CHECK_INTERVAL_MS / 10;
+var FIRST_SPREAD_MS = 10 * 60 * 1e3;
+var RETRY_FLOOR_MS = envMs2(envName("BRIDGE_RETRY_FLOOR_MS"), 6e4);
+var RETRY_JITTER_MS = envMs2(envName("BRIDGE_RETRY_JITTER_MS"), 6e4);
+var N = scoped(() => ({ pending: null }));
+
+// js/bridge/suspend.ts
+var PAUSE_TTL_S = Math.floor(HOLD_RECORD_MAX_AGE_MS / 1e3);
+
+// js/bridge/resume.ts
+var RJ = scoped(() => ({ lapsed: false }));
+var D = scoped(() => ({ reopens: 0, said: false }));
+
+// js/bridge/separate.ts
+var baseOf2 = (realm, karta, name) => seatBaseOf(keyOf2(realm, karta, name)) ?? name;
+
+// js/bridge/evicted.ts
+var LOOK_MS = 100;
+var RETRY_MS2 = 2e3;
+function announceEvicted(code, text3) {
+  log(text3);
+  const ev = { kind: "evicted", code, text: text3 };
+  H2.evictedEvent = ev;
+  broadcast(ev);
+  notify("warning", ev);
+}
+async function takenBySession(key, url) {
+  const me = sessionOfBridge();
+  const ours = (r) => me ? r.session === me : !!r.session && r.client === harnessName() && sameDir(r.cwd, H2.standCwd ?? void 0);
+  const changed = () => {
+    const r = readHoldRecord(key, true);
+    return r && r.url !== url ? ours(r) : null;
+  };
+  for (; ; ) {
+    const got = changed();
+    if (got !== null) return got;
+    const taker = takerOf(key);
+    if (me ? taker !== me : !taker) return changed() ?? false;
+    await new Promise((res) => setTimeout(res, LOOK_MS));
+  }
+}
+async function standBeside(key, s, name, beside, once = false) {
+  let moved2 = false;
+  let reopened = false;
+  let retry = once;
+  for (; ; ) {
+    if (!moved2 && !wasEvicted(s.realm, s.karta, name)) return null;
+    try {
+      return await beside(s, H2.standCwd);
+    } catch (e) {
+      moved2 ||= ledKey() !== key;
+      if (e instanceof UpstreamError && e.kind === "session" && !reopened) {
+        reopened = true;
+        const back = await reinitialize().then(
+          () => true,
+          () => false
+        );
+        if (back) continue;
+      }
+      const why = e instanceof Error ? e.message : String(e);
+      standingLog(`evicted ${key}: standing beside failed (${why})${retry ? "" : " — one retry"}`);
+      if (retry) return { ok: false, text: why };
+      retry = true;
+      await new Promise((res) => setTimeout(res, RETRY_MS2));
+    }
+  }
+}
+async function yieldPlace(key, url, code) {
+  const own = ownTaking(key);
+  if (own) {
+    await own;
+    if (H2.currentUrl !== url) return;
+  }
+  const s = state.standing;
+  const beside = B2.beside;
+  if (await takenBySession(key, url)) {
+    if (ledKey() !== key) return;
+    standingLog(`evicted ${key} by this session's new bridge — released quietly`);
+    releaseStanding(holdWords().takenBySession(), false, false, true);
+    return;
+  }
+  const name = s?.name ?? "";
+  if (CFG.satellite || !s || !name || !beside)
+    return announceEvicted(code, holdWords().evicted(code));
+  const base = baseOf2(s.realm, s.karta, name);
+  announceEvicted(code, holdWords().evictedBeside(code, name, base));
+  F.failed = null;
+  await besideAndSay(key, s, name, base, beside, [...state.places]);
+}
+async function besideAndSay(key, s, name, base, beside, extras3, once = false) {
+  const r = await standBeside(key, s, name, beside, once);
+  if (!r) return;
+  const others = [];
+  if (r.ok)
+    for (const x of extras3) {
+      const again = await beside(x, H2.standCwd).catch((e) => ({
+        ok: false,
+        text: e instanceof Error ? e.message : String(e)
+      }));
+      others.push(
+        holdWords().besideOther(`${x.name ?? ""} (${x.realm})`, !!again?.ok, again?.text ?? "")
+      );
+    }
+  F.failed = r.ok ? null : { key, s, name, base, extras: extras3 };
+  const text3 = [
+    r.ok ? holdWords().besideDone(name, r.text) : holdWords().besideFailed(name, base, r.text),
+    ...others
+  ].join("\n");
+  log(text3);
+  standingLog(`evicted ${key}: ${r.ok ? "stood beside" : "could not stand beside"}`);
+  notify("warning", { kind: "resumed", text: text3 });
+}
+var F = scoped(() => ({
+  failed: null,
+  again: null,
+  /** The post-eviction move in flight — a harness call awaits it. */
+  pending: null
+}));
+var B2 = { beside: null };
+whenEvicted((key, url, code) => {
+  F.pending = yieldPlace(key, url, code).finally(() => {
+    F.pending = null;
+  });
+});
+
+// js/bridge/standing.ts
+var seatLeft2 = () => {
+  const s = state.standing;
+  return !!s && isParked(s.realm, s.karta, s.name ?? "");
+};
+seatLeftJudgedBy(seatLeft2);
+var R4 = scoped(() => ({ inFlight: null }));
+
+// js/bridge/spool.ts
+import { appendFileSync as appendFileSync3, mkdirSync as mkdirSync6, readFileSync as readFileSync14, unlinkSync as unlinkSync7 } from "node:fs";
+import { dirname as dirname3 } from "node:path";
+var HANDOFF_MS = Number(process.env[envName("BRIDGE_DAEMON_HANDOFF_MS")]) || 12e3;
+var DRAIN_MS = HANDOFF_MS + 5e3;
+function append(path, entry) {
+  try {
+    appendFileSync3(path, JSON.stringify(entry) + "\n", { mode: 384 });
+  } catch (e) {
+    const id = entry.frame === void 0 ? "" : `, frame ${String(parseFrame(entry.frame)?.id ?? "?")}`;
+    log(`handover spool not written (${path}${id}): ${e.message}`);
+  }
+}
+function openSpool(path) {
+  try {
+    mkdirSync6(dirname3(path), { recursive: true, mode: 448 });
+  } catch {
+  }
+  append(path, { open: Date.now() });
+}
+var spoolFrame = (path, raw) => append(path, { frame: raw, at: Date.now() });
+var closeSpool = (path) => append(path, { done: Date.now() });
+function parseFrame(raw) {
+  try {
+    const f = JSON.parse(raw);
+    return f && typeof f === "object" ? f : null;
+  } catch {
+    return null;
+  }
+}
+
+// js/bridge/handoff.ts
+var pending = /* @__PURE__ */ new Set();
+function keepUntilEvicted(holder, key, statusUrl2) {
+  const path = spoolFilePathOf(CFG.authDir, key);
+  const door = socketPathOf(CFG.authDir, key);
+  openSpool(path);
+  let timer;
+  let over = false;
+  const done2 = new Promise((resolve5) => {
+    const end = (why, after2) => {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      closeSpool(path);
+      log(`place ${key} handed over: ${why}`);
+      void Promise.resolve(after2).then(() => resolve5());
+    };
+    timer = setTimeout(() => {
+      const cleared = statusUrl2 ? clearBusy(key, statusUrl2, door) : void 0;
+      end(`no successor took the socket in ${HANDOFF_MS / 1e3}s — closed`, cleared);
+      holder.close("the successor did not take the place");
+    }, HANDOFF_MS);
+    holder.handOff(
+      (raw) => spoolFrame(path, raw),
+      (code) => end(
+        code === EVICTED_CODE ? "the successor took the socket (close 4000)" : `the socket closed (${code})`
+      )
+    );
+  });
+  pending.add(done2);
+}
+async function clearBusy(key, statusUrl2, door) {
+  if (onDispatcher(statusUrl2))
+    return log(`place ${key}: busy line left — the dispatcher's channel`);
+  if (await localSocketAlive(door)) {
+    log(`place ${key}: busy line left — the successor's door is up`);
+    return;
+  }
+  const st = await publishStatusTo(statusUrl2, "", 3e3);
+  log(`place ${key}: ${st.ok ? "busy line cleared" : `busy line not cleared — ${st.body}`}`);
+}
+function letGo2(holder, keepFor, reason, statusUrl2 = null) {
+  if (holder && keepFor) return keepUntilEvicted(holder, keepFor, statusUrl2);
+  if (holder?.alive) E.pulse?.("last", holder);
+  holder?.close(reason);
+}
+
+// js/bridge/hold.ts
+function keyFor() {
+  const s = state.standing;
+  return s ? keyOf2(s.realm, s.karta, s.name ?? "") : ENV_KEY;
+}
+var ledKey = () => H2.currentKey;
+var doors = () => [
+  ...H2.door ? [H2.door] : [],
+  ...extraPlaces().map((p) => p.door)
+];
+function isOwn(realm, karta, name) {
+  const s = state.standing;
+  if (!H2.currentKey) return false;
+  if (extraOf(realm, karta, name)) return true;
+  return !!s && (s.realm === realm || sameRealm(s.realm, realm)) && String(s.karta) === String(karta) && (s.name ?? "") === name && H2.currentKey === keyFor();
+}
+function wasEvicted(realm, karta, name) {
+  return !!H2.evictedKey && H2.evictedKey === H2.currentKey && isOwn(realm, karta, name);
+}
+var isParked = (realm, karta, name) => H2.parked && isOwn(realm, karta, name);
+function broadcast(ev) {
+  for (const d of doors()) d.broadcast(ev);
+}
+function notify(level, data) {
+  emit({
+    jsonrpc: "2.0",
+    method: "notifications/message",
+    params: { level, logger: LOGGERS.channel, data }
+  });
+}
+function releaseStanding(reason, forget = false, keepBeside = false, own = false, keepBusy = false, ended = false) {
+  if (forget && H2.currentKey) dropOwnHoldRecord(H2.currentKey, H2.currentUrl);
+  if (!keepBeside) dropAllExtras(reason, forget, own, ended);
+  if (!H2.holder && !H2.door) return;
+  void (ended ? H2.door?.dropBatches() : H2.door?.flushBatches());
+  const key = H2.currentKey ?? void 0;
+  const handover = handoverReason();
+  if (handover && !forget) {
+    standingLog(`handed over ${H2.currentKey ?? "?"}: ${handover}`);
+    broadcast({ kind: "handover", key, text: handover });
+  } else {
+    standingLog(`released ${H2.currentKey ?? "?"}: ${reason}${forget ? " (record dropped)" : ""}`);
+    const released2 = {
+      kind: "released",
+      key,
+      text: reason,
+      ...own && { own },
+      ...ended && { ended }
+    };
+    broadcast(released2);
+    notify("info", released2);
+  }
+  const busy = keepBusy ? null : H2.currentStatusUrl;
+  letGo2(H2.holder, handover && !forget ? key ?? null : null, reason, busy);
+  Object.assign(H2, { holder: null, proven: false });
+  for (const w of [...H2.helloWaiters]) w(null);
+  H2.door?.close();
+  H2.door = null;
+  Object.assign(H2, { parked: false, unheard: false, currentKey: null, currentUrl: null });
+  Object.assign(H2, { currentStatusUrl: null, evictedKey: null, evictedEvent: null });
+}
+
 // js/watchdog/client.ts
 import { connect } from "node:net";
 
@@ -3320,7 +4880,7 @@ var wd = () => words(WATCHDOG);
 
 // js/watchdog/client.ts
 var ATTACH_WINDOW_MS = Number(process.env[envName("WATCHDOG_ATTACH_MS")]) || 6e4;
-var RETRY_MS = 1e3;
+var RETRY_MS3 = 1e3;
 var SILENT_MS = 2 ** 30;
 function adoptSeenPath(named2, current, seen) {
   if (!named2 || named2 === current) return current;
@@ -3400,7 +4960,7 @@ function attach(path, o) {
         handover = false;
         waitingBack = true;
         startedAt = Date.now();
-        return void (retry = setTimeout(tryOnce, RETRY_MS));
+        return void (retry = setTimeout(tryOnce, RETRY_MS3));
       }
       if (ownRelease) return;
       if (forgotten) return void (hold = setInterval(() => {
@@ -3410,7 +4970,7 @@ function attach(path, o) {
         const s = ATTACH_WINDOW_MS / 1e3;
         return o.onGone(waitingBack ? wd().seatNotBack(s, path) : wd().noSocket(path, s));
       }
-      retry = setTimeout(tryOnce, RETRY_MS);
+      retry = setTimeout(tryOnce, RETRY_MS3);
     });
   }
   tryOnce();
@@ -3424,31 +4984,15 @@ function attach(path, o) {
 }
 
 // js/dsh/seat.ts
-import { readdirSync as readdirSync2, readFileSync as readFileSync10 } from "node:fs";
-import { join as join7 } from "node:path";
-
-// js/shared/canon.ts
-import { realpathSync } from "node:fs";
-import { sep } from "node:path";
-function canonDir(p) {
-  let real = p;
-  try {
-    real = realpathSync.native(p);
-  } catch {
-  }
-  while (real.length > 1 && (real.endsWith("/") || real.endsWith(sep))) real = real.slice(0, -1);
-  return real;
-}
-var sameDir = (a, b) => !!a && !!b && (a === b || canonDir(a) === canonDir(b));
-
-// js/dsh/seat.ts
+import { readdirSync as readdirSync5, readFileSync as readFileSync15 } from "node:fs";
+import { join as join8 } from "node:path";
 var DSH_MCP_CLIENT = "dsh-mcp-client";
 var attachWindowMs = () => Number(process.env[envName("WATCHDOG_ATTACH_MS")]) || 6e4;
-var RETRY_MS2 = 1e3;
+var RETRY_MS4 = 1e3;
 var LATE_RETRY_MS = 5e3;
 function holdOf(authDir, key) {
   try {
-    return JSON.parse(readFileSync10(holdFilePathOf(authDir, key), "utf8"));
+    return JSON.parse(readFileSync15(holdFilePathOf(authDir, key), "utf8"));
   } catch {
     return null;
   }
@@ -3466,9 +5010,9 @@ function ownSeats(authDir, startedAt) {
   let held = [];
   try {
     const dir = standingsDirOf(authDir);
-    held = readdirSync2(dir).filter((f) => f.endsWith(".key")).map((f) => {
+    held = readdirSync5(dir).filter((f) => f.endsWith(".key")).map((f) => {
       try {
-        return readFileSync10(join7(dir, f), "utf8").trim();
+        return readFileSync15(join8(dir, f), "utf8").trim();
       } catch {
         return "";
       }
@@ -3479,7 +5023,7 @@ function ownSeats(authDir, startedAt) {
   return keys.filter((k) => ownSeat(holdOf(authDir, k), startedAt)).map((k) => seatOf2(authDir, k));
 }
 function awaitSeat(startedAt, found, log2) {
-  const W3 = () => words(DSH);
+  const W4 = () => words(DSH);
   const authDir = authDirFromEnv();
   const windowMs2 = attachWindowMs();
   const began = Date.now();
@@ -3492,9 +5036,9 @@ function awaitSeat(startedAt, found, log2) {
     const seats = ownSeats(authDir, startedAt);
     if (seats.length === 1) return void found(seats[0]);
     const late2 = Date.now() - began >= windowMs2;
-    if (seats.length > 1) sayOnce(W3().deafSeveral(seats.map((s) => s.key).join(", ")));
-    else if (late2) sayOnce(W3().deafNoStanding(Math.round(windowMs2 / 1e3)));
-    retry = setTimeout(look, late2 ? LATE_RETRY_MS : RETRY_MS2);
+    if (seats.length > 1) sayOnce(W4().deafSeveral(seats.map((s) => s.key).join(", ")));
+    else if (late2) sayOnce(W4().deafNoStanding(Math.round(windowMs2 / 1e3)));
+    retry = setTimeout(look, late2 ? LATE_RETRY_MS : RETRY_MS4);
     retry.unref?.();
   };
   look();
@@ -3514,7 +5058,7 @@ function turnMessage(text3) {
 }
 function startHearing(agent, log2, startedAt = Date.now(), onStop = () => {
 }) {
-  const W3 = () => words(DSH);
+  const W4 = () => words(DSH);
   const state2 = { key: null };
   let detach = null;
   let cancelWait = null;
@@ -3535,14 +5079,14 @@ function startHearing(agent, log2, startedAt = Date.now(), onStop = () => {
     const known = (k) => seen.has(k) || sending.has(k);
     const send2 = (text3, keys) => {
       const a = agent();
-      if (!a) return log2(W3().notDelivered("no live agent"));
+      if (!a) return log2(W4().notDelivered("no live agent"));
       for (const k of keys) sending.add(k);
       let res;
       try {
         res = a.followup(turnMessage(markFrame(text3)));
       } catch (e) {
         for (const k of keys) sending.delete(k);
-        return log2(W3().notDelivered(e.message));
+        return log2(W4().notDelivered(e.message));
       }
       void Promise.resolve(res).then(
         () => {
@@ -3553,7 +5097,7 @@ function startHearing(agent, log2, startedAt = Date.now(), onStop = () => {
         },
         (e) => {
           for (const k of keys) sending.delete(k);
-          log2(W3().notDelivered(e.message));
+          log2(W4().notDelivered(e.message));
         }
       );
     };
@@ -3563,7 +5107,7 @@ function startHearing(agent, log2, startedAt = Date.now(), onStop = () => {
           case "attached":
             seenPath = adoptSeenPath(ev.seen, seenPath, seen);
             state2.key = ev.key ?? target.key;
-            return log2(W3().listening(state2.key));
+            return log2(W4().listening(state2.key));
           case "frame": {
             const f = ev.frame;
             if (f?.type !== "message") return;
@@ -3581,17 +5125,17 @@ function startHearing(agent, log2, startedAt = Date.now(), onStop = () => {
           case "dead":
           case "evicted":
           case "stopped":
-            log2(W3().seatGone(ev.text ?? ev.kind));
+            log2(W4().seatGone(ev.text ?? ev.kind));
             return stop();
           case "released":
-            if (!ev.own) log2(W3().gone(ev.text ?? ev.kind));
+            if (!ev.own) log2(W4().gone(ev.text ?? ev.kind));
             return stop();
           default:
             return;
         }
       },
       onGone: (why) => {
-        log2(W3().gone(why));
+        log2(W4().gone(why));
         stop();
       }
     });
@@ -3606,15 +5150,15 @@ function startHearing(agent, log2, startedAt = Date.now(), onStop = () => {
 
 // js/dsh/publish.ts
 function afterPublish(a, message, signal, tries = 5) {
-  return new Promise((resolve4, reject) => {
+  return new Promise((resolve5, reject) => {
     setTimeout(
       () => {
         if (signal?.aborted) return reject(new Error("aborted"));
         try {
-          Promise.resolve(a.followup(message)).then(() => resolve4(), reject);
+          Promise.resolve(a.followup(message)).then(() => resolve5(), reject);
         } catch (e) {
           if (tries > 0 && e.message.includes("reenter"))
-            return void afterPublish(a, message, signal, tries - 1).then(resolve4, reject);
+            return void afterPublish(a, message, signal, tries - 1).then(resolve5, reject);
           reject(e);
         }
       },
@@ -3630,7 +5174,7 @@ function createHold(log2) {
   let task = null;
   let wake = null;
   const loud = (p) => void p.catch((e) => log2(e.message));
-  const run = (a, signal) => new Promise((resolve4) => {
+  const run = (a, signal) => new Promise((resolve5) => {
     let done2 = false;
     const finish = () => {
       if (done2) return;
@@ -3638,7 +5182,7 @@ function createHold(log2) {
       clearTimeout(timer);
       signal.removeEventListener("abort", finish);
       if (task === own) task = null;
-      resolve4();
+      resolve5();
     };
     const timer = setTimeout(finish, windowMs());
     const own = {
@@ -3742,9 +5286,9 @@ function toTrunk(runs, output, cwd, quiet2 = false) {
 var ARG = String.raw`(?:>&|\\.|'[^']*'|"(?:[^"\\]|\\.)*"|[^;&|)\n'"\\])*`;
 var ENV = String.raw`(?:env +)?(?:[A-Za-z_]+=\S+ +)*`;
 var PUSH = String.raw`${ENV}git(?: -C \S+)* push`;
-var at = (head2, noop) => String.raw`(?:^|[;&|(\n] *)${head2}(?=[ ;&|)\n]|$)(?!${ARG} (?:${noop})(?:[ ;&|)\n]|$))`;
+var at2 = (head2, noop) => String.raw`(?:^|[;&|(\n] *)${head2}(?=[ ;&|)\n]|$)(?!${ARG} (?:${noop})(?:[ ;&|)\n]|$))`;
 var PULL = new RegExp(
-  at(String.raw`${ENV}git(?: -C \S+)* (?:checkout|switch)`, "-h|--help") + String.raw` (?:main|master)(?=[ ;&|)\n]|$)` + String.raw`(?:${ARG}(?:&&|;|\n))+ *${ENV}git(?: -C \S+)* pull(?=[ ;&|)\n]|$)`
+  at2(String.raw`${ENV}git(?: -C \S+)* (?:checkout|switch)`, "-h|--help") + String.raw` (?:main|master)(?=[ ;&|)\n]|$)` + String.raw`(?:${ARG}(?:&&|;|\n))+ *${ENV}git(?: -C \S+)* pull(?=[ ;&|)\n]|$)`
 );
 var REFUSED = /^(?:fatal:|error:| ! \[(?:remote )?rejected\])/m;
 var PUSH_REPORT = /To [^\n]+(?:\n [!=] .*)*\n [ *+-]/;
@@ -3754,8 +5298,8 @@ var QUIET = new RegExp(
   String.raw`^(?:${ARG}[;&|(\n] *)*` + PUSH + String.raw`(?=[ ;&|)\n]|$)(?!${ARG} (?:-h|--help)(?:[ ;&|)\n]|$))` + ARG + String.raw` (?:-q|--quiet)(?=[ ;&|)\n]|$)`
 );
 function ran(c, head2, noop, said) {
-  if (!new RegExp(at(head2, noop)).test(c.command)) return false;
-  const last = new RegExp(at(head2, noop) + ARG + String.raw`\s*(?:&&|$)`).test(c.command);
+  if (!new RegExp(at2(head2, noop)).test(c.command)) return false;
+  const last = new RegExp(at2(head2, noop) + ARG + String.raw`\s*(?:&&|$)`).test(c.command);
   return (c.exit ?? 0) === 0 && last || said.test(c.output);
 }
 function tagOnly(args2) {
@@ -3801,7 +5345,7 @@ function quietLanded(c, cwd) {
   return head2 !== "" && head2 === git(cwd, "rev-parse", "@{push}") && (!trunk || namesTrunk(pushRuns(c)));
 }
 function exitRefused(c) {
-  const last = new RegExp(at(PUSH, "-h|--help") + ARG + String.raw`\s*$`);
+  const last = new RegExp(at2(PUSH, "-h|--help") + ARG + String.raw`\s*$`);
   return c.exit != null && c.exit !== 0 && last.test(c.command) && !PUSH_REPORT.test(c.output);
 }
 function pushed(c, cwd) {
@@ -3827,13 +5371,13 @@ function merged(c) {
 
 // js/shared/ritenotes.ts
 function shellNotes(cover, call, dir, skip = () => false) {
-  const W3 = wordsIn(RITES, cover.lang);
+  const W4 = wordsIn(RITES, cover.lang);
   const { on, holon, sections } = cover;
   const push = on.has("push") && !skip("push") ? pushedTo(call, dir) : null;
   const said = [];
-  if (push === "branch") said.push((pushedAgain(call) ? W3.again : W3.push)(sections.check));
+  if (push === "branch") said.push((pushedAgain(call) ? W4.again : W4.push)(sections.check));
   if (push === "trunk" || on.has("merge") && !skip("merge") && merged(call))
-    said.push(W3.merge(holon, ...mergeHeads(sections, push === "trunk")));
+    said.push(W4.merge(holon, ...mergeHeads(sections, push === "trunk")));
   return said;
 }
 
@@ -3920,20 +5464,20 @@ var rootSeatMs = () => Number(process.env[envName("ROOT_SEAT_MS")] || 15e3);
 var rootSeatEnabled = () => process.env[envName("ROOT_SEAT")] !== "0";
 
 // js/shared/rootseat-say.ts
-var W2 = () => words(ROOT_SEAT);
+var W3 = () => words(ROOT_SEAT);
 var oneLine = (text3) => {
   const t = text3.replace(/\s+/g, " ").trim();
   return t.length > 300 ? `${t.slice(0, 299)}…` : t;
 };
-var notSeatedWord = (why) => W2().notSeated(why);
-var refusedWord = (text3) => W2().notSeated(W2().refused(oneLine(text3)));
-var lateWord = (ms) => W2().notSeated(W2().late(Math.round(ms / 100) / 10));
+var notSeatedWord = (why) => W3().notSeated(why);
+var refusedWord = (text3) => W3().notSeated(W3().refused(oneLine(text3)));
+var lateWord = (ms) => W3().notSeated(W3().late(Math.round(ms / 100) / 10));
 function heldWord(r, realm, karta) {
   if ("other" in r) {
     const { name, karta: k, realm: held } = r.other;
-    return r.uncompared ? W2().heldUncompared(name, k, held || W2().unknownRealm(), r.uncompared) : W2().ownOther(name, k, held || W2().unknownRealm());
+    return r.uncompared ? W3().heldUncompared(name, k, held || W3().unknownRealm(), r.uncompared) : W3().ownOther(name, k, held || W3().unknownRealm());
   }
-  return (r.provisional === true ? W2().seated : W2().ownSeated)(
+  return (r.provisional === true ? W3().seated : W3().ownSeated)(
     r.place,
     karta,
     r.realm ?? realm,
@@ -3942,82 +5486,17 @@ function heldWord(r, realm, karta) {
 }
 
 // js/shared/sameseat.ts
-var short = (t) => /^r\d+$/.test(t.trim());
+var short2 = (t) => /^r\d+$/.test(t.trim());
 var canonical = (t) => /^@[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(t);
-var slug = (t) => /^[A-Za-z0-9_.-]+$/.test(t) && !short(t);
+var slug = (t) => /^[A-Za-z0-9_.-]+$/.test(t) && !short2(t);
 function sameSeat(seat, realm, karta) {
   if (seat.karta.trim().replace(/^#/, "") !== karta.trim().replace(/^#/, "")) return false;
   const [x, y] = [seat.realm.trim(), realm.trim()];
-  if (short(x) || short(y)) return short(x) && short(y) && x === y;
+  if (short2(x) || short2(y)) return short2(x) && short2(y) && x === y;
   if (canonical(x) && canonical(y)) return x === y;
   if (canonical(x) && slug(y)) return x.slice(x.indexOf("/") + 1) === y;
   if (slug(x) && canonical(y)) return x === y.slice(y.indexOf("/") + 1);
   return slug(x) && slug(y) && x === y;
-}
-
-// js/shared/spawned-for.ts
-var invalid = () => {
-  throw new Error(words(SPAWNED_FOR).invalid());
-};
-function parseSpawn(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
-  const a = value;
-  if (Object.keys(a).length !== 2 || !Number.isSafeInteger(a.invite) || Number(a.invite) <= 0 || typeof a.room !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(a.room))
-    return invalid();
-  return { invite: a.invite, room: a.room.toLowerCase() };
-}
-function spawnLine(text3, role2) {
-  try {
-    const keys = [...text3.matchAll(/("(?:\\.|[^"\\])*")\s*:/g)].map(
-      (m) => JSON.parse(m[1])
-    );
-    if (keys.length !== new Set(keys).size) return invalid();
-    const v = JSON.parse(text3);
-    if (!role2 || !v || typeof v !== "object" || !Object.hasOwn(v, "karta"))
-      return { pair: parseSpawn(v) };
-    const { karta, ...pair } = v;
-    if (!Number.isSafeInteger(karta) || Number(karta) <= 0) return invalid();
-    return { pair: parseSpawn(pair), karta };
-  } catch {
-    return invalid();
-  }
-}
-function firstLineSpawn(text3) {
-  const first = text3.split(/\r?\n/, 1)[0];
-  if (!first.startsWith(SPAWN_LINE)) return void 0;
-  const body = first.slice(SPAWN_LINE.length);
-  const at2 = body.indexOf("{");
-  if (at2 < 0 || body.slice(0, at2).trim() !== "") return invalid();
-  let end = -1;
-  let depth = 0;
-  let quoted = false;
-  let escaped = false;
-  for (let i = at2; i < body.length; i++) {
-    const ch = body[i];
-    if (escaped) escaped = false;
-    else if (quoted && ch === "\\") escaped = true;
-    else if (quoted) quoted = ch !== '"';
-    else if (ch === '"') quoted = true;
-    else if (ch === "{") depth++;
-    else if (ch === "}" && --depth === 0) {
-      end = i;
-      break;
-    }
-  }
-  if (end < 0) return invalid();
-  const { pair, karta } = spawnLine(body.slice(at2, end + 1), true);
-  const role2 = karta === void 0 ? {} : { karta };
-  const below = (() => {
-    if (text3.length === first.length) return "";
-    return text3.slice(first.length + (text3.charCodeAt(first.length) === 10 ? 1 : 2));
-  })();
-  const after2 = body.slice(end + 1);
-  if (after2 === "") return { pair, rest: below, ...role2 };
-  if (after2[0] !== " " && after2[0] !== "	") return invalid();
-  const brief = after2.replace(/^[ \t]+/, "");
-  if (!brief) return invalid();
-  return { pair, rest: below ? `${brief}
-${below}` : brief, ...role2 };
 }
 
 // js/dsh/taskrole.ts
@@ -4040,7 +5519,7 @@ function taskRole(ctx, log2) {
 
 // js/dsh/rootseat.ts
 var STAND2 = `mcp__${PRODUCT}__${tool("stand")}`;
-var LOOK_MS = 100;
+var LOOK_MS2 = 100;
 var pause = (ms) => new Promise((r) => setTimeout(r, ms).unref?.());
 function createRootSeat(ctx, startedAt, authDir, log2) {
   let seating = null;
@@ -4051,7 +5530,7 @@ function createRootSeat(ctx, startedAt, authDir, log2) {
     return r && typeof r.name === "string" ? { name: r.name, karta: String(r.karta ?? ""), realm: String(r.realm ?? "") } : null;
   };
   async function standTool(signal) {
-    for (const end = Date.now() + rootSeatMs(); !signal.aborted; await pause(LOOK_MS)) {
+    for (const end = Date.now() + rootSeatMs(); !signal.aborted; await pause(LOOK_MS2)) {
       try {
         const def = ctx?.get?.("tools", false)?.get?.(STAND2);
         if (typeof def?.execute === "function") return def;
@@ -4069,7 +5548,7 @@ function createRootSeat(ctx, startedAt, authDir, log2) {
     const karta = taskRole(ctx, log2) ?? cover.karta;
     const own = held();
     if (own) {
-      const known = !!own.realm && short(own.realm) === short(realm);
+      const known = !!own.realm && short2(own.realm) === short2(realm);
       if (known && sameSeat(own, realm, karta)) {
         took = own;
         return log2(heldWord({ place: own.name, realm: own.realm }, realm, karta));
@@ -4125,8 +5604,8 @@ function createRootSeat(ctx, startedAt, authDir, log2) {
 }
 
 // js/shared/covercontract.ts
-import { readFileSync as readFileSync11 } from "node:fs";
-import { join as join8 } from "node:path";
+import { readFileSync as readFileSync16 } from "node:fs";
+import { join as join9 } from "node:path";
 function contractOf(text3, cover = COVER) {
   if (stampOf(text3, cover) === "foreign") return { kind: "foreign" };
   if (repeatedKeys(text3).length) return { kind: "ambiguous" };
@@ -4159,7 +5638,7 @@ function repoContractWarning(dir, lang2) {
   const root = repoRoot(dir);
   if (!root) return null;
   try {
-    return contractWarning(contractOf(readFileSync11(join8(root, COVER.file), "utf8")), lang2);
+    return contractWarning(contractOf(readFileSync16(join9(root, COVER.file), "utf8")), lang2);
   } catch {
     return null;
   }
@@ -4172,8 +5651,8 @@ function startText(dir, source, seat) {
   if (source !== "startup" && source !== "resume") return null;
   const cover = ritualCover(dir);
   const warning = repoContractWarning(dir, cover?.lang);
-  const W3 = wordsIn(DSH, cover?.lang);
-  const tail2 = seat ? W3.startSeated(seat.name, seat.karta, seat.realm, source === "resume") : source === "resume" ? W3.startResumed() : W3.startListen();
+  const W4 = wordsIn(DSH, cover?.lang);
+  const tail2 = seat ? W4.startSeated(seat.name, seat.karta, seat.realm, source === "resume") : source === "resume" ? W4.startResumed() : W4.startListen();
   const start = cover?.on.has("start") ? [startWord(cover), tail2].join("\n\n") : null;
   const invite = repoSigns(dir, "dsh").verdict === "invite" ? wordsIn(ONBOARD_START, cover?.lang).start() : null;
   return [warning, start, invite].filter(Boolean).join("\n\n") || null;
@@ -4205,7 +5684,7 @@ function seatedStart(out2, dir, source, seat) {
 // js/dsh/steer.ts
 var FIRST_MS = 6e3;
 var QUIET_MS = 2e3;
-var LOOK_MS2 = 50;
+var LOOK_MS3 = 50;
 var capMs = () => Number(process.env[envName("DSH_FIRST_MS")]) || FIRST_MS;
 function toTurn(raw, followup, m) {
   if (raw?.status === "running" && typeof raw.steer === "function") return raw.steer(m);
@@ -4261,7 +5740,7 @@ function createFirstStep(route) {
         if (since !== null && Date.now() - since >= quiet2) break;
         await new Promise((r) => {
           g.wake = r;
-          setTimeout(r, LOOK_MS2).unref?.();
+          setTimeout(r, LOOK_MS3).unref?.();
         });
       }
       if (gate === g) gate = null;
@@ -4283,8 +5762,8 @@ function createFirstStep(route) {
         return d;
       }
       const msgs = d.messages;
-      const at2 = msgs.findIndex((x) => x?.source?.kind === "runtime-context");
-      const cut = at2 < 0 ? msgs.length : at2;
+      const at3 = msgs.findIndex((x) => x?.source?.kind === "runtime-context");
+      const cut = at3 < 0 ? msgs.length : at3;
       const words3 = held.map((h) => h.m);
       held.forEach((h) => h.done());
       return { ...d, messages: [...msgs.slice(0, cut), ...words3, ...msgs.slice(cut)] };
@@ -4298,14 +5777,14 @@ var flat = (s) => s.replace(/\s+/g, "");
 var esc3 = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 var HEAD2 = "";
 var ARGS = "";
-var N = 1234567;
-var NUM = new RegExp(String(N), "g");
+var N2 = 1234567;
+var NUM = new RegExp(String(N2), "g");
 var eitherQuote = (pattern, value) => pattern.replaceAll(`="${value}"`, `="?${value}"?`);
 function countLine(lang2) {
   const T3 = FRAME_TEXT[lang2];
-  const call = eitherQuote(esc3(flat(T3.caseHistory(ARGS, N))), String(N)).replace(ARGS, `[^()]*`).replace(NUM, String.raw`-?\d+`);
+  const call = eitherQuote(esc3(flat(T3.caseHistory(ARGS, N2))), String(N2)).replace(ARGS, `[^()]*`).replace(NUM, String.raw`-?\d+`);
   const cases = `(?:${call}(?:;${call})*|${esc3(flat(T3.myCases()))})`;
-  const count = esc3(flat(T3.count(HEAD2, N, 0))).replace(HEAD2, ".+?").replace(NUM, String.raw`\d+`);
+  const count = esc3(flat(T3.count(HEAD2, N2, 0))).replace(HEAD2, ".+?").replace(NUM, String.raw`\d+`);
   return `${count}[^()]*?${esc3(flat(T3.noneYours()))}${esc3(flat(T3.inFull(ARGS))).replace(ARGS, cases)}\\.`;
 }
 var head = (lang2) => [false, true].flatMap((legacy) => [STALE[lang2].head(1, 1, legacy), STALE[lang2].head(2, 1, legacy)]).map((h) => esc3(flat(h)).replace(/\d+/g, String.raw`\d+`));
@@ -4314,9 +5793,9 @@ var QUIET2 = new RegExp(`^(?:${LANGS.flatMap(head).join("|")})?(?:${LINE})+$`);
 function compact2(lang2) {
   const T3 = FRAME_TEXT[lang2];
   const caseHead2 = esc3(flat(ROOM[lang2].case(HEAD2))).replace(HEAD2, "[^«»():;]+") + "(?:«[^»]*»)?";
-  const count = esc3(flat(T3.count(HEAD2, N, 0))).replace(HEAD2, caseHead2).replace(NUM, String.raw`\d+`);
-  const gone = esc3(flat(T3.supersededLines(N))).replace(NUM, String.raw`\d+`);
-  const history = eitherQuote(esc3(flat(T3.inFull(T3.caseHistory(ARGS, N)))), String(N)).replace(ARGS, "[^()]*").replace(NUM, String.raw`-?\d+`);
+  const count = esc3(flat(T3.count(HEAD2, N2, 0))).replace(HEAD2, caseHead2).replace(NUM, String.raw`\d+`);
+  const gone = esc3(flat(T3.supersededLines(N2))).replace(NUM, String.raw`\d+`);
+  const history = eitherQuote(esc3(flat(T3.inFull(T3.caseHistory(ARGS, N2)))), String(N2)).replace(ARGS, "[^()]*").replace(NUM, String.raw`-?\d+`);
   const template = ["N", "S"].reduce(
     (p, v) => eitherQuote(p, v),
     esc3(flat(T3.inFull(T3.caseHistory('realm=R, action="history", room="N"', "S"))))
@@ -4335,19 +5814,19 @@ var CARDS = new RegExp(
     const count = [
       esc3(flat(T3.openCards(null, null))),
       esc3(flat(T3.openCards(null, null, true))),
-      esc3(flat(T3.openCards(N, null))).replace(NUM, String.raw`\d+`),
-      esc3(flat(T3.openCards(N, ARGS))).replace(NUM, String.raw`\d+`).replace(ARGS, String.raw`[0-9T:.+Z-]+`)
+      esc3(flat(T3.openCards(N2, null))).replace(NUM, String.raw`\d+`),
+      esc3(flat(T3.openCards(N2, ARGS))).replace(NUM, String.raw`\d+`).replace(ARGS, String.raw`[0-9T:.+Z-]+`)
     ];
     const askers = [
-      [ARGS, N],
+      [ARGS, N2],
       [ARGS, null],
-      [null, N],
+      [null, N2],
       [null, null]
     ];
     const card2 = askers.map(
-      ([standing, karta]) => esc3(flat(T3.openCard({ room: N, entry: N, key: ARGS, standing, karta, askedAt: ARGS }))).replace(NUM, String.raw`\d+`).replaceAll(ARGS, ".+?")
+      ([standing, karta]) => esc3(flat(T3.openCard({ room: N2, entry: N2, key: ARGS, standing, karta, askedAt: ARGS }))).replace(NUM, String.raw`\d+`).replaceAll(ARGS, ".+?")
     );
-    const malformed = esc3(flat(T3.cardsMalformed(N))).replace(NUM, String.raw`\d+`);
+    const malformed = esc3(flat(T3.cardsMalformed(N2))).replace(NUM, String.raw`\d+`);
     return [`(?:${count.join("|")})(?:${card2.join("|")})*(?:${malformed})?`];
   }).join("|")})$`
 );
@@ -4445,10 +5924,10 @@ function createTurnEnds(opts) {
 
 // js/dsh/plugin.ts
 function apply(ctx) {
-  const W3 = () => words(DSH);
+  const W4 = () => words(DSH);
   const startedAt = Date.now();
   const log2 = loudOf(ctx);
-  const notDelivered = (why) => log2(W3().notDelivered(why));
+  const notDelivered = (why) => log2(W4().notDelivered(why));
   const sendAfterPublish = (a, message) => void afterPublish(a, message).catch((e) => notDelivered(e.message));
   const authDir = authDirFromEnv();
   let agent = null;
@@ -4527,7 +6006,7 @@ function apply(ctx) {
       const a = agent;
       if (note2 && a) sendAfterPublish(a, turnMessage(note2));
     } catch (e) {
-      log2(W3().notDelivered(e.message));
+      log2(W4().notDelivered(e.message));
     }
     return typeof next === "function" ? next() : void 0;
   });
