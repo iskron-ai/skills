@@ -34,15 +34,23 @@ export async function guardMcpEntries(
   if (!ctx.mcp?.transform) return;
   const found = new Set<string>();
   const delivered = new Map<string, Set<string>>();
-  let removed = false;
+  // Removed only by a reload that succeeded; a failed one leaves the entries on, said once per
+  // streak of failures, and the next graph catalogue tries again (#11646, #11308).
+  let [removed, registered, failing] = [false, false, false];
   let told: Listed | null = null; // the word is said once per change of the catalogue
   const judge = async (kind: Listed): Promise<void> => {
     const bridge = findBridge().path;
     if (!bridge || kind === "none") return;
     if (kind === "graph" && !removed) {
-      removed = true;
-      await suppress(bridge);
-      await ctx.mcp.reload(); // the entries already connected go only on the reload
+      if (!registered) await suppress(bridge);
+      registered = true;
+      try {
+        await ctx.mcp.reload(); // the entries already connected go only on the reload
+        [removed, failing] = [true, false];
+      } catch (e) {
+        if (!failing) say(words(MCP_ENTRY).reloadFailed((e as Error).message), "warning");
+        failing = true;
+      }
     } else if (kind === "toolless" && told !== kind) {
       say(removed ? words(MCP_ENTRY).lost() : words(MCP_ENTRY).kept(), "warning");
     }

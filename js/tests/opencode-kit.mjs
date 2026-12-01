@@ -132,7 +132,7 @@ function fakeCtx({
   const commands = registry();
   const mcpTransforms = [];
   let mcpEntries = new Map(Object.entries(initialMcp));
-  let [mcpConnected, mcpReloads] = [false, 0];
+  let [mcpConnected, mcpReloads, mcpReloadFails] = [false, 0, 0];
   const replayMcp = () => {
     mcpEntries = new Map(Object.entries(initialMcp));
     const editor = {
@@ -182,6 +182,7 @@ function fakeCtx({
       },
       reload: async () => {
         mcpReloads++;
+        if (mcpReloadFails > 0 && mcpReloadFails--) throw new Error("mcp reload failed (probe)");
         replayMcp();
       },
     },
@@ -303,6 +304,8 @@ function fakeCtx({
     /** The entries are connected: a later transform waits for a reload. */
     connectMcp: () => (mcpConnected = true),
     mcpReloads: () => mcpReloads,
+    /** The next `n` MCP reloads fail, the entries left as they were connected. */
+    failMcpReloads: (n) => (mcpReloadFails = n),
     hooks,
     /**
      * A tool call that meets a permission check, the order OpenCode 2.0.24 runs them in:
