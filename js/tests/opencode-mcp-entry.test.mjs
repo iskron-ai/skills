@@ -4,7 +4,18 @@ import { dirname } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { plugin, SANDBOX } from "./opencode-kit.mjs";
+import { delay, plugin, SANDBOX, until } from "./opencode-kit.mjs";
+
+const BRIDGE = fileURLToPath(new URL("./fake-bridge.mjs", import.meta.url));
+const keys = (rec) => [...rec.mcp().keys()];
+/** The entries go only once the plugin's own bridge answered (#11646) — after setup, not in it. */
+const settled = (rec, want) =>
+  until(() => JSON.stringify(keys(rec)) === JSON.stringify(want), `entries ${want}`);
+/** The bridge answered with its tool list; the entries are what they stay. */
+const listedThen = async (rec) => {
+  await until(() => /bridge is up|мост поднят/.test(rec.said()), "the bridge's tool list");
+  await delay(200);
+};
 
 after(() => rmSync(SANDBOX, { recursive: true, force: true }));
 
@@ -31,10 +42,7 @@ test("duplicate MCP entries are removed and named once in the root's next reply"
     },
   );
   try {
-    assert.deepEqual(
-      [...rec.mcp().keys()],
-      ["reporter", "impostor", "unrelated", "alternate", "other", "disabled"],
-    );
+    await settled(rec, ["reporter", "impostor", "unrelated", "alternate", "other", "disabled"]);
     await rec.ctx.mcp.reload();
     assert.deepEqual(
       [...rec.mcp().keys()],
@@ -71,7 +79,11 @@ test("duplicate MCP entries are removed and named once in the root's next reply"
 
 test("remote entries match only the bridge's explicitly selected server", async () => {
   const rec = await plugin(
-    { ISKRON_ROOT_SEAT: "0", ISKRON_BRIDGE_URL: "https://mcp.iskron.ai/" },
+    {
+      ISKRON_ROOT_SEAT: "0",
+      ISKRON_BRIDGE_URL: "https://mcp.iskron.ai/",
+      ISKRON_BRIDGE_PATH: BRIDGE,
+    },
     {
       initialMcp: {
         ru: { type: "remote", url: "https://mcp.iskron.ru/" },
@@ -81,7 +93,7 @@ test("remote entries match only the bridge's explicitly selected server", async 
     },
   );
   try {
-    assert.deepEqual([...rec.mcp().keys()], ["ru", "foreign"]);
+    await settled(rec, ["ru", "foreign"]);
   } finally {
     await rec.stop();
   }
@@ -89,7 +101,7 @@ test("remote entries match only the bridge's explicitly selected server", async 
 
 test("an invalid bridge server leaves remote entries untouched", async () => {
   const rec = await plugin(
-    { ISKRON_ROOT_SEAT: "0", ISKRON_BRIDGE_URL: "not a URL" },
+    { ISKRON_ROOT_SEAT: "0", ISKRON_BRIDGE_URL: "not a URL", ISKRON_BRIDGE_PATH: BRIDGE },
     {
       initialMcp: {
         ru: { type: "remote", url: "https://mcp.iskron.ru/" },
@@ -98,7 +110,8 @@ test("an invalid bridge server leaves remote entries untouched", async () => {
     },
   );
   try {
-    assert.deepEqual([...rec.mcp().keys()], ["ru", "en"]);
+    await listedThen(rec);
+    assert.deepEqual(keys(rec), ["ru", "en"]);
   } finally {
     await rec.stop();
   }
@@ -118,7 +131,7 @@ test("relative bridge arguments are resolved only against the entry cwd", async 
     },
   );
   try {
-    assert.deepEqual([...rec.mcp().keys()], ["wrong", "unknown"]);
+    await settled(rec, ["wrong", "unknown"]);
   } finally {
     await rec.stop();
   }
@@ -126,7 +139,7 @@ test("relative bridge arguments are resolved only against the entry cwd", async 
 
 test("without matching entries completed tools do not read the session", async () => {
   const rec = await plugin(
-    { ISKRON_ROOT_SEAT: "0" },
+    { ISKRON_ROOT_SEAT: "0", ISKRON_BRIDGE_PATH: BRIDGE },
     { initialMcp: { other: { type: "local", command: ["node", "/other/server.mjs"] } } },
   );
   try {

@@ -45,7 +45,8 @@ test("a deliberate repeat keeps the card entry but a new frame id; a network dup
 
 // #10328: the session answered the card itself — the bridge saw the answer go out — so the
 // server's later repeat of that card enters no turn; a repeat of another card still does.
-for (const by of ["key", "in_reply_to"])
+// The answer names the ask by in_reply_to, as the surface requires (#6876); a key beside it is idle.
+for (const by of ["in_reply_to", "key-and-in_reply_to"])
   test(`a repeat of a card this session answered (by ${by}) goes to no one`, async () => {
     await withMux(async ({ fake, mux, session }) => {
       const a = await session();
@@ -55,7 +56,10 @@ for (const by of ["key", "in_reply_to"])
       const original = { ...ask(41), channel_id, id: "card-41" };
       mux.push(original);
       await waitFor("the card", () => a.heard("card-41"));
-      const how = by === "key" ? { key: original.line.key } : { in_reply_to: "[41]" };
+      const how = {
+        in_reply_to: "[41]",
+        ...(by === "in_reply_to" ? {} : { key: original.line.key }),
+      };
       const answered = await a.rpc("tools/call", {
         name: "iskron_case",
         arguments: { action: "answer", room: "№7", text: "да", realm: REALM, ...how },
@@ -88,7 +92,7 @@ test("an answer in one graph does not drop the same-numbered card's repeat in an
     await waitFor("the card", () => a.heard("card-r-41"));
     const answered = await a.rpc("tools/call", {
       name: "iskron_case",
-      arguments: { action: "answer", room: "№7", key: original.line.key, text: "да", realm: REALM },
+      arguments: { action: "answer", room: "№7", in_reply_to: "[41]", text: "да", realm: REALM },
     });
     ok(answered, "the answer");
     const other = {

@@ -132,6 +132,7 @@ function fakeCtx({
   const commands = registry();
   const mcpTransforms = [];
   let mcpEntries = new Map(Object.entries(initialMcp));
+  let [mcpConnected, mcpReloads] = [false, 0];
   const replayMcp = () => {
     mcpEntries = new Map(Object.entries(initialMcp));
     const editor = {
@@ -171,13 +172,18 @@ function fakeCtx({
       },
     },
     command: { transform: commands.transform, reload: commands.reload },
+    // As OpenCode: a transform registered during setup shapes the entries it connects; once
+    // they are connected (connectMcp, after setup), a later transform takes hold only on reload.
     mcp: {
       transform: async (cb) => {
         mcpTransforms.push(cb);
-        replayMcp();
+        if (!mcpConnected) replayMcp();
         return { dispose: async () => {} };
       },
-      reload: async () => replayMcp(),
+      reload: async () => {
+        mcpReloads++;
+        replayMcp();
+      },
     },
     session: {
       // A deleted session is a thrown NotFound in OpenCode; an unlisted one is
@@ -294,6 +300,9 @@ function fakeCtx({
     tools: () => tools.get(),
     commands: () => commands.get(),
     mcp: () => mcpEntries,
+    /** The entries are connected: a later transform waits for a reload. */
+    connectMcp: () => (mcpConnected = true),
+    mcpReloads: () => mcpReloads,
     hooks,
     /**
      * A tool call that meets a permission check, the order OpenCode 2.0.24 runs them in:
@@ -478,6 +487,7 @@ export async function plugin(env = {}, ctxOpts = {}) {
   } finally {
     globalThis.Set = RealSet;
   }
+  rec.connectMcp(); // OpenCode connects the MCP entries once the plugins are loaded
   rec.said = () => rec.stderr.join("");
   // Captures nest: an instance stopped while a later one still listens keeps its capture
   // (cleanup), and gives it back after the later one's stop (restore).

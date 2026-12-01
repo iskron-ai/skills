@@ -11,6 +11,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname } from "node:path";
 
+import { answerRefusal } from "./fake-asks.mjs";
 import {
   DEVICE_GRANT,
   deviceAuthorize,
@@ -171,6 +172,7 @@ export function* clientFrames(buf) {
 
 export async function startFakeNks(opts = {}) {
   const st = {
+    openAsks: new Map(), // "room|key" → entry of the key's open ask (fake-asks.mjs)
     accessTtl: opts.accessTtl ?? 3600,
     clients: new Map(),
     codes: new Map(),
@@ -2551,6 +2553,15 @@ export async function startFakeNks(opts = {}) {
               },
           extra,
         );
+      // As the API (#6876, #6867): in_reply_to is required, and names the key's open ask (fake-asks.mjs).
+      const refusal =
+        msg.method === "tools/call" && msg.params?.name === "iskron_case"
+          ? answerRefusal(st, msg.params.arguments)
+          : null;
+      if (refusal) {
+        const result = { isError: true, content: [{ type: "text", text: refusal }] };
+        return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
+      }
       if (msg.method === "tools/call" && /^iskron_(add_|update)/.test(msg.params?.name ?? "")) {
         const realm = msg.params.arguments?.realm;
         const bound = authorOf(sid, realm); // место канала в графе записи (#5838)
