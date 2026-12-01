@@ -6,25 +6,31 @@ import { tool } from "../delivery/index.ts";
 import { byMe } from "../shared/asks.ts";
 import { type Frame } from "../shared/channel.ts";
 import { obj, seatIs, str } from "../shared/room-fields.ts";
-import { inCase, roomNo } from "./caseread.ts";
+import { roomNo } from "./caseread.ts";
 import { doors } from "./hold.ts";
+import { canonRealm } from "./realms.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
+/** A case by graph and number (or id): one number in two graphs is two cases. */
 interface Left {
-  realm: unknown;
+  realm: string;
   room: string;
 }
 /** Cases left, by the seat's memory path. */
 const left = new Map<string, Left[]>();
 
-const forget = (path: string, hit: (c: Left) => boolean): void =>
+/** Same graph by canonical name; a case named without its graph matches any. */
+const sameGraph = (a: string, b: string): boolean => !a || !b || canonRealm(a) === canonRealm(b);
+const sameCase = (x: Left, y: Left): boolean => x.room === y.room && sameGraph(x.realm, y.realm);
+
+const forget = (path: string, c: Left): void =>
   void left.set(
     path,
-    (left.get(path) ?? []).filter((c) => !hit(c)),
+    (left.get(path) ?? []).filter((x) => !sameCase(x, c)),
   );
 
 function remember(path: string, c: Left): void {
-  forget(path, (x) => x.room === c.room);
+  forget(path, c);
   left.get(path)?.push(c);
 }
 
@@ -32,11 +38,18 @@ function remember(path: string, c: Left): void {
 export function noteCaseLeft(name: unknown, args: unknown, reply: JsonRpcMessage): void {
   if (name !== tool("case") || reply.error || reply.result?.isError) return;
   const a = obj(args);
-  const room = roomNo(a.room);
-  if (!room || (a.action !== "leave" && a.action !== "join")) return;
+  const c = { realm: str(a.realm) ? canonRealm(a.realm) : "", room: roomNo(a.room) };
+  if (!c.room || (a.action !== "leave" && a.action !== "join")) return;
   for (const d of doors())
-    if (a.action === "leave") remember(d.seenPath, { realm: a.realm, room });
-    else forget(d.seenPath, (c) => c.room === room);
+    if (a.action === "leave") remember(d.seenPath, c);
+    else forget(d.seenPath, c);
+}
+
+/** The frame's case as remembered: its graph, and each of its number and id. */
+function casesOf(frame: Frame): Left[] {
+  const r = obj((frame as Record<string, unknown>).room);
+  const realm = str(r.realm) || str((frame as Record<string, unknown>).realm);
+  return [str(r.seq), str(r.id)].filter(Boolean).map((room) => ({ realm, room }));
 }
 
 const kindOf = (frame: Frame): string => str((frame as Record<string, unknown>).event_kind);
@@ -49,16 +62,14 @@ const ownMove = (frame: Frame): boolean =>
 /** On delivery: an own move updates the memory; a closing of a left case is marked not addressed. */
 export function quietLeftClosing(frame: Frame, seenPath: string): void {
   const kind = kindOf(frame);
-  const r = obj((frame as Record<string, unknown>).room);
-  const room = str(r.seq) || str(r.id);
-  if (!room) return;
+  const cases = casesOf(frame);
+  if (!cases.length) return;
   if ((kind === "room.left" || kind === "room.joined") && ownMove(frame)) {
-    const realm = str(r.realm);
-    if (kind === "room.left") remember(seenPath, { realm, room });
-    else forget(seenPath, (c) => inCase(frame, c.realm, c.room));
+    if (kind === "room.left") remember(seenPath, cases[0]);
+    else for (const c of cases) forget(seenPath, c);
     return;
   }
   if (kind !== "room.closing" && kind !== "room.closed") return;
-  if ((left.get(seenPath) ?? []).some((c) => inCase(frame, c.realm, c.room)))
-    frame.addressed = false;
+  const mem = left.get(seenPath) ?? [];
+  if (cases.some((c) => mem.some((x) => sameCase(x, c)))) frame.addressed = false;
 }

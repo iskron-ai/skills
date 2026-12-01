@@ -107,3 +107,25 @@ test("a closing of a case the seat left does not wake watchdog-exit", async (t) 
   await sendRoom(fake, closing());
   await quietThenGenuine(fake, wd, ["сделано, см. 41"]);
 });
+
+test("a left case is kept by graph: joining the same number in another graph does not wake on the left one", async (t) => {
+  const { fake, dir, key, bridge } = await seat(t);
+  const left = await caseCall(bridge, 53, { action: "leave" });
+  assert.ok(!left.result?.isError && !left.error, JSON.stringify(left));
+  const other = await caseCall(bridge, 54, { action: "join", realm: "@other/graph" });
+  assert.ok(!other.result?.isError && !other.error, JSON.stringify(other));
+  const wd = watch(t, dir, key);
+  await waitFor(() => /слушаю стояние/.test(wd.out + wd.err), "the watchdog to attach");
+  await sendRoom(fake, closing());
+  await sleep(QUIET_MS);
+  assert.equal(wd.proc.exitCode, null, `woke on the left case's closing:\n${wd.out}`);
+  const b = closing();
+  Object.assign(b, { id: "room-msg-b-51", entry_id: 51, body: "ЗАКРЫТИЕ-Б" });
+  b.room = { ...b.room, realm: "@other/graph" };
+  b.line = { ...b.line, entry_id: 51 };
+  await sendRoom(fake, b);
+  const { exit } = await wd.done;
+  assert.equal(exit, 0, `the joined case's closing must wake:\n${wd.err}`);
+  assert.match(wd.out, /ЗАКРЫТИЕ-Б/);
+  assert.ok(!wd.out.includes("сделано, см. 41"), wd.out);
+});
