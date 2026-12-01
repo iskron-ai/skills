@@ -483,6 +483,7 @@ export async function setupTools(
       // A lead ends as by the launcher's revoke — its bridge takes the seat off; any other child's bridge goes down with it.
       if (!(slot.satelliteOf && leads.heard(child, "stopped", slot.place))) forget(child);
     },
+    listed: firstListed.then(() => state.serverSeen),
     async stop() {
       stopped = true;
       reap();

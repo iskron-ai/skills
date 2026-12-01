@@ -62,6 +62,8 @@ export interface ToolsHalf {
   children(): string[];
   /** An ancestor of the child was stopped: its seat goes down as by its own 4001 (#7440, #6625). */
   halt(child: string): void;
+  /** The plugin's own bridge answered with the server's tool list (true); stopped first — false. */
+  listed: Promise<boolean>;
 }
 
 export const idleHalf = (): ToolsHalf => ({
@@ -85,6 +87,7 @@ export const idleHalf = (): ToolsHalf => ({
   moved() {},
   children: () => [],
   halt() {},
+  listed: Promise.resolve(false),
 });
 
 /* eslint-enable @typescript-eslint/no-explicit-any */

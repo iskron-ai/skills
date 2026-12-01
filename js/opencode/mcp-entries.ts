@@ -18,30 +18,38 @@ function server(): string | null {
 }
 
 /**
- * Suppress the parallel MCP transport in this location — only once the plugin has its own
- * bridge (graph @nks/nks-dev, node #11646): without it that entry is the session's one path.
+ * Suppress the parallel MCP transport in this location — only once the plugin's own bridge has
+ * answered with the server's tool list (`up`, graph @nks/nks-dev, node #11646): a bridge missing,
+ * failing to start or to answer leaves that entry as the session's one path to the graph.
  */
-export async function guardMcpEntries(ctx: Context, say: Say): Promise<void> {
-  const bridge = findBridge().path;
-  if (!ctx.mcp?.transform || !bridge) return;
+export async function guardMcpEntries(ctx: Context, say: Say, up: Promise<boolean>): Promise<void> {
+  if (!ctx.mcp?.transform) return;
   const found = new Set<string>();
   const delivered = new Map<string, Set<string>>();
-  await ctx.mcp.transform((editor) => {
-    const added: string[] = [];
-    const selected = server();
-    for (const [name, entry] of editor.list()) {
-      if (entry.disabled) continue;
-      const own =
-        entry.type === "local"
-          ? isDeliveryBridge(entry, bridge, ctx.location?.directory ?? process.cwd())
-          : selected !== null && mcpEntryKind(entry, selected) === "http";
-      if (!own) continue;
-      editor.remove(name);
-      if (!found.has(name)) added.push(name);
-      found.add(name);
-    }
-    if (added.length) say(words(MCP_ENTRY).removed(added.join(", ")), "warning");
-  });
+  const arm = async (): Promise<void> => {
+    const bridge = findBridge().path;
+    if (!bridge || !(await up)) return;
+    await suppress(bridge);
+    await ctx.mcp.reload(); // the entries already connected go only on the reload
+  };
+  const suppress = (bridge: string) =>
+    ctx.mcp.transform((editor) => {
+      const added: string[] = [];
+      const selected = server();
+      for (const [name, entry] of editor.list()) {
+        if (entry.disabled) continue;
+        const own =
+          entry.type === "local"
+            ? isDeliveryBridge(entry, bridge, ctx.location?.directory ?? process.cwd())
+            : selected !== null && mcpEntryKind(entry, selected) === "http";
+        if (!own) continue;
+        editor.remove(name);
+        if (!found.has(name)) added.push(name);
+        found.add(name);
+      }
+      if (added.length) say(words(MCP_ENTRY).removed(added.join(", ")), "warning");
+    });
+  void arm().catch((e: Error) => say(e.message, "error"));
   await ctx.tool.hook("execute.after", async (event) => {
     if (event.status !== "completed" || !found.size) return;
     const session = String(event.sessionID);
