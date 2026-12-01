@@ -75,18 +75,41 @@ test("entries a history read returned are not replayed to a re-armed watchdog-ex
   await quietThenGenuine(fake, wd, ["ПРОЧИТАННОЕ-10"]);
 });
 
-test("an entry a history reply only mentions in a body stays undelivered and wakes watchdog-exit", async (t) => {
-  const history = historyReply([entry(7, "see [10] for it"), "    quoted: [10] the word"]);
+/** After this history reply, as the harness got it (`check`), the unread entry 10 still wakes. */
+async function stillWakesOn10(t, history, check) {
   const { fake, dir, key, bridge } = await seat(t, { callResults: { iskron_case: history } });
   await sendRoom(fake, { ...said("interrupt", 10), addressee: ME, body: "НЕПРОЧИТАННОЕ-10" });
   await sleep(500); // into the ring: no watchdog is attached
-  const r = await caseCall(bridge, 52, { action: "history", since: "6" });
-  assert.ok(!r.result?.isError, JSON.stringify(r));
+  check(await caseCall(bridge, 52, { action: "history", since: "6" }));
   const wd = runClient("watchdog-exit", dir, key, 8000);
   t.after(() => wd.proc.kill("SIGKILL"));
   const { exit } = await wd.done;
   assert.equal(exit, 0, `no wake on the unread entry 10:\n${wd.out}\n--- log:\n${wd.err}`);
   assert.match(wd.out, /НЕПРОЧИТАННОЕ-10/);
+}
+
+test("an entry a history reply only mentions in a body stays undelivered and wakes watchdog-exit", async (t) => {
+  const history = historyReply([entry(7, "see [10] for it"), "    quoted: [10] the word"]);
+  await stillWakesOn10(t, history, (r) => assert.ok(!r.result?.isError, JSON.stringify(r)));
+});
+
+test("a history reply over the harness's line limit reaches it as an error and marks nothing", async (t) => {
+  const history = historyReply([entry(10, "x".repeat(2 * 1024 * 1024))]);
+  await stillWakesOn10(t, history, (r) =>
+    assert.equal(r.error?.code, -32001, JSON.stringify(r).slice(0, 300)),
+  );
+});
+
+test("a history reply marks only the entries the harness sees: fields it does not get name none", async (t) => {
+  // The harness asked no fields: structuredContent is stripped, its text lost entry 10.
+  const history = {
+    ...historyReply([entry(7, "a"), entry(8, "b"), "  … ещё 1"]),
+    structuredContent: { items: [{ n: 7 }, { n: 8 }, { n: 10 }] },
+  };
+  await stillWakesOn10(t, history, (r) => {
+    assert.ok(!r.result?.isError && !r.error, JSON.stringify(r));
+    assert.equal(r.result?.structuredContent, undefined, "the harness got no fields");
+  });
 });
 
 test("the seat's own join and own word never wake watchdog-exit", async (t) => {

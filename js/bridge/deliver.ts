@@ -13,6 +13,7 @@ import { refusedAudience } from "./audience.ts";
 import { ensureAuth } from "./auth.ts";
 import { localAway } from "./away.ts";
 import { crossPlaceRefusal, resolveAgainstLed, serialized } from "./call.ts";
+import { noteCaseRead } from "./caseread.ts";
 import {
   claimReply,
   refused as refusalReply,
@@ -328,7 +329,9 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
         // the place — a satellite's case join, a provisional seat's first write (replynotes.ts).
         await noteReply(msg, held);
         const reply = absorbCloseReply(msg, absorbRevokeReply(msg, absorbChannelReply(msg, held)));
-        emit(forHarness(withNotice(reply)));
+        const shown = forHarness(withNotice(reply));
+        noteCaseRead(msg.params?.name, msg.params?.arguments, shown); // as the harness gets it (#11594)
+        emit(shown);
       }
       endTaking?.();
       return;

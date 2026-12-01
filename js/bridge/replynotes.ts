@@ -6,14 +6,12 @@ import { resolveAgainstLed } from "./call.ts";
 import { noteCardAnswer } from "./cardanswered.ts";
 import { noteCaseEntry } from "./caseexit.ts";
 import { noteCaseLeft } from "./caseleft.ts";
-import { noteCaseRead } from "./caseread.ts";
 import { SEAT_CALLS, seatCallModel } from "./passportmodel.ts";
 import { adopts, mainProvisional, noteWork } from "./provisional.ts";
 import type { JsonRpcMessage } from "./types.ts";
 
 export async function noteReply(msg: JsonRpcMessage, reply: JsonRpcMessage): Promise<void> {
   noteCaseEntry(msg.params?.name, msg.params?.arguments, reply);
-  noteCaseRead(msg.params?.name, msg.params?.arguments, reply); // read entries are not replayed (#11594)
   noteCaseLeft(msg.params?.name, msg.params?.arguments, reply); // a left case's closing is quiet
   noteCardAnswer(msg, reply); // a later repeat of this card enters no turn (#10328)
   const a = msg.params?.arguments;

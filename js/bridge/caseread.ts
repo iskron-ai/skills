@@ -8,6 +8,7 @@ import { obj, str } from "../shared/room-fields.ts";
 import { deliveryKeys, noteSeen } from "../shared/seen.ts";
 import { structuredOf } from "./fields.ts";
 import { doors } from "./hold.ts";
+import { overLineLimit } from "./linelimit.ts";
 import { otherRealm } from "./realms.ts";
 import { replyText } from "./standing.ts";
 import { log } from "./streams.ts";
@@ -44,9 +45,14 @@ function returned(reply: JsonRpcMessage): Set<number> {
   return new Set(nums.filter((n) => Number.isSafeInteger(n) && n > 0));
 }
 
-/** A successful history read marks the ring frames of its case it returned. */
+/**
+ * A successful history read marks the ring frames of its case it returned. `reply` is the one
+ * the harness gets — after notices and the fields cut (deliver.ts); one over the harness's line
+ * limit reaches it as an error (linelimit.ts) and marks nothing.
+ */
 export function noteCaseRead(name: unknown, args: unknown, reply: JsonRpcMessage): void {
   if (name !== tool("case") || reply.error || reply.result?.isError) return;
+  if (overLineLimit(reply)) return;
   const a = obj(args);
   if (a.action !== "history" || a.view != null) return;
   const room = roomNo(a.room);
