@@ -253,8 +253,8 @@ export async function setupTools(
     }
     const s = slot;
     if (r) await holder.ownerSet(r, s, slots, unasked.has(s)); // the root's owner (reserve.ts)
-    // Claims bind session identity without returning an old place; ordinary roots return by directory.
-    if (far !== "foreign" && unasked.delete(s) && !closed(root)) {
+    // Claims bind session identity without returning an old place; ordinary roots return by directory, archived ones not (#11657).
+    if (far !== "foreign" && !seats.reader(root) && unasked.delete(s) && !closed(root)) {
       s.resume = (
         claiming(root)
           ? awaitReady(s).then(() => s.bridge.request(method("resume"), { session: root }))
@@ -361,7 +361,7 @@ export async function setupTools(
   ): Promise<SeatAnswer> {
     await awaitReady(slot);
     if (slot.resume) await slot.resume; // the seat is returning from disk — do not take it twice
-    seats.guard(sessionID, service);
+    seats.guard(sessionID, service, name, input ?? {}); // created archived: reads only (#11657)
     // No ceiling: the v2 execute context carries no abort signal.
     const args: Record<string, unknown> = { ...(input ?? {}) };
     const held = launchBasis(sessionID, name, args, !!slot.holding);
@@ -460,7 +460,7 @@ export async function setupTools(
       forget(s, "end", event); // a deleted or archived session is the agent's end (#7493, #11476)
       runEnds.clear(s, true); // no session — no final mark either
     },
-    archived: (s, on) => (on ? seats.cancel(s) : seats.revive(s)), // no bridge raised for it (#11476)
+    archived: (s, on) => seats.hold(s, on), // reads only, never seated (#11476, #11657)
     onEvent: (ev) => [models, leads].forEach((x) => x.onEvent(ev)),
     leadOf: (s) => leads.nameOf(s),
     ended: (s) => leads.ended(s),

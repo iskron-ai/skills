@@ -1,7 +1,7 @@
 // An archived session is ended — one rule across the plugin (graph @nks/nks-dev, nodes #11476,
 // #11362, #9256): delivery already refuses an archived session (host.ts accepting); a runner that
 // creates its sessions archived grew a live root seat each. Archived from birth (or by its first
-// prompt) — never seated, its tools raise no bridge; archived later — ended as a deleted one is,
+// prompt) — no ended session (#11657): never seated, it reads the graph only; archived later — ended as a deleted one is,
 // its end reported to the server as session_closed; out of the archive — as any live session.
 /* eslint-disable @typescript-eslint/no-explicit-any -- SDK events and answers without a schema */
 import { stopArchived } from "./cuts.ts";
@@ -14,7 +14,7 @@ export interface ArchiveDoors {
    * archive stands: false once out of it, and an end deferred past that is dropped.
    */
   end(session: string, still: () => boolean): void;
-  /** Archived before anything was seated: its calls raise no bridge (`on`), or again do. */
+  /** Archived before anything was seated: reads only, never seated (`on`), or as any session again. */
   hold(session: string, on: boolean): void;
   /** Out of the archive after an end: the end goes, words reach it again. */
   revive(session: string): void;
@@ -34,7 +34,7 @@ export function createArchive(ctx: Context, d: ArchiveDoors) {
   return {
     /**
      * Before the tools half raises a bridge or forwards a stand for a session, root or child: its
-     * own info, read once; archived — held like one archived from birth, its calls refused.
+     * own info, read once; archived — held like one archived from birth: reads only, no seat.
      * Unreadable — not settled, read again next time; the stop's own archive is the stop's.
      */
     vet(session: string): Promise<void> | void {

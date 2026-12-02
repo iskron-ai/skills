@@ -26,7 +26,7 @@ export type Listed = "graph" | "toolless" | "none";
 export interface ToolsHalf {
   /** The session died (deleted; archived — `session_closed`, #11476) — its bridge released with its standing. */
   forget(session: string, event?: EndEvent): void;
-  /** The session is archived (`on`) — its calls raise no bridge — or out of the archive again (#11476). */
+  /** Archived before anything was seated (`on`) — reads only, never seated — or out of the archive again (#11476, #11657). */
   archived(session: string, on: boolean): void;
   /** A service event: a lead subagent's turn, text, deletion (leads.ts, #6625). */
   onEvent(ev: any): void;

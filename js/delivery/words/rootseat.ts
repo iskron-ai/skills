@@ -27,6 +27,8 @@ export interface RootSeatWords {
   seated: (place: string, karta: string, realm: string, file: string) => string;
   ownSeated: (place: string, karta: string, realm: string, file: string) => string;
   cancelled: () => string;
+  /** Сессия создана в архиве: только чтение графа, без места и записи. */
+  archivedReads: () => string;
   cleanupFailed: (place: string, why: string) => string;
   unproven: () => string;
   /** Не встал: why — причина готовой строкой. */
@@ -63,6 +65,8 @@ export const ROOT_SEAT: Readonly<Record<Lang, RootSeatWords>> = {
     ownSeated: (place, karta, realm, file) =>
       `Искрон: сессия своим местом ${place}, роль #${karta} в ${realm} по ${file}; записи подписаны им. Другое имя — iskron_stand с take.`,
     cancelled: () => "Экземпляр или сессия остановлены; новая посадка запрещена.",
+    archivedReads: () =>
+      "Сессия создана в архиве: ей открыто только чтение графа; места она не занимает и не пишет.",
     cleanupFailed: (place, why) =>
       `Отменённая посадка ${place}: снять место не удалось (${why}); мост закрывается, место может остаться до простоя на сервере.`,
     unproven: () =>
@@ -97,6 +101,8 @@ export const ROOT_SEAT: Readonly<Record<Lang, RootSeatWords>> = {
     ownSeated: (place, karta, realm, file) =>
       `Iskron: the session holds its own seat ${place} — role #${karta} in ${realm}, per ${file}; writes are signed by it. A different name requires iskron_stand with take.`,
     cancelled: () => "The instance or session is stopped; no new seating is allowed.",
+    archivedReads: () =>
+      "The session was created archived: it may only read the graph; it takes no seat and writes nothing.",
     cleanupFailed: (place, why) =>
       `Cancelled seating ${place}: could not revoke the seat (${why}); the bridge is closing, the seat may remain until the server's idle expiry.`,
     unproven: () =>

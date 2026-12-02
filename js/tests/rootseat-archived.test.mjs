@@ -1,6 +1,6 @@
 // An archived OpenCode session is ended, one rule across the plugin (graph @nks/nks-dev, nodes
 // #11476, #11362): a runner creating sessions archived from birth grew 385 zombie root seats.
-// Archived from birth — never seated (no stand, no bridge, no seat on the board); archived later
+// Archived from birth — never seated (no stand, no seat on the board), reads only (#11657); archived later
 // — its end goes to the server by the end event, the seat ends, no frame reaches it; out of the
 // archive — the next prompt seats it again.
 //
@@ -18,6 +18,8 @@ const WRITE = {
   tool: "iskron_add_vimarsha",
   input: { realm: "@nks/nks-dev", name: "probe", given_as: "ding" },
 };
+const LOOK = { tool: "iskron_look", input: { realm: "@nks/nks-dev", node_id: "1" } };
+const STAND = { tool: "iskron_stand", input: { realm: "@nks/nks-dev" } };
 const NOT_REGISTERED = /is not registered/;
 
 async function stage(t) {
@@ -26,7 +28,8 @@ async function stage(t) {
   const s = await setup(t);
   const project = realpathSync(s.cwd);
   writeAgents(project);
-  s.fake.state.tools = ["iskron_add_vimarsha", "iskron_channel", "iskron_stand"].map((name) => ({
+  const names = ["iskron_add_vimarsha", "iskron_channel", "iskron_look", "iskron_stand"];
+  s.fake.state.tools = names.map((name) => ({
     name,
     description: name,
     inputSchema: { type: "object" },
@@ -36,23 +39,30 @@ async function stage(t) {
 }
 const connects = (fake) => fake.state.placeArgs.filter((a) => a.action === "connect").length;
 
+// #11657: a session created archived (`opencode run --archived`) is no ended session — it reads
+// the graph; it takes no seat, by its first prompt or its own stand, and writes nothing.
 test(
-  "a session archived from birth is never seated: no stand, no seat, its tool raises no bridge",
+  "a session archived from birth reads the graph but is never seated: no stand, no seat, no write",
   T,
   async (t) => {
     const { fake, oc } = await stage(t);
     oc.create("born", { archived: true });
-    const spawned = globalThis.__iskronProbeSpawned ?? 0;
-    const r = await oc.turn("born", "привет", () => [WRITE]);
+    const r = await oc.turn("born", "привет", () => [LOOK, WRITE, STAND]);
+    await sleep(500);
+    assert.ok(!r.calls[0]?.error, `the read goes through: ${JSON.stringify(r.calls)}`);
+    assert.ok(
+      fake.state.calls.some((c) => c.name === LOOK.tool),
+      "the read reached the server",
+    );
+    for (const c of r.calls.slice(1)) {
+      const refused = c.error ?? "";
+      assert.ok(refused && !NOT_REGISTERED.test(refused), `${c.tool} is refused: ${refused}`);
+    }
+    assert.ok(!fake.state.calls.some((c) => c.name === WRITE.tool), "no write reached the server");
+    await oc.turn("born", "дальше", () => [LOOK]);
     await sleep(500);
     assert.equal(connects(fake), 0, `no stand:\n${oc.said()}`);
     assert.deepEqual(heardSeats(fake), [], "no seat on the board");
-    const refused = r.calls[0]?.error ?? "";
-    assert.ok(
-      refused && !NOT_REGISTERED.test(refused),
-      `the archived session's tool is refused: ${JSON.stringify(r.calls)}`,
-    );
-    assert.equal(globalThis.__iskronProbeSpawned ?? 0, spawned, "no bridge raised for it");
   },
 );
 
