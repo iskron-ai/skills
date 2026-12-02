@@ -183,7 +183,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.17.1";
+var VERSION = "8.17.2";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -1231,6 +1231,7 @@ var ROOT_SEAT = {
     seated: (place, karta, realm, file) => `Искрон: место ${place}, роль #${karta} в ${realm} по ${file}; записи подписаны им. Для вахты (room/model) или своего имени — iskron_stand: предварительное место заменит без take.`,
     ownSeated: (place, karta, realm, file) => `Искрон: сессия своим местом ${place}, роль #${karta} в ${realm} по ${file}; записи подписаны им. Другое имя — iskron_stand с take.`,
     cancelled: () => "Экземпляр или сессия остановлены; новая посадка запрещена.",
+    archivedReads: () => "Сессия создана в архиве: ей открыто только чтение графа; места она не занимает и не пишет.",
     cleanupFailed: (place, why) => `Отменённая посадка ${place}: снять место не удалось (${why}); мост закрывается, место может остаться до простоя на сервере.`,
     unproven: () => "мост не подтвердил, что это провизорное место взято этой попыткой; revoke не разрешён",
     notSeated: (why) => `Искрон: сессия не посажена — ${why}; место — словом человека или iskron_stand.`,
@@ -1257,6 +1258,7 @@ var ROOT_SEAT = {
     seated: (place, karta, realm, file) => `Iskron: the session holds seat ${place} — role #${karta} in ${realm}, per ${file}; writes are signed by this seat. For a watch (room/model) or your own name, call iskron_stand — it replaces a provisional seat without take.`,
     ownSeated: (place, karta, realm, file) => `Iskron: the session holds its own seat ${place} — role #${karta} in ${realm}, per ${file}; writes are signed by it. A different name requires iskron_stand with take.`,
     cancelled: () => "The instance or session is stopped; no new seating is allowed.",
+    archivedReads: () => "The session was created archived: it may only read the graph; it takes no seat and writes nothing.",
     cleanupFailed: (place, why) => `Cancelled seating ${place}: could not revoke the seat (${why}); the bridge is closing, the seat may remain until the server's idle expiry.`,
     unproven: () => "the bridge did not prove this attempt took a provisional seat; revoke is not authorized",
     notSeated: (why) => `Iskron: the session is not seated — ${why}; a seat comes by the human's word or iskron_stand.`,
@@ -4139,17 +4141,45 @@ async function sessionDirectory(ctx, sessionID) {
 // js/opencode/archive.ts
 function createArchive(ctx, d) {
   const archived = /* @__PURE__ */ new Set();
+  const born = /* @__PURE__ */ new Set();
+  const readers = /* @__PURE__ */ new Set();
   const ends = /* @__PURE__ */ new Map();
   const known = /* @__PURE__ */ new Map();
+  const set = (session, how, into) => {
+    into.add(session);
+    d.hold(session, how);
+  };
   const note2 = (session) => {
-    if (archived.has(session)) return;
+    if (archived.has(session) || readers.has(session)) return;
     archived.add(session);
-    d.hold(session, true);
+    set(session, "closed", born);
+  };
+  const enter = (session) => {
+    if (stopArchived(session)) return;
+    readers.delete(session);
+    if (archived.has(session)) return;
+    if (known.get(session) !== true) return note2(session);
+    archived.add(session);
+    const mark = {};
+    ends.set(session, mark);
+    d.end(session, () => ends.get(session) === mark);
+  };
+  const leave = (session, explicit) => {
+    if (born.delete(session)) {
+      archived.delete(session);
+      set(session, "reads", readers);
+    } else if (archived.delete(session)) {
+      ends.delete(session);
+      d.hold(session, "live");
+      d.revive(session);
+    } else if (explicit && !readers.has(session) && known.get(session) !== true) {
+      set(session, "reads", readers);
+    }
   };
   return {
     /**
      * Before the tools half raises a bridge or forwards a stand for a session, root or child: its
-     * own info, read once; archived — held like one archived from birth, its calls refused.
+     * own info, read once; archived — closed like one archived at its first sighting.
      * Unreadable — not settled, read again next time; the stop's own archive is the stop's.
      */
     vet(session) {
@@ -4167,39 +4197,33 @@ function createArchive(ctx, d) {
       known.set(session, read);
       return read;
     },
-    /** The directory a root seats in; an archived session has none — it is not seated (rootseat.ts). */
+    /** The directory a root seats in; an archived or reading session has none (rootseat.ts). */
     async directoryOf(session) {
+      if (readers.has(session)) return null;
       const info = await ctx.session.get({ sessionID: session }).catch(() => null);
       if (info) known.set(session, true);
       if (archivedIn(info)) {
         note2(session);
         return null;
       }
+      if (readers.has(session)) return null;
       const dir = info?.location?.directory ?? info?.data?.location?.directory;
       return typeof dir === "string" && dir.trim() ? dir : null;
     },
     onEvent(ev) {
       const session = ev?.data?.sessionID;
       if (typeof session !== "string") return;
+      if (ev.type === "session.archived") return enter(session);
+      if (ev.type === "session.unarchived") return leave(session, true);
       const of = ev.type === "session.created" || ev.type === "session.updated";
       if (of && (ev.data?.info || archivedIn(ev.data))) known.set(session, true);
       if (ev.type === "session.created" && archivedIn(ev.data)) return note2(session);
       if (ev.type !== "session.updated") return;
-      if (archivedIn(ev.data) && stopArchived(session)) return;
-      if (archivedIn(ev.data)) {
-        if (archived.has(session)) return;
-        archived.add(session);
-        const mark = {};
-        ends.set(session, mark);
-        d.end(session, () => ends.get(session) === mark);
-      } else if (archived.delete(session)) {
-        ends.delete(session);
-        d.hold(session, false);
-        d.revive(session);
-      }
+      if (archivedIn(ev.data)) enter(session);
+      else leave(session, false);
     },
     forget(session) {
-      archived.delete(session);
+      for (const s of [archived, born, readers]) s.delete(session);
       ends.delete(session);
       known.delete(session);
     }
@@ -8287,10 +8311,11 @@ var explicitHeld = (slot2) => ({
 });
 function createSeatLife(d) {
   const deleted = /* @__PURE__ */ new Set();
+  const readers = /* @__PURE__ */ new Set();
   const attempts = /* @__PURE__ */ new Map();
   const epochs = /* @__PURE__ */ new Map();
   let awaying = Promise.resolve();
-  const cancelled = (s) => d.stopped() || deleted.has(s) || attempts.get(s)?.cancelledHere === true || attempts.get(s)?.cancelled() === true;
+  const cancelled = (s) => d.stopped() || deleted.has(s) || readers.has(s) || attempts.get(s)?.cancelledHere === true || attempts.get(s)?.cancelled() === true;
   const recorded3 = (slot2, session) => {
     if (!slot2.key) return null;
     try {
@@ -8327,10 +8352,21 @@ function createSeatLife(d) {
     }
   }
   return {
-    guard(s, service = false) {
+    /** With the call's `name`: a launcher's archived run only reads (#11657). */
+    guard(s, service = false, name, args = {}) {
       if (d.stopped() || deleted.has(s) || service && cancelled(s))
         throw new Error(words(ROOT_SEAT).cancelled());
+      if (name !== void 0 && readers.has(s) && !readsOnly(name, args, true))
+        throw new Error(words(ROOT_SEAT).archivedReads());
     },
+    /** What an archived session's calls may do (archive.ts), set before anything was seated for it. */
+    hold(s, how) {
+      if (how === "closed") return cancel(s);
+      deleted.delete(s);
+      if (how === "reads") readers.add(s);
+      else readers.delete(s);
+    },
+    reader: (s) => readers.has(s),
     epoch: (s) => epochs.get(s) ?? 0,
     async explicit(s, name, args, work) {
       const taking = standsBy(name, args) && (name !== tool("stand") || !asSatellite(args, null));
@@ -8402,8 +8438,6 @@ function createSeatLife(d) {
       return kind2 === "held" && data?.automatic === true;
     },
     cancel,
-    /** Out of the archive (#11476): the session's calls raise its bridge again. */
-    revive: (s) => void deleted.delete(s),
     forget(s, word2 = null, event) {
       const slot2 = d.slots.get(s);
       if (!slot2) return;
@@ -8826,7 +8860,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     }
     const s = slot2;
     if (r) await ownerSet(r, s, slots, unasked.has(s));
-    if (far !== "foreign" && unasked.delete(s) && !closed(root)) {
+    if (far !== "foreign" && !seats.reader(root) && unasked.delete(s) && !closed(root)) {
       s.resume = (claiming(root) ? awaitReady(s).then(() => s.bridge.request(method("resume"), { session: root })) : keeper.resume(s, root)).finally(() => s.resume = null);
       claimResume(root, s, slots);
     }
@@ -8910,7 +8944,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
   async function callThrough(slot2, name, input, sessionID, service = false) {
     await awaitReady(slot2);
     if (slot2.resume) await slot2.resume;
-    seats.guard(sessionID, service);
+    seats.guard(sessionID, service, name, input ?? {});
     const args = { ...input ?? {} };
     const held = launchBasis2(sessionID, name, args, !!slot2.holding);
     if (held) return { content: held };
@@ -8993,8 +9027,8 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
       forget2(s, "end", event);
       runEnds.clear(s, true);
     },
-    archived: (s, on) => on ? seats.cancel(s) : seats.revive(s),
-    // no bridge raised for it (#11476)
+    archived: (s, how) => seats.hold(s, how),
+    // closed, reads only or live (archive.ts)
     onEvent: (ev) => [models, leads].forEach((x) => x.onEvent(ev)),
     leadOf: (s) => leads.nameOf(s),
     ended: (s) => leads.ended(s),
@@ -12015,7 +12049,7 @@ async function setup(ctx) {
   listed(half.listed);
   const archive = createArchive(ctx, {
     end: (s, still) => ended2(s, "session_closed", still),
-    hold: (s, on) => half.archived(s, on),
+    hold: (s, how) => half.archived(s, how),
     revive: (s) => {
       ch?.revived(s);
       rootSeats.revive(s);
