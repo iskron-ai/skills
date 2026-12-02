@@ -173,16 +173,22 @@ try {
   gate = { wait: new Promise((r) => (open = r)) };
   const seen = wire.length;
   await api("POST", `/api/session/${s.id}/prompt`, { text: "MIDWORK_TURN2: call iskron_orient once, then reply OK." });
-  await until(() => wire.length > seen || fake.state.endEvents.length > 0, "turn 2 reached the model", 20000).catch(() => {});
+  // A wait that ran out is no pass: it lands in B.timeouts, a falsifier.
+  summary.B.timeouts = [];
+  const waited = (f, what, ms) => until(f, what, ms).catch(() => void summary.B.timeouts.push(what));
+  await waited(() => wire.length > seen || fake.state.endEvents.length > 0, "turn 2 reached the model", 20000);
   await sleep(500); // the request waits in the gate
   const readsBefore = reads();
   await api("PATCH", `/api/session/${s.id}`, { archived: true });
-  await until(() => fake.state.endEvents.length > 0, "the end event", 15000).catch(() => {});
+  await waited(() => fake.state.endEvents.length > 0, "the end event", 15000);
   summary.B.endEvents = structuredClone(fake.state.endEvents);
   open();
-  await until(() => wire.some((w, i) => i >= seen && w.lastRole === "tool"), "the tool result", 20000).catch(() => {});
-  await sleep(1000);
+  // ARCHIVED_RUN_B_WAIT_MS — the tool result's term; 1 forces the timeout (the carrier's own red).
+  const term = Number(process.env.ARCHIVED_RUN_B_WAIT_MS) || 20000;
+  await waited(() => wire.some((w, i) => i >= seen && w.lastRole === "tool"), "the tool result", term);
+  // Read before any grace: a forced timeout sees what had come by its term, not later.
   summary.B.toolResult = wire.filter((w, i) => i >= seen && w.lastRole === "tool").map((w) => w.toolResult);
+  await sleep(1000);
   summary.B.readsReachedServer = reads() - readsBefore;
   summary.B.seatsAfter = heard();
   writeFileSync(join(out, "summary.json"), JSON.stringify(summary, null, 1));
@@ -203,6 +209,8 @@ try {
     "A: the archived run's read did not reach the server": A.readsReachedServer < 1,
     "A: the archived run stood or seated": A.connects > 0 || A.seats.length > 0,
     "A: its bridge lives after the run's exit": A.bridgeProcessesAfterExit !== "",
+    "B: a wait ran out": B.timeouts.length > 0,
+    "B: the model's call got no refusal (no tool result, or one without an error)": !B.toolResult.some((r) => typeof r === "string" && /"error"/.test(r)),
     "B: no session_closed end for the mid-work archive": !B.endEvents.some((e) => e.event === "session_closed"),
     "B: the archived session's read reached the server": B.readsReachedServer > 0,
     "B: the seat lives after the archive": B.seatsAfter.length > 0,

@@ -47,6 +47,8 @@ export function createArchive(ctx: Context, d: ArchiveDoors) {
     if (stopArchived(session)) return; // the stop's own archive
     readers.delete(session);
     if (archived.has(session)) return;
+    // Nothing read of it yet — nothing seated: the event is its first sighting, as a read would be.
+    if (known.get(session) !== true) return note(session);
     archived.add(session);
     const mark = {};
     ends.set(session, mark);

@@ -98,6 +98,21 @@ test(
   },
 );
 
+// Review: the first sign of the archive is the session.archived event, not a read — the same
+// first sighting: then the first prompt, then out of the archive — reads only, never seated.
+test(
+  "archived first by the event, then the first prompt, then session.unarchived: reads only, no stand, no seat",
+  T,
+  async (t) => {
+    const { fake, oc } = await stage(t);
+    oc.create("run");
+    oc.archive("run", true, true);
+    await sleep(200);
+    await asRun(fake, oc, "run", [LOOK, WRITE, STAND]);
+    assert.deepEqual(fake.state.endEvents, [], "nothing seated, nothing to end");
+  },
+);
+
 // The unarchive overtakes the prompt's read in flight: the read, older than the event, says archived.
 test(
   "a launcher's archived run whose unarchive overtakes the prompt's read: reads only",
