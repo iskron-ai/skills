@@ -238,7 +238,7 @@ var spawnedForSchema = (description) => ({
 });
 
 // js/delivery/version.ts
-var VERSION = "8.17.1";
+var VERSION = "8.17.2";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -1731,6 +1731,7 @@ var ROOT_SEAT = {
     seated: (place, karta, realm, file2) => `Искрон: место ${place}, роль #${karta} в ${realm} по ${file2}; записи подписаны им. Для вахты (room/model) или своего имени — iskron_stand: предварительное место заменит без take.`,
     ownSeated: (place, karta, realm, file2) => `Искрон: сессия своим местом ${place}, роль #${karta} в ${realm} по ${file2}; записи подписаны им. Другое имя — iskron_stand с take.`,
     cancelled: () => "Экземпляр или сессия остановлены; новая посадка запрещена.",
+    archivedReads: () => "Сессия создана в архиве: ей открыто только чтение графа; места она не занимает и не пишет.",
     cleanupFailed: (place, why) => `Отменённая посадка ${place}: снять место не удалось (${why}); мост закрывается, место может остаться до простоя на сервере.`,
     unproven: () => "мост не подтвердил, что это провизорное место взято этой попыткой; revoke не разрешён",
     notSeated: (why) => `Искрон: сессия не посажена — ${why}; место — словом человека или iskron_stand.`,
@@ -1757,6 +1758,7 @@ var ROOT_SEAT = {
     seated: (place, karta, realm, file2) => `Iskron: the session holds seat ${place} — role #${karta} in ${realm}, per ${file2}; writes are signed by this seat. For a watch (room/model) or your own name, call iskron_stand — it replaces a provisional seat without take.`,
     ownSeated: (place, karta, realm, file2) => `Iskron: the session holds its own seat ${place} — role #${karta} in ${realm}, per ${file2}; writes are signed by it. A different name requires iskron_stand with take.`,
     cancelled: () => "The instance or session is stopped; no new seating is allowed.",
+    archivedReads: () => "The session was created archived: it may only read the graph; it takes no seat and writes nothing.",
     cleanupFailed: (place, why) => `Cancelled seating ${place}: could not revoke the seat (${why}); the bridge is closing, the seat may remain until the server's idle expiry.`,
     unproven: () => "the bridge did not prove this attempt took a provisional seat; revoke is not authorized",
     notSeated: (why) => `Iskron: the session is not seated — ${why}; a seat comes by the human's word or iskron_stand.`,

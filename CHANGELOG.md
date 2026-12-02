@@ -1,5 +1,15 @@
 # Changelog
 
+## [8.17.2](https://github.com/iskron-ai/skills/compare/v8.17.1...v8.17.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **intake:** a canvas is read for everything the person did on it; how to lay it into the graph comes from the graph, mind or the person ([#954](https://github.com/iskron-ai/skills/issues/954)) ([00785b4](https://github.com/iskron-ai/skills/commit/00785b4e3ae1852f0ecaa27c3d46d5a8809e90da))
+* **intake:** a canvas's file order is its layers; which card came first is asked, not read from it ([#958](https://github.com/iskron-ai/skills/issues/958)) ([43da4cc](https://github.com/iskron-ai/skills/commit/43da4cc83d386877e34267108cad10ee322cb0a4))
+* **intake:** a canvas's file order is leaned on as the order of adding, while the format keeps layers in it ([#957](https://github.com/iskron-ai/skills/issues/957)) ([a96d19f](https://github.com/iskron-ai/skills/commit/a96d19fb8c7217e00ba19b2dceae385446eea3a1))
+* **opencode:** a session created archived reads the graph ([#956](https://github.com/iskron-ai/skills/issues/956)) ([df5edec](https://github.com/iskron-ai/skills/commit/df5edec6d363c15e3af06167dd6aee7b9cd600cd))
+
 ## [8.17.1](https://github.com/iskron-ai/skills/compare/v8.17.0...v8.17.1) (2026-12-01)
 
 
