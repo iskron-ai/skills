@@ -168,7 +168,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   // An archived session is ended (archive.ts, #11476): never seated, its end reported.
   const archive = createArchive(ctx, {
     end: (s, still) => ended(s, "session_closed", still),
-    hold: (s, on) => half.archived(s, on),
+    hold: (s, how) => half.archived(s, how),
     revive: (s) => {
       ch?.revived(s);
       rootSeats.revive(s);
