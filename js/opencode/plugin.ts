@@ -148,8 +148,8 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
       say,
       heard,
       // Every session's bridge is found by its root, so the archive verdict is read first: a
-      // session archived before this instance heard of it — a cold child — stands no satellite;
-      // the half lets its reads through and refuses the rest (archive.ts vet, #11476, #11657).
+      // session archived before this instance heard of it — a cold child — raises no bridge and
+      // stands no satellite; the half's guards then refuse it (archive.ts vet, #11476).
       async (s) => (await archive.vet(s), rootOf(s)),
       (s) => flushUsage(s),
       closed,
@@ -168,7 +168,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   // An archived session is ended (archive.ts, #11476): never seated, its end reported.
   const archive = createArchive(ctx, {
     end: (s, still) => ended(s, "session_closed", still),
-    hold: (s, on) => half.archived(s, on),
+    hold: (s, how) => half.archived(s, how),
     revive: (s) => {
       ch?.revived(s);
       rootSeats.revive(s);

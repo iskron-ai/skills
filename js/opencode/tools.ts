@@ -460,7 +460,7 @@ export async function setupTools(
       forget(s, "end", event); // a deleted or archived session is the agent's end (#7493, #11476)
       runEnds.clear(s, true); // no session — no final mark either
     },
-    archived: (s, on) => seats.hold(s, on), // reads only, never seated (#11476, #11657)
+    archived: (s, how) => seats.hold(s, how), // closed, reads only or live (archive.ts)
     onEvent: (ev) => [models, leads].forEach((x) => x.onEvent(ev)),
     leadOf: (s) => leads.nameOf(s),
     ended: (s) => leads.ended(s),

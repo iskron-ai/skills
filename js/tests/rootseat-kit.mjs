@@ -124,7 +124,7 @@ export function heldBy(dir, session) {
 /**
  * Экземпляр плагина в project для учётки подставного сервера ownseat-kit (fake, dir — каталог
  * гранта); мосты плагина — настоящие, из этой рабочей копии. env — переменные этого экземпляра
- * (другой мост, срок посадки); known — сессии {id, parentID?}, что уже лежат на диске к загрузке;
+ * (другой мост, срок посадки); known — сессии {id, parentID?, archived?}, что уже лежат на диске к загрузке;
  * file — другая сборка плагина (прошлый выпуск), иначе копия под пробой.
  */
 export async function rootPlugin({ fake, dir }, project, env = {}, known = [], file = COPY) {
@@ -151,6 +151,7 @@ export async function rootPlugin({ fake, dir }, project, env = {}, known = [], f
       id: k.id,
       location: { directory: project },
       ...(k.parentID ? { parentID: k.parentID } : {}),
+      ...(k.archived ? { time: { archived: k.archived } } : {}),
     });
   const hooks = {};
   const prompts = []; // ctx.session.prompt и synthetic — слова плагина в сессию
@@ -205,7 +206,7 @@ export async function rootPlugin({ fake, dir }, project, env = {}, known = [], f
         if (!s) throw new Error(`Session not found: ${sessionID}`);
         const gate = held.get(sessionID);
         if (!gate) return s;
-        const then = { ...s, location: { ...s.location } }; // the answer as of the request
+        const then = structuredClone(s); // the answer as of the request
         await gate;
         return then;
       },
@@ -317,13 +318,18 @@ export async function rootPlugin({ fake, dir }, project, env = {}, known = [], f
         release();
       };
     },
-    /** Сессия ушла в архив (on) или вышла из него: session.get читает это, событие session.updated. */
-    archive(id, on = true) {
+    /**
+     * Сессия ушла в архив (on) или вышла из него: session.get читает это, событие session.updated;
+     * v2 — как OpenCode 2.4.3: session.archived / session.unarchived с одним sessionID.
+     */
+    archive(id, on = true, v2 = false) {
       const s = sessions.get(id);
       if (!s) return;
       if (on) s.time = { ...s.time, archived: Date.now() };
       else if (s.time) delete s.time.archived;
-      emit({ type: "session.updated", data: { sessionID: id, info: structuredClone(s) } });
+      if (v2)
+        emit({ type: on ? "session.archived" : "session.unarchived", data: { sessionID: id } });
+      else emit({ type: "session.updated", data: { sessionID: id, info: structuredClone(s) } });
     },
     /** OpenCode перенёс сессию в другой каталог: её session.get читает уже новый. */
     move(id, directory) {
@@ -355,7 +361,7 @@ export async function rootPlugin({ fake, dir }, project, env = {}, known = [], f
     },
     /**
      * Ход сессии: prompt-хуки, context-хуки, model.request-хуки — и провайдер. scenario(req)
-     * отвечает [{tool, input}] — вызовы тулов модели, по порядку; иначе текстом.
+     * отвечает [{tool, input}] (или обещание их) — вызовы тулов модели, по порядку; иначе текстом.
      * Возвращает доску в миг запроса и то, что модель прочла. earlier — сообщения, которые
      * запрос несёт перед этим (возврат promptLost): два промпта одного запроса.
      */
@@ -388,7 +394,7 @@ export async function rootPlugin({ fake, dir }, project, env = {}, known = [], f
         words: prompts.filter((w) => w.sessionID === sessionID).map((w) => w.text),
       };
       const calls = [];
-      for (const c of scenario(req) ?? []) {
+      for (const c of (await scenario(req)) ?? []) {
         // Список тулов сервера приходит в фоне: модель зовёт тул, когда OpenCode его уже показал.
         for (const end = Date.now() + 15_000; !tools.list.has(c.tool) && Date.now() < end;)
           await new Promise((r) => setTimeout(r, 50));
