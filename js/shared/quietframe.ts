@@ -66,14 +66,14 @@ const COMPACT = new RegExp(
 const CARDS = new RegExp(
   `(?:${LANGS.flatMap((lang) => {
     const T = FRAME_TEXT[lang];
-    const count = [
-      esc(flat(T.openCards(null, null))),
-      esc(flat(T.openCards(null, null, true))),
-      esc(flat(T.openCards(N, null))).replace(NUM, String.raw`\d+`),
-      esc(flat(T.openCards(N, ARGS)))
+    const count = [false, true].flatMap((legacy) => [
+      esc(flat(T.openCards(null, null, false, legacy))),
+      esc(flat(T.openCards(null, null, true, legacy))),
+      esc(flat(T.openCards(N, null, false, legacy))).replace(NUM, String.raw`\d+`),
+      esc(flat(T.openCards(N, ARGS, false, legacy)))
         .replace(NUM, String.raw`\d+`)
         .replace(ARGS, String.raw`[0-9T:.+Z-]+`),
-    ];
+    ]);
     const askers: [string | null, number | null][] = [
       [ARGS, N],
       [ARGS, null],
