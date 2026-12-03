@@ -36,6 +36,10 @@ function identityRefusal(
   return W().identity(name, action);
 }
 
+/** A read of the human's identity that rule 6 refuses a child by the root's bridge ("?" is help). */
+export const identityRead = (name: string, args: Record<string, unknown>): boolean =>
+  identityRefusal(name, args, true) !== null;
+
 /**
  * A subagent speaks only by its satellite (#6550, rule 2): its write by the root's bridge is
  * always a refusal; reads go by the root's bridge without moving its cursor, except identity

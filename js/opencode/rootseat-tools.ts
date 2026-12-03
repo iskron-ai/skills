@@ -20,6 +20,7 @@ import { writeLostMarker } from "./marker.ts";
 import { type EndEvent, type PutDown, putDown } from "./putdown.ts";
 import type { Home } from "./records.ts";
 import { seatBy, type SeatDoors } from "./rootseat-by.ts";
+import { identityRead } from "./runends.ts";
 import { asSatellite, heldPlace, type Place, standsBy } from "./satellite.ts";
 import type { Slot } from "./slot.ts";
 import { seatClaim } from "./twins.ts";
@@ -147,9 +148,13 @@ export function createSeatLife(d: Doors) {
       args: Record<string, unknown>,
       work: () => Promise<T>,
     ): Promise<T> {
-      // A satellite has graph,case (#12111) — by its bridge, or a child of a root seated here
-      // from its first call (the skill corpus's notion): a root's tool is refused before any bridge.
-      if (SETTINGS.has(name) && (await satellite(s)))
+      // A satellite has graph,case (#12111) — by its bridge, or a not ended child of a root seated
+      // here from its first call (the skill corpus's notion): a root's tool is refused before any
+      // bridge. Help ("?") passes; an identity read of a child still on the root's bridge is rule
+      // 6's to refuse in its own words (#6550).
+      const help = args.action === "?";
+      const ruleSix = identityRead(name, args) && !d.slots.get(s)?.satelliteOf;
+      if (SETTINGS.has(name) && !help && !ruleSix && (await satellite(s)))
         throw new Error(words(SATELLITE_TOOLS).refused(name));
       const taking = standsBy(name, args) && (name !== tool("stand") || !asSatellite(args, null));
       if (taking) await attempts.get(s)?.closing;
