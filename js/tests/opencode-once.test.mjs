@@ -154,14 +154,14 @@ for (const kind of ["stale", "backlog"])
   });
 
 for (const [name, snapshot, expected] of [
-  ["zero", { count: 0, oldest_at: null }, /карточек без ответа: 0/],
+  ["zero", { count: 0, oldest_at: null }, /карточек к тебе без ответа: 0/],
   [
     "positive",
     { count: 2, oldest_at: "2026-11-10T12:00:00Z" },
-    /карточек без ответа: 2.*2026-11-10T12:00:00Z/,
+    /карточек к тебе без ответа: 2.*2026-11-10T12:00:00Z/,
   ],
-  ["omitted", undefined, /карточек без ответа: неизвестно/],
-  ["malformed", { count: "SECRET", oldest_at: "SECRET" }, /карточек без ответа: неизвестно/],
+  ["omitted", undefined, /карточек к тебе без ответа: неизвестно/],
+  ["malformed", { count: "SECRET", oldest_at: "SECRET" }, /карточек к тебе без ответа: неизвестно/],
 ])
   test(`server card envelope ${name} is rendered without inferring a count`, async () => {
     const { rec, prompt } = await seated(`cards-${name}`, `s-cards-${name}`);
@@ -184,8 +184,8 @@ test("hello card context wakes nothing and rides the next context admission", as
     await ride(hello);
     await rec.promptRaw("s-cards-hello", "go");
     const text = await rec.context("s-cards-hello");
-    assert.match(text, /карточек без ответа: 2.*2026-11-10T12:00:00Z/);
-    assert.equal(times(text, "карточек без ответа"), 1);
+    assert.match(text, /карточек к тебе без ответа: 2.*2026-11-10T12:00:00Z/);
+    assert.equal(times(text, "карточек к тебе без ответа"), 1);
   } finally {
     await rec.stop();
   }
@@ -231,7 +231,7 @@ test("a pile of several records to the seat puts each under the one count", asyn
     once(text, LABEL, "[201]", "[202]", "[203]");
     assert.match(text, /^№7 «Стенд»: записей 4, тебе 3; /, text);
     for (const line of text.split("\n").slice(1, -1)) assert.match(line, /^\[20[123]\] /, text);
-    assert.equal(text.split("\n").at(-1), "карточек без ответа: неизвестно");
+    assert.equal(text.split("\n").at(-1), "карточек к тебе без ответа: неизвестно");
   } finally {
     await rec.stop();
   }
@@ -242,7 +242,7 @@ test("a person's answer alone is one short line, every fact once", async () => {
   try {
     const text = await prompt(answer(204, 202));
     assert.equal(text.split("\n").length, 2, text);
-    assert.equal(text.split("\n")[1], "карточек без ответа: неизвестно");
+    assert.equal(text.split("\n")[1], "карточек к тебе без ответа: неизвестно");
     once(text, LABEL, "[204]", "[202]", "после обеда", "@dmitry:phone");
   } finally {
     await rec.stop();
@@ -322,7 +322,7 @@ for (const kind of ["stale", "backlog"])
       once(text, LABEL, "[82]");
       const next = await prompt(answer(204, 202));
       assert.equal(next.split("\n").length, 2, `the case again in the next prompt:\n${next}`);
-      assert.equal(next.split("\n")[1], "карточек без ответа: неизвестно");
+      assert.equal(next.split("\n")[1], "карточек к тебе без ответа: неизвестно");
     } finally {
       await rec.stop();
     }

@@ -43,7 +43,7 @@ test("clipped batches use only the last input snapshot, not shown bodies or ride
       result.text,
       batchBodyText(frames, { head: "selected", shown: [3, 1], incomplete: true }, [rider]),
     ]) {
-      assert.equal(text.split("карточек без ответа").length - 1, 1, text);
+      assert.equal(text.split("карточек к тебе без ответа").length - 1, 1, text);
       assert.ok(text.endsWith(expected), text);
       assert.doesNotMatch(text, /SECRET|body-20-end/);
     }
@@ -112,7 +112,7 @@ test("batch snapshot suppression keeps notice facts, ordinary bodies and case co
   assert.match(text, /case-body/);
   assert.match(text, /записей 2/);
   assert.doesNotMatch(text, /hidden-body/);
-  assert.equal(text.split("карточек без ответа").length - 1, 1, text);
+  assert.equal(text.split("карточек к тебе без ответа").length - 1, 1, text);
   assert.ok(text.endsWith(openCardsText(last)), text);
 });
 
@@ -152,7 +152,7 @@ test("server card counts require a coherent count and timestamp, not coercion or
     assert.equal(openCards(value), null);
     assert.equal(
       openCardsText({ my_open_cards: value }),
-      `карточек без ответа: неизвестно${value === undefined ? "" : " (неверное my_open_cards)"}`,
+      `карточек к тебе без ответа: неизвестно${value === undefined ? "" : " (неверное my_open_cards)"}`,
     );
   }
   for (const oldest_at of ["2026-11-10T12:00:00Z", "2026-11-10T12:00:00.123+03:00"]) {
@@ -179,16 +179,16 @@ test("common direct and batched render preserve bodies and use the last server e
     body: "second",
     envelope: { addressee: ME, my_open_cards: { count: 0, oldest_at: null } },
   });
-  assert.match(frameToText(a, ""), /карточек без ответа: 2/);
+  assert.match(frameToText(a, ""), /карточек к тебе без ответа: 2/);
   const text = batchText([a, b]);
   assert.match(text, /first/);
   assert.match(text, /second/);
-  assert.equal(text.split("карточек без ответа").length - 1, 1);
-  assert.match(text, /карточек без ответа: 0/);
-  assert.match(batchText([a, b], [a]), /карточек без ответа: 0/);
+  assert.equal(text.split("карточек к тебе без ответа").length - 1, 1);
+  assert.match(text, /карточек к тебе без ответа: 0/);
+  assert.match(batchText([a, b], [a]), /карточек к тебе без ответа: 0/);
   assert.match(
     batchText([a, { ...b, my_open_cards: undefined }]),
-    /карточек без ответа: неизвестно/,
+    /карточек к тебе без ответа: неизвестно/,
   );
 });
 
