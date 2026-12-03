@@ -90,8 +90,9 @@ export function resolveInvite(
   // A role with a home in the description is raised there: the call needs no repository (#10598).
   if (!text(source.repository) && !homeOf(own, String(source.realm), Number(source.karta)))
     return { code: own.clone ? "clone_refused (no_repository)" : "no_checkout" };
+  // A row whose terminal the local Orca calls gone holds no slot (#11685, orchestra-reap-absent.ts).
   const live = Object.values(runs).filter(
-    (r) => r.launcher === own.launcher && LIVE.includes(r.state),
+    (r) => r.launcher === own.launcher && LIVE.includes(r.state) && !r.terminal_absent,
   ).length;
   if (live >= own.limit) return { code: "limit_reached" };
   return { own, row: { ...source, launcher: own.launcher, harness, model } };

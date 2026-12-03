@@ -2,7 +2,6 @@
 import { closeSync, existsSync, fstatSync, lstatSync, openSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
-import { TERMINAL_ABSENT } from "./orchestra-reap-absent.ts";
 import { readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
 import {
   directory,
@@ -133,8 +132,7 @@ export async function cleanupEndedTrees(
   for (const [key, r] of Object.entries(runs))
     if (r.tree?.state === "ready" && over(r)) {
       const why = await cleanupTree(authDir, runs, key);
-      // A row ended for its gone terminal keeps that reason (#11685); its tree's stays unsaid.
-      if (why && r.why !== TERMINAL_ABSENT) r.why = why;
+      if (why) r.why = why;
     } else if (over(r) && recheckDue(r, now))
       await recheckKept(authDir, runs, key, now, cleanupTree);
 }

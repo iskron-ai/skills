@@ -1,15 +1,16 @@
 // A live row whose Orca terminal is gone no longer holds the launcher's limit (graph
 // @nks/nks-dev, #11685, #7513): seen on a machine — dead raised/stopping rows, their reap
-// exhausted, refused every call limit_reached. A real daemon against the fake NKS and a
-// substitute `orca` (orchestra-raise-kit.mjs); the registry is laid before the tact. The exec and
-// held-seat guards are endAbsent's own, probed on the source with Orca and the daemon injected.
+// exhausted, refused every call limit_reached. The row is marked, never ended. A real daemon
+// against the fake NKS and a substitute `orca` (orchestra-raise-kit.mjs); the registry is laid
+// before the tact. The exec, held-seat, race, clearing and bound guards are markAbsent's own,
+// probed on the source with Orca and the daemon injected.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { ASKS_PER_TACT, endAbsent } from "../bridge/orchestra-reap-absent.ts";
+import { ASKS_PER_TACT, markAbsent } from "../bridge/orchestra-reap-absent.ts";
 import { describe, GOOD, invite, leading, REALM, REPO, ROOM } from "./orchestra-raise-kit.mjs";
 
 const DEAD = `${REALM}|${ROOM}|5`;
@@ -65,37 +66,101 @@ async function laid(t, shape, env = {}) {
   return o;
 }
 
-for (const [name, shape] of [
-  ["raised, seat ended", RAISED],
-  ["stopping, order expired", STOPPING],
+/** The review's case: an OpenCode row whose client exited and whose order expired, its seat not
+ * ended by any read — the exit path must still stop that seat once more (#9256). */
+const EXITED = {
+  state: "stopping",
+  stop_outcome: "expired",
+  stopping_at: "2026-11-13T10:05:00Z",
+  closed: "client_exited",
+  reaped: "client_exited",
+};
+
+for (const [name, shape, state] of [
+  ["raised, seat ended", RAISED, "raised"],
+  ["stopping, order expired", STOPPING, "stopping"],
 ])
-  test(`absent: a ${name} row whose terminal Orca does not know ends and frees the limit`, async (t) => {
+  test(`absent: a ${name} row whose terminal Orca calls stale is marked and frees the limit`, async (t) => {
     const o = await laid(t, shape, { FAKE_ORCA_TERMINALS_GONE: "term_dead" });
     const r = await o.step();
-    assert.match(r.out, /invite 5: terminal_absent \((seat_ended|seat_not_held)\), ended/, r.out);
+    assert.match(
+      r.out,
+      /invite 5: terminal_absent \((seat_ended|seat_not_held)\), not counted/,
+      r.out,
+    );
     assert.match(r.out, /invite 9: launched/, r.out);
     const dead = o.runs()[DEAD];
-    assert.equal(dead.state, "ended", JSON.stringify(dead));
-    assert.equal(dead.closed, "terminal_absent");
+    assert.equal(dead.state, state, "the row's state is not touched");
+    assert.ok(Date.parse(dead.terminal_absent), JSON.stringify(dead));
+    assert.equal(dead.closed, undefined);
+    assert.equal(dead.why, undefined);
     assert.equal(dead.tree.state, "ready", "no client exit is claimed: the tree stays");
-    assert.equal(dead.why, "terminal_absent", "the tree cleanup keeps the reason");
     assert.equal(o.launches().length, 1);
     assert.equal(o.closes().length, 0, "nothing to close");
-    await o.step();
-    assert.equal(o.runs()[DEAD].why, "terminal_absent", "and keeps it on the next tact");
   });
 
-/** endAbsent alone: Orca says every handle stale; `held` is the daemon's word on the terminal. */
-const stale = async () => true;
+test("absent: an exited client's row with an expired order stays live for its re-stop", async (t) => {
+  const o = await laid(
+    t,
+    { ...EXITED, tree: { ...row({}).tree, exit: "2026-11-13T10:06:00Z" } },
+    { FAKE_ORCA_TERMINALS_GONE: "term_dead" },
+  );
+  const r = await o.step();
+  assert.match(r.out, /invite 5: terminal_absent \(seat_not_held\), not counted/, r.out);
+  assert.match(r.out, /invite 9: launched/, r.out);
+  const dead = o.runs()[DEAD];
+  assert.notEqual(dead.state, "ended", JSON.stringify(dead));
+  assert.equal(dead.closed, "client_exited", "the exit fact the re-stop needs stays");
+});
+
+/** markAbsent alone: `held` is the daemon's word on the terminal, `ask` the local Orca's. */
+const stale = async () => "stale";
 const ended = { state: "raised", seat_ended: true, reaped: "reap_exhausted" };
 
-test("absent: a native exec row is never ended here, even with its seat over", async () => {
+test("absent: a native exec row is never marked, even with its seat over", async () => {
   const runs = {
     [DEAD]: row({ ...ended, exec: { attempt: "a", receipt: "r", server: "s", model: {} } }),
   };
-  const said = await endAbsent(runs, undefined, stale, async () => null, {});
+  const said = await markAbsent(runs, undefined, stale, async () => null, {});
   assert.deepEqual(said, []);
-  assert.equal(runs[DEAD].state, "raised");
+  assert.equal(runs[DEAD].terminal_absent, undefined);
+});
+
+test("absent: a seat that stood in the terminal while Orca answered — no mark", async () => {
+  const runs = { [DEAD]: row(ended) };
+  let seated = false;
+  const said = await markAbsent(
+    runs,
+    undefined,
+    async () => ((seated = true), "stale"),
+    async () => (seated ? "client_holds_seat seat-new" : null),
+    {},
+  );
+  assert.deepEqual(said, []);
+  assert.equal(runs[DEAD].terminal_absent, undefined);
+});
+
+test("absent: a later ask that finds the terminal shown clears the mark", async () => {
+  const runs = { [DEAD]: row(ended) };
+  await markAbsent(runs, undefined, stale, async () => null, {});
+  assert.ok(runs[DEAD].terminal_absent);
+  const said = await markAbsent(
+    runs,
+    undefined,
+    async () => "shown",
+    async () => null,
+    {},
+  );
+  assert.match(said.join(), /terminal_shown, counted/);
+  assert.equal(runs[DEAD].terminal_absent, undefined);
+  await markAbsent(
+    runs,
+    undefined,
+    async () => "unknown",
+    async () => null,
+    {},
+  );
+  assert.equal(runs[DEAD].terminal_absent, undefined, "no answer marks nothing");
 });
 
 test(`absent: at most ${ASKS_PER_TACT} Orca asks a tact, the least recently asked first`, async () => {
@@ -107,10 +172,10 @@ test(`absent: at most ${ASKS_PER_TACT} Orca asks a tact, the least recently aske
   );
   const tact = async () => {
     const asks = [];
-    await endAbsent(
+    await markAbsent(
       runs,
       undefined,
-      async (h) => (asks.push(h), false),
+      async (h) => (asks.push(h), "shown"),
       async () => null,
       {},
     );
@@ -118,22 +183,22 @@ test(`absent: at most ${ASKS_PER_TACT} Orca asks a tact, the least recently aske
   };
   assert.deepEqual(await tact(), ["t0", "t1", "t2", "t3"]);
   assert.deepEqual(await tact(), ["t4", "t5", "t0", "t1"], "the rows behind are not starved");
-  assert.ok(Object.values(runs).every((r) => r.state === "raised"));
+  assert.ok(Object.values(runs).every((r) => !r.terminal_absent));
 });
 
 for (const kept of ["client_holds_seat seat-new", "client_hold_unknown (ps_timeout)"])
-  test(`absent: a seat over by the server but ${kept.split(" ")[0]} on this daemon stays`, async () => {
+  test(`absent: a seat over by the server but ${kept.split(" ")[0]} on this daemon — no mark`, async () => {
     const runs = { [DEAD]: row(ended) };
     let asked = 0;
-    const said = await endAbsent(
+    const said = await markAbsent(
       runs,
       undefined,
-      async () => (asked++, true),
+      async () => (asked++, "stale"),
       async () => kept,
       {},
     );
     assert.deepEqual(said, []);
-    assert.equal(runs[DEAD].state, "raised");
+    assert.equal(runs[DEAD].terminal_absent, undefined);
     assert.equal(asked, 0, "no Orca asked for a held terminal");
   });
 

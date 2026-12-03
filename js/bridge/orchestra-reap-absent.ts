@@ -1,10 +1,11 @@
-// A live row of an Orca launch whose terminal Orca no longer knows (graph @nks/nks-dev, #11685,
-// #7513): the client went with the terminal and no seat stands in it on this daemon — the tact
-// ends the row, said, and it no longer holds its launcher's limit. Only Orca's own refusal of
-// `terminal show` naming the handle unknown (the read the close path already makes) proves the
-// absence; an Orca that does not answer proves nothing and the row stays. No client exit is
-// claimed: the tree keeps its own proofs. A native exec run is never ended here: its session
-// lives on the shared server, not in the terminal, and only the halt path ends it (#9256).
+// A live row of an Orca launch whose terminal the local Orca no longer knows (graph @nks/nks-dev,
+// #11685, #7513): the client went with the terminal and no seat stands in it on this daemon. The
+// tact marks the row, said, and a marked row no longer holds its launcher's limit — nothing else
+// changes: its state, stops, reap, key and tree stay as they were, so a seat the server may still
+// hold is stopped as before (#9256). A later ask that finds the terminal shown clears the mark.
+// Only Orca's own `terminal_handle_stale` answer proves the absence; an Orca that does not answer
+// proves nothing. A native exec run is never marked: its session lives on the shared server, not
+// in the terminal (#9256).
 import { ORCHESTRA } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { run } from "./orchestra-orca.ts";
@@ -12,29 +13,37 @@ import { answerCode } from "./orchestra-orca-answer.ts";
 import { type Held, noHeld } from "./orchestra-reap-held.ts";
 import type { Run, RunState } from "./orchestra-runs.ts";
 
-export const TERMINAL_ABSENT = "terminal_absent";
 /** The live states a launch that once had a terminal may be stuck in; a launched row within its
  * window is expireLaunches', a preparing one has no terminal yet. */
 const STUCK: readonly RunState[] = ["ambiguity", "raised", "stopping"];
 
-/** Whether Orca said it has no such terminal. */
-export type Absent = (handle: string) => Promise<boolean>;
+/** What the local Orca said of a terminal: gone, shown, or nothing that proves either. */
+export type Shown = "stale" | "shown" | "unknown";
+export type Ask = (handle: string) => Promise<Shown>;
 
-/** The local Orca's refusal of the handle as stale; any other answer or none is no proof.
- * Observed on 16-m3 (#11685): `terminal show --environment local` of a dead run's handle, an
+const okAnswer = (out: string): boolean => {
+  try {
+    return (JSON.parse(out) as { ok?: unknown }).ok === true;
+  } catch {
+    return false;
+  }
+};
+
+/** Observed on 16-m3 (#11685): `terminal show --environment local` of a dead run's handle, an
  * invented one and a malformed one all exit 1 with error.code `terminal_handle_stale`, a live
  * one answers ok. The code also means "issued by another, paired server": the ask names the
  * local Orca itself, and none is made while the environment would point the CLI at a paired one
  * (#9966). Runtime ids differ across Orca restarts while terminals survive them, so stale from
  * the local Orca means gone, whatever runtime the row recorded (#11685). */
-export const orcaTerminalAbsent: Absent = async (handle) => {
+export const orcaTerminalShown: Ask = async (handle) => {
   const r = await run(
     ["terminal", "show", "--terminal", handle, "--environment", "local", "--json"],
     5_000,
   );
-  return (
-    typeof r.code === "number" && r.code !== 0 && answerCode(r.out) === "terminal_handle_stale"
-  );
+  if (r.code === 0) return okAnswer(r.out) ? "shown" : "unknown";
+  return typeof r.code === "number" && answerCode(r.out) === "terminal_handle_stale"
+    ? "stale"
+    : "unknown";
 };
 
 /** Variables by which the Orca CLI targets a paired server instead of the local one (#9966). */
@@ -46,15 +55,18 @@ export const ASKS_PER_TACT = 4;
 const asked = new Map<string, number>();
 let turn = 0;
 
-export async function endAbsent(
+export async function markAbsent(
   runs: Record<string, Run>,
   gone?: { gone: boolean },
-  absent: Absent = orcaTerminalAbsent,
+  ask: Ask = orcaTerminalShown,
   held: Held = noHeld,
   env: NodeJS.ProcessEnv = process.env,
+  now = Date.now(),
 ): Promise<string[]> {
   const said: string[] = [];
   if (PAIRED.some((k) => env[k])) return said;
+  const row = (r: Run, why: string) =>
+    said.push(words(ORCHESTRA).leadRow(r.realm, r.room, r.invite, why));
   const due = Object.entries(runs)
     .filter(([, r]) => STUCK.includes(r.state) && !r.dsh && !r.exec)
     .sort(([a], [b]) => (asked.get(a) ?? 0) - (asked.get(b) ?? 0));
@@ -68,13 +80,16 @@ export async function endAbsent(
     if ((await held(terminal)) !== null) continue;
     asks++;
     asked.set(key, ++turn);
-    if (!(await absent(terminal))) continue;
-    r.state = "ended";
-    r.why = TERMINAL_ABSENT;
-    r.closed ??= TERMINAL_ABSENT;
-    r.reaped ??= TERMINAL_ABSENT;
-    const why = `${TERMINAL_ABSENT} (${r.seat_ended ? "seat_ended" : "seat_not_held"}), ended`;
-    said.push(words(ORCHESTRA).leadRow(r.realm, r.room, r.invite, why));
+    const shown = await ask(terminal);
+    if (shown === "shown" && r.terminal_absent) {
+      delete r.terminal_absent;
+      row(r, "terminal_shown, counted");
+    }
+    if (shown !== "stale" || r.terminal_absent) continue;
+    // A seat may have stood in the terminal while Orca answered: then no mark.
+    if ((await held(terminal)) !== null) continue;
+    r.terminal_absent = new Date(now).toISOString();
+    row(r, `terminal_absent (${r.seat_ended ? "seat_ended" : "seat_not_held"}), not counted`);
   }
   return said;
 }
