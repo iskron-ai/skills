@@ -62,7 +62,7 @@ var SERVER_LOCALE = { ru: "ru", en: "en" };
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.17.2";
+var VERSION = "8.17.3";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
