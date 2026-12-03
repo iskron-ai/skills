@@ -238,7 +238,7 @@ var spawnedForSchema = (description) => ({
 });
 
 // js/delivery/version.ts
-var VERSION = "8.17.2";
+var VERSION = "8.17.3";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -320,22 +320,22 @@ var TAKE = {
 var CALL = {
   ru: {
     sameNamePrefix: () => "то же имя под другой ролью; ",
-    heardAdvice: (other, asked, led) => `${other ? `место ${asked} слушает другая сессия` : `слушает ли место ${asked} другая сессия, мост не знает`} — его не трогай; своё место этого моста — ${led}: оставайся на нём либо назови другое name; встать рядом — iskron_stand без name; отнять место (take=true): ${TAKE.ru.rule()}`,
+    heardAdvice: (other, asked2, led) => `${other ? `место ${asked2} слушает другая сессия` : `слушает ли место ${asked2} другая сессия, мост не знает`} — его не трогай; своё место этого моста — ${led}: оставайся на нём либо назови другое name; встать рядом — iskron_stand без name; отнять место (take=true): ${TAKE.ru.rule()}`,
     sameKeysAdvice: () => "ключи совпали — это то же место: повтори iskron_stand с take=true, чтобы переоткрыть его сознательно",
     sameNameAdvice: () => "то же имя под другой ролью (оно вывелось из того же каталога) — передай другое name, либо iskron_stand с take=true, чтобы сменить место этого моста",
     takeOtherAdvice: () => "занять другое место вместо этого — iskron_stand с take=true (прежнее останется на доске без слуха; ненужное сними revoke)",
-    otherPlace: (led, asked, advice) => `Отказано (мост): этот мост уже ведёт место ${led} — в графе место одно на мост, и место ${asked} его сняло бы с сокета молча. ${advice}; держать оба разом — второй мост, то есть другая сессия харнесса; место в другом графе встаёт рядом само.`,
+    otherPlace: (led, asked2, advice) => `Отказано (мост): этот мост уже ведёт место ${led} — в графе место одно на мост, и место ${asked2} его сняло бы с сокета молча. ${advice}; держать оба разом — второй мост, то есть другая сессия харнесса; место в другом графе встаёт рядом само.`,
     besideConnect: (led) => `Отказано (мост): этот мост ведёт место ${led}, а connect в другом графе открыл бы второй канал и снял бы его с сокета. Место в другом графе встаёт рядом на том же канале — iskron_stand(realm=…) или register.`,
     besideStand: (led) => `Отказано (мост): этот мост ведёт место ${led}, но сокета канала у него сейчас нет (ушёл с места или место отняли) — место другого графа встать рядом не может. Сперва верни ${led}: iskron_stand его графа.`,
     noReply: () => "ответа нет"
   },
   en: {
     sameNamePrefix: () => "the same name under another role; ",
-    heardAdvice: (other, asked, led) => `${other ? `another session listens on the seat ${asked}` : `the bridge does not know whether another session listens on the seat ${asked}`} — leave it alone; this bridge's own seat is ${led}: stay on it or pass another name; to stand beside — iskron_stand without name; taking the seat (take=true): ${TAKE.en.rule()}`,
+    heardAdvice: (other, asked2, led) => `${other ? `another session listens on the seat ${asked2}` : `the bridge does not know whether another session listens on the seat ${asked2}`} — leave it alone; this bridge's own seat is ${led}: stay on it or pass another name; to stand beside — iskron_stand without name; taking the seat (take=true): ${TAKE.en.rule()}`,
     sameKeysAdvice: () => "the keys match — it is the same seat: repeat iskron_stand with take=true to reopen it deliberately",
     sameNameAdvice: () => "the same name under another role (derived from the same directory) — pass another name, or iskron_stand with take=true to change this bridge's seat",
     takeOtherAdvice: () => "to take another seat instead of this one — iskron_stand with take=true (the former stays on the board without hearing; remove what is not needed with revoke)",
-    otherPlace: (led, asked, advice) => `Refused (bridge): this bridge already leads the seat ${led} — one seat per bridge in a graph, and the seat ${asked} would silently take it off the socket. ${advice}; holding both at once needs a second bridge, that is another harness session; a seat in another graph stands beside by itself.`,
+    otherPlace: (led, asked2, advice) => `Refused (bridge): this bridge already leads the seat ${led} — one seat per bridge in a graph, and the seat ${asked2} would silently take it off the socket. ${advice}; holding both at once needs a second bridge, that is another harness session; a seat in another graph stands beside by itself.`,
     besideConnect: (led) => `Refused (bridge): this bridge leads the seat ${led}, and a connect in another graph would open a second channel and take it off the socket. A seat in another graph stands beside on the same channel — iskron_stand(realm=…) or register.`,
     besideStand: (led) => `Refused (bridge): this bridge leads the seat ${led}, but has no channel socket now (it left the seat or the seat was taken) — a seat of another graph cannot stand beside. First bring back ${led}: iskron_stand for its graph.`,
     noReply: () => "no reply"
@@ -1940,7 +1940,7 @@ var STAND = {
   ru: {
     needRealmKarta: (tail2) => "Отказано (мост): iskron_stand требует realm и karta — граф и роль из AGENTS.md или строки запуска." + tail2,
     badCwd: (cwd, relative2) => `Отказано (мост): cwd должен быть существующим абсолютным каталогом — получено «${cwd}»${relative2 ? " (относительный путь резолвился бы от cwd моста, не сессии)" : ""}.`,
-    badName: (asked, fault, max) => `Отказано (мост): name «${asked}» — ${fault}; правило имени: строчные латинские буквы, цифры, точка, подчёркивание, дефис, первый знак — буква или цифра, не длиннее ${max} знаков. Имя не укорачивается молча: короткое имя адресовало бы другое место.`,
+    badName: (asked2, fault, max) => `Отказано (мост): name «${asked2}» — ${fault}; правило имени: строчные латинские буквы, цифры, точка, подчёркивание, дефис, первый знак — буква или цифра, не длиннее ${max} знаков. Имя не укорачивается молча: короткое имя адресовало бы другое место.`,
     cutPart: (k) => k === "repo" ? "репо" : k === "host" ? "машина" : "модель",
     nameCut: (full, max, name2, what) => `выведенное имя ${full} длиннее предела ${max} знаков — укорочено до ${name2} (срезано: ${what}); нужно другое — передай name`,
     noModel: () => "model не передан — имя без третьей части (машина.репо): вторая сессия этой машины над этим репозиторием сойдётся на то же место; передай model, чтобы различать",
@@ -1984,7 +1984,7 @@ var STAND = {
   en: {
     needRealmKarta: (tail2) => "Refused (bridge): iskron_stand needs realm and karta — the graph and the role from AGENTS.md or the launch line." + tail2,
     badCwd: (cwd, relative2) => `Refused (bridge): cwd must be an existing absolute directory — got "${cwd}"${relative2 ? " (a relative path would resolve against the bridge's cwd, not the session's)" : ""}.`,
-    badName: (asked, fault, max) => `Refused (bridge): name "${asked}" — ${fault}; the name rule: lowercase latin letters, digits, dot, underscore, hyphen, the first sign a letter or digit, at most ${max} signs. A name is never cut silently: a shorter name would address another seat.`,
+    badName: (asked2, fault, max) => `Refused (bridge): name "${asked2}" — ${fault}; the name rule: lowercase latin letters, digits, dot, underscore, hyphen, the first sign a letter or digit, at most ${max} signs. A name is never cut silently: a shorter name would address another seat.`,
     cutPart: (k) => k === "repo" ? "repo" : k === "host" ? "host" : "model",
     nameCut: (full, max, name2, what) => `the derived name ${full} is longer than the ${max}-sign limit — cut to ${name2} (dropped: ${what}); want another — pass name`,
     noModel: () => "model not passed — the name has no third part (host.repo): a second session of this machine over this repository lands on the same seat; pass model to tell them apart",
@@ -2054,7 +2054,7 @@ var STAND_MISS = {
   ru: {
     none: () => `${ONLY_RU} в этом графе, — такого места нет.`,
     args: (args) => `${ONLY_RU}, а вызов несёт ${args} — это занятие места; для одной занятости — только realm и status.`,
-    name: (asked, held2) => `${ONLY_RU}: вызов называет имя ${asked}, а мост держит здесь ${held2} — назови его или опусти name.`,
+    name: (asked2, held2) => `${ONLY_RU}: вызов называет имя ${asked2}, а мост держит здесь ${held2} — назови его или опусти name.`,
     satellite: (of) => `${ONLY_RU}: место моста — не спутник места ${of}.`,
     cwd: (cwd) => `${ONLY_RU}: каталог ${cwd} не существует или не абсолютный.`,
     parked: () => `${ONLY_RU}, а с места этот мост ушёл словом (leave): вернись iskron_stand с karta тем же именем.`,
@@ -2063,7 +2063,7 @@ var STAND_MISS = {
   en: {
     none: () => `${ONLY_EN} in this graph — there is none.`,
     args: (args) => `${ONLY_EN}, and the call carries ${args} — that is taking a seat; for the busy line alone — only realm and status.`,
-    name: (asked, held2) => `${ONLY_EN}: the call names ${asked}, and the bridge holds ${held2} here — name it or leave name out.`,
+    name: (asked2, held2) => `${ONLY_EN}: the call names ${asked2}, and the bridge holds ${held2} here — name it or leave name out.`,
     satellite: (of) => `${ONLY_EN}: the bridge's seat is not a satellite of ${of}.`,
     cwd: (cwd) => `${ONLY_EN}: the directory ${cwd} does not exist or is not absolute.`,
     parked: () => `${ONLY_EN}, and this bridge left its seat by word (leave): return by iskron_stand with karta under the same name.`,
@@ -2079,10 +2079,10 @@ var STAND_MOVES = {
     priorReleased: (prior) => `прежнее место этой сессии ${prior} снято: take переносит сессию на взятое место, а не прибавляет второе`,
     provisionalReplaced: (prior) => `место автопосадки ${prior} заменено: оно было предварительным — явный вызов встал на названное и снял его`,
     priorKept: (prior, text10, revoke) => `прежнее место этой сессии ${prior} не снято (${text10}) — пока оно живо, дела будут просить from_standing; сними его: ${revoke}`,
-    besideHoldsMain: (prior, asked, beside, revokes, keep2) => `Отказано: на основном месте этой сессии ${prior} стоят места рядом в других графах — ${beside}. Переход на ${asked} открыл бы новый канал: места рядом потеряли бы слух, а ${prior} не снялось бы, пока они стоят. Ничего не тронуто. Ход: сначала сними места рядом — ${revokes}, затем повтори вызов; или держи прежнее имя: ${keep2}.`,
+    besideHoldsMain: (prior, asked2, beside, revokes, keep2) => `Отказано: на основном месте этой сессии ${prior} стоят места рядом в других графах — ${beside}. Переход на ${asked2} открыл бы новый канал: места рядом потеряли бы слух, а ${prior} не снялось бы, пока они стоят. Ничего не тронуто. Ход: сначала сними места рядом — ${revokes}, затем повтори вызов; или держи прежнее имя: ${keep2}.`,
     reissueWaited: (seconds2, own) => own ? `твоё — возвращено: сокет этого места в тот же миг переоткрывал сам мост, вызов дождался его исхода (${seconds2} с)` : `сокет этого места только что переоткрывался — вызов переждал порог платформы (${seconds2} с) и занял место`,
-    moveUndone: (asked, prior) => `Переход не состоялся: только что занятое место ${asked} снято, сессия осталась на прежнем месте ${prior} — оно у неё единственное.`,
-    moveNotUndone: (asked, text10, revoke) => `Только что занятое место ${asked} снять не удалось (${text10}) — сними его: ${revoke}`
+    moveUndone: (asked2, prior) => `Переход не состоялся: только что занятое место ${asked2} снято, сессия осталась на прежнем месте ${prior} — оно у неё единственное.`,
+    moveNotUndone: (asked2, text10, revoke) => `Только что занятое место ${asked2} снять не удалось (${text10}) — сними его: ${revoke}`
   },
   en: {
     standsInRealm: (realm, call, board, leave, roleOpen) => `Refused (409): this bridge's channel already stands in the graph ${realm} with another seat — the platform holds no second seat of one channel in one graph. ` + (call ? `Stand as it: ${call}${roleOpen ? ` — the seat's karta is in its line on the board ${board}` : ""}. ` : `Its name is this channel's line on the board ${board}; stand as it: iskron_stand(realm="${realm}", karta, name=<that name>). `) + `If a new name is what you need, release the former one first: ${leave}, then repeat the call.`,
@@ -2090,10 +2090,10 @@ var STAND_MOVES = {
     priorReleased: (prior) => `this session's former seat ${prior} is revoked: take moves the session to the taken seat, it does not add a second one`,
     provisionalReplaced: (prior) => `the auto-seating's seat ${prior} is replaced: it was provisional — the explicit call stood on the named one and revoked it`,
     priorKept: (prior, text10, revoke) => `this session's former seat ${prior} is not revoked (${text10}) — while it lives, cases will ask for from_standing; revoke it: ${revoke}`,
-    besideHoldsMain: (prior, asked, beside, revokes, keep2) => `Refused: seats beside in other graphs stand on this session's main seat ${prior} — ${beside}. Moving to ${asked} would open a new channel: the seats beside would lose hearing, and ${prior} would not be revoked while they stand. Nothing was touched. Move: revoke the seats beside first — ${revokes}, then repeat the call; or keep the former name: ${keep2}.`,
+    besideHoldsMain: (prior, asked2, beside, revokes, keep2) => `Refused: seats beside in other graphs stand on this session's main seat ${prior} — ${beside}. Moving to ${asked2} would open a new channel: the seats beside would lose hearing, and ${prior} would not be revoked while they stand. Nothing was touched. Move: revoke the seats beside first — ${revokes}, then repeat the call; or keep the former name: ${keep2}.`,
     reissueWaited: (seconds2, own) => own ? `yours — returned: the bridge itself was reopening this seat's socket at that moment, the call waited for its outcome (${seconds2} s)` : `this seat's socket was just reopened — the call waited out the platform's threshold (${seconds2} s) and took the seat`,
-    moveUndone: (asked, prior) => `The move did not happen: the seat ${asked} just taken is revoked, the session stays on its former seat ${prior} — its only one.`,
-    moveNotUndone: (asked, text10, revoke) => `The seat ${asked} just taken could not be revoked (${text10}) — revoke it: ${revoke}`
+    moveUndone: (asked2, prior) => `The move did not happen: the seat ${asked2} just taken is revoked, the session stays on its former seat ${prior} — its only one.`,
+    moveNotUndone: (asked2, text10, revoke) => `The seat ${asked2} just taken could not be revoked (${text10}) — revoke it: ${revoke}`
   }
 };
 
@@ -8771,6 +8771,7 @@ function takeHookStop() {
     hookHalt.stopped = null;
     return null;
   }
+  if (hookHalt.stopped.delivered) return null;
   hookHalt.stopped.delivered = true;
   const { order: order2, text: text10 } = hookHalt.stopped;
   return { text: text10, ...order2 ? { order: order2 } : {} };
@@ -9801,10 +9802,10 @@ function routeFrame2(raw, r) {
   if (!f || typeof f !== "object") return log("dispatcher: a frame that is not JSON — dropped");
   const ref = typeof f.ref === "string" ? f.ref : "";
   if (ref && (f.type === "hello" || f.type === "error")) {
-    const asked = r.byRef.get(ref);
+    const asked2 = r.byRef.get(ref);
     r.byRef.delete(ref);
-    if (!asked) return log(`dispatcher: ${f.type} for an unknown ref ${ref}`);
-    return f.type === "hello" ? r.hello(asked, f) : r.refused(asked, String(f.code ?? ""));
+    if (!asked2) return log(`dispatcher: ${f.type} for an unknown ref ${ref}`);
+    return f.type === "hello" ? r.hello(asked2, f) : r.refused(asked2, String(f.code ?? ""));
   }
   const channel2 = typeof f.channel_id === "string" ? f.channel_id : "";
   if (!channel2) return log(`dispatcher: a ${String(f.type)} frame without a channel — dropped`);
@@ -10577,14 +10578,14 @@ function placeFields(place = {}, freshSkills = false, move2 = "register") {
 }
 var PLACE_ACTIONS = /* @__PURE__ */ new Set(["connect", "mint", "register"]);
 function noteLocaleEcho(args, text10, structured) {
-  const asked = args.locale;
-  if (typeof asked !== "string" || P.localeWarned) return;
+  const asked2 = args.locale;
+  if (typeof asked2 !== "string" || P.localeWarned) return;
   const action = String(args.action);
   const field = PLACE_ACTIONS.has(action) ? seatField(structured, action)?.locale : void 0;
   const echo = (field ?? /\blocale\b["']?\s*[:=]\s*["']?([a-z]{2})\b/i.exec(text10)?.[1])?.toLowerCase();
-  if (!echo || echo === asked) return;
+  if (!echo || echo === asked2) return;
   P.localeWarned = true;
-  log(`locale: asked ${asked}, the server answered ${echo} — its prose stays in ${echo}`);
+  log(`locale: asked ${asked2}, the server answered ${echo} — its prose stays in ${echo}`);
 }
 function withPlaceFields(args) {
   if (!PLACE_ACTIONS.has(String(args.action))) return args;
@@ -11347,9 +11348,9 @@ async function standStatusOnly(msg) {
   if (!held2) return { miss: { why: "none" } };
   if (extra.length) return { miss: { why: "args", args: extra } };
   if (!unset2(a.karta) && normKarta(a.karta) !== String(held2.karta)) return { miss: null };
-  const asked = normName(a.name);
-  if (asked && asked !== (held2.name ?? ""))
-    return { miss: { why: "name", asked, held: held2.name ?? "" } };
+  const asked2 = normName(a.name);
+  if (asked2 && asked2 !== (held2.name ?? ""))
+    return { miss: { why: "name", asked: asked2, held: held2.name ?? "" } };
   const of = normName(a.satellite_of);
   const base = /^(.+)\.sub-[1-9]\d*$/.exec(held2.name ?? "")?.[1];
   if (of && !(base && nameOf(of).startsWith(base))) return { miss: { why: "satellite" }, of };
@@ -11956,14 +11957,14 @@ async function releasePrior(realm, prior) {
   return { ok: false, note: mw().priorKept(name2, short(r.text, 160), revokeCall(realm, prior)) };
 }
 var revokeCall = (realm, s2) => `${tool("channel")}(action="revoke", realm="${realm}", karta="${s2.karta}", standing="${s2.name ?? ""}")`;
-function besideHoldsMain(realm, prior, asked) {
+function besideHoldsMain(realm, prior, asked2) {
   const prim = state.standing;
   if (!prim || !sameRealm(prim.realm, realm) || prim.name !== prior.name) return null;
   const beside = extraPlaces().map((p) => p.standing);
   if (!beside.length) return null;
   return mw().besideHoldsMain(
     prior.name ?? "",
-    asked,
+    asked2,
     beside.map((s2) => `${s2.name ?? ""} (${s2.realm})`).join(", "),
     beside.map((s2) => revokeCall(s2.realm, s2)).join("; "),
     standCall(realm, prior.karta, prior.name ?? "")
@@ -12556,13 +12557,13 @@ function pickSatellite(entries2, of, karta, led, claim = () => true) {
   }
   return { ok: false, refusal: sw2().allTaken(caller) };
 }
-async function satelliteGate(a, realm, karta, asked) {
+async function satelliteGate(a, realm, karta, asked2) {
   const of = typeof a.satellite_of === "string" ? a.satellite_of.trim() : "";
   const refuse2 = (refusal2) => ({ ok: false, refusal: refusal2 });
   if (CFG.satellite && !of) return refuse2(sw2().needSatelliteOf());
   if (!of) return null;
   if (!CFG.satellite) return refuse2(sw2().notSatellite());
-  if (asked || a.take === true || typeof a.room === "string" && a.room.trim())
+  if (asked2 || a.take === true || typeof a.room === "string" && a.room.trim())
     return refuse2(sw2().derivesName());
   await nextRunAfterEnd();
   const b = await callTool(tool("channel"), { action: "list", realm });
@@ -13149,24 +13150,24 @@ function lostPlaces(say3, log3) {
   };
 }
 function realmListAsk() {
-  const asked = /* @__PURE__ */ new Set();
+  const asked2 = /* @__PURE__ */ new Set();
   return {
     /** The list call when losses exist; null — no losses or a call already in flight. */
     ask(lostCount, id) {
-      if (!lostCount || asked.size) return null;
+      if (!lostCount || asked2.size) return null;
       const call = {
         jsonrpc: "2.0",
         id: id(),
         method: "tools/call",
         params: { name: tool("realm"), arguments: { action: "list" } }
       };
-      asked.add(JSON.stringify(call.id));
+      asked2.add(JSON.stringify(call.id));
       return call;
     },
     /** The answer to the own list call: true — consumed. */
     reply(msg, log3) {
       if (msg.method !== void 0 || msg.id === void 0 || msg.id === null) return false;
-      if (!asked.delete(JSON.stringify(msg.id))) return false;
+      if (!asked2.delete(JSON.stringify(msg.id))) return false;
       const content = msg.result?.content;
       const text10 = (Array.isArray(content) ? content : []).map((c) => String(c?.text ?? "")).join("\n");
       if (msg.error || msg.result?.isError)
@@ -13178,7 +13179,7 @@ function realmListAsk() {
     },
     /** No answer will come (link broke) — allow asking again. */
     forget() {
-      asked.clear();
+      asked2.clear();
     }
   };
 }
@@ -15566,8 +15567,8 @@ function names(a, s2) {
     const id = standingIdIn(s2.realm);
     return typeof a.channel === "string" && id !== null && a.channel.trim() === id && normKarta(a.karta ?? s2.karta) === normKarta(s2.karta);
   }
-  const asked = typeof a.standing === "string" ? a.standing.trim() : "";
-  const own = asked === "" || asked === "mine" || asked === (s2.name ?? "") || asked.endsWith(`:${s2.name ?? ""}`);
+  const asked2 = typeof a.standing === "string" ? a.standing.trim() : "";
+  const own = asked2 === "" || asked2 === "mine" || asked2 === (s2.name ?? "") || asked2.endsWith(`:${s2.name ?? ""}`);
   return own && normKarta(a.karta ?? s2.karta) === normKarta(s2.karta);
 }
 function expectOwnRevoke(msg) {
@@ -15666,12 +15667,12 @@ function unresolvedRefusal(realm) {
   const held2 = [state.standing, ...state.places];
   return held2.some((s2) => unknownRealm(realm, s2.realm)) ? unresolvedWord(realm, heldRealms()) : null;
 }
-function otherPlaceWord(led, asked, sameName = false, hearing = "free") {
+function otherPlaceWord(led, asked2, sameName = false, hearing = "free") {
   const w14 = words(CALL);
   const same2 = sameName ? w14.sameNamePrefix() : "";
-  const advice = hearing !== "free" ? same2 + w14.heardAdvice(hearing === "other", asked, led) : led === asked ? w14.sameKeysAdvice() : sameName ? w14.sameNameAdvice() : w14.takeOtherAdvice();
+  const advice = hearing !== "free" ? same2 + w14.heardAdvice(hearing === "other", asked2, led) : led === asked2 ? w14.sameKeysAdvice() : sameName ? w14.sameNameAdvice() : w14.takeOtherAdvice();
   const Advice = `${advice.charAt(0).toUpperCase()}${advice.slice(1)}`;
-  return w14.otherPlace(led, asked, Advice);
+  return w14.otherPlace(led, asked2, Advice);
 }
 function besideRefusal(realm, how2) {
   const prim = state.standing;
@@ -15700,9 +15701,9 @@ function crossPlaceRefusal(msg) {
   const name2 = normName(a.name);
   const led = leadsOtherPlace(realm, karta, name2);
   if (!led) return null;
-  const asked = keyOf2(realm, karta, name2);
+  const asked2 = keyOf2(realm, karta, name2);
   const sameName = name2 === (state.standing?.name ?? "");
-  return refusal(msg, otherPlaceWord(led, asked, sameName, "unknown"));
+  return refusal(msg, otherPlaceWord(led, asked2, sameName, "unknown"));
 }
 var seq = 0;
 async function ask(name2, args) {
@@ -16144,11 +16145,11 @@ async function standOnce(msg) {
     return done2(true);
   }
   const nameNotes = [];
-  const asked = normName(a.name);
-  if (asked) {
-    const fault = nameFault(asked);
+  const asked2 = normName(a.name);
+  if (asked2) {
+    const fault = nameFault(asked2);
     if (fault) {
-      lines.push(sw().badName(asked, fault, NAME_MAX));
+      lines.push(sw().badName(asked2, fault, NAME_MAX));
       return done2(true);
     }
   }
@@ -16156,17 +16157,17 @@ async function standOnce(msg) {
   rememberBasis({ realm, karta }, basis);
   const notOwner = await ownerRefusal(realm, karta);
   if (notOwner) return lines.push(notOwner), done2(true);
-  const gate = await satelliteGate(a, realm, karta, asked);
+  const gate = await satelliteGate(a, realm, karta, asked2);
   if (gate && !gate.ok) {
     lines.push(gate.refusal);
     return done2(true);
   }
   const sat = gate?.ok ? { name: gate.name, caller: gate.caller } : null;
   if (gate?.ok) nameNotes.push(...gate.notes);
-  const parts = asked || sat ? null : deriveParts(model, cwd);
+  const parts = asked2 || sat ? null : deriveParts(model, cwd);
   const fitted = parts ? fitName(parts) : null;
-  const derived = asked || sat ? "" : fitted?.name ?? "";
-  let name2 = asked || sat?.name || derivedSeat(derived, auto);
+  const derived = asked2 || sat ? "" : fitted?.name ?? "";
+  let name2 = asked2 || sat?.name || derivedSeat(derived, auto);
   const base = sat ? "" : name2;
   karta = seatKarta(realm, karta, name2);
   const led0 = state.standing && !otherRealm(state.standing.realm, realm) ? state.standing : null;
@@ -16180,7 +16181,7 @@ async function standOnce(msg) {
     const what = fitted.cut.map((k) => sw().cutPart(k)).join(", ");
     nameNotes.push(sw().nameCut(joinName(parts), NAME_MAX, name2, what));
   }
-  if (!asked && !sat && !model) nameNotes.push(sw().noModel());
+  if (!asked2 && !sat && !model) nameNotes.push(sw().noModel());
   const room = typeof a.room === "string" && a.room.trim() ? a.room.trim() : null;
   const unresolved2 = unresolvedRefusal(realm) ?? unresolvedAgent(karta, "connect");
   if (unresolved2) return lines.push(unresolved2), done2(true);
@@ -16228,7 +16229,7 @@ async function standOnce(msg) {
   }
   let ownSession = false;
   let byRecord = null;
-  const root = !base ? "" : asked ? baseOf2(realm, karta, base) : base;
+  const root = !base ? "" : asked2 ? baseOf2(realm, karta, base) : base;
   if (base && (a.take !== true || beside) && name2 === base) {
     const seat3 = await seatFor(realm, karta, base, hearing, beside, cwd, root);
     const choice = seat3.choice;
@@ -20448,6 +20449,80 @@ async function readLaunchers(serverUrl, token) {
   }
 }
 
+// js/bridge/orchestra-reap-absent.ts
+var STUCK = ["ambiguity", "raised", "stopping"];
+var okAnswer = (out7) => {
+  try {
+    return JSON.parse(out7).ok === true;
+  } catch {
+    return false;
+  }
+};
+var orcaTerminalShown = async (handle) => {
+  const r = await run2(
+    ["terminal", "show", "--terminal", handle, "--environment", "local", "--json"],
+    5e3
+  );
+  if (r.code === 0) return okAnswer(r.out) ? "shown" : "unknown";
+  return typeof r.code === "number" && answerCode(r.out) === "terminal_handle_stale" ? "stale" : "unknown";
+};
+var PAIRED = ["ORCA_ENVIRONMENT", "ORCA_PAIRING_CODE"];
+var orcaLocal = (env2 = process.env) => !PAIRED.some((k) => env2[k]);
+var markHolds = (r, env2 = process.env) => !!r.terminal_absent && r.orca_local === true && orcaLocal(env2);
+var ASKS_PER_TACT = 4;
+var ROWS_PER_TACT = 8;
+var TACT_MS = 1e4;
+var asked = /* @__PURE__ */ new Map();
+var turn2 = 0;
+async function markAbsent(runs, gone, ask3 = orcaTerminalShown, held2 = noHeld, env2 = process.env, now2 = Date.now(), begun = now2, clock = Date.now) {
+  const late2 = () => clock() - begun >= TACT_MS;
+  const said2 = [];
+  const row = (r, why) => said2.push(words(ORCHESTRA).leadRow(r.realm, r.room, r.invite, why));
+  const unmark = (r, why) => {
+    if (!r.terminal_absent) return;
+    delete r.terminal_absent;
+    row(r, `${why}, counted`);
+  };
+  if (!orcaLocal(env2)) {
+    for (const r of Object.values(runs)) unmark(r, "orca_not_local");
+    return said2;
+  }
+  const due = Object.entries(runs).filter(([, r]) => STUCK.includes(r.state) && !r.dsh && !r.exec && r.orca_local === true).sort(([a], [b]) => (asked.get(a) ?? 0) - (asked.get(b) ?? 0));
+  let asks = 0, rows = 0;
+  for (const [key3, r] of due) {
+    const terminal = r.terminal;
+    if (!terminal) continue;
+    if (gone?.gone || rows >= ROWS_PER_TACT || late2()) break;
+    rows++;
+    const before = asked.get(key3);
+    asked.set(key3, ++turn2);
+    if (await held2(terminal) !== null) {
+      unmark(r, "seat_held");
+      continue;
+    }
+    if (late2()) break;
+    if (asks >= ASKS_PER_TACT) {
+      if (before === void 0) asked.delete(key3);
+      else asked.set(key3, before);
+      continue;
+    }
+    asks++;
+    const shown2 = await ask3(terminal);
+    if (shown2 !== "stale") {
+      unmark(r, shown2 === "shown" ? "terminal_shown" : "terminal_unconfirmed");
+      continue;
+    }
+    if (await held2(terminal) !== null) {
+      unmark(r, "seat_held");
+      continue;
+    }
+    if (r.terminal_absent) continue;
+    r.terminal_absent = new Date(now2).toISOString();
+    row(r, `terminal_absent (${r.seat_ended ? "seat_ended" : "seat_not_held"}), not counted`);
+  }
+  return said2;
+}
+
 // js/bridge/orchestra-resolve.ts
 var text7 = (v) => typeof v === "string" && v.trim() ? v.trim() : null;
 var missing = (v) => v === null || v === void 0;
@@ -20509,7 +20584,7 @@ function resolveInvite(source, ls, runs) {
   if (!text7(source.repository) && !homeOf(own, String(source.realm), Number(source.karta)))
     return { code: own.clone ? "clone_refused (no_repository)" : "no_checkout" };
   const live2 = Object.values(runs).filter(
-    (r) => r.launcher === own.launcher && LIVE.includes(r.state)
+    (r) => r.launcher === own.launcher && LIVE.includes(r.state) && !markHolds(r)
   ).length;
   if (live2 >= own.limit) return { code: "limit_reached" };
   return { own, row: { ...source, launcher: own.launcher, harness, model } };
@@ -22002,8 +22077,10 @@ async function startRun(authDir, row, own, repository, worktree, runs, key3, can
     writeRuns(authDir, runs);
     return `${why}, ${kept4}`;
   }
+  const local = orcaLocal();
   const got = await orcaLaunch(launchArgv(run3.harness, run3.worktree, run3.model, prompt));
   if (got.handle) run3.terminal = got.handle;
+  if (got.handle && local) run3.orca_local = true;
   if (got.runtime) run3.runtime = got.runtime;
   if (got.prompt) run3.prompt = got.prompt;
   if (got.receipt) run3.receipt = got.receipt;
@@ -22077,10 +22154,10 @@ async function raiseRows(authDir, start, ls, runs, canon2, role, gone) {
     let worktree = find();
     if (!home && typeof worktree !== "string" && worktree.code === "no_checkout" && own.clone) {
       const spec = specOf(own);
-      const turn2 = await cloneTurn(authDir, own.clone, spec, repository, gone);
-      if (turn2 === "gone") break;
-      if (turn2 !== "cloned") {
-        said2.push(w7().leadRow(realm, room, invite, turn2));
+      const turn3 = await cloneTurn(authDir, own.clone, spec, repository, gone);
+      if (turn3 === "gone") break;
+      if (turn3 !== "cloned") {
+        said2.push(w7().leadRow(realm, room, invite, turn3));
         continue;
       }
       orca = await orcaCheckouts();
@@ -22285,6 +22362,7 @@ var w9 = () => words(ORCHESTRA);
 function leadAct(authDir, base, token, mcpUrl, admitted, held2 = noHeld) {
   return async (reads, boundary, gone, invited) => admitted ? { said: await lead(reads, boundary, gone, invited) } : { said: [w9().leadNotAdmitted()], hold: true };
   async function lead(reads, boundary, gone, invited) {
+    const begun = Date.now();
     const runs = readRuns(authDir);
     for (const r of reads) foldTape(r.realm, r.signals, runs);
     const said2 = [];
@@ -22314,6 +22392,7 @@ function leadAct(authDir, base, token, mcpUrl, admitted, held2 = noHeld) {
       );
       syncClosed(runs, readRuns(authDir));
       said2.push(...await reapOwn(authDir, runs, gone, void 0, void 0, void 0, held2));
+      said2.push(...await markAbsent(runs, gone, void 0, held2, void 0, void 0, begun));
       said2.push(...await closeEnded(runs, gone, void 0, held2));
       if (gone?.gone) return said2;
       writeRuns(authDir, runs);
@@ -22698,7 +22777,7 @@ async function switchOrchestra(authDir, net, op, realms, extra) {
 }
 
 // js/bridge/orchestra-watch.ts
-var TACT_MS = Number(process.env[envName("ORCHESTRA_TACT_MS")]) || 6e4;
+var TACT_MS2 = Number(process.env[envName("ORCHESTRA_TACT_MS")]) || 6e4;
 async function openOrchestraWatch(authDir, serve, paused, say3, active, waitMs) {
   const started = Date.now();
   let door;
@@ -22721,7 +22800,7 @@ async function openOrchestraWatch(authDir, serve, paused, say3, active, waitMs) 
       (a) => say3(`orchestra tact: ${a.said.replace(/\n/g, " · ")}`),
       (e) => say3(`orchestra tact failed: ${e.message}`)
     ).finally(() => busy = false);
-  }, TACT_MS).unref();
+  }, TACT_MS2).unref();
   return door;
 }
 
