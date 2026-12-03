@@ -108,12 +108,15 @@ async function pair(t, { stand = true, skills = [] } = {}) {
 test("a satellite's compaction reads the human's rules by the root's bridge: no settings call on its own", async (t) => {
   const { fake, rec } = await pair(t);
   assert.ok(fake.state.capsHeaders.includes("graph,case"), "the child's bridge is a satellite");
+  await fake.control({
+    mind: { rules: [{ name: "Итог одной строкой", seq: 31, text: "Фрагмент правила" }] },
+  });
   await rec.context("child", "compaction");
   const system = await Promise.race([
     rec.context("child"),
     new Promise((_, no) => setTimeout(() => no(new Error("context hung")), 8000)),
   ]);
-  assert.equal(typeof system, "string");
+  assert.match(system, /Итог одной строкой \(#31\)/, "the rule is in the satellite's context");
   assert.deepEqual(fake.state.capsUnknown ?? [], [], "no settings tool reached the satellite");
 });
 
