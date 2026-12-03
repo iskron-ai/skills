@@ -60,6 +60,8 @@ export interface OpencodeWords {
   holdFull: (id: string, frame: string) => string;
   nowhere: (frame: string, text: string) => string;
   halted: (frame: string, id: string) => string;
+  /** A stopped session's model request opened by a channel word OpenCode queued before the stop: refused. */
+  haltedTurn: (id: string) => string;
   /** The pulse (#7529): the session holds so many frames laid and not taken by its turn yet. */
   pulseOverflow: (id: string, waiting: number) => string;
   haltUnwritten: (id: string, message: string) => string;
@@ -149,6 +151,8 @@ export const OPENCODE: Readonly<Record<Lang, OpencodeWords>> = {
       text,
     halted: (frame, id) =>
       `Искрон: ${frame} не вложен — сессия ${id} остановлена снятием места, до нового явного занятия места она не будится`,
+    haltedTurn: (id) =>
+      `Искрон: ход сессии ${id} не начат — его открыло слово канала, легшее в очередь до снятия места; сессия остановлена, до нового явного занятия места она не будится`,
     pulseOverflow: (id, waiting) =>
       `Искрон: в сессии ${id} ждут хода уже ${waiting} вложенных кадров — OpenCode их не берёт; пульс держит их все`,
     haltUnwritten: (id, message) =>
@@ -243,6 +247,8 @@ export const OPENCODE: Readonly<Record<Lang, OpencodeWords>> = {
       text,
     halted: (frame, id) =>
       `Iskron: ${frame} not delivered — session ${id} was stopped by taking its seat off; it is not woken until it takes a seat again explicitly`,
+    haltedTurn: (id) =>
+      `Iskron: the turn of session ${id} is refused — a channel word queued before its seat was taken off opened it; the session is stopped and is not woken until it takes a seat again explicitly`,
     pulseOverflow: (id, waiting) =>
       `Iskron: ${waiting} frames laid into session ${id} wait for its turn — OpenCode does not take them; the pulse keeps them all`,
     haltUnwritten: (id, message) =>

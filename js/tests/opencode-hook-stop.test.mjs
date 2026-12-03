@@ -5,6 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "
 import { join } from "node:path";
 import { after, test } from "node:test";
 
+import { FRAME_MARK } from "../delivery/index.ts";
 import { delay, plugin, SANDBOX, until } from "./opencode-kit.mjs";
 import { said } from "./room-frames.mjs";
 
@@ -199,6 +200,36 @@ test("stop→held invalidates a late async put and ride even after a new prepara
     await delay(10);
   } finally {
     release();
+    await rec.stop();
+  }
+});
+
+// #8223, r43 #6866 point 1: a channel word OpenCode queued before the stop stays in its inbox
+// (no inbox.cancel in the plugin domain); its model request after the interrupt is refused.
+test("a channel word queued before the stop opens no turn of the stopped session; the human's word goes", async () => {
+  const { rec, stop, send } = await setup("stop-queued");
+  try {
+    const frame = { type: "message", id: "q-1", origin: "peer", body: "wake q-1" };
+    send("backlog", { frames: [frame], marks: ["q-1"], text: "Побудка: кадров 1\n\nwake q-1" });
+    await until(() => rec.prompts.some((p) => p.text.includes("wake q-1")), "the queued word");
+    const queued = rec.prompts.find((p) => p.text.includes("wake q-1"));
+    assert.equal(queued.delivery, "queue");
+    await stop();
+    const user = (id, text) => ({ role: "user", id, content: [{ type: "text", text }] });
+    await assert.rejects(
+      rec.context("root", "context", [user("q", `${FRAME_MARK} ${queued.text}`)]),
+      /root/,
+      "the queued channel word's model request is refused",
+    );
+    assert.match(
+      await rec.context("root", "context", [
+        user("q", `${FRAME_MARK} ${queued.text}`),
+        user("h", "hi"),
+      ]),
+      /OWNER_STOP/,
+      "the human's word goes, with the stop word",
+    );
+  } finally {
     await rec.stop();
   }
 });

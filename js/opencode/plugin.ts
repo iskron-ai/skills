@@ -43,6 +43,7 @@ import { startWords, watchCover } from "./rootseat-start.ts";
 import { createRoots } from "./sessionroots.ts";
 import { setupSkillReads } from "./skillread.ts";
 import { createSpawnStarts } from "./spawned-for.ts";
+import { channelTurn } from "./stopturn.ts";
 import { type Say, setupTools } from "./tools.ts";
 import { createTurnEnds } from "./turnend.ts";
 import { createTwins, sweepAll } from "./twins.ts";
@@ -268,6 +269,8 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         } else await compaction.tell(req);
         if (hook === "context") {
           const sid = String(req.sessionID);
+          // A channel word queued before the stop opens no turn of the stopped session (stopturn.ts).
+          if (stops.halted(sid) && channelTurn(req.messages)) throw new Error(W.haltedTurn(sid));
           try {
             spawnStarts.guard(sid);
           } catch (e) {
