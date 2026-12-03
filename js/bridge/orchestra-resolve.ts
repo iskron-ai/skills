@@ -3,6 +3,7 @@ import { authorOf, listed, sameAccount } from "./orchestra-account.ts";
 import { harnessRefusal } from "./orchestra-harnesses.ts";
 import { type Launcher, type Launchers } from "./orchestra-launchers.ts";
 import { homeOf } from "./orchestra-raise-gates.ts";
+import { markHolds } from "./orchestra-reap-absent.ts";
 import { LIVE, type Run } from "./orchestra-runs.ts";
 
 type Row = Record<string, unknown>;
@@ -92,7 +93,7 @@ export function resolveInvite(
     return { code: own.clone ? "clone_refused (no_repository)" : "no_checkout" };
   // A row whose terminal the local Orca calls gone holds no slot (#11685, orchestra-reap-absent.ts).
   const live = Object.values(runs).filter(
-    (r) => r.launcher === own.launcher && LIVE.includes(r.state) && !r.terminal_absent,
+    (r) => r.launcher === own.launcher && LIVE.includes(r.state) && !markHolds(r),
   ).length;
   if (live >= own.limit) return { code: "limit_reached" };
   return { own, row: { ...source, launcher: own.launcher, harness, model } };

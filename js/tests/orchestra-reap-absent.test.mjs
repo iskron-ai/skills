@@ -12,6 +12,7 @@ import { test } from "node:test";
 
 import { ASKS_PER_TACT, markAbsent, ROWS_PER_TACT } from "../bridge/orchestra-reap-absent.ts";
 import {
+  cli,
   describe,
   GOOD,
   invite,
@@ -35,6 +36,7 @@ const row = (over) => ({
   worktree: "/gone/tree",
   terminal: "term_dead",
   runtime: "rt_fake",
+  orca_local: true,
   at: "2026-11-13T10:00:00Z",
   standing_id: "seat-old",
   sat: true,
@@ -120,7 +122,45 @@ for (const [name, shape, state] of [
     assert.equal(dead.tree.state, "ready", "no client exit is claimed: the tree stays");
     assert.equal(o.launches().length, 1);
     assert.equal(o.closes().length, 0, "nothing to close");
+    assert.equal(o.runs()[`${REALM}|${ROOM}|9`].orca_local, true, "the local launch is recorded");
   });
+
+test("absent: a row launched before the local record is never marked, and holds its slot", async (t) => {
+  const o = await laid(
+    t,
+    { ...RAISED, orca_local: undefined, runtime: "rt_paired" },
+    {
+      FAKE_ORCA_TERMINALS_GONE: "term_dead",
+    },
+  );
+  const r = await o.step();
+  assert.doesNotMatch(r.out, /terminal_absent/, r.out);
+  assert.match(r.out, /invite 9: limit_reached/, r.out);
+  assert.equal(o.runs()[DEAD].terminal_absent, undefined);
+  assert.ok(!o.terminals().some((a) => a[1] === "show" && a[3] === "term_dead"), "not asked");
+});
+
+test("absent: a launch made with a pairing variable is not recorded local", async (t) => {
+  const o = await leading(t, { env: { ORCA_ENVIRONMENT: "box" } });
+  await o.queue([invite(9, GOOD)]);
+  const r = await o.step();
+  assert.match(r.out, /invite 9: launched/, r.out);
+  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].orca_local, undefined);
+});
+
+test("absent: step --only honours no stored mark while a pairing variable is set", async (t) => {
+  const o = await laid(t, MARKED, { ORCA_ENVIRONMENT: "box" });
+  const r = await cli(o.dir, ["step", "--realm", REALM, "--only", `${ROOM}/9`]);
+  assert.match(r.err + r.out, /invite 9: limit_reached/);
+  assert.equal(o.launches().length, 0);
+});
+
+test("absent: a stored mark without the local record frees no slot under step --only", async (t) => {
+  const o = await laid(t, { ...MARKED, orca_local: undefined });
+  const r = await cli(o.dir, ["step", "--realm", REALM, "--only", `${ROOM}/9`]);
+  assert.match(r.err + r.out, /invite 9: limit_reached/);
+  assert.equal(o.launches().length, 0);
+});
 
 test("absent: an exited client's row with an expired order stays live for its re-stop", async (t) => {
   const o = await laid(
