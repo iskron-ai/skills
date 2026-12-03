@@ -134,7 +134,43 @@ test("absent: an exited client's row with an expired order stays live for its re
   const dead = o.runs()[DEAD];
   assert.notEqual(dead.state, "ended", JSON.stringify(dead));
   assert.equal(dead.closed, "client_exited", "the exit fact the re-stop needs stays");
+  // The daemon's exit observer (its own 5 s timer) stops the marked row's seat once more.
+  const stops = () =>
+    o.fake.state.orders.human.filter((h) => h.method === "POST" && h.id === "seat-old");
+  assert.equal(stops().length, 0, "not stopped before the mark");
+  const until = Date.now() + 15_000;
+  while (!stops().length && Date.now() < until) await new Promise((d) => setTimeout(d, 100));
+  assert.equal(stops().length, 1, "the re-stop reached the api");
+  assert.equal(stops()[0].body?.reason_code, "client_exited");
 });
+
+/** A marked row, laid as an earlier tact left it: confirmed gone, its slot free. */
+const MARKED = { ...RAISED, terminal_absent: "2026-12-03T00:00:00Z" };
+
+test("absent: an inconclusive Orca answer for a marked row counts it again", async (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), "iskron-down-"));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const down = join(scratch, "down");
+  writeFileSync(down, "");
+  const o = await laid(t, MARKED, {
+    FAKE_ORCA_TERMINALS_GONE: "term_dead",
+    FAKE_ORCA_SHOW_FAIL_FILE: down,
+  });
+  const r = await o.step();
+  assert.match(r.out, /invite 5: terminal_unconfirmed, counted/, r.out);
+  assert.match(r.out, /invite 9: limit_reached/, r.out);
+  assert.equal(o.runs()[DEAD].terminal_absent, undefined);
+});
+
+for (const paired of ["ORCA_ENVIRONMENT", "ORCA_PAIRING_CODE"])
+  test(`absent: with ${paired} set every mark is cleared, nothing asked`, async (t) => {
+    const o = await laid(t, MARKED, { FAKE_ORCA_TERMINALS_GONE: "term_dead", [paired]: "box" });
+    const r = await o.step();
+    assert.match(r.out, /invite 5: orca_not_local, counted/, r.out);
+    assert.match(r.out, /invite 9: limit_reached/, r.out);
+    assert.equal(o.runs()[DEAD].terminal_absent, undefined);
+    assert.ok(!o.terminals().some((a) => a[1] === "show" && a[3] === "term_dead"));
+  });
 
 /** markAbsent alone: `held` is the daemon's word on the terminal, `ask` the local Orca's. */
 const stale = async () => "stale";
@@ -161,6 +197,46 @@ test("absent: a seat that stood in the terminal while Orca answered — no mark"
   );
   assert.deepEqual(said, []);
   assert.equal(runs[DEAD].terminal_absent, undefined);
+});
+
+for (const after of ["client_holds_seat seat-new", "client_hold_unknown (ps_timeout)"])
+  test(`absent: a marked row, stale again but ${after.split(" ")[0]} after the answer, is counted`, async () => {
+    const runs = { [DEAD]: row({ ...ended, terminal_absent: "2026-12-03T00:00:00Z" }) };
+    let answered = false;
+    const said = await markAbsent(
+      runs,
+      undefined,
+      async () => ((answered = true), "stale"),
+      async () => (answered ? after : null),
+      {},
+    );
+    assert.match(said.join(), /seat_held, counted/);
+    assert.equal(runs[DEAD].terminal_absent, undefined);
+  });
+
+test("absent: a mark not reached this tact stays; a reached one stands only on stale again", async () => {
+  const runs = Object.fromEntries(
+    [0, 1, 2, 3, 4].map((i) => [
+      `kept|${i}`,
+      row({ ...ended, invite: 90 + i, terminal: `k${i}`, terminal_absent: "2026-12-03T00:00:00Z" }),
+    ]),
+  );
+  await markAbsent(runs, undefined, stale, async () => null, {});
+  assert.ok(
+    Object.values(runs).every((r) => r.terminal_absent),
+    "stale again keeps every mark",
+  );
+  const asks = [];
+  await markAbsent(
+    runs,
+    undefined,
+    async (h) => (asks.push(h), "unknown"),
+    async () => null,
+    {},
+  );
+  assert.equal(asks.length, ASKS_PER_TACT);
+  for (const [key, r] of Object.entries(runs))
+    assert.equal(!!r.terminal_absent, !asks.includes(r.terminal), key);
 });
 
 test("absent: a later ask that finds the terminal shown clears the mark", async () => {

@@ -2,8 +2,9 @@
 // #11685, #7513): the client went with the terminal and no seat stands in it on this daemon. The
 // tact marks the row, said, and a marked row no longer holds its launcher's limit — nothing else
 // changes: its state, stops, reap, key and tree stay as they were, so a seat the server may still
-// hold is stopped as before (#9256). A later ask that finds the terminal shown, or a seat of this
-// daemon standing in it (or a holder not read), clears the mark: in doubt the row is counted.
+// hold is stopped as before (#9256). Doubt counts: a later ask that finds the terminal shown or
+// answers nothing conclusive, a seat of this daemon standing in it before or after the ask (or a
+// holder not read), or a CLI that may target a paired Orca clears the mark.
 // Only Orca's own `terminal_handle_stale` answer proves the absence; an Orca that does not answer
 // proves nothing. A native exec run is never marked: its session lives on the shared server, not
 // in the terminal (#9256).
@@ -68,9 +69,19 @@ export async function markAbsent(
   now = Date.now(),
 ): Promise<string[]> {
   const said: string[] = [];
-  if (PAIRED.some((k) => env[k])) return said;
   const row = (r: Run, why: string) =>
     said.push(words(ORCHESTRA).leadRow(r.realm, r.room, r.invite, why));
+  /** Doubt counts (#11685): a mark stands only on a fresh conclusive "gone". */
+  const unmark = (r: Run, why: string): void => {
+    if (!r.terminal_absent) return;
+    delete r.terminal_absent;
+    row(r, `${why}, counted`);
+  };
+  // The CLI may answer for a paired server: nothing is asked and no earlier mark stands.
+  if (PAIRED.some((k) => env[k])) {
+    for (const r of Object.values(runs)) unmark(r, "orca_not_local");
+    return said;
+  }
   const due = Object.entries(runs)
     .filter(([, r]) => STUCK.includes(r.state) && !r.dsh && !r.exec)
     .sort(([a], [b]) => (asked.get(a) ?? 0) - (asked.get(b) ?? 0));
@@ -82,28 +93,29 @@ export async function markAbsent(
     if (gone?.gone || rows >= ROWS_PER_TACT) break;
     rows++;
     // The daemon's own word first: a seat standing in the terminal, or not known, asks no Orca —
-    // whatever the server said of the call's seat. A marked row it may hold is counted again:
-    // in doubt the row holds its slot.
+    // whatever the server said of the call's seat — and a marked row is counted again.
     if ((await held(terminal)) !== null) {
       asked.set(key, ++turn);
-      if (r.terminal_absent) {
-        delete r.terminal_absent;
-        row(r, "seat_held, counted");
-      }
+      unmark(r, "seat_held");
       continue;
     }
-    // No ask left this tact: the row keeps its place at the front for the next.
+    // No ask left this tact: the row keeps its place at the front for the next. A row this tact
+    // does not reach (asks, rows, a caller gone) keeps its mark: it was confirmed gone by an
+    // earlier tact and is asked again in rotation.
     if (asks >= ASKS_PER_TACT) continue;
     asks++;
     asked.set(key, ++turn);
     const shown = await ask(terminal);
-    if (shown === "shown" && r.terminal_absent) {
-      delete r.terminal_absent;
-      row(r, "terminal_shown, counted");
+    if (shown !== "stale") {
+      unmark(r, shown === "shown" ? "terminal_shown" : "terminal_unconfirmed");
+      continue;
     }
-    if (shown !== "stale" || r.terminal_absent) continue;
-    // A seat may have stood in the terminal while Orca answered: then no mark.
-    if ((await held(terminal)) !== null) continue;
+    // A seat may have stood in the terminal while Orca answered: then no mark, and none stays.
+    if ((await held(terminal)) !== null) {
+      unmark(r, "seat_held");
+      continue;
+    }
+    if (r.terminal_absent) continue;
     r.terminal_absent = new Date(now).toISOString();
     row(r, `terminal_absent (${r.seat_ended ? "seat_ended" : "seat_not_held"}), not counted`);
   }
