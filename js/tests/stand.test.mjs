@@ -735,11 +735,14 @@ test("tools/list carries iskron_stand — the bridge's own tool, in the server's
   // karta — только для занятия места; занятость на держимом месте без неё (#6509).
   assert.deepEqual(stand.inputSchema.required, ["realm"]);
   assert.match(stand.inputSchema.properties.status.description, /обновить занятость/);
-  // take: только словом человека, и своё имя тоже; место на доске — не свидетельство жизни,
-  // окно смерти — только у моста машины с демоном (#6976, #7493, №677).
+  // Смена собственного места и вытеснение другого держателя — разные основания.
   assert.match(
     stand.inputSchema.properties.take.description,
-    /вытеснить живого держателя ДРУГОЙ сессии — только по слову человека, и своего имени тоже: место на доске — не свидетельство жизни держателя; место умершего закроется примерно через минуту, если он держал его мостом машины с демоном, иначе — сроком платформы/,
+    /роль, которую агент сам создал или на которую назначен, — take=true без слова человека/,
+  );
+  assert.match(
+    stand.inputSchema.properties.take.description,
+    /Вытеснить держателя ДРУГОЙ сессии, в том числе со своего имени, — только по слову человека/,
   );
   assert.doesNotMatch(stand.inputSchema.properties.take.description, /5 минут|пробу словом/);
   assert.ok(
