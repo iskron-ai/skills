@@ -5,7 +5,7 @@ import { clockNoticeText } from "./clock-notices.ts";
 import { compactCounts } from "./frame-format.ts";
 import { superseded } from "./keyfold.ts";
 import { words as wordsOf } from "./lang.ts";
-import { forwardedBy, forwardedPerson, onBehalfOf, personTag } from "./on-behalf.ts";
+import { personTag, signedAuthor, signOf } from "./on-behalf.ts";
 import { cardRepeatText, cardsIn, hasCards, openCardsText } from "./open-cards.ts";
 import { addresseeOf, need } from "./room-fields.ts";
 import { roomKind } from "./room-kinds.ts";
@@ -76,8 +76,8 @@ function whoOf(frame: Frame, withPlace: boolean): string {
   const p = frame.provenance ?? {};
   const origin = frame.origin ?? classifyOrigin(frame);
   if (origin === "platform") return W().whoPlatform();
-  const sign = onBehalfOf(frame);
-  if (sign) return forwardedBy(sign, p.from_standing ?? "");
+  const sign = signOf(frame);
+  if (sign) return signedAuthor(sign, p.from_standing ?? "", sign.relays);
   if (p.via === "graph" && p.from_karta_seq == null && !p.from_standing) return W().whoGraph();
   const place = withPlace && p.from_standing ? ` (${p.from_standing})` : "";
   if (origin === "human") {
@@ -185,7 +185,7 @@ function frameText(frame: Frame | null | undefined, raw: string, withCase: boole
       `${by ? ` — ${by}` : ""}${tail(frame, withReply)}`;
     const lines = [head];
     // A body for a person is their word: an author match never hides it (#11690).
-    if (text && (forwardedPerson(frame) || !words.includes(text.trim()))) lines.push(text);
+    if (text && (signOf(frame) || !words.includes(text.trim()))) lines.push(text);
     return lines.join("\n");
   }
   // Direct word, wake-up, graph event — no instruction to answer (#6574); two name the way
@@ -226,7 +226,7 @@ export function batchLine(frame: Frame, run?: number, withZachin = true, withCas
     .trim();
   const author = rk?.author && !words.includes(rk.author) ? ` — ${rk.author}` : "";
   const text = textOf(frame).replace(/\s+/g, " ").trim();
-  const dup = !!text && !forwardedPerson(frame) && words.includes(text);
+  const dup = !!text && !signOf(frame) && words.includes(text);
   return `${pre}[${entry}] ${words}${author}${tail(frame, !rk || !CAPTION_REPLY.has(rk.kind))}${text && !dup ? `: ${text}` : ""}`;
 }
 

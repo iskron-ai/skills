@@ -1,9 +1,10 @@
-// The author of a human's word a companion seat carries comes from the sign the server
-// sets, never from the body (graph @nks/nks-dev, nodes #11690, #9385): on_behalf_of names the
-// person; a signature-looking line in the text names no one.
-// Shape (#48): on_behalf_of = {person: {id, handle}, realm, karta?, seq?, name?} — in the
-// frame's payload (room.said) and in a case line's fields (an answer, #9385); a forwarded
-// word also carries relays_word: true and by_word_of beside it.
+// The human a companion seat's record speaks for comes from the sign the server sets, never
+// from the body (graph @nks/nks-dev, nodes #11690, #9385; shape — #48, case №6109 [345]–[349]).
+// A record's payload is its line's fields, in the socket frame and in history alike:
+// fields.on_behalf_of = {person: {id, handle}, karta?, seq?, name?, realm} — handle without "@",
+// null without one; karta/seq/name only when the person holds a role in the case's graph.
+// A forward is kind said with fields.relays_word true (and by_word_of). A signature-looking
+// line in the text names no one.
 import { ROOM } from "../delivery/index.ts";
 import { words } from "./lang.ts";
 import { obj } from "./room-fields.ts";
@@ -17,33 +18,50 @@ export function personTag(user: unknown): string {
   return /^[\w.-]+$/.test(u) && !UUID.test(u) ? `@${u}` : u;
 }
 
-/** Whose word a record carries: the person's handle, and whether the record forwards their word. */
+/** The sign of a record: the person (handle, account id, role name) and whether it forwards. */
 export interface Sign {
-  person: string;
+  handle: string;
+  id: string;
+  name: string;
   relays: boolean;
 }
 
-/** One carrier (payload or line fields): a sign only with a non-empty string person.handle. */
-function signIn(carrier: unknown): Sign | null {
-  const c = obj(carrier);
-  const handle = obj(obj(c.on_behalf_of).person).handle;
-  const person = typeof handle === "string" ? personTag(handle) : "";
-  return person ? { person, relays: c.relays_word === true } : null;
+const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+
+/** Line fields → the sign; a person needs a non-empty string handle or id, else no sign. */
+function signIn(fields: unknown): Sign | null {
+  const f = obj(fields);
+  const sign = obj(f.on_behalf_of);
+  const person = obj(sign.person);
+  const handle = personTag(text(person.handle));
+  const id = text(person.id);
+  if (!handle && !id) return null;
+  return { handle, id, name: text(sign.name), relays: f.relays_word === true };
 }
 
-/** The sign of a frame's record: its payload, else its case line's fields; null — none or malformed. */
-export function onBehalfOf(frame: unknown): Sign | null {
+/** The sign of a frame's record (its line's fields), else of the word a body record belongs to. */
+export function signOf(frame: unknown): Sign | null {
   const f = obj(frame);
-  return signIn(f.payload) ?? signIn(obj(obj(f.line).fields));
+  const fieldsOf = (v: unknown) => obj(obj(v).line).fields;
+  return signIn(fieldsOf(f)) ?? signIn(fieldsOf(f.word));
 }
 
-/** The sign of a record or, for a body record, of the word it belongs to. */
-export const forwardedPerson = (frame: unknown): Sign | null =>
-  onBehalfOf(frame) ?? onBehalfOf(obj(frame).word);
+/** Who the person is in a line: the handle, else the role name, else "" (no handle). */
+const personOf = (sign: Sign): string => sign.handle || sign.name;
 
-/** Head author of a signed record — the person first, the seat that wrote it second. */
-export function forwardedBy(sign: Sign, by: string): string {
+/** Identity of the sign for folding: the person and whether the record forwards. */
+export const signKey = (sign: Sign | null): string =>
+  sign ? JSON.stringify([sign.id || sign.handle, sign.relays]) : "";
+
+/**
+ * The author of a signed record. A forward (relayed) puts the person first and the seat
+ * second; any other signed record (a companion's answer for its human) keeps the seat as
+ * the author, on the person's behalf.
+ */
+export function signedAuthor(sign: Sign, seat: string, relayed: boolean): string {
   const W = words(ROOM);
-  const seat = (sign.relays ? W.forwardedBy : W.onBehalfBy)(by || "?");
-  return `${sign.person} (${W.whoHuman("")})${seat}`;
+  const who = personOf(sign);
+  if (!relayed) return W.onBehalf(seat || "?", who);
+  const person = who ? `${who} (${W.whoHuman("")})` : W.noHandle();
+  return `${person}${W.forwardedBy(seat || "?")}`;
 }

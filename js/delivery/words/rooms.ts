@@ -51,8 +51,13 @@ export interface RoomWords {
   whoHuman: (user: string) => string;
   /** Хвост автора пересланного слова человека (#11690): место, переславшее его, — вторым. */
   forwardedBy: (by: string) => string;
-  /** Хвост записи места за человека без пересылки (ответ Спутника за него, #9385): место — вторым. */
-  onBehalfBy: (by: string) => string;
+  /**
+   * Автор записи места за человека без пересылки (ответ Спутника за него, #9385): автор —
+   * место; who — хэндл или имя роли человека, пустое — у человека нет хэндла.
+   */
+  onBehalf: (seat: string, who: string) => string;
+  /** Человек пересылки без хэндла и без роли в графе дела (#11690). */
+  noHandle: () => string;
   whoRole: (karta: string) => string;
   whoSibling: (karta: string) => string;
   whoPlatform: () => string;
@@ -113,7 +118,8 @@ export const ROOM: Readonly<Record<Lang, RoomWords>> = {
     bodyRead: (how) => `тело: ${how}`,
     whoHuman: (user) => `человек${user}`,
     forwardedBy: (by) => `, переслано через ${by}`,
-    onBehalfBy: (by) => `, за человека — ${by}`,
+    onBehalf: (seat, who) => `${seat} за человека ${who || "без хэндла"}`,
+    noHandle: () => "человек без хэндла",
     whoRole: (karta) => `роль #${karta}`,
     whoSibling: (karta) => `брат по роли #${karta}`,
     whoPlatform: () => "платформа — побудка",
@@ -162,7 +168,8 @@ export const ROOM: Readonly<Record<Lang, RoomWords>> = {
     bodyRead: (how) => `body: ${how}`,
     whoHuman: (user) => `human${user}`,
     forwardedBy: (by) => `, forwarded by ${by}`,
-    onBehalfBy: (by) => `, on their behalf: ${by}`,
+    onBehalf: (seat, who) => `${seat} on behalf of ${who || "a person without a handle"}`,
+    noHandle: () => "a person without a handle",
     whoRole: (karta) => `role #${karta}`,
     whoSibling: (karta) => `sibling of role #${karta}`,
     whoPlatform: () => "platform — a wake-up",
