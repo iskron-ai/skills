@@ -280,3 +280,61 @@ export async function runUntil(o, ok, what) {
   }
   assert.fail(`${what} not observed: ${JSON.stringify(o.runs())}`);
 }
+
+/** A thin bridge of this daemon started inside the Orca terminal `handle` — as OpenCode's own
+ * bridge inherits the terminal's environment; `seat` — the place it stands, none if absent. */
+export async function terminalBridge(o, handle, seat) {
+  const proc = spawn(NODE, [BRIDGE, `${o.fake.base}/mcp`, "--no-browser", "--auth-dir", o.dir], {
+    env: {
+      ...process.env,
+      ISKRON_BRIDGE_NO_BROWSER: "1",
+      ISKRON_BRIDGE_NO_UPDATE: "1",
+      ISKRON_BRIDGE_TOKEN: "probe-pat",
+      ORCA_TERMINAL_HANDLE: handle,
+    },
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+  const exited = new Promise((r) => proc.once("exit", r));
+  const stop = () => {
+    if (proc.exitCode === null && proc.signalCode === null) proc.stdin.end();
+    return exited;
+  };
+  // Before the daemon is killed: a thin bridge that loses its daemon raises another one into
+  // the same run/ (thin.ts), and the fixture's removal races it.
+  o.beforeCleanup.push(() => {
+    if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGKILL");
+    return exited;
+  });
+  const waiters = new Map();
+  let out = "";
+  proc.stdout.on("data", (c) => {
+    out += c;
+    for (let nl; (nl = out.indexOf("\n")) >= 0;) {
+      const line = out.slice(0, nl).trim();
+      out = out.slice(nl + 1);
+      if (line) waiters.get(JSON.parse(line).id)?.(JSON.parse(line));
+    }
+  });
+  let id = 0;
+  const call = (method, params) =>
+    new Promise((resolve, reject) => {
+      const n = ++id;
+      waiters.set(n, resolve);
+      setTimeout(() => reject(new Error(`no answer for ${method}`)), 20_000).unref();
+      proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: n, method, params }) + "\n");
+    });
+  const init = await call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "reap-probe", version: "0" },
+  });
+  assert.ok(init.result, JSON.stringify(init));
+  if (seat) {
+    const r = await call("tools/call", {
+      name: "iskron_stand",
+      arguments: { realm: "nks-dev", karta: 931, name: seat },
+    });
+    assert.ok(r.result && !r.result.isError, JSON.stringify(r));
+  }
+  return { stop };
+}

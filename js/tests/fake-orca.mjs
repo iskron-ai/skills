@@ -272,6 +272,16 @@ const otherClient = process.env.FAKE_ORCA_SHOW_INCARNATION_FILE;
 const showDown = process.env.FAKE_ORCA_SHOW_FAIL_FILE;
 if (args[0] === "terminal" && args[1] === "show" && showDown && existsSync(showDown))
   process.exit(1);
+// FAKE_ORCA_TERMINALS_GONE=<handle,…> — Orca knows no such terminal: refused as the local
+// runtime refused a dead, an invented and a malformed handle on 16-m3 under
+// `--environment local` (#11685). An ask that does not name the local Orca gets no stale word.
+if (
+  args[0] === "terminal" &&
+  (process.env.FAKE_ORCA_TERMINALS_GONE ?? "").split(",").includes(args[3])
+)
+  if (args.includes("--environment") && args[args.indexOf("--environment") + 1] === "local")
+    refuse("terminal_handle_stale", "Terminal handle is stale.");
+  else refuse("environment_unnamed", "The probe expects --environment local.");
 const answer = {
   ok: true,
   result:
