@@ -1116,13 +1116,19 @@ test("take:true rotates holder generation so evicted conversation A cannot write
   );
 
   // 4) Close A's evicted socket with 4000 (as real NKS does on take), then owner stops B.
+  // The stop frame goes to B's seat channel only, as the platform queues it: evicted A stands
+  // beside on its own seat, and a broadcast copy there would refuse the order for the daemon.
   await fake.control({ ws_close_old: { name: "taken-seat", code: 4000 } });
-  await new Promise((r) => setTimeout(r, 80));
+  await until(
+    () => [...fake.state.ws].filter((s) => fake.state.wsNames.get(s) === "taken-seat").length === 1,
+    "A's evicted socket closed",
+  );
   const orderId = "ord-take-b";
   fake.state.orders.list.set(orderId, { id: orderId, standing_id: idB, state: "issued" });
   await fake.control({
-    ws_send_many: [
-      JSON.stringify({
+    ws_send_name: {
+      name: "taken-seat",
+      text: JSON.stringify({
         type: "stop",
         order_id: orderId,
         standing_id: idB,
@@ -1132,7 +1138,7 @@ test("take:true rotates holder generation so evicted conversation A cannot write
         to_standing: "@tester:taken-seat",
         to_standing_id: idB,
       }),
-    ],
+    },
   });
   await until(
     () => fake.state.orders.acks.some((x) => x.id === orderId && x.state === "accepted"),
