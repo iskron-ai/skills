@@ -152,6 +152,40 @@ test("a child of a seated root, before it stands, cannot call a root's tool thro
   assert.equal(realms(), before, "the call reached no bridge");
 });
 
+// #6695: a child moved alone into another folder before it stands; the root's seat is held by the
+// first folder's instance. Reads find the root there (moves.ts farRoot) — so does the satellite judge.
+test("a child moved into another folder before it stands is a satellite by the root seated in the first folder", async (t) => {
+  const { fake, cwd } = await setup(t);
+  fake.state.tools = TOOLS;
+  const { skills } = deliverySet();
+  const elsewhere = mkdtempSync(join(SANDBOX, "caps-moved-"));
+  const sessions = [
+    { id: "root", location: { directory: cwd } },
+    { id: "child", parentID: "root", location: { directory: elsewhere } },
+  ];
+  const env = {
+    ISKRON_BRIDGE_PATH: REAL_BRIDGE,
+    ISKRON_BRIDGE_URL: fake.mcpUrl,
+    ISKRON_BRIDGE_TOKEN: "nks_pat_stand",
+    ISKRON_BRIDGE_DAEMON: "0",
+    ISKRON_BRIDGE_NO_UPDATE: "1",
+  };
+  const A = await plugin(env, { skills, location: { directory: cwd }, sessions });
+  const B = await plugin(env, { skills, location: { directory: elsewhere }, sessions });
+  t.after(async () => (await B.stop(), await A.stop()));
+  await until(() => A.tools().has("iskron_stand") && B.tools().has("iskron_stand"), "stand tools");
+  await A.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931", name: "moved-root" }, "root");
+  const realms = () => fake.state.calls.filter((c) => c.name === "iskron_realm").length;
+  const before = realms();
+  await assert.rejects(
+    B.call("iskron_realm", { action: "list" }, "child"),
+    /iskron_realm.*settings.*graph,case/s,
+  );
+  assert.equal(realms(), before, "the call reached no bridge");
+  await assert.rejects(load(B, "child", "establish-mcp"), /establish-mcp.*writing/s);
+  await load(B, "child", "writing");
+});
+
 test("a satellite's call of a root's tool is refused by the plugin before its bridge", async (t) => {
   const { fake, rec } = await pair(t);
   await assert.rejects(

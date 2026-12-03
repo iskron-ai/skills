@@ -46,7 +46,7 @@ import { setupSkillReads } from "./skillread.ts";
 import { createSpawnStarts } from "./spawned-for.ts";
 import { type Say, setupTools } from "./tools.ts";
 import { createTurnEnds } from "./turnend.ts";
-import { createTwins, sweepAll } from "./twins.ts";
+import { createTwins, heldInProcess, sweepAll } from "./twins.ts";
 import { createUsageFeed } from "./usage.ts";
 import { createWaits } from "./waits.ts";
 export type Context = Plugin.Context;
@@ -319,7 +319,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   const satelliteSession = satelliteSessions(
     (s) => half.satellite(s),
     rootOf,
-    (r) => !!half.held(r),
+    (r) => !!heldInProcess(r), // any instance of the process, as the reads find it (moves.ts farRoot)
   );
   half.judgeSatellites(async (s) => !half.ended(s) && (await satelliteSession(s)));
   // Files of a delivery skill outside the working copy are read without an ask (skillread.ts, #6847);
