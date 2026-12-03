@@ -1,6 +1,6 @@
 // Автор слова человека, которое несёт место, — из знака on_behalf_of, не из тела (граф
 // @nks/nks-dev, #11690, #9385; форма — #48): человек первым (person.handle), место вторым;
-// «переслал» — только при relays_word: true, иначе «за человека». Знак — в payload кадра
+// «переслано через» — только при relays_word: true, иначе «за человека». Знак — в payload кадра
 // room.said и в fields строки дела (ответ). Подпись в тексте («Дмитрий — Спутнику:»)
 // автором не становится; кадр без знака — как прежде.
 // ISKRON_BRIDGE_PATH=<мост до правки> — пробы сторожа краснеют.
@@ -15,7 +15,7 @@ process.env.ISKRON_STANDING_PART = "forwarded"; // свод не регистр�
 const { connected, runClient, sendRoom, waitFor } = await import("./standing.suite.mjs");
 
 const MY_SEAT = { id: ME_ID, standing: ME, name: "proba" };
-const FORWARDED = /слово от @alari \(человек\), переслал @aleksei:probe/;
+const FORWARDED = /слово от @alari \(человек\), переслано через @aleksei:probe/;
 const ON_BEHALF = /@alari \(человек\), за человека — @aleksei:probe/;
 
 /** Знак сервера (#48): человек с id и handle, граф; роль — когда она у человека в графе дела. */
@@ -52,7 +52,7 @@ test("a forwarded said (payload: on_behalf_of, relays_word) names the person, th
 test("on_behalf_of without relays_word: the person as author, the seat on their behalf", () => {
   const f = word(302, "Да", { on_behalf_of: sign() });
   assert.match(head(f), ON_BEHALF);
-  assert.doesNotMatch(head(f), /переслал/);
+  assert.doesNotMatch(head(f), /переслан/);
   const answer = roomFrame("answer", {
     entry_id: 303,
     line: { refers_to: 300, done: "Да" },
@@ -62,7 +62,7 @@ test("on_behalf_of without relays_word: the person as author, the seat on their 
   });
   const text = frameToText(answer, "");
   assert.match(text, ON_BEHALF, text);
-  assert.doesNotMatch(text, /переслал/, text);
+  assert.doesNotMatch(text, /переслан/, text);
 });
 
 test("the sign is read only where the server puts it: payload of the frame, fields of the line", () => {
@@ -121,7 +121,7 @@ test("a direct word (outside a case) with the sign names the person, then the se
     payload: relay(),
     provenance: { from_standing: ALEKSEI.standing, from_karta_seq: 48, via: "room" },
   };
-  assert.match(head(f), /^@alari \(человек\), переслал @aleksei:probe/);
+  assert.match(head(f), /^@alari \(человек\), переслано через @aleksei:probe/);
 });
 
 test("English: forwarded by, and on their behalf", () => {
@@ -165,5 +165,9 @@ test("the watchdog of the built bridge prints a forwarded word with the person f
 
 test("the watchdog of the built bridge keeps a forwarded body equal to the person's handle", async (t) => {
   const out = await watched(t, word(312, "@alari", relay()), "[312]");
-  assert.match(out, /\[312\] слово от @alari \(человек\), переслал @aleksei:probe\n@alari\n/, out);
+  assert.match(
+    out,
+    /\[312\] слово от @alari \(человек\), переслано через @aleksei:probe\n@alari\n/,
+    out,
+  );
 });
