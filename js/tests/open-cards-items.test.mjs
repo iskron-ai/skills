@@ -22,7 +22,10 @@ test("five cards pass the check as sent and each is named in the text", () => {
     "a second check keeps them",
   );
   const text = openCardsText(checked);
-  assert.match(text.split("\n")[0], /^карточек без ответа: 7; старшая с 2026-11-11T12:00:00Z$/);
+  assert.match(
+    text.split("\n")[0],
+    /^карточек к тебе без ответа: 7; старшая с 2026-11-11T12:00:00Z$/,
+  );
   for (const c of FIVE) {
     const line = lineOf(text, c);
     assert.ok(line, `card №${c.room.number} named: ${text}`);
@@ -32,6 +35,9 @@ test("five cards pass the check as sent and each is named in the text", () => {
   assert.match(lineOf(text, FIVE[2]), /спросил роль 903,/);
   assert.match(lineOf(text, FIVE[4]), /спросил @asker:seat-5,/);
   assert.equal(quiet(text), true, "the snapshot with its cards is context, not a wake-up");
+  assert.equal(quiet(text.replace("карточек к тебе без ответа", "карточек без ответа")), true);
+  assert.equal(quiet("unanswered cards: 2; oldest since 2026-11-10T12:00:00Z"), true);
+  assert.equal(quiet("cards to you unanswered: 2; oldest since 2026-11-10T12:00:00Z"), true);
   assert.equal(quiet(`addressed word\n${text}`), false);
 });
 
@@ -55,7 +61,7 @@ test("a malformed card is left out and said; the rest and the count stay", () =>
   assert.doesNotMatch(text + JSON.stringify(checked), /SECRET/);
   const notList = cardFrame({ type: "hello", my_open_cards: { ...snapshot(), items: "SECRET" } });
   assert.deepEqual(notList.my_open_cards, { ...snapshot([]), malformed_items: 1 });
-  assert.match(openCardsText(notList), /^карточек без ответа: 7;.*\n.*не показано: 1/);
+  assert.match(openCardsText(notList), /^карточек к тебе без ответа: 7;.*\n.*не показано: 1/);
   const six = cardFrame({ type: "hello", my_open_cards: snapshot([...FIVE, card(6)]) });
   assert.deepEqual(six.my_open_cards.items, FIVE, "the wire names five at most");
   assert.equal(six.my_open_cards.malformed_items, 1);
@@ -83,7 +89,7 @@ test("a carried snapshot names its cards once in a direct and a batched turn", (
     envelope: { addressee: ME, my_open_cards: snapshot() },
   });
   for (const text of [frameToText(cardFrame(a), ""), batchText([cardFrame(a), cardFrame(b)])]) {
-    assert.equal(text.split("карточек без ответа").length - 1, 1, text);
+    assert.equal(text.split("карточек к тебе без ответа").length - 1, 1, text);
     for (const c of FIVE) assert.equal(text.split(`№${c.room.number} [`).length - 1, 1, text);
   }
 });

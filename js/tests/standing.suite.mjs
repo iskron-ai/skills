@@ -4019,7 +4019,7 @@ for (const sub of ["watchdog", "watchdog-exit", "watchdog-codex"])
     const output = () =>
       extra.CODEX_HOME ? readFileSync(join(extra.CODEX_HOME, "door.log"), "utf8") : wd.out;
     await waitFor(() => output().includes("cards-watch-body"), "the carrier body");
-    assert.match(output(), /карточек без ответа: 2; старшая с 2026-11-10T12:00:00Z/);
+    assert.match(output(), /карточек к тебе без ответа: 2; старшая с 2026-11-10T12:00:00Z/);
   });
 
 // Карточки снимка (#11419): на проводе пять — на сокете места те же пять, в ходе каждая названа.
@@ -5965,7 +5965,7 @@ test("a human word right after a case batch goes out alone under Monitor: a paus
     `the batch went first:\n${wd.out}`,
   );
   const before = lines[first].at - lines[first - 1].at;
-  assert.equal(lines[reply + 1].s, "карточек без ответа: неизвестно");
+  assert.equal(lines[reply + 1].s, "карточек к тебе без ответа: неизвестно");
   const after = lines[reply + 2].at - lines[reply + 1].at;
   assert.ok(before >= 250, `a pause before the human word: ${before} ms\n${wd.out}`);
   assert.ok(after >= 250, `a pause after the human word: ${after} ms\n${wd.out}`);

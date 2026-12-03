@@ -32,7 +32,7 @@ const reply = (kind = "answer", body = "Feeds") => ({
 
 test("a batch without case records does not point to case history or mine", () => {
   const frame = graphPosed();
-  assert.deepEqual(caseCountLines([frame]), ["карточек без ответа: неизвестно"]);
+  assert.deepEqual(caseCountLines([frame]), ["карточек к тебе без ответа: неизвестно"]);
   assert(!staleBatch([frame], () => false).text.includes("iskron_case("));
 });
 
@@ -62,7 +62,7 @@ test("a person's answer names its author, reference and body once", () => {
     assert(!render.includes(`(${HUMAN.standing})`), render);
     const lines = render.split("\n");
     assert.equal(
-      lines.filter((line) => line !== "карточек без ответа: неизвестно").length,
+      lines.filter((line) => line !== "карточек к тебе без ответа: неизвестно").length,
       1,
       render,
     );

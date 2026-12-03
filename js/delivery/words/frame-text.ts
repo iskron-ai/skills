@@ -113,7 +113,12 @@ function clockNotice(
 export interface FrameTextWords {
   clockNotice: (kind: "card_unanswered" | "line_due", facts: ClockNoticeFacts) => string;
   cardRepeat: (n: number | null) => string;
-  openCards: (count: number | null, oldest: string | null, malformed?: boolean) => string;
+  openCards: (
+    count: number | null,
+    oldest: string | null,
+    malformed?: boolean,
+    legacy?: boolean,
+  ) => string;
   /** Строка одной карточки снимка — под строкой счёта; время — как прислал сервер. */
   openCard: (card: OpenCardFacts) => string;
   /** Сколько карточек снимка не показано: неверная форма. */
@@ -170,8 +175,8 @@ export const FRAME_TEXT: Readonly<Record<Lang, FrameTextWords>> = {
   ru: {
     clockNotice: (kind, facts) => clockNotice("ru", kind, facts),
     cardRepeat: (n) => `повтор карточки: ${n ?? "номер неизвестен"}`,
-    openCards: (count, oldest, malformed = false) =>
-      `карточек без ответа: ${count ?? "неизвестно"}${oldest ? `; старшая с ${oldest}` : ""}${malformed ? " (неверное my_open_cards)" : ""}`,
+    openCards: (count, oldest, malformed = false, legacy = false) =>
+      `карточек ${legacy ? "" : "к тебе "}без ответа: ${count ?? "неизвестно"}${oldest ? `; старшая с ${oldest}` : ""}${malformed ? " (неверное my_open_cards)" : ""}`,
     openCard: (c) => openCard("ru", c),
     cardsMalformed: (n) => `  карточек неверной формы не показано: ${n} (my_open_cards.items)`,
     myCases: () => `${tool("case")}(action="mine"), затем read каждого`,
@@ -203,8 +208,8 @@ export const FRAME_TEXT: Readonly<Record<Lang, FrameTextWords>> = {
   en: {
     clockNotice: (kind, facts) => clockNotice("en", kind, facts),
     cardRepeat: (n) => `card repeat: ${n ?? "number unknown"}`,
-    openCards: (count, oldest, malformed = false) =>
-      `unanswered cards: ${count ?? "unknown"}${oldest ? `; oldest since ${oldest}` : ""}${malformed ? " (invalid my_open_cards)" : ""}`,
+    openCards: (count, oldest, malformed = false, legacy = false) =>
+      `${legacy ? "unanswered cards" : "cards to you unanswered"}: ${count ?? "unknown"}${oldest ? `; oldest since ${oldest}` : ""}${malformed ? " (invalid my_open_cards)" : ""}`,
     openCard: (c) => openCard("en", c),
     cardsMalformed: (n) => `  malformed cards not shown: ${n} (my_open_cards.items)`,
     myCases: () => `${tool("case")}(action="mine"), then read each`,
