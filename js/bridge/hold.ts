@@ -433,7 +433,7 @@ function openHolder(url: string, key: string): void {
         void Promise.resolve(stampOrigin(frame)).then((full) => {
           if (full?.type === "life_check") return E.life?.(full); // the bridge answers, no turn (lifeanswer.ts)
           if (full?.type === "standing_ended") return E.stop?.(key, 0, "", full); // one seat taken off (stophold.ts)
-          if (E.order?.(url, full)) return; // a stop frame is the bridge's, never the agent's (stoporder.ts)
+          if (E.order?.(url, full, () => onFrame(raw, frame))) return; // a stop frame is the bridge's; after a hello the rest waits for the orders read (stoporder.ts)
           const primary = held();
           if (!primary) return H.door ? deliverTo(H.door, raw, frame, full) : undefined; // socket without a standing (env)
           if (full?.type === "hello") learnFromHello(full, primary); // hello names the channel's places: their ids and canonical graphs (#5838)

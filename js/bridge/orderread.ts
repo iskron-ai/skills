@@ -46,24 +46,29 @@ async function ordersPage(
  * The account's open stop orders, page by page by next_since while a page brings items; each
  * page goes to `take` as it comes. The read starts at the home's cursor; once what `take`
  * started has ended, the cursor moves over the leading orders settled on this disk
- * (orderjournal.ts readSince) — another session's order holds it where it is.
+ * (orderjournal.ts readSince) — another session's order holds it where it is. `paged(ok)` — the
+ * pages are through, every order taken; ok false — a page the api did not answer.
  */
 export async function readOpenOrders(
   base: string,
   take: (orders: Order[]) => Promise<void>[],
+  paged: (ok: boolean) => void = () => {},
 ): Promise<void> {
   const start = readSince(base);
   const read: Order[] = [];
   const running: Promise<void>[] = [];
   let since = start;
+  let ok = true;
   for (let n = 0; n < MAX_PAGES; n++) {
     const page = await ordersPage(base, since);
+    if (!page) ok = false;
     if (!page?.orders.length) break;
     read.push(...page.orders);
     running.push(...take(page.orders));
     if (page.next <= since) break;
     since = page.next;
   }
+  paged(ok);
   await Promise.allSettled(running);
   let floor = start;
   for (const o of read) {

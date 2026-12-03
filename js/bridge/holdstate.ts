@@ -121,8 +121,11 @@ export const E: {
   next: ((key: string, url: string, code: number) => void) | null;
   /** close 4001 not the session's own; or a standing_ended frame (`ended`) naming a seat of the channel */
   stop: ((key: string, code: number, reason: string, ended?: Frame) => void) | null;
-  /** every frame of the socket passes the stop orders (stoporder.ts): true — a stop frame, taken, not the agent's */
-  order: ((url: string, frame: Frame | null) => boolean) | null;
+  /**
+   * every frame of the socket passes the stop orders (stoporder.ts): true — a stop frame, taken,
+   * not the agent's, or a frame waiting for the orders read after a hello, given by `again` after it
+   */
+  order: ((url: string, frame: Frame | null, again: () => void) => boolean) | null;
   /** The seat's pulse (pulse.ts): a frame or hello came, or `holder` is about to be let go ("last"). */
   pulse: ((why: "hello" | "frame" | "last", holder?: Holder) => void) | null;
   /** The server's life_check control frame (lifeanswer.ts): answered by the bridge, never a turn. */

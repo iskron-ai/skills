@@ -16,6 +16,7 @@ import { type Frame, whenOrdered } from "./holdstate.ts";
 import { boundStop } from "./order-client.ts";
 import { answerOutcome, type Order, repeatLater, sendAck, windowEnd } from "./orderack.ts";
 import { fly } from "./orderflight.ts";
+import { readOnHello, waitForOrders } from "./ordergate.ts";
 import { awaitHalt, confirmsHalts, SILENT } from "./orderhalt.ts";
 import { isTerminal, type OrderEntry, readOrder, writeOrder } from "./orderjournal.ts";
 import { readOpenOrders } from "./orderread.ts";
@@ -146,16 +147,18 @@ async function carry(o: Order, base: string, f: { end: OrderEntry | null }): Pro
 
 /**
  * One handler for both ways in: the stop frame (taken: true), and the socket's hello — the open
- * orders read; its answer comes after hello.standings named the seats' ids (hold.ts).
+ * orders read; its answer comes after hello.standings named the seats' ids (hold.ts). Any other
+ * frame waits for that read (ordergate.ts): taken now, given by `again` after it.
  */
-function onOrder(url: string, frame: Frame | null): boolean {
+function onOrder(url: string, frame: Frame | null, again: () => void): boolean {
   const base = apiBase(url);
   if (frame?.type === "hello") {
     repeatLater(true); // a new socket — a new chance for outcomes the api has not taken
-    void readOpenOrders(base, (orders) => orders.map((o) => execute(o, base, false)));
+    const take = (orders: Order[]) => orders.map((o) => execute(o, base, false));
+    readOnHello((paged) => void readOpenOrders(base, take, paged));
     return false;
   }
-  if (frame?.type !== "stop") return false;
+  if (frame?.type !== "stop") return waitForOrders(again);
   const o = orderOf(frame);
   if (!o) log(`stop frame without order_id or standing_id — ignored, not given to the agent`);
   else void execute(o, base, true);

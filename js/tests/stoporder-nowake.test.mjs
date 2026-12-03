@@ -1,11 +1,13 @@
 // No frame after the stop is heard (graph @nks/nks-dev, nodes #7519, #8223; r43 #6866 point 1 —
 // fail-closed no-wake): the stop frame of an order the bridge takes for its own cuts its seat's
-// delivery at once, not after the api answered accepted.
+// delivery at once, not after the api answered accepted; after a hello the socket's frames wait
+// for the open orders read (bounded), so an order the socket missed stops its seat first.
 //
 // ISKRON_BRIDGE_PATH aims the probe at any copy of the bridge.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { OPENCODE_CLIENT } from "../shared/clients.ts";
 import { until } from "./ownseat-kit.mjs";
 import { pause, standing } from "./stoporder-kit.mjs";
 
@@ -24,4 +26,54 @@ test("a stop frame with a slow api: a person's word after it never reaches the c
   await until(() => kindAt(b, "stopped") >= 0, "the stop word", 8000);
   await pause(300);
   assert.deepEqual(given(b, "after-stop"), [], "the word was given after the stop was heard");
+});
+
+/** The open orders read answers `ms` late from now on, as the fake would (fake-orders.mjs). */
+function slowReads(fake, ms) {
+  fake.state.requestHook = (req, res, u) => {
+    if (u.pathname !== "/api/me/orders" || req.method !== "GET") return false;
+    fake.state.orders.reads++;
+    const since = Number(u.searchParams.get("since") || 0);
+    const answer = setTimeout(() => {
+      const items = [...fake.state.orders.list.values()].filter(
+        (o) => o.seq > since && ["issued", "accepted"].includes(o.state),
+      );
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ items, next_since: items.at(-1)?.seq ?? since }));
+    }, ms);
+    answer.unref();
+    return true;
+  };
+}
+
+for (const [who, clientInfo] of [
+  ["an OpenCode-style client", { name: OPENCODE_CLIENT, version: "0" }],
+  ["a watchdog-style client", undefined],
+])
+  test(`an order the socket missed, a slow read after the reconnect: no word before the stop — ${who}`, async (t) => {
+    const { fake, b, id } = await standing(t, "proba", undefined, clientInfo);
+    await fake.control({ stop_order: { id: "ord-missed", standing_id: id, frame: false } });
+    slowReads(fake, 1500);
+    const reads = fake.state.orders.reads;
+    await fake.control({ ws_close: 1012 });
+    await until(() => fake.state.orders.reads > reads, "the read on the new hello", 10_000);
+    await fake.control({ ws_send: word("after-reconnect") });
+    await until(() => kindAt(b, "stopped") >= 0, "the stop executed by the read", 10_000);
+    await pause(300);
+    assert.deepEqual(given(b, "after-reconnect"), [], "the word went in before the stop");
+  });
+
+test("frames after a hello wait for the orders read no longer than its timeout, and then go in order", async (t) => {
+  const { fake, b } = await standing(t);
+  slowReads(fake, 60_000); // never answered within the probe
+  const reads = fake.state.orders.reads;
+  await fake.control({ ws_close: 1012 });
+  await until(() => fake.state.orders.reads > reads, "the read on the new hello", 10_000);
+  await fake.control({ ws_send_many: [word("w1"), word("w2")] });
+  await pause(1000);
+  assert.deepEqual(given(b, "w1"), [], "held while the read is open");
+  await until(() => given(b, "w2").length > 0, "given after the bound", 10_000);
+  const at = (id) =>
+    b.notifications.findIndex((n) => JSON.stringify(n.params?.data ?? {}).includes(id));
+  assert.ok(at("w1") >= 0 && at("w1") < at("w2"), "in their order");
 });
