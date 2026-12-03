@@ -5,7 +5,7 @@ import { CASE_LINE, ROOM, ROOM_AUTO, ROOM_REL, VERDICT } from "../delivery/index
 import { addressedMine, ASK_KINDS, askedMine, askText, askValues } from "./asks.ts";
 import { classifyOrigin, type Frame } from "./channel.ts";
 import { words } from "./lang.ts";
-import { forwardedBy, onBehalfOf } from "./on-behalf.ts";
+import { forwardedBy, forwardedPerson } from "./on-behalf.ts";
 import {
   addresseeOf,
   after,
@@ -182,10 +182,10 @@ export function roomKind(frame: Frame | null | undefined): RoomKind | null {
       ? f.in_reply_to_from
       : line.author,
   );
-  // A forwarded human word (#11690): its person from the field first, the record's author second.
-  const person = onBehalfOf(f) || onBehalfOf(f.word);
-  const byWhom = person
-    ? forwardedBy(person, authorName)
+  // A record for a person (#11690, #9385): the person from on_behalf_of first, the seat second.
+  const sign = forwardedPerson(f);
+  const byWhom = sign
+    ? forwardedBy(sign, authorName)
     : (frame.origin ?? classifyOrigin(frame)) === "human"
       ? `${authorName} (${words(ROOM).whoHuman("")})`
       : authorName;
