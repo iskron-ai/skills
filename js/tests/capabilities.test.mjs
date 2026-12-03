@@ -72,6 +72,40 @@ test("a satellite under graph,case resolves a short graph name to @owner/slug", 
   assert.doesNotMatch(sat.stderr, /graph list unread/, sat.stderr);
 });
 
+// The human's rules in a satellite's stand answer (#9817, #12111): the handle from its own seat
+// address, the graph list by the api, the rules by the graph tools — no settings tool on its bridge;
+// a seat without a handle (#11011) reads none and says so in the log.
+async function satelliteRules(t, handle) {
+  const { fake, up } = await setup(t);
+  fake.state.tools = TOOLS;
+  await fake.control({
+    mind: { rules: [{ name: "Итог одной строкой", seq: 31, text: "Фрагмент правила" }] },
+    ...(handle ? {} : { seatHandle: "" }),
+  });
+  const root = await up();
+  const r = await stand(root, { realm: "@nks/nks-dev", karta: 931, name: "rules-root" });
+  assert.ok(!r.result?.isError, textOf(r));
+  const sat = await up(undefined, undefined, ["--satellite"]);
+  const of = handle ? "@tester:rules-root" : "rules-root";
+  const s = await stand(sat, { realm: "@nks/nks-dev", karta: 931, satellite_of: of });
+  assert.ok(!s.result?.isError, `${textOf(s)}\n${sat.stderr}`);
+  return { fake, sat, text: textOf(s) };
+}
+
+test("a satellite's stand answer carries the human's rules, read without a settings tool", async (t) => {
+  const { fake, sat, text } = await satelliteRules(t, true);
+  assert.match(text, /Итог одной строкой \(#31\)/, `${text}\n${sat.stderr}`);
+  assert.deepEqual(fake.state.capsUnknown ?? [], [], "no settings tool on the satellite's bridge");
+});
+
+test("a satellite whose seat has no handle reads no rules and says so once", async (t) => {
+  const { fake, sat, text } = await satelliteRules(t, false);
+  assert.doesNotMatch(text, /Итог одной строкой/);
+  const lines = sat.stderr.split("\n").filter((l) => /has no handle/.test(l));
+  assert.equal(lines.length, 1, sat.stderr);
+  assert.deepEqual(fake.state.capsUnknown ?? [], [], "no settings tool on the satellite's bridge");
+});
+
 // The api found by a hold record is only its own server's: a fresher record written under another
 // MCP server is passed over, and the bearer never reaches that server's api (#12113).
 test("a fresher hold record of another server gives no api: the bearer stays with its server", async (t) => {
