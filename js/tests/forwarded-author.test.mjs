@@ -2,7 +2,7 @@
 // не из тела (граф @nks/nks-dev, #11690, #9385; образцы #48 — ./forward-samples.mjs).
 // Пересылка (said с relays_word: true) ставит человека первым, место — вторым; прочая
 // запись со знаком (ответ Спутника за человека) — автор место, «за человека». Хэндл null —
-// знак остаётся: имя роли человека, иначе «человек без хэндла». Подпись в тексте автором не
+// знак остаётся: имя роли человека, иначе «человека без хэндла». Подпись в тексте автором не
 // становится; кадр без знака — как прежде.
 // ISKRON_BRIDGE_PATH=<мост до правки> — пробы сторожа краснеют.
 import assert from "node:assert/strict";
@@ -64,8 +64,13 @@ test("handle null keeps the sign: the role name, else a person without a handle 
     delete s.seq;
     delete s.name;
   });
-  assert.match(head(bare), /слово от человек без хэндла, переслано через @alari:companion$/);
+  assert.match(head(bare), /слово от человека без хэндла, переслано через @alari:companion$/);
   for (const f of [withRole, bare]) assert.doesNotMatch(head(f), /слово от @alari:companion/);
+  const bareOwn = sample((f) => {
+    f.line.fields.on_behalf_of = { person: { id: "<uuid учётки человека>", handle: null } };
+    delete f.line.fields.relays_word;
+  });
+  assert.match(head(bareOwn), /слово от @alari:companion за человека без хэндла$/);
 });
 
 test("without relays_word the companion stays the author, on the person's behalf", () => {

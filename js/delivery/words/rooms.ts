@@ -56,7 +56,10 @@ export interface RoomWords {
    * место; who — хэндл или имя роли человека, пустое — у человека нет хэндла.
    */
   onBehalf: (seat: string, who: string) => string;
-  /** Человек пересылки без хэндла и без роли в графе дела (#11690). */
+  /**
+   * Человек пересылки без хэндла и без роли в графе дела (#11690) — в родительном падеже:
+   * голова пересылки стоит после «от» («слово от …», «текст слова [N] от …»).
+   */
   noHandle: () => string;
   whoRole: (karta: string) => string;
   whoSibling: (karta: string) => string;
@@ -119,7 +122,7 @@ export const ROOM: Readonly<Record<Lang, RoomWords>> = {
     whoHuman: (user) => `человек${user}`,
     forwardedBy: (by) => `, переслано через ${by}`,
     onBehalf: (seat, who) => `${seat} за человека ${who || "без хэндла"}`,
-    noHandle: () => "человек без хэндла",
+    noHandle: () => "человека без хэндла",
     whoRole: (karta) => `роль #${karta}`,
     whoSibling: (karta) => `брат по роли #${karta}`,
     whoPlatform: () => "платформа — побудка",
