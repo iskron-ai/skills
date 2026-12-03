@@ -272,6 +272,13 @@ const otherClient = process.env.FAKE_ORCA_SHOW_INCARNATION_FILE;
 const showDown = process.env.FAKE_ORCA_SHOW_FAIL_FILE;
 if (args[0] === "terminal" && args[1] === "show" && showDown && existsSync(showDown))
   process.exit(1);
+// FAKE_ORCA_TERMINALS_GONE=<handle,…> — Orca knows no such terminal: a not-found refusal. The
+// code is the probe's assumption by the selector_not_found Orca gives for an unknown worktree.
+if (
+  args[0] === "terminal" &&
+  (process.env.FAKE_ORCA_TERMINALS_GONE ?? "").split(",").includes(args[3])
+)
+  refuse("terminal_not_found", "terminal_not_found");
 const answer = {
   ok: true,
   result:

@@ -1,0 +1,52 @@
+// A live row of an Orca launch whose terminal Orca no longer knows (graph @nks/nks-dev, #11685,
+// #7513): the client went with the terminal and its seat is over on the server or stands nowhere
+// on this daemon — the tact ends the row, said, and it no longer holds its launcher's limit. Only
+// Orca's own not-found refusal of `terminal show` (the read the close path already makes) proves
+// the absence; an Orca that does not answer proves nothing and the row stays. No client exit is
+// claimed: the tree keeps its own proofs. An exec run's session lives on the shared server, not
+// in the terminal — it ends here only on the server's word that its seat is over (#9256).
+import { ORCHESTRA } from "../delivery/index.ts";
+import { words } from "../shared/lang.ts";
+import { run } from "./orchestra-orca.ts";
+import { answerCode } from "./orchestra-orca-answer.ts";
+import { type Held, noHeld } from "./orchestra-reap-held.ts";
+import type { Run, RunState } from "./orchestra-runs.ts";
+
+export const TERMINAL_ABSENT = "terminal_absent";
+/** The live states a launch that once had a terminal may be stuck in; a launched row within its
+ * window is expireLaunches', a preparing one has no terminal yet. */
+const STUCK: readonly RunState[] = ["ambiguity", "raised", "stopping"];
+
+/** Whether Orca said it has no such terminal. */
+export type Absent = (handle: string) => Promise<boolean>;
+
+/** Orca's refusal of the handle by a not-found code; any other answer or none is no proof. */
+export const orcaTerminalAbsent: Absent = async (handle) => {
+  const r = await run(["terminal", "show", "--terminal", handle, "--json"], 5_000);
+  return typeof r.code === "number" && r.code !== 0 && /_not_found$/.test(answerCode(r.out) ?? "");
+};
+
+export async function endAbsent(
+  runs: Record<string, Run>,
+  gone?: { gone: boolean },
+  absent: Absent = orcaTerminalAbsent,
+  held: Held = noHeld,
+): Promise<string[]> {
+  const said: string[] = [];
+  for (const r of Object.values(runs)) {
+    if (!STUCK.includes(r.state) || r.dsh || !r.terminal) continue;
+    if (r.exec && !r.seat_ended) continue;
+    if (gone?.gone) break;
+    // The daemon's own word first: a seat standing in the terminal, or not known, asks no Orca.
+    const seat = r.seat_ended ? "seat_ended" : await held(r.terminal);
+    if (seat !== "seat_ended" && seat !== null) continue;
+    if (!(await absent(r.terminal))) continue;
+    r.state = "ended";
+    r.why = TERMINAL_ABSENT;
+    r.closed ??= TERMINAL_ABSENT;
+    r.reaped ??= TERMINAL_ABSENT;
+    const why = `${TERMINAL_ABSENT} (${seat ?? "seat_not_held"}), ended`;
+    said.push(words(ORCHESTRA).leadRow(r.realm, r.room, r.invite, why));
+  }
+  return said;
+}

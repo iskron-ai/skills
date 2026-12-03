@@ -14,6 +14,7 @@ import { readLaunchers } from "./orchestra-launchers.ts";
 import { closeEnded, expireLaunches, foldTape, quench, settleStops } from "./orchestra-quench.ts";
 import { raiseRows } from "./orchestra-raise.ts";
 import { reapOwn } from "./orchestra-reap.ts";
+import { endAbsent } from "./orchestra-reap-absent.ts";
 import { type Held, noHeld } from "./orchestra-reap-held.ts";
 import { roleRefusal } from "./orchestra-role.ts";
 import { readRuns, syncClosed, writeRuns } from "./orchestra-runs.ts";
@@ -76,6 +77,7 @@ export function leadAct(
       );
       syncClosed(runs, readRuns(authDir));
       said.push(...(await reapOwn(authDir, runs, gone, undefined, undefined, undefined, held)));
+      said.push(...(await endAbsent(runs, gone, undefined, held)));
       said.push(...(await closeEnded(runs, gone, undefined, held)));
       if (gone?.gone) return said;
       writeRuns(authDir, runs);
