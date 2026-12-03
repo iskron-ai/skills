@@ -47,7 +47,7 @@ test("the sample frame: the person from line.fields.on_behalf_of first, the comp
   assert.match(batchLine(f), FORWARDED);
 });
 
-test("the sample history line carries the same sign in its fields", () => {
+test("a frame carrying the sample history-shaped line (with done) renders the same head", () => {
   assert.equal(head(sample((f) => (f.line = structuredClone(SAMPLE_LINE)))), HEAD);
 });
 
