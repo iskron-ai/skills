@@ -63,6 +63,8 @@ export const ASKS_PER_TACT = 4;
 /** Rows one tact looks at here: each costs the daemon up to two reads of its seat holders'
  * environments (`ps` on macOS, up to 5 s a holder); the rest wait for the next tact. */
 export const ROWS_PER_TACT = 8;
+/** Time since the step began after which no new row is started here. */
+export const TACT_MS = 10_000;
 /** The turn each row was last asked about in this daemon — the least recently asked go first,
  * so live rows asked every tact never starve the rows behind them. */
 const asked = new Map<string, number>();
@@ -75,7 +77,11 @@ export async function markAbsent(
   held: Held = noHeld,
   env: NodeJS.ProcessEnv = process.env,
   now = Date.now(),
+  begun = now,
+  clock: () => number = Date.now,
 ): Promise<string[]> {
+  /** Past the tact's time no new held read or Orca ask starts; the rest wait in rotation. */
+  const late = (): boolean => clock() - begun >= TACT_MS;
   const said: string[] = [];
   const row = (r: Run, why: string) =>
     said.push(words(ORCHESTRA).leadRow(r.realm, r.room, r.invite, why));
@@ -100,7 +106,7 @@ export async function markAbsent(
   for (const [key, r] of due) {
     const terminal = r.terminal;
     if (!terminal) continue;
-    if (gone?.gone || rows >= ROWS_PER_TACT) break;
+    if (gone?.gone || rows >= ROWS_PER_TACT || late()) break;
     rows++;
     // The daemon's own word first: a seat standing in the terminal, or not known, asks no Orca —
     // whatever the server said of the call's seat — and a marked row is counted again.
@@ -109,9 +115,10 @@ export async function markAbsent(
       unmark(r, "seat_held");
       continue;
     }
-    // No ask left this tact: the row keeps its place at the front for the next. A row this tact
-    // does not reach (asks, rows, a caller gone) keeps its mark: it was confirmed gone by an
-    // earlier tact and is asked again in rotation.
+    // No ask or time left this tact: the row keeps its place at the front for the next. A row
+    // this tact does not reach (asks, rows, time, a caller gone) keeps its mark: it was confirmed
+    // gone by an earlier tact and is asked again in rotation.
+    if (late()) break;
     if (asks >= ASKS_PER_TACT) continue;
     asks++;
     asked.set(key, ++turn);

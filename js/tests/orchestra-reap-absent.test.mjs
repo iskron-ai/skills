@@ -325,6 +325,38 @@ test(`absent: at most ${ASKS_PER_TACT} Orca asks a tact, the least recently aske
   assert.ok(Object.values(runs).every((r) => !r.terminal_absent));
 });
 
+test("absent: no row starts 10 s past the step's start; the rest come first next tact", async () => {
+  const runs = Object.fromEntries(
+    [0, 1, 2, 3, 4].map((i) => [
+      `slow|${i}`,
+      row({ ...ended, invite: 110 + i, terminal: `s${i}` }),
+    ]),
+  );
+  // A clock of its own: each seat holder's read takes 4 s of it.
+  let at = 0;
+  const tact = async () => {
+    const begun = at,
+      asks = [];
+    await markAbsent(
+      runs,
+      undefined,
+      async (h) => (asks.push(h), "shown"),
+      async () => ((at += 4_000), null),
+      {},
+      begun,
+      begun,
+      () => at,
+    );
+    return { asks, took: at - begun };
+  };
+  const one = await tact();
+  assert.deepEqual(one.asks, ["s0", "s1"]);
+  assert.ok(one.took <= 12_000, `the step's check took ${one.took} ms`);
+  const two = await tact();
+  assert.deepEqual(two.asks, ["s2", "s3"], "the unreached rows come first");
+  assert.ok(two.took <= 12_000);
+});
+
 test(`absent: at most ${ROWS_PER_TACT} rows' seats read a tact, the least recently read first`, async () => {
   const runs = Object.fromEntries(
     [...Array(10).keys()].map((i) => [
