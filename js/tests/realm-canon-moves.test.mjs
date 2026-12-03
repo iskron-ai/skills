@@ -55,6 +55,7 @@ test("a refused graph list keeps no negative: the next return asks again, the re
   const { fake, dir, up } = await earlierRecord(t);
   await fake.control({ bareOwnOnly: true });
   fake.state.realmResult = REFUSED;
+  fake.state.apiRealmsDown = true; // both sources of the graph list refuse (bridge/realmapi.ts)
   const next = await up();
   await touch(next, fake);
   const asked = fake.state.counts.realm_list ?? 0;
@@ -67,6 +68,7 @@ test("a refused graph list keeps no negative: the next return asks again, the re
   await until(() => /graph list did not answer/.test(next.stderr), `the journal:\n${next.stderr}`);
   assert.doesNotMatch(next.stderr, /is not in the graph list/, "a silent list is not «not in it»");
   fake.state.realmResult = null; // the list answers now
+  fake.state.apiRealmsDown = false;
   const before = registers(fake).length;
   const back = await next.call("iskron/resume", { key: OLD_KEY });
   assert.equal(back.result?.resumed, true, `${JSON.stringify(back)}\n${next.stderr}`);

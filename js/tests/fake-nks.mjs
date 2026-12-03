@@ -659,6 +659,11 @@ export async function startFakeNks(opts = {}) {
     // rN разрешается по short_id в @owner/slug до дверей invites/raised; форма зеркалит
     // живую (app.iskron.ru/api/realms, 2026-10-21).
     if (p === "/api/realms" && req.method === "GET") {
+      // The bridge's graph list (bridge/realmapi.ts, #12113) — no orchestra session header:
+      // counted, slowed and filtered as the realm tool's list is.
+      const own = !req.headers["x-nks-session-id"];
+      if (own) st.counts.realm_list = (st.counts.realm_list ?? 0) + 1;
+      if (own && st.realmDelayMs) await new Promise((r) => setTimeout(r, st.realmDelayMs));
       if (st.apiRealmsDown) return json(res, 503, { error: "unavailable" });
       const bearer = (req.headers.authorization || "").replace(/^Bearer /, "");
       const byPat = !!st.pat && bearer === st.pat;
@@ -666,7 +671,10 @@ export async function startFakeNks(opts = {}) {
         return json(res, 401, { error: "unauthorized" });
       st.counts.orchestra_reads++;
       const limit = Math.min(Number(u.searchParams.get("limit")) || 200, 200);
-      const items = st.realms.slice(0, limit).map((r) => {
+      const listed = st.mind?.missing
+        ? st.realms.filter((r) => r.canon !== "@tester/mind")
+        : st.realms;
+      const items = listed.slice(0, limit).map((r) => {
         const [owner, slug] = r.canon.replace(/^@/, "").split("/");
         return {
           id: `realm-${r.short}`,

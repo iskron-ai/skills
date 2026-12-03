@@ -48,7 +48,7 @@ import { localHalted } from "./orderhalt.ts";
 import { ownerRefusal } from "./owner.ts";
 import { noteLocaleEcho, withPlaceFields } from "./placefields.ts";
 import { isPulseCall, runPulse } from "./pulse.ts";
-import { localRealm } from "./realmask.ts";
+import { localRealm, localRealmList } from "./realmask.ts";
 import { isRead } from "./repeat.ts";
 import { noteReply } from "./replynotes.ts";
 import { isCheckCall, isResumeCall } from "./resume.ts";
@@ -142,7 +142,16 @@ export async function deliver(msg: JsonRpcMessage): Promise<void> {
     if (msg.method === "tools/call") void refreshSkills();
   }
 }
-const LOCAL = [localStatus, localLeave, localSuspend, localAway, localEnd, localHalted, localRealm];
+const LOCAL = [
+  localStatus,
+  localLeave,
+  localSuspend,
+  localAway,
+  localEnd,
+  localHalted,
+  localRealm,
+  localRealmList,
+];
 async function deliverOne(msg: JsonRpcMessage): Promise<void> {
   if (refuseLaunch(msg)) return;
   const local = LOCAL.reduce((got, f) => got ?? f(msg), contextCall(msg));

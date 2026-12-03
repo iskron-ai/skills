@@ -5536,7 +5536,8 @@ test("satellite: a refused clearing of the seat's model leaves the stand standin
 test("satellite: the model-clearing PATCH of a seat held as r5 names its graph by number, not as r5", async (t) => {
   const fake = await withCaller(t);
   fake.state.realmResult = { isError: true, content: [{ type: "text", text: "list refused" }] };
-  await fake.control({ ws_mute: true, resolverRefs: true }); // no hello: nothing resolves r5
+  // no hello, no graph list from either source (bridge/realmapi.ts): nothing resolves r5
+  await fake.control({ ws_mute: true, resolverRefs: true, apiRealmsDown: true });
   const sat = await satelliteBridge(t, fake);
   const args = { ...SAT_ARGS, realm: "r5" };
   assert.ok(!(await standAs(sat, { ...args, model: "model-a" })).result?.isError, sat.stderr);

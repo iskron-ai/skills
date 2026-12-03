@@ -1,9 +1,15 @@
 // Группы тулов сессии (граф @nks/nks-dev, #12111, #12113): мост места-спутника открывает
-// сессию с X-Capabilities: graph,case; корень — без заголовка; отказ заголовку — повтор без него.
+// сессию с X-Capabilities: graph,case; корень — без заголовка; отказ набору — громко, без повтора.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { test } from "node:test";
 
-import { setup } from "./ownseat-kit.mjs";
+import { FILE, NODE, PAT, setup, stand, textOf } from "./ownseat-kit.mjs";
 
 const TOOLS = [
   "iskron_orient",
@@ -42,12 +48,63 @@ test("a root session sends no capabilities: all groups listed", async (t) => {
   for (const s of SETTINGS) assert.ok(names.includes(s), `${s} missing: ${names.join(",")}`);
 });
 
+// The graph list comes from the api beside the channel (#12113): a satellite under graph,case,
+// whose MCP session has no realm tool, still stands in @owner/slug for a short name.
+test("a satellite under graph,case resolves a short graph name to @owner/slug", async (t) => {
+  const { fake, up } = await setup(t);
+  fake.state.tools = TOOLS;
+  const root = await up();
+  const r = await stand(root, { realm: "@nks/nks-dev", karta: 931, name: "caps-root" });
+  assert.ok(!r.result?.isError, textOf(r));
+  const sat = await up(undefined, undefined, ["--satellite"]);
+  const before = fake.state.calls.length;
+  const s = await stand(sat, { realm: "nks-dev", karta: 931, satellite_of: "@tester:caps-root" });
+  assert.ok(!s.result?.isError, `${textOf(s)}\n${sat.stderr}`);
+  assert.ok(fake.state.capsHeaders.includes("graph,case"));
+  const seat = fake.state.calls
+    .slice(before)
+    .filter((c) => c.name === "iskron_channel" && /\.sub-/.test(String(c.arguments?.name ?? "")));
+  assert.ok(seat.length, JSON.stringify(fake.state.calls.slice(before)));
+  for (const c of seat) assert.equal(c.arguments.realm, "@nks/nks-dev", JSON.stringify(c));
+  assert.doesNotMatch(sat.stderr, /graph list unread/, sat.stderr);
+});
+
+/** A bridge whose initialize answer the probe reads itself, refused or not. */
+async function opened(t, fake, extra) {
+  const dir = mkdtempSync(join(tmpdir(), "caps-"));
+  const env = { ...process.env, ISKRON_BRIDGE_TOKEN: PAT, ISKRON_BRIDGE_NO_UPDATE: "1" };
+  env.ISKRON_BRIDGE_DAEMON = "0";
+  const args = [FILE, fake.mcpUrl, "--no-browser", "--auth-dir", dir, ...extra];
+  const proc = spawn(NODE, args, { env, stdio: ["pipe", "pipe", "pipe"] });
+  let stderr = "";
+  proc.stderr.on("data", (c) => (stderr += c));
+  t.after(() => (proc.kill(), rmSync(dir, { recursive: true, force: true })));
+  const init = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "p" } };
+  proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: init }));
+  proc.stdin.write("\n");
+  const [line] = await once(createInterface({ input: proc.stdout }), "line");
+  return { answer: JSON.parse(line), stderr: () => stderr };
+}
+
+// The server refuses only a set without graph or with an unknown group, an older one ignores the
+// header (#163): a retry without it would hand a satellite all groups — so none, the refusal is loud.
 for (const refuse of ["rpc", "http"]) {
-  test(`capabilities refused (${refuse}): the satellite reopens without the header`, async (t) => {
-    const { fake, b, names, r } = await listed(t, ["--satellite"], refuse);
-    assert.deepEqual(fake.state.capsHeaders, ["graph,case", null]);
-    assert.ok(names.includes("iskron_orient"), JSON.stringify(r));
-    const lines = b.stderr.split("\n").filter((l) => /capabilities graph,case refused/.test(l));
-    assert.equal(lines.length, 1, b.stderr);
+  test(`capabilities refused (${refuse}): the satellite hears it named, no initialize without the header`, async (t) => {
+    const { fake } = await setup(t);
+    await fake.control({ capsRefuse: refuse });
+    const { answer, stderr } = await opened(t, fake, ["--satellite"]);
+    assert.ok(answer.error, JSON.stringify(answer));
+    assert.match(answer.error.message, /refused the satellite's capability set graph,case/);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual(fake.state.capsHeaders, ["graph,case"], "never sent without the header");
+    assert.match(stderr(), /refused the satellite's capability set graph,case/);
   });
 }
+
+test("a root session under a refusing server opens as before: no header, all groups", async (t) => {
+  const { fake } = await setup(t);
+  await fake.control({ capsRefuse: "http" });
+  const { answer } = await opened(t, fake, []);
+  assert.ok(answer.result, JSON.stringify(answer));
+  assert.deepEqual(fake.state.capsHeaders, [null]);
+});

@@ -172,12 +172,10 @@ export const seatLeftJudgedBy = (judge: () => boolean): void => {
 };
 
 // One POST to the server for one JSON-RPC message. A satellite's initialize names its tool
-// groups (capabilities.ts, #12111); a server refusing them gets the initialize once more
-// without the header — the agent keeps the graph over a capability mismatch.
+// groups (capabilities.ts, #12111); a refusal of them goes back named — never a retry
+// without the header, which would hand a satellite all groups.
 export const post = (msg: JsonRpcMessage, heard: (m: JsonRpcMessage) => void): Promise<void> =>
-  withCapabilities(msg, heard, postOnce, () => {
-    if (state.sessionId) void letGo("capabilities refused");
-  });
+  withCapabilities(msg, heard, postOnce);
 
 // One POST for one message. Forwards every message the
 // server answers with (JSON body or a per-request SSE stream) via onMessage —
