@@ -3,12 +3,15 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 
+import { method } from "../delivery/index.ts";
+import { holdFilePathOf } from "../shared/standings.ts";
+import { startFakeNks } from "./fake-nks.mjs";
 import { FILE, NODE, PAT, setup, stand, textOf } from "./ownseat-kit.mjs";
 
 const TOOLS = [
@@ -67,6 +70,34 @@ test("a satellite under graph,case resolves a short graph name to @owner/slug", 
   assert.ok(seat.length, JSON.stringify(fake.state.calls.slice(before)));
   for (const c of seat) assert.equal(c.arguments.realm, "@nks/nks-dev", JSON.stringify(c));
   assert.doesNotMatch(sat.stderr, /graph list unread/, sat.stderr);
+});
+
+// The api found by a hold record is only its own server's: a fresher record written under another
+// MCP server is passed over, and the bearer never reaches that server's api (#12113).
+test("a fresher hold record of another server gives no api: the bearer stays with its server", async (t) => {
+  const { fake, dir, up } = await setup(t);
+  const other = await startFakeNks({ pat: PAT });
+  t.after(() => other.stop());
+  const origin = new URL(other.mcpUrl).origin;
+  mkdirSync(join(dir, "standings"), { recursive: true });
+  writeFileSync(
+    holdFilePathOf(dir, "elsewhere--931--_nks_nks-dev"),
+    JSON.stringify({
+      realm: "@nks/nks-dev",
+      karta: "931",
+      name: "elsewhere",
+      url: `${origin.replace(/^http/, "ws")}/api/channel/ws/tok`,
+      statusUrl: null,
+      left: true,
+      server: other.mcpUrl,
+      at: Date.now() + 60_000,
+    }) + "\n",
+  );
+  const b = await up();
+  const r = await b.call(method("realm"), { realm: "nks-dev" });
+  assert.equal(r.result?.realm, "@nks/nks-dev", `${JSON.stringify(r)}\n${b.stderr}`);
+  assert.equal(other.state.counts.realm_list ?? 0, 0, "no list asked of the other server");
+  assert.ok((fake.state.counts.realm_list ?? 0) >= 1, "its own server answered");
 });
 
 /** A bridge whose initialize answer the probe reads itself, refused or not. */

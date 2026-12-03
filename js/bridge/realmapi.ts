@@ -3,7 +3,7 @@
 // (orchestra-tact.ts), so a graph name resolves whatever tool groups the MCP session has. The api
 // lies beside the channel, never at the MCP address: this session's socket, else the caller's
 // inbox a satellite read, else the last api kept beside the grant for this server, else the
-// freshest hold record of the grant's directory. The list comes back in the realm tool's line form, so one
+// freshest hold record of the grant's directory written under this server. The list comes back in the realm tool's line form, so one
 // parser (realms.ts learnRealmList) learns both sources.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -53,12 +53,23 @@ function keptApi(): string | null {
   }
 }
 
+const originOf = (url: unknown): string | null => {
+  try {
+    return typeof url === "string" ? new URL(url).origin : null;
+  } catch {
+    return null;
+  }
+};
+const sameServer = (server: unknown): boolean =>
+  originOf(server) !== null && originOf(server) === originOf(CFG.serverUrl);
+
 function apiOf(): string | null {
   if (H.currentUrl) return keep(apiBase(H.currentUrl));
   if (seen.url) return keep(apiBase(seen.url));
   const known = keptApi();
   if (known) return known;
-  const records = holdRecordsWhere((r) => typeof r.url === "string" && !!r.url);
+  // Only records written under this MCP server: the bearer never goes to another server's api.
+  const records = holdRecordsWhere((r) => !!r.url && sameServer(r.server));
   const freshest = records.reduce<(typeof records)[number] | null>(
     (best, r) => (!best || (r.at ?? 0) > (best.at ?? 0) ? r : best),
     null,
