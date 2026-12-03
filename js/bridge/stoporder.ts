@@ -10,7 +10,7 @@
 import { STOP } from "../delivery/index.ts";
 import { apiBase } from "../shared/channel.ts";
 import { words } from "../shared/lang.ts";
-import { noteEndedSeat } from "./endedseats.ts";
+import { liftCut, noteEndedSeat } from "./endedseats.ts";
 import { broadcast, notify } from "./hold.ts";
 import { type Frame, whenOrdered } from "./holdstate.ts";
 import { boundStop } from "./order-client.ts";
@@ -19,7 +19,7 @@ import { fly } from "./orderflight.ts";
 import { awaitHalt, confirmsHalts, SILENT } from "./orderhalt.ts";
 import { isTerminal, type OrderEntry, readOrder, writeOrder } from "./orderjournal.ts";
 import { readOpenOrders } from "./orderread.ts";
-import { holdsSeat, stopSeatByOrder } from "./stophold.ts";
+import { heardStop, holdsSeat, stopSeatByOrder } from "./stophold.ts";
 import { sleep, standingLog } from "./store.ts";
 import { log } from "./streams.ts";
 
@@ -61,7 +61,7 @@ function journalRefused(id: string, outcome: boolean): void {
  * the seat go. A seat beside stops no agent: it goes alone. stopped names which of the three it
  * was: halt_confirmed, word_given, seat_beside.
  */
-async function stopOf(o: Order, entry: OrderEntry): Promise<OrderEntry> {
+async function stopOf(o: Order, entry: OrderEntry, cut: string | null): Promise<OrderEntry> {
   const confirms = confirmsHalts();
   const endClient = boundStop(o.standing_id);
   let seat: "main" | "beside" | null;
@@ -70,6 +70,8 @@ async function stopOf(o: Order, entry: OrderEntry): Promise<OrderEntry> {
   } catch (e) {
     log(`stop order ${o.id}: the stop failed — ${(e as Error).message}`);
     return { ...entry, state: "failed", reason: "stop_failed" };
+  } finally {
+    if (cut) liftCut(cut); // the stop is given: a seat stood again by its name is heard as usual
   }
   if (seat === null) return { ...entry, state: "unknown", reason: "seat_gone_before_stop" };
   if (seat === "beside") return { ...entry, state: "stopped", reason: "seat_beside" };
@@ -127,13 +129,15 @@ async function carry(o: Order, base: string, f: { end: OrderEntry | null }): Pro
   };
   if (!holdsSeat(o.standing_id, true, o))
     return finish({ ...entry, state: "refused", reason: "seat_not_held" });
+  // The order is this session's: its seat gives nothing more while accepted is answered (#7519).
+  const cut = heardStop(o.standing_id, o);
   // accepted is the order on disk (#7510): not on disk — no accepted, the outcome goes alone.
   const kept = writeOrder(entry);
   if (!kept) journalRefused(o.id, false);
   const accepted = kept ? sendAck(base, o.id, "accepted") : null;
   // An api out of reach does not hold the stop longer than the cap…
   if (accepted) await Promise.race([accepted, sleep(ACCEPT_CAP_MS)]);
-  const end = (f.end = await stopOf(o, entry));
+  const end = (f.end = await stopOf(o, entry, cut));
   // …but the outcome never overtakes the accepted's answer or its timeout (orderack.ts); an
   // accepted the api takes later, past the outcome, is a harmless 200 idempotent_noop.
   await accepted;

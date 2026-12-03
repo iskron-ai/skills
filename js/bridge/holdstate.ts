@@ -106,7 +106,7 @@ export const stoppedDuring = (before: number): string | null =>
  * since then, else null. Every register of the move asks the same watch — a rebind, a return
  * and the seats beside them are one move, and a stop ends all of it (ratelimit.ts).
  */
-export { noteEndedSeat } from "./endedseats.ts"; // the frame's and the order's seat ends (stophold.ts)
+export { cutOff, noteEndedSeat } from "./endedseats.ts"; // the frame's and the order's seat ends (stophold.ts)
 export type StopWatch = () => string | null;
 export const stopWatch = (): StopWatch => {
   const before = stopsNow();

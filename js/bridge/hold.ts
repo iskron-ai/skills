@@ -19,7 +19,7 @@ import { type ChannelEvent, Door, type DoorHooks, ENV_KEY, frameEvent } from "./
 import { isDelivered, redundantCopy } from "./fanout.ts";
 import { holdStray, letGo, takeSpool } from "./handoff.ts";
 import { dropOwnHoldRecord, keyOf, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
-import { drainWhenFree, E, type Frame, H, handoverReason } from "./holdstate.ts";
+import { cutOff, drainWhenFree, E, type Frame, H, handoverReason } from "./holdstate.ts";
 import { deadWord, holdWords } from "./holdwords.ts";
 import { routeNamed } from "./lifeseat.ts";
 import { holdChannel } from "./muxhold.ts";
@@ -341,8 +341,8 @@ export function resumeStanding(): boolean {
 function deliverTo(d: Door, raw: string, frame: Frame | null, full: Frame | null): void {
   const seenPath = d.seenPath;
   const id = full?.type === "message" && typeof full.id === "string" ? full.id : "";
-  // A copy of a graph event already offered or delivered (fanout.ts) goes to no one.
-  if (!d.approveGraph(raw, full) || redundantCopy(full, d)) return;
+  // A seat whose stop is heard (endedseats.ts), a graph event offered or given (fanout.ts): no one.
+  if (cutOff(d.key, full) || !d.approveGraph(raw, full) || redundantCopy(full, d)) return;
   if (countedBefore(full, d)) return; // addressing marked; a record counted before goes to no one
   // A repeat of a delivered frame (same id, re-sent after the place returned) is broadcast to no one; clients mark delivered frames themselves, in the file.
   const again = isDelivered(id ? [id] : [], d.seen, seenPath);
