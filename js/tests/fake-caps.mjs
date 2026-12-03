@@ -50,9 +50,12 @@ export function capsVisible(st, sid, name) {
 /** Список тулов сессии по её набору. */
 export const capsFilter = (st, sid, tools) => tools.filter((t) => capsVisible(st, sid, t.name));
 
-/** Вызов тула вне набора — как неизвестного. */
-export const capsUnknown = (msg) => ({
-  jsonrpc: "2.0",
-  id: msg.id,
-  error: { code: -32602, message: `Unknown tool: ${msg.params?.name}` },
-});
+/** Вызов тула вне набора — как неизвестного; capsUnknown в st — имена таких вызовов. */
+export function capsUnknown(st, msg) {
+  (st.capsUnknown ??= []).push(msg.params?.name);
+  return {
+    jsonrpc: "2.0",
+    id: msg.id,
+    error: { code: -32602, message: `Unknown tool: ${msg.params?.name}` },
+  };
+}

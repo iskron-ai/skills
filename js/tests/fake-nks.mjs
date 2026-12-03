@@ -1445,7 +1445,7 @@ export async function startFakeNks(opts = {}) {
         return res.end();
       }
       if (msg.method === "tools/call" && !capsVisible(st, sid, msg.params?.name))
-        return json(res, 200, capsUnknown(msg), extra);
+        return json(res, 200, capsUnknown(st, msg), extra);
       if (msg.method === "tools/call" && msg.params?.name === "hold_probe" && st.holdRead) {
         res.writeHead(200, { "content-type": "text/event-stream", "mcp-session-id": sid });
         res.write(`data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/probe" })}\n\n`);
