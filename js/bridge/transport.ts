@@ -40,6 +40,7 @@ export interface Standing {
 // One server session per bridge session (shared/scope.ts): the machine daemon has many.
 export const state = scoped(() => ({
   sessionId: null as string | null,
+  contextRestored: false,
   confirmedSession: null as string | null, // survives a failed reopen
   protocolVersion: null as string | null,
   initParams: null as unknown, // params of the harness's initialize, for transparent replay
@@ -273,13 +274,16 @@ async function postOnce(
   // The bridge asks for reply fields and takes hints on every session open, re-opens too
   // (shared/fields.ts, hints.ts).
   const sent = isInit ? { ...msg, params: withHintsAsked(withFieldsAsked(msg.params)) } : msg;
-  const send = (): Promise<Response> =>
-    namedFetch(CFG.serverUrl, {
+  const send = (): Promise<Response> => {
+    const restored = state.contextRestored;
+    state.contextRestored = false;
+    return namedFetch(CFG.serverUrl, {
       method: "POST",
-      headers,
+      headers: restored ? { ...headers, "x-context-restored": "1" } : headers,
       body: JSON.stringify(sent),
       signal: AbortSignal.timeout(CFG.timeoutMs),
     });
+  };
   let res: Response;
   try {
     // The connection closed under the request before the reply (a pooled keep-alive

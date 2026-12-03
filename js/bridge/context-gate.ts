@@ -13,6 +13,7 @@ import {
 import { canonRealm, realmRelation, resolvedRealm } from "./realms.ts";
 import { emit } from "./streams.ts";
 import { toolDeclaresAction } from "./toolsync.ts";
+import { state } from "./transport.ts";
 import type { JsonRpcMessage } from "./types.ts";
 import { usagePlace } from "./usage.ts";
 
@@ -111,6 +112,7 @@ export function contextCall(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null
       } catch (e) {
         return answer(msg, words(CONTEXT_GATE).storage((e as Error).message), true);
       }
+      state.contextRestored = true;
       return answer(msg, words(CONTEXT_GATE).confirmed);
     })();
   }

@@ -1,0 +1,19 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setup, stand, textOf } from "./ownseat-kit.mjs";
+
+test("context restoration marks exactly the next MCP request", async (t) => {
+  const { fake, up } = await setup(t);
+  const b = await up();
+  const first = await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
+  assert.ok(!first.result?.isError, textOf(first));
+  const restored = await stand(b, { realm: "@nks/nks-dev", context_restored: true });
+  assert.ok(!restored.result?.isError, textOf(restored));
+  const before = fake.state.mcpRequests.length;
+  await b.call("tools/call", { name: "iskron_me", arguments: { action: "whoami" } });
+  await b.call("tools/call", { name: "iskron_me", arguments: { action: "whoami" } });
+  const requests = fake.state.mcpRequests.slice(before);
+  assert.equal(requests[0]?.restored, "1");
+  assert.equal(requests[1]?.restored, null);
+  assert.equal(requests[0]?.msg.params?._meta, undefined);
+});
