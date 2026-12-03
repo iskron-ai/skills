@@ -20,33 +20,55 @@ const STUCK: readonly RunState[] = ["ambiguity", "raised", "stopping"];
 /** Whether Orca said it has no such terminal. */
 export type Absent = (handle: string) => Promise<boolean>;
 
-/** Orca's refusal of the handle as unknown; any other answer or none is no proof. Observed on
- * 16-m3 (#11685): a dead run's handle, an invented one and a malformed one all exit 1 with
- * error.code `terminal_handle_stale` from the local runtime, a live one answers ok. The code also
- * means "issued by another, paired server" — the orchestrator asks the local Orca only (no
- * --environment), and runtime ids differ across Orca restarts while terminals survive them, so
- * stale from the local CLI means gone, whatever runtime the row recorded (#11685). A not-found
- * code is kept as the same word. */
-const ABSENT = /^terminal_handle_stale$|_not_found$/;
+/** The local Orca's refusal of the handle as stale; any other answer or none is no proof.
+ * Observed on 16-m3 (#11685): `terminal show --environment local` of a dead run's handle, an
+ * invented one and a malformed one all exit 1 with error.code `terminal_handle_stale`, a live
+ * one answers ok. The code also means "issued by another, paired server": the ask names the
+ * local Orca itself, and none is made while the environment would point the CLI at a paired one
+ * (#9966). Runtime ids differ across Orca restarts while terminals survive them, so stale from
+ * the local Orca means gone, whatever runtime the row recorded (#11685). */
 export const orcaTerminalAbsent: Absent = async (handle) => {
-  const r = await run(["terminal", "show", "--terminal", handle, "--json"], 5_000);
-  return typeof r.code === "number" && r.code !== 0 && ABSENT.test(answerCode(r.out) ?? "");
+  const r = await run(
+    ["terminal", "show", "--terminal", handle, "--environment", "local", "--json"],
+    5_000,
+  );
+  return (
+    typeof r.code === "number" && r.code !== 0 && answerCode(r.out) === "terminal_handle_stale"
+  );
 };
+
+/** Variables by which the Orca CLI targets a paired server instead of the local one (#9966). */
+const PAIRED = ["ORCA_ENVIRONMENT", "ORCA_PAIRING_CODE"];
+/** Orca asks one tact makes here; the rest wait for the next tact. */
+export const ASKS_PER_TACT = 4;
+/** The turn each row was last asked about in this daemon — the least recently asked go first,
+ * so live rows asked every tact never starve the rows behind them. */
+const asked = new Map<string, number>();
+let turn = 0;
 
 export async function endAbsent(
   runs: Record<string, Run>,
   gone?: { gone: boolean },
   absent: Absent = orcaTerminalAbsent,
   held: Held = noHeld,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<string[]> {
   const said: string[] = [];
-  for (const r of Object.values(runs)) {
-    if (!STUCK.includes(r.state) || r.dsh || r.exec || !r.terminal) continue;
-    if (gone?.gone) break;
+  if (PAIRED.some((k) => env[k])) return said;
+  const due = Object.entries(runs)
+    .filter(([, r]) => STUCK.includes(r.state) && !r.dsh && !r.exec)
+    .sort(([a], [b]) => (asked.get(a) ?? 0) - (asked.get(b) ?? 0));
+  let asks = 0;
+  for (const [key, r] of due) {
+    const terminal = r.terminal;
+    if (!terminal) continue;
+    if (gone?.gone || asks >= ASKS_PER_TACT) break;
     // The daemon's own word first: a seat standing in the terminal, or not known, asks no Orca —
     // whatever the server said of the call's seat.
-    if ((await held(r.terminal)) !== null) continue;
-    if (!(await absent(r.terminal))) continue;
+    if ((await held(terminal)) !== null) continue;
+    asks++;
+    asked.set(key, ++turn);
+    if (!(await absent(terminal))) continue;
     r.state = "ended";
     r.why = TERMINAL_ABSENT;
     r.closed ??= TERMINAL_ABSENT;

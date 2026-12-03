@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { endAbsent } from "../bridge/orchestra-reap-absent.ts";
+import { ASKS_PER_TACT, endAbsent } from "../bridge/orchestra-reap-absent.ts";
 import { describe, GOOD, invite, leading, REALM, REPO, ROOM } from "./orchestra-raise-kit.mjs";
 
 const DEAD = `${REALM}|${ROOM}|5`;
@@ -93,9 +93,32 @@ test("absent: a native exec row is never ended here, even with its seat over", a
   const runs = {
     [DEAD]: row({ ...ended, exec: { attempt: "a", receipt: "r", server: "s", model: {} } }),
   };
-  const said = await endAbsent(runs, undefined, stale, async () => null);
+  const said = await endAbsent(runs, undefined, stale, async () => null, {});
   assert.deepEqual(said, []);
   assert.equal(runs[DEAD].state, "raised");
+});
+
+test(`absent: at most ${ASKS_PER_TACT} Orca asks a tact, the least recently asked first`, async () => {
+  const runs = Object.fromEntries(
+    [0, 1, 2, 3, 4, 5].map((i) => [
+      `bound|${i}`,
+      row({ ...ended, invite: 50 + i, terminal: `t${i}` }),
+    ]),
+  );
+  const tact = async () => {
+    const asks = [];
+    await endAbsent(
+      runs,
+      undefined,
+      async (h) => (asks.push(h), false),
+      async () => null,
+      {},
+    );
+    return asks;
+  };
+  assert.deepEqual(await tact(), ["t0", "t1", "t2", "t3"]);
+  assert.deepEqual(await tact(), ["t4", "t5", "t0", "t1"], "the rows behind are not starved");
+  assert.ok(Object.values(runs).every((r) => r.state === "raised"));
 });
 
 for (const kept of ["client_holds_seat seat-new", "client_hold_unknown (ps_timeout)"])
@@ -107,6 +130,7 @@ for (const kept of ["client_holds_seat seat-new", "client_hold_unknown (ps_timeo
       undefined,
       async () => (asked++, true),
       async () => kept,
+      {},
     );
     assert.deepEqual(said, []);
     assert.equal(runs[DEAD].state, "raised");
@@ -124,6 +148,18 @@ test("absent: a row whose terminal Orca still shows keeps the limit", async (t) 
     "Orca was asked",
   );
 });
+
+for (const paired of ["ORCA_ENVIRONMENT", "ORCA_PAIRING_CODE"])
+  test(`absent: with ${paired} set the CLI may answer for a paired server — nothing is asked`, async (t) => {
+    const o = await laid(t, RAISED, { FAKE_ORCA_TERMINALS_GONE: "term_dead", [paired]: "box" });
+    const r = await o.step();
+    assert.match(r.out, /invite 9: limit_reached/, r.out);
+    assert.equal(o.runs()[DEAD].state, "raised");
+    assert.ok(
+      !o.terminals().some((a) => a[1] === "show" && a[3] === "term_dead"),
+      "no terminal show for the row",
+    );
+  });
 
 test("absent: an Orca that does not answer proves nothing — the row stays", async (t) => {
   const scratch = mkdtempSync(join(tmpdir(), "iskron-down-"));
