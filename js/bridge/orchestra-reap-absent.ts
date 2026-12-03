@@ -2,7 +2,8 @@
 // #11685, #7513): the client went with the terminal and no seat stands in it on this daemon. The
 // tact marks the row, said, and a marked row no longer holds its launcher's limit — nothing else
 // changes: its state, stops, reap, key and tree stay as they were, so a seat the server may still
-// hold is stopped as before (#9256). A later ask that finds the terminal shown clears the mark.
+// hold is stopped as before (#9256). A later ask that finds the terminal shown, or a seat of this
+// daemon standing in it (or a holder not read), clears the mark: in doubt the row is counted.
 // Only Orca's own `terminal_handle_stale` answer proves the absence; an Orca that does not answer
 // proves nothing. A native exec run is never marked: its session lives on the shared server, not
 // in the terminal (#9256).
@@ -50,6 +51,9 @@ export const orcaTerminalShown: Ask = async (handle) => {
 const PAIRED = ["ORCA_ENVIRONMENT", "ORCA_PAIRING_CODE"];
 /** Orca asks one tact makes here; the rest wait for the next tact. */
 export const ASKS_PER_TACT = 4;
+/** Rows one tact looks at here: each costs the daemon up to two reads of its seat holders'
+ * environments (`ps` on macOS, up to 5 s a holder); the rest wait for the next tact. */
+export const ROWS_PER_TACT = 8;
 /** The turn each row was last asked about in this daemon — the least recently asked go first,
  * so live rows asked every tact never starve the rows behind them. */
 const asked = new Map<string, number>();
@@ -70,14 +74,26 @@ export async function markAbsent(
   const due = Object.entries(runs)
     .filter(([, r]) => STUCK.includes(r.state) && !r.dsh && !r.exec)
     .sort(([a], [b]) => (asked.get(a) ?? 0) - (asked.get(b) ?? 0));
-  let asks = 0;
+  let asks = 0,
+    rows = 0;
   for (const [key, r] of due) {
     const terminal = r.terminal;
     if (!terminal) continue;
-    if (gone?.gone || asks >= ASKS_PER_TACT) break;
+    if (gone?.gone || rows >= ROWS_PER_TACT) break;
+    rows++;
     // The daemon's own word first: a seat standing in the terminal, or not known, asks no Orca —
-    // whatever the server said of the call's seat.
-    if ((await held(terminal)) !== null) continue;
+    // whatever the server said of the call's seat. A marked row it may hold is counted again:
+    // in doubt the row holds its slot.
+    if ((await held(terminal)) !== null) {
+      asked.set(key, ++turn);
+      if (r.terminal_absent) {
+        delete r.terminal_absent;
+        row(r, "seat_held, counted");
+      }
+      continue;
+    }
+    // No ask left this tact: the row keeps its place at the front for the next.
+    if (asks >= ASKS_PER_TACT) continue;
     asks++;
     asked.set(key, ++turn);
     const shown = await ask(terminal);

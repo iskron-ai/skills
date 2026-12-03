@@ -10,8 +10,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { ASKS_PER_TACT, markAbsent } from "../bridge/orchestra-reap-absent.ts";
-import { describe, GOOD, invite, leading, REALM, REPO, ROOM } from "./orchestra-raise-kit.mjs";
+import { ASKS_PER_TACT, markAbsent, ROWS_PER_TACT } from "../bridge/orchestra-reap-absent.ts";
+import {
+  describe,
+  GOOD,
+  invite,
+  leading,
+  REALM,
+  REPO,
+  ROOM,
+  terminalBridge,
+} from "./orchestra-raise-kit.mjs";
 
 const DEAD = `${REALM}|${ROOM}|5`;
 const row = (over) => ({
@@ -56,15 +65,29 @@ const STOPPING = {
   reap_tries: 3,
 };
 
-async function laid(t, shape, env = {}) {
+async function laid(t, shape, env = {}, queued = true) {
   const o = await leading(t, { descriptions: () => [describe({ body: { limit: 1 } })], env });
   writeFileSync(
     join(o.dir, "run", "orchestra-runs.json"),
     JSON.stringify({ runs: { [DEAD]: row(shape) } }),
   );
-  await o.queue([invite(9, GOOD)]);
+  if (queued) await o.queue([invite(9, GOOD)]);
   return o;
 }
+
+test("absent: a marked row whose terminal a seat of this daemon now stands in is counted again", async (t) => {
+  const o = await laid(t, RAISED, { FAKE_ORCA_TERMINALS_GONE: "term_dead" }, false);
+  const first = await o.step();
+  assert.match(first.out, /invite 5: terminal_absent \(seat_ended\), not counted/, first.out);
+  const agent = await terminalBridge(o, "term_dead", "16-m3.infra.opus-5-5");
+  await o.queue([invite(9, GOOD)]);
+  const r = await o.step();
+  assert.match(r.out, /invite 5: seat_held, counted/, r.out);
+  assert.match(r.out, /invite 9: limit_reached/, r.out);
+  assert.equal(o.runs()[DEAD].terminal_absent, undefined);
+  assert.equal(o.launches().length, 0);
+  await agent.stop();
+});
 
 /** The review's case: an OpenCode row whose client exited and whose order expired, its seat not
  * ended by any read — the exit path must still stop that seat once more (#9256). */
@@ -183,6 +206,37 @@ test(`absent: at most ${ASKS_PER_TACT} Orca asks a tact, the least recently aske
   };
   assert.deepEqual(await tact(), ["t0", "t1", "t2", "t3"]);
   assert.deepEqual(await tact(), ["t4", "t5", "t0", "t1"], "the rows behind are not starved");
+  assert.ok(Object.values(runs).every((r) => !r.terminal_absent));
+});
+
+test(`absent: at most ${ROWS_PER_TACT} rows' seats read a tact, the least recently read first`, async () => {
+  const runs = Object.fromEntries(
+    [...Array(10).keys()].map((i) => [
+      `heldbound|${i}`,
+      row({ ...ended, invite: 70 + i, terminal: `h${i}`, terminal_absent: "2026-12-03T00:00:00Z" }),
+    ]),
+  );
+  const tact = async () => {
+    const reads = [];
+    const said = await markAbsent(
+      runs,
+      undefined,
+      async () => assert.fail("a held terminal asks no Orca"),
+      async (h) => (reads.push(h), "client_hold_unknown (ps_timeout)"),
+      {},
+    );
+    return { reads, said };
+  };
+  const one = await tact();
+  assert.deepEqual(one.reads, ["h0", "h1", "h2", "h3", "h4", "h5", "h6", "h7"]);
+  assert.equal(one.said.filter((s) => /seat_held, counted/.test(s)).length, 8);
+  assert.equal(
+    runs["heldbound|8"].terminal_absent,
+    "2026-12-03T00:00:00Z",
+    "unread keeps its mark",
+  );
+  const two = await tact();
+  assert.deepEqual(two.reads.slice(0, 2), ["h8", "h9"], "the rows behind are read next");
   assert.ok(Object.values(runs).every((r) => !r.terminal_absent));
 });
 
