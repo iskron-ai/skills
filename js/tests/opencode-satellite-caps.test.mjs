@@ -138,6 +138,17 @@ test("a child of a seated root, before it stands, loads and reads only the satel
   assert.equal(await read(rec, "root", ref("establish-mcp")), "allow", "the root reads any");
 });
 
+test("a child of a seated root, before it stands, cannot call a root's tool through the root's bridge", async (t) => {
+  const { fake, rec } = await pair(t, { stand: false });
+  const realms = () => fake.state.calls.filter((c) => c.name === "iskron_realm").length;
+  const before = realms();
+  await assert.rejects(
+    rec.call("iskron_realm", { action: "list" }, "child"),
+    /iskron_realm.*settings.*graph,case/s,
+  );
+  assert.equal(realms(), before, "the call reached no bridge");
+});
+
 test("a satellite's call of a root's tool is refused by the plugin before its bridge", async (t) => {
   const { fake, rec } = await pair(t);
   await assert.rejects(

@@ -122,6 +122,8 @@ export function createSeatLife(d: Doors) {
       finished();
     }
   }
+  // Until the plugin names its judge (plugin.ts satelliteSession): a satellite by its own bridge.
+  let satellite = async (s: string): Promise<boolean> => !!d.slots.get(s)?.satelliteOf;
   return {
     /** With the call's `name`: a launcher's archived run only reads (#11657). */
     guard(s: string, service = false, name?: string, args: Record<string, unknown> = {}) {
@@ -129,9 +131,6 @@ export function createSeatLife(d: Doors) {
         throw new Error(words(ROOT_SEAT).cancelled());
       if (name !== undefined && readers.has(s) && !readsOnly(name, args, true))
         throw new Error(words(ROOT_SEAT).archivedReads());
-      // A satellite's own bridge has graph,case (#12111): a root's tool is refused before it.
-      if (name !== undefined && d.slots.get(s)?.satelliteOf && SETTINGS.has(name))
-        throw new Error(words(SATELLITE_TOOLS).refused(name));
     },
     /** What an archived session's calls may do (archive.ts), set before anything was seated for it. */
     hold(s: string, how: Hold) {
@@ -148,6 +147,10 @@ export function createSeatLife(d: Doors) {
       args: Record<string, unknown>,
       work: () => Promise<T>,
     ): Promise<T> {
+      // A satellite has graph,case (#12111) — by its bridge, or a child of a root seated here
+      // from its first call (the skill corpus's notion): a root's tool is refused before any bridge.
+      if (SETTINGS.has(name) && (await satellite(s)))
+        throw new Error(words(SATELLITE_TOOLS).refused(name));
       const taking = standsBy(name, args) && (name !== tool("stand") || !asSatellite(args, null));
       if (taking) await attempts.get(s)?.closing;
       const a = taking ? attempts.get(s) : undefined;
@@ -332,6 +335,9 @@ export function createSeatLife(d: Doors) {
       },
       cancelSeat: cancel,
       satellite: (s: string) => !!d.slots.get(s)?.satelliteOf,
+      judgeSatellites(judge: (session: string) => Promise<boolean>) {
+        satellite = judge;
+      },
       async releaseSeat(s: string) {
         const attempt = attempts.get(s);
         const slot = attempt?.slot;

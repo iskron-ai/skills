@@ -321,6 +321,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
     rootOf,
     (r) => !!half.held(r),
   );
+  half.judgeSatellites(satelliteSession);
   // Files of a delivery skill outside the working copy are read without an ask (skillread.ts, #6847);
   // a satellite's — only the corpus skills' (#12115).
   try {
