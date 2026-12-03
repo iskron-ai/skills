@@ -54,7 +54,7 @@ var STANDING_CAPABILITY = `${PRODUCT}/standing`;
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.17.3";
+var VERSION = "8.18.0";
 
 // js/delivery/words/take.ts
 var TAKE = {
