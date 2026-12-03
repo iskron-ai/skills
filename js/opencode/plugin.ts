@@ -41,6 +41,7 @@ import { createRites } from "./rites.ts";
 import { createRootSeats } from "./rootseat.ts";
 import { startWords, watchCover } from "./rootseat-start.ts";
 import { createRoots } from "./sessionroots.ts";
+import { setupSkillCorpus } from "./skillcorpus.ts";
 import { setupSkillReads } from "./skillread.ts";
 import { createSpawnStarts } from "./spawned-for.ts";
 import { type Say, setupTools } from "./tools.ts";
@@ -310,6 +311,9 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   } catch (e) {
     say(W.skillReadsDown((e as Error).message), "error");
   }
+
+  // A satellite session loads only the satellite corpus — before the context gate counts a load (#12115).
+  await setupSkillCorpus(ctx, (s) => half.satellite(s));
 
   // Usage goes into the attrs of the session's own seat (usage.ts, #6401).
   const usage = createUsageFeed({

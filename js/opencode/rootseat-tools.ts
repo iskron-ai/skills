@@ -318,6 +318,7 @@ export function createSeatLife(d: Doors) {
         );
       },
       cancelSeat: cancel,
+      satellite: (s: string) => !!d.slots.get(s)?.satelliteOf,
       async releaseSeat(s: string) {
         const attempt = attempts.get(s);
         const slot = attempt?.slot;

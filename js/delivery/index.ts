@@ -36,6 +36,7 @@ export {
   PRODUCT,
   RUNTIME_PREFIX,
   SATELLITE_CODE,
+  SATELLITE_SKILLS,
   SERVER_URLS,
   SKILL_SET,
   SKILL_STAMP_MASK,
@@ -135,6 +136,7 @@ export { SAT_PROBE, type SatProbeWords } from "./words/satprobe.ts";
 export { type Kin, SEPARATE, type SeparateWords } from "./words/separate.ts";
 export { SESSION_CHANGE } from "./words/sessionchange.ts";
 export { SKILL_CATCHUP } from "./words/skillcatchup.ts";
+export { SKILL_CORPUS, type SkillCorpusWords } from "./words/skillcorpus.ts";
 export { STALE, type StaleWords } from "./words/stalebatch.ts";
 export { STAND, type StandWords } from "./words/stand.ts";
 export { STANDING, type StandingWords } from "./words/standing.ts";

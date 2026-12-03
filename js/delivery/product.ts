@@ -28,6 +28,26 @@ export const GLOBAL_PREFIX = `__${PRODUCT}`;
 export const BRIDGE_SKILL = "establish-mcp";
 export const BRIDGE_FILE = `${PRODUCT}.mjs`;
 /**
+ * Корпус скиллов места-спутника — сессии с группами graph,case (граф @nks/nks-dev, #12115):
+ * вне него плагин OpenCode отказывает загрузке скилла в сессии спутника. Дверь — имя продукта.
+ */
+export const SATELLITE_SKILLS: readonly string[] = [
+  PRODUCT,
+  "entry",
+  "recall",
+  "writing",
+  "weaving",
+  "design",
+  "integrity",
+  "inquiry",
+  "assembly",
+  "reconcile",
+  "reality-audit",
+  "intake",
+  "feedback",
+  "standing",
+];
+/**
  * Профиль-патч dsh поставки внутри скилла моста плоской установки (`~/.agents/skills/<скилл>/…`):
  * им оркестратор поднимает dsh, когда описание запускателя не называет `patch` (#10777).
  * Поставка без своего профиля ставит `null` — тогда `patch` в описании обязателен.
