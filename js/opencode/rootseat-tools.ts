@@ -1,9 +1,17 @@
 // Lifetime of service root seats: cancellation keeps only an in-flight bridge until revoke.
 import { readFileSync } from "node:fs";
 
-import { LOGGERS, PLUGIN, ROOT_SEAT, SPAWNED_FOR, tool } from "../delivery/index.ts";
+import {
+  LOGGERS,
+  PLUGIN,
+  ROOT_SEAT,
+  SATELLITE_TOOLS,
+  SPAWNED_FOR,
+  tool,
+} from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { holdFilePathOf } from "../shared/standings.ts";
+import { SETTINGS_TOOLS } from "../shared/toolgroups.ts";
 import { readsOnly } from "../shared/toolreads.ts";
 import type { Hold } from "./archive.ts";
 import { textOf } from "./bridge-io.ts";
@@ -15,6 +23,8 @@ import { seatBy, type SeatDoors } from "./rootseat-by.ts";
 import { asSatellite, heldPlace, type Place, standsBy } from "./satellite.ts";
 import type { Slot } from "./slot.ts";
 import { seatClaim } from "./twins.ts";
+
+const SETTINGS = new Set(SETTINGS_TOOLS.map((n) => tool(n)));
 
 interface Doors extends Pick<SeatDoors, "slotFor" | "awaitReady" | "callThrough" | "modelOf"> {
   stopped(): boolean;
@@ -119,6 +129,9 @@ export function createSeatLife(d: Doors) {
         throw new Error(words(ROOT_SEAT).cancelled());
       if (name !== undefined && readers.has(s) && !readsOnly(name, args, true))
         throw new Error(words(ROOT_SEAT).archivedReads());
+      // A satellite's own bridge has graph,case (#12111): a root's tool is refused before it.
+      if (name !== undefined && d.slots.get(s)?.satelliteOf && SETTINGS.has(name))
+        throw new Error(words(SATELLITE_TOOLS).refused(name));
     },
     /** What an archived session's calls may do (archive.ts), set before anything was seated for it. */
     hold(s: string, how: Hold) {

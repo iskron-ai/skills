@@ -64,3 +64,27 @@ test("a satellite's compaction reads the human's rules by the root's bridge: no 
   assert.equal(typeof system, "string");
   assert.deepEqual(fake.state.capsUnknown ?? [], [], "no settings tool reached the satellite");
 });
+
+test("a satellite's list_changed does not narrow the shared catalog: the root keeps its settings tools", async (t) => {
+  const { fake, rec } = await pair(t);
+  for (const s of SETTINGS) assert.ok(rec.tools().has(s), `${s} before`);
+  await fake.control({ list_changed: true });
+  await rec.call("iskron_orient", { realm: "@nks/nks-dev" }, "child"); // the child hears it first
+  await new Promise((r) => setTimeout(r, 1500));
+  for (const s of SETTINGS)
+    assert.ok(rec.tools().has(s), `${s} after the satellite's list_changed`);
+});
+
+test("a satellite's call of a root's tool is refused by the plugin before its bridge", async (t) => {
+  const { fake, rec } = await pair(t);
+  await assert.rejects(
+    rec.call("iskron_realm", { action: "list" }, "child"),
+    /iskron_realm.*settings.*graph,case/s,
+  );
+  assert.deepEqual(
+    fake.state.capsUnknown ?? [],
+    [],
+    "the call never reached the satellite's bridge",
+  );
+  await rec.call("iskron_realm", { action: "list" }, "root"); // the root's own goes through
+});

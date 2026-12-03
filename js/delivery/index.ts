@@ -132,6 +132,7 @@ export {
 export { ROOT_SEAT, type RootSeatWords } from "./words/rootseat.ts";
 export { RUN_END, type RunEndWords } from "./words/runend.ts";
 export { SATELLITE, type SatelliteWords } from "./words/satellite.ts";
+export { SATELLITE_TOOLS, type SatelliteToolWords } from "./words/satellitetools.ts";
 export { SAT_PROBE, type SatProbeWords } from "./words/satprobe.ts";
 export { type Kin, SEPARATE, type SeparateWords } from "./words/separate.ts";
 export { SESSION_CHANGE } from "./words/sessionchange.ts";

@@ -99,7 +99,7 @@ export async function setupTools(
       path,
       (line) => say(P.bridgeLine(line), "info"),
       (method, params) => {
-        if (method === "notifications/tools/list_changed") return void relist(slot.bridge); // #5406
+        if (method === "notifications/tools/list_changed") return void relist(slot); // #5406, #12111
         if (method !== "notifications/message" || params?.logger !== LOGGERS.channel) return;
         if (slot.ownStop) return; // cleanup's revoke is not a new owner stop or a word to a deleted session
         const kind = models.seen(slot, params?.data); // the graphs of its seats too (#7591)
@@ -279,10 +279,10 @@ export async function setupTools(
     serverSeen: false,
   };
 
-  const relist = (b: Bridge | null) =>
-    b &&
+  const relist = (s: Slot) =>
+    !s.child && // a child's list (a satellite: graph,case) never narrows the shared one (#12111)
     refreshToolList(
-      b,
+      s.bridge,
       state,
       () => ctx.tool.reload(),
       say,
