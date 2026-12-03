@@ -108,20 +108,26 @@ export async function markAbsent(
     if (!terminal) continue;
     if (gone?.gone || rows >= ROWS_PER_TACT || late()) break;
     rows++;
+    // The row's turn moves as its first read starts: a holder slow enough to use up the tact
+    // sends the next tact to the next row, not to itself again.
+    const before = asked.get(key);
+    asked.set(key, ++turn);
     // The daemon's own word first: a seat standing in the terminal, or not known, asks no Orca —
     // whatever the server said of the call's seat — and a marked row is counted again.
     if ((await held(terminal)) !== null) {
-      asked.set(key, ++turn);
       unmark(r, "seat_held");
       continue;
     }
-    // No ask or time left this tact: the row keeps its place at the front for the next. A row
-    // this tact does not reach (asks, rows, time, a caller gone) keeps its mark: it was confirmed
-    // gone by an earlier tact and is asked again in rotation.
+    // A row this tact does not reach (asks, rows, time, a caller gone) keeps its mark: it was
+    // confirmed gone by an earlier tact and is asked again in rotation.
     if (late()) break;
-    if (asks >= ASKS_PER_TACT) continue;
+    // No ask left this tact: the row takes back its place at the front for the next.
+    if (asks >= ASKS_PER_TACT) {
+      if (before === undefined) asked.delete(key);
+      else asked.set(key, before);
+      continue;
+    }
     asks++;
-    asked.set(key, ++turn);
     const shown = await ask(terminal);
     if (shown !== "stale") {
       unmark(r, shown === "shown" ? "terminal_shown" : "terminal_unconfirmed");

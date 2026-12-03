@@ -353,8 +353,40 @@ test("absent: no row starts 10 s past the step's start; the rest come first next
   assert.deepEqual(one.asks, ["s0", "s1"]);
   assert.ok(one.took <= 12_000, `the step's check took ${one.took} ms`);
   const two = await tact();
-  assert.deepEqual(two.asks, ["s2", "s3"], "the unreached rows come first");
+  // s2 was read when the time ran out: its turn moved, the rows never read come first.
+  assert.deepEqual(two.asks, ["s3", "s4"], "the unreached rows come first");
   assert.ok(two.took <= 12_000);
+});
+
+test("absent: a holder read that uses up the tact does not hold the queue's head", async () => {
+  const runs = Object.fromEntries(
+    [0, 1, 2].map((i) => [`head|${i}`, row({ ...ended, invite: 130 + i, terminal: `q${i}` })]),
+  );
+  let at = 0;
+  const tacts = [];
+  for (let i = 0; i < 3; i++) {
+    const begun = at,
+      reads = [],
+      asks = [];
+    await markAbsent(
+      runs,
+      undefined,
+      async (h) => (asks.push(h), "shown"),
+      async (h) => (reads.push(h), h === "q0" ? (at += 10_001) : (at += 1), null),
+      {},
+      begun,
+      begun,
+      () => at,
+    );
+    tacts.push({ reads, asks });
+  }
+  assert.deepEqual(tacts[0], { reads: ["q0"], asks: [] }, "q0's read used up the first tact");
+  assert.equal(
+    tacts[1].reads[0],
+    "q1",
+    `the next tact begins with the next row: ${tacts[1].reads}`,
+  );
+  assert.deepEqual(tacts[1].asks, ["q1", "q2"], "the rows behind it are asked");
 });
 
 test(`absent: at most ${ROWS_PER_TACT} rows' seats read a tact, the least recently read first`, async () => {
