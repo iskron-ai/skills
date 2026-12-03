@@ -12,6 +12,7 @@ import { createServer } from "node:http";
 import { dirname } from "node:path";
 
 import { answerRefusal } from "./fake-asks.mjs";
+import { capsFilter, capsOpen, capsState, capsUnknown, capsVisible } from "./fake-caps.mjs";
 import {
   DEVICE_GRANT,
   deviceAuthorize,
@@ -362,6 +363,7 @@ export async function startFakeNks(opts = {}) {
     initAsked: false, // последнее initialize объявило iskron/structured
     initCaps: [], // capabilities каждого initialize, как пришли
     realmStructuredSessions: new Set(), // list data requires this session's declared capability (#466).
+    ...capsState(), // группы тулов сессии по X-Capabilities (fake-caps.mjs)
     tools: opts.tools ?? null, // список тулов целиком, как его отдал бы сервер: схема, которую API отвергнет, — у doctor
     // Сессия открыта credential'ом и умирает вместе с ним (#188 в nks-dev):
     // сменился bearer — старая сессия закрыта. Как сервер отвечает на мёртвый
@@ -961,6 +963,7 @@ export async function startFakeNks(opts = {}) {
         "initDelayMs", // каждое рукопожатие отвечает на столько позже: видно, сколько их в полёте
         "standingRegisterDelayMs", // каждый register места ложится на столько позже
         "initRefuse", // { status, retryAfter } — рукопожатие отвечает этим (502/503/504 — сервер лёг)
+        "capsRefuse", // "rpc" | "http": рукопожатие с X-Capabilities отказано (fake-caps.mjs)
       ]) {
         if (k in patch) st[k] = patch[k];
       }
@@ -1393,7 +1396,10 @@ export async function startFakeNks(opts = {}) {
         // Поля ответа — только сессии, объявившей capability (#6731); structuredGate включает правило.
         st.initCaps.push(msg.params?.capabilities ?? null);
         st.initAsked = "iskron/structured" in (msg.params?.capabilities?.experimental ?? {});
+        const caps = capsOpen(st, req, msg);
+        if (caps.refuse) return json(res, caps.refuse.status, caps.refuse.body);
         const fresh = token("session");
+        if (caps.groups) st.sessionCaps.set(fresh, caps.groups);
         if (st.initAsked) st.realmStructuredSessions.add(fresh);
         st.sessions.add(fresh);
         st.sessionTokens.set(fresh, bearer);
@@ -1430,6 +1436,8 @@ export async function startFakeNks(opts = {}) {
         res.writeHead(202, extra);
         return res.end();
       }
+      if (msg.method === "tools/call" && !capsVisible(st, sid, msg.params?.name))
+        return json(res, 200, capsUnknown(msg), extra);
       if (msg.method === "tools/call" && msg.params?.name === "hold_probe" && st.holdRead) {
         res.writeHead(200, { "content-type": "text/event-stream", "mcp-session-id": sid });
         res.write(`data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/probe" })}\n\n`);
@@ -1449,7 +1457,7 @@ export async function startFakeNks(opts = {}) {
       if (msg.method === "tools/list" && st.tools) {
         return fixtureReply(
           res,
-          { jsonrpc: "2.0", id: msg.id, result: { tools: st.tools } },
+          { jsonrpc: "2.0", id: msg.id, result: { tools: capsFilter(st, sid, st.tools) } },
           extra,
         );
       }
@@ -1483,7 +1491,7 @@ export async function startFakeNks(opts = {}) {
                       description: "Живой канал роли.",
                       inputSchema: { type: "object" },
                     },
-                  ]
+                  ].filter((t) => capsVisible(st, sid, t.name))
                 : [{ name: "nks_orient" }],
             },
           },
