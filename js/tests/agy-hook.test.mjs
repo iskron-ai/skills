@@ -424,6 +424,14 @@ test("agy hook binds strictly by iskron_stand answer, isolates same-cwd conversa
       preA.injectSteps[0].errorMessage.userMessage.length > 0,
     `expected errorMessage in PreInvocation terminate: ${JSON.stringify(preA)}`,
   );
+  for (let i = 0; i < 5; i++) {
+    const retry = runHook(
+      "PreInvocation",
+      { conversationId: "conv-a", cwd: work, transcriptPath: tpA },
+      auth,
+    );
+    assert.deepEqual(retry, { injectSteps: [], terminationBehavior: "" }, "stop delivered once");
+  }
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(
     fake.state.orders.acks.some((x) => x.id === orderId && x.state === "stopped"),
@@ -466,6 +474,12 @@ test("agy hook binds strictly by iskron_stand answer, isolates same-cwd conversa
   );
   const stoppedAck = fake.state.orders.acks.find((x) => x.id === orderId && x.state === "stopped");
   assert.equal(stoppedAck.reason_code, "halt_confirmed");
+  assert.equal(
+    runHook("PreInvocation", { conversationId: "conv-a", cwd: work, transcriptPath: tpA }, auth)
+      .terminationBehavior,
+    "",
+    "confirmation does not re-deliver the stop",
+  );
 
   // 6) CHECKPOINT without model counts in totals on seat B without polluting by_model or clobbering last_model.
   writeTranscript(tpB, [

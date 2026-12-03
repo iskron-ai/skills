@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.17.3](https://github.com/iskron-ai/skills/compare/v8.17.2...v8.17.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* deliver Antigravity stop to hook once ([#962](https://github.com/iskron-ai/skills/issues/962)) ([ba8b4c4](https://github.com/iskron-ai/skills/commit/ba8b4c47ae6fcaf5bf1b434c79ca9745edccbccb))
+* **orchestra:** a live row whose Orca terminal is gone no longer holds the launch limit ([#959](https://github.com/iskron-ai/skills/issues/959)) ([ee2d0c1](https://github.com/iskron-ai/skills/commit/ee2d0c17e3635a82124c7ba0cedd06fe43885e09))
+
 ## [8.17.2](https://github.com/iskron-ai/skills/compare/v8.17.1...v8.17.2) (2026-12-02)
 
 
