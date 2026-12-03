@@ -1,8 +1,8 @@
 // A live row of an Orca launch whose terminal Orca no longer knows (graph @nks/nks-dev, #11685,
 // #7513): the client went with the terminal and its seat is over on the server or stands nowhere
 // on this daemon — the tact ends the row, said, and it no longer holds its launcher's limit. Only
-// Orca's own not-found refusal of `terminal show` (the read the close path already makes) proves
-// the absence; an Orca that does not answer proves nothing and the row stays. No client exit is
+// Orca's own refusal of `terminal show` naming the handle unknown (the read the close path
+// already makes) proves the absence; an Orca that does not answer proves nothing and the row stays. No client exit is
 // claimed: the tree keeps its own proofs. An exec run's session lives on the shared server, not
 // in the terminal — it ends here only on the server's word that its seat is over (#9256).
 import { ORCHESTRA } from "../delivery/index.ts";
@@ -20,10 +20,15 @@ const STUCK: readonly RunState[] = ["ambiguity", "raised", "stopping"];
 /** Whether Orca said it has no such terminal. */
 export type Absent = (handle: string) => Promise<boolean>;
 
-/** Orca's refusal of the handle by a not-found code; any other answer or none is no proof. */
+/** Orca's refusal of the handle as unknown; any other answer or none is no proof. Observed on
+ * 16-m3 (#11685): a dead run's handle, an invented one and a malformed one all exit 1 with
+ * error.code `terminal_handle_stale` from the local runtime, a live one answers ok. The code also
+ * means "issued by another, paired server" — our launches are local only (no --environment), so
+ * for them it means the terminal is gone; a not-found code is kept as the same word. */
+const ABSENT = /^terminal_handle_stale$|_not_found$/;
 export const orcaTerminalAbsent: Absent = async (handle) => {
   const r = await run(["terminal", "show", "--terminal", handle, "--json"], 5_000);
-  return typeof r.code === "number" && r.code !== 0 && /_not_found$/.test(answerCode(r.out) ?? "");
+  return typeof r.code === "number" && r.code !== 0 && ABSENT.test(answerCode(r.out) ?? "");
 };
 
 export async function endAbsent(
