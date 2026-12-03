@@ -100,6 +100,34 @@ test("a fresher hold record of another server gives no api: the bearer stays wit
   assert.ok((fake.state.counts.realm_list ?? 0) >= 1, "its own server answered");
 });
 
+// The api's list in pages (#12113): every page is read; a later page failing leaves the list
+// unread — a root asks the realm tool, a satellite keeps the name as given.
+async function paged(t, down) {
+  const kit = await setup(t);
+  kit.fake.state.tools = TOOLS;
+  const root = await kit.up();
+  const r = await stand(root, { realm: "@nks/nks-dev", karta: 931, name: "paged-root" });
+  assert.ok(!r.result?.isError, textOf(r));
+  await kit.fake.control({ realmsPageSize: 1, realmsPageDown: down });
+  const sat = await kit.up(undefined, undefined, ["--satellite"]);
+  const ask = (b) => b.call(method("realm"), { realm: "methodology" });
+  return { ...kit, root, sat, ask };
+}
+
+test("the api's graph list is read to its last page", async (t) => {
+  const { sat, ask } = await paged(t, false);
+  assert.equal((await ask(sat)).result?.realm, "@nks/methodology", sat.stderr);
+});
+
+test("a later page failing leaves the list unread: the root asks the realm tool, the satellite keeps the name", async (t) => {
+  const { fake, root, sat, ask } = await paged(t, true);
+  assert.equal((await ask(sat)).result?.realm, "methodology", sat.stderr);
+  assert.match(sat.stderr, /graph list unread/);
+  const before = fake.state.calls.filter((c) => c.name === "iskron_realm").length;
+  assert.equal((await ask(root)).result?.realm, "@nks/methodology", root.stderr);
+  assert.ok(fake.state.calls.filter((c) => c.name === "iskron_realm").length > before);
+});
+
 /** A bridge whose initialize answer the probe reads itself, refused or not. */
 async function opened(t, fake, extra) {
   const dir = mkdtempSync(join(tmpdir(), "caps-"));

@@ -20,6 +20,7 @@ import { bearer } from "./transport.ts";
 
 const LIMIT = 200;
 const TIMEOUT_MS = 10_000;
+const MAX_PAGES = 50;
 
 // A channel address seen before this session holds a socket: the caller's inbox on the board a
 // satellite reads before its own connect (satellite.ts) — the inbox lies under the same api.
@@ -81,6 +82,39 @@ function apiOf(): string | null {
 const line = (canon: string, short: number, name: string): string =>
   `    ${canon}  r${short}  ${name} · `;
 
+/** The page's mark of more: `next_cursor` or `cursor`; none — the list ends here. */
+const moreOf = (body: unknown): string | null => {
+  const b = body as { next_cursor?: unknown; cursor?: unknown } | null;
+  const c = b?.next_cursor ?? b?.cursor;
+  return typeof c === "string" && c ? c : null;
+};
+
+/**
+ * Every page of the list: a page that says there is more is followed by its cursor until none
+ * says so; a failed page after one that promised more leaves the whole list unread. The paging
+ * form is not observed on the live api (its 0.130 answer was one `{items}` page): `next_cursor`
+ * or `cursor` in the answer, `cursor` in the next query.
+ */
+async function allItems(base: string, token: string): Promise<unknown[] | string> {
+  const items: unknown[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const q = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
+    const res = await namedFetch(`${base}/realms?limit=${LIMIT}${q}`, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) return `HTTP ${res.status}${cursor ? ` on a later page` : ""}`;
+    const body = (await res.json()) as unknown;
+    const got = Array.isArray(body) ? body : (body as { items?: unknown })?.items;
+    if (!Array.isArray(got)) return "the answer is not a list";
+    items.push(...got);
+    cursor = Array.isArray(body) || !got.length ? null : moreOf(body);
+    if (!cursor) return items;
+  }
+  return `more than ${MAX_PAGES} pages`;
+}
+
 /** The graph list as list lines and @owner/slug refs, or why it was not read. */
 export async function apiRealmList(): Promise<{ text: string; refs: string[] } | { why: string }> {
   const base = apiOf();
@@ -88,14 +122,8 @@ export async function apiRealmList(): Promise<{ text: string; refs: string[] } |
   const token = bearer();
   if (!token) return { why: "no key to the server" };
   try {
-    const res = await namedFetch(`${base}/realms?limit=${LIMIT}`, {
-      headers: { authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (!res.ok) return { why: `HTTP ${res.status}` };
-    const body = (await res.json()) as unknown;
-    const items = Array.isArray(body) ? body : (body as { items?: unknown })?.items;
-    if (!Array.isArray(items)) return { why: "the answer is not a list" };
+    const items = await allItems(base, token);
+    if (typeof items === "string") return { why: items };
     const index = realmIndexOf(items);
     const lines: string[] = [];
     for (const [short, canon] of index.byShort) {

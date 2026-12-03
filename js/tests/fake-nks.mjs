@@ -670,11 +670,15 @@ export async function startFakeNks(opts = {}) {
       if (!byPat && (!st.access || bearer !== st.access))
         return json(res, 401, { error: "unauthorized" });
       st.counts.orchestra_reads++;
-      const limit = Math.min(Number(u.searchParams.get("limit")) || 200, 200);
+      // Pages (/control {realmsPageSize: n}): next_cursor while more; realmsPageDown — a later page 503.
+      const from = Number(u.searchParams.get("cursor") ?? 0) || 0;
+      if (from && st.realmsPageDown) return json(res, 503, { error: "unavailable" });
+      const limit = Math.min(Number(u.searchParams.get("limit")) || 200, st.realmsPageSize || 200);
       const listed = st.mind?.missing
         ? st.realms.filter((r) => r.canon !== "@tester/mind")
         : st.realms;
-      const items = listed.slice(0, limit).map((r) => {
+      const more = from + limit < listed.length ? { next_cursor: String(from + limit) } : {};
+      const items = listed.slice(from, from + limit).map((r) => {
         const [owner, slug] = r.canon.replace(/^@/, "").split("/");
         return {
           id: `realm-${r.short}`,
@@ -686,7 +690,7 @@ export async function startFakeNks(opts = {}) {
           owner_handle: owner,
         };
       });
-      return json(res, 200, { items });
+      return json(res, 200, { items, ...more });
     }
 
     const patched = /^\/api\/standings\/([^/]+)$/.exec(p);
@@ -972,6 +976,8 @@ export async function startFakeNks(opts = {}) {
         "standingRegisterDelayMs", // каждый register места ложится на столько позже
         "initRefuse", // { status, retryAfter } — рукопожатие отвечает этим (502/503/504 — сервер лёг)
         "capsRefuse", // "rpc" | "http": рукопожатие с X-Capabilities отказано (fake-caps.mjs)
+        "realmsPageSize", // GET /api/realms страницами по n, next_cursor — пока есть ещё
+        "realmsPageDown", // страница GET /api/realms с cursor — 503
       ]) {
         if (k in patch) st[k] = patch[k];
       }
