@@ -17,6 +17,7 @@ export interface MindSliceWords {
   unknown: () => string;
   /** Отказ readiness или поиска; why — его проза. */
   unread: (why: string) => string;
+  repeated: () => string;
 }
 
 const RU_MARK = "Искрон · личное человека:";
@@ -38,6 +39,8 @@ export const MIND_SLICE: Readonly<Record<Lang, MindSliceWords>> = {
     unknown: () =>
       `${RU_MARK} свой граф mind не подтверждён (iskron_me readiness) — срез правил не прочитан, работа идёт без него.`,
     unread: (why) => `${RU_MARK} срез правил из mind не прочитан (${why}) — работа идёт без него.`,
+    repeated: () =>
+      `${RU_MARK} правила уже поданы выше; полный срез — iskron_search(realm="mind", q="", attrs_filter="slice:agents,ways").`,
   },
   en: {
     mark: () => EN_MARK,
@@ -53,5 +56,7 @@ export const MIND_SLICE: Readonly<Record<Lang, MindSliceWords>> = {
       `${EN_MARK} no own mind graph confirmed (iskron_me readiness) — the rules slice was not read; the work goes on without it.`,
     unread: (why) =>
       `${EN_MARK} the rules slice of mind was not read (${why}) — the work goes on without it.`,
+    repeated: () =>
+      `${EN_MARK} the rules were given above; full slice — iskron_search(realm="mind", q="", attrs_filter="slice:agents,ways").`,
   },
 };

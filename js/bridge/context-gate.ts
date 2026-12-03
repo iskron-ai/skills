@@ -11,6 +11,7 @@ import {
   recoverySeat as seat,
 } from "./context-state.ts";
 import { canonRealm, realmRelation, resolvedRealm } from "./realms.ts";
+import { holderSlice } from "./standtail.ts";
 import { emit } from "./streams.ts";
 import { toolDeclaresAction } from "./toolsync.ts";
 import { state } from "./transport.ts";
@@ -113,7 +114,7 @@ export function contextCall(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null
         return answer(msg, words(CONTEXT_GATE).storage((e as Error).message), true);
       }
       state.contextRestored = true;
-      return answer(msg, words(CONTEXT_GATE).confirmed);
+      return answer(msg, `${words(CONTEXT_GATE).confirmed}\n${await holderSlice(true)}`);
     })();
   }
   if (!r || readsOnly(name, args, toolDeclaresAction(name))) return null;
