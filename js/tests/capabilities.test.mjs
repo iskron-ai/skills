@@ -106,6 +106,22 @@ test("a satellite whose seat has no handle reads no rules and says so once", asy
   assert.deepEqual(fake.state.capsUnknown ?? [], [], "no settings tool on the satellite's bridge");
 });
 
+// The grant's cache of server answers is kept per capability set (#12111): a satellite's narrowed
+// list never becomes the root's, and with the server down a root still gets its settings tools.
+test("a satellite's tool list does not overwrite the root's cached catalog", async (t) => {
+  const { fake, up } = await setup(t);
+  fake.state.tools = TOOLS;
+  const root = await up();
+  assert.ok((await root.call("tools/list", {})).result);
+  const sat = await up(undefined, undefined, ["--satellite"]);
+  const narrowed = (await sat.call("tools/list", {})).result?.tools.map((x) => x.name) ?? [];
+  assert.ok(!narrowed.includes("iskron_realm"), narrowed.join(","));
+  await fake.control({ initRefuse: { status: 503, retryAfter: 60 } });
+  const again = await up();
+  const names = (await again.call("tools/list", {})).result?.tools.map((x) => x.name) ?? [];
+  for (const s of ["iskron_realm", "iskron_me"]) assert.ok(names.includes(s), names.join(","));
+});
+
 // The api found by a hold record is only its own server's: a fresher record written under another
 // MCP server is passed over, and the bearer never reaches that server's api (#12113).
 test("a fresher hold record of another server gives no api: the bearer stays with its server", async (t) => {
