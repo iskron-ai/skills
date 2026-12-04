@@ -1,6 +1,6 @@
 // Whether the session's wake reaches a reader that shows the missed-hints block (graph
 // @nks/nks-dev, node #6751; review of case №973): a door client of one of its seats that said so
-// when asked (doorhints.ts), or a notified harness (pi, OpenCode) that declared the bridge-local
+// when asked (doorhints.ts), or a notified harness (now OpenCode only) that declared the local
 // key in its initialize (HINTS_WAKE_KEY), over a seat the session holds. Neither — an earlier
 // client, no seat, no client: the hint goes into the tool reply at once (hints.ts takeHints).
 import { HINTS_WAKE_KEY } from "../delivery/index.ts";

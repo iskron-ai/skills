@@ -58,7 +58,7 @@ export const STANDING_CAPABILITY = `${PRODUCT}/standing`;
 export const HINTS_KEY = `${PRODUCT}/hints`;
 export const DONE_KEY = `${PRODUCT}/done`;
 /**
- * Ключ клиента моста (плагин pi, OpenCode) в его initialize: «мои побудки закрываются
+ * Ключ клиента моста (в этом выпуске — плагин OpenCode) в его initialize: «мои побудки закрываются
  * подсказками». Только мосту: серверный `HINTS_KEY` объявляет один мост — прежний мост
  * перешлёт этот ключ серверу, тот незнакомый ключ не замечает и побуждение оставляет в теле.
  */
