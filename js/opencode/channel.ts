@@ -35,7 +35,7 @@ import {
   toRiders,
 } from "./piles.ts";
 import type { Context } from "./plugin.ts";
-import { CHANNEL_PROMPT } from "./stopturn.ts";
+import { CHANNEL_PROMPT, forgetTurns } from "./stopturn.ts";
 import { setupTacts } from "./tacts.ts";
 import { type Say } from "./tools.ts";
 import type { Laid } from "./turnend.ts";
@@ -467,6 +467,7 @@ export function setupChannel(
           if (params?.data?.automatic === false) {
             // only an attributed explicit transition lifts the stop
             halts.held(session);
+            if (session) forgetTurns(session); // its channel messages need no refusal any more (stopturn.ts)
             for (const s of session ? [session, ...descendantsOf(session, parents)] : [])
               if (!halts.halted(s)) cuts.forget(s, true);
           }

@@ -204,6 +204,33 @@ test("stop→held invalidates a late async put and ride even after a new prepara
   }
 });
 
+// The channel messages are kept per session: another session's traffic does not push a stopped
+// session's queued channel message out of memory.
+test("a stopped session's queued channel word stays refused after 2000 channel words of another session", async () => {
+  const { rec, stop, send } = await setup("stop-queued-traffic");
+  try {
+    const frame = { type: "message", id: "q-2", origin: "peer", body: "wake q-2" };
+    send("backlog", { frames: [frame], marks: ["q-2"], text: "Побудка: кадров 1\n\nwake q-2" });
+    await until(() => rec.prompts.some((p) => p.text.includes("wake q-2")), "the queued word");
+    const queued = rec.prompts.find((p) => p.text.includes("wake q-2"));
+    await stop();
+    const text = `${FRAME_MARK} ${queued.text}`;
+    await rec.promptRaw("root", text, { metadata: queued.metadata, messageID: "queued-2" });
+    for (let i = 0; i < 2000; i++)
+      await rec.promptRaw("other", `${FRAME_MARK} other ${i}`, {
+        metadata: queued.metadata,
+        messageID: `other-${i}`,
+      });
+    await assert.rejects(
+      rec.context("root", "context", rec.messages("root")),
+      /root/,
+      "the stopped session's channel word is still refused",
+    );
+  } finally {
+    await rec.stop();
+  }
+});
+
 // #8223, r43 #6866 point 1: a channel word OpenCode queued before the stop stays in its inbox
 // (no inbox.cancel in the plugin domain); its model request after the interrupt is refused. The
 // sign is the channel prompt's metadata, not the frame mark of its text — a human may type that.

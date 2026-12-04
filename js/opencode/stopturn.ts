@@ -5,18 +5,20 @@
 // (channel.ts deliver), which the human cannot type; the prompt hook remembers the id of each
 // message admitted with it, and the context hook refuses a stopped session's request whose latest
 // user message is one of those. The text's frame mark is not the sign: a human may type it. The
-// ids lie in a registry on globalThis, shared by the process's instances like the stops (halts.ts).
+// ids lie per session in a registry on globalThis, shared by the process's instances like the
+// stops (halts.ts): bounded per session, gone with the session's end or its explicit stand.
 /* eslint-disable @typescript-eslint/no-explicit-any -- the process registry lives on globalThis */
 import { GLOBAL_PREFIX, PRODUCT } from "../delivery/index.ts";
 
 /** The metadata key of a prompt the channel lays (channel.ts). */
 export const CHANNEL_PROMPT = `${PRODUCT}:channel`;
 
-/** How many admitted channel messages are remembered at most; older ones go. */
-const KEPT = 2000;
+/** How many admitted channel messages are remembered per session at most; older ones go. */
+const KEPT = 200;
 
-const laid = (): Set<string> => ((globalThis as any)[`${GLOBAL_PREFIX}ChannelTurns`] ??= new Set());
-const keyOf = (session: string, message: unknown): string => `${session}\0${String(message)}`;
+/** Per session: another session's traffic never pushes a stopped session's message out. */
+const laid = (): Map<string, Set<string>> =>
+  ((globalThis as any)[`${GLOBAL_PREFIX}ChannelTurnsBySession`] ??= new Map());
 
 interface Message {
   role?: unknown;
@@ -26,20 +28,21 @@ interface Message {
 /** The prompt hook: a message admitted with the channel's metadata is remembered by its id. */
 export function admitted(session: string, message: string, metadata: unknown): void {
   if ((metadata as Record<string, unknown> | undefined)?.[CHANNEL_PROMPT] !== true) return;
-  const all = laid();
-  all.add(keyOf(session, message));
-  for (const old of all) if (all.size > KEPT) all.delete(old);
+  const mine = laid().get(session) ?? new Set<string>();
+  laid().set(session, mine);
+  mine.add(message);
+  for (const old of mine) if (mine.size > KEPT) mine.delete(old);
 }
 
 /** The request's latest user message was laid by the channel. */
 export function channelTurn(session: string, messages: readonly Message[] | undefined): boolean {
   const last = [...(messages ?? [])].reverse().find((m) => m?.role === "user");
-  return !!last && laid().has(keyOf(session, last.id));
+  return !!last && !!laid().get(session)?.has(String(last.id));
 }
 
-/** The session was deleted: its remembered messages go. */
+/** The session ended, or its stop lifted by an explicit stand: its remembered messages go. */
 export function forgetTurns(session: string): void {
-  for (const k of laid()) if (k.startsWith(`${session}\0`)) laid().delete(k);
+  laid().delete(session);
 }
 
 /* eslint-enable @typescript-eslint/no-explicit-any */
