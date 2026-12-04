@@ -172,6 +172,24 @@ export function spillHeld(put: (raw: string) => void): number {
 }
 
 /**
+ * The ids of the server's frames the gate holds: a watchdog's ring replay leaves them out — a
+ * batch fired while the gate was closed still has its frames in the ring, and they come with it.
+ */
+export function heldIds(): Set<string> {
+  const ids = new Set<string>();
+  for (const h of G.held)
+    for (const raw of h.raws) {
+      try {
+        const id = (JSON.parse(raw) as { id?: unknown }).id;
+        if (typeof id === "string") ids.add(id);
+      } catch {
+        /* not a frame's JSON: no id to leave out */
+      }
+    }
+  return ids;
+}
+
+/**
  * A watchdog's ring (door.ts: it asks the cut per frame) — now, or once the gate opens, before
  * what the gate holds: the ring is what went out before the gate closed, the held deliveries then
  * reach that watchdog live, each once and in order, however many — the ring keeps only the last.

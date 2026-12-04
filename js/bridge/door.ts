@@ -33,7 +33,7 @@ import { closeServerKeeping, stampOf, unlinkOwned, writeOwned } from "./doorfile
 import { marksOf } from "./fanout.ts";
 import { GraphRetirements } from "./graph-retirements.ts";
 import { formerKeysOf } from "./holdrecord.ts";
-import { cutFor, whenOrdersRead } from "./ordergate.ts";
+import { cutFor, heldIds, whenOrdersRead } from "./ordergate.ts";
 import { countOnly, emitBatch, RoomBatch } from "./roomstack.ts";
 import { StaleBurst } from "./stale.ts";
 import { log } from "./streams.ts";
@@ -288,13 +288,16 @@ export class Door {
       // the ring is folded and marked by the bridge (#6569).
       const folded = foldedTacts(this.ring.map((r) => r.frame));
       for (const f of folded) if (f.id) noteSeen(this.seenPath, String(f.id), this.seen);
+      // A frame whose batch the gate holds comes with that batch, after the ring — not twice.
+      const gated = heldIds();
       const candidates = this.ring
         .filter(
           ({ frame }) =>
             frame?.type !== "message" ||
             (!folded.has(frame) &&
               !this.marks(String(frame.id ?? "")) &&
-              !this.roomBatch.holds(frame)),
+              !this.roomBatch.holds(frame) &&
+              !gated.has(String(frame.id ?? ""))),
         )
         .concat(this.roomBatch.takeGraph(), this.blockedGraph.splice(0))
         .filter(({ frame }) => !cutFor(this, frame)); // a seat whose stop is heard: its ring to no one
