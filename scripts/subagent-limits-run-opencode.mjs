@@ -36,6 +36,12 @@ const ROOT = [
   { name: "skill", args: { id: "establish-mcp" } },
   { name: "iskron_realm", args: { action: "list" } },
   { name: "subagent", args: { agent: "general", description: "probe child", prompt: "CHILD-PROBE scripted steps" } },
+  { name: "subagent", args: { agent: "ally", description: "probe ally", prompt: "ALLY-PROBE scripted steps" } },
+];
+// An agent of mode `all` (laid by the configuration below) keeps every skill and settings tool.
+const ALLY = [
+  { name: "skill", args: { id: "establish-mcp" } },
+  { name: "iskron_realm", args: { action: "list" } },
 ];
 const CHILD = [
   { name: "skill", args: { id: "establish-mcp" } },
@@ -59,9 +65,10 @@ try {
   llm = createServer(async (req, res) => {
     let data = ""; for await (const c of req) data += c;
     const body = JSON.parse(data), k = ++n, text = JSON.stringify(body.messages ?? []);
-    const steps = text.includes("CHILD-PROBE") && !text.includes("ROOT-PROBE") ? CHILD : ROOT;
+    const who = text.includes("ROOT-PROBE") ? "root" : text.includes("ALLY-PROBE") ? "ally" : text.includes("CHILD-PROBE") ? "child" : "root";
+    const steps = { root: ROOT, child: CHILD, ally: ALLY }[who];
     const tool = steps[(body.messages ?? []).filter((m) => m.role === "tool").length] ?? null;
-    if (tool) issued[`call_${k}`] = { child: steps === CHILD, ...tool };
+    if (tool) issued[`call_${k}`] = { who, ...tool };
     appendFileSync(join(out, "wire.jsonl"), JSON.stringify({ k, tool, tools: (body.tools ?? []).map((t) => t.function?.name ?? t.name) }) + "\n");
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     res.end(sse(tool ? { tool } : {}).replaceAll("call_realign_1", `call_${k}`));
@@ -69,7 +76,7 @@ try {
   await new Promise((r) => llm.listen(0, "127.0.0.1", r));
   copyFileSync(process.env.ISKRON_OPENCODE_PLUGIN || BUILT_PLUGIN, join(config, "plugins/iskron.js"));
   if (allowAll) writeFileSync(join(cwd, "opencode.json"), JSON.stringify({ permissions: [{ action: "*", resource: "*", effect: "allow" }] }));
-  writeFileSync(join(config, "opencode.json"), JSON.stringify({ model: "scripted/probe", snapshots: false, update: "disable", policies: [{ action: "provider.use", resource: "*", effect: "deny" }, { action: "provider.use", resource: "scripted", effect: "allow" }], providers: { scripted: { name: "Loopback", env: ["SCRIPTED_API_KEY"], package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: `http://127.0.0.1:${llm.address().port}/v1` }, models: { probe: { name: "Probe", limit: { context: 200000, output: 4096 }, capabilities: { tools: true } } } } } }));
+  writeFileSync(join(config, "opencode.json"), JSON.stringify({ model: "scripted/probe", snapshots: false, update: "disable", agents: { ally: { mode: "all", description: "An all-mode probe agent." } }, policies: [{ action: "provider.use", resource: "*", effect: "deny" }, { action: "provider.use", resource: "scripted", effect: "allow" }], providers: { scripted: { name: "Loopback", env: ["SCRIPTED_API_KEY"], package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: `http://127.0.0.1:${llm.address().port}/v1` }, models: { probe: { name: "Probe", limit: { context: 200000, output: 4096 }, capabilities: { tools: true } } } } } }));
   const opencode = (await exec("which", ["opencode"])).stdout.trim();
   const env = { PATH: `${dirname(opencode)}:${dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: home, TMPDIR: join(home, "tmp"), LANG: "en_US.UTF-8", XDG_CONFIG_HOME: join(home, ".config"), XDG_DATA_HOME: join(home, ".local/share"), XDG_STATE_HOME: join(home, ".local/state"), XDG_CACHE_HOME: join(home, ".cache"), OPENCODE_CONFIG_DIR: config, SCRIPTED_API_KEY: "probe", ISKRON_BRIDGE_PATH: process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE, ISKRON_BRIDGE_AUTH_DIR: auth, ISKRON_BRIDGE_URL: fake.mcpUrl, ISKRON_BRIDGE_TOKEN: PAT, ISKRON_BRIDGE_DAEMON: "0", ISKRON_BRIDGE_NO_UPDATE: "1", ISKRON_BRIDGE_NO_BROWSER: "1", ISKRON_ROOT_SEAT: "0" };
   const port = 40000 + Math.floor(Math.random() * 20000), server = `http://127.0.0.1:${port}`;
@@ -83,30 +90,31 @@ try {
   const session = await api("POST", "/api/session", { title: "subagent probe", location: { directory: cwd }, model: { providerID: "scripted", id: "probe" } });
   save("carrier.json", { version, allowAll, plugin: process.env.ISKRON_OPENCODE_PLUGIN || BUILT_PLUGIN, session: session.id });
   await api("POST", `/api/session/${session.id}/prompt`, { text: "ROOT-PROBE", resume: true });
-  for (let i = 0; i < 120 && n < 9; i++) await sleep(250);
+  for (let i = 0; i < 160 && Object.values(issued).filter((x) => x.who === "ally").length < 2; i++) await sleep(250);
   await sleep(2000);
   const sessions = await api("GET", "/api/session");
   const parts = {};
   for (const s of sessions) {
     const h = await api("GET", `/api/session/${s.id}/context`);
-    save(`history-${s.id === session.id ? "root" : "child"}.json`, h);
+    save(`history-${s.id === session.id ? "root" : s.id}.json`, h);
     for (const m of h) for (const p of m.content ?? []) if (p.state) parts[p.id] = { tool: p.name ?? p.tool, status: p.state.status, error: p.state.error ?? null };
   }
   save("parts.json", parts);
   save("issued.json", issued);
   prepared = true;
-  const part = (child, name, arg) =>
-    parts[Object.keys(issued).find((id) => issued[id].child === child && issued[id].name === name && (!arg || Object.values(issued[id].args).includes(arg)))];
-  const ok = (child, name, arg) => part(child, name, arg)?.status === "completed";
+  const part = (who, name, arg) =>
+    parts[Object.keys(issued).find((id) => issued[id].who === who && issued[id].name === name && (!arg || Object.values(issued[id].args).includes(arg)))];
+  const ok = (who, name, arg) => part(who, name, arg)?.status === "completed";
   console.log(`OpenCode ${version}${allowAll ? " (project allow-all)" : ""}`);
-  verdict(ok(false, "skill", "establish-mcp") && ok(false, "iskron_realm") && ok(false, "subagent"), "root: establish-mcp, iskron_realm and the subagent complete");
-  const denied = part(true, "skill", "establish-mcp")?.error?.type === "permission.rejected";
-  const unavailable = /No tool named "iskron_realm"/.test(part(true, "iskron_realm")?.error?.message ?? "");
+  verdict(ok("root", "skill", "establish-mcp") && ok("root", "iskron_realm") && ok("root", "subagent", "general") && ok("root", "subagent", "ally"), "root: establish-mcp, iskron_realm and both subagents complete");
+  const denied = part("child", "skill", "establish-mcp")?.error?.type === "permission.rejected";
+  const unavailable = /No tool named "iskron_realm"/.test(part("child", "iskron_realm")?.error?.message ?? "");
   verdict(allowAll ? !denied : denied, `child: establish-mcp ${allowAll ? "loads (allow-all wins)" : "refused by permission"}`);
-  verdict(ok(true, "skill", "writing"), "child: writing loads");
-  verdict(ok(true, "skill", "my-own"), "child: the user's own skill loads");
-  verdict(allowAll ? ok(true, "iskron_realm") : unavailable, `child: iskron_realm ${allowAll ? "completes (allow-all wins)" : "not available"}`);
-  verdict(ok(true, "iskron_orient"), "child: iskron_orient completes");
+  verdict(ok("child", "skill", "writing"), "child: writing loads");
+  verdict(ok("child", "skill", "my-own"), "child: the user's own skill loads");
+  verdict(allowAll ? ok("child", "iskron_realm") : unavailable, `child: iskron_realm ${allowAll ? "completes (allow-all wins)" : "not available"}`);
+  verdict(ok("child", "iskron_orient"), "child: iskron_orient completes");
+  verdict(ok("ally", "skill", "establish-mcp") && ok("ally", "iskron_realm"), "all-mode agent: establish-mcp and iskron_realm complete");
 } catch (e) { console.error(e.stack); writeFileSync(join(out, "failure.txt"), e.stack + "\n"); process.exitCode = prepared ? 1 : 2; }
 finally {
   if (serve && serve.exitCode === null) { serve.kill("SIGTERM"); await sleep(1500); if (serve.exitCode === null) serve.kill("SIGKILL"); }
