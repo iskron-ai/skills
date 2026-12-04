@@ -211,6 +211,105 @@ test("a moved satellite's list_changed relists by its root's bridge in the other
   await until(() => A.tools().has("iskron_moved"), "the new tool in A's catalog", 8000);
 });
 
+// The owner instance publishes a list fetched through its bridge by another instance through its
+// own queue: a failed reload there leaves that instance pending, and its next call publishes.
+test("the owner instance's failed publish is retried by its own next call", async (t) => {
+  const { fake, cwd } = await setup(t);
+  fake.state.tools = TOOLS;
+  const elsewhere = mkdtempSync(join(SANDBOX, "caps-owner-"));
+  const sessions = [
+    { id: "root", location: { directory: cwd } },
+    { id: "child", parentID: "root", location: { directory: elsewhere } },
+  ];
+  const env = {
+    ISKRON_BRIDGE_PATH: REAL_BRIDGE,
+    ISKRON_BRIDGE_URL: fake.mcpUrl,
+    ISKRON_BRIDGE_TOKEN: "nks_pat_stand",
+    ISKRON_BRIDGE_DAEMON: "0",
+    ISKRON_BRIDGE_NO_UPDATE: "1",
+    ISKRON_BRIDGE_IDLE_MS: "800",
+    ISKRON_BRIDGE_REAP_MS: "100",
+  };
+  const A = await plugin(env, { location: { directory: cwd }, sessions });
+  const B = await plugin(env, { location: { directory: elsewhere }, sessions });
+  t.after(async () => (await B.stop(), await A.stop()));
+  await until(() => A.tools().has("iskron_stand") && B.tools().has("iskron_stand"), "tools");
+  await A.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931", name: "owner-root" }, "root");
+  await B.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931" }, "child");
+  await new Promise((r) => setTimeout(r, 1500)); // B's spare is reaped
+  const reload = A.ctx.tool.reload;
+  let fail = true;
+  A.ctx.tool.reload = async () => {
+    if (fail) {
+      fail = false;
+      throw new Error("A's reload refused");
+    }
+    return reload();
+  };
+  const fresh = { name: "iskron_owner", description: "o", inputSchema: { type: "object" } };
+  fake.state.tools = [...TOOLS, fresh];
+  await fake.control({ list_changed: true });
+  await B.call("iskron_orient", { realm: "@nks/nks-dev" }, "child"); // only B's child hears it
+  await until(() => B.tools().has("iskron_owner"), "B's catalog", 8000);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(!fail, "A's publish was tried and refused");
+  assert.ok(!A.tools().has("iskron_owner"), "A not published yet");
+  await A.call("iskron_orient", { realm: "@nks/nks-dev" }, "root"); // A's own next call
+  await until(() => A.tools().has("iskron_owner"), "A's retried publish", 8000);
+});
+
+// Two publishes into A's catalog overlap: an older list handed over from B's relist (through A's
+// bridge) is still reloading when A's own relist brings a newer one; the older reload then fails.
+// Publication is one queue per instance and a restore never covers a newer list: A stays new.
+test("an older publish whose reload fails after a newer one does not undo it", async (t) => {
+  const { fake, cwd } = await setup(t);
+  const tool = (name) => ({ name, description: name, inputSchema: { type: "object" } });
+  fake.state.tools = TOOLS;
+  const elsewhere = mkdtempSync(join(SANDBOX, "caps-overlap-"));
+  const sessions = [
+    { id: "root", location: { directory: cwd } },
+    { id: "child", parentID: "root", location: { directory: elsewhere } },
+  ];
+  const env = {
+    ISKRON_BRIDGE_PATH: REAL_BRIDGE,
+    ISKRON_BRIDGE_URL: fake.mcpUrl,
+    ISKRON_BRIDGE_TOKEN: "nks_pat_stand",
+    ISKRON_BRIDGE_DAEMON: "0",
+    ISKRON_BRIDGE_NO_UPDATE: "1",
+    ISKRON_BRIDGE_IDLE_MS: "800",
+    ISKRON_BRIDGE_REAP_MS: "100",
+  };
+  const A = await plugin(env, { location: { directory: cwd }, sessions });
+  const B = await plugin(env, { location: { directory: elsewhere }, sessions });
+  t.after(async () => (await B.stop(), await A.stop()));
+  await until(() => A.tools().has("iskron_stand") && B.tools().has("iskron_stand"), "tools");
+  await A.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931", name: "ovl-root" }, "root");
+  await B.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931" }, "child");
+  await new Promise((r) => setTimeout(r, 1500)); // B's spare is reaped
+  const reload = A.ctx.tool.reload;
+  let started = false;
+  A.ctx.tool.reload = async () => {
+    if (!started) {
+      started = true;
+      await new Promise((r) => setTimeout(r, 800)); // the old list's reload: slow, then refused
+      throw new Error("old reload refused");
+    }
+    return reload();
+  };
+  fake.state.tools = [...TOOLS, tool("iskron_old")];
+  await fake.control({ list_changed: true });
+  await B.call("iskron_orient", { realm: "@nks/nks-dev" }, "child"); // B relists through A's bridge
+  await until(() => started, "A's publish of the old list under way", 8000);
+  fake.state.tools = [...TOOLS, tool("iskron_new")];
+  await fake.control({ list_changed: true });
+  await A.call("iskron_orient", { realm: "@nks/nks-dev" }, "root"); // A relists: the new list
+  await until(() => A.tools().has("iskron_new"), "A's new catalog", 8000);
+  await new Promise((r) => setTimeout(r, 1200)); // past the old reload's refusal
+  await A.ctx.tool.reload(); // the catalog as A's state holds it now
+  assert.ok(A.tools().has("iskron_new"), "A's catalog stays new");
+  assert.ok(!A.tools().has("iskron_old"), "the old list did not land");
+});
+
 // A changed list is committed only once the catalog's reload published it: a failed reload keeps
 // the change, and the next full-bridge call publishes it.
 test("a relist whose reload rejects once is published by the next call", async (t) => {

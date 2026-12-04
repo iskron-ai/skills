@@ -4,7 +4,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- bridge answers come without a schema */
 import { OPENCODE, TOOL_PREFIX } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
-import { applyList, type Catalog, listTools, retryPause, sleep } from "./bridge-io.ts";
+import { type Catalog, listTools, retryPause, sleep } from "./bridge-io.ts";
 import type { Listed } from "./half.ts";
 import { STAND_TOOL } from "./satellite.ts";
 import { type Slot } from "./slot.ts";
@@ -34,7 +34,8 @@ export interface FirstListOptions {
   spare: { get: () => Slot | null; set: (slot: Slot | null) => void };
   stopped: () => boolean;
   state: Catalog & { serverSeen: boolean };
-  reload: () => Promise<void>;
+  /** Into the instance's catalog through its one publish queue (relist.ts). */
+  publish: (list: unknown[], askedAt: number) => Promise<void>;
   say: Say;
   /** The first list failed — the bridge died or the server refused; the retries go on. */
   missed: () => void;
@@ -53,8 +54,8 @@ export async function listInBackground(o: FirstListOptions): Promise<void> {
       const askedAt = Date.now();
       const list = await listTools(first.bridge);
       o.state.serverSeen = true;
-      // The choke point of the catalog: a relist asked later keeps its list (#12111).
-      await applyList(o.state, list, askedAt, o.reload);
+      // Through the instance's one publish queue: a relist asked later keeps its list (#12111).
+      await o.publish(list, askedAt);
       o.say(W.raised(list.length), "info");
       return;
     } catch (e) {

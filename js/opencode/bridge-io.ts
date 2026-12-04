@@ -14,14 +14,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  BRIDGE_FILE,
-  envName,
-  HALTS_CAPABILITY,
-  HOME_DIR,
-  OPENCODE,
-  PLUGIN,
-} from "../delivery/index.ts";
+import { BRIDGE_FILE, envName, HALTS_CAPABILITY, HOME_DIR, OPENCODE } from "../delivery/index.ts";
 import { type Bridge, resultToContent } from "../shared/bridge-client.ts";
 import { OPENCODE_CLIENT } from "../shared/clients.ts";
 import { FIELDS_CAPABILITIES } from "../shared/fields.ts";
@@ -229,29 +222,6 @@ export function textOf(result: any): string {
 
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-/** The server changed its tools and the bridge said list_changed (#5406): reread and replace. */
-export async function refreshToolList(
-  b: Bridge,
-  state: Catalog,
-  reload: () => Promise<void>,
-  say: (text: string, level: "info" | "warning") => void,
-  live: () => boolean, // the plugin is not stopped: after a stop — no replacement, no word
-  also?: (list: unknown[], askedAt: number) => void, // the bridge's own instance, if another (slot.ts)
-): Promise<boolean> {
-  try {
-    const askedAt = Date.now();
-    const list = await listTools(b);
-    also?.(list, askedAt);
-    if (!live() || (await applyList(state, list, askedAt, reload)) !== "changed") return true;
-    say(words(OPENCODE).serverChanged(list.length), "info");
-    return true;
-  } catch (e) {
-    if (!live()) return true;
-    say(words(PLUGIN).relistFailed((e as Error).message), "warning");
-    return false; // refused, or the catalog not reloaded: the caller keeps the change pending
-  }
-}
-
 /** An instance's catalog; `askedAt` — when its list was asked (0 — the cache or nothing). */
 export interface Catalog {
   listed: unknown[];
@@ -262,8 +232,9 @@ export interface Catalog {
 /**
  * The one choke point of the catalog (#12111): the first list and every relist land here. A list
  * asked earlier than the one the catalog holds never replaces it — in memory as on disk. A changed
- * list is committed only once `reload` published it: a reload that fails puts the catalog back and
- * throws, so a retry still sees the change.
+ * list is committed only once `reload` published it: a reload that fails puts the catalog back —
+ * only if nothing newer was published meanwhile — and throws, so a retry still sees the change.
+ * Called through an instance's one publish queue (relist.ts).
  */
 export async function applyList(
   state: Catalog,
@@ -282,7 +253,7 @@ export async function applyList(
   try {
     await reload(); // the transform reads state.listed
   } catch (e) {
-    Object.assign(state, was);
+    if (state.askedAt === askedAt && state.listed === list) Object.assign(state, was);
     throw e;
   }
   writeCache(list, askedAt);

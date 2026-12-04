@@ -4,15 +4,7 @@ import { LOGGERS, method, OPENCODE, PLUGIN, SPAWNED_FOR_ENV } from "../delivery/
 import { Bridge, toParameters } from "../shared/bridge-client.ts";
 import { words } from "../shared/lang.ts";
 import { createAdopt } from "./adopt.ts";
-import {
-  applyList,
-  authDir,
-  buildsLine,
-  findBridge,
-  readCache,
-  refreshToolList,
-  slotReady,
-} from "./bridge-io.ts";
+import { authDir, buildsLine, findBridge, readCache, slotReady } from "./bridge-io.ts";
 import { createChildren } from "./children.ts";
 import { answerHalt } from "./cuts.ts";
 import { listedKind, listInBackground, waitListed } from "./firstlist.ts";
@@ -34,6 +26,7 @@ import type { Context } from "./plugin.ts";
 import { type EndEvent, type PutDown } from "./putdown.ts";
 import { startReaper } from "./reaper.ts";
 import { revokeAsLauncher } from "./release.ts";
+import { createRelist } from "./relist.ts";
 import { toldAside, wireNotes } from "./replynotes.ts";
 import { OwnedSlots, type Reservation } from "./reserve.ts";
 import { canonOf, type SeatAnswer } from "./rootseat-by.ts";
@@ -41,7 +34,7 @@ import { createSeatLife, explicitHeld } from "./rootseat-tools.ts";
 import { childWriteRefusal, createRunEnds, declaresAction, readsOnly } from "./runends.ts";
 import { asSatellite, STAND_TOOL, standsBy } from "./satellite.ts";
 import { inSlot } from "./service.ts";
-import { createRelist, type Slot, type TakeList } from "./slot.ts";
+import { type Slot } from "./slot.ts";
 import { statusLines, statusTool } from "./status.ts";
 
 export type Say = (text: string, level: "info" | "warning" | "error") => void;
@@ -282,10 +275,8 @@ export async function setupTools(
   };
 
   const [reload, live] = [() => ctx.tool.reload(), () => !stopped];
-  // A child's list_changed: by its root's bridge in any instance — never narrowed, never lost (#12111).
-  const reread = (b: Bridge, also?: TakeList) => refreshToolList(b, state, reload, say, live, also);
-  const take: TakeList = (l, at) => void applyList(state, l, at, reload).catch(() => {});
-  const relists = createRelist(slots, () => spare, rootOf, reread, take);
+  // Relisting and this instance's one publish queue (relist.ts, #12111).
+  const relists = createRelist({ slots, spare: () => spare, rootOf, state, reload, say, live });
   const statusText = (): string =>
     statusLines(path, builds, login, state, slots.size, spare ? 1 : 0);
 
@@ -421,7 +412,7 @@ export async function setupTools(
     spare: { get: () => spare, set: (s) => (spare = s) },
     stopped: () => stopped,
     state,
-    reload: () => ctx.tool.reload(),
+    publish: relists.publish,
     say,
     missed: () => (missed = true),
   });
