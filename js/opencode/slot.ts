@@ -65,7 +65,7 @@ export function createRelist(
   slots: ReadonlyMap<string, Slot>,
   spare: () => Slot | null,
   rootOf: (session: string) => Promise<string>,
-  reread: (bridge: Slot["bridge"]) => Promise<unknown>,
+  reread: (bridge: Slot["bridge"]) => Promise<boolean>,
 ) {
   let pending = false;
   let running = false;
@@ -74,7 +74,8 @@ export function createRelist(
     if (running) return void (next = b);
     running = true;
     try {
-      await reread(b);
+      // A refused relist keeps the change pending: the next full-bridge call retries it.
+      if (!(await reread(b))) pending = true;
     } finally {
       running = false;
     }

@@ -276,6 +276,7 @@ export async function setupTools(
   const state = {
     listed: readCache() ?? ([] as any[]),
     source: W.fromCache(),
+    askedAt: 0, // when the catalog's list was asked (bridge-io.ts applyList)
     serverSeen: false,
   };
 

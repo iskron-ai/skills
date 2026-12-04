@@ -232,22 +232,46 @@ export function textOf(result: any): string {
 /** The server changed its tools and the bridge said list_changed (#5406): reread and replace. */
 export async function refreshToolList(
   b: Bridge,
-  state: { listed: any[]; source: string },
+  state: Catalog,
   reload: () => Promise<void>,
   say: (text: string, level: "info" | "warning") => void,
   live: () => boolean, // the plugin is not stopped: after a stop — no replacement, no word
-): Promise<void> {
+): Promise<boolean> {
   try {
     const askedAt = Date.now();
     const list = await listTools(b);
-    if (!live() || JSON.stringify(list) === JSON.stringify(state.listed)) return;
-    state.listed = list;
-    state.source = words(OPENCODE).fromServer();
-    writeCache(list, askedAt);
+    if (!live() || applyList(state, list, askedAt) !== "changed") return true;
     await reload();
     say(words(OPENCODE).serverChanged(list.length), "info");
+    return true;
   } catch (e) {
-    if (!live()) return;
+    if (!live()) return true;
     say(words(PLUGIN).relistFailed((e as Error).message), "warning");
+    return false; // refused: the caller keeps the change pending
   }
+}
+
+/** An instance's catalog; `askedAt` — when its list was asked (0 — the cache or nothing). */
+export interface Catalog {
+  listed: unknown[];
+  source: string;
+  askedAt: number;
+}
+
+/**
+ * The one choke point of the catalog (#12111): the first list and every relist land here. A list
+ * asked earlier than the one the catalog holds never replaces it — in memory as on disk.
+ */
+export function applyList(
+  state: Catalog,
+  list: unknown[],
+  askedAt: number,
+): "older" | "same" | "changed" {
+  if (state.askedAt > askedAt) return "older";
+  state.askedAt = askedAt;
+  state.source = words(OPENCODE).fromServer();
+  writeCache(list, askedAt);
+  if (JSON.stringify(list) === JSON.stringify(state.listed)) return "same";
+  state.listed = list;
+  return "changed";
 }

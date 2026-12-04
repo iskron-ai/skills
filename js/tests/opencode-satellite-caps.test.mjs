@@ -5,8 +5,8 @@
 // at any copy.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 import { SETTINGS_PERMISSION, SETTINGS_SKILLS } from "../delivery/index.ts";
@@ -319,6 +319,54 @@ test("two instances: an older list answering last does not overwrite the newer o
   const disk = readFileSync(cache, "utf8");
   assert.match(disk, /iskron_new/, "the disk keeps B's newer list");
   assert.doesNotMatch(disk, /iskron_old/, "A's older answer did not land on disk");
+});
+
+// Every write of the catalog goes through one choke point: the first list, answering after a relist
+// asked later, does not replace the newer catalog.
+test("a delayed first list after a fresh relist: the catalog stays new", async (t) => {
+  const { fake, cwd } = await setup(t);
+  const tool = (name) => ({ name, description: name, inputSchema: { type: "object" } });
+  fake.state.tools = [...TOOLS, tool("iskron_old")];
+  fake.state.listDelays = [2500]; // the first list ("old") answers late
+  // A cached catalog: setup does not wait for the first list.
+  const cache = join(process.env.ISKRON_BRIDGE_AUTH_DIR, "opencode-tools.json");
+  mkdirSync(dirname(cache), { recursive: true });
+  writeFileSync(cache, JSON.stringify(TOOLS));
+  const rec = await plugin(
+    {
+      ISKRON_BRIDGE_PATH: REAL_BRIDGE,
+      ISKRON_BRIDGE_URL: fake.mcpUrl,
+      ISKRON_BRIDGE_TOKEN: "nks_pat_stand",
+      ISKRON_BRIDGE_DAEMON: "0",
+      ISKRON_BRIDGE_NO_UPDATE: "1",
+    },
+    { location: { directory: cwd }, sessions: [{ id: "root", location: { directory: cwd } }] },
+  );
+  t.after(() => rec.stop());
+  await rec.call("iskron_orient", { realm: "@nks/nks-dev" }, "root");
+  await new Promise((r) => setTimeout(r, 300)); // the first list is asked, its answer held
+  fake.state.tools = [...TOOLS, tool("iskron_new")];
+  await fake.control({ list_changed: true });
+  await rec.call("iskron_orient", { realm: "@nks/nks-dev" }, "root");
+  await until(() => rec.tools().has("iskron_new"), "the relisted catalog", 8000);
+  await new Promise((r) => setTimeout(r, 3000)); // past the late first list
+  assert.ok(rec.tools().has("iskron_new"), "the catalog stays new");
+  assert.ok(!rec.tools().has("iskron_old"), "the older first list did not land");
+});
+
+// A relist the full bridge refused keeps the change pending: the next full-bridge call retries.
+test("a root relist refused once is retried by the next root call", async (t) => {
+  const { fake, rec } = await pair(t);
+  const fresh = { name: "iskron_retried", description: "retried", inputSchema: { type: "object" } };
+  fake.state.tools = [...TOOLS, fresh];
+  fake.state.listError = true; // the relist's tools/list is refused
+  await fake.control({ list_changed: true });
+  await rec.call("iskron_orient", { realm: "@nks/nks-dev" }, "root");
+  await new Promise((r) => setTimeout(r, 500));
+  assert.ok(!rec.tools().has("iskron_retried"), "refused — the change waits");
+  fake.state.listError = false;
+  await rec.call("iskron_orient", { realm: "@nks/nks-dev" }, "root");
+  await until(() => rec.tools().has("iskron_retried"), "the retried relist", 8000);
 });
 
 test("a satellite's list_changed does not narrow the shared catalog: the root keeps its settings tools", async (t) => {
