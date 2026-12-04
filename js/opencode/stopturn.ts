@@ -22,12 +22,18 @@ import { checkpoint } from "./hook-context.ts";
 /** The metadata key of a prompt the channel lays (channel.ts). */
 export const CHANNEL_PROMPT = `${PRODUCT}:channel`;
 
-/** How many admitted channel messages are remembered per session at most; older ones go. */
-const KEPT = 200;
+/**
+ * A safety cap on a session's remembered channel messages; the oldest goes past it. They go by
+ * use: once the turn a message opened has run to its end in a live session (turnEnded).
+ */
+const KEPT = 1000;
 
 /** Per session: another session's traffic never pushes a stopped session's message out. */
 const laid = (): Map<string, Set<string>> =>
   ((globalThis as any)[`${GLOBAL_PREFIX}ChannelTurnsBySession`] ??= new Map());
+/** Per session: the channel messages whose turn has started in a live session. */
+const running = (): Map<string, Set<string>> =>
+  ((globalThis as any)[`${GLOBAL_PREFIX}ChannelTurnsRunning`] ??= new Map());
 
 interface Message {
   role: unknown;
@@ -104,9 +110,48 @@ export function channelTurn(session: string, messages: readonly Message[] | unde
   return !!last && !!mine && idsOf(last).some((id) => mine.has(id));
 }
 
+/**
+ * A live session's model request (the context hook, past the refusal): the channel message it
+ * answers for has its turn running. A stopped session's request counts for nothing here.
+ */
+export function turnStarted(session: string, messages: readonly Message[] | undefined): void {
+  const last = [...(messages ?? [])].reverse().find((m) => m?.role === "user");
+  const mine = laid().get(session);
+  if (!last || !mine) return;
+  for (const id of idsOf(last))
+    if (mine.has(id)) running().set(session, (running().get(session) ?? new Set()).add(id));
+}
+
+const ENDS = new Set<unknown>([
+  "session.execution.succeeded",
+  "session.idle",
+  "session.execution.failed",
+  "session.execution.interrupted",
+]);
+
+/**
+ * A session's turn ended (OpenCode's event): in a live session (`halted` false) the channel
+ * messages whose turn ran are used — they go; a stopped session keeps every one, its refused
+ * turn's message too. The disk's refusal back as persistTurns gives it.
+ */
+export function turnEnded(ev: unknown, halted: (s: string) => boolean): string | null {
+  const e = ev as { type?: unknown; data?: { sessionID?: unknown } } | null;
+  const s = e?.data?.sessionID;
+  if (typeof s !== "string" || !ENDS.has(e?.type)) return null;
+  const ran = running().get(s);
+  running().delete(s);
+  if (!ran?.size || halted(s)) return null;
+  const mine = laid().get(s);
+  for (const id of ran) mine?.delete(id);
+  if (mine?.size) return persistTurns(s);
+  forgetTurns(s);
+  return null;
+}
+
 /** The session ended, or an explicit stand lifted its stop: its remembered messages go. */
 export function forgetTurns(session: string): void {
   laid().delete(session);
+  running().delete(session);
   try {
     unlinkSync(fileOf(session));
   } catch {

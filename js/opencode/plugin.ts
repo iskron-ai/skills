@@ -43,7 +43,7 @@ import { startWords, watchCover } from "./rootseat-start.ts";
 import { createRoots } from "./sessionroots.ts";
 import { setupSkillReads } from "./skillread.ts";
 import { createSpawnStarts } from "./spawned-for.ts";
-import { admitted, channelTurn, forgetTurns } from "./stopturn.ts";
+import { admitted, channelTurn, forgetTurns, turnEnded, turnStarted } from "./stopturn.ts";
 import { type Say, setupTools } from "./tools.ts";
 import { createTurnEnds } from "./turnend.ts";
 import { createTwins, sweepAll } from "./twins.ts";
@@ -269,6 +269,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         // A channel word queued before the stop opens no turn of the stopped session, nor the
         // compaction it would trigger before its turn's request (stopturn.ts).
         if (stops.halted(sid) && channelTurn(sid, req.messages)) throw new Error(W.haltedTurn(sid));
+        if (hook === "context" && !stops.halted(sid)) turnStarted(sid, req.messages);
         annotate(req, (s) => half.leadOf(s));
         if (hook === "compaction") {
           hookContext.compact(sid);
@@ -365,6 +366,8 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         pulse.onEvent(ev);
         compaction.onEvent(ev);
         turns.onEvent(ev);
+        const unkept = turnEnded(ev, (s) => stops.halted(s)); // a live turn's channel message is used (stopturn.ts)
+        if (id && unkept) say(W.haltUnwritten(id, unkept), "warning");
         archive.onEvent(ev); // archived — ended, out of the archive — live again (archive.ts)
         switch (ev?.type) {
           case "session.compaction.failed":

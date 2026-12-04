@@ -274,6 +274,44 @@ test("a channel word admitted before a plugin restart is refused after a stop in
   }
 });
 
+// Channel messages go by use, not by count: 200 later admissions do not push out a channel word
+// still pending; one whose turn ran to its end in a live session goes.
+test("a pending channel word stays refused after 200 later admissions; one whose live turn ended goes", async () => {
+  const { rec, stop, send } = await setup("stop-pending-201");
+  try {
+    const frame = { type: "message", id: "q-10", origin: "peer", body: "wake q-10" };
+    send("backlog", { frames: [frame], marks: ["q-10"], text: "Побудка: кадров 1\n\nwake q-10" });
+    await until(() => rec.prompts.some((p) => p.text.includes("wake q-10")), "the queued word");
+    const queued = rec.prompts.find((p) => p.text.includes("wake q-10"));
+    const admit = (id) =>
+      rec.promptRaw("root", `${FRAME_MARK} ${queued.text} ${id}`, {
+        metadata: queued.metadata,
+        messageID: id,
+      });
+    await admit("used-10"); // its turn runs in the live session and ends
+    const used = rec.messages("root");
+    await rec.context("root", "context", used);
+    rec.emit({ type: "session.execution.succeeded", data: { sessionID: "root" } });
+    await delay(100);
+    await admit("first-10");
+    const first = rec.messages("root").filter((m) => m.id !== "used-10");
+    for (let i = 0; i < 200; i++) await admit(`later-10-${i}`);
+    await stop();
+    await assert.rejects(
+      rec.context("root", "context", first),
+      /root/,
+      "the first pending channel word, pushed out by count",
+    );
+    assert.match(
+      await rec.context("root", "context", used),
+      /OWNER_STOP/,
+      "a channel word whose live turn ended is used: no refusal",
+    );
+  } finally {
+    await rec.stop();
+  }
+});
+
 // The queued channel word may trigger autocompaction: its summarization request goes before the
 // turn's own; the compaction hook refuses it as the context hook refuses the turn.
 test("a stopped session's queued channel word triggers no compaction: the compaction hook refuses it", async () => {
