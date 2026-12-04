@@ -16,6 +16,7 @@ import { join } from "node:path";
 
 import { GLOBAL_PREFIX, PRODUCT } from "../delivery/index.ts";
 import { authDir } from "./bridge-io.ts";
+import { checkpoint } from "./hook-context.ts";
 
 /** The metadata key of a prompt the channel lays (channel.ts). */
 export const CHANNEL_PROMPT = `${PRODUCT}:channel`;
@@ -28,19 +29,19 @@ const laid = (): Map<string, Set<string>> =>
   ((globalThis as any)[`${GLOBAL_PREFIX}ChannelTurnsBySession`] ??= new Map());
 
 interface Message {
-  role?: unknown;
+  role: unknown;
   id?: unknown;
   metadata?: unknown;
+  content?: unknown;
 }
 
 /**
- * The ids a user message answers for: its own and, for a checkpoint that compaction put in its
- * place, the original's it keeps in metadata.keepID (hook-context.ts checkpoint).
+ * The ids a user message answers for: its own and, only for a checkpoint compaction put in its
+ * place, the original's it keeps in metadata.keepID — told apart as hook-context.ts does (#9867):
+ * a keepID on a human's input is no sign.
  */
-const idsOf = (m: Message): string[] => {
-  const keep = (m.metadata as { keepID?: unknown } | null | undefined)?.keepID;
-  return [m.id, keep].filter((x): x is string => typeof x === "string");
-};
+const idsOf = (m: Message): string[] =>
+  [m.id, checkpoint(m)].filter((x): x is string => typeof x === "string");
 
 /** Next to the stop record (halts.ts opencode-stopped.*): the stopped session's channel messages. */
 const fileOf = (session: string): string =>

@@ -285,6 +285,31 @@ test("a stopped session's queued channel word stays refused after compaction put
   }
 });
 
+// A keepID on a human's input (not a checkpoint) is no sign of the channel: the input goes.
+test("a human's input carrying a keepID of the channel word in a stopped session is not refused", async () => {
+  const { rec, stop, send } = await setup("stop-human-keep");
+  try {
+    const frame = { type: "message", id: "q-7", origin: "peer", body: "wake q-7" };
+    send("backlog", { frames: [frame], marks: ["q-7"], text: "Побудка: кадров 1\n\nwake q-7" });
+    await until(() => rec.prompts.some((p) => p.text.includes("wake q-7")), "the queued word");
+    const queued = rec.prompts.find((p) => p.text.includes("wake q-7"));
+    await stop();
+    const text = `${FRAME_MARK} ${queued.text}`;
+    await rec.promptRaw("root", text, { metadata: queued.metadata, messageID: "queued-7" });
+    await rec.promptRaw("root", "about queued-7", {
+      metadata: { keepID: "queued-7" },
+      messageID: "human-7",
+    });
+    assert.match(
+      await rec.context("root", "context", rec.messages("root")),
+      /OWNER_STOP/,
+      "the human's input goes, with the stop word",
+    );
+  } finally {
+    await rec.stop();
+  }
+});
+
 // The channel messages are kept per session: another session's traffic does not push a stopped
 // session's queued channel message out of memory.
 test("a stopped session's queued channel word stays refused after 2000 channel words of another session", async () => {
