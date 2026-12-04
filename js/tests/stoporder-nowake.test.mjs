@@ -144,24 +144,25 @@ test("a watchdog attaching during the orders read after a reconnect gets its rin
   assert.doesNotMatch(out.text, /ring-word/, `the ring's word was replayed:\n${out.text}`);
 });
 
-// The read's page cap (50) reached while the cursor still moves: not through — read again.
-test("an orders read stopped by its page cap with more pages left is read again", async (t) => {
-  const { fake } = await standing(t);
-  const others = Array.from({ length: 51 }, (_, i) => ({
+// The read's page cap (50) reached while the cursor still moves ends one pass, not the wait: the
+// next pass goes on from the cursor reached, the frames still held.
+test("an own order on page 51 behind 50 other bridges' orders: no word before the stop", async (t) => {
+  const { fake, b, id } = await standing(t);
+  const others = Array.from({ length: 50 }, (_, i) => ({
     id: `ord-other-${i}`,
     standing_id: `another-seat-${i}`,
     frame: false,
   }));
-  await fake.control({ stop_orders: others });
+  await fake.control({ stop_orders: [...others, { id: "ord-51", standing_id: id, frame: false }] });
   slowReads(fake, 0, 1);
   const reads = fake.state.orders.reads;
   await fake.control({ ws_close: 1012 });
-  await until(() => fake.state.orders.reads >= reads + 50, "the read up to its cap", 10_000);
-  await pause(2500); // past the first retry's pause (1 s)
-  assert.ok(
-    fake.state.orders.reads > reads + 50,
-    `read again after the cap: ${fake.state.orders.reads - reads} pages asked`,
-  );
+  await until(() => fake.state.orders.reads > reads, "the read on the new hello", 10_000);
+  await fake.control({ ws_send: word("past-cap") });
+  await until(() => kindAt(b, "stopped") >= 0, "the stop executed by page 51", 10_000);
+  await pause(300);
+  assert.ok(fake.state.orders.reads > reads + 50, "the own order came past the cap");
+  assert.deepEqual(given(b, "past-cap"), [], "the word went in before the stop");
 });
 
 // The bound is per page: pages that keep answering, each within the timeout, keep the frames

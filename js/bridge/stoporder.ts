@@ -23,7 +23,7 @@ import {
   windowEnd,
 } from "./orderack.ts";
 import { fly } from "./orderflight.ts";
-import { readOnHello } from "./ordergate.ts";
+import { type Read, readOnHello } from "./ordergate.ts";
 import { awaitHalt, confirmsHalts, SILENT } from "./orderhalt.ts";
 import { isTerminal, type OrderEntry, readOrder, writeOrder } from "./orderjournal.ts";
 import { readOpenOrders } from "./orderread.ts";
@@ -162,7 +162,8 @@ function onOrder(url: string, frame: Frame | null): boolean {
   if (frame?.type === "hello") {
     repeatLater(true); // a new socket — a new chance for outcomes the api has not taken
     const take = (orders: Order[]) => orders.map((o) => execute(o, base, false));
-    readOnHello((paged, asking) => void readOpenOrders(base, take, paged, asking), TIMEOUT_MS);
+    const read = (...a: Parameters<Read>) => void readOpenOrders(base, take, ...a);
+    readOnHello(read, TIMEOUT_MS);
     return false;
   }
   if (frame?.type !== "stop") return false;

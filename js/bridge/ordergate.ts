@@ -4,6 +4,7 @@
 // waits (hold.ts deliverTo), direct words too: an order of its seat cuts its door first
 // (stophold.ts heardStop). A held frame keeps the seat it was routed to: given to that door after
 // the read, or to no one if the seat went or its stop is heard meanwhile — never re-addressed. A
+// pass that hit its page cap goes on from the cursor it reached, the frames still held. A
 // read the api did not answer is tried again on a growing pause, a bounded number of times, until
 // the next hello starts a read of its own.
 import { scoped } from "../shared/scope.ts";
@@ -12,8 +13,19 @@ import { standingLog } from "./store.ts";
 
 const RETRY_MS = [1000, 2000, 5000, 15_000, 30_000];
 
-/** One read: `paged(ok)` once its pages are through, ok false — the api was not reached; `asking` before each page. */
-export type Read = (paged: (ok: boolean) => void, asking: () => void) => void;
+/**
+ * One read pass from `from` (absent — the home's cursor): `paged(ok)` once its pages are through,
+ * ok false — the api was not reached; `paged(ok, next)` — its page cap reached, more from `next`;
+ * `asking` before each page.
+ */
+export type Read = (
+  paged: (ok: boolean, next?: number) => void,
+  asking: () => void,
+  from?: number,
+) => void;
+
+/** Passes of one read that hit their page cap and go on, at most; past them — not through. */
+const MAX_PASSES = 20;
 
 const G = scoped(() => ({
   gate: null as Promise<void> | null,
@@ -55,17 +67,26 @@ function attempt(
   tries: number,
   paged: () => void,
   asking: () => void = () => {},
+  from?: number,
+  passes = 0,
 ): void {
-  read((ok) => {
-    paged();
-    if (ok || tries >= RETRY_MS.length || G.hello !== hello) return;
-    const t = setTimeout(() => {
-      G.retry = null;
-      if (G.hello === hello) attempt(read, hello, tries + 1, () => {});
-    }, RETRY_MS[tries]);
-    t.unref?.();
-    G.retry = t;
-  }, asking);
+  read(
+    (ok, next) => {
+      // A pass that hit its page cap goes on from where it stopped, the frames still held.
+      if (ok && next !== undefined && G.hello === hello && passes + 1 < MAX_PASSES)
+        return attempt(read, hello, tries, paged, asking, next, passes + 1);
+      paged();
+      if ((ok && next === undefined) || tries >= RETRY_MS.length || G.hello !== hello) return;
+      const t = setTimeout(() => {
+        G.retry = null;
+        if (G.hello === hello) attempt(read, hello, tries + 1, () => {});
+      }, RETRY_MS[tries]);
+      t.unref?.();
+      G.retry = t;
+    },
+    asking,
+    from,
+  );
 }
 
 type Seat = { key: string; closed: boolean };
