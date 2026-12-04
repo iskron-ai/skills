@@ -21,7 +21,7 @@ import type { ChannelEvent } from "./door.ts";
 import { holderGenOf } from "./holdstate.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
-/** Open hints kept per session; past it the oldest go. */
+/** Open hints kept per session; past it the oldest go into the reply (takeHints). */
 export const HINTS_KEEP = 50;
 /** A hint no wake carried goes into a reply after this; the variable is a probe seam. */
 const WAIT_MS = Number(process.env[envName("BRIDGE_HINTS_WAIT_MS")]) || 300_000;
@@ -123,9 +123,10 @@ export function takeHints(reply: JsonRpcMessage, woken = true): JsonRpcMessage {
     S.open.delete(o.hint.id); // given again: the newest (a shown one went into this reply above)
     S.open.set(o.hint.id, o);
   }
-  for (const id of [...S.open.keys()].slice(0, Math.max(0, S.open.size - HINTS_KEEP)))
-    S.open.delete(id);
-  const inText = [...due, ...(woken ? [] : given)];
+  // Past the cap the oldest open are not dropped: this reply carries them, and they close here.
+  const over = [...S.open.values()].slice(0, Math.max(0, S.open.size - HINTS_KEEP));
+  for (const o of over) S.open.delete(o.hint.id);
+  const inText = [...due, ...over, ...(woken ? [] : given)];
   if (!fields && !inText.length) return reply;
   keep();
   const { [HINTS_KEY]: _h, [DONE_KEY]: _d, ...rest } = m;

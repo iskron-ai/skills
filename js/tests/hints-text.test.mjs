@@ -133,6 +133,18 @@ test("an ack closes only the occurrence its wake showed: a stale one leaves a hi
   assert.match(flush(), /ПОЯВЛЕНИЕ/, "the stale ack closed the hint given anew");
 });
 
+// Ревью №973, круг 6, п. 5: потолок не роняет молча — старшие в этот ответ.
+test("51 open hints: the oldest goes into the reply that brought the overflow; the rest stay open", () => {
+  const many = Array.from({ length: 51 }, (_, i) => ({
+    ...hint(`c${i}`, `ПРЕДЕЛ-${i}-`),
+    need: [`k${i}`],
+  }));
+  const got = textOf(takeHints(reply({ [KEY]: many })));
+  assert.match(got, /ПРЕДЕЛ-0-/, `the oldest was dropped:\n${got}`);
+  assert.doesNotMatch(got, /ПРЕДЕЛ-[1-9]/, got);
+  assert.equal(times(flush(), "ПРЕДЕЛ-"), 50, "the open ones were not kept");
+});
+
 test("a hint no wake carried within the window waits; a reply after it carries it", () => {
   takeHints(reply({ [KEY]: [hint("w", "ЖДЁТ")] }));
   assert.equal(times(textOf(takeHints(reply())), "ЖДЁТ"), 0, "no wake yet, window open: waits");

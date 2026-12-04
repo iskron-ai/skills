@@ -424,6 +424,24 @@ test("a stale ack of a wake whose hint was cleared by done and given again leave
   assert.equal(count(next), 1, `a stale ack closed the new occurrence:\n${next}`);
 });
 
+// Ревью №973, круг 6, п. 5: потолок открытых (50) молча не роняет — старшие уходят в следующий
+// ответ тула сессии и закрыты там.
+test("past the cap of open hints the oldest goes into the session's next tool reply, not nowhere", async (t) => {
+  const { fake, bridge } = await seatWithWatchdog(t);
+  const nth = (i) => ({
+    ...HINT,
+    id: `weave:r1#${100 + i}`,
+    need: [`anga:r1#${100 + i}`],
+    text: `ПОТОЛОК-${i}-`,
+  });
+  const fifty = Array.from({ length: 50 }, (_, i) => nth(i));
+  await fake.control({ look_meta: [{ [HINTS]: fifty }, { [HINTS]: [nth(50)] }] });
+  assert.doesNotMatch(replyText(await look(bridge, 10)), /ПОТОЛОК-/, "under the cap: all wait");
+  const next = replyText(await look(bridge, 11));
+  assert.match(next, /ПОТОЛОК-0-/, `the oldest was dropped past the cap:\n${next}`);
+  assert.doesNotMatch(next, /ПОТОЛОК-(?:[1-9]|50)-/, `more than the oldest left:\n${next}`);
+});
+
 // Архитектор, №6254 [129]: подтверждение — только читатель → мост; сервера не трогает, контракт
 // #7131 прежний.
 test("the plugins' ack (method shown) closes the hint at the bridge and never reaches the server", async (t) => {
