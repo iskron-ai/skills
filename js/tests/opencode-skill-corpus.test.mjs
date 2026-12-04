@@ -17,26 +17,27 @@ test("every satellite corpus name is a skill of the set", () => {
     assert.ok(existsSync(join(SKILLS, s, "SKILL.md")), `no skill ${s}`);
 });
 
-test("the corpus module is the derivation of the groups files: architect in, minding out, 18 skills", () => {
+test("the corpus module is the derivation of the groups files: architect in, minding, assistant and product-roadmap out, 16 skills", () => {
   assert.equal(readFileSync(join(REPO, CORPUS_MODULE), "utf8"), corpusModule(SKILLS));
   assert.deepEqual([...SATELLITE_SKILLS], satelliteCorpus(SKILLS));
   assert.ok(SATELLITE_SKILLS.includes("architect"), "architect's realm list is conditional");
-  for (const s of [
-    "minding",
-    "establish-mcp",
-    "iskronify",
-    "onboarding",
-    "chief-of-staff",
-    "help",
-    "vahta",
-  ])
-    assert.ok(!SATELLITE_SKILLS.includes(s), `${s} needs settings`);
-  assert.equal(SATELLITE_SKILLS.length, 18);
+  assert.equal(SATELLITE_SKILLS.length, 16);
   assert.deepEqual(
     [...SETTINGS_SKILLS],
-    ["chief-of-staff", "establish-mcp", "help", "iskronify", "minding", "onboarding", "vahta"],
+    [
+      "assistant",
+      "chief-of-staff",
+      "establish-mcp",
+      "help",
+      "iskronify",
+      "minding",
+      "onboarding",
+      "product-roadmap",
+      "vahta",
+    ],
     "the subagents' denied skills — the groups files beyond graph,case",
   );
+  for (const s of SETTINGS_SKILLS) assert.ok(!SATELLITE_SKILLS.includes(s), `${s} needs settings`);
 });
 
 test("removing a skill's groups file moves it into the corpus", (t) => {

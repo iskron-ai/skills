@@ -3,7 +3,6 @@
 export const SATELLITE_SKILLS: readonly string[] = [
   "architect",
   "assembly",
-  "assistant",
   "design",
   "entry",
   "feedback",
@@ -12,7 +11,6 @@ export const SATELLITE_SKILLS: readonly string[] = [
   "integrity",
   "iskron",
   "methodology-work",
-  "product-roadmap",
   "reality-audit",
   "recall",
   "reconcile",
@@ -22,11 +20,13 @@ export const SATELLITE_SKILLS: readonly string[] = [
 ];
 // The delivery's skills whose groups file names a group beyond graph,case.
 export const SETTINGS_SKILLS: readonly string[] = [
+  "assistant",
   "chief-of-staff",
   "establish-mcp",
   "help",
   "iskronify",
   "minding",
   "onboarding",
+  "product-roadmap",
   "vahta",
 ];
