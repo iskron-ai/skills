@@ -1,5 +1,18 @@
 # Changelog
 
+## [8.18.0](https://github.com/iskron-ai/skills/compare/v8.17.3...v8.18.0) (2026-12-03)
+
+
+### Features
+
+* **bridge:** take a forwarded word's author from on_behalf_of, not the body ([#960](https://github.com/iskron-ai/skills/issues/960)) ([400c81f](https://github.com/iskron-ai/skills/commit/400c81fe203d04d1726d16cc50ccbf9fcdc1333a))
+
+
+### Bug Fixes
+
+* **skills:** a case belongs to its subject; align opens its case after the seat ([#963](https://github.com/iskron-ai/skills/issues/963)) ([bb2d7c6](https://github.com/iskron-ai/skills/commit/bb2d7c69ee0abb457bd494aa393faed9c322d4d3))
+* **skills:** a forwarded word's author is its on_behalf_of sign; ask in the subject's case; take=true via iskron_stand ([#966](https://github.com/iskron-ai/skills/issues/966)) ([0786947](https://github.com/iskron-ai/skills/commit/0786947827384530d9bd79ce91284e7928e31862))
+
 ## [8.17.3](https://github.com/iskron-ai/skills/compare/v8.17.2...v8.17.3) (2026-12-03)
 
 

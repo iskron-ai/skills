@@ -169,7 +169,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.17.3";
+var VERSION = "8.18.0";
 
 // js/delivery/words/asks.ts
 var ASK = {
@@ -258,7 +258,7 @@ var FRAME_TEXT = {
   ru: {
     clockNotice: (kind2, facts) => clockNotice("ru", kind2, facts),
     cardRepeat: (n) => `повтор карточки: ${n ?? "номер неизвестен"}`,
-    openCards: (count, oldest, malformed = false) => `карточек без ответа: ${count ?? "неизвестно"}${oldest ? `; старшая с ${oldest}` : ""}${malformed ? " (неверное my_open_cards)" : ""}`,
+    openCards: (count, oldest, malformed = false, legacy = false) => `карточек ${legacy ? "" : "к тебе "}без ответа: ${count ?? "неизвестно"}${oldest ? `; старшая с ${oldest}` : ""}${malformed ? " (неверное my_open_cards)" : ""}`,
     openCard: (c) => openCard("ru", c),
     cardsMalformed: (n) => `  карточек неверной формы не показано: ${n} (my_open_cards.items)`,
     myCases: () => `${tool("case")}(action="mine"), затем read каждого`,
@@ -285,7 +285,7 @@ var FRAME_TEXT = {
   en: {
     clockNotice: (kind2, facts) => clockNotice("en", kind2, facts),
     cardRepeat: (n) => `card repeat: ${n ?? "number unknown"}`,
-    openCards: (count, oldest, malformed = false) => `unanswered cards: ${count ?? "unknown"}${oldest ? `; oldest since ${oldest}` : ""}${malformed ? " (invalid my_open_cards)" : ""}`,
+    openCards: (count, oldest, malformed = false, legacy = false) => `${legacy ? "unanswered cards" : "cards to you unanswered"}: ${count ?? "unknown"}${oldest ? `; oldest since ${oldest}` : ""}${malformed ? " (invalid my_open_cards)" : ""}`,
     openCard: (c) => openCard("en", c),
     cardsMalformed: (n) => `  malformed cards not shown: ${n} (my_open_cards.items)`,
     myCases: () => `${tool("case")}(action="mine"), then read each`,
@@ -528,7 +528,7 @@ var RESUME = {
     ownNotTaken: (key, why) => `${key}: держит прежний мост этой сессии, взять не вышло — ${why}`,
     noHello: (key) => `${key}: hello не пришёл — запись цела, сторож повторит возврат; не ждёшь — ${via}`,
     stale: (key) => `${key}: запись протухла — место займёт ${via}`,
-    registerRefused: (text3) => `register отказал — ${text3}`,
+    registerRefused: (text4) => `register отказал — ${text4}`,
     registerWaited: (seconds) => `register переждал предел частоты источника (${seconds} с) и встал`,
     othersInDir: (others) => `в том же каталоге записи и других мест: ${others}`,
     notYours: () => 'место не твоё — iskron_channel(action="leave") отпустит его, канал цел',
@@ -537,7 +537,7 @@ var RESUME = {
     noSeatNoKeyNoCwd: () => "места нет, ни key, ни cwd не передан",
     leftByWord: (key) => `место ${key} отпущено словом держателя (leave) — сторож его не поднимает; вернуть: ${via} тем же именем`,
     watchdogReason: () => "сторож слуха",
-    boardUnread: (text3) => `доска не прочиталась — ${text3}`,
+    boardUnread: (text4) => `доска не прочиталась — ${text4}`,
     noSeatOnBoard: () => "своего места на доске нет",
     listening: () => "слушаю",
     gaveUp: (key, limit) => `Искрон: доска читает место ${key} не слушающим и после ${limit} переоткрытий сокета — больше не рву; проверь доску и сервер, вернуть слух — ${via} тем же именем: другую сессию на месте он не тронет и встанет рядом; take=true: ${TAKE.ru.rule()}.`,
@@ -565,7 +565,7 @@ var RESUME = {
     ownNotTaken: (key, why) => `${key}: a former bridge of this session holds it, taking it failed — ${why}`,
     noHello: (key) => `${key}: hello did not come — the record is intact, the watchdog will repeat the return; if you do not wait — ${via}`,
     stale: (key) => `${key}: the record went stale — ${via} will take the seat`,
-    registerRefused: (text3) => `register refused — ${text3}`,
+    registerRefused: (text4) => `register refused — ${text4}`,
     registerWaited: (seconds) => `register waited out the source's rate limit (${seconds} s) and stood`,
     othersInDir: (others) => `the same directory holds records of other seats too: ${others}`,
     notYours: () => 'the seat is not yours — iskron_channel(action="leave") will release it, the channel stays intact',
@@ -574,7 +574,7 @@ var RESUME = {
     noSeatNoKeyNoCwd: () => "no seat, and neither key nor cwd was passed",
     leftByWord: (key) => `the seat ${key} was released by the holder's word (leave) — the watchdog does not raise it; to bring it back: ${via} with the same name`,
     watchdogReason: () => "the hearing watchdog",
-    boardUnread: (text3) => `the board could not be read — ${text3}`,
+    boardUnread: (text4) => `the board could not be read — ${text4}`,
     noSeatOnBoard: () => "the own seat is not on the board",
     listening: () => "listening",
     gaveUp: (key, limit) => `Iskron: the board reads the seat ${key} as not listening and after ${limit} socket reopenings — I no longer tear it; check the board and the server, to restore hearing — ${via} with the same name: it leaves another session on the seat alone and stands beside; take=true: ${TAKE.en.rule()}.`,
@@ -648,6 +648,9 @@ var ROOM = {
     stale: () => "лежалый",
     bodyRead: (how) => `тело: ${how}`,
     whoHuman: (user) => `человек${user}`,
+    forwardedBy: (by) => `, переслано через ${by}`,
+    onBehalf: (seat, who) => `${seat} за человека ${who || "без хэндла"}`,
+    noHandle: () => "человека без хэндла",
     whoRole: (karta) => `роль #${karta}`,
     whoSibling: (karta) => `брат по роли #${karta}`,
     whoPlatform: () => "платформа — побудка",
@@ -689,6 +692,9 @@ var ROOM = {
     stale: () => "stale",
     bodyRead: (how) => `body: ${how}`,
     whoHuman: (user) => `human${user}`,
+    forwardedBy: (by) => `, forwarded by ${by}`,
+    onBehalf: (seat, who) => `${seat} on behalf of ${who || "a person without a handle"}`,
+    noHandle: () => "a person without a handle",
     whoRole: (karta) => `role #${karta}`,
     whoSibling: (karta) => `sibling of role #${karta}`,
     whoPlatform: () => "platform — a wake-up",
@@ -748,7 +754,7 @@ var ROOT_SEAT = {
     unproven: () => "мост не подтвердил, что это провизорное место взято этой попыткой; revoke не разрешён",
     notSeated: (why) => `Искрон: сессия не посажена — ${why}; место — словом человека или iskron_stand.`,
     realign: (why, file) => `Искрон: сессия не посажена — ${why}. Выровняй ${file} через iskronify; граф и роль не угадывай. Однозначная обложка — посадка повторится сама.`,
-    refused: (text3) => `посадка сорвалась: ${text3}`,
+    refused: (text4) => `посадка сорвалась: ${text4}`,
     ownOther: (place, karta, realm) => `Искрон: сессия держит место ${place} — роль #${karta} в ${realm}; роль или граф не совпадают с обложкой. Для смены — iskron_stand с take либо явное снятие текущего места (revoke).`,
     heldUncompared: (place, karta, held, cover) => `Искрон: сессия держит место ${place} — роль #${karta}, ${held}; граф не сличён с ${cover} в обложке. Для смены — iskron_stand с take либо явное снятие текущего места (revoke).`,
     unknownRealm: () => "граф неизвестен (запись держания недоступна)",
@@ -775,7 +781,7 @@ var ROOT_SEAT = {
     unproven: () => "the bridge did not prove this attempt took a provisional seat; revoke is not authorized",
     notSeated: (why) => `Iskron: the session is not seated — ${why}; a seat comes by the human's word or iskron_stand.`,
     realign: (why, file) => `Iskron: the session is not seated — ${why}. Align the repository with the iskronify skill from valid sources; do not guess the graph or the role — ask what cannot be determined by the alignment procedure. Seating repeats by itself as soon as the cover ${file} becomes unambiguous.`,
-    refused: (text3) => `seating failed: ${text3}`,
+    refused: (text4) => `seating failed: ${text4}`,
     ownOther: (place, karta, realm) => `Iskron: the session holds seat ${place} — role #${karta} in ${realm}; its role or graph differs from the cover. To change seats, use iskron_stand with take or explicitly revoke the held seat.`,
     heldUncompared: (place, karta, held, cover) => `Iskron: the session holds seat ${place} — role #${karta}, ${held}; its graph is not compared with ${cover} in the cover. To change seats, use iskron_stand with take or explicitly revoke the held seat.`,
     unknownRealm: () => "graph unknown (hold record unavailable)",
@@ -844,12 +850,12 @@ var TURN = {
   ru: {
     wake: () => `${FRAME_MARK} человека в консоли нет: ход и исход — ${tool("case")} line по ключу; say с to — за ответом или действием; человеку ask или ответ на его вопрос. Нечего передать — ход кончен, без текста.`,
     notLaid: (session, why) => `слово конца хода в сессию ${session} не легло: ${why}`,
-    logged: (session, text3) => `слово конца хода сессии ${session} — в журнал, ход плагин не открывает: ${text3}`
+    logged: (session, text4) => `слово конца хода сессии ${session} — в журнал, ход плагин не открывает: ${text4}`
   },
   en: {
     wake: () => `${FRAME_MARK} no human at the console: progress and outcome — ${tool("case")} line by key; say with to for a reply or action; to the human — ask or answer their question. Nothing to pass on — the turn is over, no text needed.`,
     notLaid: (session, why) => `the turn's end word did not enter session ${session}: ${why}`,
-    logged: (session, text3) => `the turn's end word of session ${session} — to the log, the plugin opens no turn: ${text3}`
+    logged: (session, text4) => `the turn's end word of session ${session} — to the log, the plugin opens no turn: ${text4}`
   }
 };
 
@@ -872,7 +878,7 @@ var ruFrames = (n) => {
 };
 var WATCHDOG = {
   ru: {
-    doer: (text3) => `ДЕЛАТЕЛЬ: ${text3}`,
+    doer: (text4) => `ДЕЛАТЕЛЬ: ${text4}`,
     listening: (key, tail2 = "") => `слушаю стояние ${key}${tail2}`,
     listeningCodex: (key, thread) => `слушаю стояние ${key}; кадры кладу в тред ${thread}`,
     backfilled: (count) => ` (${count} задним числом)`,
@@ -882,8 +888,8 @@ var WATCHDOG = {
     bridgeLetGo: () => "мост отпустил стояние или ушёл — сессия кончилась?",
     seatNotBack: (s, path) => `место не вернулось за ${s}s после смены демона — сокет ${path} не поднят; вернуть — iskron_stand`,
     noSocket: (path, s) => `мост не поднял локальный сокет ${path} за ${s}s`,
-    bridgeReleasedSocket: (text3) => `мост отпустил сокет: ${text3}`,
-    sessionEnded: (text3) => `сессия агента кончена — сторож уходит, ход больше не открывается: ${text3}`,
+    bridgeReleasedSocket: (text4) => `мост отпустил сокет: ${text4}`,
+    sessionEnded: (text4) => `сессия агента кончена — сторож уходит, ход больше не открывается: ${text4}`,
     notWakeup: (type) => `кадр ${type ?? "не разобран"} — не повод будить`,
     seenEarlier: (id) => `кадр ${id} уже отдан прежним взводом — не повод будить`,
     unaddressed: () => "пачка без адресованных месту — счёт ждёт ближайшей побудки",
@@ -906,7 +912,7 @@ var WATCHDOG = {
     deferred: (id, s) => `кадр ${id} отложен — не прерываю идущий ход: в тред через ${s}s или со следующим прерывающим кадром`
   },
   en: {
-    doer: (text3) => `DOER: ${text3}`,
+    doer: (text4) => `DOER: ${text4}`,
     listening: (key, tail2 = "") => `listening on standing ${key}${tail2}`,
     listeningCodex: (key, thread) => `listening on standing ${key}; putting frames into thread ${thread}`,
     backfilled: (count) => ` (${count} back-dated)`,
@@ -916,8 +922,8 @@ var WATCHDOG = {
     bridgeLetGo: () => "the bridge released the standing or went away — did the session end?",
     seatNotBack: (s, path) => `the seat did not return within ${s}s after the daemon change — socket ${path} is not up; to bring it back use iskron_stand`,
     noSocket: (path, s) => `the bridge did not bring up the local socket ${path} within ${s}s`,
-    bridgeReleasedSocket: (text3) => `the bridge released the socket: ${text3}`,
-    sessionEnded: (text3) => `the agent's session has ended — the watchdog leaves, no turn opens any more: ${text3}`,
+    bridgeReleasedSocket: (text4) => `the bridge released the socket: ${text4}`,
+    sessionEnded: (text4) => `the agent's session has ended — the watchdog leaves, no turn opens any more: ${text4}`,
     notWakeup: (type) => `frame ${type ?? "unparsed"} — not a reason to wake`,
     seenEarlier: (id) => `frame ${id} was already delivered by an earlier arming — not a reason to wake`,
     unaddressed: () => "a batch with nothing addressed to the seat — the count waits for the next wake-up",
@@ -1058,8 +1064,8 @@ function resolve2() {
   const fromEnv = envOf(envName("BRIDGE_URL"))?.trim();
   if (fromEnv) return langOfServer(fromEnv);
   try {
-    const text3 = readFileSync2(join2(authDirFromEnv(), "server"), "utf8").trim();
-    if (text3) return langOfServer(text3);
+    const text4 = readFileSync2(join2(authDirFromEnv(), "server"), "utf8").trim();
+    if (text4) return langOfServer(text4);
   } catch {
   }
   return DEFAULT_LANG;
@@ -1305,6 +1311,38 @@ var processAsks = {
   keys: () => kept
 };
 
+// js/shared/on-behalf.ts
+var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function personTag(user) {
+  const u = typeof user === "string" ? user.trim().replace(/^@/, "") : "";
+  if (!u) return "";
+  return /^[\w.-]+$/.test(u) && !UUID.test(u) ? `@${u}` : u;
+}
+var text = (v) => typeof v === "string" ? v.trim() : "";
+function signIn(fields) {
+  const f = obj(fields);
+  const sign = obj(f.on_behalf_of);
+  const person = obj(sign.person);
+  const handle = personTag(text(person.handle));
+  const id = text(person.id);
+  if (!handle && !id) return null;
+  return { handle, id, name: text(sign.name), relays: f.relays_word === true };
+}
+function signOf(frame) {
+  const f = obj(frame);
+  const fieldsOf = (v) => obj(obj(v).line).fields;
+  return signIn(fieldsOf(f)) ?? signIn(fieldsOf(f.word));
+}
+var personOf = (sign) => sign.handle || sign.name;
+var signKey = (sign) => sign ? JSON.stringify([sign.id || sign.handle, sign.relays]) : "";
+function signedAuthor(sign, seat, relayed) {
+  const W4 = words(ROOM);
+  const who = personOf(sign);
+  if (!relayed) return W4.onBehalf(seat || "?", who);
+  const person = who ? `${who} (${W4.whoHuman("")})` : W4.noHandle();
+  return `${person}${W4.forwardedBy(seat || "?")}`;
+}
+
 // js/shared/room-kinds.ts
 var wordSeats = (f) => [
   obj(obj(f.line).fields).to,
@@ -1420,7 +1458,9 @@ function roomKind(frame) {
   const authorName = authorOf(
     kind2 === "body" && Object.keys(obj(f.in_reply_to_from)).length ? f.in_reply_to_from : line.author
   );
-  const byWhom = (frame.origin ?? classifyOrigin(frame)) === "human" ? `${authorName} (${words(ROOM).whoHuman("")})` : authorName;
+  const sign = signOf(f);
+  const relayed = !!sign?.relays && (kind2 === "said" || kind2 === "body");
+  const byWhom = sign ? signedAuthor(sign, authorName, relayed) : (frame.origin ?? classifyOrigin(frame)) === "human" ? `${authorName} (${words(ROOM).whoHuman("")})` : authorName;
   const values = {
     kind: kind2,
     cause,
@@ -1472,7 +1512,7 @@ function roomKind(frame) {
   const to = word2 ? named2.map(addresseeOf).find(Boolean) ?? (withheld ? { addr: ["?"], label: "?" } : null) : null;
   if (to && (withheld || seatIs(f, ...named2) === false)) {
     const counts = kind2 === "said";
-    const pair = JSON.stringify([roomOf(f.room), authorName, to.addr[0]]);
+    const pair = JSON.stringify([roomOf(f.room), authorName, signKey(sign), to.addr[0]]);
     const id = need(counts ? values.entry_id : values.refers_to);
     const by = need(values.author);
     const addressee = need(to.label);
@@ -1483,12 +1523,12 @@ function roomKind(frame) {
   }
   const pending2 = kind2 === "said" && f.body_pending === true && !str(f.body) && !str(line.done);
   const aborted = kind2 === "body" && fields.aborted === true;
-  let text3 = kindText(kind2, values, f, pending2, aborted);
+  let text4 = kindText(kind2, values, f, pending2, aborted);
   if (kind2 === "closing") {
     const may = Array.isArray(fields.may_object) ? fields.may_object.map((m) => typeof m === "string" ? m : str(obj(m).id)) : [];
     const myId = str(f.to_standing_id);
     const mayI = !!myId && may.includes(myId);
-    text3 += "; " + (mayI ? W4.closingMay(need(values.entry_id)) : W4.closingNot());
+    text4 += "; " + (mayI ? W4.closingMay(need(values.entry_id)) : W4.closingNot());
   }
   const stack = rule === "stack" ? f.stack === "defer" ? "batch" : "interrupt" : rule === "mine" ? inviteMine(f) ? "interrupt" : "batch" : rule === "addressed" ? addressedMine(f) ? "interrupt" : "batch" : rule;
   const phase = pending2 ? "pending" : aborted ? "aborted" : null;
@@ -1496,7 +1536,7 @@ function roomKind(frame) {
   return {
     kind: kind2,
     rule: phase ? "batch" : stack,
-    words: text3,
+    words: text4,
     author,
     bodyInWords,
     phase,
@@ -1614,11 +1654,11 @@ function closedQuestion(frame) {
 
 // js/shared/clock-notices.ts
 var rec = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
-var text = (v) => typeof v === "string" && v.length > 0 && v.length <= 256 && [...v].every((c) => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127) ? v : null;
+var text2 = (v) => typeof v === "string" && v.length > 0 && v.length <= 256 && [...v].every((c) => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127) ? v : null;
 var number = (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : null;
 var bool = (v) => typeof v === "boolean" ? v : null;
 var timestamp = (v) => {
-  const s = text(v);
+  const s = text2(v);
   return s && /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(
     s
   ) && Number.isFinite(Date.parse(s)) && (/* @__PURE__ */ new Date(`${s.slice(0, 10)}T00:00:00Z`)).toISOString().slice(0, 10) === s.slice(0, 10) ? s : null;
@@ -1634,27 +1674,27 @@ function deliveryOf(v) {
   let malformed = 0;
   for (const e of d.fronts) {
     const x = rec(e);
-    const name = x.front === null ? null : text(x.front);
+    const name = x.front === null ? null : text2(x.front);
     const taken = bool(x.taken);
     if (taken === null || name === null && x.front !== null) malformed++;
     else fronts.push({ front: name, taken });
   }
-  return { fronts, malformed, read: text(d.read) };
+  return { fronts, malformed, read: text2(d.read) };
 }
 function dataOf(frame, notice) {
   const d = rec(frame.provenance?.notice_data);
   const r = rec(d.room);
   const who = rec(notice === "card_unanswered" ? d.to : d.holder);
   const seat = {
-    standing_id: text(who.standing_id),
-    standing: text(who.standing),
+    standing_id: text2(who.standing_id),
+    standing: text2(who.standing),
     karta_seq: number(who.karta_seq)
   };
   const person = notice === "card_unanswered" && who.kind === "person";
   return {
-    room: { id: text(r.id), number: number(r.number), realm: text(r.realm) },
+    room: { id: text2(r.id), number: number(r.number), realm: text2(r.realm) },
     entry_id: number(d.entry_id),
-    key: text(d.key),
+    key: text2(d.key),
     ...notice === "card_unanswered" ? person ? {
       to: { ...seat, kind: "person" },
       last_act_at: timestamp(d.last_act_at),
@@ -1732,10 +1772,10 @@ function card(value) {
   const c = rec(value);
   const r = rec(c.room);
   const a = rec(c.asker);
-  const [id, num, realm] = [text(r.id), number(r.number), text(r.realm)];
-  const [entry, key, at3] = [number(c.entry_id), text(c.key), timestamp(c.asked_at)];
-  const standing_id = orNull(a.standing_id, text);
-  const standing = orNull(a.standing, text);
+  const [id, num, realm] = [text2(r.id), number(r.number), text2(r.realm)];
+  const [entry, key, at3] = [number(c.entry_id), text2(c.key), timestamp(c.asked_at)];
+  const standing_id = orNull(a.standing_id, text2);
+  const standing = orNull(a.standing, text2);
   const karta_seq = orNull(a.karta_seq, number);
   if (!id || !num || !realm || !entry || !key || !at3 || c.asker !== a) return null;
   if (standing_id === void 0 || standing === void 0 || karta_seq === void 0) return null;
@@ -1786,8 +1826,8 @@ var openCardsText = (frame) => {
   return lines.join("\n");
 };
 var cardsIn = (frames) => frames.length ? openCardsText(frames[frames.length - 1]) : "";
-var hasCards = (text3, cards) => `
-${text3}
+var hasCards = (text4, cards) => `
+${text4}
 `.includes(`
 ${cards}
 `);
@@ -1989,16 +2029,16 @@ function caseHead(frame, withZachin) {
   const no = W().case(need(c.room));
   return withZachin && c.zachin ? `${no} «${c.zachin}»` : no;
 }
-var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function userTag(user) {
-  const u = typeof user === "string" ? user.trim().replace(/^@/, "") : "";
-  if (!u) return "";
-  return /^[\w.-]+$/.test(u) && !UUID.test(u) ? ` @${u}` : ` ${u}`;
+  const tag = personTag(user);
+  return tag ? ` ${tag}` : "";
 }
 function whoOf2(frame, withPlace) {
   const p = frame.provenance ?? {};
   const origin2 = frame.origin ?? classifyOrigin(frame);
   if (origin2 === "platform") return W().whoPlatform();
+  const sign = signOf(frame);
+  if (sign) return signedAuthor(sign, p.from_standing ?? "", sign.relays);
   if (p.via === "graph" && p.from_karta_seq == null && !p.from_standing) return W().whoGraph();
   const place = withPlace && p.from_standing ? ` (${p.from_standing})` : "";
   if (origin2 === "human") {
@@ -2029,7 +2069,7 @@ function tail(frame, withReply) {
     parts.push(W().bodyRead(need(frame.body_read)));
   return parts.length ? `, ${parts.join(", ")}` : "";
 }
-var markFrame = (text3) => `${FRAME_MARK} ${text3}`;
+var markFrame = (text4) => `${FRAME_MARK} ${text4}`;
 function directWordReply(frame, origin2) {
   if (!isDirectWord({ ...frame, origin: origin2 })) return "";
   const person = origin2 === "human";
@@ -2045,10 +2085,10 @@ function directWordReply(frame, origin2) {
   return Object.values(missing).every((x) => !x) ? T().directWordReply(need(f.realm), need(karta), need(p.from_standing), need(frame.id)) : T().noReplyAddress(missing, person);
 }
 function frameToText(frame, raw, withCase = true) {
-  const text3 = frameText(frame, raw, withCase);
-  if (!frame || !withCase) return text3;
+  const text4 = frameText(frame, raw, withCase);
+  if (!frame || !withCase) return text4;
   const cards = openCardsText(frame);
-  return hasCards(text3, cards) ? text3 : `${text3}
+  return hasCards(text4, cards) ? text4 : `${text4}
 ${cards}`;
 }
 function frameText(frame, raw, withCase) {
@@ -2057,7 +2097,7 @@ function frameText(frame, raw, withCase) {
   if (notice) return notice;
   const f = frame;
   const origin2 = frame.origin ?? classifyOrigin(frame);
-  const text3 = textOf(frame);
+  const text4 = textOf(frame);
   const c = caseOf(frame);
   if (c) {
     if (!addressedToMine(frame)) return caseCountLine([frame]);
@@ -2072,11 +2112,11 @@ function frameText(frame, raw, withCase) {
     const label = [withCase ? caseHead(frame, true) : "", entry ? `[${entry}]` : ""];
     const head2 = `${[...label.filter(Boolean), words3].join(" ")}${by ? ` — ${by}` : ""}${tail(frame, withReply)}`;
     const lines2 = [head2];
-    if (text3 && !words3.includes(text3.trim())) lines2.push(text3);
+    if (text4 && (signOf(frame) || !words3.includes(text4.trim()))) lines2.push(text4);
     return lines2.join("\n");
   }
   const lines = [`${whoOf2(frame, true) || "?"}${tail(frame, true)}`];
-  if (text3) lines.push(text3);
+  if (text4) lines.push(text4);
   const reply = directWordReply(frame, origin2);
   if (reply) lines.push(reply);
   if (isLifeCheck(frame)) lines.push(T().lifeCheckSeat(warnedSeat(frame)), T().lifeCheckReply());
@@ -2200,14 +2240,14 @@ var CHILD = new RegExp(String.raw`^\s+${KEY}\s*:(?:\s+(.*))?$`);
 var bare = (v) => unquote(
   /^['"]/.test(v.trim()) ? v.trim().replace(/^('(?:[^']|'')*'|"(?:[^"\\]|\\.)*")\s+#.*$/, "$1") : v.replace(/\s+#.*$/, "")
 );
-function fences(text3) {
-  const lines = text3.replace(/^\uFEFF/, "").split(/\r?\n/);
+function fences(text4) {
+  const lines = text4.replace(/^\uFEFF/, "").split(/\r?\n/);
   if (lines[0]?.trim() !== "---") return null;
   const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
   return end < 0 ? null : { lines, end };
 }
-function frontMatter(text3) {
-  const f = fences(text3);
+function frontMatter(text4) {
+  const f = fences(text4);
   if (!f) return null;
   const raw = /* @__PURE__ */ new Map();
   let last = null;
@@ -2220,9 +2260,9 @@ ${line.trim()}`);
   }
   return new Map([...raw].map(([k, v]) => [k, unquote(v)]));
 }
-function coverBlocks(text3) {
+function coverBlocks(text4) {
   const blocks = /* @__PURE__ */ new Map();
-  const f = fences(text3);
+  const f = fences(text4);
   let open = null;
   for (const line of f ? f.lines.slice(1, f.end) : []) {
     if (/^\s*(#|$)/.test(line)) continue;
@@ -2234,8 +2274,8 @@ function coverBlocks(text3) {
   }
   return blocks;
 }
-function repeatedKeys(text3) {
-  const f = fences(text3);
+function repeatedKeys(text4) {
+  const f = fences(text4);
   const [seen, twice] = [/* @__PURE__ */ new Set(), /* @__PURE__ */ new Set()];
   let block = null;
   for (const line of f ? f.lines.slice(1, f.end) : []) {
@@ -2251,9 +2291,9 @@ function repeatedKeys(text3) {
   }
   return [...twice];
 }
-var coverBlock = (text3, root) => coverBlocks(text3).get(root) ?? null;
+var coverBlock = (text4, root) => coverBlocks(text4).get(root) ?? null;
 var stamped = (block) => /^\d+$/.test(block.get("contract") ?? "") && !!block.get("stamp");
-var foreignBlock = (text3, root) => [...coverBlocks(text3)].some(([k, b]) => k !== root && b.has("contract"));
+var foreignBlock = (text4, root) => [...coverBlocks(text4)].some(([k, b]) => k !== root && b.has("contract"));
 var RITUALS2 = ["start", "push", "merge", "guard", "turn"];
 function ritualsOf(block) {
   const field = block?.get("rituals");
@@ -2297,16 +2337,16 @@ function graphOfSlot(value, joins) {
 
 // js/shared/cover.ts
 var formsIn = (pairs, cover) => Object.entries(cover.forms).filter(([, f]) => pairs.has(f.graph) || pairs.has(f.role));
-function stampOf(text3, cover = COVER) {
-  const block = coverBlock(text3, cover.root);
-  if (block && stamped(block) || Object.values(cover.forms).some((f) => f.stamp.test(text3)))
+function stampOf(text4, cover = COVER) {
+  const block = coverBlock(text4, cover.root);
+  if (block && stamped(block) || Object.values(cover.forms).some((f) => f.stamp.test(text4)))
     return "own";
   if (block) return null;
-  return foreignBlock(text3, cover.root) || cover.stampShape.test(text3) ? "foreign" : null;
+  return foreignBlock(text4, cover.root) || cover.stampShape.test(text4) ? "foreign" : null;
 }
-function hasCover(text3, cover = COVER) {
-  if (coverBlock(text3, cover.root)) return true;
-  const pairs = frontMatter(text3);
+function hasCover(text4, cover = COVER) {
+  if (coverBlock(text4, cover.root)) return true;
+  const pairs = frontMatter(text4);
   return !!pairs && formsIn(pairs, cover).length > 0;
 }
 function formOf2(pairs, cover = COVER) {
@@ -2365,16 +2405,16 @@ function seatOfPairs(pairs, cover = COVER) {
   return { realm: g.realm, karta: first[1] };
 }
 function readCover(dir, cover = COVER) {
-  let text3;
+  let text4;
   try {
-    text3 = readFileSync4(join3(dir, cover.file), "utf8");
+    text4 = readFileSync4(join3(dir, cover.file), "utf8");
   } catch {
     return null;
   }
-  if (stampOf(text3, cover) === "foreign") return { foreign: true };
-  const block = coverBlock(text3, cover.root);
+  if (stampOf(text4, cover) === "foreign") return { foreign: true };
+  const block = coverBlock(text4, cover.root);
   if (block) return seatOfBlock(block, cover);
-  const pairs = frontMatter(text3);
+  const pairs = frontMatter(text4);
   if (!pairs) return { why: words(ROOT_SEAT).noFrontmatter(cover.file) };
   return seatOfPairs(pairs, cover);
 }
@@ -2390,7 +2430,7 @@ var exists = (path) => {
     return false;
   }
 };
-var text2 = (path) => {
+var text3 = (path) => {
   try {
     return readFileSync5(path, "utf8");
   } catch {
@@ -2425,13 +2465,13 @@ function repoSigns(dir, harness, keys = REPO_SIGNS, cover = COVER) {
   const root = repoRoot(dir);
   const hooks = { "claude-code": false, opencode: false };
   if (root === null) return { root, cover: false, stamp: false, hooks, verdict: "outside" };
-  const agents = text2(join4(root, cover.file));
+  const agents = text3(join4(root, cover.file));
   const stamped2 = agents === null ? null : stampOf(agents, cover);
   const signs = {
     cover: agents !== null && stamped2 !== "foreign" && hasCover(agents, cover),
     stamp: stamped2 === "own",
     hooks: {
-      "claude-code": startHook(text2(join4(root, keys.settings)), keys.startMark),
+      "claude-code": startHook(text3(join4(root, keys.settings)), keys.startMark),
       opencode: exists(join4(root, keys.rituals))
     }
   };
@@ -2445,8 +2485,8 @@ function repoSigns(dir, harness, keys = REPO_SIGNS, cover = COVER) {
 }
 
 // js/shared/ritualcover.ts
-function headings(text3) {
-  const lines = text3.split("\n");
+function headings(text4) {
+  const lines = text4.split("\n");
   let i = lines[0]?.trim() === "---" ? lines.findIndex((l, n) => n > 0 && l.trim() === "---") + 1 : 0;
   let fenced = false;
   const out2 = [];
@@ -2457,12 +2497,12 @@ function headings(text3) {
   }
   return out2;
 }
-function bodyLang(text3) {
-  const heads = headings(text3).map((h) => h.toLowerCase());
+function bodyLang(text4) {
+  const heads = headings(text4).map((h) => h.toLowerCase());
   return LANGS.find((l) => heads.some((h) => h.startsWith(RITES[l].lifecycle().toLowerCase())));
 }
-function sectionsOf(text3) {
-  const heads = headings(text3);
+function sectionsOf(text4) {
+  const heads = headings(text4);
   const out2 = {};
   for (const k of Object.keys(SECTIONS)) {
     const h = heads.find(SECTIONS[k]);
@@ -2473,21 +2513,21 @@ function sectionsOf(text3) {
 function ritualCover(dir, cover = COVER) {
   const root = repoRoot(dir);
   if (!root) return null;
-  let text3;
+  let text4;
   try {
-    text3 = readFileSync6(join5(root, cover.file), "utf8");
+    text4 = readFileSync6(join5(root, cover.file), "utf8");
   } catch {
     return null;
   }
-  if (stampOf(text3, cover) === "foreign") return null;
-  const block = coverBlock(text3, cover.root);
+  if (stampOf(text4, cover) === "foreign") return null;
+  const block = coverBlock(text4, cover.root);
   const graph = block?.get("graph");
   if (!block || !graph) return null;
   const holon = block.get("holon") || void 0;
   const role2 = block.get("agent_role") || void 0;
-  const lang2 = bodyLang(text3);
+  const lang2 = bodyLang(text4);
   const { on } = ritualsOf(block);
-  const sections = sectionsOf(text3);
+  const sections = sectionsOf(text4);
   return {
     root,
     graph,
@@ -2521,10 +2561,10 @@ function speaks(name, input) {
     if (is2(t)) return typeof i?.action === "string" && acts.has(i.action);
   return false;
 }
-var marked = (text3) => text3.trimStart().startsWith(FRAME_MARK);
+var marked = (text4) => text4.trimStart().startsWith(FRAME_MARK);
 var WATCHED_MS = 30 * 6e4;
 var RECEIPT_MAX = 280;
-var receipt = (text3) => [...text3.trim()].length <= RECEIPT_MAX && !text3.includes("?");
+var receipt = (text4) => [...text4.trim()].length <= RECEIPT_MAX && !text4.includes("?");
 var lostWord = (t, now2 = Date.now()) => t.framed && !t.human && !t.spoke && !!t.text.trim() && !receipt(t.text) && !(t.heard !== null && now2 - t.heard < WATCHED_MS);
 
 // js/dsh/compaction.ts
@@ -2547,12 +2587,12 @@ function roleWord(authDir, key) {
 
 // js/dsh/console.ts
 function loudOf(ctx) {
-  return (text3) => {
+  return (text4) => {
     try {
-      ctx.logger?.info?.(text3);
+      ctx.logger?.info?.(text4);
     } catch {
     }
-    console.error(text3);
+    console.error(text4);
   };
 }
 function listenerOf(ctx, refused) {
@@ -2654,10 +2694,10 @@ function canWrite(s) {
   return !!s && !deadStreams.has(s) && !s.destroyed && s.writable !== false;
 }
 var backlogged = /* @__PURE__ */ new WeakSet();
-function writeTo(s, text3) {
+function writeTo(s, text4) {
   if (!canWrite(s)) return false;
   try {
-    const fit = s.write(text3);
+    const fit = s.write(text4);
     if (!fit && !backlogged.has(s)) s.once("drain", () => backlogged.delete(s));
     if (fit) backlogged.delete(s);
     else backlogged.add(s);
@@ -3453,8 +3493,8 @@ async function send(c) {
 // js/bridge/statusheard.ts
 var S3 = scoped(() => ({ told: /* @__PURE__ */ new Set(), later: [] }));
 var MAX = 8;
-function hearLater(text3) {
-  S3.later = [...S3.later, text3];
+function hearLater(text4) {
+  S3.later = [...S3.later, text4];
 }
 function toldTrim(doing) {
   const told = S3.told;
@@ -3766,9 +3806,9 @@ async function post2(msg, heard) {
     return;
   }
   if (!res.ok) {
-    const text4 = (await res.text().catch(() => "")).slice(0, 300);
+    const text5 = (await res.text().catch(() => "")).slice(0, 300);
     throw new UpstreamError(
-      `upstream HTTP ${res.status}: ${text4}`,
+      `upstream HTTP ${res.status}: ${text5}`,
       "http",
       null,
       res.status < 500 ? UpstreamError.NOT_SENT : UpstreamError.UNKNOWN
@@ -3796,12 +3836,12 @@ async function post2(msg, heard) {
     requireAnswer();
     return;
   }
-  const text3 = await res.text();
-  if (text3.trim()) {
+  const text4 = await res.text();
+  if (text4.trim()) {
     try {
-      onMessage(JSON.parse(text3));
+      onMessage(JSON.parse(text4));
     } catch {
-      throw new UpstreamError(`upstream sent unparseable JSON: ${text3.slice(0, 200)}`, "http");
+      throw new UpstreamError(`upstream sent unparseable JSON: ${text4.slice(0, 200)}`, "http");
     }
   }
   requireAnswer();
@@ -4258,8 +4298,8 @@ var trimOf = (sent, doing, message) => ({
 var TRIMMED = "trimmed_to_limit";
 var LIMIT = 64;
 var obj3 = (v) => v && typeof v === "object" ? v : {};
-function trimToWord(text3, max) {
-  const chars = [...text3];
+function trimToWord(text4, max) {
+  const chars = [...text4];
   const head2 = chars.slice(0, max - 1).join("");
   const cut = chars[max - 1] === " " ? head2.length : head2.lastIndexOf(" ");
   return (cut > 0 ? head2.slice(0, cut) : head2).trimEnd() + "…";
@@ -4278,15 +4318,15 @@ function acceptedIn(body, sent) {
   const message = typeof w.message === "string" ? w.message.trim() : "";
   return { doing, trimmed: trimOf(sent, doing, message) };
 }
-function byTick(url, text3, scope) {
-  if (!tickFor(url, scope, { status: text3 })) return null;
-  if ([...text3].length <= LIMIT) return { ok: true, body: "", doing: text3 };
-  const doing = trimToWord(text3, LIMIT);
+function byTick(url, text4, scope) {
+  if (!tickFor(url, scope, { status: text4 })) return null;
+  if ([...text4].length <= LIMIT) return { ok: true, body: "", doing: text4 };
+  const doing = trimToWord(text4, LIMIT);
   toldTrim(doing);
-  return { ok: true, body: "", doing, trimmed: trimOf(text3, doing, "") };
+  return { ok: true, body: "", doing, trimmed: trimOf(text4, doing, "") };
 }
-async function publishStatusTo(url, text3, timeoutMs = 5e3, standingId = null) {
-  const ticked = byTick(url, text3, standingId);
+async function publishStatusTo(url, text4, timeoutMs = 5e3, standingId = null) {
+  const ticked = byTick(url, text4, standingId);
   if (ticked) return ticked;
   const w = words(STATUS_POST);
   if (onDispatcher(url))
@@ -4294,12 +4334,12 @@ async function publishStatusTo(url, text3, timeoutMs = 5e3, standingId = null) {
   return inTurnWithin(
     url,
     timeoutMs,
-    (until) => postStatus(url, text3, until, standingId),
+    (until) => postStatus(url, text4, until, standingId),
     () => ({ ok: false, body: late() })
   );
 }
 var late = () => words(STATUS_POST).noAnswer(words(STATUS_POST).late());
-async function postStatus(url, text3, until, standingId) {
+async function postStatus(url, text4, until, standingId) {
   const left = until - Date.now();
   if (left <= 0) return { ok: false, body: late() };
   const signal = AbortSignal.timeout(left);
@@ -4307,7 +4347,7 @@ async function postStatus(url, text3, until, standingId) {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(
-      typeof standingId === "string" ? { text: text3, standing_id: standingId } : { text: text3 }
+      typeof standingId === "string" ? { text: text4, standing_id: standingId } : { text: text4 }
     ),
     signal
   });
@@ -4324,10 +4364,10 @@ async function postStatus(url, text3, until, standingId) {
   if (res.status === 404) return { ok: false, code: 404, body: words(STATUS_POST).gone(body) };
   if (!res.ok)
     return { ok: false, code: res.status, body: words(STATUS_POST).refused(res.status, body) };
-  return { ok: true, body, ...acceptedIn(body, text3) };
+  return { ok: true, body, ...acceptedIn(body, text4) };
 }
 onFellBack(
-  (url, text3, standingId) => inTurn(url, () => postStatus(url, text3, Date.now() + 5e3, standingId), true).then((st) => {
+  (url, text4, standingId) => inTurn(url, () => postStatus(url, text4, Date.now() + 5e3, standingId), true).then((st) => {
     if (!st.ok) log(`busy line held for the dispatcher not posted: ${st.body}`);
   })
 );
@@ -4456,13 +4496,13 @@ function parseSpawn(value) {
     return invalid();
   return { invite: a.invite, room: a.room.toLowerCase() };
 }
-function spawnLine(text3, role2) {
+function spawnLine(text4, role2) {
   try {
-    const keys = [...text3.matchAll(/("(?:\\.|[^"\\])*")\s*:/g)].map(
+    const keys = [...text4.matchAll(/("(?:\\.|[^"\\])*")\s*:/g)].map(
       (m) => JSON.parse(m[1])
     );
     if (keys.length !== new Set(keys).size) return invalid();
-    const v = JSON.parse(text3);
+    const v = JSON.parse(text4);
     if (!role2 || !v || typeof v !== "object" || !Object.hasOwn(v, "karta"))
       return { pair: parseSpawn(v) };
     const { karta, ...pair } = v;
@@ -4472,8 +4512,8 @@ function spawnLine(text3, role2) {
     return invalid();
   }
 }
-function firstLineSpawn(text3) {
-  const first = text3.split(/\r?\n/, 1)[0];
+function firstLineSpawn(text4) {
+  const first = text4.split(/\r?\n/, 1)[0];
   if (!first.startsWith(SPAWN_LINE)) return void 0;
   const body = first.slice(SPAWN_LINE.length);
   const at3 = body.indexOf("{");
@@ -4498,8 +4538,8 @@ function firstLineSpawn(text3) {
   const { pair, karta } = spawnLine(body.slice(at3, end + 1), true);
   const role2 = karta === void 0 ? {} : { karta };
   const below = (() => {
-    if (text3.length === first.length) return "";
-    return text3.slice(first.length + (text3.charCodeAt(first.length) === 10 ? 1 : 2));
+    if (text4.length === first.length) return "";
+    return text4.slice(first.length + (text4.charCodeAt(first.length) === 10 ? 1 : 2));
   })();
   const after2 = body.slice(end + 1);
   if (after2 === "") return { pair, rest: below, ...role2 };
@@ -4620,9 +4660,9 @@ var baseOf2 = (realm, karta, name) => seatBaseOf(keyOf2(realm, karta, name)) ?? 
 // js/bridge/evicted.ts
 var LOOK_MS = 100;
 var RETRY_MS2 = 2e3;
-function announceEvicted(code, text3) {
-  log(text3);
-  const ev = { kind: "evicted", code, text: text3 };
+function announceEvicted(code, text4) {
+  log(text4);
+  const ev = { kind: "evicted", code, text: text4 };
   H2.evictedEvent = ev;
   broadcast(ev);
   notify("warning", ev);
@@ -4705,13 +4745,13 @@ async function besideAndSay(key, s, name, base, beside, extras3, once = false) {
       );
     }
   F.failed = r.ok ? null : { key, s, name, base, extras: extras3 };
-  const text3 = [
+  const text4 = [
     r.ok ? holdWords().besideDone(name, r.text) : holdWords().besideFailed(name, base, r.text),
     ...others
   ].join("\n");
-  log(text3);
+  log(text4);
   standingLog(`evicted ${key}: ${r.ok ? "stood beside" : "could not stand beside"}`);
-  notify("warning", { kind: "resumed", text: text3 });
+  notify("warning", { kind: "resumed", text: text4 });
 }
 var F = scoped(() => ({
   failed: null,
@@ -5031,8 +5071,8 @@ function awaitSeat(startedAt, found, log2) {
   const began = Date.now();
   let retry = null;
   let said = "";
-  const sayOnce = (text3) => {
-    if (text3 !== said) log2(said = text3);
+  const sayOnce = (text4) => {
+    if (text4 !== said) log2(said = text4);
   };
   const look = () => {
     const seats = ownSeats(authDir, startedAt);
@@ -5050,11 +5090,11 @@ function awaitSeat(startedAt, found, log2) {
 }
 
 // js/dsh/hearing.ts
-function turnMessage(text3) {
+function turnMessage(text4) {
   return {
     id: randomUUID(),
     role: "user",
-    content: [{ type: "text", text: text3 }],
+    content: [{ type: "text", text: text4 }],
     source: { kind: CLIENTS.dsh }
   };
 }
@@ -5079,13 +5119,13 @@ function startHearing(agent, log2, startedAt = Date.now(), onStop = () => {
     const seen = seenIds(seenPath);
     const sending = /* @__PURE__ */ new Set();
     const known = (k) => seen.has(k) || sending.has(k);
-    const send2 = (text3, keys) => {
+    const send2 = (text4, keys) => {
       const a = agent();
       if (!a) return log2(W4().notDelivered("no live agent"));
       for (const k of keys) sending.add(k);
       let res;
       try {
-        res = a.followup(turnMessage(markFrame(text3)));
+        res = a.followup(turnMessage(markFrame(text4)));
       } catch (e) {
         for (const k of keys) sending.delete(k);
         return log2(W4().notDelivered(e.message));
@@ -5467,12 +5507,12 @@ var rootSeatEnabled = () => process.env[envName("ROOT_SEAT")] !== "0";
 
 // js/shared/rootseat-say.ts
 var W3 = () => words(ROOT_SEAT);
-var oneLine = (text3) => {
-  const t = text3.replace(/\s+/g, " ").trim();
+var oneLine = (text4) => {
+  const t = text4.replace(/\s+/g, " ").trim();
   return t.length > 300 ? `${t.slice(0, 299)}…` : t;
 };
 var notSeatedWord = (why) => W3().notSeated(why);
-var refusedWord = (text3) => W3().notSeated(W3().refused(oneLine(text3)));
+var refusedWord = (text4) => W3().notSeated(W3().refused(oneLine(text4)));
 var lateWord = (ms) => W3().notSeated(W3().late(Math.round(ms / 100) / 10));
 function heldWord(r, realm, karta) {
   if ("other" in r) {
@@ -5608,14 +5648,14 @@ function createRootSeat(ctx, startedAt, authDir, log2) {
 // js/shared/covercontract.ts
 import { readFileSync as readFileSync16 } from "node:fs";
 import { join as join9 } from "node:path";
-function contractOf(text3, cover = COVER) {
-  if (stampOf(text3, cover) === "foreign") return { kind: "foreign" };
-  if (repeatedKeys(text3).length) return { kind: "ambiguous" };
-  const block = coverBlock(text3, cover.root);
-  const pairs = frontMatter(text3);
+function contractOf(text4, cover = COVER) {
+  if (stampOf(text4, cover) === "foreign") return { kind: "foreign" };
+  if (repeatedKeys(text4).length) return { kind: "ambiguous" };
+  const block = coverBlock(text4, cover.root);
+  const pairs = frontMatter(text4);
   const stamps = Object.values(cover.forms).flatMap((f) => {
     const re = f.contractStamp ?? f.stamp;
-    return [...text3.matchAll(new RegExp(re.source, `${re.flags.replace("g", "")}g`))].map(
+    return [...text4.matchAll(new RegExp(re.source, `${re.flags.replace("g", "")}g`))].map(
       (m) => m[1]
     );
   });
@@ -5660,15 +5700,15 @@ function startText(dir, source, seat) {
   return [warning, start, invite].filter(Boolean).join("\n\n") || null;
 }
 function putStartWord(agent, source, dir, log2) {
-  const text3 = startText(dir, source);
+  const text4 = startText(dir, source);
   const prompt = agent?.ctx?.systemPrompt;
-  if (!text3) return false;
+  if (!text4) return false;
   if (typeof prompt?.section !== "function") {
     log2("agent.ctx.systemPrompt.section is absent");
     return false;
   }
   try {
-    prompt.section({ name: START_SECTION, order: ORDER, text: text3, interpolate: false });
+    prompt.section({ name: START_SECTION, order: ORDER, text: text4, interpolate: false });
     return true;
   } catch (e) {
     log2(e.message);
@@ -5677,9 +5717,9 @@ function putStartWord(agent, source, dir, log2) {
 }
 function seatedStart(out2, dir, source, seat) {
   if (!seat || !Array.isArray(out2?.sections)) return out2;
-  const text3 = startText(dir, source, seat);
-  if (!text3) return out2;
-  const sections = out2.sections.map((s) => s?.name === START_SECTION ? { ...s, text: text3 } : s);
+  const text4 = startText(dir, source, seat);
+  if (!text4) return out2;
+  const sections = out2.sections.map((s) => s?.name === START_SECTION ? { ...s, text: text4 } : s);
   return { ...out2, sections };
 }
 
@@ -5813,12 +5853,12 @@ var COMPACT = new RegExp(
 var CARDS = new RegExp(
   `(?:${LANGS.flatMap((lang2) => {
     const T3 = FRAME_TEXT[lang2];
-    const count = [
-      esc3(flat(T3.openCards(null, null))),
-      esc3(flat(T3.openCards(null, null, true))),
-      esc3(flat(T3.openCards(N2, null))).replace(NUM, String.raw`\d+`),
-      esc3(flat(T3.openCards(N2, ARGS))).replace(NUM, String.raw`\d+`).replace(ARGS, String.raw`[0-9T:.+Z-]+`)
-    ];
+    const count = [false, true].flatMap((legacy) => [
+      esc3(flat(T3.openCards(null, null, false, legacy))),
+      esc3(flat(T3.openCards(null, null, true, legacy))),
+      esc3(flat(T3.openCards(N2, null, false, legacy))).replace(NUM, String.raw`\d+`),
+      esc3(flat(T3.openCards(N2, ARGS, false, legacy))).replace(NUM, String.raw`\d+`).replace(ARGS, String.raw`[0-9T:.+Z-]+`)
+    ]);
     const askers = [
       [ARGS, N2],
       [ARGS, null],
@@ -5832,8 +5872,8 @@ var CARDS = new RegExp(
     return [`(?:${count.join("|")})(?:${card2.join("|")})*(?:${malformed})?`];
   }).join("|")})$`
 );
-function quiet(text3) {
-  const t = flat(text3);
+function quiet(text4) {
+  const t = flat(text4);
   const body = t.startsWith(FRAME_MARK) ? t.slice(FRAME_MARK.length) : t;
   const withoutCards = body.replace(CARDS, "");
   return withoutCards !== body && !withoutCards || QUIET2.test(withoutCards) || COMPACT.test(withoutCards);
@@ -5873,13 +5913,13 @@ function createTurnEnds(opts) {
     if (typeof key === "string" && key) laid.set(key, (laid.get(key) ?? 0) + 1);
   };
   function user(m, t) {
-    const text3 = textOf3(m?.content);
+    const text4 = textOf3(m?.content);
     const byId = typeof m?.id === "string" && take(m.id);
     if (byId) take(textOf3(m?.content));
-    if (byId || take(text3)) {
-      if (!quiet(text3)) t.framed = true;
-    } else if (WAKES.has(text3.trim())) t.woken = true;
-    else if (m?.source?.kind === "user" && !marked(text3) && (opts.watched?.() ?? true)) {
+    if (byId || take(text4)) {
+      if (!quiet(text4)) t.framed = true;
+    } else if (WAKES.has(text4.trim())) t.woken = true;
+    else if (m?.source?.kind === "user" && !marked(text4) && (opts.watched?.() ?? true)) {
       t.human = true;
       heard = Date.now();
     }
@@ -5942,7 +5982,7 @@ function apply(ctx) {
     on: () => ritualCover(process.cwd())?.on.has(TURN_RITE) ?? true,
     // A log line, never a turn of the plugin's own (#11362; as OpenCode's turnend.ts). dsh gives
     // no tool reply to ride: tools/post-execute's result has no shape common to every tool.
-    wake: (text3) => log2(words(TURN).logged("root", text3)),
+    wake: (text4) => log2(words(TURN).logged("root", text4)),
     watched: () => !headless
   });
   const route = (m) => agent ? hold.through(m) ?? toTurn(raw, agent.followup, m) : notDelivered("no live agent");

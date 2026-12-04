@@ -184,7 +184,7 @@ var FRAME_TEXT = {
   ru: {
     clockNotice: (kind, facts) => clockNotice("ru", kind, facts),
     cardRepeat: (n) => `повтор карточки: ${n ?? "номер неизвестен"}`,
-    openCards: (count, oldest, malformed = false) => `карточек без ответа: ${count ?? "неизвестно"}${oldest ? `; старшая с ${oldest}` : ""}${malformed ? " (неверное my_open_cards)" : ""}`,
+    openCards: (count, oldest, malformed = false, legacy = false) => `карточек ${legacy ? "" : "к тебе "}без ответа: ${count ?? "неизвестно"}${oldest ? `; старшая с ${oldest}` : ""}${malformed ? " (неверное my_open_cards)" : ""}`,
     openCard: (c) => openCard("ru", c),
     cardsMalformed: (n) => `  карточек неверной формы не показано: ${n} (my_open_cards.items)`,
     myCases: () => `${tool("case")}(action="mine"), затем read каждого`,
@@ -211,7 +211,7 @@ var FRAME_TEXT = {
   en: {
     clockNotice: (kind, facts) => clockNotice("en", kind, facts),
     cardRepeat: (n) => `card repeat: ${n ?? "number unknown"}`,
-    openCards: (count, oldest, malformed = false) => `unanswered cards: ${count ?? "unknown"}${oldest ? `; oldest since ${oldest}` : ""}${malformed ? " (invalid my_open_cards)" : ""}`,
+    openCards: (count, oldest, malformed = false, legacy = false) => `${legacy ? "unanswered cards" : "cards to you unanswered"}: ${count ?? "unknown"}${oldest ? `; oldest since ${oldest}` : ""}${malformed ? " (invalid my_open_cards)" : ""}`,
     openCard: (c) => openCard("en", c),
     cardsMalformed: (n) => `  malformed cards not shown: ${n} (my_open_cards.items)`,
     myCases: () => `${tool("case")}(action="mine"), then read each`,
@@ -365,6 +365,9 @@ var ROOM = {
     stale: () => "лежалый",
     bodyRead: (how) => `тело: ${how}`,
     whoHuman: (user) => `человек${user}`,
+    forwardedBy: (by) => `, переслано через ${by}`,
+    onBehalf: (seat, who) => `${seat} за человека ${who || "без хэндла"}`,
+    noHandle: () => "человека без хэндла",
     whoRole: (karta) => `роль #${karta}`,
     whoSibling: (karta) => `брат по роли #${karta}`,
     whoPlatform: () => "платформа — побудка",
@@ -406,6 +409,9 @@ var ROOM = {
     stale: () => "stale",
     bodyRead: (how) => `body: ${how}`,
     whoHuman: (user) => `human${user}`,
+    forwardedBy: (by) => `, forwarded by ${by}`,
+    onBehalf: (seat, who) => `${seat} on behalf of ${who || "a person without a handle"}`,
+    noHandle: () => "a person without a handle",
     whoRole: (karta) => `role #${karta}`,
     whoSibling: (karta) => `sibling of role #${karta}`,
     whoPlatform: () => "platform — a wake-up",
@@ -1204,12 +1210,12 @@ var COMPACT = new RegExp(
 var CARDS = new RegExp(
   `(?:${LANGS.flatMap((lang2) => {
     const T = FRAME_TEXT[lang2];
-    const count = [
-      esc(flat(T.openCards(null, null))),
-      esc(flat(T.openCards(null, null, true))),
-      esc(flat(T.openCards(N, null))).replace(NUM, String.raw`\d+`),
-      esc(flat(T.openCards(N, ARGS))).replace(NUM, String.raw`\d+`).replace(ARGS, String.raw`[0-9T:.+Z-]+`)
-    ];
+    const count = [false, true].flatMap((legacy) => [
+      esc(flat(T.openCards(null, null, false, legacy))),
+      esc(flat(T.openCards(null, null, true, legacy))),
+      esc(flat(T.openCards(N, null, false, legacy))).replace(NUM, String.raw`\d+`),
+      esc(flat(T.openCards(N, ARGS, false, legacy))).replace(NUM, String.raw`\d+`).replace(ARGS, String.raw`[0-9T:.+Z-]+`)
+    ]);
     const askers = [
       [ARGS, N],
       [ARGS, null],
