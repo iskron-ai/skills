@@ -151,8 +151,10 @@ export class Door {
   addressDerived = false;
   /** Why the local socket did not come up; null — up or still coming up. */
   listenError: string | null = null;
-  /** Closed: its seat is released — a frame held for it goes to no one (ordergate.ts withheld). */
+  /** Closed: its seat is released — a frame held for it goes to no one (ordergate.ts giveOut). */
   closed = false;
+  /** Closed for a daemon handover, its seat going on at the successor: held frames are spooled. */
+  handedOver = false;
   private server: Server | null = null;
   private freshen: ReturnType<typeof setInterval> | null = null;
   /** Stamps of the .key and .sock this door laid (doorfiles.ts): close removes only those. */

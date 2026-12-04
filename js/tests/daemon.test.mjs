@@ -2354,6 +2354,74 @@ test("a wake batch of 21 held by the gate survives a daemon handover whole: the 
   });
 });
 
+// #7519: кадр места рядом, которое сессия отпустила, пока ворота его держали, при смене демона
+// в спул не уходит — иначе преемник показал бы его основному месту словом о чужом кадре.
+test("a held frame of a seat beside released meanwhile is not spooled on a daemon handover", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const d = await updatableDaemon(dir);
+    try {
+      const a = bridge({}, [], INIT_PI);
+      await handshake(a);
+      const ra = await stand(a, { realm: "nks-dev", karta: 931, name: "main-r" });
+      assert.ok(!ra.result?.isError, textOf(ra));
+      const rb = await stand(a, { realm: "drugoy", karta: 48, name: "side-r" });
+      assert.ok(!rb.result?.isError, `beside: ${textOf(rb)}`);
+      await waitFor("the place's socket", () => fake.state.ws.size === 1);
+      const [realm, side] = [...fake.state.channels.values()]
+        .flatMap((c) => [...c.places])
+        .find(([, p]) => p.name === "side-r");
+      let reads = 0;
+      fake.state.requestHook = (req, res, u) => {
+        if (u.pathname !== "/api/me/orders" || req.method !== "GET") return false;
+        const since = Number(u.searchParams.get("since") || 0);
+        const late = reads++ === 0 ? 6000 : 0; // the outgoing daemon's read holds its gate
+        setTimeout(() => {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ items: [], next_since: since }));
+        }, late).unref();
+        return true;
+      };
+      await fake.control({ ws_close: 1012 });
+      await waitFor("the read on the new hello", () => reads > 0, 10_000);
+      await fake.control({
+        ws_send: JSON.stringify({
+          type: "message",
+          id: "side-r-1",
+          received_at: new Date().toISOString(),
+          to_standing_id: side.standing_id,
+          to_standing: "@tester:side-r",
+          realm,
+          karta_seq: 48,
+          body: "отпущенному месту рядом",
+        }),
+      });
+      const carrying = () =>
+        a.notifications.filter((n) =>
+          JSON.stringify(n.params?.data ?? {}).includes("отпущенному месту рядом"),
+        );
+      await new Promise((res) => setTimeout(res, 300));
+      assert.deepEqual(carrying(), [], "held by the gate while the read is open");
+      const rev = await a.request("tools/call", {
+        name: "iskron_channel",
+        arguments: { action: "revoke", realm: "drugoy", karta: 48, standing: "side-r" },
+      });
+      assert.ok(!rev.result?.isError, `revoke: ${textOf(rev)}`);
+      const [first] = daemonPids(dir);
+      d.bump();
+      await waitFor("the handover", () => /handing over to/.test(journalOf(dir)), 10_000);
+      await waitFor("the outgoing daemon to leave", () => !alive(first), 20_000);
+      await new Promise((res) => setTimeout(res, 1000));
+      assert.deepEqual(
+        carrying().map((n) => n.params.data.kind),
+        [],
+        "the released seat's frame came back through the spool",
+      );
+    } finally {
+      d.cleanup();
+    }
+  });
+});
+
 // #6586, лежалый спул: место не вернулось часами (спутник, сокет без стояния), спул
 // лежит; новый hello того же места досылает его не живым — пометкой stale, пачкой лежалых.
 test("a spool left for hours is not delivered as live: the next hello of the place gives it as stale", async () => {

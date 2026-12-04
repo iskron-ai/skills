@@ -193,6 +193,7 @@ export function dropExtra(
   const handover = !forget && !as ? handoverReason() : null;
   if (handover) {
     p.door.broadcast({ kind: "handover", key, text: handover });
+    p.door.handedOver = true; // what the gate holds for it goes to the successor (ordergate.ts spillHeld)
     p.door.close();
     return standingLog(`handed over ${key} beside the channel: ${handover}`);
   }

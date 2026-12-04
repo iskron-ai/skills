@@ -31,7 +31,7 @@ export type Read = (
 /** Passes of one read that hit their page cap and go on, at most; past them — not through. */
 const MAX_PASSES = 20;
 
-type Seat = { key: string; closed: boolean };
+type Seat = { key: string; closed: boolean; handedOver?: boolean };
 type Framed = { type?: unknown; id?: unknown } | null;
 interface Held {
   door: Seat | null;
@@ -155,13 +155,14 @@ export function giveOut(
 /**
  * The daemon hands the session's seat over (handoff.ts): what the gate holds would die with this
  * bridge's memory — the server counts it delivered — so its frames go to the handover spool
- * first, in their order, and the successor gives them through its own gate; a seat's frame whose
- * stop is heard goes to no one. How many went.
+ * first, in their order, and the successor gives them through its own gate; a frame of a seat
+ * whose stop is heard or which was released goes to no one. How many went.
  */
 export function spillHeld(put: (raw: string) => void): number {
   let n = 0;
   for (const h of G.held.splice(0)) {
-    if (h.door && isCut(h.door.key)) continue;
+    // Its seat's stop heard, or its seat released (closed, not for this handover): to no one.
+    if (h.door && (isCut(h.door.key) || (h.door.closed && !h.door.handedOver))) continue;
     for (const raw of h.raws) {
       put(raw);
       n++;
