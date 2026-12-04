@@ -26,17 +26,17 @@ export function noteEndedSeat(raw: unknown): string {
 export const endedSince = (id: string | null, since: number): boolean =>
   !!id && (J.ended.get(id) ?? -1) >= since;
 
-// A held seat whose stop order this bridge heard and took for its own (stophold.ts heardStop,
-// #7519): by its door's key — the id of a main seat may be unknown to the bridge (case #1046) —
-// until the stop is given; its door gives nothing meanwhile (hold.ts deliverTo).
+// Doors of a session whose stop order this bridge heard and took for its own (stophold.ts
+// heardStop, #7519) — by key: the id of a main seat may be unknown to the bridge (case #1046) —
+// until the stop is given; they give nothing meanwhile (hold.ts deliverTo).
 const C = scoped(() => ({ cut: new Map<string, number>() }));
 
-export function noteCut(key: string): void {
-  C.cut.set(key, Date.now());
+export function noteCut(keys: string[]): void {
+  for (const key of keys) C.cut.set(key, Date.now());
 }
 
-export function liftCut(key: string): void {
-  C.cut.delete(key);
+export function liftCut(keys: string[]): void {
+  for (const key of keys) C.cut.delete(key);
 }
 
 /** The door `key` gives nothing: its stop is heard, not given yet; a mark past KEEP_MS is stale. */

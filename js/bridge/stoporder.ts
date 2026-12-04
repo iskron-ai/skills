@@ -62,7 +62,7 @@ function journalRefused(id: string, outcome: boolean): void {
  * the seat go. A seat beside stops no agent: it goes alone. stopped names which of the three it
  * was: halt_confirmed, word_given, seat_beside.
  */
-async function stopOf(o: Order, entry: OrderEntry, cut: string | null): Promise<OrderEntry> {
+async function stopOf(o: Order, entry: OrderEntry, cut: string[]): Promise<OrderEntry> {
   const confirms = confirmsHalts();
   const endClient = boundStop(o.standing_id);
   let seat: "main" | "beside" | null;
@@ -72,7 +72,7 @@ async function stopOf(o: Order, entry: OrderEntry, cut: string | null): Promise<
     log(`stop order ${o.id}: the stop failed — ${(e as Error).message}`);
     return { ...entry, state: "failed", reason: "stop_failed" };
   } finally {
-    if (cut) liftCut(cut); // the stop is given: a seat stood again by its name is heard as usual
+    liftCut(cut); // the stop is given: a seat stood again by its name is heard as usual
   }
   if (seat === null) return { ...entry, state: "unknown", reason: "seat_gone_before_stop" };
   if (seat === "beside") return { ...entry, state: "stopped", reason: "seat_beside" };
@@ -130,7 +130,7 @@ async function carry(o: Order, base: string, f: { end: OrderEntry | null }): Pro
   };
   if (!holdsSeat(o.standing_id, true, o))
     return finish({ ...entry, state: "refused", reason: "seat_not_held" });
-  // The order is this session's: its seat gives nothing more while accepted is answered (#7519).
+  // The order is this session's: what it stops gives nothing while accepted is answered (#7519).
   const cut = heardStop(o.standing_id, o);
   // accepted is the order on disk (#7510): not on disk — no accepted, the outcome goes alone.
   const kept = writeOrder(entry);

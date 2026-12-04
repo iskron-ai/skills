@@ -105,18 +105,21 @@ export function stopSeatByOrder(
 }
 
 /**
- * The stop order for seat `id` is this session's (stoporder.ts, after holdsSeat): from now its
- * door gives nothing — what waited is dropped, as the stop itself would — until the stop is
- * given; its door's key back for liftCut, null — no seat.
+ * The stop order for seat `id` is this session's (stoporder.ts, after holdsSeat): from now the
+ * doors it stops give nothing — what waited is dropped, as the stop itself would — until the stop
+ * is given. The main seat stops the whole session, so every door of it, seats beside included; a
+ * seat beside — its own door. The doors' keys back for liftCut.
  */
-export function heardStop(id: string, to: Addressed = {}): string | null {
+export function heardStop(id: string, to: Addressed = {}): string[] {
   const seat = seatOf(id, to);
-  const door = seat === "main" ? H.door : seat?.door;
-  if (!door) return null;
-  noteCut(door.key);
-  dropUnsent(door.key, [door]);
-  door.stale.drop();
-  return door.key;
+  const doors = seat === "main" ? [H.door, ...extraPlaces().map((p) => p.door)] : [seat?.door];
+  const held = doors.filter((d): d is Door => !!d);
+  noteCut(held.map((d) => d.key));
+  for (const d of held) {
+    dropUnsent(d.key, [d]);
+    d.stale.drop();
+  }
+  return held.map((d) => d.key);
 }
 
 /** The session's seat with this id: the main one, one beside, or none. */

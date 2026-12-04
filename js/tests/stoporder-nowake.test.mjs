@@ -8,9 +8,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { OPENCODE_CLIENT } from "../shared/clients.ts";
-import { until } from "./ownseat-kit.mjs";
-import { pause, standing } from "./stoporder-kit.mjs";
+import { stand, textOf, until } from "./ownseat-kit.mjs";
+import { pause, seatId, standing } from "./stoporder-kit.mjs";
 
+const DRUGOY = "@nks/drugoy";
 const word = (id) =>
   JSON.stringify({ type: "message", id, provenance: { from_person: true }, body: `word ${id}` });
 const kindAt = (b, kind) => b.notifications.findIndex((n) => n.params?.data?.kind === kind);
@@ -26,6 +27,23 @@ test("a stop frame with a slow api: a person's word after it never reaches the c
   await until(() => kindAt(b, "stopped") >= 0, "the stop word", 8000);
   await pause(300);
   assert.deepEqual(given(b, "after-stop"), [], "the word was given after the stop was heard");
+});
+
+// The main seat's stop stops the whole session: a seat beside on the same channel is cut with it.
+test("a stop frame for the main seat with a slow api: a word to the seat beside never reaches the client", async (t) => {
+  const { fake, b, id } = await standing(t);
+  const r = await stand(b, { realm: DRUGOY, karta: 48, name: "proba-b" });
+  assert.ok(!r.result?.isError, textOf(r));
+  await until(() => seatId(fake, DRUGOY, "proba-b"), "the seat beside");
+  const beside = seatId(fake, DRUGOY, "proba-b");
+  await fake.control({ orders_ack_delay: { accepted: 1800 } });
+  await fake.control({ stop_order: { id: "ord-main", standing_id: id } });
+  await pause(100);
+  const to = { to_standing_id: beside, to_standing: "@tester:proba-b" };
+  await fake.control({ ws_send: JSON.stringify({ ...JSON.parse(word("to-beside")), ...to }) });
+  await until(() => kindAt(b, "stopped") >= 0, "the stop word", 8000);
+  await pause(300);
+  assert.deepEqual(given(b, "to-beside"), [], "the seat beside was given a word after the stop");
 });
 
 /** The open orders read answers `ms` late from now on, as the fake would (fake-orders.mjs). */
