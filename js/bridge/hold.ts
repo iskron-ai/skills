@@ -344,7 +344,7 @@ export function resumeStanding(): boolean {
 function deliverTo(d: Door, raw: string, frame: Frame | null, full: Frame | null): void {
   const seenPath = d.seenPath;
   const id = full?.type === "message" && typeof full.id === "string" ? full.id : "";
-  if (giveOut(d, full, () => deliverTo(d, raw, frame, full))) return; // stop heard, seat gone, gate closed (ordergate.ts)
+  if (giveOut(d, full, () => deliverTo(d, raw, frame, full), [raw])) return; // stop heard, seat gone, gate closed (ordergate.ts)
   if (!d.approveGraph(raw, full) || redundantCopy(full, d)) return; // a graph event offered or given (fanout.ts)
   if (countedBefore(full, d)) return; // addressing marked; a record counted before goes to no one
   // A repeat of a delivered frame (same id, re-sent after the place returned) is broadcast to no one; clients mark delivered frames themselves, in the file.

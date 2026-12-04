@@ -2259,6 +2259,49 @@ test("no successor takes the place: the outgoing daemon closes the socket at the
   });
 });
 
+// #7519: кадр, который держат ворота уходящего демона (чтение открытых приказов после hello
+// ещё идёт), при смене демона уходит в спул первым — преемник отдаёт его после своего чтения;
+// сборка, державшая его лишь в памяти, теряет слово.
+test("a word the gate holds during the orders read survives a daemon handover: the successor gives it", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const d = await updatableDaemon(dir);
+    try {
+      const a = bridge({}, [], INIT_PI);
+      await handshake(a);
+      const r = await stand(a, { realm: "nks-dev", karta: 931, name: "win-g" });
+      assert.ok(!r.result?.isError, textOf(r));
+      await waitFor("the place's socket", () => fake.state.ws.size === 1);
+      let reads = 0;
+      fake.state.requestHook = (req, res, u) => {
+        if (u.pathname !== "/api/me/orders" || req.method !== "GET") return false;
+        const since = Number(u.searchParams.get("since") || 0);
+        const late = reads++ === 0 ? 4000 : 0; // the outgoing daemon's read holds its gate
+        setTimeout(() => {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ items: [], next_since: since }));
+        }, late).unref();
+        return true;
+      };
+      await fake.control({ ws_close: 1012 });
+      await waitFor("the read on the new hello", () => reads > 0, 10_000);
+      await fake.control({ ws_say: { name: "win-g", text: "держанное воротами", id: "gate-g" } });
+      const heard = () =>
+        a.notifications.some((n) =>
+          JSON.stringify(n.params?.data ?? {}).includes("держанное воротами"),
+        );
+      await new Promise((res) => setTimeout(res, 300));
+      assert.ok(!heard(), "held by the gate while the read is open");
+      d.bump();
+      await waitFor("the handover", () => /handing over to/.test(journalOf(dir)), 10_000);
+      await waitFor("the held word given by the successor", heard, 30_000).catch((e) => {
+        throw new Error(`${e.message}\n${journalOf(dir)}`);
+      });
+    } finally {
+      d.cleanup();
+    }
+  });
+});
+
 // #6586, лежалый спул: место не вернулось часами (спутник, сокет без стояния), спул
 // лежит; новый hello того же места досылает его не живым — пометкой stale, пачкой лежалых.
 test("a spool left for hours is not delivered as live: the next hello of the place gives it as stale", async () => {

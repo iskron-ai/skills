@@ -37,6 +37,8 @@ interface Held {
   door: Seat | null;
   frame: Framed;
   give: () => void;
+  /** the server's frames it carries, as they came: a daemon handover spools them (spillHeld) */
+  raws: string[];
 }
 
 const G = scoped(() => ({
@@ -137,12 +139,35 @@ export function cutFor(door: Seat, frame: Framed): boolean {
  * The one way out of a door (`door`; null — the cut is the caller's) toward its clients: true —
  * taken, to no one (cut) or held, `give` runs once the gate opens, in order; false — give now.
  */
-export function giveOut(door: Seat | null, frame: Framed, give: () => void): boolean {
+export function giveOut(
+  door: Seat | null,
+  frame: Framed,
+  give: () => void,
+  raws: string[] = [],
+): boolean {
   if (frame?.type === "hello") return false;
   if (door && cutFor(door, frame)) return true;
   if (G.draining || (G.open && !G.held.length)) return false;
-  G.held.push({ door, frame, give });
+  G.held.push({ door, frame, give, raws });
   return true;
+}
+
+/**
+ * The daemon hands the session's seat over (handoff.ts): what the gate holds would die with this
+ * bridge's memory — the server counts it delivered — so its frames go to the handover spool
+ * first, in their order, and the successor gives them through its own gate; a seat's frame whose
+ * stop is heard goes to no one. How many went.
+ */
+export function spillHeld(put: (raw: string) => void): number {
+  let n = 0;
+  for (const h of G.held.splice(0)) {
+    if (h.door && isCut(h.door.key)) continue;
+    for (const raw of h.raws) {
+      put(raw);
+      n++;
+    }
+  }
+  return n;
 }
 
 /** `then` now, or once the gate opens (a watchdog's ring, door.ts: it asks the cut per frame). */

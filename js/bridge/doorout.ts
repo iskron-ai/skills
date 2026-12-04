@@ -33,5 +33,6 @@ export const batchOut =
       if (doors) d.broadcast(ev);
       notify("info", keyed(d, ev));
     };
-    if (!giveOut(d, null, give)) give();
+    const raws = ev.raw ? [ev.raw] : (ev.frames ?? []).map((f) => JSON.stringify(f));
+    if (!giveOut(d, null, give, raws)) give();
   };
