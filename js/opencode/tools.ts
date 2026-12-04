@@ -412,7 +412,7 @@ export async function setupTools(
     spare: { get: () => spare, set: (s) => (spare = s) },
     stopped: () => stopped,
     state,
-    publish: relists.publish,
+    landed: relists.landed,
     say,
     missed: () => (missed = true),
   });

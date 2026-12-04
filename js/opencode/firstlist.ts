@@ -34,8 +34,8 @@ export interface FirstListOptions {
   spare: { get: () => Slot | null; set: (slot: Slot | null) => void };
   stopped: () => boolean;
   state: Catalog & { serverSeen: boolean };
-  /** Into the instance's catalog through its one publish queue (relist.ts). */
-  publish: (list: unknown[], askedAt: number) => Promise<boolean>;
+  /** A fetched full list's one landing (relist.ts): pending neighbours, then this instance's queue. */
+  landed: (list: unknown[], askedAt: number, via?: Slot) => Promise<boolean>;
   say: Say;
   /** The first list failed — the bridge died or the server refused; the retries go on. */
   missed: () => void;
@@ -54,9 +54,10 @@ export async function listInBackground(o: FirstListOptions): Promise<void> {
       const askedAt = Date.now();
       const list = await listTools(first.bridge);
       o.state.serverSeen = true;
-      // Through the instance's one publish queue: a relist asked later keeps its list (#12111).
+      // The same landing as every relist: pending instances of the grant get it, then this
+      // instance's one publish queue — a relist asked later keeps its list (#12111).
       // Not published — this loop retries on its own: an empty catalog has no call to retry by.
-      if (!(await o.publish(list, askedAt))) {
+      if (!(await o.landed(list, askedAt, first))) {
         if (o.stopped()) return;
         await sleep(retryPause(unpublished++));
         continue;

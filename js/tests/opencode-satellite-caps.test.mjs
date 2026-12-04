@@ -38,6 +38,19 @@ async function scene(t) {
   return setup(t);
 }
 
+/** This process's own bridge children (pids): a parallel test file's bridges are never touched. */
+function ownBridges() {
+  try {
+    return execFileSync("pgrep", ["-P", String(process.pid), "-f", REAL_BRIDGE], {
+      encoding: "utf8",
+    })
+      .split(/\s+/)
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 /** A root seated and its child stood as a satellite, both through the real bridge. */
 async function pair(t, { stand = true } = {}) {
   const { fake, cwd } = await scene(t);
@@ -242,26 +255,14 @@ test("a moved satellite's change heard while the root is down reaches both catal
     ISKRON_BRIDGE_IDLE_MS: "800",
     ISKRON_BRIDGE_REAP_MS: "100",
   };
-  const bridges = () => {
-    try {
-      // This process's own children only: a parallel test file's bridges are never touched.
-      return execFileSync("pgrep", ["-P", String(process.pid), "-f", REAL_BRIDGE], {
-        encoding: "utf8",
-      })
-        .split(/\s+/)
-        .filter(Boolean);
-    } catch {
-      return [];
-    }
-  };
   const A = await plugin(env, { location: { directory: cwd }, sessions });
   const B = await plugin(env, { location: { directory: elsewhere }, sessions });
   t.after(async () => (await B.stop(), await A.stop()));
   await until(() => A.tools().has("iskron_stand") && B.tools().has("iskron_stand"), "tools");
   await new Promise((r) => setTimeout(r, 1500)); // both spares are reaped
-  const before = new Set(bridges());
+  const before = new Set(ownBridges());
   await A.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931", name: "down-root" }, "root");
-  const rootPids = bridges().filter((p) => !before.has(p));
+  const rootPids = ownBridges().filter((p) => !before.has(p));
   assert.ok(rootPids.length > 0, "the root's bridge is seen");
   await B.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931" }, "child");
   await new Promise((r) => setTimeout(r, 1500)); // B's spare is reaped
@@ -279,6 +280,49 @@ test("a moved satellite's change heard while the root is down reaches both catal
   await B.call("iskron_orient", { realm: "@nks/nks-dev" }, "child");
   await until(() => B.tools().has("iskron_down"), "the new tool in B's catalog", 8000);
   await until(() => A.tools().has("iskron_down"), "the new tool in A's catalog", 8000);
+});
+
+// A's satellite hears the change while A's root bridge is down and no spare stands: A keeps it
+// pending. B starts later on the same grant: its first list carries the new tool — A gets it too.
+test("a pending change in A is settled by B's first list", async (t) => {
+  const { fake, cwd } = await scene(t);
+  fake.state.tools = TOOLS;
+  const elsewhere = mkdtempSync(join(SANDBOX, "caps-first-"));
+  const sessions = [
+    { id: "root", location: { directory: cwd } },
+    { id: "child", parentID: "root", location: { directory: cwd } },
+  ];
+  const env = {
+    ISKRON_BRIDGE_PATH: REAL_BRIDGE,
+    ISKRON_BRIDGE_URL: fake.mcpUrl,
+    ISKRON_BRIDGE_TOKEN: "nks_pat_stand",
+    ISKRON_BRIDGE_DAEMON: "0",
+    ISKRON_BRIDGE_NO_UPDATE: "1",
+    ISKRON_BRIDGE_IDLE_MS: "800",
+    ISKRON_BRIDGE_REAP_MS: "100",
+  };
+  const A = await plugin(env, { location: { directory: cwd }, sessions });
+  t.after(() => A.stop());
+  await until(() => A.tools().has("iskron_stand"), "tools");
+  await new Promise((r) => setTimeout(r, 1500)); // A's spare is reaped
+  const before = new Set(ownBridges());
+  await A.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931", name: "first-root" }, "root");
+  const rootPids = ownBridges().filter((p) => !before.has(p));
+  assert.ok(rootPids.length > 0, "the root's bridge is seen");
+  await A.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931" }, "child");
+  await new Promise((r) => setTimeout(r, 1500)); // a spare raised meanwhile is reaped
+  for (const p of rootPids) process.kill(Number(p), "SIGKILL"); // A's root bridge is down
+  await new Promise((r) => setTimeout(r, 500));
+  const fresh = { name: "iskron_first", description: "first", inputSchema: { type: "object" } };
+  fake.state.tools = [...TOOLS, fresh];
+  await fake.control({ list_changed: true });
+  await A.call("iskron_orient", { realm: "@nks/nks-dev" }, "child"); // A's satellite hears it
+  await new Promise((r) => setTimeout(r, 500));
+  assert.ok(!A.tools().has("iskron_first"), "no full bridge in A: the change waits");
+  const B = await plugin(env, { location: { directory: elsewhere }, sessions });
+  t.after(() => B.stop());
+  await until(() => B.tools().has("iskron_first"), "B's first list", 8000);
+  await until(() => A.tools().has("iskron_first"), "the new tool in A's catalog", 8000);
 });
 
 // The owner instance publishes a list fetched through its bridge by another instance through its

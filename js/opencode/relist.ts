@@ -105,6 +105,24 @@ export function createRelist(d: RelistDoors) {
   };
   doors().add(self);
 
+  /**
+   * The one landing of every full list this instance fetched — its first list and each relist:
+   * the bridge's owner instance (if another) and every instance of the same grant pending since
+   * before the list was asked get it too; then this instance publishes it. `via` — the fetching slot.
+   */
+  const landed = (list: unknown[], askedAt: number, via?: Slot): Promise<boolean> => {
+    const owner = via ? slotOwners().get(via) : undefined;
+    for (const o of doors()) {
+      if (o === self) continue;
+      if (!o.live()) doors().delete(o);
+      // The bridge's own instance had its server mark cleared by this list: it publishes it too.
+      else if (owner && o.slots === owner) o.settle(list, askedAt, true);
+      // An instance of the same grant pending since before this list: it lands there as well.
+      else if (o.grant === self.grant) o.settle(list, askedAt);
+    }
+    return publish(list, askedAt);
+  };
+
   let fetching = false;
   let next: Slot | null = null;
   const run = async (s: Slot): Promise<void> => {
@@ -112,17 +130,7 @@ export function createRelist(d: RelistDoors) {
     fetching = true;
     try {
       const askedAt = Date.now();
-      const list = await listTools(s.bridge);
-      const owner = slotOwners().get(s);
-      for (const o of doors()) {
-        if (o === self) continue;
-        if (!o.live()) doors().delete(o);
-        // The bridge's own instance had its server mark cleared by this list: it publishes it too.
-        else if (owner && o.slots === owner) o.settle(list, askedAt, true);
-        // An instance of the same grant pending since before this list: it lands there as well.
-        else if (o.grant === self.grant) o.settle(list, askedAt);
-      }
-      await publish(list, askedAt);
+      await landed(await listTools(s.bridge), askedAt, s);
     } catch (e) {
       mark(); // refused: the next call retries
       if (d.live()) d.say(words(PLUGIN).relistFailed((e as Error).message), "warning");
@@ -134,7 +142,7 @@ export function createRelist(d: RelistDoors) {
     if (again) await run(again);
   };
   return {
-    publish,
+    landed,
     relist(s: Slot): void {
       void catalogSlot(s, d.slots, d.spare(), d.rootOf).then((b) => (b ? run(b) : mark()));
     },
