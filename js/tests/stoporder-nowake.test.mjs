@@ -46,19 +46,24 @@ test("a stop frame for the main seat with a slow api: a word to the seat beside 
   assert.deepEqual(given(b, "to-beside"), [], "the seat beside was given a word after the stop");
 });
 
-/** The open orders read answers `ms` late from now on, as the fake would (fake-orders.mjs). */
+/**
+ * The open orders read answers late from now on, as the fake would (fake-orders.mjs): `ms` — how
+ * late, or how late the n-th page asked since now (from 0).
+ */
 function slowReads(fake, ms) {
+  let n = 0;
   fake.state.requestHook = (req, res, u) => {
     if (u.pathname !== "/api/me/orders" || req.method !== "GET") return false;
     fake.state.orders.reads++;
     const since = Number(u.searchParams.get("since") || 0);
+    const late = typeof ms === "function" ? ms(n++) : ms;
     const answer = setTimeout(() => {
       const items = [...fake.state.orders.list.values()].filter(
         (o) => o.seq > since && ["issued", "accepted"].includes(o.state),
       );
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ items, next_since: items.at(-1)?.seq ?? since }));
-    }, ms);
+    }, late);
     answer.unref();
     return true;
   };
@@ -94,4 +99,25 @@ test("frames after a hello wait for the orders read no longer than its timeout, 
   const at = (id) =>
     b.notifications.findIndex((n) => JSON.stringify(n.params?.data ?? {}).includes(id));
   assert.ok(at("w1") >= 0 && at("w1") < at("w2"), "in their order");
+});
+
+// A held frame keeps its seat: the read's first page stops the seat beside, its second page is
+// slow; the seat beside's frame held meanwhile goes to no one — not to the main seat instead.
+test("a frame held for a seat beside the read stopped goes to no one, not to the main seat", async (t) => {
+  const { fake, b } = await standing(t);
+  const r = await stand(b, { realm: DRUGOY, karta: 48, name: "proba-b" });
+  assert.ok(!r.result?.isError, textOf(r));
+  await until(() => seatId(fake, DRUGOY, "proba-b"), "the seat beside");
+  const beside = seatId(fake, DRUGOY, "proba-b");
+  await fake.control({ stop_order: { id: "ord-beside", standing_id: beside, frame: false } });
+  slowReads(fake, (n) => (n === 0 ? 800 : 2500));
+  const reads = fake.state.orders.reads;
+  await fake.control({ ws_close: 1012 });
+  await until(() => fake.state.orders.reads > reads, "the read on the new hello", 10_000);
+  const to = { to_standing_id: beside, to_standing: "@tester:proba-b" };
+  await fake.control({ ws_send: JSON.stringify({ ...JSON.parse(word("held-beside")), ...to }) });
+  await until(() => /that seat beside is forgotten/.test(b.stderr), "the seat beside stopped");
+  assert.ok(fake.state.orders.reads > reads + 1, "the second page is asked, not answered yet");
+  await pause(3000); // the second page answered, the held frame released
+  assert.deepEqual(given(b, "held-beside"), [], "the held frame was re-addressed");
 });

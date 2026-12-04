@@ -19,7 +19,7 @@ import { type ChannelEvent, Door, type DoorHooks, ENV_KEY, frameEvent } from "./
 import { isDelivered, redundantCopy } from "./fanout.ts";
 import { holdStray, letGo, takeSpool } from "./handoff.ts";
 import { dropOwnHoldRecord, keyOf, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
-import { cutOff, drainWhenFree, E, type Frame, H, handoverReason } from "./holdstate.ts";
+import { drainWhenFree, E, type Frame, H, handoverReason, withheld } from "./holdstate.ts";
 import { deadWord, holdWords } from "./holdwords.ts";
 import { routeNamed } from "./lifeseat.ts";
 import { holdChannel } from "./muxhold.ts";
@@ -341,8 +341,8 @@ export function resumeStanding(): boolean {
 function deliverTo(d: Door, raw: string, frame: Frame | null, full: Frame | null): void {
   const seenPath = d.seenPath;
   const id = full?.type === "message" && typeof full.id === "string" ? full.id : "";
-  // A seat whose stop is heard (endedseats.ts), a graph event offered or given (fanout.ts): no one.
-  if (cutOff(d.key, full) || !d.approveGraph(raw, full) || redundantCopy(full, d)) return;
+  if (withheld(d, full, () => deliverTo(d, raw, frame, full))) return; // stop heard, seat gone, orders read (ordergate.ts)
+  if (!d.approveGraph(raw, full) || redundantCopy(full, d)) return; // a graph event offered or given (fanout.ts)
   if (countedBefore(full, d)) return; // addressing marked; a record counted before goes to no one
   // A repeat of a delivered frame (same id, re-sent after the place returned) is broadcast to no one; clients mark delivered frames themselves, in the file.
   const again = isDelivered(id ? [id] : [], d.seen, seenPath);
@@ -433,7 +433,7 @@ function openHolder(url: string, key: string): void {
         void Promise.resolve(stampOrigin(frame)).then((full) => {
           if (full?.type === "life_check") return E.life?.(full); // the bridge answers, no turn (lifeanswer.ts)
           if (full?.type === "standing_ended") return E.stop?.(key, 0, "", full); // one seat taken off (stophold.ts)
-          if (E.order?.(url, full, () => onFrame(raw, frame))) return; // a stop frame is the bridge's; after a hello the rest waits for the orders read (stoporder.ts)
+          if (E.order?.(url, full)) return; // a stop frame is the bridge's, never the agent's (stoporder.ts)
           const primary = held();
           if (!primary) return H.door ? deliverTo(H.door, raw, frame, full) : undefined; // socket without a standing (env)
           if (full?.type === "hello") learnFromHello(full, primary); // hello names the channel's places: their ids and canonical graphs (#5838)

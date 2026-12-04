@@ -148,6 +148,8 @@ export class Door {
   addressDerived = false;
   /** Why the local socket did not come up; null — up or still coming up. */
   listenError: string | null = null;
+  /** Closed: its seat is released — a frame held for it goes to no one (ordergate.ts withheld). */
+  closed = false;
   private server: Server | null = null;
   private freshen: ReturnType<typeof setInterval> | null = null;
   /** Stamps of the .key and .sock this door laid (doorfiles.ts): close removes only those. */
@@ -394,6 +396,7 @@ export class Door {
    * removes old files by age.
    */
   close(): void {
+    this.closed = true;
     // An undelivered batch goes out now rather than being lost silently.
     this.flushBatches();
     this.stale.drop();

@@ -1,11 +1,14 @@
 // The open stop orders read after a hello (graph @nks/nks-dev, nodes #7519, #7579): an order the
 // socket missed while it was down is executed by this read, so until its pages are through —
 // bounded by the answer's timeout — every frame of the socket but the bridge's own control frames
-// waits (hold.ts), direct words too: an order of its seat cuts its door first (stophold.ts
-// heardStop). A read the api did not answer is tried again on a growing pause, a bounded number of
-// times, until the next hello starts a read of its own.
+// waits (hold.ts deliverTo), direct words too: an order of its seat cuts its door first
+// (stophold.ts heardStop). A held frame keeps the seat it was routed to: given to that door after
+// the read, or to no one if the seat went or its stop is heard meanwhile — never re-addressed. A
+// read the api did not answer is tried again on a growing pause, a bounded number of times, until
+// the next hello starts a read of its own.
 import { scoped } from "../shared/scope.ts";
-import { TIMEOUT_MS } from "./orderack.ts";
+import { isCut } from "./endedseats.ts";
+import { log } from "./streams.ts";
 
 const RETRY_MS = [1000, 2000, 5000, 15_000, 30_000];
 
@@ -18,8 +21,8 @@ const G = scoped(() => ({
   retry: null as ReturnType<typeof setTimeout> | null,
 }));
 
-/** A hello: the read now; the socket's frames wait until its pages are through or TIMEOUT_MS passed. */
-export function readOnHello(read: Read): void {
+/** A hello: the read now; the socket's frames wait until its pages are through or `bound` ms. */
+export function readOnHello(read: Read, bound: number): void {
   const hello = ++G.hello;
   if (G.retry) clearTimeout(G.retry);
   G.retry = null;
@@ -28,10 +31,10 @@ export function readOnHello(read: Read): void {
     if (G.gate === gate) G.gate = null;
   });
   G.gate = gate;
-  const bound = setTimeout(lift, TIMEOUT_MS);
-  bound.unref?.();
+  const t = setTimeout(lift, bound);
+  t.unref?.();
   attempt(read, hello, 0, () => {
-    clearTimeout(bound);
+    clearTimeout(t);
     lift();
   });
 }
@@ -49,10 +52,25 @@ function attempt(read: Read, hello: number, tries: number, paged: () => void): v
   });
 }
 
-/** While the read after a hello is not through, `again` runs after it (true); false — nothing waits. */
-export function waitForOrders(again: () => void): boolean {
+/**
+ * A frame for `door` is not given now (true): its seat is gone or its stop heard — to no one,
+ * said in the log; or the orders read after a hello is not through — `give` gives it to the same
+ * door after it. hello goes on.
+ */
+export function withheld(
+  door: { key: string; closed: boolean },
+  frame: { type?: unknown; id?: unknown } | null,
+  give: () => void,
+): boolean {
+  if (frame?.type === "hello") return false;
+  if (door.closed || isCut(door.key)) {
+    const id = typeof frame?.id === "string" ? frame.id : "?";
+    const why = door.closed ? "its seat is gone" : "its stop order is heard";
+    log(`frame ${id} for ${door.key} not given: ${why}`);
+    return true;
+  }
   const gate = G.gate;
   if (!gate) return false;
-  void gate.then(again);
+  void gate.then(give);
   return true;
 }
