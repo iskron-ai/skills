@@ -152,6 +152,16 @@ test("a satellite's compaction reads the human's rules by the root's bridge: no 
   assert.deepEqual(fake.state.capsUnknown ?? [], [], "no settings tool reached the satellite");
 });
 
+test("a satellite's list_changed is not lost: the catalog is relisted by the root's bridge while only the child is active", async (t) => {
+  const { fake, rec } = await pair(t);
+  const fresh = { name: "iskron_fresh", description: "fresh", inputSchema: { type: "object" } };
+  fake.state.tools = [...TOOLS, fresh];
+  await fake.control({ list_changed: true });
+  await rec.call("iskron_orient", { realm: "@nks/nks-dev" }, "child"); // only the child hears it
+  await until(() => rec.tools().has("iskron_fresh"), "the relisted catalog", 8000);
+  for (const s of SETTINGS) assert.ok(rec.tools().has(s), `${s} kept`);
+});
+
 test("a satellite's list_changed does not narrow the shared catalog: the root keeps its settings tools", async (t) => {
   const { fake, rec } = await pair(t);
   for (const s of SETTINGS) assert.ok(rec.tools().has(s), `${s} before`);

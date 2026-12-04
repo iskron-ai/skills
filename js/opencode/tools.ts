@@ -40,7 +40,7 @@ import { createSeatLife, explicitHeld } from "./rootseat-tools.ts";
 import { childWriteRefusal, createRunEnds, declaresAction, readsOnly } from "./runends.ts";
 import { asSatellite, STAND_TOOL, standsBy } from "./satellite.ts";
 import { inSlot } from "./service.ts";
-import { type Slot } from "./slot.ts";
+import { catalogBridge, type Slot } from "./slot.ts";
 import { statusLines, statusTool } from "./status.ts";
 
 export type Say = (text: string, level: "info" | "warning" | "error") => void;
@@ -279,10 +279,10 @@ export async function setupTools(
     serverSeen: false,
   };
 
-  const relist = (s: Slot) =>
-    !s.child && // a child's list (a satellite: graph,case) never narrows the shared one (#12111)
+  const relist = (s: Slot, b = catalogBridge(s, slots, spare)) =>
+    b && // a child's list_changed relists by a root's bridge: never narrowed, never lost (#12111)
     refreshToolList(
-      s.bridge,
+      b,
       state,
       () => ctx.tool.reload(),
       say,

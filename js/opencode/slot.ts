@@ -28,3 +28,18 @@ export interface Slot extends KeptSlot, SatelliteSlot {
   /** Stopped by the plugin itself — its exit is not a loss of hearing. */
   ownStop: boolean;
 }
+
+/**
+ * The bridge that relists the shared tool catalog on a list_changed heard by `heard` (#12111): a
+ * root's, which sees every group. A child's (a satellite: graph,case) is not lost — it relists by
+ * a root's bridge, so definitions do not go stale while only the child is active; none — nothing.
+ */
+export function catalogBridge(
+  heard: Slot,
+  slots: ReadonlyMap<string, Slot>,
+  spare: Slot | null,
+): Slot["bridge"] | null {
+  if (!heard.child) return heard.bridge;
+  for (const s of slots.values()) if (!s.child && !s.bridge.failure) return s.bridge;
+  return spare && !spare.bridge.failure ? spare.bridge : null;
+}
