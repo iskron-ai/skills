@@ -48,9 +48,9 @@ test("a stop frame for the main seat with a slow api: a word to the seat beside 
 
 /**
  * The open orders read answers late from now on, as the fake would (fake-orders.mjs): `ms` — how
- * late, or how late the n-th page asked since now (from 0).
+ * late, or how late the n-th page asked since now (from 0); `perPage` — at most so many orders a page.
  */
-function slowReads(fake, ms) {
+function slowReads(fake, ms, perPage = Infinity) {
   let n = 0;
   fake.state.requestHook = (req, res, u) => {
     if (u.pathname !== "/api/me/orders" || req.method !== "GET") return false;
@@ -58,9 +58,9 @@ function slowReads(fake, ms) {
     const since = Number(u.searchParams.get("since") || 0);
     const late = typeof ms === "function" ? ms(n++) : ms;
     const answer = setTimeout(() => {
-      const items = [...fake.state.orders.list.values()].filter(
-        (o) => o.seq > since && ["issued", "accepted"].includes(o.state),
-      );
+      const items = [...fake.state.orders.list.values()]
+        .filter((o) => o.seq > since && ["issued", "accepted"].includes(o.state))
+        .slice(0, perPage);
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ items, next_since: items.at(-1)?.seq ?? since }));
     }, late);
@@ -85,6 +85,25 @@ for (const [who, clientInfo] of [
     await pause(300);
     assert.deepEqual(given(b, "after-reconnect"), [], "the word went in before the stop");
   });
+
+// The bound is per page: pages that keep answering, each within the timeout, keep the frames
+// waiting even when the whole read takes longer than one timeout.
+test("an order the socket missed on the read's second page, each page 3 s: no word before the stop", async (t) => {
+  const { fake, b, id } = await standing(t);
+  await fake.control({
+    stop_order: { id: "ord-other", standing_id: "another-seat", frame: false },
+  });
+  await fake.control({ stop_order: { id: "ord-own", standing_id: id, frame: false } });
+  slowReads(fake, 3000, 1);
+  const reads = fake.state.orders.reads;
+  await fake.control({ ws_close: 1012 });
+  await until(() => fake.state.orders.reads > reads, "the read on the new hello", 10_000);
+  await fake.control({ ws_send: word("two-pages") });
+  await until(() => kindAt(b, "stopped") >= 0, "the stop executed by the second page", 15_000);
+  await pause(300);
+  assert.ok(fake.state.orders.reads > reads + 1, "the own order came on the second page");
+  assert.deepEqual(given(b, "two-pages"), [], "the word went in before the stop");
+});
 
 test("frames after a hello wait for the orders read no longer than its timeout, and then go in order", async (t) => {
   const { fake, b } = await standing(t);

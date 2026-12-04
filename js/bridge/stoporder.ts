@@ -162,7 +162,7 @@ function onOrder(url: string, frame: Frame | null): boolean {
   if (frame?.type === "hello") {
     repeatLater(true); // a new socket — a new chance for outcomes the api has not taken
     const take = (orders: Order[]) => orders.map((o) => execute(o, base, false));
-    readOnHello((paged) => void readOpenOrders(base, take, paged), TIMEOUT_MS);
+    readOnHello((paged, asking) => void readOpenOrders(base, take, paged, asking), TIMEOUT_MS);
     return false;
   }
   if (frame?.type !== "stop") return false;

@@ -1,6 +1,6 @@
 // The open stop orders read after a hello (graph @nks/nks-dev, nodes #7519, #7579): an order the
 // socket missed while it was down is executed by this read, so until its pages are through —
-// bounded by the answer's timeout — every frame of the socket but the bridge's own control frames
+// each page bounded by the answer's timeout — every frame of the socket but the bridge's own control frames
 // waits (hold.ts deliverTo), direct words too: an order of its seat cuts its door first
 // (stophold.ts heardStop). A held frame keeps the seat it was routed to: given to that door after
 // the read, or to no one if the seat went or its stop is heard meanwhile — never re-addressed. A
@@ -12,8 +12,8 @@ import { log } from "./streams.ts";
 
 const RETRY_MS = [1000, 2000, 5000, 15_000, 30_000];
 
-/** One read: `paged(ok)` once its pages are through; ok false — the api was not reached. */
-export type Read = (paged: (ok: boolean) => void) => void;
+/** One read: `paged(ok)` once its pages are through, ok false — the api was not reached; `asking` before each page. */
+export type Read = (paged: (ok: boolean) => void, asking: () => void) => void;
 
 const G = scoped(() => ({
   gate: null as Promise<void> | null,
@@ -21,7 +21,11 @@ const G = scoped(() => ({
   retry: null as ReturnType<typeof setTimeout> | null,
 }));
 
-/** A hello: the read now; the socket's frames wait until its pages are through or `bound` ms. */
+/**
+ * A hello: the read now; the socket's frames wait until its pages are through. The bound is per
+ * page — `bound` ms from each page asked: pages that keep answering keep the frames waiting, a
+ * page that does not answer within it lets them go.
+ */
 export function readOnHello(read: Read, bound: number): void {
   const hello = ++G.hello;
   if (G.retry) clearTimeout(G.retry);
@@ -31,15 +35,27 @@ export function readOnHello(read: Read, bound: number): void {
     if (G.gate === gate) G.gate = null;
   });
   G.gate = gate;
-  const t = setTimeout(lift, bound);
-  t.unref?.();
-  attempt(read, hello, 0, () => {
-    clearTimeout(t);
+  let t: ReturnType<typeof setTimeout> | null = null;
+  const arm = (): void => {
+    if (t) clearTimeout(t);
+    t = setTimeout(lift, bound);
+    t.unref?.();
+  };
+  arm();
+  const done = (): void => {
+    if (t) clearTimeout(t);
     lift();
-  });
+  };
+  attempt(read, hello, 0, done, arm);
 }
 
-function attempt(read: Read, hello: number, tries: number, paged: () => void): void {
+function attempt(
+  read: Read,
+  hello: number,
+  tries: number,
+  paged: () => void,
+  asking: () => void = () => {},
+): void {
   read((ok) => {
     paged();
     if (ok || tries >= RETRY_MS.length || G.hello !== hello) return;
@@ -49,7 +65,7 @@ function attempt(read: Read, hello: number, tries: number, paged: () => void): v
     }, RETRY_MS[tries]);
     t.unref?.();
     G.retry = t;
-  });
+  }, asking);
 }
 
 /**
