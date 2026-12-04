@@ -139,6 +139,26 @@ test("a watchdog attaching during the orders read after a reconnect gets its rin
   assert.doesNotMatch(out.text, /ring-word/, `the ring's word was replayed:\n${out.text}`);
 });
 
+// The read's page cap (50) reached while the cursor still moves: not through — read again.
+test("an orders read stopped by its page cap with more pages left is read again", async (t) => {
+  const { fake } = await standing(t);
+  const others = Array.from({ length: 51 }, (_, i) => ({
+    id: `ord-other-${i}`,
+    standing_id: `another-seat-${i}`,
+    frame: false,
+  }));
+  await fake.control({ stop_orders: others });
+  slowReads(fake, 0, 1);
+  const reads = fake.state.orders.reads;
+  await fake.control({ ws_close: 1012 });
+  await until(() => fake.state.orders.reads >= reads + 50, "the read up to its cap", 10_000);
+  await pause(2500); // past the first retry's pause (1 s)
+  assert.ok(
+    fake.state.orders.reads > reads + 50,
+    `read again after the cap: ${fake.state.orders.reads - reads} pages asked`,
+  );
+});
+
 // The bound is per page: pages that keep answering, each within the timeout, keep the frames
 // waiting even when the whole read takes longer than one timeout.
 test("an order the socket missed on the read's second page, each page 3 s: no word before the stop", async (t) => {

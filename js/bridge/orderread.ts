@@ -3,6 +3,7 @@
 import { namedFetch } from "../shared/http.ts";
 import { headers, type Order, TIMEOUT_MS } from "./orderack.ts";
 import { readSince, settled, writeSince } from "./orderjournal.ts";
+import { log } from "./streams.ts";
 
 const PAGE = 200;
 /** A bound on one read: so many pages of open orders is a fault, not a queue. */
@@ -47,7 +48,8 @@ async function ordersPage(
  * page goes to `take` as it comes. The read starts at the home's cursor; once what `take`
  * started has ended, the cursor moves over the leading orders settled on this disk
  * (orderjournal.ts readSince) — another session's order holds it where it is. `paged(ok)` — the
- * pages are through, every order taken; ok false — a page the api did not answer. `asking` —
+ * pages are taken; ok false — a page the api did not answer, or the page cap reached while the
+ * cursor still moved (not through: the caller reads again). `asking` —
  * a page is asked now.
  */
 export async function readOpenOrders(
@@ -61,17 +63,20 @@ export async function readOpenOrders(
   const running: Promise<void>[] = [];
   let since = start;
   let ok = true;
-  for (let n = 0; n < MAX_PAGES; n++) {
+  let through = false;
+  for (let n = 0; n < MAX_PAGES && !through; n++) {
     asking();
     const page = await ordersPage(base, since);
     if (!page) ok = false;
+    through = !page?.orders.length || page.next <= since;
     if (!page?.orders.length) break;
     read.push(...page.orders);
     running.push(...take(page.orders));
-    if (page.next <= since) break;
     since = page.next;
   }
-  paged(ok);
+  // The cap reached with a cursor still moving: not through — read again, as after a failed page.
+  if (!through) log(`open stop orders: ${MAX_PAGES} pages read and more remain — read again`);
+  paged(ok && through);
   await Promise.allSettled(running);
   let floor = start;
   for (const o of read) {
