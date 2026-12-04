@@ -222,6 +222,36 @@ test("a hold record and a saved api of the same origin but another path give no 
   assert.equal(other.state.counts.realm_list ?? 0, 0, "no list asked of the other deployment");
 });
 
+// A saved api address that fails does not win: the freshest hold record of the same MCP address is
+// tried before the list counts as unread (and before a root falls back to the realm tool).
+test("a failing saved api gives way to the hold record of the same server", async (t) => {
+  const { fake, dir, up } = await setup(t);
+  const origin = new URL(fake.mcpUrl).origin;
+  mkdirSync(join(dir, "standings"), { recursive: true });
+  writeFileSync(
+    join(dir, "api-base.json"),
+    JSON.stringify({ server: fake.mcpUrl, api: "http://127.0.0.1:1/api" }) + "\n", // nobody there
+  );
+  writeFileSync(
+    holdFilePathOf(dir, "same--931--_nks_nks-dev"),
+    JSON.stringify({
+      realm: "@nks/nks-dev",
+      karta: "931",
+      name: "same",
+      url: `${origin.replace(/^http/, "ws")}/api/channel/ws/tok`,
+      statusUrl: null,
+      left: true,
+      server: fake.mcpUrl,
+      at: Date.now(),
+    }) + "\n",
+  );
+  const b = await up();
+  const r = await b.call(method("realm"), { realm: "nks-dev" });
+  assert.equal(r.result?.realm, "@nks/nks-dev", `${JSON.stringify(r)}\n${b.stderr}`);
+  const tool = fake.state.calls.filter((c) => c.name === "iskron_realm").length;
+  assert.equal(tool, 0, "resolved by the api of the hold record, not the realm tool");
+});
+
 // The api's list in pages (#12113): every page is read; a later page failing leaves the list
 // unread — a root asks the realm tool, a satellite keeps the name as given.
 async function paged(t, down) {

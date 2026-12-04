@@ -70,18 +70,25 @@ const serverOf = (url: unknown): string | null => {
 const sameServer = (server: unknown): boolean =>
   serverOf(server) !== null && serverOf(server) === serverOf(CFG.serverUrl);
 
-function apiOf(): string | null {
-  if (H.currentUrl) return keep(apiBase(H.currentUrl));
-  if (seen.url) return keep(apiBase(seen.url));
+/**
+ * The api addresses to try, in order: this session's socket, the caller's inbox a satellite read,
+ * the address saved for this server, the freshest hold record of this server. A source that fails
+ * does not win: the next one is tried before the list counts as unread.
+ */
+function apisOf(): string[] {
+  const out: string[] = [];
+  if (H.currentUrl) out.push(apiBase(H.currentUrl));
+  if (seen.url) out.push(apiBase(seen.url));
   const known = keptApi();
-  if (known) return known;
+  if (known) out.push(known);
   // Only records written under this MCP server: the bearer never goes to another server's api.
   const records = holdRecordsWhere((r) => !!r.url && sameServer(r.server));
   const freshest = records.reduce<(typeof records)[number] | null>(
     (best, r) => (!best || (r.at ?? 0) > (best.at ?? 0) ? r : best),
     null,
   );
-  return freshest ? apiBase(freshest.url) : null;
+  if (freshest) out.push(apiBase(freshest.url));
+  return [...new Set(out)];
 }
 
 /** The realm tool's list line: `    @owner/slug  rN  name · ` (realms.ts LIST_LINE_RE). */
@@ -130,20 +137,24 @@ async function allItems(base: string, token: string): Promise<unknown[] | string
 
 /** The graph list as list lines and @owner/slug refs, or why it was not read. */
 export async function apiRealmList(): Promise<{ text: string; refs: string[] } | { why: string }> {
-  const base = apiOf();
-  if (!base) return { why: "no channel address to find the api by" };
+  const bases = apisOf();
+  if (!bases.length) return { why: "no channel address to find the api by" };
   const token = bearer();
   if (!token) return { why: "no key to the server" };
-  try {
-    const items = await allItems(base, token);
-    if (typeof items === "string") return { why: items };
+  const whys: string[] = [];
+  for (const base of bases) {
+    const items = await allItems(base, token).catch((e: unknown) => (e as Error).message);
+    if (typeof items === "string") {
+      whys.push(items);
+      continue;
+    }
+    keep(base); // the address that answered is the one kept for this server
     const index = realmIndexOf(items);
     const lines: string[] = [];
     for (const [short, canon] of index.byShort) {
       lines.push(line(canon, short, canon.replace(/^@[^/]+\//, "")));
     }
     return { text: lines.join("\n"), refs: [...index.bySlug.values()].flat() };
-  } catch (e) {
-    return { why: (e as Error).message };
   }
+  return { why: whys.join("; ") };
 }
