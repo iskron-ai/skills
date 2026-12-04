@@ -257,6 +257,36 @@ test("frames held across two overlapping reads go out in their original order wh
   assert.ok(at("held-one") < at("held-two"), "the frames went out of their order");
 });
 
+// A watchdog attaching while the gate is closed gets its ring first, then what the gate held,
+// live: more held words than the ring keeps (20) all reach it, once each, in order.
+test("a watchdog attaching while the gate holds 25 words gets all 25, once each, in order", async (t) => {
+  const { fake, dir } = await standing(t);
+  slowReads(fake, 3000);
+  const reads = fake.state.orders.reads;
+  await fake.control({ ws_close: 1012 });
+  await until(() => fake.state.orders.reads > reads, "the read on the new hello", 10_000);
+  const ids = Array.from({ length: 25 }, (_, i) => `held-${String(i).padStart(2, "0")}`);
+  await fake.control({ ws_send_many: ids.map((id) => word(id)) });
+  const { out } = watchdog(t, dir);
+  // The watchdog paces separate words (300 ms apart): 25 take some 8 s after the read.
+  await until(() => ids.every((id) => out.text.includes(`word ${id}\n`)), "all 25", 30_000).catch(
+    () => {},
+  );
+  await pause(500);
+  const counts = ids.map((id) => out.text.split(`word ${id}\n`).length - 1);
+  assert.deepEqual(
+    counts,
+    ids.map(() => 1),
+    `each once:\n${out.text}`,
+  );
+  const at = ids.map((id) => out.text.indexOf(`word ${id}\n`));
+  assert.deepEqual(
+    at,
+    [...at].sort((a, b) => a - b),
+    "in their order",
+  );
+});
+
 // The read's page cap (50) reached while the cursor still moves ends one pass, not the wait: the
 // next pass goes on from the cursor reached, the frames still held.
 test("an own order on page 51 behind 50 other bridges' orders: no word before the stop", async (t) => {

@@ -235,7 +235,8 @@ export class Door {
   broadcast(ev: ChannelEvent): void {
     const line = JSON.stringify(ev) + "\n";
     for (const c of this.clients) {
-      // A client still waiting for its ring gets a frame with it (the ring holds it), the rest at once.
+      // A client waiting for its ring gets a frame with it — only a hello reaches here while the gate
+      // is closed, and the ring holds it; what the gate holds comes after the ring (ordergate.ts).
       if (ev.kind === "frame" && this.attaching.has(c)) continue;
       try {
         c.write(line);
@@ -274,7 +275,7 @@ export class Door {
       sock.on("close", () => gone(sock));
       sock.on("error", () => gone(sock));
       this.hooks.onAttach();
-      // After a hello the ring waits for the orders read, as live delivery does (ordergate.ts).
+      // While the gate is closed the ring waits, then goes before what the gate held (ordergate.ts).
       this.attaching.add(sock);
       whenOrdersRead(() => replay(sock));
     });

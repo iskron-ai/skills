@@ -171,7 +171,12 @@ export function spillHeld(put: (raw: string) => void): number {
   return n;
 }
 
-/** `then` now, or once the gate opens (a watchdog's ring, door.ts: it asks the cut per frame). */
+/**
+ * A watchdog's ring (door.ts: it asks the cut per frame) — now, or once the gate opens, before
+ * what the gate holds: the ring is what went out before the gate closed, the held deliveries then
+ * reach that watchdog live, each once and in order, however many — the ring keeps only the last.
+ */
 export function whenOrdersRead(then: () => void): void {
-  if (!giveOut(null, null, then)) then();
+  if (G.draining || (G.open && !G.held.length)) return then();
+  G.held.unshift({ door: null, frame: null, give: then, raws: [] });
 }
