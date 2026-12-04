@@ -40,7 +40,7 @@ import { evictedRefusal } from "./evicted.ts";
 import { forHarness, structuredOf } from "./fields.ts";
 import { notPast, ReturnLater } from "./gatestay.ts";
 import { liveHearing, rawSeatRefusal, seatRealm } from "./hearing.ts";
-import { takeHints } from "./hints.ts";
+import { localHints, takeHints } from "./hints.ts";
 import { wakeTakesHints } from "./hintsink.ts";
 import { initializeSession } from "./initialize.ts";
 import { localLeave } from "./leave.ts";
@@ -153,6 +153,7 @@ const LOCAL = [
   localHalted,
   localRealm,
   localRealmList,
+  localHints,
 ];
 async function deliverOne(msg: JsonRpcMessage): Promise<void> {
   if (refuseLaunch(msg)) return;

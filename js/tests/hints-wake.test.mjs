@@ -198,6 +198,19 @@ test("a client that shows no block reads the wake: the hint stays in the tool re
   assert.equal(reply.result?._meta?.[HINTS], undefined, "the hint fields reached the harness");
 });
 
+// Куча дел OpenCode спрашивает мост на сбросе (ревью №973, круг 2, п. 3): локальный метод, без сервера.
+test("the bridge answers its plugin's local ask with the session's open hints", async (t) => {
+  const { fake, bridge } = await piSeat(t);
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }, { [DONE]: [KEY] }] });
+  await look(bridge, 10);
+  const calls = fake.state.calls.length;
+  const open = await bridge.call("iskron/hints", 11);
+  assert.match(open.result?.hints ?? "", new RegExp(TEXT), JSON.stringify(open));
+  await look(bridge, 12);
+  assert.equal((await bridge.call("iskron/hints", 13)).result?.hints, "", "a cleared hint stays");
+  assert.equal(fake.state.calls.length, calls + 1, "the ask went to the server");
+});
+
 test("a pi or OpenCode client that did not declare hints keeps the hint in the reply", async (t) => {
   const { fake, bridge } = await piSeat(t, false);
   await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });

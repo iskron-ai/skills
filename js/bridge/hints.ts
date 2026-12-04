@@ -5,7 +5,7 @@
 // frame, a batch whose window closed, a ring replayed to a late watchdog — the event carries the
 // block of those open at that moment (`hints`); the client closes its wake text with it
 // (shared/hints.ts). The reply reaches the harness without the fields; no wake — the hints wait.
-import { DONE_KEY, HINTS_KEY } from "../delivery/index.ts";
+import { DONE_KEY, HINTS_KEY, method } from "../delivery/index.ts";
 import { withAsked } from "../shared/fields.ts";
 import { doneOf, type Hint, hintsOf, hintsText } from "../shared/hints.ts";
 import { scoped } from "../shared/scope.ts";
@@ -49,6 +49,16 @@ export function takeHints(reply: JsonRpcMessage, woken = true): JsonRpcMessage {
   if (inText.length)
     result.content = [...(Array.isArray(result.content) ? result.content : []), ...inText];
   return { ...reply, result: Object.keys(rest).length ? { ...result, _meta: rest } : result };
+}
+
+/**
+ * A plugin's local ask (method `hints`, no server call): the session's open block now — a pile
+ * the plugin flushes later than the bridge's send takes it at the flush (opencode/pilecuts.ts).
+ */
+export function localHints(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null {
+  if (msg?.method !== method("hints")) return null;
+  const result = { hints: hintsText([...S.open.values()]) };
+  return Promise.resolve({ jsonrpc: "2.0", id: msg.id, result });
 }
 
 /** A wake: a message frame or a batch — what the client opens or enters a turn with. */

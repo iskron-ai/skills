@@ -171,12 +171,12 @@ export function setupChannel(
     p.timer = setTimeout(() => {
       p.timer = null;
       p.pending = null; // the window passed or OpenCode is silent about the taking past the limit
-      flush(p);
+      void flush(p);
     }, wait);
     (p.timer as { unref?: () => void }).unref?.();
   }
 
-  function flush(p: Pile): void {
+  async function flush(p: Pile, ask = true): Promise<void> {
     if (p.timer) clearTimeout(p.timer);
     p.timer = null;
     settleCuts(p); // a cut batch's head rides with its frames (pilecuts.ts)
@@ -187,7 +187,7 @@ export function setupChannel(
     const at = Date.now();
     p.pending = { session: "", inbox: null, at };
     const t = takeRiders(p, false);
-    const text = pileText(t.cut, [...t.kept, ...frames], frames);
+    const text = await pileText(t, frames, ask ? leads.bridgeOf?.(p.session ?? "") : null);
     void deliver(p.session, text, W.caseBatch(frames.length), "queue", p.child).then((got) => {
       // Without an id the taking is not seen: the next pile goes by the window.
       const inbox = got?.inbox && !takenEarly.delete(got.inbox) ? got.inbox : null;
@@ -220,7 +220,7 @@ export function setupChannel(
     if (frame.id && p.held.some((f) => f.id === frame.id)) return; // a repeat of a waiting one
     if (carryContextFrame(p, frame)) return;
     p.held.push(frame);
-    if (!p.pending && p.held.length >= CASE_BATCH_CAP) return flush(p);
+    if (!p.pending && p.held.length >= CASE_BATCH_CAP) return void flush(p);
     if (!p.timer) schedule(p);
   }
 
@@ -365,7 +365,7 @@ export function setupChannel(
           continue;
         matched = true;
         p.pending = null;
-        flush(p); // what gathered behind the turn has waited — it leaves now
+        void flush(p); // what gathered behind the turn has waited — it leaves now
       }
       // The taking overtook the prompt's answer: the id is remembered, the pile checks it by the answer.
       if (inbox && !matched) {
@@ -380,7 +380,7 @@ export function setupChannel(
       cuts.stop();
       for (const p of piles.values()) {
         p.pending = null;
-        flush(p);
+        void flush(p, false); // the plugin stops: no ask of a bridge going down
       }
     },
     ride(session, put) {
