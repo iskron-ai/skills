@@ -5,7 +5,7 @@
 // frame, a batch whose window closed, a ring replayed to a late watchdog — the event carries the
 // block of those open at that moment (`hints`); the client closes its wake text with it
 // (shared/hints.ts). The reply reaches the harness without the fields; no wake — the hints wait.
-import { DONE_KEY, HINTS_KEY, method } from "../delivery/index.ts";
+import { DONE_KEY, HINTS_KEY, HINTS_WAKE_KEY, method } from "../delivery/index.ts";
 import { withAsked } from "../shared/fields.ts";
 import { doneOf, type Hint, hintsOf, hintsText } from "../shared/hints.ts";
 import { scoped } from "../shared/scope.ts";
@@ -17,9 +17,19 @@ export const HINTS_KEEP = 50;
 
 const S = scoped(() => ({ open: new Map<string, Hint>() }));
 
-/** Initialize params that declare the bridge takes hints: the server then prints no nudge. */
-export const withHintsAsked = (initParams: unknown): Record<string, unknown> =>
-  withAsked(initParams, HINTS_KEY);
+/**
+ * Initialize params that declare the bridge takes hints: the server then prints no nudge. The
+ * server key is the bridge's alone: a client's bridge-local key (HINTS_WAKE_KEY) stays here.
+ */
+export function withHintsAsked(initParams: unknown): Record<string, unknown> {
+  const p = withAsked(initParams, HINTS_KEY);
+  const caps = p.capabilities as Record<string, unknown>;
+  const { [HINTS_WAKE_KEY]: _local, ...experimental } = caps.experimental as Record<
+    string,
+    unknown
+  >;
+  return { ...p, capabilities: { ...caps, experimental } };
+}
 
 /**
  * A tool reply's hint fields into the session's account, the reply without them. A `done`

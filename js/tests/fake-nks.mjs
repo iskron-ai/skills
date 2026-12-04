@@ -363,6 +363,9 @@ export async function startFakeNks(opts = {}) {
     initAsked: false, // последнее initialize объявило iskron/structured
     initCaps: [], // capabilities каждого initialize, как пришли
     lookMeta: [], // /control {look_meta: [..]}: _meta ближайших ответов iskron_look по одному (подсказки и done, #7131)
+    // Сессии, объявившие iskron/hints (#7131): им подсказки — полем _meta, тело без побуждения;
+    // прочим — текст подсказки в теле, полей нет. Незнакомые ключи experimental не замечаются.
+    hintSessions: new Set(),
     realmStructuredSessions: new Set(), // list data requires this session's declared capability (#466).
     ...capsState(), // группы тулов сессии по X-Capabilities (fake-caps.mjs)
     tools: opts.tools ?? null, // список тулов целиком, как его отдал бы сервер: схема, которую API отвергнет, — у doctor
@@ -1419,6 +1422,8 @@ export async function startFakeNks(opts = {}) {
         const fresh = token("session");
         if (caps.groups) st.sessionCaps.set(fresh, caps.groups);
         if (st.initAsked) st.realmStructuredSessions.add(fresh);
+        if ("iskron/hints" in (msg.params?.capabilities?.experimental ?? {}))
+          st.hintSessions.add(fresh);
         st.sessions.add(fresh);
         st.sessionTokens.set(fresh, bearer);
         // Автопривязка стояния при открытии сессии (#3800 в nks-dev): заголовок
@@ -2472,7 +2477,11 @@ export async function startFakeNks(opts = {}) {
           `👤 Роль #${n} (#${n}, karta ${t}, v1)\n  Проявлен как: ${t}` +
           (typeof skills === "string" ? `\n\n  АТРИБУТЫ:\n  skills: ${skills}` : "");
         const meta = st.lookMeta.shift();
-        const result = { content: [{ type: "text", text }], ...(meta ? { _meta: meta } : {}) };
+        // A session that declared iskron/hints gets the fields; any other — the nudge in the body.
+        const nudges = (meta?.["iskron/hints"] ?? []).map((h) => h.text).join("\n");
+        const fields = st.hintSessions.has(sid);
+        const content = [{ type: "text", text: fields || !nudges ? text : `${text}\n\n${nudges}` }];
+        const result = { content, ...(meta && fields ? { _meta: meta } : {}) };
         return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
       }
       // Поиск ролей по роду — фильтр manifested_as живого iskron_search (svatantra — 主),

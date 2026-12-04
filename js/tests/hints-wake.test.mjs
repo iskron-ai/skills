@@ -10,12 +10,14 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { BUILT_BRIDGE } from "./built.mjs";
+import { pastRelease } from "./fake-nks.mjs";
 
 process.env.ISKRON_STANDING_PART = "hints"; // свод регистрирует свои пробы только в своих частях
 const { connected, runClient, waitFor } = await import("./standing.suite.mjs");
 
 const FILE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
 const HINTS = "iskron/hints";
+const WAKE_KEY = "iskron/hints-wake"; // a pi/OpenCode client's bridge-local key (round 3)
 const DONE = "iskron/done";
 const KEY = "anga:r1#5";
 const TEXT = "ПОДСКАЗКА-не-привязано-ни-к-какому-превращению";
@@ -47,8 +49,8 @@ async function wake(fake, wd, body) {
 }
 
 /** Второй мост на том же гранте и сервере — другая сессия агента. */
-function otherBridge(t, fake, dir) {
-  const proc = spawn(process.execPath, [FILE, fake.mcpUrl, "--no-browser", "--auth-dir", dir], {
+function otherBridge(t, fake, dir, file = FILE) {
+  const proc = spawn(process.execPath, [file, fake.mcpUrl, "--no-browser", "--auth-dir", dir], {
     env: { ...process.env, ISKRON_BRIDGE_NO_BROWSER: "1", ISKRON_BRIDGE_DAEMON: "0" },
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -127,7 +129,7 @@ const BACKLOG_MS = 2500;
 async function piSeat(t, declares = true) {
   const init = {
     protocolVersion: "2025-06-18",
-    capabilities: declares ? { experimental: { [HINTS]: {} } } : {},
+    capabilities: declares ? { experimental: { [WAKE_KEY]: {} } } : {},
     clientInfo: { name: "pi-iskron" },
   };
   const env = { ISKRON_BRIDGE_BACKLOG_MS: String(BACKLOG_MS) };
@@ -217,6 +219,40 @@ test("a pi or OpenCode client that did not declare hints keeps the hint in the r
   assert.match(replyText(await look(bridge, 10)), new RegExp(TEXT), "the hint was lost");
   const woke = await backlogWake(fake, bridge, "ПАЧКА-1", async () => {});
   assert.doesNotMatch(woke, new RegExp(TEXT), `a hint shown in the reply woke as debt:\n${woke}`);
+});
+
+// Ревью №973, круг 3, п. 1: клиент шлёт только ключ моста; серверный ключ объявляет один мост.
+// Новый клиент поверх моста прошлого выпуска: тот пересылает ключ моста, сервер его не замечает —
+// побуждение остаётся в теле.
+const LAST_RELEASE =
+  process.env.ISKRON_OLD_BRIDGE_PATH ||
+  join(import.meta.dirname, "..", "..", "skills", "establish-mcp", "scripts", "iskron.mjs");
+test("a new client's local key through the last release's bridge: no iskron/hints upstream, the hint in the body", async (t) => {
+  const { fake, dir } = await connected(t);
+  const old = pastRelease(fake, LAST_RELEASE, join(dir, "release", "iskron.mjs"));
+  const other = otherBridge(t, fake, dir, old);
+  const caps = fake.state.initCaps.length;
+  const init = {
+    protocolVersion: "2025-06-18",
+    capabilities: { experimental: { [WAKE_KEY]: {} } },
+    clientInfo: { name: "pi-iskron" },
+  };
+  assert.ok((await other.call("initialize", 1, init)).result, "the old bridge did not open");
+  const sent = fake.state.initCaps.slice(caps);
+  assert.ok(sent.length, "no initialize reached the server");
+  for (const c of sent) assert.ok(!(HINTS in (c?.experimental ?? {})), JSON.stringify(c));
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+  const reply = await look(other, 2);
+  assert.equal(replyText(reply).split(TEXT).length - 1, 1, replyText(reply));
+});
+
+test("this bridge sends the server key itself and never the client's local key", async (t) => {
+  const { fake } = await piSeat(t);
+  const caps = fake.state.initCaps.filter(Boolean);
+  for (const c of caps) {
+    assert.deepEqual(c.experimental?.[HINTS], {}, JSON.stringify(c));
+    assert.ok(!(WAKE_KEY in c.experimental), `the local key went upstream: ${JSON.stringify(c)}`);
+  }
 });
 
 test("a seatless session keeps the hint in the tool reply", async (t) => {

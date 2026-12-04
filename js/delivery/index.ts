@@ -46,6 +46,7 @@ export {
   FRAME_MARK,
   HALTS_CAPABILITY,
   HINTS_KEY,
+  HINTS_WAKE_KEY,
   ID_PREFIX,
   LOGGERS,
   method,

@@ -13,7 +13,7 @@ import { dirname } from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { envName, HINTS_KEY, LOGGERS, PI, PLUGIN, tool } from "../delivery/index.ts";
+import { envName, HINTS_WAKE_KEY, LOGGERS, PI, PLUGIN, tool } from "../delivery/index.ts";
 import { Bridge, resultToContent, snippet, toParameters } from "../shared/bridge-client.ts";
 import { HARNESS_VERSION_ENV, PI_CLIENT, SKILLS_ROOT_ENV } from "../shared/clients.ts";
 import { FIELDS_CAPABILITIES } from "../shared/fields.ts";
@@ -181,11 +181,12 @@ export function setupBridge(pi: ExtensionAPI, onChannel: ChannelEventSink): void
         {
           protocolVersion: PROTOCOL,
           capabilities: {
-            // Its wakes close with the missed hints (channel.ts): the bridge keeps them as debt.
+            // Its wakes close with the missed hints (channel.ts): the bridge-local key — the server
+            // key is the bridge's to send, an earlier bridge forwards this one to no effect.
             experimental: {
               ...FIELDS_CAPABILITIES.experimental,
               ...COMPACT_COUNTS,
-              [HINTS_KEY]: {},
+              [HINTS_WAKE_KEY]: {},
             },
           },
           clientInfo: { name: PI_CLIENT, version: "1" },

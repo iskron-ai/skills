@@ -18,7 +18,7 @@ import {
   BRIDGE_FILE,
   envName,
   HALTS_CAPABILITY,
-  HINTS_KEY,
+  HINTS_WAKE_KEY,
   HOME_DIR,
   OPENCODE,
 } from "../delivery/index.ts";
@@ -160,13 +160,14 @@ export async function handshake(
         {
           protocolVersion: PROTOCOL,
           // answer fields — for this client too (#6637); the stop's interrupt is confirmed (#7519);
-          // its wakes close with the missed hints (channel.ts, #6751)
+          // its wakes close with the missed hints (channel.ts, #6751) — the bridge-local key: the
+          // server key is the bridge's to send, an earlier bridge forwards this one to no effect
           capabilities: {
             experimental: {
               ...FIELDS_CAPABILITIES.experimental,
               ...COMPACT_COUNTS,
               [HALTS_CAPABILITY]: {},
-              [HINTS_KEY]: {},
+              [HINTS_WAKE_KEY]: {},
             },
           },
           clientInfo: { name: OPENCODE_CLIENT, version: "1" },
