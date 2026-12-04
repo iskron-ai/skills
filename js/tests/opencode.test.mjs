@@ -523,6 +523,8 @@ test("the plugin asks the bridge for response fields in its handshake and declar
           "iskron/structured": {},
           "iskron/halts": {},
           "compact-counts": { version: 1 },
+          // its wakes close with the missed hints (#6751): the bridge-local key, never the server's
+          "iskron/hints-wake": {},
         },
       },
       JSON.stringify(seen),

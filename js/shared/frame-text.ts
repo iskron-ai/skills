@@ -11,6 +11,9 @@ import { addresseeOf, need } from "./room-fields.ts";
 import { roomKind } from "./room-kinds.ts";
 import { isLifeCheck } from "./seen.ts";
 
+// The missed-hints block closes a wake's text, and only a wake's (hints.ts).
+export { heldHints, hinted, withHintBlock } from "./hints.ts";
+
 const W = () => wordsOf(ROOM);
 const T = () => wordsOf(FRAME_TEXT);
 

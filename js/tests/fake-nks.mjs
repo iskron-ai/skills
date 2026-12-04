@@ -362,6 +362,10 @@ export async function startFakeNks(opts = {}) {
     structuredGate: false, // /control {structuredGate:true}: поля — только сессии, объявившей iskron/structured (#6731)
     initAsked: false, // последнее initialize объявило iskron/structured
     initCaps: [], // capabilities каждого initialize, как пришли
+    lookMeta: [], // /control {look_meta: [..]}: _meta ближайших ответов iskron_look по одному (подсказки и done, #7131)
+    // Сессии, объявившие iskron/hints (#7131): им подсказки — полем _meta, тело без побуждения;
+    // прочим — текст подсказки в теле, полей нет. Незнакомые ключи experimental не замечаются.
+    hintSessions: new Set(),
     realmStructuredSessions: new Set(), // list data requires this session's declared capability (#466).
     ...capsState(), // группы тулов сессии по X-Capabilities (fake-caps.mjs)
     tools: opts.tools ?? null, // список тулов целиком, как его отдал бы сервер: схема, которую API отвергнет, — у doctor
@@ -909,6 +913,7 @@ export async function startFakeNks(opts = {}) {
       if (patch.list_changed) for (const s of st.sessions) st.listMarked.add(s);
       for (const k of [
         "richTools",
+        "listLook", // /control {listLook:true}: iskron_look в списке — клиент зовёт его своим тулом (#7131)
         "structured",
         "structuredGate",
         "garble",
@@ -1028,6 +1033,7 @@ export async function startFakeNks(opts = {}) {
       if ("connect_refuse_ttl" in patch) st.connectRefuseTtl = patch.connect_refuse_ttl || null; // отказ окну простоя на connect
       if ("connect_refuse_rule" in patch) st.connectRefuseRule = patch.connect_refuse_rule; // правило этого отказа в _meta (под structured)
       if ("unattributed_rule" in patch) st.unattributedRule = patch.unattributed_rule; // правило отказа безавторному send (под structured)
+      if (Array.isArray(patch.look_meta)) st.lookMeta.push(...patch.look_meta);
       if (patch.unbind) st.standings.clear(); // привязки сессий к каналам потеряны, каналы и места целы
       // Every handshake waits until the probe lets go (init_hold: false): which ones meet each other
       // at the bridge's return gate is the probe's choice, not the machine's speed.
@@ -1417,6 +1423,8 @@ export async function startFakeNks(opts = {}) {
         const fresh = token("session");
         if (caps.groups) st.sessionCaps.set(fresh, caps.groups);
         if (st.initAsked) st.realmStructuredSessions.add(fresh);
+        if ("iskron/hints" in (msg.params?.capabilities?.experimental ?? {}))
+          st.hintSessions.add(fresh);
         st.sessions.add(fresh);
         st.sessionTokens.set(fresh, bearer);
         // Автопривязка стояния при открытии сессии (#3800 в nks-dev): заголовок
@@ -1487,6 +1495,15 @@ export async function startFakeNks(opts = {}) {
             result: {
               tools: st.richTools
                 ? [
+                    ...(st.listLook
+                      ? [
+                          {
+                            name: "iskron_look",
+                            description: "Открой узел.",
+                            inputSchema: { type: "object" },
+                          },
+                        ]
+                      : []),
                     {
                       name: "iskron_orient",
                       description: "Войдите в граф.",
@@ -2469,12 +2486,13 @@ export async function startFakeNks(opts = {}) {
         const text =
           `👤 Роль #${n} (#${n}, karta ${t}, v1)\n  Проявлен как: ${t}` +
           (typeof skills === "string" ? `\n\n  АТРИБУТЫ:\n  skills: ${skills}` : "");
-        return json(
-          res,
-          200,
-          { jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text }] } },
-          extra,
-        );
+        const meta = st.lookMeta.shift();
+        // A session that declared iskron/hints gets the fields; any other — the nudge in the body.
+        const nudges = (meta?.["iskron/hints"] ?? []).map((h) => h.text).join("\n");
+        const fields = st.hintSessions.has(sid);
+        const content = [{ type: "text", text: fields || !nudges ? text : `${text}\n\n${nudges}` }];
+        const result = { content, ...(meta && fields ? { _meta: meta } : {}) };
+        return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
       }
       // Поиск ролей по роду — фильтр manifested_as живого iskron_search (svatantra — 主),
       // строки той формы, что печатает живой поиск: «… (#N, karta 主, …)».

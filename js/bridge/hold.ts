@@ -18,6 +18,7 @@ import { type ChannelEvent, Door, type DoorHooks, ENV_KEY, frameEvent } from "./
 import { batchOut, keyed, notify } from "./doorout.ts";
 import { isDelivered, redundantCopy } from "./fanout.ts";
 import { holdStray, letGo, takeSpool } from "./handoff.ts";
+import { restoreHints } from "./hints.ts";
 import { dropOwnHoldRecord, keyOf, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
 import {
   closeOnDrop,
@@ -283,6 +284,7 @@ export function holdStanding(url: string, statusUrl?: string | null): string {
   Object.assign(H, { currentKey: key, currentUrl: url, currentStatusUrl: status });
   H.door = new Door(key, doorHooks);
   H.door.open();
+  restoreHints(CFG.authDir, key, url); // the same holding's debt, kept by an earlier bridge (hints.ts)
   const s = state.standing;
   if (s)
     writeHoldRecord(key, {

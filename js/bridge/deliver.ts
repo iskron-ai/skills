@@ -40,6 +40,8 @@ import { evictedRefusal } from "./evicted.ts";
 import { forHarness, structuredOf } from "./fields.ts";
 import { notPast, ReturnLater } from "./gatestay.ts";
 import { liveHearing, rawSeatRefusal, seatRealm } from "./hearing.ts";
+import { localHints, takeHints } from "./hints.ts";
+import { wakeTakesHints } from "./hintsink.ts";
 import { initializeSession } from "./initialize.ts";
 import { localLeave } from "./leave.ts";
 import { annotateToolList } from "./moment.ts";
@@ -151,6 +153,7 @@ const LOCAL = [
   localHalted,
   localRealm,
   localRealmList,
+  localHints,
 ];
 async function deliverOne(msg: JsonRpcMessage): Promise<void> {
   if (refuseLaunch(msg)) return;
@@ -222,7 +225,8 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
         return;
       // A taken or deaf seat signs no record (graph @nks/nks-dev, node #6706); a stop answers.
       const taken = stop ?? (hasId ? (evictedRefusal(msg) ?? (await deafRefusal(msg))) : null);
-      if (taken) return void emit(refusalReply(msg.id, taken));
+      // A seat stopped or taken: the session's open hints debt rides the refusal (hints.ts).
+      if (taken) return void emit(takeHints(refusalReply(msg.id, taken), wakeTakesHints()));
       if (isStand) {
         emit(await standForHarness(msg, withNotice));
         return;
@@ -338,7 +342,8 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
         // the place — a satellite's case join, a provisional seat's first write (replynotes.ts).
         await noteReply(msg, held);
         const reply = absorbCloseReply(msg, absorbRevokeReply(msg, absorbChannelReply(msg, held)));
-        const shown = forHarness(withNotice(reply));
+        // Hint fields only for the bridge; a session whose wake shows no block keeps them in the text.
+        const shown = forHarness(withNotice(takeHints(reply, wakeTakesHints())));
         noteCaseRead(msg.params?.name, msg.params?.arguments, shown); // as the harness gets it (#11594)
         emit(shown);
       }

@@ -7,7 +7,7 @@ import { type ChannelEvent } from "../bridge/hold.ts";
 import { envName, OPENCODE, PLUGIN } from "../delivery/index.ts";
 import { addressedToMine } from "../shared/addressed.ts";
 import { type Frame } from "../shared/channel.ts";
-import { batchText, markFrame } from "../shared/frame-text.ts";
+import { hinted, markFrame } from "../shared/frame-text.ts";
 import { carryGraphReceipt } from "../shared/graph-receipt.ts";
 import { words } from "../shared/lang.ts";
 import { cardFrame } from "../shared/open-cards.ts";
@@ -22,7 +22,7 @@ import { createHalts, descendantsOf } from "./halts.ts";
 import { archiver } from "./host.ts";
 import { channelEnds } from "./leadends.ts";
 import { type ChildLeads, fromLauncher, NO_LEADS } from "./leadframes.ts";
-import { pileCounts, settleCuts, withCut } from "./pilecuts.ts";
+import { pileCounts, pileText, settleCuts } from "./pilecuts.ts";
 import {
   carryContextFrame,
   freshRiders,
@@ -39,12 +39,13 @@ import { CHANNEL_PROMPT, forgetTurns, persistTurns } from "./stopturn.ts";
 import { setupTacts } from "./tacts.ts";
 import { type Say } from "./tools.ts";
 import type { Laid } from "./turnend.ts";
+import { createWakeAcks, wakeText } from "./wakehints.ts";
 
 export interface Channel {
   /** The tools half's door: an event of session `session`'s bridge (null — nobody's yet); `child` — a child's own bridge. */
   onEvent(session: string | null, params: unknown, child?: boolean): void;
-  /** OpenCode took a prompt from the session's queue (`inbox` — its id) or the session went idle (no id). */
-  taken(session: string, inbox?: string): void;
+  /** OpenCode took a prompt of the session's queue (`inbox`; `how` — the event: delivered or cancelled), or the session went idle (no id). */
+  taken(session: string, inbox?: string, how?: string): void;
   /** The session's turn is busy or free — by session.status. */
   status(session: string, busy: boolean): void;
   /** The session was deleted: its waiting tact has nowhere to go (tacts.ts), its stop goes (halts.ts). */
@@ -129,20 +130,18 @@ export function setupChannel(
       say(W.childEnded(frame, id, text.slice(0, 120)), "info");
       return null;
     }
-    text = rideEnds(id, text); // a child_ended not yet in a prompt rides this one (childendride.ts)
+    const wake = wakeText(text, delivery === "steer" && tacts.occupied(id)); // a queued one: new turn
+    text = rideEnds(id, wake.text); // a child_ended not yet in a prompt rides this one (childendride.ts)
     try {
       // The metadata marks the prompt as the channel's: a stop refuses its turn (stopturn.ts).
       const metadata = { [CHANNEL_PROMPT]: true };
-      const r: any = await ctx.session.prompt({
-        sessionID: id,
-        text: markFrame(text),
-        delivery,
-        metadata,
-      });
+      const p = { sessionID: id, text: markFrame(text), delivery, metadata };
+      const r: any = await ctx.session.prompt(p);
       say(W.delivered(frame, id), "info");
       const inbox = r?.id ?? r?.data?.id;
       const got = { session: id, inbox: typeof inbox === "string" ? inbox : null };
       prompted(got.session, got.inbox, delivery, laidEnds(id, text));
+      wakes.laid(got.session, got.inbox, wake.seal);
       return got;
     } catch (e) {
       say(W.notDelivered(frame, id, (e as Error).message), "error");
@@ -153,6 +152,7 @@ export function setupChannel(
   // Case piles by the addressee bridge: gathered by the window, and while the previous pile
   // prompt waits in the session's queue — until it is taken.
   const piles = new Map<string, Pile>();
+  const wakes = createWakeAcks((s) => leads.bridgeOf?.(s));
   const takenEarly = new Set<string>();
   // The attention tact does not enter a busy turn — it waits for its end, last (tacts.ts, #6569).
   const tacts = setupTacts(
@@ -171,12 +171,12 @@ export function setupChannel(
     p.timer = setTimeout(() => {
       p.timer = null;
       p.pending = null; // the window passed or OpenCode is silent about the taking past the limit
-      flush(p);
+      void flush(p);
     }, wait);
     (p.timer as { unref?: () => void }).unref?.();
   }
 
-  function flush(p: Pile): void {
+  async function flush(p: Pile, ask = true): Promise<void> {
     if (p.timer) clearTimeout(p.timer);
     p.timer = null;
     settleCuts(p); // a cut batch's head rides with its frames (pilecuts.ts)
@@ -187,7 +187,7 @@ export function setupChannel(
     const at = Date.now();
     p.pending = { session: "", inbox: null, at };
     const t = takeRiders(p, false);
-    const text = withCut(t.cut, batchText([...t.kept, ...frames], frames));
+    const text = await pileText(t, frames, ask ? leads.bridgeOf?.(p.session ?? "") : null, p);
     void deliver(p.session, text, W.caseBatch(frames.length), "queue", p.child).then((got) => {
       // Without an id the taking is not seen: the next pile goes by the window.
       const inbox = got?.inbox && !takenEarly.delete(got.inbox) ? got.inbox : null;
@@ -220,7 +220,7 @@ export function setupChannel(
     if (frame.id && p.held.some((f) => f.id === frame.id)) return; // a repeat of a waiting one
     if (carryContextFrame(p, frame)) return;
     p.held.push(frame);
-    if (!p.pending && p.held.length >= CASE_BATCH_CAP) return flush(p);
+    if (!p.pending && p.held.length >= CASE_BATCH_CAP) return void flush(p);
     if (!p.timer) schedule(p);
   }
 
@@ -357,7 +357,8 @@ export function setupChannel(
       cutBelow(session);
       return true;
     },
-    taken(session, inbox) {
+    taken(session, inbox, how) {
+      if (inbox) wakes.taken(session, inbox, how === "session.inbox.cancelled");
       tacts.taken(session, inbox);
       let matched = false;
       for (const p of piles.values()) {
@@ -365,13 +366,11 @@ export function setupChannel(
           continue;
         matched = true;
         p.pending = null;
-        flush(p); // what gathered behind the turn has waited — it leaves now
+        void flush(p); // what gathered behind the turn has waited — it leaves now
       }
       // The taking overtook the prompt's answer: the id is remembered, the pile checks it by the answer.
-      if (inbox && !matched) {
-        takenEarly.add(inbox);
-        for (const old of takenEarly) if (takenEarly.size > 100) takenEarly.delete(old);
-      }
+      if (inbox && !matched) takenEarly.add(inbox);
+      for (const old of takenEarly) if (takenEarly.size > 100) takenEarly.delete(old);
     },
     stop() {
       unshare();
@@ -380,7 +379,7 @@ export function setupChannel(
       cuts.stop();
       for (const p of piles.values()) {
         p.pending = null;
-        flush(p);
+        void flush(p, false); // the plugin stops: no ask of a bridge going down
       }
     },
     ride(session, put) {
@@ -427,12 +426,12 @@ export function setupChannel(
           // The frame's path (#5851): with event_kind — the kind's rule, without — its own stack (#4957).
           // The launcher's word to its working lead steers its turn whatever its stack (#7505).
           const steers = !!frame && launcherWordIn(session, child, [frame]);
-          if (frame && !steers && toPile(frame)) return pile(session, child, frame);
+          if (frame && !steers && toPile(frame)) return pile(session, child, hinted(frame, ev));
           const own = piles.get(`${child ? "child" : "root"}:${session ?? ""}`);
           noteOwn(own, deliveryKeys(frame)); // the frame enters as text — the pile's count skips it
           void deliver(
             session,
-            ridingOf(own ? [own] : [], frame, ev.raw ?? ""),
+            ridingOf(own ? [own] : [], frame, ev.raw ?? "", ev.hints),
             frame?.id != null ? W.frameId(String(frame.id)) : W.frameNoId(),
             "steer",
             child,

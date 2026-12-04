@@ -20,6 +20,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { hintsText } from "../shared/hints.ts";
 import { holdFilePathOf, seenFilePathOf } from "../shared/standings.ts";
 import { BUILT } from "./built.mjs";
 import { KEY, sandbox, SESSION, until } from "./dsh-session.mjs";
@@ -97,9 +98,9 @@ async function session(t, source) {
     const payload = { agent, messages, turn: 3, step, signal: new AbortController().signal };
     return h ? h(payload, next) : next();
   };
-  const frame = (id) => {
+  const frame = (id, hints) => {
     const f = directWord(id);
-    box.send({ kind: "frame", frame: f, raw: JSON.stringify(f) });
+    box.send({ kind: "frame", frame: f, raw: JSON.stringify(f), ...(hints && { hints }) });
   };
   return { box, handlers, logs, root, attach, preStep, frame };
 }
@@ -255,3 +256,27 @@ for (const settles of ["rejects", "enters"])
     const marks = existsSync(seen) ? readFileSync(seen, "utf8") : "";
     assert.doesNotMatch(marks, /direct-held/, "not marked seen: the platform keeps it");
   });
+
+// The missed hints (graph #6751): in this PR only OpenCode reads them from a wake (№6254 [147]).
+// dsh does not answer the door's ask, so its session's hints stay in the tool reply; a block an
+// event might carry anyway is not shown, nor acked.
+const HINTS = hintsText([
+  { id: "weave:r1#5", kind: "weave", need: ["k"], text: "ПРОТКИ запись #5", nodes: [] },
+]);
+
+test("hints: dsh takes no hints — it answers no ask, and its word at idle goes without a block", async (t) => {
+  const s = await session(t, "startup");
+  await s.attach();
+  const said = [];
+  for (const c of s.box.conns) c.on("data", (d) => said.push(String(d)));
+  s.box.send({ kind: "asks", hintsAsked: true });
+  await s.preStep(s.root.agent, [TASK]);
+  s.root.agent.status = "idle";
+  s.handlers.get("agent/status")?.({ agent: s.root.agent, status: "idle" });
+  s.frame("direct-idle-hints", HINTS);
+  assert(await until(() => s.root.got.length === 1));
+  assert.equal(s.root.got[0].target, "next-turn");
+  assert.doesNotMatch(s.root.got[0].m.content[0].text, /ПРОТКИ/);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(said.join(""), "", "dsh wrote to the door: it said it takes hints, or acked");
+});

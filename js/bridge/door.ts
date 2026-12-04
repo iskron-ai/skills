@@ -30,8 +30,10 @@ import {
 import { Backlog } from "./backlog.ts";
 import { CFG } from "./config.ts";
 import { closeServerKeeping, stampOf, unlinkOwned, writeOwned } from "./doorfiles.ts";
+import { HintAsks } from "./doorhints.ts";
 import { marksOf } from "./fanout.ts";
 import { GraphRetirements } from "./graph-retirements.ts";
+import { stampHints } from "./hints.ts";
 import { formerKeysOf } from "./holdrecord.ts";
 import { cutFor, heldIds, whenOrdersRead } from "./ordergate.ts";
 import { countOnly, emitBatch, RoomBatch } from "./roomstack.ts";
@@ -50,7 +52,7 @@ export interface ChannelEvent {
   // handover — the machine daemon hands the seat to a successor: the door reopens at the same path (watchdog/client.ts)
   // stopped — the owner took the seat off (4001, #7439): every holder stops, nothing wakes or reconnects
   // prettier-ignore
-  kind: "attached" | "frame" | "note" | "dead" | "alive" | "evicted" | "stale" | "released" | "held" | "backlog" | "lost" | "resumed" | "seat_result" | "return_failed" | "handover" | "beside" | "beside-gone" | "stopped";
+  kind: "attached" | "frame" | "note" | "dead" | "alive" | "evicted" | "stale" | "released" | "held" | "backlog" | "lost" | "resumed" | "seat_result" | "return_failed" | "handover" | "beside" | "beside-gone" | "stopped" | "asks";
   key?: string;
   raw?: string;
   frame?: Frame | null;
@@ -100,6 +102,16 @@ export interface ChannelEvent {
    * the main seat holds: the seat's watchdog neither wakes the doer nor leaves.
    */
   beside?: true;
+  /**
+   * kind="frame" (a message), "backlog", "stale": the session's missed hints at the send, one
+   * block that closes the wake's text (hints.ts); absent — none open, or an older bridge.
+   */
+  hints?: string;
+  /**
+   * kind="asks", the door's first word to an attaching client: it reads its clients — one that
+   * shows the hints says so (hints.ts), and the ring waits for that answer.
+   */
+  hintsAsked?: true;
   /** kind="stopped": the close reason as the service named it (`revoked:person`, `revoked:self`). */
   reason?: string;
   /**
@@ -131,6 +143,8 @@ export function frameEvent(raw: string, frame: Frame | null, seen: string): Chan
 export class Door {
   readonly key: string;
   readonly clients = new Set<Socket>();
+  /** Its clients' word on the missed hints, and the ring's wait for it (doorhints.ts). */
+  readonly hints = new HintAsks();
   /** Clients attached while the orders read after a hello is not through: their ring waits for it (ordergate.ts). */
   private readonly attaching = new Set<Socket>();
   readonly ring: { raw: string; frame: Frame | null }[] = [];
@@ -233,13 +247,12 @@ export class Door {
   }
 
   broadcast(ev: ChannelEvent): void {
-    const line = JSON.stringify(ev) + "\n";
     for (const c of this.clients) {
       // A client waiting for its ring gets a frame with it — only a hello reaches here while the gate
       // is closed, and the ring holds it; what the gate holds comes after the ring (ordergate.ts).
       if (ev.kind === "frame" && this.attaching.has(c)) continue;
       try {
-        c.write(line);
+        c.write(JSON.stringify(stampHints(ev)) + "\n"); // a wake: the hints still open (hints.ts)
       } catch {
         this.clients.delete(c);
       }
@@ -266,15 +279,18 @@ export class Door {
         unlinkSync(path);
       } catch {}
     }
-    const gone = (sock: Socket): void => {
+    const gone = bindScope((sock: Socket): void => {
       this.clients.delete(sock);
       this.attaching.delete(sock);
-    };
+      this.hints.gone(sock);
+    });
     const onClient = bindScope((sock: Socket) => {
       this.clients.add(sock);
       sock.on("close", () => gone(sock));
       sock.on("error", () => gone(sock));
+      this.hints.listen(sock);
       this.hooks.onAttach();
+      this.hints.ask(sock); // whether it shows the hints — before the ring (doorhints.ts)
       // While the gate is closed the ring waits, then goes before what the gate held (ordergate.ts).
       this.attaching.add(sock);
       whenOrdersRead(() => replay(sock));
@@ -329,7 +345,9 @@ export class Door {
       // Case entries not addressed to the seat go first as one counted batch (#6574):
       // one by one the watchdog would take them for a wake.
       const counts = backlog.filter((h): h is { raw: string; frame: Frame } => countOnly(h.frame));
-      const put = (ev: ChannelEvent): void => void sock.write(JSON.stringify(ev) + "\n");
+      // A replayed frame wakes now: it takes the session's missed hints open now (hints.ts).
+      const put = (ev: ChannelEvent): void =>
+        void sock.write(JSON.stringify(stampHints(ev)) + "\n");
       if (counts.length) emitBatch(counts, put);
       for (const { raw, frame } of backlog) {
         if (!countOnly(frame)) put({ kind: "frame", raw, frame, marks: deliveryKeys(frame) });
@@ -428,6 +446,7 @@ export class Door {
       } catch {}
     }
     this.clients.clear();
+    this.hints.clear();
     if (this.freshen) clearInterval(this.freshen);
     const srv = this.server;
     this.server = null;

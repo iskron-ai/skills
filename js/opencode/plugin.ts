@@ -28,6 +28,7 @@ import { homeOf } from "./host.ts";
 import { createKeepAlive, keepaliveTitle } from "./keepalive.ts";
 import { teller } from "./leaddoors.ts";
 import { channelEnds } from "./leadends.ts";
+import { leadsOf } from "./leadframes.ts";
 import { guardMcpEntries } from "./mcp-entries.ts";
 import { sliceBy } from "./mindslice.ts";
 import { annotate } from "./notice.ts";
@@ -103,7 +104,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         cancelContext();
         sweepAll();
       },
-      { ended: (s) => half.ended(s), launcherOf: (s) => half.launcherOf(s) },
+      leadsOf(() => half),
       (s, inbox, _delivery, text) => {
         pulse.prompted(s, inbox);
         turns.laid(s, inbox, text);
@@ -429,7 +430,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
             break;
           case "session.inbox.delivered":
           case "session.inbox.cancelled":
-            if (id && typeof ev.data?.inboxID === "string") ch?.taken(id, ev.data.inboxID);
+            if (id && typeof ev.data?.inboxID === "string") ch?.taken(id, ev.data.inboxID, ev.type);
             break;
           case "session.idle":
             if (id) ch?.taken(id);
