@@ -10,6 +10,7 @@ import { envName, LANGS } from "../delivery/index.ts";
 import { type Frame } from "../shared/channel.ts";
 import { setCompactCounts } from "../shared/frame-format.ts";
 import { countsWithShown, type Shown } from "../shared/frame-text.ts";
+import { TAKES_HINTS } from "../shared/hints.ts";
 import { setLang } from "../shared/lang.ts";
 import { carryGraphMarks, deliveryKeys, eventIn, type Marks, seenIds } from "../shared/seen.ts";
 import { staleBatch } from "../shared/stalebatch.ts";
@@ -209,6 +210,9 @@ export function attach(path: string, o: AttachOptions): () => void {
         if (ev.kind === "released" && ev.own) ownRelease = true; // own close/revoke: the watchdog leaves itself
         if (ev.kind === "released" && ev.beside) forgotten = true;
         if (ev.kind === "frame") carryGraphMarks(ev.frame, ev.marks);
+        // A door that reads its clients asks: this client closes its wakes with the missed hints
+        // (shared/hints.ts). An earlier door never reads — a line it would leave unread holds its close.
+        if (ev.kind === "attached" && ev.hintsAsked) sock.write(TAKES_HINTS + "\n");
         o.onEvent(ev);
       }
     });

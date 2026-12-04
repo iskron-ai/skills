@@ -8,6 +8,7 @@ import { dirname } from "node:path";
 import { DOOR } from "../delivery/index.ts";
 import { type Frame } from "../shared/channel.ts";
 import { foldedGraph, isGraphInbox } from "../shared/graph-inbox.ts";
+import { takesHints } from "../shared/hints.ts";
 import { words } from "../shared/lang.ts";
 import { bindScope } from "../shared/scope.ts";
 import {
@@ -106,6 +107,8 @@ export interface ChannelEvent {
    * block that closes the wake's text (hints.ts); absent — none open, or an older bridge.
    */
   hints?: string;
+  /** kind="attached": this door reads its clients — a client that shows the hints says so (hints.ts). */
+  hintsAsked?: true;
   /** kind="stopped": the close reason as the service named it (`revoked:person`, `revoked:self`). */
   reason?: string;
   /**
@@ -137,6 +140,8 @@ export function frameEvent(raw: string, frame: Frame | null, seen: string): Chan
 export class Door {
   readonly key: string;
   readonly clients = new Set<Socket>();
+  /** Clients that said they close their wakes with the missed hints (hintsink.ts). */
+  readonly hintClients = new Set<Socket>();
   /** Clients attached while the orders read after a hello is not through: their ring waits for it (ordergate.ts). */
   private readonly attaching = new Set<Socket>();
   readonly ring: { raw: string; frame: Frame | null }[] = [];
@@ -275,11 +280,19 @@ export class Door {
     const gone = (sock: Socket): void => {
       this.clients.delete(sock);
       this.attaching.delete(sock);
+      this.hintClients.delete(sock);
     };
     const onClient = bindScope((sock: Socket) => {
       this.clients.add(sock);
       sock.on("close", () => gone(sock));
       sock.on("error", () => gone(sock));
+      // A client's own lines: it says on attach that it closes its wakes with the hints (hints.ts).
+      let said = "";
+      sock.on("data", (c: Buffer) => {
+        const lines = (said + c.toString("utf8")).split("\n");
+        said = lines.pop()?.slice(-4096) ?? "";
+        if (lines.some(takesHints) && !sock.destroyed) this.hintClients.add(sock);
+      });
       this.hooks.onAttach();
       // While the gate is closed the ring waits, then goes before what the gate held (ordergate.ts).
       this.attaching.add(sock);
@@ -330,6 +343,7 @@ export class Door {
           key,
           buffered: backlog.length,
           seen: this.seenPath,
+          hintsAsked: true,
         } satisfies ChannelEvent) + "\n",
       );
       // Case entries not addressed to the seat go first as one counted batch (#6574):
@@ -436,6 +450,7 @@ export class Door {
       } catch {}
     }
     this.clients.clear();
+    this.hintClients.clear();
     if (this.freshen) clearInterval(this.freshen);
     const srv = this.server;
     this.server = null;

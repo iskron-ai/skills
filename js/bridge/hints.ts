@@ -24,16 +24,19 @@ export const withHintsAsked = (initParams: unknown): Record<string, unknown> =>
 /**
  * A tool reply's hint fields into the session's account, the reply without them. A `done`
  * clears the hints given before it whose `need` holds any of its keys — compared as strings;
- * the reply's own hints come after its `done`.
+ * the reply's own hints come after its `done`. `woken` — the session's wake reaches a client
+ * that shows the block (hintsink.ts); else a hint is never lost: its text stays in this reply,
+ * as the server would print it to a client without the key, and no debt is kept.
  */
-export function takeHints(reply: JsonRpcMessage): JsonRpcMessage {
+export function takeHints(reply: JsonRpcMessage, woken = true): JsonRpcMessage {
   const meta: unknown = reply.result?._meta;
   if (!meta || typeof meta !== "object" || Array.isArray(meta)) return reply;
   const m = meta as Record<string, unknown>;
   if (!(HINTS_KEY in m) && !(DONE_KEY in m)) return reply;
   const done = new Set(doneOf(m[DONE_KEY]));
   for (const [id, h] of S.open) if (h.need.some((k) => done.has(k))) S.open.delete(id);
-  for (const h of hintsOf(m[HINTS_KEY])) {
+  const given = hintsOf(m[HINTS_KEY]);
+  for (const h of woken ? given : []) {
     S.open.delete(h.id); // a hint given again is the newest
     S.open.set(h.id, h);
   }
@@ -41,6 +44,10 @@ export function takeHints(reply: JsonRpcMessage): JsonRpcMessage {
     S.open.delete(id);
   const { [HINTS_KEY]: _h, [DONE_KEY]: _d, ...rest } = m;
   const { _meta: _m, ...result } = reply.result as Record<string, unknown>;
+  const inText =
+    woken || !given.length ? [] : [{ type: "text", text: given.map((h) => h.text).join("\n") }];
+  if (inText.length)
+    result.content = [...(Array.isArray(result.content) ? result.content : []), ...inText];
   return { ...reply, result: Object.keys(rest).length ? { ...result, _meta: rest } : result };
 }
 

@@ -4,6 +4,9 @@
 // Claude Code и к кадру уведомления pi/OpenCode. ISKRON_BRIDGE_PATH наводит пробу на прежнюю сборку.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { readdirSync } from "node:fs";
+import { connect } from "node:net";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import { BUILT_BRIDGE } from "./built.mjs";
@@ -121,10 +124,10 @@ test("a later done of one of its need keys clears the hint from the next wake", 
 // Пачка пробуждения (backlog.ts) у клиента уведомлений — настоящее окно моста: долг берётся на
 // отправке пачки, не на приходе кадра в окно (ревью №973, п. 1).
 const BACKLOG_MS = 2500;
-async function piSeat(t) {
+async function piSeat(t, declares = true) {
   const init = {
     protocolVersion: "2025-06-18",
-    capabilities: {},
+    capabilities: declares ? { experimental: { [HINTS]: {} } } : {},
     clientInfo: { name: "pi-iskron" },
   };
   const env = { ISKRON_BRIDGE_BACKLOG_MS: String(BACKLOG_MS) };
@@ -157,6 +160,60 @@ test("a hint added while a frame waits in the wake-up batch wakes with it", asyn
   await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
   const woke = await backlogWake(fake, bridge, "ПАЧКА-1", () => look(bridge, 10));
   assert.match(woke, new RegExp(TEXT), `the batch missed a hint open at its send:\n${woke}`);
+});
+
+// Подсказка не теряется (ревью №973, круг 2, п. 1): сервер снял её из текста по объявлению моста,
+// а побудку читает клиент, блока не показывающий (сборка до него), или побудки нет вовсе — текст
+// подсказки остаётся в ответе тула, долгом её не держат.
+const OLD_WATCHDOG = process.env.ISKRON_HINTS_OLD_WATCHDOG; // сторож прежней сборки, если назван
+/** Клиент двери прежней сборки: сторож, названный выше, иначе сырой сокет без строки «беру подсказки». */
+async function oldDoorClient(t, dir, key, standings) {
+  if (OLD_WATCHDOG) {
+    const before = process.env.ISKRON_WATCHDOG_PATH;
+    process.env.ISKRON_WATCHDOG_PATH = OLD_WATCHDOG;
+    const wd = runClient("watchdog", dir, key, 60_000);
+    if (before === undefined) delete process.env.ISKRON_WATCHDOG_PATH;
+    else process.env.ISKRON_WATCHDOG_PATH = before;
+    t.after(async () => {
+      wd.proc.kill("SIGKILL");
+      await wd.done;
+    });
+    return waitFor(() => wd.out.includes("слушаю стояние"), "the old watchdog to attach");
+  }
+  const file = readdirSync(standings).find((f) => f.endsWith(".sock"));
+  const sock = connect(join(standings, file));
+  t.after(() => sock.destroy());
+  let got = "";
+  sock.on("data", (c) => (got += c));
+  return waitFor(() => got.includes('"attached"'), "the raw door client to attach");
+}
+
+test("a client that shows no block reads the wake: the hint stays in the tool reply", async (t) => {
+  const { fake, dir, key, standings, bridge } = await connected(t);
+  await waitFor(() => fake.state.ws.size === 1, "the socket");
+  await oldDoorClient(t, dir, key, standings);
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+  const reply = await look(bridge, 10);
+  assert.match(replyText(reply), new RegExp(TEXT), "the hint was lost: not in the reply");
+  assert.equal(reply.result?._meta?.[HINTS], undefined, "the hint fields reached the harness");
+});
+
+test("a pi or OpenCode client that did not declare hints keeps the hint in the reply", async (t) => {
+  const { fake, bridge } = await piSeat(t, false);
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+  assert.match(replyText(await look(bridge, 10)), new RegExp(TEXT), "the hint was lost");
+  const woke = await backlogWake(fake, bridge, "ПАЧКА-1", async () => {});
+  assert.doesNotMatch(woke, new RegExp(TEXT), `a hint shown in the reply woke as debt:\n${woke}`);
+});
+
+test("a seatless session keeps the hint in the tool reply", async (t) => {
+  const { fake, dir } = await connected(t);
+  const other = otherBridge(t, fake, dir);
+  const init = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "b" } };
+  assert.ok((await other.call("initialize", 1, init)).result, "the seatless session did not open");
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+  const reply = await look(other, 2);
+  assert.match(replyText(reply), new RegExp(TEXT), "the hint was lost: not in the reply");
 });
 
 test("a done in another agent session does not clear this session's hint", async (t) => {

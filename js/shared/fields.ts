@@ -16,9 +16,12 @@ type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {};
 
+/** Whether the client itself declared `key` in its initialize params. */
+export const asked = (initParams: unknown, key: string): boolean =>
+  key in obj(obj(obj(initParams).capabilities).experimental);
+
 /** Whether the client itself asked for the fields, by its initialize params. */
-export const asksFields = (initParams: unknown): boolean =>
-  FIELDS_CAPABILITY in obj(obj(obj(initParams).capabilities).experimental);
+export const asksFields = (initParams: unknown): boolean => asked(initParams, FIELDS_CAPABILITY);
 
 /** Initialize params with the key declared; a value the client declared is kept. */
 export function withAsked(initParams: unknown, key: string): Obj {

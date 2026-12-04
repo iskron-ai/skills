@@ -74,6 +74,23 @@ export function hintsText(hints: readonly Hint[]): string {
   return lines.join("\n");
 }
 
+/**
+ * The line a door client writes to the bridge on attach: it closes its wakes with the block.
+ * A client without it (an earlier build) never shows one: the bridge keeps no debt for it and
+ * leaves the hint in the tool reply (bridge/hints.ts).
+ */
+export const TAKES_HINTS = JSON.stringify({ takes: ["hints"] });
+
+/** Whether a line a door client wrote says it takes hints. */
+export function takesHints(line: string): boolean {
+  try {
+    const v = JSON.parse(line) as { takes?: unknown };
+    return Array.isArray(v?.takes) && v.takes.includes("hints");
+  } catch {
+    return false;
+  }
+}
+
 /** The wake's text closed by the block the bridge sent with it, once; none — as is. */
 export const withHintBlock = (text: string, block: string | undefined): string =>
   block && text && !text.includes(block) ? `${text}\n${block}` : text;

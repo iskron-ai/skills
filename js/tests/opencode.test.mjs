@@ -523,6 +523,7 @@ test("the plugin asks the bridge for response fields in its handshake and declar
           "iskron/structured": {},
           "iskron/halts": {},
           "compact-counts": { version: 1 },
+          "iskron/hints": {}, // its wakes close with the missed hints (#6751)
         },
       },
       JSON.stringify(seen),

@@ -501,7 +501,13 @@ test("the extension asks the bridge for response fields in its handshake", async
     const seen = readFileSync(caps, "utf8").trim().split("\n").map(JSON.parse);
     assert.deepEqual(
       seen[0],
-      { experimental: { "iskron/structured": {}, "compact-counts": { version: 1 } } },
+      {
+        experimental: {
+          "iskron/structured": {},
+          "compact-counts": { version: 1 },
+          "iskron/hints": {}, // its wakes close with the missed hints (#6751)
+        },
+      },
       JSON.stringify(seen),
     );
   } finally {
