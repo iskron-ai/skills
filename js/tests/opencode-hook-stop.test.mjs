@@ -204,6 +204,28 @@ test("stop→held invalidates a late async put and ride even after a new prepara
   }
 });
 
+// Compaction puts a checkpoint in place of the queued channel word, the original's id kept in
+// metadata.keepID (#9867): the stopped session's request is refused all the same.
+test("a stopped session's queued channel word stays refused after compaction put a checkpoint in its place", async () => {
+  const { rec, stop, send } = await setup("stop-queued-checkpoint");
+  try {
+    const frame = { type: "message", id: "q-3", origin: "peer", body: "wake q-3" };
+    send("backlog", { frames: [frame], marks: ["q-3"], text: "Побудка: кадров 1\n\nwake q-3" });
+    await until(() => rec.prompts.some((p) => p.text.includes("wake q-3")), "the queued word");
+    const queued = rec.prompts.find((p) => p.text.includes("wake q-3"));
+    await stop();
+    const text = `${FRAME_MARK} ${queued.text}`;
+    await rec.promptRaw("root", text, { metadata: queued.metadata, messageID: "queued-3" });
+    await assert.rejects(
+      rec.context("root", "context", [cp("queued-3")]),
+      /root/,
+      "the checkpoint of the channel word is refused",
+    );
+  } finally {
+    await rec.stop();
+  }
+});
+
 // The channel messages are kept per session: another session's traffic does not push a stopped
 // session's queued channel message out of memory.
 test("a stopped session's queued channel word stays refused after 2000 channel words of another session", async () => {

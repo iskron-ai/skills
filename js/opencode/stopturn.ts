@@ -23,7 +23,17 @@ const laid = (): Map<string, Set<string>> =>
 interface Message {
   role?: unknown;
   id?: unknown;
+  metadata?: unknown;
 }
+
+/**
+ * The ids a user message answers for: its own and, for a checkpoint that compaction put in its
+ * place, the original's it keeps in metadata.keepID (hook-context.ts checkpoint).
+ */
+const idsOf = (m: Message): string[] => {
+  const keep = (m.metadata as { keepID?: unknown } | null | undefined)?.keepID;
+  return [m.id, keep].filter((x): x is string => typeof x === "string");
+};
 
 /** The prompt hook: a message admitted with the channel's metadata is remembered by its id. */
 export function admitted(session: string, message: string, metadata: unknown): void {
@@ -34,10 +44,11 @@ export function admitted(session: string, message: string, metadata: unknown): v
   for (const old of mine) if (mine.size > KEPT) mine.delete(old);
 }
 
-/** The request's latest user message was laid by the channel. */
+/** The request's latest user message was laid by the channel — itself or the checkpoint in its place. */
 export function channelTurn(session: string, messages: readonly Message[] | undefined): boolean {
   const last = [...(messages ?? [])].reverse().find((m) => m?.role === "user");
-  return !!last && !!laid().get(session)?.has(String(last.id));
+  const mine = laid().get(session);
+  return !!last && !!mine && idsOf(last).some((id) => mine.has(id));
 }
 
 /** The session ended, or its stop lifted by an explicit stand: its remembered messages go. */
