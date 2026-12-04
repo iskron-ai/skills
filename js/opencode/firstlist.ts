@@ -54,7 +54,7 @@ export async function listInBackground(o: FirstListOptions): Promise<void> {
       const list = await listTools(first.bridge);
       o.state.serverSeen = true;
       // The choke point of the catalog: a relist asked later keeps its list (#12111).
-      if (applyList(o.state, list, askedAt) === "changed") await o.reload();
+      await applyList(o.state, list, askedAt, o.reload);
       o.say(W.raised(list.length), "info");
       return;
     } catch (e) {

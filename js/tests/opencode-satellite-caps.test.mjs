@@ -207,6 +207,32 @@ test("a moved satellite's list_changed relists by its root's bridge in the other
   await fake.control({ list_changed: true });
   await B.call("iskron_orient", { realm: "@nks/nks-dev" }, "child"); // only the child hears it
   await until(() => B.tools().has("iskron_moved"), "the new tool in B's catalog", 8000);
+  // A's root bridge answered that list and its session's mark is cleared: A's catalog gets it too.
+  await until(() => A.tools().has("iskron_moved"), "the new tool in A's catalog", 8000);
+});
+
+// A changed list is committed only once the catalog's reload published it: a failed reload keeps
+// the change, and the next full-bridge call publishes it.
+test("a relist whose reload rejects once is published by the next call", async (t) => {
+  const { fake, rec } = await pair(t);
+  const fresh = { name: "iskron_published", description: "p", inputSchema: { type: "object" } };
+  const reload = rec.ctx.tool.reload;
+  let fail = true;
+  rec.ctx.tool.reload = async () => {
+    if (fail) {
+      fail = false;
+      throw new Error("reload refused");
+    }
+    return reload();
+  };
+  fake.state.tools = [...TOOLS, fresh];
+  await fake.control({ list_changed: true });
+  await rec.call("iskron_orient", { realm: "@nks/nks-dev" }, "root");
+  await new Promise((r) => setTimeout(r, 500));
+  assert.ok(!fail, "the reload was tried and refused");
+  assert.ok(!rec.tools().has("iskron_published"), "not published yet");
+  await rec.call("iskron_orient", { realm: "@nks/nks-dev" }, "root");
+  await until(() => rec.tools().has("iskron_published"), "the published catalog", 8000);
 });
 
 // A change heard by a satellite while no full bridge stands (the root's bridge down, the spare gone)

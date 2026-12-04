@@ -5,6 +5,7 @@ import { Bridge, toParameters } from "../shared/bridge-client.ts";
 import { words } from "../shared/lang.ts";
 import { createAdopt } from "./adopt.ts";
 import {
+  applyList,
   authDir,
   buildsLine,
   findBridge,
@@ -40,7 +41,7 @@ import { createSeatLife, explicitHeld } from "./rootseat-tools.ts";
 import { childWriteRefusal, createRunEnds, declaresAction, readsOnly } from "./runends.ts";
 import { asSatellite, STAND_TOOL, standsBy } from "./satellite.ts";
 import { inSlot } from "./service.ts";
-import { createRelist, type Slot } from "./slot.ts";
+import { createRelist, type Slot, type TakeList } from "./slot.ts";
 import { statusLines, statusTool } from "./status.ts";
 
 export type Say = (text: string, level: "info" | "warning" | "error") => void;
@@ -282,8 +283,9 @@ export async function setupTools(
 
   const [reload, live] = [() => ctx.tool.reload(), () => !stopped];
   // A child's list_changed: by its root's bridge in any instance — never narrowed, never lost (#12111).
-  const reread = (b: Bridge) => refreshToolList(b, state, reload, say, live);
-  const relists = createRelist(slots, () => spare, rootOf, reread);
+  const reread = (b: Bridge, also?: TakeList) => refreshToolList(b, state, reload, say, live, also);
+  const take: TakeList = (l, at) => void applyList(state, l, at, reload).catch(() => {});
+  const relists = createRelist(slots, () => spare, rootOf, reread, take);
   const statusText = (): string =>
     statusLines(path, builds, login, state, slots.size, spare ? 1 : 0);
 

@@ -236,18 +236,19 @@ export async function refreshToolList(
   reload: () => Promise<void>,
   say: (text: string, level: "info" | "warning") => void,
   live: () => boolean, // the plugin is not stopped: after a stop — no replacement, no word
+  also?: (list: unknown[], askedAt: number) => void, // the bridge's own instance, if another (slot.ts)
 ): Promise<boolean> {
   try {
     const askedAt = Date.now();
     const list = await listTools(b);
-    if (!live() || applyList(state, list, askedAt) !== "changed") return true;
-    await reload();
+    also?.(list, askedAt);
+    if (!live() || (await applyList(state, list, askedAt, reload)) !== "changed") return true;
     say(words(OPENCODE).serverChanged(list.length), "info");
     return true;
   } catch (e) {
     if (!live()) return true;
     say(words(PLUGIN).relistFailed((e as Error).message), "warning");
-    return false; // refused: the caller keeps the change pending
+    return false; // refused, or the catalog not reloaded: the caller keeps the change pending
   }
 }
 
@@ -260,18 +261,30 @@ export interface Catalog {
 
 /**
  * The one choke point of the catalog (#12111): the first list and every relist land here. A list
- * asked earlier than the one the catalog holds never replaces it — in memory as on disk.
+ * asked earlier than the one the catalog holds never replaces it — in memory as on disk. A changed
+ * list is committed only once `reload` published it: a reload that fails puts the catalog back and
+ * throws, so a retry still sees the change.
  */
-export function applyList(
+export async function applyList(
   state: Catalog,
   list: unknown[],
   askedAt: number,
-): "older" | "same" | "changed" {
+  reload: () => Promise<void>,
+): Promise<"older" | "same" | "changed"> {
   if (state.askedAt > askedAt) return "older";
-  state.askedAt = askedAt;
-  state.source = words(OPENCODE).fromServer();
-  writeCache(list, askedAt);
-  if (JSON.stringify(list) === JSON.stringify(state.listed)) return "same";
+  const was = { listed: state.listed, askedAt: state.askedAt, source: state.source };
+  Object.assign(state, { askedAt, source: words(OPENCODE).fromServer() });
+  if (JSON.stringify(list) === JSON.stringify(state.listed)) {
+    writeCache(list, askedAt);
+    return "same";
+  }
   state.listed = list;
+  try {
+    await reload(); // the transform reads state.listed
+  } catch (e) {
+    Object.assign(state, was);
+    throw e;
+  }
+  writeCache(list, askedAt);
   return "changed";
 }
