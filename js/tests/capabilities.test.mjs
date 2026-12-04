@@ -12,7 +12,7 @@ import { test } from "node:test";
 
 import { method } from "../delivery/index.ts";
 import { holdFilePathOf } from "../shared/standings.ts";
-import { capsOpen, capsState } from "./fake-caps.mjs";
+import { capsOpen, capsState, capsVisible } from "./fake-caps.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { FILE, NODE, otherDir, PAT, setup, stand, textOf } from "./ownseat-kit.mjs";
 
@@ -124,14 +124,25 @@ test("a satellite's tool list does not overwrite the root's cached catalog", asy
   for (const s of ["iskron_realm", "iskron_me"]) assert.ok(names.includes(s), names.join(","));
 });
 
-// The fake keeps the server's rule of #12111: a set needs graph and case, every name known.
-test("the fake refuses a capability set without graph and case or with an unknown group", () => {
+// The fake keeps the server's rule of #12111 v6: a set needs graph, every name known; graph alone
+// is legal (graph only — no case, no channel); case carries the channel.
+test("the fake refuses only a capability set without graph or with an unknown group", () => {
   const open = (header) =>
     capsOpen(capsState(), { headers: { "x-capabilities": header } }, { id: 1 });
-  for (const bad of ["graph", "case", "graph,settings", "graph,case,nope"])
+  for (const bad of ["case", "settings", "case,settings", "graph,nope", "graph,case,nope"])
     assert.equal(open(bad).refuse?.status, 400, bad);
+  assert.deepEqual([...open("graph").groups], ["graph"]);
+  assert.deepEqual([...open("graph,settings").groups], ["graph", "settings"]);
   assert.deepEqual([...open("graph,case").groups], ["graph", "case"]);
   assert.deepEqual([...open("graph,case,settings").groups], ["graph", "case", "settings"]);
+  const st = capsState();
+  st.sessionCaps.set("g", new Set(["graph"]));
+  st.sessionCaps.set("gc", new Set(["graph", "case"]));
+  for (const name of ["iskron_case", "iskron_channel", "iskron_realm"])
+    assert.equal(capsVisible(st, "g", name), false, `graph alone: no ${name}`);
+  assert.equal(capsVisible(st, "g", "iskron_orient"), true, "graph alone: the graph tools");
+  for (const name of ["iskron_case", "iskron_channel"])
+    assert.equal(capsVisible(st, "gc", name), true, `case carries ${name}`);
 });
 
 // A cold satellite — its own grant dir, no channel address, no hold record or saved api — cannot
