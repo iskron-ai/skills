@@ -430,7 +430,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
             break;
           case "session.inbox.delivered":
           case "session.inbox.cancelled":
-            if (id && typeof ev.data?.inboxID === "string") ch?.taken(id, ev.data.inboxID);
+            if (id && typeof ev.data?.inboxID === "string") ch?.taken(id, ev.data.inboxID, ev.type);
             break;
           case "session.idle":
             if (id) ch?.taken(id);

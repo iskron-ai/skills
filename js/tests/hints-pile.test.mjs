@@ -27,16 +27,18 @@ function word(entry_id) {
 function channel(answer) {
   const prompts = [];
   const asked = [];
+  const shown = []; // the seals acked to the bridge
   const bridge = {
-    request: async (method) => {
+    request: async (method, params) => {
       asked.push(method);
+      if (method === "iskron/shown") shown.push(params?.seal);
       return answer(asked.length);
     },
   };
   const ctx = {
     session: {
       get: async () => ({ id: "A" }), // the host calls the session live (host.ts accepting)
-      prompt: async (p) => (prompts.push(p.text), { id: "in-1" }),
+      prompt: async (p) => (prompts.push(p.text), { id: `in-${prompts.length}` }),
     },
   };
   const leads = { ended: () => false, launcherOf: () => null, bridgeOf: () => bridge };
@@ -48,7 +50,7 @@ function channel(answer) {
     () => {},
     leads,
   );
-  return { ch, prompts, asked };
+  return { ch, prompts, asked, shown };
 }
 
 const pile = async (c, hints) => {
@@ -96,14 +98,13 @@ test("a slow hints answer to the earlier pile does not let the later pile overta
 });
 
 // Ревью №973, круг 5, п. 3 (#5048): кадр, вложенный steer'ом в идущий ход, блока не несёт и не
-// подтверждает его — долг открыт (мосту — следующий ответ тула); кадр, открывающий ход, несёт
-// блок и подтверждает его печать мосту сессии (локально, метод shown).
-test("a steer into an active OpenCode turn carries no hint block and no ack; a prompt opening a turn carries and acks it", async () => {
-  const sealed = hintsText([
-    { id: "weave:r1#5", kind: "weave", need: ["k"], text: TEXT, nodes: [] },
-  ]);
-  const c = channel(() => ({ ok: true }));
-  const direct = (id) => {
+// подтверждает его — долг открыт (мосту — следующий ответ тула); кадр, открывающий ход, несёт блок.
+// Круг 6, п. 2: принятие промпта в очередь — не показ: печать блока подтверждается мосту сессии
+// (локально, метод shown) только на session.inbox.delivered этого элемента; отменённый — ничего.
+const sealed = hintsText([{ id: "weave:r1#5", kind: "weave", need: ["k"], text: TEXT, nodes: [] }]);
+const seal = /⟨([^⟩]+)⟩/.exec(sealed)[1];
+function directTo(c) {
+  return (id) => {
     const f = {
       type: "message",
       id,
@@ -112,8 +113,13 @@ test("a steer into an active OpenCode turn carries no hint block and no ack; a p
     };
     c.ch.onEvent("A", { data: { kind: "frame", frame: f, raw: JSON.stringify(f), hints: sealed } });
   };
+}
+const DELIVERED = "session.inbox.delivered";
+
+test("a steer into an active OpenCode turn carries no hint block and acks none", async () => {
+  const c = channel(() => ({ ok: true }));
   c.ch.status("A", true); // the session's turn runs
-  direct("ШАГ-1");
+  directTo(c)("ШАГ-1");
   for (let i = 0; i < 40 && !c.prompts.length; i++) await pause(25);
   assert.equal(c.prompts.length, 1, "the word did not reach the session");
   assert.doesNotMatch(
@@ -121,12 +127,36 @@ test("a steer into an active OpenCode turn carries no hint block and no ack; a p
     new RegExp(TEXT),
     `a steer into a running turn:\n${c.prompts[0]}`,
   );
+  c.ch.taken("A", "in-1", DELIVERED);
   await pause(50);
-  assert.ok(!c.asked.includes("iskron/shown"), "a steer acked a block it did not show");
-  c.ch.status("A", false); // idle
-  direct("ШАГ-2");
-  for (let i = 0; i < 40 && c.prompts.length < 2; i++) await pause(25);
-  assert.equal(c.prompts[1].split(TEXT).length - 1, 1, c.prompts[1]);
-  for (let i = 0; i < 40 && !c.asked.includes("iskron/shown"); i++) await pause(25);
-  assert.ok(c.asked.includes("iskron/shown"), "the prompt that opened a turn did not ack");
+  assert.deepEqual(c.shown, [], "a steer acked a block it did not show");
+});
+
+test("a prompt opening a turn carries the block; admitted it acks nothing, delivered it acks its seal", async () => {
+  const c = channel(() => ({ ok: true }));
+  directTo(c)("ШАГ-2");
+  for (let i = 0; i < 40 && !c.prompts.length; i++) await pause(25);
+  assert.equal(c.prompts[0].split(TEXT).length - 1, 1, c.prompts[0]);
+  await pause(100);
+  assert.deepEqual(c.shown, [], "the prompt's admission to the queue acked the block");
+  c.ch.taken("A", "in-1", DELIVERED);
+  for (let i = 0; i < 40 && !c.shown.length; i++) await pause(25);
+  assert.deepEqual(c.shown, [seal], "the delivered prompt did not ack its block");
+});
+
+test("a cancelled prompt acks nothing: the hint stays open for the reply", async () => {
+  const c = channel(() => ({ ok: true }));
+  directTo(c)("ШАГ-3");
+  for (let i = 0; i < 40 && !c.prompts.length; i++) await pause(25);
+  c.ch.taken("A", "in-1", "session.inbox.cancelled");
+  await pause(100);
+  assert.deepEqual(c.shown, [], "a cancelled prompt acked its block");
+});
+
+test("a delivery seen before the prompt's answer still acks it once the answer names it", async () => {
+  const c = channel(() => ({ ok: true }));
+  c.ch.taken("A", "in-1", DELIVERED); // OpenCode's event overtook the prompt's answer
+  directTo(c)("ШАГ-4");
+  for (let i = 0; i < 40 && !c.shown.length; i++) await pause(25);
+  assert.deepEqual(c.shown, [seal]);
 });

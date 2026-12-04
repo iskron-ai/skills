@@ -39,13 +39,13 @@ import { CHANNEL_PROMPT, forgetTurns, persistTurns } from "./stopturn.ts";
 import { setupTacts } from "./tacts.ts";
 import { type Say } from "./tools.ts";
 import type { Laid } from "./turnend.ts";
-import { wakeText } from "./wakehints.ts";
+import { createWakeAcks, wakeText } from "./wakehints.ts";
 
 export interface Channel {
   /** The tools half's door: an event of session `session`'s bridge (null — nobody's yet); `child` — a child's own bridge. */
   onEvent(session: string | null, params: unknown, child?: boolean): void;
-  /** OpenCode took a prompt from the session's queue (`inbox` — its id) or the session went idle (no id). */
-  taken(session: string, inbox?: string): void;
+  /** OpenCode took a prompt of the session's queue (`inbox`; `how` — the event: delivered or cancelled), or the session went idle (no id). */
+  taken(session: string, inbox?: string, how?: string): void;
   /** The session's turn is busy or free — by session.status. */
   status(session: string, busy: boolean): void;
   /** The session was deleted: its waiting tact has nowhere to go (tacts.ts), its stop goes (halts.ts). */
@@ -130,18 +130,18 @@ export function setupChannel(
       say(W.childEnded(frame, id, text.slice(0, 120)), "info");
       return null;
     }
-    const wake = wakeText(text, tacts.occupied(id), leads.bridgeOf?.(id)); // hints: a new turn's
+    const wake = wakeText(text, tacts.occupied(id)); // hints: a new turn's, acked on delivery
     text = rideEnds(id, wake.text); // a child_ended not yet in a prompt rides this one (childendride.ts)
     try {
       // The metadata marks the prompt as the channel's: a stop refuses its turn (stopturn.ts).
       const metadata = { [CHANNEL_PROMPT]: true };
       const p = { sessionID: id, text: markFrame(text), delivery, metadata };
       const r: any = await ctx.session.prompt(p);
-      wake.shown();
       say(W.delivered(frame, id), "info");
       const inbox = r?.id ?? r?.data?.id;
       const got = { session: id, inbox: typeof inbox === "string" ? inbox : null };
       prompted(got.session, got.inbox, delivery, laidEnds(id, text));
+      wakes.laid(got.session, got.inbox, wake.seal);
       return got;
     } catch (e) {
       say(W.notDelivered(frame, id, (e as Error).message), "error");
@@ -152,6 +152,7 @@ export function setupChannel(
   // Case piles by the addressee bridge: gathered by the window, and while the previous pile
   // prompt waits in the session's queue — until it is taken.
   const piles = new Map<string, Pile>();
+  const wakes = createWakeAcks((s) => leads.bridgeOf?.(s));
   const takenEarly = new Set<string>();
   // The attention tact does not enter a busy turn — it waits for its end, last (tacts.ts, #6569).
   const tacts = setupTacts(
@@ -356,7 +357,8 @@ export function setupChannel(
       cutBelow(session);
       return true;
     },
-    taken(session, inbox) {
+    taken(session, inbox, how) {
+      if (inbox) wakes.taken(session, inbox, how === "session.inbox.cancelled");
       tacts.taken(session, inbox);
       let matched = false;
       for (const p of piles.values()) {
@@ -367,10 +369,8 @@ export function setupChannel(
         void flush(p); // what gathered behind the turn has waited — it leaves now
       }
       // The taking overtook the prompt's answer: the id is remembered, the pile checks it by the answer.
-      if (inbox && !matched) {
-        takenEarly.add(inbox);
-        for (const old of takenEarly) if (takenEarly.size > 100) takenEarly.delete(old);
-      }
+      if (inbox && !matched) takenEarly.add(inbox);
+      for (const old of takenEarly) if (takenEarly.size > 100) takenEarly.delete(old);
     },
     stop() {
       unshare();
