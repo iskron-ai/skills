@@ -28,11 +28,6 @@ export const GLOBAL_PREFIX = `__${PRODUCT}`;
 export const BRIDGE_SKILL = "establish-mcp";
 export const BRIDGE_FILE = `${PRODUCT}.mjs`;
 /**
- * Действие разрешения OpenCode у тулов группы settings (граф @nks/nks-dev, #12111, #12115): агент
- * режима subagent получает на него deny — тулы корня ему не видны.
- */
-export const SETTINGS_PERMISSION = `${PRODUCT}.settings`;
-/**
  * Профиль-патч dsh поставки внутри скилла моста плоской установки (`~/.agents/skills/<скилл>/…`):
  * им оркестратор поднимает dsh, когда описание запускателя не называет `patch` (#10777).
  * Поставка без своего профиля ставит `null` — тогда `patch` в описании обязателен.

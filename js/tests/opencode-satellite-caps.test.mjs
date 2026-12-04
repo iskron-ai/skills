@@ -1,16 +1,15 @@
 // A satellite session under graph,case in one OpenCode instance with its root (graph @nks/nks-dev,
-// #12111, #12113, #12115): what the root has and the satellite has not must not leak either way.
-// The narrowing of skills and settings tools is agent configuration (subagents.ts); the bridge side
-// keeps the rest. Built plugin + built bridge over the fake server; ISKRON_OPENCODE_PLUGIN aims it
-// at any copy.
+// #12111, #12113): what the root has and the satellite has not must not leak either way. The
+// satellite is narrowed by the server alone (its bridge's graph,case); skills are not narrowed, and
+// the shared catalog stays the root's. Built plugin + built bridge over the fake server;
+// ISKRON_OPENCODE_PLUGIN aims it at any copy.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
-import { SETTINGS_PERMISSION, SETTINGS_SKILLS } from "../delivery/index.ts";
-import { AGENTS, plugin, REAL_BRIDGE, SANDBOX, until } from "./opencode-kit.mjs";
+import { plugin, REAL_BRIDGE, SANDBOX, until } from "./opencode-kit.mjs";
 import { setup } from "./ownseat-kit.mjs";
 
 process.on("exit", () => rmSync(SANDBOX, { recursive: true, force: true }));
@@ -81,86 +80,6 @@ async function pair(t, { stand = true } = {}) {
   if (stand) await rec.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931" }, "child");
   return { fake, rec };
 }
-
-/** OpenCode's judgement of an agent's rules as observed on 2.4.3: the last matching rule wins. */
-function effect(agent, action, resource) {
-  const esc = (x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
-  const glob = (p, s) => new RegExp(`^${p.split("*").map(esc).join(".*")}$`).test(s);
-  let got = null;
-  for (const r of agent.permissions ?? [])
-    if (glob(r.action, action) && glob(r.resource, resource)) got = r.effect;
-  return got;
-}
-
-test("a subagent-mode agent is denied the delivery's settings skills and the settings tools, not the user's own skills; primary and all agents get only an allow on the settings action", async (t) => {
-  const { rec } = await pair(t, { stand: false });
-  const agents = rec.agents();
-  for (const id of ["general", "explore"]) {
-    const a = agents.get(id);
-    assert.equal(effect(a, "skill", "establish-mcp"), "deny", `${id}: establish-mcp`);
-    assert.equal(effect(a, "skill", "minding"), "deny", `${id}: minding`);
-    assert.equal(effect(a, "skill", "writing"), "allow", `${id}: writing`);
-    assert.equal(effect(a, "skill", "architect"), "allow", `${id}: architect`);
-    assert.equal(effect(a, "skill", "my-own-skill"), "allow", `${id}: the user's own skill`);
-    assert.equal(effect(a, SETTINGS_PERMISSION, "iskron_realm"), "deny", `${id}: settings`);
-    assert.equal(effect(a, "read", "x"), "allow", `${id}: its other rules stand`);
-  }
-  const before = (id) => AGENTS.find((a) => a.id === id).permissions;
-  const allow = { action: SETTINGS_PERMISSION, resource: "*", effect: "allow" };
-  for (const id of ["build", "plan", "ally"])
-    assert.deepEqual(agents.get(id).permissions, [...before(id), allow], `${id}: one rule added`);
-  for (const id of ["general", "explore"]) {
-    const added = agents.get(id).permissions.slice(before(id).length);
-    assert.deepEqual(before(id), agents.get(id).permissions.slice(0, before(id).length), id);
-    assert.deepEqual(
-      added,
-      [
-        ...SETTINGS_SKILLS.map((s) => ({ action: "skill", resource: s, effect: "deny" })),
-        { action: SETTINGS_PERMISSION, resource: "*", effect: "deny" },
-      ],
-      `${id}: the subagent rules as before`,
-    );
-  }
-  for (const s of SETTINGS)
-    assert.equal(rec.tools().get(s)?.options?.permission, SETTINGS_PERMISSION, `${s} names it`);
-  assert.equal(rec.tools().get("iskron_orient")?.options?.permission, undefined, "graph unnamed");
-});
-
-test("the user's own agent rules are never taken out, and ours are laid once across reloads", async (t) => {
-  const mine = { action: "skill", resource: "minding", effect: "deny" };
-  const rec = await plugin(
-    { ISKRON_BRIDGE_PATH: join(SANDBOX, "no-such-bridge.mjs") },
-    {
-      agentOpts: {
-        persist: true,
-        userRules: {
-          build: [{ action: "skill", resource: "minding", effect: "allow" }, mine],
-          general: [mine],
-        },
-      },
-    },
-  );
-  t.after(() => rec.stop());
-  await rec.ctx.agent.reload();
-  await rec.ctx.agent.reload();
-  const agents = rec.agents();
-  assert.equal(effect(agents.get("build"), "skill", "minding"), "deny", "the user's deny stands");
-  assert.ok(
-    agents.get("build").permissions.some((r) => JSON.stringify(r) === JSON.stringify(mine)),
-    "build keeps the user's rule",
-  );
-  assert.ok(
-    agents.get("general").permissions.filter((r) => JSON.stringify(r) === JSON.stringify(mine))
-      .length >= 1,
-    "general keeps the user's rule",
-  );
-  const count = (id, r) =>
-    agents.get(id).permissions.filter((x) => JSON.stringify(x) === JSON.stringify(r)).length;
-  const settingsDeny = { action: SETTINGS_PERMISSION, resource: "*", effect: "deny" };
-  const settingsAllow = { action: SETTINGS_PERMISSION, resource: "*", effect: "allow" };
-  assert.equal(count("general", settingsDeny), 1, "subagent rules laid once");
-  assert.equal(count("build", settingsAllow), 1, "the root's rule laid once");
-});
 
 test("a satellite's compaction reads the human's rules by the root's bridge: no settings call on its own", async (t) => {
   const { fake, rec } = await pair(t);

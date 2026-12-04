@@ -18,8 +18,6 @@ import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { CORPUS_MODULE, corpusModule, readGroups } from "./skill-groups.mjs";
-
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const skillsDir = join(root, "skills");
 const ALLOWED_KEYS = new Set(["name", "description", "slash"]);
@@ -266,15 +264,6 @@ const skillNames = readdirSync(skillsDir).filter((n) =>
 if (skillNames.length === 0) fail("skills/", "no skill directories found");
 const knownSkills = new Set(skillNames);
 for (const name of skillNames.sort()) { validateSkill(name); checkPromisedFiles(name); checkSkillNames(name, knownSkills); }
-
-// 1b. Tool groups (#12115, #12121): `skills/<name>/groups`, if present, is one line of known
-//     group names; the satellite corpus module is their derivation (js/build.mjs writes it).
-for (const name of skillNames) {
-  for (const fault of readGroups(skillsDir, name).faults) fail(`skills/${name}/groups`, fault);
-}
-const corpusPath = join(root, CORPUS_MODULE);
-if (!existsSync(corpusPath) || readFileSync(corpusPath, "utf8") !== corpusModule(skillsDir))
-  fail(CORPUS_MODULE, "not the derivation of skills/*/groups — run make build-js and commit it");
 
 // 2. Component-list guard: the skill set ships by plugin auto-discovery from
 //    skills/ — the tree is the single source of truth. A `skills` (or any

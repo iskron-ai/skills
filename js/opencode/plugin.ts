@@ -43,7 +43,6 @@ import { startWords, watchCover } from "./rootseat-start.ts";
 import { createRoots } from "./sessionroots.ts";
 import { setupSkillReads } from "./skillread.ts";
 import { createSpawnStarts } from "./spawned-for.ts";
-import { setupSubagentLimits } from "./subagents.ts";
 import { type Say, setupTools } from "./tools.ts";
 import { createTurnEnds } from "./turnend.ts";
 import { createTwins, sweepAll } from "./twins.ts";
@@ -320,13 +319,6 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
     if (!(await setupSkillReads(ctx))) say(W.noPermissionHooks(), "warning");
   } catch (e) {
     say(W.skillReadsDown((e as Error).message), "error");
-  }
-
-  // Subagent-mode agents carry the satellite's narrowing as their own permissions (#12115).
-  try {
-    if (!(await setupSubagentLimits(ctx))) say(W.noAgentTransform(), "warning");
-  } catch (e) {
-    say(W.subagentLimitsDown((e as Error).message), "error");
   }
 
   // Usage goes into the attrs of the session's own seat (usage.ts, #6401).

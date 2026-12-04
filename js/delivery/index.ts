@@ -3,7 +3,6 @@
 // прозы сервера (patterns/), имя продукта, протокол, версия, слова (words/).
 export { CONTEXT_DOOR, CONTEXT_GATE } from "./context-gate.ts";
 export { CONTRACT_SUPPORT, CONTRACT_WORDS } from "./contract.ts";
-export { SATELLITE_SKILLS, SETTINGS_SKILLS } from "./corpus.ts";
 export { DEFAULT_LANG, type Lang, langOfServer, LANGS } from "./lang.ts";
 export { BOARD_FORM, BOARD_HEADER } from "./patterns/board.ts";
 export { CASE_EXIT_CLOSED } from "./patterns/caseexit.ts";
@@ -38,7 +37,6 @@ export {
   RUNTIME_PREFIX,
   SATELLITE_CODE,
   SERVER_URLS,
-  SETTINGS_PERMISSION,
   SKILL_SET,
   SKILL_STAMP_MASK,
   SUB_ENTRY_PREFIX,

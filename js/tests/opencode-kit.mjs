@@ -110,65 +110,6 @@ function registry(initial = []) {
   };
 }
 
-/** The agents of OpenCode 2.4.3 by mode, their rules as observed (a scratch serve): an `all` one beside. */
-export const AGENTS = [
-  { id: "build", mode: "primary" },
-  { id: "plan", mode: "primary" },
-  { id: "general", mode: "subagent" },
-  { id: "explore", mode: "subagent" },
-  { id: "ally", mode: "all" },
-].map((a) => ({
-  ...a,
-  name: a.id,
-  permissions: [
-    { action: "*", resource: "*", effect: "allow" },
-    { action: "skill", resource: "*@sha256:*", effect: "ask" },
-  ],
-}));
-
-/**
- * Agents by id under replayed transforms, as the plugin API's AgentEditor. `userRules` — rules the
- * user's configuration gives an agent by id; `persist` — a replay starts from the last result, not
- * from the configuration: a transform that is not idempotent piles its rules up.
- */
-function agentRegistry({ userRules = {}, persist = false } = {}) {
-  const transforms = [];
-  let current = new Map();
-  const fresh = () =>
-    new Map(
-      AGENTS.map((a) => {
-        const c = structuredClone(a);
-        c.permissions.push(...structuredClone(userRules[a.id] ?? []));
-        return [a.id, c];
-      }),
-    );
-  const replay = () => {
-    const m = persist && current.size ? current : fresh();
-    const editor = {
-      list: () => [...m.values()],
-      get: (id) => m.get(id),
-      default() {},
-      update: (id, fn) => {
-        const a = m.get(id);
-        if (a) fn(a);
-      },
-      remove: (id) => m.delete(id),
-    };
-    for (const t of transforms) t(editor);
-    current = m;
-  };
-  replay(); // the agents stand before any plugin touches them
-  return {
-    transform: async (cb) => {
-      transforms.push(cb);
-      replay();
-      return { dispose: async () => {} };
-    },
-    reload: async () => replay(),
-    get: () => current,
-  };
-}
-
 function fakeCtx({
   sessions = [],
   skills = [],
@@ -179,7 +120,6 @@ function fakeCtx({
   faults = {}, // the session API's failures a probe asks for (keepalive)
   initialTools = [],
   initialMcp = {},
-  agentOpts = {}, // agentRegistry: { userRules, persist }
 } = {}) {
   const prompts = [];
   const synthetics = [];
@@ -190,7 +130,6 @@ function fakeCtx({
   const hooks = {};
   const tools = registry(initialTools);
   const commands = registry();
-  const agents = agentRegistry(agentOpts);
   const mcpTransforms = [];
   let mcpEntries = new Map(Object.entries(initialMcp));
   let [mcpConnected, mcpReloads] = [false, 0];
@@ -233,7 +172,6 @@ function fakeCtx({
       },
     },
     command: { transform: commands.transform, reload: commands.reload },
-    agent: { transform: agents.transform, reload: agents.reload },
     // As OpenCode: a transform registered during setup shapes the entries it connects; once
     // they are connected (connectMcp, after setup), a later transform takes hold only on reload.
     mcp: {
@@ -360,7 +298,6 @@ function fakeCtx({
     moves,
     archives,
     tools: () => tools.get(),
-    agents: () => agents.get(),
     commands: () => commands.get(),
     mcp: () => mcpEntries,
     /** The entries are connected: a later transform waits for a reload. */
