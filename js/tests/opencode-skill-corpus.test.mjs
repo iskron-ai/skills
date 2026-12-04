@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { CORPUS_MODULE, corpusModule, satelliteCorpus } from "../../scripts/skill-groups.mjs";
-import { SATELLITE_SKILLS } from "../delivery/index.ts";
+import { SATELLITE_SKILLS, SETTINGS_SKILLS } from "../delivery/index.ts";
 import { REPO } from "./built.mjs";
 
 const SKILLS = join(REPO, "skills");
@@ -32,6 +32,11 @@ test("the corpus module is the derivation of the groups files: architect in, min
   ])
     assert.ok(!SATELLITE_SKILLS.includes(s), `${s} needs settings`);
   assert.equal(SATELLITE_SKILLS.length, 18);
+  assert.deepEqual(
+    [...SETTINGS_SKILLS],
+    ["chief-of-staff", "establish-mcp", "help", "iskronify", "minding", "onboarding", "vahta"],
+    "the subagents' denied skills — the groups files beyond graph,case",
+  );
 });
 
 test("removing a skill's groups file moves it into the corpus", (t) => {

@@ -66,7 +66,7 @@ function effect(agent, action, resource) {
   return got;
 }
 
-test("a subagent-mode agent is denied the skills outside the corpus and the settings tools; primary and all agents are untouched", async (t) => {
+test("a subagent-mode agent is denied the delivery's settings skills and the settings tools, not the user's own skills; primary and all agents are untouched", async (t) => {
   const { rec } = await pair(t, { stand: false });
   const agents = rec.agents();
   for (const id of ["general", "explore"]) {
@@ -75,6 +75,7 @@ test("a subagent-mode agent is denied the skills outside the corpus and the sett
     assert.equal(effect(a, "skill", "minding"), "deny", `${id}: minding`);
     assert.equal(effect(a, "skill", "writing"), "allow", `${id}: writing`);
     assert.equal(effect(a, "skill", "architect"), "allow", `${id}: architect`);
+    assert.equal(effect(a, "skill", "my-own-skill"), "allow", `${id}: the user's own skill`);
     assert.equal(effect(a, SETTINGS_PERMISSION, "iskron_realm"), "deny", `${id}: settings`);
     assert.equal(effect(a, "read", "x"), "allow", `${id}: its other rules stand`);
   }

@@ -1,12 +1,13 @@
 // The satellite's narrowing as agent configuration (graph @nks/nks-dev, #12115; architect #2270):
-// every agent of mode `subagent` gets, at load, permissions that deny the skill tool outside the
-// satellite corpus and the settings-group tools; `primary` and `all` agents stay as they are.
+// every agent of mode `subagent` gets, at load, permissions that deny the delivery's skills whose
+// groups file names a group beyond graph,case, and the settings-group tools; the user's own skills
+// stay as the agent had them; `primary` and `all` agents stay as they are.
 // Observed on OpenCode 2.4.3 (scratch serve, scripted provider): the skill tool asks
 // `skill` with the skill id as its resource; an agent's later rule wins over its earlier `*`; a
 // plugin tool is checked only when it names an action in `options.permission`, and an agent
 // denied that action does not get the tool at all. A wider `allow` in the project's or user's
 // configuration still overrides an agent's deny.
-import { SATELLITE_SKILLS, SETTINGS_PERMISSION, tool } from "../delivery/index.ts";
+import { SETTINGS_PERMISSION, SETTINGS_SKILLS, tool } from "../delivery/index.ts";
 import { SETTINGS_TOOLS } from "../shared/toolgroups.ts";
 import type { Context } from "./plugin.ts";
 
@@ -18,8 +19,7 @@ interface Rule {
 
 /** A subagent-mode agent's rules, laid after its own: the later rule wins. */
 export const SUBAGENT_RULES: readonly Rule[] = [
-  { action: "skill", resource: "*", effect: "deny" },
-  ...SATELLITE_SKILLS.map((id): Rule => ({ action: "skill", resource: id, effect: "allow" })),
+  ...SETTINGS_SKILLS.map((id): Rule => ({ action: "skill", resource: id, effect: "deny" })),
   { action: SETTINGS_PERMISSION, resource: "*", effect: "deny" },
 ];
 

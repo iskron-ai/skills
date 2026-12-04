@@ -2,9 +2,10 @@
 // Live check of the subagent narrowing (graph @nks/nks-dev, #12115): the installed OpenCode serve
 // with the dev plugin in its own HOME/XDG, a scripted loopback provider and the fake NKS in process.
 // The root (primary `build`) loads establish-mcp and calls iskron_realm, then spawns a `general`
-// subagent; the child loads establish-mcp and writing and calls iskron_realm and iskron_orient.
-// PASS: the child's establish-mcp is refused by permission, writing loads, iskron_realm is not
-// available to it, iskron_orient completes; the root's own calls complete. --allow-all lays the
+// subagent; the child loads establish-mcp, writing and the user's own skill and calls iskron_realm
+// and iskron_orient. PASS: the child's establish-mcp is refused by permission, writing and the
+// user's skill load, iskron_realm is not available to it, iskron_orient completes; the root's own
+// calls complete. --allow-all lays the
 // project rule {*,*,allow}, which overrides the agents' denies (the observed limit).
 import { execFile, spawn } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -39,13 +40,16 @@ const ROOT = [
 const CHILD = [
   { name: "skill", args: { id: "establish-mcp" } },
   { name: "skill", args: { id: "writing" } },
+  { name: "skill", args: { id: "my-own" } },
   { name: "iskron_realm", args: { action: "list" } },
   { name: "iskron_orient", args: { realm: "@nks/nks-dev" } },
 ];
+/** call id → the step it carried, and by whom: the verdicts find calls by what was issued. */
+const issued = {};
 try {
   for (const d of [cwd, auth, join(config, "plugins"), join(home, "tmp")]) mkdirSync(d, { recursive: true });
   await exec("git", ["init", "-q", cwd]);
-  for (const id of ["establish-mcp", "writing"]) {
+  for (const id of ["establish-mcp", "writing", "my-own"]) {
     mkdirSync(join(config, "skills", id), { recursive: true });
     writeFileSync(join(config, "skills", id, "SKILL.md"), `---\nname: ${id}\ndescription: "probe ${id}"\n---\n# ${id}\n`);
   }
@@ -57,6 +61,7 @@ try {
     const body = JSON.parse(data), k = ++n, text = JSON.stringify(body.messages ?? []);
     const steps = text.includes("CHILD-PROBE") && !text.includes("ROOT-PROBE") ? CHILD : ROOT;
     const tool = steps[(body.messages ?? []).filter((m) => m.role === "tool").length] ?? null;
+    if (tool) issued[`call_${k}`] = { child: steps === CHILD, ...tool };
     appendFileSync(join(out, "wire.jsonl"), JSON.stringify({ k, tool, tools: (body.tools ?? []).map((t) => t.function?.name ?? t.name) }) + "\n");
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     res.end(sse(tool ? { tool } : {}).replaceAll("call_realign_1", `call_${k}`));
@@ -78,7 +83,7 @@ try {
   const session = await api("POST", "/api/session", { title: "subagent probe", location: { directory: cwd }, model: { providerID: "scripted", id: "probe" } });
   save("carrier.json", { version, allowAll, plugin: process.env.ISKRON_OPENCODE_PLUGIN || BUILT_PLUGIN, session: session.id });
   await api("POST", `/api/session/${session.id}/prompt`, { text: "ROOT-PROBE", resume: true });
-  for (let i = 0; i < 120 && n < 8; i++) await sleep(250);
+  for (let i = 0; i < 120 && n < 9; i++) await sleep(250);
   await sleep(2000);
   const sessions = await api("GET", "/api/session");
   const parts = {};
@@ -88,16 +93,20 @@ try {
     for (const m of h) for (const p of m.content ?? []) if (p.state) parts[p.id] = { tool: p.name ?? p.tool, status: p.state.status, error: p.state.error ?? null };
   }
   save("parts.json", parts);
+  save("issued.json", issued);
   prepared = true;
-  const ok = (id) => parts[id]?.status === "completed";
+  const part = (child, name, arg) =>
+    parts[Object.keys(issued).find((id) => issued[id].child === child && issued[id].name === name && (!arg || Object.values(issued[id].args).includes(arg)))];
+  const ok = (child, name, arg) => part(child, name, arg)?.status === "completed";
   console.log(`OpenCode ${version}${allowAll ? " (project allow-all)" : ""}`);
-  verdict(ok("call_1") && ok("call_2") && ok("call_3"), "root: establish-mcp, iskron_realm and the subagent complete");
-  const denied = parts.call_5?.error?.type === "permission.rejected";
-  const unavailable = /No tool named "iskron_realm"/.test(parts.call_7?.error?.message ?? "");
+  verdict(ok(false, "skill", "establish-mcp") && ok(false, "iskron_realm") && ok(false, "subagent"), "root: establish-mcp, iskron_realm and the subagent complete");
+  const denied = part(true, "skill", "establish-mcp")?.error?.type === "permission.rejected";
+  const unavailable = /No tool named "iskron_realm"/.test(part(true, "iskron_realm")?.error?.message ?? "");
   verdict(allowAll ? !denied : denied, `child: establish-mcp ${allowAll ? "loads (allow-all wins)" : "refused by permission"}`);
-  verdict(ok("call_6"), "child: writing loads");
-  verdict(allowAll ? ok("call_7") : unavailable, `child: iskron_realm ${allowAll ? "completes (allow-all wins)" : "not available"}`);
-  verdict(ok("call_8"), "child: iskron_orient completes");
+  verdict(ok(true, "skill", "writing"), "child: writing loads");
+  verdict(ok(true, "skill", "my-own"), "child: the user's own skill loads");
+  verdict(allowAll ? ok(true, "iskron_realm") : unavailable, `child: iskron_realm ${allowAll ? "completes (allow-all wins)" : "not available"}`);
+  verdict(ok(true, "iskron_orient"), "child: iskron_orient completes");
 } catch (e) { console.error(e.stack); writeFileSync(join(out, "failure.txt"), e.stack + "\n"); process.exitCode = prepared ? 1 : 2; }
 finally {
   if (serve && serve.exitCode === null) { serve.kill("SIGTERM"); await sleep(1500); if (serve.exitCode === null) serve.kill("SIGKILL"); }

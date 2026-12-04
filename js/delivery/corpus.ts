@@ -20,3 +20,13 @@ export const SATELLITE_SKILLS: readonly string[] = [
   "weaving",
   "writing",
 ];
+// The delivery's skills whose groups file names a group beyond graph,case.
+export const SETTINGS_SKILLS: readonly string[] = [
+  "chief-of-staff",
+  "establish-mcp",
+  "help",
+  "iskronify",
+  "minding",
+  "onboarding",
+  "vahta",
+];
