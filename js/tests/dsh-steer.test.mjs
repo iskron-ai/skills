@@ -97,9 +97,9 @@ async function session(t, source) {
     const payload = { agent, messages, turn: 3, step, signal: new AbortController().signal };
     return h ? h(payload, next) : next();
   };
-  const frame = (id) => {
+  const frame = (id, hints) => {
     const f = directWord(id);
-    box.send({ kind: "frame", frame: f, raw: JSON.stringify(f) });
+    box.send({ kind: "frame", frame: f, raw: JSON.stringify(f), ...(hints && { hints }) });
   };
   return { box, handlers, logs, root, attach, preStep, frame };
 }
@@ -255,3 +255,42 @@ for (const settles of ["rejects", "enters"])
     const marks = existsSync(seen) ? readFileSync(seen, "utf8") : "";
     assert.doesNotMatch(marks, /direct-held/, "not marked seen: the platform keeps it");
   });
+
+// The missed-hints block the bridge sends with a wake (graph #6751; review of №973, round 2):
+// it closes only a word that wakes the agent — a new turn at idle; a word steered into the
+// running turn or held for its first step carries none.
+const HINTS = "Пропущенные подсказки — ход по ним ещё не сделан:\n— ПРОТКИ запись #5";
+
+test("hints: a word steered into the running turn carries no hint block", async (t) => {
+  const s = await session(t, "startup");
+  await s.attach();
+  await s.preStep(s.root.agent, [TASK]);
+  s.frame("direct-steer-hints", HINTS);
+  assert(await until(() => s.root.got.length === 1));
+  assert.equal(s.root.got[0].target, "next-step");
+  assert.doesNotMatch(s.root.got[0].m.content[0].text, /ПРОТКИ/);
+});
+
+test("hints: a word held for the running turn's first step carries no hint block", async (t) => {
+  const s = await session(t, "startup");
+  await s.attach();
+  s.frame("direct-first-hints", HINTS);
+  await new Promise((r) => setTimeout(r, 100));
+  const d = await s.preStep(s.root.agent, [TASK]);
+  const said = texts(d.messages);
+  assert.equal(said.length, 2, said.join("\n---\n"));
+  assert.match(said[1], /прямое слово соседа/);
+  assert.doesNotMatch(said[1], /ПРОТКИ/);
+});
+
+test("hints: a word that opens a new turn at idle closes with the hint block", async (t) => {
+  const s = await session(t, "startup");
+  await s.attach();
+  await s.preStep(s.root.agent, [TASK]);
+  s.root.agent.status = "idle";
+  s.handlers.get("agent/status")?.({ agent: s.root.agent, status: "idle" });
+  s.frame("direct-idle-hints", HINTS);
+  assert(await until(() => s.root.got.length === 1));
+  assert.equal(s.root.got[0].target, "next-turn");
+  assert.match(s.root.got[0].m.content[0].text, /прямое слово соседа[\s\S]*ПРОТКИ запись #5/);
+});

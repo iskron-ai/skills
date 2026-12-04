@@ -18,7 +18,7 @@ import { TURN_RITE } from "../shared/turnend.ts";
 import { roleWord } from "./compaction.ts";
 import { type DshCtx, listenerOf, loudOf } from "./console.ts";
 import { isHeadless } from "./headless.ts";
-import { type DshAgent, type Hearing, startHearing, turnMessage } from "./hearing.ts";
+import { type DshAgent, type Hearing, startHearing, turnMessage, withHintsIn } from "./hearing.ts";
 import { createHold } from "./hold.ts";
 import { afterPublish } from "./publish.ts";
 import { riteLines } from "./rites.ts";
@@ -53,13 +53,23 @@ export function apply(ctx: DshCtx): void {
     watched: () => !headless,
   });
   // A word of the hearing: into the root's first step, the turn running, a held idle, a new turn.
-  const route = (m: unknown): unknown =>
-    agent ? (hold.through(m) ?? toTurn(raw, agent.followup, m)) : notDelivered("no live agent");
+  // The missed hints close only a word that wakes the agent — a held idle or a new turn; a word
+  // steered into the running turn or its first step carries none (hearing.ts withHintsIn).
+  const route = (m: unknown, hints?: string): unknown => {
+    if (!agent) return notDelivered("no live agent");
+    const { followup } = agent;
+    return (
+      hold.through(withHintsIn(m, hints)) ?? toTurn(raw, (x) => followup(withHintsIn(x, hints)), m)
+    );
+  };
   const first = createFirstStep(route);
   /** The root's agent as the hearing sees it: each frame it lays is known to the turn's end. */
   const heard = (): DshAgent | null =>
     agent && {
-      followup: (m: any) => (turns.laid(m), first.take(m, raw?.status === "running") ?? route(m)),
+      followup: (m: any, hints?: string) => (
+        turns.laid(m),
+        first.take(m, raw?.status === "running") ?? route(m, hints)
+      ),
     };
 
   const on = listenerOf(ctx, notDelivered);
