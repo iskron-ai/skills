@@ -310,6 +310,29 @@ test("a human's input carrying a keepID of the channel word in a stopped session
   }
 });
 
+// An explicit stand of a live session keeps the channel messages admitted before it: a later
+// stop still refuses their turns. Only lifting a stop ends that stop's record.
+test("a channel word admitted before an explicit stand of a live session is refused after a later stop", async () => {
+  const { rec, stop, send, resume } = await setup("stop-after-stand");
+  try {
+    const frame = { type: "message", id: "q-8", origin: "peer", body: "wake q-8" };
+    send("backlog", { frames: [frame], marks: ["q-8"], text: "Побудка: кадров 1\n\nwake q-8" });
+    await until(() => rec.prompts.some((p) => p.text.includes("wake q-8")), "the queued word");
+    const queued = rec.prompts.find((p) => p.text.includes("wake q-8"));
+    const text = `${FRAME_MARK} ${queued.text}`;
+    await rec.promptRaw("root", text, { metadata: queued.metadata, messageID: "queued-8" });
+    await resume("stood-again"); // an explicit held in a live session
+    await stop();
+    await assert.rejects(
+      rec.context("root", "context", rec.messages("root")),
+      /root/,
+      "the channel word admitted before the stand passes after the stop",
+    );
+  } finally {
+    await rec.stop();
+  }
+});
+
 // The channel messages are kept per session: another session's traffic does not push a stopped
 // session's queued channel message out of memory.
 test("a stopped session's queued channel word stays refused after 2000 channel words of another session", async () => {

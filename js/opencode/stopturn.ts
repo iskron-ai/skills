@@ -6,9 +6,10 @@
 // message admitted with it, and the context hook refuses a stopped session's request whose latest
 // user message is one of those. The text's frame mark is not the sign: a human may type it. The
 // ids lie per session in a registry on globalThis, shared by the process's instances like the
-// stops (halts.ts): bounded per session, gone with the session's end or its explicit stand. A
-// stopped session's ids also lie on disk beside its stop record, with the same lifetime: a
-// plugin restarted while the stop stands still knows them.
+// stops (halts.ts): bounded per session, gone with the session's end or the explicit stand that
+// lifts its stop — a live session's stand keeps them, so a later stop covers them. A stopped
+// session's ids also lie on disk beside its stop record, with the same lifetime: a plugin
+// restarted while the stop stands still knows them.
 /* eslint-disable @typescript-eslint/no-explicit-any -- the process registry lives on globalThis */
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
@@ -107,7 +108,7 @@ export function channelTurn(session: string, messages: readonly Message[] | unde
   return !!last && !!mine && idsOf(last).some((id) => mine.has(id));
 }
 
-/** The session ended, or its stop lifted by an explicit stand: its remembered messages go. */
+/** The session ended, or an explicit stand lifted its stop: its remembered messages go. */
 export function forgetTurns(session: string): void {
   laid().delete(session);
   try {

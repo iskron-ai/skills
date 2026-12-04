@@ -471,8 +471,8 @@ export function setupChannel(
         case "held":
           if (params?.data?.automatic === false) {
             // only an attributed explicit transition lifts the stop
+            if (session && halts.halted(session)) forgetTurns(session); // a lifted stop's record goes; a live stand keeps them (stopturn.ts)
             halts.held(session);
-            if (session) forgetTurns(session); // its channel messages need no refusal any more (stopturn.ts)
             for (const s of session ? [session, ...descendantsOf(session, parents)] : [])
               if (!halts.halted(s)) cuts.forget(s, true);
           }
