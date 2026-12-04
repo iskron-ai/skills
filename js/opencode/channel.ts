@@ -35,7 +35,7 @@ import {
   toRiders,
 } from "./piles.ts";
 import type { Context } from "./plugin.ts";
-import { CHANNEL_PROMPT, forgetTurns } from "./stopturn.ts";
+import { CHANNEL_PROMPT, forgetTurns, persistTurns } from "./stopturn.ts";
 import { setupTacts } from "./tacts.ts";
 import { type Say } from "./tools.ts";
 import type { Laid } from "./turnend.ts";
@@ -308,6 +308,11 @@ export function setupChannel(
     const alone = ev.reason === "revoked:silent";
     const full = typeof ev.order === "string";
     halts.stop(session, child ? null : text, alone, full);
+    // Its channel messages beside the stop: a restarted plugin still refuses their turns (stopturn.ts).
+    for (const s of [session, ...covered(descendantsOf(session, parents))]) {
+      const unkept = persistTurns(s);
+      if (unkept) say(W.haltUnwritten(s, unkept), "warning");
+    }
     cut(session);
     cutBelow(session);
     onStop(session);

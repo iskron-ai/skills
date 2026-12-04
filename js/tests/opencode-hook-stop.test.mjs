@@ -40,21 +40,26 @@ async function setup(name) {
   const events = join(dir, "events"),
     log = join(dir, "log");
   writeFileSync(events, "");
-  const rec = await plugin(
-    {
-      ISKRON_BRIDGE_PATH: new URL("./fake-bridge.mjs", import.meta.url).pathname,
-      FB_LOG: log,
-      FB_EVENTS: events,
-    },
-    {
-      skills,
-      sessions: [
-        { id: "root", location: { directory: dir } },
-        { id: "child", parentID: "root" },
-        { id: "other" },
-      ],
-    },
-  );
+  const env = {
+    ISKRON_BRIDGE_PATH: new URL("./fake-bridge.mjs", import.meta.url).pathname,
+    FB_LOG: log,
+    FB_EVENTS: events,
+  };
+  const opts = {
+    skills,
+    sessions: [
+      { id: "root", location: { directory: dir } },
+      { id: "child", parentID: "root" },
+      { id: "other" },
+    ],
+  };
+  const rec = await plugin(env, opts);
+  /** The plugin stops and a new process's plugin comes up: only the disk is left. */
+  const restart = async () => {
+    await rec.cleanup();
+    for (const k of ["Halts", "ChannelTurnsBySession"]) globalThis[`__iskron${k}`]?.clear();
+    return plugin(env, { ...opts, keepMarker: true });
+  };
   await until(() => rec.tools().size === 3, "tools");
   await rec.call("iskron_channel", { action: "connect" }, "root");
   const pid = Number(readFileSync(log, "utf8").trim().split(/\s+/)[1]);
@@ -80,7 +85,7 @@ async function setup(name) {
     send("stopped", { code: 4001, text: "OWNER_STOP" });
     await until(() => rec.interrupts.some((x) => x.sessionID === "root"), "stop interrupt");
   };
-  return { rec, command, stop, resume, send };
+  return { rec, command, stop, resume, send, restart };
 }
 
 test("stopped4001→explicit held without context cancels own and descendant words, not another session", async () => {
@@ -203,6 +208,36 @@ test("stop→held invalidates a late async put and ride even after a new prepara
     await rec.stop();
   }
 });
+
+// The stop outlives a plugin restart, so does the mark of its channel words: in the next process
+// the first request of the stopped session's channel word is refused all the same.
+for (const when of ["before", "after"])
+  test(`a stopped session's channel word admitted ${when} the stop stays refused after a plugin restart`, async () => {
+    const { rec, stop, send, restart } = await setup(`stop-queued-restart-${when}`);
+    let next = null;
+    try {
+      const frame = { type: "message", id: `q-6${when}`, origin: "peer", body: `wake q-6${when}` };
+      send("backlog", { frames: [frame], marks: [frame.id], text: `Побудка\n\n${frame.body}` });
+      await until(() => rec.prompts.some((p) => p.text.includes(frame.body)), "the queued word");
+      const queued = rec.prompts.find((p) => p.text.includes(frame.body));
+      const text = `${FRAME_MARK} ${queued.text}`;
+      const admit = () =>
+        rec.promptRaw("root", text, { metadata: queued.metadata, messageID: `queued-6${when}` });
+      if (when === "before") await admit();
+      await stop();
+      if (when === "after") await admit();
+      const messages = rec.messages("root");
+      next = await restart();
+      await assert.rejects(
+        next.context("root", "context", messages),
+        /root/,
+        "the restarted plugin passes the channel word",
+      );
+    } finally {
+      await next?.stop();
+      rec.restore();
+    }
+  });
 
 // The queued channel word may trigger autocompaction: its summarization request goes before the
 // turn's own; the compaction hook refuses it as the context hook refuses the turn.

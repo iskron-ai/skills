@@ -219,7 +219,9 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   try {
     await ctx.session.hook("prompt", async (p) => {
       const sid = String(p.sessionID);
-      admitted(sid, String(p.messageID), p.metadata); // a channel prompt, by its metadata (stopturn.ts)
+      // A channel prompt, by its metadata (stopturn.ts); a stopped session's also on disk.
+      const unkept = admitted(sid, String(p.messageID), p.metadata, stops.halted(sid));
+      if (unkept) say(W.haltUnwritten(sid, unkept), "warning");
       const prepared = hookContext.prepare(sid, String(p.messageID));
       prepared.put(commands.word(sid, p.metadata));
       turns.prompt(sid, p.prompt.text);
