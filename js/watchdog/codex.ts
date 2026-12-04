@@ -16,6 +16,7 @@ import { addressedToMine } from "../shared/addressed.ts";
 import { type Door, openDoor } from "../shared/appserver.ts";
 import { type Frame } from "../shared/channel.ts";
 import { caseKey, frameToText } from "../shared/frame-text.ts";
+import { withHintBlock } from "../shared/hints.ts";
 import { openCardsText } from "../shared/open-cards.ts";
 import { deliveryKeys, eventIn, noteSeen, seenIds } from "../shared/seen.ts";
 import { seenFilePathOf } from "../shared/standings.ts";
@@ -182,7 +183,8 @@ export function runWatchdogCodex(argv: string[]): void {
     const got = rides ? holdOut(pend.splice(0).map((p) => ({ ...p, stale: false }))) : [];
     const riding = got.map((g) => g.frame);
     const b = staleOf({ ...(ev ?? { kind: "stale" }), frames: rest }, (k) => seen.has(k), riding);
-    if (b.text) return void deliver(b.text, [...b.keys, ...got.flatMap((g) => g.ids)]);
+    if (b.text)
+      return void deliver(withHintBlock(b.text, hints), [...b.keys, ...got.flatMap((g) => g.ids)]);
     for (const k of b.keys) noteSeen(seenPath, k, seen);
     if (got.length) pend.unshift(...got.map(({ frame, ids }) => ({ frame, ids }))); // keep waiting
   }
@@ -194,6 +196,7 @@ export function runWatchdogCodex(argv: string[]): void {
   // Case records not addressed to the seat (#6574) pile up and start no turn: they ride
   // as a per-case count head with the next frame; their text does not go into the thread.
   let pend: { frame: NonNullable<ChannelEvent["frame"]>; ids: string[] }[] = [];
+  let hints: string | undefined; // the missed-hints block of the latest wake (shared/hints.ts)
   /**
    * The pending count as a head before the carriers' text, built at put time by the watchdog's
    * memory; copies of an event on a turn awaiting the thread wait with it (holdOut, client.ts
@@ -211,11 +214,14 @@ export function runWatchdogCodex(argv: string[]): void {
     const lines = heldText([got.map((g) => g.frame)], (k) => seen.has(k), shown).filter(Boolean);
     // Nothing to put, what waited is already in a turn: marks are written, no empty turn.
     if (!lines.length) return void keys.forEach((k) => noteSeen(seenPath, k, seen));
-    void deliver(lines.join("\n"), keys);
+    void deliver(withHintBlock(lines.join("\n"), hints), keys);
   };
   const later = new DeferHold((held) => withPend(held));
   attach(target.path, {
     onEvent: (ev) => {
+      // The latest wake's block: what a turn put now closes with (a deferred one too).
+      if ((ev.kind === "frame" && ev.frame?.type === "message") || ev.kind === "stale")
+        hints = ev.hints;
       switch (ev.kind) {
         case "frame": {
           const fromRing = replay > 0;

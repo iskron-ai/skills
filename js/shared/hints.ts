@@ -1,14 +1,16 @@
 // Missed hints in a seat's wake (graph @nks/nks-dev, nodes #6751, #7131): the server marks a
 // hint of an expected move in a tool reply's `_meta`, the bridge keeps the session's open ones
-// and stamps them on the frames it hands its seat's clients (bridge/hints.ts); every wake text —
-// a lone frame (frameToText) or a batch (underCounts) — closes with one block of them.
-// Keys of `need` and `done` are opaque: compared as strings, never parsed.
+// and, at the moment it hands a wake to its seat's client, renders them as one block on the event
+// (bridge/hints.ts, ChannelEvent.hints). The client closes the text it wakes the agent with by
+// that block (withHintBlock) — only a wake: a text going into a turn someone else started does
+// not carry it. Keys of `need` and `done` are opaque: compared as strings, never parsed.
 import { HINTS, HINTS_KEY } from "../delivery/index.ts";
 import type { Frame } from "./channel.ts";
 import { words } from "./lang.ts";
 
 export interface Hint {
   id: string;
+  /** Opaque: weave, search, address, enact, decompose, thread and kinds to come pass alike. */
   kind: string;
   /** Alternatives: any of them in a later `done` of the session clears the hint. */
   need: string[];
@@ -23,10 +25,7 @@ const NODES_MAX = 12;
 const str = (v: unknown): string =>
   typeof v === "string" ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : "";
 
-/**
- * One hint of the known shape. `kind` is opaque — weave, search, address, enact, decompose,
- * thread and kinds to come all pass alike; a hint no `done` could clear (no `need`) is not kept.
- */
+/** One hint of the known shape; a hint no `done` could clear (no `need`) is not kept. */
 function hintOf(v: unknown): Hint | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const h = v as Record<string, unknown>;
@@ -61,23 +60,35 @@ export const doneOf = (v: unknown): string[] =>
 
 const node = (n: string): string => (/^\d+$/.test(n) ? `#${n}` : n);
 
-/**
- * The hint block of an output: the hints of its latest message frame — the bridge stamps the
- * session's open set at each frame's arrival, so the latest is the current one; "" — none.
- */
-export function hintsText(frames: readonly (Frame | null | undefined)[]): string {
-  const last = [...frames].reverse().find((f) => f?.type === "message");
-  const hints = last ? hintsOf(last[HINTS_KEY]) : [];
-  if (!hints.length) return "";
+/** The block of the hints, once per id, in the session's language; "" — none. */
+export function hintsText(hints: readonly Hint[]): string {
+  const by = new Map(hints.map((h) => [h.id, h]));
+  if (!by.size) return "";
   const W = words(HINTS);
   const lines = [W.head()];
-  for (const h of hints) {
+  for (const h of by.values()) {
     lines.push(`— ${h.text}`);
     if (h.nodes.length) lines.push(W.nodes(h.nodes.map(node).join(", ")));
   }
   return lines.join("\n");
 }
 
-/** A hint block stands in `text` already: one per output. */
-export const hasHints = (text: string): boolean =>
-  `\n${text}\n`.includes(`\n${words(HINTS).head()}\n`);
+/** The wake's text closed by the block the bridge sent with it, once; none — as is. */
+export const withHintBlock = (text: string, block: string | undefined): string =>
+  block && text && !text.includes(block) ? `${text}\n${block}` : text;
+
+/**
+ * A frame a client holds for a later wake (a pile) keeps the block of the event it came by —
+ * on the frame itself: its receipt and marks are kept by its identity (graph-receipt.ts).
+ */
+export function hinted(frame: Frame, ev: { hints?: string }): Frame {
+  frame[HINTS_KEY] = ev.hints ?? "";
+  return frame;
+}
+
+/** The block a held pile wakes with: its latest frame's that came by an event; none — none. */
+export const heldHints = (frames: readonly Frame[]): string | undefined =>
+  [...frames]
+    .reverse()
+    .map((f) => f[HINTS_KEY])
+    .find((h): h is string => typeof h === "string");

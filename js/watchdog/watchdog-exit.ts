@@ -87,6 +87,7 @@ export function runWatchdogExit(argv: string[]): void {
           ): never => {
             for (const s of [...heldText(groups, has, shown), ...(raw === null ? [] : [raw])])
               wake(s);
+            if (ev.hints) wake(ev.hints); // open at the send: the wake closes with them
             const keys = [
               ...riderIds.splice(0),
               ...ids,

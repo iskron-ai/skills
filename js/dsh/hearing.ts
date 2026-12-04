@@ -9,6 +9,7 @@ import { type ChannelEvent } from "../bridge/hold.ts";
 import { CLIENTS, DSH } from "../delivery/index.ts";
 import { addressedToMine } from "../shared/addressed.ts";
 import { frameToText, markFrame } from "../shared/frame-text.ts";
+import { withHintBlock } from "../shared/hints.ts";
 import { words } from "../shared/lang.ts";
 import { deliveryKeys, noteSeen, seenIds } from "../shared/seen.ts";
 import { seenFilePathOf } from "../shared/standings.ts";
@@ -111,12 +112,13 @@ export function startHearing(
             const keys = deliveryKeys(f);
             if (keys.some(known)) return; // a repeat of a delivered frame (#5831)
             if (!addressedToMine(f)) return; // a case record of another seat stays a count (#6574)
-            return send(frameToText(f, ev.raw ?? ""), keys);
+            // A wake closes with the missed hints it came with (shared/hints.ts).
+            return send(withHintBlock(frameToText(f, ev.raw ?? ""), ev.hints), keys);
           }
           case "stale":
           case "backlog": {
             const b = staleOf(ev, known);
-            if (b.text) return send(b.text, b.keys);
+            if (b.text) return send(withHintBlock(b.text, ev.hints), b.keys);
             return void b.keys.forEach((k) => noteSeen(seenPath, k, seen)); // nothing to wake
           }
           case "dead":

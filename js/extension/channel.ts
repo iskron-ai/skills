@@ -24,6 +24,7 @@ import {
 } from "../shared/frame-text.ts";
 import { isGraphInbox } from "../shared/graph-inbox.ts";
 import { carryGraphReceipt, receiptGraph } from "../shared/graph-receipt.ts";
+import { withHintBlock } from "../shared/hints.ts";
 import { words } from "../shared/lang.ts";
 import { cardFrame } from "../shared/open-cards.ts";
 import { byKind, roomKind, stackOf } from "../shared/room-kinds.ts";
@@ -157,10 +158,14 @@ export function setupChannel(pi: ExtensionAPI): (params: any) => void {
     pi.sendMessage(
       {
         customType: LOGGERS.channel,
+        // A wake: it closes with the missed hints the batch came with (shared/hints.ts).
         content: markFrame(
-          Array.isArray(ev.frames) && ev.body
-            ? batchBodyText(frames, ev.body, got)
-            : (ev.text ?? ""),
+          withHintBlock(
+            Array.isArray(ev.frames) && ev.body
+              ? batchBodyText(frames, ev.body, got)
+              : (ev.text ?? ""),
+            ev.hints,
+          ),
         ),
         display: true,
         details: ev.kind === "stale" ? { stale: true } : { backlog: true },
@@ -284,7 +289,7 @@ export function setupChannel(pi: ExtensionAPI): (params: any) => void {
         pi.sendMessage(
           {
             customType: LOGGERS.channel,
-            content: markFrame(text),
+            content: markFrame(withHintBlock(text, ev.hints)), // a wake: with the missed hints
             display: true,
             details: frame ?? { raw },
           },

@@ -32,7 +32,7 @@ import { CFG } from "./config.ts";
 import { closeServerKeeping, stampOf, unlinkOwned, writeOwned } from "./doorfiles.ts";
 import { marksOf } from "./fanout.ts";
 import { GraphRetirements } from "./graph-retirements.ts";
-import { withHints } from "./hints.ts";
+import { stampHints } from "./hints.ts";
 import { formerKeysOf } from "./holdrecord.ts";
 import { cutFor, heldIds, whenOrdersRead } from "./ordergate.ts";
 import { countOnly, emitBatch, RoomBatch } from "./roomstack.ts";
@@ -101,6 +101,11 @@ export interface ChannelEvent {
    * the main seat holds: the seat's watchdog neither wakes the doer nor leaves.
    */
   beside?: true;
+  /**
+   * kind="frame" (a message), "backlog", "stale": the session's missed hints at the send, one
+   * block that closes the wake's text (hints.ts); absent — none open, or an older bridge.
+   */
+  hints?: string;
   /** kind="stopped": the close reason as the service named it (`revoked:person`, `revoked:self`). */
   reason?: string;
   /**
@@ -234,7 +239,7 @@ export class Door {
   }
 
   broadcast(ev: ChannelEvent): void {
-    const line = JSON.stringify(ev) + "\n";
+    const line = JSON.stringify(stampHints(ev)) + "\n"; // a wake takes the hints open now
     for (const c of this.clients) {
       // A client waiting for its ring gets a frame with it — only a hello reaches here while the gate
       // is closed, and the ring holds it; what the gate holds comes after the ring (ordergate.ts).
@@ -330,12 +335,12 @@ export class Door {
       // Case entries not addressed to the seat go first as one counted batch (#6574):
       // one by one the watchdog would take them for a wake.
       const counts = backlog.filter((h): h is { raw: string; frame: Frame } => countOnly(h.frame));
-      const put = (ev: ChannelEvent): void => void sock.write(JSON.stringify(ev) + "\n");
+      // A replayed frame wakes now: it takes the session's missed hints open now (hints.ts).
+      const put = (ev: ChannelEvent): void =>
+        void sock.write(JSON.stringify(stampHints(ev)) + "\n");
       if (counts.length) emitBatch(counts, put);
-      // A replayed frame wakes now: it carries the session's missed hints as they stand now (hints.ts).
       for (const { raw, frame } of backlog) {
-        const now = frame && withHints(frame);
-        if (!countOnly(frame)) put({ kind: "frame", raw, frame: now, marks: deliveryKeys(frame) });
+        if (!countOnly(frame)) put({ kind: "frame", raw, frame, marks: deliveryKeys(frame) });
       }
       // Seat taken and the watchdog re-armed: silence would read as hearing.
       const late = this.hooks.lateEvent();

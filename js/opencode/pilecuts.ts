@@ -5,7 +5,8 @@
 import { type ChannelEvent } from "../bridge/hold.ts";
 import { addressedToMine } from "../shared/addressed.ts";
 import { type Frame, isDirectWord } from "../shared/channel.ts";
-import { caseKey } from "../shared/frame-text.ts";
+import { batchText, caseKey } from "../shared/frame-text.ts";
+import { heldHints, withHintBlock } from "../shared/hints.ts";
 import { isLifeCheck, isTact } from "../shared/seen.ts";
 
 /** A pile's cut heads: `held` wait with the held frames, `cuts` ride with the riders. */
@@ -53,3 +54,10 @@ export function settleCuts(p: Cuts): void {
 /** The cut heads above the text they ride with. */
 export const withCut = (cut: readonly string[], text: string): string =>
   [...cut, text].filter(Boolean).join("\n\n");
+
+/**
+ * A flushed pile's prompt — a wake: its cut heads, the counts and its records, closed by the
+ * missed hints its latest frame came with (shared/hints.ts).
+ */
+export const pileText = (cut: readonly string[], counted: Frame[], frames: Frame[]): string =>
+  withHintBlock(withCut(cut, batchText(counted, frames)), heldHints(frames));

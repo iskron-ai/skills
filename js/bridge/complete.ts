@@ -4,15 +4,11 @@
 // body parsing. The frame's body_chars is the serialized size, not a checksum.
 import { classifyOrigin, type Frame } from "../shared/channel.ts";
 import { cardFrame } from "../shared/open-cards.ts";
-import { withHints } from "./hints.ts";
 import { state } from "./transport.ts";
 
-/**
- * The bridge stamps the speaker — only it knows its standing's role — and the session's missed
- * hints, which close the wake this frame makes (hints.ts).
- */
+/** The bridge stamps the speaker: only it knows its standing's role. */
 export function stampOrigin(frame: Frame | null): Frame | null {
   frame = cardFrame(frame);
   if (!frame || frame.type !== "message") return frame;
-  return withHints({ ...frame, origin: classifyOrigin(frame, state.standing?.karta) });
+  return { ...frame, origin: classifyOrigin(frame, state.standing?.karta) };
 }

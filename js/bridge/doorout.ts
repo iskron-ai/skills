@@ -5,6 +5,7 @@
 import { LOGGERS } from "../delivery/index.ts";
 import { noteSeen } from "../shared/seen.ts";
 import { type ChannelEvent, type Door } from "./door.ts";
+import { stampHints } from "./hints.ts";
 import { type Frame, H } from "./holdstate.ts";
 import { giveOut } from "./ordergate.ts";
 import { emit } from "./streams.ts";
@@ -13,7 +14,8 @@ export function notify(level: "info" | "warning" | "error", data: ChannelEvent):
   emit({
     jsonrpc: "2.0",
     method: "notifications/message",
-    params: { level, logger: LOGGERS.channel, data },
+    // A wake takes the session's missed hints open now (hints.ts).
+    params: { level, logger: LOGGERS.channel, data: stampHints(data) },
   });
 }
 

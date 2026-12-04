@@ -1,14 +1,15 @@
 // The session's open hints (graph @nks/nks-dev, nodes #6751, #7131; case №6254): the server
 // puts hints of an expected move and the moves a call made into a tool reply's `_meta`, only for
 // the bridge; the bridge keeps per agent session — its scope, not the MCP session the transport
-// rebuilds — the hints no later `done` cleared, and stamps them on the frames it hands its seats'
-// clients, where the wake text closes with them (shared/hints.ts). The reply reaches the harness
-// without the fields; no wake — the hints wait.
+// rebuilds — the hints no later `done` cleared. When it hands its seat's client a wake — a live
+// frame, a batch whose window closed, a ring replayed to a late watchdog — the event carries the
+// block of those open at that moment (`hints`); the client closes its wake text with it
+// (shared/hints.ts). The reply reaches the harness without the fields; no wake — the hints wait.
 import { DONE_KEY, HINTS_KEY } from "../delivery/index.ts";
-import { type Frame } from "../shared/channel.ts";
 import { withAsked } from "../shared/fields.ts";
-import { doneOf, type Hint, hintsOf } from "../shared/hints.ts";
+import { doneOf, type Hint, hintsOf, hintsText } from "../shared/hints.ts";
 import { scoped } from "../shared/scope.ts";
+import type { ChannelEvent } from "./door.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
 /** Open hints kept per session; past it the oldest go. */
@@ -43,13 +44,19 @@ export function takeHints(reply: JsonRpcMessage): JsonRpcMessage {
   return { ...reply, result: Object.keys(rest).length ? { ...result, _meta: rest } : result };
 }
 
+/** A wake: a message frame or a batch — what the client opens or enters a turn with. */
+const isWake = (ev: ChannelEvent): boolean =>
+  (ev.kind === "frame" && ev.frame?.type === "message") ||
+  ev.kind === "backlog" ||
+  ev.kind === "stale";
+
 /**
- * A message frame with the session's open hints as they stand now; a field the server put on
- * the frame under the same key is not trusted and goes.
+ * A wake event as it leaves for a client: with the block of the session's open hints now — a
+ * block it carried from an earlier send goes; any other event as is.
  */
-export function withHints(frame: Frame): Frame {
-  if (frame.type !== "message") return frame;
-  const { [HINTS_KEY]: _, ...rest } = frame;
-  if (S.open.size) return { ...rest, [HINTS_KEY]: [...S.open.values()] };
-  return HINTS_KEY in frame ? rest : frame;
+export function stampHints(ev: ChannelEvent): ChannelEvent {
+  if (!isWake(ev)) return ev;
+  const block = hintsText([...S.open.values()]);
+  const { hints: _, ...rest } = ev;
+  return block ? { ...rest, hints: block } : "hints" in ev ? rest : ev;
 }

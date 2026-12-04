@@ -7,7 +7,7 @@ import { type ChannelEvent } from "../bridge/hold.ts";
 import { envName, OPENCODE, PLUGIN } from "../delivery/index.ts";
 import { addressedToMine } from "../shared/addressed.ts";
 import { type Frame } from "../shared/channel.ts";
-import { batchText, markFrame } from "../shared/frame-text.ts";
+import { hinted, markFrame } from "../shared/frame-text.ts";
 import { carryGraphReceipt } from "../shared/graph-receipt.ts";
 import { words } from "../shared/lang.ts";
 import { cardFrame } from "../shared/open-cards.ts";
@@ -22,7 +22,7 @@ import { createHalts, descendantsOf } from "./halts.ts";
 import { archiver } from "./host.ts";
 import { channelEnds } from "./leadends.ts";
 import { type ChildLeads, fromLauncher, NO_LEADS } from "./leadframes.ts";
-import { pileCounts, settleCuts, withCut } from "./pilecuts.ts";
+import { pileCounts, pileText, settleCuts } from "./pilecuts.ts";
 import {
   carryContextFrame,
   freshRiders,
@@ -187,7 +187,7 @@ export function setupChannel(
     const at = Date.now();
     p.pending = { session: "", inbox: null, at };
     const t = takeRiders(p, false);
-    const text = withCut(t.cut, batchText([...t.kept, ...frames], frames));
+    const text = pileText(t.cut, [...t.kept, ...frames], frames);
     void deliver(p.session, text, W.caseBatch(frames.length), "queue", p.child).then((got) => {
       // Without an id the taking is not seen: the next pile goes by the window.
       const inbox = got?.inbox && !takenEarly.delete(got.inbox) ? got.inbox : null;
@@ -427,12 +427,12 @@ export function setupChannel(
           // The frame's path (#5851): with event_kind — the kind's rule, without — its own stack (#4957).
           // The launcher's word to its working lead steers its turn whatever its stack (#7505).
           const steers = !!frame && launcherWordIn(session, child, [frame]);
-          if (frame && !steers && toPile(frame)) return pile(session, child, frame);
+          if (frame && !steers && toPile(frame)) return pile(session, child, hinted(frame, ev));
           const own = piles.get(`${child ? "child" : "root"}:${session ?? ""}`);
           noteOwn(own, deliveryKeys(frame)); // the frame enters as text — the pile's count skips it
           void deliver(
             session,
-            ridingOf(own ? [own] : [], frame, ev.raw ?? ""),
+            ridingOf(own ? [own] : [], frame, ev.raw ?? "", ev.hints),
             frame?.id != null ? W.frameId(String(frame.id)) : W.frameNoId(),
             "steer",
             child,
