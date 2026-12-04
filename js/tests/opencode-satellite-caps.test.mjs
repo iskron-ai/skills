@@ -162,6 +162,17 @@ test("a satellite's list_changed is not lost: the catalog is relisted by the roo
   for (const s of SETTINGS) assert.ok(rec.tools().has(s), `${s} kept`);
 });
 
+test("two changes heard only by a satellite both reach the catalog", async (t) => {
+  const { fake, rec } = await pair(t);
+  const tool = (name) => ({ name, description: name, inputSchema: { type: "object" } });
+  for (const name of ["iskron_first", "iskron_second"]) {
+    fake.state.tools = [...fake.state.tools, tool(name)];
+    await fake.control({ list_changed: true });
+    await rec.call("iskron_orient", { realm: "@nks/nks-dev" }, "child"); // only the child hears it
+    await until(() => rec.tools().has(name), `${name} in the catalog`, 8000);
+  }
+});
+
 test("a satellite's list_changed does not narrow the shared catalog: the root keeps its settings tools", async (t) => {
   const { fake, rec } = await pair(t);
   for (const s of SETTINGS) assert.ok(rec.tools().has(s), `${s} before`);
