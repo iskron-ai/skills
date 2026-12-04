@@ -12,7 +12,7 @@
 import { STOP, type StopWho } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { type Door } from "./door.ts";
-import { noteCut } from "./endedseats.ts";
+import { noteCut, WHOLE } from "./endedseats.ts";
 import { broadcast, type ChannelEvent, forgetSeat, notify, releasedAsOwn } from "./hold.ts";
 import {
   currentHolderGen,
@@ -114,12 +114,14 @@ export function heardStop(id: string, to: Addressed = {}): string[] {
   const seat = seatOf(id, to);
   const doors = seat === "main" ? [H.door, ...extraPlaces().map((p) => p.door)] : [seat?.door];
   const held = doors.filter((d): d is Door => !!d);
-  noteCut(held.map((d) => d.key));
+  // The main seat's stop is the session's: a seat beside stood after it is cut too.
+  const keys = [...held.map((d) => d.key), ...(seat === "main" ? [WHOLE] : [])];
+  noteCut(keys);
   for (const d of held) {
     dropUnsent(d.key, [d]);
     d.stale.drop();
   }
-  return held.map((d) => d.key);
+  return keys;
 }
 
 /** The session's seat with this id: the main one, one beside, or none. */

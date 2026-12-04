@@ -52,6 +52,23 @@ test("a stop frame for the main seat with a slow api: a word to the seat beside 
   assert.deepEqual(given(b, "to-beside"), [], "the seat beside was given a word after the stop");
 });
 
+// The main seat's heard stop marks the session: a seat beside stood after it is cut too.
+test("a seat beside stood after the main seat's stop is heard gets no word before the stop", async (t) => {
+  const { fake, b, id } = await standing(t);
+  await fake.control({ orders_ack_delay: { accepted: 1800 } });
+  await fake.control({ stop_order: { id: "ord-later", standing_id: id } });
+  await pause(100);
+  const r = await stand(b, { realm: DRUGOY, karta: 48, name: "proba-b" });
+  assert.ok(!r.result?.isError, textOf(r));
+  await until(() => seatId(fake, DRUGOY, "proba-b"), "the seat beside");
+  const beside = seatId(fake, DRUGOY, "proba-b");
+  const to = { to_standing_id: beside, to_standing: "@tester:proba-b" };
+  await fake.control({ ws_send: JSON.stringify({ ...JSON.parse(word("late-beside")), ...to }) });
+  await until(() => kindAt(b, "stopped") >= 0, "the stop word", 8000);
+  await pause(300);
+  assert.deepEqual(given(b, "late-beside"), [], "the later seat beside was given a word");
+});
+
 /**
  * The open orders read answers late from now on, as the fake would (fake-orders.mjs): `ms` — how
  * late, or how late the n-th page asked since now (from 0); `perPage` — at most so many orders a page.
