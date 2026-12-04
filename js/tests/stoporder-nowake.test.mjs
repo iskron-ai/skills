@@ -144,6 +144,39 @@ test("a watchdog attaching during the orders read after a reconnect gets its rin
   assert.doesNotMatch(out.text, /ring-word/, `the ring's word was replayed:\n${out.text}`);
 });
 
+// Two reconnects whose reads overlap: the older read ends first, the newer still holds — the
+// watchdog's ring waits for the newer one too, not only for the gate it found on attaching.
+test("a watchdog attaching between two overlapping reads gets its ring only after the newer read", async (t) => {
+  const { fake, dir, b, id } = await standing(t);
+  await fake.control({ ws_send: word("ring-word") }); // no watchdog: it waits unread in the ring
+  await until(() => given(b, "ring-word").length > 0, "the word into the ring");
+  slowReads(fake, (n) => (n === 0 ? 4500 : 4000)); // each within the per-page bound (5 s)
+  const reads = fake.state.orders.reads;
+  await fake.control({ ws_close: 1012 });
+  await until(() => fake.state.orders.reads > reads, "the first reconnect's read", 10_000);
+  const asked = Date.now();
+  const out = { text: "" };
+  const proc = spawn(NODE, [FILE, "watchdog", "proba--931--_nks_nks-dev", "--auth-dir", dir], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(() => proc.kill("SIGKILL"));
+  proc.stdout.on("data", (c) => (out.text += c));
+  proc.stderr.on("data", (c) => (out.text += c));
+  await pause(500); // attached while the first read holds
+  await fake.control({ ws_close: 1012 });
+  await until(() => fake.state.orders.reads > reads + 1, "the second reconnect's read", 10_000);
+  assert.ok(Date.now() < asked + 4400, "the second read is asked while the first holds");
+  await pause(Math.max(0, asked + 4700 - Date.now())); // the first read answered, without the order
+  await fake.control({ stop_order: { id: "ord-newer", standing_id: id, frame: false } });
+  await until(
+    () => proc.exitCode !== null,
+    `the watchdog to leave on the stop:\n${out.text}`,
+    15_000,
+  );
+  assert.match(out.text, /снято|taken off/, `the stop word is its last line:\n${out.text}`);
+  assert.doesNotMatch(out.text, /ring-word/, `the ring's word was replayed:\n${out.text}`);
+});
+
 // The read's page cap (50) reached while the cursor still moves ends one pass, not the wait: the
 // next pass goes on from the cursor reached, the frames still held.
 test("an own order on page 51 behind 50 other bridges' orders: no word before the stop", async (t) => {

@@ -118,9 +118,12 @@ export function withheld(door: Seat, frame: Framed, give: () => void): boolean {
   return true;
 }
 
-/** `then` now, or once the orders read after a hello is through (a watchdog's ring, door.ts). */
+/**
+ * `then` now, or once no orders read after a hello is open (a watchdog's ring, door.ts): the
+ * gate is read again after each one ends — a later hello's read may still hold.
+ */
 export function whenOrdersRead(then: () => void): void {
   const gate = G.gate;
-  if (gate) void gate.then(then);
+  if (gate) void gate.then(() => whenOrdersRead(then));
   else then();
 }
