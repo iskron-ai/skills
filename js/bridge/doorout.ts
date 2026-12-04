@@ -5,7 +5,7 @@
 import { LOGGERS } from "../delivery/index.ts";
 import { noteSeen } from "../shared/seen.ts";
 import { type ChannelEvent, type Door } from "./door.ts";
-import { H } from "./holdstate.ts";
+import { type Frame, H } from "./holdstate.ts";
 import { giveOut } from "./ordergate.ts";
 import { emit } from "./streams.ts";
 
@@ -23,16 +23,18 @@ export const keyed = (d: Door, ev: ChannelEvent): ChannelEvent =>
 
 /**
  * A batch the door's timer fires, through the gate: `marks` — its frames marked seen as it goes
- * (the notification is the delivery), `doors` — to the door's local clients too.
+ * (the notification is the delivery), `doors` — to the door's local clients too. `carried` —
+ * every frame the batch stands for, those it only counts too: held at a daemon handover, they
+ * all go to the spool, and the successor builds the same batch.
  */
 export const batchOut =
   (d: Door, marks: boolean, doors: boolean) =>
-  (ev: ChannelEvent): void => {
+  (ev: ChannelEvent, carried?: Frame[]): void => {
     const give = (): void => {
       if (marks) for (const k of ev.marks ?? []) noteSeen(d.seenPath, k, d.seen);
       if (doors) d.broadcast(ev);
       notify("info", keyed(d, ev));
     };
-    const raws = ev.raw ? [ev.raw] : (ev.frames ?? []).map((f) => JSON.stringify(f));
+    const raws = ev.raw ? [ev.raw] : (carried ?? ev.frames ?? []).map((f) => JSON.stringify(f));
     if (!giveOut(d, null, give, raws)) give();
   };
