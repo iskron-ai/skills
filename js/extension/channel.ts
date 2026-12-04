@@ -24,7 +24,6 @@ import {
 } from "../shared/frame-text.ts";
 import { isGraphInbox } from "../shared/graph-inbox.ts";
 import { carryGraphReceipt, receiptGraph } from "../shared/graph-receipt.ts";
-import { sealOf, withHintBlock } from "../shared/hints.ts";
 import { words } from "../shared/lang.ts";
 import { cardFrame } from "../shared/open-cards.ts";
 import { byKind, roomKind, stackOf } from "../shared/room-kinds.ts";
@@ -52,12 +51,6 @@ const TACT_POLL_MS = 1_000;
  * The "channel" half: its own handlers, its own state, its own failure.
  * Returns the door by which the tools half hands the bridge's notifications here.
  */
-// The ack of a block shown in a turn this channel opened — to the bridge, set by the tools half.
-let ackShown: (seal: string) => void = () => {};
-export const shownBy = (send: (seal: string) => void): void => {
-  ackShown = send;
-};
-
 export function setupChannel(pi: ExtensionAPI): (params: any) => void {
   const P = words(PLUGIN);
   let ctxRef: any = null;
@@ -155,16 +148,6 @@ export function setupChannel(pi: ExtensionAPI): (params: any) => void {
     graphHandoff = null;
   });
 
-  // The missed hints close only a word that opens a turn — the agent idle — and are acked to the
-  // bridge once it is sent (local, method `shown`); one steered into a running turn carries none,
-  // and the debt stays open: the next wake or the next tool reply (shared/hints.ts).
-  const opening = (text: string, hints?: string): string => {
-    if (ctxRef?.isIdle?.() === false || !hints) return text;
-    const seal = sealOf(hints);
-    if (seal) queueMicrotask(() => ackShown(seal)); // after the send this text goes into
-    return withHintBlock(text, hints);
-  };
-
   // One batch — one word into the turn: stale frames or a wake-up with the backlog. Gathered
   // of a case the batch shows rides in it, counted in that case, so the case is named once (#9654).
   function sendBatch(ev: ChannelEvent): void {
@@ -175,12 +158,9 @@ export function setupChannel(pi: ExtensionAPI): (params: any) => void {
       {
         customType: LOGGERS.channel,
         content: markFrame(
-          opening(
-            Array.isArray(ev.frames) && ev.body
-              ? batchBodyText(frames, ev.body, got)
-              : (ev.text ?? ""),
-            ev.hints,
-          ),
+          Array.isArray(ev.frames) && ev.body
+            ? batchBodyText(frames, ev.body, got)
+            : (ev.text ?? ""),
         ),
         display: true,
         details: ev.kind === "stale" ? { stale: true } : { backlog: true },
@@ -304,7 +284,7 @@ export function setupChannel(pi: ExtensionAPI): (params: any) => void {
         pi.sendMessage(
           {
             customType: LOGGERS.channel,
-            content: markFrame(opening(text, ev.hints)),
+            content: markFrame(text),
             display: true,
             details: frame ?? { raw },
           },

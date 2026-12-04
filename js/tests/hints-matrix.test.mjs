@@ -84,15 +84,6 @@ async function stage(t, bridgeOld) {
 function lands(got, where) {
   const [body, wake] = [count(got.body), count(got.wake)];
   const said = `body:\n${got.body}\n--- wake:\n${got.wake}`;
-  // Two readers of one wake (row 8) may both show it before the first ack: a rare duplicate,
-  // never a loss (review of №973, round 5) — in the wake, once per reader, never in the body.
-  if (where === "wakes") {
-    assert.equal(body, 0, `the hint in the body too:\n${said}`);
-    return assert.ok(
-      wake >= 1 && wake <= 2,
-      `the hint ${wake ? "more than once a reader" : "nowhere"}:\n${said}`,
-    );
-  }
   assert.equal(body + wake, 1, `the hint is ${body + wake === 0 ? "nowhere" : "twice"}:\n${said}`);
   assert.equal(where === "body" ? body : wake, 1, `the hint is not in the ${where}:\n${said}`);
 }
@@ -245,14 +236,16 @@ const ROWS = [
   ["1 old/old/old", "claude-code", { bridgeOld: true, watchdogOld: true }, "body"],
   ["2 old/old/new", "claude-code", { bridgeOld: true, watchdogOld: false }, "body"],
   ["3 old/new/old", "claude-code", { bridgeOld: false, watchdogOld: true }, "body"],
-  ["4 old/new/new", "claude-code", { bridgeOld: false, watchdogOld: false }, "wake"],
+  // In this PR only OpenCode reads the hints from a wake (case №6254 [147]): the new watchdog and
+  // the new pi client take none, so their sessions keep the hint in the body, as before.
+  ["4 old/new/new", "claude-code", { bridgeOld: false, watchdogOld: false }, "body"],
   ["1 old/old/-", "pi", { clientOld: true, bridgeOld: true }, "body"],
   ["3 old/new/-", "pi", { clientOld: true, bridgeOld: false }, "body"],
   ["5 new/old/-", "pi", { clientOld: false, bridgeOld: true }, "body"],
-  ["7 new/new/-", "pi", { clientOld: false, bridgeOld: false }, "wake"],
-  // A watchdog beside the pi client on its seat (case №6254 [119]): one reader, once.
+  ["7 new/new/-", "pi", { clientOld: false, bridgeOld: false }, "body"],
+  // A watchdog beside the pi client on its seat (case №6254 [119]): once.
   ["6 new/old/new", "pi", { clientOld: false, bridgeOld: true, watchdogNew: true }, "body"],
-  ["8 new/new/new", "pi", { clientOld: false, bridgeOld: false, watchdogNew: true }, "wakes"],
+  ["8 new/new/new", "pi", { clientOld: false, bridgeOld: false, watchdogNew: true }, "body"],
   ["1 old/old/-", "opencode", { clientOld: true, bridgeOld: true }, "body"],
   ["3 old/new/-", "opencode", { clientOld: true, bridgeOld: false }, "body"],
   ["5 new/old/-", "opencode", { clientOld: false, bridgeOld: true }, "body"],
@@ -263,7 +256,7 @@ const RUN = { "claude-code": claudeCode, pi, opencode: openCode };
 for (const [row, harness, parts, where] of ROWS) {
   const old = !!(parts.bridgeOld || parts.watchdogOld || parts.clientOld);
   test(
-    `matrix ${harness} row ${row} (client/bridge/watchdog): the hint ${where === "wakes" ? "in the wakes, never the body" : `once, in the ${where}`}`,
+    `matrix ${harness} row ${row} (client/bridge/watchdog): the hint once, in the ${where}`,
     {
       skip: old && NO_PAST,
     },

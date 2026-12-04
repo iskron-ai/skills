@@ -1,7 +1,8 @@
 // Пропущенная подсказка едет с побудкой места, не в тексте ответа тула (граф nks-dev: #6751,
 // #7131; дело №6254). Сервер кладёт в _meta ответа hints и done; мост держит открытые по сессии
-// агента минус done и дописывает их блоком к следующей побудке места — здесь к тексту сторожа
-// Claude Code и к кадру уведомления pi/OpenCode. ISKRON_BRIDGE_PATH наводит пробу на прежнюю сборку.
+// агента минус done и дописывает их блоком к следующей побудке места — здесь к событию сырого
+// читателя двери и к кадру уведомления клиента с ключом моста (в этом PR из поставки — только
+// OpenCode, №6254 [147]). ISKRON_BRIDGE_PATH наводит пробу на прежнюю сборку.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readdirSync } from "node:fs";
@@ -9,6 +10,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { socketPathOf } from "../shared/standings.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { pastRelease } from "./fake-nks.mjs";
 
@@ -27,25 +29,25 @@ const look = (bridge, id) =>
   bridge.call("tools/call", id, { name: "iskron_look", arguments: { realm: "r1", node_id: "5" } });
 const replyText = (reply) => (reply.result?.content ?? []).map((c) => c.text ?? "").join("\n");
 
-/** Место с мостом и сторожем Claude Code, подписанным на его дверь. */
+/**
+ * Место с мостом и читателем двери, показывающим блок: сырой клиент, отвечающий «беру подсказки»
+ * и подтверждающий печать полученного блока. Поставляемые сторожа в этом PR подсказок не берут
+ * (№6254 [147]) — механизм двери проверяется таким клиентом.
+ */
 async function seatWithWatchdog(t) {
   const got = await connected(t);
   await waitFor(() => got.fake.state.ws.size === 1, "the socket");
-  const wd = runClient("watchdog", got.dir, got.key, 60_000);
-  t.after(async () => {
-    wd.proc.kill("SIGKILL");
-    await wd.done;
-  });
-  await waitFor(() => wd.out.includes("слушаю стояние"), "the watchdog to attach");
+  const wd = await rawDoor(t, got.standings, { takes: true, acks: true });
   return { ...got, wd };
 }
 
-/** Побудка месту: кадр сервера; возвращает напечатанное сторожем с её строки. */
+/** Побудка месту: кадр сервера; возвращает её текст у читателя — тело и блок. */
 async function wake(fake, wd, body) {
   await fake.control({ ws_send: JSON.stringify({ type: "message", id: body, body }) });
-  await waitFor(() => wd.out.includes(body), `${body} printed by the watchdog`);
-  await new Promise((r) => setTimeout(r, 300)); // блок дописан тем же выводом
-  return wd.out.slice(wd.out.indexOf(body));
+  await waitFor(() => wd.events.some((e) => e.frame?.id === body), `${body} to the reader`);
+  await new Promise((r) => setTimeout(r, 200)); // its ack reaches the door
+  const ev = wd.events.find((e) => e.frame?.id === body);
+  return `${body}\n${ev.hints ?? ""}`;
 }
 
 /** Второй мост на том же гранте и сервере — другая сессия агента. */
@@ -259,22 +261,23 @@ test("this bridge sends the server key itself and never the client's local key",
 // побудке одного (первого), не дважды; отошёл он — побудка идёт через следующего.
 const count = (text, s = TEXT) => text.split(s).length - 1;
 const killed = async (wd) => {
+  if (wd.close) return wd.close(); // a raw door reader
   wd.proc.kill("SIGKILL");
   await wd.done;
 };
+/** The block's seal a reader acks — whatever its form. */
+const sealIn = (hints) => /⟨([^⟩]+)⟩/.exec(hints ?? "")?.[1];
 // Ревью №973, круг 5: два читателя одной побудки могут оба показать блок до подтверждения —
 // редкий дубль, никогда не потеря; после подтверждения ни побудка, ни ответ его не несут.
-test("two watchdogs on one seat: the wake shows the hint, its ack closes it for every later one", async (t) => {
-  const { fake, bridge, dir, key, wd } = await seatWithWatchdog(t);
-  const second = runClient("watchdog", dir, key, 60_000);
-  t.after(() => killed(second));
-  await waitFor(() => second.out.includes("слушаю стояние"), "the second watchdog to attach");
+test("two readers on one seat: the wake shows the hint, its ack closes it for every later one", async (t) => {
+  const { fake, bridge, standings, wd } = await seatWithWatchdog(t);
+  const second = await rawDoor(t, standings, { takes: true, acks: true });
   await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
   assert.equal(count(replyText(await look(bridge, 10))), 0, "the hint went to the reply too");
   await wake(fake, wd, "ПОБУДКА-1");
-  await waitFor(() => second.out.includes("ПОБУДКА-1"), "the second watchdog's wake");
+  await waitFor(() => second.out().includes("ПОБУДКА-1"), "the second reader's wake");
   await new Promise((r) => setTimeout(r, 300));
-  const shown = count(wd.out) + count(second.out);
+  const shown = count(wd.out()) + count(second.out());
   assert.ok(shown >= 1 && shown <= 2, `the hint nowhere, or more than once a reader:\n${shown}`);
   await killed(wd);
   await new Promise((r) => setTimeout(r, 200));
@@ -284,14 +287,13 @@ test("two watchdogs on one seat: the wake shows the hint, its ack closes it for 
 
 // Ревью №973, круг 5, п. 2: побудка на другой двери сессии (место рядом) несёт долг тоже.
 test("a wake on the session's other door (a seat beside) carries the open hint", async (t) => {
-  const { fake, bridge, dir } = await seatWithWatchdog(t);
+  const { fake, bridge, dir, standings } = await seatWithWatchdog(t);
   const beside = { realm: "@nks/drugoy", karta: 48, name: "proba-b" };
   const st = await bridge.call("tools/call", 20, { name: "iskron_stand", arguments: beside });
   const keyB = /watchdog (\S+--48--\S+)/.exec(replyText(st))?.[1];
   assert.ok(keyB, replyText(st));
-  const wdB = runClient("watchdog", dir, keyB, 60_000);
-  t.after(() => killed(wdB));
-  await waitFor(() => wdB.out.includes("слушаю стояние"), "the beside seat's watchdog");
+  const path = socketPathOf(dir, keyB);
+  const wdB = await rawDoor(t, standings, { takes: true, acks: true, path });
   await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
   assert.equal(count(replyText(await look(bridge, 10))), 0, "no debt: the hint in the reply");
   const id = [...fake.state.channels.values()]
@@ -305,9 +307,9 @@ test("a wake on the session's other door (a seat beside) carries the open hint",
     realm: "@nks/drugoy",
   };
   await fake.control({ ws_send: JSON.stringify(f) });
-  await waitFor(() => wdB.out.includes("РЯДОМ"), "the wake on the beside door");
+  await waitFor(() => wdB.out().includes("РЯДОМ"), "the wake on the beside door");
   await new Promise((r) => setTimeout(r, 300));
-  const printed = wdB.out.slice(wdB.out.indexOf("РЯДОМ"));
+  const printed = wdB.out();
   const next = replyText(await look(bridge, 11));
   assert.equal(count(printed) + count(next), 1, `wake:\n${printed}\nreply:\n${next}`);
   assert.equal(count(printed), 1, "the beside door's wake went without the hint");
@@ -364,9 +366,9 @@ test("a reattaching reader that answers only after the ring: the ring wake carri
  * A raw door client: it says it takes the hints when asked (`takes: true`), only after its first
  * wake (`"after"`), or never; it acks the seal of a wake's block it got (`acks`).
  */
-async function rawDoor(t, standings, { takes, acks }) {
+async function rawDoor(t, standings, { takes, acks, path }) {
   const file = readdirSync(standings).find((f) => f.endsWith(".sock"));
-  const sock = connect(join(standings, file));
+  const sock = connect(path ?? join(standings, file));
   t.after(() => sock.destroy());
   const events = [];
   let buf = "";
@@ -380,7 +382,7 @@ async function rawDoor(t, standings, { takes, acks }) {
       if (ev.kind === "asks" && takes === true) sock.write('{"takes":["hints"]}\n');
       if (ev.kind === "frame" && ev.hints) {
         if (takes === "after") sock.write('{"takes":["hints"]}\n');
-        const seal = /⟨([0-9a-f]{8})⟩/.exec(ev.hints)?.[1];
+        const seal = sealIn(ev.hints);
         if (acks && seal) sock.write(`${JSON.stringify({ shown: seal })}\n`);
       }
     }
@@ -388,7 +390,12 @@ async function rawDoor(t, standings, { takes, acks }) {
   await new Promise((r) => sock.once("connect", r));
   await waitFor(() => events.some((e) => e.kind === "attached"), "the raw client to attach");
   await new Promise((r) => setTimeout(r, 100));
-  return { events };
+  const out = () =>
+    events
+      .filter((e) => e.kind === "frame" && e.frame?.type === "message")
+      .map((e) => `${e.frame.body ?? e.frame.id}\n${e.hints ?? ""}`)
+      .join("\n");
+  return { events, out, close: () => sock.destroy() };
 }
 
 // Архитектор, №6254 [129]: подтверждение — только читатель → мост; сервера не трогает, контракт
@@ -398,7 +405,7 @@ test("the plugins' ack (method shown) closes the hint at the bridge and never re
   await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
   await look(bridge, 10);
   const asked = await bridge.call("iskron/hints", 30, {});
-  const seal = /⟨([0-9a-f]{8})⟩/.exec(asked.result?.hints ?? "")?.[1];
+  const seal = sealIn(asked.result?.hints);
   assert.ok(seal, JSON.stringify(asked));
   const before = fake.state.counts.mcp;
   const acked = await bridge.call("iskron/shown", 31, { seal });
@@ -407,7 +414,27 @@ test("the plugins' ack (method shown) closes the hint at the bridge and never re
   assert.equal(count(replyText(await look(bridge, 11))), 0, "an acked hint came in the reply");
 });
 
-test("a new pi client and a new watchdog on one seat: the hint wakes, not in the reply", async (t) => {
+// Архитектор, №6254 [147]: в этом PR подсказки из побудки читает только OpenCode; сторож Claude
+// Code подсказок не берёт — на «asks» не отвечает, блока не печатает, подсказка в теле ответа.
+test("the shipped Claude Code watchdog takes no hints: the hint stays in the tool reply", async (t) => {
+  const { fake, bridge, dir, key } = await connected(t);
+  await waitFor(() => fake.state.ws.size === 1, "the socket");
+  const wd = runClient("watchdog", dir, key, 60_000);
+  t.after(() => killed(wd));
+  await waitFor(() => wd.out.includes("слушаю стояние"), "the watchdog to attach");
+  await new Promise((r) => setTimeout(r, 200)); // an answer to the door's ask would be in by now
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+  const reply = replyText(await look(bridge, 10));
+  assert.equal(count(reply), 1, `the hint left the body for a watchdog's wake:\n${reply}`);
+  const f = { type: "message", id: "ПОБУДКА-1", body: "ПОБУДКА-1" };
+  await fake.control({ ws_send: JSON.stringify(f) });
+  await waitFor(() => wd.out.includes("ПОБУДКА-1"), "the watchdog's wake");
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(count(wd.out), 0, `the watchdog printed a hint:\n${wd.out}`);
+  assert.doesNotMatch(wd.out, /asks/, "the door's ask reached the watchdog's output");
+});
+
+test("a declaring notified client and the shipped watchdog on one seat: the hint wakes the client once", async (t) => {
   const { fake, bridge, dir } = await piSeat(t);
   const wd = runClient("watchdog", dir, undefined, 60_000);
   t.after(() => killed(wd));
@@ -428,18 +455,16 @@ test("a new pi client and a new watchdog on one seat: the hint wakes, not in the
     .filter(of)
     .map((n) => n.params.data.hints ?? "")
     .join("\n");
-  // Every reader's wake carries it; the first ack closes it — a rare duplicate, never a loss.
-  const shown = count(harness) + count(wd.out);
-  assert.ok(shown >= 1 && shown <= 2, `harness:\n${harness}\nwatchdog:\n${wd.out}`);
-  assert.equal(count(replyText(await look(bridge, 11))), 0, "an acked hint came in the reply");
+  assert.equal(count(harness), 1, `harness:\n${harness}`);
+  assert.equal(count(wd.out), 0, `the watchdog printed a hint:\n${wd.out}`);
 });
 
 // Архитектор, №6254 [115] (а): долг открыт, читатель отошёл или места больше нет — долг уходит в
 // следующий ответ тула сессии, не пропадает.
 // Ревью №973, круг 4, п. 1: побудка, ждавшая в кольце, уходит переподключившемуся сторожу после
 // его ответа «беру подсказки» — с открытым долгом, не без него.
-test("a wake buffered in the ring while the watchdog re-arms carries the open hint", async (t) => {
-  const { fake, bridge, dir, key, wd } = await seatWithWatchdog(t);
+test("a wake buffered in the ring while the reader re-arms carries the open hint", async (t) => {
+  const { fake, bridge, standings, wd } = await seatWithWatchdog(t);
   await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
   assert.equal(count(replyText(await look(bridge, 10))), 0, "no debt: the hint in the reply");
   await killed(wd);
@@ -448,12 +473,11 @@ test("a wake buffered in the ring while the watchdog re-arms carries the open hi
     ws_send: JSON.stringify({ type: "message", id: "КОЛЬЦО", body: "КОЛЬЦО" }),
   });
   await new Promise((r) => setTimeout(r, 300)); // the frame waits in the ring: nobody listens
-  const again = runClient("watchdog", dir, key, 60_000);
-  t.after(() => killed(again));
-  await waitFor(() => again.out.includes("КОЛЬЦО"), "the ring's wake to the re-armed watchdog");
+  const again = await rawDoor(t, standings, { takes: true, acks: true });
+  await waitFor(() => again.out().includes("КОЛЬЦО"), "the ring's wake to the re-armed reader");
   await new Promise((r) => setTimeout(r, 300));
-  const printed = again.out.slice(again.out.indexOf("КОЛЬЦО"));
-  assert.equal(count(printed), 1, `the ring's wake went without the open hint:\n${again.out}`);
+  const printed = again.out();
+  assert.equal(count(printed), 1, `the ring's wake went without the open hint:\n${printed}`);
 });
 
 test("open debt whose reader detached goes into the session's next tool reply", async (t) => {

@@ -13,7 +13,7 @@ import { batchLine, caseKey, frameToText, type Shown } from "../shared/frame-tex
 import { openCardsText } from "../shared/open-cards.ts";
 import { deliveryKeys, noteSeen, seenIds } from "../shared/seen.ts";
 import { seenFilePathOf } from "../shared/standings.ts";
-import { ackShown, adoptSeenPath, attach, heldText, resolveStanding, staleOf } from "./client.ts";
+import { adoptSeenPath, attach, heldText, resolveStanding, staleOf } from "./client.ts";
 import { doer, wd } from "./words.ts";
 
 // The bridge replays its ring to every client that attaches, so a watchdog
@@ -51,7 +51,6 @@ export function runWatchdogExit(argv: string[]): void {
   let seenPath = seenFilePathOf(target.authDir, target.key);
   const seen = seenIds(seenPath);
   let head = false; // the current batch's head waits for its last frame
-  let leaving = false; // a wake delivered: nothing more is taken
   let fresh = false; // the current batch has a frame not delivered before
   let block: { shown: Shown[]; ids: string[] } = { shown: [], ids: [] };
   const folded: string[] = []; // ids of folded addressed words of a run, marked with its line (#6081)
@@ -68,7 +67,6 @@ export function runWatchdogExit(argv: string[]): void {
   };
   attach(target.path, {
     onEvent: (ev) => {
-      if (leaving) return; // delivered: the process leaves once its ack is out
       switch (ev.kind) {
         case "frame": {
           const type = ev.frame?.type;
@@ -86,21 +84,16 @@ export function runWatchdogExit(argv: string[]): void {
             shown: Shown[],
             ids: string[],
             raw: string | null = null,
-          ): void => {
+          ): never => {
             for (const s of [...heldText(groups, has, shown), ...(raw === null ? [] : [raw])])
               wake(s);
-            if (ev.hints) wake(ev.hints); // open at the send: the wake closes with them
             const keys = [
               ...riderIds.splice(0),
               ...ids,
               ...shown.flatMap((s) => deliveryKeys(s.frame)),
             ];
             for (const k of keys) noteSeen(seenPath, k, seen);
-            // The exit is the delivery: the hints it showed are acked to the door first (local).
-            leaving = true;
-            const exit = (): never => process.exit(0);
-            setTimeout(exit, 500);
-            ackShown(ev.hints ?? "", exit);
+            process.exit(0);
           };
           if (!ev.batch) {
             if (seen.has(id)) return note(wd().seenEarlier(id));

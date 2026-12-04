@@ -9,11 +9,10 @@ import { envName } from "../delivery/index.ts";
 import { addressedToMine } from "../shared/addressed.ts";
 import { type Frame } from "../shared/channel.ts";
 import { batchLine, caseKey, frameToText, type Shown } from "../shared/frame-text.ts";
-import { withHintBlock } from "../shared/hints.ts";
 import { openCardsText } from "../shared/open-cards.ts";
 import { deliveryKeys, noteSeen, seenIds } from "../shared/seen.ts";
 import { seenFilePathOf } from "../shared/standings.ts";
-import { ackShown, adoptSeenPath, attach, heldText, resolveStanding, staleOf } from "./client.ts";
+import { adoptSeenPath, attach, heldText, resolveStanding, staleOf } from "./client.ts";
 import { RingReplay } from "./replay.ts";
 import { doer, wd } from "./words.ts";
 
@@ -73,9 +72,7 @@ const out = (
     );
     lastAt = Date.now();
     lastAlone = alone;
-    if (failed) return; // not written means not delivered: re-arming delivers it again
-    ackShown(text.join("\n")); // a printed line wakes the doer: the hints it closes are shown
-    after?.();
+    if (!failed) after?.(); // not written means not delivered: re-arming delivers it again
   });
 };
 
@@ -233,25 +230,21 @@ export function runWatchdog(argv: string[]): void {
             }
             const r = take(block.shown);
             const { marks } = block;
-            const hints = ev.hints; // the batch's last frame: the hints open at its send
-            const lines = (): string[] => [...r.lines(), ...(hints ? wrapLines(hints) : [])];
-            out(lines, false, () => [...r.marks, ...marks].forEach((m) => m()));
+            out(r.lines, false, () => [...r.marks, ...marks].forEach((m) => m()));
             break;
           }
           if (!again) {
             if (fromRing) ring.printed++;
             const raw = ev.raw ?? "";
-            const hints = ev.hints; // open at the frame's send: the wake closes with them
             if (heldCase(f)) {
               // The waiting heads ride in the frame's own event: its case is named once (#9654).
               const text = (w: boolean): string => wrapLines(frameToText(f, raw, w)).join("\n");
               const r = take([{ frame: f, text }]);
-              const lines = (): string[] => [...r.lines(), ...(hints ? wrapLines(hints) : [])];
-              out(lines, true, () => [...r.marks, mark].forEach((m) => m()));
+              out(r.lines, true, () => [...r.marks, mark].forEach((m) => m()));
             } else {
               const r = take([], [f]);
               out(r.lines, false, () => r.marks.forEach((m) => m()));
-              out(wrapLines(withHintBlock(frameToText(f, raw), hints)), true, mark);
+              out(wrapLines(frameToText(f, raw)), true, mark);
             }
           }
           break;
@@ -275,7 +268,7 @@ export function runWatchdog(argv: string[]): void {
             keys = b.keys;
             put = !!b.text;
             if (!put) r?.back();
-            return put ? wrapLines(withHintBlock(b.text, ev.hints)) : [];
+            return put ? wrapLines(b.text) : [];
           };
           out(lines, false, () => {
             for (const k of keys) noteSeen(seenPath, k, seen);

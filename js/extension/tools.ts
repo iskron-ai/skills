@@ -13,7 +13,7 @@ import { dirname } from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { envName, HINTS_WAKE_KEY, LOGGERS, method, PI, PLUGIN, tool } from "../delivery/index.ts";
+import { envName, LOGGERS, PI, PLUGIN, tool } from "../delivery/index.ts";
 import { Bridge, resultToContent, snippet, toParameters } from "../shared/bridge-client.ts";
 import { HARNESS_VERSION_ENV, PI_CLIENT, SKILLS_ROOT_ENV } from "../shared/clients.ts";
 import { FIELDS_CAPABILITIES } from "../shared/fields.ts";
@@ -21,7 +21,6 @@ import { COMPACT_COUNTS } from "../shared/frame-format.ts";
 import { words } from "../shared/lang.ts";
 import { enterCase, type LaunchCall, parseLaunch, withWord } from "../shared/launch.ts";
 import { createSeatRealms, type SeatRealms, withHarnessModel } from "../shared/seatmodel.ts";
-import { shownBy } from "./channel.ts";
 import { findBridge, type Notify, packagedBridgePath, refreshHomeBridge } from "./home-copy.ts";
 import { type PulseWord, seatedBy, setupPulse } from "./pulse.ts";
 import { setupUsage } from "./usage.ts";
@@ -146,12 +145,6 @@ export function setupBridge(pi: ExtensionAPI, onChannel: ChannelEventSink): void
       args,
     );
     bridge = b;
-    // A hints block shown in a turn the channel opened is acked to this bridge: local only.
-    shownBy((seal) => {
-      void bridge
-        ?.request(method("shown"), { seal }, { timeoutMs: 5_000, service: true })
-        .catch(() => {});
-    });
     satellite = args.includes("--satellite");
     b.start(env);
 
@@ -188,13 +181,7 @@ export function setupBridge(pi: ExtensionAPI, onChannel: ChannelEventSink): void
         {
           protocolVersion: PROTOCOL,
           capabilities: {
-            // Its wakes close with the missed hints (channel.ts): the bridge-local key — the server
-            // key is the bridge's to send, an earlier bridge forwards this one to no effect.
-            experimental: {
-              ...FIELDS_CAPABILITIES.experimental,
-              ...COMPACT_COUNTS,
-              [HINTS_WAKE_KEY]: {},
-            },
+            experimental: { ...FIELDS_CAPABILITIES.experimental, ...COMPACT_COUNTS },
           },
           clientInfo: { name: PI_CLIENT, version: "1" },
         },

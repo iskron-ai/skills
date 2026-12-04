@@ -18,7 +18,7 @@ import { TURN_RITE } from "../shared/turnend.ts";
 import { roleWord } from "./compaction.ts";
 import { type DshCtx, listenerOf, loudOf } from "./console.ts";
 import { isHeadless } from "./headless.ts";
-import { type DshAgent, type Hearing, startHearing, turnMessage, withHintsIn } from "./hearing.ts";
+import { type DshAgent, type Hearing, startHearing, turnMessage } from "./hearing.ts";
 import { createHold } from "./hold.ts";
 import { afterPublish } from "./publish.ts";
 import { riteLines } from "./rites.ts";
@@ -53,29 +53,13 @@ export function apply(ctx: DshCtx): void {
     watched: () => !headless,
   });
   // A word of the hearing: into the root's first step, the turn running, a held idle, a new turn.
-  // The missed hints close only a word that wakes the agent — a held idle or a new turn; a word
-  // steered into the running turn or its first step carries none (hearing.ts withHintsIn).
-  // The word that opens a turn acks the block it carries once it landed (`shown`, local).
-  const route = (m: unknown, hints?: string, shown: () => void = () => {}): unknown => {
-    if (!agent) return notDelivered("no live agent");
-    const { followup } = agent;
-    const opened = (landing: unknown): unknown => {
-      void Promise.resolve(landing).then(shown, () => {});
-      return landing;
-    };
-    const held = hold.through(withHintsIn(m, hints));
-    if (held) return opened(held);
-    if (raw?.status === "running") return toTurn(raw, followup, m); // steered: no block, no ack
-    return opened(followup(withHintsIn(m, hints)));
-  };
+  const route = (m: unknown): unknown =>
+    agent ? (hold.through(m) ?? toTurn(raw, agent.followup, m)) : notDelivered("no live agent");
   const first = createFirstStep(route);
   /** The root's agent as the hearing sees it: each frame it lays is known to the turn's end. */
   const heard = (): DshAgent | null =>
     agent && {
-      followup: (m: any, hints?: string, shown?: () => void) => (
-        turns.laid(m),
-        first.take(m, raw?.status === "running") ?? route(m, hints, shown)
-      ),
+      followup: (m: any) => (turns.laid(m), first.take(m, raw?.status === "running") ?? route(m)),
     };
 
   const on = listenerOf(ctx, notDelivered);

@@ -9,20 +9,15 @@ import { type ChannelEvent } from "../bridge/hold.ts";
 import { CLIENTS, DSH } from "../delivery/index.ts";
 import { addressedToMine } from "../shared/addressed.ts";
 import { frameToText, markFrame } from "../shared/frame-text.ts";
-import { withHintBlock } from "../shared/hints.ts";
 import { words } from "../shared/lang.ts";
 import { deliveryKeys, noteSeen, seenIds } from "../shared/seen.ts";
 import { seenFilePathOf } from "../shared/standings.ts";
-import { ackShown, adoptSeenPath, attach, staleOf } from "../watchdog/client.ts";
+import { adoptSeenPath, attach, staleOf } from "../watchdog/client.ts";
 import { awaitSeat, type Seat } from "./seat.ts";
 
 export interface DshAgent {
-  /**
-   * One next-turn message of the live session; returns its landing or a promise of it. `hints` —
-   * the missed-hints block the frame came with: the message carries it only where it opens a
-   * turn (plugin.ts), and there `shown` acks it to the door.
-   */
-  followup(message: unknown, hints?: string, shown?: () => void): unknown;
+  /** One next-turn message of the live session; returns its landing or a promise of it. */
+  followup(message: unknown): unknown;
 }
 
 export interface Hearing {
@@ -42,15 +37,6 @@ export function turnMessage(text: string): Record<string, unknown> {
     content: [{ type: "text", text }],
     source: { kind: CLIENTS.dsh },
   };
-}
-
-/** A message of the hearing closed by the missed-hints block (shared/hints.ts); none — as is. */
-export function withHintsIn(m: unknown, hints?: string): unknown {
-  const c = (m as { content?: unknown } | null)?.content;
-  const first = Array.isArray(c) ? (c[0] as { type?: unknown; text?: unknown }) : null;
-  if (!hints || first?.type !== "text" || typeof first.text !== "string") return m;
-  const text = withHintBlock(first.text, hints);
-  return { ...(m as object), content: [{ ...first, text }, ...(c as unknown[]).slice(1)] };
 }
 
 /**
@@ -87,13 +73,13 @@ export function startHearing(
     const sending = new Set<string>(); // delivery keys of a send that has not landed yet
     const known = (k: string): boolean => seen.has(k) || sending.has(k);
 
-    const send = (text: string, keys: string[], hints?: string): void => {
+    const send = (text: string, keys: string[]): void => {
       const a = agent();
       if (!a) return log(W().notDelivered("no live agent"));
       for (const k of keys) sending.add(k);
       let res: unknown;
       try {
-        res = a.followup(turnMessage(markFrame(text)), hints, () => ackShown(hints ?? ""));
+        res = a.followup(turnMessage(markFrame(text)));
       } catch (e) {
         for (const k of keys) sending.delete(k);
         return log(W().notDelivered((e as Error).message));
@@ -125,13 +111,12 @@ export function startHearing(
             const keys = deliveryKeys(f);
             if (keys.some(known)) return; // a repeat of a delivered frame (#5831)
             if (!addressedToMine(f)) return; // a case record of another seat stays a count (#6574)
-            // The missed hints it came with ride along; the plugin closes a wake with them.
-            return send(frameToText(f, ev.raw ?? ""), keys, ev.hints);
+            return send(frameToText(f, ev.raw ?? ""), keys);
           }
           case "stale":
           case "backlog": {
             const b = staleOf(ev, known);
-            if (b.text) return send(b.text, b.keys, ev.hints);
+            if (b.text) return send(b.text, b.keys);
             return void b.keys.forEach((k) => noteSeen(seenPath, k, seen)); // nothing to wake
           }
           case "dead":

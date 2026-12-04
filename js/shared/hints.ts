@@ -120,10 +120,10 @@ export function withoutHintBlock(text: string): string {
 /** The seal of the hints block that closes `text` — what a reader acks once it showed it. */
 export const sealOf = (text: string): string | null => sealed(text)?.seal ?? null;
 
-/** A door client's ack (bridge/doorhints.ts): it showed the block of `seal` in a text that opened a turn. */
-export const shownLine = (s: string): string => JSON.stringify({ shown: s });
-
-/** The seal a door client's line acks; null — not an ack. */
+/**
+ * The seal a door client's line `{"shown": seal}` acks (bridge/doorhints.ts): it showed that block
+ * in a text that opened a turn; null — not an ack.
+ */
 export function shownIn(line: string): string | null {
   try {
     const v = JSON.parse(line) as { shown?: unknown };
@@ -134,13 +134,11 @@ export function shownIn(line: string): string | null {
 }
 
 /**
- * The line a door client writes to the bridge on attach: it closes its wakes with the block.
- * A client without it (an earlier build) never shows one: the bridge keeps no debt for it and
- * leaves the hint in the tool reply (bridge/hints.ts).
+ * Whether a line a door client wrote answering the door's ask, `{"takes": ["hints"]}`, says it
+ * closes its wakes with the block. A client that never says it (an earlier build, and in this
+ * release every shipped door client — only OpenCode reads hints from a wake, case №6254 [147])
+ * shows none: the bridge keeps no debt for it and leaves the hint in the tool reply.
  */
-export const TAKES_HINTS = JSON.stringify({ takes: ["hints"] });
-
-/** Whether a line a door client wrote says it takes hints. */
 export function takesHints(line: string): boolean {
   try {
     const v = JSON.parse(line) as { takes?: unknown };

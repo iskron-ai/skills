@@ -257,56 +257,26 @@ for (const settles of ["rejects", "enters"])
     assert.doesNotMatch(marks, /direct-held/, "not marked seen: the platform keeps it");
   });
 
-// The missed-hints block the bridge sends with a wake (graph #6751; review of №973, round 2):
-// it closes only a word that wakes the agent — a new turn at idle; a word steered into the
-// running turn or held for its first step carries none.
+// The missed hints (graph #6751): in this PR only OpenCode reads them from a wake (№6254 [147]).
+// dsh does not answer the door's ask, so its session's hints stay in the tool reply; a block an
+// event might carry anyway is not shown, nor acked.
 const HINTS = hintsText([
   { id: "weave:r1#5", kind: "weave", need: ["k"], text: "ПРОТКИ запись #5", nodes: [] },
 ]);
-/** The door asks the hearing about the hints (round 5): what the hearing writes back is kept. */
-function askedDoor(s) {
+
+test("hints: dsh takes no hints — it answers no ask, and its word at idle goes without a block", async (t) => {
+  const s = await session(t, "startup");
+  await s.attach();
   const said = [];
   for (const c of s.box.conns) c.on("data", (d) => said.push(String(d)));
   s.box.send({ kind: "asks", hintsAsked: true });
-  return () => said.join("");
-}
-
-test("hints: a word steered into the running turn carries no hint block and acks none", async (t) => {
-  const s = await session(t, "startup");
-  await s.attach();
-  const said = askedDoor(s);
-  await s.preStep(s.root.agent, [TASK]);
-  s.frame("direct-steer-hints", HINTS);
-  assert(await until(() => s.root.got.length === 1));
-  assert.equal(s.root.got[0].target, "next-step");
-  assert.doesNotMatch(s.root.got[0].m.content[0].text, /ПРОТКИ/);
-  await new Promise((r) => setTimeout(r, 100));
-  assert.doesNotMatch(said(), /"shown"/, "a steered word acked a block it did not show");
-});
-
-test("hints: a word held for the running turn's first step carries no hint block", async (t) => {
-  const s = await session(t, "startup");
-  await s.attach();
-  s.frame("direct-first-hints", HINTS);
-  await new Promise((r) => setTimeout(r, 100));
-  const d = await s.preStep(s.root.agent, [TASK]);
-  const said = texts(d.messages);
-  assert.equal(said.length, 2, said.join("\n---\n"));
-  assert.match(said[1], /прямое слово соседа/);
-  assert.doesNotMatch(said[1], /ПРОТКИ/);
-});
-
-test("hints: a word that opens a new turn at idle closes with the hint block and acks it", async (t) => {
-  const s = await session(t, "startup");
-  await s.attach();
-  const said = askedDoor(s);
   await s.preStep(s.root.agent, [TASK]);
   s.root.agent.status = "idle";
   s.handlers.get("agent/status")?.({ agent: s.root.agent, status: "idle" });
   s.frame("direct-idle-hints", HINTS);
   assert(await until(() => s.root.got.length === 1));
   assert.equal(s.root.got[0].target, "next-turn");
-  assert.match(s.root.got[0].m.content[0].text, /прямое слово соседа[\s\S]*ПРОТКИ запись #5/);
-  const seal = /⟨([0-9a-f]{8})⟩/.exec(HINTS)?.[1];
-  assert(await until(() => said().includes(`{"shown":"${seal}"}`)), `no ack: ${said()}`);
+  assert.doesNotMatch(s.root.got[0].m.content[0].text, /ПРОТКИ/);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(said.join(""), "", "dsh wrote to the door: it said it takes hints, or acked");
 });
