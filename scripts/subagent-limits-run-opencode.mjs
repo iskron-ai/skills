@@ -114,7 +114,7 @@ try {
   verdict(ok("root", "skill", "establish-mcp") && ok("root", "iskron_realm") && ok("root", "subagent", "general") && ok("root", "subagent", "ally"), "root: establish-mcp, iskron_realm and both subagents complete");
   const denied = part("child", "skill", "establish-mcp")?.error?.type === "permission.rejected";
   const unavailable = /No tool named "iskron_realm"/.test(part("child", "iskron_realm")?.error?.message ?? "");
-  verdict(allowAll ? !denied : denied, `child: establish-mcp ${allowAll ? "loads (allow-all wins)" : "refused by permission"}`);
+  verdict(allowAll ? ok("child", "skill", "establish-mcp") : denied, `child: establish-mcp ${allowAll ? "loads (allow-all wins)" : "refused by permission"}`);
   verdict(ok("child", "skill", "writing"), "child: writing loads");
   verdict(ok("child", "skill", "my-own"), "child: the user's own skill loads");
   verdict(allowAll ? ok("child", "iskron_realm") : unavailable, `child: iskron_realm ${allowAll ? "completes (allow-all wins)" : "not available"}`);
