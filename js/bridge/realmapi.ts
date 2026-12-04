@@ -51,21 +51,24 @@ function keep(api: string): string {
 function keptApi(): string | null {
   try {
     const k = JSON.parse(readFileSync(keptFile(), "utf8")) as { server?: unknown; api?: unknown };
-    return k.server === CFG.serverUrl && typeof k.api === "string" ? k.api : null;
+    return sameServer(k.server) && typeof k.api === "string" ? k.api : null;
   } catch {
     return null;
   }
 }
 
-const originOf = (url: unknown): string | null => {
+/** The MCP server's address in one form: scheme, host, port and path — two deployments on one origin differ by path. */
+const serverOf = (url: unknown): string | null => {
   try {
-    return typeof url === "string" ? new URL(url).origin : null;
+    if (typeof url !== "string") return null;
+    const u = new URL(url);
+    return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, "")}`;
   } catch {
     return null;
   }
 };
 const sameServer = (server: unknown): boolean =>
-  originOf(server) !== null && originOf(server) === originOf(CFG.serverUrl);
+  serverOf(server) !== null && serverOf(server) === serverOf(CFG.serverUrl);
 
 function apiOf(): string | null {
   if (H.currentUrl) return keep(apiBase(H.currentUrl));

@@ -190,6 +190,38 @@ test("a fresher hold record of another server gives no api: the bearer stays wit
   assert.ok((fake.state.counts.realm_list ?? 0) >= 1, "its own server answered");
 });
 
+// Two deployments on one origin differ by path: a record or a saved api of the other path is not
+// this server's — the bearer never goes to its api.
+test("a hold record and a saved api of the same origin but another path give no api", async (t) => {
+  const { fake, dir, up } = await setup(t);
+  const other = await startFakeNks({ pat: PAT });
+  t.after(() => other.stop());
+  const otherOrigin = new URL(other.mcpUrl).origin;
+  const sibling = `${new URL(fake.mcpUrl).origin}/mcp-other`; // this server's origin, another path
+  mkdirSync(join(dir, "standings"), { recursive: true });
+  writeFileSync(
+    holdFilePathOf(dir, "sibling--931--_nks_nks-dev"),
+    JSON.stringify({
+      realm: "@nks/nks-dev",
+      karta: "931",
+      name: "sibling",
+      url: `${otherOrigin.replace(/^http/, "ws")}/api/channel/ws/tok`,
+      statusUrl: null,
+      left: true,
+      server: sibling,
+      at: Date.now() + 60_000,
+    }) + "\n",
+  );
+  writeFileSync(
+    join(dir, "api-base.json"),
+    JSON.stringify({ server: sibling, api: `${otherOrigin}/api` }) + "\n",
+  );
+  const b = await up();
+  const r = await b.call(method("realm"), { realm: "nks-dev" });
+  assert.equal(r.result?.realm, "@nks/nks-dev", `${JSON.stringify(r)}\n${b.stderr}`);
+  assert.equal(other.state.counts.realm_list ?? 0, 0, "no list asked of the other deployment");
+});
+
 // The api's list in pages (#12113): every page is read; a later page failing leaves the list
 // unread — a root asks the realm tool, a satellite keeps the name as given.
 async function paged(t, down) {
