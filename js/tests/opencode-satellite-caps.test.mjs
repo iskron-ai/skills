@@ -244,7 +244,10 @@ test("a moved satellite's change heard while the root is down reaches both catal
   };
   const bridges = () => {
     try {
-      return execFileSync("pgrep", ["-f", REAL_BRIDGE], { encoding: "utf8" })
+      // This process's own children only: a parallel test file's bridges are never touched.
+      return execFileSync("pgrep", ["-P", String(process.pid), "-f", REAL_BRIDGE], {
+        encoding: "utf8",
+      })
         .split(/\s+/)
         .filter(Boolean);
     } catch {
