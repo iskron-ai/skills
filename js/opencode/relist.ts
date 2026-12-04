@@ -5,26 +5,48 @@
 // instance of the process (twins.ts `heldInProcess`, the lookup the moved child's reads use), else
 // a root of this instance or the spare; the child's own bridge rereads its list too, the answer
 // dropped, so its next change is heard as well. No full bridge at hand — the change stays pending
-// and the next call through a full (non-child) bridge relists. Fetches go one at a time.
+// in this instance; its next call retries by the same lookup (through a child's call too: its
+// root's bridge in any instance), and a list any instance of the same grant fetched later than the
+// change settles it. Fetches go one at a time.
 //
 // Publication is each instance's own choke point: every list that lands in an instance's catalog
-// — its first list, its relists, a list fetched by another instance through a bridge this one owns
-// — goes through this instance's one serialized queue and `applyList` (the asked_at rule, the
-// commit only after reload). A publish that fails leaves THIS instance pending; its next call
-// through a full bridge relists.
+// — its first list, its relists, a list fetched by another instance (through a bridge this one
+// owns, or while this one was pending) — goes through this instance's one serialized queue and
+// `applyList` (the asked_at rule, the commit only after reload). A publish that fails leaves THIS
+// instance pending.
 /* eslint-disable @typescript-eslint/no-explicit-any -- globalThis registry */
 import { GLOBAL_PREFIX, OPENCODE, PLUGIN } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
-import { applyList, type Catalog, listTools } from "./bridge-io.ts";
+import { applyList, authDir, type Catalog, listTools } from "./bridge-io.ts";
 import type { Slot } from "./slot.ts";
 import { heldInProcess, slotOwners } from "./twins.ts";
 
 /** One list into an instance's catalog, with the moment it was asked. */
 export type Publish = (list: unknown[], askedAt: number) => Promise<boolean>;
 
-/** Each instance's publish queue by its slots map (twins.ts `slotOwners` names a slot's map). */
-const publishers = (): WeakMap<object, Publish> =>
-  ((globalThis as any)[`${GLOBAL_PREFIX}Publishers`] ??= new WeakMap<object, Publish>());
+/** An instance's catalog door in the process registry. */
+interface Door {
+  slots: object;
+  grant: string;
+  live: () => boolean;
+  /** A list asked at `askedAt`: settles a change pending since no later and lands; `always` — lands anyway. */
+  settle: (list: unknown[], askedAt: number, always?: boolean) => void;
+}
+const doors = (): Set<Door> => ((globalThis as any)[`${GLOBAL_PREFIX}CatalogDoors`] ??= new Set());
+
+/** A full bridge for `s`'s catalog: its own if full, else its root's in any instance, a root here, the spare. */
+function fullSlot(
+  s: Slot,
+  root: string | null,
+  slots: ReadonlyMap<string, Slot>,
+  spare: Slot | null,
+): Slot | null {
+  if (!s.child && !s.bridge.failure) return s;
+  const held = root ? heldInProcess(root) : null;
+  if (held && !held.bridge.failure) return held;
+  for (const x of slots.values()) if (!x.child && !x.bridge.failure) return x;
+  return spare && !spare.bridge.failure ? spare : null;
+}
 
 /** The slot whose bridge relists on a list_changed heard by `heard`; none — null. */
 export async function catalogSlot(
@@ -36,10 +58,7 @@ export async function catalogSlot(
   if (!heard.child) return heard;
   void heard.bridge.request("tools/list", {}).catch(() => {});
   const root = heard.session ? await rootOf(heard.session).catch(() => null) : null;
-  const held = root ? heldInProcess(root) : null;
-  if (held && !held.bridge.failure) return held;
-  for (const s of slots.values()) if (!s.child && !s.bridge.failure) return s;
-  return spare && !spare.bridge.failure ? spare : null;
+  return fullSlot(heard, root, slots, spare);
 }
 
 export interface RelistDoors {
@@ -54,7 +73,8 @@ export interface RelistDoors {
 }
 
 export function createRelist(d: RelistDoors) {
-  let pending = false;
+  let pendingAt = 0; // when the change kept pending was last marked; 0 — none
+  const mark = (): void => void (pendingAt = Date.now());
   let queue: Promise<unknown> = Promise.resolve();
   /** This instance's one publish queue; false — not published (the caller may retry itself). */
   const publish: Publish = (list, askedAt) => {
@@ -65,7 +85,7 @@ export function createRelist(d: RelistDoors) {
           d.say(words(OPENCODE).serverChanged(list.length), "info");
         return true;
       } catch (e) {
-        pending = true; // not published: this instance's next full-bridge call relists
+        mark(); // not published: this instance's next call relists
         if (d.live()) d.say(words(PLUGIN).relistFailed((e as Error).message), "warning");
         return false;
       }
@@ -73,7 +93,17 @@ export function createRelist(d: RelistDoors) {
     queue = step;
     return step;
   };
-  publishers().set(d.slots, publish);
+  const self: Door = {
+    slots: d.slots,
+    grant: authDir(),
+    live: d.live,
+    settle(list, askedAt, always = false) {
+      const settled = pendingAt > 0 && pendingAt <= askedAt;
+      if (settled) pendingAt = 0;
+      if (settled || always) void publish(list, askedAt);
+    },
+  };
+  doors().add(self);
 
   let fetching = false;
   let next: Slot | null = null;
@@ -84,12 +114,17 @@ export function createRelist(d: RelistDoors) {
       const askedAt = Date.now();
       const list = await listTools(s.bridge);
       const owner = slotOwners().get(s);
-      const other = owner && owner !== d.slots ? publishers().get(owner) : undefined;
-      // The bridge's own instance had its server mark cleared by this list: it publishes it too.
-      if (other) void other(list, askedAt);
+      for (const o of doors()) {
+        if (o === self) continue;
+        if (!o.live()) doors().delete(o);
+        // The bridge's own instance had its server mark cleared by this list: it publishes it too.
+        else if (owner && o.slots === owner) o.settle(list, askedAt, true);
+        // An instance of the same grant pending since before this list: it lands there as well.
+        else if (o.grant === self.grant) o.settle(list, askedAt);
+      }
       await publish(list, askedAt);
     } catch (e) {
-      pending = true; // refused: the next full-bridge call retries
+      mark(); // refused: the next call retries
       if (d.live()) d.say(words(PLUGIN).relistFailed((e as Error).message), "warning");
     } finally {
       fetching = false;
@@ -101,16 +136,22 @@ export function createRelist(d: RelistDoors) {
   return {
     publish,
     relist(s: Slot): void {
-      void catalogSlot(s, d.slots, d.spare(), d.rootOf).then((b) => {
-        if (b) return run(b);
-        pending = true;
-      });
+      void catalogSlot(s, d.slots, d.spare(), d.rootOf).then((b) => (b ? run(b) : mark()));
     },
-    /** After a call through `s`: a full bridge relists a change kept pending. */
+    /**
+     * After a call through `s`: a change kept pending relists by a full bridge for it — its own,
+     * or a child's root's in any instance (the same lookup as at the change).
+     */
     afterCall(s: Slot): void {
-      if (!pending || s.child || s.bridge.failure) return;
-      pending = false;
-      void run(s);
+      if (!pendingAt) return;
+      const since = pendingAt;
+      pendingAt = 0;
+      void (async () => {
+        const root = s.child && s.session ? await d.rootOf(s.session).catch(() => null) : null;
+        const b = fullSlot(s, root, d.slots, d.spare());
+        if (b) return run(b);
+        if (!pendingAt) pendingAt = since; // still no full bridge: keep it pending
+      })();
     },
   };
 }

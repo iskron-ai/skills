@@ -27,9 +27,20 @@ const TOOLS = [
   ...SETTINGS,
 ].map((name) => ({ name, description: name, inputSchema: { type: "object" } }));
 
+/**
+ * One scenario's fake and its own grant dir — shared by the scenario's instances, not by the
+ * next scenario: a later probe does not wait on an earlier one's closed sockets and markers.
+ */
+async function scene(t) {
+  const was = process.env.ISKRON_BRIDGE_AUTH_DIR;
+  process.env.ISKRON_BRIDGE_AUTH_DIR = mkdtempSync(join(SANDBOX, "caps-grant-"));
+  t.after(() => (process.env.ISKRON_BRIDGE_AUTH_DIR = was));
+  return setup(t);
+}
+
 /** A root seated and its child stood as a satellite, both through the real bridge. */
 async function pair(t, { stand = true } = {}) {
-  const { fake, cwd } = await setup(t);
+  const { fake, cwd } = await scene(t);
   fake.state.tools = TOOLS;
   const rec = await plugin(
     {
@@ -178,7 +189,7 @@ test("two changes heard only by a satellite both reach the catalog", async (t) =
 // the second instance has no root slot and no spare left. The change still reaches the catalog: the
 // root's bridge is found across instances, as the child's reads find it.
 test("a moved satellite's list_changed relists by its root's bridge in the other instance", async (t) => {
-  const { fake, cwd } = await setup(t);
+  const { fake, cwd } = await scene(t);
   fake.state.tools = TOOLS;
   const elsewhere = mkdtempSync(join(SANDBOX, "caps-moved-"));
   const sessions = [
@@ -211,10 +222,66 @@ test("a moved satellite's list_changed relists by its root's bridge in the other
   await until(() => A.tools().has("iskron_moved"), "the new tool in A's catalog", 8000);
 });
 
+// A moved satellite hears list_changed while its root's bridge is down and no spare stands: the
+// change stays pending in the satellite's instance. The root back, the next calls relist by it —
+// both instances' catalogs get the new tool.
+test("a moved satellite's change heard while the root is down reaches both catalogs once the root is back", async (t) => {
+  const { fake, cwd } = await scene(t);
+  fake.state.tools = TOOLS;
+  const elsewhere = mkdtempSync(join(SANDBOX, "caps-down-"));
+  const sessions = [
+    { id: "root", location: { directory: cwd } },
+    { id: "child", parentID: "root", location: { directory: elsewhere } },
+  ];
+  const env = {
+    ISKRON_BRIDGE_PATH: REAL_BRIDGE,
+    ISKRON_BRIDGE_URL: fake.mcpUrl,
+    ISKRON_BRIDGE_TOKEN: "nks_pat_stand",
+    ISKRON_BRIDGE_DAEMON: "0",
+    ISKRON_BRIDGE_NO_UPDATE: "1",
+    ISKRON_BRIDGE_IDLE_MS: "800",
+    ISKRON_BRIDGE_REAP_MS: "100",
+  };
+  const bridges = () => {
+    try {
+      return execFileSync("pgrep", ["-f", REAL_BRIDGE], { encoding: "utf8" })
+        .split(/\s+/)
+        .filter(Boolean);
+    } catch {
+      return [];
+    }
+  };
+  const A = await plugin(env, { location: { directory: cwd }, sessions });
+  const B = await plugin(env, { location: { directory: elsewhere }, sessions });
+  t.after(async () => (await B.stop(), await A.stop()));
+  await until(() => A.tools().has("iskron_stand") && B.tools().has("iskron_stand"), "tools");
+  await new Promise((r) => setTimeout(r, 1500)); // both spares are reaped
+  const before = new Set(bridges());
+  await A.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931", name: "down-root" }, "root");
+  const rootPids = bridges().filter((p) => !before.has(p));
+  assert.ok(rootPids.length > 0, "the root's bridge is seen");
+  await B.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931" }, "child");
+  await new Promise((r) => setTimeout(r, 1500)); // B's spare is reaped
+  for (const p of rootPids) process.kill(Number(p), "SIGKILL"); // the root's bridge is down
+  await new Promise((r) => setTimeout(r, 500));
+  const fresh = { name: "iskron_down", description: "down", inputSchema: { type: "object" } };
+  fake.state.tools = [...TOOLS, fresh];
+  await fake.control({ list_changed: true });
+  await B.call("iskron_orient", { realm: "@nks/nks-dev" }, "child"); // only the child hears it
+  await new Promise((r) => setTimeout(r, 500));
+  assert.ok(!B.tools().has("iskron_down"), "no full bridge: the change waits");
+  // The root is back: its calls come through a new bridge.
+  await A.call("iskron_orient", { realm: "@nks/nks-dev" }, "root").catch(() => {});
+  await A.call("iskron_orient", { realm: "@nks/nks-dev" }, "root");
+  await B.call("iskron_orient", { realm: "@nks/nks-dev" }, "child");
+  await until(() => B.tools().has("iskron_down"), "the new tool in B's catalog", 8000);
+  await until(() => A.tools().has("iskron_down"), "the new tool in A's catalog", 8000);
+});
+
 // The owner instance publishes a list fetched through its bridge by another instance through its
 // own queue: a failed reload there leaves that instance pending, and its next call publishes.
 test("the owner instance's failed publish is retried by its own next call", async (t) => {
-  const { fake, cwd } = await setup(t);
+  const { fake, cwd } = await scene(t);
   fake.state.tools = TOOLS;
   const elsewhere = mkdtempSync(join(SANDBOX, "caps-owner-"));
   const sessions = [
@@ -262,7 +329,7 @@ test("the owner instance's failed publish is retried by its own next call", asyn
 // bridge) is still reloading when A's own relist brings a newer one; the older reload then fails.
 // Publication is one queue per instance and a restore never covers a newer list: A stays new.
 test("an older publish whose reload fails after a newer one does not undo it", async (t) => {
-  const { fake, cwd } = await setup(t);
+  const { fake, cwd } = await scene(t);
   const tool = (name) => ({ name, description: name, inputSchema: { type: "object" } });
   fake.state.tools = TOOLS;
   const elsewhere = mkdtempSync(join(SANDBOX, "caps-overlap-"));
@@ -337,7 +404,7 @@ test("a relist whose reload rejects once is published by the next call", async (
 // A change heard by a satellite while no full bridge stands (the root's bridge down, the spare gone)
 // is kept pending and relisted by the next full bridge a call goes through.
 test("a satellite's list_changed while the root's bridge is down reaches the catalog once it is back", async (t) => {
-  const { fake, cwd } = await setup(t);
+  const { fake, cwd } = await scene(t);
   fake.state.tools = TOOLS;
   const rec = await plugin(
     {
@@ -410,7 +477,7 @@ test("two relists in a row: the older list answering last does not overwrite the
 // The catalog's disk cache is shared by the grant's instances: a list asked earlier, answering
 // last in one instance, is not written over the newer list another instance asked later.
 test("two instances: an older list answering last does not overwrite the newer one on disk", async (t) => {
-  const { fake, cwd } = await setup(t);
+  const { fake, cwd } = await scene(t);
   const tool = (name) => ({ name, description: name, inputSchema: { type: "object" } });
   fake.state.tools = TOOLS;
   const elsewhere = mkdtempSync(join(SANDBOX, "caps-disk-"));
@@ -451,7 +518,7 @@ test("two instances: an older list answering last does not overwrite the newer o
 // The first catalog's publish fails (reload rejects once) with no cache: no call can come through an
 // empty catalog, so the first-list loop retries the publish on its own until it lands.
 test("a first publish refused once, no cache: the first-list loop retries it", async (t) => {
-  const { fake, cwd } = await setup(t);
+  const { fake, cwd } = await scene(t);
   fake.state.tools = TOOLS;
   rmSync(join(process.env.ISKRON_BRIDGE_AUTH_DIR, "opencode-tools.json"), { force: true });
   let refused = false;
@@ -485,7 +552,7 @@ test("a first publish refused once, no cache: the first-list loop retries it", a
 });
 
 test("a delayed first list after a fresh relist: the catalog stays new", async (t) => {
-  const { fake, cwd } = await setup(t);
+  const { fake, cwd } = await scene(t);
   const tool = (name) => ({ name, description: name, inputSchema: { type: "object" } });
   fake.state.tools = [...TOOLS, tool("iskron_old")];
   fake.state.listDelays = [2500]; // the first list ("old") answers late
