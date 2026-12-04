@@ -149,6 +149,11 @@ export function setupChannel(pi: ExtensionAPI): (params: any) => void {
     graphHandoff = null;
   });
 
+  // The missed hints close only a word that opens a turn — the agent idle; one steered into a
+  // running turn carries none, and the debt stays open for the next wake (shared/hints.ts).
+  const opening = (text: string, hints?: string): string =>
+    ctxRef?.isIdle?.() === false ? text : withHintBlock(text, hints);
+
   // One batch — one word into the turn: stale frames or a wake-up with the backlog. Gathered
   // of a case the batch shows rides in it, counted in that case, so the case is named once (#9654).
   function sendBatch(ev: ChannelEvent): void {
@@ -158,9 +163,8 @@ export function setupChannel(pi: ExtensionAPI): (params: any) => void {
     pi.sendMessage(
       {
         customType: LOGGERS.channel,
-        // A wake: it closes with the missed hints the batch came with (shared/hints.ts).
         content: markFrame(
-          withHintBlock(
+          opening(
             Array.isArray(ev.frames) && ev.body
               ? batchBodyText(frames, ev.body, got)
               : (ev.text ?? ""),
@@ -289,7 +293,7 @@ export function setupChannel(pi: ExtensionAPI): (params: any) => void {
         pi.sendMessage(
           {
             customType: LOGGERS.channel,
-            content: markFrame(withHintBlock(text, ev.hints)), // a wake: with the missed hints
+            content: markFrame(opening(text, ev.hints)),
             display: true,
             details: frame ?? { raw },
           },

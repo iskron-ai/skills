@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { addressed, ask, graphPosed } from "./room-frames.mjs";
+import { addressed, ask, directWord, graphPosed } from "./room-frames.mjs";
 
 const { setupChannel: piChannel } = await import("../extension/channel.ts");
 
@@ -20,13 +20,32 @@ const frameEv = (f) => ({
 async function pi() {
   const sent = [];
   const on = new Map();
+  const state = { idle: true };
   const deliver = piChannel({
     on: (name, fn) => on.set(name, fn),
-    sendMessage: (m, o) => sent.push({ text: m.content, trigger: o?.triggerTurn }),
+    sendMessage: (m, o) =>
+      sent.push({ text: m.content, trigger: o?.triggerTurn, as: o?.deliverAs }),
   });
-  await on.get("session_start")?.({}, { isIdle: () => true });
-  return { sent, on, deliver };
+  await on.get("session_start")?.({}, { isIdle: () => state.idle });
+  return { sent, on, deliver, state };
 }
+
+// Ревью №973, круг 4, п. 3: кадр, вложенный в идущий ход (steer), блока не несёт — долг остаётся
+// открытым; кадр, открывающий ход (агент свободен), несёт.
+test("pi: a frame steered into a running turn carries no hint block; one that opens a turn does", async () => {
+  const { sent, deliver, state } = await pi();
+  state.idle = false; // the agent's turn runs
+  deliver(frameEv(withHint(directWord("dw-1"))));
+  const steered = sent.filter((m) => m.trigger === true);
+  assert.equal(steered.length, 1, JSON.stringify(sent));
+  assert.equal(steered[0].as, "steer", "the frame did not go into the running turn");
+  assert.doesNotMatch(steered[0].text, new RegExp(TEXT), steered[0].text);
+  state.idle = true;
+  deliver(frameEv(withHint(directWord("dw-2"))));
+  const opened = sent.filter((m) => m.trigger === true).slice(1);
+  assert.equal(opened.length, 1, JSON.stringify(sent));
+  assert.equal(opened[0].text.split(TEXT).length - 1, 1, opened[0].text);
+});
 
 test("pi: the graph handoff into a turn a person started carries no hint block", async () => {
   const { sent, on, deliver } = await pi();
