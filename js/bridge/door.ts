@@ -33,6 +33,7 @@ import { closeServerKeeping, stampOf, unlinkOwned, writeOwned } from "./doorfile
 import { marksOf } from "./fanout.ts";
 import { GraphRetirements } from "./graph-retirements.ts";
 import { formerKeysOf } from "./holdrecord.ts";
+import { cutFor, heldIds, whenOrdersRead } from "./ordergate.ts";
 import { countOnly, emitBatch, RoomBatch } from "./roomstack.ts";
 import { StaleBurst } from "./stale.ts";
 import { log } from "./streams.ts";
@@ -130,6 +131,8 @@ export function frameEvent(raw: string, frame: Frame | null, seen: string): Chan
 export class Door {
   readonly key: string;
   readonly clients = new Set<Socket>();
+  /** Clients attached while the orders read after a hello is not through: their ring waits for it (ordergate.ts). */
+  private readonly attaching = new Set<Socket>();
   readonly ring: { raw: string; frame: Frame | null }[] = [];
   /** Delivered frames — the same memory the exit watchdog reads (../shared/seen.ts). */
   seen: Set<string>;
@@ -148,6 +151,10 @@ export class Door {
   addressDerived = false;
   /** Why the local socket did not come up; null — up or still coming up. */
   listenError: string | null = null;
+  /** Closed: its seat is released — a frame held for it goes to no one (ordergate.ts giveOut). */
+  closed = false;
+  /** Closed for a daemon handover, its seat going on at the successor: held frames are spooled. */
+  handedOver = false;
   private server: Server | null = null;
   private freshen: ReturnType<typeof setInterval> | null = null;
   /** Stamps of the .key and .sock this door laid (doorfiles.ts): close removes only those. */
@@ -228,6 +235,9 @@ export class Door {
   broadcast(ev: ChannelEvent): void {
     const line = JSON.stringify(ev) + "\n";
     for (const c of this.clients) {
+      // A client waiting for its ring gets a frame with it — only a hello reaches here while the gate
+      // is closed, and the ring holds it; what the gate holds comes after the ring (ordergate.ts).
+      if (ev.kind === "frame" && this.attaching.has(c)) continue;
       try {
         c.write(line);
       } catch {
@@ -256,27 +266,41 @@ export class Door {
         unlinkSync(path);
       } catch {}
     }
-    const gone = (sock: Socket): void => void this.clients.delete(sock);
+    const gone = (sock: Socket): void => {
+      this.clients.delete(sock);
+      this.attaching.delete(sock);
+    };
     const onClient = bindScope((sock: Socket) => {
       this.clients.add(sock);
       sock.on("close", () => gone(sock));
       sock.on("error", () => gone(sock));
       this.hooks.onAttach();
+      // While the gate is closed the ring waits, then goes before what the gate held (ordergate.ts).
+      this.attaching.add(sock);
+      whenOrdersRead(() => replay(sock));
+    });
+    const replay = (sock: Socket): void => {
+      this.attaching.delete(sock);
+      if (this.closed || sock.destroyed) return;
       // Replay only ring frames no local client has delivered yet (the delivering client
       // marks them; the file is reread), so a re-armed watchdog never hands the same ring
       // twice; frames held in a room batch come with it; a tact superseded later in
       // the ring is folded and marked by the bridge (#6569).
       const folded = foldedTacts(this.ring.map((r) => r.frame));
       for (const f of folded) if (f.id) noteSeen(this.seenPath, String(f.id), this.seen);
+      // A frame whose batch the gate holds comes with that batch, after the ring — not twice.
+      const gated = heldIds();
       const candidates = this.ring
         .filter(
           ({ frame }) =>
             frame?.type !== "message" ||
             (!folded.has(frame) &&
               !this.marks(String(frame.id ?? "")) &&
-              !this.roomBatch.holds(frame)),
+              !this.roomBatch.holds(frame) &&
+              !gated.has(String(frame.id ?? ""))),
         )
-        .concat(this.roomBatch.takeGraph(), this.blockedGraph.splice(0));
+        .concat(this.roomBatch.takeGraph(), this.blockedGraph.splice(0))
+        .filter(({ frame }) => !cutFor(this, frame)); // a seat whose stop is heard: its ring to no one
       const waiting = candidates.filter(({ raw, frame }) => this.approveGraph(raw, frame));
       if (this.blockedGraph.length) {
         // A failed newer update must never let the older ring copy escape instead.
@@ -313,7 +337,7 @@ export class Door {
       // Seat taken and the watchdog re-armed: silence would read as hearing.
       const late = this.hooks.lateEvent();
       if (late) sock.write(JSON.stringify(late) + "\n");
-    });
+    };
     const srv = createServer(onClient);
     srv.on("error", (e) => {
       this.listenError = e.message;
@@ -394,8 +418,9 @@ export class Door {
    * removes old files by age.
    */
   close(): void {
-    // An undelivered batch goes out now rather than being lost silently.
+    // An undelivered batch goes out now rather than being lost silently; then the door is closed.
     this.flushBatches();
+    this.closed = true;
     this.stale.drop();
     for (const c of this.clients) {
       try {

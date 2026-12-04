@@ -2259,6 +2259,169 @@ test("no successor takes the place: the outgoing daemon closes the socket at the
   });
 });
 
+// #7519: кадр, который держат ворота уходящего демона (чтение открытых приказов после hello
+// ещё идёт), при смене демона уходит в спул первым — преемник отдаёт его после своего чтения;
+// сборка, державшая его лишь в памяти, теряет слово.
+test("a word the gate holds during the orders read survives a daemon handover: the successor gives it", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const d = await updatableDaemon(dir);
+    try {
+      const a = bridge({}, [], INIT_PI);
+      await handshake(a);
+      const r = await stand(a, { realm: "nks-dev", karta: 931, name: "win-g" });
+      assert.ok(!r.result?.isError, textOf(r));
+      await waitFor("the place's socket", () => fake.state.ws.size === 1);
+      let reads = 0;
+      fake.state.requestHook = (req, res, u) => {
+        if (u.pathname !== "/api/me/orders" || req.method !== "GET") return false;
+        const since = Number(u.searchParams.get("since") || 0);
+        const late = reads++ === 0 ? 4000 : 0; // the outgoing daemon's read holds its gate
+        setTimeout(() => {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ items: [], next_since: since }));
+        }, late).unref();
+        return true;
+      };
+      await fake.control({ ws_close: 1012 });
+      await waitFor("the read on the new hello", () => reads > 0, 10_000);
+      await fake.control({ ws_say: { name: "win-g", text: "держанное воротами", id: "gate-g" } });
+      const heard = () =>
+        a.notifications.some((n) =>
+          JSON.stringify(n.params?.data ?? {}).includes("держанное воротами"),
+        );
+      await new Promise((res) => setTimeout(res, 300));
+      assert.ok(!heard(), "held by the gate while the read is open");
+      d.bump();
+      await waitFor("the handover", () => /handing over to/.test(journalOf(dir)), 10_000);
+      await waitFor("the held word given by the successor", heard, 30_000).catch((e) => {
+        throw new Error(`${e.message}\n${journalOf(dir)}`);
+      });
+    } finally {
+      d.cleanup();
+    }
+  });
+});
+
+// #7519: пачка побудки, чей таймер сработал при закрытых воротах, при смене демона уходит в
+// спул вся — показанные кадры и посчитанные: преемник собирает ту же пачку, ни один не потерян.
+test("a wake batch of 21 held by the gate survives a daemon handover whole: the successor gives all 21", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const d = await updatableDaemon(dir, { ISKRON_BRIDGE_BACKLOG_MS: "1000" });
+    try {
+      const a = bridge({}, [], INIT_PI);
+      await handshake(a);
+      const r = await stand(a, { realm: "nks-dev", karta: 931, name: "win-k" });
+      assert.ok(!r.result?.isError, textOf(r));
+      await waitFor("the place's socket", () => fake.state.ws.size === 1);
+      let reads = 0;
+      fake.state.requestHook = (req, res, u) => {
+        if (u.pathname !== "/api/me/orders" || req.method !== "GET") return false;
+        const since = Number(u.searchParams.get("since") || 0);
+        const late = reads++ === 0 ? 4000 : 0; // the outgoing daemon's read holds its gate
+        setTimeout(() => {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ items: [], next_since: since }));
+        }, late).unref();
+        return true;
+      };
+      const ids = Array.from({ length: 21 }, (_, i) => `wake-k-${i}`);
+      const at = Date.now();
+      await fake.control({
+        ws_send_many: ids.map((id, i) =>
+          JSON.stringify({
+            type: "message",
+            id,
+            received_at: new Date(at + i).toISOString(),
+            provenance: { via: "platform" },
+            body: `побудка ${i}`,
+          }),
+        ),
+      });
+      await fake.control({ ws_close: 1012 }); // the batch's timer fires while the gate is closed
+      await waitFor("the read on the new hello", () => reads > 0, 10_000);
+      await new Promise((res) => setTimeout(res, 1500));
+      const given = (id) =>
+        a.notifications.some((n) => JSON.stringify(n.params?.data ?? {}).includes(`"${id}"`));
+      assert.ok(!ids.some(given), "held by the gate while the read is open");
+      d.bump();
+      await waitFor("the handover", () => /handing over to/.test(journalOf(dir)), 10_000);
+      await waitFor("all 21 given by the successor", () => ids.every(given), 30_000).catch((e) => {
+        throw new Error(`${e.message}: ${ids.filter((id) => !given(id))}\n${journalOf(dir)}`);
+      });
+    } finally {
+      d.cleanup();
+    }
+  });
+});
+
+// #7519: кадр места рядом, которое сессия отпустила, пока ворота его держали, при смене демона
+// в спул не уходит — иначе преемник показал бы его основному месту словом о чужом кадре.
+test("a held frame of a seat beside released meanwhile is not spooled on a daemon handover", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const d = await updatableDaemon(dir);
+    try {
+      const a = bridge({}, [], INIT_PI);
+      await handshake(a);
+      const ra = await stand(a, { realm: "nks-dev", karta: 931, name: "main-r" });
+      assert.ok(!ra.result?.isError, textOf(ra));
+      const rb = await stand(a, { realm: "drugoy", karta: 48, name: "side-r" });
+      assert.ok(!rb.result?.isError, `beside: ${textOf(rb)}`);
+      await waitFor("the place's socket", () => fake.state.ws.size === 1);
+      const [realm, side] = [...fake.state.channels.values()]
+        .flatMap((c) => [...c.places])
+        .find(([, p]) => p.name === "side-r");
+      let reads = 0;
+      fake.state.requestHook = (req, res, u) => {
+        if (u.pathname !== "/api/me/orders" || req.method !== "GET") return false;
+        const since = Number(u.searchParams.get("since") || 0);
+        const late = reads++ === 0 ? 6000 : 0; // the outgoing daemon's read holds its gate
+        setTimeout(() => {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ items: [], next_since: since }));
+        }, late).unref();
+        return true;
+      };
+      await fake.control({ ws_close: 1012 });
+      await waitFor("the read on the new hello", () => reads > 0, 10_000);
+      await fake.control({
+        ws_send: JSON.stringify({
+          type: "message",
+          id: "side-r-1",
+          received_at: new Date().toISOString(),
+          to_standing_id: side.standing_id,
+          to_standing: "@tester:side-r",
+          realm,
+          karta_seq: 48,
+          body: "отпущенному месту рядом",
+        }),
+      });
+      const carrying = () =>
+        a.notifications.filter((n) =>
+          JSON.stringify(n.params?.data ?? {}).includes("отпущенному месту рядом"),
+        );
+      await new Promise((res) => setTimeout(res, 300));
+      assert.deepEqual(carrying(), [], "held by the gate while the read is open");
+      const rev = await a.request("tools/call", {
+        name: "iskron_channel",
+        arguments: { action: "revoke", realm: "drugoy", karta: 48, standing: "side-r" },
+      });
+      assert.ok(!rev.result?.isError, `revoke: ${textOf(rev)}`);
+      const [first] = daemonPids(dir);
+      d.bump();
+      await waitFor("the handover", () => /handing over to/.test(journalOf(dir)), 10_000);
+      await waitFor("the outgoing daemon to leave", () => !alive(first), 20_000);
+      await new Promise((res) => setTimeout(res, 1000));
+      assert.deepEqual(
+        carrying().map((n) => n.params.data.kind),
+        [],
+        "the released seat's frame came back through the spool",
+      );
+    } finally {
+      d.cleanup();
+    }
+  });
+});
+
 // #6586, лежалый спул: место не вернулось часами (спутник, сокет без стояния), спул
 // лежит; новый hello того же места досылает его не живым — пометкой stale, пачкой лежалых.
 test("a spool left for hours is not delivered as live: the next hello of the place gives it as stale", async () => {
