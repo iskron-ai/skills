@@ -5,10 +5,11 @@
 //
 // ISKRON_BRIDGE_PATH aims the probe at any copy of the bridge.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { test } from "node:test";
 
 import { OPENCODE_CLIENT } from "../shared/clients.ts";
-import { stand, textOf, until } from "./ownseat-kit.mjs";
+import { FILE, NODE, stand, textOf, until } from "./ownseat-kit.mjs";
 import { pause, seatId, standing } from "./stoporder-kit.mjs";
 
 const DRUGOY = "@nks/drugoy";
@@ -85,6 +86,31 @@ for (const [who, clientInfo] of [
     await pause(300);
     assert.deepEqual(given(b, "after-reconnect"), [], "the word went in before the stop");
   });
+
+// A watchdog attaching after the stop is heard gets the seat's ring without its unread words:
+// replayed, they would wake the agent after the order.
+test("a watchdog attaching while the stop's accepted is slow replays no unread word of the ring", async (t) => {
+  const { fake, dir, b, id } = await standing(t);
+  await fake.control({ ws_send: word("ring-word") }); // no watchdog: it waits unread in the ring
+  await until(() => given(b, "ring-word").length > 0, "the word into the ring");
+  await fake.control({ orders_ack_delay: { accepted: 1800 } });
+  await fake.control({ stop_order: { id: "ord-ring", standing_id: id } });
+  await pause(200);
+  const out = { text: "" };
+  const proc = spawn(NODE, [FILE, "watchdog", "proba--931--_nks_nks-dev", "--auth-dir", dir], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(() => proc.kill("SIGKILL"));
+  proc.stdout.on("data", (c) => (out.text += c));
+  proc.stderr.on("data", (c) => (out.text += c));
+  await until(
+    () => proc.exitCode !== null,
+    `the watchdog to leave on the stop:\n${out.text}`,
+    10_000,
+  );
+  assert.match(out.text, /снято|taken off/, `the stop word is its last line:\n${out.text}`);
+  assert.doesNotMatch(out.text, /ring-word/, `the ring's word was replayed:\n${out.text}`);
+});
 
 // The bound is per page: pages that keep answering, each within the timeout, keep the frames
 // waiting even when the whole read takes longer than one timeout.

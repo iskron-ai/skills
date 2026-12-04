@@ -33,6 +33,7 @@ import { closeServerKeeping, stampOf, unlinkOwned, writeOwned } from "./doorfile
 import { marksOf } from "./fanout.ts";
 import { GraphRetirements } from "./graph-retirements.ts";
 import { formerKeysOf } from "./holdrecord.ts";
+import { cutFor } from "./ordergate.ts";
 import { countOnly, emitBatch, RoomBatch } from "./roomstack.ts";
 import { StaleBurst } from "./stale.ts";
 import { log } from "./streams.ts";
@@ -278,7 +279,8 @@ export class Door {
               !this.marks(String(frame.id ?? "")) &&
               !this.roomBatch.holds(frame)),
         )
-        .concat(this.roomBatch.takeGraph(), this.blockedGraph.splice(0));
+        .concat(this.roomBatch.takeGraph(), this.blockedGraph.splice(0))
+        .filter(({ frame }) => !cutFor(this, frame)); // a seat whose stop is heard: its ring to no one
       const waiting = candidates.filter(({ raw, frame }) => this.approveGraph(raw, frame));
       if (this.blockedGraph.length) {
         // A failed newer update must never let the older ring copy escape instead.

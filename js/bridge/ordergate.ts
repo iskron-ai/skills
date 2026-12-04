@@ -68,23 +68,29 @@ function attempt(
   }, asking);
 }
 
+type Seat = { key: string; closed: boolean };
+type Framed = { type?: unknown; id?: unknown } | null;
+
+/**
+ * A frame for `door` goes to no one (true): its seat is gone or its stop heard — said in the log.
+ * hello goes on. Live delivery (withheld) and the ring a watchdog gets on attaching (door.ts) ask it.
+ */
+export function cutFor(door: Seat, frame: Framed): boolean {
+  if (frame?.type === "hello" || !(door.closed || isCut(door.key))) return false;
+  const id = typeof frame?.id === "string" ? frame.id : "?";
+  const why = door.closed ? "its seat is gone" : "its stop order is heard";
+  log(`frame ${id} for ${door.key} not given: ${why}`);
+  return true;
+}
+
 /**
  * A frame for `door` is not given now (true): its seat is gone or its stop heard — to no one,
  * said in the log; or the orders read after a hello is not through — `give` gives it to the same
  * door after it. hello goes on.
  */
-export function withheld(
-  door: { key: string; closed: boolean },
-  frame: { type?: unknown; id?: unknown } | null,
-  give: () => void,
-): boolean {
+export function withheld(door: Seat, frame: Framed, give: () => void): boolean {
   if (frame?.type === "hello") return false;
-  if (door.closed || isCut(door.key)) {
-    const id = typeof frame?.id === "string" ? frame.id : "?";
-    const why = door.closed ? "its seat is gone" : "its stop order is heard";
-    log(`frame ${id} for ${door.key} not given: ${why}`);
-    return true;
-  }
+  if (cutFor(door, frame)) return true;
   const gate = G.gate;
   if (!gate) return false;
   void gate.then(give);
