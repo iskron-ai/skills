@@ -126,12 +126,24 @@ export const AGENTS = [
   ],
 }));
 
-/** Agents by id under replayed transforms, as the plugin API's AgentEditor. */
-function agentRegistry() {
+/**
+ * Agents by id under replayed transforms, as the plugin API's AgentEditor. `userRules` — rules the
+ * user's configuration gives an agent by id; `persist` — a replay starts from the last result, not
+ * from the configuration: a transform that is not idempotent piles its rules up.
+ */
+function agentRegistry({ userRules = {}, persist = false } = {}) {
   const transforms = [];
   let current = new Map();
+  const fresh = () =>
+    new Map(
+      AGENTS.map((a) => {
+        const c = structuredClone(a);
+        c.permissions.push(...structuredClone(userRules[a.id] ?? []));
+        return [a.id, c];
+      }),
+    );
   const replay = () => {
-    const m = new Map(AGENTS.map((a) => [a.id, structuredClone(a)]));
+    const m = persist && current.size ? current : fresh();
     const editor = {
       list: () => [...m.values()],
       get: (id) => m.get(id),
@@ -167,6 +179,7 @@ function fakeCtx({
   faults = {}, // the session API's failures a probe asks for (keepalive)
   initialTools = [],
   initialMcp = {},
+  agentOpts = {}, // agentRegistry: { userRules, persist }
 } = {}) {
   const prompts = [];
   const synthetics = [];
@@ -177,7 +190,7 @@ function fakeCtx({
   const hooks = {};
   const tools = registry(initialTools);
   const commands = registry();
-  const agents = agentRegistry();
+  const agents = agentRegistry(agentOpts);
   const mcpTransforms = [];
   let mcpEntries = new Map(Object.entries(initialMcp));
   let [mcpConnected, mcpReloads] = [false, 0];

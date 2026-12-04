@@ -30,10 +30,11 @@ export const SUBAGENT_RULES: readonly Rule[] = [
 export const ROOT_RULE: Rule = { action: SETTINGS_PERMISSION, resource: "*", effect: "allow" };
 
 const SETTINGS = new Set(SETTINGS_TOOLS.map((n) => tool(n)));
-const ours = (r: Rule): boolean =>
-  [...SUBAGENT_RULES, ROOT_RULE].some(
-    (s) => s.action === r.action && s.resource === r.resource && s.effect === r.effect,
-  );
+const same = (a: Rule, b: Rule): boolean =>
+  a.action === b.action && a.resource === b.resource && a.effect === b.effect;
+/** The list already ends with these rules, in order. */
+const closes = (have: readonly Rule[], add: readonly Rule[]): boolean =>
+  have.length >= add.length && add.every((r, i) => same(have[have.length - add.length + i], r));
 
 /** False — this OpenCode has no agent or tool transform: subagents keep every skill and tool. */
 export async function setupSubagentLimits(ctx: Context): Promise<boolean> {
@@ -51,9 +52,12 @@ export async function setupSubagentLimits(ctx: Context): Promise<boolean> {
   await agent.transform((editor) => {
     for (const a of editor.list())
       editor.update(String(a.id), (x) => {
-        const own = (x.permissions ?? []).filter((r) => !ours(r as Rule));
+        // The user's rules are never taken out; a replay that finds ours already closing the list
+        // adds nothing.
+        const have = (x.permissions ?? []) as Rule[];
         const add = a.mode === "subagent" ? SUBAGENT_RULES : [ROOT_RULE];
-        x.permissions = [...own, ...add.map((r) => ({ ...r }))];
+        if (closes(have, add)) return;
+        x.permissions = [...have, ...add.map((r) => ({ ...r }))];
       });
   });
   return true;

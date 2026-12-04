@@ -5,6 +5,7 @@
 // at any copy.
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import { SETTINGS_PERMISSION, SETTINGS_SKILLS } from "../delivery/index.ts";
@@ -98,6 +99,42 @@ test("a subagent-mode agent is denied the delivery's settings skills and the set
   for (const s of SETTINGS)
     assert.equal(rec.tools().get(s)?.options?.permission, SETTINGS_PERMISSION, `${s} names it`);
   assert.equal(rec.tools().get("iskron_orient")?.options?.permission, undefined, "graph unnamed");
+});
+
+test("the user's own agent rules are never taken out, and ours are laid once across reloads", async (t) => {
+  const mine = { action: "skill", resource: "minding", effect: "deny" };
+  const rec = await plugin(
+    { ISKRON_BRIDGE_PATH: join(SANDBOX, "no-such-bridge.mjs") },
+    {
+      agentOpts: {
+        persist: true,
+        userRules: {
+          build: [{ action: "skill", resource: "minding", effect: "allow" }, mine],
+          general: [mine],
+        },
+      },
+    },
+  );
+  t.after(() => rec.stop());
+  await rec.ctx.agent.reload();
+  await rec.ctx.agent.reload();
+  const agents = rec.agents();
+  assert.equal(effect(agents.get("build"), "skill", "minding"), "deny", "the user's deny stands");
+  assert.ok(
+    agents.get("build").permissions.some((r) => JSON.stringify(r) === JSON.stringify(mine)),
+    "build keeps the user's rule",
+  );
+  assert.ok(
+    agents.get("general").permissions.filter((r) => JSON.stringify(r) === JSON.stringify(mine))
+      .length >= 1,
+    "general keeps the user's rule",
+  );
+  const count = (id, r) =>
+    agents.get(id).permissions.filter((x) => JSON.stringify(x) === JSON.stringify(r)).length;
+  const settingsDeny = { action: SETTINGS_PERMISSION, resource: "*", effect: "deny" };
+  const settingsAllow = { action: SETTINGS_PERMISSION, resource: "*", effect: "allow" };
+  assert.equal(count("general", settingsDeny), 1, "subagent rules laid once");
+  assert.equal(count("build", settingsAllow), 1, "the root's rule laid once");
 });
 
 test("a satellite's compaction reads the human's rules by the root's bridge: no settings call on its own", async (t) => {
