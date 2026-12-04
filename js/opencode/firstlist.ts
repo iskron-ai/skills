@@ -35,7 +35,7 @@ export interface FirstListOptions {
   stopped: () => boolean;
   state: Catalog & { serverSeen: boolean };
   /** Into the instance's catalog through its one publish queue (relist.ts). */
-  publish: (list: unknown[], askedAt: number) => Promise<void>;
+  publish: (list: unknown[], askedAt: number) => Promise<boolean>;
   say: Say;
   /** The first list failed — the bridge died or the server refused; the retries go on. */
   missed: () => void;
@@ -46,7 +46,7 @@ export async function listInBackground(o: FirstListOptions): Promise<void> {
   const W = words(OPENCODE);
   let first = o.spawn();
   o.spare.set(first);
-  let [misses, deaths] = [0, 0]; // deaths in a row: the replacement pause grows, no spawn storm
+  let [misses, deaths, unpublished] = [0, 0, 0]; // in a row: the pause grows, no spawn storm
   for (;;) {
     if (o.stopped()) return;
     try {
@@ -55,7 +55,12 @@ export async function listInBackground(o: FirstListOptions): Promise<void> {
       const list = await listTools(first.bridge);
       o.state.serverSeen = true;
       // Through the instance's one publish queue: a relist asked later keeps its list (#12111).
-      await o.publish(list, askedAt);
+      // Not published — this loop retries on its own: an empty catalog has no call to retry by.
+      if (!(await o.publish(list, askedAt))) {
+        if (o.stopped()) return;
+        await sleep(retryPause(unpublished++));
+        continue;
+      }
       o.say(W.raised(list.length), "info");
       return;
     } catch (e) {

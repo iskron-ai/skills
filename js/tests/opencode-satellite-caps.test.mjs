@@ -448,6 +448,42 @@ test("two instances: an older list answering last does not overwrite the newer o
 
 // Every write of the catalog goes through one choke point: the first list, answering after a relist
 // asked later, does not replace the newer catalog.
+// The first catalog's publish fails (reload rejects once) with no cache: no call can come through an
+// empty catalog, so the first-list loop retries the publish on its own until it lands.
+test("a first publish refused once, no cache: the first-list loop retries it", async (t) => {
+  const { fake, cwd } = await setup(t);
+  fake.state.tools = TOOLS;
+  rmSync(join(process.env.ISKRON_BRIDGE_AUTH_DIR, "opencode-tools.json"), { force: true });
+  let refused = false;
+  const rec = await plugin(
+    {
+      ISKRON_BRIDGE_PATH: REAL_BRIDGE,
+      ISKRON_BRIDGE_URL: fake.mcpUrl,
+      ISKRON_BRIDGE_TOKEN: "nks_pat_stand",
+      ISKRON_BRIDGE_DAEMON: "0",
+      ISKRON_BRIDGE_NO_UPDATE: "1",
+      ISKRON_MCP_AUTH_POLL_MS: "200",
+    },
+    {
+      location: { directory: cwd },
+      sessions: [{ id: "root", location: { directory: cwd } }],
+      beforeSetup: (r) => {
+        const reload = r.ctx.tool.reload;
+        r.ctx.tool.reload = async () => {
+          if (!refused) {
+            refused = true;
+            throw new Error("first reload refused");
+          }
+          return reload();
+        };
+      },
+    },
+  );
+  t.after(() => rec.stop());
+  await until(() => refused, "the first publish tried and refused", 8000);
+  await until(() => rec.tools().has("iskron_orient"), "the first catalog on retry", 8000);
+});
+
 test("a delayed first list after a fresh relist: the catalog stays new", async (t) => {
   const { fake, cwd } = await setup(t);
   const tool = (name) => ({ name, description: name, inputSchema: { type: "object" } });

@@ -20,7 +20,7 @@ import type { Slot } from "./slot.ts";
 import { heldInProcess, slotOwners } from "./twins.ts";
 
 /** One list into an instance's catalog, with the moment it was asked. */
-export type Publish = (list: unknown[], askedAt: number) => Promise<void>;
+export type Publish = (list: unknown[], askedAt: number) => Promise<boolean>;
 
 /** Each instance's publish queue by its slots map (twins.ts `slotOwners` names a slot's map). */
 const publishers = (): WeakMap<object, Publish> =>
@@ -55,17 +55,19 @@ export interface RelistDoors {
 
 export function createRelist(d: RelistDoors) {
   let pending = false;
-  let queue: Promise<void> = Promise.resolve();
-  /** This instance's one publish queue. */
+  let queue: Promise<unknown> = Promise.resolve();
+  /** This instance's one publish queue; false — not published (the caller may retry itself). */
   const publish: Publish = (list, askedAt) => {
     const step = queue.then(async () => {
-      if (!d.live()) return;
+      if (!d.live()) return true;
       try {
         if ((await applyList(d.state, list, askedAt, d.reload)) === "changed")
           d.say(words(OPENCODE).serverChanged(list.length), "info");
+        return true;
       } catch (e) {
         pending = true; // not published: this instance's next full-bridge call relists
         if (d.live()) d.say(words(PLUGIN).relistFailed((e as Error).message), "warning");
+        return false;
       }
     });
     queue = step;

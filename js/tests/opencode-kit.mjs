@@ -545,6 +545,7 @@ export async function plugin(env = {}, ctxOpts = {}) {
         super(...args);
       }
     };
+  ctxOpts.beforeSetup?.(rec); // a probe's hand on the context before the plugin sees it
   try {
     rec.cleanup = await def.setup(rec.ctx);
   } finally {
