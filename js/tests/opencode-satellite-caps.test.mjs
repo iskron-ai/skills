@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { test } from "node:test";
 
-import { SETTINGS_PERMISSION } from "../delivery/index.ts";
+import { SETTINGS_PERMISSION, SETTINGS_SKILLS } from "../delivery/index.ts";
 import { AGENTS, plugin, REAL_BRIDGE, SANDBOX, until } from "./opencode-kit.mjs";
 import { setup } from "./ownseat-kit.mjs";
 
@@ -66,7 +66,7 @@ function effect(agent, action, resource) {
   return got;
 }
 
-test("a subagent-mode agent is denied the delivery's settings skills and the settings tools, not the user's own skills; primary and all agents are untouched", async (t) => {
+test("a subagent-mode agent is denied the delivery's settings skills and the settings tools, not the user's own skills; primary and all agents get only an allow on the settings action", async (t) => {
   const { rec } = await pair(t, { stand: false });
   const agents = rec.agents();
   for (const id of ["general", "explore"]) {
@@ -79,12 +79,22 @@ test("a subagent-mode agent is denied the delivery's settings skills and the set
     assert.equal(effect(a, SETTINGS_PERMISSION, "iskron_realm"), "deny", `${id}: settings`);
     assert.equal(effect(a, "read", "x"), "allow", `${id}: its other rules stand`);
   }
+  const before = (id) => AGENTS.find((a) => a.id === id).permissions;
+  const allow = { action: SETTINGS_PERMISSION, resource: "*", effect: "allow" };
   for (const id of ["build", "plan", "ally"])
+    assert.deepEqual(agents.get(id).permissions, [...before(id), allow], `${id}: one rule added`);
+  for (const id of ["general", "explore"]) {
+    const added = agents.get(id).permissions.slice(before(id).length);
+    assert.deepEqual(before(id), agents.get(id).permissions.slice(0, before(id).length), id);
     assert.deepEqual(
-      agents.get(id).permissions,
-      AGENTS.find((a) => a.id === id).permissions,
-      `${id} untouched`,
+      added,
+      [
+        ...SETTINGS_SKILLS.map((s) => ({ action: "skill", resource: s, effect: "deny" })),
+        { action: SETTINGS_PERMISSION, resource: "*", effect: "deny" },
+      ],
+      `${id}: the subagent rules as before`,
     );
+  }
   for (const s of SETTINGS)
     assert.equal(rec.tools().get(s)?.options?.permission, SETTINGS_PERMISSION, `${s} names it`);
   assert.equal(rec.tools().get("iskron_orient")?.options?.permission, undefined, "graph unnamed");

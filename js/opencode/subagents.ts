@@ -1,7 +1,7 @@
 // The satellite's narrowing as agent configuration (graph @nks/nks-dev, #12115; architect #2270):
 // every agent of mode `subagent` gets, at load, permissions that deny the delivery's skills whose
 // groups file names a group beyond graph,case, and the settings-group tools; the user's own skills
-// stay as the agent had them; `primary` and `all` agents stay as they are.
+// stay as the agent had them; `primary` and `all` agents get only an allow on the settings action.
 // Observed on OpenCode 2.4.3 (scratch serve, scripted provider): the skill tool asks
 // `skill` with the skill id as its resource; an agent's later rule wins over its earlier `*`; a
 // plugin tool is checked only when it names an action in `options.permission`, and an agent
@@ -23,9 +23,17 @@ export const SUBAGENT_RULES: readonly Rule[] = [
   { action: SETTINGS_PERMISSION, resource: "*", effect: "deny" },
 ];
 
+/**
+ * A primary or all agent's one rule: its settings tools stay unchecked as before the tools named
+ * the action — a user's ask-by-default policy does not start asking the root.
+ */
+export const ROOT_RULE: Rule = { action: SETTINGS_PERMISSION, resource: "*", effect: "allow" };
+
 const SETTINGS = new Set(SETTINGS_TOOLS.map((n) => tool(n)));
 const ours = (r: Rule): boolean =>
-  SUBAGENT_RULES.some((s) => s.action === r.action && s.resource === r.resource);
+  [...SUBAGENT_RULES, ROOT_RULE].some(
+    (s) => s.action === r.action && s.resource === r.resource && s.effect === r.effect,
+  );
 
 /** False — this OpenCode has no agent or tool transform: subagents keep every skill and tool. */
 export async function setupSubagentLimits(ctx: Context): Promise<boolean> {
@@ -42,11 +50,11 @@ export async function setupSubagentLimits(ctx: Context): Promise<boolean> {
   });
   await agent.transform((editor) => {
     for (const a of editor.list())
-      if (a.mode === "subagent")
-        editor.update(String(a.id), (x) => {
-          const own = (x.permissions ?? []).filter((r) => !ours(r as Rule));
-          x.permissions = [...own, ...SUBAGENT_RULES.map((r) => ({ ...r }))];
-        });
+      editor.update(String(a.id), (x) => {
+        const own = (x.permissions ?? []).filter((r) => !ours(r as Rule));
+        const add = a.mode === "subagent" ? SUBAGENT_RULES : [ROOT_RULE];
+        x.permissions = [...own, ...add.map((r) => ({ ...r }))];
+      });
   });
   return true;
 }
