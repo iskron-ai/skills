@@ -112,6 +112,33 @@ test("a watchdog attaching while the stop's accepted is slow replays no unread w
   assert.doesNotMatch(out.text, /ring-word/, `the ring's word was replayed:\n${out.text}`);
 });
 
+// A watchdog attaching while the orders read after a hello is open waits for it, as live delivery
+// does: an order the socket missed cuts the seat before the ring is replayed.
+test("a watchdog attaching during the orders read after a reconnect gets its ring only after the read", async (t) => {
+  const { fake, dir, b, id } = await standing(t);
+  await fake.control({ ws_send: word("ring-word") }); // no watchdog: it waits unread in the ring
+  await until(() => given(b, "ring-word").length > 0, "the word into the ring");
+  await fake.control({ stop_order: { id: "ord-gate", standing_id: id, frame: false } });
+  slowReads(fake, 1500);
+  const reads = fake.state.orders.reads;
+  await fake.control({ ws_close: 1012 });
+  await until(() => fake.state.orders.reads > reads, "the read on the new hello", 10_000);
+  const out = { text: "" };
+  const proc = spawn(NODE, [FILE, "watchdog", "proba--931--_nks_nks-dev", "--auth-dir", dir], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(() => proc.kill("SIGKILL"));
+  proc.stdout.on("data", (c) => (out.text += c));
+  proc.stderr.on("data", (c) => (out.text += c));
+  await until(
+    () => proc.exitCode !== null,
+    `the watchdog to leave on the stop:\n${out.text}`,
+    10_000,
+  );
+  assert.match(out.text, /снято|taken off/, `the stop word is its last line:\n${out.text}`);
+  assert.doesNotMatch(out.text, /ring-word/, `the ring's word was replayed:\n${out.text}`);
+});
+
 // The bound is per page: pages that keep answering, each within the timeout, keep the frames
 // waiting even when the whole read takes longer than one timeout.
 test("an order the socket missed on the read's second page, each page 3 s: no word before the stop", async (t) => {

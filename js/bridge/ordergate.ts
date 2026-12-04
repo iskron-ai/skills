@@ -96,3 +96,10 @@ export function withheld(door: Seat, frame: Framed, give: () => void): boolean {
   void gate.then(give);
   return true;
 }
+
+/** `then` now, or once the orders read after a hello is through (a watchdog's ring, door.ts). */
+export function whenOrdersRead(then: () => void): void {
+  const gate = G.gate;
+  if (gate) void gate.then(then);
+  else then();
+}

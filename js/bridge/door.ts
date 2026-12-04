@@ -33,7 +33,7 @@ import { closeServerKeeping, stampOf, unlinkOwned, writeOwned } from "./doorfile
 import { marksOf } from "./fanout.ts";
 import { GraphRetirements } from "./graph-retirements.ts";
 import { formerKeysOf } from "./holdrecord.ts";
-import { cutFor } from "./ordergate.ts";
+import { cutFor, whenOrdersRead } from "./ordergate.ts";
 import { countOnly, emitBatch, RoomBatch } from "./roomstack.ts";
 import { StaleBurst } from "./stale.ts";
 import { log } from "./streams.ts";
@@ -131,6 +131,8 @@ export function frameEvent(raw: string, frame: Frame | null, seen: string): Chan
 export class Door {
   readonly key: string;
   readonly clients = new Set<Socket>();
+  /** Clients attached while the orders read after a hello is not through: their ring waits for it (ordergate.ts). */
+  private readonly attaching = new Set<Socket>();
   readonly ring: { raw: string; frame: Frame | null }[] = [];
   /** Delivered frames — the same memory the exit watchdog reads (../shared/seen.ts). */
   seen: Set<string>;
@@ -231,6 +233,8 @@ export class Door {
   broadcast(ev: ChannelEvent): void {
     const line = JSON.stringify(ev) + "\n";
     for (const c of this.clients) {
+      // A client still waiting for its ring gets a frame with it (the ring holds it), the rest at once.
+      if (ev.kind === "frame" && this.attaching.has(c)) continue;
       try {
         c.write(line);
       } catch {
@@ -259,12 +263,22 @@ export class Door {
         unlinkSync(path);
       } catch {}
     }
-    const gone = (sock: Socket): void => void this.clients.delete(sock);
+    const gone = (sock: Socket): void => {
+      this.clients.delete(sock);
+      this.attaching.delete(sock);
+    };
     const onClient = bindScope((sock: Socket) => {
       this.clients.add(sock);
       sock.on("close", () => gone(sock));
       sock.on("error", () => gone(sock));
       this.hooks.onAttach();
+      // After a hello the ring waits for the orders read, as live delivery does (ordergate.ts).
+      this.attaching.add(sock);
+      whenOrdersRead(() => replay(sock));
+    });
+    const replay = (sock: Socket): void => {
+      this.attaching.delete(sock);
+      if (this.closed || sock.destroyed) return;
       // Replay only ring frames no local client has delivered yet (the delivering client
       // marks them; the file is reread), so a re-armed watchdog never hands the same ring
       // twice; frames held in a room batch come with it; a tact superseded later in
@@ -317,7 +331,7 @@ export class Door {
       // Seat taken and the watchdog re-armed: silence would read as hearing.
       const late = this.hooks.lateEvent();
       if (late) sock.write(JSON.stringify(late) + "\n");
-    });
+    };
     const srv = createServer(onClient);
     srv.on("error", (e) => {
       this.listenError = e.message;
