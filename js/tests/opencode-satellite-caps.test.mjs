@@ -5,7 +5,7 @@
 // at any copy.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -280,6 +280,45 @@ test("two relists in a row: the older list answering last does not overwrite the
   await new Promise((r) => setTimeout(r, 2000)); // past the late "old" answer
   assert.ok(rec.tools().has("iskron_new"), "the catalog ends new");
   assert.ok(!rec.tools().has("iskron_old"), "the old answer did not land last");
+});
+
+// The catalog's disk cache is shared by the grant's instances: a list asked earlier, answering
+// last in one instance, is not written over the newer list another instance asked later.
+test("two instances: an older list answering last does not overwrite the newer one on disk", async (t) => {
+  const { fake, cwd } = await setup(t);
+  const tool = (name) => ({ name, description: name, inputSchema: { type: "object" } });
+  fake.state.tools = TOOLS;
+  const elsewhere = mkdtempSync(join(SANDBOX, "caps-disk-"));
+  const sessions = [
+    { id: "rootA", location: { directory: cwd } },
+    { id: "rootB", location: { directory: elsewhere } },
+  ];
+  const env = {
+    ISKRON_BRIDGE_PATH: REAL_BRIDGE,
+    ISKRON_BRIDGE_URL: fake.mcpUrl,
+    ISKRON_BRIDGE_TOKEN: "nks_pat_stand",
+    ISKRON_BRIDGE_DAEMON: "0",
+    ISKRON_BRIDGE_NO_UPDATE: "1",
+  };
+  const A = await plugin(env, { location: { directory: cwd }, sessions });
+  const B = await plugin(env, { location: { directory: elsewhere }, sessions });
+  t.after(async () => (await B.stop(), await A.stop()));
+  await until(() => A.tools().has("iskron_orient") && B.tools().has("iskron_orient"), "tools");
+  await A.call("iskron_orient", { realm: "@nks/nks-dev" }, "rootA");
+  await B.call("iskron_orient", { realm: "@nks/nks-dev" }, "rootB");
+  const cache = join(process.env.ISKRON_BRIDGE_AUTH_DIR, "opencode-tools.json");
+  fake.state.tools = [...TOOLS, tool("iskron_old")];
+  fake.state.listDelays = [1500]; // A asks first; its "old" answer comes last
+  await fake.control({ list_changed: true });
+  await A.call("iskron_orient", { realm: "@nks/nks-dev" }, "rootA");
+  await new Promise((r) => setTimeout(r, 200));
+  fake.state.tools = [...TOOLS, tool("iskron_new")];
+  await B.call("iskron_orient", { realm: "@nks/nks-dev" }, "rootB"); // B hears the same change later
+  await until(() => B.tools().has("iskron_new"), "B's new catalog", 8000);
+  await new Promise((r) => setTimeout(r, 2000)); // past A's late answer
+  const disk = readFileSync(cache, "utf8");
+  assert.match(disk, /iskron_new/, "the disk keeps B's newer list");
+  assert.doesNotMatch(disk, /iskron_old/, "A's older answer did not land on disk");
 });
 
 test("a satellite's list_changed does not narrow the shared catalog: the root keeps its settings tools", async (t) => {

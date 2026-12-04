@@ -50,12 +50,13 @@ export async function listInBackground(o: FirstListOptions): Promise<void> {
     if (o.stopped()) return;
     try {
       await first.ready;
+      const askedAt = Date.now();
       const list = await listTools(first.bridge);
       o.state.serverSeen = true;
       const same = JSON.stringify(list) === JSON.stringify(o.state.listed);
       o.state.listed = list;
       o.state.source = W.fromServer();
-      writeCache(list);
+      writeCache(list, askedAt);
       if (!same) await o.reload();
       o.say(W.raised(list.length), "info");
       return;
