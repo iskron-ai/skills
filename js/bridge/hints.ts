@@ -5,6 +5,8 @@
 // frame, a batch whose window closed, a ring replayed to a late watchdog — the event carries the
 // block of those open at that moment (`hints`); the client closes its wake text with it
 // (shared/hints.ts). The reply reaches the harness without the fields; no wake — the hints wait.
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+
 import { DONE_KEY, HINTS_KEY, HINTS_WAKE_KEY, method } from "../delivery/index.ts";
 import { withAsked } from "../shared/fields.ts";
 import { doneOf, type Hint, hintsOf, hintsText } from "../shared/hints.ts";
@@ -15,7 +17,40 @@ import { type JsonRpcMessage } from "./types.ts";
 /** Open hints kept per session; past it the oldest go. */
 export const HINTS_KEEP = 50;
 
-const S = scoped(() => ({ open: new Map<string, Hint>(), readers: [] as object[] }));
+const S = scoped(() => ({
+  open: new Map<string, Hint>(),
+  readers: [] as object[],
+  files: new Set<string>(), // beside each seat's hold record: the debt outlives the bridge
+}));
+
+/**
+ * A seat's door opened in this session (door.ts): the debt written beside its hold record by an
+ * earlier bridge — restarted, or the daemon before a handover — is the session's again, and the
+ * session's debt is kept there from now on. With no reader it goes into the next tool reply.
+ */
+export function restoreHints(path: string): void {
+  S.files.add(path);
+  let kept: Hint[] = [];
+  try {
+    kept = hintsOf(JSON.parse(readFileSync(path, "utf8")));
+  } catch {
+    // none kept, or unreadable: nothing to restore
+  }
+  for (const h of kept) if (!S.open.has(h.id)) S.open.set(h.id, h);
+  keep();
+}
+
+/** The session's debt beside each of its seats' hold records; none — the files go. */
+function keep(): void {
+  const open = [...S.open.values()];
+  for (const p of S.files)
+    try {
+      if (open.length) writeFileSync(p, JSON.stringify(open), { mode: 0o600 });
+      else rmSync(p, { force: true });
+    } catch {
+      // the debt stays in memory; the next change writes again
+    }
+}
 
 /**
  * Initialize params that declare the bridge takes hints: the server then prints no nudge. The
@@ -57,6 +92,7 @@ export function takeHints(reply: JsonRpcMessage, woken = true): JsonRpcMessage {
   for (const id of [...S.open.keys()].slice(0, Math.max(0, S.open.size - HINTS_KEEP)))
     S.open.delete(id);
   if (!fields && !inText.length) return reply;
+  keep();
   const { [HINTS_KEY]: _h, [DONE_KEY]: _d, ...rest } = m;
   const { _meta: _m, ...result } = reply.result as Obj;
   const text = [...new Map(inText.map((h) => [h.id, h.text])).values()].join("\n");

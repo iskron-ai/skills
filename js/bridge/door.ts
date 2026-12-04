@@ -21,6 +21,7 @@ import {
 } from "../shared/seen.ts";
 import { type BatchBody } from "../shared/stalebatch.ts";
 import {
+  holdFilePathOf,
   keyFilePathOf,
   privateDirProblem,
   seenFilePathOf,
@@ -33,7 +34,7 @@ import { CFG } from "./config.ts";
 import { closeServerKeeping, stampOf, unlinkOwned, writeOwned } from "./doorfiles.ts";
 import { marksOf } from "./fanout.ts";
 import { GraphRetirements } from "./graph-retirements.ts";
-import { addReader, dropReader, stampHints } from "./hints.ts";
+import { addReader, dropReader, restoreHints, stampHints } from "./hints.ts";
 import { formerKeysOf } from "./holdrecord.ts";
 import { cutFor, heldIds, whenOrdersRead } from "./ordergate.ts";
 import { countOnly, emitBatch, RoomBatch } from "./roomstack.ts";
@@ -197,6 +198,8 @@ export class Door {
     this.serverUrl = CFG.serverUrl;
     this.seen = seenIds(this.seenPath);
     this.retirements = new GraphRetirements(this.seenPath);
+    // The session's hints debt beside the seat's hold record: an earlier bridge's comes back.
+    if (this.persistent) restoreHints(`${holdFilePathOf(this.authDir, key)}.hints`);
   }
 
   /** Receipt reconciliation precedes even a room copy of an old graph event. */

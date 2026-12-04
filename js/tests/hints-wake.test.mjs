@@ -329,6 +329,30 @@ test("open debt of a seat revoked goes into the session's next tool reply", asyn
   assert.equal(count(both), 1, `the debt was lost with the seat:\n${both}`);
 });
 
+// Архитектор, №6254 [115] (б): мост перезапущен при открытом долге — долг лежит рядом с записью
+// держания места и возвращается к преемнику, который место взял; без читателя — в его ответ.
+test("open debt survives a bridge restart: the successor that takes the seat back carries it", async (t) => {
+  const { fake, bridge, dir, standings, wd } = await seatWithWatchdog(t);
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+  assert.equal(count(replyText(await look(bridge, 10))), 0, "no debt: the hint in the reply");
+  bridge.proc.kill("SIGKILL"); // the harness restarts its bridge: no word, no revoke
+  await killed(wd);
+  await waitFor(() => fake.state.ws.size === 0, "the old socket to close");
+  assert.ok(
+    readdirSync(standings).some((f) => f.endsWith(".hold")),
+    "the hold record outlives it",
+  );
+  const second = otherBridge(t, fake, dir);
+  const init = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "p" } };
+  assert.ok((await second.call("initialize", 1, init)).result, "the successor did not open");
+  await fake.control({ places: [{ karta: "931", name: "proba", listening: false }] });
+  const stand = { realm: "nks-dev", karta: 931, name: "proba" };
+  const st = await second.call("tools/call", 2, { name: "iskron_stand", arguments: stand });
+  assert.ok(!st.result?.isError, replyText(st));
+  const next = replyText(await look(second, 3));
+  assert.equal(count(`${replyText(st)}\n${next}`), 1, `the debt was lost in the restart:\n${next}`);
+});
+
 test("a seatless session keeps the hint in the tool reply", async (t) => {
   const { fake, dir } = await connected(t);
   const other = otherBridge(t, fake, dir);
