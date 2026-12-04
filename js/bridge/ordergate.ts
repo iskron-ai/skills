@@ -8,7 +8,7 @@
 // the next hello starts a read of its own.
 import { scoped } from "../shared/scope.ts";
 import { isCut } from "./endedseats.ts";
-import { log } from "./streams.ts";
+import { standingLog } from "./store.ts";
 
 const RETRY_MS = [1000, 2000, 5000, 15_000, 30_000];
 
@@ -72,20 +72,20 @@ type Seat = { key: string; closed: boolean };
 type Framed = { type?: unknown; id?: unknown } | null;
 
 /**
- * A frame for `door` goes to no one (true): its seat is gone or its stop heard — said in the log.
+ * A frame for `door` goes to no one (true): its seat is gone or its stop heard — a line in standings.log.
  * hello goes on. Live delivery (withheld) and the ring a watchdog gets on attaching (door.ts) ask it.
  */
 export function cutFor(door: Seat, frame: Framed): boolean {
   if (frame?.type === "hello" || !(door.closed || isCut(door.key))) return false;
   const id = typeof frame?.id === "string" ? frame.id : "?";
   const why = door.closed ? "its seat is gone" : "its stop order is heard";
-  log(`frame ${id} for ${door.key} not given: ${why}`);
+  standingLog(`frame ${id} for ${door.key} not given: ${why}`);
   return true;
 }
 
 /**
  * A frame for `door` is not given now (true): its seat is gone or its stop heard — to no one,
- * said in the log; or the orders read after a hello is not through — `give` gives it to the same
+ * a line in standings.log; or the orders read after a hello is not through — `give` gives it to the same
  * door after it. hello goes on.
  */
 export function withheld(door: Seat, frame: Framed, give: () => void): boolean {

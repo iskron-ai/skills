@@ -10,7 +10,7 @@ import { test } from "node:test";
 
 import { OPENCODE_CLIENT } from "../shared/clients.ts";
 import { FILE, NODE, stand, textOf, until } from "./ownseat-kit.mjs";
-import { pause, seatId, standing } from "./stoporder-kit.mjs";
+import { journal, pause, seatId, standing } from "./stoporder-kit.mjs";
 
 const DRUGOY = "@nks/drugoy";
 const word = (id) =>
@@ -20,7 +20,7 @@ const given = (b, id) =>
   b.notifications.filter((n) => JSON.stringify(n.params?.data ?? {}).includes(id));
 
 test("a stop frame with a slow api: a person's word after it never reaches the client", async (t) => {
-  const { fake, b, id } = await standing(t);
+  const { fake, dir, b, id } = await standing(t);
   await fake.control({ orders_ack_delay: { accepted: 1800 } });
   await fake.control({ stop_order: { id: "ord-slow", standing_id: id } });
   await pause(100);
@@ -28,6 +28,11 @@ test("a stop frame with a slow api: a person's word after it never reaches the c
   await until(() => kindAt(b, "stopped") >= 0, "the stop word", 8000);
   await pause(300);
   assert.deepEqual(given(b, "after-stop"), [], "the word was given after the stop was heard");
+  assert.match(
+    journal(dir),
+    /frame after-stop for proba--931--_nks_nks-dev not given: its stop order is heard/,
+    "standings.log names the frame not given",
+  );
 });
 
 // The main seat's stop stops the whole session: a seat beside on the same channel is cut with it.
