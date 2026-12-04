@@ -199,9 +199,19 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   );
   const started = startWords(rootSeats, (s) => onboard.prompt(s), closed);
   // The human's rules by the session's own bridge (mindslice.ts, #9817); no seat — none.
+  // A satellite has no settings tools (#12111): its rules go by the root's bridge (#8223); no root
+  // bridge — no slice this turn and one line, never a failing read the strict hook would retry.
   const rulesOf = (s: string, strict = false): Promise<string> | null => {
-    const bridge = half.bridgeOf(s);
-    return bridge ? sliceBy(bridge, { strict }) : null;
+    if (!half.satellite(s)) {
+      const bridge = half.bridgeOf(s);
+      return bridge ? sliceBy(bridge, { strict }) : null;
+    }
+    return rootOf(s).then((root) => {
+      const bridge = root !== s ? half.bridgeOf(root) : null;
+      if (bridge) return sliceBy(bridge, { strict });
+      say(W.satelliteNoSlice(s), "info");
+      return "";
+    });
   };
   const hookContext = createHookContext(closed);
   cancelContext = () => {

@@ -308,12 +308,13 @@ function fakeCtx({
      * A tool call that meets a permission check, the order OpenCode 2.0.24 runs them in:
      * tool "execute.before", then permission "evaluate" with the call's id; returns the effect.
      */
-    ask: async (tool, input, action, resources, effect = "ask") => {
+    ask: async (tool, input, action, resources, effect = "ask", by = {}) => {
       const id = `call-${++calls}`;
+      const { sessionID = "s", agent = "build" } = by; // whose call: a session and its agent
       for (const cb of hooks["tool.execute.before"] ?? [])
-        await cb({ tool, sessionID: "s", agent: "build", messageID: "m", id, input });
+        await cb({ tool, sessionID, agent, messageID: "m", id, input });
       const e = {
-        sessionID: "s",
+        sessionID,
         action,
         resources,
         effect,
@@ -482,6 +483,7 @@ export async function plugin(env = {}, ctxOpts = {}) {
         super(...args);
       }
     };
+  ctxOpts.beforeSetup?.(rec); // a probe's hand on the context before the plugin sees it
   try {
     rec.cleanup = await def.setup(rec.ctx);
   } finally {

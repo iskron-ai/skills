@@ -12,6 +12,7 @@ import { createServer } from "node:http";
 import { dirname } from "node:path";
 
 import { answerRefusal } from "./fake-asks.mjs";
+import { capsFilter, capsOpen, capsState, capsUnknown, capsVisible } from "./fake-caps.mjs";
 import {
   DEVICE_GRANT,
   deviceAuthorize,
@@ -362,6 +363,7 @@ export async function startFakeNks(opts = {}) {
     initAsked: false, // последнее initialize объявило iskron/structured
     initCaps: [], // capabilities каждого initialize, как пришли
     realmStructuredSessions: new Set(), // list data requires this session's declared capability (#466).
+    ...capsState(), // группы тулов сессии по X-Capabilities (fake-caps.mjs)
     tools: opts.tools ?? null, // список тулов целиком, как его отдал бы сервер: схема, которую API отвергнет, — у doctor
     // Сессия открыта credential'ом и умирает вместе с ним (#188 в nks-dev):
     // сменился bearer — старая сессия закрыта. Как сервер отвечает на мёртвый
@@ -657,14 +659,27 @@ export async function startFakeNks(opts = {}) {
     // rN разрешается по short_id в @owner/slug до дверей invites/raised; форма зеркалит
     // живую (app.iskron.ru/api/realms, 2026-10-21).
     if (p === "/api/realms" && req.method === "GET") {
+      // The bridge's graph list (bridge/realmapi.ts, #12113) — no orchestra session header:
+      // counted, slowed and filtered as the realm tool's list is.
+      const own = !req.headers["x-nks-session-id"];
+      if (own) st.counts.realm_list = (st.counts.realm_list ?? 0) + 1;
+      if (own && st.realmDelayMs) await new Promise((r) => setTimeout(r, st.realmDelayMs));
       if (st.apiRealmsDown) return json(res, 503, { error: "unavailable" });
       const bearer = (req.headers.authorization || "").replace(/^Bearer /, "");
       const byPat = !!st.pat && bearer === st.pat;
       if (!byPat && (!st.access || bearer !== st.access))
         return json(res, 401, { error: "unauthorized" });
       st.counts.orchestra_reads++;
-      const limit = Math.min(Number(u.searchParams.get("limit")) || 200, 200);
-      const items = st.realms.slice(0, limit).map((r) => {
+      // Pages (/control {realmsPageSize: n}): next_cursor while more; realmsPageDown — a later page 503.
+      const from = Number(u.searchParams.get("cursor") ?? 0) || 0;
+      if (from && st.realmsPageDown) return json(res, 503, { error: "unavailable" });
+      if (st.realmsPageDelayMs) await new Promise((r) => setTimeout(r, st.realmsPageDelayMs));
+      const limit = Math.min(Number(u.searchParams.get("limit")) || 200, st.realmsPageSize || 200);
+      const listed = st.mind?.missing
+        ? st.realms.filter((r) => r.canon !== "@tester/mind")
+        : st.realms;
+      const more = from + limit < listed.length ? { next_cursor: String(from + limit) } : {};
+      const items = listed.slice(from, from + limit).map((r) => {
         const [owner, slug] = r.canon.replace(/^@/, "").split("/");
         return {
           id: `realm-${r.short}`,
@@ -676,7 +691,7 @@ export async function startFakeNks(opts = {}) {
           owner_handle: owner,
         };
       });
-      return json(res, 200, { items });
+      return json(res, 200, { items, ...more });
     }
 
     const patched = /^\/api\/standings\/([^/]+)$/.exec(p);
@@ -961,6 +976,10 @@ export async function startFakeNks(opts = {}) {
         "initDelayMs", // каждое рукопожатие отвечает на столько позже: видно, сколько их в полёте
         "standingRegisterDelayMs", // каждый register места ложится на столько позже
         "initRefuse", // { status, retryAfter } — рукопожатие отвечает этим (502/503/504 — сервер лёг)
+        "capsRefuse", // "rpc" | "http": рукопожатие с X-Capabilities отказано (fake-caps.mjs)
+        "realmsPageSize", // GET /api/realms страницами по n, next_cursor — пока есть ещё
+        "realmsPageDown", // страница GET /api/realms с cursor — 503
+        "realmsPageDelayMs", // каждая страница GET /api/realms отвечает на столько позже
       ]) {
         if (k in patch) st[k] = patch[k];
       }
@@ -1393,7 +1412,10 @@ export async function startFakeNks(opts = {}) {
         // Поля ответа — только сессии, объявившей capability (#6731); structuredGate включает правило.
         st.initCaps.push(msg.params?.capabilities ?? null);
         st.initAsked = "iskron/structured" in (msg.params?.capabilities?.experimental ?? {});
+        const caps = capsOpen(st, req, msg);
+        if (caps.refuse) return json(res, caps.refuse.status, caps.refuse.body);
         const fresh = token("session");
+        if (caps.groups) st.sessionCaps.set(fresh, caps.groups);
         if (st.initAsked) st.realmStructuredSessions.add(fresh);
         st.sessions.add(fresh);
         st.sessionTokens.set(fresh, bearer);
@@ -1430,6 +1452,8 @@ export async function startFakeNks(opts = {}) {
         res.writeHead(202, extra);
         return res.end();
       }
+      if (msg.method === "tools/call" && !capsVisible(st, sid, msg.params?.name))
+        return json(res, 200, capsUnknown(st, msg), extra);
       if (msg.method === "tools/call" && msg.params?.name === "hold_probe" && st.holdRead) {
         res.writeHead(200, { "content-type": "text/event-stream", "mcp-session-id": sid });
         res.write(`data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/probe" })}\n\n`);
@@ -1447,11 +1471,11 @@ export async function startFakeNks(opts = {}) {
         );
       }
       if (msg.method === "tools/list" && st.tools) {
-        return fixtureReply(
-          res,
-          { jsonrpc: "2.0", id: msg.id, result: { tools: st.tools } },
-          extra,
-        );
+        // listDelays: [ms…] — each next list answers that much later with the list as it was asked.
+        const tools = capsFilter(st, sid, st.tools);
+        const delay = st.listDelays?.shift();
+        if (delay) await new Promise((r) => setTimeout(r, delay));
+        return fixtureReply(res, { jsonrpc: "2.0", id: msg.id, result: { tools } }, extra);
       }
       if (msg.method === "tools/list") {
         return json(
@@ -1483,7 +1507,7 @@ export async function startFakeNks(opts = {}) {
                       description: "Живой канал роли.",
                       inputSchema: { type: "object" },
                     },
-                  ]
+                  ].filter((t) => capsVisible(st, sid, t.name))
                 : [{ name: "nks_orient" }],
             },
           },

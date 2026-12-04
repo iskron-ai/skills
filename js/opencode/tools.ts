@@ -4,14 +4,7 @@ import { LOGGERS, method, OPENCODE, PLUGIN, SPAWNED_FOR_ENV } from "../delivery/
 import { Bridge, toParameters } from "../shared/bridge-client.ts";
 import { words } from "../shared/lang.ts";
 import { createAdopt } from "./adopt.ts";
-import {
-  authDir,
-  buildsLine,
-  findBridge,
-  readCache,
-  refreshToolList,
-  slotReady,
-} from "./bridge-io.ts";
+import { authDir, buildsLine, findBridge, readCache, slotReady } from "./bridge-io.ts";
 import { createChildren } from "./children.ts";
 import { answerHalt } from "./cuts.ts";
 import { listedKind, listInBackground, waitListed } from "./firstlist.ts";
@@ -33,6 +26,7 @@ import type { Context } from "./plugin.ts";
 import { type EndEvent, type PutDown } from "./putdown.ts";
 import { startReaper } from "./reaper.ts";
 import { revokeAsLauncher } from "./release.ts";
+import { createRelist } from "./relist.ts";
 import { toldAside, wireNotes } from "./replynotes.ts";
 import { OwnedSlots, type Reservation } from "./reserve.ts";
 import { canonOf, type SeatAnswer } from "./rootseat-by.ts";
@@ -99,7 +93,7 @@ export async function setupTools(
       path,
       (line) => say(P.bridgeLine(line), "info"),
       (method, params) => {
-        if (method === "notifications/tools/list_changed") return void relist(slot.bridge); // #5406
+        if (method === "notifications/tools/list_changed") return relists.relist(slot); // #5406, #12111
         if (method !== "notifications/message" || params?.logger !== LOGGERS.channel) return;
         if (slot.ownStop) return; // cleanup's revoke is not a new owner stop or a word to a deleted session
         const kind = models.seen(slot, params?.data); // the graphs of its seats too (#7591)
@@ -276,18 +270,13 @@ export async function setupTools(
   const state = {
     listed: readCache() ?? ([] as any[]),
     source: W.fromCache(),
+    askedAt: 0, // when the catalog's list was asked (bridge-io.ts applyList)
     serverSeen: false,
   };
 
-  const relist = (b: Bridge | null) =>
-    b &&
-    refreshToolList(
-      b,
-      state,
-      () => ctx.tool.reload(),
-      say,
-      () => !stopped,
-    );
+  const [reload, live] = [() => ctx.tool.reload(), () => !stopped];
+  // Relisting and this instance's one publish queue (relist.ts, #12111).
+  const relists = createRelist({ slots, spare: () => spare, rootOf, state, reload, say, live });
   const statusText = (): string =>
     statusLines(path, builds, login, state, slots.size, spare ? 1 : 0);
 
@@ -394,6 +383,7 @@ export async function setupTools(
     if (!service && slot.child && slot.satelliteOf && slot.session === sessionID)
       leads.dispatched(sessionID, name, args);
     const result = await slot.bridge.request("tools/call", { name, arguments: args }, { service });
+    relists.afterCall(slot); // a change kept pending while no root bridge stood
     verifyClaim(sessionID, args, result);
     if (slot.session === sessionID && holder.foreign(slot, slots))
       return holder.foreignAnswer(result, name);
@@ -422,7 +412,7 @@ export async function setupTools(
     spare: { get: () => spare, set: (s) => (spare = s) },
     stopped: () => stopped,
     state,
-    reload: () => ctx.tool.reload(),
+    landed: relists.landed,
     say,
     missed: () => (missed = true),
   });

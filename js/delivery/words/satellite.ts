@@ -16,6 +16,8 @@ export interface SatelliteWords {
   notSatellite: () => string;
   derivesName: () => string;
   boardUnread: (text: string) => string;
+  /** The board refused a graph name the satellite could not resolve (no settings, no api found, #12113). */
+  bareRealm: (realm: string, text: string) => string;
   claimsUnsure: (unsure: string, name: string) => string;
   seat: (caller: string, karta: string, ttl: number) => string;
   noCallerId: (caller: string) => string;
@@ -47,6 +49,8 @@ export const SATELLITE: Readonly<Record<Lang, SatelliteWords>> = {
     derivesName: () =>
       "Отказано (мост): имя спутника выводит мост — name, take и room вместе с satellite_of не передаются.",
     boardUnread: (text) => `Отказано: доска не прочиталась — ${text}`,
+    bareRealm: (realm, text) =>
+      `Отказано: спутник не разрешил имя графа «${realm}» в полный адрес — назови его полностью, @owner/slug (он есть в обложке или брифе запустившего). Ответ доски: ${text}`,
     claimsUnsure: (unsure, name) =>
       `заявки имён спутников на этой машине выбор не удержали (${unsure}) — имя ${name} выбрано по доске: уникальность не гарантирована, мост-спутник, вставший разом, мог взять то же имя`,
     seat: (caller, karta, ttl) =>
@@ -83,6 +87,8 @@ export const SATELLITE: Readonly<Record<Lang, SatelliteWords>> = {
     derivesName: () =>
       "Refused (bridge): the bridge derives the satellite's name — name, take and room do not go with satellite_of.",
     boardUnread: (text) => `Refused: the board did not read — ${text}`,
+    bareRealm: (realm, text) =>
+      `Refused: the satellite could not resolve the graph name «${realm}» to a full address — name it fully as @owner/slug (the caller's cover or brief has it). The board answered: ${text}`,
     claimsUnsure: (unsure, name) =>
       `satellite name claims on this machine did not hold the pick (${unsure}) — the name ${name} was picked by the board: uniqueness is not guaranteed, a satellite bridge standing at the same moment may have taken the same name`,
     seat: (caller, karta, ttl) =>
