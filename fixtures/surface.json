@@ -1,7 +1,7 @@
 {
   "server": {
     "name": "iskron",
-    "version": "0.158.0"
+    "version": "0.162.3"
   },
   "protocolVersion": "2025-06-18",
   "resource": "https://mcp.iskron.ru",
@@ -375,10 +375,8 @@
     ],
     "iskron_channel": [
       "action",
-      "all",
       "attrs",
       "channel",
-      "fold",
       "in_reply_to",
       "karta",
       "locale",
@@ -454,6 +452,7 @@
     "iskron_orient": [
       "action",
       "arrow_types",
+      "category",
       "depth",
       "direction",
       "focus",
@@ -476,11 +475,13 @@
       "attrs",
       "before",
       "confirm",
+      "debt_id",
       "include_archived",
       "name",
       "node",
       "public_read_role",
       "realm",
+      "reason",
       "slug",
       "standing",
       "status"
