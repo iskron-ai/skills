@@ -29,7 +29,7 @@ import { CFG } from "./config.ts";
 import { NAME_MAX, nameFault, normKarta } from "./names.ts";
 import { noteSatelliteOf } from "./placefields.ts";
 import { noteChannelAddress } from "./realmapi.ts";
-import { canonicalRealm, otherRealm, resolvedRealm } from "./realms.ts";
+import { canonicalRealm, otherRealm, OWN_REALM, resolvedRealm } from "./realms.ts";
 import { nextRunAfterEnd } from "./runend.ts";
 import { log } from "./streams.ts";
 import { state } from "./transport.ts";
@@ -310,7 +310,14 @@ export async function satelliteGate(
     return refuse(sw().derivesName());
   await nextRunAfterEnd(); // a closed seat is no `led` (graph @nks/nks-dev, node #11271)
   const b = await call(tool("channel"), { action: "list", realm });
-  if (b.isError) return refuse(sw().boardUnread(short(b.text)));
+  // A cold satellite (no settings, no channel address on the machine) with a bare name: the way
+  // out is the full name — the server resolves a bare name only to the caller's own graph (#12113).
+  if (b.isError)
+    return refuse(
+      resolvedRealm(realm) || realm === OWN_REALM
+        ? sw().boardUnread(short(b.text))
+        : sw().bareRealm(realm, short(b.text)),
+    );
   const s = state.standing;
   const led = s && !otherRealm(s.realm, realm) ? (s.name ?? null) : null;
   const { entries } = readBoard(b);

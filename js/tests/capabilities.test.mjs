@@ -12,7 +12,7 @@ import { test } from "node:test";
 import { method } from "../delivery/index.ts";
 import { holdFilePathOf } from "../shared/standings.ts";
 import { startFakeNks } from "./fake-nks.mjs";
-import { FILE, NODE, PAT, setup, stand, textOf } from "./ownseat-kit.mjs";
+import { FILE, NODE, otherDir, PAT, setup, stand, textOf } from "./ownseat-kit.mjs";
 
 const TOOLS = [
   "iskron_orient",
@@ -120,6 +120,35 @@ test("a satellite's tool list does not overwrite the root's cached catalog", asy
   const again = await up();
   const names = (await again.call("tools/list", {})).result?.tools.map((x) => x.name) ?? [];
   for (const s of ["iskron_realm", "iskron_me"]) assert.ok(names.includes(s), names.join(","));
+});
+
+// A cold satellite — its own grant dir, no channel address, no hold record or saved api — cannot
+// resolve a bare graph name (no settings tools, no api found); the server resolves a bare name only
+// to the caller's own graph. A recorded limit (#12113): the refusal names the way out.
+async function coldSatellite(t, realm) {
+  const { fake, up } = await setup(t);
+  await fake.control({ bareOwnOnly: true });
+  const root = await up();
+  const r = await stand(root, { realm: "@nks/nks-dev", karta: 931, name: "cold-root" });
+  assert.ok(!r.result?.isError, textOf(r));
+  const sat = await up(otherDir(t), undefined, ["--satellite"]);
+  const s = await stand(sat, { realm, karta: 931, satellite_of: "@tester:cold-root" });
+  return { fake, sat, s };
+}
+
+test("a cold satellite with a bare graph name is refused with the way out: the full @owner/slug", async (t) => {
+  const { s } = await coldSatellite(t, "nks-dev");
+  assert.equal(s.result?.isError, true, textOf(s));
+  assert.match(textOf(s), /«nks-dev».*@owner\/slug/s, textOf(s));
+});
+
+test("the same cold satellite with the full graph name stands", async (t) => {
+  const { fake, sat, s } = await coldSatellite(t, "@nks/nks-dev");
+  assert.ok(!s.result?.isError, `${textOf(s)}\n${sat.stderr}`);
+  const connect = fake.state.calls.filter(
+    (c) => c.name === "iskron_channel" && c.arguments?.action === "connect",
+  );
+  assert.equal(connect.at(-1)?.arguments.realm, "@nks/nks-dev");
 });
 
 // The api found by a hold record is only its own server's: a fresher record written under another
