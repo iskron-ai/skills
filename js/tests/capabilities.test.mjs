@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -250,6 +251,41 @@ test("a failing saved api gives way to the hold record of the same server", asyn
   assert.equal(r.result?.realm, "@nks/nks-dev", `${JSON.stringify(r)}\n${b.stderr}`);
   const tool = fake.state.calls.filter((c) => c.name === "iskron_realm").length;
   assert.equal(tool, 0, "resolved by the api of the hold record, not the realm tool");
+});
+
+// One deadline for the whole resolution across the api sources, not one per source.
+test("two slow api sources share one deadline: past it the root asks the realm tool", async (t) => {
+  process.env.ISKRON_BRIDGE_REALMS_MS = "1000";
+  t.after(() => delete process.env.ISKRON_BRIDGE_REALMS_MS);
+  const { fake, dir, up } = await setup(t);
+  const slow = createServer((_req, res) => setTimeout(() => (res.writeHead(503), res.end()), 700));
+  await new Promise((r) => slow.listen(0, "127.0.0.1", r));
+  t.after(() => slow.close());
+  const origin = new URL(fake.mcpUrl).origin;
+  mkdirSync(join(dir, "standings"), { recursive: true });
+  writeFileSync(
+    join(dir, "api-base.json"),
+    JSON.stringify({ server: fake.mcpUrl, api: `http://127.0.0.1:${slow.address().port}/api` }),
+  );
+  writeFileSync(
+    holdFilePathOf(dir, "slow--931--_nks_nks-dev"),
+    JSON.stringify({
+      realm: "@nks/nks-dev",
+      karta: "931",
+      name: "slow",
+      url: `${origin.replace(/^http/, "ws")}/api/channel/ws/tok`,
+      statusUrl: null,
+      left: true,
+      server: fake.mcpUrl,
+      at: Date.now(),
+    }) + "\n",
+  );
+  await fake.control({ realmsPageDelayMs: 600 }); // 700 + 600 > 1000, each alone < 1000
+  const b = await up();
+  const r = await b.call(method("realm"), { realm: "nks-dev" });
+  assert.equal(r.result?.realm, "@nks/nks-dev", `${JSON.stringify(r)}\n${b.stderr}`);
+  const tool = fake.state.calls.filter((c) => c.name === "iskron_realm").length;
+  assert.equal(tool, 1, "past the one deadline — the realm tool, not the second source's api");
 });
 
 // The api's list in pages (#12113): every page is read; a later page failing leaves the list

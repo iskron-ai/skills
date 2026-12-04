@@ -108,11 +108,13 @@ const moreOf = (body: unknown): string | null => {
  * form is not observed on the live api (its 0.130 answer was one `{items}` page): `next_cursor`
  * or `cursor` in the answer, `cursor` in the next query.
  */
-async function allItems(base: string, token: string): Promise<unknown[] | string> {
+async function allItems(
+  base: string,
+  token: string,
+  deadline: AbortSignal,
+): Promise<unknown[] | string> {
   const items: unknown[] = [];
   let cursor: string | null = null;
-  // One deadline for the whole list, every page under it: past it the list counts as unread.
-  const deadline = AbortSignal.timeout(LIST_MS);
   for (let page = 0; page < MAX_PAGES; page++) {
     const q = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
     if (deadline.aborted) return `the list took longer than ${LIST_MS} ms`;
@@ -142,8 +144,11 @@ export async function apiRealmList(): Promise<{ text: string; refs: string[] } |
   const token = bearer();
   if (!token) return { why: "no key to the server" };
   const whys: string[] = [];
+  // One deadline for the whole resolution — every source and every page under it (#12113).
+  const deadline = AbortSignal.timeout(LIST_MS);
   for (const base of bases) {
-    const items = await allItems(base, token).catch((e: unknown) => (e as Error).message);
+    if (deadline.aborted) break;
+    const items = await allItems(base, token, deadline).catch((e: unknown) => (e as Error).message);
     if (typeof items === "string") {
       whys.push(items);
       continue;
@@ -156,5 +161,7 @@ export async function apiRealmList(): Promise<{ text: string; refs: string[] } |
     }
     return { text: lines.join("\n"), refs: [...index.bySlug.values()].flat() };
   }
+  if (deadline.aborted && !whys.some((w) => w.includes("took longer")))
+    whys.push(`the list took longer than ${LIST_MS} ms`);
   return { why: whys.join("; ") };
 }
