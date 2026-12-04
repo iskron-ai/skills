@@ -11,7 +11,9 @@ import { DONE_KEY, HINTS_KEY, HINTS_WAKE_KEY, method } from "../delivery/index.t
 import { withAsked } from "../shared/fields.ts";
 import { doneOf, type Hint, hintsOf, hintsText } from "../shared/hints.ts";
 import { scoped } from "../shared/scope.ts";
+import { holdFilePathOf } from "../shared/standings.ts";
 import type { ChannelEvent } from "./door.ts";
+import { holderGenOf } from "./holdstate.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
 /** Open hints kept per session; past it the oldest go. */
@@ -24,11 +26,16 @@ const S = scoped(() => ({
 }));
 
 /**
- * A seat's door opened in this session (door.ts): the debt written beside its hold record by an
- * earlier bridge — restarted, or the daemon before a handover — is the session's again, and the
- * session's debt is kept there from now on. With no reader it goes into the next tool reply.
+ * The session holds its seat at `url` (hold.ts): the debt an earlier bridge of the same holding —
+ * restarted, or the daemon before a handover, back on the same socket address — wrote beside the
+ * seat's hold record is the session's again, and the session's debt is kept there from now on.
+ * The file is the holding's (its holder generation, holdstate.ts): another session that takes the
+ * seat anew holds another address and gets none of it; with no reader it goes into a tool reply.
  */
-export function restoreHints(path: string): void {
+export function restoreHints(authDir: string, key: string, url: string): void {
+  const gen = holderGenOf(url);
+  if (!gen) return;
+  const path = `${holdFilePathOf(authDir, key)}.${gen}.hints`;
   S.files.add(path);
   let kept: Hint[] = [];
   try {

@@ -373,6 +373,29 @@ test("open debt survives a bridge restart: the successor that takes the seat bac
   assert.equal(count(`${replyText(st)}\n${next}`), 1, `the debt was lost in the restart:\n${next}`);
 });
 
+// Ревью №973, круг 4, п. 2: долг — сессии агента (её держания места), не ключа места: после
+// внешнего снятия другая сессия, взявшая то же место, чужого долга не получает; прежняя, живая и
+// без места, получает его в следующем ответе.
+test("after an outside revoke, another session taking the same seat gets none of the old debt", async (t) => {
+  const { fake, bridge, dir, wd } = await seatWithWatchdog(t);
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+  assert.equal(count(replyText(await look(bridge, 10))), 0, "no debt: the hint in the reply");
+  await fake.control({ ws_close: 4001, ws_close_reason: "revoked:person" }); // the owner's stop
+  await waitFor(() => fake.state.ws.size === 0, "the seat to close");
+  await killed(wd);
+  const other = otherBridge(t, fake, dir);
+  const init = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "b" } };
+  assert.ok((await other.call("initialize", 1, init)).result, "the other session did not open");
+  const connect = { realm: "nks-dev", action: "connect", karta: 931, name: "proba" };
+  const c = await other.call("tools/call", 2, { name: "iskron_channel", arguments: connect });
+  assert.ok(!c.result?.isError, replyText(c));
+  await waitFor(() => fake.state.ws.size === 1, "the other session's socket");
+  const theirs = `${replyText(c)}\n${replyText(await look(other, 3))}`;
+  assert.equal(count(theirs), 0, `another session got the old session's debt:\n${theirs}`);
+  const ours = replyText(await look(bridge, 11));
+  assert.equal(count(ours), 1, `the old session lost its debt:\n${ours}`);
+});
+
 test("a seatless session keeps the hint in the tool reply", async (t) => {
   const { fake, dir } = await connected(t);
   const other = otherBridge(t, fake, dir);

@@ -225,7 +225,8 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
         return;
       // A taken or deaf seat signs no record (graph @nks/nks-dev, node #6706); a stop answers.
       const taken = stop ?? (hasId ? (evictedRefusal(msg) ?? (await deafRefusal(msg))) : null);
-      if (taken) return void emit(refusalReply(msg.id, taken));
+      // A seat stopped or taken: the session's open hints debt rides the refusal (hints.ts).
+      if (taken) return void emit(takeHints(refusalReply(msg.id, taken), wakeTakesHints()));
       if (isStand) {
         emit(await standForHarness(msg, withNotice));
         return;
