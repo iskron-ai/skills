@@ -21,6 +21,7 @@ import { openCardsText } from "../shared/open-cards.ts";
 import { deliveryKeys, eventIn, noteSeen, seenIds } from "../shared/seen.ts";
 import { seenFilePathOf } from "../shared/standings.ts";
 import {
+  ackShown,
   adoptSeenPath,
   attach,
   heldText,
@@ -135,6 +136,7 @@ export function runWatchdogCodex(argv: string[]): void {
         params: { threadId, input: [{ type: "text", text }], turnTrigger: LOGGERS.channel },
       });
       note(wd().frameSent(threadId));
+      ackShown(text); // a turn of the thread: the hints it closes are shown (local ack)
     } catch (e) {
       if (waiting.delete(reqId)) settle(reqId, false); // the door did not open: not in the thread
       note(wd().frameNotPut((e as Error).message));

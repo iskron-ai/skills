@@ -10,7 +10,7 @@ import { envName, LANGS } from "../delivery/index.ts";
 import { type Frame } from "../shared/channel.ts";
 import { setCompactCounts } from "../shared/frame-format.ts";
 import { countsWithShown, type Shown } from "../shared/frame-text.ts";
-import { TAKES_HINTS } from "../shared/hints.ts";
+import { sealOf, shownLine, TAKES_HINTS } from "../shared/hints.ts";
 import { setLang } from "../shared/lang.ts";
 import { carryGraphMarks, deliveryKeys, eventIn, type Marks, seenIds } from "../shared/seen.ts";
 import { staleBatch } from "../shared/stalebatch.ts";
@@ -140,6 +140,20 @@ export function heldText(
   return countsWithShown(counted, shown);
 }
 
+// The ack to the door this client attached to — only a door that asked reads it (shared/hints.ts).
+let ackTo: ((line: string, then: () => void) => void) | null = null;
+
+/**
+ * The client showed `text`, which opened a turn (a printed line, a thread's turn, a new turn of
+ * the session): the hints block that closes it is acked to its door, local only, then `then`.
+ * Nothing to ack, or a door that did not ask — `then` at once.
+ */
+export function ackShown(text: string, then: () => void = () => {}): void {
+  const seal = sealOf(text);
+  if (seal && ackTo) ackTo(shownLine(seal) + "\n", then);
+  else then();
+}
+
 export interface AttachOptions {
   onEvent: (ev: ChannelEvent) => void;
   /** The bridge left (or never came up within the window): the socket is gone. */
@@ -214,7 +228,9 @@ export function attach(path: string, o: AttachOptions): () => void {
         // closes its wakes with the missed hints (shared/hints.ts). An earlier door never asks —
         // a line it would leave unread holds its close.
         if (ev.kind === "asks") {
-          if (ev.hintsAsked) sock.write(TAKES_HINTS + "\n");
+          if (!ev.hintsAsked) continue;
+          sock.write(TAKES_HINTS + "\n");
+          ackTo = (line, then) => (sock.destroyed ? then() : void sock.write(line, () => then()));
           continue;
         }
         o.onEvent(ev);
@@ -225,6 +241,7 @@ export function attach(path: string, o: AttachOptions): () => void {
     });
     sock.on("close", () => {
       live = null;
+      ackTo = null;
       if (dead) return; // detached: the detach speaks, not the close it caused
       if (attached && handover) {
         // The seat goes to the daemon's successor: the same door reopens, wait with the start window.

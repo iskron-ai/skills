@@ -13,7 +13,7 @@ import { withHintBlock } from "../shared/hints.ts";
 import { openCardsText } from "../shared/open-cards.ts";
 import { deliveryKeys, noteSeen, seenIds } from "../shared/seen.ts";
 import { seenFilePathOf } from "../shared/standings.ts";
-import { adoptSeenPath, attach, heldText, resolveStanding, staleOf } from "./client.ts";
+import { ackShown, adoptSeenPath, attach, heldText, resolveStanding, staleOf } from "./client.ts";
 import { RingReplay } from "./replay.ts";
 import { doer, wd } from "./words.ts";
 
@@ -73,7 +73,9 @@ const out = (
     );
     lastAt = Date.now();
     lastAlone = alone;
-    if (!failed) after?.(); // not written means not delivered: re-arming delivers it again
+    if (failed) return; // not written means not delivered: re-arming delivers it again
+    ackShown(text.join("\n")); // a printed line wakes the doer: the hints it closes are shown
+    after?.();
   });
 };
 

@@ -7,11 +7,14 @@ import { test } from "node:test";
 
 import { addressed, ask, directWord, graphPosed } from "./room-frames.mjs";
 
-const { setupChannel: piChannel } = await import("../extension/channel.ts");
+const { setupChannel: piChannel, shownBy } = await import("../extension/channel.ts");
+const { hintsText } = await import("../shared/hints.ts");
 
 const TEXT = "ПОДСКАЗКА-не-привязано-ни-к-какому-превращению";
 const HINT = { id: "weave:r1#5", kind: "weave", need: ["anga:r1#5"], text: TEXT, nodes: [5] };
-const BLOCK = `Пропущенные подсказки — ход по ним ещё не сделан:\n— ${TEXT}`;
+const BLOCK = hintsText([HINT]);
+const acks = []; // what pi acked to its bridge (round 5): the seals of blocks it showed
+shownBy?.((seal) => acks.push(seal));
 const withHint = (f) => ({ ...f, "iskron/hints": [HINT] });
 const frameEv = (f) => ({
   data: { kind: "frame", frame: f, raw: JSON.stringify(f), hints: BLOCK },
@@ -40,11 +43,16 @@ test("pi: a frame steered into a running turn carries no hint block; one that op
   assert.equal(steered.length, 1, JSON.stringify(sent));
   assert.equal(steered[0].as, "steer", "the frame did not go into the running turn");
   assert.doesNotMatch(steered[0].text, new RegExp(TEXT), steered[0].text);
+  await new Promise((r) => setTimeout(r, 10));
+  const before = acks.length;
   state.idle = true;
   deliver(frameEv(withHint(directWord("dw-2"))));
   const opened = sent.filter((m) => m.trigger === true).slice(1);
   assert.equal(opened.length, 1, JSON.stringify(sent));
   assert.equal(opened[0].text.split(TEXT).length - 1, 1, opened[0].text);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(before, acks.length - 1, "the turn it opened acked once; the steer none");
+  assert.equal(acks.at(-1), /⟨([0-9a-f]{8})⟩/.exec(BLOCK)[1]);
 });
 
 test("pi: the graph handoff into a turn a person started carries no hint block", async () => {

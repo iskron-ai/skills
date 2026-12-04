@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { hintsText } from "../shared/hints.ts";
 import { ME, ME_ID, roomFrame } from "./room-frames.mjs";
 
 process.env.ISKRON_OPENCODE_BATCH_MS = "300";
@@ -92,4 +93,40 @@ test("a slow hints answer to the earlier pile does not let the later pile overta
   assert.equal(c.prompts.length, 2, c.prompts.join("\n---\n"));
   assert.match(c.prompts[0], /СЛОВО-91/, "the earlier pile went second");
   assert.match(c.prompts[1], /СЛОВО-92/);
+});
+
+// Ревью №973, круг 5, п. 3 (#5048): кадр, вложенный steer'ом в идущий ход, блока не несёт и не
+// подтверждает его — долг открыт (мосту — следующий ответ тула); кадр, открывающий ход, несёт
+// блок и подтверждает его печать мосту сессии (локально, метод shown).
+test("a steer into an active OpenCode turn carries no hint block and no ack; a prompt opening a turn carries and acks it", async () => {
+  const sealed = hintsText([
+    { id: "weave:r1#5", kind: "weave", need: ["k"], text: TEXT, nodes: [] },
+  ]);
+  const c = channel(() => ({ ok: true }));
+  const direct = (id) => {
+    const f = {
+      type: "message",
+      id,
+      body: id,
+      provenance: { from_standing: "@a:b", from_karta_seq: 48 },
+    };
+    c.ch.onEvent("A", { data: { kind: "frame", frame: f, raw: JSON.stringify(f), hints: sealed } });
+  };
+  c.ch.status("A", true); // the session's turn runs
+  direct("ШАГ-1");
+  for (let i = 0; i < 40 && !c.prompts.length; i++) await pause(25);
+  assert.equal(c.prompts.length, 1, "the word did not reach the session");
+  assert.doesNotMatch(
+    c.prompts[0],
+    new RegExp(TEXT),
+    `a steer into a running turn:\n${c.prompts[0]}`,
+  );
+  await pause(50);
+  assert.ok(!c.asked.includes("iskron/shown"), "a steer acked a block it did not show");
+  c.ch.status("A", false); // idle
+  direct("ШАГ-2");
+  for (let i = 0; i < 40 && c.prompts.length < 2; i++) await pause(25);
+  assert.equal(c.prompts[1].split(TEXT).length - 1, 1, c.prompts[1]);
+  for (let i = 0; i < 40 && !c.asked.includes("iskron/shown"); i++) await pause(25);
+  assert.ok(c.asked.includes("iskron/shown"), "the prompt that opened a turn did not ack");
 });

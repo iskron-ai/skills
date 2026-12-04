@@ -55,20 +55,26 @@ export function apply(ctx: DshCtx): void {
   // A word of the hearing: into the root's first step, the turn running, a held idle, a new turn.
   // The missed hints close only a word that wakes the agent — a held idle or a new turn; a word
   // steered into the running turn or its first step carries none (hearing.ts withHintsIn).
-  const route = (m: unknown, hints?: string): unknown => {
+  // The word that opens a turn acks the block it carries once it landed (`shown`, local).
+  const route = (m: unknown, hints?: string, shown: () => void = () => {}): unknown => {
     if (!agent) return notDelivered("no live agent");
     const { followup } = agent;
-    return (
-      hold.through(withHintsIn(m, hints)) ?? toTurn(raw, (x) => followup(withHintsIn(x, hints)), m)
-    );
+    const opened = (landing: unknown): unknown => {
+      void Promise.resolve(landing).then(shown, () => {});
+      return landing;
+    };
+    const held = hold.through(withHintsIn(m, hints));
+    if (held) return opened(held);
+    if (raw?.status === "running") return toTurn(raw, followup, m); // steered: no block, no ack
+    return opened(followup(withHintsIn(m, hints)));
   };
   const first = createFirstStep(route);
   /** The root's agent as the hearing sees it: each frame it lays is known to the turn's end. */
   const heard = (): DshAgent | null =>
     agent && {
-      followup: (m: any, hints?: string) => (
+      followup: (m: any, hints?: string, shown?: () => void) => (
         turns.laid(m),
-        first.take(m, raw?.status === "running") ?? route(m, hints)
+        first.take(m, raw?.status === "running") ?? route(m, hints, shown)
       ),
     };
 

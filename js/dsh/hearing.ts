@@ -13,16 +13,16 @@ import { withHintBlock } from "../shared/hints.ts";
 import { words } from "../shared/lang.ts";
 import { deliveryKeys, noteSeen, seenIds } from "../shared/seen.ts";
 import { seenFilePathOf } from "../shared/standings.ts";
-import { adoptSeenPath, attach, staleOf } from "../watchdog/client.ts";
+import { ackShown, adoptSeenPath, attach, staleOf } from "../watchdog/client.ts";
 import { awaitSeat, type Seat } from "./seat.ts";
 
 export interface DshAgent {
   /**
    * One next-turn message of the live session; returns its landing or a promise of it. `hints` —
-   * the missed-hints block the frame came with: the message carries it only where it wakes the
-   * agent (plugin.ts).
+   * the missed-hints block the frame came with: the message carries it only where it opens a
+   * turn (plugin.ts), and there `shown` acks it to the door.
    */
-  followup(message: unknown, hints?: string): unknown;
+  followup(message: unknown, hints?: string, shown?: () => void): unknown;
 }
 
 export interface Hearing {
@@ -93,7 +93,7 @@ export function startHearing(
       for (const k of keys) sending.add(k);
       let res: unknown;
       try {
-        res = a.followup(turnMessage(markFrame(text)), hints);
+        res = a.followup(turnMessage(markFrame(text)), hints, () => ackShown(hints ?? ""));
       } catch (e) {
         for (const k of keys) sending.delete(k);
         return log(W().notDelivered((e as Error).message));

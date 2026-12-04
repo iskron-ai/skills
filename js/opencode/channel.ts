@@ -39,6 +39,7 @@ import { CHANNEL_PROMPT, forgetTurns, persistTurns } from "./stopturn.ts";
 import { setupTacts } from "./tacts.ts";
 import { type Say } from "./tools.ts";
 import type { Laid } from "./turnend.ts";
+import { wakeText } from "./wakehints.ts";
 
 export interface Channel {
   /** The tools half's door: an event of session `session`'s bridge (null — nobody's yet); `child` — a child's own bridge. */
@@ -129,16 +130,14 @@ export function setupChannel(
       say(W.childEnded(frame, id, text.slice(0, 120)), "info");
       return null;
     }
-    text = rideEnds(id, text); // a child_ended not yet in a prompt rides this one (childendride.ts)
+    const wake = wakeText(text, tacts.occupied(id), leads.bridgeOf?.(id)); // hints: a new turn's
+    text = rideEnds(id, wake.text); // a child_ended not yet in a prompt rides this one (childendride.ts)
     try {
       // The metadata marks the prompt as the channel's: a stop refuses its turn (stopturn.ts).
       const metadata = { [CHANNEL_PROMPT]: true };
-      const r: any = await ctx.session.prompt({
-        sessionID: id,
-        text: markFrame(text),
-        delivery,
-        metadata,
-      });
+      const p = { sessionID: id, text: markFrame(text), delivery, metadata };
+      const r: any = await ctx.session.prompt(p);
+      wake.shown();
       say(W.delivered(frame, id), "info");
       const inbox = r?.id ?? r?.data?.id;
       const got = { session: id, inbox: typeof inbox === "string" ? inbox : null };
