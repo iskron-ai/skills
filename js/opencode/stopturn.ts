@@ -7,9 +7,9 @@
 // user message is one of those. The text's frame mark is not the sign: a human may type it. The
 // ids lie per session in a registry on globalThis, shared by the process's instances like the
 // stops (halts.ts): bounded per session, gone with the session's end or the explicit stand that
-// lifts its stop — a live session's stand keeps them, so a later stop covers them. A stopped
-// session's ids also lie on disk beside its stop record, with the same lifetime: a plugin
-// restarted while the stop stands still knows them.
+// lifts its stop — a live session's stand keeps them, so a later stop covers them. They also
+// lie on disk beside where the stop record goes, written at each admission, with the same
+// lifetime: a plugin restarted before the stop or while it stands still knows them.
 /* eslint-disable @typescript-eslint/no-explicit-any -- the process registry lives on globalThis */
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
@@ -44,7 +44,7 @@ interface Message {
 const idsOf = (m: Message): string[] =>
   [m.id, checkpoint(m)].filter((x): x is string => typeof x === "string");
 
-/** Next to the stop record (halts.ts opencode-stopped.*): the stopped session's channel messages. */
+/** Next to the stop record (halts.ts opencode-stopped.*): the session's channel messages. */
 const fileOf = (session: string): string =>
   join(
     authDir(),
@@ -68,8 +68,8 @@ function loaded(session: string): Set<string> | undefined {
 }
 
 /**
- * The session is stopped (channel.ts, or the prompt hook of a stopped session): its channel
- * messages go to disk. null — written or nothing to write; a message — the disk refused.
+ * The session's channel messages go to disk (at each admission, and at its stop — channel.ts).
+ * null — written or nothing to write; a message — the disk refused.
  */
 export function persistTurns(session: string): string | null {
   const mine = laid().get(session);
@@ -84,21 +84,17 @@ export function persistTurns(session: string): string | null {
 }
 
 /**
- * The prompt hook: a message admitted with the channel's metadata is remembered by its id; in a
- * stopped session (`halted`) on disk too. The disk's refusal back as persistTurns gives it.
+ * The prompt hook: a message admitted with the channel's metadata is remembered by its id, on
+ * disk at once — a plugin restarted before a stop still knows it. The disk's refusal back as
+ * persistTurns gives it.
  */
-export function admitted(
-  session: string,
-  message: string,
-  metadata: unknown,
-  halted = false,
-): string | null {
+export function admitted(session: string, message: string, metadata: unknown): string | null {
   if ((metadata as Record<string, unknown> | undefined)?.[CHANNEL_PROMPT] !== true) return null;
   const mine = laid().get(session) ?? loaded(session) ?? new Set<string>();
   laid().set(session, mine);
   mine.add(message);
   for (const old of mine) if (mine.size > KEPT) mine.delete(old);
-  return halted ? persistTurns(session) : null;
+  return persistTurns(session);
 }
 
 /** The request's latest user message was laid by the channel — itself or the checkpoint in its place. */

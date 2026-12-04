@@ -85,7 +85,15 @@ async function setup(name) {
     send("stopped", { code: 4001, text: "OWNER_STOP" });
     await until(() => rec.interrupts.some((x) => x.sessionID === "root"), "stop interrupt");
   };
-  return { rec, command, stop, resume, send, restart };
+  /** After restart: the new instance's root bridge, its stop — as `stop` above. */
+  const stopIn = async (next) => {
+    await next.call("iskron_channel", { action: "connect" }, "root");
+    const lines = readFileSync(log, "utf8").trim().split("\n");
+    const last = Number(lines.at(-1).split(/\s+/)[1]);
+    appendFileSync(`${events}.${last}`, event("stopped", { code: 4001, text: "OWNER_STOP" }));
+    await until(() => next.interrupts.some((x) => x.sessionID === "root"), "stop interrupt");
+  };
+  return { rec, command, stop, resume, send, restart, stopIn };
 }
 
 test("stopped4001→explicit held without context cancels own and descendant words, not another session", async () => {
@@ -238,6 +246,33 @@ for (const when of ["before", "after"])
       rec.restore();
     }
   });
+
+// The mark of a channel word is on disk from its admission: a plugin restarted before the stop
+// still refuses its turn once the stop comes.
+test("a channel word admitted before a plugin restart is refused after a stop in the next process", async () => {
+  const { rec, send, restart, stopIn } = await setup("stop-after-restart");
+  let next = null;
+  try {
+    const frame = { type: "message", id: "q-9", origin: "peer", body: "wake q-9" };
+    send("backlog", { frames: [frame], marks: ["q-9"], text: "Побудка: кадров 1\n\nwake q-9" });
+    await until(() => rec.prompts.some((p) => p.text.includes("wake q-9")), "the queued word");
+    const queued = rec.prompts.find((p) => p.text.includes("wake q-9"));
+    const text = `${FRAME_MARK} ${queued.text}`;
+    await rec.promptRaw("root", text, { metadata: queued.metadata, messageID: "queued-9" });
+    const messages = rec.messages("root");
+    next = await restart();
+    await until(() => next.tools().size === 3, "tools");
+    await stopIn(next);
+    await assert.rejects(
+      next.context("root", "context", messages),
+      /root/,
+      "the restarted plugin passes the channel word after the stop",
+    );
+  } finally {
+    await next?.stop();
+    rec.restore();
+  }
+});
 
 // The queued channel word may trigger autocompaction: its summarization request goes before the
 // turn's own; the compaction hook refuses it as the context hook refuses the turn.
