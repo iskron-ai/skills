@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { envName } from "../delivery/index.ts";
 import { apiBase } from "../shared/channel.ts";
 import { namedFetch } from "../shared/http.ts";
 import { scoped } from "../shared/scope.ts";
@@ -21,6 +22,8 @@ import { bearer } from "./transport.ts";
 const LIMIT = 200;
 const TIMEOUT_MS = 10_000;
 const MAX_PAGES = 50;
+/** The whole paged list's deadline, ms; the variable is a probe seam. */
+const LIST_MS = Number(process.env[envName("BRIDGE_REALMS_MS")]) || 15_000;
 
 // A channel address seen before this session holds a socket: the caller's inbox on the board a
 // satellite reads before its own connect (satellite.ts) — the inbox lies under the same api.
@@ -98,12 +101,19 @@ const moreOf = (body: unknown): string | null => {
 async function allItems(base: string, token: string): Promise<unknown[] | string> {
   const items: unknown[] = [];
   let cursor: string | null = null;
+  // One deadline for the whole list, every page under it: past it the list counts as unread.
+  const deadline = AbortSignal.timeout(LIST_MS);
   for (let page = 0; page < MAX_PAGES; page++) {
     const q = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
+    if (deadline.aborted) return `the list took longer than ${LIST_MS} ms`;
     const res = await namedFetch(`${base}/realms?limit=${LIMIT}${q}`, {
       headers: { authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.any([deadline, AbortSignal.timeout(TIMEOUT_MS)]),
+    }).catch((e: unknown) => {
+      if (deadline.aborted) return null;
+      throw e;
     });
+    if (!res) return `the list took longer than ${LIST_MS} ms`;
     if (!res.ok) return `HTTP ${res.status}${cursor ? ` on a later page` : ""}`;
     const body = (await res.json()) as unknown;
     const got = Array.isArray(body) ? body : (body as { items?: unknown })?.items;

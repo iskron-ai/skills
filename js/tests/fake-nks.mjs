@@ -673,6 +673,7 @@ export async function startFakeNks(opts = {}) {
       // Pages (/control {realmsPageSize: n}): next_cursor while more; realmsPageDown — a later page 503.
       const from = Number(u.searchParams.get("cursor") ?? 0) || 0;
       if (from && st.realmsPageDown) return json(res, 503, { error: "unavailable" });
+      if (st.realmsPageDelayMs) await new Promise((r) => setTimeout(r, st.realmsPageDelayMs));
       const limit = Math.min(Number(u.searchParams.get("limit")) || 200, st.realmsPageSize || 200);
       const listed = st.mind?.missing
         ? st.realms.filter((r) => r.canon !== "@tester/mind")
@@ -978,6 +979,7 @@ export async function startFakeNks(opts = {}) {
         "capsRefuse", // "rpc" | "http": рукопожатие с X-Capabilities отказано (fake-caps.mjs)
         "realmsPageSize", // GET /api/realms страницами по n, next_cursor — пока есть ещё
         "realmsPageDown", // страница GET /api/realms с cursor — 503
+        "realmsPageDelayMs", // каждая страница GET /api/realms отвечает на столько позже
       ]) {
         if (k in patch) st[k] = patch[k];
       }

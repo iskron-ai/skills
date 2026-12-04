@@ -218,6 +218,18 @@ test("a later page failing leaves the list unread: the root asks the realm tool,
   assert.ok(fake.state.calls.filter((c) => c.name === "iskron_realm").length > before);
 });
 
+test("the paged list past its one deadline counts as unread: the root asks the realm tool, the satellite keeps the name", async (t) => {
+  process.env.ISKRON_BRIDGE_REALMS_MS = "1000";
+  t.after(() => delete process.env.ISKRON_BRIDGE_REALMS_MS);
+  const { fake, root, sat, ask } = await paged(t, false);
+  await fake.control({ realmsPageDelayMs: 400 }); // six pages of one: past the deadline
+  assert.equal((await ask(sat)).result?.realm, "methodology", sat.stderr);
+  assert.match(sat.stderr, /graph list unread \(api: the list took longer than 1000 ms\)/);
+  const before = fake.state.calls.filter((c) => c.name === "iskron_realm").length;
+  assert.equal((await ask(root)).result?.realm, "@nks/methodology", root.stderr);
+  assert.ok(fake.state.calls.filter((c) => c.name === "iskron_realm").length > before);
+});
+
 /** A bridge whose initialize answer the probe reads itself, refused or not. */
 async function opened(t, fake, extra) {
   const dir = mkdtempSync(join(tmpdir(), "caps-"));
