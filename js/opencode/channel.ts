@@ -130,7 +130,7 @@ export function setupChannel(
       say(W.childEnded(frame, id, text.slice(0, 120)), "info");
       return null;
     }
-    const wake = wakeText(text, tacts.occupied(id)); // hints: a new turn's, acked on delivery
+    const wake = wakeText(text, delivery === "steer" && tacts.occupied(id)); // a queued one: new turn
     text = rideEnds(id, wake.text); // a child_ended not yet in a prompt rides this one (childendride.ts)
     try {
       // The metadata marks the prompt as the channel's: a stop refuses its turn (stopturn.ts).

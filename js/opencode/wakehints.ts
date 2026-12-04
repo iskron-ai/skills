@@ -1,6 +1,7 @@
 // The missed-hints block in an OpenCode prompt (graph @nks/nks-dev, node #6751; review of case
-// №973, rounds 5–6): the block closes only a prompt that opens a turn; a prompt steered into a busy
-// turn (#5048) goes without it and the debt stays open — the next wake or the next tool reply.
+// №973, rounds 5–7): the block closes only a prompt that opens a turn — a queued one (a case pile,
+// a tact) opens a new turn after the running one and carries it; only a prompt steered into a busy
+// turn (#5048) goes without it, and the debt stays open — the next wake or the next tool reply.
 // The prompt's admission to the session's queue is not its display: the block is acked to the
 // session's bridge (local only, the method `shown`) when OpenCode delivers that inbox item into a
 // turn (session.inbox.delivered); a cancelled item, or a prompt with no item id, acks nothing.
@@ -15,10 +16,11 @@ export interface Wake {
   seal: string | null;
 }
 
-export function wakeText(text: string, busy: boolean): Wake {
+/** `joins` — the prompt is steered into the session's running turn. */
+export function wakeText(text: string, joins: boolean): Wake {
   const seal = sealOf(text);
   if (!seal) return { text, seal: null };
-  if (busy) return { text: withoutHintBlock(text).trimEnd(), seal: null };
+  if (joins) return { text: withoutHintBlock(text).trimEnd(), seal: null };
   return { text, seal };
 }
 

@@ -144,6 +144,31 @@ test("a prompt opening a turn carries the block; admitted it acks nothing, deliv
   assert.deepEqual(c.shown, [seal], "the delivered prompt did not ack its block");
 });
 
+// Ревью №973, круг 7: куча дел идёт в очередь (queue) — открывает НОВЫЙ ход после идущего, поэтому
+// и при занятой сессии несёт блок и подтверждает его на доставке; без блока — только steer.
+test("a busy session: a queued case pile carries the block and acks it on delivery; a steer does not", async () => {
+  const c = channel(() => ({ hints: sealed }));
+  c.ch.status("A", true); // the session's turn runs
+  await pile(c, sealed);
+  assert.equal(
+    c.prompts[0].split(TEXT).length - 1,
+    1,
+    `a queued pile lost its block:\n${c.prompts[0]}`,
+  );
+  await pause(100);
+  assert.deepEqual(c.shown, [], "admitted to the queue, it acked");
+  c.ch.taken("A", "in-1", DELIVERED);
+  for (let i = 0; i < 40 && !c.shown.length; i++) await pause(25);
+  assert.equal(c.shown.length, 1, "the delivered pile did not ack its block");
+  directTo(c)("ШАГ-5"); // steered into the still running turn
+  for (let i = 0; i < 40 && c.prompts.length < 2; i++) await pause(25);
+  assert.doesNotMatch(
+    c.prompts[1],
+    new RegExp(TEXT),
+    `a steer carried the block:\n${c.prompts[1]}`,
+  );
+});
+
 test("a cancelled prompt acks nothing: the hint stays open for the reply", async () => {
   const c = channel(() => ({ ok: true }));
   directTo(c)("ШАГ-3");
