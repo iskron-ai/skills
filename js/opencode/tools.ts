@@ -279,14 +279,11 @@ export async function setupTools(
     serverSeen: false,
   };
 
-  const relist = (s: Slot, b = catalogBridge(s, slots, spare)) =>
-    b && // a child's list_changed relists by a root's bridge: never narrowed, never lost (#12111)
-    refreshToolList(
-      b,
-      state,
-      () => ctx.tool.reload(),
-      say,
-      () => !stopped,
+  const [reload, live] = [() => ctx.tool.reload(), () => !stopped];
+  // A child's list_changed: by its root's bridge in any instance — never narrowed, never lost (#12111).
+  const relist = (s: Slot) =>
+    void catalogBridge(s, slots, spare, rootOf).then(
+      (b) => b && refreshToolList(b, state, reload, say, live),
     );
   const statusText = (): string =>
     statusLines(path, builds, login, state, slots.size, spare ? 1 : 0);

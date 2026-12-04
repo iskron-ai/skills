@@ -4,7 +4,7 @@
 // keeps the rest. Built plugin + built bridge over the fake server; ISKRON_OPENCODE_PLUGIN aims it
 // at any copy.
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -171,6 +171,41 @@ test("two changes heard only by a satellite both reach the catalog", async (t) =
     await rec.call("iskron_orient", { realm: "@nks/nks-dev" }, "child"); // only the child hears it
     await until(() => rec.tools().has(name), `${name} in the catalog`, 8000);
   }
+});
+
+// #6695: the child moved to another folder; its root is seated by the first folder's instance, and
+// the second instance has no root slot and no spare left. The change still reaches the catalog: the
+// root's bridge is found across instances, as the child's reads find it.
+test("a moved satellite's list_changed relists by its root's bridge in the other instance", async (t) => {
+  const { fake, cwd } = await setup(t);
+  fake.state.tools = TOOLS;
+  const elsewhere = mkdtempSync(join(SANDBOX, "caps-moved-"));
+  const sessions = [
+    { id: "root", location: { directory: cwd } },
+    { id: "child", parentID: "root", location: { directory: elsewhere } },
+  ];
+  const env = {
+    ISKRON_BRIDGE_PATH: REAL_BRIDGE,
+    ISKRON_BRIDGE_URL: fake.mcpUrl,
+    ISKRON_BRIDGE_TOKEN: "nks_pat_stand",
+    ISKRON_BRIDGE_DAEMON: "0",
+    ISKRON_BRIDGE_NO_UPDATE: "1",
+    ISKRON_BRIDGE_IDLE_MS: "800", // the idle spare goes soon
+    ISKRON_BRIDGE_REAP_MS: "100",
+  };
+  const A = await plugin(env, { location: { directory: cwd }, sessions });
+  const B = await plugin(env, { location: { directory: elsewhere }, sessions });
+  t.after(async () => (await B.stop(), await A.stop()));
+  await until(() => A.tools().has("iskron_stand") && B.tools().has("iskron_stand"), "tools");
+  await A.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931", name: "moved-root" }, "root");
+  await B.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931" }, "child");
+  assert.ok(fake.state.capsHeaders.includes("graph,case"), "the child stood as a satellite in B");
+  await new Promise((r) => setTimeout(r, 1500)); // B's spare is reaped
+  const fresh = { name: "iskron_moved", description: "moved", inputSchema: { type: "object" } };
+  fake.state.tools = [...TOOLS, fresh];
+  await fake.control({ list_changed: true });
+  await B.call("iskron_orient", { realm: "@nks/nks-dev" }, "child"); // only the child hears it
+  await until(() => B.tools().has("iskron_moved"), "the new tool in B's catalog", 8000);
 });
 
 test("a satellite's list_changed does not narrow the shared catalog: the root keeps its settings tools", async (t) => {

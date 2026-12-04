@@ -4,6 +4,7 @@ import { envName, OPENCODE, PRODUCT } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { type KeptSlot, WATCH_MS } from "./keep.ts";
 import type { SatelliteSlot } from "./satellite.ts";
+import { heldInProcess } from "./twins.ts";
 
 /**
  * The bridge of a session long silent and holding nothing is released. Invariant:
@@ -34,15 +35,21 @@ export interface Slot extends KeptSlot, SatelliteSlot {
  * root's, which sees every group. A child's (a satellite: graph,case) is not lost — it relists by
  * a root's bridge, so definitions do not go stale while only the child is active; none — nothing.
  * The child's own bridge rereads its list too, the answer dropped: a bridge tells a change once
- * until its list is read again, and its next change must be heard as well.
+ * until its list is read again, and its next change must be heard as well. The child's root is
+ * found in any instance of the process — the lookup its reads use (twins.ts `heldInProcess`,
+ * moves.ts `farRoot`): a child moved to another folder relists by its root's bridge there.
  */
-export function catalogBridge(
+export async function catalogBridge(
   heard: Slot,
   slots: ReadonlyMap<string, Slot>,
   spare: Slot | null,
-): Slot["bridge"] | null {
+  rootOf: (session: string) => Promise<string>,
+): Promise<Slot["bridge"] | null> {
   if (!heard.child) return heard.bridge;
   void heard.bridge.request("tools/list", {}).catch(() => {});
+  const root = heard.session ? await rootOf(heard.session).catch(() => null) : null;
+  const held = root ? heldInProcess(root) : null;
+  if (held && !held.bridge.failure) return held.bridge;
   for (const s of slots.values()) if (!s.child && !s.bridge.failure) return s.bridge;
   return spare && !spare.bridge.failure ? spare.bridge : null;
 }
