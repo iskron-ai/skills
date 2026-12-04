@@ -204,6 +204,30 @@ test("stop→held invalidates a late async put and ride even after a new prepara
   }
 });
 
+// The queued channel word may trigger autocompaction: its summarization request goes before the
+// turn's own; the compaction hook refuses it as the context hook refuses the turn.
+test("a stopped session's queued channel word triggers no compaction: the compaction hook refuses it", async () => {
+  const { rec, stop, send } = await setup("stop-queued-compaction");
+  try {
+    const frame = { type: "message", id: "q-4", origin: "peer", body: "wake q-4" };
+    send("backlog", { frames: [frame], marks: ["q-4"], text: "Побудка: кадров 1\n\nwake q-4" });
+    await until(() => rec.prompts.some((p) => p.text.includes("wake q-4")), "the queued word");
+    const queued = rec.prompts.find((p) => p.text.includes("wake q-4"));
+    await stop();
+    const text = `${FRAME_MARK} ${queued.text}`;
+    await rec.promptRaw("root", text, { metadata: queued.metadata, messageID: "queued-4" });
+    await assert.rejects(
+      rec.context("root", "compaction", rec.messages("root")),
+      /root/,
+      "the compaction of the channel word's turn is refused",
+    );
+    await rec.promptRaw("root", "a human's word", { messageID: "human-4" });
+    await rec.context("root", "compaction", rec.messages("root")); // the human's turn compacts
+  } finally {
+    await rec.stop();
+  }
+});
+
 // Compaction puts a checkpoint in place of the queued channel word, the original's id kept in
 // metadata.keepID (#9867): the stopped session's request is refused all the same.
 test("a stopped session's queued channel word stays refused after compaction put a checkpoint in its place", async () => {

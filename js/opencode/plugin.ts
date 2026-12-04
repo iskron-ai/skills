@@ -263,16 +263,16 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   try {
     for (const hook of ["context", "compaction"] as const)
       await ctx.session.hook(hook, async (req) => {
+        const sid = String(req.sessionID);
+        // A channel word queued before the stop opens no turn of the stopped session, nor the
+        // compaction it would trigger before its turn's request (stopturn.ts).
+        if (stops.halted(sid) && channelTurn(sid, req.messages)) throw new Error(W.haltedTurn(sid));
         annotate(req, (s) => half.leadOf(s));
         if (hook === "compaction") {
-          hookContext.compact(String(req.sessionID));
+          hookContext.compact(sid);
           compaction.instruct(req);
         } else await compaction.tell(req);
         if (hook === "context") {
-          const sid = String(req.sessionID);
-          // A channel word queued before the stop opens no turn of the stopped session (stopturn.ts).
-          if (stops.halted(sid) && channelTurn(sid, req.messages))
-            throw new Error(W.haltedTurn(sid));
           try {
             spawnStarts.guard(sid);
           } catch (e) {
