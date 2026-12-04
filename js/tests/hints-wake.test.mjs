@@ -307,6 +307,26 @@ test("a new pi client and a new watchdog on one seat: the hint wakes once, not i
 
 // Архитектор, №6254 [115] (а): долг открыт, читатель отошёл или места больше нет — долг уходит в
 // следующий ответ тула сессии, не пропадает.
+// Ревью №973, круг 4, п. 1: побудка, ждавшая в кольце, уходит переподключившемуся сторожу после
+// его ответа «беру подсказки» — с открытым долгом, не без него.
+test("a wake buffered in the ring while the watchdog re-arms carries the open hint", async (t) => {
+  const { fake, bridge, dir, key, wd } = await seatWithWatchdog(t);
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+  assert.equal(count(replyText(await look(bridge, 10))), 0, "no debt: the hint in the reply");
+  await killed(wd);
+  await new Promise((r) => setTimeout(r, 200));
+  await fake.control({
+    ws_send: JSON.stringify({ type: "message", id: "КОЛЬЦО", body: "КОЛЬЦО" }),
+  });
+  await new Promise((r) => setTimeout(r, 300)); // the frame waits in the ring: nobody listens
+  const again = runClient("watchdog", dir, key, 60_000);
+  t.after(() => killed(again));
+  await waitFor(() => again.out.includes("КОЛЬЦО"), "the ring's wake to the re-armed watchdog");
+  await new Promise((r) => setTimeout(r, 300));
+  const printed = again.out.slice(again.out.indexOf("КОЛЬЦО"));
+  assert.equal(count(printed), 1, `the ring's wake went without the open hint:\n${again.out}`);
+});
+
 test("open debt whose reader detached goes into the session's next tool reply", async (t) => {
   const { fake, bridge, wd } = await seatWithWatchdog(t);
   await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });

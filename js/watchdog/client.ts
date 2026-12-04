@@ -210,9 +210,13 @@ export function attach(path: string, o: AttachOptions): () => void {
         if (ev.kind === "released" && ev.own) ownRelease = true; // own close/revoke: the watchdog leaves itself
         if (ev.kind === "released" && ev.beside) forgotten = true;
         if (ev.kind === "frame") carryGraphMarks(ev.frame, ev.marks);
-        // A door that reads its clients asks: this client closes its wakes with the missed hints
-        // (shared/hints.ts). An earlier door never reads — a line it would leave unread holds its close.
-        if (ev.kind === "attached" && ev.hintsAsked) sock.write(TAKES_HINTS + "\n");
+        // A door that reads its clients asks first, its ring waiting for the answer: this client
+        // closes its wakes with the missed hints (shared/hints.ts). An earlier door never asks —
+        // a line it would leave unread holds its close.
+        if (ev.kind === "asks") {
+          if (ev.hintsAsked) sock.write(TAKES_HINTS + "\n");
+          continue;
+        }
         o.onEvent(ev);
       }
     });

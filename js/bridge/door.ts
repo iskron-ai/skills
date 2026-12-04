@@ -8,7 +8,6 @@ import { dirname } from "node:path";
 import { DOOR } from "../delivery/index.ts";
 import { type Frame } from "../shared/channel.ts";
 import { foldedGraph, isGraphInbox } from "../shared/graph-inbox.ts";
-import { takesHints } from "../shared/hints.ts";
 import { words } from "../shared/lang.ts";
 import { bindScope } from "../shared/scope.ts";
 import {
@@ -32,9 +31,10 @@ import {
 import { Backlog } from "./backlog.ts";
 import { CFG } from "./config.ts";
 import { closeServerKeeping, stampOf, unlinkOwned, writeOwned } from "./doorfiles.ts";
+import { HintAsks } from "./doorhints.ts";
 import { marksOf } from "./fanout.ts";
 import { GraphRetirements } from "./graph-retirements.ts";
-import { addReader, dropReader, restoreHints, stampHints } from "./hints.ts";
+import { restoreHints, stampHints } from "./hints.ts";
 import { formerKeysOf } from "./holdrecord.ts";
 import { cutFor, heldIds, whenOrdersRead } from "./ordergate.ts";
 import { countOnly, emitBatch, RoomBatch } from "./roomstack.ts";
@@ -53,7 +53,7 @@ export interface ChannelEvent {
   // handover — the machine daemon hands the seat to a successor: the door reopens at the same path (watchdog/client.ts)
   // stopped — the owner took the seat off (4001, #7439): every holder stops, nothing wakes or reconnects
   // prettier-ignore
-  kind: "attached" | "frame" | "note" | "dead" | "alive" | "evicted" | "stale" | "released" | "held" | "backlog" | "lost" | "resumed" | "seat_result" | "return_failed" | "handover" | "beside" | "beside-gone" | "stopped";
+  kind: "attached" | "frame" | "note" | "dead" | "alive" | "evicted" | "stale" | "released" | "held" | "backlog" | "lost" | "resumed" | "seat_result" | "return_failed" | "handover" | "beside" | "beside-gone" | "stopped" | "asks";
   key?: string;
   raw?: string;
   frame?: Frame | null;
@@ -108,7 +108,10 @@ export interface ChannelEvent {
    * block that closes the wake's text (hints.ts); absent — none open, or an older bridge.
    */
   hints?: string;
-  /** kind="attached": this door reads its clients — a client that shows the hints says so (hints.ts). */
+  /**
+   * kind="asks", the door's first word to an attaching client: it reads its clients — one that
+   * shows the hints says so (hints.ts), and the ring waits for that answer.
+   */
   hintsAsked?: true;
   /** kind="stopped": the close reason as the service named it (`revoked:person`, `revoked:self`). */
   reason?: string;
@@ -141,8 +144,8 @@ export function frameEvent(raw: string, frame: Frame | null, seen: string): Chan
 export class Door {
   readonly key: string;
   readonly clients = new Set<Socket>();
-  /** Clients that said they close their wakes with the missed hints (hintsink.ts). */
-  readonly hintClients = new Set<Socket>();
+  /** Its clients' word on the missed hints, and the ring's wait for it (doorhints.ts). */
+  readonly hints = new HintAsks();
   /** Clients attached while the orders read after a hello is not through: their ring waits for it (ordergate.ts). */
   private readonly attaching = new Set<Socket>();
   readonly ring: { raw: string; frame: Frame | null }[] = [];
@@ -283,29 +286,32 @@ export class Door {
     const gone = bindScope((sock: Socket): void => {
       this.clients.delete(sock);
       this.attaching.delete(sock);
-      this.hintClients.delete(sock);
-      dropReader(sock); // the next capable reader takes the session's hints (hints.ts)
+      this.hints.gone(sock);
     });
     const onClient = bindScope((sock: Socket) => {
       this.clients.add(sock);
       sock.on("close", () => gone(sock));
       sock.on("error", () => gone(sock));
-      // A client's own lines: it says on attach that it closes its wakes with the hints (hints.ts).
-      let said = "";
-      sock.on(
-        "data",
-        bindScope((c: Buffer) => {
-          const lines = (said + c.toString("utf8")).split("\n");
-          said = lines.pop()?.slice(-4096) ?? "";
-          if (!lines.some(takesHints) || sock.destroyed) return;
-          this.hintClients.add(sock);
-          addReader(sock);
-        }),
-      );
+      this.hints.listen(sock);
       this.hooks.onAttach();
       // While the gate is closed the ring waits, then goes before what the gate held (ordergate.ts).
+      // The ring is a wake too: the client is asked about the hints at once, the ring after its
+      // answer or the ask's bound (doorhints.ts); attaching meanwhile, a live frame joins the ring.
+      // A gate opening first does not wait for the answer: its held words follow the ring.
       this.attaching.add(sock);
-      whenOrdersRead(() => replay(sock));
+      const at = { answered: false, read: false, done: false, now: true };
+      const go = (): void => {
+        if (at.done || !at.answered || !at.read) return;
+        at.done = true;
+        replay(sock);
+      };
+      this.hints.ask(sock, () => ((at.answered = true), go()));
+      whenOrdersRead(() => {
+        at.read = true;
+        if (!at.now) at.answered = true; // the gate opens now: its held words go right after
+        go();
+      });
+      at.now = false;
     });
     const replay = (sock: Socket): void => {
       this.attaching.delete(sock);
@@ -352,7 +358,6 @@ export class Door {
           key,
           buffered: backlog.length,
           seen: this.seenPath,
-          hintsAsked: true,
         } satisfies ChannelEvent) + "\n",
       );
       // Case entries not addressed to the seat go first as one counted batch (#6574):
@@ -459,8 +464,7 @@ export class Door {
       } catch {}
     }
     this.clients.clear();
-    for (const c of this.hintClients) dropReader(c);
-    this.hintClients.clear();
+    this.hints.clear();
     if (this.freshen) clearInterval(this.freshen);
     const srv = this.server;
     this.server = null;
