@@ -263,6 +263,25 @@ test("a satellite's list_changed while the root's bridge is down reaches the cat
   await until(() => rec.tools().has("iskron_later"), "the kept change in the catalog", 8000);
 });
 
+// Two changes, the first one's list answering last: relists go one at a time, so the older answer
+// never lands after the newer one.
+test("two relists in a row: the older list answering last does not overwrite the newer catalog", async (t) => {
+  const { fake, rec } = await pair(t);
+  const tool = (name) => ({ name, description: name, inputSchema: { type: "object" } });
+  fake.state.tools = [...TOOLS, tool("iskron_old")];
+  fake.state.listDelays = [1500]; // the first relist's list ("old") answers late
+  await fake.control({ list_changed: true });
+  await rec.call("iskron_orient", { realm: "@nks/nks-dev" }, "root");
+  await new Promise((r) => setTimeout(r, 200)); // the "old" list is asked, its answer held
+  fake.state.tools = [...TOOLS, tool("iskron_new")];
+  await fake.control({ list_changed: true });
+  await rec.call("iskron_orient", { realm: "@nks/nks-dev" }, "root");
+  await until(() => rec.tools().has("iskron_new"), "the new catalog", 8000);
+  await new Promise((r) => setTimeout(r, 2000)); // past the late "old" answer
+  assert.ok(rec.tools().has("iskron_new"), "the catalog ends new");
+  assert.ok(!rec.tools().has("iskron_old"), "the old answer did not land last");
+});
+
 test("a satellite's list_changed does not narrow the shared catalog: the root keeps its settings tools", async (t) => {
   const { fake, rec } = await pair(t);
   for (const s of SETTINGS) assert.ok(rec.tools().has(s), `${s} before`);

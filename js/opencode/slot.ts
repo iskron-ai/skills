@@ -57,26 +57,42 @@ export async function catalogBridge(
 /**
  * An instance's relisting (#12111): `relist` on a bridge's list_changed; no full bridge at hand —
  * the change is kept pending, and `afterCall` relists by the next full (non-child) bridge a call
- * went through: a change heard while no root bridge stood is never lost.
+ * went through: a change heard while no root bridge stood is never lost. Rereads go one at a
+ * time: a change heard during one schedules exactly one more, so an older answer never lands
+ * after a newer one, in the catalog or in its cache on disk.
  */
 export function createRelist(
   slots: ReadonlyMap<string, Slot>,
   spare: () => Slot | null,
   rootOf: (session: string) => Promise<string>,
-  reread: (bridge: Slot["bridge"]) => unknown,
+  reread: (bridge: Slot["bridge"]) => Promise<unknown>,
 ) {
   let pending = false;
+  let running = false;
+  let next: Slot["bridge"] | null = null;
+  const run = async (b: Slot["bridge"]): Promise<void> => {
+    if (running) return void (next = b);
+    running = true;
+    try {
+      await reread(b);
+    } finally {
+      running = false;
+    }
+    const again = next;
+    next = null;
+    if (again) await run(again);
+  };
   const relist = (s: Slot): void =>
     void catalogBridge(s, slots, spare(), rootOf).then((b) => {
-      if (b) reread(b);
-      else pending = true;
+      if (b) return run(b);
+      pending = true;
     });
   return {
     relist,
     afterCall(s: Slot): void {
       if (!pending || s.child || s.bridge.failure) return;
       pending = false;
-      reread(s.bridge);
+      void run(s.bridge);
     },
   };
 }

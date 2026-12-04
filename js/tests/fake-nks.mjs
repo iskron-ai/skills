@@ -1471,11 +1471,11 @@ export async function startFakeNks(opts = {}) {
         );
       }
       if (msg.method === "tools/list" && st.tools) {
-        return fixtureReply(
-          res,
-          { jsonrpc: "2.0", id: msg.id, result: { tools: capsFilter(st, sid, st.tools) } },
-          extra,
-        );
+        // listDelays: [ms…] — each next list answers that much later with the list as it was asked.
+        const tools = capsFilter(st, sid, st.tools);
+        const delay = st.listDelays?.shift();
+        if (delay) await new Promise((r) => setTimeout(r, delay));
+        return fixtureReply(res, { jsonrpc: "2.0", id: msg.id, result: { tools } }, extra);
       }
       if (msg.method === "tools/list") {
         return json(
