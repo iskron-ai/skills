@@ -39,27 +39,36 @@ export function withHintsAsked(initParams: unknown): Record<string, unknown> {
  * as the server would print it to a client without the key, and no debt is kept.
  */
 export function takeHints(reply: JsonRpcMessage, woken = true): JsonRpcMessage {
-  const meta: unknown = reply.result?._meta;
-  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return reply;
-  const m = meta as Record<string, unknown>;
-  if (!(HINTS_KEY in m) && !(DONE_KEY in m)) return reply;
+  if (!reply.result || typeof reply.result !== "object") return reply; // an error: the debt waits
+  const meta: unknown = reply.result._meta;
+  const m = meta && typeof meta === "object" && !Array.isArray(meta) ? (meta as Obj) : {};
+  const fields = HINTS_KEY in m || DONE_KEY in m;
   const done = new Set(doneOf(m[DONE_KEY]));
   for (const [id, h] of S.open) if (h.need.some((k) => done.has(k))) S.open.delete(id);
   const given = hintsOf(m[HINTS_KEY]);
+  // No reader now — it detached, the seat is gone (revoke, stop, end): the open debt and the
+  // reply's own hints go into this reply's text, never nowhere (case №6254 [115]).
+  const inText = woken ? [] : [...S.open.values(), ...given];
+  if (!woken) S.open.clear();
   for (const h of woken ? given : []) {
     S.open.delete(h.id); // a hint given again is the newest
     S.open.set(h.id, h);
   }
   for (const id of [...S.open.keys()].slice(0, Math.max(0, S.open.size - HINTS_KEEP)))
     S.open.delete(id);
+  if (!fields && !inText.length) return reply;
   const { [HINTS_KEY]: _h, [DONE_KEY]: _d, ...rest } = m;
-  const { _meta: _m, ...result } = reply.result as Record<string, unknown>;
-  const inText =
-    woken || !given.length ? [] : [{ type: "text", text: given.map((h) => h.text).join("\n") }];
-  if (inText.length)
-    result.content = [...(Array.isArray(result.content) ? result.content : []), ...inText];
+  const { _meta: _m, ...result } = reply.result as Obj;
+  const text = [...new Map(inText.map((h) => [h.id, h.text])).values()].join("\n");
+  if (text)
+    result.content = [
+      ...(Array.isArray(result.content) ? result.content : []),
+      { type: "text", text },
+    ];
   return { ...reply, result: Object.keys(rest).length ? { ...result, _meta: rest } : result };
 }
+
+type Obj = Record<string, unknown>;
 
 /**
  * A plugin's local ask (method `hints`, no server call): the session's open block now — a pile

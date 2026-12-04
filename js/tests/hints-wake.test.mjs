@@ -305,6 +305,30 @@ test("a new pi client and a new watchdog on one seat: the hint wakes once, not i
   assert.equal(count(harness) + count(wd.out), 1, `harness:\n${harness}\nwatchdog:\n${wd.out}`);
 });
 
+// Архитектор, №6254 [115] (а): долг открыт, читатель отошёл или места больше нет — долг уходит в
+// следующий ответ тула сессии, не пропадает.
+test("open debt whose reader detached goes into the session's next tool reply", async (t) => {
+  const { fake, bridge, wd } = await seatWithWatchdog(t);
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+  assert.equal(count(replyText(await look(bridge, 10))), 0, "no debt: the hint in the reply");
+  await killed(wd);
+  await new Promise((r) => setTimeout(r, 300));
+  const next = replyText(await look(bridge, 11));
+  assert.equal(count(next), 1, `the debt was lost with its reader:\n${next}`);
+  assert.equal(count(replyText(await look(bridge, 12))), 0, "the flushed debt came again");
+});
+
+test("open debt of a seat revoked goes into the session's next tool reply", async (t) => {
+  const { fake, bridge } = await seatWithWatchdog(t);
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+  assert.equal(count(replyText(await look(bridge, 10))), 0, "no debt: the hint in the reply");
+  const revoke = { realm: "nks-dev", action: "revoke", karta: 931, standing: "proba" };
+  const rv = await bridge.call("tools/call", 11, { name: "iskron_channel", arguments: revoke });
+  const next = replyText(await look(bridge, 12));
+  const both = `${replyText(rv)}\n${next}`;
+  assert.equal(count(both), 1, `the debt was lost with the seat:\n${both}`);
+});
+
 test("a seatless session keeps the hint in the tool reply", async (t) => {
   const { fake, dir } = await connected(t);
   const other = otherBridge(t, fake, dir);
