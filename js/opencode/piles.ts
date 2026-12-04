@@ -56,6 +56,8 @@ export interface Pile extends Riders {
   timer: ReturnType<typeof setTimeout> | null;
   /** The prompt in the session queue, not taken yet; inbox null — still in flight. */
   pending: { session: string; inbox: string | null; at: number } | null;
+  /** Its flushes' texts in order: a later flush's ask waits for the earlier one (pilecuts.ts). */
+  texts?: Promise<void>;
 }
 
 /** A server hello snapshot or graph inbox waits for context, without a pile timer. */

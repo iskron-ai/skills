@@ -187,7 +187,7 @@ export function setupChannel(
     const at = Date.now();
     p.pending = { session: "", inbox: null, at };
     const t = takeRiders(p, false);
-    const text = await pileText(t, frames, ask ? leads.bridgeOf?.(p.session ?? "") : null);
+    const text = await pileText(t, frames, ask ? leads.bridgeOf?.(p.session ?? "") : null, p);
     void deliver(p.session, text, W.caseBatch(frames.length), "queue", p.child).then((got) => {
       // Without an id the taking is not seen: the next pile goes by the window.
       const inbox = got?.inbox && !takenEarly.delete(got.inbox) ? got.inbox : null;

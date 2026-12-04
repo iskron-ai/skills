@@ -65,18 +65,31 @@ const HINTS_ASK_MS = 2_000;
  * missed hints open at the flush — the session's bridge is asked (method `hints`, no server
  * call); no bridge or no answer — the block its latest frame came with (shared/hints.ts).
  */
-export async function pileText(
+export function pileText(
   t: { cut: readonly string[]; kept: Frame[] },
   frames: Frame[],
   bridge: Bridge | null | undefined,
+  order: InOrder,
 ): Promise<string> {
   const text = withCut(t.cut, batchText([...t.kept, ...frames], frames));
   const held = heldHints(frames);
-  const now = !bridge
-    ? held
-    : await bridge.request(method("hints"), {}, { timeoutMs: HINTS_ASK_MS, service: true }).then(
-        (r: { hints?: unknown } | null) => (typeof r?.hints === "string" ? r.hints : held),
-        () => held,
-      );
-  return withHintBlock(text, now);
+  const ask = (): Promise<string | undefined> =>
+    !bridge
+      ? Promise.resolve(held)
+      : bridge.request(method("hints"), {}, { timeoutMs: HINTS_ASK_MS, service: true }).then(
+          (r: { hints?: unknown } | null) => (typeof r?.hints === "string" ? r.hints : held),
+          () => held,
+        );
+  // A pile asked later goes out later: its text waits for the pile before it (review №973).
+  const mine = (order.texts ?? Promise.resolve()).then(ask).then((h) => withHintBlock(text, h));
+  order.texts = mine.then(
+    () => undefined,
+    () => undefined,
+  );
+  return mine;
+}
+
+/** A pile's queue of texts: each flush's text is ready only after the previous one's. */
+export interface InOrder {
+  texts?: Promise<void>;
 }

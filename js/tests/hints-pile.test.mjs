@@ -7,6 +7,8 @@ import { test } from "node:test";
 import { ME, ME_ID, roomFrame } from "./room-frames.mjs";
 
 process.env.ISKRON_OPENCODE_BATCH_MS = "300";
+// A prompt not taken within this frees its pile for the next flush (channel.ts PENDING_MAX_MS).
+process.env.ISKRON_OPENCODE_PENDING_MS = "200";
 const { setupChannel } = await import("../opencode/channel.ts");
 
 const TEXT = "ПРОТКИ запись #5";
@@ -27,7 +29,7 @@ function channel(answer) {
   const bridge = {
     request: async (method) => {
       asked.push(method);
-      return answer();
+      return answer(asked.length);
     },
   };
   const ctx = {
@@ -76,4 +78,18 @@ test("no answer from the bridge: the pile wakes with its latest frame's block", 
   const c = channel(() => Promise.reject(new Error("bridge gone")));
   const text = await pile(c, BLOCK);
   assert.equal(text.split(TEXT).length - 1, 1, text);
+});
+
+// Ревью №973, круг 3, п. 2: вопрос на сбросе не даёт поздней куче обогнать раннюю.
+test("a slow hints answer to the earlier pile does not let the later pile overtake it", async () => {
+  const c = channel(async (n) => (n === 1 ? (await pause(800), { hints: "" }) : { hints: "" }));
+  const send = (f) =>
+    c.ch.onEvent("A", { data: { kind: "frame", frame: f, raw: JSON.stringify(f) } });
+  send(word(91));
+  await pause(400); // the first pile flushed, its ask hangs; its prompt is not taken
+  send(word(92)); // the next pile goes when the untaken prompt's wait (200 ms) is over
+  for (let i = 0; i < 60 && c.prompts.length < 2; i++) await pause(50);
+  assert.equal(c.prompts.length, 2, c.prompts.join("\n---\n"));
+  assert.match(c.prompts[0], /СЛОВО-91/, "the earlier pile went second");
+  assert.match(c.prompts[1], /СЛОВО-92/);
 });
