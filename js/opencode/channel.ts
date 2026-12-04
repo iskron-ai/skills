@@ -35,6 +35,7 @@ import {
   toRiders,
 } from "./piles.ts";
 import type { Context } from "./plugin.ts";
+import { CHANNEL_PROMPT } from "./stopturn.ts";
 import { setupTacts } from "./tacts.ts";
 import { type Say } from "./tools.ts";
 import type { Laid } from "./turnend.ts";
@@ -130,7 +131,14 @@ export function setupChannel(
     }
     text = rideEnds(id, text); // a child_ended not yet in a prompt rides this one (childendride.ts)
     try {
-      const r: any = await ctx.session.prompt({ sessionID: id, text: markFrame(text), delivery });
+      // The metadata marks the prompt as the channel's: a stop refuses its turn (stopturn.ts).
+      const metadata = { [CHANNEL_PROMPT]: true };
+      const r: any = await ctx.session.prompt({
+        sessionID: id,
+        text: markFrame(text),
+        delivery,
+        metadata,
+      });
       say(W.delivered(frame, id), "info");
       const inbox = r?.id ?? r?.data?.id;
       const got = { session: id, inbox: typeof inbox === "string" ? inbox : null };

@@ -205,8 +205,9 @@ test("stop→held invalidates a late async put and ride even after a new prepara
 });
 
 // #8223, r43 #6866 point 1: a channel word OpenCode queued before the stop stays in its inbox
-// (no inbox.cancel in the plugin domain); its model request after the interrupt is refused.
-test("a channel word queued before the stop opens no turn of the stopped session; the human's word goes", async () => {
+// (no inbox.cancel in the plugin domain); its model request after the interrupt is refused. The
+// sign is the channel prompt's metadata, not the frame mark of its text — a human may type that.
+test("a channel word queued before the stop opens no turn of the stopped session; the human's word goes, mark or not", async () => {
   const { rec, stop, send } = await setup("stop-queued");
   try {
     const frame = { type: "message", id: "q-1", origin: "peer", body: "wake q-1" };
@@ -215,19 +216,19 @@ test("a channel word queued before the stop opens no turn of the stopped session
     const queued = rec.prompts.find((p) => p.text.includes("wake q-1"));
     assert.equal(queued.delivery, "queue");
     await stop();
-    const user = (id, text) => ({ role: "user", id, content: [{ type: "text", text }] });
+    // OpenCode takes the queued item after the interrupt: the prompt hook admits it, then the model request.
+    const text = `${FRAME_MARK} ${queued.text}`;
+    await rec.promptRaw("root", text, { metadata: queued.metadata, messageID: "queued" });
     await assert.rejects(
-      rec.context("root", "context", [user("q", `${FRAME_MARK} ${queued.text}`)]),
+      rec.context("root", "context", rec.messages("root")),
       /root/,
       "the queued channel word's model request is refused",
     );
+    await rec.promptRaw("root", `${FRAME_MARK} hi, typed by the human`, { messageID: "human" });
     assert.match(
-      await rec.context("root", "context", [
-        user("q", `${FRAME_MARK} ${queued.text}`),
-        user("h", "hi"),
-      ]),
+      await rec.context("root", "context", rec.messages("root")),
       /OWNER_STOP/,
-      "the human's word goes, with the stop word",
+      "the human's word goes, its text's mark notwithstanding, with the stop word",
     );
   } finally {
     await rec.stop();

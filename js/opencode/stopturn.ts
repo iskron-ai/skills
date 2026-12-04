@@ -1,27 +1,45 @@
 // A stopped session's turn opened by the channel (graph @nks/nks-dev, nodes #7439, #8223): a word
 // OpenCode took into the session's queue before the stop stays there — the plugin's session
 // domain has no inbox.cancel — and opens a turn once the interrupt is through. Its model request
-// is the last place to refuse it: the latest user message carries the delivery's frame mark
-// (channel.ts markFrame). A message the human typed has no mark: its turn goes.
-import { FRAME_MARK } from "../delivery/index.ts";
+// is the last place to refuse it. A channel prompt carries the delivery's metadata key
+// (channel.ts deliver), which the human cannot type; the prompt hook remembers the id of each
+// message admitted with it, and the context hook refuses a stopped session's request whose latest
+// user message is one of those. The text's frame mark is not the sign: a human may type it. The
+// ids lie in a registry on globalThis, shared by the process's instances like the stops (halts.ts).
+/* eslint-disable @typescript-eslint/no-explicit-any -- the process registry lives on globalThis */
+import { GLOBAL_PREFIX, PRODUCT } from "../delivery/index.ts";
+
+/** The metadata key of a prompt the channel lays (channel.ts). */
+export const CHANNEL_PROMPT = `${PRODUCT}:channel`;
+
+/** How many admitted channel messages are remembered at most; older ones go. */
+const KEPT = 2000;
+
+const laid = (): Set<string> => ((globalThis as any)[`${GLOBAL_PREFIX}ChannelTurns`] ??= new Set());
+const keyOf = (session: string, message: unknown): string => `${session}\0${String(message)}`;
 
 interface Message {
   role?: unknown;
-  content?: unknown;
+  id?: unknown;
 }
 
-const texts = (content: unknown): string[] =>
-  typeof content === "string"
-    ? [content]
-    : Array.isArray(content)
-      ? content
-          .map((p: unknown) => (p as { type?: unknown; text?: unknown } | null) ?? {})
-          .filter((p) => p.type === "text" && typeof p.text === "string")
-          .map((p) => p.text as string)
-      : [];
+/** The prompt hook: a message admitted with the channel's metadata is remembered by its id. */
+export function admitted(session: string, message: string, metadata: unknown): void {
+  if ((metadata as Record<string, unknown> | undefined)?.[CHANNEL_PROMPT] !== true) return;
+  const all = laid();
+  all.add(keyOf(session, message));
+  for (const old of all) if (all.size > KEPT) all.delete(old);
+}
 
-/** The request's latest user message was laid by the channel (frame-marked). */
-export function channelTurn(messages: readonly Message[] | undefined): boolean {
+/** The request's latest user message was laid by the channel. */
+export function channelTurn(session: string, messages: readonly Message[] | undefined): boolean {
   const last = [...(messages ?? [])].reverse().find((m) => m?.role === "user");
-  return !!last && texts(last.content).some((t) => t.startsWith(FRAME_MARK));
+  return !!last && laid().has(keyOf(session, last.id));
 }
+
+/** The session was deleted: its remembered messages go. */
+export function forgetTurns(session: string): void {
+  for (const k of laid()) if (k.startsWith(`${session}\0`)) laid().delete(k);
+}
+
+/* eslint-enable @typescript-eslint/no-explicit-any */

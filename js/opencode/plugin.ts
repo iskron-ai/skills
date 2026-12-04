@@ -43,7 +43,7 @@ import { startWords, watchCover } from "./rootseat-start.ts";
 import { createRoots } from "./sessionroots.ts";
 import { setupSkillReads } from "./skillread.ts";
 import { createSpawnStarts } from "./spawned-for.ts";
-import { channelTurn } from "./stopturn.ts";
+import { admitted, channelTurn, forgetTurns } from "./stopturn.ts";
 import { type Say, setupTools } from "./tools.ts";
 import { createTurnEnds } from "./turnend.ts";
 import { createTwins, sweepAll } from "./twins.ts";
@@ -219,6 +219,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   try {
     await ctx.session.hook("prompt", async (p) => {
       const sid = String(p.sessionID);
+      admitted(sid, String(p.messageID), p.metadata); // a channel prompt, by its metadata (stopturn.ts)
       const prepared = hookContext.prepare(sid, String(p.messageID));
       prepared.put(commands.word(sid, p.metadata));
       turns.prompt(sid, p.prompt.text);
@@ -270,7 +271,8 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         if (hook === "context") {
           const sid = String(req.sessionID);
           // A channel word queued before the stop opens no turn of the stopped session (stopturn.ts).
-          if (stops.halted(sid) && channelTurn(req.messages)) throw new Error(W.haltedTurn(sid));
+          if (stops.halted(sid) && channelTurn(sid, req.messages))
+            throw new Error(W.haltedTurn(sid));
           try {
             spawnStarts.guard(sid);
           } catch (e) {
@@ -341,6 +343,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
       x.forget(id);
     for (const x of [onboard, rites]) x.forget(id);
     for (const m of [roots, seen, createdHere, parents]) m.delete(id);
+    forgetTurns(id);
     ch?.gone(id);
     void usage.flush(id).finally(() => {
       if (!still()) return;
