@@ -3,6 +3,7 @@ import { addressedToMine, closedQuestion } from "./addressed.ts";
 import { classifyOrigin, type Frame, type FrameOrigin, isDirectWord } from "./channel.ts";
 import { clockNoticeText } from "./clock-notices.ts";
 import { compactCounts } from "./frame-format.ts";
+import { hasHints, hintsText } from "./hints.ts";
 import { superseded } from "./keyfold.ts";
 import { words as wordsOf } from "./lang.ts";
 import { personTag, signedAuthor, signOf } from "./on-behalf.ts";
@@ -156,7 +157,13 @@ export function frameToText(frame: Frame | null | undefined, raw: string, withCa
   const text = frameText(frame, raw, withCase);
   if (!frame || !withCase) return text;
   const cards = openCardsText(frame);
-  return hasCards(text, cards) ? text : `${text}\n${cards}`;
+  return closedWithHints(hasCards(text, cards) ? text : `${text}\n${cards}`, frame);
+}
+
+/** The output closes with the frame's missed hints, once (hints.ts). */
+function closedWithHints(text: string, frame: Frame): string {
+  const block = hintsText([frame]);
+  return block && !hasHints(text) ? `${text}\n${block}` : text;
 }
 
 function frameText(frame: Frame | null | undefined, raw: string, withCase: boolean): string {
@@ -290,6 +297,7 @@ export const batchText = (counted: Frame[], frames: Frame[] = counted): string =
  * once, in its count — its records carry no number or opening. A shown record whose case
  * is not counted keeps its label and follows the counts.
  * `cardFrames` selects snapshot context independently of the counted or shown records.
+ * `hinted` false — a frame going right after in the same wake carries the hints (hints.ts).
  */
 export function underCounts(
   counted: Frame[],
@@ -299,10 +307,13 @@ export function underCounts(
     ...counted,
     ...shown.map((s) => s.frame).filter((f) => !counted.includes(f)),
   ],
+  hinted = true,
 ): string[] {
   const lines = groupedCounts(counted, shown, incomplete);
   const cards = cardsIn(cardFrames);
-  return cards && !lines.some((line) => hasCards(line, cards)) ? [...lines, cards] : lines;
+  const out = cards && !lines.some((line) => hasCards(line, cards)) ? [...lines, cards] : lines;
+  const hints = hinted ? hintsText(cardFrames) : "";
+  return hints && !out.some((line) => hasHints(line)) ? [...out, hints] : out;
 }
 
 function groupedCounts(counted: Frame[], shown: Shown[], incomplete: boolean): string[] {
@@ -331,13 +342,13 @@ function groupedCounts(counted: Frame[], shown: Shown[], incomplete: boolean): s
  * not to the seat joins its case's count (#6574), not a count line of its own; the shown to
  * the seat are counted in their case and stand under it. Nothing counted — the shown alone.
  */
-export function countsWithShown(counted: Frame[], shown: Shown[]): string[] {
+export function countsWithShown(counted: Frame[], shown: Shown[], hinted = true): string[] {
   const asCount = shown.filter((s) => caseOf(s.frame) && !addressedToMine(s.frame));
   const lines = shown.filter((s) => !asCount.includes(s));
   const all = [...counted, ...asCount.map((s) => s.frame).filter((f) => !counted.includes(f))];
   if (!all.length) return lines.map((s) => s.text(true));
   const extra = lines.map((s) => s.frame).filter((f) => caseOf(f) && !all.includes(f));
-  return underCounts([...all, ...extra], lines);
+  return underCounts([...all, ...extra], lines, false, undefined, hinted);
 }
 
 /**

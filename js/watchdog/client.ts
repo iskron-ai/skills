@@ -136,7 +136,8 @@ export function heldText(
   const own = new Set(carriers.flatMap((f) => deliveryKeys(f)));
   const has: Marks = (k) => marks(k) || own.has(k);
   const counted = groups.flatMap((g) => g.filter((f) => carriers.includes(f) || !eventIn(f, has)));
-  return countsWithShown(counted, shown);
+  // A frame apart goes right after in the same wake and closes it with the hints (shared/hints.ts).
+  return countsWithShown(counted, shown, !apart.length);
 }
 
 export interface AttachOptions {

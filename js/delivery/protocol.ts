@@ -50,6 +50,15 @@ export const HALTS_CAPABILITY = `${PRODUCT}/halts`;
 export const STANDING_CAPABILITY = `${PRODUCT}/standing`;
 
 /**
+ * Ключи `_meta` ответа тула только для моста (граф @nks/nks-dev, узлы #6751, #7131): подсказки
+ * ожидаемого хода и ходы, совершённые вызовом. Первый мост объявляет в `capabilities.experimental`
+ * initialize — так сервер снимает побуждения из текста ответа; он же — поле кадра побудки,
+ * несущее неснятые подсказки сессии клиентам места.
+ */
+export const HINTS_KEY = `${PRODUCT}/hints`;
+export const DONE_KEY = `${PRODUCT}/done`;
+
+/**
  * Ключи протокола сервера, которые из имени продукта не выводятся: их значение
  * называет поверхность своего сервера (отказ api — `_meta[refusal]`).
  */

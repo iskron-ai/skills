@@ -32,6 +32,7 @@ import { CFG } from "./config.ts";
 import { closeServerKeeping, stampOf, unlinkOwned, writeOwned } from "./doorfiles.ts";
 import { marksOf } from "./fanout.ts";
 import { GraphRetirements } from "./graph-retirements.ts";
+import { withHints } from "./hints.ts";
 import { formerKeysOf } from "./holdrecord.ts";
 import { cutFor, heldIds, whenOrdersRead } from "./ordergate.ts";
 import { countOnly, emitBatch, RoomBatch } from "./roomstack.ts";
@@ -331,8 +332,10 @@ export class Door {
       const counts = backlog.filter((h): h is { raw: string; frame: Frame } => countOnly(h.frame));
       const put = (ev: ChannelEvent): void => void sock.write(JSON.stringify(ev) + "\n");
       if (counts.length) emitBatch(counts, put);
+      // A replayed frame wakes now: it carries the session's missed hints as they stand now (hints.ts).
       for (const { raw, frame } of backlog) {
-        if (!countOnly(frame)) put({ kind: "frame", raw, frame, marks: deliveryKeys(frame) });
+        const now = frame && withHints(frame);
+        if (!countOnly(frame)) put({ kind: "frame", raw, frame: now, marks: deliveryKeys(frame) });
       }
       // Seat taken and the watchdog re-armed: silence would read as hearing.
       const late = this.hooks.lateEvent();

@@ -17,6 +17,7 @@ import {
 } from "./downwindow.ts";
 import { closedUnder, DownError, errorCode, errorMessage, UpstreamError } from "./errors.ts";
 import { boundByHandshake } from "./handshake.ts";
+import { withHintsAsked } from "./hints.ts";
 import { loginPublished } from "./oauth/flow.ts";
 import { repeatable } from "./repeat.ts";
 import { throughGate } from "./returngate.ts";
@@ -269,8 +270,9 @@ async function postOnce(
   if (boundByHeader) headers["x-nks-standing"] = boundByHeader;
   if (caps) headers[CAPABILITIES_HEADER] = caps;
 
-  // The bridge asks for reply fields on every session open, re-opens too (shared/fields.ts).
-  const sent = isInit ? { ...msg, params: withFieldsAsked(msg.params) } : msg;
+  // The bridge asks for reply fields and takes hints on every session open, re-opens too
+  // (shared/fields.ts, hints.ts).
+  const sent = isInit ? { ...msg, params: withHintsAsked(withFieldsAsked(msg.params)) } : msg;
   const send = (): Promise<Response> =>
     namedFetch(CFG.serverUrl, {
       method: "POST",

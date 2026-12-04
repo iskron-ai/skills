@@ -5888,7 +5888,10 @@ test("the bridge asks the server for fields on every handshake; a harness that d
     await fake.stop();
   });
   assert.ok((await bridge.call("initialize", INIT)).result);
-  assert.deepEqual(fake.state.initCaps.at(-1), { experimental: { "iskron/structured": {} } });
+  // Рядом с полями — подсказки ожидаемого хода (#6751): их берёт сам мост.
+  assert.deepEqual(fake.state.initCaps.at(-1), {
+    experimental: { "iskron/structured": {}, "iskron/hints": {} },
+  });
   const list = await bridge.call("tools/list");
   const channelTool = (list.result?.tools ?? []).find((x) => x.name === "iskron_channel");
   assert.ok(channelTool && !("outputSchema" in channelTool), JSON.stringify(channelTool));
@@ -5913,7 +5916,9 @@ test("the bridge asks the server for fields on every handshake; a harness that d
     arguments: { realm: "nks-dev", action: "list" },
   });
   assert.ok(fake.state.initCaps.length >= 2, JSON.stringify(fake.state.initCaps));
-  assert.deepEqual(fake.state.initCaps.at(-1), { experimental: { "iskron/structured": {} } });
+  assert.deepEqual(fake.state.initCaps.at(-1), {
+    experimental: { "iskron/structured": {}, "iskron/hints": {} },
+  });
 });
 
 test("outputSchema rides tools/list to a harness that asked for fields through the narrowing", async (t) => {

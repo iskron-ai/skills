@@ -362,6 +362,7 @@ export async function startFakeNks(opts = {}) {
     structuredGate: false, // /control {structuredGate:true}: поля — только сессии, объявившей iskron/structured (#6731)
     initAsked: false, // последнее initialize объявило iskron/structured
     initCaps: [], // capabilities каждого initialize, как пришли
+    lookMeta: [], // /control {look_meta: [..]}: _meta ближайших ответов iskron_look по одному (подсказки и done, #7131)
     realmStructuredSessions: new Set(), // list data requires this session's declared capability (#466).
     ...capsState(), // группы тулов сессии по X-Capabilities (fake-caps.mjs)
     tools: opts.tools ?? null, // список тулов целиком, как его отдал бы сервер: схема, которую API отвергнет, — у doctor
@@ -1028,6 +1029,7 @@ export async function startFakeNks(opts = {}) {
       if ("connect_refuse_ttl" in patch) st.connectRefuseTtl = patch.connect_refuse_ttl || null; // отказ окну простоя на connect
       if ("connect_refuse_rule" in patch) st.connectRefuseRule = patch.connect_refuse_rule; // правило этого отказа в _meta (под structured)
       if ("unattributed_rule" in patch) st.unattributedRule = patch.unattributed_rule; // правило отказа безавторному send (под structured)
+      if (Array.isArray(patch.look_meta)) st.lookMeta.push(...patch.look_meta);
       if (patch.unbind) st.standings.clear(); // привязки сессий к каналам потеряны, каналы и места целы
       // Every handshake waits until the probe lets go (init_hold: false): which ones meet each other
       // at the bridge's return gate is the probe's choice, not the machine's speed.
@@ -2469,12 +2471,9 @@ export async function startFakeNks(opts = {}) {
         const text =
           `👤 Роль #${n} (#${n}, karta ${t}, v1)\n  Проявлен как: ${t}` +
           (typeof skills === "string" ? `\n\n  АТРИБУТЫ:\n  skills: ${skills}` : "");
-        return json(
-          res,
-          200,
-          { jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text }] } },
-          extra,
-        );
+        const meta = st.lookMeta.shift();
+        const result = { content: [{ type: "text", text }], ...(meta ? { _meta: meta } : {}) };
+        return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
       }
       // Поиск ролей по роду — фильтр manifested_as живого iskron_search (svatantra — 主),
       // строки той формы, что печатает живой поиск: «… (#N, karta 主, …)».

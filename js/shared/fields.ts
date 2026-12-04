@@ -21,10 +21,14 @@ export const asksFields = (initParams: unknown): boolean =>
   FIELDS_CAPABILITY in obj(obj(obj(initParams).capabilities).experimental);
 
 /** Initialize params with the key declared; a value the client declared is kept. */
-export function withFieldsAsked(initParams: unknown): Obj {
+export function withAsked(initParams: unknown, key: string): Obj {
   const p = obj(initParams);
   const caps = obj(p.capabilities);
   const exp = obj(caps.experimental);
-  if (FIELDS_CAPABILITY in exp) return p;
-  return { ...p, capabilities: { ...caps, experimental: { ...exp, [FIELDS_CAPABILITY]: {} } } };
+  if (key in exp) return p;
+  return { ...p, capabilities: { ...caps, experimental: { ...exp, [key]: {} } } };
 }
+
+/** Initialize params with the fields key declared. */
+export const withFieldsAsked = (initParams: unknown): Obj =>
+  withAsked(initParams, FIELDS_CAPABILITY);

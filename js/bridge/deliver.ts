@@ -40,6 +40,7 @@ import { evictedRefusal } from "./evicted.ts";
 import { forHarness, structuredOf } from "./fields.ts";
 import { notPast, ReturnLater } from "./gatestay.ts";
 import { liveHearing, rawSeatRefusal, seatRealm } from "./hearing.ts";
+import { takeHints } from "./hints.ts";
 import { initializeSession } from "./initialize.ts";
 import { localLeave } from "./leave.ts";
 import { annotateToolList } from "./moment.ts";
@@ -338,7 +339,7 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
         // the place — a satellite's case join, a provisional seat's first write (replynotes.ts).
         await noteReply(msg, held);
         const reply = absorbCloseReply(msg, absorbRevokeReply(msg, absorbChannelReply(msg, held)));
-        const shown = forHarness(withNotice(reply));
+        const shown = forHarness(withNotice(takeHints(reply))); // hint fields only for the bridge
         noteCaseRead(msg.params?.name, msg.params?.arguments, shown); // as the harness gets it (#11594)
         emit(shown);
       }
