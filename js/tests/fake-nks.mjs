@@ -913,6 +913,7 @@ export async function startFakeNks(opts = {}) {
       if (patch.list_changed) for (const s of st.sessions) st.listMarked.add(s);
       for (const k of [
         "richTools",
+        "listLook", // /control {listLook:true}: iskron_look в списке — клиент зовёт его своим тулом (#7131)
         "structured",
         "structuredGate",
         "garble",
@@ -1494,6 +1495,15 @@ export async function startFakeNks(opts = {}) {
             result: {
               tools: st.richTools
                 ? [
+                    ...(st.listLook
+                      ? [
+                          {
+                            name: "iskron_look",
+                            description: "Открой узел.",
+                            inputSchema: { type: "object" },
+                          },
+                        ]
+                      : []),
                     {
                       name: "iskron_orient",
                       description: "Войдите в граф.",
