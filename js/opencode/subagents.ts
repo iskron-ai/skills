@@ -1,7 +1,9 @@
-// The satellite's narrowing as agent configuration (graph @nks/nks-dev, #12115; architect #2270):
-// every agent of mode `subagent` gets, at load, permissions that deny the delivery's skills whose
-// groups file names a group beyond graph,case, and the settings-group tools; the user's own skills
-// stay as the agent had them; `primary` and `all` agents get only an allow on the settings action.
+// Narrowing by agent mode, as agent configuration — not by satellite session (graph @nks/nks-dev,
+// #12115; architect #2270): every agent of mode `subagent` gets, at load, permissions that deny the
+// delivery's skills whose groups file names a group beyond graph,case, and the settings-group
+// tools; the user's own skills stay as the agent had them; `primary` and `all` agents get only an
+// allow on the settings action — an `all` agent run as a satellite is narrowed only by the
+// server's graph,case on its satellite bridge.
 // Observed on OpenCode 2.4.3 (scratch serve, scripted provider): the skill tool asks
 // `skill` with the skill id as its resource; an agent's later rule wins over its earlier `*`; a
 // plugin tool is checked only when it names an action in `options.permission`, and an agent
