@@ -2,7 +2,8 @@
 // case count lines only, each saying none of the records is the seat's, under a stale batch's
 // head or none. Read back from the words the delivery writes them with (frame-text.ts,
 // stalebatch.ts), whitespace aside: the watchdog wraps long lines (watchdog.ts wrapLines).
-import { FRAME_MARK, FRAME_TEXT, HINTS, LANGS, ROOM, STALE } from "../delivery/index.ts";
+import { FRAME_MARK, FRAME_TEXT, LANGS, ROOM, STALE } from "../delivery/index.ts";
+import { withoutHintBlock } from "./hints.ts";
 
 const flat = (s: string): string => s.replace(/\s+/g, "");
 const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -90,18 +91,17 @@ const CARDS = new RegExp(
   }).join("|")})$`,
 );
 
-// The missed-hints block closes a wake's text (hints.ts): context it rides, not an address.
-const HINT_HEADS = LANGS.map((lang) => flat(HINTS[lang].head()));
-function withoutHints(t: string): string {
-  const at = HINT_HEADS.map((h) => t.indexOf(h)).filter((i) => i >= 0);
-  return at.length ? t.slice(0, Math.min(...at)) : t;
-}
+const unmarked = (text: string): string => {
+  const t = flat(text);
+  return t.startsWith(FRAME_MARK) ? t.slice(FRAME_MARK.length) : t;
+};
 
 /** A frame's text (under the delivery's mark or not) that addresses nothing to the seat. */
 export function quiet(text: string): boolean {
-  const t = flat(text);
-  const whole = t.startsWith(FRAME_MARK) ? t.slice(FRAME_MARK.length) : t;
-  const body = withoutHints(whole);
+  const whole = unmarked(text);
+  // The missed-hints block closes a wake's text: context it rides, not an address — told by its
+  // seal, never by a word that only starts like its head (hints.ts withoutHintBlock).
+  const body = unmarked(withoutHintBlock(text));
   const withoutCards = body.replace(CARDS, "");
   return (
     (withoutCards !== whole && !withoutCards) ||

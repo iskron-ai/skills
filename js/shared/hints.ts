@@ -4,7 +4,7 @@
 // (bridge/hints.ts, ChannelEvent.hints). The client closes the text it wakes the agent with by
 // that block (withHintBlock) — only a wake: a text going into a turn someone else started does
 // not carry it. Keys of `need` and `done` are opaque: compared as strings, never parsed.
-import { HINTS, HINTS_KEY } from "../delivery/index.ts";
+import { HINTS, HINTS_KEY, LANGS } from "../delivery/index.ts";
 import type { Frame } from "./channel.ts";
 import { words } from "./lang.ts";
 
@@ -60,18 +60,45 @@ export const doneOf = (v: unknown): string[] =>
 
 const node = (n: string): string => (/^\d+$/.test(n) ? `#${n}` : n);
 
-/** The block of the hints, once per id, in the session's language; "" — none. */
+const flat = (s: string): string => s.replace(/\s+/g, "");
+
+/** FNV-1a of the block's body, whitespace aside (a watchdog wraps long lines): its seal. */
+function seal(body: string): string {
+  let h = 0x811c9dc5;
+  for (const ch of flat(body)) h = Math.imul(h ^ (ch.codePointAt(0) ?? 0), 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, "0");
+}
+
+/**
+ * The block of the hints, once per id, in the session's language; "" — none. Its head carries
+ * the seal of the lines under it: a reader tells the block from a word that only starts the same
+ * way (withoutHintBlock).
+ */
 export function hintsText(hints: readonly Hint[]): string {
   const by = new Map(hints.map((h) => [h.id, h]));
   if (!by.size) return "";
   const W = words(HINTS);
-  const lines = [W.head()];
+  const lines: string[] = [];
   for (const h of by.values()) {
     lines.push(`— ${h.text}`);
     // The server's text names its nodes itself (#7131 v8): a line only where it names none.
     if (h.nodes.length && !/#\d/.test(h.text)) lines.push(W.nodes(h.nodes.map(node).join(", ")));
   }
-  return lines.join("\n");
+  const body = lines.join("\n");
+  return `${W.head()} ⟨${seal(body)}⟩\n${body}`;
+}
+
+const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const SEALED = new RegExp(
+  `(?:${LANGS.map((l) => esc(HINTS[l].head())).join("|")})\\s*⟨([0-9a-f]{8})⟩`,
+  "g",
+);
+
+/** The text without the hints block that closes it — only a block whose seal holds; else as is. */
+export function withoutHintBlock(text: string): string {
+  for (const m of [...text.matchAll(SEALED)].reverse())
+    if (seal(text.slice(m.index + m[0].length)) === m[1]) return text.slice(0, m.index);
+  return text;
 }
 
 /**

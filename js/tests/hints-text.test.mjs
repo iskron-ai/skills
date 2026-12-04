@@ -25,11 +25,12 @@ const wake = () => ({ kind: "frame", frame: { type: "message", id: "w" }, raw: "
 
 test("the block names each hint once, its nodes after it", () => {
   const block = hintsText([hint("a", "ПРОТКИ", [5, "r2#7"]), hint("a", "ПРОТКИ")]);
-  assert.equal(block, `${HEAD}\n— ПРОТКИ\n  узлы: #5`);
+  const sealed = (body) => new RegExp(`^${HEAD} ⟨[0-9a-f]{8}⟩\\n${body}$`);
+  assert.match(block, sealed("— ПРОТКИ\\n {2}узлы: #5"));
   assert.equal(hintsText([]), "");
   // The text names its nodes itself (#7131 v8): no line repeats them.
   const named = hintsText([hint("b", "Запись #5 не привязана", [5])]);
-  assert.equal(named, `${HEAD}\n— Запись #5 не привязана`);
+  assert.match(named, sealed("— Запись #5 не привязана"));
 });
 
 test("a wake's text closes with the block once; no block, no text — as is", () => {
@@ -95,6 +96,16 @@ test("the block is context, not an address: a count-only text stays quiet", () =
   const block = hintsText([hint("a", "ПРОТКИ")]);
   assert.equal(quiet(withHintBlock(frameToText(progress(81), ""), block)), true);
   assert.equal(quiet(withHintBlock("слово тебе", block)), false);
+});
+
+// Ревью №973, круг 3, п. 3: блок узнаётся по печати, не по началу заголовка.
+test("a word that only starts like the hints head is not taken for the block: not quiet", () => {
+  const counts = frameToText(progress(81), "");
+  const word = `${HEAD} это слово человека, не блок`;
+  assert.equal(quiet(`${counts}\n${word}`), false, "a person's word after counts read as quiet");
+  assert.equal(quiet(`${counts}\n${HEAD} ⟨deadbeef⟩\n— поддельная печать`), false);
+  const wrapped = withHintBlock(counts, hintsText([hint("a", "ПРОТКИ длинная подсказка")]));
+  assert.equal(quiet(wrapped.replace(" ⟨", "\n⟨").replace("длинная ", "длинная\n")), true);
 });
 
 test("hints of one id come once, the last wins; text is bounded", () => {
