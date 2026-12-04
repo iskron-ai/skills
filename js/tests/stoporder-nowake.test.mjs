@@ -10,6 +10,7 @@ import { test } from "node:test";
 
 import { OPENCODE_CLIENT } from "../shared/clients.ts";
 import { FILE, NODE, stand, textOf, until } from "./ownseat-kit.mjs";
+import { addressed, ME } from "./room-frames.mjs";
 import { journal, pause, seatId, standing } from "./stoporder-kit.mjs";
 
 const DRUGOY = "@nks/drugoy";
@@ -305,6 +306,24 @@ test("a frame for the last seat beside stopped by the read's first page goes to 
   await fake.control({ ws_send: JSON.stringify({ ...JSON.parse(word("to-gone")), ...to }) });
   await pause(3500); // the second page answered, the gate open
   assert.deepEqual(given(b, "to-gone"), [], "the gone seat's frame went to the main seat");
+});
+
+// A socket's retransmission of a frame still unread in the ring, held by the gate: the attaching
+// watchdog gets exactly one copy (#5842) — the ring's; the held one is judged again when given.
+test("a retransmission held by the gate of a frame unread in the ring reaches an attaching watchdog exactly once", async (t) => {
+  const { fake, dir, id } = await standing(t);
+  const frame = JSON.stringify({ ...addressed(93, ME), event_id: "ev-93", to_standing_id: id });
+  await fake.control({ ws_send: frame }); // no watchdog: unread in the ring
+  await pause(200);
+  slowReads(fake, 3000);
+  const reads = fake.state.orders.reads;
+  await fake.control({ ws_close: 1012 });
+  await until(() => fake.state.orders.reads > reads, "the read on the new hello", 10_000);
+  await fake.control({ ws_send: frame }); // the same frame again: held by the gate
+  const { out } = watchdog(t, dir);
+  await pause(5000); // the read through, what it held given
+  const copies = out.text.split("тайное слово 93").length - 1;
+  assert.equal(copies, 1, `exactly one copy:\n${out.text}`);
 });
 
 // The read's page cap (50) reached while the cursor still moves ends one pass, not the wait: the

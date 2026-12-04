@@ -39,6 +39,11 @@ interface Held {
   give: () => void;
   /** the server's frames it carries, as they came: a daemon handover spools them (spillHeld) */
   raws: string[];
+  /**
+   * a batch, given as it is (doorout.ts batchOut) — a live frame is judged again when given
+   * (hold.ts deliverTo: a copy already in the ring is not raised), a batch is not
+   */
+  batch: boolean;
 }
 
 const G = scoped(() => ({
@@ -144,11 +149,12 @@ export function giveOut(
   frame: Framed,
   give: () => void,
   raws: string[] = [],
+  batch = false,
 ): boolean {
   if (frame?.type === "hello") return false;
   if (door && cutFor(door, frame)) return true;
   if (G.draining || (G.open && !G.held.length)) return false;
-  G.held.push({ door, frame, give, raws });
+  G.held.push({ door, frame, give, raws, batch });
   return true;
 }
 
@@ -172,12 +178,14 @@ export function spillHeld(put: (raw: string) => void): number {
 }
 
 /**
- * The ids of the server's frames the gate holds: a watchdog's ring replay leaves them out — a
- * batch fired while the gate was closed still has its frames in the ring, and they come with it.
+ * The ids of the frames of batches the gate holds: a watchdog's ring replay leaves them out — a
+ * batch fired while the gate was closed still has its frames in the ring, and it is given as it
+ * is, so they come with it. A held live frame is not left out: given, it is judged again
+ * (fanout.ts) and a copy the ring holds keeps it from being raised — the ring's copy goes.
  */
 export function heldIds(): Set<string> {
   const ids = new Set<string>();
-  for (const h of G.held)
+  for (const h of G.held.filter((x) => x.batch))
     for (const raw of h.raws) {
       try {
         const id = (JSON.parse(raw) as { id?: unknown }).id;
@@ -196,5 +204,5 @@ export function heldIds(): Set<string> {
  */
 export function whenOrdersRead(then: () => void): void {
   if (G.draining || (G.open && !G.held.length)) return then();
-  G.held.unshift({ door: null, frame: null, give: then, raws: [] });
+  G.held.unshift({ door: null, frame: null, give: then, raws: [], batch: false });
 }

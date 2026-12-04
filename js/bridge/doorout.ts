@@ -36,5 +36,5 @@ export const batchOut =
       notify("info", keyed(d, ev));
     };
     const raws = ev.raw ? [ev.raw] : (carried ?? ev.frames ?? []).map((f) => JSON.stringify(f));
-    if (!giveOut(d, null, give, raws)) give();
+    if (!giveOut(d, null, give, raws, true)) give();
   };
