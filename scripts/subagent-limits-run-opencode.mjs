@@ -33,15 +33,20 @@ const save = (name, data) => writeFileSync(join(out, name), JSON.stringify(data,
 let fake, llm, serve, failed = false, prepared = false;
 const verdict = (ok, message) => { console.log(`${ok ? "PASS" : "FAIL"} ${message}`); if (!ok) failed = true; };
 const ROOT = [
+  { name: "iskron_stand", args: { realm: "@nks/nks-dev", karta: "931", name: "probe-root" } },
   { name: "skill", args: { id: "establish-mcp" } },
   { name: "iskron_realm", args: { action: "list" } },
   { name: "subagent", args: { agent: "general", description: "probe child", prompt: "CHILD-PROBE scripted steps" } },
   { name: "subagent", args: { agent: "ally", description: "probe ally", prompt: "ALLY-PROBE scripted steps" } },
 ];
-// An agent of mode `all` (laid by the configuration below) keeps every skill and settings tool.
+// An agent of mode `all` (laid by the configuration below) is untouched by the agent rules: before
+// it stands it loads any skill and reads settings by the root's bridge; once it stands as a
+// satellite its own bridge session is graph,case — the settings tool answers Unknown tool, loudly.
 const ALLY = [
   { name: "skill", args: { id: "establish-mcp" } },
   { name: "iskron_realm", args: { action: "list" } },
+  { name: "iskron_stand", args: { realm: "@nks/nks-dev", karta: "931" } },
+  { name: "iskron_realm", args: { action: "list", q: "after-stand" } },
 ];
 const CHILD = [
   { name: "skill", args: { id: "establish-mcp" } },
@@ -90,7 +95,7 @@ try {
   const session = await api("POST", "/api/session", { title: "subagent probe", location: { directory: cwd }, model: { providerID: "scripted", id: "probe" } });
   save("carrier.json", { version, allowAll, plugin: process.env.ISKRON_OPENCODE_PLUGIN || BUILT_PLUGIN, session: session.id });
   await api("POST", `/api/session/${session.id}/prompt`, { text: "ROOT-PROBE", resume: true });
-  for (let i = 0; i < 160 && Object.values(issued).filter((x) => x.who === "ally").length < 2; i++) await sleep(250);
+  for (let i = 0; i < 160 && Object.values(issued).filter((x) => x.who === "ally").length < 4; i++) await sleep(250);
   await sleep(2000);
   const sessions = await api("GET", "/api/session");
   const parts = {};
@@ -114,7 +119,9 @@ try {
   verdict(ok("child", "skill", "my-own"), "child: the user's own skill loads");
   verdict(allowAll ? ok("child", "iskron_realm") : unavailable, `child: iskron_realm ${allowAll ? "completes (allow-all wins)" : "not available"}`);
   verdict(ok("child", "iskron_orient"), "child: iskron_orient completes");
-  verdict(ok("ally", "skill", "establish-mcp") && ok("ally", "iskron_realm"), "all-mode agent: establish-mcp and iskron_realm complete");
+  verdict(ok("ally", "skill", "establish-mcp") && ok("ally", "iskron_realm", "list"), "all-mode agent before it stands: establish-mcp and iskron_realm complete");
+  const after = part("ally", "iskron_realm", "after-stand");
+  verdict(ok("ally", "iskron_stand") && /Unknown tool/.test(JSON.stringify(after?.error ?? "")), "all-mode agent stood as a satellite: iskron_realm answers Unknown tool");
 } catch (e) { console.error(e.stack); writeFileSync(join(out, "failure.txt"), e.stack + "\n"); process.exitCode = prepared ? 1 : 2; }
 finally {
   if (serve && serve.exitCode === null) { serve.kill("SIGTERM"); await sleep(1500); if (serve.exitCode === null) serve.kill("SIGKILL"); }
