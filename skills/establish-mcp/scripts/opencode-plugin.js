@@ -183,7 +183,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.18.0";
+var VERSION = "8.19.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -432,13 +432,13 @@ var HOLD = {
 // js/delivery/words/launch.ts
 var LAUNCH = {
   ru: {
-    notSeated: (why, no, join21) => `Искрон: не встал — ${why}. Только спутником запустившего: его место есть — iskron_stand с satellite_of, затем дело №${no}: ${join21}; нет — он занимает место и перезапускает тебя. Пока без графа, итог запустившему.`,
+    notSeated: (why, no, join22) => `Искрон: не встал — ${why}. Только спутником запустившего: его место есть — iskron_stand с satellite_of, затем дело №${no}: ${join22}; нет — он занимает место и перезапускает тебя. Пока без графа, итог запустившему.`,
     ownSeat: () => "своим местом",
     notEntered: (place, no, why) => `Искрон: встал ${place}; в дело №${no} не вошёл — ${why}. Место остаётся.`,
     entered: (place, no) => `Искрон: встал ${place}, вошёл в дело №${no}: перескажи бриф через say с to запустившему и in_reply_to на поручение; адрес неизвестен — прочти участников. Ход и исход — line своего ключа, без дубля say.`
   },
   en: {
-    notSeated: (why, no, join21) => `Iskron: launch line — not seated: ${why}. A subagent takes only a satellite of its launcher's seat: if the launcher holds one, repeat iskron_stand and enter case №${no}: ${join21}; if not, the launcher takes a seat and launches you again; until then the work goes without the graph, the result as a word to the launcher.`,
+    notSeated: (why, no, join22) => `Iskron: launch line — not seated: ${why}. A subagent takes only a satellite of its launcher's seat: if the launcher holds one, repeat iskron_stand and enter case №${no}: ${join22}; if not, the launcher takes a seat and launches you again; until then the work goes without the graph, the result as a word to the launcher.`,
     ownSeat: () => "in a seat of its own",
     notEntered: (place, no, why) => `Iskron: seated ${place}; did not enter case №${no} — ${why}. The seat stays.`,
     entered: (place, no) => `Iskron: seated ${place}, entered case №${no}: restate the brief by say with to the launcher and in_reply_to the assignment; unknown address — read the participants. Progress and outcome — line by your key, no duplicate say.`
@@ -637,6 +637,7 @@ var OPENCODE = {
     commandsDown: (message) => `Искрон: команды скиллов не встали — ${message}`,
     noPermissionHooks: () => "Искрон: у этого OpenCode нет хуков разрешений — файлы скиллов поставки вне рабочей копии читаются со спросом.",
     skillReadsDown: (message) => `Искрон: чтение файлов скиллов поставки не открылось — ${message}`,
+    satelliteNoSlice: (session) => `Искрон: правила человека для спутника ${session} не прочитаны на этот ход — моста корня нет, а у спутника нет тулов settings.`,
     hearingLost: (hhmm, message) => `Искрон: слух потерян в ${hhmm} — мост стояния вышел (${message}). Сторож слуха поднимет мост и вернёт место с диска; не ждёшь — iskron_stand.`,
     fromCache: () => "из прошлого списка",
     fromServer: () => "с сервера",
@@ -678,9 +679,10 @@ var OPENCODE = {
     holdFull: (id, frame) => `Искрон: сессия ${id} — держится слишком много кадров, пока хост молчит о ней; старейший (${frame}) не доставлен`,
     nowhere: (frame, text4) => `Искрон: ${frame} ВЛОЖИТЬ НЕКУДА — плагин не видел живой корневой сессии; запись дела остаётся в деле (iskron_case history), прямое слово не дошло — ` + text4,
     halted: (frame, id) => `Искрон: ${frame} не вложен — сессия ${id} остановлена снятием места, до нового явного занятия места она не будится`,
+    haltedTurn: (id) => `Искрон: ход сессии ${id} не начат — его открыло слово канала, легшее в очередь до снятия места; сессия остановлена, до нового явного занятия места она не будится`,
     pulseOverflow: (id, waiting2) => `Искрон: в сессии ${id} ждут хода уже ${waiting2} вложенных кадров — OpenCode их не берёт; пульс держит их все`,
     haltUnwritten: (id, message) => `Искрон: остановка сессии ${id} не записана на диск (${message}) — запрет держат лишь живые экземпляры плагина этого процесса, перезагрузку он не переживёт`,
-    haltUnlifted: (id, message, kept3) => `Искрон: сессия ${id} снова на месте, запрет снят, но запись остановки на диске не удалена (${message}) — ` + (kept3 ? "переписать её снятой тоже не вышло: после перезагрузки плагина сессия снова будет считаться остановленной" : "она переписана как снятая"),
+    haltUnlifted: (id, message, kept4) => `Искрон: сессия ${id} снова на месте, запрет снят, но запись остановки на диске не удалена (${message}) — ` + (kept4 ? "переписать её снятой тоже не вышло: после перезагрузки плагина сессия снова будет считаться остановленной" : "она переписана как снятая"),
     delivered: (frame, id) => `Искрон: ${frame} вложен в сессию ${id}`,
     notDelivered: (frame, id, message) => `Искрон: ${frame} не вложился в сессию ${id}: ${message}`,
     sessionLeftOpen: (id, why) => `Искрон: сессия ${id} остановлена, но её окно осталось открытым — ${why ?? "клиента этой сессии плагину не найти"}; закройте его в OpenCode`,
@@ -700,6 +702,7 @@ var OPENCODE = {
     commandsDown: (message) => `Iskron: the skill commands did not come up — ${message}`,
     noPermissionHooks: () => "Iskron: this OpenCode has no permission hooks — files of the delivery's skills outside the working copy are read with an ask.",
     skillReadsDown: (message) => `Iskron: reading the delivery's skill files did not open — ${message}`,
+    satelliteNoSlice: (session) => `Iskron: the human's rules for satellite ${session} are not read this turn — no root bridge, and a satellite has no settings tools.`,
     hearingLost: (hhmm, message) => `Iskron: hearing lost at ${hhmm} — the standing's bridge exited (${message}). The hearing watchdog raises the bridge and returns the seat from disk; if you will not wait — iskron_stand.`,
     fromCache: () => "from the previous list",
     fromServer: () => "from the server",
@@ -741,9 +744,10 @@ var OPENCODE = {
     holdFull: (id, frame) => `Iskron: session ${id} — too many frames held while the host is silent about it; the oldest (${frame}) was not delivered`,
     nowhere: (frame, text4) => `Iskron: ${frame} HAS NOWHERE TO GO — the plugin has seen no live root session; a case record stays in the case (iskron_case history), a direct word did not arrive — ` + text4,
     halted: (frame, id) => `Iskron: ${frame} not delivered — session ${id} was stopped by taking its seat off; it is not woken until it takes a seat again explicitly`,
+    haltedTurn: (id) => `Iskron: the turn of session ${id} is refused — a channel word queued before its seat was taken off opened it; the session is stopped and is not woken until it takes a seat again explicitly`,
     pulseOverflow: (id, waiting2) => `Iskron: ${waiting2} frames laid into session ${id} wait for its turn — OpenCode does not take them; the pulse keeps them all`,
     haltUnwritten: (id, message) => `Iskron: the stop of session ${id} was not written to disk (${message}) — only the live plugin instances of this process keep the ban, it will not survive a reload`,
-    haltUnlifted: (id, message, kept3) => `Iskron: session ${id} holds a seat again and its ban is lifted, but the stop's record on disk was not removed (${message}) — ` + (kept3 ? "rewriting it as lifted failed too: after a plugin reload the session will count as stopped again" : "it is rewritten as lifted"),
+    haltUnlifted: (id, message, kept4) => `Iskron: session ${id} holds a seat again and its ban is lifted, but the stop's record on disk was not removed (${message}) — ` + (kept4 ? "rewriting it as lifted failed too: after a plugin reload the session will count as stopped again" : "it is rewritten as lifted"),
     delivered: (frame, id) => `Iskron: ${frame} delivered into session ${id}`,
     notDelivered: (frame, id, message) => `Iskron: ${frame} was not delivered into session ${id}: ${message}`,
     sessionLeftOpen: (id, why) => `Iskron: session ${id} is stopped but its window is left open — ${why ?? "the plugin finds no client of this session"}; close it in OpenCode`,
@@ -1031,7 +1035,7 @@ var RESUME = {
     gaveUp: (key, limit) => `Искрон: доска читает место ${key} не слушающим и после ${limit} переоткрытий сокета — больше не рву; проверь доску и сервер, вернуть слух — ${via} тем же именем: другую сессию на месте он не тронет и встанет рядом; take=true: ${TAKE.ru.rule()}.`,
     deafBoard: () => "доска не читает слушающим",
     reopened: (pending3) => pending3 === null ? "сокет переоткрыт, hello за 4 с не пришёл" : `сокет переоткрыт: ожидало кадров — ${pending3}`,
-    busyRestored: (kept3) => `; занятость возвращена: ${kept3}`,
+    busyRestored: (kept4) => `; занятость возвращена: ${kept4}`,
     busyNotRestored: (body) => `; занятость не возвращена: ${body}`,
     busyForeign: () => "; прежняя строка занятости не возвращена — скажи свою",
     fromDisk: (pending3, busy) => `возврат места с диска после перезапуска моста — сокет открыт заново тем же адресом (ожидало кадров — ${pending3})${busy}`
@@ -1068,7 +1072,7 @@ var RESUME = {
     gaveUp: (key, limit) => `Iskron: the board reads the seat ${key} as not listening and after ${limit} socket reopenings — I no longer tear it; check the board and the server, to restore hearing — ${via} with the same name: it leaves another session on the seat alone and stands beside; take=true: ${TAKE.en.rule()}.`,
     deafBoard: () => "the board does not read it as listening",
     reopened: (pending3) => pending3 === null ? "the socket is reopened, hello did not come in 4 s" : `the socket is reopened: frames waiting — ${pending3}`,
-    busyRestored: (kept3) => `; busy line restored: ${kept3}`,
+    busyRestored: (kept4) => `; busy line restored: ${kept4}`,
     busyNotRestored: (body) => `; busy line not restored: ${body}`,
     busyForeign: () => "; the former busy line is not restored — say your own",
     fromDisk: (pending3, busy) => `the seat returned from disk after the bridge restarted — the socket reopened at the same address (frames waiting — ${pending3})${busy}`
@@ -2370,14 +2374,14 @@ function splitBatch(all, keep2, has) {
       carryGraphMarks(latest, [...deliveryKeys(frame), eventKeyOf(frame)].filter(Boolean));
     }
   }
-  let kept3 = all.filter((f) => !folded.has(f) && !eventIn(f, has));
+  let kept4 = all.filter((f) => !folded.has(f) && !eventIn(f, has));
   for (; ; ) {
-    const shown = new Set(kept3.slice(0, keep2));
+    const shown = new Set(kept4.slice(0, keep2));
     const marks = /* @__PURE__ */ new Set();
     const local = (k) => marks.has(k) || has(k);
-    for (const f of kept3) if (asText(f) && recordKeyOf(f)) marks.add(recordKeyOf(f));
+    for (const f of kept4) if (asText(f) && recordKeyOf(f)) marks.add(recordKeyOf(f));
     const counted = /* @__PURE__ */ new Set();
-    const texts2 = kept3.filter((f) => {
+    const texts2 = kept4.filter((f) => {
       if (!asText(f)) {
         const rec4 = recordKeyOf(f);
         if (rec4 && (counted.has(rec4) || local(rec4))) return false;
@@ -2389,8 +2393,8 @@ function splitBatch(all, keep2, has) {
       return true;
     });
     const next = texts2.filter((f) => asText(f) || !eventIn(f, local));
-    if (next.length < kept3.length) {
-      kept3 = next;
+    if (next.length < kept4.length) {
+      kept4 = next;
       continue;
     }
     const on = new Set(next.slice(0, keep2));
@@ -2408,21 +2412,21 @@ function seenIds(seenPath) {
     return /* @__PURE__ */ new Set();
   }
 }
-function noteSeenStrict(seenPath, id, seen) {
-  if (seen.has(id)) return;
+function noteSeenStrict(seenPath, id, seen2) {
+  if (seen2.has(id)) return;
   appendFileSync(seenPath, id + "\n");
-  seen.add(id);
-  if (seen.size > SEEN_KEEP + SEEN_SLACK) compact(seenPath, seen);
+  seen2.add(id);
+  if (seen2.size > SEEN_KEEP + SEEN_SLACK) compact(seenPath, seen2);
 }
-function compact(seenPath, seen) {
+function compact(seenPath, seen2) {
   const file = [...seenIds(seenPath)];
   const inFile = new Set(file);
-  const tail2 = [...[...seen].filter((x) => !inFile.has(x)), ...file].slice(-SEEN_KEEP);
+  const tail2 = [...[...seen2].filter((x) => !inFile.has(x)), ...file].slice(-SEEN_KEEP);
   const tmp = `${seenPath}.${process.pid}.tmp`;
   writeFileSync(tmp, tail2.join("\n") + "\n");
   renameSync(tmp, seenPath);
-  seen.clear();
-  for (const x of tail2) seen.add(x);
+  seen2.clear();
+  for (const x of tail2) seen2.add(x);
 }
 
 // js/shared/frame-text.ts
@@ -2575,12 +2579,12 @@ function batchLine(frame, run, withZachin = true, withCase = true) {
   return `${pre}[${entry}] ${words4}${author}${tail(frame, !rk || !CAPTION_REPLY.has(rk.kind))}${text4 && !dup ? `: ${text4}` : ""}`;
 }
 function batchShown(frames) {
-  const seen = /* @__PURE__ */ new Set();
+  const seen2 = /* @__PURE__ */ new Set();
   return frames.flatMap((f) => {
     if (f.type === "hello" || !addressedToMine(f)) return [];
     const key = caseKey(f);
-    const first = !seen.has(key);
-    seen.add(key);
+    const first = !seen2.has(key);
+    seen2.add(key);
     return [{ frame: f, text: (withCase) => batchLine(f, void 0, first, withCase) }];
   });
 }
@@ -2921,7 +2925,7 @@ function recorded(file, since) {
   }
 }
 function createHalts(parentOf2, dir, unwritten, unlifted) {
-  const marked2 = (s) => stops().has(s) ? {
+  const marked3 = (s) => stops().has(s) ? {
     id: ids().get(s) ?? "?",
     word: words2().get(s),
     alone: alones().has(s),
@@ -2939,23 +2943,23 @@ function createHalts(parentOf2, dir, unwritten, unlifted) {
       unlinkSync(file);
     } catch (e) {
       if (code(e) === "ENOENT") return;
-      let kept3 = false;
+      let kept4 = false;
       try {
         const record2 = JSON.stringify({ session: s, lifted: (/* @__PURE__ */ new Date()).toISOString() });
         writeFileSync2(file, record2, { mode: 384 });
       } catch {
-        kept3 = true;
+        kept4 = true;
       }
-      unlifted(s, e.message, kept3);
+      unlifted(s, e.message, kept4);
     }
   };
   function chain(session) {
     const found = [];
-    const seen = /* @__PURE__ */ new Set();
-    for (let s = session; s && !seen.has(s); s = parentOf2(s)) {
-      const m = marked2(s);
+    const seen2 = /* @__PURE__ */ new Set();
+    for (let s = session; s && !seen2.has(s); s = parentOf2(s)) {
+      const m = marked3(s);
       if (m && (s === session || !m.alone)) found.push(m);
-      seen.add(s);
+      seen2.add(s);
     }
     return found;
   }
@@ -2986,7 +2990,7 @@ function createHalts(parentOf2, dir, unwritten, unlifted) {
     stopOf,
     full: (session) => chain(session).some((m) => m.full === true),
     wordOf(session, general) {
-      const m = marked2(session);
+      const m = marked3(session);
       return m ? m.word === void 0 ? general : m.word : null;
     }
   };
@@ -2994,12 +2998,12 @@ function createHalts(parentOf2, dir, unwritten, unlifted) {
 function descendantsOf(session, parents) {
   const all = [...parents];
   const found = [];
-  const seen = /* @__PURE__ */ new Set([session]);
+  const seen2 = /* @__PURE__ */ new Set([session]);
   for (let i = -1; i < found.length; i++) {
     const of = i < 0 ? session : found[i];
     for (const [child, parent] of all)
-      if (parent === of && !seen.has(child)) {
-        seen.add(child);
+      if (parent === of && !seen2.has(child)) {
+        seen2.add(child);
         found.push(child);
       }
   }
@@ -3327,6 +3331,7 @@ import {
   mkdirSync as mkdirSync2,
   readdirSync as readdirSync2,
   readFileSync as readFileSync5,
+  renameSync as renameSync2,
   statSync as statSync2,
   writeFileSync as writeFileSync3
 } from "node:fs";
@@ -3426,18 +3431,26 @@ function grantStamp() {
   }
 }
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-function readCache() {
+function readCacheFile() {
   try {
-    const list = JSON.parse(readFileSync5(cachePath(), "utf8"));
-    return Array.isArray(list) && list.length ? list : null;
+    const v = JSON.parse(readFileSync5(cachePath(), "utf8"));
+    if (Array.isArray(v)) return { askedAt: 0, tools: v };
+    return Array.isArray(v?.tools) ? { askedAt: Number(v.asked_at) || 0, tools: v.tools } : null;
   } catch {
     return null;
   }
 }
-function writeCache(tools) {
+function readCache() {
+  const list = readCacheFile()?.tools;
+  return list?.length ? list : null;
+}
+function writeCache(tools, askedAt) {
   try {
+    if ((readCacheFile()?.askedAt ?? 0) > askedAt) return;
     mkdirSync2(join6(cachePath(), ".."), { recursive: true, mode: 448 });
-    writeFileSync3(cachePath(), JSON.stringify(tools), { mode: 384 });
+    const tmp = `${cachePath()}.${process.pid}.tmp`;
+    writeFileSync3(tmp, JSON.stringify({ asked_at: askedAt, tools }), { mode: 384 });
+    renameSync2(tmp, cachePath());
   } catch {
   }
 }
@@ -3512,19 +3525,23 @@ async function listTools(b) {
 function textOf2(result) {
   return resultToContent(result).map((c) => c.type === "text" ? c.text : "[image]").join("\n");
 }
-async function refreshToolList(b, state2, reload, say, live2) {
-  try {
-    const list = await listTools(b);
-    if (!live2() || JSON.stringify(list) === JSON.stringify(state2.listed)) return;
-    state2.listed = list;
-    state2.source = words(OPENCODE).fromServer();
-    writeCache(list);
-    await reload();
-    say(words(OPENCODE).serverChanged(list.length), "info");
-  } catch (e) {
-    if (!live2()) return;
-    say(words(PLUGIN).relistFailed(e.message), "warning");
+async function applyList(state2, list, askedAt, reload) {
+  if (state2.askedAt > askedAt) return "older";
+  const was = { listed: state2.listed, askedAt: state2.askedAt, source: state2.source };
+  Object.assign(state2, { askedAt, source: words(OPENCODE).fromServer() });
+  if (JSON.stringify(list) === JSON.stringify(state2.listed)) {
+    writeCache(list, askedAt);
+    return "same";
   }
+  state2.listed = list;
+  try {
+    await reload();
+  } catch (e) {
+    if (state2.askedAt === askedAt && state2.listed === list) Object.assign(state2, was);
+    throw e;
+  }
+  writeCache(list, askedAt);
+  return "changed";
 }
 
 // js/opencode/marker.ts
@@ -3974,7 +3991,7 @@ async function skillDirs(ctx) {
 }
 function leadsOut(dir) {
   const stack = [dir];
-  let seen = 0;
+  let seen2 = 0;
   while (stack.length) {
     const d = stack.pop();
     let entries;
@@ -3984,7 +4001,7 @@ function leadsOut(dir) {
       return true;
     }
     for (const e of entries) {
-      if (++seen > WALK) return true;
+      if (++seen2 > WALK) return true;
       const p = join9(d, e.name);
       if (e.isSymbolicLink()) {
         const c = canon2(p);
@@ -4152,8 +4169,8 @@ function archiver(ctx, tell3) {
     }
     await new Promise((r) => setTimeout(r, CLOSE_AFTER_MS));
     if (!current()) return;
-    const kept3 = seatsOfClient(id, client.pid);
-    if (kept3.length) return tell3(W6.clientKept(id, client.pid, kept3.join(", ")));
+    const kept4 = seatsOfClient(id, client.pid);
+    if (kept4.length) return tell3(W6.clientKept(id, client.pid, kept4.join(", ")));
     const closed = await closeClient(client, current);
     if (!current()) return;
     tell3(
@@ -4389,13 +4406,91 @@ function emit(msg) {
   if (line) writeTo(s, line);
 }
 
+// js/bridge/errors.ts
+var NOT_SENT = "not-sent";
+var UNKNOWN = "unknown";
+var UpstreamError = class extends Error {
+  static NOT_SENT = NOT_SENT;
+  static UNKNOWN = UNKNOWN;
+  kind;
+  // `presented` carries the access token the refused request actually used —
+  // knowledge only the caller has. The store may have moved on since, and a
+  // token a sibling has already replaced must not be blamed for this refusal.
+  presented;
+  // `outcome` says whether the request this error ends could ALREADY have taken
+  // effect upstream. NOT_SENT — it never reached the server, so a retry is free.
+  // UNKNOWN — it went out and the answer was lost, so a blind retry may write a
+  // second time. Nothing between those two is honest, and saying neither is what
+  // made "retry the call" dangerous: under one sentence lived both outcomes, and
+  // the caller could not tell them apart. Witnessed: an update reported as failed
+  // had applied, and the retry advised by that sentence collided with its own
+  // first write.
+  outcome;
+  // `retryable` marks a network failure worth another knock from the bridge
+  // itself: a connection that failed outright. A timeout is not — it already
+  // spent the whole deadline, and repeating it multiplies the wait.
+  retryable;
+  constructor(message, kind2, presented = null, outcome2 = UNKNOWN, retryable = false) {
+    super(message);
+    this.kind = kind2;
+    this.presented = presented;
+    this.outcome = outcome2;
+    this.retryable = retryable;
+  }
+};
+var DownError = class extends UpstreamError {
+  /** How long before the bridge's next knock, on this machine's clock. */
+  waitMs;
+  constructor(cause, outcome2, retryable, waitMs2) {
+    super(downMessage(cause, waitMs2), "network", null, outcome2, retryable);
+    this.waitMs = waitMs2;
+  }
+};
+var downMessage = (cause, waitMs2) => `${cause ? `${cause} — ` : "not sent — "}server unavailable — call again in about ${Math.max(1, Math.ceil(waitMs2 / 1e3))} s`;
+var CLOSED = /* @__PURE__ */ new Set(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]);
+var closedUnder = (e) => {
+  const err = e;
+  return CLOSED.has(err?.code ?? "") || CLOSED.has(err?.cause?.code ?? "");
+};
+function errorCode(e) {
+  const err = e;
+  return err?.cause?.code ?? err?.code;
+}
+function errorMessage(e) {
+  return e instanceof Error ? e.message : String(e);
+}
+
+// js/bridge/capabilities.ts
+var CAPABILITIES_HEADER = "x-capabilities";
+var SATELLITE_CAPABILITIES = "graph,case";
+var hasSettings = () => !CFG.satellite;
+var refusedWord = (why) => `the server refused the satellite's capability set ${SATELLITE_CAPABILITIES} on initialize: ${why}`;
+async function withCapabilities(msg, heard, once2) {
+  if (msg?.method !== "initialize" || !CFG.satellite) return once2(msg, heard, null);
+  const named2 = (m) => {
+    if (m.id !== msg.id || !m.error) return heard(m);
+    const message = refusedWord(String(m.error.message ?? JSON.stringify(m.error)));
+    log(message);
+    heard({ ...m, error: { ...m.error, message } });
+  };
+  try {
+    await once2(msg, named2, SATELLITE_CAPABILITIES);
+  } catch (e) {
+    if (!(e instanceof UpstreamError) || e.kind !== "http" || e.outcome !== UpstreamError.NOT_SENT)
+      throw e;
+    const message = refusedWord(e.message);
+    log(message);
+    throw new UpstreamError(message, e.kind, e.presented, e.outcome, false);
+  }
+}
+
 // js/bridge/store.ts
 import { createHash as createHash5 } from "node:crypto";
 import {
   appendFileSync as appendFileSync2,
   mkdirSync as mkdirSync4,
   readFileSync as readFileSync10,
-  renameSync as renameSync2,
+  renameSync as renameSync3,
   statSync as statSync4,
   unlinkSync as unlinkSync3,
   writeFileSync as writeFileSync5
@@ -4466,7 +4561,7 @@ function saveStore(patch) {
   const tmp = `${storePath()}.tmp-${process.pid}`;
   try {
     writeFileSync5(tmp, JSON.stringify(next, null, 2), { mode: 384 });
-    renameSync2(tmp, storePath());
+    renameSync3(tmp, storePath());
   } catch (e) {
     try {
       unlinkSync3(tmp);
@@ -4477,7 +4572,7 @@ function saveStore(patch) {
   return next;
 }
 function serverCachePath() {
-  return storePath() + ".server-answers";
+  return storePath() + ".server-answers" + (hasSettings() ? "" : ".graph-case");
 }
 function loadServerCache() {
   try {
@@ -4491,7 +4586,7 @@ function saveServerCache(patch) {
     mkdirSync4(CFG.authDir, { recursive: true, mode: 448 });
     const tmp = `${serverCachePath()}.tmp-${process.pid}`;
     writeFileSync5(tmp, JSON.stringify({ ...loadServerCache(), ...patch }), { mode: 384 });
-    renameSync2(tmp, serverCachePath());
+    renameSync3(tmp, serverCachePath());
   } catch {
   }
 }
@@ -4503,7 +4598,7 @@ function grantLog(msg) {
 }
 function rotateJournal(path, max) {
   try {
-    if (statSync4(path).size > max) renameSync2(path, `${path}.1`);
+    if (statSync4(path).size > max) renameSync3(path, `${path}.1`);
   } catch {
   }
 }
@@ -4544,7 +4639,7 @@ function saveDown(rec4) {
     mkdirSync4(CFG.authDir, { recursive: true, mode: 448 });
     const tmp = `${downPath()}.tmp-${process.pid}`;
     writeFileSync5(tmp, JSON.stringify(rec4), { mode: 384 });
-    renameSync2(tmp, downPath());
+    renameSync3(tmp, downPath());
   } catch {
   }
 }
@@ -4586,7 +4681,7 @@ function noteServerDate(res) {
 
 // js/shared/seam-entrance.ts
 import { createHash as createHash6, randomBytes } from "node:crypto";
-import { linkSync, mkdirSync as mkdirSync5, readFileSync as readFileSync11, renameSync as renameSync3, unlinkSync as unlinkSync4, writeFileSync as writeFileSync6 } from "node:fs";
+import { linkSync, mkdirSync as mkdirSync5, readFileSync as readFileSync11, renameSync as renameSync4, unlinkSync as unlinkSync4, writeFileSync as writeFileSync6 } from "node:fs";
 var ownPidAlive = (pid) => {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
@@ -4645,7 +4740,7 @@ function takeFileLock(path, staleMs) {
 function carryAwayStale(path, staleToken) {
   const away = `${path}.stale-${process.pid}-${randomBytes(6).toString("hex")}`;
   try {
-    renameSync3(path, away);
+    renameSync4(path, away);
   } catch {
     return null;
   }
@@ -4672,60 +4767,6 @@ function carryAwayStale(path, staleToken) {
   } catch {
   }
   return null;
-}
-
-// js/bridge/errors.ts
-var NOT_SENT = "not-sent";
-var UNKNOWN = "unknown";
-var UpstreamError = class extends Error {
-  static NOT_SENT = NOT_SENT;
-  static UNKNOWN = UNKNOWN;
-  kind;
-  // `presented` carries the access token the refused request actually used —
-  // knowledge only the caller has. The store may have moved on since, and a
-  // token a sibling has already replaced must not be blamed for this refusal.
-  presented;
-  // `outcome` says whether the request this error ends could ALREADY have taken
-  // effect upstream. NOT_SENT — it never reached the server, so a retry is free.
-  // UNKNOWN — it went out and the answer was lost, so a blind retry may write a
-  // second time. Nothing between those two is honest, and saying neither is what
-  // made "retry the call" dangerous: under one sentence lived both outcomes, and
-  // the caller could not tell them apart. Witnessed: an update reported as failed
-  // had applied, and the retry advised by that sentence collided with its own
-  // first write.
-  outcome;
-  // `retryable` marks a network failure worth another knock from the bridge
-  // itself: a connection that failed outright. A timeout is not — it already
-  // spent the whole deadline, and repeating it multiplies the wait.
-  retryable;
-  constructor(message, kind2, presented = null, outcome2 = UNKNOWN, retryable = false) {
-    super(message);
-    this.kind = kind2;
-    this.presented = presented;
-    this.outcome = outcome2;
-    this.retryable = retryable;
-  }
-};
-var DownError = class extends UpstreamError {
-  /** How long before the bridge's next knock, on this machine's clock. */
-  waitMs;
-  constructor(cause, outcome2, retryable, waitMs2) {
-    super(downMessage(cause, waitMs2), "network", null, outcome2, retryable);
-    this.waitMs = waitMs2;
-  }
-};
-var downMessage = (cause, waitMs2) => `${cause ? `${cause} — ` : "not sent — "}server unavailable — call again in about ${Math.max(1, Math.ceil(waitMs2 / 1e3))} s`;
-var CLOSED = /* @__PURE__ */ new Set(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]);
-var closedUnder = (e) => {
-  const err = e;
-  return CLOSED.has(err?.code ?? "") || CLOSED.has(err?.cause?.code ?? "");
-};
-function errorCode(e) {
-  const err = e;
-  return err?.cause?.code ?? err?.code;
-}
-function errorMessage(e) {
-  return e instanceof Error ? e.message : String(e);
 }
 
 // js/bridge/downwindow.ts
@@ -4828,7 +4869,7 @@ import {
   mkdirSync as mkdirSync6,
   readdirSync as readdirSync5,
   readFileSync as readFileSync12,
-  renameSync as renameSync4,
+  renameSync as renameSync5,
   unlinkSync as unlinkSync5,
   writeFileSync as writeFileSync7
 } from "node:fs";
@@ -5350,7 +5391,8 @@ var seatLeft = () => false;
 var seatLeftJudgedBy = (judge) => {
   seatLeft = judge;
 };
-async function post2(msg, heard) {
+var post2 = (msg, heard) => withCapabilities(msg, heard, postOnce);
+async function postOnce(msg, heard, caps) {
   let answered2 = false;
   let boundByHeader = null;
   let answerSession = null;
@@ -5408,6 +5450,7 @@ async function post2(msg, heard) {
   if (state.protocolVersion) headers2["mcp-protocol-version"] = state.protocolVersion;
   boundByHeader = isInit ? standingHeader() : null;
   if (boundByHeader) headers2["x-nks-standing"] = boundByHeader;
+  if (caps) headers2[CAPABILITIES_HEADER] = caps;
   const sent = isInit ? { ...msg, params: withFieldsAsked(msg.params) } : msg;
   const send2 = () => namedFetch(CFG.serverUrl, {
     method: "POST",
@@ -5626,8 +5669,9 @@ var cacheFor = (key) => {
   }
   return cache;
 };
-async function ownMind(call, key) {
+async function ownMind(call, key, options) {
   const cache = cacheFor(key);
+  if (!cache.handle && options.handle) cache.handle = options.handle;
   if (!cache.handle) {
     const who = await call(tool("me"), { action: "whoami" });
     if (who.isError) throw new Error(who.text);
@@ -5638,8 +5682,9 @@ async function ownMind(call, key) {
   if (cache.result !== null && Date.now() < cache.expires) return cache.result ? address : null;
   cache.listing = C.listing && Date.now() - (C.listing.at ?? 0) < 1e4 ? C.listing : null;
   if (!cache.listing) {
-    const listing2 = await call(tool("realm"), { action: "list" });
-    if (listing2.isError) throw new Error(listing2.text);
+    const listing2 = options.list ? await options.list() : await call(tool("realm"), { action: "list" });
+    if (!listing2) throw new Error("realm list unread");
+    if ("isError" in listing2 && listing2.isError) throw new Error(listing2.text);
     cache.listing = listing2;
   }
   const { text: text4, structured } = cache.listing;
@@ -5679,7 +5724,7 @@ async function mindSlice(call, options = {}) {
     return W6.unread(brief(text4));
   };
   try {
-    const realm = await ownMind(call, options.cacheKey ?? call);
+    const realm = await ownMind(call, options.cacheKey ?? call, options);
     if (!realm) return W6.absent();
     const got = await call(tool("search"), { ...SLICE_ARGS, realm });
     if (got.isError) return unread(got.text);
@@ -5785,8 +5830,8 @@ function ridesIn(riding, frames, body) {
   return riding.some((f) => cases.has(caseKey(f)));
 }
 function staleBatch(all, has, riding = [], headed = true) {
-  const { shown: frames, kept: kept3, keys: keys2 } = splitBatch(all, STALE_BURST_KEEP, has);
-  const count = kept3.length;
+  const { shown: frames, kept: kept4, keys: keys2 } = splitBatch(all, STALE_BURST_KEEP, has);
+  const count = kept4.length;
   if (!count) return { text: "", keys: keys2 };
   const body = {
     // Headless or not, a batch that did not fit whole says what was left out.
@@ -5806,6 +5851,35 @@ var BACKLOG_MS = Number(process.env[envName("BRIDGE_BACKLOG_MS")]) || 1500;
 
 // js/bridge/cardanswered.ts
 var S5 = scoped(() => ({ answered: /* @__PURE__ */ new Set() }));
+
+// js/bridge/endedseats.ts
+var KEEP_MS = 10 * 6e4;
+var J = scoped(() => ({ ended: /* @__PURE__ */ new Map() }));
+var C2 = scoped(() => ({ cut: /* @__PURE__ */ new Map() }));
+var WHOLE = "";
+var marked = (key) => Date.now() - (C2.cut.get(key) ?? -KEEP_MS) < KEEP_MS;
+var isCut = (key) => marked(key) || marked(WHOLE);
+
+// js/bridge/ordergate.ts
+var G = scoped(() => ({
+  open: true,
+  /** each drop and hello begins an epoch: only the read of the latest one opens the gate */
+  epoch: 0,
+  held: [],
+  draining: false,
+  retry: null
+}));
+function spillHeld(put) {
+  let n2 = 0;
+  for (const h of G.held.splice(0)) {
+    if (h.door && (isCut(h.door.key) || h.door.closed && !h.door.handedOver)) continue;
+    for (const raw of h.raws) {
+      put(raw);
+      n2++;
+    }
+  }
+  return n2;
+}
 
 // js/bridge/roomstack.ts
 var ROOM_BATCH_MS = Number(process.env[envName("BRIDGE_ROOM_BATCH_MS")]) || 6e4;
@@ -5830,10 +5904,6 @@ var SEEN_FILE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1e3;
 
 // js/bridge/door.ts
 var ENV_KEY = "env";
-
-// js/bridge/endedseats.ts
-var KEEP_MS = 10 * 6e4;
-var J = scoped(() => ({ ended: /* @__PURE__ */ new Map() }));
 
 // js/bridge/holdstate.ts
 var H2 = scoped(() => ({
@@ -5932,6 +6002,7 @@ function dropExtra(key, reason2, forget2, as, ended2 = false) {
   const handover = !forget2 && !as ? handoverReason() : null;
   if (handover) {
     p.door.broadcast({ kind: "handover", key, text: handover });
+    p.door.handedOver = true;
     p.door.close();
     return standingLog(`handed over ${key} beside the channel: ${handover}`);
   }
@@ -6200,6 +6271,11 @@ var P2 = scoped(() => ({
   localeWarned: false
 }));
 var extras2 = scoped(() => /* @__PURE__ */ new Map());
+
+// js/bridge/realmapi.ts
+var LIST_MS = Number(process.env[envName("BRIDGE_REALMS_MS")]) || 15e3;
+var seen = scoped(() => ({ url: null }));
+var kept3 = scoped(() => ({ api: null }));
 
 // js/bridge/satellite.ts
 var SATELLITE_TTL_S = Number(process.env[envName("BRIDGE_SATELLITE_TTL")]) || 300;
@@ -6593,6 +6669,15 @@ var seatLeft2 = () => {
 seatLeftJudgedBy(seatLeft2);
 var R4 = scoped(() => ({ inFlight: null }));
 
+// js/bridge/doorout.ts
+function notify(level, data) {
+  emit({
+    jsonrpc: "2.0",
+    method: "notifications/message",
+    params: { level, logger: LOGGERS.channel, data }
+  });
+}
+
 // js/bridge/spool.ts
 import { appendFileSync as appendFileSync3, mkdirSync as mkdirSync9, readFileSync as readFileSync16, unlinkSync as unlinkSync9 } from "node:fs";
 import { dirname as dirname4 } from "node:path";
@@ -6630,6 +6715,8 @@ function keepUntilEvicted(holder, key, statusUrl2) {
   const path = spoolFilePathOf(CFG.authDir, key);
   const door = socketPathOf(CFG.authDir, key);
   openSpool(path);
+  const spilled = spillHeld((raw) => spoolFrame(path, raw));
+  if (spilled) log(`place ${key}: ${spilled} frame(s) held by the gate go to the handover spool`);
   let timer;
   let over = false;
   const done2 = new Promise((resolve10) => {
@@ -6694,13 +6781,6 @@ var isParked = (realm, karta, name) => H2.parked && isOwn(realm, karta, name);
 function broadcast(ev) {
   for (const d of doors()) d.broadcast(ev);
 }
-function notify(level, data) {
-  emit({
-    jsonrpc: "2.0",
-    method: "notifications/message",
-    params: { level, logger: LOGGERS.channel, data }
-  });
-}
 function releaseStanding(reason2, forget2 = false, keepBeside = false, own = false, keepBusy = false, ended2 = false) {
   if (forget2 && H2.currentKey) dropOwnHoldRecord(H2.currentKey, H2.currentUrl);
   if (!keepBeside) dropAllExtras(reason2, forget2, own, ended2);
@@ -6737,9 +6817,9 @@ function releaseStanding(reason2, forget2 = false, keepBeside = false, own = fal
 import { lstatSync as lstatSync2, realpathSync as realpathSync4 } from "node:fs";
 import { basename as basename4, dirname as dirname5, isAbsolute as isAbsolute2, resolve as resolve7 } from "node:path";
 var receipts = /* @__PURE__ */ new WeakMap();
-function carryGraphReceipt(frame, seen, root) {
-  if (frame && isGraphInbox(frame) && typeof seen === "string")
-    receipts.set(frame, { path: seen, root });
+function carryGraphReceipt(frame, seen2, root) {
+  if (frame && isGraphInbox(frame) && typeof seen2 === "string")
+    receipts.set(frame, { path: seen2, root });
 }
 function receiptGraph(frames) {
   const paths = /* @__PURE__ */ new Map();
@@ -6759,8 +6839,8 @@ function receiptGraph(frames) {
     paths.set(path, keys2);
   }
   for (const [path, keys2] of paths) {
-    const seen = seenIds(path);
-    for (const k of keys2) noteSeenStrict(path, k, seen);
+    const seen2 = seenIds(path);
+    for (const k of keys2) noteSeenStrict(path, k, seen2);
   }
 }
 
@@ -6980,11 +7060,11 @@ var WATCH_MS = Number(process.env[envName("BRIDGE_WATCH_MS")] || 5 * 6e4);
 var PATIENCE_MS = Number(process.env[envName("RESUME_PATIENCE_MS")] || 1e4);
 var STEP_MS2 = 500;
 var elsewhereWord = (keys2) => words(OPENCODE_KEEP).elsewhere(keys2.join(", "));
-function createKeeper(doors2) {
+function createKeeper(doors3) {
   const W6 = words(OPENCODE_KEEP);
   const roots = /* @__PURE__ */ new Set();
   const hints = /* @__PURE__ */ new Map();
-  const marked2 = /* @__PURE__ */ new Map();
+  const marked3 = /* @__PURE__ */ new Map();
   const retrying = /* @__PURE__ */ new Map();
   const stuckTold = /* @__PURE__ */ new Set();
   const lostSeats = /* @__PURE__ */ new Set();
@@ -6994,12 +7074,12 @@ function createKeeper(doors2) {
     const place = mark.key ?? mark.dir ?? root;
     roots.add(root);
     retrying.set(root, place);
-    doors2.tell(root, W6.notBack(place, why));
+    doors3.tell(root, W6.notBack(place, why));
   }
   function tellLost(root, text4) {
     if (lostTold.has(root)) return;
     lostTold.add(root);
-    doors2.tell(root, text4);
+    doors3.tell(root, text4);
   }
   function stillLost(root, place, why) {
     if (!lostSeats.has(root)) return;
@@ -7011,7 +7091,7 @@ function createKeeper(doors2) {
     roots.delete(root);
     retrying.delete(root);
     unlost(root);
-    doors2.say(typeof word2 === "string" ? word2 : W6.noWhy(), "warning");
+    doors3.say(typeof word2 === "string" ? word2 : W6.noWhy(), "warning");
     return "none";
   }
   function selector(slot2) {
@@ -7030,14 +7110,14 @@ function createKeeper(doors2) {
     }
   }
   async function once2(slot2, root, quiet3, final) {
-    if (doors2.ended(root)) return "none";
-    const mark = slot2.child ? void 0 : marked2.get(root);
+    if (doors3.ended(root)) return "none";
+    const mark = slot2.child ? void 0 : marked3.get(root);
     try {
-      await doors2.ready(slot2);
-      slot2.dir ??= mark?.dir ?? await doors2.directoryOf(root);
-      if (stopped || doors2.ended(root)) return "none";
+      await doors3.ready(slot2);
+      slot2.dir ??= mark?.dir ?? await doors3.directoryOf(root);
+      if (stopped || doors3.ended(root)) return "none";
       if (!slot2.dir && !slot2.key || slot2.child && !slot2.key) {
-        marked2.delete(root);
+        marked3.delete(root);
         if (mark) notBack(root, mark, W6.noKeyNoDir());
         return "none";
       }
@@ -7047,15 +7127,15 @@ function createKeeper(doors2) {
       const elsewhere2 = Array.isArray(r?.elsewhere) && r.elsewhere.length ? r.elsewhere : null;
       if (slot2.child && Array.isArray(r?.refused) && r.refused.length) slot2.refused = r.refused;
       if (!r?.resumed && elsewhere2 && !final) return "elsewhere";
-      marked2.delete(root);
+      marked3.delete(root);
       if (r?.stopped) return stoppedRoot(root, r.word);
       if (!r?.resumed) {
         const why = typeof r?.word === "string" ? r.word : W6.noAnswer();
         if (mark) notBack(root, mark, why);
         else if (elsewhere2) {
-          if (!quiet3) doors2.tell(root, elsewhereWord(elsewhere2), slot2.child);
+          if (!quiet3) doors3.tell(root, elsewhereWord(elsewhere2), slot2.child);
         } else if (Array.isArray(r?.legacy) && r.legacy.length && typeof r.word === "string")
-          doors2.tell(root, W6.legacy(r.word), slot2.child);
+          doors3.tell(root, W6.legacy(r.word), slot2.child);
         else stillLost(root, slot2.key ?? slot2.dir ?? root, why);
         return elsewhere2 ? "elsewhere" : "none";
       }
@@ -7065,27 +7145,27 @@ function createKeeper(doors2) {
       if (typeof r.key === "string") slot2.key = r.key;
       roots.add(root);
       unlost(root);
-      doors2.say(W6.sessionResumed(root, r.word), "info");
+      doors3.say(W6.sessionResumed(root, r.word), "info");
       return "held";
     } catch (e) {
       const why = e.message;
-      marked2.delete(root);
-      doors2.say(W6.resumeFailed(root, why), "warning");
+      marked3.delete(root);
+      doors3.say(W6.resumeFailed(root, why), "warning");
       if (mark && !stopped) notBack(root, mark, why);
       else if (!stopped) stillLost(root, slot2.key ?? slot2.dir ?? root, why);
       return "none";
     }
   }
   async function check(root) {
-    if (doors2.ended(root)) {
+    if (doors3.ended(root)) {
       roots.delete(root);
       unlost(root);
       return;
     }
-    const slot2 = await doors2.slotFor(root, false);
+    const slot2 = await doors3.slotFor(root, false);
     if (slot2.resume) await slot2.resume;
-    if (!slot2.dir) slot2.dir = await doors2.directoryOf(root);
-    await doors2.ready(slot2);
+    if (!slot2.dir) slot2.dir = await doors3.directoryOf(root);
+    await doors3.ready(slot2);
     const r = await slot2.bridge.request(method("check"), selector(slot2), {
       timeoutMs: RESUME_ANSWER_MS
     });
@@ -7103,17 +7183,17 @@ function createKeeper(doors2) {
       if (!(lostSeats.has(root) && lostTold.has(root))) roots.delete(root);
       const place = retrying.get(root);
       if (place && !r?.resumed)
-        doors2.tell(root, W6.retryFailed(place, r?.word ?? W6.noWhy()), slot2.child);
+        doors3.tell(root, W6.retryFailed(place, r?.word ?? W6.noWhy()), slot2.child);
     }
     retrying.delete(root);
     if (r?.resumed) {
-      doors2.say(W6.watchResumed(root, r.word), "info");
-    } else if (r?.reopened) doors2.say(W6.watchReopened(root, r.word), "warning");
+      doors3.say(W6.watchResumed(root, r.word), "info");
+    } else if (r?.reopened) doors3.say(W6.watchReopened(root, r.word), "warning");
     else if (r?.stuck) {
-      doors2.say(r.word, "error");
+      doors3.say(r.word, "error");
       if (!stuckTold.has(root)) {
         stuckTold.add(root);
-        doors2.tell(root, r.word, slot2.child);
+        doors3.tell(root, r.word, slot2.child);
       }
     }
   }
@@ -7127,7 +7207,7 @@ function createKeeper(doors2) {
     for (const root of roots)
       void check(root).catch((e) => {
         const text4 = W6.watchFailed(root, e.message);
-        doors2.say(text4, "warning");
+        doors3.say(text4, "warning");
         tellLost(root, text4);
       });
     schedule(WATCH_MS * (0.8 + 0.4 * Math.random()));
@@ -7138,19 +7218,19 @@ function createKeeper(doors2) {
       for (const e of entries) {
         if (!e.session || e.child) continue;
         if (e.key) hints.set(e.session, e.key);
-        marked2.set(e.session, e);
+        marked3.set(e.session, e);
       }
     },
     async resumeLost(entries, wordFor) {
-      const seen = /* @__PURE__ */ new Set();
+      const seen2 = /* @__PURE__ */ new Set();
       for (const e of entries) {
         if (stopped) break;
-        if (e.child || !e.session || seen.has(e.session)) continue;
-        seen.add(e.session);
-        if (doors2.ended(e.session) || !await doors2.exists(e.session) || doors2.ended(e.session))
+        if (e.child || !e.session || seen2.has(e.session)) continue;
+        seen2.add(e.session);
+        if (doors3.ended(e.session) || !await doors3.exists(e.session) || doors3.ended(e.session))
           continue;
         wordFor(e.session);
-        await doors2.slotFor(e.session, false);
+        await doors3.slotFor(e.session, false);
       }
     },
     resume,
@@ -7184,8 +7264,8 @@ if (IDLE_MS <= WATCH_MS)
 var REAP_MS = Number(process.env[envName("BRIDGE_REAP_MS")] || 6e4);
 
 // js/opencode/firstlist.ts
-function listedKind(seen, list) {
-  if (!seen) return "none";
+function listedKind(seen2, list) {
+  if (!seen2) return "none";
   const graph = list.some((t) => {
     const name = String(t?.name ?? "");
     return name.startsWith(TOOL_PREFIX) && name !== STAND_TOOL2;
@@ -7197,18 +7277,19 @@ async function listInBackground(o) {
   const W6 = words(OPENCODE);
   let first = o.spawn();
   o.spare.set(first);
-  let [misses, deaths] = [0, 0];
+  let [misses, deaths, unpublished] = [0, 0, 0];
   for (; ; ) {
     if (o.stopped()) return;
     try {
       await first.ready;
+      const askedAt = Date.now();
       const list = await listTools(first.bridge);
       o.state.serverSeen = true;
-      const same2 = JSON.stringify(list) === JSON.stringify(o.state.listed);
-      o.state.listed = list;
-      o.state.source = W6.fromServer();
-      writeCache(list);
-      if (!same2) await o.reload();
+      if (!await o.landed(list, askedAt, first)) {
+        if (o.stopped()) return;
+        await sleep(retryPause(unpublished++));
+        continue;
+      }
       o.say(W6.raised(list.length), "info");
       return;
     } catch (e) {
@@ -7246,6 +7327,7 @@ var idleHalf = () => ({
   seatRoot: async () => ({ error: words(ROOT_SEAT).noBridge() }),
   cancelSeat() {
   },
+  satellite: () => false,
   releaseSeat: async () => {
   },
   finishSeat() {
@@ -7645,8 +7727,8 @@ ${rules}` : word2;
     rules = sliceIn(await call(tool("stand"), stand));
   } catch (e) {
     const why = e.message;
-    const join21 = `${tool("case")}(action="join", room="${room}")`;
-    return W6.notSeated(why, l.no, join21);
+    const join22 = `${tool("case")}(action="join", room="${room}")`;
+    return W6.notSeated(why, l.no, join22);
   }
   const place = placeName() || W6.ownSeat();
   try {
@@ -7800,10 +7882,10 @@ function teller(ctx, say, closed = () => false) {
   return async (sessionID, text4, wake2) => {
     const s = ctx.session;
     const delivery = "steer";
-    for (const seen = /* @__PURE__ */ new Set(); closed(sessionID) || !await live(ctx, sessionID); wake2 = false) {
-      seen.add(sessionID);
+    for (const seen2 = /* @__PURE__ */ new Set(); closed(sessionID) || !await live(ctx, sessionID); wake2 = false) {
+      seen2.add(sessionID);
       const up = await parentOf(ctx, sessionID).catch(() => null);
-      if (!up || seen.has(up)) return say(W4().noLiveAncestor(text4), "warning");
+      if (!up || seen2.has(up)) return say(W4().noLiveAncestor(text4), "warning");
       sessionID = up;
     }
     if (closed(sessionID)) return say(W4().noLiveAncestor(text4), "warning");
@@ -7877,9 +7959,9 @@ function createLeads(d) {
     if (!l) return null;
     leads.delete(child);
     over.end(child);
-    const kept3 = ended2 && kind2 === "end" ? d.ownPlace(child) : null;
-    if (kept3) d.say(W4().keptSaid(who(l, child), kept3), "warning");
-    if (ended2 && !kept3) d.seal(child);
+    const kept4 = ended2 && kind2 === "end" ? d.ownPlace(child) : null;
+    if (kept4) d.say(W4().keptSaid(who(l, child), kept4), "warning");
+    if (ended2 && !kept4) d.seal(child);
     const parent = await l.parent;
     const tell3 = async (text4, wakes) => {
       if (parent) await d.tell(parent, text4, wakes);
@@ -7887,7 +7969,7 @@ function createLeads(d) {
     };
     d.say(W4().endSaid(who(l, child), why), "info");
     if (kind2 === "lost") await tell3(W4().lost(who(l, child), why), wake2);
-    if (!ended2 || kept3) return null;
+    if (!ended2 || kept4) return null;
     const run = await d.close(child).catch(() => null);
     await d.end(child).catch((e) => d.say(W4().notDown(who(l, child), e.message), "warning"));
     const failed3 = run?.failed ?? null;
@@ -8343,6 +8425,104 @@ async function revokeAsLauncher(freed, args, call) {
   }
 }
 
+// js/opencode/relist.ts
+var doors2 = () => globalThis[`${GLOBAL_PREFIX}CatalogDoors`] ??= /* @__PURE__ */ new Set();
+function fullSlot(s, root, slots, spare) {
+  if (!s.child && !s.bridge.failure) return s;
+  const held = root ? heldInProcess(root) : null;
+  if (held && !held.bridge.failure) return held;
+  for (const x of slots.values()) if (!x.child && !x.bridge.failure) return x;
+  return spare && !spare.bridge.failure ? spare : null;
+}
+async function catalogSlot(heard, slots, spare, rootOf) {
+  if (!heard.child) return heard;
+  void heard.bridge.request("tools/list", {}).catch(() => {
+  });
+  const root = heard.session ? await rootOf(heard.session).catch(() => null) : null;
+  return fullSlot(heard, root, slots, spare);
+}
+function createRelist(d) {
+  let pendingAt = 0;
+  const mark = () => void (pendingAt = Date.now());
+  let queue = Promise.resolve();
+  const publish = (list, askedAt) => {
+    const step = queue.then(async () => {
+      if (!d.live()) return true;
+      try {
+        if (await applyList(d.state, list, askedAt, d.reload) === "changed")
+          d.say(words(OPENCODE).serverChanged(list.length), "info");
+        return true;
+      } catch (e) {
+        mark();
+        if (d.live()) d.say(words(PLUGIN).relistFailed(e.message), "warning");
+        return false;
+      }
+    });
+    queue = step;
+    return step;
+  };
+  const self = {
+    slots: d.slots,
+    grant: authDir(),
+    live: d.live,
+    settle(list, askedAt, always = false) {
+      const settled = pendingAt > 0 && pendingAt <= askedAt;
+      if (settled) pendingAt = 0;
+      if (settled || always) void publish(list, askedAt);
+    }
+  };
+  doors2().add(self);
+  const landed = (list, askedAt, via2) => {
+    const owner = via2 ? slotOwners().get(via2) : void 0;
+    for (const o of doors2()) {
+      if (o === self) continue;
+      if (!o.live()) doors2().delete(o);
+      else if (owner && o.slots === owner) o.settle(list, askedAt, true);
+      else if (o.grant === self.grant) o.settle(list, askedAt);
+    }
+    return publish(list, askedAt);
+  };
+  let fetching = false;
+  let next = null;
+  const run = async (s) => {
+    if (fetching) return void (next = s);
+    fetching = true;
+    try {
+      const askedAt = Date.now();
+      await landed(await listTools(s.bridge), askedAt, s);
+    } catch (e) {
+      mark();
+      if (d.live()) d.say(words(PLUGIN).relistFailed(e.message), "warning");
+    } finally {
+      fetching = false;
+    }
+    const again = next;
+    next = null;
+    if (again) await run(again);
+  };
+  return {
+    landed,
+    relist(s) {
+      void catalogSlot(s, d.slots, d.spare(), d.rootOf).then((b) => b ? run(b) : mark());
+    },
+    /**
+     * After a call through `s`: a change kept pending relists by a full bridge for it — its own,
+     * or a child's root's in any instance (the same lookup as at the change).
+     */
+    afterCall(s) {
+      if (!pendingAt) return;
+      const since = pendingAt;
+      pendingAt = 0;
+      void (async () => {
+        const root = s.child && s.session ? await d.rootOf(s.session).catch(() => null) : null;
+        const b = fullSlot(s, root, d.slots, d.spare());
+        if (b) return run(b);
+        if (!pendingAt) pendingAt = since;
+      })();
+    }
+  };
+}
+
 // js/opencode/rootseat-tools.ts
 import { readFileSync as readFileSync18 } from "node:fs";
 var explicitHeld = (slot2) => ({
@@ -8561,6 +8741,7 @@ function createSeatLife(d) {
         );
       },
       cancelSeat: cancel,
+      satellite: (s) => !!d.slots.get(s)?.satelliteOf,
       async releaseSeat(s) {
         const attempt3 = attempts.get(s);
         const slot2 = attempt3?.slot;
@@ -8769,7 +8950,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
       path,
       (line) => say(P4.bridgeLine(line), "info"),
       (method2, params) => {
-        if (method2 === "notifications/tools/list_changed") return void relist(slot2.bridge);
+        if (method2 === "notifications/tools/list_changed") return relists.relist(slot2);
         if (method2 !== "notifications/message" || params?.logger !== LOGGERS.channel) return;
         if (slot2.ownStop) return;
         const kind2 = models.seen(slot2, params?.data);
@@ -8823,7 +9004,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
   });
   const nothing2 = () => {
   };
-  const endRun = (s, live2 = true) => live2 ? void flushUsage2(s).finally(() => runEnds.end(s, null, forget2)) : runEnds.end(s, null, nothing2);
+  const endRun = (s, live3 = true) => live3 ? void flushUsage2(s).finally(() => runEnds.end(s, null, forget2)) : runEnds.end(s, null, nothing2);
   const children = createChildren({
     slots,
     spawn: spawn2,
@@ -8877,9 +9058,9 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     seats.guard(sessionID);
     const own = root !== sessionID ? slots.get(sessionID) : void 0;
     if (own) {
-      const live2 = own.bridge.failure ? children.childSlot(sessionID) : own;
-      if (touch) live2.lastCall = Date.now();
-      return live2;
+      const live3 = own.bridge.failure ? children.childSlot(sessionID) : own;
+      if (touch) live3.lastCall = Date.now();
+      return live3;
     }
     mv.guard(root, sessionID);
     const far = root !== sessionID && !slots.get(root)?.place ? await mv.farRoot(root) : null;
@@ -8915,15 +9096,12 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
   const state2 = {
     listed: readCache() ?? [],
     source: W6.fromCache(),
+    askedAt: 0,
+    // when the catalog's list was asked (bridge-io.ts applyList)
     serverSeen: false
   };
-  const relist = (b) => b && refreshToolList(
-    b,
-    state2,
-    () => ctx.tool.reload(),
-    say,
-    () => !stopped
-  );
+  const [reload, live2] = [() => ctx.tool.reload(), () => !stopped];
+  const relists = createRelist({ slots, spare: () => spare, rootOf, state: state2, reload, say, live: live2 });
   const statusText = () => statusLines(path, builds, login, state2, slots.size, spare ? 1 : 0);
   await ctx.tool.transform((editor) => {
     editor.add(statusTool(statusText));
@@ -8988,8 +9166,8 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     const args = { ...input ?? {} };
     const held = launchBasis2(sessionID, name, args, !!slot2.holding);
     if (held) return { content: held };
-    const kept3 = await keptStand(name, slot2, sessionID, args, slots);
-    if (kept3) return { content: kept3 };
+    const kept4 = await keptStand(name, slot2, sessionID, args, slots);
+    if (kept4) return { content: kept4 };
     if (standsBy(name, args) && slot2.session !== sessionID) {
       if (!slot2.place)
         throw new Error(
@@ -9010,6 +9188,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     if (!service && slot2.child && slot2.satelliteOf && slot2.session === sessionID)
       leads.dispatched(sessionID, name, args);
     const result = await slot2.bridge.request("tools/call", { name, arguments: args }, { service });
+    relists.afterCall(slot2);
     verifyClaim(sessionID, args, result);
     if (slot2.session === sessionID && foreign(slot2, slots))
       return foreignAnswer(result, name);
@@ -9036,7 +9215,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     spare: { get: () => spare, set: (s) => spare = s },
     stopped: () => stopped,
     state: state2,
-    reload: () => ctx.tool.reload(),
+    landed: relists.landed,
     say,
     missed: () => missed = true
   });
@@ -9245,8 +9424,8 @@ function ridersInBatch(p, ev) {
 }
 function freshRiders(p, frames) {
   const unit = [.../* @__PURE__ */ new Set([...p.riders.filter(isGraphInbox), ...frames])];
-  const kept3 = new Set(splitBatch(unit, Infinity, (k) => p.marks.has(k)).kept);
-  return frames.filter((f) => kept3.has(f));
+  const kept4 = new Set(splitBatch(unit, Infinity, (k) => p.marks.has(k)).kept);
+  return frames.filter((f) => kept4.has(f));
 }
 function takeRiders(p, graph) {
   const all = p.riders.splice(0);
@@ -9260,8 +9439,8 @@ function takeRiders(p, graph) {
     Infinity,
     (k) => p.marks.has(k)
   );
-  const kept3 = graph ? out2.kept : out2.kept.filter((f) => !isGraphInbox(f));
-  return { ...out2, kept: kept3, cut: (p.cuts ?? []).splice(0) };
+  const kept4 = graph ? out2.kept : out2.kept.filter((f) => !isGraphInbox(f));
+  return { ...out2, kept: kept4, cut: (p.cuts ?? []).splice(0) };
 }
 function handRiders(ps, put, note2) {
   const batches = ps.map((p) => {
@@ -9278,6 +9457,203 @@ function handRiders(ps, put, note2) {
     p.held = preview.held;
     p.cuts = preview.cuts;
     note2(p, out2.keys);
+  }
+}
+
+// js/opencode/stopturn.ts
+import { createHash as createHash8 } from "node:crypto";
+import { mkdirSync as mkdirSync11, readFileSync as readFileSync19, unlinkSync as unlinkSync11, writeFileSync as writeFileSync11 } from "node:fs";
+import { join as join14 } from "node:path";
+
+// js/opencode/hook-context.ts
+var record = (x) => typeof x === "object" && x !== null;
+function checkpoint(m) {
+  if (!record(m.metadata) || typeof m.metadata.keepID !== "string") return null;
+  if (!Array.isArray(m.content) || m.content.length !== 1) return null;
+  const part = m.content[0];
+  return record(part) && part.type === "text" && typeof part.text === "string" && part.text.startsWith("<conversation-checkpoint>\n") && part.text.endsWith("</conversation-checkpoint>") ? m.metadata.keepID : null;
+}
+function createHookContext(closed) {
+  const pending3 = /* @__PURE__ */ new Map();
+  const riding = /* @__PURE__ */ new Map();
+  const generations = /* @__PURE__ */ new Map();
+  const forgotten = /* @__PURE__ */ new Set();
+  const preparedIDs = /* @__PURE__ */ new Map();
+  const aliases2 = /* @__PURE__ */ new Map();
+  let stopped = false;
+  const clear = (s) => {
+    pending3.delete(s);
+    riding.delete(s);
+    preparedIDs.delete(s);
+    aliases2.delete(s);
+    generations.delete(s);
+  };
+  const allowed = (s) => !stopped && !forgotten.has(s) && !closed(s);
+  return {
+    sweep() {
+      for (const s of preparedIDs.keys()) if (closed(s)) clear(s);
+    },
+    prepare(s, message) {
+      if (allowed(s)) {
+        const ids2 = preparedIDs.get(s) ?? /* @__PURE__ */ new Set();
+        ids2.add(message);
+        preparedIDs.set(s, ids2);
+      } else clear(s);
+      const generation = generations.get(s) ?? {};
+      if (allowed(s)) generations.set(s, generation);
+      const current = () => {
+        if (!allowed(s)) {
+          clear(s);
+          return false;
+        }
+        return generations.get(s) === generation;
+      };
+      return {
+        put(text4) {
+          if (!text4 || !current()) return;
+          const byMessage = pending3.get(s) ?? /* @__PURE__ */ new Map();
+          byMessage.set(message, [...byMessage.get(message) ?? [], text4]);
+          pending3.set(s, byMessage);
+        },
+        ride() {
+          if (!current()) return;
+          const ids2 = riding.get(s) ?? /* @__PURE__ */ new Set();
+          ids2.add(message);
+          riding.set(s, ids2);
+        }
+      };
+    },
+    compact(s) {
+      if (!allowed(s)) {
+        clear(s);
+        return;
+      }
+      aliases2.set(s, /* @__PURE__ */ new Set([...pending3.get(s)?.keys() ?? [], ...riding.get(s) ?? []]));
+    },
+    failed(s) {
+      aliases2.delete(s);
+      generations.delete(s);
+    },
+    take(s, messages) {
+      const result = { words: [], ride: false };
+      if (!allowed(s)) {
+        clear(s);
+        return result;
+      }
+      const ids2 = /* @__PURE__ */ new Set();
+      for (const m of messages) {
+        if (m.role !== "user" || typeof m.id !== "string") continue;
+        ids2.add(m.id);
+        const alias = !preparedIDs.get(s)?.has(m.id) ? checkpoint(m) : null;
+        if (alias && aliases2.get(s)?.has(alias)) ids2.add(alias);
+      }
+      const queued = pending3.get(s);
+      const riders = riding.get(s);
+      for (const id of ids2) {
+        result.words.push(...queued?.get(id) ?? []);
+        queued?.delete(id);
+        if (riders?.delete(id)) result.ride = true;
+        aliases2.get(s)?.delete(id);
+      }
+      if (!queued?.size) pending3.delete(s);
+      if (!riders?.size) riding.delete(s);
+      return result;
+    },
+    forget(s) {
+      forgotten.add(s);
+      clear(s);
+    },
+    moved(s) {
+      clear(s);
+    },
+    stop() {
+      stopped = true;
+      pending3.clear();
+      riding.clear();
+      preparedIDs.clear();
+      aliases2.clear();
+      generations.clear();
+    }
+  };
+}
+
+// js/opencode/stopturn.ts
+var CHANNEL_PROMPT = `${PRODUCT}:channel`;
+var KEPT3 = 1e3;
+var laid = () => globalThis[`${GLOBAL_PREFIX}ChannelTurnsBySession`] ??= /* @__PURE__ */ new Map();
+var running = () => globalThis[`${GLOBAL_PREFIX}ChannelTurnsRunning`] ??= /* @__PURE__ */ new Map();
+var idsOf = (m) => [m.id, checkpoint(m)].filter((x) => typeof x === "string");
+var fileOf3 = (session) => join14(
+  authDir(),
+  `opencode-stopped-input.${createHash8("sha256").update(session).digest("hex").slice(0, 16)}.json`
+);
+function loaded(session) {
+  try {
+    const r = JSON.parse(readFileSync19(fileOf3(session), "utf8"));
+    if (r.session !== session || !Array.isArray(r.ids)) return void 0;
+    const ids2 = new Set(r.ids.filter((x) => typeof x === "string"));
+    laid().set(session, ids2);
+    return ids2;
+  } catch {
+    return void 0;
+  }
+}
+function persistTurns(session) {
+  const mine = laid().get(session);
+  if (!mine?.size) return null;
+  try {
+    mkdirSync11(authDir(), { recursive: true, mode: 448 });
+    writeFileSync11(fileOf3(session), JSON.stringify({ session, ids: [...mine] }), { mode: 384 });
+    return null;
+  } catch (e) {
+    return e.message;
+  }
+}
+function admitted(session, message, metadata) {
+  if (metadata?.[CHANNEL_PROMPT] !== true) return null;
+  const mine = laid().get(session) ?? loaded(session) ?? /* @__PURE__ */ new Set();
+  laid().set(session, mine);
+  mine.add(message);
+  for (const old of mine) if (mine.size > KEPT3) mine.delete(old);
+  return persistTurns(session);
+}
+function channelTurn(session, messages) {
+  const last = [...messages ?? []].reverse().find((m) => m?.role === "user");
+  const mine = laid().get(session) ?? loaded(session);
+  return !!last && !!mine && idsOf(last).some((id) => mine.has(id));
+}
+function turnStarted(session, messages) {
+  const last = [...messages ?? []].reverse().find((m) => m?.role === "user");
+  const mine = laid().get(session);
+  if (!last || !mine) return;
+  for (const id of idsOf(last))
+    if (mine.has(id)) running().set(session, (running().get(session) ?? /* @__PURE__ */ new Set()).add(id));
+}
+var ENDS = /* @__PURE__ */ new Set([
+  "session.execution.succeeded",
+  "session.idle",
+  "session.execution.failed",
+  "session.execution.interrupted"
+]);
+function turnEnded(ev, halted) {
+  const e = ev;
+  const s = e?.data?.sessionID;
+  if (typeof s !== "string" || !ENDS.has(e?.type)) return null;
+  const ran2 = running().get(s);
+  running().delete(s);
+  if (!ran2?.size || halted(s)) return null;
+  const mine = laid().get(s);
+  for (const id of ran2) mine?.delete(id);
+  if (mine?.size) return persistTurns(s);
+  forgetTurns(s);
+  return null;
+}
+function forgetTurns(session) {
+  laid().delete(session);
+  running().delete(session);
+  try {
+    unlinkSync11(fileOf3(session));
+  } catch {
   }
 }
 
@@ -9366,7 +9742,7 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
     (s) => parents.get(s) ?? processParent(s),
     authDir,
     (id, message) => say(W6.haltUnwritten(id, message), "warning"),
-    (id, message, kept3) => say(W6.haltUnlifted(id, message, kept3), "warning")
+    (id, message, kept4) => say(W6.haltUnlifted(id, message, kept4), "warning")
   );
   const ends = channelEnds(authDir, say);
   const holds = createHolds(ctx, say, W6);
@@ -9391,7 +9767,13 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
     }
     text4 = rideEnds(id, text4);
     try {
-      const r = await ctx.session.prompt({ sessionID: id, text: markFrame(text4), delivery });
+      const metadata = { [CHANNEL_PROMPT]: true };
+      const r = await ctx.session.prompt({
+        sessionID: id,
+        text: markFrame(text4),
+        delivery,
+        metadata
+      });
       say(W6.delivered(frame, id), "info");
       const inbox = r?.id ?? r?.data?.id;
       const got = { session: id, inbox: typeof inbox === "string" ? inbox : null };
@@ -9524,6 +9906,10 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
     const alone = ev.reason === "revoked:silent";
     const full = typeof ev.order === "string";
     halts.stop(session2, child ? null : text4, alone, full);
+    for (const s of [session2, ...covered(descendantsOf(session2, parents))]) {
+      const unkept = persistTurns(s);
+      if (unkept) say(W6.haltUnwritten(s, unkept), "warning");
+    }
     cut(session2);
     cutBelow(session2);
     onStop(session2);
@@ -9668,6 +10054,7 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
           return;
         case "held":
           if (params?.data?.automatic === false) {
+            if (session2 && halts.halted(session2)) forgetTurns(session2);
             halts.held(session2);
             for (const s of session2 ? [session2, ...descendantsOf(session2, parents)] : [])
               if (!halts.halted(s)) cuts.forget(s, true);
@@ -9695,7 +10082,7 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
 
 // js/opencode/commands.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { readFileSync as readFileSync19, realpathSync as realpathSync5 } from "node:fs";
+import { readFileSync as readFileSync20, realpathSync as realpathSync5 } from "node:fs";
 import { dirname as dirname6 } from "node:path";
 function slashOf(markdown) {
   if (!markdown.startsWith("---")) return false;
@@ -9731,7 +10118,7 @@ function skillCommands(list) {
     if (source && skillLock(root)?.[id]?.source !== source) continue;
     let text4;
     try {
-      text4 = readFileSync19(path, "utf8");
+      text4 = readFileSync20(path, "utf8");
     } catch {
       continue;
     }
@@ -9800,14 +10187,14 @@ async function setupCommands(ctx, say) {
 
 // js/opencode/compaction.ts
 var FAILED = "session.compaction.failed";
-function createCompaction(doors2) {
+function createCompaction(doors3) {
   const W6 = () => words(COMPACTION);
   const pending3 = /* @__PURE__ */ new Map();
-  const seated = (s) => doors2.closed(s) ? null : doors2.placeOf(s);
+  const seated = (s) => doors3.closed(s) ? null : doors3.placeOf(s);
   const read = (s) => {
     let rules;
     try {
-      rules = doors2.slice(s);
+      rules = doors3.slice(s);
     } catch (e) {
       rules = Promise.reject(e);
     }
@@ -9829,11 +10216,11 @@ function createCompaction(doors2) {
       const s = String(req.sessionID);
       const generation = pending3.get(s);
       if (!generation) return;
-      if (doors2.closed(s)) {
+      if (doors3.closed(s)) {
         pending3.delete(s);
         return;
       }
-      if (!doors2.placeOf(s)) return;
+      if (!doors3.placeOf(s)) return;
       if (generation.rules === void 0) generation.rules = read(s);
       const rules = generation.rules;
       let text4;
@@ -9842,24 +10229,24 @@ function createCompaction(doors2) {
       } catch (e) {
         if (pending3.get(s) !== generation) return;
         if (generation.rules === rules) generation.rules = void 0;
-        if (doors2.closed(s)) {
+        if (doors3.closed(s)) {
           pending3.delete(s);
           return;
         }
         throw e;
       }
       if (pending3.get(s) !== generation) return;
-      if (doors2.closed(s)) {
+      if (doors3.closed(s)) {
         pending3.delete(s);
         return;
       }
-      const p = doors2.placeOf(s);
+      const p = doors3.placeOf(s);
       if (!p) return;
       const block = [{ type: "text", text: W6().back(p.karta, p.name, p.realm) }];
       if (text4) block.push({ type: "text", text: text4 });
       req.system.push(...block);
       pending3.delete(s);
-      doors2.say(W6().returned(s), "info");
+      doors3.say(W6().returned(s), "info");
     },
     onEvent(ev) {
       if (ev?.type === FAILED && typeof ev.data?.sessionID === "string")
@@ -9867,7 +10254,7 @@ function createCompaction(doors2) {
     },
     forget: (session) => void pending3.delete(session),
     sweep() {
-      for (const s of pending3.keys()) if (doors2.closed(s)) pending3.delete(s);
+      for (const s of pending3.keys()) if (doors3.closed(s)) pending3.delete(s);
     }
   };
 }
@@ -9920,121 +10307,9 @@ var standDirect = (ctx) => ctx.tool.transform((editor) => {
     editor.update(id, (t) => void (t.options = { codemode: false }));
 });
 
-// js/opencode/hook-context.ts
-var record = (x) => typeof x === "object" && x !== null;
-function checkpoint(m) {
-  if (!record(m.metadata) || typeof m.metadata.keepID !== "string") return null;
-  if (!Array.isArray(m.content) || m.content.length !== 1) return null;
-  const part = m.content[0];
-  return record(part) && part.type === "text" && typeof part.text === "string" && part.text.startsWith("<conversation-checkpoint>\n") && part.text.endsWith("</conversation-checkpoint>") ? m.metadata.keepID : null;
-}
-function createHookContext(closed) {
-  const pending3 = /* @__PURE__ */ new Map();
-  const riding = /* @__PURE__ */ new Map();
-  const generations = /* @__PURE__ */ new Map();
-  const forgotten = /* @__PURE__ */ new Set();
-  const preparedIDs = /* @__PURE__ */ new Map();
-  const aliases2 = /* @__PURE__ */ new Map();
-  let stopped = false;
-  const clear = (s) => {
-    pending3.delete(s);
-    riding.delete(s);
-    preparedIDs.delete(s);
-    aliases2.delete(s);
-    generations.delete(s);
-  };
-  const allowed = (s) => !stopped && !forgotten.has(s) && !closed(s);
-  return {
-    sweep() {
-      for (const s of preparedIDs.keys()) if (closed(s)) clear(s);
-    },
-    prepare(s, message) {
-      if (allowed(s)) {
-        const ids2 = preparedIDs.get(s) ?? /* @__PURE__ */ new Set();
-        ids2.add(message);
-        preparedIDs.set(s, ids2);
-      } else clear(s);
-      const generation = generations.get(s) ?? {};
-      if (allowed(s)) generations.set(s, generation);
-      const current = () => {
-        if (!allowed(s)) {
-          clear(s);
-          return false;
-        }
-        return generations.get(s) === generation;
-      };
-      return {
-        put(text4) {
-          if (!text4 || !current()) return;
-          const byMessage = pending3.get(s) ?? /* @__PURE__ */ new Map();
-          byMessage.set(message, [...byMessage.get(message) ?? [], text4]);
-          pending3.set(s, byMessage);
-        },
-        ride() {
-          if (!current()) return;
-          const ids2 = riding.get(s) ?? /* @__PURE__ */ new Set();
-          ids2.add(message);
-          riding.set(s, ids2);
-        }
-      };
-    },
-    compact(s) {
-      if (!allowed(s)) {
-        clear(s);
-        return;
-      }
-      aliases2.set(s, /* @__PURE__ */ new Set([...pending3.get(s)?.keys() ?? [], ...riding.get(s) ?? []]));
-    },
-    failed(s) {
-      aliases2.delete(s);
-      generations.delete(s);
-    },
-    take(s, messages) {
-      const result = { words: [], ride: false };
-      if (!allowed(s)) {
-        clear(s);
-        return result;
-      }
-      const ids2 = /* @__PURE__ */ new Set();
-      for (const m of messages) {
-        if (m.role !== "user" || typeof m.id !== "string") continue;
-        ids2.add(m.id);
-        const alias = !preparedIDs.get(s)?.has(m.id) ? checkpoint(m) : null;
-        if (alias && aliases2.get(s)?.has(alias)) ids2.add(alias);
-      }
-      const queued = pending3.get(s);
-      const riders = riding.get(s);
-      for (const id of ids2) {
-        result.words.push(...queued?.get(id) ?? []);
-        queued?.delete(id);
-        if (riders?.delete(id)) result.ride = true;
-        aliases2.get(s)?.delete(id);
-      }
-      if (!queued?.size) pending3.delete(s);
-      if (!riders?.size) riding.delete(s);
-      return result;
-    },
-    forget(s) {
-      forgotten.add(s);
-      clear(s);
-    },
-    moved(s) {
-      clear(s);
-    },
-    stop() {
-      stopped = true;
-      pending3.clear();
-      riding.clear();
-      preparedIDs.clear();
-      aliases2.clear();
-      generations.clear();
-    }
-  };
-}
-
 // js/shared/mcp-entry.ts
 import { homedir as homedir6 } from "node:os";
-import { isAbsolute as isAbsolute3, join as join14, resolve as resolve8 } from "node:path";
+import { isAbsolute as isAbsolute3, join as join15, resolve as resolve8 } from "node:path";
 
 // js/shared/regex.ts
 var escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -10054,15 +10329,15 @@ function commandParts(v) {
 function looksLikeBridge(v) {
   return commandParts(v).find((p) => bridgePart.test(p)) ?? "";
 }
-function isDeliveryBridge(v, loaded, cwd) {
+function isDeliveryBridge(v, loaded2, cwd) {
   const suffix = `/skills/${BRIDGE_SKILL}/scripts/${BRIDGE_FILE}`;
   const entryCwd = v?.cwd;
-  const base = typeof entryCwd === "string" && entryCwd ? resolve8(cwd, entryCwd.startsWith("~/") ? join14(homedir6(), entryCwd.slice(2)) : entryCwd) : null;
+  const base = typeof entryCwd === "string" && entryCwd ? resolve8(cwd, entryCwd.startsWith("~/") ? join15(homedir6(), entryCwd.slice(2)) : entryCwd) : null;
   return commandParts(v).some((part) => {
-    const expanded = part.startsWith("~/") ? join14(homedir6(), part.slice(2)) : part;
+    const expanded = part.startsWith("~/") ? join15(homedir6(), part.slice(2)) : part;
     if (!isAbsolute3(expanded) && !base) return false;
     const path = resolve8(base ?? cwd, expanded);
-    return loaded !== null && path === resolve8(loaded) || path === resolve8(homeBridgePath()) || path.replaceAll("\\", "/").endsWith(suffix);
+    return loaded2 !== null && path === resolve8(loaded2) || path === resolve8(homeBridgePath()) || path.replaceAll("\\", "/").endsWith(suffix);
   });
 }
 function mcpEntryKind(v, server2) {
@@ -10112,8 +10387,8 @@ async function guardMcpEntries(ctx, say, up) {
   await ctx.tool.hook("execute.after", async (event) => {
     if (event.status !== "completed" || !found.size) return;
     const session = String(event.sessionID);
-    const seen = delivered.get(session) ?? /* @__PURE__ */ new Set();
-    const pending3 = [...found].filter((name) => !seen.has(name));
+    const seen2 = delivered.get(session) ?? /* @__PURE__ */ new Set();
+    const pending3 = [...found].filter((name) => !seen2.has(name));
     if (!pending3.length) return;
     try {
       const info = await ctx.session.get({ sessionID: event.sessionID });
@@ -10121,8 +10396,8 @@ async function guardMcpEntries(ctx, say, up) {
     } catch {
       return;
     }
-    for (const name of pending3) seen.add(name);
-    delivered.set(session, seen);
+    for (const name of pending3) seen2.add(name);
+    delivered.set(session, seen2);
     putNote(session, words(MCP_ENTRY).removed(pending3.join(", ")));
   });
   await wireNotes(ctx);
@@ -10154,23 +10429,23 @@ function* texts(messages) {
     }
 }
 function annotate(req, nameOf2) {
-  const seen = /* @__PURE__ */ new Set();
+  const seen2 = /* @__PURE__ */ new Set();
   for (const text4 of texts(req.messages ?? []))
     for (const [, child] of text4.matchAll(COMPLETED)) {
-      if (!child || seen.has(child)) continue;
-      seen.add(child);
+      if (!child || seen2.has(child)) continue;
+      seen2.add(child);
       const name = nameOf2(child);
       if (name) req.system.push({ type: "text", text: W4().notice(child, name) });
     }
 }
 
 // js/shared/reposigns.ts
-import { readFileSync as readFileSync21, statSync as statSync6 } from "node:fs";
-import { dirname as dirname7, join as join16, resolve as resolve9 } from "node:path";
+import { readFileSync as readFileSync22, statSync as statSync6 } from "node:fs";
+import { dirname as dirname7, join as join17, resolve as resolve9 } from "node:path";
 
 // js/shared/cover.ts
-import { readFileSync as readFileSync20 } from "node:fs";
-import { join as join15 } from "node:path";
+import { readFileSync as readFileSync21 } from "node:fs";
+import { join as join16 } from "node:path";
 
 // js/shared/coverblock.ts
 var unquote = (v) => {
@@ -10229,7 +10504,7 @@ function coverBlocks(text4) {
 }
 function repeatedKeys(text4) {
   const f = fences(text4);
-  const [seen, twice] = [/* @__PURE__ */ new Set(), /* @__PURE__ */ new Set()];
+  const [seen2, twice] = [/* @__PURE__ */ new Set(), /* @__PURE__ */ new Set()];
   let block = null;
   for (const line of f ? f.lines.slice(1, f.end) : []) {
     const kv = PAIR.exec(line);
@@ -10240,7 +10515,7 @@ function repeatedKeys(text4) {
     else if (!block || block.at >= 0 && block.at !== at3) continue;
     else block.at = at3;
     const key = at3 === 0 ? name : `${block?.root}.${name}`;
-    (seen.has(key) ? twice : seen).add(key);
+    (seen2.has(key) ? twice : seen2).add(key);
   }
   return [...twice];
 }
@@ -10360,7 +10635,7 @@ function seatOfPairs(pairs, cover = COVER) {
 function readCover(dir, cover = COVER) {
   let text4;
   try {
-    text4 = readFileSync20(join15(dir, cover.file), "utf8");
+    text4 = readFileSync21(join16(dir, cover.file), "utf8");
   } catch {
     return null;
   }
@@ -10383,7 +10658,7 @@ var exists = (path) => {
 };
 var text3 = (path) => {
   try {
-    return readFileSync21(path, "utf8");
+    return readFileSync22(path, "utf8");
   } catch {
     return null;
   }
@@ -10391,7 +10666,7 @@ var text3 = (path) => {
 function repoRoot(dir) {
   let at3 = resolve9(dir);
   for (; ; ) {
-    if (exists(join16(at3, ".git"))) return at3;
+    if (exists(join17(at3, ".git"))) return at3;
     const up = dirname7(at3);
     if (up === at3) return null;
     at3 = up;
@@ -10416,14 +10691,14 @@ function repoSigns(dir, harness, keys2 = REPO_SIGNS, cover = COVER) {
   const root = repoRoot(dir);
   const hooks = { "claude-code": false, opencode: false };
   if (root === null) return { root, cover: false, stamp: false, hooks, verdict: "outside" };
-  const agents = text3(join16(root, cover.file));
+  const agents = text3(join17(root, cover.file));
   const stamped2 = agents === null ? null : stampOf2(agents, cover);
   const signs = {
     cover: agents !== null && stamped2 !== "foreign" && hasCover(agents, cover),
     stamp: stamped2 === "own",
     hooks: {
-      "claude-code": startHook(text3(join16(root, keys2.settings)), keys2.startMark),
-      opencode: exists(join16(root, keys2.rituals))
+      "claude-code": startHook(text3(join17(root, keys2.settings)), keys2.startMark),
+      opencode: exists(join17(root, keys2.rituals))
     }
   };
   const hooked = signs.hooks["claude-code"] || signs.hooks.opencode;
@@ -10437,17 +10712,17 @@ function repoSigns(dir, harness, keys2 = REPO_SIGNS, cover = COVER) {
 
 // js/opencode/onboardstart.ts
 function createOnboardStart(ctx, child = () => false, halted = () => false) {
-  const seen = /* @__PURE__ */ new Set();
+  const seen2 = /* @__PURE__ */ new Set();
   return {
-    forget: (session) => void seen.delete(session),
+    forget: (session) => void seen2.delete(session),
     async prompt(session) {
-      if (seen.has(session) || child(session) || halted(session)) return null;
+      if (seen2.has(session) || child(session) || halted(session)) return null;
       try {
         const response = await ctx.session.get({ sessionID: session });
         const raw = response;
         const info = raw?.data ?? raw;
         if (!info?.id || info.parentID || !info.location?.directory) return null;
-        seen.add(session);
+        seen2.add(session);
         const invite = repoSigns(info.location.directory, "opencode").verdict === "invite";
         return invite && !halted(session) ? words(ONBOARD_START).start() : null;
       } catch {
@@ -10579,7 +10854,7 @@ var ACTS = /* @__PURE__ */ new Set([
   "session.step.ended",
   "session.step.failed"
 ]);
-var ENDS = /* @__PURE__ */ new Map([
+var ENDS2 = /* @__PURE__ */ new Map([
   ["session.execution.succeeded", "idle"],
   ["session.execution.failed", "failed"],
   ["session.execution.interrupted", "interrupted"]
@@ -10606,7 +10881,7 @@ function createPulseFeed(opts) {
       if (typeof session !== "string") return;
       const type = ev?.type;
       if (ACTS.has(type)) return tell3(session, { act_at: at3() });
-      const end = ENDS.get(type);
+      const end = ENDS2.get(type);
       if (end) return ended2(session, end);
       switch (type) {
         case "session.execution.started":
@@ -10695,14 +10970,14 @@ function quietCalls(ev, spawned) {
   if (ev.kind !== "stale" || !ev.frames?.length) return ev;
   const drop2 = quiet(ev.frames, spawned);
   if (!drop2.size) return ev;
-  const kept3 = ev.frames.filter((f) => !drop2.has(f));
-  const text4 = kept3.length ? staleBatch(kept3, () => false, [], false).text : "";
-  return { ...ev, frames: kept3, text: text4, body: void 0 };
+  const kept4 = ev.frames.filter((f) => !drop2.has(f));
+  const text4 = kept4.length ? staleBatch(kept4, () => false, [], false).text : "";
+  return { ...ev, frames: kept4, text: text4, body: void 0 };
 }
 
 // js/shared/covercontract.ts
-import { readFileSync as readFileSync22 } from "node:fs";
-import { join as join17 } from "node:path";
+import { readFileSync as readFileSync23 } from "node:fs";
+import { join as join18 } from "node:path";
 function contractOf(text4, cover = COVER) {
   if (stampOf2(text4, cover) === "foreign") return { kind: "foreign" };
   if (repeatedKeys(text4).length) return { kind: "ambiguous" };
@@ -10735,7 +11010,7 @@ function repoContractWarning(dir, lang2) {
   const root = repoRoot(dir);
   if (!root) return null;
   try {
-    return contractWarning(contractOf(readFileSync22(join17(root, COVER.file), "utf8")), lang2);
+    return contractWarning(contractOf(readFileSync23(join18(root, COVER.file), "utf8")), lang2);
   } catch {
     return null;
   }
@@ -10744,7 +11019,7 @@ function repoContractWarning(dir, lang2) {
 // js/shared/memorypath.ts
 import { lstatSync as lstatSync3, readlinkSync } from "node:fs";
 import { homedir as homedir7 } from "node:os";
-import { dirname as dirname8, isAbsolute as isAbsolute4, join as join18, parse } from "node:path";
+import { dirname as dirname8, isAbsolute as isAbsolute4, join as join19, parse } from "node:path";
 var slash = (p) => p.replaceAll("\\", "/");
 var parts = (p) => p.slice(parse(p).root.length).split(/[\\/]+/);
 function real(p, inMemory = () => false) {
@@ -10758,7 +11033,7 @@ function real(p, inMemory = () => false) {
       r = dirname8(r);
       continue;
     }
-    const q = join18(r, c);
+    const q = join19(r, c);
     let link = false;
     try {
       link = lstatSync3(q).isSymbolicLink();
@@ -10780,7 +11055,7 @@ function real(p, inMemory = () => false) {
   return r;
 }
 function inLocalMemory(path, base) {
-  const home = join18(homedir7(), ".claude", "projects");
+  const home = join19(homedir7(), ".claude", "projects");
   const projects = slash(real(home) ?? home).toLowerCase();
   const inMemory = (p) => {
     const x = `${slash(p)}/`.toLowerCase();
@@ -10792,8 +11067,8 @@ function inLocalMemory(path, base) {
 }
 
 // js/shared/ritualcover.ts
-import { readdirSync as readdirSync8, readFileSync as readFileSync23 } from "node:fs";
-import { join as join19 } from "node:path";
+import { readdirSync as readdirSync8, readFileSync as readFileSync24 } from "node:fs";
+import { join as join20 } from "node:path";
 function headings(text4) {
   const lines = text4.split("\n");
   let i = lines[0]?.trim() === "---" ? lines.findIndex((l, n2) => n2 > 0 && l.trim() === "---") + 1 : 0;
@@ -10824,7 +11099,7 @@ function ritualCover(dir, cover = COVER) {
   if (!root) return null;
   let text4;
   try {
-    text4 = readFileSync23(join19(root, cover.file), "utf8");
+    text4 = readFileSync24(join20(root, cover.file), "utf8");
   } catch {
     return null;
   }
@@ -10856,7 +11131,7 @@ function startWord(c) {
 }
 function ownRitualsPlugin(root) {
   try {
-    return readdirSync8(join19(root, ".opencode", "plugins")).some((f) => /ritual/i.test(f));
+    return readdirSync8(join20(root, ".opencode", "plugins")).some((f) => /ritual/i.test(f));
   } catch {
     return false;
   }
@@ -11025,7 +11300,7 @@ function speaks(name, input) {
     if (is2(t)) return typeof i?.action === "string" && acts.has(i.action);
   return false;
 }
-var marked = (text4) => text4.trimStart().startsWith(FRAME_MARK);
+var marked2 = (text4) => text4.trimStart().startsWith(FRAME_MARK);
 var WATCHED_MS = 30 * 6e4;
 var RECEIPT_MAX = 280;
 var receipt = (text4) => [...text4.trim()].length <= RECEIPT_MAX && !text4.includes("?");
@@ -11120,7 +11395,7 @@ var oneLine = (text4) => {
   return t.length > 300 ? `${t.slice(0, 299)}…` : t;
 };
 var notSeatedWord = (why) => W5().notSeated(why);
-var refusedWord = (text4) => W5().notSeated(W5().refused(oneLine(text4)));
+var refusedWord2 = (text4) => W5().notSeated(W5().refused(oneLine(text4)));
 var lateWord = (ms) => W5().notSeated(W5().late(Math.round(ms / 100) / 10));
 var realignWord = (why) => W5().realign(why, COVER.file);
 function heldWord(r, realm, karta) {
@@ -11138,7 +11413,7 @@ function heldWord(r, realm, karta) {
 
 // js/opencode/rootseat-again.ts
 import { statSync as statSync7 } from "node:fs";
-import { join as join20 } from "node:path";
+import { join as join21 } from "node:path";
 
 // js/shared/coverin.ts
 import { realpathSync as realpathSync6 } from "node:fs";
@@ -11162,7 +11437,7 @@ function coverIn(where) {
 // js/opencode/rootseat-again.ts
 function stamp2(where) {
   try {
-    const st = statSync7(join20(where, COVER.file));
+    const st = statSync7(join21(where, COVER.file));
     return `${st.mtimeMs}:${st.size}:${st.ino}`;
   } catch {
     return "";
@@ -11264,14 +11539,14 @@ function attempt2(session, x, expect) {
       if (t.begun) await d.release(session);
       return no(null);
     }
-    if ("error" in r) return no(refusedWord(r.error));
+    if ("error" in r) return no(refusedWord2(r.error));
     return { word: heldWord(r, cover.realm, karta), seated: true };
   })().catch(async (e) => {
     if (cancelled()) {
       if (t.begun) await d.release(session);
       return no(null);
     }
-    return no(refusedWord(e.message));
+    return no(refusedWord2(e.message));
   }).finally(() => {
     t.done = true;
     if (t.begun) d.finished(session);
@@ -11288,11 +11563,11 @@ function createRootSeats(d) {
   const line = { at: Promise.resolve() };
   const again = createRealign((s) => stopped || dead.has(s) || d.halted(s));
   const alive2 = (s, a) => !stopped && !dead.has(s) && !d.halted(s) && seatings2.get(s) === a;
-  const doors2 = { d, stopped: () => stopped, arm: again.arm, line };
+  const doors3 = { d, stopped: () => stopped, arm: again.arm, line };
   function start(session, expect) {
     const known = seatings2.get(session);
     if (known) return known;
-    const t = attempt2(session, doors2, expect);
+    const t = attempt2(session, doors3, expect);
     seatings2.set(session, t);
     return t;
   }
@@ -11401,12 +11676,12 @@ function startWords(seats, invitation, closed) {
 // js/opencode/sessionroots.ts
 function createRoots(ctx) {
   const roots = /* @__PURE__ */ new Map();
-  const seen = /* @__PURE__ */ new Map();
+  const seen2 = /* @__PURE__ */ new Map();
   const parents = /* @__PURE__ */ new Map();
   async function rootOf(sessionID) {
     const known = roots.get(sessionID);
     if (known) {
-      seen.set(known, Date.now());
+      seen2.set(known, Date.now());
       return known;
     }
     let root = sessionID;
@@ -11421,24 +11696,24 @@ function createRoots(ctx) {
         root = parent;
       }
     } catch {
-      seen.set(root, Date.now());
+      seen2.set(root, Date.now());
       return root;
     }
     roots.set(sessionID, root);
-    seen.set(root, Date.now());
+    seen2.set(root, Date.now());
     return root;
   }
   function freshestRoot() {
     let best = null;
     let at3 = -1;
-    for (const [id, t] of seen) {
+    for (const [id, t] of seen2) {
       if (t <= at3) continue;
       best = id;
       at3 = t;
     }
     return best;
   }
-  return { roots, seen, parents, rootOf, freshestRoot };
+  return { roots, seen: seen2, parents, rootOf, freshestRoot };
 }
 
 // js/opencode/spawn-admission.ts
@@ -11721,7 +11996,7 @@ function quiet2(text4) {
 }
 
 // js/opencode/turnend.ts
-var ENDS2 = /* @__PURE__ */ new Set(["session.execution.succeeded", "session.idle"]);
+var ENDS3 = /* @__PURE__ */ new Set(["session.execution.succeeded", "session.idle"]);
 var CUTS = /* @__PURE__ */ new Set(["session.execution.failed", "session.execution.interrupted"]);
 function createTurnEnds(ctx, opts) {
   const turns = /* @__PURE__ */ new Map();
@@ -11750,7 +12025,7 @@ function createTurnEnds(ctx, opts) {
       if (!inbox || frames.prompted(session, inbox)) turn2(session).framed = true;
     },
     prompt(session, text4) {
-      if (marked(text4)) return;
+      if (marked2(text4)) return;
       turn2(session).human = true;
       heard.set(session, Date.now());
     },
@@ -11780,7 +12055,7 @@ function createTurnEnds(ctx, opts) {
         const t = turn2(s);
         t.text = t.text ? `${t.text}
 ${said2}` : said2;
-      } else if (ENDS2.has(type)) void end(s);
+      } else if (ENDS3.has(type)) void end(s);
       else if (CUTS.has(type)) turns.delete(s);
     },
     forget(session) {
@@ -12008,7 +12283,7 @@ async function setup(ctx) {
     process.stderr.write(`[${PRODUCT}${level === "info" ? "" : "/" + level}] ${text4}
 `);
   };
-  const { roots, seen, parents, rootOf, freshestRoot } = createRoots(ctx);
+  const { roots, seen: seen2, parents, rootOf, freshestRoot } = createRoots(ctx);
   const createdHere = /* @__PURE__ */ new Set();
   const spawnStarts = createSpawnStarts(
     (sessionID) => ctx.session.context({ sessionID }),
@@ -12117,8 +12392,16 @@ async function setup(ctx) {
   );
   const started = startWords(rootSeats, (s) => onboard.prompt(s), closed);
   const rulesOf = (s, strict = false) => {
-    const bridge = half.bridgeOf(s);
-    return bridge ? sliceBy(bridge, { strict }) : null;
+    if (!half.satellite(s)) {
+      const bridge = half.bridgeOf(s);
+      return bridge ? sliceBy(bridge, { strict }) : null;
+    }
+    return rootOf(s).then((root) => {
+      const bridge = root !== s ? half.bridgeOf(root) : null;
+      if (bridge) return sliceBy(bridge, { strict });
+      say(W6.satelliteNoSlice(s), "info");
+      return "";
+    });
   };
   const hookContext = createHookContext(closed);
   cancelContext = () => {
@@ -12134,6 +12417,8 @@ async function setup(ctx) {
   try {
     await ctx.session.hook("prompt", async (p) => {
       const sid = String(p.sessionID);
+      const unkept = admitted(sid, String(p.messageID), p.metadata);
+      if (unkept) say(W6.haltUnwritten(sid, unkept), "warning");
       const prepared = hookContext.prepare(sid, String(p.messageID));
       prepared.put(commands.word(sid, p.metadata));
       turns.prompt(sid, p.prompt.text);
@@ -12171,13 +12456,15 @@ async function setup(ctx) {
   try {
     for (const hook of ["context", "compaction"])
       await ctx.session.hook(hook, async (req) => {
+        const sid = String(req.sessionID);
+        if (stops2.halted(sid) && channelTurn(sid, req.messages)) throw new Error(W6.haltedTurn(sid));
+        if (hook === "context" && !stops2.halted(sid)) turnStarted(sid, req.messages);
         annotate(req, (s) => half.leadOf(s));
         if (hook === "compaction") {
-          hookContext.compact(String(req.sessionID));
+          hookContext.compact(sid);
           compaction.instruct(req);
         } else await compaction.tell(req);
         if (hook === "context") {
-          const sid = String(req.sessionID);
           try {
             spawnStarts.guard(sid);
           } catch (e) {
@@ -12235,7 +12522,8 @@ async function setup(ctx) {
     for (const x of [hookContext, spawnStarts, commands, pulse, turns, compaction, rootSeats])
       x.forget(id);
     for (const x of [onboard, rites]) x.forget(id);
-    for (const m of [roots, seen, createdHere, parents]) m.delete(id);
+    for (const m of [roots, seen2, createdHere, parents]) m.delete(id);
+    forgetTurns(id);
     ch?.gone(id);
     void usage.flush(id).finally(() => {
       if (!still()) return;
@@ -12255,6 +12543,8 @@ async function setup(ctx) {
         pulse.onEvent(ev);
         compaction.onEvent(ev);
         turns.onEvent(ev);
+        const unkept = turnEnded(ev, (s) => stops2.halted(s));
+        if (id && unkept) say(W6.haltUnwritten(id, unkept), "warning");
         archive.onEvent(ev);
         switch (ev?.type) {
           case "session.compaction.failed":
@@ -12274,7 +12564,7 @@ async function setup(ctx) {
               parents.set(id, parent);
               void rootOf(parent).then((root) => {
                 roots.set(id, root);
-                seen.set(root, Date.now());
+                seen2.set(root, Date.now());
               });
             } else {
               void rootOf(id);

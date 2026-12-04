@@ -62,7 +62,7 @@ var SERVER_LOCALE = { ru: "ru", en: "en" };
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.18.0";
+var VERSION = "8.19.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -457,7 +457,7 @@ var RESUME = {
     gaveUp: (key, limit) => `Искрон: доска читает место ${key} не слушающим и после ${limit} переоткрытий сокета — больше не рву; проверь доску и сервер, вернуть слух — ${via} тем же именем: другую сессию на месте он не тронет и встанет рядом; take=true: ${TAKE.ru.rule()}.`,
     deafBoard: () => "доска не читает слушающим",
     reopened: (pending2) => pending2 === null ? "сокет переоткрыт, hello за 4 с не пришёл" : `сокет переоткрыт: ожидало кадров — ${pending2}`,
-    busyRestored: (kept3) => `; занятость возвращена: ${kept3}`,
+    busyRestored: (kept4) => `; занятость возвращена: ${kept4}`,
     busyNotRestored: (body) => `; занятость не возвращена: ${body}`,
     busyForeign: () => "; прежняя строка занятости не возвращена — скажи свою",
     fromDisk: (pending2, busy) => `возврат места с диска после перезапуска моста — сокет открыт заново тем же адресом (ожидало кадров — ${pending2})${busy}`
@@ -494,7 +494,7 @@ var RESUME = {
     gaveUp: (key, limit) => `Iskron: the board reads the seat ${key} as not listening and after ${limit} socket reopenings — I no longer tear it; check the board and the server, to restore hearing — ${via} with the same name: it leaves another session on the seat alone and stands beside; take=true: ${TAKE.en.rule()}.`,
     deafBoard: () => "the board does not read it as listening",
     reopened: (pending2) => pending2 === null ? "the socket is reopened, hello did not come in 4 s" : `the socket is reopened: frames waiting — ${pending2}`,
-    busyRestored: (kept3) => `; busy line restored: ${kept3}`,
+    busyRestored: (kept4) => `; busy line restored: ${kept4}`,
     busyNotRestored: (body) => `; busy line not restored: ${body}`,
     busyForeign: () => "; the former busy line is not restored — say your own",
     fromDisk: (pending2, busy) => `the seat returned from disk after the bridge restarted — the socket reopened at the same address (frames waiting — ${pending2})${busy}`
@@ -1502,14 +1502,14 @@ function splitBatch(all, keep2, has) {
       carryGraphMarks(latest, [...deliveryKeys(frame), eventKeyOf(frame)].filter(Boolean));
     }
   }
-  let kept3 = all.filter((f) => !folded.has(f) && !eventIn(f, has));
+  let kept4 = all.filter((f) => !folded.has(f) && !eventIn(f, has));
   for (; ; ) {
-    const shown = new Set(kept3.slice(0, keep2));
+    const shown = new Set(kept4.slice(0, keep2));
     const marks = /* @__PURE__ */ new Set();
     const local = (k) => marks.has(k) || has(k);
-    for (const f of kept3) if (asText(f) && recordKeyOf(f)) marks.add(recordKeyOf(f));
+    for (const f of kept4) if (asText(f) && recordKeyOf(f)) marks.add(recordKeyOf(f));
     const counted = /* @__PURE__ */ new Set();
-    const texts = kept3.filter((f) => {
+    const texts = kept4.filter((f) => {
       if (!asText(f)) {
         const rec4 = recordKeyOf(f);
         if (rec4 && (counted.has(rec4) || local(rec4))) return false;
@@ -1521,8 +1521,8 @@ function splitBatch(all, keep2, has) {
       return true;
     });
     const next = texts.filter((f) => asText(f) || !eventIn(f, local));
-    if (next.length < kept3.length) {
-      kept3 = next;
+    if (next.length < kept4.length) {
+      kept4 = next;
       continue;
     }
     const on = new Set(next.slice(0, keep2));
@@ -1540,21 +1540,21 @@ function seenIds(seenPath) {
     return /* @__PURE__ */ new Set();
   }
 }
-function noteSeenStrict(seenPath, id, seen) {
-  if (seen.has(id)) return;
+function noteSeenStrict(seenPath, id, seen2) {
+  if (seen2.has(id)) return;
   appendFileSync(seenPath, id + "\n");
-  seen.add(id);
-  if (seen.size > SEEN_KEEP + SEEN_SLACK) compact(seenPath, seen);
+  seen2.add(id);
+  if (seen2.size > SEEN_KEEP + SEEN_SLACK) compact(seenPath, seen2);
 }
-function compact(seenPath, seen) {
+function compact(seenPath, seen2) {
   const file = [...seenIds(seenPath)];
   const inFile = new Set(file);
-  const tail2 = [...[...seen].filter((x) => !inFile.has(x)), ...file].slice(-SEEN_KEEP);
+  const tail2 = [...[...seen2].filter((x) => !inFile.has(x)), ...file].slice(-SEEN_KEEP);
   const tmp = `${seenPath}.${process.pid}.tmp`;
   writeFileSync(tmp, tail2.join("\n") + "\n");
   renameSync(tmp, seenPath);
-  seen.clear();
-  for (const x of tail2) seen.add(x);
+  seen2.clear();
+  for (const x of tail2) seen2.add(x);
 }
 
 // js/bridge/build.ts
@@ -1667,6 +1667,84 @@ function withFieldsAsked(initParams) {
   return { ...p, capabilities: { ...caps, experimental: { ...exp, [FIELDS_CAPABILITY]: {} } } };
 }
 
+// js/bridge/errors.ts
+var NOT_SENT = "not-sent";
+var UNKNOWN = "unknown";
+var UpstreamError = class extends Error {
+  static NOT_SENT = NOT_SENT;
+  static UNKNOWN = UNKNOWN;
+  kind;
+  // `presented` carries the access token the refused request actually used —
+  // knowledge only the caller has. The store may have moved on since, and a
+  // token a sibling has already replaced must not be blamed for this refusal.
+  presented;
+  // `outcome` says whether the request this error ends could ALREADY have taken
+  // effect upstream. NOT_SENT — it never reached the server, so a retry is free.
+  // UNKNOWN — it went out and the answer was lost, so a blind retry may write a
+  // second time. Nothing between those two is honest, and saying neither is what
+  // made "retry the call" dangerous: under one sentence lived both outcomes, and
+  // the caller could not tell them apart. Witnessed: an update reported as failed
+  // had applied, and the retry advised by that sentence collided with its own
+  // first write.
+  outcome;
+  // `retryable` marks a network failure worth another knock from the bridge
+  // itself: a connection that failed outright. A timeout is not — it already
+  // spent the whole deadline, and repeating it multiplies the wait.
+  retryable;
+  constructor(message, kind2, presented = null, outcome = UNKNOWN, retryable = false) {
+    super(message);
+    this.kind = kind2;
+    this.presented = presented;
+    this.outcome = outcome;
+    this.retryable = retryable;
+  }
+};
+var DownError = class extends UpstreamError {
+  /** How long before the bridge's next knock, on this machine's clock. */
+  waitMs;
+  constructor(cause, outcome, retryable, waitMs) {
+    super(downMessage(cause, waitMs), "network", null, outcome, retryable);
+    this.waitMs = waitMs;
+  }
+};
+var downMessage = (cause, waitMs) => `${cause ? `${cause} — ` : "not sent — "}server unavailable — call again in about ${Math.max(1, Math.ceil(waitMs / 1e3))} s`;
+var CLOSED = /* @__PURE__ */ new Set(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]);
+var closedUnder = (e) => {
+  const err = e;
+  return CLOSED.has(err?.code ?? "") || CLOSED.has(err?.cause?.code ?? "");
+};
+function errorCode(e) {
+  const err = e;
+  return err?.cause?.code ?? err?.code;
+}
+function errorMessage(e) {
+  return e instanceof Error ? e.message : String(e);
+}
+
+// js/bridge/capabilities.ts
+var CAPABILITIES_HEADER = "x-capabilities";
+var SATELLITE_CAPABILITIES = "graph,case";
+var hasSettings = () => !CFG.satellite;
+var refusedWord = (why) => `the server refused the satellite's capability set ${SATELLITE_CAPABILITIES} on initialize: ${why}`;
+async function withCapabilities(msg, heard, once) {
+  if (msg?.method !== "initialize" || !CFG.satellite) return once(msg, heard, null);
+  const named2 = (m) => {
+    if (m.id !== msg.id || !m.error) return heard(m);
+    const message = refusedWord(String(m.error.message ?? JSON.stringify(m.error)));
+    log(message);
+    heard({ ...m, error: { ...m.error, message } });
+  };
+  try {
+    await once(msg, named2, SATELLITE_CAPABILITIES);
+  } catch (e) {
+    if (!(e instanceof UpstreamError) || e.kind !== "http" || e.outcome !== UpstreamError.NOT_SENT)
+      throw e;
+    const message = refusedWord(e.message);
+    log(message);
+    throw new UpstreamError(message, e.kind, e.presented, e.outcome, false);
+  }
+}
+
 // js/bridge/store.ts
 import { createHash as createHash3 } from "node:crypto";
 import {
@@ -1755,7 +1833,7 @@ function saveStore(patch) {
   return next;
 }
 function serverCachePath() {
-  return storePath() + ".server-answers";
+  return storePath() + ".server-answers" + (hasSettings() ? "" : ".graph-case");
 }
 function loadServerCache() {
   try {
@@ -1950,60 +2028,6 @@ function carryAwayStale(path, staleToken) {
   } catch {
   }
   return null;
-}
-
-// js/bridge/errors.ts
-var NOT_SENT = "not-sent";
-var UNKNOWN = "unknown";
-var UpstreamError = class extends Error {
-  static NOT_SENT = NOT_SENT;
-  static UNKNOWN = UNKNOWN;
-  kind;
-  // `presented` carries the access token the refused request actually used —
-  // knowledge only the caller has. The store may have moved on since, and a
-  // token a sibling has already replaced must not be blamed for this refusal.
-  presented;
-  // `outcome` says whether the request this error ends could ALREADY have taken
-  // effect upstream. NOT_SENT — it never reached the server, so a retry is free.
-  // UNKNOWN — it went out and the answer was lost, so a blind retry may write a
-  // second time. Nothing between those two is honest, and saying neither is what
-  // made "retry the call" dangerous: under one sentence lived both outcomes, and
-  // the caller could not tell them apart. Witnessed: an update reported as failed
-  // had applied, and the retry advised by that sentence collided with its own
-  // first write.
-  outcome;
-  // `retryable` marks a network failure worth another knock from the bridge
-  // itself: a connection that failed outright. A timeout is not — it already
-  // spent the whole deadline, and repeating it multiplies the wait.
-  retryable;
-  constructor(message, kind2, presented = null, outcome = UNKNOWN, retryable = false) {
-    super(message);
-    this.kind = kind2;
-    this.presented = presented;
-    this.outcome = outcome;
-    this.retryable = retryable;
-  }
-};
-var DownError = class extends UpstreamError {
-  /** How long before the bridge's next knock, on this machine's clock. */
-  waitMs;
-  constructor(cause, outcome, retryable, waitMs) {
-    super(downMessage(cause, waitMs), "network", null, outcome, retryable);
-    this.waitMs = waitMs;
-  }
-};
-var downMessage = (cause, waitMs) => `${cause ? `${cause} — ` : "not sent — "}server unavailable — call again in about ${Math.max(1, Math.ceil(waitMs / 1e3))} s`;
-var CLOSED = /* @__PURE__ */ new Set(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]);
-var closedUnder = (e) => {
-  const err = e;
-  return CLOSED.has(err?.code ?? "") || CLOSED.has(err?.cause?.code ?? "");
-};
-function errorCode(e) {
-  const err = e;
-  return err?.cause?.code ?? err?.code;
-}
-function errorMessage(e) {
-  return e instanceof Error ? e.message : String(e);
 }
 
 // js/bridge/downwindow.ts
@@ -2600,7 +2624,8 @@ var seatLeft = () => false;
 var seatLeftJudgedBy = (judge) => {
   seatLeft = judge;
 };
-async function post2(msg, heard) {
+var post2 = (msg, heard) => withCapabilities(msg, heard, postOnce);
+async function postOnce(msg, heard, caps) {
   let answered2 = false;
   let boundByHeader = null;
   let answerSession = null;
@@ -2658,6 +2683,7 @@ async function post2(msg, heard) {
   if (state.protocolVersion) headers2["mcp-protocol-version"] = state.protocolVersion;
   boundByHeader = isInit ? standingHeader() : null;
   if (boundByHeader) headers2["x-nks-standing"] = boundByHeader;
+  if (caps) headers2[CAPABILITIES_HEADER] = caps;
   const sent = isInit ? { ...msg, params: withFieldsAsked(msg.params) } : msg;
   const send2 = () => namedFetch(CFG.serverUrl, {
     method: "POST",
@@ -3289,12 +3315,12 @@ function batchLine(frame, run, withZachin = true, withCase = true) {
   return `${pre}[${entry}] ${words2}${author}${tail(frame, !rk || !CAPTION_REPLY.has(rk.kind))}${text3 && !dup ? `: ${text3}` : ""}`;
 }
 function batchShown(frames) {
-  const seen = /* @__PURE__ */ new Set();
+  const seen2 = /* @__PURE__ */ new Set();
   return frames.flatMap((f) => {
     if (f.type === "hello" || !addressedToMine(f)) return [];
     const key = caseKey(f);
-    const first = !seen.has(key);
-    seen.add(key);
+    const first = !seen2.has(key);
+    seen2.add(key);
     return [{ frame: f, text: (withCase) => batchLine(f, void 0, first, withCase) }];
   });
 }
@@ -3414,8 +3440,8 @@ function ridesIn(riding, frames, body) {
   return riding.some((f) => cases.has(caseKey(f)));
 }
 function staleBatch(all, has, riding = [], headed = true) {
-  const { shown: frames, kept: kept3, keys } = splitBatch(all, STALE_BURST_KEEP, has);
-  const count = kept3.length;
+  const { shown: frames, kept: kept4, keys } = splitBatch(all, STALE_BURST_KEEP, has);
+  const count = kept4.length;
   if (!count) return { text: "", keys };
   const body = {
     // Headless or not, a batch that did not fit whole says what was left out.
@@ -3435,6 +3461,35 @@ var BACKLOG_MS = Number(process.env[envName("BRIDGE_BACKLOG_MS")]) || 1500;
 
 // js/bridge/cardanswered.ts
 var S5 = scoped(() => ({ answered: /* @__PURE__ */ new Set() }));
+
+// js/bridge/endedseats.ts
+var KEEP_MS = 10 * 6e4;
+var J = scoped(() => ({ ended: /* @__PURE__ */ new Map() }));
+var C2 = scoped(() => ({ cut: /* @__PURE__ */ new Map() }));
+var WHOLE = "";
+var marked = (key) => Date.now() - (C2.cut.get(key) ?? -KEEP_MS) < KEEP_MS;
+var isCut = (key) => marked(key) || marked(WHOLE);
+
+// js/bridge/ordergate.ts
+var G = scoped(() => ({
+  open: true,
+  /** each drop and hello begins an epoch: only the read of the latest one opens the gate */
+  epoch: 0,
+  held: [],
+  draining: false,
+  retry: null
+}));
+function spillHeld(put) {
+  let n2 = 0;
+  for (const h of G.held.splice(0)) {
+    if (h.door && (isCut(h.door.key) || h.door.closed && !h.door.handedOver)) continue;
+    for (const raw of h.raws) {
+      put(raw);
+      n2++;
+    }
+  }
+  return n2;
+}
 
 // js/bridge/roomstack.ts
 var ROOM_BATCH_MS = Number(process.env[envName("BRIDGE_ROOM_BATCH_MS")]) || 6e4;
@@ -3459,10 +3514,6 @@ var SEEN_FILE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1e3;
 
 // js/bridge/door.ts
 var ENV_KEY = "env";
-
-// js/bridge/endedseats.ts
-var KEEP_MS = 10 * 6e4;
-var J = scoped(() => ({ ended: /* @__PURE__ */ new Map() }));
 
 // js/bridge/holdstate.ts
 var H2 = scoped(() => ({
@@ -3567,6 +3618,7 @@ function dropExtra(key, reason, forget, as, ended = false) {
   const handover = !forget && !as ? handoverReason() : null;
   if (handover) {
     p.door.broadcast({ kind: "handover", key, text: handover });
+    p.door.handedOver = true;
     p.door.close();
     return standingLog(`handed over ${key} beside the channel: ${handover}`);
   }
@@ -3818,6 +3870,11 @@ var P2 = scoped(() => ({
   localeWarned: false
 }));
 var extras2 = scoped(() => /* @__PURE__ */ new Map());
+
+// js/bridge/realmapi.ts
+var LIST_MS = Number(process.env[envName("BRIDGE_REALMS_MS")]) || 15e3;
+var seen = scoped(() => ({ url: null }));
+var kept3 = scoped(() => ({ api: null }));
 
 // js/bridge/satellite.ts
 var SATELLITE_TTL_S = Number(process.env[envName("BRIDGE_SATELLITE_TTL")]) || 300;
@@ -4123,6 +4180,15 @@ var seatLeft2 = () => {
 seatLeftJudgedBy(seatLeft2);
 var R4 = scoped(() => ({ inFlight: null }));
 
+// js/bridge/doorout.ts
+function notify(level, data) {
+  emit({
+    jsonrpc: "2.0",
+    method: "notifications/message",
+    params: { level, logger: LOGGERS.channel, data }
+  });
+}
+
 // js/bridge/spool.ts
 import { appendFileSync as appendFileSync3, mkdirSync as mkdirSync6, readFileSync as readFileSync10, unlinkSync as unlinkSync7 } from "node:fs";
 import { dirname as dirname2 } from "node:path";
@@ -4160,6 +4226,8 @@ function keepUntilEvicted(holder, key, statusUrl2) {
   const path = spoolFilePathOf(CFG.authDir, key);
   const door = socketPathOf(CFG.authDir, key);
   openSpool(path);
+  const spilled = spillHeld((raw) => spoolFrame(path, raw));
+  if (spilled) log(`place ${key}: ${spilled} frame(s) held by the gate go to the handover spool`);
   let timer;
   let over = false;
   const done2 = new Promise((resolve6) => {
@@ -4224,13 +4292,6 @@ var isParked = (realm, karta, name) => H2.parked && isOwn(realm, karta, name);
 function broadcast(ev) {
   for (const d of doors()) d.broadcast(ev);
 }
-function notify(level, data) {
-  emit({
-    jsonrpc: "2.0",
-    method: "notifications/message",
-    params: { level, logger: LOGGERS.channel, data }
-  });
-}
 function releaseStanding(reason, forget = false, keepBeside = false, own = false, keepBusy = false, ended = false) {
   if (forget && H2.currentKey) dropOwnHoldRecord(H2.currentKey, H2.currentUrl);
   if (!keepBeside) dropAllExtras(reason, forget, own, ended);
@@ -4267,9 +4328,9 @@ function releaseStanding(reason, forget = false, keepBeside = false, own = false
 import { lstatSync, realpathSync as realpathSync2 } from "node:fs";
 import { basename, dirname as dirname3, isAbsolute, resolve as resolve4 } from "node:path";
 var receipts = /* @__PURE__ */ new WeakMap();
-function carryGraphReceipt(frame, seen, root) {
-  if (frame && isGraphInbox(frame) && typeof seen === "string")
-    receipts.set(frame, { path: seen, root });
+function carryGraphReceipt(frame, seen2, root) {
+  if (frame && isGraphInbox(frame) && typeof seen2 === "string")
+    receipts.set(frame, { path: seen2, root });
 }
 function receiptGraph(frames) {
   const paths = /* @__PURE__ */ new Map();
@@ -4289,8 +4350,8 @@ function receiptGraph(frames) {
     paths.set(path, keys);
   }
   for (const [path, keys] of paths) {
-    const seen = seenIds(path);
-    for (const k of keys) noteSeenStrict(path, k, seen);
+    const seen2 = seenIds(path);
+    for (const k of keys) noteSeenStrict(path, k, seen2);
   }
 }
 
@@ -5261,10 +5322,10 @@ function setupBridge(pi, onChannel) {
           next = page?.nextCursor;
         } while (next);
         if (bridge !== from) return;
-        const kept3 = new Set(fresh.map((t) => String(t.name)));
-        const dropped = tools.map((t) => String(t.name)).filter((n2) => !kept3.has(n2));
+        const kept4 = new Set(fresh.map((t) => String(t.name)));
+        const dropped = tools.map((t) => String(t.name)).filter((n2) => !kept4.has(n2));
         registerAll(fresh);
-        const back = [...offByUs].filter((n2) => kept3.has(n2));
+        const back = [...offByUs].filter((n2) => kept4.has(n2));
         for (const n2 of dropped) offByUs.add(n2);
         for (const n2 of back) offByUs.delete(n2);
         if (dropped.length || back.length)

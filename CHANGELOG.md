@@ -1,5 +1,22 @@
 # Changelog
 
+## [8.19.0](https://github.com/iskron-ai/skills/compare/v8.18.0...v8.19.0) (2026-12-04)
+
+
+### Features
+
+* **bridge:** satellite capabilities graph,case and its skill corpus ([#968](https://github.com/iskron-ai/skills/issues/968)) ([bb14e24](https://github.com/iskron-ai/skills/commit/bb14e249cb8d51478b262e95db2382b727154c40))
+
+
+### Bug Fixes
+
+* **bridge:** fail-closed delivery around a stop order ([#969](https://github.com/iskron-ai/skills/issues/969)) ([50820aa](https://github.com/iskron-ai/skills/commit/50820aa39472b6cc6c5f10145be88caade2b3762))
+* **skills:** a subagent's care debt stays its own; stand answer as an address source ([#974](https://github.com/iskron-ai/skills/issues/974)) ([4b8220d](https://github.com/iskron-ai/skills/commit/4b8220d68d9282871e6224881fb401b81a951171))
+* **skills:** name context_restored after a compaction refusal; care debt goes in quiet time ([#971](https://github.com/iskron-ai/skills/issues/971)) ([4376b38](https://github.com/iskron-ai/skills/commit/4376b388635270ec419f966437260aca75bf82a1))
+* **skills:** pre-release reading of 8.19.0 — own care debt by standing, subagent address once ([#972](https://github.com/iskron-ai/skills/issues/972)) ([33ed9d2](https://github.com/iskron-ai/skills/commit/33ed9d2ecaad9c4e17b060ba356d35da7de7c992))
+* **skills:** standing filters only care_debt; recheck by node, release by debt_id ([#976](https://github.com/iskron-ai/skills/issues/976)) ([236baa7](https://github.com/iskron-ai/skills/commit/236baa7c011f62c20b1ca24a515e7aed97a659be))
+* **skills:** subagent names its care-debt count in the final report ([#975](https://github.com/iskron-ai/skills/issues/975)) ([5f6ac9d](https://github.com/iskron-ai/skills/commit/5f6ac9d77685a0a12857158e5ff04503f01eeebe))
+
 ## [8.18.0](https://github.com/iskron-ai/skills/compare/v8.17.3...v8.18.0) (2026-12-03)
 
 
