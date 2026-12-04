@@ -17,6 +17,8 @@ import { fileURLToPath } from "node:url";
 
 import * as esbuild from "esbuild";
 
+import { CORPUS_MODULE, corpusModule } from "../scripts/skill-groups.mjs";
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CHECK = process.argv.includes("--check");
 /** Выходы сборки — пути от корня репо (закоммиченные) и от dist/dev (dev). */
@@ -199,6 +201,11 @@ if (CHECK) {
       : `✓ ${OUTPUTS.length - pending} закоммиченных выходов JS — сборка выпуска, метки dev нет\n`,
   );
 } else {
+  // Корпус спутника выводится из skills/*/groups до сборки (#12115, #12121): модуль — их вывод.
+  const corpus = join(ROOT, CORPUS_MODULE);
+  const derived = corpusModule(join(ROOT, "skills"));
+  if (!existsSync(corpus) || readFileSync(corpus, "utf8") !== derived)
+    writeFileSync(corpus, derived);
   const outputs = await produce();
   if ([...outputs.keys()].join() !== OUTPUTS.join())
     throw new Error(

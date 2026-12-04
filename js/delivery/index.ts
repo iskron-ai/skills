@@ -3,6 +3,7 @@
 // прозы сервера (patterns/), имя продукта, протокол, версия, слова (words/).
 export { CONTEXT_DOOR, CONTEXT_GATE } from "./context-gate.ts";
 export { CONTRACT_SUPPORT, CONTRACT_WORDS } from "./contract.ts";
+export { SATELLITE_SKILLS } from "./corpus.ts";
 export { DEFAULT_LANG, type Lang, langOfServer, LANGS } from "./lang.ts";
 export { BOARD_FORM, BOARD_HEADER } from "./patterns/board.ts";
 export { CASE_EXIT_CLOSED } from "./patterns/caseexit.ts";
@@ -36,8 +37,8 @@ export {
   PRODUCT,
   RUNTIME_PREFIX,
   SATELLITE_CODE,
-  SATELLITE_SKILLS,
   SERVER_URLS,
+  SETTINGS_PERMISSION,
   SKILL_SET,
   SKILL_STAMP_MASK,
   SUB_ENTRY_PREFIX,
@@ -132,12 +133,10 @@ export {
 export { ROOT_SEAT, type RootSeatWords } from "./words/rootseat.ts";
 export { RUN_END, type RunEndWords } from "./words/runend.ts";
 export { SATELLITE, type SatelliteWords } from "./words/satellite.ts";
-export { SATELLITE_TOOLS, type SatelliteToolWords } from "./words/satellitetools.ts";
 export { SAT_PROBE, type SatProbeWords } from "./words/satprobe.ts";
 export { type Kin, SEPARATE, type SeparateWords } from "./words/separate.ts";
 export { SESSION_CHANGE } from "./words/sessionchange.ts";
 export { SKILL_CATCHUP } from "./words/skillcatchup.ts";
-export { SKILL_CORPUS, type SkillCorpusWords } from "./words/skillcorpus.ts";
 export { STALE, type StaleWords } from "./words/stalebatch.ts";
 export { STAND, type StandWords } from "./words/stand.ts";
 export { STANDING, type StandingWords } from "./words/standing.ts";

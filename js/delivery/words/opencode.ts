@@ -15,6 +15,9 @@ export interface OpencodeWords {
   skillReadsDown: (message: string) => string;
   /** Спутнику без моста корня — личный срез пропущен на этот ход (#12111). */
   satelliteNoSlice: (session: string) => string;
+  /** Нет трансформа агентов: субагенты держат все скиллы и тулы (#12115). */
+  noAgentTransform: () => string;
+  subagentLimitsDown: (message: string) => string;
   hearingLost: (hhmm: string, message: string) => string;
   fromCache: () => string;
   fromServer: () => string;
@@ -98,6 +101,9 @@ export const OPENCODE: Readonly<Record<Lang, OpencodeWords>> = {
     skillReadsDown: (message) => `Искрон: чтение файлов скиллов поставки не открылось — ${message}`,
     satelliteNoSlice: (session) =>
       `Искрон: правила человека для спутника ${session} не прочитаны на этот ход — моста корня нет, а у спутника нет тулов settings.`,
+    noAgentTransform: () =>
+      "Искрон: у этого OpenCode нет трансформа агентов — субагентам не сужены скиллы и тулы корня.",
+    subagentLimitsDown: (message) => `Искрон: сужение субагентов не встало — ${message}`,
     hearingLost: (hhmm, message) =>
       `Искрон: слух потерян в ${hhmm} — мост стояния вышел (${message}). ` +
       "Сторож слуха поднимет мост и вернёт место с диска; не ждёшь — iskron_stand.",
@@ -191,6 +197,9 @@ export const OPENCODE: Readonly<Record<Lang, OpencodeWords>> = {
       `Iskron: reading the delivery's skill files did not open — ${message}`,
     satelliteNoSlice: (session) =>
       `Iskron: the human's rules for satellite ${session} are not read this turn — no root bridge, and a satellite has no settings tools.`,
+    noAgentTransform: () =>
+      "Iskron: this OpenCode has no agent transform — subagents keep every skill and the root's tools.",
+    subagentLimitsDown: (message) => `Iskron: narrowing the subagents did not come up — ${message}`,
     hearingLost: (hhmm, message) =>
       `Iskron: hearing lost at ${hhmm} — the standing's bridge exited (${message}). ` +
       "The hearing watchdog raises the bridge and returns the seat from disk; if you will not wait — iskron_stand.",

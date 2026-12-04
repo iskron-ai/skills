@@ -1,17 +1,9 @@
 // Lifetime of service root seats: cancellation keeps only an in-flight bridge until revoke.
 import { readFileSync } from "node:fs";
 
-import {
-  LOGGERS,
-  PLUGIN,
-  ROOT_SEAT,
-  SATELLITE_TOOLS,
-  SPAWNED_FOR,
-  tool,
-} from "../delivery/index.ts";
+import { LOGGERS, PLUGIN, ROOT_SEAT, SPAWNED_FOR, tool } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { holdFilePathOf } from "../shared/standings.ts";
-import { SETTINGS_TOOLS } from "../shared/toolgroups.ts";
 import { readsOnly } from "../shared/toolreads.ts";
 import type { Hold } from "./archive.ts";
 import { textOf } from "./bridge-io.ts";
@@ -20,12 +12,9 @@ import { writeLostMarker } from "./marker.ts";
 import { type EndEvent, type PutDown, putDown } from "./putdown.ts";
 import type { Home } from "./records.ts";
 import { seatBy, type SeatDoors } from "./rootseat-by.ts";
-import { identityRead } from "./runends.ts";
 import { asSatellite, heldPlace, type Place, standsBy } from "./satellite.ts";
 import type { Slot } from "./slot.ts";
 import { seatClaim } from "./twins.ts";
-
-const SETTINGS = new Set(SETTINGS_TOOLS.map((n) => tool(n)));
 
 interface Doors extends Pick<SeatDoors, "slotFor" | "awaitReady" | "callThrough" | "modelOf"> {
   stopped(): boolean;
@@ -123,8 +112,6 @@ export function createSeatLife(d: Doors) {
       finished();
     }
   }
-  // Until the plugin names its judge (plugin.ts satelliteSession): a satellite by its own bridge.
-  let satellite = async (s: string): Promise<boolean> => !!d.slots.get(s)?.satelliteOf;
   return {
     /** With the call's `name`: a launcher's archived run only reads (#11657). */
     guard(s: string, service = false, name?: string, args: Record<string, unknown> = {}) {
@@ -148,14 +135,6 @@ export function createSeatLife(d: Doors) {
       args: Record<string, unknown>,
       work: () => Promise<T>,
     ): Promise<T> {
-      // A satellite has graph,case (#12111) — by its bridge, or a not ended child of a root seated
-      // here from its first call (the skill corpus's notion): a root's tool is refused before any
-      // bridge. Help ("?") passes; an identity read of a child still on the root's bridge is rule
-      // 6's to refuse in its own words (#6550).
-      const help = args.action === "?";
-      const ruleSix = identityRead(name, args) && !d.slots.get(s)?.satelliteOf;
-      if (SETTINGS.has(name) && !help && !ruleSix && (await satellite(s)))
-        throw new Error(words(SATELLITE_TOOLS).refused(name));
       const taking = standsBy(name, args) && (name !== tool("stand") || !asSatellite(args, null));
       if (taking) await attempts.get(s)?.closing;
       const a = taking ? attempts.get(s) : undefined;
@@ -340,9 +319,6 @@ export function createSeatLife(d: Doors) {
       },
       cancelSeat: cancel,
       satellite: (s: string) => !!d.slots.get(s)?.satelliteOf,
-      judgeSatellites(judge: (session: string) => Promise<boolean>) {
-        satellite = judge;
-      },
       async releaseSeat(s: string) {
         const attempt = attempts.get(s);
         const slot = attempt?.slot;

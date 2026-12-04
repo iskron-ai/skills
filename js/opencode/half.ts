@@ -43,8 +43,6 @@ export interface ToolsHalf {
   cancelSeat(session: string): void;
   /** The session's bridge came up as a satellite: its MCP session has graph,case (#12111). */
   satellite(session: string): boolean;
-  /** The plugin's notion of a satellite session for refusing a root's tools (skillcorpus.ts). */
-  judgeSatellites(judge: (session: string) => Promise<boolean>): void;
   releaseSeat(session: string): Promise<void>;
   finishSeat(session: string): void;
   /** The stop; held seats that went into a marker — upward (twins.ts). */
@@ -82,7 +80,6 @@ export const idleHalf = (): ToolsHalf => ({
   seatRoot: async () => ({ error: words(ROOT_SEAT).noBridge() }),
   cancelSeat() {},
   satellite: () => false,
-  judgeSatellites() {},
   releaseSeat: async () => {},
   finishSeat() {},
   stop() {},

@@ -41,12 +41,12 @@ import { createRites } from "./rites.ts";
 import { createRootSeats } from "./rootseat.ts";
 import { startWords, watchCover } from "./rootseat-start.ts";
 import { createRoots } from "./sessionroots.ts";
-import { satelliteSessions, setupSkillCorpus } from "./skillcorpus.ts";
 import { setupSkillReads } from "./skillread.ts";
 import { createSpawnStarts } from "./spawned-for.ts";
+import { setupSubagentLimits } from "./subagents.ts";
 import { type Say, setupTools } from "./tools.ts";
 import { createTurnEnds } from "./turnend.ts";
-import { createTwins, heldInProcess, sweepAll } from "./twins.ts";
+import { createTwins, sweepAll } from "./twins.ts";
 import { createUsageFeed } from "./usage.ts";
 import { createWaits } from "./waits.ts";
 export type Context = Plugin.Context;
@@ -315,23 +315,19 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
     say(W.commandsDown((e as Error).message), "error");
   }
 
-  // A satellite — by its bridge, or a child of a root seated here from its first call (#12115).
-  const satelliteSession = satelliteSessions(
-    (s) => half.satellite(s),
-    rootOf,
-    (r) => !!heldInProcess(r), // any instance of the process, as the reads find it (moves.ts farRoot)
-  );
-  half.judgeSatellites(async (s) => !half.ended(s) && (await satelliteSession(s)));
-  // Files of a delivery skill outside the working copy are read without an ask (skillread.ts, #6847);
-  // a satellite's — only the corpus skills' (#12115).
+  // Files of a delivery skill outside the working copy are read without an ask (skillread.ts, #6847).
   try {
-    if (!(await setupSkillReads(ctx, satelliteSession))) say(W.noPermissionHooks(), "warning");
+    if (!(await setupSkillReads(ctx))) say(W.noPermissionHooks(), "warning");
   } catch (e) {
     say(W.skillReadsDown((e as Error).message), "error");
   }
 
-  // A satellite session loads only the satellite corpus — before the context gate counts a load (#12115).
-  await setupSkillCorpus(ctx, satelliteSession);
+  // Subagent-mode agents carry the satellite's narrowing as their own permissions (#12115).
+  try {
+    if (!(await setupSubagentLimits(ctx))) say(W.noAgentTransform(), "warning");
+  } catch (e) {
+    say(W.subagentLimitsDown((e as Error).message), "error");
+  }
 
   // Usage goes into the attrs of the session's own seat (usage.ts, #6401).
   const usage = createUsageFeed({

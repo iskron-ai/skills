@@ -110,6 +110,53 @@ function registry(initial = []) {
   };
 }
 
+/** The agents of OpenCode 2.4.3 by mode, their rules as observed (a scratch serve): an `all` one beside. */
+export const AGENTS = [
+  { id: "build", mode: "primary" },
+  { id: "plan", mode: "primary" },
+  { id: "general", mode: "subagent" },
+  { id: "explore", mode: "subagent" },
+  { id: "ally", mode: "all" },
+].map((a) => ({
+  ...a,
+  name: a.id,
+  permissions: [
+    { action: "*", resource: "*", effect: "allow" },
+    { action: "skill", resource: "*@sha256:*", effect: "ask" },
+  ],
+}));
+
+/** Agents by id under replayed transforms, as the plugin API's AgentEditor. */
+function agentRegistry() {
+  const transforms = [];
+  let current = new Map();
+  const replay = () => {
+    const m = new Map(AGENTS.map((a) => [a.id, structuredClone(a)]));
+    const editor = {
+      list: () => [...m.values()],
+      get: (id) => m.get(id),
+      default() {},
+      update: (id, fn) => {
+        const a = m.get(id);
+        if (a) fn(a);
+      },
+      remove: (id) => m.delete(id),
+    };
+    for (const t of transforms) t(editor);
+    current = m;
+  };
+  replay(); // the agents stand before any plugin touches them
+  return {
+    transform: async (cb) => {
+      transforms.push(cb);
+      replay();
+      return { dispose: async () => {} };
+    },
+    reload: async () => replay(),
+    get: () => current,
+  };
+}
+
 function fakeCtx({
   sessions = [],
   skills = [],
@@ -130,6 +177,7 @@ function fakeCtx({
   const hooks = {};
   const tools = registry(initialTools);
   const commands = registry();
+  const agents = agentRegistry();
   const mcpTransforms = [];
   let mcpEntries = new Map(Object.entries(initialMcp));
   let [mcpConnected, mcpReloads] = [false, 0];
@@ -172,6 +220,7 @@ function fakeCtx({
       },
     },
     command: { transform: commands.transform, reload: commands.reload },
+    agent: { transform: agents.transform, reload: agents.reload },
     // As OpenCode: a transform registered during setup shapes the entries it connects; once
     // they are connected (connectMcp, after setup), a later transform takes hold only on reload.
     mcp: {
@@ -298,6 +347,7 @@ function fakeCtx({
     moves,
     archives,
     tools: () => tools.get(),
+    agents: () => agents.get(),
     commands: () => commands.get(),
     mcp: () => mcpEntries,
     /** The entries are connected: a later transform waits for a reload. */

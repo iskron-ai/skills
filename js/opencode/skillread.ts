@@ -24,7 +24,6 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { BRIDGE_FILE, BRIDGE_SKILL } from "../delivery/index.ts";
 import { hasSkillLock, skillLock } from "../shared/skilllock.ts";
 import type { Context } from "./plugin.ts";
-import { inCorpus } from "./skillcorpus.ts";
 
 /** Tools that only read; any other tool keeps OpenCode's own ask. */
 const READERS = new Set(["read", "glob", "grep"]);
@@ -207,14 +206,8 @@ function reached(call: Call, resources: readonly string[], base: string | null):
   return out.length ? out : null;
 }
 
-/**
- * False — this OpenCode has no permission or tool hooks, and the reads keep their ask.
- * `satellite` — a satellite session's reads are lifted only inside the corpus skills (#12115).
- */
-export async function setupSkillReads(
-  ctx: Context,
-  satellite: (session: string) => Promise<boolean> = async () => false,
-): Promise<boolean> {
+/** False — this OpenCode has no permission or tool hooks, and the reads keep their ask. */
+export async function setupSkillReads(ctx: Context): Promise<boolean> {
   const { permission, tool } = ctx as Partial<Pick<Context, "permission" | "tool">>;
   if (typeof permission?.hook !== "function" || typeof tool?.hook !== "function") return false;
 
@@ -254,8 +247,6 @@ export async function setupSkillReads(
       if (!root) return false;
       walked.add(root);
     }
-    if ([...walked].some((r) => !inCorpus(basename(r))) && (await satellite(e.sessionID)))
-      return false;
     // A read is judged by its realpath above; a glob or grep descends and follows what it meets.
     return call.tool === "read" || ![...walked].some(leadsOut);
   };
