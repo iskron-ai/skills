@@ -1,11 +1,12 @@
-// Счёт подсказок сессии и их блок (граф nks-dev: #6751, #7131): done снимает по любому ключу
-// need целиком, род непрозрачен; блок берётся на отправке побудки и закрывает только её текст.
+// Счёт подсказок сессии и их блок (граф nks-dev: #6751, #7131; ревью №973, круг 5; №6254 [129]):
+// done снимает по любому ключу need целиком, род непрозрачен; блок — на каждой побудке, пока
+// читатель не подтвердил показ (ack, только к мосту); показанная снова — тем же id и «повтор».
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { addReader, dropReader, stampHints, takeHints } from "../bridge/hints.ts";
+import { ackHints, localHints, stampHints, takeHints } from "../bridge/hints.ts";
 import { frameToText } from "../shared/frame-text.ts";
-import { heldHints, hinted, hintsOf, hintsText, withHintBlock } from "../shared/hints.ts";
+import { heldHints, hinted, hintsOf, hintsText, sealOf, withHintBlock } from "../shared/hints.ts";
 import { quiet } from "../shared/quietframe.ts";
 import { progress } from "./room-frames.mjs";
 
@@ -20,19 +21,21 @@ const hint = (id, text, nodes = [5]) => ({
   nodes,
 });
 const times = (text, s) => text.split(s).length - 1;
-const READER = {}; // the session's door client that said it shows the block
-addReader(READER);
-const reply = (meta) => ({ jsonrpc: "2.0", id: 1, result: { content: [], _meta: meta } });
-const wake = () => ({ kind: "frame", frame: { type: "message", id: "w" }, raw: "{}" });
+const reply = (meta = {}) => ({ jsonrpc: "2.0", id: 1, result: { content: [], _meta: meta } });
+const textOf = (r) => (r.result?.content ?? []).map((c) => c.text ?? "").join("\n");
+let wakes = 0;
+const wake = () => ({ kind: "frame", frame: { type: "message", id: `w${++wakes}` }, raw: "{}" });
+/** Everything open, into one reply now: as for a session no reader reads. */
+const flush = () => textOf(takeHints(reply(), false));
 
-test("the block names each hint once, its nodes after it", () => {
+test("the block names each hint once under its id, its nodes after it", () => {
   const block = hintsText([hint("a", "ПРОТКИ", [5, "r2#7"]), hint("a", "ПРОТКИ")]);
   const sealed = (body) => new RegExp(`^${HEAD} ⟨[0-9a-f]{8}⟩\\n${body}$`);
-  assert.match(block, sealed("— ПРОТКИ\\n {2}узлы: #5"));
+  assert.match(block, sealed("— \\[a\\] ПРОТКИ\\n {2}узлы: #5"));
   assert.equal(hintsText([]), "");
   // The text names its nodes itself (#7131 v8): no line repeats them.
   const named = hintsText([hint("b", "Запись #5 не привязана", [5])]);
-  assert.match(named, sealed("— Запись #5 не привязана"));
+  assert.match(named, sealed("— \\[b\\] Запись #5 не привязана"));
 });
 
 test("a wake's text closes with the block once; no block, no text — as is", () => {
@@ -42,6 +45,7 @@ test("a wake's text closes with the block once; no block, no text — as is", ()
   assert.equal(withHintBlock(once, block), once);
   assert.equal(withHintBlock("слово", undefined), "слово");
   assert.equal(withHintBlock("", block), "");
+  assert.equal(sealOf(once), sealOf(block), "a reader acks the seal of what it showed");
 });
 
 test("a held pile wakes with the block its latest frame came by", () => {
@@ -71,41 +75,70 @@ test("the session's account: a later done clears by any need key, compared whole
   const b = { ...hint("b", "Б"), kind: "thread", need: ["orient:r1#6"] };
   const got = takeHints(reply({ [KEY]: [a, b], other: 1 }));
   assert.deepEqual(got.result._meta, { other: 1 }, "hint fields reached the harness");
-  const block = () => stampHints(wake(), READER).hints ?? "";
-  assert.match(block(), /А[\s\S]*Б/);
   takeHints(reply({ [DONE]: ["arrow:anga:r1", "orient:r1#66", "anga:r1#5"] }));
-  assert.match(block(), /А[\s\S]*Б/, "a key is not a prefix or a part of another");
+  assert.match(flush(), /А[\s\S]*Б/, "a key is not a prefix or a part of another");
+  takeHints(reply({ [KEY]: [a, b] }));
   const cleared = takeHints(reply({ [DONE]: ["look:r1#1", "bianhua:r1", "orient:r1#6"] }));
   assert.equal(cleared.result._meta, undefined, "an emptied _meta stays");
-  assert.equal(block(), "");
+  assert.equal(flush(), "");
 });
 
-test("the block is stamped at the send, on wakes only; a stale one goes", () => {
+test("every wake carries the block until a reader acks its seal; then none, nor the reply", () => {
   takeHints(reply({ [KEY]: [hint("s", "ОТПРАВКА")] }));
-  assert.match(stampHints(wake(), READER).hints ?? "", /ОТПРАВКА/);
+  const block = stampHints(wake()).hints ?? "";
+  assert.match(block, /ОТПРАВКА/);
   for (const kind of ["backlog", "stale"])
-    assert.match(stampHints({ kind }, READER).hints ?? "", /ОТПРАВКА/);
+    assert.match(stampHints({ kind, frames: [] }).hints ?? "", /ОТПРАВКА/);
   for (const ev of [
     { kind: "note", text: "x" },
     { kind: "frame", frame: { type: "hello" } },
   ])
-    assert.equal(stampHints(ev, READER).hints, undefined, JSON.stringify(ev));
-  takeHints(reply({ [DONE]: ["anga:r1#s"] }));
-  assert.equal(stampHints({ ...wake(), hints: "СТАРЫЙ БЛОК" }, READER).hints, undefined);
+    assert.equal(stampHints(ev).hints, undefined, JSON.stringify(ev));
+  ackHints(sealOf(block));
+  assert.equal(stampHints({ ...wake(), hints: "СТАРЫЙ БЛОК" }).hints, undefined);
+  assert.equal(flush(), "", "an acked hint came again");
 });
 
-// Архитектор, №6254 [119]: один читатель подсказок на сессию; отошёл — следующий.
-test("one hints reader per session: the first that said so; gone — the next one", () => {
-  const second = {};
-  addReader(second);
-  takeHints(reply({ [KEY]: [hint("r", "ЧИТАТЕЛЬ")] }));
-  assert.match(stampHints(wake(), READER).hints ?? "", /ЧИТАТЕЛЬ/);
-  assert.equal(stampHints(wake(), second).hints, undefined, "two readers carried the hint");
-  dropReader(READER);
-  assert.match(stampHints(wake(), second).hints ?? "", /ЧИТАТЕЛЬ/, "the next reader got none");
-  addReader(READER);
-  dropReader(second);
-  takeHints(reply({ [DONE]: ["anga:r1#r"] }));
+test("one wake stamps one block for every reader of it: the same frame, the same block", () => {
+  takeHints(reply({ [KEY]: [hint("o", "ОДНА")] }));
+  const ev = wake();
+  const first = stampHints(ev).hints;
+  assert.equal(stampHints({ ...ev, key: "beside" }).hints, first, "a copy of the wake: a repeat");
+  ackHints(sealOf(first));
+});
+
+// Архитектор, №6254 [129]: показанная снова до подтверждения — тот же id, помечена повтором.
+test("a hint shown again before its ack is the same id, said as a repeat — in a wake and a reply", () => {
+  takeHints(reply({ [KEY]: [hint("r", "СНОВА")] }));
+  const first = stampHints(wake()).hints ?? "";
+  assert.match(first, /— \[r\] СНОВА/);
+  assert.doesNotMatch(first, /повтор/);
+  const again = stampHints(wake()).hints ?? "";
+  assert.match(again, /— \[r\] повтор: СНОВА/, again);
+  const inReply = textOf(takeHints(reply()));
+  assert.equal(times(inReply, "СНОВА"), 1, "not acked after a wake: the next reply carries it");
+  assert.match(inReply, /\[r\] повтор: СНОВА/, inReply);
+  assert.equal(flush(), "", "closed in the reply: it does not come back");
+});
+
+test("a hint no wake carried within the window waits; a reply after it carries it", () => {
+  takeHints(reply({ [KEY]: [hint("w", "ЖДЁТ")] }));
+  assert.equal(times(textOf(takeHints(reply())), "ЖДЁТ"), 0, "no wake yet, window open: waits");
+  assert.match(flush(), /ЖДЁТ/);
+});
+
+test("the plugins' local methods: hints — the block now; shown — an ack, no server", async () => {
+  takeHints(reply({ [KEY]: [hint("p", "КУЧА")] }));
+  const asked = await localHints({ jsonrpc: "2.0", id: 1, method: "iskron/hints" });
+  assert.match(asked.result.hints, /КУЧА/);
+  await localHints({
+    jsonrpc: "2.0",
+    id: 2,
+    method: "iskron/shown",
+    params: { seal: sealOf(asked.result.hints) },
+  });
+  assert.equal(flush(), "", "the ack did not close it");
+  assert.equal(localHints({ jsonrpc: "2.0", id: 3, method: "tools/call" }), null);
 });
 
 test("the block is context, not an address: a count-only text stays quiet", () => {

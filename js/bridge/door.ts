@@ -252,8 +252,7 @@ export class Door {
       // is closed, and the ring holds it; what the gate holds comes after the ring (ordergate.ts).
       if (ev.kind === "frame" && this.attaching.has(c)) continue;
       try {
-        // A wake takes the hints open now — the session's one reader's alone (hints.ts).
-        c.write(JSON.stringify(stampHints(ev, c)) + "\n");
+        c.write(JSON.stringify(stampHints(ev)) + "\n"); // a wake: the hints still open (hints.ts)
       } catch {
         this.clients.delete(c);
       }
@@ -291,24 +290,10 @@ export class Door {
       sock.on("error", () => gone(sock));
       this.hints.listen(sock);
       this.hooks.onAttach();
+      this.hints.ask(sock); // whether it shows the hints — before the ring (doorhints.ts)
       // While the gate is closed the ring waits, then goes before what the gate held (ordergate.ts).
-      // The ring is a wake too: the client is asked about the hints at once, the ring after its
-      // answer or the ask's bound (doorhints.ts); attaching meanwhile, a live frame joins the ring.
-      // A gate opening first does not wait for the answer: its held words follow the ring.
       this.attaching.add(sock);
-      const at = { answered: false, read: false, done: false, now: true };
-      const go = (): void => {
-        if (at.done || !at.answered || !at.read) return;
-        at.done = true;
-        replay(sock);
-      };
-      this.hints.ask(sock, () => ((at.answered = true), go()));
-      whenOrdersRead(() => {
-        at.read = true;
-        if (!at.now) at.answered = true; // the gate opens now: its held words go right after
-        go();
-      });
-      at.now = false;
+      whenOrdersRead(() => replay(sock));
     });
     const replay = (sock: Socket): void => {
       this.attaching.delete(sock);
@@ -362,7 +347,7 @@ export class Door {
       const counts = backlog.filter((h): h is { raw: string; frame: Frame } => countOnly(h.frame));
       // A replayed frame wakes now: it takes the session's missed hints open now (hints.ts).
       const put = (ev: ChannelEvent): void =>
-        void sock.write(JSON.stringify(stampHints(ev, sock)) + "\n");
+        void sock.write(JSON.stringify(stampHints(ev)) + "\n");
       if (counts.length) emitBatch(counts, put);
       for (const { raw, frame } of backlog) {
         if (!countOnly(frame)) put({ kind: "frame", raw, frame, marks: deliveryKeys(frame) });

@@ -1,15 +1,19 @@
 // The session's open hints (graph @nks/nks-dev, nodes #6751, #7131; case №6254): the server
 // puts hints of an expected move and the moves a call made into a tool reply's `_meta`, only for
 // the bridge; the bridge keeps per agent session — its scope, not the MCP session the transport
-// rebuilds — the hints no later `done` cleared. When it hands its seat's client a wake — a live
-// frame, a batch whose window closed, a ring replayed to a late watchdog — the event carries the
-// block of those open at that moment (`hints`); the client closes its wake text with it
-// (shared/hints.ts). The reply reaches the harness without the fields; no wake — the hints wait.
+// rebuilds — the hints no later `done` cleared. One rule for every path (review of №973, round 5;
+// №6254 [129]): every wake the bridge hands any door of the session's seats, or the notified
+// harness, carries the block of the open hints (`hints`, its seal in the head); a hint stays open
+// until a reader acknowledges it showed that block in a text that opened a turn — the ack is
+// local, reader → its bridge (a door line, or the method `shown`), never the server. Not acked
+// after a wake went out, or no wake within the window — it goes into the session's next tool
+// reply, marked as a repeat where a wake already carried it, and is closed there. No reader that
+// shows the block (an earlier client, no seat) — into the reply at once, as the server would.
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 
-import { DONE_KEY, HINTS_KEY, HINTS_WAKE_KEY, method } from "../delivery/index.ts";
+import { DONE_KEY, envName, HINTS_KEY, HINTS_WAKE_KEY, method } from "../delivery/index.ts";
 import { withAsked } from "../shared/fields.ts";
-import { doneOf, type Hint, hintsOf, hintsText } from "../shared/hints.ts";
+import { doneOf, type Hint, hintLine, hintsOf, hintsText, sealOf } from "../shared/hints.ts";
 import { scoped } from "../shared/scope.ts";
 import { holdFilePathOf } from "../shared/standings.ts";
 import type { ChannelEvent } from "./door.ts";
@@ -18,38 +22,53 @@ import { type JsonRpcMessage } from "./types.ts";
 
 /** Open hints kept per session; past it the oldest go. */
 export const HINTS_KEEP = 50;
+/** A hint no wake carried goes into a reply after this; the variable is a probe seam. */
+const WAIT_MS = Number(process.env[envName("BRIDGE_HINTS_WAIT_MS")]) || 300_000;
+const SEALS_KEEP = 200;
+
+interface Open {
+  hint: Hint;
+  /** wakes that carried it so far: a later showing is a repeat */
+  sent: number;
+  at: number;
+}
 
 const S = scoped(() => ({
-  open: new Map<string, Hint>(),
-  readers: [] as object[],
-  files: new Set<string>(), // beside each seat's hold record: the debt outlives the bridge
+  open: new Map<string, Open>(),
+  seals: new Map<string, string[]>(), // a block's seal → the hint ids it showed
+  files: new Set<string>(), // beside the seat's hold record: the debt outlives the bridge
 }));
+
+const opened = (hint: Hint, sent = 0): Open => ({ hint, sent, at: Date.now() });
 
 /**
  * The session holds its seat at `url` (hold.ts): the debt an earlier bridge of the same holding —
  * restarted, or the daemon before a handover, back on the same socket address — wrote beside the
  * seat's hold record is the session's again, and the session's debt is kept there from now on.
  * The file is the holding's (its holder generation, holdstate.ts): another session that takes the
- * seat anew holds another address and gets none of it; with no reader it goes into a tool reply.
+ * seat anew holds another address and gets none of it.
  */
 export function restoreHints(authDir: string, key: string, url: string): void {
   const gen = holderGenOf(url);
   if (!gen) return;
   const path = `${holdFilePathOf(authDir, key)}.${gen}.hints`;
   S.files.add(path);
-  let kept: Hint[] = [];
+  let kept: { hint: unknown; sent?: unknown }[] = [];
   try {
-    kept = hintsOf(JSON.parse(readFileSync(path, "utf8")));
+    kept = JSON.parse(readFileSync(path, "utf8")) as typeof kept;
   } catch {
     // none kept, or unreadable: nothing to restore
   }
-  for (const h of kept) if (!S.open.has(h.id)) S.open.set(h.id, h);
+  for (const k of Array.isArray(kept) ? kept : []) {
+    const [hint] = hintsOf([k?.hint]);
+    if (hint && !S.open.has(hint.id)) S.open.set(hint.id, opened(hint, Number(k.sent) || 0));
+  }
   keep();
 }
 
-/** The session's debt beside each of its seats' hold records; none — the files go. */
+/** The session's debt beside its seat's hold record; none — the files go. */
 function keep(): void {
-  const open = [...S.open.values()];
+  const open = [...S.open.values()].map(({ hint, sent }) => ({ hint, sent }));
   for (const p of S.files)
     try {
       if (open.length) writeFileSync(p, JSON.stringify(open), { mode: 0o600 });
@@ -73,12 +92,16 @@ export function withHintsAsked(initParams: unknown): Record<string, unknown> {
   return { ...p, capabilities: { ...caps, experimental } };
 }
 
+/** A hint's text in a reply: as the server prints it, or a repeat where a wake already carried it. */
+const inReply = (o: Open): string => (o.sent > 0 ? hintLine(o.hint, true) : o.hint.text);
+
 /**
  * A tool reply's hint fields into the session's account, the reply without them. A `done`
  * clears the hints given before it whose `need` holds any of its keys — compared as strings;
- * the reply's own hints come after its `done`. `woken` — the session's wake reaches a client
- * that shows the block (hintsink.ts); else a hint is never lost: its text stays in this reply,
- * as the server would print it to a client without the key, and no debt is kept.
+ * the reply's own hints come after its `done`. `woken` — a reader that shows the block reads the
+ * session's wake (hintsink.ts); else the hints go into this reply at once. The open debt not
+ * acked after a wake carried it, or carried by no wake within WAIT_MS, goes into this reply and
+ * is closed: never nowhere (case №6254 [115]).
  */
 export function takeHints(reply: JsonRpcMessage, woken = true): JsonRpcMessage {
   if (!reply.result || typeof reply.result !== "object") return reply; // an error: the debt waits
@@ -86,23 +109,24 @@ export function takeHints(reply: JsonRpcMessage, woken = true): JsonRpcMessage {
   const m = meta && typeof meta === "object" && !Array.isArray(meta) ? (meta as Obj) : {};
   const fields = HINTS_KEY in m || DONE_KEY in m;
   const done = new Set(doneOf(m[DONE_KEY]));
-  for (const [id, h] of S.open) if (h.need.some((k) => done.has(k))) S.open.delete(id);
-  const given = hintsOf(m[HINTS_KEY]);
-  // No reader now — it detached, the seat is gone (revoke, stop, end): the open debt and the
-  // reply's own hints go into this reply's text, never nowhere (case №6254 [115]).
-  const inText = woken ? [] : [...S.open.values(), ...given];
-  if (!woken) S.open.clear();
-  for (const h of woken ? given : []) {
-    S.open.delete(h.id); // a hint given again is the newest
-    S.open.set(h.id, h);
+  for (const [id, o] of S.open) if (o.hint.need.some((k) => done.has(k))) S.open.delete(id);
+  const due = [...S.open.values()].filter(
+    (o) => !woken || o.sent > 0 || Date.now() - o.at >= WAIT_MS,
+  );
+  for (const o of due) S.open.delete(o.hint.id);
+  const given = hintsOf(m[HINTS_KEY]).map((h) => opened(h));
+  for (const o of woken ? given : []) {
+    S.open.delete(o.hint.id); // a hint given again is the newest
+    S.open.set(o.hint.id, o);
   }
   for (const id of [...S.open.keys()].slice(0, Math.max(0, S.open.size - HINTS_KEEP)))
     S.open.delete(id);
+  const inText = [...due, ...(woken ? [] : given)];
   if (!fields && !inText.length) return reply;
   keep();
   const { [HINTS_KEY]: _h, [DONE_KEY]: _d, ...rest } = m;
   const { _meta: _m, ...result } = reply.result as Obj;
-  const text = [...new Map(inText.map((h) => [h.id, h.text])).values()].join("\n");
+  const text = [...new Map(inText.map((o) => [o.hint.id, inReply(o)])).values()].join("\n");
   if (text)
     result.content = [
       ...(Array.isArray(result.content) ? result.content : []),
@@ -113,14 +137,45 @@ export function takeHints(reply: JsonRpcMessage, woken = true): JsonRpcMessage {
 
 type Obj = Record<string, unknown>;
 
+/** The open block now, its showings counted; the seal remembered for the reader's ack. */
+function blockNow(): { block: string; ids: string[] } {
+  const open = [...S.open.values()];
+  if (!open.length) return { block: "", ids: [] };
+  const block = hintsText(
+    open.map((o) => o.hint),
+    new Set(open.filter((o) => o.sent > 0).map((o) => o.hint.id)),
+  );
+  const ids = open.map((o) => o.hint.id);
+  for (const o of open) o.sent++;
+  const seal = sealOf(block);
+  if (seal) S.seals.set(seal, ids);
+  for (const k of S.seals.keys()) if (S.seals.size > SEALS_KEEP) S.seals.delete(k);
+  keep();
+  return { block, ids };
+}
+
 /**
- * A plugin's local ask (method `hints`, no server call): the session's open block now — a pile
- * the plugin flushes later than the bridge's send takes it at the flush (opencode/pilecuts.ts).
+ * A reader showed the block of `seal` in a text that opened a turn (a door line or the method
+ * `shown`, local only): its hints are closed — later wakes and replies do not carry them.
  */
+export function ackHints(seal: string): void {
+  const ids = S.seals.get(seal);
+  if (!ids) return;
+  for (const id of ids) S.open.delete(id);
+  keep();
+}
+
+/** The plugins' local methods: `hints` — the open block now (a pile's flush), `shown` — an ack. */
 export function localHints(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null {
+  const answer = (result: unknown): Promise<JsonRpcMessage> =>
+    Promise.resolve({ jsonrpc: "2.0", id: msg.id, result });
+  if (msg?.method === method("shown")) {
+    const seal: unknown = (msg.params as { seal?: unknown } | undefined)?.seal;
+    if (typeof seal === "string") ackHints(seal);
+    return answer({ ok: true });
+  }
   if (msg?.method !== method("hints")) return null;
-  const result = { hints: hintsText([...S.open.values()]) };
-  return Promise.resolve({ jsonrpc: "2.0", id: msg.id, result });
+  return answer({ hints: blockNow().block });
 }
 
 /** A wake: a message frame or a batch — what the client opens or enters a turn with. */
@@ -129,40 +184,19 @@ const isWake = (ev: ChannelEvent): boolean =>
   ev.kind === "backlog" ||
   ev.kind === "stale";
 
-/** The notified harness itself (pi, OpenCode) as a reader: its events go by notification. */
-export const NOTIFY = "notify";
-type Reader = object | typeof NOTIFY;
-
-// Whether the notified harness reads the hints now — told by hintsink.ts, which knows the seat
-// and the harness: handed down at load, not imported up (no cycle through hold.ts).
-let notifyReads: () => boolean = () => false;
-export const notifyReadsBy = (judge: () => boolean): void => {
-  notifyReads = judge;
-};
-
-/** A door client that said it shows the block (door.ts), in the order they said it. */
-export const addReader = (r: object): void => {
-  if (!S.readers.includes(r)) S.readers.push(r);
-};
-export const dropReader = (r: object): void => {
-  S.readers = S.readers.filter((x) => x !== r);
-};
+// One wake, one block: the same event goes to every door client and the notified harness (a seat
+// beside — as a copy with its key), and is stamped once — by its frame or its batch.
+const stamped = new WeakMap<object, string>();
 
 /**
- * The session's one hints reader (review of №973, case №6254 [119]): the notified harness that
- * declared the local key, else the first door client that said so and is still attached. Only
- * its events carry the block — one wake text per hint, however many readers there are.
+ * A wake event as it leaves for any reader: with the block of the hints still open now — a block
+ * it carried from an earlier send goes; any other event as is.
  */
-export const chosenReader = (): Reader | null => (notifyReads() ? NOTIFY : (S.readers[0] ?? null));
-
-/**
- * A wake event as it leaves for `reader`: the chosen one's with the block of the session's open
- * hints now, any other's without — a block it carried from an earlier send goes; any other event
- * as is.
- */
-export function stampHints(ev: ChannelEvent, reader: Reader): ChannelEvent {
+export function stampHints(ev: ChannelEvent): ChannelEvent {
   if (!isWake(ev)) return ev;
-  const block = reader === chosenReader() ? hintsText([...S.open.values()]) : "";
+  const of: object = ev.frame ?? ev.frames ?? ev;
+  const block = stamped.get(of) ?? blockNow().block;
+  stamped.set(of, block);
   const { hints: _, ...rest } = ev;
   return block ? { ...rest, hints: block } : "hints" in ev ? rest : ev;
 }

@@ -94,11 +94,10 @@ test("an open hint rides the next wake with its node, never the tool reply", asy
   assert.match(printed, new RegExp(TEXT), `the wake carries no hint:\n${printed}`);
   assert.match(printed, /#5/, `the wake names no node:\n${printed}`);
   assert.equal(printed.split(TEXT).length - 1, 1, `the hint twice in one wake:\n${printed}`);
-  const note = bridge.notifications.find((n) => n.params?.data?.frame?.id === "ПОБУДКА-1");
-  // One reader per session: the watchdog took it; the harness's notification carries none.
-  assert.equal(note?.params?.data?.hints, undefined, "the hint went to a second reader");
+  // The watchdog printed it and acked its seal to the door (round 5): shown — closed.
   const again = await wake(fake, wd, "ПОБУДКА-2");
-  assert.match(again, new RegExp(TEXT), `an uncleared hint is not repeated:\n${again}`);
+  assert.doesNotMatch(again, new RegExp(TEXT), `an acked hint woke again:\n${again}`);
+  assert.equal(replyText(await look(bridge, 11)).split(TEXT).length - 1, 0, "and in the reply");
 });
 
 // Текст подсказки сервера сам несёт номера узлов (#7131 v8): строка узлов их не повторяет.
@@ -108,8 +107,8 @@ test("a hint whose text names its node wakes with that number once", async (t) =
   await fake.control({ look_meta: [{ [HINTS]: [named] }] });
   await look(bridge, 10);
   const printed = await wake(fake, wd, "ПОБУДКА-1");
-  assert.match(printed, /Запись #5 не привязана/, printed);
-  assert.equal(printed.split("#5").length - 1, 1, `the node twice in one wake:\n${printed}`);
+  assert.equal(printed.split("Запись #5 не привязана").length - 1, 1, printed);
+  assert.doesNotMatch(printed, /узлы:/, `a nodes line repeats the text's own:\n${printed}`);
 });
 
 test("a later done of one of its need keys clears the hint from the next wake", async (t) => {
@@ -263,7 +262,9 @@ const killed = async (wd) => {
   wd.proc.kill("SIGKILL");
   await wd.done;
 };
-test("two watchdogs that show the block on one seat: the hint wakes once, then through the next", async (t) => {
+// Ревью №973, круг 5: два читателя одной побудки могут оба показать блок до подтверждения —
+// редкий дубль, никогда не потеря; после подтверждения ни побудка, ни ответ его не несут.
+test("two watchdogs on one seat: the wake shows the hint, its ack closes it for every later one", async (t) => {
   const { fake, bridge, dir, key, wd } = await seatWithWatchdog(t);
   const second = runClient("watchdog", dir, key, 60_000);
   t.after(() => killed(second));
@@ -273,15 +274,140 @@ test("two watchdogs that show the block on one seat: the hint wakes once, then t
   await wake(fake, wd, "ПОБУДКА-1");
   await waitFor(() => second.out.includes("ПОБУДКА-1"), "the second watchdog's wake");
   await new Promise((r) => setTimeout(r, 300));
-  assert.equal(count(wd.out) + count(second.out), 1, `${wd.out}\n---\n${second.out}`);
-  assert.equal(count(wd.out), 1, "the first reader is the chosen one");
+  const shown = count(wd.out) + count(second.out);
+  assert.ok(shown >= 1 && shown <= 2, `the hint nowhere, or more than once a reader:\n${shown}`);
   await killed(wd);
   await new Promise((r) => setTimeout(r, 200));
-  const printed = await wake(fake, second, "ПОБУДКА-2");
-  assert.equal(count(printed), 1, `the next reader got no hint:\n${printed}`);
+  assert.equal(count(await wake(fake, second, "ПОБУДКА-2")), 0, "an acked hint woke again");
+  assert.equal(count(replyText(await look(bridge, 11))), 0, "an acked hint came in the reply");
 });
 
-test("a new pi client and a new watchdog on one seat: the hint wakes once, not in the reply", async (t) => {
+// Ревью №973, круг 5, п. 2: побудка на другой двери сессии (место рядом) несёт долг тоже.
+test("a wake on the session's other door (a seat beside) carries the open hint", async (t) => {
+  const { fake, bridge, dir } = await seatWithWatchdog(t);
+  const beside = { realm: "@nks/drugoy", karta: 48, name: "proba-b" };
+  const st = await bridge.call("tools/call", 20, { name: "iskron_stand", arguments: beside });
+  const keyB = /watchdog (\S+--48--\S+)/.exec(replyText(st))?.[1];
+  assert.ok(keyB, replyText(st));
+  const wdB = runClient("watchdog", dir, keyB, 60_000);
+  t.after(() => killed(wdB));
+  await waitFor(() => wdB.out.includes("слушаю стояние"), "the beside seat's watchdog");
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+  assert.equal(count(replyText(await look(bridge, 10))), 0, "no debt: the hint in the reply");
+  const id = [...fake.state.channels.values()]
+    .map((c) => c.places.get("@nks/drugoy"))
+    .find(Boolean)?.standing_id;
+  const f = {
+    type: "message",
+    id: "РЯДОМ",
+    body: "РЯДОМ",
+    to_standing_id: id,
+    realm: "@nks/drugoy",
+  };
+  await fake.control({ ws_send: JSON.stringify(f) });
+  await waitFor(() => wdB.out.includes("РЯДОМ"), "the wake on the beside door");
+  await new Promise((r) => setTimeout(r, 300));
+  const printed = wdB.out.slice(wdB.out.indexOf("РЯДОМ"));
+  const next = replyText(await look(bridge, 11));
+  assert.equal(count(printed) + count(next), 1, `wake:\n${printed}\nreply:\n${next}`);
+  assert.equal(count(printed), 1, "the beside door's wake went without the hint");
+});
+
+// Ревью №973, круг 5: читатель, сказавший «беру подсказки», но не подтвердивший показ, — не
+// доставка: следующий ответ тула несёт подсказку, помеченную повтором, тем же id.
+test("a reader that never acks: the next tool reply carries the hint, said as a repeat", async (t) => {
+  const { fake, bridge, standings, wd } = await seatWithWatchdog(t);
+  await killed(wd);
+  const raw = await rawDoor(t, standings, { takes: true, acks: false });
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+  assert.equal(
+    count(replyText(await look(bridge, 10))),
+    0,
+    "a capable reader: no hint in the reply",
+  );
+  await fake.control({
+    ws_send: JSON.stringify({ type: "message", id: "НЕТ-ACK", body: "НЕТ-ACK" }),
+  });
+  await waitFor(() => raw.events.some((e) => e.frame?.id === "НЕТ-ACK"), "the wake to the reader");
+  assert.equal(count(raw.events.find((e) => e.frame?.id === "НЕТ-ACK").hints ?? ""), 1);
+  const next = replyText(await look(bridge, 11));
+  assert.equal(count(next), 1, `not acked: the reply lost the hint:\n${next}`);
+  assert.match(next, /\[weave:r1#5\] повтор: /, next);
+  assert.equal(count(replyText(await look(bridge, 12))), 0, "closed in the reply, it came again");
+});
+
+// Ревью №973, круг 5, п. 1: сторож переподключился, ворота открылись раньше его ответа — побудка
+// кольца всё равно несёт блок (каждая побудка), и его подтверждение закрывает подсказку.
+test("a reattaching reader that answers only after the ring: the ring wake carries the hint, its ack closes it", async (t) => {
+  const { fake, bridge, standings, wd } = await seatWithWatchdog(t);
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+  assert.equal(count(replyText(await look(bridge, 10))), 0, "no debt: the hint in the reply");
+  await killed(wd);
+  await new Promise((r) => setTimeout(r, 200));
+  await fake.control({
+    ws_send: JSON.stringify({ type: "message", id: "ПОЗДНО", body: "ПОЗДНО" }),
+  });
+  await new Promise((r) => setTimeout(r, 300)); // in the ring: nobody listens
+  const raw = await rawDoor(t, standings, { takes: "after", acks: true });
+  await waitFor(() => raw.events.some((e) => e.frame?.id === "ПОЗДНО"), "the ring's wake");
+  const ring = raw.events.find((e) => e.frame?.id === "ПОЗДНО");
+  assert.equal(
+    count(ring.hints ?? ""),
+    1,
+    `the ring wake went without the hint:\n${JSON.stringify(ring)}`,
+  );
+  await new Promise((r) => setTimeout(r, 200)); // its ack reached the door
+  assert.equal(count(replyText(await look(bridge, 11))), 0, "acked: the reply carried it again");
+});
+
+/**
+ * A raw door client: it says it takes the hints when asked (`takes: true`), only after its first
+ * wake (`"after"`), or never; it acks the seal of a wake's block it got (`acks`).
+ */
+async function rawDoor(t, standings, { takes, acks }) {
+  const file = readdirSync(standings).find((f) => f.endsWith(".sock"));
+  const sock = connect(join(standings, file));
+  t.after(() => sock.destroy());
+  const events = [];
+  let buf = "";
+  sock.setEncoding("utf8");
+  sock.on("data", (c) => {
+    const lines = (buf + c).split("\n");
+    buf = lines.pop() ?? "";
+    for (const l of lines.filter(Boolean)) {
+      const ev = JSON.parse(l);
+      events.push(ev);
+      if (ev.kind === "asks" && takes === true) sock.write('{"takes":["hints"]}\n');
+      if (ev.kind === "frame" && ev.hints) {
+        if (takes === "after") sock.write('{"takes":["hints"]}\n');
+        const seal = /⟨([0-9a-f]{8})⟩/.exec(ev.hints)?.[1];
+        if (acks && seal) sock.write(`${JSON.stringify({ shown: seal })}\n`);
+      }
+    }
+  });
+  await new Promise((r) => sock.once("connect", r));
+  await waitFor(() => events.some((e) => e.kind === "attached"), "the raw client to attach");
+  await new Promise((r) => setTimeout(r, 100));
+  return { events };
+}
+
+// Архитектор, №6254 [129]: подтверждение — только читатель → мост; сервера не трогает, контракт
+// #7131 прежний.
+test("the plugins' ack (method shown) closes the hint at the bridge and never reaches the server", async (t) => {
+  const { fake, bridge } = await seatWithWatchdog(t);
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+  await look(bridge, 10);
+  const asked = await bridge.call("iskron/hints", 30, {});
+  const seal = /⟨([0-9a-f]{8})⟩/.exec(asked.result?.hints ?? "")?.[1];
+  assert.ok(seal, JSON.stringify(asked));
+  const before = fake.state.counts.mcp;
+  const acked = await bridge.call("iskron/shown", 31, { seal });
+  assert.ok(acked.result, `the bridge did not answer the ack: ${JSON.stringify(acked)}`);
+  assert.equal(fake.state.counts.mcp, before, "the ack went to the server");
+  assert.equal(count(replyText(await look(bridge, 11))), 0, "an acked hint came in the reply");
+});
+
+test("a new pi client and a new watchdog on one seat: the hint wakes, not in the reply", async (t) => {
   const { fake, bridge, dir } = await piSeat(t);
   const wd = runClient("watchdog", dir, undefined, 60_000);
   t.after(() => killed(wd));
@@ -302,7 +428,10 @@ test("a new pi client and a new watchdog on one seat: the hint wakes once, not i
     .filter(of)
     .map((n) => n.params.data.hints ?? "")
     .join("\n");
-  assert.equal(count(harness) + count(wd.out), 1, `harness:\n${harness}\nwatchdog:\n${wd.out}`);
+  // Every reader's wake carries it; the first ack closes it — a rare duplicate, never a loss.
+  const shown = count(harness) + count(wd.out);
+  assert.ok(shown >= 1 && shown <= 2, `harness:\n${harness}\nwatchdog:\n${wd.out}`);
+  assert.equal(count(replyText(await look(bridge, 11))), 0, "an acked hint came in the reply");
 });
 
 // Архитектор, №6254 [115] (а): долг открыт, читатель отошёл или места больше нет — долг уходит в

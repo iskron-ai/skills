@@ -6,15 +6,19 @@ export interface HintWords {
   head: () => string;
   /** Строка узлов подсказки — куда идти. */
   nodes: (list: string) => string;
+  /** Метка подсказки, показанной снова до подтверждения: та же подсказка, не новый долг. */
+  again: () => string;
 }
 
 export const HINTS: Readonly<Record<Lang, HintWords>> = {
   ru: {
     head: () => "Пропущенные подсказки — ход по ним ещё не сделан:",
     nodes: (list) => `  узлы: ${list}`,
+    again: () => "повтор",
   },
   en: {
     head: () => "Missed hints — their move is not made yet:",
     nodes: (list) => `  nodes: ${list}`,
+    again: () => "again",
   },
 };
