@@ -35,6 +35,7 @@ import {
   toRiders,
 } from "./piles.ts";
 import type { Context } from "./plugin.ts";
+import { CHANNEL_PROMPT, forgetTurns, persistTurns } from "./stopturn.ts";
 import { setupTacts } from "./tacts.ts";
 import { type Say } from "./tools.ts";
 import type { Laid } from "./turnend.ts";
@@ -130,7 +131,14 @@ export function setupChannel(
     }
     text = rideEnds(id, text); // a child_ended not yet in a prompt rides this one (childendride.ts)
     try {
-      const r: any = await ctx.session.prompt({ sessionID: id, text: markFrame(text), delivery });
+      // The metadata marks the prompt as the channel's: a stop refuses its turn (stopturn.ts).
+      const metadata = { [CHANNEL_PROMPT]: true };
+      const r: any = await ctx.session.prompt({
+        sessionID: id,
+        text: markFrame(text),
+        delivery,
+        metadata,
+      });
       say(W.delivered(frame, id), "info");
       const inbox = r?.id ?? r?.data?.id;
       const got = { session: id, inbox: typeof inbox === "string" ? inbox : null };
@@ -300,6 +308,11 @@ export function setupChannel(
     const alone = ev.reason === "revoked:silent";
     const full = typeof ev.order === "string";
     halts.stop(session, child ? null : text, alone, full);
+    // Its channel messages beside the stop: a restarted plugin still refuses their turns (stopturn.ts).
+    for (const s of [session, ...covered(descendantsOf(session, parents))]) {
+      const unkept = persistTurns(s);
+      if (unkept) say(W.haltUnwritten(s, unkept), "warning");
+    }
     cut(session);
     cutBelow(session);
     onStop(session);
@@ -458,6 +471,7 @@ export function setupChannel(
         case "held":
           if (params?.data?.automatic === false) {
             // only an attributed explicit transition lifts the stop
+            if (session && halts.halted(session)) forgetTurns(session); // a lifted stop's record goes; a live stand keeps them (stopturn.ts)
             halts.held(session);
             for (const s of session ? [session, ...descendantsOf(session, parents)] : [])
               if (!halts.halted(s)) cuts.forget(s, true);

@@ -20,10 +20,10 @@ export const journal = (dir) => readFileSync(join(dir, "standings.log"), "utf8")
 export const orderOnDisk = (dir, id) =>
   JSON.parse(readFileSync(join(dir, "orders", `${id}.json`), "utf8"));
 
-/** Мост на месте `name`; capabilities — что клиент объявил в initialize. */
-export async function standing(t, name = "proba", capabilities) {
+/** Мост на месте `name`; capabilities — что клиент объявил в initialize, clientInfo — чей он. */
+export async function standing(t, name = "proba", capabilities, clientInfo) {
   const env = await setup(t);
-  const b = await env.up(undefined, capabilities);
+  const b = await env.up(undefined, capabilities, undefined, clientInfo);
   const r = await stand(b, { realm: "nks-dev", karta: 931, name });
   assert.ok(!r.result?.isError, textOf(r));
   await until(() => env.fake.state.ws.size === 1, "the socket");
