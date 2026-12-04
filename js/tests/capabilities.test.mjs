@@ -11,6 +11,7 @@ import { test } from "node:test";
 
 import { method } from "../delivery/index.ts";
 import { holdFilePathOf } from "../shared/standings.ts";
+import { capsOpen, capsState } from "./fake-caps.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { FILE, NODE, otherDir, PAT, setup, stand, textOf } from "./ownseat-kit.mjs";
 
@@ -120,6 +121,16 @@ test("a satellite's tool list does not overwrite the root's cached catalog", asy
   const again = await up();
   const names = (await again.call("tools/list", {})).result?.tools.map((x) => x.name) ?? [];
   for (const s of ["iskron_realm", "iskron_me"]) assert.ok(names.includes(s), names.join(","));
+});
+
+// The fake keeps the server's rule of #12111: a set needs graph and case, every name known.
+test("the fake refuses a capability set without graph and case or with an unknown group", () => {
+  const open = (header) =>
+    capsOpen(capsState(), { headers: { "x-capabilities": header } }, { id: 1 });
+  for (const bad of ["graph", "case", "graph,settings", "graph,case,nope"])
+    assert.equal(open(bad).refuse?.status, 400, bad);
+  assert.deepEqual([...open("graph,case").groups], ["graph", "case"]);
+  assert.deepEqual([...open("graph,case,settings").groups], ["graph", "case", "settings"]);
 });
 
 // A cold satellite — its own grant dir, no channel address, no hold record or saved api — cannot
