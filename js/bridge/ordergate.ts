@@ -1,12 +1,16 @@
-// The open stop orders read after a hello (graph @nks/nks-dev, nodes #7519, #7579): an order the
-// socket missed while it was down is executed by this read, so until its pages are through —
-// each page bounded by the answer's timeout — every frame of the socket but the bridge's own control frames
-// waits (hold.ts deliverTo), direct words too: an order of its seat cuts its door first
-// (stophold.ts heardStop). A held frame keeps the seat it was routed to: given to that door after
-// the read, or to no one if the seat went or its stop is heard meanwhile — never re-addressed. A
-// pass that hit its page cap goes on from the cursor it reached, the frames still held. A
-// read the api did not answer is tried again on a growing pause, a bounded number of times, until
-// the next hello starts a read of its own.
+// The one gate between a door and its clients (graph @nks/nks-dev, nodes #7519, #7579, #8223).
+// Every delivery out of a door — a live frame (hold.ts deliverTo), a stale, wake or room batch its
+// timer fires (doorout.ts batchOut), the ring an attaching watchdog gets (door.ts) — passes
+// giveOut: to no one if its seat is gone or its stop is heard, held while the gate is closed.
+// The gate closes when the socket drops (hold.ts expectHello) and at every hello, and opens when
+// the open stop orders read after the latest hello is through: an order the socket missed is
+// executed by that read and cuts its seat (stophold.ts heardStop) before anything held goes out.
+// Held deliveries go out in their original order, each asking the cut again — never
+// re-addressed. Each page of the read is bounded by the answer's timeout: a page that does not
+// answer opens the gate; a pass that hit its page cap goes on from the cursor it reached, the
+// gate still closed. A read the api did not answer is tried again on a growing pause, a bounded
+// number of times, until the next hello or drop. The bridge's own words (stop, release, hello,
+// notes) never pass the gate.
 import { scoped } from "../shared/scope.ts";
 import { isCut } from "./endedseats.ts";
 import { standingLog } from "./store.ts";
@@ -27,43 +31,56 @@ export type Read = (
 /** Passes of one read that hit their page cap and go on, at most; past them — not through. */
 const MAX_PASSES = 20;
 
+type Seat = { key: string; closed: boolean };
+type Framed = { type?: unknown; id?: unknown } | null;
+interface Held {
+  door: Seat | null;
+  frame: Framed;
+  give: () => void;
+}
+
 const G = scoped(() => ({
-  gate: null as Promise<void> | null,
-  hello: 0,
+  open: true,
+  /** each drop and hello begins an epoch: only the read of the latest one opens the gate */
+  epoch: 0,
+  held: [] as Held[],
+  draining: false,
   retry: null as ReturnType<typeof setTimeout> | null,
 }));
 
+/** The socket dropped: nothing is given until the orders read after the next hello is through. */
+export function closeOnDrop(): void {
+  G.epoch++;
+  G.open = false;
+}
+
 /**
- * A hello: the read now; the socket's frames wait until its pages are through. The bound is per
- * page — `bound` ms from each page asked: pages that keep answering keep the frames waiting, a
- * page that does not answer within it lets them go.
+ * A hello: the gate closes, the read now; it opens once the read's pages are through. The bound
+ * is per page — `bound` ms from each page asked: pages that keep answering keep it closed, a
+ * page that does not answer within it opens it.
  */
 export function readOnHello(read: Read, bound: number): void {
-  const hello = ++G.hello;
+  const epoch = ++G.epoch;
+  G.open = false;
   if (G.retry) clearTimeout(G.retry);
   G.retry = null;
-  let lift = (): void => {};
-  const gate: Promise<void> = new Promise<void>((r) => (lift = r)).then(() => {
-    if (G.gate === gate) G.gate = null;
-  });
-  G.gate = gate;
   let t: ReturnType<typeof setTimeout> | null = null;
+  const lift = (): void => {
+    if (t) clearTimeout(t);
+    if (G.epoch === epoch) openGate();
+  };
   const arm = (): void => {
     if (t) clearTimeout(t);
     t = setTimeout(lift, bound);
     t.unref?.();
   };
   arm();
-  const done = (): void => {
-    if (t) clearTimeout(t);
-    lift();
-  };
-  attempt(read, hello, 0, done, arm);
+  attempt(read, epoch, 0, lift, arm);
 }
 
 function attempt(
   read: Read,
-  hello: number,
+  epoch: number,
   tries: number,
   paged: () => void,
   asking: () => void = () => {},
@@ -72,14 +89,14 @@ function attempt(
 ): void {
   read(
     (ok, next) => {
-      // A pass that hit its page cap goes on from where it stopped, the frames still held.
-      if (ok && next !== undefined && G.hello === hello && passes + 1 < MAX_PASSES)
-        return attempt(read, hello, tries, paged, asking, next, passes + 1);
+      // A pass that hit its page cap goes on from where it stopped, the gate still closed.
+      if (ok && next !== undefined && G.epoch === epoch && passes + 1 < MAX_PASSES)
+        return attempt(read, epoch, tries, paged, asking, next, passes + 1);
       paged();
-      if ((ok && next === undefined) || tries >= RETRY_MS.length || G.hello !== hello) return;
+      if ((ok && next === undefined) || tries >= RETRY_MS.length || G.epoch !== epoch) return;
       const t = setTimeout(() => {
         G.retry = null;
-        if (G.hello === hello) attempt(read, hello, tries + 1, () => {});
+        if (G.epoch === epoch) attempt(read, epoch, tries + 1, () => {});
       }, RETRY_MS[tries]);
       t.unref?.();
       G.retry = t;
@@ -89,12 +106,24 @@ function attempt(
   );
 }
 
-type Seat = { key: string; closed: boolean };
-type Framed = { type?: unknown; id?: unknown } | null;
+/** The gate opens: what it held goes out in its order, each asking the cut again. */
+function openGate(): void {
+  G.open = true;
+  if (G.draining) return;
+  G.draining = true;
+  try {
+    while (G.open && G.held.length) {
+      const h = G.held.shift() as Held;
+      if (!h.door || !cutFor(h.door, h.frame)) h.give();
+    }
+  } finally {
+    G.draining = false;
+  }
+}
 
 /**
- * A frame for `door` goes to no one (true): its seat is gone or its stop heard — a line in standings.log.
- * hello goes on. Live delivery (withheld) and the ring a watchdog gets on attaching (door.ts) ask it.
+ * A frame for `door` goes to no one (true): its seat is gone or its stop heard — a line in
+ * standings.log. hello goes on.
  */
 export function cutFor(door: Seat, frame: Framed): boolean {
   if (frame?.type === "hello" || !(door.closed || isCut(door.key))) return false;
@@ -105,25 +134,18 @@ export function cutFor(door: Seat, frame: Framed): boolean {
 }
 
 /**
- * A frame for `door` is not given now (true): its seat is gone or its stop heard — to no one,
- * a line in standings.log; or the orders read after a hello is not through — `give` gives it to the same
- * door after it. hello goes on.
+ * The one way out of a door (`door`; null — the cut is the caller's) toward its clients: true —
+ * taken, to no one (cut) or held, `give` runs once the gate opens, in order; false — give now.
  */
-export function withheld(door: Seat, frame: Framed, give: () => void): boolean {
+export function giveOut(door: Seat | null, frame: Framed, give: () => void): boolean {
   if (frame?.type === "hello") return false;
-  if (cutFor(door, frame)) return true;
-  const gate = G.gate;
-  if (!gate) return false;
-  void gate.then(give);
+  if (door && cutFor(door, frame)) return true;
+  if (G.draining || (G.open && !G.held.length)) return false;
+  G.held.push({ door, frame, give });
   return true;
 }
 
-/**
- * `then` now, or once no orders read after a hello is open (a watchdog's ring, door.ts): the
- * gate is read again after each one ends — a later hello's read may still hold.
- */
+/** `then` now, or once the gate opens (a watchdog's ring, door.ts: it asks the cut per frame). */
 export function whenOrdersRead(then: () => void): void {
-  const gate = G.gate;
-  if (gate) void gate.then(() => whenOrdersRead(then));
-  else then();
+  if (!giveOut(null, null, then)) then();
 }

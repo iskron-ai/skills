@@ -412,9 +412,9 @@ export class Door {
    * removes old files by age.
    */
   close(): void {
-    this.closed = true;
-    // An undelivered batch goes out now rather than being lost silently.
+    // An undelivered batch goes out now rather than being lost silently; then the door is closed.
     this.flushBatches();
+    this.closed = true;
     this.stale.drop();
     for (const c of this.clients) {
       try {

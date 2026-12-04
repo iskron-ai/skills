@@ -5,7 +5,6 @@
 // the watchdog, and MCP notifications/message under LOGGERS.channel for pi.
 // One socket per channel, places of several graphs on it (#5838, places.ts).
 // The busy text is written by the doer beside the socket (#4231) and published by the bridge.
-import { LOGGERS } from "../delivery/index.ts";
 import { type HoldOptions, isDirectWord, statusUrl as deriveStatusUrl } from "../shared/channel.ts";
 import { isGraphInbox } from "../shared/graph-inbox.ts";
 import { bindAll } from "../shared/scope.ts";
@@ -16,10 +15,19 @@ import { harnessName, notifiedClient } from "./client.ts";
 import { stampOrigin } from "./complete.ts";
 import { CFG } from "./config.ts";
 import { type ChannelEvent, Door, type DoorHooks, ENV_KEY, frameEvent } from "./door.ts";
+import { batchOut, keyed, notify } from "./doorout.ts";
 import { isDelivered, redundantCopy } from "./fanout.ts";
 import { holdStray, letGo, takeSpool } from "./handoff.ts";
 import { dropOwnHoldRecord, keyOf, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
-import { drainWhenFree, E, type Frame, H, handoverReason, withheld } from "./holdstate.ts";
+import {
+  closeOnDrop,
+  drainWhenFree,
+  E,
+  type Frame,
+  giveOut,
+  H,
+  handoverReason,
+} from "./holdstate.ts";
 import { deadWord, holdWords } from "./holdwords.ts";
 import { routeNamed } from "./lifeseat.ts";
 import { holdChannel } from "./muxhold.ts";
@@ -39,7 +47,7 @@ import { otherRealm, sameRealm } from "./realms.ts";
 import { batchForWatchdogs, noteRoomKind } from "./roomstack.ts";
 import { heldProof } from "./seatproof.ts";
 import { standingLog } from "./store.ts";
-import { emit, log } from "./streams.ts";
+import { log } from "./streams.ts";
 import { type Standing, state } from "./transport.ts";
 
 export type { ChannelEvent } from "./door.ts";
@@ -185,13 +193,7 @@ export function broadcast(ev: ChannelEvent): void {
   for (const d of doors()) d.broadcast(ev);
 }
 
-export function notify(level: "info" | "warning" | "error", data: ChannelEvent): void {
-  emit({
-    jsonrpc: "2.0",
-    method: "notifications/message",
-    params: { level, logger: LOGGERS.channel, data },
-  });
-}
+export { notify }; // doorout.ts: the way out of a door
 
 /** Stand a place of another graph beside, on the channel the bridge holds (#5838). Null if no channel. */
 export function addPlace(s: Standing): string | null {
@@ -322,6 +324,7 @@ export function parkStanding(reason: string): string | null {
 
 /** The socket reopens on the same address: hearing comes from this opening's hello, not an old one in the ring (#5036 §4, deaf.ts). */
 function expectHello(): void {
+  closeOnDrop(); // nothing goes out until the next hello's orders read (ordergate.ts)
   Object.assign(H, { unheard: true, proven: false });
   for (const d of doors())
     d.ring.splice(0, d.ring.length, ...d.ring.filter((r) => r.frame?.type !== "hello"));
@@ -341,7 +344,7 @@ export function resumeStanding(): boolean {
 function deliverTo(d: Door, raw: string, frame: Frame | null, full: Frame | null): void {
   const seenPath = d.seenPath;
   const id = full?.type === "message" && typeof full.id === "string" ? full.id : "";
-  if (withheld(d, full, () => deliverTo(d, raw, frame, full))) return; // stop heard, seat gone, orders read (ordergate.ts)
+  if (giveOut(d, full, () => deliverTo(d, raw, frame, full))) return; // stop heard, seat gone, gate closed (ordergate.ts)
   if (!d.approveGraph(raw, full) || redundantCopy(full, d)) return; // a graph event offered or given (fanout.ts)
   if (countedBefore(full, d)) return; // addressing marked; a record counted before goes to no one
   // A repeat of a delivered frame (same id, re-sent after the place returned) is broadcast to no one; clients mark delivered frames themselves, in the file.
@@ -355,11 +358,7 @@ function deliverTo(d: Door, raw: string, frame: Frame | null, full: Frame | null
   if (full?.type === "message" && full.stale === true && !live)
     return again
       ? log(`stale frame ${id} already delivered — dropped`)
-      : d.stale.note(full, (ev) => {
-          if (notifiedClient()) for (const k of ev.marks ?? []) noteSeen(seenPath, k, d.seen);
-          d.broadcast(ev);
-          notify("info", keyed(d, ev));
-        });
+      : d.stale.note(full, batchOut(d, notifiedClient(), true)); // its timer passes the gate (doorout.ts)
   const text = full === frame && full?.addressed === undefined ? raw : JSON.stringify(full);
   // hello goes into every door's ring: a watchdog attaching later must see the proof of holding.
   const hello = full?.type === "hello";
@@ -370,7 +369,7 @@ function deliverTo(d: Door, raw: string, frame: Frame | null, full: Frame | null
   const msg = full?.type === "message" && !again ? full : null;
   if (msg) noteRoomKind(msg);
   // Watchdogs get batched room frames per window, an interrupting one after the batch (roomstack.ts).
-  const toBatch = (b: ChannelEvent): void => (d.broadcast(b), notify("info", keyed(d, b)));
+  const toBatch = batchOut(d, false, true);
   if (msg && !notifiedClient() && batchForWatchdogs(d, text, msg, toBatch)) return;
   if (!again) for (const x of hello ? doors() : [d]) x.broadcast(ev);
   if (full?.type === "status") return;
@@ -380,10 +379,7 @@ function deliverTo(d: Door, raw: string, frame: Frame | null, full: Frame | null
     // a frame in the batch window (backlog.ts, #5140) is not yet delivered and the platform
     // re-sends it if the bridge dies. All window frames are marked, even those the batch
     // names only by count and history address.
-    const flushBacklog = (b: ChannelEvent): void => {
-      for (const k of b.marks ?? []) noteSeen(seenPath, k, d.seen);
-      notify("info", keyed(d, b));
-    };
+    const flushBacklog = batchOut(d, true, false);
     if (hello && Number(full.pending) > 0) d.backlog.open(Number(full.pending), flushBacklog);
     if (full?.type === "message" && !isGraphInbox(full)) {
       if (full.origin === "platform" && !isLifeCheck(full)) d.backlog.open(0, flushBacklog);
@@ -393,10 +389,6 @@ function deliverTo(d: Door, raw: string, frame: Frame | null, full: Frame | null
   }
   notify("info", keyed(d, ev));
 }
-
-/** An event of another graph's place carries its key so the notification client knows whose it is (#5838). */
-const keyed = (d: Door, ev: ChannelEvent): ChannelEvent =>
-  d === H.door ? ev : { ...ev, key: d.key };
 
 /** Released as the session's own act, records and binding forgotten: nothing returns it. */
 export function forgetSeat(reason: string): void {

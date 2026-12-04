@@ -107,7 +107,7 @@ export const stoppedDuring = (before: number): string | null =>
  * and the seats beside them are one move, and a stop ends all of it (ratelimit.ts).
  */
 export { noteEndedSeat } from "./endedseats.ts"; // the frame's and the order's seat ends (stophold.ts)
-export { withheld } from "./ordergate.ts"; // a heard stop, a gone seat, the orders read after a hello (hold.ts deliverTo)
+export { closeOnDrop, giveOut } from "./ordergate.ts"; // the one gate of a door's deliveries (hold.ts deliverTo)
 export type StopWatch = () => string | null;
 export const stopWatch = (): StopWatch => {
   const before = stopsNow();

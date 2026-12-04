@@ -177,6 +177,69 @@ test("a watchdog attaching between two overlapping reads gets its ring only afte
   assert.doesNotMatch(out.text, /ring-word/, `the ring's word was replayed:\n${out.text}`);
 });
 
+/** A watchdog of the seat `proba`, its stdout and stderr in `out.text`. */
+function watchdog(t, dir) {
+  const out = { text: "" };
+  const proc = spawn(NODE, [FILE, "watchdog", "proba--931--_nks_nks-dev", "--auth-dir", dir], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(() => proc.kill("SIGKILL"));
+  proc.stdout.on("data", (c) => (out.text += c));
+  proc.stderr.on("data", (c) => (out.text += c));
+  return { proc, out };
+}
+
+// One gate for every way out of a door: a batch whose timer fires while the gate is closed —
+// the socket dropped, the orders read after the hello open — waits, and goes to no one if the
+// read stops the seat.
+test("a stale batch whose timer fires during the orders read after a reconnect goes to no one when the read stops the seat", async (t) => {
+  const { fake, b, id } = await standing(t);
+  const stale = { stale: true, room: "r1", provenance: { via: "room", from_karta_seq: 5 } };
+  await fake.control({ ws_send: JSON.stringify({ ...JSON.parse(word("stale-one")), ...stale }) });
+  await pause(150); // in the stale batch; its timer fires in 1.5 s
+  await fake.control({ stop_order: { id: "ord-stale", standing_id: id, frame: false } });
+  slowReads(fake, 3000);
+  await fake.control({ ws_close: 1012 });
+  await until(() => kindAt(b, "stopped") >= 0, "the stop executed by the read", 15_000);
+  await pause(300);
+  assert.deepEqual(given(b, "stale-one"), [], "the stale batch went out during the read");
+});
+
+// The gate is closed from the drop, not from the next hello: a watchdog attaching in between
+// gets no ring.
+test("a watchdog attaching between a drop and the next hello gets no ring", async (t) => {
+  const { fake, dir, b } = await standing(t);
+  await fake.control({ ws_send: word("ring-word") }); // no watchdog: it waits unread in the ring
+  await until(() => given(b, "ring-word").length > 0, "the word into the ring");
+  const upgrades = fake.state.counts.ws_upgrades;
+  await fake.control({ ws_mute: true }); // the next socket opens, its hello does not come
+  await fake.control({ ws_close: 1012 });
+  await until(() => fake.state.counts.ws_upgrades > upgrades, "the socket reopened", 10_000);
+  const { out } = watchdog(t, dir);
+  await pause(1500);
+  assert.doesNotMatch(out.text, /ring-word/, `the ring went out before the hello:\n${out.text}`);
+});
+
+// Held frames go out in their original order, whichever of two overlapping reads ends first.
+test("frames held across two overlapping reads go out in their original order when the newer read ends first", async (t) => {
+  const { fake, b } = await standing(t);
+  slowReads(fake, (n) => (n === 0 ? 4500 : 500)); // each within the per-page bound (5 s)
+  const reads = fake.state.orders.reads;
+  await fake.control({ ws_close: 1012 });
+  await until(() => fake.state.orders.reads > reads, "the first reconnect's read", 10_000);
+  const asked = Date.now();
+  await fake.control({ ws_send: word("held-one") });
+  await pause(100);
+  await fake.control({ ws_close: 1012 });
+  await until(() => fake.state.orders.reads > reads + 1, "the second reconnect's read", 10_000);
+  await fake.control({ ws_send: word("held-two") });
+  assert.ok(Date.now() < asked + 4000, "the second read is asked while the first holds");
+  await until(() => given(b, "held-one").length && given(b, "held-two").length, "both", 10_000);
+  const at = (id) =>
+    b.notifications.findIndex((n) => JSON.stringify(n.params?.data ?? {}).includes(id));
+  assert.ok(at("held-one") < at("held-two"), "the frames went out of their order");
+});
+
 // The read's page cap (50) reached while the cursor still moves ends one pass, not the wait: the
 // next pass goes on from the cursor reached, the frames still held.
 test("an own order on page 51 behind 50 other bridges' orders: no word before the stop", async (t) => {

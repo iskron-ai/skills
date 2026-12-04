@@ -1,0 +1,37 @@
+// The way out of a door toward its clients (graph @nks/nks-dev, nodes #7519, #8223): the door's
+// local clients (watchdogs) and the notification client (pi, OpenCode). A batch a door's timer
+// fires — stale, wake (backlog), a watchdog's room batch — passes the same gate as a live frame
+// (ordergate.ts giveOut); the bridge's own words go straight by notify.
+import { LOGGERS } from "../delivery/index.ts";
+import { noteSeen } from "../shared/seen.ts";
+import { type ChannelEvent, type Door } from "./door.ts";
+import { H } from "./holdstate.ts";
+import { giveOut } from "./ordergate.ts";
+import { emit } from "./streams.ts";
+
+export function notify(level: "info" | "warning" | "error", data: ChannelEvent): void {
+  emit({
+    jsonrpc: "2.0",
+    method: "notifications/message",
+    params: { level, logger: LOGGERS.channel, data },
+  });
+}
+
+/** An event of another graph's place carries its key so the notification client knows whose it is (#5838). */
+export const keyed = (d: Door, ev: ChannelEvent): ChannelEvent =>
+  d === H.door ? ev : { ...ev, key: d.key };
+
+/**
+ * A batch the door's timer fires, through the gate: `marks` — its frames marked seen as it goes
+ * (the notification is the delivery), `doors` — to the door's local clients too.
+ */
+export const batchOut =
+  (d: Door, marks: boolean, doors: boolean) =>
+  (ev: ChannelEvent): void => {
+    const give = (): void => {
+      if (marks) for (const k of ev.marks ?? []) noteSeen(d.seenPath, k, d.seen);
+      if (doors) d.broadcast(ev);
+      notify("info", keyed(d, ev));
+    };
+    if (!giveOut(d, null, give)) give();
+  };
