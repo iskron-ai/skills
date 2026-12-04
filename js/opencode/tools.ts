@@ -40,7 +40,7 @@ import { createSeatLife, explicitHeld } from "./rootseat-tools.ts";
 import { childWriteRefusal, createRunEnds, declaresAction, readsOnly } from "./runends.ts";
 import { asSatellite, STAND_TOOL, standsBy } from "./satellite.ts";
 import { inSlot } from "./service.ts";
-import { catalogBridge, type Slot } from "./slot.ts";
+import { createRelist, type Slot } from "./slot.ts";
 import { statusLines, statusTool } from "./status.ts";
 
 export type Say = (text: string, level: "info" | "warning" | "error") => void;
@@ -99,7 +99,7 @@ export async function setupTools(
       path,
       (line) => say(P.bridgeLine(line), "info"),
       (method, params) => {
-        if (method === "notifications/tools/list_changed") return void relist(slot); // #5406, #12111
+        if (method === "notifications/tools/list_changed") return relists.relist(slot); // #5406, #12111
         if (method !== "notifications/message" || params?.logger !== LOGGERS.channel) return;
         if (slot.ownStop) return; // cleanup's revoke is not a new owner stop or a word to a deleted session
         const kind = models.seen(slot, params?.data); // the graphs of its seats too (#7591)
@@ -281,10 +281,8 @@ export async function setupTools(
 
   const [reload, live] = [() => ctx.tool.reload(), () => !stopped];
   // A child's list_changed: by its root's bridge in any instance — never narrowed, never lost (#12111).
-  const relist = (s: Slot) =>
-    void catalogBridge(s, slots, spare, rootOf).then(
-      (b) => b && refreshToolList(b, state, reload, say, live),
-    );
+  const reread = (b: Bridge) => refreshToolList(b, state, reload, say, live);
+  const relists = createRelist(slots, () => spare, rootOf, reread);
   const statusText = (): string =>
     statusLines(path, builds, login, state, slots.size, spare ? 1 : 0);
 
@@ -391,6 +389,7 @@ export async function setupTools(
     if (!service && slot.child && slot.satelliteOf && slot.session === sessionID)
       leads.dispatched(sessionID, name, args);
     const result = await slot.bridge.request("tools/call", { name, arguments: args }, { service });
+    relists.afterCall(slot); // a change kept pending while no root bridge stood
     verifyClaim(sessionID, args, result);
     if (slot.session === sessionID && holder.foreign(slot, slots))
       return holder.foreignAnswer(result, name);

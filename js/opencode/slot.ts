@@ -53,3 +53,30 @@ export async function catalogBridge(
   for (const s of slots.values()) if (!s.child && !s.bridge.failure) return s.bridge;
   return spare && !spare.bridge.failure ? spare.bridge : null;
 }
+
+/**
+ * An instance's relisting (#12111): `relist` on a bridge's list_changed; no full bridge at hand —
+ * the change is kept pending, and `afterCall` relists by the next full (non-child) bridge a call
+ * went through: a change heard while no root bridge stood is never lost.
+ */
+export function createRelist(
+  slots: ReadonlyMap<string, Slot>,
+  spare: () => Slot | null,
+  rootOf: (session: string) => Promise<string>,
+  reread: (bridge: Slot["bridge"]) => unknown,
+) {
+  let pending = false;
+  const relist = (s: Slot): void =>
+    void catalogBridge(s, slots, spare(), rootOf).then((b) => {
+      if (b) reread(b);
+      else pending = true;
+    });
+  return {
+    relist,
+    afterCall(s: Slot): void {
+      if (!pending || s.child || s.bridge.failure) return;
+      pending = false;
+      reread(s.bridge);
+    },
+  };
+}

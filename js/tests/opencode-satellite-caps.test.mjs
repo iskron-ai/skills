@@ -4,6 +4,7 @@
 // keeps the rest. Built plugin + built bridge over the fake server; ISKRON_OPENCODE_PLUGIN aims it
 // at any copy.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -206,6 +207,60 @@ test("a moved satellite's list_changed relists by its root's bridge in the other
   await fake.control({ list_changed: true });
   await B.call("iskron_orient", { realm: "@nks/nks-dev" }, "child"); // only the child hears it
   await until(() => B.tools().has("iskron_moved"), "the new tool in B's catalog", 8000);
+});
+
+// A change heard by a satellite while no full bridge stands (the root's bridge down, the spare gone)
+// is kept pending and relisted by the next full bridge a call goes through.
+test("a satellite's list_changed while the root's bridge is down reaches the catalog once it is back", async (t) => {
+  const { fake, cwd } = await setup(t);
+  fake.state.tools = TOOLS;
+  const rec = await plugin(
+    {
+      ISKRON_BRIDGE_PATH: REAL_BRIDGE,
+      ISKRON_BRIDGE_URL: fake.mcpUrl,
+      ISKRON_BRIDGE_TOKEN: "nks_pat_stand",
+      ISKRON_BRIDGE_DAEMON: "0",
+      ISKRON_BRIDGE_NO_UPDATE: "1",
+      ISKRON_BRIDGE_IDLE_MS: "800", // the idle spare goes soon
+      ISKRON_BRIDGE_REAP_MS: "100",
+    },
+    {
+      location: { directory: cwd },
+      sessions: [
+        { id: "root", location: { directory: cwd } },
+        { id: "child", parentID: "root", location: { directory: cwd } },
+      ],
+    },
+  );
+  t.after(() => rec.stop());
+  await until(() => rec.tools().has("iskron_stand"), "stand tool");
+  await rec.call(
+    "iskron_stand",
+    { realm: "@nks/nks-dev", karta: "931", name: "down-root" },
+    "root",
+  );
+  await rec.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931" }, "child");
+  await new Promise((r) => setTimeout(r, 1500)); // the spare is reaped
+  // The root's bridge goes down: the one bridge of this process not started as a satellite.
+  const kids = execFileSync("pgrep", ["-P", String(process.pid)], { encoding: "utf8" })
+    .trim()
+    .split("\n")
+    .filter(Boolean);
+  const args = (pid) => execFileSync("ps", ["-o", "args=", "-p", pid], { encoding: "utf8" });
+  const roots = kids.filter(
+    (pid) => /iskron\.mjs/.test(args(pid)) && !/--satellite/.test(args(pid)),
+  );
+  assert.equal(roots.length, 1, `one root bridge: ${kids.map(args).join("\n")}`);
+  process.kill(Number(roots[0]), "SIGKILL");
+  await new Promise((r) => setTimeout(r, 500));
+  const fresh = { name: "iskron_later", description: "later", inputSchema: { type: "object" } };
+  fake.state.tools = [...TOOLS, fresh];
+  await fake.control({ list_changed: true });
+  await rec.call("iskron_orient", { realm: "@nks/nks-dev" }, "child"); // only the child hears it
+  await new Promise((r) => setTimeout(r, 500));
+  assert.ok(!rec.tools().has("iskron_later"), "no full bridge yet — the change waits");
+  await rec.call("iskron_orient", { realm: "@nks/nks-dev" }, "root").catch(() => {}); // the root's bridge is back
+  await until(() => rec.tools().has("iskron_later"), "the kept change in the catalog", 8000);
 });
 
 test("a satellite's list_changed does not narrow the shared catalog: the root keeps its settings tools", async (t) => {
