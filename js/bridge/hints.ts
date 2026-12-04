@@ -15,7 +15,7 @@ import { type JsonRpcMessage } from "./types.ts";
 /** Open hints kept per session; past it the oldest go. */
 export const HINTS_KEEP = 50;
 
-const S = scoped(() => ({ open: new Map<string, Hint>() }));
+const S = scoped(() => ({ open: new Map<string, Hint>(), readers: [] as object[] }));
 
 /**
  * Initialize params that declare the bridge takes hints: the server then prints no nudge. The
@@ -77,13 +77,40 @@ const isWake = (ev: ChannelEvent): boolean =>
   ev.kind === "backlog" ||
   ev.kind === "stale";
 
+/** The notified harness itself (pi, OpenCode) as a reader: its events go by notification. */
+export const NOTIFY = "notify";
+type Reader = object | typeof NOTIFY;
+
+// Whether the notified harness reads the hints now — told by hintsink.ts, which knows the seat
+// and the harness: handed down at load, not imported up (no cycle through hold.ts).
+let notifyReads: () => boolean = () => false;
+export const notifyReadsBy = (judge: () => boolean): void => {
+  notifyReads = judge;
+};
+
+/** A door client that said it shows the block (door.ts), in the order they said it. */
+export const addReader = (r: object): void => {
+  if (!S.readers.includes(r)) S.readers.push(r);
+};
+export const dropReader = (r: object): void => {
+  S.readers = S.readers.filter((x) => x !== r);
+};
+
 /**
- * A wake event as it leaves for a client: with the block of the session's open hints now — a
- * block it carried from an earlier send goes; any other event as is.
+ * The session's one hints reader (review of №973, case №6254 [119]): the notified harness that
+ * declared the local key, else the first door client that said so and is still attached. Only
+ * its events carry the block — one wake text per hint, however many readers there are.
  */
-export function stampHints(ev: ChannelEvent): ChannelEvent {
+export const chosenReader = (): Reader | null => (notifyReads() ? NOTIFY : (S.readers[0] ?? null));
+
+/**
+ * A wake event as it leaves for `reader`: the chosen one's with the block of the session's open
+ * hints now, any other's without — a block it carried from an earlier send goes; any other event
+ * as is.
+ */
+export function stampHints(ev: ChannelEvent, reader: Reader): ChannelEvent {
   if (!isWake(ev)) return ev;
-  const block = hintsText([...S.open.values()]);
+  const block = reader === chosenReader() ? hintsText([...S.open.values()]) : "";
   const { hints: _, ...rest } = ev;
   return block ? { ...rest, hints: block } : "hints" in ev ? rest : ev;
 }

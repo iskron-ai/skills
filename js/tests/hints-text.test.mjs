@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { stampHints, takeHints } from "../bridge/hints.ts";
+import { addReader, dropReader, stampHints, takeHints } from "../bridge/hints.ts";
 import { frameToText } from "../shared/frame-text.ts";
 import { heldHints, hinted, hintsOf, hintsText, withHintBlock } from "../shared/hints.ts";
 import { quiet } from "../shared/quietframe.ts";
@@ -20,6 +20,8 @@ const hint = (id, text, nodes = [5]) => ({
   nodes,
 });
 const times = (text, s) => text.split(s).length - 1;
+const READER = {}; // the session's door client that said it shows the block
+addReader(READER);
 const reply = (meta) => ({ jsonrpc: "2.0", id: 1, result: { content: [], _meta: meta } });
 const wake = () => ({ kind: "frame", frame: { type: "message", id: "w" }, raw: "{}" });
 
@@ -69,7 +71,7 @@ test("the session's account: a later done clears by any need key, compared whole
   const b = { ...hint("b", "Б"), kind: "thread", need: ["orient:r1#6"] };
   const got = takeHints(reply({ [KEY]: [a, b], other: 1 }));
   assert.deepEqual(got.result._meta, { other: 1 }, "hint fields reached the harness");
-  const block = () => stampHints(wake()).hints ?? "";
+  const block = () => stampHints(wake(), READER).hints ?? "";
   assert.match(block(), /А[\s\S]*Б/);
   takeHints(reply({ [DONE]: ["arrow:anga:r1", "orient:r1#66", "anga:r1#5"] }));
   assert.match(block(), /А[\s\S]*Б/, "a key is not a prefix or a part of another");
@@ -80,16 +82,30 @@ test("the session's account: a later done clears by any need key, compared whole
 
 test("the block is stamped at the send, on wakes only; a stale one goes", () => {
   takeHints(reply({ [KEY]: [hint("s", "ОТПРАВКА")] }));
-  assert.match(stampHints(wake()).hints ?? "", /ОТПРАВКА/);
+  assert.match(stampHints(wake(), READER).hints ?? "", /ОТПРАВКА/);
   for (const kind of ["backlog", "stale"])
-    assert.match(stampHints({ kind }).hints ?? "", /ОТПРАВКА/);
+    assert.match(stampHints({ kind }, READER).hints ?? "", /ОТПРАВКА/);
   for (const ev of [
     { kind: "note", text: "x" },
     { kind: "frame", frame: { type: "hello" } },
   ])
-    assert.equal(stampHints(ev).hints, undefined, JSON.stringify(ev));
+    assert.equal(stampHints(ev, READER).hints, undefined, JSON.stringify(ev));
   takeHints(reply({ [DONE]: ["anga:r1#s"] }));
-  assert.equal(stampHints({ ...wake(), hints: "СТАРЫЙ БЛОК" }).hints, undefined);
+  assert.equal(stampHints({ ...wake(), hints: "СТАРЫЙ БЛОК" }, READER).hints, undefined);
+});
+
+// Архитектор, №6254 [119]: один читатель подсказок на сессию; отошёл — следующий.
+test("one hints reader per session: the first that said so; gone — the next one", () => {
+  const second = {};
+  addReader(second);
+  takeHints(reply({ [KEY]: [hint("r", "ЧИТАТЕЛЬ")] }));
+  assert.match(stampHints(wake(), READER).hints ?? "", /ЧИТАТЕЛЬ/);
+  assert.equal(stampHints(wake(), second).hints, undefined, "two readers carried the hint");
+  dropReader(READER);
+  assert.match(stampHints(wake(), second).hints ?? "", /ЧИТАТЕЛЬ/, "the next reader got none");
+  addReader(READER);
+  dropReader(second);
+  takeHints(reply({ [DONE]: ["anga:r1#r"] }));
 });
 
 test("the block is context, not an address: a count-only text stays quiet", () => {

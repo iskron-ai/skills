@@ -33,7 +33,7 @@ import { CFG } from "./config.ts";
 import { closeServerKeeping, stampOf, unlinkOwned, writeOwned } from "./doorfiles.ts";
 import { marksOf } from "./fanout.ts";
 import { GraphRetirements } from "./graph-retirements.ts";
-import { stampHints } from "./hints.ts";
+import { addReader, dropReader, stampHints } from "./hints.ts";
 import { formerKeysOf } from "./holdrecord.ts";
 import { cutFor, heldIds, whenOrdersRead } from "./ordergate.ts";
 import { countOnly, emitBatch, RoomBatch } from "./roomstack.ts";
@@ -244,13 +244,13 @@ export class Door {
   }
 
   broadcast(ev: ChannelEvent): void {
-    const line = JSON.stringify(stampHints(ev)) + "\n"; // a wake takes the hints open now
     for (const c of this.clients) {
       // A client waiting for its ring gets a frame with it — only a hello reaches here while the gate
       // is closed, and the ring holds it; what the gate holds comes after the ring (ordergate.ts).
       if (ev.kind === "frame" && this.attaching.has(c)) continue;
       try {
-        c.write(line);
+        // A wake takes the hints open now — the session's one reader's alone (hints.ts).
+        c.write(JSON.stringify(stampHints(ev, c)) + "\n");
       } catch {
         this.clients.delete(c);
       }
@@ -277,22 +277,28 @@ export class Door {
         unlinkSync(path);
       } catch {}
     }
-    const gone = (sock: Socket): void => {
+    const gone = bindScope((sock: Socket): void => {
       this.clients.delete(sock);
       this.attaching.delete(sock);
       this.hintClients.delete(sock);
-    };
+      dropReader(sock); // the next capable reader takes the session's hints (hints.ts)
+    });
     const onClient = bindScope((sock: Socket) => {
       this.clients.add(sock);
       sock.on("close", () => gone(sock));
       sock.on("error", () => gone(sock));
       // A client's own lines: it says on attach that it closes its wakes with the hints (hints.ts).
       let said = "";
-      sock.on("data", (c: Buffer) => {
-        const lines = (said + c.toString("utf8")).split("\n");
-        said = lines.pop()?.slice(-4096) ?? "";
-        if (lines.some(takesHints) && !sock.destroyed) this.hintClients.add(sock);
-      });
+      sock.on(
+        "data",
+        bindScope((c: Buffer) => {
+          const lines = (said + c.toString("utf8")).split("\n");
+          said = lines.pop()?.slice(-4096) ?? "";
+          if (!lines.some(takesHints) || sock.destroyed) return;
+          this.hintClients.add(sock);
+          addReader(sock);
+        }),
+      );
       this.hooks.onAttach();
       // While the gate is closed the ring waits, then goes before what the gate held (ordergate.ts).
       this.attaching.add(sock);
@@ -351,7 +357,7 @@ export class Door {
       const counts = backlog.filter((h): h is { raw: string; frame: Frame } => countOnly(h.frame));
       // A replayed frame wakes now: it takes the session's missed hints open now (hints.ts).
       const put = (ev: ChannelEvent): void =>
-        void sock.write(JSON.stringify(stampHints(ev)) + "\n");
+        void sock.write(JSON.stringify(stampHints(ev, sock)) + "\n");
       if (counts.length) emitBatch(counts, put);
       for (const { raw, frame } of backlog) {
         if (!countOnly(frame)) put({ kind: "frame", raw, frame, marks: deliveryKeys(frame) });
@@ -450,6 +456,7 @@ export class Door {
       } catch {}
     }
     this.clients.clear();
+    for (const c of this.hintClients) dropReader(c);
     this.hintClients.clear();
     if (this.freshen) clearInterval(this.freshen);
     const srv = this.server;

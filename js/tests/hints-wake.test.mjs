@@ -95,7 +95,8 @@ test("an open hint rides the next wake with its node, never the tool reply", asy
   assert.match(printed, /#5/, `the wake names no node:\n${printed}`);
   assert.equal(printed.split(TEXT).length - 1, 1, `the hint twice in one wake:\n${printed}`);
   const note = bridge.notifications.find((n) => n.params?.data?.frame?.id === "ПОБУДКА-1");
-  assert.match(note?.params?.data?.hints ?? "", new RegExp(TEXT), "pi/OpenCode wake: no hint");
+  // One reader per session: the watchdog took it; the harness's notification carries none.
+  assert.equal(note?.params?.data?.hints, undefined, "the hint went to a second reader");
   const again = await wake(fake, wd, "ПОБУДКА-2");
   assert.match(again, new RegExp(TEXT), `an uncleared hint is not repeated:\n${again}`);
 });
@@ -253,6 +254,55 @@ test("this bridge sends the server key itself and never the client's local key",
     assert.deepEqual(c.experimental?.[HINTS], {}, JSON.stringify(c));
     assert.ok(!(WAKE_KEY in c.experimental), `the local key went upstream: ${JSON.stringify(c)}`);
   }
+});
+
+// Архитектор, №6254 [119]: два читателя, способных показать блок, у одного места — подсказка в
+// побудке одного (первого), не дважды; отошёл он — побудка идёт через следующего.
+const count = (text, s = TEXT) => text.split(s).length - 1;
+const killed = async (wd) => {
+  wd.proc.kill("SIGKILL");
+  await wd.done;
+};
+test("two watchdogs that show the block on one seat: the hint wakes once, then through the next", async (t) => {
+  const { fake, bridge, dir, key, wd } = await seatWithWatchdog(t);
+  const second = runClient("watchdog", dir, key, 60_000);
+  t.after(() => killed(second));
+  await waitFor(() => second.out.includes("слушаю стояние"), "the second watchdog to attach");
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+  assert.equal(count(replyText(await look(bridge, 10))), 0, "the hint went to the reply too");
+  await wake(fake, wd, "ПОБУДКА-1");
+  await waitFor(() => second.out.includes("ПОБУДКА-1"), "the second watchdog's wake");
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(count(wd.out) + count(second.out), 1, `${wd.out}\n---\n${second.out}`);
+  assert.equal(count(wd.out), 1, "the first reader is the chosen one");
+  await killed(wd);
+  await new Promise((r) => setTimeout(r, 200));
+  const printed = await wake(fake, second, "ПОБУДКА-2");
+  assert.equal(count(printed), 1, `the next reader got no hint:\n${printed}`);
+});
+
+test("a new pi client and a new watchdog on one seat: the hint wakes once, not in the reply", async (t) => {
+  const { fake, bridge, dir } = await piSeat(t);
+  const wd = runClient("watchdog", dir, undefined, 60_000);
+  t.after(() => killed(wd));
+  await waitFor(() => wd.out.includes("слушаю стояние"), "the watchdog to attach");
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+  assert.equal(count(replyText(await look(bridge, 10))), 0, "the hint went to the reply");
+  const f = {
+    type: "message",
+    id: "СЛОВО-1",
+    body: "СЛОВО-1",
+    provenance: { from_standing: "@a:b" },
+  };
+  await fake.control({ ws_send: JSON.stringify(f) });
+  const of = (n) => n.params?.data?.frame?.id === "СЛОВО-1";
+  await waitFor(() => bridge.notifications.some(of) && wd.out.includes("СЛОВО-1"), "both wakes");
+  await new Promise((r) => setTimeout(r, 300));
+  const harness = bridge.notifications
+    .filter(of)
+    .map((n) => n.params.data.hints ?? "")
+    .join("\n");
+  assert.equal(count(harness) + count(wd.out), 1, `harness:\n${harness}\nwatchdog:\n${wd.out}`);
 });
 
 test("a seatless session keeps the hint in the tool reply", async (t) => {
