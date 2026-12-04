@@ -287,6 +287,26 @@ test("a watchdog attaching while the gate holds 25 words gets all 25, once each,
   );
 });
 
+// The read's first page stops the last seat beside; a frame addressed to it, coming while the
+// next page is pending, goes to no one — not to the main seat, though no seat beside is left.
+test("a frame for the last seat beside stopped by the read's first page goes to no one, not to the main seat", async (t) => {
+  const { fake, b } = await standing(t);
+  const r = await stand(b, { realm: DRUGOY, karta: 48, name: "proba-b" });
+  assert.ok(!r.result?.isError, textOf(r));
+  await until(() => seatId(fake, DRUGOY, "proba-b"), "the seat beside");
+  const beside = seatId(fake, DRUGOY, "proba-b");
+  await fake.control({ stop_order: { id: "ord-last", standing_id: beside, frame: false } });
+  slowReads(fake, (n) => (n === 0 ? 0 : 3000), 1);
+  const reads = fake.state.orders.reads;
+  await fake.control({ ws_close: 1012 });
+  await until(() => fake.state.orders.reads > reads + 1, "the read's second page", 10_000);
+  await until(() => /that seat beside is forgotten/.test(b.stderr), "the seat beside stopped");
+  const to = { to_standing_id: beside, to_standing: "@tester:proba-b" };
+  await fake.control({ ws_send: JSON.stringify({ ...JSON.parse(word("to-gone")), ...to }) });
+  await pause(3500); // the second page answered, the gate open
+  assert.deepEqual(given(b, "to-gone"), [], "the gone seat's frame went to the main seat");
+});
+
 // The read's page cap (50) reached while the cursor still moves ends one pass, not the wait: the
 // next pass goes on from the cursor reached, the frames still held.
 test("an own order on page 51 behind 50 other bridges' orders: no word before the stop", async (t) => {

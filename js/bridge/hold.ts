@@ -432,6 +432,7 @@ function openHolder(url: string, key: string): void {
           if (holdStray(raw, full, held, () => onFrame(raw, frame))) return; // its seat beside is coming back (#7602)
           // A frame goes to its place's door by to_standing_id; an unmatched one to the primary with a note.
           const { door: d, note } = routeNamed(full?.type === "hello" ? null : full, primary);
+          if (!d) return E.pulse?.("frame"); // addressed to a seat that ended: to no one (places.ts)
           if (note) {
             log(note);
             d.broadcast({ kind: "note", text: note });
