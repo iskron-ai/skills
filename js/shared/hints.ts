@@ -79,11 +79,13 @@ function seal(body: string): string {
 /**
  * The block of the hints, once per id, in the session's language; "" — none. Its head carries
  * the seal of the lines under it: a reader tells the block from a word that only starts the same
- * way (withoutHintBlock).
+ * way (withoutHintBlock). `stamp` — the wake's own mark, sealed with the lines: two wakes showing
+ * the same lines carry different seals, so an ack names one showing (bridge/hints.ts).
  */
 export function hintsText(
   hints: readonly Hint[],
   repeats: ReadonlySet<string> = new Set(),
+  stamp = "",
 ): string {
   const by = new Map(hints.map((h) => [h.id, h]));
   if (!by.size) return "";
@@ -95,19 +97,21 @@ export function hintsText(
     if (h.nodes.length && !/#\d/.test(h.text)) lines.push(W.nodes(h.nodes.map(node).join(", ")));
   }
   const body = lines.join("\n");
-  return `${W.head()} ⟨${seal(body)}⟩\n${body}`;
+  const mark = /^[0-9a-f]{1,8}$/.test(stamp) ? `${stamp}-` : "";
+  return `${W.head()} ⟨${mark}${seal(mark + body)}⟩\n${body}`;
 }
 
 const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const SEALED = new RegExp(
-  `(?:${LANGS.map((l) => esc(HINTS[l].head())).join("|")})\\s*⟨([0-9a-f]{8})⟩`,
+  `(?:${LANGS.map((l) => esc(HINTS[l].head())).join("|")})\\s*⟨((?:[0-9a-f]{1,8}-)?)([0-9a-f]{8})⟩`,
   "g",
 );
 
 /** The hints block that closes `text`: where it starts and its seal — only one whose seal holds. */
 function sealed(text: string): { at: number; seal: string } | null {
   for (const m of [...text.matchAll(SEALED)].reverse())
-    if (seal(text.slice(m.index + m[0].length)) === m[1]) return { at: m.index, seal: m[1] };
+    if (seal(m[1] + text.slice(m.index + m[0].length)) === m[2])
+      return { at: m.index, seal: m[1] + m[2] };
   return null;
 }
 

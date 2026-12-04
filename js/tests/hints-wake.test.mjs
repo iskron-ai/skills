@@ -395,8 +395,34 @@ async function rawDoor(t, standings, { takes, acks, path }) {
       .filter((e) => e.kind === "frame" && e.frame?.type === "message")
       .map((e) => `${e.frame.body ?? e.frame.id}\n${e.hints ?? ""}`)
       .join("\n");
-  return { events, out, close: () => sock.destroy() };
+  const say = (v) => sock.write(`${JSON.stringify(v)}\n`);
+  return { events, out, say, close: () => sock.destroy() };
 }
+
+// Ревью №973, круг 6, п. 4: подтверждение закрывает только то появление подсказки, которое
+// показала его побудка (печать этой побудки), не id: подсказка, снятая done и данная снова, —
+// новое появление; запоздалое подтверждение прежней побудки его не закрывает.
+test("a stale ack of a wake whose hint was cleared by done and given again leaves the new occurrence open", async (t) => {
+  const { fake, bridge, standings, wd } = await seatWithWatchdog(t);
+  await killed(wd);
+  const raw = await rawDoor(t, standings, { takes: true, acks: false });
+  await fake.control({ look_meta: [{ [HINTS]: [HINT] }, { [DONE]: [KEY] }, { [HINTS]: [HINT] }] });
+  const blockOf = async (id) => {
+    await fake.control({ ws_send: JSON.stringify({ type: "message", id, body: id }) });
+    await waitFor(() => raw.events.some((e) => e.frame?.id === id), `the wake ${id}`);
+    return raw.events.find((e) => e.frame?.id === id).hints ?? "";
+  };
+  assert.equal(count(replyText(await look(bridge, 10))), 0, "a capable reader: the reply has it");
+  const first = await blockOf("ПЕРВАЯ");
+  assert.equal(count(first), 1, first);
+  assert.equal(count(replyText(await look(bridge, 11))), 0, "the done: cleared, not in the reply");
+  assert.equal(count(replyText(await look(bridge, 12))), 0, "given again: open, not in the reply");
+  assert.equal(count(await blockOf("ВТОРАЯ")), 1, "the new occurrence's wake went without it");
+  raw.say({ shown: sealIn(first) }); // late: the earlier showing's ack
+  await new Promise((r) => setTimeout(r, 200));
+  const next = replyText(await look(bridge, 13));
+  assert.equal(count(next), 1, `a stale ack closed the new occurrence:\n${next}`);
+});
 
 // Архитектор, №6254 [129]: подтверждение — только читатель → мост; сервера не трогает, контракт
 // #7131 прежний.

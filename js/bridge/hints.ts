@@ -9,6 +9,7 @@
 // after a wake went out, or no wake within the window — it goes into the session's next tool
 // reply, marked as a repeat where a wake already carried it, and is closed there. No reader that
 // shows the block (an earlier client, no seat) — into the reply at once, as the server would.
+import { randomBytes } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 
 import { DONE_KEY, envName, HINTS_KEY, HINTS_WAKE_KEY, method } from "../delivery/index.ts";
@@ -31,15 +32,18 @@ interface Open {
   /** wakes that carried it so far: a later showing is a repeat */
   sent: number;
   at: number;
+  /** This occurrence of the hint: given anew after a `done` cleared it, it is another one. */
+  occ: number;
 }
 
 const S = scoped(() => ({
   open: new Map<string, Open>(),
-  seals: new Map<string, string[]>(), // a block's seal → the hint ids it showed
+  seals: new Map<string, [string, number][]>(), // a block's seal → the occurrences it showed
   files: new Set<string>(), // beside the seat's hold record: the debt outlives the bridge
 }));
 
-const opened = (hint: Hint, sent = 0): Open => ({ hint, sent, at: Date.now() });
+let occs = 0;
+const opened = (hint: Hint, sent = 0): Open => ({ hint, sent, at: Date.now(), occ: ++occs });
 
 /**
  * The session holds its seat at `url` (hold.ts): the debt an earlier bridge of the same holding —
@@ -116,7 +120,7 @@ export function takeHints(reply: JsonRpcMessage, woken = true): JsonRpcMessage {
   for (const o of due) S.open.delete(o.hint.id);
   const given = hintsOf(m[HINTS_KEY]).map((h) => opened(h));
   for (const o of woken ? given : []) {
-    S.open.delete(o.hint.id); // a hint given again is the newest
+    S.open.delete(o.hint.id); // given again: the newest (a shown one went into this reply above)
     S.open.set(o.hint.id, o);
   }
   for (const id of [...S.open.keys()].slice(0, Math.max(0, S.open.size - HINTS_KEEP)))
@@ -137,31 +141,41 @@ export function takeHints(reply: JsonRpcMessage, woken = true): JsonRpcMessage {
 
 type Obj = Record<string, unknown>;
 
-/** The open block now, its showings counted; the seal remembered for the reader's ack. */
-function blockNow(): { block: string; ids: string[] } {
+/**
+ * The open block now, its showings counted; stamped as this showing's own (review of №973,
+ * round 6), its seal remembered with the occurrences it shows for the reader's ack.
+ */
+function blockNow(): string {
   const open = [...S.open.values()];
-  if (!open.length) return { block: "", ids: [] };
+  if (!open.length) return "";
   const block = hintsText(
     open.map((o) => o.hint),
     new Set(open.filter((o) => o.sent > 0).map((o) => o.hint.id)),
+    randomBytes(3).toString("hex"),
   );
-  const ids = open.map((o) => o.hint.id);
   for (const o of open) o.sent++;
   const seal = sealOf(block);
-  if (seal) S.seals.set(seal, ids);
+  if (seal)
+    S.seals.set(
+      seal,
+      open.map((o) => [o.hint.id, o.occ]),
+    );
   for (const k of S.seals.keys()) if (S.seals.size > SEALS_KEEP) S.seals.delete(k);
   keep();
-  return { block, ids };
+  return block;
 }
 
 /**
  * A reader showed the block of `seal` in a text that opened a turn (a door line or the method
- * `shown`, local only): its hints are closed — later wakes and replies do not carry them.
+ * `shown`, local only): the occurrences that showing carried are closed — later wakes and replies
+ * do not carry them. A hint cleared by `done` and given anew since is another occurrence: a late
+ * ack of the earlier showing leaves it open.
  */
 export function ackHints(seal: string): void {
-  const ids = S.seals.get(seal);
-  if (!ids) return;
-  for (const id of ids) S.open.delete(id);
+  const shown = S.seals.get(seal);
+  if (!shown) return;
+  S.seals.delete(seal);
+  for (const [id, occ] of shown) if (S.open.get(id)?.occ === occ) S.open.delete(id);
   keep();
 }
 
@@ -175,7 +189,7 @@ export function localHints(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null 
     return answer({ ok: true });
   }
   if (msg?.method !== method("hints")) return null;
-  return answer({ hints: blockNow().block });
+  return answer({ hints: blockNow() });
 }
 
 /** A wake: a message frame or a batch — what the client opens or enters a turn with. */
@@ -195,7 +209,7 @@ const stamped = new WeakMap<object, string>();
 export function stampHints(ev: ChannelEvent): ChannelEvent {
   if (!isWake(ev)) return ev;
   const of: object = ev.frame ?? ev.frames ?? ev;
-  const block = stamped.get(of) ?? blockNow().block;
+  const block = stamped.get(of) ?? blockNow();
   stamped.set(of, block);
   const { hints: _, ...rest } = ev;
   return block ? { ...rest, hints: block } : "hints" in ev ? rest : ev;

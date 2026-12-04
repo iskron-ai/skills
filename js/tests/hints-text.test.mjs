@@ -121,6 +121,18 @@ test("a hint shown again before its ack is the same id, said as a repeat — in 
   assert.equal(flush(), "", "closed in the reply: it does not come back");
 });
 
+// Ревью №973, круг 6, п. 4: подтверждение — показа этой побудки, не id подсказки.
+test("an ack closes only the occurrence its wake showed: a stale one leaves a hint given anew open", () => {
+  takeHints(reply({ [KEY]: [hint("o", "ПОЯВЛЕНИЕ")] }));
+  const first = stampHints(wake()).hints ?? "";
+  takeHints(reply({ [DONE]: ["anga:r1#o"] }));
+  takeHints(reply({ [KEY]: [hint("o", "ПОЯВЛЕНИЕ")] }));
+  const second = stampHints(wake()).hints ?? "";
+  assert.notEqual(sealOf(first), sealOf(second), "two showings of the same lines, one seal");
+  ackHints(sealOf(first));
+  assert.match(flush(), /ПОЯВЛЕНИЕ/, "the stale ack closed the hint given anew");
+});
+
 test("a hint no wake carried within the window waits; a reply after it carries it", () => {
   takeHints(reply({ [KEY]: [hint("w", "ЖДЁТ")] }));
   assert.equal(times(textOf(takeHints(reply())), "ЖДЁТ"), 0, "no wake yet, window open: waits");
