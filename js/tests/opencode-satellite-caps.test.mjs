@@ -51,7 +51,7 @@ function ownBridges() {
 }
 
 /** A root seated and its child stood as a satellite, both through the real bridge. */
-async function pair(t, { stand = true } = {}) {
+async function pair(t, { stand = true, beforeSetup } = {}) {
   const { fake, cwd } = await scene(t);
   fake.state.tools = TOOLS;
   const rec = await plugin(
@@ -68,6 +68,7 @@ async function pair(t, { stand = true } = {}) {
         { id: "root", location: { directory: cwd } },
         { id: "child", parentID: "root", location: { directory: cwd } },
       ],
+      beforeSetup,
     },
   );
   t.after(() => rec.stop());
@@ -80,6 +81,52 @@ async function pair(t, { stand = true } = {}) {
   if (stand) await rec.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931" }, "child");
   return { fake, rec };
 }
+
+// Skills are not narrowed (№6215): a stood satellite's subagent loads a skill that needs the
+// settings group — the plugin neither shapes agents nor turns the skill's permission into a deny.
+test("a stood satellite loads a formerly hidden skill (establish-mcp) without refusal", async (t) => {
+  let shaped = 0;
+  const { fake, rec } = await pair(t, {
+    beforeSetup: (r) => {
+      r.ctx.agent = {
+        transform: async () => (shaped++, { dispose: async () => {} }),
+        reload: async () => {},
+      };
+    },
+  });
+  assert.ok(fake.state.capsHeaders.includes("graph,case"), "the child stood as a satellite");
+  const by = { sessionID: "child", agent: "general" };
+  for (const skill of ["establish-mcp", "minding", "writing"])
+    assert.equal(
+      await rec.ask("skill", { name: skill }, "skill", [skill], "allow", by),
+      "allow",
+      skill,
+    );
+  assert.equal(shaped, 0, "no agent transform: agents keep their own rules");
+  for (const s of SETTINGS)
+    assert.equal(rec.tools().get(s)?.options?.permission, undefined, `${s} names no action`);
+});
+
+// The satellite is narrowed by the server alone: its explicit settings-tool call goes through its
+// own bridge (graph,case) and the server answers Unknown tool — never rerouted by the root's bridge.
+test("a stood satellite's settings-tool call goes through its own bridge and meets Unknown tool", async (t) => {
+  const { fake, rec } = await pair(t);
+  const before = fake.state.calls.length;
+  const refused = (fake.state.capsUnknown ?? []).length;
+  await assert.rejects(
+    rec.call("iskron_realm", { action: "list" }, "child"),
+    /Unknown tool: iskron_realm/,
+  );
+  // Every call reaching the server is logged before its session's groups are judged: one call in
+  // all, and that one refused on the narrowed session — no second one through the root's bridge.
+  const reached = fake.state.calls.slice(before).filter((c) => c.name === "iskron_realm");
+  assert.equal(reached.length, 1, "one call reached the server");
+  assert.deepEqual(
+    fake.state.capsUnknown.slice(refused),
+    ["iskron_realm"],
+    "refused as graph,case",
+  );
+});
 
 test("a satellite's compaction reads the human's rules by the root's bridge: no settings call on its own", async (t) => {
   const { fake, rec } = await pair(t);
