@@ -95,6 +95,17 @@ test("an open hint rides the next wake with its node, never the tool reply", asy
   assert.match(again, new RegExp(TEXT), `an uncleared hint is not repeated:\n${again}`);
 });
 
+// Текст подсказки сервера сам несёт номера узлов (#7131 v8): строка узлов их не повторяет.
+test("a hint whose text names its node wakes with that number once", async (t) => {
+  const { fake, bridge, wd } = await seatWithWatchdog(t);
+  const named = { ...HINT, text: "Запись #5 не привязана ни к какому превращению" };
+  await fake.control({ look_meta: [{ [HINTS]: [named] }] });
+  await look(bridge, 10);
+  const printed = await wake(fake, wd, "ПОБУДКА-1");
+  assert.match(printed, /Запись #5 не привязана/, printed);
+  assert.equal(printed.split("#5").length - 1, 1, `the node twice in one wake:\n${printed}`);
+});
+
 test("a later done of one of its need keys clears the hint from the next wake", async (t) => {
   const { fake, bridge, wd } = await seatWithWatchdog(t);
   const thread = { ...HINT, kind: "decompose" }; // kind is opaque: any passes (#7131 v7)

@@ -68,7 +68,8 @@ export function hintsText(hints: readonly Hint[]): string {
   const lines = [W.head()];
   for (const h of by.values()) {
     lines.push(`— ${h.text}`);
-    if (h.nodes.length) lines.push(W.nodes(h.nodes.map(node).join(", ")));
+    // The server's text names its nodes itself (#7131 v8): a line only where it names none.
+    if (h.nodes.length && !/#\d/.test(h.text)) lines.push(W.nodes(h.nodes.map(node).join(", ")));
   }
   return lines.join("\n");
 }

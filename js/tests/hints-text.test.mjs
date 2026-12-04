@@ -27,6 +27,9 @@ test("the block names each hint once, its nodes after it", () => {
   const block = hintsText([hint("a", "ПРОТКИ", [5, "r2#7"]), hint("a", "ПРОТКИ")]);
   assert.equal(block, `${HEAD}\n— ПРОТКИ\n  узлы: #5`);
   assert.equal(hintsText([]), "");
+  // The text names its nodes itself (#7131 v8): no line repeats them.
+  const named = hintsText([hint("b", "Запись #5 не привязана", [5])]);
+  assert.equal(named, `${HEAD}\n— Запись #5 не привязана`);
 });
 
 test("a wake's text closes with the block once; no block, no text — as is", () => {
