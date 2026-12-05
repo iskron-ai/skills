@@ -35,6 +35,16 @@ output_list="$(node -e '
 outputs=()
 while IFS= read -r output; do outputs+=("$output"); done <<< "$output_list"
 release_branch() { [[ "$1" == release-please--* ]]; }
+if [[ "${1:-}" == "--staged" ]]; then
+  if release_branch "$(git rev-parse --abbrev-ref HEAD)"; then exit 0; fi
+  changed="$(git diff --cached --name-only HEAD -- "${outputs[@]}")"
+  if [[ -n "$changed" ]]; then
+    echo "✗ pre-commit: закоммиченные выходы JS пишет только джоб выпуска:" >&2
+    echo "$changed" >&2
+    exit 1
+  fi
+  exit 0
+fi
 release_commit() {
   [[ "$(git log -1 --format=%ae "$1")" == "$RELEASE_AUTHOR" &&
     "$(git log -1 --format=%ce "$1")" == "$RELEASE_COMMITTER" &&
