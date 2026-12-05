@@ -1,4 +1,4 @@
-// A prepared root slice is retried until a later execution succeeds.
+// A prepared root slice is retried until its execution succeeds.
 import { method } from "../delivery/index.ts";
 import type { Bridge } from "../shared/bridge-client.ts";
 
@@ -8,7 +8,6 @@ type Pending = {
   door: Door;
   gen: string;
   inserted?: number;
-  started?: boolean;
   committing?: boolean;
 };
 
@@ -49,16 +48,16 @@ export function createMindReceipt() {
       if (!event.data?.sessionID) return;
       const p = pending.get(event.data.sessionID);
       if (!p || p.inserted === undefined || p.committing) return;
-      if (event.type === "session.execution.started") {
-        p.started = typeof event.created === "number" && event.created >= p.inserted;
-        return;
-      }
       if (event.type === "session.execution.failed" || event.type === "session.idle") {
-        p.started = false;
+        p.inserted = undefined;
         return;
       }
-      if (event.type !== "session.execution.succeeded" || !p.started) return;
-      p.started = false;
+      if (
+        event.type !== "session.execution.succeeded" ||
+        typeof event.created !== "number" ||
+        event.created < p.inserted
+      )
+        return;
       p.committing = true;
       const session = event.data.sessionID;
       void call(p.door, { delivered: p.gen })
