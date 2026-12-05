@@ -50,9 +50,13 @@ export async function runPersonSaid(msg: JsonRpcMessage): Promise<JsonRpcMessage
     new Date(observed).toISOString() === observed;
   if (observed !== undefined && !valid)
     return { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "Invalid observed_at" } };
-  if (valid && observed <= now && H.personSaidAt && observed <= H.personSaidAt)
-    return { jsonrpc: "2.0", id: msg.id, result: { person_said_at: H.personSaidAt } };
-  const stamp = valid && observed <= now ? observed : now;
+  if (valid && (observed > now || (H.personSaidAt && observed <= H.personSaidAt)))
+    return {
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: H.personSaidAt ? { person_said_at: H.personSaidAt } : {},
+    };
+  const stamp = valid ? observed : now;
   if (!H.personSaidAt || stamp > H.personSaidAt) H.personSaidAt = stamp;
   const mark = H.personSaidAt;
   const key = H.currentKey;

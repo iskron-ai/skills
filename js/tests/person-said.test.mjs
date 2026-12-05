@@ -13,6 +13,21 @@ import {
 import { rpc } from "./status-kit.mjs";
 import { skillsDaemon, wait } from "./status-skills-kit.mjs";
 
+test("replayed future observations never advance the human mark", async () => {
+  await skillsDaemon("opencode-iskron", async ({ link }) => {
+    const future = "2099-01-02T00:00:00.000Z";
+    const initial = await rpc(link, "iskron/person_said", { observed_at: future }, 17);
+    assert.ok(!initial.result.person_said_at, "future input does not invent a first mark");
+    const mark = (await rpc(link, "iskron/person_said", {}, 18)).result.person_said_at;
+    await wait(20);
+    const one = await rpc(link, "iskron/person_said", { observed_at: future }, 19);
+    await wait(20);
+    const two = await rpc(link, "iskron/person_said", { observed_at: future }, 20);
+    assert.equal(one.result.person_said_at, mark);
+    assert.equal(two.result.person_said_at, mark);
+  });
+});
+
 test("an older observation after a newer observation leaves the mark unchanged", async () => {
   await skillsDaemon("opencode-iskron", async ({ link }) => {
     const later = "2026-01-02T00:00:00.000Z";
