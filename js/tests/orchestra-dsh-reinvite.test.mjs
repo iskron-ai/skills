@@ -95,6 +95,22 @@ async function asleep(t, n, env = {}) {
   return o;
 }
 
+test("dsh: a revoked joined role is not continued on its ownerless invite", async (t) => {
+  const o = await asleep(t, 201);
+  await o.room("open", [
+    share(201),
+    inviteEntry(201),
+    { ...joined(202, SEAT, 201), author_karta_node_id: KARTA },
+    revoked(203),
+    ownerless(204),
+    askRole(205),
+  ]);
+  await o.queue([ownerlessRow(204)]);
+  const out = (await o.step()).out;
+  assert.match(out, /invite 201: seat_revoked/, out);
+  assert.equal(o.dshCalls().length, 1);
+});
+
 test("dsh: the continuation registers on the ownerless invite its seat left, not the revoked pair", async (t) => {
   const o = await asleep(t, 201);
   await o.room("open", [share(201), inviteEntry(201), revoked(202), ownerless(203), askRole(204)]);

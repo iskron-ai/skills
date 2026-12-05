@@ -241,8 +241,18 @@ export async function leading(
       const f = join(dir, "run", "orchestra-runs.json");
       return (existsSync(f) && JSON.parse(readFileSync(f, "utf8")).clones) || {};
     },
-    queue: (invites, signals = []) =>
-      fake.control({ orchestra: { realms: { [REALM]: { invites, signals } } } }),
+    queue: (invites, signals = []) => {
+      const room = (fake.state.caseRooms[ROOM] ??= { status: "open", entries: [] });
+      for (const i of invites)
+        if (!room.entries.some((e) => e.id === i.entry_id))
+          room.entries.push({
+            id: i.entry_id,
+            kind: "invite",
+            to_karta_node_id: `role-${i.karta_seq}`,
+          });
+      room.entries.sort((a, b) => a.id - b.id);
+      return fake.control({ orchestra: { realms: { [REALM]: { invites, signals } } } });
+    },
   };
 }
 

@@ -193,8 +193,24 @@ export async function leadingDsh(
     dshCalls: () => lines(dshLog),
     orcaCalls: () => lines(orcaLog),
     run: (n) => registry()[`${REALM}|${ROOM}|${n}`],
-    queue: (invites, signals = []) =>
-      fake.control({ orchestra: { realms: { [REALM]: { invites, signals } } } }),
+    queue: (invites, signals = []) => {
+      if (!fake.state.caseRooms[ROOM])
+        fake.state.caseRooms[ROOM] = {
+          status: "open",
+          entries: [],
+        };
+      for (const i of invites) {
+        const room = fake.state.caseRooms[ROOM];
+        if (!room.entries.some((e) => e.id === i.entry_id))
+          room.entries.push({
+            id: i.entry_id,
+            kind: "invite",
+            to_karta_node_id: `role-${i.karta_seq}`,
+          });
+        room.entries.sort((a, b) => a.id - b.id);
+      }
+      return fake.control({ orchestra: { realms: { [REALM]: { invites, signals } } } });
+    },
     room: (status, entries) => fake.control({ caseRooms: { [ROOM]: { status, entries } } }),
     /** A stop order on the account naming a seat — the foreign stop path (#10995). The realm
      * rides along: the demands snapshot refuses an order without one. */

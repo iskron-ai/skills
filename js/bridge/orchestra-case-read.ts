@@ -46,6 +46,7 @@ export interface CaseEntry {
   to_karta_node_id: string | null;
   in_reply_to: number | null;
   author_standing_id: string | null;
+  author_karta_node_id: string | null;
   author: string | null;
   key: string | null;
   verdict: string | null;
@@ -83,6 +84,7 @@ function entryOf(v: unknown): CaseEntry {
     to_karta_node_id: text(e.to_karta_node_id),
     in_reply_to: number(e.in_reply_to),
     author_standing_id: text(e.author_standing_id),
+    author_karta_node_id: text(e.author_karta_node_id),
     author: text(e.author),
     key: text(line.key),
     verdict: text(line.verdict),
