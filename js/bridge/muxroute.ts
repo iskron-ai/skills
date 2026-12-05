@@ -81,7 +81,9 @@ export function createMux(url: string, onSocket?: (s: Sub) => void): Mux {
   function holdBack(s: Sub): void {
     if (!s.channel) return;
     const url = statusUrl(s.o.url);
-    for (const [{ standing_id: id, status, usage, person_said_at }, lost] of ticker.take(s.channel)) {
+    for (const [{ standing_id: id, status, usage, person_said_at }, lost] of ticker.take(
+      s.channel,
+    )) {
       if (typeof status === "string") holdEarly(s, { url, scope: id ?? null, fields: { status } });
       if (usage) holdEarly(s, { url, scope: id ?? null, fields: { usage }, lost });
       if (person_said_at)

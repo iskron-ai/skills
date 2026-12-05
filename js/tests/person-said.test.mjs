@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { channelOf, muxCarrying, seatIdOf, waitFor, withMux } from "./mux-kit.mjs";
+import {
+  alive,
+  channelOf,
+  daemonPids,
+  muxCarrying,
+  seatIdOf,
+  waitFor,
+  withMux,
+} from "./mux-kit.mjs";
 import { rpc } from "./status-kit.mjs";
 import { skillsDaemon, wait } from "./status-skills-kit.mjs";
 
@@ -48,8 +56,35 @@ test("human mark reaches the same seat through the mux tick", async () => {
     const mark = reply.result.person_said_at;
     await waitFor("person mark on tick", () =>
       mux.ticks.some((t) =>
-        t.entries.some((e) => e.channel_id === channel && e.standing_id === id && e.person_said_at === mark),
+        t.entries.some(
+          (e) => e.channel_id === channel && e.standing_id === id && e.person_said_at === mark,
+        ),
       ),
     );
   });
+});
+
+test("daemon handover restores the previous human mark without stamping a new one", async () => {
+  await withMux(
+    async ({ fake, mux, dir, thin }) => {
+      const a = await thin();
+      await a.stand({ realm: "nks-dev", karta: 931, name: "person-handover" });
+      const firstMark = (await a.rpc("iskron/person_said", {})).result.person_said_at;
+      assert.ok(firstMark);
+      const [first] = await waitFor("daemon", () => daemonPids(dir)[0] && daemonPids(dir));
+      mux.mode = "mux";
+      process.kill(first, "SIGTERM");
+      await waitFor("old daemon exit", () => !alive(first), 30_000);
+      await a.rpc("tools/call", {
+        name: "iskron_add_phenomenon",
+        arguments: { realm: "nks-dev", name: "after handover" },
+      });
+      await muxCarrying(fake, mux, [channelOf(fake, "person-handover")], 10_000);
+      const registers = fake.state.calls.filter((c) => c.arguments?.action === "register");
+      assert.equal(registers.at(-1).arguments.person_said_at, firstMark);
+      const next = await a.rpc("iskron/person_said", {});
+      assert.ok(next.result.person_said_at >= firstMark);
+    },
+    { mode: "old", own: false },
+  );
 });
