@@ -10,7 +10,7 @@
 // it needs no imports — the @opencode/plugin types are erased by the build.
 import type { Plugin } from "@opencode/plugin";
 
-import { OPENCODE, PLUGIN, PRODUCT } from "../delivery/index.ts";
+import { method, OPENCODE, PLUGIN, PRODUCT } from "../delivery/index.ts";
 import { markFrame } from "../shared/frame-text.ts";
 import { words } from "../shared/lang.ts";
 import { createArchive } from "./archive.ts";
@@ -43,7 +43,14 @@ import { startWords, watchCover } from "./rootseat-start.ts";
 import { createRoots } from "./sessionroots.ts";
 import { setupSkillReads } from "./skillread.ts";
 import { createSpawnStarts } from "./spawned-for.ts";
-import { admitted, channelTurn, forgetTurns, turnEnded, turnStarted } from "./stopturn.ts";
+import {
+  admitted,
+  CHANNEL_PROMPT,
+  channelTurn,
+  forgetTurns,
+  turnEnded,
+  turnStarted,
+} from "./stopturn.ts";
 import { type Say, setupTools } from "./tools.ts";
 import { createTurnEnds } from "./turnend.ts";
 import { createTwins, sweepAll } from "./twins.ts";
@@ -245,6 +252,13 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         const start = root ? await spawnStarts.start(sid, () => started(sid)) : [];
         spawnStarts.guard(sid);
         for (const w of start) prepared.put(w);
+        if (
+          root &&
+          !closed(sid) &&
+          p.metadata?.[CHANNEL_PROMPT] !== true &&
+          !p.metadata?.[`${PRODUCT}:command`]
+        )
+          void half.bridgeOf(sid)?.request(method("person_said"), {}, { timeoutMs: 1500 }).catch(() => {});
         // Raised for an invite: the case it was taken for, by the delivery, not the brief (#10043).
         prepared.put(spawnStarts.taken(sid));
         // A service seating's stand was not read by the model; its rules go beside it.
