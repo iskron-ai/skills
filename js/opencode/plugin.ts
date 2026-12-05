@@ -478,7 +478,6 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
     adopt: () => half.adopt(),
     sweep: () => void sweep(),
   });
-
   // The stop waits for the subagents' bridges to pause (children.ts): a reload is not their end.
   return async () => {
     mindReceipt.stop();
