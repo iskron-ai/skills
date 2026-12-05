@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.21.0](https://github.com/iskron-ai/skills/compare/v8.20.0...v8.21.0) (2026-12-05)
+
+
+### Features
+
+* **bridge:** signal a restored context to MCP ([#982](https://github.com/iskron-ai/skills/issues/982)) ([c6fb744](https://github.com/iskron-ai/skills/commit/c6fb7440a9361d3607fbf7344a4471e5d8b4e994))
+* **skills:** woven in one sentence with two exemplars; a kriya's ends are found among live phenomena first ([#985](https://github.com/iskron-ai/skills/issues/985)) ([ddbdaab](https://github.com/iskron-ai/skills/commit/ddbdaab7a88d27ddc2a6658185446c35803d4bae))
+
+
+### Bug Fixes
+
+* close gaps in frozen output checks ([#980](https://github.com/iskron-ai/skills/issues/980)) ([147ca4b](https://github.com/iskron-ai/skills/commit/147ca4b747d4df32ad28ebe986259776e9c1a9d4))
+* fail closed on frozen output extraction ([#984](https://github.com/iskron-ai/skills/issues/984)) ([70e2c69](https://github.com/iskron-ai/skills/commit/70e2c69747a3f8dd384462376c4f70283d131070))
+
 ## [8.20.0](https://github.com/iskron-ai/skills/compare/v8.19.0...v8.20.0) (2026-12-05)
 
 
