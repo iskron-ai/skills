@@ -208,6 +208,7 @@ export async function startFakeNks(opts = {}) {
     refreshError: null,
     refreshMessage: null,
     mcpStatus: null, // force an HTTP status on /mcp
+    mcpMarkedStatusOnce: 0,
     mcpHangMs: 0, // hold /mcp open past the caller's deadline: the request left, the answer never came
     revokeReplyDelayMs: 0, // revoke: the 4001 close goes out first, the HTTP answer this much later
     closeCodeDelayMs: 0, // close: the HTTP answer goes out first, the 4001 close this much later
@@ -263,6 +264,7 @@ export async function startFakeNks(opts = {}) {
     // Каждый tools/call как пришёл, ДО отсева по схеме: что мост ПОСЛАЛ,
     // судят здесь, а не по тому, что фейк принял.
     calls: [],
+    mcpRequests: [],
     counts: {
       register: 0,
       authorize: 0,
@@ -929,6 +931,7 @@ export async function startFakeNks(opts = {}) {
         "tokenDownMs", // после такого разрыва token endpoint столько мс рвёт каждый запрос (связь ушла)
         "refreshCutNext", // столько ближайших refresh: ротация сделана, 200 с заголовками ушёл, тело оборвано
         "mcpStatus",
+        "mcpMarkedStatusOnce",
         "mcpHangMs",
         "deleteStatus",
         "deleteHangMs",
@@ -1294,7 +1297,15 @@ export async function startFakeNks(opts = {}) {
 
     if (p === "/mcp" && req.method === "POST") {
       st.counts.mcp++;
+      const msg = JSON.parse(await body(req));
+      st.mcpRequests.push({ msg, restored: req.headers["x-context-restored"] ?? null });
       if (st.mcpHangMs) await new Promise((r) => setTimeout(r, st.mcpHangMs));
+      if (req.headers["x-context-restored"] && st.mcpMarkedStatusOnce) {
+        const status = st.mcpMarkedStatusOnce;
+        st.mcpMarkedStatusOnce = 0;
+        res.writeHead(status);
+        return res.end("forced marked fault");
+      }
       if (st.mcpStatus) {
         res.writeHead(st.mcpStatus);
         return res.end("forced fault");
@@ -1317,7 +1328,6 @@ export async function startFakeNks(opts = {}) {
         return json(res, 401, { error: "credential_mismatch" });
       }
       st.acceptLanguage.add(String(req.headers["accept-language"] ?? "")); // язык, которым мост просил прозу (#6080)
-      const msg = JSON.parse(await body(req));
       // A keep-alive connection the server already closed: the request is read and
       // never processed, the socket shut with no HTTP answer (ECONNRESET, 7.2.2 live).
       if (

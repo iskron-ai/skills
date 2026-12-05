@@ -1,6 +1,5 @@
-// The delivery's door into an OpenCode 2 session — ONE plugin, three halves
-// (graph @nks/nks-dev, node #4266; OpenCode's shape — node #4283: the server holds many
-// sessions, and each root session has its own bridge, hence its own standing).
+// OpenCode 2 door (graph @nks/nks-dev, #4266, #4283): the server holds many sessions,
+// each root with its own bridge and standing.
 //
 //   • tools    — a bridge child process per root session (and per child session that
 //                stood by its own call, node #5154), each server tool under its own name (tools.ts);
@@ -30,7 +29,7 @@ import { teller } from "./leaddoors.ts";
 import { channelEnds } from "./leadends.ts";
 import { leadsOf } from "./leadframes.ts";
 import { guardMcpEntries } from "./mcp-entries.ts";
-import { sliceBy } from "./mindslice.ts";
+import { armCompaction, sliceBy } from "./mindslice.ts";
 import { annotate } from "./notice.ts";
 import { createOnboardStart } from "./onboardstart.ts";
 import { createPulseFeed } from "./pulse.ts";
@@ -283,6 +282,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         if (hook === "context" && !stops.halted(sid)) turnStarted(sid, req.messages);
         annotate(req, (s) => half.leadOf(s));
         if (hook === "compaction") {
+          await armCompaction(half.bridgeOf(sid));
           hookContext.compact(sid);
           compaction.instruct(req);
         } else await compaction.tell(req);

@@ -255,6 +255,10 @@ export async function rootPlugin({ fake, dir }, project, env = {}, known = [], f
     priorContext: (session, value) => contexts.set(session, value),
     withoutContext: () => delete ctx.session.context,
     interrupts,
+    async compact(sessionID) {
+      const req = { sessionID, system: [], messages: [] };
+      for (const cb of hooks.compaction ?? []) await cb(req);
+    },
     async promptOnly(sessionID, text) {
       const p = { sessionID, messageID: `msg-${++seq}`, prompt: { text }, delivery: "queue" };
       for (const cb of hooks.prompt ?? []) await cb(p);

@@ -21,7 +21,7 @@ import {
   refuseUnbound,
 } from "./claimdelivery.ts";
 import { CFG } from "./config.ts";
-import { contextCall, refuseContext } from "./context-gate.ts";
+import { contextCall, localContextRestored, refuseContext } from "./context-gate.ts";
 import { deafRefusal } from "./deaf.ts";
 // The window's ladder (downwindow.ts) begins with the call's own retry pauses: unsent calls
 // always, answer-lost ones only when they are reads (graph @nks/nks-dev, node #4664) — a
@@ -154,6 +154,7 @@ const LOCAL = [
   localRealm,
   localRealmList,
   localHints,
+  localContextRestored,
 ];
 async function deliverOne(msg: JsonRpcMessage): Promise<void> {
   if (refuseLaunch(msg)) return;
