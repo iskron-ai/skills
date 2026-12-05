@@ -56,6 +56,7 @@ test("actual channel wake and tact prompts do not send a human mark", async () =
 
 test("a human-invoked delivery slash command marks the seat", async (t) => {
   const { fake, cwd } = await setup(t);
+  const session = "person-command";
   const skills = ["establish-mcp", "iskron"].map((id) => ({
     id,
     name: id,
@@ -70,16 +71,24 @@ test("a human-invoked delivery slash command marks the seat", async (t) => {
       ISKRON_BRIDGE_DAEMON: "0",
       ISKRON_BRIDGE_NO_UPDATE: "1",
     },
-    { location: { directory: cwd }, sessions: [{ id: "s", location: { directory: cwd } }], skills },
+    {
+      location: { directory: cwd },
+      sessions: [{ id: session, location: { directory: cwd } }],
+      skills,
+    },
   );
   try {
     await until(() => rec.tools().has("iskron_stand"), "stand tool");
-    await rec.call("iskron_stand", { realm: "nks-dev", karta: "931", name: "command-seat" }, "s");
+    await rec.call(
+      "iskron_stand",
+      { realm: "nks-dev", karta: "931", name: "command-seat" },
+      session,
+    );
     const cmd = rec.commands().get("iskron");
     assert.ok(cmd, "delivery command installed");
-    await cmd.execute({ sessionID: "s", prompt: { text: "hello" }, delivery: "queue" });
+    await cmd.execute({ sessionID: session, prompt: { text: "hello" }, delivery: "queue" });
     const issued = rec.prompts.at(-1);
-    await rec.promptRaw("s", issued.text, { metadata: issued.metadata });
+    await rec.promptRaw(session, issued.text, { metadata: issued.metadata });
     await until(
       () => fake.state.calls.some((c) => c.arguments?.person_said_at),
       "human command mark",
@@ -91,6 +100,7 @@ test("a human-invoked delivery slash command marks the seat", async (t) => {
 
 test("the first human prompt before an explicit stand is carried to the newly held seat", async (t) => {
   const { fake, cwd } = await setup(t);
+  const session = "person-late";
   const rec = await plugin(
     {
       ISKRON_BRIDGE_PATH: REAL_BRIDGE,
@@ -100,14 +110,14 @@ test("the first human prompt before an explicit stand is carried to the newly he
       ISKRON_BRIDGE_NO_UPDATE: "1",
       ISKRON_ROOT_SEAT: "0",
     },
-    { location: { directory: cwd }, sessions: [{ id: "s", location: { directory: cwd } }] },
+    { location: { directory: cwd }, sessions: [{ id: session, location: { directory: cwd } }] },
   );
   try {
     await until(() => rec.tools().has("iskron_stand"), "stand tool");
     const before = Date.now();
-    await rec.promptRaw("s", "please stand");
+    await rec.promptRaw(session, "please stand");
     const after = Date.now();
-    await rec.call("iskron_stand", { realm: "nks-dev", karta: "931", name: "late-seat" }, "s");
+    await rec.call("iskron_stand", { realm: "nks-dev", karta: "931", name: "late-seat" }, session);
     const marks = () =>
       fake.state.calls.filter(
         (c) => c.arguments?.action === "register" && c.arguments.person_said_at,
@@ -122,6 +132,7 @@ test("the first human prompt before an explicit stand is carried to the newly he
 
 test("typed prompt marks the seat; channel wake, tact, inbox pile, compaction and subagent result do not", async (t) => {
   const { fake, cwd } = await setup(t);
+  const session = "person-ordinary";
   const rec = await plugin(
     {
       ISKRON_BRIDGE_PATH: REAL_BRIDGE,
@@ -131,23 +142,27 @@ test("typed prompt marks the seat; channel wake, tact, inbox pile, compaction an
       ISKRON_BRIDGE_NO_UPDATE: "1",
       ISKRON_USAGE_GAP_MS: "50",
     },
-    { location: { directory: cwd }, sessions: [{ id: "s", location: { directory: cwd } }] },
+    { location: { directory: cwd }, sessions: [{ id: session, location: { directory: cwd } }] },
   );
   try {
     await until(() => rec.tools().has("iskron_stand"), "stand tool");
-    await rec.call("iskron_stand", { realm: "nks-dev", karta: "931", name: "person-probe" }, "s");
+    await rec.call(
+      "iskron_stand",
+      { realm: "nks-dev", karta: "931", name: "person-probe" },
+      session,
+    );
     const marks = () =>
       fake.state.calls.filter(
         (c) => c.arguments?.action === "register" && c.arguments.person_said_at,
       );
     for (const text of ["wake", "tact", "inbox pile"]) {
-      await rec.promptRaw("s", text, { metadata: { "iskron:channel": true } });
+      await rec.promptRaw(session, text, { metadata: { "iskron:channel": true } });
     }
-    await rec.context("s", "compaction");
+    await rec.context(session, "compaction");
     rec.emit({ type: "session.execution.succeeded", data: { sessionID: "child", result: "done" } });
     await delay(150);
     assert.equal(marks().length, 0, "wake, tact, inbox pile, compaction and subagent result");
-    await rec.promptRaw("s", "a human typed this");
+    await rec.promptRaw(session, "a human typed this");
     await until(() => marks().length > 0, "human mark in register");
     assert.match(marks().at(-1).arguments.person_said_at, /^\d{4}-.*\.\d{3}Z$/);
   } finally {
