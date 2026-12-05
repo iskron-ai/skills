@@ -5,15 +5,12 @@
 // A satellite has no settings tools (#12111): it knows the account's handle by its own seat
 // address (@handle:name, the hello of its channel), the graph list by the api (realmapi.ts), and
 // reads the rules with the graph tools; a seat without a handle (#11011) reads none, said in the log.
-import { MIND_SLICE } from "../delivery/index.ts";
-import { words } from "../shared/lang.ts";
 import { mindSlice } from "../shared/mindslice.ts";
-import { scoped } from "../shared/scope.ts";
 import { callTool } from "./call.ts";
 import { hasSettings } from "./capabilities.ts";
 import { CFG } from "./config.ts";
 import { awaitHello } from "./hold.ts";
-import { H, holderGeneration } from "./holdstate.ts";
+import { H } from "./holdstate.ts";
 import { apiRealmList } from "./realmapi.ts";
 import { automaticSeat } from "./seatorigin.ts";
 import { log } from "./streams.ts";
@@ -34,7 +31,7 @@ async function ownHandle(): Promise<string | null> {
   return of(H.door?.address ?? named ?? "");
 }
 
-async function satelliteRules(strict = false): Promise<string[]> {
+async function satelliteRules(): Promise<string[]> {
   const handle = await ownHandle();
   if (!handle) {
     log("the satellite's seat address has no handle — the human's rules are not read for it");
@@ -48,40 +45,14 @@ async function satelliteRules(strict = false): Promise<string[]> {
       structured: { action: "list", realms: api.refs.map((ref) => ({ ref })) },
     };
   };
-  return [await mindSlice(callTool, { handle, list, strict })];
-}
-
-const delivered = scoped(() => ({ gen: null as string | null, epoch: 0 }));
-
-export function clearHolderSlice(): void {
-  delivered.gen = null;
-  delivered.epoch++;
-}
-
-export async function holderSlice(restored = false): Promise<string> {
-  if (restored) clearHolderSlice();
-  const gen = holderGeneration();
-  const epoch = delivered.epoch;
-  if (!restored && gen && delivered.gen === gen) return words(MIND_SLICE).repeated();
-  try {
-    const slice = hasSettings()
-      ? await mindSlice(callTool, { strict: true })
-      : (await satelliteRules(true)).join("\n");
-    if (
-      slice &&
-      slice !== words(MIND_SLICE).absent() &&
-      gen &&
-      holderGeneration() === gen &&
-      delivered.epoch === epoch
-    )
-      delivered.gen = gen;
-    return slice;
-  } catch (e) {
-    return words(MIND_SLICE).unread((e as Error).message);
-  }
+  return [await mindSlice(callTool, { handle, list })];
 }
 
 export async function standTail(stood: boolean): Promise<string[]> {
   const stale = staleNotice(readLatest(CFG.authDir), CFG.authDir);
-  return [...(stale ? [stale] : []), ...(stood && !automaticSeat() ? [await holderSlice()] : [])];
+  const read = stood && !automaticSeat();
+  return [
+    ...(stale ? [stale] : []),
+    ...(read ? (hasSettings() ? [await mindSlice(callTool)] : await satelliteRules()) : []),
+  ];
 }

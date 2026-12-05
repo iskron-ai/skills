@@ -3,6 +3,17 @@ import { test } from "node:test";
 
 import { setup, stand, textOf } from "./ownseat-kit.mjs";
 
+test("local restoration acknowledgement does not wait for a slow MCP server", async (t) => {
+  const { fake, up } = await setup(t);
+  const b = await up();
+  await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
+  await fake.control({ mcpHangMs: 1000 });
+  const started = Date.now();
+  const reply = await stand(b, { realm: "@nks/nks-dev", context_restored: true });
+  assert.ok(!reply.result?.isError, textOf(reply));
+  assert.ok(Date.now() - started < 750, "local acknowledgement waited for MCP");
+});
+
 test("context restoration marks exactly the next MCP request", async (t) => {
   const { fake, up } = await setup(t);
   const b = await up();
@@ -26,6 +37,10 @@ test("a request reset before any response retains the restoration mark for its r
   await fake.control({ mcpDrop: 1, mcpDropAction: "iskron_search:undefined" });
   const before = fake.state.mcpRequests.length;
   await stand(b, { realm: "@nks/nks-dev", context_restored: true });
+  await b.call("tools/call", {
+    name: "iskron_search",
+    arguments: { realm: "@nks/nks-dev", q: "" },
+  });
   const requests = fake.state.mcpRequests.slice(before);
   assert.equal(requests[0]?.restored, "1");
   assert.equal(requests[1]?.restored, "1");
@@ -37,6 +52,7 @@ test("a 503 response leaves the restoration mark for the next successful request
   await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
   await fake.control({ mcpStatus: 503 });
   await stand(b, { realm: "@nks/nks-dev", context_restored: true });
+  await b.call("tools/call", { name: "iskron_me", arguments: { action: "whoami" } });
   await fake.control({ mcpStatus: 0 });
   await new Promise((resolve) => setTimeout(resolve, 1500));
   const before = fake.state.mcpRequests.length;
