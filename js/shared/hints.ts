@@ -3,7 +3,8 @@
 // and, at the moment it hands a wake to its seat's client, renders them as one block on the event
 // (bridge/hints.ts, ChannelEvent.hints). The client closes the text it wakes the agent with by
 // that block (withHintBlock) — only a wake: a text going into a turn someone else started does
-// not carry it. Keys of `need` and `done` are opaque: compared as strings, never parsed.
+// not carry it. Server-authored text and nodes pass whole; the server bounds its hints.
+// Keys of `need` and `done` are opaque: compared as strings, never parsed.
 import { HINTS, HINTS_KEY, LANGS } from "../delivery/index.ts";
 import type { Frame } from "./channel.ts";
 import { words } from "./lang.ts";
@@ -18,10 +19,6 @@ export interface Hint {
   nodes: string[];
 }
 
-/** A hint's text past this is cut: the block rides a wake, not a page. */
-const TEXT_MAX = 600;
-const NODES_MAX = 12;
-
 const str = (v: unknown): string =>
   typeof v === "string" ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : "";
 
@@ -30,17 +27,16 @@ function hintOf(v: unknown): Hint | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const h = v as Record<string, unknown>;
   const id = str(h.id);
-  const text = str(h.text).trim();
+  const text = str(h.text);
   const list = (x: unknown): string[] => (Array.isArray(x) ? x.map(str).filter(Boolean) : []);
   const need = list(h.need);
-  if (!id || !text || !need.length) return null;
-  const cut = [...text];
+  if (!id || !text.trim() || !need.length) return null;
   return {
     id,
     kind: str(h.kind),
     need,
-    text: cut.length > TEXT_MAX ? cut.slice(0, TEXT_MAX).join("") + "…" : text,
-    nodes: list(h.nodes).slice(0, NODES_MAX),
+    text,
+    nodes: list(h.nodes),
   };
 }
 
