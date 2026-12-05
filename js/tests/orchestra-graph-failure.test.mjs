@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { GOOD, invite, leading, REALM, ROOM, signal } from "./orchestra-raise-kit.mjs";
+import { cli, GOOD, invite, leading, REALM, ROOM, signal } from "./orchestra-raise-kit.mjs";
 
 const TEAM = "@nks/drugoy";
 const cursors = (o) =>
@@ -39,6 +39,24 @@ test("scope: a bare mind without the own graph is that graph's named error, othe
   assert.doesNotMatch(r.err + r.out, /@other\/mind/);
   assert.match(r.err + r.out, /invite 9: launched/);
   assert.deepEqual(Object.keys(cursors(o)), [REALM]);
+});
+
+test("only: a dry run reads what the selected execution reads — no other graph refuses it", async (t) => {
+  const o = await leading(t, { extraRealm: TEAM });
+  await o.fake.control({
+    orchestra: { realms: { [REALM]: { invites: [invite(9, GOOD)] }, [TEAM]: { refuse: 503 } } },
+  });
+  const only = ["--only", `${ROOM}/9`];
+  const dry = await cli(o.dir, ["step", "--dry-run", ...only, "--realm", REALM]);
+  assert.equal(dry.code, 0, dry.err + dry.out);
+  assert.match(dry.out, /would launch/, dry.out);
+  // Outside the boundary: refused in the dry run as in the execution.
+  const outside = ["--realm", "@nks/methodology"];
+  const dryOut = await cli(o.dir, ["step", "--dry-run", ...only, ...outside]);
+  const realOut = await cli(o.dir, ["step", ...only, ...outside]);
+  assert.notEqual(dryOut.code, 0, dryOut.out);
+  assert.notEqual(realOut.code, 0, realOut.out);
+  assert.equal(o.launches().length, 0);
 });
 
 test("tact: a graph that does not read is frozen — its launch neither expires nor closes", async (t) => {

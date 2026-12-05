@@ -36,6 +36,9 @@ export async function planTact(
 ): Promise<OrchestraAnswer> {
   if (!base || !token) return { ok: false, said: w().stepNoApi() };
   if (!requested.length) return { ok: true, said: w().stepEmpty() };
+  // A selected call is judged on exactly what its execution reads (orchestra-only.ts): the named
+  // graph's snapshot under the same boundary check — no other graph is read or can refuse it.
+  if (only) return planResolved(authDir, base, token, mcpUrl, requested, boundary, only);
   return stepTact(
     authDir,
     base,
