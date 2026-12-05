@@ -14,6 +14,9 @@ export function orchestraStatus(authDir: string, discovered: string[]): Orchestr
   const lines = Object.entries(tact.realms).map(([realm, t]) =>
     w.tactOut(realm, t.invites, t.signals, t.cursor ?? "", t.at),
   );
+  // An incomplete tact is loud: the graphs it did not read, their codes and its time (#8202).
+  for (const f of tact.failed ?? []) lines.push(w.tactFailed(f.realm, f.code, f.at));
+  if (tact.unsent) lines.push(w.noticeUnsent(tact.unsent.target, tact.unsent.why));
   for (const [repo, c] of Object.entries(readClones(authDir)))
     lines.push(w.cloneOut(repo, c.state, c.why ?? "", c.at));
   if (tact.lead) lines.push(w.lead(tact.lead));

@@ -274,6 +274,50 @@ test("dry run: says what one tact would raise or refuse, and touches nothing —
   assert.match(real.out, /invite 9: launched/, real.out);
 });
 
+test("scope: a live mind alias is resolved before both dry run and execution", async (t) => {
+  const o = await leading(t, { extraRealm: "mind" });
+  o.fake.state.realms = o.fake.state.realms.filter(
+    (r) => !r.canon.endsWith("/mind") || r.canon === "@tester/mind",
+  );
+  await o.queue([invite(9, GOOD)]);
+  const dry = await cli(o.dir, ["step", "--dry-run"]);
+  assert.match(dry.out, /invite 9: would launch/, dry.err + dry.out);
+  const real = await o.step();
+  assert.match(real.out, /invite 9: launched/, real.err + real.out);
+  assert.equal(o.launches().length, 1);
+});
+
+test("scope: an unresolvable mind does not block a fully read team graph", async (t) => {
+  const o = await leading(t, { extraRealm: "mind" });
+  o.fake.state.realms = o.fake.state.realms.filter((r) => !r.canon.endsWith("/mind"));
+  await o.queue([invite(9, GOOD)]);
+  const real = await o.step();
+  assert.notEqual(real.code, 0, real.out);
+  assert.match(real.err + real.out, /mind/);
+  assert.match(real.err + real.out, /invite 9: launched/);
+  assert.equal(o.launches().length, 1);
+  const state = JSON.parse(readFileSync(join(o.dir, "run", "orchestra-cursors.json"), "utf8"));
+  assert.equal(state.realms.mind, undefined);
+  assert.ok(state.realms[REALM]);
+});
+
+test("launcher: the newest matching home is selected and named in the tact", async (t) => {
+  const o = await leading(t, {
+    descriptions: (checkout) => [
+      describe({ seq: 71, body: { homes: { [`${REALM}#931`]: checkout } } }),
+      describe({
+        seq: 76,
+        body: { launcher: "newer", homes: { [`${REALM}#931`]: checkout } },
+      }),
+    ],
+  });
+  await o.queue([invite(9, {})]);
+  const r = await o.step();
+  assert.match(r.out, /launcher newer selected: newest description #76/, r.out);
+  assert.match(r.out, /invite 9: launched/, r.out);
+  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].launcher, "newer");
+});
+
 test("on --launcher: the description lies under the holon of the work with agents; a launcher too long is refused", async (t) => {
   const o = await leading(t, {
     descriptions: () => [],

@@ -341,12 +341,6 @@ test("terminal surface: an Orca schema without surface refuses before creating a
 test("defaults: ambiguity, explicit unknown, forbidden caller and foreign host fail closed", async (t) => {
   for (const [descriptions, attrs, author, code] of [
     [
-      [describe(), describe({ seq: 78, body: { launcher: "other" } })],
-      {},
-      "@tester",
-      "launcher_ambiguous",
-    ],
-    [
       [describe({ body: { harnesses: { opencode: { models: [GOOD.model, "other"] } } } })],
       {},
       "@tester",
@@ -674,7 +668,9 @@ test("raise: incomplete snapshot does not expire; complete snapshot expires and 
   const { room_id: _gone, ...broken } = invite(10, GOOD);
   await o.queue([broken]);
   const r = await o.step();
-  assert.match(r.out, /incomplete/, r.out);
+  // The only graph's snapshot is bad: its named error, the tact incomplete (#8202).
+  assert.notEqual(r.code, 0, r.out);
+  assert.match(r.err, /incomplete/, r.err);
   assert.equal(o.closes().length, 0, "nothing closed by an incomplete snapshot");
   assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "launched");
   await o.queue([]);

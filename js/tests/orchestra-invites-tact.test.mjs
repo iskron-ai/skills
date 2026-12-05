@@ -79,8 +79,9 @@ test("invites tact: first-read failure or malformed full input never admits acti
     const f = await admitted((path) => (path.endsWith("/invites") ? response : empty));
     try {
       const r = await command(f.dir, ["step"]);
-      if (early) assert.equal(r.code, 1, r.err + r.out);
-      else assert.match(r.out, /incomplete/, r.err + r.out);
+      // Every graph bad: each is its own named error, the tact incomplete (#8202).
+      assert.equal(r.code, 1, r.err + r.out);
+      if (!early) assert.match(r.err, /incomplete/, r.err + r.out);
       assert.ok(
         f.calls.every((c) => c.method === "GET"),
         "no launch, stop or mutation",
