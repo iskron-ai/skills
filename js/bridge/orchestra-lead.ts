@@ -2,8 +2,10 @@
 // case №4050): fold the raised tape into the registry, read the complete demands snapshot, settle
 // closed stops (our own and someone else's stop on demand of our seat — orchestra-foreign.ts),
 // extinguish empty compositions of our own launches, raise what the human's
-// launcher descriptions answer. An incomplete snapshot acts on nothing; without the machine's
-// consent nothing is raised or extinguished.
+// launcher descriptions answer. A graph the tact or the snapshot did not read is held alone —
+// no call of it raised, no stop of it ordered — and the fully read graphs are led (#8202); an
+// error of no graph acts on nothing; without the machine's consent nothing is raised or
+// extinguished.
 import { ORCHESTRA, type OrchestraWords } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import type { OpenOrder } from "./demand-rows.ts";
@@ -18,6 +20,7 @@ import { markAbsent } from "./orchestra-reap-absent.ts";
 import { type Held, noHeld } from "./orchestra-reap-held.ts";
 import { roleRefusal } from "./orchestra-role.ts";
 import { readRuns, syncClosed, writeRuns } from "./orchestra-runs.ts";
+import type { TactFailure } from "./orchestra-scope.ts";
 import { readTape, realmCanon, type TactAct, type TactRead } from "./orchestra-tact.ts";
 import { cleanupEndedTrees } from "./orchestra-tree-clean.ts";
 
@@ -33,13 +36,16 @@ export function leadAct(
 ): TactAct {
   // Without consent the tape is not folded, so its cursors hold: the signals of our own
   // launches wait for the consent's return instead of being lost (#7514, #8202).
-  return async (reads, boundary, gone, invited) =>
-    admitted
-      ? { said: await lead(reads, boundary, gone, invited) }
-      : { said: [w().leadNotAdmitted()], hold: true };
+  return async (reads, boundary, gone, invited, failed) => {
+    if (!admitted) return { said: [w().leadNotAdmitted()], hold: true };
+    const unled: TactFailure[] = [];
+    return { said: await lead(reads, boundary, unled, failed ?? [], gone, invited), held: unled };
+  };
   async function lead(
     reads: TactRead[],
     boundary: string[],
+    unled: TactFailure[],
+    failed: string[],
     gone?: { gone: boolean },
     invited?: TactInvites,
   ): Promise<string[]> {
@@ -50,13 +56,20 @@ export function leadAct(
     const said: string[] = [];
     try {
       const owned: OpenOrder[] = [];
-      const demands = await readDemands(base, token, boundary, boundary, undefined, owned, invited);
-      if (!demands.complete) {
+      const read = reads.map((r) => r.realm);
+      const demands = await readDemands(base, token, read, read, undefined, owned, invited);
+      // A graph's own error holds that graph alone (#8202); an error of no graph — the orders,
+      // the connection, the snapshot — or no graph left whole leaves nothing to lead.
+      for (const e of demands.errors)
+        if (e.realm) unled.push({ realm: e.realm, code: `${e.source}:${e.code}` });
+      if (demands.errors.some((e) => !e.realm) || unled.length === read.length) {
         said.push(
           w().leadIncomplete(demands.errors.map((e) => `${e.source}:${e.code}`).join(", ")),
         );
         return said;
       }
+      const unread = new Set([...failed, ...unled.map((h) => h.realm)]);
+      demands.start = demands.start.filter((row) => !unread.has(String(row.realm)));
       // An order put between the open-orders read above and this one is absent from `owned`:
       // the run it marks stopping now waits for the next tact's read (review of №4050 [105]).
       const foreign = await foreignStops(authDir, base, token, runs);
@@ -73,7 +86,11 @@ export function leadAct(
           base,
           token,
           runs,
-          (realm) => readTape(base, token, realm, cursorOf(realm)),
+          // A graph not read this tact gets no stop order: its re-read refuses (#8202).
+          (realm) =>
+            unread.has(realm)
+              ? Promise.reject(new Error("graph_unread"))
+              : readTape(base, token, realm, cursorOf(realm)),
           gone,
         )),
       );

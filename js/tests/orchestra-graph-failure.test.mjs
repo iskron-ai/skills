@@ -1,0 +1,73 @@
+// Behavioural probes of one bad graph in a tact (bridge/orchestra-tact.ts, orchestra-scope.ts,
+// orchestra-lead.ts — graph @nks/nks-dev, nodes #8200, #8202): a bare graph name resolves only to
+// the own account's graph of that slug, a graph that does not resolve or read is that graph's
+// error alone — its cursor stays, no stop of it goes out — and the other graphs are led as usual.
+// A real daemon against the fake NKS and a substitute `orca` (orchestra-raise-kit.mjs).
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { GOOD, invite, leading, REALM, ROOM, signal } from "./orchestra-raise-kit.mjs";
+
+const TEAM = "@nks/drugoy";
+const cursors = (o) =>
+  JSON.parse(readFileSync(join(o.dir, "run", "orchestra-cursors.json"), "utf8")).realms;
+const stopsSent = (o) => o.fake.state.orders.human.filter((h) => h.method === "POST");
+
+test("scope: a bare mind is the own account's mind, never another owner's of the same slug", async (t) => {
+  // The fake lists @nks/mind, @tester/mind and @other/mind; the key's account is @tester.
+  const o = await leading(t, { extraRealm: "mind" });
+  await o.queue([invite(9, GOOD)]);
+  const r = await o.step();
+  assert.equal(r.code, 0, r.err + r.out);
+  assert.match(r.out, /@tester\/mind: invites/, r.out);
+  assert.doesNotMatch(r.out, /@other\/mind|@nks\/mind/, r.out);
+  assert.ok(cursors(o)["@tester/mind"], JSON.stringify(cursors(o)));
+});
+
+test("scope: a bare mind without the own graph is that graph's named error, others led", async (t) => {
+  const o = await leading(t, { extraRealm: "mind" });
+  // Another owner's mind alone carries the slug: still not the key's own graph.
+  o.fake.state.realms = o.fake.state.realms.filter(
+    (r) => !r.canon.endsWith("/mind") || r.canon === "@other/mind",
+  );
+  await o.queue([invite(9, GOOD)]);
+  const r = await o.step();
+  assert.notEqual(r.code, 0, r.out);
+  assert.match(r.err + r.out, /graph mind did not read \(no_own_graph\)/, r.err + r.out);
+  assert.doesNotMatch(r.err + r.out, /@other\/mind/);
+  assert.match(r.err + r.out, /invite 9: launched/);
+  assert.deepEqual(Object.keys(cursors(o)), [REALM]);
+});
+
+test("tact: a graph that does not read keeps its cursor and gets no stop; the other graph passes", async (t) => {
+  const o = await leading(t, {
+    extraRealm: TEAM,
+    env: { ISKRON_ORCHESTRA_RAISE_WINDOW_MS: "4000", FAKE_ORCA_WAIT_EXIT: "0" },
+  });
+  const both = (own, team = {}) =>
+    o.fake.control({ orchestra: { realms: { [REALM]: own, [TEAM]: { invites: [], ...team } } } });
+  await both({ invites: [invite(9, GOOD)], signals: [] });
+  assert.match((await o.step()).out, /invite 9: launched/);
+  // The seat sits down in no case: past the window it is a failed launch, due for a stop.
+  await both({ invites: [], signals: [signal(1, 9, [])] });
+  const raised = await o.step();
+  assert.equal(raised.code, 0, raised.err);
+  const before = cursors(o)[REALM].cursor;
+  await new Promise((done) => setTimeout(done, 4_500));
+  await both({ refuse: 503 }, { signals: [{ ...signal(1, 9, []), cursor: "t1" }] });
+  const r = await o.step();
+  assert.notEqual(r.code, 0, r.out);
+  assert.match(r.err, new RegExp(`graph ${REALM} did not read \\(503\\)`), r.err);
+  assert.equal(stopsSent(o).length, 0, "no stop of the unread graph");
+  assert.equal(cursors(o)[REALM].cursor, before, "the unread graph's cursor stays");
+  assert.equal(cursors(o)[TEAM].cursor, "t1", "the read graph's cursor moves");
+  // Read again, the same graph gets its stop: it was held, not forgotten.
+  await o.fake.control({ orders_stop_answer: { status: 201, body: { id: "order-1" } } });
+  await both({ invites: [], signals: [signal(1, 9, [])] });
+  const again = await o.step();
+  assert.match(again.out, /invite 9: no_join, stop_ordered/, again.out + again.err);
+  assert.equal(stopsSent(o).length, 1);
+  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping");
+});

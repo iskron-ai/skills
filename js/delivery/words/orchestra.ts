@@ -29,7 +29,7 @@ export interface OrchestraWords {
   step: (parts: string) => string;
   /** Один граф такта: приглашения, сигналы и их поводы (api-слова поводов). */
   tactRealm: (realm: string, invites: number, signals: number, causes: string) => string;
-  /** Почему такт отказан: граф не прочитан; курсоры не двинуты, приказов нет. */
+  /** Граф такта не разрешён, не прочитан или не ведён: его курсор не двинут, его остановов нет; прочие ведутся. */
   stepReadError: (realm: string, why: string) => string;
   /** Короткая форма живого места не разрешается списком графов — граница неполна, такт отказан. */
   stepUnresolvedRealm: (realm: string, why: string) => string;
@@ -124,7 +124,7 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
     tactRealm: (realm, invites, signals, causes) =>
       `${realm}: приглашений ${invites}, сигналов ${signals}${causes ? ` (${causes})` : ""}`,
     stepReadError: (realm, why) =>
-      `такт отказан целиком: ${realm} не прочитан (${why}) — курсоры не двинуты, приказов останова нет`,
+      `граф ${realm} не прочитан (${why}) — его курсор не двинут, его остановов нет; прочие графы такт ведёт как обычно`,
     stepUnresolvedRealm: (realm, why) =>
       `такт отказан: ${realm} — граф живого места назван короткой формой и не разрешается списком графов (${why}); граница неполна, курсоры не двинуты`,
     stepNoApi: () =>
@@ -209,7 +209,7 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
     tactRealm: (realm, invites, signals, causes) =>
       `${realm}: invites ${invites}, signals ${signals}${causes ? ` (${causes})` : ""}`,
     stepReadError: (realm, why) =>
-      `the tact is refused whole: ${realm} did not read (${why}) — no cursor moved, no stop order went out`,
+      `graph ${realm} did not read (${why}) — its cursor did not move, no stop of it went out; the other graphs are led as usual`,
     stepUnresolvedRealm: (realm, why) =>
       `the tact is refused: ${realm} — a live place's graph is named by its short form and the realm list does not resolve it (${why}); the boundary is incomplete, no cursor moved`,
     stepNoApi: () =>

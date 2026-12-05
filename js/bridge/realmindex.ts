@@ -30,3 +30,14 @@ export function canonIn(index: RealmIndex, name: string): string | null {
   const hits = index.bySlug.get(t) ?? [];
   return hits.length === 1 ? hits[0] : null;
 }
+
+/** As the api reads a name: @owner/slug as is, rN by its short_id, a bare slug — only the own
+ * account's graph of that slug (own: the handle without "@"); none, or no own handle — null. */
+export function ownCanonIn(index: RealmIndex, name: string, own: string | null): string | null {
+  const t = name.trim();
+  if (/^@[^/\s]+\/[^/\s]+$/.test(t)) return t;
+  if (/^r\d+$/i.test(t)) return canonIn(index, t);
+  if (!own) return null;
+  const mine = `@${own.replace(/^@/, "")}/${t}`.toLowerCase();
+  return (index.bySlug.get(t) ?? []).find((c) => c.toLowerCase() === mine) ?? null;
+}
