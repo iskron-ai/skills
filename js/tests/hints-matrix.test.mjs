@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
-import { BUILT_BRIDGE, BUILT_EXTENSION, BUILT_PLUGIN, REPO } from "./built.mjs";
+import { BUILT, BUILT_BRIDGE, BUILT_EXTENSION, BUILT_PLUGIN, REPO } from "./built.mjs";
 import { pastRelease, startFakeNks } from "./fake-nks.mjs";
 import { plugin as opencode } from "./opencode-kit.mjs";
 
@@ -25,7 +25,11 @@ const OLD = {
     join(REPO, "skills/establish-mcp/scripts/opencode-plugin.js"),
   extension: process.env.ISKRON_OLD_EXTENSION || join(REPO, "extensions/iskron.js"),
 };
-const NEW = { bridge: BUILT_BRIDGE, plugin: BUILT_PLUGIN, extension: BUILT_EXTENSION };
+const NEW = {
+  bridge: process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE,
+  plugin: BUILT_PLUGIN,
+  extension: BUILT_EXTENSION,
+};
 // A tree whose committed outputs already carry the hints wake (a release PR) has no past
 // release beside it: the rows with an old part have nothing to run against.
 const NO_PAST = readFileSync(OLD.bridge, "utf8").includes("hints-wake")
@@ -229,6 +233,51 @@ async function openCode(t, { clientOld, bridgeOld }) {
   return { body, wake: rec.prompts.map((p) => p.text).join("\n") };
 }
 
+// ── dsh: the actual door reader, with the bridge of the same session ───────────
+
+async function dsh(t) {
+  const s = await stage(t, false);
+  Object.assign(process.env, s.env);
+  const plugin = await import(
+    pathToFileURL(join(BUILT, "skills/establish-mcp/references/dsh-plugin/index.js")).href
+  );
+  const handlers = new Map();
+  const logs = [];
+  const messages = [];
+  plugin.apply({
+    on: (n, fn) => handlers.set(n, fn),
+    logger: { info: (l) => logs.push(String(l)) },
+  });
+  const session = { id: "matrix-dsh" };
+  const agent = {
+    session,
+    status: "idle",
+    ctx: { systemPrompt: { section: () => undefined } },
+    followup: (m) => messages.push(m.content[0].text),
+  };
+  handlers.get("agent/created")({ agent, source: "startup" });
+  t.after(() => handlers.get("session/disposed")?.(session));
+  const call = rpc(t, s.bridge, s);
+  const init = {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "dsh-mcp-client" },
+  };
+  assert.ok((await call("initialize", init)).result, "the bridge did not open");
+  await call("tools/call", { name: "iskron_stand", arguments: STAND });
+  await waitFor(() => s.fake.state.ws.size === 1, "the seat's socket");
+  await waitFor(() => logs.some((l) => l.includes("слушаю стояние")), "dsh to attach");
+  await delay(200);
+  await s.fake.control({ look_meta: [META] });
+  const body = textOf(await call("tools/call", { name: "iskron_look", arguments: LOOK }));
+  await s.fake.control({ ws_send: JSON.stringify(FRAME) });
+  await waitFor(() => messages.some((m) => m.includes(WORD)), "the wake in dsh");
+  await delay(300);
+  const next = textOf(await call("tools/call", { name: "iskron_look", arguments: LOOK }));
+  assert.equal(count(next), 0, `the hint returned again:\n${next}`);
+  return { body, wake: messages.join("\n") };
+}
+
 // ── the matrix ──────────────────────────────────────────────────────────────────
 
 const ROWS = [
@@ -250,8 +299,9 @@ const ROWS = [
   ["3 old/new/-", "opencode", { clientOld: true, bridgeOld: false }, "body"],
   ["5 new/old/-", "opencode", { clientOld: false, bridgeOld: true }, "body"],
   ["7 new/new/-", "opencode", { clientOld: false, bridgeOld: false }, "wake"],
+  ["7 new/new/-", "dsh", {}, "body"],
 ];
-const RUN = { "claude-code": claudeCode, pi, opencode: openCode };
+const RUN = { "claude-code": claudeCode, pi, opencode: openCode, dsh };
 
 for (const [row, harness, parts, where] of ROWS) {
   const old = !!(parts.bridgeOld || parts.watchdogOld || parts.clientOld);

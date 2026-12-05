@@ -22,15 +22,18 @@ cd "$(dirname "$0")/.."
 
 RELEASE_AUTHOR="41898282+github-actions[bot]@users.noreply.github.com"
 RELEASE_COMMITTER="noreply@github.com"
-outputs=(
-  skills/establish-mcp/scripts/iskron.mjs
-  skills/establish-mcp/scripts/opencode-plugin.js
-  skills/establish-mcp/references/agy-plugin/hook.mjs
-  extensions/iskron.js
-  skills/product-roadmap/references/roadmap-template.html
-  hooks/onboard.mjs
-  hooks/rituals.mjs
-)
+# Список — из сборки; не исполняем build.mjs, чтобы не требовать esbuild.
+output_list="$(node -e '
+  const source = require("node:fs").readFileSync("js/build.mjs", "utf8");
+  const match = source.match(/const OUTPUTS = \[([\s\S]*?)\];/);
+  if (!match) throw new Error("js/build.mjs: OUTPUTS not found");
+  const outputs = JSON.parse("[" + match[1].replace(/,\s*$/, "") + "]");
+  if (!outputs.length || outputs.some((path) => typeof path !== "string" || !path || path.includes("\n")))
+    throw new Error("js/build.mjs: invalid OUTPUTS");
+  console.log(outputs.join("\n"));
+')"
+outputs=()
+while IFS= read -r output; do outputs+=("$output"); done <<< "$output_list"
 release_branch() { [[ "$1" == release-please--* ]]; }
 release_commit() {
   [[ "$(git log -1 --format=%ae "$1")" == "$RELEASE_AUTHOR" &&
