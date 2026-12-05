@@ -13,6 +13,17 @@ import {
 import { rpc } from "./status-kit.mjs";
 import { skillsDaemon, wait } from "./status-skills-kit.mjs";
 
+test("an older observation after a newer observation leaves the mark unchanged", async () => {
+  await skillsDaemon("opencode-iskron", async ({ link }) => {
+    const later = "2026-01-02T00:00:00.000Z";
+    const earlier = "2026-01-01T00:00:00.000Z";
+    const first = await rpc(link, "iskron/person_said", { observed_at: later }, 21);
+    const second = await rpc(link, "iskron/person_said", { observed_at: earlier }, 22);
+    assert.equal(first.result.person_said_at, later);
+    assert.equal(second.result.person_said_at, later);
+  });
+});
+
 test("human mark reaches register, persists in the hold record, and never moves backwards", async () => {
   await skillsDaemon("opencode-iskron", async ({ dir, fake, link }) => {
     const first = await rpc(link, "iskron/person_said", {}, 31);

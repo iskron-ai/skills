@@ -47,10 +47,12 @@ export async function runPersonSaid(msg: JsonRpcMessage): Promise<JsonRpcMessage
     typeof observed === "string" &&
     /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(observed) &&
     !Number.isNaN(Date.parse(observed)) &&
-    new Date(observed).toISOString() === observed &&
-    observed <= now &&
-    (!H.personSaidAt || observed >= H.personSaidAt);
-  const stamp = valid ? observed : now;
+    new Date(observed).toISOString() === observed;
+  if (observed !== undefined && !valid)
+    return { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "Invalid observed_at" } };
+  if (valid && observed <= now && H.personSaidAt && observed <= H.personSaidAt)
+    return { jsonrpc: "2.0", id: msg.id, result: { person_said_at: H.personSaidAt } };
+  const stamp = valid && observed <= now ? observed : now;
   if (!H.personSaidAt || stamp > H.personSaidAt) H.personSaidAt = stamp;
   const mark = H.personSaidAt;
   const key = H.currentKey;
