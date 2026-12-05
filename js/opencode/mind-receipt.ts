@@ -20,6 +20,11 @@ export function createMindReceipt() {
       given?: boolean;
     }>;
   return {
+    async restored(door: Door | null): Promise<void> {
+      await door
+        ?.request(method("context-restored"), {}, { timeoutMs: 10_000, service: true })
+        .catch(() => {});
+    },
     async prepare(session: string, door: Door | null, text: string | null): Promise<boolean> {
       if (!door || !text || pending.has(session)) return true;
       const state = await call(door, {}).catch(() => null);

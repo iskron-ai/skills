@@ -1,5 +1,5 @@
 // Recovery after an observed fill collapse (graph @nks/nks-dev, node #10121).
-import { CONTEXT_GATE, tool } from "../delivery/index.ts";
+import { CONTEXT_GATE, method, tool } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { scoped } from "../shared/scope.ts";
 import { readsOnly } from "../shared/toolreads.ts";
@@ -78,6 +78,12 @@ const refusalReason = (): string => {
   const fault = recoveryFault();
   return fault ? words(CONTEXT_GATE).storage(fault) : words(CONTEXT_GATE).refused;
 };
+
+export function localContextRestored(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null {
+  if (msg.method !== method("context-restored")) return null;
+  state.contextRestored = ++state.contextRestoredSerial;
+  return Promise.resolve({ jsonrpc: "2.0", id: msg.id, result: {} });
+}
 
 /** Local confirmation uses known realm aliases and never registers or resolves over the network. */
 export function contextCall(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null {

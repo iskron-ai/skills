@@ -283,6 +283,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         if (hook === "context" && !stops.halted(sid)) turnStarted(sid, req.messages);
         annotate(req, (s) => half.leadOf(s));
         if (hook === "compaction") {
+          await mindReceipt.restored(half.bridgeOf(sid));
           hookContext.compact(sid);
           compaction.instruct(req);
         } else await compaction.tell(req);

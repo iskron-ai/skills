@@ -78,3 +78,21 @@ test("a prepared but interrupted prompt does not consume the slice", async (t) =
     await oc.stop();
   }
 });
+
+test("compaction arms the next MCP request with context restoration", async (t) => {
+  const s = await setup(t);
+  const project = realpathSync(s.cwd);
+  writeAgents(project);
+  const oc = await rootPlugin(s, project);
+  try {
+    oc.create("root");
+    await oc.turn("root", "go");
+    const before = s.fake.state.mcpRequests.length;
+    await oc.compact("root");
+    await oc.turn("root", "after compaction");
+    const requests = s.fake.state.mcpRequests.slice(before);
+    assert.equal(requests[0]?.restored, "1", JSON.stringify(requests));
+  } finally {
+    await oc.stop();
+  }
+});
