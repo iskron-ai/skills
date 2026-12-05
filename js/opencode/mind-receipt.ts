@@ -10,6 +10,7 @@ type Pending = {
   epoch: number;
   inserted?: number;
   committing?: boolean;
+  stale?: boolean;
 };
 
 export function createMindReceipt() {
@@ -21,10 +22,15 @@ export function createMindReceipt() {
       given?: boolean;
     }>;
   return {
-    async restored(door: Door | null): Promise<void> {
+    async restored(door: Door | null, session: string): Promise<void> {
+      const p = pending.get(session);
+      if (p) p.stale = true;
       await door
         ?.request(method("context-restored"), {}, { timeoutMs: 10_000, service: true })
         .catch(() => {});
+    },
+    hasFallback(session: string): boolean {
+      return !!pending.get(session)?.stale;
     },
     async prepare(session: string, door: Door | null, text: string | null): Promise<boolean> {
       if (!door || !text || pending.has(session)) return true;
@@ -34,22 +40,35 @@ export function createMindReceipt() {
         pending.set(session, { text, door, gen: state.gen, epoch: state.epoch });
       return true;
     },
+    async replace(session: string, door: Door | null, text: string): Promise<void> {
+      pending.delete(session);
+      if (!door) return;
+      const state = await call(door, {}).catch(() => null);
+      if (state?.gen && !state.given)
+        pending.set(session, {
+          text,
+          door,
+          gen: state.gen,
+          epoch: state.epoch,
+          inserted: Date.now(),
+        });
+    },
     async insert(session: string, system: { type: string; text: string }[]): Promise<void> {
       const p = pending.get(session);
       if (!p || p.committing) return;
       const state = await call(p.door, {}).catch(() => null);
       if (pending.get(session) !== p) return;
-      if (state && (state.given || state.gen !== p.gen || state.epoch !== p.epoch)) {
+      if (state && (state.given || state.gen !== p.gen || (!p.stale && state.epoch !== p.epoch))) {
         pending.delete(session);
         return;
       }
       p.inserted ??= Date.now();
-      system.push({ type: "text", text: p.text });
+      if (!system.some((part) => part.text === p.text)) system.push({ type: "text", text: p.text });
     },
     onEvent(event: { type?: string; created?: number; data?: { sessionID?: string } }): void {
       if (!event.data?.sessionID) return;
       const p = pending.get(event.data.sessionID);
-      if (!p || p.inserted === undefined || p.committing) return;
+      if (!p || p.stale || p.inserted === undefined || p.committing) return;
       if (event.type === "session.execution.failed" || event.type === "session.idle") {
         p.inserted = undefined;
         return;

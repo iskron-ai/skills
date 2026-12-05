@@ -284,10 +284,18 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         if (hook === "context" && !stops.halted(sid)) turnStarted(sid, req.messages);
         annotate(req, (s) => half.leadOf(s));
         if (hook === "compaction") {
-          await mindReceipt.restored(half.bridgeOf(sid));
+          await mindReceipt.restored(half.bridgeOf(sid), sid);
           hookContext.compact(sid);
           compaction.instruct(req);
-        } else await compaction.tell(req);
+        } else {
+          try {
+            const fresh = await compaction.tell(req);
+            if (fresh) await mindReceipt.replace(sid, half.bridgeOf(sid), fresh);
+          } catch (e) {
+            if (!mindReceipt.hasFallback(sid)) throw e;
+            req.system.push({ type: "text", text: words(MIND_SLICE).unread((e as Error).message) });
+          }
+        }
         if (hook === "context") {
           try {
             spawnStarts.guard(sid);

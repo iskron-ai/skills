@@ -130,3 +130,59 @@ test("a refused startup read does not mark the holder's slice given", async (t) 
     await oc.stop();
   }
 });
+
+test("compaction replaces an unconfirmed startup slice with the fresh rules", async (t) => {
+  const s = await setup(t);
+  const project = realpathSync(s.cwd);
+  writeAgents(project);
+  await s.fake.control({ mind: { rules: [{ seq: 31, name: "OldRule" }] } });
+  const oc = await rootPlugin(s, project);
+  try {
+    oc.create("root");
+    const first = await oc.turn("root", "first");
+    assert.match(first.system, /OldRule/);
+    oc.emit(execution("failed", "root"));
+    await new Promise((resolve) => setImmediate(resolve));
+    await s.fake.control({ mind: { rules: [{ seq: 31, name: "NewRule" }] } });
+    await oc.compact("root");
+    const next = await oc.turn("root", "after compaction");
+    assert.match(next.system, /NewRule/);
+    assert.doesNotMatch(next.system, /OldRule/);
+    oc.emit(execution("succeeded", "root"));
+    await new Promise((resolve) => setImmediate(resolve));
+    const later = await oc.turn("root", "stand", () => [
+      { tool: "iskron_stand", input: { realm: "@nks/drugoy", karta: 48, name: "other" } },
+    ]);
+    assert.doesNotMatch(JSON.stringify(later.calls), /NewRule/);
+  } finally {
+    await oc.stop();
+  }
+});
+
+test("refused compaction reread carries only the saved slice without confirming it", async (t) => {
+  const s = await setup(t);
+  const project = realpathSync(s.cwd);
+  writeAgents(project);
+  const rules = [{ seq: 31, name: "OldRule" }];
+  await s.fake.control({ mind: { rules } });
+  const oc = await rootPlugin(s, project);
+  try {
+    oc.create("root");
+    await oc.turn("root", "first");
+    oc.emit(execution("failed", "root"));
+    await new Promise((resolve) => setImmediate(resolve));
+    await s.fake.control({ mind: { rules, refuse: "unavailable" } });
+    await oc.compact("root");
+    const fallback = await oc.turn("root", "after compaction");
+    assert.equal((fallback.system.match(/OldRule/g) ?? []).length, 1);
+    oc.emit(execution("succeeded", "root"));
+    await new Promise((resolve) => setImmediate(resolve));
+    await s.fake.control({ mind: { rules: [{ seq: 31, name: "NewRule" }] } });
+    const next = await oc.turn("root", "stand", () => [
+      { tool: "iskron_stand", input: { realm: "@nks/drugoy", karta: 48, name: "other" } },
+    ]);
+    assert.match(JSON.stringify(next.calls), /NewRule/);
+  } finally {
+    await oc.stop();
+  }
+});
