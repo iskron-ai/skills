@@ -52,28 +52,42 @@ async function satelliteRules(strict = false): Promise<string[]> {
   return [await mindSlice(callTool, { handle, list, strict })];
 }
 
-const delivered = scoped(() => ({ gen: null as string | null }));
+const delivered = scoped(() => ({ gen: null as string | null, epoch: 0 }));
+
+export function clearHolderSlice(): void {
+  delivered.gen = null;
+  delivered.epoch++;
+}
 
 /** A harness acknowledges only the holder that owned the inserted slice. */
 export function localMindReceipt(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null {
   if (msg.method !== method("mind-receipt")) return null;
   const gen = holderGeneration();
-  if (gen && msg.params?.delivered === gen) delivered.gen = gen;
+  if (gen && msg.params?.delivered === gen && msg.params?.epoch === delivered.epoch)
+    delivered.gen = gen;
   return Promise.resolve({
     jsonrpc: "2.0",
     id: msg.id,
-    result: { gen, given: !!gen && delivered.gen === gen },
+    result: { gen, epoch: delivered.epoch, given: !!gen && delivered.gen === gen },
   });
 }
 
 export async function holderSlice(restored = false): Promise<string> {
+  if (restored) clearHolderSlice();
   const gen = holderGeneration();
+  const epoch = delivered.epoch;
   if (!restored && gen && delivered.gen === gen) return words(MIND_SLICE).repeated();
   try {
     const slice = hasSettings()
       ? await mindSlice(callTool, { strict: true })
       : (await satelliteRules(true)).join("\n");
-    if (slice && slice !== words(MIND_SLICE).absent() && gen && holderGeneration() === gen)
+    if (
+      slice &&
+      slice !== words(MIND_SLICE).absent() &&
+      gen &&
+      holderGeneration() === gen &&
+      delivered.epoch === epoch
+    )
       delivered.gen = gen;
     return slice;
   } catch (e) {

@@ -46,3 +46,19 @@ test("a refused mind read does not consume the holder's slice", async (t) => {
   const second = await stand(b, { realm: "@nks/drugoy", karta: 48, name: "proba-b" });
   assert.ok(textOf(second).includes("Rule"), textOf(second));
 });
+
+for (const refuse of [true, false]) {
+  test(`restoration resets the holder mark before reread (refused=${refuse})`, async (t) => {
+    const { fake, up } = await setup(t);
+    const rules = [{ seq: 30, name: "Rule", text: "Detail" }];
+    await fake.control({ mind: { rules } });
+    const b = await up();
+    assert.match(textOf(await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" })), /Rule/);
+    await fake.control({ mind: { rules, ...(refuse ? { refuse: "unavailable" } : {}) } });
+    const restored = await stand(b, { realm: "@nks/nks-dev", context_restored: true });
+    assert.equal(textOf(restored).includes("Rule"), !refuse);
+    await fake.control({ mind: { rules } });
+    const next = await stand(b, { realm: "@nks/drugoy", karta: 48, name: "other" });
+    assert.equal(textOf(next).includes("Rule"), refuse, textOf(next));
+  });
+}

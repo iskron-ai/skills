@@ -7,6 +7,7 @@ type Pending = {
   text: string;
   door: Door;
   gen: string;
+  epoch: number;
   inserted?: number;
   committing?: boolean;
 };
@@ -16,6 +17,7 @@ export function createMindReceipt() {
   const call = (door: Door, params: object) =>
     door.request(method("mind-receipt"), params, { timeoutMs: 10_000, service: true }) as Promise<{
       gen?: string | null;
+      epoch: number;
       given?: boolean;
     }>;
   return {
@@ -29,7 +31,7 @@ export function createMindReceipt() {
       const state = await call(door, {}).catch(() => null);
       if (!state) return false;
       if (state.gen && !state.given && !pending.has(session))
-        pending.set(session, { text, door, gen: state.gen });
+        pending.set(session, { text, door, gen: state.gen, epoch: state.epoch });
       return true;
     },
     async insert(session: string, system: { type: string; text: string }[]): Promise<void> {
@@ -37,7 +39,7 @@ export function createMindReceipt() {
       if (!p || p.committing) return;
       const state = await call(p.door, {}).catch(() => null);
       if (pending.get(session) !== p) return;
-      if (state && (state.given || state.gen !== p.gen)) {
+      if (state && (state.given || state.gen !== p.gen || state.epoch !== p.epoch)) {
         pending.delete(session);
         return;
       }
@@ -60,7 +62,7 @@ export function createMindReceipt() {
         return;
       p.committing = true;
       const session = event.data.sessionID;
-      void call(p.door, { delivered: p.gen })
+      void call(p.door, { delivered: p.gen, epoch: p.epoch })
         .then((result) => {
           if (pending.get(session) === p && (result.given || result.gen !== p.gen))
             pending.delete(session);
