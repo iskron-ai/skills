@@ -101,7 +101,7 @@ export function leadAct(
           launchers,
           runs,
           canon,
-          (row) => roleRefusal(base, token, row),
+          (row) => roleRefusal(base, token, row, Object.values(runs)),
           gone,
         )),
       );

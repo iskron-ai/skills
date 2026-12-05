@@ -45,7 +45,9 @@ export const SHARE_CLAIMED = "dormant_share_claimed";
  * the call ends with; the read's refusal rides out as thrown.
  */
 export async function pairFor(base: string, token: string, r: Run): Promise<string | null> {
-  const revoked = await seatRevoked(base, token, r.room, r.invite, r.dormant?.karta ?? undefined);
+  const revoked = await seatRevoked(base, token, r.room, r.invite, r.dormant?.karta ?? undefined, [
+    r,
+  ]);
   if (revoked && revoked !== "seat_revoked") throw new Error(revoked);
   if (revoked) return revoked;
   const { entries } = await readCaseHistory(base, token, r.room, Math.max(0, r.invite - 1));

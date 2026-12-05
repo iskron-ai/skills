@@ -380,7 +380,7 @@ export async function stepDormant(
         out.push(w().leadRow(r.realm, r.room, r.invite, claimed));
         continue;
       }
-      const roleWhy = await roleRefusal(base, token, { ...r });
+      const roleWhy = await roleRefusal(base, token, { ...r }, [r]);
       const afterRole = readRuns(authDir)[key];
       if (
         gone?.gone ||

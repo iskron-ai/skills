@@ -1,5 +1,6 @@
 // Flat NodeView read, observed on API 0.185.4; only adhikarin is executable (#5042).
 import { namedFetch } from "../shared/http.ts";
+import type { Run } from "./orchestra-runs.ts";
 import { seatRevoked } from "./orchestra-seat-revoked.ts";
 import { ORCHESTRA_SESSION_HEADER, ORCHESTRA_SESSION_ID } from "./orchestra-session.ts";
 
@@ -7,6 +8,7 @@ export async function roleRefusal(
   base: string,
   token: string,
   row: Record<string, unknown>,
+  runs: readonly Run[] = [],
 ): Promise<string | null> {
   const seq = row.karta;
   if (!Number.isSafeInteger(seq) || Number(seq) <= 0 || typeof row.realm !== "string")
@@ -41,6 +43,7 @@ export async function roleRefusal(
         row.room,
         Number(row.invite),
         typeof dormant?.karta === "string" ? dormant.karta : undefined,
+        runs,
       );
     }
     if (node.manifested_as === "svatantra") return "human_role_not_executable";

@@ -13,7 +13,13 @@ const entries = (reason, authorRole = role) =>
     cursor: 3,
     items: [
       { id: 1, kind: "joined", author_standing_id: seat, author_karta_node_id: authorRole },
-      { id: 2, kind: "left", author_standing_id: seat, payload: { reason } },
+      {
+        id: 2,
+        kind: "left",
+        author_standing_id: null,
+        line: { key: `member:${seat}` },
+        payload: { reason },
+      },
       { id: 3, kind: "invite", to_karta_node_id: role },
     ],
   }).entries;
@@ -25,6 +31,17 @@ test("revoked seat blocks only its role in the same case", () => {
   assert.equal(revokedForRole(entries("revoked", other), role).revoked, false);
   const missing = entries("revoked").slice(1);
   assert.deepEqual(revokedForRole(missing, role).unmatched, [seat]);
+  assert.equal(revokedForRole(entries("revoked"), role, new Set([seat])).revoked, false);
+  assert.equal(
+    revokedForRole(entries("revoked"), role, new Set([seat]), new Set([seat])).revoked,
+    true,
+  );
+  const self = entries("revoked");
+  self[1].author_standing_id = seat;
+  assert.equal(revokedForRole(self, role).revoked, false);
+  assert.equal(revokedForRole(self, role, new Set(), new Set([seat])).revoked, true);
+  self[1].author_standing_id = other;
+  assert.equal(revokedForRole(self, role, new Set([seat])).revoked, true);
 });
 
 for (const [reason, authorRole, blocked] of [
@@ -39,7 +56,13 @@ for (const [reason, authorRole, blocked] of [
       status: "open",
       entries: [
         { id: 1, kind: "joined", author_standing_id: seat, author_karta_node_id: authorRole },
-        { id: 2, kind: "left", author_standing_id: seat, payload: { reason } },
+        {
+          id: 2,
+          kind: "left",
+          author_standing_id: null,
+          line: { key: `member:${seat}` },
+          payload: { reason },
+        },
         { id: 3, kind: "invite", to_karta_node_id: role },
       ],
     };
