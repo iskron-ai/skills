@@ -18,3 +18,15 @@ test("context restoration marks exactly the next MCP request", async (t) => {
   assert.equal(requests[1]?.restored, null);
   assert.equal(requests[0]?.msg.params?._meta, undefined);
 });
+
+test("a request reset before any response retains the restoration mark for its retry", async (t) => {
+  const { fake, up } = await setup(t);
+  const b = await up();
+  await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
+  await fake.control({ mcpDrop: 1, mcpDropAction: "iskron_search:undefined" });
+  const before = fake.state.mcpRequests.length;
+  await stand(b, { realm: "@nks/nks-dev", context_restored: true });
+  const requests = fake.state.mcpRequests.slice(before);
+  assert.equal(requests[0]?.restored, "1");
+  assert.equal(requests[1]?.restored, "1");
+});

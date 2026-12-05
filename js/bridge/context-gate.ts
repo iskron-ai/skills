@@ -113,7 +113,7 @@ export function contextCall(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null
       } catch (e) {
         return answer(msg, words(CONTEXT_GATE).storage((e as Error).message), true);
       }
-      state.contextRestored = true;
+      state.contextRestored = ++state.contextRestoredSerial;
       return answer(msg, `${words(CONTEXT_GATE).confirmed}\n${await holderSlice(true)}`);
     })();
   }

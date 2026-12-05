@@ -40,7 +40,8 @@ export interface Standing {
 // One server session per bridge session (shared/scope.ts): the machine daemon has many.
 export const state = scoped(() => ({
   sessionId: null as string | null,
-  contextRestored: false,
+  contextRestored: 0,
+  contextRestoredSerial: 0,
   confirmedSession: null as string | null, // survives a failed reopen
   protocolVersion: null as string | null,
   initParams: null as unknown, // params of the harness's initialize, for transparent replay
@@ -276,12 +277,14 @@ async function postOnce(
   const sent = isInit ? { ...msg, params: withHintsAsked(withFieldsAsked(msg.params)) } : msg;
   const send = (): Promise<Response> => {
     const restored = state.contextRestored;
-    state.contextRestored = false;
     return namedFetch(CFG.serverUrl, {
       method: "POST",
       headers: restored ? { ...headers, "x-context-restored": "1" } : headers,
       body: JSON.stringify(sent),
       signal: AbortSignal.timeout(CFG.timeoutMs),
+    }).then((response) => {
+      if (restored && state.contextRestored === restored) state.contextRestored = 0;
+      return response;
     });
   };
   let res: Response;
