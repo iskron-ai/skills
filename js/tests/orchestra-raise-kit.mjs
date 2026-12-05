@@ -142,7 +142,16 @@ export const cover = (dir, text = coverOf()) => {
 /** A leading daemon: flag on, the fake's api beside a hold record, a substitute orca on PATH. */
 export async function leading(
   t,
-  { descriptions, projects, env = {}, admitted = true, whoami, covered = coverOf(), holons } = {},
+  {
+    descriptions,
+    projects,
+    env = {},
+    admitted = true,
+    whoami,
+    covered = coverOf(),
+    holons,
+    extraRealm,
+  } = {},
 ) {
   // Short: the daemon's sockets live under it, and a Unix socket path is capped near 104 bytes.
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "iskron-or-")));
@@ -167,6 +176,17 @@ export async function leading(
       at: Date.now(),
     }) + "\n",
   );
+  if (extraRealm)
+    writeFileSync(
+      join(dir, "standings", "probe-2.hold"),
+      JSON.stringify({
+        realm: extraRealm,
+        karta: 931,
+        name: "probe-2",
+        url: `${fake.base}/channel/ws/probe-2`,
+        at: Date.now(),
+      }) + "\n",
+    );
   mkdirSync(join(dir, "run"), { recursive: true, mode: 0o700 }); // the seam refuses a shared dir
   writeFileSync(join(dir, "run", "orchestra.json"), JSON.stringify({ on: true, realms: [REALM] }));
   const bin = join(dir, "bin");
@@ -242,18 +262,26 @@ export async function leading(
       return (existsSync(f) && JSON.parse(readFileSync(f, "utf8")).clones) || {};
     },
     queue: (invites, signals = []) => {
-      const room = (fake.state.caseRooms[ROOM] ??= { status: "open", entries: [] });
-      for (const i of invites)
-        if (!room.entries.some((e) => e.id === i.entry_id))
-          room.entries.push({
-            id: i.entry_id,
-            kind: "invite",
-            to_karta_node_id: `role-${i.karta_seq}`,
-          });
-      room.entries.sort((a, b) => a.id - b.id);
+      fake.state.caseRooms[ROOM] ??= { status: "open", entries: [] };
+      caseHistory(fake, invites);
       return fake.control({ orchestra: { realms: { [REALM]: { invites, signals } } } });
     },
   };
+}
+
+/** The case history a raise reads first (#12607): each invite's entry in an open case of its
+ * room — no left, nothing revoked. */
+export function caseHistory(fake, invites) {
+  for (const i of invites) {
+    const room = (fake.state.caseRooms[i.room_id ?? ROOM] ??= { status: "open", entries: [] });
+    if (!room.entries.some((e) => e.id === i.entry_id))
+      room.entries.push({
+        id: i.entry_id,
+        kind: "invite",
+        to_karta_node_id: `role-${i.karta_seq}`,
+      });
+    room.entries.sort((a, b) => a.id - b.id);
+  }
 }
 
 /** The CLI as a human types it at a terminal: under a pseudo-terminal of `script`, its words

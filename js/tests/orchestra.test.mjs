@@ -286,7 +286,7 @@ test("orchestra: step reads invites and raised from its cursor; a step sees only
   }
 });
 
-test("orchestra: a failed read refuses the whole tact — cursors unmoved, nothing ordered", async () => {
+test("orchestra: a failed read is that graph's error — its cursor unmoved, the other graph passes", async () => {
   const fake = await startFakeNks({ pat: "probe-pat" });
   const dir = mkdtempSync(join(tmpdir(), "iskron-orchestra-"));
   const d = await raiseReader(dir, fake);
@@ -312,11 +312,12 @@ test("orchestra: a failed read refuses the whole tact — cursors unmoved, nothi
     assert.equal(on.code, 0, on.err);
     const refused = await cli(["step", "--auth-dir", dir]).done;
     assert.equal(refused.code, 1, refused.out);
-    assert.match(refused.err, /такт отказан целиком/, refused.err);
-    assert.match(refused.err, /@nks\/drugoy/, refused.err);
-    assert.match(refused.err, /503/, refused.err);
-    assert.ok(!existsSync(cursorsAt(dir)), "a refused tact advanced no realm's cursor");
-    // The refusal kept the healthy realm's cursor too: its tape is read whole next time.
+    assert.match(refused.err, /граф @nks\/drugoy не прочитан \(503\)/, refused.err);
+    assert.match(refused.err, /@nks\/nks-dev: приглашений 0, сигналов 2/, refused.err);
+    const lying = JSON.parse(readFileSync(cursorsAt(dir), "utf8")).realms;
+    assert.equal(lying["@nks/drugoy"], undefined, "the unread graph's cursor did not move");
+    assert.ok(lying["@nks/nks-dev"], "the read graph's cursor moved");
+    // The healthy realm's tape is read on from its cursor; the failed one from its start.
     await fake.control({
       orchestra: {
         realms: {
@@ -330,7 +331,7 @@ test("orchestra: a failed read refuses the whole tact — cursors unmoved, nothi
     });
     const ok = await cli(["step", "--auth-dir", dir]).done;
     assert.equal(ok.code, 0, ok.err + ok.out);
-    assert.match(ok.out, /сигналов 3/, ok.out);
+    assert.match(ok.out, /@nks\/nks-dev: приглашений 0, сигналов 1/, ok.out);
     assert.match(ok.out, /@nks\/drugoy/, ok.out);
   } finally {
     await d.stop();
@@ -505,7 +506,7 @@ test("orchestra: the only live root place recorded rN — its graph resolves and
   }
 });
 
-test("orchestra: a live rN the realm list does not know — the tact is refused, boundary named incomplete", async () => {
+test("orchestra: a live rN the realm list does not know — that graph's named error, the rest passes", async () => {
   const fake = await startFakeNks({ pat: "probe-pat" });
   const dir = mkdtempSync(join(tmpdir(), "iskron-orchestra-"));
   const d = await raiseReader(dir, fake, ["r99"]);
@@ -515,10 +516,9 @@ test("orchestra: a live rN the realm list does not know — the tact is refused,
     assert.equal(on.code, 0, on.err);
     const r = await cli(["step", "--auth-dir", dir]).done;
     assert.equal(r.code, 1, r.out);
-    assert.match(r.err, /r99/, r.err);
-    assert.match(r.err, /не разрешается/, r.err);
-    assert.match(r.err, /граница неполна/, r.err);
-    assert.ok(!existsSync(cursorsAt(dir)), "a refused tact advanced nothing");
+    assert.match(r.err, /граф r99 не прочитан \(realm_unknown\)/, r.err);
+    const lying = JSON.parse(readFileSync(cursorsAt(dir), "utf8")).realms;
+    assert.deepEqual(Object.keys(lying), ["@nks/nks-dev"], "only the read graph moved");
   } finally {
     await d.stop();
     await fake.stop();
