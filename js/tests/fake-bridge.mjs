@@ -461,6 +461,13 @@ process.stdin.on("data", (chunk) => {
         () => ok(msg.id, { ended: true, failed, revoked, probably, ids }),
         Number(process.env.FB_END_DELAY_MS || 0),
       );
+    } else if (msg.method === "iskron/person_said") {
+      if (process.env.FB_CALLS)
+        appendFileSync(
+          process.env.FB_CALLS,
+          JSON.stringify({ name: msg.method, arguments: msg.params, pid: process.pid }) + "\n",
+        );
+      ok(msg.id, { person_said_at: new Date().toISOString() });
     } else if (msg.method === "iskron/usage") {
       // The session's spend from the OpenCode plugin (js/bridge/usage.ts, #6271).
       if (process.env.FB_CALLS)
