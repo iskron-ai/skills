@@ -246,7 +246,6 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         for (const w of start) prepared.put(w);
         // Raised for an invite: the case it was taken for, by the delivery, not the brief (#10043).
         prepared.put(spawnStarts.taken(sid));
-        // A service seating's stand was not read by the model; its rules go beside it.
         if (start.length && createdHere.has(sid)) {
           const text = await (rulesOf(sid, true) ?? Promise.resolve(null)).catch((e: Error) => {
             prepared.put(words(MIND_SLICE).unread(e.message));
@@ -275,7 +274,6 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   });
   cancelCompaction = () => compaction.sweep();
   // OpenCode's «completed» at the end of a lead subagent's turn — a word to the model that it is a turn (notice.ts).
-  // A turn of a stopped session reads the stop word here, not from its inbox (#7585).
   try {
     for (const hook of ["context", "compaction"] as const)
       await ctx.session.hook(hook, async (req) => {
@@ -300,7 +298,6 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
           if (spawnStarts.has(sid)) half.finishSeat(sid);
           const ready = hookContext.take(sid, req.messages);
           const direct = directWord(req.tools);
-          // A word laid by two prompts of one request goes into it once (#9654).
           for (const text of new Set(direct ? [...ready.words, direct] : ready.words))
             req.system.push({ type: "text", text });
           if (!closed(sid)) await mindReceipt.insert(sid, req.system);
