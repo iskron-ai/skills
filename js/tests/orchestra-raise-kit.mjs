@@ -261,9 +261,27 @@ export async function leading(
       const f = join(dir, "run", "orchestra-runs.json");
       return (existsSync(f) && JSON.parse(readFileSync(f, "utf8")).clones) || {};
     },
-    queue: (invites, signals = []) =>
-      fake.control({ orchestra: { realms: { [REALM]: { invites, signals } } } }),
+    queue: (invites, signals = []) => {
+      fake.state.caseRooms[ROOM] ??= { status: "open", entries: [] };
+      caseHistory(fake, invites);
+      return fake.control({ orchestra: { realms: { [REALM]: { invites, signals } } } });
+    },
   };
+}
+
+/** The case history a raise reads first (#12607): each invite's entry in an open case of its
+ * room — no left, nothing revoked. */
+export function caseHistory(fake, invites) {
+  for (const i of invites) {
+    const room = (fake.state.caseRooms[i.room_id ?? ROOM] ??= { status: "open", entries: [] });
+    if (!room.entries.some((e) => e.id === i.entry_id))
+      room.entries.push({
+        id: i.entry_id,
+        kind: "invite",
+        to_karta_node_id: `role-${i.karta_seq}`,
+      });
+    room.entries.sort((a, b) => a.id - b.id);
+  }
 }
 
 /** The CLI as a human types it at a terminal: under a pseudo-terminal of `script`, its words

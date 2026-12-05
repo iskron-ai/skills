@@ -95,25 +95,64 @@ async function asleep(t, n, env = {}) {
   return o;
 }
 
+test("dsh: a revoked joined role is not continued on its ownerless invite", async (t) => {
+  const o = await asleep(t, 201);
+  await o.room("open", [
+    share(201),
+    inviteEntry(201),
+    { ...joined(202, SEAT, 201), author_karta_node_id: KARTA },
+    { ...revoked(203), author_standing_id: LEAD, line: { key: `member:${SEAT}` } },
+    ownerless(204),
+    askRole(205),
+  ]);
+  await o.queue([ownerlessRow(204)]);
+  const out = (await o.step()).out;
+  assert.match(out, /invite 201: seat_revoked/, out);
+  assert.equal(o.dshCalls().length, 1);
+});
+
+test("dsh: platform-authored own exit revoke uses the registry and continues", async (t) => {
+  const o = await asleep(t, 301);
+  await o.room("open", [
+    share(301),
+    inviteEntry(301),
+    { ...joined(302, SEAT, 301), author_karta_node_id: KARTA },
+    { ...revoked(303), author_standing_id: null, line: { key: `member:${SEAT}` } },
+    ownerless(304),
+    askRole(305),
+  ]);
+  await o.queue([ownerlessRow(304)]);
+  const out = (await o.step()).out;
+  assert.match(out, /invite 301: dormant_woken_305, launched/, out);
+  assert.equal(o.dshCalls().length, 2);
+});
+
 test("dsh: the continuation registers on the ownerless invite its seat left, not the revoked pair", async (t) => {
   const o = await asleep(t, 201);
-  await o.room("open", [share(201), inviteEntry(201), revoked(202), ownerless(203), askRole(204)]);
-  await o.queue([ownerlessRow(203)]);
+  await o.room("open", [
+    share(201),
+    inviteEntry(201),
+    { ...joined(202, SEAT, 201), author_karta_node_id: KARTA },
+    { ...revoked(203), line: { key: `member:${SEAT}` } },
+    ownerless(204),
+    askRole(205),
+  ]);
+  await o.queue([ownerlessRow(204)]);
   const out = (await o.step()).out;
-  assert.match(out, /invite 201: dormant_woken_204, launched/, out);
+  assert.match(out, /invite 201: dormant_woken_205, launched/, out);
   const calls = o.dshCalls();
   assert.equal(calls.length, 2);
-  assert.deepEqual(pairOf(calls[1]), { invite: 203, room: ROOM }, "the open pair of the role");
+  assert.deepEqual(pairOf(calls[1]), { invite: 204, room: ROOM }, "the open pair of the role");
   assert.deepEqual(pairOf(calls[0]), { invite: 201, room: ROOM });
   // The continuation's seat signals on its own pair: it folds into the call's row.
   await o.queue(
     [],
-    [{ cursor: "s-2", spawned_for: { invite: 203, room: ROOM }, standing: NEXT_SEAT }],
+    [{ cursor: "s-2", spawned_for: { invite: 204, room: ROOM }, standing: NEXT_SEAT }],
   );
   await o.step();
   const row = o.run(201);
   assert.equal(row.standing_id, NEXT_SEAT, "the continuation's seat is the call's");
-  assert.equal(o.run(203), undefined, "no second row for the call's share");
+  assert.equal(o.run(204), undefined, "no second row for the call's share");
 });
 
 test("dsh: a continuation whose pair another seat took (409 spawned_for_claimed) ends, not sleeps", async (t) => {

@@ -103,7 +103,7 @@ async function planResolved(
       say(w().planAlready(had.state));
       continue;
     }
-    const roleWhy = await roleRefusal(base, token, row);
+    const roleWhy = await roleRefusal(base, token, row, Object.values(runs));
     if (roleWhy) {
       say(w().planRefuse(roleWhy));
       continue;

@@ -8,7 +8,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { cli, GOOD, invite, leading, REALM, ROOM, signal } from "./orchestra-raise-kit.mjs";
+import {
+  caseHistory,
+  cli,
+  GOOD,
+  invite,
+  leading,
+  REALM,
+  ROOM,
+  signal,
+} from "./orchestra-raise-kit.mjs";
 
 const TEAM = "@nks/drugoy";
 const cursors = (o) =>
@@ -43,6 +52,7 @@ test("scope: a bare mind without the own graph is that graph's named error, othe
 
 test("only: a dry run reads what the selected execution reads — no other graph refuses it", async (t) => {
   const o = await leading(t, { extraRealm: TEAM });
+  caseHistory(o.fake, [invite(9, GOOD)]);
   await o.fake.control({
     orchestra: { realms: { [REALM]: { invites: [invite(9, GOOD)] }, [TEAM]: { refuse: 503 } } },
   });
@@ -59,6 +69,31 @@ test("only: a dry run reads what the selected execution reads — no other graph
   assert.equal(o.launches().length, 0);
 });
 
+test("tact: a frozen graph's invites never reach the case history read (#12607)", async (t) => {
+  const o = await leading(t, { extraRealm: TEAM });
+  const ROOM2 = "8f0c6a51-2b7e-4c1d-9a3e-5d2f7b1c0e94";
+  // TEAM's snapshot is unusable (one invite without a case): the graph is frozen whole, and its
+  // other invite — whose case history this fake does not serve — is never read for.
+  const elsewhere = { ...invite(10, GOOD), room_id: ROOM2 };
+  const { room_id: _gone, ...broken } = invite(11, GOOD);
+  caseHistory(o.fake, [invite(9, GOOD)]);
+  await o.fake.control({
+    orchestra: {
+      realms: {
+        [REALM]: { invites: [invite(9, GOOD)] },
+        [TEAM]: { invites: [elsewhere, broken] },
+      },
+    },
+  });
+  const r = await o.step();
+  assert.notEqual(r.code, 0, r.out);
+  assert.match(r.err, new RegExp(`graph ${TEAM} did not read`), r.err);
+  assert.match(r.err, /invite 9: launched/, r.err);
+  assert.doesNotMatch(r.err + r.out, /invite 1[01]|seat_history_unreadable/, r.err + r.out);
+  assert.equal(o.fake.state.caseRooms[ROOM2], undefined);
+  assert.equal(o.launches().length, 1);
+});
+
 test("tact: a graph that does not read is frozen — its launch neither expires nor closes", async (t) => {
   const o = await leading(t, {
     extraRealm: TEAM,
@@ -68,8 +103,10 @@ test("tact: a graph that does not read is frozen — its launch neither expires 
       FAKE_ORCA_WAIT_AFTER_CLOSE: "1",
     },
   });
-  const both = (own) =>
-    o.fake.control({ orchestra: { realms: { [REALM]: own, [TEAM]: { invites: [] } } } });
+  const both = (own) => {
+    caseHistory(o.fake, own.invites ?? []);
+    return o.fake.control({ orchestra: { realms: { [REALM]: own, [TEAM]: { invites: [] } } } });
+  };
   await both({ invites: [invite(9, GOOD)] });
   assert.match((await o.step()).out, /invite 9: launched/);
   const key = `${REALM}|${ROOM}|9`;
@@ -93,8 +130,12 @@ test("tact: a graph that does not read keeps its cursor and gets no stop; the ot
     extraRealm: TEAM,
     env: { ISKRON_ORCHESTRA_RAISE_WINDOW_MS: "4000", FAKE_ORCA_WAIT_EXIT: "0" },
   });
-  const both = (own, team = {}) =>
-    o.fake.control({ orchestra: { realms: { [REALM]: own, [TEAM]: { invites: [], ...team } } } });
+  const both = (own, team = {}) => {
+    caseHistory(o.fake, own.invites ?? []);
+    return o.fake.control({
+      orchestra: { realms: { [REALM]: own, [TEAM]: { invites: [], ...team } } },
+    });
+  };
   await both({ invites: [invite(9, GOOD)], signals: [] });
   assert.match((await o.step()).out, /invite 9: launched/);
   // The seat sits down in no case: past the window it is a failed launch, due for a stop.
