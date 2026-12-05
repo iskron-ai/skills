@@ -41,6 +41,35 @@ test("scope: a bare mind without the own graph is that graph's named error, othe
   assert.deepEqual(Object.keys(cursors(o)), [REALM]);
 });
 
+test("tact: a graph that does not read is frozen — its launch neither expires nor closes", async (t) => {
+  const o = await leading(t, {
+    extraRealm: TEAM,
+    env: {
+      ISKRON_ORCHESTRA_RAISE_WINDOW_MS: "1500",
+      FAKE_ORCA_HANDLE: "term_frozen",
+      FAKE_ORCA_WAIT_AFTER_CLOSE: "1",
+    },
+  });
+  const both = (own) =>
+    o.fake.control({ orchestra: { realms: { [REALM]: own, [TEAM]: { invites: [] } } } });
+  await both({ invites: [invite(9, GOOD)] });
+  assert.match((await o.step()).out, /invite 9: launched/);
+  const key = `${REALM}|${ROOM}|9`;
+  await new Promise((done) => setTimeout(done, 2_000));
+  const before = o.runs()[key];
+  assert.equal(before.state, "launched");
+  await both({ refuse: 503 });
+  const r = await o.step();
+  assert.notEqual(r.code, 0, r.out);
+  assert.match(r.err, new RegExp(`graph ${REALM} did not read \\(503\\)`), r.err);
+  assert.deepEqual(o.runs()[key], before, "the frozen graph's row lies as it lay");
+  assert.equal(o.closes().length, 0, "no terminal of the frozen graph closed");
+  // Read again, the same launch expires as it would have.
+  await both({ invites: [] });
+  const after = await o.step();
+  assert.match(after.out, /invite 9: no_seat/, after.out + after.err);
+});
+
 test("tact: a graph that does not read keeps its cursor and gets no stop; the other graph passes", async (t) => {
   const o = await leading(t, {
     extraRealm: TEAM,
