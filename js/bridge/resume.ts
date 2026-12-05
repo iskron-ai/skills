@@ -38,7 +38,7 @@ import {
   restoreHoldRecord,
   sessionOfBridge,
 } from "./holdrecord.ts";
-import { stoppedSince, stopsNow, withSpoolHeld } from "./holdstate.ts";
+import { H, stoppedSince, stopsNow, withSpoolHeld } from "./holdstate.ts";
 import { holdWords } from "./holdwords.ts";
 import { returnToStanding } from "./leave.ts";
 import { THIN_RESUME_ID } from "./lostplaces.ts";
@@ -95,6 +95,8 @@ export async function resumeFromDisk(
   const led = ledKey();
   if (led && led !== key) return null;
   if (await localSocketAlive(localSocketPathOf(key))) return null;
+  if (rec.person_said_at && (!H.personSaidAt || rec.person_said_at > H.personSaidAt))
+    H.personSaidAt = rec.person_said_at;
   const prev = state.standing;
   state.standing = { realm, karta, name };
   const prevCwd = rec.cwd ? noteStandCwd(rec.cwd) : null;

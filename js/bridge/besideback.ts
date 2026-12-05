@@ -92,6 +92,7 @@ export const registerRecord = (rec: HoldRecord, move: RegisterMove, seat: MoveSe
         karta: rec.karta,
         name: rec.name,
         ...placeFields(rec),
+        ...(rec.person_said_at ? { person_said_at: rec.person_said_at } : {}),
       }),
     rateLimitedWait,
     move,
