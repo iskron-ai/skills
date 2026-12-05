@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { Backlog } from "../bridge/backlog.ts";
+import { teller } from "../opencode/leaddoors.ts";
 import { delay, plugin, REAL_BRIDGE, SANDBOX, until } from "./opencode-kit.mjs";
 import { setup } from "./ownseat-kit.mjs";
 
@@ -47,6 +48,10 @@ test("actual channel wake and tact prompts do not send a human mark", async () =
       body: "tact",
       provenance: { wake: "look_up" },
     });
+    rec.ctx.session.synthetic = undefined;
+    await teller(rec.ctx, () => {}, () => false)("s", "background subagent result", true);
+    const result = rec.prompts.at(-1);
+    await rec.promptRaw("s", result.text, { metadata: result.metadata });
     await delay(100);
     assert.doesNotMatch(readFileSync(calls, "utf8"), /iskron\/person_said/);
   } finally {
