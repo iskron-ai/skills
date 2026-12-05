@@ -56,13 +56,16 @@ var STRUCTURED_CAPABILITY = `${PRODUCT}/structured`;
 var SPAWN_LINE = `${PRODUCT}/spawned_for:`;
 var HALTS_CAPABILITY = `${PRODUCT}/halts`;
 var STANDING_CAPABILITY = `${PRODUCT}/standing`;
+var HINTS_KEY = `${PRODUCT}/hints`;
+var DONE_KEY = `${PRODUCT}/done`;
+var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 var SERVER_LOCALE = { ru: "ru", en: "en" };
 
 // js/delivery/spawned-for.ts
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.19.0";
+var VERSION = "8.20.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -235,6 +238,20 @@ var CASE_LINE = {
   en: {
     platform: () => "platform",
     quote: (s) => `“${s}”`
+  }
+};
+
+// js/delivery/words/hints.ts
+var HINTS = {
+  ru: {
+    head: () => "Пропущенные подсказки — ход по ним ещё не сделан:",
+    nodes: (list) => `  узлы: ${list}`,
+    again: () => "повтор"
+  },
+  en: {
+    head: () => "Missed hints — their move is not made yet:",
+    nodes: (list) => `  nodes: ${list}`,
+    again: () => "again"
   }
 };
 
@@ -1233,7 +1250,7 @@ function roomKind(frame) {
   const line = obj(f.line);
   const fields = obj(line.fields);
   const key = str(line.key);
-  const node = obj(fields.node);
+  const node2 = obj(fields.node);
   const cause = kind2 === "invite" ? str(fields.cause) : "";
   const authorName = authorOf(
     kind2 === "body" && Object.keys(obj(f.in_reply_to_from)).length ? f.in_reply_to_from : line.author
@@ -1265,9 +1282,9 @@ function roomKind(frame) {
     rel: pick(words(ROOM_REL), str(fields.rel))?.() ?? fields.rel,
     code: fields.code,
     op: fields.op,
-    seq: node.seq,
-    name: node.name,
-    realm: node.realm,
+    seq: node2.seq,
+    name: node2.name,
+    realm: node2.realm,
     // A node delta's reasoning is the record's body, not a field (graph @nks/nks-dev, node #6070).
     reasoning: kind2 === "node" ? line.done || f.body : void 0,
     withdraws: fields.withdraws,
@@ -1494,7 +1511,7 @@ function foldedTacts(all) {
 }
 var tactAt = (frames) => (frames ?? []).filter(isTact).map((f) => typeof f.received_at === "string" ? f.received_at : "").reduce((a, b) => b > a ? b : a, "");
 var onlyTacts = (frames) => !!frames?.length && frames.every(isTact);
-function splitBatch(all, keep2, has) {
+function splitBatch(all, keep3, has) {
   const folded = foldedTacts(all);
   for (const { latest, superseded: superseded2 } of graphFolds(all)) {
     for (const frame of superseded2) {
@@ -1504,7 +1521,7 @@ function splitBatch(all, keep2, has) {
   }
   let kept4 = all.filter((f) => !folded.has(f) && !eventIn(f, has));
   for (; ; ) {
-    const shown = new Set(kept4.slice(0, keep2));
+    const shown = new Set(kept4.slice(0, keep3));
     const marks = /* @__PURE__ */ new Set();
     const local = (k) => marks.has(k) || has(k);
     for (const f of kept4) if (asText(f) && recordKeyOf(f)) marks.add(recordKeyOf(f));
@@ -1525,9 +1542,9 @@ function splitBatch(all, keep2, has) {
       kept4 = next;
       continue;
     }
-    const on = new Set(next.slice(0, keep2));
+    const on = new Set(next.slice(0, keep3));
     return {
-      shown: next.slice(0, keep2),
+      shown: next.slice(0, keep3),
       kept: next,
       keys: all.flatMap((f) => deliveryKeys(f, !on.has(f)))
     };
@@ -1659,13 +1676,14 @@ function emit(msg) {
 var FIELDS_CAPABILITY = STRUCTURED_CAPABILITY;
 var FIELDS_CAPABILITIES = { experimental: { [FIELDS_CAPABILITY]: {} } };
 var obj2 = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
-function withFieldsAsked(initParams) {
+function withAsked(initParams, key) {
   const p = obj2(initParams);
   const caps = obj2(p.capabilities);
   const exp = obj2(caps.experimental);
-  if (FIELDS_CAPABILITY in exp) return p;
-  return { ...p, capabilities: { ...caps, experimental: { ...exp, [FIELDS_CAPABILITY]: {} } } };
+  if (key in exp) return p;
+  return { ...p, capabilities: { ...caps, experimental: { ...exp, [key]: {} } } };
 }
+var withFieldsAsked = (initParams) => withAsked(initParams, FIELDS_CAPABILITY);
 
 // js/bridge/errors.ts
 var NOT_SENT = "not-sent";
@@ -2125,847 +2143,45 @@ var boundByHandshake = (answer) => {
   return sign?.bound === true && sign.opened !== true;
 };
 
-// js/bridge/oauth/authlock.ts
-import {
-  mkdirSync as mkdirSync3,
-  readdirSync,
-  readFileSync as readFileSync6,
-  renameSync as renameSync4,
-  unlinkSync as unlinkSync3,
-  writeFileSync as writeFileSync4
-} from "node:fs";
-function authLockPath() {
-  return storePath() + ".auth-pending";
+// js/bridge/hints.ts
+import { randomBytes as randomBytes2 } from "node:crypto";
+import { readFileSync as readFileSync8, rmSync, writeFileSync as writeFileSync5 } from "node:fs";
+
+// js/shared/hints.ts
+var node = (n2) => /^\d+$/.test(n2) ? `#${n2}` : n2;
+var flat = (s) => s.replace(/\s+/g, "");
+var hintLine = (h, repeat = false) => `[${h.id}] ${repeat ? `${words(HINTS).again()}: ` : ""}${h.text}`;
+function seal(body) {
+  let h = 2166136261;
+  for (const ch of flat(body)) h = Math.imul(h ^ (ch.codePointAt(0) ?? 0), 16777619) >>> 0;
+  return h.toString(16).padStart(8, "0");
 }
-function readAuthLock() {
-  try {
-    return JSON.parse(readFileSync6(authLockPath(), "utf8"));
-  } catch {
-    return null;
+function hintsText(hints, repeats = /* @__PURE__ */ new Set(), stamp = "") {
+  const by = new Map(hints.map((h) => [h.id, h]));
+  if (!by.size) return "";
+  const W4 = words(HINTS);
+  const lines = [];
+  for (const h of by.values()) {
+    lines.push(`— ${hintLine(h, repeats.has(h.id))}`);
+    if (h.nodes.length && !/#\d/.test(h.text)) lines.push(W4.nodes(h.nodes.map(node).join(", ")));
   }
+  const body = lines.join("\n");
+  const mark = /^[0-9a-f]{1,8}$/.test(stamp) ? `${stamp}-` : "";
+  return `${W4.head()} ⟨${mark}${seal(mark + body)}⟩
+${body}`;
 }
-
-// js/bridge/oauth/discovery.ts
-var REGISTRATION_REUSE_MS = 45 * 6e4;
-
-// js/bridge/oauth/pacing.ts
-var pauses = (v, fallback) => (v || fallback).split(",").map(Number).filter((n2) => Number.isFinite(n2) && n2 >= 0);
-var DEAD_RECHECK_MS = pauses(process.env[envName("BRIDGE_DEAD_RECHECK_MS")], "1000,2000");
-var LOST_RETRY_MS = Number(process.env[envName("BRIDGE_LOST_RETRY_MS")]) || 1e3;
-var KEEPALIVE_MS = Number(process.env[envName("BRIDGE_KEEPALIVE_MS")]) || 6e4;
-var IN_CALL_WAIT_MS = Number(process.env[envName("BRIDGE_IN_CALL_WAIT_MS")]) || 1e4;
-var ORPHAN_FLOW_MS = Number(process.env[envName("BRIDGE_ORPHAN_FLOW_MS")]) || 5 * 6e4;
-
-// js/bridge/oauth/device.ts
-var SLOW_DOWN_MS = Number(process.env[envName("BRIDGE_DEVICE_SLOW_DOWN_MS")]) || 5e3;
-var REISSUE_PAUSE_MS = Number(process.env[envName("BRIDGE_DEVICE_REISSUE_MS")]) || 3e4;
-var never = new Promise(() => {
-});
-
-// js/bridge/oauth/flow.ts
-var CLAIM_WAIT_MS = Number(process.env[envName("BRIDGE_CLAIM_WAIT_MS")]) || 15e3;
-var LANDED_POLL_MS = Number(process.env[envName("BRIDGE_LANDED_POLL_MS")]) || 2e3;
-var RELEASE_GAP_MS = Number(process.env[envName("BRIDGE_RELEASE_GAP_MS")]) || 0;
-var linkPrefix = (port) => `http://127.0.0.1:${port}/login?k=`;
-var grantPrint = (t) => {
-  const both = [t?.refresh_token, t?.access_token].filter(Boolean).join("|");
-  return both ? b64url(sha256(both)).slice(0, 16) : "";
-};
-function published(l) {
-  if (!l?.authorize_url || !l.state || !l.verifier) return false;
-  if (!l.authorize_url.startsWith(linkPrefix(l.callback_port))) return false;
-  return l.grant === void 0 || grantPrint(loadStore().tokens) === l.grant;
-}
-function loginPublished() {
-  return published(readAuthLock());
-}
-
-// js/bridge/repeat.ts
-var OWN_CALL_PREFIX = `${ID_PREFIX}bridge-call-`;
-var READ_TOOLS = new Set(["look", "orient", "search", "semantic_search"].map(tool));
-var SAFE_ACTIONS = {
-  [tool("channel")]: /* @__PURE__ */ new Set(["list"]),
-  [tool("realm")]: /* @__PURE__ */ new Set(["list"])
-};
-function repeatable(msg) {
-  if (msg?.id === void 0 || msg?.id === null) return true;
-  if (msg.method === "initialize" || msg.method === "tools/list") return true;
-  if (msg.method !== "tools/call") return false;
-  const name = String(msg.params?.name ?? "");
-  if (READ_TOOLS.has(name)) return true;
-  const action = String(msg.params?.arguments?.action ?? "");
-  if (ownPlaceEnd(msg, name, action)) return true;
-  return !!SAFE_ACTIONS[name]?.has(action);
-}
-function ownPlaceEnd(msg, name, action) {
-  return name === tool("channel") && (action === "revoke" || action === "close") && String(msg.id ?? "").startsWith(OWN_CALL_PREFIX);
-}
-
-// js/bridge/gatestay.ts
-var LIMIT_MS = ((v) => Number.isFinite(v) && v > 0 ? v : 2e4)(
-  Number(process.env[envName("BRIDGE_RETURN_LIMIT_MS")])
+var esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+var SEALED = new RegExp(
+  `(?:${LANGS.map((l) => esc(HINTS[l].head())).join("|")})\\s*⟨((?:[0-9a-f]{1,8}-)?)([0-9a-f]{8})⟩`,
+  "g"
 );
-var S2 = scoped(() => ({
-  stay: null,
-  /** When the current stay began, and the time at the gate before it. */
-  from: 0,
-  spent: 0,
-  asking: /* @__PURE__ */ new Set()
-}));
-var tell = () => {
-  for (const ask of [...S2.asking]) ask();
-};
-function stayAt(left) {
-  const now2 = Date.now();
-  if (S2.stay) S2.spent += now2 - S2.from;
-  const me = { left };
-  S2.stay = me;
-  S2.from = now2;
-  tell();
-  return () => {
-    if (S2.stay !== me) return;
-    S2.spent += Date.now() - S2.from;
-    S2.stay = null;
-    tell();
-  };
-}
-
-// js/bridge/returngate.ts
-var envMs = (name, dflt) => {
-  const v = Number(process.env[envName(name)]);
-  return Number.isFinite(v) && v > 0 ? v : dflt;
-};
-var STEP_MS = envMs("BRIDGE_RETURN_STEP_MS", 1e3);
-var CAP_MS = envMs("BRIDGE_RETURN_CAP_MS", 6e4);
-var AT_ONCE = 2;
-var FIXED = ((v) => v && Number(v) >= 0 && Number(v) < 1 ? Number(v) : null)(
-  process.env[envName("BRIDGE_RETURN_DRAW")]
-);
-var draw = () => FIXED ?? Math.random();
-var drawnLater = (g) => Math.min(CAP_MS, STEP_MS * g.waiting) * (FIXED ?? 0.5);
-async function probeOutcome(g) {
-  for (let p = g.probe; p; p = g.probe) {
-    const down = await p;
-    if (down instanceof DownError) throw down;
-  }
-}
-var gates = /* @__PURE__ */ new Map();
-var gateOf = (server) => {
-  let g = gates.get(server);
-  if (!g) gates.set(server, g = { probe: null, waiting: 0, returns: 0, out: 0, turns: [] });
-  return g;
-};
-async function turn(g) {
-  if (g.out < AT_ONCE && !g.turns.length) return void g.out++;
-  await new Promise((r) => g.turns.push(r));
-}
-async function slot(g) {
-  const end = stayAt(() => 0);
-  try {
-    await turn(g);
-  } finally {
-    end();
-  }
-}
-function done(g) {
-  const next = g.turns.shift();
-  if (next)
-    next();
-  else g.out--;
-}
-async function knocked(g, knock) {
-  try {
-    return await knock();
-  } finally {
-    done(g);
-  }
-}
-async function throughGate(server, knock, kind2 = "return") {
-  const g = gateOf(server);
-  if (kind2 === "tail") {
-    const end = stayAt(() => 0);
-    try {
-      await probeOutcome(g);
-      await turn(g);
-    } finally {
-      end();
-    }
-    return knocked(g, knock);
-  }
-  if (kind2 === "open" && !g.probe && g.waiting === 0 && g.out < AT_ONCE) {
-    g.out++;
-    return knocked(g, knock);
-  }
-  if (kind2 === "return" && !g.probe && g.returns === 0) {
-    log("return gate: this session is the machine's probe");
-    g.returns++;
-    const run = slot(g).then(() => knocked(g, knock));
-    g.probe = run.then(
-      () => null,
-      (e) => e instanceof DownError ? e : null
-    );
-    try {
-      return await run;
-    } finally {
-      await g.probe;
-      g.probe = null;
-      g.returns--;
-    }
-  }
-  if (kind2 === "return") g.returns++;
-  const came = Date.now();
-  try {
-    g.waiting++;
-    try {
-      const forProbe = stayAt(() => kind2 === "return" ? drawnLater(g) : 0);
-      try {
-        await probeOutcome(g);
-      } finally {
-        forProbe();
-      }
-      if (kind2 === "return" || g.waiting > AT_ONCE) {
-        const window = Math.min(CAP_MS, STEP_MS * g.waiting);
-        const wait = Math.floor(draw() * window);
-        log(
-          `return gate: ${g.waiting} waiting — this one goes in ${wait} ms (window ${window} ms)`
-        );
-        const until = Date.now() + wait;
-        const delayed = stayAt(() => until - Date.now());
-        try {
-          await sleep(wait);
-        } finally {
-          delayed();
-        }
-      }
-      const from = Date.now();
-      await slot(g);
-      const now2 = Date.now();
-      log(`return gate: admitted after ${now2 - came} ms (waited for slot ${now2 - from} ms)`);
-    } finally {
-      g.waiting--;
-    }
-    return await knocked(g, knock);
-  } finally {
-    if (kind2 === "return") g.returns--;
-  }
-}
-
-// js/bridge/windowfetch.ts
-async function throughWindow(send2) {
-  const gate = admit();
-  if (gate.refused) throw new DownError(null, UpstreamError.NOT_SENT, false, gate.waitMs);
-  let res;
-  try {
-    res = await send2();
-  } catch (e) {
-    if (!NEVER_LEFT.has(errorCode(e) ?? "")) {
-      gate.knock.release();
-      throw e;
-    }
-    const why = `upstream unreachable: ${errorMessage(e)}`;
-    throw new DownError(why, UpstreamError.NOT_SENT, true, failed(gate.knock, 0));
-  }
-  if (DOWN_HTTP.has(res.status)) {
-    const body = await res.text().catch(() => "");
-    const pause = retryAfterMs(res.headers.get("retry-after"), body);
-    throw downHttp(gate.knock, res.status, body.slice(0, 300), pause);
-  }
-  answered(gate.knock);
-  return res;
-}
-
-// js/bridge/sessionclose.ts
-var CLOSE_MS = Number(process.env[envName("BRIDGE_SESSION_CLOSE_MS")]) || 3e3;
-var flying = scoped(() => /* @__PURE__ */ new Set());
-var kept2 = /* @__PURE__ */ new Map();
-var keyOf = (c) => `${c.server}
-${c.s.id}`;
-var note = (line) => {
-  log(line);
-  grantLog(line);
-};
-function noteOpened(id) {
-  note(`opened upstream session ${id}`);
-}
-function closeSession(s, why) {
-  const p = gated({ s, why, server: CFG.serverUrl, scope: currentScope() });
-  flying.add(p);
-  void p.finally(() => flying.delete(p));
-  return p;
-}
-var gated = (c) => runIn(c.scope, () => {
-  if (CFG.serverUrl !== c.server)
-    return Promise.resolve(unsent(c.s.id, "its session's scope is gone"));
-  return throughGate(c.server, () => send(c), "open").catch(
-    (e) => e instanceof DownError ? keep(c) : note(`closing upstream session ${c.s.id}: ${errorMessage(e)}`)
-  );
-});
-function keep(c) {
-  if (!kept2.size) process.once("exit", leftUnsent);
-  kept2.set(keyOf(c), c);
-  note(`closing upstream session ${c.s.id} (${c.why}): kept — the server is down for the machine`);
-}
-var unsent = (id, why) => note(`closing upstream session ${id}: not sent (${why}) — the server ends it by its own term`);
-function leftUnsent() {
-  for (const c of kept2.values()) unsent(c.s.id, "the process ended");
-}
-onAnswered(() => {
-  const server = CFG.serverUrl;
-  const mine = [...kept2.values()].filter((c) => c.server === server);
-  if (!mine.length || loadDown()) return;
-  for (const c of mine) kept2.delete(keyOf(c));
-  if (!kept2.size) process.removeListener("exit", leftUnsent);
-  for (const c of mine) void gated(c);
-});
-async function send(c) {
-  const { s, why } = c;
-  if (loadDown()) return keep(c);
-  const headers2 = { "mcp-session-id": s.id };
-  if (s.token) headers2.authorization = `Bearer ${s.token}`;
-  if (s.protocolVersion) headers2["mcp-protocol-version"] = s.protocolVersion;
-  let outcome;
-  try {
-    const res = await throughWindow(
-      () => namedFetch(c.server, {
-        method: "DELETE",
-        headers: headers2,
-        signal: AbortSignal.timeout(CLOSE_MS)
-      })
-    );
-    res.body?.cancel?.().catch(() => {
-    });
-    outcome = `HTTP ${res.status}`;
-  } catch (e) {
-    if (e instanceof DownError) return keep(c);
-    const timedOut = e?.name === "TimeoutError";
-    outcome = timedOut ? `no answer within ${CLOSE_MS}ms` : errorMessage(e);
-  }
-  note(`closing upstream session ${s.id} (${why}): ${outcome}`);
-}
-
-// js/bridge/statusheard.ts
-var S3 = scoped(() => ({ told: /* @__PURE__ */ new Set(), later: [] }));
-var MAX = 8;
-function hearLater(text3) {
-  S3.later = [...S3.later, text3];
-}
-function toldTrim(doing) {
-  const told = S3.told;
-  told.add(doing);
-  for (const d of told) if (told.size > MAX) told.delete(d);
-}
-
-// js/shared/toolreads.ts
-var READ_TOOLS2 = new Set(["look", "orient", "search", "semantic_search"].map(tool));
-var READ_ACTIONS = {
-  [tool("case")]: /* @__PURE__ */ new Set(["read", "history", "mine", "at"]),
-  [tool("channel")]: /* @__PURE__ */ new Set(["list", "sessions", "history"]),
-  [tool("realm")]: /* @__PURE__ */ new Set(["list"]),
-  [tool("org")]: /* @__PURE__ */ new Set(["list", "get", "realms", "list_members", "list_grants"]),
-  [tool("me")]: /* @__PURE__ */ new Set(["whoami", "orgs", "kartas", "usage", "readiness"]),
-  [tool("history")]: /* @__PURE__ */ new Set(["realm", "node", "delta"]),
-  [tool("admin")]: /* @__PURE__ */ new Set([
-    "list_members",
-    "access",
-    "search_users",
-    "list_webhooks",
-    "user_webhooks",
-    "version"
-  ])
-};
-
-// js/bridge/toolsync.ts
-var LIST_CHANGED = "notifications/tools/list_changed";
-var T = scoped(() => ({
-  served: null,
-  // each harness session has its own list
-  told: false,
-  // list_changed said, and the harness has not reread yet
-  inFlight: 0,
-  // the harness's tools/list in flight (any page)
-  listing: /* @__PURE__ */ new WeakSet(),
-  // the harness's tools/list (first page) in flight
-  heldBack: /* @__PURE__ */ new WeakSet(),
-  // …in whose answer the server said list_changed
-  live: /* @__PURE__ */ new WeakSet(),
-  // …answered to the harness with the server's live list
-  actions: /* @__PURE__ */ new Set()
-  // known schemas in this session, never a process-wide help list
-}));
-var isListChanged = (m) => m?.method === LIST_CHANGED && (m.id === void 0 || m.id === null);
-function tell2(emit2, why, again = false) {
-  if (T.told && !again) return;
-  T.told = true;
-  log(`${why} — telling the harness (tools/list_changed)`);
-  emit2({ jsonrpc: "2.0", method: LIST_CHANGED });
-}
-function heardListChanged(sent, emit2) {
-  T.actions.clear();
-  if (T.listing.has(sent)) return void T.heldBack.add(sent);
-  tell2(emit2, `the server said its tool list changed (answering ${sent?.method})`);
-}
-
-// js/shared/seat.ts
-var normKarta = (k) => String(k ?? "").trim().replace(/^#/, "");
-
-// js/bridge/names.ts
-var normName = (n2) => typeof n2 === "string" ? n2.trim() : "";
-
-// js/bridge/unnamed.ts
-var SEAT_MOVES = /* @__PURE__ */ new Set(["connect", "mint", "register"]);
-var HUMAN = /* @__PURE__ */ new Set(["me", "realm-owner"]);
-function unnamedSeatRefusal(msg) {
-  if (msg?.method !== "tools/call" || msg.params?.name !== tool("channel")) return null;
-  const a = msg.params.arguments ?? {};
-  const action = String(a.action);
-  if (!SEAT_MOVES.has(action) || normName(a.name)) return null;
-  if (envOf(envName("BRIDGE_OWNER_ROLE"))?.trim() === "1" && HUMAN.has(normKarta(a.karta)))
-    return null;
-  return {
-    jsonrpc: "2.0",
-    id: msg.id,
-    result: { isError: true, content: [{ type: "text", text: words(UNNAMED).refused(action) }] }
-  };
-}
-
-// js/bridge/transport.ts
-var state = scoped(() => ({
-  sessionId: null,
-  confirmedSession: null,
-  // survives a failed reopen
-  protocolVersion: null,
-  initParams: null,
-  // params of the harness's initialize, for transparent replay
-  reinitCounter: 0,
-  // The standing this session registered, and the session it was confirmed in.
-  // Why the bridge owns re-registration, what was observed to go wrong, and the
-  // falsifier that closes it: graph @nks/nks-dev, nodes #3919 (the breakdown),
-  // #3454 (the falsifier), #3800 (the header form the surface binds with).
-  // The server correlates a writer BY THE MCP SESSION ID (its holder's word):
-  // a new session is a different writer, and the surface's own self-repair has
-  // nothing to repeat there, because its memory is keyed by that same id and is
-  // collected with it. Sessions die silently in three ways — idle past the
-  // threshold, eviction by the session ceiling, transport close — and the
-  // bridge is the ONLY party that sees the change and still remembers the name
-  // the agent derived for itself. So re-registering is the bridge's duty, and
-  // it hangs on the change of id, never on a timer.
-  standing: null,
-  // {realm, karta, name} of the last register that succeeded
-  // Places in OTHER graphs on the same channel (#5838): register on the channel
-  // in another graph adds a place, and a write is signed by the place of its
-  // own graph. `standing` stays the place the socket was taken for; these ride
-  // it and are replayed with it after every session turnover.
-  places: [],
-  standingSession: null,
-  // the session id that registration is known to hold in
-  // The bearer last associated with the session; refresh alone does not end it.
-  sessionToken: null,
-  // The last session id the server answered 404 for: it is gone there, closing it is moot (#9174).
-  goneSession: null,
-  // The session that came back through the machine's return gate: its further returns are its tail (#11413).
-  returned: null
-}));
-function noteSessionChange(oldId, newId) {
-  if (oldId && oldId !== newId)
-    hearLater(words(SESSION_CHANGE).changed(oldId.slice(-8), newId?.slice(-8) ?? "?"));
-}
-async function throughReturn(knock, opens = false) {
-  const back = !opens && !!state.sessionId && state.returned === state.sessionId;
-  const got = await throughGate(CFG.serverUrl, knock, back ? "tail" : "return");
-  state.returned = state.sessionId === state.goneSession ? null : state.sessionId;
-  return got;
-}
-function letGo(why) {
-  const id = state.sessionId;
-  state.sessionId = null;
-  state.sessionToken = null;
-  state.returned = null;
-  if (!id || id === state.goneSession) return Promise.resolve();
-  return closeSession({ id, token: bearer(), protocolVersion: state.protocolVersion }, why);
-}
-function standingHeader() {
-  const s = state.standing;
-  if (!s?.realm || s.karta == null || !s.name) return null;
-  const h = `${s.realm} ${s.karta} ${s.name}`;
-  if (!/^[\x21-\x7e]+ [\x21-\x7e]+ [\x21-\x7e]+$/.test(h)) return null;
-  return h;
-}
-async function* sseEvents(body) {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "";
-  while (true) {
-    const { done: done2, value } = await reader.read();
-    if (done2) break;
-    buf += decoder.decode(value, { stream: true });
-    let m;
-    while ((m = /\r?\n\r?\n/.exec(buf)) !== null) {
-      const raw = buf.slice(0, m.index);
-      buf = buf.slice(m.index + m[0].length);
-      const data = raw.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, "")).join("\n");
-      if (data) yield data;
-    }
-  }
-}
-var TLS_REFUSALS = /* @__PURE__ */ new Set([
-  "DEPTH_ZERO_SELF_SIGNED_CERT",
-  "SELF_SIGNED_CERT_IN_CHAIN",
-  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
-  "UNABLE_TO_GET_ISSUER_CERT",
-  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
-  "CERT_HAS_EXPIRED",
-  "CERT_NOT_YET_VALID",
-  "CERT_UNTRUSTED",
-  "CERT_REVOKED",
-  "ERR_TLS_CERT_ALTNAME_INVALID"
-]);
-var bearer = () => CFG.pat ?? loadStore().tokens?.access_token ?? null;
-var seatLeft = () => false;
-var seatLeftJudgedBy = (judge) => {
-  seatLeft = judge;
-};
-var post2 = (msg, heard) => withCapabilities(msg, heard, postOnce);
-async function postOnce(msg, heard, caps) {
-  let answered2 = false;
-  let boundByHeader = null;
-  let answerSession = null;
-  const noteBinding = (answer) => {
-    if (!boundByHeader || !boundByHandshake(answer)) return;
-    if (standingHeader() !== boundByHeader || state.places.length > 0) return;
-    if (seatLeft()) return;
-    if (!answerSession || state.sessionId !== answerSession) return;
-    state.standingSession = state.sessionId;
-    log(
-      `standing bound by the handshake header (${state.standing?.name ?? "unnamed"}) — no register replay`
-    );
-  };
-  const onMessage = (m) => {
-    if (msg.method && msg.id !== void 0 && m.id === msg.id) answered2 = true;
-    if (answerSession && answerSession === state.sessionId && msg.id !== void 0 && m.id === msg.id && (msg.method !== "initialize" || !!m.result && !m.error)) {
-      noteSessionChange(state.confirmedSession, answerSession);
-      state.confirmedSession = answerSession;
-    }
-    if (boundByHeader && msg.id !== void 0 && m.id === msg.id) noteBinding(m);
-    if (isListChanged(m)) heardListChanged(msg, emit);
-    else heard(m);
-  };
-  const requireAnswer = () => {
-    if (msg.method && msg.id !== void 0 && !answered2)
-      throw new UpstreamError(
-        "upstream ended the response without an answer",
-        "network",
-        null,
-        UpstreamError.UNKNOWN,
-        true
-      );
-  };
-  const unnamed = unnamedSeatRefusal(msg);
-  if (unnamed) return void onMessage(unnamed);
-  const headers2 = {
-    "content-type": "application/json",
-    accept: "application/json, text/event-stream"
-  };
-  const locale = SERVER_LOCALE[lang()];
-  if (locale) headers2["accept-language"] = locale;
-  const token = bearer();
-  if (token) headers2.authorization = `Bearer ${token}`;
-  else if (loginPublished())
-    throw new UpstreamError("unauthorized (login pending)", "auth", null, UpstreamError.NOT_SENT);
-  const gate = admit();
-  if (gate.refused) throw new DownError(null, UpstreamError.NOT_SENT, false, gate.waitMs);
-  const isInit = msg?.method === "initialize";
-  if (isInit && state.sessionId) {
-    log(`initialize under a held session id (${state.sessionId}) — sent without it`);
-    void letGo("the harness re-initialized");
-  }
-  const sentSession = state.sessionId;
-  if (sentSession) headers2["mcp-session-id"] = sentSession;
-  if (state.protocolVersion) headers2["mcp-protocol-version"] = state.protocolVersion;
-  boundByHeader = isInit ? standingHeader() : null;
-  if (boundByHeader) headers2["x-nks-standing"] = boundByHeader;
-  if (caps) headers2[CAPABILITIES_HEADER] = caps;
-  const sent = isInit ? { ...msg, params: withFieldsAsked(msg.params) } : msg;
-  const send2 = () => namedFetch(CFG.serverUrl, {
-    method: "POST",
-    headers: headers2,
-    body: JSON.stringify(sent),
-    signal: AbortSignal.timeout(CFG.timeoutMs)
-  });
-  let res;
-  try {
-    res = await send2().catch((e) => {
-      if (!closedUnder(e) || !repeatable(msg)) throw e;
-      log(
-        `upstream connection closed under ${msg?.method} before the answer — sending it once more`
-      );
-      return send2();
-    });
-  } catch (e) {
-    const err = e;
-    const timedOut = err.name === "TimeoutError";
-    const code = errorCode(e);
-    const message = errorMessage(e);
-    const tls = TLS_REFUSALS.has(code ?? "");
-    const reason = timedOut ? `no answer within ${CFG.timeoutMs}ms` : (code && !message.includes(code) ? `${message} (${code})` : message) + (tls ? " — the server's certificate is not trusted on this machine (a corporate TLS inspection?); give the bridge the organisation's CA in NODE_EXTRA_CA_CERTS" : "");
-    const neverLeft = !timedOut && (tls || NEVER_LEFT.has(code ?? ""));
-    const outcome = neverLeft ? UpstreamError.NOT_SENT : UpstreamError.UNKNOWN;
-    const again = !timedOut && !tls;
-    const down = neverLeft && !tls;
-    if (!down) {
-      gate.knock.release();
-      throw new UpstreamError(`upstream unreachable: ${reason}`, "network", null, outcome, again);
-    }
-    throw new DownError(`upstream unreachable: ${reason}`, outcome, again, failed(gate.knock, 0));
-  }
-  noteServerDate(res);
-  if (DOWN_HTTP.has(res.status)) {
-    const body = await res.text().catch(() => "");
-    const pause = retryAfterMs(res.headers.get("retry-after"), body);
-    throw downHttp(gate.knock, res.status, body.slice(0, 300), pause);
-  }
-  answered(gate.knock);
-  if (res.status === 401) {
-    const challenge = res.headers.get("www-authenticate") || "";
-    const body = await res.text().catch(() => "");
-    if (sentSession && /credential_mismatch/i.test(`${challenge} ${body}`))
-      throw new UpstreamError(
-        "session credential mismatch",
-        "session",
-        null,
-        UpstreamError.NOT_SENT
-      );
-    throw new UpstreamError(challenge || "unauthorized", "auth", token, UpstreamError.NOT_SENT);
-  }
-  if (res.status === 404 && sentSession) {
-    res.body?.cancel?.();
-    state.goneSession = sentSession;
-    if (state.returned === sentSession) state.returned = null;
-    throw new UpstreamError("session expired upstream", "session", null, UpstreamError.NOT_SENT);
-  }
-  const sid = res.headers.get("mcp-session-id");
-  if (sid && (isInit || sentSession === state.sessionId)) {
-    if (sid !== state.sessionId && !isInit) {
-      log(
-        `upstream replaced the session mid-call (${state.sessionId} -> ${sid}) — this call may have gone unattributed`
-      );
-    }
-    if (sid !== state.sessionId) {
-      noteOpened(sid);
-    }
-    state.sessionId = sid;
-    state.sessionToken = token;
-  }
-  answerSession = sid ?? sentSession ?? state.sessionId;
-  if (res.status === 202 || res.status === 204) {
-    requireAnswer();
-    return;
-  }
-  if (!res.ok) {
-    const text4 = (await res.text().catch(() => "")).slice(0, 300);
-    throw new UpstreamError(
-      `upstream HTTP ${res.status}: ${text4}`,
-      "http",
-      null,
-      res.status < 500 ? UpstreamError.NOT_SENT : UpstreamError.UNKNOWN
-    );
-  }
-  const ctype = res.headers.get("content-type") || "";
-  if (ctype.includes("text/event-stream")) {
-    try {
-      for await (const data of res.body ? sseEvents(res.body) : []) {
-        try {
-          onMessage(JSON.parse(data));
-        } catch {
-          debug(`unparseable SSE data: ${data.slice(0, 120)}`);
-        }
-      }
-    } catch (e) {
-      throw new UpstreamError(
-        `upstream stream broke mid-response: ${errorMessage(e)}`,
-        "network",
-        null,
-        UpstreamError.UNKNOWN,
-        true
-      );
-    }
-    requireAnswer();
-    return;
-  }
-  const text3 = await res.text();
-  if (text3.trim()) {
-    try {
-      onMessage(JSON.parse(text3));
-    } catch {
-      throw new UpstreamError(`upstream sent unparseable JSON: ${text3.slice(0, 200)}`, "http");
-    }
-  }
-  requireAnswer();
-}
-var reinit = scoped(() => ({ inFlight: null }));
-var reinitHooks = [];
-async function reinitialize() {
-  if (reinit.inFlight) return reinit.inFlight;
-  reinit.inFlight = (async () => {
-    try {
-      if (!state.initParams) throw new UpstreamError("session lost before initialize", "session");
-      log("upstream session lost — re-initializing transparently");
-      void letGo("re-initialize");
-      const id = `${ID_PREFIX}bridge-reinit-${++state.reinitCounter}`;
-      let result = null;
-      await throughReturn(
-        () => post2({ jsonrpc: "2.0", id, method: "initialize", params: state.initParams }, (m) => {
-          if (m.id === id) result = m;
-        }),
-        true
-      );
-      const got = result;
-      if (!got || got.error) {
-        throw new UpstreamError(
-          `re-initialize refused: ${JSON.stringify(got?.error ?? null)}`,
-          "session"
-        );
-      }
-      if (got.result?.protocolVersion) state.protocolVersion = got.result.protocolVersion;
-      if (got.result) saveServerCache({ init: got.result });
-      await post2({ jsonrpc: "2.0", method: "notifications/initialized" }, () => {
-      });
-      log(`session re-established (${state.sessionId || "no session id"})`);
-      for (const hook of reinitHooks) void hook();
-    } finally {
-      reinit.inFlight = null;
-    }
-  })();
-  return reinit.inFlight;
-}
-
-// js/bridge/fields.ts
-var is = {
-  str: (v) => v === void 0 || typeof v === "string",
-  num: (v) => v === void 0 || typeof v === "number" && Number.isFinite(v),
-  bool: (v) => v === void 0 || typeof v === "boolean",
-  strOrNull: (v) => v === void 0 || v === null || typeof v === "string"
-};
-var SEAT_KEYS = {
-  seat_id: is.str,
-  karta_seq: is.num,
-  karta_name: is.str,
-  standing: is.str,
-  listening: is.bool,
-  state: is.str,
-  pending: is.num,
-  inbound: is.strOrNull,
-  locale: is.str,
-  satellite_of: is.strOrNull,
-  realm: is.str,
-  doing: is.str,
-  opened: is.bool
-};
-
-// js/bridge/realms.ts
-var aliases = scoped(() => /* @__PURE__ */ new Map());
-var R = scoped(() => ({ listing: null }));
-var trimmed = (r) => String(r ?? "").trim();
-function canonRealm(r) {
-  const t = trimmed(r);
-  if (t.startsWith("@")) return t;
-  return aliases.get(t) ?? t;
-}
-var resolvedRealm = (r) => canonRealm(r).startsWith("@");
-function realmRelation(a, b) {
-  const x = trimmed(a);
-  const y = trimmed(b);
-  if (x && x === y) return "same";
-  if (!resolvedRealm(x) || !resolvedRealm(y)) return "unknown";
-  return canonRealm(x) === canonRealm(y) ? "same" : "other";
-}
-var sameRealm = (a, b) => realmRelation(a, b) === "same";
-
-// js/shared/canon.ts
-import { realpathSync } from "node:fs";
-import { sep } from "node:path";
-function canonDir(p) {
-  let real = p;
-  try {
-    real = realpathSync.native(p);
-  } catch {
-  }
-  while (real.length > 1 && (real.endsWith("/") || real.endsWith(sep))) real = real.slice(0, -1);
-  return real;
-}
-var sameDir = (a, b) => !!a && !!b && (a === b || canonDir(a) === canonDir(b));
-
-// js/shared/mindslice.ts
-var C = scoped(() => ({
-  entries: /* @__PURE__ */ new WeakMap(),
-  listing: null
-}));
-function sliceIn(text3) {
-  for (const lang2 of LANGS) {
-    const mark = MIND_SLICE[lang2].mark();
-    if (text3.startsWith(mark)) return text3;
-    const at2 = text3.indexOf(`
-${mark}`);
-    if (at2 >= 0) return text3.slice(at2 + 1);
-  }
+function sealed(text3) {
+  for (const m of [...text3.matchAll(SEALED)].reverse())
+    if (seal(m[1] + text3.slice(m.index + m[0].length)) === m[2])
+      return { at: m.index, seal: m[1] + m[2] };
   return null;
 }
-
-// js/bridge/holdrecord.ts
-import { mkdirSync as mkdirSync4, readdirSync as readdirSync2, readFileSync as readFileSync7, unlinkSync as unlinkSync4, writeFileSync as writeFileSync5 } from "node:fs";
-var holdFilePathFor = (key) => holdFilePathOf(CFG.authDir, key);
-function keyOf2(realm, karta, name) {
-  return `${name || "_"}--${karta}--${realm}`.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 120);
-}
-function formerKeysIn(rec4, key = "") {
-  const f = rec4?.formerKey;
-  const all = Array.isArray(f) ? f : f ? [f] : [];
-  return [...new Set(all.filter((k) => typeof k === "string" && k && k !== key))];
-}
-var S4 = scoped(() => /* @__PURE__ */ new Map());
-var H = scoped(() => ({ session: null }));
-var sessionOfBridge = () => H.session;
-var B = scoped(() => /* @__PURE__ */ new Map());
-var baseOnDisk = (key) => {
-  try {
-    return readFileSync7(baseFilePathOf(CFG.authDir, key), "utf8").trim() || null;
-  } catch {
-    return null;
-  }
-};
-function seatBaseOf(key) {
-  const known = B.get(key);
-  if (known) return known;
-  const base = readHoldRecord(key, true)?.base ?? baseOnDisk(key);
-  if (base) B.set(key, base);
-  return base ?? null;
-}
-function readHoldRecord(key, anyAge = false) {
-  try {
-    const r = JSON.parse(readFileSync7(holdFilePathFor(key), "utf8"));
-    if (!r || typeof r.url !== "string" || !r.realm || r.karta == null) return null;
-    if (anyAge) return r;
-    if (typeof r.at !== "number" || Date.now() - r.at > HOLD_RECORD_MAX_AGE_MS) {
-      dropHoldRecord(key);
-      return null;
-    }
-    return r;
-  } catch {
-    return null;
-  }
-}
-function formerKeysOf(key) {
-  return formerKeysIn(readHoldRecord(key, true), key);
-}
-function dropOwnHoldRecord(key, url) {
-  const r = readHoldRecord(key, true);
-  if (!r || !url || r.url === url) dropHoldRecord(key);
-}
-function dropHoldRecord(key) {
-  try {
-    unlinkSync4(holdFilePathFor(key));
-  } catch {
-  }
-}
+var sealOf = (text3) => sealed(text3)?.seal ?? null;
 
 // js/shared/clock-notices.ts
 var rec = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
@@ -3167,7 +2383,7 @@ ${cards}
 
 // js/shared/frame-text.ts
 var W = () => words(ROOM);
-var T2 = () => words(FRAME_TEXT);
+var T = () => words(FRAME_TEXT);
 var CAPTION_REPLY = /* @__PURE__ */ new Set(["body", "answer", "ack", "retract"]);
 var rec3 = (v) => v && typeof v === "object" ? v : {};
 var idOf3 = (v) => typeof v === "number" || typeof v === "string" && v ? String(v) : "";
@@ -3256,7 +2472,7 @@ function directWordReply(frame, origin2) {
     standing: !idOf3(p.from_standing),
     id: !idOf3(frame.id)
   };
-  return Object.values(missing).every((x) => !x) ? T2().directWordReply(need(f.realm), need(karta), need(p.from_standing), need(frame.id)) : T2().noReplyAddress(missing, person);
+  return Object.values(missing).every((x) => !x) ? T().directWordReply(need(f.realm), need(karta), need(p.from_standing), need(frame.id)) : T().noReplyAddress(missing, person);
 }
 function frameToText(frame, raw, withCase = true) {
   const text3 = frameText(frame, raw, withCase);
@@ -3293,7 +2509,7 @@ function frameText(frame, raw, withCase) {
   if (text3) lines.push(text3);
   const reply = directWordReply(frame, origin2);
   if (reply) lines.push(reply);
-  if (isLifeCheck(frame)) lines.push(T2().lifeCheckSeat(warnedSeat(frame)), T2().lifeCheckReply());
+  if (isLifeCheck(frame)) lines.push(T().lifeCheckSeat(warnedSeat(frame)), T().lifeCheckReply());
   return lines.join("\n");
 }
 var warnedSeat = (frame) => typeof frame.to_standing === "string" ? frame.to_standing.replace(/^.*:/, "") : "";
@@ -3308,7 +2524,7 @@ function batchLine(frame, run, withZachin = true, withCase = true) {
   const line = rec3(f.line);
   const e = f.entry_id ?? line.entry_id ?? f.id;
   const entry = typeof e === "number" || typeof e === "string" ? e : "?";
-  const words2 = (rk?.words ?? T2().frame(typeof f.id === "string" ? f.id : "?")).replace(/\s+/g, " ").trim();
+  const words2 = (rk?.words ?? T().frame(typeof f.id === "string" ? f.id : "?")).replace(/\s+/g, " ").trim();
   const author = rk?.author && !words2.includes(rk.author) ? ` — ${rk.author}` : "";
   const text3 = textOf(frame).replace(/\s+/g, " ").trim();
   const dup = !!text3 && !signOf(frame) && words2.includes(text3);
@@ -3353,7 +2569,7 @@ function groupedCounts(counted, shown, incomplete) {
     return [...groups.flatMap((g) => [legacyCountLine(g, incomplete), ...under(g)]), ...rest()];
   if (groups.length === 1 && !incomplete)
     return [caseCountLine(groups[0]), ...under(groups[0]), ...rest()];
-  const pointer = incomplete ? T2().inFull("") : batchPointer(groups.flat());
+  const pointer = incomplete ? T().inFull("") : batchPointer(groups.flat());
   if (groups.length === 1)
     return [`${countText(groups[0], true)}; ${pointer}.`, ...under(groups[0]), ...rest()];
   return [...groups.flatMap((g) => [countText(g, true), ...under(g)]), `${pointer}.`, ...rest()];
@@ -3371,9 +2587,9 @@ function closingOf(frame) {
   if (!n2) return "";
   const rk = roomKind(frame);
   const to = rec3(rec3(rec3(rec3(frame).line).fields).to);
-  if (rk?.kind !== "ask") return T2().askAnswered(n2, need(rk?.author));
+  if (rk?.kind !== "ask") return T().askAnswered(n2, need(rk?.author));
   const seat = addresseeOf(to.standing)?.label || idOf3(rec3(to.karta).name);
-  return T2().askMoved(n2, need(seat));
+  return T().askMoved(n2, need(seat));
 }
 function caseCountLine(frames) {
   const count = countText(frames, false);
@@ -3383,8 +2599,8 @@ function caseCountLine(frames) {
 function legacyCountLine(frames, incomplete) {
   const count = countText(frames, false);
   if (!count) return "";
-  const yours = frames.some((f) => addressedToMine(f)) ? "; " : T2().noneYours();
-  return count + yours + (incomplete ? T2().inFull("") : batchPointer(frames)) + ".";
+  const yours = frames.some((f) => addressedToMine(f)) ? "; " : T().noneYours();
+  return count + yours + (incomplete ? T().inFull("") : batchPointer(frames)) + ".";
 }
 function countText(frames, withCursor) {
   const c = frames.length ? caseOf(frames[0]) : null;
@@ -3394,7 +2610,7 @@ function countText(frames, withCursor) {
   const head = caseHead(frames[0], true);
   const cursor = withCursor ? cursorOf(frames) : null;
   const n2 = frames.length - gone;
-  return T2().count(head, n2, mineN) + (gone ? T2().supersededLines(gone) : "") + frames.map(closingOf).join("") + (cursor ? ` · realm=${JSON.stringify(cursor.realm)}, since=${cursor.since}` : "");
+  return T().count(head, n2, mineN) + (gone ? T().supersededLines(gone) : "") + frames.map(closingOf).join("") + (cursor ? ` · realm=${JSON.stringify(cursor.realm)}, since=${cursor.since}` : "");
 }
 function cursorOf(frames) {
   const first = frames[0];
@@ -3413,11 +2629,11 @@ function cursorOf(frames) {
 function batchPointer(frames) {
   const cursors = casesOf(frames).map(cursorOf);
   const c = cursors[0];
-  if (!c || cursors.some((cursor) => !cursor)) return T2().inFull("");
+  if (!c || cursors.some((cursor) => !cursor)) return T().inFull("");
   if (cursors.length > 1)
-    return T2().inFull(T2().caseHistory('realm=R, action="history", room="N"', "S"));
-  return T2().inFull(
-    T2().caseHistory(`realm=${JSON.stringify(c.realm)}, action="history", room=${c.room}`, c.since)
+    return T().inFull(T().caseHistory('realm=R, action="history", room="N"', "S"));
+  return T().inFull(
+    T().caseHistory(`realm=${JSON.stringify(c.realm)}, action="history", room=${c.room}`, c.since)
   );
 }
 
@@ -3459,15 +2675,91 @@ function ridingOf(riding, frames, has) {
 // js/bridge/backlog.ts
 var BACKLOG_MS = Number(process.env[envName("BRIDGE_BACKLOG_MS")]) || 1500;
 
+// js/bridge/realms.ts
+var aliases = scoped(() => /* @__PURE__ */ new Map());
+var R = scoped(() => ({ listing: null }));
+var trimmed = (r) => String(r ?? "").trim();
+function canonRealm(r) {
+  const t = trimmed(r);
+  if (t.startsWith("@")) return t;
+  return aliases.get(t) ?? t;
+}
+var resolvedRealm = (r) => canonRealm(r).startsWith("@");
+function realmRelation(a, b) {
+  const x = trimmed(a);
+  const y = trimmed(b);
+  if (x && x === y) return "same";
+  if (!resolvedRealm(x) || !resolvedRealm(y)) return "unknown";
+  return canonRealm(x) === canonRealm(y) ? "same" : "other";
+}
+var sameRealm = (a, b) => realmRelation(a, b) === "same";
+
 // js/bridge/cardanswered.ts
-var S5 = scoped(() => ({ answered: /* @__PURE__ */ new Set() }));
+var S2 = scoped(() => ({ answered: /* @__PURE__ */ new Set() }));
+
+// js/bridge/holdrecord.ts
+import { mkdirSync as mkdirSync3, readdirSync, readFileSync as readFileSync6, unlinkSync as unlinkSync3, writeFileSync as writeFileSync4 } from "node:fs";
+var holdFilePathFor = (key) => holdFilePathOf(CFG.authDir, key);
+function keyOf(realm, karta, name) {
+  return `${name || "_"}--${karta}--${realm}`.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 120);
+}
+function formerKeysIn(rec4, key = "") {
+  const f = rec4?.formerKey;
+  const all = Array.isArray(f) ? f : f ? [f] : [];
+  return [...new Set(all.filter((k) => typeof k === "string" && k && k !== key))];
+}
+var S3 = scoped(() => /* @__PURE__ */ new Map());
+var H = scoped(() => ({ session: null }));
+var sessionOfBridge = () => H.session;
+var B = scoped(() => /* @__PURE__ */ new Map());
+var baseOnDisk = (key) => {
+  try {
+    return readFileSync6(baseFilePathOf(CFG.authDir, key), "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+};
+function seatBaseOf(key) {
+  const known = B.get(key);
+  if (known) return known;
+  const base = readHoldRecord(key, true)?.base ?? baseOnDisk(key);
+  if (base) B.set(key, base);
+  return base ?? null;
+}
+function readHoldRecord(key, anyAge = false) {
+  try {
+    const r = JSON.parse(readFileSync6(holdFilePathFor(key), "utf8"));
+    if (!r || typeof r.url !== "string" || !r.realm || r.karta == null) return null;
+    if (anyAge) return r;
+    if (typeof r.at !== "number" || Date.now() - r.at > HOLD_RECORD_MAX_AGE_MS) {
+      dropHoldRecord(key);
+      return null;
+    }
+    return r;
+  } catch {
+    return null;
+  }
+}
+function formerKeysOf(key) {
+  return formerKeysIn(readHoldRecord(key, true), key);
+}
+function dropOwnHoldRecord(key, url) {
+  const r = readHoldRecord(key, true);
+  if (!r || !url || r.url === url) dropHoldRecord(key);
+}
+function dropHoldRecord(key) {
+  try {
+    unlinkSync3(holdFilePathFor(key));
+  } catch {
+  }
+}
 
 // js/bridge/endedseats.ts
 var KEEP_MS = 10 * 6e4;
 var J = scoped(() => ({ ended: /* @__PURE__ */ new Map() }));
-var C2 = scoped(() => ({ cut: /* @__PURE__ */ new Map() }));
+var C = scoped(() => ({ cut: /* @__PURE__ */ new Map() }));
 var WHOLE = "";
-var marked = (key) => Date.now() - (C2.cut.get(key) ?? -KEEP_MS) < KEEP_MS;
+var marked = (key) => Date.now() - (C.cut.get(key) ?? -KEEP_MS) < KEEP_MS;
 var isCut = (key) => marked(key) || marked(WHOLE);
 
 // js/bridge/ordergate.ts
@@ -3495,7 +2787,7 @@ function spillHeld(put) {
 var ROOM_BATCH_MS = Number(process.env[envName("BRIDGE_ROOM_BATCH_MS")]) || 6e4;
 
 // js/bridge/sweep.ts
-import { existsSync, readdirSync as readdirSync3, readFileSync as readFileSync8, statSync as statSync2, unlinkSync as unlinkSync5 } from "node:fs";
+import { existsSync, readdirSync as readdirSync2, readFileSync as readFileSync7, statSync as statSync2, unlinkSync as unlinkSync4 } from "node:fs";
 import { connect as connectLocal } from "node:net";
 function localSocketAlive(sock) {
   return new Promise((resolve6) => {
@@ -3580,6 +2872,827 @@ function whenEvicted(fn) {
 var handingOver = null;
 var handoverReason = () => handingOver ?? H2.handingOver;
 
+// js/bridge/hints.ts
+var WAIT_MS = Number(process.env[envName("BRIDGE_HINTS_WAIT_MS")]) || 3e5;
+var SEALS_KEEP = 200;
+var S4 = scoped(() => ({
+  open: /* @__PURE__ */ new Map(),
+  seals: /* @__PURE__ */ new Map(),
+  // a block's seal → the occurrences it showed
+  files: /* @__PURE__ */ new Set()
+  // beside the seat's hold record: the debt outlives the bridge
+}));
+function keep() {
+  const open = [...S4.open.values()].map(({ hint, sent }) => ({ hint, sent }));
+  for (const p of S4.files)
+    try {
+      if (open.length) writeFileSync5(p, JSON.stringify(open), { mode: 384 });
+      else rmSync(p, { force: true });
+    } catch {
+    }
+}
+function withHintsAsked(initParams) {
+  const p = withAsked(initParams, HINTS_KEY);
+  const caps = p.capabilities;
+  const { [HINTS_WAKE_KEY]: _local, ...experimental } = caps.experimental;
+  return { ...p, capabilities: { ...caps, experimental } };
+}
+function blockNow() {
+  const open = [...S4.open.values()];
+  if (!open.length) return "";
+  const block = hintsText(
+    open.map((o) => o.hint),
+    new Set(open.filter((o) => o.sent > 0).map((o) => o.hint.id)),
+    randomBytes2(3).toString("hex")
+  );
+  for (const o of open) o.sent++;
+  const seal2 = sealOf(block);
+  if (seal2)
+    S4.seals.set(
+      seal2,
+      open.map((o) => [o.hint.id, o.occ])
+    );
+  for (const k of S4.seals.keys()) if (S4.seals.size > SEALS_KEEP) S4.seals.delete(k);
+  keep();
+  return block;
+}
+var isWake = (ev) => ev.kind === "frame" && ev.frame?.type === "message" || ev.kind === "backlog" || ev.kind === "stale";
+var stamped = /* @__PURE__ */ new WeakMap();
+function stampHints(ev) {
+  if (!isWake(ev)) return ev;
+  const of = ev.frame ?? ev.frames ?? ev;
+  const block = stamped.get(of) ?? blockNow();
+  stamped.set(of, block);
+  const { hints: _, ...rest } = ev;
+  return block ? { ...rest, hints: block } : "hints" in ev ? rest : ev;
+}
+
+// js/bridge/oauth/authlock.ts
+import {
+  mkdirSync as mkdirSync4,
+  readdirSync as readdirSync3,
+  readFileSync as readFileSync9,
+  renameSync as renameSync4,
+  unlinkSync as unlinkSync5,
+  writeFileSync as writeFileSync6
+} from "node:fs";
+function authLockPath() {
+  return storePath() + ".auth-pending";
+}
+function readAuthLock() {
+  try {
+    return JSON.parse(readFileSync9(authLockPath(), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+// js/bridge/oauth/discovery.ts
+var REGISTRATION_REUSE_MS = 45 * 6e4;
+
+// js/bridge/oauth/pacing.ts
+var pauses = (v, fallback) => (v || fallback).split(",").map(Number).filter((n2) => Number.isFinite(n2) && n2 >= 0);
+var DEAD_RECHECK_MS = pauses(process.env[envName("BRIDGE_DEAD_RECHECK_MS")], "1000,2000");
+var LOST_RETRY_MS = Number(process.env[envName("BRIDGE_LOST_RETRY_MS")]) || 1e3;
+var KEEPALIVE_MS = Number(process.env[envName("BRIDGE_KEEPALIVE_MS")]) || 6e4;
+var IN_CALL_WAIT_MS = Number(process.env[envName("BRIDGE_IN_CALL_WAIT_MS")]) || 1e4;
+var ORPHAN_FLOW_MS = Number(process.env[envName("BRIDGE_ORPHAN_FLOW_MS")]) || 5 * 6e4;
+
+// js/bridge/oauth/device.ts
+var SLOW_DOWN_MS = Number(process.env[envName("BRIDGE_DEVICE_SLOW_DOWN_MS")]) || 5e3;
+var REISSUE_PAUSE_MS = Number(process.env[envName("BRIDGE_DEVICE_REISSUE_MS")]) || 3e4;
+var never = new Promise(() => {
+});
+
+// js/bridge/oauth/flow.ts
+var CLAIM_WAIT_MS = Number(process.env[envName("BRIDGE_CLAIM_WAIT_MS")]) || 15e3;
+var LANDED_POLL_MS = Number(process.env[envName("BRIDGE_LANDED_POLL_MS")]) || 2e3;
+var RELEASE_GAP_MS = Number(process.env[envName("BRIDGE_RELEASE_GAP_MS")]) || 0;
+var linkPrefix = (port) => `http://127.0.0.1:${port}/login?k=`;
+var grantPrint = (t) => {
+  const both = [t?.refresh_token, t?.access_token].filter(Boolean).join("|");
+  return both ? b64url(sha256(both)).slice(0, 16) : "";
+};
+function published(l) {
+  if (!l?.authorize_url || !l.state || !l.verifier) return false;
+  if (!l.authorize_url.startsWith(linkPrefix(l.callback_port))) return false;
+  return l.grant === void 0 || grantPrint(loadStore().tokens) === l.grant;
+}
+function loginPublished() {
+  return published(readAuthLock());
+}
+
+// js/bridge/repeat.ts
+var OWN_CALL_PREFIX = `${ID_PREFIX}bridge-call-`;
+var READ_TOOLS = new Set(["look", "orient", "search", "semantic_search"].map(tool));
+var SAFE_ACTIONS = {
+  [tool("channel")]: /* @__PURE__ */ new Set(["list"]),
+  [tool("realm")]: /* @__PURE__ */ new Set(["list"])
+};
+function repeatable(msg) {
+  if (msg?.id === void 0 || msg?.id === null) return true;
+  if (msg.method === "initialize" || msg.method === "tools/list") return true;
+  if (msg.method !== "tools/call") return false;
+  const name = String(msg.params?.name ?? "");
+  if (READ_TOOLS.has(name)) return true;
+  const action = String(msg.params?.arguments?.action ?? "");
+  if (ownPlaceEnd(msg, name, action)) return true;
+  return !!SAFE_ACTIONS[name]?.has(action);
+}
+function ownPlaceEnd(msg, name, action) {
+  return name === tool("channel") && (action === "revoke" || action === "close") && String(msg.id ?? "").startsWith(OWN_CALL_PREFIX);
+}
+
+// js/bridge/gatestay.ts
+var LIMIT_MS = ((v) => Number.isFinite(v) && v > 0 ? v : 2e4)(
+  Number(process.env[envName("BRIDGE_RETURN_LIMIT_MS")])
+);
+var S5 = scoped(() => ({
+  stay: null,
+  /** When the current stay began, and the time at the gate before it. */
+  from: 0,
+  spent: 0,
+  asking: /* @__PURE__ */ new Set()
+}));
+var tell = () => {
+  for (const ask of [...S5.asking]) ask();
+};
+function stayAt(left) {
+  const now2 = Date.now();
+  if (S5.stay) S5.spent += now2 - S5.from;
+  const me = { left };
+  S5.stay = me;
+  S5.from = now2;
+  tell();
+  return () => {
+    if (S5.stay !== me) return;
+    S5.spent += Date.now() - S5.from;
+    S5.stay = null;
+    tell();
+  };
+}
+
+// js/bridge/returngate.ts
+var envMs = (name, dflt) => {
+  const v = Number(process.env[envName(name)]);
+  return Number.isFinite(v) && v > 0 ? v : dflt;
+};
+var STEP_MS = envMs("BRIDGE_RETURN_STEP_MS", 1e3);
+var CAP_MS = envMs("BRIDGE_RETURN_CAP_MS", 6e4);
+var AT_ONCE = 2;
+var FIXED = ((v) => v && Number(v) >= 0 && Number(v) < 1 ? Number(v) : null)(
+  process.env[envName("BRIDGE_RETURN_DRAW")]
+);
+var draw = () => FIXED ?? Math.random();
+var drawnLater = (g) => Math.min(CAP_MS, STEP_MS * g.waiting) * (FIXED ?? 0.5);
+async function probeOutcome(g) {
+  for (let p = g.probe; p; p = g.probe) {
+    const down = await p;
+    if (down instanceof DownError) throw down;
+  }
+}
+var gates = /* @__PURE__ */ new Map();
+var gateOf = (server) => {
+  let g = gates.get(server);
+  if (!g) gates.set(server, g = { probe: null, waiting: 0, returns: 0, out: 0, turns: [] });
+  return g;
+};
+async function turn(g) {
+  if (g.out < AT_ONCE && !g.turns.length) return void g.out++;
+  await new Promise((r) => g.turns.push(r));
+}
+async function slot(g) {
+  const end = stayAt(() => 0);
+  try {
+    await turn(g);
+  } finally {
+    end();
+  }
+}
+function done(g) {
+  const next = g.turns.shift();
+  if (next)
+    next();
+  else g.out--;
+}
+async function knocked(g, knock) {
+  try {
+    return await knock();
+  } finally {
+    done(g);
+  }
+}
+async function throughGate(server, knock, kind2 = "return") {
+  const g = gateOf(server);
+  if (kind2 === "tail") {
+    const end = stayAt(() => 0);
+    try {
+      await probeOutcome(g);
+      await turn(g);
+    } finally {
+      end();
+    }
+    return knocked(g, knock);
+  }
+  if (kind2 === "open" && !g.probe && g.waiting === 0 && g.out < AT_ONCE) {
+    g.out++;
+    return knocked(g, knock);
+  }
+  if (kind2 === "return" && !g.probe && g.returns === 0) {
+    log("return gate: this session is the machine's probe");
+    g.returns++;
+    const run = slot(g).then(() => knocked(g, knock));
+    g.probe = run.then(
+      () => null,
+      (e) => e instanceof DownError ? e : null
+    );
+    try {
+      return await run;
+    } finally {
+      await g.probe;
+      g.probe = null;
+      g.returns--;
+    }
+  }
+  if (kind2 === "return") g.returns++;
+  const came = Date.now();
+  try {
+    g.waiting++;
+    try {
+      const forProbe = stayAt(() => kind2 === "return" ? drawnLater(g) : 0);
+      try {
+        await probeOutcome(g);
+      } finally {
+        forProbe();
+      }
+      if (kind2 === "return" || g.waiting > AT_ONCE) {
+        const window = Math.min(CAP_MS, STEP_MS * g.waiting);
+        const wait = Math.floor(draw() * window);
+        log(
+          `return gate: ${g.waiting} waiting — this one goes in ${wait} ms (window ${window} ms)`
+        );
+        const until = Date.now() + wait;
+        const delayed = stayAt(() => until - Date.now());
+        try {
+          await sleep(wait);
+        } finally {
+          delayed();
+        }
+      }
+      const from = Date.now();
+      await slot(g);
+      const now2 = Date.now();
+      log(`return gate: admitted after ${now2 - came} ms (waited for slot ${now2 - from} ms)`);
+    } finally {
+      g.waiting--;
+    }
+    return await knocked(g, knock);
+  } finally {
+    if (kind2 === "return") g.returns--;
+  }
+}
+
+// js/bridge/windowfetch.ts
+async function throughWindow(send2) {
+  const gate = admit();
+  if (gate.refused) throw new DownError(null, UpstreamError.NOT_SENT, false, gate.waitMs);
+  let res;
+  try {
+    res = await send2();
+  } catch (e) {
+    if (!NEVER_LEFT.has(errorCode(e) ?? "")) {
+      gate.knock.release();
+      throw e;
+    }
+    const why = `upstream unreachable: ${errorMessage(e)}`;
+    throw new DownError(why, UpstreamError.NOT_SENT, true, failed(gate.knock, 0));
+  }
+  if (DOWN_HTTP.has(res.status)) {
+    const body = await res.text().catch(() => "");
+    const pause = retryAfterMs(res.headers.get("retry-after"), body);
+    throw downHttp(gate.knock, res.status, body.slice(0, 300), pause);
+  }
+  answered(gate.knock);
+  return res;
+}
+
+// js/bridge/sessionclose.ts
+var CLOSE_MS = Number(process.env[envName("BRIDGE_SESSION_CLOSE_MS")]) || 3e3;
+var flying = scoped(() => /* @__PURE__ */ new Set());
+var kept2 = /* @__PURE__ */ new Map();
+var keyOf2 = (c) => `${c.server}
+${c.s.id}`;
+var note = (line) => {
+  log(line);
+  grantLog(line);
+};
+function noteOpened(id) {
+  note(`opened upstream session ${id}`);
+}
+function closeSession(s, why) {
+  const p = gated({ s, why, server: CFG.serverUrl, scope: currentScope() });
+  flying.add(p);
+  void p.finally(() => flying.delete(p));
+  return p;
+}
+var gated = (c) => runIn(c.scope, () => {
+  if (CFG.serverUrl !== c.server)
+    return Promise.resolve(unsent(c.s.id, "its session's scope is gone"));
+  return throughGate(c.server, () => send(c), "open").catch(
+    (e) => e instanceof DownError ? keep2(c) : note(`closing upstream session ${c.s.id}: ${errorMessage(e)}`)
+  );
+});
+function keep2(c) {
+  if (!kept2.size) process.once("exit", leftUnsent);
+  kept2.set(keyOf2(c), c);
+  note(`closing upstream session ${c.s.id} (${c.why}): kept — the server is down for the machine`);
+}
+var unsent = (id, why) => note(`closing upstream session ${id}: not sent (${why}) — the server ends it by its own term`);
+function leftUnsent() {
+  for (const c of kept2.values()) unsent(c.s.id, "the process ended");
+}
+onAnswered(() => {
+  const server = CFG.serverUrl;
+  const mine = [...kept2.values()].filter((c) => c.server === server);
+  if (!mine.length || loadDown()) return;
+  for (const c of mine) kept2.delete(keyOf2(c));
+  if (!kept2.size) process.removeListener("exit", leftUnsent);
+  for (const c of mine) void gated(c);
+});
+async function send(c) {
+  const { s, why } = c;
+  if (loadDown()) return keep2(c);
+  const headers2 = { "mcp-session-id": s.id };
+  if (s.token) headers2.authorization = `Bearer ${s.token}`;
+  if (s.protocolVersion) headers2["mcp-protocol-version"] = s.protocolVersion;
+  let outcome;
+  try {
+    const res = await throughWindow(
+      () => namedFetch(c.server, {
+        method: "DELETE",
+        headers: headers2,
+        signal: AbortSignal.timeout(CLOSE_MS)
+      })
+    );
+    res.body?.cancel?.().catch(() => {
+    });
+    outcome = `HTTP ${res.status}`;
+  } catch (e) {
+    if (e instanceof DownError) return keep2(c);
+    const timedOut = e?.name === "TimeoutError";
+    outcome = timedOut ? `no answer within ${CLOSE_MS}ms` : errorMessage(e);
+  }
+  note(`closing upstream session ${s.id} (${why}): ${outcome}`);
+}
+
+// js/bridge/statusheard.ts
+var S6 = scoped(() => ({ told: /* @__PURE__ */ new Set(), later: [] }));
+var MAX = 8;
+function hearLater(text3) {
+  S6.later = [...S6.later, text3];
+}
+function toldTrim(doing) {
+  const told = S6.told;
+  told.add(doing);
+  for (const d of told) if (told.size > MAX) told.delete(d);
+}
+
+// js/shared/toolreads.ts
+var READ_TOOLS2 = new Set(["look", "orient", "search", "semantic_search"].map(tool));
+var READ_ACTIONS = {
+  [tool("case")]: /* @__PURE__ */ new Set(["read", "history", "mine", "at"]),
+  [tool("channel")]: /* @__PURE__ */ new Set(["list", "sessions", "history"]),
+  [tool("realm")]: /* @__PURE__ */ new Set(["list"]),
+  [tool("org")]: /* @__PURE__ */ new Set(["list", "get", "realms", "list_members", "list_grants"]),
+  [tool("me")]: /* @__PURE__ */ new Set(["whoami", "orgs", "kartas", "usage", "readiness"]),
+  [tool("history")]: /* @__PURE__ */ new Set(["realm", "node", "delta"]),
+  [tool("admin")]: /* @__PURE__ */ new Set([
+    "list_members",
+    "access",
+    "search_users",
+    "list_webhooks",
+    "user_webhooks",
+    "version"
+  ])
+};
+
+// js/bridge/toolsync.ts
+var LIST_CHANGED = "notifications/tools/list_changed";
+var T2 = scoped(() => ({
+  served: null,
+  // each harness session has its own list
+  told: false,
+  // list_changed said, and the harness has not reread yet
+  inFlight: 0,
+  // the harness's tools/list in flight (any page)
+  listing: /* @__PURE__ */ new WeakSet(),
+  // the harness's tools/list (first page) in flight
+  heldBack: /* @__PURE__ */ new WeakSet(),
+  // …in whose answer the server said list_changed
+  live: /* @__PURE__ */ new WeakSet(),
+  // …answered to the harness with the server's live list
+  actions: /* @__PURE__ */ new Set()
+  // known schemas in this session, never a process-wide help list
+}));
+var isListChanged = (m) => m?.method === LIST_CHANGED && (m.id === void 0 || m.id === null);
+function tell2(emit2, why, again = false) {
+  if (T2.told && !again) return;
+  T2.told = true;
+  log(`${why} — telling the harness (tools/list_changed)`);
+  emit2({ jsonrpc: "2.0", method: LIST_CHANGED });
+}
+function heardListChanged(sent, emit2) {
+  T2.actions.clear();
+  if (T2.listing.has(sent)) return void T2.heldBack.add(sent);
+  tell2(emit2, `the server said its tool list changed (answering ${sent?.method})`);
+}
+
+// js/shared/seat.ts
+var normKarta = (k) => String(k ?? "").trim().replace(/^#/, "");
+
+// js/bridge/names.ts
+var normName = (n2) => typeof n2 === "string" ? n2.trim() : "";
+
+// js/bridge/unnamed.ts
+var SEAT_MOVES = /* @__PURE__ */ new Set(["connect", "mint", "register"]);
+var HUMAN = /* @__PURE__ */ new Set(["me", "realm-owner"]);
+function unnamedSeatRefusal(msg) {
+  if (msg?.method !== "tools/call" || msg.params?.name !== tool("channel")) return null;
+  const a = msg.params.arguments ?? {};
+  const action = String(a.action);
+  if (!SEAT_MOVES.has(action) || normName(a.name)) return null;
+  if (envOf(envName("BRIDGE_OWNER_ROLE"))?.trim() === "1" && HUMAN.has(normKarta(a.karta)))
+    return null;
+  return {
+    jsonrpc: "2.0",
+    id: msg.id,
+    result: { isError: true, content: [{ type: "text", text: words(UNNAMED).refused(action) }] }
+  };
+}
+
+// js/bridge/transport.ts
+var state = scoped(() => ({
+  sessionId: null,
+  confirmedSession: null,
+  // survives a failed reopen
+  protocolVersion: null,
+  initParams: null,
+  // params of the harness's initialize, for transparent replay
+  reinitCounter: 0,
+  // The standing this session registered, and the session it was confirmed in.
+  // Why the bridge owns re-registration, what was observed to go wrong, and the
+  // falsifier that closes it: graph @nks/nks-dev, nodes #3919 (the breakdown),
+  // #3454 (the falsifier), #3800 (the header form the surface binds with).
+  // The server correlates a writer BY THE MCP SESSION ID (its holder's word):
+  // a new session is a different writer, and the surface's own self-repair has
+  // nothing to repeat there, because its memory is keyed by that same id and is
+  // collected with it. Sessions die silently in three ways — idle past the
+  // threshold, eviction by the session ceiling, transport close — and the
+  // bridge is the ONLY party that sees the change and still remembers the name
+  // the agent derived for itself. So re-registering is the bridge's duty, and
+  // it hangs on the change of id, never on a timer.
+  standing: null,
+  // {realm, karta, name} of the last register that succeeded
+  // Places in OTHER graphs on the same channel (#5838): register on the channel
+  // in another graph adds a place, and a write is signed by the place of its
+  // own graph. `standing` stays the place the socket was taken for; these ride
+  // it and are replayed with it after every session turnover.
+  places: [],
+  standingSession: null,
+  // the session id that registration is known to hold in
+  // The bearer last associated with the session; refresh alone does not end it.
+  sessionToken: null,
+  // The last session id the server answered 404 for: it is gone there, closing it is moot (#9174).
+  goneSession: null,
+  // The session that came back through the machine's return gate: its further returns are its tail (#11413).
+  returned: null
+}));
+function noteSessionChange(oldId, newId) {
+  if (oldId && oldId !== newId)
+    hearLater(words(SESSION_CHANGE).changed(oldId.slice(-8), newId?.slice(-8) ?? "?"));
+}
+async function throughReturn(knock, opens = false) {
+  const back = !opens && !!state.sessionId && state.returned === state.sessionId;
+  const got = await throughGate(CFG.serverUrl, knock, back ? "tail" : "return");
+  state.returned = state.sessionId === state.goneSession ? null : state.sessionId;
+  return got;
+}
+function letGo(why) {
+  const id = state.sessionId;
+  state.sessionId = null;
+  state.sessionToken = null;
+  state.returned = null;
+  if (!id || id === state.goneSession) return Promise.resolve();
+  return closeSession({ id, token: bearer(), protocolVersion: state.protocolVersion }, why);
+}
+function standingHeader() {
+  const s = state.standing;
+  if (!s?.realm || s.karta == null || !s.name) return null;
+  const h = `${s.realm} ${s.karta} ${s.name}`;
+  if (!/^[\x21-\x7e]+ [\x21-\x7e]+ [\x21-\x7e]+$/.test(h)) return null;
+  return h;
+}
+async function* sseEvents(body) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  while (true) {
+    const { done: done2, value } = await reader.read();
+    if (done2) break;
+    buf += decoder.decode(value, { stream: true });
+    let m;
+    while ((m = /\r?\n\r?\n/.exec(buf)) !== null) {
+      const raw = buf.slice(0, m.index);
+      buf = buf.slice(m.index + m[0].length);
+      const data = raw.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, "")).join("\n");
+      if (data) yield data;
+    }
+  }
+}
+var TLS_REFUSALS = /* @__PURE__ */ new Set([
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UNABLE_TO_GET_ISSUER_CERT",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "CERT_HAS_EXPIRED",
+  "CERT_NOT_YET_VALID",
+  "CERT_UNTRUSTED",
+  "CERT_REVOKED",
+  "ERR_TLS_CERT_ALTNAME_INVALID"
+]);
+var bearer = () => CFG.pat ?? loadStore().tokens?.access_token ?? null;
+var seatLeft = () => false;
+var seatLeftJudgedBy = (judge) => {
+  seatLeft = judge;
+};
+var post2 = (msg, heard) => withCapabilities(msg, heard, postOnce);
+async function postOnce(msg, heard, caps) {
+  let answered2 = false;
+  let boundByHeader = null;
+  let answerSession = null;
+  const noteBinding = (answer) => {
+    if (!boundByHeader || !boundByHandshake(answer)) return;
+    if (standingHeader() !== boundByHeader || state.places.length > 0) return;
+    if (seatLeft()) return;
+    if (!answerSession || state.sessionId !== answerSession) return;
+    state.standingSession = state.sessionId;
+    log(
+      `standing bound by the handshake header (${state.standing?.name ?? "unnamed"}) — no register replay`
+    );
+  };
+  const onMessage = (m) => {
+    if (msg.method && msg.id !== void 0 && m.id === msg.id) answered2 = true;
+    if (answerSession && answerSession === state.sessionId && msg.id !== void 0 && m.id === msg.id && (msg.method !== "initialize" || !!m.result && !m.error)) {
+      noteSessionChange(state.confirmedSession, answerSession);
+      state.confirmedSession = answerSession;
+    }
+    if (boundByHeader && msg.id !== void 0 && m.id === msg.id) noteBinding(m);
+    if (isListChanged(m)) heardListChanged(msg, emit);
+    else heard(m);
+  };
+  const requireAnswer = () => {
+    if (msg.method && msg.id !== void 0 && !answered2)
+      throw new UpstreamError(
+        "upstream ended the response without an answer",
+        "network",
+        null,
+        UpstreamError.UNKNOWN,
+        true
+      );
+  };
+  const unnamed = unnamedSeatRefusal(msg);
+  if (unnamed) return void onMessage(unnamed);
+  const headers2 = {
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream"
+  };
+  const locale = SERVER_LOCALE[lang()];
+  if (locale) headers2["accept-language"] = locale;
+  const token = bearer();
+  if (token) headers2.authorization = `Bearer ${token}`;
+  else if (loginPublished())
+    throw new UpstreamError("unauthorized (login pending)", "auth", null, UpstreamError.NOT_SENT);
+  const gate = admit();
+  if (gate.refused) throw new DownError(null, UpstreamError.NOT_SENT, false, gate.waitMs);
+  const isInit = msg?.method === "initialize";
+  if (isInit && state.sessionId) {
+    log(`initialize under a held session id (${state.sessionId}) — sent without it`);
+    void letGo("the harness re-initialized");
+  }
+  const sentSession = state.sessionId;
+  if (sentSession) headers2["mcp-session-id"] = sentSession;
+  if (state.protocolVersion) headers2["mcp-protocol-version"] = state.protocolVersion;
+  boundByHeader = isInit ? standingHeader() : null;
+  if (boundByHeader) headers2["x-nks-standing"] = boundByHeader;
+  if (caps) headers2[CAPABILITIES_HEADER] = caps;
+  const sent = isInit ? { ...msg, params: withHintsAsked(withFieldsAsked(msg.params)) } : msg;
+  const send2 = () => namedFetch(CFG.serverUrl, {
+    method: "POST",
+    headers: headers2,
+    body: JSON.stringify(sent),
+    signal: AbortSignal.timeout(CFG.timeoutMs)
+  });
+  let res;
+  try {
+    res = await send2().catch((e) => {
+      if (!closedUnder(e) || !repeatable(msg)) throw e;
+      log(
+        `upstream connection closed under ${msg?.method} before the answer — sending it once more`
+      );
+      return send2();
+    });
+  } catch (e) {
+    const err = e;
+    const timedOut = err.name === "TimeoutError";
+    const code = errorCode(e);
+    const message = errorMessage(e);
+    const tls = TLS_REFUSALS.has(code ?? "");
+    const reason = timedOut ? `no answer within ${CFG.timeoutMs}ms` : (code && !message.includes(code) ? `${message} (${code})` : message) + (tls ? " — the server's certificate is not trusted on this machine (a corporate TLS inspection?); give the bridge the organisation's CA in NODE_EXTRA_CA_CERTS" : "");
+    const neverLeft = !timedOut && (tls || NEVER_LEFT.has(code ?? ""));
+    const outcome = neverLeft ? UpstreamError.NOT_SENT : UpstreamError.UNKNOWN;
+    const again = !timedOut && !tls;
+    const down = neverLeft && !tls;
+    if (!down) {
+      gate.knock.release();
+      throw new UpstreamError(`upstream unreachable: ${reason}`, "network", null, outcome, again);
+    }
+    throw new DownError(`upstream unreachable: ${reason}`, outcome, again, failed(gate.knock, 0));
+  }
+  noteServerDate(res);
+  if (DOWN_HTTP.has(res.status)) {
+    const body = await res.text().catch(() => "");
+    const pause = retryAfterMs(res.headers.get("retry-after"), body);
+    throw downHttp(gate.knock, res.status, body.slice(0, 300), pause);
+  }
+  answered(gate.knock);
+  if (res.status === 401) {
+    const challenge = res.headers.get("www-authenticate") || "";
+    const body = await res.text().catch(() => "");
+    if (sentSession && /credential_mismatch/i.test(`${challenge} ${body}`))
+      throw new UpstreamError(
+        "session credential mismatch",
+        "session",
+        null,
+        UpstreamError.NOT_SENT
+      );
+    throw new UpstreamError(challenge || "unauthorized", "auth", token, UpstreamError.NOT_SENT);
+  }
+  if (res.status === 404 && sentSession) {
+    res.body?.cancel?.();
+    state.goneSession = sentSession;
+    if (state.returned === sentSession) state.returned = null;
+    throw new UpstreamError("session expired upstream", "session", null, UpstreamError.NOT_SENT);
+  }
+  const sid = res.headers.get("mcp-session-id");
+  if (sid && (isInit || sentSession === state.sessionId)) {
+    if (sid !== state.sessionId && !isInit) {
+      log(
+        `upstream replaced the session mid-call (${state.sessionId} -> ${sid}) — this call may have gone unattributed`
+      );
+    }
+    if (sid !== state.sessionId) {
+      noteOpened(sid);
+    }
+    state.sessionId = sid;
+    state.sessionToken = token;
+  }
+  answerSession = sid ?? sentSession ?? state.sessionId;
+  if (res.status === 202 || res.status === 204) {
+    requireAnswer();
+    return;
+  }
+  if (!res.ok) {
+    const text4 = (await res.text().catch(() => "")).slice(0, 300);
+    throw new UpstreamError(
+      `upstream HTTP ${res.status}: ${text4}`,
+      "http",
+      null,
+      res.status < 500 ? UpstreamError.NOT_SENT : UpstreamError.UNKNOWN
+    );
+  }
+  const ctype = res.headers.get("content-type") || "";
+  if (ctype.includes("text/event-stream")) {
+    try {
+      for await (const data of res.body ? sseEvents(res.body) : []) {
+        try {
+          onMessage(JSON.parse(data));
+        } catch {
+          debug(`unparseable SSE data: ${data.slice(0, 120)}`);
+        }
+      }
+    } catch (e) {
+      throw new UpstreamError(
+        `upstream stream broke mid-response: ${errorMessage(e)}`,
+        "network",
+        null,
+        UpstreamError.UNKNOWN,
+        true
+      );
+    }
+    requireAnswer();
+    return;
+  }
+  const text3 = await res.text();
+  if (text3.trim()) {
+    try {
+      onMessage(JSON.parse(text3));
+    } catch {
+      throw new UpstreamError(`upstream sent unparseable JSON: ${text3.slice(0, 200)}`, "http");
+    }
+  }
+  requireAnswer();
+}
+var reinit = scoped(() => ({ inFlight: null }));
+var reinitHooks = [];
+async function reinitialize() {
+  if (reinit.inFlight) return reinit.inFlight;
+  reinit.inFlight = (async () => {
+    try {
+      if (!state.initParams) throw new UpstreamError("session lost before initialize", "session");
+      log("upstream session lost — re-initializing transparently");
+      void letGo("re-initialize");
+      const id = `${ID_PREFIX}bridge-reinit-${++state.reinitCounter}`;
+      let result = null;
+      await throughReturn(
+        () => post2({ jsonrpc: "2.0", id, method: "initialize", params: state.initParams }, (m) => {
+          if (m.id === id) result = m;
+        }),
+        true
+      );
+      const got = result;
+      if (!got || got.error) {
+        throw new UpstreamError(
+          `re-initialize refused: ${JSON.stringify(got?.error ?? null)}`,
+          "session"
+        );
+      }
+      if (got.result?.protocolVersion) state.protocolVersion = got.result.protocolVersion;
+      if (got.result) saveServerCache({ init: got.result });
+      await post2({ jsonrpc: "2.0", method: "notifications/initialized" }, () => {
+      });
+      log(`session re-established (${state.sessionId || "no session id"})`);
+      for (const hook of reinitHooks) void hook();
+    } finally {
+      reinit.inFlight = null;
+    }
+  })();
+  return reinit.inFlight;
+}
+
+// js/bridge/fields.ts
+var is = {
+  str: (v) => v === void 0 || typeof v === "string",
+  num: (v) => v === void 0 || typeof v === "number" && Number.isFinite(v),
+  bool: (v) => v === void 0 || typeof v === "boolean",
+  strOrNull: (v) => v === void 0 || v === null || typeof v === "string"
+};
+var SEAT_KEYS = {
+  seat_id: is.str,
+  karta_seq: is.num,
+  karta_name: is.str,
+  standing: is.str,
+  listening: is.bool,
+  state: is.str,
+  pending: is.num,
+  inbound: is.strOrNull,
+  locale: is.str,
+  satellite_of: is.strOrNull,
+  realm: is.str,
+  doing: is.str,
+  opened: is.bool
+};
+
+// js/shared/canon.ts
+import { realpathSync } from "node:fs";
+import { sep } from "node:path";
+function canonDir(p) {
+  let real = p;
+  try {
+    real = realpathSync.native(p);
+  } catch {
+  }
+  while (real.length > 1 && (real.endsWith("/") || real.endsWith(sep))) real = real.slice(0, -1);
+  return real;
+}
+var sameDir = (a, b) => !!a && !!b && (a === b || canonDir(a) === canonDir(b));
+
+// js/shared/mindslice.ts
+var C2 = scoped(() => ({
+  entries: /* @__PURE__ */ new WeakMap(),
+  listing: null
+}));
+function sliceIn(text3) {
+  for (const lang2 of LANGS) {
+    const mark = MIND_SLICE[lang2].mark();
+    if (text3.startsWith(mark)) return text3;
+    const at2 = text3.indexOf(`
+${mark}`);
+    if (at2 >= 0) return text3.slice(at2 + 1);
+  }
+  return null;
+}
+
 // js/bridge/holdwords.ts
 var holdWords = () => words(HOLD);
 
@@ -3598,7 +3711,7 @@ function harnessName() {
 
 // js/bridge/places.ts
 var extras = scoped(() => /* @__PURE__ */ new Map());
-var keyOfPlace = (s) => keyOf2(s.realm, s.karta, s.name ?? "");
+var keyOfPlace = (s) => keyOf(s.realm, s.karta, s.name ?? "");
 var extraPlaces = () => [...extras.values()];
 var extraIn = (realm) => extraPlaces().find((p) => sameRealm(p.standing.realm, realm));
 function extraOf(realm, karta, name) {
@@ -3893,17 +4006,17 @@ var unset = (v) => v == null || v === false || v === "";
 var takingArgs = (args) => Object.keys(args).filter((k) => !STATUS_ONLY_ARGS.has(k) && !unset(args[k]));
 
 // js/bridge/status.ts
-var S6 = scoped(() => ({
+var S7 = scoped(() => ({
   lastPublished: "",
   /** The last accepted line per seat (address key): sent, landed (the answer's doing) and trim. */
   accepted: /* @__PURE__ */ new Map()
 }));
 
 // js/bridge/context-state.ts
-var S7 = scoped(() => ({ pending: null, fault: null }));
+var S8 = scoped(() => ({ pending: null, fault: null }));
 
 // js/bridge/context-gate.ts
-var S8 = scoped(() => ({ last: null }));
+var S9 = scoped(() => ({ last: null }));
 
 // js/bridge/orderjournal.ts
 var KEEP_MS2 = 24 * 36e5;
@@ -3913,7 +4026,7 @@ var RETRY_MS = (process.env[envName("ORDER_RETRY_MS")] || "1000,2000,5000,15000,
 var P3 = scoped(() => ({ timer: null, step: 0 }));
 
 // js/bridge/passportmodel.ts
-var S9 = scoped(() => /* @__PURE__ */ new Map());
+var S10 = scoped(() => /* @__PURE__ */ new Map());
 
 // js/shared/ratelimit.ts
 var RATE_LIMIT_WAIT_S = 60;
@@ -3952,20 +4065,20 @@ var R3 = scoped(() => ({
 }));
 
 // js/bridge/claimseat.ts
-var S10 = scoped(() => ({
+var S11 = scoped(() => ({
   identities: /* @__PURE__ */ new Map(),
   receipts: /* @__PURE__ */ new Map()
 }));
 
 // js/bridge/spawned-for.ts
-var S11 = scoped(() => ({
+var S12 = scoped(() => ({
   target: null,
   pair: void 0,
   refused: null
 }));
 
 // js/bridge/taking.ts
-import { mkdirSync as mkdirSync5, readFileSync as readFileSync9, unlinkSync as unlinkSync6, writeFileSync as writeFileSync6 } from "node:fs";
+import { mkdirSync as mkdirSync5, readFileSync as readFileSync10, unlinkSync as unlinkSync6, writeFileSync as writeFileSync7 } from "node:fs";
 var pathOf = (key) => takingFilePathOf(CFG.authDir, key);
 var alive = (pid) => {
   try {
@@ -3977,7 +4090,7 @@ var alive = (pid) => {
 };
 function takerOf(key) {
   try {
-    const t = JSON.parse(readFileSync9(pathOf(key), "utf8"));
+    const t = JSON.parse(readFileSync10(pathOf(key), "utf8"));
     return typeof t.session === "string" && alive(t.pid) ? t.session : null;
   } catch {
     return null;
@@ -4037,7 +4150,7 @@ var NO_DAEMON_ENV = envName("BRIDGE_NO_DAEMON");
 var TOKEN_ENV = envName("BRIDGE_TOKEN");
 
 // js/bridge/skillrefresh.ts
-var S12 = scoped(() => ({ refreshing: null }));
+var S13 = scoped(() => ({ refreshing: null }));
 
 // js/bridge/update.ts
 var RAW_URL = process.env[envName("BRIDGE_RAW_URL")]?.trim() || `https://raw.githubusercontent.com/${SKILL_SET}`;
@@ -4061,7 +4174,7 @@ var RJ = scoped(() => ({ lapsed: false }));
 var D = scoped(() => ({ reopens: 0, said: false }));
 
 // js/bridge/separate.ts
-var baseOf2 = (realm, karta, name) => seatBaseOf(keyOf2(realm, karta, name)) ?? name;
+var baseOf2 = (realm, karta, name) => seatBaseOf(keyOf(realm, karta, name)) ?? name;
 
 // js/bridge/evicted.ts
 var LOOK_MS = 100;
@@ -4185,12 +4298,13 @@ function notify(level, data) {
   emit({
     jsonrpc: "2.0",
     method: "notifications/message",
-    params: { level, logger: LOGGERS.channel, data }
+    // A wake takes the session's missed hints open now (hints.ts).
+    params: { level, logger: LOGGERS.channel, data: stampHints(data) }
   });
 }
 
 // js/bridge/spool.ts
-import { appendFileSync as appendFileSync3, mkdirSync as mkdirSync6, readFileSync as readFileSync10, unlinkSync as unlinkSync7 } from "node:fs";
+import { appendFileSync as appendFileSync3, mkdirSync as mkdirSync6, readFileSync as readFileSync11, unlinkSync as unlinkSync7 } from "node:fs";
 import { dirname as dirname2 } from "node:path";
 var HANDOFF_MS = Number(process.env[envName("BRIDGE_DAEMON_HANDOFF_MS")]) || 12e3;
 var DRAIN_MS = HANDOFF_MS + 5e3;
@@ -4272,7 +4386,7 @@ function letGo2(holder, keepFor, reason, statusUrl2 = null) {
 // js/bridge/hold.ts
 function keyFor() {
   const s = state.standing;
-  return s ? keyOf2(s.realm, s.karta, s.name ?? "") : ENV_KEY;
+  return s ? keyOf(s.realm, s.karta, s.name ?? "") : ENV_KEY;
 }
 var ledKey = () => H2.currentKey;
 var doors = () => [
@@ -4912,10 +5026,10 @@ import {
   accessSync,
   chmodSync,
   constants,
-  readFileSync as readFileSync11,
+  readFileSync as readFileSync12,
   renameSync as renameSync5,
   unlinkSync as unlinkSync8,
-  writeFileSync as writeFileSync7
+  writeFileSync as writeFileSync8
 } from "node:fs";
 import { dirname as dirname4, resolve as resolve5 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
@@ -4950,7 +5064,7 @@ function refreshHomeBridge(notify2, canSpeak) {
   const homePath = homeBridgePath();
   let packaged;
   try {
-    packaged = readFileSync11(packagedPath);
+    packaged = readFileSync12(packagedPath);
   } catch {
     return;
   }
@@ -4962,7 +5076,7 @@ function refreshHomeBridge(notify2, canSpeak) {
   if (!releaseBuildIn(packaged.toString("utf8"))) return;
   let home;
   try {
-    home = readFileSync11(homePath);
+    home = readFileSync12(homePath);
   } catch {
     return;
   }
@@ -4976,7 +5090,7 @@ function refreshHomeBridge(notify2, canSpeak) {
   const was = vHome ?? W4.noVersion();
   const tmp = `${homePath}.tmp-${process.pid}`;
   try {
-    writeFileSync7(tmp, packaged);
+    writeFileSync8(tmp, packaged);
     chmodSync(tmp, 493);
     renameSync5(tmp, homePath);
     notify2(vHome === vPackaged ? W4.replacedSame(vPackaged) : W4.updated(was, vPackaged), "info");

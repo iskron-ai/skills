@@ -5,7 +5,7 @@
 // OpenCode, №6254 [147]). ISKRON_BRIDGE_PATH наводит пробу на прежнюю сборку.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -251,24 +251,32 @@ test("a pi or OpenCode client that did not declare hints keeps the hint in the r
 const LAST_RELEASE =
   process.env.ISKRON_OLD_BRIDGE_PATH ||
   join(import.meta.dirname, "..", "..", "skills", "establish-mcp", "scripts", "iskron.mjs");
-test("a new client's local key through the last release's bridge: no iskron/hints upstream, the hint in the body", async (t) => {
-  const { fake, dir } = await connected(t);
-  const old = pastRelease(fake, LAST_RELEASE, join(dir, "release", "iskron.mjs"));
-  const other = otherBridge(t, fake, dir, old);
-  const caps = fake.state.initCaps.length;
-  const init = {
-    protocolVersion: "2025-06-18",
-    capabilities: { experimental: { [WAKE_KEY]: {} } },
-    clientInfo: { name: "pi-iskron" },
-  };
-  assert.ok((await other.call("initialize", 1, init)).result, "the old bridge did not open");
-  const sent = fake.state.initCaps.slice(caps);
-  assert.ok(sent.length, "no initialize reached the server");
-  for (const c of sent) assert.ok(!(HINTS in (c?.experimental ?? {})), JSON.stringify(c));
-  await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
-  const reply = await look(other, 2);
-  assert.equal(replyText(reply).split(TEXT).length - 1, 1, replyText(reply));
-});
+const NO_PAST =
+  !process.env.ISKRON_OLD_BRIDGE_PATH && readFileSync(LAST_RELEASE, "utf8").includes("hints-wake")
+    ? "the committed outputs are this release: no past release to mix with"
+    : false;
+test(
+  "a new client's local key through the last release's bridge: no iskron/hints upstream, the hint in the body",
+  { skip: NO_PAST },
+  async (t) => {
+    const { fake, dir } = await connected(t);
+    const old = pastRelease(fake, LAST_RELEASE, join(dir, "release", "iskron.mjs"));
+    const other = otherBridge(t, fake, dir, old);
+    const caps = fake.state.initCaps.length;
+    const init = {
+      protocolVersion: "2025-06-18",
+      capabilities: { experimental: { [WAKE_KEY]: {} } },
+      clientInfo: { name: "pi-iskron" },
+    };
+    assert.ok((await other.call("initialize", 1, init)).result, "the old bridge did not open");
+    const sent = fake.state.initCaps.slice(caps);
+    assert.ok(sent.length, "no initialize reached the server");
+    for (const c of sent) assert.ok(!(HINTS in (c?.experimental ?? {})), JSON.stringify(c));
+    await fake.control({ look_meta: [{ [HINTS]: [HINT] }] });
+    const reply = await look(other, 2);
+    assert.equal(replyText(reply).split(TEXT).length - 1, 1, replyText(reply));
+  },
+);
 
 test("this bridge sends the server key itself and never the client's local key", async (t) => {
   const { fake } = await piSeat(t);

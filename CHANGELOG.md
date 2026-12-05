@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.20.0](https://github.com/iskron-ai/skills/compare/v8.19.0...v8.20.0) (2026-12-05)
+
+
+### Features
+
+* **bridge:** missed hints ride the seat's next wake ([#973](https://github.com/iskron-ai/skills/issues/973)) ([5f18e75](https://github.com/iskron-ai/skills/commit/5f18e75f8a7f665c8c849349dd52f0e061668e8e))
+
+
+### Bug Fixes
+
+* **bridge:** a hint reaches the agent whole, never cut ([#979](https://github.com/iskron-ai/skills/issues/979)) ([3e9a4f2](https://github.com/iskron-ai/skills/commit/3e9a4f21b3169e4e703d055146dd2fb7c0f75e9f))
+* **scripts:** check-frozen covers the dsh plugin bundle ([#978](https://github.com/iskron-ai/skills/issues/978)) ([185bfc7](https://github.com/iskron-ai/skills/commit/185bfc7a6abce6f2d6f360311805cf92d4f9eb76))
+* **tests:** a release tree has no past bridge for the hints probe ([#981](https://github.com/iskron-ai/skills/issues/981)) ([1baa961](https://github.com/iskron-ai/skills/commit/1baa9619396765991730afab88071b202c91d7d5))
+
 ## [8.19.0](https://github.com/iskron-ai/skills/compare/v8.18.0...v8.19.0) (2026-12-04)
 
 
