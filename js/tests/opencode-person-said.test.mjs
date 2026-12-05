@@ -1,11 +1,93 @@
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
+import { Backlog } from "../bridge/backlog.ts";
 import { delay, plugin, REAL_BRIDGE, SANDBOX, until } from "./opencode-kit.mjs";
 import { setup } from "./ownseat-kit.mjs";
 
 process.on("exit", () => rmSync(SANDBOX, { recursive: true, force: true }));
+
+test("actual channel wake and tact prompts do not send a human mark", async () => {
+  const base = join(SANDBOX, `person-channel-${Date.now()}`);
+  const log = `${base}.log`;
+  const events = `${base}.events`;
+  const calls = `${base}.calls`;
+  for (const f of [log, events, calls]) writeFileSync(f, "");
+  const bridge = join(dirname(fileURLToPath(import.meta.url)), "fake-bridge.mjs");
+  const rec = await plugin(
+    { ISKRON_BRIDGE_PATH: bridge, FB_LOG: log, FB_EVENTS: events, FB_CALLS: calls },
+    { sessions: [{ id: "s", location: { directory: "/work/t" } }] },
+  );
+  try {
+    await until(() => rec.tools().size > 0, "fake bridge tools");
+    await rec.call("iskron_channel", { action: "connect" }, "s");
+    const pid = Number(readFileSync(log, "utf8").trim().split("\n")[0].split(/\s+/)[1]);
+    const eventFile = `${events}.${pid}`;
+    appendFileSync(eventFile, JSON.stringify({ kind: "held", key: "person--931--nks-dev" }) + "\n");
+    await until(() => rec.said().includes("person--931--nks-dev"), "seat held");
+    const send = async (frame) => {
+      let out;
+      const backlog = new Backlog(() => false);
+      backlog.open(1, (e) => (out = e));
+      backlog.note(frame);
+      backlog.flushNow();
+      const before = rec.prompts.length;
+      appendFileSync(eventFile, JSON.stringify({ kind: "backlog", ...out }) + "\n");
+      await until(() => rec.prompts.length > before, "channel prompt");
+      const p = rec.prompts.at(-1);
+      await rec.promptRaw("s", p.text, { metadata: p.metadata });
+    };
+    await send({ type: "message", id: "wake-1", body: "wake", provenance: {} });
+    await send({
+      type: "message",
+      id: "tact-1",
+      body: "tact",
+      provenance: { wake: "look_up" },
+    });
+    await delay(100);
+    assert.doesNotMatch(readFileSync(calls, "utf8"), /iskron\/person_said/);
+  } finally {
+    await rec.stop();
+  }
+});
+
+test("a human-invoked delivery slash command marks the seat", async (t) => {
+  const { fake, cwd } = await setup(t);
+  const skills = ["establish-mcp", "iskron"].map((id) => ({
+    id,
+    name: id,
+    description: id,
+    path: resolve("skills", id, "SKILL.md"),
+  }));
+  const rec = await plugin(
+    {
+      ISKRON_BRIDGE_PATH: REAL_BRIDGE,
+      ISKRON_BRIDGE_URL: fake.mcpUrl,
+      ISKRON_BRIDGE_TOKEN: "nks_pat_stand",
+      ISKRON_BRIDGE_DAEMON: "0",
+      ISKRON_BRIDGE_NO_UPDATE: "1",
+    },
+    { location: { directory: cwd }, sessions: [{ id: "s", location: { directory: cwd } }], skills },
+  );
+  try {
+    await until(() => rec.tools().has("iskron_stand"), "stand tool");
+    await rec.call("iskron_stand", { realm: "nks-dev", karta: "931", name: "command-seat" }, "s");
+    const cmd = rec.commands().get("iskron");
+    assert.ok(cmd, "delivery command installed");
+    await cmd.execute({ sessionID: "s", prompt: { text: "hello" }, delivery: "queue" });
+    const issued = rec.prompts.at(-1);
+    await rec.promptRaw("s", issued.text, { metadata: issued.metadata });
+    await until(
+      () => fake.state.calls.some((c) => c.arguments?.person_said_at),
+      "human command mark",
+    );
+  } finally {
+    await rec.stop();
+  }
+});
 
 test("the first human prompt before an explicit stand is carried to the newly held seat", async (t) => {
   const { fake, cwd } = await setup(t);
