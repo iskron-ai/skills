@@ -35,7 +35,7 @@ async function ownHandle(): Promise<string | null> {
   return of(H.door?.address ?? named ?? "");
 }
 
-async function satelliteRules(): Promise<string[]> {
+async function satelliteRules(strict = false): Promise<string[]> {
   const handle = await ownHandle();
   if (!handle) {
     log("the satellite's seat address has no handle — the human's rules are not read for it");
@@ -49,7 +49,7 @@ async function satelliteRules(): Promise<string[]> {
       structured: { action: "list", realms: api.refs.map((ref) => ({ ref })) },
     };
   };
-  return [await mindSlice(callTool, { handle, list })];
+  return [await mindSlice(callTool, { handle, list, strict })];
 }
 
 const delivered = scoped(() => ({ gen: null as string | null }));
@@ -69,9 +69,16 @@ export function localMindReceipt(msg: JsonRpcMessage): Promise<JsonRpcMessage> |
 export async function holderSlice(restored = false): Promise<string> {
   const gen = holderGeneration();
   if (!restored && gen && delivered.gen === gen) return words(MIND_SLICE).repeated();
-  const slice = hasSettings() ? await mindSlice(callTool) : (await satelliteRules()).join("\n");
-  if (gen && holderGeneration() === gen) delivered.gen = gen;
-  return slice;
+  try {
+    const slice = hasSettings()
+      ? await mindSlice(callTool, { strict: true })
+      : (await satelliteRules(true)).join("\n");
+    if (slice && slice !== words(MIND_SLICE).absent() && gen && holderGeneration() === gen)
+      delivered.gen = gen;
+    return slice;
+  } catch (e) {
+    return words(MIND_SLICE).unread((e as Error).message);
+  }
 }
 
 export async function standTail(stood: boolean): Promise<string[]> {

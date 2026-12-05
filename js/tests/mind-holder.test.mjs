@@ -34,3 +34,15 @@ test("context restoration gives the full slice again", async (t) => {
   const restored = await stand(b, { realm: "@nks/nks-dev", context_restored: true });
   assert.ok(textOf(restored).includes("Rule"), textOf(restored));
 });
+
+test("a refused mind read does not consume the holder's slice", async (t) => {
+  const { fake, up } = await setup(t);
+  await fake.control({
+    mind: { rules: [{ seq: 30, name: "Rule", text: "Detail" }], refuse: "unavailable" },
+  });
+  const b = await up();
+  await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
+  await fake.control({ mind: { rules: [{ seq: 30, name: "Rule", text: "Detail" }] } });
+  const second = await stand(b, { realm: "@nks/drugoy", karta: 48, name: "proba-b" });
+  assert.ok(textOf(second).includes("Rule"), textOf(second));
+});
