@@ -20,7 +20,12 @@ async function publish(): Promise<void> {
   const place = usagePlace();
   if (!place) return;
   P.at = Date.now();
-  await replayRegister(place, false, registerMove("once"));
+  try {
+    const reply = await replayRegister(place, false, registerMove("once"));
+    if (!reply || reply.error || reply.result?.isError) schedule();
+  } catch {
+    schedule();
+  }
 }
 
 function schedule(): void {

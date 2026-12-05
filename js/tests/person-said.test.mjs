@@ -64,6 +64,31 @@ test("human mark reaches the same seat through the mux tick", async () => {
   });
 });
 
+test("a refused 429 register leaves the mark pending for the next register", async () => {
+  await skillsDaemon("opencode-iskron", async ({ fake, link }) => {
+    await fake.control({
+      registerRefuseNext: [
+        {
+          text: "Too Many Requests (429): rate_limited",
+          status: 429,
+          rule: "rate_limited",
+          data: { retry_after_secs: 1, key: "opening" },
+        },
+      ],
+    });
+    const reply = await rpc(link, "iskron/person_said", {}, 41);
+    const mark = reply.result.person_said_at;
+    await waitFor(
+      "retry of the human mark",
+      () =>
+        fake.state.calls.filter(
+          (c) => c.arguments?.action === "register" && c.arguments.person_said_at === mark,
+        ).length >= 2,
+      4000,
+    );
+  });
+});
+
 test("daemon handover restores the previous human mark without stamping a new one", async () => {
   await withMux(
     async ({ fake, mux, dir, thin }) => {
