@@ -1,14 +1,11 @@
-// The delivery's door into an OpenCode 2 session — ONE plugin, three halves
-// (graph @nks/nks-dev, node #4266; OpenCode's shape — node #4283: the server holds many
-// sessions, and each root session has its own bridge, hence its own standing).
+// OpenCode 2: each root has its own bridge and standing (graph @nks/nks-dev, #4266, #4283).
 //
 //   • tools    — a bridge child process per root session (and per child session that
 //                stood by its own call, node #5154), each server tool under its own name (tools.ts);
 //   • channel  — frames of the standing the session's bridge holds enter it as a prompt (channel.ts);
 //   • commands — every installed delivery skill with `slash: true` becomes a «/» command (commands.ts).
 //
-// Plugin surface of OpenCode 2: a module whose default export is an OBJECT {id, setup(ctx)};
-// it needs no imports — the @opencode/plugin types are erased by the build.
+// OpenCode 2 plugin: default export {id, setup(ctx)}; types are erased by the build.
 import type { Plugin } from "@opencode/plugin";
 
 import { MIND_SLICE, OPENCODE, PLUGIN, PRODUCT } from "../delivery/index.ts";
@@ -31,7 +28,7 @@ import { channelEnds } from "./leadends.ts";
 import { leadsOf } from "./leadframes.ts";
 import { guardMcpEntries } from "./mcp-entries.ts";
 import { createMindReceipt } from "./mind-receipt.ts";
-import { sliceBy } from "./mindslice.ts";
+import { selectContextSlice, sliceBy } from "./mindslice.ts";
 import { annotate } from "./notice.ts";
 import { createOnboardStart } from "./onboardstart.ts";
 import { createPulseFeed } from "./pulse.ts";
@@ -283,19 +280,14 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         if (stops.halted(sid) && channelTurn(sid, req.messages)) throw new Error(W.haltedTurn(sid));
         if (hook === "context" && !stops.halted(sid)) turnStarted(sid, req.messages);
         annotate(req, (s) => half.leadOf(s));
-        if (hook === "compaction") {
-          await mindReceipt.restored(half.bridgeOf(sid), sid);
-          hookContext.compact(sid);
-          compaction.instruct(req);
-        } else {
-          try {
-            const fresh = await compaction.tell(req);
-            if (fresh) await mindReceipt.replace(sid, half.bridgeOf(sid), fresh);
-          } catch (e) {
-            if (!mindReceipt.hasFallback(sid)) throw e;
-            req.system.push({ type: "text", text: words(MIND_SLICE).unread((e as Error).message) });
-          }
-        }
+        await selectContextSlice(
+          hook,
+          req,
+          half.bridgeOf(sid),
+          compaction,
+          mindReceipt,
+          hookContext.compact,
+        );
         if (hook === "context") {
           try {
             spawnStarts.guard(sid);

@@ -20,6 +20,7 @@ import { boundByHandshake } from "./handshake.ts";
 import { withHintsAsked } from "./hints.ts";
 import { loginPublished } from "./oauth/flow.ts";
 import { repeatable } from "./repeat.ts";
+import { withRestoredCarrier } from "./restoredmark.ts";
 import { throughGate } from "./returngate.ts";
 import { closeSession, noteOpened } from "./sessionclose.ts";
 import { hearLater } from "./statusheard.ts";
@@ -40,8 +41,6 @@ export interface Standing {
 // One server session per bridge session (shared/scope.ts): the machine daemon has many.
 export const state = scoped(() => ({
   sessionId: null as string | null,
-  contextRestored: 0,
-  contextRestoredSerial: 0,
   confirmedSession: null as string | null, // survives a failed reopen
   protocolVersion: null as string | null,
   initParams: null as unknown, // params of the harness's initialize, for transparent replay
@@ -183,24 +182,18 @@ export const post = (msg: JsonRpcMessage, heard: (m: JsonRpcMessage) => void): P
 // One POST for one message. Forwards every message the
 // server answers with (JSON body or a per-request SSE stream) via onMessage —
 // except tools/list_changed, which goes to the harness whoever asked (toolsync.ts, #6819).
-const restoredCarrier = scoped(() => ({ active: false }));
 async function postOnce(
   msg: JsonRpcMessage,
   heard: (m: JsonRpcMessage) => void,
   caps: string | null,
 ): Promise<void> {
-  const carrier = { serial: 0 };
-  try {
-    await postOnceInner(msg, heard, caps, carrier);
-  } finally {
-    if (carrier.serial) restoredCarrier.active = false;
-  }
+  await withRestoredCarrier((carrier) => postOnceInner(msg, heard, caps, carrier), msg);
 }
 async function postOnceInner(
   msg: JsonRpcMessage,
   heard: (m: JsonRpcMessage) => void,
   caps: string | null,
-  carrier: { serial: number },
+  carrier: { carry: () => boolean; answer: (message: JsonRpcMessage) => void },
 ): Promise<void> {
   let answered = false;
   // The standing header this initialize is sent with (null — no initialize, or no standing
@@ -223,14 +216,7 @@ async function postOnceInner(
     );
   };
   const onMessage = (m: JsonRpcMessage): void => {
-    if (
-      carrier.serial &&
-      msg.id !== undefined &&
-      m.id === msg.id &&
-      (m.result !== undefined || m.error !== undefined) &&
-      state.contextRestored === carrier.serial
-    )
-      state.contextRestored = 0;
+    carrier.answer(m);
     if (msg.method && msg.id !== undefined && m.id === msg.id) answered = true;
     if (
       answerSession &&
@@ -298,13 +284,9 @@ async function postOnceInner(
   // (shared/fields.ts, hints.ts).
   const sent = isInit ? { ...msg, params: withHintsAsked(withFieldsAsked(msg.params)) } : msg;
   const send = (): Promise<Response> => {
-    if (!carrier.serial && state.contextRestored && !restoredCarrier.active) {
-      carrier.serial = state.contextRestored;
-      restoredCarrier.active = true;
-    }
     return namedFetch(CFG.serverUrl, {
       method: "POST",
-      headers: carrier.serial ? { ...headers, "x-context-restored": "1" } : headers,
+      headers: carrier.carry() ? { ...headers, "x-context-restored": "1" } : headers,
       body: JSON.stringify(sent),
       signal: AbortSignal.timeout(CFG.timeoutMs),
     });

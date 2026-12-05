@@ -11,10 +11,10 @@ import {
   recoverySeat as seat,
 } from "./context-state.ts";
 import { canonRealm, realmRelation, resolvedRealm } from "./realms.ts";
+import { armRestored } from "./restoredmark.ts";
 import { clearHolderSlice, holderSlice } from "./standtail.ts";
 import { emit } from "./streams.ts";
 import { toolDeclaresAction } from "./toolsync.ts";
-import { state } from "./transport.ts";
 import type { JsonRpcMessage } from "./types.ts";
 import { usagePlace } from "./usage.ts";
 
@@ -82,7 +82,7 @@ const refusalReason = (): string => {
 export function localContextRestored(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null {
   if (msg.method !== method("context-restored")) return null;
   clearHolderSlice();
-  state.contextRestored = ++state.contextRestoredSerial;
+  armRestored();
   return Promise.resolve({ jsonrpc: "2.0", id: msg.id, result: {} });
 }
 
@@ -120,7 +120,7 @@ export function contextCall(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null
       } catch (e) {
         return answer(msg, words(CONTEXT_GATE).storage((e as Error).message), true);
       }
-      state.contextRestored = ++state.contextRestoredSerial;
+      armRestored();
       return answer(msg, `${words(CONTEXT_GATE).confirmed}\n${await holderSlice(true)}`);
     })();
   }

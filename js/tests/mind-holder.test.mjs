@@ -53,7 +53,10 @@ for (const refuse of [true, false]) {
     const rules = [{ seq: 30, name: "Rule", text: "Detail" }];
     await fake.control({ mind: { rules } });
     const b = await up();
-    assert.match(textOf(await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" })), /Rule/);
+    assert.match(
+      textOf(await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" })),
+      /Rule/,
+    );
     await fake.control({ mind: { rules, ...(refuse ? { refuse: "unavailable" } : {}) } });
     const restored = await stand(b, { realm: "@nks/nks-dev", context_restored: true });
     assert.equal(textOf(restored).includes("Rule"), !refuse);
