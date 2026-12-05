@@ -193,6 +193,7 @@ async function postOnce(
   // to bind), and the session as the answer's own id leaves it.
   let boundByHeader: string | null = null;
   let answerSession: string | null = null;
+  let sentRestored = 0;
   // The server's sign on the standing header this initialize was sent with (handshake.ts,
   // #11403): the session is bound already, and the register is not replayed into it — only
   // while nothing moved since the send: the same standing, no seat beside (the header binds
@@ -209,6 +210,14 @@ async function postOnce(
     );
   };
   const onMessage = (m: JsonRpcMessage): void => {
+    if (
+      sentRestored &&
+      msg.id !== undefined &&
+      m.id === msg.id &&
+      (m.result !== undefined || m.error !== undefined) &&
+      state.contextRestored === sentRestored
+    )
+      state.contextRestored = 0;
     if (msg.method && msg.id !== undefined && m.id === msg.id) answered = true;
     if (
       answerSession &&
@@ -277,14 +286,12 @@ async function postOnce(
   const sent = isInit ? { ...msg, params: withHintsAsked(withFieldsAsked(msg.params)) } : msg;
   const send = (): Promise<Response> => {
     const restored = state.contextRestored;
+    sentRestored = restored;
     return namedFetch(CFG.serverUrl, {
       method: "POST",
       headers: restored ? { ...headers, "x-context-restored": "1" } : headers,
       body: JSON.stringify(sent),
       signal: AbortSignal.timeout(CFG.timeoutMs),
-    }).then((response) => {
-      if (restored && state.contextRestored === restored) state.contextRestored = 0;
-      return response;
     });
   };
   let res: Response;

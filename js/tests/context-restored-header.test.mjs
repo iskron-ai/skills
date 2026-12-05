@@ -30,3 +30,16 @@ test("a request reset before any response retains the restoration mark for its r
   assert.equal(requests[0]?.restored, "1");
   assert.equal(requests[1]?.restored, "1");
 });
+
+test("a 503 response leaves the restoration mark for the next successful request", async (t) => {
+  const { fake, up } = await setup(t);
+  const b = await up();
+  await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
+  await fake.control({ mcpStatus: 503 });
+  await stand(b, { realm: "@nks/nks-dev", context_restored: true });
+  await fake.control({ mcpStatus: 0 });
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  const before = fake.state.mcpRequests.length;
+  await b.call("tools/call", { name: "iskron_me", arguments: { action: "whoami" } });
+  assert.equal(fake.state.mcpRequests[before]?.restored, "1");
+});
