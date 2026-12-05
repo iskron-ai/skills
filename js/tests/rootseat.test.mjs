@@ -207,8 +207,7 @@ test(
         s.fake.state.calls.filter(
           (c) =>
             c.name === "iskron_channel" &&
-            c.arguments.action === "register" &&
-            !c.arguments.person_said_at,
+            c.arguments.action === "register",
         ).length;
       const r = await oc.turn(
         "spawn-root",
@@ -229,7 +228,12 @@ test(
       }
       const next = await oc.turn("spawn-root", "next");
       assert.ok(next.prompt === "next", "the session still works");
-      assert.equal(regs(), before, "no second register");
+      assert.equal(regs(), before + 1, "only the human mark refresh registers");
+      s.fake.state.calls.push({
+        name: "iskron_channel",
+        arguments: { action: "register", person_said_at: "2026-01-02T00:00:00.000Z" },
+      });
+      assert.equal(regs(), before + 2, "an extra register with a mark must not be hidden");
     } finally {
       await oc.stop();
     }
