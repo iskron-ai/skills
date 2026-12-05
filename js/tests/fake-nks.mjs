@@ -208,6 +208,7 @@ export async function startFakeNks(opts = {}) {
     refreshError: null,
     refreshMessage: null,
     mcpStatus: null, // force an HTTP status on /mcp
+    mcpMarkedStatusOnce: 0,
     mcpHangMs: 0, // hold /mcp open past the caller's deadline: the request left, the answer never came
     revokeReplyDelayMs: 0, // revoke: the 4001 close goes out first, the HTTP answer this much later
     closeCodeDelayMs: 0, // close: the HTTP answer goes out first, the 4001 close this much later
@@ -930,6 +931,7 @@ export async function startFakeNks(opts = {}) {
         "tokenDownMs", // после такого разрыва token endpoint столько мс рвёт каждый запрос (связь ушла)
         "refreshCutNext", // столько ближайших refresh: ротация сделана, 200 с заголовками ушёл, тело оборвано
         "mcpStatus",
+        "mcpMarkedStatusOnce",
         "mcpHangMs",
         "deleteStatus",
         "deleteHangMs",
@@ -1298,6 +1300,12 @@ export async function startFakeNks(opts = {}) {
       const msg = JSON.parse(await body(req));
       st.mcpRequests.push({ msg, restored: req.headers["x-context-restored"] ?? null });
       if (st.mcpHangMs) await new Promise((r) => setTimeout(r, st.mcpHangMs));
+      if (req.headers["x-context-restored"] && st.mcpMarkedStatusOnce) {
+        const status = st.mcpMarkedStatusOnce;
+        st.mcpMarkedStatusOnce = 0;
+        res.writeHead(status);
+        return res.end("forced marked fault");
+      }
       if (st.mcpStatus) {
         res.writeHead(st.mcpStatus);
         return res.end("forced fault");
