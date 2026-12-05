@@ -273,7 +273,10 @@ async function dsh(t) {
   await s.fake.control({ ws_send: JSON.stringify(FRAME) });
   await waitFor(() => messages.some((m) => m.includes(WORD)), "the wake in dsh");
   await delay(300);
-  const next = textOf(await call("tools/call", { name: "iskron_look", arguments: LOOK }));
+  const reply = await call("tools/call", { name: "iskron_look", arguments: LOOK });
+  assert.equal(reply.error, undefined, `second look failed: ${JSON.stringify(reply.error)}`);
+  const next = textOf(reply);
+  assert.ok(next, "second look returned no content");
   assert.equal(count(next), 0, `the hint returned again:\n${next}`);
   return { body, wake: messages.join("\n") };
 }
