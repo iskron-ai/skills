@@ -142,7 +142,16 @@ export const cover = (dir, text = coverOf()) => {
 /** A leading daemon: flag on, the fake's api beside a hold record, a substitute orca on PATH. */
 export async function leading(
   t,
-  { descriptions, projects, env = {}, admitted = true, whoami, covered = coverOf(), holons } = {},
+  {
+    descriptions,
+    projects,
+    env = {},
+    admitted = true,
+    whoami,
+    covered = coverOf(),
+    holons,
+    extraRealm,
+  } = {},
 ) {
   // Short: the daemon's sockets live under it, and a Unix socket path is capped near 104 bytes.
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "iskron-or-")));
@@ -167,6 +176,17 @@ export async function leading(
       at: Date.now(),
     }) + "\n",
   );
+  if (extraRealm)
+    writeFileSync(
+      join(dir, "standings", "probe-2.hold"),
+      JSON.stringify({
+        realm: extraRealm,
+        karta: 931,
+        name: "probe-2",
+        url: `${fake.base}/channel/ws/probe-2`,
+        at: Date.now(),
+      }) + "\n",
+    );
   mkdirSync(join(dir, "run"), { recursive: true, mode: 0o700 }); // the seam refuses a shared dir
   writeFileSync(join(dir, "run", "orchestra.json"), JSON.stringify({ on: true, realms: [REALM] }));
   const bin = join(dir, "bin");

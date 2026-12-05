@@ -19,7 +19,7 @@ import { checkoutFor, coverRefusal, homeOf } from "./orchestra-raise-gates.ts";
 import { resolveInvite } from "./orchestra-resolve.ts";
 import { roleRefusal } from "./orchestra-role.ts";
 import { readClones, readRuns, runKey } from "./orchestra-runs.ts";
-import { realmCanon } from "./orchestra-tact.ts";
+import { realmCanon, stepTact } from "./orchestra-tact.ts";
 
 const w = (): OrchestraWords => words(ORCHESTRA);
 const ORCA = "orca";
@@ -35,10 +35,33 @@ export async function planTact(
 ): Promise<OrchestraAnswer> {
   if (!base || !token) return { ok: false, said: w().stepNoApi() };
   if (!requested.length) return { ok: true, said: w().stepEmpty() };
+  return stepTact(
+    authDir,
+    base,
+    token,
+    boundary,
+    undefined,
+    async (_reads, canonical) => {
+      const result = await planResolved(authDir, base, token, mcpUrl, requested, canonical, only);
+      return { said: [result.said], hold: !result.ok };
+    },
+    true,
+  );
+}
+
+async function planResolved(
+  authDir: string,
+  base: string,
+  token: string,
+  mcpUrl: string,
+  requested: string[],
+  boundary: string[],
+  only?: OnlyInvite,
+): Promise<OrchestraAnswer> {
   const canon = realmCanon(base, token);
   const realms: string[] = [];
   for (const r of requested) {
-    const c = /^r\d+$/i.test(r.trim()) ? await canon(r) : r;
+    const c = /^@[^/\s]+\/[^/\s]+$/.test(r.trim()) ? r : await canon(r);
     if (!c) return { ok: false, said: w().stepUnresolvedRealm(r, "not in the realm list") };
     realms.push(c);
   }

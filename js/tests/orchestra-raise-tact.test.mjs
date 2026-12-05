@@ -274,6 +274,32 @@ test("dry run: says what one tact would raise or refuse, and touches nothing —
   assert.match(real.out, /invite 9: launched/, real.out);
 });
 
+test("scope: a live mind alias is resolved before both dry run and execution", async (t) => {
+  const o = await leading(t, { extraRealm: "mind" });
+  o.fake.state.realms = o.fake.state.realms.filter(
+    (r) => !r.canon.endsWith("/mind") || r.canon === "@tester/mind",
+  );
+  await o.queue([invite(9, GOOD)]);
+  const dry = await cli(o.dir, ["step", "--dry-run"]);
+  assert.match(dry.out, /invite 9: would launch/, dry.err + dry.out);
+  const real = await o.step();
+  assert.match(real.out, /invite 9: launched/, real.err + real.out);
+  assert.equal(o.launches().length, 1);
+});
+
+test("scope: an unknown live alias refuses both dry run and execution", async (t) => {
+  const o = await leading(t, { extraRealm: "unknown-alias" });
+  await o.queue([invite(9, GOOD)]);
+  const dry = await cli(o.dir, ["step", "--dry-run"]);
+  const real = await o.step();
+  assert.notEqual(dry.code, 0, dry.out);
+  assert.notEqual(real.code, 0, real.out);
+  assert.match(dry.err + dry.out, /unknown-alias/);
+  assert.match(real.err + real.out, /unknown-alias/);
+  assert.doesNotMatch(dry.out, /would launch/);
+  assert.equal(o.launches().length, 0);
+});
+
 test("on --launcher: the description lies under the holon of the work with agents; a launcher too long is refused", async (t) => {
   const o = await leading(t, {
     descriptions: () => [],

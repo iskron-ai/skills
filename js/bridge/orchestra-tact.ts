@@ -4,9 +4,8 @@
 // of shared/channel.ts) — a live probe against nks-api 0.130.12 confirmed: the mcp server url
 // does not name them, the channel address does; the daemon hands the base in, discovered from
 // its live sessions or the hold records on disk (daemon.ts). The realm's own spelling rides
-// the REST path, URL-encoded — @owner/slug verified live, bare slug and numeric id also
-// answer, rN does not: a short rN of a live place resolves by the realm list the same api
-// serves (GET /realms, short_id → @owner/slug), and one the list does not know refuses the tact
+// the REST path, URL-encoded — every noncanonical spelling of a live place resolves by the realm
+// list the same api serves (GET /realms), and one the list does not uniquely resolve refuses the tact
 // with the boundary named incomplete — a live place's graph never vanishes by its record's
 // spelling (#8202, word [27] of №1260). A failed read is not an empty composition: the whole
 // tact is refused, no cursor moves, no stop order goes out (#8202). Raising and extinguishing
@@ -91,28 +90,27 @@ const itemsOf = (v: unknown): unknown[] | null => {
   return Array.isArray(items) ? items : null;
 };
 
-/** A short rN resolves by the realm list the same api serves — GET /realms, short_id →
- * @owner_handle/slug. The boundary keeps every live place's graph whatever its record's
- * spelling; an rN the list does not know is an explicit refusal, never a silent drop. */
+/** Resolve every noncanonical spelling by GET /realms; unknown or ambiguous names refuse the
+ * whole tact, never disappearing from the boundary. */
 async function resolveRealms(
   base: string,
   token: string | null,
   realms: string[],
 ): Promise<{ realms: string[] } | { unresolved: string; why: string }> {
-  const isShort = (r: string): boolean => /^r\d+$/i.test(r.trim());
-  const short = realms.filter(isShort);
+  const needsResolution = (r: string): boolean => !/^@[^/\s]+\/[^/\s]+$/.test(r.trim());
+  const short = realms.filter(needsResolution);
   if (!short.length) return { realms: [...new Set(realms)] };
   if (!token) return { unresolved: short[0], why: "no key to the server" };
   const listed = itemsOf(await getJson(base, token, `/realms?limit=${LIMIT}`));
   if (!listed) return { unresolved: short[0], why: "realm list is not a list" };
-  const canonById = realmIndexOf(listed).byShort;
+  const index = realmIndexOf(listed);
   const out: string[] = [];
   for (const r of realms) {
-    if (!isShort(r)) {
-      out.push(r);
+    if (!needsResolution(r)) {
+      out.push(r.trim());
       continue;
     }
-    const canon = canonById.get(Number(r.trim().slice(1)));
+    const canon = canonIn(index, r);
     if (!canon) return { unresolved: r, why: "not in the realm list" };
     out.push(canon);
   }
@@ -212,17 +210,18 @@ export async function stepTact(
   realms: string[],
   gone?: { gone: boolean },
   act?: TactAct,
+  dry = false,
 ): Promise<OrchestraAnswer> {
   if (!base) return { ok: false, said: w().stepNoApi() };
   let boundary = [...new Set(realms)];
-  if (boundary.some((r) => /^r\d+$/i.test(r.trim()))) {
+  if (boundary.some((r) => !/^@[^/\s]+\/[^/\s]+$/.test(r.trim()))) {
     try {
       const resolved = await resolveRealms(base, token, boundary);
       if ("unresolved" in resolved)
         return { ok: false, said: w().stepUnresolvedRealm(resolved.unresolved, resolved.why) };
       boundary = resolved.realms;
     } catch (e) {
-      const first = boundary.find((r) => /^r\d+$/i.test(r.trim())) ?? "?";
+      const first = boundary.find((r) => !/^@[^/\s]+\/[^/\s]+$/.test(r.trim())) ?? "?";
       return { ok: false, said: w().stepUnresolvedRealm(first, (e as Error).message) };
     }
   }
@@ -248,6 +247,7 @@ export async function stepTact(
         responses: reads.map((r) => ({ realm: r.realm, body: r.inviteResponse })),
       })
     : { said: [] };
+  if (dry) return { ok: !lead.hold, said: lead.said.join("\n") };
   state.lead = lead.said.join("; ");
   // Left during the act: what it did stays said for status, the cursors stay where they lay.
   const left = gone?.gone === true;

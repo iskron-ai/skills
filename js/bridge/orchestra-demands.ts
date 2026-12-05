@@ -74,8 +74,9 @@ export async function readDemands(
     result.errors.push({ source, ...(realm ? { realm } : {}), code: why });
   };
   // Orders name canonical refs; aliases would silently drop their matching stop rows.
-  if (realms.some((r) => !/^@[^/\s]+\/[^/\s]+$/.test(r))) {
-    error("scope", "invalid_realm");
+  const invalidRealm = realms.find((r) => !/^@[^/\s]+\/[^/\s]+$/.test(r));
+  if (invalidRealm !== undefined) {
+    error("scope", "invalid_realm", invalidRealm);
     return result;
   }
   let canonicalBoundary = boundary;
