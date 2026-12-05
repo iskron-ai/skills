@@ -181,13 +181,18 @@ test("a word that only starts like the hints head is not taken for the block: no
   assert.equal(quiet(wrapped.replace(" ⟨", "\n⟨").replace("длинная ", "длинная\n")), true);
 });
 
-test("hints of one id come once, the last wins; text is bounded", () => {
+test("hints of one id come once, the last wins; text and nodes stay whole", () => {
   const got = hintsOf([hint("a", "ПЕРВАЯ"), hint("a", "ВТОРАЯ"), hint("b", "x".repeat(900))]);
   assert.deepEqual(
     got.map((h) => h.id),
     ["a", "b"],
   );
   assert.equal(got[0].text, "ВТОРАЯ");
-  assert.ok([...got[1].text].length <= 601);
+  assert.equal(got[1].text, "x".repeat(900));
+  const nodes = Array.from({ length: 16 }, (_, i) => String(i));
+  assert.deepEqual(
+    hintsOf([hint("c", "  full text  ", nodes)])[0],
+    hint("c", "  full text  ", nodes),
+  );
   assert.equal(times(hintsText(got), "ВТОРАЯ"), 1);
 });

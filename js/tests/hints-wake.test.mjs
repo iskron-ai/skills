@@ -24,6 +24,9 @@ const DONE = "iskron/done";
 const KEY = "anga:r1#5";
 const TEXT = "ПОДСКАЗКА-не-привязано-ни-к-какому-превращению";
 const HINT = { id: "weave:r1#5", kind: "weave", need: [KEY, "bianhua:r1"], text: TEXT, nodes: [5] };
+const LONG_TEXT = `Start ${"длинная подсказка ".repeat(48)}closing advice`;
+const LONG_NODES = Array.from({ length: 16 }, (_, i) => 100 + i);
+const LONG_HINT = { ...HINT, text: LONG_TEXT, nodes: LONG_NODES };
 
 const look = (bridge, id) =>
   bridge.call("tools/call", id, { name: "iskron_look", arguments: { realm: "r1", node_id: "5" } });
@@ -100,6 +103,25 @@ test("an open hint rides the next wake with its node, never the tool reply", asy
   const again = await wake(fake, wd, "ПОБУДКА-2");
   assert.doesNotMatch(again, new RegExp(TEXT), `an acked hint woke again:\n${again}`);
   assert.equal(replyText(await look(bridge, 11)).split(TEXT).length - 1, 0, "and in the reply");
+});
+
+test("a capable reader receives the whole long hint and every node once in its wake", async (t) => {
+  const { fake, bridge, wd } = await seatWithWatchdog(t);
+  await fake.control({ look_meta: [{ [HINTS]: [LONG_HINT] }] });
+  const body = replyText(await look(bridge, 10));
+  const printed = await wake(fake, wd, "LONG-WAKE");
+  assert.equal(body.split(LONG_TEXT).length - 1, 0);
+  assert.equal(printed.split(LONG_TEXT).length - 1, 1, printed);
+  for (const n of LONG_NODES) assert.equal(printed.split(`#${n}`).length - 1, 1, printed);
+});
+
+test("a reader without hint support receives the whole long hint once in the reply", async (t) => {
+  const { fake, dir, key, standings, bridge } = await connected(t);
+  await waitFor(() => fake.state.ws.size === 1, "the socket");
+  await oldDoorClient(t, dir, key, standings);
+  await fake.control({ look_meta: [{ [HINTS]: [LONG_HINT] }] });
+  const body = replyText(await look(bridge, 10));
+  assert.equal(body.split(LONG_TEXT).length - 1, 1, body);
 });
 
 // Текст подсказки сервера сам несёт номера узлов (#7131 v8): строка узлов их не повторяет.
