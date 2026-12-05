@@ -63,6 +63,7 @@ import { rememberBasis } from "./spawned-for.ts";
 import { isStandCall } from "./stand.ts";
 import { resumeByOrigin, standForHarness } from "./standdelivery.ts";
 import { ensureStanding, isUnattributed, noteStanding, replyText } from "./standing.ts";
+import { localMindReceipt } from "./standtail.ts";
 import { localStatus } from "./status.ts";
 import { withHeard } from "./statusheard.ts";
 import { loadServerCache, saveServerCache, sleep } from "./store.ts";
@@ -154,6 +155,7 @@ const LOCAL = [
   localRealm,
   localRealmList,
   localHints,
+  localMindReceipt,
 ];
 async function deliverOne(msg: JsonRpcMessage): Promise<void> {
   if (refuseLaunch(msg)) return;

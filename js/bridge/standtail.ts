@@ -5,7 +5,7 @@
 // A satellite has no settings tools (#12111): it knows the account's handle by its own seat
 // address (@handle:name, the hello of its channel), the graph list by the api (realmapi.ts), and
 // reads the rules with the graph tools; a seat without a handle (#11011) reads none, said in the log.
-import { MIND_SLICE } from "../delivery/index.ts";
+import { method, MIND_SLICE } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { mindSlice } from "../shared/mindslice.ts";
 import { scoped } from "../shared/scope.ts";
@@ -18,6 +18,7 @@ import { apiRealmList } from "./realmapi.ts";
 import { automaticSeat } from "./seatorigin.ts";
 import { log } from "./streams.ts";
 import { state } from "./transport.ts";
+import type { JsonRpcMessage } from "./types.ts";
 import { readLatest, staleNotice } from "./update.ts";
 
 const HELLO_MS = 4000;
@@ -52,6 +53,18 @@ async function satelliteRules(): Promise<string[]> {
 }
 
 const delivered = scoped(() => ({ gen: null as string | null }));
+
+/** A harness acknowledges only the holder that owned the inserted slice. */
+export function localMindReceipt(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null {
+  if (msg.method !== method("mind-receipt")) return null;
+  const gen = holderGeneration();
+  if (gen && msg.params?.delivered === gen) delivered.gen = gen;
+  return Promise.resolve({
+    jsonrpc: "2.0",
+    id: msg.id,
+    result: { gen, given: !!gen && delivered.gen === gen },
+  });
+}
 
 export async function holderSlice(restored = false): Promise<string> {
   const gen = holderGeneration();

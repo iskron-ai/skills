@@ -30,6 +30,7 @@ import { teller } from "./leaddoors.ts";
 import { channelEnds } from "./leadends.ts";
 import { leadsOf } from "./leadframes.ts";
 import { guardMcpEntries } from "./mcp-entries.ts";
+import { createMindReceipt } from "./mind-receipt.ts";
 import { sliceBy } from "./mindslice.ts";
 import { annotate } from "./notice.ts";
 import { createOnboardStart } from "./onboardstart.ts";
@@ -65,7 +66,6 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   const say: Say = (text, level) => {
     process.stderr.write(`[${PRODUCT}${level === "info" ? "" : "/" + level}] ${text}\n`);
   };
-
   // Root sessions, their parents and when each was seen (sessionroots.ts).
   const { roots, seen, parents, rootOf, freshestRoot } = createRoots(ctx);
   const createdHere = new Set<string>();
@@ -117,7 +117,6 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   } catch (e) {
     say(W.channelDown((e as Error).message), "error");
   }
-
   let half = idleHalf();
   // One look for every word laid into a session past the channel — a lead's outcome, a waiting
   // child's word (teller): an ended lead or a stopped session gets none, its live ancestor does
@@ -166,7 +165,6 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
     say(words(PLUGIN).notRaised((e as Error).message), "error");
   }
   listed(half.listed);
-
   // An archived session is ended (archive.ts, #11476): never seated, its end reported.
   const archive = createArchive(ctx, {
     end: (s, still) => ended(s, "session_closed", still),
@@ -192,7 +190,6 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   });
   // A root waiting for its cover's alignment looks at the cover after a tool call of its own or its child's.
   await watchCover(ctx, rootSeats, say, rootOf);
-
   const onboard = createOnboardStart(
     ctx,
     (s) => parents.has(s) || (roots.has(s) && roots.get(s) !== s),
@@ -215,6 +212,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
     });
   };
   const hookContext = createHookContext(closed);
+  const mindReceipt = createMindReceipt();
   cancelContext = () => {
     hookContext.sweep();
     cancelCompaction();
@@ -249,7 +247,10 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         // Raised for an invite: the case it was taken for, by the delivery, not the brief (#10043).
         prepared.put(spawnStarts.taken(sid));
         // A service seating's stand was not read by the model; its rules go beside it.
-        if (start.length && createdHere.has(sid)) prepared.put(await (rulesOf(sid) ?? null));
+        if (start.length && createdHere.has(sid)) {
+          const text = await (rulesOf(sid) ?? null);
+          if (!(await mindReceipt.prepare(sid, half.bridgeOf(sid), text))) prepared.put(text);
+        }
         spawnStarts.guard(sid);
         if (root) prepared.ride();
       } catch (e) {
@@ -262,7 +263,6 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   } catch (e) {
     say(W.launchDown((e as Error).message), "error");
   }
-
   // A compacted session with a seat keeps its role: the summary's order, one word in the next request (compaction.ts).
   const compaction = createCompaction({
     placeOf: (s) => half.held(s)?.place ?? null,
@@ -299,6 +299,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
           // A word laid by two prompts of one request goes into it once (#9654).
           for (const text of new Set(direct ? [...ready.words, direct] : ready.words))
             req.system.push({ type: "text", text });
+          if (!closed(sid)) await mindReceipt.insert(sid, req.system);
           spawnStarts.delivered(sid, ready.words);
           // Counts wake no turn; take them only when their own root actually requests a model.
           if (ready.ride)
@@ -310,7 +311,6 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   } catch (e) {
     say(W.noticeDown((e as Error).message), "error");
   }
-
   let commands: Awaited<ReturnType<typeof setupCommands>> = {
     refresh: async () => {},
     word: () => null,
@@ -322,14 +322,12 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   } catch (e) {
     say(W.commandsDown((e as Error).message), "error");
   }
-
   // Files of a delivery skill outside the working copy are read without an ask (skillread.ts, #6847).
   try {
     if (!(await setupSkillReads(ctx))) say(W.noPermissionHooks(), "warning");
   } catch (e) {
     say(W.skillReadsDown((e as Error).message), "error");
   }
-
   // Usage goes into the attrs of the session's own seat (usage.ts, #6401).
   const usage = createUsageFeed({
     listModels: () => (ctx as any).model.list(),
@@ -353,6 +351,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   // `still` — the end still stands when the last usage snapshot is answered: an archived session
   // taken out of the archive meanwhile is live again (archive.ts revives it), its end is dropped.
   function ended(id: string, event: EndEvent, still = () => true): void {
+    mindReceipt.forget(id);
     for (const x of [hookContext, spawnStarts, commands, pulse, turns, compaction, rootSeats])
       x.forget(id);
     for (const x of [onboard, rites]) x.forget(id);
@@ -371,6 +370,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
       for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
         const ev: any = event;
         const id: string | undefined = ev?.data?.sessionID;
+        mindReceipt.onEvent(ev);
         half.onEvent(ev); // a lead subagent's turn, text and deletion (leads.ts)
         keepalive.onEvent(ev);
         waits.onEvent(ev);
@@ -415,6 +415,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
                 ? { directory: loc.directory, workspace: loc.workspaceID ?? null }
                 : null;
             if (!id) break;
+            mindReceipt.forget(id);
             hookContext.moved(id);
             commands.forget(id);
             half.moved(id, to);
@@ -453,7 +454,6 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
       /* the event stream closed with the plugin */
     }
   })();
-
   // A child holding a seat under a stopped session (the stop on disk, halts.ts) — another instance's,
   // another server's, or before a reload — goes down as by its own 4001: its turn cut, its seat taken off.
   async function sweep(): Promise<void> {
@@ -469,7 +469,6 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   }
   const sweeper = setInterval(() => void sweep(), SWEEP_MS);
   sweeper.unref?.();
-
   // An instance of another spelling of the same directory wakes this one unloaded with a seat (twins.ts).
   const twins = createTwins(ctx, homeOf(ctx), {
     say,
@@ -481,6 +480,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
 
   // The stop waits for the subagents' bridges to pause (children.ts): a reload is not their end.
   return async () => {
+    mindReceipt.stop();
     hookContext.stop();
     commands.stop();
     rootSeats.stop();
