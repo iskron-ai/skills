@@ -123,6 +123,9 @@ var STRUCTURED_CAPABILITY = `${PRODUCT}/structured`;
 var SPAWN_LINE = `${PRODUCT}/spawned_for:`;
 var HALTS_CAPABILITY = `${PRODUCT}/halts`;
 var STANDING_CAPABILITY = `${PRODUCT}/standing`;
+var HINTS_KEY = `${PRODUCT}/hints`;
+var DONE_KEY = `${PRODUCT}/done`;
+var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 
 // js/delivery/spawned-for.ts
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
@@ -233,6 +236,20 @@ var FRAME_TEXT = {
       m.standing && (person ? "the person's seat" : "the author's seat"),
       m.id && "the word's id"
     ].filter(Boolean).join(", ")}`
+  }
+};
+
+// js/delivery/words/hints.ts
+var HINTS = {
+  ru: {
+    head: () => "Пропущенные подсказки — ход по ним ещё не сделан:",
+    nodes: (list) => `  узлы: ${list}`,
+    again: () => "повтор"
+  },
+  en: {
+    head: () => "Missed hints — their move is not made yet:",
+    nodes: (list) => `  nodes: ${list}`,
+    again: () => "again"
   }
 };
 
@@ -1171,9 +1188,32 @@ function standingRites(root, target) {
 // js/cli/turnread.ts
 import { readFileSync as readFileSync7 } from "node:fs";
 
-// js/shared/quietframe.ts
+// js/shared/hints.ts
 var flat = (s) => s.replace(/\s+/g, "");
+function seal(body) {
+  let h = 2166136261;
+  for (const ch of flat(body)) h = Math.imul(h ^ (ch.codePointAt(0) ?? 0), 16777619) >>> 0;
+  return h.toString(16).padStart(8, "0");
+}
 var esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+var SEALED = new RegExp(
+  `(?:${LANGS.map((l) => esc(HINTS[l].head())).join("|")})\\s*⟨((?:[0-9a-f]{1,8}-)?)([0-9a-f]{8})⟩`,
+  "g"
+);
+function sealed(text2) {
+  for (const m of [...text2.matchAll(SEALED)].reverse())
+    if (seal(m[1] + text2.slice(m.index + m[0].length)) === m[2])
+      return { at: m.index, seal: m[1] + m[2] };
+  return null;
+}
+function withoutHintBlock(text2) {
+  const b = sealed(text2);
+  return b ? text2.slice(0, b.at) : text2;
+}
+
+// js/shared/quietframe.ts
+var flat2 = (s) => s.replace(/\s+/g, "");
+var esc2 = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 var HEAD2 = "";
 var ARGS = "";
 var N = 1234567;
@@ -1181,25 +1221,25 @@ var NUM = new RegExp(String(N), "g");
 var eitherQuote = (pattern, value) => pattern.replaceAll(`="${value}"`, `="?${value}"?`);
 function countLine(lang2) {
   const T = FRAME_TEXT[lang2];
-  const call = eitherQuote(esc(flat(T.caseHistory(ARGS, N))), String(N)).replace(ARGS, `[^()]*`).replace(NUM, String.raw`-?\d+`);
-  const cases = `(?:${call}(?:;${call})*|${esc(flat(T.myCases()))})`;
-  const count = esc(flat(T.count(HEAD2, N, 0))).replace(HEAD2, ".+?").replace(NUM, String.raw`\d+`);
-  return `${count}[^()]*?${esc(flat(T.noneYours()))}${esc(flat(T.inFull(ARGS))).replace(ARGS, cases)}\\.`;
+  const call = eitherQuote(esc2(flat2(T.caseHistory(ARGS, N))), String(N)).replace(ARGS, `[^()]*`).replace(NUM, String.raw`-?\d+`);
+  const cases = `(?:${call}(?:;${call})*|${esc2(flat2(T.myCases()))})`;
+  const count = esc2(flat2(T.count(HEAD2, N, 0))).replace(HEAD2, ".+?").replace(NUM, String.raw`\d+`);
+  return `${count}[^()]*?${esc2(flat2(T.noneYours()))}${esc2(flat2(T.inFull(ARGS))).replace(ARGS, cases)}\\.`;
 }
-var head = (lang2) => [false, true].flatMap((legacy) => [STALE[lang2].head(1, 1, legacy), STALE[lang2].head(2, 1, legacy)]).map((h) => esc(flat(h)).replace(/\d+/g, String.raw`\d+`));
+var head = (lang2) => [false, true].flatMap((legacy) => [STALE[lang2].head(1, 1, legacy), STALE[lang2].head(2, 1, legacy)]).map((h) => esc2(flat2(h)).replace(/\d+/g, String.raw`\d+`));
 var LINE = `(?:${LANGS.map(countLine).join("|")})`;
 var QUIET2 = new RegExp(`^(?:${LANGS.flatMap(head).join("|")})?(?:${LINE})+$`);
 function compact(lang2) {
   const T = FRAME_TEXT[lang2];
-  const caseHead = esc(flat(ROOM[lang2].case(HEAD2))).replace(HEAD2, "[^«»():;]+") + "(?:«[^»]*»)?";
-  const count = esc(flat(T.count(HEAD2, N, 0))).replace(HEAD2, caseHead).replace(NUM, String.raw`\d+`);
-  const gone = esc(flat(T.supersededLines(N))).replace(NUM, String.raw`\d+`);
-  const history = eitherQuote(esc(flat(T.inFull(T.caseHistory(ARGS, N)))), String(N)).replace(ARGS, "[^()]*").replace(NUM, String.raw`-?\d+`);
+  const caseHead = esc2(flat2(ROOM[lang2].case(HEAD2))).replace(HEAD2, "[^«»():;]+") + "(?:«[^»]*»)?";
+  const count = esc2(flat2(T.count(HEAD2, N, 0))).replace(HEAD2, caseHead).replace(NUM, String.raw`\d+`);
+  const gone = esc2(flat2(T.supersededLines(N))).replace(NUM, String.raw`\d+`);
+  const history = eitherQuote(esc2(flat2(T.inFull(T.caseHistory(ARGS, N)))), String(N)).replace(ARGS, "[^()]*").replace(NUM, String.raw`-?\d+`);
   const template = ["N", "S"].reduce(
     (p, v) => eitherQuote(p, v),
-    esc(flat(T.inFull(T.caseHistory('realm=R, action="history", room="N"', "S"))))
+    esc2(flat2(T.inFull(T.caseHistory('realm=R, action="history", room="N"', "S"))))
   );
-  const fallback = esc(flat(T.inFull("")));
+  const fallback = esc2(flat2(T.inFull("")));
   const cursor = String.raw`·realm="(?:[^"\\]|\\.)*",since=\d+`;
   const line = `${count}(?:${gone})?`;
   return `(?:${line}(?:${cursor})?;(?:${history}|${fallback})\\.|(?:${line}(?:${cursor})?){2,}(?:${template}|${fallback})\\.)`;
@@ -1211,10 +1251,10 @@ var CARDS = new RegExp(
   `(?:${LANGS.flatMap((lang2) => {
     const T = FRAME_TEXT[lang2];
     const count = [false, true].flatMap((legacy) => [
-      esc(flat(T.openCards(null, null, false, legacy))),
-      esc(flat(T.openCards(null, null, true, legacy))),
-      esc(flat(T.openCards(N, null, false, legacy))).replace(NUM, String.raw`\d+`),
-      esc(flat(T.openCards(N, ARGS, false, legacy))).replace(NUM, String.raw`\d+`).replace(ARGS, String.raw`[0-9T:.+Z-]+`)
+      esc2(flat2(T.openCards(null, null, false, legacy))),
+      esc2(flat2(T.openCards(null, null, true, legacy))),
+      esc2(flat2(T.openCards(N, null, false, legacy))).replace(NUM, String.raw`\d+`),
+      esc2(flat2(T.openCards(N, ARGS, false, legacy))).replace(NUM, String.raw`\d+`).replace(ARGS, String.raw`[0-9T:.+Z-]+`)
     ]);
     const askers = [
       [ARGS, N],
@@ -1223,17 +1263,21 @@ var CARDS = new RegExp(
       [null, null]
     ];
     const card = askers.map(
-      ([standing, karta]) => esc(flat(T.openCard({ room: N, entry: N, key: ARGS, standing, karta, askedAt: ARGS }))).replace(NUM, String.raw`\d+`).replaceAll(ARGS, ".+?")
+      ([standing, karta]) => esc2(flat2(T.openCard({ room: N, entry: N, key: ARGS, standing, karta, askedAt: ARGS }))).replace(NUM, String.raw`\d+`).replaceAll(ARGS, ".+?")
     );
-    const malformed = esc(flat(T.cardsMalformed(N))).replace(NUM, String.raw`\d+`);
+    const malformed = esc2(flat2(T.cardsMalformed(N))).replace(NUM, String.raw`\d+`);
     return [`(?:${count.join("|")})(?:${card.join("|")})*(?:${malformed})?`];
   }).join("|")})$`
 );
+var unmarked = (text2) => {
+  const t = flat2(text2);
+  return t.startsWith(FRAME_MARK) ? t.slice(FRAME_MARK.length) : t;
+};
 function quiet(text2) {
-  const t = flat(text2);
-  const body = t.startsWith(FRAME_MARK) ? t.slice(FRAME_MARK.length) : t;
+  const whole = unmarked(text2);
+  const body = unmarked(withoutHintBlock(text2));
   const withoutCards = body.replace(CARDS, "");
-  return withoutCards !== body && !withoutCards || QUIET2.test(withoutCards) || COMPACT.test(withoutCards);
+  return withoutCards !== whole && !withoutCards || QUIET2.test(withoutCards) || COMPACT.test(withoutCards);
 }
 
 // js/cli/turnread.ts
