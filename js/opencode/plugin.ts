@@ -10,7 +10,7 @@
 // it needs no imports — the @opencode/plugin types are erased by the build.
 import type { Plugin } from "@opencode/plugin";
 
-import { method, OPENCODE, PLUGIN, PRODUCT } from "../delivery/index.ts";
+import { OPENCODE, PLUGIN, PRODUCT } from "../delivery/index.ts";
 import { markFrame } from "../shared/frame-text.ts";
 import { words } from "../shared/lang.ts";
 import { createArchive } from "./archive.ts";
@@ -43,14 +43,7 @@ import { startWords, watchCover } from "./rootseat-start.ts";
 import { createRoots } from "./sessionroots.ts";
 import { setupSkillReads } from "./skillread.ts";
 import { createSpawnStarts } from "./spawned-for.ts";
-import {
-  admitted,
-  CHANNEL_PROMPT,
-  channelTurn,
-  forgetTurns,
-  turnEnded,
-  turnStarted,
-} from "./stopturn.ts";
+import * as st from "./stopturn.ts";
 import { type Say, setupTools } from "./tools.ts";
 import { createTurnEnds } from "./turnend.ts";
 import { createTwins, sweepAll } from "./twins.ts";
@@ -237,7 +230,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
     await ctx.session.hook("prompt", async (p) => {
       const sid = String(p.sessionID);
       // A channel prompt, by its metadata, kept in memory and on disk (stopturn.ts).
-      const unkept = admitted(sid, String(p.messageID), p.metadata);
+      const unkept = st.admitted(sid, String(p.messageID), p.metadata);
       if (unkept) say(W.haltUnwritten(sid, unkept), "warning");
       const prepared = hookContext.prepare(sid, String(p.messageID));
       prepared.put(commands.word(sid, p.metadata));
@@ -252,22 +245,12 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         const start = root ? await spawnStarts.start(sid, () => started(sid)) : [];
         spawnStarts.guard(sid);
         for (const w of start) prepared.put(w);
-        if (
-          root &&
-          !closed(sid) &&
-          p.metadata?.[CHANNEL_PROMPT] !== true &&
-          !p.metadata?.[`${PRODUCT}:command`]
-        )
-          void half
-            .bridgeOf(sid)
-            ?.request(method("person_said"), {}, { timeoutMs: 1500 })
-            .catch(() => {});
         // Raised for an invite: the case it was taken for, by the delivery, not the brief (#10043).
         prepared.put(spawnStarts.taken(sid));
         // A service seating's stand was not read by the model; its rules go beside it.
         if (start.length && createdHere.has(sid)) prepared.put(await (rulesOf(sid) ?? null));
         spawnStarts.guard(sid);
-        if (root) prepared.ride();
+        if (root) st.personSaid(p.metadata, closed(sid), half.bridgeOf(sid), prepared.ride);
       } catch (e) {
         spawnStarts.failed(sid);
         await spawnStarts.cleanup(sid, () => half.releaseSeat(sid));
@@ -295,8 +278,8 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         const sid = String(req.sessionID);
         // A channel word queued before the stop opens no turn of the stopped session, nor the
         // compaction it would trigger before its turn's request (stopturn.ts).
-        if (stops.halted(sid) && channelTurn(sid, req.messages)) throw new Error(W.haltedTurn(sid));
-        if (hook === "context" && !stops.halted(sid)) turnStarted(sid, req.messages);
+        if (stops.halted(sid) && st.channelTurn(sid, req.messages)) throw Error(W.haltedTurn(sid));
+        if (hook === "context" && !stops.halted(sid)) st.turnStarted(sid, req.messages);
         annotate(req, (s) => half.leadOf(s));
         if (hook === "compaction") {
           await armCompaction(half.bridgeOf(sid));
@@ -374,7 +357,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
       x.forget(id);
     for (const x of [onboard, rites]) x.forget(id);
     for (const m of [roots, seen, createdHere, parents]) m.delete(id);
-    forgetTurns(id);
+    st.forgetTurns(id);
     ch?.gone(id);
     void usage.flush(id).finally(() => {
       if (!still()) return;
@@ -394,7 +377,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         pulse.onEvent(ev);
         compaction.onEvent(ev);
         turns.onEvent(ev);
-        const unkept = turnEnded(ev, (s) => stops.halted(s)); // a live turn's channel message is used (stopturn.ts)
+        const unkept = st.turnEnded(ev, (s) => stops.halted(s)); // a live turn's channel message is used (stopturn.ts)
         if (id && unkept) say(W.haltUnwritten(id, unkept), "warning");
         archive.onEvent(ev); // archived — ended, out of the archive — live again (archive.ts)
         switch (ev?.type) {

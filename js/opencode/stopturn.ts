@@ -15,12 +15,25 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { GLOBAL_PREFIX, PRODUCT } from "../delivery/index.ts";
+import { GLOBAL_PREFIX, method, PRODUCT } from "../delivery/index.ts";
+import type { Bridge } from "../shared/bridge-client.ts";
 import { authDir } from "./bridge-io.ts";
 import { checkpoint } from "./hook-context.ts";
 
 /** The metadata key of a prompt the channel lays (channel.ts). */
 export const CHANNEL_PROMPT = `${PRODUCT}:channel`;
+
+/** Only an ordinary prompt to the root is a local human-input signal. */
+export function personSaid(
+  metadata: Record<string, unknown> | undefined,
+  closed: boolean,
+  bridge: Bridge | null,
+  ride: () => void,
+): void {
+  ride();
+  if (closed || metadata?.[CHANNEL_PROMPT] === true || metadata?.[`${PRODUCT}:command`]) return;
+  void bridge?.request(method("person_said"), {}, { timeoutMs: 1500 }).catch(() => {});
+}
 
 /**
  * A safety cap on a session's remembered channel messages; the oldest goes past it. They go by
