@@ -26,6 +26,7 @@ export interface HoldRecord {
   statusUrl: string | null;
   /** busy text published from this place; returns with it */
   status?: string;
+  person_said_at?: string;
   /** harness session dir the place was taken from (stand cwd): a restarted bridge finds its place by it (#5140) */
   cwd?: string;
   /** harness whose bridge took the place (handshake clientInfo.name): a cwd resume does not cross harnesses */
@@ -163,6 +164,8 @@ export function writeHoldRecord(
         base: B.get(key) ?? rec.base ?? was?.base ?? baseOnDisk(key) ?? undefined,
         stoodAt: S.get(key) ?? rec.stoodAt ?? was?.stoodAt,
         formerKey: rec.formerKey ?? was?.formerKey,
+        person_said_at:
+          rec.person_said_at ?? (was?.url === rec.url ? was.person_said_at : undefined),
         server: CFG.serverUrl,
         at,
       }) + "\n",
