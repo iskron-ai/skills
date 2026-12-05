@@ -48,7 +48,6 @@ const launchers = (account, accountId, callers) => ({
         limit: 5,
         harnesses: { opencode: { models: ["m"] } },
         checkouts: {},
-        homes: {},
         callers,
         clone: null,
       },

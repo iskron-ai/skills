@@ -341,12 +341,6 @@ test("terminal surface: an Orca schema without surface refuses before creating a
 test("defaults: ambiguity, explicit unknown, forbidden caller and foreign host fail closed", async (t) => {
   for (const [descriptions, attrs, author, code] of [
     [
-      [describe(), describe({ seq: 78, body: { launcher: "other" } })],
-      {},
-      "@tester",
-      "launcher_ambiguous",
-    ],
-    [
       [describe({ body: { harnesses: { opencode: { models: [GOOD.model, "other"] } } } })],
       {},
       "@tester",

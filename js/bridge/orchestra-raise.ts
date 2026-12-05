@@ -50,6 +50,7 @@ export async function raiseRows(
       said.push(w().leadRow(realm, room, invite, resolved.code));
       continue;
     }
+    if (resolved.choice) said.push(w().leadRow(realm, room, invite, resolved.choice));
     const { row, own } = resolved;
     const dsh = own.harnesses[String(row.harness).trim()].dsh;
     if (dsh) {

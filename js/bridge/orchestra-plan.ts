@@ -105,6 +105,7 @@ async function planResolved(
       say(w().planRefuse(resolved.code));
       continue;
     }
+    if (resolved.choice) say(resolved.choice);
     row = resolved.row;
     const own = resolved.own;
     const repository = String(row.repository ?? "").trim();

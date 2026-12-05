@@ -300,6 +300,23 @@ test("scope: an unknown live alias refuses both dry run and execution", async (t
   assert.equal(o.launches().length, 0);
 });
 
+test("launcher: the newest matching home is selected and named in the tact", async (t) => {
+  const o = await leading(t, {
+    descriptions: (checkout) => [
+      describe({ seq: 71, body: { homes: { [`${REALM}#931`]: checkout } } }),
+      describe({
+        seq: 76,
+        body: { launcher: "newer", homes: { [`${REALM}#931`]: checkout } },
+      }),
+    ],
+  });
+  await o.queue([invite(9, {})]);
+  const r = await o.step();
+  assert.match(r.out, /launcher newer selected: newest description #76/, r.out);
+  assert.match(r.out, /invite 9: launched/, r.out);
+  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].launcher, "newer");
+});
+
 test("on --launcher: the description lies under the holon of the work with agents; a launcher too long is refused", async (t) => {
   const o = await leading(t, {
     descriptions: () => [],
