@@ -23,18 +23,41 @@ cd "$(dirname "$0")/.."
 RELEASE_AUTHOR="41898282+github-actions[bot]@users.noreply.github.com"
 RELEASE_COMMITTER="noreply@github.com"
 # Список — из сборки; не исполняем build.mjs, чтобы не требовать esbuild.
-output_list="$(node -e '
-  const source = require("node:fs").readFileSync("js/build.mjs", "utf8");
+extract_outputs() {
+  node -e '
+  const source = require("node:fs").readFileSync(0, "utf8");
   const match = source.match(/const OUTPUTS = \[([\s\S]*?)\];/);
   if (!match) throw new Error("js/build.mjs: OUTPUTS not found");
   const outputs = JSON.parse("[" + match[1].replace(/,\s*$/, "") + "]");
   if (!outputs.length || outputs.some((path) => typeof path !== "string" || !path || path.includes("\n")))
     throw new Error("js/build.mjs: invalid OUTPUTS");
   console.log(outputs.join("\n"));
-')"
-outputs=()
-while IFS= read -r output; do outputs+=("$output"); done <<< "$output_list"
+'
+}
+outputs_for() {
+  local left="$1" right="$2" list output
+  list="$( { git show "$left:js/build.mjs" | extract_outputs; git show "$right:js/build.mjs" | extract_outputs; } | sort -u)"
+  outputs=()
+  while IFS= read -r output; do outputs+=("$output"); done <<< "$list"
+}
+working_outputs() {
+  local left="$1" list output
+  list="$( { git show "$left:js/build.mjs" | extract_outputs; extract_outputs < js/build.mjs; } | sort -u)"
+  outputs=()
+  while IFS= read -r output; do outputs+=("$output"); done <<< "$list"
+}
 release_branch() { [[ "$1" == release-please--* ]]; }
+if [[ "${1:-}" == "--staged" ]]; then
+  if release_branch "$(git rev-parse --abbrev-ref HEAD)"; then exit 0; fi
+  outputs_for HEAD ""
+  changed="$(git diff --cached --name-only HEAD -- "${outputs[@]}")"
+  if [[ -n "$changed" ]]; then
+    echo "✗ pre-commit: закоммиченные выходы JS пишет только джоб выпуска:" >&2
+    echo "$changed" >&2
+    exit 1
+  fi
+  exit 0
+fi
 release_commit() {
   [[ "$(git log -1 --format=%ae "$1")" == "$RELEASE_AUTHOR" &&
     "$(git log -1 --format=%ce "$1")" == "$RELEASE_COMMITTER" &&
@@ -61,6 +84,7 @@ if [[ $# -eq 0 && "$event" == "push" ]]; then
       echo "✗ пуш без before, а релизного коммита в истории нет — сверять не с чем" >&2
       exit 1
     fi
+    outputs_for "$rel" HEAD
     changed="$(git diff --name-only "$rel" HEAD -- "${outputs[@]}")"
     if [[ -n "$changed" ]]; then
       echo "✗ пуш без before: выходы JS расходятся с последним выпуском $(git log -1 --format='%h %s' "$rel"):" >&2
@@ -76,6 +100,7 @@ if [[ $# -eq 0 && "$event" == "push" ]]; then
       echo "✓ $(git log -1 --format=%h "$c") — коммит релизного PR, выходы пишет джоб выпуска"
       continue
     fi
+    outputs_for "$c^1" "$c"
     changed="$(git diff --name-only "$c^1" "$c" -- "${outputs[@]}")"
     if [[ -n "$changed" ]]; then
       bad=1
@@ -100,6 +125,7 @@ if ! git rev-parse -q --verify "$base^{commit}" >/dev/null; then
   exit 1
 fi
 from="$(git merge-base "$base" HEAD)"
+working_outputs "$from"
 # Против рабочего дерева: и закоммиченное в ветке, и ещё не закоммиченное.
 changed="$(git diff --name-only "$from" -- "${outputs[@]}")"
 if [[ -n "$changed" ]]; then
