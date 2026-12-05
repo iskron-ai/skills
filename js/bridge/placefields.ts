@@ -123,6 +123,7 @@ export function placeFields(
   model?: string;
   satellite_of?: string;
   locale?: string;
+  person_said_at?: string;
   attrs: Record<string, unknown>;
 } {
   const harness = harnessName();
@@ -130,6 +131,7 @@ export function placeFields(
   const { model, usage, satelliteOf, satelliteOfId } = P;
   const locale = SERVER_LOCALE[lang()];
   return {
+    ...(move === "register" && H.personSaidAt ? { person_said_at: H.personSaidAt } : {}),
     ...(model ? { model } : {}),
     // Seat language (#6080): asked only where the layer names a locale; otherwise the server default decides.
     ...(locale ? { locale } : {}),

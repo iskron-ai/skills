@@ -14,6 +14,7 @@ export interface TickEntry {
   pulse?: Record<string, unknown>;
   status?: string;
   usage?: Record<string, unknown>;
+  person_said_at?: string;
 }
 
 /** What to do with a seat's numbers if they never go in a tact (no dispatcher after all). */

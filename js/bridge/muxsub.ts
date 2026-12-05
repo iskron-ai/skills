@@ -55,11 +55,12 @@ export type SeatScope = string | null | typeof EVERY;
 export interface Early {
   url: string;
   scope: SeatScope;
-  fields: Pick<TickEntry, "status" | "usage">;
+  fields: Pick<TickEntry, "status" | "usage" | "person_said_at">;
   lost?: () => void;
 }
 
-const kindOf = (e: Early): string => ("status" in e.fields ? "status" : "usage");
+const kindOf = (e: Early): string =>
+  "status" in e.fields ? "status" : "usage" in e.fields ? "usage" : "person_said_at";
 
 /**
  * Held for hello: a newer line replaces every older one of its kind it covers — one without a

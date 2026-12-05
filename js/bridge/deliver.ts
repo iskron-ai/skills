@@ -48,6 +48,7 @@ import { annotateToolList } from "./moment.ts";
 import { narrowToolList, outsideSetRefusal } from "./narrow.ts";
 import { localHalted } from "./orderhalt.ts";
 import { ownerRefusal } from "./owner.ts";
+import { isPersonSaidCall, runPersonSaid } from "./person-said.ts";
 import { noteLocaleEcho, withPlaceFields } from "./placefields.ts";
 import { isPulseCall, runPulse } from "./pulse.ts";
 import { localRealm, localRealmList } from "./realmask.ts";
@@ -240,6 +241,10 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
       if (isUsageCall(msg)) {
         // Session usage into the seat's attrs (graph @nks/nks-dev, node #6271).
         emit(await serialized(() => runUsage(msg)));
+        return;
+      }
+      if (isPersonSaidCall(msg)) {
+        emit(await serialized(() => runPersonSaid(msg)));
         return;
       }
       if (isPulseCall(msg)) {
