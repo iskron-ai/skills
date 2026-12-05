@@ -8,11 +8,13 @@ export interface RealmIndex {
   bySlug: Map<string, string[]>;
 }
 
-/** The index of the list's items; an item without short_id, slug or owner_handle is skipped. */
+/** The index of the list's items; an item that is no object or lacks slug or owner_handle is skipped. */
 export function realmIndexOf(listed: unknown[]): RealmIndex {
   const byShort = new Map<number, string>();
   const bySlug = new Map<string, string[]>();
   for (const it of listed) {
+    // A malformed item (null, a string) is skipped like an incomplete one, never thrown on.
+    if (!it || typeof it !== "object") continue;
     const x = it as { short_id?: unknown; slug?: unknown; owner_handle?: unknown };
     if (typeof x.slug !== "string" || typeof x.owner_handle !== "string") continue;
     const canon = `@${x.owner_handle}/${x.slug}`;
