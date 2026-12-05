@@ -49,6 +49,8 @@ interface TactState {
   failed?: (TactFailure & { at: string })[];
   /** The failure set last told to the notified role (orchestra-notify.ts). */
   notified?: string;
+  /** The word to the notified role that did not go out: to whom and why. */
+  unsent?: { target: string; why: string };
 }
 /** The leading half of a tact (orchestra-lead.ts): acts on the reads before the cursors move;
  * a caller gone mid-act stops it before its next launch or stop order (#8202). `hold` — the
@@ -113,10 +115,13 @@ export function tactBoundary(
   );
 }
 
-/** Keeps the failure set last told to the notified role beside the cursors. */
-export function noteNotified(authDir: string, key: string): void {
+/** Keeps beside the cursors the failure set last told to the notified role, or why it was not. */
+export function noteNotified(authDir: string, told: { key: string } | TactState["unsent"]): void {
   const state = readTactState(authDir);
-  state.notified = key;
+  if (told && "key" in told) {
+    state.notified = told.key;
+    delete state.unsent;
+  } else state.unsent = told;
   writeFileSync(cursorsFile(authDir), JSON.stringify(state) + "\n", { mode: 0o600 });
 }
 
