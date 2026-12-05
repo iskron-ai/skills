@@ -1,4 +1,0 @@
-[
-  { "type": "session.execution.started", "data": { "sessionID": "SESSION" } },
-  { "type": "session.execution.succeeded", "data": { "sessionID": "SESSION" } }
-]

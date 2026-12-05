@@ -12,7 +12,7 @@ import {
 } from "./context-state.ts";
 import { canonRealm, realmRelation, resolvedRealm } from "./realms.ts";
 import { armRestored } from "./restoredmark.ts";
-import { clearHolderSlice, holderSlice } from "./standtail.ts";
+import { holderSlice } from "./standtail.ts";
 import { emit } from "./streams.ts";
 import { toolDeclaresAction } from "./toolsync.ts";
 import type { JsonRpcMessage } from "./types.ts";
@@ -81,7 +81,6 @@ const refusalReason = (): string => {
 
 export function localContextRestored(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null {
   if (msg.method !== method("context-restored")) return null;
-  clearHolderSlice();
   armRestored();
   return Promise.resolve({ jsonrpc: "2.0", id: msg.id, result: {} });
 }

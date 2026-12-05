@@ -60,7 +60,7 @@ export function createCompaction(doors: CompactionDoors) {
       if (!pending.has(s)) pending.set(s, { rules: read(s) }); // retries keep their generation
     },
     /** The "context" hook: the first eligible request after a compaction carries the complete word. */
-    async tell(req: Req): Promise<string | undefined> {
+    async tell(req: Req): Promise<void> {
       const s = String(req.sessionID);
       const generation = pending.get(s);
       if (!generation) return;
@@ -96,7 +96,6 @@ export function createCompaction(doors: CompactionDoors) {
       req.system.push(...block);
       pending.delete(s);
       doors.say(W().returned(s), "info");
-      return text ?? undefined;
     },
     onEvent(ev: any): void {
       if (ev?.type === FAILED && typeof ev.data?.sessionID === "string")

@@ -57,11 +57,7 @@ for (const mode of ["cover", "fresh-repo", "outside", "halted"]) {
       );
       const second = await oc.promptOnly(sid, "second");
       if (mode === "halted") assert.match(second, /ONBOARD_OWNER_STOP/);
-      else if (mode === "cover") {
-        assert.match(second, /^second\n.*mind/s);
-        assert.ok(!second.includes(seated), second);
-        assert.ok(!second.includes(invitation), second);
-      } else assert.equal(second, "second");
+      else assert.equal(second, "second");
       assert.equal(s.fake.state.writes.length, 0);
       await sleep(20);
       assert.ok(
