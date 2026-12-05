@@ -35,14 +35,26 @@ extract_outputs() {
 '
 }
 outputs_for() {
-  local left="$1" right="$2" list output
-  list="$( { git show "$left:js/build.mjs" | extract_outputs; git show "$right:js/build.mjs" | extract_outputs; } | sort -u)"
+  local left="$1" right="$2" list output left_outputs right_outputs
+  left_outputs="$(git show "$left:js/build.mjs" | extract_outputs)" || {
+    echo "✗ не удалось прочитать выходы из левой стороны ($left:js/build.mjs)" >&2; return 1;
+  }
+  right_outputs="$(git show "$right:js/build.mjs" | extract_outputs)" || {
+    echo "✗ не удалось прочитать выходы из правой стороны (${right:-индекс}:js/build.mjs)" >&2; return 1;
+  }
+  list="$(printf '%s\n%s\n' "$left_outputs" "$right_outputs" | sort -u)"
   outputs=()
   while IFS= read -r output; do outputs+=("$output"); done <<< "$list"
 }
 working_outputs() {
-  local left="$1" list output
-  list="$( { git show "$left:js/build.mjs" | extract_outputs; extract_outputs < js/build.mjs; } | sort -u)"
+  local left="$1" list output left_outputs right_outputs
+  left_outputs="$(git show "$left:js/build.mjs" | extract_outputs)" || {
+    echo "✗ не удалось прочитать выходы из левой стороны ($left:js/build.mjs)" >&2; return 1;
+  }
+  right_outputs="$(extract_outputs < js/build.mjs)" || {
+    echo "✗ не удалось прочитать выходы из правой стороны (рабочее дерево:js/build.mjs)" >&2; return 1;
+  }
+  list="$(printf '%s\n%s\n' "$left_outputs" "$right_outputs" | sort -u)"
   outputs=()
   while IFS= read -r output; do outputs+=("$output"); done <<< "$list"
 }
