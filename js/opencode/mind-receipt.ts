@@ -1,10 +1,16 @@
-// A prepared root slice is retried until an assistant message from this session
-// completes successfully after insertion. The bridge owns the holder mark.
+// A prepared root slice is retried until a later execution succeeds.
 import { method } from "../delivery/index.ts";
 import type { Bridge } from "../shared/bridge-client.ts";
 
 type Door = Pick<Bridge, "request">;
-type Pending = { text: string; door: Door; gen: string; inserted?: number; committing?: boolean };
+type Pending = {
+  text: string;
+  door: Door;
+  gen: string;
+  inserted?: number;
+  started?: boolean;
+  committing?: boolean;
+};
 
 export function createMindReceipt() {
   const pending = new Map<string, Pending>();
@@ -34,23 +40,20 @@ export function createMindReceipt() {
       p.inserted ??= Date.now();
       system.push({ type: "text", text: p.text });
     },
-    onEvent(event: { type?: string; data?: { sessionID?: string; info?: unknown } }): void {
-      if (event.type !== "message.updated" || !event.data?.sessionID) return;
+    onEvent(event: { type?: string; created?: number; data?: { sessionID?: string } }): void {
+      if (!event.data?.sessionID) return;
       const p = pending.get(event.data.sessionID);
       if (!p || p.inserted === undefined || p.committing) return;
-      const info = event.data.info as {
-        role?: string;
-        time?: { created?: number; completed?: number };
-        error?: unknown;
-      } | null;
-      if (
-        info?.role !== "assistant" ||
-        typeof info.time?.created !== "number" ||
-        info.time.created < p.inserted ||
-        typeof info.time.completed !== "number" ||
-        info.error != null
-      )
+      if (event.type === "session.execution.started") {
+        p.started = typeof event.created === "number" && event.created >= p.inserted;
         return;
+      }
+      if (event.type === "session.execution.failed" || event.type === "session.idle") {
+        p.started = false;
+        return;
+      }
+      if (event.type !== "session.execution.succeeded" || !p.started) return;
+      p.started = false;
       p.committing = true;
       const session = event.data.sessionID;
       void call(p.door, { delivered: p.gen })

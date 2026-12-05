@@ -5,6 +5,14 @@ import { test } from "node:test";
 import { setup } from "./ownseat-kit.mjs";
 import { rootPlugin, writeAgents } from "./rootseat-kit.mjs";
 
+// OpenCode 2.4.3: ~/.iskron-review/lab-8200/rerun/c5/weave/events.ndjson
+// execution.started → execution.succeeded; data carries sessionID, not an execution id.
+const execution = (type, sessionID) => ({
+  type: `session.execution.${type}`,
+  created: Date.now() + 1,
+  data: { sessionID },
+});
+
 test("the plugin's initial slice and a later stand share the holder's delivery mark", async (t) => {
   const s = await setup(t);
   const project = realpathSync(s.cwd);
@@ -15,33 +23,9 @@ test("the plugin's initial slice and a later stand share the holder's delivery m
     oc.create("root");
     const first = await oc.turn("root", "go");
     assert.ok(first.system.includes("UniqueRule"), first.system);
-    oc.emit({
-      type: "message.updated",
-      data: {
-        sessionID: "other",
-        info: { role: "assistant", time: { created: Date.now() + 1, completed: Date.now() + 2 } },
-      },
-    });
-    oc.emit({
-      type: "message.updated",
-      data: {
-        sessionID: "root",
-        info: {
-          role: "assistant",
-          time: { created: 1, completed: Date.now() + 2 },
-        },
-      },
-    });
-    oc.emit({
-      type: "message.updated",
-      data: {
-        sessionID: "root",
-        info: {
-          role: "assistant",
-          time: { created: Date.now() + 1, completed: Date.now() + 2 },
-        },
-      },
-    });
+    oc.emit(execution("succeeded", "other"));
+    oc.emit(execution("started", "root"));
+    oc.emit(execution("succeeded", "root"));
     await new Promise((resolve) => setImmediate(resolve));
     const second = await oc.turn("root", "again");
     assert.ok(!second.system.includes("UniqueRule"), second.system);
@@ -68,17 +52,8 @@ test("an errored assistant does not consume the inserted slice", async (t) => {
     oc.create("root");
     const first = await oc.turn("root", "go");
     assert.ok(first.system.includes("UniqueRule"), first.system);
-    oc.emit({
-      type: "message.updated",
-      data: {
-        sessionID: "root",
-        info: {
-          role: "assistant",
-          time: { created: Date.now() + 1, completed: Date.now() + 2 },
-          error: { name: "MessageAbortedError", data: { message: "aborted" } },
-        },
-      },
-    });
+    oc.emit(execution("started", "root"));
+    oc.emit(execution("failed", "root"));
     oc.emit({ type: "session.idle", data: { sessionID: "root" } });
     await new Promise((resolve) => setImmediate(resolve));
     const next = await oc.turn("root", "next");
