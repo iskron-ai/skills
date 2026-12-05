@@ -232,25 +232,25 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
       // A channel prompt, by its metadata, kept in memory and on disk (stopturn.ts).
       const unkept = st.admitted(sid, String(p.messageID), p.metadata);
       if (unkept) say(W.haltUnwritten(sid, unkept), "warning");
-      const prepared = hookContext.prepare(sid, String(p.messageID));
-      prepared.put(commands.word(sid, p.metadata));
+      const ready = hookContext.prepare(sid, String(p.messageID));
+      ready.put(commands.word(sid, p.metadata));
       turns.prompt(sid, p.prompt.text);
       const root = (await rootOf(sid)) === sid;
       try {
-        const launchText = await spawnStarts.prompt(sid, p.prompt.text, String(p.messageID));
-        const word = await half.launch(sid, launchText);
-        prepared.put(word);
+        const launch = await spawnStarts.prompt(sid, p.prompt.text, String(p.messageID));
+        const word = await half.launch(sid, launch);
+        ready.put(word);
         const rite = root && !closed(sid) ? await rites.word(sid) : null;
-        prepared.put(rite);
+        ready.put(rite);
         const start = root ? await spawnStarts.start(sid, () => started(sid)) : [];
         spawnStarts.guard(sid);
-        for (const w of start) prepared.put(w);
+        for (const w of start) ready.put(w);
         // Raised for an invite: the case it was taken for, by the delivery, not the brief (#10043).
-        prepared.put(spawnStarts.taken(sid));
+        ready.put(spawnStarts.taken(sid));
         // A service seating's stand was not read by the model; its rules go beside it.
-        if (start.length && createdHere.has(sid)) prepared.put(await (rulesOf(sid) ?? null));
+        if (start.length && createdHere.has(sid)) ready.put(await (rulesOf(sid) ?? null));
         spawnStarts.guard(sid);
-        if (root) st.personSaid(p.metadata, closed(sid), half.bridgeOf(sid), prepared.ride);
+        if (root) await st.personSaid(p, launch, closed(sid), half.bridgeOf(sid), ready.ride);
       } catch (e) {
         spawnStarts.failed(sid);
         await spawnStarts.cleanup(sid, () => half.releaseSeat(sid));

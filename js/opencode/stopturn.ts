@@ -24,15 +24,22 @@ import { checkpoint } from "./hook-context.ts";
 export const CHANNEL_PROMPT = `${PRODUCT}:channel`;
 
 /** Only an ordinary prompt to the root is a local human-input signal. */
-export function personSaid(
-  metadata: Record<string, unknown> | undefined,
+export async function personSaid(
+  p: { metadata?: Record<string, unknown>; prompt: { text: string } },
+  launch: string,
   closed: boolean,
   bridge: Bridge | null,
   ride: () => void,
-): void {
+): Promise<void> {
   ride();
-  if (closed || metadata?.[CHANNEL_PROMPT] === true || metadata?.[`${PRODUCT}:command`]) return;
-  void bridge?.request(method("person_said"), {}, { timeoutMs: 1500 }).catch(() => {});
+  if (
+    closed ||
+    launch !== p.prompt.text ||
+    p.metadata?.[CHANNEL_PROMPT] === true ||
+    p.metadata?.[`${PRODUCT}:command`]
+  )
+    return;
+  await bridge?.request(method("person_said"), {}, { timeoutMs: 1500 }).catch(() => {});
 }
 
 /**

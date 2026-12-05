@@ -205,7 +205,10 @@ test(
       const pair = { invite: 7, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
       const regs = () =>
         s.fake.state.calls.filter(
-          (c) => c.name === "iskron_channel" && c.arguments.action === "register",
+          (c) =>
+            c.name === "iskron_channel" &&
+            c.arguments.action === "register" &&
+            !c.arguments.person_said_at,
         ).length;
       const r = await oc.turn(
         "spawn-root",
