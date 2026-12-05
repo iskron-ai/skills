@@ -137,7 +137,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         kind === "resumed" ||
         p?.data?.frame?.type === "hello")
     )
-      pulse.seated(s);
+      st.seated(s, pulse.seated, () => half.bridgeOf(s));
   };
   // The parallel MCP entries go only once this plugin's bridge answered (#11646).
   let listed = (_up: Promise<Listed>): void => {};

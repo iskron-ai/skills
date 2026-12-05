@@ -37,7 +37,16 @@ function schedule(): void {
 
 export async function runPersonSaid(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
   const now = new Date().toISOString();
-  if (!H.personSaidAt || now > H.personSaidAt) H.personSaidAt = now;
+  const observed = (msg.params as Record<string, unknown> | undefined)?.observed_at;
+  const valid =
+    typeof observed === "string" &&
+    /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(observed) &&
+    !Number.isNaN(Date.parse(observed)) &&
+    new Date(observed).toISOString() === observed &&
+    observed <= now &&
+    (!H.personSaidAt || observed >= H.personSaidAt);
+  const stamp = valid ? observed : now;
+  if (!H.personSaidAt || stamp > H.personSaidAt) H.personSaidAt = stamp;
   const mark = H.personSaidAt;
   const key = H.currentKey;
   const rec = key && readHoldRecord(key, true);
