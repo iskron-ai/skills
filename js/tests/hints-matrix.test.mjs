@@ -275,6 +275,7 @@ async function dsh(t) {
   await delay(300);
   const reply = await call("tools/call", { name: "iskron_look", arguments: LOOK });
   assert.equal(reply.error, undefined, `second look failed: ${JSON.stringify(reply.error)}`);
+  assert.ok(reply.result && !reply.result.isError, `second look failed: ${JSON.stringify(reply)}`);
   const next = textOf(reply);
   assert.ok(next, "second look returned no content");
   assert.equal(count(next), 0, `the hint returned again:\n${next}`);
