@@ -14,14 +14,23 @@ export async function tellFailures(
   authDir: string,
   flag: OrchestraFlag,
   send?: Notify,
+  /** The boundary's discovered half: a bare role number may live in one of these graphs. */
+  discovered: string[] = [],
 ): Promise<void> {
   if (!flag.notify) return;
   const state = tactStateOf(authDir);
   const failed = state.failed ?? [];
-  const key = [...new Set(failed.map((f) => f.realm))].sort().join(", ");
-  if (key === (state.notified ?? "")) return;
+  const set = [...new Set(failed.map((f) => f.realm))].sort().join(", ");
+  // Told per recipient and set: a new role hears the standing failure; an empty set is news
+  // only to a recipient told of a failure before.
+  const key = `${flag.notify}\n${set}`;
+  const told = state.notified ?? "";
+  const [whom, was] = told.includes("\n") ? told.split("\n") : ["", ""];
+  if (key === told || (!set && !(whom === flag.notify && was))) return;
   const target = /^(?:(@[^#\s]+)#)?(\d+)$/.exec(flag.notify);
-  const realm = target?.[1] ?? flag.realms.find((r) => /^@[^/\s]+\/[^/\s]+$/.test(r));
+  const canonical = (r: string): boolean => /^@[^/\s]+\/[^/\s]+$/.test(r);
+  const realm =
+    target?.[1] ?? [...flag.realms, ...discovered, ...Object.keys(state.realms)].find(canonical);
   const text = words(ORCHESTRA).notice(failed.map((f) => `${f.realm} (${f.code})`).join(", "));
   let why: string | null = "notify_no_realm";
   if (target && realm) {

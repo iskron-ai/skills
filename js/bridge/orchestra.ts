@@ -127,7 +127,7 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
     const own = (): Promise<string | null> =>
       token ? ownHandle(n.mcp?.() ?? "", token) : Promise.resolve(null);
     const answer = await stepTact(authDir, base, token, boundary, gone, act, false, own);
-    await tellFailures(authDir, flag, n.notify);
+    await tellFailures(authDir, flag, n.notify, n.realms?.() ?? []);
     return answer;
   };
   return async (op, realms, gone, extra) => {

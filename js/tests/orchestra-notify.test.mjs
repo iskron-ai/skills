@@ -4,7 +4,7 @@
 // failed set — none for the same set again. A real daemon against the fake NKS, a seat stood
 // through it by a thin bridge (orchestra-raise-kit.mjs).
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -44,6 +44,27 @@ test("notify: an incomplete tact is one word to the --notify role per change, an
   await o.step();
   assert.equal(words().length, 2, "the set changed — one more word");
   assert.match(words()[1].text, /@nks\/nks-dev \(502\)/);
+});
+
+test("notify: a new --notify role hears the standing failure; a bare role finds a discovered graph", async (t) => {
+  const o = await leading(t, { extraRealm: TEAM });
+  // No named graph: the role's graph is the one the machine's live places discovered.
+  writeFileSync(
+    join(o.dir, "run", "orchestra.json"),
+    JSON.stringify({ on: true, realms: [], notify: "931" }),
+  );
+  await terminalBridge(o, "notify-term", "seat-notify");
+  await o.fake.control({
+    orchestra: { realms: { [REALM]: { invites: [] }, [TEAM]: { refuse: 503 } } },
+  });
+  await o.step();
+  const to = (karta) => o.fake.state.sends.filter((s) => s.karta === karta);
+  assert.equal(to("931").length, 1, JSON.stringify(o.fake.state.sends));
+  const on = await cli(o.dir, ["on", "--notify", "932"]);
+  assert.equal(on.code, 0, on.err + on.out);
+  await o.step();
+  assert.equal(to("932").length, 1, "the new role hears the same failed set");
+  assert.equal(to("931").length, 1, "the former role is not told again");
 });
 
 test("notify: without --notify an incomplete tact is a status line only", async (t) => {
