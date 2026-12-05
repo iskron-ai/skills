@@ -63,9 +63,9 @@ export async function personSaid(
   const key = `${session}\n${String(p.messageID)}`;
   const at = observed.get(key) ?? new Date().toISOString();
   observed.delete(key);
-  if (closed || launch !== p.prompt.text || p.metadata?.[CHANNEL_PROMPT] === true) return;
+  if (launch !== p.prompt.text || p.metadata?.[CHANNEL_PROMPT] === true) return;
   pendingPerson.set(session, at);
-  await flushPersonSaid(session, bridge);
+  if (!closed) await flushPersonSaid(session, bridge);
 }
 
 /**

@@ -11,6 +11,38 @@ import { setup } from "./ownseat-kit.mjs";
 
 process.on("exit", () => rmSync(SANDBOX, { recursive: true, force: true }));
 
+test("stop then human prompt then held publishes the human mark", async () => {
+  const base = join(SANDBOX, `person-stopped-${Date.now()}`);
+  const log = `${base}.log`;
+  const events = `${base}.events`;
+  const calls = `${base}.calls`;
+  for (const f of [log, events, calls]) writeFileSync(f, "");
+  const bridge = join(dirname(fileURLToPath(import.meta.url)), "fake-bridge.mjs");
+  const session = "person-stopped";
+  const rec = await plugin(
+    { ISKRON_BRIDGE_PATH: bridge, FB_LOG: log, FB_EVENTS: events, FB_CALLS: calls },
+    { sessions: [{ id: session, location: { directory: "/work/t" } }] },
+  );
+  try {
+    await until(() => rec.tools().size > 0, "fake bridge tools");
+    await rec.call("iskron_channel", { action: "connect" }, session);
+    const pid = Number(readFileSync(log, "utf8").trim().split("\n")[0].split(/\s+/)[1]);
+    const send = (kind, extra) =>
+      appendFileSync(`${events}.${pid}`, JSON.stringify({ kind, ...extra }) + "\n");
+    send("held", { automatic: false, key: "person-initial" });
+    await until(() => rec.said().includes("person-initial"), "initial hold");
+    send("stopped", { code: 4001, text: "OWNER_STOP" });
+    await until(() => rec.interrupts.some((x) => x.sessionID === session), "stop");
+    await rec.promptRaw(session, "please stand again");
+    assert.doesNotMatch(readFileSync(calls, "utf8"), /iskron\/person_said/);
+    send("held", { automatic: false, key: "person-returned" });
+    await until(() => rec.said().includes("person-returned"), "returned hold");
+    await until(() => /iskron\/person_said/.test(readFileSync(calls, "utf8")), "human mark");
+  } finally {
+    await rec.stop();
+  }
+});
+
 test("actual channel wake and tact prompts do not send a human mark", async () => {
   const base = join(SANDBOX, `person-channel-${Date.now()}`);
   const log = `${base}.log`;
