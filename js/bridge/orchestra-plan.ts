@@ -105,7 +105,15 @@ async function planResolved(
       say(w().planRefuse(roleWhy));
       continue;
     }
-    const resolved = resolveInvite(row, ls, runs);
+    // Orca is not asked in a dry run: an Orca description is judged able to name the checkout.
+    const resolved = resolveInvite(
+      row,
+      ls,
+      runs,
+      (l, repo) =>
+        l.adapter === "orca" ||
+        typeof checkoutFor(l, repo, () => ({ code: "no_checkout" })) === "string",
+    );
     if ("code" in resolved) {
       say(w().planRefuse(resolved.code));
       continue;

@@ -16,6 +16,8 @@ export function resolveInvite(
   source: Row,
   ls: Launchers,
   runs: Record<string, Run>,
+  /** Whether a description reaches a repository as its launch would (checkoutFor). */
+  reach?: (l: Launcher, repository: string) => boolean,
 ): { row: Row; own: Launcher; choice?: string } | { code: string } {
   const caller = authorOf(source);
   if (!caller) return { code: "caller_unknown" };
@@ -57,11 +59,15 @@ export function resolveInvite(
           (missing(source.model) || l.harnesses[h].models.includes(text(source.model) ?? "")),
       );
     });
+    // A description fits the role when it has a home for it or reaches the call's repository
+    // the way the launch would (checkoutFor, Orca's checkouts included) — a home of an unrelated
+    // role never blocks a launch the description can make (#10598).
     if (candidates.some((l) => l.homes !== undefined)) {
+      const repository = text(source.repository);
       candidates = candidates.filter(
         (l) =>
           homeOf(l, String(source.realm), Number(source.karta)) ||
-          (text(source.repository) && l.checkouts[text(source.repository) ?? ""]),
+          (repository && (reach ? reach(l, repository) : !!l.checkouts[repository])),
       );
       if (!candidates.length) return { code: "launcher_missing" };
     }
