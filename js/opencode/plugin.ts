@@ -11,7 +11,7 @@
 // it needs no imports — the @opencode/plugin types are erased by the build.
 import type { Plugin } from "@opencode/plugin";
 
-import { OPENCODE, PLUGIN, PRODUCT } from "../delivery/index.ts";
+import { MIND_SLICE, OPENCODE, PLUGIN, PRODUCT } from "../delivery/index.ts";
 import { markFrame } from "../shared/frame-text.ts";
 import { words } from "../shared/lang.ts";
 import { createArchive } from "./archive.ts";
@@ -248,7 +248,10 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         prepared.put(spawnStarts.taken(sid));
         // A service seating's stand was not read by the model; its rules go beside it.
         if (start.length && createdHere.has(sid)) {
-          const text = await (rulesOf(sid) ?? null);
+          const text = await (rulesOf(sid, true) ?? Promise.resolve(null)).catch((e: Error) => {
+            prepared.put(words(MIND_SLICE).unread(e.message));
+            return null;
+          });
           if (!(await mindReceipt.prepare(sid, half.bridgeOf(sid), text))) prepared.put(text);
         }
         spawnStarts.guard(sid);

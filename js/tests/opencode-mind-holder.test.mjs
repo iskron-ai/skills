@@ -100,3 +100,26 @@ test("compaction arms the next MCP request with context restoration", async (t) 
     await oc.stop();
   }
 });
+
+test("a refused startup read does not mark the holder's slice given", async (t) => {
+  const s = await setup(t);
+  const project = realpathSync(s.cwd);
+  writeAgents(project);
+  await s.fake.control({ mind: { rules: [{ seq: 31, name: "UniqueRule" }], refuse: "unavailable" } });
+  const oc = await rootPlugin(s, project);
+  try {
+    oc.create("root");
+    oc.emit(execution("started", "root"));
+    await new Promise((resolve) => setImmediate(resolve));
+    await oc.turn("root", "go");
+    oc.emit(execution("succeeded", "root"));
+    await new Promise((resolve) => setImmediate(resolve));
+    await s.fake.control({ mind: { rules: [{ seq: 31, name: "UniqueRule" }] } });
+    const next = await oc.turn("root", "stand", () => [
+      { tool: "iskron_stand", input: { realm: "@nks/drugoy", karta: 48, name: "other" } },
+    ]);
+    assert.ok(JSON.stringify(next.calls[0]?.content).includes("UniqueRule"), JSON.stringify(next.calls));
+  } finally {
+    await oc.stop();
+  }
+});
