@@ -24,7 +24,9 @@ test("typed prompt marks the seat; channel wake, tact, inbox pile, compaction an
     await until(() => rec.tools().has("iskron_stand"), "stand tool");
     await rec.call("iskron_stand", { realm: "nks-dev", karta: "931", name: "person-probe" }, "s");
     const marks = () =>
-      fake.state.calls.filter((c) => c.arguments?.action === "register" && c.arguments.person_said_at);
+      fake.state.calls.filter(
+        (c) => c.arguments?.action === "register" && c.arguments.person_said_at,
+      );
     for (const text of ["wake", "tact", "inbox pile"]) {
       await rec.promptRaw("s", text, { metadata: { "iskron:channel": true } });
     }
