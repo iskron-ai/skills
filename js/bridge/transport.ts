@@ -183,17 +183,30 @@ export const post = (msg: JsonRpcMessage, heard: (m: JsonRpcMessage) => void): P
 // One POST for one message. Forwards every message the
 // server answers with (JSON body or a per-request SSE stream) via onMessage —
 // except tools/list_changed, which goes to the harness whoever asked (toolsync.ts, #6819).
+const restoredCarrier = scoped(() => ({ active: false }));
 async function postOnce(
   msg: JsonRpcMessage,
   heard: (m: JsonRpcMessage) => void,
   caps: string | null,
+): Promise<void> {
+  const carrier = { serial: 0 };
+  try {
+    await postOnceInner(msg, heard, caps, carrier);
+  } finally {
+    if (carrier.serial) restoredCarrier.active = false;
+  }
+}
+async function postOnceInner(
+  msg: JsonRpcMessage,
+  heard: (m: JsonRpcMessage) => void,
+  caps: string | null,
+  carrier: { serial: number },
 ): Promise<void> {
   let answered = false;
   // The standing header this initialize is sent with (null — no initialize, or no standing
   // to bind), and the session as the answer's own id leaves it.
   let boundByHeader: string | null = null;
   let answerSession: string | null = null;
-  let sentRestored = 0;
   // The server's sign on the standing header this initialize was sent with (handshake.ts,
   // #11403): the session is bound already, and the register is not replayed into it — only
   // while nothing moved since the send: the same standing, no seat beside (the header binds
@@ -211,11 +224,11 @@ async function postOnce(
   };
   const onMessage = (m: JsonRpcMessage): void => {
     if (
-      sentRestored &&
+      carrier.serial &&
       msg.id !== undefined &&
       m.id === msg.id &&
       (m.result !== undefined || m.error !== undefined) &&
-      state.contextRestored === sentRestored
+      state.contextRestored === carrier.serial
     )
       state.contextRestored = 0;
     if (msg.method && msg.id !== undefined && m.id === msg.id) answered = true;
@@ -285,11 +298,13 @@ async function postOnce(
   // (shared/fields.ts, hints.ts).
   const sent = isInit ? { ...msg, params: withHintsAsked(withFieldsAsked(msg.params)) } : msg;
   const send = (): Promise<Response> => {
-    const restored = state.contextRestored;
-    sentRestored = restored;
+    if (!carrier.serial && state.contextRestored && !restoredCarrier.active) {
+      carrier.serial = state.contextRestored;
+      restoredCarrier.active = true;
+    }
     return namedFetch(CFG.serverUrl, {
       method: "POST",
-      headers: restored ? { ...headers, "x-context-restored": "1" } : headers,
+      headers: carrier.serial ? { ...headers, "x-context-restored": "1" } : headers,
       body: JSON.stringify(sent),
       signal: AbortSignal.timeout(CFG.timeoutMs),
     });

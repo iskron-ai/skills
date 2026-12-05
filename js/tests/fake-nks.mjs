@@ -1295,6 +1295,8 @@ export async function startFakeNks(opts = {}) {
 
     if (p === "/mcp" && req.method === "POST") {
       st.counts.mcp++;
+      const msg = JSON.parse(await body(req));
+      st.mcpRequests.push({ msg, restored: req.headers["x-context-restored"] ?? null });
       if (st.mcpHangMs) await new Promise((r) => setTimeout(r, st.mcpHangMs));
       if (st.mcpStatus) {
         res.writeHead(st.mcpStatus);
@@ -1318,8 +1320,6 @@ export async function startFakeNks(opts = {}) {
         return json(res, 401, { error: "credential_mismatch" });
       }
       st.acceptLanguage.add(String(req.headers["accept-language"] ?? "")); // язык, которым мост просил прозу (#6080)
-      const msg = JSON.parse(await body(req));
-      st.mcpRequests.push({ msg, restored: req.headers["x-context-restored"] ?? null });
       // A keep-alive connection the server already closed: the request is read and
       // never processed, the socket shut with no HTTP answer (ECONNRESET, 7.2.2 live).
       if (

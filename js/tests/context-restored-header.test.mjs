@@ -43,3 +43,29 @@ test("a 503 response leaves the restoration mark for the next successful request
   await b.call("tools/call", { name: "iskron_me", arguments: { action: "whoami" } });
   assert.equal(fake.state.mcpRequests[before]?.restored, "1");
 });
+
+for (const status of [0, 503]) {
+  test(`concurrent restoration carrier is exclusive and ${status ? "rearms" : "is spent"}`, async (t) => {
+    const { fake, up } = await setup(t);
+    const b = await up();
+    await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
+    await b.call("iskron/context-restored", {});
+    await fake.control({ mcpHangMs: 300, mcpStatus: status });
+    const before = fake.state.mcpRequests.length;
+    await Promise.all(
+      Array.from({ length: 4 }, () =>
+        b.call("tools/call", { name: "iskron_me", arguments: { action: "whoami" } }),
+      ),
+    );
+    const requests = fake.state.mcpRequests.slice(before);
+    assert.equal(requests.length, 4);
+    assert.equal(requests.filter((r) => r.restored === "1").length, 1);
+    await fake.control({ mcpHangMs: 0, mcpStatus: 0 });
+    if (status) await new Promise((resolve) => setTimeout(resolve, 1500));
+    const after = fake.state.mcpRequests.length;
+    await b.call("tools/call", { name: "iskron_me", arguments: { action: "whoami" } });
+    assert.equal(fake.state.mcpRequests[after]?.restored, status ? "1" : null);
+    await b.call("tools/call", { name: "iskron_me", arguments: { action: "whoami" } });
+    assert.equal(fake.state.mcpRequests[after + 1]?.restored, null);
+  });
+}
