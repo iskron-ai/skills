@@ -1,9 +1,10 @@
 // The human mark on a seat (graph @nks/nks-dev, nodes #12604, #12635): person_said_at rides a
 // register only when it is newer than the mark the server accepted for that seat, and a refusal
-// naming the field never blocks the seat — the register goes again once without it. A refused
-// mark is never the session's high-water mark: the mark falls back to the last accepted one, so
-// the next human signal (a corrected clock's stamp too) goes; the refused value is only kept
-// from being sent again by itself.
+// naming the field never blocks the seat — the register goes again once without it. A value
+// refused by a register is never the session's high-water mark: the mark falls back to the last
+// accepted one, so the next human signal (a corrected clock's stamp too) goes; the refused value
+// is only kept from being sent again by itself. A tick refusal names no line: it refuses nothing,
+// its marks only go back to pending.
 import { scoped } from "../shared/scope.ts";
 import { type HoldRecord, keyOf, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
 import { H } from "./holdstate.ts";
@@ -103,28 +104,30 @@ function withdraw(key: string, mark: string): string {
 }
 
 /**
- * The server refused `mark` (one journal line) for the seat `key` (by default the session's main
- * seat, the one a tact carries): the session's mark falls back to the last accepted one, and the
- * hold record keeps the refused value so no return or successor sends it by itself.
+ * A register of the seat `key` was refused for its `mark` — the one exactly correlated refusal
+ * (one journal line): the session's mark falls back to the last accepted one, and the hold record
+ * keeps the refused value so no return or successor sends it by itself.
  */
-export function noteMarkRefused(mark: unknown, how: string, key = H.currentKey): void {
-  if (typeof mark !== "string" || !mark) return;
-  const accepted = key ? withdraw(key, mark) : "";
+function noteMarkRefused(mark: string, key: string): void {
+  const accepted = withdraw(key, mark);
   if (H.personSaidAt === mark) H.personSaidAt = accepted || null;
   if (!M.refused.has(mark))
-    log(`person_said_at ${mark} refused by the server (${how}) — it goes no more by itself`);
+    log(`person_said_at ${mark} refused by the server (register) — it goes no more by itself`);
   M.refused.add(mark);
-  if (key) keep(key, { person_said_accepted: accepted, person_said_refused: mark });
+  keep(key, { person_said_accepted: accepted, person_said_refused: mark });
 }
 
 /**
- * The seat was not active when the line carrying `mark` was written (not_stored, api 0.218.1):
- * not refused — no longer taken, so the next register carries it again.
+ * A tick refusal (`why`: its code) under the sub these `marks` went under (muxmarks.ts): it names
+ * no line, so no value is refused and the mark is not rolled back — they are only no longer taken,
+ * and the next register carries the session's mark again. The tact carries the main seat's mark.
  */
-export function noteMarkUnstored(mark: unknown, key = H.currentKey): void {
-  if (typeof mark !== "string" || !mark || !key) return;
-  keep(key, { person_said_accepted: withdraw(key, mark) });
-  log(`person_said_at ${mark} not stored (the seat was not active) — the next register carries it`);
+export function noteMarksPending(marks: string[], why: string, key = H.currentKey): void {
+  if (!key || !marks.length) return;
+  let accepted = acceptedOf(key);
+  for (const mark of marks) accepted = withdraw(key, mark);
+  keep(key, { person_said_accepted: accepted });
+  log(`person_said_at: a tick line refused (${why}) — ${marks.length} mark(s) pending again`);
 }
 
 /** A refusal naming the field (api 0.218.0: person_said_at_in_future; 0.218.1: _invalid). */
@@ -148,7 +151,7 @@ export function settleMark(
   if (typeof mark !== "string") return false;
   if (ok) return (noteMarkAccepted(args, mark), false);
   if (!namesMark(...said)) return false;
-  noteMarkRefused(mark, "register", seatKey(args));
+  noteMarkRefused(mark, seatKey(args));
   delete args.person_said_at;
   return true;
 }

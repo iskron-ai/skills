@@ -31,9 +31,9 @@ export interface Ticker {
   /** The channel's waiting lines out of the tact, to the caller (they wait for a new hello). */
   take(channel: string): [TickEntry, Lost][];
   /**
-   * The server refused a line carrying person_said_at (personmark.ts) under the subscription
-   * `sub` (muxmarks.ts): the seats it answers send their busy line and usage again without the
-   * mark, under anything newer waiting; their marks returned.
+   * The server refused a line carrying person_said_at under the subscription `sub` (muxmarks.ts):
+   * the marks sent under it are returned (back to pending, personmark.ts); the seats that went
+   * under it send their busy line and usage again without the mark, under anything newer waiting.
    */
   markRefused(channel: string, sub?: string): string[];
 }
@@ -118,12 +118,10 @@ export function createTicker(
     },
     take,
     markRefused(channel, sub) {
-      const marks: string[] = [];
-      for (const { key, row, marks: theirs } of marked.refused(channel, sub)) {
-        marks.push(...theirs);
+      const { marks, rows } = marked.refused(channel, sub);
+      for (const [key, row] of rows)
         if (typeof row.status === "string" || row.usage)
           waiting.set(key, { ...row, ...waiting.get(key) });
-      }
       schedule();
       return marks;
     },

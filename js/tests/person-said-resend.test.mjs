@@ -82,7 +82,7 @@ test("a register refused for person_said_at goes again without it; the mark goes
   });
 });
 
-test("a tick line refused for its mark: the usage it carried still goes, the mark not again", async () => {
+test("a tick line refused for its mark: the usage it carried still goes, no tick resends the mark", async () => {
   await withMux(
     async ({ fake, mux, session }) => {
       const a = await session();
@@ -115,9 +115,7 @@ test("a tick line refused for its mark: the usage it carried still goes, the mar
       );
       await sleep(700);
       const again = mux.ticks.flatMap((t) => t.entries).filter((e) => e.person_said_at === mark);
-      assert.equal(again.length, 1, "the refused mark is not sent again");
-      const regs = registersOf(fake).filter((c) => c.arguments.person_said_at === mark);
-      assert.equal(regs.length, 0, "nor in a register");
+      assert.equal(again.length, 1, "the usage went again without the mark");
     },
     { daemonEnv: { ISKRON_USAGE_GAP_MS: "1" } },
   );
@@ -157,27 +155,78 @@ test("a register refusal of a skewed mark: the corrected clock's stamp goes", as
   });
 });
 
-test("a tick refusal of a skewed mark: the corrected clock's stamp goes", async () => {
+// A tick refusal names its subscription, not its line (mux_sub.rs): it never refuses a mark, it
+// only puts the marks sent under that sub back to pending — the next register carries them
+// (a duplicate is harmless, the server keeps the greatest; a loss is not). Only the register's
+// refusal, exactly correlated, refuses a value and rolls the mark back.
+const ticked = (mux, m) =>
+  mux.ticks.flatMap((t) => t.entries).filter((e) => e.person_said_at === m).length;
+
+test("a tick refusal never refuses the mark: the next register carries it once", async () => {
   await withMux(async ({ fake, mux, session }) => {
+    fake.state.futureArgs.iskron_channel = ["person_said_at"];
     const a = await session();
-    await a.stand({ realm: "nks-dev", karta: 931, name: "mark-skew" });
+    const seat = { realm: "nks-dev", karta: 931, name: "mark-pending" };
+    await a.stand(seat);
+    await muxCarrying(fake, mux, [channelOf(fake, "mark-pending")]);
+    mux.refuseMark = true;
+    const mark = (await a.rpc("iskron/person_said", {})).result.person_said_at;
+    await waitFor("the line refused", () => mux.refusedRows.some((r) => r.person_said_at === mark));
+    mux.refuseMark = false;
+    await sleep(200);
+    const older = ago(mark, 60_000);
+    const r = await a.rpc("iskron/person_said", { observed_at: older });
+    assert.equal(r.result.person_said_at, mark, "the mark stays the session's mark");
+    await a.stand(seat);
+    await waitFor("the next register carries it", () => carrying(fake, mark) === 1);
+    await a.stand(seat);
+    await sleep(300);
+    assert.equal(carrying(fake, mark), 1, "carried again once");
+  });
+});
+
+test("a delayed refusal from an old sub never drops the newer mark", async () => {
+  await withMux(async ({ fake, mux, session }) => {
+    fake.state.futureArgs.iskron_channel = ["person_said_at"];
+    const a = await session();
+    const seat = { realm: "nks-dev", karta: 931, name: "mark-oldsub" };
+    await a.stand(seat);
+    const chan = channelOf(fake, "mark-oldsub");
+    await muxCarrying(fake, mux, [chan]);
+    const mark = (await a.rpc("iskron/person_said", {})).result.person_said_at;
+    await waitFor("the mark ticked", () => ticked(mux, mark) === 1);
+    const code = "person_said_at_in_future";
+    mux.inject(chan, { type: "error", code, reason: code, sub: "an-old-sub" });
+    await sleep(300);
+    const r = await a.rpc("iskron/person_said", { observed_at: ago(mark, 60_000) });
+    assert.equal(r.result.person_said_at, mark, "the mark is not rolled back");
+    await a.stand(seat);
+    await waitFor("delivered again, never dropped", () => carrying(fake, mark) >= 1);
+  });
+});
+
+test("a register refusal after a tick refusal of a skewed mark: the corrected stamp goes", async () => {
+  await withMux(async ({ fake, mux, session }) => {
+    fake.state.futureArgs.iskron_channel = ["person_said_at"];
+    const a = await session();
+    const seat = { realm: "nks-dev", karta: 931, name: "mark-skew" };
+    await a.stand(seat);
     await muxCarrying(fake, mux, [channelOf(fake, "mark-skew")]);
-    const ticked = (m) =>
-      mux.ticks.flatMap((t) => t.entries).filter((e) => e.person_said_at === m).length;
-    const first = ago(new Date().toISOString(), 2 * HOUR);
-    await a.rpc("iskron/person_said", { observed_at: first });
-    await waitFor("the first mark ticked", () => ticked(first) === 1);
     mux.refuseMark = true;
     const skewed = (await a.rpc("iskron/person_said", {})).result.person_said_at;
-    await waitFor("the skewed mark refused", () =>
+    await waitFor("the tick refused", () =>
       mux.refusedRows.some((r) => r.person_said_at === skewed),
     );
     mux.refuseMark = false;
+    await fake.control({ personSaidRefuse: true });
     await sleep(200);
+    await a.stand(seat);
+    await waitFor("the register refused", () => carrying(fake, skewed) === 1);
+    await fake.control({ personSaidRefuse: false });
     const corrected = ago(skewed, HOUR);
     const r = await a.rpc("iskron/person_said", { observed_at: corrected });
     assert.equal(r.result.person_said_at, corrected, "the corrected stamp is the mark");
-    await waitFor("the corrected stamp ticked", () => ticked(corrected) === 1);
+    await waitFor("the corrected stamp ticked", () => ticked(mux, corrected) === 1);
   });
 });
 

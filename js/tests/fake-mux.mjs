@@ -63,6 +63,11 @@ export function attachMux(fake, opts = {}) {
   const live = () => mux.conns.filter((c) => !c.closed && !c.socket.destroyed);
   const send = (conn, obj) => !conn.closed && conn.socket.write(wsFrame(0x1, JSON.stringify(obj)));
   const holderOf = (chan) => live().find((c) => c.subs.has(chan));
+  /** Кадр соединению, держащему канал, — как его послал бы сервер (запоздалый отказ и т. п.). */
+  mux.inject = (chan, frame) => {
+    const conn = holderOf(chan);
+    if (conn) send(conn, { ...frame, channel_id: chan });
+  };
   const standingsOf = (chan) =>
     [...(st.channels.get(chan)?.places ?? [])].map(([realm, p]) => ({
       karta_seq: Number(p.karta),
