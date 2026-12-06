@@ -45,7 +45,7 @@ export function createMarks(subOf: (channel: string) => string | null): Marks {
       const named = sub === undefined ? null : subKey(channel, sub);
       const known = !!named && marks.has(named);
       const hit = ofChannel(marks, channel, (k) => !known || k === named);
-      for (const [k] of hit) marks.delete(k);
+      for (const [k] of hit) marks.set(k, []); // the sub stays known: a repeat touches it only
       const subs = new Set(hit.map(([k]) => k));
       const went = ofChannel(seats, channel, (_, s) => [...s.subs].some((x) => subs.has(x)));
       for (const [k] of went) seats.delete(k);

@@ -51,6 +51,19 @@ test("a delayed refusal from an old sub returns only the marks sent under it", a
   assert.deepEqual(t.markRefused("c", "s2"), ["m2"]);
 });
 
+test("a repeat refusal for the same sub touches that sub only", async () => {
+  const sub = { now: "s1" };
+  const { t } = ticker(sub);
+  t.put({ channel_id: "c", standing_id: "A", usage: { tokens: 5 }, person_said_at: "m1" });
+  await tact();
+  sub.now = "s2";
+  t.put({ channel_id: "c", standing_id: "A", status: "busy", person_said_at: "m2" });
+  await tact();
+  assert.deepEqual(t.markRefused("c", "s1"), ["m1"]);
+  assert.deepEqual(t.markRefused("c", "s1"), [], "s1 is still known: nothing more");
+  assert.deepEqual(t.markRefused("c", "s2"), ["m2"], "s2's mark untouched");
+});
+
 test("no sub or an unknown one: every mark sent on the channel back to pending", async () => {
   const sub = { now: "s1" };
   const { t } = ticker(sub);
