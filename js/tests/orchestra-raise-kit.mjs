@@ -284,6 +284,24 @@ export function caseHistory(fake, invites) {
   }
 }
 
+/** A platform left as the api writes it (observed on LAB, #12607): the seat in the line key,
+ * payload {reason, by?: the account, karta?: the seat's role}; without karta and by — the old form. */
+export function leftEntry(id, seat, reason, { karta, by } = {}) {
+  return {
+    id,
+    kind: "left",
+    author_kind: "platform",
+    author_standing_id: null,
+    to_standing_id: seat,
+    line: { key: `member:${seat}` },
+    payload: {
+      reason,
+      ...(by && { by: { handle: "@acct", name: "acct", user: by } }),
+      ...(karta && { karta: { id: karta, seq: 5 } }),
+    },
+  };
+}
+
 /** The CLI as a human types it at a terminal: under a pseudo-terminal of `script`, its words
  * and its refusals on the one output. */
 export function atTerminal(dir, args) {

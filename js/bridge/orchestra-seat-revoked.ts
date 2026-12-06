@@ -11,24 +11,26 @@ export function revokedForRole(
   stopped: ReadonlySet<string> = new Set(),
 ): { revoked: boolean; unmatched: string[] } {
   const joins = new Map<string, string>();
-  for (const e of entries)
-    if (e.kind === "joined" && e.author_standing_id && e.author_karta_node_id)
-      joins.set(e.author_standing_id, e.author_karta_node_id);
+  const users = new Map<string, string>();
+  for (const e of entries) {
+    if (e.kind !== "joined" || !e.author_standing_id) continue;
+    if (e.author_karta_node_id) joins.set(e.author_standing_id, e.author_karta_node_id);
+    if (e.author_user_id) users.set(e.author_standing_id, e.author_user_id);
+  }
   const unmatched = new Set<string>();
   let revoked = false;
   for (const e of entries) {
     if (e.kind !== "left" || e.reason !== "revoked") continue;
     const seat = e.key?.startsWith("member:") ? e.key.slice(7) : e.author_standing_id;
     if (!seat) continue;
-    // Platform-authored releases do not identify their issuer; a proven own exit in the
-    // registry supplies that distinction. A foreign stop always overrides the own release.
-    if (
-      !stopped.has(seat) &&
-      (e.author_standing_id === seat || (!e.author_standing_id && own.has(seat)))
-    )
+    // The left's `by` names an account, never a seat: the seat's own release and a revoke by
+    // its account's person or stop order carry the same `by`. Only another account is proof of
+    // a foreign end; otherwise a proven own exit in the registry tells the two apart.
+    const seatUser = users.get(seat);
+    const foreign = stopped.has(seat) || (!!e.by_user && !!seatUser && e.by_user !== seatUser);
+    if (!foreign && (e.author_standing_id === seat || (!e.author_standing_id && own.has(seat))))
       continue;
-    // When the API adds the role to left itself, prefer it over this join lookup (#48).
-    const authorRole = joins.get(seat);
+    const authorRole = e.karta_id ?? joins.get(seat);
     if (!authorRole) unmatched.add(seat);
     else if (authorRole === role) revoked = true;
   }
