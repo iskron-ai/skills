@@ -3,7 +3,7 @@
 // naming the field never blocks the seat — the register goes again once without it, and that
 // mark is not sent again; the next human signal stamps a fresh one.
 import { scoped } from "../shared/scope.ts";
-import { keyOf, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
+import { type HoldRecord, keyOf, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
 import { H } from "./holdstate.ts";
 import { log } from "./streams.ts";
 
@@ -20,12 +20,29 @@ const seatKey = (p: Seat | string): string =>
     ? p
     : keyOf(String(p.realm ?? ""), String(p.karta ?? ""), String(p.name ?? ""));
 
-/** The mark the server accepted for the seat: this session's, else its hold record's (a restored seat). */
+/** The newest refused mark is the one not sent again. */
+const refuse = (mark: string | undefined): void => {
+  if (mark && (!M.refused || mark > M.refused)) M.refused = mark;
+};
+
+/**
+ * The mark the server accepted for the seat: this session's, else its hold record's (a restored
+ * seat) — the record's refused mark returns with it.
+ */
 function acceptedOf(key: string): string {
   let v = M.accepted.get(key);
-  if (v === undefined)
-    M.accepted.set(key, (v = readHoldRecord(key, true)?.person_said_accepted ?? ""));
+  if (v === undefined) {
+    const rec = readHoldRecord(key, true);
+    M.accepted.set(key, (v = rec?.person_said_accepted ?? ""));
+    refuse(rec?.person_said_refused);
+  }
   return v;
+}
+
+/** The seat's hold record keeps what the server said of its mark; no record — memory only. */
+function keep(key: string, said: Pick<HoldRecord, "person_said_accepted" | "person_said_refused">) {
+  const rec = readHoldRecord(key, true);
+  if (rec) writeHoldRecord(key, { ...rec, ...said }, false, rec.at);
 }
 
 /** The mark a register of the seat carries: newer than the accepted one and not refused; else none. */
@@ -48,8 +65,7 @@ export function noteMarkAccepted(p: Seat | string, mark: unknown): void {
   const key = seatKey(p);
   if (typeof mark !== "string" || !mark || mark <= acceptedOf(key)) return;
   M.accepted.set(key, mark);
-  const rec = readHoldRecord(key, true);
-  if (rec) writeHoldRecord(key, { ...rec, person_said_accepted: mark }, false, rec.at);
+  keep(key, { person_said_accepted: mark });
 }
 
 /**
@@ -73,11 +89,15 @@ export function noteMarkSent(mark: string): void {
   }
 }
 
-/** The server refused `mark`: it is not sent again (one journal line). */
-export function noteMarkRefused(mark: unknown, how: string): void {
+/**
+ * The server refused `mark` (one journal line): it is not sent again, nor by a successor — the
+ * seat's hold record keeps it (`key`; by default the session's main seat, the one a tact carries).
+ */
+export function noteMarkRefused(mark: unknown, how: string, key = H.currentKey): void {
   if (typeof mark !== "string" || M.refused === mark) return;
   M.refused = mark;
   log(`person_said_at ${mark} refused by the server (${how}) — it goes no more`);
+  if (key) keep(key, { person_said_refused: mark });
 }
 
 /** A refusal naming the field (api 0.218.0: 422 person_said_at_in_future). */
@@ -97,7 +117,7 @@ export function settleMark(
   if (typeof mark !== "string") return false;
   if (ok) return (noteMarkAccepted(args, mark), false);
   if (!namesMark(...said)) return false;
-  noteMarkRefused(mark, "register");
+  noteMarkRefused(mark, "register", seatKey(args));
   delete args.person_said_at;
   return true;
 }

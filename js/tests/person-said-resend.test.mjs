@@ -160,3 +160,31 @@ test("a mark still queued for the tact when the daemon stops goes once with the 
     { mode: "mux", own: false, daemonEnv: { ISKRON_PULSE_GAP_MS: "30000" } },
   );
 });
+
+test("a refused mark stays refused across a handover; a newer mark still goes", async () => {
+  await withMux(
+    async ({ fake, mux, dir, thin }) => {
+      fake.state.futureArgs.iskron_channel = ["person_said_at"];
+      const a = await thin();
+      await a.stand({ realm: "nks-dev", karta: 931, name: "mark-refused" });
+      await fake.control({ personSaidRefuse: true });
+      const mark = (await a.rpc("iskron/person_said", {})).result.person_said_at;
+      await waitFor("the refused register", () => carrying(fake, mark) === 1);
+      mux.mode = "mux";
+      await handOver(a, dir, fake, mux, "mark-refused");
+      await sleep(500);
+      assert.equal(carrying(fake, mark), 1, "no second attempt with the refused mark");
+      await fake.control({ personSaidRefuse: false });
+      await sleep(1100);
+      const newer = (await a.rpc("iskron/person_said", {})).result.person_said_at;
+      assert.ok(newer > mark, `${newer} after ${mark}`);
+      const onWire = () =>
+        carrying(fake, newer) +
+        mux.ticks.flatMap((t) => t.entries).filter((e) => e.person_said_at === newer).length;
+      await waitFor("the newer mark sent", () => onWire() > 0);
+      await sleep(700);
+      assert.equal(onWire(), 1, "the newer mark goes once");
+    },
+    { mode: "old", own: false },
+  );
+});
