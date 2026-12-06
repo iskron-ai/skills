@@ -158,4 +158,9 @@ test("tact: a graph that does not read keeps its cursor and gets no stop; the ot
   assert.match(again.out, /invite 9: no_join, stop_ordered/, again.out + again.err);
   assert.equal(stopsSent(o).length, 1);
   assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping");
+  // The quench's own order is the own release of its seat (#12607).
+  assert.deepEqual(
+    o.runs()[`${REALM}|${ROOM}|9`].own_revokes?.map((x) => x.seat),
+    ["seat-raised"],
+  );
 });

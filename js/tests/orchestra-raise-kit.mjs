@@ -286,9 +286,15 @@ export function caseHistory(fake, invites) {
 
 /** A platform left as the api writes it (observed on LAB, #12607): the seat in the line key,
  * payload {reason, by?: the account, karta?: the seat's role}; without karta and by — the old form. */
-export function leftEntry(id, seat, reason, { karta, by } = {}) {
+export function leftEntry(
+  id,
+  seat,
+  reason,
+  { karta, by, at = "2026-12-06T08:33:02.604155Z" } = {},
+) {
   return {
     id,
+    at,
     kind: "left",
     author_kind: "platform",
     author_standing_id: null,

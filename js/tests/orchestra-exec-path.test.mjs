@@ -37,6 +37,11 @@ test("one integrated API brief → exec session → durable exit → ordinary st
   assert.ok(f.orders[0].row.exec.exit);
   assert.equal(f.orders[0].payload.client_id, exitClientId(readRuns(f.auth)[f.key]));
   assert.equal(readRuns(f.auth)[f.key].state, "stopping", "exit alone is not suppression");
+  // The own release is the sent order, stamped before it went (#12607) — not the exit.
+  const [own, ...more] = readRuns(f.auth)[f.key].own_revokes ?? [];
+  assert.equal(own?.seat, "seat");
+  assert.equal(more.length, 0);
+  assert.ok(Date.parse(own.at) <= Date.now());
   f.set({ stopped: true });
   await observeExec(f.auth, f.url, "synthetic");
   assert.equal(readRuns(f.auth)[f.key].state, "ended");

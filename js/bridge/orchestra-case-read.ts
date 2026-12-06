@@ -42,6 +42,7 @@ export interface CaseEntry {
   /** The entry's number in the case — the journal's own numbering. */
   n: number;
   kind: string;
+  at: string | null;
   to_standing_id: string | null;
   to_karta_node_id: string | null;
   in_reply_to: number | null;
@@ -71,8 +72,7 @@ const record = (v: unknown): Record<string, unknown> =>
 const field = (v: unknown, k: string): string | null => text(record(v)[k]);
 
 function entryOf(v: unknown): CaseEntry {
-  if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("invalid_entry");
-  const e = v as Record<string, unknown>;
+  const e = record(v);
   const n = number(e.id);
   const kind = text(e.kind);
   if (!n || !kind) throw new Error("invalid_entry");
@@ -80,6 +80,7 @@ function entryOf(v: unknown): CaseEntry {
   return {
     n,
     kind,
+    at: text(e.at),
     to_standing_id: text(e.to_standing_id),
     to_karta_node_id: text(e.to_karta_node_id),
     in_reply_to: number(e.in_reply_to),
