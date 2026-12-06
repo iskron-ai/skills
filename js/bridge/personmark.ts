@@ -18,7 +18,7 @@ const M = scoped(() => ({
 }));
 
 type Seat = { realm?: unknown; karta?: unknown; name?: unknown };
-type Said = Pick<HoldRecord, "person_said_at" | "person_said_refused">;
+type Said = Pick<HoldRecord, "person_said_at" | "person_said_accepted" | "person_said_refused">;
 const seatKey = (p: Seat | string): string =>
   typeof p === "string"
     ? p
@@ -50,11 +50,16 @@ export function markFor(p: Seat): { person_said_at?: string } {
   return mark && mark > taken && mark > (M.handed.get(key) ?? "") ? { person_said_at: mark } : {};
 }
 
-/** A hold record's mark returns with its seat — never a refused one, never moving it backwards. */
+/**
+ * A hold record's marks return with its seat: the session's mark is the greatest of its own, the
+ * record's accepted one and the record's last one — never a refused value, never backwards; an
+ * observation not newer than it is then ignored (person-said.ts).
+ */
 export function adoptMark(rec: Said): void {
-  const mark = rec.person_said_at;
-  if (!mark || mark === rec.person_said_refused || M.refused.has(mark)) return;
-  if (!H.personSaidAt || mark > H.personSaidAt) H.personSaidAt = mark;
+  for (const mark of [rec.person_said_accepted, rec.person_said_at]) {
+    if (!mark || mark === rec.person_said_refused || M.refused.has(mark)) continue;
+    if (!H.personSaidAt || mark > H.personSaidAt) H.personSaidAt = mark;
+  }
 }
 
 /** The server took `mark` for the seat (a register answered, a tick sent); the hold record keeps it. */

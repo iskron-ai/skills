@@ -284,3 +284,34 @@ test("a refused mark stays refused across a handover; a newer mark still goes", 
     { mode: "old", own: false },
   );
 });
+
+test("after a refusal and a handover the mark is the last accepted one, never older", async () => {
+  await withMux(
+    async ({ fake, mux, dir, thin }) => {
+      fake.state.futureArgs.iskron_channel = ["person_said_at"];
+      const a = await thin();
+      await a.stand({ realm: "nks-dev", karta: 931, name: "mark-restored" });
+      const m1 = ago(new Date().toISOString(), 2 * HOUR);
+      await a.rpc("iskron/person_said", { observed_at: m1 });
+      await waitFor("m1 taken", () => carrying(fake, m1) === 1);
+      await fake.control({ personSaidRefuse: true });
+      await sleep(1100);
+      const m2 = (await a.rpc("iskron/person_said", {})).result.person_said_at;
+      await waitFor("m2 refused", () => carrying(fake, m2) === 1);
+      await fake.control({ personSaidRefuse: false });
+      mux.mode = "mux";
+      await handOver(a, dir, fake, mux, "mark-restored");
+      const older = ago(m1, 60_000);
+      const r = await a.rpc("iskron/person_said", { observed_at: older });
+      assert.equal(r.result.person_said_at, m1, "an observation older than m1 is ignored");
+      await sleep(1100);
+      const fresh = (await a.rpc("iskron/person_said", {})).result.person_said_at;
+      assert.ok(fresh > m1, `${fresh} after ${m1}`);
+      const sent = () =>
+        carrying(fake, fresh) +
+        mux.ticks.flatMap((t) => t.entries).filter((e) => e.person_said_at === fresh).length;
+      await waitFor("the fresh mark goes", () => sent() > 0);
+    },
+    { mode: "old", own: false, daemonEnv: { ISKRON_USAGE_GAP_MS: "1" } },
+  );
+});
