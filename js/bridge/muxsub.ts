@@ -6,7 +6,7 @@ import { type Frame, type Holder, type HoldOptions } from "../shared/channel.ts"
 import { bindScope, currentScope } from "../shared/scope.ts";
 import { sessionOfBridge } from "./holdrecord.ts";
 import { type Lost, type TickEntry } from "./muxtick.ts";
-import { noteMarkRefused } from "./personmark.ts";
+import { noteMarkRefused, noteMarkSent } from "./personmark.ts";
 import { heardStatus } from "./statusheard.ts";
 
 const SEEN_MAX = 1000;
@@ -19,6 +19,8 @@ export interface Sub {
   heard: (f: Frame) => void;
   /** The server refused a human mark this session's line carried (personmark.ts). */
   markRefused: (mark: string, how: string) => void;
+  /** A tact frame carrying this session's human mark went on the wire (personmark.ts). */
+  markSent: (mark: string) => void;
   sessionId: () => string | null;
   o: HoldOptions;
   /** The ref of the subscribe in flight on the current connection. */
@@ -100,6 +102,7 @@ export function newSub(secret: string, o: HoldOptions): Sub {
     scope: currentScope().id,
     heard: bindScope(heardStatus),
     markRefused: bindScope(noteMarkRefused),
+    markSent: bindScope(noteMarkSent),
     sessionId: bindScope(sessionOfBridge),
     o,
     ref: null,

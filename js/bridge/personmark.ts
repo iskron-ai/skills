@@ -7,7 +7,12 @@ import { keyOf, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
 import { H } from "./holdstate.ts";
 import { log } from "./streams.ts";
 
-const M = scoped(() => ({ accepted: new Map<string, string>(), refused: null as string | null }));
+const M = scoped(() => ({
+  accepted: new Map<string, string>(),
+  /** Marks queued for the tact, not on the wire yet: memory only, never written as accepted. */
+  handed: new Map<string, string>(),
+  refused: null as string | null,
+}));
 
 type Seat = { realm?: unknown; karta?: unknown; name?: unknown };
 const seatKey = (p: Seat | string): string =>
@@ -25,8 +30,10 @@ function acceptedOf(key: string): string {
 
 /** The mark a register of the seat carries: newer than the accepted one and not refused; else none. */
 export function markFor(p: Seat): { person_said_at?: string } {
+  const key = seatKey(p);
+  const taken = acceptedOf(key);
   const mark = H.personSaidAt;
-  return mark && mark !== M.refused && mark > acceptedOf(seatKey(p))
+  return mark && mark !== M.refused && mark > taken && mark > (M.handed.get(key) ?? "")
     ? { person_said_at: mark }
     : {};
 }
@@ -46,15 +53,24 @@ export function noteMarkAccepted(p: Seat | string, mark: unknown): void {
 }
 
 /**
- * A mark handed to the tact counts as taken; `undo` — it never left (no dispatcher after all):
- * the seat's accepted mark is what it was before.
+ * A mark queued for the tact: a register meanwhile does not carry it again, but it is not taken
+ * until its frame is on the wire (noteMarkSent) — a daemon stopping first leaves the record as it
+ * was, and the successor sends the mark. `undo` — it never left (no dispatcher after all).
  */
 export function noteMarkHanded(key: string, mark: string): () => void {
-  const before = acceptedOf(key);
-  noteMarkAccepted(key, mark);
+  M.handed.set(key, mark);
   return () => {
-    if (M.accepted.get(key) === mark) M.accepted.set(key, before);
+    if (M.handed.get(key) === mark) M.handed.delete(key);
   };
+}
+
+/** The tact frame carrying `mark` went on the wire: taken by the seats it was queued for. */
+export function noteMarkSent(mark: string): void {
+  for (const [key, m] of [...M.handed]) {
+    if (m !== mark) continue;
+    M.handed.delete(key);
+    noteMarkAccepted(key, mark);
+  }
 }
 
 /** The server refused `mark`: it is not sent again (one journal line). */

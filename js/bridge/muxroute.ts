@@ -39,7 +39,13 @@ export function createMux(url: string, onSocket?: (s: Sub) => void): Mux {
     onHung: (text) => active().forEach((s) => (s.o.onHung ?? s.o.onNote)?.(text)),
     onFallback: () => [...subs].forEach(toSocket),
   });
-  const ticker = createTicker((tick) => link.send(tick));
+  // A human mark is taken only once its frame is on the wire, never on queuing (personmark.ts).
+  const ticker = createTicker((tick) => {
+    if (!link.send(tick)) return false;
+    for (const e of tick.entries)
+      if (e.person_said_at) byChannel.get(e.channel_id)?.markSent(e.person_said_at);
+    return true;
+  });
 
   function subscribe(s: Sub): void {
     if (s.retry) clearTimeout(s.retry);

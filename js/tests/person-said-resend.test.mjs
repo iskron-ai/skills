@@ -3,7 +3,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { channelOf, muxCarrying, seatIdOf, sleep, textOf, waitFor, withMux } from "./mux-kit.mjs";
+import {
+  alive,
+  channelOf,
+  daemonPids,
+  muxCarrying,
+  seatIdOf,
+  sleep,
+  textOf,
+  waitFor,
+  withMux,
+} from "./mux-kit.mjs";
 import { rpc } from "./status-kit.mjs";
 import { skillsDaemon, wait } from "./status-skills-kit.mjs";
 
@@ -110,5 +120,43 @@ test("a tick line refused for its mark: the usage it carried still goes, the mar
       assert.equal(regs.length, 0, "nor in a register");
     },
     { daemonEnv: { ISKRON_USAGE_GAP_MS: "1" } },
+  );
+});
+
+/** The daemon of the thin bridges goes down for a successor; the seat comes back on the dispatcher. */
+async function handOver(a, dir, fake, mux, name) {
+  const [first] = await waitFor("daemon", () => daemonPids(dir)[0] && daemonPids(dir));
+  const before = registersOf(fake).length;
+  process.kill(first, "SIGTERM");
+  await waitFor("old daemon exit", () => !alive(first), 30_000);
+  await a.rpc("tools/call", {
+    name: "iskron_add_phenomenon",
+    arguments: { realm: "nks-dev", name: "after handover" },
+  });
+  await muxCarrying(fake, mux, [channelOf(fake, name)], 10_000);
+  await waitFor("the seat registered again", () => registersOf(fake).length > before, 10_000);
+  return before;
+}
+
+test("a mark still queued for the tact when the daemon stops goes once with the successor", async () => {
+  await withMux(
+    async ({ fake, mux, dir, thin }) => {
+      const a = await thin();
+      await a.stand({ realm: "nks-dev", karta: 931, name: "mark-queued" });
+      await muxCarrying(fake, mux, [channelOf(fake, "mark-queued")], 10_000);
+      await waitFor("the first tact", () => mux.ticks.length > 0, 10_000);
+      const mark = (await a.rpc("iskron/person_said", {})).result.person_said_at;
+      assert.ok(mark);
+      await sleep(200);
+      const onWire = () => mux.ticks.some((t) => t.entries.some((e) => e.person_said_at === mark));
+      assert.ok(!onWire(), "the mark waits for the next tact");
+      const before = await handOver(a, dir, fake, mux, "mark-queued");
+      await sleep(500);
+      const after = registersOf(fake).slice(before);
+      assert.ok(!onWire(), "the old daemon never sent it");
+      const carried = after.filter((c) => c.arguments.person_said_at === mark).length;
+      assert.equal(carried, 1, "one register after the handover carries the mark");
+    },
+    { mode: "mux", own: false, daemonEnv: { ISKRON_PULSE_GAP_MS: "30000" } },
   );
 });
