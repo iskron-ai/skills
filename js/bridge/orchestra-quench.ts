@@ -14,7 +14,6 @@ import { words } from "../shared/lang.ts";
 import { signalRun } from "./orchestra-dsh-reinvite.ts";
 import type { Run } from "./orchestra-runs.ts";
 import { markEndedSeats } from "./orchestra-seat-end.ts";
-import { noteOwnRevoke } from "./orchestra-seat-revoked.ts";
 import { RAISE_WINDOW_MS } from "./orchestra-window.ts";
 export { closeEnded, expireLaunches, settleStops } from "./orchestra-run-ends.ts";
 export { stopLapsed } from "./orchestra-window.ts";
@@ -126,7 +125,6 @@ export async function quench(
       if (got.status >= 200 && got.status < 300) {
         r.state = "stopping";
         r.stopping_at = new Date(now).toISOString();
-        noteOwnRevoke(r, r.standing_id ?? "", r.stopping_at);
         if (got.id) {
           r.order_id = got.id;
           r.orders = [...(r.orders ?? []), got.id];

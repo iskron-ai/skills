@@ -7,8 +7,7 @@
 // refused 422 spawned_for_unknown. Another live seat on the ownerless invite — 409
 // spawned_for_claimed: the call ends instead of sleeping again.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
 import { test } from "node:test";
 
 import { invite, leadingDsh, ROOM } from "./dsh-kit.mjs";
@@ -36,10 +35,9 @@ const share = (n) => ({
   line: { key: "probe-share", verdict: "partial" },
   payload: { verdict: "partial" },
 });
-/** Our exit stop's trace: the seat revoked by the platform, after the stop went. */
-const revoked = (n, at = new Date().toISOString()) => ({
+/** Our exit stop's trace: the seat revoked by the platform. */
+const revoked = (n) => ({
   id: n,
-  at,
   kind: "left",
   author_standing_id: SEAT,
   author: null,
@@ -83,14 +81,6 @@ const joined = (n, seat, via) => ({
   in_reply_to: via,
 });
 const pairOf = (call) => JSON.parse(call.spawned_for);
-/** The fake has no seat to accept our exit stop (it answers 410): seed the own release the
- * accepted stop records, stamped before the left (#12607). */
-function ownRelease(o, at = new Date(Date.now() - 1000).toISOString()) {
-  const registry = join(o.dir, "run", "orchestra-runs.json");
-  const data = JSON.parse(readFileSync(registry, "utf8"));
-  for (const r of Object.values(data.runs)) r.own_revokes = [{ seat: SEAT, at }];
-  writeFileSync(registry, JSON.stringify(data));
-}
 
 async function asleep(t, n, env = {}) {
   const o = await leadingDsh(t, {
@@ -123,7 +113,6 @@ test("dsh: a revoked joined role is not continued on its ownerless invite", asyn
 
 test("dsh: platform-authored own exit revoke uses the registry and continues", async (t) => {
   const o = await asleep(t, 301);
-  ownRelease(o);
   await o.room("open", [
     share(301),
     inviteEntry(301),
@@ -138,29 +127,8 @@ test("dsh: platform-authored own exit revoke uses the registry and continues", a
   assert.equal(o.dshCalls().length, 2);
 });
 
-test("dsh: a person's revoke before our exit stop is foreign though the client exited", async (t) => {
-  const o = await asleep(t, 401);
-  await o.room("open", [
-    share(401),
-    inviteEntry(401),
-    { ...joined(402, SEAT, 401), author_karta_node_id: KARTA },
-    {
-      ...revoked(403, "2026-11-09T10:00:00Z"),
-      author_standing_id: null,
-      line: { key: `member:${SEAT}` },
-    },
-    ownerless(404),
-    askRole(405),
-  ]);
-  await o.queue([ownerlessRow(404)]);
-  const out = (await o.step()).out;
-  assert.match(out, /invite 401: seat_revoked/, out);
-  assert.equal(o.dshCalls().length, 1);
-});
-
 test("dsh: the continuation registers on the ownerless invite its seat left, not the revoked pair", async (t) => {
   const o = await asleep(t, 201);
-  ownRelease(o);
   await o.room("open", [
     share(201),
     inviteEntry(201),

@@ -9,7 +9,6 @@ import { goDormant } from "./orchestra-dsh-dormant.ts";
 import { endDshUnseated, observeDsh } from "./orchestra-dsh-proc.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
 import { LIVE, readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
-import { noteOwnRevoke } from "./orchestra-seat-revoked.ts";
 import { cleanupEndedTrees } from "./orchestra-tree-clean.ts";
 
 export const exitClientId = (r: Run): string =>
@@ -133,7 +132,6 @@ async function finishExits(
       const latest = readRuns(authDir)[key];
       if (!latest || runIdentity(latest) !== before) continue;
       const seat = r.standing_id;
-      const at = new Date().toISOString();
       const stop = (reason_code: string) =>
         namedFetch(`${base}/standings/${encodeURIComponent(seat)}/stop`, {
           method: "POST",
@@ -158,7 +156,6 @@ async function finishExits(
         // Every own stop order's id is kept: the call's exit stop and each continuation's
         // (#10995 review 4) — a re-read of one's own order is never a foreign stop.
         r.orders = [...(r.orders ?? []), body.id];
-        noteOwnRevoke(r, seat, at);
         r.state = "stopping";
         r.stopping_at = new Date().toISOString();
       } else if (res.status === 410 && ownProcess(r)) {
