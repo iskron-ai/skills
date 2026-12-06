@@ -241,7 +241,7 @@ var spawnedForSchema = (description) => ({
 });
 
 // js/delivery/version.ts
-var VERSION = "8.21.0";
+var VERSION = "8.22.0";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -2112,7 +2112,7 @@ var STAND_MOVES = {
     priorReleased: (prior) => `прежнее место этой сессии ${prior} снято: take переносит сессию на взятое место, а не прибавляет второе`,
     provisionalReplaced: (prior) => `место автопосадки ${prior} заменено: оно было предварительным — явный вызов встал на названное и снял его`,
     priorKept: (prior, text11, revoke) => `прежнее место этой сессии ${prior} не снято (${text11}) — пока оно живо, дела будут просить from_standing; сними его: ${revoke}`,
-    besideHoldsMain: (prior, asked3, beside, revokes, keep4) => `Отказано: на основном месте этой сессии ${prior} стоят места рядом в других графах — ${beside}. Переход на ${asked3} открыл бы новый канал: места рядом потеряли бы слух, а ${prior} не снялось бы, пока они стоят. Ничего не тронуто. Ход: сначала сними места рядом — ${revokes}, затем повтори вызов; или держи прежнее имя: ${keep4}.`,
+    besideHoldsMain: (prior, asked3, beside, revokes, keep5) => `Отказано: на основном месте этой сессии ${prior} стоят места рядом в других графах — ${beside}. Переход на ${asked3} открыл бы новый канал: места рядом потеряли бы слух, а ${prior} не снялось бы, пока они стоят. Ничего не тронуто. Ход: сначала сними места рядом — ${revokes}, затем повтори вызов; или держи прежнее имя: ${keep5}.`,
     reissueWaited: (seconds2, own) => own ? `твоё — возвращено: сокет этого места в тот же миг переоткрывал сам мост, вызов дождался его исхода (${seconds2} с)` : `сокет этого места только что переоткрывался — вызов переждал порог платформы (${seconds2} с) и занял место`,
     moveUndone: (asked3, prior) => `Переход не состоялся: только что занятое место ${asked3} снято, сессия осталась на прежнем месте ${prior} — оно у неё единственное.`,
     moveNotUndone: (asked3, text11, revoke) => `Только что занятое место ${asked3} снять не удалось (${text11}) — сними его: ${revoke}`
@@ -2123,7 +2123,7 @@ var STAND_MOVES = {
     priorReleased: (prior) => `this session's former seat ${prior} is revoked: take moves the session to the taken seat, it does not add a second one`,
     provisionalReplaced: (prior) => `the auto-seating's seat ${prior} is replaced: it was provisional — the explicit call stood on the named one and revoked it`,
     priorKept: (prior, text11, revoke) => `this session's former seat ${prior} is not revoked (${text11}) — while it lives, cases will ask for from_standing; revoke it: ${revoke}`,
-    besideHoldsMain: (prior, asked3, beside, revokes, keep4) => `Refused: seats beside in other graphs stand on this session's main seat ${prior} — ${beside}. Moving to ${asked3} would open a new channel: the seats beside would lose hearing, and ${prior} would not be revoked while they stand. Nothing was touched. Move: revoke the seats beside first — ${revokes}, then repeat the call; or keep the former name: ${keep4}.`,
+    besideHoldsMain: (prior, asked3, beside, revokes, keep5) => `Refused: seats beside in other graphs stand on this session's main seat ${prior} — ${beside}. Moving to ${asked3} would open a new channel: the seats beside would lose hearing, and ${prior} would not be revoked while they stand. Nothing was touched. Move: revoke the seats beside first — ${revokes}, then repeat the call; or keep the former name: ${keep5}.`,
     reissueWaited: (seconds2, own) => own ? `yours — returned: the bridge itself was reopening this seat's socket at that moment, the call waited for its outcome (${seconds2} s)` : `this seat's socket was just reopened — the call waited out the platform's threshold (${seconds2} s) and took the seat`,
     moveUndone: (asked3, prior) => `The move did not happen: the seat ${asked3} just taken is revoked, the session stays on its former seat ${prior} — its only one.`,
     moveNotUndone: (asked3, text11, revoke) => `The seat ${asked3} just taken could not be revoked (${text11}) — revoke it: ${revoke}`
@@ -5157,7 +5157,7 @@ function foldedTacts(all2) {
 }
 var tactAt = (frames) => (frames ?? []).filter(isTact).map((f) => typeof f.received_at === "string" ? f.received_at : "").reduce((a, b) => b > a ? b : a, "");
 var sameCopy = (a, b) => !!a && eventKeyOf(a) === eventKeyOf(b) && asText(a) === asText(b);
-function splitBatch(all2, keep4, has) {
+function splitBatch(all2, keep5, has) {
   const folded = foldedTacts(all2);
   for (const { latest, superseded: superseded2 } of graphFolds(all2)) {
     for (const frame2 of superseded2) {
@@ -5167,7 +5167,7 @@ function splitBatch(all2, keep4, has) {
   }
   let kept5 = all2.filter((f) => !folded.has(f) && !eventIn(f, has));
   for (; ; ) {
-    const shown2 = new Set(kept5.slice(0, keep4));
+    const shown2 = new Set(kept5.slice(0, keep5));
     const marks = /* @__PURE__ */ new Set();
     const local = (k) => marks.has(k) || has(k);
     for (const f of kept5) if (asText(f) && recordKeyOf(f)) marks.add(recordKeyOf(f));
@@ -5188,9 +5188,9 @@ function splitBatch(all2, keep4, has) {
       kept5 = next;
       continue;
     }
-    const on = new Set(next.slice(0, keep4));
+    const on = new Set(next.slice(0, keep5));
     return {
-      shown: next.slice(0, keep4),
+      shown: next.slice(0, keep5),
       kept: next,
       keys: all2.flatMap((f) => deliveryKeys(f, !on.has(f)))
     };
@@ -6254,6 +6254,8 @@ function writeHoldRecord(key3, rec7, paused = false, at3 = Date.now()) {
         stoodAt: S3.get(key3) ?? rec7.stoodAt ?? was?.stoodAt,
         formerKey: rec7.formerKey ?? was?.formerKey,
         person_said_at: rec7.person_said_at ?? (was?.url === rec7.url ? was.person_said_at : void 0),
+        person_said_accepted: rec7.person_said_accepted ?? (was?.url === rec7.url ? was.person_said_accepted : void 0),
+        person_said_refused: rec7.person_said_refused ?? (was?.url === rec7.url ? was.person_said_refused : void 0),
         server: CFG.serverUrl,
         at: at3
       }) + "\n"
@@ -6292,7 +6294,7 @@ function formerKeysOf(key3) {
   return formerKeysIn(readHoldRecord(key3, true), key3);
 }
 var holdRecordsNamed = (name2) => holdRecordsWhere((r) => r.name === name2);
-function holdRecordsWhere(keep4) {
+function holdRecordsWhere(keep5) {
   const dir2 = dirname2(holdFilePathFor("_"));
   try {
     return readdirSync(dir2).filter((f) => f.endsWith(".hold")).map((f) => {
@@ -6301,7 +6303,7 @@ function holdRecordsWhere(keep4) {
       } catch {
         return null;
       }
-    }).filter((r) => !!r && r.karta != null && keep4(r));
+    }).filter((r) => !!r && r.karta != null && keep5(r));
   } catch {
     return [];
   }
@@ -8306,8 +8308,8 @@ function runFlow(meta, cb, login, openTab, renew = true) {
         return;
       }
       device.stop();
-      const record2 = readAuthLock();
-      const clientId = (record2?.state === login.state ? record2.client_id : void 0) || CFG.staticClientId || loadStore().client?.client_id || "";
+      const record3 = readAuthLock();
+      const clientId = (record3?.state === login.state ? record3.client_id : void 0) || CFG.staticClientId || loadStore().client?.client_id || "";
       log("authorization code received — exchanging for tokens");
       await tokenRequest(meta, {
         grant_type: "authorization_code",
@@ -8904,9 +8906,9 @@ function fitName(parts) {
   for (const k of CUT_ORDER) {
     const over2 = join65().length - NAME_MAX;
     if (over2 <= 0) break;
-    const keep4 = Math.max(k === "model" ? 1 : PART_MIN, p[k].length - over2);
-    if (keep4 >= p[k].length) continue;
-    p[k] = p[k].slice(0, keep4).replace(/[-.]+$/, "");
+    const keep5 = Math.max(k === "model" ? 1 : PART_MIN, p[k].length - over2);
+    if (keep5 >= p[k].length) continue;
+    p[k] = p[k].slice(0, keep5).replace(/[-.]+$/, "");
     cut.push(k);
   }
   return {
@@ -10192,19 +10194,60 @@ function pauseOf(n) {
   return Math.round(step * (0.8 + 0.2 * Math.random()));
 }
 
+// js/bridge/muxmarks.ts
+var MARKS_MAX = 64;
+function createMarks(subOf) {
+  const marks = /* @__PURE__ */ new Map();
+  const seats2 = /* @__PURE__ */ new Map();
+  const subKey = (channel2, sub) => `${channel2}
+${sub ?? ""}`;
+  const ofChannel = (m, channel2, has) => [...m].filter(([k, v]) => k.startsWith(`${channel2}
+`) && has(k, v));
+  return {
+    sent(e, key3) {
+      const { pulse: _p, person_said_at: mark2, ...row } = e;
+      const was = seats2.get(key3);
+      if (!mark2) {
+        if (was && typeof e.status === "string") delete was.row.status;
+        if (was && e.usage) delete was.row.usage;
+        return;
+      }
+      const sub = subKey(e.channel_id, subOf(e.channel_id));
+      const list3 = [...marks.get(sub) ?? [], mark2].slice(-MARKS_MAX);
+      marks.set(sub, list3);
+      seats2.set(key3, { row: { ...was?.row, ...row }, subs: /* @__PURE__ */ new Set([...was?.subs ?? [], sub]) });
+    },
+    refused(channel2, sub) {
+      const named2 = sub === void 0 ? null : subKey(channel2, sub);
+      const known2 = !!named2 && marks.has(named2);
+      const hit = ofChannel(marks, channel2, (k) => !known2 || k === named2);
+      for (const [k] of hit) marks.set(k, []);
+      const subs = new Set(hit.map(([k]) => k));
+      const went = ofChannel(seats2, channel2, (_, s2) => [...s2.subs].some((x) => subs.has(x)));
+      for (const [k] of went) seats2.delete(k);
+      return { marks: hit.flatMap(([, m]) => m), rows: went.map(([k, s2]) => [k, s2.row]) };
+    },
+    drop(channel2) {
+      for (const [k] of ofChannel(marks, channel2, () => true)) marks.delete(k);
+      for (const [k] of ofChannel(seats2, channel2, () => true)) seats2.delete(k);
+    }
+  };
+}
+
 // js/bridge/muxtick.ts
 var GAP_MS = Number(process.env[envName("PULSE_GAP_MS")]) || 3e4;
-function createTicker(send3) {
+function createTicker(send3, subOf = () => null) {
   const waiting2 = /* @__PURE__ */ new Map();
   const losts = /* @__PURE__ */ new Map();
   const receipts = /* @__PURE__ */ new Map();
+  const marked2 = createMarks(subOf);
   let lastAt2 = 0;
   let timer = null;
   const keyOf5 = (e) => `${e.channel_id}
 ${e.standing_id ?? ""}`;
   function schedule2() {
     if (timer || !waiting2.size) return;
-    timer = setTimeout(tact, Math.max(0, lastAt2 + GAP_MS - Date.now()));
+    timer = setTimeout(tact, Math.min(GAP_MS, Math.max(0, lastAt2 + GAP_MS - Date.now())));
     timer.unref?.();
   }
   function tact() {
@@ -10219,6 +10262,7 @@ ${e.standing_id ?? ""}`;
   const forget2 = (k) => void (waiting2.delete(k), losts.delete(k), receipts.delete(k));
   function confirm(entries2) {
     const at3 = Date.now();
+    for (const e of entries2) marked2.sent(e, keyOf5(e));
     for (const e of entries2) {
       const k = keyOf5(e);
       const receipt = receipts.get(k);
@@ -10251,9 +10295,114 @@ ${e.standing_id ?? ""}`;
       const entries2 = mine.map(([, e]) => e);
       if (send3({ type: "tick", entries: entries2 })) confirm(entries2);
     },
-    drop: (channel2) => void take3(channel2),
-    take: take3
+    drop(channel2) {
+      take3(channel2);
+      marked2.drop(channel2);
+    },
+    take: take3,
+    markRefused(channel2, sub) {
+      const { marks, rows } = marked2.refused(channel2, sub);
+      for (const [key3, row] of rows)
+        if (typeof row.status === "string" || row.usage)
+          waiting2.set(key3, { ...row, ...waiting2.get(key3) });
+      schedule2();
+      return marks;
+    }
   };
+}
+
+// js/bridge/personmark.ts
+var M = scoped(() => ({
+  /** Marks the server took per seat, newest last (a refusal arriving later withdraws one). */
+  accepted: /* @__PURE__ */ new Map(),
+  /** Marks queued for the tact, not on the wire yet: memory only, never written as accepted. */
+  handed: /* @__PURE__ */ new Map(),
+  refused: /* @__PURE__ */ new Set()
+}));
+var seatKey = (p) => typeof p === "string" ? p : keyOf(String(p.realm ?? ""), String(p.karta ?? ""), String(p.name ?? ""));
+function takenOf(key3) {
+  let v = M.accepted.get(key3);
+  if (!v) {
+    const rec7 = readHoldRecord(key3, true);
+    M.accepted.set(key3, v = rec7?.person_said_accepted ? [rec7.person_said_accepted] : []);
+    if (rec7?.person_said_refused) M.refused.add(rec7.person_said_refused);
+  }
+  return v;
+}
+var acceptedOf = (key3) => takenOf(key3).at(-1) ?? "";
+function keep3(key3, said2) {
+  const rec7 = readHoldRecord(key3, true);
+  if (rec7) writeHoldRecord(key3, { ...rec7, ...said2 }, false, rec7.at);
+}
+var barOf = (key3) => {
+  const taken2 = acceptedOf(key3);
+  return taken2 > (/* @__PURE__ */ new Date()).toISOString() ? "" : taken2;
+};
+function markFor(p) {
+  const key3 = seatKey(p);
+  const taken2 = barOf(key3);
+  const mark2 = H2.personSaidAt;
+  return mark2 && mark2 > taken2 && mark2 > (M.handed.get(key3) ?? "") ? { person_said_at: mark2 } : {};
+}
+function adoptMark(rec7) {
+  for (const mark2 of [rec7.person_said_accepted, rec7.person_said_at]) {
+    if (!mark2 || mark2 === rec7.person_said_refused || M.refused.has(mark2)) continue;
+    if (!H2.personSaidAt || mark2 > H2.personSaidAt) H2.personSaidAt = mark2;
+  }
+}
+function noteMarkAccepted(p, mark2) {
+  const key3 = seatKey(p);
+  if (typeof mark2 !== "string" || !mark2 || mark2 <= barOf(key3)) return;
+  const taken2 = takenOf(key3);
+  taken2.push(mark2);
+  if (taken2.length > 8) taken2.shift();
+  keep3(key3, { person_said_accepted: mark2 });
+}
+function noteMarkHanded(key3, mark2) {
+  M.handed.set(key3, mark2);
+  return () => {
+    if (M.handed.get(key3) === mark2) M.handed.delete(key3);
+  };
+}
+function noteMarkSent(mark2) {
+  for (const [key3, m] of [...M.handed]) {
+    if (m !== mark2) continue;
+    M.handed.delete(key3);
+    noteMarkAccepted(key3, mark2);
+  }
+}
+function withdraw(key3, mark2) {
+  for (const [k, m] of [...M.handed]) if (m === mark2) M.handed.delete(k);
+  const taken2 = takenOf(key3);
+  const at3 = taken2.indexOf(mark2);
+  if (at3 >= 0) taken2.splice(at3, 1);
+  return acceptedOf(key3);
+}
+function noteMarkRefused(mark2, key3) {
+  const accepted = withdraw(key3, mark2);
+  if (H2.personSaidAt === mark2) H2.personSaidAt = accepted || null;
+  if (!M.refused.has(mark2))
+    log(`person_said_at ${mark2} refused by the server (register) — it goes no more by itself`);
+  M.refused.add(mark2);
+  keep3(key3, { person_said_accepted: accepted, person_said_refused: mark2 });
+}
+function noteMarksPending(marks, why, key3 = H2.currentKey) {
+  if (!key3 || !marks.length) return;
+  let accepted = acceptedOf(key3);
+  for (const mark2 of marks) accepted = withdraw(key3, mark2);
+  keep3(key3, { person_said_accepted: accepted });
+  log(`person_said_at: a tick line refused (${why}) — ${marks.length} mark(s) pending again`);
+}
+var namesMark = (...said2) => said2.some((x) => typeof x === "string" && x.includes("person_said_at"));
+var notStored = (...said2) => said2.some((x) => typeof x === "string" && x.includes("not_stored"));
+function settleMark(args, ok, ...said2) {
+  const mark2 = args.person_said_at;
+  if (typeof mark2 !== "string") return false;
+  if (ok) return noteMarkAccepted(args, mark2), false;
+  if (!namesMark(...said2)) return false;
+  noteMarkRefused(mark2, seatKey(args));
+  delete args.person_said_at;
+  return true;
 }
 
 // js/bridge/muxsub.ts
@@ -10280,6 +10429,8 @@ function newSub(secret, o) {
     secret,
     scope: currentScope().id,
     heard: bindScope(heardStatus),
+    markSent: bindScope(noteMarkSent),
+    markPending: bindScope((marks, why) => noteMarksPending(marks, why)),
     sessionId: bindScope(sessionOfBridge),
     o,
     ref: null,
@@ -10381,7 +10532,10 @@ function routeFrame2(raw, r) {
   }
   const channel2 = typeof f.channel_id === "string" ? f.channel_id : "";
   if (!channel2) return log(`dispatcher: a ${String(f.type)} frame without a channel — dropped`);
-  if (f.type === "error") return log(`dispatcher: ${channel2} refused a frame: ${String(f.code)}`);
+  if (f.type === "error") {
+    log(`dispatcher: ${channel2} refused a frame: ${String(f.code)}`);
+    return r.rowRefused(channel2, f);
+  }
   const s2 = r.byChannel.get(channel2);
   if (f.type === "status_trimmed" || f.type === "status_rejected") {
     log(`dispatcher: ${channel2} ${f.type}: ${String(f.code ?? f.reason ?? "")}`);
@@ -10639,7 +10793,15 @@ function createMux(url, onSocket) {
     onHung: (text11) => active().forEach((s2) => (s2.o.onHung ?? s2.o.onNote)?.(text11)),
     onFallback: () => [...subs].forEach(toSocket)
   });
-  const ticker = createTicker((tick) => link.send(tick));
+  const ticker = createTicker(
+    (tick) => {
+      if (!link.send(tick)) return false;
+      for (const e of tick.entries)
+        if (e.person_said_at) byChannel.get(e.channel_id)?.markSent(e.person_said_at);
+      return true;
+    },
+    (channel2) => byChannel.get(channel2)?.sub ?? null
+  );
   function subscribe4(s2) {
     if (s2.retry) clearTimeout(s2.retry);
     s2.retry = null;
@@ -10724,7 +10886,13 @@ function createMux(url, onSocket) {
   const refused2 = (s2, code2) => refusedBy(ends, s2, code2);
   const closed = (s2, code2, why) => closedBy(ends, s2, code2, why);
   const life = (channel2, f) => lifeOfLetGo(link, channel2, f);
-  const routes = { byRef, byChannel, hello, refused: refused2, closed, frame: frame2, life };
+  function rowRefused(channel2, f) {
+    if (!notStored(f.code, f.reason) && !namesMark(f.code, f.reason, f.message)) return;
+    const sub = typeof f.sub === "string" ? f.sub : void 0;
+    const marks = ticker.markRefused(channel2, sub);
+    byChannel.get(channel2)?.markPending(marks, String(f.code ?? ""));
+  }
+  const routes = { byRef, byChannel, hello, refused: refused2, closed, frame: frame2, life, rowRefused };
   function refuseTwice(s2, held2) {
     const sid = held2.sessionId();
     const text11 = words(CHANNEL).twice(sid ? `${held2.scope} (${sid})` : held2.scope);
@@ -11134,7 +11302,8 @@ function placeFields(place = {}, freshSkills = false, move2 = "register") {
   const { model, usage: usage2, satelliteOf, satelliteOfId } = P;
   const locale = SERVER_LOCALE[lang()];
   return {
-    ...move2 === "register" && H2.personSaidAt ? { person_said_at: H2.personSaidAt } : {},
+    // The human mark only while the server has not taken it for this seat (personmark.ts).
+    ...move2 === "register" ? markFor(place) : {},
     ...model ? { model } : {},
     // Seat language (#6080): asked only where the layer names a locale; otherwise the server default decides.
     ...locale ? { locale } : {},
@@ -11158,8 +11327,8 @@ function noteLocaleEcho(args, text11, structured) {
   const asked3 = args.locale;
   if (typeof asked3 !== "string" || P.localeWarned) return;
   const action = String(args.action);
-  const field = PLACE_ACTIONS.has(action) ? seatField(structured, action)?.locale : void 0;
-  const echo = (field ?? /\blocale\b["']?\s*[:=]\s*["']?([a-z]{2})\b/i.exec(text11)?.[1])?.toLowerCase();
+  const field2 = PLACE_ACTIONS.has(action) ? seatField(structured, action)?.locale : void 0;
+  const echo = (field2 ?? /\blocale\b["']?\s*[:=]\s*["']?([a-z]{2})\b/i.exec(text11)?.[1])?.toLowerCase();
   if (!echo || echo === asked3) return;
   P.localeWarned = true;
   log(`locale: asked ${asked3}, the server answered ${echo} — its prose stays in ${echo}`);
@@ -11217,7 +11386,7 @@ var noteChannelAddress = (url) => {
 };
 var keptFile = () => join17(CFG.authDir, "api-base.json");
 var kept4 = scoped(() => ({ api: null }));
-function keep3(api) {
+function keep4(api) {
   if (kept4.api === api) return api;
   kept4.api = api;
   try {
@@ -11302,7 +11471,7 @@ async function apiRealmList() {
       whys.push(items2);
       continue;
     }
-    keep3(base);
+    keep4(base);
     const index = realmIndexOf(items2);
     const lines = [];
     for (const [short2, canon2] of index.byShort) {
@@ -13647,6 +13816,7 @@ function refuseUnbound(msg) {
 
 // js/bridge/registergate.ts
 var MAIN_SEAT = Object.freeze({ id: null, main: true });
+var markRefused = /* @__PURE__ */ new WeakSet();
 var gateShut = (move2, seat2) => move2.stopped() ?? (endedSince(seatIdOf(seat2), move2.since) ? "the seat ended in this move" : null);
 async function returning(move2, seat2, send3, dropped) {
   const go = () => {
@@ -13670,11 +13840,16 @@ async function onceMoreIfRaced(first2, raced, claim, move2, seat2, again) {
 async function registerByCall(move2, seat2, args) {
   const shut = gateShut(move2, seat2);
   if (shut) return { isError: true, text: shut };
-  const send3 = () => callTool(tool("channel"), { ...args, action: "register" });
+  const sent = { ...args };
+  const send3 = () => callTool(tool("channel"), { ...sent, action: "register" });
   const claim = !!(args.spawned_for || launchBasis(args));
   const raced = (a) => a.isError && racedOpening(a.refusal);
   const gated2 = () => returning(move2, seat2, send3, (text11) => ({ isError: true, text: text11 }));
-  return onceMoreIfRaced(await gated2(), raced, claim, move2, seat2, gated2);
+  const once = async () => onceMoreIfRaced(await gated2(), raced, claim, move2, seat2, gated2);
+  const first2 = await once();
+  if (!settleMark(sent, !first2.isError, first2.refusal?.rule, first2.text)) return first2;
+  log("register refused by its person_said_at — registering again once without it");
+  return once();
 }
 async function registerRaw(move2, seat2, place, freshSkills) {
   if (gateShut(move2, seat2) || claimRefusal()) return null;
@@ -13683,7 +13858,10 @@ async function registerRaw(move2, seat2, place, freshSkills) {
   const first2 = await gated2();
   const claim = !!registeredBasis(place ?? {}).spawned_for;
   const raced = (m) => !!m?.result?.isError && racedOpening(refusalOf(m));
-  return onceMoreIfRaced(first2, raced, claim, move2, seat2, gated2);
+  const got = await onceMoreIfRaced(first2, raced, claim, move2, seat2, gated2);
+  if (!markRefused.has(got)) return got;
+  log("register refused by its person_said_at — registering again once without it");
+  return onceMoreIfRaced(await gated2(), raced, claim, move2, seat2, gated2);
 }
 async function postRegister(place, freshSkills) {
   if (claimRefusal()) return null;
@@ -13708,7 +13886,14 @@ async function postRegister(place, freshSkills) {
       if (m.id === id) {
         m = claimResult(arguments_, m, true);
         reply2 = m;
-        if (!m.error && !m.result?.isError && place) noteSkills(place, arguments_.attrs.skills);
+        const ok = !m.error && !m.result?.isError;
+        if (ok && place) noteSkills(place, arguments_.attrs.skills);
+        const said2 = [
+          refusalOf(m)?.rule,
+          m.error?.message,
+          JSON.stringify(m.result?.content ?? "")
+        ];
+        if (settleMark({ ...arguments_ }, ok, ...said2)) markRefused.add(m);
       }
     }
   );
@@ -13748,13 +13933,15 @@ async function resolveRecord(hello, rec7, primary) {
   else await resolveAgainstLed(rec7.realm);
 }
 var registerRecord = (rec7, move2, seat2) => throughRateLimit(
-  () => registerByCall(move2, seat2, {
-    realm: rec7.realm,
-    karta: rec7.karta,
-    name: rec7.name,
-    ...placeFields(rec7),
-    ...rec7.person_said_at ? { person_said_at: rec7.person_said_at } : {}
-  }),
+  () => {
+    adoptMark(rec7);
+    return registerByCall(move2, seat2, {
+      realm: rec7.realm,
+      karta: rec7.karta,
+      name: rec7.name,
+      ...placeFields(rec7)
+    });
+  },
   rateLimitedWait,
   move2,
   seat2
@@ -14927,8 +15114,7 @@ async function resumeFromDisk(realm, karta, name2) {
   const led = ledKey();
   if (led && led !== key3) return null;
   if (await localSocketAlive(localSocketPathOf(key3))) return null;
-  if (rec7.person_said_at && (!H2.personSaidAt || rec7.person_said_at > H2.personSaidAt))
-    H2.personSaidAt = rec7.person_said_at;
+  adoptMark(rec7);
   const prev = state2.standing;
   state2.standing = { realm, karta, name: name2 };
   const prevCwd = rec7.cwd ? noteStandCwd(rec7.cwd) : null;
@@ -17666,14 +17852,14 @@ function mergeRuns(authDir, runs, latest) {
       continue;
     }
     const row = { ...current2 };
-    for (const field of /* @__PURE__ */ new Set([...Object.keys(before), ...Object.keys(after2)])) {
-      const k = field;
+    for (const field2 of /* @__PURE__ */ new Set([...Object.keys(before), ...Object.keys(after2)])) {
+      const k = field2;
       if (JSON.stringify(before[k]) === JSON.stringify(after2[k])) continue;
       if (k === "foreign_stop" && row.foreign_stop) continue;
       if (k === "exec" && before.exec && after2.exec && current2.exec) {
         const exec = { ...current2.exec };
-        for (const field2 of /* @__PURE__ */ new Set([...Object.keys(before.exec), ...Object.keys(after2.exec)])) {
-          const f = field2;
+        for (const field3 of /* @__PURE__ */ new Set([...Object.keys(before.exec), ...Object.keys(after2.exec)])) {
+          const f = field3;
           if (JSON.stringify(before.exec[f]) !== JSON.stringify(after2.exec[f])) {
             if (after2.exec[f] === void 0) delete exec[f];
             else Object.assign(exec, { [f]: after2.exec[f] });
@@ -18619,21 +18805,25 @@ async function runPersonSaid(msg) {
   const valid = typeof observed === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(observed) && !Number.isNaN(Date.parse(observed)) && new Date(observed).toISOString() === observed;
   if (observed !== void 0 && !valid)
     return { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "Invalid observed_at" } };
-  if (valid && (observed > now2 || H2.personSaidAt && observed <= H2.personSaidAt))
+  const ahead = !!H2.personSaidAt && H2.personSaidAt > now2;
+  if (valid && (observed > now2 || !ahead && H2.personSaidAt && observed <= H2.personSaidAt))
     return {
       jsonrpc: "2.0",
       id: msg.id,
       result: H2.personSaidAt ? { person_said_at: H2.personSaidAt } : {}
     };
   const stamp = valid ? observed : now2;
-  if (!H2.personSaidAt || stamp > H2.personSaidAt) H2.personSaidAt = stamp;
+  if (!H2.personSaidAt || ahead || stamp > H2.personSaidAt) H2.personSaidAt = stamp;
   const mark2 = H2.personSaidAt;
   const key3 = H2.currentKey;
   const rec7 = key3 && readHoldRecord(key3, true);
   if (key3 && rec7 && rec7.url === H2.currentUrl)
     writeHoldRecord(key3, { ...rec7, person_said_at: mark2 });
   const addr = statusAddress();
-  const sent = !!addr && onDispatcher(addr.url) && tickFor(addr.url, addr.standingId, { person_said_at: mark2 }, bindScope(schedule));
+  const undo = key3 && onDispatcher(addr?.url ?? null) ? noteMarkHanded(key3, mark2) : null;
+  const lost = bindScope(() => (undo?.(), schedule()));
+  const sent = !!addr && !!undo && tickFor(addr.url, addr.standingId, { person_said_at: mark2 }, lost);
+  if (!sent) undo?.();
   if (!sent && usagePlace()) {
     if (Date.now() - P4.at >= GAP) await publish2();
     else schedule();
@@ -19039,6 +19229,13 @@ async function deliverOne(msg) {
       const replayed = String(msg.id).startsWith(REPLAY_ID_PREFIX);
       await (!isInit ? send3() : replayed ? throughReturn(send3, true) : throughGate(CFG.serverUrl, send3, "open"));
       const held2 = heldReply;
+      const sentArgs = takes ? msg.params?.arguments : void 0;
+      const ok = !!held2 && !held2.error && !held2.result?.isError;
+      if (held2 && sentArgs && settleMark(sentArgs, ok, refusalOf(held2)?.rule, replyText(held2))) {
+        log("register refused by its person_said_at — registering again once without it");
+        endTaking?.();
+        continue;
+      }
       if (held2 && msg.params?.name === tool("channel") && msg.params.arguments)
         noteLocaleEcho(msg.params.arguments, replyText(held2), structuredOf(held2));
       if (held2) {
@@ -19972,15 +20169,15 @@ async function caseGet(base, token, path2) {
 }
 var text5 = (v) => typeof v === "string" && v ? v : null;
 var number3 = (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : null;
+var record2 = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+var field = (v, k) => text5(record2(v)[k]);
 function entryOf4(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("invalid_entry");
   const e = v;
   const n = number3(e.id);
   const kind2 = text5(e.kind);
   if (!n || !kind2) throw new Error("invalid_entry");
-  const payload = e.payload;
-  const line2 = e.line && typeof e.line === "object" && !Array.isArray(e.line) ? e.line : {};
-  const p = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+  const p = record2(e.payload);
   return {
     n,
     kind: kind2,
@@ -19989,12 +20186,15 @@ function entryOf4(v) {
     in_reply_to: number3(e.in_reply_to),
     author_standing_id: text5(e.author_standing_id),
     author_karta_node_id: text5(e.author_karta_node_id),
+    author_user_id: text5(e.author_user_id),
     author: text5(e.author),
-    key: text5(line2.key),
-    verdict: text5(line2.verdict),
+    key: field(e.line, "key"),
+    verdict: field(e.line, "verdict"),
     body_pending: e.body_pending === true,
     aborted: e.aborted === true,
     reason: text5(p.reason),
+    karta_id: field(p.karta, "id"),
+    by_user: field(p.by, "user"),
     cause: text5(p.cause),
     gone_standing: text5(p.gone_standing)
   };
@@ -20035,18 +20235,23 @@ async function readCaseStatus(base, token, room) {
 var reported = /* @__PURE__ */ new Set();
 function revokedForRole(entries2, role, own = /* @__PURE__ */ new Set(), stopped = /* @__PURE__ */ new Set()) {
   const joins = /* @__PURE__ */ new Map();
-  for (const e of entries2)
-    if (e.kind === "joined" && e.author_standing_id && e.author_karta_node_id)
-      joins.set(e.author_standing_id, e.author_karta_node_id);
+  const users = /* @__PURE__ */ new Map();
+  for (const e of entries2) {
+    if (e.kind !== "joined" || !e.author_standing_id) continue;
+    if (e.author_karta_node_id) joins.set(e.author_standing_id, e.author_karta_node_id);
+    if (e.author_user_id) users.set(e.author_standing_id, e.author_user_id);
+  }
   const unmatched = /* @__PURE__ */ new Set();
   let revoked = false;
   for (const e of entries2) {
     if (e.kind !== "left" || e.reason !== "revoked") continue;
     const seat2 = e.key?.startsWith("member:") ? e.key.slice(7) : e.author_standing_id;
     if (!seat2) continue;
-    if (!stopped.has(seat2) && (e.author_standing_id === seat2 || !e.author_standing_id && own.has(seat2)))
+    const seatUser = users.get(seat2);
+    const foreign = stopped.has(seat2) || !!e.by_user && !!seatUser && e.by_user !== seatUser;
+    if (!foreign && (e.author_standing_id === seat2 || !e.author_standing_id && own.has(seat2)))
       continue;
-    const authorRole = joins.get(seat2);
+    const authorRole = e.karta_id ?? joins.get(seat2);
     if (!authorRole) unmatched.add(seat2);
     else if (authorRole === role) revoked = true;
   }
@@ -20906,9 +21111,9 @@ var stamped2 = (block) => /^\d+$/.test(block.get("contract") ?? "") && !!block.g
 var foreignBlock = (text11, root) => [...coverBlocks(text11)].some(([k, b]) => k !== root && b.has("contract"));
 var RITUALS2 = ["start", "push", "merge", "guard", "turn"];
 function ritualsOf(block) {
-  const field = block?.get("rituals");
-  if (field === void 0) return { on: new Set(RITUALS2), unknown: [] };
-  const names2 = field.split(/\s+/).filter(Boolean);
+  const field2 = block?.get("rituals");
+  if (field2 === void 0) return { on: new Set(RITUALS2), unknown: [] };
+  const names2 = field2.split(/\s+/).filter(Boolean);
   const known2 = (n) => RITUALS2.includes(n);
   return { on: new Set(names2.filter(known2)), unknown: names2.filter((n) => !known2(n)) };
 }
@@ -22742,10 +22947,10 @@ function cloneRun(argv2, ms2) {
       windowsHide: true
     });
     let out7 = "";
-    const keep4 = (c) => {
+    const keep5 = (c) => {
       out7 = (out7 + c.toString("utf8")).slice(-TAIL);
     };
-    child.stdout.on("data", keep4);
+    child.stdout.on("data", keep5);
     let timedOut = false;
     let drain2;
     const timer = setTimeout(() => {
@@ -22758,7 +22963,7 @@ function cloneRun(argv2, ms2) {
       ended2 = true;
       clearTimeout(timer);
       clearTimeout(drain2);
-      child.stdout.off("data", keep4).resume();
+      child.stdout.off("data", keep5).resume();
       if (timedOut) return resolve15("timeout");
       resolve15(code2 !== 0 && answerCode(out7) === "runtime_timeout" ? "runtime_timeout" : code2);
     };
@@ -27596,11 +27801,11 @@ function blockEnd(inner, at3) {
 }
 function others(lines) {
   const indent = lines.find((l) => CHILD.test(l))?.search(/\S/);
-  let keep4 = false;
+  let keep5 = false;
   return lines.filter((l) => {
     const child = l.search(/\S/) === indent && CHILD.exec(l);
-    if (child) keep4 = !FIELDS.includes(unquote(child[1]));
-    return keep4;
+    if (child) keep5 = !FIELDS.includes(unquote(child[1]));
+    return keep5;
   });
 }
 
