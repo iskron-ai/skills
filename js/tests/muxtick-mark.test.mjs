@@ -1,5 +1,7 @@
-// A tact line refused for its human mark (graph @nks/nks-dev, nodes #12604, #12635): only the
-// refused row's own seat goes again, never with numbers older than what already went for it.
+// A tact line refused for its human mark (graph @nks/nks-dev, nodes #12604, #12635): the api
+// names the line's channel and sub, never its seat (mux_sub.rs). The seats the sub answers go
+// again — none known, every seat awaiting its outcome — each with its own numbers only, never
+// older than what already went for it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -7,42 +9,46 @@ process.env.ISKRON_PULSE_GAP_MS = "10";
 const { createTicker } = await import("../bridge/muxtick.ts");
 
 const tact = () => new Promise((r) => setTimeout(r, 40));
+const rows = (frames) => frames.flatMap((f) => f.entries);
+const bySeat = (frames) =>
+  Object.fromEntries(rows(frames).map((e) => [e.standing_id, e.usage?.tokens]));
 
-/** Two seats on one channel: B's marked row, then B's newer usage, then A's marked row. */
+/** Seat B's marked line under sub s1; resubscribed, seat A's marked line under s2, then A's newer usage. */
 async function twoSeats() {
   const frames = [];
-  const t = createTicker((f) => (frames.push(structuredClone(f)), true));
+  let sub = "s1";
+  const t = createTicker(
+    (f) => (frames.push(structuredClone(f)), true),
+    () => sub,
+  );
   t.put({ channel_id: "c", standing_id: "B", usage: { tokens: 1 }, person_said_at: "m1" });
   await tact();
-  t.put({ channel_id: "c", standing_id: "B", usage: { tokens: 2 } });
-  await tact();
+  sub = "s2";
   t.put({ channel_id: "c", standing_id: "A", usage: { tokens: 10 }, person_said_at: "m2" });
+  await tact();
+  t.put({ channel_id: "c", standing_id: "A", usage: { tokens: 11 } });
   await tact();
   frames.length = 0;
   return { t, frames };
 }
-const rows = (frames) => frames.flatMap((f) => f.entries);
 
-test("a refusal naming seat A replays A's row only, without the mark", async () => {
+test("no sub: B's older line goes again, A is not regressed", async () => {
   const { t, frames } = await twoSeats();
-  t.markRefused("c", "A");
+  assert.deepEqual(t.markRefused("c").sort(), ["m1", "m2"]);
   await tact();
-  assert.deepEqual(rows(frames), [{ channel_id: "c", standing_id: "A", usage: { tokens: 10 } }]);
+  assert.deepEqual(bySeat(frames), { B: 1 }, JSON.stringify(rows(frames)));
 });
 
-test("a refusal naming no seat replays the newest marked row only", async () => {
+test("a refusal under sub s1 answers B's line only", async () => {
   const { t, frames } = await twoSeats();
-  t.markRefused("c");
+  assert.deepEqual(t.markRefused("c", "s1"), ["m1"]);
   await tact();
-  assert.deepEqual(rows(frames), [{ channel_id: "c", standing_id: "A", usage: { tokens: 10 } }]);
+  assert.deepEqual(rows(frames), [{ channel_id: "c", standing_id: "B", usage: { tokens: 1 } }]);
 });
 
-test("a refusal of seat B's row never replays numbers older than what went for B", async () => {
+test("an unknown sub: every seat awaiting its outcome, each with its own numbers", async () => {
   const { t, frames } = await twoSeats();
-  t.markRefused("c", "B");
+  assert.deepEqual(t.markRefused("c", "zz").sort(), ["m1", "m2"]);
   await tact();
-  assert.ok(
-    !rows(frames).some((e) => e.standing_id === "B" && e.usage?.tokens === 1),
-    JSON.stringify(rows(frames)),
-  );
+  assert.deepEqual(bySeat(frames), { B: 1 }, JSON.stringify(rows(frames)));
 });

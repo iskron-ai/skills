@@ -3,6 +3,7 @@
 // per connection per interval, only what changed; an empty tact sends nothing. A seat leaving
 // sends its last lines at once, in a frame of their own, before its unsubscribe.
 import { envName } from "../delivery/index.ts";
+import { createMarks } from "./muxmarks.ts";
 
 /** The tact interval is the pulse gap of today (pulse.ts): one seam for both. */
 export const GAP_MS = Number(process.env[envName("PULSE_GAP_MS")]) || 30_000;
@@ -30,22 +31,26 @@ export interface Ticker {
   /** The channel's waiting lines out of the tact, to the caller (they wait for a new hello). */
   take(channel: string): [TickEntry, Lost][];
   /**
-   * The server refused a line carrying person_said_at (personmark.ts) — of the seat `standing`,
-   * or, none named, the channel's newest marked line: that seat's busy line and usage go again
-   * without the mark, only what nothing sent or waiting since replaced; the marks returned.
+   * The server refused a line carrying person_said_at (personmark.ts) under the subscription
+   * `sub` (muxmarks.ts): the seats it answers send their busy line and usage again without the
+   * mark, under anything newer waiting; their marks returned.
    */
-  markRefused(channel: string, standing?: string): string[];
+  markRefused(channel: string, sub?: string): string[];
 }
 
-/** `send` — the frame to the connection; false: not open now, the lines wait for the next tact. */
+/**
+ * `send` — the frame to the connection; false: not open now, the lines wait for the next tact.
+ * `subOf` — the subscription a channel's lines go under now.
+ */
 export function createTicker(
   send: (frame: { type: "tick"; entries: TickEntry[] }) => boolean,
+  subOf: (channel: string) => string | null = () => null,
 ): Ticker {
   const waiting = new Map<string, TickEntry>();
   const losts = new Map<string, () => void>();
   const receipts = new Map<string, (at: number) => void>();
-  /** The last sent line per seat that carried a mark: what a refusal of it sends again. */
-  const marked = new Map<string, TickEntry>();
+  /** Sent lines that carried a mark, awaiting their outcome: what a refusal sends again. */
+  const marked = createMarks(subOf);
   let lastAt = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const keyOf = (e: Pick<TickEntry, "channel_id" | "standing_id">): string =>
@@ -71,7 +76,7 @@ export function createTicker(
   const forget = (k: string): void => void (waiting.delete(k), losts.delete(k), receipts.delete(k));
   function confirm(entries: TickEntry[]): void {
     const at = Date.now();
-    for (const e of entries) noteSent(e);
+    for (const e of entries) marked.sent(e, keyOf(e));
     for (const e of entries) {
       const k = keyOf(e);
       const receipt = receipts.get(k);
@@ -82,15 +87,6 @@ export function createTicker(
         // On the wire already: a throwing receipt must not replay the entry.
       }
     }
-  }
-  /** A seat's marked row keeps only the numbers nothing sent after it replaced. */
-  function noteSent(e: TickEntry): void {
-    const k = keyOf(e);
-    const { pulse: _p, ...row } = e;
-    if (e.person_said_at) return void marked.set(k, row);
-    const m = marked.get(k);
-    if (m && typeof e.status === "string") delete m.status;
-    if (m && e.usage) delete m.usage;
   }
   const take = (channel: string): [TickEntry, Lost][] =>
     ofChannel(channel).map(([k, e]) => {
@@ -118,26 +114,15 @@ export function createTicker(
     },
     drop(channel) {
       take(channel);
-      for (const [k, e] of marked) if (e.channel_id === channel) marked.delete(k);
+      marked.drop(channel);
     },
     take,
-    markRefused(channel, standing) {
-      const mine = [...marked].filter(
-        ([, x]) =>
-          x.channel_id === channel && (standing === undefined || x.standing_id === standing),
-      );
-      // No seat named: the newest marked row of the channel, the one the refusal answers.
-      const newest = (a: TickEntry, b: TickEntry): number =>
-        (b.person_said_at ?? "") < (a.person_said_at ?? "") ? -1 : 1;
-      const hit =
-        standing === undefined ? mine.sort(([, a], [, b]) => newest(a, b)).slice(0, 1) : mine;
+    markRefused(channel, sub) {
       const marks: string[] = [];
-      for (const [k, e] of hit) {
-        marked.delete(k);
-        marks.push(e.person_said_at ?? "");
-        const { person_said_at: _m, ...again } = e;
-        if (typeof again.status !== "string" && !again.usage) continue;
-        waiting.set(k, { ...again, ...waiting.get(k) });
+      for (const { key, row, marks: theirs } of marked.refused(channel, sub)) {
+        marks.push(...theirs);
+        if (typeof row.status === "string" || row.usage)
+          waiting.set(key, { ...row, ...waiting.get(key) });
       }
       schedule();
       return marks;

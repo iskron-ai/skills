@@ -40,12 +40,15 @@ export function createMux(url: string, onSocket?: (s: Sub) => void): Mux {
     onFallback: () => [...subs].forEach(toSocket),
   });
   // A human mark is taken only once its frame is on the wire, never on queuing (personmark.ts).
-  const ticker = createTicker((tick) => {
-    if (!link.send(tick)) return false;
-    for (const e of tick.entries)
-      if (e.person_said_at) byChannel.get(e.channel_id)?.markSent(e.person_said_at);
-    return true;
-  });
+  const ticker = createTicker(
+    (tick) => {
+      if (!link.send(tick)) return false;
+      for (const e of tick.entries)
+        if (e.person_said_at) byChannel.get(e.channel_id)?.markSent(e.person_said_at);
+      return true;
+    },
+    (channel) => byChannel.get(channel)?.sub ?? null,
+  );
 
   function subscribe(s: Sub): void {
     if (s.retry) clearTimeout(s.retry);
@@ -148,8 +151,9 @@ export function createMux(url: string, onSocket?: (s: Sub) => void): Mux {
   function rowRefused(channel: string, f: Frame): void {
     if (!namesMark(f.code, f.reason, f.message)) return;
     const s = byChannel.get(channel);
-    const standing = typeof f.standing_id === "string" ? f.standing_id : undefined;
-    for (const mark of ticker.markRefused(channel, standing)) s?.markRefused(mark, "tick");
+    // The api names the subscription, never the seat (mux_sub.rs): the line is found by its sub.
+    const sub = typeof f.sub === "string" ? f.sub : undefined;
+    for (const mark of ticker.markRefused(channel, sub)) s?.markRefused(mark, "tick");
   }
   const routes: FrameRoutes = { byRef, byChannel, hello, refused, closed, frame, life, rowRefused };
 

@@ -158,10 +158,20 @@ export function attachMux(fake, opts = {}) {
     return null;
   };
 
-  /** Отказ строки такта: error{code, reason, channel_id} без sub, как живой API; прочие идут. */
+  /**
+   * Отказ строки такта, как живой API (mux_sub.rs): error{code, reason, channel_id, sub} — sub
+   * подписки канала на соединении (её нет — без sub), никогда standing_id; прочие строки идут.
+   */
   const refuseRow = (conn, e, code) => {
     mux.refusedRows.push({ ...e, code });
-    send(conn, { type: "error", code, reason: code, channel_id: e.channel_id });
+    const sub = conn.subs.get(e.channel_id)?.sub;
+    send(conn, {
+      type: "error",
+      code,
+      reason: code,
+      channel_id: e.channel_id,
+      ...(sub ? { sub } : {}),
+    });
   };
 
   const tick = (conn, { entries }) => {
