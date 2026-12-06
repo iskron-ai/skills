@@ -88,7 +88,7 @@ async function resolveRecord(
 export const registerRecord = (rec: HoldRecord, move: RegisterMove, seat: MoveSeat) =>
   throughRateLimit(
     () => {
-      adoptMark(rec.person_said_at); // the record's mark, if newer; it rides only if not taken (personmark.ts)
+      adoptMark(rec); // the record's mark, if newer and not refused; it rides only if not taken (personmark.ts)
       return registerByCall(move, seat, {
         realm: rec.realm,
         karta: rec.karta,

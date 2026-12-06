@@ -123,6 +123,64 @@ test("a tick line refused for its mark: the usage it carried still goes, the mar
   );
 });
 
+// A machine clock an hour ahead stamps a mark the server refuses; corrected, the clock reads an
+// hour earlier. The refused mark is no high-water mark: the corrected stamp goes, and a stamp
+// equal to the refused one but newer than the accepted one goes too.
+const said = (link, observed_at, id) =>
+  rpc(link, "iskron/person_said", observed_at ? { observed_at } : {}, id);
+const ago = (iso, ms) => new Date(Date.parse(iso) - ms).toISOString();
+const HOUR = 3_600_000;
+
+test("a register refusal of a skewed mark: the corrected clock's stamp goes", async () => {
+  await skillsDaemon("opencode-iskron", async ({ fake, link }) => {
+    fake.state.futureArgs.iskron_channel = ["person_said_at"];
+    const first = ago(new Date().toISOString(), 2 * HOUR);
+    await said(link, first, 51);
+    await waitFor("the first mark taken", () => carrying(fake, first) === 1);
+    await fake.control({ personSaidRefuse: true });
+    await wait(1100);
+    const skewed = (await said(link, null, 52)).result.person_said_at;
+    await waitFor("the skewed mark refused", () => fake.state.counts.register_refused >= 1);
+    await fake.control({ personSaidRefuse: false });
+    await wait(1100);
+    const corrected = ago(skewed, HOUR);
+    const r = await said(link, corrected, 53);
+    assert.equal(r.result.person_said_at, corrected, "the corrected stamp is the mark");
+    await waitFor("the corrected stamp registered", () => carrying(fake, corrected) === 1, 4000);
+    await wait(1100);
+    await said(link, skewed, 54);
+    await waitFor(
+      "a stamp equal to the refused one goes",
+      () => carrying(fake, skewed) === 2,
+      4000,
+    );
+  });
+});
+
+test("a tick refusal of a skewed mark: the corrected clock's stamp goes", async () => {
+  await withMux(async ({ fake, mux, session }) => {
+    const a = await session();
+    await a.stand({ realm: "nks-dev", karta: 931, name: "mark-skew" });
+    await muxCarrying(fake, mux, [channelOf(fake, "mark-skew")]);
+    const ticked = (m) =>
+      mux.ticks.flatMap((t) => t.entries).filter((e) => e.person_said_at === m).length;
+    const first = ago(new Date().toISOString(), 2 * HOUR);
+    await a.rpc("iskron/person_said", { observed_at: first });
+    await waitFor("the first mark ticked", () => ticked(first) === 1);
+    mux.refuseMark = true;
+    const skewed = (await a.rpc("iskron/person_said", {})).result.person_said_at;
+    await waitFor("the skewed mark refused", () =>
+      mux.refusedRows.some((r) => r.person_said_at === skewed),
+    );
+    mux.refuseMark = false;
+    await sleep(200);
+    const corrected = ago(skewed, HOUR);
+    const r = await a.rpc("iskron/person_said", { observed_at: corrected });
+    assert.equal(r.result.person_said_at, corrected, "the corrected stamp is the mark");
+    await waitFor("the corrected stamp ticked", () => ticked(corrected) === 1);
+  });
+});
+
 /** The daemon of the thin bridges goes down for a successor; the seat comes back on the dispatcher. */
 async function handOver(a, dir, fake, mux, name) {
   const [first] = await waitFor("daemon", () => daemonPids(dir)[0] && daemonPids(dir));
