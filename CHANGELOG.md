@@ -1,5 +1,18 @@
 # Changelog
 
+## [8.22.0](https://github.com/iskron-ai/skills/compare/v8.21.0...v8.22.0) (2026-12-06)
+
+
+### Features
+
+* **skills:** practice rules from review cases go to reality-audit, reviewer, worker and the door ([#990](https://github.com/iskron-ai/skills/issues/990)) ([df3ecc4](https://github.com/iskron-ai/skills/commit/df3ecc4cfc01219a1137ec7bb52f07a145a3bff8))
+
+
+### Bug Fixes
+
+* **bridge:** read the revoked seat's role and revoker from the case's left entry ([#992](https://github.com/iskron-ai/skills/issues/992)) ([8f58a0d](https://github.com/iskron-ai/skills/commit/8f58a0d204dbae0f9635f57429c3d3a3b7ae5385))
+* **bridge:** send person_said_at only when newer than the accepted mark; a refusal of it never blocks the register ([#993](https://github.com/iskron-ai/skills/issues/993)) ([5d45117](https://github.com/iskron-ai/skills/commit/5d45117fbd1b664e3298ee0f34cac8f331e3fde5))
+
 ## [8.21.0](https://github.com/iskron-ai/skills/compare/v8.20.0...v8.21.0) (2026-12-05)
 
 
