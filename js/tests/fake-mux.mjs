@@ -52,6 +52,7 @@ export function attachMux(fake, opts = {}) {
     ticks: [], // { at, conn, entries }
     usage: new Map(), // standing_id → расход места из последнего tick
     refusedRows: [], // записи такта, отказанные строкой ({…запись, code})
+    refuseMark: false, // true: строка такта с person_said_at отказана person_said_at_in_future; строка — этим кодом (person_said_at_invalid, not_stored — api 0.218.1)
     pulses: new Map(), // channel_id → последний пульс канала
     trimmed: [], // { channel_id, doing } — строки занятости длиннее предела, ответ status_trimmed
     closeNext: new Map(), // секрет → сколько подписок ответить channel_closed 1000 вместо hello
@@ -62,6 +63,11 @@ export function attachMux(fake, opts = {}) {
   const live = () => mux.conns.filter((c) => !c.closed && !c.socket.destroyed);
   const send = (conn, obj) => !conn.closed && conn.socket.write(wsFrame(0x1, JSON.stringify(obj)));
   const holderOf = (chan) => live().find((c) => c.subs.has(chan));
+  /** Кадр соединению, держащему канал, — как его послал бы сервер (запоздалый отказ и т. п.). */
+  mux.inject = (chan, frame) => {
+    const conn = holderOf(chan);
+    if (conn) send(conn, { ...frame, channel_id: chan });
+  };
   const standingsOf = (chan) =>
     [...(st.channels.get(chan)?.places ?? [])].map(([realm, p]) => ({
       karta_seq: Number(p.karta),
@@ -157,10 +163,20 @@ export function attachMux(fake, opts = {}) {
     return null;
   };
 
-  /** Отказ строки такта: error{code, reason, channel_id} без sub, как живой API; прочие идут. */
+  /**
+   * Отказ строки такта, как живой API (mux_sub.rs): error{code, reason, channel_id, sub} — sub
+   * подписки канала на соединении (её нет — без sub), никогда standing_id; прочие строки идут.
+   */
   const refuseRow = (conn, e, code) => {
     mux.refusedRows.push({ ...e, code });
-    send(conn, { type: "error", code, reason: code, channel_id: e.channel_id });
+    const sub = conn.subs.get(e.channel_id)?.sub;
+    send(conn, {
+      type: "error",
+      code,
+      reason: code,
+      channel_id: e.channel_id,
+      ...(sub ? { sub } : {}),
+    });
   };
 
   const tick = (conn, { entries }) => {
@@ -170,6 +186,13 @@ export function attachMux(fake, opts = {}) {
       // not_subscribed, как живой API.
       if (!conn.subs.has(e.channel_id)) {
         refuseRow(conn, e, "not_subscribed");
+        continue;
+      }
+      // api 0.218.0: метка человека впереди часов сервера — отказ всей строки.
+      if (mux.refuseMark && e.person_said_at) {
+        const code =
+          typeof mux.refuseMark === "string" ? mux.refuseMark : "person_said_at_in_future";
+        refuseRow(conn, e, code);
         continue;
       }
       // Пульс — головы, хранится по каналу: места записи не требует (#8620 v19).

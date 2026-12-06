@@ -15,6 +15,7 @@ import { seatField } from "./fields.ts";
 import { H } from "./holdstate.ts";
 import { normKarta, normName } from "./names.ts";
 import { confirmsHalts } from "./orderhalt.ts";
+import { markFor } from "./personmark.ts";
 import { extraIn } from "./places.ts";
 import { otherRealm } from "./realms.ts";
 import { installedSkills } from "./skillwatch.ts";
@@ -131,7 +132,8 @@ export function placeFields(
   const { model, usage, satelliteOf, satelliteOfId } = P;
   const locale = SERVER_LOCALE[lang()];
   return {
-    ...(move === "register" && H.personSaidAt ? { person_said_at: H.personSaidAt } : {}),
+    // The human mark only while the server has not taken it for this seat (personmark.ts).
+    ...(move === "register" ? markFor(place) : {}),
     ...(model ? { model } : {}),
     // Seat language (#6080): asked only where the layer names a locale; otherwise the server default decides.
     ...(locale ? { locale } : {}),

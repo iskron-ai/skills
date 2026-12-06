@@ -108,9 +108,9 @@ async function seamSession(dir, fake, extra = [], init = INIT) {
  * Тонкий мост: поднимает демон сам и поднимает преемника после SIGTERM; daemon "0" —
  * полный мост без демона, держит канал сам.
  */
-function thinBridge(dir, fake, daemon = "1") {
+function thinBridge(dir, fake, daemon = "1", daemonEnv = {}) {
   const proc = spawn(NODE, [BRIDGE, fake.mcpUrl, "--no-browser", "--auth-dir", dir], {
-    env: { ...ENV, ISKRON_BRIDGE_NO_BROWSER: "1", ISKRON_BRIDGE_DAEMON: daemon },
+    env: { ...ENV, ...daemonEnv, ISKRON_BRIDGE_NO_BROWSER: "1", ISKRON_BRIDGE_DAEMON: daemon },
     stdio: ["pipe", "pipe", "pipe"],
   });
   const all = [];
@@ -182,7 +182,7 @@ export async function withMux(
       return s;
     };
     const thin = async (daemonSwitch = "1") => {
-      const b = thinBridge(dir, fake, daemonSwitch);
+      const b = thinBridge(dir, fake, daemonSwitch, daemonEnv); // a daemon it raises gets it too
       closers.push(() => b.stop());
       await b.rpc("initialize", INIT);
       return b;

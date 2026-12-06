@@ -49,9 +49,11 @@ import { narrowToolList, outsideSetRefusal } from "./narrow.ts";
 import { localHalted } from "./orderhalt.ts";
 import { ownerRefusal } from "./owner.ts";
 import { isPersonSaidCall, runPersonSaid } from "./person-said.ts";
+import { settleMark } from "./personmark.ts";
 import { noteLocaleEcho, withPlaceFields } from "./placefields.ts";
 import { isPulseCall, runPulse } from "./pulse.ts";
 import { localRealm, localRealmList } from "./realmask.ts";
+import { refusalOf } from "./refusal.ts";
 import { isRead } from "./repeat.ts";
 import { noteReply } from "./replynotes.ts";
 import { isCheckCall, isResumeCall } from "./resume.ts";
@@ -318,6 +320,14 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
           ? throughReturn(send, true)
           : throughGate(CFG.serverUrl, send, "open"));
       const held = heldReply as JsonRpcMessage | null;
+      const sentArgs = takes ? msg.params?.arguments : undefined;
+      const ok = !!held && !held.error && !held.result?.isError;
+      // The human mark never blocks a raw register (personmark.ts): refused by it — once more without it.
+      if (held && sentArgs && settleMark(sentArgs, ok, refusalOf(held)?.rule, replyText(held))) {
+        log("register refused by its person_said_at — registering again once without it");
+        endTaking?.();
+        continue;
+      }
       if (held && msg.params?.name === tool("channel") && msg.params.arguments)
         noteLocaleEcho(msg.params.arguments, replyText(held), structuredOf(held));
       if (held) {

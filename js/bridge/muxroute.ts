@@ -13,6 +13,7 @@ import { pauseOf } from "./muxprobe.ts";
 import { asSeatFrame, deliver, earlyLines, holdEarly, type Sub } from "./muxsub.ts";
 import { createTable, type SubTable } from "./muxtable.ts";
 import { createTicker, type Ticker } from "./muxtick.ts";
+import { namesMark, notStored } from "./personmark.ts";
 import { log } from "./streams.ts";
 
 export interface Mux extends Pick<SubTable, "liveOf" | "heldOf" | "settled"> {
@@ -38,7 +39,16 @@ export function createMux(url: string, onSocket?: (s: Sub) => void): Mux {
     onHung: (text) => active().forEach((s) => (s.o.onHung ?? s.o.onNote)?.(text)),
     onFallback: () => [...subs].forEach(toSocket),
   });
-  const ticker = createTicker((tick) => link.send(tick));
+  // A human mark is taken only once its frame is on the wire, never on queuing (personmark.ts).
+  const ticker = createTicker(
+    (tick) => {
+      if (!link.send(tick)) return false;
+      for (const e of tick.entries)
+        if (e.person_said_at) byChannel.get(e.channel_id)?.markSent(e.person_said_at);
+      return true;
+    },
+    (channel) => byChannel.get(channel)?.sub ?? null,
+  );
 
   function subscribe(s: Sub): void {
     if (s.retry) clearTimeout(s.retry);
@@ -137,7 +147,16 @@ export function createMux(url: string, onSocket?: (s: Sub) => void): Mux {
   const closed = (s: Sub, code: number, why: string): void => closedBy(ends, s, code, why);
   // A life check of a channel no subscription holds: gone only for a seat the server ended.
   const life = (channel: string, f: Frame): void => lifeOfLetGo(link, channel, f);
-  const routes: FrameRoutes = { byRef, byChannel, hello, refused, closed, frame, life };
+  // A tick line refused for its human mark, or not_stored (api 0.218.1): the api names the sub,
+  // never the line (mux_sub.rs) — the marks sent under it go back to pending, none is refused;
+  // the rest of those lines goes again (muxmarks.ts, personmark.ts).
+  function rowRefused(channel: string, f: Frame): void {
+    if (!notStored(f.code, f.reason) && !namesMark(f.code, f.reason, f.message)) return;
+    const sub = typeof f.sub === "string" ? f.sub : undefined;
+    const marks = ticker.markRefused(channel, sub);
+    byChannel.get(channel)?.markPending(marks, String(f.code ?? ""));
+  }
+  const routes: FrameRoutes = { byRef, byChannel, hello, refused, closed, frame, life, rowRefused };
 
   // As a 4000 from the server: «another holds the channel» — the holding session named.
   function refuseTwice(s: Sub, held: Sub): void {
