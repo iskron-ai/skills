@@ -43,10 +43,19 @@ function keep(key: string, said: Pick<HoldRecord, "person_said_accepted" | "pers
   if (rec) writeHoldRecord(key, { ...rec, ...said }, false, rec.at);
 }
 
+/**
+ * What a new mark must be newer than: the accepted one — unless it is later than the clock now (the
+ * clock went back; api 0.218.1 dropped such a mark silently): then a fresh mark goes all the same.
+ */
+const barOf = (key: string): string => {
+  const taken = acceptedOf(key);
+  return taken > new Date().toISOString() ? "" : taken;
+};
+
 /** The mark a register of the seat carries: newer than the accepted and the queued one; else none. */
 export function markFor(p: Seat): { person_said_at?: string } {
   const key = seatKey(p);
-  const taken = acceptedOf(key);
+  const taken = barOf(key);
   const mark = H.personSaidAt;
   return mark && mark > taken && mark > (M.handed.get(key) ?? "") ? { person_said_at: mark } : {};
 }
@@ -66,7 +75,7 @@ export function adoptMark(rec: Said): void {
 /** The server took `mark` for the seat (a register answered, a tick sent); the hold record keeps it. */
 export function noteMarkAccepted(p: Seat | string, mark: unknown): void {
   const key = seatKey(p);
-  if (typeof mark !== "string" || !mark || mark <= acceptedOf(key)) return;
+  if (typeof mark !== "string" || !mark || mark <= barOf(key)) return;
   const taken = takenOf(key);
   taken.push(mark);
   if (taken.length > 8) taken.shift();

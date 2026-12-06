@@ -58,7 +58,8 @@ export function createTicker(
 
   function schedule(): void {
     if (timer || !waiting.size) return;
-    timer = setTimeout(tact, Math.max(0, lastAt + GAP_MS - Date.now()));
+    // Never longer than one interval: a clock that went back must not hold the tact.
+    timer = setTimeout(tact, Math.min(GAP_MS, Math.max(0, lastAt + GAP_MS - Date.now())));
     timer.unref?.();
   }
 

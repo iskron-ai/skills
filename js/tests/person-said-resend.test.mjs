@@ -1,8 +1,12 @@
 // The human mark rides a seat's register only while the server has not taken it, and a refusal
 // naming it never blocks the seat (graph @nks/nks-dev, nodes #12604, #12635; case №6327).
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 
+import { clockShiftEnv } from "./clock-shift.mjs";
 import {
   alive,
   channelOf,
@@ -229,6 +233,48 @@ test("a register refusal after a tick refusal of a skewed mark: the corrected st
     await waitFor("the corrected stamp ticked", () => ticked(mux, corrected) === 1);
   });
 });
+
+// The daemon's clock jumps an hour ahead and back. api 0.218.1 drops a future mark silently, so
+// a refusal cannot be what tells the bridge its clock was wrong: a fresh signal stamps the current
+// clock, and a session mark later than it is replaced and published the usual way — by tick on
+// the dispatcher, no re-stand.
+async function clockBack(refuse) {
+  const shiftDir = mkdtempSync(join(tmpdir(), "clock-shift-"));
+  const shiftFile = join(shiftDir, "shift");
+  writeFileSync(shiftFile, "0");
+  try {
+    await withMux(
+      async ({ fake, mux, session }) => {
+        const a = await session();
+        await a.stand({ realm: "nks-dev", karta: 931, name: "mark-clock" });
+        await muxCarrying(fake, mux, [channelOf(fake, "mark-clock")]);
+        writeFileSync(shiftFile, String(HOUR));
+        await sleep(100);
+        mux.refuseMark = refuse;
+        const future = (await a.rpc("iskron/person_said", {})).result.person_said_at;
+        assert.ok(Date.parse(future) > Date.now() + HOUR / 2, `${future} is an hour ahead`);
+        await waitFor("the future mark went", () => ticked(mux, future) === 1);
+        mux.refuseMark = false;
+        writeFileSync(shiftFile, "0");
+        await sleep(100);
+        const before = registersOf(fake).length;
+        const fresh = (await a.rpc("iskron/person_said", {})).result.person_said_at;
+        assert.ok(fresh < future, `the corrected stamp ${fresh} replaces ${future}`);
+        await waitFor("the corrected stamp ticked", () => ticked(mux, fresh) === 1);
+        assert.equal(registersOf(fake).length, before, "no register needed");
+      },
+      { daemonEnv: clockShiftEnv(shiftFile) },
+    );
+  } finally {
+    rmSync(shiftDir, { recursive: true, force: true });
+  }
+}
+
+test("the clock went back after a tick refusal: the next prompt's stamp goes by tick", () =>
+  clockBack(true));
+
+test("the clock went back after a silent drop: the next prompt's stamp goes by tick", () =>
+  clockBack(false));
 
 // api 0.218.1: the remaining refusals of the mark are person_said_at_invalid — refused as before —
 // and not_stored (the seat was not active at write time) — not refused, carried again.
