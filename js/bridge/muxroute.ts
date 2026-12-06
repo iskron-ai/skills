@@ -148,7 +148,8 @@ export function createMux(url: string, onSocket?: (s: Sub) => void): Mux {
   function rowRefused(channel: string, f: Frame): void {
     if (!namesMark(f.code, f.reason, f.message)) return;
     const s = byChannel.get(channel);
-    for (const mark of ticker.markRefused(channel)) s?.markRefused(mark, "tick");
+    const standing = typeof f.standing_id === "string" ? f.standing_id : undefined;
+    for (const mark of ticker.markRefused(channel, standing)) s?.markRefused(mark, "tick");
   }
   const routes: FrameRoutes = { byRef, byChannel, hello, refused, closed, frame, life, rowRefused };
 
