@@ -74,6 +74,78 @@ test("left's by: own account defers to the own order, another account is foreign
   assert.equal(revokedForRole(old, role).revoked, true);
 });
 
+// The journal as LAB wrote it (stand run, 2026-12-06; one account holds every seat): a1 revoked
+// itself, a2 was revoked by the person's seat — both lefts carry the same `by`, the account.
+const LAB = {
+  account: "1a5fd3d0-9db7-40e4-b27d-99e050335f42",
+  person: "31fa8d03-693f-4aa6-b1a6-efd2f4d33073",
+  role: "841e8256-f131-4420-9b6b-da560f991e3a",
+  a1: "2029e293-daef-472d-95ed-5860682e0f6e",
+  a2: "a4f9d0c7-f5e5-48c6-b75c-08370fb38dca",
+};
+const labInvite = (id, at) => ({
+  id,
+  at,
+  kind: "invite",
+  author_kind: "standing",
+  author_standing_id: LAB.person,
+  author_user_id: LAB.account,
+  to_karta_node_id: LAB.role,
+  line: { key: `invite:${LAB.role}`, verdict: "partial" },
+});
+const labJoined = (id, at, s) => ({
+  id,
+  at,
+  kind: "joined",
+  author_kind: "standing",
+  author_standing_id: s,
+  author_user_id: LAB.account,
+  author_karta_node_id: LAB.role,
+  to_standing_id: s,
+  line: { key: `member:${s}`, verdict: "ok" },
+  payload: { heir: true, via: "invite" },
+});
+const labLeft = (id, at, s) => ({
+  id,
+  at,
+  kind: "left",
+  author_kind: "platform",
+  author_standing_id: null,
+  author_user_id: null,
+  author_karta_node_id: null,
+  to_standing_id: s,
+  line: { key: `member:${s}`, verdict: "bad" },
+  payload: {
+    by: { handle: "@stand-run-7061a0379dcd", name: "stand-run-7061a0379dcd", user: LAB.account },
+    karta: { id: LAB.role, seq: 5 },
+    reason: "revoked",
+  },
+});
+const labOwn = page([
+  labInvite(4, "2026-12-06T08:32:34.290310Z"),
+  labJoined(5, "2026-12-06T08:32:56.881283Z", LAB.a1),
+  labLeft(6, "2026-12-06T08:33:02.604155Z", LAB.a1),
+]);
+const labPerson = page([
+  labInvite(7, "2026-12-06T08:33:08.527912Z"),
+  labJoined(8, "2026-12-06T08:33:14.458250Z", LAB.a2),
+  labLeft(9, "2026-12-06T08:33:18.910689Z", LAB.a2),
+]);
+
+test("LAB journal: same account — own stop order before the left is own, a person's revoke is not", () => {
+  // The bridge's own order on a1 went before its left: not counted.
+  const a1 = [{ seat: LAB.a1, at: "2026-12-06T08:33:01Z" }];
+  assert.deepEqual(revokedForRole(labOwn, LAB.role, a1), { revoked: false, unmatched: [] });
+  // A person revoked a2; the registry knows only the client's exit, no own order: foreign.
+  assert.equal(revokedForRole(labPerson, LAB.role).revoked, true);
+  // The exit stop sent after the person's revoke does not make it own.
+  const late = [{ seat: LAB.a2, at: "2026-12-06T08:33:20Z" }];
+  assert.equal(revokedForRole(labPerson, LAB.role, late).revoked, true);
+  // One case with both: the person's revoke of a2 refuses the role whatever a1's release was.
+  assert.equal(revokedForRole([...labOwn, ...labPerson], LAB.role, a1).revoked, true);
+  assert.equal(revokedForRole(labPerson, other).revoked, false);
+});
+
 test("fresh invite: left with karta and no joined entry is seat_revoked", async (t) => {
   const o = await leading(t);
   await o.queue([invite(3, GOOD)]);
