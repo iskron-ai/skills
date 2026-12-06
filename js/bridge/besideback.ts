@@ -13,6 +13,7 @@ import { harnessName } from "./client.ts";
 import { CFG } from "./config.ts";
 import { awaitHello } from "./hold.ts";
 import { dropHoldRecord, type HoldRecord, keyOf, readHoldRecord } from "./holdrecord.ts";
+import { adoptMark } from "./personmark.ts";
 import { placeFields } from "./placefields.ts";
 import {
   type MoveSeat,
@@ -86,14 +87,15 @@ async function resolveRecord(
  */
 export const registerRecord = (rec: HoldRecord, move: RegisterMove, seat: MoveSeat) =>
   throughRateLimit(
-    () =>
-      registerByCall(move, seat, {
+    () => {
+      adoptMark(rec.person_said_at); // the record's mark, if newer; it rides only if not taken (personmark.ts)
+      return registerByCall(move, seat, {
         realm: rec.realm,
         karta: rec.karta,
         name: rec.name,
         ...placeFields(rec),
-        ...(rec.person_said_at ? { person_said_at: rec.person_said_at } : {}),
-      }),
+      });
+    },
     rateLimitedWait,
     move,
     seat,

@@ -13,6 +13,7 @@ import { pauseOf } from "./muxprobe.ts";
 import { asSeatFrame, deliver, earlyLines, holdEarly, type Sub } from "./muxsub.ts";
 import { createTable, type SubTable } from "./muxtable.ts";
 import { createTicker, type Ticker } from "./muxtick.ts";
+import { namesMark } from "./personmark.ts";
 import { log } from "./streams.ts";
 
 export interface Mux extends Pick<SubTable, "liveOf" | "heldOf" | "settled"> {
@@ -137,7 +138,13 @@ export function createMux(url: string, onSocket?: (s: Sub) => void): Mux {
   const closed = (s: Sub, code: number, why: string): void => closedBy(ends, s, code, why);
   // A life check of a channel no subscription holds: gone only for a seat the server ended.
   const life = (channel: string, f: Frame): void => lifeOfLetGo(link, channel, f);
-  const routes: FrameRoutes = { byRef, byChannel, hello, refused, closed, frame, life };
+  // A line refused for its human mark (personmark.ts): the mark goes no more, the rest goes again.
+  function rowRefused(channel: string, f: Frame): void {
+    if (!namesMark(f.code, f.reason, f.message)) return;
+    const s = byChannel.get(channel);
+    for (const mark of ticker.markRefused(channel)) s?.markRefused(mark, "tick");
+  }
+  const routes: FrameRoutes = { byRef, byChannel, hello, refused, closed, frame, life, rowRefused };
 
   // As a 4000 from the server: «another holds the channel» — the holding session named.
   function refuseTwice(s: Sub, held: Sub): void {

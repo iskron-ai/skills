@@ -4,6 +4,7 @@ import { bindScope, scoped } from "../shared/scope.ts";
 import { readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
 import { H } from "./holdstate.ts";
 import { onDispatcher, tickFor } from "./muxhold.ts";
+import { noteMarkHanded } from "./personmark.ts";
 import { registerMove } from "./ratelimit.ts";
 import { replayRegister } from "./standing.ts";
 import { statusAddress } from "./statusaddr.ts";
@@ -64,10 +65,13 @@ export async function runPersonSaid(msg: JsonRpcMessage): Promise<JsonRpcMessage
   if (key && rec && rec.url === H.currentUrl)
     writeHoldRecord(key, { ...rec, person_said_at: mark });
   const addr = statusAddress();
+  // Handed to the tact, the mark counts as taken for the seat: a register meanwhile does not
+  // carry it again; it never left — taken back, the register carries it (personmark.ts).
+  const undo = key && onDispatcher(addr?.url ?? null) ? noteMarkHanded(key, mark) : null;
+  const lost = bindScope(() => (undo?.(), schedule()));
   const sent =
-    !!addr &&
-    onDispatcher(addr.url) &&
-    tickFor(addr.url, addr.standingId, { person_said_at: mark }, bindScope(schedule));
+    !!addr && !!undo && tickFor(addr.url, addr.standingId, { person_said_at: mark }, lost);
+  if (!sent) undo?.();
   if (!sent && usagePlace()) {
     if (Date.now() - P.at >= GAP) await publish();
     else schedule();

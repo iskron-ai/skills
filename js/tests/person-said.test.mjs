@@ -132,7 +132,10 @@ test("daemon handover restores the previous human mark without stamping a new on
       });
       await muxCarrying(fake, mux, [channelOf(fake, "person-handover")], 10_000);
       const registers = fake.state.calls.filter((c) => c.arguments?.action === "register");
-      assert.equal(registers.at(-1).arguments.person_said_at, firstMark);
+      // The old daemon's register took the mark; the successor reads it from the hold record
+      // and does not send it again (personmark.ts).
+      assert.equal(registers.filter((c) => c.arguments.person_said_at === firstMark).length, 1);
+      assert.equal(registers.at(-1).arguments.person_said_at, undefined);
       const next = await a.rpc("iskron/person_said", {});
       assert.ok(next.result.person_said_at >= firstMark);
     },

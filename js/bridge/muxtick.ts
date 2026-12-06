@@ -29,6 +29,11 @@ export interface Ticker {
   drop(channel: string): void;
   /** The channel's waiting lines out of the tact, to the caller (they wait for a new hello). */
   take(channel: string): [TickEntry, Lost][];
+  /**
+   * The server refused the channel's last line carrying person_said_at (personmark.ts): its busy
+   * line and usage go again without the mark, under anything newer waiting; the marks returned.
+   */
+  markRefused(channel: string): string[];
 }
 
 /** `send` — the frame to the connection; false: not open now, the lines wait for the next tact. */
@@ -38,6 +43,8 @@ export function createTicker(
   const waiting = new Map<string, TickEntry>();
   const losts = new Map<string, () => void>();
   const receipts = new Map<string, (at: number) => void>();
+  /** The last sent line per seat that carried a mark: what a refusal of it sends again. */
+  const marked = new Map<string, TickEntry>();
   let lastAt = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const keyOf = (e: Pick<TickEntry, "channel_id" | "standing_id">): string =>
@@ -63,6 +70,7 @@ export function createTicker(
   const forget = (k: string): void => void (waiting.delete(k), losts.delete(k), receipts.delete(k));
   function confirm(entries: TickEntry[]): void {
     const at = Date.now();
+    for (const e of entries) if (e.person_said_at) marked.set(keyOf(e), e);
     for (const e of entries) {
       const k = keyOf(e);
       const receipt = receipts.get(k);
@@ -98,7 +106,22 @@ export function createTicker(
       const entries = mine.map(([, e]) => e);
       if (send({ type: "tick", entries })) confirm(entries);
     },
-    drop: (channel) => void take(channel),
+    drop(channel) {
+      take(channel);
+      for (const [k, e] of marked) if (e.channel_id === channel) marked.delete(k);
+    },
     take,
+    markRefused(channel) {
+      const marks: string[] = [];
+      for (const [k, e] of [...marked].filter(([, x]) => x.channel_id === channel)) {
+        marked.delete(k);
+        marks.push(e.person_said_at ?? "");
+        const { pulse: _p, person_said_at: _m, ...again } = e;
+        if (typeof again.status !== "string" && !again.usage) continue;
+        waiting.set(k, { ...again, ...waiting.get(k) });
+      }
+      schedule();
+      return marks;
+    },
   };
 }
