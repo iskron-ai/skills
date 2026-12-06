@@ -46,6 +46,24 @@ test("a refusal under sub s1 answers B's line only", async () => {
   assert.deepEqual(rows(frames), [{ channel_id: "c", standing_id: "B", usage: { tokens: 1 } }]);
 });
 
+test("a delayed refusal after a second marked line keeps the first line's usage", async () => {
+  const frames = [];
+  const t = createTicker(
+    (f) => (frames.push(structuredClone(f)), true),
+    () => "s1",
+  );
+  t.put({ channel_id: "c", standing_id: "A", usage: { tokens: 5 }, person_said_at: "m1" });
+  await tact();
+  t.put({ channel_id: "c", standing_id: "A", status: "busy", person_said_at: "m2" });
+  await tact();
+  frames.length = 0;
+  assert.deepEqual(t.markRefused("c", "s1"), ["m1", "m2"]);
+  await tact();
+  assert.deepEqual(rows(frames), [
+    { channel_id: "c", standing_id: "A", usage: { tokens: 5 }, status: "busy" },
+  ]);
+});
+
 test("an unknown sub: every seat awaiting its outcome, each with its own numbers", async () => {
   const { t, frames } = await twoSeats();
   assert.deepEqual(t.markRefused("c", "zz").sort(), ["m1", "m2"]);

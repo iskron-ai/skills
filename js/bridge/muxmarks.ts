@@ -2,7 +2,8 @@
 // nodes #12604, #12635): the api refuses a tick line by an error frame naming `channel_id` and
 // `sub`, never `standing_id` (mux_sub.rs) — the line is found by the subscription it went under;
 // none known, every seat still awaiting its outcome on the channel. Each goes again with its own
-// busy line and usage only, nothing a later line of that seat already replaced.
+// busy line and usage only — its marked lines merged until their outcome — nothing a later line
+// of that seat already replaced.
 import { type TickEntry } from "./muxtick.ts";
 
 /** How long a sent marked line awaits its outcome: a refusal later than this is not its. */
@@ -11,7 +12,7 @@ const OUTCOME_MS = 30_000;
 interface Awaiting {
   row: TickEntry;
   marks: string[];
-  sub: string | null;
+  subs: Set<string | null>;
   at: number;
 }
 
@@ -31,7 +32,16 @@ export function createMarks(subOf: (channel: string) => string | null): Marks {
     sent(e, key) {
       const { pulse: _p, person_said_at: mark, ...row } = e;
       if (mark) {
-        rows.set(key, { row, marks: [mark], sub: subOf(e.channel_id), at: Date.now() });
+        // A seat's lines merge until their outcome, field by field, the newer winning: a second
+        // marked line keeps the first one's numbers it does not carry itself.
+        const was = rows.get(key);
+        const w = was && live(was) ? was : undefined;
+        rows.set(key, {
+          row: { ...w?.row, ...row },
+          marks: [...(w?.marks ?? []), mark],
+          subs: new Set([...(w?.subs ?? []), subOf(e.channel_id)]),
+          at: Date.now(),
+        });
         return;
       }
       const was = rows.get(key)?.row;
@@ -42,7 +52,7 @@ export function createMarks(subOf: (channel: string) => string | null): Marks {
       const mine = [...rows].filter(([, a]) => a.row.channel_id === channel);
       for (const [k, a] of mine) if (!live(a)) rows.delete(k);
       const awaiting = mine.filter(([, a]) => live(a));
-      const bySub = sub ? awaiting.filter(([, a]) => a.sub === sub) : [];
+      const bySub = sub ? awaiting.filter(([, a]) => a.subs.has(sub)) : [];
       const hit = bySub.length ? bySub : awaiting;
       for (const [k] of hit) rows.delete(k);
       return hit.map(([key, a]) => ({ key, row: a.row, marks: a.marks }));
