@@ -939,7 +939,7 @@ export async function startFakeNks(opts = {}) {
         "revokeRefuseNext",
         "revokeGone", // 404 | 410: revoke of a seat not there — the rule of api 0.124.0 (#7599)
         "registerRefuseNext", // [{ text, status, rule, data, realm? }]: the next registers refused as the api would (realm — only there)
-        "personSaidRefuse", // true: every register carrying person_said_at refused 422 person_said_at_in_future (api 0.218.0)
+        "personSaidRefuse", // true: every register carrying person_said_at refused 422 person_said_at_in_future (api 0.218.0); a string — that rule
         "closeCodeDelayMs",
         "endedFrame",
         "accessTtl",
@@ -1628,15 +1628,19 @@ export async function startFakeNks(opts = {}) {
           const regQueue = st.registerRefuseNext ?? [];
           const regAt = regQueue.findIndex((e) => !e.realm || slug(e.realm) === slug(a.realm));
           const refuseReg = regAt >= 0 ? regQueue.splice(regAt, 1)[0] : undefined;
-          // api 0.218.0: a register carrying person_said_at ahead of the server's clock — 422.
+          // api 0.218.0: a register carrying person_said_at ahead of the server's clock — 422;
+          // a string — that rule (0.218.1: person_said_at_invalid).
           if (st.personSaidRefuse && a.person_said_at) {
             st.counts.register_refused = (st.counts.register_refused ?? 0) + 1;
-            const text =
-              "Unprocessable Entity (422): person_said_at_in_future: person_said_at is ahead of the server clock";
+            const rule =
+              typeof st.personSaidRefuse === "string"
+                ? st.personSaidRefuse
+                : "person_said_at_in_future";
+            const text = `Unprocessable Entity (422): ${rule}: person_said_at refused`;
             const result = {
               isError: true,
               content: [{ type: "text", text }],
-              _meta: { "iskron/refusal": { rule: "person_said_at_in_future", status: 422 } },
+              _meta: { "iskron/refusal": { rule, status: 422 } },
             };
             return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
           }

@@ -181,6 +181,44 @@ test("a tick refusal of a skewed mark: the corrected clock's stamp goes", async 
   });
 });
 
+// api 0.218.1: the remaining refusals of the mark are person_said_at_invalid — refused as before —
+// and not_stored (the seat was not active at write time) — not refused, carried again.
+test("a tick line not_stored: the mark is not refused, the next register carries it", async () => {
+  await withMux(async ({ fake, mux, session }) => {
+    fake.state.futureArgs.iskron_channel = ["person_said_at"];
+    const a = await session();
+    const seat = { realm: "nks-dev", karta: 931, name: "mark-unstored" };
+    await a.stand(seat);
+    await muxCarrying(fake, mux, [channelOf(fake, "mark-unstored")]);
+    mux.refuseMark = "not_stored";
+    const mark = (await a.rpc("iskron/person_said", {})).result.person_said_at;
+    await waitFor("the line not stored", () =>
+      mux.refusedRows.some((r) => r.person_said_at === mark && r.code === "not_stored"),
+    );
+    mux.refuseMark = false;
+    await sleep(200);
+    await a.stand(seat);
+    await waitFor("the next register carries the mark", () => carrying(fake, mark) === 1);
+  });
+});
+
+test("a register refused person_said_at_invalid goes again without it", async () => {
+  await skillsDaemon("opencode-iskron", async ({ fake, link }) => {
+    fake.state.futureArgs.iskron_channel = ["person_said_at"];
+    await fake.control({ personSaidRefuse: "person_said_at_invalid" });
+    const mark = (await said(link, null, 61)).result.person_said_at;
+    await waitFor("the register again without the mark", () => {
+      const all = registersOf(fake);
+      const at = all.findIndex((c) => c.arguments.person_said_at === mark);
+      return at >= 0 && all.slice(at + 1).some((c) => c.arguments.person_said_at === undefined);
+    });
+    await wait(1100);
+    await usage(link, 4000, 62);
+    await sleep(300);
+    assert.equal(carrying(fake, mark), 1, "the refused mark went once");
+  });
+});
+
 /** The daemon of the thin bridges goes down for a successor; the seat comes back on the dispatcher. */
 async function handOver(a, dir, fake, mux, name) {
   const [first] = await waitFor("daemon", () => daemonPids(dir)[0] && daemonPids(dir));

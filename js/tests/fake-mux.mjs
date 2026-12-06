@@ -52,7 +52,7 @@ export function attachMux(fake, opts = {}) {
     ticks: [], // { at, conn, entries }
     usage: new Map(), // standing_id → расход места из последнего tick
     refusedRows: [], // записи такта, отказанные строкой ({…запись, code})
-    refuseMark: false, // true: строка такта с person_said_at отказана person_said_at_in_future
+    refuseMark: false, // true: строка такта с person_said_at отказана person_said_at_in_future; строка — этим кодом (person_said_at_invalid, not_stored — api 0.218.1)
     pulses: new Map(), // channel_id → последний пульс канала
     trimmed: [], // { channel_id, doing } — строки занятости длиннее предела, ответ status_trimmed
     closeNext: new Map(), // секрет → сколько подписок ответить channel_closed 1000 вместо hello
@@ -185,7 +185,9 @@ export function attachMux(fake, opts = {}) {
       }
       // api 0.218.0: метка человека впереди часов сервера — отказ всей строки.
       if (mux.refuseMark && e.person_said_at) {
-        refuseRow(conn, e, "person_said_at_in_future");
+        const code =
+          typeof mux.refuseMark === "string" ? mux.refuseMark : "person_said_at_in_future";
+        refuseRow(conn, e, code);
         continue;
       }
       // Пульс — головы, хранится по каналу: места записи не требует (#8620 v19).

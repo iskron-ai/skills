@@ -13,7 +13,7 @@ import { pauseOf } from "./muxprobe.ts";
 import { asSeatFrame, deliver, earlyLines, holdEarly, type Sub } from "./muxsub.ts";
 import { createTable, type SubTable } from "./muxtable.ts";
 import { createTicker, type Ticker } from "./muxtick.ts";
-import { namesMark } from "./personmark.ts";
+import { namesMark, notStored } from "./personmark.ts";
 import { log } from "./streams.ts";
 
 export interface Mux extends Pick<SubTable, "liveOf" | "heldOf" | "settled"> {
@@ -148,12 +148,17 @@ export function createMux(url: string, onSocket?: (s: Sub) => void): Mux {
   // A life check of a channel no subscription holds: gone only for a seat the server ended.
   const life = (channel: string, f: Frame): void => lifeOfLetGo(link, channel, f);
   // A line refused for its human mark (personmark.ts): the mark goes no more, the rest goes again.
+  // not_stored (the seat not active at write time) is no refusal of the mark: the next register
+  // carries it again (api 0.218.1).
   function rowRefused(channel: string, f: Frame): void {
-    if (!namesMark(f.code, f.reason, f.message)) return;
+    const unstored = notStored(f.code, f.reason);
+    if (!unstored && !namesMark(f.code, f.reason, f.message)) return;
     const s = byChannel.get(channel);
     // The api names the subscription, never the seat (mux_sub.rs): the line is found by its sub.
     const sub = typeof f.sub === "string" ? f.sub : undefined;
-    for (const mark of ticker.markRefused(channel, sub)) s?.markRefused(mark, "tick");
+    for (const mark of ticker.markRefused(channel, sub))
+      if (unstored) s?.markUnstored(mark);
+      else s?.markRefused(mark, "tick");
   }
   const routes: FrameRoutes = { byRef, byChannel, hello, refused, closed, frame, life, rowRefused };
 

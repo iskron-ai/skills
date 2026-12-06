@@ -112,9 +112,23 @@ export function noteMarkRefused(mark: unknown, how: string, key = H.currentKey):
   if (key) keep(key, { person_said_accepted: accepted, person_said_refused: mark });
 }
 
-/** A refusal naming the field (api 0.218.0: 422 person_said_at_in_future). */
+/**
+ * The seat was not active when the line carrying `mark` was written (not_stored, api 0.218.1):
+ * not refused — no longer taken, so the next register carries it again.
+ */
+export function noteMarkUnstored(mark: unknown, key = H.currentKey): void {
+  if (typeof mark !== "string" || !mark || !key) return;
+  keep(key, { person_said_accepted: withdraw(key, mark) });
+  log(`person_said_at ${mark} not stored (the seat was not active) — the next register carries it`);
+}
+
+/** A refusal naming the field (api 0.218.0: person_said_at_in_future; 0.218.1: _invalid). */
 export const namesMark = (...said: unknown[]): boolean =>
   said.some((x) => typeof x === "string" && x.includes("person_said_at"));
+
+/** The line was not stored, the seat not active at write time (api 0.218.1). */
+export const notStored = (...said: unknown[]): boolean =>
+  said.some((x) => typeof x === "string" && x.includes("not_stored"));
 
 /**
  * The answer to a register that carried `args.person_said_at`: taken — the seat's accepted mark;
