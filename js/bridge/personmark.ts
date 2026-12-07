@@ -6,6 +6,7 @@
 // is only kept from being sent again by itself. A tick refusal names no line: it refuses nothing,
 // its marks only go back to pending.
 import { scoped } from "../shared/scope.ts";
+import { normKarta } from "../shared/seat.ts";
 import { type HoldRecord, keyOf, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
 import { H } from "./holdstate.ts";
 import { log } from "./streams.ts";
@@ -20,10 +21,11 @@ const M = scoped(() => ({
 
 type Seat = { realm?: unknown; karta?: unknown; name?: unknown };
 type Said = Pick<HoldRecord, "person_said_at" | "person_said_accepted" | "person_said_refused">;
+// An agent's register may name the role "#N": the seat's own key holds it as "N" (case №6368).
 const seatKey = (p: Seat | string): string =>
   typeof p === "string"
     ? p
-    : keyOf(String(p.realm ?? ""), String(p.karta ?? ""), String(p.name ?? ""));
+    : keyOf(String(p.realm ?? ""), normKarta(p.karta), String(p.name ?? ""));
 
 /** The seat's taken marks: this session's, else its hold record's (a restored seat). */
 function takenOf(key: string): string[] {
@@ -45,31 +47,46 @@ function keep(key: string, said: Pick<HoldRecord, "person_said_accepted" | "pers
 
 /**
  * What a new mark must be newer than: the accepted one — unless it is later than the clock now (the
- * clock went back; api 0.218.1 dropped such a mark silently): then a fresh mark goes all the same.
+ * clock went back; api 0.218.1 stored such a mark as its own now()): then a fresh mark goes all
+ * the same.
  */
 const barOf = (key: string): string => {
   const taken = acceptedOf(key);
   return taken > new Date().toISOString() ? "" : taken;
 };
 
-/** The mark a register of the seat carries: newer than the accepted and the queued one; else none. */
+/**
+ * The mark a register of the seat carries: newer than the accepted and the queued one; else none.
+ * A mark the seat already had taken never goes again, whatever the clock: the empty bar after the
+ * clock went back lets only a different, fresh stamp through (risk #12638).
+ */
 export function markFor(p: Seat): { person_said_at?: string } {
   const key = seatKey(p);
-  const taken = barOf(key);
+  const bar = barOf(key);
   const mark = H.personSaidAt;
-  return mark && mark > taken && mark > (M.handed.get(key) ?? "") ? { person_said_at: mark } : {};
+  return mark && mark > bar && !takenOf(key).includes(mark) && mark > (M.handed.get(key) ?? "")
+    ? { person_said_at: mark }
+    : {};
 }
 
 /**
  * A hold record's marks return with its seat: the session's mark is the greatest of its own, the
  * record's accepted one and the record's last one — never a refused value, never backwards; an
- * observation not newer than it is then ignored (person-said.ts).
+ * observation not newer than it is then ignored (person-said.ts). After the clock went back, a
+ * mark later than the clock does not compete while one not later than it is there: the accepted
+ * future mark stays only taken (markFor never resends it) and a fresh unsent stamp wins (#12638).
  */
 export function adoptMark(rec: Said): void {
-  for (const mark of [rec.person_said_accepted, rec.person_said_at]) {
-    if (!mark || mark === rec.person_said_refused || M.refused.has(mark)) continue;
-    if (!H.personSaidAt || mark > H.personSaidAt) H.personSaidAt = mark;
-  }
+  const now = new Date().toISOString();
+  const marks = [H.personSaidAt, rec.person_said_accepted, rec.person_said_at].filter(
+    (m): m is string => !!m && m !== rec.person_said_refused && !M.refused.has(m),
+  );
+  const due = marks.filter((m) => m <= now);
+  const best = (due.length ? due : marks).reduce<string | null>(
+    (a, m) => (!a || m > a ? m : a),
+    null,
+  );
+  if (best) H.personSaidAt = best;
 }
 
 /** The server took `mark` for the seat (a register answered, a tick sent); the hold record keeps it. */
@@ -77,6 +94,7 @@ export function noteMarkAccepted(p: Seat | string, mark: unknown): void {
   const key = seatKey(p);
   if (typeof mark !== "string" || !mark || mark <= barOf(key)) return;
   const taken = takenOf(key);
+  if (taken.includes(mark)) return;
   taken.push(mark);
   if (taken.length > 8) taken.shift();
   keep(key, { person_said_accepted: mark });

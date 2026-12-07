@@ -51,8 +51,8 @@ export async function runPersonSaid(msg: JsonRpcMessage): Promise<JsonRpcMessage
     new Date(observed).toISOString() === observed;
   if (observed !== undefined && !valid)
     return { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "Invalid observed_at" } };
-  // A mark later than the clock now: the clock went back (api 0.218.1 drops a future mark
-  // silently, no refusal tells it) — a fresh stamp replaces it; the server keeps its greatest.
+  // A mark later than the clock now: the clock went back (api 0.218.1 stores a future mark as its
+  // own now(), no refusal tells it) — a fresh stamp replaces it; the server keeps its greatest.
   const ahead = !!H.personSaidAt && H.personSaidAt > now;
   if (valid && (observed > now || (!ahead && H.personSaidAt && observed <= H.personSaidAt)))
     return {
