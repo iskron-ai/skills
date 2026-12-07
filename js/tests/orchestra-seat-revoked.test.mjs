@@ -70,20 +70,24 @@ test("left's by: own account defers to the registry, another account is foreign"
   assert.equal(revokedForRole(old, role).revoked, true);
 });
 
-test("left's by.id names the revoking seat and wins over the registry", () => {
+test("left's by.id: only the seat itself is its own release, any other seat is foreign", () => {
   const sat = "66666666-6666-4666-8666-666666666666";
-  const run = [seat];
   const left = (who, by) => page([joined, leftEntry(2, who, "revoked", { karta: role, byId: by })]);
+  // The fifth argument is the run-seat groups an earlier rule took as parenthood: ignored now,
+  // passed so the probe fails on that rule.
+  const rev = (who, by, own = new Set(), groups = []) =>
+    revokedForRole(left(who, by), role, own, new Set(), groups).revoked;
   // Self: not counted, with or without the registry.
-  assert.equal(revokedForRole(left(seat, seat), role).revoked, false);
-  // The run seat revoking its satellite: not counted.
-  assert.equal(revokedForRole(left(sat, seat), role, new Set(), new Set(), [run]).revoked, false);
+  assert.equal(rev(seat, seat), false);
+  assert.equal(rev(seat, seat, new Set([seat])), false);
+  // (i) A registered run's seat revoking an unrelated seat: foreign.
+  assert.equal(rev(stranger, seat, new Set(), [[seat]]), true);
+  // (ii) A satellite revoking its parent: foreign.
+  assert.equal(rev(seat, sat, new Set([seat]), [[seat, sat]]), true);
+  // A parent revoking its satellite: foreign too — no record links the two.
+  assert.equal(rev(sat, seat, new Set(), [[seat]]), true);
   // Another seat: foreign, even with an own exit in the registry.
-  const other = left(seat, stranger);
-  assert.equal(revokedForRole(other, role, new Set([seat]), new Set(), [run]).revoked, true);
-  // A seat of another run is not the left seat's parent.
-  const runs = [[seat], [sat]];
-  assert.equal(revokedForRole(left(seat, sat), role, new Set(), new Set(), runs).revoked, true);
+  assert.equal(rev(seat, stranger, new Set([seat]), [[seat]]), true);
   // A foreign stop order on the seat still counts it.
   assert.equal(revokedForRole(left(seat, seat), role, new Set(), new Set([seat])).revoked, true);
 });
@@ -110,14 +114,14 @@ const labLeftById = (gone, by) => ({
   payload: { by: { id: by }, karta: { id: LAB2.role, seq: 8 }, reason: "revoked" },
 });
 
-test("LAB journal with by.id: self and parent are own, another seat is foreign", () => {
-  const rev = (gone, by, own = new Set(), families = []) =>
-    revokedForRole(page([labLeftById(gone, by)]), LAB2.role, own, new Set(), families).revoked;
+test("LAB journal with by.id: self is own, another seat and a satellite's parent are foreign", () => {
+  const rev = (gone, by, own = new Set(), groups = []) =>
+    revokedForRole(page([labLeftById(gone, by)]), LAB2.role, own, new Set(), groups).revoked;
   assert.equal(page([labLeftById(LAB2.a1, LAB2.a1)])[0].by_standing, LAB2.a1);
   assert.equal(rev(LAB2.a1, LAB2.a1), false);
   assert.equal(rev(LAB2.a2, LAB2.lead, new Set([LAB2.a2]), [[LAB2.a2]]), true);
-  assert.equal(rev(LAB2.s4, LAB2.p4, new Set(), [[LAB2.p4]]), false);
-  assert.equal(rev(LAB2.s4, LAB2.p4), true, "a parent the registry does not know is foreign");
+  assert.equal(rev(LAB2.s4, LAB2.p4, new Set(), [[LAB2.p4]]), true);
+  assert.equal(rev(LAB2.s4, LAB2.p4), true);
 });
 
 // The journal as LAB wrote it (stand run, 2026-12-06, case №6338; one account holds every seat):

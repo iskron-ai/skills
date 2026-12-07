@@ -127,8 +127,9 @@ test("dsh: platform-authored own exit revoke uses the registry and continues", a
   assert.equal(o.dshCalls().length, 2);
 });
 
-// The left's by.id (nks-api after 0.218.1): the seat whose session revoked it. Its own or its
-// run seat's — the call's release; any other seat's — foreign, whatever the registry says.
+// The left's by.id (nks-api cdffdc29): the seat whose session revoked it. Only the seat itself
+// is its own release; any other seat — the call's run seat too — is foreign, whatever the
+// registry says: no record links a satellite to its parent.
 const SATELLITE = "66666666-6666-4666-8666-666666666666";
 const byId = (n, seat, by) => ({
   ...revoked(n),
@@ -138,7 +139,8 @@ const byId = (n, seat, by) => ({
 });
 for (const [what, seat, by, blocked] of [
   ["another seat's session is foreign despite the registry's own exit", SEAT, OTHER_SEAT, true],
-  ["the run seat revoking its satellite is the call's own", SATELLITE, SEAT, false],
+  ["the run seat revoking its satellite is foreign", SATELLITE, SEAT, true],
+  ["the run seat revoking an unrelated seat of the role is foreign", OTHER_SEAT, SEAT, true],
   ["a satellite revoking itself is its own release", SATELLITE, SATELLITE, false],
 ]) {
   test(`dsh: by.id — ${what}`, async (t) => {

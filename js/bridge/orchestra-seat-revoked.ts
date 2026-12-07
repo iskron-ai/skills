@@ -9,16 +9,7 @@ export function revokedForRole(
   role: string,
   own: ReadonlySet<string> = new Set(),
   stopped: ReadonlySet<string> = new Set(),
-  families: readonly (readonly string[])[] = [],
 ): { revoked: boolean; unmatched: string[] } {
-  // The left's by.id names the seat whose session revoked it (#12607): the seat itself, or the
-  // run seat it was a satellite of, is its own release — a seat of the registry's runs revokes
-  // its own satellites; a seat of another run of the case is not the left seat's parent.
-  const ownBySeat = (seat: string, by: string): boolean => {
-    if (by === seat) return true;
-    const home = families.find((f) => f.includes(seat));
-    return home ? home.includes(by) : families.some((f) => f.includes(by));
-  };
   const joins = new Map<string, string>();
   const users = new Map<string, string>();
   for (const e of entries) {
@@ -36,9 +27,12 @@ export function revokedForRole(
     // older api): the seat's own release and a revoke by its account's person carry the same
     // `by`. Only another account is proof of a foreign end; otherwise a proven own exit in the
     // registry tells the two apart.
+    // With by.id (the seat whose session revoked it, #12607) only the seat itself is its own
+    // release: no record links a satellite to its parent or a seat to a run, so any other seat —
+    // a parent revoking its satellite too — is foreign; a false refusal is the safe side.
     const seatUser = users.get(seat);
     const mine = e.by_standing
-      ? ownBySeat(seat, e.by_standing)
+      ? e.by_standing === seat
       : !(e.by_user && seatUser && e.by_user !== seatUser) &&
         (e.author_standing_id === seat || (!e.author_standing_id && own.has(seat)));
     if (!stopped.has(seat) && mine) continue;
@@ -69,7 +63,7 @@ export async function seatRevoked(
       relevant.filter((r) => r.closed === "client_exited" && !r.foreign_stop).flatMap(seats),
     );
     const stopped = new Set(relevant.filter((r) => !!r.foreign_stop).flatMap(seats));
-    const result = revokedForRole(entries, role, own, stopped, relevant.map(seats));
+    const result = revokedForRole(entries, role, own, stopped);
     // A missing joined entry is not evidence of revocation; report the seat once, never guess.
     for (const seat of result.unmatched) {
       const key = `${room}|${seat}`;
