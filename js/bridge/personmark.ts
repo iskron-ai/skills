@@ -54,12 +54,18 @@ const barOf = (key: string): string => {
   return taken > new Date().toISOString() ? "" : taken;
 };
 
-/** The mark a register of the seat carries: newer than the accepted and the queued one; else none. */
+/**
+ * The mark a register of the seat carries: newer than the accepted and the queued one; else none.
+ * A mark the seat already had taken never goes again, whatever the clock: the empty bar after the
+ * clock went back lets only a different, fresh stamp through (risk #12638).
+ */
 export function markFor(p: Seat): { person_said_at?: string } {
   const key = seatKey(p);
-  const taken = barOf(key);
+  const bar = barOf(key);
   const mark = H.personSaidAt;
-  return mark && mark > taken && mark > (M.handed.get(key) ?? "") ? { person_said_at: mark } : {};
+  return mark && mark > bar && !takenOf(key).includes(mark) && mark > (M.handed.get(key) ?? "")
+    ? { person_said_at: mark }
+    : {};
 }
 
 /**
@@ -79,6 +85,7 @@ export function noteMarkAccepted(p: Seat | string, mark: unknown): void {
   const key = seatKey(p);
   if (typeof mark !== "string" || !mark || mark <= barOf(key)) return;
   const taken = takenOf(key);
+  if (taken.includes(mark)) return;
   taken.push(mark);
   if (taken.length > 8) taken.shift();
   keep(key, { person_said_accepted: mark });

@@ -276,6 +276,54 @@ test("the clock went back after a tick refusal: the next prompt's stamp goes by 
 test("the clock went back after a silent drop: the next prompt's stamp goes by tick", () =>
   clockBack(false));
 
+// Risk #12638: the future mark went by tick, the clock went back. With no new human word an
+// agent's register carries nothing — the same future mark never goes again (api 0.218.1 clamps
+// it to its own now, the stored mark would creep). A fresh prompt's corrected stamp goes once,
+// and a register after it carries nothing.
+for (const karta of ["#931", "931"]) {
+  test(`the clock went back: a register with karta ${karta} never resends the taken future mark`, async () => {
+    const shiftDir = mkdtempSync(join(tmpdir(), "clock-shift-"));
+    const shiftFile = join(shiftDir, "shift");
+    writeFileSync(shiftFile, "0");
+    try {
+      await withMux(
+        async ({ fake, mux, session }) => {
+          fake.state.futureArgs.iskron_channel = ["person_said_at"];
+          const a = await session();
+          await a.stand({ realm: "nks-dev", karta: 931, name: "mark-creep" });
+          await muxCarrying(fake, mux, [channelOf(fake, "mark-creep")]);
+          writeFileSync(shiftFile, String(HOUR));
+          await sleep(100);
+          const future = (await a.rpc("iskron/person_said", {})).result.person_said_at;
+          await waitFor("the future mark ticked", () => ticked(mux, future) === 1);
+          writeFileSync(shiftFile, "0");
+          await sleep(100);
+          const register = async () => {
+            const r = await a.rpc("tools/call", {
+              name: "iskron_channel",
+              arguments: { action: "register", realm: "nks-dev", karta, name: "mark-creep" },
+            });
+            assert.ok(!r.result?.isError, textOf(r));
+          };
+          await register();
+          assert.equal(carrying(fake, future), 0, "no new word: the future mark is not resent");
+          const fresh = (await a.rpc("iskron/person_said", {})).result.person_said_at;
+          assert.ok(fresh < future, `the corrected stamp ${fresh} replaces ${future}`);
+          await waitFor("the corrected stamp ticked", () => ticked(mux, fresh) === 1);
+          await register();
+          await sleep(200);
+          assert.equal(ticked(mux, fresh), 1, "the corrected stamp went once");
+          assert.equal(carrying(fake, fresh), 0, "a register after it carries nothing");
+          assert.equal(carrying(fake, future), 0, "nor the future mark");
+        },
+        { daemonEnv: clockShiftEnv(shiftFile) },
+      );
+    } finally {
+      rmSync(shiftDir, { recursive: true, force: true });
+    }
+  });
+}
+
 // api 0.218.1: the remaining refusals of the mark are person_said_at_invalid — refused as before —
 // and not_stored (the seat was not active at write time) — not refused, carried again.
 test("a tick line not_stored: the mark is not refused, the next register carries it", async () => {
