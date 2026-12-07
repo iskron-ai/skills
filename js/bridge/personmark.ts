@@ -47,7 +47,8 @@ function keep(key: string, said: Pick<HoldRecord, "person_said_accepted" | "pers
 
 /**
  * What a new mark must be newer than: the accepted one — unless it is later than the clock now (the
- * clock went back; api 0.218.1 dropped such a mark silently): then a fresh mark goes all the same.
+ * clock went back; api 0.218.1 stored such a mark as its own now()): then a fresh mark goes all
+ * the same.
  */
 const barOf = (key: string): string => {
   const taken = acceptedOf(key);
