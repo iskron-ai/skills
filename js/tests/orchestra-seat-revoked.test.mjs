@@ -277,3 +277,47 @@ for (const [reason, authorRole, blocked] of [
     assert.equal(o.launches().length, blocked ? 0 : 1);
   });
 }
+
+// At the step boundary, a fresh invite of the role after its satellite's revoke, the left in
+// LAB's shape (nks-api b1e5fdcd: by = {id}, satellite_of a string id).
+const parent = "77777777-7777-4777-8777-777777777777";
+const third = "88888888-8888-4888-8888-888888888888";
+for (const [what, by, satelliteOf, blocked] of [
+  ["the parent revokes its satellite, satellite_of a string: launched", parent, parent, false],
+  ["a third seat revokes, satellite_of the parent: seat_revoked", third, parent, true],
+  [
+    "satellite_of as {id}: absent, the parent is foreign: seat_revoked",
+    parent,
+    { id: parent },
+    true,
+  ],
+]) {
+  test(`fresh invite: ${what}`, async (t) => {
+    const o = await leading(t);
+    await o.queue([invite(3, GOOD)]);
+    o.fake.state.caseRooms[ROOM] = {
+      status: "open",
+      entries: [
+        { id: 1, kind: "joined", author_standing_id: seat, author_karta_node_id: role },
+        {
+          id: 2,
+          kind: "left",
+          author_kind: "platform",
+          author_standing_id: null,
+          line: { key: `member:${seat}` },
+          payload: {
+            by: { id: by },
+            karta: { id: role, seq: 5 },
+            reason: "revoked",
+            satellite_of: satelliteOf,
+          },
+        },
+        { id: 3, kind: "invite", to_karta_node_id: role },
+      ],
+    };
+    const r = await o.step();
+    assert.match(r.out, blocked ? /invite 3: seat_revoked/ : /invite 3: launched/, r.out);
+    assert.doesNotMatch(r.out, blocked ? /launched/ : /seat_revoked/, r.out);
+    assert.equal(o.launches().length, blocked ? 0 : 1);
+  });
+}
