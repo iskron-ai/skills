@@ -27,12 +27,12 @@ export function revokedForRole(
     // older api): the seat's own release and a revoke by its account's person carry the same
     // `by`. Only another account is proof of a foreign end; otherwise a proven own exit in the
     // registry tells the two apart.
-    // With by.id (the seat whose session revoked it, #12607) only the seat itself is its own
-    // release: no record links a satellite to its parent or a seat to a run, so any other seat —
-    // a parent revoking its satellite too — is foreign; a false refusal is the safe side.
+    // With by.id (the seat whose session revoked it, #12607) the seat itself and the seat it was
+    // raised next to (the left's own satellite_of) are its own release; any other seat is
+    // foreign — a false refusal is the safe side.
     const seatUser = users.get(seat);
     const mine = e.by_standing
-      ? e.by_standing === seat
+      ? e.by_standing === seat || e.by_standing === e.satellite_of
       : !(e.by_user && seatUser && e.by_user !== seatUser) &&
         (e.author_standing_id === seat || (!e.author_standing_id && own.has(seat)));
     if (!stopped.has(seat) && mine) continue;

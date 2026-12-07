@@ -127,19 +127,28 @@ test("dsh: platform-authored own exit revoke uses the registry and continues", a
   assert.equal(o.dshCalls().length, 2);
 });
 
-// The left's by.id (nks-api cdffdc29): the seat whose session revoked it. Only the seat itself
-// is its own release; any other seat — the call's run seat too — is foreign, whatever the
-// registry says: no record links a satellite to its parent.
+// The left's by.id (nks-api cdffdc29): the seat whose session revoked it; satellite_of (nks-api
+// b1e5fdcd): the seat the left seat was raised next to. The seat itself and that parent are its
+// own release; any other seat — the call's run seat too — is foreign, whatever the registry says.
 const SATELLITE = "66666666-6666-4666-8666-666666666666";
-const byId = (n, seat, by) => ({
+const byId = (n, seat, by, satelliteOf) => ({
   ...revoked(n),
   author_standing_id: null,
   line: { key: `member:${seat}` },
-  payload: { reason: "revoked", by: { id: by }, karta: { id: KARTA, seq: 5 } },
+  payload: {
+    reason: "revoked",
+    by: { id: by },
+    karta: { id: KARTA, seq: 5 },
+    ...(satelliteOf && { satellite_of: satelliteOf }),
+  },
 });
-for (const [what, seat, by, blocked] of [
+for (const [what, seat, by, blocked, satelliteOf] of [
   ["another seat's session is foreign despite the registry's own exit", SEAT, OTHER_SEAT, true],
-  ["the run seat revoking its satellite is foreign", SATELLITE, SEAT, true],
+  ["the run seat revoking its satellite, no satellite_of, is foreign", SATELLITE, SEAT, true],
+  ["the parent revoking its satellite (satellite_of) is own", SATELLITE, SEAT, false, SEAT],
+  ["satellite_of present, a third seat revoking, is foreign", SATELLITE, OTHER_SEAT, true, SEAT],
+  ["satellite_of as {id}, not LAB's string, is absent", SATELLITE, SEAT, true, { id: SEAT }],
+  ["a satellite revoking its parent is foreign", SEAT, SATELLITE, true],
   ["the run seat revoking an unrelated seat of the role is foreign", OTHER_SEAT, SEAT, true],
   ["a satellite revoking itself is its own release", SATELLITE, SATELLITE, false],
 ]) {
@@ -150,7 +159,7 @@ for (const [what, seat, by, blocked] of [
       inviteEntry(601),
       { ...joined(602, SEAT, 601), author_karta_node_id: KARTA },
       { ...joined(603, SATELLITE, null), author_karta_node_id: KARTA },
-      byId(604, seat, by),
+      byId(604, seat, by, satelliteOf),
       ...(seat === SEAT ? [ownerless(605)] : []),
       askRole(606),
     ]);

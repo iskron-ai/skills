@@ -84,12 +84,73 @@ test("left's by.id: only the seat itself is its own release, any other seat is f
   assert.equal(rev(stranger, seat, new Set(), [[seat]]), true);
   // (ii) A satellite revoking its parent: foreign.
   assert.equal(rev(seat, sat, new Set([seat]), [[seat, sat]]), true);
-  // A parent revoking its satellite: foreign too — no record links the two.
+  // A parent revoking its satellite, the left without satellite_of: foreign — nothing links the two.
   assert.equal(rev(sat, seat, new Set(), [[seat]]), true);
   // Another seat: foreign, even with an own exit in the registry.
   assert.equal(rev(seat, stranger, new Set([seat]), [[seat]]), true);
   // A foreign stop order on the seat still counts it.
   assert.equal(revokedForRole(left(seat, seat), role, new Set(), new Set([seat])).revoked, true);
+});
+
+test("left's satellite_of: the parent revoking its satellite is own, a third seat is not", () => {
+  const sat = "66666666-6666-4666-8666-666666666666";
+  const left = (who, by, satelliteOf) =>
+    page([joined, leftEntry(2, who, "revoked", { karta: role, byId: by, satelliteOf })]);
+  const rev = (who, by, satelliteOf) => revokedForRole(left(who, by, satelliteOf), role).revoked;
+  assert.equal(left(sat, seat, seat)[1].satellite_of, seat);
+  // The parent named by satellite_of revokes its satellite: own.
+  assert.equal(rev(sat, seat, seat), false);
+  // satellite_of present, a third seat revokes: foreign.
+  assert.equal(rev(sat, stranger, seat), true);
+  // A satellite revokes its parent; the parent's left has no satellite_of: foreign.
+  assert.equal(rev(seat, sat), true);
+  // Self with satellite_of: still own; a foreign stop order still counts it.
+  assert.equal(rev(sat, sat, seat), false);
+  const stopped = revokedForRole(left(sat, seat, seat), role, new Set(), new Set([sat]));
+  assert.equal(stopped.revoked, true);
+  // Only a non-empty string is satellite_of; any other shape is absent: the parent is foreign.
+  for (const shape of [{ id: seat }, 42, null, ""]) {
+    const e = page([joined, leftEntry(2, sat, "revoked", { karta: role, byId: seat })]);
+    e[1] = parseLeftWith(sat, seat, shape);
+    assert.equal(e[1].satellite_of, null, JSON.stringify(shape));
+    assert.equal(revokedForRole(e, role).revoked, true, JSON.stringify(shape));
+  }
+});
+
+const parseLeftWith = (gone, by, satelliteOf) =>
+  page([
+    {
+      id: 2,
+      kind: "left",
+      author_standing_id: null,
+      line: { key: `member:${gone}` },
+      payload: {
+        reason: "revoked",
+        by: { id: by },
+        karta: { id: role },
+        satellite_of: satelliteOf,
+      },
+    },
+  ])[0];
+
+// The lefts as LAB wrote them with nks-api b1e5fdcd (stand run 2026-12-07, case №6338):
+// satellite_of is the parent seat's id as a plain string.
+test("LAB journal with satellite_of: the parent's revoke is own, a third seat's is foreign", () => {
+  const R = "f7b7ccbe-f855-4ba1-b333-2872eaed28e0";
+  const p = "e749b5be-1d4d-4625-8174-abe676834140";
+  const lead = "d3dee5b8-b106-4a83-b38a-5f791a9a7710";
+  const lab = (gone, by) => ({
+    id: 6,
+    kind: "left",
+    author_standing_id: null,
+    line: { key: `member:${gone}` },
+    payload: { by: { id: by }, karta: { id: R, seq: 5 }, reason: "revoked", satellite_of: p },
+  });
+  const s1 = "0d2f3a61-56bf-4ac6-941c-db898a3af83e";
+  const s2 = "1fadcf40-498d-4398-99bd-f58814db6b4b";
+  assert.equal(page([lab(s1, p)])[0].satellite_of, p);
+  assert.equal(revokedForRole(page([lab(s1, p)]), R).revoked, false);
+  assert.equal(revokedForRole(page([lab(s2, lead)]), R).revoked, true);
 });
 
 // The left as LAB wrote it with nks-api cdffdc29 (stand run 2026-12-07, case №6338): by = {id}
@@ -213,6 +274,50 @@ for (const [reason, authorRole, blocked] of [
     };
     const r = await o.step();
     assert.match(r.out, blocked ? /invite 3: seat_revoked/ : /invite 3: launched/, r.out);
+    assert.equal(o.launches().length, blocked ? 0 : 1);
+  });
+}
+
+// At the step boundary, a fresh invite of the role after its satellite's revoke, the left in
+// LAB's shape (nks-api b1e5fdcd: by = {id}, satellite_of a string id).
+const parent = "77777777-7777-4777-8777-777777777777";
+const third = "88888888-8888-4888-8888-888888888888";
+for (const [what, by, satelliteOf, blocked] of [
+  ["the parent revokes its satellite, satellite_of a string: launched", parent, parent, false],
+  ["a third seat revokes, satellite_of the parent: seat_revoked", third, parent, true],
+  [
+    "satellite_of as {id}: absent, the parent is foreign: seat_revoked",
+    parent,
+    { id: parent },
+    true,
+  ],
+]) {
+  test(`fresh invite: ${what}`, async (t) => {
+    const o = await leading(t);
+    await o.queue([invite(3, GOOD)]);
+    o.fake.state.caseRooms[ROOM] = {
+      status: "open",
+      entries: [
+        { id: 1, kind: "joined", author_standing_id: seat, author_karta_node_id: role },
+        {
+          id: 2,
+          kind: "left",
+          author_kind: "platform",
+          author_standing_id: null,
+          line: { key: `member:${seat}` },
+          payload: {
+            by: { id: by },
+            karta: { id: role, seq: 5 },
+            reason: "revoked",
+            satellite_of: satelliteOf,
+          },
+        },
+        { id: 3, kind: "invite", to_karta_node_id: role },
+      ],
+    };
+    const r = await o.step();
+    assert.match(r.out, blocked ? /invite 3: seat_revoked/ : /invite 3: launched/, r.out);
+    assert.doesNotMatch(r.out, blocked ? /launched/ : /seat_revoked/, r.out);
     assert.equal(o.launches().length, blocked ? 0 : 1);
   });
 }
