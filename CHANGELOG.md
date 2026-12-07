@@ -1,5 +1,22 @@
 # Changelog
 
+## [8.22.0](https://github.com/iskron-ai/skills/compare/v8.21.0...v8.22.0) (2026-12-07)
+
+
+### Features
+
+* **skills:** practice rules from review cases go to reality-audit, reviewer, worker and the door ([#990](https://github.com/iskron-ai/skills/issues/990)) ([df3ecc4](https://github.com/iskron-ai/skills/commit/df3ecc4cfc01219a1137ec7bb52f07a145a3bff8))
+
+
+### Bug Fixes
+
+* **bridge:** a left's by.id decides an own revoke before the registry; a tick refusal naming standing_id resends only that seat ([#994](https://github.com/iskron-ai/skills/issues/994)) ([387d397](https://github.com/iskron-ai/skills/commit/387d397ab957d6d528fb571a7190d0aaed2cc050))
+* **bridge:** a left's satellite_of makes the parent's revoke of its satellite an own release ([#995](https://github.com/iskron-ai/skills/issues/995)) ([c00b5e2](https://github.com/iskron-ai/skills/commit/c00b5e2a50630394b250e123dd6fc316f773a3cb))
+* **bridge:** an agent register naming the role "#N" finds the seat's accepted human mark ([#997](https://github.com/iskron-ai/skills/issues/997)) ([5da46f2](https://github.com/iskron-ai/skills/commit/5da46f22b9e1471711bc9e9254c3ef54ff25e1fd))
+* **bridge:** read the revoked seat's role and revoker from the case's left entry ([#992](https://github.com/iskron-ai/skills/issues/992)) ([8f58a0d](https://github.com/iskron-ai/skills/commit/8f58a0d204dbae0f9635f57429c3d3a3b7ae5385))
+* **bridge:** send person_said_at only when newer than the accepted mark; a refusal of it never blocks the register ([#993](https://github.com/iskron-ai/skills/issues/993)) ([5d45117](https://github.com/iskron-ai/skills/commit/5d45117fbd1b664e3298ee0f34cac8f331e3fde5))
+* **skills:** practice rules read whole by worker and reviewer; Architect step by the asker's contour ([#996](https://github.com/iskron-ai/skills/issues/996)) ([fe88b05](https://github.com/iskron-ai/skills/commit/fe88b05907b4edd4ba15955a8bf1a5dbaafd2778))
+
 ## [8.21.0](https://github.com/iskron-ai/skills/compare/v8.20.0...v8.21.0) (2026-12-05)
 
 
