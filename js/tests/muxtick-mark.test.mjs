@@ -39,6 +39,22 @@ test("two seats on one sub, one refusal: both marks back to pending once, each s
   assert.equal(frames.length, 0);
 });
 
+test("a refusal naming standing_id: only that seat's marks back to pending, only its line again", async () => {
+  const sub = { now: "s1" };
+  const { t, frames } = ticker(sub);
+  t.put({ channel_id: "c", standing_id: "B", usage: { tokens: 1 }, person_said_at: "m1" });
+  t.put({ channel_id: "c", standing_id: "A", usage: { tokens: 10 }, person_said_at: "m2" });
+  await tact();
+  frames.length = 0;
+  assert.deepEqual(t.markRefused("c", "s1", "A"), ["m2"]);
+  await tact();
+  assert.deepEqual(bySeat(frames), { A: 10 });
+  assert.ok(!rows(frames).some((e) => e.person_said_at), "the line goes without the mark");
+  frames.length = 0;
+  assert.deepEqual(t.markRefused("c", "s1", "A"), [], "once");
+  assert.deepEqual(t.markRefused("c", "s1"), ["m1"], "B's mark untouched until its own refusal");
+});
+
 test("a delayed refusal from an old sub returns only the marks sent under it", async () => {
   const sub = { now: "s1" };
   const { t } = ticker(sub);

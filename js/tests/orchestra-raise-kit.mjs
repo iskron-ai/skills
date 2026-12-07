@@ -286,7 +286,9 @@ export function caseHistory(fake, invites) {
 
 /** A platform left as the api writes it (observed on LAB, #12607): the seat in the line key,
  * payload {reason, by?: the account, karta?: the seat's role}; without karta and by — the old form. */
-export function leftEntry(id, seat, reason, { karta, by } = {}) {
+/** `by` — the revoking account (a revoke from no seat's session); `byId` — the seat whose
+ * session revoked it (payload by = {id}, nks-api after 0.218.1). */
+export function leftEntry(id, seat, reason, { karta, by, byId } = {}) {
   return {
     id,
     kind: "left",
@@ -297,6 +299,7 @@ export function leftEntry(id, seat, reason, { karta, by } = {}) {
     payload: {
       reason,
       ...(by && { by: { handle: "@acct", name: "acct", user: by } }),
+      ...(byId && { by: { id: byId } }),
       ...(karta && { karta: { id: karta, seq: 5 } }),
     },
   };

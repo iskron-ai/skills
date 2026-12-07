@@ -34,8 +34,9 @@ export interface Ticker {
    * The server refused a line carrying person_said_at under the subscription `sub` (muxmarks.ts):
    * the marks sent under it are returned (back to pending, personmark.ts); the seats that went
    * under it send their busy line and usage again without the mark, under anything newer waiting.
+   * `standing` — the refused line's seat, when the frame named it: that seat only.
    */
-  markRefused(channel: string, sub?: string): string[];
+  markRefused(channel: string, sub?: string, standing?: string): string[];
 }
 
 /**
@@ -118,8 +119,10 @@ export function createTicker(
       marked.drop(channel);
     },
     take,
-    markRefused(channel, sub) {
-      const { marks, rows } = marked.refused(channel, sub);
+    markRefused(channel, sub, standing) {
+      const seat =
+        standing === undefined ? undefined : keyOf({ channel_id: channel, standing_id: standing });
+      const { marks, rows } = marked.refused(channel, sub, seat);
       for (const [key, row] of rows)
         if (typeof row.status === "string" || row.usage)
           waiting.set(key, { ...row, ...waiting.get(key) });
