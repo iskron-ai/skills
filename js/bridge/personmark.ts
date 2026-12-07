@@ -71,13 +71,21 @@ export function markFor(p: Seat): { person_said_at?: string } {
 /**
  * A hold record's marks return with its seat: the session's mark is the greatest of its own, the
  * record's accepted one and the record's last one — never a refused value, never backwards; an
- * observation not newer than it is then ignored (person-said.ts).
+ * observation not newer than it is then ignored (person-said.ts). After the clock went back, a
+ * mark later than the clock does not compete while one not later than it is there: the accepted
+ * future mark stays only taken (markFor never resends it) and a fresh unsent stamp wins (#12638).
  */
 export function adoptMark(rec: Said): void {
-  for (const mark of [rec.person_said_accepted, rec.person_said_at]) {
-    if (!mark || mark === rec.person_said_refused || M.refused.has(mark)) continue;
-    if (!H.personSaidAt || mark > H.personSaidAt) H.personSaidAt = mark;
-  }
+  const now = new Date().toISOString();
+  const marks = [H.personSaidAt, rec.person_said_accepted, rec.person_said_at].filter(
+    (m): m is string => !!m && m !== rec.person_said_refused && !M.refused.has(m),
+  );
+  const due = marks.filter((m) => m <= now);
+  const best = (due.length ? due : marks).reduce<string | null>(
+    (a, m) => (!a || m > a ? m : a),
+    null,
+  );
+  if (best) H.personSaidAt = best;
 }
 
 /** The server took `mark` for the seat (a register answered, a tick sent); the hold record keeps it. */

@@ -400,6 +400,52 @@ test("a mark still queued for the tact when the daemon stops goes once with the 
   );
 });
 
+// Risk #12638 across a handover: the future mark was taken at clock +1 h, the clock went back, a
+// fresh prompt's stamp waits unsent when the daemon stops. The successor takes the fresh stamp,
+// not the taken future mark: one register carries it, the future mark never goes again.
+test("after the clock went back, a fresh unsent mark survives a handover; the future one stays taken", async () => {
+  const shiftDir = mkdtempSync(join(tmpdir(), "clock-shift-"));
+  const shiftFile = join(shiftDir, "shift");
+  writeFileSync(shiftFile, String(HOUR));
+  try {
+    await withMux(
+      async ({ fake, mux, dir, thin }) => {
+        fake.state.futureArgs.iskron_channel = ["person_said_at"];
+        // The probe's own daemon carries the shifted clock (a daemon a thin bridge raises does not
+        // get NODE_OPTIONS); the successor the thin bridge raises runs on the true clock.
+        const a = await thin();
+        await a.stand({ realm: "nks-dev", karta: 931, name: "mark-handback" });
+        const future = (await a.rpc("iskron/person_said", {})).result.person_said_at;
+        assert.ok(Date.parse(future) > Date.now() + HOUR / 2, `${future} is an hour ahead`);
+        await waitFor("the future mark taken", () => carrying(fake, future) === 1);
+        writeFileSync(shiftFile, "0");
+        await sleep(100);
+        const fresh = (await a.rpc("iskron/person_said", {})).result.person_said_at;
+        assert.ok(fresh < future, `the corrected stamp ${fresh} replaces ${future}`);
+        await sleep(200);
+        const sent = () =>
+          carrying(fake, fresh) +
+          mux.ticks.flatMap((t) => t.entries).filter((e) => e.person_said_at === fresh).length;
+        assert.equal(sent(), 0, "the fresh mark waits for the usage gap");
+        mux.mode = "mux";
+        await handOver(a, dir, fake, mux, "mark-handback");
+        await waitFor("the fresh mark goes after the handover", () => sent() > 0);
+        await a.stand({ realm: "nks-dev", karta: 931, name: "mark-handback" });
+        await sleep(700);
+        assert.equal(sent(), 1, "the fresh mark goes exactly once");
+        assert.equal(carrying(fake, future), 1, "the future mark never goes again");
+        assert.ok(
+          !mux.ticks.some((t) => t.entries.some((e) => e.person_said_at === future)),
+          "nor by tick",
+        );
+      },
+      { mode: "old", daemonEnv: clockShiftEnv(shiftFile) },
+    );
+  } finally {
+    rmSync(shiftDir, { recursive: true, force: true });
+  }
+});
+
 test("a refused mark stays refused across a handover; a newer mark still goes", async () => {
   await withMux(
     async ({ fake, mux, dir, thin }) => {
