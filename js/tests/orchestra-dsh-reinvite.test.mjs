@@ -147,6 +147,7 @@ for (const [what, seat, by, blocked, satelliteOf] of [
   ["the run seat revoking its satellite, no satellite_of, is foreign", SATELLITE, SEAT, true],
   ["the parent revoking its satellite (satellite_of) is own", SATELLITE, SEAT, false, SEAT],
   ["satellite_of present, a third seat revoking, is foreign", SATELLITE, OTHER_SEAT, true, SEAT],
+  ["satellite_of as {id}, not LAB's string, is absent", SATELLITE, SEAT, true, { id: SEAT }],
   ["a satellite revoking its parent is foreign", SEAT, SATELLITE, true],
   ["the run seat revoking an unrelated seat of the role is foreign", OTHER_SEAT, SEAT, true],
   ["a satellite revoking itself is its own release", SATELLITE, SATELLITE, false],

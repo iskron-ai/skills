@@ -108,7 +108,30 @@ test("left's satellite_of: the parent revoking its satellite is own, a third sea
   assert.equal(rev(sat, sat, seat), false);
   const stopped = revokedForRole(left(sat, seat, seat), role, new Set(), new Set([sat]));
   assert.equal(stopped.revoked, true);
+  // Only a non-empty string is satellite_of; any other shape is absent: the parent is foreign.
+  for (const shape of [{ id: seat }, 42, null, ""]) {
+    const e = page([joined, leftEntry(2, sat, "revoked", { karta: role, byId: seat })]);
+    e[1] = parseLeftWith(sat, seat, shape);
+    assert.equal(e[1].satellite_of, null, JSON.stringify(shape));
+    assert.equal(revokedForRole(e, role).revoked, true, JSON.stringify(shape));
+  }
 });
+
+const parseLeftWith = (gone, by, satelliteOf) =>
+  page([
+    {
+      id: 2,
+      kind: "left",
+      author_standing_id: null,
+      line: { key: `member:${gone}` },
+      payload: {
+        reason: "revoked",
+        by: { id: by },
+        karta: { id: role },
+        satellite_of: satelliteOf,
+      },
+    },
+  ])[0];
 
 // The lefts as LAB wrote them with nks-api b1e5fdcd (stand run 2026-12-07, case №6338):
 // satellite_of is the parent seat's id as a plain string.

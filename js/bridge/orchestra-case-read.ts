@@ -99,7 +99,8 @@ function entryOf(v: unknown): CaseEntry {
     karta_id: field(p.karta, "id"),
     by_user: field(p.by, "user"),
     by_standing: field(p.by, "id"),
-    satellite_of: text(p.satellite_of) ?? field(p.satellite_of, "id"),
+    // Only the shape LAB writes — a non-empty id string; any other shape counts as absent.
+    satellite_of: text(p.satellite_of),
     cause: text(p.cause),
     gone_standing: text(p.gone_standing),
   };
