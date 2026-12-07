@@ -110,6 +110,26 @@ test("left's satellite_of: the parent revoking its satellite is own, a third sea
   assert.equal(stopped.revoked, true);
 });
 
+// The lefts as LAB wrote them with nks-api b1e5fdcd (stand run 2026-12-07, case №6338):
+// satellite_of is the parent seat's id as a plain string.
+test("LAB journal with satellite_of: the parent's revoke is own, a third seat's is foreign", () => {
+  const R = "f7b7ccbe-f855-4ba1-b333-2872eaed28e0";
+  const p = "e749b5be-1d4d-4625-8174-abe676834140";
+  const lead = "d3dee5b8-b106-4a83-b38a-5f791a9a7710";
+  const lab = (gone, by) => ({
+    id: 6,
+    kind: "left",
+    author_standing_id: null,
+    line: { key: `member:${gone}` },
+    payload: { by: { id: by }, karta: { id: R, seq: 5 }, reason: "revoked", satellite_of: p },
+  });
+  const s1 = "0d2f3a61-56bf-4ac6-941c-db898a3af83e";
+  const s2 = "1fadcf40-498d-4398-99bd-f58814db6b4b";
+  assert.equal(page([lab(s1, p)])[0].satellite_of, p);
+  assert.equal(revokedForRole(page([lab(s1, p)]), R).revoked, false);
+  assert.equal(revokedForRole(page([lab(s2, lead)]), R).revoked, true);
+});
+
 // The left as LAB wrote it with nks-api cdffdc29 (stand run 2026-12-07, case №6338): by = {id}
 // of the revoking seat's session — the seat itself, another seat, or a satellite's parent.
 const LAB2 = {
