@@ -68,6 +68,8 @@ export function attachMux(fake, opts = {}) {
     const conn = holderOf(chan);
     if (conn) send(conn, { ...frame, channel_id: chan });
   };
+  /** Подписка канала на держащем его соединении — sub, который назовёт отказ строки. */
+  mux.subOf = (chan) => holderOf(chan)?.subs.get(chan)?.sub;
   const standingsOf = (chan) =>
     [...(st.channels.get(chan)?.places ?? [])].map(([realm, p]) => ({
       karta_seq: Number(p.karta),
