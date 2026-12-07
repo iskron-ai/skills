@@ -6,6 +6,7 @@
 // is only kept from being sent again by itself. A tick refusal names no line: it refuses nothing,
 // its marks only go back to pending.
 import { scoped } from "../shared/scope.ts";
+import { normKarta } from "../shared/seat.ts";
 import { type HoldRecord, keyOf, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
 import { H } from "./holdstate.ts";
 import { log } from "./streams.ts";
@@ -20,10 +21,11 @@ const M = scoped(() => ({
 
 type Seat = { realm?: unknown; karta?: unknown; name?: unknown };
 type Said = Pick<HoldRecord, "person_said_at" | "person_said_accepted" | "person_said_refused">;
+// An agent's register may name the role "#N": the seat's own key holds it as "N" (case №6368).
 const seatKey = (p: Seat | string): string =>
   typeof p === "string"
     ? p
-    : keyOf(String(p.realm ?? ""), String(p.karta ?? ""), String(p.name ?? ""));
+    : keyOf(String(p.realm ?? ""), normKarta(p.karta), String(p.name ?? ""));
 
 /** The seat's taken marks: this session's, else its hold record's (a restored seat). */
 function takenOf(key: string): string[] {
