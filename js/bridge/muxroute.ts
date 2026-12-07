@@ -147,13 +147,15 @@ export function createMux(url: string, onSocket?: (s: Sub) => void): Mux {
   const closed = (s: Sub, code: number, why: string): void => closedBy(ends, s, code, why);
   // A life check of a channel no subscription holds: gone only for a seat the server ended.
   const life = (channel: string, f: Frame): void => lifeOfLetGo(link, channel, f);
-  // A tick line refused for its human mark, or not_stored (api 0.218.1): the api names the sub,
-  // never the line (mux_sub.rs) — the marks sent under it go back to pending, none is refused;
-  // the rest of those lines goes again (muxmarks.ts, personmark.ts).
+  // A tick line refused for its human mark, or not_stored (api 0.218.1): the api names the sub
+  // and, when the line named one, its standing_id (mux_sub.rs) — the marks sent under it, of
+  // that seat only when named, go back to pending, none is refused; the rest of those lines goes
+  // again (muxmarks.ts, personmark.ts).
   function rowRefused(channel: string, f: Frame): void {
     if (!notStored(f.code, f.reason) && !namesMark(f.code, f.reason, f.message)) return;
     const sub = typeof f.sub === "string" ? f.sub : undefined;
-    const marks = ticker.markRefused(channel, sub);
+    const seat = typeof f.standing_id === "string" && f.standing_id ? f.standing_id : undefined;
+    const marks = ticker.markRefused(channel, sub, seat);
     byChannel.get(channel)?.markPending(marks, String(f.code ?? ""));
   }
   const routes: FrameRoutes = { byRef, byChannel, hello, refused, closed, frame, life, rowRefused };

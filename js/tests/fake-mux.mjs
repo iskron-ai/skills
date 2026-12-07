@@ -68,6 +68,8 @@ export function attachMux(fake, opts = {}) {
     const conn = holderOf(chan);
     if (conn) send(conn, { ...frame, channel_id: chan });
   };
+  /** Подписка канала на держащем его соединении — sub, который назовёт отказ строки. */
+  mux.subOf = (chan) => holderOf(chan)?.subs.get(chan)?.sub;
   const standingsOf = (chan) =>
     [...(st.channels.get(chan)?.places ?? [])].map(([realm, p]) => ({
       karta_seq: Number(p.karta),
@@ -165,17 +167,21 @@ export function attachMux(fake, opts = {}) {
 
   /**
    * Отказ строки такта, как живой API (mux_sub.rs): error{code, reason, channel_id, sub} — sub
-   * подписки канала на соединении (её нет — без sub), никогда standing_id; прочие строки идут.
+   * подписки канала на соединении (её нет — без sub), и standing_id, когда строка его назвала и
+   * подписка есть (api cdffdc29, LAB 2026-12-07: not_subscribed идёт без sub и без standing_id;
+   * `mux.rowSeat = false` — прежний api без него); прочие строки идут.
    */
   const refuseRow = (conn, e, code) => {
     mux.refusedRows.push({ ...e, code });
     const sub = conn.subs.get(e.channel_id)?.sub;
+    const seat = mux.rowSeat !== false && sub && e.standing_id;
     send(conn, {
       type: "error",
       code,
       reason: code,
       channel_id: e.channel_id,
       ...(sub ? { sub } : {}),
+      ...(seat ? { standing_id: seat } : {}),
     });
   };
 

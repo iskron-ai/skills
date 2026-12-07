@@ -127,6 +127,44 @@ test("dsh: platform-authored own exit revoke uses the registry and continues", a
   assert.equal(o.dshCalls().length, 2);
 });
 
+// The left's by.id (nks-api cdffdc29): the seat whose session revoked it. Only the seat itself
+// is its own release; any other seat — the call's run seat too — is foreign, whatever the
+// registry says: no record links a satellite to its parent.
+const SATELLITE = "66666666-6666-4666-8666-666666666666";
+const byId = (n, seat, by) => ({
+  ...revoked(n),
+  author_standing_id: null,
+  line: { key: `member:${seat}` },
+  payload: { reason: "revoked", by: { id: by }, karta: { id: KARTA, seq: 5 } },
+});
+for (const [what, seat, by, blocked] of [
+  ["another seat's session is foreign despite the registry's own exit", SEAT, OTHER_SEAT, true],
+  ["the run seat revoking its satellite is foreign", SATELLITE, SEAT, true],
+  ["the run seat revoking an unrelated seat of the role is foreign", OTHER_SEAT, SEAT, true],
+  ["a satellite revoking itself is its own release", SATELLITE, SATELLITE, false],
+]) {
+  test(`dsh: by.id — ${what}`, async (t) => {
+    const o = await asleep(t, 601);
+    await o.room("open", [
+      share(601),
+      inviteEntry(601),
+      { ...joined(602, SEAT, 601), author_karta_node_id: KARTA },
+      { ...joined(603, SATELLITE, null), author_karta_node_id: KARTA },
+      byId(604, seat, by),
+      ...(seat === SEAT ? [ownerless(605)] : []),
+      askRole(606),
+    ]);
+    if (seat === SEAT) await o.queue([ownerlessRow(605)]);
+    const out = (await o.step()).out;
+    assert.match(
+      out,
+      blocked ? /invite 601: seat_revoked/ : /invite 601: dormant_woken_606, launched/,
+      out,
+    );
+    assert.equal(o.dshCalls().length, blocked ? 1 : 2);
+  });
+}
+
 test("dsh: the continuation registers on the ownerless invite its seat left, not the revoked pair", async (t) => {
   const o = await asleep(t, 201);
   await o.room("open", [
