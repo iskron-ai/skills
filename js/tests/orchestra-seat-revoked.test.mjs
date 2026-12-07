@@ -84,12 +84,30 @@ test("left's by.id: only the seat itself is its own release, any other seat is f
   assert.equal(rev(stranger, seat, new Set(), [[seat]]), true);
   // (ii) A satellite revoking its parent: foreign.
   assert.equal(rev(seat, sat, new Set([seat]), [[seat, sat]]), true);
-  // A parent revoking its satellite: foreign too — no record links the two.
+  // A parent revoking its satellite, the left without satellite_of: foreign — nothing links the two.
   assert.equal(rev(sat, seat, new Set(), [[seat]]), true);
   // Another seat: foreign, even with an own exit in the registry.
   assert.equal(rev(seat, stranger, new Set([seat]), [[seat]]), true);
   // A foreign stop order on the seat still counts it.
   assert.equal(revokedForRole(left(seat, seat), role, new Set(), new Set([seat])).revoked, true);
+});
+
+test("left's satellite_of: the parent revoking its satellite is own, a third seat is not", () => {
+  const sat = "66666666-6666-4666-8666-666666666666";
+  const left = (who, by, satelliteOf) =>
+    page([joined, leftEntry(2, who, "revoked", { karta: role, byId: by, satelliteOf })]);
+  const rev = (who, by, satelliteOf) => revokedForRole(left(who, by, satelliteOf), role).revoked;
+  assert.equal(left(sat, seat, seat)[1].satellite_of, seat);
+  // The parent named by satellite_of revokes its satellite: own.
+  assert.equal(rev(sat, seat, seat), false);
+  // satellite_of present, a third seat revokes: foreign.
+  assert.equal(rev(sat, stranger, seat), true);
+  // A satellite revokes its parent; the parent's left has no satellite_of: foreign.
+  assert.equal(rev(seat, sat), true);
+  // Self with satellite_of: still own; a foreign stop order still counts it.
+  assert.equal(rev(sat, sat, seat), false);
+  const stopped = revokedForRole(left(sat, seat, seat), role, new Set(), new Set([sat]));
+  assert.equal(stopped.revoked, true);
 });
 
 // The left as LAB wrote it with nks-api cdffdc29 (stand run 2026-12-07, case №6338): by = {id}

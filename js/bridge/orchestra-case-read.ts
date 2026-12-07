@@ -60,6 +60,8 @@ export interface CaseEntry {
   by_user: string | null;
   /** The seat whose session revoked it, from payload by.id: absent — no seat's session did. */
   by_standing: string | null;
+  /** The seat the left seat was raised next to, from payload satellite_of: absent — none. */
+  satellite_of: string | null;
   /** A platform invite's cause and the seat whose end opened it, from payload (ownerless). */
   cause: string | null;
   gone_standing: string | null;
@@ -97,6 +99,7 @@ function entryOf(v: unknown): CaseEntry {
     karta_id: field(p.karta, "id"),
     by_user: field(p.by, "user"),
     by_standing: field(p.by, "id"),
+    satellite_of: text(p.satellite_of) ?? field(p.satellite_of, "id"),
     cause: text(p.cause),
     gone_standing: text(p.gone_standing),
   };
