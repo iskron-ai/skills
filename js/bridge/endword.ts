@@ -52,6 +52,6 @@ export async function endOnWord(
     log(`${seatKeyOf(main)}: the end by its token did not end it: ${why} — the window repeats it`);
     return { end: { ...none, failed: places.map((s) => s.name ?? "") }, left: places };
   }
-  const end = await revokeOwnPlaces(places);
+  const end = await revokeOwnPlaces(places, (s) => ids.get(seatKeyOf(s)) ?? null);
   return { end, left: dropConfirmed(places, end.revoked) };
 }

@@ -147,6 +147,29 @@ test("a channel with no harness session: no channel event, the own seat revoked 
   );
 });
 
+// PR #998 review (Sol, round 2): the fallback (no harness session, a seat on its own socket) ends
+// the seat by revoke; another bridge takes the name between the board's check and the revoke —
+// a new seat with a new id. The revoke names the dead seat's own id: the new holder lives.
+test("no harness session: a name taken right before the revoke — the revoke by the old id spares the new holder", async () => {
+  await withFake(
+    async ({ fake, dir, bridge }) => {
+      const a = await bridge();
+      await stood(a, "ev-race");
+      a.proc.kill("SIGKILL");
+      await a.gone();
+      fake.state.takeBeforeRevoke = "931:ev-race";
+      await waitFor("the revoke went", () => fake.state.takeBeforeRevoke === null, 15_000).catch(
+        fail(dir),
+      );
+      await delay(500);
+      assert.ok(!closed(fake, "ev-race"), `the new holder's seat lives:\n${journalOf(dir)}`);
+      assert.ok(fake.state.places.has("931:ev-race"), "the seat is on the board");
+      assert.deepEqual(fake.state.endEvents, [], "no channel event");
+    },
+    { endEvent: true },
+  );
+});
+
 test("a lead subagent's end goes as one end event by its own token, subagent_ended — no revoke", async () => {
   await withFake(
     async ({ fake, dir, bridge, mux }) => {

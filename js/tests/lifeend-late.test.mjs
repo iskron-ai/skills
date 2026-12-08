@@ -28,7 +28,7 @@ const neverListens = (fake, name) =>
   setInterval(() => {
     const row = fake.state.places.get(`931:${name}`);
     if (row) row.listening = false;
-  }, 5);
+  }, 5).unref();
 
 test("an announced absence while the first connect is in flight: no socket, the record waits, the same session takes the seat back", async () => {
   await withFake(async ({ fake, dir, bridge }) => {
@@ -75,6 +75,7 @@ test("a connect answered while the end awaits its stop: the late seat still ends
     await stood(a, "late-x");
     // The end's own stop by its token (#9232) fails slowly.
     fake.state.stopRefuseNext = [{ status: 503, delayMs: 2_000 }];
+    await fake.control({ structured: true }); // the connect's fields name the seat's id (#6388)
     fake.state.connectReplyDelayMs = 1_000;
     void a
       .request("tools/call", {
@@ -105,6 +106,7 @@ test("a connect answered while the end awaits its stop: the late seat still ends
 test("an end while the first connect is in flight: the late seat ends at once, not with the window", async () => {
   await withFake(async ({ fake, dir, bridge }) => {
     const a = await bridge();
+    await fake.control({ structured: true }); // the connect's fields name the seat's id (#6388)
     fake.state.connectReplyDelayMs = 1_500;
     void stand(a, "late-e").catch(() => {});
     await waitFor("the connect sent", () => connectsOf(fake) > 0);

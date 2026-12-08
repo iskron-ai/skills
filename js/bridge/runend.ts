@@ -43,7 +43,12 @@ export type RunEnd = Revokes;
 const R = scoped(() => ({
   run: null as Promise<RunEnd> | null,
   /** the run's seats and busy address while a handover pause lasts */
-  held: null as { places: Standing[]; addr: { url: string } | null } | null,
+  held: null as {
+    places: Standing[];
+    addr: { url: string } | null;
+    /** The seats' platform ids as this session held them: the revoke names them (#6388). */
+    ids: Map<Standing, string | null>;
+  } | null,
   /**
    * the session's own seats left on the board at its end, their platform ids by key, the status
    * address of their socket, and its address when the main seat is among them: the death
@@ -120,7 +125,7 @@ export function closeRun(
     // open no turn more (the end gate, #11359); a death window's end is not known yet. Which
     // seats are gone the server's ended[] says (endreport.ts, muxlifecheck.ts).
     releaseStanding(why, CFG.satellite && !paused, false, ended, paused, R.late === "now");
-    if (paused) R.held = { places, addr };
+    if (paused) R.held = { places, addr, ids: satIds };
     // The satellite leaves its cases while still on the board; the last usage snapshot goes before revoke
     // (graph @nks/nks-dev, nodes #6573, #6593, #6401). On a daemon change without a pause the lost
     // seat closes too; a handover with a live bridge pauses itself (daemon.ts, pauseForHandover).
@@ -234,7 +239,7 @@ export async function endUnreturnedPause(bridgePid: number, waitMs: number): Pro
   log(`handover pause of ${key}: the bridge left in the handover window — the run ends`);
   dropHoldRecord(key);
   await leaveJoinedCases();
-  const { failed } = await revokeSatellitePlaces(held.places);
+  const { failed } = await revokeSatellitePlaces(held.places, (s) => held.ids.get(s) ?? null);
   if (failed.length) log(`handover pause of ${key}: NOT revoked ${failed.join(", ")}`);
   if (held.addr) await publishStatusTo(held.addr.url, "", 3000).catch(() => {});
 }

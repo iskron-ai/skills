@@ -272,6 +272,8 @@ test("a satellite dead in the middle of its first connect: no socket, the seat e
     const CALLER = "host.repo.opus-5";
     await fake.control({ places: [{ karta: "931", name: CALLER, listening: true }] });
     const s = await bridge(dir, ["--satellite"]);
+    // The connect's fields name the seat's id, as the api's do: the end revokes by it (#6388).
+    await fake.control({ structured: true });
     fake.state.connectReplyDelayMs = 1_500;
     void s
       .request("tools/call", {
@@ -289,7 +291,7 @@ test("a satellite dead in the middle of its first connect: no socket, the seat e
     const quiet = setInterval(() => {
       const row = fake.state.places.get(`931:${name}`);
       if (row) row.listening = false;
-    }, 5);
+    }, 5).unref();
     s.proc.kill("SIGKILL");
     await s.gone();
     const listens = () => [...fake.state.ws].some((w) => fake.state.wsNames.get(w) === name);
@@ -371,6 +373,8 @@ test("an end whose event went unanswered keeps the hold record, and the death wi
 test("death in the middle of the first connect: the late reply opens no socket, the seat ends after the window", async () => {
   await withFake(async ({ fake, dir, bridge }) => {
     const a = await bridge();
+    // The connect's fields name the seat's id, as the api's do: the end revokes by it (#6388).
+    await fake.control({ structured: true });
     fake.state.connectReplyDelayMs = 1_500;
     fake.state.stopReplyDelayMs = 500;
     void stand(a, "die-m").catch(() => {});
