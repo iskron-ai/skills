@@ -13,8 +13,9 @@ import { normKarta } from "../shared/seat.ts";
 import { HOLD_RECORD_MAX_AGE_MS, standingsDirOf } from "../shared/standings.ts";
 import { CFG } from "./config.ts";
 import { writeOwned } from "./doorfiles.ts";
+import { seatRealm } from "./hearing.ts";
 import { sessionOfBridge } from "./holdrecord.ts";
-import { otherRealm } from "./realms.ts";
+import { canonRealm, resolvedRealm } from "./realms.ts";
 import { log } from "./streams.ts";
 import { type Standing } from "./transport.ts";
 import type { JsonRpcMessage } from "./types.ts";
@@ -74,12 +75,16 @@ function readEnded(session: string): Ended | null {
  * The plugin's auto-seat (`auto`) of a session whose seat its process death ended in this graph
  * stands on that role, still an auto-seat with a fresh name; any other stand — as asked.
  */
-export function previousRole(msg: JsonRpcMessage, auto: boolean): JsonRpcMessage {
+export async function previousRole(msg: JsonRpcMessage, auto: boolean): Promise<JsonRpcMessage> {
   const a = msg.params?.arguments;
   const session = sessionOfBridge();
   if (!auto || !a || !session || typeof a.realm !== "string") return msg;
   const rec = readEnded(session);
-  if (!rec || otherRealm(a.realm, rec.realm)) return msg;
+  if (!rec) return msg;
+  // Only a resolved graph equal to the mark's: an unknown address is no proof of the same graph
+  // — the cover's role, and the mark waits for its own graph.
+  const here = await seatRealm(a.realm);
+  if (!resolvedRealm(here) || here !== canonRealm(rec.realm)) return msg;
   drop(session); // once: a refused stand is not repeated on the old role
   // An ended seat's name is taken again only by an explicit word, as a new seat (#11362 rule 4):
   // the role returns, the name is derived fresh as for any auto-seat.

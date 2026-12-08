@@ -121,6 +121,53 @@ test("a session whose process died returns to its role under a fresh name, not t
   });
 });
 
+// PR #998 review (Sol, round 2): the mark applies only to an auto-seat in its own graph, resolved
+// — an auto-seat in another graph («drugoy») stands the cover's role and leaves the mark unspent.
+test("the role mark is not spent by an auto-seat in another graph", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const a = await bridge();
+    await a.request("iskron/resume", { session: "ses-g" });
+    const stood = await a.request("tools/call", {
+      name: "iskron_stand",
+      arguments: { realm: "nks-dev", karta: 48, name: "role-g" },
+    });
+    assert.ok(!stood.result?.isError, JSON.stringify(stood));
+    a.proc.kill("SIGKILL");
+    await a.gone();
+    await waitFor("the window ended the seat", () => fake.state.closedPlaces.has("48:role-g"));
+    await delay(300);
+    const connectsAfter = (n) =>
+      fake.state.calls
+        .slice(n)
+        .filter((x) => x.name === "iskron_channel" && x.arguments.action === "connect")
+        .map((x) => String(x.arguments.karta).replace("#", ""));
+    const b = await bridge();
+    await b.request("iskron/resume", { session: "ses-g" });
+    let at = fake.state.calls.length;
+    const other = await b.request(
+      "tools/call",
+      { name: "iskron_stand", arguments: { realm: "drugoy", karta: 931, provisional: true } },
+      "iskron-service-g1",
+    );
+    assert.ok(!other.result?.isError, `${JSON.stringify(other)}\n${journalOf(dir)}`);
+    assert.deepEqual(
+      connectsAfter(at),
+      ["931"],
+      `another graph: the cover's role:\n${journalOf(dir)}`,
+    );
+    const c = await bridge();
+    await c.request("iskron/resume", { session: "ses-g" });
+    at = fake.state.calls.length;
+    const own = await autoSeat(c, 931, "g2");
+    assert.ok(!own.result?.isError, `${JSON.stringify(own)}\n${journalOf(dir)}`);
+    assert.deepEqual(
+      connectsAfter(at),
+      ["48"],
+      `the mark unspent, its own graph:\n${journalOf(dir)}`,
+    );
+  });
+});
+
 // PR #998 review (Sol): the main seat taken by another bridge within the window, the seat beside
 // closed by the board — the beside seat is not the session's main one: no role mark for it.
 test("the main seat taken elsewhere within the window: the seat beside closed by the board leaves no role mark", async () => {
