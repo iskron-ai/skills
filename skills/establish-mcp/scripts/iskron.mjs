@@ -241,7 +241,7 @@ var spawnedForSchema = (description) => ({
 });
 
 // js/delivery/version.ts
-var VERSION = "8.22.1";
+var VERSION = "8.22.2";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -1515,7 +1515,8 @@ var RESUME = {
     busyRestored: (kept5) => `; занятость возвращена: ${kept5}`,
     busyNotRestored: (body) => `; занятость не возвращена: ${body}`,
     busyForeign: () => "; прежняя строка занятости не возвращена — скажи свою",
-    fromDisk: (pending2, busy) => `возврат места с диска после перезапуска моста — сокет открыт заново тем же адресом (ожидало кадров — ${pending2})${busy}`
+    fromDisk: (pending2, busy) => `возврат места с диска после перезапуска моста — сокет открыт заново тем же адресом (ожидало кадров — ${pending2})${busy}`,
+    seatless: () => "прогон ACP без треда bb ещё не сделал хода — место не возвращается до первого хода"
   },
   en: {
     failed: () => "the return to the seat failed",
@@ -1552,7 +1553,8 @@ var RESUME = {
     busyRestored: (kept5) => `; busy line restored: ${kept5}`,
     busyNotRestored: (body) => `; busy line not restored: ${body}`,
     busyForeign: () => "; the former busy line is not restored — say your own",
-    fromDisk: (pending2, busy) => `the seat returned from disk after the bridge restarted — the socket reopened at the same address (frames waiting — ${pending2})${busy}`
+    fromDisk: (pending2, busy) => `the seat returned from disk after the bridge restarted — the socket reopened at the same address (frames waiting — ${pending2})${busy}`,
+    seatless: () => "an ACP run without a bb thread has made no turn yet — no seat is returned until its first turn"
   }
 };
 
@@ -3389,7 +3391,8 @@ var PASS_ENV = /* @__PURE__ */ new Set([
   "no_proxy",
   "all_proxy"
 ]);
-var isSessionEnvKey = (k) => k !== TOKEN_ENV && (k.startsWith(ENV_PREFIX) || PASS_ENV.has(k));
+var HARNESS_ENV = /* @__PURE__ */ new Set(["OPENCODE_CLIENT", "BB_THREAD_ID"]);
+var isSessionEnvKey = (k) => k !== TOKEN_ENV && (k.startsWith(ENV_PREFIX) || PASS_ENV.has(k) || HARNESS_ENV.has(k));
 function seamEnv(env2 = process.env) {
   const out7 = {};
   for (const [k, v] of Object.entries(env2)) if (v !== void 0 && isSessionEnvKey(k)) out7[k] = v;
@@ -3410,6 +3413,7 @@ var BASE_ENV = [
 ];
 function daemonEnv(env2 = process.env) {
   const out7 = seamEnv(env2);
+  for (const k of HARNESS_ENV) delete out7[k];
   for (const k of BASE_ENV) if (env2[k] !== void 0) out7[k] = env2[k];
   return out7;
 }
@@ -5413,13 +5417,13 @@ function openCards(value) {
 var openCardsText = (frame2) => {
   const value = frame2.my_open_cards;
   const cards = openCards(value);
-  const T4 = words(FRAME_TEXT);
+  const T6 = words(FRAME_TEXT);
   const lines = [
-    T4.openCards(cards?.count ?? null, cards?.oldest_at ?? null, value !== void 0 && !cards)
+    T6.openCards(cards?.count ?? null, cards?.oldest_at ?? null, value !== void 0 && !cards)
   ];
   for (const c of cards?.items ?? [])
     lines.push(
-      T4.openCard({
+      T6.openCard({
         room: c.room.number,
         entry: c.entry_id,
         key: c.key,
@@ -5428,7 +5432,7 @@ var openCardsText = (frame2) => {
         askedAt: c.asked_at
       })
     );
-  if (cards?.malformed_items) lines.push(T4.cardsMalformed(cards.malformed_items));
+  if (cards?.malformed_items) lines.push(T6.cardsMalformed(cards.malformed_items));
   return lines.join("\n");
 };
 var cardsIn = (frames) => frames.length ? openCardsText(frames[frames.length - 1]) : "";
@@ -6204,7 +6208,12 @@ function noteHarnessSession(id) {
   if (id) H.session = id;
 }
 var sessionOfBridge = () => H.session;
-var channelSession = () => H.session && H.session.length <= 128 ? H.session : null;
+var STARTED = Date.now().toString(36);
+var channelSession = () => {
+  if (H.session && H.session.length <= 128) return H.session;
+  const s2 = currentScope();
+  return s2.origin ? s2.id : `p${process.pid}-${STARTED}`;
+};
 function onDisk(key3) {
   try {
     return JSON.parse(readFileSync9(holdFilePathFor(key3), "utf8"));
@@ -6257,6 +6266,7 @@ function writeHoldRecord(key3, rec7, paused = false, at3 = Date.now()) {
         person_said_at: rec7.person_said_at ?? (was?.url === rec7.url ? was.person_said_at : void 0),
         person_said_accepted: rec7.person_said_accepted ?? (was?.url === rec7.url ? was.person_said_accepted : void 0),
         person_said_refused: rec7.person_said_refused ?? (was?.url === rec7.url ? was.person_said_refused : void 0),
+        person_tracked: rec7.person_tracked ?? (was?.url === rec7.url ? was.person_tracked : void 0),
         server: CFG.serverUrl,
         at: at3
       }) + "\n"
@@ -10214,7 +10224,7 @@ ${sub ?? ""}`;
 `) && has(k, v));
   return {
     sent(e, key3) {
-      const { pulse: _p, person_said_at: mark2, ...row } = e;
+      const { pulse: _p, person_said_at: mark2, person_tracked: _t, ...row } = e;
       const was = seats2.get(key3);
       if (!mark2) {
         if (was && typeof e.status === "string") delete was.row.status;
@@ -10356,6 +10366,23 @@ function keep3(key3, said2) {
   const rec7 = readHoldRecord(key3, true);
   if (rec7) writeHoldRecord(key3, { ...rec7, ...said2 }, false, rec7.at);
 }
+var tracked = () => harnessName() === OPENCODE_CLIENT || !!H2.personSaidAt;
+var T3 = scoped(() => ({ handed: /* @__PURE__ */ new Set(), taken: /* @__PURE__ */ new Set(), refused: false }));
+var trackedTaken = (key3) => T3.taken.has(key3) || !!readHoldRecord(key3, true)?.person_tracked;
+function trackedFor(p) {
+  const key3 = seatKey(p);
+  return tracked() && !T3.refused && !T3.handed.has(key3) && !trackedTaken(key3) ? { person_tracked: true } : {};
+}
+function noteTrackedTaken(key3) {
+  T3.handed.delete(key3);
+  if (trackedTaken(key3)) return;
+  T3.taken.add(key3);
+  keep3(key3, { person_tracked: true });
+}
+function noteTrackedHanded(key3) {
+  T3.handed.add(key3);
+  return () => void T3.handed.delete(key3);
+}
 var barOf = (key3) => {
   const taken2 = acceptedOf(key3);
   return taken2 > (/* @__PURE__ */ new Date()).toISOString() ? "" : taken2;
@@ -10398,6 +10425,7 @@ function noteMarkSent(mark2) {
     if (m !== mark2) continue;
     M.handed.delete(key3);
     noteMarkAccepted(key3, mark2);
+    if (T3.handed.has(key3)) noteTrackedTaken(key3);
   }
 }
 function withdraw(key3, mark2) {
@@ -10425,6 +10453,15 @@ function noteMarksPending(marks, why, key3 = H2.currentKey) {
 var namesMark = (...said2) => said2.some((x) => typeof x === "string" && x.includes("person_said_at"));
 var notStored = (...said2) => said2.some((x) => typeof x === "string" && x.includes("not_stored"));
 function settleMark(args, ok, ...said2) {
+  if (args.person_tracked === true) {
+    if (ok) noteTrackedTaken(seatKey(args));
+    else if (said2.some((x) => typeof x === "string" && x.includes("person_tracked"))) {
+      if (!T3.refused) log("person_tracked refused by the server (register) — not sent again");
+      T3.refused = true;
+      delete args.person_tracked;
+      return true;
+    }
+  }
   const mark2 = args.person_said_at;
   if (typeof mark2 !== "string") return false;
   if (ok) return noteMarkAccepted(args, mark2), false;
@@ -10870,13 +10907,15 @@ function createMux(url, onSocket) {
   function holdBack(s2) {
     if (!s2.channel) return;
     const url2 = statusUrl(s2.o.url);
-    for (const [{ standing_id: id, status, usage: usage2, person_said_at }, lost] of ticker.take(
-      s2.channel
-    )) {
+    for (const [
+      { standing_id: id, status, usage: usage2, person_said_at, person_tracked },
+      lost
+    ] of ticker.take(s2.channel)) {
       if (typeof status === "string") holdEarly(s2, { url: url2, scope: id ?? null, fields: { status } });
       if (usage2) holdEarly(s2, { url: url2, scope: id ?? null, fields: { usage: usage2 }, lost });
+      const tracked2 = person_tracked ? { person_tracked } : {};
       if (person_said_at)
-        holdEarly(s2, { url: url2, scope: id ?? null, fields: { person_said_at }, lost });
+        holdEarly(s2, { url: url2, scope: id ?? null, fields: { person_said_at, ...tracked2 }, lost });
     }
   }
   function again(s2) {
@@ -11062,6 +11101,16 @@ import {
   writeFileSync as writeFileSync13
 } from "node:fs";
 import { join as join21 } from "node:path";
+
+// js/bridge/bbrun.ts
+var BB_THREAD_ENV = "BB_THREAD_ID";
+var ACP_CLIENT_ENV = "OPENCODE_CLIENT";
+var bbThread = () => envOf(BB_THREAD_ENV)?.trim() || null;
+var T4 = scoped(() => ({ turned: false }));
+function noteTurn() {
+  T4.turned = true;
+}
+var seatless = () => !T4.turned && envOf(ACP_CLIENT_ENV)?.trim() === "acp" && !bbThread();
 
 // js/bridge/skillwatch.ts
 import { readdirSync as readdirSync7, statSync as statSync5 } from "node:fs";
@@ -11338,12 +11387,15 @@ function stopAttrs(place, move2) {
 }
 function placeFields(place = {}, freshSkills = false, move2 = "register") {
   const harness = harnessName();
+  const thread = bbThread();
   const extra = extras2.get(placeKey(place)) ?? {};
   const { model, usage: usage2, satelliteOf, satelliteOfId } = P;
   const locale = SERVER_LOCALE[lang()];
   return {
     // The human mark only while the server has not taken it for this seat (personmark.ts).
     ...move2 === "register" ? markFor(place) : {},
+    // The client reports the human's word: once per seat, until the server took it (personmark.ts).
+    ...move2 === "register" ? trackedFor(place) : {},
     ...model ? { model } : {},
     // Seat language (#6080): asked only where the layer names a locale; otherwise the server default decides.
     ...locale ? { locale } : {},
@@ -11355,6 +11407,8 @@ function placeFields(place = {}, freshSkills = false, move2 = "register") {
       build: { name: BRIDGE_NAME, version: VERSION, stamp: BUILD.split("+")[1] ?? "" },
       skills: installedSkills(place, freshSkills),
       ...harness ? { harness, harness_version: harnessVersion() } : {},
+      // The bb thread behind the session: today's carrier, not a contract (bbrun.ts).
+      ...thread ? { bb_thread_id: thread } : {},
       ...satelliteOf ? { satellite_of: satelliteOf } : {},
       ...usage2 ? { usage: usage2 } : {},
       // The bridge's own word, over the agent's: no effect known — the key dropped (undefined).
@@ -13276,7 +13330,13 @@ function closeRun(why, handover, now2 = false, event = null) {
     const paused = suspended();
     const closing = (!handover || CFG.satellite) && !paused;
     const spent = closing || paused ? usagePlace() : null;
-    const mortal = !CFG.satellite && !paused && !handover && !awayAnnounced();
+    const restart = !now2 && !!bbThread();
+    if (restart && !CFG.satellite && !handover)
+      log(
+        `${why} under bb thread ${bbThread()} without the harness's end — a transport restart, the seat is kept`
+      );
+    const away = awayAnnounced() || restart;
+    const mortal = !CFG.satellite && !paused && !handover && !away && !seatless();
     R3.late = mortal && !now2 ? "window" : (CFG.satellite || mortal) && !paused ? "now" : "hold";
     const dying = mortal && !!H2.currentKey;
     const own = dying ? ownPlaces() : [];
@@ -15293,9 +15353,9 @@ async function registerBack(rec7, move2) {
   await besideBack(rec7.url, rec7, move2);
   return waitS > 0 ? `register, ${resumeWords.registerWaited(waitS)}` : "register";
 }
-var T3 = { takeOwn: null };
+var T5 = { takeOwn: null };
 function wireTakeOwn(fn) {
-  T3.takeOwn = fn;
+  T5.takeOwn = fn;
 }
 var legacyWord = (names2) => names2.map((n) => resumeWords.legacy(n)).join("; ");
 async function freeLegacy(recs) {
@@ -15364,8 +15424,8 @@ async function resumeBy(sel, register = true, takeOwn = false) {
       continue;
     }
     const holder = await localHolder(key3, sel.cwd ?? sessionCwd());
-    if (holder === "session" && takeOwn && !CFG.satellite && T3.takeOwn) {
-      const said2 = await T3.takeOwn(rec7, sel.cwd);
+    if (holder === "session" && takeOwn && !CFG.satellite && T5.takeOwn) {
+      const said2 = await T5.takeOwn(rec7, sel.cwd);
       const stop2 = stoppedOutcome(before, key3);
       if (stop2) return stop2;
       const now2 = ledKey();
@@ -17943,6 +18003,25 @@ import {
 } from "node:fs";
 import { join as join30 } from "node:path";
 
+// js/bridge/orchestra-process-end.ts
+function processEnd(r, at3, by) {
+  const d = r.dsh;
+  const session = d ? d.session : r.exec?.session;
+  const exit = d?.exit;
+  const code2 = exit && /^\d+$/.test(exit) ? Number(exit) : void 0;
+  const signal = exit && /^SIG[A-Z0-9]+$/.test(exit) ? exit : void 0;
+  const quencher = d?.terminated ?? by;
+  const kind2 = quencher ? "quenched" : code2 !== void 0 ? code2 === 0 ? "exited" : "crashed" : signal ? "crashed" : "unknown";
+  return {
+    kind: kind2,
+    at: at3,
+    ...code2 !== void 0 ? { code: code2 } : {},
+    ...signal ? { signal } : {},
+    ...quencher ? { by: quencher } : {},
+    ...session ? { session } : {}
+  };
+}
+
 // js/bridge/orchestra-runs-delta.ts
 var snapshots = /* @__PURE__ */ new WeakMap();
 function rememberRuns(authDir, runs, existingOnly = false) {
@@ -18018,6 +18097,7 @@ function mergeRuns(authDir, runs, latest) {
     const firstSeat = !!(before.exec || before.tree) && !!(after2.exec || after2.tree) && !before.standing_id && after2.standing_id && runIdentity({ ...after2, standing_id: void 0 }) === runIdentity(before);
     if (!firstSeat && runIdentity(after2) !== runIdentity(before)) {
       delete row.closed;
+      delete row.process_end;
       if (row.exec) delete row.exec.exit;
       if (row.tree) {
         row.tree = { ...row.tree };
@@ -18080,16 +18160,21 @@ var readRuns = (authDir) => rememberRuns(authDir, readFile(authDir).runs);
 function syncClosed(runs, latest) {
   for (const [key3, r] of Object.entries(runs)) {
     const stored = latest[key3];
-    if (stored?.closed && runIdentity(stored) === runIdentity(r)) r.closed = stored.closed;
+    if (stored && runIdentity(stored) === runIdentity(r)) {
+      if (stored.closed) r.closed = stored.closed;
+      if (stored.process_end) r.process_end = stored.process_end;
+    }
   }
 }
-function recordRunClosed(authDir, key3, expected) {
+function recordRunClosed(authDir, key3, expected, by) {
   const f = readFile(authDir);
   const r = f.runs[key3];
   if (!r || !LIVE.includes(r.state) || runIdentity(r) !== runIdentity(expected)) return false;
   r.closed = "client_exited";
-  if (r.exec) r.exec.exit = (/* @__PURE__ */ new Date()).toISOString();
-  if (r.tree) r.tree.exit = (/* @__PURE__ */ new Date()).toISOString();
+  const at3 = (/* @__PURE__ */ new Date()).toISOString();
+  if (r.exec) r.exec.exit = at3;
+  if (r.tree) r.tree.exit = at3;
+  r.process_end ??= processEnd(r, at3, by);
   writeFile(authDir, f);
   return true;
 }
@@ -18132,7 +18217,7 @@ function boundStop(standing) {
     if (expectedClient === null) return "client_unbound";
     const outcome = await orcaCloseObserved(r.terminal, r.runtime, current2, expectedClient);
     if (outcome !== null) return outcome;
-    if (!recordRunClosed(CFG.authDir, key3, r)) return "stop_superseded";
+    if (!recordRunClosed(CFG.authDir, key3, r, "order")) return "stop_superseded";
     return current2() ? null : "stop_superseded";
   };
 }
@@ -18962,9 +19047,13 @@ async function runPersonSaid(msg) {
   if (key3 && rec7 && rec7.url === H2.currentUrl)
     writeHoldRecord(key3, { ...rec7, person_said_at: mark2 });
   const addr = statusAddress();
-  const undo = key3 && onDispatcher(addr?.url ?? null) ? noteMarkHanded(key3, mark2) : null;
+  const onMux = !!key3 && onDispatcher(addr?.url ?? null);
+  const tracked2 = onMux && key3 ? trackedFor(key3) : {};
+  const handed = onMux && key3 ? noteMarkHanded(key3, mark2) : null;
+  const unTrack = tracked2.person_tracked && key3 ? noteTrackedHanded(key3) : null;
+  const undo = handed ? () => (handed(), unTrack?.()) : null;
   const lost = bindScope(() => (undo?.(), schedule()));
-  const sent = !!addr && !!undo && tickFor(addr.url, addr.standingId, { person_said_at: mark2 }, lost);
+  const sent = !!addr && !!undo && tickFor(addr.url, addr.standingId, { person_said_at: mark2, ...tracked2 }, lost);
   if (!sent) undo?.();
   if (!sent && usagePlace()) {
     if (Date.now() - P4.at >= GAP) await publish2();
@@ -19150,6 +19239,47 @@ async function noteReply(msg, reply2) {
   noteWork(msg, reply2);
 }
 
+// js/bridge/seatlessgate.ts
+var TAKES = /* @__PURE__ */ new Set(["connect", "mint", "register"]);
+var isBack = (msg) => msg?.method === method("resume") || msg?.method === method("check");
+function turns(msg) {
+  if (isBack(msg)) return msg.params?.turn === true;
+  if (msg?.method === method("person_said")) return true;
+  if (msg?.method === method("pulse")) return !!msg.params?.turn_at;
+  if (msg?.method !== "tools/call") return false;
+  if (!String(msg.id ?? "").startsWith(ID_PREFIX)) return true;
+  const name2 = msg.params?.name;
+  if (name2 === tool("stand")) return true;
+  return name2 === tool("channel") && TAKES.has(String(msg.params?.arguments?.action));
+}
+var D2 = scoped(() => ({ pending: null, at: false }));
+function localSeatless(msg) {
+  if (turns(msg) && seatless()) {
+    noteTurn();
+    D2.at = true;
+  }
+  if (!isBack(msg) || !seatless()) return null;
+  const session = msg.params?.session;
+  if (typeof session === "string" && session.trim()) noteHarnessSession(session.trim());
+  if (msg.method === method("resume")) D2.pending = msg;
+  const result = {
+    resumed: false,
+    holding: false,
+    seatless: true,
+    deferred: true,
+    word: resumeWords.seatless()
+  };
+  return Promise.resolve({ jsonrpc: "2.0", id: msg.id, result });
+}
+function deferredReturn(msg) {
+  if (!D2.at) return null;
+  D2.at = false;
+  const prior = D2.pending;
+  D2.pending = null;
+  if (!prior || isBack(msg)) return null;
+  return { ...prior, id: `${ID_PREFIX}deferred-return` };
+}
+
 // js/bridge/standdelivery.ts
 var standForHarness = async (msg, notice) => forHarness(notice(await serialized(() => withCallOrigin(msg.id, () => runStand(msg)))));
 var resumeByOrigin = (msg) => serialized(
@@ -19257,7 +19387,7 @@ var LOCAL = [
 ];
 async function deliverOne(msg) {
   if (refuseLaunch(msg)) return;
-  const local = LOCAL.reduce((got, f) => got ?? f(msg), contextCall(msg));
+  const local = LOCAL.reduce((got, f) => got ?? f(msg), localSeatless(msg) ?? contextCall(msg));
   if (local) {
     emit(withHeard(await local));
     return;
@@ -19315,6 +19445,9 @@ async function deliverOne(msg) {
         return;
       const taken2 = stop ?? (hasId ? evictedRefusal(msg) ?? await deafRefusal(msg) : null);
       if (taken2) return void emit(takeHints(refused(msg.id, taken2), wakeTakesHints()));
+      const prior = deferredReturn(msg);
+      if (prior)
+        await resumeByOrigin(prior).catch((e) => log(`deferred return: ${e.message}`));
       if (isStand) {
         emit(await standForHarness(msg, withNotice));
         return;
@@ -21033,7 +21166,8 @@ async function launchDsh(authDir, runs, key3, spec, brief2) {
     n: run3.n,
     idle_due: run3.idle_due,
     treeExit: run3.tree?.exit,
-    closed: run3.closed
+    closed: run3.closed,
+    process_end: run3.process_end
   } : void 0;
   const fail2 = (why, state3 = "refused", snapshot = true) => {
     if (slept) {
@@ -21052,6 +21186,7 @@ async function launchDsh(authDir, runs, key3, spec, brief2) {
       run3.n = slept.n;
       run3.idle_due = slept.idle_due;
       run3.closed = slept.closed ?? run3.closed;
+      run3.process_end = slept.process_end ?? run3.process_end;
       if (run3.tree) run3.tree.exit = slept.treeExit ?? run3.tree.exit;
       writeRuns(authDir, runs);
       return why;
@@ -21077,6 +21212,7 @@ async function launchDsh(authDir, runs, key3, spec, brief2) {
     writeRuns(authDir, runs);
     if (run3.tree) run3.tree.exit = void 0;
     delete run3.closed;
+    delete run3.process_end;
     run3.at = (/* @__PURE__ */ new Date()).toISOString();
     delete run3.stop_outcome;
     delete run3.order_id;
@@ -21967,24 +22103,30 @@ async function roleRefusal(base, token, row, runs = []) {
   }
 }
 
+// js/bridge/orchestra-sleepable.ts
+var dshSleepable = (r) => r.dsh?.final === "completed" && r.dsh.exit === "0" && !!r.dsh.session;
+var opencodeSleepable = (r) => !r.dsh && r.harness === "opencode" && !!(r.exec?.session || r.process_end?.session) && !!r.process_end && r.process_end.kind !== "quenched" && !r.foreign_stop && r.stop_outcome !== "stopped";
+var sessionSleepable = (r) => dshSleepable(r) || opencodeSleepable(r);
+
 // js/bridge/orchestra-dsh-dormant.ts
 var w3 = () => words(ORCHESTRA);
 var stopElsewhere = (state3) => state3 === "issued" || state3 === "accepted" ? "stop_ordered_elsewhere" : `stop_${state3}_elsewhere`;
 var readErrorWhy = (e) => e.message === "api_defect_standing_required" ? "dormant_read_error:api_defect_standing_required" : "dormant_read_error";
-var dshSleepable = (r) => r.dsh?.final === "completed" && r.dsh.exit === "0" && !!r.dsh.session;
 async function goDormant(base, token, r, boundary) {
-  if (!dshSleepable(r) || r.tree?.state !== "ready") return false;
+  if (!sessionSleepable(r) || r.tree?.state !== "ready") return false;
   if (boundary && !boundary.includes(r.realm)) return false;
   if (r.foreign_stop) return false;
   const seats2 = callSeats(r);
   const sleepOnError = (e) => {
+    const exitFrom = !r.dsh && r.state !== "ended" ? r.state : void 0;
     r.state = "dormant";
     r.why = readErrorWhy(e);
     r.dormant = {
       since: (/* @__PURE__ */ new Date()).toISOString(),
       cursor: Math.max(r.invite, r.dormant?.cursor ?? 0),
       seats: seats2,
-      share_pending: true
+      share_pending: true,
+      ...exitFrom ? { exit_from: exitFrom } : {}
     };
     return true;
   };
@@ -22047,7 +22189,7 @@ async function goDormant(base, token, r, boundary) {
 }
 async function dormantFromEnds(base, token, runs, boundary) {
   for (const r of Object.values(runs))
-    if (r.state === "ended" && !r.foreign_stop && r.tree?.state === "ready")
+    if (r.dsh && r.state === "ended" && !r.foreign_stop && r.tree?.state === "ready")
       await goDormant(base, token, r, boundary);
 }
 function judge(entries2, from, r) {
@@ -22092,7 +22234,7 @@ function judge(entries2, from, r) {
 async function stepDormant(authDir, base, token, runs, ls, gone, now2 = Date.now(), launch = launchDsh, boundary) {
   const out7 = [];
   for (const [key3, r] of Object.entries(runs)) {
-    if (r.state !== "dormant" || !r.dsh || !r.dormant) continue;
+    if (r.state !== "dormant" || !r.dsh && r.harness !== "opencode" || !r.dormant) continue;
     if (boundary && !boundary.includes(r.realm)) continue;
     if (gone?.gone) break;
     if (r.foreign_stop) {
@@ -22121,8 +22263,11 @@ async function stepDormant(authDir, base, token, runs, ls, gone, now2 = Date.now
         const history = await readCaseHistory(base, token, r.room);
         const karta = history.entries.find((e) => e.n === r.invite)?.to_karta_node_id;
         if (!hasOpenShare(history.entries, sleep2.seats ?? [], karta ?? sleep2.karta)) {
-          r.state = "ended";
           r.why = "dormant_no_open_share";
+          if (sleep2.exit_from) {
+            r.state = sleep2.exit_from;
+            delete r.dormant;
+          } else r.state = "ended";
           out7.push(w3().leadRow(r.realm, r.room, r.invite, r.why));
           continue;
         }
@@ -22160,6 +22305,7 @@ async function stepDormant(authDir, base, token, runs, ls, gone, now2 = Date.now
     }
     const verdict = judge(entries2, sleep2.cursor ?? 0, r);
     if ("wake" in verdict) {
+      if (!r.dsh) continue;
       const latest = readRuns(authDir)[key3];
       if (gone?.gone || !latest || latest.state !== "dormant" || !!latest.foreign_stop || !!r.foreign_stop || runIdentity(latest) !== runIdentity(r)) {
         out7.push(w3().leadRow(r.realm, r.room, r.invite, "dormant_wake_superseded"));
@@ -22555,6 +22701,7 @@ function settle(r, outcome, now2) {
     r.closed = "client_exited";
     if (r.exec) r.exec.exit = at3;
     if (r.tree) r.tree.exit = at3;
+    r.process_end ??= processEnd(r, at3, "reap");
     delete r.reap_tries;
     return r.reaped = "client_exited";
   }
@@ -22701,9 +22848,11 @@ async function observeExec(authDir, base, token, boundary) {
     if (!(r.exec?.exit || r.tree?.exit) && (r.dsh ? await observeDsh(r) : await execExited(r))) {
       const latest = readRuns(authDir)[key3];
       if (!latest || runIdentity(latest) !== identity2) continue;
-      if (r.exec) r.exec.exit = (/* @__PURE__ */ new Date()).toISOString();
-      if (r.tree) r.tree.exit = (/* @__PURE__ */ new Date()).toISOString();
+      const at3 = (/* @__PURE__ */ new Date()).toISOString();
+      if (r.exec) r.exec.exit = at3;
+      if (r.tree) r.tree.exit = at3;
       r.closed = "client_exited";
+      r.process_end ??= processEnd(r, at3);
       writeRuns(authDir, runs);
     }
   }
@@ -22744,6 +22893,10 @@ async function finishExits(authDir, base, token, boundary) {
       await goDormant(base, token, r, boundary);
       writeRuns(authDir, runs);
       await cleanupEndedTrees(authDir, runs);
+      continue;
+    }
+    if (opencodeSleepable(r) && await goDormant(base, token, r, boundary)) {
+      writeRuns(authDir, runs);
       continue;
     }
     if ((r.stop_outcome === "failed" || r.stop_outcome === "expired" || r.stop_outcome === "refused") && ownProcess(r) && r.closed === "client_exited" && !r.restop) {
@@ -24121,7 +24274,7 @@ function orchestraStatus(authDir, discovered) {
     if (!r.tree || r.tree.state === "removed") continue;
     if (r.tree.state === "ready" && r.state !== "ambiguity" && r.state !== "ended") continue;
     if (r.tree.state === "retained") {
-      const gone = r.closed === "client_exited" ? ", client_exited" : "";
+      const gone = r.closed === "client_exited" ? `, client_exited${r.process_end ? ` (${r.process_end.kind})` : ""}` : "";
       const why = r.tree.why ?? "tree_retained";
       lines.push(w14.leadRow(r.realm, r.room, r.invite, `${why}: ${r.tree.path}${gone}`));
       continue;

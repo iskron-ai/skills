@@ -65,7 +65,7 @@ var SERVER_LOCALE = { ru: "ru", en: "en" };
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.22.1";
+var VERSION = "8.22.2";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -477,7 +477,8 @@ var RESUME = {
     busyRestored: (kept4) => `; занятость возвращена: ${kept4}`,
     busyNotRestored: (body) => `; занятость не возвращена: ${body}`,
     busyForeign: () => "; прежняя строка занятости не возвращена — скажи свою",
-    fromDisk: (pending2, busy) => `возврат места с диска после перезапуска моста — сокет открыт заново тем же адресом (ожидало кадров — ${pending2})${busy}`
+    fromDisk: (pending2, busy) => `возврат места с диска после перезапуска моста — сокет открыт заново тем же адресом (ожидало кадров — ${pending2})${busy}`,
+    seatless: () => "прогон ACP без треда bb ещё не сделал хода — место не возвращается до первого хода"
   },
   en: {
     failed: () => "the return to the seat failed",
@@ -514,7 +515,8 @@ var RESUME = {
     busyRestored: (kept4) => `; busy line restored: ${kept4}`,
     busyNotRestored: (body) => `; busy line not restored: ${body}`,
     busyForeign: () => "; the former busy line is not restored — say your own",
-    fromDisk: (pending2, busy) => `the seat returned from disk after the bridge restarted — the socket reopened at the same address (frames waiting — ${pending2})${busy}`
+    fromDisk: (pending2, busy) => `the seat returned from disk after the bridge restarted — the socket reopened at the same address (frames waiting — ${pending2})${busy}`,
+    seatless: () => "an ACP run without a bb thread has made no turn yet — no seat is returned until its first turn"
   }
 };
 
@@ -2356,13 +2358,13 @@ function openCards(value) {
 var openCardsText = (frame) => {
   const value = frame.my_open_cards;
   const cards = openCards(value);
-  const T3 = words(FRAME_TEXT);
+  const T5 = words(FRAME_TEXT);
   const lines = [
-    T3.openCards(cards?.count ?? null, cards?.oldest_at ?? null, value !== void 0 && !cards)
+    T5.openCards(cards?.count ?? null, cards?.oldest_at ?? null, value !== void 0 && !cards)
   ];
   for (const c of cards?.items ?? [])
     lines.push(
-      T3.openCard({
+      T5.openCard({
         room: c.room.number,
         entry: c.entry_id,
         key: c.key,
@@ -2371,7 +2373,7 @@ var openCardsText = (frame) => {
         askedAt: c.asked_at
       })
     );
-  if (cards?.malformed_items) lines.push(T3.cardsMalformed(cards.malformed_items));
+  if (cards?.malformed_items) lines.push(T5.cardsMalformed(cards.malformed_items));
   return lines.join("\n");
 };
 var cardsIn = (frames) => frames.length ? openCardsText(frames[frames.length - 1]) : "";
@@ -2711,6 +2713,7 @@ function formerKeysIn(rec4, key = "") {
 var S3 = scoped(() => /* @__PURE__ */ new Map());
 var H = scoped(() => ({ session: null }));
 var sessionOfBridge = () => H.session;
+var STARTED = Date.now().toString(36);
 var B = scoped(() => /* @__PURE__ */ new Map());
 var baseOnDisk = (key) => {
   try {
@@ -3841,6 +3844,9 @@ function dropAllExtras(reason, forget, own = false, ended = false) {
 // js/bridge/away.ts
 var A = scoped(() => ({ away: false }));
 
+// js/bridge/bbrun.ts
+var T3 = scoped(() => ({ turned: false }));
+
 // js/bridge/caseexit.ts
 var LEAVE_CAP_MS = Number(process.env[envName("CASE_LEAVE_MS")]) || 1500;
 var joined = scoped(() => /* @__PURE__ */ new Map());
@@ -3859,6 +3865,7 @@ var M = scoped(() => ({
   handed: /* @__PURE__ */ new Map(),
   refused: /* @__PURE__ */ new Set()
 }));
+var T4 = scoped(() => ({ handed: /* @__PURE__ */ new Set(), taken: /* @__PURE__ */ new Set(), refused: false }));
 
 // js/bridge/muxsub.ts
 var EVERY = /* @__PURE__ */ Symbol("every seat");

@@ -186,7 +186,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.22.1";
+var VERSION = "8.22.2";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -1055,7 +1055,8 @@ var RESUME = {
     busyRestored: (kept4) => `; занятость возвращена: ${kept4}`,
     busyNotRestored: (body) => `; занятость не возвращена: ${body}`,
     busyForeign: () => "; прежняя строка занятости не возвращена — скажи свою",
-    fromDisk: (pending3, busy) => `возврат места с диска после перезапуска моста — сокет открыт заново тем же адресом (ожидало кадров — ${pending3})${busy}`
+    fromDisk: (pending3, busy) => `возврат места с диска после перезапуска моста — сокет открыт заново тем же адресом (ожидало кадров — ${pending3})${busy}`,
+    seatless: () => "прогон ACP без треда bb ещё не сделал хода — место не возвращается до первого хода"
   },
   en: {
     failed: () => "the return to the seat failed",
@@ -1092,7 +1093,8 @@ var RESUME = {
     busyRestored: (kept4) => `; busy line restored: ${kept4}`,
     busyNotRestored: (body) => `; busy line not restored: ${body}`,
     busyForeign: () => "; the former busy line is not restored — say your own",
-    fromDisk: (pending3, busy) => `the seat returned from disk after the bridge restarted — the socket reopened at the same address (frames waiting — ${pending3})${busy}`
+    fromDisk: (pending3, busy) => `the seat returned from disk after the bridge restarted — the socket reopened at the same address (frames waiting — ${pending3})${busy}`,
+    seatless: () => "an ACP run without a bb thread has made no turn yet — no seat is returned until its first turn"
   }
 };
 
@@ -2263,13 +2265,13 @@ function openCards(value) {
 var openCardsText = (frame) => {
   const value = frame.my_open_cards;
   const cards = openCards(value);
-  const T3 = words(FRAME_TEXT);
+  const T5 = words(FRAME_TEXT);
   const lines = [
-    T3.openCards(cards?.count ?? null, cards?.oldest_at ?? null, value !== void 0 && !cards)
+    T5.openCards(cards?.count ?? null, cards?.oldest_at ?? null, value !== void 0 && !cards)
   ];
   for (const c of cards?.items ?? [])
     lines.push(
-      T3.openCard({
+      T5.openCard({
         room: c.room.number,
         entry: c.entry_id,
         key: c.key,
@@ -2278,7 +2280,7 @@ var openCardsText = (frame) => {
         askedAt: c.asked_at
       })
     );
-  if (cards?.malformed_items) lines.push(T3.cardsMalformed(cards.malformed_items));
+  if (cards?.malformed_items) lines.push(T5.cardsMalformed(cards.malformed_items));
   return lines.join("\n");
 };
 var cardsIn = (frames) => frames.length ? openCardsText(frames[frames.length - 1]) : "";
@@ -5010,6 +5012,7 @@ function formerKeysIn(rec4, key = "") {
 var S3 = scoped(() => /* @__PURE__ */ new Map());
 var H = scoped(() => ({ session: null }));
 var sessionOfBridge = () => H.session;
+var STARTED = Date.now().toString(36);
 var B = scoped(() => /* @__PURE__ */ new Map());
 var baseOnDisk = (key) => {
   try {
@@ -6239,6 +6242,9 @@ function dropAllExtras(reason2, forget2, own = false, ended2 = false) {
 // js/bridge/away.ts
 var A = scoped(() => ({ away: false }));
 
+// js/bridge/bbrun.ts
+var T3 = scoped(() => ({ turned: false }));
+
 // js/bridge/refusal.ts
 function refusalOf(reply) {
   const r = reply?.result?._meta?.[serverProtocol.refusal];
@@ -6274,6 +6280,7 @@ var M = scoped(() => ({
   handed: /* @__PURE__ */ new Map(),
   refused: /* @__PURE__ */ new Set()
 }));
+var T4 = scoped(() => ({ handed: /* @__PURE__ */ new Set(), taken: /* @__PURE__ */ new Set(), refused: false }));
 
 // js/bridge/muxsub.ts
 var EVERY = /* @__PURE__ */ Symbol("every seat");
@@ -7328,7 +7335,7 @@ function createKeeper(doors3) {
       await sleep(STEP_MS2);
     }
   }
-  async function once2(slot2, root, quiet3, final) {
+  async function once2(slot2, root, quiet3, final, turn2 = false) {
     if (doors3.ended(root)) return "none";
     const mark = slot2.child ? void 0 : marked3.get(root);
     try {
@@ -7340,9 +7347,13 @@ function createKeeper(doors3) {
         if (mark) notBack(root, mark, W6.noKeyNoDir());
         return "none";
       }
-      const r = await slot2.bridge.request(method("resume"), selector(slot2), {
-        timeoutMs: RESUME_ANSWER_MS
-      });
+      const r = await slot2.bridge.request(
+        method("resume"),
+        { ...selector(slot2), ...turn2 ? { turn: true } : {} },
+        { timeoutMs: RESUME_ANSWER_MS }
+      );
+      slot2.deferred = r?.deferred === true;
+      if (slot2.deferred) return "none";
       const elsewhere2 = Array.isArray(r?.elsewhere) && r.elsewhere.length ? r.elsewhere : null;
       if (slot2.child && Array.isArray(r?.refused) && r.refused.length) slot2.refused = r.refused;
       if (!r?.resumed && elsewhere2 && !final) return "elsewhere";
@@ -7388,6 +7399,7 @@ function createKeeper(doors3) {
     const r = await slot2.bridge.request(method("check"), selector(slot2), {
       timeoutMs: RESUME_ANSWER_MS
     });
+    if (r?.deferred) return void (slot2.deferred = true);
     if (typeof r?.key === "string") slot2.key = r.key;
     slot2.provisional = r?.provisional === true;
     if (!r?.stuck) stuckTold.delete(root);
@@ -7453,6 +7465,7 @@ function createKeeper(doors3) {
       }
     },
     resume,
+    resumeDeferred: (slot2, root) => slot2.deferred ? once2(slot2, root, false, true, true) : Promise.resolve("none"),
     stood(slot2) {
       slot2.holding = true;
       slot2.stood = true;
@@ -7734,6 +7747,7 @@ async function seatBy(d, root, realm, karta) {
     try {
       await d.awaitReady(slot2);
       if (slot2.resume) await slot2.resume;
+      if (slot2.deferred && d.resumeDeferred) await d.resumeDeferred(slot2, root);
       if (cancelled()) return { cancelled: true };
       const provisional = () => d.provisional?.(slot2, root) === true;
       if (slot2.holding && !d.claiming?.(root))
@@ -9182,6 +9196,7 @@ function createSeatLife(d) {
             },
             modelOf: d.modelOf,
             claiming: d.claiming,
+            resumeDeferred: d.resumeDeferred,
             cancelled,
             provisional: (slot2) => slot2.provisional === true,
             recorded: recorded3
@@ -9483,6 +9498,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     callThrough,
     modelOf: (s) => models.of(s),
     claiming,
+    resumeDeferred: (slot2, root) => keeper.resumeDeferred(slot2, root),
     failed: (word2) => say(word2, "error"),
     stood: (slot2) => keeper.stood(slot2),
     forgot: (s) => keeper.forget(s),
@@ -12244,26 +12260,26 @@ var N2 = 1234567;
 var NUM = new RegExp(String(N2), "g");
 var eitherQuote = (pattern, value) => pattern.replaceAll(`="${value}"`, `="?${value}"?`);
 function countLine(lang2) {
-  const T3 = FRAME_TEXT[lang2];
-  const call = eitherQuote(esc4(flat2(T3.caseHistory(ARGS, N2))), String(N2)).replace(ARGS, `[^()]*`).replace(NUM, String.raw`-?\d+`);
-  const cases = `(?:${call}(?:;${call})*|${esc4(flat2(T3.myCases()))})`;
-  const count = esc4(flat2(T3.count(HEAD2, N2, 0))).replace(HEAD2, ".+?").replace(NUM, String.raw`\d+`);
-  return `${count}[^()]*?${esc4(flat2(T3.noneYours()))}${esc4(flat2(T3.inFull(ARGS))).replace(ARGS, cases)}\\.`;
+  const T5 = FRAME_TEXT[lang2];
+  const call = eitherQuote(esc4(flat2(T5.caseHistory(ARGS, N2))), String(N2)).replace(ARGS, `[^()]*`).replace(NUM, String.raw`-?\d+`);
+  const cases = `(?:${call}(?:;${call})*|${esc4(flat2(T5.myCases()))})`;
+  const count = esc4(flat2(T5.count(HEAD2, N2, 0))).replace(HEAD2, ".+?").replace(NUM, String.raw`\d+`);
+  return `${count}[^()]*?${esc4(flat2(T5.noneYours()))}${esc4(flat2(T5.inFull(ARGS))).replace(ARGS, cases)}\\.`;
 }
 var head = (lang2) => [false, true].flatMap((legacy) => [STALE[lang2].head(1, 1, legacy), STALE[lang2].head(2, 1, legacy)]).map((h) => esc4(flat2(h)).replace(/\d+/g, String.raw`\d+`));
 var LINE2 = `(?:${LANGS.map(countLine).join("|")})`;
 var QUIET2 = new RegExp(`^(?:${LANGS.flatMap(head).join("|")})?(?:${LINE2})+$`);
 function compact2(lang2) {
-  const T3 = FRAME_TEXT[lang2];
+  const T5 = FRAME_TEXT[lang2];
   const caseHead2 = esc4(flat2(ROOM[lang2].case(HEAD2))).replace(HEAD2, "[^«»():;]+") + "(?:«[^»]*»)?";
-  const count = esc4(flat2(T3.count(HEAD2, N2, 0))).replace(HEAD2, caseHead2).replace(NUM, String.raw`\d+`);
-  const gone = esc4(flat2(T3.supersededLines(N2))).replace(NUM, String.raw`\d+`);
-  const history = eitherQuote(esc4(flat2(T3.inFull(T3.caseHistory(ARGS, N2)))), String(N2)).replace(ARGS, "[^()]*").replace(NUM, String.raw`-?\d+`);
+  const count = esc4(flat2(T5.count(HEAD2, N2, 0))).replace(HEAD2, caseHead2).replace(NUM, String.raw`\d+`);
+  const gone = esc4(flat2(T5.supersededLines(N2))).replace(NUM, String.raw`\d+`);
+  const history = eitherQuote(esc4(flat2(T5.inFull(T5.caseHistory(ARGS, N2)))), String(N2)).replace(ARGS, "[^()]*").replace(NUM, String.raw`-?\d+`);
   const template = ["N", "S"].reduce(
     (p, v) => eitherQuote(p, v),
-    esc4(flat2(T3.inFull(T3.caseHistory('realm=R, action="history", room="N"', "S"))))
+    esc4(flat2(T5.inFull(T5.caseHistory('realm=R, action="history", room="N"', "S"))))
   );
-  const fallback = esc4(flat2(T3.inFull("")));
+  const fallback = esc4(flat2(T5.inFull("")));
   const cursor = String.raw`·realm="(?:[^"\\]|\\.)*",since=\d+`;
   const line = `${count}(?:${gone})?`;
   return `(?:${line}(?:${cursor})?;(?:${history}|${fallback})\\.|(?:${line}(?:${cursor})?){2,}(?:${template}|${fallback})\\.)`;
@@ -12273,12 +12289,12 @@ var COMPACT = new RegExp(
 );
 var CARDS = new RegExp(
   `(?:${LANGS.flatMap((lang2) => {
-    const T3 = FRAME_TEXT[lang2];
+    const T5 = FRAME_TEXT[lang2];
     const count = [false, true].flatMap((legacy) => [
-      esc4(flat2(T3.openCards(null, null, false, legacy))),
-      esc4(flat2(T3.openCards(null, null, true, legacy))),
-      esc4(flat2(T3.openCards(N2, null, false, legacy))).replace(NUM, String.raw`\d+`),
-      esc4(flat2(T3.openCards(N2, ARGS, false, legacy))).replace(NUM, String.raw`\d+`).replace(ARGS, String.raw`[0-9T:.+Z-]+`)
+      esc4(flat2(T5.openCards(null, null, false, legacy))),
+      esc4(flat2(T5.openCards(null, null, true, legacy))),
+      esc4(flat2(T5.openCards(N2, null, false, legacy))).replace(NUM, String.raw`\d+`),
+      esc4(flat2(T5.openCards(N2, ARGS, false, legacy))).replace(NUM, String.raw`\d+`).replace(ARGS, String.raw`[0-9T:.+Z-]+`)
     ]);
     const askers = [
       [ARGS, N2],
@@ -12287,9 +12303,9 @@ var CARDS = new RegExp(
       [null, null]
     ];
     const card2 = askers.map(
-      ([standing, karta]) => esc4(flat2(T3.openCard({ room: N2, entry: N2, key: ARGS, standing, karta, askedAt: ARGS }))).replace(NUM, String.raw`\d+`).replaceAll(ARGS, ".+?")
+      ([standing, karta]) => esc4(flat2(T5.openCard({ room: N2, entry: N2, key: ARGS, standing, karta, askedAt: ARGS }))).replace(NUM, String.raw`\d+`).replaceAll(ARGS, ".+?")
     );
-    const malformed = esc4(flat2(T3.cardsMalformed(N2))).replace(NUM, String.raw`\d+`);
+    const malformed = esc4(flat2(T5.cardsMalformed(N2))).replace(NUM, String.raw`\d+`);
     return [`(?:${count.join("|")})(?:${card2.join("|")})*(?:${malformed})?`];
   }).join("|")})$`
 );
