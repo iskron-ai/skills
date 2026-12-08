@@ -213,9 +213,13 @@ const PASS_ENV = new Set([
   "all_proxy",
 ]);
 
+// What the harness says of its own run (bridge/bbrun.ts): read by the session, never handed
+// to a daemon the session raises — the daemon outlives that run.
+const HARNESS_ENV = new Set(["OPENCODE_CLIENT", "BB_THREAD_ID"]);
+
 /** A session environment key: its value is the harness's, not the daemon's. */
 export const isSessionEnvKey = (k: string): boolean =>
-  k !== TOKEN_ENV && (k.startsWith(ENV_PREFIX) || PASS_ENV.has(k));
+  k !== TOKEN_ENV && (k.startsWith(ENV_PREFIX) || PASS_ENV.has(k) || HARNESS_ENV.has(k));
 
 export function seamEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const out: Record<string, string> = {};
@@ -241,6 +245,7 @@ const BASE_ENV = [
 
 export function daemonEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const out = seamEnv(env);
+  for (const k of HARNESS_ENV) delete out[k];
   for (const k of BASE_ENV) if (env[k] !== undefined) out[k] = env[k]!;
   return out;
 }
