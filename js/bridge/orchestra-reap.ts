@@ -8,6 +8,7 @@ import { words } from "../shared/lang.ts";
 import { type ApiCall, execApi } from "./exec-prepare.ts";
 import { orcaCloseObserved, ownClient } from "./orca-stop.ts";
 import { haltExecSession } from "./orchestra-exec-halt.ts";
+import { processEnd } from "./orchestra-process-end.ts";
 import { type Held, noHeld, sayHeld } from "./orchestra-reap-held.ts";
 import { readRuns, type Run, runIdentity } from "./orchestra-runs.ts";
 import { stopLapsed } from "./orchestra-window.ts";
@@ -117,6 +118,7 @@ function settle(r: Run, outcome: string | null, now: number): string {
     r.closed = "client_exited";
     if (r.exec) r.exec.exit = at;
     if (r.tree) r.tree.exit = at;
+    r.process_end ??= processEnd(r, at, "reap"); // our own close: a quench (#12822)
     delete r.reap_tries;
     return (r.reaped = "client_exited");
   }

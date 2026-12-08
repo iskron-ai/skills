@@ -120,8 +120,9 @@ export function syncClosed(runs: Record<string, Run>, latest: Record<string, Run
   }
 }
 
-/** Patch only this still-current Run, synchronously against the latest registry, before ack. */
-export function recordRunClosed(authDir: string, key: string, expected: Run): boolean {
+/** Patch only this still-current Run, synchronously against the latest registry, before ack.
+ * `by` — the daemon's own confirmed close (orchestra-process-end.ts). */
+export function recordRunClosed(authDir: string, key: string, expected: Run, by?: string): boolean {
   const f = readFile(authDir);
   const r = f.runs[key];
   if (!r || !LIVE.includes(r.state) || runIdentity(r) !== runIdentity(expected)) return false;
@@ -129,7 +130,7 @@ export function recordRunClosed(authDir: string, key: string, expected: Run): bo
   const at = new Date().toISOString();
   if (r.exec) r.exec.exit = at;
   if (r.tree) r.tree.exit = at;
-  r.process_end ??= processEnd(r, at);
+  r.process_end ??= processEnd(r, at, by);
   writeFile(authDir, f);
   return true;
 }

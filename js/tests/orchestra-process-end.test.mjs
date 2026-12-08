@@ -74,6 +74,15 @@ test("recordRunClosed retains its first process end through stale writes and rep
   assert.equal(readRuns(dir).own.process_end, undefined);
 });
 
+// A confirmed OpenCode close by a stop order is ours (#12822, PR #999 review): quenched, never
+// a sleepable exit.
+test("recordRunClosed by an order records the OpenCode close as quenched", (t) => {
+  const dir = fixture(t, { harness: "opencode", exec: { session: "ses_oc" } });
+  assert.equal(recordRunClosed(dir, "own", readRuns(dir).own, "order"), true);
+  const end = readRuns(dir).own.process_end;
+  assert.deepEqual(end, { kind: "quenched", by: "order", session: "ses_oc", at: end.at });
+});
+
 test("status names the process end kind alongside a retained tree's client exit", (t) => {
   const dir = fixture(t, {
     tree: { state: "retained", path: "/checkout" },
