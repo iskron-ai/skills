@@ -55,6 +55,34 @@ test("a session with no harness session sends the end event without session_id, 
   );
 });
 
+// KNOWN LIMIT carried from 8.22 (PR #998 Sol round 4, finding 1 declined): the session-less event
+// ends every seat of the channel — a foreign seat on an old per-seat channel (#8620) goes with the
+// dead session's own. Fixed on the api's side next batch (#48, conditional end #9232); this pins
+// the gap so it stays visible — when it closes, this test changes, it is not deleted.
+test("8.22 limit: a session-less death on a channel carrying a foreign seat ends both seats", async () => {
+  await withMux(
+    async ({ fake, mux, session, journal }) => {
+      const a = await session();
+      await a.stand({ realm: "nks-dev", karta: 931, name: "limit-own" });
+      const chan = channelOf(fake, "limit-own");
+      await muxCarrying(fake, mux, [chan]);
+      neighbour(fake, chan);
+      a.close();
+      await waitFor("the end event", () => fake.state.endEvents.length > 0, 15_000).catch((e) => {
+        throw new Error(`${e.message}\n${journal()}`);
+      });
+      assert.deepEqual(fake.state.endEvents, [{ event: "process_died" }], "no session_id");
+      await waitFor("the own seat ended", () => fake.state.closedPlaces.has("931:limit-own"));
+      await sleep(200);
+      assert.ok(
+        !fake.state.channels.get(chan)?.places.has("@nks/drugoy"),
+        `the limit: the foreign seat went with the channel\n${journal()}`,
+      );
+    },
+    { daemonEnv: { ISKRON_BRIDGE_DEATH_MS: String(DEATH_MS) } },
+  );
+});
+
 // PR #998 review (Sol, round 2): the channel's harness session is the one an ACCEPTED subscribe
 // named — a resubscribe under another session that the dispatcher refuses leaves the confirmed one.
 test("a refused resubscribe under another session keeps the confirmed one: the end event names it", async () => {
