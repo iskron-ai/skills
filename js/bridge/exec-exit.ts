@@ -10,6 +10,7 @@ import { endDshUnseated, observeDsh } from "./orchestra-dsh-proc.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
 import { processEnd } from "./orchestra-process-end.ts";
 import { LIVE, readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
+import { opencodeSleepable } from "./orchestra-sleepable.ts";
 import { cleanupEndedTrees } from "./orchestra-tree-clean.ts";
 
 export const exitClientId = (r: Run): string =>
@@ -111,6 +112,10 @@ async function finishExits(
       await goDormant(base, token, r, boundary);
       writeRuns(authDir, runs);
       await cleanupEndedTrees(authDir, runs);
+      continue;
+    }
+    if (opencodeSleepable(r) && (await goDormant(base, token, r, boundary))) {
+      writeRuns(authDir, runs);
       continue;
     }
     // A failed, expired or refused order after the exact terminal exited (Orca may refuse closing

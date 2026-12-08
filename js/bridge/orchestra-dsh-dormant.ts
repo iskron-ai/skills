@@ -22,8 +22,10 @@ import { homeLine } from "./orchestra-raise-gates.ts";
 import { resolveInvite } from "./orchestra-resolve.ts";
 import { roleRefusal } from "./orchestra-role.ts";
 import { readRuns, type Run, runIdentity } from "./orchestra-runs.ts";
+import { sessionSleepable } from "./orchestra-sleepable.ts";
 import { DORMANT_WINDOW_MS } from "./orchestra-window.ts";
 
+export { dshSleepable } from "./orchestra-sleepable.ts";
 const w = () => words(ORCHESTRA);
 
 /** The status word of a foreign stop's end: an open order was merely ordered, a closed one
@@ -39,10 +41,6 @@ export const readErrorWhy = (e: unknown): string =>
     ? "dormant_read_error:api_defect_standing_required"
     : "dormant_read_error";
 
-/** A dsh exit that can sleep: final completed, exit 0, a session to continue. */
-export const dshSleepable = (r: Run): boolean =>
-  r.dsh?.final === "completed" && r.dsh.exit === "0" && !!r.dsh.session;
-
 /**
  * Arm the sleep on a run whose end was already decided: the case must still be open, and the
  * journal is read whole once — the cursor takes its last number, the wake keeps the seat ids
@@ -57,13 +55,14 @@ export async function goDormant(
   r: Run,
   boundary?: string[],
 ): Promise<boolean> {
-  if (!dshSleepable(r) || r.tree?.state !== "ready") return false;
+  if (!sessionSleepable(r) || r.tree?.state !== "ready") return false;
   if (boundary && !boundary.includes(r.realm)) return false;
   // A foreign stop, once read, is sticky (#10995 review 5): no sleep arms under it — the
   // row's end stands whatever the case says.
   if (r.foreign_stop) return false;
   const seats = callSeats(r);
   const sleepOnError = (e: unknown): boolean => {
+    if (!r.dsh) return false;
     // A transient refusal names neither open nor closed: only a definitive closed|abandoned
     // may end the run. The row sleeps on the invite floor with the error named, the tree
     // stays, the tact retries the read — and the window counts this sleep like any other.
@@ -172,7 +171,7 @@ export async function dormantFromEnds(
   boundary?: string[],
 ): Promise<void> {
   for (const r of Object.values(runs))
-    if (r.state === "ended" && !r.foreign_stop && r.tree?.state === "ready")
+    if (r.dsh && r.state === "ended" && !r.foreign_stop && r.tree?.state === "ready")
       await goDormant(base, token, r, boundary);
 }
 
@@ -249,7 +248,7 @@ export async function stepDormant(
 ): Promise<string[]> {
   const out: string[] = [];
   for (const [key, r] of Object.entries(runs)) {
-    if (r.state !== "dormant" || !r.dsh || !r.dormant) continue;
+    if (r.state !== "dormant" || (!r.dsh && r.harness !== "opencode") || !r.dormant) continue;
     if (boundary && !boundary.includes(r.realm)) continue;
     if (gone?.gone) break;
     // The sticky foreign stop ends the sleep before anything else: no read, no wake, no
@@ -327,6 +326,8 @@ export async function stepDormant(
     }
     const verdict = judge(entries, sleep.cursor ?? 0, r);
     if ("wake" in verdict) {
+      // OpenCode continuation is not yet supported; retain the word until the window ends.
+      if (!r.dsh) continue;
       // The reads above awaited: the row may have moved under them — another writer ended it,
       // re-armed it, or the caller left. Nothing launches and the cursor stands where it lay
       // (#10995 review 2).

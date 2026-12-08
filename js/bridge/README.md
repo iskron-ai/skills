@@ -2,6 +2,8 @@
 
 `orchestra-process-end.ts` классифицирует наблюдённый конец процесса запуска (#12822);
 `exec-exit.ts` и `orchestra-runs.ts` сохраняют его в реестр вместе с закрытием.
+`orchestra-sleepable.ts` различает сессии dsh и OpenCode, допустимые к дремоте;
+продолжение OpenCode пока не реализовано, окно дремоты ограничивает ожидание.
 
 Вход процесса — `main.ts`, цикл — `engine.ts` и `deliver.ts`; демон машины и тонкий клиент — `daemon.ts` и `thin.ts`.
 
