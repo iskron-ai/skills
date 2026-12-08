@@ -43,6 +43,28 @@ async function diedAndTakenBack(bridge, dir, name, session) {
   return { b, key };
 }
 
+// Case №6388 [28] (08.12 10:26:41Z): instance A of a session holds the seat, a new instance B of
+// the same session takes it and gets SIGTERM 1.6 s later. A — the same harness session — lives on
+// the daemon: B's death window must not end the seat; on 8.22.0 it did, 60 s later.
+test("a seat taken by a new instance of the same live session: that instance's death window does not end it", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const a = await bridge();
+    await a.request("iskron/resume", { session: "ses-k" });
+    await stood(a, "keep-k");
+    const key = await heldKey(a);
+    const b = await bridge();
+    const took = await b.request("iskron/resume", { key, session: "ses-k" });
+    assert.equal(took.result?.resumed, true, `${JSON.stringify(took)}\n${journalOf(dir)}`);
+    await delay(500);
+    b.proc.kill("SIGTERM");
+    await b.gone();
+    await delay(DEATH_MS + 3_000);
+    assert.deepEqual(fake.state.endEvents, [], `no end event:\n${journalOf(dir)}`);
+    assert.ok(!closed(fake, "keep-k"), "the seat lives");
+    assert.match(journalOf(dir), /lives in another instance — not closed/);
+  });
+});
+
 test("a seat taken back within the dead instance's window and left on an announced absence: that window does not close it", async () => {
   await withFake(async ({ fake, dir, bridge }) => {
     const { b, key } = await diedAndTakenBack(bridge, dir, "die-v", "ses-v");

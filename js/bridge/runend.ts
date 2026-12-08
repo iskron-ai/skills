@@ -3,7 +3,7 @@
 // `end` method ending a lead subagent, whose outcome then reaches the parent, or a deleted session.
 import { method, RUN_END } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
-import { scoped } from "../shared/scope.ts";
+import { currentScope, scoped } from "../shared/scope.ts";
 import { ownPidAlive } from "../shared/seam-entrance.ts";
 import { awayAnnounced } from "./away.ts";
 import {
@@ -20,13 +20,14 @@ import { END_EVENTS, type EndEvent } from "./endreport.ts";
 import { endOnWord } from "./endword.ts";
 import { localSocketPathOf, releaseStanding, standingIdIn } from "./hold.ts";
 import { keepHoldRecord } from "./holdkeep.ts";
-import { dropHoldRecord, readHoldRecord } from "./holdrecord.ts";
+import { dropHoldRecord, readHoldRecord, sessionOfBridge } from "./holdrecord.ts";
 import { H } from "./holdstate.ts";
 import { holdLate } from "./latehold.ts";
 import { leavingLine, released } from "./muxhold.ts";
 import { handoverPauseKey, suspended } from "./pauserecord.ts";
 import { releaseSatelliteClaims } from "./satellite.ts";
 import { endSatellite } from "./satend.ts";
+import { sessionLivesElsewhere } from "./sessionlive.ts";
 import { publishStatusTo } from "./status.ts";
 import { statusAddress } from "./statusaddr.ts";
 import { sleep } from "./store.ts";
@@ -263,6 +264,14 @@ async function closeDeadRun(waitMs: number): Promise<void> {
   R.dead = null;
   if (!dead?.places.length) return;
   if (!dead.now) await sleep(waitMs);
+  // The harness session lives in another instance on this daemon (case №6388 [28]): that one
+  // holds the seat or takes it back — this instance's death does not end it.
+  const harness = sessionOfBridge();
+  if (sessionLivesElsewhere(harness, currentScope())) {
+    for (const s of dead.places)
+      log(`${seatKeyOf(s)}: harness session ${harness} lives in another instance — not closed`);
+    return;
+  }
   const kept = await notHeldAgain(dead.places, dead.eras);
   const [first] = dead.places;
   const main = dead.socket && kept[0] === first ? { seat: first, socket: dead.socket } : null;
