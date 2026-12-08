@@ -8,6 +8,7 @@ import { BRIDGE_NAME, SERVER_LOCALE } from "../delivery/index.ts";
 import { lang } from "../shared/lang.ts";
 import { scoped } from "../shared/scope.ts";
 import { VERSION } from "../shared/version.ts";
+import { bbThread } from "./bbrun.ts";
 import { BUILD } from "./build.ts";
 import { harnessName, harnessVersion } from "./client.ts";
 import { CFG } from "./config.ts";
@@ -128,6 +129,7 @@ export function placeFields(
   attrs: Record<string, unknown>;
 } {
   const harness = harnessName();
+  const thread = bbThread();
   const extra = extras.get(placeKey(place)) ?? {};
   const { model, usage, satelliteOf, satelliteOfId } = P;
   const locale = SERVER_LOCALE[lang()];
@@ -145,6 +147,8 @@ export function placeFields(
       build: { name: BRIDGE_NAME, version: VERSION, stamp: BUILD.split("+")[1] ?? "" },
       skills: installedSkills(place, freshSkills),
       ...(harness ? { harness, harness_version: harnessVersion() } : {}),
+      // The bb thread behind the session: today's carrier, not a contract (bbrun.ts).
+      ...(thread ? { bb_thread_id: thread } : {}),
       ...(satelliteOf ? { satellite_of: satelliteOf } : {}),
       ...(usage ? { usage } : {}),
       // The bridge's own word, over the agent's: no effect known — the key dropped (undefined).
