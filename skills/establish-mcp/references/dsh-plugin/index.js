@@ -172,7 +172,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.21.0";
+var VERSION = "8.22.0";
 
 // js/delivery/words/asks.ts
 var ASK = {
@@ -4457,6 +4457,15 @@ var muxUrlOf = (socketUrl) => `${apiBase(socketUrl).replace(/^http/, "ws")}/chan
 
 // js/bridge/muxtick.ts
 var GAP_MS = Number(process.env[envName("PULSE_GAP_MS")]) || 3e4;
+
+// js/bridge/personmark.ts
+var M = scoped(() => ({
+  /** Marks the server took per seat, newest last (a refusal arriving later withdraws one). */
+  accepted: /* @__PURE__ */ new Map(),
+  /** Marks queued for the tact, not on the wire yet: memory only, never written as accepted. */
+  handed: /* @__PURE__ */ new Map(),
+  refused: /* @__PURE__ */ new Set()
+}));
 
 // js/bridge/muxsub.ts
 var EVERY = /* @__PURE__ */ Symbol("every seat");
