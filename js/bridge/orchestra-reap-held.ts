@@ -78,7 +78,8 @@ export const heldBy =
       else if (read.terminal === terminal) for (const s of h.seats) seats.add(s);
     }
     if (seats.size)
-      return `client_holds_seat ${[...seats].join(", ")} in terminal ${terminal} — to free it: revoke or stop that seat (the bridge's \`stop <seat>\`), or close the terminal`;
+      // Sorted: the word is the set of holders, not the order the daemon lists them in.
+      return `client_holds_seat ${[...seats].sort().join(", ")} in terminal ${terminal} — to free it: revoke or stop that seat (the bridge's \`stop <seat>\`), or close the terminal`;
     return unknown ? `client_hold_unknown (${unknown})` : null;
   };
 

@@ -234,7 +234,8 @@ test("reap: a held terminal is said once per change, every seat in it named with
     assert.ok(first.includes(s), `${s} in: ${first}`);
   assert.ok(!first.includes("elsewhere"), first);
   assert.equal(await tact(), "", "the same holders: not said again");
-  assert.equal(await tact(), "", "nor the tact after");
+  holders = [...holders].reverse();
+  assert.equal(await tact(), "", "the same set in another order: not said again");
   holders = [{ pid: 1, seats: ["seat-a"] }];
   const changed = await tact();
   assert.match(changed, /client_holds_seat seat-a in terminal term_own/);
