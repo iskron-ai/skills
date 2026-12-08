@@ -115,6 +115,7 @@ export function createMux(url: string, onSocket?: (s: Sub) => void): Mux {
 
   function onDrop(): void {
     byRef.clear();
+    asked.clear(); // the subscribes in flight went with the link: none of them is accepted now
     byChannel.clear();
     for (const s of [...subs]) {
       if (s.handing) end(s, () => s.handing?.onGone(1006));
