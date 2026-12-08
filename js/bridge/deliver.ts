@@ -60,6 +60,7 @@ import { isCheckCall, isResumeCall } from "./resume.ts";
 import { throughGate } from "./returngate.ts";
 import { localEnd } from "./runend.ts";
 import { satelliteChannelRefusal } from "./satellite.ts";
+import { deferredReturn, localSeatless } from "./seatlessgate.ts";
 import { withCallOrigin } from "./seatorigin.ts";
 import { refreshSkills } from "./skillrefresh.ts";
 import { rememberBasis } from "./spawned-for.ts";
@@ -161,7 +162,7 @@ const LOCAL = [
 ];
 async function deliverOne(msg: JsonRpcMessage): Promise<void> {
   if (refuseLaunch(msg)) return;
-  const local = LOCAL.reduce((got, f) => got ?? f(msg), contextCall(msg));
+  const local = LOCAL.reduce((got, f) => got ?? f(msg), localSeatless(msg) ?? contextCall(msg));
   if (local) {
     emit(withHeard(await local));
     return;
@@ -231,6 +232,10 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
       const taken = stop ?? (hasId ? (evictedRefusal(msg) ?? (await deafRefusal(msg))) : null);
       // A seat stopped or taken: the session's open hints debt rides the refusal (hints.ts).
       if (taken) return void emit(takeHints(refusalReply(msg.id, taken), wakeTakesHints()));
+      // The return a seatless run deferred goes ahead of its first turn (seatlessgate.ts).
+      const prior = deferredReturn(msg);
+      if (prior)
+        await resumeByOrigin(prior).catch((e: Error) => log(`deferred return: ${e.message}`));
       if (isStand) {
         emit(await standForHarness(msg, withNotice));
         return;

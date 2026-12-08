@@ -36,8 +36,8 @@ const NOT_CURRENT = "ws_token_not_current";
 /**
  * The end event by the socket's token, naming the harness session the channel's dispatcher
  * subscription named (channelnamed.ts, case №6388): without session_id the api ends every seat of
- * the channel, neighbours' too. A channel never subscribed with one — a bridge with no harness
- * session (Claude Code, plain stdio) or a seat on its own per-seat socket — goes without it, as
+ * the channel, neighbours' too. A harness naming no session has its run named by the bridge
+ * (holdrecord.ts channelSession); only a seat on its own per-seat socket goes without it, as
  * before: the precondition is that such a channel carries only the seats this bridge opened.
  */
 export async function reportEnd(socketUrl: string, event: EndEvent): Promise<Reported> {

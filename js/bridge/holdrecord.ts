@@ -5,7 +5,7 @@
 import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { scoped } from "../shared/scope.ts";
+import { currentScope, scoped } from "../shared/scope.ts";
 import { baseFilePathOf, HOLD_RECORD_MAX_AGE_MS, holdFilePathOf } from "../shared/standings.ts";
 import { CFG } from "./config.ts";
 import { writeOwned } from "./doorfiles.ts";
@@ -31,6 +31,8 @@ export interface HoldRecord {
   person_said_accepted?: string;
   /** the last human mark the server refused (personmark.ts): never sent again, by a successor neither */
   person_said_refused?: string;
+  /** the server took person_tracked=true for this seat (personmark.ts): not sent again, by a successor neither */
+  person_tracked?: boolean;
   /** harness session dir the place was taken from (stand cwd): a restarted bridge finds its place by it (#5140) */
   cwd?: string;
   /** harness whose bridge took the place (handshake clientInfo.name): a cwd resume does not cross harnesses */
@@ -88,12 +90,18 @@ export function noteHarnessSession(id: string | undefined): void {
   if (id) H.session = id;
 }
 export const sessionOfBridge = (): string | null => H.session;
+const STARTED = Date.now().toString(36);
 /**
  * The harness session this bridge names to the platform for its seats: in the dispatcher's
  * subscribe and in the end event, which ends only that session's seats (case №6388). One place.
+ * A harness that names none (Claude Code without hooks, plain stdio) — the bridge names its run
+ * itself: the daemon session's id, a full bridge's process; so every seat is bound to a session.
  */
-export const channelSession = (): string | null =>
-  H.session && H.session.length <= 128 ? H.session : null;
+export const channelSession = (): string => {
+  if (H.session && H.session.length <= 128) return H.session;
+  const s = currentScope();
+  return s.origin ? s.id : `p${process.pid}-${STARTED}`;
+};
 
 function onDisk(key: string): HoldRecord | null {
   try {
@@ -180,6 +188,8 @@ export function writeHoldRecord(
           rec.person_said_accepted ?? (was?.url === rec.url ? was.person_said_accepted : undefined),
         person_said_refused:
           rec.person_said_refused ?? (was?.url === rec.url ? was.person_said_refused : undefined),
+        person_tracked:
+          rec.person_tracked ?? (was?.url === rec.url ? was.person_tracked : undefined),
         server: CFG.serverUrl,
         at,
       }) + "\n",

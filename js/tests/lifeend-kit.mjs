@@ -22,10 +22,11 @@ const INIT = {
   clientInfo: { name: "pi-iskron", version: "0" },
 };
 
-function startBridge(serverUrl, authDir, args = []) {
+function startBridge(serverUrl, authDir, args = [], env = {}) {
   const proc = spawn(NODE, [BRIDGE, serverUrl, "--no-browser", "--auth-dir", authDir, ...args], {
     env: {
       ...process.env,
+      ...env,
       ISKRON_BRIDGE_NO_BROWSER: "1",
       ISKRON_BRIDGE_TOKEN: PAT,
       ISKRON_BRIDGE_NO_UPDATE: "1",
@@ -118,14 +119,15 @@ export async function withFake(fn, opts = {}) {
     homes.push(h);
     return h;
   };
-  const bridge = async (at = dir, args = []) => {
-    const b = startBridge(fake.mcpUrl, at, args);
+  // `env` — the harness's own variables; `unnamed` — the harness names no session (Claude Code, stdio).
+  const bridge = async (at = dir, args = [], { env, unnamed } = {}) => {
+    const b = startBridge(fake.mcpUrl, at, args, env);
     procs.push(b);
     const r = await b.request("initialize", INIT);
     assert.ok(r.result, `initialize: ${JSON.stringify(r)}\n${b.stderr}`);
     b.send({ jsonrpc: "2.0", method: "notifications/initialized" });
     // Under the dispatcher each bridge names its own harness session, as the plugin does.
-    if (mux) {
+    if (mux && !unnamed) {
       b.carried = (name) => carriedUnderSession(fake, name);
       await named(b, `ses-${procs.length}`);
     }

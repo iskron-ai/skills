@@ -1750,6 +1750,36 @@ test(
   },
 );
 
+// Дело №6388, ревью Sol: ACP-прогон без треда bb (Zed, JetBrains) до первого хода возврат
+// откладывает, а не отменяет — сессия харнеса привязана, первый промпт возвращает своё место.
+test(
+  "T6 ACP: место, ждущее на диске, возвращается к первому промпту ACP-сессии без треда bb — нового не заводится",
+  T,
+  async (t) => {
+    const s = await stage(t);
+    await priorBridge(s, "ses-editor", "proba-acp", { kill: true });
+    const before = placeArgs(s.fake, "connect").length;
+    const oc = await rootPlugin(s, s.project, { OPENCODE_CLIENT: "acp" });
+    try {
+      oc.create("ses-editor");
+      await sleep(1200); // the instance's return runs before the first turn: it is deferred
+      assert.deepEqual(heardSeats(s.fake), [], "до хода место не возвращено");
+      const r = await oc.turn("ses-editor", "привет");
+      assert.deepEqual(r.atRequest.seats, ["proba-acp"], `своё место вернулось\n${board(r, oc)}`);
+      assert.deepEqual(heldBy(s.dir, "ses-editor"), ["proba-acp"], "за сессией ses-editor");
+      assert.deepEqual(
+        placeArgs(s.fake, "connect")
+          .slice(before)
+          .filter((n) => n !== "proba-acp"),
+        [],
+        "ни одного свежего места",
+      );
+    } finally {
+      await oc.stop();
+    }
+  },
+);
+
 test(
   "T6: чужое место той же роли (другая сессия, слушает) не берётся — корень садится на своё",
   T,

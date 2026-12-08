@@ -1,7 +1,7 @@
 // The end event names its own harness session (case №6388; nks-api №6388 [24]): POST
 // <api>/channel/ws/{token}/event without session_id ends every seat of the channel, a neighbour
 // session's too; with it — only the channel's seats of exactly that harness session. The session
-// is the one the dispatcher subscription names. A bridge with no harness session sends nothing.
+// is the one the dispatcher subscription names; a harness that names none — the bridge's run.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -33,21 +33,23 @@ test("a dying session's end event names its harness session; the neighbour's sea
   );
 });
 
-// A channel never subscribed under a harness session: the end event without session_id, as in
-// 8.22 (case №6388 round 3). Its limit — several seats on an old per-seat channel (#8620) — is
-// stated in REALITY.md; the race-free end needs the conditional end on the api (#9232).
-test("a session with no harness session sends the end event without session_id, as before", async () => {
+// A harness that names no session (Claude Code without hooks, plain stdio): the bridge names its
+// daemon run itself in the subscribe, and the end event names the same (case №6388, agreed with
+// #48 for the coming session_ended vest).
+test("a session the harness names none of is named by its daemon run: the end event carries it", async () => {
   await withMux(
     async ({ fake, mux, session, journal }) => {
       const a = await session();
       await a.stand({ realm: "nks-dev", karta: 931, name: "nameless" });
       const chan = channelOf(fake, "nameless");
       await muxCarrying(fake, mux, [chan]);
+      const run = await waitFor("the run named", () => fake.state.channelHarness.get(chan));
+      assert.match(run, /^s\d+-\d+$/, "the daemon session's id");
       a.close();
       await waitFor("the end event", () => fake.state.endEvents.length > 0, 15_000).catch((e) => {
         throw new Error(`${e.message}\n${journal()}`);
       });
-      assert.deepEqual(fake.state.endEvents, [{ event: "process_died" }]);
+      assert.deepEqual(fake.state.endEvents, [{ event: "process_died", session_id: run }]);
       await waitFor("the seat ended", () => fake.state.closedPlaces.has("931:nameless"));
       await sleep(200);
     },
@@ -55,11 +57,10 @@ test("a session with no harness session sends the end event without session_id, 
   );
 });
 
-// KNOWN LIMIT carried from 8.22 (PR #998 Sol round 4, finding 1 declined): the session-less event
-// ends every seat of the channel — a foreign seat on an old per-seat channel (#8620) goes with the
-// dead session's own. Fixed on the api's side next batch (#48, conditional end #9232); this pins
-// the gap so it stays visible — when it closes, this test changes, it is not deleted.
-test("8.22 limit: a session-less death on a channel carrying a foreign seat ends both seats", async () => {
+// The 8.22 limit (PR #998 Sol round 4, finding 1) closed by the self-named run: a session-less
+// event ended every seat of the channel — a foreign seat on an old per-seat channel (#8620) went
+// with the dead session's own. Now the end names the run, and the foreign seat lives.
+test("a run-named death on a channel carrying a foreign seat ends only its own seat", async () => {
   await withMux(
     async ({ fake, mux, session, journal }) => {
       const a = await session();
@@ -71,12 +72,12 @@ test("8.22 limit: a session-less death on a channel carrying a foreign seat ends
       await waitFor("the end event", () => fake.state.endEvents.length > 0, 15_000).catch((e) => {
         throw new Error(`${e.message}\n${journal()}`);
       });
-      assert.deepEqual(fake.state.endEvents, [{ event: "process_died" }], "no session_id");
+      assert.ok(fake.state.endEvents[0]?.session_id, "the run is named");
       await waitFor("the own seat ended", () => fake.state.closedPlaces.has("931:limit-own"));
       await sleep(200);
       assert.ok(
-        !fake.state.channels.get(chan)?.places.has("@nks/drugoy"),
-        `the limit: the foreign seat went with the channel\n${journal()}`,
+        fake.state.channels.get(chan)?.places.has("@nks/drugoy"),
+        `the foreign seat lives on the channel\n${journal()}`,
       );
     },
     { daemonEnv: { ISKRON_BRIDGE_DEATH_MS: String(DEATH_MS) } },

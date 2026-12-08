@@ -227,6 +227,7 @@ test("dsh: a continuation process that survives its no-session window keeps the 
   await o.step();
   const live = o.run(121);
   assert.equal(live.state, "launched", "an unproven process is not the sleep's");
+  assert.equal(live.process_end, undefined, "the new process does not inherit the old end");
   assert.notEqual(live.dsh.pid, oldPid, "the row holds the attempt's own pid");
   assert.equal(live.why, "dsh_no_session");
   assert.equal(o.dshCalls().length, 2, "the continuation process did start");
@@ -251,6 +252,7 @@ test("dsh: a failed continuation rolls the whole sleep back — a later close st
   assert.equal(kept.state, "dormant", "the sleep rolls back");
   assert.equal(kept.why, "dormant_wake_dsh_spawn_failed");
   assert.equal(kept.tree.exit, row.tree.exit, "the slept life's exit proof returns with it");
+  assert.deepEqual(kept.process_end, row.process_end, "the slept life's process end returns too");
   assert.equal(kept.stop_outcome, row.stop_outcome);
   // The case then closes: the ordinary end and cleanup must still take the tree — no launch
   // happens, so the broken binary needs no mending.

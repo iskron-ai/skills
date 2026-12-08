@@ -16,6 +16,8 @@ export interface TickEntry {
   status?: string;
   usage?: Record<string, unknown>;
   person_said_at?: string;
+  /** Rides only with a mark (person-said.ts): the seat's client reports the human's word. */
+  person_tracked?: true;
 }
 
 /** What to do with a seat's numbers if they never go in a tact (no dispatcher after all). */

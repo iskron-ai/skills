@@ -4,7 +4,7 @@ import { bindScope, scoped } from "../shared/scope.ts";
 import { readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
 import { H } from "./holdstate.ts";
 import { onDispatcher, tickFor } from "./muxhold.ts";
-import { noteMarkHanded } from "./personmark.ts";
+import { noteMarkHanded, noteTrackedHanded, trackedFor } from "./personmark.ts";
 import { registerMove } from "./ratelimit.ts";
 import { replayRegister } from "./standing.ts";
 import { statusAddress } from "./statusaddr.ts";
@@ -70,10 +70,18 @@ export async function runPersonSaid(msg: JsonRpcMessage): Promise<JsonRpcMessage
   const addr = statusAddress();
   // Queued for the tact, the mark is on its way: a register meanwhile does not carry it again; it
   // is taken once its frame is sent; it never left — the register carries it (personmark.ts).
-  const undo = key && onDispatcher(addr?.url ?? null) ? noteMarkHanded(key, mark) : null;
+  const onMux = !!key && onDispatcher(addr?.url ?? null);
+  // A seat registered before its session reported (an older daemon's, a non-plugin client's
+  // first word) gets person_tracked with the mark, once (personmark.ts trackedFor).
+  const tracked = onMux && key ? trackedFor(key) : {};
+  const handed = onMux && key ? noteMarkHanded(key, mark) : null;
+  const unTrack = tracked.person_tracked && key ? noteTrackedHanded(key) : null;
+  const undo = handed ? () => (handed(), unTrack?.()) : null;
   const lost = bindScope(() => (undo?.(), schedule()));
   const sent =
-    !!addr && !!undo && tickFor(addr.url, addr.standingId, { person_said_at: mark }, lost);
+    !!addr &&
+    !!undo &&
+    tickFor(addr.url, addr.standingId, { person_said_at: mark, ...tracked }, lost);
   if (!sent) undo?.();
   if (!sent && usagePlace()) {
     if (Date.now() - P.at >= GAP) await publish();

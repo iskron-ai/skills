@@ -345,6 +345,13 @@ test("reap: an expired exec run whose terminal closed is not ended — halt unco
   const r = runs.own;
   assert.equal(r.closed, "client_exited");
   assert.ok(r.exec.exit, "the observed exit is recorded");
+  // The daemon's own close is a quench of ours (#12822, PR #999 review): no sleep after it.
+  assert.deepEqual(r.process_end, {
+    kind: "quenched",
+    by: "reap",
+    at: r.exec.exit,
+    ...(r.exec.session ? { session: r.exec.session } : {}),
+  });
   assert.notEqual(r.state, "ended", "the session's halt/drop is not confirmed");
   assert.equal(LIVE.includes(r.state), true, "the run stays under observation");
   writeRuns(dir, runs);

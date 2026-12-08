@@ -5,8 +5,10 @@
 // accepted one, so the next human signal (a corrected clock's stamp too) goes; the refused value
 // is only kept from being sent again by itself. A tick refusal names no line: it refuses nothing,
 // its marks only go back to pending.
+import { OPENCODE_CLIENT } from "../shared/clients.ts";
 import { scoped } from "../shared/scope.ts";
 import { normKarta } from "../shared/seat.ts";
+import { harnessName } from "./client.ts";
 import { type HoldRecord, keyOf, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
 import { H } from "./holdstate.ts";
 import { log } from "./streams.ts";
@@ -40,9 +42,50 @@ function takenOf(key: string): string[] {
 const acceptedOf = (key: string): string => takenOf(key).at(-1) ?? "";
 
 /** The seat's hold record keeps what the server said of its mark; no record — memory only. */
-function keep(key: string, said: Pick<HoldRecord, "person_said_accepted" | "person_said_refused">) {
+function keep(
+  key: string,
+  said: Pick<HoldRecord, "person_said_accepted" | "person_said_refused" | "person_tracked">,
+) {
   const rec = readHoldRecord(key, true);
   if (rec) writeHoldRecord(key, { ...rec, ...said }, false, rec.at);
+}
+
+/**
+ * The session's client reports the human's typed word (#12604): the OpenCode plugin, by its
+ * handshake (clientInfo.name — the one client whose prompt hook sends person_said), or any
+ * client that has sent person_said in this session. Else the field is not sent at all.
+ */
+const tracked = (): boolean => harnessName() === OPENCODE_CLIENT || !!H.personSaidAt;
+
+const T = scoped(() => ({ handed: new Set<string>(), taken: new Set<string>(), refused: false }));
+
+/** The server has taken person_tracked for the seat: this session's word, else its hold record's. */
+const trackedTaken = (key: string): boolean =>
+  T.taken.has(key) || !!readHoldRecord(key, true)?.person_tracked;
+
+/**
+ * person_tracked=true once per seat: a register carries it until the server took it (register
+ * answered, or a tact frame carrying it sent); the hold record keeps that, so a return or a
+ * successor daemon does not send it again. A client that does not report — no field, never false.
+ */
+export function trackedFor(p: Seat | string): { person_tracked?: true } {
+  const key = seatKey(p);
+  return tracked() && !T.refused && !T.handed.has(key) && !trackedTaken(key)
+    ? { person_tracked: true }
+    : {};
+}
+
+function noteTrackedTaken(key: string): void {
+  T.handed.delete(key);
+  if (trackedTaken(key)) return;
+  T.taken.add(key);
+  keep(key, { person_tracked: true });
+}
+
+/** person_tracked queued for the tact with `mark`: taken once its frame is sent (noteMarkSent). */
+export function noteTrackedHanded(key: string): () => void {
+  T.handed.add(key);
+  return () => void T.handed.delete(key);
 }
 
 /**
@@ -118,6 +161,7 @@ export function noteMarkSent(mark: string): void {
     if (m !== mark) continue;
     M.handed.delete(key);
     noteMarkAccepted(key, mark);
+    if (T.handed.has(key)) noteTrackedTaken(key);
   }
 }
 
@@ -174,6 +218,17 @@ export function settleMark(
   ok: boolean,
   ...said: unknown[]
 ): boolean {
+  if (args.person_tracked === true) {
+    if (ok) noteTrackedTaken(seatKey(args));
+    // An api without the field refuses it by name: the register goes again once without it, and
+    // the session sends it no more (#12604).
+    else if (said.some((x) => typeof x === "string" && x.includes("person_tracked"))) {
+      if (!T.refused) log("person_tracked refused by the server (register) — not sent again");
+      T.refused = true;
+      delete args.person_tracked;
+      return true;
+    }
+  }
   const mark = args.person_said_at;
   if (typeof mark !== "string") return false;
   if (ok) return (noteMarkAccepted(args, mark), false);

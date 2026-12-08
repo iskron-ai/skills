@@ -28,9 +28,12 @@ for (const name of ["open", "xdg-open"]) {
   chmodSync(file, 0o755);
 }
 
+// The harness run the suites are launched from (an ACP client, a bb thread) is not the probes'
+// own: a bridge reads it as its seat's run (js/bridge/bbrun.ts).
+const { OPENCODE_CLIENT: _client, BB_THREAD_ID: _thread, ...env } = process.env;
 const run = spawnSync(process.execPath, ["--test", ...process.argv.slice(2)], {
   stdio: "inherit",
-  env: { ...process.env, ISKRON_BRIDGE_NO_UPDATE: "1", PATH: `${shim}:${process.env.PATH}` },
+  env: { ...env, ISKRON_BRIDGE_NO_UPDATE: "1", PATH: `${shim}:${process.env.PATH}` },
 });
 
 function leakedDaemons() {

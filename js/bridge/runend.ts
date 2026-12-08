@@ -6,6 +6,7 @@ import { words } from "../shared/lang.ts";
 import { currentScope, scoped } from "../shared/scope.ts";
 import { ownPidAlive } from "../shared/seam-entrance.ts";
 import { awayAnnounced } from "./away.ts";
+import { bbThread, seatless } from "./bbrun.ts";
 import {
   leaveJoinedCases,
   ownPlaces,
@@ -98,7 +99,16 @@ export function closeRun(
     const spent = closing || paused ? usagePlace() : null;
     // The agent's end closes its seat (graph @nks/nks-dev, node #7493): at once on the harness's
     // word, else after the death window (endDeadRun) — not on an announced absence or a handover.
-    const mortal = !CFG.satellite && !paused && !handover && !awayAnnounced();
+    // A seatless run (bbrun.ts) took none: its end sends none (case №6388). Under bb an end with
+    // no word of the harness (SIGTERM of its idle sweeper) is a transport restart: bb raises the
+    // same session again on the thread's next message — the seat waits as on an announced absence.
+    const restart = !now && !!bbThread();
+    if (restart && !CFG.satellite && !handover)
+      log(
+        `${why} under bb thread ${bbThread()} without the harness's end — a transport restart, the seat is kept`,
+      );
+    const away = awayAnnounced() || restart;
+    const mortal = !CFG.satellite && !paused && !handover && !away && !seatless();
     // A satellite's end is its death, as the harness's word is: a seat answered late goes at once (lateSeat).
     R.late = mortal && !now ? "window" : (CFG.satellite || mortal) && !paused ? "now" : "hold";
     const dying = mortal && !!H.currentKey;
