@@ -55,7 +55,7 @@ export interface ResumeWords {
   busyForeign: () => string;
   /** busy — хвост слова о занятости (busyRestored и т. п.) либо пусто. */
   fromDisk: (pending: number, busy: string) => string;
-  /** ACP-прогон OpenCode без треда bb — проба каталога bb: мест не берёт (дело №6388). */
+  /** ACP-прогон OpenCode без треда bb до первого хода: мест не берёт (дело №6388). */
   seatless: () => string;
 }
 
@@ -117,7 +117,7 @@ export const RESUME: Readonly<Record<Lang, ResumeWords>> = {
     fromDisk: (pending, busy) =>
       `возврат места с диска после перезапуска моста — сокет открыт заново тем же адресом (ожидало кадров — ${pending})${busy}`,
     seatless: () =>
-      "прогон ACP без треда bb (проба харнеса, хода не будет) — место не берётся и не возвращается",
+      "прогон ACP без треда bb ещё не сделал хода — место не возвращается до первого хода",
   },
   en: {
     failed: () => "the return to the seat failed",
@@ -177,6 +177,6 @@ export const RESUME: Readonly<Record<Lang, ResumeWords>> = {
     fromDisk: (pending, busy) =>
       `the seat returned from disk after the bridge restarted — the socket reopened at the same address (frames waiting — ${pending})${busy}`,
     seatless: () =>
-      "an ACP run without a bb thread (a harness probe, no turn will come) — no seat is taken or returned",
+      "an ACP run without a bb thread has made no turn yet — no seat is returned until its first turn",
   },
 };

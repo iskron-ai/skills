@@ -1,6 +1,7 @@
 // Пробы мест под bb (дело №6388): настоящие тонкие мосты через настоящий демон на фейке NKS.
-//   проба — `opencode acp` без BB_THREAD_ID (обновление каталога моделей bb): мест не берёт,
-//           чужого не вытесняет, её смерть ничего не кончает;
+//   проба — `opencode acp` без BB_THREAD_ID и без хода (обновление каталога моделей bb): мест
+//           не берёт, чужого не вытесняет, её смерть ничего не кончает;
+//   редактор — ACP без треда (Zed, JetBrains), сделавший ход: место — как у любой сессии;
 //   тред   — с BB_THREAD_ID: SIGTERM без слова харнеса (сборщик простоя bb) — перезапуск
 //           транспорта, место ждёт и возвращается той же сессии; тред — в attrs места.
 // ISKRON_BRIDGE_PATH наводит пробы на другую копию моста.
@@ -18,33 +19,69 @@ import {
   stand,
   stood,
   textOf,
+  waitFor,
   withFake,
 } from "./lifeend-kit.mjs";
 
-const PROBE = { OPENCODE_CLIENT: "acp" };
+const ACP = { OPENCODE_CLIENT: "acp" };
 
-test("bb's catalogue probe (ACP, no thread) takes no seat, evicts none, and its death ends none", async () => {
+// The probe meets a seat waiting on disk (an announced absence) and a live one; it returns
+// nothing, takes nothing, and its death ends nothing.
+test("bb's catalogue probe (ACP, no thread, no turn) takes no seat, evicts none, and its death ends none", async () => {
   await withFake(async ({ fake, dir, bridge }) => {
+    const w = await bridge();
+    await w.request("iskron/resume", { session: "ses-away" });
+    await stood(w, "bb-wait");
+    await w.request("iskron/away");
+    w.proc.stdin.end();
+    await w.gone();
     const a = await bridge();
     await a.request("iskron/resume", { session: "ses-live" });
     await stood(a, "bb-live");
     const before = connectsOf(fake);
-    const p = await bridge(dir, [], { env: PROBE });
-    const s = await stand(p, "bb-probe");
-    assert.ok(s.result?.isError, `the stand is refused: ${textOf(s)}`);
-    for (const params of [{ cwd: process.cwd() }, { key: "bb-live--931--_nks_nks-dev" }]) {
+    const p = await bridge(dir, [], { env: ACP });
+    for (const params of [
+      { key: "bb-wait--931--_nks_nks-dev" },
+      { cwd: process.cwd() },
+      { key: "bb-live--931--_nks_nks-dev" },
+    ]) {
       const r = await p.request("iskron/resume", params);
-      assert.equal(r.result?.resumed, false, JSON.stringify(r));
+      assert.equal(r.result?.resumed, false, `${JSON.stringify(params)}: ${JSON.stringify(r)}`);
       assert.equal(r.result?.seatless, true, JSON.stringify(r));
     }
+    const c = await p.request("iskron/check", { key: "bb-wait--931--_nks_nks-dev" });
+    assert.equal(c.result?.seatless, true, JSON.stringify(c));
     assert.equal(connectsOf(fake), before, "the probe sent no connect");
     p.proc.kill("SIGTERM");
     await p.gone();
     await delay(DEATH_MS + 1_500);
-    assert.ok(!closed(fake, "bb-probe"), `the probe's seat never was:\n${journalOf(dir)}`);
+    assert.ok(!closed(fake, "bb-wait"), `the waiting seat stays:\n${journalOf(dir)}`);
+    assert.ok(existsSync(recordOf(dir, "bb-wait")), "its hold record waits");
     assert.ok(!closed(fake, "bb-live"), `the live seat stays:\n${journalOf(dir)}`);
     const evicted = a.notifications.filter((n) => n.params?.data?.kind === "evicted");
     assert.equal(evicted.length, 0, `the live seat was not evicted: ${JSON.stringify(evicted)}`);
+  });
+});
+
+// An editor's ACP session (Zed, JetBrains): no bb thread, but it makes a turn — from then on it
+// is any OpenCode session: it stands, the plugin's watchdog sees its seat, its death ends it.
+test("an ACP run without a bb thread that makes a turn takes its seat as any session", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const z = await bridge(dir, [], { env: ACP });
+    const early = await z.request("iskron/resume", { session: "ses-zed", cwd: process.cwd() });
+    assert.equal(early.result?.seatless, true, `before the turn: ${JSON.stringify(early)}`);
+    const s = await stand(z, "bb-zed");
+    assert.ok(!s.result?.isError, `the turn's stand takes the seat: ${textOf(s)}`);
+    const c = await z.request("iskron/check", { key: "bb-zed--931--_nks_nks-dev" });
+    assert.ok(!c.result?.seatless, `after the turn: ${JSON.stringify(c)}`);
+    assert.equal(c.result?.holding, true, JSON.stringify(c));
+    z.proc.kill("SIGTERM");
+    await z.gone();
+    await waitFor("the seat closed after the window", () => closed(fake, "bb-zed"), 15_000).catch(
+      (e) => {
+        throw new Error(`${e.message}\n${journalOf(dir)}`);
+      },
+    );
   });
 });
 
