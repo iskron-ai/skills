@@ -1,0 +1,89 @@
+// The role a root session held when its process died (case №6388): the death window ends the
+// seat and drops its hold record, so a returning session found nothing on disk and its plugin's
+// auto-seat stood the cover's role. The end leaves this mark instead — the session's main seat by
+// harness session, beside the hold records and never one of them, so no return resumes it as a
+// live hold — and the same session's first auto-seat stands on that role and name, once. It
+// lives as long as a hold record may (HOLD_RECORD_MAX_AGE_MS, 6 h).
+import { createHash } from "node:crypto";
+import { readFileSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
+
+import { normKarta } from "../shared/seat.ts";
+import { HOLD_RECORD_MAX_AGE_MS, standingsDirOf } from "../shared/standings.ts";
+import { CFG } from "./config.ts";
+import { writeOwned } from "./doorfiles.ts";
+import { sessionOfBridge } from "./holdrecord.ts";
+import { otherRealm } from "./realms.ts";
+import { log } from "./streams.ts";
+import { type Standing } from "./transport.ts";
+import type { JsonRpcMessage } from "./types.ts";
+
+interface Ended {
+  realm: string;
+  karta: string;
+  name: string;
+  reason: string;
+  at: number;
+}
+
+const fileOf = (session: string): string =>
+  join(
+    standingsDirOf(CFG.authDir),
+    `${createHash("sha256").update(session).digest("hex").slice(0, 16)}.ended`,
+  );
+
+/** The death window ended this session's main seat: its role and name wait for the session. */
+export function noteEnded(seat: Standing, reason: string): void {
+  const session = sessionOfBridge();
+  if (!session || !seat.name) return;
+  const rec: Ended = {
+    realm: seat.realm,
+    karta: normKarta(seat.karta),
+    name: seat.name,
+    reason,
+    at: Date.now(),
+  };
+  try {
+    writeOwned(fileOf(session), JSON.stringify(rec));
+  } catch (e) {
+    log(`the ended seat of session ${session} not written: ${(e as Error).message}`);
+  }
+}
+
+const drop = (session: string): void => {
+  try {
+    unlinkSync(fileOf(session));
+  } catch {}
+};
+
+function readEnded(session: string): Ended | null {
+  let rec: Ended;
+  try {
+    rec = JSON.parse(readFileSync(fileOf(session), "utf8")) as Ended;
+  } catch {
+    return null;
+  }
+  const fresh = typeof rec?.at === "number" && Date.now() - rec.at < HOLD_RECORD_MAX_AGE_MS;
+  if (fresh && rec.realm && rec.karta && rec.name) return rec;
+  drop(session); // expired or malformed
+  return null;
+}
+
+/**
+ * The plugin's auto-seat (`auto`) of a session whose seat its process death ended in this graph
+ * stands on that role and name, as the session's own seat; any other stand — as asked.
+ */
+export function previousRole(msg: JsonRpcMessage, auto: boolean): JsonRpcMessage {
+  const a = msg.params?.arguments;
+  const session = sessionOfBridge();
+  if (!auto || !a || !session || typeof a.realm !== "string") return msg;
+  const rec = readEnded(session);
+  if (!rec || otherRealm(a.realm, rec.realm)) return msg;
+  drop(session); // once: a refused stand is not repeated on the old role
+  log(`session ${session} returns to its role ${rec.karta} as ${rec.name} (${rec.reason})`);
+  const { provisional: _p, ...rest } = a;
+  return {
+    ...msg,
+    params: { ...msg.params, arguments: { ...rest, karta: rec.karta, name: rec.name } },
+  };
+}

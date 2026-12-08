@@ -65,6 +65,51 @@ test("a seat taken by a new instance of the same live session: that instance's d
   });
 });
 
+// Case №6388 (08.12 09:29:47Z): a root seated on role B (the cover names A) dies; its window ends
+// the seat; the same harness session returns and its plugin's auto-seat stands the cover's A. The
+// session's role is B: the auto-seat stands B under the same name, before the cover's role.
+const autoSeat = (b, karta, id) =>
+  b.request(
+    "tools/call",
+    { name: "iskron_stand", arguments: { realm: "nks-dev", karta, provisional: true } },
+    `iskron-service-${id}`,
+  );
+
+test("a session whose process died returns to its role and name, not the cover's", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const a = await bridge();
+    await a.request("iskron/resume", { session: "ses-r" });
+    const stood = await a.request("tools/call", {
+      name: "iskron_stand",
+      arguments: { realm: "nks-dev", karta: 48, name: "role-b" },
+    });
+    assert.ok(!stood.result?.isError, JSON.stringify(stood));
+    a.proc.kill("SIGKILL");
+    await a.gone();
+    await waitFor("the window ended the seat", () => fake.state.closedPlaces.has("48:role-b"));
+    await delay(300);
+    const b = await bridge();
+    await b.request("iskron/resume", { session: "ses-r" });
+    const before = fake.state.calls.length;
+    const r = await autoSeat(b, 931, 1);
+    assert.ok(!r.result?.isError, `${JSON.stringify(r)}\n${journalOf(dir)}`);
+    const connects = fake.state.calls
+      .slice(before)
+      .filter((c) => c.name === "iskron_channel" && c.arguments.action === "connect");
+    assert.ok(connects.length, "a connect went");
+    assert.deepEqual(
+      connects.map((c) => [String(c.arguments.karta).replace("#", ""), c.arguments.name]),
+      connects.map(() => ["48", "role-b"]),
+      `stands B, not the cover's A:\n${journalOf(dir)}`,
+    );
+    // Once: the next auto-seat of the session goes as asked.
+    await b.request("tools/call", {
+      name: "iskron_channel",
+      arguments: { action: "revoke", realm: "nks-dev", karta: 48, standing: "role-b" },
+    });
+  });
+});
+
 test("a seat taken back within the dead instance's window and left on an announced absence: that window does not close it", async () => {
   await withFake(async ({ fake, dir, bridge }) => {
     const { b, key } = await diedAndTakenBack(bridge, dir, "die-v", "ses-v");

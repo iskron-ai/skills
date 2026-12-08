@@ -8,6 +8,7 @@ import { revokeOwnPlaces } from "./caseexit.ts";
 import { dropConfirmed, seatKeyOf, stillOwn } from "./deadseat.ts";
 import { reportEnd } from "./endreport.ts";
 import { dropOwnHoldRecord } from "./holdrecord.ts";
+import { noteEnded } from "./prevrole.ts";
 import { log } from "./streams.ts";
 import { type Standing } from "./transport.ts";
 
@@ -46,7 +47,8 @@ async function closeByBoard(places: Standing[], status: string | null, say: () =
   for (const s of places) if (await stillOwn(s, status)) own.push(s);
   if (!own.length) return;
   say();
-  dropConfirmed(own, (await revokeOwnPlaces(own)).revoked);
+  const left = dropConfirmed(own, (await revokeOwnPlaces(own)).revoked);
+  if (own[0] === places[0] && !left.includes(own[0])) noteEnded(own[0], "process_died");
 }
 
 /**
@@ -111,7 +113,9 @@ export async function closeDeadSeats(
   const { how, why, ended } = await reportEnd(main.socket, "process_died");
   if (how === "stopped") {
     say();
-    settleStopped(places, main.socket, ids, ended, why);
+    // The main seat ended by the process's death: its role waits for the same session (prevrole.ts).
+    if (settleStopped(places, main.socket, ids, ended, why).includes(main.seat))
+      noteEnded(main.seat, "process_died");
     return;
   }
   if (how === "moved") return settleMoved(places, main.seat, main.socket);
