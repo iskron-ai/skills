@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.22.1](https://github.com/iskron-ai/skills/compare/v8.22.0...v8.22.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **bridge:** a process end ends only its own session's seats; a returning session keeps its role ([#998](https://github.com/iskron-ai/skills/issues/998)) ([b30205b](https://github.com/iskron-ai/skills/commit/b30205b32e2f58dbca0cc4a6d4713151679cbb51))
+
 ## [8.22.0](https://github.com/iskron-ai/skills/compare/v8.21.0...v8.22.0) (2026-12-07)
 
 
