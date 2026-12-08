@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { channelOf, muxCarrying, sleep, waitFor, withMux } from "./mux-kit.mjs";
+import { channelOf, muxCarrying, secretOf, sleep, waitFor, withMux } from "./mux-kit.mjs";
 
 const DEATH_MS = 1500;
 const neighbour = (fake, chan) => {
@@ -56,6 +56,33 @@ test("a session with no harness session sends no channel event: its own seat by 
       await sleep(200);
       assert.deepEqual(fake.state.endEvents, [], `no channel event:\n${journal()}`);
       assert.ok(!fake.state.closedPlaces.has("48:nb-seat"), "the neighbour's seat lives");
+    },
+    { daemonEnv: { ISKRON_BRIDGE_DEATH_MS: String(DEATH_MS) } },
+  );
+});
+
+// PR #998 review (Sol, round 2): the channel's harness session is the one an ACCEPTED subscribe
+// named — a resubscribe under another session that the dispatcher refuses leaves the confirmed one.
+test("a refused resubscribe under another session keeps the confirmed one: the end event names it", async () => {
+  await withMux(
+    async ({ fake, mux, session, journal }) => {
+      const a = await session();
+      await a.rpc("iskron/check", { session: "ses-1" });
+      await a.stand({ realm: "nks-dev", karta: 931, name: "resub" });
+      const chan = channelOf(fake, "resub");
+      await muxCarrying(fake, mux, [chan]);
+      await waitFor("ses-1 confirmed", () => fake.state.channelHarness.get(chan) === "ses-1");
+      await a.rpc("iskron/check", { session: "ses-2" });
+      const tries = mux.attempts.length;
+      mux.refuse.set(secretOf(fake, chan), "try_later"); // not a dead secret: the seat lives on
+      mux.drop(); // the connection breaks: the bridge subscribes again, now naming ses-2
+      await waitFor("the resubscribe refused", () => mux.attempts.length > tries, 10_000);
+      await sleep(500);
+      a.close();
+      await waitFor("the end event", () => fake.state.endEvents.length > 0, 15_000).catch((e) => {
+        throw new Error(`${e.message}\n${journal()}`);
+      });
+      assert.deepEqual(fake.state.endEvents, [{ event: "process_died", session_id: "ses-1" }]);
     },
     { daemonEnv: { ISKRON_BRIDGE_DEATH_MS: String(DEATH_MS) } },
   );
