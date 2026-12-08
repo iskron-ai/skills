@@ -75,6 +75,36 @@ const autoSeat = (b, karta, id) =>
     `iskron-service-${id}`,
   );
 
+// PR #998 review (Sol, round 3): the mark is taken in one atomic step before any await — of two
+// parallel auto-seats of the same session one gets the old role, the other the cover's.
+test("two parallel auto-seats of a session whose process died: one returns to its role, the other stands the cover's", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const a = await bridge();
+    await a.request("iskron/resume", { session: "ses-p" });
+    const stood = await a.request("tools/call", {
+      name: "iskron_stand",
+      arguments: { realm: "nks-dev", karta: 48, name: "role-p" },
+    });
+    assert.ok(!stood.result?.isError, JSON.stringify(stood));
+    a.proc.kill("SIGKILL");
+    await a.gone();
+    await waitFor("the window ended the seat", () => fake.state.closedPlaces.has("48:role-p"));
+    await delay(300);
+    // Two instances of the session (a bridge holds one seat per graph), their auto-seats at once.
+    const [b, c] = await Promise.all([bridge(), bridge()]);
+    await Promise.all([b, c].map((x) => x.request("iskron/resume", { session: "ses-p" })));
+    const at = fake.state.calls.length;
+    const rs = await Promise.all([autoSeat(b, 931, "p1"), autoSeat(c, 931, "p2")]);
+    for (const r of rs) assert.ok(!r.result?.isError, `${JSON.stringify(r)}\n${journalOf(dir)}`);
+    const roles = fake.state.calls
+      .slice(at)
+      .filter((x) => x.name === "iskron_channel" && x.arguments.action === "connect")
+      .map((x) => String(x.arguments.karta).replace("#", ""))
+      .sort();
+    assert.deepEqual(roles, ["48", "931"], `one old role, one cover's:\n${journalOf(dir)}`);
+  });
+});
+
 test("a session whose process died returns to its role under a fresh name, not the cover's role", async () => {
   await withFake(async ({ fake, dir, bridge }) => {
     const a = await bridge();

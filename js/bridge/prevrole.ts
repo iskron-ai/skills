@@ -5,8 +5,8 @@
 // live hold — and the same session's first auto-seat stands on that role, once, under a fresh
 // name (an ended seat's name returns only by an explicit word, #11362 rule 4). It
 // lives as long as a hold record may (HOLD_RECORD_MAX_AGE_MS, 6 h).
-import { createHash } from "node:crypto";
-import { readFileSync, unlinkSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, readFileSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
 import { normKarta } from "../shared/seat.ts";
@@ -52,23 +52,36 @@ export function noteEnded(seat: Standing, reason: string): void {
   }
 }
 
-const drop = (session: string): void => {
+/**
+ * Takes the mark: renamed away first — one atomic step, before any await — so a parallel
+ * auto-seat of the same session finds none and stands the cover's role; then read and erased.
+ */
+function takeEnded(session: string): Ended | null {
+  const claimed = `${fileOf(session)}.${process.pid}.${randomBytes(4).toString("hex")}`;
   try {
-    unlinkSync(fileOf(session));
-  } catch {}
-};
-
-function readEnded(session: string): Ended | null {
-  let rec: Ended;
-  try {
-    rec = JSON.parse(readFileSync(fileOf(session), "utf8")) as Ended;
+    renameSync(fileOf(session), claimed);
   } catch {
-    return null;
+    return null; // none, or another auto-seat took it
   }
+  let rec: Ended | null = null;
+  try {
+    rec = JSON.parse(readFileSync(claimed, "utf8")) as Ended;
+  } catch {}
+  try {
+    unlinkSync(claimed);
+  } catch {}
   const fresh = typeof rec?.at === "number" && Date.now() - rec.at < HOLD_RECORD_MAX_AGE_MS;
-  if (fresh && rec.realm && rec.karta && rec.name) return rec;
-  drop(session); // expired or malformed
-  return null;
+  return fresh && rec?.realm && rec.karta && rec.name ? rec : null; // expired or malformed — gone
+}
+
+/** A mark taken for an auto-seat in another graph goes back, unless a newer one stands. */
+function putBack(session: string, rec: Ended): void {
+  if (existsSync(fileOf(session))) return;
+  try {
+    writeOwned(fileOf(session), JSON.stringify(rec));
+  } catch (e) {
+    log(`the ended seat of session ${session} not put back: ${(e as Error).message}`);
+  }
 }
 
 /**
@@ -79,13 +92,15 @@ export async function previousRole(msg: JsonRpcMessage, auto: boolean): Promise<
   const a = msg.params?.arguments;
   const session = sessionOfBridge();
   if (!auto || !a || !session || typeof a.realm !== "string") return msg;
-  const rec = readEnded(session);
+  const rec = takeEnded(session); // once: a refused stand is not repeated on the old role
   if (!rec) return msg;
   // Only a resolved graph equal to the mark's: an unknown address is no proof of the same graph
-  // — the cover's role, and the mark waits for its own graph.
+  // — the cover's role, and the mark goes back to wait for its own graph.
   const here = await seatRealm(a.realm);
-  if (!resolvedRealm(here) || here !== canonRealm(rec.realm)) return msg;
-  drop(session); // once: a refused stand is not repeated on the old role
+  if (!resolvedRealm(here) || here !== canonRealm(rec.realm)) {
+    putBack(session, rec);
+    return msg;
+  }
   // An ended seat's name is taken again only by an explicit word, as a new seat (#11362 rule 4):
   // the role returns, the name is derived fresh as for any auto-seat.
   log(`session ${session} returns to its role ${rec.karta} (${rec.reason}; was ${rec.name})`);
