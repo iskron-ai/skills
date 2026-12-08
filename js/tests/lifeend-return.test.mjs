@@ -107,6 +107,17 @@ test("a session whose process died returns to its role under a fresh name, not t
       connects.every((c) => c.arguments.name !== "role-b"),
       `a fresh name, not the ended one:\n${journalOf(dir)}`,
     );
+    // One-shot: the mark is used; the session's next auto-seat stands the cover's role.
+    const c = await bridge();
+    await c.request("iskron/resume", { session: "ses-r" });
+    const next = fake.state.calls.length;
+    const r2 = await autoSeat(c, 931, 2);
+    assert.ok(!r2.result?.isError, `${JSON.stringify(r2)}\n${journalOf(dir)}`);
+    const karta2 = fake.state.calls
+      .slice(next)
+      .filter((x) => x.name === "iskron_channel" && x.arguments.action === "connect")
+      .map((x) => String(x.arguments.karta).replace("#", ""));
+    assert.deepEqual(karta2, ["931"], `the cover's role the second time:\n${journalOf(dir)}`);
   });
 });
 
