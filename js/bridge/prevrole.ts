@@ -52,37 +52,46 @@ export function noteEnded(seat: Standing, reason: string): void {
   }
 }
 
-/**
- * Takes the mark: renamed away first — one atomic step, before any await — so a parallel
- * auto-seat of the same session finds none and stands the cover's role; then read and erased.
- */
-function takeEnded(session: string): Ended | null {
-  const claimed = `${fileOf(session)}.${process.pid}.${randomBytes(4).toString("hex")}`;
+const parse = (file: string): Ended | null => {
   try {
-    renameSync(fileOf(session), claimed);
+    const rec = JSON.parse(readFileSync(file, "utf8")) as Ended;
+    const fresh = typeof rec?.at === "number" && Date.now() - rec.at < HOLD_RECORD_MAX_AGE_MS;
+    return fresh && rec.realm && rec.karta && rec.name ? rec : null;
   } catch {
-    return null; // none, or another auto-seat took it
+    return null;
   }
-  let rec: Ended | null = null;
+};
+
+/**
+ * Takes the mark for an auto-seat in the resolved graph `here`, only when the mark is of that
+ * graph: read, then renamed away — one atomic step with no await between, so of two parallel
+ * auto-seats of the session in that graph one gets it, the other stands the cover's role. A mark
+ * of another graph is never touched: an auto-seat elsewhere does not hide it from its own graph.
+ */
+function takeEndedIn(session: string, here: string): Ended | null {
+  const file = fileOf(session);
+  const seen = parse(file);
+  if (!seen) {
+    if (existsSync(file)) rmQuiet(file); // expired or malformed
+    return null;
+  }
+  if (canonRealm(seen.realm) !== here) return null;
+  const claimed = `${file}.${process.pid}.${randomBytes(4).toString("hex")}`;
   try {
-    rec = JSON.parse(readFileSync(claimed, "utf8")) as Ended;
-  } catch {}
-  try {
-    unlinkSync(claimed);
-  } catch {}
-  const fresh = typeof rec?.at === "number" && Date.now() - rec.at < HOLD_RECORD_MAX_AGE_MS;
-  return fresh && rec?.realm && rec.karta && rec.name ? rec : null; // expired or malformed — gone
+    renameSync(file, claimed);
+  } catch {
+    return null; // another auto-seat took it
+  }
+  const rec = parse(claimed);
+  rmQuiet(claimed);
+  return rec;
 }
 
-/** A mark taken for an auto-seat in another graph goes back, unless a newer one stands. */
-function putBack(session: string, rec: Ended): void {
-  if (existsSync(fileOf(session))) return;
+const rmQuiet = (file: string): void => {
   try {
-    writeOwned(fileOf(session), JSON.stringify(rec));
-  } catch (e) {
-    log(`the ended seat of session ${session} not put back: ${(e as Error).message}`);
-  }
-}
+    unlinkSync(file);
+  } catch {}
+};
 
 /**
  * The plugin's auto-seat (`auto`) of a session whose seat its process death ended in this graph
@@ -92,15 +101,13 @@ export async function previousRole(msg: JsonRpcMessage, auto: boolean): Promise<
   const a = msg.params?.arguments;
   const session = sessionOfBridge();
   if (!auto || !a || !session || typeof a.realm !== "string") return msg;
-  const rec = takeEnded(session); // once: a refused stand is not repeated on the old role
-  if (!rec) return msg;
-  // Only a resolved graph equal to the mark's: an unknown address is no proof of the same graph
-  // — the cover's role, and the mark goes back to wait for its own graph.
+  if (!existsSync(fileOf(session))) return msg; // no mark: no graph to resolve
+  // The graph first: an unknown address is no proof of the same graph — the cover's role, and
+  // the mark, untouched, waits for its own graph.
   const here = await seatRealm(a.realm);
-  if (!resolvedRealm(here) || here !== canonRealm(rec.realm)) {
-    putBack(session, rec);
-    return msg;
-  }
+  if (!resolvedRealm(here)) return msg;
+  const rec = takeEndedIn(session, here); // once: a refused stand is not repeated on the old role
+  if (!rec) return msg;
   // An ended seat's name is taken again only by an explicit word, as a new seat (#11362 rule 4):
   // the role returns, the name is derived fresh as for any auto-seat.
   log(`session ${session} returns to its role ${rec.karta} (${rec.reason}; was ${rec.name})`);

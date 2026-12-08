@@ -105,6 +105,52 @@ test("two parallel auto-seats of a session whose process died: one returns to it
   });
 });
 
+// PR #998 review (Sol, round 4): the graph is resolved before the mark is taken — an auto-seat in
+// another graph, its address still resolving, does not hide the mark from a parallel auto-seat
+// in the mark's own graph.
+test("an auto-seat in another graph still resolving does not take the mark from a parallel one in its own graph", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const a = await bridge();
+    await a.request("iskron/resume", { session: "ses-q" });
+    const stood = await a.request("tools/call", {
+      name: "iskron_stand",
+      arguments: { realm: "nks-dev", karta: 48, name: "role-q" },
+    });
+    assert.ok(!stood.result?.isError, JSON.stringify(stood));
+    a.proc.kill("SIGKILL");
+    await a.gone();
+    await waitFor("the window ended the seat", () => fake.state.closedPlaces.has("48:role-q"));
+    await delay(300);
+    const [b, c] = await Promise.all([bridge(), bridge()]);
+    await Promise.all([b, c].map((x) => x.request("iskron/resume", { session: "ses-q" })));
+    fake.state.realmDelayMs = 1_500; // «drugoy» resolves slowly; «@nks/nks-dev» needs no list
+    const at = fake.state.calls.length;
+    const seat = (x, realm, id) =>
+      x.request(
+        "tools/call",
+        { name: "iskron_stand", arguments: { realm, karta: 931, provisional: true } },
+        `iskron-service-${id}`,
+      );
+    const other = seat(b, "drugoy", "q1");
+    await delay(100); // the other graph's auto-seat is first, pending on the graph list
+    const own = seat(c, "@nks/nks-dev", "q2");
+    for (const r of await Promise.all([other, own]))
+      assert.ok(!r.result?.isError, `${JSON.stringify(r)}\n${journalOf(dir)}`);
+    const byRealm = Object.fromEntries(
+      fake.state.calls
+        .slice(at)
+        .filter((x) => x.name === "iskron_channel" && x.arguments.action === "connect")
+        .map((x) => [x.arguments.realm, String(x.arguments.karta).replace("#", "")]),
+    );
+    assert.equal(byRealm["@nks/nks-dev"], "48", `own graph: the old role\n${journalOf(dir)}`);
+    assert.equal(Object.keys(byRealm).length, 2, JSON.stringify(byRealm));
+    assert.ok(
+      Object.entries(byRealm).some(([r, k]) => r !== "@nks/nks-dev" && k === "931"),
+      `other graph: the cover's role ${JSON.stringify(byRealm)}`,
+    );
+  });
+});
+
 test("a session whose process died returns to its role under a fresh name, not the cover's role", async () => {
   await withFake(async ({ fake, dir, bridge }) => {
     const a = await bridge();
