@@ -57,7 +57,7 @@ var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.22.1";
+var VERSION = "8.22.2";
 
 // js/delivery/words/take.ts
 var TAKE = {
