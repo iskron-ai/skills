@@ -63,7 +63,7 @@ export type SeatScope = string | null | typeof EVERY;
 export interface Early {
   url: string;
   scope: SeatScope;
-  fields: Pick<TickEntry, "status" | "usage" | "person_said_at">;
+  fields: Pick<TickEntry, "status" | "usage" | "person_said_at" | "person_tracked">;
   lost?: () => void;
 }
 

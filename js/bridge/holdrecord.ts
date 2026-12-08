@@ -31,6 +31,8 @@ export interface HoldRecord {
   person_said_accepted?: string;
   /** the last human mark the server refused (personmark.ts): never sent again, by a successor neither */
   person_said_refused?: string;
+  /** the server took person_tracked=true for this seat (personmark.ts): not sent again, by a successor neither */
+  person_tracked?: boolean;
   /** harness session dir the place was taken from (stand cwd): a restarted bridge finds its place by it (#5140) */
   cwd?: string;
   /** harness whose bridge took the place (handshake clientInfo.name): a cwd resume does not cross harnesses */
@@ -186,6 +188,8 @@ export function writeHoldRecord(
           rec.person_said_accepted ?? (was?.url === rec.url ? was.person_said_accepted : undefined),
         person_said_refused:
           rec.person_said_refused ?? (was?.url === rec.url ? was.person_said_refused : undefined),
+        person_tracked:
+          rec.person_tracked ?? (was?.url === rec.url ? was.person_tracked : undefined),
         server: CFG.serverUrl,
         at,
       }) + "\n",

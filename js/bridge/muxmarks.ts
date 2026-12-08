@@ -37,7 +37,7 @@ export function createMarks(subOf: (channel: string) => string | null): Marks {
     [...m].filter(([k, v]) => k.startsWith(`${channel}\n`) && has(k, v));
   return {
     sent(e, key) {
-      const { pulse: _p, person_said_at: mark, ...row } = e;
+      const { pulse: _p, person_said_at: mark, person_tracked: _t, ...row } = e;
       const was = seats.get(key);
       if (!mark) {
         if (was && typeof e.status === "string") delete was.row.status;
