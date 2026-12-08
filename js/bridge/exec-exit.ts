@@ -8,6 +8,7 @@ import { bindExecRaised } from "./exec-raised.ts";
 import { goDormant } from "./orchestra-dsh-dormant.ts";
 import { endDshUnseated, observeDsh } from "./orchestra-dsh-proc.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
+import { processEnd } from "./orchestra-process-end.ts";
 import { LIVE, readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
 import { cleanupEndedTrees } from "./orchestra-tree-clean.ts";
 
@@ -42,9 +43,11 @@ export async function observeExec(
     if (!(r.exec?.exit || r.tree?.exit) && (r.dsh ? await observeDsh(r) : await execExited(r))) {
       const latest = readRuns(authDir)[key];
       if (!latest || runIdentity(latest) !== identity) continue;
-      if (r.exec) r.exec.exit = new Date().toISOString();
-      if (r.tree) r.tree.exit = new Date().toISOString();
+      const at = new Date().toISOString();
+      if (r.exec) r.exec.exit = at;
+      if (r.tree) r.tree.exit = at;
       r.closed = "client_exited";
+      r.process_end ??= processEnd(r, at);
       writeRuns(authDir, runs);
     }
   }
