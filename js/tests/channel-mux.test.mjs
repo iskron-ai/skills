@@ -40,10 +40,11 @@ test("each dispatcher subscription carries only its own harness session id", asy
       mux.sent("subscribe").find((s) => s.secret === secretOf(fake, c)),
     );
     assert.deepEqual(
-      subscriptions.map((s) => s?.session_id),
-      ["ses_A", "ses_B", undefined],
+      subscriptions.slice(0, 2).map((s) => s?.session_id),
+      ["ses_A", "ses_B"],
     );
-    assert.ok(!("session_id" in subscriptions[2]));
+    // A harness naming no session: the bridge names its daemon run (case №6388).
+    assert.match(subscriptions[2]?.session_id ?? "", /^s\d+-\d+$/);
   });
 });
 
