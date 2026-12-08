@@ -88,6 +88,12 @@ export function noteHarnessSession(id: string | undefined): void {
   if (id) H.session = id;
 }
 export const sessionOfBridge = (): string | null => H.session;
+/**
+ * The harness session this bridge names to the platform for its seats: in the dispatcher's
+ * subscribe and in the end event, which ends only that session's seats (case №6388). One place.
+ */
+export const channelSession = (): string | null =>
+  H.session && H.session.length <= 128 ? H.session : null;
 
 function onDisk(key: string): HoldRecord | null {
   try {

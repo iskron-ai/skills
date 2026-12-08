@@ -4,6 +4,23 @@ import type { Run } from "./orchestra-runs.ts";
 
 const reported = new Set<string>();
 
+/**
+ * A left of reason revoked that is the seat's own end, not a hand (case №6388; nks-api
+ * f55a8162, #4949): by.id the seat itself or its satellite_of — any other seat is foreign, first,
+ * whatever ended_by says (LAB 08.12: a revoke from another seat's session carries ended_by self
+ * and that seat's by.id); with no by, ended_by self — by its socket's token (a stop, a harness
+ * event such as a process death, the life check); no ended_by and a platform reason (gone,
+ * silent). ended_by person — foreign. Without the new fields — the rule before them (`legacy`).
+ * A foreign stop order outranks all (the caller).
+ */
+function ownEnd(e: CaseEntry, seat: string, legacy: () => boolean): boolean {
+  if (e.by_standing) return e.by_standing === seat || e.by_standing === e.satellite_of;
+  if (e.ended_by === "self") return true;
+  if (e.ended_by === "person") return false;
+  if (!e.ended_by && (e.ended_reason === "gone" || e.ended_reason === "silent")) return true;
+  return legacy();
+}
+
 export function revokedForRole(
   entries: CaseEntry[],
   role: string,
@@ -23,19 +40,15 @@ export function revokedForRole(
     if (e.kind !== "left" || e.reason !== "revoked") continue;
     const seat = e.key?.startsWith("member:") ? e.key.slice(7) : e.author_standing_id;
     if (!seat) continue;
-    // Without by.id the left's `by` names an account (a revoke from no seat's session, or an
-    // older api): the seat's own release and a revoke by its account's person carry the same
-    // `by`. Only another account is proof of a foreign end; otherwise a proven own exit in the
-    // registry tells the two apart.
-    // With by.id (the seat whose session revoked it, #12607) the seat itself and the seat it was
-    // raised next to (the left's own satellite_of) are its own release; any other seat is
-    // foreign — a false refusal is the safe side.
+    // Without the new fields and by.id the left's `by` names an account (a revoke from no seat's
+    // session, or an older api): the seat's own release and a revoke by its account's person
+    // carry the same `by`. Only another account is proof of a foreign end; otherwise a proven own
+    // exit in the registry tells the two apart.
     const seatUser = users.get(seat);
-    const mine = e.by_standing
-      ? e.by_standing === seat || e.by_standing === e.satellite_of
-      : !(e.by_user && seatUser && e.by_user !== seatUser) &&
-        (e.author_standing_id === seat || (!e.author_standing_id && own.has(seat)));
-    if (!stopped.has(seat) && mine) continue;
+    const legacy = (): boolean =>
+      !(e.by_user && seatUser && e.by_user !== seatUser) &&
+      (e.author_standing_id === seat || (!e.author_standing_id && own.has(seat)));
+    if (!stopped.has(seat) && ownEnd(e, seat, legacy)) continue;
     const authorRole = e.karta_id ?? joins.get(seat);
     if (!authorRole) unmatched.add(seat);
     else if (authorRole === role) revoked = true;

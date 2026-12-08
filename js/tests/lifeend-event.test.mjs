@@ -14,8 +14,10 @@ import {
   DEATH_MS,
   delay,
   journalOf,
+  named,
   recordOf,
-  stood,
+  SESSION,
+  stoodNamed,
   waitFor,
   withFake,
 } from "./lifeend-kit.mjs";
@@ -34,48 +36,48 @@ const fail = (dir) => (e) => {
 
 test("a deleted session's end goes as one end event, session_deleted — no stop, no revoke", async () => {
   await withFake(
-    async ({ fake, dir, bridge }) => {
+    async ({ fake, dir, bridge, mux }) => {
       const a = await bridge();
-      await stood(a, "ev-del");
+      await stoodNamed(fake, mux, a, "ev-del");
       const r = await a.request("iskron/end", { event: "session_deleted" });
       assert.equal(r.result?.ended, true, JSON.stringify(r));
       assert.ok(
         r.result.revoked.some((s) => s.name === "ev-del"),
         JSON.stringify(r),
       );
-      assert.deepEqual(fake.state.endEvents, [{ event: "session_deleted" }]);
+      assert.deepEqual(fake.state.endEvents, [{ event: "session_deleted", session_id: SESSION }]);
       assert.equal(fake.state.counts.stops, 0, `no stop by token:\n${journalOf(dir)}`);
       assert.equal(revokesOf(fake, "ev-del"), 0, "no revoke by name");
       assert.ok(closed(fake, "ev-del"), "the seat is off the board");
       assert.ok(!existsSync(recordOf(dir, "ev-del")), "its hold record dropped");
     },
-    { endEvent: true },
+    { mux: true, endEvent: true },
   );
 });
 
 test("a dead agent's end after the window goes as one end event, process_died", async () => {
   await withFake(
-    async ({ fake, dir, bridge }) => {
+    async ({ fake, dir, bridge, mux }) => {
       const a = await bridge();
-      await stood(a, "ev-die");
+      await stoodNamed(fake, mux, a, "ev-die");
       a.proc.kill("SIGKILL");
       await a.gone();
       await waitFor("the seat closed", () => closed(fake, "ev-die"), 15_000).catch(fail(dir));
-      assert.deepEqual(fake.state.endEvents, [{ event: "process_died" }]);
+      assert.deepEqual(fake.state.endEvents, [{ event: "process_died", session_id: SESSION }]);
       assert.equal(fake.state.counts.stops, 0, `no stop by token:\n${journalOf(dir)}`);
       assert.equal(revokesOf(fake, "ev-die"), 0, "no revoke by name");
       await waitFor("the hold record dropped", () => !existsSync(recordOf(dir, "ev-die")));
     },
-    { endEvent: true },
+    { mux: true, endEvent: true },
   );
 });
 
 for (const absent of [404, 405])
   test(`an end event answered ${absent} with no rule ends nothing: no stop by token, no revoke by name`, async () => {
     await withFake(
-      async ({ fake, dir, bridge }) => {
+      async ({ fake, dir, bridge, mux }) => {
         const a = await bridge();
-        await stood(a, "ev-old");
+        await stoodNamed(fake, mux, a, "ev-old");
         const r = await a.request("iskron/end", { event: "session_deleted" });
         assert.equal(r.result?.ended, true, JSON.stringify(r));
         assert.deepEqual(r.result?.failed, ["ev-old"], JSON.stringify(r));
@@ -84,7 +86,7 @@ for (const absent of [404, 405])
         assert.equal(revokesOf(fake, "ev-old"), 0, "no revoke by name");
         assert.ok(!closed(fake, "ev-old"), "nothing ended by the bridge");
       },
-      { endEvent: absent },
+      { mux: true, endEvent: absent },
     );
   });
 
@@ -98,9 +100,9 @@ for (const [status, rule] of [
 ])
   test(`an end event answered ${status} ${rule}: no fallback, no repeat`, async () => {
     await withFake(
-      async ({ fake, dir, bridge }) => {
+      async ({ fake, dir, bridge, mux }) => {
         const a = await bridge();
-        await stood(a, "ev-no");
+        await stoodNamed(fake, mux, a, "ev-no");
         const r = await a.request("iskron/end", { event: "session_deleted" });
         assert.equal(r.result?.ended, true, JSON.stringify(r));
         a.proc.kill("SIGKILL"); // the session ends: a death window would repeat the end now
@@ -114,24 +116,29 @@ for (const [status, rule] of [
         if (status !== 404)
           assert.match(journalOf(dir), new RegExp(`refused by the api \\(${rule}\\)`));
       },
-      { endEvent: { status, rule } },
+      { mux: true, endEvent: { status, rule } },
     );
   });
 
 test("a lead subagent's end goes as one end event by its own token, subagent_ended — no revoke", async () => {
   await withFake(
-    async ({ fake, dir, bridge }) => {
+    async ({ fake, dir, bridge, mux }) => {
       const CALLER = "host.repo.opus-5";
       await fake.control({ places: [{ karta: "931", name: CALLER, listening: true }] });
       const s = await bridge(dir, ["--satellite"]);
+      await named(s, "ses-child");
       const st = await s.request("tools/call", {
         name: "iskron_stand",
         arguments: { realm: "nks-dev", karta: 931, satellite_of: `@tester:${CALLER}` },
       });
       assert.ok(!st.result?.isError, JSON.stringify(st));
       const name = `${CALLER}.sub-1`;
-      await waitFor("the satellite listens", () =>
-        [...fake.state.ws].some((w) => fake.state.wsNames.get(w) === name),
+      await waitFor("the satellite listens under its session", () =>
+        mux
+          .live()
+          .some((c) =>
+            [...c.subs.keys()].some((ch) => fake.state.channelHarness.get(ch) === "ses-child"),
+          ),
       ).catch(fail(dir));
       const id = [...fake.state.channels.values()]
         .flatMap((c) => [...c.places.values()])
@@ -140,10 +147,14 @@ test("a lead subagent's end goes as one end event by its own token, subagent_end
       assert.equal(r.result?.ended, true, JSON.stringify(r));
       // The plugin names the child by them in the parent's child_ended (childended.ts).
       assert.deepEqual(r.result.ids, [id], `the end answers its seat's id: ${JSON.stringify(r)}`);
-      assert.deepEqual(fake.state.endEvents, [{ event: "subagent_ended" }], journalOf(dir));
+      assert.deepEqual(
+        fake.state.endEvents,
+        [{ event: "subagent_ended", session_id: "ses-child" }],
+        journalOf(dir),
+      );
       assert.equal(revokesOf(fake, name), 0, `no revoke by name:\n${journalOf(dir)}`);
       assert.ok(closed(fake, name), "the satellite's seat is off the board");
     },
-    { endEvent: true },
+    { mux: true, endEvent: true },
   );
 });

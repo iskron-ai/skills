@@ -8,7 +8,7 @@ import { words } from "../shared/lang.ts";
 import { type ApiCall, execApi } from "./exec-prepare.ts";
 import { orcaCloseObserved, ownClient } from "./orca-stop.ts";
 import { haltExecSession } from "./orchestra-exec-halt.ts";
-import { type Held, noHeld } from "./orchestra-reap-held.ts";
+import { type Held, noHeld, sayHeld } from "./orchestra-reap-held.ts";
 import { readRuns, type Run, runIdentity } from "./orchestra-runs.ts";
 import { stopLapsed } from "./orchestra-window.ts";
 
@@ -57,10 +57,8 @@ export async function reapOwn(
     const row = (why: string): number => said.push(w().leadRow(r.realm, r.room, r.invite, why));
     if (cause) {
       const kept = await held(r.terminal!);
-      if (kept) {
-        row(`${cause}, ${kept}`);
-        continue;
-      }
+      sayHeld(said, r, kept, (why) => w().leadRow(r.realm, r.room, r.invite, why), cause);
+      if (kept) continue;
       const expected = ownClient(r);
       const identity = runIdentity(r);
       const current = (): boolean => {

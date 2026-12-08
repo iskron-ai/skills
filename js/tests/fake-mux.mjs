@@ -100,7 +100,7 @@ export function attachMux(fake, opts = {}) {
     }
   };
 
-  const subscribe = (conn, { secret, ref }) => {
+  const subscribe = (conn, { secret, ref, session_id }) => {
     const chan = st.wsChannel.get(secret);
     const code =
       mux.refuse.get(secret) ?? mux.refuseWhen?.(secret) ?? (chan ? null : "secret_invalid");
@@ -126,6 +126,9 @@ export function attachMux(fake, opts = {}) {
     }
     const sub = { sub: randomUUID(), channel_id: chan, ref, seq: 0, sent: new Map() };
     conn.subs.set(chan, sub);
+    // The platform keeps the subscription's harness session on the channel's seats (№6388 [24]).
+    if (typeof session_id === "string" && session_id) st.channelHarness.set(chan, session_id);
+    else st.channelHarness.delete(chan);
     listen(chan, true);
     send(conn, {
       type: "hello",

@@ -347,7 +347,15 @@ export async function startFakeNks(opts = {}) {
     // connection cut with no answer. stopKeeps applies: a seat another channel holds is not ended.
     endEvent: opts.endEvent ?? true,
     endEvents: [], // every end event's body as it came, answered or not
+    // The harness session the dispatcher subscription named, by channel (nks-api, №6388 [24]): an
+    // end event with session_id ends only the channel's seats of exactly that session; a channel
+    // subscribed without one (or held by its own per-seat socket) has none — nothing is selected.
+    channelHarness: new Map(),
+    // Seats of another harness session on a channel, "karta:name" → session: the probe places a
+    // neighbour's seat on a channel to see that the end spares it.
+    seatHarness: new Map(),
     takeInWindow: null, // "karta:name": чужой connect сразу после последней сверки моста (№677)
+    takeBeforeRevoke: null, // "karta:name": чужое взятие имени прямо перед снятием (дело №6388)
     stopKeeps: new Set(), // "karta:name": места, которые держит другой живой канал, — снятие по токену их не снимает
     beforeStopReply: null, // () => void: проба вклинивается в снятие по токену до ответа
     stopRefuseNext: [], // [{ status, delayMs? }]: следующие снятия по токену отвечают отказом, ничего не тронув
@@ -756,8 +764,13 @@ export async function startFakeNks(opts = {}) {
           errors: [{ rule: "ws_token_not_current", message: "токен не текущий" }],
         });
       const ended = [];
+      const asked = endRoute ? st.endEvents.at(-1) : {};
+      const chanId = st.wsChannel.get(tok);
+      const harnessOf = (pl) =>
+        st.seatHarness.get(`${pl.karta}:${pl.name}`) ?? st.channelHarness.get(chanId) ?? null;
       for (const [realm, pl] of [...chan.places]) {
         if (st.stopKeeps.has(`${pl.karta}:${pl.name}`)) continue;
+        if (asked?.session_id !== undefined && harnessOf(pl) !== asked.session_id) continue;
         chan.places.delete(realm);
         st.places.delete(`${pl.karta}:${pl.name}`);
         st.closedPlaces.add(`${pl.karta}:${pl.name}`);
@@ -2135,12 +2148,48 @@ export async function startFakeNks(opts = {}) {
           );
         }
         if (a.action === "revoke") {
+          // takeBeforeRevoke "karta:name": another bridge takes the name right before this revoke
+          // lands — a new seat with a new id (case №6388): a revoke by the old id must not end it.
+          if (st.takeBeforeRevoke) {
+            const [k, n] = st.takeBeforeRevoke.split(":");
+            st.takeBeforeRevoke = null;
+            const fresh = randomUUID();
+            const row = st.places.get(`${k}:${n}`);
+            if (row) Object.assign(row, { standing_id: fresh, listening: true });
+            for (const c of st.channels.values())
+              for (const p of c.places.values())
+                if (p.name === n && String(p.karta) === k) p.standing_id = fresh;
+          }
           const byId = a.channel
             ? [...st.channels.values()]
                 .flatMap((c) => [...c.places.values()])
                 .concat([...st.places.values()])
                 .find((p) => p.standing_id === a.channel)
             : null;
+          // Снятие по id: id не живого места (его имя взял новый держатель — это новое место с
+          // новым id) — 404 standing_not_found, ничего не тронуто, как у api (дело №6388).
+          if (a.channel && !byId) {
+            const result = {
+              isError: true,
+              content: [{ type: "text", text: `Rejected: no standing ${a.channel}.` }],
+              _meta: {
+                "iskron/refusal": {
+                  rule: "standing_not_found",
+                  status: 404,
+                  data: { standing_id: a.channel },
+                },
+              },
+            };
+            return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
+          }
+          // Записанный вызов называет и имя снятого по id: пробы считают снятия по имени места.
+          if (byId && a.standing === undefined) {
+            a.standing = byId.name;
+            const rec = st.calls.findLast(
+              (c) => c.arguments?.action === "revoke" && c.arguments.channel === a.channel,
+            );
+            if (rec && rec.arguments.standing === undefined) rec.arguments.standing = byId.name;
+          }
           const name = byId?.name ?? String(a.standing ?? "").replace(/^.*:/, "");
           // Снятие — по id места; основное место канала не снимается, пока на
           // канале стоят места других графов (#5186) — как у настоящей поверхности.

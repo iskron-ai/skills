@@ -8,6 +8,7 @@ import { revokeOwnPlaces } from "./caseexit.ts";
 import { dropConfirmed, seatKeyOf, stillOwn } from "./deadseat.ts";
 import { reportEnd } from "./endreport.ts";
 import { dropOwnHoldRecord } from "./holdrecord.ts";
+import { noteEnded } from "./prevrole.ts";
 import { log } from "./streams.ts";
 import { type Standing } from "./transport.ts";
 
@@ -41,12 +42,31 @@ export function endedOf(body: string): string[] {
 }
 
 /** The board's check and a revoke by name, the seats beside first (revokeOwnPlaces). */
-async function closeByBoard(places: Standing[], status: string | null, say: () => void) {
+async function closeByBoard(
+  places: Standing[],
+  status: string | null,
+  say: () => void,
+  mainKey: string | null,
+) {
   const own: Standing[] = [];
   for (const s of places) if (await stillOwn(s, status)) own.push(s);
   if (!own.length) return;
   say();
-  dropConfirmed(own, (await revokeOwnPlaces(own)).revoked);
+  const left = dropConfirmed(own, (await revokeOwnPlaces(own)).revoked);
+  markMain(
+    own.filter((s) => !left.includes(s)),
+    mainKey,
+  );
+}
+
+/**
+ * The session's main seat — by its own hold identity, never the first seat left — ended by this
+ * window: its role waits for the same session (prevrole.ts). Reclaimed or held elsewhere, it is
+ * not among the ended: no mark.
+ */
+function markMain(ended: Standing[], mainKey: string | null): void {
+  const main = mainKey ? ended.find((s) => seatKeyOf(s) === mainKey) : undefined;
+  if (main) noteEnded(main, "process_died");
 }
 
 /**
@@ -104,14 +124,15 @@ export async function closeDeadSeats(
   main: { seat: Standing; socket: string } | null,
   status: string | null,
   ids: Map<string, string | null>,
+  mainKey: string | null = null,
 ): Promise<void> {
   const say = (): void =>
     log(`the agent's session ended without an announced absence — closing its seats (#7493)`);
-  if (!main) return closeByBoard(places, status, say);
+  if (!main) return closeByBoard(places, status, say, mainKey);
   const { how, why, ended } = await reportEnd(main.socket, "process_died");
   if (how === "stopped") {
     say();
-    settleStopped(places, main.socket, ids, ended, why);
+    markMain(settleStopped(places, main.socket, ids, ended, why), mainKey);
     return;
   }
   if (how === "moved") return settleMoved(places, main.seat, main.socket);

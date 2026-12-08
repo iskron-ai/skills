@@ -62,6 +62,13 @@ export interface CaseEntry {
   by_standing: string | null;
   /** The seat the left seat was raised next to, from payload satellite_of: absent — none. */
   satellite_of: string | null;
+  /** Who ended the seat (nks-api f55a8162, #4949): self — by its socket's token (a stop, a
+   * harness event, the bridge's life check), person — a human or the front; absent — the platform. */
+  ended_by: string | null;
+  /** The seat's end reason: gone, silent, session_ended; absent — none of its own. */
+  ended_reason: string | null;
+  /** The harness event that ended it (process_died, session_closed…), only for an end by event. */
+  harness_event: string | null;
   /** A platform invite's cause and the seat whose end opened it, from payload (ownerless). */
   cause: string | null;
   gone_standing: string | null;
@@ -101,6 +108,9 @@ function entryOf(v: unknown): CaseEntry {
     by_standing: field(p.by, "id"),
     // Only the shape LAB writes — a non-empty id string; any other shape counts as absent.
     satellite_of: text(p.satellite_of),
+    ended_by: text(p.ended_by),
+    ended_reason: text(p.ended_reason),
+    harness_event: text(p.harness_event),
     cause: text(p.cause),
     gone_standing: text(p.gone_standing),
   };
