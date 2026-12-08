@@ -321,3 +321,51 @@ for (const [what, by, satelliteOf, blocked] of [
     assert.equal(o.launches().length, blocked ? 0 : 1);
   });
 }
+
+// Case №6388, nks-api f55a8162 (#4949): the left says who ended the seat. A process death —
+// ended_by self, harness_event process_died, no by — is the seat's own end: the role is raised
+// again; a person's revoke from another seat is foreign; a left without the fields — as before.
+const ENDS = [
+  [
+    "process death (ended_by self, process_died, no by): launched",
+    { ended_by: "self", ended_reason: "session_ended", harness_event: "process_died" },
+    false,
+  ],
+  [
+    "a person's revoke from another seat: seat_revoked",
+    { ended_by: "person", by: { id: third } },
+    true,
+  ],
+  // LAB 08.12 (stand run, ~/.iskron-review/lab-6388): a revoke from another seat's session.
+  [
+    "another seat's revoke as LAB writes it (ended_by self, by.id that seat): seat_revoked",
+    { ended_by: "self", by: { id: third } },
+    true,
+  ],
+  ["a platform end, reason gone: launched", { ended_reason: "gone" }, false],
+  ["no new fields, no registry exit: seat_revoked as before", {}, true],
+];
+for (const [what, fields, blocked] of ENDS)
+  test(`fresh invite: ${what}`, async (t) => {
+    const o = await leading(t);
+    await o.queue([invite(3, GOOD)]);
+    o.fake.state.caseRooms[ROOM] = {
+      status: "open",
+      entries: [
+        { id: 1, kind: "joined", author_standing_id: seat, author_karta_node_id: role },
+        {
+          id: 2,
+          kind: "left",
+          author_kind: "platform",
+          author_standing_id: null,
+          line: { key: `member:${seat}` },
+          payload: { karta: { id: role, seq: 5 }, reason: "revoked", ...fields },
+        },
+        { id: 3, kind: "invite", to_karta_node_id: role },
+      ],
+    };
+    const r = await o.step();
+    assert.match(r.out, blocked ? /invite 3: seat_revoked/ : /invite 3: launched/, r.out);
+    assert.doesNotMatch(r.out, blocked ? /launched/ : /seat_revoked/, r.out);
+    assert.equal(o.launches().length, blocked ? 0 : 1);
+  });
