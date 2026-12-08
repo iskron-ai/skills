@@ -186,7 +186,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.22.0";
+var VERSION = "8.22.1";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
