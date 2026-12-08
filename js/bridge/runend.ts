@@ -68,6 +68,8 @@ interface Dead {
   status: string | null;
   socket: string | null;
   now?: boolean;
+  /** The session's main seat by its hold identity: only its end leaves the role's mark (prevrole.ts). */
+  mainKey?: string | null;
 }
 
 /**
@@ -139,7 +141,9 @@ export function closeRun(
       ({ end, left } = await endOnWord(free, sock, ids, event ?? "session_closed"));
     }
     if (dying && left.length) {
-      const mine = { places: left, ids, eras, status, socket: left[0] === own[0] ? socket : null };
+      const mainKey = own[0] && own[0] === state.standing ? seatKeyOf(own[0]) : null;
+      const sock = left[0] === own[0] ? socket : null;
+      const mine = { places: left, ids, eras, status, socket: sock, mainKey };
       R.dead = R.dead ? withLate(mine, R.dead) : mine;
     }
     // Busyness ends with the session, else the board shows a doer where nobody is; a satellite's
@@ -187,7 +191,8 @@ export function lateSeat(
   const others = R.dead?.places.filter((s) => seatKeyOf(s) !== key) ?? [];
   const ids = new Map(R.dead?.ids ?? []).set(key, id);
   const eras = new Map(R.dead?.eras ?? []).set(key, recordAt(key));
-  R.dead = { places: [seat, ...others], ids, eras, status, socket, now: R.late === "now" };
+  const mainKey = R.dead?.mainKey ?? null;
+  R.dead = { places: [seat, ...others], ids, eras, status, socket, now: R.late === "now", mainKey };
   log(
     `${key}: connect answered after the run's end — no socket opened, it ends ${R.late === "now" ? "at once" : "with the window"}`,
   );
@@ -205,6 +210,7 @@ function withLate(mine: Dead, late: Dead): Dead {
     places: [...late.places, ...mine.places.filter((s) => !keys.has(seatKeyOf(s)))],
     ids: new Map([...mine.ids, ...late.ids]),
     eras: new Map([...mine.eras, ...late.eras]),
+    mainKey: mine.mainKey ?? late.mainKey ?? null,
   };
 }
 
@@ -275,7 +281,7 @@ async function closeDeadRun(waitMs: number): Promise<void> {
   const kept = await notHeldAgain(dead.places, dead.eras);
   const [first] = dead.places;
   const main = dead.socket && kept[0] === first ? { seat: first, socket: dead.socket } : null;
-  if (kept.length) await closeDeadSeats(kept, main, dead.status, dead.ids);
+  if (kept.length) await closeDeadSeats(kept, main, dead.status, dead.ids, dead.mainKey ?? null);
 }
 
 /** The seats no live bridge holds again since this run's end (`eras`): only those are this run's to close. */

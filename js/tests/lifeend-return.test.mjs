@@ -110,6 +110,48 @@ test("a session whose process died returns to its role and name, not the cover's
   });
 });
 
+// PR #998 review (Sol): the main seat taken by another bridge within the window, the seat beside
+// closed by the board — the beside seat is not the session's main one: no role mark for it.
+test("the main seat taken elsewhere within the window: the seat beside closed by the board leaves no role mark", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const a = await bridge();
+    await a.request("iskron/resume", { session: "ses-m" });
+    const stand = (b, args) => b.request("tools/call", { name: "iskron_stand", arguments: args });
+    const main = await stand(a, { realm: "nks-dev", karta: 48, name: "m-main" });
+    assert.ok(!main.result?.isError, JSON.stringify(main));
+    const beside = await stand(a, { realm: "@nks/drugoy", karta: 77, name: "m-beside" });
+    assert.ok(!beside.result?.isError, JSON.stringify(beside));
+    a.proc.kill("SIGKILL");
+    await a.gone();
+    const b = await bridge(); // no harness session: another holder of the main seat
+    const took = await stand(b, { realm: "nks-dev", karta: 48, name: "m-main", take: true });
+    assert.ok(!took.result?.isError, `${JSON.stringify(took)}\n${journalOf(dir)}`);
+    // The beside seat stays the dead session's: nobody listens on it (the fake's board).
+    const besideRow = fake.state.places.get("77:m-beside");
+    if (besideRow) besideRow.listening = false;
+    await waitFor("the beside seat closed by the board", () =>
+      fake.state.closedPlaces.has("77:m-beside"),
+    ).catch((e) => {
+      throw new Error(`${e.message}\n${journalOf(dir)}`);
+    });
+    await delay(300);
+    const c = await bridge();
+    await c.request("iskron/resume", { session: "ses-m" });
+    const before = fake.state.calls.length;
+    const r = await c.request(
+      "tools/call",
+      { name: "iskron_stand", arguments: { realm: "@nks/drugoy", karta: 931, provisional: true } },
+      "iskron-service-m",
+    );
+    assert.ok(!r.result?.isError, `${JSON.stringify(r)}\n${journalOf(dir)}`);
+    const karta = fake.state.calls
+      .slice(before)
+      .filter((x) => x.name === "iskron_channel" && x.arguments.action === "connect")
+      .map((x) => String(x.arguments.karta).replace("#", ""));
+    assert.deepEqual(karta, ["931"], `the cover's role, not the beside seat's:\n${journalOf(dir)}`);
+  });
+});
+
 test("a seat taken back within the dead instance's window and left on an announced absence: that window does not close it", async () => {
   await withFake(async ({ fake, dir, bridge }) => {
     const { b, key } = await diedAndTakenBack(bridge, dir, "die-v", "ses-v");
