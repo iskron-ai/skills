@@ -100,6 +100,7 @@ export function mergeRuns(authDir: string, runs: Runs, latest: Runs): Runs {
       runIdentity({ ...after, standing_id: undefined }) === runIdentity(before);
     if (!firstSeat && runIdentity(after) !== runIdentity(before)) {
       delete row.closed;
+      delete row.process_end;
       if (row.exec) delete row.exec.exit;
       if (row.tree) {
         row.tree = { ...row.tree };
