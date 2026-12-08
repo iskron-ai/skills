@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.22.2](https://github.com/iskron-ai/skills/compare/v8.22.1...v8.22.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **bridge:** process ends under bb and OpenCode exit — kind of process end, dormancy, bb probe seatless until a turn, bb transport restart, self-named session ([#999](https://github.com/iskron-ai/skills/issues/999)) ([e60c9da](https://github.com/iskron-ai/skills/commit/e60c9dafc18f3346e6a3593ab34e2547159ff48c))
+
 ## [8.22.1](https://github.com/iskron-ai/skills/compare/v8.22.0...v8.22.1) (2026-12-08)
 
 
