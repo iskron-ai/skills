@@ -38,6 +38,8 @@ const PER_PROBE = [
   "ISKRON_BRIDGE_LANG",
   "ISKRON_BRIDGE_IDLE_MS",
   "ISKRON_BRIDGE_REAP_MS",
+  "OPENCODE_CLIENT",
+  "BB_THREAD_ID",
 ];
 const SANDBOX = mkdtempSync(join(tmpdir(), "iskron-rootseat-"));
 const COPY = join(SANDBOX, "iskron.js");
