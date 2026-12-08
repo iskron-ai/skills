@@ -75,7 +75,7 @@ const autoSeat = (b, karta, id) =>
     `iskron-service-${id}`,
   );
 
-test("a session whose process died returns to its role and name, not the cover's", async () => {
+test("a session whose process died returns to its role under a fresh name, not the cover's role", async () => {
   await withFake(async ({ fake, dir, bridge }) => {
     const a = await bridge();
     await a.request("iskron/resume", { session: "ses-r" });
@@ -98,15 +98,15 @@ test("a session whose process died returns to its role and name, not the cover's
       .filter((c) => c.name === "iskron_channel" && c.arguments.action === "connect");
     assert.ok(connects.length, "a connect went");
     assert.deepEqual(
-      connects.map((c) => [String(c.arguments.karta).replace("#", ""), c.arguments.name]),
-      connects.map(() => ["48", "role-b"]),
+      connects.map((c) => String(c.arguments.karta).replace("#", "")),
+      connects.map(() => "48"),
       `stands B, not the cover's A:\n${journalOf(dir)}`,
     );
-    // Once: the next auto-seat of the session goes as asked.
-    await b.request("tools/call", {
-      name: "iskron_channel",
-      arguments: { action: "revoke", realm: "nks-dev", karta: 48, standing: "role-b" },
-    });
+    // An ended seat's name returns only by an explicit word, as a new seat (#11362 rule 4).
+    assert.ok(
+      connects.every((c) => c.arguments.name !== "role-b"),
+      `a fresh name, not the ended one:\n${journalOf(dir)}`,
+    );
   });
 });
 

@@ -2,7 +2,8 @@
 // seat and drops its hold record, so a returning session found nothing on disk and its plugin's
 // auto-seat stood the cover's role. The end leaves this mark instead — the session's main seat by
 // harness session, beside the hold records and never one of them, so no return resumes it as a
-// live hold — and the same session's first auto-seat stands on that role and name, once. It
+// live hold — and the same session's first auto-seat stands on that role, once, under a fresh
+// name (an ended seat's name returns only by an explicit word, #11362 rule 4). It
 // lives as long as a hold record may (HOLD_RECORD_MAX_AGE_MS, 6 h).
 import { createHash } from "node:crypto";
 import { readFileSync, unlinkSync } from "node:fs";
@@ -32,7 +33,7 @@ const fileOf = (session: string): string =>
     `${createHash("sha256").update(session).digest("hex").slice(0, 16)}.ended`,
   );
 
-/** The death window ended this session's main seat: its role and name wait for the session. */
+/** The death window ended this session's main seat: its role waits for the session (the name is kept for the journal). */
 export function noteEnded(seat: Standing, reason: string): void {
   const session = sessionOfBridge();
   if (!session || !seat.name) return;
@@ -71,7 +72,7 @@ function readEnded(session: string): Ended | null {
 
 /**
  * The plugin's auto-seat (`auto`) of a session whose seat its process death ended in this graph
- * stands on that role and name, as the session's own seat; any other stand — as asked.
+ * stands on that role, still an auto-seat with a fresh name; any other stand — as asked.
  */
 export function previousRole(msg: JsonRpcMessage, auto: boolean): JsonRpcMessage {
   const a = msg.params?.arguments;
@@ -80,10 +81,8 @@ export function previousRole(msg: JsonRpcMessage, auto: boolean): JsonRpcMessage
   const rec = readEnded(session);
   if (!rec || otherRealm(a.realm, rec.realm)) return msg;
   drop(session); // once: a refused stand is not repeated on the old role
-  log(`session ${session} returns to its role ${rec.karta} as ${rec.name} (${rec.reason})`);
-  const { provisional: _p, ...rest } = a;
-  return {
-    ...msg,
-    params: { ...msg.params, arguments: { ...rest, karta: rec.karta, name: rec.name } },
-  };
+  // An ended seat's name is taken again only by an explicit word, as a new seat (#11362 rule 4):
+  // the role returns, the name is derived fresh as for any auto-seat.
+  log(`session ${session} returns to its role ${rec.karta} (${rec.reason}; was ${rec.name})`);
+  return { ...msg, params: { ...msg.params, arguments: { ...a, karta: rec.karta } } };
 }
