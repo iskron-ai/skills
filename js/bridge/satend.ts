@@ -3,7 +3,7 @@
 // holder's and stay. The revoke by name is only for a satellite with no socket of its own; a
 // refusal (403, 422), a token not current or any other answer revoke nothing.
 import { type SeatKey } from "../shared/seat.ts";
-import { revokeOwnPlaces, type Revokes, revokeSatellitePlaces } from "./caseexit.ts";
+import { type Revokes, revokeSatellitePlaces } from "./caseexit.ts";
 import { type EndEvent, reportEnd } from "./endreport.ts";
 import { standingIdIn } from "./hold.ts";
 import { normKarta } from "./names.ts";
@@ -26,12 +26,8 @@ export async function endSatellite(
 ): Promise<Revokes> {
   const none: Revokes = { failed: [], revoked: [], probably: [] };
   if (!places.length) return none;
-  const idOf = (s: Standing): string | null => ids.get(s) ?? null;
-  if (!socket) return revokeSatellitePlaces(places, idOf);
+  if (!socket) return revokeSatellitePlaces(places);
   const r = await reportEnd(socket, event);
-  // No harness session on the channel: no channel event — its own seats by revoke, one by one.
-  // The seats beside first: the platform keeps a channel's main seat while others stand on it.
-  if (r.how === "unnamed") return revokeOwnPlaces(places, idOf);
   if (r.how === "moved") {
     log(`the satellite's token is not current — another holder took it or it ended; not revoked`);
     return none;
@@ -44,6 +40,7 @@ export async function endSatellite(
   }
   // A seat its ended[] does not name is another holder's now: left alone. A seat with no id
   // known is the one an unclaimed ended id names — when it is the only such seat (deadstop.ts).
+  const idOf = (s: Standing): string | null => ids.get(s) ?? null;
   const unclaimed = r.ended.filter((id) => !places.some((s) => idOf(s) === id));
   const unnamed = places.filter((s) => !idOf(s));
   const done = places.filter((s) => {

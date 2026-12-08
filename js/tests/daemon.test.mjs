@@ -760,9 +760,8 @@ test("a planned daemon change pauses a satellite whose bridge lives: its place a
       await waitFor("the run's case left", () => caseLeaves(fake).length > 0, 10_000);
       assert.deepEqual(caseLeaves(fake), ["№44"], journalOf(dir));
       await waitFor("the place ended", () => !fake.state.places.has(SAT_SEAT), 10_000);
-      // On its own socket, no harness session subscribed: no channel event, its seat by revoke (№6388).
-      assert.deepEqual(endEventsOf(fake), [], journalOf(dir));
-      assert.equal(placeRevokes(fake).length, 1, `its own seat by revoke:\n${journalOf(dir)}`);
+      assert.deepEqual(endEventsOf(fake), ["subagent_ended"], journalOf(dir));
+      assert.deepEqual(placeRevokes(fake), [], `no revoke by name:\n${journalOf(dir)}`);
     } finally {
       d.cleanup();
     }
@@ -907,9 +906,8 @@ test("a satellite whose bridge is gone when the daemon hands over ends as before
       await waitFor("the run's case left", () => caseLeaves(fake).length > 0, 30_000);
       assert.deepEqual(caseLeaves(fake), ["№66"], journalOf(dir));
       await waitFor("the place ended", () => !fake.state.places.has(SAT_SEAT), 10_000);
-      // On its own socket, no harness session subscribed: no channel event, its seat by revoke (№6388).
-      assert.deepEqual(endEventsOf(fake), [], journalOf(dir));
-      assert.equal(placeRevokes(fake).length, 1, `its own seat by revoke:\n${journalOf(dir)}`);
+      assert.deepEqual(endEventsOf(fake), ["subagent_ended"], journalOf(dir));
+      assert.deepEqual(placeRevokes(fake), [], `no revoke by name:\n${journalOf(dir)}`);
     } finally {
       d.cleanup();
     }

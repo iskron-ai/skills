@@ -116,9 +116,6 @@ export function tickFor(
 }
 
 /** The channel of this address goes through the dispatcher: its busy line is never POSTed. */
-/** The address belongs to a channel the dispatcher knows (carried now or not): its status is the tact's. */
-export const dispatcherKnows = (url: string | null): boolean => !!at(url);
-
 export const onDispatcher = (url: string | null): boolean => {
   const h = at(url);
   return !!h && h.m.carries(h.secret);

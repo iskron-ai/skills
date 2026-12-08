@@ -33,29 +33,23 @@ test("a dying session's end event names its harness session; the neighbour's sea
   );
 });
 
-// A bridge with no harness session subscribes none: no channel event — it would end every seat
-// of the channel — its own seat goes by revoke from its own MCP session, the neighbour lives.
-test("a session with no harness session sends no channel event: its own seat by revoke, the neighbour lives", async () => {
+// A channel never subscribed under a harness session: the end event without session_id, as in
+// 8.22 (case №6388 round 3). Its limit — several seats on an old per-seat channel (#8620) — is
+// stated in REALITY.md; the race-free end needs the conditional end on the api (#9232).
+test("a session with no harness session sends the end event without session_id, as before", async () => {
   await withMux(
     async ({ fake, mux, session, journal }) => {
       const a = await session();
       await a.stand({ realm: "nks-dev", karta: 931, name: "nameless" });
       const chan = channelOf(fake, "nameless");
       await muxCarrying(fake, mux, [chan]);
-      neighbour(fake, chan);
       a.close();
-      // The platform keeps a channel's main seat while another seat stands on it: the revoke goes
-      // and is refused — the own seat waits for its term, the foreign one is never touched.
-      const revoked = () =>
-        fake.state.calls.some(
-          (c) => c.arguments?.action === "revoke" && c.arguments.standing === "nameless",
-        );
-      await waitFor("the own seat's revoke", revoked, 15_000).catch((e) => {
+      await waitFor("the end event", () => fake.state.endEvents.length > 0, 15_000).catch((e) => {
         throw new Error(`${e.message}\n${journal()}`);
       });
+      assert.deepEqual(fake.state.endEvents, [{ event: "process_died" }]);
+      await waitFor("the seat ended", () => fake.state.closedPlaces.has("931:nameless"));
       await sleep(200);
-      assert.deepEqual(fake.state.endEvents, [], `no channel event:\n${journal()}`);
-      assert.ok(!fake.state.closedPlaces.has("48:nb-seat"), "the neighbour's seat lives");
     },
     { daemonEnv: { ISKRON_BRIDGE_DEATH_MS: String(DEATH_MS) } },
   );

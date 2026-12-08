@@ -99,9 +99,6 @@ export const ownPlaces = (): Standing[] =>
     ...extraPlaces().map((p) => p.standing),
   ].filter((s): s is Standing => !!s?.name);
 
-/** The platform id of a seat as this session held it (its snapshot); null — not known. */
-export type IdOf = (s: Standing) => string | null;
-
 /** A satellite's seats, main and in other graphs. */
 export const satellitePlaces = (): Standing[] => (CFG.satellite ? ownPlaces() : []);
 
@@ -109,10 +106,10 @@ export const satellitePlaces = (): Standing[] => (CFG.satellite ? ownPlaces() : 
  * Revokes a session's own seats at the agent's end (graph @nks/nks-dev, node #7493): the seats
  * beside first — the platform keeps a channel's main seat while seats of other graphs stand on it.
  */
-export async function revokeOwnPlaces(places: Standing[], idOf: IdOf): Promise<Revokes> {
+export async function revokeOwnPlaces(places: Standing[]): Promise<Revokes> {
   const [main, ...beside] = places;
-  const a = await revokeSatellitePlaces(beside, idOf);
-  const b = await revokeSatellitePlaces(main ? [main] : [], idOf);
+  const a = await revokeSatellitePlaces(beside);
+  const b = await revokeSatellitePlaces(main ? [main] : []);
   return {
     failed: [...a.failed, ...b.failed],
     revoked: [...a.revoked, ...b.revoked],
@@ -137,19 +134,12 @@ export interface Revokes {
  * releaseStanding and the case exits, so a 4001 close is not taken for a dead token. The answer —
  * names left on the board, and confirmed revokes by canonical graph, role and name (№664).
  */
-export async function revokeSatellitePlaces(places: Standing[], idOf: IdOf): Promise<Revokes> {
+export async function revokeSatellitePlaces(places: Standing[]): Promise<Revokes> {
   const failed = new Set(places); // revoked seats are struck out — one name in two graphs is two (#5838)
   const revoked: SeatKey[] = [];
   const probably = new Set<string>();
-  // By the exact id of the seat this session held, never by name: a new holder of the name is a
-  // new seat with a new id, untouched (case №6388). No id known — no revoke; the seat goes by term.
-  const revokes = places.map((s) => {
-    const id = idOf(s);
-    if (!id) {
-      log(`place ${s.name} NOT revoked at the run's end: its seat id is not known — by its term`);
-      return Promise.resolve();
-    }
-    return call(tool("channel"), { action: "revoke", realm: s.realm, karta: s.karta, channel: id })
+  const revokes = places.map((s) =>
+    call(tool("channel"), { action: "revoke", realm: s.realm, karta: s.karta, standing: s.name })
       .then((r) => {
         const how = revokeOutcome(r);
         if (how === "failed")
@@ -162,8 +152,8 @@ export async function revokeSatellitePlaces(places: Standing[], idOf: IdOf): Pro
         revoked.push({ realm: canonRealm(s.realm), karta: normKarta(s.karta), name: s.name ?? "" });
         log(`revoked ${s.name} in ${s.realm} at the run's end (#6593)`);
       })
-      .catch((e: Error) => log(`place ${s.name} NOT revoked at the run's end: ${e.message}`));
-  });
+      .catch((e: Error) => log(`place ${s.name} NOT revoked at the run's end: ${e.message}`)),
+  );
   if (places.length && !(await underCap(Promise.allSettled(revokes))))
     log(
       `revoke at the run's end exceeded ${LEAVE_CAP_MS} ms — the place lapses by the channel's term`,

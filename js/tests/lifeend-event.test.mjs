@@ -17,7 +17,6 @@ import {
   named,
   recordOf,
   SESSION,
-  stood,
   stoodNamed,
   waitFor,
   withFake,
@@ -120,55 +119,6 @@ for (const [status, rule] of [
       { mux: true, endEvent: { status, rule } },
     );
   });
-
-// PR #998 review (Sol), #8620: an old per-seat channel may carry several seats, a foreign one too.
-// A channel with no subscribed harness session gets no channel event — that would end every
-// seat of it; the dead session's own seats go one by one by revoke from its own MCP session.
-test("a channel with no harness session: no channel event, the own seat revoked by name, the foreign seat lives", async () => {
-  await withFake(
-    async ({ fake, dir, bridge }) => {
-      const a = await bridge();
-      await stood(a, "ev-own");
-      const chan = [...fake.state.channels.values()].find((c) =>
-        [...c.places.values()].some((p) => p.name === "ev-own"),
-      );
-      chan.places.set("@nks/drugoy", { karta: "48", name: "ev-foreign", standing_id: "f-id" });
-      a.proc.kill("SIGKILL");
-      await a.gone();
-      await waitFor("the own seat revoked", () => revokesOf(fake, "ev-own") > 0, 15_000).catch(
-        fail(dir),
-      );
-      await delay(500);
-      assert.deepEqual(fake.state.endEvents, [], `no channel event:\n${journalOf(dir)}`);
-      assert.ok(!fake.state.closedPlaces.has("48:ev-foreign"), "the foreign seat lives");
-      assert.ok(chan.places.has("@nks/drugoy"), "still on its channel");
-    },
-    { endEvent: true },
-  );
-});
-
-// PR #998 review (Sol, round 2): the fallback (no harness session, a seat on its own socket) ends
-// the seat by revoke; another bridge takes the name between the board's check and the revoke —
-// a new seat with a new id. The revoke names the dead seat's own id: the new holder lives.
-test("no harness session: a name taken right before the revoke — the revoke by the old id spares the new holder", async () => {
-  await withFake(
-    async ({ fake, dir, bridge }) => {
-      const a = await bridge();
-      await stood(a, "ev-race");
-      a.proc.kill("SIGKILL");
-      await a.gone();
-      fake.state.takeBeforeRevoke = "931:ev-race";
-      await waitFor("the revoke went", () => fake.state.takeBeforeRevoke === null, 15_000).catch(
-        fail(dir),
-      );
-      await delay(500);
-      assert.ok(!closed(fake, "ev-race"), `the new holder's seat lives:\n${journalOf(dir)}`);
-      assert.ok(fake.state.places.has("931:ev-race"), "the seat is on the board");
-      assert.deepEqual(fake.state.endEvents, [], "no channel event");
-    },
-    { endEvent: true },
-  );
-});
 
 test("a lead subagent's end goes as one end event by its own token, subagent_ended — no revoke", async () => {
   await withFake(
