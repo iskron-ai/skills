@@ -198,13 +198,48 @@ test("reap: a client holding a live seat is not closed and no try is counted", a
     terminal === "term_own" ? "client_holds_seat 16-m3.infra.opus-5-5" : null;
   for (let i = 0; i < 4; i++) {
     const said = await reapOwn(dir, runs, undefined, close, undefined, undefined, held);
-    assert.match(said.join(), /stop_expired, client_holds_seat 16-m3\.infra\.opus-5-5/);
+    // Said once; the same holder is not said again every tact (case №6388).
+    if (i === 0)
+      assert.match(said.join(), /stop_expired, client_holds_seat 16-m3\.infra\.opus-5-5/);
+    else assert.deepEqual(said, []);
   }
   assert.equal(closes, 0);
   assert.equal(runs.own.reaped, undefined);
   assert.equal(runs.own.reap_tries, undefined);
   assert.match((await reapOwn(dir, runs, undefined, close)).join(), /stop_expired, client_exited/);
   assert.equal(closes, 1);
+});
+
+// Case №6388 (08.12): «client_holds_seat 16-m3.methodology.fable-5-2.root-…» every tact, one seat
+// named of several, no way out. The word names every seat in the terminal, the terminal, the
+// run's seat and the way out, once per change of the holder set.
+test("reap: a held terminal is said once per change, every seat in it named with the way out", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "reap-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let holders = [
+    { pid: 1, seats: ["seat-a"] },
+    { pid: 2, seats: ["seat-b", "seat-c"] },
+    { pid: 3, seats: ["elsewhere"] },
+  ];
+  const held = heldBy(
+    () => holders,
+    async (pid) => ({ terminal: pid === 3 ? "term_other" : "term_own" }),
+  );
+  const runs = { own: { ...structuredClone(row), standing_id: "run-seat" } };
+  const close = async () => null;
+  const tact = async () =>
+    (await reapOwn(dir, runs, undefined, close, undefined, undefined, held)).join("\n");
+  const first = await tact();
+  for (const s of ["seat-a", "seat-b", "seat-c", "term_own", "run-seat", "revoke or stop"])
+    assert.ok(first.includes(s), `${s} in: ${first}`);
+  assert.ok(!first.includes("elsewhere"), first);
+  assert.equal(await tact(), "", "the same holders: not said again");
+  assert.equal(await tact(), "", "nor the tact after");
+  holders = [{ pid: 1, seats: ["seat-a"] }];
+  const changed = await tact();
+  assert.match(changed, /client_holds_seat seat-a in terminal term_own/);
+  assert.ok(!changed.includes("seat-b"), changed);
+  assert.equal(await tact(), "");
 });
 
 test("reap: a process's Orca terminal is read from its own environment", async (t) => {
@@ -220,9 +255,9 @@ test("reap: a process's Orca terminal is read from its own environment", async (
     { pid: child.pid, seats: [] },
   ];
   assert.equal(await heldBy(holders)("term_probe"), null, "no seat, or another terminal");
-  assert.equal(
+  assert.match(
     await heldBy(() => [{ pid: child.pid, seats: ["s"] }])("term_probe"),
-    "client_holds_seat s",
+    /^client_holds_seat s in terminal term_probe — to free it: revoke or stop that seat/,
   );
   // A process gone between the sessions' read and its own: its environment is not read.
   const dead = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
@@ -251,13 +286,14 @@ test("reap: a seat holder whose environment is not read keeps the terminal, said
     async (pid) => reads[pid],
   );
   assert.equal(await held("term_own"), "client_hold_unknown (ps_exit_1)");
-  assert.equal(await held("term_other"), "client_holds_seat other", "a seen holder still wins");
+  assert.match(await held("term_other"), /^client_holds_seat other /, "a seen holder still wins");
   const runs = { own: structuredClone(row) };
   let closes = 0;
   const close = async () => (closes++, null);
   for (let i = 0; i < 4; i++) {
     const said = await reapOwn(dir, runs, undefined, close, undefined, undefined, held);
-    assert.match(said.join(), /stop_expired, client_hold_unknown \(ps_exit_1\)/);
+    if (i === 0) assert.match(said.join(), /stop_expired, client_hold_unknown \(ps_exit_1\)/);
+    else assert.deepEqual(said, [], "said once");
   }
   assert.equal(closes, 0, "a terminal whose holder is unknown is never closed");
   assert.equal(runs.own.reaped, undefined, "no reap_exhausted");

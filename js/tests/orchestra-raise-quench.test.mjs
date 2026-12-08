@@ -426,7 +426,10 @@ test("reap: a terminal whose client holds a live seat through the daemon is not 
   for (let i = 0; i < 4; i++) {
     const r = await o.step();
     assert.equal(r.code, 0, r.err + r.out);
-    assert.match(r.out, /invite 9: stop_expired, client_holds_seat 16-m3\.infra\.opus-5-5/, r.out);
+    // Said once per change of the holders, not every tact (case №6388).
+    const word = /invite 9: stop_expired, client_holds_seat 16-m3\.infra\.opus-5-5/;
+    if (i === 0) assert.match(r.out, word, r.out);
+    else assert.doesNotMatch(r.out, /client_holds_seat/, r.out);
   }
   assert.equal(o.closes().length, 0, "a live agent's terminal is never closed");
   let run = o.runs()[`${REALM}|${ROOM}|9`];
@@ -437,7 +440,6 @@ test("reap: a terminal whose client holds a live seat through the daemon is not 
   for (let i = 0; i < 100 && !o.closes().length; i++) {
     const r = await o.step();
     assert.equal(r.code, 0, r.err + r.out);
-    if (!/client_holds_seat/.test(r.out)) break;
     await new Promise((done) => setTimeout(done, 100));
   }
   assert.deepEqual(o.closes(), [["terminal", "close", "--terminal", "term_fake", "--json"]]);
@@ -475,7 +477,9 @@ test(
     for (let i = 0; i < 4; i++) {
       const r = await o.step();
       assert.equal(r.code, 0, r.err + r.out);
-      assert.match(r.out, /invite 9: stop_expired, client_hold_unknown \(ps_exit_1\)/, r.out);
+      const word = /invite 9: stop_expired, client_hold_unknown \(ps_exit_1\)/;
+      if (i === 0) assert.match(r.out, word, r.out);
+      else assert.doesNotMatch(r.out, /client_hold_unknown/, r.out);
     }
     assert.equal(o.closes().length, 0, "a terminal whose holder is unknown is never closed");
     const run = o.runs()[`${REALM}|${ROOM}|9`];
@@ -486,7 +490,7 @@ test(
     assert.match(back.out, /invite 9: stop_expired, client_holds_seat 16-m3\.infra\.opus-5-5/);
     await agent.stop();
     for (let i = 0; i < 100 && !o.closes().length; i++) {
-      if (!/client_holds_seat/.test((await o.step()).out)) break;
+      await o.step();
       await new Promise((done) => setTimeout(done, 100));
     }
     assert.equal(o.closes().length, 1, "no seat holder left — closed as before");
