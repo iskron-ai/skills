@@ -1,12 +1,13 @@
 // The end of an agent's session, reported by one call (graph @nks/nks-dev, nodes #11362, #6593):
 // the server holds the seat, the bridge only says the fact — POST <api>/channel/ws/{token}/event
-// {event, session_id?}; the api ends that session's seats (all the channel's without session_id)
-// and answers 200 {ended:[ids]}: ended[] is the authority. There is no other path: any other
+// {event, session_id?}; the api ends the channel's live seats of exactly that harness session (all
+// the channel's without session_id) and answers 200 {ended:[ids]}: ended[] is the authority. There is no other path: any other
 // answer ends nothing here (api 0.212.0 carries the route on every battle). A 404
 // ws_token_not_current ends nothing; a 403 or 422 is the api's refusal of the event: logged, no
 // repeat.
 import { apiBase } from "../shared/channel.ts";
 import { namedFetch } from "../shared/http.ts";
+import { channelSessionOf } from "./channelnamed.ts";
 import { endedOf, ruleOf, type Stop } from "./deadstop.ts";
 import { seatsEnded } from "./muxlifecheck.ts";
 import { log } from "./streams.ts";
@@ -32,14 +33,17 @@ export interface Reported {
 
 const NOT_CURRENT = "ws_token_not_current";
 
-/** The end event by the socket's token. */
-export async function reportEnd(
-  socketUrl: string,
-  event: EndEvent,
-  session: string | null = null,
-): Promise<Reported> {
+/**
+ * The end event by the socket's token, naming the harness session the channel's dispatcher
+ * subscription named (channelnamed.ts, case №6388): without session_id the api ends every seat of
+ * the channel, neighbours' too. A channel never subscribed with one — a bridge with no harness
+ * session (Claude Code, plain stdio) or a seat on its own per-seat socket — goes without it, as
+ * before: the precondition is that such a channel carries only the seats this bridge opened.
+ */
+export async function reportEnd(socketUrl: string, event: EndEvent): Promise<Reported> {
   const token = new URL(socketUrl).pathname.split("/channel/ws/")[1];
   if (!token) return { how: "unknown", why: "no token in the socket address", ended: [] };
+  const session = channelSessionOf(token);
   let res: Response;
   try {
     res = await namedFetch(`${apiBase(socketUrl)}/channel/ws/${token}/event`, {
@@ -56,6 +60,10 @@ export async function reportEnd(
   if (res.ok) {
     log(`the end (${event}) reported by the socket's token: ${why}`);
     const ended = endedOf(body);
+    if (!ended.length && session)
+      log(
+        `the end (${event}) selected no seat of harness session ${session} — its seats lapse by liveness`,
+      );
     seatsEnded(ended); // only these are gone: a seat another live channel carries is spared
     return { how: "stopped", why, ended };
   }

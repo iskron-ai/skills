@@ -347,6 +347,13 @@ export async function startFakeNks(opts = {}) {
     // connection cut with no answer. stopKeeps applies: a seat another channel holds is not ended.
     endEvent: opts.endEvent ?? true,
     endEvents: [], // every end event's body as it came, answered or not
+    // The harness session the dispatcher subscription named, by channel (nks-api, №6388 [24]): an
+    // end event with session_id ends only the channel's seats of exactly that session; a channel
+    // subscribed without one (or held by its own per-seat socket) has none — nothing is selected.
+    channelHarness: new Map(),
+    // Seats of another harness session on a channel, "karta:name" → session: the probe places a
+    // neighbour's seat on a channel to see that the end spares it.
+    seatHarness: new Map(),
     takeInWindow: null, // "karta:name": чужой connect сразу после последней сверки моста (№677)
     stopKeeps: new Set(), // "karta:name": места, которые держит другой живой канал, — снятие по токену их не снимает
     beforeStopReply: null, // () => void: проба вклинивается в снятие по токену до ответа
@@ -756,8 +763,13 @@ export async function startFakeNks(opts = {}) {
           errors: [{ rule: "ws_token_not_current", message: "токен не текущий" }],
         });
       const ended = [];
+      const asked = endRoute ? st.endEvents.at(-1) : {};
+      const chanId = st.wsChannel.get(tok);
+      const harnessOf = (pl) =>
+        st.seatHarness.get(`${pl.karta}:${pl.name}`) ?? st.channelHarness.get(chanId) ?? null;
       for (const [realm, pl] of [...chan.places]) {
         if (st.stopKeeps.has(`${pl.karta}:${pl.name}`)) continue;
+        if (asked?.session_id !== undefined && harnessOf(pl) !== asked.session_id) continue;
         chan.places.delete(realm);
         st.places.delete(`${pl.karta}:${pl.name}`);
         st.closedPlaces.add(`${pl.karta}:${pl.name}`);

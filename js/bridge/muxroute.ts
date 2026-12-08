@@ -5,6 +5,7 @@
 import { CHANNEL } from "../delivery/index.ts";
 import { type Frame, holdSocket, statusUrl } from "../shared/channel.ts";
 import { words } from "../shared/lang.ts";
+import { noteChannelSession } from "./channelnamed.ts";
 import { closedBy, type Ends, refusedBy } from "./muxends.ts";
 import { type FrameRoutes, routeFrame } from "./muxframe.ts";
 import { lifeOfLetGo } from "./muxlifecheck.ts";
@@ -57,12 +58,13 @@ export function createMux(url: string, onSocket?: (s: Sub) => void): Mux {
     if (!link.open) return link.connect();
     s.ref = `r${++refs}`;
     byRef.set(s.ref, s);
-    const session = s.sessionId();
+    const session = s.harness();
+    noteChannelSession(s.secret, session);
     link.send({
       type: "subscribe",
       secret: s.secret,
       ref: s.ref,
-      ...(session && session.length <= 128 ? { session_id: session } : {}),
+      ...(session ? { session_id: session } : {}),
     });
   }
 
