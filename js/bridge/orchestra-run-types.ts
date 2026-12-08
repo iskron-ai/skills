@@ -28,6 +28,9 @@ export interface Run {
     seen?: number[];
     /** Entry share could not be read; retry once the journal is available. */
     share_pending?: boolean;
+    /** An OpenCode run slept on such a failure before its exit stop: the live state it
+     * returns to, so a confirmed read without an open share still stops the seat. */
+    exit_from?: RunState;
   };
   tree?: RunTree;
   exec?: {

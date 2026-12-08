@@ -13,7 +13,7 @@ import { stepDormant } from "../bridge/orchestra-dsh-dormant.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 import { opencodeSleepable } from "../bridge/orchestra-sleepable.ts";
 
-async function fixture(t, changes = {}, share = true, status = "open") {
+async function fixture(t, changes = {}, share = true, status = "open", journal = 200) {
   const dir = mkdtempSync(join(tmpdir(), "opencode-sleep-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const row = {
@@ -48,6 +48,7 @@ async function fixture(t, changes = {}, share = true, status = "open") {
     }
     if (req.url === "/rooms/room") return res.end(JSON.stringify({ status }));
     if (req.url.startsWith("/rooms/room/history")) {
+      if (journal !== 200) return res.writeHead(journal).end("{}");
       const since = Number(new URL(req.url, "http://x").searchParams.get("since"));
       const entries = [
         ...(share
@@ -70,7 +71,11 @@ async function fixture(t, changes = {}, share = true, status = "open") {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => new Promise((resolve) => server.close(resolve)));
-  return { dir, base: `http://127.0.0.1:${server.address().port}`, stops, extra };
+  const reads = (j, s) => {
+    journal = j;
+    share = s;
+  };
+  return { dir, base: `http://127.0.0.1:${server.address().port}`, stops, extra, reads };
 }
 
 test("OpenCode sleep excludes stopped, foreign, quenched and unrelated sessions", () => {
@@ -107,6 +112,27 @@ for (const [label, changes, share, status] of [
     assert.equal(f.stops.length, 1);
   });
 }
+
+// PR #999 review (Sol): a transient journal failure is no proof the share is over — only a
+// confirmed read without an open share permits the stop; the run waits and the tact rereads.
+test("an OpenCode exit whose case journal answers 503 sends no stop and waits", async (t) => {
+  const f = await fixture(t, {}, true, "open", 503);
+  await observeExec(f.dir, f.base, "token");
+  const r = readRuns(f.dir).own;
+  assert.notEqual(r.state, "stopping");
+  assert.equal(r.state, "dormant");
+  assert.equal(r.dormant.share_pending, true);
+  assert.deepEqual(f.stops, [], "no POST /stop");
+  // The journal back, the share confirmed over: the exit stop the failed read held goes now.
+  f.reads(200, false);
+  const runs = readRuns(f.dir);
+  await stepDormant(f.dir, f.base, "token", runs, { own: new Map() });
+  writeRuns(f.dir, runs);
+  assert.equal(runs.own.state, "raised");
+  await observeExec(f.dir, f.base, "token");
+  assert.equal(readRuns(f.dir).own.state, "stopping");
+  assert.equal(f.stops.length, 1);
+});
 
 test("an OpenCode sleep expires without a continuation", async (t) => {
   const f = await fixture(t, {

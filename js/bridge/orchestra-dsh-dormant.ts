@@ -45,8 +45,8 @@ export const readErrorWhy = (e: unknown): string =>
  * Arm the sleep on a run whose end was already decided: the case must still be open, and the
  * journal is read whole once — the cursor takes its last number, the wake keeps the seat ids
  * (the row's own and every earlier one), the invite entry's role uuid and the seat's own asks.
- * True — the row sleeps; false — the end stands as it was decided. A failed read keeps the
- * end: nothing is slept on a guess. A graph outside the daemon's present `boundary` is not read
+ * True — the row sleeps; false — the end stands as it was decided. A failed read decides
+ * nothing: the row sleeps with the share pending and the tact reads again. A graph outside the daemon's present `boundary` is not read
  * at all: its call ends as it was decided.
  */
 export async function goDormant(
@@ -62,12 +62,13 @@ export async function goDormant(
   if (r.foreign_stop) return false;
   const seats = callSeats(r);
   const sleepOnError = (e: unknown): boolean => {
-    if (!r.dsh) return false;
-    // A transient refusal names neither open nor closed: only a definitive closed|abandoned
-    // may end the run. The row sleeps on the invite floor with the error named, the tree
+    // A transient refusal names neither open nor closed: only a definitive closed|abandoned,
+    // or a confirmed read without an open share, may end the run — for an OpenCode run too,
+    // whose exit stop waits on this answer (PR #999 review). The row sleeps on the invite floor with the error named, the tree
     // stays, the tact retries the read — and the window counts this sleep like any other.
     // The wake caches are left unset: the tact establishes them from the invite itself
     // before its first judgement (#10995 review 2).
+    const exitFrom = !r.dsh && r.state !== "ended" ? r.state : undefined;
     r.state = "dormant";
     r.why = readErrorWhy(e);
     r.dormant = {
@@ -75,6 +76,7 @@ export async function goDormant(
       cursor: Math.max(r.invite, r.dormant?.cursor ?? 0),
       seats,
       share_pending: true,
+      ...(exitFrom ? { exit_from: exitFrom } : {}),
     };
     return true;
   };
@@ -279,8 +281,13 @@ export async function stepDormant(
         const history = await readCaseHistory(base, token, r.room);
         const karta = history.entries.find((e) => e.n === r.invite)?.to_karta_node_id;
         if (!hasOpenShare(history.entries, sleep.seats ?? [], karta ?? sleep.karta)) {
-          r.state = "ended";
           r.why = "dormant_no_open_share";
+          // An OpenCode run slept before its exit stop goes back to it: the confirmed read
+          // permits the stop the failed one could not (PR #999 review).
+          if (sleep.exit_from) {
+            r.state = sleep.exit_from;
+            delete r.dormant;
+          } else r.state = "ended";
           out.push(w().leadRow(r.realm, r.room, r.invite, r.why));
           continue;
         }
