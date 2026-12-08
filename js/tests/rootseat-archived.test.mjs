@@ -148,10 +148,11 @@ test(
     await until(() => heardSeats(fake).length === 1, "the root seated", 20_000);
     const [seat] = heardSeats(fake);
     oc.archive("live", true, true);
-    await until(() => fake.state.endEvents.length > 0, "the end event", 10_000);
+    // A seat on its own socket, its channel subscribed under no harness session: no channel
+    // event — the seat goes by revoke from the session's own MCP session (case №6388).
+    await until(() => !fake.state.places.has(`931:${seat}`), "the seat ended", 10_000);
     await sleep(500);
-    assert.deepEqual(fake.state.endEvents, [{ event: "session_closed" }]);
-    assert.ok(!fake.state.places.has(`931:${seat}`), `the seat ended:\n${oc.said()}`);
+    assert.deepEqual(fake.state.endEvents, [], `no channel event:\n${oc.said()}`);
     const r = await oc.turn("live", "ещё", () => [LOOK, WRITE]);
     refusedAll(r.calls);
     oc.archive("live", false, true);
@@ -199,10 +200,11 @@ test(
     await until(() => heardSeats(fake).length === 1, "the root seated", 20_000);
     const [seat] = heardSeats(fake);
     oc.archive("live");
-    await until(() => fake.state.endEvents.length > 0, "the end event", 10_000);
+    // A seat on its own socket, its channel subscribed under no harness session: no channel
+    // event — the seat goes by revoke from the session's own MCP session (case №6388).
+    await until(() => !fake.state.places.has(`931:${seat}`), "the seat ended", 10_000);
     await sleep(500);
-    assert.deepEqual(fake.state.endEvents, [{ event: "session_closed" }]);
-    assert.ok(!fake.state.places.has(`931:${seat}`), `the seat ended:\n${oc.said()}`);
+    assert.deepEqual(fake.state.endEvents, [], `no channel event:\n${oc.said()}`);
     const before = oc.wordsTo("live").length;
     await fake.control({
       ws_send: JSON.stringify({ type: "message", id: "late-1", body: "поздно" }),

@@ -27,6 +27,9 @@ import {
   withFake,
 } from "./lifeend-kit.mjs";
 
+/** The dispatcher, each bridge under its own harness session: the end goes by the event (#6388). */
+const MUX = { mux: true };
+
 for (const [how, end] of [
   ["killed", (b) => b.proc.kill("SIGKILL")],
   ["closed its stdin (Claude Code's exit, no hooks)", (b) => b.proc.stdin.end()],
@@ -92,8 +95,12 @@ test("a dead agent's seat beside in another graph closes with its main seat", as
       throw new Error(`${e.message}\n${journalOf(dir)}`);
     });
     assert.equal(revokesOf(fake, "die-b"), 0, `no revoke by name:\n${journalOf(dir)}`);
-    assert.deepEqual(fake.state.endEvents, [{ event: "process_died" }], "one end for the channel");
-  });
+    assert.deepEqual(
+      fake.state.endEvents,
+      [{ event: "process_died", session_id: "ses-1" }],
+      "one end for the session's channel",
+    );
+  }, MUX);
 });
 
 // A seat the stop's ended[] does not name is held by another live channel: not closed by this
@@ -121,7 +128,7 @@ test("a seat beside held by another live channel is not in the stop's ended: its
     assert.equal(revokesOf(fake, "die-k"), 0, "no revoke by name");
     assert.ok(existsSync(beside), "its hold record is not touched");
     assert.ok(!existsSync(recordOf(dir, "die-k")), "the main seat's record dropped");
-  });
+  }, MUX);
 });
 
 test("a new bridge of the folder takes the seat back within the window: it is not closed after it", async () => {
@@ -205,7 +212,7 @@ test("after the window the main seat ends by its dead socket's token, not by a r
     await waitFor("the hold record dropped", () => !existsSync(recordOf(dir, "die-s")), 5_000);
     assert.match(journalOf(dir), /die-s--931--_nks_nks-dev ended by its dead socket's token \(200/);
     assert.equal(revokesOf(fake, "die-s"), 0, "no revoke by name");
-  });
+  }, MUX);
 });
 
 // Another holder's connect lands right after the bridge's last check: between the board's read
@@ -231,7 +238,7 @@ test("the name taken right after the bridge's last check: the stop by token answ
     assert.ok(!closed(fake, "die-g"), `the new holder's seat lives:\n${journalOf(dir)}`);
     assert.ok(fake.state.places.has("931:die-g"), "the seat is on the board");
     assert.ok(!existsSync(recordOf(dir, "die-g")), "the dead agent's own record is dropped");
-  });
+  }, MUX);
 });
 
 // A new holder of the same home writes its hold record before the stop answers not current:
@@ -255,7 +262,7 @@ test("the stop answers not current after a new holder of this home wrote its rec
     await delay(300);
     assert.ok(existsSync(rec), `the new holder's record lives:\n${journalOf(dir)}`);
     assert.equal(JSON.parse(readFileSync(rec, "utf8")).url, theirs.url);
-  });
+  }, MUX);
 });
 
 // A satellite has no death window — its end is its death: dead in the middle of its first
@@ -277,9 +284,14 @@ test("a satellite dead in the middle of its first connect: no socket, the seat e
         (c) => c.name === "iskron_channel" && c.arguments.action === "connect",
       ).length;
     await waitFor("the connect sent", () => connects() > 0);
+    const name = `${CALLER}.sub-1`;
+    // No socket is ever opened: nobody listens on the board (the fake marks a connect listening).
+    const quiet = setInterval(() => {
+      const row = fake.state.places.get(`931:${name}`);
+      if (row) row.listening = false;
+    }, 5);
     s.proc.kill("SIGKILL");
     await s.gone();
-    const name = `${CALLER}.sub-1`;
     const listens = () => [...fake.state.ws].some((w) => fake.state.wsNames.get(w) === name);
     // The session ends when its stand in flight has answered: the seat goes then, not a window later.
     await waitFor("the session's end", () => / session \S+ ended: /.test(journalOf(dir))).catch(
@@ -296,11 +308,9 @@ test("a satellite dead in the middle of its first connect: no socket, the seat e
       journalOf(dir),
       /connect answered after the run's end — no socket opened, it ends at once/,
     );
-    await waitFor("the stop's answer settled", () =>
-      /ended by its dead socket's token \(200/.test(journalOf(dir)),
-    ).catch((e) => {
-      throw new Error(`${e.message}\n${journalOf(dir)}`);
-    });
+    clearInterval(quiet);
+    // Never subscribed under a harness session: no channel event, its seat by revoke (#6388).
+    assert.deepEqual(fake.state.endEvents, [], `no channel event:\n${journalOf(dir)}`);
     assert.ok(!listens(), `no socket listens on it:\n${journalOf(dir)}`);
     assert.equal(connects(), 1, "one connect");
   });
@@ -328,7 +338,7 @@ for (const absent of [404, 405])
         assert.equal(fake.state.counts.stops, 0, "no stop by token");
         assert.equal(revokesOf(fake, "die-o"), 0, "no revoke by name");
       },
-      { endEvent: absent },
+      { ...MUX, endEvent: absent },
     );
   });
 
@@ -353,7 +363,7 @@ test("an end whose event went unanswered keeps the hold record, and the death wi
     await waitFor("the hold record dropped", () => !existsSync(recordOf(dir, "die-f")), 5_000);
     assert.equal(fake.state.endEvents.length, 2, "the window repeated the end event");
     assert.equal(revokesOf(fake, "die-f"), 0, "no revoke by name");
-  });
+  }, MUX);
 });
 
 // №677: the agent dies while its first connect is in flight — the run's end finds no seat, and
@@ -377,6 +387,8 @@ test("death in the middle of the first connect: the late reply opens no socket, 
     );
     await delay(300);
     assert.ok(!listens(), `the late reply opened no socket:\n${journalOf(dir)}`);
+    // No socket was ever opened: nobody listens on the board (the fake marks a connect listening).
+    fake.state.places.get("931:die-m").listening = false;
     await waitFor("the seat closed after the window", () => closed(fake, "die-m"), 15_000).catch(
       (e) => {
         throw new Error(`${e.message}\n${journalOf(dir)}`);
@@ -385,14 +397,10 @@ test("death in the middle of the first connect: the late reply opens no socket, 
     assert.ok(!fake.state.places.has("931:die-m"), "the seat is off the board");
     assert.ok(!listens(), `no socket listens on it:\n${journalOf(dir)}`);
     assert.equal(connects(), 1, "one connect");
-    // The server ends the seat before its 200 reaches the daemon: the board turns first, the
-    // journal's line follows the answer (#9302).
-    await waitFor("the stop's answer settled", () =>
-      /die-m--931--_nks_nks-dev ended by its dead socket's token \(200/.test(journalOf(dir)),
-    ).catch((e) => {
-      throw new Error(`${e.message}\n${journalOf(dir)}`);
-    });
-    assert.ok(!existsSync(recordOf(dir, "die-m")), "no hold record left");
+    // Never subscribed under a harness session: no channel event, the own seat by revoke (#6388).
+    assert.deepEqual(fake.state.endEvents, [], `no channel event:\n${journalOf(dir)}`);
+    assert.equal(revokesOf(fake, "die-m"), 1, "revoked by name, once");
+    await waitFor("no hold record left", () => !existsSync(recordOf(dir, "die-m")));
   });
 });
 

@@ -172,17 +172,20 @@ test("a seat taken back within the dead instance's window and left on an announc
 });
 
 test("a seat taken back within the dead instance's window by a bridge that then dies too: the later window closes it", async () => {
-  await withFake(async ({ fake, dir, bridge }) => {
-    const { b } = await diedAndTakenBack(bridge, dir, "die-w", "ses-w");
-    b.proc.kill("SIGKILL"); // B dies without a mark: its own window closes the seat
-    await b.gone();
-    await waitFor("the seat closed by B's window", () => closed(fake, "die-w"), 15_000).catch(
-      (e) => {
-        throw new Error(`${e.message}\n${journalOf(dir)}`);
-      },
-    );
-    await delay(DEATH_MS);
-    assert.equal(fake.state.endEvents.length, 1, `one end event:\n${journalOf(dir)}`);
-    assert.equal(fake.state.counts.stops, 0, `no stop by token:\n${journalOf(dir)}`);
-  });
+  await withFake(
+    async ({ fake, dir, bridge }) => {
+      const { b } = await diedAndTakenBack(bridge, dir, "die-w", "ses-w");
+      b.proc.kill("SIGKILL"); // B dies without a mark: its own window closes the seat
+      await b.gone();
+      await waitFor("the seat closed by B's window", () => closed(fake, "die-w"), 15_000).catch(
+        (e) => {
+          throw new Error(`${e.message}\n${journalOf(dir)}`);
+        },
+      );
+      await delay(DEATH_MS);
+      assert.equal(fake.state.endEvents.length, 1, `one end event:\n${journalOf(dir)}`);
+      assert.equal(fake.state.counts.stops, 0, `no stop by token:\n${journalOf(dir)}`);
+    },
+    { mux: true },
+  ); // under the dispatcher: the window's end goes by the event naming ses-w
 });

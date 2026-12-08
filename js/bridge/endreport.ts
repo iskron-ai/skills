@@ -25,8 +25,10 @@ export const END_EVENTS: readonly EndEvent[] = [
 ];
 
 export interface Reported {
-  /** refused — the api refused the event itself (403, 422): nothing ended, no repeat. */
-  how: Stop | "refused";
+  /** refused — the api refused the event itself (403, 422): nothing ended, no repeat.
+   * unnamed — no event sent: the channel was never subscribed under a harness session; the
+   * caller ends its own seats one by one (revoke from its own MCP session). */
+  how: Stop | "refused" | "unnamed";
   why: string;
   ended: string[];
 }
@@ -34,22 +36,26 @@ export interface Reported {
 const NOT_CURRENT = "ws_token_not_current";
 
 /**
- * The end event by the socket's token, naming the harness session the channel's dispatcher
- * subscription named (channelnamed.ts, case №6388): without session_id the api ends every seat of
- * the channel, neighbours' too. A channel never subscribed with one — a bridge with no harness
- * session (Claude Code, plain stdio) or a seat on its own per-seat socket — goes without it, as
- * before: the precondition is that such a channel carries only the seats this bridge opened.
+ * The end event by the socket's token, always naming the harness session the channel's
+ * dispatcher subscription named (channelnamed.ts, case №6388): without session_id the api ends
+ * every seat of the channel, neighbours' too (#8620 allows several seats on an old per-seat
+ * channel). A channel never subscribed with one — a bridge with no harness session (Claude Code,
+ * plain stdio) or a seat on its own per-seat socket — gets no channel event at all: `unnamed`.
  */
 export async function reportEnd(socketUrl: string, event: EndEvent): Promise<Reported> {
   const token = new URL(socketUrl).pathname.split("/channel/ws/")[1];
   if (!token) return { how: "unknown", why: "no token in the socket address", ended: [] };
   const session = channelSessionOf(token);
+  if (!session) {
+    log(`the end (${event}): no harness session on the channel — its own seats go by revoke`);
+    return { how: "unnamed", why: "no_harness_session", ended: [] };
+  }
   let res: Response;
   try {
     res = await namedFetch(`${apiBase(socketUrl)}/channel/ws/${token}/event`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ event, ...(session ? { session_id: session } : {}) }),
+      body: JSON.stringify({ event, session_id: session }),
       signal: AbortSignal.timeout(5000),
     });
   } catch (e) {

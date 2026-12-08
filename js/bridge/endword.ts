@@ -33,8 +33,10 @@ export async function endOnWord(
   const none: Revokes = { failed: [], revoked: [], probably: [] };
   if (!places.length) return { end: none, left: [] };
   const [main] = places;
-  if (socket) {
-    const { how, why, ended } = await reportEnd(socket, event);
+  // No harness session on the channel (endreport.ts `unnamed`): no channel event — the revokes below.
+  const reported = socket ? await reportEnd(socket, event) : null;
+  if (socket && reported && reported.how !== "unnamed") {
+    const { how, why, ended } = reported;
     if (how === "stopped") {
       log(`the agent's session ended on the harness's word — its seats end by its socket's token`);
       const done = settleStopped(places, socket, ids, ended, why);

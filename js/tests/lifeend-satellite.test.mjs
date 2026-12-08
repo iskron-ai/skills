@@ -15,7 +15,8 @@ const revokes = (fake) =>
   fake.state.calls.filter((c) => c.name === "iskron_channel" && c.arguments.action === "revoke")
     .length;
 
-/** A satellite standing and listening by its own socket. */
+/** A satellite standing and listening on the dispatcher under its harness session (`mux: true`):
+ * its end goes by the end event naming that session (case №6388). */
 async function satellite(fake, dir, bridge) {
   await fake.control({ places: [{ karta: "931", name: CALLER, listening: true }] });
   const s = await bridge(dir, ["--satellite"]);
@@ -24,9 +25,7 @@ async function satellite(fake, dir, bridge) {
     arguments: { realm: "nks-dev", karta: 931, satellite_of: `@tester:${CALLER}` },
   });
   assert.ok(!st.result?.isError, JSON.stringify(st));
-  await waitFor("the satellite listens", () =>
-    [...fake.state.ws].some((w) => fake.state.wsNames.get(w) === NAME),
-  ).catch((e) => {
+  await waitFor("the satellite listens under its session", () => s.carried(NAME)).catch((e) => {
     throw new Error(`${e.message}\n${journalOf(dir)}`);
   });
   return s;
@@ -52,7 +51,7 @@ for (const [what, endEvent, keeps] of [
         assert.equal(fake.state.counts.stops, 0, "no stop by token either");
         assert.ok(!closed(fake, NAME), "the seat is left to the server's word");
       },
-      { endEvent },
+      { mux: true, endEvent },
     );
   });
 
@@ -68,6 +67,6 @@ for (const absent of [404, 405])
         assert.equal(revokes(fake) - before, 0, `no revoke by name:\n${journalOf(dir)}`);
         assert.ok(!closed(fake, NAME), "the seat is left to the server's word");
       },
-      { endEvent: absent },
+      { mux: true, endEvent: absent },
     );
   });

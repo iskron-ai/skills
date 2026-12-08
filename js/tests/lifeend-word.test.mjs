@@ -9,6 +9,9 @@ import { test } from "node:test";
 
 import { closed, journalOf, recordOf, stood, withFake } from "./lifeend-kit.mjs";
 
+/** The dispatcher, each bridge under its own harness session: the word's end goes by the event. */
+const MUX = { mux: true };
+
 const revokesOf = (fake, name) =>
   fake.state.calls.filter(
     (c) =>
@@ -27,7 +30,11 @@ test("the harness's word ends the seat by its socket's token, no revoke by name"
       r.result.revoked.some((s) => s.name === "word-s"),
       `ended by the bridge itself: ${JSON.stringify(r)}`,
     );
-    assert.deepEqual(fake.state.endEvents, [{ event: "session_closed" }], journalOf(dir));
+    assert.deepEqual(
+      fake.state.endEvents,
+      [{ event: "session_closed", session_id: "ses-1" }],
+      journalOf(dir),
+    );
     assert.equal(fake.state.counts.stops, 0, `no stop by token:\n${journalOf(dir)}`);
     assert.equal(revokesOf(fake, "word-s"), 0, "no revoke by name");
     assert.ok(closed(fake, "word-s"), "the seat is off the board at once");
@@ -36,7 +43,7 @@ test("the harness's word ends the seat by its socket's token, no revoke by name"
       journalOf(dir),
       /word-s--931--_nks_nks-dev ended by its dead socket's token \(200/,
     );
-  });
+  }, MUX);
 });
 
 // Another machine's bridge takes the name between the end's last check and its stop: the token
@@ -58,5 +65,5 @@ test("the name taken by another machine before the word's stop: not current, the
       /word-g--931--_nks_nks-dev: its dead socket's token is not current/,
     );
     assert.ok(!existsSync(recordOf(dir, "word-g")), "the dead run's own record dropped");
-  });
+  }, MUX);
 });

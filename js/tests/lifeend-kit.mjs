@@ -9,6 +9,7 @@ import { join } from "node:path";
 
 import { holdFilePathOf } from "../shared/standings.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
+import { attachMux } from "./fake-mux.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
@@ -99,8 +100,15 @@ export async function waitFor(what, fn, ms = 15_000) {
   }
 }
 
+/**
+ * `mux: true` — the fake carries the dispatcher: a channel subscribed under the bridge's harness
+ * session (named) gets the end event with it (case №6388); without — a seat per socket, and a
+ * channel with no subscribed harness session ends its own seats by revoke.
+ */
 export async function withFake(fn, opts = {}) {
-  const fake = await startFakeNks({ pat: PAT, evictSameAddress: true, ...opts });
+  const { mux: withMux, ...fakeOpts } = opts;
+  const fake = await startFakeNks({ pat: PAT, evictSameAddress: true, ...fakeOpts });
+  const mux = withMux ? attachMux(fake) : null;
   const dir = mkdtempSync(join(tmpdir(), "iskron-lifeend-"));
   const homes = [dir];
   const procs = [];
@@ -116,11 +124,17 @@ export async function withFake(fn, opts = {}) {
     const r = await b.request("initialize", INIT);
     assert.ok(r.result, `initialize: ${JSON.stringify(r)}\n${b.stderr}`);
     b.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+    // Under the dispatcher each bridge names its own harness session, as the plugin does.
+    if (mux) {
+      b.carried = (name) => carriedUnderSession(fake, name);
+      await named(b, `ses-${procs.length}`);
+    }
     return b;
   };
   try {
-    await fn({ fake, dir, bridge, home });
+    await fn({ fake, dir, bridge, home, mux });
   } finally {
+    mux?.stop();
     for (const b of procs) b.proc.kill("SIGKILL");
     await Promise.all(procs.map((b) => b.gone()));
     for (const h of homes)
@@ -144,6 +158,30 @@ export const recordOf = (dir, name) => holdFilePathOf(dir, `${name}--931--_nks_n
 export async function stood(b, name) {
   const r = await stand(b, name);
   assert.ok(!r.result?.isError, textOf(r));
+  if (b.carried) await waitFor(`${name} carried under a harness session`, () => b.carried(name));
+  return r;
+}
+
+/** The seat's channel was subscribed under a harness session (fake-mux.mjs). */
+const carriedUnderSession = (fake, name) =>
+  [...fake.state.channels].some(
+    ([id, c]) =>
+      [...c.places.values()].some((p) => p.name === name) && fake.state.channelHarness.has(id),
+  );
+
+/** The harness session the bridge names, as the plugin does (resume): the end event names it. */
+export const SESSION = "ses-lifeend";
+export const named = (b, session = SESSION) => b.request("iskron/resume", { session });
+
+/** Stood under a named harness session, its channel carried by the dispatcher (`mux: true`). */
+export async function stoodNamed(fake, mux, b, name, session = SESSION) {
+  await named(b, session);
+  const r = await stood(b, name);
+  await waitFor("the dispatcher carries the seat's channel", () =>
+    mux
+      .live()
+      .some((c) => [...c.subs.keys()].some((ch) => fake.state.channelHarness.get(ch) === session)),
+  );
   return r;
 }
 

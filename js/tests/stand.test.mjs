@@ -3865,15 +3865,17 @@ const revokes = (fake) =>
 /** The end events the fake took by a socket's token (#11362), in order. */
 const endEvents = (fake) => fake.state.endEvents.map((e) => e.event);
 
-test("satellite: at the run's end the bridge reports its end by its socket's token — the .sub-N leaves the board at once, the caller's stays", async (t) => {
+// Case №6388: a satellite on its own socket, its channel subscribed under no harness session, gets
+// no channel event (it would end every seat of the channel): its own seat goes by revoke.
+test("satellite: at the run's end its own seat goes by revoke, no channel event — the .sub-N leaves the board at once, the caller's stays", async (t) => {
   const fake = await withCaller(t);
   const sat = await satelliteBridge(t, fake);
   assert.ok(!(await standAs(sat, SAT_ARGS)).result?.isError, sat.stderr);
   assert.ok(fake.state.places.has(`931:${CALLER}.sub-1`), "the satellite stood");
   await caseAs(sat, "join", "№102");
   await sat.stop();
-  assert.deepEqual(endEvents(fake), ["subagent_ended"], `its end reported:\n${sat.stderr}`);
-  assert.deepEqual(revokes(fake), [], "no revoke by name");
+  assert.deepEqual(endEvents(fake), [], `no channel event:\n${sat.stderr}`);
+  assert.deepEqual(revokes(fake), [`${CALLER}.sub-1`], "its own seat by revoke");
   assert.ok(!fake.state.places.has(`931:${CALLER}.sub-1`), "off the board at once, not by term");
   assert.ok(fake.state.places.has(`931:${CALLER}`), "the caller's place is not touched");
   assert.deepEqual(caseCalls(fake, "leave"), ["№102"], "cases are left before the place goes");
@@ -3901,11 +3903,9 @@ test("satellite: SIGINT ends the run like stdin-close — cases left, .sub-N's e
   sat.proc.kill("SIGINT");
   assert.equal(await exited, 0, sat.stderr);
   assert.deepEqual(caseCalls(fake, "leave"), ["№102"], `the case left on SIGINT:\n${sat.stderr}`);
-  assert.deepEqual(
-    endEvents(fake),
-    ["subagent_ended"],
-    `its end reported on SIGINT:\n${sat.stderr}`,
-  );
+  // No harness session subscribed: no channel event, its own seat by revoke (case №6388).
+  assert.deepEqual(endEvents(fake), [], `no channel event on SIGINT:\n${sat.stderr}`);
+  assert.deepEqual(revokes(fake), [`${CALLER}.sub-1`], `its own seat by revoke:\n${sat.stderr}`);
   assert.ok(!fake.state.places.has(`931:${CALLER}.sub-1`), "the .sub-N off the board");
 
   const plain = await withCaller(t);
@@ -3951,12 +3951,14 @@ test("satellite: iskron/end names the places its end ended and those it could no
     { ended: true, failed: [], revoked: [SAT_SEAT], probably: [] },
     `${JSON.stringify(ok)}\n${sat.stderr}`,
   );
-  assert.deepEqual(endEvents(fake), ["subagent_ended"], "the end ran past the failed snapshot");
+  // No harness session subscribed: its own seat by revoke, no channel event (case №6388).
+  assert.deepEqual(revokes(fake), [SAT_SEAT.name], "the end ran past the failed snapshot");
+  assert.deepEqual(endEvents(fake), []);
 
   const fake2 = await withCaller(t);
   const sat2 = await satelliteBridge(t, fake2);
   assert.ok(!(await standAs(sat2, SAT_ARGS)).result?.isError, sat2.stderr);
-  fake2.state.endEvent = "drop"; // the end event goes unanswered
+  fake2.state.revokeRefuseNext = [{ text: "timeout" }]; // the revoke goes unanswered, in prose
   const bad = (await sat2.call("iskron/end", {})).result;
   assert.deepEqual(
     noIds(bad),
@@ -3964,7 +3966,7 @@ test("satellite: iskron/end names the places its end ended and those it could no
     sat2.stderr,
   );
   await sat2.stop();
-  assert.deepEqual(revokes(fake2), [], "no revoke by name");
+  assert.deepEqual(endEvents(fake2), [], "no channel event");
   assert.doesNotMatch(sat.stderr + sat2.stderr, /unhandled rejection/);
 });
 
@@ -3981,10 +3983,10 @@ test("satellite: a run after an end that went unanswered stands anew, not on the
   const par = await standAs(sat, SAT_ARGS);
   assert.equal(placeOf(par), `${CALLER}.sub-1`, "a parallel run shares the live place");
   assert.equal(held(), 1, sat.stderr);
-  fake.state.endEvent = "drop"; // the end event goes unanswered
+  // The run's own revoke goes unanswered, in prose only (no subscribed harness session, №6388).
+  fake.state.revokeRefuseNext = [{ text: "timeout" }];
   const end = (await sat.call("iskron/end", {})).result;
   assert.deepEqual(end?.failed, [`${CALLER}.sub-1`], `${JSON.stringify(end)}\n${sat.stderr}`);
-  fake.state.endEvent = true;
   const connects = fake.state.counts.connect;
   const r2 = await standAs(sat, SAT_ARGS);
   assert.ok(!r2.result?.isError, `${textOf(r2)}\n${sat.stderr}`);
@@ -3992,7 +3994,10 @@ test("satellite: a run after an end that went unanswered stands anew, not on the
   assert.equal(held(), 1, `the next run is no parallel one:\n${sat.stderr}`);
   assert.ok(fake.state.counts.connect > connects, "a new connect for the new place");
   await sat.stop();
-  assert.equal(endEvents(fake).length, 2, `its end reported again:\n${sat.stderr}`);
+  assert.ok(
+    revokes(fake).filter((s) => s === `${CALLER}.sub-2`).length >= 1,
+    `its own end revokes its own:\n${sat.stderr}`,
+  );
   assert.ok(!fake.state.places.has(`931:${CALLER}.sub-2`), `its end ends its own:\n${sat.stderr}`);
   assert.doesNotMatch(sat.stderr, /unhandled rejection/);
 });
@@ -4043,7 +4048,9 @@ test("satellite: a pause before the stop keeps the place and its cases; the next
     ["№102"],
     `the run's case left at its end:\n${back.stderr}`,
   );
-  assert.deepEqual(endEvents(fake), ["subagent_ended"], "the end reported at the real end");
+  // Its own socket, no harness session subscribed: no channel event, its seat by revoke (№6388).
+  assert.deepEqual(endEvents(fake), [], "no channel event at the real end");
+  assert.deepEqual(revokes(fake), [`${CALLER}.sub-1`], "its own seat by revoke at the real end");
   assert.ok(!fake.state.places.has(`931:${CALLER}.sub-1`), "the place ended at the real end");
   assert.equal(holdFiles(dir).length, 0, "the hold record goes with the place");
 });
@@ -4391,7 +4398,9 @@ test("satellite: at the run's end its places in other graphs end too, not left t
   const beside = placeOf(b);
   assert.ok(fake.state.places.has(`48:${beside}`), `the place beside stood: ${beside}`);
   await sat.stop();
-  assert.deepEqual(endEvents(fake), ["subagent_ended"], `the run's end reported:\n${sat.stderr}`);
+  // No harness session subscribed: each own seat by revoke, the one beside first (№6388).
+  assert.deepEqual(endEvents(fake), [], `no channel event:\n${sat.stderr}`);
+  assert.deepEqual(revokes(fake), [beside, `${CALLER}.sub-1`], sat.stderr);
   assert.ok(!fake.state.places.has(`931:${CALLER}.sub-1`), "the run's place is off the board");
   assert.ok(!fake.state.places.has(`48:${beside}`), "the place beside is off the board at once");
 });
@@ -4412,7 +4421,7 @@ test("satellite: at the run's end the last usage snapshot lands before the end a
   assert.equal(usage?.tokens, 7777, `the last snapshot: ${JSON.stringify(usage)}\n${sat.stderr}`);
   assert.equal(usage?.percent, 30);
   assert.ok(!fake.state.counts.register_closed, "nothing written after the place closed");
-  assert.deepEqual(endEvents(fake), ["subagent_ended"], "the place closed by the end event");
+  assert.deepEqual(endEvents(fake), [], "the place closed by its revoke, no channel event (№6388)");
 });
 
 // The harness kills the bridge a short grace after closing it (OpenCode: 5 s);

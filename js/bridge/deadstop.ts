@@ -8,6 +8,7 @@ import { revokeOwnPlaces } from "./caseexit.ts";
 import { dropConfirmed, seatKeyOf, stillOwn } from "./deadseat.ts";
 import { reportEnd } from "./endreport.ts";
 import { dropOwnHoldRecord } from "./holdrecord.ts";
+import { dispatcherKnows } from "./muxhold.ts";
 import { noteEnded } from "./prevrole.ts";
 import { log } from "./streams.ts";
 import { type Standing } from "./transport.ts";
@@ -130,6 +131,10 @@ export async function closeDeadSeats(
     log(`the agent's session ended without an announced absence — closing its seats (#7493)`);
   if (!main) return closeByBoard(places, status, say, mainKey);
   const { how, why, ended } = await reportEnd(main.socket, "process_died");
+  // No harness session on the channel: its own seats one by one, by the board and revoke; a
+  // channel the dispatcher knows has no status address of its own to check — the board decides.
+  if (how === "unnamed")
+    return closeByBoard(places, dispatcherKnows(status) ? null : status, say, mainKey);
   if (how === "stopped") {
     say();
     markMain(settleStopped(places, main.socket, ids, ended, why), mainKey);

@@ -3,7 +3,7 @@
 // holder's and stay. The revoke by name is only for a satellite with no socket of its own; a
 // refusal (403, 422), a token not current or any other answer revoke nothing.
 import { type SeatKey } from "../shared/seat.ts";
-import { type Revokes, revokeSatellitePlaces } from "./caseexit.ts";
+import { revokeOwnPlaces, type Revokes, revokeSatellitePlaces } from "./caseexit.ts";
 import { type EndEvent, reportEnd } from "./endreport.ts";
 import { standingIdIn } from "./hold.ts";
 import { normKarta } from "./names.ts";
@@ -28,6 +28,9 @@ export async function endSatellite(
   if (!places.length) return none;
   if (!socket) return revokeSatellitePlaces(places);
   const r = await reportEnd(socket, event);
+  // No harness session on the channel: no channel event — its own seats by revoke, one by one.
+  // The seats beside first: the platform keeps a channel's main seat while others stand on it.
+  if (r.how === "unnamed") return revokeOwnPlaces(places);
   if (r.how === "moved") {
     log(`the satellite's token is not current — another holder took it or it ended; not revoked`);
     return none;

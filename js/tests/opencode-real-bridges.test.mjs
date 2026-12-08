@@ -41,7 +41,9 @@ test("real bridges: the child's end gone unanswered is not taken as ended — th
     const sub = [...fake.state.places.keys()].find((k) => /\.sub-\d+$/.test(k));
     assert.ok(sub, `the child stood as a satellite:\n${child.content}\n${rec.said()}`);
     const name = sub.replace(/^\d+:/, "");
-    fake.state.endEvent = "drop"; // the child's end event goes unanswered
+    // The child's channel has no subscribed harness session (its bridge holds its own socket): its
+    // own end is a revoke by name (case №6388) — here it goes unanswered, in prose only.
+    fake.state.revokeRefuseNext = [{ text: "timeout" }];
     await rec.call(
       "iskron_channel",
       { realm: "nks-dev", action: "revoke", standing: name },
@@ -51,8 +53,8 @@ test("real bridges: the child's end gone unanswered is not taken as ended — th
     const revokes = fake.state.calls.filter(
       (c) => c.name === "iskron_channel" && c.arguments.action === "revoke",
     );
-    assert.equal(fake.state.endEvents.length, 1, "the child's own end");
-    assert.equal(revokes.length, 1, "then the launcher's revoke");
+    assert.equal(fake.state.endEvents.length, 0, "no channel event");
+    assert.equal(revokes.length, 2, "the child's own revoke, then the launcher's");
   } finally {
     await rec.stop();
     await fake.stop();
@@ -103,8 +105,10 @@ test("real bridges: the launcher's revoke in a short graph of a seat the child's
     const revokes = fake.state.calls.filter(
       (c) => c.name === "iskron_channel" && c.arguments.action === "revoke",
     );
-    assert.equal(fake.state.endEvents.length, 1, "the child's own end");
-    assert.equal(revokes.length, 0, "no revoke by name");
+    // The child's own end is its revoke by name (no subscribed harness session, case №6388); the
+    // launcher's is not sent.
+    assert.equal(fake.state.endEvents.length, 0, "no channel event");
+    assert.equal(revokes.length, 1, "the child's own revoke only");
     assert.match(said, /место снято/, said);
     assert.doesNotMatch(said, /НЕ снято|повтори/, said);
   } finally {

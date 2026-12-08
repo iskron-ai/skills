@@ -82,6 +82,8 @@ const noCheckIn = (s) =>
 test("on the dispatcher: present while the session holds the channel, gone once its session ended — never a turn", async () => {
   await withMux(async ({ fake, mux, session, journal }) => {
     const s = await session();
+    // A harness session named, as the plugin does: the end goes by the event naming it (#6388).
+    await s.rpc("iskron/check", { session: "ses-life" });
     const r = await s.stand({ realm: "nks-dev", karta: 931, name: "life-m" });
     assert.ok(r.result && !r.result.isError, textOf(r));
     const chan = channelOf(fake, "life-m");
@@ -108,6 +110,7 @@ for (const endEvent of [true])
     await withMux(async ({ fake, mux, session, journal }) => {
       fake.state.endEvent = endEvent;
       const s = await session();
+      await s.rpc("iskron/check", { session: "ses-life" }); // the end event names it (#6388)
       const r = await s.stand({ realm: "nks-dev", karta: 931, name: "life-k" });
       assert.ok(r.result && !r.result.isError, textOf(r));
       const rb = await s.stand({ realm: "drugoy", karta: 48, name: "life-k" });
