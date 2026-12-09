@@ -58,6 +58,9 @@ export interface Run {
     /** Observed exit: its code, or "unknown" when not proven ours after a restart. */
     exit?: string;
     terminated?: string;
+    /** Why the stop left the process alive: it serves another live session, or that was not
+     * read (#12817) — the session alone stopped; tried again each observation. */
+    spared?: string;
   };
   realm: string;
   /** Original invite author, retained for the same caller gate on a continuation. */

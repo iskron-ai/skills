@@ -8,7 +8,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { birthOf, dshExit, dshTerminate, exits } from "../bridge/orchestra-dsh-proc.ts";
+import * as proc from "../bridge/orchestra-dsh-proc.ts";
+
+const { birthOf, dshExit, dshTerminate, exits, observeDsh } = proc;
+const servesOther = (...a) => proc.servesOther(...a);
 
 const alive = (pid) => {
   try {
@@ -82,4 +85,85 @@ test("dsh proc: the birth time read at launch matches the live process — ours,
   assert.equal(await dshExit(run), undefined);
   await dshTerminate(run, "no_seat");
   assert.equal(await own.exited, "SIGTERM");
+});
+
+// A dsh group whose leader carries the run's model overlay and starts one more process of its
+// group — the stand-in of a bridge serving a session there; its pid comes on stdout.
+async function group(t, model) {
+  const inner =
+    "require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'}).pid";
+  const child = spawn(
+    process.execPath,
+    ["-e", `console.log(${inner}); setInterval(() => {}, 1000)`, "--", "--patch", model],
+    { detached: true, stdio: ["ignore", "pipe", "ignore"] },
+  );
+  const exited = new Promise((done) => child.once("exit", (code, signal) => done(signal ?? code)));
+  const inside = await new Promise((done) =>
+    child.stdout.once("data", (b) => done(Number(String(b).trim()))),
+  );
+  t.after(() => {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {
+      /* gone */
+    }
+  });
+  return { pid: child.pid, inside, exited };
+}
+
+const stoppedRun = (dir, pid, model) => ({
+  standing_id: "seat-run",
+  stop_outcome: "stopped",
+  dsh: { pid, events: join(dir, "op.events.ndjson"), model },
+});
+
+test("dsh proc: the stop of the run's seat leaves the group alive while a bridge inside it stands another session's seat (#12817)", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-dsh-proc-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const model = join(dir, "op.model.yml");
+  const g = await group(t, model);
+  exits.clear();
+  const run = stoppedRun(dir, g.pid, model);
+  const holders = () => [{ pid: g.inside, seats: ["other"], ids: ["seat-other"] }];
+  await observeDsh(run, holders);
+  await new Promise((d) => setTimeout(d, 300));
+  assert.equal(alive(g.pid), true, "the group serving another session is not put out");
+  assert.equal(alive(g.inside), true);
+  assert.equal(run.dsh.terminated, undefined);
+  assert.match(run.dsh.spared, /^serves_other_session /);
+});
+
+test("dsh proc: alone in its group — only the run's own seat there, others outside — the stop puts the group out (#12817)", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-dsh-proc-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const model = join(dir, "op.model.yml");
+  const g = await group(t, model);
+  exits.clear();
+  const run = stoppedRun(dir, g.pid, model);
+  const holders = () => [
+    { pid: g.inside, seats: ["own"], ids: ["seat-run"] },
+    { pid: process.pid, seats: ["other"], ids: ["seat-other"] },
+  ];
+  await observeDsh(run, holders);
+  assert.equal(await g.exited, "SIGTERM");
+  assert.equal(run.dsh.terminated, "stopped");
+});
+
+test("dsh proc: a holder's process group not read — the process is not put out (#12817)", async () => {
+  const run = { standing_id: "seat-run", dsh: { pid: 4242, events: "x" } };
+  const holders = () => [{ pid: 777, seats: ["other"], ids: ["seat-other"] }];
+  assert.match(await servesOther(run, holders, async () => undefined), /^process_group_unread /);
+  assert.equal(
+    await servesOther(run, holders, async () => null),
+    null,
+    "a holder gone is no holder",
+  );
+  assert.equal(
+    await servesOther(run, () => {
+      throw new Error("x");
+    }),
+    "seat_holders_unread",
+  );
+  const unknownId = () => [{ pid: 777, seats: ["own"], ids: [null] }];
+  assert.match(await servesOther(run, unknownId, async () => 4242), /^serves_other_session /);
 });

@@ -9,6 +9,7 @@ import { goDormant } from "./orchestra-dsh-dormant.ts";
 import { endDshUnseated, observeDsh } from "./orchestra-dsh-proc.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
 import { processEnd } from "./orchestra-process-end.ts";
+import type { SeatHolder } from "./orchestra-reap-held.ts";
 import { LIVE, readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
 import { opencodeSleepable } from "./orchestra-sleepable.ts";
 import { cleanupEndedTrees } from "./orchestra-tree-clean.ts";
@@ -28,6 +29,7 @@ export async function observeExec(
   base: string,
   token: string | null,
   boundary?: string[],
+  holders?: () => SeatHolder[],
 ): Promise<void> {
   let runs = readRuns(authDir);
   for (const [key, r] of Object.entries(runs)) {
@@ -41,7 +43,10 @@ export async function observeExec(
     }
     writeRuns(authDir, runs);
     const identity = runIdentity(r);
-    if (!(r.exec?.exit || r.tree?.exit) && (r.dsh ? await observeDsh(r) : await execExited(r))) {
+    if (
+      !(r.exec?.exit || r.tree?.exit) &&
+      (r.dsh ? await observeDsh(r, holders) : await execExited(r))
+    ) {
       const latest = readRuns(authDir)[key];
       if (!latest || runIdentity(latest) !== identity) continue;
       const at = new Date().toISOString();

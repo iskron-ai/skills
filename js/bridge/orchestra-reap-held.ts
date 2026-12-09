@@ -11,6 +11,8 @@ import { readFile } from "node:fs/promises";
 export interface SeatHolder {
   pid: number;
   seats: string[];
+  /** The seats' standing ids, null where not known; absent — not read. */
+  ids?: (string | null)[];
 }
 /** Why this terminal must not be closed — `client_holds_seat <seat>` or `client_hold_unknown
  * (<refusal>)`; null — every live seat holder was read and none stands in it. */
