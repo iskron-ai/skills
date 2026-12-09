@@ -5,7 +5,7 @@
 - `door.ts` — общее ядро: `ask` (метод и тело JSON ставит дверь, заголовки, сигнал и `redirect` — вызывающий; сеть — `namedFetch` из `../http.ts`), тип ответа `Answer<T>` (`json()` отдаёт тип, объявленный дверью), `Init`, `Listed<T>`; `apiBase` — api рядом с каналом (origin сокета + `/api`, #7510).
 - `places.ts` — места: `POST /standings/{id}/stop` (`stopStanding`), `DELETE /standings/{id}` (`revokeStanding`), `PATCH /standings/{id}` (`patchStanding`, модель места), `GET /me/standings?standing=` (`myStanding`).
 - `channel.ts` — двери канала той же области мест: токен и секрет адреса сокета (`channelTokenOf`, `secretOf`), адрес строки занятости (`statusUrl`, `STATUS_RE`), диспетчер (`muxUrlOf`, `/channel/mux`), конец сессии `POST /channel/ws/{token}/event` (`postChannelEvent`).
-- `cases.ts` — дела: `GET /rooms/{id}` (`caseOf`), `GET /rooms/{id}/history?since&limit&advance=false` (`caseHistory`), `POST /rooms/{id}/entries` (`postCaseEntry`, запись в журнал дела).
+- `cases.ts` — дела: `GET /rooms/{id}` (`caseOf`), `GET /rooms/{id}/history?since&limit&advance=false` (`caseHistory`), `POST /cases/v1/realms/{realm}/invites/take` (`takeInvite`, взятие зова учёткой машины до запуска, #12742).
 - `orchestra.ts` — очереди оркестратора по графу: `GET /realms/{realm}/invites` (`realmInvites`), `GET /realms/{realm}/raised?limit&since` (`realmRaised`).
 - `orders.ts` — приказы останова учётки: `GET /me/orders?[open=true&]limit&since` (`myOrders`), `POST /me/orders/{id}/ack` (`ackOrder`).
 - `graph.ts` — граф: `GET /realms?limit&cursor` (`listRealms`), `GET /nodes/{seq}` (`readNode`).

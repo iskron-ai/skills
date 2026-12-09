@@ -57,6 +57,14 @@ export async function startRun(
     words(ORCHESTRA).brief(run.realm, run.karta, run.room, run.invite);
   const { exec, dsh } = own.harnesses[run.harness];
   if (!exec && !dsh && prompt.length > BRIEF_MAX) return "brief_too_long";
+  // The call is taken before its tree and launch (#12742): not ours — the row stays refused
+  // with the api's code, no tree; an api without the door — launched as before.
+  const notOurs = (await take?.(run.realm, run.room, run.invite)) ?? null;
+  if (notOurs) {
+    runs[key] = { ...run, state: "refused", why: notOurs };
+    writeRuns(authDir, runs);
+    return notOurs;
+  }
   runs[key] = run;
   let treeWhy: string | null;
   try {
@@ -80,12 +88,9 @@ export async function startRun(
     writeRuns(authDir, runs);
     return run.why;
   }
-  // The call is taken in its case right before each launch (#12742); a refusal launches as before.
-  const taken = async (): Promise<void> => await take?.(run.room, run.invite, own.launcher);
   // The pair rides the environment; the brief names the role and the case (#10777); a role
   // raised in its home opens the task with the pair and the role (#11076).
-  if (dsh) {
-    await taken();
+  if (dsh)
     return launchDsh(
       authDir,
       runs,
@@ -93,9 +98,7 @@ export async function startRun(
       dsh,
       homeLine(own, run) + words(ORCHESTRA).dshBrief(run.realm, run.karta, run.room),
     );
-  }
   if (exec) {
-    await taken();
     let outcome: string;
     try {
       outcome = await launchExec(authDir, runs, key, own.host, exec, prompt, undefined, gone);
@@ -127,7 +130,6 @@ export async function startRun(
   }
   // Whether this very call could reach only the local Orca — its terminal is asked about there.
   const local = orcaLocal();
-  await taken();
   const got = await orcaLaunch(launchArgv(run.harness, run.worktree, run.model, prompt));
   if (got.handle) run.terminal = got.handle;
   if (got.handle && local) run.orca_local = true;

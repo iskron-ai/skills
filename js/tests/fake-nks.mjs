@@ -325,9 +325,9 @@ export async function startFakeNks(opts = {}) {
     acceptLanguage: new Set(), // значения Accept-Language запросов к /mcp ("" — заголовка не было)
     rooms: [],
     caseRooms: {}, // /control {caseRooms: {id: {status, entries}}}; separate from board rooms
-    caseEntries: [], // POST /api/rooms/{id}/entries as they came: {room, body, bearer, session}
-    caseEntryAnswer: null, // {status, rule}: the entries door refuses so; null — 201
-    onCaseEntry: null, // (body) => void: the probe looks at the world when an entry comes
+    takes: [], // POST /api/cases/v1/realms/{realm}/invites/take as they came: {realm, body, bearer, session}
+    takeAnswer: null, // {status, body?}: the take door answers so; null — 201 {room, entry_id}
+    onTake: null, // (body) => void: the probe looks at the world when a take comes
     // Такт-чтение оркестратора (№1225 [23], двери #4951/#6010): /control кладёт целиком
     // { realms: { "<canon>": { invites: [], signals: [], refuse?: код } } }.
     orchestra: null,
@@ -357,7 +357,7 @@ export async function startFakeNks(opts = {}) {
     vestsRefused: [], // the vests an api without it refused (endVest: false) — out of endEvents
     endEvents: [], // every end event's body as it came, answered or not
     // One order of arrival across doors, where a probe asks which came first: "event:<reason|event>",
-    // "call:<tool>:<action>", "ack:<state>" (fake-orders.mjs), "case:<kind>" (the case journal).
+    // "call:<tool>:<action>", "ack:<state>" (fake-orders.mjs), "take" (the orchestrator's take).
     trail: [],
     // The harness session the dispatcher subscription named, by channel (nks-api, №6388 [24]): an
     // end event with session_id ends only the channel's seats of exactly that session; a channel
@@ -595,23 +595,24 @@ export async function startFakeNks(opts = {}) {
     }
     if (await ordersRoute(st, req, res, p, { json, body, wsFrame })) return;
 
-    // The case journal's write door (#5001) as the orchestrator's take uses it (#12742): every
-    // body as it came, with the bearer and the session header; caseEntryAnswer {status, rule} —
-    // that refusal (an api before the take), otherwise 201 {id}; onCaseEntry — the probe's eye.
-    const entryRoute = /^\/api\/rooms\/([^/]+)\/entries$/.exec(p);
-    if (entryRoute && req.method === "POST") {
+    // The orchestrator's take of a call (#12742; the door — #48 in case №6432): every body as it
+    // came, with the realm, the bearer and the session header; takeAnswer {status, body?} — that
+    // answer (a body without `code` is a route's own refusal), otherwise 201 {room, entry_id};
+    // onTake — the probe's eye at the moment the take arrives.
+    const takeRoute = /^\/api\/cases\/v1\/realms\/([^/]+)\/invites\/take$/.exec(p);
+    if (takeRoute && req.method === "POST") {
       const asked = JSON.parse((await body(req)) || "{}");
-      st.caseEntries.push({
-        room: decodeURIComponent(entryRoute[1]),
+      st.takes.push({
+        realm: decodeURIComponent(takeRoute[1]),
         body: asked,
         bearer: (req.headers.authorization || "").replace(/^Bearer /, ""),
         session: req.headers["x-nks-session-id"] ?? null,
       });
-      st.trail.push(`case:${asked.kind}`);
-      st.onCaseEntry?.(asked);
-      const a = st.caseEntryAnswer;
-      if (a) return json(res, a.status, { title: "Refused", errors: [{ rule: a.rule }] });
-      return json(res, 201, { id: `entry-${st.caseEntries.length}` });
+      st.trail.push("take");
+      st.onTake?.(asked);
+      const a = st.takeAnswer;
+      if (a) return json(res, a.status, a.body ?? { title: "Not Found" });
+      return json(res, 201, { room: asked.room, entry_id: 100 + st.takes.length });
     }
     const caseRoute = /^\/api\/rooms\/([^/]+)(\/history)?$/.exec(p);
     if (caseRoute && req.method === "GET") {

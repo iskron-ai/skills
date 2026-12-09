@@ -49,6 +49,20 @@ test("a confirmed stop of the main seat: the vest before the stopped outcome tha
   assert.equal(fake.state.channels.size, 0, "the outcome ended the seat, not the vest");
 });
 
+test("an own revoke repeated after a lost session: the vest goes once", async (t) => {
+  const { fake, b } = await held(t, "retried");
+  await fake.control({ kill_session: true }); // the revoke meets 404, the bridge reopens and repeats it
+  const r = await channel(b, {
+    action: "revoke",
+    realm: "nks-dev",
+    karta: 931,
+    standing: "retried",
+  });
+  assert.ok(!r.result?.isError, textOf(r));
+  assert.ok(fake.state.closedPlaces.has("931:retried"), "the repeated revoke ended the seat");
+  assert.equal(vests(fake).length, 1, JSON.stringify(fake.state.trail));
+});
+
 test("an api that knows no vest: nothing else goes, the own revoke ends the seat as before", async (t) => {
   const { fake, b } = await held(t, "old-api");
   fake.state.endVest = false;
