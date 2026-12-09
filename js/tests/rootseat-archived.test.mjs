@@ -161,6 +161,29 @@ test(
   },
 );
 
+// The end word's kind (#12823): the human's archive goes to the bridge as archived by a person,
+// and the vest carries it in the reason — the api keeps the seat waiting, not ended.
+test(
+  "a session archived by the human: the vest says harness_session_archived:person, the seat waits",
+  T,
+  async (t) => {
+    const { fake, oc } = await stage(t);
+    fake.state.endVest = true;
+    oc.create("live");
+    await oc.turn("live", "привет");
+    await until(() => heardSeats(fake).length === 1, "the root seated", 20_000);
+    const [seat] = heardSeats(fake);
+    oc.archive("live", true, true);
+    await until(() => fake.state.endEvents.length > 0, "the end event", 10_000);
+    await sleep(500);
+    assert.equal(fake.state.endEvents.length, 1, JSON.stringify(fake.state.endEvents));
+    const [vest] = fake.state.endEvents;
+    assert.equal(vest.event, "session_ended", JSON.stringify(vest));
+    assert.equal(vest.reason, "harness_session_archived:person", JSON.stringify(vest));
+    assert.ok(fake.state.places.has(`931:${seat}`), `the seat waits:\n${oc.said()}`);
+  },
+);
+
 test(
   "a session archived mid-work, then the plugin reloaded: the cold archived sighting stays closed",
   T,

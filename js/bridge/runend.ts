@@ -83,6 +83,7 @@ export function closeRun(
   handover: boolean,
   now = false,
   event: EndEvent | null = null,
+  by: string | null = null,
 ): Promise<RunEnd> {
   return (R.run ??= (async () => {
     // Socket and key go FIRST, before any network call: a harness killing us soon must not find a live key (graph @nks/nks-dev, node #4895).
@@ -154,7 +155,7 @@ export function closeRun(
     let left = own;
     if (ended) {
       const sock = free[0] === own[0] ? socket : null;
-      ({ end, left } = await endOnWord(free, sock, ids, event ?? "session_closed"));
+      ({ end, left } = await endOnWord(free, sock, ids, event ?? "session_closed", by));
     }
     if (dying && left.length) {
       const mainKey = own[0] && own[0] === state.standing ? seatKeyOf(own[0]) : null;
@@ -327,9 +328,11 @@ export function localEnd(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null {
   if (msg?.method !== method("end")) return null;
   const answer = (result: unknown): JsonRpcMessage => ({ jsonrpc: "2.0", id: msg.id, result });
   if (suspended()) return Promise.resolve(answer({ ended: false }));
-  const named = (msg.params as { event?: unknown } | undefined)?.event;
-  const event = END_EVENTS.find((e) => e === named) ?? null;
-  return closeRun(words(RUN_END).pluginEnd(), false, true, event)
+  const params = msg.params as { event?: unknown; by?: unknown } | undefined;
+  const event = END_EVENTS.find((e) => e === params?.event) ?? null;
+  // Who archived the session (the end word's kind, #12823): a short word, else none.
+  const by = typeof params?.by === "string" && /^[a-z_]{1,32}$/.test(params.by) ? params.by : null;
+  return closeRun(words(RUN_END).pluginEnd(), false, true, event, by)
     .then(({ failed, revoked, probably }) =>
       answer({ ended: true, failed, revoked, probably, ids: R.ids }),
     )

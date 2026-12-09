@@ -2958,10 +2958,11 @@ test("a deleted session ends its agent: the bridge is told to end before it goes
       sent.some((c) => c.name === "iskron/end" && c.pid === pid),
       `the bridge was told to end:\n${JSON.stringify(sent)}`,
     );
-    // The end event the bridge reports by its token (#11362): the harness deleted the session.
+    // The end event the bridge reports by its token (#11362): the harness deleted the session —
+    // the end word's kind (#12823).
     assert.deepEqual(
       sent.find((c) => c.name === "iskron/end").arguments,
-      { event: "session_deleted" },
+      { event: "session_deleted", kind: "deleted" },
       "the bridge is told how the session ended",
     );
     assert.ok(!sent.some((c) => c.name === "iskron/away"), "a deletion is no absence");
