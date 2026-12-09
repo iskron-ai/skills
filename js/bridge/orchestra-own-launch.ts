@@ -65,15 +65,22 @@ export async function launchOwn(
     const kept = await dropUnlaunched(authDir, runs, key);
     return kept ? fail(`${why}, ${kept}`, "ambiguity") : `${why}, retry`;
   };
-  const got = prepare(run, session);
+  // Every failure before the process starts goes the same way back: the sleep stands whole, or
+  // the unstarted row and tree go (review of #12904, finding 5).
+  let got: OwnPrepared | { code: string };
+  try {
+    got = prepare(run, session);
+    // The event file starts over: the wait below observes THIS process, not the slept one's
+    // leftovers. Laid before the row changes, so its failure changes nothing.
+    if (session && !("code" in got)) writeFileSync(got.events, "", { mode: 0o600 });
+  } catch {
+    got = { code: `${tag}_prepare_failed` };
+  }
   if ("code" in got) return unstarted(got.code);
   if (session) {
     run.wakes = (run.wakes ?? 0) + 1;
     writeRuns(authDir, runs);
-    // The event file starts over: the wait below observes THIS process, not the slept one's
-    // leftovers.
     freshLife(run);
-    writeFileSync(got.events, "", { mode: 0o600 });
   }
   const started = await spawnOwn(run, got);
   if (!started) return unstarted(`${tag}_spawn_failed`);
