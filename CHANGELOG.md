@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.24.1](https://github.com/iskron-ai/skills/compare/v8.24.0...v8.24.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **bridge:** a clean dsh exit sleeps before any stop, an ended process holds no launcher slot, run end cause ([#1006](https://github.com/iskron-ai/skills/issues/1006)) ([a8f42f7](https://github.com/iskron-ai/skills/commit/a8f42f7766a3eeb7b1d86ab44a0002273ec44eb8))
+
 ## [8.24.0](https://github.com/iskron-ai/skills/compare/v8.23.0...v8.24.0) (2026-12-09)
 
 
