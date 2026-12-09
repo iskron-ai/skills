@@ -39,18 +39,18 @@ const readCommand = (pid: number): Promise<Command> =>
 export async function runProcess(r: Run, io: ProcIo = PROC_IO): Promise<ProcState> {
   const d = r.dsh;
   if (!d || exits.has(d.pid)) return { gone: true };
-  if (children.has(d.pid)) {
-    // Our own child, not yet reaped: its pid names no one else. The birth joins the row once read;
-    // until then there is no pair to act by (R2).
-    if (!d.born) {
-      const b = await io.birth(d.pid);
-      if (!("born" in b)) return { unknown: "unread" in b ? b.unread : "birth_unread" };
-      d.born = b.born;
-    }
-    return { alive: { pid: d.pid, born: d.born } };
-  }
   const harness = r.harness;
   const flag = isHeadless(harness) ? HEADLESS[harness].markFlag : null;
+  if (children.has(d.pid)) {
+    // Our own child, not yet reaped: its pid names no one else. The birth joins the row once read;
+    // until then a headless run has no pair to act by (R2) — dsh keeps its reading: alive.
+    if (!d.born) {
+      const b = await io.birth(d.pid);
+      if ("born" in b) d.born = b.born;
+      else if (flag) return { unknown: "unread" in b ? b.unread : "birth_unread" };
+    }
+    return { alive: { pid: d.pid, born: d.born ?? "" } };
+  }
   if (flag && !d.born) return { unknown: "birth_unrecorded" };
   if (d.born) {
     const now = await stateOf({ pid: d.pid, born: d.born }, io);
