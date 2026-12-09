@@ -17,6 +17,8 @@ export interface MindSliceWords {
   unknown: () => string;
   /** Отказ readiness или поиска; why — его проза. */
   unread: (why: string) => string;
+  /** Повторный stand того же держания: правила уже поданы этой сессии, не перечитываются (#12076). */
+  repeated: () => string;
 }
 
 const RU_MARK = "Искрон · личное человека:";
@@ -38,6 +40,8 @@ export const MIND_SLICE: Readonly<Record<Lang, MindSliceWords>> = {
     unknown: () =>
       `${RU_MARK} свой граф mind не подтверждён (iskron_me readiness) — срез правил не прочитан, работа идёт без него.`,
     unread: (why) => `${RU_MARK} срез правил из mind не прочитан (${why}) — работа идёт без него.`,
+    repeated: () =>
+      `${RU_MARK} правила работы с агентами уже поданы выше в этой сессии (то же держание места). После сжатия контекста — iskron_stand(realm=<свой граф>, context_restored=true): ответ подаст их заново.`,
   },
   en: {
     mark: () => EN_MARK,
@@ -53,5 +57,7 @@ export const MIND_SLICE: Readonly<Record<Lang, MindSliceWords>> = {
       `${EN_MARK} no own mind graph confirmed (iskron_me readiness) — the rules slice was not read; the work goes on without it.`,
     unread: (why) =>
       `${EN_MARK} the rules slice of mind was not read (${why}) — the work goes on without it.`,
+    repeated: () =>
+      `${EN_MARK} their rules for working with agents were given above in this session (the same hold of the seat). After a context compaction — iskron_stand(realm=<your graph>, context_restored=true): its answer gives them again.`,
   },
 };

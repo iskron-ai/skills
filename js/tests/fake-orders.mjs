@@ -35,6 +35,12 @@ function endSeat(st, id, wsFrame) {
   const at = seatOf(st, id);
   if (!at) return;
   const socks = channelSockets(st, at.chan);
+  // The seat leaves the board as the api's removal ends it.
+  const pl = at.c.places.get(at.realm);
+  if (pl) {
+    st.places.delete(`${pl.karta}:${pl.name}`);
+    st.closedPlaces.add(`${pl.karta}:${pl.name}`);
+  }
   // The founder (the channel's first seat) ends the channel whole, its seats beside too (#48 in №669).
   if (at.c.places.size === 1 || at.realm === at.c.places.keys().next().value) {
     st.channels.delete(at.chan);
@@ -111,6 +117,8 @@ async function standingsRoute(st, req, res, p, authed, { json, body, wsFrame }) 
     realm: req.headers["x-nks-realm"],
     body: ask,
     bearer,
+    // The account's hand goes without X-NKS-Session-Id (#12759); the api's stop trace is not modelled.
+    session: req.headers["x-nks-session-id"] ?? null,
   });
   if (!authed) return (json(res, 401, { error: "unauthorized" }), true);
   // orders_stop_answer {status, body}: a seat on no channel is answered so (the orchestrator's probes).

@@ -29,7 +29,7 @@ export interface PersonDelivery {
 }
 
 export interface OpenCardFacts {
-  room: number;
+  room: string;
   entry: number;
   key: string;
   standing: string | null;
@@ -45,8 +45,8 @@ function openCard(lang: Lang, c: OpenCardFacts): string {
       ? `${c.standing} (${role})`
       : (c.standing ?? role ?? (ru ? "неизвестно кто" : "unknown"));
   return ru
-    ? `  №${c.room} [${c.entry}], ключ ${c.key}: спросил ${who}, с ${c.askedAt}`
-    : `  №${c.room} [${c.entry}], key ${c.key}: asked by ${who}, since ${c.askedAt}`;
+    ? `  ${c.room} [${c.entry}], ключ ${c.key}: спросил ${who}, с ${c.askedAt}`
+    : `  ${c.room} [${c.entry}], key ${c.key}: asked by ${who}, since ${c.askedAt}`;
 }
 
 /**

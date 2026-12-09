@@ -105,6 +105,41 @@ test("raise: Orca's refusal of a launch is kept by its code", async (t) => {
   assert.equal(o.runs()[`${REALM}|${ROOM}|9`].why, "launch_refused_selector_not_found");
 });
 
+for (const json of [false, true])
+  test(`raise: a bare launch exit carries Orca's ${json ? "message" : "stderr"}`, async (t) => {
+    const o = await leading(t, {
+      env: {
+        FAKE_ORCA_ERROR_TEXT: "terminal surface is unavailable",
+        ...(json ? { FAKE_ORCA_ERROR_JSON: "1" } : {}),
+      },
+    });
+    await o.queue([invite(9, GOOD)]);
+    const r = await o.step();
+    assert.match(r.out, /launch_exit_1.*terminal surface is unavailable/, r.out);
+  });
+
+test("raise: launch diagnostics redact credentials before refusals and registry", async (t) => {
+  const o = await leading(t, {
+    env: {
+      FAKE_ORCA_ERROR_TEXT:
+        "unavailable Bearer bearerSecret123 ISKRON_BRIDGE_TOKEN=envSecret123 https://user:passSecret123@example.org/path rawKnownSecret123",
+      CUSTOM_PASSWORD: "rawKnownSecret123",
+    },
+  });
+  await o.queue([invite(9, GOOD)]);
+  const r = await o.step();
+  const output = `${r.out} ${JSON.stringify(o.runs())}`;
+  assert.match(output, /launch_exit_1.*unavailable/);
+  for (const secret of [
+    "bearerSecret123",
+    "envSecret123",
+    "user:passSecret123",
+    "rawKnownSecret123",
+  ])
+    assert.doesNotMatch(output, new RegExp(secret));
+  assert.match(output, /redacted/);
+});
+
 test("raise: without the machine's consent the flag on disk raises nothing", async (t) => {
   const o = await leading(t, { admitted: false });
   await o.queue([invite(9, GOOD)]);
@@ -119,6 +154,26 @@ test("raise: the daemon's own timer leads — no step is asked", async (t) => {
   const until = Date.now() + 15_000;
   while (!o.launches().length && Date.now() < until) await new Promise((r) => setTimeout(r, 200));
   assert.equal(o.launches().length, 1, "the timer raised the agent by itself");
+});
+
+test("Orca admission appears in status and dry run and accepts the orca-ide executable", async (t) => {
+  const o = await leading(t, { env: { FAKE_ORCA_IDE_ONLY: "1" } });
+  await o.queue([invite(9, GOOD)]);
+  const status = await cli(o.dir, ["status"]);
+  const dry = await cli(o.dir, ["step", "--dry-run"]);
+  assert.match(status.out, /Orca 1\.4\.242.*schema.*ready/i, status.out);
+  assert.match(dry.out, /Orca 1\.4\.242.*schema.*ready/i, dry.out);
+  const real = await o.step();
+  assert.match(real.out, /invite 9: launched/, real.out);
+});
+
+test("Orca admission shows a schema refusal in status and dry run", async (t) => {
+  const o = await leading(t, { env: { FAKE_ORCA_LAUNCH_FLAGS: "agent,worktree" } });
+  await o.queue([invite(9, GOOD)]);
+  for (const args of [["status"], ["step", "--dry-run"]]) {
+    const r = await cli(o.dir, args);
+    assert.match(r.out, /Orca 1\.4\.242.*orca_schema_unverified/i, r.out);
+  }
 });
 
 test("raise: the timer skips its tact while the last one runs — no chain of tacts behind a slow one", async (t) => {
@@ -226,7 +281,7 @@ test("on --launcher: an existing description is not touched; a new one without -
   assert.equal(JSON.parse(readFileSync(join(o.dir, "run", "orchestra.json"), "utf8")).on, false);
 });
 
-test("dry run: says what one tact would raise or refuse, and touches nothing — no orca, no cursor, no registry, no order", async (t) => {
+test("dry run: says what one tact would raise or refuse, with no launch, cursor, registry or order", async (t) => {
   const o = await leading(t, {
     descriptions: (checkout) => [describe({ body: { checkouts: { [REPO]: checkout } } })],
   });
@@ -260,7 +315,7 @@ test("dry run: says what one tact would raise or refuse, and touches nothing —
     r.out,
   );
   assert.equal(o.launches().length + o.closes().length, 0, "orca was not called");
-  assert.ok(!existsSync(join(o.dir, "orca.log")), "not even for its version");
+  assert.ok(!existsSync(join(o.dir, "orca.log")), "only version and schema were read");
   assert.deepEqual(
     ["orchestra-cursors.json", "orchestra-runs.json", "orchestra-orders.json"].map((f) =>
       existsSync(join(run, f)),
@@ -465,7 +520,7 @@ test("clone: a dry run judges Orca's checkout as there — the slot follows the 
     r.out,
   );
   assert.match(r.out, /invite 9: .*limit_reached/, r.out);
-  assert.ok(!existsSync(join(o.dir, "orca.log")), "not even an Orca source read");
+  assert.ok(!existsSync(join(o.dir, "orca.log")), "no Orca checkout read");
   assert.equal(r.out.includes(o.dir), false, "private source paths stay local");
 });
 

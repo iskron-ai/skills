@@ -29,7 +29,7 @@ export const COMPACTION: Readonly<Record<Lang, CompactionWords>> = {
     bare: () =>
       "Искрон: контекст сжат. До работы загрузи iskron и названные им скиллы роли; факты-основания сводки перечитай в графе через recall.",
     restand: (karta, name, realm) =>
-      ` Первым ходом вызови iskron_stand(realm="${realm}", karta="${role(karta, "<роль>")}", name="${name}") без take: место остаётся, ответ несёт правила человека.`,
+      ` Первым ходом вызови iskron_stand(realm="${realm}", context_restored=true) — мост и сервер узнают о сжатии, — затем iskron_stand(realm="${realm}", karta="${role(karta, "<роль>")}", name="${name}") без take: место остаётся, ответ несёт правила человека.`,
     returned: (sessionID) =>
       `Искрон: слово о роли после сжатия вложено в system текущего запроса сессии ${sessionID}`,
   },
@@ -48,7 +48,7 @@ export const COMPACTION: Readonly<Record<Lang, CompactionWords>> = {
       `skill) and the role's skills — the door names them; only those, not all the earlier ones. The ` +
       `summary is a pointer, not the record: a decision, ground or fact from it you lean on — read it in the graph again (the recall skill).`,
     restand: (karta, name, realm) =>
-      ` As the first move call iskron_stand(realm="${realm}", karta="${role(karta, "<role>")}", name="${name}") without take: the seat stays, and its answer carries the human's rules.`,
+      ` As the first move call iskron_stand(realm="${realm}", context_restored=true) — the bridge and the server learn of the compaction — then iskron_stand(realm="${realm}", karta="${role(karta, "<role>")}", name="${name}") without take: the seat stays, and its answer carries the human's rules.`,
     returned: (sessionID) =>
       `Iskron: the role word after the compaction was inserted into the current request's system for session ${sessionID}`,
   },

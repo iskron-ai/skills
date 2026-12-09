@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 
-import { invite, leadingDsh, ROOM } from "./dsh-kit.mjs";
+import { invite, leadingDsh, REALM, ROOM } from "./dsh-kit.mjs";
 
 const SEAT = "11111111-1111-4111-8111-111111111111";
 const OTHER_SEAT = "44444444-4444-4444-8444-444444444444";
@@ -110,6 +110,7 @@ test("dsh: a clean exit sleeps while the case is open; a said to the call's seat
   assert.equal(gitDir(calls[1].argv), gitDir(calls[0].argv), "the same shared git-dir (#10777)");
   const brief = calls[1].argv.at(-1);
   assert.ok(brief.includes("[32]"), brief);
+  assert.ok(brief.includes(`realm="${REALM}"`), brief);
   assert.ok(!brief.startsWith("start "), "the continuation brief is not the first brief");
   // The continuation exits cleanly in its turn: the sleep re-arms on the new last entry.
   const again = await o.until(31, (r) => r.state === "dormant" && r.dormant.cursor === 32, 30_000);

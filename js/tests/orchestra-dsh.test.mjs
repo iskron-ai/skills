@@ -23,6 +23,9 @@ test("dsh: a call is raised as the bridge's own dsh process in its own tree, the
   const run = o.run(9);
   assert.equal(run.harness, "dsh");
   assert.equal(run.dsh.session, "session-0b6f1c2e-probe", "the session id is the first event's");
+  // The launch's process is named by pid and birth time (#12752).
+  assert.ok(Number.isSafeInteger(run.dsh.pid) && run.dsh.pid > 1);
+  assert.match(run.dsh.born ?? "", /\d{1,2}:\d{2}:\d{2}/, "the birth time from ps");
   assert.match(run.worktree, new RegExp(`^${o.checkout}/\\.worktrees/orchestra-[a-f0-9-]+$`));
   const [call, ...more] = o.dshCalls();
   assert.equal(more.length, 0, "exactly one dsh process");

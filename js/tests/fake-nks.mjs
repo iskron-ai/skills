@@ -1156,6 +1156,7 @@ export async function startFakeNks(opts = {}) {
       }
       if (f.get("grant_type") === "authorization_code") {
         st.counts.code_exchange++;
+        if (!st.clients.has(f.get("client_id"))) return json(res, 401, { error: "invalid_client" });
         if (st.codeDelayMs) await new Promise((r) => setTimeout(r, st.codeDelayMs));
         st.resources.code_exchange = f.get("resource");
         const c = st.codes.get(f.get("code"));

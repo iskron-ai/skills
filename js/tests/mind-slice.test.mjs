@@ -176,6 +176,28 @@ test("iskron_stand: a refused slice read — one line with the refusal, the seat
   assert.equal(sliceIn(textOf(r)), W.unread("Ошибка: поиск недоступен"));
 });
 
+// #12076, #12081: a second stand on the same hold gets one line and no read; a restored context
+// clears the mark — the next stand reads the rules whole, each compaction in a row again.
+test("iskron_stand: a second stand on the same hold — one line, no read; after context_restored — whole again", async (t) => {
+  const { fake, up } = await setup(t);
+  await fake.control({ mind: { rules: rules(2) } });
+  const b = await up();
+  const first = await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
+  assert.ok(sliceIn(textOf(first))?.startsWith(W.head(2).slice(0, 20)), textOf(first));
+  const reads = mindCalls(fake).filter((c) => c.name === "iskron_search").length;
+  const second = await stand(b, { realm: "@nks/drugoy", karta: 931, name: "proba" });
+  assert.ok(!second.result?.isError, textOf(second));
+  assert.equal(sliceIn(textOf(second)), W.repeated(), textOf(second));
+  assert.equal(mindCalls(fake).filter((c) => c.name === "iskron_search").length, reads, "no read");
+  // Two compactions in a row, each followed by a seat in a graph not yet held.
+  for (const realm of ["@nks/methodology", "@nks/mind"]) {
+    const restored = await stand(b, { realm: "@nks/nks-dev", context_restored: true });
+    assert.ok(!restored.result?.isError, textOf(restored));
+    const again = await stand(b, { realm, karta: 931, name: "proba" });
+    assert.ok(sliceIn(textOf(again))?.startsWith(W.head(2).slice(0, 20)), textOf(again));
+  }
+});
+
 test("iskron_stand: 15 rules — the block's bytes, a line per rule", async (t) => {
   const { text } = await stood(t, { rules: rules(15) });
   const block = sliceIn(text);

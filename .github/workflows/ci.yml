@@ -66,6 +66,17 @@ jobs:
       - name: No Cyrillic, product name or L( in js/{bridge,shared,opencode,extension,watchdog,cli}
         run: make check-core
 
+  api-paths:
+    name: Api addresses only in js/shared/api
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: No api door path outside the area modules of js/shared/api
+        run: make check-api-paths
+
   js:
     name: Shipped JS — lint, types, outputs, behaviour
     runs-on: ubuntu-latest

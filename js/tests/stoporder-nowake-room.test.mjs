@@ -76,7 +76,8 @@ test("two count-only records of a batch held by the gate are counted two for an 
   await until(() => proc.exitCode !== null, `watchdog-exit to wake:\n${out.text}`, 15_000);
   // The wake's head counts what rides with it: the two records once — no replaced lines, which
   // the ring's copies of the same records would add.
-  const head = [...out.text.matchAll(/№7 «Стенд»: записей[^\n]*/g)].at(-1)?.[0] ?? "";
+  const head =
+    [...out.text.matchAll(/№7 \(realm="nks-dev"\) «Стенд»: записей[^\n]*/g)].at(-1)?.[0] ?? "";
   assert.match(head, /записей 2, тебе 0 —/, `counted two:\n${out.text}`);
   assert.doesNotMatch(head, /сменённых/, `the ring's copies counted again:\n${out.text}`);
 });

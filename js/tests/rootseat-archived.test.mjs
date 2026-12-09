@@ -39,6 +39,8 @@ async function stage(t) {
   oc = await rootPlugin(s, project);
   return { ...s, oc };
 }
+/** The seat removals by the account's hand (fake-orders.mjs records each DELETE). */
+const removals = (fake) => fake.state.orders.human.filter((h) => h.method === "DELETE");
 const connects = (fake) => fake.state.placeArgs.filter((a) => a.action === "connect").length;
 
 const refusedAll = (calls, said = "") => {
@@ -139,7 +141,7 @@ test(
 
 // #11657 the other half: OpenCode 2.4.3 says a mid-work archive by session.archived alone.
 test(
-  "a live session archived mid-work by session.archived ends: the end event, the seat ended, calls refused; session.unarchived seats it again",
+  "a live session archived mid-work by session.archived ends: the seat removed by the account's hand, calls refused; session.unarchived seats it again",
   T,
   async (t) => {
     const { fake, oc } = await stage(t);
@@ -148,9 +150,9 @@ test(
     await until(() => heardSeats(fake).length === 1, "the root seated", 20_000);
     const [seat] = heardSeats(fake);
     oc.archive("live", true, true);
-    await until(() => fake.state.endEvents.length > 0, "the end event", 10_000);
+    await until(() => removals(fake).length > 0, "the removal", 10_000);
     await sleep(500);
-    assert.deepEqual(fake.state.endEvents, [{ event: "session_closed" }]);
+    assert.deepEqual(fake.state.endEvents, [], "no end event: the human's archive is a stop");
     assert.ok(!fake.state.places.has(`931:${seat}`), `the seat ended:\n${oc.said()}`);
     const r = await oc.turn("live", "ещё", () => [LOOK, WRITE]);
     refusedAll(r.calls);
@@ -161,10 +163,11 @@ test(
   },
 );
 
-// The end word's kind (#12823): the human's archive goes to the bridge as archived by a person,
-// and the vest carries it in the reason — the api keeps the seat waiting, not ended.
+// The human's archive is the human's «stop» (#12759, owner's word №6418 [30]): no vest — the
+// seat ends by the account's hand, DELETE without X-NKS-Session-Id; the api sets the stop trace
+// itself (not modelled by the fake). An archive not by a person keeps the vest (end-session.test.mjs).
 test(
-  "a session archived by the human: the vest says harness_session_archived:person, the seat waits",
+  "a session archived by the human: its seat removed by the account's hand, no session header, no vest",
   T,
   async (t) => {
     const { fake, oc } = await stage(t);
@@ -174,13 +177,14 @@ test(
     await until(() => heardSeats(fake).length === 1, "the root seated", 20_000);
     const [seat] = heardSeats(fake);
     oc.archive("live", true, true);
-    await until(() => fake.state.endEvents.length > 0, "the end event", 10_000);
+    await until(() => removals(fake).length > 0, "the removal", 10_000);
     await sleep(500);
-    assert.equal(fake.state.endEvents.length, 1, JSON.stringify(fake.state.endEvents));
-    const [vest] = fake.state.endEvents;
-    assert.equal(vest.event, "session_ended", JSON.stringify(vest));
-    assert.equal(vest.reason, "harness_session_archived:person", JSON.stringify(vest));
-    assert.ok(fake.state.places.has(`931:${seat}`), `the seat waits:\n${oc.said()}`);
+    const dels = removals(fake);
+    assert.equal(dels.length, 1, JSON.stringify(dels));
+    assert.equal(dels[0].session, null, "no X-NKS-Session-Id: the account's hand");
+    assert.ok(dels[0].bearer, "the account's key");
+    assert.deepEqual(fake.state.endEvents, [], "no vest");
+    assert.ok(!fake.state.places.has(`931:${seat}`), `the seat ended:\n${oc.said()}`);
   },
 );
 
@@ -213,7 +217,7 @@ test(
 );
 
 test(
-  "a live session archived later ends: one end event, the seat ended on the board, no frame reaches it; out of the archive it seats again",
+  "a live session archived later ends: one removal, the seat ended on the board, no frame reaches it; out of the archive it seats again",
   T,
   async (t) => {
     const { fake, oc } = await stage(t);
@@ -222,9 +226,10 @@ test(
     await until(() => heardSeats(fake).length === 1, "the root seated", 20_000);
     const [seat] = heardSeats(fake);
     oc.archive("live");
-    await until(() => fake.state.endEvents.length > 0, "the end event", 10_000);
+    await until(() => removals(fake).length > 0, "the removal", 10_000);
     await sleep(500);
-    assert.deepEqual(fake.state.endEvents, [{ event: "session_closed" }]);
+    assert.equal(removals(fake).length, 1);
+    assert.deepEqual(fake.state.endEvents, []);
     assert.ok(!fake.state.places.has(`931:${seat}`), `the seat ended:\n${oc.said()}`);
     const before = oc.wordsTo("live").length;
     await fake.control({

@@ -12,10 +12,13 @@ export const CONTEXT_GATE: Readonly<
       field: string;
       storage: (why: string) => string;
       alias: (given: string, canon: string) => string;
+      extra: (keys: string) => string;
     }
   >
 > = {
   ru: {
+    extra: (keys) =>
+      `Подтверждение не принято: лишние параметры ${keys}. Убери их и повтори; занятость меняется отдельным вызовом.`,
     alias: (given, canon) =>
       `Подтверждение не принято: адрес «${given}» мост не связал с графом своего места (${canon}) без чтения списка графов, а ограда списка не читает. Запись не отправлена. Повтори полным адресом: iskron_stand(realm="${canon}", context_restored=true).`,
     storage: (why) =>
@@ -28,6 +31,8 @@ export const CONTEXT_GATE: Readonly<
       "Явно подтвердить перечитывание двери (скилла iskron) после обвала контекста. Только своё уже удерживаемое место; локально, без register и нового стояния.",
   },
   en: {
+    extra: (keys) =>
+      `Confirmation refused: extra parameters ${keys}. Remove them and retry; update status in a separate call.`,
     alias: (given, canon) =>
       `Confirmation not accepted: the bridge did not link the address "${given}" to its seat's graph (${canon}) without reading the graph list, and the gate reads no list. The write was not sent. Repeat with the full address: iskron_stand(realm="${canon}", context_restored=true).`,
     storage: (why) =>
