@@ -43,7 +43,7 @@ node ~/.iskron-bridge/iskron-bridge.mjs doctor
 
 ### Шаг 1 — Привязка `.iskron.yaml`, контур и роль-стюард
 
-Проверь и обнови привязку шагом домашнего моста:
+Проверь и обнови привязку шагом домашнего моста (без `--mode` команда сохраняет уже выбранный для папки режим `repo | stealth | registry`, не кладя `.iskron.yaml` поверх записи реестра и не снимая исключение `.git/info/exclude`):
 
 ```sh
 node ~/.iskron-bridge/iskron-bridge.mjs prepare --dir "<папка>" --ensure --json </dev/null
