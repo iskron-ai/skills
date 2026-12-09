@@ -10,7 +10,7 @@ import type { DshSpec } from "./orchestra-dsh.ts";
 import { ownFiles, sharedGitDir } from "./orchestra-dsh.ts";
 import { launchDsh } from "./orchestra-dsh-run.ts";
 import { HEADLESS, headlessReady } from "./orchestra-headless.ts";
-import { AUTH_DIR_ENV } from "./orchestra-headless-bridge.ts";
+import { bridgeEnv, servedServer } from "./orchestra-headless-bridge.ts";
 import type { HeadlessSpec } from "./orchestra-headless-types.ts";
 import { launchOwn } from "./orchestra-own-launch.ts";
 import type { Run } from "./orchestra-runs.ts";
@@ -28,6 +28,14 @@ export function launchHeadless(
     if ("code" in ready) return ready;
     if (!kind.model(run.model)) return { code: `${spec.harness}_model_invalid` };
     if (!run.tree) return { code: "tree_unverified" };
+    // The bridge's server is the daemon's, named outright: unknown — no launch, never a default.
+    const server = servedServer();
+    if (!server) return { code: "headless_server_unknown" };
+    const bridge = bridgeEnv({
+      authDir,
+      server,
+      pair: JSON.stringify({ invite: run.pair ?? run.invite, room: run.room }),
+    });
     const files = ownFiles(authDir, spec.harness, run.tree.operation);
     mkdirSync(files.dir, { recursive: true, mode: 0o700 });
     // A harness that takes no id at its start names it in its first event (Codex, agy).
@@ -43,15 +51,14 @@ export function launchHeadless(
         session,
         resume: !!slept,
         mark,
-        pair: JSON.stringify({ invite: run.pair ?? run.invite, room: run.room }),
         gitDir: sharedGitDir(run.tree.commonDir),
-        authDir,
+        bridge,
       }),
       events: files.events,
       stderr: files.stderr,
       // A bridge the harness raises from its environment (pi's extension, agy's global entry)
-      // joins this daemon by it, not the home's.
-      env: { [AUTH_DIR_ENV]: authDir },
+      // joins this daemon and its server by it, never the home's or the default.
+      env: bridge,
       mark,
       ...(session ? { assigned: session } : {}),
     };

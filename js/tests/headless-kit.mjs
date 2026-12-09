@@ -72,6 +72,8 @@ export async function leadingHeadless(
       readdirSync(box)
         .filter((f) => f.endsWith(".procs"))
         .flatMap((f) => lines(join(box, f))),
+    // As on LAB: the daemon's server is its environment's alone; a run's bridge must be told it.
+    serverFile: false,
     ...options,
   });
   // After the kit's teardown: the logs it reads lie here.

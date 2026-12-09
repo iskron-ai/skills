@@ -1,7 +1,8 @@
 // The command a dry tact says it would run, per adapter (#8202, #9969, #10777, #12904).
-import type { OrchestraWords } from "../delivery/index.ts";
+import { type OrchestraWords, SPAWNED_FOR_ENV } from "../delivery/index.ts";
 import { dshArgv } from "./orchestra-dsh.ts";
 import { HEADLESS } from "./orchestra-headless.ts";
+import { AUTH_DIR_ENV, SERVER_ENV } from "./orchestra-headless-bridge.ts";
 import type { Launcher } from "./orchestra-launchers.ts";
 import { launchArgv } from "./orchestra-orca.ts";
 
@@ -41,9 +42,12 @@ export function planLine(
         session: kind.presetSession ? "<session uuid>" : undefined,
         resume: false,
         mark: kind.mark("<launch mark>", "<run dir>"),
-        pair: "<pair>",
         gitDir: "<shared git-dir of the tree>",
-        authDir: "<daemon auth dir>",
+        bridge: {
+          [AUTH_DIR_ENV]: "<daemon auth dir>",
+          [SERVER_ENV]: "<the daemon's server>",
+          [SPAWNED_FOR_ENV]: "<pair>",
+        },
       }),
       `(cwd ${worktree}, env spawned_for)`,
     ].join(" ");

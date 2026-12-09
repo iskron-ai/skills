@@ -43,13 +43,12 @@ export interface HeadlessLaunch {
   resume: boolean;
   /** This launch's own mark: the argv carries it as the token after `markFlag`. */
   mark: string;
-  /** The call's pair {invite, room} as JSON — for a harness that hands its MCP server only the
-   * environment its config names (Codex, #12905). */
-  pair: string;
   /** The run's tree's shared git-dir: a sandbox must let its commits in (#10777). */
   gitDir: string | null;
-  /** The daemon's auth dir: the run's bridge must join this daemon, not the home's. */
-  authDir: string;
+  /** The run's bridge's whole environment (orchestra-headless-bridge.ts `bridgeEnv`): this
+   * daemon's auth dir, its server and language, the call's pair — handed through the harness's
+   * own channel, never left to what it passes on (Codex, #12905). */
+  bridge: Record<string, string>;
 }
 
 export interface HeadlessKind {

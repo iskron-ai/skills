@@ -90,6 +90,11 @@ test("codex: exec --json in the run's tree, the pair in the MCP server's env, th
   // Review round 2, finding 8: Codex hands its server only its config's env — the auth dir rides it.
   const auth = c.find((x) => /^mcp_servers\.[^.]+\.env\.ISKRON_BRIDGE_AUTH_DIR=/.test(x));
   assert.equal(auth && JSON.parse(auth.slice(auth.indexOf("=") + 1)), o.dir, c.join(" "));
+  // LAB (D1): a bridge handed nothing of the parent's, and no server file in the auth dir, fell
+  // to the default production server. The daemon's server rides the config outright.
+  const url = c.find((x) => /^mcp_servers\.[^.]+\.env\.ISKRON_BRIDGE_URL=/.test(x));
+  assert.equal(url && JSON.parse(url.slice(url.indexOf("=") + 1)), `${o.fake.base}/mcp`);
+  assert.equal(o.seats()[0].why, undefined, "never a bridge bound for the default server");
   assert.match(run.dsh.mark, /^[a-z]+_run="orchestra-[0-9a-f-]{36}"$/);
   assert.ok(c.includes(run.dsh.mark), "the mark is the whole -c token");
   assert.equal(call.cwd, run.worktree);

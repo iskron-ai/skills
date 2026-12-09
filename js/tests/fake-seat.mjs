@@ -6,7 +6,8 @@
 // FAKE_SEAT_BRIDGE — the bridge file; FAKE_SEAT_SERVER — the MCP address; FAKE_SEAT_REALM,
 // FAKE_SEAT_KARTA — the role. Without FAKE_SEAT_BRIDGE no seat is stood.
 import { spawn } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 import { bornOf } from "./teardown-kit.mjs";
@@ -28,8 +29,8 @@ export function logProc(pid) {
 }
 
 /** Stand the seat and record it beside the launch log: harness pid, bridge pid, seat id. */
-export async function seated(name, env = process.env) {
-  const seat = await standSeat(name, env);
+export async function seated(name, env = process.env, entry) {
+  const seat = await standSeat(name, env, entry);
   if (seat.child || seat.why)
     appendFileSync(
       `${process.env.FAKE_HEADLESS_LOG}.seats`,
@@ -61,19 +62,37 @@ export function toolChild() {
   return tool;
 }
 
+/** The server a bridge started so would reach, as the bridge chooses it with no flag: an address
+ * among its arguments, else its environment's, else its auth dir's server file; null — none: the
+ * default production server, which a probe must never reach. */
+function serverOf(args, env) {
+  const url = args.slice(1).find((a) => /^https?:\/\//.test(a));
+  if (url) return url;
+  if (env.ISKRON_BRIDGE_URL) return env.ISKRON_BRIDGE_URL;
+  try {
+    return readFileSync(join(env.ISKRON_BRIDGE_AUTH_DIR, "server"), "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 /** The stood seat's id (null — none), and the child to end with the stand-in. `env` — the
- * bridge child's environment (Codex hands its MCP server only what its config names). */
-export async function standSeat(name, env = process.env) {
+ * bridge child's environment (Codex hands its MCP server only what its config names); `entry` —
+ * the MCP server as the harness's config names it ({command, args}), started exactly so. */
+export async function standSeat(name, env = process.env, entry) {
   const file = process.env.FAKE_SEAT_BRIDGE;
   if (!file) return { standing: null, child: null };
   // The bridge finds its daemon only by the environment the harness hands it — as a real MCP
   // entry does; with no auth dir there it would open the machine's own home: never here.
   if (!env.ISKRON_BRIDGE_AUTH_DIR)
     return { standing: null, child: null, why: "no ISKRON_BRIDGE_AUTH_DIR for the bridge" };
-  const child = spawn(process.execPath, [file, process.env.FAKE_SEAT_SERVER, "--no-browser"], {
-    stdio: ["pipe", "pipe", "ignore"],
-    env,
-  });
+  const [command, args] = entry
+    ? [entry.command, entry.args]
+    : [process.execPath, [file, process.env.FAKE_SEAT_SERVER, "--no-browser"]];
+  // A bridge told no server would fall to the default production one: never started here.
+  const server = serverOf(args, env);
+  if (!server) return { standing: null, child: null, why: "bridge_would_reach_default_server" };
+  const child = spawn(command, args, { stdio: ["pipe", "pipe", "ignore"], env });
   logProc(process.pid);
   logProc(child.pid);
   const waiting = new Map();

@@ -83,6 +83,7 @@ export async function leadingDsh(
     caseRoom,
     homes,
     processes = () => [],
+    serverFile = true,
   } = {},
 ) {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "iskron-dsh-")));
@@ -111,7 +112,9 @@ export async function leadingDsh(
   });
   // The call's case as the REST doors serve it (#10995): status plus the journal's entries.
   if (caseRoom) await fake.control({ caseRooms: { [ROOM]: caseRoom } });
-  writeFileSync(join(dir, "server"), `${fake.base}/mcp\n`);
+  // serverFile false — the daemon knows its server only by its own environment, as on LAB: a
+  // bridge it raises learns it only from what it is handed.
+  if (serverFile) writeFileSync(join(dir, "server"), `${fake.base}/mcp\n`);
   writeFileSync(join(dir, "token"), "probe-pat");
   mkdirSync(join(dir, "standings"), { recursive: true });
   writeFileSync(
@@ -151,6 +154,8 @@ export async function leadingDsh(
     FAKE_SEAT_SERVER: `${fake.base}/mcp`,
     FAKE_SEAT_REALM: REALM,
     FAKE_SEAT_KARTA: "931",
+    // No server file: the daemon's own choice is its environment's (as the LAB daemon's was).
+    ...(serverFile ? {} : { ISKRON_BRIDGE_URL: `${fake.base}/mcp` }),
     ...env,
   };
   // The daemon is named by --auth-dir alone: what its launches hand their bridges is the

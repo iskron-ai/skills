@@ -37,17 +37,18 @@ const mode = process.env.FAKE_CODEX_MODE || "ok";
 const say = (e) => process.stdout.write(JSON.stringify(e) + "\n");
 say({ type: "thread.started", thread_id: id });
 say({ type: "turn.started" });
-// The MCP server's environment as Codex builds it (#12905): nothing of the parent's ISKRON_*
-// variables — observed live, a parent's variable did not reach the server — and every variable
-// its config's env names.
-const env = Object.fromEntries(
-  Object.entries(process.env).filter(([k]) => !k.startsWith("ISKRON_")),
-);
+// The MCP server as Codex starts it (#12905): its config's command and args exactly, and an
+// environment of only the variables its config's env names — nothing of the parent's (observed
+// live, a parent's variable did not reach the server; LAB: the daemon's server did not either).
+const env = {};
+let entry;
 for (const [k, v] of Object.entries(config)) {
-  const m = /^mcp_servers\.[^.]+\.env\.([A-Z0-9_]+)$/.exec(k);
-  if (m) env[m[1]] = String(v);
+  const m = /^mcp_servers\.([^.]+)\.env\.([A-Z0-9_]+)$/.exec(k);
+  if (m) env[m[2]] = String(v);
+  const c = /^mcp_servers\.([^.]+)\.command$/.exec(k);
+  if (c) entry = { command: String(v), args: config[`mcp_servers.${c[1]}.args`] ?? [] };
 }
-await seated(`codex-${process.pid}`, env);
+await seated(`codex-${process.pid}`, env, entry);
 if (mode === "tool") toolChild();
 if (mode === "hang" || mode === "tool") setInterval(() => {}, 1000);
 else

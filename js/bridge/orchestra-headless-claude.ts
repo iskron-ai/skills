@@ -5,18 +5,16 @@
 // system/init with the session id; the turn ends with `result`, is_error false for a clean one
 // (an API error is is_error true and exit 1). The continuation is `--resume <id>`.
 import { PLUGIN_NAME } from "../delivery/index.ts";
-import { bridgeEnv, ownBridge } from "./orchestra-headless-bridge.ts";
+import { ownBridge } from "./orchestra-headless-bridge.ts";
 import type { HeadlessKind, TurnRead } from "./orchestra-headless-types.ts";
 
 /** --permission-mode's choices as Claude Code 2.1.339 names them. */
 const MODES = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"];
 const DEFAULT_MODE = "acceptEdits";
 
-/** Our bridge as the run's MCP server: the daemon's own runtime and file, its auth dir. */
-const mcpConfig = (node: string, bridge: string, authDir: string): string =>
-  JSON.stringify({
-    mcpServers: { [PLUGIN_NAME]: { command: node, args: [bridge], env: bridgeEnv(authDir) } },
-  });
+/** Our bridge as the run's MCP server: the daemon's own runtime and file, and its whole env. */
+const mcpConfig = (node: string, bridge: string, env: Record<string, string>): string =>
+  JSON.stringify({ mcpServers: { [PLUGIN_NAME]: { command: node, args: [bridge], env } } });
 
 export const CLAUDE: HeadlessKind = {
   keys: ["permission_mode"],
@@ -35,7 +33,7 @@ export const CLAUDE: HeadlessKind = {
   markFlag: "--name",
   mark: (value) => value,
   presetSession: true,
-  argv: ({ spec, found, model, brief, session, resume, mark, authDir }) => [
+  argv: ({ spec, found, model, brief, session, resume, mark, bridge }) => [
     "-p",
     "--output-format",
     "stream-json",
@@ -48,7 +46,7 @@ export const CLAUDE: HeadlessKind = {
     "--permission-mode",
     spec.permission_mode ?? DEFAULT_MODE,
     "--mcp-config",
-    mcpConfig(found.node, found.bridge, authDir),
+    mcpConfig(found.node, found.bridge, bridge),
     "--strict-mcp-config",
     brief,
   ],
