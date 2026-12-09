@@ -349,6 +349,12 @@ function runFlow(
   // minted under goes into the record, so whichever bridge catches the
   // redirect exchanges the code under that same client.
   const key = login.authorize_url.slice(linkPrefix(login.callback_port).length);
+  const answered = () => {
+    const record = readAuthLock();
+    const client = loadStore().client;
+    if (record?.state === login.state && client && client.client_id === record.client_id)
+      saveStore({ client: { ...client, sign_in_pending: false } });
+  };
   cb.serveLogin(key, async () => {
     if (flow) clicked.add(flow);
     const client = await ensureClient(meta, redirectUri);
@@ -410,6 +416,7 @@ function runFlow(
         grantLog("authorization complete (another device)");
         return;
       }
+      answered();
       device.stop();
       const record = readAuthLock();
       const clientId =
@@ -432,6 +439,7 @@ function runFlow(
       cb.report(null);
     } catch (e) {
       const message = errorMessage(e);
+      if (message.startsWith("authorization refused:")) answered();
       const record = readAuthLock();
       const clientId = record?.state === login.state ? record.client_id : undefined;
       const refused =
