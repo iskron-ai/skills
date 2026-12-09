@@ -241,7 +241,7 @@ var spawnedForSchema = (description) => ({
 });
 
 // js/delivery/version.ts
-var VERSION = "8.22.2";
+var VERSION = "8.23.0";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -3392,6 +3392,7 @@ var PASS_ENV = /* @__PURE__ */ new Set([
   "all_proxy"
 ]);
 var HARNESS_ENV = /* @__PURE__ */ new Set(["OPENCODE_CLIENT", "BB_THREAD_ID"]);
+var HARNESS_SESSION_ENV = envName("HARNESS_SESSION");
 var isSessionEnvKey = (k) => k !== TOKEN_ENV && (k.startsWith(ENV_PREFIX) || PASS_ENV.has(k) || HARNESS_ENV.has(k));
 function seamEnv(env2 = process.env) {
   const out7 = {};
@@ -3414,6 +3415,7 @@ var BASE_ENV = [
 function daemonEnv(env2 = process.env) {
   const out7 = seamEnv(env2);
   for (const k of HARNESS_ENV) delete out7[k];
+  delete out7[HARNESS_SESSION_ENV];
   for (const k of BASE_ENV) if (env2[k] !== void 0) out7[k] = env2[k];
   return out7;
 }
@@ -6207,10 +6209,11 @@ var H = scoped(() => ({ session: null }));
 function noteHarnessSession(id) {
   if (id) H.session = id;
 }
-var sessionOfBridge = () => H.session;
+var sessionOfBridge = () => H.session ?? (envOf(HARNESS_SESSION_ENV)?.trim() || null);
 var STARTED = Date.now().toString(36);
 var channelSession = () => {
-  if (H.session && H.session.length <= 128) return H.session;
+  const named3 = sessionOfBridge();
+  if (named3 && named3.length <= 128) return named3;
   const s2 = currentScope();
   return s2.origin ? s2.id : `p${process.pid}-${STARTED}`;
 };
@@ -11802,7 +11805,7 @@ async function postStatus(url, text11, until, standingId) {
   const left3 = until - Date.now();
   if (left3 <= 0) return { ok: false, body: late() };
   const signal = AbortSignal.timeout(left3);
-  const post3 = () => namedFetch(url, {
+  const post4 = () => namedFetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(
@@ -11812,9 +11815,9 @@ async function postStatus(url, text11, until, standingId) {
   });
   let res;
   try {
-    res = await post3().catch((e) => {
+    res = await post4().catch((e) => {
       if (!closedUnder(e) || signal.aborted) throw e;
-      return post3();
+      return post4();
     });
   } catch (e) {
     return { ok: false, body: words(STATUS_POST).noAnswer(e.message) };
@@ -11900,41 +11903,82 @@ var END_EVENTS = [
   "run_ended",
   "subagent_ended"
 ];
+var REASON = {
+  session_deleted: "harness_session_deleted",
+  session_closed: "harness_session_archived",
+  process_died: "bridge_input_closed"
+};
 var NOT_CURRENT = "ws_token_not_current";
-async function reportEnd(socketUrl, event) {
+var UNKNOWN2 = "event_unknown";
+var legacyBases = /* @__PURE__ */ new Set();
+var idsOf = (body, key3) => {
+  try {
+    const v = JSON.parse(body)?.[key3];
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+};
+async function reportEnd(socketUrl, event, opts = {}) {
   const token = new URL(socketUrl).pathname.split("/channel/ws/")[1];
-  if (!token) return { how: "unknown", why: "no token in the socket address", ended: [] };
+  if (!token)
+    return { how: "unknown", why: "no token in the socket address", ended: [], waiting: [] };
+  const base = apiBase(socketUrl);
   const session = channelSessionOf(token);
+  const reason = opts.legacy ? void 0 : REASON[event];
+  const vest = !!reason && !legacyBases.has(base);
+  if (!vest && opts.vestOnly)
+    return { how: "refused", why: "the api knows no vest", ended: [], waiting: [] };
+  const why = opts.by && event === "session_closed" ? `${reason}:${opts.by}` : reason;
+  const body = vest ? { event: "session_ended", ...session ? { harness_session_id: session } : {}, reason: why } : { event, ...session ? { session_id: session } : {} };
+  const said2 = vest ? `session_ended ${why}` : event;
+  const r = await post3(`${base}/channel/ws/${token}/event`, body, said2, session);
+  if (vest && r.how === "refused" && r.rule === UNKNOWN2) {
+    legacyBases.add(base);
+    log(`the api at ${base} knows no session_ended — today's event (${event}) from now on`);
+    if (opts.vestOnly) return r;
+    return post3(
+      `${base}/channel/ws/${token}/event`,
+      { event, ...session ? { session_id: session } : {} },
+      event,
+      session
+    );
+  }
+  return r;
+}
+async function post3(url, body, said2, session) {
   let res;
   try {
-    res = await namedFetch(`${apiBase(socketUrl)}/channel/ws/${token}/event`, {
+    res = await namedFetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ event, ...session ? { session_id: session } : {} }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(5e3)
     });
   } catch (e) {
-    return { how: "unknown", why: e.message, ended: [] };
+    return { how: "unknown", why: e.message, ended: [], waiting: [] };
   }
-  const body = (await res.text().catch(() => "")).trim();
-  const why = `${res.status} ${body.slice(0, 120)}`;
+  const text11 = (await res.text().catch(() => "")).trim();
+  const why = `${res.status} ${text11.slice(0, 120)}`;
   if (res.ok) {
-    log(`the end (${event}) reported by the socket's token: ${why}`);
-    const ended2 = endedOf(body);
-    if (!ended2.length && session)
+    log(`the end (${said2}) reported by the socket's token: ${why}`);
+    const ended2 = endedOf(text11);
+    const waiting2 = idsOf(text11, "waiting");
+    if (!ended2.length && !waiting2.length && session)
       log(
-        `the end (${event}) selected no seat of harness session ${session} — its seats lapse by liveness`
+        `the end (${said2}) selected no seat of harness session ${session} — its seats lapse by liveness`
       );
     seatsEnded(ended2);
-    return { how: "stopped", why, ended: ended2 };
+    return { how: "stopped", why, ended: ended2, waiting: waiting2 };
   }
-  const rule = ruleOf(body);
-  if (res.status === 404 && rule === NOT_CURRENT) return { how: "moved", why, ended: [] };
+  const rule = ruleOf(text11);
+  if (res.status === 404 && rule === NOT_CURRENT)
+    return { how: "moved", why, ended: [], waiting: [] };
   if (res.status === 403 || res.status === 422) {
-    log(`the end (${event}) refused by the api (${rule ?? why}) — no repeat`);
-    return { how: "refused", why, ended: [] };
+    log(`the end (${said2}) refused by the api (${rule ?? why})`);
+    return { how: "refused", why, ended: [], waiting: [], rule };
   }
-  return { how: "unknown", why, ended: [] };
+  return { how: "unknown", why, ended: [], waiting: [] };
 }
 
 // js/bridge/prevrole.ts
@@ -12039,7 +12083,7 @@ function markMain(ended2, mainKey) {
   const main = mainKey ? ended2.find((s2) => seatKeyOf(s2) === mainKey) : void 0;
   if (main) noteEnded(main, "process_died");
 }
-function settleStopped(places, socket, ids, ended2, why) {
+function settleStopped(places, socket, ids, ended2, why, waiting2 = []) {
   const idOf6 = (s2) => ids.get(seatKeyOf(s2)) ?? null;
   const unclaimed = ended2.filter((id) => !places.some((s2) => idOf6(s2) === id));
   const unnamed = places.filter((s2) => !idOf6(s2));
@@ -12051,7 +12095,9 @@ function settleStopped(places, socket, ids, ended2, why) {
       log(`${key3} ended by its dead socket's token (${why})`);
       dropOwnHoldRecord(key3, socket);
       done2.push(s2);
-    } else if (id || unclaimed.length === 0)
+    } else if (id && waiting2.includes(id))
+      log(`${key3}: waits on the api for its holder's return (#12730) — its hold record kept`);
+    else if (id || unclaimed.length === 0)
       log(
         `${key3}: not among the stop's ended seats — another live channel holds it; its hold record untouched`
       );
@@ -12071,10 +12117,10 @@ function settleMoved(places, main, socket) {
 async function closeDeadSeats(places, main, status, ids, mainKey = null) {
   const say3 = () => log(`the agent's session ended without an announced absence — closing its seats (#7493)`);
   if (!main) return closeByBoard(places, status, say3, mainKey);
-  const { how: how2, why, ended: ended2 } = await reportEnd(main.socket, "process_died");
+  const { how: how2, why, ended: ended2, waiting: waiting2 } = await reportEnd(main.socket, "process_died");
   if (how2 === "stopped") {
     say3();
-    markMain(settleStopped(places, main.socket, ids, ended2, why), mainKey);
+    markMain(settleStopped(places, main.socket, ids, ended2, why, waiting2), mainKey);
     return;
   }
   if (how2 === "moved") return settleMoved(places, main.seat, main.socket);
@@ -12090,15 +12136,15 @@ var keyOf3 = (s2) => ({
   karta: normKarta(s2.karta),
   name: s2.name ?? ""
 });
-async function endOnWord(places, socket, ids, event = "session_closed") {
+async function endOnWord(places, socket, ids, event = "session_closed", by = null) {
   const none = { failed: [], revoked: [], probably: [] };
   if (!places.length) return { end: none, left: [] };
   const [main] = places;
   if (socket) {
-    const { how: how2, why, ended: ended2 } = await reportEnd(socket, event);
+    const { how: how2, why, ended: ended2, waiting: waiting2 } = await reportEnd(socket, event, { by });
     if (how2 === "stopped") {
       log(`the agent's session ended on the harness's word — its seats end by its socket's token`);
-      const done2 = settleStopped(places, socket, ids, ended2, why);
+      const done2 = settleStopped(places, socket, ids, ended2, why, waiting2);
       return { end: { ...none, revoked: done2.map(keyOf3) }, left: [] };
     }
     if (how2 === "moved") {
@@ -12270,7 +12316,7 @@ async function endSatellite(places, socket, event, ids = new Map(places.map((s2)
   const none = { failed: [], revoked: [], probably: [] };
   if (!places.length) return none;
   if (!socket) return revokeSatellitePlaces(places);
-  const r = await reportEnd(socket, event);
+  const r = await reportEnd(socket, event, { legacy: true });
   if (r.how === "moved") {
     log(`the satellite's token is not current — another holder took it or it ended; not revoked`);
     return none;
@@ -13321,7 +13367,7 @@ var R3 = scoped(() => ({
   /** the platform ids of the seats this run's end covered — the plugin's `end` answers them */
   ids: []
 }));
-function closeRun(why, handover, now2 = false, event = null) {
+function closeRun(why, handover, now2 = false, event = null, by = null) {
   return R3.run ??= (async () => {
     const addr = statusAddress();
     const places = satellitePlaces();
@@ -13344,11 +13390,13 @@ function closeRun(why, handover, now2 = false, event = null) {
     R3.ids = [...satIds.values(), ...ids.values()].filter((id) => !!id);
     const socket = own[0] && own[0] === state2.standing ? H2.currentUrl : null;
     const ended2 = dying && now2;
+    const waits = restart && !CFG.satellite && !handover && !paused && !seatless() && state2.standing ? H2.currentUrl : null;
     if (!CFG.satellite) keepHoldRecord();
     const eras = new Map(own.map((s2) => [seatKeyOf(s2), recordAt(seatKeyOf(s2))]));
     const line2 = addr && closing ? leavingLine(addr.url) : "none";
     releaseStanding(why, CFG.satellite && !paused, false, ended2, paused, R3.late === "now");
     if (paused) R3.held = { places, addr };
+    if (waits) await reportEnd(waits, "process_died", { vestOnly: true });
     await Promise.all([paused ? null : leaveJoinedCases(), flushUsage(spent)]);
     let end = paused ? { failed: [], revoked: [], probably: [] } : await endSatellite(places, satSocket, event ?? "subagent_ended", satIds);
     if (CFG.satellite && !paused)
@@ -13358,7 +13406,7 @@ function closeRun(why, handover, now2 = false, event = null) {
     let left3 = own;
     if (ended2) {
       const sock = free[0] === own[0] ? socket : null;
-      ({ end, left: left3 } = await endOnWord(free, sock, ids, event ?? "session_closed"));
+      ({ end, left: left3 } = await endOnWord(free, sock, ids, event ?? "session_closed", by));
     }
     if (dying && left3.length) {
       const mainKey = own[0] && own[0] === state2.standing ? seatKeyOf(own[0]) : null;
@@ -13469,9 +13517,10 @@ function localEnd(msg) {
   if (msg?.method !== method("end")) return null;
   const answer4 = (result) => ({ jsonrpc: "2.0", id: msg.id, result });
   if (suspended()) return Promise.resolve(answer4({ ended: false }));
-  const named3 = msg.params?.event;
-  const event = END_EVENTS.find((e) => e === named3) ?? null;
-  return closeRun(words(RUN_END).pluginEnd(), false, true, event).then(
+  const params = msg.params;
+  const event = END_EVENTS.find((e) => e === params?.event) ?? null;
+  const by = typeof params?.by === "string" && /^[a-z_]{1,32}$/.test(params.by) ? params.by : null;
+  return closeRun(words(RUN_END).pluginEnd(), false, true, event, by).then(
     ({ failed: failed2, revoked, probably }) => answer4({ ended: true, failed: failed2, revoked, probably, ids: R3.ids })
   ).catch((e) => answer4({ ended: false, word: e.message }));
 }
@@ -19281,7 +19330,14 @@ function deferredReturn(msg) {
 }
 
 // js/bridge/standdelivery.ts
-var standForHarness = async (msg, notice) => forHarness(notice(await serialized(() => withCallOrigin(msg.id, () => runStand(msg)))));
+function noteNamed(msg) {
+  const named3 = msg.params?.arguments?.harness_session;
+  if (typeof named3 === "string" && named3.trim()) noteHarnessSession(named3.trim());
+}
+var standForHarness = async (msg, notice) => {
+  noteNamed(msg);
+  return forHarness(notice(await serialized(() => withCallOrigin(msg.id, () => runStand(msg)))));
+};
 var resumeByOrigin = (msg) => serialized(
   () => withSeatOrigin(true, () => isResumeCall(msg) ? runResume(msg) : runCheck(msg))
 );
@@ -21004,6 +21060,78 @@ async function bindExecRaised(authDir, base, token, realms) {
   writeOwned(path2, JSON.stringify(cursors) + "\n");
 }
 
+// js/bridge/exec-continue.ts
+async function serverState(server) {
+  try {
+    await namedFetch(server, { redirect: "manual", signal: AbortSignal.timeout(3e3) });
+    return "alive";
+  } catch (e) {
+    const err = e;
+    const code2 = err.cause?.code ?? err.code;
+    return code2 === "ECONNREFUSED" || code2 === "ConnectionRefused" ? "gone" : "unknown";
+  }
+}
+var SAFE2 = /^[A-Za-z0-9_./-]+$/;
+async function raiseTerminal(r, session) {
+  if (!/^ses_[A-Za-z0-9]+$/.test(session) || !SAFE2.test(r.worktree)) return "exec_path_unsupported";
+  const runtime = await execRuntime();
+  if (!runtime) return "exec_runtime_unverified";
+  const made = await run2(
+    [
+      "terminal",
+      "create",
+      "--worktree",
+      `path:${r.worktree}`,
+      "--command",
+      `exec opencode --session ${session} ${r.worktree}`,
+      "--json"
+    ],
+    12e4
+  );
+  const reply2 = parseOrca(made.out);
+  const t = reply2.result?.terminal;
+  if (made.code !== 0 || reply2.ok !== true || reply2._meta?.runtimeId !== runtime || !t?.handle || !t.incarnationId || t.executionHostId !== "local" || t.hostPlatform !== process.platform)
+    return "exec_terminal_create_unknown";
+  return { handle: t.handle, incarnation: t.incarnationId, runtime };
+}
+var OC_CONTINUE = { probe: serverState, raise: raiseTerminal };
+async function continueOpenCode(r, wake2, oc = OC_CONTINUE) {
+  const session = r.exec?.session ?? r.process_end?.session;
+  if (!r.exec?.server || !session) return "server_unknown";
+  const state3 = await oc.probe(r.exec.server);
+  if (state3 !== "gone") return `server_${state3}`;
+  const t = await oc.raise(r, session);
+  if (typeof t === "string") {
+    r.state = "ended";
+    r.why = `dormant_wake_${t}`;
+    return t;
+  }
+  r.wakes = (r.wakes ?? 0) + 1;
+  r.terminal = t.handle;
+  r.runtime = t.runtime;
+  r.exec.incarnation = t.incarnation;
+  delete r.exec.exit;
+  if (r.tree) r.tree.exit = void 0;
+  for (const k of [
+    "closed",
+    "process_end",
+    "stop_outcome",
+    "order_id",
+    "stopping_at",
+    "restop",
+    "why",
+    "sat",
+    "rooms",
+    "n",
+    "idle_due"
+  ])
+    delete r[k];
+  r.at = (/* @__PURE__ */ new Date()).toISOString();
+  r.dormant = r.dormant && { ...r.dormant, cursor: wake2 };
+  r.state = r.standing_id ? "raised" : "launched";
+  return "continued";
+}
+
 // js/bridge/orchestra-case-share.ts
 function hasOpenShare(entries2, seats2, karta) {
   const own = new Set(seats2);
@@ -21669,7 +21797,7 @@ var direct = (send3) => send3();
 function mcpSession(url, token, client = "bridge", through = direct) {
   let sid = null;
   let n = 0;
-  const post3 = async (body) => {
+  const post4 = async (body) => {
     const res = await through(
       () => namedFetch(url, {
         method: "POST",
@@ -21692,15 +21820,15 @@ function mcpSession(url, token, client = "bridge", through = direct) {
   return {
     open: async () => {
       const info = { name: client, version: "1" };
-      await post3({
+      await post4({
         id: ++n,
         method: "initialize",
         params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: info }
       });
-      await post3({ method: "notifications/initialized" });
+      await post4({ method: "notifications/initialized" });
     },
     call: async (name2, args) => {
-      const a = await post3({ id: ++n, method: "tools/call", params: { name: name2, arguments: args } });
+      const a = await post4({ id: ++n, method: "tools/call", params: { name: name2, arguments: args } });
       if (!a?.result || a.error || a.result.isError) throw new Error("refused");
       return (a.result.content ?? []).map((c) => c.text ?? "").join("\n");
     },
@@ -22231,7 +22359,7 @@ function judge(entries2, from, r) {
   if (wake2) return { wake: wake2 };
   return { cursor: pending2 === void 0 ? cursor : Math.min(cursor, pending2 - 1) };
 }
-async function stepDormant(authDir, base, token, runs, ls, gone, now2 = Date.now(), launch = launchDsh, boundary) {
+async function stepDormant(authDir, base, token, runs, ls, gone, now2 = Date.now(), launch = launchDsh, boundary, oc = continueOpenCode) {
   const out7 = [];
   for (const [key3, r] of Object.entries(runs)) {
     if (r.state !== "dormant" || !r.dsh && r.harness !== "opencode" || !r.dormant) continue;
@@ -22305,7 +22433,16 @@ async function stepDormant(authDir, base, token, runs, ls, gone, now2 = Date.now
     }
     const verdict = judge(entries2, sleep2.cursor ?? 0, r);
     if ("wake" in verdict) {
-      if (!r.dsh) continue;
+      if (!r.dsh) {
+        if (!r.exec) continue;
+        const latest2 = readRuns(authDir)[key3];
+        if (gone?.gone || !latest2 || latest2.state !== "dormant" || runIdentity(latest2) !== runIdentity(r))
+          continue;
+        const why2 = await oc(r, verdict.wake.n);
+        if (why2.startsWith("server_")) continue;
+        out7.push(w3().leadRow(r.realm, r.room, r.invite, `dormant_woken_${verdict.wake.n}, ${why2}`));
+        continue;
+      }
       const latest = readRuns(authDir)[key3];
       if (gone?.gone || !latest || latest.state !== "dormant" || !!latest.foreign_stop || !!r.foreign_stop || runIdentity(latest) !== runIdentity(r)) {
         out7.push(w3().leadRow(r.realm, r.room, r.invite, "dormant_wake_superseded"));
