@@ -23,4 +23,4 @@
 
 Вне модулей не области этого api: MCP-сервер и вход OAuth (`../../bridge/oauth/`, `../mcpsession.ts`), api сервера OpenCode (`/api/session`, `../../bridge/exec-prepare.ts`), релизы GitHub.
 
-Ограда — `make check-api-paths` (`scripts/check-api-paths.mjs`, в `make check` и CI): путь двери api в `js/{bridge,shared,opencode,extension,watchdog,cli,dsh}` вне этого каталога роняет гейт. Новая дверь — функция в модуле своей области с типами входа и выхода; новая область — новый файл здесь и строка выше.
+Ограда — `make check-api-paths` (`scripts/check-api-paths.mjs`, в `make check` и CI): путь двери api (сегмент двери, корень области `/<область>/v<N>`, база `/api`, вызов `areaRoot(`) в `js/{bridge,shared,opencode,extension,watchdog,cli,dsh}` вне этого каталога роняет гейт; внутри модулей роняет дверь, положенная прямо на базу api (`${base}/…`) мимо `areaRoot` — прежний адрес. Новая дверь — функция в модуле своей области с типами входа и выхода; новая область — новый файл здесь и строка выше.
