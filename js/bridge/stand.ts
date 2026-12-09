@@ -97,8 +97,17 @@ export const isStandCall = (msg: JsonRpcMessage): boolean =>
   msg?.method === "tools/call" && msg?.params?.name === tool("stand");
 
 /** Every answer of the stand call passes the stop guard (standundo.ts, #7439). */
-export const runStand = (msg: JsonRpcMessage): Promise<JsonRpcMessage> =>
-  stopGuard(msg, async () => standOnce(await previousRole(msg, provisional.takesProvisional(msg))));
+export const runStand = (msg: JsonRpcMessage): Promise<JsonRpcMessage> => {
+  if (Object.hasOwn(msg.params?.arguments ?? {}, "action"))
+    return Promise.resolve({
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: { isError: true, content: [{ type: "text", text: sw().badAction() }] },
+    });
+  return stopGuard(msg, async () =>
+    standOnce(await previousRole(msg, provisional.takesProvisional(msg))),
+  );
+};
 
 async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
   const basis = launchBasis(msg.params?.arguments ?? {});
