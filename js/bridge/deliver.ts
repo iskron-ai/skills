@@ -44,6 +44,7 @@ import { liveHearing, rawSeatRefusal, seatRealm } from "./hearing.ts";
 import { localHints, takeHints } from "./hints.ts";
 import { wakeTakesHints } from "./hintsink.ts";
 import { initializeSession } from "./initialize.ts";
+import { returnLaunchSeat } from "./launchreturn.ts";
 import { localLeave } from "./leave.ts";
 import { annotateToolList } from "./moment.ts";
 import { narrowToolList, outsideSetRefusal } from "./narrow.ts";
@@ -238,6 +239,7 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
       const prior = deferredReturn(msg);
       if (prior)
         await resumeByOrigin(prior).catch((e: Error) => log(`deferred return: ${e.message}`));
+      await returnLaunchSeat(msg); // a launch's continuation takes its run's seat back first
       if (isStand) {
         emit(await standForHarness(msg, withNotice));
         return;

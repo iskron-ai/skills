@@ -76,22 +76,20 @@ function serverOf(args, env) {
   }
 }
 
-/** The stood seat's id (null — none), and the child to end with the stand-in. `env` — the
+/** The stand-in's own bridge, initialized: {child, call}, or {why} it was not started. `env` — the
  * bridge child's environment (Codex hands its MCP server only what its config names); `entry` —
  * the MCP server as the harness's config names it ({command, args}), started exactly so. */
-export async function standSeat(name, env = process.env, entry) {
+export async function bridgeClient(env = process.env, entry) {
   const file = process.env.FAKE_SEAT_BRIDGE;
-  if (!file) return { standing: null, child: null };
+  if (!file) return { why: null };
   // The bridge finds its daemon only by the environment the harness hands it — as a real MCP
   // entry does; with no auth dir there it would open the machine's own home: never here.
-  if (!env.ISKRON_BRIDGE_AUTH_DIR)
-    return { standing: null, child: null, why: "no ISKRON_BRIDGE_AUTH_DIR for the bridge" };
+  if (!env.ISKRON_BRIDGE_AUTH_DIR) return { why: "no ISKRON_BRIDGE_AUTH_DIR for the bridge" };
   const [command, args] = entry
     ? [entry.command, entry.args]
     : [process.execPath, [file, process.env.FAKE_SEAT_SERVER, "--no-browser"]];
   // A bridge told no server would fall to the default production one: never started here.
-  const server = serverOf(args, env);
-  if (!server) return { standing: null, child: null, why: "bridge_would_reach_default_server" };
+  if (!serverOf(args, env)) return { why: "bridge_would_reach_default_server" };
   const child = spawn(command, args, { stdio: ["pipe", "pipe", "ignore"], env });
   logProc(process.pid);
   logProc(child.pid);
@@ -114,6 +112,15 @@ export async function standSeat(name, env = process.env, entry) {
     });
   await call("initialize", INIT);
   child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
+  return { child, call };
+}
+
+/** The stood seat's id (null — none), and the child to end with the stand-in. */
+export async function standSeat(name, env = process.env, entry) {
+  const client = await bridgeClient(env, entry);
+  if (!client.child)
+    return { standing: null, child: null, ...(client.why ? { why: client.why } : {}) };
+  const { child, call } = client;
   const r = await call("tools/call", {
     name: "iskron_stand",
     arguments: {
