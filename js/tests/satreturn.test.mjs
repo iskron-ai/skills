@@ -207,7 +207,7 @@ test(
       if (r.name === e.fresh)
         writeFileSync(
           join(dir, f),
-          JSON.stringify({ ...r, url: "ws://127.0.0.1:9/api/channel/ws/dead" }),
+          JSON.stringify({ ...r, url: "ws://127.0.0.1:9/api/places/v1/channel/ws/dead" }),
         );
     }
     lay(e.s.dir, e.project, [e.first]);

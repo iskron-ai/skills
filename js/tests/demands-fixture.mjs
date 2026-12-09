@@ -36,6 +36,11 @@ export async function fixture(reply, realms = ["@probe/one", "@probe/two"], env 
       res.writeHead(401).end();
       return;
     }
+    // Only the area addresses are served (the address table, #12640).
+    if (!/^\/api\/(cases|graph|places)\/v1\//.test(req.url)) {
+      res.writeHead(404).end("{}");
+      return;
+    }
     const r = reply(req.url);
     res.writeHead(r.status || 200, { "content-type": "application/json", ...r.headers });
     res.end(JSON.stringify(r.body));

@@ -4,11 +4,12 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 
 import {
+  openOrClosed,
   parseCasePage,
-  parseCaseStatus,
   readCaseHistory,
   readCaseStatus,
 } from "../bridge/orchestra-case-read.ts";
+import { caseViewOf } from "../shared/api/cases.ts";
 
 test("case history pages by cursor with the orchestrator identity, until a page is empty", async (t) => {
   const requests = [];
@@ -40,9 +41,9 @@ test("case history pages by cursor with the orchestrator identity, until a page 
   assert.deepEqual(
     requests,
     [
-      "/rooms/room%2Fid/history?since=0&limit=200&advance=false",
-      "/rooms/room%2Fid/history?since=2&limit=200&advance=false",
-      "/rooms/room%2Fid/history?since=4&limit=200&advance=false",
+      "/cases/v1/rooms/room%2Fid/history?since=0&limit=200&advance=false",
+      "/cases/v1/rooms/room%2Fid/history?since=2&limit=200&advance=false",
+      "/cases/v1/rooms/room%2Fid/history?since=4&limit=200&advance=false",
     ],
     "the cursor walks page by page, never advancing the platform's own",
   );
@@ -120,11 +121,14 @@ test("case history stalls when pages never advance", async (t) => {
 });
 
 test("case status maps the platform's four states onto open|closed", async (t) => {
-  assert.equal(parseCaseStatus({ status: "open" }), "open");
-  assert.equal(parseCaseStatus({ status: "closing" }), "open");
-  assert.equal(parseCaseStatus({ status: "closed" }), "closed");
-  assert.equal(parseCaseStatus({ status: "abandoned" }), "closed");
-  assert.throws(() => parseCaseStatus({ status: "wednesday" }), /case_status_unknown/);
+  const status = (body) => openOrClosed(caseViewOf(body));
+  assert.equal(status({ status: "open" }), "open");
+  assert.equal(status({ status: "closing" }), "open");
+  assert.equal(status({ status: "closed" }), "closed");
+  assert.equal(status({ status: "abandoned" }), "closed");
+  assert.equal(caseViewOf({ status: "wednesday" }), null, "the module reads only the four");
+  assert.throws(() => status({ status: "wednesday" }), /case_status_unknown/);
+  assert.throws(() => status([{ status: "open" }]), /case_status_unknown/);
   const requests = [];
   const server = createServer((req, res) => {
     requests.push({ url: req.url, auth: req.headers.authorization });
@@ -138,6 +142,6 @@ test("case status maps the platform's four states onto open|closed", async (t) =
     await readCaseStatus(`http://127.0.0.1:${server.address().port}`, "secret", "room-1"),
     "open",
   );
-  assert.equal(requests[0].url, "/rooms/room-1");
+  assert.equal(requests[0].url, "/cases/v1/rooms/room-1");
   assert.equal(requests[0].auth, "Bearer secret");
 });

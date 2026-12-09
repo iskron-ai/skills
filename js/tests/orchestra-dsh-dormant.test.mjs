@@ -42,7 +42,7 @@ async function caseApi(
   const state = { status, entries, refuse };
   const server = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
-    if (req.url.startsWith("/nodes/"))
+    if (req.url.startsWith("/graph/v1/nodes/"))
       return res.end(
         JSON.stringify({
           seq: 931,
@@ -51,6 +51,7 @@ async function caseApi(
           manifested_as: "adhikarin",
         }),
       );
+    if (!req.url.startsWith("/cases/v1/rooms/")) return res.writeHead(404).end("{}");
     const history = req.url.includes("/history");
     if (
       state.refuse === true ||
@@ -1007,6 +1008,7 @@ async function ordersApi(t, order) {
   const state = { order, extra: [] };
   const server = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
+    if (!req.url.startsWith("/api/places/v1/me/orders")) return res.writeHead(404).end("{}");
     const since = Number(new URL(req.url, "http://x").searchParams.get("since") ?? 0);
     const items = [state.order, ...state.extra].filter((o) => o.seq > since);
     res.end(JSON.stringify({ items, next_since: items.length ? items.at(-1).seq : since }));

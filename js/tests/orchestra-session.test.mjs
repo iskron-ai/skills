@@ -108,7 +108,7 @@ test("orchestra session: direct reads share one process UUID across tacts; contr
     }
     const demands = await command(dir, ["demands", "--realm", realm]);
     assert.equal(demands.code, 0, demands.err + demands.out);
-    const execPath = `/api/realms/${encodeURIComponent("@probe/off")}/raised`;
+    const execPath = `/api/cases/v1/realms/${encodeURIComponent("@probe/off")}/raised`;
     const until = Date.now() + 10_000;
     while (!calls.some((c) => c.path === execPath) && Date.now() < until)
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -118,15 +118,15 @@ test("orchestra session: direct reads share one process UUID across tacts; contr
     );
     const reads = calls.filter(
       (c) =>
-        c.path === "/api/realms" ||
+        c.path === "/api/graph/v1/realms" ||
         /\/(invites|raised)$/.test(c.path) ||
-        c.path === "/api/nodes/931",
+        c.path === "/api/graph/v1/nodes/931",
     );
     for (const path of [
-      "/api/realms",
-      `/api/realms/${encodeURIComponent(realm)}/invites`,
-      `/api/realms/${encodeURIComponent(realm)}/raised`,
-      "/api/nodes/931",
+      "/api/graph/v1/realms",
+      `/api/cases/v1/realms/${encodeURIComponent(realm)}/invites`,
+      `/api/cases/v1/realms/${encodeURIComponent(realm)}/raised`,
+      "/api/graph/v1/nodes/931",
     ])
       assert.ok(
         reads.some((c) => c.path === path),
@@ -142,13 +142,15 @@ test("orchestra session: direct reads share one process UUID across tacts; contr
       1,
       "same daemon across calls and tacts",
     );
-    const control = calls.filter((c) => c.path === "/api/me/orders" || c.path.endsWith("/stop"));
+    const control = calls.filter(
+      (c) => c.path === "/api/places/v1/me/orders" || c.path.endsWith("/stop"),
+    );
     assert.ok(
       control.some((c) => c.path.endsWith("/stop")),
       "exercised stop door",
     );
     assert.ok(
-      control.some((c) => c.path === "/api/me/orders"),
+      control.some((c) => c.path === "/api/places/v1/me/orders"),
       "exercised orders door",
     );
     assert.ok(

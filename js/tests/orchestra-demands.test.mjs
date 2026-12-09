@@ -28,7 +28,8 @@ const empty = { body: { items: [] } };
 
 test("demands: reads both queues with flag off, repeats without consuming or stopping", async () => {
   const f = await fixture((path) => {
-    if (path.startsWith("/api/realms/")) return { body: { items: [invite], numbering: "realm" } };
+    if (path.startsWith("/api/cases/v1/realms/"))
+      return { body: { items: [invite], numbering: "realm" } };
     if (path.includes("since=1")) return empty;
     return {
       body: { items: [order, { ...order, id: "other", realm: "@outside/realm" }], next_since: 1 },

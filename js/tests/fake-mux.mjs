@@ -8,12 +8,15 @@
 // mode "cut" — обрыв до всякого ответа;
 // "cutGet404"/"cutGet405" — апгрейд рвётся, а простой GET отвечает 404/405; "old405" — апгрейд 405.
 // Тот же адрес простым GET без апгрейда: 404 без диспетчера, 426 с ним, 503 лежащий.
+// Адрес — только новый, /api/places/v1/channel/mux (таблица адресов #12640).
 import { createHash, randomUUID } from "node:crypto";
 
 import { noteAsk } from "./fake-asks.mjs";
 import { clientFrames, wsFrame } from "./fake-nks.mjs";
 
 const ACCEPT = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+/** The dispatcher's address beside the channel. */
+export const MUX_PATH = "/api/places/v1/channel/mux";
 const REFUSED = { old: 404, down: 503, downOnce: 503, old405: 405 };
 const PLAIN = {
   old: 404,
@@ -287,7 +290,7 @@ export function attachMux(fake, opts = {}) {
   };
 
   st.upgradeHook = (req, socket, u) => {
-    if (!u.pathname.endsWith("/channel/mux")) return false;
+    if (u.pathname !== MUX_PATH) return false;
     if (CUT.has(mux.mode)) {
       mux.attempts.push({ at: Date.now(), path: u.pathname, answered: null });
       socket.destroy();
@@ -303,7 +306,7 @@ export function attachMux(fake, opts = {}) {
   };
 
   st.requestHook = (req, res, u) => {
-    if (!u.pathname.endsWith("/channel/mux")) return false;
+    if (u.pathname !== MUX_PATH) return false;
     const answered = PLAIN[mux.mode] ?? null;
     mux.plain.push({ at: Date.now(), answered });
     if (answered === null) req.socket.destroy();
