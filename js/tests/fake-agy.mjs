@@ -25,6 +25,7 @@ appendFileSync(
     cwd: process.cwd(),
     spawned_for: process.env.ISKRON_SPAWNED_FOR ?? null,
     orchestra: process.env.ISKRON_ORCHESTRA ?? null,
+    auth_dir: process.env.ISKRON_BRIDGE_AUTH_DIR ?? null,
   }) + "\n",
 );
 // As agy 1.5.27: -p takes the next word as the prompt; a flag after it is eaten (exit 2).

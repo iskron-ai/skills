@@ -26,6 +26,8 @@ export interface OwnPrepared {
   model?: string;
   /** A headless launch's own mark, the token after its harness's marker flag: the same proof. */
   mark?: string;
+  /** The process's environment over the daemon's (a headless run's auth dir). */
+  env?: Record<string, string>;
   /** The session id the launch assigned (a headless harness's, #12904): the events must name
    * this one — another is never recorded and never resumed. */
   assigned?: string;

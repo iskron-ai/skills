@@ -1,7 +1,8 @@
 // A real seat for the headless stand-ins (graph @nks/nks-dev, #12904): the harness stand-in raises
 // the built bridge as its own child — as pi's extension and Claude Code's MCP entry do — through
-// the kit's daemon (FAKE_SEAT_AUTH), and stands the call's role with the spawned-for pair the
-// environment carries. The daemon then holds the seat by this child's pid, inside the run's tree.
+// the daemon its environment names (ISKRON_BRIDGE_AUTH_DIR, handed by the launch: the stand-in
+// adds nothing of its own), and stands the call's role with the spawned-for pair the environment
+// carries. The daemon then holds the seat by this child's pid, inside the run's tree.
 // FAKE_SEAT_BRIDGE — the bridge file; FAKE_SEAT_SERVER — the MCP address; FAKE_SEAT_REALM,
 // FAKE_SEAT_KARTA — the role. Without FAKE_SEAT_BRIDGE no seat is stood.
 import { spawn } from "node:child_process";
@@ -17,12 +18,12 @@ const INIT = {
 /** Stand the seat and record it beside the launch log: harness pid, bridge pid, seat id. */
 export async function seated(name, env = process.env) {
   const seat = await standSeat(name, env);
-  if (seat.child)
+  if (seat.child || seat.why)
     appendFileSync(
       `${process.env.FAKE_HEADLESS_LOG}.seats`,
       JSON.stringify({
         harness: process.pid,
-        bridge: seat.child.pid,
+        bridge: seat.child?.pid ?? null,
         standing: seat.standing,
         spawned_for: env.ISKRON_SPAWNED_FOR ?? null,
         ...(seat.why ? { why: seat.why } : {}),
@@ -52,11 +53,14 @@ export function toolChild() {
 export async function standSeat(name, env = process.env) {
   const file = process.env.FAKE_SEAT_BRIDGE;
   if (!file) return { standing: null, child: null };
-  const child = spawn(
-    process.execPath,
-    [file, process.env.FAKE_SEAT_SERVER, "--no-browser", "--auth-dir", process.env.FAKE_SEAT_AUTH],
-    { stdio: ["pipe", "pipe", "ignore"], env },
-  );
+  // The bridge finds its daemon only by the environment the harness hands it — as a real MCP
+  // entry does; with no auth dir there it would open the machine's own home: never here.
+  if (!env.ISKRON_BRIDGE_AUTH_DIR)
+    return { standing: null, child: null, why: "no ISKRON_BRIDGE_AUTH_DIR for the bridge" };
+  const child = spawn(process.execPath, [file, process.env.FAKE_SEAT_SERVER, "--no-browser"], {
+    stdio: ["pipe", "pipe", "ignore"],
+    env,
+  });
   const waiting = new Map();
   createInterface({ input: child.stdout }).on("line", (l) => {
     let m;

@@ -33,6 +33,7 @@ appendFileSync(
     cwd: process.cwd(),
     spawned_for: process.env.ISKRON_SPAWNED_FOR ?? null,
     orchestra: process.env.ISKRON_ORCHESTRA ?? null,
+    auth_dir: process.env.ISKRON_BRIDGE_AUTH_DIR ?? null,
     mcp,
   }) + "\n",
 );

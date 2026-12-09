@@ -82,6 +82,8 @@ test("agy: stream-json print mode in the run's tree, -p last with the brief, the
   assert.ok(!run.dsh.mark.startsWith(run.worktree), "the log lies outside the tree");
   assert.equal(call.cwd, run.worktree);
   assert.deepEqual(JSON.parse(call.spawned_for), { invite: 55, room: ROOM });
+  // Review round 2, finding 8: the bridge inherits agy's environment — the daemon's auth dir in it.
+  assert.equal(call.auth_dir, o.dir);
   assert.deepEqual(JSON.parse(o.seats()[0].spawned_for), { invite: 55, room: ROOM });
   assert.match(run.dsh.session, /^[0-9a-f-]{36}$/, "init's conversation_id");
 });

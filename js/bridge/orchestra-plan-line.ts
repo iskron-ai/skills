@@ -43,6 +43,7 @@ export function planLine(
         mark: kind.mark("<launch mark>", "<run dir>"),
         pair: "<pair>",
         gitDir: "<shared git-dir of the tree>",
+        authDir: "<daemon auth dir>",
       }),
       `(cwd ${worktree}, env spawned_for)`,
     ].join(" ");

@@ -12,10 +12,17 @@ import type { Run } from "./orchestra-runs.ts";
 /** The started process's pid; null — it did not start. */
 export async function spawnOwn(
   run: Run,
-  got: { bin: string; argv: string[]; events: string; stderr: string },
+  got: {
+    bin: string;
+    argv: string[];
+    events: string;
+    stderr: string;
+    env?: Record<string, string>;
+  },
 ): Promise<number | null> {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
+    ...got.env,
     [SPAWNED_FOR_ENV]: JSON.stringify({ invite: run.pair ?? run.invite, room: run.room }),
   };
   delete env[envName("ORCHESTRA")]; // the raised agent's bridge gets no raising consent

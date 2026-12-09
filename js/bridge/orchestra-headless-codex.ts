@@ -8,7 +8,7 @@
 // `codex exec resume <id> <word>`; resume has no -s, -C or --add-dir — the sandbox rides
 // `-c sandbox_mode=`, the shared git-dir `-c sandbox_workspace_write.writable_roots=`.
 import { PLUGIN_NAME, RUN_MARK_KEY, SPAWNED_FOR_ENV } from "../delivery/index.ts";
-import { ownBridge } from "./orchestra-headless-bridge.ts";
+import { bridgeEnv, ownBridge } from "./orchestra-headless-bridge.ts";
 import type { HeadlessKind, TurnRead } from "./orchestra-headless-types.ts";
 
 /** -s's choices as codex-cli 0.153.4 names them. */
@@ -28,26 +28,19 @@ export const CODEX: HeadlessKind = {
   model: (m) => m !== "" && !/\s/.test(m),
   ready() {
     const own = ownBridge();
-    if (!own) return { code: "codex_bridge_missing" };
-    const env = Object.entries(own.env).map(([k, v]) => `${server}.env.${k}=${toml(v)}`);
-    return {
-      found: {
-        command: `${server}.command=${toml(own.node)}`,
-        args: `${server}.args=[${toml(own.bridge)}]`,
-        env: JSON.stringify(env),
-      },
-    };
+    return own ? { found: own } : { code: "codex_bridge_missing" };
   },
   presetSession: false,
   markFlag: "-c",
   mark: (value) => `${RUN_MARK_KEY}=${toml(value)}`,
-  argv({ spec, found, model, brief, session, resume, mark, pair, gitDir }) {
+  argv({ spec, found, model, brief, session, resume, mark, pair, gitDir, authDir }) {
     const sandbox = spec.sandbox ?? DEFAULT_SANDBOX;
+    // Codex hands its server only this env (#12905): the pair, and the daemon's auth dir.
+    const env = { ...bridgeEnv(authDir), [SPAWNED_FOR_ENV]: pair };
     const config = [
-      found.command,
-      found.args,
-      ...(JSON.parse(found.env) as string[]),
-      `${server}.env.${SPAWNED_FOR_ENV}=${toml(pair)}`,
+      `${server}.command=${toml(found.node)}`,
+      `${server}.args=[${toml(found.bridge)}]`,
+      ...Object.entries(env).map(([k, v]) => `${server}.env.${k}=${toml(v)}`),
       mark,
     ].flatMap((c) => ["-c", c]);
     if (resume)

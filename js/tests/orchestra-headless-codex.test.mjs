@@ -87,6 +87,9 @@ test("codex: exec --json in the run's tree, the pair in the MCP server's env, th
     c.some((x) => /^mcp_servers\.[^.]+\.args=\[".*\.mjs"\]$/.test(x)),
     c.join(" "),
   );
+  // Review round 2, finding 8: Codex hands its server only its config's env — the auth dir rides it.
+  const auth = c.find((x) => /^mcp_servers\.[^.]+\.env\.ISKRON_BRIDGE_AUTH_DIR=/.test(x));
+  assert.equal(auth && JSON.parse(auth.slice(auth.indexOf("=") + 1)), o.dir, c.join(" "));
   assert.match(run.dsh.mark, /^[a-z]+_run="orchestra-[0-9a-f-]{36}"$/);
   assert.ok(c.includes(run.dsh.mark), "the mark is the whole -c token");
   assert.equal(call.cwd, run.worktree);

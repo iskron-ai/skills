@@ -148,11 +148,13 @@ export async function leadingDsh(
     FAKE_ORCA_LOG: orcaLog,
     // A stand-in harness that stands a real seat through this daemon (fake-seat.mjs).
     FAKE_SEAT_SERVER: `${fake.base}/mcp`,
-    FAKE_SEAT_AUTH: dir,
     FAKE_SEAT_REALM: REALM,
     FAKE_SEAT_KARTA: "931",
     ...env,
   };
+  // The daemon is named by --auth-dir alone: what its launches hand their bridges is the
+  // launch's own doing, never an auth dir inherited from the probe's environment.
+  delete daemonEnv.ISKRON_BRIDGE_AUTH_DIR;
   let daemon;
   const spawnDaemon = () => {
     daemon = spawn(NODE, [bridge ?? BRIDGE, "daemon", "--auth-dir", dir], {

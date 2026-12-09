@@ -67,6 +67,9 @@ test("force order: a harness a person started has no row — the stop word only,
       // A pair of an invite no run of the daemon has: the seat stands, no registry row names it.
       "-c",
       `mcp_servers.p.env.ISKRON_SPAWNED_FOR=${JSON.stringify(JSON.stringify({ invite: 98, room: ROOM }))}`,
+      // A person's own session reaches the same daemon by its own config.
+      "-c",
+      `mcp_servers.p.env.ISKRON_BRIDGE_AUTH_DIR=${JSON.stringify(o.dir)}`,
       "a person's own words",
     ],
     {
@@ -77,7 +80,6 @@ test("force order: a harness a person started has no row — the stop word only,
         FAKE_TOOL_STUBBORN: "1",
         FAKE_SEAT_BRIDGE: process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE,
         FAKE_SEAT_SERVER: `${o.fake.base}/mcp`,
-        FAKE_SEAT_AUTH: o.dir,
         FAKE_SEAT_REALM: REALM,
         FAKE_SEAT_KARTA: "931",
       },

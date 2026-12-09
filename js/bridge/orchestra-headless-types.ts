@@ -48,6 +48,8 @@ export interface HeadlessLaunch {
   pair: string;
   /** The run's tree's shared git-dir: a sandbox must let its commits in (#10777). */
   gitDir: string | null;
+  /** The daemon's auth dir: the run's bridge must join this daemon, not the home's. */
+  authDir: string;
 }
 
 export interface HeadlessKind {

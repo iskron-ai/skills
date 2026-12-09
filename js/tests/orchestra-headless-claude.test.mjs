@@ -79,6 +79,8 @@ test("claude: launched -p stream-json with its own session uuid, our bridge alon
   const servers = Object.values(call.mcp?.mcpServers ?? {});
   assert.equal(servers.length, 1, JSON.stringify(call.mcp));
   assert.match(servers[0].args.at(-1), /\.mjs$/, "the bridge file");
+  // Review round 2, finding 8: the MCP entry names the daemon's auth dir itself.
+  assert.equal(servers[0].env?.ISKRON_BRIDGE_AUTH_DIR, o.dir, JSON.stringify(servers[0]));
   assert.equal(call.cwd, run.worktree);
   assert.deepEqual(JSON.parse(call.spawned_for), { invite: 52, room: ROOM });
   assert.equal(call.orchestra, null);

@@ -5,23 +5,17 @@
 // system/init with the session id; the turn ends with `result`, is_error false for a clean one
 // (an API error is is_error true and exit 1). The continuation is `--resume <id>`.
 import { PLUGIN_NAME } from "../delivery/index.ts";
-import { ownBridge } from "./orchestra-headless-bridge.ts";
+import { bridgeEnv, ownBridge } from "./orchestra-headless-bridge.ts";
 import type { HeadlessKind, TurnRead } from "./orchestra-headless-types.ts";
 
 /** --permission-mode's choices as Claude Code 2.1.339 names them. */
 const MODES = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"];
 const DEFAULT_MODE = "acceptEdits";
 
-/** Our bridge as the run's MCP server: the daemon's own runtime and file. */
-const mcpConfig = (own: NonNullable<ReturnType<typeof ownBridge>>): string =>
+/** Our bridge as the run's MCP server: the daemon's own runtime and file, its auth dir. */
+const mcpConfig = (node: string, bridge: string, authDir: string): string =>
   JSON.stringify({
-    mcpServers: {
-      [PLUGIN_NAME]: {
-        command: own.node,
-        args: [own.bridge],
-        ...(Object.keys(own.env).length ? { env: own.env } : {}),
-      },
-    },
+    mcpServers: { [PLUGIN_NAME]: { command: node, args: [bridge], env: bridgeEnv(authDir) } },
   });
 
 export const CLAUDE: HeadlessKind = {
@@ -34,14 +28,14 @@ export const CLAUDE: HeadlessKind = {
   model: (m) => m !== "" && !/\s/.test(m),
   ready() {
     const own = ownBridge();
-    return own ? { found: { mcp: mcpConfig(own) } } : { code: "claude_bridge_missing" };
+    return own ? { found: own } : { code: "claude_bridge_missing" };
   },
   // -n/--name is the session's display name: the launch's mark rides there (Claude Code 2.1.339
   // takes it with --resume too).
   markFlag: "--name",
   mark: (value) => value,
   presetSession: true,
-  argv: ({ spec, found, model, brief, session, resume, mark }) => [
+  argv: ({ spec, found, model, brief, session, resume, mark, authDir }) => [
     "-p",
     "--output-format",
     "stream-json",
@@ -54,7 +48,7 @@ export const CLAUDE: HeadlessKind = {
     "--permission-mode",
     spec.permission_mode ?? DEFAULT_MODE,
     "--mcp-config",
-    found.mcp,
+    mcpConfig(found.node, found.bridge, authDir),
     "--strict-mcp-config",
     brief,
   ],

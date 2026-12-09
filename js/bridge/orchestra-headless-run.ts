@@ -10,6 +10,7 @@ import type { DshSpec } from "./orchestra-dsh.ts";
 import { ownFiles, sharedGitDir } from "./orchestra-dsh.ts";
 import { launchDsh } from "./orchestra-dsh-run.ts";
 import { HEADLESS, headlessReady } from "./orchestra-headless.ts";
+import { AUTH_DIR_ENV } from "./orchestra-headless-bridge.ts";
 import type { HeadlessSpec } from "./orchestra-headless-types.ts";
 import { launchOwn } from "./orchestra-own-launch.ts";
 import type { Run } from "./orchestra-runs.ts";
@@ -44,9 +45,13 @@ export function launchHeadless(
         mark,
         pair: JSON.stringify({ invite: run.pair ?? run.invite, room: run.room }),
         gitDir: sharedGitDir(run.tree.commonDir),
+        authDir,
       }),
       events: files.events,
       stderr: files.stderr,
+      // A bridge the harness raises from its environment (pi's extension, agy's global entry)
+      // joins this daemon by it, not the home's.
+      env: { [AUTH_DIR_ENV]: authDir },
       mark,
       ...(session ? { assigned: session } : {}),
     };

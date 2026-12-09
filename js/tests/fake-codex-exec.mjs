@@ -37,13 +37,16 @@ const mode = process.env.FAKE_CODEX_MODE || "ok";
 const say = (e) => process.stdout.write(JSON.stringify(e) + "\n");
 say({ type: "thread.started", thread_id: id });
 say({ type: "turn.started" });
-// The MCP server's environment as Codex builds it: its config's env, nothing of the parent's pair.
-const pairKey = Object.keys(config).find((k) =>
-  /^mcp_servers\.[^.]+\.env\.ISKRON_SPAWNED_FOR$/.test(k),
+// The MCP server's environment as Codex builds it (#12905): nothing of the parent's ISKRON_*
+// variables — observed live, a parent's variable did not reach the server — and every variable
+// its config's env names.
+const env = Object.fromEntries(
+  Object.entries(process.env).filter(([k]) => !k.startsWith("ISKRON_")),
 );
-const env = { ...process.env };
-delete env.ISKRON_SPAWNED_FOR;
-if (pairKey) env.ISKRON_SPAWNED_FOR = String(config[pairKey]);
+for (const [k, v] of Object.entries(config)) {
+  const m = /^mcp_servers\.[^.]+\.env\.([A-Z0-9_]+)$/.exec(k);
+  if (m) env[m[1]] = String(v);
+}
 await seated(`codex-${process.pid}`, env);
 if (mode === "tool") toolChild();
 if (mode === "hang" || mode === "tool") setInterval(() => {}, 1000);

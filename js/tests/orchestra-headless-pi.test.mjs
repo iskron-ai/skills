@@ -70,6 +70,8 @@ test("pi: launched as -p --mode json with its own session uuid, the extension an
   assert.equal(call.cwd, run.worktree);
   assert.deepEqual(JSON.parse(call.spawned_for), { invite: 51, room: ROOM });
   assert.equal(call.orchestra, null, "the raised agent gets no raising consent");
+  // Review round 2, finding 8: the bridge pi's extension raises finds this daemon, not the home's.
+  assert.equal(call.auth_dir, o.dir, "the daemon's auth dir in pi's environment");
   const brief = call.argv.at(-1);
   assert.ok(brief.startsWith(`start ${REALM} #931 `), brief);
   assert.equal(run.dsh.session, id, "the session id is recorded on the row");
