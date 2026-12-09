@@ -1,9 +1,24 @@
 import assert from "node:assert/strict";
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { fixture, refreshSkills, skillsAttr, skillsRoot } from "./skillrefresh-kit.mjs";
+
+test("a git installation without a version marker reads its own plugin manifest", async () => {
+  await fixture(async ({ dir, root }) => {
+    writeFileSync(join(root, "establish-mcp", "scripts", "iskron.mjs"), "// git bridge");
+    mkdirSync(join(dir, ".git"));
+    mkdirSync(join(dir, ".claude-plugin"));
+    writeFileSync(join(dir, ".claude-plugin", "plugin.json"), JSON.stringify({ version: "8.24.0" }));
+    assert.equal(skillsAttr().version, "8.24.0");
+    writeFileSync(join(root, "establish-mcp", "scripts", "iskron.mjs"), 'const VERSION = "7.9.0";');
+    assert.equal(skillsAttr().version, "7.9.0", "the installed bridge marker wins");
+    writeFileSync(join(root, "establish-mcp", "scripts", "iskron.mjs"), "// git bridge");
+    writeFileSync(join(dir, ".claude-plugin", "plugin.json"), JSON.stringify({ version: "bad" }));
+    assert.equal(skillsAttr().version, "unknown");
+  });
+});
 
 test("plugin refresh is explicitly excluded, not an old-version disk watcher", async () => {
   await fixture(async ({ dir, root, scope, calls }) => {
