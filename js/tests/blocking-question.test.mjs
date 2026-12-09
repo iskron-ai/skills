@@ -233,6 +233,7 @@ test("question audit never starts the plugin's adjacent bridge", () => {
   );
   const result = run(["check-rituals", "--json", dir], { OPENCODE_CONFIG_DIR: config });
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.doesNotMatch(result.stderr, /bridge not found|мост не найден/i);
   assert.equal(existsSync(marker), false, "auditing hooks must not start a colocated bridge");
 });
 
