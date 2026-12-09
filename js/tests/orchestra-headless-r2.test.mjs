@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 
-import { alive, brokenPs, harness, settle } from "./headless-proc-kit.mjs";
+import { alive, brokenPs, settle } from "./headless-proc-kit.mjs";
+import { hungAgy, launched as standIn, readings } from "./proc-rules-kit.mjs";
 
 process.env.ISKRON_ORDER_FORCE_MS = "1";
 process.env.ISKRON_HEADLESS_HANG_MS = "1";
@@ -18,15 +19,7 @@ const { endHung } = await import("../bridge/orchestra-headless-hang.ts");
 
 const BIRTH = "lstart= -p"; // a pid's own birth reading
 const TREE = "-A"; // the whole table
-const launched = async (t, harnessName = "pi") => {
-  const m = `orchestra-${randomUUID()}`;
-  const p = await harness(t, ["-p", "--name", m]);
-  proc.exits.clear();
-  return {
-    p,
-    r: { harness: harnessName, dsh: { pid: p.root, born: p.born, events: "/x", mark: m } },
-  };
-};
+const launched = (t) => standIn(t, proc.exits);
 
 const ROWS = [
   [
@@ -105,11 +98,8 @@ const ROWS = [
         },
       };
       const killed = [];
-      const reading = (tree) => ({
-        birth: async () => ({ born: "B" }),
-        capture: async () => tree,
-        kill: (pid, s) => killed.push([pid, s]),
-      });
+      const reading = (tree) =>
+        readings({ births: { [S]: { born: "B" } }, trees: { [S]: tree }, killed });
       await confirmStop(r, Date.now(), reading(null));
       assert.deepEqual(killed, []);
       assert.deepEqual(r.dsh.forced?.unknown, [`${S} process_tree_unread`], JSON.stringify(r.dsh));
@@ -131,20 +121,7 @@ const ROWS = [
   [
     "hang — the tree not read: nothing marked, the next pass stops it",
     async (t) => {
-      const m = "/tmp/orchestra-r2-hang.log";
-      const p = await harness(t, ["--log-file", m, "-p", "brief"]);
-      proc.exits.clear();
-      const r = {
-        harness: "agy",
-        dsh: {
-          pid: p.root,
-          born: p.born,
-          events: "/x",
-          mark: m,
-          final: "ERROR",
-          final_at: "2026-12-01T10:00:00.000Z",
-        },
-      };
+      const { p, r } = await hungAgy(t, proc.exits);
       const heal = brokenPs(t, TREE);
       await endHung(r, () => []);
       assert.equal(r.dsh.hung, undefined);
