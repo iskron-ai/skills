@@ -40,6 +40,41 @@ test("a dying session's end goes as the vest naming its harness session: the sea
   );
 });
 
+// The human's archive is the human's «stop» (#12759): the seat goes by the account's hand —
+// DELETE /standings/{id}, no X-NKS-Session-Id, no vest; an archive by anyone else keeps the vest
+// with its kind in the reason, and nothing is removed. The api's stop trace is not modelled.
+for (const [by, person] of [
+  ["person", true],
+  ["runner", false],
+])
+  test(`an archive by ${by}: ${person ? "the seat removed by the account's hand, no vest" : "the vest, no removal"}`, async () => {
+    await withMux(async ({ fake, mux, session }) => {
+      fake.state.endVest = true;
+      const a = await session();
+      await a.rpc("iskron/check", { session: "ses-A" });
+      await a.stand({ realm: "nks-dev", karta: 931, name: "archived" });
+      const chan = channelOf(fake, "archived");
+      await muxCarrying(fake, mux, [chan]);
+      await a.rpc("iskron/end", { event: "session_closed", kind: "archived", by });
+      await sleep(300);
+      const dels = fake.state.orders.human.filter((h) => h.method === "DELETE");
+      if (person) {
+        assert.equal(dels.length, 1, JSON.stringify(dels));
+        assert.equal(dels[0].session, null, "no X-NKS-Session-Id: the account's hand");
+        assert.deepEqual(fake.state.endEvents, [], "no vest");
+      } else {
+        assert.deepEqual(dels, []);
+        assert.deepEqual(fake.state.endEvents, [
+          {
+            event: "session_ended",
+            harness_session_id: "ses-A",
+            reason: `harness_session_archived:${by}`,
+          },
+        ]);
+      }
+    });
+  });
+
 // An api before the vest (production 0.218.1): 422 event_unknown — today's event once, and the
 // daemon keeps today's event for that api from then on.
 test("an api that knows no vest gets today's event once, and keeps it for the daemon's life", async () => {
