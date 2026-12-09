@@ -7,9 +7,16 @@ const TACT_MS = Number(process.env[envName("ORCHESTRA_TACT_MS")]) || 60_000;
 export function tactLog(): (said: string) => string {
   let previous = new Set<string>();
   return (said) => {
-    const lines = said.split("\n");
-    const refusals = new Set(lines.filter((line) => /caller_(unknown|not_allowed)/.test(line)));
-    const fresh = lines.filter((line) => !refusals.has(line) || !previous.has(line));
+    const lines = said.split("\n").flatMap((line) => line.split("; "));
+    const key = (line: string): string | null => {
+      const row = line.replace(/^leading: /, "");
+      return /(?:^| )invite \d+: caller_(?:unknown|not_allowed)$/.test(row) ? row : null;
+    };
+    const refusals = new Set(lines.map(key).filter((row): row is string => row !== null));
+    const fresh = lines.filter((line) => {
+      const row = key(line);
+      return row === null || !previous.has(row);
+    });
     const repeated = [...refusals].filter((line) => previous.has(line)).length;
     previous = refusals;
     if (repeated) fresh.push(`${repeated} repeated caller refusal(s)`);
