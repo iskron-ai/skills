@@ -9,7 +9,7 @@ import { CFG, parseArgs, setConfig } from "../bridge/config.ts";
 import { keyOf } from "../bridge/holdrecord.ts";
 import { type Config } from "../bridge/types.ts";
 import { envName, STOP_CLI, type StopCliWords } from "../delivery/index.ts";
-import { apiBase } from "../shared/channel.ts";
+import { apiBase } from "../shared/api/door.ts";
 import { setLang, words } from "../shared/lang.ts";
 import { type PlaceSnapshot, type SessionSnapshot } from "../shared/snapshot.ts";
 import { defaultAuthDir, holdFilePathOf } from "../shared/standings.ts";

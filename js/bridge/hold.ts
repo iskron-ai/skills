@@ -5,7 +5,8 @@
 // the watchdog, and MCP notifications/message under LOGGERS.channel for pi.
 // One socket per channel, places of several graphs on it (#5838, places.ts).
 // The busy text is written by the doer beside the socket (#4231) and published by the bridge.
-import { type HoldOptions, isDirectWord, statusUrl as deriveStatusUrl } from "../shared/channel.ts";
+import { statusUrl as deriveStatusUrl } from "../shared/api/channel.ts";
+import { type HoldOptions, isDirectWord } from "../shared/channel.ts";
 import { isGraphInbox } from "../shared/graph-inbox.ts";
 import { bindAll } from "../shared/scope.ts";
 import { deliveryKeys, isLifeCheck, noteSeen } from "../shared/seen.ts";
