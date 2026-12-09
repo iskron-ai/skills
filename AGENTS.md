@@ -168,11 +168,12 @@ Markdown `skills/<name>/SKILL.md` (+ `references/*.md`) на скилл — об
 | Линт / формат / типы | `make lint`, `make format-check` (`make format` чинит), `make typecheck` (strict; против настоящих типов pi и OpenCode) |
 | Включить хук автосборки | `make hooks` (`core.hooksPath -> .githooks`) — не при занятом `core.hooksPath` (#4522) |
 | Содержимое бандла | `unzip -l <name>.skill` |
-| Гейт CI локально | `make check` (= validate + check-bundles + check-surface + check-core + lint + format-check + typecheck + check-js + check-frozen + test) |
+| Гейт CI локально | `make check` (= validate + check-bundles + check-surface + check-core + check-api-paths + lint + format-check + typecheck + check-js + check-frozen + test) |
 | Фронтматтер, обещанные файлы, имена скиллов | `make validate` (чистый Node) |
 | Сверить бандлы с исходниками | `make check-bundles` |
 | Сверить корпус со снимком поверхности | `make check-surface` (офлайн) |
 | Граница ядра моста | `make check-core` (офлайн): в `js/{bridge,shared,opencode,extension,watchdog,cli}` ни кириллицы, ни имени продукта, ни вызова `L(` — в тексте и в пути |
+| Адреса api только в модулях областей | `make check-api-paths` (офлайн): путь двери api в `js/{bridge,shared,opencode,extension,watchdog,cli,dsh}` вне `js/shared/api/` роняет гейт (#12838) |
 | Все пробы отгружаемого кода | `make test` (офлайн, против собранных выходов: фейк NKS + OAuth, подставные мост и сокет; `make test-coverage` — с покрытием) |
 | Пробы по предметам | `make test-extension` (pi), `make test-opencode`, `make test-codex`, `make test-watchdog`, `make test-stand`, `make test-update` (под `ISKRON_BRIDGE_NO_UPDATE=1`) — все входят в `make test` |
 | Пробы моста под Bun OpenCode | `ISKRON_NODE=$(which opencode) BUN_BE_BUN=1 make test` — условие «Node не нужен» |
