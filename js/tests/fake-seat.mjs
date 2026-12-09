@@ -4,7 +4,9 @@
 // adds nothing of its own), and stands the call's role with the spawned-for pair the environment
 // carries. The daemon then holds the seat by this child's pid, inside the run's tree.
 // FAKE_SEAT_BRIDGE — the bridge file; FAKE_SEAT_SERVER — the MCP address; FAKE_SEAT_REALM,
-// FAKE_SEAT_KARTA — the role. Without FAKE_SEAT_BRIDGE no seat is stood.
+// FAKE_SEAT_KARTA — the role. Without FAKE_SEAT_BRIDGE no seat is stood. FAKE_SEAT_PULSE — as
+// pi's extension (extension/pulse.ts): the turn's word goes to the bridge the moment it says the
+// seat is held, mid-stand; then one later tool call, its outcome recorded as `later`.
 import { spawn } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -39,6 +41,7 @@ export async function seated(name, env = process.env, entry) {
         bridge: seat.child?.pid ?? null,
         standing: seat.standing,
         spawned_for: env.ISKRON_SPAWNED_FOR ?? null,
+        ...(seat.later !== undefined ? { later: seat.later } : {}),
         ...(seat.why ? { why: seat.why } : {}),
       }) + "\n",
     );
@@ -96,6 +99,7 @@ export async function standSeat(name, env = process.env, entry) {
   logProc(process.pid);
   logProc(child.pid);
   const waiting = new Map();
+  const pulses = [];
   createInterface({ input: child.stdout }).on("line", (l) => {
     let m;
     try {
@@ -104,6 +108,9 @@ export async function standSeat(name, env = process.env, entry) {
       return;
     }
     waiting.get(m.id)?.(m);
+    const ev = m.method === "notifications/message" && m.params?.logger === "iskron-channel";
+    if (ev && process.env.FAKE_SEAT_PULSE && m.params.data?.kind === "held")
+      pulses.push(call("iskron/pulse", { state: "busy" }));
   });
   let seq = 0;
   const call = (method, params) =>
@@ -125,5 +132,19 @@ export async function standSeat(name, env = process.env, entry) {
   const seat = r.result?.structuredContent?.seats?.[0];
   // A refused stand says why in the record, for the probe that waits on it.
   const why = seat ? undefined : JSON.stringify(r.error ?? r.result?.content?.[0]?.text ?? r);
-  return { standing: seat?.seat_id ?? null, child, ...(why ? { why: why.slice(0, 400) } : {}) };
+  let later;
+  if (process.env.FAKE_SEAT_PULSE) {
+    await Promise.all(pulses);
+    const l = await call("tools/call", {
+      name: "iskron_channel",
+      arguments: { action: "list", realm: process.env.FAKE_SEAT_REALM },
+    });
+    later = l.result && !l.result.isError ? "ok" : JSON.stringify(l).slice(0, 300);
+  }
+  return {
+    standing: seat?.seat_id ?? null,
+    child,
+    ...(why ? { why: why.slice(0, 400) } : {}),
+    ...(later !== undefined ? { later } : {}),
+  };
 }

@@ -21,6 +21,7 @@ import {
 import { otherRealm } from "./realms.ts";
 import { type Refusal, refusalOf } from "./refusal.ts";
 import { registerRaw } from "./registergate.ts";
+import { movesSettled } from "./seatmoves.ts";
 import { noteSkills } from "./skillwatch.ts";
 import { debug, log } from "./streams.ts";
 import { seatLeftJudgedBy, type Standing, state } from "./transport.ts";
@@ -93,9 +94,16 @@ export async function ensureStanding(): Promise<string | null> {
   return replayStanding();
 }
 
-function replayStanding(): Promise<string | null> {
-  if (!state.standing || !state.sessionId) return Promise.resolve(null);
-  if (state.standingSession === state.sessionId) return Promise.resolve(null);
+const bound = (): boolean =>
+  !state.standing || !state.sessionId || state.standingSession === state.sessionId;
+
+async function replayStanding(): Promise<string | null> {
+  if (bound()) return null;
+  // A seat move under way binds the session itself — a stand between its connect and its
+  // register: a call meanwhile (pi's turn word on the seat held) waits for it, never registers
+  // beside it; the api refuses the second register of a seat (registerlock.ts).
+  await movesSettled();
+  if (bound()) return null;
   if (R.inFlight) return R.inFlight; // wait for the replay already running
   R.inFlight = (async () => {
     // One move: the main seat and every seat beside (#7439, #11030); a re-registration — the return gate.

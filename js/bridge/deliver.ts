@@ -56,6 +56,7 @@ import { isPulseCall, runPulse } from "./pulse.ts";
 import { observeRealityReply, refuseRealityWrite } from "./reality-gate.ts";
 import { localRealm, localRealmList } from "./realmask.ts";
 import { refusalOf } from "./refusal.ts";
+import { rawRegister } from "./registerlock.ts";
 import { isRead } from "./repeat.ts";
 import { noteReply } from "./replynotes.ts";
 import { isCheckCall, isResumeCall } from "./resume.ts";
@@ -317,8 +318,8 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
       // Raw connect/mint runs under an intent until the hold record (graph @nks/nks-dev, node #6706).
       endTaking =
         msg.params?.name === tool("channel") ? beginTaking(msg.params.arguments ?? {}) : null;
-      const send = () =>
-        takes ? withCallOrigin(msg.id, () => post(msg, forward)) : post(msg, forward);
+      const raw = () => rawRegister(msg.params?.arguments ?? {}, () => post(msg, forward));
+      const send = () => (takes ? withCallOrigin(msg.id, raw) : post(msg, forward));
       // Every upstream initialize goes through the machine's gate (returngate.ts, #11375): a thin
       // bridge's replayed handshake to a session new to it (a successor after a handover or a
       // self-update) as a return; any other (new thin bridges after a plugin reload) as an open.
