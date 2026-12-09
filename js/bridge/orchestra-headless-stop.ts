@@ -47,7 +47,11 @@ const IO: StopIo = {
   kill: (pid, s) => process.kill(pid, s),
 };
 
-/** The signalled tree read again: every captured pid gone — the stop is done. True — done.
+/** One captured process: pid and birth together — never the pid alone (#12752). */
+const same = (a: Proc, b: Proc): boolean => a.pid === b.pid && a.born === b.born;
+
+/** The signalled tree read again: every captured process gone — no process on its pid with its
+ * birth (another birth there means the captured one is gone) — the stop is done. True — done.
  * Past the grace, the survivors and their present descendants get SIGKILL once. */
 export async function confirmStop(r: Run, now = Date.now(), io: StopIo = IO): Promise<boolean> {
   const d = r.dsh;
@@ -89,12 +93,13 @@ async function escalate(
       skipped.push(p.pid);
       continue;
     }
-    for (const q of sub) if (!kill.some((k) => k.pid === q.pid)) kill.push(q);
+    for (const q of sub) if (!kill.some((k) => same(k, q))) kill.push(q);
   }
-  // What escalation found joins the set whose end confirms the stop.
+  // What escalation found joins the set whose end confirms the stop — by pid and birth: a new
+  // process on a reused pid is another member, tracked by its own birth.
   const signalled = d.signalled;
   if (signalled)
-    for (const q of kill) if (!signalled.tree.some((t) => t.pid === q.pid)) signalled.tree.push(q);
+    for (const q of kill) if (!signalled.tree.some((t) => same(t, q))) signalled.tree.push(q);
   const got = await signalTree(kill, "SIGKILL", io);
   d.forced = {
     at: new Date(now).toISOString(),
