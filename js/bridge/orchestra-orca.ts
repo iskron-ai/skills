@@ -12,7 +12,7 @@ const FLAGS = ["agent", "worktree", "model", "prompt", "surface", "json"];
 export function run(
   args: string[],
   timeoutMs: number,
-  command: "orca" | "ssh" | "git" = "orca",
+  command: "orca" | "orca-ide" | "ssh" | "git" = "orca",
   cwd?: string,
 ): Promise<{ code: number | string; out: string; err: string }> {
   return new Promise((resolve) => {
@@ -40,6 +40,10 @@ export function run(
             : typeof e.code === "number"
               ? e.code
               : (e.code ?? 1);
+        if (code === "ENOENT" && command === "orca") {
+          void run(args, timeoutMs, "orca-ide", cwd).then(resolve);
+          return;
+        }
         resolve({ code, out: String(stdout ?? ""), err: String(stderr ?? "") });
       },
     );
@@ -62,6 +66,12 @@ export async function orcaReady(onVersion?: (version: string) => void): Promise<
     /* below */
   }
   return "orca_schema_unverified";
+}
+
+export async function orcaAdmission(): Promise<string> {
+  let version = "version unavailable";
+  const refusal = await orcaReady((v) => (version = v || version));
+  return `Orca ${version}: schema ${refusal ?? "ready"}`;
 }
 
 /** A remote url in the repository form of #4518: host/org/repo, no scheme, user or .git. */

@@ -134,6 +134,26 @@ test("raise: the daemon's own timer leads — no step is asked", async (t) => {
   assert.equal(o.launches().length, 1, "the timer raised the agent by itself");
 });
 
+test("Orca admission appears in status and dry run and accepts the orca-ide executable", async (t) => {
+  const o = await leading(t, { env: { FAKE_ORCA_IDE_ONLY: "1" } });
+  await o.queue([invite(9, GOOD)]);
+  const status = await cli(o.dir, ["status"]);
+  const dry = await cli(o.dir, ["step", "--dry-run"]);
+  assert.match(status.out, /Orca 1\.4\.242.*schema.*ready/i, status.out);
+  assert.match(dry.out, /Orca 1\.4\.242.*schema.*ready/i, dry.out);
+  const real = await o.step();
+  assert.match(real.out, /invite 9: launched/, real.out);
+});
+
+test("Orca admission shows a schema refusal in status and dry run", async (t) => {
+  const o = await leading(t, { env: { FAKE_ORCA_LAUNCH_FLAGS: "agent,worktree" } });
+  await o.queue([invite(9, GOOD)]);
+  for (const args of [["status"], ["step", "--dry-run"]]) {
+    const r = await cli(o.dir, args);
+    assert.match(r.out, /Orca 1\.4\.242.*orca_schema_unverified/i, r.out);
+  }
+});
+
 test("raise: the timer skips its tact while the last one runs — no chain of tacts behind a slow one", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iskron-hold-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -239,7 +259,7 @@ test("on --launcher: an existing description is not touched; a new one without -
   assert.equal(JSON.parse(readFileSync(join(o.dir, "run", "orchestra.json"), "utf8")).on, false);
 });
 
-test("dry run: says what one tact would raise or refuse, and touches nothing — no orca, no cursor, no registry, no order", async (t) => {
+test("dry run: says what one tact would raise or refuse, with no launch, cursor, registry or order", async (t) => {
   const o = await leading(t, {
     descriptions: (checkout) => [describe({ body: { checkouts: { [REPO]: checkout } } })],
   });
@@ -273,7 +293,7 @@ test("dry run: says what one tact would raise or refuse, and touches nothing —
     r.out,
   );
   assert.equal(o.launches().length + o.closes().length, 0, "orca was not called");
-  assert.ok(!existsSync(join(o.dir, "orca.log")), "not even for its version");
+  assert.ok(!existsSync(join(o.dir, "orca.log")), "only version and schema were read");
   assert.deepEqual(
     ["orchestra-cursors.json", "orchestra-runs.json", "orchestra-orders.json"].map((f) =>
       existsSync(join(run, f)),
@@ -478,7 +498,7 @@ test("clone: a dry run judges Orca's checkout as there — the slot follows the 
     r.out,
   );
   assert.match(r.out, /invite 9: .*limit_reached/, r.out);
-  assert.ok(!existsSync(join(o.dir, "orca.log")), "not even an Orca source read");
+  assert.ok(!existsSync(join(o.dir, "orca.log")), "no Orca checkout read");
   assert.equal(r.out.includes(o.dir), false, "private source paths stay local");
 });
 
