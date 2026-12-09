@@ -6488,3 +6488,40 @@ for (const [kind, structured, address] of [
     assert.equal(placeOf(again), "proba", textOf(again));
     assert.equal(fake.state.counts.connect, connects, "the own seat comes back, no connect");
   });
+
+// Live 09.12, case №6418 [205]: a run raised for invite 105 stood under the name of the ended
+// run of invite 29, returned that run's seat from disk, and the old run's own stop order on the
+// seat id stopped the new run. A launch returns from disk only a seat stood for its own pair.
+for (const [label, pair, resumes] of [
+  ["another launch", { ...SPAWN, invite: 105 }, false],
+  ["the same launch", SPAWN, true],
+])
+  test(`#12863: a hold record stood for launch 7, a stand under ${label} — ${resumes ? "returned" : "not returned"} from disk`, async (t) => {
+    const { fake, dir, bridge } = await ready(t, INIT, {
+      ISKRON_SPAWNED_FOR: JSON.stringify(SPAWN),
+    });
+    fake.state.structured = true;
+    fake.state.futureArgs.iskron_channel = ["spawned_for"];
+    const args = { realm: "nks-dev", karta: 931, name: "bot" };
+    const stood = await bridge.call("tools/call", { name: "iskron_stand", arguments: args });
+    assert.ok(!stood.result?.isError, textOf(stood));
+    await bridge.stop();
+    await until(() => fake.state.ws.size === 0, "the old run's socket to close");
+    const connects = fake.state.counts.connect;
+    const next = startBridge(fake.mcpUrl, dir, process.cwd(), {
+      ISKRON_SPAWNED_FOR: JSON.stringify(pair),
+    });
+    t.after(() => next.stop());
+    assert.ok((await next.call("initialize", INIT)).result);
+    const r = await next.call("tools/call", { name: "iskron_stand", arguments: args });
+    assert.ok(!r.result?.isError, textOf(r));
+    const log = readFileSync(join(dir, "standings.log"), "utf8");
+    if (resumes) {
+      assert.match(log, /resumed-from-disk bot--931/);
+      assert.equal(fake.state.counts.connect, connects, "the own launch's seat comes back");
+    } else {
+      assert.doesNotMatch(log, /resumed-from-disk/, "another launch's seat is not taken");
+      assert.equal(fake.state.counts.connect, connects + 1, "the new launch takes its own seat");
+      assert.match(next.stderr, /stood for another launch — not returned/);
+    }
+  });

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import { parseCasePage } from "../bridge/orchestra-case-read.ts";
 import { revokedForRole } from "../bridge/orchestra-seat-revoked.ts";
-import { GOOD, invite, leading, leftEntry, ROOM } from "./orchestra-raise-kit.mjs";
+import { GOOD, invite, leading, leftEntry, REALM, ROOM } from "./orchestra-raise-kit.mjs";
 
 const role = "11111111-1111-4111-8111-111111111111";
 const other = "22222222-2222-4222-8222-222222222222";
@@ -321,6 +323,67 @@ for (const [what, by, satelliteOf, blocked] of [
     assert.equal(o.launches().length, blocked ? 0 : 1);
   });
 }
+
+// Live 09.12, case №6418 [205]: our own stop order on the seat of the earlier run reads in the
+// journal as a person's (#10052) — it is our end, the role is raised again; a person's stop
+// recorded on the row, or a seat we never ordered, still blocks.
+const earlier = (fields) => ({
+  realm: REALM,
+  room: ROOM,
+  invite: 2,
+  karta: 931,
+  state: "ended",
+  at: "2026-12-09T10:00:00.000Z",
+  standing_id: seat,
+  ...fields,
+});
+for (const [what, row, blocked] of [
+  [
+    "our own stop order recorded sent on the seat: launched",
+    earlier({ sent: [{ order: "o1", seat, reason: "client_exited" }] }),
+    false,
+  ],
+  [
+    "our own order of an earlier build (order_id among orders): launched",
+    earlier({ order_id: "o1", orders: ["o1"] }),
+    false,
+  ],
+  [
+    "a person's stop recorded on the row beside our order: seat_revoked",
+    earlier({
+      sent: [{ order: "o1", seat, reason: "client_exited" }],
+      foreign_stop: { id: "p1", state: "done", at: "t" },
+    }),
+    true,
+  ],
+  ["no order of ours on the seat: seat_revoked", earlier({}), true],
+])
+  test(`fresh invite after a left by person: ${what} (#12863)`, async (t) => {
+    const o = await leading(t);
+    writeFileSync(
+      join(o.dir, "run", "orchestra-runs.json"),
+      JSON.stringify({ runs: { [`${REALM}|${ROOM}|2`]: row } }) + "\n",
+    );
+    await o.queue([invite(3, GOOD)]);
+    o.fake.state.caseRooms[ROOM] = {
+      status: "open",
+      entries: [
+        { id: 1, kind: "joined", author_standing_id: seat, author_karta_node_id: role },
+        {
+          id: 2,
+          kind: "left",
+          author_kind: "platform",
+          author_standing_id: null,
+          line: { key: `member:${seat}` },
+          payload: { karta: { id: role, seq: 5 }, reason: "revoked", ended_by: "person" },
+        },
+        { id: 3, kind: "invite", to_karta_node_id: role },
+      ],
+    };
+    const r = await o.step();
+    assert.match(r.out, blocked ? /invite 3: seat_revoked/ : /invite 3: launched/, r.out);
+    assert.equal(o.launches().length, blocked ? 0 : 1);
+  });
 
 // Case №6388, nks-api f55a8162 (#4949): the left says who ended the seat. A process death —
 // ended_by self, harness_event process_died, no by — is the seat's own end: the role is raised

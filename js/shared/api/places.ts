@@ -55,6 +55,8 @@ export interface MyStanding {
   id?: unknown;
   standing_id?: unknown;
   ended_at?: unknown;
+  /** Why the seat ended, as the api names it (order_expired observed on LAB 09.12). */
+  ended_cause?: unknown;
 }
 
 /** GET /me/standings?standing={id} — the account's seat by its id. */

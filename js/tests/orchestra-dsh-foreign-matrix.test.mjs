@@ -63,7 +63,8 @@ async function check(t, state, own, phase = "dormant") {
       phase === "dormant"
         ? r.state === "dormant"
         : phase.endsWith("-exited")
-          ? r.state === "stopping" && !!r.tree?.exit
+          ? // A clean exit with the share open sleeps before any stop (#12863): no exit stop.
+            r.state === "dormant" && !!r.tree?.exit
           : phase === "continuation"
             ? r.state === "launched"
             : r.state === "raised",
