@@ -172,7 +172,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.24.1";
+var VERSION = "8.25.0";
 
 // js/delivery/words/asks.ts
 var ASK = {
@@ -236,8 +236,8 @@ function personCard(lang2, f, head2) {
     fronts.push(ru ? "ни одним фронтом не взята" : "taken by no front");
   if (d.malformed)
     fronts.push(ru ? `фронтов неверной формы: ${d.malformed}` : `malformed fronts: ${d.malformed}`);
-  const read = !d.read || d.read === "unknown" ? ru ? "неизвестно" : "unknown" : d.read;
-  return [head2, who, ...lastAct, ...fronts, `${ru ? "прочитано" : "read"}: ${read}`].join("; ");
+  const read2 = !d.read || d.read === "unknown" ? ru ? "неизвестно" : "unknown" : d.read;
+  return [head2, who, ...lastAct, ...fronts, `${ru ? "прочитано" : "read"}: ${read2}`].join("; ");
 }
 function clockNotice(lang2, kind2, f) {
   const ru = lang2 === "ru";
@@ -993,6 +993,9 @@ function namedFetch(input, init = {}) {
 }
 
 // js/shared/api/door.ts
+function areaRoot(base, area) {
+  return `${base}/${area}/v1`;
+}
 function apiBase(socketUrl) {
   return httpOrigin(socketUrl) + "/api";
 }
@@ -1793,7 +1796,7 @@ var cardRepeatText = (frame) => {
   if (frame.repeat !== true) return "";
   return words(FRAME_TEXT).cardRepeat(repeatNumber(frame.repeat_n));
 };
-var orNull = (v, read) => v === null || v === void 0 ? null : read(v) ?? void 0;
+var orNull = (v, read2) => v === null || v === void 0 ? null : read2(v) ?? void 0;
 function card(value) {
   const c = rec(value);
   const r = rec(c.room);
@@ -2704,7 +2707,7 @@ function secretOf(url) {
     return null;
   }
 }
-var muxUrlOf = (socketUrl) => `${apiBase(socketUrl).replace(/^http/, "ws")}/channel/mux`;
+var muxUrlOf = (socketUrl) => `${areaRoot(apiBase(socketUrl), "places").replace(/^http/, "ws")}/channel/mux`;
 
 // js/bridge/build.ts
 var BUILD = buildOf(import.meta.url);
@@ -4413,9 +4416,6 @@ var C2 = scoped(() => ({
   listing: null
 }));
 
-// js/bridge/holdwords.ts
-var holdWords = () => words(HOLD);
-
 // js/shared/clients.ts
 var OPENCODE_CLIENT = CLIENTS.opencode;
 var PI_CLIENT = CLIENTS.pi;
@@ -4476,12 +4476,6 @@ function dropAllExtras(reason, forget, own = false, ended = false) {
   if (forget) state2.places = [];
 }
 
-// js/bridge/away.ts
-var A = scoped(() => ({ away: false }));
-
-// js/bridge/bbrun.ts
-var T3 = scoped(() => ({ turned: false }));
-
 // js/bridge/caseexit.ts
 var LEAVE_CAP_MS = Number(process.env[envName("CASE_LEAVE_MS")]) || 1500;
 var joined = scoped(() => /* @__PURE__ */ new Map());
@@ -4497,7 +4491,7 @@ var M = scoped(() => ({
   handed: /* @__PURE__ */ new Map(),
   refused: /* @__PURE__ */ new Set()
 }));
-var T4 = scoped(() => ({ handed: /* @__PURE__ */ new Set(), taken: /* @__PURE__ */ new Set(), refused: false }));
+var T3 = scoped(() => ({ handed: /* @__PURE__ */ new Set(), taken: /* @__PURE__ */ new Set(), refused: false }));
 
 // js/bridge/muxsub.ts
 var EVERY = /* @__PURE__ */ Symbol("every seat");
@@ -4655,6 +4649,15 @@ onFellBack(
     if (!st.ok) log(`busy line held for the dispatcher not posted: ${st.body}`);
   })
 );
+
+// js/bridge/holdwords.ts
+var holdWords = () => words(HOLD);
+
+// js/bridge/away.ts
+var A = scoped(() => ({ away: false }));
+
+// js/bridge/bbrun.ts
+var T4 = scoped(() => ({ turned: false }));
 
 // js/bridge/orderjournal.ts
 var KEEP_MS2 = 24 * 36e5;
