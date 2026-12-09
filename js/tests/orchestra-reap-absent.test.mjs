@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { ASKS_PER_TACT, markAbsent, ROWS_PER_TACT } from "../bridge/orchestra-reap-absent.ts";
+import { heldBy } from "../bridge/orchestra-reap-held.ts";
 import {
   cli,
   describe,
@@ -66,6 +67,23 @@ const STOPPING = {
   reaped: "reap_exhausted",
   reap_tries: 3,
 };
+
+test("absent: an unreadable holder is read only once across all rows", async () => {
+  let reads = 0;
+  const held = heldBy(
+    () => [{ pid: 123, seats: ["seat"] }],
+    async () => {
+      reads++;
+      return { refused: "unreadable" };
+    },
+  );
+  const runs = Object.fromEntries(
+    Array.from({ length: 5 }, (_, i) => [`snapshot-${i}`, row({ ...RAISED, terminal: `t${i}` })]),
+  );
+  await markAbsent(runs, undefined, async () => "stale", held);
+  assert.equal(reads, 1);
+  assert.ok(Object.values(runs).every((r) => !r.terminal_absent));
+});
 
 async function laid(t, shape, env = {}, queued = true) {
   const o = await leading(t, { descriptions: () => [describe({ body: { limit: 1 } })], env });
