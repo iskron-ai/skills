@@ -91,9 +91,11 @@ export async function sandbox(t, cover) {
 function standInAgent(sent, { abortAtStart = false } = {}) {
   const jobs = [];
   const inTask = new Set();
+  const cancels = []; // Agent.cancel(cause) calls (dsh-agent runtime-types.d.ts:178-184)
   let running = null;
   const agent = {
     session: SESSION,
+    cancel: (cause) => cancels.push(cause),
     followup: (m) => {
       if (running) inTask.add(m);
       sent.push(m);
@@ -114,7 +116,7 @@ function standInAgent(sent, { abortAtStart = false } = {}) {
       return p;
     },
   };
-  return { agent, jobs, inTask };
+  return { agent, jobs, inTask, cancels };
 }
 
 /** The plugin over a stand-in dsh, its root agent hearing the seat; sent — what reached it. */
@@ -123,7 +125,7 @@ export async function hearingSession(t, cover, extra = {}, opts = {}) {
   const handlers = new Map();
   const logs = [];
   const sent = [];
-  const { agent, jobs, inTask } = standInAgent(sent, opts);
+  const { agent, jobs, inTask, cancels } = standInAgent(sent, opts);
   PLUGIN({
     on: (n, fn) => handlers.set(n, fn),
     logger: { info: (l) => logs.push(String(l)) },
@@ -157,7 +159,10 @@ export async function hearingSession(t, cover, extra = {}, opts = {}) {
     sent,
     jobs,
     inTask,
+    cancels,
     logs,
+    /** The bridge's word to the ear: the main seat was taken off (stophold.ts) — the stop. */
+    stop: () => box.send({ kind: "stopped", key: KEY, text: "ты остановлен" }),
     /** The wake word as the plugin's log line (#11362): the turn's end opens no turn. */
     wakes: () => logs.filter((l) => l.includes(TURN.ru.wake())).length,
     /** The bridge's word to the ear: the seat is released, the hearing stops. */

@@ -2,6 +2,7 @@
 // <api>/channel/ws/{token}/event without session_id ends every seat of the channel, a neighbour
 // session's too; with it — only the channel's seats of exactly that harness session. The session
 // is the one the dispatcher subscription names; a harness that names none — the bridge's run.
+// The local session's end goes as the vest session_ended {harness_session_id, reason} (#12759).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -14,9 +15,12 @@ const neighbour = (fake, chan) => {
   fake.state.seatHarness.set("48:nb-seat", "ses-B");
 };
 
-test("a dying session's end event names its harness session; the neighbour's seat on the channel lives", async () => {
+// The vest (#12759, #12730): the death window's end goes as session_ended with the harness
+// session and the reason bridge_input_closed — the api keeps the seat waiting for its holder.
+test("a dying session's end goes as the vest naming its harness session: the seat waits, the neighbour's lives", async () => {
   await withMux(
     async ({ fake, mux, session }) => {
+      fake.state.endVest = true;
       const a = await session();
       await a.rpc("iskron/check", { session: "ses-A" });
       await a.stand({ realm: "nks-dev", karta: 931, name: "dying" });
@@ -25,9 +29,47 @@ test("a dying session's end event names its harness session; the neighbour's sea
       neighbour(fake, chan);
       a.close();
       await waitFor("the end event", () => fake.state.endEvents.length > 0, 15_000);
-      assert.deepEqual(fake.state.endEvents, [{ event: "process_died", session_id: "ses-A" }]);
-      await waitFor("the dying seat ended", () => fake.state.closedPlaces.has("931:dying"));
+      await sleep(300);
+      assert.deepEqual(fake.state.endEvents, [
+        { event: "session_ended", harness_session_id: "ses-A", reason: "bridge_input_closed" },
+      ]);
+      assert.ok(!fake.state.closedPlaces.has("931:dying"), "the dying seat waits on the api");
       assert.ok(!fake.state.closedPlaces.has("48:nb-seat"), "the neighbour's seat lives");
+    },
+    { daemonEnv: { ISKRON_BRIDGE_DEATH_MS: String(DEATH_MS) } },
+  );
+});
+
+// An api before the vest (production 0.218.1): 422 event_unknown — today's event once, and the
+// daemon keeps today's event for that api from then on.
+test("an api that knows no vest gets today's event once, and keeps it for the daemon's life", async () => {
+  await withMux(
+    async ({ fake, mux, session, journal }) => {
+      fake.state.endVest = false;
+      for (const [ses, name] of [
+        ["ses-A", "old-a"],
+        ["ses-B", "old-b"],
+      ]) {
+        const a = await session();
+        await a.rpc("iskron/check", { session: ses });
+        await a.stand({ realm: "nks-dev", karta: 931, name });
+        await muxCarrying(fake, mux, [channelOf(fake, name)]);
+        const n = fake.state.endEvents.length;
+        a.close();
+        await waitFor("the end event", () => fake.state.endEvents.length > n, 15_000).catch((e) => {
+          throw new Error(`${e.message}\n${journal()}`);
+        });
+        await waitFor(`${name} ended`, () => fake.state.closedPlaces.has(`931:${name}`));
+      }
+      assert.deepEqual(fake.state.endEvents, [
+        { event: "process_died", session_id: "ses-A" },
+        { event: "process_died", session_id: "ses-B" },
+      ]);
+      assert.deepEqual(
+        fake.state.vestsRefused,
+        [{ event: "session_ended", harness_session_id: "ses-A", reason: "bridge_input_closed" }],
+        "the vest tried once for the api",
+      );
     },
     { daemonEnv: { ISKRON_BRIDGE_DEATH_MS: String(DEATH_MS) } },
   );
@@ -39,6 +81,7 @@ test("a dying session's end event names its harness session; the neighbour's sea
 test("a session the harness names none of is named by its daemon run: the end event carries it", async () => {
   await withMux(
     async ({ fake, mux, session, journal }) => {
+      fake.state.endVest = true;
       const a = await session();
       await a.stand({ realm: "nks-dev", karta: 931, name: "nameless" });
       const chan = channelOf(fake, "nameless");
@@ -49,8 +92,9 @@ test("a session the harness names none of is named by its daemon run: the end ev
       await waitFor("the end event", () => fake.state.endEvents.length > 0, 15_000).catch((e) => {
         throw new Error(`${e.message}\n${journal()}`);
       });
-      assert.deepEqual(fake.state.endEvents, [{ event: "process_died", session_id: run }]);
-      await waitFor("the seat ended", () => fake.state.closedPlaces.has("931:nameless"));
+      assert.deepEqual(fake.state.endEvents, [
+        { event: "session_ended", harness_session_id: run, reason: "bridge_input_closed" },
+      ]);
       await sleep(200);
     },
     { daemonEnv: { ISKRON_BRIDGE_DEATH_MS: String(DEATH_MS) } },
@@ -89,6 +133,7 @@ test("a run-named death on a channel carrying a foreign seat ends only its own s
 test("a refused resubscribe under another session keeps the confirmed one: the end event names it", async () => {
   await withMux(
     async ({ fake, mux, session, journal }) => {
+      fake.state.endVest = true;
       const a = await session();
       await a.rpc("iskron/check", { session: "ses-1" });
       await a.stand({ realm: "nks-dev", karta: 931, name: "resub" });
@@ -105,8 +150,47 @@ test("a refused resubscribe under another session keeps the confirmed one: the e
       await waitFor("the end event", () => fake.state.endEvents.length > 0, 15_000).catch((e) => {
         throw new Error(`${e.message}\n${journal()}`);
       });
-      assert.deepEqual(fake.state.endEvents, [{ event: "process_died", session_id: "ses-1" }]);
+      assert.deepEqual(fake.state.endEvents, [
+        { event: "session_ended", harness_session_id: "ses-1", reason: "bridge_input_closed" },
+      ]);
     },
     { daemonEnv: { ISKRON_BRIDGE_DEATH_MS: String(DEATH_MS) } },
   );
 });
+
+// «Сессия харнеса названа» (#12751): pi names its session in the bridge's environment at
+// session_start, dsh's root seating in its stand call — subscribe and vest carry the real id,
+// not the bridge's own run id.
+for (const [how, named] of [
+  ["in the environment (pi)", { env: { ISKRON_HARNESS_SESSION: "pi-ses-7" } }],
+  ["in the stand call (dsh)", { arg: "dsh-ses-7" }],
+])
+  test(`a session named ${how}: the subscribe and the vest carry its id`, async () => {
+    await withMux(
+      async ({ fake, mux, session, journal }) => {
+        fake.state.endVest = true;
+        const id = named.env ? named.env.ISKRON_HARNESS_SESSION : named.arg;
+        const a = await session([], undefined, named.env ?? {});
+        await a.stand({
+          realm: "nks-dev",
+          karta: 931,
+          name: "named",
+          ...(named.arg ? { harness_session: named.arg } : {}),
+        });
+        const chan = channelOf(fake, "named");
+        await muxCarrying(fake, mux, [chan]);
+        await waitFor(
+          "the subscribe names it",
+          () => fake.state.channelHarness.get(chan) === id,
+        ).catch((e) => {
+          throw new Error(`${e.message}: ${fake.state.channelHarness.get(chan)}\n${journal()}`);
+        });
+        a.close();
+        await waitFor("the end event", () => fake.state.endEvents.length > 0, 15_000);
+        assert.deepEqual(fake.state.endEvents, [
+          { event: "session_ended", harness_session_id: id, reason: "bridge_input_closed" },
+        ]);
+      },
+      { daemonEnv: { ISKRON_BRIDGE_DEATH_MS: String(DEATH_MS) } },
+    );
+  });

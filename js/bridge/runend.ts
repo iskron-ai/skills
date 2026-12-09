@@ -17,7 +17,7 @@ import {
 import { CFG } from "./config.ts";
 import { heldSince, recordAt, seatKeyOf } from "./deadseat.ts";
 import { closeDeadSeats } from "./deadstop.ts";
-import { END_EVENTS, type EndEvent } from "./endreport.ts";
+import { END_EVENTS, type EndEvent, reportEnd } from "./endreport.ts";
 import { endOnWord } from "./endword.ts";
 import { localSocketPathOf, releaseStanding, standingIdIn } from "./hold.ts";
 import { keepHoldRecord } from "./holdkeep.ts";
@@ -83,6 +83,7 @@ export function closeRun(
   handover: boolean,
   now = false,
   event: EndEvent | null = null,
+  by: string | null = null,
 ): Promise<RunEnd> {
   return (R.run ??= (async () => {
     // Socket and key go FIRST, before any network call: a harness killing us soon must not find a live key (graph @nks/nks-dev, node #4895).
@@ -119,6 +120,11 @@ export function closeRun(
     // The main seat's socket — its token ends the seat on the word or after the window (deadstop.ts).
     const socket = own[0] && own[0] === state.standing ? H.currentUrl : null;
     const ended = dying && now;
+    // Under bb the seat kept here waits on the api too: the vest with a reason not deleted (#12759).
+    const waits =
+      restart && !CFG.satellite && !handover && !paused && !seatless() && state.standing
+        ? H.currentUrl
+        : null;
     // A satellite keeps no hold record; others keep it with the term counted from now (graph
     // @nks/nks-dev, node #6649) — the agent's end too, until its revoke is confirmed.
     if (!CFG.satellite) keepHoldRecord();
@@ -131,6 +137,7 @@ export function closeRun(
     // seats are gone the server's ended[] says (endreport.ts, muxlifecheck.ts).
     releaseStanding(why, CFG.satellite && !paused, false, ended, paused, R.late === "now");
     if (paused) R.held = { places, addr };
+    if (waits) await reportEnd(waits, "process_died", { vestOnly: true });
     // The satellite leaves its cases while still on the board; the last usage snapshot goes before revoke
     // (graph @nks/nks-dev, nodes #6573, #6593, #6401). On a daemon change without a pause the lost
     // seat closes too; a handover with a live bridge pauses itself (daemon.ts, pauseForHandover).
@@ -148,7 +155,7 @@ export function closeRun(
     let left = own;
     if (ended) {
       const sock = free[0] === own[0] ? socket : null;
-      ({ end, left } = await endOnWord(free, sock, ids, event ?? "session_closed"));
+      ({ end, left } = await endOnWord(free, sock, ids, event ?? "session_closed", by));
     }
     if (dying && left.length) {
       const mainKey = own[0] && own[0] === state.standing ? seatKeyOf(own[0]) : null;
@@ -321,9 +328,11 @@ export function localEnd(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null {
   if (msg?.method !== method("end")) return null;
   const answer = (result: unknown): JsonRpcMessage => ({ jsonrpc: "2.0", id: msg.id, result });
   if (suspended()) return Promise.resolve(answer({ ended: false }));
-  const named = (msg.params as { event?: unknown } | undefined)?.event;
-  const event = END_EVENTS.find((e) => e === named) ?? null;
-  return closeRun(words(RUN_END).pluginEnd(), false, true, event)
+  const params = msg.params as { event?: unknown; by?: unknown } | undefined;
+  const event = END_EVENTS.find((e) => e === params?.event) ?? null;
+  // Who archived the session (the end word's kind, #12823): a short word, else none.
+  const by = typeof params?.by === "string" && /^[a-z_]{1,32}$/.test(params.by) ? params.by : null;
+  return closeRun(words(RUN_END).pluginEnd(), false, true, event, by)
     .then(({ failed, revoked, probably }) =>
       answer({ ended: true, failed, revoked, probably, ids: R.ids }),
     )

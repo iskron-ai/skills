@@ -106,5 +106,37 @@ test("under bb a SIGTERM without the harness's end is a transport restart: the s
     assert.equal(back.result?.resumed, true, JSON.stringify(back));
     assert.ok(back.result?.own, "returned as the session's own seat");
     assert.equal(attrs?.bb_thread_id, "thr-bb-1", `the thread in attrs: ${JSON.stringify(attrs)}`);
+    // An api without the vest gets nothing: today's event would end the waiting seat.
+    assert.deepEqual(fake.state.endEvents, [], `no end event:\n${journalOf(dir)}`);
   });
+});
+
+// The vest under bb (#12759): the seat kept here waits on the api too — session_ended with a
+// reason not deleted, and the same session takes it back.
+test("under bb an end without the harness's word sends the vest, bridge_input_closed: the seat waits", async () => {
+  await withFake(
+    async ({ fake, dir, bridge }) => {
+      const b = await bridge(dir, [], { env: THREAD });
+      await b.request("iskron/resume", { session: "ses-bb" });
+      await stood(b, "bb-v");
+      b.proc.kill("SIGTERM");
+      await b.gone();
+      await waitFor("the vest", () => fake.state.endEvents.length > 0, 10_000).catch((e) => {
+        throw new Error(`${e.message}\n${journalOf(dir)}`);
+      });
+      assert.equal(fake.state.endEvents.length, 1, JSON.stringify(fake.state.endEvents));
+      assert.equal(fake.state.endEvents[0].event, "session_ended");
+      assert.equal(fake.state.endEvents[0].reason, "bridge_input_closed");
+      await delay(DEATH_MS + 1_000);
+      assert.ok(!closed(fake, "bb-v"), `the seat is not closed:\n${journalOf(dir)}`);
+      assert.ok(existsSync(recordOf(dir, "bb-v")), "its hold record waits");
+      const again = await bridge(dir, [], { env: THREAD });
+      const back = await again.request("iskron/resume", {
+        key: "bb-v--931--_nks_nks-dev",
+        session: "ses-bb",
+      });
+      assert.equal(back.result?.resumed, true, JSON.stringify(back));
+    },
+    { endVest: true },
+  );
 });

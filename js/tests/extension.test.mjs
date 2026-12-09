@@ -525,6 +525,24 @@ test("the extension hands pi's own version to the bridge it raises", async () =>
   }
 });
 
+// The harness session named to the bridge (#12751): pi's session_start raises the bridge with
+// the session's id in its environment — its subscribe and end carry it.
+test("the extension names pi's session to the bridge it raises", async () => {
+  const envLog = join(SANDBOX, "harness-session.env");
+  const { env } = bridgeEnv("harness-session", { FB_ENV: envLog });
+  const factory = await loadFactory(env);
+  const rec = fakePi();
+  rec.ctx.sessionManager = { getSessionId: () => "pi-ses-1" };
+  factory(rec.pi);
+  await rec.fire("session_start");
+  try {
+    const seen = readFileSync(envLog, "utf8").trim().split("\n").map(JSON.parse);
+    assert.equal(seen[0]?.harness_session, "pi-ses-1", JSON.stringify(seen));
+  } finally {
+    await rec.fire("session_shutdown");
+  }
+});
+
 // The set the bridge names in attrs.skills is the package the extension came
 // with (#6226): a bridge from elsewhere (ISKRON_BRIDGE_PATH, the home copy)
 // knows it only from the environment.

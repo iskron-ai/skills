@@ -66,6 +66,7 @@ if (process.env.FB_ENV)
     JSON.stringify({
       harness_version: process.env.ISKRON_HARNESS_VERSION ?? null,
       skills_root: process.env.ISKRON_SKILLS_ROOT ?? null,
+      harness_session: process.env.ISKRON_HARNESS_SESSION ?? null,
     }) + "\n",
   );
 // The flags follow the pid: the OpenCode probe reads `--satellite` off a child session's bridge (#6002).

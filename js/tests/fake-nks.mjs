@@ -346,6 +346,12 @@ export async function startFakeNks(opts = {}) {
     // ended (403 human_seat_needs_front, 422 event_unknown | session_id_invalid); "drop" — the
     // connection cut with no answer. stopKeeps applies: a seat another channel holds is not ended.
     endEvent: opts.endEvent ?? true,
+    // The vest (#12759, #12730): {event: session_ended, harness_session_id?, reason} — the seats
+    // of that harness session end at once only under reason harness_session_deleted, the others
+    // wait: 200 {ended, waiting}. By default — an api before it (production 0.218.1): 422
+    // event_unknown for session_ended, today's events as ever; endVest: true — LAB's api.
+    endVest: opts.endVest ?? false,
+    vestsRefused: [], // the vests an api without it refused (endVest: false) — out of endEvents
     endEvents: [], // every end event's body as it came, answered or not
     // The harness session the dispatcher subscription named, by channel (nks-api, №6388 [24]): an
     // end event with session_id ends only the channel's seats of exactly that session; a channel
@@ -738,6 +744,13 @@ export async function startFakeNks(opts = {}) {
       st.endEvents.push(JSON.parse((await body(req)) || "{}"));
       const e = st.endEvent;
       if (e === "drop") return req.socket.destroy(); // a network error: no answer at all
+      if (st.endEvents.at(-1)?.event === "session_ended" && !st.endVest) {
+        st.vestsRefused.push(st.endEvents.pop());
+        return json(res, 422, {
+          title: "Validation Failed",
+          errors: [{ rule: "event_unknown", message: "" }],
+        });
+      }
       if (typeof e === "object" && e)
         return json(res, e.status, { title: "Refused", errors: [{ rule: e.rule, message: "" }] });
       if (e !== true) return json(res, e, { title: "Not Found" });
@@ -764,13 +777,20 @@ export async function startFakeNks(opts = {}) {
           errors: [{ rule: "ws_token_not_current", message: "токен не текущий" }],
         });
       const ended = [];
+      const waiting = [];
       const asked = endRoute ? st.endEvents.at(-1) : {};
+      const vest = asked?.event === "session_ended";
       const chanId = st.wsChannel.get(tok);
       const harnessOf = (pl) =>
         st.seatHarness.get(`${pl.karta}:${pl.name}`) ?? st.channelHarness.get(chanId) ?? null;
+      const named = vest ? asked.harness_session_id : asked?.session_id;
       for (const [realm, pl] of [...chan.places]) {
         if (st.stopKeeps.has(`${pl.karta}:${pl.name}`)) continue;
-        if (asked?.session_id !== undefined && harnessOf(pl) !== asked.session_id) continue;
+        if (named !== undefined && harnessOf(pl) !== named) continue;
+        if (vest && asked.reason !== "harness_session_deleted") {
+          waiting.push(pl.standing_id);
+          continue;
+        }
         chan.places.delete(realm);
         st.places.delete(`${pl.karta}:${pl.name}`);
         st.closedPlaces.add(`${pl.karta}:${pl.name}`);
@@ -780,6 +800,7 @@ export async function startFakeNks(opts = {}) {
       if (endRoute)
         return json(res, 200, {
           ended: ended.map((e) => e.standing_id),
+          ...(vest ? { waiting } : {}),
           event: st.endEvents.at(-1)?.event,
         });
       return json(res, 200, {

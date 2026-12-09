@@ -2,7 +2,7 @@ import "./built.mjs";
 
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import { observeExec } from "../bridge/exec-exit.ts";
 import { stepDormant } from "../bridge/orchestra-dsh-dormant.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 import { opencodeSleepable } from "../bridge/orchestra-sleepable.ts";
+import { execTestEnvironment } from "./exec-test-env.mjs";
 
 async function fixture(t, changes = {}, share = true, status = "open", journal = 200) {
   const dir = mkdtempSync(join(tmpdir(), "opencode-sleep-"));
@@ -157,4 +158,78 @@ test("an addressed word remains waiting; unsupported continuation never launches
   assert.equal(launches, 0);
   assert.equal(runs.own.state, "dormant");
   assert.equal(runs.own.dormant.cursor, 2);
+});
+
+// #12835 after #12845: an exec run's session lives in the launcher's `opencode serve`. While that
+// server answers, its plugin carries the word — nothing is raised; once nothing listens at its
+// address, the daemon raises `opencode --session <id> <tree>` through Orca, once; a raise that
+// fails ends the run without return. The Orca and OpenCode here are the exec fakes.
+async function sleepingExec(t, server, orca = {}) {
+  const env = execTestEnvironment();
+  t.after(() => env.restore());
+  writeFileSync(join(env.root, "control.json"), JSON.stringify(orca));
+  const f = await fixture(t, {
+    state: "dormant",
+    worktree: join(env.root, "checkout"),
+    exec: { attempt: "a", receipt: "r", server: server ?? "", model: {}, session: "ses_1" },
+    terminal: "term_old",
+    runtime: "runtime",
+    dormant: { since: new Date().toISOString(), cursor: 2, seats: ["seat"], asks: {} },
+  });
+  f.extra.push({ id: 3, kind: "said", author_standing_id: "other", to_standing_id: "seat" });
+  return { ...f, root: env.root };
+}
+const raises = (root) =>
+  existsSync(join(root, "orca-calls.jsonl"))
+    ? readFileSync(join(root, "orca-calls.jsonl"), "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l))
+        .filter((a) => a[0] === "terminal" && a[1] === "create")
+    : [];
+async function goneUrl() {
+  const s = createServer();
+  s.listen(0, "127.0.0.1");
+  await once(s, "listening");
+  const url = `http://127.0.0.1:${s.address().port}`;
+  await new Promise((r) => s.close(r));
+  return url;
+}
+
+test("a dormant exec run whose server lives: a word raises nothing, the sleep stands", async (t) => {
+  const probe = await fixture(t);
+  const f = await sleepingExec(t, probe.base);
+  const runs = readRuns(f.dir);
+  await stepDormant(f.dir, f.base, "token", runs, { own: new Map() });
+  assert.equal(runs.own.state, "dormant");
+  assert.equal(runs.own.dormant.cursor, 2, "the word waits for the plugin's door");
+  assert.deepEqual(raises(f.root), []);
+});
+
+test("a dormant exec run whose server is gone: one raise of opencode --session on the same session", async (t) => {
+  const f = await sleepingExec(t, await goneUrl());
+  const runs = readRuns(f.dir);
+  await stepDormant(f.dir, f.base, "token", runs, { own: new Map() });
+  writeRuns(f.dir, runs);
+  assert.equal(raises(f.root).length, 1, JSON.stringify(raises(f.root)));
+  const tui = JSON.parse(readFileSync(join(f.root, "tui.json"), "utf8"));
+  assert.deepEqual(tui, ["--session", "ses_1", join(f.root, "checkout")]);
+  const r = readRuns(f.dir).own;
+  assert.equal(r.state, "raised");
+  assert.equal(r.terminal, "term_own");
+  assert.equal(r.exec.incarnation, "incarnation");
+  assert.equal(r.dormant.cursor, 3);
+  assert.equal(r.process_end, undefined, "the slept life's exit marks go");
+  assert.equal(r.wakes, 1);
+  // The next tact: the row is no longer dormant — no second raise.
+  await stepDormant(f.dir, f.base, "token", runs, { own: new Map() });
+  assert.equal(raises(f.root).length, 1);
+});
+
+test("a dormant exec run whose raise fails ends without return", async (t) => {
+  const f = await sleepingExec(t, await goneUrl(), { createUnknown: true });
+  const runs = readRuns(f.dir);
+  await stepDormant(f.dir, f.base, "token", runs, { own: new Map() });
+  assert.equal(runs.own.state, "ended");
+  assert.equal(runs.own.why, "dormant_wake_exec_terminal_create_unknown");
 });
