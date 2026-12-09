@@ -43,7 +43,9 @@ export interface Run {
     /** Observed exact-client exit, not proof of durable halt. */
     exit?: string;
   };
-  /** A dsh process the bridge started itself (#10777): its pid, its event file, what it said. */
+  /** A process the bridge started itself (#10777): dsh's, or a headless harness's as `harness`
+   * names it (#12904) — the field keeps its name for the rows on disk. Its pid, its event file,
+   * what it said. */
   dsh?: {
     pid: number;
     /** The process's birth time from ps (#12752): with the pid it names the process; a pid
@@ -52,8 +54,11 @@ export interface Run {
     events: string;
     /** This run's model overlay: its path in the command line proves the pid ours. */
     model?: string;
+    /** A headless harness's session id as its command line carries it: proves the pid ours. */
+    mark?: string;
     session?: string;
-    /** The `final` event's reason kind. */
+    /** The turn's end: dsh's `final` reason kind; a headless harness's "completed" for a clean
+     * turn end, else its own word for it (#12904). */
     final?: string;
     /** Observed exit: its code, or "unknown" when not proven ours after a restart. */
     exit?: string;

@@ -5,6 +5,7 @@ import { ORCHESTRA } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import type { OpenOrder } from "./demand-rows.ts";
 import { dshTerminate } from "./orchestra-dsh-proc.ts";
+import { ownTag } from "./orchestra-headless.ts";
 import { orcaClose } from "./orchestra-orca.ts";
 import { type Held, noHeld, sayHeld } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-runs.ts";
@@ -27,7 +28,7 @@ export async function expireLaunches(
         // No seat stood: our own process ends; its observed exit frees the slot (#10777).
         if (r.dsh.terminated || r.dsh.exit) continue;
         await dshTerminate(r, "no_seat");
-        r.why = "dsh_no_seat_terminated";
+        r.why = `${ownTag(r)}_no_seat_terminated`;
         said.push(w().leadRow(r.realm, r.room, r.invite, r.why));
         continue;
       }

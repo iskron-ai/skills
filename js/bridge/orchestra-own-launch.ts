@@ -1,0 +1,119 @@
+// The process of one run the bridge raises itself (graph @nks/nks-dev, nodes #10777, #12904):
+// started detached in the run's own tree (orchestra-own-spawn.ts), its NDJSON events into a
+// private file. The session id is the first event's; the end is the turn's end and the exit
+// (orchestra-dsh-proc.ts). A non-zero exit before the session is a refused launch, never retried
+// (#7523). The pair rides the spawned-for environment variable, never the brief. What differs per
+// harness — readiness, argv, the proof the pid is ours — comes prepared; `tag` names its codes
+// (dsh_…, pi_…, claude_…).
+import { writeFileSync } from "node:fs";
+
+import { envName } from "../delivery/index.ts";
+import { birthOf, dshExit, dshTerminate, exits, runEvents } from "./orchestra-dsh-proc.ts";
+import { freshLife, restoreSlept, sleptOf } from "./orchestra-own-slept.ts";
+import { spawnOwn } from "./orchestra-own-spawn.ts";
+import { type Run, writeRuns } from "./orchestra-runs.ts";
+import { rememberRuns } from "./orchestra-runs-delta.ts";
+import { dropUnlaunched } from "./orchestra-tree-drop.ts";
+
+const SESSION_MS = Number(process.env[envName("DSH_SESSION_MS")]) || 60_000;
+
+export interface OwnPrepared {
+  bin: string;
+  argv: string[];
+  events: string;
+  stderr: string;
+  /** dsh's model overlay: its path in the command line proves the pid ours. */
+  model?: string;
+  /** A headless harness's session id as its command line carries it: the same proof. */
+  mark?: string;
+}
+/** The launch as it will start, or the refusal's code — nothing started yet. `session` — the
+ * slept session a continuation returns to. */
+export type OwnPrepare = (run: Run, session: string | undefined) => OwnPrepared | { code: string };
+
+export async function launchOwn(
+  authDir: string,
+  runs: Record<string, Run>,
+  key: string,
+  tag: string,
+  prepare: OwnPrepare,
+): Promise<string> {
+  const run = runs[key];
+  // A continuation (#10995) carries the slept run's session id into the same session again.
+  // Its failure is not a launch failure: the sleep stands and the waking word waits for the
+  // next tact.
+  const slept = sleptOf(run);
+  const session = slept?.dsh.session;
+  const fail = (why: string, state: Run["state"] = "refused", snapshot = true): string => {
+    if (slept) {
+      if (snapshot) rememberRuns(authDir, runs);
+      restoreSlept(run, slept, why);
+      writeRuns(authDir, runs);
+      return why;
+    }
+    run.state = state;
+    run.why = why;
+    writeRuns(authDir, runs);
+    return why;
+  };
+  // Nothing started: the tree and the row go, a later tact raises the call again (#10598).
+  const unstarted = async (why: string): Promise<string> => {
+    if (slept) return fail(why);
+    const kept = await dropUnlaunched(authDir, runs, key);
+    return kept ? fail(`${why}, ${kept}`, "ambiguity") : `${why}, retry`;
+  };
+  const got = prepare(run, session);
+  if ("code" in got) return unstarted(got.code);
+  if (session) {
+    run.wakes = (run.wakes ?? 0) + 1;
+    writeRuns(authDir, runs);
+    // The event file starts over: the wait below observes THIS process, not the slept one's
+    // leftovers.
+    freshLife(run);
+    writeFileSync(got.events, "", { mode: 0o600 });
+  }
+  const started = await spawnOwn(run, got);
+  if (!started) return unstarted(`${tag}_spawn_failed`);
+  // The process is named by pid and birth time (#12752): a later end is recognised by both.
+  const born = await birthOf(started);
+  run.dsh = {
+    pid: started,
+    ...(born ? { born } : {}),
+    events: got.events,
+    ...(got.model ? { model: got.model } : {}),
+    ...(got.mark ? { mark: got.mark } : {}),
+    ...(session ? { session } : {}),
+  };
+  run.state = "launched";
+  writeRuns(authDir, runs);
+  for (const until = Date.now() + SESSION_MS; Date.now() < until;) {
+    const seen = runEvents(run);
+    if (seen.session) {
+      run.dsh.session = seen.session;
+      writeRuns(authDir, runs);
+      return "launched";
+    }
+    const exit = await dshExit(run);
+    if (exit) {
+      rememberRuns(authDir, runs);
+      run.dsh.exit = exit;
+      run.closed = "client_exited";
+      if (run.tree) run.tree.exit = new Date().toISOString();
+      return fail(`${tag}_exit_${exit}`, "refused", false);
+    }
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  // No session within the window: the process is ours and ends; its exit frees the slot.
+  await dshTerminate(run, "no_session");
+  if (slept && !exits.has(run.dsh.pid)) {
+    // SIGTERM proves no exit, and the attempt's process may still live: restoring the sleep
+    // here would orphan it and free its slot. The row stays live with the new pid and holds
+    // the slot; the ordinary observer leads it, and the exit path decides again — a clean
+    // exit with the case open re-arms the sleep, anything else ends as usual (#10995 rev 4).
+    run.state = "launched";
+    run.why = `${tag}_no_session`;
+    writeRuns(authDir, runs);
+    return run.why;
+  }
+  return fail(`${tag}_no_session`, "launched");
+}

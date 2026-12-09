@@ -1,0 +1,48 @@
+// The common shape of a harness the bridge raises without a window (graph @nks/nks-dev, node
+// #12904): what its offer adds, how it launches and continues a session by id, how its events
+// tell the session and the turn's end. Each harness is one HeadlessKind; Codex and Antigravity
+// come as two more of them.
+
+/** The harnesses raised by this adapter. */
+export const HEADLESS_NAMES: readonly string[] = [];
+export type HeadlessName = (typeof HEADLESS_NAMES)[number];
+
+/** A headless offer of an adapter-bridge description. */
+export interface HeadlessSpec {
+  harness: HeadlessName;
+  /** The absolute binary, else the harness's name on the daemon's PATH. */
+  bin: string | null;
+}
+
+/** What the events said so far: the session id and the turn's end — "completed" for a clean
+ * one, else the harness's own word for it. */
+export interface TurnRead {
+  session?: string;
+  final?: string;
+}
+
+/** What one launch passes: the session id is ours — the first launch names it, a continuation
+ * returns to it (`resume`). */
+export interface HeadlessLaunch {
+  spec: HeadlessSpec;
+  /** What `ready` found beside the binary. */
+  found: Record<string, string>;
+  model: string;
+  brief: string;
+  session: string;
+  resume: boolean;
+}
+
+export interface HeadlessKind {
+  /** The offer's own keys beside models and bin. */
+  keys: readonly string[];
+  /** The offer's own values; null — a broken offer. */
+  extras(offer: Record<string, unknown>): Partial<HeadlessSpec> | null;
+  /** Whether the model has the form this harness takes. */
+  model(model: string): boolean;
+  /** What the launch needs beyond the binary, as it lies on this machine; a code — refused. */
+  ready(spec: HeadlessSpec): { found: Record<string, string> } | { code: string };
+  argv(launch: HeadlessLaunch): string[];
+  /** The turn as the parsed event lines tell it. */
+  turn(events: Record<string, unknown>[]): TurnRead;
+}

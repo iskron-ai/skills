@@ -12,6 +12,7 @@ import { runtimeOver, specOf } from "./orchestra-cloning.ts";
 import { readDemands } from "./orchestra-demands.ts";
 import type { OrchestraAnswer } from "./orchestra-door.ts";
 import { dshReady } from "./orchestra-dsh.ts";
+import { headlessReady } from "./orchestra-headless.ts";
 import { type Launchers, readLaunchers } from "./orchestra-launchers.ts";
 import { type OnlyInvite, selectInvite } from "./orchestra-only.ts";
 import { planLine } from "./orchestra-plan-line.ts";
@@ -126,10 +127,15 @@ async function planResolved(
     const own = resolved.own;
     const repository = String(row.repository ?? "").trim();
     const home = homeOf(own, realm, Number(row.karta));
-    // A dsh call is never Orca's (#10777): only the description's checkouts or homes.
-    const offer = own.harnesses[String(row.harness).trim()].dsh;
-    const dsh = !!offer;
-    const ready = offer ? dshReady(offer) : null;
+    // A dsh or headless call is never Orca's (#10777, #12904): only the description's checkouts
+    // or homes.
+    const offer = own.harnesses[String(row.harness).trim()];
+    const dsh = !!(offer.dsh ?? offer.headless);
+    const ready = offer.dsh
+      ? dshReady(offer.dsh)
+      : offer.headless
+        ? headlessReady(offer.headless)
+        : null;
     if (ready && "code" in ready) {
       say(w().planRefuse(ready.code));
       continue;

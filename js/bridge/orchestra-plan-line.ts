@@ -1,6 +1,7 @@
-// The command a dry tact says it would run, per adapter (#8202, #9969, #10777).
+// The command a dry tact says it would run, per adapter (#8202, #9969, #10777, #12904).
 import type { OrchestraWords } from "../delivery/index.ts";
 import { dshArgv } from "./orchestra-dsh.ts";
+import { HEADLESS } from "./orchestra-headless.ts";
 import type { Launcher } from "./orchestra-launchers.ts";
 import { launchArgv } from "./orchestra-orca.ts";
 
@@ -25,6 +26,21 @@ export function planLine(
       ),
       `(cwd ${worktree}, env spawned_for)`,
     ].join(" ");
+  if (offer.headless) {
+    const spec = offer.headless;
+    return [
+      spec.bin ?? spec.harness,
+      ...HEADLESS[spec.harness].argv({
+        spec,
+        found: {},
+        model,
+        brief: w.planBrief(),
+        session: "<session uuid>",
+        resume: false,
+      }),
+      `(cwd ${worktree}, env spawned_for)`,
+    ].join(" ");
+  }
   if (offer.exec)
     return [
       "orca",

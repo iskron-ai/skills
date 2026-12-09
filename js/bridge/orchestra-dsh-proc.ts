@@ -1,11 +1,15 @@
-// What a run's own dsh process says and whether it lives (graph @nks/nks-dev, node #10777):
-// its NDJSON event file, its exit, its end by its own process group — never another's pid.
-// A pid alone proves nothing after a restart: the process is ours only as a child this daemon
-// started, or by its command line carrying this run's model overlay, unique per run.
+// What a run's own process says and whether it lives (graph @nks/nks-dev, nodes #10777, #12904):
+// its NDJSON event file, its exit, its end — dsh's by its own process group, a headless
+// harness's by its process tree — never another's pid. A pid alone proves nothing after a
+// restart: the process is ours only as a child this daemon started, or by its command line
+// carrying what is unique to this run — dsh's model overlay, a headless harness's session id.
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { servesOther } from "./orchestra-dsh-group.ts";
+import { headlessTurn, isHeadless, ownTag } from "./orchestra-headless.ts";
+import type { TurnRead } from "./orchestra-headless-types.ts";
+import { terminateTree, treeOf } from "./orchestra-proc-tree.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-runs.ts";
 
@@ -45,9 +49,18 @@ async function ours(r: Run): Promise<boolean> {
   // A row that carries the birth time: a pid born at another time is another process (#12752).
   if (d.born && (await birthOf(d.pid)) !== d.born) return false;
   if (children.has(d.pid)) return true;
-  if (!d.model) return false;
-  return (await commandOf(d.pid))?.includes(d.model) ?? false;
+  const mark = d.model ?? d.mark;
+  if (!mark) return false;
+  return (await commandOf(d.pid))?.includes(mark) ?? false;
 }
+
+/** What the run's event file said so far, read as its harness writes it. */
+export const runEvents = (r: Run): TurnRead =>
+  !r.dsh
+    ? {}
+    : isHeadless(r.harness)
+      ? headlessTurn(r.harness, r.dsh.events)
+      : dshEvents(r.dsh.events);
 
 /** What the event file said so far: the first session id and the final reason. */
 export function dshEvents(path: string): { session?: string; final?: string } {
@@ -82,8 +95,9 @@ export async function dshExit(r: Run): Promise<string | undefined> {
   return (await ours(r)) ? undefined : "unknown";
 }
 
-/** End the run's own process group — only while it is proven ours and alive, and, given the
- * daemon's seat holders, only while it serves no other live session (#12817). */
+/** End the run's own process group — a headless harness's process tree (#12904) — only while it
+ * is proven ours and alive, and, given the daemon's seat holders, only while it serves no other
+ * live session (#12817). */
 export async function dshTerminate(
   r: Run,
   why: string,
@@ -96,6 +110,11 @@ export async function dshTerminate(
     return;
   }
   delete r.dsh.spared;
+  if (isHeadless(r.harness)) {
+    // Not read — the root alone: its end closes its MCP server's stdin (#12902, #12900).
+    if (terminateTree((await treeOf(r.dsh.pid)) ?? [r.dsh.pid])) r.dsh.terminated = why;
+    return;
+  }
   try {
     process.kill(-r.dsh.pid, "SIGTERM");
     r.dsh.terminated = why;
@@ -108,7 +127,7 @@ export async function dshTerminate(
  * when its exit is newly seen — the caller records it as the client's exit. */
 export async function observeDsh(r: Run, holders?: () => SeatHolder[]): Promise<boolean> {
   if (!r.dsh || r.dsh.exit) return false;
-  const seen = dshEvents(r.dsh.events);
+  const seen = runEvents(r);
   if (seen.session && !r.dsh.session) r.dsh.session = seen.session;
   if (seen.final) r.dsh.final = seen.final;
   if (r.stop_outcome === "stopped") await dshTerminate(r, "stopped", holders);
@@ -119,19 +138,19 @@ export async function observeDsh(r: Run, holders?: () => SeatHolder[]): Promise<
 }
 
 /** A run gone wrong after its session: its final not completed, or a non-zero exit — never
- * our own termination nor an unknown exit. */
+ * our own termination nor an unknown exit. Named by the run's harness (dsh_…, pi_…, claude_…). */
 export function dshFailure(r: Run): string | undefined {
   const d = r.dsh;
   if (!d?.session || !d.exit || d.terminated) return undefined;
-  if (d.final && d.final !== "completed") return `dsh_final_${d.final}`;
-  return d.exit === "0" || d.exit === "unknown" ? undefined : `dsh_exit_${d.exit}`;
+  if (d.final && d.final !== "completed") return `${ownTag(r)}_final_${d.final}`;
+  return d.exit === "0" || d.exit === "unknown" ? undefined : `${ownTag(r)}_exit_${d.exit}`;
 }
 
-/** Our dsh process exited and the tape, read after it, shows no seat: the run ends, nothing
+/** Our own process exited and the tape, read after it, shows no seat: the run ends, nothing
  * to stop (#10777). True — ended here. */
 export function endDshUnseated(r: Run, live: boolean): boolean {
   if (!r.dsh?.exit || !r.tree?.exit || r.standing_id || !live) return false;
   r.state = "ended";
-  r.why = dshFailure(r) ?? `dsh_ended_${r.dsh.final ?? "no_final"}`;
+  r.why = dshFailure(r) ?? `${ownTag(r)}_ended_${r.dsh.final ?? "no_final"}`;
   return true;
 }

@@ -1,9 +1,12 @@
 // Whether a dsh run's process still serves another live session (graph @nks/nks-dev, nodes
 // #12817, #12719): one harness process may carry many sessions, so the stop of the run's seat
 // puts the process out only when no bridge inside its group stands another seat. What is not
-// read keeps the process — the session alone stopped.
+// read keeps the process — the session alone stopped. A headless harness leads no group (#12904):
+// its run's processes are its tree, and a bridge inside the tree is what counts.
 import { execFile } from "node:child_process";
 
+import { isHeadless } from "./orchestra-headless.ts";
+import { treeOf } from "./orchestra-proc-tree.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-runs.ts";
 
@@ -29,6 +32,7 @@ export async function servesOther(
   r: Run,
   holders: () => SeatHolder[],
   group: (pid: number) => Promise<number | null | undefined> = groupOf,
+  tree: (root: number) => Promise<number[] | null> = treeOf,
 ): Promise<string | null> {
   if (!r.dsh) return null;
   const own = new Set([r.standing_id, ...(r.dormant?.seats ?? [])].filter((s) => !!s));
@@ -38,8 +42,15 @@ export async function servesOther(
   } catch {
     return "seat_holders_unread";
   }
+  let members: number[] | null | undefined;
   for (const h of list) {
     if (h.ids && h.ids.every((id) => !!id && own.has(id))) continue;
+    if (isHeadless(r.harness)) {
+      if (members === undefined) members = await tree(r.dsh.pid);
+      if (!members) return "process_tree_unread";
+      if (members.includes(h.pid)) return `serves_other_session ${h.pid}`;
+      continue;
+    }
     const g = await group(h.pid);
     if (g === undefined) return `process_group_unread ${h.pid}`;
     if (g === r.dsh.pid) return `serves_other_session ${h.pid}`;

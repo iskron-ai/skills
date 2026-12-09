@@ -67,11 +67,12 @@ export async function raiseRows(
     const { row, own } = resolved;
     const start = (repo: string, tree: string): Promise<string> =>
       startRun(authDir, row, own, repo, tree, runs, key, canon, gone, take);
-    const dsh = own.harnesses[String(row.harness).trim()].dsh;
-    if (dsh) {
-      // Adapter bridge (#10096, #10777): the bridge raises dsh itself — Orca is never asked, its
-      // checkout neither, and need not be on the machine.
-      const got = await dshCheckout(own, dsh, row, canon);
+    const offer = own.harnesses[String(row.harness).trim()];
+    const bridged = offer.dsh ?? offer.headless;
+    if (bridged) {
+      // Adapter bridge (#10096, #10777, #12904): the bridge raises dsh or a headless harness
+      // itself — Orca is never asked, its checkout neither, and need not be on the machine.
+      const got = await dshCheckout(own, bridged, row, canon);
       if (gone?.gone) break;
       const why = "code" in got ? got.code : await start(got.repository, got.worktree);
       said.push(w().leadRow(realm, room, invite, why));
