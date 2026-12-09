@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { initCheckout } from "./git-checkout.mjs";
-import { killAndWait, pidsMentioning, removeDir } from "./teardown-kit.mjs";
+import { killAndWait, lockedDaemon, removeDir } from "./teardown-kit.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
 const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
@@ -176,8 +176,9 @@ export async function leadingDsh(
   };
   // Every process the probe started is put down and awaited before the dir goes (CI: ENOTEMPTY
   // with a bridge still writing into run/): the runs' processes and what `processes` names —
-  // pairs, so a pid reused since is spared — then the daemon, then any daemon a bridge raised
-  // with this dir; removal retries only as a second line.
+  // pairs, so a pid reused since is spared — then the kit's daemon by its handle, then a daemon a
+  // bridge raised on this dir, by the pair its own lock gives; never by a command-line substring.
+  // Removal retries only as a second line.
   t.after(async () => {
     const runs = () => {
       try {
@@ -190,7 +191,9 @@ export async function leadingDsh(
     };
     await killAndWait([...runs(), ...processes()]);
     await stopDaemon();
-    await killAndWait([...runs(), ...processes(), ...pidsMentioning(dir).map((pid) => ({ pid }))]);
+    await killAndWait([...runs(), ...processes()]);
+    for (let raised = lockedDaemon(dir), i = 0; raised && i < 3; raised = lockedDaemon(dir), i++)
+      await killAndWait([raised]);
     await fake.stop();
     removeDir(dir);
   });
