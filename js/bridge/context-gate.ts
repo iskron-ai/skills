@@ -94,6 +94,11 @@ export function contextCall(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null
   if (name === tool("stand") && Object.hasOwn(args, "action"))
     return Promise.resolve(answer(msg, sw().badAction(), true));
   if (name === tool("stand") && args.context_restored === true) {
+    const extra = Object.keys(args).filter(
+      (k) => !["realm", "karta", "name", "context_restored"].includes(k),
+    );
+    if (extra.length)
+      return Promise.resolve(answer(msg, words(CONTEXT_GATE).extra(extra.join(", ")), true));
     const place = usagePlace();
     const own = seat();
     return (async () => {
