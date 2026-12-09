@@ -5,7 +5,13 @@
 // signal, no binding, no "stopped" taken on it — the next pass reads again, the reason stands.
 // Every site — signal, wait for exit, seat binding, descendants, escalation, order, hang — reads
 // the process through this one result.
-import { type Birth, captureTree, type Proc, readBirth } from "./orchestra-proc-tree.ts";
+import {
+  type Birth,
+  captureTree,
+  type Proc,
+  readBirth,
+  readBirthSync,
+} from "./orchestra-proc-tree.ts";
 
 /** A captured process now: the same pair alive, gone, or unknown with the read's reason. */
 export type ProcState = { alive: Proc } | { gone: true } | { unknown: string };
@@ -13,11 +19,14 @@ export type ProcState = { alive: Proc } | { gone: true } | { unknown: string };
 /** What the sites read and do — given apart for the probes of exact readings. */
 export interface ProcIo {
   birth: (pid: number) => Promise<Birth>;
+  /** The signal-time reading of one pid, synchronous (orchestra-proc-tree.ts `signalTree`). */
+  birthNow?: (pid: number) => Birth;
   capture: (root: number) => Promise<Proc[] | null>;
   kill: (pid: number, signal: NodeJS.Signals) => void;
 }
 export const PROC_IO: ProcIo = {
   birth: readBirth,
+  birthNow: readBirthSync,
   capture: (root) => captureTree(root),
   kill: (pid, s) => process.kill(pid, s),
 };

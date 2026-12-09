@@ -3,7 +3,7 @@
 // groups of their own — so the run's processes are the harness and its descendants, captured with
 // their birth times from one reading of the parent links. Each captured pid is checked again by
 // its birth time right before its own signal: a pid born at another time is another process.
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 
 /** One process as captured: a pid with its birth time. */
 export interface Proc {
@@ -33,6 +33,24 @@ export const readBirth = (pid: number): Promise<Birth> =>
       },
     ),
   );
+
+/** The same reading, synchronously: what runs between its answer and the caller's next step is
+ * nothing of this process — the signal-time check of a pid (`signalTree`). */
+export function readBirthSync(pid: number): Birth {
+  try {
+    const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+      encoding: "utf8",
+      timeout: 2_000,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return out ? { born: out } : { gone: true };
+  } catch (e) {
+    const err = e as { status?: number | null; signal?: string | null; stdout?: unknown };
+    if (err.status === 1 && !String(err.stdout ?? "").trim()) return { gone: true };
+    return { unread: err.signal ? "ps_timeout" : `ps_exit_${String(err.status ?? "unknown")}` };
+  }
+}
 
 /** The birth time, or null — gone or not read (where the two need not be told apart). */
 export const birthOf = async (pid: number): Promise<string | null> => {
@@ -89,21 +107,25 @@ export interface Signalled {
 }
 
 /** The signal to every captured process still born as captured, the descendants before the
- * root — each by its own pid, never by group. */
+ * root — each by its own pid, never by group. The check and the kill are two steps (no pidfd on
+ * macOS to make them one): the window is kept minimal — that one pid's birth is read again
+ * synchronously (`birthNow`) right before its kill, nothing awaited between — not closed. */
 export async function signalTree(
   tree: Proc[],
   signal: NodeJS.Signals,
   {
     birth = readBirth,
+    birthNow,
     kill = (pid: number, s: NodeJS.Signals) => process.kill(pid, s),
   }: {
     birth?: (pid: number) => Promise<Birth | string | null>;
+    birthNow?: (pid: number) => Birth;
     kill?: (pid: number, s: NodeJS.Signals) => void;
   } = {},
 ): Promise<Signalled> {
   const out: Signalled = { sent: [], skipped: [], failed: [] };
   for (const p of [...tree].reverse()) {
-    const b = asBirth(await birth(p.pid));
+    const b = birthNow ? birthNow(p.pid) : asBirth(await birth(p.pid));
     // Not read — not verified: no signal, and said so.
     if ("unread" in b) {
       out.failed.push(`${p.pid} ${b.unread}`);
