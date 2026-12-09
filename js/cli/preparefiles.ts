@@ -88,11 +88,36 @@ export function inspectGeometry(dir: string): FolderGeometry {
   };
 }
 
+export function isGitExcluded(
+  dir: string,
+  gitTop: string,
+  bindingFile = COVER.bindingFile,
+): boolean {
+  const common = git(dir, "rev-parse", "--git-common-dir") ?? git(dir, "rev-parse", "--git-dir");
+  if (!common) return false;
+  const excludePath = join(isAbsolute(common) ? common : resolve(dir, common), "info", "exclude");
+  if (!existsSync(excludePath)) return false;
+  const relDir = relative(canonFolder(gitTop), canonFolder(dir)).split(sep).join("/");
+  const entry = relDir ? `/${relDir}/${bindingFile}` : `/${bindingFile}`;
+  const lines = readFileSync(excludePath, "utf8")
+    .split(/\r?\n/)
+    .map((l) => l.trim());
+  return lines.includes(entry) || lines.includes(bindingFile);
+}
+
+export function detectExistingMode(geom: FolderGeometry): PrepareMode {
+  const prev = readDirectBinding(geom.dir, { ...COVER, noMigrate: true });
+  if (prev?.source === "registry") return "registry";
+  if (geom.gitTop && isGitExcluded(geom.dir, geom.gitTop, COVER.bindingFile)) return "stealth";
+  return "repo";
+}
+
 export function ensureGitExclude(
   dir: string,
   gitTop: string,
   bindingFile = COVER.bindingFile,
 ): boolean {
+  if (isGitExcluded(dir, gitTop, bindingFile)) return false;
   const common = git(dir, "rev-parse", "--git-common-dir") ?? git(dir, "rev-parse", "--git-dir");
   if (!common) return false;
   const infoDir = join(isAbsolute(common) ? common : resolve(dir, common), "info");
@@ -101,8 +126,6 @@ export function ensureGitExclude(
   const entry = relDir ? `/${relDir}/${bindingFile}` : `/${bindingFile}`;
   mkdirSync(infoDir, { recursive: true });
   const existing = existsSync(excludePath) ? readFileSync(excludePath, "utf8") : "";
-  const lines = existing.split(/\r?\n/).map((l) => l.trim());
-  if (lines.includes(entry) || lines.includes(bindingFile)) return false;
   writeFileSync(
     excludePath,
     `${existing}${existing && !existing.endsWith("\n") ? "\n" : ""}${entry}\n`,
