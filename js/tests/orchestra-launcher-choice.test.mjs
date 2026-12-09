@@ -71,3 +71,14 @@ test("implicit launcher: neither a home nor a reach — launcher_missing as befo
   const dsh = offer("dsh", 76, false, "bridge");
   assert.equal(resolveInvite(row, choices(orca, dsh), {}, () => false).code, "launcher_missing");
 });
+
+// 16-m3 on 8.24.0 (#12863): dsh rows hung in stopping after exit 0 ate the limit.
+test("limit 1: a stopping row whose process has ended holds no slot; a live one does (#12863)", () => {
+  const dsh = { ...offer("dsh", 76, true, "bridge"), limit: 1 };
+  const stuck = { launcher: "dsh", state: "stopping", at: "t" };
+  const gone = { ...stuck, process_end: { kind: "exited", code: 0, at: "t" } };
+  assert.equal(resolveInvite(row, choices(dsh), { k: gone }).own?.launcher, "dsh");
+  const closed = { ...stuck, closed: "client_exited" };
+  assert.equal(resolveInvite(row, choices(dsh), { k: closed }).own?.launcher, "dsh");
+  assert.equal(resolveInvite(row, choices(dsh), { k: stuck }).code, "limit_reached");
+});

@@ -7,6 +7,7 @@ import { execBound, importAttempt } from "./exec-launch.ts";
 import { bindExecRaised } from "./exec-raised.ts";
 import { goDormant } from "./orchestra-dsh-dormant.ts";
 import { endDshUnseated, observeDsh } from "./orchestra-dsh-proc.ts";
+import { cleanDshExit, ownStopExpired } from "./orchestra-exit-settle.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
 import { processEnd } from "./orchestra-process-end.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
@@ -119,8 +120,19 @@ async function finishExits(
       await cleanupEndedTrees(authDir, runs);
       continue;
     }
-    if (opencodeSleepable(r) && (await goDormant(base, token, r, boundary))) {
+    // A clean dsh exit judges the sleep before any stop, as OpenCode's does: an open share
+    // sleeps and no order goes out — the seat goes by its own end (#12863).
+    if ((opencodeSleepable(r) || cleanDshExit(r)) && (await goDormant(base, token, r, boundary))) {
       writeRuns(authDir, runs);
+      continue;
+    }
+    // Our own exit stop that nobody alive confirmed is our end, not a hang in stopping.
+    if (await ownStopExpired(base, token, r)) {
+      r.state = "ended";
+      r.why = "own_stop_expired";
+      await goDormant(base, token, r, boundary);
+      writeRuns(authDir, runs);
+      await cleanupEndedTrees(authDir, runs);
       continue;
     }
     // A failed, expired or refused order after the exact terminal exited (Orca may refuse closing
