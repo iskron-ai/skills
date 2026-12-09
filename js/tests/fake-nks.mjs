@@ -1040,6 +1040,7 @@ export async function startFakeNks(opts = {}) {
         "listDelayMs", // hold every board read (iskron_channel list) open this long
         "realmDelayMs", // hold the realm list (iskron_realm list) answer open this long
         "registerToolDelayMs", // hold the iskron_channel register tool open this long (возврат места при переподхвате)
+        "registerOverlapRefused", // a register of a seat with another of it in flight — 409 without a rule, as the api
         "listChangedOn",
         "listError", // tools/list отвечает ошибкой JSON-RPC (сервер снимает пометку и так, #6817)
         "initDelayMs", // каждое рукопожатие отвечает на столько позже: видно, сколько их в полёте
@@ -1661,6 +1662,20 @@ export async function startFakeNks(opts = {}) {
           st.registerOut = (st.registerOut ?? 0) + 1;
           st.registerPeak = Math.max(st.registerPeak ?? 0, st.registerOut);
           res.once("close", () => st.registerOut--);
+          // As the api on LAB (#12899): a second register of the same seat while one is in
+          // flight — 409 without a rule, «raised concurrently».
+          const seatOut = `${String(a.karta).trim().replace(/^#/, "")}:${String(a.name ?? "").trim()}`;
+          const outBy = (st.registerOutBy ??= new Map());
+          const overlap = (outBy.get(seatOut) ?? 0) > 0;
+          outBy.set(seatOut, (outBy.get(seatOut) ?? 0) + 1);
+          res.once("close", () => outBy.set(seatOut, outBy.get(seatOut) - 1));
+          if (st.registerOverlapRefused && overlap) {
+            st.counts.register_overlap = (st.counts.register_overlap ?? 0) + 1;
+            const text =
+              "Отказано (409): This seat ended or was raised concurrently; register again";
+            const result = refused(text, "Abgelehnt (409).", { status: 409 });
+            return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
+          }
           if (st.registerToolGate) await st.registerToolGate;
           if (st.registerToolDelayMs)
             await new Promise((r) => setTimeout(r, st.registerToolDelayMs));
