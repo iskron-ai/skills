@@ -24,7 +24,9 @@ export async function endHung(
     return true;
   }
   if (now - Date.parse(d.final_at) < HANG_MS) return false;
-  d.hung = true;
   await dshTerminate(r, "result_error_hung", holders);
+  // Marked only once the stop was sent: a pass whose reading failed sent nothing, and the next
+  // pass tries again (its reason, if any, stands in `spared`).
+  if (d.signalled) d.hung = true;
   return true;
 }

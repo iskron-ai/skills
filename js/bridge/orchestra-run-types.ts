@@ -69,7 +69,7 @@ export interface Run {
     final?: string;
     /** When a failed turn's end was first seen with the process still alive (agy, #12907). */
     final_at?: string;
-    /** The process outlived its failed turn past the grace and was ended by us (#12907). */
+    /** The process outlived its failed turn past the grace and its stop was sent (#12907). */
     hung?: boolean;
     /** Observed exit: its code, or "unknown" when not proven ours after a restart. */
     exit?: string;
