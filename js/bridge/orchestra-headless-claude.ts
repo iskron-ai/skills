@@ -40,12 +40,17 @@ export const CLAUDE: HeadlessKind = {
       ? { found: { mcp: mcpConfig(process.execPath, bridge) } }
       : { code: "claude_bridge_missing" };
   },
-  argv: ({ spec, found, model, brief, session, resume }) => [
+  // -n/--name is the session's display name: the launch's mark rides there (Claude Code 2.1.339
+  // takes it with --resume too).
+  markFlag: "--name",
+  argv: ({ spec, found, model, brief, session, resume, mark }) => [
     "-p",
     "--output-format",
     "stream-json",
     "--verbose",
     ...(resume ? ["--resume", session] : ["--session-id", session]),
+    "--name",
+    mark,
     "--model",
     model,
     "--permission-mode",

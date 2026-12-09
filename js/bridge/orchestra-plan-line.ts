@@ -37,6 +37,7 @@ export function planLine(
         brief: w.planBrief(),
         session: "<session uuid>",
         resume: false,
+        mark: "<launch mark>",
       }),
       `(cwd ${worktree}, env spawned_for)`,
     ].join(" ");

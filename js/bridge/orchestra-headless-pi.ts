@@ -52,13 +52,18 @@ export const PI: HeadlessKind = {
       ? { found: { extension } }
       : { code: "pi_extension_missing" };
   },
-  argv: ({ found, model, brief, session, resume }) => [
+  // --name is the session's display name: the launch's mark rides there (pi 1.8.0 takes it with
+  // --session too).
+  markFlag: "--name",
+  argv: ({ found, model, brief, session, resume, mark }) => [
     "-p",
     "--mode",
     "json",
     "--model",
     model,
     ...(resume ? ["--session", session] : ["--session-id", session]),
+    "--name",
+    mark,
     "-e",
     found.extension,
     brief,

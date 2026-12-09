@@ -35,11 +35,16 @@ export interface HeadlessLaunch {
   brief: string;
   session: string;
   resume: boolean;
+  /** This launch's own mark: the argv carries it as the token after `markFlag`. */
+  mark: string;
 }
 
 export interface HeadlessKind {
   /** The offer's own keys beside models and bin. */
   keys: readonly string[];
+  /** The flag whose value is the launch's mark — what proves a process ours after a restart;
+   * a session id proves nothing, a person resumes the same session by it. */
+  markFlag: string;
   /** The offer's own values; null — a broken offer. */
   extras(offer: Record<string, unknown>): Partial<HeadlessSpec> | null;
   /** Whether the model has the form this harness takes. */

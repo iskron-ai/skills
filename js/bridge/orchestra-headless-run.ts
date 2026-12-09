@@ -1,7 +1,8 @@
 // The process of one headless run (graph @nks/nks-dev, node #12904): the harness started by the
 // bridge's own launch (orchestra-own-launch.ts) in the run's tree, with a session id of ours —
-// a fresh uuid at the first launch, the slept session's at a continuation. The id in its argv
-// proves the pid ours (with pid and birth time, #12752); nothing else names a session of ours.
+// a fresh uuid at the first launch, the slept session's at a continuation. Each launch carries a
+// mark of its own as the token after the harness's marker flag: with pid and birth time (#12752)
+// it proves the pid ours — the session id does not, a person resumes the same session by it.
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 
@@ -29,6 +30,7 @@ export function launchHeadless(
     const files = ownFiles(authDir, spec.harness, run.tree.operation);
     mkdirSync(files.dir, { recursive: true, mode: 0o700 });
     const session = slept ?? randomUUID();
+    const mark = `orchestra-${randomUUID()}`;
     return {
       bin: ready.bin,
       argv: kind.argv({
@@ -38,10 +40,11 @@ export function launchHeadless(
         brief,
         session,
         resume: !!slept,
+        mark,
       }),
       events: files.events,
       stderr: files.stderr,
-      mark: session,
+      mark,
     };
   });
 }

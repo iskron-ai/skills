@@ -7,13 +7,15 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { servesOther } from "./orchestra-dsh-group.ts";
-import { headlessTurn, isHeadless, ownTag } from "./orchestra-headless.ts";
+import { HEADLESS, headlessTurn, isHeadless, ownTag } from "./orchestra-headless.ts";
+import { stopTree } from "./orchestra-headless-stop.ts";
 import type { TurnRead } from "./orchestra-headless-types.ts";
-import { terminateTree, treeOf } from "./orchestra-proc-tree.ts";
+import { birthOf } from "./orchestra-proc-tree.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-runs.ts";
 
 export { servesOther } from "./orchestra-dsh-group.ts";
+export { birthOf } from "./orchestra-proc-tree.ts";
 
 /** Exits this process saw, by pid: a restarted daemon finds the pid gone instead. */
 export const exits = new Map<number, string>();
@@ -30,28 +32,22 @@ const commandOf = (pid: number): Promise<string | null> =>
     ),
   );
 
-/** The process's birth time as ps tells it (#12752): pid and birth time name one process; null —
- * no such process or no ps. */
-export const birthOf = (pid: number): Promise<string | null> =>
-  new Promise((done) =>
-    execFile(
-      "ps",
-      ["-o", "lstart=", "-p", String(pid)],
-      { windowsHide: true, timeout: 5_000 },
-      (e, out) => done(e ? null : String(out).trim() || null),
-    ),
-  );
-
-/** Proven ours and alive; no ps, another command, another birth time, an error — not ours. */
+/** Proven ours and alive; no ps, another command, another birth time, an error — not ours. A
+ * headless harness's mark proves it only as the whole token after its marker flag (#12904): a
+ * person resuming the same session by hand carries the session id, never our mark. */
 async function ours(r: Run): Promise<boolean> {
   const d = r.dsh;
   if (!d || exits.has(d.pid)) return false;
   // A row that carries the birth time: a pid born at another time is another process (#12752).
   if (d.born && (await birthOf(d.pid)) !== d.born) return false;
   if (children.has(d.pid)) return true;
-  const mark = d.model ?? d.mark;
-  if (!mark) return false;
-  return (await commandOf(d.pid))?.includes(mark) ?? false;
+  if (isHeadless(r.harness)) {
+    const tokens = d.mark ? (await commandOf(d.pid))?.trim().split(/\s+/) : undefined;
+    const flag = HEADLESS[r.harness].markFlag;
+    return !!tokens?.some((t, i) => t === flag && tokens[i + 1] === d.mark);
+  }
+  if (!d.model) return false;
+  return (await commandOf(d.pid))?.includes(d.model) ?? false;
 }
 
 /** What the run's event file said so far, read as its harness writes it. */
@@ -110,11 +106,7 @@ export async function dshTerminate(
     return;
   }
   delete r.dsh.spared;
-  if (isHeadless(r.harness)) {
-    // Not read — the root alone: its end closes its MCP server's stdin (#12902, #12900).
-    if (terminateTree((await treeOf(r.dsh.pid)) ?? [r.dsh.pid])) r.dsh.terminated = why;
-    return;
-  }
+  if (isHeadless(r.harness)) return stopTree(r, why);
   try {
     process.kill(-r.dsh.pid, "SIGTERM");
     r.dsh.terminated = why;

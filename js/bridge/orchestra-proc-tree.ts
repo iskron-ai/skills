@@ -1,57 +1,106 @@
-// The process tree of a headless run (graph @nks/nks-dev, nodes #12904, #12902, #12900): the
-// harness leads no group the stop could put out — its MCP server and its tool commands live in
-// groups of their own — so the run's processes are the harness and its descendants, read from
-// the parent links at the moment of the stop.
+// The process tree of a headless run (graph @nks/nks-dev, nodes #12904, #12902, #12900, #12752):
+// the harness leads no group the stop could put out — its MCP server and its tool commands live in
+// groups of their own — so the run's processes are the harness and its descendants, captured with
+// their birth times from one reading of the parent links. Each captured pid is checked again by
+// its birth time right before its own signal: a pid born at another time is another process.
 import { execFile } from "node:child_process";
 
-/** Every process's parent as ps tells it; null — not read. */
-const parents = (): Promise<Map<number, number> | null> =>
+/** One process as captured: a pid with its birth time. */
+export interface Proc {
+  pid: number;
+  born: string;
+}
+type Table = Map<number, { ppid: number; born: string }>;
+
+/** The process's birth time as ps tells it (#12752): pid and birth time name one process; null —
+ * no such process or no ps. */
+export const birthOf = (pid: number): Promise<string | null> =>
   new Promise((done) =>
     execFile(
       "ps",
-      ["-A", "-o", "pid=,ppid="],
+      ["-o", "lstart=", "-p", String(pid)],
+      { windowsHide: true, timeout: 5_000 },
+      (e, out) => done(e ? null : String(out).trim() || null),
+    ),
+  );
+
+/** Every process's parent and birth time from one ps reading; null — not read. */
+const table = (): Promise<Table | null> =>
+  new Promise((done) =>
+    execFile(
+      "ps",
+      ["-A", "-o", "pid=,ppid=,lstart="],
       { windowsHide: true, timeout: 5_000, maxBuffer: 16 * 1024 * 1024 },
       (e, out) => {
         if (e) return done(null);
-        const table = new Map<number, number>();
+        const rows: Table = new Map();
         for (const line of String(out).split("\n")) {
-          const [pid, ppid] = line.trim().split(/\s+/).map(Number);
-          if (Number.isSafeInteger(pid) && pid > 0 && Number.isSafeInteger(ppid))
-            table.set(pid, ppid);
+          const m = /^\s*(\d+)\s+(\d+)\s+(\S.*\S)\s*$/.exec(line);
+          if (m) rows.set(Number(m[1]), { ppid: Number(m[2]), born: m[3] });
         }
-        done(table.size ? table : null);
+        done(rows.size ? rows : null);
       },
     ),
   );
 
-/** The root first, then its descendants; null — the table was not read. */
-export async function treeOf(
-  root: number,
-  table: () => Promise<Map<number, number> | null> = parents,
-): Promise<number[] | null> {
-  const links = await table();
-  if (!links) return null;
-  const kids = new Map<number, number[]>();
-  for (const [pid, ppid] of links) kids.set(ppid, [...(kids.get(ppid) ?? []), pid]);
-  const tree = [root];
+/** The root first, then its descendants, each with its birth time; [] — the root is gone; null —
+ * the table was not read. */
+export async function captureTree(root: number, read = table): Promise<Proc[] | null> {
+  const rows = await read();
+  if (!rows) return null;
+  const top = rows.get(root);
+  if (!top) return [];
+  const kids = new Map<number, Proc[]>();
+  for (const [pid, r] of rows)
+    kids.set(r.ppid, [...(kids.get(r.ppid) ?? []), { pid, born: r.born }]);
+  const tree: Proc[] = [{ pid: root, born: top.born }];
   for (let i = 0; i < tree.length; i++)
-    for (const kid of kids.get(tree[i]) ?? []) if (!tree.includes(kid)) tree.push(kid);
+    for (const kid of kids.get(tree[i].pid) ?? [])
+      if (!tree.some((p) => p.pid === kid.pid)) tree.push(kid);
   return tree;
 }
 
-/** SIGTERM to every process of the tree, the descendants before the root — each by its own
- * pid, never by group. False — the root was gone already. */
-export function terminateTree(tree: number[]): boolean {
-  for (const pid of tree.slice(1).reverse())
-    try {
-      process.kill(pid, "SIGTERM");
-    } catch {
-      /* gone meanwhile */
+/** The pids of the root's tree; null — not read. */
+export const treeOf = async (root: number): Promise<number[] | null> => {
+  const tree = await captureTree(root);
+  return tree && (tree.length ? tree.map((p) => p.pid) : [root]);
+};
+
+export interface Signalled {
+  sent: number[];
+  /** Gone, or born again at another time — not the captured process. */
+  skipped: number[];
+  /** `<pid> <code>` of a signal refused. */
+  failed: string[];
+}
+
+/** The signal to every captured process still born as captured, the descendants before the
+ * root — each by its own pid, never by group. */
+export async function signalTree(
+  tree: Proc[],
+  signal: NodeJS.Signals,
+  {
+    birth = birthOf,
+    kill = (pid: number, s: NodeJS.Signals) => process.kill(pid, s),
+  }: {
+    birth?: (pid: number) => Promise<string | null>;
+    kill?: (pid: number, s: NodeJS.Signals) => void;
+  } = {},
+): Promise<Signalled> {
+  const out: Signalled = { sent: [], skipped: [], failed: [] };
+  for (const p of [...tree].reverse()) {
+    if ((await birth(p.pid)) !== p.born) {
+      out.skipped.push(p.pid);
+      continue;
     }
-  try {
-    process.kill(tree[0], "SIGTERM");
-    return true;
-  } catch {
-    return false;
+    try {
+      kill(p.pid, signal);
+      out.sent.push(p.pid);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code ?? "unknown";
+      if (code === "ESRCH") out.skipped.push(p.pid);
+      else out.failed.push(`${p.pid} ${code}`);
+    }
   }
+  return out;
 }

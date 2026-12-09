@@ -54,7 +54,8 @@ export interface Run {
     events: string;
     /** This run's model overlay: its path in the command line proves the pid ours. */
     model?: string;
-    /** A headless harness's session id as its command line carries it: proves the pid ours. */
+    /** A headless launch's own mark, the token after its harness's marker flag in the command
+     * line: proves the pid ours — never as a substring, never the session id (#12904). */
     mark?: string;
     session?: string;
     /** The turn's end: dsh's `final` reason kind; a headless harness's "completed" for a clean
