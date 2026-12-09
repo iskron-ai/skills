@@ -353,6 +353,9 @@ export async function startFakeNks(opts = {}) {
     endVest: opts.endVest ?? false,
     vestsRefused: [], // the vests an api without it refused (endVest: false) — out of endEvents
     endEvents: [], // every end event's body as it came, answered or not
+    // One order of arrival across doors, where a probe asks which came first: "event:<reason|event>",
+    // "call:<tool>:<action>", "ack:<state>" (fake-orders.mjs).
+    trail: [],
     // The harness session the dispatcher subscription named, by channel (nks-api, №6388 [24]): an
     // end event with session_id ends only the channel's seats of exactly that session; a channel
     // subscribed without one (or held by its own per-seat socket) has none — nothing is selected.
@@ -742,6 +745,7 @@ export async function startFakeNks(opts = {}) {
     const endRoute = p.startsWith("/api/channel/ws/") && p.endsWith("/event");
     if (endRoute && req.method === "POST") {
       st.endEvents.push(JSON.parse((await body(req)) || "{}"));
+      st.trail.push(`event:${st.endEvents.at(-1).reason ?? st.endEvents.at(-1).event}`);
       const e = st.endEvent;
       if (e === "drop") return req.socket.destroy(); // a network error: no answer at all
       if (st.endEvents.at(-1)?.event === "session_ended" && !st.endVest) {
@@ -1377,6 +1381,7 @@ export async function startFakeNks(opts = {}) {
       if (msg.method === "tools/call" && msg.params) {
         const { name, arguments: sent } = msg.params;
         st.calls.push({ name, arguments: structuredClone(sent ?? {}) });
+        st.trail.push(`call:${name}:${sent?.action ?? ""}`);
         // Медленный api на выходе из дела (/control {case_leave_hang}): leave не отвечает вовсе.
         if (st.caseLeaveHang && name === "iskron_case" && sent?.action === "leave") return;
         if (st.caseJoinDelayMs && name === "iskron_case" && sent?.action === "join")

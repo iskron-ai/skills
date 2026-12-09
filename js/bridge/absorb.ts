@@ -4,6 +4,8 @@
 import { ABSORB, tool } from "../delivery/index.ts";
 import { STATUS_RE, statusUrl as deriveStatusUrl } from "../shared/api/channel.ts";
 import { words } from "../shared/lang.ts";
+import { CFG } from "./config.ts";
+import { reportHoldEnd } from "./endreport.ts";
 import { seatField, structuredOf } from "./fields.ts";
 import {
   besideKeyIn,
@@ -136,6 +138,18 @@ export function expectOwnRevoke(msg: JsonRpcMessage): void {
     besideRevokes.set(msg, beside);
     setRevokingBeside(beside, true);
   }
+}
+
+/**
+ * An own revoke or close ends the main seat's hold, and the session with it (graph
+ * @nks/nks-dev, node #12779): the vest goes by the seat's token before the call — after it the
+ * token is dead. A satellite's end keeps its own way (satend.ts); a seat not held has no token.
+ */
+export async function sayHoldEnd(msg: JsonRpcMessage): Promise<void> {
+  if (CFG.satellite || !H.currentUrl || !(revokesOwn(msg) || closesOwn(msg))) return;
+  const { how, why } = await reportHoldEnd(H.currentUrl, "self");
+  if (how !== "stopped")
+    log(`the hold's end before the own ${msg.params?.arguments?.action}: ${how} (${why})`);
 }
 
 /**

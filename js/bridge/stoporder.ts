@@ -10,9 +10,11 @@
 import { STOP } from "../delivery/index.ts";
 import { apiBase } from "../shared/api/door.ts";
 import { words } from "../shared/lang.ts";
+import { CFG } from "./config.ts";
 import { liftCut, noteEndedSeat } from "./endedseats.ts";
+import { reportHoldEnd } from "./endreport.ts";
 import { broadcast, notify } from "./hold.ts";
-import { type Frame, whenOrdered } from "./holdstate.ts";
+import { type Frame, H, whenOrdered } from "./holdstate.ts";
 import { boundStop } from "./order-client.ts";
 import {
   answerOutcome,
@@ -145,10 +147,14 @@ async function carry(o: Order, base: string, f: { end: OrderEntry | null }): Pro
   const accepted = kept ? sendAck(base, o.id, "accepted") : null;
   // An api out of reach does not hold the stop longer than the cap…
   if (accepted) await Promise.race([accepted, sleep(ACCEPT_CAP_MS)]);
+  const socket = CFG.satellite ? null : H.currentUrl; // the stop lets the seat go: its token now
   const end = (f.end = await stopOf(o, entry, cut));
   // …but the outcome never overtakes the accepted's answer or its timeout (orderack.ts); an
   // accepted the api takes later, past the outcome, is a harmless 200 idempotent_noop.
   await accepted;
+  // The main seat's hold ended: the vest before the outcome ends the seat and its token (#12779).
+  if (socket && end.state === "stopped" && end.reason !== "seat_beside")
+    await reportHoldEnd(socket, o.by || "other");
   await finish(end);
 }
 
