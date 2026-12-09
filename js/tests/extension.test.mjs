@@ -1466,6 +1466,7 @@ test("question kinds: a re-ask of me replaces my question on its key; after its 
 // wake (nextTurn); #6574: the words not to the seat come as one count of the case.
 /** Дело проб в начале строки — номер и зачин (#6081). */
 const CASE7 = '№7 (realm="nks-dev") «Стенд»';
+const CASE7_RE = '№7 \\(realm="nks-dev"\\) «Стенд»';
 /** Строка счёта дела проб без адресованных месту (#6574). */
 const countOf = (n, since) =>
   `${CASE7}: записей ${n}, тебе 0; ` +
@@ -1761,7 +1762,7 @@ test("a gathered count and a word to me of the same case are one message naming 
   const got = await asideMessages("aside-then-word", [addressed(80), word], 1);
   assert.equal(got.length, 1, JSON.stringify(got));
   assert.equal(got[0].text.split(CASE7).length - 1, 1, got[0].text);
-  assert.match(got[0].text, new RegExp(`^${CASE7}: записей 2, тебе 1; [^\\n]*\\n\\[86\\] `));
+  assert.match(got[0].text, new RegExp(`^${CASE7_RE}: записей 2, тебе 1; [^\\n]*\\n\\[86\\] `));
   assert.equal(got[0].deliverAs, "steer");
   assert.equal(got[0].triggerTurn, true);
 });
@@ -1843,7 +1844,7 @@ for (const kind of ["stale", "backlog"]) {
       assert.equal(got[0].split(CASE7).length - 1, 1, got[0]);
       assert.match(
         got[0],
-        new RegExp(`^${head}\\n\\n${CASE7}: записей 2, тебе 1; [^\\n]*\\n\\n\\[87\\] `),
+        new RegExp(`^${head}\\n\\n${CASE7_RE}: записей 2, тебе 1; [^\\n]*\\n\\n\\[87\\] `),
       );
     } finally {
       await rec.stop();
@@ -1872,7 +1873,7 @@ for (const kind of ["stale", "backlog"]) {
       const got = rec.messages.map((m) => m.msg.content);
       assert.equal(got.length, 1, JSON.stringify(got));
       assert.equal(got[0].split(CASE7).length - 1, 1, got[0]);
-      assert.match(got[0], new RegExp(`${CASE7}: записей 2, тебе 1; `), got[0]);
+      assert.match(got[0], new RegExp(`${CASE7_RE}: записей 2, тебе 1; `), got[0]);
     } finally {
       await rec.stop();
     }
@@ -1884,7 +1885,7 @@ test("B: a question to my role alone, the api's choice another seat or none: a c
   const got = await asideMessages("role-only", [roleOnlyAsk(72, SIB), roleOnlyAsk(73)], 1);
   assert.equal(got.length, 1, JSON.stringify(got));
   assert.equal(got[0].deliverAs, "nextTurn");
-  assert.match(got[0].text, new RegExp(`^${CASE7}: записей 2, тебе 0; `));
+  assert.match(got[0].text, new RegExp(`^${CASE7_RE}: записей 2, тебе 0; `));
   assert.doesNotMatch(got[0].text, /ВОПРОС-РОЛИ/);
 });
 
@@ -1913,7 +1914,7 @@ test("a platform call of another role in reply to my question, and its withdrawa
     1,
   );
   assert.equal(got.length, 1, JSON.stringify(got));
-  assert.match(got[0].text, new RegExp(`^${CASE7}: записей 2, тебе 0; `));
+  assert.match(got[0].text, new RegExp(`^${CASE7_RE}: записей 2, тебе 0; `));
   assert.doesNotMatch(got[0].text, /зовёт/);
 });
 
@@ -1944,7 +1945,7 @@ test("records to a sibling seat of my role and account: one count, тебе 0, n
   const got = await asideMessages("sibling-seat", frames, 1);
   assert.equal(got.length, 1, JSON.stringify(got));
   assert.equal(got[0].deliverAs, "nextTurn");
-  assert.match(got[0].text, new RegExp(`^${CASE7}: записей ${frames.length}, тебе 0; `));
+  assert.match(got[0].text, new RegExp(`^${CASE7_RE}: записей ${frames.length}, тебе 0; `));
   for (const s of hidden)
     assert.ok(!got[0].text.includes(s), `«${s}» reached another seat:\n${got[0].text}`);
 });
