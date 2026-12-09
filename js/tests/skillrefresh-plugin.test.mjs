@@ -10,7 +10,10 @@ test("a git installation without a version marker reads its own plugin manifest"
     writeFileSync(join(root, "establish-mcp", "scripts", "iskron.mjs"), "// git bridge");
     mkdirSync(join(dir, ".git"));
     mkdirSync(join(dir, ".claude-plugin"));
-    writeFileSync(join(dir, ".claude-plugin", "plugin.json"), JSON.stringify({ version: "8.24.0" }));
+    writeFileSync(
+      join(dir, ".claude-plugin", "plugin.json"),
+      JSON.stringify({ version: "8.24.0" }),
+    );
     assert.equal(skillsAttr().version, "8.24.0");
     writeFileSync(join(root, "establish-mcp", "scripts", "iskron.mjs"), 'const VERSION = "7.9.0";');
     assert.equal(skillsAttr().version, "7.9.0", "the installed bridge marker wins");
