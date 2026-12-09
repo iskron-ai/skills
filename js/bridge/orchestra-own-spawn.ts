@@ -48,6 +48,8 @@ export async function spawnOwn(
     child.once("error", () => resolve(null));
   });
   if (!started) return null;
+  // A pid seen exit before names an earlier process (R1): the new child's life is its own.
+  exits.delete(started);
   children.add(started);
   child.once("exit", (code, signal) => {
     children.delete(started);

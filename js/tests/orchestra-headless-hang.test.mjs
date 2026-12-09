@@ -19,6 +19,7 @@ test("hang: agy hung past the grace, its tree not read — not marked, tried aga
     harness: "agy",
     dsh: {
       pid: ours.root,
+      born: ours.born,
       events: "/nonexistent",
       mark,
       final: "ERROR",

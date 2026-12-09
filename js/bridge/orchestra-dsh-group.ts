@@ -6,7 +6,7 @@
 import { execFile } from "node:child_process";
 
 import { isHeadless } from "./orchestra-headless.ts";
-import { treeOf } from "./orchestra-proc-tree.ts";
+import { PROC_IO, type ProcIo, subtreeOf } from "./orchestra-proc-state.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-runs.ts";
 
@@ -32,7 +32,7 @@ export async function servesOther(
   r: Run,
   holders: () => SeatHolder[],
   group: (pid: number) => Promise<number | null | undefined> = groupOf,
-  tree: (root: number) => Promise<number[] | null> = treeOf,
+  io: ProcIo = PROC_IO,
 ): Promise<string | null> {
   if (!r.dsh) return null;
   const own = new Set([r.standing_id, ...(r.dormant?.seats ?? [])].filter((s) => !!s));
@@ -42,12 +42,19 @@ export async function servesOther(
   } catch {
     return "seat_holders_unread";
   }
-  let members: number[] | null | undefined;
+  let members: number[] | undefined;
   for (const h of list) {
     if (h.ids && h.ids.every((id) => !!id && own.has(id))) continue;
     if (isHeadless(r.harness)) {
-      if (members === undefined) members = await tree(r.dsh.pid);
-      if (!members) return "process_tree_unread";
+      // The run's tree by its very process (R1): a snapshot whose root is another birth, or
+      // none, is no tree to judge by — the process is kept (R2).
+      if (members === undefined) {
+        const born = r.dsh.born;
+        const sub = born ? await subtreeOf({ pid: r.dsh.pid, born }, io) : null;
+        if (!sub || "unknown" in sub) return sub?.unknown ?? "process_birth_unrecorded";
+        if (!("tree" in sub)) return "process_changed";
+        members = sub.tree.map((p) => p.pid);
+      }
       if (members.includes(h.pid)) return `serves_other_session ${h.pid}`;
       continue;
     }

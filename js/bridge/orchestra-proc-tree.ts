@@ -80,12 +80,6 @@ export async function captureTree(root: number, read = table): Promise<Proc[] | 
   return tree;
 }
 
-/** The pids of the root's tree; null — not read. */
-export const treeOf = async (root: number): Promise<number[] | null> => {
-  const tree = await captureTree(root);
-  return tree && (tree.length ? tree.map((p) => p.pid) : [root]);
-};
-
 export interface Signalled {
   sent: number[];
   /** Gone, or born again at another time — not the captured process. */

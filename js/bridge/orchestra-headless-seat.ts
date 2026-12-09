@@ -2,10 +2,13 @@
 // pair spawned_for names a seat, but another seat may register with the same pair — so a claimed
 // seat becomes the run's only when a live session of this daemon whose bridge lies in the run's
 // own proven process tree holds it. Then it is the row's `standing_id`, with the composition the
-// tape gave it; a claim never so held gets no stop order and is no seat of the run.
-import { processState } from "./orchestra-dsh-proc.ts";
+// tape gave it; a claim never so held gets no stop order and is no seat of the run. The process
+// and its tree are read as pairs (orchestra-proc-state.ts): the tree is taken only when its root
+// is the run's very process, and a reading that is unknown binds nothing — the reason stands, the
+// next pass reads again.
 import { isHeadless } from "./orchestra-headless.ts";
-import { treeOf } from "./orchestra-proc-tree.ts";
+import { runProcess } from "./orchestra-own-proof.ts";
+import { PROC_IO, type ProcIo, subtreeOf } from "./orchestra-proc-state.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-runs.ts";
 
@@ -15,24 +18,36 @@ const OPEN = new Set<Run["state"]>(["launched", "no_seat", "refused", "raised", 
 export async function bindOwnSeats(
   runs: Record<string, Run>,
   holders?: () => SeatHolder[],
+  io: ProcIo = PROC_IO,
 ): Promise<boolean> {
   let moved = false;
   for (const r of Object.values(runs)) {
     const claims = r.seat_claims;
-    if (!claims || !r.dsh || !isHeadless(r.harness) || !OPEN.has(r.state) || !holders) continue;
-    // Only a process proven ours and alive (#12752): a pid of another is never read as ours, and
-    // a ps that did not answer proves nothing — the next pass reads again.
-    if ((await processState(r)) !== "alive") continue;
+    const d = r.dsh;
+    if (!claims || !d || !isHeadless(r.harness) || !OPEN.has(r.state) || !holders) continue;
+    const unknown = (why: string): void => {
+      d.bind_unknown = why;
+      moved = true;
+    };
+    const now = await runProcess(r, io);
+    if ("unknown" in now) {
+      unknown(`process_unread ${now.unknown}`);
+      continue;
+    }
+    if (!("alive" in now)) continue;
     let list: SeatHolder[];
     try {
       list = holders();
     } catch {
+      unknown("seat_holders_unread");
       continue;
     }
-    const tree = await treeOf(r.dsh.pid);
-    if (!tree) continue;
+    const sub = await subtreeOf(now.alive, io);
+    if ("unknown" in sub) unknown(sub.unknown);
+    if (!("tree" in sub)) continue;
+    const pids = sub.tree.map((p) => p.pid);
     const held = list.find(
-      (h) => tree.includes(h.pid) && h.ids?.some((id) => !!id && !!claims[id]),
+      (h) => pids.includes(h.pid) && h.ids?.some((id) => !!id && !!claims[id]),
     );
     const seat = held?.ids?.find((id) => !!id && !!claims[id]);
     if (!held || !seat) continue;
@@ -42,6 +57,7 @@ export async function bindOwnSeats(
     if (idle_due) r.idle_due = true;
     else delete r.idle_due;
     delete r.seat_claims;
+    delete d.bind_unknown;
     if (r.state !== "raised" && r.state !== "stopping") r.state = "raised";
     moved = true;
   }

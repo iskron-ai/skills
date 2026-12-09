@@ -9,7 +9,7 @@ import { confirmStop, dshTerminate } from "./orchestra-dsh-proc.ts";
 import { isHeadless } from "./orchestra-headless.ts";
 import { FORCE_MS } from "./orchestra-headless-stop.ts";
 import { seatHoldersNow } from "./orchestra-holders.ts";
-import { exits, ownState } from "./orchestra-own-proof.ts";
+import { runProcess } from "./orchestra-own-proof.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import { LIVE, readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
 import { sameRealm } from "./realms.ts";
@@ -25,9 +25,9 @@ export async function forceStop(r: Run, holders: () => SeatHolder[]): Promise<Ou
   if (!d.signalled) {
     // Gone, or no longer the process the row names (another pid, birth or mark): nothing of ours
     // runs. A ps that did not answer tells neither: the order fails with it, nothing is put out.
-    const own = exits.has(d.pid) ? "not" : await ownState(r);
-    if (typeof own === "object") return { state: "failed", reason: `process_unread ${own.unread}` };
-    if (own === "not") return { state: "stopped", reason: "harness_gone" };
+    const now = await runProcess(r);
+    if ("unknown" in now) return { state: "failed", reason: `process_unread ${now.unknown}` };
+    if ("gone" in now) return { state: "stopped", reason: "harness_gone" };
   }
   await dshTerminate(r, "order", holders);
   if (d.spared && !d.signalled) return { state: "failed", reason: d.spared };

@@ -1,7 +1,7 @@
 // Stand-in harness processes for the headless stop probes (graph @nks/nks-dev, #12904, #12906):
 // a root whose argv carries what the probe names, with one child leading a group of its own —
 // the MCP server or a tool command; `stubborn` — the child pays no heed to SIGTERM.
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -60,13 +60,24 @@ export async function harness(t, args, { stubborn = false } = {}) {
         /* gone */
       }
   });
-  return { root: root.pid, child };
+  // The root's birth as the launch records it: a headless row names its process by the pair.
+  const born = await birthOf(root.pid);
+  return { root: root.pid, child, born };
 }
 
-/** A headless row whose seat's stop was confirmed: the observer puts its process out. */
-export const stoppedRun = (pid, mark, harnessName = "pi") => ({
+/** The birth time of a pid as ps tells it (null — none). */
+export const birthOf = (pid) =>
+  new Promise((done) =>
+    execFile("ps", ["-o", "lstart=", "-p", String(pid)], (e, out) =>
+      done(e ? null : String(out).trim() || null),
+    ),
+  );
+
+/** A headless row whose seat's stop was confirmed: the observer puts its process out. `born` —
+ * the birth the launch recorded (a row without it has no pair to act by). */
+export const stoppedRun = (pid, mark, harnessName = "pi", born) => ({
   harness: harnessName,
   standing_id: "seat-run",
   stop_outcome: "stopped",
-  dsh: { pid, events: "/nonexistent", mark },
+  dsh: { pid, events: "/nonexistent", mark, ...(born ? { born } : {}) },
 });

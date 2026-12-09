@@ -18,7 +18,7 @@ test("headless proc: the stop puts out the run's whole tree — the MCP child in
   const ours = await harness(t, launched(mark));
   const person = await harness(t, launched(newMark()));
   exits.clear();
-  const run = stoppedRun(ours.root, mark);
+  const run = stoppedRun(ours.root, mark, "pi", ours.born);
   await observeDsh(run, () => [{ pid: process.pid, seats: ["other"], ids: ["seat-other"] }]);
   await settle();
   // The stop is done once the whole captured tree reads gone.
@@ -33,7 +33,7 @@ test("headless proc: the stop puts out the run's whole tree — the MCP child in
 test("headless proc: a row naming a person's process — another mark in its argv — sends no signal", async (t) => {
   const person = await harness(t, launched(newMark()));
   exits.clear();
-  const run = stoppedRun(person.root, newMark());
+  const run = stoppedRun(person.root, newMark(), "pi", person.born);
   await observeDsh(run, () => []);
   await settle();
   assert.equal(run.dsh.terminated, undefined);
@@ -46,7 +46,7 @@ test("headless proc: a bridge in the run's tree standing another live seat spare
   const mark = newMark();
   const ours = await harness(t, launched(mark));
   exits.clear();
-  const run = stoppedRun(ours.root, mark);
+  const run = stoppedRun(ours.root, mark, "pi", ours.born);
   await observeDsh(run, () => [{ pid: ours.child, seats: ["other"], ids: ["seat-other"] }]);
   await settle();
   assert.equal(run.dsh.terminated, undefined);

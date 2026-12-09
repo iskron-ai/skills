@@ -12,17 +12,17 @@ const proc = await import("../bridge/orchestra-dsh-proc.ts");
 const order = await import("../bridge/orchestra-headless-order.ts").catch(() => ({}));
 
 const MARK = 'iskron_run="orchestra-6c1f0b2a-3d4e-4f5a-8b6c-222222222222"';
-const row = (pid) => ({
+const row = (p) => ({
   harness: "codex",
   standing_id: "seat-run",
-  dsh: { pid, events: "/nonexistent", mark: MARK },
+  dsh: { pid: p.root, born: p.born, events: "/nonexistent", mark: MARK },
 });
 const launched = ["exec", "--json", "-c", MARK, "brief"];
 
 test("headless force: a tool command surviving SIGTERM gets SIGKILL past the grace; then the stop is done", async (t) => {
   const ours = await harness(t, launched, { stubborn: true });
   proc.exits.clear();
-  const run = row(ours.root);
+  const run = row(ours);
   await proc.dshTerminate(run, "order");
   await settle();
   assert.equal(alive(ours.root), false);
@@ -40,7 +40,7 @@ test("headless force: the order's stop — stopped once the harness and its tool
   assert.equal(typeof order.forceStop, "function", "the order's force stop of a headless run");
   const ours = await harness(t, launched, { stubborn: true });
   proc.exits.clear();
-  const run = row(ours.root);
+  const run = row(ours);
   const got = await order.forceStop(run, () => [
     { pid: process.pid, seats: ["other"], ids: ["seat-other"] },
   ]);
@@ -53,7 +53,7 @@ test("headless force: a bridge of the tree holding another live seat — failed,
   assert.equal(typeof order.forceStop, "function");
   const ours = await harness(t, launched);
   proc.exits.clear();
-  const run = row(ours.root);
+  const run = row(ours);
   const got = await order.forceStop(run, () => [
     { pid: ours.child, seats: ["other"], ids: ["seat-other"] },
   ]);
@@ -67,7 +67,7 @@ test("headless force: no holders read — failed, nothing put out", async (t) =>
   assert.equal(typeof order.forceStop, "function");
   const ours = await harness(t, launched);
   proc.exits.clear();
-  const got = await order.forceStop(row(ours.root), () => {
+  const got = await order.forceStop(row(ours), () => {
     throw new Error("unread");
   });
   assert.deepEqual(got, { state: "failed", reason: "seat_holders_unread" });

@@ -13,7 +13,10 @@ import { alive, harness, settle } from "./headless-proc-kit.mjs";
 
 const { dshTerminate, exits } = proc;
 const MARK = "orchestra-5b7c2a7e-0d1f-4e6a-9c3b-111111111111";
-const row = (pid) => ({ harness: "pi", dsh: { pid, events: "/nonexistent", mark: MARK } });
+const row = (p) => ({
+  harness: "pi",
+  dsh: { pid: p.root, born: p.born, events: "/nonexistent", mark: MARK },
+});
 
 test("headless stop: the process tree not read — nothing is signalled, the reason stands", async (t) => {
   const ours = await harness(t, ["-p", "--name", MARK]);
@@ -33,7 +36,7 @@ test("headless stop: the process tree not read — nothing is signalled, the rea
     rmSync(bin, { recursive: true, force: true });
   });
   exits.clear();
-  const run = row(ours.root);
+  const run = row(ours);
   await dshTerminate(run, "no_seat");
   await settle();
   assert.equal(alive(ours.root), true, "no signal to the root alone");
@@ -45,7 +48,7 @@ test("headless stop: the process tree not read — nothing is signalled, the rea
 test("headless stop: a child surviving SIGTERM keeps the stop unconfirmed until it is gone", async (t) => {
   const ours = await harness(t, ["-p", "--name", MARK], { stubborn: true });
   exits.clear();
-  const run = row(ours.root);
+  const run = row(ours);
   await dshTerminate(run, "no_seat");
   await settle();
   assert.equal(alive(ours.root), false, "the harness is put out");

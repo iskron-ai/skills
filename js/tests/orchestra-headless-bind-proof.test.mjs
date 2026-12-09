@@ -27,8 +27,9 @@ test("bind proof: the run's process not read — no seat bound; read again and p
   const holders = () => [{ pid: ours.child, seats: ["x"], ids: [SEAT] }];
   // The process's own birth reading fails; the tree's snapshot (ps -A) answers.
   const heal = brokenPs(t, "lstart= -p");
-  assert.equal(await bindOwnSeats(runs, holders), false);
+  await bindOwnSeats(runs, holders);
   assert.equal(runs.k.standing_id, undefined, JSON.stringify(runs.k));
+  assert.match(runs.k.dsh.bind_unknown ?? "", /^process_unread /, "the reason stands");
   assert.ok(runs.k.seat_claims?.[SEAT], "the claim waits for the next pass");
   heal();
   assert.equal(await bindOwnSeats(runs, holders), true);

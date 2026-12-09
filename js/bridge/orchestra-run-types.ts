@@ -81,7 +81,9 @@ export interface Run {
     /** The pids whose signal was refused, `<pid> <code>`. */
     signal_failed?: string;
     /** The survivors of SIGTERM past the grace and their descendants, killed (#7522, #12906). */
-    forced?: { at: string; pids: number[]; skipped?: number[] };
+    forced?: { at: string; pids: number[]; skipped?: number[]; unknown?: string[] };
+    /** Why the last pass bound no seat: a reading that was unknown (R2) — tried again. */
+    bind_unknown?: string;
     /** The confirmation of the stop not read — `<pid> <reason>`: not done until read (#12904). */
     confirm_unread?: string;
     /** Why the stop left the process alive: it serves another live session, or that was not

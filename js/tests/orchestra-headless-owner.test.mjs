@@ -11,9 +11,9 @@ import { dshExit, dshTerminate, exits } from "../bridge/orchestra-dsh-proc.ts";
 import * as tree from "../bridge/orchestra-proc-tree.ts";
 import { alive, harness, settle } from "./headless-proc-kit.mjs";
 
-const row = (harnessName, pid, mark) => ({
+const row = (harnessName, p, mark) => ({
   harness: harnessName,
-  dsh: { pid, events: "/nonexistent", mark },
+  dsh: { pid: p.root, born: p.born, events: "/nonexistent", mark },
 });
 
 for (const [name, args] of [
@@ -25,7 +25,7 @@ for (const [name, args] of [
     const person = await harness(t, args(id));
     exits.clear();
     // A row as the first batch wrote it: the session id was the mark.
-    const run = row(name, person.root, id);
+    const run = row(name, person, id);
     assert.equal(await dshExit(run), "unknown");
     await dshTerminate(run, "no_seat");
     await settle();
@@ -39,14 +39,14 @@ test("headless owner: the mark inside a longer token is not the mark", async (t)
   const mark = `orchestra-${randomUUID()}`;
   const other = await harness(t, ["-p", "--name", `${mark}x`, "--session-id", randomUUID()]);
   exits.clear();
-  assert.equal(await dshExit(row("pi", other.root, mark)), "unknown");
+  assert.equal(await dshExit(row("pi", other, mark)), "unknown");
 });
 
 test("headless owner: our launch — the mark as the token after --name — is ours", async (t) => {
   const mark = `orchestra-${randomUUID()}`;
   const ours = await harness(t, ["-p", "--session-id", randomUUID(), "--name", mark, "brief"]);
   exits.clear();
-  assert.equal(await dshExit(row("claude", ours.root, mark)), undefined);
+  assert.equal(await dshExit(row("claude", ours, mark)), undefined);
 });
 
 test("headless owner: a captured pid born again at another time gets no signal; a signal's failure is named", async () => {

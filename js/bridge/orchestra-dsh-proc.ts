@@ -8,7 +8,8 @@ import { servesOther } from "./orchestra-dsh-group.ts";
 import { headlessTurn, isHeadless, ownTag } from "./orchestra-headless.ts";
 import { confirmStop, stopTree } from "./orchestra-headless-stop.ts";
 import type { TurnRead } from "./orchestra-headless-types.ts";
-import { exits, ownState } from "./orchestra-own-proof.ts";
+import { exits, runProcess } from "./orchestra-own-proof.ts";
+import type { ProcState } from "./orchestra-proc-state.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-runs.ts";
 
@@ -16,9 +17,6 @@ export { servesOther } from "./orchestra-dsh-group.ts";
 export { confirmStop } from "./orchestra-headless-stop.ts";
 export { children, exits } from "./orchestra-own-proof.ts";
 export { birthOf } from "./orchestra-proc-tree.ts";
-
-/** Proven ours and alive (orchestra-own-proof.ts); a ps that did not answer proves nothing. */
-const ours = async (r: Run): Promise<boolean> => (await ownState(r)) === "ours";
 
 /** What the run's event file said so far, read as its harness writes it. */
 export const runEvents = (r: Run): TurnRead =>
@@ -53,28 +51,23 @@ export function dshEvents(path: string): { session?: string; final?: string } {
 }
 
 /** The exit of the run's own process, or undefined while it is proven ours and alive; a process
- * not proven ours is an unknown exit. A headless run's ps that did not answer claims no exit: the
- * next observation reads again (#12904). */
+ * not proven ours is an unknown exit. A headless run's unknown reading claims no exit (R2): the
+ * next observation reads again (#12904). dsh, as before: an unknown reading is an unknown exit. */
 export async function dshExit(r: Run): Promise<string | undefined> {
   if (!r.dsh) return undefined;
   const seen = exits.get(r.dsh.pid);
   if (seen) return seen;
-  const own = await ownState(r);
-  if (own === "ours" || (typeof own === "object" && isHeadless(r.harness))) return undefined;
+  const now = await runProcess(r);
+  if ("alive" in now || ("unknown" in now && isHeadless(r.harness))) return undefined;
   return "unknown";
 }
 
-/** The run's process in three: proven ours and alive, exited (or not ours), or not read — where
- * only a proof may act (a seat's binding, #12904), an unread answer acts on nothing. */
-export async function processState(r: Run): Promise<"alive" | "exited" | { unread: string }> {
-  if (!r.dsh || exits.has(r.dsh.pid)) return "exited";
-  const own = await ownState(r);
-  return own === "ours" ? "alive" : own === "not" ? "exited" : own;
-}
+/** The run's process now (orchestra-proc-state.ts): alive with its pair, gone, or unknown. */
+export const processState = (r: Run): Promise<ProcState> => runProcess(r);
 
 /** End the run's own process group — a headless harness's process tree (#12904) — only while it
  * is proven ours and alive, and, given the daemon's seat holders, only while it serves no other
- * live session (#12817). */
+ * live session (#12817). A headless reading that is unknown sends nothing and names its reason. */
 export async function dshTerminate(
   r: Run,
   why: string,
@@ -83,7 +76,9 @@ export async function dshTerminate(
   if (!r.dsh || r.dsh.terminated) return;
   // A headless stop already sent is confirmed, not sent again: its root may be gone by now.
   if (r.dsh.signalled) return void (await confirmStop(r));
-  if (!(await ours(r))) return;
+  const now = await runProcess(r);
+  if ("unknown" in now && isHeadless(r.harness)) r.dsh.spared = `process_unread ${now.unknown}`;
+  if (!("alive" in now)) return;
   const kept = holders ? await servesOther(r, holders) : null;
   if (kept) {
     r.dsh.spared = kept;
