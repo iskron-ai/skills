@@ -67,6 +67,10 @@ export interface Run {
     /** The turn's end: dsh's `final` reason kind; a headless harness's "completed" for a clean
      * turn end, else its own word for it (#12904). */
     final?: string;
+    /** When a failed turn's end was first seen with the process still alive (agy, #12907). */
+    final_at?: string;
+    /** The process outlived its failed turn past the grace and was ended by us (#12907). */
+    hung?: boolean;
     /** Observed exit: its code, or "unknown" when not proven ours after a restart. */
     exit?: string;
     /** Our stop done: the process (a headless run's whole captured tree) gone by it. */

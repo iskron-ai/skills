@@ -9,6 +9,7 @@ import { goDormant } from "./orchestra-dsh-dormant.ts";
 import { confirmStop, endDshUnseated, observeDsh } from "./orchestra-dsh-proc.ts";
 import { cleanDshExit, ownStopExpired } from "./orchestra-exit-settle.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
+import { endHung } from "./orchestra-headless-hang.ts";
 import { bindOwnSeats } from "./orchestra-headless-seat.ts";
 import { processEnd } from "./orchestra-process-end.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
@@ -62,6 +63,8 @@ export async function observeExec(
       r.process_end ??= processEnd(r, at);
       writeRuns(authDir, runs);
     }
+    // A failed turn whose process stays (agy, #12907): ended past a grace.
+    if (r.dsh && !r.tree?.exit && (await endHung(r, holders))) writeRuns(authDir, runs);
   }
   await cleanupEndedTrees(authDir, readRuns(authDir));
   if (!base || !token) return;

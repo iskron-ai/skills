@@ -3,7 +3,7 @@
 // tell the session and the turn's end. Each harness is one HeadlessKind.
 
 /** The harnesses raised by this adapter. */
-export const HEADLESS_NAMES = ["pi", "claude", "codex"] as const;
+export const HEADLESS_NAMES = ["pi", "claude", "codex", "agy"] as const;
 export type HeadlessName = (typeof HEADLESS_NAMES)[number];
 
 /** A headless offer of an adapter-bridge description. */
@@ -17,6 +17,10 @@ export interface HeadlessSpec {
   permission_mode?: string | null;
   /** codex: the sandbox policy (-s at the launch, sandbox_mode at a resume). */
   sandbox?: string | null;
+  /** agy: --mode. */
+  mode?: string | null;
+  /** agy: --print-timeout, a duration. */
+  print_timeout?: string | null;
 }
 
 /** What the events said so far: the session id and the turn's end — "completed" for a clean
@@ -66,4 +70,6 @@ export interface HeadlessKind {
   argv(launch: HeadlessLaunch): string[];
   /** The turn as the parsed event lines tell it. */
   turn(events: Record<string, unknown>[]): TurnRead;
+  /** A turn's failed end may leave the process alive (agy, #12907): ended past a grace. */
+  hangsAfterError?: boolean;
 }

@@ -142,6 +142,7 @@ export async function observeDsh(r: Run, holders?: () => SeatHolder[]): Promise<
 export function dshFailure(r: Run): string | undefined {
   const d = r.dsh;
   if (d?.mismatch && d.exit) return `${ownTag(r)}_session_mismatch`;
+  if (d?.hung && d.exit) return `${ownTag(r)}_result_error_hung`;
   if (!d?.session || !d.exit || d.terminated || d.signalled) return undefined;
   if (d.final && d.final !== "completed") return `${ownTag(r)}_final_${d.final}`;
   return d.exit === "0" || d.exit === "unknown" ? undefined : `${ownTag(r)}_exit_${d.exit}`;
