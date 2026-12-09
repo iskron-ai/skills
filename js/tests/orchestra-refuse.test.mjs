@@ -1,0 +1,157 @@
+// The orchestrator names its raise refusal in the call's case (graph @nks/nks-dev, node #12929;
+// the door — word of #48): POST /cases/v1/realms/{realm}/invites/refuse {room, invite, reason}
+// by the machine's account, no seat. A call our account already refused with the code it would
+// refuse now is neither taken nor refused again; another code — judged as usual. The door's
+// own refusals (a route's 404, 409 call_not_open, 404 call_unknown) are logged, the tact goes
+// on; a dry tact posts nothing.
+//
+// ISKRON_BRIDGE_PATH aims the probe at any copy of the bridge: before #12929 nothing was posted.
+import assert from "node:assert/strict";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+
+import { invite as dshInvite, leadingDsh } from "./dsh-kit.mjs";
+import { cli, describe, GOOD, invite, leading, REALM, ROOM } from "./orchestra-raise-kit.mjs";
+
+const AIDER = { ...GOOD, harness: "aider" };
+const withAider = () => [
+  describe({
+    body: { harnesses: { opencode: { models: [GOOD.model] }, aider: { models: [GOOD.model] } } },
+  }),
+];
+const refused = (reason, by_user = "tester", entry_id = 400) => ({
+  reason,
+  by_user,
+  at: "2026-12-01T10:00:00Z",
+  entry_id,
+});
+
+test("a refused raise is named in the case once: our code, the machine's account, no seat", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  await o.queue([invite(3, AIDER)]);
+  const r = await o.step();
+  assert.match(r.out, /invite 3: harness_unsupported/, r.out);
+  assert.equal(o.fake.state.refuses.length, 1, JSON.stringify(o.fake.state.refuses));
+  const [refuse] = o.fake.state.refuses;
+  assert.equal(refuse.realm, REALM);
+  assert.deepEqual(refuse.body, { room: ROOM, invite: 3, reason: "harness_unsupported" });
+  assert.equal(refuse.bearer, "probe-pat", "the machine's account");
+  assert.equal(refuse.session, null, "no seat's session");
+  // The next tact: the queue carries our refusal with the same code — no take, no second post.
+  const again = await o.step();
+  assert.match(again.out, /invite 3: harness_unsupported/, again.out);
+  assert.equal(o.fake.state.refuses.length, 1, "never the same code twice");
+  assert.deepEqual(o.fake.state.takes, []);
+  assert.equal(o.launches().length, 0);
+});
+
+test("a refusal of ours already in the queue with the same code: nothing posted, nothing taken", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  await o.queue([{ ...invite(3, AIDER), refusals: [refused("harness_unsupported")] }]);
+  const r = await o.step();
+  assert.match(r.out, /invite 3: harness_unsupported/, r.out);
+  assert.deepEqual(o.fake.state.refuses, []);
+  assert.deepEqual(o.fake.state.takes, []);
+});
+
+test("another account's refusal with the same code does not stand for ours", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  await o.queue([{ ...invite(3, AIDER), refusals: [refused("harness_unsupported", "other")] }]);
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1, JSON.stringify(o.fake.state.refuses));
+});
+
+test("our refusal with another code: the call is judged as usual — launched when it can be", async (t) => {
+  const o = await leading(t);
+  await o.queue([{ ...invite(9, GOOD), refusals: [refused("harness_unsupported")] }]);
+  const r = await o.step();
+  assert.match(r.out, /invite 9: launched/, r.err + r.out);
+  assert.equal(o.fake.state.takes.length, 1);
+  assert.deepEqual(o.fake.state.refuses, []);
+});
+
+test("our refusal with another code, refused again: the new code is named", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  await o.queue([{ ...invite(3, AIDER), refusals: [refused("model_ambiguous")] }]);
+  await o.step();
+  assert.deepEqual(
+    o.fake.state.refuses.map((x) => x.body.reason),
+    ["harness_unsupported"],
+  );
+});
+
+for (const [status, body] of [
+  [404, { title: "Not Found" }],
+  [405, { title: "Method Not Allowed" }],
+  [409, { code: "call_not_open" }],
+  [404, { code: "call_unknown" }],
+  [422, { code: "refusal_reason_invalid" }],
+])
+  test(`the refuse door answers ${status} ${body.code ?? body.title}: logged, the tact goes on`, async (t) => {
+    const o = await leading(t, { descriptions: withAider });
+    o.fake.state.refuseAnswer = { status, body };
+    await o.queue([invite(3, AIDER), invite(9, GOOD)]);
+    const r = await o.step();
+    assert.equal(r.code, 0, r.err + r.out);
+    assert.match(r.out, /invite 3: harness_unsupported/, r.out);
+    assert.match(r.out, /invite 9: launched/, r.out);
+    assert.equal(o.fake.state.refuses.length, 1);
+    assert.equal(o.launches().length, 1);
+    await o.step();
+    assert.equal(o.fake.state.refuses.length, 1, "no post each tact");
+  });
+
+test("a dry tact posts nothing and says what it would refuse", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  await o.queue([invite(3, AIDER)]);
+  const dry = await cli(o.dir, ["step", "--dry-run"]);
+  assert.equal(dry.code, 0, dry.err + dry.out);
+  assert.match(dry.out, /invite 3: would refuse: harness_unsupported/, dry.out);
+  assert.deepEqual(o.fake.state.refuses, []);
+});
+
+test("a dry tact says a refusal of ours with the same code already stands in the case", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  await o.queue([{ ...invite(3, AIDER), refusals: [refused("harness_unsupported")] }]);
+  const dry = await cli(o.dir, ["step", "--dry-run"]);
+  assert.match(
+    dry.out,
+    /invite 3: would refuse: harness_unsupported \(refused in the case already\)/,
+  );
+  assert.deepEqual(o.fake.state.refuses, []);
+});
+
+test("a code outside the door's alphabet is named in it", async (t) => {
+  const o = await leading(t, {
+    descriptions: (checkout) => [
+      describe({
+        body: {
+          clone: true,
+          clone_root: join(dirname(checkout), "clones"),
+          allow: ["github.com/probe"],
+        },
+      }),
+    ],
+  });
+  await o.queue([invite(3, GOOD, null)]);
+  const r = await o.step();
+  assert.match(r.out, /invite 3: clone_refused \(no_repository\)/, r.out);
+  assert.deepEqual(
+    o.fake.state.refuses.map((x) => x.body.reason),
+    ["clone_refused_no_repository"],
+  );
+});
+
+test("a harness that did not rise after the take: its code is named in the case once", async (t) => {
+  const o = await leadingDsh(t, { env: { FAKE_DSH_MODE: "fail" } });
+  await o.queue([dshInvite(11)]);
+  const first = await o.step();
+  assert.match(first.out, /invite 11: dsh_exit_3/, first.out);
+  assert.deepEqual(
+    o.fake.state.refuses.map((x) => x.body),
+    [{ room: ROOM, invite: 11, reason: "dsh_exit_3" }],
+  );
+  await o.until(11, (r) => r.tree?.state === "removed");
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1, "never the same code twice");
+});
