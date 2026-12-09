@@ -100,6 +100,12 @@ test("compact hook: one seat — the word asks for iskron_stand without take, th
     /iskron_stand\(realm="@tester\/work", karta="#7", name="m3\.skills"\) без take/,
   );
   assert.match(out, /ответ несёт правила человека/);
+  // The restore sign first (#12081): the plain stand alone never sets it.
+  assert.ok(
+    out.indexOf('iskron_stand(realm="@tester/work", context_restored=true)') >= 0 &&
+      out.indexOf("context_restored=true") < out.indexOf('karta="#7"'),
+    out,
+  );
   assert.match(
     ok(hook(s, "compact", "en")),
     /iskron_stand\(realm="@tester\/work", karta="#7", name="m3\.skills"\) without take/,

@@ -12,6 +12,7 @@ import {
 } from "./context-state.ts";
 import { canonRealm, realmRelation, resolvedRealm } from "./realms.ts";
 import { armRestored } from "./restoredmark.ts";
+import { forgetGiven } from "./standtail.ts";
 import { emit } from "./streams.ts";
 import { toolDeclaresAction } from "./toolsync.ts";
 import type { JsonRpcMessage } from "./types.ts";
@@ -81,6 +82,7 @@ const refusalReason = (): string => {
 export function localContextRestored(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null {
   if (msg.method !== method("context-restored")) return null;
   armRestored();
+  forgetGiven();
   return Promise.resolve({ jsonrpc: "2.0", id: msg.id, result: {} });
 }
 
@@ -119,6 +121,8 @@ export function contextCall(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null
         return answer(msg, words(CONTEXT_GATE).storage((e as Error).message), true);
       }
       armRestored();
+      // The restored context gets the human's rules whole at its next stand (#12081, #12076).
+      forgetGiven();
       return answer(msg, words(CONTEXT_GATE).confirmed);
     })();
   }
