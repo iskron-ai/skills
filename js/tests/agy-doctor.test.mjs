@@ -72,7 +72,7 @@ test("doctor: Antigravity absent reads as not installed; present — entry, plug
   );
   assert.match(
     out,
-    /Antigravity: хуки плагина поставки .*hooks\.json — PreInvocation, PostInvocation, Stop\n/,
+    /Antigravity: хуки плагина поставки .*hooks\.json — SessionStart, PreToolUse, PreInvocation, PostInvocation, Stop\n/,
     out,
   );
   assert.match(out, /Antigravity: скиллы .*skills — 1/, out);

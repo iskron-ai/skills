@@ -110,7 +110,7 @@ const CASES = [
   {
     name: "cover block without a contract",
     spec: { git: "dir", agents: BLOCK("iskron", ""), settings: START, rituals: true },
-    verdicts: all("partial"),
+    verdicts: all("aligned"),
   },
   {
     name: "another delivery's cover block",

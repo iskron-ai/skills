@@ -10888,8 +10888,8 @@ for (const probe of [
       assert.equal(text.includes("onboarding"), !!probe.word, text);
       const line =
         probe.lang === "en"
-          ? "This repository is not yet aligned for the agent — offer the person the onboarding skill; it does not hold up their request."
-          : "Репо не выровнен: предложи человеку onboarding (iskronify, «Первый граф»); его запрос это не задерживает.";
+          ? "This folder is not yet attached — offer the person the onboarding skill; it does not hold up their request."
+          : "Папка не подключена к Искрону: предложи человеку onboarding; его запрос это не задерживает.";
       // A broken cover file also gets the seating's reason line before the invitation.
       if (probe.word && probe.agents === undefined) assert.equal(text, `hello\n${line}`);
       if (probe.word) assert.ok(text.endsWith(`\n${line}`) && text.split(line).length === 2, text);

@@ -1,9 +1,7 @@
-// prepare и хуки, вынесенные в скрипт (граф @nks/nks-dev, #9331; подготовка — #9319): стоящий
-// memory-guard в любой форме — inline, скрипт, общий скрипт ритуалов — prepare не дублирует;
-// свой хук старта репо узнаёт так же и называет модели на снятие (старт несёт поставка); узнать
-// не может — своего не пишет и отдаёт модели, назвав стоящий хук.
-//
-// ISKRON_BRIDGE_PATH наводит пробу на любую копию моста.
+// prepare и проектные хуки, вынесенные в скрипт (#9331, #12883): prepare больше не пишет
+// проектный memory-guard в .claude/settings.json (его несёт демон через плагин), но при
+// миграции читает стоящие проектные хуки старта/пуша/мержа и непрозрачные стартовые скрипты,
+// называя их модели на снятие и не изменяя .claude/settings.json.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -16,11 +14,16 @@ import { BRIDGE, NODE } from "./status-kit.mjs";
 const scratch = mkdtempSync(join(tmpdir(), "prepare-scripts-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
-const env = { ...process.env, ISKRON_BRIDGE_NO_UPDATE: "1", ISKRON_BRIDGE_LANG: "ru" };
+const env = {
+  ...process.env,
+  HOME: scratch,
+  ISKRON_BRIDGE_AUTH_DIR: join(scratch, "auth"),
+  ISKRON_BRIDGE_NO_UPDATE: "1",
+  ISKRON_BRIDGE_LANG: "ru",
+};
 const ADDR = ["--graph", "r7", "--holon", "12", "--agent-role", "34"];
 let n = 0;
 
-/** A repository whose .claude/settings.json carries these hooks and these files. */
 function repo(hooks, files) {
   const dir = join(scratch, `r${n++}`);
   mkdirSync(join(dir, ".claude/hooks"), { recursive: true });
@@ -51,7 +54,7 @@ const entry = (command, matcher) => ({
 const START_SH = `#!/bin/sh\necho '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"Прочти раздел «Старт» двери iskron до действий"}}'\n`;
 const RITUALS = `// rituals of the repo, shared with the OpenCode plugin\nconst start = "Read the Start section of the iskron door";\nconst memory = (p) => /\\/\\.claude\\/projects\\/[^/]+\\/memory(\\/|$)/i.test(p);\nmodule.exports = { start, memory };\n`;
 
-test("старт в скрипте (случай nks/bot): второго SessionStart нет, и повтор с --contract тоже", () => {
+test("старт в скрипте (случай nks/bot): назван модели на снятие, .claude/settings.json не тронут", () => {
   const start = 'sh "$CLAUDE_PROJECT_DIR/.claude/hooks/session-start.sh"';
   const dir = repo(
     { SessionStart: [entry(start)] },
@@ -62,11 +65,9 @@ test("старт в скрипте (случай nks/bot): второго Sessio
   const left = first.out.left.find((x) => x.item === "hook.start");
   assert.match(left?.why ?? "", /несёт поставка/, JSON.stringify(first.out));
   assert.deepEqual(commands(dir, "SessionStart"), [start]);
-  prepare(dir, [...ADDR, "--contract", "38"]);
-  assert.deepEqual(commands(dir, "SessionStart"), [start]);
 });
 
-test("старт и guard в общем скрипте ритуалов (случай nks/methodology): второй пары нет", () => {
+test("старт и guard в общем скрипте ритуалов (случай nks/methodology): старт назван на снятие, файлы целы", () => {
   const start = "node .claude/rituals.cjs start";
   const guard = 'node "$CLAUDE_PROJECT_DIR"/.claude/rituals.cjs guard';
   const dir = repo(
@@ -78,36 +79,25 @@ test("старт и guard в общем скрипте ритуалов (слу�
   );
   const { out, stderr } = prepare(dir);
   assert.ok(out, stderr);
-  assert.ok(out.kept.includes("hook.guard"));
   assert.ok(out.left.some((x) => x.item === "hook.start"));
   assert.deepEqual(commands(dir, "SessionStart"), [start]);
   assert.deepEqual(commands(dir, "PreToolUse"), [guard]);
-  prepare(dir, [...ADDR, "--contract", "38"]);
-  assert.deepEqual(commands(dir, "SessionStart"), [start]);
-  assert.deepEqual(commands(dir, "PreToolUse"), [guard]);
 });
 
-test("скрипт не узнан — своего не пишет, модели код 3 с названным хуком", () => {
+test("непрозрачный стартовый скрипт: своего не пишет, модели код 3 с названным стартовым хуком", () => {
   const start = "bash .claude/hooks/boot.sh";
-  const guard = "python3 .claude/hooks/missing.py";
   const dir = repo(
-    { SessionStart: [entry(start)], PreToolUse: [entry(guard, "Write|Edit")] },
+    { SessionStart: [entry(start)] },
     { ".claude/hooks/boot.sh": "#!/bin/sh\n. ./.env.sh\n" },
   );
-  const { status, out } = prepare(dir, [...ADDR, "--contract", "38"]);
+  const { status, out } = prepare(dir);
   assert.equal(status, 3);
   assert.deepEqual(commands(dir, "SessionStart"), [start]);
-  assert.deepEqual(commands(dir, "PreToolUse"), [guard]);
-  for (const [item, cmd] of [
-    ["hook.start", start],
-    ["hook.guard", guard],
-  ]) {
-    const left = out.left.find((x) => x.item === item);
-    assert.ok(left?.why.includes(cmd), `${item}: ${JSON.stringify(out.left)}`);
-  }
+  const left = out.left.find((x) => x.item === "hook.start");
+  assert.ok(left?.why.includes(start), JSON.stringify(out.left));
 });
 
-test("скрипт на чужом матчере PreToolUse guard не держит, чужой inline-старт не назван", () => {
+test("чужой inline-старт и чужой PreToolUse не называются на снятие и дают код 0", () => {
   const dir = repo(
     {
       SessionStart: [entry("echo hello")],
@@ -115,30 +105,17 @@ test("скрипт на чужом матчере PreToolUse guard не держ
     },
     { ".claude/hooks/lint.sh": "#!/bin/sh\nexit 0\n" },
   );
-  const { out } = prepare(dir);
-  assert.ok(out.done.includes("hook.guard"));
-  assert.ok(!out.done.includes("hook.start") && !out.left.some((x) => x.item === "hook.start"));
+  const { status, out } = prepare(dir);
+  assert.equal(status, 0);
+  assert.deepEqual(out.left, []);
   assert.equal(commands(dir, "SessionStart").length, 1);
-  assert.equal(commands(dir, "PreToolUse").length, 2);
-});
-
-test("guard на матчере, не покрывающем Write и Edit, guard не держит — prepare ставит свой", () => {
-  for (const matcher of ["Bash", "Write"]) {
-    const guard = "node .claude/rituals.cjs guard";
-    const dir = repo({ PreToolUse: [entry(guard, matcher)] }, { ".claude/rituals.cjs": RITUALS });
-    const { out, stderr } = prepare(dir);
-    assert.ok(out, stderr);
-    assert.ok(out.done.includes("hook.guard"), `${matcher}: ${JSON.stringify(out)}`);
-    const pre = settings(dir).hooks.PreToolUse;
-    assert.equal(pre.length, 2, matcher);
-    assert.equal(pre[1].matcher, "Write|Edit|MultiEdit|NotebookEdit");
-  }
+  assert.equal(commands(dir, "PreToolUse").length, 1);
 });
 
 test("скрипт без расширения: узнанный — свой старт, неузнанный и отсутствующий — непрозрачны", () => {
   const known = "sh .claude/hooks/session-start";
   const dir = repo({ SessionStart: [entry(known)] }, { ".claude/hooks/session-start": START_SH });
-  const first = prepare(dir, [...ADDR, "--contract", "38"]);
+  const first = prepare(dir);
   const own = first.out?.left.find((x) => x.item === "hook.start");
   assert.match(own?.why ?? "", /несёт поставка/, JSON.stringify(first.out));
   assert.deepEqual(commands(dir, "SessionStart"), [known]);
@@ -147,7 +124,7 @@ test("скрипт без расширения: узнанный — свой с
     ["bash .claude/hooks/gone", {}],
   ]) {
     const d = repo({ SessionStart: [entry(start)] }, files);
-    const { status, out } = prepare(d, [...ADDR, "--contract", "38"]);
+    const { status, out } = prepare(d);
     assert.equal(status, 3, start);
     assert.deepEqual(commands(d, "SessionStart"), [start]);
     assert.ok(out.left.find((x) => x.item === "hook.start")?.why.includes(start), start);

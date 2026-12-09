@@ -1,4 +1,6 @@
-// Mechanical denial, not an instruction to the model (#10397).
+// Mechanical denial of blocking questionnaires scoped to attached workspaces (#10397, #11719, #12883):
+// enforced by plugin/daemon hooks whenever .iskron.yaml (or auto-migrated legacy cover) stands,
+// allowed in unattached directories, and audited by check-rituals without repo-local settings.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -14,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
-import { BUILT_BRIDGE, BUILT_PLUGIN, REPO } from "./built.mjs";
+import { BUILT_BRIDGE, BUILT_PLUGIN, BUILT_RITUALS_HOOK, REPO } from "./built.mjs";
 
 const scratch = mkdtempSync(join(tmpdir(), "blocking-question-"));
 after(() => {
@@ -37,35 +39,63 @@ const run = (args, env = {}) =>
     },
   });
 
-test("Claude plugin: AskUserQuestion has an unconditional PreToolUse denial", () => {
+test("Claude plugin: AskUserQuestion PreToolUse denies attached (.iskron.yaml) folders and allows unattached (#11719)", () => {
   const hooks = JSON.parse(readFileSync(join(REPO, "hooks/hooks.json"), "utf8"));
   const entry = hooks.hooks.PreToolUse?.find((e) => e.matcher === "AskUserQuestion");
-  assert.ok(entry, "plugin must carry its own denial");
-  const r = spawnSync(entry.hooks[0].command, {
+  assert.ok(entry, "plugin must carry its own AskUserQuestion PreToolUse hook");
+  const pluginRoot = join(scratch, "plugin-root");
+  mkdirSync(join(pluginRoot, "hooks"), { recursive: true });
+  copyFileSync(BUILT_RITUALS_HOOK, join(pluginRoot, "hooks/rituals.mjs"));
+
+  const bare = join(scratch, "bare-repo");
+  mkdirSync(bare, { recursive: true });
+  spawnSync("git", ["init", "-q", bare]);
+  const rBare = spawnSync(entry.hooks[0].command, {
     shell: true,
+    cwd: bare,
     encoding: "utf8",
-    input: JSON.stringify({ tool_name: "AskUserQuestion" }),
+    env: { ...process.env, HOME: scratch, CLAUDE_PLUGIN_ROOT: pluginRoot },
+    input: JSON.stringify({
+      cwd: bare,
+      hook_event_name: "PreToolUse",
+      tool_name: "AskUserQuestion",
+    }),
   });
-  assert.equal(r.status, 0);
-  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, "deny");
+  assert.equal(rBare.status, 0);
+  assert.equal(rBare.stdout.trim(), "");
+
+  const attached = join(scratch, "attached-repo");
+  mkdirSync(attached, { recursive: true });
+  writeFileSync(join(attached, ".iskron.yaml"), "graph: r5\nholon: 1506\nagent_role: 931\n");
+  const rAttached = spawnSync(entry.hooks[0].command, {
+    shell: true,
+    cwd: attached,
+    encoding: "utf8",
+    env: { ...process.env, HOME: scratch, CLAUDE_PLUGIN_ROOT: pluginRoot },
+    input: JSON.stringify({
+      cwd: attached,
+      hook_event_name: "PreToolUse",
+      tool_name: "AskUserQuestion",
+    }),
+  });
+  assert.equal(rAttached.status, 0);
+  assert.equal(JSON.parse(rAttached.stdout).hookSpecificOutput.permissionDecision, "deny");
 });
 
-test("prepare: project-only denial preserves foreign settings and is idempotent", () => {
-  const dir = join(scratch, "repo");
+test("prepare: leaves foreign repo settings and JSONC files untouched without injecting repo-local question policies", () => {
+  const dir = join(scratch, "repo-untouched");
   mkdirSync(join(dir, ".claude"), { recursive: true });
+  mkdirSync(join(dir, ".opencode"), { recursive: true });
   spawnSync("git", ["init", "-q", dir]);
-  writeFileSync(
-    join(dir, ".claude/settings.json"),
-    JSON.stringify({ permissions: { allow: ["Read"], deny: ["Bash(rm *)"] }, extra: 42 }),
-  );
-  writeFileSync(
-    join(dir, "opencode.json"),
-    JSON.stringify({
-      model: "p/m",
-      policies: [{ action: "tool.use", resource: "shell:sudo *", effect: "deny" }],
-    }),
-  );
-  const args = [
+  const claudeBefore = JSON.stringify({
+    permissions: { allow: ["Read"], deny: ["Bash(rm *)"] },
+    extra: 42,
+  });
+  const jsoncBefore = '{\n// keep my policy\n"policies": []\n}\n';
+  writeFileSync(join(dir, ".claude/settings.json"), claudeBefore);
+  writeFileSync(join(dir, ".opencode/opencode.jsonc"), jsoncBefore);
+
+  const r = run([
     "prepare",
     "--dir",
     dir,
@@ -76,67 +106,32 @@ test("prepare: project-only denial preserves foreign settings and is idempotent"
     "--agent-role",
     "34",
     "--json",
-  ];
-  assert.equal(run(args).status, 3);
-  const claude = JSON.parse(readFileSync(join(dir, ".claude/settings.json"), "utf8"));
-  assert.deepEqual(claude.permissions, {
-    allow: ["Read"],
-    deny: ["Bash(rm *)", "AskUserQuestion"],
-  });
-  assert.equal(claude.extra, 42);
-  const path = join(dir, ".opencode/opencode.json");
-  const oc = JSON.parse(readFileSync(path, "utf8"));
-  assert.deepEqual(oc.policies, [{ action: "tool.use", resource: "question:*", effect: "deny" }]);
-  const before = readFileSync(path, "utf8");
-  run(args);
-  assert.equal(readFileSync(path, "utf8"), before);
-  assert.equal(JSON.parse(readFileSync(join(dir, "opencode.json"), "utf8")).model, "p/m");
+  ]);
+  assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+  assert.equal(readFileSync(join(dir, ".claude/settings.json"), "utf8"), claudeBefore);
+  assert.equal(readFileSync(join(dir, ".opencode/opencode.jsonc"), "utf8"), jsoncBefore);
+  assert.equal(existsSync(join(dir, ".opencode/opencode.json")), false);
+  assert.equal(existsSync(join(dir, "AGENTS.md")), false);
 });
 
-test("check-rituals: aligned repository reports absent question layers instead of clean", () => {
-  const dir = join(scratch, "missing");
-  mkdirSync(dir);
-  spawnSync("git", ["init", "-q", dir]);
-  writeFileSync(
-    join(dir, "AGENTS.md"),
-    "---\niskron:\n  graph: r5\n  holon: 1506\n  agent_role: 931\n---\n# Example\n",
-  );
-  const r = run(["check-rituals", "--json", dir]);
-  assert.equal(r.status, 1);
-  const verdicts = JSON.parse(r.stdout);
-  for (const layer of ["question.instructions", "question.project", "question.plugin"])
-    assert.ok(
-      verdicts.some((v) => v.layer === layer),
-      layer,
-    );
-});
-
-test("check-rituals: prepared layers pass, removing either project guard fails", () => {
+test("check-rituals: attached workspace passes plugin question layers without repo-local files", () => {
   const dir = join(scratch, "complete");
-  mkdirSync(dir);
+  const config = join(scratch, "complete-oc");
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(join(config, "plugins"), { recursive: true });
+  copyFileSync(
+    process.env.ISKRON_OPENCODE_PLUGIN || BUILT_PLUGIN,
+    join(config, "plugins/iskron.js"),
+  );
   spawnSync("git", ["init", "-q", dir]);
   run(["prepare", "--dir", dir, "--graph", "r7", "--holon", "12", "--agent-role", "34", "--json"]);
-  writeFileSync(
-    join(dir, "AGENTS.md"),
-    readFileSync(join(dir, "AGENTS.md"), "utf8") +
-      "\nBlocking question / AskUserQuestion tools are forbidden; use a case ask card.\n",
-  );
-  const check = () => run(["check-rituals", "--json", dir]);
-  const complete = check();
+  const complete = run(["check-rituals", "--json", dir], { OPENCODE_CONFIG_DIR: config });
   assert.equal(complete.status, 0, `${complete.stdout}\n${complete.stderr}`);
-  const cc = join(dir, ".claude/settings.json");
-  const before = readFileSync(cc, "utf8");
-  const cfg = JSON.parse(before);
-  cfg.permissions.deny = [];
-  writeFileSync(cc, JSON.stringify(cfg));
-  assert.equal(check().status, 1);
-  writeFileSync(cc, before);
-  writeFileSync(join(dir, ".opencode/opencode.json"), "{}");
-  assert.equal(check().status, 1);
+  const verdicts = JSON.parse(complete.stdout);
+  assert.equal(verdicts.filter((v) => v.layer === "question.plugin").length, 2);
+  assert.ok(verdicts.every((v) => !v.hole));
 });
 
-// №4941, №4944: from an ordinary shell (no CLAUDE_PLUGIN_ROOT) the home copy of the bridge has
-// no plugin tree above it — the plugin's hooks are found where Claude Code installed them.
 test("check-rituals: the Claude plugin denial is found by the installed plugins registry", () => {
   const home = join(scratch, "registry-home");
   const install = join(home, ".claude/plugins/cache/iskron/iskron/9.9.9");
@@ -166,10 +161,7 @@ test("check-rituals: the Claude plugin denial is found by the installed plugins 
   const dir = join(scratch, "registry-repo");
   mkdirSync(dir);
   spawnSync("git", ["init", "-q", dir]);
-  writeFileSync(
-    join(dir, "AGENTS.md"),
-    "---\niskron:\n  graph: r5\n  holon: 1506\n  agent_role: 931\n---\n# Example\n",
-  );
+  writeFileSync(join(dir, ".iskron.yaml"), "graph: r5\nholon: 1506\nagent_role: 931\n");
   const r = spawnSync(process.execPath, [copy, "check-rituals", "--json", dir], {
     encoding: "utf8",
     input: "",
@@ -189,27 +181,6 @@ test("check-rituals: the Claude plugin denial is found by the installed plugins 
   assert.ok(row, r.stdout + r.stderr);
   assert.equal(row.file, join(install, "hooks/hooks.json"));
   assert.equal(row.hole, false, r.stdout);
-  writeFileSync(
-    join(home, ".claude/plugins/installed_plugins.json"),
-    JSON.stringify({
-      plugins: {
-        "iskron@iskron": [
-          { scope: "user", installPath: foreignInstall },
-          { scope: "project", projectPath: dir, installPath: install },
-        ],
-      },
-    }),
-  );
-  const project = spawnSync(process.execPath, [copy, "check-rituals", "--json", dir], {
-    encoding: "utf8",
-    input: "",
-    timeout: 15000,
-    env: { ...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: "", ISKRON_BRIDGE_NO_UPDATE: "1" },
-  });
-  const selected = JSON.parse(project.stdout).find(
-    (v) => v.layer === "question.plugin" && v.file.endsWith("hooks/hooks.json"),
-  );
-  assert.equal(selected.file, join(install, "hooks/hooks.json"));
 });
 
 test("question audit never starts the plugin's adjacent bridge", () => {
@@ -221,11 +192,6 @@ test("question audit never starts the plugin's adjacent bridge", () => {
   mkdirSync(plugins, { recursive: true });
   spawnSync("git", ["init", "-q", dir]);
   run(["prepare", "--dir", dir, "--graph", "r7", "--holon", "12", "--agent-role", "34", "--json"]);
-  writeFileSync(
-    join(dir, "AGENTS.md"),
-    readFileSync(join(dir, "AGENTS.md"), "utf8") +
-      "\nBlocking question / AskUserQuestion tools are forbidden; use a case ask card.\n",
-  );
   copyFileSync(process.env.ISKRON_OPENCODE_PLUGIN || BUILT_PLUGIN, join(plugins, "iskron.js"));
   writeFileSync(
     join(plugins, "iskron.mjs"),
@@ -235,87 +201,4 @@ test("question audit never starts the plugin's adjacent bridge", () => {
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
   assert.doesNotMatch(result.stderr, /bridge not found|мост не найден/i);
   assert.equal(existsSync(marker), false, "auditing hooks must not start a colocated bridge");
-});
-
-test("prepare: JSONC at the target layer is named, never overwritten or partly applied", () => {
-  const dir = join(scratch, "jsonc");
-  mkdirSync(join(dir, ".opencode"), { recursive: true });
-  spawnSync("git", ["init", "-q", dir]);
-  const path = join(dir, ".opencode/opencode.jsonc");
-  const original = '{\n// keep my policy\n"policies": []\n}\n';
-  writeFileSync(path, original);
-  const r = run(["prepare", "--dir", dir, "--graph", "r7", "--json"]);
-  assert.equal(r.status, 1);
-  assert.equal(readFileSync(path, "utf8"), original);
-  assert.throws(() => readFileSync(join(dir, ".claude/settings.json")), /ENOENT/);
-  assert.throws(() => readFileSync(join(dir, "AGENTS.md")), /ENOENT/);
-});
-
-for (const kind of ["deny", "missing", "malformed", "shape", "both"])
-  test(`prepare/audit: JSONC ${kind} is read without edits or a sibling JSON`, () => {
-    const dir = join(scratch, `jsonc-${kind}`);
-    mkdirSync(join(dir, ".opencode"), { recursive: true });
-    spawnSync("git", ["init", "-q", dir]);
-    const args = [
-      "prepare",
-      "--dir",
-      dir,
-      "--graph",
-      "r7",
-      "--holon",
-      "12",
-      "--agent-role",
-      "34",
-      "--json",
-    ];
-    run(args);
-    const json = join(dir, ".opencode/opencode.json");
-    const jsonBefore = readFileSync(json, "utf8");
-    if (kind !== "both") rmSync(json);
-    const path = join(dir, ".opencode/opencode.jsonc");
-    const original =
-      kind === "malformed"
-        ? "{ broken"
-        : kind === "shape"
-          ? '{"policies":{}}'
-          : `{\n// preserve https://example.org and trailing commas\n"url":"https://example.org/*x*/",\n"policies":[${kind === "missing" ? "" : '{"action":"tool.use","resource":"question:*","effect":"deny",},'}],\n}\n`;
-    writeFileSync(path, original);
-    writeFileSync(
-      join(dir, "AGENTS.md"),
-      readFileSync(join(dir, "AGENTS.md"), "utf8") +
-        "\nquestion / AskUserQuestion forbidden; case ask\n",
-    );
-    const audit = run(["check-rituals", "--json", dir]);
-    const result = run(args);
-    assert.equal(result.status, kind === "deny" ? 3 : 1, `${result.stdout}\n${result.stderr}`);
-    assert.equal(readFileSync(path, "utf8"), original);
-    if (kind === "both") assert.equal(readFileSync(json, "utf8"), jsonBefore);
-    else assert.throws(() => readFileSync(json), /ENOENT/);
-    assert.equal(audit.status, kind === "deny" ? 0 : 1, `${audit.stdout}\n${audit.stderr}`);
-    const rows = JSON.parse(audit.stdout).filter(
-      (r) => r.layer === "question.project" && r.file.includes("opencode.json"),
-    );
-    assert.equal(rows.length, 1);
-    assert.equal(rows[0].hole, kind !== "deny");
-    assert.equal(readFileSync(path, "utf8"), original);
-  });
-
-test("check-rituals: accepts an existing JSONC deny without prepare rewriting it", () => {
-  const dir = join(scratch, "jsonc-audit-only");
-  mkdirSync(dir);
-  spawnSync("git", ["init", "-q", dir]);
-  run(["prepare", "--dir", dir, "--graph", "r7", "--holon", "12", "--agent-role", "34", "--json"]);
-  writeFileSync(
-    join(dir, "AGENTS.md"),
-    readFileSync(join(dir, "AGENTS.md"), "utf8") +
-      "\nquestion / AskUserQuestion forbidden; case ask\n",
-  );
-  const path = join(dir, ".opencode/opencode.jsonc");
-  const text =
-    '{/*keep*/"policies":[{"action":"tool.use","resource":"question:*","effect":"deny",},],}\n';
-  rmSync(join(dir, ".opencode/opencode.json"));
-  writeFileSync(path, text);
-  const result = run(["check-rituals", "--json", dir]);
-  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-  assert.equal(readFileSync(path, "utf8"), text);
 });
