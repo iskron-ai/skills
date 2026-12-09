@@ -53,6 +53,10 @@ export interface OrchestraWords {
   lead: (lines: string) => string;
   /** Исход по одному зову: граф, дело (id), номер зова в деле и код исхода (коды — слова api и моста). */
   leadRow: (realm: string, room: string, invite: number, code: string) => string;
+  /** Отказ подъёма назван в деле зова сейчас (#12929). */
+  caseRefused: (code: string) => string;
+  /** Отказ тем же кодом этой учёткой уже стоит в деле: ни взятия, ни повторного отказа. */
+  caseRefusedAlready: (code: string) => string;
   seatEnded: () => string;
   dormant: (cursor: string) => string;
   /** Флаг лежит, а согласия машины в среде демона нет — ни подъёма, ни погашения. */
@@ -155,6 +159,8 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       `клон ${repository}: ${state}${why ? ` (${why})` : ""} (${at})`,
     lead: (lines) => `ведение: ${lines}`,
     leadRow: (realm, room, invite, code) => `${realm} дело ${room} зов ${invite}: ${code}`,
+    caseRefused: (code) => `${code} (отказ назван в деле)`,
+    caseRefusedAlready: (code) => `${code} (отказ уже в деле)`,
     seatEnded: () => "seat_ended",
     dormant: (cursor) => `dormant, ждёт после ${cursor || "начала журнала"}`,
     leadNotAdmitted: () =>
@@ -250,6 +256,8 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       `clone ${repository}: ${state}${why ? ` (${why})` : ""} (${at})`,
     lead: (lines) => `leading: ${lines}`,
     leadRow: (realm, room, invite, code) => `${realm} case ${room} invite ${invite}: ${code}`,
+    caseRefused: (code) => `${code} (refused in the case)`,
+    caseRefusedAlready: (code) => `${code} (refused in the case already)`,
     seatEnded: () => "seat_ended",
     dormant: (cursor) => `dormant, waiting after ${cursor || "journal start"}`,
     leadNotAdmitted: () =>

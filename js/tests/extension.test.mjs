@@ -209,6 +209,7 @@ const ENV_KEYS = [
   "FB_ENV",
   "ISKRON_HARNESS_VERSION",
   "ISKRON_SKILLS_ROOT",
+  "ISKRON_SPAWNED_FOR",
   "ISKRON_SATELLITE_OF",
   "ISKRON_PI_ASIDE_MS",
   "ISKRON_BRIDGE_LANG",
@@ -540,6 +541,23 @@ test("the extension names pi's session to the bridge it raises", async () => {
     assert.equal(seen[0]?.harness_session, "pi-ses-1", JSON.stringify(seen));
   } finally {
     await rec.fire("session_shutdown");
+  }
+});
+
+// A guard, not a proof of new behaviour (#12904): the extension has always raised its bridge with
+// pi's whole environment, so no earlier build fails this. It pins that the call's pair, which the
+// orchestrator puts in pi's environment, is never cleared on the way — as the OpenCode plugin
+// clears it for its own sessions. That the pair reaches a live bridge is REALITY.md's row.
+test("guard: the extension does not clear the orchestrator's call pair from the bridge it raises", async () => {
+  const envLog = join(SANDBOX, "spawned-for.env");
+  const pair = JSON.stringify({ invite: 9, room: "725414c2-7078-4dfa-a5b9-140adb3b3422" });
+  const { env } = bridgeEnv("spawned-for", { FB_ENV: envLog, ISKRON_SPAWNED_FOR: pair });
+  const rec = await session(env);
+  try {
+    const seen = readFileSync(envLog, "utf8").trim().split("\n").map(JSON.parse);
+    assert.equal(seen[0]?.spawned_for, pair, JSON.stringify(seen));
+  } finally {
+    await rec.stop();
   }
 });
 

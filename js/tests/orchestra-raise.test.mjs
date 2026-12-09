@@ -444,12 +444,13 @@ test("raise: an offered harness the adapter does not know is refused, not launch
     descriptions: () => [
       describe({
         body: {
-          harnesses: { opencode: { models: [GOOD.model] }, codex: { models: [GOOD.model] } },
+          harnesses: { opencode: { models: [GOOD.model] }, aider: { models: [GOOD.model] } },
         },
       }),
     ],
   });
-  await o.queue([invite(3, { ...GOOD, harness: "codex" })]);
+  // A harness no adapter knows (codex is the bridge adapter's since #12904).
+  await o.queue([invite(3, { ...GOOD, harness: "aider" })]);
   const r = await o.step();
   assert.match(r.out, /invite 3: harness_unsupported/, r.out);
   assert.equal(o.launches().length, 0);
