@@ -40,6 +40,8 @@ export interface RoomWords {
   nodeDeleted: (seq: string, name: string, reasoning: string) => string;
   nodeUndeleted: (seq: string, name: string, reasoning: string) => string;
   link: (room: string, rel: string) => string;
+  /** Зов взят учёткой машины оркестратором (#12742): invite — номер приглашения. */
+  taken: (invite: string) => string;
   /** Запись платформы auto с code, которого нет в ROOM_AUTO. */
   auto: (code: string, room: string) => string;
   unknown: (kind: string) => string;
@@ -113,6 +115,7 @@ export const ROOM: Readonly<Record<Lang, RoomWords>> = {
     nodeDeleted: (seq, name, reasoning) => `узел #${seq} ${name} удалён${reasoning}`,
     nodeUndeleted: (seq, name, reasoning) => `узел #${seq} ${name} восстановлен${reasoning}`,
     link: (room, rel) => `дело связано с №${room} (${rel})`,
+    taken: (invite) => `зов [${invite}] взят учёткой машины`,
     auto: (code, room) => `запись платформы ${code} о деле №${room}`,
     unknown: (kind) => `род ${kind} мосту неизвестен`,
     case: (room) => `№${room}`,
@@ -163,6 +166,7 @@ export const ROOM: Readonly<Record<Lang, RoomWords>> = {
     nodeDeleted: (seq, name, reasoning) => `node #${seq} ${name} deleted${reasoning}`,
     nodeUndeleted: (seq, name, reasoning) => `node #${seq} ${name} restored${reasoning}`,
     link: (room, rel) => `case linked to case №${room} (${rel})`,
+    taken: (invite) => `call [${invite}] taken by the machine's account`,
     auto: (code, room) => `platform record ${code} about case №${room}`,
     unknown: (kind) => `kind ${kind} is unknown to the bridge`,
     case: (room) => `case №${room}`,

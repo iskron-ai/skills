@@ -69,6 +69,8 @@ const RULES: Readonly<Record<string, Rule>> = {
   link: "batch",
   // (graph @nks/nks-dev, node #4925)
   auto: "batch",
+  // The orchestrator took the call (#12742): a platform line addressed to no one.
+  taken: "batch",
 };
 
 export interface RoomKind {
@@ -159,6 +161,8 @@ function kindText(kind: string, v: Rec, f: Rec, pending: boolean, aborted: boole
       return W.node(n("seq"), n("name"), n("realm"), reasoning);
     case "link":
       return W.link(n("room"), n("rel"));
+    case "taken":
+      return W.taken(n("refers_to"));
     default:
       return "";
   }
