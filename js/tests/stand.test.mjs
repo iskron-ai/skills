@@ -3528,6 +3528,18 @@ test("two graphs: the stale batch and the wake batch are per place — each carr
   assert.ok(!batch.key, "the batch is A's");
   const lone = events("frame").find((d) => d.frame?.id === "wb-1");
   assert.equal(lone?.key, keyB, "B's frame rides alone, under B's key");
+  const caseB = progress(901);
+  delete caseB.room.realm;
+  Object.assign(caseB, { id: "case-b", to_standing_id: idB, stale: true });
+  await send(caseB);
+  await waitUntil(
+    () => events("stale").some((d) => d.frames?.some((f) => f.id === "case-b")),
+    "the beside seat's case frame",
+  );
+  const routed = events("stale")
+    .flatMap((d) => d.frames ?? [])
+    .find((f) => f.id === "case-b");
+  assert.equal(routed.realm, DRUGOY, "a missing payload realm comes from the routed seat");
   // Each place's .seen holds its own frames only.
   const standings = join(dir, "standings");
   const seenWith = (id) =>
