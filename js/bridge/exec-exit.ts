@@ -10,6 +10,7 @@ import { confirmStop, endDshUnseated, observeDsh } from "./orchestra-dsh-proc.ts
 import { cleanDshExit, ownStopExpired } from "./orchestra-exit-settle.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
 import { endHung } from "./orchestra-headless-hang.ts";
+import { stopUnserved } from "./orchestra-headless-order.ts";
 import { bindOwnSeats } from "./orchestra-headless-seat.ts";
 import { processEnd } from "./orchestra-process-end.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
@@ -45,6 +46,8 @@ export async function observeExec(
       const before = JSON.stringify(r.dsh);
       if ((await confirmStop(r)) || JSON.stringify(r.dsh) !== before) writeRuns(authDir, runs);
     }
+    // An order on a headless run's own seat that nobody carried out: the daemon's force stop.
+    if (await stopUnserved(r, holders)) writeRuns(authDir, runs);
     if (!(r.exec || r.tree) || !LIVE.includes(r.state)) continue;
     if (r.exec) importAttempt(r, authDir);
     if (r.exec?.session && !execBound(r, authDir)) {

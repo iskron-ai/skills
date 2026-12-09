@@ -44,6 +44,23 @@ export async function forceStop(r: Run, holders: () => SeatHolder[]): Promise<Ou
   return { state: "failed", reason };
 }
 
+/** Closed outcomes of an order on the run's own seat that say nobody carried it out. */
+const UNSERVED = new Set(["expired", "failed", "refused"]);
+
+/** A stop order on a headless run's own seat that closed without being carried out — the seat's
+ * bridge never took it (LAB: a woken session that held no seat; the order expired and the tree
+ * lived on): the daemon owns the process, so its own force stop goes — the tree by pairs, the
+ * seats it serves spared, SIGKILL past the grace on the passes that confirm it (#7522); the
+ * process's exit then ends the row by the exit's own path. True — the row moved. */
+export async function stopUnserved(r: Run, holders?: () => SeatHolder[]): Promise<boolean> {
+  const d = r.dsh;
+  if (!d || !isHeadless(r.harness) || r.state !== "stopping") return false;
+  if (!UNSERVED.has(r.stop_outcome ?? "") || d.exit || d.signalled || d.terminated) return false;
+  const before = JSON.stringify(d);
+  await dshTerminate(r, `order_${r.stop_outcome}`, holders ?? seatHoldersNow());
+  return JSON.stringify(d) !== before;
+}
+
 /** Captured before the seat stops: the one live headless run whose seat the order names, as its
  * force stop to run after; null — no such run of this daemon, the order goes as before. */
 export function boundHeadless(standing: string): (() => Promise<Outcome>) | null {
