@@ -118,6 +118,28 @@ for (const json of [false, true])
     assert.match(r.out, /launch_exit_1.*terminal surface is unavailable/, r.out);
   });
 
+test("raise: launch diagnostics redact credentials before refusals and registry", async (t) => {
+  const o = await leading(t, {
+    env: {
+      FAKE_ORCA_ERROR_TEXT:
+        "unavailable Bearer bearerSecret123 ISKRON_BRIDGE_TOKEN=envSecret123 https://user:passSecret123@example.org/path rawKnownSecret123",
+      CUSTOM_PASSWORD: "rawKnownSecret123",
+    },
+  });
+  await o.queue([invite(9, GOOD)]);
+  const r = await o.step();
+  const output = `${r.out} ${JSON.stringify(o.runs())}`;
+  assert.match(output, /launch_exit_1.*unavailable/);
+  for (const secret of [
+    "bearerSecret123",
+    "envSecret123",
+    "user:passSecret123",
+    "rawKnownSecret123",
+  ])
+    assert.doesNotMatch(output, new RegExp(secret));
+  assert.match(output, /redacted/);
+});
+
 test("raise: without the machine's consent the flag on disk raises nothing", async (t) => {
   const o = await leading(t, { admitted: false });
   await o.queue([invite(9, GOOD)]);

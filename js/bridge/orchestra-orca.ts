@@ -223,6 +223,26 @@ interface LaunchWords {
   receipt?: { mode: string; reason: string };
 }
 
+/** Diagnostics are untrusted: mask known environment secrets and common credential forms. */
+function safeDiagnostic(input: string): string {
+  let text = input
+    .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1[redacted]@")
+    .replace(
+      /\b([a-z0-9_]*(?:token|secret|password|api[_-]?key)[a-z0-9_]*["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s&,;]+)/gi,
+      "$1[redacted]",
+    );
+  for (const [key, value] of Object.entries(process.env)) {
+    if (/(?:token|secret|password|api_?key)/i.test(key) && value && value.length >= 4)
+      text = text.split(value).join("[redacted]");
+  }
+  return [...text]
+    .map((c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? " " : c))
+    .join("")
+    .trim()
+    .slice(0, 300);
+}
+
 /** The launch answer's prompt and receipt words (#9966 v18, observed on 1.4.257): a launch
  * counts as submitted only when the answer says prompt.delivery "submit" and prompt.outcome
  * "handed-to-terminal" — the only pair observed to hand the one-line prompt to the terminal
@@ -282,11 +302,7 @@ export async function orcaLaunch(argv: string[]): Promise<
       /* No structured diagnostic. */
     }
   }
-  const detail = [...message]
-    .map((c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? " " : c))
-    .join("")
-    .trim()
-    .slice(0, 300);
+  const detail = safeDiagnostic(message);
   return {
     outcome: "failed",
     why: code ? `launch_refused_${code}` : `launch_exit_${r.code}${detail ? ` (${detail})` : ""}`,
