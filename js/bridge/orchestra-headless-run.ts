@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 
 import type { DshSpec } from "./orchestra-dsh.ts";
-import { ownFiles } from "./orchestra-dsh.ts";
+import { ownFiles, sharedGitDir } from "./orchestra-dsh.ts";
 import { launchDsh } from "./orchestra-dsh-run.ts";
 import { HEADLESS, headlessReady } from "./orchestra-headless.ts";
 import type { HeadlessSpec } from "./orchestra-headless-types.ts";
@@ -29,8 +29,9 @@ export function launchHeadless(
     if (!run.tree) return { code: "tree_unverified" };
     const files = ownFiles(authDir, spec.harness, run.tree.operation);
     mkdirSync(files.dir, { recursive: true, mode: 0o700 });
-    const session = slept ?? randomUUID();
-    const mark = `orchestra-${randomUUID()}`;
+    // A harness that takes no id at its start names it in its first event (Codex, agy).
+    const session = slept ?? (kind.presetSession ? randomUUID() : undefined);
+    const mark = kind.mark(`orchestra-${randomUUID()}`, files.dir);
     return {
       bin: ready.bin,
       argv: kind.argv({
@@ -41,11 +42,13 @@ export function launchHeadless(
         session,
         resume: !!slept,
         mark,
+        pair: JSON.stringify({ invite: run.pair ?? run.invite, room: run.room }),
+        gitDir: sharedGitDir(run.tree.commonDir),
       }),
       events: files.events,
       stderr: files.stderr,
       mark,
-      assigned: session,
+      ...(session ? { assigned: session } : {}),
     };
   });
 }

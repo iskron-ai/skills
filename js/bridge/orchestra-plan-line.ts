@@ -28,16 +28,21 @@ export function planLine(
     ].join(" ");
   if (offer.headless) {
     const spec = offer.headless;
+    const kind = HEADLESS[spec.harness];
+    // The dry tact judged the harness ready before this line (orchestra-plan.ts).
+    const ready = kind.ready(spec);
     return [
       spec.bin ?? spec.harness,
-      ...HEADLESS[spec.harness].argv({
+      ...kind.argv({
         spec,
-        found: { extension: spec.extension ?? "<extension>", mcp: "<bridge mcp config>" },
+        found: "found" in ready ? ready.found : {},
         model,
         brief: w.planBrief(),
-        session: "<session uuid>",
+        session: kind.presetSession ? "<session uuid>" : undefined,
         resume: false,
-        mark: "<launch mark>",
+        mark: kind.mark("<launch mark>", "<run dir>"),
+        pair: "<pair>",
+        gitDir: "<shared git-dir of the tree>",
       }),
       `(cwd ${worktree}, env spawned_for)`,
     ].join(" ");

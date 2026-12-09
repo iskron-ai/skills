@@ -1,10 +1,9 @@
 // The common shape of a harness the bridge raises without a window (graph @nks/nks-dev, node
 // #12904): what its offer adds, how it launches and continues a session by id, how its events
-// tell the session and the turn's end. Each harness is one HeadlessKind; Codex and Antigravity
-// come as two more of them.
+// tell the session and the turn's end. Each harness is one HeadlessKind.
 
 /** The harnesses raised by this adapter. */
-export const HEADLESS_NAMES = ["pi", "claude"] as const;
+export const HEADLESS_NAMES = ["pi", "claude", "codex"] as const;
 export type HeadlessName = (typeof HEADLESS_NAMES)[number];
 
 /** A headless offer of an adapter-bridge description. */
@@ -16,6 +15,8 @@ export interface HeadlessSpec {
   extension?: string | null;
   /** claude: --permission-mode. */
   permission_mode?: string | null;
+  /** codex: the sandbox policy (-s at the launch, sandbox_mode at a resume). */
+  sandbox?: string | null;
 }
 
 /** What the events said so far: the session id and the turn's end — "completed" for a clean
@@ -25,26 +26,37 @@ export interface TurnRead {
   final?: string;
 }
 
-/** What one launch passes: the session id is ours — the first launch names it, a continuation
- * returns to it (`resume`). */
+/** What one launch passes. The session id: the launch's own where the harness takes one at its
+ * start (`presetSession`), else none — the first event names it; a continuation returns to the
+ * slept one (`resume`). */
 export interface HeadlessLaunch {
   spec: HeadlessSpec;
   /** What `ready` found beside the binary. */
   found: Record<string, string>;
   model: string;
   brief: string;
-  session: string;
+  session: string | undefined;
   resume: boolean;
   /** This launch's own mark: the argv carries it as the token after `markFlag`. */
   mark: string;
+  /** The call's pair {invite, room} as JSON — for a harness that hands its MCP server only the
+   * environment its config names (Codex, #12905). */
+  pair: string;
+  /** The run's tree's shared git-dir: a sandbox must let its commits in (#10777). */
+  gitDir: string | null;
 }
 
 export interface HeadlessKind {
   /** The offer's own keys beside models and bin. */
   keys: readonly string[];
+  /** The harness takes a session id of ours at its start; else the first event names it. */
+  presetSession: boolean;
   /** The flag whose value is the launch's mark — what proves a process ours after a restart;
    * a session id proves nothing, a person resumes the same session by it. */
   markFlag: string;
+  /** The argv token after `markFlag` for the launch's own unique value; `dir` — the run's
+   * private directory. */
+  mark(value: string, dir: string): string;
   /** The offer's own values; null — a broken offer. */
   extras(offer: Record<string, unknown>): Partial<HeadlessSpec> | null;
   /** Whether the model has the form this harness takes. */

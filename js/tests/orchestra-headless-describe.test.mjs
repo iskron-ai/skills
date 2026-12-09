@@ -32,7 +32,8 @@ test("headless describe: pi and claude are offers of adapter bridge, raised by i
   assert.equal(harnessRefusal("bridge", "pi"), null);
   assert.equal(harnessRefusal("bridge", "claude"), null);
   assert.equal(harnessRefusal("orca", "claude"), "harness_adapter_mismatch");
-  assert.equal(harnessRefusal("bridge", "codex"), "harness_unsupported", "codex is the next batch");
+  assert.equal(harnessRefusal("bridge", "codex"), null);
+  assert.equal(harnessRefusal("bridge", "aider"), "harness_unsupported", "no such kind");
   const orca = parseLauncher(body({ pi: { models: ["p/m"], bin: "/x/pi" } }, "orca"));
   assert.equal(orca.harnesses.pi.headless, undefined, "pi under orca is no bridge process");
 });

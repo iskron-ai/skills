@@ -4,10 +4,8 @@
 // --bare (drops the plugin's hooks) nor --safe-mode (drops --mcp-config). The first event is
 // system/init with the session id; the turn ends with `result`, is_error false for a clean one
 // (an API error is is_error true and exit 1). The continuation is `--resume <id>`.
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
-
 import { PLUGIN_NAME } from "../delivery/index.ts";
+import { ownBridge } from "./orchestra-headless-bridge.ts";
 import type { HeadlessKind, TurnRead } from "./orchestra-headless-types.ts";
 
 /** --permission-mode's choices as Claude Code 2.1.339 names them. */
@@ -15,13 +13,13 @@ const MODES = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", 
 const DEFAULT_MODE = "acceptEdits";
 
 /** Our bridge as the run's MCP server: the daemon's own runtime and file. */
-const mcpConfig = (node: string, bridge: string): string =>
+const mcpConfig = (own: NonNullable<ReturnType<typeof ownBridge>>): string =>
   JSON.stringify({
     mcpServers: {
       [PLUGIN_NAME]: {
-        command: node,
-        args: [bridge],
-        ...(process.versions.bun ? { env: { BUN_BE_BUN: "1" } } : {}),
+        command: own.node,
+        args: [own.bridge],
+        ...(Object.keys(own.env).length ? { env: own.env } : {}),
       },
     },
   });
@@ -35,20 +33,20 @@ export const CLAUDE: HeadlessKind = {
   },
   model: (m) => m !== "" && !/\s/.test(m),
   ready() {
-    const bridge = resolve(process.argv[1] ?? "");
-    return existsSync(bridge)
-      ? { found: { mcp: mcpConfig(process.execPath, bridge) } }
-      : { code: "claude_bridge_missing" };
+    const own = ownBridge();
+    return own ? { found: { mcp: mcpConfig(own) } } : { code: "claude_bridge_missing" };
   },
   // -n/--name is the session's display name: the launch's mark rides there (Claude Code 2.1.339
   // takes it with --resume too).
   markFlag: "--name",
+  mark: (value) => value,
+  presetSession: true,
   argv: ({ spec, found, model, brief, session, resume, mark }) => [
     "-p",
     "--output-format",
     "stream-json",
     "--verbose",
-    ...(resume ? ["--resume", session] : ["--session-id", session]),
+    ...(resume ? ["--resume", String(session)] : ["--session-id", String(session)]),
     "--name",
     mark,
     "--model",

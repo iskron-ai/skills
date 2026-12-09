@@ -10,6 +10,7 @@ export const HARNESS_ADAPTER: Record<string, Adapter> = {
   dsh: "bridge",
   pi: "bridge",
   claude: "bridge",
+  codex: "bridge",
 };
 
 export interface HarnessOffer {

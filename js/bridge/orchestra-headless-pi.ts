@@ -55,13 +55,15 @@ export const PI: HeadlessKind = {
   // --name is the session's display name: the launch's mark rides there (pi 1.8.0 takes it with
   // --session too).
   markFlag: "--name",
+  mark: (value) => value,
+  presetSession: true,
   argv: ({ found, model, brief, session, resume, mark }) => [
     "-p",
     "--mode",
     "json",
     "--model",
     model,
-    ...(resume ? ["--session", session] : ["--session-id", session]),
+    ...(resume ? ["--session", String(session)] : ["--session-id", String(session)]),
     "--name",
     mark,
     "-e",

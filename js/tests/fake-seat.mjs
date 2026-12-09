@@ -15,24 +15,45 @@ const INIT = {
 };
 
 /** Stand the seat and record it beside the launch log: harness pid, bridge pid, seat id. */
-export async function seated(name) {
-  const seat = await standSeat(name);
+export async function seated(name, env = process.env) {
+  const seat = await standSeat(name, env);
   if (seat.child)
     appendFileSync(
       `${process.env.FAKE_HEADLESS_LOG}.seats`,
-      JSON.stringify({ harness: process.pid, bridge: seat.child.pid, standing: seat.standing }) +
-        "\n",
+      JSON.stringify({
+        harness: process.pid,
+        bridge: seat.child.pid,
+        standing: seat.standing,
+        spawned_for: env.ISKRON_SPAWNED_FOR ?? null,
+      }) + "\n",
     );
+  return seat;
 }
 
-/** The stood seat's id (null — none), and the child to end with the stand-in. */
-export async function standSeat(name) {
+/** A tool command of the stand-in's turn, leading a group of its own as Codex's and agy's do
+ * (#12906): lives until killed; its pid recorded beside the launch log. */
+export function toolChild() {
+  const tool = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+    detached: true,
+    stdio: "ignore",
+  });
+  tool.unref();
+  appendFileSync(
+    `${process.env.FAKE_HEADLESS_LOG}.tools`,
+    JSON.stringify({ harness: process.pid, tool: tool.pid }) + "\n",
+  );
+  return tool;
+}
+
+/** The stood seat's id (null — none), and the child to end with the stand-in. `env` — the
+ * bridge child's environment (Codex hands its MCP server only what its config names). */
+export async function standSeat(name, env = process.env) {
   const file = process.env.FAKE_SEAT_BRIDGE;
   if (!file) return { standing: null, child: null };
   const child = spawn(
     process.execPath,
     [file, process.env.FAKE_SEAT_SERVER, "--no-browser", "--auth-dir", process.env.FAKE_SEAT_AUTH],
-    { stdio: ["pipe", "pipe", "ignore"] },
+    { stdio: ["pipe", "pipe", "ignore"], env },
   );
   const waiting = new Map();
   createInterface({ input: child.stdout }).on("line", (l) => {

@@ -1,6 +1,6 @@
 // A leading daemon for the headless probes (graph @nks/nks-dev, #12904): the dsh kit's daemon,
 // fake NKS and checkout, with a description of adapter bridge offering one headless harness
-// whose `bin` is its substitute (fake-<harness>.mjs) recording every launch. The substitute
+// whose `bin` is its substitute (SCRIPTS below) recording every launch. The substitute
 // stands the call's seat through the daemon with a real bridge child (fake-seat.mjs) — the seat
 // the run's own process registered; `seat: false` — it stands none.
 import {
@@ -21,7 +21,20 @@ import { invite as dshInvite, leadingDsh } from "./dsh-kit.mjs";
 const NODE = process.env.ISKRON_NODE || process.execPath;
 const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const MODELS = { pi: "local-probe/mock", claude: "claude-probe-model" };
+export const MODELS = {
+  pi: "local-probe/mock",
+  claude: "claude-probe-model",
+  codex: "gpt-probe",
+  agy: "agy-probe",
+};
+
+/** Each harness's substitute (fake-codex.mjs is the Codex watchdog's app-server stand-in). */
+const SCRIPTS = {
+  pi: "fake-pi.mjs",
+  claude: "fake-claude.mjs",
+  codex: "fake-codex-exec.mjs",
+  agy: "fake-agy.mjs",
+};
 
 export const headlessInvite = (harness, entry, attrs = {}) =>
   dshInvite(entry, { harness, model: MODELS[harness], ...attrs });
@@ -38,7 +51,7 @@ export async function leadingHeadless(
   const box = realpathSync.native(mkdtempSync(join(tmpdir(), `iskron-${harness}-`)));
   t.after(() => rmSync(box, { recursive: true, force: true }));
   const bin = join(box, harness);
-  const script = join(HERE, `fake-${harness}.mjs`);
+  const script = join(HERE, SCRIPTS[harness]);
   writeFileSync(bin, `#!/bin/sh\nexec "${NODE}" "${script}" "$@"\n`, { mode: 0o755 });
   const extension = join(box, "iskron-extension.js");
   writeFileSync(extension, "export default () => {};\n");
@@ -65,6 +78,8 @@ export async function leadingHeadless(
     calls: () => lines(log),
     /** The seats the substitutes stood: harness pid, bridge pid, standing id. */
     seats: () => lines(`${log}.seats`),
+    /** The tool commands the substitutes ran in groups of their own: harness pid, tool pid. */
+    tools: () => lines(`${log}.tools`),
     /** The id of the k-th seat a substitute stood, once it stands. */
     async seat(k = 0, ms = 20_000) {
       for (const end = Date.now() + ms; Date.now() < end;) {
