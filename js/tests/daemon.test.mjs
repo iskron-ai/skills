@@ -2273,7 +2273,7 @@ test("a word the gate holds during the orders read survives a daemon handover: t
       await waitFor("the place's socket", () => fake.state.ws.size === 1);
       let reads = 0;
       fake.state.requestHook = (req, res, u) => {
-        if (u.pathname !== "/api/me/orders" || req.method !== "GET") return false;
+        if (u.pathname !== "/api/places/v1/me/orders" || req.method !== "GET") return false;
         const since = Number(u.searchParams.get("since") || 0);
         const late = reads++ === 0 ? 4000 : 0; // the outgoing daemon's read holds its gate
         setTimeout(() => {
@@ -2315,7 +2315,7 @@ test("a wake batch of 21 held by the gate survives a daemon handover whole: the 
       await waitFor("the place's socket", () => fake.state.ws.size === 1);
       let reads = 0;
       fake.state.requestHook = (req, res, u) => {
-        if (u.pathname !== "/api/me/orders" || req.method !== "GET") return false;
+        if (u.pathname !== "/api/places/v1/me/orders" || req.method !== "GET") return false;
         const since = Number(u.searchParams.get("since") || 0);
         const late = reads++ === 0 ? 4000 : 0; // the outgoing daemon's read holds its gate
         setTimeout(() => {
@@ -2372,7 +2372,7 @@ test("a held frame of a seat beside released meanwhile is not spooled on a daemo
         .find(([, p]) => p.name === "side-r");
       let reads = 0;
       fake.state.requestHook = (req, res, u) => {
-        if (u.pathname !== "/api/me/orders" || req.method !== "GET") return false;
+        if (u.pathname !== "/api/places/v1/me/orders" || req.method !== "GET") return false;
         const since = Number(u.searchParams.get("since") || 0);
         const late = reads++ === 0 ? 6000 : 0; // the outgoing daemon's read holds its gate
         setTimeout(() => {

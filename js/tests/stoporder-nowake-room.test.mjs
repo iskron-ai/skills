@@ -18,7 +18,7 @@ process.env.ISKRON_BRIDGE_ROOM_BATCH_MS = "800"; // the bridges of this file bat
 /** The open orders read answers `ms` late from now on (fake-orders.mjs shape). */
 function slowReads(fake, ms) {
   fake.state.requestHook = (req, res, u) => {
-    if (u.pathname !== "/api/me/orders" || req.method !== "GET") return false;
+    if (u.pathname !== "/api/places/v1/me/orders" || req.method !== "GET") return false;
     fake.state.orders.reads++;
     const since = Number(u.searchParams.get("since") || 0);
     const answer = setTimeout(() => {

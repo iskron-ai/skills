@@ -23,12 +23,13 @@ async function api(t, answer, orders = () => []) {
     for await (const chunk of req) body += chunk;
     let status = 200,
       out = {};
-    if (req.url.includes("/raised?")) out = { cursor: "c", items: [] };
-    else if (req.url.startsWith("/me/orders")) {
+    if (req.url.startsWith("/cases/v1/realms/") && req.url.includes("/raised?"))
+      out = { cursor: "c", items: [] };
+    else if (req.url.startsWith("/places/v1/me/orders")) {
       const since = Number(new URL(req.url, "http://x").searchParams.get("since"));
       const items = since ? [] : orders(stops);
       out = { items, next_since: items.length ? 1 : since };
-    } else if (req.url === "/standings/seat/stop") {
+    } else if (req.url === "/places/v1/standings/seat/stop") {
       const payload = JSON.parse(body || "{}");
       stops.push(payload);
       [status, out] = answer(payload, stops.length);

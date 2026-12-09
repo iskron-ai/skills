@@ -1,6 +1,7 @@
 // Stop orders on the fake NKS, as api 0.122.0 serves them (graph @nks/nks-dev, nodes #7509,
-// #7510; word of #48 in case №669): the stop frame on the seat's channel, GET /api/me/orders,
-// POST /api/me/orders/{id}/ack. An outcome closes the order and ends the seat — the founder
+// #7510; word of #48 in case №669): the stop frame on the seat's channel, GET
+// /api/places/v1/me/orders, POST /api/places/v1/me/orders/{id}/ack (the address table, #12640;
+// the legacy addresses are not served). An outcome closes the order and ends the seat — the founder
 // seat ends its channel whole, its seats beside too, and closes the channel's sockets once with
 // 4001 revoked:self; a seat beside goes alone by a standing_ended frame. /control: stop_order {id, standing_id, frame?, by?, reason_code?, realm?, karta_seq?} puts
 // an order (frame: false — readable only), stop_orders: [...] many, orders_stop_answer: {status, body} — the stop of a seat on no channel answered so, orders_ack_drop: n — the next n answers lose their
@@ -100,13 +101,13 @@ function putOrder(st, o, wsFrame) {
 }
 
 /**
- * The human's stop of a seat (graph @nks/nks-dev, nodes #7518, #5085): POST /api/standings/{id}/stop
- * puts an order (with its frame), as api 0.122; an older api (/control orders_route_missing: true)
- * answers it 404, and DELETE /api/standings/{id} revokes the seat. Each request lands in
- * st.orders.human: {method, id, realm, body, bearer}.
+ * The human's stop of a seat (graph @nks/nks-dev, nodes #7518, #5085): POST
+ * /api/places/v1/standings/{id}/stop puts an order (with its frame), as api 0.122; an older api
+ * (/control orders_route_missing: true) answers it 404, and DELETE /api/places/v1/standings/{id}
+ * revokes the seat. Each request lands in st.orders.human: {method, id, realm, body, bearer}.
  */
 async function standingsRoute(st, req, res, p, authed, { json, body, wsFrame }) {
-  const m = /^\/api\/standings\/([^/]+)(\/stop)?$/.exec(p);
+  const m = /^\/api\/places\/v1\/standings\/([^/]+)(\/stop)?$/.exec(p);
   if (!m) return false;
   const id = decodeURIComponent(m[1]);
   const ask = m[2] ? JSON.parse((await body(req)) || "{}") : null;
@@ -142,10 +143,10 @@ async function standingsRoute(st, req, res, p, authed, { json, body, wsFrame }) 
 export async function ordersRoute(st, req, res, p, { json, body, wsFrame }) {
   const bearer = (req.headers.authorization || "").replace(/^Bearer /, "");
   const authed = (!!st.pat && bearer === st.pat) || (!!st.access && bearer === st.access);
-  if (p.startsWith("/api/standings/"))
+  if (p.startsWith("/api/places/v1/standings/"))
     return standingsRoute(st, req, res, p, authed, { json, body, wsFrame });
-  if (!p.startsWith("/api/me/orders")) return false;
-  if (p === "/api/me/orders" && req.method === "GET") {
+  if (!p.startsWith("/api/places/v1/me/orders")) return false;
+  if (p === "/api/places/v1/me/orders" && req.method === "GET") {
     st.orders.reads++;
     if (!authed) return (json(res, 401, { error: "unauthorized" }), true);
     const q = new URL(req.url, "http://x").searchParams;
@@ -165,7 +166,7 @@ export async function ordersRoute(st, req, res, p, { json, body, wsFrame }) {
     json(res, 200, { items, next_since: items.at(-1)?.seq ?? since });
     return true;
   }
-  const m = /^\/api\/me\/orders\/([^/]+)\/ack$/.exec(p);
+  const m = /^\/api\/places\/v1\/me\/orders\/([^/]+)\/ack$/.exec(p);
   if (!m || req.method !== "POST") return false;
   const ask = JSON.parse((await body(req)) || "{}");
   // In-process probe observer: witness durable state when the ack reaches the API, not later.
@@ -182,6 +183,7 @@ export async function ordersRoute(st, req, res, p, { json, body, wsFrame }) {
   if (!authed) return (json(res, 401, { error: "unauthorized" }), true);
   const order = st.orders.list.get(decodeURIComponent(m[1]));
   // sockets — open channel sockets when the answer came: the bridge still held the seat or not.
+  st.trail?.push(`ack:${ask.state}`);
   st.orders.acks.push({
     id: m[1],
     state: ask.state,

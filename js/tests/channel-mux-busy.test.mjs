@@ -355,7 +355,9 @@ test("superseded by another connection: the bridge touches the old seat's line n
     const ida = seatIdOf(fake, "gone-a");
     const conn = await muxCarrying(fake, mux, [chan]);
     await waitFor("the busy line by tick", () => busyOf(fake, "gone-a") === "занят G");
-    const other = await rawClient(`${fake.base.replace(/^http:/, "ws:")}/api/channel/mux`);
+    const other = await rawClient(
+      `${fake.base.replace(/^http:/, "ws:")}/api/places/v1/channel/mux`,
+    );
     try {
       const from = conn.frames.length;
       other.send({ type: "subscribe", secret: secretOf(fake, chan), ref: "theirs" });

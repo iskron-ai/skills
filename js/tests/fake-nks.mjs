@@ -276,7 +276,7 @@ export async function startFakeNks(opts = {}) {
       register_standing: 0,
       connect: 0,
       list: 0,
-      stops: 0, // POST /api/channel/ws/{token}/stop, answered or not
+      stops: 0, // POST /api/places/v1/channel/ws/{token}/stop, answered or not
       webhooks_added: 0,
       webhooks_listed: 0,
       status_posts: 0,
@@ -297,7 +297,7 @@ export async function startFakeNks(opts = {}) {
     writes: [], // { tool, realm, author } — чем подписана каждая запись фабрики
     placeStatus: new Map(), // standing_id места → строка занятости: она держится у места (#5838)
     // standing_id места → его модель, как хранит api (#4032): register без model оставляет
-    // прежнюю; снимает только PATCH /api/standings/{id} {"model": null} (api 0.123.0).
+    // прежнюю; снимает только PATCH /api/places/v1/standings/{id} {"model": null} (api 0.123.0).
     seatModels: new Map(),
     seatPatches: [], // { id, body, auth, realm } — PATCH места, как дошли
     seatPatchRefuse: 0, // код отказа следующих PATCH места; 0 — принимает
@@ -325,6 +325,9 @@ export async function startFakeNks(opts = {}) {
     acceptLanguage: new Set(), // значения Accept-Language запросов к /mcp ("" — заголовка не было)
     rooms: [],
     caseRooms: {}, // /control {caseRooms: {id: {status, entries}}}; separate from board rooms
+    takes: [], // POST /api/cases/v1/realms/{realm}/invites/take as they came: {realm, body, bearer, session}
+    takeAnswer: null, // {status, body?}: the take door answers so; null — 201 {room, entry_id}
+    onTake: null, // (body) => void: the probe looks at the world when a take comes
     // Такт-чтение оркестратора (№1225 [23], двери #4951/#6010): /control кладёт целиком
     // { realms: { "<canon>": { invites: [], signals: [], refuse?: код } } }.
     orchestra: null,
@@ -339,7 +342,7 @@ export async function startFakeNks(opts = {}) {
     turned404: false, // апгрейд по адресу, который повернул connect того же места, — HTTP 404, как у контура
     latestToken: new Map(), // имя места → адрес сокета последнего connect
     stopAbsent: opts.stopAbsent ?? 0, // 404 | 405: api без снятия по ws-токену (№675)
-    // The end event by the ws token (#11362): POST /api/channel/ws/{token}/event {event,
+    // The end event by the ws token (#11362): POST /api/places/v1/channel/ws/{token}/event {event,
     // session_id?}. endEvent: true — the route answers 200 {ended:[ids], event} (a token not
     // current — 404 ws_token_not_current, nothing ended; the default: api 0.212.0 is on both
     // battles); 404 (no rule) | 405 — an api without it; {status, rule} — that refusal, nothing
@@ -353,6 +356,9 @@ export async function startFakeNks(opts = {}) {
     endVest: opts.endVest ?? false,
     vestsRefused: [], // the vests an api without it refused (endVest: false) — out of endEvents
     endEvents: [], // every end event's body as it came, answered or not
+    // One order of arrival across doors, where a probe asks which came first: "event:<reason|event>",
+    // "call:<tool>:<action>", "ack:<state>" (fake-orders.mjs), "take" (the orchestrator's take).
+    trail: [],
     // The harness session the dispatcher subscription named, by channel (nks-api, №6388 [24]): an
     // end event with session_id ends only the channel's seats of exactly that session; a channel
     // subscribed without one (or held by its own per-seat socket) has none — nothing is selected.
@@ -582,14 +588,34 @@ export async function startFakeNks(opts = {}) {
       st.resolverRefs &&
       p.startsWith("/api/") &&
       (rN.test(String(req.headers["x-nks-realm"] ?? "").trim()) ||
-        rN.test(decodeURIComponent(/^\/api\/realms\/([^/]+)/.exec(p)?.[1] ?? "")))
+        rN.test(decodeURIComponent(/^\/api\/[a-z]+\/v1\/realms\/([^/]+)/.exec(p)?.[1] ?? "")))
     ) {
       st.apiShortRefused.push({ method: req.method, path: p, realm: req.headers["x-nks-realm"] });
       return json(res, 404, { error: "Realm not found" });
     }
     if (await ordersRoute(st, req, res, p, { json, body, wsFrame })) return;
 
-    const caseRoute = /^\/api\/rooms\/([^/]+)(\/history)?$/.exec(p);
+    // The orchestrator's take of a call (#12742; the door — #48 in case №6432): every body as it
+    // came, with the realm, the bearer and the session header; takeAnswer {status, body?} — that
+    // answer (a body without `code` is a route's own refusal), otherwise 201 {room, entry_id};
+    // onTake — the probe's eye at the moment the take arrives.
+    const takeRoute = /^\/api\/cases\/v1\/realms\/([^/]+)\/invites\/take$/.exec(p);
+    if (takeRoute && req.method === "POST") {
+      const asked = JSON.parse((await body(req)) || "{}");
+      st.takes.push({
+        realm: decodeURIComponent(takeRoute[1]),
+        body: asked,
+        bearer: (req.headers.authorization || "").replace(/^Bearer /, ""),
+        session: req.headers["x-nks-session-id"] ?? null,
+      });
+      st.trail.push("take");
+      st.onTake?.(asked);
+      const a = st.takeAnswer;
+      if (a) return json(res, a.status, a.body ?? { title: "Not Found" });
+      return json(res, 201, { room: asked.room, entry_id: 100 + st.takes.length });
+    }
+    // The api's doors at their area addresses only (the address table, #12640): /<area>/v1/….
+    const caseRoute = /^\/api\/cases\/v1\/rooms\/([^/]+)(\/history)?$/.exec(p);
     if (caseRoute && req.method === "GET") {
       const bearer = (req.headers.authorization || "").replace(/^Bearer /, "");
       if ((!st.pat || bearer !== st.pat) && (!st.access || bearer !== st.access))
@@ -608,7 +634,7 @@ export async function startFakeNks(opts = {}) {
     }
 
     // Flat NodeView from API 0.185.4 (case 4603 [214]), no node/data fallback envelope.
-    const roleNode = /^\/api\/nodes\/(\d+)$/.exec(p);
+    const roleNode = /^\/api\/graph\/v1\/nodes\/(\d+)$/.exec(p);
     if (roleNode && req.method === "GET") {
       const bearer = (req.headers.authorization || "").replace(/^Bearer /, "");
       if ((!st.pat || bearer !== st.pat) && (!st.access || bearer !== st.access))
@@ -641,7 +667,7 @@ export async function startFakeNks(opts = {}) {
     // как их выводит apiBase из адреса канала (shared/channel.ts; живая проба 0.130.12:
     // app.iskron.ru/api), — не на сервере MCP. Носитель тот же, что у /mcp (PAT или
     // access); состояние кладёт /control {orchestra} целиком.
-    const orchestraRoute = /^\/api\/realms\/([^/]+)\/(invites|raised)$/.exec(p);
+    const orchestraRoute = /^\/api\/cases\/v1\/realms\/([^/]+)\/(invites|raised)$/.exec(p);
     if (orchestraRoute && req.method === "GET") {
       const bearer = (req.headers.authorization || "").replace(/^Bearer /, "");
       const byPat = !!st.pat && bearer === st.pat;
@@ -678,7 +704,7 @@ export async function startFakeNks(opts = {}) {
     // Штатное разрешение локатора (№1260 [27]): список графов под тем же api — короткая
     // rN разрешается по short_id в @owner/slug до дверей invites/raised; форма зеркалит
     // живую (app.iskron.ru/api/realms, 2026-10-21).
-    if (p === "/api/realms" && req.method === "GET") {
+    if (p === "/api/graph/v1/realms" && req.method === "GET") {
       // The bridge's graph list (bridge/realmapi.ts, #12113) — no orchestra session header:
       // counted, slowed and filtered as the realm tool's list is.
       const own = !req.headers["x-nks-session-id"];
@@ -714,7 +740,7 @@ export async function startFakeNks(opts = {}) {
       return json(res, 200, { items, ...more });
     }
 
-    const patched = /^\/api\/standings\/([^/]+)$/.exec(p);
+    const patched = /^\/api\/places\/v1\/standings\/([^/]+)$/.exec(p);
     if (patched && req.method === "PATCH") {
       const id = decodeURIComponent(patched[1]);
       const b = JSON.parse((await body(req)) || "{}");
@@ -731,7 +757,8 @@ export async function startFakeNks(opts = {}) {
       if (delay) await new Promise((r) => setTimeout(r, delay));
       if (b.model === null) st.seatModels.delete(id);
       else if (typeof b.model === "string") st.seatModels.set(id, b.model);
-      return json(res, 200, { standing_id: id, model: st.seatModels.get(id) ?? null });
+      // The contract's StandingView: the seat as it now stands.
+      return json(res, 200, { id, status: "active", model: st.seatModels.get(id) ?? null });
     }
 
     // api 0.124.0 (дело №675 [49], узел #7621): снятие по ws-токену снимает КАНАЛ — все его места,
@@ -739,9 +766,11 @@ export async function startFakeNks(opts = {}) {
     // текущий, проверка и снятие разом; 200 перечисляет лишь реально снятые; иначе 404 с правилом
     // ws_token_not_current, ничего не тронуто. stopAbsent: 404 | 405 — api без этой ручки (404 без
     // правила, как незнакомый маршрут). beforeStopReply — проба вклинивается до ответа.
-    const endRoute = p.startsWith("/api/channel/ws/") && p.endsWith("/event");
+    const WS_DOOR = "/api/places/v1/channel/ws/";
+    const endRoute = p.startsWith(WS_DOOR) && p.endsWith("/event");
     if (endRoute && req.method === "POST") {
       st.endEvents.push(JSON.parse((await body(req)) || "{}"));
+      st.trail.push(`event:${st.endEvents.at(-1).reason ?? st.endEvents.at(-1).event}`);
       const e = st.endEvent;
       if (e === "drop") return req.socket.destroy(); // a network error: no answer at all
       if (st.endEvents.at(-1)?.event === "session_ended" && !st.endVest) {
@@ -755,10 +784,7 @@ export async function startFakeNks(opts = {}) {
         return json(res, e.status, { title: "Refused", errors: [{ rule: e.rule, message: "" }] });
       if (e !== true) return json(res, e, { title: "Not Found" });
     }
-    if (
-      ((p.startsWith("/api/channel/ws/") && p.endsWith("/stop")) || endRoute) &&
-      req.method === "POST"
-    ) {
+    if (((p.startsWith(WS_DOOR) && p.endsWith("/stop")) || endRoute) && req.method === "POST") {
       if (!endRoute) st.counts.stops++;
       if (st.stopAbsent && !endRoute) return json(res, st.stopAbsent, { title: "Not Found" });
       const refuse = st.stopRefuseNext.shift();
@@ -768,7 +794,7 @@ export async function startFakeNks(opts = {}) {
       }
       takeInWindow();
       st.beforeStopReply?.();
-      const tok = p.slice("/api/channel/ws/".length, endRoute ? -"/event".length : -"/stop".length);
+      const tok = p.slice(WS_DOOR.length, endRoute ? -"/event".length : -"/stop".length);
       const name = st.wsTokens.get(tok);
       const chan = st.channels.get(st.wsChannel.get(tok));
       if (name === undefined || st.latestToken.get(name) !== tok || !chan?.places.size)
@@ -992,7 +1018,7 @@ export async function startFakeNks(opts = {}) {
         "oneSeatPerRealm", // register в граф, где канал сессии уже стоит другим местом, — 409 channel_already_stands_in_realm, как у api
         "bareOwnOnly", // iskron_channel с голым слагом не своего графа — 404 (резолвер после выпуска, #8677)
         "resolverRefs", // прямой вызов api с «rN» в пути или X-NKS-Realm — 404 (№1571 [82]–[89])
-        "apiRealmsDown", // GET /api/realms — 503: список графов api не отвечает
+        "apiRealmsDown", // GET /api/graph/v1/realms — 503: список графов api не отвечает
         "connectThrottleNext", // столько ближайших connect отказать 429 socket_reissue_throttled
         "connectThrottleRetryS", // «retry in N s» этого отказа
         "rooms",
@@ -1020,9 +1046,9 @@ export async function startFakeNks(opts = {}) {
         "standingRegisterDelayMs", // каждый register места ложится на столько позже
         "initRefuse", // { status, retryAfter } — рукопожатие отвечает этим (502/503/504 — сервер лёг)
         "capsRefuse", // "rpc" | "http": рукопожатие с X-Capabilities отказано (fake-caps.mjs)
-        "realmsPageSize", // GET /api/realms страницами по n, next_cursor — пока есть ещё
-        "realmsPageDown", // страница GET /api/realms с cursor — 503
-        "realmsPageDelayMs", // каждая страница GET /api/realms отвечает на столько позже
+        "realmsPageSize", // GET /api/graph/v1/realms страницами по n, next_cursor — пока есть ещё
+        "realmsPageDown", // страница GET /api/graph/v1/realms с cursor — 503
+        "realmsPageDelayMs", // каждая страница GET /api/graph/v1/realms отвечает на столько позже
       ]) {
         if (k in patch) st[k] = patch[k];
       }
@@ -1377,6 +1403,7 @@ export async function startFakeNks(opts = {}) {
       if (msg.method === "tools/call" && msg.params) {
         const { name, arguments: sent } = msg.params;
         st.calls.push({ name, arguments: structuredClone(sent ?? {}) });
+        st.trail.push(`call:${name}:${sent?.action ?? ""}`);
         // Медленный api на выходе из дела (/control {case_leave_hang}): leave не отвечает вовсе.
         if (st.caseLeaveHang && name === "iskron_case" && sent?.action === "leave") return;
         if (st.caseJoinDelayMs && name === "iskron_case" && sent?.action === "join")
@@ -2755,7 +2782,7 @@ export async function startFakeNks(opts = {}) {
     st.agents.push({ method: "UPGRADE", path: u.pathname, ua: req.headers["user-agent"] ?? "" });
     if (st.upgradeHook?.(req, socket, u)) return; // диспетчер каналов (fake-mux.mjs)
     // Сервер без диспетчера отвечает на его адрес 404, как живой api (#8620): не рвёт апгрейд.
-    if (u.pathname.endsWith("/channel/mux")) {
+    if (u.pathname === "/api/places/v1/channel/mux") {
       socket.on("error", () => {}); // the bridge may reset it before reading the answer
       return socket.end("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
     }

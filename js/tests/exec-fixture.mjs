@@ -66,14 +66,14 @@ export async function execFixture(t) {
         return;
       }
       answer = { data: { sessionID: "ses_fake", id: "msg_fake" } };
-    } else if (req.url.includes("/raised?"))
+    } else if (req.url.startsWith("/cases/v1/realms/") && req.url.includes("/raised?"))
       answer = {
         cursor: "exec-page-1",
         items: [
           { spawned_for: { room: "room", invite: 1 }, standing_id: "seat", n: 1, rooms: ["room"] },
         ],
       };
-    else if (req.url.startsWith("/me/orders")) {
+    else if (req.url.startsWith("/places/v1/me/orders")) {
       const since = new URL(req.url, "http://fake").searchParams.get("since");
       answer = {
         items:
@@ -82,7 +82,7 @@ export async function execFixture(t) {
             : [],
         next_since: 1,
       };
-    } else if (req.url === "/standings/seat/stop") {
+    } else if (req.url === "/places/v1/standings/seat/stop") {
       orders.push({ payload, row: structuredClone(row) });
       stopSeen();
       if (control.gone) {

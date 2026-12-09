@@ -40,15 +40,16 @@ async function fixture(t, changes = {}, share = true, status = "open", journal =
   const extra = [];
   const server = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
-    if (req.url.includes("/raised?")) return res.end(JSON.stringify({ cursor: "c", items: [] }));
-    if (req.url.startsWith("/me/orders"))
+    if (req.url.startsWith("/cases/v1/realms/") && req.url.includes("/raised?"))
+      return res.end(JSON.stringify({ cursor: "c", items: [] }));
+    if (req.url.startsWith("/places/v1/me/orders"))
       return res.end(JSON.stringify({ items: [], next_since: 0 }));
-    if (req.url === "/standings/seat/stop") {
+    if (req.url === "/places/v1/standings/seat/stop") {
       stops.push(req.url);
       return res.end(JSON.stringify({ id: "order" }));
     }
-    if (req.url === "/rooms/room") return res.end(JSON.stringify({ status }));
-    if (req.url.startsWith("/rooms/room/history")) {
+    if (req.url === "/cases/v1/rooms/room") return res.end(JSON.stringify({ status }));
+    if (req.url.startsWith("/cases/v1/rooms/room/history")) {
       if (journal !== 200) return res.writeHead(journal).end("{}");
       const since = Number(new URL(req.url, "http://x").searchParams.get("since"));
       const entries = [

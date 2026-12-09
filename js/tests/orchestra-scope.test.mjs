@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { resolveBoundary } from "../bridge/orchestra-scope.ts";
+import { realmsPageOf } from "../shared/api/graph.ts";
 
 test("scope: a null item of the realm list does not defeat isolation", async () => {
   const listed = {
@@ -12,7 +13,7 @@ test("scope: a null item of the realm list does not defeat isolation", async () 
   };
   const got = await resolveBoundary(
     ["@nks/nks-dev", "mind", "r9"],
-    async () => listed,
+    async () => realmsPageOf(listed),
     async () => "tester",
   );
   assert.deepEqual(got.realms, ["@nks/nks-dev", "@tester/mind"]);

@@ -90,6 +90,6 @@ for (const mode of [
     assert.equal(requests.length, 1);
     assert.equal(requests[0].auth, "Bearer machine");
     assert.equal(requests[0].method, mode === "410" ? "POST" : "GET");
-    if (mode !== "410") assert.equal(requests[0].url, "/me/standings?standing=seat");
+    if (mode !== "410") assert.equal(requests[0].url, "/places/v1/me/standings?standing=seat");
   });
 }

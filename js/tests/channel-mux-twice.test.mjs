@@ -34,9 +34,9 @@ test("two sessions subscribe one seat secret: the second is refused naming the h
   st.channels.set("ch-t", { primary: "@nks/nks-dev", places: new Map([["@nks/nks-dev", pl]]) });
   st.wsChannel.set("sec-t", "ch-t");
   const ws = fake.base.replace(/^http:/, "ws:");
-  const m = createMux(`${ws}/api/channel/mux`);
-  const a = holder(`${ws}/api/channel/ws/sec-t`);
-  const b = holder(`${ws}/api/channel/ws/sec-t`);
+  const m = createMux(`${ws}/api/places/v1/channel/mux`);
+  const a = holder(`${ws}/api/places/v1/channel/ws/sec-t`);
+  const b = holder(`${ws}/api/places/v1/channel/ws/sec-t`);
   const subA = runIn(scope("s1"), () => newSub("sec-t", a.o));
   try {
     runIn(scope("s1"), () => m.add(subA));

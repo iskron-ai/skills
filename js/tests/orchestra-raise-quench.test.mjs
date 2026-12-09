@@ -246,7 +246,7 @@ test("quench: a stop answered without an id ends when no open order is left for 
   const o = await stopping(t, { status: 201, body: {} }, "ord-x");
   await o.step();
   assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping", "its order is still open");
-  const closed = await fetch(`${o.fake.base}/api/me/orders/ord-x/ack`, {
+  const closed = await fetch(`${o.fake.base}/api/places/v1/me/orders/ord-x/ack`, {
     method: "POST",
     headers: {
       authorization: "Bearer probe-pat",
@@ -263,7 +263,7 @@ test("quench: a stop answered without an id ends when no open order is left for 
 
 /** The agent's bridge answers the order with `state`, as it closes it. */
 const ack = (o, order, state) =>
-  fetch(`${o.fake.base}/api/me/orders/${order}/ack`, {
+  fetch(`${o.fake.base}/api/places/v1/me/orders/${order}/ack`, {
     method: "POST",
     headers: {
       authorization: "Bearer probe-pat",
@@ -663,7 +663,7 @@ test("quench: a stopping run whose graph left the boundary ends when its order c
   assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping", "its order is still open");
   // The account's open orders are read whole, whatever the boundary: the closed order frees
   // the run — and its limit slot (№4050 [32] п.3).
-  const closed = await fetch(`${o.fake.base}/api/me/orders/ord-b/ack`, {
+  const closed = await fetch(`${o.fake.base}/api/places/v1/me/orders/ord-b/ack`, {
     method: "POST",
     headers: {
       authorization: "Bearer probe-pat",
@@ -696,7 +696,7 @@ test("quench: a stop on demand of our seat by someone else ends the run, closes 
   assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping");
   assert.equal(o.closes().length, 0, "the seat still holds its order: the tab stays");
   // The agent's bridge carried the order out.
-  const acked = await fetch(`${o.fake.base}/api/me/orders/ord-h/ack`, {
+  const acked = await fetch(`${o.fake.base}/api/places/v1/me/orders/ord-h/ack`, {
     method: "POST",
     headers: {
       authorization: "Bearer probe-pat",

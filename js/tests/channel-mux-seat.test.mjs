@@ -40,7 +40,9 @@ test("revoked under a subscription — channel_closed 4004: A told it is stopped
     assert.equal(told(b, "stopped").length, 0, "B is told nothing");
     mux.say("rev-b", "B после снятия A");
     await waitFor("B to hear", () => b.heard("B после снятия A"));
-    const other = await rawClient(`${fake.base.replace(/^http:/, "ws:")}/api/channel/mux`);
+    const other = await rawClient(
+      `${fake.base.replace(/^http:/, "ws:")}/api/places/v1/channel/mux`,
+    );
     try {
       other.send({ type: "subscribe", secret: sa, ref: "again" });
       const err = await other.next((f) => f.type === "error" && f.ref === "again");
@@ -209,7 +211,9 @@ test("superseded by another connection: A told its seat is taken and not resubsc
     const [ca, cb] = [channelOf(fake, "sup-a"), channelOf(fake, "sup-b")];
     const conn = await muxCarrying(fake, mux, [ca, cb]);
     const sa = secretOf(fake, ca);
-    const other = await rawClient(`${fake.base.replace(/^http:/, "ws:")}/api/channel/mux`);
+    const other = await rawClient(
+      `${fake.base.replace(/^http:/, "ws:")}/api/places/v1/channel/mux`,
+    );
     try {
       other.send({ type: "subscribe", secret: sa, ref: "theirs" });
       await other.next((f) => f.type === "hello" && f.ref === "theirs");

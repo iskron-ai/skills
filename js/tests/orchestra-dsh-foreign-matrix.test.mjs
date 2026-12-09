@@ -91,7 +91,7 @@ async function check(t, state, own, phase = "dormant") {
     }),
   });
   if (state === "stopped") {
-    const ack = await fetch(`${base}/api/me/orders/ord-foreign/ack`, {
+    const ack = await fetch(`${base}/api/places/v1/me/orders/ord-foreign/ack`, {
       method: "POST",
       headers: {
         authorization: "Bearer probe-pat",
@@ -106,7 +106,7 @@ async function check(t, state, own, phase = "dormant") {
   const calls = o.dshCalls().length;
   await o.step();
   if (phase !== "dormant" && state === "issued") {
-    const ack = await fetch(`${base}/api/me/orders/ord-foreign/ack`, {
+    const ack = await fetch(`${base}/api/places/v1/me/orders/ord-foreign/ack`, {
       method: "POST",
       headers: {
         authorization: "Bearer probe-pat",
