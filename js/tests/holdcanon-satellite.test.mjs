@@ -32,7 +32,7 @@ test("a satellite session asks for the move of hold records first: the daemon's 
   writeFileSync(
     holdFilePathOf(dir, OLD_KEY),
     JSON.stringify({
-      url: "ws://127.0.0.1:9/api/channel/ws/s",
+      url: "ws://127.0.0.1:9/api/places/v1/channel/ws/s",
       realm: "nks-dev",
       karta: 931,
       name: "proba",

@@ -1,6 +1,6 @@
 // The tact's boundary in full addresses (graph @nks/nks-dev, nodes #8200, #8202): every name
-// not yet @owner/slug resolves by the realm list the api serves beside the channel (GET /realms)
-// as the api reads it — rN by its short_id, a bare slug only to the own account's graph of that
+// not yet @owner/slug resolves by the realm list the api serves beside the channel (GET
+// /graph/v1/realms) as the api reads it — rN by its short_id, a bare slug only to the own account's graph of that
 // slug (#8200), never to another owner's graph that shares it. A name that does not resolve is
 // that graph's failure alone: it is named, and the rest of the boundary is led as usual.
 import { ownCanonIn, realmIndexOf } from "./realmindex.ts";

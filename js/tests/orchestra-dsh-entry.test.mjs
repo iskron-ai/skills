@@ -34,7 +34,7 @@ async function caseApi(t, entries) {
   const server = createServer((req, res) => {
     state.requests++;
     res.setHeader("content-type", "application/json");
-    if (req.url.startsWith("/nodes/"))
+    if (req.url.startsWith("/graph/v1/nodes/"))
       return res.end(
         JSON.stringify({
           seq: 931,
@@ -43,6 +43,7 @@ async function caseApi(t, entries) {
           manifested_as: "adhikarin",
         }),
       );
+    if (!req.url.startsWith("/cases/v1/rooms/")) return res.writeHead(404).end("{}");
     if (!req.url.includes("/history")) return res.end(JSON.stringify({ status: "open" }));
     const since = Number(new URL(req.url, "http://x").searchParams.get("since"));
     const items = state.entries.filter((e) => e.id > since);
@@ -179,14 +180,15 @@ async function exitApi(t) {
   const state = { caseReads: 0 };
   const server = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
-    if (req.url.includes("/raised?")) return res.end(JSON.stringify({ cursor: "c", items: [] }));
-    if (req.url.startsWith("/me/orders"))
+    if (req.url.startsWith("/cases/v1/realms/") && req.url.includes("/raised?"))
+      return res.end(JSON.stringify({ cursor: "c", items: [] }));
+    if (req.url.startsWith("/places/v1/me/orders"))
       return res.end(JSON.stringify({ items: [], next_since: 1 }));
-    if (req.url === `/standings/${SEAT}/stop`)
+    if (req.url === `/places/v1/standings/${SEAT}/stop`)
       return res
         .writeHead(410)
         .end(JSON.stringify({ errors: [{ rule: "standing_already_ended" }] }));
-    if (req.url.startsWith("/rooms/")) {
+    if (req.url.startsWith("/cases/v1/rooms/")) {
       state.caseReads++;
       if (!req.url.includes("/history")) return res.end(JSON.stringify({ status: "open" }));
       const items = [

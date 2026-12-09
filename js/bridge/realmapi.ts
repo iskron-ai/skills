@@ -1,5 +1,5 @@
 // The graph list read from the api beside the channel (graph @nks/nks-dev, nodes #12111, #12113):
-// GET <api>/realms with the session's grant, the read the orchestrator already makes
+// GET <api>/graph/v1/realms with the session's grant, the read the orchestrator already makes
 // (orchestra-tact.ts), so a graph name resolves whatever tool groups the MCP session has. The api
 // lies beside the channel, never at the MCP address: this session's socket, else the caller's
 // inbox a satellite read, else the last api kept beside the grant for this server, else the

@@ -4228,7 +4228,7 @@ test("satellite: a keyed return refuses a seat of an earlier era than the sessio
       ...former,
       name,
       key,
-      url: "ws://127.0.0.1:9/api/channel/ws/dead",
+      url: "ws://127.0.0.1:9/api/places/v1/channel/ws/dead",
       statusUrl: null,
       session: "child",
       at: Date.now() - 10_000,

@@ -40,9 +40,9 @@ test("case history pages by cursor with the orchestrator identity, until a page 
   assert.deepEqual(
     requests,
     [
-      "/rooms/room%2Fid/history?since=0&limit=200&advance=false",
-      "/rooms/room%2Fid/history?since=2&limit=200&advance=false",
-      "/rooms/room%2Fid/history?since=4&limit=200&advance=false",
+      "/cases/v1/rooms/room%2Fid/history?since=0&limit=200&advance=false",
+      "/cases/v1/rooms/room%2Fid/history?since=2&limit=200&advance=false",
+      "/cases/v1/rooms/room%2Fid/history?since=4&limit=200&advance=false",
     ],
     "the cursor walks page by page, never advancing the platform's own",
   );
@@ -138,6 +138,6 @@ test("case status maps the platform's four states onto open|closed", async (t) =
     await readCaseStatus(`http://127.0.0.1:${server.address().port}`, "secret", "room-1"),
     "open",
   );
-  assert.equal(requests[0].url, "/rooms/room-1");
+  assert.equal(requests[0].url, "/cases/v1/rooms/room-1");
   assert.equal(requests[0].auth, "Bearer secret");
 });

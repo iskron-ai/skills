@@ -1,6 +1,6 @@
 // The end of an agent's session, reported by one call (graph @nks/nks-dev, nodes #11362, #6593,
 // #12759, #12730): the server holds the seat, the bridge only says the fact — POST
-// <api>/channel/ws/{token}/event. The local session's end goes as the vest {event:
+// <api>/places/v1/channel/ws/{token}/event. The local session's end goes as the vest {event:
 // session_ended, harness_session_id?, reason}: the api ends at once only the seats bound to that
 // harness session under reason harness_session_deleted, the others wait for their holder's
 // return; its 200 {ended:[ids], waiting:[ids]} is the authority. An api that does not know the

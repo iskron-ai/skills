@@ -31,6 +31,14 @@ export function ask<T>(
 export type Listed<T> =
   T[] | { items?: T[]; cursor?: unknown; next_cursor?: unknown; next_since?: unknown };
 
+/** An area of the api: the first segment of a door's address (graph @nks/nks-dev, node #12628). */
+export type Area = "cases" | "graph" | "places";
+
+/** The root of an area's doors, version 1: <api>/<area>/v1 — the address table, node #12640. */
+export function areaRoot(base: string, area: Area): string {
+  return `${base}/${area}/v1`;
+}
+
 /** The api beside the channel: the socket's origin under /api (graph @nks/nks-dev, node #7510). */
 export function apiBase(socketUrl: string): string {
   return httpOrigin(socketUrl) + "/api";

@@ -94,13 +94,13 @@ function hello(sock, secret) {
 
 test("latest accepted RPC reaches the next mux tact, with only one frame per 30 seconds", (t) => {
   const advance = setup(t);
-  seat(t, "ws://mux-latest.test/api/channel/ws/seed");
+  seat(t, "ws://mux-latest.test/api/places/v1/channel/ws/seed");
   const sock = Socket.all[0];
   sock.open();
   hello(sock, "seed");
   advance(0); // connection phase: t=0
   advance(19_000);
-  const pulse = seat(t, "ws://mux-latest.test/api/channel/ws/target");
+  const pulse = seat(t, "ws://mux-latest.test/api/places/v1/channel/ws/target");
   const oldTurn = new Date().toISOString();
   pulse({ state: "idle", turn_at: oldTurn });
   hello(sock, "target");
@@ -129,8 +129,8 @@ test("latest accepted RPC reaches the next mux tact, with only one frame per 30 
 
 test("act_at is the session's own and monotonic: one tact carries each seat's clock, no new pacing", (t) => {
   const advance = setup(t);
-  const a = seat(t, "ws://act-at.test/api/channel/ws/a");
-  const b = seat(t, "ws://act-at.test/api/channel/ws/b");
+  const a = seat(t, "ws://act-at.test/api/places/v1/channel/ws/a");
+  const b = seat(t, "ws://act-at.test/api/places/v1/channel/ws/b");
   const sock = Socket.all[0];
   sock.open();
   hello(sock, "a");
@@ -168,7 +168,7 @@ test("act_at is the session's own and monotonic: one tact carries each seat's cl
 test("404 fallback keeps the per-socket 30-second pulse pacing", async (t) => {
   const advance = setup(t);
   t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 404 }));
-  const pulse = seat(t, "ws://pulse-old.test/api/channel/ws/old");
+  const pulse = seat(t, "ws://pulse-old.test/api/places/v1/channel/ws/old");
   const failed = Socket.all[0];
   const closed = new Event("close");
   Object.assign(closed, { code: 1006 });
@@ -205,8 +205,8 @@ test("404 fallback keeps the per-socket 30-second pulse pacing", async (t) => {
 
 test("sent is the successful tick snapshot and time, scoped per channel", (t) => {
   const advance = setup(t);
-  const a = seat(t, "ws://pulse-sent.test/api/channel/ws/a");
-  const b = seat(t, "ws://pulse-sent.test/api/channel/ws/b");
+  const a = seat(t, "ws://pulse-sent.test/api/places/v1/channel/ws/a");
+  const b = seat(t, "ws://pulse-sent.test/api/places/v1/channel/ws/b");
   const sock = Socket.all[0];
   sock.open();
   hello(sock, "a");

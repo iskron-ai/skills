@@ -77,7 +77,7 @@ test("a seat beside stood after the main seat's stop is heard gets no word befor
 function slowReads(fake, ms, perPage = Infinity) {
   let n = 0;
   fake.state.requestHook = (req, res, u) => {
-    if (u.pathname !== "/api/me/orders" || req.method !== "GET") return false;
+    if (u.pathname !== "/api/places/v1/me/orders" || req.method !== "GET") return false;
     fake.state.orders.reads++;
     const since = Number(u.searchParams.get("since") || 0);
     const late = typeof ms === "function" ? ms(n++) : ms;

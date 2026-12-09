@@ -1,5 +1,6 @@
 // Case reads use the same authenticated orchestrator identity as invites and raised (#10995).
-// The page form is the api holder's (#48 in the graph's case): GET /rooms/{id}/history?since=N
+// The page form is the api holder's (#48 in the graph's case): GET
+// /cases/v1/rooms/{id}/history?since=N
 // &limit ≤ 200 → {items, cursor, numbering:"case"} — cursor is the number of the last covered
 // entry, or the former one when nothing new came; the end is an empty items with the cursor
 // unmoved. The whole form lives in the two parsers below — the rest of the code reasons over

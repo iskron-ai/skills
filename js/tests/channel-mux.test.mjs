@@ -59,7 +59,7 @@ test("fake self-check: the dispatcher answers by the contract on its own", async
   };
   seat("ch-a", "sec-a", "self-a");
   seat("ch-b", "sec-b", "self-b");
-  const url = `${fake.base.replace(/^http:/, "ws:")}/api/channel/mux`;
+  const url = `${fake.base.replace(/^http:/, "ws:")}/api/places/v1/channel/mux`;
   const c = await rawClient(url);
   try {
     c.send({ type: "subscribe", secret: "sec-a", ref: "r-a" });
