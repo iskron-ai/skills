@@ -6,7 +6,13 @@
 // survives SIGTERM past the grace — Codex's and agy's tool commands are left as orphans by their
 // harness (#12906) — gets SIGKILL, with whatever it started since: no orphan stays.
 import { envName } from "../delivery/index.ts";
-import { birthOf, captureTree, type Proc, signalTree } from "./orchestra-proc-tree.ts";
+import {
+  type Birth,
+  captureTree,
+  type Proc,
+  readBirth,
+  signalTree,
+} from "./orchestra-proc-tree.ts";
 import type { Run } from "./orchestra-runs.ts";
 
 /** The grace between SIGTERM and SIGKILL of a run's tree (#7522). */
@@ -29,26 +35,61 @@ export async function stopTree(r: Run, why: string): Promise<void> {
   await confirmStop(r);
 }
 
+/** What the stop reads and does — given apart for the probes of exact readings. */
+export interface StopIo {
+  birth: (pid: number) => Promise<Birth>;
+  capture: (root: number) => Promise<Proc[] | null>;
+  kill: (pid: number, signal: NodeJS.Signals) => void;
+}
+const IO: StopIo = {
+  birth: readBirth,
+  capture: (root) => captureTree(root),
+  kill: (pid, s) => process.kill(pid, s),
+};
+
 /** The signalled tree read again: every captured pid gone — the stop is done. True — done.
  * Past the grace, the survivors and their present descendants get SIGKILL once. */
-export async function confirmStop(r: Run, now = Date.now()): Promise<boolean> {
+export async function confirmStop(r: Run, now = Date.now(), io: StopIo = IO): Promise<boolean> {
   const d = r.dsh;
   if (!d?.signalled) return false;
   if (d.terminated) return true;
   const alive: Proc[] = [];
-  for (const p of d.signalled.tree) if ((await birthOf(p.pid)) === p.born) alive.push(p);
+  for (const p of d.signalled.tree) {
+    const b = await io.birth(p.pid);
+    if ("born" in b && b.born === p.born) alive.push(p);
+  }
   if (!alive.length) {
     d.terminated = d.signalled.why;
     return true;
   }
-  if (!d.forced && now - Date.parse(d.signalled.at) >= FORCE_MS) {
-    const kill = [...alive];
-    for (const p of alive)
-      for (const q of (await captureTree(p.pid)) ?? [])
-        if (!kill.some((k) => k.pid === q.pid)) kill.push(q);
-    const got = await signalTree(kill, "SIGKILL");
-    d.forced = { at: new Date(now).toISOString(), pids: got.sent };
-    if (got.failed.length) d.signal_failed = got.failed.join(", ");
-  }
+  if (!d.forced && now - Date.parse(d.signalled.at) >= FORCE_MS) await escalate(d, alive, now, io);
   return false;
+}
+
+/** SIGKILL to the survivors and what each started since: each survivor's subtree snapshotted
+ * again, and taken only when its root reads born as captured — a pid that changed owner is
+ * another process, nothing of it is signalled (recorded in `forced.skipped`). */
+async function escalate(
+  d: NonNullable<Run["dsh"]>,
+  alive: Proc[],
+  now: number,
+  io: StopIo,
+): Promise<void> {
+  const kill: Proc[] = [];
+  const skipped: number[] = [];
+  for (const p of alive) {
+    const sub = await io.capture(p.pid);
+    if (!sub?.length || sub[0].born !== p.born) {
+      skipped.push(p.pid);
+      continue;
+    }
+    for (const q of sub) if (!kill.some((k) => k.pid === q.pid)) kill.push(q);
+  }
+  const got = await signalTree(kill, "SIGKILL", io);
+  d.forced = {
+    at: new Date(now).toISOString(),
+    pids: got.sent,
+    ...(skipped.length ? { skipped } : {}),
+  };
+  if (got.failed.length) d.signal_failed = got.failed.join(", ");
 }

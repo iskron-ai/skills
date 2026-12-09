@@ -12,17 +12,37 @@ export interface Proc {
 }
 type Table = Map<number, { ppid: number; born: string }>;
 
-/** The process's birth time as ps tells it (#12752): pid and birth time name one process; null —
- * no such process or no ps. */
-export const birthOf = (pid: number): Promise<string | null> =>
+/** A pid's birth as read: born at a time, gone (ps answered: no such process), or not read. */
+export type Birth = { born: string } | { gone: true } | { unread: string };
+
+/** The process's birth time as ps tells it (#12752): pid and birth time name one process. ps
+ * answers a pid it does not know with exit 1 and nothing; anything else is no answer. */
+export const readBirth = (pid: number): Promise<Birth> =>
   new Promise((done) =>
     execFile(
       "ps",
       ["-o", "lstart=", "-p", String(pid)],
       { windowsHide: true, timeout: 5_000 },
-      (e, out) => done(e ? null : String(out).trim() || null),
+      (e, out) => {
+        const text = String(out ?? "").trim();
+        if (!e) return done(text ? { born: text } : { gone: true });
+        if (e.code === 1 && !text) return done({ gone: true });
+        done({
+          unread: e.killed || e.signal ? "ps_timeout" : `ps_exit_${String(e.code ?? "unknown")}`,
+        });
+      },
     ),
   );
+
+/** The birth time, or null — gone or not read (where the two need not be told apart). */
+export const birthOf = async (pid: number): Promise<string | null> => {
+  const b = await readBirth(pid);
+  return "born" in b ? b.born : null;
+};
+
+/** A birth as given: a tagged reading, or a bare time (null — none). */
+export const asBirth = (b: Birth | string | null): Birth =>
+  typeof b === "string" ? { born: b } : (b ?? { gone: true });
 
 /** Every process's parent and birth time from one ps reading; null — not read. */
 const table = (): Promise<Table | null> =>
@@ -80,16 +100,22 @@ export async function signalTree(
   tree: Proc[],
   signal: NodeJS.Signals,
   {
-    birth = birthOf,
+    birth = readBirth,
     kill = (pid: number, s: NodeJS.Signals) => process.kill(pid, s),
   }: {
-    birth?: (pid: number) => Promise<string | null>;
+    birth?: (pid: number) => Promise<Birth | string | null>;
     kill?: (pid: number, s: NodeJS.Signals) => void;
   } = {},
 ): Promise<Signalled> {
   const out: Signalled = { sent: [], skipped: [], failed: [] };
   for (const p of [...tree].reverse()) {
-    if ((await birth(p.pid)) !== p.born) {
+    const b = asBirth(await birth(p.pid));
+    // Not read — not verified: no signal, and said so.
+    if ("unread" in b) {
+      out.failed.push(`${p.pid} ${b.unread}`);
+      continue;
+    }
+    if (!("born" in b) || b.born !== p.born) {
       out.skipped.push(p.pid);
       continue;
     }
