@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { initCheckout } from "./git-checkout.mjs";
-import { killAndWait, lockedDaemon, removeDir } from "./teardown-kit.mjs";
+import { killAndWait, procsIn, putDownLogged, putDownRaised, removeDir } from "./teardown-kit.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
 const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
@@ -176,7 +176,8 @@ export async function leadingDsh(
   };
   // Every process the probe started is put down and awaited before the dir goes (CI: ENOTEMPTY
   // with a bridge still writing into run/): the runs' processes and what `processes` names —
-  // pairs, so a pid reused since is spared — then the kit's daemon by its handle, then a daemon a
+  // pairs, so a pid reused since is spared — then the kit's daemon by its handle, the fake orca's
+  // processes by the pairs they logged (fake-orca.mjs) until no round finds more, then a daemon a
   // bridge raised on this dir, by the pair its own lock gives; never by a command-line substring.
   // Removal retries only as a second line.
   t.after(async () => {
@@ -191,9 +192,8 @@ export async function leadingDsh(
     };
     await killAndWait([...runs(), ...processes()]);
     await stopDaemon();
-    await killAndWait([...runs(), ...processes()]);
-    for (let raised = lockedDaemon(dir), i = 0; raised && i < 3; raised = lockedDaemon(dir), i++)
-      await killAndWait([raised]);
+    await putDownLogged(() => [...runs(), ...processes(), ...procsIn(`${orcaLog}.procs`)]);
+    await putDownRaised(dir);
     await fake.stop();
     removeDir(dir);
   });

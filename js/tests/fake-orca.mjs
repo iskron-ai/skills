@@ -16,6 +16,18 @@ import {
 import { join } from "node:path";
 
 import { initCheckout } from "./git-checkout.mjs";
+import { bornOf } from "./teardown-kit.mjs";
+
+/** This process and each it starts, as a pair the moment it exists, beside the log: the kit's
+ * teardown puts them down by pair before the probe's dir goes (teardown-kit.mjs). */
+const logProc = (pid) => {
+  if (pid && process.env.FAKE_ORCA_LOG)
+    appendFileSync(
+      `${process.env.FAKE_ORCA_LOG}.procs`,
+      JSON.stringify({ pid, born: bornOf(pid) }) + "\n",
+    );
+};
+logProc(process.pid);
 
 const args = process.argv.slice(2);
 if (args[0] === "--version") {
@@ -105,6 +117,7 @@ if (args[0] === "project" && args[1] === "setup-clone") {
       stdio: ["ignore", "inherit", "ignore"],
     });
     writeFileSync(heir, String(child.pid));
+    logProc(child.pid);
     child.unref();
   }
   if (process.env.FAKE_ORCA_CLONE_HANG === "1") await new Promise((r) => setTimeout(r, 120_000));

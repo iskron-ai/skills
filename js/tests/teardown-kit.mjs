@@ -59,6 +59,36 @@ export async function killAndWait(procs, ms = 10_000) {
   return mine.filter(living);
 }
 
+/** The pairs a stand-in recorded, one JSON line each, in `file` ([] — none yet). */
+export function procsIn(file) {
+  try {
+    return readFileSync(file, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
+  } catch {
+    return [];
+  }
+}
+
+/** Every pair `list` names put down and awaited, in rounds until one finds nothing new — what a
+ * dying stand-in started meanwhile is caught by the next round. */
+export async function putDownLogged(list, rounds = 5) {
+  for (let i = 0, seen = -1; i < rounds; i++) {
+    const now = list();
+    if (now.length === seen) return;
+    seen = now.length;
+    await killAndWait(now);
+    await new Promise((d) => setTimeout(d, 100));
+  }
+}
+
+/** A daemon a bridge raised on the dir, put down by the pair its own lock gives, until none. */
+export async function putDownRaised(dir) {
+  for (let raised = lockedDaemon(dir), i = 0; raised && i < 3; raised = lockedDaemon(dir), i++)
+    await killAndWait([raised]);
+}
+
 /** The dir removed once nothing writes into it; retries only for a straggling fs. */
 export const removeDir = (dir) =>
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
