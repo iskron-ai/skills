@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+
 import { setup, stand, textOf } from "./ownseat-kit.mjs";
 
 test("unknown stand actions are refused without registering", async (t) => {

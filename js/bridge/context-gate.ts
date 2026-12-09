@@ -12,8 +12,8 @@ import {
 } from "./context-state.ts";
 import { canonRealm, realmRelation, resolvedRealm } from "./realms.ts";
 import { armRestored } from "./restoredmark.ts";
-import { emit } from "./streams.ts";
 import { sw } from "./standwords.ts";
+import { emit } from "./streams.ts";
 import { toolDeclaresAction } from "./toolsync.ts";
 import type { JsonRpcMessage } from "./types.ts";
 import { usagePlace } from "./usage.ts";

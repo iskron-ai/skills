@@ -4,6 +4,7 @@ import type { Lang } from "../lang.ts";
 
 export interface StandWords {
   badAction: () => string;
+  badRole: () => string;
   /** tail — причина промаха занятости с ведущим пробелом либо пустая строка. */
   needRealmKarta: (tail: string) => string;
   badCwd: (cwd: string, relative: boolean) => string;
@@ -61,6 +62,7 @@ const left = (window: number, waited: number): number => Math.ceil((window - wai
 export const STAND: Readonly<Record<Lang, StandWords>> = {
   ru: {
     badAction: () => "Отказано: у stand нет действий action; убери параметр action.",
+    badRole: () => "Отказано: роль karta укажи номером #N или N, не именем роли.",
     needRealmKarta: (tail) =>
       "Отказано (мост): iskron_stand требует realm и karta — граф и роль из AGENTS.md или строки запуска." +
       tail,
@@ -146,6 +148,7 @@ export const STAND: Readonly<Record<Lang, StandWords>> = {
   },
   en: {
     badAction: () => "Refused: stand has no action values; omit the action parameter.",
+    badRole: () => "Refused: specify karta as role number #N or N, not a role name.",
     needRealmKarta: (tail) =>
       "Refused (bridge): iskron_stand needs realm and karta — the graph and the role from AGENTS.md or the launch line." +
       tail,

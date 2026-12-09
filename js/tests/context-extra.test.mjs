@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+
 import { seated, usage } from "./context-gate-kit.mjs";
 import { stand, textOf, write } from "./ownseat-kit.mjs";
 
