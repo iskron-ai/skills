@@ -98,7 +98,7 @@ export async function probeScope(file: string, own: string, foreign: string): Pr
     process.stderr.write = capture;
     return await probeWith(file, own, alias, foreign);
   } catch (e) {
-    throw new Error(`${String(e)}${output ? `\n${output}` : ""}`);
+    throw new Error(`${String(e)}${output ? `\n${output}` : ""}`, { cause: e });
   } finally {
     process.stdout.write = stdout;
     process.stderr.write = stderr;
