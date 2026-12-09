@@ -200,6 +200,41 @@ test("a clean exit without an open share does not sleep", async (t) => {
   assert.equal(r.state, "ended");
 });
 
+test("a daemon handover lost the exit code: final completed, exit unknown, the share open — the run sleeps, and an ask to its role wakes the same session (#12863)", async (t) => {
+  const api = await caseApi(t, {
+    entries: [
+      entry(9, "invite", { to_karta_node_id: KARTA }),
+      entry(10, "joined", { author_standing_id: SEAT }),
+      entry(11, "progress", { author_standing_id: SEAT, line: { key: "k1", verdict: "partial" } }),
+    ],
+  });
+  const r = exitedRun({
+    why: undefined,
+    stop_outcome: "stopped",
+    rooms: 0,
+    dsh: { pid: 1, events: "/e", final: "completed", exit: "unknown", session: "s-1" },
+    process_end: { kind: "unknown", at: "2026-11-01T00:00:00Z", session: "s-1" },
+  });
+  assert.equal(await goDormant(api.base, "key", r), true, "the open share keeps the run asleep");
+  assert.equal(r.state, "dormant");
+  r.dormant.since = "2026-11-01T01:00:00Z";
+  api.state.entries.push(entry(12, "ask", { to_karta_node_id: KARTA }));
+  const launch = launchStub();
+  const runs = { k: r };
+  await stepDormant(
+    await dormantDir(t, runs),
+    api.base,
+    "key",
+    runs,
+    launchers(),
+    undefined,
+    AWAKE_NOW,
+    launch.run,
+  );
+  assert.equal(launch.calls.length, 1, "the role's ask wakes it");
+  assert.equal(launch.calls[0].row.dsh.session, "s-1", "to the same session");
+});
+
 for (const [label, entries, sleeps] of [
   [
     "partial progress",
