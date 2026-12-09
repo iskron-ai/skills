@@ -12,6 +12,7 @@ import {
 } from "./context-state.ts";
 import { canonRealm, realmRelation, resolvedRealm } from "./realms.ts";
 import { armRestored } from "./restoredmark.ts";
+import { sw } from "./standwords.ts";
 import { emit } from "./streams.ts";
 import { toolDeclaresAction } from "./toolsync.ts";
 import type { JsonRpcMessage } from "./types.ts";
@@ -90,7 +91,14 @@ export function contextCall(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null
   const name = String(msg.params?.name ?? "");
   const args = msg.params?.arguments ?? {};
   const r = current();
+  if (name === tool("stand") && Object.hasOwn(args, "action"))
+    return Promise.resolve(answer(msg, sw().badAction(), true));
   if (name === tool("stand") && args.context_restored === true) {
+    const extra = Object.keys(args).filter(
+      (k) => !["realm", "karta", "name", "context_restored"].includes(k),
+    );
+    if (extra.length)
+      return Promise.resolve(answer(msg, words(CONTEXT_GATE).extra(extra.join(", ")), true));
     const place = usagePlace();
     const own = seat();
     return (async () => {
