@@ -57,7 +57,7 @@ var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.22.2";
+var VERSION = "8.23.0";
 
 // js/delivery/words/take.ts
 var TAKE = {
@@ -363,6 +363,7 @@ var REPLAY_ID_PREFIX = `${ID_PREFIX}thin-replay-`;
 var DAEMON_ENV = envName("BRIDGE_DAEMON");
 var NO_DAEMON_ENV = envName("BRIDGE_NO_DAEMON");
 var TOKEN_ENV = envName("BRIDGE_TOKEN");
+var HARNESS_SESSION_ENV = envName("HARNESS_SESSION");
 
 // js/cli/agy-hook.ts
 var SOCKET_TIMEOUT_MS = Number(process.env[envName("AGY_HOOK_TIMEOUT_MS")]) || 300;

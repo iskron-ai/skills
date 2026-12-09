@@ -186,7 +186,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.22.2";
+var VERSION = "8.23.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -5000,6 +5000,15 @@ var S2 = scoped(() => ({ answered: /* @__PURE__ */ new Set() }));
 
 // js/bridge/holdrecord.ts
 import { mkdirSync as mkdirSync6, readdirSync as readdirSync5, readFileSync as readFileSync12, unlinkSync as unlinkSync5, writeFileSync as writeFileSync7 } from "node:fs";
+
+// js/shared/seam.ts
+var REPLAY_ID_PREFIX = `${ID_PREFIX}thin-replay-`;
+var DAEMON_ENV = envName("BRIDGE_DAEMON");
+var NO_DAEMON_ENV = envName("BRIDGE_NO_DAEMON");
+var TOKEN_ENV = envName("BRIDGE_TOKEN");
+var HARNESS_SESSION_ENV = envName("HARNESS_SESSION");
+
+// js/bridge/holdrecord.ts
 var holdFilePathFor = (key) => holdFilePathOf(CFG.authDir, key);
 function keyOf(realm, karta, name) {
   return `${name || "_"}--${karta}--${realm}`.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 120);
@@ -5011,7 +5020,7 @@ function formerKeysIn(rec4, key = "") {
 }
 var S3 = scoped(() => /* @__PURE__ */ new Map());
 var H = scoped(() => ({ session: null }));
-var sessionOfBridge = () => H.session;
+var sessionOfBridge = () => H.session ?? (envOf(HARNESS_SESSION_ENV)?.trim() || null);
 var STARTED = Date.now().toString(36);
 var B = scoped(() => /* @__PURE__ */ new Map());
 var baseOnDisk = (key) => {
@@ -6743,12 +6752,6 @@ var origin = new AsyncLocalStorage2();
 var RELEASES_URL = process.env[envName("BRIDGE_RELEASES_URL")]?.trim() || `https://api.github.com/repos/${SKILL_SET}/releases/latest`;
 var RELEASES_PAGE_URL = process.env[envName("BRIDGE_RELEASES_PAGE_URL")]?.trim() || (process.env[envName("BRIDGE_RELEASES_URL")]?.trim() ? null : `https://github.com/${SKILL_SET}/releases/latest`);
 var TAG_TTL_MS = 60 * 60 * 1e3;
-
-// js/shared/seam.ts
-var REPLAY_ID_PREFIX = `${ID_PREFIX}thin-replay-`;
-var DAEMON_ENV = envName("BRIDGE_DAEMON");
-var NO_DAEMON_ENV = envName("BRIDGE_NO_DAEMON");
-var TOKEN_ENV = envName("BRIDGE_TOKEN");
 
 // js/bridge/skillrefresh.ts
 var S13 = scoped(() => ({ refreshing: null }));
@@ -8824,6 +8827,7 @@ function createMoves(ctx, say) {
 }
 
 // js/opencode/putdown.ts
+var endWord = (event) => event === "session_closed" ? { event, kind: "archived", by: "person" } : { event, kind: "deleted" };
 var SAY_MS = { end: 8e3, away: 1e3 };
 function unrevoked(got) {
   if (got?.ended && !got.failed?.length) return null;
@@ -8833,7 +8837,7 @@ var unconfirmed = (got) => got?.ended && got.probably?.length ? got.probably.joi
 async function putDown(slot2, word2, event = "session_deleted") {
   if (word2 && !slot2.child) {
     const seated2 = slot2.holding || !!slot2.key;
-    const got = await slot2.bridge.request(method(word2), word2 === "end" ? { event } : {}, {
+    const got = await slot2.bridge.request(method(word2), word2 === "end" ? endWord(event) : {}, {
       timeoutMs: SAY_MS[word2],
       service: true
     }).catch((e) => seated2 ? { ended: false, word: e.message } : null);

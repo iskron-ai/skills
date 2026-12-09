@@ -172,7 +172,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.22.2";
+var VERSION = "8.23.0";
 
 // js/delivery/words/asks.ts
 var ASK = {
@@ -3318,6 +3318,15 @@ var S2 = scoped(() => ({ answered: /* @__PURE__ */ new Set() }));
 
 // js/bridge/holdrecord.ts
 import { mkdirSync as mkdirSync3, readdirSync as readdirSync2, readFileSync as readFileSync10, unlinkSync as unlinkSync3, writeFileSync as writeFileSync4 } from "node:fs";
+
+// js/shared/seam.ts
+var REPLAY_ID_PREFIX = `${ID_PREFIX}thin-replay-`;
+var DAEMON_ENV = envName("BRIDGE_DAEMON");
+var NO_DAEMON_ENV = envName("BRIDGE_NO_DAEMON");
+var TOKEN_ENV = envName("BRIDGE_TOKEN");
+var HARNESS_SESSION_ENV = envName("HARNESS_SESSION");
+
+// js/bridge/holdrecord.ts
 var holdFilePathFor = (key) => holdFilePathOf(CFG.authDir, key);
 function keyOf(realm, karta, name) {
   return `${name || "_"}--${karta}--${realm}`.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 120);
@@ -3329,7 +3338,7 @@ function formerKeysIn(rec4, key = "") {
 }
 var S3 = scoped(() => /* @__PURE__ */ new Map());
 var H = scoped(() => ({ session: null }));
-var sessionOfBridge = () => H.session;
+var sessionOfBridge = () => H.session ?? (envOf(HARNESS_SESSION_ENV)?.trim() || null);
 var STARTED = Date.now().toString(36);
 var B = scoped(() => /* @__PURE__ */ new Map());
 var baseOnDisk = (key) => {
@@ -4896,12 +4905,6 @@ var RELEASES_URL = process.env[envName("BRIDGE_RELEASES_URL")]?.trim() || `https
 var RELEASES_PAGE_URL = process.env[envName("BRIDGE_RELEASES_PAGE_URL")]?.trim() || (process.env[envName("BRIDGE_RELEASES_URL")]?.trim() ? null : `https://github.com/${SKILL_SET}/releases/latest`);
 var TAG_TTL_MS = 60 * 60 * 1e3;
 
-// js/shared/seam.ts
-var REPLAY_ID_PREFIX = `${ID_PREFIX}thin-replay-`;
-var DAEMON_ENV = envName("BRIDGE_DAEMON");
-var NO_DAEMON_ENV = envName("BRIDGE_NO_DAEMON");
-var TOKEN_ENV = envName("BRIDGE_TOKEN");
-
 // js/bridge/skillrefresh.ts
 var S13 = scoped(() => ({ refreshing: null }));
 
@@ -5377,6 +5380,7 @@ function turnMessage(text4) {
   };
 }
 function startHearing(agent, log2, startedAt = Date.now(), onStop = () => {
+}, onHalt = () => {
 }) {
   const W4 = () => words(DSH);
   const state3 = { key: null };
@@ -5442,9 +5446,11 @@ function startHearing(agent, log2, startedAt = Date.now(), onStop = () => {
             if (b.text) return send2(b.text, b.keys);
             return void b.keys.forEach((k) => noteSeen(seenPath, k, seen2));
           }
+          case "stopped":
+            onHalt();
+          // falls through
           case "dead":
           case "evicted":
-          case "stopped":
             log2(W4().seatGone(ev.text ?? ev.kind));
             return stop();
           case "released":
@@ -5881,7 +5887,13 @@ function createRootSeat(ctx, startedAt, authDir, log2) {
     if (signal.aborted) return;
     if (!def) return log2(refusedWord2(`${STAND2} — no such tool`));
     const model = agent?.model?.current?.()?.model;
-    const args2 = { realm, karta, ...typeof model === "string" && model ? { model } : {} };
+    const session = typeof agent?.session?.id === "string" ? agent.session.id : null;
+    const args2 = {
+      realm,
+      karta,
+      ...typeof model === "string" && model ? { model } : {},
+      ...session ? { harness_session: session } : {}
+    };
     try {
       await def.execute(args2, { signal, toolCallId: `${STAND2}:root`, deferContext() {
       } });
@@ -6289,10 +6301,24 @@ function apply(ctx) {
     }
     headless = isHeadless(ctx);
     if (!hearing)
-      hearing = startHearing(heard, log2, startedAt, () => {
-        turns.forget();
-        hold.end();
-      });
+      hearing = startHearing(
+        heard,
+        log2,
+        startedAt,
+        () => {
+          turns.forget();
+          hold.end();
+        },
+        // The seat stopped (#12769): only this session's agent is cancelled — its turn aborted,
+        // its queued work dropped; the process and its other sessions live on.
+        () => {
+          try {
+            raw?.cancel?.({ kind: "hook", reason: "seat_stopped" });
+          } catch (e) {
+            log2(W4().notDelivered(e.message));
+          }
+        }
+      );
   });
   on("system-prompt/assemble", async (_assembly, context, next) => {
     const a = context?.scope;

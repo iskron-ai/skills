@@ -65,7 +65,7 @@ var SERVER_LOCALE = { ru: "ru", en: "en" };
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.22.2";
+var VERSION = "8.23.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -2701,6 +2701,15 @@ var S2 = scoped(() => ({ answered: /* @__PURE__ */ new Set() }));
 
 // js/bridge/holdrecord.ts
 import { mkdirSync as mkdirSync3, readdirSync, readFileSync as readFileSync6, unlinkSync as unlinkSync3, writeFileSync as writeFileSync4 } from "node:fs";
+
+// js/shared/seam.ts
+var REPLAY_ID_PREFIX = `${ID_PREFIX}thin-replay-`;
+var DAEMON_ENV = envName("BRIDGE_DAEMON");
+var NO_DAEMON_ENV = envName("BRIDGE_NO_DAEMON");
+var TOKEN_ENV = envName("BRIDGE_TOKEN");
+var HARNESS_SESSION_ENV = envName("HARNESS_SESSION");
+
+// js/bridge/holdrecord.ts
 var holdFilePathFor = (key) => holdFilePathOf(CFG.authDir, key);
 function keyOf(realm, karta, name) {
   return `${name || "_"}--${karta}--${realm}`.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 120);
@@ -2712,7 +2721,7 @@ function formerKeysIn(rec4, key = "") {
 }
 var S3 = scoped(() => /* @__PURE__ */ new Map());
 var H = scoped(() => ({ session: null }));
-var sessionOfBridge = () => H.session;
+var sessionOfBridge = () => H.session ?? (envOf(HARNESS_SESSION_ENV)?.trim() || null);
 var STARTED = Date.now().toString(36);
 var B = scoped(() => /* @__PURE__ */ new Map());
 var baseOnDisk = (key) => {
@@ -4241,12 +4250,6 @@ var RELEASES_URL = process.env[envName("BRIDGE_RELEASES_URL")]?.trim() || `https
 var RELEASES_PAGE_URL = process.env[envName("BRIDGE_RELEASES_PAGE_URL")]?.trim() || (process.env[envName("BRIDGE_RELEASES_URL")]?.trim() ? null : `https://github.com/${SKILL_SET}/releases/latest`);
 var TAG_TTL_MS = 60 * 60 * 1e3;
 
-// js/shared/seam.ts
-var REPLAY_ID_PREFIX = `${ID_PREFIX}thin-replay-`;
-var DAEMON_ENV = envName("BRIDGE_DAEMON");
-var NO_DAEMON_ENV = envName("BRIDGE_NO_DAEMON");
-var TOKEN_ENV = envName("BRIDGE_TOKEN");
-
 // js/bridge/skillrefresh.ts
 var S13 = scoped(() => ({ refreshing: null }));
 
@@ -5399,6 +5402,7 @@ function setupBridge(pi, onChannel) {
   let heldName = null;
   const seats = createSeatRealms();
   let satellite = false;
+  let sessionId = null;
   async function raise(args = []) {
     refreshHomeBridge(notify2, canSpeak);
     const found = findBridge();
@@ -5406,7 +5410,10 @@ function setupBridge(pi, onChannel) {
       notify2(P4.noBridge(found.tried.join(", ")), "error");
       return;
     }
-    const env = await hostEnv();
+    const env = {
+      ...await hostEnv(),
+      ...sessionId ? { [envName("HARNESS_SESSION")]: sessionId } : {}
+    };
     const b = new Bridge(
       found.path,
       (line) => notify2(P4.bridgeLine(line), "info"),
@@ -5602,6 +5609,8 @@ function setupBridge(pi, onChannel) {
     prompted = false;
     heldName = null;
     seats.clear();
+    const id = ctx.sessionManager?.getSessionId?.();
+    sessionId = typeof id === "string" && id.trim() ? id.trim() : null;
     const work = raiseLoud();
     raising = work;
     let done2 = false;
