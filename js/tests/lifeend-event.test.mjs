@@ -1,7 +1,8 @@
-// The end of an agent's session reported by one call (graph @nks/nks-dev, node #11362): POST
-// <api>/channel/ws/{token}/event {event} — the api ends the session's seats, its ended[] is the
+// The end of an agent's session reported by one call (graph @nks/nks-dev, nodes #11362, #12759):
+// POST <api>/channel/ws/{token}/event — the api ends the session's seats, its ended[] is the
 // authority. Every way of ending goes through it: the harness's word (a deleted OpenCode session —
-// session_deleted, a lead subagent's end — subagent_ended) and the death window (process_died).
+// the vest harness_session_deleted, a lead subagent's end — subagent_ended) and the death window
+// (the vest bridge_input_closed: the seat waits).
 // There is no other path (api 0.212.0 carries the route on every battle): an answer without the
 // route ends nothing — no stop by token, no revoke by name. On the former build
 // (ISKRON_BRIDGE_PATH) such an answer fell back to the stop by the same token.
@@ -34,7 +35,7 @@ const fail = (dir) => (e) => {
   throw new Error(`${e.message}\n${journalOf(dir)}`);
 };
 
-test("a deleted session's end goes as one end event, session_deleted — no stop, no revoke", async () => {
+test("a deleted session's end goes as one vest, harness_session_deleted — no stop, no revoke", async () => {
   await withFake(
     async ({ fake, dir, bridge, mux }) => {
       const a = await bridge();
@@ -45,30 +46,41 @@ test("a deleted session's end goes as one end event, session_deleted — no stop
         r.result.revoked.some((s) => s.name === "ev-del"),
         JSON.stringify(r),
       );
-      assert.deepEqual(fake.state.endEvents, [{ event: "session_deleted", session_id: SESSION }]);
+      assert.deepEqual(fake.state.endEvents, [
+        { event: "session_ended", harness_session_id: SESSION, reason: "harness_session_deleted" },
+      ]);
       assert.equal(fake.state.counts.stops, 0, `no stop by token:\n${journalOf(dir)}`);
       assert.equal(revokesOf(fake, "ev-del"), 0, "no revoke by name");
       assert.ok(closed(fake, "ev-del"), "the seat is off the board");
       assert.ok(!existsSync(recordOf(dir, "ev-del")), "its hold record dropped");
     },
-    { mux: true, endEvent: true },
+    { mux: true, endEvent: true, endVest: true },
   );
 });
 
-test("a dead agent's end after the window goes as one end event, process_died", async () => {
+// The vest (#12759): the death window's end is a wait on the api, not the seat's end — the hold
+// record stays for the holder's return (#12730).
+test("a dead agent's end after the window goes as one vest, bridge_input_closed: the seat waits", async () => {
   await withFake(
     async ({ fake, dir, bridge, mux }) => {
       const a = await bridge();
       await stoodNamed(fake, mux, a, "ev-die");
       a.proc.kill("SIGKILL");
       await a.gone();
-      await waitFor("the seat closed", () => closed(fake, "ev-die"), 15_000).catch(fail(dir));
-      assert.deepEqual(fake.state.endEvents, [{ event: "process_died", session_id: SESSION }]);
+      await waitFor("the end event", () => fake.state.endEvents.length > 0, 15_000).catch(
+        fail(dir),
+      );
+      await delay(300);
+      assert.deepEqual(fake.state.endEvents, [
+        { event: "session_ended", harness_session_id: SESSION, reason: "bridge_input_closed" },
+      ]);
       assert.equal(fake.state.counts.stops, 0, `no stop by token:\n${journalOf(dir)}`);
       assert.equal(revokesOf(fake, "ev-die"), 0, "no revoke by name");
-      await waitFor("the hold record dropped", () => !existsSync(recordOf(dir, "ev-die")));
+      assert.ok(!closed(fake, "ev-die"), "the seat waits on the api");
+      assert.ok(existsSync(recordOf(dir, "ev-die")), "its hold record kept for the return");
+      assert.match(journalOf(dir), /waits on the api for its holder's return/);
     },
-    { mux: true, endEvent: true },
+    { mux: true, endEvent: true, endVest: true },
   );
 });
 

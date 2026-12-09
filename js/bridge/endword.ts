@@ -34,10 +34,10 @@ export async function endOnWord(
   if (!places.length) return { end: none, left: [] };
   const [main] = places;
   if (socket) {
-    const { how, why, ended } = await reportEnd(socket, event);
+    const { how, why, ended, waiting } = await reportEnd(socket, event);
     if (how === "stopped") {
       log(`the agent's session ended on the harness's word — its seats end by its socket's token`);
-      const done = settleStopped(places, socket, ids, ended, why);
+      const done = settleStopped(places, socket, ids, ended, why, waiting);
       return { end: { ...none, revoked: done.map(keyOf) }, left: [] };
     }
     if (how === "moved") {
