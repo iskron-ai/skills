@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.25.0](https://github.com/iskron-ai/skills/compare/v8.24.1...v8.25.0) (2026-12-09)
+
+
+### Features
+
+* **bridge:** batch 8.26 — api doors on /&lt;area&gt;/v1 with typed answers, take the call before launch, vest before the hold ends, assignment card texts ([#1008](https://github.com/iskron-ai/skills/issues/1008)) ([331ba65](https://github.com/iskron-ai/skills/commit/331ba65fc3b1a7d8695fd7e1fb6f9130519ba138))
+
 ## [8.24.1](https://github.com/iskron-ai/skills/compare/v8.24.0...v8.24.1) (2026-12-09)
 
 
