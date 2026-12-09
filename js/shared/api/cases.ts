@@ -1,7 +1,7 @@
 // The cases area of the api, /cases/v1: a case's own status and its journal (graph
 // @nks/nks-dev, nodes #12838, #12640). The page form is the api holder's (#48 in the graph's
 // case). The orchestrator's queues of a graph are doors of this area too — orchestra.ts.
-import { type Answer, areaRoot, ask, type Init } from "./door.ts";
+import { type Answer, areaRoot, ask, type Init, read, rowOf } from "./door.ts";
 
 const room = (base: string, id: string): string =>
   `${areaRoot(base, "cases")}/rooms/${encodeURIComponent(id)}`;
@@ -38,7 +38,25 @@ export function caseHistory(
   );
 }
 
+/** A case's lifecycle as the contract's RoomView words it. */
+export type CaseLifecycle = "open" | "closing" | "closed" | "abandoned";
+
+/** The case as the bridge reads it: its lifecycle. */
+export interface CaseView {
+  status: CaseLifecycle;
+}
+
+const LIFECYCLE: readonly string[] = ["open", "closing", "closed", "abandoned"];
+
+/** The case's answer: its status one of the four; any other form — null. */
+export function caseViewOf(v: unknown): CaseView | null {
+  const status = rowOf(v)?.status;
+  return typeof status === "string" && LIFECYCLE.includes(status)
+    ? { status: status as CaseLifecycle }
+    : null;
+}
+
 /** GET /cases/v1/rooms/{id} — the case with its status. */
-export function caseOf(base: string, id: string, init: Init): Promise<Answer<unknown>> {
-  return ask(room(base, id), "GET", init);
+export function caseOf(base: string, id: string, init: Init): Promise<Answer<CaseView | null>> {
+  return read(room(base, id), "GET", init, caseViewOf);
 }

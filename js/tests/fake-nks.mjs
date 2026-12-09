@@ -732,7 +732,8 @@ export async function startFakeNks(opts = {}) {
       if (delay) await new Promise((r) => setTimeout(r, delay));
       if (b.model === null) st.seatModels.delete(id);
       else if (typeof b.model === "string") st.seatModels.set(id, b.model);
-      return json(res, 200, { standing_id: id, model: st.seatModels.get(id) ?? null });
+      // The contract's StandingView: the seat as it now stands.
+      return json(res, 200, { id, status: "active", model: st.seatModels.get(id) ?? null });
     }
 
     // api 0.124.0 (дело №675 [49], узел #7621): снятие по ws-токену снимает КАНАЛ — все его места,

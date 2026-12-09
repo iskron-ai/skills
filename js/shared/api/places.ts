@@ -1,7 +1,7 @@
 // The places area of the api, /places/v1: seats (standings) by their id, and the account's own
 // seats (graph @nks/nks-dev, nodes #12838, #12640). The seat's graph rides X-NKS-Realm in the
 // caller's headers (#99).
-import { type Answer, areaRoot, ask, type Init, type Listed } from "./door.ts";
+import { type Answer, areaRoot, ask, type Init, type Listed, read, rowOf } from "./door.ts";
 
 const standing = (base: string, id: string): string =>
   `${areaRoot(base, "places")}/standings/${encodeURIComponent(id)}`;
@@ -30,14 +30,28 @@ export function stopStanding(
   return ask(`${standing(base, id)}/stop`, "POST", init, body);
 }
 
-/** DELETE /places/v1/standings/{id} — the revoke. */
-export function revokeStanding(base: string, id: string, init: Init): Promise<Answer<unknown>> {
-  return ask(standing(base, id), "DELETE", init);
+/** DELETE /places/v1/standings/{id} — the revoke; the contract declares no body (2xx, 410 gone). */
+export function revokeStanding(base: string, id: string, init: Init): Promise<Answer<null>> {
+  return read(standing(base, id), "DELETE", init, () => null);
 }
 
 /** The seat's fields a PATCH sets: the model, null clears it (api 0.123.0, #5083). */
 export interface StandingPatch {
   model: string | null;
+}
+
+/** The seat as it now stands (the contract's StandingView), the fields the bridge reads. */
+export interface StandingView {
+  id: string;
+  status: string;
+  model: string | null;
+}
+
+/** The PATCH answer: id and status strings, the model a string or none; else null. */
+export function standingViewOf(v: unknown): StandingView | null {
+  const x = rowOf(v);
+  if (typeof x?.id !== "string" || typeof x.status !== "string") return null;
+  return { id: x.id, status: x.status, model: typeof x.model === "string" ? x.model : null };
 }
 
 /** PATCH /places/v1/standings/{id}. */
@@ -46,8 +60,8 @@ export function patchStanding(
   id: string,
   body: StandingPatch,
   init: Init,
-): Promise<Answer<unknown>> {
-  return ask(standing(base, id), "PATCH", init, body);
+): Promise<Answer<StandingView | null>> {
+  return read(standing(base, id), "PATCH", init, standingViewOf, body);
 }
 
 /** One row of the account's seats. */

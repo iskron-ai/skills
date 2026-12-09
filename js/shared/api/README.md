@@ -2,19 +2,21 @@
 
 Каждое обращение моста, плагинов и CLI к api nks идёт через эти модули, по одному на область (решение #12838, вопрос #12839); адрес двери написан только здесь. Остальной код зовёт функцию модуля и адресов api не знает; смена адреса двери правит один модуль. Носитель «дверь → область → крейт → вход и выход» — таблица адресов #12640; область — первый сегмент нового адреса (#12628). Все двери стоят на новых адресах `/<область>/v1/…` (api 0.219.0+ на всех домах); прежних адресов мост не зовёт.
 
-- `door.ts` — общее ядро: `ask` (метод и тело JSON ставит дверь, заголовки, сигнал и `redirect` — вызывающий; сеть — `namedFetch` из `../http.ts`), тип ответа `Answer<T>` (`json()` отдаёт тип, объявленный дверью), `Init`, `Listed<T>`; `areaRoot` — корень двери области `<api>/<область>/v1`; `apiBase` — api рядом с каналом (origin сокета + `/api`, #7510).
+- `door.ts` — общее ядро: `ask` (метод и тело JSON ставит дверь, заголовки, сигнал и `redirect` — вызывающий; сеть — `namedFetch` из `../http.ts`), тип ответа `Answer<T>` (`json()` отдаёт тип, объявленный дверью), `Init`, `Listed<T>`; `read` — дверь, чей ответ читает модуль: `json()` ответа 2xx — тело в объявленной форме, иначе `null` (не та форма, не JSON, отказ); статус, текст и правило отказа (`ruleOf`) — вызывающего; `Row`/`rowOf` — простой объект ответа; `areaRoot` — корень двери области `<api>/<область>/v1`; `apiBase` — api рядом с каналом (origin сокета + `/api`, #7510).
+
+Типы ответов — в модуле двери, по контракту (документ `openapi.json`, связка по operationId из #12640), с теми полями, что мост читает; разбор — функцией `…Of` рядом (`realmsPageOf`, `caseViewOf`, `inviteQueueOf`, `raisedPageOf`, `standingViewOf`, `orderViewOf`). Вызывающий не разбирает сырой ответ: `null` он называет своим кодом.
 
 Область `places` (`/places/v1`):
-- `places.ts` — места: `POST /places/v1/standings/{id}/stop` (`stopStanding`), `DELETE /places/v1/standings/{id}` (`revokeStanding`), `PATCH /places/v1/standings/{id}` (`patchStanding`, модель места), `GET /places/v1/me/standings?standing=` (`myStanding`).
+- `places.ts` — места: `POST /places/v1/standings/{id}/stop` (`stopStanding`), `DELETE /places/v1/standings/{id}` (`revokeStanding` → `null`, тела нет), `PATCH /places/v1/standings/{id}` (`patchStanding`, модель места → `StandingView`), `GET /places/v1/me/standings?standing=` (`myStanding`).
 - `channel.ts` — двери канала: токен и секрет выданного адреса сокета (`channelTokenOf`, `secretOf`), адрес строки занятости (`statusUrl`, `STATUS_RE`) — читаются по хвосту `/channel/…`, какой бы корень адресу ни дал сервис; диспетчер `/places/v1/channel/mux` (`muxUrlOf`), конец сессии `POST /places/v1/channel/ws/{token}/event` (`postChannelEvent`).
-- `orders.ts` — приказы останова учётки: `GET /places/v1/me/orders?[open=true&]limit&since` (`myOrders`), `POST /places/v1/me/orders/{id}/ack` (`ackOrder`).
+- `orders.ts` — приказы останова учётки: `GET /places/v1/me/orders?[open=true&]limit&since` (`myOrders`), `POST /places/v1/me/orders/{id}/ack` (`ackOrder` → `OrderView`).
 
 Область `cases` (`/cases/v1`):
-- `cases.ts` — дела: `GET /cases/v1/rooms/{id}` (`caseOf`), `GET /cases/v1/rooms/{id}/history?since&limit&advance=false` (`caseHistory`).
-- `orchestra.ts` — очереди оркестратора по графу: `GET /cases/v1/realms/{realm}/invites` (`realmInvites`), `GET /cases/v1/realms/{realm}/raised?limit&since` (`realmRaised`).
+- `cases.ts` — дела: `GET /cases/v1/rooms/{id}` (`caseOf` → `CaseView`), `GET /cases/v1/rooms/{id}/history?since&limit&advance=false` (`caseHistory`).
+- `orchestra.ts` — очереди оркестратора по графу: `GET /cases/v1/realms/{realm}/invites` (`realmInvites` → `InviteQueue`), `GET /cases/v1/realms/{realm}/raised?limit&since` (`realmRaised` → `RaisedPage`).
 
 Область `graph` (`/graph/v1`):
-- `graph.ts` — граф: `GET /graph/v1/realms?limit&cursor` (`listRealms`), `GET /graph/v1/nodes/{seq}` (`readNode`).
+- `graph.ts` — граф: `GET /graph/v1/realms?limit&cursor` (`listRealms` → `RealmsPage`), `GET /graph/v1/nodes/{seq}` (`readNode`).
 
 Без области:
 - `service.ts` — дверь сборщика: `GET /version` (`serviceVersion`) — по таблице остаётся на своём адресе.

@@ -27,6 +27,43 @@ export function ask<T>(
   }) as Promise<Answer<T>>;
 }
 
+/** A plain JSON object of an answer. */
+export type Row = Record<string, unknown>;
+
+/** The value as a plain JSON object, or null — an array, a scalar or null is none. */
+export const rowOf = (v: unknown): Row | null =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Row) : null;
+
+/**
+ * One request to a door whose module reads the answer: `json()` of a 2xx answer is the body in
+ * the door's declared form — null when the body is not that form or not JSON; a refusal's
+ * `json()` is null, its status, text and rule (`ruleOf`) are the caller's.
+ */
+export async function read<T>(
+  url: string,
+  method: Method,
+  init: Init,
+  parse: (v: unknown) => T | null,
+  body?: unknown,
+): Promise<Answer<T | null>> {
+  const res = await ask<unknown>(url, method, init, body);
+  const raw = res.json.bind(res);
+  const json = (): Promise<T | null> =>
+    res.ok ? raw().then(parse, () => null) : Promise.resolve(null);
+  return Object.assign(res, { json }) as Answer<T | null>;
+}
+
+/** A refusal's rule: the first `errors[].rule` of its problem body; none — null. */
+export async function ruleOf(res: Response): Promise<string | null> {
+  try {
+    const errors = rowOf(JSON.parse(await res.text()))?.errors;
+    const rule = Array.isArray(errors) ? rowOf(errors[0])?.rule : null;
+    return typeof rule === "string" ? rule : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A list page as the api answers it: a bare array, or items with a cursor. */
 export type Listed<T> =
   T[] | { items?: T[]; cursor?: unknown; next_cursor?: unknown; next_since?: unknown };

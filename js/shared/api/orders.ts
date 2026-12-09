@@ -1,7 +1,7 @@
 // The account's stop orders and their answers — doors of the places area, /places/v1 (graph
 // @nks/nks-dev, nodes #12838, #12640, #7509, #7579): read page by page by next_since, answered
 // one by one.
-import { type Answer, areaRoot, ask, type Init } from "./door.ts";
+import { type Answer, areaRoot, ask, type Init, read, rowOf } from "./door.ts";
 
 const orders = (base: string): string => `${areaRoot(base, "places")}/me/orders`;
 
@@ -36,12 +36,27 @@ export interface AckBody {
   client_id: string;
 }
 
+/** The order as it stands after the answer (the contract's OrderView), the fields read. */
+export interface OrderView {
+  id: string;
+  state: string;
+  /** True when the answer repeated what already stood. */
+  idempotent_noop: boolean;
+}
+
+/** The ack answer: id and state strings; else null. */
+export function orderViewOf(v: unknown): OrderView | null {
+  const x = rowOf(v);
+  if (typeof x?.id !== "string" || typeof x.state !== "string") return null;
+  return { id: x.id, state: x.state, idempotent_noop: x.idempotent_noop === true };
+}
+
 /** POST /places/v1/me/orders/{id}/ack. */
 export function ackOrder(
   base: string,
   id: string,
   body: AckBody,
   init: Init,
-): Promise<Answer<unknown>> {
-  return ask(`${orders(base)}/${encodeURIComponent(id)}/ack`, "POST", init, body);
+): Promise<Answer<OrderView | null>> {
+  return read(`${orders(base)}/${encodeURIComponent(id)}/ack`, "POST", init, orderViewOf, body);
 }
