@@ -3,8 +3,8 @@
 // X-NKS-Session-Id, the removal the api reads as a person's (the stop trace on the case–role
 // pair is the api's, #12745). No vest goes: the vest's archive kind stays for an archive not by a
 // person. The answer — the seat ids the api ended (2xx, or 410: already gone).
-import { apiBase } from "../shared/channel.ts";
-import { namedFetch } from "../shared/http.ts";
+import { apiBase } from "../shared/api/door.ts";
+import { revokeStanding } from "../shared/api/places.ts";
 import { seatKeyOf } from "./deadseat.ts";
 import { headers, TIMEOUT_MS } from "./orderack.ts";
 import { apiRealm } from "./realms.ts";
@@ -26,8 +26,7 @@ export async function endByPerson(
       continue;
     }
     try {
-      const res = await namedFetch(`${base}/standings/${encodeURIComponent(id)}`, {
-        method: "DELETE",
+      const res = await revokeStanding(base, id, {
         headers: { ...headers(), "x-nks-realm": apiRealm(s.realm) },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });

@@ -31,7 +31,7 @@ import {
   handoverReason,
 } from "./holdstate.ts";
 import { deadWord, holdWords } from "./holdwords.ts";
-import { routeNamed } from "./lifeseat.ts";
+import { routeNamed, withSeatRealm } from "./lifeseat.ts";
 import { holdChannel } from "./muxhold.ts";
 import {
   addExtra,
@@ -440,12 +440,7 @@ function openHolder(url: string, key: string): void {
             log(note);
             d.broadcast({ kind: "note", text: note });
           }
-          const seat = [primary, ...extraPlaces()].find((p) => p.door === d);
-          const routed =
-            full?.type === "message" && full.room && !full.realm && seat
-              ? { ...full, realm: seat.standing.realm }
-              : full;
-          deliverTo(d, raw, frame, routed);
+          deliverTo(d, raw, frame, withSeatRealm(full, d, primary));
           E.pulse?.(full?.type === "hello" ? "hello" : "frame");
           if (full?.type === "hello") drainWhenFree(() => takeSpool(key, held, onFrame)); // the leaving daemon's (#6586), after the seats beside (#7602)
         });
