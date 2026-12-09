@@ -191,9 +191,11 @@ export async function leading(
   writeFileSync(join(dir, "run", "orchestra.json"), JSON.stringify({ on: true, realms: [REALM] }));
   const bin = join(dir, "bin");
   mkdirSync(bin);
-  writeFileSync(join(bin, "orca"), `#!/bin/sh\nexec "${NODE}" "${FAKE_ORCA}" "$@"\n`, {
-    mode: 0o755,
-  });
+  writeFileSync(
+    join(bin, env.FAKE_ORCA_IDE_ONLY ? "orca-ide" : "orca"),
+    `#!/bin/sh\nexec "${NODE}" "${FAKE_ORCA}" "$@"\n`,
+    { mode: 0o755 },
+  );
   writeFileSync(
     join(bin, "ssh"),
     `#!${NODE}\nconst fs = require('node:fs');\nfs.appendFileSync(process.env.FAKE_SSH_LOG, JSON.stringify(process.argv.slice(2))+'\\n');\nprocess.stdout.write(process.env.FAKE_SSH_OUT || 'hostname github.com\\nidentityfile SECRET\\n');\nprocess.exit(Number(process.env.FAKE_SSH_EXIT || 0));\n`,
@@ -208,7 +210,7 @@ export async function leading(
     ISKRON_BRIDGE_DAEMON_IDLE_MS: "15000",
     ISKRON_ORCHESTRA_TACT_MS: "3600000",
     ISKRON_BRIDGE_LANG: "en", // the tact's words are the daemon's
-    PATH: `${bin}:${process.env.PATH}`,
+    PATH: `${bin}:${env.FAKE_ORCA_IDE_ONLY ? "/usr/bin:/bin" : process.env.PATH}`,
     FAKE_ORCA_LOG: log,
     FAKE_SSH_LOG: join(dir, "ssh.log"),
     FAKE_ORCA_PROJECTS: laid,

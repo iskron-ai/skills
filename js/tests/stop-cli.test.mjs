@@ -69,7 +69,10 @@ async function seated(t, name, realm = "nks-dev", before = () => {}) {
   const stood = await rpc(
     link,
     "tools/call",
-    { name: "iskron_stand", arguments: { realm, karta: 931, name } },
+    {
+      name: "iskron_stand",
+      arguments: { realm, karta: 931, name, harness_session: "harness-stop-123" },
+    },
     2,
   );
   assert.ok(!stood.result?.isError, JSON.stringify(stood));
@@ -91,6 +94,25 @@ async function seated(t, name, realm = "nks-dev", before = () => {}) {
 
 /** The personal token's home names the seat's server: the token is that server's key. */
 const patOf = (fake) => ({ ...env, ISKRON_BRIDGE_URL: fake.mcpUrl });
+
+for (const target of ["standing_id", "harness_session"])
+  test(`stop accepts ${target} printed by status`, async (t) => {
+    const { dir, fake, id } = await seated(t, `by-${target}`);
+    const status = spawnSync(NODE, [BRIDGE, "status", "--json", "--auth-dir", dir], {
+      env,
+      encoding: "utf8",
+    });
+    const session = JSON.parse(status.stdout).sessions[0];
+    const value =
+      target === "standing_id" ? session.places[0].standing_id : session.harness_session;
+    assert.ok(value, target);
+    const result = await stop(dir, [value], patOf(fake));
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+      fake.state.orders.human.map((o) => o.id),
+      [id],
+    );
+  });
 
 test("stop <seat> issues a stop order to the seat by its id, under the bridge's key", async (t) => {
   const { dir, fake, id } = await seated(t, "stop-me");

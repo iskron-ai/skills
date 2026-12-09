@@ -19,7 +19,8 @@ const { connected, runClient, sendRoom, waitFor } = await import("./standing.sui
 
 const SEAT = "@alari:companion";
 const FORWARDED = /слово от @alari \(человек\), переслано через @alari:companion/;
-const HEAD = "№31 «…» [14] слово от @alari (человек), переслано через @alari:companion";
+const HEAD =
+  '№31 (realm="@alari/nks-dev") «…» [14] слово от @alari (человек), переслано через @alari:companion';
 
 /**
  * Образец кадра, адресованный месту кадра: образец даёт `to` «при адресате» (#48 [347]),
@@ -109,7 +110,7 @@ test("a signature in the body never becomes the author", () => {
 
 test("a malformed or misplaced sign renders as a frame without one", () => {
   const before = head(sample(noSign));
-  assert.match(before, /^№31 «…» \[14\] слово от @alari:companion$/);
+  assert.match(before, /^№31 \(realm="@alari\/nks-dev"\) «…» \[14\] слово от @alari:companion$/);
   const bad = ["alari", 42, null, {}, { person: "alari" }, { person: { handle: 42 } }];
   bad.push({ person: { id: "", handle: "  " } }, { realm: "@alari/nks-dev", seq: 3, name: "x" });
   for (const s of bad)

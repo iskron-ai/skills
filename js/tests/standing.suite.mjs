@@ -4055,7 +4055,11 @@ test("five cards of the snapshot reach the seat socket as sent and the turn name
   await waitFor(() => wd.out.includes("cards-items-body"), "the carrier in the turn");
   const turn = wd.out.replace(/\s+/g, "");
   for (const c of FIVE)
-    for (const fact of [`№${c.room.number}[${c.entry_id}]`, c.key, c.asked_at])
+    for (const fact of [
+      `№${c.room.number}(realm="${c.room.realm}")[${c.entry_id}]`,
+      c.key,
+      c.asked_at,
+    ])
       assert.ok(turn.includes(fact), `${fact} missing from the turn: ${wd.out}`);
   assert.ok(turn.includes("@asker:seat-1(роль901)"), wd.out);
 });
@@ -4081,7 +4085,7 @@ test("the built bridge renders a person's answer with one author, reference and 
 });
 
 // #9654: дело названо раз — в строке счёта; записи месту стоят под ней номером [N].
-const LABEL = "№7 «Стенд»";
+const LABEL = '№7 (realm="nks-dev") «Стенд»';
 const onceIn = (text, ...values) => {
   for (const v of values) assert.equal(text.split(v).length - 1, 1, `«${v}» once in:\n${text}`);
 };
@@ -4103,9 +4107,17 @@ test("the watchdog prints a word and an ask to the seat at once and an ack in th
   await new Promise((r) => setTimeout(r, 500));
   onceIn(wd.out, "[82]", "[83]", "[84]", "ТЕЛО-82", "Выкатывать сегодня?", "[150]");
   assert.equal(wd.out.split(LABEL).length - 1, 3, wd.out);
-  assert.match(wd.out, /№7 «Стенд»: записей 2, тебе 1; [^\n]*\n\[82\] [^\n]*\nТЕЛО-82\n/, wd.out);
-  assert.match(wd.out, /\n№7 «Стенд» \[83\] /, wd.out);
-  assert.match(wd.out, /№7 «Стенд»: записей 1, тебе 1; [^\n]*\n\[84\] /, wd.out);
+  assert.match(
+    wd.out,
+    /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; [^\n]*\n\[82\] [^\n]*\nТЕЛО-82\n/,
+    wd.out,
+  );
+  assert.match(wd.out, /\n№7 \(realm="nks-dev"\) «Стенд» \[83\] /, wd.out);
+  assert.match(
+    wd.out,
+    /№7 \(realm="nks-dev"\) «Стенд»: записей 1, тебе 1; [^\n]*\n\[84\] /,
+    wd.out,
+  );
 });
 
 test("the watchdog names an invited seat by one address", async (t) => {
@@ -4118,10 +4130,13 @@ test("the watchdog names an invited seat by one address", async (t) => {
   });
   await waitFor(() => wd.out.includes("слушаю стояние"), "the watchdog to attach");
   const fields = { standing: { id: ME_ID, standing: ME, name: "proba" } };
-  await sendRoom(fake, roomFrame("invite", { entry_id: 85, key: `invite:${ME_ID}`, fields }));
+  const invitation = roomFrame("invite", { entry_id: 85, key: `invite:${ME_ID}`, fields });
+  delete invitation.room.realm;
+  await sendRoom(fake, invitation);
   await waitFor(() => wd.out.includes("[85]"), "the invite");
   const line = wd.out.split("\n").find((l) => l.includes("[85]"));
-  onceIn(line, LABEL, ME);
+  assert.match(line, /№7 \(realm="@nks\/nks-dev"\)/);
+  onceIn(line, ME);
   assert.doesNotMatch(line, /proba \(/, line);
 });
 
@@ -4138,7 +4153,11 @@ test("the watchdog prints a held count and a lone word to the seat with the case
   await quietThenNudge(fake, wd, 1000, 86);
   await new Promise((r) => setTimeout(r, 500));
   onceIn(wd.out, LABEL, "[86]", "записей");
-  assert.match(wd.out, /№7 «Стенд»: записей 2, тебе 1; [^\n]*\n\[86\] /, wd.out);
+  assert.match(
+    wd.out,
+    /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; [^\n]*\n\[86\] /,
+    wd.out,
+  );
 });
 
 test("the watchdog prints a held count in a stale batch of its case: the case once, one output", async (t) => {
@@ -4157,7 +4176,11 @@ test("the watchdog prints a held count in a stale batch of its case: the case on
   await waitFor(() => wd.out.includes("[82]"), "the stale batch", 6000);
   await new Promise((r) => setTimeout(r, 500));
   onceIn(wd.out, LABEL, "[82]", "записей");
-  assert.match(wd.out, /№7 «Стенд»: записей 2, тебе 1; [^\n]*\n+\[82\] /, wd.out);
+  assert.match(
+    wd.out,
+    /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; [^\n]*\n+\[82\] /,
+    wd.out,
+  );
 });
 
 test("the watchdog prints nothing for a stale batch already in the turn: its held count waits for the next word", async (t) => {
@@ -4190,7 +4213,7 @@ test("the watchdog prints nothing for a stale batch already in the turn: its hel
   await waitFor(() => wd.out.includes("[91]"), "the word to me", 10_000);
   const after = wd.out.slice(before + quiet.length);
   onceIn(after, LABEL, "записей");
-  assert.match(after, /№7 «Стенд»: записей 2, тебе 1; [^\n]*\n+\[91\] /, after);
+  assert.match(after, /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; [^\n]*\n+\[91\] /, after);
 });
 
 // A guard: a held count that is a copy of the event the stale batch brings as text is not counted again.
@@ -4214,7 +4237,7 @@ test("the watchdog does not count again a held copy of the event a stale batch b
   await waitFor(() => wd.out.includes("[82]"), "the stale batch", 6000);
   await new Promise((r) => setTimeout(r, 500));
   onceIn(wd.out, LABEL, "[82]", "записей");
-  assert.match(wd.out, /№7 «Стенд»: записей 2, тебе 1; /, wd.out);
+  assert.match(wd.out, /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; /, wd.out);
 });
 
 for (const [name, held, stale] of [
@@ -4261,7 +4284,7 @@ for (const [name, held, stale] of [
     await new Promise((r) => setTimeout(r, 500));
     const all = turns().join("\n\n");
     onceIn(all, LABEL, "[82]", "записей");
-    assert.match(all, /№7 «Стенд»: записей 2, тебе 1; [^\n]*\n+\[82\] /, all);
+    assert.match(all, /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; [^\n]*\n+\[82\] /, all);
   });
 
 for (const kind of ["stale", "backlog"])
@@ -4393,7 +4416,7 @@ async function batchOf(t, frames) {
 // #6574: записи не месте — числом; слова записей текстом в ход не идут.
 test("left and joined ride in the batch by count, their words do not arrive as text", async (t) => {
   const out = await batchOf(t, [leftExpired(84), joinedMember(85)]);
-  assert.match(out, /№7 «Стенд»: записей 3, тебе 1/);
+  assert.match(out, /№7 \(realm="nks-dev"\) «Стенд»: записей 3, тебе 1/);
   assert.ok(!out.includes("вышел"), `left words leaked:\n${out}`);
   assert.ok(!out.includes("вошёл"), `joined words leaked:\n${out}`);
 });
@@ -4406,14 +4429,14 @@ test("node records of every op ride in the batch by count, without their words",
     nodeOp("deleted", 89),
     nodeOp("undeleted", 90),
   ]);
-  assert.match(out, /№7 «Стенд»: записей 5, тебе 1/);
+  assert.match(out, /№7 \(realm="nks-dev"\) «Стенд»: записей 5, тебе 1/);
   assert.ok(!out.includes("узел #4057"), `node words leaked:\n${out}`);
   assert.ok(!out.includes("js-bundle"), `node names leaked:\n${out}`);
 });
 
 test("a bound node rides in the batch by count as well", async (t) => {
   const out = await batchOf(t, [nodeBound(86)]);
-  assert.match(out, /№7 «Стенд»: записей 2, тебе 1/);
+  assert.match(out, /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1/);
   assert.ok(!out.includes("в деле узел"), `node words leaked:\n${out}`);
 });
 
@@ -5257,7 +5280,11 @@ test("progress lines of one key fold into the last in a watchdog batch: the coun
   );
   await sendRoom(fake, { ...said("defer", 48), addressee: ME });
   await waitFor(() => wd.out.includes("[48]"), "the batch with the word to me");
-  assert.match(wd.out, /№7 «Стенд»: записей 3, тебе 1, сменённых строк ключа 2/, wd.out);
+  assert.match(
+    wd.out,
+    /№7 \(realm="nks-dev"\) «Стенд»: записей 3, тебе 1, сменённых строк ключа 2/,
+    wd.out,
+  );
   for (const id of [44, 45, 46, 47, 48]) await waitSeen(standings, `room-msg-${id}`);
   wd.proc.kill("SIGKILL");
   await wd.done;
@@ -5471,7 +5498,7 @@ test("an invite to my role reaches the Monitor watchdog at once; an invite to an
   assert.match(wd.out, /@aleksei:probe зовёт 🚚 Поставщик плитки в дело/);
   // #6574: отзыв приглашения мне — адресованная запись, строкой в пачке;
   // приглашение чужой роли — числом в шапке, без строки.
-  assert.match(wd.out, /№7 «Стенд»: записей 2, тебе 1/);
+  assert.match(wd.out, /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1/);
   assert.match(wd.out, /\[71\] приглашение отозвано, отзывает @aleksei:probe/);
   assert.ok(!wd.out.includes("[69] "), `another role's invite got a line:\n${wd.out}`);
   const flat = wd.out.replace(/\n/g, " ");
@@ -5502,7 +5529,7 @@ test("the exit watchdog does not leave on a batch of counts alone: the count hea
   assert.equal(r.exit, 0, `the word to me must wake: ${wd.err}`);
   // #6574: числа приходят шапкой перед словом; строки кадров не доставляются.
   // #9654: слово мне — под той же шапкой, дело названо раз.
-  assert.match(wd.out, /^№7 «Стенд»: записей 3, тебе 1[^\n]*\n\[49\] /);
+  assert.match(wd.out, /^№7 \(realm="nks-dev"\) «Стенд»: записей 3, тебе 1[^\n]*\n\[49\] /);
   assert.ok(
     !wd.out.includes("[46] ") && !wd.out.includes("[48] "),
     `frame lines handed over:\n${wd.out}`,
@@ -5522,7 +5549,7 @@ test("the exit watchdog: closing flushes the batch of counts, the watchdog leave
   await sendRoom(fake, closing());
   const r1 = await first.done;
   assert.equal(r1.exit, 0);
-  assert.match(first.out, /^№7 «Стенд»: записей 2, тебе 1/);
+  assert.match(first.out, /^№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1/);
   assert.match(first.out, /iskron_case\(realm="nks-dev", action="history", room="7", since="48"\)/);
   assert.ok(!first.out.includes("[49] "), `progress words handed over:\n${first.out}`);
   assert.match(first.out, /\n\[50\] ведущий [^\n]*предлагает закрыть дело/);
@@ -5767,7 +5794,7 @@ part("words");
 const ASIDE = "@aleksei:probe → @boris:probe";
 /** Строка счёта дела проб без адресованных месту (#6574). */
 const countOf = (n, since) =>
-  `№7 «Стенд»: записей ${n}, тебе 0; ` +
+  `№7 (realm="nks-dev") «Стенд»: записей ${n}, тебе 0; ` +
   `целиком — iskron_case(realm="nks-dev", action="history", room="7", since="${since}").`;
 /** The same count with the word to me under it, counted in it (#9654). */
 const countMine = (n, since) => countOf(n + 1, since).replace("тебе 0", "тебе 1");
@@ -5988,7 +6015,7 @@ test("a human word right after a case batch goes out alone under Monitor: a paus
   assert.match(
     wd.out,
     // At once, under the waiting count of its case, which names the case once (#9654).
-    /^№7 «Стенд»: записей 2, тебе 1[^\n]*\n\[321\] слово от @dmitry:bridge \(человек\)/m,
+    /^№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1[^\n]*\n\[321\] слово от @dmitry:bridge \(человек\)/m,
     `printed at once, a human's:\n${wd.out}`,
   );
   wd.proc.kill("SIGKILL");
@@ -6393,7 +6420,7 @@ test("a case batch under Monitor has one count head and full addressed words, no
   // How to read it whole stands in the head: a cut takes the tail, not the head.
   assert.match(
     lines[head],
-    /^№7 «Стенд»: записей 6, тебе 2; целиком — iskron_case\(realm="nks-dev", action="history", room="7", since="399"\)\.$/,
+    /^№7 \(realm="nks-dev"\) «Стенд»: записей 6, тебе 2; целиком — iskron_case\(realm="nks-dev", action="history", room="7", since="399"\)\.$/,
   );
   // No hint about an «older tool without since»: the delivery ships the tool with since.
   assert.doesNotMatch(wd.out, /старый тул|older tool/);
@@ -6421,9 +6448,9 @@ test("a lone interrupting said to me under Monitor prints whole and short: case,
   });
   await waitFor(() => wd.out.includes("КОНЕЦ-ЦЕЛ"), "the said printed", 3000);
   assert.ok(wd.out.includes(text), `the text whole:\n${wd.out}`);
-  assert.match(wd.out, /^№7 «Стенд» \[500\] слово от @aleksei:probe/m);
+  assert.match(wd.out, /^№7 \(realm="nks-dev"\) «Стенд» \[500\] слово от @aleksei:probe/m);
   assert.equal(wd.out.split("КОНЕЦ-ЦЕЛ").length - 1, 1, `the text once:\n${wd.out}`);
-  const own = wd.out.slice(wd.out.indexOf("№7 «Стенд» [500]")); // hello выше печатается как есть
+  const own = wd.out.slice(wd.out.indexOf('№7 (realm="nks-dev") «Стенд» [500]')); // hello выше печатается как есть
   assert.ok(!own.includes('{"'), `no raw JSON:\n${own}`);
   assert.doesNotMatch(wd.out, /ответ: iskron_case/, "delivery asks no answer (#6574)");
   assert.ok(!wd.out.includes("записей"), `no batch:\n${wd.out}`);
@@ -6504,7 +6531,7 @@ test("a wake with a record to the seat and one not, of one case: one count «з�
   });
   await waitFor(() => data().some((d) => d.kind === "backlog"), "the wake batch", 5000);
   const burst = data().find((d) => d.kind === "backlog");
-  assert.match(burst.text, /^№7 «Стенд»: записей 2, тебе 1; /, burst.text);
+  assert.match(burst.text, /^№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; /, burst.text);
   assert.doesNotMatch(burst.text, /тебе 0/, burst.text);
   assert.match(burst.text, /\[45\] слово от @aleksei:probe[^\n]*\nслово со стопкой defer/);
   assert.doesNotMatch(burst.text, /пробы зелёные/, burst.text);
@@ -6563,7 +6590,7 @@ test("watchdog-codex: progress starts no turn; closing carries the batch count i
   // #6574: a ledger line not to the seat rides into the thread as a count, no words.
   assert.ok(
     second.startsWith(
-      '№7 «Стенд»: записей 2, тебе 1; целиком — iskron_case(realm="nks-dev", action="history", room="7", since="46").\n',
+      '№7 (realm="nks-dev") «Стенд»: записей 2, тебе 1; целиком — iskron_case(realm="nks-dev", action="history", room="7", since="46").\n',
     ),
     second,
   );
@@ -6595,7 +6622,7 @@ test("the exit watchdog re-armed after a batch of counts alone does not wake on 
   await nudge(fake, 49);
   const r = await wd.done;
   assert.equal(r.exit, 0, `the word to me must wake: ${wd.err}`);
-  assert.match(wd.out, /^№7 «Стенд»: записей 2, тебе 1[^\n]*\n\[49\] /);
+  assert.match(wd.out, /^№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1[^\n]*\n\[49\] /);
   assert.ok(!wd.out.includes("[46] "), `the replayed record's line:\n${wd.out}`);
 });
 
@@ -6617,7 +6644,7 @@ test("the Monitor watchdog re-armed after a batch of counts alone prints nothing
   assert.ok(!after.includes("[46]") && !after.includes("записей"), `a count woke:\n${after}`);
   await nudge(fake, 49);
   await waitFor(() => wd.out.includes("[49]"), "the word to me", 3000);
-  assert.match(wd.out, /№7 «Стенд»: записей 2, тебе 1[^\n]*\n\[49\] /);
+  assert.match(wd.out, /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1[^\n]*\n\[49\] /);
   wd.proc.kill("SIGKILL");
   await wd.done;
 });

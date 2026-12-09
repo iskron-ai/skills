@@ -17,6 +17,7 @@ import { envAdmitted, orchestraAdmitted, readOrchestraFlag } from "./orchestra-f
 import { leadAct } from "./orchestra-lead.ts";
 import { type Notify, tellFailures } from "./orchestra-notify.ts";
 import { parseOnly, selectedStep } from "./orchestra-only.ts";
+import { orcaAdmission } from "./orchestra-orca.ts";
 import { ownHandle } from "./orchestra-own.ts";
 import { planTact } from "./orchestra-plan.ts";
 import { heldBy, type SeatHolder } from "./orchestra-reap-held.ts";
@@ -172,7 +173,8 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
       const flag = readOrchestraFlag(authDir);
       // The machine's boundary as demands keeps it (#8202): a named graph narrows, never widens.
       const boundary = [...new Set([...(flag?.realms ?? []), ...(net?.realms?.() ?? [])])];
-      return planTact(
+      const admission = await orcaAdmission();
+      const plan = await planTact(
         authDir,
         net?.base() ?? "",
         net?.token() ?? null,
@@ -185,7 +187,9 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
           return token ? ownHandle(net?.mcp?.() ?? "", token) : Promise.resolve(null);
         },
       );
+      return { ...plan, said: `${admission}\n${plan.said}` };
     }
-    return orchestraStatus(authDir, net?.realms?.() ?? []);
+    const status = orchestraStatus(authDir, net?.realms?.() ?? []);
+    return { ...status, said: `${status.said}\n${await orcaAdmission()}` };
   };
 }

@@ -1363,7 +1363,7 @@ test("room kinds: closing and records to me go by their way; the rest of the cas
     const count = rec.messages.at(-1);
     assert.equal(count.opts.deliverAs, "nextTurn");
     assert.equal(count.opts.triggerTurn, false, "the count does not wake");
-    assert.match(count.msg.content, /^№7 «Стенд»: записей 7, тебе 0/);
+    assert.match(count.msg.content, /^№7 \(realm="nks-dev"\) «Стенд»: записей 7, тебе 0/);
     assert.ok(!count.msg.content.includes("слово со стопкой"), count.msg.content);
     assert.ok(!count.msg.content.includes("пробы зелёные"), count.msg.content);
   } finally {
@@ -1434,7 +1434,7 @@ test("question kinds: the answer to my seat and a call of my role wake; a questi
     assert.match(waiting, /ответ ждёт приёма, спросившее место @aleksei:gone ушло/);
     const count = rec.messages.at(-1);
     assert.equal(count.opts.deliverAs, "nextTurn");
-    assert.match(count.msg.content, /^№7 «Стенд»: записей 10, тебе 0/);
+    assert.match(count.msg.content, /^№7 \(realm="nks-dev"\) «Стенд»: записей 10, тебе 0/);
   } finally {
     await rec.stop();
   }
@@ -1452,7 +1452,11 @@ test("question kinds: a re-ask of me replaces my question on its key; after its 
     const words = rec.messages.map((m) => m.msg.content);
     assert.equal(words.length, 4, JSON.stringify(words));
     assert.match(words[2], /вопрос \[92\] снят/);
-    assert.match(words[3], /^№7 «Стенд»: записей 1, тебе 0/, "the fresh question is a count");
+    assert.match(
+      words[3],
+      /^№7 \(realm="nks-dev"\) «Стенд»: записей 1, тебе 0/,
+      "the fresh question is a count",
+    );
   } finally {
     await rec.stop();
   }
@@ -1461,7 +1465,8 @@ test("question kinds: a re-ask of me replaces my question on its key; after its 
 // An addressed word not to me (#6081): a fact without its body and without a
 // wake (nextTurn); #6574: the words not to the seat come as one count of the case.
 /** Дело проб в начале строки — номер и зачин (#6081). */
-const CASE7 = "№7 «Стенд»";
+const CASE7 = '№7 (realm="nks-dev") «Стенд»';
+const CASE7_RE = '№7 \\(realm="nks-dev"\\) «Стенд»';
 /** Строка счёта дела проб без адресованных месту (#6574). */
 const countOf = (n, since) =>
   `${CASE7}: записей ${n}, тебе 0; ` +
@@ -1757,7 +1762,7 @@ test("a gathered count and a word to me of the same case are one message naming 
   const got = await asideMessages("aside-then-word", [addressed(80), word], 1);
   assert.equal(got.length, 1, JSON.stringify(got));
   assert.equal(got[0].text.split(CASE7).length - 1, 1, got[0].text);
-  assert.match(got[0].text, new RegExp(`^${CASE7}: записей 2, тебе 1; [^\\n]*\\n\\[86\\] `));
+  assert.match(got[0].text, new RegExp(`^${CASE7_RE}: записей 2, тебе 1; [^\\n]*\\n\\[86\\] `));
   assert.equal(got[0].deliverAs, "steer");
   assert.equal(got[0].triggerTurn, true);
 });
@@ -1839,7 +1844,7 @@ for (const kind of ["stale", "backlog"]) {
       assert.equal(got[0].split(CASE7).length - 1, 1, got[0]);
       assert.match(
         got[0],
-        new RegExp(`^${head}\\n\\n${CASE7}: записей 2, тебе 1; [^\\n]*\\n\\n\\[87\\] `),
+        new RegExp(`^${head}\\n\\n${CASE7_RE}: записей 2, тебе 1; [^\\n]*\\n\\n\\[87\\] `),
       );
     } finally {
       await rec.stop();
@@ -1868,7 +1873,7 @@ for (const kind of ["stale", "backlog"]) {
       const got = rec.messages.map((m) => m.msg.content);
       assert.equal(got.length, 1, JSON.stringify(got));
       assert.equal(got[0].split(CASE7).length - 1, 1, got[0]);
-      assert.match(got[0], new RegExp(`${CASE7}: записей 2, тебе 1; `), got[0]);
+      assert.match(got[0], new RegExp(`${CASE7_RE}: записей 2, тебе 1; `), got[0]);
     } finally {
       await rec.stop();
     }
@@ -1880,7 +1885,7 @@ test("B: a question to my role alone, the api's choice another seat or none: a c
   const got = await asideMessages("role-only", [roleOnlyAsk(72, SIB), roleOnlyAsk(73)], 1);
   assert.equal(got.length, 1, JSON.stringify(got));
   assert.equal(got[0].deliverAs, "nextTurn");
-  assert.match(got[0].text, new RegExp(`^${CASE7}: записей 2, тебе 0; `));
+  assert.match(got[0].text, new RegExp(`^${CASE7_RE}: записей 2, тебе 0; `));
   assert.doesNotMatch(got[0].text, /ВОПРОС-РОЛИ/);
 });
 
@@ -1909,7 +1914,7 @@ test("a platform call of another role in reply to my question, and its withdrawa
     1,
   );
   assert.equal(got.length, 1, JSON.stringify(got));
-  assert.match(got[0].text, new RegExp(`^${CASE7}: записей 2, тебе 0; `));
+  assert.match(got[0].text, new RegExp(`^${CASE7_RE}: записей 2, тебе 0; `));
   assert.doesNotMatch(got[0].text, /зовёт/);
 });
 
@@ -1920,7 +1925,10 @@ test("a person's word with from_person and no user_karta_seq wakes as a person's
   assert.ok(word, JSON.stringify(got));
   assert.equal(word.triggerTurn, true, JSON.stringify(word));
   assert.notEqual(word.deliverAs, "nextTurn");
-  assert.match(word.text, /^№7 «Стенд» \[110\] слово от @dmitry:phone \(человек\)\n/);
+  assert.match(
+    word.text,
+    /^№7 \(realm="nks-dev"\) «Стенд» \[110\] слово от @dmitry:phone \(человек\)\n/,
+  );
   assert.ok(!got.some((m) => m.text.includes("СЛОВО-ЧЕЛОВЕКА-111")), JSON.stringify(got));
 });
 
@@ -1928,7 +1936,7 @@ test("a person's word with from_person and no user_karta_seq wakes as a person's
 test("the withdrawal of the platform's call of my role reaches me: the withdrawal line, not a count", async () => {
   const got = await asideMessages("role-withdrawn", [roleAsked(98, MY_KARTA, 97, true)], 1);
   assert.equal(got.length, 1, JSON.stringify(got));
-  assert.match(got[0].text, /^№7 «Стенд» \[98\] приглашение отозвано/);
+  assert.match(got[0].text, /^№7 \(realm="nks-dev"\) «Стенд» \[98\] приглашение отозвано/);
 });
 
 // Точный адрес (#6574, дело №1249): соседнее место моей роли и учётки — не я.
@@ -1937,7 +1945,7 @@ test("records to a sibling seat of my role and account: one count, тебе 0, n
   const got = await asideMessages("sibling-seat", frames, 1);
   assert.equal(got.length, 1, JSON.stringify(got));
   assert.equal(got[0].deliverAs, "nextTurn");
-  assert.match(got[0].text, new RegExp(`^${CASE7}: записей ${frames.length}, тебе 0; `));
+  assert.match(got[0].text, new RegExp(`^${CASE7_RE}: записей ${frames.length}, тебе 0; `));
   for (const s of hidden)
     assert.ok(!got[0].text.includes(s), `«${s}» reached another seat:\n${got[0].text}`);
 });
@@ -1953,7 +1961,10 @@ test("progress lines of one key fold into the last: the count names the supersed
   const got = await asideMessages("fold", frames, 1);
   // #9654: the gathered count rides in the word's message, the word under it.
   assert.equal(got.length, 1, JSON.stringify(got));
-  assert.match(got[0].text, /^№7 «Стенд»: записей 3, тебе 1, сменённых строк ключа 2; /);
+  assert.match(
+    got[0].text,
+    /^№7 \(realm="nks-dev"\) «Стенд»: записей 3, тебе 1, сменённых строк ключа 2; /,
+  );
   assert.match(
     got[0].text,
     /\n\[48\] [^\n]*\nтайное слово 48\nкарточек к тебе без ответа: неизвестно$/,
@@ -2034,7 +2045,7 @@ test("a lone case frame to me is short: a said's text once, no JSON, no answer c
     // #9654: the join's count rides in the word's message, the word under it.
     assert.equal(rec.messages.length, 1, JSON.stringify(rec.messages));
     const word = rec.messages[0].msg.content;
-    assert.match(word, /^№7 «Стенд»: записей 2, тебе 1; /, word);
+    assert.match(word, /^№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; /, word);
     assert.equal(word.split("слово со стопкой interrupt").length - 1, 1, word);
     assert.match(word, /\n\[62\] слово от @aleksei:probe[^\n]*в ответ на \[60\]/);
     assert.doesNotMatch(word, /ответ: iskron_case/, "delivery does not ask for an answer");

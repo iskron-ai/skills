@@ -9,9 +9,25 @@ import { setLang } from "../shared/lang.ts";
 import { quiet } from "../shared/quietframe.ts";
 import { roomKind } from "../shared/room-kinds.ts";
 import { staleBatch } from "../shared/stalebatch.ts";
-import { graphPosed, HUMAN, ME, roomFrame } from "./room-frames.mjs";
+import { graphPosed, HUMAN, ME, roleInvite, roomFrame } from "./room-frames.mjs";
 
 const occurrences = (text, value) => text.split(value).length - 1;
+test("single invitation and continuation name the case realm", () => {
+  const invite = roleInvite(700);
+  assert.match(frameToText(invite, ""), /№7 \(realm="nks-dev"\)/);
+  const continuation = roomFrame("said", {
+    entry_id: 701,
+    fields: { to: { standing: ME } },
+    envelope: { addressee: ME },
+    body: "continue the call",
+  });
+  delete continuation.room.realm;
+  assert.match(frameToText(continuation, "", true, "@owner/seat"), /№7 \(realm="@owner\/seat"\)/);
+  assert.match(
+    batchLine(continuation, undefined, true, true, "@owner/seat"),
+    /realm="@owner\/seat"/,
+  );
+});
 const reply = (kind = "answer", body = "Feeds") => ({
   ...roomFrame(kind, {
     entry_id: 778,

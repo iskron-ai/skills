@@ -8,7 +8,7 @@ import { roomKind } from "../shared/room-kinds.ts";
 import { heldText } from "../watchdog/client.ts";
 import { addressed, BORIS, ME, ME_ID, progress } from "./room-frames.mjs";
 
-const LABEL = "№7 «Стенд»";
+const LABEL = '№7 (realm="nks-dev") «Стенд»';
 const occurrences = (text, value) => text.split(value).length - 1;
 
 test("a seat object is named by its address alone", () => {
@@ -27,5 +27,5 @@ test("a held count and a lone record not to the seat of one case are one count l
   const shown = [{ frame: lone, text: (w) => frameToText(lone, "", w) }];
   const text = heldText([[progress(81)]], () => false, shown).join("\n");
   assert.equal(occurrences(text, LABEL), 1, text);
-  assert.match(text, /^№7 «Стенд»: записей 2, тебе 0; /, text);
+  assert.match(text, /^№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 0; /, text);
 });
