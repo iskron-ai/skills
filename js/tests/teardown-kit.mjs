@@ -23,7 +23,11 @@ export function bornOf(pid) {
 /** The daemon that holds the dir's lock now, as a pair: the lock names its pid and when it took
  * the lock, and the process on that pid counts only when it was born just before then (a daemon
  * takes its lock within a minute of its start) — a stale lock's pid since reused is no one's.
- * null — no lock, or no such pair. */
+ * null — no lock, or no such pair.
+ * An approximation, not a recorded pair: the lock holds no birth, only the moment of taking it, so
+ * the window stands in for one — a process born on the same pid within that minute before the
+ * lock's moment would pass. The kit's own daemon is killed by its handle; this path takes only a
+ * daemon a bridge raised itself, which records nothing the probe could read. */
 export function lockedDaemon(dir) {
   let lock;
   try {
