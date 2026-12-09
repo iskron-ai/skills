@@ -39,7 +39,12 @@ export async function observeExec(
   if (await bindOwnSeats(runs, holders)) writeRuns(authDir, runs);
   for (const [key, r] of Object.entries(runs)) {
     // A headless stop sent is done once its whole captured tree is gone, whatever the row's state.
-    if (r.dsh?.signalled && !r.dsh.terminated && (await confirmStop(r))) writeRuns(authDir, runs);
+    // What a pass learned — pairs escalation found, kills, unread readings — stays on the row
+    // even unconfirmed: the next pass waits for the whole set, never only the old one.
+    if (r.dsh?.signalled && !r.dsh.terminated) {
+      const before = JSON.stringify(r.dsh);
+      if ((await confirmStop(r)) || JSON.stringify(r.dsh) !== before) writeRuns(authDir, runs);
+    }
     if (!(r.exec || r.tree) || !LIVE.includes(r.state)) continue;
     if (r.exec) importAttempt(r, authDir);
     if (r.exec?.session && !execBound(r, authDir)) {
