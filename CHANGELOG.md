@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.24.0](https://github.com/iskron-ai/skills/compare/v8.23.0...v8.24.0) (2026-12-09)
+
+
+### Features
+
+* **bridge:** batch 8.24 — process ends, archive as stop, Claude Code session, api area modules, debts ([#1004](https://github.com/iskron-ai/skills/issues/1004)) ([d21f3ea](https://github.com/iskron-ai/skills/commit/d21f3eaa8e003552a4ebf409bc78ee1c0d5df42a))
+
 ## [8.23.0](https://github.com/iskron-ai/skills/compare/v8.22.2...v8.23.0) (2026-12-09)
 
 
