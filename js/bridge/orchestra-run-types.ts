@@ -134,6 +134,8 @@ export interface Run {
   state: RunState;
   at: string;
   why?: string;
+  /** The refusal code named in the call's case after the take (#12929): never named again. */
+  case_refused?: string;
   /** The lasting end (#11556): its class, when it was first seen terminal, and `why` as it was
    * then — the tree cleanup rewrites `why`, never this. */
   end?: { cause: string; at: string; why?: string };
