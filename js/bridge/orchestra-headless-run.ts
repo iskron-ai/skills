@@ -45,6 +45,7 @@ export function launchHeadless(
       events: files.events,
       stderr: files.stderr,
       mark,
+      assigned: session,
     };
   });
 }

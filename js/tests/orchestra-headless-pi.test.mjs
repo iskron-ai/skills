@@ -110,6 +110,25 @@ test("pi: exit 0 with stopReason error is no clean end — no sleep, the run end
   assert.equal(after.dormant, undefined);
 });
 
+// Review of the headless batch, finding 3: the session the events name must be the one the launch
+// assigned; another is never recorded and never resumed.
+test("pi: the session header names another session than the launch assigned — pi_session_mismatch, never resumed", async (t) => {
+  const o = await leadingHeadless(t, "pi", {
+    seat: false,
+    env: { FAKE_PI_MODE: "mismatch", FAKE_HEADLESS_HOLD_MS: "20000" },
+  });
+  await o.queue([headlessInvite("pi", 91)]);
+  const r = await o.step();
+  assert.match(r.out, /invite 91: pi_session_mismatch/, r.out + r.err);
+  const run = o.run(91);
+  assert.equal(run.dsh.session, undefined, "the foreign id is no session of the run");
+  assert.equal(run.dsh.mismatch, "11111111-2222-4333-8444-555555555555");
+  const ended = await o.until(91, (x) => x.state === "ended", 30_000);
+  assert.equal(ended.why, "pi_session_mismatch");
+  assert.equal(ended.dormant, undefined);
+  assert.equal(o.calls().length, 1, "nothing resumes it");
+});
+
 test("pi: no pi binary — pi_missing before any tree, no process", async (t) => {
   const o = await leadingHeadless(t, "pi", { offer: { bin: "/nonexistent/pi" } });
   await o.queue([headlessInvite("pi", 81)]);

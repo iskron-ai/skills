@@ -124,7 +124,10 @@ export async function dshTerminate(
 export async function observeDsh(r: Run, holders?: () => SeatHolder[]): Promise<boolean> {
   if (!r.dsh || r.dsh.exit) return false;
   const seen = runEvents(r);
-  if (seen.session && !r.dsh.session) r.dsh.session = seen.session;
+  // A headless launch assigned its session: another one named is a mismatch, never the run's.
+  const d = r.dsh;
+  if (seen.session && d.assigned && seen.session !== d.assigned) d.mismatch ??= seen.session;
+  else if (seen.session && !d.session && !d.mismatch) d.session = seen.session;
   if (seen.final) r.dsh.final = seen.final;
   if (r.stop_outcome === "stopped") await dshTerminate(r, "stopped", holders);
   const exit = await dshExit(r);
@@ -134,9 +137,11 @@ export async function observeDsh(r: Run, holders?: () => SeatHolder[]): Promise<
 }
 
 /** A run gone wrong after its session: its final not completed, or a non-zero exit — never
- * our own termination nor an unknown exit. Named by the run's harness (dsh_…, pi_…, claude_…). */
+ * our own termination nor an unknown exit; a headless run whose events named another session
+ * than assigned (#12904). Named by the run's harness (dsh_…, pi_…, claude_…). */
 export function dshFailure(r: Run): string | undefined {
   const d = r.dsh;
+  if (d?.mismatch && d.exit) return `${ownTag(r)}_session_mismatch`;
   if (!d?.session || !d.exit || d.terminated || d.signalled) return undefined;
   if (d.final && d.final !== "completed") return `${ownTag(r)}_final_${d.final}`;
   return d.exit === "0" || d.exit === "unknown" ? undefined : `${ownTag(r)}_exit_${d.exit}`;

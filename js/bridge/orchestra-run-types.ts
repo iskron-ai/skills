@@ -58,6 +58,12 @@ export interface Run {
      * line: proves the pid ours — never as a substring, never the session id (#12904). */
     mark?: string;
     session?: string;
+    /** The session id a headless launch assigned (#12904): `session` is recorded only when the
+     * events name this one. */
+    assigned?: string;
+    /** Another session the events named than the one assigned: the run ends with
+     * `<harness>_session_mismatch` and is never resumed. */
+    mismatch?: string;
     /** The turn's end: dsh's `final` reason kind; a headless harness's "completed" for a clean
      * turn end, else its own word for it (#12904). */
     final?: string;

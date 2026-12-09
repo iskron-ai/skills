@@ -24,8 +24,11 @@ export interface OwnPrepared {
   stderr: string;
   /** dsh's model overlay: its path in the command line proves the pid ours. */
   model?: string;
-  /** A headless harness's session id as its command line carries it: the same proof. */
+  /** A headless launch's own mark, the token after its harness's marker flag: the same proof. */
   mark?: string;
+  /** The session id the launch assigned (a headless harness's, #12904): the events must name
+   * this one — another is never recorded and never resumed. */
+  assigned?: string;
 }
 /** The launch as it will start, or the refusal's code — nothing started yet. `session` — the
  * slept session a continuation returns to. */
@@ -82,12 +85,24 @@ export async function launchOwn(
     events: got.events,
     ...(got.model ? { model: got.model } : {}),
     ...(got.mark ? { mark: got.mark } : {}),
+    ...(got.assigned ? { assigned: got.assigned } : {}),
     ...(session ? { session } : {}),
   };
   run.state = "launched";
   writeRuns(authDir, runs);
   for (const until = Date.now() + SESSION_MS; Date.now() < until;) {
     const seen = runEvents(run);
+    if (seen.session && got.assigned && seen.session !== got.assigned) {
+      // Another session than the one assigned: never the run's, never resumed — the process
+      // ends, and the row, live, is led by the observer to its end (dshFailure names it).
+      run.dsh.mismatch = seen.session;
+      delete run.dsh.session;
+      await dshTerminate(run, "session_mismatch");
+      run.state = "launched";
+      run.why = `${tag}_session_mismatch`;
+      writeRuns(authDir, runs);
+      return run.why;
+    }
     if (seen.session) {
       run.dsh.session = seen.session;
       writeRuns(authDir, runs);

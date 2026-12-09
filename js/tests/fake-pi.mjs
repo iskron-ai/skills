@@ -4,7 +4,8 @@
 // `pi -p --mode json` does — the session header {type:"session", id}, the assistant's
 // message_end, agent_end — and exits 0 even when the model failed (stopReason error).
 // FAKE_HEADLESS_LOG — the record file; FAKE_PI_MODE — ok | error (stopReason error, exit 0) |
-// fail-continue (a `--session` continuation exits 1 before any event) | hang; FAKE_HEADLESS_HOLD_MS
+// fail-continue (a `--session` continuation exits 1 before any event) | hang | mismatch (the
+// header names another session than assigned); FAKE_HEADLESS_HOLD_MS
 // — the time between the session header and the turn's end.
 import { appendFileSync } from "node:fs";
 
@@ -30,7 +31,15 @@ if (mode === "fail-continue" && resumed) process.exit(1);
 const id = after("--session-id") ?? resumed;
 if (!id) process.exit(2);
 const say = (e) => process.stdout.write(JSON.stringify(e) + "\n");
-say({ type: "session", version: 3, id, timestamp: new Date().toISOString(), cwd: process.cwd() });
+// mismatch: the header names another session than the one the launch assigned.
+const told = mode === "mismatch" ? "11111111-2222-4333-8444-555555555555" : id;
+say({
+  type: "session",
+  version: 3,
+  id: told,
+  timestamp: new Date().toISOString(),
+  cwd: process.cwd(),
+});
 say({ type: "agent_start" });
 const message = {
   role: "assistant",
