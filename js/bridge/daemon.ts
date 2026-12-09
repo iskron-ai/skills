@@ -23,7 +23,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { BRIDGE_NAME, envName } from "../delivery/index.ts";
-import { apiBase } from "../shared/channel.ts";
+import { apiBase } from "../shared/api/door.ts";
 import { homeBridgePath } from "../shared/home.ts";
 import { escapeRe } from "../shared/regex.ts";
 import { runIn, type Scope } from "../shared/scope.ts";

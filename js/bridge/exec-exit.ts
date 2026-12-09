@@ -1,7 +1,7 @@
 // Observing the exact exec client is independent of automatic raising (#9256).
 import { createHash } from "node:crypto";
 
-import { namedFetch } from "../shared/http.ts";
+import { stopStanding } from "../shared/api/places.ts";
 import { execExited } from "./exec-client-exit.ts";
 import { execBound, importAttempt } from "./exec-launch.ts";
 import { bindExecRaised } from "./exec-raised.ts";
@@ -141,17 +141,20 @@ async function finishExits(
       if (!latest || runIdentity(latest) !== before) continue;
       const seat = r.standing_id;
       const stop = (reason_code: string) =>
-        namedFetch(`${base}/standings/${encodeURIComponent(seat)}/stop`, {
-          method: "POST",
-          redirect: "error",
-          headers: {
-            authorization: `Bearer ${token}`,
-            "x-nks-realm": r.realm,
-            "content-type": "application/json",
+        stopStanding(
+          base,
+          seat,
+          { reason_code, client_id: exitClientId(r) },
+          {
+            redirect: "error",
+            headers: {
+              authorization: `Bearer ${token}`,
+              "x-nks-realm": r.realm,
+              "content-type": "application/json",
+            },
+            signal: AbortSignal.timeout(10_000),
           },
-          body: JSON.stringify({ reason_code, client_id: exitClientId(r) }),
-          signal: AbortSignal.timeout(10_000),
-        });
+        );
       let res = await stop("client_exited");
       let body = (await res.json().catch(() => ({}))) as StopAnswer;
       // An API without the client_exited reason refuses it before it looks at the seat (#9969).
