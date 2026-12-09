@@ -544,9 +544,11 @@ test("the extension names pi's session to the bridge it raises", async () => {
   }
 });
 
-// A pi the orchestrator raised (#12904): the call's pair rides pi's environment, and the bridge
-// the extension raises takes it from there — the extension never clears it.
-test("the extension hands the orchestrator's call pair to the bridge it raises", async () => {
+// A guard, not a proof of new behaviour (#12904): the extension has always raised its bridge with
+// pi's whole environment, so no earlier build fails this. It pins that the call's pair, which the
+// orchestrator puts in pi's environment, is never cleared on the way — as the OpenCode plugin
+// clears it for its own sessions. That the pair reaches a live bridge is REALITY.md's row.
+test("guard: the extension does not clear the orchestrator's call pair from the bridge it raises", async () => {
   const envLog = join(SANDBOX, "spawned-for.env");
   const pair = JSON.stringify({ invite: 9, room: "725414c2-7078-4dfa-a5b9-140adb3b3422" });
   const { env } = bridgeEnv("spawned-for", { FB_ENV: envLog, ISKRON_SPAWNED_FOR: pair });
