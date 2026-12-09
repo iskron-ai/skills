@@ -2134,6 +2134,29 @@ test("a NotFound from a token endpoint discovery still names drops the registrat
 // horizon, and the bridge kept its client_id for ever (graph @nks/nks-dev,
 // node #4539). A browser flow reuses a registration only while it is young.
 
+test("a rejected client is replaced and the next sign-in succeeds", async (t) => {
+  await withFake(t, {}, async ({ fake, dir, spawnBridge }) => {
+    const bridge = spawnBridge();
+    const url = authorizeUrlIn((await bridge.call("initialize", 1, INIT_PARAMS)).error?.message);
+    const signIn = await mintedFrom(url);
+    const authorization = await fetch(signIn, { redirect: "manual" });
+    const clientId = new URL(signIn).searchParams.get("client_id");
+    fake.state.clients.delete(clientId);
+    const failed = await fetch(authorization.headers.get("location"));
+    assert.match(await failed.text(), /invalid_client/);
+    for (let i = 0; i < 100 && readStore(dir).client; i++)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(readStore(dir).client, null, "the rejected client must be dropped");
+    const next = authorizeUrlIn((await bridge.call("initialize", 2, INIT_PARAMS)).error?.message);
+    const newSignIn = await mintedFrom(next);
+    assert.notEqual(new URL(newSignIn).searchParams.get("client_id"), clientId);
+    const result = await fetch(newSignIn);
+    assert.equal(result.status, 200);
+    await result.text();
+    await grantLanded(dir);
+  });
+});
+
 test("a browser flow renews a registration older than the reuse horizon", async (t) => {
   await withFake(t, {}, async ({ fake, dir, spawnBridge }) => {
     const first = spawnBridge();

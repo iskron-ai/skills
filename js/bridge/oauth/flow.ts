@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 
 import { envName } from "../../delivery/index.ts";
 import { CFG } from "../config.ts";
-import { AuthPending, errorCode, errorMessage } from "../errors.ts";
-import { b64url, grantLog, loadStore, sha256, sleep } from "../store.ts";
+import { AuthPending, errorCode, errorMessage, TokenError } from "../errors.ts";
+import { b64url, grantLog, loadStore, saveStore, sha256, sleep } from "../store.ts";
 import { debug, log } from "../streams.ts";
 import { type Meta, type Tokens } from "../types.ts";
 import {
@@ -432,6 +432,20 @@ function runFlow(
       cb.report(null);
     } catch (e) {
       const message = errorMessage(e);
+      const record = readAuthLock();
+      const clientId = record?.state === login.state ? record.client_id : undefined;
+      const refused =
+        (e instanceof TokenError && [400, 401, 403].includes(e.status)) ||
+        message.startsWith("authorization refused:");
+      if (
+        refused &&
+        /invalid_client|unknown[\s_-]+client(?:[\s_-]*id)?/i.test(message) &&
+        clientId &&
+        loadStore().client?.client_id === clientId
+      ) {
+        saveStore({ client: null });
+        grantLog("server rejected the client — registration dropped");
+      }
       cb.report(message); // the human is still on that tab, waiting to be told
       log(`authorization flow failed: ${message}`);
       // Declined, or refused by the server: this login is closed. The next call
