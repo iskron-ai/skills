@@ -190,6 +190,13 @@ test("an unsupported cover contract is warned of before the start word", (t) => 
   const warning = CONTRACT_WORDS.ru.unsupported(16, CONTRACT_SUPPORT.target);
   assert.ok(text.startsWith(warning), text);
   assert.match(text, /#931/);
+  // Since the binding moved to .iskron.yaml (#11662, #12885): the old cover is translated by
+  // `prepare --ensure` and the bridge, and iskronify is offered only at the human's request —
+  // never prescribed by a contract number.
+  assert.doesNotMatch(warning, /прогон iskronify|до 44/, warning);
+  assert.match(warning, /\.iskron\.yaml/, warning);
+  assert.match(warning, /prepare --ensure/, warning);
+  assert.match(warning, /iskronify — только по просьбе человека/, warning);
 });
 
 test("a supported cover contract — no warning", (t) => {
@@ -197,5 +204,5 @@ test("a supported cover contract — no warning", (t) => {
   const d = dsh(t);
   const a = d.agent();
   d.created(a, "startup");
-  assert.doesNotMatch(textOf(a), /больше не поддерживается/);
+  assert.doesNotMatch(textOf(a), /старую обложку/);
 });
