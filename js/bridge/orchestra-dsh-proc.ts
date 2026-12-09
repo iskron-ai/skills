@@ -22,10 +22,24 @@ const commandOf = (pid: number): Promise<string | null> =>
     ),
   );
 
-/** Proven ours and alive; no ps, another command, an error — not ours. */
+/** The process's birth time as ps tells it (#12752): pid and birth time name one process; null —
+ * no such process or no ps. */
+export const birthOf = (pid: number): Promise<string | null> =>
+  new Promise((done) =>
+    execFile(
+      "ps",
+      ["-o", "lstart=", "-p", String(pid)],
+      { windowsHide: true, timeout: 5_000 },
+      (e, out) => done(e ? null : String(out).trim() || null),
+    ),
+  );
+
+/** Proven ours and alive; no ps, another command, another birth time, an error — not ours. */
 async function ours(r: Run): Promise<boolean> {
   const d = r.dsh;
   if (!d || exits.has(d.pid)) return false;
+  // A row that carries the birth time: a pid born at another time is another process (#12752).
+  if (d.born && (await birthOf(d.pid)) !== d.born) return false;
   if (children.has(d.pid)) return true;
   if (!d.model) return false;
   return (await commandOf(d.pid))?.includes(d.model) ?? false;
