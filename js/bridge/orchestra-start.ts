@@ -11,6 +11,7 @@ import { orcaSeesTree } from "./orchestra-orca-seen.ts";
 import { coverRefusal, homeLine, homeOf } from "./orchestra-raise-gates.ts";
 import { orcaLocal } from "./orchestra-reap-absent.ts";
 import { type Run, writeRuns } from "./orchestra-runs.ts";
+import { type Take } from "./orchestra-take.ts";
 import { prepareTree } from "./orchestra-tree.ts";
 import { dropUnlaunched } from "./orchestra-tree-drop.ts";
 
@@ -28,6 +29,7 @@ export async function startRun(
   key: string,
   canon: (name: string) => Promise<string | null>,
   gone?: { gone: boolean },
+  take?: Take,
 ): Promise<string> {
   const run: Run = {
     realm: String(row.realm),
@@ -78,9 +80,12 @@ export async function startRun(
     writeRuns(authDir, runs);
     return run.why;
   }
+  // The call is taken in its case right before each launch (#12742); a refusal launches as before.
+  const taken = async (): Promise<void> => await take?.(run.room, run.invite, own.launcher);
   // The pair rides the environment; the brief names the role and the case (#10777); a role
   // raised in its home opens the task with the pair and the role (#11076).
-  if (dsh)
+  if (dsh) {
+    await taken();
     return launchDsh(
       authDir,
       runs,
@@ -88,7 +93,9 @@ export async function startRun(
       dsh,
       homeLine(own, run) + words(ORCHESTRA).dshBrief(run.realm, run.karta, run.room),
     );
+  }
   if (exec) {
+    await taken();
     let outcome: string;
     try {
       outcome = await launchExec(authDir, runs, key, own.host, exec, prompt, undefined, gone);
@@ -120,6 +127,7 @@ export async function startRun(
   }
   // Whether this very call could reach only the local Orca — its terminal is asked about there.
   const local = orcaLocal();
+  await taken();
   const got = await orcaLaunch(launchArgv(run.harness, run.worktree, run.model, prompt));
   if (got.handle) run.terminal = got.handle;
   if (got.handle && local) run.orca_local = true;

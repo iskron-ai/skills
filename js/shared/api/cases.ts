@@ -36,6 +36,23 @@ export function caseHistory(
   );
 }
 
+/** One entry a writer asks the journal for: its kind, its key of repeat, the entry it answers. */
+export interface EntryBody {
+  kind: string;
+  client_id: string;
+  in_reply_to?: number;
+}
+
+/** POST /rooms/{id}/entries — one entry into the case's journal; the answer names it. */
+export function postCaseEntry(
+  base: string,
+  id: string,
+  body: EntryBody,
+  init: Init,
+): Promise<Answer<{ id?: unknown } & Refusal>> {
+  return ask(`${room(base, id)}/entries`, "POST", init, body);
+}
+
 /** GET /rooms/{id} — the case with its status. */
 export function caseOf(base: string, id: string, init: Init): Promise<Answer<unknown>> {
   return ask(room(base, id), "GET", init);
