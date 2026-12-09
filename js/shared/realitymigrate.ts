@@ -20,6 +20,8 @@ export function forgetRealityMigrateCache(): void {
   C.populated.clear();
 }
 
+const PAGE = 50;
+
 export async function realityMigrationSlice(
   call: MindCall,
   o: { realm: string; holon: string; role: string; dirs: readonly string[] },
@@ -34,22 +36,29 @@ export async function realityMigrationSlice(
   const exp = C.populated.get(key);
   if (exp && Date.now() < exp) return null;
   try {
-    const found = await call(tool("search"), {
-      realm: target,
-      q: "",
-      node_type: "kriya",
-      context_holon: `#${holon}`,
-      attrs_filter: "slice:reality",
-      limit: 5,
-    });
-    if (found.isError) return null;
-    const hasActive = found.text.split("\n").some((line) => {
-      const m = KRIYA_ROW.exec(line);
-      return !!m?.[1] && !INACTIVE.test(m[2] ?? "");
-    });
-    if (hasActive) {
-      C.populated.set(key, Date.now() + 10 * 60_000);
-      return null;
+    for (let offset = 0; offset < 500;) {
+      const found = await call(tool("search"), {
+        realm: target,
+        q: "",
+        node_type: "kriya",
+        context_holon: `#${holon}`,
+        attrs_filter: "slice:reality",
+        limit: PAGE,
+        ...(offset > 0 ? { offset } : {}),
+      });
+      if (found.isError) return null;
+      let rows = 0;
+      for (const line of found.text.split("\n")) {
+        const m = KRIYA_ROW.exec(line);
+        if (!m?.[1]) continue;
+        rows++;
+        if (!INACTIVE.test(m[2] ?? "")) {
+          C.populated.set(key, Date.now() + 10 * 60_000);
+          return null;
+        }
+      }
+      offset += rows;
+      if (rows < PAGE) break;
     }
     return words(REALITY_MIGRATE).notice(target, holon, role);
   } catch {

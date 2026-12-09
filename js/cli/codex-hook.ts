@@ -1,6 +1,6 @@
 // Daemon-delegated lifecycle hook for Codex CLI ($CODEX_HOME/hooks.json; graph @nks/nks-dev,
-// node #12926): evaluates SessionStart, PreToolUse, PostToolUse and Stop via the machine daemon
-// with local fallback, and merges its entries into $CODEX_HOME/hooks.json on `--install`.
+// nodes #12926, #12932 — observed on codex-cli 0.153.4): evaluates SessionStart, PreToolUse,
+// PostToolUse and Stop via the machine daemon with local fallback, and merges into hooks.json.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";

@@ -19,7 +19,7 @@ import { CFG } from "./config.ts";
 import { awaitHello } from "./hold.ts";
 import { H, holderGeneration } from "./holdstate.ts";
 import { apiRealmList } from "./realmapi.ts";
-import { canonRealm } from "./realms.ts";
+import { canonicalRealm, canonRealm, sameRealm } from "./realms.ts";
 import { automaticSeat } from "./seatorigin.ts";
 import { log } from "./streams.ts";
 import { state } from "./transport.ts";
@@ -128,14 +128,20 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
     heldRole === boundRole &&
     !given.realityHolons.has(realityKey)
   ) {
-    const top = cwd ? repoRoot(cwd) : null;
-    realityMigrate = await realityMigrationSlice(callTool, {
-      realm,
-      holon: boundHolon,
-      role: boundRole,
-      dirs: [bound.dir, ...(top && top !== bound.dir ? [top] : [])],
+    const boundRealm = await canonicalRealm(bound.data.graph, async () => {
+      const r = await apiRealmList();
+      return "text" in r ? r.text : null;
     });
-    if (gen && holderGeneration() === gen) given.realityHolons.add(realityKey);
+    if (sameRealm(rKey, boundRealm)) {
+      const top = cwd ? repoRoot(cwd) : null;
+      realityMigrate = await realityMigrationSlice(callTool, {
+        realm,
+        holon: boundHolon,
+        role: boundRole,
+        dirs: [bound.dir, ...(top && top !== bound.dir ? [top] : [])],
+      });
+      if (gen && holderGeneration() === gen) given.realityHolons.add(realityKey);
+    }
   }
   return [
     ...(stale ? [stale] : []),

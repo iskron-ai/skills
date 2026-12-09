@@ -14,7 +14,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
+import { attempt } from "../opencode/rootseat-attempt.ts";
 import { readCover } from "../shared/cover.ts";
+import { coverIn } from "../shared/coverin.ts";
+import { realityMigrationSlice } from "../shared/realitymigrate.ts";
 import { repoSigns } from "../shared/reposigns.ts";
 import { ritualCover, startWord } from "../shared/ritualcover.ts";
 import { connectSeam, helloFrame, patShaOf } from "../shared/seam.ts";
@@ -89,7 +92,7 @@ async function startTestDaemon(t, authDir, pat) {
   (await entrance(authDir)).close();
 }
 
-test("1. prepare --hub writes graph: '*' for multi-graph HQ: suppresses single-folder invite, enforces question-gate & memory-guard, and keeps readCover silent", () => {
+test("1. prepare --hub writes graph: '*' for multi-graph HQ: suppresses single-folder invite, enforces question-gate & memory-guard, and keeps readCover & rootseat silent", async () => {
   const authDir = join(scratch, "auth-hub");
   const hqDir = nextDir("hq");
   const r = runPrepare(hqDir, ["--hub"], { ISKRON_BRIDGE_AUTH_DIR: authDir });
@@ -98,6 +101,24 @@ test("1. prepare --hub writes graph: '*' for multi-graph HQ: suppresses single-f
   assert.equal(yaml.trim(), "graph: '*'");
 
   assert.equal(readCover(hqDir), null, "HQ folder has no single role to auto-seat");
+  assert.equal(coverIn(hqDir), null, "coverIn must stay silent in HQ folder without alignment nag");
+  const armed = [];
+  const seatTry = attempt("sess-hq", {
+    d: {
+      directoryOf: async () => hqDir,
+      halted: () => false,
+      seat: async () => {
+        throw new Error("HQ folder must never auto-seat");
+      },
+      release: async () => {},
+      finished: () => {},
+    },
+    stopped: () => false,
+    arm: (...x) => armed.push(x),
+    line: { at: Promise.resolve() },
+  });
+  assert.deepEqual(await seatTry.promise, { word: null, seated: false });
+  assert.equal(armed.length, 0, "HQ folder must not arm alignment retry");
   const signs = repoSigns(hqDir, "claude-code", undefined, undefined, authDir);
   assert.equal(signs.cover, true);
   assert.equal(signs.verdict, "aligned");
@@ -172,7 +193,7 @@ test("2. automagic REALITY.md -> slice:reality directive fires on steward stand 
   });
   writeFileSync(join(dir, "REALITY.md"), "# Reality\n\n| Claim | Carrier |\n|---|---|\n");
 
-  const standAs = async (role, seatName) => {
+  const standAs = async (role, seatName, realm = "nks-dev") => {
     const hello = helloFrame({
       build: "v8.25.0+test",
       path: BRIDGE,
@@ -197,22 +218,54 @@ test("2. automagic REALITY.md -> slice:reality directive fires on steward stand 
       "tools/call",
       {
         name: "iskron_stand",
-        arguments: { realm: "nks-dev", karta: role, name: seatName, cwd: dir },
+        arguments: { realm, karta: role, name: seatName, cwd: dir },
       },
       2,
     );
     const text = (stood?.result?.content ?? []).map((c) => c.text ?? "").join("\n");
     assert.ok(!stood.result?.isError, text);
-    return text;
+    return { text, link };
   };
 
   // Non-steward standing in the folder does NOT get asked to write slice:reality into #1506
-  const foreignText = await standAs(48, "foreign-visit");
-  assert.doesNotMatch(foreignText, /\[slice:reality\]/);
+  const foreign = await standAs(48, "foreign-visit");
+  assert.doesNotMatch(foreign.text, /\[slice:reality\]/);
 
-  // Steward #931 standing when #1506 has 0 slice:reality kriyas gets the automagic migration directive!
+  // Standing with matching numeric role #931 in a DIFFERENT graph does NOT leak local REALITY.md there
+  const otherGraph = await standAs(931, "other-graph-visit", "@other/project");
+  assert.doesNotMatch(otherGraph.text, /\[slice:reality\]/);
+
+  // Steward #931 standing when #1506 has 0 slice:reality kriyas gets the automagic migration directive once per generation!
   const stewardBefore = await standAs(931, "steward-before");
-  assert.match(stewardBefore, /\[slice:reality\].*REALITY\.md.*#1506.*actor → #931/);
+  assert.match(stewardBefore.text, /\[slice:reality\].*REALITY\.md.*#1506.*actor → #931/);
+  const repeatSameGen = await rpc(
+    stewardBefore.link,
+    "tools/call",
+    {
+      name: "iskron_stand",
+      arguments: { realm: "nks-dev", karta: 931, name: "steward-before", cwd: dir },
+    },
+    3,
+  );
+  const repeatText = (repeatSameGen?.result?.content ?? []).map((c) => c.text ?? "").join("\n");
+  assert.doesNotMatch(repeatText, /\[slice:reality\]/, "must not repeat within holder generation");
+
+  // Pagination past 50 retired kriyas to an active kriya on page 2 suppresses duplicate migration
+  let searchCalls = 0;
+  const paged = await realityMigrationSlice(
+    async (_name, args) => {
+      searchCalls++;
+      const off = Number(args.offset ?? 0);
+      const rows = Array.from(
+        { length: off === 0 ? 50 : 1 },
+        (_, i) => `  check (#${off + i + 1}, kriya, ${off === 50 ? "Pt/Va/Ad" : "Pt/At/Vs"}, v1)`,
+      );
+      return { text: `Найдено ${rows.length} из 51 узлов:\n${rows.join("\n")}`, isError: false };
+    },
+    { realm: "@acme/paged", holon: "1506", role: "931", dirs: [dir] },
+  );
+  assert.equal(paged, null, "active kriya on page 2 must suppress migration directive");
+  assert.equal(searchCalls, 2, "must paginate past first page of retired kriyas");
 
   // Once #1506 has an active slice:reality kriya, a fresh steward stand stays silent!
   fake.state.realityNodes.set("7701", {
@@ -223,7 +276,7 @@ test("2. automagic REALITY.md -> slice:reality directive fires on steward stand 
     phenomenon: 7702,
   });
   const stewardAfter = await standAs(931, "steward-after");
-  assert.doesNotMatch(stewardAfter, /\[slice:reality\]/);
+  assert.doesNotMatch(stewardAfter.text, /\[slice:reality\]/);
 });
 
 test("3. dsh plugin enforces dynamic question gate, supports registry bindings, and backfills origin on git push", async (t) => {
@@ -472,24 +525,43 @@ test("5. codex-hook CLI installs idempotently alongside Orca hooks and evaluates
       },
     });
 
-  const startOut = JSON.parse(runCodex({ hook_event_name: "SessionStart" }).stdout);
+  // Input/output JSON protocol observed live on codex-cli 0.153.4 (graph @nks/nks-dev, node #12932):
+  // SessionStart carries { session_id, transcript_path, cwd, hook_event_name, model, permission_mode, source };
+  // PreToolUse/PostToolUse carry { ..., turn_id, tool_name: "Bash", tool_input: { command }, tool_use_id }
+  // and PostToolUse passes `tool_response` as a plain string.
+  const baseCodex = {
+    session_id: "01a25cac-653a-7f23-98f2-84f96d946fd5",
+    transcript_path: null,
+    model: "gpt-6-astra",
+    permission_mode: "bypassPermissions",
+  };
+  const startOut = JSON.parse(
+    runCodex({ ...baseCodex, hook_event_name: "SessionStart", source: "startup" }).stdout,
+  );
   assert.match(startOut.hookSpecificOutput.additionalContext, /r5.*#1506.*#931/);
 
   const askOut = JSON.parse(
-    runCodex({ hook_event_name: "PreToolUse", tool_name: "AskUserQuestion" }).stdout,
+    runCodex({
+      ...baseCodex,
+      turn_id: "01a25cac-654b-73d1-a5df-3d803a388174",
+      hook_event_name: "PreToolUse",
+      tool_name: "AskUserQuestion",
+      tool_input: {},
+      tool_use_id: "exec-1",
+    }).stdout,
   );
   assert.equal(askOut.hookSpecificOutput.permissionDecision, "deny");
 
   spawnSync("git", ["-C", repoDir, "remote", "add", "origin", "git@github.com:acme/codex-app.git"]);
   const pushOut = JSON.parse(
     runCodex({
+      ...baseCodex,
+      turn_id: "01a25cac-654b-73d1-a5df-3d803a388174",
       hook_event_name: "PostToolUse",
       tool_name: "Bash",
       tool_input: { command: "git push -u origin feat/codex" },
-      tool_response: {
-        exit_code: 0,
-        stderr: "To github.com:acme/codex-app.git\n * [new branch] feat/codex -> feat/codex\n",
-      },
+      tool_response: "To github.com:acme/codex-app.git\n * [new branch] feat/codex -> feat/codex\n",
+      tool_use_id: "exec-2",
     }).stdout,
   );
   assert.match(pushOut.hookSpecificOutput.additionalContext, /пуш — не отгрузка/);
