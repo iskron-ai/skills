@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.23.0](https://github.com/iskron-ai/skills/compare/v8.22.2...v8.23.0) (2026-12-09)
+
+
+### Features
+
+* **bridge:** the session's end as the vest session_ended, archive kind, stop of the harness session, named sessions, OpenCode continuation ([#1002](https://github.com/iskron-ai/skills/issues/1002)) ([00ff679](https://github.com/iskron-ai/skills/commit/00ff679a6692910e36a484678ac5179ed566c339))
+
 ## [8.22.2](https://github.com/iskron-ai/skills/compare/v8.22.1...v8.22.2) (2026-12-08)
 
 
