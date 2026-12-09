@@ -86,9 +86,13 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
     observing = true;
     // The boundary as the tact keeps it, read at the exit: a narrowed one arms no sleep (#10995).
     const next = tacting.then(() =>
-      observeExec(authDir, net?.base() ?? "", net?.token() ?? null, [
-        ...new Set([...(readOrchestraFlag(authDir)?.realms ?? []), ...(net?.realms?.() ?? [])]),
-      ]),
+      observeExec(
+        authDir,
+        net?.base() ?? "",
+        net?.token() ?? null,
+        [...new Set([...(readOrchestraFlag(authDir)?.realms ?? []), ...(net?.realms?.() ?? [])])],
+        net?.seats,
+      ),
     );
     tacting = next.catch(() => {});
     void next
