@@ -14,7 +14,7 @@ export function run(
   timeoutMs: number,
   command: "orca" | "ssh" | "git" = "orca",
   cwd?: string,
-): Promise<{ code: number | string; out: string }> {
+): Promise<{ code: number | string; out: string; err: string }> {
   return new Promise((resolve) => {
     execFile(
       command,
@@ -31,7 +31,7 @@ export function run(
               )
             : process.env,
       },
-      (err, stdout) => {
+      (err, stdout, stderr) => {
         const e = err as (NodeJS.ErrnoException & { killed?: boolean }) | null;
         const code = !e
           ? 0
@@ -40,7 +40,7 @@ export function run(
             : typeof e.code === "number"
               ? e.code
               : (e.code ?? 1);
-        resolve({ code, out: String(stdout ?? "") });
+        resolve({ code, out: String(stdout ?? ""), err: String(stderr ?? "") });
       },
     );
   });
@@ -261,9 +261,26 @@ export async function orcaLaunch(argv: string[]): Promise<
     };
   }
   if (r.code === "timeout") return { outcome: "ambiguous", why: "launch_timeout" };
-  // Orca's own refusal names its code (#10598); a bare exit stays a bare exit.
+  // Orca's own refusal names its code (#10598); a bare exit carries its diagnostic.
   const code = safeCode(answerCode(r.out));
-  return { outcome: "failed", why: code ? `launch_refused_${code}` : `launch_exit_${r.code}` };
+  let message = r.err;
+  if (!message) {
+    try {
+      const error = (JSON.parse(r.out) as { error?: { message?: unknown } }).error;
+      if (typeof error?.message === "string") message = error.message;
+    } catch {
+      /* No structured diagnostic. */
+    }
+  }
+  const detail = [...message]
+    .map((c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? " " : c))
+    .join("")
+    .trim()
+    .slice(0, 300);
+  return {
+    outcome: "failed",
+    why: code ? `launch_refused_${code}` : `launch_exit_${r.code}${detail ? ` (${detail})` : ""}`,
+  };
 }
 
 /**

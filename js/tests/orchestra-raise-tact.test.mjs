@@ -105,6 +105,19 @@ test("raise: Orca's refusal of a launch is kept by its code", async (t) => {
   assert.equal(o.runs()[`${REALM}|${ROOM}|9`].why, "launch_refused_selector_not_found");
 });
 
+for (const json of [false, true])
+  test(`raise: a bare launch exit carries Orca's ${json ? "message" : "stderr"}`, async (t) => {
+    const o = await leading(t, {
+      env: {
+        FAKE_ORCA_ERROR_TEXT: "terminal surface is unavailable",
+        ...(json ? { FAKE_ORCA_ERROR_JSON: "1" } : {}),
+      },
+    });
+    await o.queue([invite(9, GOOD)]);
+    const r = await o.step();
+    assert.match(r.out, /launch_exit_1.*terminal surface is unavailable/, r.out);
+  });
+
 test("raise: without the machine's consent the flag on disk raises nothing", async (t) => {
   const o = await leading(t, { admitted: false });
   await o.queue([invite(9, GOOD)]);
