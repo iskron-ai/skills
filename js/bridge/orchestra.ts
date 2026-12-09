@@ -14,6 +14,7 @@ import { execPending, observeExec } from "./exec-exit.ts";
 import { readDemands } from "./orchestra-demands.ts";
 import { type OrchestraAnswer, type OrchestraServe } from "./orchestra-door.ts";
 import { envAdmitted, orchestraAdmitted, readOrchestraFlag } from "./orchestra-flag.ts";
+import { setSeatHolders } from "./orchestra-holders.ts";
 import { leadAct } from "./orchestra-lead.ts";
 import { type Notify, tellFailures } from "./orchestra-notify.ts";
 import { parseOnly, selectedStep } from "./orchestra-only.ts";
@@ -77,6 +78,8 @@ export async function openOrchestra(
  * from its sessions when it reads the queue — it arrives with the raising slice.
  */
 export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraServe {
+  // A stop order's force stop of a headless run spares another live seat's process (#7522).
+  if (net?.seats) setSeatHolders(net.seats);
   // One tact at a time: the timer's and a caller's step never interleave their launches.
   let tacting: Promise<unknown> = Promise.resolve();
   // A previously launched client's lifecycle survives `off`; this grants no raising consent.

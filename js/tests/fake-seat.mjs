@@ -25,6 +25,7 @@ export async function seated(name, env = process.env) {
         bridge: seat.child.pid,
         standing: seat.standing,
         spawned_for: env.ISKRON_SPAWNED_FOR ?? null,
+        ...(seat.why ? { why: seat.why } : {}),
       }) + "\n",
     );
   return seat;
@@ -33,10 +34,11 @@ export async function seated(name, env = process.env) {
 /** A tool command of the stand-in's turn, leading a group of its own as Codex's and agy's do
  * (#12906): lives until killed; its pid recorded beside the launch log. */
 export function toolChild() {
-  const tool = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
-    detached: true,
-    stdio: "ignore",
-  });
+  // FAKE_TOOL_STUBBORN — the command pays no heed to SIGTERM.
+  const body = process.env.FAKE_TOOL_STUBBORN
+    ? "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"
+    : "setInterval(() => {}, 1000)";
+  const tool = spawn(process.execPath, ["-e", body], { detached: true, stdio: "ignore" });
   tool.unref();
   appendFileSync(
     `${process.env.FAKE_HEADLESS_LOG}.tools`,
@@ -83,5 +85,7 @@ export async function standSeat(name, env = process.env) {
     },
   });
   const seat = r.result?.structuredContent?.seats?.[0];
-  return { standing: seat?.seat_id ?? null, child };
+  // A refused stand says why in the record, for the probe that waits on it.
+  const why = seat ? undefined : JSON.stringify(r.error ?? r.result?.content?.[0]?.text ?? r);
+  return { standing: seat?.seat_id ?? null, child, ...(why ? { why: why.slice(0, 400) } : {}) };
 }

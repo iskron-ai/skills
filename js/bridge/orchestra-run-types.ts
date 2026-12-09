@@ -80,6 +80,8 @@ export interface Run {
     signalled?: { why: string; at: string; tree: { pid: number; born: string }[] };
     /** The pids whose signal was refused, `<pid> <code>`. */
     signal_failed?: string;
+    /** The survivors of SIGTERM past the grace and their descendants, killed (#7522, #12906). */
+    forced?: { at: string; pids: number[] };
     /** Why the stop left the process alive: it serves another live session, or that was not
      * read (#12817) — the session alone stopped; tried again each observation. */
     spared?: string;

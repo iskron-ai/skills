@@ -75,6 +75,7 @@ export async function leadingHeadless(
     ...o,
     bin,
     extension,
+    log,
     calls: () => lines(log),
     /** The seats the substitutes stood: harness pid, bridge pid, standing id. */
     seats: () => lines(`${log}.seats`),
