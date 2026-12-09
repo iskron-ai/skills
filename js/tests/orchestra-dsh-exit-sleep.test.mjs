@@ -40,17 +40,20 @@ async function api(t, { entries, seat = null }) {
     for await (const chunk of req) body += chunk;
     let status = 200,
       out = {};
-    if (req.url.includes("/raised?")) out = { cursor: "c", items: [] };
-    else if (req.url.startsWith("/me/orders")) out = { items: [], next_since: 0 };
-    else if (req.url.startsWith("/me/standings")) out = seat ? [{ id: SEAT, ...seat }] : [];
-    else if (/^\/standings\/[^/]+\/stop$/.test(req.url)) {
+    // Only the area addresses are served (the address table, #12640).
+    if (req.url.startsWith("/cases/v1/realms/") && req.url.includes("/raised?"))
+      out = { cursor: "c", items: [] };
+    else if (req.url.startsWith("/places/v1/me/orders")) out = { items: [], next_since: 0 };
+    else if (req.url.startsWith("/places/v1/me/standings"))
+      out = seat ? [{ id: SEAT, ...seat }] : [];
+    else if (/^\/places\/v1\/standings\/[^/]+\/stop$/.test(req.url)) {
       stops.push(JSON.parse(body || "{}"));
       [status, out] = [201, { id: `order-${stops.length}` }];
-    } else if (req.url.includes("/history")) {
+    } else if (req.url.startsWith("/cases/v1/rooms/") && req.url.includes("/history")) {
       const since = Number(new URL(req.url, "http://x").searchParams.get("since"));
       const items = entries.filter((e) => e.id > since);
       out = { items, cursor: items.length ? items[items.length - 1].id : since, numbering: "case" };
-    } else if (req.url.startsWith("/rooms/")) out = { status: "open" };
+    } else if (req.url.startsWith("/cases/v1/rooms/")) out = { status: "open" };
     else status = 404;
     res.writeHead(status, { "content-type": "application/json" });
     res.end(JSON.stringify(out));
