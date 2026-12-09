@@ -243,7 +243,7 @@ var spawnedForSchema = (description) => ({
 });
 
 // js/delivery/version.ts
-var VERSION = "8.24.0";
+var VERSION = "8.24.1";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -6292,6 +6292,7 @@ function writeHoldRecord(key3, rec7, paused = false, at3 = Date.now()) {
         person_said_accepted: rec7.person_said_accepted ?? (was?.url === rec7.url ? was.person_said_accepted : void 0),
         person_said_refused: rec7.person_said_refused ?? (was?.url === rec7.url ? was.person_said_refused : void 0),
         person_tracked: rec7.person_tracked ?? (was?.url === rec7.url ? was.person_tracked : void 0),
+        spawned_for: rec7.spawned_for ?? (was?.url === rec7.url ? was.spawned_for : void 0),
         server: CFG.serverUrl,
         at: at3
       }) + "\n"
@@ -14609,6 +14610,23 @@ function launchBasis(a) {
   );
   return pair;
 }
+function launchPairOf(a) {
+  try {
+    return launchBasis(a);
+  } catch {
+    return void 0;
+  }
+}
+function anotherLaunch(key3, rec7, seat2, session) {
+  const pair = launchPairOf(seat2);
+  if (!pair) return false;
+  const other = rec7.spawned_for ? !sameSpawn(rec7.spawned_for, pair) : !session || rec7.session !== session;
+  if (other)
+    log(
+      `hold record for ${key3} was stood for another launch — not returned: that seat lapses or ends by its own run's order, this launch takes its own (#12863)`
+    );
+  return other;
+}
 function rememberBasis(a, pair) {
   if (pair && S12.target === null) {
     S12.target = targetOf(a);
@@ -15577,6 +15595,7 @@ async function resumeFromDisk(realm2, karta, name2) {
   const rec7 = readHoldRecord(key3);
   if (!rec7) return null;
   if (holdsKey(key3)) return null;
+  if (anotherLaunch(key3, rec7, { realm: realm2, karta }, sessionOfBridge())) return null;
   const led = ledKey();
   if (led && led !== key3) return null;
   if (await localSocketAlive(localSocketPathOf(key3))) return null;
@@ -16755,8 +16774,9 @@ function holdStanding(url, statusUrl2) {
       cwd: H2.standCwd ?? readHoldRecord(key3)?.cwd,
       client: harnessName(),
       key: key3,
-      left: false
+      left: false,
       // held again: the leave mark is cleared
+      spawned_for: launchPairOf(s2)
     });
   const ch = channel();
   if (same2 && ch) repointExtras(ch);
@@ -18276,6 +18296,7 @@ import {
 import { join as join30 } from "node:path";
 
 // js/bridge/orchestra-process-end.ts
+var processGone = (r) => !!r.process_end || r.closed === "client_exited";
 function processEnd(r, at3, by) {
   const d = r.dsh;
   const session = d ? d.session : r.exec?.session;
@@ -18292,6 +18313,42 @@ function processEnd(r, at3, by) {
     ...quencher ? { by: quencher } : {},
     ...session ? { session } : {}
   };
+}
+
+// js/bridge/orchestra-run-end.ts
+var TERMINAL = /* @__PURE__ */ new Set(["ended", "no_seat", "refused"]);
+var NEED_DONE = /* @__PURE__ */ new Set([
+  "dormant_window",
+  "dormant_case_closed",
+  "dormant_no_open_share",
+  "dormant_seat_left"
+]);
+var NO_SEAT = /* @__PURE__ */ new Set(["dsh_no_seat_terminated", "dsh_no_session"]);
+var lastSent = (r) => r.sent?.[r.sent.length - 1]?.reason;
+function endCause(r) {
+  const why = r.why ?? "";
+  if (r.foreign_stop || why === "seat_revoked" || why.endsWith("_elsewhere"))
+    return "stopped_by_person";
+  if (why === "dormant_share_claimed") return "claimed_lost";
+  if (NEED_DONE.has(why)) return "need_exhausted";
+  if (why.startsWith("dormant_wake_")) return "session_lost";
+  const seated = !!r.standing_id || !!r.dormant?.seats?.length;
+  if (r.state !== "ended" || NO_SEAT.has(why) || !seated) return "no_seat";
+  const sent = lastSent(r);
+  if (sent === "composition_empty") return "need_exhausted";
+  if (sent === "no_join") return "no_seat";
+  if (sent === "client_exited" || r.closed === "client_exited" || r.process_end)
+    return "client_exited";
+  return "other";
+}
+function markEnds(runs, now2 = Date.now()) {
+  for (const r of Object.values(runs))
+    if (TERMINAL.has(r.state) && !r.end)
+      r.end = {
+        cause: endCause(r),
+        at: new Date(now2).toISOString(),
+        ...r.why ? { why: r.why } : {}
+      };
 }
 
 // js/bridge/orchestra-runs-delta.ts
@@ -18451,6 +18508,7 @@ function recordRunClosed(authDir, key3, expected, by) {
   return true;
 }
 function writeRuns(authDir, runs) {
+  markEnds(runs);
   const f = readFile(authDir);
   syncClosed(runs, f.runs);
   writeFile(authDir, { runs: mergeRuns(authDir, runs, f.runs), clones: f.clones });
@@ -20826,7 +20884,13 @@ function ownEnd(e, seat2, legacy) {
   if (!e.ended_by && (e.ended_reason === "gone" || e.ended_reason === "silent")) return true;
   return legacy();
 }
-function revokedForRole(entries2, role, own = /* @__PURE__ */ new Set(), stopped = /* @__PURE__ */ new Set()) {
+var quenchedSeats = (runs) => new Set(
+  runs.filter((r) => !r.foreign_stop).flatMap(
+    (r) => r.sent?.length ? r.sent.map((s2) => s2.seat) : r.order_id && r.orders?.includes(r.order_id) && r.standing_id ? [r.standing_id] : []
+  ).filter((s2) => !!s2)
+);
+function revokedForRole(entries2, role, own = /* @__PURE__ */ new Set(), stopped = /* @__PURE__ */ new Set(), quenchedIds = []) {
+  const quenched = new Set(quenchedIds);
   const joins = /* @__PURE__ */ new Map();
   const users = /* @__PURE__ */ new Map();
   for (const e of entries2) {
@@ -20842,7 +20906,7 @@ function revokedForRole(entries2, role, own = /* @__PURE__ */ new Set(), stopped
     if (!seat2) continue;
     const seatUser = users.get(seat2);
     const legacy = () => !(e.by_user && seatUser && e.by_user !== seatUser) && (e.author_standing_id === seat2 || !e.author_standing_id && own.has(seat2));
-    if (!stopped.has(seat2) && ownEnd(e, seat2, legacy)) continue;
+    if (!stopped.has(seat2) && (quenched.has(seat2) || ownEnd(e, seat2, legacy))) continue;
     const authorRole = e.karta_id ?? joins.get(seat2);
     if (!authorRole) unmatched.add(seat2);
     else if (authorRole === role) revoked = true;
@@ -20860,7 +20924,7 @@ async function seatRevoked(base, token, room2, invite, knownRole, runs = []) {
       relevant.filter((r) => r.closed === "client_exited" && !r.foreign_stop).flatMap(seats2)
     );
     const stopped = new Set(relevant.filter((r) => !!r.foreign_stop).flatMap(seats2));
-    const result = revokedForRole(entries2, role, own, stopped);
+    const result = revokedForRole(entries2, role, own, stopped, quenchedSeats(relevant));
     for (const seat2 of result.unmatched) {
       const key3 = `${room2}|${seat2}`;
       if (!reported.has(key3)) {
@@ -20925,24 +20989,29 @@ function dormantShare(source, runs) {
 }
 
 // js/bridge/orchestra-seat-end.ts
-async function seatEnded3(base, token, r) {
+async function seatEndCause(base, token, r) {
+  const cause = await seatRow(base, token, r);
+  return cause && typeof cause.ended_cause === "string" ? cause.ended_cause : null;
+}
+var seatEnded3 = async (base, token, r) => !!await seatRow(base, token, r);
+async function seatRow(base, token, r) {
   try {
-    if (!r.standing_id) return false;
+    if (!r.standing_id) return null;
     const res = await myStanding(base, r.standing_id, {
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(1e4)
     });
-    if (!res.ok) return false;
+    if (!res.ok) return null;
     const body = await res.json();
     const rows = Array.isArray(body) ? body : body?.items;
-    if (!Array.isArray(rows) || rows.length !== 1) return false;
+    if (!Array.isArray(rows) || rows.length !== 1) return null;
     const row = rows[0];
-    if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+    if (!row || typeof row !== "object" || Array.isArray(row)) return null;
     const item = row;
     const id = item.id ?? item.standing_id;
-    return (id === void 0 || id === r.standing_id) && typeof item.ended_at === "string" && Number.isFinite(Date.parse(item.ended_at));
+    return (id === void 0 || id === r.standing_id) && typeof item.ended_at === "string" && Number.isFinite(Date.parse(item.ended_at)) ? item : null;
   } catch {
-    return false;
+    return null;
   }
 }
 async function markEndedSeats(base, token, runs, gone) {
@@ -21302,6 +21371,14 @@ async function quench(base, token, runs, reread, gone, now2 = Date.now()) {
       if (got.status >= 200 && got.status < 300) {
         r.state = "stopping";
         r.stopping_at = new Date(now2).toISOString();
+        r.sent = [
+          ...r.sent ?? [],
+          {
+            ...got.id ? { order: got.id } : {},
+            seat: r.standing_id ?? "",
+            reason: r.sat ? "composition_empty" : "no_join"
+          }
+        ];
         if (got.id) {
           r.order_id = got.id;
           r.orders = [...r.orders ?? [], got.id];
@@ -22528,7 +22605,7 @@ function resolveInvite(source, ls, runs, reach) {
   if (!text8(source.repository) && !homeOf(own, String(source.realm), Number(source.karta)))
     return { code: own.clone ? "clone_refused (no_repository)" : "no_checkout" };
   const live2 = Object.values(runs).filter(
-    (r) => r.launcher === own.launcher && LIVE.includes(r.state) && !markHolds(r)
+    (r) => r.launcher === own.launcher && LIVE.includes(r.state) && !markHolds(r) && !processGone(r)
   ).length;
   if (live2 >= own.limit) return { code: "limit_reached" };
   return { own, row: { ...source, launcher: own.launcher, harness, model }, choice };
@@ -22866,6 +22943,20 @@ async function stepDormant(authDir, base, token, runs, ls, gone, now2 = Date.now
   return out7;
 }
 
+// js/bridge/orchestra-exit-settle.ts
+var cleanDshExit = (r) => dshSleepable(r) && r.process_end?.kind !== "quenched" && !r.dsh?.terminated && !r.foreign_stop && !r.order_id;
+var ownExitStop = (r) => {
+  const last = r.sent?.[r.sent.length - 1];
+  if (last) return last.reason === "client_exited" && last.seat === r.standing_id;
+  return !!r.order_id && !!r.orders?.includes(r.order_id) && r.closed === "client_exited";
+};
+async function ownStopExpired(base, token, r, now2 = Date.now()) {
+  if (!r.dsh?.exit || r.state !== "stopping" || r.foreign_stop || !ownExitStop(r)) return false;
+  if (r.stop_outcome === "expired") return true;
+  if (r.stop_outcome || !stopLapsed(r, now2)) return false;
+  return await seatEndCause(base, token, r) === "order_expired";
+}
+
 // js/bridge/orchestra-foreign.ts
 import { mkdirSync as mkdirSync22, readFileSync as readFileSync40, writeFileSync as writeFileSync22 } from "node:fs";
 import { join as join39 } from "node:path";
@@ -23125,7 +23216,7 @@ async function haltExecSession(server, session, api = execApi) {
 
 // js/bridge/orchestra-reap.ts
 var w5 = () => words(ORCHESTRA);
-var NO_SEAT = /* @__PURE__ */ new Set(["tree_no_seat_unverified", "exec_no_seat_unverified"]);
+var NO_SEAT2 = /* @__PURE__ */ new Set(["tree_no_seat_unverified", "exec_no_seat_unverified"]);
 var NOT_OURS = /* @__PURE__ */ new Set(["terminal_binding_changed", "client_unbound"]);
 var REAP_TRIES = 3;
 var REAPED_OVER = "client_exited_over";
@@ -23140,7 +23231,7 @@ function reapCause(r, now2 = Date.now()) {
     return stopLapsed(r, now2) ? `stop_${r.stop_outcome ?? "unanswered"}` : null;
   }
   if (r.state === "ended") return "ended";
-  return r.state === "ambiguity" && NO_SEAT.has(r.why ?? "") ? "no_seat" : null;
+  return r.state === "ambiguity" && NO_SEAT2.has(r.why ?? "") ? "no_seat" : null;
 }
 async function reapOwn(authDir, runs, gone, close = orcaCloseObserved, api = execApi, now2 = Date.now(), held2 = noHeld) {
   const said2 = [];
@@ -23174,7 +23265,7 @@ async function reapOwn(authDir, runs, gone, close = orcaCloseObserved, api = exe
   }
   return said2;
 }
-var exitedNoSeat = (r) => r.harness === "opencode" && !r.dsh && r.state === "ambiguity" && NO_SEAT.has(r.why ?? "") && r.closed === "client_exited" && r.reaped !== "reap_exhausted";
+var exitedNoSeat = (r) => r.harness === "opencode" && !r.dsh && r.state === "ambiguity" && NO_SEAT2.has(r.why ?? "") && r.closed === "client_exited" && r.reaped !== "reap_exhausted";
 function retry(r, outcome) {
   r.reap_tries = (r.reap_tries ?? 0) + 1;
   if (r.reap_tries < REAP_TRIES) return outcome;
@@ -23381,8 +23472,16 @@ async function finishExits(authDir, base, token, boundary) {
       await cleanupEndedTrees(authDir, runs);
       continue;
     }
-    if (opencodeSleepable(r) && await goDormant(base, token, r, boundary)) {
+    if ((opencodeSleepable(r) || cleanDshExit(r)) && await goDormant(base, token, r, boundary)) {
       writeRuns(authDir, runs);
+      continue;
+    }
+    if (await ownStopExpired(base, token, r)) {
+      r.state = "ended";
+      r.why = "own_stop_expired";
+      await goDormant(base, token, r, boundary);
+      writeRuns(authDir, runs);
+      await cleanupEndedTrees(authDir, runs);
       continue;
     }
     if ((r.stop_outcome === "failed" || r.stop_outcome === "expired" || r.stop_outcome === "refused") && ownProcess(r) && r.closed === "client_exited" && !r.restop) {
@@ -23419,6 +23518,7 @@ async function finishExits(authDir, base, token, boundary) {
       if (res.ok && typeof body.id === "string" && body.id) {
         r.order_id = body.id;
         r.orders = [...r.orders ?? [], body.id];
+        r.sent = [...r.sent ?? [], { order: body.id, seat: seat2, reason: "client_exited" }];
         r.state = "stopping";
         r.stopping_at = (/* @__PURE__ */ new Date()).toISOString();
       } else if (res.status === 410 && ownProcess(r)) {
