@@ -6,6 +6,7 @@
 // own stop at the exit is not touched: the sleep arms only where the run would end anyway.
 import { ORCHESTRA } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
+import { continueOpenCode } from "./exec-continue.ts";
 import { type CaseEntry, readCaseHistory, readCaseStatus } from "./orchestra-case-read.ts";
 import { hasOpenShare } from "./orchestra-case-share.ts";
 import {
@@ -247,6 +248,7 @@ export async function stepDormant(
   now = Date.now(),
   launch: typeof launchDsh = launchDsh,
   boundary?: string[],
+  oc: (r: Run, wake: number) => Promise<string> = continueOpenCode,
 ): Promise<string[]> {
   const out: string[] = [];
   for (const [key, r] of Object.entries(runs)) {
@@ -333,8 +335,24 @@ export async function stepDormant(
     }
     const verdict = judge(entries, sleep.cursor ?? 0, r);
     if ("wake" in verdict) {
-      // OpenCode continuation is not yet supported; retain the word until the window ends.
-      if (!r.dsh) continue;
+      // OpenCode (#12835, #12845): while its server lives, its plugin carries the word — the
+      // sleep stands; a server gone raises the same session anew (exec-continue.ts). A tree run
+      // without exec keeps the word until the window.
+      if (!r.dsh) {
+        if (!r.exec) continue;
+        const latest = readRuns(authDir)[key];
+        if (
+          gone?.gone ||
+          !latest ||
+          latest.state !== "dormant" ||
+          runIdentity(latest) !== runIdentity(r)
+        )
+          continue;
+        const why = await oc(r, verdict.wake.n);
+        if (why.startsWith("server_")) continue;
+        out.push(w().leadRow(r.realm, r.room, r.invite, `dormant_woken_${verdict.wake.n}, ${why}`));
+        continue;
+      }
       // The reads above awaited: the row may have moved under them — another writer ended it,
       // re-armed it, or the caller left. Nothing launches and the cursor stands where it lay
       // (#10995 review 2).
