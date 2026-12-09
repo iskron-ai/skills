@@ -14,7 +14,8 @@ import type { SeatHolder } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-runs.ts";
 import { treeHolders } from "./orchestra-tree-holders.ts";
 
-const OPEN = new Set<Run["state"]>(["launched", "no_seat", "refused", "raised", "stopping"]);
+/** The states a headless row's seat is bound in. */
+export const OPEN = new Set<Run["state"]>(["launched", "no_seat", "refused", "raised", "stopping"]);
 
 /** Bind each headless run's claimed seat held by a bridge of its own tree. True — a row moved. */
 export async function bindOwnSeats(
@@ -43,15 +44,24 @@ export async function bindOwnSeats(
     const held = th.held.find((h) => h.ids?.some((id) => !!id && !!claims[id]));
     const seat = held?.ids?.find((id) => !!id && !!claims[id]);
     if (!held || !seat) continue;
-    const { n, rooms, sat, idle_due } = claims[seat];
-    r.standing_id = seat;
-    Object.assign(r, { n, rooms, ...(sat ? { sat } : {}) });
-    if (idle_due) r.idle_due = true;
-    else delete r.idle_due;
-    delete r.seat_claims;
-    delete d.bind_unknown;
-    if (r.state !== "raised" && r.state !== "stopping") r.state = "raised";
+    bindSeat(r, seat);
     moved = true;
   }
   return moved;
+}
+
+/** The seat becomes the run's: its claim's composition, if the tape gave one, moves onto the
+ * row; every other claim goes (orchestra-register-bind.ts binds the same way at registration). */
+export function bindSeat(r: Run, seat: string): void {
+  const claim = r.seat_claims?.[seat];
+  r.standing_id = seat;
+  if (claim) {
+    const { n, rooms, sat, idle_due } = claim;
+    Object.assign(r, { n, rooms, ...(sat ? { sat } : {}) });
+    if (idle_due) r.idle_due = true;
+    else delete r.idle_due;
+  }
+  delete r.seat_claims;
+  if (r.dsh) delete r.dsh.bind_unknown;
+  if (r.state !== "raised" && r.state !== "stopping") r.state = "raised";
 }

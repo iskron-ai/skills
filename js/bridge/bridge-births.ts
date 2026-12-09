@@ -31,6 +31,13 @@ export function forgetBridge(pids: Map<string, number>, id: string): void {
   births.delete(id);
 }
 
+/** The birth the daemon read for this session's bridge at its hello, while it still names `pid`;
+ * undefined — not read (yet). */
+export const bornOfSession = (id: string, pid: number): string | undefined => {
+  const b = births.get(id);
+  return b && b.pid === pid ? b.born : undefined;
+};
+
 /** The bridge's birth; undefined — not read (read again when `attached`). */
 export function bridgeBorn(
   pids: Map<string, number>,

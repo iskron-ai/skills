@@ -46,6 +46,10 @@ const say = (e) => process.stdout.write(JSON.stringify(e) + "\n");
 say({ type: "system", subtype: "init", session_id: id, cwd: process.cwd(), tools: [] });
 // The MCP entry's bridge, as Claude Code raises it: a direct child standing the call's seat.
 await seated(`claude-${process.pid}`);
+// FAKE_HEADLESS_HOLD_FILE — once seated, the turn waits while this file exists: a probe acts
+// between the seat and the turn's end, however fast that end comes after.
+const holdFile = process.env.FAKE_HEADLESS_HOLD_FILE;
+while (holdFile && existsSync(holdFile)) await new Promise((d) => setTimeout(d, 20));
 const failed = mode === "error";
 if (mode === "hang") setInterval(() => {}, 1000);
 else
