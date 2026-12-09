@@ -13,6 +13,7 @@ import { runProcess } from "./orchestra-own-proof.ts";
 import { PROC_IO, type ProcIo, same, subtreeOf } from "./orchestra-proc-state.ts";
 import { readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
 import type { Registered } from "./register-hook.ts";
+import { log } from "./streams.ts";
 
 /** What the registration proved of one row: the seat is the run's, or why it is not known. */
 export type RegisterProof =
@@ -57,12 +58,19 @@ export async function proveRegistered(
   return sub.tree.some((p) => same(p, bridge)) ? { key, identity, seat: reg.seat } : null;
 }
 
-/** The proof onto the row as it stands now — still the same run, still unbound. True — moved. */
+/** The proof onto the row as it stands now — still the same run, still unbound, still open: a
+ * tact that ended the row meanwhile keeps it ended (the late registration is said in the
+ * journal, the seat goes by its own end). True — moved. */
 export function applyRegistered(authDir: string, proof: RegisterProof | null): boolean {
   if (!proof) return false;
   const runs = readRuns(authDir);
   const r = runs[proof.key];
   if (!r || r.standing_id || runIdentity(r) !== proof.identity) return false;
+  if (!OPEN.has(r.state)) {
+    const what = "seat" in proof ? `seat ${proof.seat}` : proof.unknown;
+    log(`late registration for ${proof.key} (${what}): the row is ${r.state} — not bound`);
+    return false;
+  }
   if ("seat" in proof) bindSeat(r, proof.seat);
   else if (r.dsh) r.dsh.bind_unknown = proof.unknown;
   writeRuns(authDir, runs);

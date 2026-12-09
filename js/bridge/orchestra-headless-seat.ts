@@ -51,8 +51,11 @@ export async function bindOwnSeats(
 }
 
 /** The seat becomes the run's: its claim's composition, if the tape gave one, moves onto the
- * row; every other claim goes (orchestra-register-bind.ts binds the same way at registration). */
-export function bindSeat(r: Run, seat: string): void {
+ * row; every other claim goes (orchestra-register-bind.ts binds the same way at registration).
+ * Only a row still open takes a seat — an ended row stays ended, never raised again by a late
+ * binding. False — not bound. */
+export function bindSeat(r: Run, seat: string): boolean {
+  if (!OPEN.has(r.state)) return false;
   const claim = r.seat_claims?.[seat];
   r.standing_id = seat;
   if (claim) {
@@ -64,4 +67,5 @@ export function bindSeat(r: Run, seat: string): void {
   delete r.seat_claims;
   if (r.dsh) delete r.dsh.bind_unknown;
   if (r.state !== "raised" && r.state !== "stopping") r.state = "raised";
+  return true;
 }
