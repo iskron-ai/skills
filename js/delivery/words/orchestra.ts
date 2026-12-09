@@ -172,7 +172,7 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
     dshBrief: (realm, karta, room) =>
       `start ${realm} #${karta} дело ${room}. Сначала — своё место по «Старту», затем ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
     dshContinue: (room, n) =>
-      `Продолжение зова: в деле №${room} новая запись [${n}] для тебя — встань на место, прочти дело и доведи свою долю до исхода строки.`,
+      `Продолжение зова: в деле ${room} новая запись [${n}] для тебя — встань на место, прочти дело и доведи свою долю до исхода строки.`,
     plan: (rows) =>
       `сухой такт — ничего не поднято, не приказано и не сдвинуто (Orca не спрошена):${rows ? `\n${rows}` : " зовов нет"}`,
     planLaunch: (argv) => `поднял бы: ${argv}`,
@@ -268,7 +268,7 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
     dshBrief: (realm, karta, room) =>
       `start ${realm} #${karta} case ${room}. First your seat by the Start, then ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
     dshContinue: (room, n) =>
-      `Call continuation: case №${room} has a new entry [${n}] for you — take your seat, read the case and bring your share of the row to its outcome.`,
+      `Call continuation: case ${room} has a new entry [${n}] for you — take your seat, read the case and bring your share of the row to its outcome.`,
     plan: (rows) =>
       `dry run — nothing launched, ordered or moved (Orca not asked):${rows ? `\n${rows}` : " no invites"}`,
     planLaunch: (argv) => `would launch: ${argv}`,

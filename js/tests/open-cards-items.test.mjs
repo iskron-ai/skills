@@ -90,6 +90,7 @@ test("a carried snapshot names its cards once in a direct and a batched turn", (
   });
   for (const text of [frameToText(cardFrame(a), ""), batchText([cardFrame(a), cardFrame(b)])]) {
     assert.equal(text.split("карточек к тебе без ответа").length - 1, 1, text);
-    for (const c of FIVE) assert.equal(text.split(`№${c.room.number} [`).length - 1, 1, text);
+    for (const c of FIVE)
+      assert.equal(text.split(`№${c.room.number} (realm="${c.room.realm}") [`).length - 1, 1, text);
   }
 });

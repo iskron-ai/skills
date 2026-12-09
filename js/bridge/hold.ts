@@ -439,7 +439,12 @@ function openHolder(url: string, key: string): void {
             log(note);
             d.broadcast({ kind: "note", text: note });
           }
-          deliverTo(d, raw, frame, full);
+          const seat = [primary, ...extraPlaces()].find((p) => p.door === d);
+          const routed =
+            full?.type === "message" && full.room && !full.realm && seat
+              ? { ...full, realm: seat.standing.realm }
+              : full;
+          deliverTo(d, raw, frame, routed);
           E.pulse?.(full?.type === "hello" ? "hello" : "frame");
           if (full?.type === "hello") drainWhenFree(() => takeSpool(key, held, onFrame)); // the leaving daemon's (#6586), after the seats beside (#7602)
         });
