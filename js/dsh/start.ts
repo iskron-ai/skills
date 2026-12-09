@@ -8,7 +8,7 @@
 // warned of all the same, and a repository with no sign of alignment (shared/reposigns.ts)
 // hears the onboarding invitation (#11071).
 /* eslint-disable @typescript-eslint/no-explicit-any -- dsh SDK objects without a schema */
-import { DSH, ONBOARD_START } from "../delivery/index.ts";
+import { COVER, DSH, ONBOARD_START, REPO_SIGNS } from "../delivery/index.ts";
 import { repoContractWarning } from "../shared/covercontract.ts";
 import { wordsIn } from "../shared/lang.ts";
 import { repoSigns } from "../shared/reposigns.ts";
@@ -23,9 +23,14 @@ const ORDER = 10300;
 /** The word for a session started (startup) or continued (resume) in dir; else null. An
  * unsupported cover contract is warned of first, the start ritual on or off — as OpenCode's
  * and Claude Code's start (shared/covercontract.ts). */
-export function startText(dir: string, source: unknown, seat?: HeldSeat | null): string | null {
+export function startText(
+  dir: string,
+  source: unknown,
+  seat?: HeldSeat | null,
+  authDir?: string,
+): string | null {
   if (source !== "startup" && source !== "resume") return null;
-  const cover = ritualCover(dir);
+  const cover = ritualCover(dir, COVER, authDir);
   const warning = repoContractWarning(dir, cover?.lang);
   const W = wordsIn(DSH, cover?.lang);
   // The plugin's seating took the seat before the first prompt (#11076): name it, no stand.
@@ -37,7 +42,9 @@ export function startText(dir: string, source: unknown, seat?: HeldSeat | null):
   const start = cover?.on.has("start") ? [startWord(cover), tail].join("\n\n") : null;
   // A repository never aligned for the agent: the invitation, after the seat's word (#11071).
   const invite =
-    repoSigns(dir, "dsh").verdict === "invite" ? wordsIn(ONBOARD_START, cover?.lang).start() : null;
+    repoSigns(dir, "dsh", REPO_SIGNS, COVER, authDir).verdict === "invite"
+      ? wordsIn(ONBOARD_START, cover?.lang).start()
+      : null;
   return [warning, start, invite].filter(Boolean).join("\n\n") || null;
 }
 
@@ -50,8 +57,9 @@ export function putStartWord(
   source: unknown,
   dir: string,
   log: (why: string) => void,
+  authDir?: string,
 ): boolean {
-  const text = startText(dir, source);
+  const text = startText(dir, source, null, authDir);
   const prompt = agent?.ctx?.systemPrompt;
   if (!text) return false;
   if (typeof prompt?.section !== "function") {
@@ -79,9 +87,10 @@ export function seatedStart(
   dir: string,
   source: unknown,
   seat: HeldSeat | null,
+  authDir?: string,
 ): unknown {
   if (!seat || !Array.isArray(out?.sections)) return out;
-  const text = startText(dir, source, seat);
+  const text = startText(dir, source, seat, authDir);
   if (!text) return out;
   const sections = out.sections.map((s: any) => (s?.name === START_SECTION ? { ...s, text } : s));
   return { ...out, sections };

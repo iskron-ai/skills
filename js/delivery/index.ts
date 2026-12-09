@@ -118,6 +118,7 @@ export { PLUGIN, type PluginWords } from "./words/plugin.ts";
 export { PREPARE, type PrepareAddr, type PrepareLeft, type PrepareWords } from "./words/prepare.ts";
 export { QUESTIONS, type QuestionWords } from "./words/questions.ts";
 export { REALITY_GUARD, type RealityGuardWords } from "./words/realityguard.ts";
+export { REALITY_MIGRATE, type RealityMigrateWords } from "./words/realitymigrate.ts";
 export { REALMS, type RealmsWords } from "./words/realms.ts";
 export { RELEASES, type ReleasesWords } from "./words/releases.ts";
 export { RESUME, type ResumeWords } from "./words/resume.ts";

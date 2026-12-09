@@ -61,7 +61,7 @@ const PLUGIN_EN =
 export const PREPARE: Readonly<Record<Lang, PrepareWords>> = {
   ru: {
     usage: () =>
-      "использование: prepare [--dir <папка>] [--graph <@owner/slug|rN>] [--holon N] [--agent-role N] [--mode repo|stealth|registry] [--ensure] [--name <имя>] [--mute-onboard|--unmute-onboard] [--global] [--json] [--lang en|ru]\n",
+      "использование: prepare [--dir <папка>] [--graph <@owner/slug|rN|*>] [--hub] [--holon N] [--agent-role N] [--mode repo|stealth|registry] [--ensure] [--name <имя>] [--mute-onboard|--unmute-onboard] [--global] [--json] [--lang en|ru]\n",
     badArg: (flag, value) => `${flag}: «${value}» — не та форма; справка — prepare --help`,
     notRepo: (dir) => `${dir} — каталог не существует: готовить нечего, ничего не записано`,
     foreign: (file) =>
@@ -99,7 +99,7 @@ export const PREPARE: Readonly<Record<Lang, PrepareWords>> = {
   },
   en: {
     usage: () =>
-      "usage: prepare [--dir <folder>] [--graph <@owner/slug|rN>] [--holon N] [--agent-role N] [--mode repo|stealth|registry] [--ensure] [--name <name>] [--mute-onboard|--unmute-onboard] [--global] [--json] [--lang en|ru]\n",
+      "usage: prepare [--dir <folder>] [--graph <@owner/slug|rN|*>] [--hub] [--holon N] [--agent-role N] [--mode repo|stealth|registry] [--ensure] [--name <name>] [--mute-onboard|--unmute-onboard] [--global] [--json] [--lang en|ru]\n",
     badArg: (flag, value) => `${flag}: "${value}" is not the right form; see prepare --help`,
     notRepo: (dir) => `${dir} is not an existing directory: nothing to prepare, nothing written`,
     foreign: (file) =>

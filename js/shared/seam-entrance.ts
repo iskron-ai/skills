@@ -13,7 +13,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { RUNTIME_PREFIX } from "../delivery/index.ts";
+import { RUNTIME_PREFIX } from "../delivery/product.ts";
 import { privateDirProblem, shortSocketDir } from "./standings.ts";
 
 /** Daemon key — the grant directory: one daemon per grant. */

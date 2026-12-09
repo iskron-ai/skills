@@ -7,7 +7,8 @@ import { lstatSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { envName, HOME_DIR, RUNTIME_PREFIX, STANDINGS } from "../delivery/index.ts";
+import { envName, HOME_DIR, RUNTIME_PREFIX } from "../delivery/product.ts";
+import { STANDINGS } from "../delivery/words/standings.ts";
 import { words } from "./lang.ts";
 import { envOf } from "./scope.ts";
 

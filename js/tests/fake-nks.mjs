@@ -2632,6 +2632,31 @@ export async function startFakeNks(opts = {}) {
           extra,
         );
       }
+      if (
+        msg.method === "tools/call" &&
+        msg.params?.name === "iskron_search" &&
+        msg.params.arguments?.attrs_filter === "slice:reality"
+      ) {
+        const wantHolon = String(msg.params.arguments?.context_holon ?? "").replace(/^#/, "");
+        const rows = [...(st.realityNodes?.values() ?? [])].filter(
+          (r) => !wantHolon || String(r.holon ?? "") === wantHolon,
+        );
+        const text = rows.length
+          ? `Найдено ${rows.length} узлов:\n` +
+            rows
+              .map(
+                (r) =>
+                  `  ${r.name} (#${r.seq}, kriya, ${r.modes ?? "Pt/Va/Ad"}, v1) · стрелки 2→ 0←`,
+              )
+              .join("\n")
+          : "По этому фильтру узлы не найдены.";
+        return json(
+          res,
+          200,
+          { jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text }] } },
+          extra,
+        );
+      }
       // Чтение роли — шапка той формы, что печатает живой iskron_look: «(#N, karta <тип>, vK)»;
       // тип — st.kartaTypes[N], иначе 能 (adhikarin). 主 — svatantra, роль владельца.
       if (msg.method === "tools/call" && msg.params?.name === "iskron_look") {

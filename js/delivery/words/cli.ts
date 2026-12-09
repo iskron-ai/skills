@@ -40,7 +40,8 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
   node iskron.mjs status [--json] [--auth-dir <dir>] [--lang en|ru]
   node iskron.mjs stop <место|id сессии> [--realm <граф>] [--auth-dir <dir>] [--lang en|ru]   (приказ останова месту; старый api — снятие)
   node iskron.mjs orchestra <on|off|status|step|demands> [--realm <граф>]… [--auth-dir <dir>] [--lang en|ru]   (on — согласие машины, с --launcher <имя> --model <id> — и описание запускателя в mind; step — такт, step --dry-run — что поднял бы, без действий; demands — JSON очередей без исполнения)
-  node iskron.mjs prepare [--dir <репо>] [--graph rN] [--holon N] [--agent-role N] [--contract N] [--stamp ГГГГ-ММ-ДД] [--case N] [--json] [--lang en|ru]   (подготовка репо без модели: обложка, заготовки, хуки старта и memory-guard; код 0 — всё стоит, 3 — осталось модели, 1 — отказ)
+  node iskron.mjs prepare [--dir <папка>] [--graph <@owner/slug|rN|*>] [--hub] [--holon N] [--agent-role N] [--mode repo|stealth|registry] [--ensure] [--json] [--lang en|ru]
+  node iskron.mjs codex-hook [--install [--codex-home <dir>]]   (делегированный хук жизненного цикла для $CODEX_HOME/hooks.json)
   node iskron.mjs update [--auth-dir <dir>]
   node iskron.mjs use <en|ru|url> [--auth-dir <dir>]   (en — mcp.iskron.ai, ru — mcp.iskron.ru)
   ${rituals}
@@ -90,7 +91,8 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
   node iskron.mjs status [--json] [--auth-dir <dir>] [--lang en|ru]
   node iskron.mjs stop <seat|session id> [--realm <graph>] [--auth-dir <dir>] [--lang en|ru]   (a stop order to the seat; an older api — a revoke)
   node iskron.mjs orchestra <on|off|status|step|demands> [--realm <graph>]… [--auth-dir <dir>] [--lang en|ru]   (on — machine consent, with --launcher <name> --model <id> also the launcher's description in mind; step — one tact, step --dry-run — what it would raise, acting on nothing; demands — queue JSON without execution)
-  node iskron.mjs prepare [--dir <repo>] [--graph rN] [--holon N] [--agent-role N] [--contract N] [--stamp YYYY-MM-DD] [--case N] [--json] [--lang en|ru]   (the repo made ready without a model: cover, stubs, start and memory-guard hooks; exit 0 — all stands, 3 — left to the model, 1 — refused)
+  node iskron.mjs prepare [--dir <folder>] [--graph <@owner/slug|rN|*>] [--hub] [--holon N] [--agent-role N] [--mode repo|stealth|registry] [--ensure] [--json] [--lang en|ru]
+  node iskron.mjs codex-hook [--install [--codex-home <dir>]]   (daemon-delegated lifecycle hook for $CODEX_HOME/hooks.json)
   node iskron.mjs update [--auth-dir <dir>]
   node iskron.mjs use <en|ru|url> [--auth-dir <dir>]   (en — mcp.iskron.ai, ru — mcp.iskron.ru)
   ${rituals}

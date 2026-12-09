@@ -25,7 +25,8 @@
 import { createHash } from "node:crypto";
 import { connect, type Socket } from "node:net";
 
-import { ENV_PREFIX, envName, ID_PREFIX, PRODUCT } from "../delivery/index.ts";
+import { ENV_PREFIX, envName, PRODUCT } from "../delivery/product.ts";
+import { ID_PREFIX } from "../delivery/protocol.ts";
 import { type MachineSnapshot } from "./snapshot.ts";
 
 /** Wire version. Different versions do not talk: the daemon refuses, the thin bridge runs full. */
@@ -111,7 +112,7 @@ export type SeamHookRequest =
   SeamAgyHookRequest | SeamSessionHookRequest | SeamLifecycleHookRequest;
 
 export interface SeamLifecycleHookRequest {
-  harness: "claude-code" | "antigravity" | "opencode";
+  harness: "claude-code" | "antigravity" | "opencode" | "pi" | "codex" | "dsh";
   event:
     "SessionStart" | "PreToolUse" | "PostToolUse" | "PreInvocation" | "PostInvocation" | "Stop";
   cwd?: string;

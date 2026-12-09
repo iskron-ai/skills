@@ -9,6 +9,8 @@ import { COVER, MIND_SLICE } from "../delivery/index.ts";
 import { findBindingUpward } from "../shared/binding.ts";
 import { words } from "../shared/lang.ts";
 import { mindSlice, type MindSliceOptions } from "../shared/mindslice.ts";
+import { forgetRealityMigrateCache, realityMigrationSlice } from "../shared/realitymigrate.ts";
+import { repoRoot } from "../shared/reposigns.ts";
 import { scoped, sessionCwd } from "../shared/scope.ts";
 import { forgetStandardsCache, standardsSlice } from "../shared/standardslice.ts";
 import { callTool } from "./call.ts";
@@ -61,6 +63,7 @@ const given = scoped(() => ({
   gen: null as string | null,
   standardsGen: null as string | null,
   standardsRealms: new Set<string>(),
+  realityHolons: new Set<string>(),
 }));
 
 /** A restored context (context_restored, #12081): the next stand reads the rules whole again. */
@@ -68,7 +71,9 @@ export const forgetGiven = (): void => {
   given.gen = null;
   given.standardsGen = null;
   given.standardsRealms.clear();
+  given.realityHolons.clear();
   forgetStandardsCache();
+  forgetRealityMigrateCache();
 };
 
 /**
@@ -99,6 +104,7 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
   if (gen !== given.standardsGen) {
     given.standardsGen = gen;
     given.standardsRealms.clear();
+    given.realityHolons.clear();
   }
   const rKey = canonRealm(realm) || realm;
   let standards: string | null = null;
@@ -106,9 +112,35 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
     standards = await standardsSlice(callTool, realm);
     if (gen && holderGeneration() === gen) given.standardsRealms.add(rKey);
   }
+  let realityMigrate: string | null = null;
+  const heldRole = String(state.standing?.karta ?? "").replace(/^#/, "");
+  const boundHolon = bound?.data.holon?.replace(/^#/, "");
+  const boundRole = bound?.data.agent_role?.replace(/^#/, "");
+  const realityKey = `${rKey}#${boundHolon ?? ""}`;
+  if (
+    read &&
+    realm &&
+    bound &&
+    bound.data.graph &&
+    bound.data.graph !== "*" &&
+    boundHolon &&
+    boundRole &&
+    heldRole === boundRole &&
+    !given.realityHolons.has(realityKey)
+  ) {
+    const top = cwd ? repoRoot(cwd) : null;
+    realityMigrate = await realityMigrationSlice(callTool, {
+      realm,
+      holon: boundHolon,
+      role: boundRole,
+      dirs: [bound.dir, ...(top && top !== bound.dir ? [top] : [])],
+    });
+    if (gen && holderGeneration() === gen) given.realityHolons.add(realityKey);
+  }
   return [
     ...(stale ? [stale] : []),
     ...(standards ? [standards] : []),
+    ...(realityMigrate ? [realityMigrate] : []),
     ...(read ? await mindLines() : []),
   ];
 }

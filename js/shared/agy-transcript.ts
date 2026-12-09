@@ -1,7 +1,7 @@
 // Entry parser for Antigravity's transcript_full.jsonl (graph @nks/nks-dev, node #11537).
 // Extracts cumulative token usage (with by_model) and standing keys strictly from DONE tool-result
 // steps answering this conversation's own stand tool calls — never from errors, later steps, or prose.
-import { TOOL_PREFIX } from "../delivery/index.ts";
+import { TOOL_PREFIX } from "../delivery/protocol.ts";
 
 export interface AgyTokenKinds {
   input: number;

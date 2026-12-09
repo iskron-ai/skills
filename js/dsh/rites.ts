@@ -7,12 +7,21 @@
 // stderr.text — is read from the types and code of the installed @deepseek-ai/dsh 0.2.2-rc.1
 // (dsh-tools events.d.ts, dsh-tool-bash), not observed live.
 /* eslint-disable @typescript-eslint/no-explicit-any -- dsh SDK objects without a schema */
+import { COVER, envName } from "../delivery/index.ts";
+import { backfillLocalOrigin } from "../shared/binding.ts";
+import { repoRoot } from "../shared/reposigns.ts";
 import { shellNotes } from "../shared/ritenotes.ts";
 import { ritualCover } from "../shared/ritualcover.ts";
-import type { ShellCall } from "../shared/ritualjudge.ts";
+import { pushed, type ShellCall } from "../shared/ritualjudge.ts";
+import { seamSocketPath } from "../shared/seam-entrance.ts";
+import { sendHook } from "../shared/seam-hook-client.ts";
+import { authDirFromEnv } from "../shared/standings.ts";
+import { VERSION } from "../shared/version.ts";
 
 /** dsh's shell tools by their model-facing name. */
 const SHELLS = new Set<unknown>(["bash"]);
+const TIMEOUT_MS = Number(process.env[envName("SESSION_HOOK_TIMEOUT_MS")]) || 250;
+const HOOK_BUILD = `v${VERSION}+dsh-plugin`;
 
 const textOf = (s: any): string => (typeof s?.text === "string" ? s.text : "");
 
@@ -28,10 +37,27 @@ export function shellCall(exec: any, result: any): ShellCall | null {
 }
 
 /** The lines the call calls for in the session's directory dir; none — null. */
-export function riteLines(exec: unknown, result: unknown, dir: string): string | null {
+export function riteLines(
+  exec: unknown,
+  result: unknown,
+  dir: string,
+  authDir = authDirFromEnv(),
+): string | null {
   const call = shellCall(exec, result);
-  const cover = call ? ritualCover(dir) : null;
-  if (!call || !cover) return null;
+  if (!call) return null;
+  if (pushed(call, dir)) {
+    const top = repoRoot(dir);
+    if (top) backfillLocalOrigin(top, authDir);
+    void sendHook(
+      seamSocketPath(authDir),
+      dir,
+      HOOK_BUILD,
+      { harness: "dsh", event: "PostToolUse", cwd: dir, shell_calls: [call] },
+      TIMEOUT_MS,
+    );
+  }
+  const cover = ritualCover(dir, COVER, authDir);
+  if (!cover) return null;
   return shellNotes(cover, call, dir).join("\n\n") || null;
 }
 

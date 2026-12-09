@@ -9,7 +9,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { COVER, LANGS, RITES, RITUAL_START, SECTIONS } from "../delivery/index.ts";
+import { LANGS } from "../delivery/lang.ts";
+import { COVER } from "../delivery/patterns/cover.ts";
+import { SECTIONS } from "../delivery/patterns/sections.ts";
+import { RITES } from "../delivery/words/rites.ts";
+import { RITUAL_START } from "../delivery/words/ritualstart.ts";
 import { bindingDataToMap, findBindingUpward } from "./binding.ts";
 import { type CoverKeys, stampOf } from "./cover.ts";
 import { coverBlock, type Ritual, ritualsOf } from "./coverblock.ts";
@@ -139,9 +143,10 @@ export function mergeHeads(s: Sections, trunk: boolean): (string | undefined)[] 
   return trunk && s.trunk ? [s.trunk] : [s.lifecycle, s.merge];
 }
 
-/** The start word the cover calls for: full with graph, holon and agent role, else the early one. */
+/** The start word the cover calls for: multi-graph HQ on `*`, full with graph, holon and agent role, else early. */
 export function startWord(c: RitualCover): string {
   const { graph, holon, role, lang } = c;
+  if (graph === "*") return wordsIn(RITUAL_START, lang).hubStart();
   return holon && role
     ? wordsIn(RITUAL_START, lang).start({ graph, holon, role })
     : wordsIn(RITES, lang).early(graph);
