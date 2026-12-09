@@ -55,7 +55,7 @@ test("headless force: a bridge of the tree holding another live seat — failed,
   proc.exits.clear();
   const run = row(ours);
   const got = await order.forceStop(run, () => [
-    { pid: ours.child, seats: ["other"], ids: ["seat-other"] },
+    { pid: ours.child, born: ours.childBorn, seats: ["other"], ids: ["seat-other"] },
   ]);
   assert.equal(got.state, "failed");
   assert.match(got.reason, /^serves_other_session /);

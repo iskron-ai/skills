@@ -2,15 +2,17 @@
 // pair spawned_for names a seat, but another seat may register with the same pair — so a claimed
 // seat becomes the run's only when a live session of this daemon whose bridge lies in the run's
 // own proven process tree holds it. Then it is the row's `standing_id`, with the composition the
-// tape gave it; a claim never so held gets no stop order and is no seat of the run. The process
-// and its tree are read as pairs (orchestra-proc-state.ts): the tree is taken only when its root
-// is the run's very process, and a reading that is unknown binds nothing — the reason stands, the
-// next pass reads again.
+// tape gave it; a claim never so held gets no stop order and is no seat of the run. The process,
+// its tree and the holders in it are read as pairs (orchestra-proc-state.ts,
+// orchestra-tree-holders.ts): the tree is taken only when its root is the run's very process, a
+// holder is in it only by its bridge's pair and where the holders read before and after the tree
+// agree, and a reading that is unknown binds nothing — the reason stands, the next pass reads.
 import { isHeadless } from "./orchestra-headless.ts";
 import { runProcess } from "./orchestra-own-proof.ts";
-import { PROC_IO, type ProcIo, subtreeOf } from "./orchestra-proc-state.ts";
+import { PROC_IO, type ProcIo } from "./orchestra-proc-state.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-runs.ts";
+import { treeHolders } from "./orchestra-tree-holders.ts";
 
 const OPEN = new Set<Run["state"]>(["launched", "no_seat", "refused", "raised", "stopping"]);
 
@@ -35,20 +37,10 @@ export async function bindOwnSeats(
       continue;
     }
     if (!("alive" in now)) continue;
-    let list: SeatHolder[];
-    try {
-      list = holders();
-    } catch {
-      unknown("seat_holders_unread");
-      continue;
-    }
-    const sub = await subtreeOf(now.alive, io);
-    if ("unknown" in sub) unknown(sub.unknown);
-    if (!("tree" in sub)) continue;
-    const pids = sub.tree.map((p) => p.pid);
-    const held = list.find(
-      (h) => pids.includes(h.pid) && h.ids?.some((id) => !!id && !!claims[id]),
-    );
+    const th = await treeHolders(now.alive, holders, io);
+    if ("unknown" in th) unknown(th.unknown);
+    if (!("tree" in th)) continue;
+    const held = th.held.find((h) => h.ids?.some((id) => !!id && !!claims[id]));
     const seat = held?.ids?.find((id) => !!id && !!claims[id]);
     if (!held || !seat) continue;
     const { n, rooms, sat, idle_due } = claims[seat];

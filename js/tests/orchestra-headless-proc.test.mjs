@@ -49,7 +49,9 @@ test("headless proc: a bridge in the run's tree standing another live seat spare
   const ours = await harness(t, launched(mark));
   exits.clear();
   const run = stoppedRun(ours.root, mark, "pi", ours.born);
-  await observeDsh(run, () => [{ pid: ours.child, seats: ["other"], ids: ["seat-other"] }]);
+  await observeDsh(run, () => [
+    { pid: ours.child, born: ours.childBorn, seats: ["other"], ids: ["seat-other"] },
+  ]);
   await settle();
   assert.equal(run.dsh.terminated, undefined);
   assert.match(run.dsh.spared ?? "", /^serves_other_session /);

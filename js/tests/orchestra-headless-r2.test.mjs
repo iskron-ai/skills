@@ -58,7 +58,7 @@ const ROWS = [
       const { p, r } = await launched(t);
       const seat = randomUUID();
       const runs = { k: { ...r, state: "launched", seat_claims: { [seat]: {} } } };
-      const holders = () => [{ pid: p.child, seats: ["s"], ids: [seat] }];
+      const holders = () => [{ pid: p.child, born: p.childBorn, seats: ["s"], ids: [seat] }];
       const heal = brokenPs(t, BIRTH);
       await bindOwnSeats(runs, holders);
       assert.equal(runs.k.standing_id, undefined);

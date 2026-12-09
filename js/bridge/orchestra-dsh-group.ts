@@ -2,13 +2,15 @@
 // #12817, #12719): one harness process may carry many sessions, so the stop of the run's seat
 // puts the process out only when no bridge inside its group stands another seat. What is not
 // read keeps the process — the session alone stopped. A headless harness leads no group (#12904):
-// its run's processes are its tree, and a bridge inside the tree is what counts.
+// its run's processes are its tree, and a bridge inside the tree is what counts — by its pair,
+// the holders read before and after the tree in agreement (orchestra-tree-holders.ts).
 import { execFile } from "node:child_process";
 
 import { isHeadless } from "./orchestra-headless.ts";
-import { PROC_IO, type ProcIo, subtreeOf } from "./orchestra-proc-state.ts";
+import { PROC_IO, type ProcIo } from "./orchestra-proc-state.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-runs.ts";
+import { treeHolders } from "./orchestra-tree-holders.ts";
 
 /** The process group of a pid as ps tells it; null — no such process; undefined — not read. */
 const groupOf = (pid: number): Promise<number | null | undefined> =>
@@ -36,28 +38,26 @@ export async function servesOther(
 ): Promise<string | null> {
   if (!r.dsh) return null;
   const own = new Set([r.standing_id, ...(r.dormant?.seats ?? [])].filter((s) => !!s));
+  const ownOnly = (h: SeatHolder): boolean => !!h.ids && h.ids.every((id) => !!id && own.has(id));
+  if (isHeadless(r.harness)) {
+    // The run's tree by its very process and the holders in it by their pairs, read before and
+    // after the tree in agreement (R1); a reading that failed or disagreed keeps the process (R2).
+    const born = r.dsh.born;
+    if (!born) return "process_birth_unrecorded";
+    const th = await treeHolders({ pid: r.dsh.pid, born }, holders, io);
+    if ("unknown" in th) return th.unknown;
+    if (!("tree" in th)) return "process_changed";
+    const other = th.held.find((h) => !ownOnly(h));
+    return other ? `serves_other_session ${other.pid}` : null;
+  }
   let list: SeatHolder[];
   try {
     list = holders();
   } catch {
     return "seat_holders_unread";
   }
-  let members: number[] | undefined;
   for (const h of list) {
-    if (h.ids && h.ids.every((id) => !!id && own.has(id))) continue;
-    if (isHeadless(r.harness)) {
-      // The run's tree by its very process (R1): a snapshot whose root is another birth, or
-      // none, is no tree to judge by — the process is kept (R2).
-      if (members === undefined) {
-        const born = r.dsh.born;
-        const sub = born ? await subtreeOf({ pid: r.dsh.pid, born }, io) : null;
-        if (!sub || "unknown" in sub) return sub?.unknown ?? "process_birth_unrecorded";
-        if (!("tree" in sub)) return "process_changed";
-        members = sub.tree.map((p) => p.pid);
-      }
-      if (members.includes(h.pid)) return `serves_other_session ${h.pid}`;
-      continue;
-    }
+    if (ownOnly(h)) continue;
     const g = await group(h.pid);
     if (g === undefined) return `process_group_unread ${h.pid}`;
     if (g === r.dsh.pid) return `serves_other_session ${h.pid}`;

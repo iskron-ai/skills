@@ -62,7 +62,8 @@ export async function harness(t, args, { stubborn = false } = {}) {
   });
   // The root's birth as the launch records it: a headless row names its process by the pair.
   const born = await birthOf(root.pid);
-  return { root: root.pid, child, born };
+  // The child's too: a seat holder in the tree is named by its bridge's pair.
+  return { root: root.pid, child, born, childBorn: await birthOf(child) };
 }
 
 /** The birth time of a pid as ps tells it (null — none). */
