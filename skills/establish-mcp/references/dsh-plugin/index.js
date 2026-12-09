@@ -172,7 +172,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.23.0";
+var VERSION = "8.24.0";
 
 // js/delivery/words/asks.ts
 var ASK = {
@@ -219,7 +219,7 @@ function openCard(lang2, c) {
   const ru = lang2 === "ru";
   const role2 = c.karta === null ? null : `${ru ? "роль" : "role"} ${c.karta}`;
   const who = c.standing && role2 ? `${c.standing} (${role2})` : c.standing ?? role2 ?? (ru ? "неизвестно кто" : "unknown");
-  return ru ? `  №${c.room} [${c.entry}], ключ ${c.key}: спросил ${who}, с ${c.askedAt}` : `  №${c.room} [${c.entry}], key ${c.key}: asked by ${who}, since ${c.askedAt}`;
+  return ru ? `  ${c.room} [${c.entry}], ключ ${c.key}: спросил ${who}, с ${c.askedAt}` : `  ${c.room} [${c.entry}], key ${c.key}: asked by ${who}, since ${c.askedAt}`;
 }
 function personCard(lang2, f, head2) {
   const ru = lang2 === "ru";
@@ -333,14 +333,14 @@ var COMPACTION = {
     keep: (karta, name, realm) => `Искрон: сохрани в сводке роль ${role(karta, "<роль>")}, граф ${realm}, место ${name} (держит мост), номера живых дел, ожидания и наказ на первый ход: загрузить iskron и названные им скиллы роли.`,
     back: (karta, name, realm) => `Искрон: контекст сжат. Роль ${role(karta, "<роль>")}, граф ${realm}, место ${name} держит мост — заново не занимай. До работы загрузи iskron и названные им скиллы роли; факты-основания сводки перечитай в графе через recall.`,
     bare: () => "Искрон: контекст сжат. До работы загрузи iskron и названные им скиллы роли; факты-основания сводки перечитай в графе через recall.",
-    restand: (karta, name, realm) => ` Первым ходом вызови iskron_stand(realm="${realm}", karta="${role(karta, "<роль>")}", name="${name}") без take: место остаётся, ответ несёт правила человека.`,
+    restand: (karta, name, realm) => ` Первым ходом вызови iskron_stand(realm="${realm}", context_restored=true) — мост и сервер узнают о сжатии, — затем iskron_stand(realm="${realm}", karta="${role(karta, "<роль>")}", name="${name}") без take: место остаётся, ответ несёт правила человека.`,
     returned: (sessionID) => `Искрон: слово о роли после сжатия вложено в system текущего запроса сессии ${sessionID}`
   },
   en: {
     keep: (karta, name, realm) => `Iskron: the summary of this compaction must keep the agent's role ${role(karta, "<role>")} in graph ${realm}, its seat ${name} (the bridge holds the standing), the live cases — by number and what they wait for — and the instruction to reread the door (the iskron skill) and the role's skills as the first move after the compaction.`,
     back: (karta, name, realm) => `Iskron: the context was compacted. You are role ${role(karta, "<role>")} in graph ${realm}, the bridge holds seat ${name}. Before the first substantive move load the door (the iskron skill) and the role's skills — the door names them; only those, not all the earlier ones. The summary is a pointer, not the record: a decision, ground or fact from it you lean on — read it in the graph again (the recall skill).`,
     bare: () => `Iskron: the context was compacted. Before the first substantive move load the door (the iskron skill) and the role's skills — the door names them; only those, not all the earlier ones. The summary is a pointer, not the record: a decision, ground or fact from it you lean on — read it in the graph again (the recall skill).`,
-    restand: (karta, name, realm) => ` As the first move call iskron_stand(realm="${realm}", karta="${role(karta, "<role>")}", name="${name}") without take: the seat stays, and its answer carries the human's rules.`,
+    restand: (karta, name, realm) => ` As the first move call iskron_stand(realm="${realm}", context_restored=true) — the bridge and the server learn of the compaction — then iskron_stand(realm="${realm}", karta="${role(karta, "<role>")}", name="${name}") without take: the seat stays, and its answer carries the human's rules.`,
     returned: (sessionID) => `Iskron: the role word after the compaction was inserted into the current request's system for session ${sessionID}`
   }
 };
@@ -966,6 +966,11 @@ var WATCHDOG = {
   }
 };
 
+// js/delivery/case-label.ts
+function caseRealm(label, realm) {
+  return realm ? `${label} (realm=${JSON.stringify(realm)})` : label;
+}
+
 // js/shared/version.ts
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -985,6 +990,14 @@ function namedFetch(input, init = {}) {
   const headers2 = new Headers(init.headers);
   headers2.set("user-agent", USER_AGENT);
   return fetch(input, { ...init, headers: headers2 });
+}
+
+// js/shared/api/door.ts
+function apiBase(socketUrl) {
+  return httpOrigin(socketUrl) + "/api";
+}
+function httpOrigin(socketUrl) {
+  return new URL(socketUrl).origin.replace(/^wss:/, "https:").replace(/^ws:/, "http:");
 }
 
 // js/shared/lang.ts
@@ -1098,12 +1111,6 @@ var wordsIn = (dict, l) => dict[l ?? lang()];
 var SILENT_FLOOR_MS = Number(process.env[envName("CHANNEL_SILENT_FLOOR_MS")]) || 6e4;
 var EVICTED_CODE = 4e3;
 var FLAP_PAUSES_MS = (process.env[envName("CHANNEL_FLAP_MS")] || "5000,10000,20000,40000,60000").split(",").map(Number).filter((n) => Number.isFinite(n) && n > 0);
-function httpOrigin(socketUrl) {
-  return new URL(socketUrl).origin.replace(/^wss:/, "https:").replace(/^ws:/, "http:");
-}
-function apiBase(socketUrl) {
-  return httpOrigin(socketUrl) + "/api";
-}
 function classifyOrigin(frame, myKarta) {
   const p = frame.provenance ?? {};
   const noAuthor = p.via === "room" && p.from_karta_seq == null && !p.from_standing;
@@ -1423,8 +1430,8 @@ function kindText(kind2, v, f, pending2, aborted) {
   if (aborted) return lapsed ? W4.bodyLapsed(n("refers_to")) : W4.bodyAborted(n("refers_to"));
   if (kind2 === "auto")
     return pick(words(ROOM_AUTO), str(v.code))?.(n("room")) ?? W4.auto(n("code"), n("room"));
-  const ask = askText(kind2, str(v.cause), v);
-  if (ask !== void 0) return ask;
+  const ask2 = askText(kind2, str(v.cause), v);
+  if (ask2 !== void 0) return ask2;
   const reasoning = opt("; ", v.reasoning);
   const op = kind2 === "node" ? pick(NODE_OPS, str(v.op)) : void 0;
   if (op) return W4[op](n("seq"), n("name"), reasoning);
@@ -1833,7 +1840,7 @@ var openCardsText = (frame) => {
   for (const c of cards?.items ?? [])
     lines.push(
       T5.openCard({
-        room: c.room.number,
+        room: caseRealm(`№${c.room.number}`, c.room.realm),
         entry: c.entry_id,
         key: c.key,
         standing: c.asker.standing,
@@ -2082,10 +2089,10 @@ function caseOf(frame) {
   const realm = idOf3(room.realm) || idOf3(f.realm);
   return { room: n, zachin, realm };
 }
-function caseHead(frame, withZachin) {
+function caseHead(frame, withZachin, realm) {
   const c = caseOf(frame);
   if (!c) return "";
-  const no = W().case(need(c.room));
+  const no = caseRealm(W().case(need(c.room)), c.realm || realm);
   return withZachin && c.zachin ? `${no} «${c.zachin}»` : no;
 }
 function userTag(user) {
@@ -2143,14 +2150,15 @@ function directWordReply(frame, origin2) {
   };
   return Object.values(missing).every((x) => !x) ? T().directWordReply(need(f.realm), need(karta), need(p.from_standing), need(frame.id)) : T().noReplyAddress(missing, person);
 }
-function frameToText(frame, raw, withCase = true) {
-  const text4 = frameText(frame, raw, withCase);
+function frameToText(frame, raw, withCase = true, realm) {
+  if (frame && realm && caseOf(frame) && !caseOf(frame)?.realm) frame = { ...frame, realm };
+  const text4 = frameText(frame, raw, withCase, realm);
   if (!frame || !withCase) return text4;
   const cards = openCardsText(frame);
   return hasCards(text4, cards) ? text4 : `${text4}
 ${cards}`;
 }
-function frameText(frame, raw, withCase) {
+function frameText(frame, raw, withCase, realm) {
   if (!frame) return raw;
   const notice = clockNoticeText(frame);
   if (notice) return notice;
@@ -2168,7 +2176,7 @@ function frameText(frame, raw, withCase) {
     const who = rk || origin2 === "platform" ? "" : whoOf2(frame, false);
     const by = [author, who].filter(Boolean).join(", ");
     const withReply = !rk || !CAPTION_REPLY.has(rk.kind);
-    const label = [withCase ? caseHead(frame, true) : "", entry ? `[${entry}]` : ""];
+    const label = [withCase ? caseHead(frame, true, realm) : "", entry ? `[${entry}]` : ""];
     const head2 = `${[...label.filter(Boolean), words3].join(" ")}${by ? ` — ${by}` : ""}${tail(frame, withReply)}`;
     const lines2 = [head2];
     if (text4 && (signOf(frame) || !words3.includes(text4.trim()))) lines2.push(text4);
@@ -2686,6 +2694,17 @@ function isHeadless(ctx, argv = process.argv.slice(2)) {
 
 // js/dsh/hearing.ts
 import { randomUUID } from "node:crypto";
+
+// js/shared/api/channel.ts
+function secretOf(url) {
+  try {
+    const m = /\/channel\/(?:ws|status)\/([^/?#]+)$/.exec(new URL(url).pathname);
+    return m ? decodeURIComponent(m[1]) : null;
+  } catch {
+    return null;
+  }
+}
+var muxUrlOf = (socketUrl) => `${apiBase(socketUrl).replace(/^http/, "ws")}/channel/mux`;
 
 // js/bridge/build.ts
 var BUILD = buildOf(import.meta.url);
@@ -3720,7 +3739,7 @@ var S5 = scoped(() => ({
   asking: /* @__PURE__ */ new Set()
 }));
 var tell = () => {
-  for (const ask of [...S5.asking]) ask();
+  for (const ask2 of [...S5.asking]) ask2();
 };
 function stayAt(left) {
   const now2 = Date.now();
@@ -4467,9 +4486,6 @@ var T3 = scoped(() => ({ turned: false }));
 var LEAVE_CAP_MS = Number(process.env[envName("CASE_LEAVE_MS")]) || 1500;
 var joined = scoped(() => /* @__PURE__ */ new Map());
 
-// js/bridge/muxprobe.ts
-var muxUrlOf = (socketUrl) => `${apiBase(socketUrl).replace(/^http/, "ws")}/channel/mux`;
-
 // js/bridge/muxtick.ts
 var GAP_MS = Number(process.env[envName("PULSE_GAP_MS")]) || 3e4;
 
@@ -4501,14 +4517,6 @@ var entryOf = (channel, id, fields) => ({
   ...id ? { standing_id: id } : {},
   ...fields
 });
-function secretOf(url) {
-  try {
-    const m = /\/channel\/(?:ws|status)\/([^/?#]+)$/.exec(new URL(url).pathname);
-    return m ? decodeURIComponent(m[1]) : null;
-  } catch {
-    return null;
-  }
-}
 
 // js/bridge/muxhold.ts
 var muxes = /* @__PURE__ */ new Map();
@@ -4648,11 +4656,18 @@ onFellBack(
   })
 );
 
+// js/bridge/orderjournal.ts
+var KEEP_MS2 = 24 * 36e5;
+
+// js/bridge/orderack.ts
+var RETRY_MS = (process.env[envName("ORDER_RETRY_MS")] || "1000,2000,5000,15000,30000,60000").split(",").map(Number).filter((n) => Number.isFinite(n) && n > 0);
+var P = scoped(() => ({ timer: null, step: 0 }));
+
 // js/bridge/holdkeep.ts
 var FRESHEN_MS = Number(process.env[envName("HOLD_FRESHEN_MS")]) || HOLD_RECORD_MAX_AGE_MS / 12;
 
 // js/bridge/pauserecord.ts
-var P = scoped(() => ({
+var P2 = scoped(() => ({
   kind: null,
   /** the pause answer for a repeated request (already paused, seat released) */
   answer: null,
@@ -4688,7 +4703,7 @@ var W2 = scoped(() => ({
 }));
 
 // js/bridge/placefields.ts
-var P2 = scoped(() => ({
+var P3 = scoped(() => ({
   model: "",
   /** Session usage (usage.ts, #6271): the last snapshot rides in every register. */
   usage: null,
@@ -4717,15 +4732,39 @@ var S7 = scoped(() => ({
 // js/bridge/context-state.ts
 var S8 = scoped(() => ({ pending: null, fault: null }));
 
+// js/bridge/seatorigin.ts
+import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
+
+// js/shared/serviceid.ts
+var SERVICE_ID = `${ID_PREFIX}service-`;
+
+// js/bridge/seatorigin.ts
+var origin = new AsyncLocalStorage2();
+
+// js/bridge/releases.ts
+var RELEASES_URL = process.env[envName("BRIDGE_RELEASES_URL")]?.trim() || `https://api.github.com/repos/${SKILL_SET}/releases/latest`;
+var RELEASES_PAGE_URL = process.env[envName("BRIDGE_RELEASES_PAGE_URL")]?.trim() || (process.env[envName("BRIDGE_RELEASES_URL")]?.trim() ? null : `https://github.com/${SKILL_SET}/releases/latest`);
+var TAG_TTL_MS = 60 * 60 * 1e3;
+
+// js/bridge/update.ts
+var RAW_URL = process.env[envName("BRIDGE_RAW_URL")]?.trim() || `https://raw.githubusercontent.com/${SKILL_SET}`;
+var envMs2 = (name, dflt) => {
+  const v = Number(process.env[name]);
+  return process.env[name]?.trim() && Number.isFinite(v) && v >= 0 ? v : dflt;
+};
+var CHECK_INTERVAL_MS = envMs2(envName("BRIDGE_CHECK_INTERVAL_MS"), 6 * 60 * 60 * 1e3);
+var FAILED_RETRY_MS = 15 * 60 * 1e3;
+var CHECK_SPREAD_MS = CHECK_INTERVAL_MS / 10;
+var FIRST_SPREAD_MS = 10 * 60 * 1e3;
+var RETRY_FLOOR_MS = envMs2(envName("BRIDGE_RETRY_FLOOR_MS"), 6e4);
+var RETRY_JITTER_MS = envMs2(envName("BRIDGE_RETRY_JITTER_MS"), 6e4);
+var N = scoped(() => ({ pending: null }));
+
+// js/bridge/standtail.ts
+var given = scoped(() => ({ gen: null }));
+
 // js/bridge/context-gate.ts
 var S9 = scoped(() => ({ last: null }));
-
-// js/bridge/orderjournal.ts
-var KEEP_MS2 = 24 * 36e5;
-
-// js/bridge/orderack.ts
-var RETRY_MS = (process.env[envName("ORDER_RETRY_MS")] || "1000,2000,5000,15000,30000,60000").split(",").map(Number).filter((n) => Number.isFinite(n) && n > 0);
-var P3 = scoped(() => ({ timer: null, step: 0 }));
 
 // js/bridge/passportmodel.ts
 var S10 = scoped(() => /* @__PURE__ */ new Map());
@@ -4891,36 +4930,8 @@ var resumeWords = new Proxy({}, {
   get: (_, k) => words(RESUME)[k]
 });
 
-// js/bridge/seatorigin.ts
-import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
-
-// js/shared/serviceid.ts
-var SERVICE_ID = `${ID_PREFIX}service-`;
-
-// js/bridge/seatorigin.ts
-var origin = new AsyncLocalStorage2();
-
-// js/bridge/releases.ts
-var RELEASES_URL = process.env[envName("BRIDGE_RELEASES_URL")]?.trim() || `https://api.github.com/repos/${SKILL_SET}/releases/latest`;
-var RELEASES_PAGE_URL = process.env[envName("BRIDGE_RELEASES_PAGE_URL")]?.trim() || (process.env[envName("BRIDGE_RELEASES_URL")]?.trim() ? null : `https://github.com/${SKILL_SET}/releases/latest`);
-var TAG_TTL_MS = 60 * 60 * 1e3;
-
 // js/bridge/skillrefresh.ts
 var S13 = scoped(() => ({ refreshing: null }));
-
-// js/bridge/update.ts
-var RAW_URL = process.env[envName("BRIDGE_RAW_URL")]?.trim() || `https://raw.githubusercontent.com/${SKILL_SET}`;
-var envMs2 = (name, dflt) => {
-  const v = Number(process.env[name]);
-  return process.env[name]?.trim() && Number.isFinite(v) && v >= 0 ? v : dflt;
-};
-var CHECK_INTERVAL_MS = envMs2(envName("BRIDGE_CHECK_INTERVAL_MS"), 6 * 60 * 60 * 1e3);
-var FAILED_RETRY_MS = 15 * 60 * 1e3;
-var CHECK_SPREAD_MS = CHECK_INTERVAL_MS / 10;
-var FIRST_SPREAD_MS = 10 * 60 * 1e3;
-var RETRY_FLOOR_MS = envMs2(envName("BRIDGE_RETRY_FLOOR_MS"), 6e4);
-var RETRY_JITTER_MS = envMs2(envName("BRIDGE_RETRY_JITTER_MS"), 6e4);
-var N = scoped(() => ({ pending: null }));
 
 // js/bridge/suspend.ts
 var PAUSE_TTL_S = Math.floor(HOLD_RECORD_MAX_AGE_MS / 1e3);
@@ -6124,7 +6135,8 @@ var LINE = `(?:${LANGS.map(countLine).join("|")})`;
 var QUIET2 = new RegExp(`^(?:${LANGS.flatMap(head).join("|")})?(?:${LINE})+$`);
 function compact2(lang2) {
   const T5 = FRAME_TEXT[lang2];
-  const caseHead2 = esc4(flat2(ROOM[lang2].case(HEAD2))).replace(HEAD2, "[^«»():;]+") + "(?:«[^»]*»)?";
+  const realm = String.raw`(?:\(realm="(?:[^"\\]|\\.)*"\))?`;
+  const caseHead2 = esc4(flat2(ROOM[lang2].case(HEAD2))).replace(HEAD2, "[^«»():;]+") + realm + "(?:«[^»]*»)?";
   const count = esc4(flat2(T5.count(HEAD2, N2, 0))).replace(HEAD2, caseHead2).replace(NUM, String.raw`\d+`);
   const gone = esc4(flat2(T5.supersededLines(N2))).replace(NUM, String.raw`\d+`);
   const history = eitherQuote(esc4(flat2(T5.inFull(T5.caseHistory(ARGS, N2)))), String(N2)).replace(ARGS, "[^()]*").replace(NUM, String.raw`-?\d+`);
@@ -6156,7 +6168,11 @@ var CARDS = new RegExp(
       [null, null]
     ];
     const card2 = askers.map(
-      ([standing, karta]) => esc4(flat2(T5.openCard({ room: N2, entry: N2, key: ARGS, standing, karta, askedAt: ARGS }))).replace(NUM, String.raw`\d+`).replaceAll(ARGS, ".+?")
+      ([standing, karta]) => esc4(
+        flat2(
+          T5.openCard({ room: `№${N2}${HEAD2}`, entry: N2, key: ARGS, standing, karta, askedAt: ARGS })
+        )
+      ).replace(NUM, String.raw`\d+`).replace(HEAD2, String.raw`(?:\(realm="(?:[^"\\]|\\.)*"\))?`).replaceAll(ARGS, ".+?")
     );
     const malformed = esc4(flat2(T5.cardsMalformed(N2))).replace(NUM, String.raw`\d+`);
     return [`(?:${count.join("|")})(?:${card2.join("|")})*(?:${malformed})?`];

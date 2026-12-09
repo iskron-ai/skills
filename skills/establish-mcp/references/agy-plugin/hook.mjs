@@ -1,5 +1,4 @@
 // js/cli/agy-hook.ts
-import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join as join4 } from "node:path";
 
@@ -57,7 +56,7 @@ var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.23.0";
+var VERSION = "8.24.0";
 
 // js/delivery/words/take.ts
 var TAKE = {
@@ -365,15 +364,9 @@ var NO_DAEMON_ENV = envName("BRIDGE_NO_DAEMON");
 var TOKEN_ENV = envName("BRIDGE_TOKEN");
 var HARNESS_SESSION_ENV = envName("HARNESS_SESSION");
 
-// js/cli/agy-hook.ts
-var SOCKET_TIMEOUT_MS = Number(process.env[envName("AGY_HOOK_TIMEOUT_MS")]) || 300;
-var HOOK_BUILD = `v${VERSION}+agy-hook`;
-var passThrough = (event) => event === "Stop" ? { decision: "stop" } : { injectSteps: [], terminationBehavior: "" };
-var resolveEvent = (arg, input) => {
-  const raw = arg || input.hookEventName || "";
-  return raw === "PreInvocation" || raw === "PostInvocation" || raw === "Stop" ? raw : "PostInvocation";
-};
-function sendToDaemon(socketPath, cwd, req) {
+// js/shared/seam-hook-client.ts
+import { connect } from "node:net";
+function sendHook(socketPath, cwd, build, req, timeoutMs) {
   return new Promise((resolve3) => {
     let done = false;
     const finish = (v) => {
@@ -383,7 +376,7 @@ function sendToDaemon(socketPath, cwd, req) {
       so.destroy();
       resolve3(v);
     };
-    const timer = setTimeout(() => finish(null), SOCKET_TIMEOUT_MS);
+    const timer = setTimeout(() => finish(null), timeoutMs);
     timer.unref?.();
     const so = connect(socketPath);
     let buf = "";
@@ -395,7 +388,7 @@ function sendToDaemon(socketPath, cwd, req) {
         t: "hello",
         seam: SEAM_PROTOCOL,
         product: PRODUCT,
-        build: HOOK_BUILD,
+        build,
         path: process.argv[1] ?? "",
         argv: [],
         env: {},
@@ -419,6 +412,16 @@ function sendToDaemon(socketPath, cwd, req) {
     });
   });
 }
+
+// js/cli/agy-hook.ts
+var SOCKET_TIMEOUT_MS = Number(process.env[envName("AGY_HOOK_TIMEOUT_MS")]) || 300;
+var HOOK_BUILD = `v${VERSION}+agy-hook`;
+var passThrough = (event) => event === "Stop" ? { decision: "stop" } : { injectSteps: [], terminationBehavior: "" };
+var resolveEvent = (arg, input) => {
+  const raw = arg || input.hookEventName || "";
+  return raw === "PreInvocation" || raw === "PostInvocation" || raw === "Stop" ? raw : "PostInvocation";
+};
+var sendToDaemon = (socketPath, cwd, req) => sendHook(socketPath, cwd, HOOK_BUILD, req, SOCKET_TIMEOUT_MS);
 async function readStdin() {
   const chunks = [];
   for await (const c of process.stdin) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c)));
