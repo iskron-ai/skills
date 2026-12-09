@@ -456,26 +456,23 @@ lintMap("iskron", "skills/iskron/SKILL.md + references/phrasebook.md", [
   ["references/phrasebook.md", null, /^## ([a-z-]+) — /gm, "заголовки разговорника"],
 ]);
 
-// 6. Контракт iskronify живёт в ДВУХ местах, и это нарочно: тело скилла читают
-//    после загрузки, а загружает скилл его описание — номер, стоящий только в
-//    теле, не может сработать триггером никогда, потому что сравнивать его не с
-//    чем, пока не позовут руками. В контексте сессии сходятся ровно описание
-//    скилла и штамп в AGENTS.md, так что несущая копия — та, что в описании.
-//    Две копии расходятся молча, поэтому их равенство держит гейт, а не память.
+// 6. Привязка рабочей папки переехала с YAML-обложки AGENTS.md и счётчика
+//    «КОНТРАКТ AGENTS.md: N» на .iskron.yaml и реестр демона (граф @nks/nks-dev,
+//    узлы #12877, #12884, #12891): iskronify больше не триггерит автопрогоны
+//    по числу контракта в описании и обязан называть .iskron.yaml источником привязки.
 try {
   const p = join(skillsDir, "iskronify", "SKILL.md");
   if (existsSync(p)) {
     const t = readFileSync(p, "utf8");
-    const inDesc = /КОНТРАКТ AGENTS\.md: (\d+)/.exec(t);
-    const inBody = /\*\*Контракт: `(\d+)`\.\*\*/.exec(t);
-    if (!inDesc) fail("skills/iskronify/SKILL.md", "описание не называет контракт («КОНТРАКТ AGENTS.md: N») — без числа в описании скилл не сработает на протухший конфиг");
-    if (!inBody) fail("skills/iskronify/SKILL.md", "тело не называет контракт («**Контракт: `N`.**»)");
-    if (inDesc && inBody && inDesc[1] !== inBody[1]) {
-      fail("skills/iskronify/SKILL.md", `контракт разошёлся: описание говорит ${inDesc[1]}, тело — ${inBody[1]}; штампуется тело, а срабатывает описание`);
+    if (/КОНТРАКТ AGENTS\.md:\s*\d+/.test(t)) {
+      fail("skills/iskronify/SKILL.md", "счётчик «КОНТРАКТ AGENTS.md: N» выведен из употребления (#12877) — привязка живёт в .iskron.yaml, автопрогон по числу контракта запрещён");
+    }
+    if (!t.includes(".iskron.yaml")) {
+      fail("skills/iskronify/SKILL.md", "тело или описание не называет `.iskron.yaml` как файл привязки рабочей папки (#12877)");
     }
   }
 } catch (e) {
-  fail("skills/iskronify/SKILL.md", `не удалось проверить контракт: ${e.message}`);
+  fail("skills/iskronify/SKILL.md", `не удалось проверить контракт привязки: ${e.message}`);
 }
 
 // 6b. Раздел «## Карта» скилла assistant — договор с домом (граф nks-dev,

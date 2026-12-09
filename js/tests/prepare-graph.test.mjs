@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 
-import { coverBlock } from "../shared/coverblock.ts";
+import { parseBindingYaml } from "../shared/binding.ts";
 import { BRIDGE, NODE } from "./status-kit.mjs";
 
 const run = promisify(execFile);
@@ -92,7 +92,7 @@ const graphOf = (args) =>
       ? "Найдено 1 узлов:\n  👨‍💻 Widget Dev (#34, karta 能, Pt/Va/Up, v9) — Держит…"
       : "Найдено 0 узлов.";
 const cover = (dir) =>
-  Object.fromEntries(coverBlock(readFileSync(join(dir, "AGENTS.md"), "utf8"), "iskron"));
+  Object.fromEntries(parseBindingYaml(readFileSync(join(dir, ".iskron.yaml"), "utf8")));
 
 test("контур по атрибуту repository и его стюард — в обложку, под ключом моста", async () => {
   answer = graphOf;
@@ -100,7 +100,12 @@ test("контур по атрибуту repository и его стюард — �
   const dir = await repo();
   const { out } = await prepare(dir, ["--graph", "r7"]);
   assert.deepEqual(out.derived, { holon: "12", agent_role: "34" });
-  assert.deepEqual(cover(dir), { graph: "r7", holon: "12", agent_role: "34" });
+  assert.deepEqual(cover(dir), {
+    graph: "r7",
+    repository: "github.com/acme/widget",
+    holon: "12",
+    agent_role: "34",
+  });
   const calls = seen.filter((s) => s.msg.method === "tools/call").map((s) => s.msg.params);
   assert.deepEqual(
     calls.map((c) => [c.name, c.arguments.realm]),
@@ -131,16 +136,14 @@ test("сеанс закрывается и на отказе сервера по
 });
 
 test("--lang держится после чтения графа: настройка сервера языка не меняет", async () => {
-  answer = graphOf;
+  answer = () => "Найдено 0 узлов.";
   const dir = await repo();
   const extra = {
     ISKRON_BRIDGE_LANG: "",
     ISKRON_BRIDGE_URL: url.replace("127.0.0.1", "localhost"),
   };
   const { out } = await prepare(dir, ["--graph", "r7", "--lang", "en"], extra);
-  assert.match(out.left.find((x) => x.item === "cover.contract")?.why ?? "", /^no contract named/);
-  const s = JSON.parse(readFileSync(join(dir, ".claude", "settings.json"), "utf8"));
-  assert.match(s.hooks.PreToolUse[0].hooks[0].command, /BLOCKED: local agent memory/);
+  assert.match(out.left.find((x) => x.item === "cover.holon")?.why ?? "", /^no holon named/);
 });
 
 test("ответ потоком событий читается так же", async () => {
@@ -186,4 +189,67 @@ test("сервер недоступен или ключа нет — как ра
         f,
       );
   }
+});
+
+test("--ensure создаёт контур и роль adhikarin с attrs.skills, а субхолон не ломает поиск корня (;-фильтр)", async () => {
+  const calls = [];
+  answer = (args) => {
+    calls.push(args);
+    if (args.attrs_filter === "repository:github.com/acme/widget") {
+      return calls.filter((c) => c.attrs_filter === "repository:github.com/acme/widget").length > 1
+        ? "Найдено 1 узлов:\n  📦 widget (#50, holon, Pt/Va/Ad, v1)"
+        : "Найдено 0 узлов.";
+    }
+    if (
+      args.attrs_filter === "parent_repository:github.com/acme/widget;subpath:packages/core/api"
+    ) {
+      return "Найдено 0 узлов.";
+    }
+    if (args.steward_of === "50" && calls.some((c) => c.manifested_as === "adhikarin")) {
+      return "Найдено 1 узлов:\n  🤖 Steward (#51, karta 能, Pt/Va/Ad, v1)";
+    }
+    if (args.steward_of) return "Найдено 0 узлов.";
+    // add_holon / add_karta calls
+    if (args.manifested_as === "adhikarin") {
+      return args.arrows?.some((a) => a.target === "#60")
+        ? "Создан узел (#61)"
+        : "Создан узел (#51)";
+    }
+    return args.attrs?.subpath ? "Создан узел (#60)" : "Создан узел (#50)";
+  };
+  seen.length = 0;
+  const dir = await repo();
+  const rootRes = await prepare(dir, ["--graph", "r7", "--ensure"]);
+  assert.equal(rootRes.code, 0);
+  assert.deepEqual(cover(dir), {
+    graph: "r7",
+    repository: "github.com/acme/widget",
+    holon: "50",
+    agent_role: "51",
+  });
+  const addRole = seen
+    .filter((s) => s.msg.method === "tools/call" && s.msg.params.name === "iskron_add_karta")
+    .map((s) => s.msg.params.arguments)[0];
+  assert.equal(addRole.manifested_as, "adhikarin");
+  assert.equal(addRole.attrs.skills, "iskron,writing,reconcile");
+
+  // 2-level nested subfolder: subpath from git root (`packages/core/api`), `;` AND filter, parent_repository
+  const sub = join(dir, "packages", "core", "api");
+  mkdirSync(sub, { recursive: true });
+  const subRes = await prepare(sub, ["--ensure"]);
+  assert.equal(subRes.code, 0);
+  assert.deepEqual(cover(sub), {
+    graph: "r7",
+    repository: "github.com/acme/widget",
+    subpath: "packages/core/api",
+    holon: "60",
+    agent_role: "61",
+  });
+  assert.ok(
+    calls.some(
+      (c) =>
+        c.attrs_filter === "parent_repository:github.com/acme/widget;subpath:packages/core/api",
+    ),
+    "subholon search must use ;-separated AND attrs_filter",
+  );
 });

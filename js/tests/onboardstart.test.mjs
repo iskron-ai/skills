@@ -70,13 +70,9 @@ for (const mode of ["cover", "fresh-repo", "outside", "halted"]) {
   });
 }
 
-test("startup words name the shipped skill and iskronify branch", () => {
+test("startup words name the shipped onboarding skill", () => {
   const skill = readFileSync(join(REPO, "skills/onboarding/SKILL.md"), "utf8");
-  const bootstrap = readFileSync(join(REPO, "skills/iskronify/SKILL.md"), "utf8");
   assert.match(skill, /^name: onboarding$/m);
-  assert.ok(bootstrap.includes("Ветвь «Первый граф»"));
-  assert.ok(ONBOARD_START.ru.start().includes("«Первый граф»"));
-  assert.ok(!ONBOARD_START.en.start().includes("First graph"), "en names only the skill");
   for (const lang of ["ru", "en"]) {
     assert.equal(typeof ROOT_SEAT[lang].seated, "function");
     assert.equal(typeof ONBOARD_START[lang].start, "function");

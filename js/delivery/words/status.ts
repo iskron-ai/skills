@@ -24,12 +24,12 @@ export interface StatusWords {
   whereClient: (client: string) => string;
 }
 
-const TAKE_PATH_RU =
+const takePathRu = (): string =>
   `iskron_stand с take=true (${TAKE.ru.rule()}) переносит слух и статусный адрес сюда ОДИН раз: адрес остаётся у ЭТОГО экземпляра моста, ` +
   "и поднятый следом сторож его не уносит — по устройству: сторож есть локальный клиент сокета, своего connect он не делает (замер: два вызова занятости подряд при живом стороже, сборка 6.10.1; путь take наблюдала сторона nks-mcp на своей). Прежний держатель получит закрытие 4000 " +
   "(вытесненному отбивать место назад тем же ходом не нужно — ему место рядом, имя.N); входной адрес и очередь места connect не трогает, ждавшее придёт в hello " +
   '(справка iskron_channel action="?", connect); после переноса перевзведи сторожа командой из ответа';
-const TAKE_PATH_EN =
+const takePathEn = (): string =>
   `iskron_stand with take=true (${TAKE.en.rule()}) moves the hearing and the status address here ONCE: the address stays with THIS bridge instance, ` +
   "and a watchdog raised after it does not carry it off — by design: the watchdog is a local client of the socket and makes no connect of its own. The former holder gets close 4000 " +
   "(the evicted one need not take the seat back the same way — it gets a seat beside, name.N); connect does not touch the seat's incoming address and queue, what waited comes in hello " +
@@ -40,8 +40,8 @@ const TWO_ENTRIES_RU =
 const TWO_ENTRIES_EN =
   "If the seat is yours and a bridge of this same session holds it (the session has two iskron entries, the plugin's and the user's), call status with the same tool set you called iskron_stand with: no move is needed.";
 
-const TURNED_RU = `${TWO_ENTRIES_RU} Иначе ${TAKE_PATH_RU}.`;
-const TURNED_EN = `${TWO_ENTRIES_EN} Otherwise ${TAKE_PATH_EN}.`;
+const turnedRu = (): string => `${TWO_ENTRIES_RU} Иначе ${takePathRu()}.`;
+const turnedEn = (): string => `${TWO_ENTRIES_EN} Otherwise ${takePathEn()}.`;
 
 const NOT_HELD_RU = "Отказано (мост): этот мост места не держит, статусного адреса у него нет.";
 const NOT_HELD_EN = "Refused (bridge): this bridge holds no seat, it has no status address.";
@@ -57,14 +57,14 @@ export const STATUS: Readonly<Record<Lang, StatusWords>> = {
     reopeningWhy: () => "сокет переоткрывается — строка опубликована, слух вернётся сам",
     noSeatId: (key) =>
       `Отказано (мост): id места ${key} у моста ещё не известен (hello его не назвал) — без него строка легла бы на все места канала; повтори iskron_stand этого графа.`,
-    takePath: () => TAKE_PATH_RU,
-    turnedGuidance: () => TURNED_RU,
+    takePath: () => takePathRu(),
+    turnedGuidance: () => turnedRu(),
     notHeld: () => NOT_HELD_RU,
     notHeldNone: () =>
       `${NOT_HELD_RU} Назовись одним вызовом iskron_stand(realm, karta, model, status) — занятость можно передать прямо в нём. ` +
-      `Если место слушает другой держатель, iskron_stand скажет это; тогда ${TAKE_PATH_RU}.`,
+      `Если место слушает другой держатель, iskron_stand скажет это; тогда ${takePathRu()}.`,
     notHeldList: (list) =>
-      `${NOT_HELD_RU} Места этого графа на этой машине держат живые мосты: ${list}. ${TURNED_RU}`,
+      `${NOT_HELD_RU} Места этого графа на этой машине держат живые мосты: ${list}. ${turnedRu()}`,
     whereCwd: (cwd) => `каталог ${cwd}`,
     whereClient: (client) => `харнесс ${client}`,
   },
@@ -79,14 +79,14 @@ export const STATUS: Readonly<Record<Lang, StatusWords>> = {
       "the socket is reopening — the line is published, the hearing comes back by itself",
     noSeatId: (key) =>
       `Refused (bridge): the bridge does not yet know the id of the seat ${key} (hello did not name it) — without it the line would land on all seats of the channel; repeat iskron_stand for this graph.`,
-    takePath: () => TAKE_PATH_EN,
-    turnedGuidance: () => TURNED_EN,
+    takePath: () => takePathEn(),
+    turnedGuidance: () => turnedEn(),
     notHeld: () => NOT_HELD_EN,
     notHeldNone: () =>
       `${NOT_HELD_EN} Introduce yourself with one call iskron_stand(realm, karta, model, status) — busyness can be passed right in it. ` +
-      `If another holder listens on the seat, iskron_stand will say so; then ${TAKE_PATH_EN}.`,
+      `If another holder listens on the seat, iskron_stand will say so; then ${takePathEn()}.`,
     notHeldList: (list) =>
-      `${NOT_HELD_EN} Seats of this graph on this machine are held by live bridges: ${list}. ${TURNED_EN}`,
+      `${NOT_HELD_EN} Seats of this graph on this machine are held by live bridges: ${list}. ${turnedEn()}`,
     whereCwd: (cwd) => `directory ${cwd}`,
     whereClient: (client) => `harness ${client}`,
   },

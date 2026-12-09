@@ -15,7 +15,7 @@ const RU = `${COVER}\n## Жизненный цикл сессии\n- прави�
 test("claude code: a cover with only the graph — the early word, on to the onboarding", () => {
   const said = start(repo({ agents: EARLY }))?.additionalContext ?? "";
   assert.match(said, /r7/);
-  assert.match(said, /iskronify, «Первый граф», с недостающего шага/);
+  assert.match(said, /продолжи onboarding/);
   assert.doesNotMatch(said, /iskron_stand/, "not the full start word");
   assert.equal(start(repo({ agents: EARLY }), "compact"), null);
   const own = {
@@ -29,7 +29,7 @@ test("opencode: a cover with only the graph — the early word on the root's fir
   try {
     const first = await rec.prompt("root", "hello");
     assert.match(first, /r7/);
-    assert.match(first, /iskronify, «Первый граф», с недостающего шага/);
+    assert.match(first, /продолжи onboarding/);
   } finally {
     await rec.stop();
   }

@@ -1,5 +1,24 @@
 {
   "iskron-agy": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./hook.mjs SessionStart",
+        "timeout": 5
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "ask_question",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hook.mjs PreToolUse",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "PreInvocation": [
       {
         "type": "command",

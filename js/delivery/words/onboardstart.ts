@@ -9,10 +9,10 @@ export interface OnboardStartWords {
 export const ONBOARD_START: Readonly<Record<Lang, OnboardStartWords>> = {
   ru: {
     start: () =>
-      "Репо не выровнен: предложи человеку onboarding (iskronify, «Первый граф»); его запрос это не задерживает.",
+      "Папка не подключена к Искрону: предложи человеку onboarding; его запрос это не задерживает.",
   },
   en: {
     start: () =>
-      "This repository is not yet aligned for the agent — offer the person the onboarding skill; it does not hold up their request.",
+      "This folder is not yet attached — offer the person the onboarding skill; it does not hold up their request.",
   },
 };

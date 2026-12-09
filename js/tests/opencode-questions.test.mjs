@@ -15,7 +15,7 @@ after(() => rmSync(SANDBOX, { recursive: true, force: true }));
 test("OpenCode: removes question on registry replay and denies direct permission checks; graph ask survives", async () => {
   const directory = join(SANDBOX, "own");
   mkdirSync(join(directory, ".git"), { recursive: true });
-  writeFileSync(join(directory, "AGENTS.md"), "---\niskron:\n  graph: r5\n---\n");
+  writeFileSync(join(directory, ".iskron.yaml"), "graph: r5\n");
   const rec = await plugin(
     { ISKRON_ROOT_SEAT: "0" },
     {
@@ -31,12 +31,12 @@ test("OpenCode: removes question on registry replay and denies direct permission
     for (const effect of ["allow", "ask"])
       assert.equal(await rec.ask("question", {}, "question", ["*"], effect), "deny");
     assert.equal(await rec.ask("iskron_case", {}, "iskron_case", ["*"], "allow"), "allow");
-    rmSync(join(directory, "AGENTS.md"));
+    rmSync(join(directory, ".iskron.yaml"));
     assert.equal(await rec.ask("question", {}, "question", ["*"], "allow"), "allow");
     await rec.ctx.tool.reload();
     assert.equal(rec.tools().has("question"), true);
     assert.equal(await rec.ask("question", {}, "question", ["*"], "allow"), "allow");
-    writeFileSync(join(directory, "AGENTS.md"), "---\niskron:\n  graph: r5\n---\n");
+    writeFileSync(join(directory, ".iskron.yaml"), "graph: r5\n");
     assert.equal(await rec.ask("question", {}, "question", ["*"], "allow"), "deny");
     await rec.ctx.tool.reload();
     assert.equal(rec.tools().has("question"), false);
@@ -75,7 +75,7 @@ for (const kind of ["outside", "uncovered", "plain-agents", "foreign", "hooks-on
       for (const cb of rec.hooks["permission.evaluate"] ?? []) await cb(event);
       assert.deepEqual(event, { action: "question", effect: "ask", message: "foreign policy" });
       if (kind === "uncovered") {
-        writeFileSync(join(directory, "AGENTS.md"), "---\niskron:\n  graph: r5\n---\n");
+        writeFileSync(join(directory, ".iskron.yaml"), "graph: r5\n");
         assert.equal(await rec.ask("question", {}, "question", ["*"], "allow"), "deny");
         await rec.ctx.tool.reload();
         assert.equal(rec.tools().has("question"), false);
