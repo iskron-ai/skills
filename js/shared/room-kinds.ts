@@ -71,6 +71,8 @@ const RULES: Readonly<Record<string, Rule>> = {
   auto: "batch",
   // The orchestrator took the call (#12742): a platform line addressed to no one.
   taken: "batch",
+  // The orchestrator refused to raise the call (#12929): a platform line addressed to no one.
+  refused: "batch",
 };
 
 export interface RoomKind {
@@ -163,6 +165,8 @@ function kindText(kind: string, v: Rec, f: Rec, pending: boolean, aborted: boole
       return W.link(n("room"), n("rel"));
     case "taken":
       return W.taken(n("refers_to"));
+    case "refused":
+      return W.refused(n("refers_to"), str(v.reason) || str(f.reason) || "?");
     default:
       return "";
   }
