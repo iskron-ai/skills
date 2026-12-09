@@ -146,6 +146,11 @@ export async function leadingDsh(
     PATH: orca ? `${bin}:${process.env.PATH}` : withoutOrca(bin),
     FAKE_DSH_LOG: dshLog,
     FAKE_ORCA_LOG: orcaLog,
+    // A stand-in harness that stands a real seat through this daemon (fake-seat.mjs).
+    FAKE_SEAT_SERVER: `${fake.base}/mcp`,
+    FAKE_SEAT_AUTH: dir,
+    FAKE_SEAT_REALM: REALM,
+    FAKE_SEAT_KARTA: "931",
     ...env,
   };
   let daemon;

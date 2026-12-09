@@ -8,7 +8,6 @@ import { test } from "node:test";
 import { REALM, ROOM } from "./dsh-kit.mjs";
 import { headlessInvite, leadingHeadless, MODELS } from "./headless-kit.mjs";
 
-const SEAT = "11111111-1111-4111-8111-111111111111";
 const PERSON_SEAT = "44444444-4444-4444-8444-444444444444";
 const KARTA = "22222222-2222-4222-8222-222222222222";
 const LEAD = "33333333-3333-4333-8333-333333333333";
@@ -25,35 +24,40 @@ const entry = (id, kind, extra = {}) => ({
   payload: {},
   ...extra,
 });
-const share = (n) =>
+const share = (n, seat) =>
   entry(n - 1, "progress", {
-    author_standing_id: SEAT,
+    author_standing_id: seat,
     line: { key: "probe-share", verdict: "partial" },
     payload: { verdict: "partial" },
   });
 const inviteEntry = (n) => entry(n, "invite", { to_karta_node_id: KARTA });
-const seatSignal = (n) => ({
+const seatSignal = (n, seat) => ({
   cursor: `s-${n}`,
   spawned_for: { invite: n, room: ROOM },
-  standing: SEAT,
+  standing: seat,
 });
 const stopsSent = (o) => o.fake.state.orders.human.filter((h) => h.body?.reason_code);
 
+/** Launched; the substitute's bridge stood the call's seat, the tape named it, and the run
+ * bound it — the seat its own process holds (#12904). */
 async function raised(t, n, env = {}) {
   const o = await leadingHeadless(t, "pi", {
-    env: { FAKE_HEADLESS_HOLD_MS: "5000", ...env },
-    caseRoom: { status: "open", entries: [share(n), inviteEntry(n)] },
+    env: { FAKE_HEADLESS_HOLD_MS: "12000", ...env },
+    caseRoom: { status: "open", entries: [inviteEntry(n)] },
   });
   await o.queue([headlessInvite("pi", n)]);
   const first = await o.step();
   assert.match(first.out, new RegExp(`invite ${n}: launched`), first.out + first.err);
-  await o.queue([], [seatSignal(n)]);
+  const seat = await o.seat();
+  await o.room("open", [share(n, seat), inviteEntry(n)]);
+  await o.queue([], [seatSignal(n, seat)]);
   await o.step();
-  return o;
+  await o.until(n, (r) => r.standing_id === seat, 20_000);
+  return { o, seat };
 }
 
 test("pi: launched as -p --mode json with its own session uuid, the extension and the model, in the run's tree", async (t) => {
-  const o = await raised(t, 51);
+  const { o } = await raised(t, 51);
   const run = o.run(51);
   assert.equal(run.harness, "pi");
   const [call, ...more] = o.calls();
@@ -74,19 +78,19 @@ test("pi: launched as -p --mode json with its own session uuid, the extension an
 });
 
 test("pi: a clean turn end with an open partial sleeps — no stop order; a word to a person's seat wakes nothing; a word to the call's seat continues the same session in the same tree", async (t) => {
-  const o = await raised(t, 61);
+  const { o, seat } = await raised(t, 61);
   const slept = await o.until(61, (r) => r.state === "dormant", 30_000);
   assert.equal(slept.dsh.final, "completed");
   assert.equal(slept.dsh.exit, "0");
   assert.equal(stopsSent(o).length, 0, "no stop before the sleep is judged");
   assert.equal(slept.order_id, undefined);
-  const room = (entries) => o.room("open", [share(61), inviteEntry(61), ...entries]);
+  const room = (entries) => o.room("open", [share(61, seat), inviteEntry(61), ...entries]);
   await room([entry(62, "said", { to_standing_id: PERSON_SEAT })]);
   await o.step();
   assert.equal(o.calls().length, 1, "a word to a seat no run of ours has wakes nothing");
   await room([
     entry(62, "said", { to_standing_id: PERSON_SEAT }),
-    entry(63, "said", { to_standing_id: SEAT }),
+    entry(63, "said", { to_standing_id: seat }),
   ]);
   const woke = await o.step();
   assert.match(woke.out, /invite 61: dormant_woken_63, launched/, woke.out);
@@ -100,7 +104,7 @@ test("pi: a clean turn end with an open partial sleeps — no stop order; a word
 });
 
 test("pi: exit 0 with stopReason error is no clean end — no sleep, the run ends as an exit", async (t) => {
-  const o = await raised(t, 71, { FAKE_PI_MODE: "error", FAKE_HEADLESS_HOLD_MS: "1500" });
+  const { o } = await raised(t, 71, { FAKE_PI_MODE: "error", FAKE_HEADLESS_HOLD_MS: "8000" });
   const gone = await o.until(71, (r) => !!r.dsh?.exit, 30_000);
   assert.equal(gone.dsh.exit, "0", "pi exits 0 although the model failed");
   assert.equal(gone.dsh.final, "error");

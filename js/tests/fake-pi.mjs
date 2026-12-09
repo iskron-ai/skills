@@ -9,6 +9,8 @@
 // — the time between the session header and the turn's end.
 import { appendFileSync } from "node:fs";
 
+import { seated } from "./fake-seat.mjs";
+
 const argv = process.argv.slice(2);
 const after = (flag) => {
   const at = argv.indexOf(flag);
@@ -41,6 +43,7 @@ say({
   cwd: process.cwd(),
 });
 say({ type: "agent_start" });
+await seated(`pi-${process.pid}`);
 const message = {
   role: "assistant",
   content: [{ type: "text", text: "ok" }],

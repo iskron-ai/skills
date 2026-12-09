@@ -1,6 +1,8 @@
 // A leading daemon for the headless probes (graph @nks/nks-dev, #12904): the dsh kit's daemon,
 // fake NKS and checkout, with a description of adapter bridge offering one headless harness
-// whose `bin` is its substitute (fake-<harness>.mjs) recording every launch.
+// whose `bin` is its substitute (fake-<harness>.mjs) recording every launch. The substitute
+// stands the call's seat through the daemon with a real bridge child (fake-seat.mjs) — the seat
+// the run's own process registered; `seat: false` — it stands none.
 import {
   existsSync,
   mkdtempSync,
@@ -13,17 +15,26 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { BUILT_BRIDGE } from "./built.mjs";
 import { invite as dshInvite, leadingDsh } from "./dsh-kit.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
+const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const MODELS = { pi: "local-probe/mock", claude: "claude-probe-model" };
 
 export const headlessInvite = (harness, entry, attrs = {}) =>
   dshInvite(entry, { harness, model: MODELS[harness], ...attrs });
 
+const lines = (f) =>
+  existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse) : [];
+
 /** harness — a key of MODELS; offer — over the offer's keys; env — the daemon's, over the kit's. */
-export async function leadingHeadless(t, harness, { offer = {}, env = {}, ...options } = {}) {
+export async function leadingHeadless(
+  t,
+  harness,
+  { offer = {}, env = {}, seat = true, ...options } = {},
+) {
   const box = realpathSync.native(mkdtempSync(join(tmpdir(), `iskron-${harness}-`)));
   t.after(() => rmSync(box, { recursive: true, force: true }));
   const bin = join(box, harness);
@@ -41,16 +52,27 @@ export async function leadingHeadless(t, harness, { offer = {}, env = {}, ...opt
         ...offer,
       },
     }),
-    env: { FAKE_HEADLESS_LOG: log, ...env },
+    env: { FAKE_HEADLESS_LOG: log, ...(seat ? { FAKE_SEAT_BRIDGE: BRIDGE } : {}), ...env },
     ...options,
   });
+  // The register carries the pair (stand.test.mjs): the fake takes spawned_for and answers fields.
+  o.fake.state.structured = true;
+  o.fake.state.futureArgs.iskron_channel = ["spawned_for"];
   return {
     ...o,
     bin,
     extension,
-    calls: () =>
-      existsSync(log)
-        ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse)
-        : [],
+    calls: () => lines(log),
+    /** The seats the substitutes stood: harness pid, bridge pid, standing id. */
+    seats: () => lines(`${log}.seats`),
+    /** The id of the k-th seat a substitute stood, once it stands. */
+    async seat(k = 0, ms = 20_000) {
+      for (const end = Date.now() + ms; Date.now() < end;) {
+        const s = lines(`${log}.seats`)[k];
+        if (s?.standing) return s.standing;
+        await new Promise((d) => setTimeout(d, 100));
+      }
+      throw new Error(`no seat stood: ${JSON.stringify(lines(`${log}.seats`))}`);
+    },
   };
 }

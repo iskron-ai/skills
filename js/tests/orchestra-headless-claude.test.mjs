@@ -8,7 +8,6 @@ import { test } from "node:test";
 import { REALM, ROOM } from "./dsh-kit.mjs";
 import { headlessInvite, leadingHeadless, MODELS } from "./headless-kit.mjs";
 
-const SEAT = "11111111-1111-4111-8111-111111111111";
 const KARTA = "22222222-2222-4222-8222-222222222222";
 const LEAD = "33333333-3333-4333-8333-333333333333";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -24,31 +23,37 @@ const entry = (id, kind, extra = {}) => ({
   payload: {},
   ...extra,
 });
-const share = (n) =>
+const share = (n, seat) =>
   entry(n - 1, "progress", {
-    author_standing_id: SEAT,
+    author_standing_id: seat,
     line: { key: "probe-share", verdict: "partial" },
     payload: { verdict: "partial" },
   });
 const inviteEntry = (n) => entry(n, "invite", { to_karta_node_id: KARTA });
-const seatSignal = (n) => ({
+const seatSignal = (n, seat) => ({
   cursor: `s-${n}`,
   spawned_for: { invite: n, room: ROOM },
-  standing: SEAT,
+  standing: seat,
 });
 const flag = (argv, f) => argv[argv.indexOf(f) + 1];
 
+/** Launched; the MCP entry's bridge stood the call's seat and the run bound it (#12904). */
 async function raised(t, n, { env = {}, offer = {} } = {}) {
   const o = await leadingHeadless(t, "claude", {
     offer,
-    env: { FAKE_HEADLESS_HOLD_MS: "5000", ...env },
-    caseRoom: { status: "open", entries: [share(n), inviteEntry(n)] },
+    env: { FAKE_HEADLESS_HOLD_MS: "12000", ...env },
+    caseRoom: { status: "open", entries: [inviteEntry(n)] },
   });
   await o.queue([headlessInvite("claude", n)]);
   const first = await o.step();
   assert.match(first.out, new RegExp(`invite ${n}: launched`), first.out + first.err);
-  await o.queue([], [seatSignal(n)]);
+  const seat = await o.seat();
+  o.share = (entries = []) => o.room("open", [share(n, seat), inviteEntry(n), ...entries]);
+  await o.share();
+  await o.queue([], [seatSignal(n, seat)]);
   await o.step();
+  await o.until(n, (r) => r.standing_id === seat, 20_000);
+  o.seatId = seat;
   return o;
 }
 
@@ -92,7 +97,7 @@ test("claude: a clean result with an open partial sleeps; a word to the call's s
   const slept = await o.until(62, (r) => r.state === "dormant", 30_000);
   assert.equal(slept.dsh.final, "completed");
   assert.equal(o.fake.state.orders.human.filter((h) => h.body?.reason_code).length, 0);
-  await o.room("open", [share(62), inviteEntry(62), entry(63, "said", { to_standing_id: SEAT })]);
+  await o.share([entry(63, "said", { to_standing_id: o.seatId })]);
   const woke = await o.step();
   assert.match(woke.out, /invite 62: dormant_woken_63, launched/, woke.out);
   const [first, again] = o.calls();
@@ -103,7 +108,7 @@ test("claude: a clean result with an open partial sleeps; a word to the call's s
 
 test("claude: result is_error with exit 1 is no clean end — no sleep", async (t) => {
   const o = await raised(t, 72, {
-    env: { FAKE_CLAUDE_MODE: "error", FAKE_HEADLESS_HOLD_MS: "1500" },
+    env: { FAKE_CLAUDE_MODE: "error", FAKE_HEADLESS_HOLD_MS: "8000" },
   });
   const gone = await o.until(72, (r) => !!r.dsh?.exit, 30_000);
   assert.equal(gone.dsh.exit, "1");

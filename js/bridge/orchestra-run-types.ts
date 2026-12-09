@@ -131,6 +131,10 @@ export interface Run {
    * (composition_empty, no_join, client_exited). */
   sent?: { order?: string; seat: string; reason: string }[];
   standing_id?: string;
+  /** A headless run's seats the tape named with its pair but not yet proven its own (#12904):
+   * by seat id, each with its composition so far. A bridge of the run's own process tree seen
+   * holding one binds it as `standing_id` (orchestra-headless-seat.ts); the rest are not ours. */
+  seat_claims?: Record<string, { n?: number; rooms?: number; sat?: boolean; idle_due?: boolean }>;
   n?: number;
   rooms?: number;
   sat?: boolean;

@@ -1,0 +1,66 @@
+// A real seat for the headless stand-ins (graph @nks/nks-dev, #12904): the harness stand-in raises
+// the built bridge as its own child — as pi's extension and Claude Code's MCP entry do — through
+// the kit's daemon (FAKE_SEAT_AUTH), and stands the call's role with the spawned-for pair the
+// environment carries. The daemon then holds the seat by this child's pid, inside the run's tree.
+// FAKE_SEAT_BRIDGE — the bridge file; FAKE_SEAT_SERVER — the MCP address; FAKE_SEAT_REALM,
+// FAKE_SEAT_KARTA — the role. Without FAKE_SEAT_BRIDGE no seat is stood.
+import { spawn } from "node:child_process";
+import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+
+const INIT = {
+  protocolVersion: "2025-06-18",
+  capabilities: { experimental: { "iskron/structured": {} } },
+  clientInfo: { name: "headless-probe", version: "0" },
+};
+
+/** Stand the seat and record it beside the launch log: harness pid, bridge pid, seat id. */
+export async function seated(name) {
+  const seat = await standSeat(name);
+  if (seat.child)
+    appendFileSync(
+      `${process.env.FAKE_HEADLESS_LOG}.seats`,
+      JSON.stringify({ harness: process.pid, bridge: seat.child.pid, standing: seat.standing }) +
+        "\n",
+    );
+}
+
+/** The stood seat's id (null — none), and the child to end with the stand-in. */
+export async function standSeat(name) {
+  const file = process.env.FAKE_SEAT_BRIDGE;
+  if (!file) return { standing: null, child: null };
+  const child = spawn(
+    process.execPath,
+    [file, process.env.FAKE_SEAT_SERVER, "--no-browser", "--auth-dir", process.env.FAKE_SEAT_AUTH],
+    { stdio: ["pipe", "pipe", "ignore"] },
+  );
+  const waiting = new Map();
+  createInterface({ input: child.stdout }).on("line", (l) => {
+    let m;
+    try {
+      m = JSON.parse(l);
+    } catch {
+      return;
+    }
+    waiting.get(m.id)?.(m);
+  });
+  let seq = 0;
+  const call = (method, params) =>
+    new Promise((done) => {
+      const id = ++seq;
+      waiting.set(id, done);
+      child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+    });
+  await call("initialize", INIT);
+  child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
+  const r = await call("tools/call", {
+    name: "iskron_stand",
+    arguments: {
+      realm: process.env.FAKE_SEAT_REALM,
+      karta: process.env.FAKE_SEAT_KARTA,
+      name,
+    },
+  });
+  const seat = r.result?.structuredContent?.seats?.[0];
+  return { standing: seat?.seat_id ?? null, child };
+}

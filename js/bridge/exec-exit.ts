@@ -9,6 +9,7 @@ import { goDormant } from "./orchestra-dsh-dormant.ts";
 import { confirmStop, endDshUnseated, observeDsh } from "./orchestra-dsh-proc.ts";
 import { cleanDshExit, ownStopExpired } from "./orchestra-exit-settle.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
+import { bindOwnSeats } from "./orchestra-headless-seat.ts";
 import { processEnd } from "./orchestra-process-end.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import { LIVE, readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
@@ -33,6 +34,8 @@ export async function observeExec(
   holders?: () => SeatHolder[],
 ): Promise<void> {
   let runs = readRuns(authDir);
+  // A headless run's seat is the one a bridge of its own tree holds, not the pair's (#12904).
+  if (await bindOwnSeats(runs, holders)) writeRuns(authDir, runs);
   for (const [key, r] of Object.entries(runs)) {
     // A headless stop sent is done once its whole captured tree is gone, whatever the row's state.
     if (r.dsh?.signalled && !r.dsh.terminated && (await confirmStop(r))) writeRuns(authDir, runs);
