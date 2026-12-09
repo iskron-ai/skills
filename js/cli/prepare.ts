@@ -13,6 +13,7 @@ import { setOnboardMuted } from "../shared/folderreg.ts";
 import { setLang, words } from "../shared/lang.ts";
 import {
   deriveFolderTitle,
+  detectExistingMode,
   inspectGeometry,
   isExistingDir,
   mergeBinding,
@@ -157,7 +158,7 @@ export async function runPrepare(argv: string[]): Promise<void> {
     });
   }
   const mode: PrepareMode =
-    (f["--mode"] as PrepareMode | undefined) ?? (a.exclude ? "stealth" : "repo");
+    (f["--mode"] as PrepareMode | undefined) ?? (a.exclude ? "stealth" : detectExistingMode(geom));
   const initial = mergeBinding(
     geom.dir,
     {

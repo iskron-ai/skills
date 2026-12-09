@@ -966,3 +966,51 @@ test("5. slice:reality steward-only write guard refuses foreign role edits while
     "foreign agent must be allowed to pose vimarsha on slice:reality",
   );
 });
+
+test("11. prepare without --mode preserves existing registry or stealth binding mode", () => {
+  const regDir = nextDir("nongit-preserve");
+  const r1 = runPrepare(regDir, [
+    "--graph",
+    "r15",
+    "--holon",
+    "210",
+    "--agent-role",
+    "211",
+    "--mode",
+    "registry",
+  ]);
+  assert.equal(r1.status, 0);
+  assert.equal(existsSync(join(regDir, ".iskron.yaml")), false);
+
+  // Re-running `prepare --dir <dir> --ensure` without `--mode` (as iskronify Step 1 runs)
+  // must keep `mode: "registry"` and never drop `.iskron.yaml` onto disk.
+  const r2 = runPrepare(regDir, ["--ensure"]);
+  assert.equal(r2.status, 0);
+  assert.equal(r2.out?.mode, "registry");
+  assert.equal(existsSync(join(regDir, ".iskron.yaml")), false);
+  const prevAuth = process.env.ISKRON_BRIDGE_AUTH_DIR;
+  process.env.ISKRON_BRIDGE_AUTH_DIR = join(scratch, "auth-prep");
+  try {
+    assert.deepEqual(readCover(regDir), { realm: "r15", karta: "211" });
+  } finally {
+    if (prevAuth === undefined) delete process.env.ISKRON_BRIDGE_AUTH_DIR;
+    else process.env.ISKRON_BRIDGE_AUTH_DIR = prevAuth;
+  }
+
+  // Stealth repo re-run without `--mode` preserves `mode: "stealth"`.
+  const stealthRepo = gitRepo("https://github.com/acme/stealth-preserve.git");
+  const s1 = runPrepare(stealthRepo, [
+    "--graph",
+    "r15",
+    "--holon",
+    "310",
+    "--agent-role",
+    "311",
+    "--mode",
+    "stealth",
+  ]);
+  assert.equal(s1.status, 0);
+  const s2 = runPrepare(stealthRepo, ["--ensure"]);
+  assert.equal(s2.status, 0);
+  assert.equal(s2.out?.mode, "stealth");
+});
