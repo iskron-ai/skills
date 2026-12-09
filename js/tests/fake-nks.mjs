@@ -325,6 +325,9 @@ export async function startFakeNks(opts = {}) {
     acceptLanguage: new Set(), // значения Accept-Language запросов к /mcp ("" — заголовка не было)
     rooms: [],
     caseRooms: {}, // /control {caseRooms: {id: {status, entries}}}; separate from board rooms
+    takes: [], // POST /api/cases/v1/realms/{realm}/invites/take as they came: {realm, body, bearer, session}
+    takeAnswer: null, // {status, body?}: the take door answers so; null — 201 {room, entry_id}
+    onTake: null, // (body) => void: the probe looks at the world when a take comes
     // Такт-чтение оркестратора (№1225 [23], двери #4951/#6010): /control кладёт целиком
     // { realms: { "<canon>": { invites: [], signals: [], refuse?: код } } }.
     orchestra: null,
@@ -353,6 +356,9 @@ export async function startFakeNks(opts = {}) {
     endVest: opts.endVest ?? false,
     vestsRefused: [], // the vests an api without it refused (endVest: false) — out of endEvents
     endEvents: [], // every end event's body as it came, answered or not
+    // One order of arrival across doors, where a probe asks which came first: "event:<reason|event>",
+    // "call:<tool>:<action>", "ack:<state>" (fake-orders.mjs), "take" (the orchestrator's take).
+    trail: [],
     // The harness session the dispatcher subscription named, by channel (nks-api, №6388 [24]): an
     // end event with session_id ends only the channel's seats of exactly that session; a channel
     // subscribed without one (or held by its own per-seat socket) has none — nothing is selected.
@@ -589,6 +595,25 @@ export async function startFakeNks(opts = {}) {
     }
     if (await ordersRoute(st, req, res, p, { json, body, wsFrame })) return;
 
+    // The orchestrator's take of a call (#12742; the door — #48 in case №6432): every body as it
+    // came, with the realm, the bearer and the session header; takeAnswer {status, body?} — that
+    // answer (a body without `code` is a route's own refusal), otherwise 201 {room, entry_id};
+    // onTake — the probe's eye at the moment the take arrives.
+    const takeRoute = /^\/api\/cases\/v1\/realms\/([^/]+)\/invites\/take$/.exec(p);
+    if (takeRoute && req.method === "POST") {
+      const asked = JSON.parse((await body(req)) || "{}");
+      st.takes.push({
+        realm: decodeURIComponent(takeRoute[1]),
+        body: asked,
+        bearer: (req.headers.authorization || "").replace(/^Bearer /, ""),
+        session: req.headers["x-nks-session-id"] ?? null,
+      });
+      st.trail.push("take");
+      st.onTake?.(asked);
+      const a = st.takeAnswer;
+      if (a) return json(res, a.status, a.body ?? { title: "Not Found" });
+      return json(res, 201, { room: asked.room, entry_id: 100 + st.takes.length });
+    }
     const caseRoute = /^\/api\/rooms\/([^/]+)(\/history)?$/.exec(p);
     if (caseRoute && req.method === "GET") {
       const bearer = (req.headers.authorization || "").replace(/^Bearer /, "");
@@ -742,6 +767,7 @@ export async function startFakeNks(opts = {}) {
     const endRoute = p.startsWith("/api/channel/ws/") && p.endsWith("/event");
     if (endRoute && req.method === "POST") {
       st.endEvents.push(JSON.parse((await body(req)) || "{}"));
+      st.trail.push(`event:${st.endEvents.at(-1).reason ?? st.endEvents.at(-1).event}`);
       const e = st.endEvent;
       if (e === "drop") return req.socket.destroy(); // a network error: no answer at all
       if (st.endEvents.at(-1)?.event === "session_ended" && !st.endVest) {
@@ -1377,6 +1403,7 @@ export async function startFakeNks(opts = {}) {
       if (msg.method === "tools/call" && msg.params) {
         const { name, arguments: sent } = msg.params;
         st.calls.push({ name, arguments: structuredClone(sent ?? {}) });
+        st.trail.push(`call:${name}:${sent?.action ?? ""}`);
         // Медленный api на выходе из дела (/control {case_leave_hang}): leave не отвечает вовсе.
         if (st.caseLeaveHang && name === "iskron_case" && sent?.action === "leave") return;
         if (st.caseJoinDelayMs && name === "iskron_case" && sent?.action === "join")

@@ -36,6 +36,33 @@ export function caseHistory(
   );
 }
 
+/** The call to take: the case and the invite's number in it. */
+export interface TakeBody {
+  room: string;
+  invite: number;
+}
+
+/** A take's answer: 201 {room, entry_id}; a refusal's code rides the body. */
+export type TakeAnswer = { room?: unknown; entry_id?: unknown; code?: unknown } & Refusal;
+
+/**
+ * POST /cases/v1/realms/{realm}/invites/take — the machine's account takes the call before the
+ * launch (#12742); a repeat by the same account is 201 again.
+ */
+export function takeInvite(
+  base: string,
+  realm: string,
+  body: TakeBody,
+  init: Init,
+): Promise<Answer<TakeAnswer>> {
+  return ask(
+    `${base}/cases/v1/realms/${encodeURIComponent(realm)}/invites/take`,
+    "POST",
+    init,
+    body,
+  );
+}
+
 /** GET /rooms/{id} — the case with its status. */
 export function caseOf(base: string, id: string, init: Init): Promise<Answer<unknown>> {
   return ask(room(base, id), "GET", init);

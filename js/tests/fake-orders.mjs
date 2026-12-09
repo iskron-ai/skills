@@ -182,6 +182,7 @@ export async function ordersRoute(st, req, res, p, { json, body, wsFrame }) {
   if (!authed) return (json(res, 401, { error: "unauthorized" }), true);
   const order = st.orders.list.get(decodeURIComponent(m[1]));
   // sockets — open channel sockets when the answer came: the bridge still held the seat or not.
+  st.trail?.push(`ack:${ask.state}`);
   st.orders.acks.push({
     id: m[1],
     state: ask.state,
