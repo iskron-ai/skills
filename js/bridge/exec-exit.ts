@@ -6,7 +6,7 @@ import { execExited } from "./exec-client-exit.ts";
 import { execBound, importAttempt } from "./exec-launch.ts";
 import { bindExecRaised } from "./exec-raised.ts";
 import { goDormant } from "./orchestra-dsh-dormant.ts";
-import { endDshUnseated, observeDsh } from "./orchestra-dsh-proc.ts";
+import { confirmStop, endDshUnseated, observeDsh } from "./orchestra-dsh-proc.ts";
 import { cleanDshExit, ownStopExpired } from "./orchestra-exit-settle.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
 import { processEnd } from "./orchestra-process-end.ts";
@@ -34,6 +34,8 @@ export async function observeExec(
 ): Promise<void> {
   let runs = readRuns(authDir);
   for (const [key, r] of Object.entries(runs)) {
+    // A headless stop sent is done once its whole captured tree is gone, whatever the row's state.
+    if (r.dsh?.signalled && !r.dsh.terminated && (await confirmStop(r))) writeRuns(authDir, runs);
     if (!(r.exec || r.tree) || !LIVE.includes(r.state)) continue;
     if (r.exec) importAttempt(r, authDir);
     if (r.exec?.session && !execBound(r, authDir)) {

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 
-import { exits, observeDsh } from "../bridge/orchestra-dsh-proc.ts";
+import { confirmStop, exits, observeDsh } from "../bridge/orchestra-dsh-proc.ts";
 import { alive, harness, settle, stoppedRun } from "./headless-proc-kit.mjs";
 
 const launched = (mark) => ["-p", "--session-id", randomUUID(), "--name", mark, "brief"];
@@ -21,6 +21,8 @@ test("headless proc: the stop puts out the run's whole tree — the MCP child in
   const run = stoppedRun(ours.root, mark);
   await observeDsh(run, () => [{ pid: process.pid, seats: ["other"], ids: ["seat-other"] }]);
   await settle();
+  // The stop is done once the whole captured tree reads gone.
+  await confirmStop(run);
   assert.equal(run.dsh.terminated, "stopped", JSON.stringify(run.dsh));
   assert.equal(alive(ours.root), false, "the harness is put out");
   assert.equal(alive(ours.child), false, "its MCP child in another group too");

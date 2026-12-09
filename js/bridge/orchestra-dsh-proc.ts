@@ -8,13 +8,14 @@ import { readFileSync } from "node:fs";
 
 import { servesOther } from "./orchestra-dsh-group.ts";
 import { HEADLESS, headlessTurn, isHeadless, ownTag } from "./orchestra-headless.ts";
-import { stopTree } from "./orchestra-headless-stop.ts";
+import { confirmStop, stopTree } from "./orchestra-headless-stop.ts";
 import type { TurnRead } from "./orchestra-headless-types.ts";
 import { birthOf } from "./orchestra-proc-tree.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-runs.ts";
 
 export { servesOther } from "./orchestra-dsh-group.ts";
+export { confirmStop } from "./orchestra-headless-stop.ts";
 export { birthOf } from "./orchestra-proc-tree.ts";
 
 /** Exits this process saw, by pid: a restarted daemon finds the pid gone instead. */
@@ -99,7 +100,10 @@ export async function dshTerminate(
   why: string,
   holders?: () => SeatHolder[],
 ): Promise<void> {
-  if (!r.dsh || r.dsh.terminated || !(await ours(r))) return;
+  if (!r.dsh || r.dsh.terminated) return;
+  // A headless stop already sent is confirmed, not sent again: its root may be gone by now.
+  if (r.dsh.signalled) return void (await confirmStop(r));
+  if (!(await ours(r))) return;
   const kept = holders ? await servesOther(r, holders) : null;
   if (kept) {
     r.dsh.spared = kept;
@@ -133,7 +137,7 @@ export async function observeDsh(r: Run, holders?: () => SeatHolder[]): Promise<
  * our own termination nor an unknown exit. Named by the run's harness (dsh_…, pi_…, claude_…). */
 export function dshFailure(r: Run): string | undefined {
   const d = r.dsh;
-  if (!d?.session || !d.exit || d.terminated) return undefined;
+  if (!d?.session || !d.exit || d.terminated || d.signalled) return undefined;
   if (d.final && d.final !== "completed") return `${ownTag(r)}_final_${d.final}`;
   return d.exit === "0" || d.exit === "unknown" ? undefined : `${ownTag(r)}_exit_${d.exit}`;
 }

@@ -63,7 +63,13 @@ export interface Run {
     final?: string;
     /** Observed exit: its code, or "unknown" when not proven ours after a restart. */
     exit?: string;
+    /** Our stop done: the process (a headless run's whole captured tree) gone by it. */
     terminated?: string;
+    /** A headless run's stop sent (#12904): why, when, and the tree captured for it — pids with
+     * their birth times; `terminated` follows once every one of them is gone. */
+    signalled?: { why: string; at: string; tree: { pid: number; born: string }[] };
+    /** The pids whose signal was refused, `<pid> <code>`. */
+    signal_failed?: string;
     /** Why the stop left the process alive: it serves another live session, or that was not
      * read (#12817) — the session alone stopped; tried again each observation. */
     spared?: string;

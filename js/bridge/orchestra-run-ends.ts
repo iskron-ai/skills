@@ -26,7 +26,7 @@ export async function expireLaunches(
       if (gone?.gone) break;
       if (r.dsh) {
         // No seat stood: our own process ends; its observed exit frees the slot (#10777).
-        if (r.dsh.terminated || r.dsh.exit) continue;
+        if (r.dsh.terminated || r.dsh.signalled || r.dsh.exit) continue;
         await dshTerminate(r, "no_seat");
         r.why = `${ownTag(r)}_no_seat_terminated`;
         said.push(w().leadRow(r.realm, r.room, r.invite, r.why));

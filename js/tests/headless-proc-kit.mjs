@@ -27,6 +27,8 @@ export async function harness(t, args, { stubborn = false } = {}) {
   const child = await new Promise((done) =>
     root.stdout.once("data", (b) => done(Number(String(b).trim()))),
   );
+  // The stubborn child's SIGTERM handler is armed only once its code runs.
+  if (stubborn) await settle(600);
   t.after(() => {
     for (const pid of [root.pid, child])
       try {
