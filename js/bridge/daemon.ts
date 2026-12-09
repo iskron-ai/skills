@@ -55,6 +55,7 @@ import { pauseForHandover } from "./pauserecord.ts";
 import { extraPlaces, seatHolders } from "./places.ts";
 import { endDeadRun, endUnreturnedPause } from "./runend.ts";
 import { type BridgeSession, openSession } from "./session.ts";
+import { handleSessionHook } from "./session-hook-host.ts";
 import { watchSessions } from "./sessionlive.ts";
 import { sessionSnapshot } from "./snapshot.ts";
 import { rotateJournal } from "./store.ts";
@@ -251,7 +252,10 @@ export async function daemonMain(argv: string[]): Promise<void> {
         ),
       ),
     }),
-    hook: (req) => handleAgyHook(engines, req),
+    hook: (req) =>
+      req.harness === "claude-code"
+        ? handleSessionHook(engines, (id) => attached.has(id), req)
+        : handleAgyHook(engines, req),
     draining: () => draining,
     // A pause asked during handover becomes a harness pause (suspend.ts), not a refusal.
     answerDraining(id, msg) {

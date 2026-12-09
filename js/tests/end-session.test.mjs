@@ -4,8 +4,13 @@
 // is the one the dispatcher subscription names; a harness that names none — the bridge's run.
 // The local session's end goes as the vest session_ended {harness_session_id, reason} (#12759).
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 
+import { BUILT_RITUALS_HOOK } from "./built.mjs";
 import { channelOf, muxCarrying, secretOf, sleep, waitFor, withMux } from "./mux-kit.mjs";
 
 const DEATH_MS = 1500;
@@ -229,3 +234,63 @@ for (const [how, named] of [
       { daemonEnv: { ISKRON_BRIDGE_DEATH_MS: String(DEATH_MS) } },
     );
   });
+
+/** The plugin's rituals hook as Claude Code runs it: the input on stdin, this process above it. */
+async function claudeHook(dir, input) {
+  const cwd = mkdtempSync(join(tmpdir(), "iskron-cc-hook-"));
+  try {
+    const p = spawn(process.execPath, [BUILT_RITUALS_HOOK], {
+      cwd,
+      env: { ...process.env, ISKRON_BRIDGE_AUTH_DIR: dir },
+      stdio: ["pipe", "ignore", "ignore"],
+    });
+    p.stdin.end(JSON.stringify({ cwd, ...input }));
+    await new Promise((r) => p.once("exit", r));
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+const CLAUDE_INIT = {
+  protocolVersion: "2025-06-18",
+  capabilities: {},
+  clientInfo: { name: "claude-code", version: "2.1.0" },
+};
+
+// Claude Code names its session only to its hooks (#12751): the hook hands session_id to the
+// daemon, which binds it to the bridges of the same Claude Code process — their parent pid is
+// above the hook. The subscribe and the vest carry it; a bridge of another harness does not.
+test("a Claude Code hook names its session: the subscribe and the vest carry its id, a pi bridge's do not", async () => {
+  await withMux(
+    async ({ fake, mux, dir, session, journal }) => {
+      fake.state.endVest = true;
+      const a = await session([], CLAUDE_INIT);
+      const pi = await session();
+      await claudeHook(dir, {
+        hook_event_name: "SessionStart",
+        source: "startup",
+        session_id: "cc-ses-7",
+      });
+      await a.stand({ realm: "nks-dev", karta: 931, name: "cc-named" });
+      await pi.stand({ realm: "nks-dev", karta: 932, name: "pi-own" });
+      const chan = channelOf(fake, "cc-named");
+      const piChan = channelOf(fake, "pi-own");
+      await muxCarrying(fake, mux, [chan, piChan]);
+      await waitFor(
+        "the subscribe names it",
+        () => fake.state.channelHarness.get(chan) === "cc-ses-7",
+      ).catch((e) => {
+        throw new Error(`${e.message}: ${fake.state.channelHarness.get(chan)}\n${journal()}`);
+      });
+      assert.notEqual(fake.state.channelHarness.get(piChan), "cc-ses-7", "pi keeps its own");
+      a.close();
+      await waitFor("the end event", () => fake.state.endEvents.length > 0, 15_000);
+      assert.deepEqual(fake.state.endEvents[0], {
+        event: "session_ended",
+        harness_session_id: "cc-ses-7",
+        reason: "bridge_input_closed",
+      });
+    },
+    { daemonEnv: { ISKRON_BRIDGE_DEATH_MS: String(DEATH_MS) } },
+  );
+});
