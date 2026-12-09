@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
 import { binOf } from "./orchestra-bin.ts";
+import { PI } from "./orchestra-headless-pi.ts";
 import {
   HEADLESS_NAMES,
   type HeadlessKind,
@@ -14,7 +15,7 @@ import {
   type TurnRead,
 } from "./orchestra-headless-types.ts";
 
-export const HEADLESS: Record<HeadlessName, HeadlessKind> = {};
+export const HEADLESS: Record<HeadlessName, HeadlessKind> = { pi: PI };
 
 export const isHeadless = (harness: string): harness is HeadlessName =>
   (HEADLESS_NAMES as readonly string[]).includes(harness);

@@ -188,6 +188,7 @@ export async function leadingDsh(
     dir,
     checkout,
     patch,
+    fake,
     step: () => cli(dir, ["step"]),
     status: () => cli(dir, ["status"]),
     dshCalls: () => lines(dshLog),

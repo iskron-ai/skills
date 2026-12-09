@@ -4,7 +4,7 @@
 // come as two more of them.
 
 /** The harnesses raised by this adapter. */
-export const HEADLESS_NAMES: readonly string[] = [];
+export const HEADLESS_NAMES = ["pi"] as const;
 export type HeadlessName = (typeof HEADLESS_NAMES)[number];
 
 /** A headless offer of an adapter-bridge description. */
@@ -12,6 +12,8 @@ export interface HeadlessSpec {
   harness: HeadlessName;
   /** The absolute binary, else the harness's name on the daemon's PATH. */
   bin: string | null;
+  /** pi: the delivery's extension to load (-e). */
+  extension?: string | null;
 }
 
 /** What the events said so far: the session id and the turn's end — "completed" for a clean

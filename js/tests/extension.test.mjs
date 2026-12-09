@@ -209,6 +209,7 @@ const ENV_KEYS = [
   "FB_ENV",
   "ISKRON_HARNESS_VERSION",
   "ISKRON_SKILLS_ROOT",
+  "ISKRON_SPAWNED_FOR",
   "ISKRON_SATELLITE_OF",
   "ISKRON_PI_ASIDE_MS",
   "ISKRON_BRIDGE_LANG",
@@ -540,6 +541,21 @@ test("the extension names pi's session to the bridge it raises", async () => {
     assert.equal(seen[0]?.harness_session, "pi-ses-1", JSON.stringify(seen));
   } finally {
     await rec.fire("session_shutdown");
+  }
+});
+
+// A pi the orchestrator raised (#12904): the call's pair rides pi's environment, and the bridge
+// the extension raises takes it from there — the extension never clears it.
+test("the extension hands the orchestrator's call pair to the bridge it raises", async () => {
+  const envLog = join(SANDBOX, "spawned-for.env");
+  const pair = JSON.stringify({ invite: 9, room: "725414c2-7078-4dfa-a5b9-140adb3b3422" });
+  const { env } = bridgeEnv("spawned-for", { FB_ENV: envLog, ISKRON_SPAWNED_FOR: pair });
+  const rec = await session(env);
+  try {
+    const seen = readFileSync(envLog, "utf8").trim().split("\n").map(JSON.parse);
+    assert.equal(seen[0]?.spawned_for, pair, JSON.stringify(seen));
+  } finally {
+    await rec.stop();
   }
 });
 

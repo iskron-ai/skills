@@ -8,6 +8,7 @@ export type Adapter = "orca" | "bridge";
 export const HARNESS_ADAPTER: Record<string, Adapter> = {
   opencode: "orca",
   dsh: "bridge",
+  pi: "bridge",
 };
 
 export interface HarnessOffer {

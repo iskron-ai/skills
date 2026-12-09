@@ -33,6 +33,11 @@ export const BRIDGE_FILE = `${PRODUCT}.mjs`;
  * Поставка без своего профиля ставит `null` — тогда `patch` в описании обязателен.
  */
 export const DSH_PROFILE: string | null = "references/dsh-profile.yml";
+/**
+ * Расширение pi поставки в `extensions/` её корня — git-пакета pi набора и рабочей копии: им
+ * оркестратор поднимает pi без окна (`-e`), когда описание не называет `extension` (#12904).
+ */
+export const PI_EXTENSION_FILE = `${PRODUCT}.js`;
 /** Файл плагина OpenCode в поставке (рядом с мостом) и имя его копии в `plugins/` OpenCode. */
 export const PLUGIN_FILE = "opencode-plugin.js";
 export const PLUGIN_COPY_FILE = `${PRODUCT}.js`;
