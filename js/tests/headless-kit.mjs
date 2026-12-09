@@ -6,9 +6,9 @@
 import {
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 
 import { BUILT_BRIDGE } from "./built.mjs";
 import { invite as dshInvite, leadingDsh } from "./dsh-kit.mjs";
+import { removeDir } from "./teardown-kit.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
 const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
@@ -49,7 +50,6 @@ export async function leadingHeadless(
   { offer = {}, env = {}, seat = true, ...options } = {},
 ) {
   const box = realpathSync.native(mkdtempSync(join(tmpdir(), `iskron-${harness}-`)));
-  t.after(() => rmSync(box, { recursive: true, force: true }));
   const bin = join(box, harness);
   const script = join(HERE, SCRIPTS[harness]);
   writeFileSync(bin, `#!/bin/sh\nexec "${NODE}" "${script}" "$@"\n`, { mode: 0o755 });
@@ -66,8 +66,16 @@ export async function leadingHeadless(
       },
     }),
     env: { FAKE_HEADLESS_LOG: log, ...(seat ? { FAKE_SEAT_BRIDGE: BRIDGE } : {}), ...env },
+    // Every process a stand-in started, as it recorded it (fake-seat.mjs logProc), is put down
+    // and awaited by the kit's teardown before its dir goes.
+    processes: () =>
+      readdirSync(box)
+        .filter((f) => f.endsWith(".procs"))
+        .flatMap((f) => lines(join(box, f))),
     ...options,
   });
+  // After the kit's teardown: the logs it reads lie here.
+  t.after(() => removeDir(box));
   // The register carries the pair (stand.test.mjs): the fake takes spawned_for and answers fields.
   o.fake.state.structured = true;
   o.fake.state.futureArgs.iskron_channel = ["spawned_for"];

@@ -9,11 +9,23 @@ import { spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
+import { bornOf } from "./teardown-kit.mjs";
+
 const INIT = {
   protocolVersion: "2025-06-18",
   capabilities: { experimental: { "iskron/structured": {} } },
   clientInfo: { name: "headless-probe", version: "0" },
 };
+
+/** Every process a stand-in starts, and the stand-in itself, as pairs (pid, birth) the moment it
+ * exists — the kit's teardown puts them down before the dir goes (teardown-kit.mjs). */
+export function logProc(pid) {
+  if (!pid || !process.env.FAKE_HEADLESS_LOG) return;
+  appendFileSync(
+    `${process.env.FAKE_HEADLESS_LOG}.procs`,
+    JSON.stringify({ pid, born: bornOf(pid) }) + "\n",
+  );
+}
 
 /** Stand the seat and record it beside the launch log: harness pid, bridge pid, seat id. */
 export async function seated(name, env = process.env) {
@@ -41,6 +53,7 @@ export function toolChild() {
     : "setInterval(() => {}, 1000)";
   const tool = spawn(process.execPath, ["-e", body], { detached: true, stdio: "ignore" });
   tool.unref();
+  logProc(tool.pid);
   appendFileSync(
     `${process.env.FAKE_HEADLESS_LOG}.tools`,
     JSON.stringify({ harness: process.pid, tool: tool.pid }) + "\n",
@@ -61,6 +74,8 @@ export async function standSeat(name, env = process.env) {
     stdio: ["pipe", "pipe", "ignore"],
     env,
   });
+  logProc(process.pid);
+  logProc(child.pid);
   const waiting = new Map();
   createInterface({ input: child.stdout }).on("line", (l) => {
     let m;
