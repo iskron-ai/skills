@@ -3,7 +3,7 @@
 // seat becomes the run's only when a live session of this daemon whose bridge lies in the run's
 // own proven process tree holds it. Then it is the row's `standing_id`, with the composition the
 // tape gave it; a claim never so held gets no stop order and is no seat of the run.
-import { dshExit } from "./orchestra-dsh-proc.ts";
+import { processState } from "./orchestra-dsh-proc.ts";
 import { isHeadless } from "./orchestra-headless.ts";
 import { treeOf } from "./orchestra-proc-tree.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
@@ -20,8 +20,9 @@ export async function bindOwnSeats(
   for (const r of Object.values(runs)) {
     const claims = r.seat_claims;
     if (!claims || !r.dsh || !isHeadless(r.harness) || !OPEN.has(r.state) || !holders) continue;
-    // Only a process proven ours and alive (#12752): a pid of another is never read as ours.
-    if (await dshExit(r)) continue;
+    // Only a process proven ours and alive (#12752): a pid of another is never read as ours, and
+    // a ps that did not answer proves nothing — the next pass reads again.
+    if ((await processState(r)) !== "alive") continue;
     let list: SeatHolder[];
     try {
       list = holders();

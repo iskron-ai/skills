@@ -64,6 +64,14 @@ export async function dshExit(r: Run): Promise<string | undefined> {
   return "unknown";
 }
 
+/** The run's process in three: proven ours and alive, exited (or not ours), or not read — where
+ * only a proof may act (a seat's binding, #12904), an unread answer acts on nothing. */
+export async function processState(r: Run): Promise<"alive" | "exited" | { unread: string }> {
+  if (!r.dsh || exits.has(r.dsh.pid)) return "exited";
+  const own = await ownState(r);
+  return own === "ours" ? "alive" : own === "not" ? "exited" : own;
+}
+
 /** End the run's own process group — a headless harness's process tree (#12904) — only while it
  * is proven ours and alive, and, given the daemon's seat holders, only while it serves no other
  * live session (#12817). */
