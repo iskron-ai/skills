@@ -199,6 +199,13 @@ if (args[0] === "worktree" && args[1] === "show") {
 appendFileSync(process.env.FAKE_ORCA_LOG, JSON.stringify(args) + "\n");
 // FAKE_ORCA_REFUSE=<code> — the launch is refused as 1.4.258 refuses it (#9966).
 if (args[0] === "agent" && process.env.FAKE_ORCA_REFUSE) refuse(process.env.FAKE_ORCA_REFUSE, "x");
+if (args[0] === "agent" && process.env.FAKE_ORCA_ERROR_TEXT) {
+  const text = process.env.FAKE_ORCA_ERROR_TEXT;
+  if (process.env.FAKE_ORCA_ERROR_JSON)
+    process.stdout.write(JSON.stringify({ ok: false, error: { message: text } }));
+  else process.stderr.write(text);
+  process.exit(1);
+}
 // A clone registered at a path git does not name (a symlink, another case) is no worktree to
 // agent launch on 1.4.242 (case №4221): selector_not_found.
 if (args[0] === "agent" && args.includes("--worktree")) {
