@@ -56,7 +56,10 @@ const daemons = (dir) => {
   }
 };
 
-async function updated(t, { prompt = false, daemon = false, past = false, keepOld = false } = {}) {
+async function updated(
+  t,
+  { prompt = false, daemon = false, past = false, keepOld = false, retired } = {},
+) {
   const home = mkdtempSync(join(tmpdir(), "iskron-selfupdate-"));
   const copy = join(home, ".iskron-bridge", "iskron-bridge.mjs");
   mkdirSync(join(home, ".iskron-bridge"), { recursive: true });
@@ -107,6 +110,7 @@ async function updated(t, { prompt = false, daemon = false, past = false, keepOl
   if (!keepOld) {
     await before.stop();
     x.up.splice(x.up.indexOf(before), 1);
+    if (retired) await retired(x, before);
   }
   x.ocA = await rootPlugin(x.s, x.a, env, [{ id: "root" }]);
   x.up.push(x.ocA);
@@ -117,11 +121,46 @@ async function updated(t, { prompt = false, daemon = false, past = false, keepOl
       20_000,
     );
   x.mark = x.s.fake.state.placeArgs.length;
-  return { x, name };
+  return { x, name, before };
 }
 
 /** The stop word of an owner's stop in a turn's context (halts.ts) — ru or en. */
 const STOPPED = /остановлен|stopped/;
+const RETURNING =
+  /(?:место возвращается.*повтори через \d+ с|seat is returning.*call again in \d+ s)/;
+
+test(
+  "release swap: a retired instance's write before and after the successor returns",
+  T,
+  async (t) => {
+    const check = async (x, before) => {
+      const writes = x.s.fake.state.writes.length;
+      const result = await call(x, before, WRITE);
+      assert.match(result.error ?? "", RETURNING);
+      assert.equal(x.s.fake.state.writes.length, writes, "the server was not touched");
+    };
+    const { x, before } = await updated(t, { prompt: true, daemon: true, retired: check });
+    await check(x, before);
+  },
+);
+
+test("a deleted session still receives the stop refusal", T, async (t) => {
+  const x = await stand(t);
+  const oc = await rootPlugin(x.s, x.a);
+  x.up.push(oc);
+  oc.create("root");
+  await oc.turn("root", "hello");
+  oc.remove("root");
+  let result;
+  for (let i = 0; i < 100; i++) {
+    result = await call(x, oc, WRITE);
+    if (STOPPED.test(result.error ?? "")) break;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  assert.match(result.error ?? "", STOPPED);
+  await oc.stop();
+  assert.match((await call(x, oc, WRITE)).error ?? "", STOPPED, "deletion survives retirement");
+});
 
 /**
  * The session is served after the update, not stopped: its next turn carries no stop word, and
