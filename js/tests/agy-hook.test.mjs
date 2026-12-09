@@ -108,17 +108,18 @@ test("agy plugin manifest, fail-open hooks.json, and small hook bundle", () => {
   const hooks = JSON.parse(readFileSync(join(dir, "hooks.json"), "utf8"));
   const entry = hooks[manifest.name];
   assert.ok(entry, "hooks.json top-level key must match plugin.json name");
-  assert.equal(
-    entry.PreToolUse,
-    undefined,
-    "PreToolUse is fail-closed on timeout and must not be registered",
+  assert.ok(
+    Array.isArray(entry.PreToolUse) &&
+      entry.PreToolUse.length === 1 &&
+      entry.PreToolUse[0]?.matcher === "ask_question",
+    "PreToolUse must match strictly ask_question (never write_file/edit_file auto-allow)",
   );
   assert.equal(
     entry.PostToolUse,
     undefined,
     "PostToolUse is unnecessary — transcript flushes by PostInvocation",
   );
-  for (const ev of ["PreInvocation", "PostInvocation", "Stop"]) {
+  for (const ev of ["SessionStart", "PreInvocation", "PostInvocation", "Stop"]) {
     assert.ok(Array.isArray(entry[ev]) && entry[ev].length === 1, `${ev} must have one handler`);
     const h = entry[ev][0];
     assert.equal(h.type, "command");

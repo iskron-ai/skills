@@ -29,6 +29,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -451,8 +452,11 @@ test("memory-guard (hooks.md): the refusal routes through the slots", () => {
 test("memory-guard (settings): the refusal names this repo's graph and section", () => {
   const said = refusal(guardSettings.hooks.PreToolUse ?? []);
   const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
-  // the cover's graph is rN (#9316); the refusal names the full address with it in parentheses
-  const graph = /^ {2}graph: (r\d+)$/m.exec(agents)?.[1];
+  const binding = existsSync(join(root, ".iskron.yaml"))
+    ? readFileSync(join(root, ".iskron.yaml"), "utf8")
+    : agents;
+  // the binding's graph is rN (#9316, #12877); the refusal names it
+  const graph = /^ *graph:\s*(r\d+)$/m.exec(binding)?.[1];
   const headings = new Set([...agents.matchAll(/^## (.+)$/gm)].map((m) => m[1].trim()));
   assert.ok(graph && said.includes(graph), `the refusal names the graph ${graph}: ${said}`);
   assert.ok(
@@ -969,6 +973,9 @@ test("a repeated push into an open PR wakes with one line, the first push with t
   const { dir, a } = quietRepos();
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(a, "AGENTS.md"), readFileSync(join(root, "AGENTS.md")));
+  if (existsSync(join(root, ".iskron.yaml"))) {
+    writeFileSync(join(a, ".iskron.yaml"), readFileSync(join(root, ".iskron.yaml")));
+  }
   const env = { ...process.env, LC_ALL: "C" };
   /** What the delivery's hook says after the call that printed r. */
   const word = (command, r) => {

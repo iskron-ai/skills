@@ -2601,15 +2601,89 @@ export async function startFakeNks(opts = {}) {
           extra,
         );
       }
+      if (
+        msg.method === "tools/call" &&
+        msg.params?.name === "iskron_search" &&
+        (msg.params.arguments?.attrs_filter === "kind:standards" ||
+          (st.standards?.holon &&
+            msg.params.arguments?.context_holon === `#${st.standards.holon.seq}`))
+      ) {
+        const s = st.standards;
+        const text =
+          msg.params.arguments?.attrs_filter === "kind:standards"
+            ? s?.holon
+              ? `Найдено 1 узлов:\n  ${s.holon.name} (#${s.holon.seq}, holon, Pt/Va/Ad, v1)`
+              : "По этому фильтру узлы не найдены."
+            : (s?.rules ?? []).length
+              ? `Найдено ${s.rules.length} узлов:\n` +
+                s.rules
+                  .map(
+                    (r) =>
+                      `  ${r.name} (#${r.seq}, phenomenon, Pt/Va/Ad, v1) · стрелки 1→ 0←${
+                        r.fragment ? ` — ${r.fragment}` : ""
+                      }`,
+                  )
+                  .join("\n")
+              : "По этому фильтру узлы не найдены.";
+        return json(
+          res,
+          200,
+          { jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text }] } },
+          extra,
+        );
+      }
       // Чтение роли — шапка той формы, что печатает живой iskron_look: «(#N, karta <тип>, vK)»;
       // тип — st.kartaTypes[N], иначе 能 (adhikarin). 主 — svatantra, роль владельца.
       if (msg.method === "tools/call" && msg.params?.name === "iskron_look") {
         const n = String(msg.params.arguments?.node_id ?? "").replace(/^#/, "");
         st.counts.look = (st.counts.look ?? 0) + 1;
+        const realityNode = st.realityNodes?.get?.(n);
+        if (realityNode) {
+          const text =
+            `${realityNode.name} (#${realityNode.seq}, kriya, v1)\n` +
+            `  FLOW:\n` +
+            `    actor: 👤 Стюард (#${realityNode.steward}) [v1] — стюард контура (#${realityNode.holon ?? 1506})\n` +
+            `    utpatti: ⚙️ Носитель (#${realityNode.phenomenon ?? 7702}) [v1]\n` +
+            `  ТЕЛО:\n⟦\nДо: проба не запущена. После: поведение проверено.\n⟧\n\n` +
+            `  АТРИБУТЫ:\n  slice: reality`;
+          return json(
+            res,
+            200,
+            { jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text }] } },
+            extra,
+          );
+        }
+        const phenHolon = st.phenomenonHolons?.get?.(n);
+        if (phenHolon) {
+          const text =
+            `⚙️ Носитель #${n} (#${n}, phenomenon, v1)\n` +
+            `  СТРЕЛКИ:\n` +
+            `  → context: 📦 Контур (#${phenHolon}) [v1]\n` +
+            `  ТЕЛО:\n⟦\nНоситель проверки.\n⟧`;
+          return json(
+            res,
+            200,
+            { jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text }] } },
+            extra,
+          );
+        }
         const t = st.kartaTypes[n] ?? "能";
         const skills = st.kartaSkills?.[n];
+        const stewards = st.kartaStewards?.[n];
+        const stewardSense = st.kartaStewardSense?.[n] ?? "";
+        const stewardBlock =
+          Array.isArray(stewards) && stewards.length
+            ? stewards.length >= 3
+              ? `\n  СТРЕЛКИ:\n  → steward:\n${stewards.map((h) => `    📦 Контур (#${h}) [v1]${stewardSense}`).join("\n")}`
+              : `\n  СТРЕЛКИ:\n  → steward: ${stewards.map((h) => `📦 Контур (#${h}) [v1]${stewardSense}`).join("; ")}`
+            : "";
+        const motivation = st.kartaMotivations?.[n]
+          ? `\n  МОТИВАЦИЯ:\n⟦\n${st.kartaMotivations[n]}\n⟧`
+          : "";
         const text =
           `👤 Роль #${n} (#${n}, karta ${t}, v1)\n  Проявлен как: ${t}` +
+          stewardBlock +
+          motivation +
           (typeof skills === "string" ? `\n\n  АТРИБУТЫ:\n  skills: ${skills}` : "");
         const meta = st.lookMeta.shift();
         // A session that declared iskron/hints gets the fields; any other — the nudge in the body.
@@ -2729,7 +2803,56 @@ export async function startFakeNks(opts = {}) {
         const result = { isError: true, content: [{ type: "text", text: refusal }] };
         return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
       }
-      if (msg.method === "tools/call" && /^iskron_(add_|update)/.test(msg.params?.name ?? "")) {
+      if (msg.method === "tools/call" && msg.params?.name === "iskron_history") {
+        const a = msg.params.arguments ?? {};
+        const act = String(a.action ?? "");
+        if (act === "delta") {
+          const ev = String(a.event_id ?? "");
+          const entry = st.historyEvents?.get?.(ev);
+          if (!entry) {
+            return json(
+              res,
+              200,
+              {
+                jsonrpc: "2.0",
+                id: msg.id,
+                result: {
+                  isError: true,
+                  content: [{ type: "text", text: `Event ${ev} not found` }],
+                },
+              },
+              extra,
+            );
+          }
+          return json(
+            res,
+            200,
+            { jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: entry }] } },
+            extra,
+          );
+        }
+        if (act === "revert" || act === "restore_node" || act === "restore_edge") {
+          st.writes.push({
+            tool: `iskron_history:${act}`,
+            realm: a.realm,
+            author: authorOf(sid, a.realm) ?? null,
+          });
+          return json(
+            res,
+            200,
+            {
+              jsonrpc: "2.0",
+              id: msg.id,
+              result: { content: [{ type: "text", text: `Applied history ${act}` }] },
+            },
+            extra,
+          );
+        }
+      }
+      if (
+        msg.method === "tools/call" &&
+        /^iskron_(add_|update|delete_node|arrow|batch)/.test(msg.params?.name ?? "")
+      ) {
         const realm = msg.params.arguments?.realm;
         const bound = authorOf(sid, realm); // место канала в графе записи (#5838)
         st.writes.push({ tool: msg.params.name, realm, author: bound ?? null });

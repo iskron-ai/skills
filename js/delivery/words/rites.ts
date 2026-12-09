@@ -40,7 +40,7 @@ export const RITES: Readonly<Record<Lang, RiteWords>> = {
     merge: (holon, ...heads) =>
       `[iskron] мерж: исполни акты после мержа по AGENTS.md${cite(heads) ? ` (${cite(heads)})` : ""}${holon ? `; контур #${holon}` : ""}.`,
     early: (graph) =>
-      `[iskron] граф ${graph}; контура и роли нет. Продолжи iskronify, «Первый граф», с недостающего шага; номера не выдумывай.`,
+      `[iskron] граф ${graph}; контура и роли ещё нет — продолжи onboarding (iskronify, «Первый граф»); номера не выдумывай.`,
   },
   en: {
     lifecycle: () => "Session lifecycle",
@@ -51,6 +51,6 @@ export const RITES: Readonly<Record<Lang, RiteWords>> = {
     merge: (holon, ...heads) =>
       `[iskron] merge — the after-merge acts of AGENTS.md${cite(heads) ? ` (${cite(heads)})` : ""}: weave ${holon ? `holon #${holon}` : "the holon"}, advance the map, modes by evidence, close along the axis, reconcile, vocabulary pass; feedback reflection — if AGENTS.md calls for it; work by reference from an agent — only the transformation seed and the delivery modes.`,
     early: (graph) =>
-      `[iskron] the AGENTS.md cover names graph ${graph}, with no holon and agent role in it yet — continue the onboarding: the «First graph» branch of the iskronify skill, from the missing step; do not invent holon or role numbers.`,
+      `[iskron] .iskron.yaml names graph ${graph}, with no holon and agent role in it yet — continue the folder onboarding from the holon and steward step; do not invent holon or role numbers.`,
   },
 };

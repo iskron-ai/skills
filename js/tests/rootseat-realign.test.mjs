@@ -192,13 +192,13 @@ test(
 );
 
 test(
-  "(i') репо с признаками выравнивания, но без AGENTS.md — слово выравнивания «нет AGENTS.md»",
+  "(i') репо с признаками выравнивания, но без файла привязки — слово выравнивания «нет .iskron.yaml»",
   T,
   async (t) => {
     const { s, project, oc } = await aligning(t, { agents: false });
     const r = await oc.turn("root", "привет");
     assert.ok(
-      r.system.includes(ROOT_SEAT.ru.realign(ROOT_SEAT.ru.noFile("AGENTS.md"), "AGENTS.md")),
+      r.system.includes(ROOT_SEAT.ru.realign(ROOT_SEAT.ru.noFile(".iskron.yaml"), ".iskron.yaml")),
       look(oc, r),
     );
     assert.ok(!r.told.includes(ONBOARD_START.ru.start()), look(oc, r));
