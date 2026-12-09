@@ -32,7 +32,7 @@ export function planLine(
       spec.bin ?? spec.harness,
       ...HEADLESS[spec.harness].argv({
         spec,
-        found: { extension: spec.extension ?? "<extension>" },
+        found: { extension: spec.extension ?? "<extension>", mcp: "<bridge mcp config>" },
         model,
         brief: w.planBrief(),
         session: "<session uuid>",

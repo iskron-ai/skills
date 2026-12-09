@@ -17,7 +17,7 @@ import { invite as dshInvite, leadingDsh } from "./dsh-kit.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const MODELS = { pi: "local-probe/mock" };
+export const MODELS = { pi: "local-probe/mock", claude: "claude-probe-model" };
 
 export const headlessInvite = (harness, entry, attrs = {}) =>
   dshInvite(entry, { harness, model: MODELS[harness], ...attrs });
