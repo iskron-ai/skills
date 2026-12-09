@@ -50,6 +50,7 @@ export function startHearing(
   log: (text: string) => void,
   startedAt = Date.now(),
   onStop: () => void = () => {},
+  onHalt: () => void = () => {},
 ): Hearing {
   const W = () => words(DSH);
   const state = { key: null as string | null };
@@ -119,9 +120,12 @@ export function startHearing(
             if (b.text) return send(b.text, b.keys);
             return void b.keys.forEach((k) => noteSeen(seenPath, k, seen)); // nothing to wake
           }
+          case "stopped":
+            // The main seat taken off (#12763, #12769): the session's running turn stops too.
+            onHalt();
+          // falls through
           case "dead":
           case "evicted":
-          case "stopped":
             log(W().seatGone(ev.text ?? ev.kind));
             return stop();
           case "released":

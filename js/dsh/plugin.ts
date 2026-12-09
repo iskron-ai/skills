@@ -84,10 +84,24 @@ export function apply(ctx: DshCtx): void {
     }
     headless = isHeadless(ctx);
     if (!hearing)
-      hearing = startHearing(heard, log, startedAt, () => {
-        turns.forget();
-        hold.end();
-      });
+      hearing = startHearing(
+        heard,
+        log,
+        startedAt,
+        () => {
+          turns.forget();
+          hold.end();
+        },
+        // The seat stopped (#12769): only this session's agent is cancelled — its turn aborted,
+        // its queued work dropped; the process and its other sessions live on.
+        () => {
+          try {
+            raw?.cancel?.({ kind: "hook", reason: "seat_stopped" });
+          } catch (e) {
+            log(W().notDelivered((e as Error).message));
+          }
+        },
+      );
   });
   // Waterfalls before the root's first model request wait for its seating, no longer: the
   // prompt's assembly (system-prompt/assemble, context.scope — the agent; dsh-agent
