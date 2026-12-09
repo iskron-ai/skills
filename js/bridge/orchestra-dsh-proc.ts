@@ -1,55 +1,24 @@
 // What a run's own process says and whether it lives (graph @nks/nks-dev, nodes #10777, #12904):
 // its NDJSON event file, its exit, its end — dsh's by its own process group, a headless
 // harness's by its process tree — never another's pid. A pid alone proves nothing after a
-// restart: the process is ours only as a child this daemon started, or by its command line
-// carrying what is unique to this run — dsh's model overlay, a headless harness's session id.
-import { execFile } from "node:child_process";
+// restart: whether the process is ours is orchestra-own-proof.ts's to say.
 import { readFileSync } from "node:fs";
 
 import { servesOther } from "./orchestra-dsh-group.ts";
-import { HEADLESS, headlessTurn, isHeadless, ownTag } from "./orchestra-headless.ts";
+import { headlessTurn, isHeadless, ownTag } from "./orchestra-headless.ts";
 import { confirmStop, stopTree } from "./orchestra-headless-stop.ts";
 import type { TurnRead } from "./orchestra-headless-types.ts";
-import { birthOf } from "./orchestra-proc-tree.ts";
+import { exits, ownState } from "./orchestra-own-proof.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-runs.ts";
 
 export { servesOther } from "./orchestra-dsh-group.ts";
 export { confirmStop } from "./orchestra-headless-stop.ts";
+export { children, exits } from "./orchestra-own-proof.ts";
 export { birthOf } from "./orchestra-proc-tree.ts";
 
-/** Exits this process saw, by pid: a restarted daemon finds the pid gone instead. */
-export const exits = new Map<number, string>();
-/** Children this process started and has not yet seen exit. */
-export const children = new Set<number>();
-
-const commandOf = (pid: number): Promise<string | null> =>
-  new Promise((done) =>
-    execFile(
-      "ps",
-      ["-o", "command=", "-p", String(pid)],
-      { windowsHide: true, timeout: 5_000 },
-      (e, out) => done(e ? null : String(out)),
-    ),
-  );
-
-/** Proven ours and alive; no ps, another command, another birth time, an error — not ours. A
- * headless harness's mark proves it only as the whole token after its marker flag (#12904): a
- * person resuming the same session by hand carries the session id, never our mark. */
-async function ours(r: Run): Promise<boolean> {
-  const d = r.dsh;
-  if (!d || exits.has(d.pid)) return false;
-  // A row that carries the birth time: a pid born at another time is another process (#12752).
-  if (d.born && (await birthOf(d.pid)) !== d.born) return false;
-  if (children.has(d.pid)) return true;
-  if (isHeadless(r.harness)) {
-    const tokens = d.mark ? (await commandOf(d.pid))?.trim().split(/\s+/) : undefined;
-    const flag = HEADLESS[r.harness].markFlag;
-    return !!tokens?.some((t, i) => t === flag && tokens[i + 1] === d.mark);
-  }
-  if (!d.model) return false;
-  return (await commandOf(d.pid))?.includes(d.model) ?? false;
-}
+/** Proven ours and alive (orchestra-own-proof.ts); a ps that did not answer proves nothing. */
+const ours = async (r: Run): Promise<boolean> => (await ownState(r)) === "ours";
 
 /** What the run's event file said so far, read as its harness writes it. */
 export const runEvents = (r: Run): TurnRead =>
@@ -84,12 +53,15 @@ export function dshEvents(path: string): { session?: string; final?: string } {
 }
 
 /** The exit of the run's own process, or undefined while it is proven ours and alive; a process
- * not proven ours is an unknown exit. */
+ * not proven ours is an unknown exit. A headless run's ps that did not answer claims no exit: the
+ * next observation reads again (#12904). */
 export async function dshExit(r: Run): Promise<string | undefined> {
   if (!r.dsh) return undefined;
   const seen = exits.get(r.dsh.pid);
   if (seen) return seen;
-  return (await ours(r)) ? undefined : "unknown";
+  const own = await ownState(r);
+  if (own === "ours" || (typeof own === "object" && isHeadless(r.harness))) return undefined;
+  return "unknown";
 }
 
 /** End the run's own process group — a headless harness's process tree (#12904) — only while it

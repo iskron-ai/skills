@@ -82,6 +82,8 @@ export interface Run {
     signal_failed?: string;
     /** The survivors of SIGTERM past the grace and their descendants, killed (#7522, #12906). */
     forced?: { at: string; pids: number[]; skipped?: number[] };
+    /** The confirmation of the stop not read — `<pid> <reason>`: not done until read (#12904). */
+    confirm_unread?: string;
     /** Why the stop left the process alive: it serves another live session, or that was not
      * read (#12817) — the session alone stopped; tried again each observation. */
     spared?: string;

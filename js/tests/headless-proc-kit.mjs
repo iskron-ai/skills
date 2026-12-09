@@ -2,6 +2,29 @@
 // a root whose argv carries what the probe names, with one child leading a group of its own —
 // the MCP server or a tool command; `stubborn` — the child pays no heed to SIGTERM.
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+/** A ps first on PATH that refuses (exit 2) calls whose argv has `word` while its flag file
+ * exists; the returned function removes the flag — ps answers again. */
+export function brokenPs(t, word) {
+  const bin = mkdtempSync(join(tmpdir(), "iskron-ps-"));
+  const flag = join(bin, "refuse");
+  writeFileSync(flag, "");
+  writeFileSync(
+    join(bin, "ps"),
+    `#!/bin/sh\nif [ -e "${flag}" ]; then case " $* " in *"${word}"*) exit 2;; esac; fi\nexec /bin/ps "$@"\n`,
+    { mode: 0o755 },
+  );
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  t.after(() => {
+    process.env.PATH = path;
+    rmSync(bin, { recursive: true, force: true });
+  });
+  return () => unlinkSync(flag);
+}
 
 export const alive = (pid) => {
   try {

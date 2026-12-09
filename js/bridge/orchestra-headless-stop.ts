@@ -56,8 +56,14 @@ export async function confirmStop(r: Run, now = Date.now(), io: StopIo = IO): Pr
   const alive: Proc[] = [];
   for (const p of d.signalled.tree) {
     const b = await io.birth(p.pid);
+    // A ps that did not answer is no "gone": the stop is not done, the next reading decides.
+    if ("unread" in b) {
+      d.confirm_unread = `${p.pid} ${b.unread}`;
+      return false;
+    }
     if ("born" in b && b.born === p.born) alive.push(p);
   }
+  delete d.confirm_unread;
   if (!alive.length) {
     d.terminated = d.signalled.why;
     return true;
@@ -85,6 +91,10 @@ async function escalate(
     }
     for (const q of sub) if (!kill.some((k) => k.pid === q.pid)) kill.push(q);
   }
+  // What escalation found joins the set whose end confirms the stop.
+  const signalled = d.signalled;
+  if (signalled)
+    for (const q of kill) if (!signalled.tree.some((t) => t.pid === q.pid)) signalled.tree.push(q);
   const got = await signalTree(kill, "SIGKILL", io);
   d.forced = {
     at: new Date(now).toISOString(),

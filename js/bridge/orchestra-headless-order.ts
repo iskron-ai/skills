@@ -5,10 +5,11 @@
 // captured process is gone, failed with the reason otherwise. A process holding another live
 // session's seat is never put out; a harness a person started has no row and is never touched.
 import { CFG } from "./config.ts";
-import { confirmStop, dshExit, dshTerminate } from "./orchestra-dsh-proc.ts";
+import { confirmStop, dshTerminate } from "./orchestra-dsh-proc.ts";
 import { isHeadless } from "./orchestra-headless.ts";
 import { FORCE_MS } from "./orchestra-headless-stop.ts";
 import { seatHoldersNow } from "./orchestra-holders.ts";
+import { exits, ownState } from "./orchestra-own-proof.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import { LIVE, readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
 import { sameRealm } from "./realms.ts";
@@ -21,18 +22,25 @@ const WAIT_MS = 3_000;
 export async function forceStop(r: Run, holders: () => SeatHolder[]): Promise<Outcome> {
   const d = r.dsh;
   if (!d) return { state: "failed", reason: "process_unknown" };
-  // Gone, or no longer the process the row names (another pid, birth or mark): nothing of ours runs.
-  if (!d.signalled && (await dshExit(r))) return { state: "stopped", reason: "harness_gone" };
+  if (!d.signalled) {
+    // Gone, or no longer the process the row names (another pid, birth or mark): nothing of ours
+    // runs. A ps that did not answer tells neither: the order fails with it, nothing is put out.
+    const own = exits.has(d.pid) ? "not" : await ownState(r);
+    if (typeof own === "object") return { state: "failed", reason: `process_unread ${own.unread}` };
+    if (own === "not") return { state: "stopped", reason: "harness_gone" };
+  }
   await dshTerminate(r, "order", holders);
   if (d.spared && !d.signalled) return { state: "failed", reason: d.spared };
   for (const until = Date.now() + FORCE_MS + WAIT_MS; Date.now() < until;) {
     if (await confirmStop(r)) return { state: "stopped", reason: "harness_gone" };
     await new Promise((done) => setTimeout(done, 250));
   }
-  return {
-    state: "failed",
-    reason: d.signal_failed ? `signal_failed ${d.signal_failed}` : "process_alive",
-  };
+  const reason = d.confirm_unread
+    ? `confirm_unread ${d.confirm_unread}`
+    : d.signal_failed
+      ? `signal_failed ${d.signal_failed}`
+      : "process_alive";
+  return { state: "failed", reason };
 }
 
 /** Captured before the seat stops: the one live headless run whose seat the order names, as its
