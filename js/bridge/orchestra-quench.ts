@@ -49,7 +49,9 @@ export function foldTape(realm: string, tape: Signal[], runs: Record<string, Run
     if (!run || run.state === "ended") continue;
     const seat = idOf(s.standing) ?? idOf(s.standing_id);
     let at: Composition = run;
-    if (seat && run.dsh && isHeadless(run.harness) && seat !== run.standing_id) {
+    // A row without its process recorded (a daemon gone between the tree and the launch) has
+    // no tree to prove a seat by: its seats stay claims, none bound, none stopped.
+    if (seat && isHeadless(run.harness) && seat !== run.standing_id) {
       run.seat_claims ??= {};
       at = run.seat_claims[seat] ??= {};
     } else {
