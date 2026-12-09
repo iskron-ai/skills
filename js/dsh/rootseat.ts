@@ -99,7 +99,14 @@ export function createRootSeat(
     if (signal.aborted) return;
     if (!def) return log(refusedWord(`${STAND} — no such tool`));
     const model = agent?.model?.current?.()?.model;
-    const args = { realm, karta, ...(typeof model === "string" && model ? { model } : {}) };
+    // The session named to the bridge (#12751): its subscribe and end carry dsh's id.
+    const session = typeof agent?.session?.id === "string" ? agent.session.id : null;
+    const args = {
+      realm,
+      karta,
+      ...(typeof model === "string" && model ? { model } : {}),
+      ...(session ? { harness_session: session } : {}),
+    };
     try {
       await def.execute(args, { signal, toolCallId: `${STAND}:root`, deferContext() {} });
     } catch (e) {

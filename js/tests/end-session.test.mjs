@@ -157,3 +157,40 @@ test("a refused resubscribe under another session keeps the confirmed one: the e
     { daemonEnv: { ISKRON_BRIDGE_DEATH_MS: String(DEATH_MS) } },
   );
 });
+
+// «Сессия харнеса названа» (#12751): pi names its session in the bridge's environment at
+// session_start, dsh's root seating in its stand call — subscribe and vest carry the real id,
+// not the bridge's own run id.
+for (const [how, named] of [
+  ["in the environment (pi)", { env: { ISKRON_HARNESS_SESSION: "pi-ses-7" } }],
+  ["in the stand call (dsh)", { arg: "dsh-ses-7" }],
+])
+  test(`a session named ${how}: the subscribe and the vest carry its id`, async () => {
+    await withMux(
+      async ({ fake, mux, session, journal }) => {
+        fake.state.endVest = true;
+        const id = named.env ? named.env.ISKRON_HARNESS_SESSION : named.arg;
+        const a = await session([], undefined, named.env ?? {});
+        await a.stand({
+          realm: "nks-dev",
+          karta: 931,
+          name: "named",
+          ...(named.arg ? { harness_session: named.arg } : {}),
+        });
+        const chan = channelOf(fake, "named");
+        await muxCarrying(fake, mux, [chan]);
+        await waitFor(
+          "the subscribe names it",
+          () => fake.state.channelHarness.get(chan) === id,
+        ).catch((e) => {
+          throw new Error(`${e.message}: ${fake.state.channelHarness.get(chan)}\n${journal()}`);
+        });
+        a.close();
+        await waitFor("the end event", () => fake.state.endEvents.length > 0, 15_000);
+        assert.deepEqual(fake.state.endEvents, [
+          { event: "session_ended", harness_session_id: id, reason: "bridge_input_closed" },
+        ]);
+      },
+      { daemonEnv: { ISKRON_BRIDGE_DEATH_MS: String(DEATH_MS) } },
+    );
+  });

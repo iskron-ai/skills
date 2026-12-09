@@ -5,7 +5,8 @@
 import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { currentScope, scoped } from "../shared/scope.ts";
+import { currentScope, envOf, scoped } from "../shared/scope.ts";
+import { HARNESS_SESSION_ENV } from "../shared/seam.ts";
 import { baseFilePathOf, HOLD_RECORD_MAX_AGE_MS, holdFilePathOf } from "../shared/standings.ts";
 import { CFG } from "./config.ts";
 import { writeOwned } from "./doorfiles.ts";
@@ -84,12 +85,17 @@ export function noteStoodAt(key: string, at: number | undefined): void {
   if (typeof at === "number") S.set(key, at);
 }
 
-/** The harness session of this bridge, named by the plugin in its resume and check methods (resume.ts). */
+/**
+ * The harness session of this bridge, named by the plugin in its resume and check methods
+ * (resume.ts), by dsh's root seating in its stand call (standdelivery.ts), or by the harness that raised
+ * the bridge for one session in its environment (pi's session_start, #12751).
+ */
 const H = scoped(() => ({ session: null as string | null }));
 export function noteHarnessSession(id: string | undefined): void {
   if (id) H.session = id;
 }
-export const sessionOfBridge = (): string | null => H.session;
+export const sessionOfBridge = (): string | null =>
+  H.session ?? (envOf(HARNESS_SESSION_ENV)?.trim() || null);
 const STARTED = Date.now().toString(36);
 /**
  * The harness session this bridge names to the platform for its seats: in the dispatcher's
@@ -98,7 +104,8 @@ const STARTED = Date.now().toString(36);
  * itself: the daemon session's id, a full bridge's process; so every seat is bound to a session.
  */
 export const channelSession = (): string => {
-  if (H.session && H.session.length <= 128) return H.session;
+  const named = sessionOfBridge();
+  if (named && named.length <= 128) return named;
   const s = currentScope();
   return s.origin ? s.id : `p${process.pid}-${STARTED}`;
 };

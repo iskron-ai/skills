@@ -156,7 +156,10 @@ test("startup: the seat stands before the first model request", async (t) => {
   d.created(a, "startup");
   await d.request(a);
   assert.deepEqual(d.order, ["stand", "request"]);
-  assert.deepEqual(d.stands, [{ realm: "@probe/seat", karta: "931", model: "glm-5.3" }]);
+  // The session named to the bridge in the stand call (#12751).
+  assert.deepEqual(d.stands, [
+    { realm: "@probe/seat", karta: "931", model: "glm-5.3", harness_session: "s-root" },
+  ]);
   assert.ok(seatedLine(d.logs), d.logs.join("\n"));
   await d.request(a); // later requests go straight
   assert.deepEqual(d.order, ["stand", "request", "request"]);
@@ -222,14 +225,18 @@ test("a task naming the call's role seats that role; a task without it — the c
   const a = called.agent();
   called.created(a, "startup");
   await called.request(a);
-  assert.deepEqual(called.stands, [{ realm: "@probe/seat", karta: "77", model: "glm-5.3" }]);
+  assert.deepEqual(called.stands, [
+    { realm: "@probe/seat", karta: "77", model: "glm-5.3", harness_session: "s-root" },
+  ]);
   rmSync(holdFilePathOf(auth, "glm.p--77--probe"));
   await new Promise((r) => setTimeout(r, 5));
   const plain = dsh(t, auth, `start @probe/seat #77 дело ${ROOM}.`);
   const b = plain.agent();
   plain.created(b, "startup");
   await plain.request(b);
-  assert.deepEqual(plain.stands, [{ realm: "@probe/seat", karta: "931", model: "glm-5.3" }]);
+  assert.deepEqual(plain.stands, [
+    { realm: "@probe/seat", karta: "931", model: "glm-5.3", harness_session: "s-root" },
+  ]);
 });
 
 // The review's case (PR 844, P2): the registry is late, the first request has begun waiting, the
