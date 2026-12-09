@@ -14,22 +14,33 @@ import type { Run } from "./orchestra-runs.ts";
 /** The grace between SIGTERM and SIGKILL of a run's tree (#7522). */
 export const FORCE_MS = Number(process.env[envName("ORDER_FORCE_MS")]) || 10_000;
 
-export async function stopTree(r: Run, why: string, io: ProcIo = PROC_IO): Promise<void> {
+/** SIGTERM to the run's tree. `checked` — the snapshot a seat-holder check already judged
+ * (orchestra-dsh-group.ts `checkedTree`): exactly it is signalled, no fresh one taken. */
+export async function stopTree(
+  r: Run,
+  why: string,
+  io: ProcIo = PROC_IO,
+  checked?: Proc[],
+): Promise<void> {
   const d = r.dsh;
   if (!d) return;
   if (!d.born) {
     d.spared = "process_birth_unrecorded";
     return;
   }
-  const sub = await subtreeOf({ pid: d.pid, born: d.born }, io);
-  if ("unknown" in sub) {
-    d.spared = sub.unknown;
-    return;
+  let tree = checked;
+  if (!tree) {
+    const sub = await subtreeOf({ pid: d.pid, born: d.born }, io);
+    if ("unknown" in sub) {
+      d.spared = sub.unknown;
+      return;
+    }
+    // The run's process is gone (or its pid is another's): nothing to signal, the exit decides.
+    if (!("tree" in sub)) return;
+    tree = sub.tree;
   }
-  // The run's process is gone (or its pid is another's): nothing to signal, the exit decides.
-  if (!("tree" in sub)) return;
-  const got = await signalTree(sub.tree, "SIGTERM", io);
-  d.signalled = { why, at: new Date().toISOString(), tree: sub.tree };
+  const got = await signalTree(tree, "SIGTERM", io);
+  d.signalled = { why, at: new Date().toISOString(), tree };
   if (got.failed.length) d.signal_failed = got.failed.join(", ");
   else delete d.signal_failed;
   await confirmStop(r, Date.now(), io);

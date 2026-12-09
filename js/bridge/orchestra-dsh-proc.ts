@@ -4,7 +4,7 @@
 // restart: whether the process is ours is orchestra-own-proof.ts's to say.
 import { readFileSync } from "node:fs";
 
-import { servesOther } from "./orchestra-dsh-group.ts";
+import { checkedTree, servesOther } from "./orchestra-dsh-group.ts";
 import { headlessTurn, isHeadless, ownTag } from "./orchestra-headless.ts";
 import { confirmStop, stopTree } from "./orchestra-headless-stop.ts";
 import type { TurnRead } from "./orchestra-headless-types.ts";
@@ -79,13 +79,22 @@ export async function dshTerminate(
   const now = await runProcess(r);
   if ("unknown" in now && isHeadless(r.harness)) r.dsh.spared = `process_unknown ${now.unknown}`;
   if (!("alive" in now)) return;
+  if (isHeadless(r.harness)) {
+    // One snapshot for the check and the signal: what the check judged is all that is signalled.
+    const checked = holders ? await checkedTree(r, holders) : null;
+    if (checked && "kept" in checked) {
+      r.dsh.spared = checked.kept;
+      return;
+    }
+    delete r.dsh.spared;
+    return stopTree(r, why, undefined, checked?.tree);
+  }
   const kept = holders ? await servesOther(r, holders) : null;
   if (kept) {
     r.dsh.spared = kept;
     return;
   }
   delete r.dsh.spared;
-  if (isHeadless(r.harness)) return stopTree(r, why);
   try {
     process.kill(-r.dsh.pid, "SIGTERM");
     r.dsh.terminated = why;
