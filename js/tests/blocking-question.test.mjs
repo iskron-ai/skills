@@ -140,11 +140,25 @@ test("check-rituals: prepared layers pass, removing either project guard fails",
 test("check-rituals: the Claude plugin denial is found by the installed plugins registry", () => {
   const home = join(scratch, "registry-home");
   const install = join(home, ".claude/plugins/cache/iskron/iskron/9.9.9");
+  const foreignInstall = join(home, ".claude/plugins/cache/iskron/iskron/foreign");
   mkdirSync(join(install, "hooks"), { recursive: true });
+  mkdirSync(join(foreignInstall, "hooks"), { recursive: true });
   copyFileSync(join(REPO, "hooks/hooks.json"), join(install, "hooks/hooks.json"));
+  writeFileSync(join(foreignInstall, "hooks/hooks.json"), "{}");
   writeFileSync(
     join(home, ".claude/plugins/installed_plugins.json"),
-    JSON.stringify({ plugins: { "iskron@iskron": [{ scope: "user", installPath: install }] } }),
+    JSON.stringify({
+      plugins: {
+        "iskron@iskron": [
+          {
+            scope: "project",
+            projectPath: join(scratch, "other-repo"),
+            installPath: foreignInstall,
+          },
+          { scope: "user", installPath: install },
+        ],
+      },
+    }),
   );
   const copy = join(home, ".iskron-bridge/iskron-bridge.mjs");
   mkdirSync(join(home, ".iskron-bridge"), { recursive: true });
@@ -175,6 +189,27 @@ test("check-rituals: the Claude plugin denial is found by the installed plugins 
   assert.ok(row, r.stdout + r.stderr);
   assert.equal(row.file, join(install, "hooks/hooks.json"));
   assert.equal(row.hole, false, r.stdout);
+  writeFileSync(
+    join(home, ".claude/plugins/installed_plugins.json"),
+    JSON.stringify({
+      plugins: {
+        "iskron@iskron": [
+          { scope: "user", installPath: foreignInstall },
+          { scope: "project", projectPath: dir, installPath: install },
+        ],
+      },
+    }),
+  );
+  const project = spawnSync(process.execPath, [copy, "check-rituals", "--json", dir], {
+    encoding: "utf8",
+    input: "",
+    timeout: 15000,
+    env: { ...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: "", ISKRON_BRIDGE_NO_UPDATE: "1" },
+  });
+  const selected = JSON.parse(project.stdout).find(
+    (v) => v.layer === "question.plugin" && v.file.endsWith("hooks/hooks.json"),
+  );
+  assert.equal(selected.file, join(install, "hooks/hooks.json"));
 });
 
 test("question audit never starts the plugin's adjacent bridge", () => {
