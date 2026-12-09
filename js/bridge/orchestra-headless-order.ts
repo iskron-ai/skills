@@ -23,10 +23,11 @@ export async function forceStop(r: Run, holders: () => SeatHolder[]): Promise<Ou
   const d = r.dsh;
   if (!d) return { state: "failed", reason: "process_unknown" };
   if (!d.signalled) {
-    // Gone, or no longer the process the row names (another pid, birth or mark): nothing of ours
-    // runs. A ps that did not answer tells neither: the order fails with it, nothing is put out.
+    // Gone — exited, or its pid now another birth: nothing of ours runs. A ps that did not
+    // answer, or a living pair without the run's mark (not provably ours), tells neither: the
+    // order fails with the reason, nothing is put out — missing proof is no proof of exit.
     const now = await runProcess(r);
-    if ("unknown" in now) return { state: "failed", reason: `process_unread ${now.unknown}` };
+    if ("unknown" in now) return { state: "failed", reason: `process_unknown ${now.unknown}` };
     if ("gone" in now) return { state: "stopped", reason: "harness_gone" };
   }
   await dshTerminate(r, "order", holders);

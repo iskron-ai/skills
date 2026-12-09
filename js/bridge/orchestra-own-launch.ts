@@ -8,7 +8,8 @@
 import { writeFileSync } from "node:fs";
 
 import { envName } from "../delivery/index.ts";
-import { birthOf, dshExit, dshTerminate, exits, runEvents } from "./orchestra-dsh-proc.ts";
+import { dshExit, dshTerminate, runEvents } from "./orchestra-dsh-proc.ts";
+import { exitOf } from "./orchestra-own-proof.ts";
 import { freshLife, restoreSlept, sleptOf } from "./orchestra-own-slept.ts";
 import { spawnOwn } from "./orchestra-own-spawn.ts";
 import { type Run, writeRuns } from "./orchestra-runs.ts";
@@ -84,10 +85,10 @@ export async function launchOwn(
     writeRuns(authDir, runs);
     freshLife(run);
   }
-  const started = await spawnOwn(run, got);
-  if (!started) return unstarted(`${tag}_spawn_failed`);
+  const spawned = await spawnOwn(run, got);
+  if (!spawned) return unstarted(`${tag}_spawn_failed`);
   // The process is named by pid and birth time (#12752): a later end is recognised by both.
-  const born = await birthOf(started);
+  const { pid: started, born } = spawned;
   run.dsh = {
     pid: started,
     ...(born ? { born } : {}),
@@ -129,7 +130,7 @@ export async function launchOwn(
   }
   // No session within the window: the process is ours and ends; its exit frees the slot.
   await dshTerminate(run, "no_session");
-  if (slept && !exits.has(run.dsh.pid)) {
+  if (slept && exitOf(run.dsh) === undefined) {
     // SIGTERM proves no exit, and the attempt's process may still live: restoring the sleep
     // here would orphan it and free its slot. The row stays live with the new pid and holds
     // the slot; the ordinary observer leads it, and the exit path decides again — a clean

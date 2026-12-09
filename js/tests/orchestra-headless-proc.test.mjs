@@ -37,7 +37,9 @@ test("headless proc: a row naming a person's process — another mark in its arg
   await observeDsh(run, () => []);
   await settle();
   assert.equal(run.dsh.terminated, undefined);
-  assert.equal(run.dsh.exit, "unknown", "not proven ours");
+  // Its pair lives without the run's mark: not provably ours — no exit claimed, no signal.
+  assert.equal(run.dsh.exit, undefined);
+  assert.equal(run.dsh.spared, "process_unknown ownership_unproven");
   assert.equal(alive(person.root), true);
   assert.equal(alive(person.child), true);
 });

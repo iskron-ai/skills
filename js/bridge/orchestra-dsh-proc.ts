@@ -8,7 +8,7 @@ import { servesOther } from "./orchestra-dsh-group.ts";
 import { headlessTurn, isHeadless, ownTag } from "./orchestra-headless.ts";
 import { confirmStop, stopTree } from "./orchestra-headless-stop.ts";
 import type { TurnRead } from "./orchestra-headless-types.ts";
-import { exits, runProcess } from "./orchestra-own-proof.ts";
+import { exitOf, runProcess } from "./orchestra-own-proof.ts";
 import type { ProcState } from "./orchestra-proc-state.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-runs.ts";
@@ -55,7 +55,7 @@ export function dshEvents(path: string): { session?: string; final?: string } {
  * next observation reads again (#12904). dsh, as before: an unknown reading is an unknown exit. */
 export async function dshExit(r: Run): Promise<string | undefined> {
   if (!r.dsh) return undefined;
-  const seen = exits.get(r.dsh.pid);
+  const seen = exitOf(r.dsh);
   if (seen) return seen;
   const now = await runProcess(r);
   if ("alive" in now || ("unknown" in now && isHeadless(r.harness))) return undefined;
@@ -77,7 +77,7 @@ export async function dshTerminate(
   // A headless stop already sent is confirmed, not sent again: its root may be gone by now.
   if (r.dsh.signalled) return void (await confirmStop(r));
   const now = await runProcess(r);
-  if ("unknown" in now && isHeadless(r.harness)) r.dsh.spared = `process_unread ${now.unknown}`;
+  if ("unknown" in now && isHeadless(r.harness)) r.dsh.spared = `process_unknown ${now.unknown}`;
   if (!("alive" in now)) return;
   const kept = holders ? await servesOther(r, holders) : null;
   if (kept) {

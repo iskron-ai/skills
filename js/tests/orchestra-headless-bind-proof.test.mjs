@@ -29,7 +29,7 @@ test("bind proof: the run's process not read — no seat bound; read again and p
   const heal = brokenPs(t, "lstart= -p");
   await bindOwnSeats(runs, holders);
   assert.equal(runs.k.standing_id, undefined, JSON.stringify(runs.k));
-  assert.match(runs.k.dsh.bind_unknown ?? "", /^process_unread /, "the reason stands");
+  assert.match(runs.k.dsh.bind_unknown ?? "", /^process_unknown ps_/, "the reason stands");
   assert.ok(runs.k.seat_claims?.[SEAT], "the claim waits for the next pass");
   heal();
   assert.equal(await bindOwnSeats(runs, holders), true);

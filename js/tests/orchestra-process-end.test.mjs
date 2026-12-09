@@ -8,6 +8,7 @@ import { test } from "node:test";
 
 import { observeExec } from "../bridge/exec-exit.ts";
 import { exits } from "../bridge/orchestra-dsh-proc.ts";
+import { ownKey } from "../bridge/orchestra-own-proof.ts";
 import { processEnd } from "../bridge/orchestra-process-end.ts";
 import { readRuns, recordRunClosed, writeRuns } from "../bridge/orchestra-runs.ts";
 import { orchestraStatus } from "../bridge/orchestra-status.ts";
@@ -44,8 +45,9 @@ test("observeExec persists the observed dsh exit and session", async (t) => {
   const runs = readRuns(dir);
   runs.own.dsh.events = events;
   writeRuns(dir, runs);
-  exits.set(987654, "7");
-  t.after(() => exits.delete(987654));
+  const own = ownKey(987654, undefined, events); // the child's exit, by its run (no birth read)
+  exits.set(own, "7");
+  t.after(() => exits.delete(own));
   await observeExec(dir, "", null);
   const result = readRuns(dir).own;
   assert.equal(result.closed, "client_exited");

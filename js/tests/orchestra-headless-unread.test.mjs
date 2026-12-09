@@ -19,6 +19,6 @@ test("unread: the order's force stop with ps not answering — failed with the r
   const r = { harness: "codex", dsh: { pid: ours.root, born, events: "/nonexistent", mark } };
   const got = await forceStop(r, () => []);
   assert.equal(got.state, "failed", JSON.stringify(got));
-  assert.match(got.reason, /unread/);
+  assert.match(got.reason, /^process_unknown ps_/);
   assert.equal(alive(ours.root), true);
 });

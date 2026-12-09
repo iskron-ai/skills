@@ -41,7 +41,7 @@ const ROWS = [
       await proc.dshTerminate(r, "order");
       await settle();
       assert.equal(alive(p.root), true);
-      assert.match(r.dsh.spared ?? "", /^process_unread /, JSON.stringify(r.dsh));
+      assert.match(r.dsh.spared ?? "", /^process_unknown ps_/, JSON.stringify(r.dsh));
     },
   ],
   [
@@ -62,7 +62,7 @@ const ROWS = [
       const heal = brokenPs(t, BIRTH);
       await bindOwnSeats(runs, holders);
       assert.equal(runs.k.standing_id, undefined);
-      assert.match(runs.k.dsh.bind_unknown ?? "", /^process_unread /);
+      assert.match(runs.k.dsh.bind_unknown ?? "", /^process_unknown ps_/);
       heal();
       await bindOwnSeats(runs, holders);
       assert.equal(runs.k.standing_id, seat);
@@ -114,8 +114,19 @@ const ROWS = [
       brokenPs(t, BIRTH);
       const got = await forceStop(r, () => []);
       assert.equal(got.state, "failed");
-      assert.match(got.reason, /unread/);
+      assert.match(got.reason, /^process_unknown ps_/);
       assert.equal(alive(p.root), true);
+    },
+  ],
+  [
+    "order — the pair lives without the run's mark: not provably ours, failed, never stopped",
+    async (t) => {
+      const { p, r } = await launched(t);
+      r.dsh.mark = `orchestra-${p.root}-not-in-argv`;
+      const got = await forceStop(r, () => []);
+      assert.deepEqual(got, { state: "failed", reason: "process_unknown ownership_unproven" });
+      await settle();
+      assert.equal(alive(p.root), true, "no signal");
     },
   ],
   [

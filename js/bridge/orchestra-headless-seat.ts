@@ -31,7 +31,7 @@ export async function bindOwnSeats(
     };
     const now = await runProcess(r, io);
     if ("unknown" in now) {
-      unknown(`process_unread ${now.unknown}`);
+      unknown(`process_unknown ${now.unknown}`);
       continue;
     }
     if (!("alive" in now)) continue;

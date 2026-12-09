@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 
-import { dshExit, dshTerminate, exits } from "../bridge/orchestra-dsh-proc.ts";
+import { dshExit, dshTerminate, exits, processState } from "../bridge/orchestra-dsh-proc.ts";
 import * as tree from "../bridge/orchestra-proc-tree.ts";
 import { alive, harness, settle } from "./headless-proc-kit.mjs";
 
@@ -26,8 +26,10 @@ for (const [name, args] of [
     exits.clear();
     // A row as the first batch wrote it: the session id was the mark.
     const run = row(name, person, id);
-    assert.equal(await dshExit(run), "unknown");
+    // Its pair lives, the run's mark is not in it: not provably ours — no exit claimed either.
+    assert.equal(await dshExit(run), undefined);
     await dshTerminate(run, "no_seat");
+    assert.equal(run.dsh.spared, "process_unknown ownership_unproven");
     await settle();
     assert.equal(run.dsh.terminated, undefined);
     assert.equal(run.dsh.signalled, undefined);
@@ -39,7 +41,9 @@ test("headless owner: the mark inside a longer token is not the mark", async (t)
   const mark = `orchestra-${randomUUID()}`;
   const other = await harness(t, ["-p", "--name", `${mark}x`, "--session-id", randomUUID()]);
   exits.clear();
-  assert.equal(await dshExit(row("pi", other, mark)), "unknown");
+  const run = row("pi", other, mark);
+  assert.equal(await dshExit(run), undefined, "not provably ours, not exited");
+  assert.deepEqual(await processState(run), { unknown: "ownership_unproven" });
 });
 
 test("headless owner: our launch — the mark as the token after --name — is ours", async (t) => {
