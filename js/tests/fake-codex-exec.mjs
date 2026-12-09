@@ -34,6 +34,7 @@ const resume = argv[0] === "exec" && argv[1] === "resume";
 // exec resume [OPTIONS] <id> <prompt>: the id is the last but one word.
 const id = resume ? argv.at(-2) : randomUUID();
 const mode = process.env.FAKE_CODEX_MODE || "ok";
+const APPROVAL = "MCP tool call requires approval, but approval policy is never";
 const say = (e) => process.stdout.write(JSON.stringify(e) + "\n");
 say({ type: "thread.started", thread_id: id });
 say({ type: "turn.started" });
@@ -42,13 +43,24 @@ say({ type: "turn.started" });
 // live, a parent's variable did not reach the server; LAB: the daemon's server did not either).
 const env = {};
 let entry;
+let approved = false;
 for (const [k, v] of Object.entries(config)) {
   const m = /^mcp_servers\.([^.]+)\.env\.([A-Z0-9_]+)$/.exec(k);
   if (m) env[m[2]] = String(v);
   const c = /^mcp_servers\.([^.]+)\.command$/.exec(k);
-  if (c) entry = { command: String(v), args: config[`mcp_servers.${c[1]}.args`] ?? [] };
+  if (c) {
+    entry = { command: String(v), args: config[`mcp_servers.${c[1]}.args`] ?? [] };
+    approved = config[`mcp_servers.${c[1]}.default_tools_approval_mode`] === "approve";
+  }
 }
-await seated(`codex-${process.pid}`, env, entry);
+// `codex exec` runs under approval policy never: a server's tool not approved outright is refused
+// at every call (LAB) — no tool reaches the bridge, no seat stands.
+if (entry && !approved)
+  appendFileSync(
+    `${process.env.FAKE_HEADLESS_LOG}.seats`,
+    JSON.stringify({ harness: process.pid, bridge: null, standing: null, why: APPROVAL }) + "\n",
+  );
+else await seated(`codex-${process.pid}`, env, entry);
 if (mode === "tool") toolChild();
 if (mode === "hang" || mode === "tool") setInterval(() => {}, 1000);
 else

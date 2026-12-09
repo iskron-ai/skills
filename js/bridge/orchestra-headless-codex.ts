@@ -40,6 +40,10 @@ export const CODEX: HeadlessKind = {
     const config = [
       `${server}.command=${toml(found.node)}`,
       `${server}.args=[${toml(found.bridge)}]`,
+      // `codex exec` runs under approval policy never: a tool of a server not approved outright
+      // is refused at every call (LAB). Our server's tools are approved (codex-cli 0.153.4:
+      // auto | prompt | writes | approve, observed parsed by -c).
+      `${server}.default_tools_approval_mode=${toml("approve")}`,
       ...Object.entries(bridge).map(([k, v]) => `${server}.env.${k}=${toml(v)}`),
       mark,
     ].flatMap((c) => ["-c", c]);
