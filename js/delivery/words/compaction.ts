@@ -31,9 +31,13 @@ const BARE_EN =
 const AGY_TAIL_EN =
   "In Antigravity the summary points to transcript.jsonl — recover decision grounds, plans, and work history from the graph (recall, iskron_look, iskron_history) and cases (iskron_case), not from transcript.jsonl.";
 
-export const AGY_COMPACT_BARE: Readonly<Record<Lang, string>> = {
-  ru: `${BARE_RU} ${AGY_TAIL_RU}`,
-  en: `${BARE_EN} ${AGY_TAIL_EN}`,
+export interface AgyCompactBareWords {
+  bare: () => string;
+}
+
+export const AGY_COMPACT_BARE: Readonly<Record<Lang, AgyCompactBareWords>> = {
+  ru: { bare: () => `${BARE_RU} ${AGY_TAIL_RU}` },
+  en: { bare: () => `${BARE_EN} ${AGY_TAIL_EN}` },
 };
 
 export const COMPACTION: Readonly<Record<Lang, CompactionWords>> = {

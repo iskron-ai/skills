@@ -46,7 +46,7 @@ export function evaluateLifecycleCore(
     const blocked = QUESTION_SCOPE === "all" || signs.cover;
     if (!blocked) return { decision: "allow" };
     const cover = ritualCover(dir, COVER, authDir);
-    return { decision: "deny", reason: wordsIn(QUESTION_GUARD, cover?.lang ?? reqLang)() };
+    return { decision: "deny", reason: wordsIn(QUESTION_GUARD, cover?.lang ?? reqLang).guard() };
   }
 
   if (req.event === "SessionStart") {

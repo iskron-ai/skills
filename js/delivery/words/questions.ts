@@ -2,8 +2,6 @@
 import type { Lang } from "../lang.ts";
 import { QUESTION_GUARD } from "./question-guard.ts";
 
-export { QUESTION_GUARD };
-
 export interface QuestionWords {
   guard: () => string;
   permissions: () => string;
@@ -22,7 +20,7 @@ export interface QuestionWords {
 
 export const QUESTIONS: Readonly<Record<Lang, QuestionWords>> = {
   ru: {
-    guard: QUESTION_GUARD.ru,
+    guard: QUESTION_GUARD.ru.guard,
     permissions: () => "permissions должен быть объектом",
     denyArray: () => "permissions.deny должен быть массивом строк",
     manual: (file, reason) =>
@@ -47,7 +45,7 @@ export const QUESTIONS: Readonly<Record<Lang, QuestionWords>> = {
       "Плагин OpenCode не удалил/запретил question либо запретил действие дела (подставной контекст)",
   },
   en: {
-    guard: QUESTION_GUARD.en,
+    guard: QUESTION_GUARD.en.guard,
     permissions: () => "permissions must be an object",
     denyArray: () => "permissions.deny must be a string array",
     manual: (file, reason) =>

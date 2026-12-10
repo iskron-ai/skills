@@ -20,6 +20,7 @@ import {
   type CompletedShellCall,
   usageParamsOf,
 } from "../shared/agy-transcript.ts";
+import { wordsIn } from "../shared/lang.ts";
 import { evaluateLifecycleCore } from "../shared/lifecycle-core.ts";
 import { ritualCover } from "../shared/ritualcover.ts";
 import type { SeamHookRequest, SeamLifecycleHookRequest } from "../shared/seam.ts";
@@ -201,10 +202,11 @@ async function main(): Promise<void> {
     if (event === "PreInvocation" && justCompacted && nextState) {
       nextState.notified_checkpoint = nextState.checkpoints;
       writeAgyCursor(cursorFile, agyCursorDir(authDir), nextState);
+      const cover = hasExplicitTarget ? ritualCover(cwd, COVER, authDir) : null;
       const msgs = reply?.messages?.length
         ? reply.messages
-        : hasExplicitTarget && ritualCover(cwd, COVER, authDir)
-          ? [AGY_COMPACT_BARE[lang?.trim().toLowerCase() === "en" ? "en" : "ru"]]
+        : cover
+          ? [wordsIn(AGY_COMPACT_BARE, cover.lang).bare()]
           : [];
       if (msgs.length) return void out({ injectSteps: sysSteps(msgs), terminationBehavior: "" });
       return void out(fallback);
