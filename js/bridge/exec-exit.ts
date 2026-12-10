@@ -152,9 +152,10 @@ async function finishExits(
       await cleanupEndedTrees(authDir, runs);
       continue;
     }
-    // A bridge-own process gone not cleanly: its seat ends as its own, never by our stop order
-    // nobody alive could confirm (#12941); not read — nothing goes, the next pass reads again.
-    const own = await endOwnSeat(authDir, r);
+    // A bridge-own process gone not cleanly: the row ends and its seat goes by its own hand — a
+    // revoke with the seat's own session — never by our stop order nobody alive could confirm
+    // (#12941); not read — nothing goes, the next pass reads again.
+    const own = await endOwnSeat(base, token, r);
     if (own !== "none") {
       writeRuns(authDir, runs);
       if (own === "ended") await cleanupEndedTrees(authDir, runs);

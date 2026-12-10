@@ -57,9 +57,6 @@ export interface EndOptions {
   vestOnly?: boolean;
   /** The vest's reason, in place of the event's: the end of the main seat's hold (reportHoldEnd). */
   reason?: string;
-  /** The harness session the seat's hold record names, where this process holds no dispatcher
-   * subscription of the channel (the orchestrator's own end of a dead run's seat). */
-  session?: string | null;
 }
 
 /** The vest's reason when the session ends by the end of its main seat's hold (#12779). */
@@ -104,7 +101,7 @@ export async function reportEnd(
   if (!token)
     return { how: "unknown", why: "no token in the socket address", ended: [], waiting: [] };
   const base = apiBase(socketUrl);
-  const session = channelSessionOf(token) ?? opts.session ?? null;
+  const session = channelSessionOf(token);
   const reason = opts.legacy ? undefined : (opts.reason ?? REASON[event]);
   const vest = !!reason && !legacyBases.has(base);
   if (!vest && opts.vestOnly)

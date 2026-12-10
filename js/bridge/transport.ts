@@ -22,6 +22,7 @@ import { loginPublished } from "./oauth/flow.ts";
 import { repeatable } from "./repeat.ts";
 import { withRestoredCarrier } from "./restoredmark.ts";
 import { throughGate } from "./returngate.ts";
+import { seatBoundIn } from "./seatsession.ts";
 import { closeSession, noteOpened } from "./sessionclose.ts";
 import { hearLater } from "./statusheard.ts";
 import { loadStore, saveServerCache } from "./store.ts";
@@ -211,6 +212,7 @@ async function postOnceInner(
     if (seatLeft()) return;
     if (!answerSession || state.sessionId !== answerSession) return;
     state.standingSession = state.sessionId;
+    seatBoundIn(state.sessionId);
     log(
       `standing bound by the handshake header (${state.standing?.name ?? "unnamed"}) — no register replay`,
     );

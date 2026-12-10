@@ -1898,6 +1898,8 @@ export async function startFakeNks(opts = {}) {
             ? null
             : st.channels.get(st.standings.get(sid))?.places.get(slug(a.realm))?.standing_id;
           if (seatId && typeof a.model === "string" && a.model) st.seatModels.set(seatId, a.model);
+          // The MCP session the register bound the seat in (#12941): a revoke with it is the seat's own.
+          if (seatId && sid) (st.seatSessions ??= new Map()).set(seatId, sid);
           if (reg.added) {
             // Место рядом на канале: на доске его графа, слушает — если сокет канала открыт.
             const listening = [...st.ws].some((s) => st.wsChans.get(s) === reg.channel);
