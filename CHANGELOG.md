@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.27.0](https://github.com/iskron-ai/skills/compare/v8.26.0...v8.27.0) (2026-12-10)
+
+
+### Features
+
+* **onboarding,agy:** automagic REALITY-&gt;graph, daemon hooks in pi/dsh/Codex, and agy CHECKPOINT restore ([#1014](https://github.com/iskron-ai/skills/issues/1014)) ([148d158](https://github.com/iskron-ai/skills/commit/148d158c7abe05658b822528df2b953b56c5380e))
+* **prepare,skills:** dissolve iskronify into prepare home roles, hook cleanup, and iskron door ([#1018](https://github.com/iskron-ai/skills/issues/1018)) ([7e2a81a](https://github.com/iskron-ai/skills/commit/7e2a81a29065d16a70cdff376ea830325d75559e))
+
+
+### Bug Fixes
+
+* **bridge:** a crashed or cleanly exited run's seat goes by its own revoke, each launch stands its own seat name, a refused wake ends the run ([#1016](https://github.com/iskron-ai/skills/issues/1016)) ([5d637c1](https://github.com/iskron-ai/skills/commit/5d637c1675bef4f775366dabd23eac633a26e052))
+* close 8.27.0 multi-family skill and role review findings ([#1019](https://github.com/iskron-ai/skills/issues/1019)) ([72d4f66](https://github.com/iskron-ai/skills/commit/72d4f66191413566363a0ae1f0beb4fb9c9b366f))
+
 ## [8.26.0](https://github.com/iskron-ai/skills/compare/v8.25.0...v8.26.0) (2026-12-10)
 
 
