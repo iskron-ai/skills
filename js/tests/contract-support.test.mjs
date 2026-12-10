@@ -8,7 +8,7 @@ import { bash, COVER, opencode, repo, start } from "./rites-kit.mjs";
 
 const old = COVER.replace("contract: 39", "contract: 38");
 const warning =
-  "Контракт 38 больше не поддерживается; старые хуки не удалены. Выполните полный прогон iskronify до 44; ритуалы будут приняты после проверки";
+  "Папка несёт старую обложку (контракт 38); старые хуки не удалены. Привязка папки — .iskron.yaml: старый блок переводят `prepare --ensure` и мост сами; iskronify — только по просьбе человека";
 
 test("Claude startup warns even when the repository holds its own start hook", () => {
   const dir = repo({
@@ -49,6 +49,6 @@ test("OpenCode warns once despite an old repository rituals plugin, leaving its 
 test("supported and future covers are not called obsolete", () => {
   for (const n of [39, 40, 41]) {
     const dir = repo({ agents: COVER.replace("contract: 39", `contract: ${n}`) });
-    assert.ok(!start(dir)?.additionalContext.includes("больше не поддерживается"));
+    assert.ok(!start(dir)?.additionalContext.includes("старую обложку"));
   }
 });

@@ -5,10 +5,14 @@ import { CONTRACT_SUPPORT } from "../delivery/contract.ts";
 import { contractOf, contractWarning } from "../shared/covercontract.ts";
 
 // 44: covers run only the touched checks while iterating, the full gate once on the merge candidate
-// (#8903); the floor stays 39.
+// (#8903); the floor stays 39. Below it the warning names the old cover, never a run to the
+// target: the binding is .iskron.yaml, iskronify only at the human's request (#11662, #12885).
 test("the iteration rule targets contract 44 without dropping 39", () => {
   assert.deepEqual(CONTRACT_SUPPORT, { minimum: 39, target: 44 });
-  assert.match(contractWarning({ kind: "known", contract: 38 }), /до 44;/);
+  const below = contractWarning({ kind: "known", contract: 38 });
+  assert.match(below, /старую обложку \(контракт 38\)/);
+  assert.doesNotMatch(below, /до 44/);
+  assert.equal(contractWarning({ kind: "known", contract: 39 }), null, "39 is still supported");
 });
 
 const block = (fields) => `---\niskron:\n${fields}\n---\n# x\n`;
