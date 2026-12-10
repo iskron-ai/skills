@@ -9,9 +9,11 @@
 // a log line, opening no turn (turnend.ts, #11362); in headless a task holds the root's idle for
 // frames (hold.ts, #11071); a disposed session hears nothing more.
 /* eslint-disable @typescript-eslint/no-explicit-any -- dsh SDK events without a schema */
-import { DSH, TURN } from "../delivery/index.ts";
+import { COVER, DSH, QUESTION_SCOPE, QUESTIONS, REPO_SIGNS, TURN } from "../delivery/index.ts";
 import { markFrame } from "../shared/frame-text.ts";
-import { words } from "../shared/lang.ts";
+import { words, wordsIn } from "../shared/lang.ts";
+import { QUESTION_TOOLS } from "../shared/lifecycle-core.ts";
+import { repoSigns } from "../shared/reposigns.ts";
 import { ritualCover } from "../shared/ritualcover.ts";
 import { authDirFromEnv } from "../shared/standings.ts";
 import { TURN_RITE } from "../shared/turnend.ts";
@@ -46,7 +48,7 @@ export function apply(ctx: DshCtx): void {
   const hold = createHold(notDelivered);
   // No cover — on, a frame proves the seat; else by the cover's rituals field.
   const turns = createTurnEnds({
-    on: () => ritualCover(process.cwd())?.on.has(TURN_RITE) ?? true,
+    on: () => ritualCover(process.cwd(), COVER, authDir)?.on.has(TURN_RITE) ?? true,
     // A log line, never a turn of the plugin's own (#11362; as OpenCode's turnend.ts). dsh gives
     // no tool reply to ride: tools/post-execute's result has no shape common to every tool.
     wake: (text) => log(words(TURN).logged("root", text)),
@@ -74,7 +76,8 @@ export function apply(ctx: DshCtx): void {
     const took = root.take(payload?.agent, payload?.source);
     if (took === "child") return;
     const fresh = payload?.source === "startup" || payload?.source === "resume";
-    if (took === "root") putStartWord(payload?.agent, payload?.source, process.cwd(), notDelivered);
+    if (took === "root")
+      putStartWord(payload?.agent, payload?.source, process.cwd(), notDelivered, authDir);
     const own = agentOf(payload?.agent);
     if (own) [agent, raw] = [own, payload.agent];
     if (took === "root" && fresh) {
@@ -111,7 +114,7 @@ export function apply(ctx: DshCtx): void {
     const a = context?.scope;
     if (a && a === raw) await seats.request(a);
     const out = typeof next === "function" ? await next() : _assembly;
-    return a && a === raw ? seatedStart(out, process.cwd(), source, seats.seated()) : out;
+    return a && a === raw ? seatedStart(out, process.cwd(), source, seats.seated(), authDir) : out;
   });
   // The root's first step takes the words laid before it; a continued seated session waits there
   // for its hearing to give what waited for the seat (steer.ts).
@@ -140,10 +143,22 @@ export function apply(ctx: DshCtx): void {
     if (p?.status === "idle" && raw && agent && p.agent === raw)
       hold.idle(raw, agent, headless, hearing?.live() ?? false);
   });
+  on("tools/pre-execute", (exec, next) => {
+    const toolName = String(exec?.name ?? "");
+    if (QUESTION_TOOLS.has(toolName)) {
+      const dir = process.cwd();
+      const signs = repoSigns(dir, "dsh", REPO_SIGNS, COVER, authDir);
+      if (QUESTION_SCOPE === "all" || signs.cover) {
+        const cover = ritualCover(dir, COVER, authDir);
+        return { kind: "reject", reason: wordsIn(QUESTIONS, cover?.lang).guard() };
+      }
+    }
+    return typeof next === "function" ? next() : undefined;
+  });
   // A waterfall (exec, result, next): the decision passes unchanged, the lines go to the root.
   on("tools/post-execute", (exec, result, next) => {
     try {
-      const note = riteLines(exec, result, process.cwd());
+      const note = riteLines(exec, result, process.cwd(), authDir);
       const a = agent;
       // The RITES words carry the delivery's mark themselves: no second one.
       if (note && a) sendAfterPublish(a, turnMessage(note));

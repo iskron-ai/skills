@@ -1224,3 +1224,156 @@ test("old daemon without hook support -> silent pass-through on PreInvocation, P
   });
   assert.deepEqual(runHook("Stop", base, dir), { decision: "stop" });
 });
+
+test("PreInvocation after CHECKPOINT arms X-Context-Restored: 1 once, resets given rules, injects anti-transcript.jsonl systemMessage, and ignores historical checkpoints (#12141, #12944)", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "agy-compact-"));
+  const work = join(dir, "repo");
+  const auth = join(dir, "auth");
+  mkdirSync(work, { recursive: true });
+  mkdirSync(auth, { recursive: true });
+  const fake = await startFakeNks({ pat: PAT });
+  const d = spawn(NODE, [BRIDGE, "daemon", "--auth-dir", auth], {
+    env: {
+      ...kitEnv,
+      ISKRON_BRIDGE_TOKEN: PAT,
+      ISKRON_BRIDGE_LANG: "ru",
+      ISKRON_USAGE_GAP_MS: "1",
+    },
+    stdio: "ignore",
+  });
+  let link;
+  t.after(async () => {
+    link?.close();
+    const exited = new Promise((r) => d.once("exit", r));
+    d.kill("SIGKILL");
+    await exited;
+    await fake.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  (await entrance(auth)).close();
+  const sess = await openAgySession(auth, fake, work, "agy-compact-seat");
+  link = sess.link;
+
+  const tp = join(dir, "t-compact.jsonl");
+  const baseEntries = [
+    {
+      step_index: 1,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      model: "gemini-4-neon-high",
+      input_tokens: 1000,
+      output_tokens: 100,
+      tool_calls: [
+        {
+          name: "call_mcp_tool",
+          args: { ServerName: "iskron", ToolName: "iskron_stand", Arguments: {} },
+        },
+      ],
+    },
+    { step_index: 2, source: "MODEL", type: "GENERIC", status: "DONE", content: sess.standText },
+  ];
+  writeTranscript(tp, baseEntries);
+  runHook(
+    "PostInvocation",
+    { conversationId: "conv-compact", cwd: work, transcriptPath: tp, invocationNum: 0 },
+    auth,
+  );
+
+  // New CHECKPOINT entry lands before next PreInvocation -> single injection + X-Context-Restored: 1.
+  const compactedEntries = [
+    ...baseEntries,
+    {
+      step_index: 3,
+      source: "SYSTEM",
+      type: "CHECKPOINT",
+      status: "DONE",
+      model: "gemini-4-neon-high",
+      input_tokens: 800,
+      output_tokens: 200,
+    },
+    {
+      step_index: 4,
+      source: "USER_EXPLICIT",
+      type: "USER_INPUT",
+      status: "DONE",
+      content: "кто это придумал?",
+    },
+  ];
+  writeTranscript(tp, compactedEntries);
+
+  // Bound daemon session sends X-Context-Restored: 1 on the very next MCP request, once.
+  const pre1 = runHook(
+    "PreInvocation",
+    { conversationId: "conv-compact", cwd: work, transcriptPath: tp, invocationNum: 0 },
+    auth,
+  );
+  assert.equal(pre1.terminationBehavior, "");
+  assert.equal(pre1.injectSteps.length, 1, JSON.stringify(pre1));
+  const sysMsg = pre1.injectSteps[0]?.systemMessage?.systemMessage ?? "";
+  assert.match(sysMsg, /#931/);
+  assert.match(sysMsg, /agy-compact-seat/);
+  assert.match(sysMsg, /recall/);
+  assert.match(sysMsg, /не в transcript\.jsonl|not from transcript\.jsonl/);
+
+  // Follow-up PreInvocation in the same turn (invocationNum=1) without a new CHECKPOINT stays silent.
+  const pre2 = runHook(
+    "PreInvocation",
+    { conversationId: "conv-compact", cwd: work, transcriptPath: tp, invocationNum: 1 },
+    auth,
+  );
+  assert.deepEqual(pre2, { injectSteps: [], terminationBehavior: "" });
+
+  const afterArm = fake.state.mcpRequests.length;
+  await rpc(link, "tools/call", { name: "iskron_me", arguments: { action: "whoami" } }, 10);
+  await rpc(link, "tools/call", { name: "iskron_me", arguments: { action: "whoami" } }, 11);
+  const reqs = fake.state.mcpRequests.slice(afterArm);
+  for (const r of reqs.filter((x) => x.msg.params?.name !== "iskron_me")) {
+    assert.equal(r.restored, null, "background maintenance must not spend x-context-restored");
+  }
+  const whoamiReqs = reqs.filter((x) => x.msg.params?.name === "iskron_me");
+  assert.equal(whoamiReqs[0]?.restored, "1");
+  assert.equal(whoamiReqs[1]?.restored, null);
+
+  // Cold cursor on a conversation with an OLD checkpoint followed by PLANNER_RESPONSE stays silent.
+  const tpOld = join(dir, "t-old-checkpoint.jsonl");
+  writeTranscript(tpOld, [
+    ...compactedEntries,
+    {
+      step_index: 5,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      model: "gemini-4-neon-high",
+      input_tokens: 400,
+      output_tokens: 50,
+    },
+  ]);
+  const preOld = runHook(
+    "PreInvocation",
+    { conversationId: "conv-old-cp", cwd: work, transcriptPath: tpOld, invocationNum: 0 },
+    auth,
+  );
+  assert.deepEqual(preOld, { injectSteps: [], terminationBehavior: "" });
+
+  // Unbound conversation in an unattached folder stays silent on CHECKPOINT (#12944).
+  const coldAuth = join(dir, "auth-offline");
+  mkdirSync(coldAuth, { recursive: true });
+  const preUnattached = runHook(
+    "PreInvocation",
+    { conversationId: "conv-unattached-cp", cwd: work, transcriptPath: tp, invocationNum: 0 },
+    coldAuth,
+  );
+  assert.deepEqual(preUnattached, { injectSteps: [], terminationBehavior: "" });
+
+  // Offline (no daemon) fresh CHECKPOINT in an attached folder injects the bare anti-transcript.jsonl guard.
+  writeFileSync(join(work, ".iskron.yaml"), "graph: '@nks/nks-dev'\n", "utf8");
+  const preOffline = runHook(
+    "PreInvocation",
+    { conversationId: "conv-offline-cp", cwd: work, transcriptPath: tp, invocationNum: 0 },
+    coldAuth,
+  );
+  assert.equal(preOffline.injectSteps.length, 1);
+  assert.match(preOffline.injectSteps[0]?.systemMessage?.systemMessage ?? "", /transcript\.jsonl/);
+});

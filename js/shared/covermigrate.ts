@@ -7,7 +7,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CONTRACT_SUPPORT, COVER } from "../delivery/index.ts";
+import { CONTRACT_SUPPORT } from "../delivery/contract.ts";
+import { COVER } from "../delivery/patterns/cover.ts";
 import { CHILD, coverBlock, fences, repeatedKeys, TOP, unquote } from "./coverblock.ts";
 import type { FolderBindingData } from "./folderreg.ts";
 

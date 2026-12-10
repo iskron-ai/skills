@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { COVER } from "../delivery/index.ts";
+import { COVER } from "../delivery/patterns/cover.ts";
 import { authDirFromEnv } from "./standings.ts";
 
 export interface FolderBindingData {

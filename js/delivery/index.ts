@@ -72,7 +72,12 @@ export { BRIDGE_CLIENT, type BridgeClientWords } from "./words/bridge-client.ts"
 export { CALL, type CallWords } from "./words/call.ts";
 export { CHANNEL, type ChannelWords } from "./words/channel.ts";
 export { CLI, type CliWords } from "./words/cli.ts";
-export { COMPACTION, type CompactionWords } from "./words/compaction.ts";
+export {
+  AGY_COMPACT_BARE,
+  type AgyCompactBareWords,
+  COMPACTION,
+  type CompactionWords,
+} from "./words/compaction.ts";
 export { DEAF, type DeafWords } from "./words/deaf.ts";
 export { DIRECT_READ_WORD, type DirectReadWords } from "./words/direct-reads.ts";
 export { DOCTOR, type DoctorWords } from "./words/doctor.ts";
@@ -118,8 +123,10 @@ export { PI, type PiWords } from "./words/pi.ts";
 export { PLACES, type PlacesWords } from "./words/places.ts";
 export { PLUGIN, type PluginWords } from "./words/plugin.ts";
 export { PREPARE, type PrepareAddr, type PrepareLeft, type PrepareWords } from "./words/prepare.ts";
+export { QUESTION_GUARD, type QuestionGuardWords } from "./words/question-guard.ts";
 export { QUESTIONS, type QuestionWords } from "./words/questions.ts";
 export { REALITY_GUARD, type RealityGuardWords } from "./words/realityguard.ts";
+export { REALITY_MIGRATE, type RealityMigrateWords } from "./words/realitymigrate.ts";
 export { REALMS, type RealmsWords } from "./words/realms.ts";
 export { RELEASES, type ReleasesWords } from "./words/releases.ts";
 export { RESUME, type ResumeWords } from "./words/resume.ts";
