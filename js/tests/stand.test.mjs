@@ -348,7 +348,11 @@ for (const repeat of ["stand again", "session rotation"])
     });
     assert.ok(!work.error && !work.result?.isError, JSON.stringify(work));
     assert.equal(fake.state.writes.at(-1)?.author, "spawn-repeat");
-    assert.ok(regs().length > before, `no repeated register: ${JSON.stringify(regs())}`);
+    // A stand again inside the launch answers the launch seat, no second claim (#12942, case
+    // №6456 [71]); a new server session re-registers it with its pair.
+    if (repeat === "stand again")
+      assert.equal(regs().length, before, `a second claim: ${JSON.stringify(regs())}`);
+    else assert.ok(regs().length > before, `no repeated register: ${JSON.stringify(regs())}`);
     for (const reg of regs().slice(before)) assert.deepEqual(reg.spawned_for, SPAWN);
   });
 
@@ -374,11 +378,8 @@ test("spawned_for take:true on the held seat keeps the seat, its id and its pair
   assert.equal(seat(took)?.standing, seat(first)?.standing, textOf(took));
   assert.ok(seat(first)?.seat_id, JSON.stringify(first.result?.structuredContent));
   assert.equal(seat(took)?.seat_id, seat(first)?.seat_id, textOf(took));
-  const regs = sentToChannel(fake)
-    .slice(before)
-    .filter((a) => a.action === "register");
-  assert.ok(regs.length > 0, "take registers again");
-  for (const reg of regs) assert.deepEqual(reg.spawned_for, SPAWN);
+  // Inside the launch take:true moves nothing: the launch seat answers, no second claim (#12942).
+  assert.deepEqual(sentToChannel(fake).slice(before), [], "nothing sent for the take");
 });
 
 // A passing refusal of the replay is the hour's, not the seat's (standing.ts): the bridge registers

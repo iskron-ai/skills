@@ -25,6 +25,8 @@ export interface StandWords {
   modelNotCleared: (why: string) => string;
   howBeside: (led: string) => string;
   howReturned: () => string;
+  /** Место запуска оркестратора уже за сессией (#12942): другое имя, роль, модель его не переставляют. */
+  howLaunch: () => string;
   /** Место прежнего моста этой же сессии харнесса (#6706): своё — мост вернул его сам, без take от агента. */
   howOwnSession: () => string;
   /** Слушает другой держатель, а места рядом нет (#6706): подписи чужим местом без слуха не бывает. */
@@ -95,6 +97,8 @@ export const STAND: Readonly<Record<Lang, StandWords>> = {
       `место другого графа — встаёт рядом на канале, который держит этот мост (${led}): register`,
     howReturned: () =>
       "возврат на место, с которого мост уходил, — сокет открыт заново тем же адресом, register",
+    howLaunch: () =>
+      "место запуска уже стоит за этой сессией — имя запуска задаёт оркестратор: другое имя, роль или модель его не переставляют, второго register нет; работай на нём",
     howOwnSession: () =>
       "своё место этой сессии — вернул: его держал прежний мост этой же сессии харнесса, connect (сокет теперь у этого моста, прежний получил 4000) и register",
     otherHolder: (holder) =>
@@ -181,6 +185,8 @@ export const STAND: Readonly<Record<Lang, StandWords>> = {
       `a seat of another graph — stands beside on the channel this bridge holds (${led}): register`,
     howReturned: () =>
       "back to the seat the bridge had left — the socket reopened at the same address, register",
+    howLaunch: () =>
+      "the launch seat already stands for this session — the launch's name is set by the orchestrator: another name, role or model does not move it, no second register; work on it",
     howOwnSession: () =>
       "this session's own seat — taken back: a former bridge of this same harness session held it, connect (the socket is now this bridge's, the former one got 4000) and register",
     otherHolder: (holder) =>
