@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.26.0](https://github.com/iskron-ai/skills/compare/v8.25.0...v8.26.0) (2026-12-10)
+
+
+### Features
+
+* attach folders via .iskron.yaml, move lifecycle hooks to daemon, guard slice:reality ([#1011](https://github.com/iskron-ai/skills/issues/1011)) ([0c31d55](https://github.com/iskron-ai/skills/commit/0c31d5537685f8a3173cafb613df30edee00d98e))
+* **bridge:** the orchestrator raises pi, Claude Code, Codex and Antigravity without a window, with sleep and wake to the same session ([#1010](https://github.com/iskron-ai/skills/issues/1010)) ([3396a58](https://github.com/iskron-ai/skills/commit/3396a586f11173c55fdb2ebf55779613ba3b8405))
+
+
+### Bug Fixes
+
+* **iskronify,dsh:** pre-release text fixes for 8.26.0 — subfolder inheritance, registry binding, check-rituals scope, no contract-run word ([#1015](https://github.com/iskron-ai/skills/issues/1015)) ([0dc8445](https://github.com/iskron-ai/skills/commit/0dc844524c1387bd278a0b7298128d984a2679d8))
+* **skills:** align secondary references, README/SETUP, and prepare mode preservation with .iskron.yaml ([#1013](https://github.com/iskron-ai/skills/issues/1013)) ([ef7dffd](https://github.com/iskron-ai/skills/commit/ef7dffdc295c5112237d962099bc30cbce62e0ae))
+
 ## [8.25.0](https://github.com/iskron-ai/skills/compare/v8.24.1...v8.25.0) (2026-12-09)
 
 
