@@ -31,6 +31,9 @@ export interface Run {
     /** An OpenCode run slept on such a failure before its exit stop: the live state it
      * returns to, so a confirmed read without an open share still stops the seat. */
     exit_from?: RunState;
+    /** The waking word whose continuations failed after the harness started, and how many
+     * times in a row (orchestra-wake-fail.ts, #12946). */
+    wake_fails?: { word: number; count: number };
   };
   tree?: RunTree;
   exec?: {

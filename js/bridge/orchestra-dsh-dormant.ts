@@ -27,6 +27,7 @@ import { resolveInvite } from "./orchestra-resolve.ts";
 import { roleRefusal } from "./orchestra-role.ts";
 import { readRuns, type Run, runIdentity } from "./orchestra-runs.ts";
 import { sessionSleepable } from "./orchestra-sleepable.ts";
+import { wakeFailed } from "./orchestra-wake-fail.ts";
 import { DORMANT_WINDOW_MS } from "./orchestra-window.ts";
 
 export { dshSleepable } from "./orchestra-sleepable.ts";
@@ -450,6 +451,8 @@ export async function stepDormant(
       // The cursor lands on the waking entry only when the continuation truly launched: a
       // refused one keeps the sleep, and the same word is tried again next tact (#10995).
       if (why === "launched") r.dormant = { ...r.dormant, cursor: verdict.wake.n };
+      // A return the harness refused, or the third failed one of this word, ends the run (#12946).
+      else wakeFailed(r, verdict.wake.n, why);
       out.push(w().leadRow(r.realm, r.room, r.invite, `dormant_woken_${verdict.wake.n}, ${why}`));
       continue;
     }
