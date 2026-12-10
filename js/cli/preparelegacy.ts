@@ -40,6 +40,34 @@ function tryRmdirEmpty(dir: string): void {
   } catch {}
 }
 
+/**
+ * Structural whitelist for our generated 4-ritual OpenCode plugin:
+ * - `id: "<product>-rituals"`
+ * - at most one `execute.before` (pure memory-guard: no shell/bash/merge/child_process) and
+ *   at most one `execute.after` (push/merge reminder: never throws)
+ * Any custom 5th ritual (such as nks-mcp's merge-gate #7590/#7601) fails the whitelist and is preserved.
+ */
+function isPureGeneratedRitualsPlugin(src: string): boolean {
+  const ourIdRe = new RegExp(`id:\\s*["']${escapeRe(PRODUCT)}-rituals["']`);
+  if (!ourIdRe.test(src)) return false;
+  const stripped = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+  const hooks = [...stripped.matchAll(/ctx\.tool\.hook\(\s*["']([^"']+)["']/g)].map((m) => m[1]);
+  const befores = hooks.filter((h) => h === "execute.before").length;
+  const afters = hooks.filter((h) => h === "execute.after").length;
+  if (befores > 1 || afters > 1 || befores + afters !== hooks.length) return false;
+  const afterIdx = stripped.search(/ctx\.tool\.hook\(\s*["']execute\.after["']/);
+  const subIdx = stripped.search(/ctx\.event\.subscribe\(/);
+  const beforeEnd = afterIdx >= 0 ? afterIdx : subIdx >= 0 ? subIdx : stripped.length;
+  const beforePart = stripped.slice(0, beforeEnd);
+  if (/\b(?:merge|pulls|scripts\/|execFile|spawn)\b/i.test(beforePart)) return false;
+  if (/["'](?:shell|bash)["']/.test(beforePart) && !/\bisShell\b/.test(beforePart)) return false;
+  if (afterIdx >= 0) {
+    const afterEnd = subIdx > afterIdx ? subIdx : stripped.length;
+    if (/\bthrow\b/.test(stripped.slice(afterIdx, afterEnd))) return false;
+  }
+  return true;
+}
+
 export function cleanOpencodeRituals(root: string, out: Outcome, clean = true): void {
   const pluginsDir = join(root, ".opencode", "plugins");
   if (!existsSync(pluginsDir)) return;
@@ -54,7 +82,6 @@ export function cleanOpencodeRituals(root: string, out: Outcome, clean = true): 
     out.left.push("opencode.rituals");
     return;
   }
-  const ourIdRe = new RegExp(`id:\\s*["']${escapeRe(PRODUCT)}-rituals["']`);
   let leftAny = false;
   for (const name of names) {
     const file = join(pluginsDir, name);
@@ -65,8 +92,7 @@ export function cleanOpencodeRituals(root: string, out: Outcome, clean = true): 
       leftAny = true;
       continue;
     }
-    const hasCustomGate = /(?:merge[_-]?gate|pr\s+merge[\s\S]{0,160}throw)/i.test(src);
-    if (ourIdRe.test(src) && !hasCustomGate) {
+    if (isPureGeneratedRitualsPlugin(src)) {
       unlinkSync(file);
       out.done.push("opencode.rituals.cleaned");
     } else {
@@ -117,11 +143,23 @@ export function cleanLegacyClaudeHooks(
     return;
   }
 
+  // Only strip `hook.guard` and `permissions.AskUserQuestion` when `.claude/settings.json` is an
+  // actual pre-daemon ritual projection (carrying at least one inline `hook.start`/`push`/`merge`),
+  // never touching an intentional standalone reserve guard block (AGENTS.md:28) or `rituals: ''`.
+  const hasInlineRite = (["hook.start", "hook.push", "hook.merge"] as const).some((kind) => {
+    const k = KNOWN[kind];
+    return hooksOf(s, k.event, k.on).some((h) => {
+      const c = cmd(h);
+      return !opaque(root, c) && k.known(c);
+    });
+  });
+
   let changed = false;
   const kinds: RiteKind[] = ["hook.start", "hook.guard", "hook.push", "hook.merge"];
   for (const kind of kinds) {
     const riteName = kind.slice("hook.".length);
     if (!on.has(riteName)) continue;
+    if (kind === "hook.guard" && !hasInlineRite) continue;
     const k = KNOWN[kind];
     const entries = s.hooks?.[k.event];
     if (!Array.isArray(entries)) continue;
@@ -153,7 +191,13 @@ export function cleanLegacyClaudeHooks(
     changed = true;
   }
   const perms = s.permissions as { deny?: unknown; allow?: unknown } | undefined;
-  if (perms && Array.isArray(perms.deny) && perms.deny.includes("AskUserQuestion")) {
+  if (
+    hasInlineRite &&
+    on.has("start") &&
+    perms &&
+    Array.isArray(perms.deny) &&
+    perms.deny.includes("AskUserQuestion")
+  ) {
     perms.deny = perms.deny.filter((x) => x !== "AskUserQuestion");
     if ((perms.deny as unknown[]).length === 0) delete perms.deny;
     if (Object.keys(perms).length === 0) delete s.permissions;

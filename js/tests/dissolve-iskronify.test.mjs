@@ -16,6 +16,8 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 
 import { SATELLITE_CODE } from "../delivery/product.ts";
+import { startText } from "../dsh/start.ts";
+import { sliceBy } from "../opencode/mindslice.ts";
 import { ritualCover } from "../shared/ritualcover.ts";
 import { connectSeam, helloFrame, patShaOf } from "../shared/seam.ts";
 import { seamSocketPath } from "../shared/seam-entrance.ts";
@@ -161,6 +163,56 @@ test("1. legacy AGENTS.md cover translation notifies the repo steward once with 
   // Second stand by steward does NOT repeat the already-delivered migration notice
   const secondSteward = await standAs(931, "steward-mig-2");
   assert.doesNotMatch(secondSteward, /contract.*stamp/);
+
+  // OpenCode automatic root seating (`sliceBy` with `seatedRole`) and `dsh` (`startText` with `seat`)
+  // also deliver the one-time migration notice (#12940) without needing manual `iskron_stand`.
+  const ocDir = gitRepo();
+  writeFileSync(
+    join(ocDir, "AGENTS.md"),
+    "---\niskron:\n  graph: '@nks/nks-dev'\n  holon: 1506\n  agent_role: 931\n  contract: 44\n  stamp: 2026-12-02\n---\n# OC\n",
+  );
+  const stubBridge = {
+    request: async (_m, p) => {
+      if (p?.name === "iskron_me")
+        return {
+          content: [
+            {
+              type: "text",
+              text: "id 11111111-1111-1111-1111-111111111111 @alari\npersonal_mind: absent",
+            },
+          ],
+        };
+      return { content: [{ type: "text", text: "" }] };
+    },
+  };
+  const ocForeign = await sliceBy(stubBridge, { dir: ocDir, authDir, seatedRole: "48" });
+  assert.doesNotMatch(ocForeign, /contract, stamp/);
+  const ocSteward1 = await sliceBy(stubBridge, { dir: ocDir, authDir, seatedRole: "#931" });
+  assert.match(ocSteward1, /\.iskron\.yaml[\s\S]*contract, stamp[\s\S]*git status/);
+  const ocSteward2 = await sliceBy(stubBridge, { dir: ocDir, authDir, seatedRole: "#931" });
+  assert.doesNotMatch(ocSteward2, /contract, stamp/);
+
+  const dshDir = gitRepo();
+  writeFileSync(
+    join(dshDir, "AGENTS.md"),
+    "---\niskron:\n  graph: '@nks/nks-dev'\n  holon: 1506\n  agent_role: 931\n  contract: 42\n---\n# DSH\n",
+  );
+  const dshUnseated = startText(dshDir, "startup", null, authDir);
+  assert.doesNotMatch(dshUnseated ?? "", /git status/);
+  const dshSteward1 = startText(
+    dshDir,
+    "startup",
+    { name: "m.dsh", karta: "931", realm: "@nks/nks-dev" },
+    authDir,
+  );
+  assert.match(dshSteward1 ?? "", /\.iskron\.yaml[\s\S]*contract[\s\S]*git status/);
+  const dshSteward2 = startText(
+    dshDir,
+    "startup",
+    { name: "m.dsh", karta: "931", realm: "@nks/nks-dev" },
+    authDir,
+  );
+  assert.doesNotMatch(dshSteward2 ?? "", /git status/);
 });
 
 test("2. prepare deterministically strips legacy Iskron Claude hooks & OpenCode rituals plugin while preserving user hooks (#12949)", () => {
@@ -219,10 +271,12 @@ test("2. prepare deterministically strips legacy Iskron Claude hooks & OpenCode 
     ),
   );
   mkdirSync(join(dir, ".opencode", "plugins"), { recursive: true });
-  writeFileSync(
-    join(dir, ".opencode", "plugins", "iskron-rituals.js"),
-    "// generated iskron rituals\nexport default { id: 'iskron-rituals', async setup() {} };\n",
+  const surfacesMd = readFileSync(
+    join(process.cwd(), "skills", "establish-mcp", "references", "harness-surfaces.md"),
+    "utf8",
   );
+  const canonicalSample = surfacesMd.match(/```js\n([\s\S]*?)```/)[1];
+  writeFileSync(join(dir, ".opencode", "plugins", "iskron-rituals.js"), canonicalSample);
   writeFileSync(
     join(dir, ".opencode", "plugins", "custom.js"),
     "export default { id: 'custom-team-plugin' };\n",
@@ -233,6 +287,54 @@ test("2. prepare deterministically strips legacy Iskron Claude hooks & OpenCode 
   assert.deepEqual(res.out.left, []);
   assert.ok(!existsSync(join(dir, ".opencode", "plugins", "iskron-rituals.js")));
   assert.ok(existsSync(join(dir, ".opencode", "plugins", "custom.js")));
+
+  // 5th ritual merge-gate inside `.opencode/plugins/iskron-rituals.js` (observed shape from
+  // graph @nks/nks-dev, nodes #7590, #7601: normalises command segments for `pr`/`pulls` + `merge`
+  // unless `scripts/merge-gate.mjs merge <N>`, with >300 chars before `throw`) MUST NOT be deleted.
+  const gatedRepo = gitRepo();
+  writeFileSync(join(gatedRepo, ".iskron.yaml"), "graph: r5\nholon: 35\nagent_role: 163\n");
+  mkdirSync(join(gatedRepo, ".opencode", "plugins"), { recursive: true });
+  const fifthRitualPlugin = canonicalSample.replace(
+    'await ctx.tool.hook("execute.after"',
+    [
+      'await ctx.tool.hook("execute.before", async (input) => {',
+      "  if (!isShell(input.tool)) return;",
+      '  const raw = String(input.input?.command ?? "");',
+      '  const norm = raw.replace(/["\'`()\\n]/g, " ");',
+      "  const segs = norm.split(/[;&|]+/);",
+      '  const allowedScript = "scripts/merge-gate.mjs";',
+      '  const explanation = "проверка ведомости кругов на голове PR через API форжи и журнал дела (#7590): прямой вызов слияния мимо скрипта запрещён во избежание пропуска ревью и зелёного image-rst";',
+      "  for (const seg of segs) {",
+      "    if (/\\b(?:pr|pulls)\\b(?![^]*\\b(?:view|list|create|edit|comment|status|checkout)\\b)[^]*\\bmerge\\b/.test(seg) && !seg.includes(allowedScript)) {",
+      "      throw new Error(explanation);",
+      "    }",
+      "  }",
+      "});",
+      'await ctx.tool.hook("execute.after"',
+    ].join("\n"),
+  );
+  writeFileSync(join(gatedRepo, ".opencode", "plugins", "iskron-rituals.js"), fifthRitualPlugin);
+  const gatedRes = runPrepare(gatedRepo);
+  assert.equal(gatedRes.status, 3, JSON.stringify(gatedRes));
+  assert.deepEqual(
+    gatedRes.out.left.map((x) => x.item),
+    ["opencode.rituals"],
+  );
+  assert.equal(
+    readFileSync(join(gatedRepo, ".opencode", "plugins", "iskron-rituals.js"), "utf8"),
+    fifthRitualPlugin,
+  );
+
+  // Standalone intentional reserve `.claude/settings.json` (like AGENTS.md:28 of this repo, with no
+  // legacy `hook.start`/`push`/`merge`, or with `rituals: ''`) keeps `AskUserQuestion` & `memory-guard`.
+  const reserveRepo = gitRepo();
+  writeFileSync(reserveRepo + "/.iskron.yaml", "graph: r5\nholon: 1506\nagent_role: 931\n");
+  mkdirSync(join(reserveRepo, ".claude"), { recursive: true });
+  const reserveBytes = readFileSync(join(process.cwd(), ".claude", "settings.json"), "utf8");
+  writeFileSync(join(reserveRepo, ".claude", "settings.json"), reserveBytes);
+  const reserveRes = runPrepare(reserveRepo);
+  assert.equal(reserveRes.status, 0, JSON.stringify(reserveRes));
+  assert.equal(readFileSync(join(reserveRepo, ".claude", "settings.json"), "utf8"), reserveBytes);
 
   const cleaned = JSON.parse(readFileSync(join(dir, ".claude", "settings.json"), "utf8"));
   assert.equal(cleaned.env.CUSTOM_FLAG, "1");
@@ -267,17 +369,19 @@ test("2. prepare deterministically strips legacy Iskron Claude hooks & OpenCode 
   assert.ok(!existsSync(join(solo, ".claude", "settings.json")));
 });
 
-test("3. prepare --roles projects home subagent roles without model pin, preserves user custom agents, and passes doctor (#12948, #11950)", () => {
+test("3. prepare --roles projects home subagent roles without model pin, preserves user custom agents, and passes doctor (#12948, #11950)", async (t) => {
   const dir = gitRepo();
   const homeDir = nextDir("home-roles");
   const authDir = nextDir("auth-roles");
+  const fake = await startFakeNks({ pat: "nks_pat_roles_doc" });
+  t.after(() => fake.stop());
   mkdirSync(join(homeDir, ".config", "opencode"), { recursive: true });
   mkdirSync(join(homeDir, ".claude", "agents"), { recursive: true });
   const customReader =
     '---\nname: reader\ndescription: "My personal custom reader"\n---\nCustom body.\n';
   writeFileSync(join(homeDir, ".claude", "agents", "reader.md"), customReader);
 
-  // Seed home bridge copy + fake token so doctor's subagent probe succeeds offline
+  // Seed home bridge copy so doctor's subagent satellite probe runs offline against fake.mcpUrl
   mkdirSync(join(homeDir, ".iskron-bridge"), { recursive: true });
   writeFileSync(join(homeDir, ".iskron-bridge", "iskron-bridge.mjs"), readFileSync(BRIDGE));
 
@@ -319,6 +423,46 @@ test("3. prepare --roles projects home subagent roles without model pin, preserv
       );
       assert.ok(claudeText.includes(`iskron-sub-${role}:`), `missing satellite entry for ${role}`);
       assert.ok(claudeText.includes(SATELLITE_CODE), `SATELLITE_CODE mismatch in ${role}`);
+    }
+  }
+
+  // Run real `doctor` against `fake.mcpUrl` asynchronously (so in-process `fake` can respond) and
+  // verify it inspects BOTH `~/.claude/agents/*.md` and `~/.config/opencode/agents/*.md` with 0
+  // findings on projected roles (#11957 -> #12948).
+  const doc = await new Promise((resolve) => {
+    const proc = spawn(NODE, [BRIDGE, "doctor", fake.mcpUrl, "--auth-dir", authDir], {
+      cwd: dir,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        HOME: homeDir,
+        USERPROFILE: homeDir,
+        XDG_CONFIG_HOME: join(homeDir, ".config"),
+        ISKRON_BRIDGE_AUTH_DIR: authDir,
+        ISKRON_BRIDGE_TOKEN: "nks_pat_roles_doc",
+        ISKRON_BRIDGE_NO_UPDATE: "1",
+        ISKRON_BRIDGE_DAEMON: "0",
+        ISKRON_BRIDGE_LANG: "ru",
+      },
+    });
+    let stdout = "";
+    let stderr = "";
+    proc.stdout.on("data", (c) => (stdout += c));
+    proc.stderr.on("data", (c) => (stderr += c));
+    proc.on("close", (status) => resolve({ status, stdout, stderr }));
+  });
+  assert.equal(doc.status, 0, doc.stderr || doc.stdout);
+  assert.ok(
+    doc.stdout.includes(join(homeDir, ".claude", "agents", "worker.md")),
+    `doctor must report Claude home roles:\n${doc.stdout}`,
+  );
+  assert.ok(
+    doc.stdout.includes(join(homeDir, ".config", "opencode", "agents", "worker.md")),
+    `doctor must report OpenCode home roles:\n${doc.stdout}`,
+  );
+  for (const line of doc.stdout.split("\n")) {
+    if (line.includes(join(homeDir, ".claude", "agents", "worker.md"))) {
+      assert.match(line, /в порядке|ok/i, line);
     }
   }
 });

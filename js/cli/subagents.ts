@@ -231,21 +231,33 @@ interface Report {
 
 export async function subagentsReport(out: Out): Promise<void> {
   const root = projectRoot();
-  const userDir = join(homedir(), ".claude", "agents");
+  const home = process.env.HOME || homedir();
+  const userDir = join(home, ".claude", "agents");
   // doctor is most often called from home: home is not a project, its agents are the user's.
-  const atHome = resolve(root) === resolve(homedir());
+  const atHome = resolve(root) === resolve(home);
   const project = atHome ? [] : agentFiles(join(root, ".claude", "agents"), "project");
   const shadowed = new Set(project.map((f) => f.agent));
   const user = agentFiles(userDir, "user");
   const claude = [...project, ...user.filter((f) => !shadowed.has(f.agent))];
-  const opencode = [
-    ...agentFiles(join(root, ".opencode", "agents"), "project"),
-    ...agentFiles(join(root, ".opencode", "agent"), "project"),
+  const ocHome =
+    process.env.OPENCODE_CONFIG_DIR ||
+    join(process.env.XDG_CONFIG_HOME || join(home, ".config"), "opencode");
+  const ocProject = atHome
+    ? []
+    : [
+        ...agentFiles(join(root, ".opencode", "agents"), "project"),
+        ...agentFiles(join(root, ".opencode", "agent"), "project"),
+      ];
+  const ocShadowed = new Set(ocProject.map((f) => f.agent));
+  const ocUser = [
+    ...agentFiles(join(ocHome, "agents"), "user"),
+    ...agentFiles(join(ocHome, "agent"), "user"),
   ];
+  const opencode = [...ocProject, ...ocUser.filter((f) => !ocShadowed.has(f.agent))];
   const osNote = process.env[PLATFORM_ENV] ? sw().osJudged(platform()) : platform();
   out(sw().header(root, osNote));
   if (!claude.length && !opencode.length) {
-    const dirs = `${join(root, ".claude", "agents")}, ${userDir}, ${join(root, ".opencode", "agents")}`;
+    const dirs = `${join(root, ".claude", "agents")}, ${userDir}, ${join(root, ".opencode", "agents")}, ${join(ocHome, "agents")}`;
     out(sw().noFiles(dirs));
     return;
   }
