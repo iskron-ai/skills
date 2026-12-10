@@ -29,6 +29,8 @@ var RUNTIME_PREFIX = PRODUCT;
 var GLOBAL_PREFIX = `__${PRODUCT}`;
 var BRIDGE_SKILL = "establish-mcp";
 var BRIDGE_FILE = `${PRODUCT}.mjs`;
+var PI_EXTENSION_FILE = `${PRODUCT}.js`;
+var RUN_MARK_KEY = `${PRODUCT}_run`;
 var PLUGIN_COPY_FILE = `${PRODUCT}.js`;
 var SKILL_SET = "iskron-ai/skills";
 var SUB_ENTRY_PREFIX = `${PRODUCT}-sub`;
@@ -65,7 +67,7 @@ var SERVER_LOCALE = { ru: "ru", en: "en" };
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.25.0";
+var VERSION = "8.26.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -557,6 +559,8 @@ var ROOM = {
     nodeDeleted: (seq, name, reasoning) => `узел #${seq} ${name} удалён${reasoning}`,
     nodeUndeleted: (seq, name, reasoning) => `узел #${seq} ${name} восстановлен${reasoning}`,
     link: (room, rel) => `дело связано с №${room} (${rel})`,
+    taken: (invite) => `зов [${invite}] взят учёткой машины`,
+    refused: (invite, reason) => `зов [${invite}]: отказ подъёма — ${reason}, учётка машины`,
     auto: (code, room) => `запись платформы ${code} о деле №${room}`,
     unknown: (kind2) => `род ${kind2} мосту неизвестен`,
     case: (room) => `№${room}`,
@@ -601,6 +605,8 @@ var ROOM = {
     nodeDeleted: (seq, name, reasoning) => `node #${seq} ${name} deleted${reasoning}`,
     nodeUndeleted: (seq, name, reasoning) => `node #${seq} ${name} restored${reasoning}`,
     link: (room, rel) => `case linked to case №${room} (${rel})`,
+    taken: (invite) => `call [${invite}] taken by the machine's account`,
+    refused: (invite, reason) => `call [${invite}]: raise refused — ${reason}, the machine's account`,
     auto: (code, room) => `platform record ${code} about case №${room}`,
     unknown: (kind2) => `kind ${kind2} is unknown to the bridge`,
     case: (room) => `case №${room}`,
@@ -669,13 +675,21 @@ var STALE = {
   }
 };
 
-// js/delivery/words/status.ts
-var TAKE_PATH_RU = `iskron_stand с take=true (${TAKE.ru.rule()}) переносит слух и статусный адрес сюда ОДИН раз: адрес остаётся у ЭТОГО экземпляра моста, и поднятый следом сторож его не уносит — по устройству: сторож есть локальный клиент сокета, своего connect он не делает (замер: два вызова занятости подряд при живом стороже, сборка 6.10.1; путь take наблюдала сторона nks-mcp на своей). Прежний держатель получит закрытие 4000 (вытесненному отбивать место назад тем же ходом не нужно — ему место рядом, имя.N); входной адрес и очередь места connect не трогает, ждавшее придёт в hello (справка iskron_channel action="?", connect); после переноса перевзведи сторожа командой из ответа`;
-var TAKE_PATH_EN = `iskron_stand with take=true (${TAKE.en.rule()}) moves the hearing and the status address here ONCE: the address stays with THIS bridge instance, and a watchdog raised after it does not carry it off — by design: the watchdog is a local client of the socket and makes no connect of its own. The former holder gets close 4000 (the evicted one need not take the seat back the same way — it gets a seat beside, name.N); connect does not touch the seat's incoming address and queue, what waited comes in hello (help: iskron_channel action="?", connect); after the move re-arm the watchdog with the command from the answer`;
-var TWO_ENTRIES_RU = "Если место — твоё и держит его мост этой же сессии (в ней две записи iskron, плагинная и пользовательская), зови status тем же набором тулов, которым звал iskron_stand: передача не нужна.";
-var TWO_ENTRIES_EN = "If the seat is yours and a bridge of this same session holds it (the session has two iskron entries, the plugin's and the user's), call status with the same tool set you called iskron_stand with: no move is needed.";
-var TURNED_RU = `${TWO_ENTRIES_RU} Иначе ${TAKE_PATH_RU}.`;
-var TURNED_EN = `${TWO_ENTRIES_EN} Otherwise ${TAKE_PATH_EN}.`;
+// js/delivery/words/standards.ts
+var RU_MARK2 = "Искрон · стандарты графа:";
+var EN_MARK2 = "Iskron · graph standards:";
+var STANDARDS_SLICE = {
+  ru: {
+    mark: () => RU_MARK2,
+    head: (realm, holon, n2) => `${RU_MARK2} общие нормы кода и инженерии (${realm}, контур #${holon}; ${n2}). Держи их ниже явных правил и линтеров самого репозитория и выше личных предпочтений mind.`,
+    foot: (realm, holon, cut, offset) => `Тело нормы — iskron_look(realm="${realm}", node_id="#N").` + (cut ? ` Подана первая страница; дальше — iskron_search(realm="${realm}", q="", context_holon="#${holon}", offset=${offset}).` : "")
+  },
+  en: {
+    mark: () => EN_MARK2,
+    head: (realm, holon, n2) => `${EN_MARK2} shared coding and engineering standards (${realm}, holon #${holon}; ${n2}). Keep them below the repository's own explicit rules and linters, and above personal mind preferences.`,
+    foot: (realm, holon, cut, offset) => `A standard's body — iskron_look(realm="${realm}", node_id="#N").` + (cut ? ` This is the first page; the rest — iskron_search(realm="${realm}", q="", context_holon="#${holon}", offset=${offset}).` : "")
+  }
+};
 
 // js/delivery/words/statuspost.ts
 var STATUS_POST = {
@@ -1194,7 +1208,11 @@ var RULES = {
   node: "batch",
   link: "batch",
   // (graph @nks/nks-dev, node #4925)
-  auto: "batch"
+  auto: "batch",
+  // The orchestrator took the call (#12742): a platform line addressed to no one.
+  taken: "batch",
+  // The orchestrator refused to raise the call (#12929): a platform line addressed to no one.
+  refused: "batch"
 };
 function authorOf(author) {
   const a = obj(author);
@@ -1257,6 +1275,10 @@ function kindText(kind2, v, f, pending2, aborted) {
       return W4.node(n2("seq"), n2("name"), n2("realm"), reasoning);
     case "link":
       return W4.link(n2("room"), n2("rel"));
+    case "taken":
+      return W4.taken(n2("refers_to"));
+    case "refused":
+      return W4.refused(n2("refers_to"), str(v.reason) || str(f.reason) || "?");
     default:
       return "";
   }
@@ -2409,7 +2431,7 @@ ${cards}
 // js/shared/frame-text.ts
 var W = () => words(ROOM);
 var T = () => words(FRAME_TEXT);
-var CAPTION_REPLY = /* @__PURE__ */ new Set(["body", "answer", "ack", "retract"]);
+var CAPTION_REPLY = /* @__PURE__ */ new Set(["body", "answer", "ack", "retract", "taken", "refused"]);
 var rec3 = (v) => v && typeof v === "object" ? v : {};
 var idOf3 = (v) => typeof v === "number" || typeof v === "string" && v ? String(v) : "";
 var ZACHIN = 40;
@@ -3801,14 +3823,16 @@ var C2 = scoped(() => ({
   listing: null
 }));
 function sliceIn(text3) {
+  let best = -1;
   for (const lang2 of LANGS) {
-    const mark = MIND_SLICE[lang2].mark();
-    if (text3.startsWith(mark)) return text3;
-    const at2 = text3.indexOf(`
+    for (const mark of [STANDARDS_SLICE[lang2].mark(), MIND_SLICE[lang2].mark()]) {
+      if (text3.startsWith(mark)) return text3;
+      const at2 = text3.indexOf(`
 ${mark}`);
-    if (at2 >= 0) return text3.slice(at2 + 1);
+      if (at2 >= 0 && (best < 0 || at2 < best)) best = at2;
+    }
   }
-  return null;
+  return best >= 0 ? text3.slice(best + 1) : null;
 }
 
 // js/shared/clients.ts
@@ -4142,6 +4166,15 @@ var S7 = scoped(() => ({
 // js/bridge/context-state.ts
 var S8 = scoped(() => ({ pending: null, fault: null }));
 
+// js/shared/coverblock.ts
+var KEY = String.raw`('(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s'"#][^:]*?)`;
+var PAIR = new RegExp(String.raw`^\s*${KEY}\s*:(?:\s+(.*))?$`);
+var TOP = new RegExp(String.raw`^${KEY}\s*:(?:\s+#.*)?\s*$`);
+var CHILD = new RegExp(String.raw`^\s+${KEY}\s*:(?:\s+(.*))?$`);
+
+// js/shared/standardslice.ts
+var C3 = scoped(() => ({ byRealm: /* @__PURE__ */ new Map() }));
+
 // js/bridge/seatorigin.ts
 import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
 
@@ -4176,7 +4209,11 @@ var RETRY_JITTER_MS = envMs2(envName("BRIDGE_RETRY_JITTER_MS"), 6e4);
 var N = scoped(() => ({ pending: null }));
 
 // js/bridge/standtail.ts
-var given = scoped(() => ({ gen: null }));
+var given = scoped(() => ({
+  gen: null,
+  standardsGen: null,
+  standardsRealms: /* @__PURE__ */ new Set()
+}));
 
 // js/bridge/context-gate.ts
 var S9 = scoped(() => ({ last: null }));
@@ -4255,8 +4292,10 @@ function takerOf(key) {
 var OWN = scoped(() => /* @__PURE__ */ new Map());
 var ownTaking = (key) => OWN.get(key) ?? null;
 
-// js/bridge/call.ts
+// js/bridge/seatmoves.ts
+import { AsyncLocalStorage as AsyncLocalStorage3 } from "node:async_hooks";
 var Q = scoped(() => ({ chain: Promise.resolve() }));
+var inMove = new AsyncLocalStorage3();
 
 // js/bridge/holdcanon.ts
 var unsaid = scoped(() => /* @__PURE__ */ new Set());

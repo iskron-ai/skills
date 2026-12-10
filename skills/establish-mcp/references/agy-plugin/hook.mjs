@@ -1,17 +1,17 @@
 // js/cli/agy-hook.ts
-import { homedir } from "node:os";
-import { join as join4 } from "node:path";
+import { homedir as homedir3 } from "node:os";
+import { join as join10 } from "node:path";
 
 // js/delivery/lang.ts
+var LANGS = ["ru", "en"];
 var DEFAULT_LANG = "ru";
-
-// js/delivery/patterns/launch.ts
-var LAUNCH_WORD = "start";
-var word = LAUNCH_WORD.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-var LAUNCH_LINE = new RegExp(
-  `^[ \\t]*${word}\\s+(\\S+)\\s+(\\S+)\\s+(?:(?:дело|case)\\s+)?[№#]\\s?(\\d+)(?:[ \\t]+(?:от|from)[ \\t]+(\\S+))?(?=\\s|$)`,
-  "imu"
-);
+function langOfServer(url) {
+  try {
+    return /\.ai\.?$/i.test(new URL(url).hostname) ? "en" : "ru";
+  } catch {
+    return "ru";
+  }
+}
 
 // js/delivery/product.ts
 var PRODUCT = "iskron";
@@ -24,6 +24,8 @@ var HOME_BRIDGE_FILE = `${BRIDGE_NAME}.mjs`;
 var RUNTIME_PREFIX = PRODUCT;
 var GLOBAL_PREFIX = `__${PRODUCT}`;
 var BRIDGE_FILE = `${PRODUCT}.mjs`;
+var PI_EXTENSION_FILE = `${PRODUCT}.js`;
+var RUN_MARK_KEY = `${PRODUCT}_run`;
 var PLUGIN_COPY_FILE = `${PRODUCT}.js`;
 var SUB_ENTRY_PREFIX = `${PRODUCT}-sub`;
 var CLIENTS = {
@@ -39,6 +41,106 @@ var SERVER_URLS = {
 };
 var DEFAULT_SERVER_URL = SERVER_URLS[DEFAULT_LANG];
 
+// js/shared/agy-cursor.ts
+import { createHash as createHash2 } from "node:crypto";
+import {
+  closeSync,
+  fstatSync,
+  mkdirSync as mkdirSync2,
+  openSync,
+  readFileSync as readFileSync3,
+  readSync,
+  renameSync as renameSync2,
+  writeFileSync as writeFileSync2
+} from "node:fs";
+import { join as join4 } from "node:path";
+
+// js/delivery/patterns/cover.ts
+var COVER = {
+  /** Файл привязки рабочей папки к графу, контуру и роли-стюарду (#12877). */
+  bindingFile: ".iskron.yaml",
+  /** Локальный реестр привязок и приглушённых приглашений онбординга в доме моста. */
+  registryFile: "folders.json",
+  /** Прежний файл обложки в каталоге сессии — только для однократной авто-трансляции (#12884). */
+  file: "AGENTS.md",
+  /** Корневой ключ обложки поставки во фронтматтере. */
+  root: "iskron",
+  /** Прежние формы по языку репозитория (переход): действует та, чьи ключи стоят во фронтматтере. */
+  forms: {
+    ru: {
+      /** Слот графа: значение начинается с полного адреса графа (хэндл владельца/slug) или rN. */
+      graph: "Граф",
+      /**
+       * Слова, которыми в слоте графа перечисляют равноправные рабочие графы («@a/x или @b/y» —
+       * неоднозначно); граф за прозой (указатель на методологию, «не используется») — не рабочий (#8066).
+       */
+      graphJoins: ["или", "либо", "и", "or", "and"],
+      /** Слот роли агента: значение начинается с ровно одной ссылки «#N «имя»». */
+      role: "Роль агента",
+      /** Кавычки имени в ссылке роли: открывающая и закрывающая. */
+      roleQuotes: ["«", "»"],
+      /** Штамп iskronify в файле обложки: «(iskronify: контракт N, штамп …». */
+      stamp: /\(iskronify:\s*контракт\s*`?(\d+)`?\s*,\s*штамп/,
+      contractStamp: /^[\s*_]*\(iskronify:\s*контракт\s*`?(\d+)`?(?=\s*[,—)])/m
+    },
+    en: {
+      graph: "Graph",
+      graphJoins: ["or", "and"],
+      role: "Agent role",
+      /** Открывающая и закрывающая совпадают: имя — до первой закрывающей. */
+      roleQuotes: ['"', '"'],
+      stamp: /\(iskronify:\s*contract\s*`?(\d+)`?\s*,\s*stamp/,
+      contractStamp: /^[\s*_]*\(iskronify:\s*contract\s*`?(\d+)`?(?=\s*[,—)])/m
+    }
+  },
+  /**
+   * Штамп выравнивания другой поставки: строка, начатая «(<кто>: contract|контракт N», где кто — не
+   * iskronify (свои штампы прежних шаблонов — без «штамп» или с датой вместо числа — не чужие).
+   * Он без своего — обложка чужой поставки, даже при совпавших ключах английской формы; та же
+   * скобка внутри строки прозы — не штамп.
+   */
+  stampShape: /^[\s*_]*\((?!iskronify:)[^()\n]*?:\s*(?:contract|контракт)\s*`?\d+/m
+};
+
+// js/delivery/contract.ts
+var CONTRACT_SUPPORT = { minimum: 39, target: 44 };
+
+// js/delivery/patterns/launch.ts
+var LAUNCH_WORD = "start";
+var word = LAUNCH_WORD.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+var LAUNCH_LINE = new RegExp(
+  `^[ \\t]*${word}\\s+(\\S+)\\s+(\\S+)\\s+(?:(?:дело|case)\\s+)?[№#]\\s?(\\d+)(?:[ \\t]+(?:от|from)[ \\t]+(\\S+))?(?=\\s|$)`,
+  "imu"
+);
+
+// js/delivery/patterns/reposigns.ts
+var REPO_SIGNS = {
+  /** Настройки Claude Code репо: хук старта — запись hooks.SessionStart. */
+  settings: ".claude/settings.json",
+  /**
+   * Метка хука старта iskronify: строка зовёт «Старт» двери iskron — «iskron door» в
+   * английской проекции (hooks.md), «двери iskron» / «скилла-двери iskron» в русской
+   * (harness-surfaces.md). Прочее имя продукта в команде (iskron_orient, чужой набор) — не метка.
+   */
+  startMark: /\biskron door\b|двер[иь]\s+iskron\b/i,
+  /** Плагин ритуалов OpenCode, который ставит iskronify. */
+  rituals: ".opencode/plugins/iskron-rituals.js"
+};
+
+// js/delivery/patterns/sections.ts
+var SECTIONS = {
+  /** Самопроверка этапа — слово пуша. */
+  check: (h) => /самопровер|self-check|self-review/i.test(h),
+  /** Жизненный цикл сессии — слово мержа, рядом с разделом мержа. */
+  lifecycle: (h) => /жизненн\S* цикл|lifecycle/i.test(h),
+  /** Акты после мержа — слово мержа. */
+  merge: (h) => /мерж|merge/i.test(h) && /граф|graph/i.test(h) || /every merge/i.test(h),
+  /** Пуш в ствол — слово мержа на пуше в main/master, прежде заголовка мержа (№2720). */
+  trunk: (h) => /пуш|push/i.test(h) && /main|master|ствол/i.test(h),
+  /** Правила персистентности — отказ memory-guard (в nks-mcp — «Where meaning lives», #9913). */
+  persist: (h) => /персистент|persistence|where meaning lives|где живёт смысл/i.test(h)
+};
+
 // js/delivery/protocol.ts
 var TOOL_PREFIX = `${PRODUCT}_`;
 var LOGGERS = { channel: `${PRODUCT}-channel`, bridge: BRIDGE_NAME };
@@ -52,43 +154,99 @@ var HINTS_KEY = `${PRODUCT}/hints`;
 var DONE_KEY = `${PRODUCT}/done`;
 var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 
+// js/delivery/questions.ts
+var QUESTION_SCOPE = "repo";
+
 // js/delivery/spawned-for.ts
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.25.0";
+var VERSION = "8.26.0";
 
-// js/delivery/words/take.ts
-var TAKE = {
+// js/delivery/words/onboardstart.ts
+var ONBOARD_START = {
   ru: {
-    rule: () => "только словом человека; место на доске — не свидетельство, что держатель жив: место умершего закроется примерно через минуту, если он держал его мостом машины с демоном, иначе — сроком платформы"
+    start: () => "Папка не подключена к Искрону: предложи человеку onboarding; его запрос это не задерживает."
   },
   en: {
-    rule: () => "only on the human's word; a seat on the board is no evidence its holder is alive: a dead agent's seat closes in about a minute when it held the seat through a machine bridge with a daemon, otherwise by the platform's term"
+    start: () => "This folder is not yet attached — offer the person the onboarding skill; it does not hold up their request."
   }
 };
 
-// js/delivery/words/status.ts
-var TAKE_PATH_RU = `iskron_stand с take=true (${TAKE.ru.rule()}) переносит слух и статусный адрес сюда ОДИН раз: адрес остаётся у ЭТОГО экземпляра моста, и поднятый следом сторож его не уносит — по устройству: сторож есть локальный клиент сокета, своего connect он не делает (замер: два вызова занятости подряд при живом стороже, сборка 6.10.1; путь take наблюдала сторона nks-mcp на своей). Прежний держатель получит закрытие 4000 (вытесненному отбивать место назад тем же ходом не нужно — ему место рядом, имя.N); входной адрес и очередь места connect не трогает, ждавшее придёт в hello (справка iskron_channel action="?", connect); после переноса перевзведи сторожа командой из ответа`;
-var TAKE_PATH_EN = `iskron_stand with take=true (${TAKE.en.rule()}) moves the hearing and the status address here ONCE: the address stays with THIS bridge instance, and a watchdog raised after it does not carry it off — by design: the watchdog is a local client of the socket and makes no connect of its own. The former holder gets close 4000 (the evicted one need not take the seat back the same way — it gets a seat beside, name.N); connect does not touch the seat's incoming address and queue, what waited comes in hello (help: iskron_channel action="?", connect); after the move re-arm the watchdog with the command from the answer`;
-var TWO_ENTRIES_RU = "Если место — твоё и держит его мост этой же сессии (в ней две записи iskron, плагинная и пользовательская), зови status тем же набором тулов, которым звал iskron_stand: передача не нужна.";
-var TWO_ENTRIES_EN = "If the seat is yours and a bridge of this same session holds it (the session has two iskron entries, the plugin's and the user's), call status with the same tool set you called iskron_stand with: no move is needed.";
-var TURNED_RU = `${TWO_ENTRIES_RU} Иначе ${TAKE_PATH_RU}.`;
-var TURNED_EN = `${TWO_ENTRIES_EN} Otherwise ${TAKE_PATH_EN}.`;
+// js/delivery/words/ritualstart.ts
+var RITUAL_START = {
+  ru: {
+    start: ({ graph, holon, role }) => `До действий исполни «Старт» двери iskron до готовности. Привязка (.iskron.yaml): граф ${graph}${holon ? `, контур #${holon}` : ""}${role ? `, роль #${role}` : ""}. Своё место повторно не занимай; субагент пишет только своим мостом-спутником.`,
+    guard: (graph, section = "Правила персистентности", layout = "Раскладка") => `BLOCKED: локальная память запрещена целиком (AGENTS.md${section ? `, «${section}»` : ""}). Правила/команды/свойства кода репо → AGENTS.md; ловушки → ${layout === "Раскладка" ? "дом по «Раскладке»" : layout ? `дом по «${layout}»` : "их дом по AGENTS.md"}; смысл кода и состояние проекта → граф ${graph}; личное вне проекта, включая факты машины → minding. Полный маршрут — в AGENTS.md; директорию памяти не меняй.`
+  },
+  en: {
+    start: ({ graph, holon, role }) => `Read the Start section of the iskron door before acting and finish it as readiness, not reading. Addresses are the .iskron.yaml binding: graph ${graph}${holon ? `, focus holon #${holon}` : ""}${role ? `, agent role #${role}` : ""}. Standing on watch or before the first write to the graph or a case, one call: iskron_stand; a reading session takes no seat. start <graph> <role> <case №N> enters that case; a subagent stands on its own satellite bridge (iskron_stand with satellite_of) and does not write to the graph on the bridge of its caller.`,
+    guard: (graph, section = "Persistence rules", layout = "Layout") => `BLOCKED: local agent memory is forbidden entirely, by directory (AGENTS.md${section ? `, «${section}»` : ""}). Route the fact: repo conventions, rituals, commands and code properties → AGENTS.md; gotchas → ${layout === "Layout" ? "their home by «Layout» (GOTCHAS.md or the graph)" : layout ? `their home by «${layout}»` : "their home named in AGENTS.md"}; the meaning of code (decisions, grounds), project state, servers and dated duties → the graph ${graph}; a fact of the user outside the project, machine facts included → personal memory through minding. This memory-guard keeps the directory frozen.`
+  }
+};
 
-// js/shared/agy-cursor.ts
-import { createHash as createHash2 } from "node:crypto";
-import {
-  closeSync,
-  fstatSync,
-  mkdirSync as mkdirSync2,
-  openSync,
-  readFileSync as readFileSync2,
-  readSync,
-  renameSync as renameSync2,
-  writeFileSync as writeFileSync2
-} from "node:fs";
-import { join as join3 } from "node:path";
+// js/delivery/words/questions.ts
+var QUESTIONS = {
+  ru: {
+    guard: () => "Задай вопрос карточкой ask в деле, не блокирующим инструментом question.",
+    permissions: () => "permissions должен быть объектом",
+    denyArray: () => "permissions.deny должен быть массивом строк",
+    manual: (file, reason) => `${file}: ${{
+      both: "одновременно стоят JSON и JSONC — устрани неоднозначность вручную",
+      parse: "конфиг не разбирается — исправь вручную",
+      shape: "неподдержанная форма конфига — исправь вручную",
+      missing: "нет политики tool.use/question:*/deny — добавь вручную"
+    }[reason]}`,
+    fileBasis: () => "содержимое файлов, не живой харнес",
+    pluginBasis: () => "манифест / подставной контекст, не живой харнес",
+    instructions: () => "Нет явного запрета question / AskUserQuestion и пути через ask в деле (проверено только содержимое)",
+    claudeProject: () => "Нет проектного permissions.deny AskUserQuestion",
+    claudePlugin: () => "Нет отказа плагина Claude (проверка манифеста, не живого исполнения)",
+    claudeFile: () => "Плагин Claude hooks/hooks.json",
+    opencodeFile: () => "Плагин OpenCode",
+    opencodeMissing: () => "Плагин OpenCode недоступен",
+    opencodeGuard: () => "Плагин OpenCode не удалил/запретил question либо запретил действие дела (подставной контекст)"
+  },
+  en: {
+    guard: () => "Use a case ask card, not the blocking question tool.",
+    permissions: () => "permissions must be an object",
+    denyArray: () => "permissions.deny must be a string array",
+    manual: (file, reason) => `${file}: ${{
+      both: "both JSON and JSONC exist — resolve the ambiguity manually",
+      parse: "cannot parse configuration — repair manually",
+      shape: "unsupported configuration shape — repair manually",
+      missing: "missing tool.use/question:*/deny policy — add manually"
+    }[reason]}`,
+    fileBasis: () => "file contents, not live harness",
+    pluginBasis: () => "manifest / stand-in context, not live harness",
+    instructions: () => "Missing explicit question / AskUserQuestion prohibition and case ask route (content check only)",
+    claudeProject: () => "Missing project permissions.deny AskUserQuestion",
+    claudePlugin: () => "Claude plugin denial unavailable (manifest check, not live harness enforcement)",
+    claudeFile: () => "Claude plugin hooks/hooks.json",
+    opencodeFile: () => "OpenCode plugin",
+    opencodeMissing: () => "OpenCode plugin unavailable",
+    opencodeGuard: () => "OpenCode plugin did not remove/deny question or denied unrelated case action (stand-in context)"
+  }
+};
+
+// js/delivery/words/rites.ts
+var cite = (heads) => heads.filter(Boolean).map((h) => `«${h}»`).join(", ");
+var RITES = {
+  ru: {
+    lifecycle: () => "Жизненный цикл сессии",
+    push: (check) => `[iskron] пуш — не отгрузка. Исполни самопроверку и правила ревью/PR по AGENTS.md${check ? `, «${check}»` : ""}.`,
+    again: (check) => `[iskron] повторный пуш — не отгрузка: самопроверка дельты${check ? ` («${check}»)` : " по AGENTS.md"}; ревью — раз на готовую пачку.`,
+    merge: (holon, ...heads) => `[iskron] мерж: исполни акты после мержа по AGENTS.md${cite(heads) ? ` (${cite(heads)})` : ""}${holon ? `; контур #${holon}` : ""}.`,
+    early: (graph) => `[iskron] граф ${graph}; контура и роли ещё нет — продолжи onboarding (iskronify, «Первый граф»); номера не выдумывай.`
+  },
+  en: {
+    lifecycle: () => "Session lifecycle",
+    push: (check) => `[iskron] a push ships nothing: self-check the diff, a vocabulary pass over the PR text; review — once per ready batch (AGENTS.md${check ? `, «${check}» and the review section` : ""}). Shipping is the merge.`,
+    again: (check) => `[iskron] a repeated push ships nothing new: self-check the delta${check ? ` («${check}»)` : " (AGENTS.md)"}; review — once per ready batch.`,
+    merge: (holon, ...heads) => `[iskron] merge — the after-merge acts of AGENTS.md${cite(heads) ? ` (${cite(heads)})` : ""}: weave ${holon ? `holon #${holon}` : "the holon"}, advance the map, modes by evidence, close along the axis, reconcile, vocabulary pass; feedback reflection — if AGENTS.md calls for it; work by reference from an agent — only the transformation seed and the delivery modes.`,
+    early: (graph) => `[iskron] .iskron.yaml names graph ${graph}, with no holon and agent role in it yet — continue the folder onboarding from the holon and steward step; do not invent holon or role numbers.`
+  }
+};
 
 // js/shared/agy-transcript.ts
 var STAND_TOOL2 = `${TOOL_PREFIX}stand`;
@@ -109,7 +267,8 @@ function emptyTranscriptState() {
     last_model: "",
     last_context: null,
     standing_refs: [],
-    pending_stand: []
+    pending_stand: [],
+    pending_cmd: []
   };
 }
 function standCallOf(call) {
@@ -132,7 +291,24 @@ function recordStandingRef(state, id, gen) {
   const rest = state.standing_refs.filter((r) => !(r.id === cleanId && r.gen === cleanGen));
   state.standing_refs = [{ id: cleanId, gen: cleanGen }, ...rest].slice(0, MAX_STANDING_REFS);
 }
-function applyTranscriptEntry(state, entry) {
+function commandCallOf(call) {
+  if (!call || typeof call !== "object") return null;
+  const c = call;
+  if (c.name !== "run_command") return null;
+  let raw = c.args?.CommandLine;
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  if (raw.startsWith('"') && raw.endsWith('"')) {
+    try {
+      raw = String(JSON.parse(raw));
+    } catch {
+    }
+  }
+  return {
+    command: String(raw),
+    ...typeof c.id === "string" && c.id ? { id: c.id } : {}
+  };
+}
+function applyTranscriptEntry(state, entry, completedCmds) {
   const type = entry.type;
   const stepIdx = typeof entry.step_index === "number" ? entry.step_index : -1;
   if (type === "PLANNER_RESPONSE" || type === "CHECKPOINT") {
@@ -156,13 +332,33 @@ function applyTranscriptEntry(state, entry) {
         for (let k = 0; k < calls.length; k++) {
           const hit = standCallOf(calls[k]);
           if (hit) state.pending_stand.push({ step: stepIdx + 1 + k, ...hit });
+          const cmd = commandCallOf(calls[k]);
+          if (cmd) (state.pending_cmd ??= []).push({ step: stepIdx + 1 + k, ...cmd });
         }
         if (state.pending_stand.length > MAX_PENDING_STEPS) {
           state.pending_stand = state.pending_stand.slice(-MAX_PENDING_STEPS);
         }
+        if (state.pending_cmd && state.pending_cmd.length > MAX_PENDING_STEPS) {
+          state.pending_cmd = state.pending_cmd.slice(-MAX_PENDING_STEPS);
+        }
       }
     }
     return;
+  }
+  if (stepIdx >= 0 && state.pending_cmd?.length) {
+    const cmdHit = state.pending_cmd.find((p) => p.step === stepIdx);
+    state.pending_cmd = state.pending_cmd.filter((p) => p.step > stepIdx);
+    const cmdResId = typeof entry.tool_call_id === "string" ? entry.tool_call_id : void 0;
+    if (cmdHit && (!cmdHit.id || !cmdResId || cmdHit.id === cmdResId) && type === "GENERIC" && entry.status === "DONE" && typeof entry.content === "string") {
+      const exitMatch = /Command exited with code (-?\d+)/.exec(entry.content);
+      const outIdx = entry.content.indexOf("Command output:\n");
+      const output = outIdx >= 0 ? entry.content.slice(outIdx + "Command output:\n".length) : entry.content;
+      completedCmds?.push({
+        command: cmdHit.command,
+        output,
+        exit: exitMatch ? Number(exitMatch[1]) : entry.error ? 1 : 0
+      });
+    }
   }
   if (stepIdx < 0 || !state.pending_stand.length) return;
   const matched = state.pending_stand.find((p) => p.step === stepIdx);
@@ -197,11 +393,16 @@ function usageParamsOf(state, fallbackModel) {
 
 // js/shared/seam-entrance.ts
 import { createHash, randomBytes } from "node:crypto";
-import { linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join as join2, resolve as resolve2 } from "node:path";
+import { linkSync, mkdirSync, readFileSync as readFileSync2, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join as join3, resolve as resolve3 } from "node:path";
 
 // js/shared/standings.ts
-import { join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { join as join2, resolve as resolve2 } from "node:path";
+
+// js/shared/lang.ts
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 // js/shared/scope.ts
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -242,25 +443,51 @@ function scoped(init) {
     }
   });
 }
+function envOf(k) {
+  const s = currentScope();
+  if (s.origin && s.sessionKey(k)) return s.origin.env[k];
+  return process.env[k];
+}
 
 // js/shared/lang.ts
+var isLang = (v) => LANGS.includes(v ?? "");
+function forcedLang() {
+  const v = envOf(envName("BRIDGE_LANG"))?.trim().toLowerCase();
+  return isLang(v) ? v : null;
+}
+function resolve() {
+  const forced = forcedLang();
+  if (forced) return forced;
+  const fromEnv = envOf(envName("BRIDGE_URL"))?.trim();
+  if (fromEnv) return langOfServer(fromEnv);
+  try {
+    const text2 = readFileSync(join(authDirFromEnv(), "server"), "utf8").trim();
+    if (text2) return langOfServer(text2);
+  } catch {
+  }
+  return DEFAULT_LANG;
+}
 var S = scoped(() => ({ current: null }));
+var lang = () => S.current ??= resolve();
+var wordsIn = (dict, l) => dict[l ?? lang()];
 
 // js/shared/standings.ts
-var shortSocketDir = () => join(
+var defaultAuthDir = () => join2(homedir(), HOME_DIR);
+var authDirFromEnv = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || defaultAuthDir();
+var shortSocketDir = () => join2(
   "/tmp",
   `${RUNTIME_PREFIX}-${typeof process.getuid === "function" ? process.getuid() : "u"}`
 );
 var HOLD_RECORD_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
 
 // js/shared/seam-entrance.ts
-var seamKey = (authDir) => createHash("sha256").update(resolve2(authDir)).digest("hex").slice(0, 16);
-var seamRunDir = (authDir) => join2(resolve2(authDir), "run");
+var seamKey = (authDir) => createHash("sha256").update(resolve3(authDir)).digest("hex").slice(0, 16);
+var seamRunDir = (authDir) => join3(resolve3(authDir), "run");
 var SUN_PATH_MAX = 103;
 function pipeNonce(authDir, create = true) {
   const run = seamRunDir(authDir);
-  const file = join2(run, "pipe");
-  if (!create) return readFileSync(file, "utf8").trim();
+  const file = join3(run, "pipe");
+  if (!create) return readFileSync2(file, "utf8").trim();
   mkdirSync(run, { recursive: true, mode: 448 });
   const tmp = `${file}.${process.pid}-${randomBytes(6).toString("hex")}`;
   try {
@@ -274,7 +501,7 @@ function pipeNonce(authDir, create = true) {
     }
   }
   for (let i = 0; i < 50; i++) {
-    const word2 = readFileSync(file, "utf8").trim();
+    const word2 = readFileSync2(file, "utf8").trim();
     if (word2) return word2;
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   }
@@ -284,22 +511,22 @@ function seamSocketPath(authDir, create = true) {
   const key = seamKey(authDir);
   if (process.platform === "win32")
     return `\\\\.\\pipe\\${RUNTIME_PREFIX}-daemon-${key}-${pipeNonce(authDir, create)}`;
-  const inRun = join2(seamRunDir(authDir), "daemon.sock");
+  const inRun = join3(seamRunDir(authDir), "daemon.sock");
   if (Buffer.byteLength(inRun) <= SUN_PATH_MAX) return inRun;
-  return join2(shortSocketDir(), `daemon-${key}.sock`);
+  return join3(shortSocketDir(), `daemon-${key}.sock`);
 }
 
 // js/shared/agy-cursor.ts
 function agyCursorDir(authDir) {
-  return join3(seamRunDir(authDir), "agy-cursors");
+  return join4(seamRunDir(authDir), "agy-cursors");
 }
 function agyCursorPath(authDir, conversationId) {
   const hash = createHash2("sha256").update(conversationId).digest("hex").slice(0, 16);
-  return join3(agyCursorDir(authDir), `${hash}.json`);
+  return join4(agyCursorDir(authDir), `${hash}.json`);
 }
 function readAgyCursor(file) {
   try {
-    return JSON.parse(readFileSync2(file, "utf8"));
+    return JSON.parse(readFileSync3(file, "utf8"));
   } catch {
     return null;
   }
@@ -313,7 +540,7 @@ function writeAgyCursor(file, dir, state) {
   } catch {
   }
 }
-function advanceTranscript(path, prev) {
+function advanceTranscript(path, prev, completedCmds) {
   let state = prev ? structuredClone(prev) : emptyTranscriptState();
   let fd;
   try {
@@ -336,14 +563,15 @@ function advanceTranscript(path, prev) {
     const slice = buf.subarray(0, got);
     const lastNl = slice.lastIndexOf(10);
     if (lastNl < 0) return state;
-    const text = slice.subarray(0, lastNl).toString("utf8");
+    const text2 = slice.subarray(0, lastNl).toString("utf8");
     state.offset += lastNl + 1;
-    for (const raw of text.split("\n")) {
+    for (const raw of text2.split("\n")) {
       const line = raw.trim();
       if (!line) continue;
       try {
         const parsed = JSON.parse(line);
-        if (parsed && typeof parsed === "object") applyTranscriptEntry(state, parsed);
+        if (parsed && typeof parsed === "object")
+          applyTranscriptEntry(state, parsed, completedCmds);
       } catch {
       }
     }
@@ -354,6 +582,822 @@ function advanceTranscript(path, prev) {
     } catch {
     }
   }
+}
+
+// js/shared/binding.ts
+import { existsSync as existsSync3, readFileSync as readFileSync6, writeFileSync as writeFileSync5 } from "node:fs";
+import { homedir as homedir2 } from "node:os";
+import { dirname as dirname3, join as join7, relative, resolve as resolve5, sep } from "node:path";
+
+// js/shared/coverblock.ts
+var unquote = (v) => {
+  const t = v.trim();
+  if (t.length >= 2 && t.startsWith("'") && t.endsWith("'"))
+    return t.slice(1, -1).replace(/''/g, "'");
+  if (t.length >= 2 && t.startsWith('"') && t.endsWith('"')) {
+    try {
+      return String(JSON.parse(t));
+    } catch {
+      return t.slice(1, -1);
+    }
+  }
+  return t;
+};
+var KEY = String.raw`('(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s'"#][^:]*?)`;
+var PAIR = new RegExp(String.raw`^\s*${KEY}\s*:(?:\s+(.*))?$`);
+var TOP = new RegExp(String.raw`^${KEY}\s*:(?:\s+#.*)?\s*$`);
+var CHILD = new RegExp(String.raw`^\s+${KEY}\s*:(?:\s+(.*))?$`);
+var bare = (v) => unquote(
+  /^['"]/.test(v.trim()) ? v.trim().replace(/^('(?:[^']|'')*'|"(?:[^"\\]|\\.)*")\s+#.*$/, "$1") : v.replace(/\s+#.*$/, "")
+);
+function fences(text2) {
+  const lines = text2.replace(/^\uFEFF/, "").split(/\r?\n/);
+  if (lines[0]?.trim() !== "---") return null;
+  const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
+  return end < 0 ? null : { lines, end };
+}
+function frontMatter(text2) {
+  const f = fences(text2);
+  if (!f) return null;
+  const raw = /* @__PURE__ */ new Map();
+  let last = null;
+  for (const line of f.lines.slice(1, f.end)) {
+    const kv = PAIR.exec(line);
+    if (kv) raw.set(last = unquote(kv[1]), kv[2] ?? "");
+    else if (last !== null && /^\s+[^\s#]/.test(line))
+      raw.set(last, `${raw.get(last)}
+${line.trim()}`);
+  }
+  return new Map([...raw].map(([k, v]) => [k, unquote(v)]));
+}
+function coverBlocks(text2) {
+  const blocks = /* @__PURE__ */ new Map();
+  const f = fences(text2);
+  let open = null;
+  for (const line of f ? f.lines.slice(1, f.end) : []) {
+    if (/^\s*(#|$)/.test(line)) continue;
+    const top = TOP.exec(line);
+    const child = open && CHILD.exec(line);
+    if (top) blocks.set(unquote(top[1]), open = /* @__PURE__ */ new Map());
+    else if (open && child) open.set(unquote(child[1]), bare(child[2] ?? ""));
+    else open = null;
+  }
+  return blocks;
+}
+function repeatedKeys(text2) {
+  const f = fences(text2);
+  const [seen, twice] = [/* @__PURE__ */ new Set(), /* @__PURE__ */ new Set()];
+  let block = null;
+  for (const line of f ? f.lines.slice(1, f.end) : []) {
+    const kv = PAIR.exec(line);
+    const at2 = line.search(/\S/);
+    if (!kv || line[at2] === "-") continue;
+    const name = unquote(kv[1]);
+    if (at2 === 0) block = TOP.test(line) ? { root: name, at: -1 } : null;
+    else if (!block || block.at >= 0 && block.at !== at2) continue;
+    else block.at = at2;
+    const key = at2 === 0 ? name : `${block?.root}.${name}`;
+    (seen.has(key) ? twice : seen).add(key);
+  }
+  return [...twice];
+}
+var coverBlock = (text2, root) => coverBlocks(text2).get(root) ?? null;
+var stamped = (block) => /^\d+$/.test(block.get("contract") ?? "") && !!block.get("stamp");
+var foreignBlock = (text2, root) => [...coverBlocks(text2)].some(([k, b]) => k !== root && b.has("contract"));
+var RITUALS2 = ["start", "push", "merge", "guard", "turn"];
+function ritualsOf(block) {
+  const field = block?.get("rituals");
+  if (field === void 0) return { on: new Set(RITUALS2), unknown: [] };
+  const names = field.split(/\s+/).filter(Boolean);
+  const known = (n) => RITUALS2.includes(n);
+  return { on: new Set(names.filter(known)), unknown: names.filter((n) => !known(n)) };
+}
+
+// js/shared/covermigrate.ts
+import { spawnSync } from "node:child_process";
+import { existsSync, lstatSync, readFileSync as readFileSync4, unlinkSync as unlinkSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join5 } from "node:path";
+var GRAPH_RE = /^(?:r\d+|@[\w.-]+\/[\w.-]*\w)$/;
+var SAFE_LEGACY_KEYS = /* @__PURE__ */ new Set([
+  "graph",
+  "holon",
+  "agent_role",
+  "contract",
+  "stamp",
+  "rituals",
+  "repository",
+  "subpath"
+]);
+function yamlScalar(v) {
+  const s = String(v);
+  if (s === "") return "''";
+  return /^[A-Za-z0-9_][\w/.-]*$/.test(s) ? s : `'${s.replace(/'/g, "''")}'`;
+}
+var BINDING_FIELDS = [
+  "graph",
+  "repository",
+  "subpath",
+  "holon",
+  "agent_role",
+  "rituals"
+];
+function renderBindingYaml(data) {
+  const lines = BINDING_FIELDS.filter(
+    (k) => k === "rituals" ? data.rituals !== void 0 : data[k] !== void 0 && data[k] !== ""
+  ).map((k) => `${k}: ${yamlScalar(data[k])}`);
+  return `${lines.join("\n")}
+`;
+}
+function originRepository(dir) {
+  const r = spawnSync("git", ["-C", dir, "remote", "get-url", "origin"], {
+    encoding: "utf8",
+    windowsHide: true
+  });
+  if (r.status !== 0) return null;
+  const url = r.stdout.trim();
+  if (!url) return null;
+  const scp = /^(?:[^/:]+@)?([^/:]+):(?![/])(.+)$/.exec(url);
+  const path = scp ? `${scp[1]}/${scp[2]}` : url.replace(/^[a-z][\w+.-]*:\/\//i, "").replace(/^[^/@]+@/, "").replace(/:\d+\//, "/");
+  return path.replace(/\.git$/, "").replace(/\/+$/, "") || null;
+}
+function isLinkedWorktree(dir) {
+  try {
+    return lstatSync(join5(dir, ".git")).isFile();
+  } catch {
+    return false;
+  }
+}
+function hasOnlySafeFlatChildren(text2, root) {
+  const f = fences(text2);
+  if (!f) return false;
+  const inner = f.lines.slice(1, f.end);
+  const seen = /* @__PURE__ */ new Set();
+  for (let i = 0; i < inner.length; i++) {
+    const top = TOP.exec(inner[i]);
+    if (!top || unquote(top[1]) !== root) continue;
+    if (top[2] && !/^#/.test(top[2].trim())) return false;
+    while (i + 1 < inner.length) {
+      const next = inner[i + 1];
+      if (/^\s*(?:#|$)/.test(next)) {
+        if (/^\s*$/.test(next) && !CHILD.test(inner[i + 2] ?? "")) break;
+        i++;
+        continue;
+      }
+      if (!/^\s/.test(next)) break;
+      const m = CHILD.exec(next);
+      if (!m) return false;
+      const key = unquote(m[1]);
+      const rawVal = (m[2] ?? "").trim();
+      if (!SAFE_LEGACY_KEYS.has(key) || seen.has(key) || /^[[\]{}|>-]/.test(rawVal)) return false;
+      seen.add(key);
+      i++;
+    }
+  }
+  return seen.size > 0;
+}
+function stripBlock(text2, root) {
+  const eol = text2.includes("\r\n") ? "\r\n" : "\n";
+  const bom = text2.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const f = fences(text2);
+  if (!f) return text2;
+  const inner = f.lines.slice(1, f.end);
+  const kept = [];
+  for (let i = 0; i < inner.length; i++) {
+    const line = inner[i];
+    const top = TOP.exec(line);
+    if (top && unquote(top[1]) === root) {
+      while (i + 1 < inner.length && /^(\s+\S|\s*$)/.test(inner[i + 1])) {
+        if (/^\s*$/.test(inner[i + 1]) && !CHILD.test(inner[i + 2] ?? "")) break;
+        i++;
+      }
+      continue;
+    }
+    kept.push(line);
+  }
+  const hasContent = kept.some((l) => !/^\s*(?:#|$)/.test(l));
+  const tail = f.lines.slice(f.end + 1);
+  if (!hasContent) {
+    while (tail.length > 0 && tail[0]?.trim() === "") tail.shift();
+    return bom + tail.join(eol);
+  }
+  return bom + ["---", ...kept, "---", ...tail].join(eol);
+}
+function migrateLegacyCover(dir, cover = COVER) {
+  if (!cover.bindingFile || cover.noMigrate || isLinkedWorktree(dir)) return false;
+  const target = join5(dir, cover.bindingFile);
+  if (existsSync(target)) return false;
+  const agentsPath = join5(dir, cover.file);
+  let text2;
+  try {
+    text2 = readFileSync4(agentsPath, "utf8");
+  } catch {
+    return false;
+  }
+  if (!hasOnlySafeFlatChildren(text2, cover.root) || repeatedKeys(text2).length > 0) return false;
+  const block = coverBlock(text2, cover.root);
+  if (!block) return false;
+  const contractRaw = block.get("contract")?.trim();
+  if (contractRaw && /^\d+$/.test(contractRaw) && Number(contractRaw) < CONTRACT_SUPPORT.minimum) {
+    return false;
+  }
+  const graph = block.get("graph")?.trim();
+  const holon = block.get("holon")?.trim();
+  const role = block.get("agent_role")?.trim();
+  const rituals = block.get("rituals");
+  if (!graph || !GRAPH_RE.test(graph)) return false;
+  if (holon && !/^\d+$/.test(holon)) return false;
+  if (role && !/^\d+$/.test(role)) return false;
+  const data = {
+    graph,
+    ...holon ? { holon } : {},
+    ...role ? { agent_role: role } : {},
+    ...rituals !== void 0 ? { rituals } : {}
+  };
+  const repository = existsSync(join5(dir, ".git")) ? originRepository(dir) : null;
+  if (repository && !data.repository) data.repository = repository;
+  try {
+    writeFileSync3(target, renderBindingYaml(data), { flag: "wx" });
+  } catch {
+    return false;
+  }
+  try {
+    writeFileSync3(agentsPath, stripBlock(text2, cover.root));
+    return true;
+  } catch {
+    try {
+      unlinkSync2(target);
+    } catch {
+    }
+    return false;
+  }
+}
+
+// js/shared/folderreg.ts
+import { existsSync as existsSync2, mkdirSync as mkdirSync3, readFileSync as readFileSync5, realpathSync, writeFileSync as writeFileSync4 } from "node:fs";
+import { dirname as dirname2, join as join6, resolve as resolve4 } from "node:path";
+function canonFolder(dir) {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return resolve4(dir);
+  }
+}
+function registryPath(authDir = authDirFromEnv(), file = COVER.registryFile) {
+  return join6(authDir, file);
+}
+function loadStore(authDir = authDirFromEnv(), file = COVER.registryFile) {
+  const path = registryPath(authDir, file);
+  if (!existsSync2(path)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync5(path, "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+function saveStore(store, authDir = authDirFromEnv(), file = COVER.registryFile) {
+  const path = registryPath(authDir, file);
+  mkdirSync3(dirname2(path), { recursive: true, mode: 448 });
+  writeFileSync4(path, `${JSON.stringify(store, null, 2)}
+`, { mode: 384 });
+}
+function readRegistryBinding(dir, authDir = authDirFromEnv(), file = COVER.registryFile) {
+  const key = canonFolder(dir);
+  const hit = loadStore(authDir, file).bindings?.[key];
+  return hit && typeof hit === "object" ? { ...hit } : null;
+}
+function writeRegistryBinding(dir, data, authDir = authDirFromEnv(), file = COVER.registryFile) {
+  const store = loadStore(authDir, file);
+  const key = canonFolder(dir);
+  store.bindings = { ...store.bindings ?? {}, [key]: { ...data } };
+  saveStore(store, authDir, file);
+}
+function isOnboardMuted(dir, authDir = authDirFromEnv(), file = COVER.registryFile) {
+  const store = loadStore(authDir, file);
+  if (store.muteAll === true) return true;
+  const muted = store.muted;
+  if (!muted) return false;
+  let at2 = canonFolder(dir);
+  for (; ; ) {
+    if (muted[at2] === true) return true;
+    const up = dirname2(at2);
+    if (up === at2) return false;
+    at2 = up;
+  }
+}
+
+// js/shared/binding.ts
+var PAIR_RE = /^\s*('(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s'"#][^:]*?)\s*:(?:\s+(.*))?$/;
+var stripComment = (v) => unquote(
+  /^['"]/.test(v.trim()) ? v.trim().replace(/^('(?:[^']|'')*'|"(?:[^"\\]|\\.)*")\s+#.*$/, "$1") : v.replace(/\s+#.*$/, "")
+);
+function parseBindingYaml(text2, rootKey = COVER.root) {
+  const block = coverBlock(`---
+${text2.replace(/^---\r?\n|\r?\n---\s*$/g, "")}
+---`, rootKey);
+  if (block && block.size > 0) return block;
+  const map = /* @__PURE__ */ new Map();
+  for (const line of text2.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t || t === "---" || t.startsWith("#") || /^\s/.test(line)) continue;
+    const m = PAIR_RE.exec(line);
+    if (!m) continue;
+    const key = unquote(m[1]);
+    if (key) map.set(key, stripComment(m[2] ?? ""));
+  }
+  return map;
+}
+function mapToBindingData(map) {
+  const out = {};
+  for (const k of ["graph", "repository", "subpath", "holon", "agent_role"]) {
+    const v = map.get(k)?.trim();
+    if (v) out[k] = v;
+  }
+  const rituals = map.get("rituals");
+  if (rituals !== void 0) out.rituals = rituals;
+  return out;
+}
+function bindingDataToMap(data) {
+  const map = /* @__PURE__ */ new Map();
+  for (const k of ["graph", "repository", "subpath", "holon", "agent_role", "rituals"]) {
+    if (data[k] !== void 0) map.set(k, data[k]);
+  }
+  return map;
+}
+function readDirectBinding(dir, cover = COVER, authDir) {
+  if (!cover.bindingFile) return null;
+  migrateLegacyCover(dir, cover);
+  const file = join7(dir, cover.bindingFile);
+  if (existsSync3(file)) {
+    try {
+      const raw = parseBindingYaml(readFileSync6(file, "utf8"), cover.root);
+      return { source: "file", data: mapToBindingData(raw), raw };
+    } catch {
+      return { source: "file", data: {} };
+    }
+  }
+  const reg = readRegistryBinding(dir, authDir);
+  return reg ? { source: "registry", data: reg, raw: bindingDataToMap(reg) } : null;
+}
+function findBindingUpward(dir, cover = COVER, authDir, ceiling) {
+  const start = resolve5(dir);
+  const stop = ceiling ? resolve5(ceiling) : null;
+  const home = resolve5(homedir2());
+  let at2 = start;
+  for (; ; ) {
+    if (!stop && at2 !== start && (at2 === home || at2 === dirname3(at2))) return null;
+    const stepCover = !stop && at2 !== start ? { ...cover, noMigrate: true } : cover;
+    const hit = readDirectBinding(at2, stepCover, authDir);
+    if (hit) {
+      const rel = at2 === start ? "" : relative(at2, start).split(sep).join("/");
+      return {
+        dir: at2,
+        source: hit.source,
+        data: hit.data,
+        ...rel ? { inheritedSubpath: rel } : {}
+      };
+    }
+    if (stop && at2 === stop) return null;
+    const up = dirname3(at2);
+    if (up === at2) return null;
+    at2 = up;
+  }
+}
+function writeBindingFile(dir, data, bindingFile = COVER.bindingFile) {
+  const path = join7(dir, bindingFile);
+  writeFileSync5(path, renderBindingYaml(data));
+  return path;
+}
+function backfillLocalOrigin(gitRoot, authDir) {
+  const bound = readDirectBinding(gitRoot, COVER, authDir);
+  if (!bound?.data.graph) return null;
+  const repository = bound.data.repository || originRepository(gitRoot);
+  if (!repository) return null;
+  if (!bound.data.repository) {
+    const next = { ...bound.data, repository };
+    try {
+      if (bound.source === "registry") writeRegistryBinding(gitRoot, next, authDir);
+      else writeBindingFile(gitRoot, next, COVER.bindingFile);
+    } catch {
+      return null;
+    }
+  }
+  return { graph: bound.data.graph, holon: bound.data.holon, repository };
+}
+
+// js/shared/reposigns.ts
+import { readFileSync as readFileSync7, statSync } from "node:fs";
+import { dirname as dirname4, join as join8, resolve as resolve6 } from "node:path";
+
+// js/shared/graphslot.ts
+var SLUG = String.raw`@[\w.-]+\/[\w.-]*\w`;
+var ADDRESS = String.raw`(?:${SLUG}(?=[.-]*(?:$|[\s)\x60'",;.:]))|r\d+(?=$|[\s)\x60'",;.:]))`;
+var FRAME = String.raw`[\s\x60'"]*`;
+var HEAD = new RegExp(String.raw`^(${ADDRESS})(?:${FRAME}\(${FRAME}(${ADDRESS})${FRAME}\))?`);
+var ANY = new RegExp(String.raw`${SLUG}|(?<![\w/])r\d+(?!\w)`, "gu");
+var PROSE = new RegExp("^[—–\\-:.(]*\\s*(?!r\\d)\\p{L}", "u");
+
+// js/shared/cover.ts
+var formsIn = (pairs, cover) => Object.entries(cover.forms).filter(([, f]) => pairs.has(f.graph) || pairs.has(f.role));
+function stampOf(text2, cover = COVER) {
+  const block = coverBlock(text2, cover.root);
+  if (block && stamped(block) || Object.values(cover.forms).some((f) => f.stamp.test(text2)))
+    return "own";
+  if (block) return null;
+  return foreignBlock(text2, cover.root) || cover.stampShape.test(text2) ? "foreign" : null;
+}
+function hasCover(text2, cover = COVER) {
+  if (coverBlock(text2, cover.root)) return true;
+  const pairs = frontMatter(text2);
+  return !!pairs && formsIn(pairs, cover).length > 0;
+}
+
+// js/shared/reposigns.ts
+var exists = (path) => {
+  try {
+    statSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
+var text = (path) => {
+  try {
+    return readFileSync7(path, "utf8");
+  } catch {
+    return null;
+  }
+};
+function repoRoot(dir) {
+  let at2 = resolve6(dir);
+  for (; ; ) {
+    if (exists(join8(at2, ".git"))) return at2;
+    const up = dirname4(at2);
+    if (up === at2) return null;
+    at2 = up;
+  }
+}
+function startHook(settings, mark) {
+  if (settings === null) return false;
+  try {
+    const entries = JSON.parse(settings)?.hooks?.SessionStart;
+    if (!Array.isArray(entries)) return false;
+    return entries.some(
+      (e) => Array.isArray(e?.hooks) && e.hooks.some((h) => {
+        const command = h?.command;
+        return typeof command === "string" && mark.test(command);
+      })
+    );
+  } catch {
+    return false;
+  }
+}
+function scopedBinding(dir, ceiling, cover, authDir) {
+  if (!cover.bindingFile) return null;
+  if (ceiling) migrateLegacyCover(ceiling, cover);
+  return findBindingUpward(dir, cover, authDir, ceiling);
+}
+function repoSigns(dir, harness, keys = REPO_SIGNS, cover = COVER, authDir) {
+  const root = repoRoot(dir);
+  const hooks = { "claude-code": false, opencode: false };
+  const bound = scopedBinding(dir, root, cover, authDir);
+  if (bound) {
+    const base = root ?? bound.dir;
+    const hooked2 = {
+      "claude-code": startHook(text(join8(base, keys.settings)), keys.startMark),
+      opencode: exists(join8(base, keys.rituals))
+    };
+    const hasGraph = !!bound.data.graph;
+    const full = hasGraph && !!bound.data.holon && !!bound.data.agent_role;
+    return {
+      root: base,
+      cover: hasGraph,
+      stamp: full,
+      hooks: hooked2,
+      verdict: full ? "aligned" : hasGraph ? "partial" : root ? "invite" : "outside"
+    };
+  }
+  if (root === null) return { root, cover: false, stamp: false, hooks, verdict: "outside" };
+  const agents = text(join8(root, cover.file));
+  const stamped2 = agents === null ? null : stampOf(agents, cover);
+  const signs = {
+    cover: agents !== null && stamped2 !== "foreign" && hasCover(agents, cover),
+    stamp: stamped2 === "own",
+    hooks: {
+      "claude-code": startHook(text(join8(root, keys.settings)), keys.startMark),
+      opencode: exists(join8(root, keys.rituals))
+    }
+  };
+  const hooked = signs.hooks["claude-code"] || signs.hooks.opencode;
+  const any = signs.cover || signs.stamp || hooked;
+  const block = agents === null ? null : coverBlock(agents, cover.root);
+  const carried = !!block?.get("graph") && !!block.get("holon") && !!block.get("agent_role");
+  const complete = signs.cover && signs.stamp && (harness === null || harness === "dsh" || harness === "antigravity" || carried || signs.hooks[harness]);
+  const verdict = stamped2 === "foreign" && !hooked ? "foreign" : !any ? cover.bindingFile && isOnboardMuted(dir, authDir) ? "outside" : "invite" : complete ? "aligned" : "partial";
+  return { root, ...signs, verdict };
+}
+
+// js/shared/ritualcover.ts
+import { readdirSync, readFileSync as readFileSync8 } from "node:fs";
+import { join as join9 } from "node:path";
+function headings(text2) {
+  const lines = text2.split("\n");
+  let i = lines[0]?.trim() === "---" ? lines.findIndex((l, n) => n > 0 && l.trim() === "---") + 1 : 0;
+  let fenced = false;
+  const out = [];
+  for (; i < lines.length; i++) {
+    const l = lines[i] ?? "";
+    if (/^\s*(?:```|~~~)/.test(l)) fenced = !fenced;
+    else if (!fenced && /^#{1,6}\s/.test(l)) out.push(l.replace(/^#+\s*|\s+#+\s*$/g, "").trim());
+  }
+  return out;
+}
+function bodyLang(text2) {
+  const heads = headings(text2).map((h) => h.toLowerCase());
+  return LANGS.find((l) => heads.some((h) => h.startsWith(RITES[l].lifecycle().toLowerCase())));
+}
+function sectionsOf(text2) {
+  const heads = headings(text2);
+  const out = {};
+  for (const k of Object.keys(SECTIONS)) {
+    const h = heads.find(SECTIONS[k]);
+    if (h) out[k] = h;
+  }
+  return out;
+}
+function boundInScope(dir, ceiling, cover, authDir) {
+  if (ceiling) migrateLegacyCover(ceiling, cover);
+  return findBindingUpward(dir, cover, authDir, ceiling);
+}
+function ritualCover(dir, cover = COVER, authDir) {
+  const gitTop = repoRoot(dir);
+  if (cover.bindingFile) {
+    const bound = boundInScope(dir, gitTop, cover, authDir);
+    if (bound) {
+      const graph2 = bound.data.graph;
+      if (!graph2) return null;
+      const holon2 = bound.data.holon || void 0;
+      const role2 = bound.data.agent_role || void 0;
+      let md = "";
+      try {
+        md = readFileSync8(join9(bound.dir, cover.file), "utf8");
+      } catch {
+        if (gitTop && gitTop !== bound.dir) {
+          try {
+            md = readFileSync8(join9(gitTop, cover.file), "utf8");
+          } catch {
+          }
+        }
+      }
+      const lang3 = md ? bodyLang(md) : void 0;
+      const { on: on2 } = ritualsOf(bindingDataToMap(bound.data));
+      const sections2 = md ? sectionsOf(md) : {};
+      return {
+        root: bound.dir,
+        graph: graph2,
+        ...holon2 ? { holon: holon2 } : {},
+        ...role2 ? { role: role2 } : {},
+        lang: lang3,
+        on: on2,
+        sections: sections2
+      };
+    }
+  }
+  const root = gitTop;
+  if (!root) return null;
+  let text2;
+  try {
+    text2 = readFileSync8(join9(root, cover.file), "utf8");
+  } catch {
+    return null;
+  }
+  if (stampOf(text2, cover) === "foreign") return null;
+  const block = coverBlock(text2, cover.root);
+  const graph = block?.get("graph");
+  if (!block || !graph) return null;
+  const holon = block.get("holon") || void 0;
+  const role = block.get("agent_role") || void 0;
+  const lang2 = bodyLang(text2);
+  const { on } = ritualsOf(block);
+  const sections = sectionsOf(text2);
+  return {
+    root,
+    graph,
+    ...holon ? { holon } : {},
+    ...role ? { role } : {},
+    lang: lang2,
+    on,
+    sections
+  };
+}
+function mergeHeads(s, trunk) {
+  return trunk && s.trunk ? [s.trunk] : [s.lifecycle, s.merge];
+}
+function startWord(c) {
+  const { graph, holon, role, lang: lang2 } = c;
+  return holon && role ? wordsIn(RITUAL_START, lang2).start({ graph, holon, role }) : wordsIn(RITES, lang2).early(graph);
+}
+
+// js/shared/trunkpush.ts
+import { execFileSync } from "node:child_process";
+var TRUNK = /^(?:refs\/heads\/)?(?:main|master)$/;
+var REF_LINE = /^ ([ *+-]) \S+(?: \S+)*? +\S+ -> (\S+)/gm;
+var words2 = (args) => args.match(/(?:\\.|'[^']*'|"(?:[^"\\]|\\.)*"|[^ '"\\])+/g) ?? [];
+function git(cwd, ...a) {
+  try {
+    const stdio = ["ignore", "pipe", "ignore"];
+    return execFileSync("git", a, { cwd, encoding: "utf8", stdio, windowsHide: true }).trim();
+  } catch {
+    return "";
+  }
+}
+function targets(args) {
+  const pos = [];
+  let skip = false;
+  for (const t of words2(args)) {
+    if (skip) skip = false;
+    else if (/^[0-9]*(?:>>?|<|>&)$/.test(t)) skip = true;
+    else if (/^[0-9]*(?:>>?|<|>&)/.test(t)) continue;
+    else if (/['"\\$`]/.test(t)) return null;
+    else if (/^--(?:all|mirror)$/.test(t)) return null;
+    else if (/^(?:-o|--push-option|--receive-pack|--exec|--repo)$/.test(t)) skip = true;
+    else if (!t.startsWith("-")) pos.push(t);
+  }
+  const out = [];
+  let tag = false;
+  for (const r of pos.slice(1)) {
+    if (tag) tag = false;
+    else if (r === "tag") tag = true;
+    else out.push(r.replace(/^\+/, "").split(":").at(-1) || "HEAD");
+  }
+  return out.length ? out : ["HEAD"];
+}
+var isTrunk = (branch) => TRUNK.test(branch);
+var namesTrunk = (runs) => runs.some((args) => (targets(args) ?? []).some((r) => TRUNK.test(r)));
+var refFlags = (output) => [...output.matchAll(REF_LINE)].map((m) => m[1] ?? "");
+var REF_LIKE = /^ ?[ *+\-!=][\t ](?=.* -> |\s*\[|\s*[0-9a-f]{4,}\.\.)/;
+var unreadRefLines = (output) => output.split("\n").filter((l) => REF_LIKE.test(l) && !new RegExp(REF_LINE.source).test(l)).length;
+function toTrunk(runs, output, cwd, quiet = false) {
+  const printed = [...output.matchAll(REF_LINE)].map((m) => m[2] ?? "");
+  if (printed.length) return printed.some((r) => TRUNK.test(r));
+  const branch = () => cwd ? git(cwd, "symbolic-ref", "--short", "-q", "HEAD") : "";
+  if (quiet) return namesTrunk(runs) ? true : isTrunk(branch()) ? null : false;
+  return runs.some(
+    (args) => (targets(args) ?? []).some((r) => TRUNK.test(r === "HEAD" ? branch() : r))
+  );
+}
+
+// js/shared/ritualjudge.ts
+var ARG = String.raw`(?:>&|\\.|'[^']*'|"(?:[^"\\]|\\.)*"|[^;&|)\n'"\\])*`;
+var ENV = String.raw`(?:env +)?(?:[A-Za-z_]+=\S+ +)*`;
+var PUSH = String.raw`${ENV}git(?: -C \S+)* push`;
+var at = (head, noop) => String.raw`(?:^|[;&|(\n] *)${head}(?=[ ;&|)\n]|$)(?!${ARG} (?:${noop})(?:[ ;&|)\n]|$))`;
+var PULL = new RegExp(
+  at(String.raw`${ENV}git(?: -C \S+)* (?:checkout|switch)`, "-h|--help") + String.raw` (?:main|master)(?=[ ;&|)\n]|$)` + String.raw`(?:${ARG}(?:&&|;|\n))+ *${ENV}git(?: -C \S+)* pull(?=[ ;&|)\n]|$)`
+);
+var REFUSED = /^(?:fatal:|error:| ! \[(?:remote )?rejected\])/m;
+var PUSH_REPORT = /To [^\n]+(?:\n [!=] .*)*\n [ *+-]/;
+var HELD = /^(?:[Ee]rror:|fatal:|GraphQL:|X )|not mergeable|merge failed/m;
+var TAGS_OUT = /^(?=[\s\S]*\n [*] \[new tag\])(?![\s\S]*\n (?:[ +-] |\* (?!\[new tag\])))/;
+var QUIET = new RegExp(
+  String.raw`^(?:${ARG}[;&|(\n] *)*` + PUSH + String.raw`(?=[ ;&|)\n]|$)(?!${ARG} (?:-h|--help)(?:[ ;&|)\n]|$))` + ARG + String.raw` (?:-q|--quiet)(?=[ ;&|)\n]|$)`
+);
+function ran(c, head, noop, said) {
+  if (!new RegExp(at(head, noop)).test(c.command)) return false;
+  const last = new RegExp(at(head, noop) + ARG + String.raw`\s*(?:&&|$)`).test(c.command);
+  return (c.exit ?? 0) === 0 && last || said.test(c.output);
+}
+function tagOnly(args) {
+  let skip = false;
+  let tags = false;
+  let broad = false;
+  const pos = [];
+  for (const t of words2(args)) {
+    if (skip) skip = false;
+    else if (/^[0-9]*(?:>>?|<|>&)$/.test(t)) skip = true;
+    else if (/^[0-9]*(?:>>?|<|>&)/.test(t)) continue;
+    else if (/['"\\$`]/.test(t)) broad = true;
+    else if (t === "--tags") tags = true;
+    else if (/^(?:--(?:all|mirror|follow-tags|delete)(?:=|$)|-d$)/.test(t)) broad = true;
+    else if (/^(?:-o|--push-option|--receive-pack|--exec)$/.test(t)) skip = true;
+    else if (!t.startsWith("-")) pos.push(t);
+  }
+  const refs = pos.slice(1);
+  let name = false;
+  let ok = true;
+  for (const r of refs) {
+    if (name) name = false;
+    else if (r === "tag") name = true;
+    else if (!/^\+?refs\/tags\/[^:]+(?::refs\/tags\/[^:]+)?$/.test(r)) ok = false;
+  }
+  if (broad) return "no";
+  if (ok && !name && (refs.length > 0 || tags)) return "tag";
+  return refs.length === 1 && !tags && /^(?!refs\/|tag$)[^:+]+$/.test(refs[0] ?? "") ? "bare" : "no";
+}
+var pushRuns = (c) => {
+  const all = new RegExp(String.raw`(?:^|[;&|(\n] *)${PUSH}(?=[ ;&|)\n]|$)(${ARG})`, "g");
+  return [...c.command.matchAll(all)].map((m) => m[1] ?? "");
+};
+function tagsOnly(c) {
+  const kinds = pushRuns(c).map(tagOnly);
+  return kinds.length > 0 && !kinds.includes("no") && (!kinds.includes("bare") || TAGS_OUT.test(`
+${c.output}`));
+}
+function quietLanded(c, cwd) {
+  if (!cwd) return false;
+  const head = git(cwd, "rev-parse", "HEAD");
+  const trunk = isTrunk(git(cwd, "rev-parse", "--abbrev-ref", "HEAD"));
+  return head !== "" && head === git(cwd, "rev-parse", "@{push}") && (!trunk || namesTrunk(pushRuns(c)));
+}
+function exitRefused(c) {
+  const last = new RegExp(at(PUSH, "-h|--help") + ARG + String.raw`\s*$`);
+  return c.exit != null && c.exit !== 0 && last.test(c.command) && !PUSH_REPORT.test(c.output);
+}
+function pushed(c, cwd) {
+  if (REFUSED.test(c.output) || tagsOnly(c) || exitRefused(c)) return false;
+  if (ran(c, PUSH, "-h|--help", PUSH_REPORT)) return true;
+  return QUIET.test(c.command) && !c.command.includes("<<") && quietLanded(c, cwd);
+}
+function pushedTo(c, cwd) {
+  if (!pushed(c, cwd)) return null;
+  const to = toTrunk(pushRuns(c), c.output, cwd, QUIET.test(c.command));
+  return to === null ? null : to ? "trunk" : "branch";
+}
+function pushedAgain(c) {
+  const flags = refFlags(c.output);
+  if (!flags.length || unreadRefLines(c.output) > 0) return false;
+  return flags.every((f) => f === " " || f === "+");
+}
+function merged(c) {
+  if (HELD.test(c.output)) return false;
+  const noop = "-h|--help|--auto|--disable-auto";
+  return ran(c, "gh pr merge", noop, /(Merged|Squashed and merged|Rebased and merged) pull request/) || ran(c, "fj pr merge", noop, /Merged PR #/) || (c.exit ?? 0) === 0 && PULL.test(c.command);
+}
+
+// js/shared/ritenotes.ts
+function shellNotes(cover, call, dir, skip = () => false) {
+  const W = wordsIn(RITES, cover.lang);
+  const { on, holon, sections } = cover;
+  const push = on.has("push") && !skip("push") ? pushedTo(call, dir) : null;
+  const said = [];
+  if (push === "branch") said.push((pushedAgain(call) ? W.again : W.push)(sections.check));
+  if (push === "trunk" || on.has("merge") && !skip("merge") && merged(call))
+    said.push(W.merge(holon, ...mergeHeads(sections, push === "trunk")));
+  return said;
+}
+
+// js/shared/lifecycle-core.ts
+var QUESTION_TOOLS = /* @__PURE__ */ new Set(["AskUserQuestion", "question", "ask_question"]);
+var isKnownLang = (v) => LANGS.includes(v ?? "");
+function evaluateLifecycleCore(req, deps = {}) {
+  const dir = req.cwd || process.cwd();
+  const harness = req.harness;
+  const authDir = deps.authDir;
+  const reqLang = isKnownLang(req.lang) ? req.lang : void 0;
+  if (req.event === "PreToolUse") {
+    const toolName = String(req.tool_name ?? "");
+    if (!QUESTION_TOOLS.has(toolName)) return null;
+    const signs = repoSigns(dir, harness, REPO_SIGNS, COVER, authDir);
+    const blocked = QUESTION_SCOPE === "all" || signs.cover;
+    if (!blocked) return { decision: "allow" };
+    const cover = ritualCover(dir, COVER, authDir);
+    return { decision: "deny", reason: wordsIn(QUESTIONS, cover?.lang ?? reqLang).guard() };
+  }
+  if (req.event === "SessionStart") {
+    const source = req.source || "startup";
+    if (source === "compact") return null;
+    const cover = ritualCover(dir, COVER, authDir);
+    const effectiveLang = cover?.lang ?? reqLang;
+    if (cover) {
+      const skip = deps.skipRite?.(cover.root, source, "start") ?? false;
+      const effective = effectiveLang ? { ...cover, lang: effectiveLang } : cover;
+      return cover.on.has("start") && !skip ? { messages: [startWord(effective)] } : {};
+    }
+    return repoSigns(dir, harness, REPO_SIGNS, COVER, authDir).verdict === "invite" ? { messages: [wordsIn(ONBOARD_START, reqLang).start()] } : {};
+  }
+  if (req.event === "PostToolUse" || req.event === "PostInvocation") {
+    if (req.shell_calls?.some((c) => pushed(c, dir))) {
+      const top = repoRoot(dir);
+      if (top) backfillLocalOrigin(top, authDir);
+    }
+    const cover = ritualCover(dir, COVER, authDir);
+    if (!cover || !req.shell_calls?.length) return {};
+    const effectiveLang = cover.lang ?? reqLang;
+    const effective = effectiveLang ? { ...cover, lang: effectiveLang } : cover;
+    const messages = [];
+    for (const call of req.shell_calls) {
+      messages.push(
+        ...shellNotes(
+          effective,
+          call,
+          dir,
+          (kind) => deps.skipRite?.(cover.root, "Bash", kind) ?? false
+        )
+      );
+    }
+    return messages.length ? { messages } : {};
+  }
+  return null;
 }
 
 // js/shared/seam.ts
@@ -367,14 +1411,14 @@ var HARNESS_SESSION_ENV = envName("HARNESS_SESSION");
 // js/shared/seam-hook-client.ts
 import { connect } from "node:net";
 function sendHook(socketPath, cwd, build, req, timeoutMs) {
-  return new Promise((resolve3) => {
+  return new Promise((resolve7) => {
     let done = false;
     const finish = (v) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       so.destroy();
-      resolve3(v);
+      resolve7(v);
     };
     const timer = setTimeout(() => finish(null), timeoutMs);
     timer.unref?.();
@@ -416,12 +1460,19 @@ function sendHook(socketPath, cwd, build, req, timeoutMs) {
 // js/cli/agy-hook.ts
 var SOCKET_TIMEOUT_MS = Number(process.env[envName("AGY_HOOK_TIMEOUT_MS")]) || 300;
 var HOOK_BUILD = `v${VERSION}+agy-hook`;
-var passThrough = (event) => event === "Stop" ? { decision: "stop" } : { injectSteps: [], terminationBehavior: "" };
+var passThrough = (event) => event === "Stop" ? { decision: "stop" } : event === "PreToolUse" ? { decision: "allow" } : event === "SessionStart" ? { injectSteps: [] } : { injectSteps: [], terminationBehavior: "" };
 var resolveEvent = (arg, input) => {
   const raw = arg || input.hookEventName || "";
-  return raw === "PreInvocation" || raw === "PostInvocation" || raw === "Stop" ? raw : "PostInvocation";
+  return raw === "SessionStart" || raw === "PreToolUse" || raw === "PreInvocation" || raw === "PostInvocation" || raw === "Stop" ? raw : "PostInvocation";
 };
-var sendToDaemon = (socketPath, cwd, req) => sendHook(socketPath, cwd, HOOK_BUILD, req, SOCKET_TIMEOUT_MS);
+function resolveHookCwd(input) {
+  if (typeof input.cwd === "string" && input.cwd.trim()) return input.cwd.trim();
+  const clean = (input.workspacePaths ?? []).filter(
+    (p) => typeof p === "string" && !!p.trim()
+  );
+  const primary = clean.find((p) => !p.includes("/.bb/thread-storage/")) ?? clean[0];
+  return primary ? primary.trim() : process.cwd();
+}
 async function readStdin() {
   const chunks = [];
   for await (const c of process.stdin) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c)));
@@ -436,37 +1487,74 @@ async function main() {
   const input = await readStdin();
   const event = resolveEvent(process.argv[2], input);
   const fallback = passThrough(event);
+  const out = (v) => process.stdout.write(JSON.stringify(v));
   try {
     const conv = typeof input.conversationId === "string" ? input.conversationId.trim() : "";
-    if (!conv) return void process.stdout.write(JSON.stringify(fallback));
-    const authDir = process.env[envName("BRIDGE_AUTH_DIR")] || join4(homedir(), HOME_DIR);
-    const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
-    const file = agyCursorPath(authDir, conv);
-    const prev = readAgyCursor(file);
-    let standingRefs = prev?.standing_refs?.length ? prev.standing_refs : void 0;
+    const authDir = process.env[envName("BRIDGE_AUTH_DIR")] || join10(homedir3(), HOME_DIR);
+    const cwd = resolveHookCwd(input);
+    const hasExplicitTarget = Boolean(
+      typeof input.cwd === "string" && input.cwd.trim() || Array.isArray(input.workspacePaths) && input.workspacePaths.length > 0
+    );
+    if (!conv && event !== "PreToolUse" && event !== "SessionStart") return void out(fallback);
+    let standingRefs;
     let usage;
-    if ((event === "PostInvocation" || event === "Stop") && typeof input.transcriptPath === "string" && input.transcriptPath) {
-      const next = advanceTranscript(input.transcriptPath, prev);
-      if (!prev || next.offset !== prev.offset) writeAgyCursor(file, agyCursorDir(authDir), next);
-      standingRefs = next.standing_refs.length ? next.standing_refs : void 0;
-      usage = usageParamsOf(next, input.modelName) ?? void 0;
+    const completedCmds = [];
+    if (conv) {
+      const file = agyCursorPath(authDir, conv);
+      const prev = readAgyCursor(file);
+      standingRefs = prev?.standing_refs?.length ? prev.standing_refs : void 0;
+      if ((event === "PostInvocation" || event === "Stop") && input.transcriptPath) {
+        const next = advanceTranscript(input.transcriptPath, prev, completedCmds);
+        if (!prev || next.offset !== prev.offset) writeAgyCursor(file, agyCursorDir(authDir), next);
+        standingRefs = next.standing_refs.length ? next.standing_refs : void 0;
+        usage = usageParamsOf(next, input.modelName) ?? void 0;
+      }
     }
-    const reason = typeof input.terminationReason === "string" ? input.terminationReason : "";
-    const reply = await sendToDaemon(seamSocketPath(authDir), cwd, {
+    const lang2 = process.env[envName("BRIDGE_LANG")];
+    const req = {
       harness: "antigravity",
       event,
       conversation_id: conv,
+      cwd,
+      ...lang2 ? { lang: lang2 } : {},
+      ...typeof input.toolCall?.name === "string" ? { tool_name: input.toolCall.name } : {},
+      ...input.toolCall?.args && typeof input.toolCall.args === "object" ? { tool_input: input.toolCall.args } : {},
+      ...completedCmds.length ? { shell_calls: completedCmds } : {},
       ...standingRefs ? { standing_refs: standingRefs } : {},
       ...usage ? { usage } : {},
-      ...event === "Stop" && reason ? { termination_reason: reason } : {}
-    });
-    const out = event === "PreInvocation" && reply?.stop?.text ? {
-      injectSteps: [{ errorMessage: { userMessage: reply.stop.text } }],
-      terminationBehavior: "terminate"
-    } : fallback;
-    process.stdout.write(JSON.stringify(out));
+      ...event === "Stop" && input.terminationReason ? { termination_reason: input.terminationReason } : {}
+    };
+    const daemonReply = await sendHook(
+      seamSocketPath(authDir),
+      cwd,
+      HOOK_BUILD,
+      req,
+      SOCKET_TIMEOUT_MS
+    );
+    const canEvalOffline = hasExplicitTarget && (event === "SessionStart" || event === "PreToolUse" || event === "PostInvocation" && completedCmds.length > 0);
+    const reply = daemonReply?.evaluated ? daemonReply : canEvalOffline ? {
+      ...daemonReply,
+      ...evaluateLifecycleCore(req, { authDir }) ?? {}
+    } : daemonReply;
+    if (event === "PreToolUse") {
+      return void out(
+        reply?.decision === "deny" ? { decision: "deny", ...reply.reason ? { reason: reply.reason } : {} } : { decision: "allow" }
+      );
+    }
+    const sysSteps = (msgs) => (msgs ?? []).map((m) => ({ systemMessage: { systemMessage: m } }));
+    if (event === "SessionStart") return void out({ injectSteps: sysSteps(reply?.messages) });
+    if (event === "PreInvocation" && reply?.stop?.text) {
+      return void out({
+        injectSteps: [{ errorMessage: { userMessage: reply.stop.text } }],
+        terminationBehavior: "terminate"
+      });
+    }
+    if (event === "PostInvocation" && reply?.messages?.length) {
+      return void out({ injectSteps: sysSteps(reply.messages), terminationBehavior: "" });
+    }
+    out(fallback);
   } catch {
-    process.stdout.write(JSON.stringify(fallback));
+    out(fallback);
   }
 }
 void main();
