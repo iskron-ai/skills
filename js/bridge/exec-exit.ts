@@ -12,6 +12,7 @@ import { foreignStops } from "./orchestra-foreign.ts";
 import { endHung } from "./orchestra-headless-hang.ts";
 import { stopUnserved } from "./orchestra-headless-order.ts";
 import { bindOwnSeats } from "./orchestra-headless-seat.ts";
+import { endOwnSeat } from "./orchestra-own-end.ts";
 import { processEnd } from "./orchestra-process-end.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import { LIVE, readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
@@ -149,6 +150,14 @@ async function finishExits(
       await goDormant(base, token, r, boundary);
       writeRuns(authDir, runs);
       await cleanupEndedTrees(authDir, runs);
+      continue;
+    }
+    // A bridge-own process gone not cleanly: its seat ends as its own, never by our stop order
+    // nobody alive could confirm (#12941); not read — nothing goes, the next pass reads again.
+    const own = await endOwnSeat(authDir, r);
+    if (own !== "none") {
+      writeRuns(authDir, runs);
+      if (own === "ended") await cleanupEndedTrees(authDir, runs);
       continue;
     }
     // A failed, expired or refused order after the exact terminal exited (Orca may refuse closing

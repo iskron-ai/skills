@@ -140,7 +140,8 @@ export interface Run {
    * then — the tree cleanup rewrites `why`, never this. */
   end?: { cause: string; at: string; why?: string };
   /** Our own stop orders as sent: the seat id each named and the reason it was issued with
-   * (composition_empty, no_join, client_exited). */
+   * (composition_empty, no_join, client_exited); and our own end of a gone process's seat by its
+   * token, with no order (process_died, #12941). */
   sent?: { order?: string; seat: string; reason: string }[];
   standing_id?: string;
   /** A headless run's seats the tape named with its pair but not yet proven its own (#12904):
