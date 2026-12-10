@@ -16,6 +16,7 @@ export interface MigratableKeys {
   readonly bindingFile?: string;
   readonly noMigrate?: boolean;
   readonly allowLinkedWorktree?: boolean;
+  readonly allowUnsupportedContract?: boolean;
   readonly file: string;
   readonly root: string;
   readonly forms: Readonly<
@@ -179,7 +180,7 @@ export function migrateLegacyCover(
 
   const contractRaw = block.get("contract")?.trim();
   if (
-    !cover.allowLinkedWorktree &&
+    !cover.allowUnsupportedContract &&
     contractRaw &&
     /^\d+$/.test(contractRaw) &&
     Number(contractRaw) < CONTRACT_SUPPORT.minimum

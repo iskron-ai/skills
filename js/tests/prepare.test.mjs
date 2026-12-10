@@ -243,12 +243,25 @@ test("prepare в связанном git worktree с внешним HTTP mcpServe
   ]);
   const wt = join(scratch, `wt-${n++}`);
   spawnSync("git", ["-C", main, "worktree", "add", "-q", "-b", "chore/yaml", wt, "HEAD"]);
+  const isolatedHome = join(scratch, `home-${n++}`);
+  mkdirSync(isolatedHome, { recursive: true });
+  // Observed Claude Code ~/.claude.json mcpServers.<name>.url surface (case #12967, doctor.test.mjs:996)
   writeFileSync(
-    join(scratch, ".claude.json"),
-    JSON.stringify({ mcpServers: { externalHttp: { url: "https://example.com/mcp" } } }),
+    join(isolatedHome, ".claude.json"),
+    JSON.stringify({
+      mcpServers: {
+        externalHttp: { url: "https://example.com/mcp" },
+        customGraph: { url: "http://127.0.0.1:18080/mcp" },
+      },
+    }),
   );
   const r = spawnSync(NODE, [BRIDGE, "prepare", "--dir", wt, "--json"], {
-    env: { ...env, ISKRON_BRIDGE_NO_UPDATE: "" },
+    env: {
+      ...env,
+      HOME: isolatedHome,
+      ISKRON_BRIDGE_NO_UPDATE: "",
+      ISKRON_BRIDGE_URL: "http://127.0.0.1:18080/mcp",
+    },
     encoding: "utf8",
     timeout: 10000,
     input: "",
@@ -266,7 +279,9 @@ test("prepare в связанном git worktree с внешним HTTP mcpServe
     holon: "36",
     agent_role: "363",
   });
-  assert.equal(existsSync(join(scratch, ".claude", "agents", "worker.md")), true);
+  const workerRole = readFileSync(join(isolatedHome, ".claude", "agents", "worker.md"), "utf8");
+  assert.match(workerRole, /\bmcp__customGraph\b/);
+  assert.doesNotMatch(workerRole, /mcp__externalHttp/);
 
   // Also test flat Russian frontmatter cover (`Граф` / `Роль агента` with contract >= 39) in a linked worktree
   const mainFlat = repo("https://github.com/acme/flat-app.git");
