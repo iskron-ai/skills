@@ -316,3 +316,64 @@ test("prepare в связанном git worktree с внешним HTTP mcpServe
     agent_role: "2270",
   });
 });
+
+test("prepare сохраняет плагин ритуалов OpenCode с гейтом в execute.after и проектный хук после пуша со скриптом репо в .claude/settings.json (#12969)", () => {
+  // Наблюдённая поверхность из случая #12969 (nks-architect 3b1cd3b, дело №6461 [149]/[153]):
+  // 1) `.opencode/plugins/iskron-rituals.js` с `id: "iskron-rituals"`, запускающий `scripts/check-repo-map.sh`
+  //    через `execFile` внутри `execute.after` без `throw`;
+  // 2) `.claude/settings.json` `PostToolUse`/`Bash`, где рядом с нашим inline-ритуалом пуша стоит
+  //    проектный гейт с тем же фильтром `git(?: -C [^ ]+)* push`, вызывающий `$top/scripts/check-repo-map.sh`.
+  const surfacesMd = readFileSync(
+    join(process.cwd(), "skills", "establish-mcp", "references", "harness-surfaces.md"),
+    "utf8",
+  );
+  const canonicalSample = surfacesMd.match(/```js\n([\s\S]*?)```/)[1];
+  const postPushGatePlugin = canonicalSample.replace(
+    "input.result = {",
+    [
+      'const { execFile } = await import("node:child_process");',
+      'const run = (f, a) => new Promise((res) => execFile(f, a, (_, so = "", se = "") => res(String(so) + String(se))));',
+      'const gateOut = pushed ? await run(`${own}/scripts/check-repo-map.sh`, []) : "";',
+      "input.result = { _gate: gateOut,",
+    ].join("\n      "),
+  );
+
+  const dir = repo();
+  mkdirSync(join(dir, ".opencode", "plugins"), { recursive: true });
+  writeFileSync(join(dir, ".opencode", "plugins", "iskron-rituals.js"), postPushGatePlugin);
+  mkdirSync(join(dir, ".claude"), { recursive: true });
+  const ritualPush =
+    'jq -e "git(?: -C [^ ]+)* push" >/dev/null && echo \'{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"[iskron] пуш"}}\' || true';
+  const projectMapGateSh =
+    'p=$(cat); printf %s "$p" | jq -e "git(?: -C [^ ]+)* push" >/dev/null || exit 0; top=$(git rev-parse --show-toplevel); out=$("$top/scripts/check-repo-map.sh" 2>&1); exit 2';
+  const projectMapGateBin =
+    'p=$(cat); printf %s "$p" | jq -e "git(?: -C [^ ]+)* push" >/dev/null || exit 0; "$top/scripts/check-repo-map" >&2; exit 2';
+  writeFileSync(
+    join(dir, ".claude", "settings.json"),
+    JSON.stringify({
+      hooks: {
+        PostToolUse: [
+          {
+            matcher: "Bash",
+            hooks: [
+              { type: "command", command: ritualPush },
+              { type: "command", command: projectMapGateSh },
+              { type: "command", command: projectMapGateBin },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+
+  const res = prepare(dir, ADDR);
+  assert.equal(res.status, 3, JSON.stringify(res.out));
+  assert.equal(read(dir, ".opencode/plugins/iskron-rituals.js"), postPushGatePlugin);
+  assert.deepEqual(items(res.out.left), ["opencode.rituals"]);
+  assert.ok(res.out.done.includes("hook.push.cleaned"));
+  const cleanedSettings = JSON.parse(read(dir, ".claude/settings.json"));
+  assert.deepEqual(cleanedSettings.hooks.PostToolUse[0].hooks, [
+    { type: "command", command: projectMapGateSh },
+    { type: "command", command: projectMapGateBin },
+  ]);
+});

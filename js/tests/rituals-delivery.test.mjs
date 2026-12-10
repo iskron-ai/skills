@@ -6,7 +6,7 @@
 // names the variables that point the probe at a past release).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -255,6 +255,31 @@ test("claude code: an own hook on another matcher does not silence the delivery"
   assert.match(bash(writing, "git push origin HEAD", PUSHED)?.additionalContext ?? "", /пуш/);
   const merging = repo({ settings: own("PostToolUse", "echo 'gh pr merge'", "Edit|Write") });
   assert.match(bash(merging, "gh pr merge 3")?.additionalContext ?? "", /мерж/);
+});
+
+test("claude code: a project post-push hook running a repo script does not silence the delivery push word (#12969)", () => {
+  // Observed shape from graph @nks/nks-dev node #12969 (nks-architect 3b1cd3b .claude/settings.json
+  // PostToolUse/Bash entry reusing the `git(?: -C [^ ]+)* push` jq filter to run `$top/scripts/check-repo-map.sh`).
+  const own = (command) => ({
+    hooks: { PostToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command }] }] },
+  });
+  const inlineGate =
+    'p=$(cat); printf %s "$p" | jq -e \'git(?: -C [^ ]+)* push\' >/dev/null || exit 0; out=$("$top/scripts/check-repo-map.sh" 2>&1); exit 2';
+  assert.match(
+    bash(repo({ settings: own(inlineGate) }), "git push origin HEAD", PUSHED)?.additionalContext ??
+      "",
+    /пуш/,
+  );
+  const scriptGateRepo = repo({ settings: own("sh scripts/post-push-gate.sh") });
+  mkdirSync(join(scriptGateRepo, "scripts"), { recursive: true });
+  writeFileSync(
+    join(scriptGateRepo, "scripts", "post-push-gate.sh"),
+    "#!/bin/sh\njq -e 'git(?: -C [^ ]+)* push' >/dev/null || exit 0\nexit 2\n",
+  );
+  assert.match(
+    bash(scriptGateRepo, "git push origin HEAD", PUSHED)?.additionalContext ?? "",
+    /пуш/,
+  );
 });
 
 test("opencode: the start word on the root's first prompt, once", async () => {
