@@ -90,6 +90,33 @@ test("headless: a transient failure before the harness starts keeps the sleep an
   assert.match((await o.step()).out, new RegExp(`dormant_woken_${n + 1}, launched`));
 });
 
+test("headless: three wakes of one word that start and name no session end the run; the ownerless call raises anew", async (t) => {
+  const n = 222;
+  const word = n + 1;
+  const { o, seat } = await asleep(t, n, { FAKE_CLAUDE_MODE: "empty-continue" });
+  await o.room("open", [
+    share(n, seat),
+    inviteEntry(n),
+    entry(word, "said", { to_standing_id: seat }),
+  ]);
+  const outs = [];
+  for (let i = 0; i < 3; i++) {
+    const step = await o.step();
+    outs.push(step.out);
+    assert.match(step.out, new RegExp(`dormant_woken_${word}, claude_exit_0`), step.out);
+  }
+  const ended = o.run(n);
+  assert.equal(ended.state, "ended", `${JSON.stringify(ended)}\n${outs.join("\n")}`);
+  assert.equal(ended.why, "wake_failed_claude_exit_0");
+  assert.equal(o.calls().length, 4, "the first launch and three attempts, no fourth");
+  // The platform's ownerless call of the role in the same case: raised by the ended row's admission.
+  const call = n + 2;
+  await o.queue([{ ...headlessInvite("claude", call), author: null, attrs: {} }]);
+  const next = await o.step();
+  assert.match(next.out, new RegExp(`invite ${call}: launched`), next.out + next.err);
+  assert.doesNotMatch(next.out, /caller_unknown/);
+});
+
 test("three failed attempts of the same word end the run; another word counts anew", async () => {
   const { wakeFailed } = await import("../bridge/orchestra-wake-fail.ts");
   const row = () => ({ state: "dormant", dormant: { since: "t", cursor: 5 } });

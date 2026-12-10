@@ -5,7 +5,7 @@
 // --verbose` does — {type:"system", subtype:"init", session_id} first, a `result` last; an API
 // error is `result` with is_error true and exit 1.
 // FAKE_HEADLESS_LOG — the record file; FAKE_CLAUDE_MODE — ok | error | fail-continue (a
-// `--resume` continuation exits 1 before any event) | hang; FAKE_HEADLESS_HOLD_MS — the time
+// `--resume` continuation exits 1 before any event) | empty-continue (exits 0 with none) | hang; FAKE_HEADLESS_HOLD_MS — the time
 // between init and the result.
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
@@ -41,6 +41,8 @@ appendFileSync(
 const mode = process.env.FAKE_CLAUDE_MODE || "ok";
 const resumed = after("--resume");
 if (mode === "fail-continue" && resumed) process.exit(1);
+// empty-continue: a `--resume` continuation starts and exits 0 with no event — no session named.
+if (mode === "empty-continue" && resumed) process.exit(0);
 const id = after("--session-id") ?? resumed;
 if (!id) process.exit(2);
 const say = (e) => process.stdout.write(JSON.stringify(e) + "\n");
