@@ -52,6 +52,13 @@ function isPureGeneratedRitualsPlugin(src: string): boolean {
   if (!ourIdRe.test(src)) return false;
   const stripped = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:\\])\/\/[^\n]*/g, "$1");
   if ((stripped.match(/child_process/g) ?? []).length > 1) return false;
+  if (
+    [...stripped.matchAll(/\b(?:import|require)\(\s*([^)]+)/g)].some(
+      (m) => !/^["']node:[\w/]+["']$/.test((m[1] ?? "").trim()),
+    )
+  ) {
+    return false;
+  }
   if (/(?<!-)\b(?:scripts\/|execFile|exec|execSync|spawn|spawnSync|fork)\b/.test(stripped))
     return false;
   if (/\.(?:sh|mjs|cjs|py|rb|pl)\b/.test(stripped)) return false;

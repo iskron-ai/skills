@@ -376,4 +376,20 @@ test("prepare сохраняет плагин ритуалов OpenCode с ге�
     { type: "command", command: projectMapGateSh },
     { type: "command", command: projectMapGateBin },
   ]);
+
+  // In-process module import inside execute.after (review finding 2 on PR #1022) is also preserved
+  const localImportRepo = repo();
+  mkdirSync(join(localImportRepo, ".opencode", "plugins"), { recursive: true });
+  const localImportPlugin = canonicalSample.replace(
+    "input.result = {",
+    'const { gate } = await import("./map-gate.js");\n      input.result = { _g: gate(),',
+  );
+  writeFileSync(
+    join(localImportRepo, ".opencode", "plugins", "iskron-rituals.js"),
+    localImportPlugin,
+  );
+  const importRes = prepare(localImportRepo, ADDR);
+  assert.equal(importRes.status, 3);
+  assert.deepEqual(items(importRes.out.left), ["opencode.rituals"]);
+  assert.equal(read(localImportRepo, ".opencode/plugins/iskron-rituals.js"), localImportPlugin);
 });

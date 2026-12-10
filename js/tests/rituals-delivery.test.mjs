@@ -280,6 +280,24 @@ test("claude code: a project post-push hook running a repo script does not silen
     bash(scriptGateRepo, "git push origin HEAD", PUSHED)?.additionalContext ?? "",
     /пуш/,
   );
+  // Inline own SessionStart hook mentioning a .mjs filename or $CLAUDE_PROJECT_DIR still silences
+  // the delivery start word so no duplicate word is spoken (review finding 1 on PR #1022)
+  const ownStartWithMjs = {
+    hooks: {
+      SessionStart: [
+        {
+          hooks: [
+            {
+              type: "command",
+              command:
+                "echo 'read Start of iskron door (iskron-bridge.mjs in $CLAUDE_PROJECT_DIR)'",
+            },
+          ],
+        },
+      ],
+    },
+  };
+  assert.equal(start(repo({ settings: ownStartWithMjs })), null);
 });
 
 test("opencode: the start word on the root's first prompt, once", async () => {
