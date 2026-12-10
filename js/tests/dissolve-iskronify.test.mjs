@@ -426,6 +426,18 @@ test("3. prepare --roles projects home subagent roles without model pin, preserv
     }
   }
 
+  // Worker, reviewer, and verifier carry their safety norms directly in projected role files (#6540):
+  const workerBody = readFileSync(join(homeDir, ".claude", "agents", "worker.md"), "utf8");
+  assert.match(
+    workerBody,
+    /Многострочный текст и текст со спецзнаками в аргумент шелла не подставляй/,
+  );
+  const reviewerBody = readFileSync(join(homeDir, ".claude", "agents", "reviewer.md"), "utf8");
+  assert.match(reviewerBody, /описание тула старше снимка/);
+  assert.match(reviewerBody, /сперва запиши файл отчёта на диск, затем строку/i);
+  const verifierBody = readFileSync(join(homeDir, ".claude", "agents", "verifier.md"), "utf8");
+  assert.match(verifierBody, /сперва запиши файл свидетельства на диск, затем строку/i);
+
   // Run real `doctor` against `fake.mcpUrl` asynchronously (so in-process `fake` can respond) and
   // verify it inspects BOTH `~/.claude/agents/*.md` and `~/.config/opencode/agents/*.md` with 0
   // findings on projected roles (#11957 -> #12948).
