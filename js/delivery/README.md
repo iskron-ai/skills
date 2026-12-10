@@ -72,6 +72,7 @@
 - `words/standards.ts` — слова подачи общих норм кода из контура `kind:standards` рабочего графа (`STANDARDS_SLICE`, #12880, #12887).
 - `patterns/reality.ts` — проза сервера в ответах `look` (`REALITY_NOT_FOUND_RE`) и `history(action="delta")` (`REALITY_DELTA_HEADER_RE`) для охраны `slice:reality` (#12886, #12889).
 - `words/realityguard.ts` — слова отказа не-стюарду на создание и правку узлов `slice:reality` (`REALITY_GUARD`, #12886, #12889).
+- `words/realitymigrate.ts` — слова автомагического переноса `REALITY.md` в крии `slice:reality` контура на стоянии роли-стюарда (`REALITY_MIGRATE`, #12925).
 - `words/ritualstart.ts` — слова стартового ритуала и `memory-guard` (`RITUAL_START`, #9319, #12883), выделенные из `words/prepare.ts` для малых автономных бандлов хуков.
 - `patterns/reposigns.ts` — признаки выравнивания репозитория (`REPO_SIGNS`), кроме обложки: файл настроек Claude Code и метка «Старт» двери в команде `SessionStart` (не имя продукта), плагин ритуалов OpenCode, форма штампа iskronify — как их пишет iskronify.
 - `patterns/sections.ts` — роды разделов AGENTS.md, на которые ссылаются слова ритуалов (`SECTIONS`, #9351): самопроверка этапа, жизненный цикл, мерж, пуш в ствол (его слово мержа ищет сперва этот раздел), персистентность — узнаются по заголовку репо, двуязычно; ядро — `../shared/ritualcover.ts`.
