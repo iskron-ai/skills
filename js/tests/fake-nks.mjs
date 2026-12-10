@@ -1754,6 +1754,20 @@ export async function startFakeNks(opts = {}) {
             };
             return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
           }
+          // api (LAB 10.12, #12942): a seat stood for one launch pair refuses a register carrying
+          // another — 409 spawned_for_held; opt-in (spawnHeld), names by seat.
+          if (st.spawnHeld && a.spawned_for && typeof a.spawned_for === "object") {
+            const pair = `${a.spawned_for.invite}|${a.spawned_for.room}`;
+            const held = (st.spawnPairs ??= new Map()).get(cleanName(a.name));
+            if (held && held !== pair) {
+              st.counts.register_refused = (st.counts.register_refused ?? 0) + 1;
+              const text = "Conflict (409): spawned_for_held: the seat is held for another launch";
+              const meta = { "iskron/refusal": { rule: "spawned_for_held", status: 409 } };
+              const result = { isError: true, content: [{ type: "text", text }], _meta: meta };
+              return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
+            }
+            st.spawnPairs.set(cleanName(a.name), pair);
+          }
           if (refuseReg) {
             st.counts.register_refused = (st.counts.register_refused ?? 0) + 1;
             const { text, status, rule, data } = refuseReg;
