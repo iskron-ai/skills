@@ -28,6 +28,3 @@
 - id: agent-instructions
   config:
     maxBytes: 262144
-# Вопрос человеку Искрон задаёт карточкой в деле; опросник снят.
-- id: tool-ask-user
-  disabled: true

@@ -8,7 +8,7 @@
 import { COVER, MIND_SLICE } from "../delivery/index.ts";
 import { findBindingUpward } from "../shared/binding.ts";
 import { words } from "../shared/lang.ts";
-import { mindSlice, type MindSliceOptions } from "../shared/mindslice.ts";
+import { mindSlice, type MindSliceOptions, resolveMindListedRealm } from "../shared/mindslice.ts";
 import { forgetRealityMigrateCache, realityMigrationSlice } from "../shared/realitymigrate.ts";
 import { repoRoot } from "../shared/reposigns.ts";
 import { scoped, sessionCwd } from "../shared/scope.ts";
@@ -19,7 +19,7 @@ import { CFG } from "./config.ts";
 import { awaitHello } from "./hold.ts";
 import { H, holderGeneration } from "./holdstate.ts";
 import { apiRealmList } from "./realmapi.ts";
-import { canonicalRealm, canonRealm, sameRealm } from "./realms.ts";
+import { canonRealm, sameRealm } from "./realms.ts";
 import { automaticSeat } from "./seatorigin.ts";
 import { log } from "./streams.ts";
 import { state } from "./transport.ts";
@@ -112,6 +112,7 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
     standards = await standardsSlice(callTool, realm);
     if (gen && holderGeneration() === gen) given.standardsRealms.add(rKey);
   }
+  const minds = read ? await mindLines() : [];
   let realityMigrate: string | null = null;
   const heldRole = String(state.standing?.karta ?? "").replace(/^#/, "");
   const boundHolon = bound?.data.holon?.replace(/^#/, "");
@@ -128,10 +129,7 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
     heldRole === boundRole &&
     !given.realityHolons.has(realityKey)
   ) {
-    const boundRealm = await canonicalRealm(bound.data.graph, async () => {
-      const r = await apiRealmList();
-      return "text" in r ? r.text : null;
-    });
+    const boundRealm = resolveMindListedRealm(canonRealm(bound.data.graph));
     if (sameRealm(rKey, boundRealm)) {
       const top = cwd ? repoRoot(cwd) : null;
       realityMigrate = await realityMigrationSlice(callTool, {
@@ -147,6 +145,6 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
     ...(stale ? [stale] : []),
     ...(standards ? [standards] : []),
     ...(realityMigrate ? [realityMigrate] : []),
-    ...(read ? await mindLines() : []),
+    ...minds,
   ];
 }

@@ -267,6 +267,23 @@ test("2. automagic REALITY.md -> slice:reality directive fires on steward stand 
   assert.equal(paged, null, "active kriya on page 2 must suppress migration directive");
   assert.equal(searchCalls, 2, "must paginate past first page of retired kriyas");
 
+  // Budget exhaustion after 500 retired kriyas (10 full pages) conservatively returns null instead of false empty (#12936)
+  let capCalls = 0;
+  const capped = await realityMigrationSlice(
+    async (_name, args) => {
+      capCalls++;
+      const off = Number(args.offset ?? 0);
+      const rows = Array.from(
+        { length: 50 },
+        (_, i) => `  check (#${off + i + 1}, kriya, Pt/At/Vs, v1)`,
+      );
+      return { text: `Найдено 50 из 600 узлов:\n${rows.join("\n")}`, isError: false };
+    },
+    { realm: "@acme/capped", holon: "1506", role: "931", dirs: [dir] },
+  );
+  assert.equal(capped, null, "unbounded retired history past 500 rows must fail closed (null)");
+  assert.equal(capCalls, 10, "must stop at 10 pages (500 rows)");
+
   // Once #1506 has an active slice:reality kriya, a fresh steward stand stays silent!
   fake.state.realityNodes.set("7701", {
     seq: 7701,

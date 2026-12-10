@@ -21,6 +21,7 @@ export function forgetRealityMigrateCache(): void {
 }
 
 const PAGE = 50;
+const MAX_OFFSET = 500;
 
 export async function realityMigrationSlice(
   call: MindCall,
@@ -36,7 +37,7 @@ export async function realityMigrationSlice(
   const exp = C.populated.get(key);
   if (exp && Date.now() < exp) return null;
   try {
-    for (let offset = 0; offset < 500;) {
+    for (let offset = 0; ;) {
       const found = await call(tool("search"), {
         realm: target,
         q: "",
@@ -57,8 +58,9 @@ export async function realityMigrationSlice(
           return null;
         }
       }
-      offset += rows;
       if (rows < PAGE) break;
+      offset += rows;
+      if (offset >= MAX_OFFSET) return null;
     }
     return words(REALITY_MIGRATE).notice(target, holon, role);
   } catch {
