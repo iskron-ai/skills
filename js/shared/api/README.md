@@ -12,8 +12,8 @@
 - `orders.ts` — приказы останова учётки: `GET /places/v1/me/orders?[open=true&]limit&since` (`myOrders`), `POST /places/v1/me/orders/{id}/ack` (`ackOrder` → `OrderView`).
 
 Область `cases` (`/cases/v1`):
-- `cases.ts` — дела: `GET /cases/v1/rooms/{id}` (`caseOf` → `CaseView`), `GET /cases/v1/rooms/{id}/history?since&limit&advance=false` (`caseHistory`), `POST /cases/v1/realms/{realm}/invites/take` (`takeInvite`, взятие зова учёткой машины до запуска, #12742).
-- `orchestra.ts` — очереди оркестратора по графу: `GET /cases/v1/realms/{realm}/invites` (`realmInvites` → `InviteQueue`), `GET /cases/v1/realms/{realm}/raised?limit&since` (`realmRaised` → `RaisedPage`).
+- `cases.ts` — дела: `GET /cases/v1/rooms/{id}` (`caseOf` → `CaseView`), `GET /cases/v1/rooms/{id}/history?since&limit&advance=false` (`caseHistory`), `POST /cases/v1/realms/{realm}/invites/take` (`takeInvite`, взятие зова учёткой машины до запуска, #12742), `POST /cases/v1/realms/{realm}/invites/refuse` (`refuseInvite`, отказ подъёма в деле зова учёткой машины, #12929).
+- `orchestra.ts` — очереди оркестратора по графу: `GET /cases/v1/realms/{realm}/invites` (`realmInvites` → `InviteQueue`; на зове — `refusals`, последний отказ каждой учётки, `refusalsOf`, #12929), `GET /cases/v1/realms/{realm}/raised?limit&since` (`realmRaised` → `RaisedPage`).
 
 Область `graph` (`/graph/v1`):
 - `graph.ts` — граф: `GET /graph/v1/realms?limit&cursor` (`listRealms` → `RealmsPage`), `GET /graph/v1/nodes/{seq}` (`readNode`).

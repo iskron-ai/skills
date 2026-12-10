@@ -1,12 +1,10 @@
-// Behavioral suite for the holistic onboarding & multi-graph HQ wave (graph @nks/nks-dev,
-// case №6452, nodes #12923..#12927):
-// 1. Multi-graph HQ binding (`prepare --hub` -> `graph: '*'`), question gate, memory-guard,
-//    HQ startup directive, and silent single-role auto-seating (`readCover === null`);
-// 2. Automagic `REALITY.md` -> `slice:reality` migration directive on steward `iskron_stand`
+// Behavioral suite for the holistic onboarding wave (graph @nks/nks-dev,
+// case №6452, nodes #12925..#12927):
+// 1. Automagic `REALITY.md` -> `slice:reality` migration directive on steward `iskron_stand`
 //    when `#holon` holds 0 `slice:reality` kriyas, and silent once `slice:reality` exists;
-// 3. `dsh` plugin dynamic question gate (`tools/pre-execute`), `origin` backfill, and registry authDir;
-// 4. `pi` extension delegated lifecycle hooks (`before_agent_start`, `tool_call`, `tool_result`, `session_compact`);
-// 5. `codex-hook` CLI subcommand (`--install` idempotent merge + daemon/offline lifecycle hooks).
+// 2. `dsh` plugin dynamic question gate (`tools/pre-execute`), `origin` backfill, and registry authDir;
+// 3. `pi` extension delegated lifecycle hooks (`before_agent_start`, `tool_call`, `tool_result`, `session_compact`);
+// 4. `codex-hook` CLI subcommand (`--install` idempotent merge + daemon/offline lifecycle hooks).
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,15 +12,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
-import { attempt } from "../opencode/rootseat-attempt.ts";
-import { readCover } from "../shared/cover.ts";
-import { coverIn } from "../shared/coverin.ts";
 import { realityMigrationSlice } from "../shared/realitymigrate.ts";
-import { repoSigns } from "../shared/reposigns.ts";
-import { ritualCover, startWord } from "../shared/ritualcover.ts";
 import { connectSeam, helloFrame, patShaOf } from "../shared/seam.ts";
 import { seamSocketPath } from "../shared/seam-entrance.ts";
-import { BUILT, BUILT_BRIDGE, BUILT_EXTENSION, BUILT_RITUALS_HOOK, REPO } from "./built.mjs";
+import { BUILT, BUILT_BRIDGE, BUILT_EXTENSION } from "./built.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { entrance, env as kitEnv, NODE, rpc } from "./status-kit.mjs";
 
@@ -92,93 +85,7 @@ async function startTestDaemon(t, authDir, pat) {
   (await entrance(authDir)).close();
 }
 
-test("1. prepare --hub writes graph: '*' for multi-graph HQ: suppresses single-folder invite, enforces question-gate & memory-guard, and keeps readCover & rootseat silent", async () => {
-  const authDir = join(scratch, "auth-hub");
-  const hqDir = nextDir("hq");
-  const r = runPrepare(hqDir, ["--hub"], { ISKRON_BRIDGE_AUTH_DIR: authDir });
-  assert.equal(r.status, 0, `${r.stderr} ${r.stdout}`);
-  const yaml = readFileSync(join(hqDir, ".iskron.yaml"), "utf8");
-  assert.equal(yaml.trim(), "graph: '*'");
-
-  assert.equal(readCover(hqDir), null, "HQ folder has no single role to auto-seat");
-  assert.equal(coverIn(hqDir), null, "coverIn must stay silent in HQ folder without alignment nag");
-  const armed = [];
-  const seatTry = attempt("sess-hq", {
-    d: {
-      directoryOf: async () => hqDir,
-      halted: () => false,
-      seat: async () => {
-        throw new Error("HQ folder must never auto-seat");
-      },
-      release: async () => {},
-      finished: () => {},
-    },
-    stopped: () => false,
-    arm: (...x) => armed.push(x),
-    line: { at: Promise.resolve() },
-  });
-  assert.deepEqual(await seatTry.promise, { word: null, seated: false });
-  assert.equal(armed.length, 0, "HQ folder must not arm alignment retry");
-  const signs = repoSigns(hqDir, "claude-code", undefined, undefined, authDir);
-  assert.equal(signs.cover, true);
-  assert.equal(signs.verdict, "aligned");
-
-  const rc = ritualCover(hqDir, undefined, authDir);
-  assert.ok(rc, "ritualCover must resolve graph: '*'");
-  assert.equal(rc.graph, "*");
-  assert.match(startWord({ ...rc, lang: "ru" }), /папки-штаба.*graph:\s*'\*'.*iskron_realm/s);
-
-  // Claude plugin hook denies AskUserQuestion and local memory writes in HQ folder
-  const pluginRoot = join(scratch, "cc-hq-plugin");
-  mkdirSync(join(pluginRoot, "hooks"), { recursive: true });
-  copyFileSync(BUILT_RITUALS_HOOK, join(pluginRoot, "hooks/rituals.mjs"));
-  const ccHooks = JSON.parse(readFileSync(join(REPO, "hooks/hooks.json"), "utf8")).hooks;
-  const askCmd = ccHooks.PreToolUse.find((e) => e.matcher === "AskUserQuestion").hooks[0].command;
-  const askRes = spawnSync(askCmd, {
-    shell: true,
-    cwd: hqDir,
-    encoding: "utf8",
-    input: JSON.stringify({
-      cwd: hqDir,
-      hook_event_name: "PreToolUse",
-      tool_name: "AskUserQuestion",
-    }),
-    env: {
-      ...process.env,
-      HOME: scratch,
-      CLAUDE_PLUGIN_ROOT: pluginRoot,
-      ISKRON_BRIDGE_AUTH_DIR: authDir,
-      ISKRON_BRIDGE_LANG: "ru",
-    },
-  });
-  assert.equal(JSON.parse(askRes.stdout).hookSpecificOutput.permissionDecision, "deny");
-
-  const guardCmd = ccHooks.PreToolUse.find((e) => /Write/.test(e.matcher ?? "")).hooks[0].command;
-  const memPath = join(scratch, ".claude", "projects", "-hq", "memory", "MEMORY.md");
-  const guardRes = spawnSync(guardCmd, {
-    shell: true,
-    cwd: hqDir,
-    encoding: "utf8",
-    input: JSON.stringify({
-      cwd: hqDir,
-      hook_event_name: "PreToolUse",
-      tool_name: "Write",
-      tool_input: { file_path: memPath },
-    }),
-    env: {
-      ...process.env,
-      HOME: scratch,
-      CLAUDE_PLUGIN_ROOT: pluginRoot,
-      ISKRON_BRIDGE_AUTH_DIR: authDir,
-      ISKRON_BRIDGE_LANG: "ru",
-    },
-  });
-  const guardJson = JSON.parse(guardRes.stdout);
-  assert.equal(guardJson.hookSpecificOutput.permissionDecision, "deny");
-  assert.match(guardJson.hookSpecificOutput.permissionDecisionReason, /целевой проектный граф/);
-});
-
-test("2. automagic REALITY.md -> slice:reality directive fires on steward stand when holon has 0 slice:reality kriyas and goes silent once populated", async (t) => {
+test("1. automagic REALITY.md -> slice:reality directive fires on steward stand when holon has 0 slice:reality kriyas and goes silent once populated", async (t) => {
   const authDir = join(scratch, "auth-reality-migrate");
   mkdirSync(authDir, { recursive: true });
   const fake = await startFakeNks({ pat: "nks_pat_rmig" });

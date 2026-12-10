@@ -6,10 +6,9 @@ import { COVER } from "../delivery/patterns/cover.ts";
 import { REPO_SIGNS } from "../delivery/patterns/reposigns.ts";
 import { QUESTION_SCOPE } from "../delivery/questions.ts";
 import { ONBOARD_START } from "../delivery/words/onboardstart.ts";
-import { QUESTIONS } from "../delivery/words/questions.ts";
-import { backfillLocalOrigin } from "./binding.ts";
+import { QUESTION_GUARD } from "../delivery/words/question-guard.ts";
 import { type Lang, wordsIn } from "./lang.ts";
-import { type HookHarness, repoRoot, repoSigns } from "./reposigns.ts";
+import { type HookHarness, repoSigns } from "./reposigns.ts";
 import { shellNotes, type ShellRite } from "./ritenotes.ts";
 import { ritualCover, startWord } from "./ritualcover.ts";
 import { pushed } from "./ritualjudge.ts";
@@ -28,6 +27,7 @@ const isKnownLang = (v: string | undefined): v is Lang =>
 export interface LifecycleCoreDeps {
   authDir?: string;
   skipRite?: (root: string, sourceOrTool: string, kind: "start" | ShellRite) => boolean;
+  onPush?: (dir: string) => void;
 }
 
 export function evaluateLifecycleCore(
@@ -46,7 +46,7 @@ export function evaluateLifecycleCore(
     const blocked = QUESTION_SCOPE === "all" || signs.cover;
     if (!blocked) return { decision: "allow" };
     const cover = ritualCover(dir, COVER, authDir);
-    return { decision: "deny", reason: wordsIn(QUESTIONS, cover?.lang ?? reqLang).guard() };
+    return { decision: "deny", reason: wordsIn(QUESTION_GUARD, cover?.lang ?? reqLang)() };
   }
 
   if (req.event === "SessionStart") {
@@ -66,8 +66,7 @@ export function evaluateLifecycleCore(
 
   if (req.event === "PostToolUse" || req.event === "PostInvocation") {
     if (req.shell_calls?.some((c) => pushed(c, dir))) {
-      const top = repoRoot(dir);
-      if (top) backfillLocalOrigin(top, authDir);
+      deps.onPush?.(dir);
     }
     const cover = ritualCover(dir, COVER, authDir);
     if (!cover || !req.shell_calls?.length) return {};

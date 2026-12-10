@@ -143,10 +143,9 @@ export function mergeHeads(s: Sections, trunk: boolean): (string | undefined)[] 
   return trunk && s.trunk ? [s.trunk] : [s.lifecycle, s.merge];
 }
 
-/** The start word the cover calls for: multi-graph HQ on `*`, full with graph, holon and agent role, else early. */
+/** The start word the cover calls for: full with graph, holon and agent role, else the early one. */
 export function startWord(c: RitualCover): string {
   const { graph, holon, role, lang } = c;
-  if (graph === "*") return wordsIn(RITUAL_START, lang).hubStart();
   return holon && role
     ? wordsIn(RITUAL_START, lang).start({ graph, holon, role })
     : wordsIn(RITES, lang).early(graph);

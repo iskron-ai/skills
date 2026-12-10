@@ -11,6 +11,9 @@ import { envName, HOME_DIR, RUNTIME_PREFIX } from "../delivery/product.ts";
 import { STANDINGS } from "../delivery/words/standings.ts";
 import { words } from "./lang.ts";
 import { envOf } from "./scope.ts";
+import { shortSocketDir } from "./seam-path.ts";
+
+export { shortSocketDir };
 
 export const defaultAuthDir = (): string => join(homedir(), HOME_DIR);
 
@@ -36,13 +39,6 @@ export function socketPathOf(authDir: string, key: string): string {
 
 /** Unix socket path limit without the trailing zero: 104 bytes on macOS and BSD, 108 on Linux. */
 const SOCKET_PATH_MAX = 103;
-
-/** Short private socket directory, for when the path under the grant directory does not fit. */
-export const shortSocketDir = (): string =>
-  join(
-    "/tmp",
-    `${RUNTIME_PREFIX}-${typeof process.getuid === "function" ? process.getuid() : "u"}`,
-  );
 
 /**
  * A private socket directory is created 0700 and used only if it is a directory (not

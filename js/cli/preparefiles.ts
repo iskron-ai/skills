@@ -185,9 +185,8 @@ export function persistBinding(
     if (mode === "stealth" && geom.gitTop)
       ensureGitExclude(geom.dir, geom.gitTop, COVER.bindingFile);
   }
-  const required =
-    data.graph === "*" ? (["graph"] as const) : (["graph", "holon", "agent_role"] as const);
-  for (const k of required) if (!data[k]) out.left.push(`cover.${k}`);
+  for (const k of ["graph", "holon", "agent_role"] as const)
+    if (!data[k]) out.left.push(`cover.${k}`);
   const { unknown } = ritualsOf(bindingDataToMap(data));
   if (unknown.length) {
     out.left.push("cover.rituals");

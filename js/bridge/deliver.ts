@@ -44,6 +44,7 @@ import { liveHearing, rawSeatRefusal, seatRealm } from "./hearing.ts";
 import { localHints, takeHints } from "./hints.ts";
 import { wakeTakesHints } from "./hintsink.ts";
 import { initializeSession } from "./initialize.ts";
+import { returnLaunchSeat } from "./launchreturn.ts";
 import { localLeave } from "./leave.ts";
 import { annotateToolList } from "./moment.ts";
 import { narrowToolList, outsideSetRefusal } from "./narrow.ts";
@@ -56,6 +57,7 @@ import { isPulseCall, runPulse } from "./pulse.ts";
 import { observeRealityReply, refuseRealityWrite } from "./reality-gate.ts";
 import { localRealm, localRealmList } from "./realmask.ts";
 import { refusalOf } from "./refusal.ts";
+import { rawRegister } from "./registerlock.ts";
 import { isRead } from "./repeat.ts";
 import { noteReply } from "./replynotes.ts";
 import { isCheckCall, isResumeCall } from "./resume.ts";
@@ -82,16 +84,17 @@ import { takeNotice } from "./update.ts";
 import { isUsageCall, runUsage } from "./usage.ts";
 import { returnLater, syntheticError } from "./verdict.ts";
 
-// After a reopen the tool list is rechecked against the harness's copy, unless the
-// harness's own tools/list is in flight (graph @nks/nks-dev, node #5405).
+// After a reopen the tool list is rechecked against the harness's copy, unless the harness's own tools/list is in flight (#5405).
 onReinitialized(() => {
   if (harnessListing()) return;
   return recheckTools(async () => {
     const id = `${ID_PREFIX}bridge-tools-${++state.reinitCounter}`;
     let got: JsonRpcMessage | null = null;
-    await post({ jsonrpc: "2.0", id, method: "tools/list", params: {} }, (m) => {
+    const msg = { jsonrpc: "2.0" as const, id, method: "tools/list", params: {} };
+    const take = (m: JsonRpcMessage) => {
       if (m.id === id) got = m;
-    });
+    };
+    await post(msg, take, true);
     const reply = got as JsonRpcMessage | null;
     if (!reply?.result) return reply;
     annotateToolList(reply); // the cache keeps the full annotated list
@@ -219,10 +222,7 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
         return;
       }
       if (!isInit && !state.sessionId && state.initParams) {
-        // The harness's own initialize was answered by us, not the server (a
-        // deferred login, a refused token): upstream has no session for this
-        // call, and a call without Mcp-Session-Id is refused outright. Open the
-        // session now, with the params the harness gave — it will not ask again.
+        // Deferred initialize: open the upstream session now with the harness's params.
         log("no upstream session yet — initializing before the call");
         await notPast(reinitialize());
       }
@@ -238,6 +238,7 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
       const prior = deferredReturn(msg);
       if (prior)
         await resumeByOrigin(prior).catch((e: Error) => log(`deferred return: ${e.message}`));
+      await returnLaunchSeat(msg); // a launch's continuation takes its run's seat back first
       if (isStand) {
         emit(await standForHarness(msg, withNotice));
         return;
@@ -317,8 +318,8 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
       // Raw connect/mint runs under an intent until the hold record (graph @nks/nks-dev, node #6706).
       endTaking =
         msg.params?.name === tool("channel") ? beginTaking(msg.params.arguments ?? {}) : null;
-      const send = () =>
-        takes ? withCallOrigin(msg.id, () => post(msg, forward)) : post(msg, forward);
+      const raw = () => rawRegister(msg.params?.arguments ?? {}, () => post(msg, forward));
+      const send = () => (takes ? withCallOrigin(msg.id, raw) : post(msg, forward));
       // Every upstream initialize goes through the machine's gate (returngate.ts, #11375): a thin
       // bridge's replayed handshake to a session new to it (a successor after a handover or a
       // self-update) as a return; any other (new thin bridges after a plugin reload) as an open.

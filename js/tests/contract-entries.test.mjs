@@ -11,7 +11,7 @@ import { COVER, repo } from "./rites-kit.mjs";
 
 const bridge = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
 const warning =
-  "Контракт 38 больше не поддерживается; старые хуки не удалены. Выполните полный прогон iskronify до 44; ритуалы будут приняты после проверки";
+  "Папка несёт старую обложку (контракт 38); старые хуки не удалены. Привязка папки — .iskron.yaml: старый блок переводят `prepare --ensure` и мост сами; iskronify — только по просьбе человека";
 const old = COVER.replace("contract: 39", "contract: 38");
 const envFor = (home) => ({
   ...process.env,

@@ -9,7 +9,6 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
 import { hostname, tmpdir } from "node:os";
@@ -19,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { initCheckout } from "./git-checkout.mjs";
+import { procsIn, putDownLogged, putDownRaised, removeDir } from "./teardown-kit.mjs";
 
 export const NODE = process.env.ISKRON_NODE || process.execPath;
 export const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
@@ -227,6 +227,12 @@ export async function leading(
   daemon.stderr.on("data", (c) => (derr += c));
   /** What must end while the daemon still lives — the probe's own clients of it. */
   const beforeCleanup = [];
+  // Every process the probe started is put down and awaited before the dir goes (CI: ENOTEMPTY
+  // rmdir with a tact's `orca` still writing its log there): the probe's clients, the daemon by
+  // its handle — no tact starts another `orca` — then every fake orca process and what it started
+  // by the pairs they logged, until no round finds more, then a daemon a thin bridge raised on the
+  // dir by its lock's pair; never by pid alone or a command-line substring. Removal retries only
+  // as a second line.
   t.after(async () => {
     for (const end of beforeCleanup.splice(0)) await end();
     if (daemon.exitCode === null && daemon.signalCode === null) {
@@ -234,8 +240,10 @@ export async function leading(
       daemon.kill("SIGKILL");
       await ended;
     }
+    await putDownLogged(() => procsIn(`${log}.procs`));
+    await putDownRaised(dir);
     await fake.stop();
-    rmSync(dir, { recursive: true, force: true });
+    removeDir(dir);
   });
   for (let i = 0; ; i++) {
     const r = await cli(dir, ["status"]);

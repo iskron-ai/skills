@@ -1,13 +1,18 @@
-// Граница поддержки выравнивания (граф @nks/nks-dev, узел #9786).
+// Граница поддержки выравнивания (граф @nks/nks-dev, узел #9786). Слово о старой обложке не
+// предписывает прогон iskronify по номеру контракта: привязка папки — в файле привязки, старый
+// блок переводят `prepare --ensure` и мост сами, iskronify — только по просьбе человека
+// (#11662, #12885).
+import { COVER } from "./patterns/cover.ts";
+
 export const CONTRACT_SUPPORT = { minimum: 39, target: 44 } as const;
 
 export const CONTRACT_WORDS = {
   ru: {
-    unsupported: (n: number, target: number): string =>
-      `Контракт ${n} больше не поддерживается; старые хуки не удалены. Выполните полный прогон iskronify до ${target}; ритуалы будут приняты после проверки`,
+    unsupported: (n: number): string =>
+      `Папка несёт старую обложку (контракт ${n}); старые хуки не удалены. Привязка папки — ${COVER.bindingFile}: старый блок переводят \`prepare --ensure\` и мост сами; iskronify — только по просьбе человека`,
   },
   en: {
-    unsupported: (n: number, target: number): string =>
-      `Contract ${n} is no longer supported; old hooks have not been removed. Run a full iskronify pass to ${target}; rituals will be accepted after verification`,
+    unsupported: (n: number): string =>
+      `The folder carries an old cover (contract ${n}); old hooks have not been removed. The folder's binding is ${COVER.bindingFile}: \`prepare --ensure\` and the bridge translate the old block themselves; iskronify only at the human's request`,
   },
 };

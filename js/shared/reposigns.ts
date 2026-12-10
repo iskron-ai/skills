@@ -115,9 +115,8 @@ export function repoSigns(
       "claude-code": startHook(text(join(base, keys.settings)), keys.startMark),
       opencode: exists(join(base, keys.rituals)),
     };
-    const isHub = bound.data.graph === "*";
     const hasGraph = !!bound.data.graph;
-    const full = isHub || (hasGraph && !!bound.data.holon && !!bound.data.agent_role);
+    const full = hasGraph && !!bound.data.holon && !!bound.data.agent_role;
     return {
       root: base,
       cover: hasGraph,

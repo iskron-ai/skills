@@ -26,7 +26,7 @@ import { checkOpencode, foreignCoverRefusal, reportLegacyClaudeHooks } from "./p
 
 const FORMS: Record<string, RegExp> = {
   "--dir": /./,
-  "--graph": /^(?:\*|r\d+|@[\w.-]+\/[\w.-]*\w)$/,
+  "--graph": /^(?:r\d+|@[\w.-]+\/[\w.-]*\w)$/,
   "--holon": /^\d+$/,
   "--agent-role": /^\d+$/,
   "--mode": /^(?:repo|stealth|registry)$/,
@@ -41,7 +41,6 @@ type Args = {
   json: boolean;
   help: boolean;
   ensure: boolean;
-  hub: boolean;
   mute: "mute" | "unmute" | null;
   global: boolean;
   exclude: boolean;
@@ -53,7 +52,6 @@ function parse(argv: string[]): Args | { bad: string } {
     json: false,
     help: false,
     ensure: false,
-    hub: false,
     mute: null,
     global: false,
     exclude: false,
@@ -64,7 +62,6 @@ function parse(argv: string[]): Args | { bad: string } {
     if (f === "--json") a.json = true;
     else if (f === "--help" || f === "-h") a.help = true;
     else if (f === "--ensure") a.ensure = true;
-    else if (f === "--hub") a.hub = true;
     else if (f === "--mute-onboard") a.mute = "mute";
     else if (f === "--unmute-onboard") a.mute = "unmute";
     else if (f === "--global") a.global = true;
@@ -131,7 +128,6 @@ export async function runPrepare(argv: string[]): Promise<void> {
   const warning = repoContractWarning(rootOrDir);
   if (
     warning &&
-    !a.hub &&
     !f["--graph"] &&
     !f["--contract"] &&
     !existsSync(join(rootOrDir, COVER.bindingFile))
@@ -163,24 +159,19 @@ export async function runPrepare(argv: string[]): Promise<void> {
   }
   const mode: PrepareMode =
     (f["--mode"] as PrepareMode | undefined) ?? (a.exclude ? "stealth" : detectExistingMode(geom));
-  const requestedGraph = a.hub ? "*" : (f["--graph"] ?? geom.parentGraph);
-  const isHub = requestedGraph === "*";
-  const initial = isHub
-    ? { graph: "*" }
-    : mergeBinding(
-        geom.dir,
-        {
-          graph: requestedGraph,
-          ...(geom.repository ? { repository: geom.repository } : {}),
-          ...(geom.subpath ? { subpath: geom.subpath } : {}),
-          holon: f["--holon"],
-          agent_role: f["--agent-role"],
-        },
-        mode,
-      );
+  const initial = mergeBinding(
+    geom.dir,
+    {
+      graph: f["--graph"] ?? geom.parentGraph,
+      ...(geom.repository ? { repository: geom.repository } : {}),
+      ...(geom.subpath ? { subpath: geom.subpath } : {}),
+      holon: f["--holon"],
+      agent_role: f["--agent-role"],
+    },
+    mode,
+  );
 
   const needLookup =
-    !isHub &&
     !!initial.graph &&
     (!initial.holon || !initial.agent_role) &&
     (!!geom.repository || !!geom.subpath || a.ensure);
@@ -199,17 +190,15 @@ export async function runPrepare(argv: string[]): Promise<void> {
   setLang(lang >= 0 ? argv[lang + 1] : undefined);
   W = words(PREPARE);
 
-  const finalData = isHub
-    ? { graph: "*" }
-    : mergeBinding(
-        geom.dir,
-        {
-          ...initial,
-          ...derived,
-          ...(initial.agent_role ? { agent_role: initial.agent_role } : {}),
-        },
-        mode,
-      );
+  const finalData = mergeBinding(
+    geom.dir,
+    {
+      ...initial,
+      ...derived,
+      ...(initial.agent_role ? { agent_role: initial.agent_role } : {}),
+    },
+    mode,
+  );
   const out: Outcome = { done: [], kept: [], left: [] };
   persistBinding(geom, finalData, mode, out);
   reportLegacyClaudeHooks(geom.gitTop ?? geom.dir, ritualsOf(bindingDataToMap(finalData)).on, out);

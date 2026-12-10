@@ -328,6 +328,8 @@ export async function startFakeNks(opts = {}) {
     takes: [], // POST /api/cases/v1/realms/{realm}/invites/take as they came: {realm, body, bearer, session}
     takeAnswer: null, // {status, body?}: the take door answers so; null — 201 {room, entry_id}
     onTake: null, // (body) => void: the probe looks at the world when a take comes
+    refuses: [], // POST /api/cases/v1/realms/{realm}/invites/refuse as they came: {realm, body, bearer, session}
+    refuseAnswer: null, // {status, body?}: the refuse door answers so; null — 201/200 {room, entry_id}
     // Такт-чтение оркестратора (№1225 [23], двери #4951/#6010): /control кладёт целиком
     // { realms: { "<canon>": { invites: [], signals: [], refuse?: код } } }.
     orchestra: null,
@@ -613,6 +615,37 @@ export async function startFakeNks(opts = {}) {
       const a = st.takeAnswer;
       if (a) return json(res, a.status, a.body ?? { title: "Not Found" });
       return json(res, 201, { room: asked.room, entry_id: 100 + st.takes.length });
+    }
+    // The orchestrator's refusal of a call (#12929; the door — #48): every body as it came;
+    // refuseAnswer {status, body?} — that answer; otherwise the queue's item of the call carries
+    // the refusal as the last of the account (by_user — the whoami's id, else its handle): the
+    // same code again — 200 with the same entry, a new one — 201; no such open call — 404.
+    const refuseRoute = /^\/api\/cases\/v1\/realms\/([^/]+)\/invites\/refuse$/.exec(p);
+    if (refuseRoute && req.method === "POST") {
+      const asked = JSON.parse((await body(req)) || "{}");
+      const realm = decodeURIComponent(refuseRoute[1]);
+      st.refuses.push({
+        realm,
+        body: asked,
+        bearer: (req.headers.authorization || "").replace(/^Bearer /, ""),
+        session: req.headers["x-nks-session-id"] ?? null,
+      });
+      const a = st.refuseAnswer;
+      if (a) return json(res, a.status, a.body ?? { title: "Not Found" });
+      const item = (st.orchestra?.realms?.[slug(realm)]?.invites ?? []).find(
+        (i) => i.entry_id === asked.invite && i.room_id === asked.room,
+      );
+      if (!item) return json(res, 404, { code: "call_unknown" });
+      const by = /\bid\s+([0-9a-f-]{36})\b/i.exec(st.whoami)?.[1] ?? "tester";
+      const had = (item.refusals ?? []).find((r) => r.by_user === by);
+      if (had?.reason === asked.reason)
+        return json(res, 200, { room: asked.room, entry_id: had.entry_id });
+      const entry_id = 500 + st.refuses.length;
+      item.refusals = [
+        ...(item.refusals ?? []).filter((r) => r.by_user !== by),
+        { reason: asked.reason, by_user: by, at: new Date().toISOString(), entry_id },
+      ];
+      return json(res, 201, { room: asked.room, entry_id });
     }
     // The api's doors at their area addresses only (the address table, #12640): /<area>/v1/….
     const caseRoute = /^\/api\/cases\/v1\/rooms\/([^/]+)(\/history)?$/.exec(p);
@@ -1040,6 +1073,7 @@ export async function startFakeNks(opts = {}) {
         "listDelayMs", // hold every board read (iskron_channel list) open this long
         "realmDelayMs", // hold the realm list (iskron_realm list) answer open this long
         "registerToolDelayMs", // hold the iskron_channel register tool open this long (возврат места при переподхвате)
+        "registerOverlapRefused", // a register of a seat with another of it in flight — 409 without a rule, as the api
         "listChangedOn",
         "listError", // tools/list отвечает ошибкой JSON-RPC (сервер снимает пометку и так, #6817)
         "initDelayMs", // каждое рукопожатие отвечает на столько позже: видно, сколько их в полёте
@@ -1661,6 +1695,20 @@ export async function startFakeNks(opts = {}) {
           st.registerOut = (st.registerOut ?? 0) + 1;
           st.registerPeak = Math.max(st.registerPeak ?? 0, st.registerOut);
           res.once("close", () => st.registerOut--);
+          // As the api on LAB (#12899): a second register of the same seat while one is in
+          // flight — 409 without a rule, «raised concurrently».
+          const seatOut = `${String(a.karta).trim().replace(/^#/, "")}:${String(a.name ?? "").trim()}`;
+          const outBy = (st.registerOutBy ??= new Map());
+          const overlap = (outBy.get(seatOut) ?? 0) > 0;
+          outBy.set(seatOut, (outBy.get(seatOut) ?? 0) + 1);
+          res.once("close", () => outBy.set(seatOut, outBy.get(seatOut) - 1));
+          if (st.registerOverlapRefused && overlap) {
+            st.counts.register_overlap = (st.counts.register_overlap ?? 0) + 1;
+            const text =
+              "Отказано (409): This seat ended or was raised concurrently; register again";
+            const result = refused(text, "Abgelehnt (409).", { status: 409 });
+            return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
+          }
           if (st.registerToolGate) await st.registerToolGate;
           if (st.registerToolDelayMs)
             await new Promise((r) => setTimeout(r, st.registerToolDelayMs));

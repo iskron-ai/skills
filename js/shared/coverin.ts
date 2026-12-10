@@ -30,7 +30,6 @@ function atRepoRoot(where: string): boolean {
 /** Whether the directory is a repository's root is asked before any defect: else — main's reading. */
 export function coverIn(where: string): Found {
   const direct = readDirectBinding(where, COVER, authDirFromEnv());
-  if (direct?.data.graph === "*") return null;
   const align = atRepoRoot(where) || !!direct;
   const cover = readCover(where);
   if (cover === null)

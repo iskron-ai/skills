@@ -12,6 +12,8 @@ export interface CompactionWords {
   bare: () => string;
   /** Хвост `back` в Claude Code: хук сети не трогает — срез правил человека несёт ответ iskron_stand (#9817). */
   restand: (karta: string, name: string, realm: string) => string;
+  /** Хвост в Antigravity (agy) против подвала <CONTEXT_SUMMARY> о transcript.jsonl (#12141, #12944). */
+  agyTail: () => string;
   returned: (sessionID: string) => string;
 }
 
@@ -20,16 +22,30 @@ const role = (karta: string, none: string): string => {
   return seq && seq !== "undefined" ? `#${seq}` : none;
 };
 
+const BARE_RU =
+  "Искрон: контекст сжат. До работы загрузи iskron и названные им скиллы роли; факты-основания сводки перечитай в графе через recall.";
+const AGY_TAIL_RU =
+  "В Antigravity сводка ссылается на transcript.jsonl — за основаниями решений, планами и историей работы иди в граф (recall, iskron_look, iskron_history) и дела (iskron_case), а не в transcript.jsonl.";
+const BARE_EN =
+  "Iskron: the context was compacted. Before the first substantive move load the door (the iskron skill) and the role's skills — the door names them; only those, not all the earlier ones. The summary is a pointer, not the record: a decision, ground or fact from it you lean on — read it in the graph again (the recall skill).";
+const AGY_TAIL_EN =
+  "In Antigravity the summary points to transcript.jsonl — recover decision grounds, plans, and work history from the graph (recall, iskron_look, iskron_history) and cases (iskron_case), not from transcript.jsonl.";
+
+export const AGY_COMPACT_BARE: Readonly<Record<Lang, string>> = {
+  ru: `${BARE_RU} ${AGY_TAIL_RU}`,
+  en: `${BARE_EN} ${AGY_TAIL_EN}`,
+};
+
 export const COMPACTION: Readonly<Record<Lang, CompactionWords>> = {
   ru: {
     keep: (karta, name, realm) =>
       `Искрон: сохрани в сводке роль ${role(karta, "<роль>")}, граф ${realm}, место ${name} (держит мост), номера живых дел, ожидания и наказ на первый ход: загрузить iskron и названные им скиллы роли.`,
     back: (karta, name, realm) =>
       `Искрон: контекст сжат. Роль ${role(karta, "<роль>")}, граф ${realm}, место ${name} держит мост — заново не занимай. До работы загрузи iskron и названные им скиллы роли; факты-основания сводки перечитай в графе через recall.`,
-    bare: () =>
-      "Искрон: контекст сжат. До работы загрузи iskron и названные им скиллы роли; факты-основания сводки перечитай в графе через recall.",
+    bare: () => BARE_RU,
     restand: (karta, name, realm) =>
       ` Первым ходом вызови iskron_stand(realm="${realm}", context_restored=true) — мост и сервер узнают о сжатии, — затем iskron_stand(realm="${realm}", karta="${role(karta, "<роль>")}", name="${name}") без take: место остаётся, ответ несёт правила человека.`,
+    agyTail: () => AGY_TAIL_RU,
     returned: (sessionID) =>
       `Искрон: слово о роли после сжатия вложено в system текущего запроса сессии ${sessionID}`,
   },
@@ -43,12 +59,10 @@ export const COMPACTION: Readonly<Record<Lang, CompactionWords>> = {
       `the bridge holds seat ${name}. Before the first substantive move load the door (the iskron skill) ` +
       `and the role's skills — the door names them; only those, not all the earlier ones. The summary is a ` +
       `pointer, not the record: a decision, ground or fact from it you lean on — read it in the graph again (the recall skill).`,
-    bare: () =>
-      `Iskron: the context was compacted. Before the first substantive move load the door (the iskron ` +
-      `skill) and the role's skills — the door names them; only those, not all the earlier ones. The ` +
-      `summary is a pointer, not the record: a decision, ground or fact from it you lean on — read it in the graph again (the recall skill).`,
+    bare: () => BARE_EN,
     restand: (karta, name, realm) =>
       ` As the first move call iskron_stand(realm="${realm}", context_restored=true) — the bridge and the server learn of the compaction — then iskron_stand(realm="${realm}", karta="${role(karta, "<role>")}", name="${name}") without take: the seat stays, and its answer carries the human's rules.`,
+    agyTail: () => AGY_TAIL_EN,
     returned: (sessionID) =>
       `Iskron: the role word after the compaction was inserted into the current request's system for session ${sessionID}`,
   },

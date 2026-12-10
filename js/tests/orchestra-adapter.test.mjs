@@ -50,11 +50,12 @@ test("adapter orca: the harness dsh is harness_adapter_mismatch, in the tact lin
 
 test("adapter bridge: opencode is harness_adapter_mismatch, an unknown harness harness_unsupported", async (t) => {
   const o = await leadingDsh(t, {
-    harnesses: () => ({ opencode: { models: [OPENCODE] }, codex: { models: [OPENCODE] } }),
+    // A harness no adapter knows (codex is the bridge adapter's since #12904).
+    harnesses: () => ({ opencode: { models: [OPENCODE] }, aider: { models: [OPENCODE] } }),
   });
   await o.queue([
     invite(22, { harness: "opencode", model: OPENCODE }),
-    invite(23, { harness: "codex", model: OPENCODE }),
+    invite(23, { harness: "aider", model: OPENCODE }),
   ]);
   const r = await o.step();
   assert.match(r.out, /invite 22: harness_adapter_mismatch/, r.out);

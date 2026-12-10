@@ -27,10 +27,10 @@ import { connect, type Socket } from "node:net";
 
 import { ENV_PREFIX, envName, PRODUCT } from "../delivery/product.ts";
 import { ID_PREFIX } from "../delivery/protocol.ts";
+import { SEAM_PROTOCOL } from "./seam-protocol.ts";
 import { type MachineSnapshot } from "./snapshot.ts";
 
-/** Wire version. Different versions do not talk: the daemon refuses, the thin bridge runs full. */
-export const SEAM_PROTOCOL = 1;
+export { SEAM_PROTOCOL };
 
 /** How long the daemon keeps a session whose socket closed without bye, awaiting reattach. */
 export const SEAM_REATTACH_GRACE_MS = 5_000;
@@ -130,6 +130,7 @@ export interface SeamLifecycleHookRequest {
   standing_refs?: SeamHookRef[];
   usage?: Record<string, unknown>;
   termination_reason?: string;
+  context_restored?: boolean;
 }
 
 export interface SeamAgyHookRequest {
@@ -147,6 +148,8 @@ export interface SeamAgyHookRequest {
   usage?: Record<string, unknown>;
   /** Stop hook terminationReason reported by the harness (e.g. TERMINAL_CUSTOM_HOOK). */
   termination_reason?: string;
+  /** True once on the first PreInvocation after a new CHECKPOINT compaction entry (#12141, #12944). */
+  context_restored?: boolean;
 }
 
 export interface SeamHookResponse {

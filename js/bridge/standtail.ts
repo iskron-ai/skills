@@ -123,7 +123,6 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
     realm &&
     bound &&
     bound.data.graph &&
-    bound.data.graph !== "*" &&
     boundHolon &&
     boundRole &&
     heldRole === boundRole &&

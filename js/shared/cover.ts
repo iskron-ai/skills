@@ -155,7 +155,6 @@ export function readCover(dir: string, cover: CoverKeys = COVER): Cover {
   if (cover.bindingFile) {
     const bound = readDirectBinding(dir, cover, authDirFromEnv());
     if (bound) {
-      if (bound.data.graph === "*") return null;
       const file = bound.source === "file" ? cover.bindingFile : "folders.json";
       return seatOfBlock(bound.raw ?? bindingDataToMap(bound.data), { ...cover, file }, true);
     }
