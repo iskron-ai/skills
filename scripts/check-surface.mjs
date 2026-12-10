@@ -29,6 +29,9 @@ const NON_TOOL_TOKENS = new Map([
   // the server's tools: it never reaches the server, so the snapshot never lists
   // it. Named anywhere else it is a dead pointer, and the gate must say so.
   ["iskron_bridge", (text) => /OpenCode/.test(text)],
+  // The bridge's local graph oracle tool (js/bridge/oracle-tool.ts), synthesized
+  // downstream under `--capabilities oracle` without existing on the raw server snapshot.
+  ["iskron_oracle", (text) => /oracle|оракул/i.test(text)],
 ]);
 
 // Vocabularies that mean the same thing wherever they appear. Deliberately NOT

@@ -4,7 +4,7 @@
 // and compaction role recovery on session_compact.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { envName, LOGGERS } from "../delivery/index.ts";
+import { envName, LOGGERS, PRODUCT } from "../delivery/index.ts";
 import { markFrame } from "../shared/frame-text.ts";
 import { QUESTION_TOOLS } from "../shared/lifecycle-core.ts";
 import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
@@ -42,16 +42,26 @@ export function setupLifecycle(pi: ExtensionAPI): void {
   const seenSessions = new Set<string>();
   const sessionDir = process.cwd();
 
+  const capsFlag = `${PRODUCT}-capabilities`;
+  const readCaps = (): string | undefined => {
+    const v = (pi as { getFlag?: typeof pi.getFlag }).getFlag?.(capsFlag);
+    const s =
+      (typeof v === "string" && v.trim()) || process.env[envName("BRIDGE_CAPABILITIES")]?.trim();
+    return s || undefined;
+  };
+
   pi.on("before_agent_start", async (event, ctx) => {
     const cwd = ctxDir(ctx, sessionDir);
     const key = sessionKey(ctx, cwd);
     if (seenSessions.has(key)) return;
     seenSessions.add(key);
+    const capabilities = readCaps();
     const reply = await runPiHook({
       harness: "pi",
       event: "SessionStart",
       source: "startup",
       cwd,
+      ...(capabilities ? { capabilities } : {}),
     });
     if (!reply.messages?.length) return;
     const block = reply.messages.join("\n\n");

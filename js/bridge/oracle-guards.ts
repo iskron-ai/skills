@@ -1,0 +1,128 @@
+// Mechanical methodological guardrails on inner MCP calls made by the local graph oracle
+// (graph @nks/nks-dev: #10114, #4613, #12956; methodology: #477, #492, #831).
+import { ORACLE_WORDS, tool } from "../delivery/index.ts";
+import { words } from "../shared/lang.ts";
+import { type OracleBasis } from "./oracle-tool.ts";
+
+export type OracleBranch = "orient" | "ask" | "impact" | "record" | "design" | "reconcile";
+
+export const READ_ORACLE_TOOLS = [
+  tool("orient"),
+  tool("look"),
+  tool("search"),
+  tool("semantic_search"),
+  tool("history"),
+] as const;
+
+export const WRITE_ORACLE_TOOLS = [
+  tool("add_phenomenon"),
+  tool("add_kriya"),
+  tool("add_vimarsha"),
+  tool("add_karta"),
+  tool("add_holon"),
+  tool("add_bianhua"),
+  tool("batch"),
+  tool("update"),
+  tool("arrow"),
+  tool("delete_node"),
+] as const;
+
+const WRITE_SET = new Set<string>(WRITE_ORACLE_TOOLS);
+const READ_BRANCHES = new Set<OracleBranch>(["orient", "ask", "impact"]);
+
+const EPISTEMIC_RANK: Record<string, number> = {
+  badhita: 0,
+  kalpita: 1,
+  anumita: 2,
+  pratyakshita: 3,
+  pramanita: 4,
+};
+
+export function epistemicCeilingOf(basis: OracleBasis | undefined): string {
+  if (basis === "hypothesis") return "kalpita";
+  if (basis === "observed" || basis === "owner_word") return "pratyakshita";
+  return "anumita";
+}
+
+const GIT_OR_LOANWORD_RE =
+  /\b(?:PR\s*#\d+|(?:feat|fix|chore|refactor)\/[A-Za-z0-9._-]+|commit\s+[0-9a-f]{7,40}|ticket|sprint|backlog|epic|blocker)\b/i;
+
+function checkSingleRecordPayload(
+  actionOrTool: string,
+  params: Record<string, unknown>,
+  ceiling: string,
+  basis: string,
+  ownerWord: boolean,
+): string | null {
+  const w = words(ORACLE_WORDS);
+  const ep = typeof params.epistemic_mode === "string" ? params.epistemic_mode : null;
+  if (ep && (EPISTEMIC_RANK[ep] ?? 0) > (EPISTEMIC_RANK[ceiling] ?? 2)) {
+    return w.guardEpistemic(ep, ceiling, basis);
+  }
+  const vol = typeof params.volitive_mode === "string" ? params.volitive_mode : null;
+  const isBianhua = actionOrTool === tool("add_bianhua") || actionOrTool === "add_bianhua";
+  const isGrundsatz = params.given_as === "grundsatz";
+  const isRisk = params.genre === "risk";
+  if (!ownerWord) {
+    if (isBianhua && (vol === "adhimoksha" || vol === "visarjana")) {
+      return w.guardOwnerAct(`bianhua volitive_mode="${vol}"`);
+    }
+    if (isGrundsatz && vol === "adhimoksha") {
+      return w.guardOwnerAct(`grundsatz volitive_mode="adhimoksha"`);
+    }
+    if (isRisk && vol === "upeksha") {
+      return w.guardOwnerAct(`risk volitive_mode="upeksha"`);
+    }
+  }
+  for (const field of ["name", "description", "essence", "telos", "motivation"] as const) {
+    const val = params[field];
+    if (typeof val === "string") {
+      const hit = GIT_OR_LOANWORD_RE.exec(val);
+      if (hit) return w.guardTimeless(`${field}: "${hit[0]}"`);
+    }
+  }
+  return null;
+}
+
+/**
+ * Validate an inner MCP tool call requested by the oracle model before it hits upstream MCP.
+ * Returns null when legal, or an actionable error message fed back to the oracle model.
+ */
+export function guardOracleToolCall(
+  name: string,
+  args: Record<string, unknown>,
+  branch: OracleBranch,
+  basis: OracleBasis | undefined,
+  evidence: string | undefined,
+): string | null {
+  if (!WRITE_SET.has(name)) return null;
+  if (READ_BRANCHES.has(branch)) {
+    return words(ORACLE_WORDS).guardReadOnly(name, branch);
+  }
+  const effectiveBasis = basis ?? "inferred";
+  const ceiling = epistemicCeilingOf(basis);
+  const ownerWord = basis === "owner_word" && Boolean(evidence?.trim());
+
+  if (name === tool("batch") && Array.isArray(args.operations)) {
+    for (const op of args.operations) {
+      const row = op as { action?: unknown; params?: unknown };
+      if (row && typeof row.action === "string" && row.params && typeof row.params === "object") {
+        const err = checkSingleRecordPayload(
+          row.action,
+          row.params as Record<string, unknown>,
+          ceiling,
+          effectiveBasis,
+          ownerWord,
+        );
+        if (err) return err;
+      }
+    }
+    return null;
+  }
+  return checkSingleRecordPayload(name, args, ceiling, effectiveBasis, ownerWord);
+}
+
+const CHECKS_RE = /(?:⚠️|CHECKS:|\[name_is_long\]|\[application_without_steps\]|\bnot_orphan\b)/;
+
+/** Detect upstream integrity warnings so the inner oracle loop repairs them in the same turn. */
+export const hasChecksWarning = (replyText: string): boolean => CHECKS_RE.test(replyText);

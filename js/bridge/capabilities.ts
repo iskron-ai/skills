@@ -1,27 +1,73 @@
 // The session's tool groups, named by the client on initialize (graph @nks/nks-dev, nodes #12111,
-// #12113): a satellite seat always opens with graph and case only; a root session names none — all
-// groups. The server refuses only a set without graph or with an unknown group, and an older
-// server ignores the header — so a refusal is never answered by an initialize without it, which
-// would hand a satellite all groups: it goes to the agent loudly.
+// #12113, #12951): a satellite seat opens with graph and case only; a root session names none — all
+// groups. Under `--capabilities` (e.g. `oracle` or `oracle,case`), the bridge opens upstream with
+// `graph,case` (unless `settings` is also included) so the server accepts standing headers and the
+// local oracle can read and commit to the graph, while narrowing the downstream harness tool list.
+import { tool } from "../delivery/index.ts";
 import { CFG } from "./config.ts";
 import { UpstreamError } from "./errors.ts";
 import { log } from "./streams.ts";
-import { type JsonRpcMessage } from "./types.ts";
+import { type CapabilityGroup, type JsonRpcMessage } from "./types.ts";
 
 export const CAPABILITIES_HEADER = "x-capabilities";
 export const SATELLITE_CAPABILITIES = "graph,case";
+
+const KNOWN_CAPABILITIES = new Set<CapabilityGroup>(["oracle", "graph", "case", "settings"]);
+const CASE_TOOLS = new Set([tool("case"), tool("channel")]);
+const SETTINGS_TOOLS = new Set([tool("realm"), tool("org"), tool("admin"), tool("me")]);
+
+/** Parse a comma-separated capability string; null when empty or containing unknown group names. */
+export function parseCapabilities(raw: string): Set<CapabilityGroup> | null {
+  const parts = raw
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (!parts.length) return null;
+  const out = new Set<CapabilityGroup>();
+  for (const p of parts) {
+    if (!KNOWN_CAPABILITIES.has(p as CapabilityGroup)) return null;
+    out.add(p as CapabilityGroup);
+  }
+  return out;
+}
 
 type Heard = (m: JsonRpcMessage) => void;
 type PostOnce = (msg: JsonRpcMessage, heard: Heard, caps: string | null) => Promise<void>;
 
 /** Whether this session's MCP tools include the settings group (the realm tool among them). */
-export const hasSettings = (): boolean => !CFG.satellite;
+export const hasSettings = (): boolean =>
+  !CFG.satellite && (CFG.capabilities ? CFG.capabilities.has("settings") : true);
 
-const refusedWord = (why: string): string =>
-  `the server refused the satellite's capability set ${SATELLITE_CAPABILITIES} on initialize: ${why}`;
+/** Whether this session exposes the local graph oracle tool downstream. */
+export const hasOracle = (): boolean =>
+  Boolean(CFG.capabilities?.has("oracle") || CFG.tools?.has(tool("oracle")));
+
+/** Upstream X-Capabilities header: null means all groups; otherwise at least graph,case (#12111). */
+export function upstreamCapabilities(): string | null {
+  if (CFG.satellite) return SATELLITE_CAPABILITIES;
+  if (!CFG.capabilities) return null;
+  return CFG.capabilities.has("settings") ? null : SATELLITE_CAPABILITIES;
+}
+
+/** Whether a tool is permitted on the downstream harness surface under `--capabilities`. */
+export function downstreamCapabilityAllows(name: string): boolean {
+  if (name === tool("stand")) return true;
+  if (name === tool("oracle")) return hasOracle();
+  if (CFG.satellite && SETTINGS_TOOLS.has(name)) return false;
+  const caps = CFG.capabilities;
+  if (!caps) return true;
+  if (CASE_TOOLS.has(name)) return caps.has("case");
+  if (SETTINGS_TOOLS.has(name)) return caps.has("settings");
+  return caps.has("graph");
+}
+
+const refusedWord = (set: string, why: string, satellite: boolean): string =>
+  satellite
+    ? `the server refused the satellite's capability set ${set} on initialize: ${why}`
+    : `the server refused capability set ${set} on initialize: ${why}`;
 
 /**
- * One message under the session's capabilities: a satellite's initialize carries the header, and
+ * One message under the session's capabilities: a narrowed initialize carries X-Capabilities, and
  * its refusal (a JSON-RPC error or a 4xx) comes back naming the refused set — never a retry.
  */
 export async function withCapabilities(
@@ -29,19 +75,21 @@ export async function withCapabilities(
   heard: Heard,
   once: PostOnce,
 ): Promise<void> {
-  if (msg?.method !== "initialize" || !CFG.satellite) return once(msg, heard, null);
+  const upstream = msg?.method === "initialize" ? upstreamCapabilities() : null;
+  if (!upstream) return once(msg, heard, null);
+  const sat = CFG.satellite;
   const named = (m: JsonRpcMessage): void => {
     if (m.id !== msg.id || !m.error) return heard(m);
-    const message = refusedWord(String(m.error.message ?? JSON.stringify(m.error)));
+    const message = refusedWord(upstream, String(m.error.message ?? JSON.stringify(m.error)), sat);
     log(message);
     heard({ ...m, error: { ...m.error, message } });
   };
   try {
-    await once(msg, named, SATELLITE_CAPABILITIES);
+    await once(msg, named, upstream);
   } catch (e) {
     if (!(e instanceof UpstreamError) || e.kind !== "http" || e.outcome !== UpstreamError.NOT_SENT)
       throw e;
-    const message = refusedWord(e.message);
+    const message = refusedWord(upstream, e.message, sat);
     log(message);
     throw new UpstreamError(message, e.kind, e.presented, e.outcome, false);
   }

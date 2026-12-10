@@ -4,9 +4,11 @@
 import { LANGS } from "../delivery/lang.ts";
 import { COVER } from "../delivery/patterns/cover.ts";
 import { REPO_SIGNS } from "../delivery/patterns/reposigns.ts";
+import { envName } from "../delivery/product.ts";
 import { QUESTION_SCOPE } from "../delivery/questions.ts";
 import { ONBOARD_START } from "../delivery/words/onboardstart.ts";
 import { QUESTION_GUARD } from "../delivery/words/question-guard.ts";
+import { RITUAL_START } from "../delivery/words/ritualstart.ts";
 import { type Lang, wordsIn } from "./lang.ts";
 import { type HookHarness, repoSigns } from "./reposigns.ts";
 import { shellNotes, type ShellRite } from "./ritenotes.ts";
@@ -29,6 +31,17 @@ export interface LifecycleCoreDeps {
   skipRite?: (root: string, sourceOrTool: string, kind: "start" | ShellRite) => boolean;
   onPush?: (dir: string) => void;
 }
+
+const isOracleOnly = (raw: string | undefined): boolean => {
+  if (!raw) return false;
+  const set = new Set(
+    raw
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  return set.has("oracle") && !set.has("graph");
+};
 
 export function evaluateLifecycleCore(
   req: SeamLifecycleHookRequest,
@@ -57,7 +70,16 @@ export function evaluateLifecycleCore(
     if (cover) {
       const skip = deps.skipRite?.(cover.root, source, "start") ?? false;
       const effective = effectiveLang ? { ...cover, lang: effectiveLang } : cover;
-      return cover.on.has("start") && !skip ? { messages: [startWord(effective)] } : {};
+      const caps = req.capabilities ?? process.env[envName("BRIDGE_CAPABILITIES")];
+      if (!cover.on.has("start") || skip) return {};
+      const msg = isOracleOnly(caps)
+        ? wordsIn(RITUAL_START, effective.lang).oracleStart({
+            graph: effective.graph,
+            holon: effective.holon,
+            role: effective.role,
+          })
+        : startWord(effective);
+      return { messages: [msg] };
     }
     return repoSigns(dir, harness, REPO_SIGNS, COVER, authDir).verdict === "invite"
       ? { messages: [wordsIn(ONBOARD_START, reqLang).start()] }

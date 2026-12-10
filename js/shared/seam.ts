@@ -131,6 +131,7 @@ export interface SeamLifecycleHookRequest {
   usage?: Record<string, unknown>;
   termination_reason?: string;
   context_restored?: boolean;
+  capabilities?: string;
 }
 
 export interface SeamAgyHookRequest {
@@ -274,6 +275,10 @@ const PASS_ENV = new Set([
 const HARNESS_ENV = new Set(["OPENCODE_CLIENT", "BB_THREAD_ID"]);
 /** The harness session a harness raising a bridge per session names in its env (#12751): the session's, never the daemon's. */
 export const HARNESS_SESSION_ENV = envName("HARNESS_SESSION");
+/** Optional harness conversation transcript file path for the local graph oracle (#12952). */
+export const HARNESS_TRANSCRIPT_ENV = envName("HARNESS_TRANSCRIPT");
+/** Optional per-session capability group override (#12951): session-scoped, never inherited by a daemon. */
+export const BRIDGE_CAPABILITIES_ENV = envName("BRIDGE_CAPABILITIES");
 
 /** A session environment key: its value is the harness's, not the daemon's. */
 export const isSessionEnvKey = (k: string): boolean =>
@@ -305,6 +310,8 @@ export function daemonEnv(env: NodeJS.ProcessEnv = process.env): Record<string, 
   const out = seamEnv(env);
   for (const k of HARNESS_ENV) delete out[k];
   delete out[HARNESS_SESSION_ENV];
+  delete out[HARNESS_TRANSCRIPT_ENV];
+  delete out[BRIDGE_CAPABILITIES_ENV];
   for (const k of BASE_ENV) if (env[k] !== undefined) out[k] = env[k]!;
   return out;
 }
