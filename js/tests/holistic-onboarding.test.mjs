@@ -157,6 +157,26 @@ test("1. automagic REALITY.md -> slice:reality directive fires on steward stand 
   const repeatText = (repeatSameGen?.result?.content ?? []).map((c) => c.text ?? "").join("\n");
   assert.doesNotMatch(repeatText, /\[slice:reality\]/, "must not repeat within holder generation");
 
+  // Child subholon slice:reality kriya must NOT suppress migration of parent holon's own REALITY.md:
+  // search MUST pass transitive=false so child subholons are excluded!
+  const parentWithChildOnly = await realityMigrationSlice(
+    async (_name, args) => {
+      if (args.transitive !== false) {
+        return {
+          text: "Найдено 1 из 1 узлов:\n  child check (#8801, kriya, Pt/Va/Ad, v1)",
+          isError: false,
+        };
+      }
+      return { text: "Найдено 0 из 0 узлов:", isError: false };
+    },
+    { realm: "@acme/parent-child", holon: "1506", role: "931", dirs: [dir] },
+  );
+  assert.match(
+    parentWithChildOnly ?? "",
+    /\[slice:reality\].*REALITY\.md.*#1506/,
+    "realityMigrationSlice must pass transitive:false so child subholon checks do not mask empty parent holon",
+  );
+
   // Pagination past 50 retired kriyas to an active kriya on page 2 suppresses duplicate migration
   let searchCalls = 0;
   const paged = await realityMigrationSlice(
