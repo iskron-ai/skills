@@ -221,3 +221,83 @@ test("обложка чужой поставки в AGENTS.md — отказ с 
   assert.equal(status, 1);
   assert.equal(existsSync(join(dir, ".iskron.yaml")), false);
 });
+
+test("prepare в связанном git worktree с внешним HTTP mcpServer в ~/.claude.json не падает на CFG.serverUrl и переводит старую обложку AGENTS.md без --graph (#12966)", () => {
+  const main = repo("https://github.com/acme/worktree-app.git");
+  writeFileSync(
+    join(main, "AGENTS.md"),
+    "---\niskron:\n  graph: r5\n  holon: 36\n  agent_role: 363\n  contract: 44\n  stamp: 2026-12-01\n---\n# App\n",
+  );
+  spawnSync("git", ["-C", main, "add", "AGENTS.md"]);
+  spawnSync("git", [
+    "-C",
+    main,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@e",
+    "commit",
+    "-q",
+    "-m",
+    "init",
+  ]);
+  const wt = join(scratch, `wt-${n++}`);
+  spawnSync("git", ["-C", main, "worktree", "add", "-q", "-b", "chore/yaml", wt, "HEAD"]);
+  writeFileSync(
+    join(scratch, ".claude.json"),
+    JSON.stringify({ mcpServers: { externalHttp: { url: "https://example.com/mcp" } } }),
+  );
+  const r = spawnSync(NODE, [BRIDGE, "prepare", "--dir", wt, "--json"], {
+    env: { ...env, ISKRON_BRIDGE_NO_UPDATE: "" },
+    encoding: "utf8",
+    timeout: 10000,
+    input: "",
+  });
+  let out = null;
+  try {
+    out = JSON.parse(r.stdout);
+  } catch {}
+  assert.equal(r.status, 0, `prepare failed (${r.status}): ${r.stderr}\n${r.stdout}`);
+  assert.ok(out);
+  assert.equal(read(wt, "AGENTS.md"), "# App\n");
+  assert.deepEqual(Object.fromEntries(parseBindingYaml(read(wt, ".iskron.yaml"))), {
+    graph: "r5",
+    repository: "github.com/acme/worktree-app",
+    holon: "36",
+    agent_role: "363",
+  });
+  assert.equal(existsSync(join(scratch, ".claude", "agents", "worker.md")), true);
+
+  // Also test flat Russian frontmatter cover (`Граф` / `Роль агента` with contract >= 39) in a linked worktree
+  const mainFlat = repo("https://github.com/acme/flat-app.git");
+  writeFileSync(
+    join(mainFlat, "AGENTS.md"),
+    "---\n'Nature': 'production'\n'Граф': '@nks/nks-dev (r5)'\n'Фокус-контур': '#3522 «Репозиторий nks-architect»'\n'Роль агента': '#2270 «Архитектор» — adhikarin'\n---\n# Flat App\n*(iskronify: контракт 41, штамп 2026-10-10)*\n",
+  );
+  spawnSync("git", ["-C", mainFlat, "add", "AGENTS.md"]);
+  spawnSync("git", [
+    "-C",
+    mainFlat,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@e",
+    "commit",
+    "-q",
+    "-m",
+    "init",
+  ]);
+  const wtFlat = join(scratch, `wt-flat-${n++}`);
+  spawnSync("git", ["-C", mainFlat, "worktree", "add", "-q", "-b", "chore/flat", wtFlat, "HEAD"]);
+  const rFlat = prepare(wtFlat, []);
+  assert.equal(rFlat.status, 3, `flat prepare unexpected (${rFlat.status}): ${rFlat.stderr}`);
+  assert.equal(
+    read(wtFlat, "AGENTS.md"),
+    "---\n'Nature': 'production'\n'Граф': '@nks/nks-dev (r5)'\n'Фокус-контур': '#3522 «Репозиторий nks-architect»'\n'Роль агента': '#2270 «Архитектор» — adhikarin'\n---\n# Flat App\n*(iskronify: контракт 41, штамп 2026-10-10)*\n",
+  );
+  assert.deepEqual(Object.fromEntries(parseBindingYaml(read(wtFlat, ".iskron.yaml"))), {
+    graph: "@nks/nks-dev",
+    repository: "github.com/acme/flat-app",
+    agent_role: "2270",
+  });
+});

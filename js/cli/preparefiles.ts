@@ -15,6 +15,7 @@ import {
   renderBindingYaml,
   writeBindingFile,
 } from "../shared/binding.ts";
+import { readCover } from "../shared/cover.ts";
 import { ritualsOf } from "../shared/coverblock.ts";
 import { originRepository } from "../shared/covermigrate.ts";
 import { canonFolder, writeRegistryBinding } from "../shared/folderreg.ts";
@@ -138,8 +139,15 @@ export function mergeBinding(
   given: FolderBindingData,
   mode: PrepareMode = "repo",
 ): FolderBindingData {
-  const prev =
-    readDirectBinding(dir, mode === "registry" ? { ...COVER, noMigrate: true } : COVER)?.data ?? {};
+  const cover =
+    mode === "registry" ? { ...COVER, noMigrate: true } : { ...COVER, allowLinkedWorktree: true };
+  let prev = readDirectBinding(dir, cover)?.data ?? {};
+  if (!prev.graph && !prev.agent_role) {
+    const legacy = readCover(dir, { ...COVER, noMigrate: true });
+    if (legacy && "realm" in legacy) {
+      prev = { ...prev, graph: legacy.realm, agent_role: legacy.karta };
+    }
+  }
   const merged: FolderBindingData = {};
   for (const k of BINDING_FIELDS) {
     const val = given[k] ?? prev[k];

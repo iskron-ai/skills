@@ -15,6 +15,7 @@ import { type FolderBindingData, recordCoverMigrationNotice } from "./folderreg.
 export interface MigratableKeys {
   readonly bindingFile?: string;
   readonly noMigrate?: boolean;
+  readonly allowLinkedWorktree?: boolean;
   readonly file: string;
   readonly root: string;
   readonly forms: Readonly<
@@ -157,7 +158,12 @@ export function migrateLegacyCover(
   cover: MigratableKeys = COVER,
   authDir?: string,
 ): boolean {
-  if (!cover.bindingFile || cover.noMigrate || isLinkedWorktree(dir)) return false;
+  if (
+    !cover.bindingFile ||
+    cover.noMigrate ||
+    (!cover.allowLinkedWorktree && isLinkedWorktree(dir))
+  )
+    return false;
   const target = join(dir, cover.bindingFile);
   if (existsSync(target)) return false;
   const agentsPath = join(dir, cover.file);
@@ -172,7 +178,12 @@ export function migrateLegacyCover(
   if (!block) return false;
 
   const contractRaw = block.get("contract")?.trim();
-  if (contractRaw && /^\d+$/.test(contractRaw) && Number(contractRaw) < CONTRACT_SUPPORT.minimum) {
+  if (
+    !cover.allowLinkedWorktree &&
+    contractRaw &&
+    /^\d+$/.test(contractRaw) &&
+    Number(contractRaw) < CONTRACT_SUPPORT.minimum
+  ) {
     return false;
   }
   const graph = block.get("graph")?.trim();

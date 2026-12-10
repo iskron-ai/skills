@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { readArgs, setConfig } from "../bridge/config.ts";
 import {
   COVER,
   COVER_MIGRATE,
@@ -108,6 +109,7 @@ function say(json: boolean, code: number, body: Record<string, unknown>): void {
 }
 
 export async function runPrepare(argv: string[]): Promise<void> {
+  setConfig(readArgs([]));
   const lang = argv.indexOf("--lang");
   setLang(lang >= 0 ? argv[lang + 1] : undefined);
   let W = words(PREPARE);
