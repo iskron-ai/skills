@@ -103,11 +103,13 @@ test("headless: three wakes of one word that start and name no session end the r
   for (let i = 0; i < 3; i++) {
     const step = await o.step();
     outs.push(step.out);
-    assert.match(step.out, new RegExp(`dormant_woken_${word}, claude_exit_0`), step.out);
+    // The exit code is the child's when the daemon saw it exit, else unknown (a ps reading found
+    // the pair gone first, under load): both are an attempt that named no session.
+    assert.match(step.out, new RegExp(`dormant_woken_${word}, claude_exit_(0|unknown)`), step.out);
   }
   const ended = o.run(n);
   assert.equal(ended.state, "ended", `${JSON.stringify(ended)}\n${outs.join("\n")}`);
-  assert.equal(ended.why, "wake_failed_claude_exit_0");
+  assert.match(ended.why, /^wake_failed_claude_exit_(0|unknown)$/);
   assert.equal(o.calls().length, 4, "the first launch and three attempts, no fourth");
   // The platform's ownerless call of the role in the same case: raised by the ended row's admission.
   const call = n + 2;
