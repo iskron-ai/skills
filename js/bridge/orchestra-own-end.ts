@@ -11,14 +11,12 @@
 // pair first (R1); a reading that failed sends nothing (R2). A person's stop order on the seat
 // keeps its trace: nothing goes. A refused revoke is said, not repeated; the hour's wait for the
 // holder stays the fallback.
-import { revokeStanding } from "../shared/api/places.ts";
 import { dshFailure } from "./orchestra-dsh-proc.ts";
 import { SHARE_CLAIMED } from "./orchestra-dsh-reinvite.ts";
 import { ownTag } from "./orchestra-headless.ts";
 import { runProcess } from "./orchestra-own-proof.ts";
+import { revokeSeat } from "./orchestra-own-revoke.ts";
 import type { Run } from "./orchestra-runs.ts";
-import { ORCHESTRA_SESSION_HEADER } from "./orchestra-session.ts";
-import { forgetSeat, seatSessionOf } from "./seatsession.ts";
 
 /** What the pass did: the row ended; kept — not read, nothing sent, the next pass reads again;
  * none — not this path's (an order of ours still open, the process alive). */
@@ -39,28 +37,6 @@ export const ownEndDue = (r: Run): boolean =>
   !!r.standing_id &&
   (!r.order_id || !!r.foreign_stop || UNSERVED.has(r.stop_outcome ?? ""));
 
-/** The one revoke by the seat's own session: its outcome as the row keeps it. */
-async function revokeOwn(base: string, token: string, r: Run, seat: string): Promise<string> {
-  const session = seatSessionOf(seat);
-  if (!session) return "no_seat_session";
-  try {
-    const res = await revokeStanding(base, seat, {
-      redirect: "error",
-      headers: {
-        authorization: `Bearer ${token}`,
-        "x-nks-realm": r.realm,
-        [ORCHESTRA_SESSION_HEADER]: session,
-      },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (res.ok) return "revoked";
-    if (res.status === 410) return "gone";
-    return `refused_${res.status}`;
-  } catch (e) {
-    return `failed ${(e as Error).message.slice(0, 60)}`;
-  }
-}
-
 /** End the row of a gone process; its seat by its own hand. */
 export async function endOwnSeat(base: string, token: string, r: Run): Promise<OwnEnd> {
   if (!ownEndDue(r)) return "none";
@@ -76,17 +52,7 @@ export async function endOwnSeat(base: string, token: string, r: Run): Promise<O
     r.state = "ended";
     return "ended";
   }
-  const seat = r.standing_id ?? "";
-  const got = await revokeOwn(base, token, r, seat);
-  r.own_revoke = got;
-  if (got === "revoked" || got === "gone") {
-    r.seat_ended = true;
-    r.sent = [...(r.sent ?? []), { seat, reason: "own_revoke" }];
-    forgetSeat(seat);
-  } else
-    process.stderr.write(
-      `own_revoke_not_done ${r.room} ${r.invite} ${seat} ${got} — the seat waits its holder's term\n`,
-    );
+  await revokeSeat(base, token, r, r.standing_id ?? "");
   r.state = "ended";
   // The sleep's own verdict at this exit names the end (the seat left, the share went on).
   if (!SLEEP_ENDS.has(r.why ?? ""))

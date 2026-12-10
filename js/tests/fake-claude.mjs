@@ -45,6 +45,11 @@ if (mode === "fail-continue" && resumed) process.exit(1);
 if (mode === "empty-continue" && resumed) process.exit(0);
 const id = after("--session-id") ?? resumed;
 if (!id) process.exit(2);
+// FAKE_CLAUDE_SLOW_INVITE / FAKE_CLAUDE_SLOW_MS — the launch for that invite names its session
+// this much later: the tact that launched it waits so long (a long tact, LAB 10.12).
+const slow = Number(process.env.FAKE_CLAUDE_SLOW_INVITE || 0);
+if (slow && !resumed && JSON.parse(process.env.ISKRON_SPAWNED_FOR || "{}").invite === slow)
+  await new Promise((d) => setTimeout(d, Number(process.env.FAKE_CLAUDE_SLOW_MS || 0)));
 const say = (e) => process.stdout.write(JSON.stringify(e) + "\n");
 say({ type: "system", subtype: "init", session_id: id, cwd: process.cwd(), tools: [] });
 // The MCP entry's bridge, as Claude Code raises it: a direct child standing the call's seat. A

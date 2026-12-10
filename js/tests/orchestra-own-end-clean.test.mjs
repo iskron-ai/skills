@@ -9,8 +9,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { observeExec } from "../bridge/exec-exit.ts";
-import { readRuns } from "../bridge/orchestra-runs.ts";
-import { api, CLEAN, crashed, SEAT_SESSION } from "./own-end-kit.mjs";
+import { readRuns, runIdentity } from "../bridge/orchestra-runs.ts";
+import { api, CLEAN, crashed, SEAT, SEAT_SESSION } from "./own-end-kit.mjs";
 
 const sent = (a) => a.stops.length + a.events.length + a.revokes.length;
 
@@ -62,6 +62,40 @@ test("clean exit, the share not read (R2): asleep with the share pending, nothin
   assert.equal(own.dormant?.share_pending, true);
   assert.equal(own.share_judgment?.open, "unknown");
   assert.match(own.share_judgment.why, /^read failed: /);
+});
+
+test("clean exit, the run's seat not known: the share is unknown, not «no line»; nothing sent (#12941)", async (t) => {
+  const a = await api(t, { verdict: "ok" });
+  const f = await crashed(t, a, { ...CLEAN, standing_id: undefined });
+  await observeExec(f.auth, a.url, "synthetic");
+  assert.equal(sent(a), 0);
+  const own = readRuns(f.auth).own;
+  assert.deepEqual(
+    (({ open, why }) => ({ open, why }))(own.share_judgment ?? {}),
+    { open: "unknown", why: "the run's seat is not known" },
+    JSON.stringify(own),
+  );
+});
+
+test("a registration proven while the run lived, laid after its exit ended the row: the seat binds, one own revoke (#12941)", async (t) => {
+  const { applyRegistered } = await import("../bridge/orchestra-register-bind.ts");
+  const a = await api(t, { verdict: "ok" });
+  const f = await crashed(t, a, {
+    ...CLEAN,
+    standing_id: undefined,
+    state: "ended",
+    why: "claude_ended_completed",
+  });
+  const identity = runIdentity(readRuns(f.auth).own);
+  assert.equal(applyRegistered(f.auth, { key: "own", identity, seat: SEAT }), true);
+  await observeExec(f.auth, a.url, "synthetic");
+  await observeExec(f.auth, a.url, "synthetic");
+  assert.deepEqual(a.revokes, [{ session: SEAT_SESSION, realm: f.row.realm }]);
+  assert.equal(a.stops.length + a.events.length, 0);
+  const own = readRuns(f.auth).own;
+  assert.equal(own.standing_id, SEAT);
+  assert.equal(own.own_revoke, "revoked", JSON.stringify(own));
+  assert.equal(own.why, "claude_ended_completed", "the end itself stands");
 });
 
 test("clean exit, a person's order on the seat: nothing is sent (#12941, U6)", async (t) => {

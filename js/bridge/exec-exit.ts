@@ -13,6 +13,7 @@ import { endHung } from "./orchestra-headless-hang.ts";
 import { stopUnserved } from "./orchestra-headless-order.ts";
 import { bindOwnSeats } from "./orchestra-headless-seat.ts";
 import { endOwnSeat } from "./orchestra-own-end.ts";
+import { revokeDue } from "./orchestra-own-revoke.ts";
 import { processEnd } from "./orchestra-process-end.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import { LIVE, readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
@@ -35,7 +36,10 @@ export async function observeExec(
   token: string | null,
   boundary?: string[],
   holders?: () => SeatHolder[],
+  /** The registrations in flight laid first, and again before exits are judged (#12941). */
+  settle: () => Promise<void> = async () => {},
 ): Promise<void> {
+  await settle();
   let runs = readRuns(authDir);
   // A headless run's seat is the one a bridge of its own tree holds, not the pair's (#12904).
   if (await bindOwnSeats(runs, holders)) writeRuns(authDir, runs);
@@ -90,7 +94,12 @@ export async function observeExec(
     const latest = readRuns(authDir);
     await foreignStops(authDir, base, token, latest);
     writeRuns(authDir, latest);
+    await settle();
     await finishExits(authDir, base, token, boundary);
+    // Ended rows whose seat is still ours: the one own revoke (orchestra-own-revoke.ts, #12941).
+    const ended = readRuns(authDir);
+    for (const r of Object.values(ended))
+      if (await revokeDue(base, token, r)) writeRuns(authDir, ended);
     await cleanupEndedTrees(authDir, readRuns(authDir));
   } catch {
     process.stderr.write("exec_observer_graph_unreadable\n");

@@ -22,6 +22,7 @@ import {
 import { entryCursor, wakesBy } from "./orchestra-dsh-wake.ts";
 import { launchBridged } from "./orchestra-headless-run.ts";
 import type { Launchers } from "./orchestra-launcher-types.ts";
+import { markDue } from "./orchestra-own-revoke.ts";
 import { homeLine } from "./orchestra-raise-gates.ts";
 import { resolveInvite } from "./orchestra-resolve.ts";
 import { roleRefusal } from "./orchestra-role.ts";
@@ -149,7 +150,9 @@ export async function goDormant(
   const karta = read.entries.find((e) => e.n === r.invite)?.to_karta_node_id;
   try {
     const share = shareJudgment(read.entries, seats, karta ?? r.dormant?.karta);
-    judgeShare(r, share.open, share.why);
+    // No seat of the run known: no line of it can be read — not «no line» (#12941).
+    if (!share.open && !seats.length) judgeShare(r, "unknown", "the run's seat is not known");
+    else judgeShare(r, share.open, share.why);
     if (!share.open) return false;
   } catch (e) {
     return sleepOnError(e);
@@ -247,9 +250,18 @@ function judge(entries: CaseEntry[], from: number, r: Run): Verdict {
  * entry; while the continuation lives, the journal is not read (the row is no longer dormant).
  * The launcher's slot taken or gone holds the cursor where it lay. A closed case, a revoked
  * seat, a passed window ends the sleep, and the ordinary tree cleanup takes the tree. A failed
- * read leaves the cursor standing and names itself in the row.
+ * read leaves the cursor standing and names itself in the row. A sleep this tact ended — any end
+ * but a hand's (a person's stop, a revoked seat) — is «session not returnable» (#12741): its
+ * seat's own revoke is due (orchestra-own-revoke.ts, #12941).
  */
-export async function stepDormant(
+export async function stepDormant(...args: Parameters<typeof stepSleeps>): Promise<string[]> {
+  const sleeping = Object.values(args[3]).filter((r) => r.state === "dormant");
+  const out = await stepSleeps(...args);
+  for (const r of sleeping) markDue(r);
+  return out;
+}
+
+async function stepSleeps(
   authDir: string,
   base: string,
   token: string,
