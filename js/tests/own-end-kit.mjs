@@ -39,13 +39,17 @@ const ownerless = entry(5, "invite", {
   payload: { cause: "ownerless", gone_standing: SEAT },
 });
 
-/** The api: `refuse` — the revoke answered with that status. */
-export async function api(t, { refuse = 0 } = {}) {
+/** The api: `refuse` — the revoke answered with that status; `verdict` — the call's line;
+ * `closed` — the case closed; `unread` — its history answers 503. */
+export async function api(
+  t,
+  { refuse = 0, verdict = "partial", closed = false, unread = false } = {},
+) {
   const [stops, events, revokes] = [[], [], []];
   const entries = [
     entry(1, "invite", { to_karta_node_id: KARTA }),
     entry(2, "joined", { author_standing_id: SEAT, author_karta_node_id: KARTA }),
-    entry(3, "progress", { author_standing_id: SEAT, line: { key: "k1", verdict: "partial" } }),
+    entry(3, "progress", { author_standing_id: SEAT, line: { key: "k1", verdict } }),
   ];
   const server = createServer(async (req, res) => {
     let body = "";
@@ -70,11 +74,13 @@ export async function api(t, { refuse = 0 } = {}) {
     } else if (/\/channel\/ws\/[^/]+\/event$/.test(url)) {
       events.push(JSON.parse(body || "{}"));
       out = { ended: [], waiting: [SEAT] };
+    } else if (url.startsWith("/cases/v1/rooms/") && url.includes("/history") && unread) {
+      [status, out] = [503, { title: "Unavailable" }];
     } else if (url.startsWith("/cases/v1/rooms/") && url.includes("/history")) {
       const since = Number(new URL(url, "http://x").searchParams.get("since"));
       const items = entries.filter((e) => e.id > since);
       out = { items, cursor: items.length ? items[items.length - 1].id : since, numbering: "case" };
-    } else if (url.startsWith("/cases/v1/rooms/")) out = { status: "open" };
+    } else if (url.startsWith("/cases/v1/rooms/")) out = { status: closed ? "closed" : "open" };
     else status = 404;
     res.writeHead(status, { "content-type": "application/json" });
     res.end(status === 204 ? "" : JSON.stringify(out));
@@ -83,6 +89,16 @@ export async function api(t, { refuse = 0 } = {}) {
   t.after(() => new Promise((r) => server.close(r)));
   return { url: `http://127.0.0.1:${server.address().port}`, stops, events, revokes, entries };
 }
+
+/** The run's own process as its launch recorded it: a pair no process has. */
+const DSH = {
+  pid: 999999,
+  born: "Thu Jan  1 00:00:00 2026",
+  events: "/nonexistent",
+  mark: "orchestra-probe",
+  session: "ses",
+  assigned: "ses",
+};
 
 /** A headless Claude Code run killed mid-turn: its pair gone, its seat standing and bound in
  * `session` (null — not known to this process); the hold record its bridge left beside. */
@@ -102,20 +118,11 @@ export async function crashed(t, a, fields = {}, { session = SEAT_SESSION } = {}
     sat: true,
     closed: "client_exited",
     process_end: { kind: "crashed", signal: "SIGKILL", at: "t", session: "ses" },
-    dsh: {
-      pid: 999999,
-      born: "Thu Jan  1 00:00:00 2026",
-      events: "/nonexistent",
-      mark: "orchestra-probe",
-      session: "ses",
-      assigned: "ses",
-      exit: "SIGKILL",
-    },
+    dsh: { ...DSH, exit: "SIGKILL" },
     ...fields,
   });
   f.row.tree.exit = "observed-exit";
   writeRuns(f.auth, f.runs);
-  // Its socket's token must not carry an end event that only marks the holder gone.
   const name = "host.repo.scripted";
   const path = holdFilePathOf(f.auth, keyOf(f.row.realm, "16", name));
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -132,6 +139,12 @@ export async function crashed(t, a, fields = {}, { session = SEAT_SESSION } = {}
   writeFileSync(path, JSON.stringify(rec), { mode: 0o600 });
   return f;
 }
+
+/** The run's process exited by itself, code 0, its turn completed (LAB on 412b0b68, pi). */
+export const CLEAN = {
+  process_end: { kind: "exited", code: 0, at: "t", session: "ses" },
+  dsh: { ...DSH, final: "completed", exit: "0" },
+};
 
 /** The platform's ownerless call the api wrote after the seat's own revoke. */
 export const platformCall = (f) => ({ realm: f.row.realm, room: "room", karta: 16, invite: 5 });

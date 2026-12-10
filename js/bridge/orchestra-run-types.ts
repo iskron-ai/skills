@@ -146,6 +146,9 @@ export interface Run {
    * (composition_empty, no_join, client_exited); and our own revoke of a gone process's seat by
    * the seat's own session, with no order (own_revoke, #12941). */
   sent?: { order?: string; seat: string; reason: string }[];
+  /** The last judgment of the call's share at an exit or a sleep (orchestra-case-share.ts,
+   * #12941): open, not, or unknown when not read, why, and when — the registry tells it alone. */
+  share_judgment?: { open: boolean | "unknown"; why: string; at: string };
   /** The one revoke of a gone process's seat by its own session (#12941): revoked, gone,
    * refused_<status>, failed …, no_seat_session — never repeated. */
   own_revoke?: string;

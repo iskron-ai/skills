@@ -1,6 +1,7 @@
-// The seat of a bridge-own run whose process is gone — crashed, killed, an exit not clean — goes
-// by the seat's own hand (graph @nks/nks-dev, nodes #12941, #12741; LAB 10.12 on 8.26.0; case
-// №6456 [20], [23], [25], [28]). Never our stop order: nobody alive could confirm it, it expired,
+// The seat of a bridge-own run whose process is gone — crashed, killed, or a clean exit that does
+// not sleep (no open share, the case closed) — goes by the seat's own hand (graph @nks/nks-dev,
+// nodes #12941, #12741; LAB 10.12 on 8.26.0 and on 412b0b68; case №6456 [20], [23], [25], [28],
+// [50]). Never our stop order: nobody alive could confirm it, it expired,
 // and the api ended the seat as a person's — the stop trace, no ownerless call. Never the end
 // event process_died either: the api only marks the holder gone and its sweeper ends the seat an
 // hour later. The session is not returnable, so the daemon revokes the seat itself, once, with the
@@ -12,34 +13,31 @@
 // holder stays the fallback.
 import { revokeStanding } from "../shared/api/places.ts";
 import { dshFailure } from "./orchestra-dsh-proc.ts";
+import { SHARE_CLAIMED } from "./orchestra-dsh-reinvite.ts";
 import { ownTag } from "./orchestra-headless.ts";
 import { runProcess } from "./orchestra-own-proof.ts";
 import type { Run } from "./orchestra-runs.ts";
 import { ORCHESTRA_SESSION_HEADER } from "./orchestra-session.ts";
-import { dshSleepable } from "./orchestra-sleepable.ts";
 import { forgetSeat, seatSessionOf } from "./seatsession.ts";
 
 /** What the pass did: the row ended; kept — not read, nothing sent, the next pass reads again;
- * none — not this path's (a clean end, a stop of ours or of a hand, the process alive). */
+ * none — not this path's (an order of ours still open, the process alive). */
 export type OwnEnd = "ended" | "kept" | "none";
 
-/** The process's end is ours to say: our own process gone by no stop of ours or of a hand, not a
- * clean end. */
-export const ownEndDue = (r: Run): boolean => {
-  const d = r.dsh;
-  return (
-    !!d?.exit &&
-    !!r.standing_id &&
-    !dshSleepable(r) &&
-    !d.signalled &&
-    !d.terminated &&
-    !d.hung &&
-    !d.mismatch &&
-    !r.order_id &&
-    !r.foreign_stop &&
-    r.process_end?.kind !== "quenched"
-  );
-};
+/** Closed outcomes of our own order that say nobody carried it out. */
+const UNSERVED = new Set(["expired", "failed", "refused"]);
+
+/**
+ * Our own process has exited and its seat stands: from here no stop order of ours ever goes to
+ * that seat (LAB 10.12 on 412b0b68: a pi run exited 0 with no open share, our client_exited stop
+ * expired, the api ended the seat as a person's). A clean exit comes here only after the sleep
+ * was judged and not armed (exec-exit.ts); an order of ours still open keeps its own path; a
+ * person's order on the seat is answered by nothing at all.
+ */
+export const ownEndDue = (r: Run): boolean =>
+  !!r.dsh?.exit &&
+  !!r.standing_id &&
+  (!r.order_id || !!r.foreign_stop || UNSERVED.has(r.stop_outcome ?? ""));
 
 /** The one revoke by the seat's own session: its outcome as the row keeps it. */
 async function revokeOwn(base: string, token: string, r: Run, seat: string): Promise<string> {
@@ -72,6 +70,12 @@ export async function endOwnSeat(base: string, token: string, r: Run): Promise<O
     return "kept";
   }
   if (!("gone" in now)) return "none";
+  // A person's order on the seat: its trace stands — no revoke, no order of ours (U6).
+  if (r.foreign_stop) {
+    r.own_revoke = "person_order";
+    r.state = "ended";
+    return "ended";
+  }
   const seat = r.standing_id ?? "";
   const got = await revokeOwn(base, token, r, seat);
   r.own_revoke = got;
@@ -84,6 +88,11 @@ export async function endOwnSeat(base: string, token: string, r: Run): Promise<O
       `own_revoke_not_done ${r.room} ${r.invite} ${seat} ${got} — the seat waits its holder's term\n`,
     );
   r.state = "ended";
-  r.why = dshFailure(r) ?? `${ownTag(r)}_ended_${r.dsh?.final ?? "no_final"}`;
+  // The sleep's own verdict at this exit names the end (the seat left, the share went on).
+  if (!SLEEP_ENDS.has(r.why ?? ""))
+    r.why = dshFailure(r) ?? `${ownTag(r)}_ended_${r.dsh?.final ?? "no_final"}`;
   return "ended";
 }
+
+/** The ends the sleep's judgment names at an exit (orchestra-dsh-dormant.ts goDormant). */
+const SLEEP_ENDS = new Set(["dormant_seat_left", SHARE_CLAIMED]);

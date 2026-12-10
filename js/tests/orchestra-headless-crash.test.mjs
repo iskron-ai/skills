@@ -30,6 +30,38 @@ const share = (n, seat) =>
   });
 const inviteEntry = (n) => entry(n, "invite", { to_karta_node_id: KARTA });
 
+test("a LIVE headless run's empty composition still gets its stop order (#12941: only a gone process gets none)", async (t) => {
+  const n = 312;
+  const o = await leadingHeadless(t, "claude", {
+    env: { FAKE_HEADLESS_HOLD_MS: "120000" },
+    caseRoom: { status: "open", entries: [inviteEntry(n)] },
+  });
+  await o.queue([headlessInvite("claude", n)]);
+  assert.match((await o.step()).out, new RegExp(`invite ${n}: launched`));
+  const seat = await o.seat();
+  const signal = (i, rooms, cause) => ({
+    id: `s${i}`,
+    standing: { id: seat, standing: `@tester:${seat}` },
+    n: i,
+    spawned_for: { invite: n, room: ROOM },
+    cause: cause ?? (rooms.length ? "joined" : "left"),
+    room: { id: ROOM },
+    rooms: rooms.map((id) => ({ id })),
+    at: `2026-11-09T10:00:0${i}Z`,
+    cursor: `c${i}`,
+  });
+  await o.queue([], [signal(1, [ROOM])]);
+  await o.step();
+  await o.until(n, (r) => r.standing_id === seat && r.sat === true, 20_000);
+  await o.queue([], [signal(1, [ROOM]), signal(2, []), signal(3, [], "idle_due")]);
+  await o.step();
+  const stops = o.fake.state.orders.human.filter((h) => h.method === "POST");
+  assert.equal(stops.length, 1, JSON.stringify(o.fake.state.orders.human));
+  assert.equal(stops[0].id, seat);
+  assert.equal(stops[0].body.reason_code, "composition_empty");
+  assert.equal(o.fake.state.orders.human.filter((h) => h.method === "DELETE").length, 0);
+});
+
 test("headless crash with an open share: one own revoke by the seat's session, then the ownerless call inherits", async (t) => {
   const n = 302;
   const call = n + 2;
