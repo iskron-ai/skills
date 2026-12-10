@@ -15,8 +15,8 @@ const paths = {
   personal: "skills/minding/references/personal-realm.md",
   door: "skills/iskron/SKILL.md",
   phrases: "skills/iskron/references/phrasebook.md",
-  align: "skills/iskronify/SKILL.md",
-  template: "skills/iskronify/references/agents-template.md",
+  align: "skills/onboarding/SKILL.md",
+  template: "skills/iskron/references/repo-setup.md",
   agents: "AGENTS.md",
 };
 const texts = Object.fromEntries(

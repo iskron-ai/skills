@@ -7,7 +7,7 @@ node_modules
 .claude/worktrees/
 # рабочие деревья веток — внутри репо, никогда не в индекс
 .worktrees/
-# ролевые файлы субагентов с моделью человека — проекция на машине (iskronify, Шаг 6)
+# локальные ролевые файлы-оверрайды субагентов — вне git (домашний комплект раскладывает prepare --roles)
 .claude/agents/reader.md
 .claude/agents/recaller.md
 .claude/agents/worker.md

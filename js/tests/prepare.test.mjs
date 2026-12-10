@@ -49,9 +49,6 @@ const prepare = (dir, args = []) => {
 };
 
 const read = (dir, f) => readFileSync(join(dir, f), "utf8");
-const settings = (dir) => JSON.parse(read(dir, ".claude/settings.json"));
-const commands = (s, event) =>
-  (s.hooks?.[event] ?? []).flatMap((e) => e.hooks.map((h) => h.command));
 const items = (list) => list.map((x) => (typeof x === "string" ? x : x.item));
 const ADDR = ["--graph", "r7", "--holon", "12", "--agent-role", "34"];
 
@@ -108,7 +105,7 @@ test("чужие записи хуков и прочие ключи settings.jso
   assert.equal(read(dir, ".claude/settings.json"), raw);
 });
 
-test("свои старые проектные хуки старта, пуша и мержа узнаются, не трогаются и названы модели на снятие", () => {
+test("свои старые inline-хуки старта, пуша и мержа снимаются автоматически, а скрипты репо с ветками названы в left (#12949, #7601)", () => {
   const dir = repo();
   mkdirSync(join(dir, ".claude"));
   const start = `echo '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"read Start of the iskron door"}}'`;
@@ -124,11 +121,34 @@ test("свои старые проектные хуки старта, пуша �
     }),
   );
   const { status, out } = prepare(dir, ADDR);
-  assert.equal(status, 3);
-  assert.deepEqual(commands(settings(dir), "SessionStart"), [start]);
-  assert.deepEqual(commands(settings(dir), "PostToolUse"), [push, merge]);
+  assert.equal(status, 0);
+  assert.equal(existsSync(join(dir, ".claude/settings.json")), false);
+  for (const f of ["hook.start.cleaned", "hook.push.cleaned", "hook.merge.cleaned"]) {
+    assert.ok(out.done.includes(f), f);
+  }
+
+  // Script-backed hooks (which may carry repository merge gates, #7601) are preserved and reported in left
+  const scripted = repo();
+  mkdirSync(join(scripted, ".claude/hooks"), { recursive: true });
+  writeFileSync(
+    join(scripted, ".claude/hooks/rites.sh"),
+    `#!/usr/bin/env sh\n${start}\n${push}\n${merge}\n`,
+  );
+  writeFileSync(
+    join(scripted, ".claude/settings.json"),
+    JSON.stringify({
+      hooks: {
+        SessionStart: [{ hooks: [{ type: "command", command: "sh .claude/hooks/rites.sh" }] }],
+        PostToolUse: [
+          { matcher: "Bash", hooks: [{ type: "command", command: "sh .claude/hooks/rites.sh" }] },
+        ],
+      },
+    }),
+  );
+  const scriptedRes = prepare(scripted, ADDR);
+  assert.equal(scriptedRes.status, 3);
   for (const f of ["hook.start", "hook.push", "hook.merge"]) {
-    const left = out.left.find((x) => x.item === f);
+    const left = scriptedRes.out.left.find((x) => x.item === f);
     assert.match(left?.why ?? "", /несёт поставка.*сними/, f);
   }
 });

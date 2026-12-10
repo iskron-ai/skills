@@ -1,16 +1,25 @@
-// Read-only legacy inspection for `prepare` (graph @nks/nks-dev, nodes #12877, #12884):
-// detects foreign covers and leftover repo-local hook files without mutating repository settings.
-import { existsSync, readFileSync } from "node:fs";
+// Legacy inspection and deterministic cleanup for `prepare` (graph @nks/nks-dev, nodes #12877,
+// #12884, #12949, #7601): removes pure single-purpose inline hooks written by earlier deliveries
+// from `.claude/settings.json` and pure generated `.opencode/plugins/<product>-rituals.js`, while
+// preserving user hooks, multi-branch scripts, and custom merge-gate plugins.
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmdirSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
-import { COVER, PREPARE } from "../delivery/index.ts";
+import { COVER, PREPARE, PRODUCT } from "../delivery/index.ts";
 import { readDirectBinding } from "../shared/binding.ts";
 import { stampOf } from "../shared/cover.ts";
 import { words } from "../shared/lang.ts";
-import { ownRitualsPlugin } from "../shared/ritualcover.ts";
-import { cmd, hooksOf, KNOWN, knownOf, type RiteKind, type Settings } from "./hookkinds.ts";
+import { escapeRe } from "../shared/regex.ts";
+import { cmd, hooksOf, KNOWN, type RiteKind, type Settings } from "./hookkinds.ts";
 import { type Outcome } from "./preparehooks.ts";
-import { opaque } from "./preparescripts.ts";
+import { knownHook, opaque } from "./preparescripts.ts";
 
 export function foreignCoverRefusal(dir: string): string | null {
   if (readDirectBinding(dir, { ...COVER, noMigrate: true })) return null;
@@ -25,13 +34,68 @@ export function foreignCoverRefusal(dir: string): string | null {
   }
 }
 
-export function checkOpencode(root: string, out: Outcome): void {
-  if (ownRitualsPlugin(root)) out.left.push("opencode.rituals");
+function tryRmdirEmpty(dir: string): void {
+  try {
+    if (existsSync(dir) && readdirSync(dir).length === 0) rmdirSync(dir);
+  } catch {}
 }
 
-/** Read-only inspection of legacy repo-local Claude hooks so migration knows to remove duplicates. */
-export function reportLegacyClaudeHooks(root: string, on: ReadonlySet<string>, out: Outcome): void {
-  const path = join(root, ".claude", "settings.json");
+export function cleanOpencodeRituals(root: string, out: Outcome, clean = true): void {
+  const pluginsDir = join(root, ".opencode", "plugins");
+  if (!existsSync(pluginsDir)) return;
+  let names: string[];
+  try {
+    names = readdirSync(pluginsDir).filter((f) => /ritual/i.test(f));
+  } catch {
+    return;
+  }
+  if (!names.length) return;
+  if (!clean) {
+    out.left.push("opencode.rituals");
+    return;
+  }
+  const ourIdRe = new RegExp(`id:\\s*["']${escapeRe(PRODUCT)}-rituals["']`);
+  let leftAny = false;
+  for (const name of names) {
+    const file = join(pluginsDir, name);
+    let src: string;
+    try {
+      src = readFileSync(file, "utf8");
+    } catch {
+      leftAny = true;
+      continue;
+    }
+    const hasCustomGate = /(?:merge[_-]?gate|pr\s+merge[\s\S]{0,160}throw)/i.test(src);
+    if (ourIdRe.test(src) && !hasCustomGate) {
+      unlinkSync(file);
+      out.done.push("opencode.rituals.cleaned");
+    } else {
+      leftAny = true;
+    }
+  }
+  if (leftAny) out.left.push("opencode.rituals");
+  tryRmdirEmpty(pluginsDir);
+  tryRmdirEmpty(join(root, ".opencode"));
+}
+
+function flagUnreadStart(root: string, s: Settings, on: ReadonlySet<string>, out: Outcome): void {
+  const start = KNOWN["hook.start"];
+  const unread = hooksOf(s, start.event, start.on).find((h) => opaque(root, cmd(h)));
+  if (on.has("start") && !out.left.includes("hook.start") && unread) {
+    out.left.push("hook.start");
+    (out.named ??= {})["hook.start"] = cmd(unread);
+  }
+}
+
+/** Clean pure inline legacy Claude hooks in place; leave script-backed or opaque hooks in `left`. */
+export function cleanLegacyClaudeHooks(
+  root: string,
+  on: ReadonlySet<string>,
+  out: Outcome,
+  clean = true,
+): void {
+  const claudeDir = join(root, ".claude");
+  const path = join(claudeDir, "settings.json");
   if (!existsSync(path)) return;
   let s: Settings | null = null;
   try {
@@ -41,14 +105,70 @@ export function reportLegacyClaudeHooks(root: string, on: ReadonlySet<string>, o
     return;
   }
   if (!s) return;
-  const carried: RiteKind[] = ["hook.start", "hook.push", "hook.merge"];
-  for (const kind of carried) {
-    if (on.has(kind.slice("hook.".length)) && knownOf(root, s, kind).length) out.left.push(kind);
+
+  if (!clean) {
+    for (const kind of ["hook.start", "hook.push", "hook.merge"] as const) {
+      if (!on.has(kind.slice("hook.".length))) continue;
+      const k = KNOWN[kind];
+      const own = hooksOf(s, k.event, k.on).some((h) => knownHook(root, cmd(h), k.known));
+      if (own) out.left.push(kind);
+    }
+    flagUnreadStart(root, s, on, out);
+    return;
   }
-  const start = KNOWN["hook.start"];
-  const unread = hooksOf(s, start.event, start.on).find((h) => opaque(root, cmd(h)));
-  if (on.has("start") && !out.left.includes("hook.start") && unread) {
-    out.left.push("hook.start");
-    (out.named ??= {})["hook.start"] = cmd(unread);
+
+  let changed = false;
+  const kinds: RiteKind[] = ["hook.start", "hook.guard", "hook.push", "hook.merge"];
+  for (const kind of kinds) {
+    const riteName = kind.slice("hook.".length);
+    if (!on.has(riteName)) continue;
+    const k = KNOWN[kind];
+    const entries = s.hooks?.[k.event];
+    if (!Array.isArray(entries)) continue;
+    let cleanedThisKind = false;
+    let scriptHeld = false;
+    for (const entry of entries) {
+      if (!k.on(entry.matcher) || !Array.isArray(entry.hooks)) continue;
+      entry.hooks = entry.hooks.filter((h) => {
+        const c = cmd(h);
+        if (!opaque(root, c) && k.known(c)) {
+          cleanedThisKind = true;
+          changed = true;
+          return false;
+        }
+        if (opaque(root, c) && knownHook(root, c, k.known)) scriptHeld = true;
+        return true;
+      });
+    }
+    const hooksMap = s.hooks;
+    if (hooksMap) {
+      hooksMap[k.event] = entries.filter((e) => !Array.isArray(e.hooks) || e.hooks.length > 0);
+      if (hooksMap[k.event]?.length === 0) delete hooksMap[k.event];
+    }
+    if (cleanedThisKind) out.done.push(`${kind}.cleaned`);
+    if (scriptHeld && kind !== "hook.guard") out.left.push(kind);
+  }
+  if (s.hooks && Object.keys(s.hooks).length === 0) {
+    delete s.hooks;
+    changed = true;
+  }
+  const perms = s.permissions as { deny?: unknown; allow?: unknown } | undefined;
+  if (perms && Array.isArray(perms.deny) && perms.deny.includes("AskUserQuestion")) {
+    perms.deny = perms.deny.filter((x) => x !== "AskUserQuestion");
+    if ((perms.deny as unknown[]).length === 0) delete perms.deny;
+    if (Object.keys(perms).length === 0) delete s.permissions;
+    out.done.push("permissions.AskUserQuestion.cleaned");
+    changed = true;
+  }
+
+  flagUnreadStart(root, s, on, out);
+
+  if (changed) {
+    if (Object.keys(s).length === 0) {
+      unlinkSync(path);
+      tryRmdirEmpty(claudeDir);
+    } else {
+      writeFileSync(path, `${JSON.stringify(s, null, 2)}\n`);
+    }
   }
 }

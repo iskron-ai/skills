@@ -68,7 +68,7 @@ export function sectionsOf(text: string): Sections {
 
 /** Nearest binding between dir and ceiling (repo root when inside git, else stopping before $HOME). */
 function boundInScope(dir: string, ceiling: string | null, cover: CoverKeys, authDir?: string) {
-  if (ceiling) migrateLegacyCover(ceiling, cover);
+  if (ceiling) migrateLegacyCover(ceiling, cover, authDir);
   return findBindingUpward(dir, cover, authDir, ceiling);
 }
 

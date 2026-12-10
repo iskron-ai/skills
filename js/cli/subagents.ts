@@ -28,7 +28,7 @@ const BRIDGE_RE = new RegExp(
   `${escapeRe(BRIDGE_NAME)}|(^|[\\\\/"'\\s])${PRODUCT_PATTERN}[^\\\\/"'\\s]*\\.mjs`,
 );
 /** Graph server prefixes of the projection template, removed whenever none of our own were found. */
-const TEMPLATE_PARENTS = [
+export const TEMPLATE_PARENTS = [
   `mcp__${BRIDGE_NAME}`,
   `mcp__plugin_${PLUGIN_NAME}_${PRODUCT}`,
   `mcp__${PRODUCT}`,
@@ -142,7 +142,7 @@ export function graphServer(url: string): boolean {
 }
 
 /** Bridge servers the subagent inherits from its caller: their tools must go into disallowedTools. */
-function parentBridges(root: string): string[] {
+export function parentBridges(root: string): string[] {
   const found = new Set<string>();
   const scan = (servers: unknown, prefix: (n: string) => string) => {
     if (!servers || typeof servers !== "object") return;

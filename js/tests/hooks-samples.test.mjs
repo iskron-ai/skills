@@ -18,7 +18,8 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const templatePath =
-  process.env.ISKRON_HOOKS_TEMPLATE ?? join(root, "skills", "iskronify", "references", "hooks.md");
+  process.env.ISKRON_HOOKS_TEMPLATE ??
+  join(root, "skills", "establish-mcp", "references", "hooks.md");
 
 const cwd = mkdtempSync(join(tmpdir(), "hook-samples-"));
 after(() => rmSync(cwd, { recursive: true, force: true }));

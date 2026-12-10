@@ -74,7 +74,7 @@ export const ROOT_SEAT: Readonly<Record<Lang, RootSeatWords>> = {
     notSeated: (why) =>
       `Искрон: сессия не посажена — ${why}; место — словом человека или iskron_stand.`,
     realign: (why, file) =>
-      `Искрон: сессия не посажена — ${why}. Выровняй ${file} через iskronify; граф и роль не угадывай. Однозначная обложка — посадка повторится сама.`,
+      `Искрон: сессия не посажена — ${why}. Подключи папку через onboarding (или prepare --ensure) и проверь ${file}; граф и роль не угадывай. Однозначная привязка — посадка повторится сама.`,
     refused: (text) => `посадка сорвалась: ${text}`,
     ownOther: (place, karta, realm) =>
       `Искрон: сессия держит место ${place} — роль #${karta} в ${realm}; роль или граф не совпадают с обложкой. Для смены — iskron_stand с take либо явное снятие текущего места (revoke).`,
@@ -110,7 +110,7 @@ export const ROOT_SEAT: Readonly<Record<Lang, RootSeatWords>> = {
     notSeated: (why) =>
       `Iskron: the session is not seated — ${why}; a seat comes by the human's word or iskron_stand.`,
     realign: (why, file) =>
-      `Iskron: the session is not seated — ${why}. Align the repository with the iskronify skill from valid sources; do not guess the graph or the role — ask what cannot be determined by the alignment procedure. Seating repeats by itself as soon as the cover ${file} becomes unambiguous.`,
+      `Iskron: the session is not seated — ${why}. Attach the folder with the onboarding skill (or prepare --ensure) from valid sources and check ${file}; do not guess the graph or the role. Seating repeats by itself as soon as the cover ${file} becomes unambiguous.`,
     refused: (text) => `seating failed: ${text}`,
     ownOther: (place, karta, realm) =>
       `Iskron: the session holds seat ${place} — role #${karta} in ${realm}; its role or graph differs from the cover. To change seats, use iskron_stand with take or explicitly revoke the held seat.`,

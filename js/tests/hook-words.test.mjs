@@ -47,7 +47,7 @@ const cases = [
   ["RITES.again", ["Самопроверка этапа"], 120, [/повторный пуш/, /не отгрузка/, /самопроверка дельты/, /Самопроверка этапа/, /ревью — раз на готовую пачку/]],
   ["RITES.again", [], 110, [/повторный пуш/, /не отгрузка/, /самопроверка дельты/, /AGENTS\.md/, /ревью — раз на готовую пачку/]],
   ["RITES.merge", ["1506", "Жизненный цикл сессии", "Мерж → граф"], 190, [/AGENTS.md/, /#1506/, /Жизненный цикл сессии/, /Мерж → граф/]],
-  ["RITES.early", ["r5"], 150, [/r5/, /iskronify/, /Первый граф/, /не выдумывай/]],
+  ["RITES.early", ["r5"], 150, [/r5/, /onboarding/, /prepare --ensure/, /не выдумывай/]],
   ["COMPACTION.keep", ["931", "agent", "r5"], 200, [/#931/, /agent/, /r5/, /мост/, /дел/, /номер/, /iskron/]],
   ["COMPACTION.back", ["931", "agent", "r5"], 260, [/#931/, /agent/, /r5/, /мост/, /iskron/, /recall/]],
   ["COMPACTION.bare", [], 200, [/iskron/, /recall/]],
@@ -55,7 +55,7 @@ const cases = [
   ["LAUNCH.notSeated", ["отказ", "3494", "iskron_case(realm, action=join)"], 280, [/спутник/, /запустивш/, /iskron_stand/, /3494/, /action=join/, /без графа/]],
   ["ROOT_SEAT.seated", ["agent", "931", "r5", "AGENTS.md"], 200, [/agent/, /931/, /r5/, /подписаны/, /предварительное/, /без take/]],
   ["ROOT_SEAT.ownSeated", ["agent", "931", "r5", "AGENTS.md"], 160, [/своим/, /agent/, /подписаны/, /take/]],
-  ["ROOT_SEAT.realign", ["нет роли", "AGENTS.md"], 210, [/iskronify/, /не угадывай/, /сама/, /AGENTS.md/]],
+  ["ROOT_SEAT.realign", ["нет роли", "AGENTS.md"], 210, [/onboarding/, /не угадывай/, /сама/, /AGENTS.md/]],
   ["PLUGIN.dead", ["4000"], 160, [/4000/, /connect/, /register/]],
   ["PLUGIN.stoppedTurn", ["СТОП: работу кончи, место не занимай"], 160, [/СТОП/, /человек/, /iskron_stand/]],
   ["PLUGIN.evicted", ["4003"], 300, [/4003/, /имя.N/, /iskron_stand/, /take=true/, /человека/]],
@@ -100,7 +100,7 @@ test("launch and satellite words address the receipt and keep progress in lines"
 });
 
 test("guard sample matches the executable source word", () => {
-  const sample = readFileSync("skills/iskronify/references/hooks.md", "utf8");
+  const sample = readFileSync("skills/establish-mcp/references/hooks.md", "utf8");
   assert.ok(sample.includes(words.PREPARE.ru.guard("<Граф>", "<Раздел персистентности>")));
 });
 
