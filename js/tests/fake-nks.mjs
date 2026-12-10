@@ -848,6 +848,7 @@ export async function startFakeNks(opts = {}) {
         if (named !== undefined && harnessOf(pl) !== named) continue;
         if (vest && asked.reason !== "harness_session_deleted") {
           waiting.push(pl.standing_id);
+          (st.holderGone ??= new Set()).add(pl.standing_id); // its holder's return clears it
           continue;
         }
         chan.places.delete(realm);
@@ -1900,6 +1901,7 @@ export async function startFakeNks(opts = {}) {
           if (seatId && typeof a.model === "string" && a.model) st.seatModels.set(seatId, a.model);
           // The MCP session the register bound the seat in (#12941): a revoke with it is the seat's own.
           if (seatId && sid) (st.seatSessions ??= new Map()).set(seatId, sid);
+          if (seatId) st.holderGone?.delete(seatId); // the holder's return (#12731)
           if (reg.added) {
             // Место рядом на канале: на доске его графа, слушает — если сокет канала открыт.
             const listening = [...st.ws].some((s) => st.wsChans.get(s) === reg.channel);

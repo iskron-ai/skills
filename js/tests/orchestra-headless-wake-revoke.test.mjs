@@ -31,6 +31,59 @@ const share = (n, seat) =>
   });
 const inviteEntry = (n) => entry(n, "invite", { to_karta_node_id: KARTA });
 
+/** A headless run asleep on its open share, then woken by a word its harness refuses. */
+async function refusedWake(t, n, env = {}) {
+  const o = await leadingHeadless(t, "claude", {
+    env: { FAKE_HEADLESS_HOLD_MS: "1000", FAKE_CLAUDE_MODE: "fail-continue", ...env },
+    caseRoom: { status: "open", entries: [inviteEntry(n)] },
+  });
+  // As LAB's api: the dead session's notice keeps the seat waiting for its holder.
+  o.fake.state.endVest = true;
+  await o.queue([headlessInvite("claude", n)]);
+  assert.match((await o.step()).out, new RegExp(`invite ${n}: launched`));
+  const seat = await o.seat();
+  await o.room("open", [share(n, seat), inviteEntry(n)]);
+  await o.queue([], [{ cursor: `s-${n}`, spawned_for: { invite: n, room: ROOM }, standing: seat }]);
+  await o.step();
+  await o.until(n, (r) => r.standing_id === seat, 20_000);
+  await o.until(n, (r) => r.state === "dormant", 30_000);
+  return { o, seat };
+}
+
+const wake = async (o, n, seat) => {
+  await o.room("open", [
+    share(n, seat),
+    inviteEntry(n),
+    entry(n + 1, "said", { to_standing_id: seat }),
+  ]);
+  const woke = await o.step();
+  assert.match(
+    woke.out,
+    new RegExp(`invite ${n}: dormant_woken_${n + 1}, claude_exit_1`),
+    woke.out,
+  );
+};
+
+// LAB 10.12 on b25f5c62, pi U12946: the dead session's death window had closed its MCP session
+// and laid the end notice (holder_gone) before the wake; the revoke carried that session and the
+// api read it as a person's — the stop trace, no ownerless call. No session holds the seat now:
+// nothing is sent, the holder's hour stays.
+test("headless: a refused wake after the seat's session ended sends no revoke a person's hand would be", async (t) => {
+  const n = 252;
+  const { o, seat } = await refusedWake(t, n, { ISKRON_BRIDGE_DEATH_MS: "300" });
+  const st = o.fake.state;
+  assert.ok(st.dead.has(st.seatSessions.get(seat)), "the seat's MCP session was closed");
+  assert.ok(st.holderGone?.has(seat), "the seat waits for its holder");
+  await wake(o, n, seat);
+  const ended = await o.until(
+    n,
+    (r) => r.state === "ended" && !!r.own_revoke && r.own_revoke !== "due",
+    30_000,
+  );
+  assert.equal(ended.own_revoke, "no_seat_session", JSON.stringify(ended));
+  assert.deepEqual(st.orders.human, [], "no DELETE, no stop");
+});
+
 test("headless: a refused wake ends the run and its seat goes by one own revoke; the ownerless call raises anew", async (t) => {
   const n = 242;
   const o = await leadingHeadless(t, "claude", {

@@ -38,7 +38,13 @@ export function boundByHeaderSign(s: {
 /** The MCP session the seat was last bound in; null — not known to this process. */
 export const seatSessionOf = (seat: string): string | null => bound.get(seat) ?? null;
 
-/** The seat is over: its binding is forgotten. */
+/** The seat is over, or waits for its holder (the end notice's `waiting`, #12730): its binding
+ * is forgotten — a revoke with that session would be read as a person's (LAB 10.12, pi U12946). */
 export const forgetSeat = (seat: string): void => {
   bound.delete(seat);
 };
+
+/** The MCP session closed (sessionclose.ts): no seat is held in it any more. */
+export function sessionEnded(session: string): void {
+  for (const [seat, s] of bound) if (s === session) bound.delete(seat);
+}
