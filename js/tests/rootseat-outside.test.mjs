@@ -21,7 +21,7 @@ test("(m) вне git, дефектный AGENTS.md — «не посажена»
   const r = await oc.turn("root", "привет");
   const word = ROOT_SEAT.ru.notSeated(ROOT_SEAT.ru.noFrontmatter("AGENTS.md"));
   assert.ok(r.system.includes(word), look(oc, r));
-  assert.ok(!r.told.includes(ALIGN) && !r.told.includes("iskronify"), look(oc, r));
+  assert.ok(!r.told.includes(ALIGN) && !r.told.includes("onboarding"), look(oc, r));
   writeAgents(project);
   await oc.toolAfter("root", "write", {});
   const next = await oc.turn("root", "ещё");

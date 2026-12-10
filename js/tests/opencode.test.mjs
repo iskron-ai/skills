@@ -10885,11 +10885,11 @@ for (const probe of [
       const before = Date.now();
       const text = await rec.prompt("onboard", "hello");
       const elapsed = Date.now() - before;
-      assert.equal(text.includes("onboarding"), !!probe.word, text);
       const line =
         probe.lang === "en"
           ? "This folder is not yet attached — offer the person the onboarding skill; it does not hold up their request."
           : "Папка не подключена к Искрону: предложи человеку onboarding; его запрос это не задерживает.";
+      assert.equal(text.includes(line), !!probe.word, text);
       // A broken cover file also gets the seating's reason line before the invitation.
       if (probe.word && probe.agents === undefined) assert.equal(text, `hello\n${line}`);
       if (probe.word) assert.ok(text.endsWith(`\n${line}`) && text.split(line).length === 2, text);

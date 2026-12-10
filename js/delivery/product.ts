@@ -80,8 +80,8 @@ export const DEFAULT_SERVER_URL = SERVER_URLS[DEFAULT_LANG];
 
 /**
  * Код `node -e` единой формы записи моста-спутника: путь к дому из homedir, путь в
- * argv[1], импорт моста. Эталон: копии в ролевых файлах и delegation.md сверяет
- * с ним `make validate` (норма — skills/iskronify/references/delegation.md).
+ * argv[1], импорт моста. Эталон: копии в ролевых файлах и справках сверяет
+ * с ним `make validate` (норма — skills/standing/references/delegation.md, #12948).
  */
 export const SATELLITE_CODE =
   "const p=require('path').join(require('os').homedir(),'.iskron-bridge','iskron-bridge.mjs');process.argv.splice(1,0,p);import(require('url').pathToFileURL(p).href)";

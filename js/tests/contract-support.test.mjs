@@ -8,7 +8,7 @@ import { bash, COVER, opencode, repo, start } from "./rites-kit.mjs";
 
 const old = COVER.replace("contract: 39", "contract: 38");
 const warning =
-  "Папка несёт старую обложку (контракт 38); старые хуки не удалены. Привязка папки — .iskron.yaml: старый блок переводят `prepare --ensure` и мост сами; iskronify — только по просьбе человека";
+  "Папка несёт старую обложку (контракт 38); старые хуки не удалены. Привязка папки — .iskron.yaml: старый блок и локальные хуки снимает `prepare --ensure`";
 
 test("Claude startup warns even when the repository holds its own start hook", () => {
   const dir = repo({

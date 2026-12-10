@@ -8,8 +8,9 @@
 // warned of all the same, and a repository with no sign of alignment (shared/reposigns.ts)
 // hears the onboarding invitation (#11071).
 /* eslint-disable @typescript-eslint/no-explicit-any -- dsh SDK objects without a schema */
-import { COVER, DSH, ONBOARD_START, REPO_SIGNS } from "../delivery/index.ts";
+import { COVER, COVER_MIGRATE, DSH, ONBOARD_START, REPO_SIGNS } from "../delivery/index.ts";
 import { repoContractWarning } from "../shared/covercontract.ts";
+import { consumeCoverMigrationNotice } from "../shared/folderreg.ts";
 import { wordsIn } from "../shared/lang.ts";
 import { repoSigns } from "../shared/reposigns.ts";
 import { ritualCover, startWord } from "../shared/ritualcover.ts";
@@ -40,12 +41,27 @@ export function startText(
       ? W.startResumed()
       : W.startListen();
   const start = cover?.on.has("start") ? [startWord(cover), tail].join("\n\n") : null;
+  const mig =
+    seat &&
+    COVER.bindingFile &&
+    cover?.role &&
+    seat.karta.replace(/^#/, "") === cover.role.replace(/^#/, "")
+      ? consumeCoverMigrationNotice(dir, authDir)
+      : null;
+  const migWord =
+    mig && COVER.bindingFile
+      ? wordsIn(COVER_MIGRATE, cover?.lang).notice(
+          COVER.bindingFile,
+          COVER.file,
+          mig.dropped.join(", "),
+        )
+      : null;
   // A repository never aligned for the agent: the invitation, after the seat's word (#11071).
   const invite =
     repoSigns(dir, "dsh", REPO_SIGNS, COVER, authDir).verdict === "invite"
       ? wordsIn(ONBOARD_START, cover?.lang).start()
       : null;
-  return [warning, start, invite].filter(Boolean).join("\n\n") || null;
+  return [warning, start, migWord, invite].filter(Boolean).join("\n\n") || null;
 }
 
 /**

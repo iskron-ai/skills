@@ -112,18 +112,15 @@ for (const [n, p] of [["--bridge", bridge], ["--plugin", plugin], ["--skills", s
 if ((statSync(tokenFile).mode & 0o077) !== 0) fail(2, `${tokenFile} is readable by others — chmod 600`);
 const skillDirs = readdirSync(skills).filter((d) => existsSync(join(skills, d, "SKILL.md")));
 if (!skillDirs.length) fail(2, `--skills: no <name>/SKILL.md under ${skills}`);
-// The role files of the set (iskronify's delegation parts): each ```markdown block with a name.
-const roles = [];
-if (!noRoles)
-  for (const f of ["delegation-1.md", "delegation-2.md"]) {
-    const p = join(skills, "iskronify/references", f);
-    if (!existsSync(p)) continue;
-    for (const [, fm, body] of readFileSync(p, "utf8").matchAll(/```markdown\n---\n([\s\S]*?)\n---\n([\s\S]*?)\n```/g)) {
-      const name = fm.match(/^name: ([\w-]+)$/m)?.[1];
-      const description = fm.match(/^description: (.+)$/m)?.[1];
-      if (name && description) roles.push({ name, description, body: body.trim() });
-    }
-  }
+// The role files of the set (js/delivery/roles.ts): projected into OpenCode subagents.
+const { ROLES } = await import("../js/delivery/roles.ts");
+const roles = noRoles
+  ? []
+  : ROLES.map((r) => ({
+      name: r.name,
+      description: JSON.stringify(r.description.ru),
+      body: r.body.ru.trim(),
+    }));
 const token = readFileSync(tokenFile, "utf8").trim();
 if (!token) fail(2, "empty token file");
 const { secrets, remember: rememberSecrets, scrub } = secretScrubber(token);

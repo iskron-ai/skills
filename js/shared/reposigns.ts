@@ -94,7 +94,7 @@ function startHook(settings: string | null, mark: RegExp): boolean {
 
 function scopedBinding(dir: string, ceiling: string | null, cover: CoverKeys, authDir?: string) {
   if (!cover.bindingFile) return null;
-  if (ceiling) migrateLegacyCover(ceiling, cover);
+  if (ceiling) migrateLegacyCover(ceiling, cover, authDir);
   return findBindingUpward(dir, cover, authDir, ceiling);
 }
 

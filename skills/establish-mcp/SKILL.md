@@ -125,7 +125,7 @@ node ~/.iskron-bridge/iskron-bridge.mjs use en      # mcp.iskron.ai; use ru — 
 node ~/.iskron-bridge/iskron-bridge.mjs update
 ```
 
-Кладёт свежий мост, плагин OpenCode (если стоит) и `SETUP.md` в дом и печатает «Дальше»: скиллы обновляет канал харнеса по свежему `SETUP.md`, затем **перезапусти сессии** — мост прежней сборки живёт до конца своей. Какая сборка стоит — `node <мост> --version`.
+Кладёт свежий мост, плагин OpenCode (если стоит), `SETUP.md` и домашний комплект ролевых файлов субагентов без пина модели (`~/.claude/agents/*.md`, `~/.config/opencode/agents/*.md`, #12948; отдельно без обновления моста — `node ~/.iskron-bridge/iskron-bridge.mjs prepare --roles`) в дом и печатает «Дальше»: скиллы обновляет канал харнеса по свежему `SETUP.md`, затем **перезапусти сессии** — мост прежней сборки живёт до конца своей. В рабочей папке `node ~/.iskron-bridge/iskron-bridge.mjs prepare` снимает устаревшие проектные копии наших хуков из `.claude/settings.json` и чистый `.opencode/plugins/iskron-rituals.js` (сохраняя пользовательские хуки и скрипты с собственными ветками), а старую плоскую YAML-обложку `AGENTS.md` переводит на месте в `.iskron.yaml`. Какая сборка стоит — `node <мост> --version`.
 
 ## Оркестратор моста — агенты поднимаются сами
 

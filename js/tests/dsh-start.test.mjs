@@ -193,10 +193,10 @@ test("an unsupported cover contract is warned of before the start word", (t) => 
   // Since the binding moved to .iskron.yaml (#11662, #12885): the old cover is translated by
   // `prepare --ensure` and the bridge, and iskronify is offered only at the human's request —
   // never prescribed by a contract number.
-  assert.doesNotMatch(warning, /прогон iskronify|до 44/, warning);
+  assert.doesNotMatch(warning, /iskronify|до 44/, warning);
   assert.match(warning, /\.iskron\.yaml/, warning);
   assert.match(warning, /prepare --ensure/, warning);
-  assert.match(warning, /iskronify — только по просьбе человека/, warning);
+  assert.match(warning, /старый блок и локальные хуки снимает/, warning);
 });
 
 test("a supported cover contract — no warning", (t) => {

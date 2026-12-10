@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { CONTRACT_SUPPORT } from "../delivery/contract.ts";
 import { COVER } from "../delivery/patterns/cover.ts";
 import { CHILD, coverBlock, fences, repeatedKeys, TOP, unquote } from "./coverblock.ts";
-import type { FolderBindingData } from "./folderreg.ts";
+import { type FolderBindingData, recordCoverMigrationNotice } from "./folderreg.ts";
 
 export interface MigratableKeys {
   readonly bindingFile?: string;
@@ -152,7 +152,11 @@ function stripBlock(text: string, root: string): string {
 }
 
 /** Migrate legacy YAML cover block in dir into bindingFile in place; true when migrated. */
-export function migrateLegacyCover(dir: string, cover: MigratableKeys = COVER): boolean {
+export function migrateLegacyCover(
+  dir: string,
+  cover: MigratableKeys = COVER,
+  authDir?: string,
+): boolean {
   if (!cover.bindingFile || cover.noMigrate || isLinkedWorktree(dir)) return false;
   const target = join(dir, cover.bindingFile);
   if (existsSync(target)) return false;
@@ -186,6 +190,8 @@ export function migrateLegacyCover(dir: string, cover: MigratableKeys = COVER): 
   };
   const repository = existsSync(join(dir, ".git")) ? originRepository(dir) : null;
   if (repository && !data.repository) data.repository = repository;
+  const boundSet = new Set<string>(BINDING_FIELDS);
+  const dropped = [...block.keys()].filter((k) => !boundSet.has(k));
   try {
     writeFileSync(target, renderBindingYaml(data), { flag: "wx" });
   } catch {
@@ -193,6 +199,9 @@ export function migrateLegacyCover(dir: string, cover: MigratableKeys = COVER): 
   }
   try {
     writeFileSync(agentsPath, stripBlock(text, cover.root));
+    try {
+      recordCoverMigrationNotice(dir, dropped, authDir);
+    } catch {}
     return true;
   } catch {
     try {
