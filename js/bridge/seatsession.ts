@@ -5,6 +5,8 @@
 // seat's own hand (ended_by self); without it, or with another session, it is a person's. The
 // daemon's orchestrator reads it to revoke the seat of a run whose process died. Process-wide, by
 // seat id: the daemon's sessions and its orchestrator share it; a restarted daemon knows none.
+import { log } from "./streams.ts";
+
 const bound = new Map<string, string>();
 
 /** The main seat's id as the session holds it, handed down at load (standing.ts): this module
@@ -17,6 +19,20 @@ export const mainSeatIdBy = (read: () => string | null): void => {
 /** The seat is bound in `session` now; `seat` — the main seat by default. */
 export function seatBoundIn(session: string | null, seat: string | null = mainSeat()): void {
   if (session && seat) bound.set(seat, session);
+}
+
+/** The session's standing bound by the server's sign on the handshake's standing header
+ * (transport.ts, #11403): the session is the binding now, the seat's session with it, said once. */
+export function boundByHeaderSign(s: {
+  sessionId: string | null;
+  standingSession: string | null;
+  standing: { name?: string } | null;
+}): void {
+  s.standingSession = s.sessionId;
+  seatBoundIn(s.sessionId);
+  log(
+    `standing bound by the handshake header (${s.standing?.name ?? "unnamed"}) — no register replay`,
+  );
 }
 
 /** The MCP session the seat was last bound in; null — not known to this process. */
