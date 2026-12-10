@@ -25,7 +25,9 @@ const entry = (id, kind, extra = {}) => ({
   ...extra,
 });
 
-test("continuation exits 7 before session: sleep retains exit proof and closed case removes tree", async (t) => {
+// The harness's refusal of the return ends the run (#12748 → #12741, #12946): the exit proof the
+// rollback kept lets the ordinary cleanup take the tree.
+test("continuation exits 7 before session: the run ends with its exit proof and the tree goes", async (t) => {
   if (process.env.ISKRON_NODE) return t.skip("the probe clock requires NODE_OPTIONS");
   const first = entry(31, "invite", { to_karta_node_id: KARTA });
   const share = entry(30, "progress", {
@@ -43,13 +45,11 @@ test("continuation exits 7 before session: sleep retains exit proof and closed c
   await o.until(31, (r) => r.state === "dormant", 30_000);
   await o.room("open", [share, first, entry(32, "said", { to_standing_id: SEAT })]);
   assert.match((await o.step()).out, /dormant_woken_32, dsh_exit_7/);
-  const slept = o.run(31);
-  assert.equal(slept.state, "dormant");
-  assert.ok(slept.tree.exit, "the observed client exit is retained");
-  assert.equal(slept.closed, "client_exited");
-  await o.room("closed", [first]);
-  await o.step();
-  const ended = await o.until(31, (r) => r.state === "ended" && r.tree?.state === "removed");
-  assert.equal(ended.why, "dormant_case_closed");
+  const failed = o.run(31);
+  assert.equal(failed.state, "ended");
+  assert.equal(failed.why, "wake_failed_dsh_exit_7");
+  assert.ok(failed.tree.exit, "the observed client exit is retained");
+  assert.equal(failed.closed, "client_exited");
+  const ended = await o.until(31, (r) => r.tree?.state === "removed");
   assert.equal(existsSync(ended.worktree), false);
 });

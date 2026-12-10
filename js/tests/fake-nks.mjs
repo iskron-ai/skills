@@ -848,6 +848,7 @@ export async function startFakeNks(opts = {}) {
         if (named !== undefined && harnessOf(pl) !== named) continue;
         if (vest && asked.reason !== "harness_session_deleted") {
           waiting.push(pl.standing_id);
+          (st.holderGone ??= new Set()).add(pl.standing_id); // its holder's return clears it
           continue;
         }
         chan.places.delete(realm);
@@ -1754,6 +1755,20 @@ export async function startFakeNks(opts = {}) {
             };
             return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
           }
+          // api (LAB 10.12, #12942): a seat stood for one launch pair refuses a register carrying
+          // another — 409 spawned_for_held; opt-in (spawnHeld), names by seat.
+          if (st.spawnHeld && a.spawned_for && typeof a.spawned_for === "object") {
+            const pair = `${a.spawned_for.invite}|${a.spawned_for.room}`;
+            const held = (st.spawnPairs ??= new Map()).get(cleanName(a.name));
+            if (held && held !== pair) {
+              st.counts.register_refused = (st.counts.register_refused ?? 0) + 1;
+              const text = "Conflict (409): spawned_for_held: the seat is held for another launch";
+              const meta = { "iskron/refusal": { rule: "spawned_for_held", status: 409 } };
+              const result = { isError: true, content: [{ type: "text", text }], _meta: meta };
+              return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
+            }
+            st.spawnPairs.set(cleanName(a.name), pair);
+          }
           if (refuseReg) {
             st.counts.register_refused = (st.counts.register_refused ?? 0) + 1;
             const { text, status, rule, data } = refuseReg;
@@ -1884,6 +1899,9 @@ export async function startFakeNks(opts = {}) {
             ? null
             : st.channels.get(st.standings.get(sid))?.places.get(slug(a.realm))?.standing_id;
           if (seatId && typeof a.model === "string" && a.model) st.seatModels.set(seatId, a.model);
+          // The MCP session the register bound the seat in (#12941): a revoke with it is the seat's own.
+          if (seatId && sid) (st.seatSessions ??= new Map()).set(seatId, sid);
+          if (seatId) st.holderGone?.delete(seatId); // the holder's return (#12731)
           if (reg.added) {
             // Место рядом на канале: на доске его графа, слушает — если сокет канала открыт.
             const listening = [...st.ws].some((s) => st.wsChans.get(s) === reg.channel);

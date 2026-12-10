@@ -132,6 +132,19 @@ async function standingsRoute(st, req, res, p, authed, { json, body, wsFrame }) 
     return (json(res, 201, order), true);
   }
   if (!m[2] && req.method === "DELETE") {
+    // The api's rule for a revoke (#12941, case №6456 [25]): with the seat's own session (the MCP
+    // session its register bound) — by the seat, ended_by self, the ownerless call is due; without
+    // it or with another — by the account's person, the stop trace, no call.
+    // The seat's session must still hold it: closed (DELETE /mcp) or the seat waiting for its
+    // holder (the end notice's holder_gone) — no longer its own hand (LAB 10.12, pi U12946).
+    const session = req.headers["x-nks-session-id"] ?? null;
+    const own =
+      !!session &&
+      st.seatSessions?.get(id) === session &&
+      !st.dead?.has(session) &&
+      !st.holderGone?.has(id);
+    st.orders.human.at(-1).ended_by = own ? "self" : "person";
+    st.onSeatRevoke?.({ id, ended_by: own ? "self" : "person" });
     endSeat(st, id, wsFrame);
     res.writeHead(204).end();
     return true;

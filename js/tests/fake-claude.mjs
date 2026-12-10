@@ -5,7 +5,7 @@
 // --verbose` does — {type:"system", subtype:"init", session_id} first, a `result` last; an API
 // error is `result` with is_error true and exit 1.
 // FAKE_HEADLESS_LOG — the record file; FAKE_CLAUDE_MODE — ok | error | fail-continue (a
-// `--resume` continuation exits 1 before any event) | hang; FAKE_HEADLESS_HOLD_MS — the time
+// `--resume` continuation exits 1 before any event) | empty-continue (exits 0 with none) | hang; FAKE_HEADLESS_HOLD_MS — the time
 // between init and the result.
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
@@ -41,8 +41,15 @@ appendFileSync(
 const mode = process.env.FAKE_CLAUDE_MODE || "ok";
 const resumed = after("--resume");
 if (mode === "fail-continue" && resumed) process.exit(1);
+// empty-continue: a `--resume` continuation starts and exits 0 with no event — no session named.
+if (mode === "empty-continue" && resumed) process.exit(0);
 const id = after("--session-id") ?? resumed;
 if (!id) process.exit(2);
+// FAKE_CLAUDE_SLOW_INVITE / FAKE_CLAUDE_SLOW_MS — the launch for that invite names its session
+// this much later: the tact that launched it waits so long (a long tact, LAB 10.12).
+const slow = Number(process.env.FAKE_CLAUDE_SLOW_INVITE || 0);
+if (slow && !resumed && JSON.parse(process.env.ISKRON_SPAWNED_FOR || "{}").invite === slow)
+  await new Promise((d) => setTimeout(d, Number(process.env.FAKE_CLAUDE_SLOW_MS || 0)));
 const say = (e) => process.stdout.write(JSON.stringify(e) + "\n");
 say({ type: "system", subtype: "init", session_id: id, cwd: process.cwd(), tools: [] });
 // The MCP entry's bridge, as Claude Code raises it: a direct child standing the call's seat. A
