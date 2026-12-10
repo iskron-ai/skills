@@ -20,7 +20,7 @@ import { REPO } from "./built.mjs";
 import { memoryPath, ritualSample, settle, standServer, toolCall } from "./opencode-stand.mjs";
 
 const sources = process.env.ISKRON_RITUAL_SAMPLES?.split(delimiter) ?? [
-  join(REPO, "skills", "iskronify", "references", "harness-surfaces.md"),
+  join(REPO, "skills", "establish-mcp", "references", "harness-surfaces.md"),
 ];
 
 const pushed = "To github.com:o/r.git\n   1234567..89abcde  feat/x -> feat/x";

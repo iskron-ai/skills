@@ -4,7 +4,7 @@ import type { Lang } from "../lang.ts";
 
 export interface RitualWords {
   usage: () => string;
-  /** section — имя раздела хуков скилла iskronify (HOOKS_SECTION), как оно стоит в скилле. */
+  /** section — имя раздела хуков поставки (HOOKS_SECTION). */
   fixScope: (section: string) => string;
   fixBroken: (section: string) => string;
   notChecked: (file: string, error: string | undefined) => string;
@@ -20,9 +20,9 @@ export interface RitualWords {
 }
 
 const ruleRu = (section: string): string =>
-  `правило — скилл iskronify, Шаг 4 «${section}», образец — его references/harness-surfaces.md`;
+  `правило — скилл establish-mcp, «${section}», образец — его references/harness-surfaces.md`;
 const ruleEn = (section: string): string =>
-  `the rule is skill iskronify, Step 4 «${section}», the sample is its references/harness-surfaces.md`;
+  `the rule is skill establish-mcp, «${section}», the sample is its references/harness-surfaces.md`;
 
 export const RITUALS: Readonly<Record<Lang, RitualWords>> = {
   ru: {

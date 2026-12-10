@@ -457,22 +457,24 @@ lintMap("iskron", "skills/iskron/SKILL.md + references/phrasebook.md", [
 ]);
 
 // 6. Привязка рабочей папки переехала с YAML-обложки AGENTS.md и счётчика
-//    «КОНТРАКТ AGENTS.md: N» на .iskron.yaml и реестр демона (граф @nks/nks-dev,
-//    узлы #12877, #12884, #12891): iskronify больше не триггерит автопрогоны
-//    по числу контракта в описании и обязан называть .iskron.yaml источником привязки.
+//    «КОНТРАКТ AGENTS.md: N» на .iskron.yaml и реестр демона, а отдельный скилл
+//    iskronify упразднён (граф @nks/nks-dev, узлы #12877, #12884, #12891, #12949).
 try {
-  const p = join(skillsDir, "iskronify", "SKILL.md");
-  if (existsSync(p)) {
+  if (existsSync(join(skillsDir, "iskronify"))) {
+    fail("skills/iskronify", "скилл iskronify упразднён (#12949): привязку, домашние роли без пина модели и чистку старых хуков ведут onboarding и prepare");
+  }
+  for (const rel of ["onboarding/SKILL.md", "iskron/SKILL.md"]) {
+    const p = join(skillsDir, rel);
     const t = readFileSync(p, "utf8");
     if (/КОНТРАКТ AGENTS\.md:\s*\d+/.test(t)) {
-      fail("skills/iskronify/SKILL.md", "счётчик «КОНТРАКТ AGENTS.md: N» выведен из употребления (#12877) — привязка живёт в .iskron.yaml, автопрогон по числу контракта запрещён");
+      fail(`skills/${rel}`, "счётчик «КОНТРАКТ AGENTS.md: N» выведен из употребления (#12877)");
     }
     if (!t.includes(".iskron.yaml")) {
-      fail("skills/iskronify/SKILL.md", "тело или описание не называет `.iskron.yaml` как файл привязки рабочей папки (#12877)");
+      fail(`skills/${rel}`, "тело не называет `.iskron.yaml` как файл привязки рабочей папки (#12877)");
     }
   }
 } catch (e) {
-  fail("skills/iskronify/SKILL.md", `не удалось проверить контракт привязки: ${e.message}`);
+  fail("skills/onboarding/SKILL.md", `не удалось проверить контракт привязки: ${e.message}`);
 }
 
 // 6b. Раздел «## Карта» скилла assistant — договор с домом (граф nks-dev,
@@ -545,8 +547,8 @@ try {
     const canonical = JSON.parse(m[1]);
     const agentsDir = join(root, ".claude", "agents");
     const copies = [
-      join("skills", "iskronify", "references", "delegation-1.md"),
-      join("skills", "iskronify", "references", "delegation-2.md"),
+      join("skills", "standing", "references", "delegation.md"),
+      join("skills", "chief-of-staff", "references", "deputy-chief-of-staff.md"),
       ...(existsSync(agentsDir)
         ? readdirSync(agentsDir)
             .filter((f) => f.endsWith(".md"))
@@ -596,8 +598,10 @@ try {
       checkRoleFrontmatter(rel, readFileSync(join(root, rel), "utf8").split("\n"), 0);
     }
   }
-  for (const part of ["delegation-1.md", "delegation-2.md"]) {
-    const rel = join("skills", "iskronify", "references", part);
+  for (const rel of [
+    join("skills", "standing", "references", "delegation.md"),
+    join("skills", "chief-of-staff", "references", "deputy-chief-of-staff.md"),
+  ]) {
     const lines = readFileSync(join(root, rel), "utf8").split("\n");
     for (let i = 0; i < lines.length; i++) {
       if (lines[i] === "```markdown") checkRoleFrontmatter(rel, lines, i + 1);

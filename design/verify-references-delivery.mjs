@@ -46,13 +46,25 @@ function unwrapAgainst(oldText, newText, rel) {
 }
 
 for (const [rel, parts] of [
-  ["skills/iskronify/references/delegation.md", ["skills/iskronify/references/delegation-1.md", "skills/iskronify/references/delegation-2.md"]],
-  ["skills/standing/references/channel.md", ["skills/standing/references/channel-1.md", "skills/standing/references/channel-2.md"]],
+  [
+    "skills/iskronify/references/delegation.md",
+    [
+      "skills/establish-mcp/references/delegation-1.md",
+      "skills/establish-mcp/references/delegation-2.md",
+    ],
+  ],
+  [
+    "skills/standing/references/channel.md",
+    ["skills/standing/references/channel-1.md", "skills/standing/references/channel-2.md"],
+  ],
 ]) {
   unwrapAgainst(old(rel), joinParts(parts), `${rel} ← ${parts.length} части`);
 }
-for (const rel of ["skills/iskron/references/cases.md", "skills/iskronify/references/hooks.md"]) {
-  unwrapAgainst(old(rel), now(rel), rel);
+for (const [oldRel, newRel] of [
+  ["skills/iskron/references/cases.md", "skills/iskron/references/cases.md"],
+  ["skills/iskronify/references/hooks.md", "skills/establish-mcp/references/hooks.md"],
+]) {
+  unwrapAgainst(old(oldRel), now(newRel), newRel);
 }
 
 // Фильтр пуша в собственных хуках репо несёт тот же перенос, что шаблон hooks.md (jq пробелы
@@ -65,7 +77,8 @@ let changed = 0;
 before.forEach((c, i) => {
   if (after[i] === c) return;
   changed++;
-  if (after[i].replace(";\ndef ", "; def ") !== c) problems.push(`.claude/settings.json: команда ${i + 1} изменилась не только переносом`);
+  if (!after[i] || after[i].replace(";\ndef ", "; def ") !== c)
+    problems.push(`.claude/settings.json: команда ${i + 1} изменилась не только переносом`);
 });
 report.push(`.claude/settings.json: команд с переносом ${changed}`);
 

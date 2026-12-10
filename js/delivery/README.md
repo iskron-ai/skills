@@ -72,9 +72,11 @@
 - `words/standards.ts` — слова подачи общих норм кода из контура `kind:standards` рабочего графа (`STANDARDS_SLICE`, #12880, #12887).
 - `patterns/reality.ts` — проза сервера в ответах `look` (`REALITY_NOT_FOUND_RE`) и `history(action="delta")` (`REALITY_DELTA_HEADER_RE`) для охраны `slice:reality` (#12886, #12889).
 - `words/realityguard.ts` — слова отказа не-стюарду на создание и правку узлов `slice:reality` (`REALITY_GUARD`, #12886, #12889).
+- `roles.ts`, `roles-2.ts` — определения девяти стандартных ролей субагентов на языках поставки (`ROLES`, #12948) без пина `model:`, которые `prepare --roles` и `update` проецируют в домашние каталоги Claude Code и OpenCode.
+- `words/covermigrate.ts` — однократное предупреждение стюарду о переводе старой обложки `AGENTS.md` в `.iskron.yaml` и отброшенных полях (`COVER_MIGRATE`, #12940, #12949).
 - `words/realitymigrate.ts` — слова автомагического переноса `REALITY.md` в крии `slice:reality` контура на стоянии роли-стюарда (`REALITY_MIGRATE`, #12925).
 - `words/ritualstart.ts` — слова стартового ритуала и `memory-guard` (`RITUAL_START`, #9319, #12883), выделенные из `words/prepare.ts` для малых автономных бандлов хуков.
-- `patterns/reposigns.ts` — признаки выравнивания репозитория (`REPO_SIGNS`), кроме обложки: файл настроек Claude Code и метка «Старт» двери в команде `SessionStart` (не имя продукта), плагин ритуалов OpenCode, форма штампа iskronify — как их пишет iskronify.
+- `patterns/reposigns.ts` — признаки прежнего выравнивания репозитория (`REPO_SIGNS`), кроме привязки: файл настроек Claude Code и метка «Старт» двери в команде `SessionStart` (не имя продукта), локальный плагин ритуалов OpenCode.
 - `patterns/sections.ts` — роды разделов AGENTS.md, на которые ссылаются слова ритуалов (`SECTIONS`, #9351): самопроверка этапа, жизненный цикл, мерж, пуш в ствол (его слово мержа ищет сперва этот раздел), персистентность — узнаются по заголовку репо, двуязычно; ядро — `../shared/ritualcover.ts`.
 - `patterns/launch.ts` — строка запуска с делом (`LAUNCH_LINE`), русская и английская форма при любом языке сессии; первое слово строки — своё у поставки (`LAUNCH_WORD`).
 - `words/appserver.ts` — слова двери в тред Codex (`APPSERVER`).
@@ -83,7 +85,7 @@
 - `words/frame-text.ts` — строки счёта дела и указатель history (`FRAME_TEXT`), автор-платформа и кавычки ответа (`CASE_LINE`).
 - `words/rootseat.ts` — слова автопосадки корня (`ROOT_SEAT`): встал, не посажен и почему (причины обложки: нет фронтматтера, нет слота, нет или несколько графов и ролей), отказ посадки, срок вышел, моста нет.
 - `words/launch.ts` — слова входа в дело по строке запуска (`LAUNCH`).
-- `words/onboardstart.ts` — одна строка приглашения в onboarding для репозитория, не выровненного под агента (`ONBOARD_START`, ru/en), функции слов как у `ROOT_SEAT`; английское слово называет только скилл, без ветви iskronify.
+- `words/onboardstart.ts` — одна строка приглашения в onboarding для непривязанного репозитория (`ONBOARD_START`, ru/en), функции слов как у `ROOT_SEAT`.
 - `words/stalebatch.ts` — шапка пачки лежалых кадров (`STALE`).
 - `words/standings.ts` — отказы проверки личного каталога сокетов (`STANDINGS`).
 - `words/cli.ts` — слова подкоманд (`CLI`): справка `--help`, строка выравнивания дома, `update`, `use`.

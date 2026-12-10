@@ -29,7 +29,7 @@ import {
 test("(a) без фронтматтера — слово выравнивания, не «словом человека»; места нет", T, async (t) => {
   const { s, oc } = await aligning(t);
   const r = await oc.turn("root", "привет");
-  assert.ok(r.system.includes(ALIGN) && r.system.includes("iskronify"), look(oc, r));
+  assert.ok(r.system.includes(ALIGN) && r.system.includes("onboarding"), look(oc, r));
   assert.ok(!r.told.includes(HUMAN), look(oc, r));
   assert.ok(!stood(r.told), `не готовность: ложного «встал» нет\n${look(oc, r)}`);
   await sleep(500);

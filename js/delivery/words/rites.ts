@@ -40,7 +40,7 @@ export const RITES: Readonly<Record<Lang, RiteWords>> = {
     merge: (holon, ...heads) =>
       `[iskron] мерж: исполни акты после мержа по AGENTS.md${cite(heads) ? ` (${cite(heads)})` : ""}${holon ? `; контур #${holon}` : ""}.`,
     early: (graph) =>
-      `[iskron] граф ${graph}; контура и роли ещё нет — продолжи onboarding (iskronify, «Первый граф»); номера не выдумывай.`,
+      `[iskron] граф ${graph}; контура и роли ещё нет — продолжи onboarding папки (prepare --ensure); номера не выдумывай.`,
   },
   en: {
     lifecycle: () => "Session lifecycle",

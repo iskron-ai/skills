@@ -65,7 +65,7 @@ export async function realignCheck({ fake, auth, wire, session, cwd, out, negati
   assert.deepEqual(first.held, [], "(1) no hold record before the cover");
   if (negative) assert.ok(users(first).includes(HUMAN), "(neg) the old plugin's word: by the human's word");
   else {
-    assert.ok(users(first).includes(ALIGN) && users(first).includes("iskronify"), "(1) the alignment word in the first request");
+    assert.ok(users(first).includes(ALIGN) && users(first).includes("onboarding"), "(1) the alignment word in the first request");
     assert.ok(!users(first).includes(HUMAN), "(1) not «словом человека»");
   }
   // The tool result request of the same turn, then the turn's end.

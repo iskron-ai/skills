@@ -1,6 +1,6 @@
-// Подкоманда prepare: подготовка репо шагом моста без модели (граф @nks/nks-dev, узел #9319;
-// форма обложки — #9316). Слова отказов, заготовки REALITY.md, хука старта и сообщения
-// memory-guard (образец — skills/iskronify/references/hooks.md), и что осталось модели.
+// Подкоманда prepare: подготовка репо шагом моста без модели (граф @nks/nks-dev, узлы #9319,
+// #12949; форма привязки — #12877). Слова отказов, заготовки REALITY.md, хука старта и сообщения
+// memory-guard (образец — skills/establish-mcp/references/hooks.md), и что осталось модели.
 import type { Lang } from "../lang.ts";
 import { type PrepareAddr, RITUAL_START } from "./ritualstart.ts";
 
@@ -50,18 +50,18 @@ export interface PrepareWords {
 // Ритуал, который репо держит своим, а несёт поставка: снять — переход контракта 39 (#9319);
 // ветки иных родов (гейт мержа nks-mcp, #6688, риск #7601) переход оставляет.
 const RITE_RU = (what: string, where: string): string =>
-  `свой ${what} в ${where} — ритуалы несёт поставка, а при своём она молчит: сними его, а в скрипте с ветками иных родов — лишь ветку этого (переход Шага 4 iskronify)`;
+  `свой ${what} в ${where} — ритуалы несёт поставка, а при своём она молчит: сними его, а в скрипте с ветками иных родов — лишь ветку этого (справка references/hooks.md скилла establish-mcp)`;
 const RITE_EN = (what: string, where: string): string =>
-  `the repo's own ${what} in ${where} — the delivery carries the rituals and keeps silent beside its own: take it off, and in a script with branches of other kinds only this one's branch (the transition of iskronify Step 4)`;
+  `the repo's own ${what} in ${where} — the delivery carries the rituals and keeps silent beside its own: take it off, and in a script with branches of other kinds only this one's branch (establish-mcp skill, references/hooks.md)`;
 const PLUGIN_RU =
-  "свой плагин ритуалов в .opencode/plugins — ритуалы несёт поставка, а при нём она молчит: сними его, а если он несёт ветки иных родов (гейт мержа и подобное) — сними в нём лишь старт, пуш, мерж и memory-guard, остальное оставь файлом с именем без «ritual» (переход Шага 4 iskronify)";
+  "свой плагин ритуалов в .opencode/plugins — ритуалы несёт поставка, а при нём она молчит: сними его, а если он несёт ветки иных родов (гейт мержа и подобное) — сними в нём лишь старт, пуш, мерж и memory-guard, остальное оставь файлом с именем без «ritual» (справка references/harness-surfaces.md скилла establish-mcp)";
 const PLUGIN_EN =
-  "the repo's own rituals plugin in .opencode/plugins — the delivery carries the rituals and keeps silent beside it: take it off, and if it carries branches of other kinds (a merge gate and the like) take off only start, push, merge and the memory guard and keep the rest in a file named without «ritual» (the transition of iskronify Step 4)";
+  "the repo's own rituals plugin in .opencode/plugins — the delivery carries the rituals and keeps silent beside it: take it off, and if it carries branches of other kinds (a merge gate and the like) take off only start, push, merge and the memory guard and keep the rest in a file named without «ritual» (establish-mcp skill, references/harness-surfaces.md)";
 
 export const PREPARE: Readonly<Record<Lang, PrepareWords>> = {
   ru: {
     usage: () =>
-      "использование: prepare [--dir <папка>] [--graph <@owner/slug|rN>] [--holon N] [--agent-role N] [--mode repo|stealth|registry] [--ensure] [--name <имя>] [--mute-onboard|--unmute-onboard] [--global] [--json] [--lang en|ru]\n",
+      "использование: prepare [--dir <папка>] [--graph <@owner/slug|rN>] [--holon N] [--agent-role N] [--mode repo|stealth|registry] [--ensure] [--roles] [--name <имя>] [--mute-onboard|--unmute-onboard] [--global] [--json] [--lang en|ru]\n",
     badArg: (flag, value) => `${flag}: «${value}» — не та форма; справка — prepare --help`,
     notRepo: (dir) => `${dir} — каталог не существует: готовить нечего, ничего не записано`,
     foreign: (file) =>
@@ -75,7 +75,7 @@ export const PREPARE: Readonly<Record<Lang, PrepareWords>> = {
       ({
         "cover.repeat": `ключ ${keys} стоит во фронтматтере AGENTS.md дважды — строгий YAML его отвергает, AGENTS.md не тронут: оставь одно значение и повтори prepare`,
         "cover.rituals": `ритуал ${keys} в поле rituals: обложки поставка не знает — он ничего не включает; её ритуалы: start push merge guard turn. Исправь имя или сними его`,
-        "cover.graph": "граф не назван — --graph rN (iskron_realm action=list), такт 1 iskronify",
+        "cover.graph": "граф не назван — --graph rN (iskron_realm action=list), скилл onboarding",
         "cover.holon":
           "контур не назван — --holon N: поиск контура по атрибуту repository или его заведение",
         "cover.agent_role":
@@ -93,13 +93,13 @@ export const PREPARE: Readonly<Record<Lang, PrepareWords>> = {
       })[item],
     unread: (item, hook) =>
       item === "hook.guard"
-        ? `стоит «${hook}», и prepare не узнал, memory-guard ли это, — своего рядом не поставил: прочти скрипт; это он — ничего не делай, нет — допиши по Шагу 4 iskronify (references/hooks.md)`
+        ? `стоит «${hook}», и prepare не узнал, memory-guard ли это, — своего рядом не поставил: прочти скрипт; это он — ничего не делай, нет — сверь со справкой references/hooks.md скилла establish-mcp`
         : `стоит «${hook}», и prepare не узнал, хук старта ли это: прочти скрипт; это он — сними (старт несёт поставка, а при своём она молчит), нет — ничего не делай`,
     head: (kind) => ({ done: "сделано", kept: "уже стоит", left: "модели" })[kind],
   },
   en: {
     usage: () =>
-      "usage: prepare [--dir <folder>] [--graph <@owner/slug|rN>] [--holon N] [--agent-role N] [--mode repo|stealth|registry] [--ensure] [--name <name>] [--mute-onboard|--unmute-onboard] [--global] [--json] [--lang en|ru]\n",
+      "usage: prepare [--dir <folder>] [--graph <@owner/slug|rN>] [--holon N] [--agent-role N] [--mode repo|stealth|registry] [--ensure] [--roles] [--name <name>] [--mute-onboard|--unmute-onboard] [--global] [--json] [--lang en|ru]\n",
     badArg: (flag, value) => `${flag}: "${value}" is not the right form; see prepare --help`,
     notRepo: (dir) => `${dir} is not an existing directory: nothing to prepare, nothing written`,
     foreign: (file) =>
@@ -113,7 +113,7 @@ export const PREPARE: Readonly<Record<Lang, PrepareWords>> = {
       ({
         "cover.repeat": `the key ${keys} stands twice in the front matter of AGENTS.md — strict YAML refuses it, AGENTS.md is untouched: keep one value and run prepare again`,
         "cover.rituals": `the delivery knows no ritual ${keys} in the cover's rituals: field — it switches nothing on; its rituals: start push merge guard turn. Fix the name or drop it`,
-        "cover.graph": "no graph named — --graph rN (iskron_realm action=list), iskronify tact 1",
+        "cover.graph": "no graph named — --graph rN (iskron_realm action=list), onboarding skill",
         "cover.holon":
           "no holon named — --holon N: find the holon by its repository attribute or create it",
         "cover.agent_role":
@@ -132,7 +132,7 @@ export const PREPARE: Readonly<Record<Lang, PrepareWords>> = {
       })[item],
     unread: (item, hook) =>
       item === "hook.guard"
-        ? `"${hook}" stands, and prepare could not tell whether it is the memory-guard — none of its own was put beside it: read the script; if it is, do nothing, if not, add it by iskronify Step 4 (references/hooks.md)`
+        ? `"${hook}" stands, and prepare could not tell whether it is the memory-guard — none of its own was put beside it: read the script; if it is, do nothing, if not, check establish-mcp skill (references/hooks.md)`
         : `"${hook}" stands, and prepare could not tell whether it is the start hook: read the script; if it is, take it off (the delivery carries the start and keeps silent beside its own), if not, do nothing`,
     head: (kind) => ({ done: "done", kept: "already there", left: "for the model" })[kind],
   },

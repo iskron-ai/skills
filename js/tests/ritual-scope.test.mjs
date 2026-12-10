@@ -132,13 +132,13 @@ test("check-rituals: a greeting without a directory check is a hole, with the fi
   assert.equal(status, 1);
   assert.match(out, /ДЫРА .*rituals\.js/);
   assert.match(out, /пишет в сессию чужого каталога: 1/);
-  assert.match(out, /realpath.*iskronify, Шаг 4/);
+  assert.match(out, /realpath.*establish-mcp/);
 });
 
 test("check-rituals in English: the hole and its fix carry no Russian, the hooks section included", () => {
   const { status, out } = check(repoWith(greet("none")), false, "en");
   assert.equal(status, 1);
-  assert.match(out, /iskronify, Step 4 «Hooks»/);
+  assert.match(out, /establish-mcp, «Hooks»/);
   assert.doesNotMatch(out, /\p{Script=Cyrillic}/u, out);
 });
 
@@ -146,7 +146,7 @@ test("check-rituals: a raw string compare losing its own session under another s
   const { status, out } = check(repoWith(greet("raw")), false);
   assert.equal(status, 1, out);
   assert.match(out, /своя сессия под другим написанием каталога без приветствия/);
-  assert.match(out, /realpath.*iskronify, Шаг 4/);
+  assert.match(out, /realpath.*establish-mcp/);
 });
 
 // @opencode/client promise/client.d.ts: event.subscribe(options) → AsyncIterable.

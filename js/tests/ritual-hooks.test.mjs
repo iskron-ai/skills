@@ -52,9 +52,10 @@ const settingsPath =
   process.env.ISKRON_HOOKS_SETTINGS ?? join(root, "fixtures", "claude-ritual-hooks.json");
 const surfacesPath =
   process.env.ISKRON_HOOKS_SURFACES ??
-  join(root, "skills", "iskronify", "references", "harness-surfaces.md");
+  join(root, "skills", "establish-mcp", "references", "harness-surfaces.md");
 const templatePath =
-  process.env.ISKRON_HOOKS_TEMPLATE ?? join(root, "skills", "iskronify", "references", "hooks.md");
+  process.env.ISKRON_HOOKS_TEMPLATE ??
+  join(root, "skills", "establish-mcp", "references", "hooks.md");
 
 // Taken from the live fj v0.6.0: `fj pr merge 999999` prints this on stderr, code 1.
 const fjRefusal =
