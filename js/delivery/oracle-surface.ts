@@ -1,6 +1,29 @@
 // Non-dictionary regex patterns and surface sanitizers for narrow mediator mode (#12973, #12983, #12984),
 // kept outside js/delivery/words/ so word files remain pure bilingual function dictionaries (#6809).
 export const ORACLE_PATTERNS = {
+  clauseSplit:
+    /(?:[.!?\n;]+|\s+[—–]\s+|,\s*(?:(?:but|yet|however|though|но|однако|а|зато)(?![а-яёa-z])|(?=(?:please|ask|run|probe|verify|coordinate|спроси|проверь|поручи|запусти|согласуй))))/i,
+
+  negated: /(?:\bno\b|\bnot\b|не\s+(?:требует|нужн|необходим))/i,
+  alreadyDone:
+    /(?:\balready\b|уже\s+(?:получен|вплетён|записан|согласован|выполнен|проверен|возвращён|сделан)|(?:записан|получен|вплетён|согласован|выполнен)[аоы]?(?![а-яё])|\breturned\s+(?:verdict|result|synthesis)\b)/i,
+  directive:
+    /(?:\b(?:please|ask|run|probe|check|coordinate|verify)\b|\b(?:must|need(?:s)?\s+to)\b|(?:требуется|нуж(?:ен|н[аоы])(?![а-яё])|необходимо|спроси(?:те)?(?![а-яё])|проверь(?:те)?(?![а-яё])|поручи(?:те)?(?![а-яё])|запусти(?:те)?(?![а-яё])|согласуй(?:те)?(?![а-яё])))/i,
+  needWitness:
+    /(?:independent (?:witness|verifier)|cold (?:check|verifier)|независим[а-яё]*\s+(?:(?:холодн[а-яё]*)\s+)?(?:провер|верификатор|свидетел)|холодн[а-яё]*\s+провер)/i,
+  needProbe:
+    /(?:world probe|probe (?:the )?(?:world|code)|check (?:the )?(?:code|carrier|world)|(?:провер[а-яё]*)(?:\s+в\s+коде)?\s+(?:код[а-яё]*|носител[а-яё]*|реальност[а-яё]*|мир[а-яё]*))/i,
+  needSeam:
+    /(?:neighbor(?:ing)? (?:seam|role)|coordinate (?:the )?seam|согласу[а-яё]*\s+шов|соседн[а-яё]*\s+(?:контур|роль))/i,
+  needOwner:
+    /(?:owner(?:'s)? (?:choice|will|decision)|ask the owner|выбор владельца|вол[яюи] владельца|спроси[а-яё]*\s+владельца)/i,
+  returnedSynthesis:
+    /(?:subagent|oracle-architect|verifier|witness|субагент|проверяющ|верификатор)[\s\S]{0,100}(?:returned|reported|result|synthesis|verdict|вернул|результат|синтез|вердикт)/i,
+  openAction: /(?:ask|run|need|must|before|нужн[аоы]|требует|поручи[а-яё]*|запусти[а-яё]*)/i,
+  settled:
+    /(?:weave (?:is )?(?:complete|settled)|synthesis (?:is )?complete|reconciliation (?:is )?complete|сверка завершена|синтез завершён|ткачество завершено)/i,
+  escalateSubagent:
+    /(?:(?:сквозн|многоконтур|нескольк[ои]\s+(?:контур|област))[\s\S]{0,120}(?:архитектур|проектир)|(?:архитектур|проектир)[\s\S]{0,120}(?:сквозн|многоконтур|нескольк[ои]\s+(?:контур|област))|(?:полн|двусторонн)[\s\S]{0,100}(?:свер|свед)[\s\S]{0,100}(?:граф|код|репо)|(?:cross[- ]cutting|multi[- ](?:domain|contour))[\s\S]{0,100}(?:design|architect)|(?:full|two[- ]way)[\s\S]{0,100}(?:reconcil)[\s\S]{0,100}(?:graph|code|repo))/i,
   orient:
     /(?:сориентир|ориентир|обзор|карт[ауы]\s+област|что в области|очередь роли|\borient\b|\boverview\b)/i,
   impact:

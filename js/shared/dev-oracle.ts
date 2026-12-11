@@ -27,10 +27,22 @@ function parseSwitchValue(raw: string | boolean | undefined): string | null | un
   const clean = raw.trim().toLowerCase();
   if (!clean) return undefined;
   if (["0", "false", "off", "no", "none"].includes(clean)) return null;
-  if (clean.includes("collab") || clean.includes("secretary")) return "oracle,collab";
+  if (clean === "command" || clean === "graph,collab") return "graph,collab";
+  if (clean === "collab" || clean === "secretary") return "oracle,collab";
   if (clean === "oracle-only" || clean === "pure-oracle") return "oracle";
   if (clean === "oracle,case" || ["1", "true", "on", "yes", "oracle", "mediator"].includes(clean))
     return "oracle,case";
+  const parts = clean
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (
+    parts.length &&
+    parts.every((part) =>
+      ["graph", "case", "settings", "oracle", "collab", "secretary"].includes(part),
+    )
+  )
+    return [...new Set(parts)].join(",");
   return undefined;
 }
 
@@ -54,22 +66,43 @@ function readDevOracleStore(authDir = defaultAuthDir()): DevOracleStore {
 export function devOracleCapabilities(dir: string, authDir = defaultAuthDir()): string | undefined {
   const envVal = parseSwitchValue(process.env[envName("DEV_ORACLE")]);
   if (envVal === null) return undefined;
-  if (envVal) return envVal;
 
   try {
     const bound = findBindingUpward(dir, { ...COVER, noMigrate: true }, authDir);
-    const expVal = parseSwitchValue(bound?.data.experimental);
-    if (expVal === null) return undefined;
-    if (expVal) return expVal;
+    let command = false;
+    if (bound?.source === "file") {
+      try {
+        const yaml = readFileSync(join(bound.dir, COVER.bindingFile), "utf8");
+        command = /^\s*role_tier:\s*["']?command\b/im.test(yaml);
+        const list =
+          /^(?:command_roles):\s*\[([^\]]*)\]/m.exec(yaml)?.[1] ??
+          /^(?:command_roles):\s*\n((?:[ \t]+-[^\n]*\n?)*)/m.exec(yaml)?.[1] ??
+          "";
+        const role = bound.data.agent_role?.replace(/^#/, "");
+        if (role && list.split(/[\s,[\]"']+/).some((s) => s.replace(/^#/, "") === role))
+          command = true;
+      } catch {
+        /* Missing binding is non-fatal. */
+      }
+    }
 
     const store = readDevOracleStore(authDir);
     const key = canonFolder(bound?.dir ?? dir);
-    const folderVal = parseSwitchValue(store.folders?.[key] ?? store.folders?.[canonFolder(dir)]);
-    if (folderVal === null) return undefined;
-    if (folderVal) return folderVal;
-
-    const globalVal = parseSwitchValue(store.global);
-    if (globalVal) return globalVal;
+    const sources = [
+      process.env[envName("DEV_ORACLE")],
+      bound?.data.experimental,
+      store.folders?.[key] ?? store.folders?.[canonFolder(dir)],
+      store.global,
+    ];
+    for (const raw of sources) {
+      const value = parseSwitchValue(raw);
+      if (value === null) return undefined;
+      if (!value) continue;
+      const explicit =
+        typeof raw === "string" &&
+        (raw.includes(",") || /^(oracle-only|pure-oracle)$/i.test(raw.trim()));
+      return command && !explicit ? "graph,collab" : value;
+    }
   } catch {
     /* non-fatal */
   }
@@ -77,24 +110,33 @@ export function devOracleCapabilities(dir: string, authDir = defaultAuthDir()): 
 }
 
 export function setDevOracleMode(
-  mode: "on" | "off" | "collab",
+  mode: "on" | "off" | "collab" | "command",
   opts: { dir?: string; global?: boolean; authDir?: string } = {},
 ): string {
   const authDir = opts.authDir ?? defaultAuthDir();
   const file = join(authDir, DEV_FLAG_FILE);
   const store = readDevOracleStore(authDir);
-  const value = mode === "off" ? false : mode === "collab" ? "oracle,collab" : "oracle,case";
+  const commandForDir =
+    !opts.global && devOracleCapabilities(opts.dir || process.cwd(), authDir) === "graph,collab";
+  const value =
+    mode === "off"
+      ? false
+      : mode === "command"
+        ? "graph,collab"
+        : mode === "collab"
+          ? "oracle,collab"
+          : "oracle,case";
   if (opts.global) {
     if (value === false) delete store.global;
-    else store.global = value;
+    else store.global = mode === "on" ? true : mode === "collab" ? "collab" : value;
   } else {
     const key = canonFolder(opts.dir || process.cwd());
     const folders = { ...(store.folders ?? {}) };
     if (value === false) {
-      if (store.global) folders[key] = false;
+      if (store.global || commandForDir) folders[key] = false;
       else delete folders[key];
     } else {
-      folders[key] = value;
+      folders[key] = mode === "on" ? true : mode === "collab" ? "collab" : value;
     }
     store.folders = Object.keys(folders).length ? folders : undefined;
   }

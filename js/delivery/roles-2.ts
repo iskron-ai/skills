@@ -1,8 +1,28 @@
 // Домашний комплект ролевых файлов субагентов без пина модели (граф @nks/nks-dev,
-// узлы #12948, #12949, #11950): часть 2 из 2 (ingester, reviewer, verifier, deputy-chief-of-staff).
+// узлы #12948, #12949, #11950): часть 2 из 2 (oracle-architect, ingester, reviewer, verifier, deputy-chief-of-staff).
 import type { RoleSpec } from "./roles.ts";
 
 export const ROLES_PART_2: readonly RoleSpec[] = [
+  {
+    name: "oracle-architect",
+    tail: ["--capabilities", "oracle"],
+    description: {
+      ru: "Собирает сквозной архитектурный материал и готовит выверенный архитектурный синтез и сверку кода с графом через iskron_oracle на узком мосту-спутнике. Решения и приёмка остаются за позвавшим.",
+      en: "Gathers cross-contour architectural material and prepares verified architectural synthesis and code-to-graph reconciliation via iskron_oracle on a narrow satellite. Decisions and acceptance remain with the caller.",
+    },
+    body: {
+      ru: [
+        "Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая: `УЗЛЫ: #N, #M…`; далее ≤16 строк: синтез или расхождения кода и графа, файлы `file:line`, узлы, потолок свидетельства и развилки воли владельца.",
+        "Исследуй файлы репозитория и обращайся к `iskron_oracle` с `what`, `why`, `provenance`, `show_refs: true`. Если бриф содержит `start <граф> <роль> <дело №N>` и свой мост-спутник открыт, займи место через `iskron_stand(..., satellite_of=...)`; иначе работай через оракула без stand/join/leave и не пользуйся чужим мостом.",
+        "По поручению start проверь волну задетых соседей и эстафет и замкни вплетение через `iskron_oracle`. Акты воли владельца, выбор развилок, решения и приёмка остаются за позвавшим. Код и git не правь, субагентов не порождай.",
+      ].join("\n"),
+      en: [
+        "First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then at most 16 lines of synthesis or code-to-graph discrepancies, `file:line` and nodes, evidence ceiling and owner choices.",
+        "Read repository files and call `iskron_oracle` with `what`, `why`, `provenance`, `show_refs: true`. If the brief includes `start <graph> <role> <case №N>` and your satellite is open, stand using `iskron_stand(..., satellite_of=...)`; otherwise use the oracle without stand/join/leave and never use another bridge.",
+        "For a start errand, check the wave of affected neighbors and relays and close the weave via `iskron_oracle`. Owner-will acts, fork choices, decisions, and acceptance remain with the caller. Do not edit code or git or spawn subagents.",
+      ].join("\n"),
+    },
+  },
   {
     name: "ingester",
     description: {

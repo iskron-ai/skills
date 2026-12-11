@@ -109,7 +109,7 @@ function dispatch(): void {
     case "dev-oracle": {
       const global = rest.includes("--global");
       const modeArg = rest.find((a) => !a.startsWith("--"))?.toLowerCase() ?? "status";
-      if (modeArg === "on" || modeArg === "off" || modeArg === "collab") {
+      if (modeArg === "on" || modeArg === "off" || modeArg === "collab" || modeArg === "command") {
         const res = setDevOracleMode(modeArg, { dir: process.cwd(), global });
         process.stdout.write(`${res}\n`);
       } else {

@@ -17,6 +17,7 @@ import { type HookHarness, repoRoot, repoSigns } from "./reposigns.ts";
 import { ritualCover } from "./ritualcover.ts";
 import type { SeamHookResponse, SeamLifecycleHookRequest } from "./seam.ts";
 import { seatByDir } from "./seatbydir.ts";
+import { resolveSessionCapabilities } from "./session-caps.ts";
 import { authDirFromEnv } from "./standings.ts";
 import { TURN_RITE } from "./turnend.ts";
 
@@ -123,7 +124,13 @@ export function evaluateLifecycleHook(
 
   if (
     !deps.inDaemon &&
-    isNarrowMediatorCaps(resolveEffectiveCaps(req.capabilities, dir, authDir))
+    isNarrowMediatorCaps(
+      resolveSessionCapabilities(
+        req.session_id?.trim() || req.conversation_id?.trim() || undefined,
+        () => resolveEffectiveCaps(req.capabilities, dir, authDir),
+        authDir,
+      ),
+    )
   ) {
     if (
       req.event === "UserPromptSubmit" ||

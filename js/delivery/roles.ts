@@ -7,6 +7,7 @@ export interface RoleSpec {
   readonly name: string;
   readonly description: Readonly<Record<Lang, string>>;
   readonly body: Readonly<Record<Lang, string>>;
+  readonly tail?: readonly string[];
 }
 
 const ROLES_PART_1: readonly RoleSpec[] = [
