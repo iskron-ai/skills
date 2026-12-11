@@ -122,8 +122,7 @@ function lastServerAnswer(msg: JsonRpcMessage): JsonRpcMessage | null {
   return shown;
 }
 
-// Own clients read a handshake refusal themselves and retry the handshake until login,
-// so they keep the plain refusal (graph @nks/nks-dev, node #4790).
+// Own clients retry handshake refusals until login and keep the plain refusal (#4790).
 function ownClient(): boolean {
   const info = (state.initParams as { clientInfo?: { name?: unknown } } | null)?.clientInfo;
   return typeof info?.name === "string" && OWN_CLIENTS.has(info.name);
@@ -141,10 +140,10 @@ function withNotice(reply: JsonRpcMessage): JsonRpcMessage {
 }
 
 // Deliver with one auth/session retry; final failures always answer the request id.
-export async function deliver(msg: JsonRpcMessage): Promise<void> {
+export async function deliver(msg: JsonRpcMessage, initialized?: () => void): Promise<void> {
   const listed = msg?.method === "tools/list" ? watchHarnessListing(msg, emit) : null;
   try {
-    await deliverOne(msg);
+    await deliverOne(msg, initialized);
   } finally {
     listed?.();
     settleOwnRevoke(msg);
@@ -164,7 +163,7 @@ const LOCAL = [
   localHints,
   localContextRestored,
 ];
-async function deliverOne(msg: JsonRpcMessage): Promise<void> {
+async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promise<void> {
   if (refuseLaunch(msg)) return;
   const local = LOCAL.reduce((got, f) => got ?? f(msg), localSeatless(msg) ?? contextCall(msg));
   if (local) {
@@ -198,6 +197,7 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
     if (isInit && m.id === msg.id && m.result?.protocolVersion) {
       state.protocolVersion = m.result.protocolVersion;
     }
+    if (isInit && m.id === msg.id && m.result && !m.error) initialized?.();
     if (m.id === msg.id) noteStanding(msg, m);
     if (m.id === msg.id && m.result && isInit) saveServerCache({ init: m.result });
     if (m.id === msg.id && msg.method === "tools/list") {
@@ -411,6 +411,7 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
           const standIn = hasId && harness ? lastServerAnswer(msg) : null;
           if (standIn) {
             log(`${msg.method} answered from the last server answer — ${errorMessage(authErr)}`);
+            if (isInit) initialized?.();
             emit(standIn);
             return;
           }
@@ -477,6 +478,7 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
         const cached = lastServerAnswer(msg);
         if (cached) {
           log(`${failure.message} — ${msg.method} answered from the last server answer`);
+          if (isInit) initialized?.();
           emit(cached);
           return;
         }

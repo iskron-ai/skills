@@ -32,7 +32,7 @@ import { closesSettled } from "./sessionclose.ts";
 import { sleep } from "./store.ts";
 import { debug, emit, flushStdout, guardStream, log, setSessionOutput } from "./streams.ts";
 import { pauseSettled, suspended } from "./suspend.ts";
-import { letGo, state } from "./transport.ts";
+import { letGo } from "./transport.ts";
 import { type JsonRpcMessage } from "./types.ts";
 import { lastAgentWork, noteAgentWork } from "./work.ts";
 
@@ -185,20 +185,26 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
         noteAgentWork();
       // Pipelined clients send calls before the initialize answer; they wait behind the handshake, in order (graph @nks/nks-dev, node #4308).
       // Sent early, they would reach the server without Mcp-Session-Id and get 400.
+      let initialized = false;
       const run = () =>
-        deliver(msg).catch((e) => log(`unexpected: ${(e as Error)?.stack || errorMessage(e)}`));
+        deliver(msg, () => (initialized = true)).catch((e) =>
+          log(`unexpected: ${(e as Error)?.stack || errorMessage(e)}`),
+        );
       let p: Promise<void>;
       if (msg.method === "initialize") {
         if (preInitTimer) clearTimeout(preInitTimer);
         preInitTimer = null;
-        p = run().then(async () => {
+        p = run().then(() => {
           if (!settled) {
-            if (!state.sessionId || state.confirmedSession !== state.sessionId)
-              rejectWaiting("initialize failed");
+            if (!initialized) rejectWaiting("initialize failed");
             else
               while (waiting.length) {
                 const next = waiting.shift();
-                if (next) await deliver(next).catch((e) => log(`unexpected: ${errorMessage(e)}`));
+                if (next) {
+                  const sent = deliver(next).catch((e) => log(`unexpected: ${errorMessage(e)}`));
+                  pending.add(sent);
+                  void sent.finally(() => pending.delete(sent));
+                }
               }
             settled = true;
           }

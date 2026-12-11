@@ -248,6 +248,46 @@ test("pre-initialize queue fails locally when initialize is refused", async () =
   });
 });
 
+test("pre-initialize queue preserves cached initialize and tools list while upstream is down", async () => {
+  await withFake(async ({ fake, bridge }) => {
+    const warm = bridge();
+    await handshake(warm);
+    assert.ok((await warm.request("tools/list", {}, 4)).result?.tools);
+    await warm.stop();
+    await fake.control({ mcpStatus: 503 });
+    const b = bridge();
+    const list = b.request("tools/list", {}, 1);
+    const init = b.request("initialize", INIT, 2);
+    assert.ok((await init).result);
+    const result = await list;
+    assert.ok(result.result?.tools, JSON.stringify(result));
+  });
+});
+
+test("a slow queued request does not block the next queued notification", async () => {
+  await withFake(async ({ fake, bridge }) => {
+    await fake.control({ init_hold: true });
+    fake.state.tools = [];
+    fake.state.listDelays = [1500];
+    const b = bridge();
+    const first = b.request("tools/list", {}, 1);
+    b.send({ jsonrpc: "2.0", method: "notifications/roots/list_changed" });
+    const init = b.request("initialize", INIT, 2);
+    await waitFor("upstream initialize", () =>
+      fake.state.mcpRequests.some((r) => r.msg.method === "initialize"),
+    );
+    await fake.control({ init_hold: false });
+    await init;
+    await waitFor(
+      "notification before the list answer",
+      () => fake.state.mcpRequests.some((r) => r.msg.method === "notifications/roots/list_changed"),
+      900,
+    );
+    assert.ok(!b.all.some((r) => r.id === 1), "the first request is still in flight");
+    await first;
+  });
+});
+
 test("context gate: help schemas belong to each session in the same daemon", async () => {
   await withFake(async ({ fake, bridge }) => {
     const init = { ...INIT, clientInfo: { name: "opencode-iskron", version: "2.0.4" } };
