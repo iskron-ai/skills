@@ -8,12 +8,12 @@
 import { ORACLE_WORDS, PREPARE } from "../delivery/index.ts";
 import { backfillLocalOrigin } from "../shared/binding.ts";
 import { repoContractWarning } from "../shared/covercontract.ts";
-import { devOracleCapabilities } from "../shared/dev-oracle.ts";
 import { wordsIn } from "../shared/lang.ts";
 import {
   isMediatorCaps,
   isNarrowMediatorCaps,
   parseCapSet,
+  resolveEffectiveCaps,
   touchesHiddenSkill,
 } from "../shared/mediator-lifecycle.ts";
 import { spawnDetachedMemorySync } from "../shared/memory-hook-spawn.ts";
@@ -75,7 +75,7 @@ export function createRites(ctx: Context, resolveAuthDir?: () => string) {
       const dir = (await sessionDirectory(ctx, session)) ?? own;
       const warning = dir ? repoContractWarning(dir, ritualCover(dir)?.lang) : null;
       const c = await coverOf(session);
-      const devCaps = c ? devOracleCapabilities(c.dir, resolveAuthDir?.()) : undefined;
+      const devCaps = c ? resolveEffectiveCaps(undefined, c.dir, resolveAuthDir?.()) : undefined;
       if (session.trim()) latchSessionCapabilities(session, devCaps ?? "raw", resolveAuthDir?.());
       const capSet = parseCapSet(devCaps);
       const start = c?.cover.on.has("start")
@@ -104,7 +104,7 @@ export function createRites(ctx: Context, resolveAuthDir?: () => string) {
       if (
         !dir ||
         !isNarrowMediatorCaps(
-          resolveSessionCapabilities(session, () => devOracleCapabilities(dir, ad), ad),
+          resolveSessionCapabilities(session, () => resolveEffectiveCaps(undefined, dir, ad), ad),
         )
       )
         return;
@@ -125,7 +125,7 @@ export function createRites(ctx: Context, resolveAuthDir?: () => string) {
         if (c) {
           const devCaps = resolveSessionCapabilities(
             t.sessionID,
-            () => devOracleCapabilities(c.dir, resolveAuthDir?.()),
+            () => resolveEffectiveCaps(undefined, c.dir, resolveAuthDir?.()),
             resolveAuthDir?.(),
           );
           if (

@@ -43,7 +43,8 @@ type PostOnce = (msg: JsonRpcMessage, heard: Heard, caps: string | null) => Prom
 
 /** Whether this session's MCP tools include the settings group (the realm tool among them). */
 export const hasSettings = (): boolean =>
-  !CFG.satellite && (CFG.capabilities ? CFG.capabilities.has("settings") : true);
+  !CFG.satellite &&
+  (CFG.capabilities ? CFG.capabilities.has("settings") || CFG.capabilities.has("graph") : true);
 
 /** Whether this session exposes the local graph oracle tool downstream. */
 export const hasOracle = (): boolean =>
@@ -59,11 +60,12 @@ export function upstreamCapabilities(includeMediators = true): string | null {
   if (!CFG.capabilities) return null;
   const wantMediators = includeMediators && (hasOracle() || hasSecretary());
   if (!wantMediators)
-    return CFG.capabilities.has("settings") || CFG.capabilities.has("graph")
+    return !CFG.satellite && (CFG.capabilities.has("settings") || CFG.capabilities.has("graph"))
       ? "graph,case,settings"
       : SATELLITE_CAPABILITIES;
   const groups = ["graph", "case"];
-  if (CFG.capabilities.has("settings") || CFG.capabilities.has("graph")) groups.push("settings");
+  if (!CFG.satellite && (CFG.capabilities.has("settings") || CFG.capabilities.has("graph")))
+    groups.push("settings");
   if (hasOracle()) groups.push("oracle");
   if (hasSecretary()) groups.push("collab");
   return groups.join(",");
@@ -75,12 +77,13 @@ export function downstreamCapabilityAllows(name: string): boolean {
   if (name === tool("oracle")) return hasOracle();
   if (name === tool("collab")) return hasSecretary();
   const caps = CFG.capabilities;
-  if (!caps) return true;
+  if (!caps) return !CFG.satellite || !SETTINGS_TOOLS.has(name);
   if (CASE_TOOLS.has(name)) return caps.has("case");
   if (SETTINGS_TOOLS.has(name))
     return (
-      caps.has("settings") ||
-      (caps.has("graph") && (name === tool("realm") || (!CFG.satellite && name === tool("me"))))
+      !CFG.satellite &&
+      (caps.has("settings") ||
+        (caps.has("graph") && (name === tool("realm") || name === tool("me"))))
     );
   return caps.has("graph");
 }

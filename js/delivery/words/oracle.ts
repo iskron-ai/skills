@@ -14,7 +14,11 @@ export interface OracleStartAddr {
 }
 
 export interface OracleToolWords {
-  pendulumHint: (value: OraclePendulum) => string;
+  pendulumHint: (
+    value: OraclePendulum,
+    opts?: { satellite?: boolean; hasSecretary?: boolean },
+  ) => string;
+  commandRootOracle: () => string;
   description: () => string;
   what: () => string;
   why: () => string;
@@ -45,16 +49,21 @@ export type OraclePendulum =
 
 export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
   ru: {
-    pendulumHint: (value) =>
-      ({
-        settled: "",
-        need_world_probe:
-          "Проверьте названный носитель в коде или мире и вернитесь к оракулу с наблюдением в provenance.",
-        need_independent_witness: `Поручите независимому verifier холодную проверку по правилу реальности; верните вердикт в ${tool("oracle")} через provenance.`,
-        need_neighbor_seam: `Согласуйте шов с соседней ролью через ${tool("collab")}; верните ответ в ${tool("oracle")} через provenance.`,
-        need_owner_will: `Вынесите выбор владельцу карточкой через ${tool("collab")}; верните решение в ${tool("oracle")} через provenance.`,
-        escalate_subagent: `Поднимите локального oracle-architect на сильной модели; верните результат в ${tool("oracle")} через provenance.`,
-      })[value],
+    commandRootOracle: () =>
+      `В корневой сессии профиля graph,collab работайте с графом напрямую; ${tool("oracle")} предназначен для субагента oracle-architect.`,
+    pendulumHint: (value, opts) =>
+      opts?.satellite &&
+      ["need_independent_witness", "need_neighbor_seam", "need_owner_will"].includes(value)
+        ? "Сообщите вызывающему об открытой границе или выборе для решения."
+        : {
+            settled: "",
+            need_world_probe:
+              "Проверьте названный носитель в коде или мире и вернитесь к оракулу с наблюдением в provenance.",
+            need_independent_witness: `Поручите независимому verifier холодную проверку по правилу реальности; верните вердикт в ${tool("oracle")} через provenance.`,
+            need_neighbor_seam: `Согласуйте шов с соседней ролью через ${tool(opts?.hasSecretary === false ? "case" : "collab")}; верните ответ в ${tool("oracle")} через provenance.`,
+            need_owner_will: `Вынесите выбор владельцу карточкой через ${tool(opts?.hasSecretary === false ? "case" : "collab")}; верните решение в ${tool("oracle")} через provenance.`,
+            escalate_subagent: `Поднимите локального oracle-architect на сильной модели; верните результат в ${tool("oracle")} через provenance.`,
+          }[value],
     description: () =>
       `[мост] Единая смысловая дверь к знаниям и структуре графа (${tool("oracle")}) по трёхчастному обращению (what — о чём, why — зачем для твоего шага, provenance — откуда знание или чем проверено): ориентировка в области работы, поиск прошлых решений и оснований, проверка затронутых соседей, избирательный подбор и запись правил проверки реальности, проектирование и запись знаний без ручной работы с онтологией. Мост сам прикладывает историю диалога сессии, привязку .${PRODUCT}.yaml, занятое место и окно текущей работы, подбирает нужные микро-скиллы и отдаёт чистый ответ на живом языке предметной области и пользователя. Перед первой записью займи место роли через ${tool("stand")}.`,
     what: () =>
@@ -68,7 +77,7 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
     showRefs: () =>
       "Показывать ли номера узлов (#N) и дел (№N) в тексте ответа: по умолчанию false для личной памяти (mind) и true для проектных графов и Спутника; структурированные списки nodes и cases всегда возвращаются в _meta.",
     outsideCapability: (name, caps, shown) =>
-      `Отказано (мост): низкоуровневый инструмент ${name} скрыт узким профилем этой сессии (${caps}). Доступны: ${shown}. Для работы со знаниями графа используй ${tool("oracle")}, а для дел, входящих и карточек — ${tool("collab")} (если включён).`,
+      `Отказано (мост): инструмент ${name} скрыт профилем (${caps}). Доступны: ${shown}.${shown.includes(tool("oracle")) ? ` Для графа используйте ${tool("oracle")}.` : caps.split(",").includes("graph") ? " Для графа используйте прямые инструменты графа." : ""}${shown.includes(tool("collab")) ? ` Для дел используйте ${tool("collab")}.` : ""}`,
     startWord: (graph, holon, role) =>
       `Ты — основная рабочая сессия в узком режиме посредников: сырые инструменты графа скрыты, вся работа с памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance). Привязка (.${PRODUCT}.yaml): граф ${graph}${holon ? `, область #${holon}` : ""}${role ? `, роль #${role}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. На старте сориентируйся через ${tool("oracle")}, а перед первой записью займи место роли через ${tool("stand")}.`,
     oracleStart: (a) =>
@@ -98,16 +107,21 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
         : `[Примечание о полноте: у части затронутых записей есть дополнительные связи сверх первой страницы — при необходимости уточните конкретную тему отдельно.]`,
   },
   en: {
-    pendulumHint: (value) =>
-      ({
-        settled: "",
-        need_world_probe:
-          "Check the named carrier in code or the world and return to the oracle with observed evidence in provenance.",
-        need_independent_witness: `Ask an independent verifier for a cold check against the reality rule; return its verdict to ${tool("oracle")} in provenance.`,
-        need_neighbor_seam: `Coordinate the seam with the neighboring role via ${tool("collab")}; return the agreement to ${tool("oracle")} in provenance.`,
-        need_owner_will: `Ask the owner to choose using a card via ${tool("collab")}; return the decision to ${tool("oracle")} in provenance.`,
-        escalate_subagent: `Launch a local oracle-architect on a strong harness model; return its result to ${tool("oracle")} in provenance.`,
-      })[value],
+    commandRootOracle: () =>
+      `In a graph,collab command-tier root session, use direct graph tools; ${tool("oracle")} is reserved for the oracle-architect subagent.`,
+    pendulumHint: (value, opts) =>
+      opts?.satellite &&
+      ["need_independent_witness", "need_neighbor_seam", "need_owner_will"].includes(value)
+        ? "Report the open boundary or fork to your caller for resolution."
+        : {
+            settled: "",
+            need_world_probe:
+              "Check the named carrier in code or the world and return to the oracle with observed evidence in provenance.",
+            need_independent_witness: `Ask an independent verifier for a cold check against the reality rule; return its verdict to ${tool("oracle")} in provenance.`,
+            need_neighbor_seam: `Coordinate the seam with the neighboring role via ${tool(opts?.hasSecretary === false ? "case" : "collab")}; return the agreement to ${tool("oracle")} in provenance.`,
+            need_owner_will: `Ask the owner to choose using a card via ${tool(opts?.hasSecretary === false ? "case" : "collab")}; return the decision to ${tool("oracle")} in provenance.`,
+            escalate_subagent: `Launch a local oracle-architect on a strong harness model; return its result to ${tool("oracle")} in provenance.`,
+          }[value],
     description: () =>
       `[bridge] Unified semantic gateway to graph knowledge (${tool("oracle")}) via a three-part inquiry (what — subject, why — purpose for your current step, provenance — how it is known or witnessed): orient, recall decisions and grounds, inspect impact, select or record reality-verification rules, design, and record knowledge in the living language of the user's domain. Take a seat via ${tool("stand")} before the first write.`,
     what: () =>
@@ -121,7 +135,7 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
     showRefs: () =>
       "Whether to show #N node numbers and №N case numbers in prose (defaults to false for mind, true for project graphs and Companion; structured nodes and cases are always returned in _meta).",
     outsideCapability: (name, caps, shown) =>
-      `Refused (bridge): low-level tool ${name} is hidden under this session's narrow profile (${caps}). Available: ${shown}. Use ${tool("oracle")} for graph knowledge and ${tool("collab")} for cases and messages.`,
+      `Refused (bridge): tool ${name} is hidden under this session's profile (${caps}). Available: ${shown}.${shown.includes(tool("oracle")) ? ` Use ${tool("oracle")} for graph knowledge.` : caps.split(",").includes("graph") ? " Use direct graph tools for graph knowledge." : ""}${shown.includes(tool("collab")) ? ` Use ${tool("collab")} for cases and messages.` : ""}`,
     startWord: (graph, holon, role) =>
       `You are the primary session in narrow mediator mode: raw graph tools are hidden; use ${tool("oracle")} (what / why / provenance) in the natural language of the user's domain. Binding (.${PRODUCT}.yaml): graph ${graph}${holon ? `, area #${holon}` : ""}${role ? `, role #${role}` : ""}. Orient via ${tool("oracle")} first, and take your role seat via ${tool("stand")} before the first write.`,
     oracleStart: (a) =>

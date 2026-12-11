@@ -2,13 +2,13 @@
 // kept outside js/delivery/words/ so word files remain pure bilingual function dictionaries (#6809).
 export const ORACLE_PATTERNS = {
   needWitness:
-    /(?:independent (?:witness|verifier)|cold (?:check|verifier)|независим\w*\s+(?:провер|верификатор|свидетел)|холодн\w*\s+провер)/i,
+    /(?:independent (?:witness|verifier)|cold (?:check|verifier)|независим[а-яё]*\s+(?:(?:холодн[а-яё]*)\s+)?(?:провер|верификатор|свидетел)|холодн[а-яё]*\s+провер)/i,
   needProbe:
     /(?:world probe|probe (?:the )?(?:world|code)|check (?:the )?(?:code|carrier|world)|проверьте?\s+(?:код|носител|реальност|мир))/i,
   needSeam:
-    /(?:neighbor(?:ing)? (?:seam|role)|coordinate (?:the )?seam|согласу\w*\s+шов|соседн\w*\s+(?:контур|роль))/i,
+    /(?:neighbor(?:ing)? (?:seam|role)|coordinate (?:the )?seam|согласу[а-яё]*\s+шов|соседн[а-яё]*\s+(?:контур|роль))/i,
   needOwner:
-    /(?:owner(?:'s)? (?:choice|will|decision)|ask the owner|выбор владельца|вол[яюи] владельца|спроси\w*\s+владельца)/i,
+    /(?:owner(?:'s)? (?:choice|will|decision)|ask the owner|выбор владельца|вол[яюи] владельца|спроси[а-яё]*\s+владельца)/i,
   returnedSynthesis:
     /(?:subagent|oracle-architect|verifier|witness|субагент|проверяющ|верификатор)[\s\S]{0,100}(?:returned|reported|result|synthesis|verdict|вернул|результат|синтез|вердикт)/i,
   settled:

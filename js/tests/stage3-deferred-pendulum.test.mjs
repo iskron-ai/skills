@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { withPendulum } from "../bridge/oracle-pendulum.ts";
+import { ORACLE_WORDS } from "../delivery/words/oracle.ts";
 import { setupChannel as setupPi } from "../extension/channel.ts";
 import { setupChannel as setupOpenCode } from "../opencode/channel.ts";
 import { frameToText } from "../shared/frame-text.ts";
@@ -160,4 +161,31 @@ test("pendulum respects an explicit false return flag", () => {
     withPendulum(reply, "", "tool").result._meta["iskron/mediator"].return_to_oracle,
     false,
   );
+});
+
+test("Russian pendulum inference and settled verdict precedence", () => {
+  for (const [text, expected] of [
+    ["Нужна независимая холодная проверка по правилу реальности", "need_independent_witness"],
+    ["Согласуйте шов с соседней ролью", "need_neighbor_seam"],
+    ["Спросите владельца", "need_owner_will"],
+    ["Проверьте носитель в коде", "need_world_probe"],
+    ["Reconciliation complete. Independent verifier returned verdict: verified", "settled"],
+  ]) {
+    const reply = { result: { content: [{ type: "text", text }] } };
+    assert.equal(
+      withPendulum(reply, "", "tool").result._meta["iskron/mediator"].pendulum,
+      expected,
+    );
+  }
+});
+
+test("satellite hints report boundaries; roots without secretary use case", () => {
+  for (const lang of ["ru", "en"]) {
+    for (const branch of ["need_independent_witness", "need_neighbor_seam", "need_owner_will"]) {
+      const hint = ORACLE_WORDS[lang].pendulumHint(branch, { satellite: true });
+      assert.doesNotMatch(hint, /iskron_collab|verifier/);
+    }
+    for (const branch of ["need_neighbor_seam", "need_owner_will"])
+      assert.match(ORACLE_WORDS[lang].pendulumHint(branch, { hasSecretary: false }), /iskron_case/);
+  }
 });

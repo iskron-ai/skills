@@ -16,6 +16,7 @@ import type {
   SeamHookResponse,
   SeamLifecycleHookRequest,
 } from "../shared/seam.ts";
+import { resolveSessionCapabilities } from "../shared/session-caps.ts";
 import { lostWord } from "../shared/turnend.ts";
 import { handleAgyHook } from "./agy-hook-host.ts";
 import { callTool } from "./call.ts";
@@ -119,7 +120,19 @@ export function handleDaemonHook(
     maybeBackfillOrigin(engines, authDir, life);
   }
 
-  if (isNarrowMediatorCaps(resolveEffectiveCaps(life.capabilities, dir, authDir))) {
+  const sessionId =
+    ("session_id" in req && req.session_id) ||
+    ("conversation_id" in req && req.conversation_id) ||
+    undefined;
+  if (
+    isNarrowMediatorCaps(
+      resolveSessionCapabilities(
+        sessionId,
+        () => resolveEffectiveCaps(life.capabilities, dir, authDir),
+        authDir,
+      ),
+    )
+  ) {
     if (
       life.event === "UserPromptSubmit" ||
       (life.event === "PreInvocation" && life.transcript_path)

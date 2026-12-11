@@ -1,17 +1,108 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import childProcess, { spawn, spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { handleDaemonHook } from "../bridge/lifecycle-hook-host.ts";
 import { buildClientContext } from "../bridge/oracle-context.ts";
 import { devOracleCapabilities, setDevOracleMode } from "../shared/dev-oracle.ts";
 import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
 import { isMediatorCaps, isNarrowMediatorCaps } from "../shared/mediator-lifecycle.ts";
-import { resolveSessionCapabilities } from "../shared/session-caps.ts";
+import { latchSessionCapabilities, resolveSessionCapabilities } from "../shared/session-caps.ts";
 import { BUILT_RITUALS_HOOK } from "./built.mjs";
 import { setup } from "./ownseat-kit.mjs";
+
+test("daemon hooks latch raw sessions and handle Antigravity events per conversation", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "stage3-daemon-latch-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, ".iskron.yaml"), "graph: r5\nagent_role: '931'\n");
+  const script = join(dir, "bridge.mjs");
+  writeFileSync(script, "");
+  const previous = process.env.ISKRON_BRIDGE_SCRIPT;
+  process.env.ISKRON_BRIDGE_SCRIPT = script;
+  const spawned = [];
+  t.mock.method(childProcess, "spawn", (...args) => {
+    spawned.push(args);
+    return { stdin: { write() {}, end() {} }, unref() {} };
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    if (previous === undefined) delete process.env.ISKRON_BRIDGE_SCRIPT;
+    else process.env.ISKRON_BRIDGE_SCRIPT = previous;
+  });
+  const run = (req) => handleDaemonHook(new Map(), () => false, dir, { cwd: dir, ...req });
+  run({
+    harness: "claude-code",
+    event: "UserPromptSubmit",
+    session_id: "raw",
+    user_prompt: "hello",
+  });
+  assert.equal(spawned.length, 0);
+  setDevOracleMode("collab", { global: true, authDir: dir });
+  run({
+    harness: "claude-code",
+    event: "UserPromptSubmit",
+    session_id: "raw",
+    user_prompt: "again",
+  });
+  run({
+    harness: "claude-code",
+    event: "Stop",
+    session_id: "raw",
+    transcript_path: join(dir, "transcript"),
+  });
+  assert.equal(spawned.length, 0, "raw session must not dispatch memory sync");
+  run({
+    harness: "antigravity",
+    event: "PreInvocation",
+    conversation_id: "agy",
+    transcript_path: join(dir, "transcript"),
+  });
+  assert.equal(spawned.length, 1, "narrow conversation dispatches memory sync");
+  assert.equal(spawned[0][1][1], "memory-sync");
+  const tool = run({
+    harness: "antigravity",
+    event: "PreToolUse",
+    conversation_id: "agy",
+    tool_name: "ask_question",
+    tool_input: {},
+  });
+  assert.equal(tool.decision, "deny");
+  assert.equal(spawned.length, 1);
+});
+
+test("session lock respects live owners and recovers dead owners", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "stage3-lock-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "run"));
+  const lock = join(dir, "run", "session-caps.json.lock");
+  const old = new Date(Date.now() - 3000);
+  const live = `${process.pid}:live`;
+  writeFileSync(lock, live);
+  utimesSync(lock, old, old);
+  latchSessionCapabilities("live-lock", "oracle", dir);
+  assert.equal(readFileSync(lock, "utf8"), live);
+  writeFileSync(lock, "99999999:dead");
+  utimesSync(lock, old, old);
+  latchSessionCapabilities("dead-lock", "oracle", dir);
+  assert.equal(
+    JSON.parse(readFileSync(join(dir, "run", "session-caps.json"), "utf8"))["dead-lock"],
+    "oracle",
+  );
+});
 
 test("parallel processes persist every distinct session", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "stage3-concurrent-"));
@@ -139,6 +230,7 @@ test("graph and collab profile exposes graph and hides raw case tools", async (t
     "iskron_orient",
     "iskron_look",
     "iskron_realm",
+    "iskron_me",
     "iskron_case",
     "iskron_channel",
   ].map((name) => ({
@@ -153,6 +245,7 @@ test("graph and collab profile exposes graph and hides raw case tools", async (t
     "iskron_orient",
     "iskron_look",
     "iskron_realm",
+    "iskron_me",
     "iskron_collab",
     "iskron_stand",
   ])

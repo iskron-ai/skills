@@ -5,6 +5,7 @@ import {
   LOGGERS,
   method,
   OPENCODE,
+  ORACLE_WORDS,
   PLUGIN,
   SPAWNED_FOR_ENV,
   tool as toolName,
@@ -76,7 +77,6 @@ export async function setupTools(
   const unasked = new WeakSet<Slot>(); // a root's slot that has not asked for its seat from disk yet
   let spare: Slot | null = null;
   let stopped = false;
-
   // The human in the browser — one sign-in for all the plugin's bridges (login.ts).
   const login = createLogin(say);
   const { shake, readyFor } = slotReady<Slot>(login);
@@ -137,7 +137,6 @@ export async function setupTools(
     shake(slot);
     return slot;
   }
-
   const mv = createMoves(ctx, say);
   const { home, directoryOf, canReturn } = mv;
   const relay = mv.relay(onChannel, say);
@@ -273,7 +272,6 @@ export async function setupTools(
     { get: () => spare, set: (s) => (spare = s) },
     () => state.serverSeen,
   );
-
   const state = {
     listed: readCache() ?? ([] as any[]),
     source: W.fromCache(),
@@ -326,8 +324,13 @@ export async function setupTools(
             await children.settled(String(tool.sessionID)); // a marker's child: its slot is still coming up
             runEnds.guard(String(tool.sessionID), name, input ?? {}, asks); // not through the root's bridge (#6361)
             let slot = await slotFor(String(tool.sessionID));
-            if (name === toolName("oracle") && slot.session !== caller)
-              slot = children.childSlot(caller, slot, undefined, ["--capabilities", "oracle"]);
+            if (name === toolName("oracle")) {
+              const root = await rootOf(caller);
+              if (root === caller && !has("oracle"))
+                return { content: words(ORACLE_WORDS).commandRootOracle() };
+              if (root !== caller && slot.capabilities !== "oracle")
+                slot = await children.narrowOracle(caller, slots.get(root));
+            }
             // A child through the root's bridge only reads; it stands by its own satellite in callThrough (#6550 item 2).
             if (slot.session !== caller && !standsBy(name, input ?? {})) {
               const no = childWriteRefusal(slot.place?.name ?? null, name, input ?? {}, asks);
@@ -346,7 +349,6 @@ export async function setupTools(
       });
     }
   });
-
   /** The slot's handshake raced against the sign-in: the call does not wait for the human, the address is the answer. */
   const awaitReady = (slot: Slot): Promise<void> => login.race(() => readyFor(slot));
 
@@ -414,7 +416,6 @@ export async function setupTools(
   }
   const cold = !state.listed.length;
   if (!cold) say(W.cached(state.listed.length), "info");
-
   let missed = false;
   const firstListed = listInBackground({
     spawn,
@@ -440,7 +441,6 @@ export async function setupTools(
     call: (slot, name, args, sessionID) =>
       inSlot(slot, async () => (await callThrough(slot, name, args, sessionID, true)).content),
   });
-
   function forget(session: string, word: PutDown | null = null, event?: EndEvent): void {
     runEnds.clear(session); // a deleted session takes its run-end mark along
     launcher.forget(session);

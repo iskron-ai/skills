@@ -76,6 +76,45 @@ export function createChildren(d: ChildDoors) {
     return own;
   }
 
+  async function narrowOracle(sessionID: string, parent?: Slot | null): Promise<Slot> {
+    const have = d.slots.get(sessionID);
+    if (!have || have.bridge.failure)
+      return childSlot(sessionID, parent, undefined, ["--capabilities", "oracle"]);
+    if (have.capabilities === "oracle") return have;
+    const was = {
+      satelliteOf: have.satelliteOf ?? parent?.place ?? null,
+      dir: have.dir,
+      key: have.key,
+      stood: have.stood,
+      place: have.place,
+    };
+    if (have.holding && have.key)
+      await have.bridge
+        .request(method("suspend"), {}, { timeoutMs: PAUSE_MS, service: true })
+        .catch(() => {});
+    have.ownStop = true;
+    have.bridge.stop();
+    d.slots.delete(sessionID);
+    const own = childSlot(
+      sessionID,
+      parent,
+      was.key
+        ? {
+            session: sessionID,
+            dir: was.dir,
+            key: was.key,
+            child: true,
+            of: was.satelliteOf,
+            capabilities: "oracle",
+          }
+        : undefined,
+      ["--capabilities", "oracle"],
+    );
+    own.stood = was.stood;
+    own.place = was.place;
+    return own;
+  }
+
   /** A previous instance's child: the same satellite, the seat by key; not returned — the end. */
   async function back(e: LostEntry): Promise<void> {
     // Not a satellite — not a lead (#6550 item 4): its run ended with the previous instance.
@@ -139,5 +178,5 @@ export function createChildren(d: ChildDoors) {
     return coming.get(session)?.catch(() => {});
   };
 
-  return { childSlot, back, pause, settled };
+  return { childSlot, narrowOracle, back, pause, settled };
 }

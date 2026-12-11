@@ -61,11 +61,21 @@ test("OpenCode architect keeps narrow capabilities across plugin restart", async
       }) + "\n",
     );
     await until(() => first.said().includes("root-key"), "root held");
+    const rootOracle = await first.call(
+      "iskron_oracle",
+      { realm: "r5", what: "test", why: "test" },
+      "root",
+    );
+    assert.match(rootOracle.content, /graph,collab/);
+    assert.match(rootOracle.content, /oracle-architect/);
+    assert.doesNotMatch(readFileSync(calls, "utf8"), /iskron_oracle/);
+    await first.call("iskron_stand", { realm: "r5", karta: "931" }, "child");
     await first.call("iskron_oracle", { realm: "r5", what: "test", why: "test" }, "child");
     const lines = readFileSync(log, "utf8").trim().split("\n");
-    assert.match(lines[1], /--satellite --capabilities oracle/);
+    const narrow = lines.find((line) => /--satellite --capabilities oracle/.test(line));
+    assert.ok(narrow);
     assert.match(readFileSync(calls, "utf8"), /iskron_oracle/);
-    const childPid = lines[1].split(/\s+/)[1];
+    const childPid = narrow.split(/\s+/)[1];
     appendFileSync(
       `${events}.${childPid}`,
       JSON.stringify({
@@ -91,9 +101,86 @@ test("OpenCode architect keeps narrow capabilities across plugin restart", async
       "narrow child restored",
       8000,
     );
+    const restoredPid = readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .filter((line) => /--satellite --capabilities oracle/.test(line))
+      .at(-1)
+      .split(/\s+/)[1];
+    await until(
+      () =>
+        readFileSync(calls, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map(JSON.parse)
+          .some(
+            (call) =>
+              String(call.pid) === restoredPid &&
+              call.name === "iskron/resume" &&
+              call.arguments.key === "child-key",
+          ),
+      "child resume",
+    );
   } finally {
     await second.stop();
   }
+});
+
+test("graph,case satellite sends no settings capability and hides settings tools", async (t) => {
+  const { dir } = await setup(t);
+  const headers = [];
+  const server = createServer(async (req, res) => {
+    if (req.method !== "POST") return res.writeHead(405).end();
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const msg = JSON.parse(Buffer.concat(chunks).toString());
+    res.setHeader("content-type", "application/json");
+    let result = {};
+    if (msg.method === "initialize") {
+      headers.push(req.headers["x-capabilities"]);
+      res.setHeader("mcp-session-id", "graph-case-test");
+      result = {
+        protocolVersion: "2025-06-18",
+        capabilities: { tools: {} },
+        serverInfo: { name: "fake", version: "1" },
+      };
+    } else if (msg.method === "tools/list") {
+      result = {
+        tools: [
+          "iskron_orient",
+          "iskron_case",
+          "iskron_realm",
+          "iskron_me",
+          "iskron_org",
+          "iskron_admin",
+        ].map((name) => ({ name, inputSchema: { type: "object" } })),
+      };
+    }
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const b = startBridge(`http://127.0.0.1:${server.address().port}/mcp`, dir, [
+    "--satellite",
+    "--capabilities",
+    "graph,case",
+  ]);
+  t.after(async () => {
+    await b.stop();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  const init = await b.call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "test", version: "1" },
+  });
+  assert.ok(init.result, JSON.stringify(init));
+  assert.deepEqual(headers, ["graph,case"]);
+  const list = await b.call("tools/list");
+  const names = list.result.tools.map((tool) => tool.name);
+  assert.ok(names.includes("iskron_orient"));
+  assert.ok(names.includes("iskron_case"));
+  for (const name of ["iskron_realm", "iskron_me", "iskron_org", "iskron_admin"])
+    assert.ok(!names.includes(name), name);
 });
 
 test("satellite form retains capabilities and rejects unknown flags", () => {

@@ -1,6 +1,7 @@
 import { method, ORACLE_PATTERNS, ORACLE_WORDS } from "../delivery/index.ts";
 import type { OraclePendulum } from "../delivery/words/oracle.ts";
 import { words } from "../shared/lang.ts";
+import { hasSecretary } from "./capabilities.ts";
 import { CFG } from "./config.ts";
 import type { JsonRpcMessage } from "./types.ts";
 
@@ -23,6 +24,21 @@ export function inquiryText(what: string, why: string, provenance: string): stri
     .join(" | ");
 }
 
+function inferPendulum(text: string, inquiry: string, provenance: string): OraclePendulum {
+  if (ORACLE_PATTERNS.settled.test(text)) return "settled";
+  if (ORACLE_PATTERNS.needWitness.test(text)) return "need_independent_witness";
+  if (ORACLE_PATTERNS.needProbe.test(text)) return "need_world_probe";
+  if (ORACLE_PATTERNS.needSeam.test(text)) return "need_neighbor_seam";
+  if (ORACLE_PATTERNS.needOwner.test(text)) return "need_owner_will";
+  if (
+    !CFG.satellite &&
+    !ORACLE_PATTERNS.returnedSynthesis.test(provenance) &&
+    ORACLE_PATTERNS.escalateSubagent.test(inquiry)
+  )
+    return "escalate_subagent";
+  return "settled";
+}
+
 export function withPendulum(
   reply: JsonRpcMessage,
   inquiry: string,
@@ -41,20 +57,7 @@ export function withPendulum(
   let pendulum: OraclePendulum =
     typeof candidate === "string" && values.includes(candidate)
       ? (candidate as OraclePendulum)
-      : ORACLE_PATTERNS.needWitness.test(text)
-        ? "need_independent_witness"
-        : ORACLE_PATTERNS.needProbe.test(text)
-          ? "need_world_probe"
-          : ORACLE_PATTERNS.needSeam.test(text)
-            ? "need_neighbor_seam"
-            : ORACLE_PATTERNS.needOwner.test(text)
-              ? "need_owner_will"
-              : !CFG.satellite &&
-                  !ORACLE_PATTERNS.returnedSynthesis.test(opts.provenance ?? "") &&
-                  !ORACLE_PATTERNS.settled.test(text) &&
-                  ORACLE_PATTERNS.escalateSubagent.test(inquiry)
-                ? "escalate_subagent"
-                : "settled";
+      : inferPendulum(text, inquiry, opts.provenance ?? "");
   if (CFG.satellite && pendulum === "escalate_subagent") pendulum = "settled";
   result._meta = {
     ...meta,
@@ -72,7 +75,7 @@ export function withPendulum(
       .join("; ");
     result.content.push({
       type: "text",
-      text: `${words(ORACLE_WORDS).pendulumHint(pendulum)}${context ? ` (${context})` : ""}`,
+      text: `${words(ORACLE_WORDS).pendulumHint(pendulum, { satellite: CFG.satellite, hasSecretary: hasSecretary() })}${context ? ` (${context})` : ""}`,
     });
   }
   return reply;

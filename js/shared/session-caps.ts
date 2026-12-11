@@ -31,18 +31,34 @@ export function latchSessionCapabilities(id: string, caps: string, dir?: string)
   cache.set(key, caps);
   const target = file(dir);
   const lock = `${target}.lock`;
+  const token = `${process.pid}:${Date.now()}:${Math.random()}`;
   let locked = false;
   try {
     mkdirSync(join(auth(dir), "run"), { recursive: true, mode: 0o700 });
     const deadline = Date.now() + 5000;
     while (!locked) {
       try {
-        closeSync(openSync(lock, "wx", 0o600));
+        const fd = openSync(lock, "wx", 0o600);
+        try {
+          writeFileSync(fd, token);
+        } finally {
+          closeSync(fd);
+        }
         locked = true;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
         try {
-          if (Date.now() - statSync(lock).mtimeMs > 2000) unlinkSync(lock);
+          const age = Date.now() - statSync(lock).mtimeMs;
+          const pid = Number(readFileSync(lock, "utf8").split(":")[0]);
+          let dead = !pid;
+          if (pid) {
+            try {
+              process.kill(pid, 0);
+            } catch (e) {
+              dead = (e as NodeJS.ErrnoException).code === "ESRCH";
+            }
+          }
+          if (age > 30000 || (age > 2000 && dead)) unlinkSync(lock);
         } catch {
           // Another process removed the lock.
         }
@@ -63,7 +79,7 @@ export function latchSessionCapabilities(id: string, caps: string, dir?: string)
   } finally {
     if (locked) {
       try {
-        unlinkSync(lock);
+        if (readFileSync(lock, "utf8") === token) unlinkSync(lock);
       } catch {
         // Persistence remains best-effort.
       }
