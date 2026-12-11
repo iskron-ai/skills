@@ -8,6 +8,7 @@ import { type Lang, wordsIn } from "./lang.ts";
 import type { LifecycleCoreDeps } from "./lifecycle-core.ts";
 import { ritualCover } from "./ritualcover.ts";
 import type { SeamHookResponse, SeamLifecycleHookRequest } from "./seam.ts";
+import { latchSessionCapabilities, resolveSessionCapabilities } from "./session-caps.ts";
 
 export function parseCapSet(raw: string | undefined): Set<string> {
   if (!raw) return new Set();
@@ -97,11 +98,16 @@ export function evaluateMediatorLifecycle(
 ): Partial<SeamHookResponse> | null {
   const dir = req.cwd || process.cwd();
   const authDir = deps.authDir;
-  const caps = resolveEffectiveCaps(req.capabilities, dir, authDir);
-  if (!isNarrowMediatorCaps(caps)) return null;
+  const fallback = () => resolveEffectiveCaps(req.capabilities, dir, authDir);
+  const isStart = req.event === "SessionStart" && req.source !== "compact";
+  const caps = isStart ? fallback() : resolveSessionCapabilities(req.session_id, fallback, authDir);
+  if (isStart && req.session_id?.trim())
+    latchSessionCapabilities(req.session_id, caps ?? "raw", authDir);
+  if (!caps) return null;
   const capSet = parseCapSet(caps);
 
   if (req.event === "PreToolUse") {
+    if (!isNarrowMediatorCaps(caps)) return null;
     const toolName = String(req.tool_name ?? "");
     if (touchesHiddenSkill(toolName, req.tool_input, capSet.has("case"), dir)) {
       const cover = ritualCover(dir, COVER, authDir);
@@ -126,6 +132,8 @@ export function evaluateMediatorLifecycle(
       holon: cover.holon,
       role: cover.role,
       hasSecretary: capSet.has("secretary") || capSet.has("collab"),
+      hasGraph: capSet.has("graph"),
+      hasOracle: capSet.has("oracle"),
     });
     return { messages: [msg] };
   }

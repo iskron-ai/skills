@@ -481,7 +481,7 @@ test("background safety memory hooks (#12994) on UserPromptSubmit and Stop strip
                   content: JSON.stringify({
                     should_record: true,
                     what: "Хранить флаг нового режима в собственных настройках Спутника, не в mind",
-                    why: "Страховочная фиксация решения владельца из диалога",
+                    why: "",
                     provenance:
                       "слово человека в этой сессии: Да, оставляем флаг в настройках Спутника, в mind не тащим",
                   }),
@@ -806,7 +806,11 @@ test("mechanical circuit breaker (#12984 v2, #13007, #13008) allows one cross-me
   for (const name of ["iskron_collab", "iskron_oracle"]) {
     const direct = await b.call("tools/call", {
       name,
-      arguments: { realm: "@nks/nks-dev", what: "Проверка прямого вызова" },
+      arguments: {
+        realm: "@nks/nks-dev",
+        what: "Проверка прямого вызова",
+        why: "Проверить цепочку",
+      },
     });
     assert.ok(!direct.result?.isError, textOf(direct));
     assert.equal(textOf(direct), "chain=[]");
@@ -828,6 +832,7 @@ test("mechanical circuit breaker (#12984 v2, #13007, #13008) allows one cross-me
     arguments: {
       realm: "@nks/nks-dev",
       what: "Проверка обратного перехода",
+      why: "Проверить переход между посредниками",
       client_context: { mediator_chain: ["collab"] },
     },
   });

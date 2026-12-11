@@ -20,7 +20,7 @@ export function renderClaudeRole(role: RoleSpec, l: Lang, disallowed: string[]):
     "---",
     `name: ${role.name}`,
     `description: ${JSON.stringify(role.description[l])}`,
-    readyEntry(entryName, disallowed),
+    readyEntry(entryName, disallowed, role.tail ? [...role.tail] : []),
     "---",
     "",
     ROLE_MARK(),

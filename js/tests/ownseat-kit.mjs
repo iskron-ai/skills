@@ -21,9 +21,10 @@ const INIT = {
   clientInfo: { name: "stand-probe", version: "0" },
 };
 
-function startBridge(serverUrl, authDir, extra = []) {
+export function startBridge(serverUrl, authDir, extra = [], cwd = undefined) {
   const notifications = [];
   const proc = spawn(NODE, [FILE, serverUrl, "--no-browser", "--auth-dir", authDir, ...extra], {
+    cwd,
     env: {
       ...process.env,
       ISKRON_BRIDGE_NO_BROWSER: "1",
@@ -172,8 +173,9 @@ export async function setup(t) {
     capabilities = INIT.capabilities,
     extra = [],
     clientInfo = INIT.clientInfo,
+    bridgeCwd = undefined,
   ) => {
-    const b = startBridge(fake.mcpUrl, authDir, extra);
+    const b = startBridge(fake.mcpUrl, authDir, extra, bridgeCwd);
     bridges.push(b);
     assert.ok((await b.call("initialize", { ...INIT, capabilities, clientInfo })).result);
     return b;

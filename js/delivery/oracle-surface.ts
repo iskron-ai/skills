@@ -1,6 +1,8 @@
 // Non-dictionary regex patterns and surface sanitizers for narrow mediator mode (#12973, #12983, #12984),
 // kept outside js/delivery/words/ so word files remain pure bilingual function dictionaries (#6809).
 export const ORACLE_PATTERNS = {
+  escalateSubagent:
+    /(?:(?:сквозн|многоконтур|нескольк[ои]\s+(?:контур|област))[\s\S]{0,120}(?:архитектур|проектир)|(?:архитектур|проектир)[\s\S]{0,120}(?:сквозн|многоконтур|нескольк[ои]\s+(?:контур|област))|(?:полн|двусторонн)[\s\S]{0,100}(?:свер|свед)[\s\S]{0,100}(?:граф|код|репо)|(?:cross[- ]cutting|multi[- ](?:domain|contour))[\s\S]{0,100}(?:design|architect)|(?:full|two[- ]way)[\s\S]{0,100}(?:reconcil)[\s\S]{0,100}(?:graph|code|repo))/i,
   orient:
     /(?:сориентир|ориентир|обзор|карт[ауы]\s+област|что в области|очередь роли|\borient\b|\boverview\b)/i,
   impact:

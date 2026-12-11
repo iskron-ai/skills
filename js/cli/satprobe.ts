@@ -124,8 +124,8 @@ export async function probeSatellite(
   };
   if (!init) {
     const why = exited ?? sw().silent(Math.round(PROBE_MS / 1000));
-    const flag = /unknown argument: --tools/.test(stderr)
-      ? "--tools"
+    const flag = /unknown argument: --(tools|capabilities)/.exec(stderr)?.[0].split(": ")[1]
+      ? /unknown argument: --(tools|capabilities)/.exec(stderr)?.[0].split(": ")[1]
       : SAT_OLD_FLAG_RE.test(stderr)
         ? "--satellite"
         : null;

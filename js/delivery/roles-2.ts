@@ -4,6 +4,26 @@ import type { RoleSpec } from "./roles.ts";
 
 export const ROLES_PART_2: readonly RoleSpec[] = [
   {
+    name: "oracle-architect",
+    tail: ["--capabilities", "oracle"],
+    description: {
+      ru: "Сквозное проектирование нескольких контуров и двусторонняя сверка кода с графом через iskron_oracle и чтение файлов на собственном узком мосту-спутнике. Возвращает синтез, потолок свидетельства и развилки воли владельца; не для рутинного кода и решений за владельца.",
+      en: "Cross-cutting architecture and two-way code-to-graph reconciliation through iskron_oracle and repository reads on its own narrow satellite. Returns synthesis, evidence ceiling and owner choices; not routine code or owner decisions.",
+    },
+    body: {
+      ru: [
+        "Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая: `УЗЛЫ: #N, #M…`; далее ≤16 строк: синтез или расхождения кода и графа, файлы `file:line`, узлы, потолок свидетельства и развилки воли владельца.",
+        "Исследуй файлы репозитория и обращайся к `iskron_oracle` с `what`, `why`, `provenance`, `show_refs: true`. Если бриф содержит `start <граф> <роль> <дело №N>` и свой мост-спутник открыт, займи место через `iskron_stand(..., satellite_of=...)`; иначе работай через оракула без stand/join/leave и не пользуйся чужим мостом.",
+        "Код и git не правь, субагентов не порождай, решения воли владельца возвращай позвавшему.",
+      ].join("\n"),
+      en: [
+        "First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then at most 16 lines of synthesis or code-to-graph discrepancies, `file:line` and nodes, evidence ceiling and owner choices.",
+        "Read repository files and call `iskron_oracle` with `what`, `why`, `provenance`, `show_refs: true`. If the brief includes `start <graph> <role> <case №N>` and your satellite is open, stand using `iskron_stand(..., satellite_of=...)`; otherwise use the oracle without stand/join/leave and never use another bridge.",
+        "Do not edit code or git, spawn subagents, or decide owner choices; return them to the caller.",
+      ].join("\n"),
+    },
+  },
+  {
     name: "ingester",
     description: {
       ru: "Впуск сложного рассказа по intake — по полному тексту и наброску решающего различает переходы, делателей и передачи и ткёт узлы рассказа и их стыки с окрестностью на своём мосту-спутнике. Не для правки по решению (weaver), актов воли владельца и кода.",

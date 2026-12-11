@@ -31,6 +31,7 @@ import {
   READ_ORACLE_TOOLS,
   WRITE_ORACLE_TOOLS,
 } from "./oracle-guards.ts";
+import { inquiryText, withPendulum } from "./oracle-pendulum.ts";
 import { completeWithTier, type ModelTier } from "./oracle-router.ts";
 import {
   callUpstreamMediator,
@@ -47,25 +48,24 @@ import { type JsonRpcMessage } from "./types.ts";
 export { isOracleCall };
 
 const orientCache = new Map<string, { at: number; text: string }>();
-
 export async function runOracleCall(
   msg: JsonRpcMessage,
   opts: { trigger?: OracleTrigger; transcriptPath?: string; cwd?: string } = {},
 ): Promise<JsonRpcMessage> {
-  const started = Date.now();
   const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
   const what = String(raw.what ?? "").trim();
   const why = String(raw.why ?? "").trim();
+  if ((opts.trigger ?? "tool") === "tool" && !why) {
+    return {
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: { isError: true, content: [{ type: "text", text: words(ORACLE_WORDS).emptyWhy() }] },
+    };
+  }
+  const started = Date.now();
   const provenance = String(raw.provenance ?? "").trim();
-  const combinedInquiry = [
-    what ? `What: ${what}` : "",
-    why ? `Why: ${why}` : "",
-    provenance ? `Provenance: ${provenance}` : "",
-  ]
-    .filter(Boolean)
-    .join(" | ");
+  const combinedInquiry = inquiryText(what, why, provenance);
   const searchQuery = [what, why].filter(Boolean).join(" — ").slice(0, 240);
-
   const ctx = buildOracleContext(raw.realm, opts.cwd, opts.transcriptPath);
   if (!ctx.realm) {
     return {
@@ -128,7 +128,7 @@ export async function runOracleCall(
       show_refs: showRefs,
       ms: Date.now() - started,
     });
-    return upstreamReply;
+    return withPendulum(upstreamReply, `${what} ${why}`, baseContext.trigger ?? "tool");
   }
 
   const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
@@ -483,12 +483,16 @@ export async function runOracleCall(
     ...telemetry,
   });
 
-  return {
-    jsonrpc: "2.0",
-    id: msg.id,
-    result: {
-      content: [{ type: "text", text: finalOut }],
-      _meta: { [method("mediator")]: telemetry },
+  return withPendulum(
+    {
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: {
+        content: [{ type: "text", text: finalOut }],
+        _meta: { [method("mediator")]: telemetry },
+      },
     },
-  };
+    `${what} ${why}`,
+    baseContext.trigger ?? "tool",
+  );
 }

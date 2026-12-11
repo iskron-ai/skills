@@ -21,6 +21,7 @@ import { repoRoot } from "../shared/reposigns.ts";
 import { shellNotes } from "../shared/ritenotes.ts";
 import { ownRitualsPlugin, ritualCover, startWord } from "../shared/ritualcover.ts";
 import { pushed } from "../shared/ritualjudge.ts";
+import { latchSessionCapabilities, resolveSessionCapabilities } from "../shared/session-caps.ts";
 import { TURN_RITE } from "../shared/turnend.ts";
 import { sessionDirectory } from "./host.ts";
 import type { Context } from "./plugin.ts";
@@ -74,14 +75,17 @@ export function createRites(ctx: Context, resolveAuthDir?: () => string) {
       const warning = dir ? repoContractWarning(dir, ritualCover(dir)?.lang) : null;
       const c = await coverOf(session);
       const devCaps = c ? devOracleCapabilities(c.dir, resolveAuthDir?.()) : undefined;
+      if (session.trim()) latchSessionCapabilities(session, devCaps ?? "raw", resolveAuthDir?.());
       const capSet = parseCapSet(devCaps);
       const start = c?.cover.on.has("start")
-        ? isNarrowMediatorCaps(devCaps)
+        ? devCaps
           ? wordsIn(ORACLE_WORDS, c.cover.lang).oracleStart({
               graph: c.cover.graph,
               holon: c.cover.holon,
               role: c.cover.role,
               hasSecretary: capSet.has("secretary") || capSet.has("collab"),
+              hasGraph: capSet.has("graph"),
+              hasOracle: capSet.has("oracle"),
             })
           : startWord(c.cover)
         : null;
@@ -96,7 +100,13 @@ export function createRites(ctx: Context, resolveAuthDir?: () => string) {
     ): Promise<void> {
       const dir = (await sessionDirectory(ctx, session)) ?? own;
       const ad = resolveAuthDir?.();
-      if (!dir || !isNarrowMediatorCaps(devOracleCapabilities(dir, ad))) return;
+      if (
+        !dir ||
+        !isNarrowMediatorCaps(
+          resolveSessionCapabilities(session, () => devOracleCapabilities(dir, ad), ad),
+        )
+      )
+        return;
       spawnDetachedMemorySync({
         cwd: dir,
         ...(ad ? { authDir: ad } : {}),
@@ -112,7 +122,11 @@ export function createRites(ctx: Context, resolveAuthDir?: () => string) {
       await tool.hook("execute.before", async (t) => {
         const c = await coverOf(String(t.sessionID));
         if (c) {
-          const devCaps = devOracleCapabilities(c.dir, resolveAuthDir?.());
+          const devCaps = resolveSessionCapabilities(
+            t.sessionID,
+            () => devOracleCapabilities(c.dir, resolveAuthDir?.()),
+            resolveAuthDir?.(),
+          );
           if (
             isNarrowMediatorCaps(devCaps) &&
             touchesHiddenSkill(
