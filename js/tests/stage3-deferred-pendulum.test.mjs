@@ -209,6 +209,7 @@ for (const [text, expected] of [
     "need_independent_witness",
   ],
   ["Сверка завершена. Нужен независимый верификатор.", "need_independent_witness"],
+  ["Reconciliation complete. No world probe, cold check or owner decision is needed.", "settled"],
 ]) {
   test(`pendulum isolates active directive: ${text}`, () => {
     const reply = { result: { content: [{ type: "text", text }] } };

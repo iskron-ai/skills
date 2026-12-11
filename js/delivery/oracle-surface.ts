@@ -1,6 +1,9 @@
 // Non-dictionary regex patterns and surface sanitizers for narrow mediator mode (#12973, #12983, #12984),
 // kept outside js/delivery/words/ so word files remain pure bilingual function dictionaries (#6809).
 export const ORACLE_PATTERNS = {
+  clauseSplit:
+    /(?:[.!?\n;]+|\s+[—–]\s+|,\s*(?:(?:but|yet|however|though|но|однако|а|зато)(?![а-яёa-z])|(?=(?:please|ask|run|probe|verify|coordinate|спроси|проверь|поручи|запусти|согласуй))))/i,
+
   negated: /(?:\bno\b|\bnot\b|не\s+(?:требует|нужн|необходим))/i,
   alreadyDone:
     /(?:\balready\b|уже\s+(?:получен|вплетён|записан|согласован|выполнен|проверен|возвращён|сделан)|(?:записан|получен|вплетён|согласован|выполнен)[аоы]?(?![а-яё])|\breturned\s+(?:verdict|result|synthesis)\b)/i,
