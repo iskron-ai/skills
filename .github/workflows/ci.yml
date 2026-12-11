@@ -33,58 +33,26 @@ permissions:
   contents: read
 
 jobs:
-  validate:
-    name: Validate skill frontmatter
+  # The five prose gates each run in seconds, but a job of its own is billed a
+  # full runner minute — so they share one job and one checkout/node setup,
+  # every former check keeping its own named step.
+  static-checks:
+    name: Static checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - run: make validate
-
-  bundles-in-sync:
-    name: .skill bundles match source
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - name: Verify committed bundles match skills/ (bytes)
+      - name: Validate skill frontmatter
+        run: make validate
+      - name: .skill bundles match source
         run: make check-bundles
-
-  surface-lint:
-    name: Corpus matches the surface snapshot
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - name: Lint tool names and enum values against fixtures/surface.json
+      - name: Corpus matches the surface snapshot
         run: make check-surface
-
-  core-boundary:
-    name: Bridge core names no delivery
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - name: No Cyrillic, product name or L( in js/{bridge,shared,opencode,extension,watchdog,cli}
+      - name: Bridge core names no delivery
         run: make check-core
-
-  api-paths:
-    name: Api addresses only in js/shared/api
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - name: No api door path outside the area modules of js/shared/api
+      - name: Api addresses only in js/shared/api
         run: make check-api-paths
 
   js:
