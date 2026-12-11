@@ -172,6 +172,49 @@ async function withFake(fn) {
 
 const toolNames = (r) => (r.result?.tools ?? []).map((t) => t.name);
 
+test("a frozen attached daemon falls back and replays its unacked request", async () => {
+  await withFake(async ({ dir, spawnBridge }) => {
+    const b = spawnBridge({
+      ...REAL_ENV,
+      ISKRON_BRIDGE_ACK_MS: "150",
+      ISKRON_BRIDGE_HELLO_MS: "150",
+    });
+    await session(b);
+    const pid = realPids(dir)[0];
+    process.kill(pid, "SIGSTOP");
+    try {
+      const result = await Promise.race([
+        b.call("tools/call", 77, { name: "iskron_orient", arguments: {} }),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("ack watchdog timed out")), 3000),
+        ),
+      ]);
+      assert.ok(result.result && !result.error, JSON.stringify(result));
+      assert.match(b.stderr, /ack.*tim|tim.*ack/i);
+      assert.match(b.stderr, /going as the full bridge/);
+    } finally {
+      process.kill(pid, "SIGCONT");
+    }
+  });
+});
+
+test("an acknowledged slow call completes through the daemon without an ack timeout", async () => {
+  await withFake(async ({ fake, dir, spawnBridge }) => {
+    const b = spawnBridge({ ...REAL_ENV, ISKRON_BRIDGE_ACK_MS: "150" });
+    await session(b);
+    await fake.control({ listDelayMs: 500 });
+    const started = Date.now();
+    const result = await b.call("tools/call", 78, {
+      name: "iskron_channel",
+      arguments: { action: "list", realm: "@tester/probe" },
+    });
+    assert.ok(Date.now() - started >= 400, "the upstream call outlasted the ack deadline");
+    assert.ok(result.result && !result.error, JSON.stringify(result));
+    assert.match(journalOf(dir), /\] rpc tools\/call 78$/m);
+    assert.doesNotMatch(b.stderr, /ack timeout|going as the full bridge/i);
+  });
+});
+
 async function session(b) {
   const init = await b.call("initialize", 1, INIT);
   b.send({ jsonrpc: "2.0", method: "notifications/initialized" });

@@ -44,6 +44,18 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { merged, pushed, pushedAgain } from "../shared/ritualjudge.ts";
+
+test("ritual judging remains bounded on adversarial shell input", () => {
+  for (const prefix of ["echo x", "git push", "git checkout main"]) {
+    for (const tail of ["(".repeat(120), "\n  x".repeat(120)]) {
+      const start = performance.now();
+      const call = { command: `${prefix} ${tail}`, output: "", exit: 0 };
+      pushed(call, null);
+      merged(call);
+      assert.ok(performance.now() - start < 25, prefix);
+    }
+  }
+});
 import { BUILT_RITUALS_HOOK } from "./built.mjs";
 import { ritualSample, standServer } from "./opencode-stand.mjs";
 
