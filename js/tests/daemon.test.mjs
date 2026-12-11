@@ -187,6 +187,67 @@ async function handshake(b, init = b.init ?? INIT) {
 }
 const stand = (b, args) => b.request("tools/call", { name: "iskron_stand", arguments: args });
 
+for (const early of [false, true]) {
+  test(`pre-initialize queue: ${early ? "requests arrive first" : "initialize arrives first"}`, async () => {
+    await withFake(async ({ fake, bridge }) => {
+      await fake.control({ init_hold: true });
+      const b = bridge();
+      await waitFor("daemon attachment", () => daemonPidIn(b.stderr).length);
+      let init;
+      if (!early) init = b.request("initialize", INIT, 2);
+      const list = b.request("tools/list", {}, 1);
+      b.send({ jsonrpc: "2.0", method: "notifications/roots/list_changed" });
+      if (early) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        init = b.request("initialize", INIT, 2);
+      }
+      await waitFor("upstream initialize", () =>
+        fake.state.mcpRequests.some((r) => r.msg.method === "initialize"),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      assert.equal(
+        fake.state.mcpRequests.filter((r) =>
+          ["tools/list", "notifications/roots/list_changed"].includes(r.msg.method),
+        ).length,
+        0,
+      );
+      await fake.control({ init_hold: false });
+      assert.ok((await init).result);
+      assert.ok((await list).result?.tools);
+      await waitFor("roots notification", () =>
+        fake.state.mcpRequests.some((r) => r.msg.method === "notifications/roots/list_changed"),
+      );
+      const rows = fake.state.mcpRequests.filter((r) =>
+        ["tools/list", "notifications/roots/list_changed"].includes(r.msg.method),
+      );
+      assert.equal(rows.length, 2);
+      assert.ok(rows[0].sid);
+      assert.equal(rows[1].sid, rows[0].sid);
+    });
+  });
+}
+
+test("pre-initialize queue times out with a local error", async () => {
+  await withFake(async ({ fake, bridge }) => {
+    const b = bridge({ ISKRON_BRIDGE_PRE_INIT_WAIT_MS: "150" });
+    const answer = await b.request("tools/list", {}, 1);
+    assert.ok(answer.error, JSON.stringify(answer));
+    assert.equal(fake.state.mcpRequests.filter((r) => r.msg.method === "tools/list").length, 0);
+  });
+});
+
+test("pre-initialize queue fails locally when initialize is refused", async () => {
+  await withFake(async ({ fake, bridge }) => {
+    await fake.control({ initRefuse: { status: 400 } });
+    const b = bridge();
+    const list = b.request("tools/list", {}, 1);
+    const init = b.request("initialize", INIT, 2);
+    await init;
+    assert.ok((await list).error);
+    assert.equal(fake.state.mcpRequests.filter((r) => r.msg.method === "tools/list").length, 0);
+  });
+});
+
 test("context gate: help schemas belong to each session in the same daemon", async () => {
   await withFake(async ({ fake, bridge }) => {
     const init = { ...INIT, clientInfo: { name: "opencode-iskron", version: "2.0.4" } };

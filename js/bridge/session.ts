@@ -30,14 +30,16 @@ import { closeRun, deathPending } from "./runend.ts";
 import { releaseSatelliteClaims } from "./satellite.ts";
 import { closesSettled } from "./sessionclose.ts";
 import { sleep } from "./store.ts";
-import { debug, flushStdout, guardStream, log, setSessionOutput } from "./streams.ts";
+import { debug, emit, flushStdout, guardStream, log, setSessionOutput } from "./streams.ts";
 import { pauseSettled, suspended } from "./suspend.ts";
-import { letGo } from "./transport.ts";
+import { letGo, state } from "./transport.ts";
 import { type JsonRpcMessage } from "./types.ts";
 import { lastAgentWork, noteAgentWork } from "./work.ts";
 
 /** How long a daemon session handing seats over waits for calls in flight; the thin bridge answers the rest. */
 const HANDOVER_WAIT_MS = Number(process.env[envName("BRIDGE_HANDOVER_WAIT_MS")]) || 10_000;
+const PRE_INIT_WAIT_MS = Number(process.env[envName("BRIDGE_PRE_INIT_WAIT_MS")]) || 10_000;
+const PRE_INIT_LIMIT = 256;
 
 /** Where the session reads the harness's lines and writes its answers. */
 export interface SessionIO {
@@ -135,6 +137,36 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
   const rl = createInterface({ input: io.input, terminal: false });
   const pending = new Set<Promise<void>>();
   let handshake: Promise<void> | null = null;
+  let settled = false;
+  const waiting: JsonRpcMessage[] = [];
+  let preInitTimer: ReturnType<typeof setTimeout> | null = null;
+  const rejectWaiting = (reason: string): void => {
+    if (preInitTimer) clearTimeout(preInitTimer);
+    preInitTimer = null;
+    for (const msg of waiting.splice(0)) {
+      if (msg.id !== undefined && msg.id !== null)
+        emit({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: reason } });
+      else log(`notification ${msg.method ?? "reply"} dropped: ${reason}`);
+    }
+  };
+  const queue = (msg: JsonRpcMessage): void => {
+    if (waiting.length >= PRE_INIT_LIMIT) {
+      if (msg.id !== undefined && msg.id !== null)
+        emit({
+          jsonrpc: "2.0",
+          id: msg.id,
+          error: { code: -32000, message: "initialize queue full" },
+        });
+      else log(`notification ${msg.method ?? "reply"} dropped: initialize queue full`);
+      return;
+    }
+    waiting.push(msg);
+    if (!handshake && !preInitTimer)
+      preInitTimer = setTimeout(
+        bindScope(() => rejectWaiting("initialize did not arrive")),
+        PRE_INIT_WAIT_MS,
+      );
+  };
   // Lines arrive in the writer's scope (the daemon's seam socket): run them in the session's.
   rl.on(
     "line",
@@ -157,11 +189,27 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
         deliver(msg).catch((e) => log(`unexpected: ${(e as Error)?.stack || errorMessage(e)}`));
       let p: Promise<void>;
       if (msg.method === "initialize") {
-        p = run();
+        if (preInitTimer) clearTimeout(preInitTimer);
+        preInitTimer = null;
+        p = run().then(async () => {
+          if (!settled) {
+            if (!state.sessionId || state.confirmedSession !== state.sessionId)
+              rejectWaiting("initialize failed");
+            else
+              while (waiting.length) {
+                const next = waiting.shift();
+                if (next) await deliver(next).catch((e) => log(`unexpected: ${errorMessage(e)}`));
+              }
+            settled = true;
+          }
+        });
         handshake = p;
         p.finally(() => {
           if (handshake === p) handshake = null;
         });
+      } else if (!settled) {
+        queue(msg);
+        return;
       } else if (handshake) {
         const gate = handshake;
         p = gate.then(run, run);
@@ -192,6 +240,7 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
   );
   const windDown = async (why: string) => {
     debug(`${why} — winding down`);
+    rejectWaiting("session closed before initialize");
     // Handover to a successor daemon (daemon.ts): the seat is kept, calls in flight get a short wait.
     const handover = !!origin && handoverUnderway();
     const paused = suspended();

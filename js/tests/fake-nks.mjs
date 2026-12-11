@@ -1400,7 +1400,11 @@ export async function startFakeNks(opts = {}) {
     if (p === "/mcp" && req.method === "POST") {
       st.counts.mcp++;
       const msg = JSON.parse(await body(req));
-      st.mcpRequests.push({ msg, restored: req.headers["x-context-restored"] ?? null });
+      st.mcpRequests.push({
+        msg,
+        restored: req.headers["x-context-restored"] ?? null,
+        sid: req.headers["mcp-session-id"] ?? null,
+      });
       if (st.mcpHangMs) await new Promise((r) => setTimeout(r, st.mcpHangMs));
       if (req.headers["x-context-restored"] && st.mcpMarkedStatusOnce) {
         const status = st.mcpMarkedStatusOnce;
