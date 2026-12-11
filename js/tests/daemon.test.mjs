@@ -232,7 +232,58 @@ test("pre-initialize queue times out with a local error", async () => {
     const b = bridge({ ISKRON_BRIDGE_PRE_INIT_WAIT_MS: "150" });
     const answer = await b.request("tools/list", {}, 1);
     assert.ok(answer.error, JSON.stringify(answer));
+    assert.ok((await b.request("tools/list", {}, 2)).error);
     assert.equal(fake.state.mcpRequests.filter((r) => r.msg.method === "tools/list").length, 0);
+  });
+});
+
+test("local refusal is immediate while initialize and an upstream call are held", async () => {
+  await withFake(async ({ fake, bridge }) => {
+    await fake.control({ init_hold: true });
+    const b = bridge();
+    const init = b.request("initialize", INIT, 2);
+    await waitFor("upstream initialize", () =>
+      fake.state.mcpRequests.some((r) => r.msg.method === "initialize"),
+    );
+    const list = b.request("tools/list", {}, 1);
+    const local = await b.request("tools/call", { name: "iskron_stand", arguments: {} }, 3);
+    assert.ok(local.result?.isError, JSON.stringify(local));
+    assert.equal(fake.state.mcpRequests.filter((r) => r.msg.method === "tools/list").length, 0);
+    await fake.control({ init_hold: false });
+    assert.ok((await init).result);
+    assert.ok((await list).result?.tools);
+  });
+});
+
+test("local refusal is not held behind a pre-initialize stand", async () => {
+  await withFake(async ({ fake, bridge }) => {
+    await fake.control({ init_hold: true });
+    const b = bridge();
+    const init = b.request("initialize", INIT, 2);
+    await waitFor("upstream initialize", () =>
+      fake.state.mcpRequests.some((r) => r.msg.method === "initialize"),
+    );
+    const earlier = b.request(
+      "tools/call",
+      {
+        name: "iskron_stand",
+        arguments: { realm: "@nks/nks-dev", karta: 931, name: "probe" },
+      },
+      4,
+    );
+    const local = b.request("tools/call", { name: "iskron_stand", arguments: {} }, 3);
+    try {
+      const answer = await Promise.race([
+        local,
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("local refusal blocked")), 1000),
+        ),
+      ]);
+      assert.ok(answer.result?.isError);
+    } finally {
+      await fake.control({ init_hold: false });
+      await Promise.allSettled([init, earlier, local]);
+    }
   });
 });
 

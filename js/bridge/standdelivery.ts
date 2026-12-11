@@ -3,9 +3,11 @@ import { serialized } from "./call.ts";
 import { forHarness } from "./fields.ts";
 import { noteHarnessSession } from "./holdrecord.ts";
 import { launchSeatAnswer } from "./launchstand.ts";
+import { preinitializeWaiting } from "./preinitialize.ts";
 import { isResumeCall, runCheck, runResume } from "./resume.ts";
 import { withCallOrigin, withSeatOrigin } from "./seatorigin.ts";
 import { runStand } from "./stand.ts";
+import { standRealm } from "./standwords.ts";
 import type { JsonRpcMessage } from "./types.ts";
 
 /** A harness without a resume word names its session in the stand call (dsh's root seating, #12751). */
@@ -21,7 +23,10 @@ export const standForHarness = async (
   noteNamed(msg);
   // The agent's stand inside a launch whose seat is held: that seat, nothing sent (#12942).
   const stand = async (): Promise<JsonRpcMessage> => (await launchSeatAnswer(msg)) ?? runStand(msg);
-  return forHarness(notice(await serialized(() => withCallOrigin(msg.id, stand))));
+  const run = () => withCallOrigin(msg.id, stand);
+  return forHarness(
+    notice(await (!standRealm(msg) && preinitializeWaiting() ? run() : serialized(run))),
+  );
 };
 export const resumeByOrigin = (msg: JsonRpcMessage) =>
   serialized(() =>

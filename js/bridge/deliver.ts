@@ -220,11 +220,6 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
         emit(await resumeByOrigin(msg));
         return;
       }
-      if (!isInit && !state.sessionId && state.initParams) {
-        // Deferred initialize: open the upstream session now with the harness's params.
-        log("no upstream session yet — initializing before the call");
-        await notPast(reinitialize());
-      }
       // The session may have turned over under us: rebind; its stop sends nothing (#7439).
       const stop = isInit ? null : await notPast(ensureStanding());
       if (stop ? !hasId : refuseLaunch(msg) || refuseUnbound(msg) || (await refuseContext(msg)))
