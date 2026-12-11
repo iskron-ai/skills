@@ -7,6 +7,8 @@ import {
   openSync,
   readFileSync,
   renameSync,
+  rmdirSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -51,16 +53,41 @@ export function rememberRefusal(
   code: string,
   entryId?: number,
 ): void {
+  const dir = seamRunDir(authDir);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const lock = join(dir, "orchestra-refusals.lock");
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    try {
+      mkdirSync(lock, { mode: 0o700 });
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > 60_000) rmdirSync(lock);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+      }
+      if (Date.now() >= deadline) throw new Error("orchestra_refusals_lock_timeout", { cause: e });
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+  try {
+    writeLocked(authDir, key, code, entryId);
+  } finally {
+    rmdirSync(lock);
+  }
+}
+
+function writeLocked(authDir: string, key: string, code: string, entryId?: number): void {
   const rows = read(authDir);
   rows[key] = { code, at: Date.now(), ...(entryId === undefined ? {} : { entryId }) };
-  const merged = { ...rows, ...read(authDir), [key]: rows[key] };
   const kept = Object.fromEntries(
-    Object.entries(merged)
+    Object.entries(rows)
       .sort((a, b) => b[1].at - a[1].at)
       .slice(0, MAX_ENTRIES),
   );
   const dir = seamRunDir(authDir);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmp = `${file(authDir)}.${randomUUID()}.tmp`;
   const fd = openSync(tmp, "wx", 0o600);
   try {

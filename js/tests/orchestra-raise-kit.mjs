@@ -149,6 +149,7 @@ export async function leading(
     admitted = true,
     whoami,
     refusalBy,
+    peopleId,
     covered = coverOf(),
     holons,
     extraRealm,
@@ -164,6 +165,7 @@ export async function leading(
     mind: { orchestra: descriptions?.(checkout) ?? [describe()], holons },
     whoami,
     refusalBy,
+    peopleId,
   });
   writeFileSync(join(dir, "server"), `${fake.base}/mcp\n`);
   writeFileSync(join(dir, "token"), "probe-pat");

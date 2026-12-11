@@ -582,6 +582,11 @@ export async function startFakeNks(opts = {}) {
     if (p === "/api/version") {
       return st.versionUp ? json(res, 200, { version: "fake-9" }) : json(res, 404, {});
     }
+    if (p === "/api/people/v1/whoami" && req.method === "GET") {
+      if (req.headers.authorization !== `Bearer ${st.pat}` || req.headers["x-nks-realm"])
+        return json(res, 401, {});
+      return opts.peopleId ? json(res, 200, { id: opts.peopleId }) : json(res, 404, {});
+    }
 
     // Резолвер api после выпуска (дело №1571 [82]–[89]): прямой вызов читает @owner/slug, UUID и
     // числовой short_id; «rN» в пути или в X-NKS-Realm — 404. Тулы MCP переводит сервер сам.

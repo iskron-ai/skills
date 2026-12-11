@@ -55,6 +55,16 @@ test("a refusal of ours already in the queue with the same code: nothing posted,
   assert.deepEqual(o.fake.state.takes, []);
 });
 
+test("a fresh daemon identifies its UUID refusal despite handle-only MCP whoami", async (t) => {
+  const id = "3c2c0100-51d5-47c4-a81e-5ad937a17b10";
+  const o = await leading(t, { descriptions: withAider, peopleId: id });
+  await o.queue([{ ...invite(3, AIDER), refusals: [refused("harness_unsupported", id)] }]);
+  await o.step();
+  await o.step();
+  assert.deepEqual(o.fake.state.refuses, [], "the API already has this account's refusal");
+  assert.equal(o.fake.state.agents.filter((r) => r.path === "/api/people/v1/whoami").length, 1);
+});
+
 test("a successor remembers a refusal even when the queue omits it", async (t) => {
   const o = await leading(t, { descriptions: withAider });
   await o.queue([invite(3, AIDER)]);
