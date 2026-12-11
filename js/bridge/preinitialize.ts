@@ -6,6 +6,7 @@ import { UpstreamError } from "./errors.ts";
 type Waiter = { resolve: () => void; reject: (error: Error) => void };
 const g = scoped(() => ({
   phase: "inactive" as "inactive" | "waiting" | "open" | "failed" | "expired" | "closed",
+  arrived: false,
   waiters: [] as Waiter[],
   timer: null as ReturnType<typeof setTimeout> | null,
 }));
@@ -16,6 +17,15 @@ const failure = (reason: string): UpstreamError =>
 
 export function beginPreinitialize(): void {
   g.phase = "waiting";
+  g.arrived = false;
+}
+
+/** Once initialize arrives, its own transport deadline replaces the arrival deadline. */
+export function initializeArrived(): void {
+  g.arrived = true;
+  if (g.timer) clearTimeout(g.timer);
+  g.timer = null;
+  if (g.phase === "expired") g.phase = "waiting";
 }
 
 export const preinitializeWaiting = (): boolean => g.phase === "waiting" || g.phase === "expired";
@@ -48,9 +58,10 @@ export async function awaitPreinitialize(): Promise<void> {
   if (g.waiters.length >= LIMIT) throw failure("initialize queue full");
   await new Promise<void>((resolve, reject) => {
     g.waiters.push({ resolve, reject });
-    g.timer ??= setTimeout(() => {
-      g.phase = "expired";
-      finish("initialize did not arrive");
-    }, WAIT_MS);
+    if (!g.arrived)
+      g.timer ??= setTimeout(() => {
+        g.phase = "expired";
+        finish("initialize did not arrive");
+      }, WAIT_MS);
   });
 }

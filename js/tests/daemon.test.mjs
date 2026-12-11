@@ -237,6 +237,47 @@ test("pre-initialize queue times out with a local error", async () => {
   });
 });
 
+test("an arrived initialize may take longer than the arrival deadline", async () => {
+  await withFake(async ({ fake, bridge }) => {
+    await fake.control({ init_hold: true });
+    const b = bridge({ ISKRON_BRIDGE_PRE_INIT_WAIT_MS: "150" });
+    const init = b.request("initialize", INIT, 2);
+    const list = b.request("tools/list", {}, 3);
+    try {
+      await waitFor("upstream initialize", () =>
+        fake.state.mcpRequests.some((r) => r.msg.method === "initialize"),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 450));
+    } finally {
+      await fake.control({ init_hold: false });
+    }
+    assert.ok((await init).result);
+    const result = await list;
+    assert.ok(result.result?.tools, JSON.stringify(result));
+  });
+});
+
+test("initialize arrival cancels a deadline already started by a waiting call", async () => {
+  await withFake(async ({ fake, bridge }) => {
+    await fake.control({ init_hold: true });
+    const b = bridge({ ISKRON_BRIDGE_PRE_INIT_WAIT_MS: "300" });
+    await waitFor("daemon attachment", () => daemonPidIn(b.stderr).length);
+    const list = b.request("tools/list", {}, 3);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const init = b.request("initialize", INIT, 2);
+    try {
+      await waitFor("upstream initialize", () =>
+        fake.state.mcpRequests.some((r) => r.msg.method === "initialize"),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    } finally {
+      await fake.control({ init_hold: false });
+    }
+    assert.ok((await init).result);
+    assert.ok((await list).result?.tools);
+  });
+});
+
 test("local refusal is immediate while initialize and an upstream call are held", async () => {
   await withFake(async ({ fake, bridge }) => {
     await fake.control({ init_hold: true });

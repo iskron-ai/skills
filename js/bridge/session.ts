@@ -25,7 +25,12 @@ import { ORPHAN_FLOW_MS } from "./oauth/pacing.ts";
 import { tokenRequestsInFlight } from "./oauth/tokenrequest.ts";
 import { repeatLater } from "./orderack.ts";
 import { ordersSettled } from "./orderflight.ts";
-import { beginPreinitialize, closePreinitialize, settlePreinitialize } from "./preinitialize.ts";
+import {
+  beginPreinitialize,
+  closePreinitialize,
+  initializeArrived,
+  settlePreinitialize,
+} from "./preinitialize.ts";
 import { holdFromEnv } from "./resume.ts";
 import { closeRun, deathPending } from "./runend.ts";
 import { releaseSatelliteClaims } from "./satellite.ts";
@@ -159,6 +164,7 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
         deliver(msg, () => (initialized = true)).catch((e) =>
           log(`unexpected: ${(e as Error)?.stack || errorMessage(e)}`),
         );
+      if (msg.method === "initialize" && !settled) initializeArrived();
       let p = run();
       if (msg.method === "initialize") {
         p = p.then(() => {
