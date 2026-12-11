@@ -689,6 +689,7 @@ function renderBindingYaml(data) {
   const lines = BINDING_FIELDS.filter(
     (k) => k === "rituals" ? data.rituals !== void 0 : data[k] !== void 0 && data[k] !== ""
   ).map((k) => `${k}: ${yamlScalar(data[k])}`);
+  if (data.experimental) lines.push(`experimental: ${yamlScalar(data.experimental)}`);
   return `${lines.join("\n")}
 `;
 }
@@ -846,7 +847,14 @@ ${text2.replace(/^---\r?\n|\r?\n---\s*$/g, "")}
 }
 function mapToBindingData(map) {
   const out = {};
-  for (const k of ["graph", "repository", "subpath", "holon", "agent_role"]) {
+  for (const k of [
+    "graph",
+    "repository",
+    "subpath",
+    "holon",
+    "agent_role",
+    "experimental"
+  ]) {
     const v = map.get(k)?.trim();
     if (v) out[k] = v;
   }
@@ -856,7 +864,15 @@ function mapToBindingData(map) {
 }
 function bindingDataToMap(data) {
   const map = /* @__PURE__ */ new Map();
-  for (const k of ["graph", "repository", "subpath", "holon", "agent_role", "rituals"]) {
+  for (const k of [
+    "graph",
+    "repository",
+    "subpath",
+    "holon",
+    "agent_role",
+    "rituals",
+    "experimental"
+  ]) {
     if (data[k] !== void 0) map.set(k, data[k]);
   }
   return map;
@@ -1418,7 +1434,7 @@ function sendHook(socketPath, cwd, build, req, timeoutMs) {
 }
 
 // js/delivery/version.ts
-var VERSION = "8.27.1";
+var VERSION = "8.28.0";
 
 // js/cli/agy-hook.ts
 var SOCKET_TIMEOUT_MS = Number(process.env[envName("AGY_HOOK_TIMEOUT_MS")]) || 300;

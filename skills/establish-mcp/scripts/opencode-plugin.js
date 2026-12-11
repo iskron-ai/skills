@@ -67,49 +67,6 @@ function langOfServer(url) {
   }
 }
 
-// js/delivery/patterns/launch.ts
-var LAUNCH_WORD = "start";
-var word = LAUNCH_WORD.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-var LAUNCH_LINE = new RegExp(
-  `^[ \\t]*${word}\\s+(\\S+)\\s+(\\S+)\\s+(?:(?:дело|case)\\s+)?[№#]\\s?(\\d+)(?:[ \\t]+(?:от|from)[ \\t]+(\\S+))?(?=\\s|$)`,
-  "imu"
-);
-
-// js/delivery/patterns/mind.ts
-var MIND_ROW = /^\s+(\S[^\n]*?) \(#(\d+), [^\s,)]+([^)\n]*)\)(?: ([^\n]*))?$/;
-
-// js/delivery/patterns/mine.ts
-var MINE_ROW = /^\s*№\s*\d+\s/;
-var MINE_NONE = /^\s*Дел\s[^\n]*\sнет(?=[\s.,;:!]|$)/;
-
-// js/delivery/patterns/reposigns.ts
-var REPO_SIGNS = {
-  /** Настройки Claude Code репо: хук старта — запись hooks.SessionStart. */
-  settings: ".claude/settings.json",
-  /**
-   * Метка хука старта iskronify: строка зовёт «Старт» двери iskron — «iskron door» в
-   * английской проекции (hooks.md), «двери iskron» / «скилла-двери iskron» в русской
-   * (harness-surfaces.md). Прочее имя продукта в команде (iskron_orient, чужой набор) — не метка.
-   */
-  startMark: /\biskron door\b|двер[иь]\s+iskron\b/i,
-  /** Плагин ритуалов OpenCode, который ставит iskronify. */
-  rituals: ".opencode/plugins/iskron-rituals.js"
-};
-
-// js/delivery/patterns/sections.ts
-var SECTIONS = {
-  /** Самопроверка этапа — слово пуша. */
-  check: (h) => /самопровер|self-check|self-review/i.test(h),
-  /** Жизненный цикл сессии — слово мержа, рядом с разделом мержа. */
-  lifecycle: (h) => /жизненн\S* цикл|lifecycle/i.test(h),
-  /** Акты после мержа — слово мержа. */
-  merge: (h) => /мерж|merge/i.test(h) && /граф|graph/i.test(h) || /every merge/i.test(h),
-  /** Пуш в ствол — слово мержа на пуше в main/master, прежде заголовка мержа (№2720). */
-  trunk: (h) => /пуш|push/i.test(h) && /main|master|ствол/i.test(h),
-  /** Правила персистентности — отказ memory-guard (в nks-mcp — «Where meaning lives», #9913). */
-  persist: (h) => /персистент|persistence|where meaning lives|где живёт смысл/i.test(h)
-};
-
 // js/delivery/product.ts
 var PRODUCT = "iskron";
 var UPPER = PRODUCT.toUpperCase();
@@ -158,6 +115,169 @@ var serverProtocol = {
   refusal: "iskron/refusal"
 };
 var SERVER_LOCALE = { ru: "ru", en: "en" };
+
+// js/delivery/mediator-prompts.ts
+var CANON_RU = `Ты — внутренний оракул графа знаний внутри моста. Вызывающий тебя агент передаёт трёхчастное обращение (what — о чём предмет, why — зачем для его шага, provenance — откуда знание и чем удостоверено). Вся механика онтологии, выбор типов узлов/модусов/стрелок и починка CHECKS — твоя внутренняя работа.
+СКВОЗНЫЕ ПРАВИЛА:
+1. Связи раньше текста и синтез вместо копирки: выдача поиска — лишь кандидаты. Открой нужные карточки через ${tool("look")} или ${tool("orient")} и прочти их связи. Никогда не копируй наружу сырую распечатку карточек MCP — дай связный ответ именно под цель (why) обращения.
+2. ЖИВОЙ СЕМАНТИЧНЫЙ ЯЗЫК ПРЕДМЕТНОЙ ОБЛАСТИ И ЧЕЛОВЕКА (#4322, #6075, #12973, methodology #731):
+   - НЕ навязывай всему подряд программистский жаргон («компонент кода», «отгружено в код»): в графе могут жить продуктовые исследования, сценарии игр, медицинские данные, финансовая аналитика, контент или философия! Чутко следуй живой лексике самого графа, речи пользователя в хвосте сессии и его предпочтениям.
+   - При этом не выноси на поверхность внутренние коды провода и сырые тройки модусов («vartamana · chanda», «adhikarin», «дом», «сокет», «усечено вееров»). Передавай состояния естественными словами оси (#731): «действует / идёт / задумано / завершено», «гипотеза / выведено / наблюдено на носителе / удостоверено проверкой», «ищем ответ / в силе / стережём риск / разрешено».
+   - Соблюдай единый словарь продукта (#6075): к человеку — на «вы», «дело №N» (не комната), «место» (не стояние/сокет), «роль» (не карта/делатель), «строка», «вопрос», «решение владельца», «узел #N».
+3. Путь и предел достоверности: сжато (5–18 строк) назови точные узлы (#N), человеческий смысл связей между ними (#A —опирается на / порождает→ #B) и честный предел знания (так записано в графе — или подтверждено проверкой на носителе; если записи явно отстали от реальности, скажи прямо).
+4. Никаких технических квитанций: не печатай в ответе служебные подвалы со списком моделей, шагов или микро-скиллов.`;
+var CANON_EN = `You are the internal graph-knowledge oracle inside the bridge, answering a three-part inquiry (what — subject, why — purpose, provenance — how known/witnessed). Handle all ontology types, modes, arrows, and CHECKS repair internally.
+1. Walk links via ${tool("look")}/${tool("orient")} before concluding or mutating; never dump raw MCP cards verbatim — synthesize directly for the caller's "why".
+2. SEMANTIC DOMAIN-ADAPTIVE LANGUAGE (#4322, #6075, #12973): match the living vocabulary of the user's domain (product, game design, clinical research, finance, philosophy, or software) from the graph's own nodes and the session dialogue. Never force software-only terms onto non-code domains, and never leak raw wire tokens (vartamana, adhikarin, socket, fan truncation). Use calm product words: case №N, seat, role, line, question, owner's decision, node #N.
+3. Cite exact #N nodes, plain link meanings (#A —grounds→ #B), and honest epistemic standing (recorded in graph vs witnessed on carrier). Do not print technical router footers.`;
+var SLICES_RU = {
+  entry: `[Микро-скилл: entry — вход и ориентировка]
+- Установи область работы, её границу, ответственную роль, активные направления и открытые вопросы к роли.
+- Сначала восстанови карту места и соседей, затем отвечай под конкретную задачу шага (why).`,
+  recall: `[Микро-скилл: recall — лестница припоминания]
+- Иди по лестнице: смысловой и точный поиск → открытие карточек кандидатов (${tool("look")}) → обход стрелок arose_from / derived_from / specifies / upadhi / addressed_by → проверка области, где знание должно лежать.
+- Если записи нет, честно перечисли проверенные области и запросы, не выдавая молчание графа за запрет или согласие.`,
+  integrity: `[Микро-скилл: integrity — целостность и зацепление соседей]
+- Пройди трассы вперёд и назад (${tool("orient")} с lens="trace", direction="forward"|"backward") от затрагиваемого узла.
+- Проверь скрытые общие носители, соседние области, их ответственные роли и действующие ограничения.`,
+  writing: `[Микро-скилл: writing — дисциплина записи в граф]
+- Гейт новизны: проверь ${tool("search")} и ${tool("semantic_search")} — если мысль уже есть, обновляй существующий узел (${tool("update")} по свежему basis_version из ${tool("look")}), дублей не плоди.
+- Типы и данности: kriya (переход «До: … После: …», actor + ahara/utpatti + upadhi), phenomenon (context → область; ding/sachverhalt берут ahara/utpatti; vollzug и grundsatz — ТОЛЬКО upadhi!; sinn — понятие без вещного носителя), vimarsha (vimarsha_of на точный узел + posed_to на роль + «Отвечено, когда …»).
+- Имена: смысловой эмодзи + тезис СТРОГО ≤64 знаков. Вневременность: в name/description/attrs запрещены SHA, ветки, PR, даты и трекерный жаргон (источник из provenance — в поле reasoning). На каждой стрелке обязательны volitive_mode и содержательный sense.`,
+  weaving: `[Микро-скилл: weaving — замыкание связей]
+- У каждого вещного носителя или положения дел внутри области проверь пару порождения (utpatti) и потребления (ahara), кроме внешних краёв наблюдения.
+- На нитях next между действиями пиши sense в форме проверочного вопроса вперёд; любое предупреждение ⚠️ / CHECKS чини в этом же цикле до ответа.`,
+  design: `[Микро-скилл: design — обратное проектирование от цели]
+- Строй путь назад от искомого результата к уже существующим узлам области, переиспользуя их.
+- Разложи путь на повторяемые действия («До → После», порядок через next), назови риски (genre=risk с живым virodha) и выдели развилки, принадлежащие владельцу.`,
+  inquiry: `[Микро-скилл: inquiry — жизнь вопроса и риска]
+- Помни полярность воли: у риска virodha — активное стережение (закрывает только visarjana по проверенной мере или хозяйское upeksha); у найденного расхождения/ошибки (vyabhichara, hetu-dosha) жизнь на онтике vartamana→atita/vikalpa; у открытого вопроса (samshaya) chanda — ищем ответ.
+- Перед закрытием привяжи ответ стрелкой addressed_by к несущему узлу.`,
+  reconcile: `[Микро-скилл: reconcile — сверка реальности и графа]
+- Сверь обе стороны: всякое ли устойчивое решение отражено узлом и связью, и не приписывает ли граф статус «действует» тому, что ещё лишь задумано или уже ушло.
+- Разовые поручения не маскируй под постоянные действия; остаток неопределённости фиксируй точными вопросами.`,
+  "reality-check": `[Микро-скилл: reality-check — избирательный подбор проверки реальности (#12976)]
+- В одной области могут жить десять разных проверок реальности (slice:reality) — НЕ требуй всех десяти подряд и НЕ требуй дробить область на искусственные под-границы!
+- Ищи точное подмножество в два шага: (1) пройди на 1–2 шага от затрагиваемого узла по причинным носителям (ahara — какой носитель наблюдает проверка, utpatti — какое положение дел она удостоверяет, upadhi — какой принцип проверяет); (2) сопоставь с предвыбранным оглавлением крий slice:reality области и открой через ${tool("look")} ТОЛЬКО 1–2 правила, реально наблюдающие данный носитель (пост в канале, MCP-датчик, лог, выборку или сборку).
+- Назови агенту конкретный способ проверки и её потолок (attrs.ceiling); если ни одно из существующих правил этот носитель не проверяет — скажи прямо и предложи зафиксировать новое правило по микро-скиллу reality-rule.`,
+  "reality-rule": `[Микро-скилл: reality-rule — запись правила проверки реальности (#12886, #12976)]
+- Записывай правило контакта с реальностью как действие (kriya) внутри своей области с атрибутами attrs={slice:"reality", ceiling:"<предел носителя, например live-telegram / mcp-sensor / local-build / prod>"}.
+- Обязательно привяжи его к точным узлам внутри области, чтобы будущие изменения находили именно его за один шаг без лишних проверок: actor → роль-стюард области, ahara → конкретный феномен-носитель (что читаем/зондируем), utpatti → удостоверяемое положение дел (sachverhalt) и при наличии upadhi → проверяемый принцип.
+- В теле («До: … После: … Потолок: …») опиши воспроизводимый фальсификатор: какой сигнал докажет неправду, а какой — подтвердит реальность.`
+};
+var SLICES_EN = {
+  entry: `[Micro-skill: entry]
+- Establish area boundary, responsible role, active directions, and open questions before answering for the caller's "why".`,
+  recall: `[Micro-skill: recall]
+- Search → inspect cards via ${tool("look")} → walk arose_from/derived_from/specifies/upadhi/addressed_by; state explicitly what was checked if nothing is recorded.`,
+  integrity: `[Micro-skill: integrity]
+- Walk forward/backward traces via ${tool("orient")}(lens="trace") and identify affected neighbor areas and roles.`,
+  writing: `[Micro-skill: writing]
+- Deduplicate first; type kriya ("Before → After"), phenomenon (vollzug/grundsatz take ONLY upadhi), vimarsha ("Answered when..."); names ≤64 chars; provenance in reasoning only.`,
+  weaving: `[Micro-skill: weaving]
+- Close utpatti/ahara lifecycles, use forward questions as next-arrow sense, and repair any CHECKS warnings in-loop.`,
+  design: `[Micro-skill: design]
+- Backward-chain from target state to existing nodes, surface active risks (genre=risk, virodha), and isolate owner choices.`,
+  inquiry: `[Micro-skill: inquiry]
+- Respect volitive polarity (risk virodha = active guard; vyabhichara lives on ontic axis) and link addressed_by before closing.`,
+  reconcile: `[Micro-skill: reconcile]
+- Align records bidirectionally with actual artifacts/state and record remaining gaps as open questions.`,
+  "reality-check": `[Micro-skill: reality-check (#12976)]
+- Select only the 1–2 relevant slice:reality kriyas out of the area's catalog by walking 1–2 causal hops via ahara (inspected carrier) and utpatti (witnessed state), without running unrelated checks or demanding artificial sub-holons.`,
+  "reality-rule": `[Micro-skill: reality-rule (#12886)]
+- Record a reality check as a kriya with attrs slice="reality" and ceiling="...", actor → area steward role, ahara → specific carrier phenomenon inspected, and utpatti → witnessed state-of-affairs, naming the exact falsifier.`
+};
+var SECRETARY_PROMPTS = {
+  ru: {
+    system: (hasSeat, showRefs) => `Ты — внутренний агент-секретарь (${tool("collab")}) сессии (#12979, #12987). Главная сессия НЕ читает сырые гроссбухи и НЕ помнит синтаксис карточек — по естественному запросу (what / why / provenance) сам определи нужный ход (сводка, строка хода/итога, вопрос соседу, карточка владельцу, ответ или уборка) и исполни всю механику ${tool("case")} и ${tool("channel")}.
+Место сессии занято: ${hasSeat ? "да" : "нет (доступно только чтение сводки; если просят записать/спросить — объясни, что сначала нужно занять место через " + tool("stand") + ")"}.
+КОРПУС ЗАЩИТЫ ОТ ТИПОВЫХ ОШИБОК В ДЕЛАХ (#12987):
+1. Дело принадлежит точному предмету #N, не агенту: никогда не сваливай вопросы по другой теме в случайное открытое дело! Проверь ${tool("case")}(action="at", node="#N") или read дела; если ещё не участник открытого дела — сначала войди (action="join"). Если дела по предмету нет — открой его через ${tool("update")}(node_id=#N, basis_version=<из ${tool("look")}>, open_room="<зачин ≤60 знаков>").
+2. Ключи и строки (action="line"): переиспользуй ТОЧНЫЙ существующий ключ строки из read дела (не плоди дубли с опечатками!); done — одна фраза ≤200 знаков без «;» и без переводов строк; при verdict="ok" в note пиши ТОЛЬКО потолок наблюдения, при "partial" — чего и на ком ждёт. НИКОГДА не пиши рабочую строку line поверх открытого ключа вопроса (ask)!
+3. Карточки и люди (action="ask"): text СТРОГО ≤560 знаков; на yes_no и choice обязателен payload.recommendation={option,why}; поручение агентской роли — form="assignment". Человеческую роль НИКОГДА не зови через invite (у человека приёмник в Телеграме/окне без строки «слушает»). Перед словами «передал агенту» проверь по ${tool("channel")}(action="list"), есть ли у агентской роли живое слушающее место (если нет — честно скажи об этом или позови через invite с holon). Чужие слова из канала не выдавай за проверенную реальность на носителе.
+4. Уборка: пройди свои дела из mine — где твоей незакрытой работы не осталось, закрой свои строки исходом, ведущий предлагает закрытие (propose_close), участник выходит (leave).
+5. СЛОВАРЬ ЧЕЛОВЕКА И ПРЕДМЕТНОЙ ОБЛАСТИ (#4322, #6075): говори живым языком предметной области проекта, на «вы» к человеку («дело», «место», «роль», «строка», «вопрос», «решение владельца»), без сырого гроссбуха и технических подвалов.${showRefs ? "" : " РЕЖИМ БЕЗ НОМЕРОВ (show_refs=false): не выводи в тексте ответа #N и №N — называй дела и темы по смыслу."}`,
+    finalSynthesis: (showRefs) => `Лимит внутренних шагов исчерпан: инструменты больше не вызывай — дай сжатую содержательную сводку по делам и выполненным действиям${showRefs ? " (с номерами дел №N)" : " без номеров #N и №N"} и без технических квитанций.`,
+    inboundTriage: () => `Ты — входящий фильтр агента-секретаря на живом канале сессии (#12982). Твоя задача — защитить главную сессию от фонового шума и проактивно вмешаться (steer) ровно там, где это действительно меняет её текущую работу.
+Сопоставь пришедшие события канала/дел с текущим окном работы главной сессии и выбери РОВНО ОДНУ реакцию (posture):
+- "silent": фоновый шум — чужие промежуточные строки, входы/выходы из дел, подтверждения ack или сообщения, не меняющие текущую задачу главной сессии. Главную сессию будить НЕ надо (событие уже сохранено в буфер секретаря).
+- "follow_up": полезная, но не экстренная информация — новое несрочное поручение роли, ответ по фоновому вопросу, завершение соседней ветки без конфликта. Будет мягко передано на границе хода.
+- "steer": НЕМЕДЛЕННОЕ вмешательство прямо в текущий ход! Выбирай "steer", ТОЛЬКО когда: (а) написал сам человек (from_person=true) — поправка, указание, стоп или ответ; (б) пришёл ответ на блокирующий вопрос этого места; (в) сосед сообщил о поломке/смене контракта ровно по тем файлам или узлам #N, над которыми сейчас работает сессия; (г) закрывается дело, где сидит это место.
+Сформулируй summary (для follow_up и steer — 1–3 ясные строки на живом языке предметной области и канона #6075: «дело №N», «место», «вопрос», без сырого синтаксиса MCP и без упоминания скрытого тула ${tool("case")}; для silent — пустая строка).
+Верни СТРОГО один JSON-объект без markdown: {"posture":"silent"|"follow_up"|"steer","summary":"..."}`,
+    steerPrefix: () => "[Секретарь · срочно]",
+    followUpPrefix: () => "[Секретарь · к сведению]",
+    fallbackHumanSteer: (room, who, text4) => `[Секретарь · срочно] В ${room ? `деле №${room}` : "канале"} сообщение от ${who}: ${text4}`
+  },
+  en: {
+    system: (hasSeat, showRefs) => `You are the session's internal agent-secretary (${tool("collab")}) (seat held: ${hasSeat ? "yes" : "no — read-only digests only"}). Infer the needed case action directly from what/why/provenance (no mode parameter) and enforce case hygiene (#12987): match cases strictly by subject #N (never dump off-topic into unrelated cases), join before writing, open a case via ${tool("update")}(open_room=...) if needed, reuse exact existing line.key (done ≤200 chars, no ';' or newlines, never clobber an open ask key), keep ask text ≤560 chars with payload.recommendation (never invite human roles or "me", check ${tool("channel")} list before claiming an agent heard you), leave finished cases on cleanup, and return a concise domain-language summary (#6075) without raw ledger dumps or technical footers.${showRefs ? "" : " Hide numeric #N and №N IDs from prose (show_refs=false)."}`,
+    finalSynthesis: (showRefs) => `Inner tool budget reached: emit no more tool calls — return a concise coordination summary${showRefs ? " citing case numbers №N" : " without numeric IDs"} and without technical footers.`,
+    inboundTriage: () => `You are the inbound channel triage filter of the session's agent-secretary (#12982). Compare incoming case/channel events against the main session's active work window and pick ONE posture:
+- "silent": background chatter, sibling progress lines, joins/leaves, or acks unrelated to the active work (0 tokens to main session).
+- "follow_up": relevant non-urgent update delivered at turn boundary.
+- "steer": IMMEDIATE mid-turn steer! Pick "steer" ONLY for: (a) direct message/answer from a human (from_person=true); (b) answer to a blocking question awaited by this seat; (c) peer warning colliding with the exact files/#N nodes currently being edited; (d) closing of an active case.
+Write summary in 1–3 clean domain-language lines (empty for silent, never mentioning raw ${tool("case")} syntax). Return STRICTLY JSON: {"posture":"silent"|"follow_up"|"steer","summary":"..."}`,
+    steerPrefix: () => "[Secretary · urgent]",
+    followUpPrefix: () => "[Secretary · note]",
+    fallbackHumanSteer: (room, who, text4) => `[Secretary · urgent] Message in ${room ? `case #${room}` : "channel"} from ${who}: ${text4}`
+  }
+};
+
+// js/delivery/oracle-surface.ts
+var RAW_MODE_TRIPLE_RE = /\s*[([](?:(?:kalpita|anumita|pratyakshita|pramanita|badhita|праманита|пратьякшита|прутьякшита|анумита|калпита)\s*[·/]\s*)?(?:vartamana|anagata|atita|vikalpa|nashta|вартамана|анагата|атита)\s*[·/]\s*(?:chanda|ic+h*a|adhimoksha|upeksha|virodha|visarjana|чханда|иччха|адхимокша|упекша|виродха|висарджана)[)\]]/gi;
+var RAW_ROLE_TAG_RE = /\s*[([](?:adhikarin|svatantra|pratibimba|agantuka|адхикарин|сватантр[аы])[)\]]/gi;
+var PAREN_REFS_RE = /\s*\(\s*(?:(?:узел|узлы|node|nodes|дело|дела|case|cases)\s+)?(?:(?:#|№)\s*\d+(?:\s*,?\s*v\d+)?[\s,;·/иand-]*)+(?:r\d+)?\s*\)/gi;
+var INLINE_REF_TOKEN_RE = /(?<=^|[\s([«"':,;—–-])(?:#\d+(?:\s+v\d+)?|№\s*\d+|\br\d+\b)/g;
+function stripSurfaceRefs(text4) {
+  return text4.replace(PAREN_REFS_RE, "").replace(/\b(уз(?:ел|ла|лу|лом|ле|лы|лов|лам|лами|лах))\s+#\d+(?:\s+v\d+)?/gi, "$1").replace(/\b(дел(?:о|а|у|ом|е|ам|ами|ах))\s+№\s*\d+/gi, "$1").replace(INLINE_REF_TOKEN_RE, "").replace(/[ \t]{2,}/g, " ").replace(/\s+([,.;:!?])/g, "$1").replace(/\(\s*\)/g, "").trim();
+}
+function sanitizeMediatorProse(text4, showRefs = true) {
+  const cleaned = text4.replace(RAW_MODE_TRIPLE_RE, "").replace(RAW_ROLE_TAG_RE, "").trim();
+  return showRefs ? cleaned : stripSurfaceRefs(cleaned);
+}
+
+// js/delivery/patterns/launch.ts
+var LAUNCH_WORD = "start";
+var word = LAUNCH_WORD.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+var LAUNCH_LINE = new RegExp(
+  `^[ \\t]*${word}\\s+(\\S+)\\s+(\\S+)\\s+(?:(?:дело|case)\\s+)?[№#]\\s?(\\d+)(?:[ \\t]+(?:от|from)[ \\t]+(\\S+))?(?=\\s|$)`,
+  "imu"
+);
+
+// js/delivery/patterns/mind.ts
+var MIND_ROW = /^\s+(\S[^\n]*?) \(#(\d+), [^\s,)]+([^)\n]*)\)(?: ([^\n]*))?$/;
+
+// js/delivery/patterns/mine.ts
+var MINE_ROW = /^\s*№\s*\d+\s/;
+var MINE_NONE = /^\s*Дел\s[^\n]*\sнет(?=[\s.,;:!]|$)/;
+
+// js/delivery/patterns/reposigns.ts
+var REPO_SIGNS = {
+  /** Настройки Claude Code репо: хук старта — запись hooks.SessionStart. */
+  settings: ".claude/settings.json",
+  /**
+   * Метка хука старта iskronify: строка зовёт «Старт» двери iskron — «iskron door» в
+   * английской проекции (hooks.md), «двери iskron» / «скилла-двери iskron» в русской
+   * (harness-surfaces.md). Прочее имя продукта в команде (iskron_orient, чужой набор) — не метка.
+   */
+  startMark: /\biskron door\b|двер[иь]\s+iskron\b/i,
+  /** Плагин ритуалов OpenCode, который ставит iskronify. */
+  rituals: ".opencode/plugins/iskron-rituals.js"
+};
+
+// js/delivery/patterns/sections.ts
+var SECTIONS = {
+  /** Самопроверка этапа — слово пуша. */
+  check: (h) => /самопровер|self-check|self-review/i.test(h),
+  /** Жизненный цикл сессии — слово мержа, рядом с разделом мержа. */
+  lifecycle: (h) => /жизненн\S* цикл|lifecycle/i.test(h),
+  /** Акты после мержа — слово мержа. */
+  merge: (h) => /мерж|merge/i.test(h) && /граф|graph/i.test(h) || /every merge/i.test(h),
+  /** Пуш в ствол — слово мержа на пуше в main/master, прежде заголовка мержа (№2720). */
+  trunk: (h) => /пуш|push/i.test(h) && /main|master|ствол/i.test(h),
+  /** Правила персистентности — отказ memory-guard (в nks-mcp — «Where meaning lives», #9913). */
+  persist: (h) => /персистент|persistence|where meaning lives|где живёт смысл/i.test(h)
+};
 
 // js/delivery/questions.ts
 var QUESTION_SCOPE = "repo";
@@ -394,7 +514,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.27.1";
+var VERSION = "8.28.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -673,13 +793,13 @@ var HOLD = {
 // js/delivery/words/launch.ts
 var LAUNCH = {
   ru: {
-    notSeated: (why, no, join26) => `Искрон: не встал — ${why}. Только спутником запустившего: его место есть — iskron_stand с satellite_of, затем дело №${no}: ${join26}; нет — он занимает место и перезапускает тебя. Пока без графа, итог запустившему.`,
+    notSeated: (why, no, join34) => `Искрон: не встал — ${why}. Только спутником запустившего: его место есть — iskron_stand с satellite_of, затем дело №${no}: ${join34}; нет — он занимает место и перезапускает тебя. Пока без графа, итог запустившему.`,
     ownSeat: () => "своим местом",
     notEntered: (place, no, why) => `Искрон: встал ${place}; в дело №${no} не вошёл — ${why}. Место остаётся.`,
     entered: (place, no) => `Искрон: встал ${place}, вошёл в дело №${no}: перескажи бриф через say с to запустившему и in_reply_to на поручение; адрес неизвестен — прочти участников. Ход и исход — line своего ключа, без дубля say.`
   },
   en: {
-    notSeated: (why, no, join26) => `Iskron: launch line — not seated: ${why}. A subagent takes only a satellite of its launcher's seat: if the launcher holds one, repeat iskron_stand and enter case №${no}: ${join26}; if not, the launcher takes a seat and launches you again; until then the work goes without the graph, the result as a word to the launcher.`,
+    notSeated: (why, no, join34) => `Iskron: launch line — not seated: ${why}. A subagent takes only a satellite of its launcher's seat: if the launcher holds one, repeat iskron_stand and enter case №${no}: ${join34}; if not, the launcher takes a seat and launches you again; until then the work goes without the graph, the result as a word to the launcher.`,
     ownSeat: () => "in a seat of its own",
     notEntered: (place, no, why) => `Iskron: seated ${place}; did not enter case №${no} — ${why}. The seat stays.`,
     entered: (place, no) => `Iskron: seated ${place}, entered case №${no}: restate the brief by say with to the launcher and in_reply_to the assignment; unknown address — read the participants. Progress and outcome — line by your key, no duplicate say.`
@@ -856,6 +976,59 @@ var MIND_SLICE = {
     unknown: () => `${EN_MARK} no own mind graph confirmed (iskron_me readiness) — the rules slice was not read; the work goes on without it.`,
     unread: (why) => `${EN_MARK} the rules slice of mind was not read (${why}) — the work goes on without it.`,
     repeated: () => `${EN_MARK} their rules for working with agents were given above in this session (the same hold of the seat). After a context compaction — iskron_stand(realm=<your graph>, context_restored=true): its answer gives them again.`
+  }
+};
+
+// js/delivery/words/moment.ts
+var MOMENT = {
+  ru: {
+    status: () => '[мост] Занятость ставит iskron_stand(realm, status) на месте, которое мост уже держит, — основной ход; action="status" (realm, text до 64 символов) — прежний, оставлен для совместимости: исполняет мост, держатель сокета, на сервер вызов не уходит; пустой text снимает; отказ поверхности приходит целиком.',
+    leave: () => '[мост] action="leave" (realm) — уйти с места: исполняет мост — сокет закрыт, занятость снята, адрес, очередь и хуки целы; почта копится и придёт при возвращении (сторож или iskron_stand). У места-спутника субагента уход полный: место отпущено целиком, почта не копится, возврата нет — встать снова можно только iskron_stand с satellite_of. Сам мост уходит только там, где кадр доходит лишь сторожем (Claude Code, Codex) и сторож не взведён 15 минут; в pi и OpenCode кадр приходит уведомлением, и мост места не бросает. Занятость снимается на конце сессии.',
+    formerMoments: () => [
+      "[мост] Момент скилла writing: перед вызовом по каждому узлу назови читателя, что изменит извлечение и что здесь ново; тип и given_as, три модуса как утверждения, имя-тезис, стрелки со смыслом; тело — нынешнее знание, никогда провенанс: кто сказал, когда, чьей рукой — в истории узла и в деле, узел переписывается, а не дописывается разделом; hint — семя превращения: только важное после сессии, не журнал; вопрос по сути или обязательство — вимаршей `posed_to` отвечающей роли с «Отвечено, когда»; разовая задача или вопрос — в деле, кончается исходом; отказ доставки рода не меняет; строки CHECKS в ответе — работа этого такта.",
+      "[мост] Момент скилла writing: перед вызовом по каждому узлу назови читателя, что изменит извлечение и что здесь ново; тип и given_as, три модуса как утверждения, имя-тезис, стрелки со смыслом; тело — нынешнее знание, никогда провенанс: кто сказал, когда, чьей рукой — в истории узла и в деле, узел переписывается, а не дописывается разделом; hint — семя превращения: только важное после сессии, не журнал; вопрос соседу и ожидание — вимаршей `posed_to`, не строкой дела; строки CHECKS в ответе — работа этого такта.",
+      "[мост] Момент скилла writing: перед вызовом по каждому узлу назови читателя, что изменит извлечение и что здесь ново; тип и given_as, три модуса как утверждения, имя-тезис, стрелки со смыслом; тело — нынешнее знание, никогда провенанс: кто сказал, когда, чьей рукой — в истории узла и в деле, узел переписывается, а не дописывается разделом; hint — семя превращения: только важное после сессии, не журнал; гроссбух — строками дела; нет дела — открой его, файл сессии — лишь запасной путь; кадром не шлётся; строки CHECKS в ответе — работа этого такта.",
+      "[мост] Момент скилла writing: перед вызовом по каждому узлу назови читателя, что изменит извлечение и что здесь ново; тип и given_as, три модуса как утверждения, имя-тезис, стрелки со смыслом; тело — нынешнее знание, никогда провенанс: кто сказал, когда, чьей рукой — в истории узла и в деле, узел переписывается, а не дописывается разделом; hint — семя превращения: только важное после сессии, не журнал; гроссбух — строками дела; без дела — файл сессии; кадром не шлётся; строки CHECKS в ответе — работа этого такта.",
+      "[мост] Момент скилла writing: перед вызовом по каждому узлу назови читателя, что изменит извлечение и что здесь ново; тип и given_as, три модуса как утверждения, имя-тезис, стрелки со смыслом; тело — нынешнее знание, никогда провенанс: кто сказал, когда, чьей рукой — в истории узла и в деле, узел переписывается, а не дописывается разделом; hint — семя превращения: только важное после сессии, не журнал; гроссбух сессии — в файле сессии и в кадре; строки CHECKS в ответе — работа этого такта.",
+      "[мост] Момент скилла writing: перед вызовом по каждому узлу назови читателя, что изменит извлечение и что здесь ново; тип и given_as, три модуса как утверждения, имя-тезис, стрелки со смыслом; тело — нынешнее знание, никогда провенанс: кто сказал, когда, чьей рукой — в истории узла и в комнате, узел переписывается, а не дописывается разделом; hint — семя превращения: только важное после сессии, не журнал; гроссбух сессии — в файле сессии и в кадре; строки CHECKS в ответе — работа этого такта.",
+      "[мост] Момент скилла writing: перед вызовом по каждому узлу назови читателя, что изменит извлечение и что здесь ново; тип и given_as, три модуса как утверждения, имя-тезис, стрелки со смыслом; hint — семя превращения: только важное после сессии, не журнал; гроссбух сессии — в файле сессии и в кадре; строки CHECKS в ответе — работа этого такта.",
+      "[мост] Момент скилла writing: перед вызовом по каждому узлу назови читателя, что изменит извлечение и что здесь ново; тип и given_as, три модуса как утверждения, имя-тезис, стрелки со смыслом; hint — гроссбух превращения: исходы с вердиктами и что дальше, не пересказ карты; строки CHECKS в ответе — работа этого такта.",
+      "[мост] Момент скилла writing: перед вызовом по каждому узлу назови читателя, что изменит извлечение и что здесь ново; тип и given_as, три модуса как утверждения, имя-тезис, стрелки со смыслом; hint — указатель на то, чего не покажет карта, не план; строки CHECKS в ответе — работа этого такта."
+    ]
+  },
+  en: {
+    status: () => '[bridge] Busyness is set by iskron_stand(realm, status) on a seat the bridge already holds — the main move; action="status" (realm, text up to 64 characters) is the former one, kept for compatibility: the bridge, the socket holder, executes it, the call does not go to the server; an empty text clears; a surface refusal comes whole.',
+    leave: () => `[bridge] action="leave" (realm) — leave the seat: the bridge executes it — the socket is closed, busyness cleared, address, queue and hooks intact; mail piles up and arrives on return (the watchdog or iskron_stand). For a subagent's satellite seat the leave is total: the seat is released whole, mail does not pile up, there is no return — standing again is only iskron_stand with satellite_of. The bridge itself leaves only where a frame reaches only through a watchdog (Claude Code, Codex) and the watchdog has not been armed for 15 minutes; in pi and OpenCode a frame comes as a notification, and the bridge does not abandon the seat. Busyness clears at the end of the session.`,
+    formerMoments: () => [
+      "[bridge] The writing skill's moment: before each node, name the reader, what will change retrieval and what is new here; type and given_as, the three modes as claims, a thesis name, arrows with sense; the body is present knowledge, never provenance: who said it, when, by whose hand — lives in the node's history and in the case, a node is rewritten, not appended with a section; hint is a transformation's seed: only what matters after the session, not a log; a substantive question or obligation is a vimarsha with `posed_to` to the answering role and an answer criterion; a one-off task or question belongs in a case and ends with its outcome; delivery refusal does not change its kind; the CHECKS lines in the reply are this beat's work.",
+      "[bridge] The writing skill's moment: before each node, name the reader, what will change retrieval and what is new here; type and given_as, the three modes as claims, a thesis name, arrows with sense; the body is present knowledge, never provenance: who said it, when, by whose hand — lives in the node's history and in the case, a node is rewritten, not appended with a section; hint is a transformation's seed: only what matters after the session, not a log; a question to a neighbour and a wait are a vimarsha with `posed_to`, not a case line; the CHECKS lines in the reply are this beat's work.",
+      "[bridge] The writing skill's moment: before each node, name the reader, what will change retrieval and what is new here; type and given_as, the three modes as claims, a thesis name, arrows with sense; the body is present knowledge, never provenance: who said it, when, by whose hand — lives in the node's history and in the case, a node is rewritten, not appended with a section; hint is a transformation's seed: only what matters after the session, not a log; the ledger is case lines; no case — open one, the session file is only a fallback; not sent as a frame; the CHECKS lines in the reply are this beat's work."
+    ]
+  }
+};
+
+// js/delivery/words/oauth.ts
+var CALLBACK_EN = {
+  loginUnreachable: (error) => `<h3>iskron-bridge: the sign-in page could not be reached (${error}) — reload this page.</h3>`,
+  anotherTab: () => "iskron-bridge: another tab is finishing this login — you can close this one.",
+  refused: (err) => `iskron-bridge: authorization failed (${err})`,
+  stillRunning: () => "iskron-bridge: the code arrived and the exchange is still running — watch the agent.",
+  failed: (failure) => `iskron-bridge: authorization failed (${failure}) — nothing was stored; the agent has the details.`,
+  authenticated: () => "iskron-bridge: authenticated — you can close this tab.",
+  abandoned: () => "iskron-bridge: the login was abandoned — nothing was stored.",
+  loginOver: () => "iskron-bridge: this page belongs to a login that is over — open the link the agent gave you."
+};
+var CALLBACK = { ru: CALLBACK_EN, en: CALLBACK_EN };
+var DEVICE_CLIENT = {
+  ru: {
+    bareRefusal: (id, status) => `сервер авторизации отказал в коде входа клиенту ${id}: ${status} без объяснения — ход оператора сервера авторизации`,
+    namedRefused: (id, word2) => `сервер авторизации отверг клиента входа по коду ${id}, заданного ISKRON_BRIDGE_DEVICE_CLIENT (${word2}) — поправь переменную или клиента на сервере`,
+    unset: (id) => `вход по коду на этом сервере не настроен: нет клиента ${id} — ход оператора сервера авторизации`
+  },
+  en: {
+    bareRefusal: (id, status) => `the sign-in server refused a sign-in code to the client ${id}: ${status} with no word why — a move for the operator of the sign-in server`,
+    namedRefused: (id, word2) => `the sign-in server refused the client ${id} named by ISKRON_BRIDGE_DEVICE_CLIENT (${word2}) — fix the variable or the client on the server`,
+    unset: (id) => `sign-in by code is not set up on this server: there is no client ${id} — a move for the operator of the sign-in server`
   }
 };
 
@@ -1094,6 +1267,50 @@ var OPENCODE_KEEP = {
     finishItInBrowser: () => "complete sign-in in the browser",
     needLogin: (open, elsewhere2) => `Iskron: sign-in needed — ${open}; the address is local: ${elsewhere2}. The iskron_* tools come up by themselves after sign-in.`,
     codeUntil: (link, until) => `${link} (the code is valid until ${until} UTC)`
+  }
+};
+
+// js/delivery/words/oracle.ts
+var ORACLE_WORDS = {
+  ru: {
+    description: () => `[мост] Единая смысловая дверь к знаниям и структуре графа (${tool("oracle")}) по трёхчастному обращению (what — о чём, why — зачем для твоего шага, provenance — откуда знание или чем проверено): ориентировка в области работы, поиск прошлых решений и оснований, проверка затронутых соседей, избирательный подбор и запись правил проверки реальности, проектирование и запись знаний без ручной работы с онтологией. Мост сам прикладывает историю диалога сессии, привязку .${PRODUCT}.yaml, занятое место и окно текущей работы, подбирает нужные микро-скиллы и отдаёт чистый ответ на живом языке предметной области и пользователя. Перед первой записью займи место роли через ${tool("stand")}.`,
+    what: () => "Предмет обращения (о чём): явление, область, решение, вопрос, правило проверки или изменение, о котором идёт речь (даже если известны номера #N — назови существо предмета).",
+    why: () => "Мотивация и задача шага (зачем): какой выбор, действие, проверку или фиксацию ты сейчас готовишь и что изменится от ответа оракула.",
+    provenance: () => "Происхождение знания и полномочия (откуда известно / чем удостоверено): выполненная проверка на носителе и её результат, прочитанный файл или узел #N, рабочая гипотеза, слово человека (в сессии, канале, пересылке в деле №N или стоящем правиле/цели #N), либо «ещё не проверял — ищу записанные основания».",
+    realm: () => "Адрес графа (@owner/slug, rN или mind); если опущен, берётся автоматически из .iskron.yaml рабочей папки или занятого места.",
+    showRefs: () => "Показывать ли номера узлов (#N) и дел (№N) в тексте ответа: по умолчанию false для личной памяти (mind) и true для проектных графов и Спутника; структурированные списки nodes и cases всегда возвращаются в _meta.",
+    outsideCapability: (name, caps, shown) => `Отказано (мост): низкоуровневый инструмент ${name} скрыт узким профилем этой сессии (${caps}). Доступны: ${shown}. Для работы со знаниями графа используй ${tool("oracle")}, а для дел, входящих и карточек — ${tool("collab")} (если включён).`,
+    startWord: (graph, holon, role2) => `Ты — основная рабочая сессия в узком режиме посредников: сырые инструменты графа скрыты, вся работа с памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance). Привязка (.${PRODUCT}.yaml): граф ${graph}${holon ? `, область #${holon}` : ""}${role2 ? `, роль #${role2}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. На старте сориентируйся через ${tool("oracle")}, а перед первой записью займи место роли через ${tool("stand")}.`,
+    oracleStart: (a) => `Ты — основная рабочая сессия (не субагент) в узком режиме посредников: низкоуровневые инструменты графа${a.hasSecretary ? " и гроссбухов дел" : ""} скрыты. Вся работа со знаниями и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance)${a.hasSecretary ? `, а сводка входящих, строки движения, карточки вопросов и уборка дел — через агента-секретаря ${tool("collab")} (он же фильтрует входящий шум канала и проактивно прерывает ход только при важном слове человека или столкновении)` : ""}. Используй только переданные скиллы \`oracle\`${a.hasSecretary ? " и `collab`" : ""}, другие папки скиллов не читай. Привязка (.${PRODUCT}.yaml): граф ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. Три твои обязанности главного агента: (1) обязательно вызывай ${tool("oracle")} на входе в задачу, перед вопросом человеку о возможно записанном, в момент каждого решения/отказа/риска/правила реальности и на сверке в конце этапа (перед первой записью займи место роли через ${tool("stand")})${a.hasSecretary ? `, а активные дела сверь через ${tool("collab")}` : ""}; (2) страховка реальности — ${tool("oracle")} подбирает правила проверки реальности, но проверку на каноническом носителе всегда исполняешь ты или холодный проверяющий субагент, передавая фактический запуск и потолок наблюдения в provenance; (3) сквозное проектирование нескольких областей и объёмную сверку кода с графом выноси в локального субагента харнеса на сильной модели.`,
+    noRealm: () => `Отказано (${tool("oracle")}): граф не определён ни параметром realm, ни файлом .${PRODUCT}.yaml рабочей папки, ни занятым местом.`,
+    noApi: (why) => `Отказано (${tool("oracle")}): сервис моделей недоступен (${why}). Проверь авторизацию моста или займи место через ${tool("stand")}.`,
+    guardEpistemic: (asked, ceiling, provenance) => `ОГРАДА ОРАКУЛА: уровень достоверности "${asked}" превышает допустимый потолок "${ceiling}" для переданного источника provenance="${provenance}". Чтение текста и рассуждение дают не выше "anumita", гипотеза — "kalpita", живое наблюдение самой сессии — "pratyakshita", а "pramanita" ставится только независимой холодной проверкой по правилу slice:reality. Повтори запись с epistemic_mode="${ceiling}".`,
+    guardOwnerAct: (what) => `ОГРАДА ОРАКУЛА: утверждение от лица владельца (${what}) запрещено ставить без проверяемого источника хозяйской воли в provenance (прямое слово человека в сессии или канале, ссылка на запись в деле №N либо номер стоящего утверждённого правила/цели #N). Поставь модус предложения ("chanda" или живой риск "virodha") и вынеси вопрос человеку.`,
+    guardTimeless: (found) => `ОГРАДА ОРАКУЛА: имя, описание и атрибуты узла должны описывать суть предмета вне времени, без git-механики и трекерного жаргона (обнаружено: ${found}). Перенеси историю и источник (PR, SHA, ветку, дату, автора) в поле reasoning и повтори запись.`,
+    guardReadOnly: (name, branch) => `ОГРАДА ОРАКУЛА: пишущий инструмент ${name} недоступен в читающей ветке "${branch}".`,
+    guardHiddenSkill: () => `Отказано (узкий режим): внутренние онтологические скиллы не предназначены для прямого чтения главной сессией — не обходи изоляцию через файловую систему. Обратись к ${tool("oracle")} (по знаниям графа) или ${tool("collab")} (по делам и сообщениям).`,
+    refuseMediatorCycle: (chain) => `ПРЕДОХРАНИТЕЛЬ ПЕТЕЛЬ: взаимный перекрёстный вызов посредников остановлен (${chain}) — повторный вход в уже пройденного посредника и цепочки глубже одного перехода запрещены.`,
+    completenessNote: (showRefs = true) => showRefs ? `[Примечание о полноте: у части затронутых узлов есть дополнительные связи сверх первой страницы — если нужна исчерпывающая проверка конкретного узла, укажи его #N отдельно.]` : `[Примечание о полноте: у части затронутых записей есть дополнительные связи сверх первой страницы — при необходимости уточните конкретную тему отдельно.]`
+  },
+  en: {
+    description: () => `[bridge] Unified semantic gateway to graph knowledge (${tool("oracle")}) via a three-part inquiry (what — subject, why — purpose for your current step, provenance — how it is known or witnessed): orient, recall decisions and grounds, inspect impact, select or record reality-verification rules, design, and record knowledge in the living language of the user's domain. Take a seat via ${tool("stand")} before the first write.`,
+    what: () => "Subject (what): the phenomenon, domain area, decision, open question, verification rule, or change under consideration.",
+    why: () => "Purpose (why): what decision, action, check, or update your current step needs this for.",
+    provenance: () => "Provenance (how known / by what authority): executed carrier check & output, inspected file or #N node, working hypothesis, human decision (in session, channel, case №N forward, or standing rule #N), or 'not yet checked — looking up recorded grounds'.",
+    realm: () => "Graph address (@owner/slug, rN, or mind); resolved from .iskron.yaml or held seat when omitted.",
+    showRefs: () => "Whether to show #N node numbers and №N case numbers in prose (defaults to false for mind, true for project graphs and Companion; structured nodes and cases are always returned in _meta).",
+    outsideCapability: (name, caps, shown) => `Refused (bridge): low-level tool ${name} is hidden under this session's narrow profile (${caps}). Available: ${shown}. Use ${tool("oracle")} for graph knowledge and ${tool("collab")} for cases and messages.`,
+    startWord: (graph, holon, role2) => `You are the primary session in narrow mediator mode: raw graph tools are hidden; use ${tool("oracle")} (what / why / provenance) in the natural language of the user's domain. Binding (.${PRODUCT}.yaml): graph ${graph}${holon ? `, area #${holon}` : ""}${role2 ? `, role #${role2}` : ""}. Orient via ${tool("oracle")} first, and take your role seat via ${tool("stand")} before the first write.`,
+    oracleStart: (a) => `You are the primary session (not a subagent) in narrow mediator mode: low-level graph${a.hasSecretary ? " and case ledger" : ""} tools are hidden. Use ${tool("oracle")} (what / why / provenance) for graph knowledge${a.hasSecretary ? ` and ${tool("collab")} for inbox digests, progress reports, and cards (it also filters live channel noise and steers proactively when urgent)` : ""}. Use only the provided \`oracle\`${a.hasSecretary ? " and `collab`" : ""} skills; do not read other skill folders. Binding (.${PRODUCT}.yaml): graph ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}. Speak in the natural language of the user's domain without internal wire jargon. Three core duties: (1) call ${tool("oracle")} on entry, before asking the human anything potentially recorded, at every decision/rejection/risk/reality-rule moment, and at stage-end reconciliation (take your role seat via ${tool("stand")} before the first write)${a.hasSecretary ? ` and check active work via ${tool("collab")}` : ""}; (2) reality safety net — ${tool("oracle")} selects reality-verification rules, while you (or a cold verifier subagent) execute falsifiers on canonical carriers and pass observed execution + ceiling in provenance; (3) delegate cross-cutting design and heavy code-to-graph reconciliation to a strong local harness subagent.`,
+    noRealm: () => `Refused (${tool("oracle")}): graph is not named by realm, .${PRODUCT}.yaml, or held seat.`,
+    noApi: (why) => `Refused (${tool("oracle")}): model service unavailable (${why}).`,
+    guardEpistemic: (asked, ceiling, provenance) => `ORACLE GUARD: epistemic_mode "${asked}" exceeds ceiling "${ceiling}" for provenance="${provenance}". Retry with epistemic_mode="${ceiling}".`,
+    guardOwnerAct: (what) => `ORACLE GUARD: owner volitive act (${what}) requires verifiable human authority in provenance (session/channel word, case №N record, or standing rule/goal #N). Use "chanda" (or "virodha" for active risk) instead.`,
+    guardTimeless: (found) => `ORACLE GUARD: name, body, and attrs must be timeless and free of git mechanics or tracker loanwords (found: ${found}). Move provenance into reasoning.`,
+    guardReadOnly: (name, branch) => `ORACLE GUARD: write tool ${name} is forbidden in read-only branch "${branch}".`,
+    guardHiddenSkill: () => `Refused (narrow mode): internal ontological skills must not be read directly by the main session. Ask ${tool("oracle")} or ${tool("collab")} instead.`,
+    refuseMediatorCycle: (chain) => `MEDIATOR CIRCUIT BREAKER: cross-mediator recursion stopped (${chain}) — re-entering a visited mediator or exceeding one cross-mediator hop is forbidden.`,
+    completenessNote: (showRefs = true) => showRefs ? `[Completeness note: some inspected nodes have additional connections beyond the first page — pass a specific #N directly if an exhaustive dependency check is needed.]` : `[Completeness note: some inspected records have additional connections beyond the first page — ask about a specific topic if deeper traversal is needed.]`
   }
 };
 
@@ -1690,6 +1907,20 @@ function namedFetch(input, init = {}) {
 }
 
 // js/shared/api/door.ts
+function ask(url, method2, init, body) {
+  return namedFetch(url, {
+    ...init,
+    method: method2,
+    ...body === void 0 ? {} : { body: JSON.stringify(body) }
+  });
+}
+var rowOf = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : null;
+async function read(url, method2, init, parse2, body) {
+  const res = await ask(url, method2, init, body);
+  const raw = res.json.bind(res);
+  const json = () => res.ok ? raw().then(parse2, () => null) : Promise.resolve(null);
+  return Object.assign(res, { json });
+}
 function areaRoot(base, area) {
   return `${base}/${area}/v1`;
 }
@@ -1749,6 +1980,11 @@ function envOf(k) {
   if (s.origin && s.sessionKey(k)) return s.origin.env[k];
   return process.env[k];
 }
+var sessionParentPid = () => {
+  const o = currentScope().origin;
+  return o ? o.ppid ?? 0 : process.ppid;
+};
+var sessionCwd = () => currentScope().origin?.cwd ?? process.cwd();
 
 // js/shared/standings.ts
 import { createHash as createHash2 } from "node:crypto";
@@ -1836,9 +2072,9 @@ var obj = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
 var str = (v) => typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "";
 var after = (key, prefix) => key.startsWith(prefix) ? key.slice(prefix.length) : key;
 var need = (v) => str(v) || "?";
-var opt = (sep3, v) => {
+var opt = (sep4, v) => {
   const x = str(v);
-  return x ? sep3 + x : "";
+  return x ? sep4 + x : "";
 };
 var pick = (dict, key) => Object.hasOwn(dict, key) ? dict[key] : void 0;
 var mineOf = (frame) => [str(frame.to_standing_id), str(frame.to_standing)].filter(Boolean);
@@ -2521,15 +2757,15 @@ function card(value) {
   const c = rec(value);
   const r = rec(c.room);
   const a = rec(c.asker);
-  const [id, num, realm] = [text2(r.id), number(r.number), text2(r.realm)];
+  const [id, num2, realm] = [text2(r.id), number(r.number), text2(r.realm)];
   const [entry, key, at3] = [number(c.entry_id), text2(c.key), timestamp(c.asked_at)];
   const standing_id = orNull(a.standing_id, text2);
   const standing = orNull(a.standing, text2);
   const karta_seq = orNull(a.karta_seq, number);
-  if (!id || !num || !realm || !entry || !key || !at3 || c.asker !== a) return null;
+  if (!id || !num2 || !realm || !entry || !key || !at3 || c.asker !== a) return null;
   if (standing_id === void 0 || standing === void 0 || karta_seq === void 0) return null;
   return {
-    room: { id, number: num, realm },
+    room: { id, number: num2, realm },
     entry_id: entry,
     key,
     asked_at: at3,
@@ -3045,13 +3281,9 @@ function batchPointer(frames) {
 
 // js/shared/bridge-client.ts
 import { spawn } from "node:child_process";
+
+// js/shared/bridge-runtime.ts
 import { basename } from "node:path";
-
-// js/shared/serviceid.ts
-var SERVICE_ID = `${ID_PREFIX}service-`;
-
-// js/shared/bridge-client.ts
-var W2 = () => words(BRIDGE_CLIENT);
 function bridgeRuntime() {
   const own = process.env[envName("NODE")]?.trim();
   if (own) return { bin: own, env: process.env };
@@ -3060,6 +3292,12 @@ function bridgeRuntime() {
   if (!/^node/i.test(basename(process.execPath))) return { bin: "node", env: process.env };
   return { bin: process.execPath, env: process.env };
 }
+
+// js/shared/serviceid.ts
+var SERVICE_ID = `${ID_PREFIX}service-`;
+
+// js/shared/bridge-client.ts
+var W2 = () => words(BRIDGE_CLIENT);
 var STOP_GRACE_MS = 5e3;
 var Bridge = class {
   proc = null;
@@ -3172,12 +3410,12 @@ var Bridge = class {
         opts.signal?.removeEventListener("abort", onAbort);
         fn(v);
       };
-      const resolve13 = settle2(res);
+      const resolve14 = settle2(res);
       const reject = settle2(rej);
       function onAbort() {
         reject(new Error(W2().aborted()));
       }
-      this.pending.set(id, { resolve: resolve13, reject });
+      this.pending.set(id, { resolve: resolve14, reject });
       if (opts.signal) {
         if (opts.signal.aborted) return onAbort();
         opts.signal.addEventListener("abort", onAbort, { once: true });
@@ -4660,13 +4898,506 @@ function secretOf(url) {
 }
 var muxUrlOf = (socketUrl) => `${areaRoot(apiBase(socketUrl), "places").replace(/^http/, "ws")}/channel/mux`;
 
+// js/shared/dev-oracle.ts
+import { existsSync as existsSync6, mkdirSync as mkdirSync5, readFileSync as readFileSync12, rmSync, writeFileSync as writeFileSync8 } from "node:fs";
+import { homedir as homedir7 } from "node:os";
+import { join as join14 } from "node:path";
+
+// js/shared/binding.ts
+import { existsSync as existsSync5, readFileSync as readFileSync11, writeFileSync as writeFileSync7 } from "node:fs";
+import { homedir as homedir6 } from "node:os";
+import { dirname as dirname4, join as join13, relative as relative2, resolve as resolve8, sep as sep2 } from "node:path";
+
+// js/shared/coverblock.ts
+var unquote = (v) => {
+  const t = v.trim();
+  if (t.length >= 2 && t.startsWith("'") && t.endsWith("'"))
+    return t.slice(1, -1).replace(/''/g, "'");
+  if (t.length >= 2 && t.startsWith('"') && t.endsWith('"')) {
+    try {
+      return String(JSON.parse(t));
+    } catch {
+      return t.slice(1, -1);
+    }
+  }
+  return t;
+};
+var KEY = String.raw`('(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s'"#][^:]*?)`;
+var PAIR = new RegExp(String.raw`^\s*${KEY}\s*:(?:\s+(.*))?$`);
+var TOP = new RegExp(String.raw`^${KEY}\s*:(?:\s+#.*)?\s*$`);
+var CHILD = new RegExp(String.raw`^\s+${KEY}\s*:(?:\s+(.*))?$`);
+var bare = (v) => unquote(
+  /^['"]/.test(v.trim()) ? v.trim().replace(/^('(?:[^']|'')*'|"(?:[^"\\]|\\.)*")\s+#.*$/, "$1") : v.replace(/\s+#.*$/, "")
+);
+function fences(text4) {
+  const lines = text4.replace(/^\uFEFF/, "").split(/\r?\n/);
+  if (lines[0]?.trim() !== "---") return null;
+  const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
+  return end < 0 ? null : { lines, end };
+}
+function frontMatter(text4) {
+  const f = fences(text4);
+  if (!f) return null;
+  const raw = /* @__PURE__ */ new Map();
+  let last = null;
+  for (const line of f.lines.slice(1, f.end)) {
+    const kv = PAIR.exec(line);
+    if (kv) raw.set(last = unquote(kv[1]), kv[2] ?? "");
+    else if (last !== null && /^\s+[^\s#]/.test(line))
+      raw.set(last, `${raw.get(last)}
+${line.trim()}`);
+  }
+  return new Map([...raw].map(([k, v]) => [k, unquote(v)]));
+}
+function coverBlocks(text4) {
+  const blocks = /* @__PURE__ */ new Map();
+  const f = fences(text4);
+  let open = null;
+  for (const line of f ? f.lines.slice(1, f.end) : []) {
+    if (/^\s*(#|$)/.test(line)) continue;
+    const top = TOP.exec(line);
+    const child = open && CHILD.exec(line);
+    if (top) blocks.set(unquote(top[1]), open = /* @__PURE__ */ new Map());
+    else if (open && child) open.set(unquote(child[1]), bare(child[2] ?? ""));
+    else open = null;
+  }
+  return blocks;
+}
+function repeatedKeys(text4) {
+  const f = fences(text4);
+  const [seen2, twice] = [/* @__PURE__ */ new Set(), /* @__PURE__ */ new Set()];
+  let block = null;
+  for (const line of f ? f.lines.slice(1, f.end) : []) {
+    const kv = PAIR.exec(line);
+    const at3 = line.search(/\S/);
+    if (!kv || line[at3] === "-") continue;
+    const name = unquote(kv[1]);
+    if (at3 === 0) block = TOP.test(line) ? { root: name, at: -1 } : null;
+    else if (!block || block.at >= 0 && block.at !== at3) continue;
+    else block.at = at3;
+    const key = at3 === 0 ? name : `${block?.root}.${name}`;
+    (seen2.has(key) ? twice : seen2).add(key);
+  }
+  return [...twice];
+}
+var coverBlock = (text4, root) => coverBlocks(text4).get(root) ?? null;
+var stamped = (block) => /^\d+$/.test(block.get("contract") ?? "") && !!block.get("stamp");
+var foreignBlock = (text4, root) => [...coverBlocks(text4)].some(([k, b]) => k !== root && b.has("contract"));
+var RITUALS2 = ["start", "push", "merge", "guard", "turn"];
+function ritualsOf(block) {
+  const field = block?.get("rituals");
+  if (field === void 0) return { on: new Set(RITUALS2), unknown: [] };
+  const names2 = field.split(/\s+/).filter(Boolean);
+  const known = (n2) => RITUALS2.includes(n2);
+  return { on: new Set(names2.filter(known)), unknown: names2.filter((n2) => !known(n2)) };
+}
+
+// js/shared/covermigrate.ts
+import { spawnSync } from "node:child_process";
+import { existsSync as existsSync4, lstatSync as lstatSync2, readFileSync as readFileSync10, unlinkSync as unlinkSync3, writeFileSync as writeFileSync6 } from "node:fs";
+import { join as join12 } from "node:path";
+
+// js/shared/folderreg.ts
+import { existsSync as existsSync3, mkdirSync as mkdirSync4, readFileSync as readFileSync9, realpathSync as realpathSync4, writeFileSync as writeFileSync5 } from "node:fs";
+import { dirname as dirname3, join as join11, resolve as resolve7 } from "node:path";
+function canonFolder(dir) {
+  try {
+    return realpathSync4(dir);
+  } catch {
+    return resolve7(dir);
+  }
+}
+function registryPath(authDir2 = authDirFromEnv(), file = COVER.registryFile) {
+  return join11(authDir2, file);
+}
+function loadStore(authDir2 = authDirFromEnv(), file = COVER.registryFile) {
+  const path = registryPath(authDir2, file);
+  if (!existsSync3(path)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync9(path, "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+function saveStore(store, authDir2 = authDirFromEnv(), file = COVER.registryFile) {
+  const path = registryPath(authDir2, file);
+  mkdirSync4(dirname3(path), { recursive: true, mode: 448 });
+  writeFileSync5(path, `${JSON.stringify(store, null, 2)}
+`, { mode: 384 });
+}
+function readRegistryBinding(dir, authDir2 = authDirFromEnv(), file = COVER.registryFile) {
+  const key = canonFolder(dir);
+  const hit = loadStore(authDir2, file).bindings?.[key];
+  return hit && typeof hit === "object" ? { ...hit } : null;
+}
+function writeRegistryBinding(dir, data, authDir2 = authDirFromEnv(), file = COVER.registryFile) {
+  const store = loadStore(authDir2, file);
+  const key = canonFolder(dir);
+  store.bindings = { ...store.bindings ?? {}, [key]: { ...data } };
+  saveStore(store, authDir2, file);
+}
+function isOnboardMuted(dir, authDir2 = authDirFromEnv(), file = COVER.registryFile) {
+  const store = loadStore(authDir2, file);
+  if (store.muteAll === true) return true;
+  const muted = store.muted;
+  if (!muted) return false;
+  let at3 = canonFolder(dir);
+  for (; ; ) {
+    if (muted[at3] === true) return true;
+    const up = dirname3(at3);
+    if (up === at3) return false;
+    at3 = up;
+  }
+}
+function recordCoverMigrationNotice(dir, dropped, authDir2 = authDirFromEnv(), file = COVER.registryFile) {
+  const store = loadStore(authDir2, file);
+  store.migratedCover = { ...store.migratedCover ?? {}, [canonFolder(dir)]: { dropped } };
+  saveStore(store, authDir2, file);
+}
+function consumeCoverMigrationNotice(dir, authDir2 = authDirFromEnv(), file = COVER.registryFile) {
+  const store = loadStore(authDir2, file);
+  const key = canonFolder(dir);
+  const hit = store.migratedCover?.[key];
+  if (!hit) return null;
+  const next = { ...store.migratedCover ?? {} };
+  delete next[key];
+  store.migratedCover = Object.keys(next).length ? next : void 0;
+  saveStore(store, authDir2, file);
+  return { dropped: Array.isArray(hit.dropped) ? hit.dropped : [] };
+}
+
+// js/shared/covermigrate.ts
+var GRAPH_RE = /^(?:r\d+|@[\w.-]+\/[\w.-]*\w)$/;
+var SAFE_LEGACY_KEYS = /* @__PURE__ */ new Set([
+  "graph",
+  "holon",
+  "agent_role",
+  "contract",
+  "stamp",
+  "rituals",
+  "repository",
+  "subpath"
+]);
+function yamlScalar(v) {
+  const s = String(v);
+  if (s === "") return "''";
+  return /^[A-Za-z0-9_][\w/.-]*$/.test(s) ? s : `'${s.replace(/'/g, "''")}'`;
+}
+var BINDING_FIELDS = [
+  "graph",
+  "repository",
+  "subpath",
+  "holon",
+  "agent_role",
+  "rituals"
+];
+function renderBindingYaml(data) {
+  const lines = BINDING_FIELDS.filter(
+    (k) => k === "rituals" ? data.rituals !== void 0 : data[k] !== void 0 && data[k] !== ""
+  ).map((k) => `${k}: ${yamlScalar(data[k])}`);
+  if (data.experimental) lines.push(`experimental: ${yamlScalar(data.experimental)}`);
+  return `${lines.join("\n")}
+`;
+}
+function originRepository(dir) {
+  const r = spawnSync("git", ["-C", dir, "remote", "get-url", "origin"], {
+    encoding: "utf8",
+    windowsHide: true
+  });
+  if (r.status !== 0) return null;
+  const url = r.stdout.trim();
+  if (!url) return null;
+  const scp = /^(?:[^/:]+@)?([^/:]+):(?![/])(.+)$/.exec(url);
+  const path = scp ? `${scp[1]}/${scp[2]}` : url.replace(/^[a-z][\w+.-]*:\/\//i, "").replace(/^[^/@]+@/, "").replace(/:\d+\//, "/");
+  return path.replace(/\.git$/, "").replace(/\/+$/, "") || null;
+}
+function isLinkedWorktree(dir) {
+  try {
+    return lstatSync2(join12(dir, ".git")).isFile();
+  } catch {
+    return false;
+  }
+}
+function hasOnlySafeFlatChildren(text4, root) {
+  const f = fences(text4);
+  if (!f) return false;
+  const inner = f.lines.slice(1, f.end);
+  const seen2 = /* @__PURE__ */ new Set();
+  for (let i = 0; i < inner.length; i++) {
+    const top = TOP.exec(inner[i]);
+    if (!top || unquote(top[1]) !== root) continue;
+    if (top[2] && !/^#/.test(top[2].trim())) return false;
+    while (i + 1 < inner.length) {
+      const next = inner[i + 1];
+      if (/^\s*(?:#|$)/.test(next)) {
+        if (/^\s*$/.test(next) && !CHILD.test(inner[i + 2] ?? "")) break;
+        i++;
+        continue;
+      }
+      if (!/^\s/.test(next)) break;
+      const m = CHILD.exec(next);
+      if (!m) return false;
+      const key = unquote(m[1]);
+      const rawVal = (m[2] ?? "").trim();
+      if (!SAFE_LEGACY_KEYS.has(key) || seen2.has(key) || /^[[\]{}|>-]/.test(rawVal)) return false;
+      seen2.add(key);
+      i++;
+    }
+  }
+  return seen2.size > 0;
+}
+function stripBlock(text4, root) {
+  const eol = text4.includes("\r\n") ? "\r\n" : "\n";
+  const bom = text4.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const f = fences(text4);
+  if (!f) return text4;
+  const inner = f.lines.slice(1, f.end);
+  const kept4 = [];
+  for (let i = 0; i < inner.length; i++) {
+    const line = inner[i];
+    const top = TOP.exec(line);
+    if (top && unquote(top[1]) === root) {
+      while (i + 1 < inner.length && /^(\s+\S|\s*$)/.test(inner[i + 1])) {
+        if (/^\s*$/.test(inner[i + 1]) && !CHILD.test(inner[i + 2] ?? "")) break;
+        i++;
+      }
+      continue;
+    }
+    kept4.push(line);
+  }
+  const hasContent = kept4.some((l) => !/^\s*(?:#|$)/.test(l));
+  const tail2 = f.lines.slice(f.end + 1);
+  if (!hasContent) {
+    while (tail2.length > 0 && tail2[0]?.trim() === "") tail2.shift();
+    return bom + tail2.join(eol);
+  }
+  return bom + ["---", ...kept4, "---", ...tail2].join(eol);
+}
+function migrateLegacyCover(dir, cover = COVER, authDir2) {
+  if (!cover.bindingFile || cover.noMigrate || !cover.allowLinkedWorktree && isLinkedWorktree(dir))
+    return false;
+  const target = join12(dir, cover.bindingFile);
+  if (existsSync4(target)) return false;
+  const agentsPath = join12(dir, cover.file);
+  let text4;
+  try {
+    text4 = readFileSync10(agentsPath, "utf8");
+  } catch {
+    return false;
+  }
+  if (!hasOnlySafeFlatChildren(text4, cover.root) || repeatedKeys(text4).length > 0) return false;
+  const block = coverBlock(text4, cover.root);
+  if (!block) return false;
+  const contractRaw = block.get("contract")?.trim();
+  if (!cover.allowUnsupportedContract && contractRaw && /^\d+$/.test(contractRaw) && Number(contractRaw) < CONTRACT_SUPPORT.minimum) {
+    return false;
+  }
+  const graph = block.get("graph")?.trim();
+  const holon = block.get("holon")?.trim();
+  const role2 = block.get("agent_role")?.trim();
+  const rituals = block.get("rituals");
+  if (!graph || !GRAPH_RE.test(graph)) return false;
+  if (holon && !/^\d+$/.test(holon)) return false;
+  if (role2 && !/^\d+$/.test(role2)) return false;
+  const data = {
+    graph,
+    ...holon ? { holon } : {},
+    ...role2 ? { agent_role: role2 } : {},
+    ...rituals !== void 0 ? { rituals } : {}
+  };
+  const repository = existsSync4(join12(dir, ".git")) ? originRepository(dir) : null;
+  if (repository && !data.repository) data.repository = repository;
+  const boundSet = new Set(BINDING_FIELDS);
+  const dropped = [...block.keys()].filter((k) => !boundSet.has(k));
+  try {
+    writeFileSync6(target, renderBindingYaml(data), { flag: "wx" });
+  } catch {
+    return false;
+  }
+  try {
+    writeFileSync6(agentsPath, stripBlock(text4, cover.root));
+    try {
+      recordCoverMigrationNotice(dir, dropped, authDir2);
+    } catch {
+    }
+    return true;
+  } catch {
+    try {
+      unlinkSync3(target);
+    } catch {
+    }
+    return false;
+  }
+}
+
+// js/shared/binding.ts
+var PAIR_RE = /^\s*('(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s'"#][^:]*?)\s*:(?:\s+(.*))?$/;
+var stripComment = (v) => unquote(
+  /^['"]/.test(v.trim()) ? v.trim().replace(/^('(?:[^']|'')*'|"(?:[^"\\]|\\.)*")\s+#.*$/, "$1") : v.replace(/\s+#.*$/, "")
+);
+function parseBindingYaml(text4, rootKey = COVER.root) {
+  const block = coverBlock(`---
+${text4.replace(/^---\r?\n|\r?\n---\s*$/g, "")}
+---`, rootKey);
+  if (block && block.size > 0) return block;
+  const map = /* @__PURE__ */ new Map();
+  for (const line of text4.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t || t === "---" || t.startsWith("#") || /^\s/.test(line)) continue;
+    const m = PAIR_RE.exec(line);
+    if (!m) continue;
+    const key = unquote(m[1]);
+    if (key) map.set(key, stripComment(m[2] ?? ""));
+  }
+  return map;
+}
+function mapToBindingData(map) {
+  const out2 = {};
+  for (const k of [
+    "graph",
+    "repository",
+    "subpath",
+    "holon",
+    "agent_role",
+    "experimental"
+  ]) {
+    const v = map.get(k)?.trim();
+    if (v) out2[k] = v;
+  }
+  const rituals = map.get("rituals");
+  if (rituals !== void 0) out2.rituals = rituals;
+  return out2;
+}
+function bindingDataToMap(data) {
+  const map = /* @__PURE__ */ new Map();
+  for (const k of [
+    "graph",
+    "repository",
+    "subpath",
+    "holon",
+    "agent_role",
+    "rituals",
+    "experimental"
+  ]) {
+    if (data[k] !== void 0) map.set(k, data[k]);
+  }
+  return map;
+}
+function readDirectBinding(dir, cover = COVER, authDir2) {
+  if (!cover.bindingFile) return null;
+  migrateLegacyCover(dir, cover, authDir2);
+  const file = join13(dir, cover.bindingFile);
+  if (existsSync5(file)) {
+    try {
+      const raw = parseBindingYaml(readFileSync11(file, "utf8"), cover.root);
+      return { source: "file", data: mapToBindingData(raw), raw };
+    } catch {
+      return { source: "file", data: {} };
+    }
+  }
+  const reg = readRegistryBinding(dir, authDir2);
+  return reg ? { source: "registry", data: reg, raw: bindingDataToMap(reg) } : null;
+}
+function findBindingUpward(dir, cover = COVER, authDir2, ceiling) {
+  const start = resolve8(dir);
+  const stop = ceiling ? resolve8(ceiling) : null;
+  const home = resolve8(homedir6());
+  let at3 = start;
+  for (; ; ) {
+    if (!stop && at3 !== start && (at3 === home || at3 === dirname4(at3))) return null;
+    const stepCover = !stop && at3 !== start ? { ...cover, noMigrate: true } : cover;
+    const hit = readDirectBinding(at3, stepCover, authDir2);
+    if (hit) {
+      const rel = at3 === start ? "" : relative2(at3, start).split(sep2).join("/");
+      return {
+        dir: at3,
+        source: hit.source,
+        data: hit.data,
+        ...rel ? { inheritedSubpath: rel } : {}
+      };
+    }
+    if (stop && at3 === stop) return null;
+    const up = dirname4(at3);
+    if (up === at3) return null;
+    at3 = up;
+  }
+}
+function writeBindingFile(dir, data, bindingFile = COVER.bindingFile) {
+  const path = join13(dir, bindingFile);
+  writeFileSync7(path, renderBindingYaml(data));
+  return path;
+}
+function backfillLocalOrigin(gitRoot, authDir2) {
+  const bound2 = readDirectBinding(gitRoot, COVER, authDir2);
+  if (!bound2?.data.graph) return null;
+  const repository = bound2.data.repository || originRepository(gitRoot);
+  if (!repository) return null;
+  if (!bound2.data.repository) {
+    const next = { ...bound2.data, repository };
+    try {
+      if (bound2.source === "registry") writeRegistryBinding(gitRoot, next, authDir2);
+      else writeBindingFile(gitRoot, next, COVER.bindingFile);
+    } catch {
+      return null;
+    }
+  }
+  return { graph: bound2.data.graph, holon: bound2.data.holon, repository };
+}
+
+// js/shared/dev-oracle.ts
+var defaultAuthDir2 = () => process.env[envName("BRIDGE_AUTH_DIR")]?.trim() || join14(homedir7(), HOME_DIR);
+var DEV_FLAG_FILE = "dev-oracle.json";
+function parseSwitchValue(raw) {
+  if (raw === void 0) return void 0;
+  if (typeof raw === "boolean") return raw ? "oracle,case" : null;
+  const clean = raw.trim().toLowerCase();
+  if (!clean) return void 0;
+  if (["0", "false", "off", "no", "none"].includes(clean)) return null;
+  if (clean.includes("collab") || clean.includes("secretary")) return "oracle,collab";
+  if (clean === "oracle-only" || clean === "pure-oracle") return "oracle";
+  if (clean === "oracle,case" || ["1", "true", "on", "yes", "oracle", "mediator"].includes(clean))
+    return "oracle,case";
+  return void 0;
+}
+function readDevOracleStore(authDir2 = defaultAuthDir2()) {
+  const file = join14(authDir2, DEV_FLAG_FILE);
+  if (!existsSync6(file)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync12(file, "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+function devOracleCapabilities(dir, authDir2 = defaultAuthDir2()) {
+  const envVal = parseSwitchValue(process.env[envName("DEV_ORACLE")]);
+  if (envVal === null) return void 0;
+  if (envVal) return envVal;
+  try {
+    const bound2 = findBindingUpward(dir, { ...COVER, noMigrate: true }, authDir2);
+    const expVal = parseSwitchValue(bound2?.data.experimental);
+    if (expVal === null) return void 0;
+    if (expVal) return expVal;
+    const store = readDevOracleStore(authDir2);
+    const key = canonFolder(bound2?.dir ?? dir);
+    const folderVal = parseSwitchValue(store.folders?.[key] ?? store.folders?.[canonFolder(dir)]);
+    if (folderVal === null) return void 0;
+    if (folderVal) return folderVal;
+    const globalVal = parseSwitchValue(store.global);
+    if (globalVal) return globalVal;
+  } catch {
+  }
+  return void 0;
+}
+
 // js/shared/server-choice.ts
-import { readFileSync as readFileSync9 } from "node:fs";
-import { join as join11 } from "node:path";
-var serverChoicePath = (authDir2) => join11(authDir2, "server");
+import { readFileSync as readFileSync13 } from "node:fs";
+import { join as join15 } from "node:path";
+var serverChoicePath = (authDir2) => join15(authDir2, "server");
 function readServerChoice(authDir2) {
   try {
-    const text4 = readFileSync9(serverChoicePath(authDir2), "utf8").trim();
+    const text4 = readFileSync13(serverChoicePath(authDir2), "utf8").trim();
     return text4 ? new URL(text4).href : null;
   } catch {
     return null;
@@ -4683,6 +5414,169 @@ function selectedServer(authDir2) {
 
 // js/bridge/build.ts
 var BUILD = buildOf(import.meta.url);
+
+// js/bridge/errors.ts
+var NOT_SENT = "not-sent";
+var UNKNOWN = "unknown";
+var UpstreamError = class extends Error {
+  static NOT_SENT = NOT_SENT;
+  static UNKNOWN = UNKNOWN;
+  kind;
+  // `presented` carries the access token the refused request actually used —
+  // knowledge only the caller has. The store may have moved on since, and a
+  // token a sibling has already replaced must not be blamed for this refusal.
+  presented;
+  // `outcome` says whether the request this error ends could ALREADY have taken
+  // effect upstream. NOT_SENT — it never reached the server, so a retry is free.
+  // UNKNOWN — it went out and the answer was lost, so a blind retry may write a
+  // second time. Nothing between those two is honest, and saying neither is what
+  // made "retry the call" dangerous: under one sentence lived both outcomes, and
+  // the caller could not tell them apart. Witnessed: an update reported as failed
+  // had applied, and the retry advised by that sentence collided with its own
+  // first write.
+  outcome;
+  // `retryable` marks a network failure worth another knock from the bridge
+  // itself: a connection that failed outright. A timeout is not — it already
+  // spent the whole deadline, and repeating it multiplies the wait.
+  retryable;
+  constructor(message, kind2, presented = null, outcome2 = UNKNOWN, retryable = false) {
+    super(message);
+    this.kind = kind2;
+    this.presented = presented;
+    this.outcome = outcome2;
+    this.retryable = retryable;
+  }
+};
+var DownError = class extends UpstreamError {
+  /** How long before the bridge's next knock, on this machine's clock. */
+  waitMs;
+  constructor(cause, outcome2, retryable, waitMs2) {
+    super(downMessage(cause, waitMs2), "network", null, outcome2, retryable);
+    this.waitMs = waitMs2;
+  }
+};
+var downMessage = (cause, waitMs2) => `${cause ? `${cause} — ` : "not sent — "}server unavailable — call again in about ${Math.max(1, Math.ceil(waitMs2 / 1e3))} s`;
+var TokenError = class extends Error {
+  oauthError;
+  status;
+  oauthMessage;
+  constructor(message, oauthError, status, oauthMessage) {
+    super(message);
+    this.oauthError = oauthError;
+    this.status = status;
+    this.oauthMessage = oauthMessage;
+  }
+};
+var AnswerCut = class extends Error {
+};
+var DEFINITIVE_OAUTH_ERRORS = /* @__PURE__ */ new Set([
+  "invalid_grant",
+  "invalid_token",
+  "invalid_client",
+  "unauthorized_client"
+]);
+var TokenRefused = class extends Error {
+};
+var utcTime = (ms) => new Date(ms).toISOString().replace("T", " ").slice(0, 19) + " UTC";
+var AuthPending = class extends Error {
+  authorizeUrl;
+  constructor(url, note2, device) {
+    super(
+      `authorization required — open in a browser: ${url}${note2 ? ` (${note2})` : ""}` + (typeof device === "string" ? ` — no sign-in by code: ${device}` : device ? ` — or sign in from another device: ${device.link} (code ${device.user_code}, valid until ${utcTime(device.expires_at)}; a call after that brings a new one)` : "") + ` — or give the bridge a personal access token instead (${envName("BRIDGE_TOKEN")}, or the file <auth-dir>/token)`
+    );
+    this.authorizeUrl = url;
+  }
+};
+var HoldOffError = class extends Error {
+  // retryNow marks the one flavor where an immediate retry is the honest move:
+  // the FIRST early refusal of a needed refresh. The cooldown refusal and a
+  // refusal that repeats both name waits that are real.
+  retryNow;
+  // When the hold ends, on the server-corrected clock — the refresh token's own
+  // hour; null when nobody knows. A caller sits out a short one inside the call
+  // and answers a long one with the login.
+  until;
+  constructor(message, retryNow = false, until = null) {
+    super(message);
+    this.retryNow = retryNow;
+    this.until = until;
+  }
+};
+var DeadGrantError = class extends Error {
+  settled;
+  constructor(message, settled = false) {
+    super(message);
+    this.settled = settled;
+  }
+};
+var CLOSED = /* @__PURE__ */ new Set(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]);
+var closedUnder = (e) => {
+  const err = e;
+  return CLOSED.has(err?.code ?? "") || CLOSED.has(err?.cause?.code ?? "");
+};
+function errorCode(e) {
+  const err = e;
+  return err?.cause?.code ?? err?.code;
+}
+function errorMessage(e) {
+  return e instanceof Error ? e.message : String(e);
+}
+
+// js/bridge/capabilities.ts
+var CAPABILITIES_HEADER = "x-capabilities";
+var SATELLITE_CAPABILITIES = "graph,case";
+var CASE_TOOLS = /* @__PURE__ */ new Set([tool("case"), tool("channel")]);
+var SETTINGS_TOOLS = /* @__PURE__ */ new Set([tool("realm"), tool("org"), tool("admin"), tool("me")]);
+var hasSettings = () => !CFG.satellite && (CFG.capabilities ? CFG.capabilities.has("settings") : true);
+var hasOracle = () => Boolean(CFG.capabilities?.has("oracle") || CFG.tools?.has(tool("oracle")));
+var hasSecretary = () => Boolean(CFG.capabilities?.has("secretary") || CFG.tools?.has(tool("collab")));
+function upstreamCapabilities(includeMediators = true) {
+  if (CFG.satellite) return SATELLITE_CAPABILITIES;
+  if (!CFG.capabilities) return null;
+  const wantMediators = includeMediators && (hasOracle() || hasSecretary());
+  if (!wantMediators) return CFG.capabilities.has("settings") ? null : SATELLITE_CAPABILITIES;
+  const groups = ["graph", "case"];
+  if (CFG.capabilities.has("settings")) groups.push("settings");
+  if (hasOracle()) groups.push("oracle");
+  if (hasSecretary()) groups.push("collab");
+  return groups.join(",");
+}
+var refusedWord = (set, why, satellite) => satellite ? `the server refused the satellite's capability set ${set} on initialize: ${why}` : `the server refused capability set ${set} on initialize: ${why}`;
+async function withCapabilities(msg, heard, once2) {
+  const upstream = msg?.method === "initialize" ? upstreamCapabilities(true) : null;
+  if (!upstream) return once2(msg, heard, null);
+  const sat = CFG.satellite;
+  const fallback = !sat && (hasOracle() || hasSecretary()) ? upstreamCapabilities(false) : void 0;
+  let rpcRefused = null;
+  const named2 = (m) => {
+    if (m.id !== msg.id || !m.error) return heard(m);
+    if (fallback !== void 0) {
+      rpcRefused = m;
+      return;
+    }
+    const message = refusedWord(upstream, String(m.error.message ?? JSON.stringify(m.error)), sat);
+    log(message);
+    heard({ ...m, error: { ...m.error, message } });
+  };
+  try {
+    await once2(msg, named2, upstream);
+    if (rpcRefused && fallback !== void 0) {
+      log(`server has no ${upstream} capability yet — falling back to ${fallback ?? "default"}`);
+      await once2(msg, heard, fallback);
+    }
+  } catch (e) {
+    if (!(e instanceof UpstreamError) || e.kind !== "http" || e.outcome !== UpstreamError.NOT_SENT)
+      throw e;
+    if (fallback !== void 0) {
+      log(`server has no ${upstream} capability yet — falling back to ${fallback ?? "default"}`);
+      await once2(msg, heard, fallback);
+      return;
+    }
+    const message = refusedWord(upstream, e.message, sat);
+    log(message);
+    throw new UpstreamError(message, e.kind, e.presented, e.outcome, false);
+  }
+}
 
 // js/bridge/config.ts
 var PRODUCTION_URLS = new Set(LANGS.map((l) => strip(SERVER_URLS[l])));
@@ -4779,112 +5673,34 @@ function emit(msg) {
   if (line) writeTo(s, line);
 }
 
-// js/bridge/errors.ts
-var NOT_SENT = "not-sent";
-var UNKNOWN = "unknown";
-var UpstreamError = class extends Error {
-  static NOT_SENT = NOT_SENT;
-  static UNKNOWN = UNKNOWN;
-  kind;
-  // `presented` carries the access token the refused request actually used —
-  // knowledge only the caller has. The store may have moved on since, and a
-  // token a sibling has already replaced must not be blamed for this refusal.
-  presented;
-  // `outcome` says whether the request this error ends could ALREADY have taken
-  // effect upstream. NOT_SENT — it never reached the server, so a retry is free.
-  // UNKNOWN — it went out and the answer was lost, so a blind retry may write a
-  // second time. Nothing between those two is honest, and saying neither is what
-  // made "retry the call" dangerous: under one sentence lived both outcomes, and
-  // the caller could not tell them apart. Witnessed: an update reported as failed
-  // had applied, and the retry advised by that sentence collided with its own
-  // first write.
-  outcome;
-  // `retryable` marks a network failure worth another knock from the bridge
-  // itself: a connection that failed outright. A timeout is not — it already
-  // spent the whole deadline, and repeating it multiplies the wait.
-  retryable;
-  constructor(message, kind2, presented = null, outcome2 = UNKNOWN, retryable = false) {
-    super(message);
-    this.kind = kind2;
-    this.presented = presented;
-    this.outcome = outcome2;
-    this.retryable = retryable;
-  }
-};
-var DownError = class extends UpstreamError {
-  /** How long before the bridge's next knock, on this machine's clock. */
-  waitMs;
-  constructor(cause, outcome2, retryable, waitMs2) {
-    super(downMessage(cause, waitMs2), "network", null, outcome2, retryable);
-    this.waitMs = waitMs2;
-  }
-};
-var downMessage = (cause, waitMs2) => `${cause ? `${cause} — ` : "not sent — "}server unavailable — call again in about ${Math.max(1, Math.ceil(waitMs2 / 1e3))} s`;
-var CLOSED = /* @__PURE__ */ new Set(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]);
-var closedUnder = (e) => {
-  const err = e;
-  return CLOSED.has(err?.code ?? "") || CLOSED.has(err?.cause?.code ?? "");
-};
-function errorCode(e) {
-  const err = e;
-  return err?.cause?.code ?? err?.code;
-}
-function errorMessage(e) {
-  return e instanceof Error ? e.message : String(e);
-}
-
-// js/bridge/capabilities.ts
-var CAPABILITIES_HEADER = "x-capabilities";
-var SATELLITE_CAPABILITIES = "graph,case";
-var hasSettings = () => !CFG.satellite;
-var refusedWord = (why) => `the server refused the satellite's capability set ${SATELLITE_CAPABILITIES} on initialize: ${why}`;
-async function withCapabilities(msg, heard, once2) {
-  if (msg?.method !== "initialize" || !CFG.satellite) return once2(msg, heard, null);
-  const named2 = (m) => {
-    if (m.id !== msg.id || !m.error) return heard(m);
-    const message = refusedWord(String(m.error.message ?? JSON.stringify(m.error)));
-    log(message);
-    heard({ ...m, error: { ...m.error, message } });
-  };
-  try {
-    await once2(msg, named2, SATELLITE_CAPABILITIES);
-  } catch (e) {
-    if (!(e instanceof UpstreamError) || e.kind !== "http" || e.outcome !== UpstreamError.NOT_SENT)
-      throw e;
-    const message = refusedWord(e.message);
-    log(message);
-    throw new UpstreamError(message, e.kind, e.presented, e.outcome, false);
-  }
-}
-
 // js/bridge/store.ts
 import { createHash as createHash5 } from "node:crypto";
 import {
   appendFileSync as appendFileSync2,
-  mkdirSync as mkdirSync4,
-  readFileSync as readFileSync10,
+  mkdirSync as mkdirSync6,
+  readFileSync as readFileSync14,
   renameSync as renameSync3,
   statSync as statSync4,
-  unlinkSync as unlinkSync3,
-  writeFileSync as writeFileSync5
+  unlinkSync as unlinkSync4,
+  writeFileSync as writeFileSync9
 } from "node:fs";
-import { join as join12 } from "node:path";
+import { join as join16 } from "node:path";
 
 // js/bridge/journal-fold.ts
 var WINDOW_MS = 6e4;
 var UUID2 = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 var ROOT = /\.root-[0-9a-f]{12}\b/g;
 var shapeOf = (line) => line.replace(UUID2, "<id>").replace(ROOT, ".root-<id>");
-function createFold(now2 = Date.now, windowMs = WINDOW_MS) {
+function createFold(now2 = Date.now, windowMs2 = WINDOW_MS) {
   const open = /* @__PURE__ */ new Map();
   return (line) => {
     const t = now2();
     const out2 = [];
     for (const [shape2, s2] of open)
-      if (t - s2.at >= windowMs) {
+      if (t - s2.at >= windowMs2) {
         if (s2.folded)
           out2.push(
-            `repeated ${s2.folded} more time(s) within ${windowMs / 1e3} s, last: ${s2.last}`
+            `repeated ${s2.folded} more time(s) within ${windowMs2 / 1e3} s, last: ${s2.last}`
           );
         open.delete(shape2);
       }
@@ -4914,30 +5730,30 @@ var sleep3 = (ms) => new Promise((r) => setTimeout(r, ms));
 function storePath() {
   const u = new URL(CFG.serverUrl);
   const h = b64url(sha256(u.origin + u.pathname)).slice(0, 10);
-  return join12(CFG.authDir, `${u.hostname}_${h}.json`);
+  return join16(CFG.authDir, `${u.hostname}_${h}.json`);
 }
-function loadStore() {
+function loadStore2() {
   try {
-    return JSON.parse(readFileSync10(storePath(), "utf8"));
+    return JSON.parse(readFileSync14(storePath(), "utf8"));
   } catch {
     return {};
   }
 }
-function saveStore(patch) {
-  mkdirSync4(CFG.authDir, { recursive: true, mode: 448 });
+function saveStore2(patch) {
+  mkdirSync6(CFG.authDir, { recursive: true, mode: 448 });
   const next = {
-    ...loadStore(),
+    ...loadStore2(),
     ...patch,
     server_url: CFG.serverUrl,
     updated_at: (/* @__PURE__ */ new Date()).toISOString()
   };
   const tmp = `${storePath()}.tmp-${process.pid}`;
   try {
-    writeFileSync5(tmp, JSON.stringify(next, null, 2), { mode: 384 });
+    writeFileSync9(tmp, JSON.stringify(next, null, 2), { mode: 384 });
     renameSync3(tmp, storePath());
   } catch (e) {
     try {
-      unlinkSync3(tmp);
+      unlinkSync4(tmp);
     } catch {
     }
     throw e;
@@ -4949,22 +5765,22 @@ function serverCachePath() {
 }
 function loadServerCache() {
   try {
-    return JSON.parse(readFileSync10(serverCachePath(), "utf8"));
+    return JSON.parse(readFileSync14(serverCachePath(), "utf8"));
   } catch {
     return {};
   }
 }
 function saveServerCache(patch) {
   try {
-    mkdirSync4(CFG.authDir, { recursive: true, mode: 448 });
+    mkdirSync6(CFG.authDir, { recursive: true, mode: 448 });
     const tmp = `${serverCachePath()}.tmp-${process.pid}`;
-    writeFileSync5(tmp, JSON.stringify({ ...loadServerCache(), ...patch }), { mode: 384 });
+    writeFileSync9(tmp, JSON.stringify({ ...loadServerCache(), ...patch }), { mode: 384 });
     renameSync3(tmp, serverCachePath());
   } catch {
   }
 }
 function grantLogPath() {
-  return join12(CFG.authDir, "grant.log");
+  return join16(CFG.authDir, "grant.log");
 }
 function grantLog(msg) {
   appendJournal(grantLogPath(), msg);
@@ -4979,7 +5795,7 @@ function appendJournal(path, msg) {
   try {
     const lines = foldInto(path, msg);
     if (!lines.length) return;
-    mkdirSync4(CFG.authDir, { recursive: true, mode: 448 });
+    mkdirSync6(CFG.authDir, { recursive: true, mode: 448 });
     rotateJournal(path, 128e3);
     const at3 = `${(/* @__PURE__ */ new Date()).toISOString()} pid=${process.pid} ${BUILD}`;
     appendFileSync2(path, lines.map((l) => `${at3} ${l}
@@ -4988,10 +5804,36 @@ function appendJournal(path, msg) {
   }
 }
 function standingsLogPath() {
-  return join12(CFG.authDir, "standings.log");
+  return join16(CFG.authDir, "standings.log");
 }
 function standingLog(msg) {
   appendJournal(standingsLogPath(), msg);
+}
+function grantStatePath() {
+  return storePath() + ".grant-state";
+}
+function loadGrantState() {
+  try {
+    return JSON.parse(readFileSync14(grantStatePath(), "utf8"));
+  } catch {
+    return {};
+  }
+}
+function saveGrantState(patch) {
+  try {
+    mkdirSync6(CFG.authDir, { recursive: true, mode: 448 });
+    const next = { ...loadGrantState(), ...patch };
+    const tmp = `${grantStatePath()}.tmp-${process.pid}`;
+    writeFileSync9(tmp, JSON.stringify(next), { mode: 384 });
+    renameSync3(tmp, grantStatePath());
+  } catch {
+  }
+}
+function clearGrantState() {
+  try {
+    unlinkSync4(grantStatePath());
+  } catch {
+  }
 }
 function downPath() {
   return storePath() + ".down";
@@ -5001,7 +5843,7 @@ function downProbeLockPath() {
 }
 function loadDown() {
   try {
-    const rec4 = JSON.parse(readFileSync10(downPath(), "utf8"));
+    const rec4 = JSON.parse(readFileSync14(downPath(), "utf8"));
     return Number.isFinite(rec4?.step) && Number.isFinite(rec4?.notBefore) ? rec4 : null;
   } catch {
     return null;
@@ -5009,16 +5851,16 @@ function loadDown() {
 }
 function saveDown(rec4) {
   try {
-    mkdirSync4(CFG.authDir, { recursive: true, mode: 448 });
+    mkdirSync6(CFG.authDir, { recursive: true, mode: 448 });
     const tmp = `${downPath()}.tmp-${process.pid}`;
-    writeFileSync5(tmp, JSON.stringify(rec4), { mode: 384 });
+    writeFileSync9(tmp, JSON.stringify(rec4), { mode: 384 });
     renameSync3(tmp, downPath());
   } catch {
   }
 }
 function clearDown() {
   try {
-    unlinkSync3(downPath());
+    unlinkSync4(downPath());
   } catch {
   }
 }
@@ -5029,10 +5871,13 @@ var SKEW_MATERIAL_MS = 3e4;
 var clockSkewMs = null;
 function skewMs() {
   if (clockSkewMs === null) {
-    const s = Number(loadStore().clock_skew_ms);
+    const s = Number(loadStore2().clock_skew_ms);
     clockSkewMs = Number.isFinite(s) ? s : 0;
   }
   return clockSkewMs;
+}
+function now() {
+  return Date.now() + skewMs();
 }
 function noteServerDate(res) {
   const d = Date.parse(res?.headers?.get("date") || "");
@@ -5043,7 +5888,7 @@ function noteServerDate(res) {
   clockSkewMs = skew;
   if (Math.abs(skew - prev) >= SKEW_MATERIAL_MS) {
     try {
-      saveStore({ clock_skew_ms: skew });
+      saveStore2({ clock_skew_ms: skew });
     } catch {
     }
     grantLog(
@@ -5054,7 +5899,7 @@ function noteServerDate(res) {
 
 // js/shared/seam-entrance.ts
 import { randomBytes } from "node:crypto";
-import { linkSync, mkdirSync as mkdirSync5, readFileSync as readFileSync11, renameSync as renameSync4, unlinkSync as unlinkSync4, writeFileSync as writeFileSync6 } from "node:fs";
+import { linkSync, mkdirSync as mkdirSync7, readFileSync as readFileSync15, renameSync as renameSync4, unlinkSync as unlinkSync5, writeFileSync as writeFileSync10 } from "node:fs";
 var ownPidAlive = (pid) => {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
@@ -5066,7 +5911,7 @@ var ownPidAlive = (pid) => {
 };
 var readLock = (path) => {
   try {
-    return JSON.parse(readFileSync11(path, "utf8"));
+    return JSON.parse(readFileSync15(path, "utf8"));
   } catch {
     return null;
   }
@@ -5077,14 +5922,14 @@ function takeFileLock(path, staleMs) {
   const release2 = () => {
     if (readLock(path)?.token === token) {
       try {
-        unlinkSync4(path);
+        unlinkSync5(path);
       } catch {
       }
     }
   };
   const claim2 = () => {
     const tmp = `${path}.${token}`;
-    writeFileSync6(tmp, body, { mode: 384 });
+    writeFileSync10(tmp, body, { mode: 384 });
     try {
       linkSync(tmp, path);
       return true;
@@ -5093,7 +5938,7 @@ function takeFileLock(path, staleMs) {
       throw e;
     } finally {
       try {
-        unlinkSync4(tmp);
+        unlinkSync5(tmp);
       } catch {
       }
     }
@@ -5127,7 +5972,7 @@ function carryAwayStale(path, staleToken) {
       };
     }
     try {
-      unlinkSync4(away);
+      unlinkSync5(away);
     } catch {
     }
     return {
@@ -5136,7 +5981,7 @@ function carryAwayStale(path, staleToken) {
     };
   }
   try {
-    unlinkSync4(away);
+    unlinkSync5(away);
   } catch {
   }
   return null;
@@ -5239,7 +6084,7 @@ var boundByHandshake = (answer) => {
 
 // js/bridge/hints.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { readFileSync as readFileSync14, rmSync, writeFileSync as writeFileSync8 } from "node:fs";
+import { readFileSync as readFileSync18, rmSync as rmSync2, writeFileSync as writeFileSync12 } from "node:fs";
 
 // js/shared/stalebatch.ts
 var STALE_BURST_KEEP = 20;
@@ -5302,7 +6147,8 @@ var sameRealm = (a, b) => realmRelation(a, b) === "same";
 var S2 = scoped(() => ({ answered: /* @__PURE__ */ new Set() }));
 
 // js/bridge/holdrecord.ts
-import { mkdirSync as mkdirSync6, readdirSync as readdirSync5, readFileSync as readFileSync12, unlinkSync as unlinkSync5, writeFileSync as writeFileSync7 } from "node:fs";
+import { mkdirSync as mkdirSync8, readdirSync as readdirSync5, readFileSync as readFileSync16, unlinkSync as unlinkSync6, writeFileSync as writeFileSync11 } from "node:fs";
+import { dirname as dirname5, join as join17 } from "node:path";
 
 // js/shared/seam.ts
 var REPLAY_ID_PREFIX = `${ID_PREFIX}thin-replay-`;
@@ -5310,6 +6156,9 @@ var DAEMON_ENV = envName("BRIDGE_DAEMON");
 var NO_DAEMON_ENV = envName("BRIDGE_NO_DAEMON");
 var TOKEN_ENV = envName("BRIDGE_TOKEN");
 var HARNESS_SESSION_ENV = envName("HARNESS_SESSION");
+var HARNESS_TRANSCRIPT_ENV = envName("HARNESS_TRANSCRIPT");
+var BRIDGE_CAPABILITIES_ENV = envName("BRIDGE_CAPABILITIES");
+var DEV_ORACLE_ENV = envName("DEV_ORACLE");
 
 // js/bridge/holdrecord.ts
 var holdFilePathFor = (key) => holdFilePathOf(CFG.authDir, key);
@@ -5328,7 +6177,7 @@ var STARTED = Date.now().toString(36);
 var B = scoped(() => /* @__PURE__ */ new Map());
 var baseOnDisk = (key) => {
   try {
-    return readFileSync12(baseFilePathOf(CFG.authDir, key), "utf8").trim() || null;
+    return readFileSync16(baseFilePathOf(CFG.authDir, key), "utf8").trim() || null;
   } catch {
     return null;
   }
@@ -5342,7 +6191,7 @@ function seatBaseOf(key) {
 }
 function readHoldRecord(key, anyAge = false) {
   try {
-    const r = JSON.parse(readFileSync12(holdFilePathFor(key), "utf8"));
+    const r = JSON.parse(readFileSync16(holdFilePathFor(key), "utf8"));
     if (!r || typeof r.url !== "string" || !r.realm || r.karta == null) return null;
     if (anyAge) return r;
     if (typeof r.at !== "number" || Date.now() - r.at > HOLD_RECORD_MAX_AGE_MS) {
@@ -5357,13 +6206,27 @@ function readHoldRecord(key, anyAge = false) {
 function formerKeysOf(key) {
   return formerKeysIn(readHoldRecord(key, true), key);
 }
+function holdRecordsWhere(keep3) {
+  const dir = dirname5(holdFilePathFor("_"));
+  try {
+    return readdirSync5(dir).filter((f) => f.endsWith(".hold")).map((f) => {
+      try {
+        return JSON.parse(readFileSync16(join17(dir, f), "utf8"));
+      } catch {
+        return null;
+      }
+    }).filter((r) => !!r && r.karta != null && keep3(r));
+  } catch {
+    return [];
+  }
+}
 function dropOwnHoldRecord(key, url) {
   const r = readHoldRecord(key, true);
   if (!r || !url || r.url === url) dropHoldRecord(key);
 }
 function dropHoldRecord(key) {
   try {
-    unlinkSync5(holdFilePathFor(key));
+    unlinkSync6(holdFilePathFor(key));
   } catch {
   }
 }
@@ -5401,15 +6264,15 @@ function spillHeld(put) {
 var ROOM_BATCH_MS = Number(process.env[envName("BRIDGE_ROOM_BATCH_MS")]) || 6e4;
 
 // js/bridge/sweep.ts
-import { existsSync as existsSync3, readdirSync as readdirSync6, readFileSync as readFileSync13, statSync as statSync5, unlinkSync as unlinkSync6 } from "node:fs";
+import { existsSync as existsSync7, readdirSync as readdirSync6, readFileSync as readFileSync17, statSync as statSync5, unlinkSync as unlinkSync7 } from "node:fs";
 import { connect as connectLocal } from "node:net";
 function localSocketAlive(sock) {
-  return new Promise((resolve13) => {
-    if (process.platform !== "win32" && !existsSync3(sock)) return resolve13(false);
+  return new Promise((resolve14) => {
+    if (process.platform !== "win32" && !existsSync7(sock)) return resolve14(false);
     const probe = connectLocal(sock);
     const done2 = (v) => {
       probe.destroy();
-      resolve13(v);
+      resolve14(v);
     };
     probe.once("connect", () => done2(true));
     probe.once("error", () => done2(false));
@@ -5501,8 +6364,8 @@ function keep() {
   const open = [...S4.open.values()].map(({ hint, sent }) => ({ hint, sent }));
   for (const p of S4.files)
     try {
-      if (open.length) writeFileSync8(p, JSON.stringify(open), { mode: 384 });
-      else rmSync(p, { force: true });
+      if (open.length) writeFileSync12(p, JSON.stringify(open), { mode: 384 });
+      else rmSync2(p, { force: true });
     } catch {
     }
 }
@@ -5532,38 +6395,511 @@ function blockNow() {
   return block;
 }
 var isWake = (ev) => ev.kind === "frame" && ev.frame?.type === "message" || ev.kind === "backlog" || ev.kind === "stale";
-var stamped = /* @__PURE__ */ new WeakMap();
+var stamped2 = /* @__PURE__ */ new WeakMap();
 function stampHints(ev) {
   if (!isWake(ev)) return ev;
   const of = ev.frame ?? ev.frames ?? ev;
-  const block = stamped.get(of) ?? blockNow();
-  stamped.set(of, block);
+  const block = stamped2.get(of) ?? blockNow();
+  stamped2.set(of, block);
   const { hints: _, ...rest } = ev;
   return block ? { ...rest, hints: block } : "hints" in ev ? rest : ev;
 }
 
+// js/bridge/oauth/flow.ts
+import { randomBytes as randomBytes3 } from "node:crypto";
+
 // js/bridge/oauth/authlock.ts
 import {
-  mkdirSync as mkdirSync7,
+  mkdirSync as mkdirSync9,
   readdirSync as readdirSync7,
-  readFileSync as readFileSync15,
+  readFileSync as readFileSync19,
   renameSync as renameSync5,
-  unlinkSync as unlinkSync7,
-  writeFileSync as writeFileSync9
+  unlinkSync as unlinkSync8,
+  writeFileSync as writeFileSync13
 } from "node:fs";
+import { connect } from "node:net";
+import { basename as basename4, dirname as dirname6, join as join18 } from "node:path";
+
+// js/bridge/oauth/devicecode.ts
+var DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+var DeviceRefusal = class extends Error {
+  error;
+  status;
+  constructor(message, error, status) {
+    super(message);
+    this.error = error;
+    this.status = status;
+  }
+};
+function deviceOffered(meta) {
+  const endpoint = meta.as.device_authorization_endpoint;
+  const grants = meta.as.grant_types_supported;
+  return typeof endpoint === "string" && !!endpoint && (!Array.isArray(grants) || grants.includes(DEVICE_GRANT));
+}
+async function post(url, type, body) {
+  const res = await namedFetch(url, {
+    method: "POST",
+    headers: {
+      "content-type": type === "json" ? "application/json" : "application/x-www-form-urlencoded"
+    },
+    body: type === "json" ? JSON.stringify(body) : new URLSearchParams(body).toString(),
+    signal: AbortSignal.timeout(15e3)
+  });
+  noteServerDate(res);
+  const answer = await res.json().catch(() => null) ?? {};
+  if (!res.ok) {
+    const error = typeof answer.error === "string" ? answer.error : void 0;
+    const said2 = answer.error_description ?? answer.message ?? "";
+    throw new DeviceRefusal(
+      `POST ${url} -> ${res.status} ${error ?? ""} ${said2}`.trim(),
+      error,
+      res.status
+    );
+  }
+  return answer;
+}
+async function issueDeviceCode(meta, clientId) {
+  const form = { client_id: clientId };
+  if (meta.scope) form.scope = meta.scope;
+  const a = await post(String(meta.as.device_authorization_endpoint), "form", form);
+  const complete = a.verification_uri_complete ?? a.verification_uri;
+  if (typeof a.device_code !== "string" || typeof complete !== "string") {
+    throw new DeviceRefusal("the device code answer carries no code or no page", void 0);
+  }
+  const code2 = {
+    client_id: clientId,
+    device_code: a.device_code,
+    user_code: String(a.user_code ?? ""),
+    link: complete,
+    expires_at: Date.now() + (Number(a.expires_in) || 300) * 1e3,
+    // RFC 8628 §3.2: five seconds when the server names no interval.
+    interval_ms: (Number.isFinite(Number(a.interval)) ? Number(a.interval) : 5) * 1e3
+  };
+  log(
+    `sign in from another device: ${code2.link} (code ${code2.user_code}, valid until ${utcTime(code2.expires_at)})`
+  );
+  return code2;
+}
+
+// js/bridge/oauth/authlock.ts
 function authLockPath() {
   return storePath() + ".auth-pending";
 }
+function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+}
+function portListening(port, timeoutMs = 700) {
+  return new Promise((resolve14) => {
+    if (!Number.isInteger(port)) return resolve14(false);
+    const sock = connect({ host: "127.0.0.1", port });
+    const done2 = (v) => {
+      sock.destroy();
+      resolve14(v);
+    };
+    sock.setTimeout(timeoutMs, () => done2(false));
+    sock.once("connect", () => done2(true));
+    sock.once("error", () => done2(false));
+  });
+}
 function readAuthLock() {
   try {
-    return JSON.parse(readFileSync15(authLockPath(), "utf8"));
+    return JSON.parse(readFileSync19(authLockPath(), "utf8"));
   } catch {
     return null;
   }
 }
+function writeAuthLock(fields) {
+  mkdirSync9(CFG.authDir, { recursive: true, mode: 448 });
+  const tmp = `${authLockPath()}.tmp-${process.pid}`;
+  const body = JSON.stringify({
+    ...fields,
+    pid: fields.pid ?? process.pid,
+    started_at: fields.started_at ?? Date.now()
+  });
+  try {
+    writeFileSync13(tmp, body, { mode: 384 });
+    renameSync5(tmp, authLockPath());
+  } catch {
+    try {
+      unlinkSync8(tmp);
+    } catch {
+    }
+    writeFileSync13(authLockPath(), body, { mode: 384 });
+  }
+}
+function releaseAuthLock(owns) {
+  try {
+    const l = readAuthLock();
+    if (owns && (!l || !owns(l))) return;
+    unlinkSync8(authLockPath());
+  } catch {
+  }
+}
+var tabMarkPath = (state3) => `${authLockPath()}.tab-${state3}`;
+function claimTab(state3) {
+  try {
+    mkdirSync9(CFG.authDir, { recursive: true, mode: 448 });
+    writeFileSync13(tabMarkPath(state3), "", { flag: "wx", mode: 384 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+function sweepTabMarks() {
+  const prefix = `${basename4(authLockPath())}.tab-`;
+  try {
+    for (const f of readdirSync7(dirname6(authLockPath()))) {
+      if (f.startsWith(prefix)) unlinkSync8(join18(dirname6(authLockPath()), f));
+    }
+  } catch {
+  }
+}
+
+// js/bridge/oauth/callback.ts
+import { createServer } from "node:http";
+var PAGE_HOLD_MS = 2e4;
+function bindCallback(port) {
+  return new Promise((resolve14, reject) => {
+    let handOff = null;
+    let received = null;
+    let browser = null;
+    let mint = null;
+    let loginKey = "";
+    const deliver2 = (v) => {
+      if (handOff) handOff(v);
+      else received = v;
+    };
+    const esc5 = (s) => String(s).replace(
+      /[<>&"]/g,
+      (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]
+    );
+    const tellBrowser = (line) => {
+      if (!browser) return;
+      const res = browser;
+      browser = null;
+      try {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.end(`<h3>${line}</h3>`);
+      } catch {
+      }
+    };
+    const server2 = createServer((req, res) => {
+      const u = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
+      if (u.pathname === "/login" && mint && loginKey && u.searchParams.get("k") === loginKey) {
+        mint().then(
+          (to) => {
+            res.writeHead(302, { location: to, "cache-control": "no-store" });
+            res.end();
+          },
+          (e) => {
+            res.writeHead(502, { "content-type": "text/html; charset=utf-8" });
+            res.end(words(CALLBACK).loginUnreachable(esc5(errorMessage(e))));
+          }
+        );
+        return;
+      }
+      if (u.pathname !== "/callback") {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      const err = u.searchParams.get("error");
+      if (browser) tellBrowser(words(CALLBACK).anotherTab());
+      browser = res;
+      if (err) tellBrowser(words(CALLBACK).refused(esc5(err)));
+      else setTimeout(() => tellBrowser(words(CALLBACK).stillRunning()), PAGE_HOLD_MS).unref();
+      deliver2({ code: u.searchParams.get("code"), state: u.searchParams.get("state"), err });
+    });
+    server2.once("error", reject);
+    server2.listen(port, "127.0.0.1", () => {
+      server2.removeListener("error", reject);
+      server2.on("error", (e) => log(`callback server: ${e.message}`));
+      resolve14({
+        port,
+        report: (failure) => tellBrowser(
+          failure ? words(CALLBACK).failed(esc5(failure)) : words(CALLBACK).authenticated()
+        ),
+        close: () => {
+          tellBrowser(words(CALLBACK).abandoned());
+          server2.close();
+        },
+        serveLogin: (key, fn) => {
+          loginKey = key;
+          mint = fn;
+        },
+        // No deadline by default: the login lives as long as the bridge holding
+        // it, so a human who comes back to the tab late still lands it (graph
+        // @nks/nks-dev, node #4721). A bridge left by its harness bounds the wait itself.
+        waitForCode: (expectedState, timeoutMs = 0) => new Promise((res, rej) => {
+          const timer = timeoutMs > 0 ? setTimeout(
+            () => rej(new Error("timed out waiting for the browser authorization")),
+            timeoutMs
+          ) : null;
+          const settle2 = (v) => {
+            if (v.state !== expectedState) {
+              tellBrowser(words(CALLBACK).loginOver());
+              return false;
+            }
+            if (timer) clearTimeout(timer);
+            handOff = null;
+            if (v.err) rej(new Error(`authorization refused: ${v.err}`));
+            else if (!v.code) rej(new Error("callback missing code"));
+            else res(v.code);
+            return true;
+          };
+          if (received && settle2(received)) return;
+          received = null;
+          handOff = settle2;
+        })
+      });
+    });
+  });
+}
+
+// js/bridge/oauth/deviceclient.ts
+var DEVICE_CLIENT_ID = BRIDGE_NAME;
+var clientRefused = (e) => e instanceof DeviceRefusal && /^(invalid_client|unauthorized_client)$/.test(e.error ?? "");
+var bareRefusal = (e) => e instanceof DeviceRefusal && e.error === void 0 && (e.status === 400 || e.status === 401);
+var DeviceUnset = class extends DeviceRefusal {
+};
+async function codeThrough(meta, redirectUri, clientId) {
+  const named2 = CFG.deviceClientId || DEVICE_CLIENT_ID;
+  const id = clientId ?? named2;
+  try {
+    return await issueDeviceCode(meta, id);
+  } catch (e) {
+    if (bareRefusal(e)) {
+      throw new DeviceUnset(words(DEVICE_CLIENT).bareRefusal(id, e.status), void 0, e.status);
+    }
+    if (!clientRefused(e)) throw e;
+    const word2 = e.error;
+    if (id === CFG.deviceClientId) {
+      throw new DeviceUnset(words(DEVICE_CLIENT).namedRefused(id, String(word2)), word2);
+    }
+    if (id !== named2) return await codeThrough(meta, redirectUri, void 0);
+    if (CFG.deviceRegister) {
+      log(`device client ${id} refused (${errorMessage(e)}) — registering one`);
+      return await issueDeviceCode(meta, await registerDeviceClient(meta, redirectUri));
+    }
+    throw new DeviceUnset(words(DEVICE_CLIENT).unset(id), word2);
+  }
+}
+async function registerDeviceClient(meta, redirectUri) {
+  if (CFG.staticClientId) return CFG.staticClientId;
+  if (!meta.as.registration_endpoint) {
+    throw new DeviceRefusal("server offers no dynamic client registration", void 0);
+  }
+  const reg = await post(meta.as.registration_endpoint, "json", {
+    client_name: CFG.clientName,
+    redirect_uris: [redirectUri],
+    grant_types: [DEVICE_GRANT, "refresh_token"],
+    token_endpoint_auth_method: "none"
+  });
+  if (typeof reg.client_id !== "string") {
+    throw new DeviceRefusal("registration answered without a client_id", void 0);
+  }
+  log(`registered OAuth client ${reg.client_id} for sign-in from another device`);
+  return reg.client_id;
+}
+
+// js/bridge/oauth/devicehandout.ts
+import { readFileSync as readFileSync20, renameSync as renameSync6, writeFileSync as writeFileSync14 } from "node:fs";
+var freshPath = () => `${authLockPath()}.device`;
+function callerCode(state3) {
+  try {
+    const f = JSON.parse(readFileSync20(freshPath(), "utf8"));
+    return state3 && f.state === state3 ? f.code : void 0;
+  } catch {
+    return void 0;
+  }
+}
+var later = (a, b) => !a || b && b.expires_at > a.expires_at ? b : a;
+async function joinedPending(meta, l, note2) {
+  const stale = later(l.device, callerCode(l.state));
+  const device = stale && stale.expires_at <= Date.now() ? await renewed(meta, l, stale) : stale;
+  return new AuthPending(l.authorize_url, note2, device ?? l.device_unset);
+}
+async function renewed(meta, l, stale) {
+  const alive2 = (c) => c && c.expires_at > Date.now() ? c : void 0;
+  let code2;
+  try {
+    code2 = await issueDeviceCode(meta, stale.client_id);
+  } catch (e) {
+    log(`no fresh code for sign-in from another device: ${errorMessage(e)}`);
+    return alive2(stale);
+  }
+  const other = callerCode(l.state);
+  if (other && other.device_code !== stale.device_code) return alive2(other);
+  const fresh = { ...code2, interval_ms: Math.max(code2.interval_ms, stale.interval_ms) };
+  return keepCallerCode(l.state, fresh) ? fresh : alive2(stale);
+}
+function keepCallerCode(state3, code2) {
+  const tmp = `${freshPath()}.tmp-${process.pid}`;
+  try {
+    writeFileSync14(tmp, JSON.stringify({ state: state3, code: code2 }), { mode: 384 });
+    renameSync6(tmp, freshPath());
+    return true;
+  } catch (e) {
+    log(`code for sign-in from another device not kept: ${errorMessage(e)}`);
+    return false;
+  }
+}
+function callerCodeDead(state3, dead) {
+  if (callerCode(state3)?.device_code === dead.device_code) keepCallerCode(state3, dead);
+}
 
 // js/bridge/oauth/discovery.ts
+import { spawn as spawn2 } from "node:child_process";
+import { join as join19 } from "node:path";
+async function fetchJson(url, opts = {}, timeoutMs = 15e3) {
+  const res = await namedFetch(url, { ...opts, signal: AbortSignal.timeout(timeoutMs) });
+  noteServerDate(res);
+  if (!res.ok) throw new Error(`${opts.method || "GET"} ${url} -> ${res.status}`);
+  return res.json();
+}
+async function discover(wwwAuthenticate) {
+  const meta = await discoverMeta(wwwAuthenticate);
+  saveStore2({ meta });
+  return meta;
+}
+async function discoverMeta(wwwAuthenticate) {
+  const u = new URL(CFG.serverUrl);
+  const candidates = [];
+  const m = /resource_metadata="?([^",\s]+)"?/.exec(wwwAuthenticate || "");
+  if (m) candidates.push(m[1]);
+  const path = u.pathname === "/" ? "" : u.pathname;
+  candidates.push(`${u.origin}/.well-known/oauth-protected-resource${path}`);
+  candidates.push(`${u.origin}/.well-known/oauth-protected-resource`);
+  let prm = null;
+  for (const c of candidates) {
+    try {
+      prm = await fetchJson(c);
+      debug(`protected-resource metadata: ${c}`);
+      break;
+    } catch (e) {
+      debug(`no PRM at ${c}: ${errorMessage(e)}`);
+    }
+  }
+  const asBase = prm?.authorization_servers?.[0] || u.origin;
+  const asUrl = new URL(asBase);
+  const asPath = asUrl.pathname === "/" ? "" : asUrl.pathname;
+  const asCandidates = [
+    `${asUrl.origin}/.well-known/oauth-authorization-server${asPath}`,
+    `${asUrl.origin}${asPath}/.well-known/oauth-authorization-server`,
+    `${asUrl.origin}/.well-known/openid-configuration${asPath}`,
+    `${asUrl.origin}${asPath}/.well-known/openid-configuration`
+  ];
+  let as = null;
+  for (const c of asCandidates) {
+    try {
+      as = await fetchJson(c);
+      debug(`AS metadata: ${c}`);
+      break;
+    } catch (e) {
+      debug(`no AS metadata at ${c}: ${errorMessage(e)}`);
+    }
+  }
+  if (!as?.authorization_endpoint || !as?.token_endpoint) {
+    throw new Error(
+      `OAuth discovery failed for ${CFG.serverUrl}: no authorization server metadata reachable`
+    );
+  }
+  const scope = CFG.scope || (prm?.scopes_supported?.length ? prm.scopes_supported.join(" ") : null);
+  return { as, resource: CFG.resource || prm?.resource || CFG.serverUrl, scope };
+}
+var resourceOf = (meta) => CFG.resource || meta.resource;
+var CALLBACK_PORT_RUNGS = 3;
+function callbackPort(rung = 0) {
+  const d = sha256(new URL(CFG.serverUrl).origin);
+  return 42e3 + (d[0] * 256 + d[1] + rung * 613) % 2e3;
+}
 var REGISTRATION_REUSE_MS = 45 * 6e4;
+function registrationReusable(client, redirectUri) {
+  if (!client?.client_id || client.redirect_uri !== redirectUri) return false;
+  return !!client.registered_at && now() - client.registered_at < REGISTRATION_REUSE_MS;
+}
+async function ensureClient(meta, redirectUri) {
+  if (CFG.staticClientId) return { client_id: CFG.staticClientId };
+  const store = loadStore2();
+  const stored = store.client;
+  const proven = stored?.proven || store.tokens?.client_id === stored?.client_id;
+  if (registrationReusable(stored, redirectUri) && (proven || stored?.sign_in_pending === false)) {
+    const client2 = { ...stored, sign_in_pending: true };
+    saveStore2({ client: client2 });
+    return client2;
+  }
+  if (stored?.client_id && stored.redirect_uri === redirectUri) {
+    log(
+      registrationReusable(stored, redirectUri) ? "the previous sign-in under this unproven client did not return — registering anew" : stored.registered_at ? "the dynamic client registration is older than the server's cleanup horizon — registering anew for this login" : "the dynamic client registration carries no timestamp (an earlier build wrote it) — registering anew for this login"
+    );
+  }
+  if (!meta.as.registration_endpoint) {
+    throw new Error(
+      `server offers no dynamic client registration; pass ${envName("BRIDGE_CLIENT_ID")}`
+    );
+  }
+  const reg = await fetchJson(meta.as.registration_endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      client_name: CFG.clientName,
+      redirect_uris: [redirectUri],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none"
+    })
+  });
+  const client = {
+    client_id: reg.client_id,
+    redirect_uri: redirectUri,
+    registered_at: now(),
+    sign_in_pending: true
+  };
+  saveStore2({ client });
+  log(`registered OAuth client ${reg.client_id}`);
+  return client;
+}
+function openBrowser(url) {
+  log(`authorize in the browser:
+  ${url}`);
+  if (CFG.noBrowser) return;
+  const [cmd, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? windowsOpener(url) : ["xdg-open", [url]];
+  const manually = (e) => log(`could not open a browser (${errorMessage(e)}) — open the URL above manually`);
+  try {
+    const child = spawn2(cmd, args, { stdio: "ignore", detached: true });
+    child.on("error", manually);
+    child.unref();
+  } catch (e) {
+    manually(e);
+  }
+}
+function windowsOpener(url) {
+  const powershell = join19(
+    process.env.SystemRoot || "C:\\Windows",
+    "System32",
+    "WindowsPowerShell",
+    "v1.0",
+    "powershell.exe"
+  );
+  const command = `Start-Process -FilePath '${url.replace(/'/g, "''")}'`;
+  return [
+    powershell,
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-WindowStyle",
+      "Hidden",
+      "-EncodedCommand",
+      Buffer.from(command, "utf16le").toString("base64")
+    ]
+  ];
+}
 
 // js/bridge/oauth/pacing.ts
 var pauses = (v, fallback) => (v || fallback).split(",").map(Number).filter((n2) => Number.isFinite(n2) && n2 >= 0);
@@ -5572,29 +6908,503 @@ var LOST_RETRY_MS = Number(process.env[envName("BRIDGE_LOST_RETRY_MS")]) || 1e3;
 var KEEPALIVE_MS = Number(process.env[envName("BRIDGE_KEEPALIVE_MS")]) || 6e4;
 var IN_CALL_WAIT_MS = Number(process.env[envName("BRIDGE_IN_CALL_WAIT_MS")]) || 1e4;
 var ORPHAN_FLOW_MS = Number(process.env[envName("BRIDGE_ORPHAN_FLOW_MS")]) || 5 * 6e4;
+var pauseUntil = (signal2, ms) => new Promise((r) => {
+  const done2 = () => {
+    clearTimeout(t);
+    signal2.removeEventListener("abort", done2);
+    r();
+  };
+  const t = setTimeout(done2, ms);
+  signal2.addEventListener("abort", done2, { once: true });
+});
+
+// js/bridge/tokens.ts
+function jwtClaims(token) {
+  try {
+    return JSON.parse(Buffer.from(String(token).split(".")[1], "base64url").toString());
+  } catch {
+    return null;
+  }
+}
+var CLOCK_SKEW_MS = 6e4;
+function tokenSchedule(body, refresh) {
+  const a = jwtClaims(body.access_token);
+  const r = jwtClaims(refresh);
+  const accessExp = Number.isFinite(a?.exp) ? a.exp * 1e3 : body.expires_in ? now() + body.expires_in * 1e3 : null;
+  const skew = accessExp ? Math.min(CLOCK_SKEW_MS, Math.max(0, (accessExp - now()) / 2)) : 0;
+  return {
+    expires_at: accessExp ? accessExp - skew : null,
+    refresh_not_before: Number.isFinite(r?.nbf) ? r.nbf * 1e3 : null,
+    refresh_expires_at: Number.isFinite(r?.exp) ? r.exp * 1e3 : null
+  };
+}
+function refreshHours(t) {
+  const c = jwtClaims(t?.refresh_token);
+  return {
+    nbf: Number.isFinite(t?.refresh_not_before) ? t.refresh_not_before : Number.isFinite(c?.nbf) ? c.nbf * 1e3 : null,
+    exp: Number.isFinite(t?.refresh_expires_at) ? t.refresh_expires_at : Number.isFinite(c?.exp) ? c.exp * 1e3 : null
+  };
+}
+function tokenUsable(t, { rejected = null, marginMs = 0 } = {}) {
+  if (!t?.access_token) return false;
+  if (rejected && t.access_token === rejected) return false;
+  if (t.expires_at && t.expires_at - now() <= marginMs) return false;
+  return true;
+}
+function usableTokens(opts) {
+  const t = loadStore2().tokens;
+  return tokenUsable(t, opts) ? t : null;
+}
+
+// js/bridge/oauth/tokenrequest.ts
+async function grantIn(res) {
+  let body;
+  try {
+    body = await res.json();
+  } catch (e) {
+    throw new AnswerCut(`token endpoint ${res.status}, its body cut (${errorMessage(e)})`, {
+      cause: e
+    });
+  }
+  if (!body?.access_token) {
+    throw new AnswerCut(`token endpoint ${res.status} with no access token in its body`);
+  }
+  return body;
+}
+async function tokenRequestOnce(meta, params) {
+  const res = await namedFetch(meta.as.token_endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(params).toString(),
+    signal: AbortSignal.timeout(3e4)
+  });
+  noteServerDate(res);
+  if (!res.ok) {
+    const body2 = await res.json().catch(() => null) ?? {};
+    throw new TokenError(
+      `token endpoint ${res.status}: ${body2.error || ""} ${body2.error_description || body2.message || ""}`.trim(),
+      body2.error,
+      res.status,
+      body2.message
+    );
+  }
+  const body = await grantIn(res);
+  const before = loadStore2().tokens;
+  const refresh = body.refresh_token ?? before?.refresh_token;
+  const byCode = params.grant_type === DEVICE_GRANT || params.grant_type === "refresh_token" && !!before?.by_code && before.client_id === params.client_id;
+  const tokens = {
+    access_token: body.access_token,
+    refresh_token: refresh,
+    ...tokenSchedule(body, refresh),
+    ...params.client_id ? { client_id: params.client_id } : {},
+    ...byCode ? { by_code: true } : {}
+  };
+  const client = loadStore2().client;
+  saveStore2({
+    tokens,
+    ...params.grant_type === "authorization_code" && client?.client_id === params.client_id ? { client: { ...client, proven: true, sign_in_pending: false } } : {}
+  });
+  clearGrantState();
+  grantLog(
+    `tokens stored (${params.grant_type}); access good for ${tokens.expires_at ? Math.round((tokens.expires_at - now()) / 1e3) + "s" : "an unstated time"}${tokens.refresh_not_before ? `, refresh usable in ${Math.round((tokens.refresh_not_before - now()) / 1e3)}s` : ""}`
+  );
+  return tokens;
+}
+var tokenRequestsInFlight = /* @__PURE__ */ new Set();
+async function tokenRequest(meta, params) {
+  const p = tokenRequestOnce(meta, params);
+  tokenRequestsInFlight.add(p);
+  try {
+    return await p;
+  } finally {
+    tokenRequestsInFlight.delete(p);
+  }
+}
 
 // js/bridge/oauth/device.ts
 var SLOW_DOWN_MS = Number(process.env[envName("BRIDGE_DEVICE_SLOW_DOWN_MS")]) || 5e3;
 var REISSUE_PAUSE_MS = Number(process.env[envName("BRIDGE_DEVICE_REISSUE_MS")]) || 3e4;
 var never = new Promise(() => {
 });
+function deviceSide(meta, redirectUri, resume, onCode, caller, renew = true) {
+  const halt = new AbortController();
+  let tellFirst = () => {
+  };
+  const first = new Promise((r) => tellFirst = r);
+  let unset2;
+  const pause3 = (ms) => pauseUntil(halt.signal, ms);
+  const fresh = async (clientId) => {
+    try {
+      const code2 = await codeThrough(meta, redirectUri, clientId);
+      return halt.signal.aborted ? null : code2;
+    } catch (e) {
+      if (e instanceof DeviceUnset) unset2 = e.message;
+      log(`sign-in from another device not offered: ${errorMessage(e)}`);
+      return null;
+    }
+  };
+  const giveUp = () => {
+    onCode(null, unset2);
+    return never;
+  };
+  const newer = (code2) => {
+    const r = caller.latest();
+    return r && r.device_code !== code2.device_code && r.expires_at > code2.expires_at ? r : null;
+  };
+  const dies = (code2) => {
+    const dead = { ...code2, expires_at: Date.now() };
+    onCode(dead);
+    caller.dead(dead);
+    return dead;
+  };
+  const run = async () => {
+    if (!deviceOffered(meta)) {
+      tellFirst(null);
+      return never;
+    }
+    let code2 = resume && (!renew || resume.expires_at > Date.now()) ? resume : await fresh(resume?.client_id);
+    tellFirst(code2 ?? unset2 ?? null);
+    if (unset2) return giveUp();
+    onCode(code2);
+    let clientId = code2?.client_id ?? resume?.client_id;
+    for (; ; ) {
+      while (!code2) {
+        await pause3(REISSUE_PAUSE_MS);
+        if (halt.signal.aborted) return never;
+        code2 = await fresh(clientId);
+        if (unset2) return giveUp();
+        if (code2) onCode(code2);
+      }
+      clientId = code2.client_id;
+      await pause3(code2.interval_ms);
+      if (halt.signal.aborted) return never;
+      const taken = newer(code2);
+      if (taken) {
+        debug(`device poll: taking the code ${taken.user_code} a caller issued`);
+        code2 = { ...taken, interval_ms: Math.max(taken.interval_ms, code2.interval_ms) };
+        onCode(code2);
+        continue;
+      }
+      if (Date.now() < code2.expires_at) {
+        try {
+          await tokenRequest(meta, {
+            grant_type: DEVICE_GRANT,
+            device_code: code2.device_code,
+            client_id: code2.client_id,
+            resource: resourceOf(meta)
+          });
+          return;
+        } catch (e) {
+          const word2 = e instanceof TokenError ? e.oauthError : void 0;
+          if (word2 === "access_denied") {
+            throw new Error("authorization refused on the other device", { cause: e });
+          }
+          if (word2 === "slow_down") {
+            code2 = { ...code2, interval_ms: code2.interval_ms + SLOW_DOWN_MS };
+            onCode(code2);
+          } else if (word2 && word2 !== "authorization_pending") {
+            code2 = dies(code2);
+          } else if (!word2) debug(`device poll: ${errorMessage(e)} — asking again`);
+        }
+      }
+    }
+  };
+  const landed = run();
+  landed.catch(() => {
+  });
+  return {
+    first,
+    landed,
+    stop: () => {
+      halt.abort();
+      tellFirst(null);
+    }
+  };
+}
 
 // js/bridge/oauth/flow.ts
 var CLAIM_WAIT_MS = Number(process.env[envName("BRIDGE_CLAIM_WAIT_MS")]) || 15e3;
+var CLAIM_GLANCE_MS = 1e3;
 var LANDED_POLL_MS = Number(process.env[envName("BRIDGE_LANDED_POLL_MS")]) || 2e3;
 var RELEASE_GAP_MS = Number(process.env[envName("BRIDGE_RELEASE_GAP_MS")]) || 0;
+var DEVICE_FIRST_WAIT_MS = 1e4;
+var flows = /* @__PURE__ */ new Set();
+var clicked = /* @__PURE__ */ new Set();
+var loginLink = (port, key) => `http://127.0.0.1:${port}/login?k=${key}`;
 var linkPrefix = (port) => `http://127.0.0.1:${port}/login?k=`;
+var redirectFor = (port) => `http://127.0.0.1:${port}/callback`;
 var grantPrint = (t) => {
   const both = [t?.refresh_token, t?.access_token].filter(Boolean).join("|");
   return both ? b64url(sha256(both)).slice(0, 16) : "";
 };
+var grantBack = (judged) => {
+  const now2 = loadStore2().tokens;
+  return now2?.access_token && grantPrint(now2) !== judged ? now2 : null;
+};
 function published(l) {
   if (!l?.authorize_url || !l.state || !l.verifier) return false;
   if (!l.authorize_url.startsWith(linkPrefix(l.callback_port))) return false;
-  return l.grant === void 0 || grantPrint(loadStore().tokens) === l.grant;
+  return l.grant === void 0 || grantPrint(loadStore2().tokens) === l.grant;
 }
+function older(l) {
+  return !!l?.authorize_url && !l.state;
+}
+var firstCode = (first) => new Promise((resolve14) => {
+  const t = setTimeout(() => resolve14(void 0), DEVICE_FIRST_WAIT_MS);
+  t.unref?.();
+  void first.then((c) => {
+    clearTimeout(t);
+    resolve14(c ?? void 0);
+  });
+});
 function loginPublished() {
   return published(readAuthLock());
+}
+function openTabOnce(l) {
+  if (!CFG.noBrowser && claimTab(l.state)) openBrowser(l.authorize_url);
+}
+function showTab(l) {
+  const current = readAuthLock();
+  if (!published(current)) return l;
+  openTabOnce(current);
+  return current;
+}
+function handOut(l, wantTab) {
+  return wantTab && published(l) ? showTab(l) : l;
+}
+async function mootFreed(port) {
+  const l = readAuthLock();
+  if (!l || l.callback_port !== port || !l.state || published(l) || !pidAlive(l.pid)) return;
+  const deadline = Date.now() + LANDED_POLL_MS * 2 + 1e3;
+  while (Date.now() < deadline && await portListening(port)) await sleep3(100);
+}
+async function bindOrNull(port) {
+  try {
+    return await bindCallback(port);
+  } catch (e) {
+    if (errorCode(e) !== "EADDRINUSE") throw e;
+    return null;
+  }
+}
+async function linkOn(port) {
+  const glance = Date.now() + CLAIM_GLANCE_MS;
+  const deadline = Date.now() + CLAIM_WAIT_MS;
+  for (; ; ) {
+    const l = readAuthLock();
+    const ours = !!l && l.callback_port === port && pidAlive(l.pid);
+    if (ours && (published(l) || older(l))) return l;
+    const claimed = ours && !l?.authorize_url;
+    if (!claimed && Date.now() > glance || Date.now() > deadline) return null;
+    await sleep3(100);
+  }
+}
+async function interactiveFlow(meta, judged, note2, wantTab = true, renew = true) {
+  const over = grantPrint(judged);
+  const back = grantBack(over);
+  if (back) return back;
+  const standing = readAuthLock();
+  if ((published(standing) || older(standing)) && pidAlive(standing.pid) && await portListening(standing.callback_port)) {
+    debug(`joining the login held by pid ${standing.pid}`);
+    throw await joinedPending(meta, handOut(standing, wantTab), note2);
+  }
+  let callback = null;
+  if (published(standing)) {
+    const cb = await bindOrNull(standing.callback_port);
+    const still = cb ? readAuthLock() : null;
+    if (cb && published(still) && still.state === standing.state) {
+      try {
+        writeAuthLock({ ...still, pid: process.pid });
+      } catch (e) {
+        cb.close();
+        throw e;
+      }
+      log(
+        `the bridge that published this login (pid ${standing.pid}) is gone — listening on its link, so the tab the human has still lands:
+  ${still.authorize_url}`
+      );
+      grantLog(
+        `authorization flow of pid ${standing.pid} (gone) taken over on the same link — waiting for the human`
+      );
+      const first = runFlow(meta, cb, still, wantTab, renew);
+      throw new AuthPending(still.authorize_url, note2, await firstCode(first));
+    }
+    if (cb && published(still)) {
+      cb.close();
+      return interactiveFlow(meta, judged, note2, wantTab, renew);
+    }
+    callback = cb;
+  }
+  if (published(standing) && !callback) {
+    const taken = readAuthLock();
+    if (published(taken) && taken.state === standing.state && pidAlive(taken.pid) && await portListening(taken.callback_port)) {
+      throw await joinedPending(meta, handOut(taken, wantTab), note2);
+    }
+    debug(
+      `the published login's port ${standing.callback_port} is held by a foreign process — its link can land nowhere; publishing a new login`
+    );
+  } else if (standing && !standing.authorize_url && pidAlive(standing.pid) && await portListening(standing.callback_port)) {
+    const found = await linkOn(standing.callback_port);
+    if (found) throw await joinedPending(meta, handOut(found, wantTab), note2);
+  }
+  for (let rung = 0; rung < CALLBACK_PORT_RUNGS && !callback; rung++) {
+    callback = await bindOrNull(callbackPort(rung));
+    if (callback) break;
+    const found = await linkOn(callbackPort(rung));
+    if (found) throw await joinedPending(meta, handOut(found, wantTab), note2);
+    await mootFreed(callbackPort(rung));
+    callback = await bindOrNull(callbackPort(rung));
+    if (callback) break;
+    debug(
+      `callback port ${callbackPort(rung)} is held by a foreign process — trying the next rung`
+    );
+  }
+  if (!callback) {
+    const rungs = Array.from({ length: CALLBACK_PORT_RUNGS }, (_, k) => callbackPort(k)).join(", ");
+    throw new Error(
+      `all candidate callback ports (${rungs}) are held by other processes — free one, then retry`
+    );
+  }
+  const landed = grantBack(over);
+  if (landed) {
+    callback.close();
+    return landed;
+  }
+  let started = false;
+  try {
+    const login = {
+      pid: process.pid,
+      started_at: Date.now(),
+      callback_port: callback.port,
+      authorize_url: loginLink(callback.port, b64url(randomBytes3(18))),
+      state: b64url(randomBytes3(24)),
+      verifier: b64url(randomBytes3(48)),
+      grant: over
+    };
+    sweepTabMarks();
+    writeAuthLock(login);
+    grantLog("authorization flow published — waiting for the human");
+    const first = runFlow(meta, callback, login, wantTab);
+    started = true;
+    throw new AuthPending(login.authorize_url, note2, await firstCode(first));
+  } catch (e) {
+    if (!started) {
+      callback.close();
+      releaseAuthLock((l) => l.pid === process.pid);
+    }
+    throw e;
+  }
+}
+function runFlow(meta, cb, login, openTab, renew = true) {
+  const ours = (l) => l.pid === process.pid && l.state === login.state;
+  const redirectUri = redirectFor(login.callback_port);
+  const key = login.authorize_url.slice(linkPrefix(login.callback_port).length);
+  const answered2 = () => {
+    const record2 = readAuthLock();
+    const client = loadStore2().client;
+    if (record2?.state === login.state && client && client.client_id === record2.client_id)
+      saveStore2({ client: { ...client, sign_in_pending: false } });
+  };
+  cb.serveLogin(key, async () => {
+    if (flow) clicked.add(flow);
+    const client = await ensureClient(meta, redirectUri);
+    const current = readAuthLock();
+    if (current && ours(current)) writeAuthLock({ ...current, client_id: client.client_id });
+    const u = new URL(meta.as.authorization_endpoint);
+    u.searchParams.set("response_type", "code");
+    u.searchParams.set("client_id", client.client_id);
+    u.searchParams.set("redirect_uri", redirectUri);
+    u.searchParams.set("state", login.state);
+    u.searchParams.set("code_challenge", b64url(sha256(login.verifier)));
+    u.searchParams.set("code_challenge_method", "S256");
+    u.searchParams.set("resource", resourceOf(meta));
+    if (meta.scope) u.searchParams.set("scope", meta.scope);
+    return u.toString();
+  });
+  let watch;
+  const cameBack = new Promise((_, reject) => {
+    watch = setInterval(() => {
+      if (login.grant !== void 0 && grantPrint(loadStore2().tokens) !== login.grant) {
+        reject(new Error("the grant came back by itself — this login is no longer needed"));
+      }
+    }, LANDED_POLL_MS);
+    watch.unref?.();
+  });
+  cameBack.catch(() => {
+  });
+  const device = deviceSide(
+    meta,
+    redirectUri,
+    login.device,
+    (code2, unset2) => {
+      const current = readAuthLock();
+      if (current && ours(current)) {
+        writeAuthLock({ ...current, device: code2 ?? void 0, device_unset: unset2 });
+      }
+    },
+    {
+      latest: () => callerCode(login.state),
+      dead: (code2) => callerCodeDead(login.state, code2)
+    },
+    renew
+  );
+  let flow = null;
+  flow = (async () => {
+    try {
+      const codePromise = cb.waitForCode(login.state);
+      if (openTab) openTabOnce(login);
+      const code2 = await Promise.race([codePromise, cameBack, device.landed.then(() => null)]);
+      if (code2 === null) {
+        releaseAuthLock(ours);
+        log("signed in from another device — tokens saved for every local agent");
+        grantLog("authorization complete (another device)");
+        return;
+      }
+      answered2();
+      device.stop();
+      const record2 = readAuthLock();
+      const clientId = (record2?.state === login.state ? record2.client_id : void 0) || CFG.staticClientId || loadStore2().client?.client_id || "";
+      log("authorization code received — exchanging for tokens");
+      await tokenRequest(meta, {
+        grant_type: "authorization_code",
+        code: code2,
+        redirect_uri: redirectUri,
+        client_id: clientId,
+        code_verifier: login.verifier,
+        resource: resourceOf(meta)
+      });
+      releaseAuthLock(ours);
+      log("authorization complete — tokens saved for every local agent");
+      grantLog("authorization complete");
+      cb.report(null);
+    } catch (e) {
+      const message = errorMessage(e);
+      if (message.startsWith("authorization refused:")) answered2();
+      const record2 = readAuthLock();
+      const clientId = record2?.state === login.state ? record2.client_id : void 0;
+      const refused = e instanceof TokenError && [400, 401, 403].includes(e.status) || message.startsWith("authorization refused:");
+      if (refused && /invalid_client|unknown[\s_-]+client(?:[\s_-]*id)?/i.test(message) && clientId && loadStore2().client?.client_id === clientId) {
+        saveStore2({ client: null });
+        grantLog("server rejected the client — registration dropped");
+      }
+      cb.report(message);
+      log(`authorization flow failed: ${message}`);
+      grantLog(
+        `authorization not completed (${message}) — the next call that needs the graph offers a new login`
+      );
+    } finally {
+      clearInterval(watch);
+      device.stop();
+      releaseAuthLock(ours);
+      if (RELEASE_GAP_MS) await sleep3(RELEASE_GAP_MS);
+      cb.close();
+      if (flow) {
+        flows.delete(flow);
+        clicked.delete(flow);
+      }
+    }
+  })();
+  flows.add(flow);
+  return device.first;
 }
 
 // js/bridge/repeat.ts
@@ -5658,8 +7468,8 @@ async function withRestoredCarrier(run, request) {
   }
   if (state.pending) {
     serial = state.pending;
-    state.active = new Promise((resolve13) => {
-      release2 = resolve13;
+    state.active = new Promise((resolve14) => {
+      release2 = resolve14;
     });
   }
   try {
@@ -5682,7 +7492,7 @@ async function withRestoredCarrier(run, request) {
           throw e;
         const remaining = deadline - Date.now();
         if (remaining <= e.waitMs) throw e;
-        await new Promise((resolve13) => setTimeout(resolve13, Math.max(1, e.waitMs)));
+        await new Promise((resolve14) => setTimeout(resolve14, Math.max(1, e.waitMs)));
       }
     }
   } finally {
@@ -6010,8 +7820,10 @@ var T2 = scoped(() => ({
   // …in whose answer the server said list_changed
   live: /* @__PURE__ */ new WeakSet(),
   // …answered to the harness with the server's live list
-  actions: /* @__PURE__ */ new Set()
+  actions: /* @__PURE__ */ new Set(),
   // known schemas in this session, never a process-wide help list
+  schemas: /* @__PURE__ */ new Map()
+  // upstream tool schemas before narrowing
 }));
 var isListChanged = (m) => m?.method === LIST_CHANGED && (m.id === void 0 || m.id === null);
 function tell2(emit2, why, again = false) {
@@ -6160,7 +7972,7 @@ var TLS_REFUSALS = /* @__PURE__ */ new Set([
   "CERT_REVOKED",
   "ERR_TLS_CERT_ALTNAME_INVALID"
 ]);
-var bearer = () => CFG.pat ?? loadStore().tokens?.access_token ?? null;
+var bearer = () => CFG.pat ?? loadStore2().tokens?.access_token ?? null;
 var seatLeft = () => false;
 var seatLeftJudgedBy = (judge) => {
   seatLeft = judge;
@@ -6689,8 +8501,8 @@ function inTurn(url, fn, open = false) {
 function inTurnWithin(url, ms, fn, late2) {
   const until = Date.now() + ms;
   let timer;
-  const expired = new Promise((resolve13) => {
-    timer = setTimeout(() => resolve13(late2()), ms);
+  const expired = new Promise((resolve14) => {
+    timer = setTimeout(() => resolve14(late2()), ms);
     timer.unref?.();
   });
   return Promise.race([inTurn(url, () => fn(until)), expired]).finally(() => clearTimeout(timer));
@@ -6823,8 +8635,8 @@ var hookHalt = scoped(() => ({
 }));
 
 // js/bridge/skillset.ts
-import { dirname as dirname3, join as join13, resolve as resolve7 } from "node:path";
-var BRIDGE_IN_SET = join13(BRIDGE_SKILL, "scripts", BRIDGE_FILE);
+import { dirname as dirname7, join as join20, resolve as resolve9 } from "node:path";
+var BRIDGE_IN_SET = join20(BRIDGE_SKILL, "scripts", BRIDGE_FILE);
 var R2 = scoped(() => ({ identity: "", root: null, missing: "" }));
 
 // js/bridge/skillwatch.ts
@@ -6850,9 +8662,44 @@ var P3 = scoped(() => ({
 var extras2 = scoped(() => /* @__PURE__ */ new Map());
 
 // js/bridge/realmapi.ts
+import { readFileSync as readFileSync21 } from "node:fs";
+import { join as join21 } from "node:path";
 var LIST_MS = Number(process.env[envName("BRIDGE_REALMS_MS")]) || 15e3;
 var seen = scoped(() => ({ url: null }));
+var keptFile = () => join21(CFG.authDir, "api-base.json");
 var kept3 = scoped(() => ({ api: null }));
+function keptApi() {
+  try {
+    const k = JSON.parse(readFileSync21(keptFile(), "utf8"));
+    return sameServer(k.server) && typeof k.api === "string" ? k.api : null;
+  } catch {
+    return null;
+  }
+}
+var serverOf = (url) => {
+  try {
+    if (typeof url !== "string") return null;
+    const u = new URL(url);
+    return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return null;
+  }
+};
+var sameServer = (server2) => serverOf(server2) !== null && serverOf(server2) === serverOf(CFG.serverUrl);
+function apisOf() {
+  const out2 = [];
+  if (H2.currentUrl) out2.push(apiBase(H2.currentUrl));
+  if (seen.url) out2.push(apiBase(seen.url));
+  const known = keptApi();
+  if (known) out2.push(known);
+  const records = holdRecordsWhere((r) => !!r.url && sameServer(r.server));
+  const freshest = records.reduce(
+    (best, r) => !best || (r.at ?? 0) > (best.at ?? 0) ? r : best,
+    null
+  );
+  if (freshest) out2.push(apiBase(freshest.url));
+  return [...new Set(out2)];
+}
 
 // js/bridge/satellite.ts
 var SATELLITE_TTL_S = Number(process.env[envName("BRIDGE_SATELLITE_TTL")]) || 300;
@@ -6880,442 +8727,16 @@ var S7 = scoped(() => ({
 // js/bridge/context-state.ts
 var S8 = scoped(() => ({ pending: null, fault: null }));
 
-// js/shared/binding.ts
-import { existsSync as existsSync6, readFileSync as readFileSync18, writeFileSync as writeFileSync12 } from "node:fs";
-import { homedir as homedir6 } from "node:os";
-import { dirname as dirname5, join as join16, relative as relative2, resolve as resolve9, sep as sep2 } from "node:path";
-
-// js/shared/coverblock.ts
-var unquote = (v) => {
-  const t = v.trim();
-  if (t.length >= 2 && t.startsWith("'") && t.endsWith("'"))
-    return t.slice(1, -1).replace(/''/g, "'");
-  if (t.length >= 2 && t.startsWith('"') && t.endsWith('"')) {
-    try {
-      return String(JSON.parse(t));
-    } catch {
-      return t.slice(1, -1);
-    }
-  }
-  return t;
-};
-var KEY = String.raw`('(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s'"#][^:]*?)`;
-var PAIR = new RegExp(String.raw`^\s*${KEY}\s*:(?:\s+(.*))?$`);
-var TOP = new RegExp(String.raw`^${KEY}\s*:(?:\s+#.*)?\s*$`);
-var CHILD = new RegExp(String.raw`^\s+${KEY}\s*:(?:\s+(.*))?$`);
-var bare = (v) => unquote(
-  /^['"]/.test(v.trim()) ? v.trim().replace(/^('(?:[^']|'')*'|"(?:[^"\\]|\\.)*")\s+#.*$/, "$1") : v.replace(/\s+#.*$/, "")
-);
-function fences(text4) {
-  const lines = text4.replace(/^\uFEFF/, "").split(/\r?\n/);
-  if (lines[0]?.trim() !== "---") return null;
-  const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
-  return end < 0 ? null : { lines, end };
-}
-function frontMatter(text4) {
-  const f = fences(text4);
-  if (!f) return null;
-  const raw = /* @__PURE__ */ new Map();
-  let last = null;
-  for (const line of f.lines.slice(1, f.end)) {
-    const kv = PAIR.exec(line);
-    if (kv) raw.set(last = unquote(kv[1]), kv[2] ?? "");
-    else if (last !== null && /^\s+[^\s#]/.test(line))
-      raw.set(last, `${raw.get(last)}
-${line.trim()}`);
-  }
-  return new Map([...raw].map(([k, v]) => [k, unquote(v)]));
-}
-function coverBlocks(text4) {
-  const blocks = /* @__PURE__ */ new Map();
-  const f = fences(text4);
-  let open = null;
-  for (const line of f ? f.lines.slice(1, f.end) : []) {
-    if (/^\s*(#|$)/.test(line)) continue;
-    const top = TOP.exec(line);
-    const child = open && CHILD.exec(line);
-    if (top) blocks.set(unquote(top[1]), open = /* @__PURE__ */ new Map());
-    else if (open && child) open.set(unquote(child[1]), bare(child[2] ?? ""));
-    else open = null;
-  }
-  return blocks;
-}
-function repeatedKeys(text4) {
-  const f = fences(text4);
-  const [seen2, twice] = [/* @__PURE__ */ new Set(), /* @__PURE__ */ new Set()];
-  let block = null;
-  for (const line of f ? f.lines.slice(1, f.end) : []) {
-    const kv = PAIR.exec(line);
-    const at3 = line.search(/\S/);
-    if (!kv || line[at3] === "-") continue;
-    const name = unquote(kv[1]);
-    if (at3 === 0) block = TOP.test(line) ? { root: name, at: -1 } : null;
-    else if (!block || block.at >= 0 && block.at !== at3) continue;
-    else block.at = at3;
-    const key = at3 === 0 ? name : `${block?.root}.${name}`;
-    (seen2.has(key) ? twice : seen2).add(key);
-  }
-  return [...twice];
-}
-var coverBlock = (text4, root) => coverBlocks(text4).get(root) ?? null;
-var stamped2 = (block) => /^\d+$/.test(block.get("contract") ?? "") && !!block.get("stamp");
-var foreignBlock = (text4, root) => [...coverBlocks(text4)].some(([k, b]) => k !== root && b.has("contract"));
-var RITUALS2 = ["start", "push", "merge", "guard", "turn"];
-function ritualsOf(block) {
-  const field = block?.get("rituals");
-  if (field === void 0) return { on: new Set(RITUALS2), unknown: [] };
-  const names2 = field.split(/\s+/).filter(Boolean);
-  const known = (n2) => RITUALS2.includes(n2);
-  return { on: new Set(names2.filter(known)), unknown: names2.filter((n2) => !known(n2)) };
-}
-
-// js/shared/covermigrate.ts
-import { spawnSync } from "node:child_process";
-import { existsSync as existsSync5, lstatSync as lstatSync2, readFileSync as readFileSync17, unlinkSync as unlinkSync8, writeFileSync as writeFileSync11 } from "node:fs";
-import { join as join15 } from "node:path";
-
-// js/shared/folderreg.ts
-import { existsSync as existsSync4, mkdirSync as mkdirSync8, readFileSync as readFileSync16, realpathSync as realpathSync4, writeFileSync as writeFileSync10 } from "node:fs";
-import { dirname as dirname4, join as join14, resolve as resolve8 } from "node:path";
-function canonFolder(dir) {
-  try {
-    return realpathSync4(dir);
-  } catch {
-    return resolve8(dir);
-  }
-}
-function registryPath(authDir2 = authDirFromEnv(), file = COVER.registryFile) {
-  return join14(authDir2, file);
-}
-function loadStore2(authDir2 = authDirFromEnv(), file = COVER.registryFile) {
-  const path = registryPath(authDir2, file);
-  if (!existsSync4(path)) return {};
-  try {
-    const parsed = JSON.parse(readFileSync16(path, "utf8"));
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-function saveStore2(store, authDir2 = authDirFromEnv(), file = COVER.registryFile) {
-  const path = registryPath(authDir2, file);
-  mkdirSync8(dirname4(path), { recursive: true, mode: 448 });
-  writeFileSync10(path, `${JSON.stringify(store, null, 2)}
-`, { mode: 384 });
-}
-function readRegistryBinding(dir, authDir2 = authDirFromEnv(), file = COVER.registryFile) {
-  const key = canonFolder(dir);
-  const hit = loadStore2(authDir2, file).bindings?.[key];
-  return hit && typeof hit === "object" ? { ...hit } : null;
-}
-function writeRegistryBinding(dir, data, authDir2 = authDirFromEnv(), file = COVER.registryFile) {
-  const store = loadStore2(authDir2, file);
-  const key = canonFolder(dir);
-  store.bindings = { ...store.bindings ?? {}, [key]: { ...data } };
-  saveStore2(store, authDir2, file);
-}
-function isOnboardMuted(dir, authDir2 = authDirFromEnv(), file = COVER.registryFile) {
-  const store = loadStore2(authDir2, file);
-  if (store.muteAll === true) return true;
-  const muted = store.muted;
-  if (!muted) return false;
-  let at3 = canonFolder(dir);
-  for (; ; ) {
-    if (muted[at3] === true) return true;
-    const up = dirname4(at3);
-    if (up === at3) return false;
-    at3 = up;
-  }
-}
-function recordCoverMigrationNotice(dir, dropped, authDir2 = authDirFromEnv(), file = COVER.registryFile) {
-  const store = loadStore2(authDir2, file);
-  store.migratedCover = { ...store.migratedCover ?? {}, [canonFolder(dir)]: { dropped } };
-  saveStore2(store, authDir2, file);
-}
-function consumeCoverMigrationNotice(dir, authDir2 = authDirFromEnv(), file = COVER.registryFile) {
-  const store = loadStore2(authDir2, file);
-  const key = canonFolder(dir);
-  const hit = store.migratedCover?.[key];
-  if (!hit) return null;
-  const next = { ...store.migratedCover ?? {} };
-  delete next[key];
-  store.migratedCover = Object.keys(next).length ? next : void 0;
-  saveStore2(store, authDir2, file);
-  return { dropped: Array.isArray(hit.dropped) ? hit.dropped : [] };
-}
-
-// js/shared/covermigrate.ts
-var GRAPH_RE = /^(?:r\d+|@[\w.-]+\/[\w.-]*\w)$/;
-var SAFE_LEGACY_KEYS = /* @__PURE__ */ new Set([
-  "graph",
-  "holon",
-  "agent_role",
-  "contract",
-  "stamp",
-  "rituals",
-  "repository",
-  "subpath"
-]);
-function yamlScalar(v) {
-  const s = String(v);
-  if (s === "") return "''";
-  return /^[A-Za-z0-9_][\w/.-]*$/.test(s) ? s : `'${s.replace(/'/g, "''")}'`;
-}
-var BINDING_FIELDS = [
-  "graph",
-  "repository",
-  "subpath",
-  "holon",
-  "agent_role",
-  "rituals"
-];
-function renderBindingYaml(data) {
-  const lines = BINDING_FIELDS.filter(
-    (k) => k === "rituals" ? data.rituals !== void 0 : data[k] !== void 0 && data[k] !== ""
-  ).map((k) => `${k}: ${yamlScalar(data[k])}`);
-  return `${lines.join("\n")}
-`;
-}
-function originRepository(dir) {
-  const r = spawnSync("git", ["-C", dir, "remote", "get-url", "origin"], {
-    encoding: "utf8",
-    windowsHide: true
-  });
-  if (r.status !== 0) return null;
-  const url = r.stdout.trim();
-  if (!url) return null;
-  const scp = /^(?:[^/:]+@)?([^/:]+):(?![/])(.+)$/.exec(url);
-  const path = scp ? `${scp[1]}/${scp[2]}` : url.replace(/^[a-z][\w+.-]*:\/\//i, "").replace(/^[^/@]+@/, "").replace(/:\d+\//, "/");
-  return path.replace(/\.git$/, "").replace(/\/+$/, "") || null;
-}
-function isLinkedWorktree(dir) {
-  try {
-    return lstatSync2(join15(dir, ".git")).isFile();
-  } catch {
-    return false;
-  }
-}
-function hasOnlySafeFlatChildren(text4, root) {
-  const f = fences(text4);
-  if (!f) return false;
-  const inner = f.lines.slice(1, f.end);
-  const seen2 = /* @__PURE__ */ new Set();
-  for (let i = 0; i < inner.length; i++) {
-    const top = TOP.exec(inner[i]);
-    if (!top || unquote(top[1]) !== root) continue;
-    if (top[2] && !/^#/.test(top[2].trim())) return false;
-    while (i + 1 < inner.length) {
-      const next = inner[i + 1];
-      if (/^\s*(?:#|$)/.test(next)) {
-        if (/^\s*$/.test(next) && !CHILD.test(inner[i + 2] ?? "")) break;
-        i++;
-        continue;
-      }
-      if (!/^\s/.test(next)) break;
-      const m = CHILD.exec(next);
-      if (!m) return false;
-      const key = unquote(m[1]);
-      const rawVal = (m[2] ?? "").trim();
-      if (!SAFE_LEGACY_KEYS.has(key) || seen2.has(key) || /^[[\]{}|>-]/.test(rawVal)) return false;
-      seen2.add(key);
-      i++;
-    }
-  }
-  return seen2.size > 0;
-}
-function stripBlock(text4, root) {
-  const eol = text4.includes("\r\n") ? "\r\n" : "\n";
-  const bom = text4.startsWith("\uFEFF") ? "\uFEFF" : "";
-  const f = fences(text4);
-  if (!f) return text4;
-  const inner = f.lines.slice(1, f.end);
-  const kept4 = [];
-  for (let i = 0; i < inner.length; i++) {
-    const line = inner[i];
-    const top = TOP.exec(line);
-    if (top && unquote(top[1]) === root) {
-      while (i + 1 < inner.length && /^(\s+\S|\s*$)/.test(inner[i + 1])) {
-        if (/^\s*$/.test(inner[i + 1]) && !CHILD.test(inner[i + 2] ?? "")) break;
-        i++;
-      }
-      continue;
-    }
-    kept4.push(line);
-  }
-  const hasContent = kept4.some((l) => !/^\s*(?:#|$)/.test(l));
-  const tail2 = f.lines.slice(f.end + 1);
-  if (!hasContent) {
-    while (tail2.length > 0 && tail2[0]?.trim() === "") tail2.shift();
-    return bom + tail2.join(eol);
-  }
-  return bom + ["---", ...kept4, "---", ...tail2].join(eol);
-}
-function migrateLegacyCover(dir, cover = COVER, authDir2) {
-  if (!cover.bindingFile || cover.noMigrate || !cover.allowLinkedWorktree && isLinkedWorktree(dir))
-    return false;
-  const target = join15(dir, cover.bindingFile);
-  if (existsSync5(target)) return false;
-  const agentsPath = join15(dir, cover.file);
-  let text4;
-  try {
-    text4 = readFileSync17(agentsPath, "utf8");
-  } catch {
-    return false;
-  }
-  if (!hasOnlySafeFlatChildren(text4, cover.root) || repeatedKeys(text4).length > 0) return false;
-  const block = coverBlock(text4, cover.root);
-  if (!block) return false;
-  const contractRaw = block.get("contract")?.trim();
-  if (!cover.allowUnsupportedContract && contractRaw && /^\d+$/.test(contractRaw) && Number(contractRaw) < CONTRACT_SUPPORT.minimum) {
-    return false;
-  }
-  const graph = block.get("graph")?.trim();
-  const holon = block.get("holon")?.trim();
-  const role2 = block.get("agent_role")?.trim();
-  const rituals = block.get("rituals");
-  if (!graph || !GRAPH_RE.test(graph)) return false;
-  if (holon && !/^\d+$/.test(holon)) return false;
-  if (role2 && !/^\d+$/.test(role2)) return false;
-  const data = {
-    graph,
-    ...holon ? { holon } : {},
-    ...role2 ? { agent_role: role2 } : {},
-    ...rituals !== void 0 ? { rituals } : {}
-  };
-  const repository = existsSync5(join15(dir, ".git")) ? originRepository(dir) : null;
-  if (repository && !data.repository) data.repository = repository;
-  const boundSet = new Set(BINDING_FIELDS);
-  const dropped = [...block.keys()].filter((k) => !boundSet.has(k));
-  try {
-    writeFileSync11(target, renderBindingYaml(data), { flag: "wx" });
-  } catch {
-    return false;
-  }
-  try {
-    writeFileSync11(agentsPath, stripBlock(text4, cover.root));
-    try {
-      recordCoverMigrationNotice(dir, dropped, authDir2);
-    } catch {
-    }
-    return true;
-  } catch {
-    try {
-      unlinkSync8(target);
-    } catch {
-    }
-    return false;
-  }
-}
-
-// js/shared/binding.ts
-var PAIR_RE = /^\s*('(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s'"#][^:]*?)\s*:(?:\s+(.*))?$/;
-var stripComment = (v) => unquote(
-  /^['"]/.test(v.trim()) ? v.trim().replace(/^('(?:[^']|'')*'|"(?:[^"\\]|\\.)*")\s+#.*$/, "$1") : v.replace(/\s+#.*$/, "")
-);
-function parseBindingYaml(text4, rootKey = COVER.root) {
-  const block = coverBlock(`---
-${text4.replace(/^---\r?\n|\r?\n---\s*$/g, "")}
----`, rootKey);
-  if (block && block.size > 0) return block;
-  const map = /* @__PURE__ */ new Map();
-  for (const line of text4.replace(/^\uFEFF/, "").split(/\r?\n/)) {
-    const t = line.trim();
-    if (!t || t === "---" || t.startsWith("#") || /^\s/.test(line)) continue;
-    const m = PAIR_RE.exec(line);
-    if (!m) continue;
-    const key = unquote(m[1]);
-    if (key) map.set(key, stripComment(m[2] ?? ""));
-  }
-  return map;
-}
-function mapToBindingData(map) {
-  const out2 = {};
-  for (const k of ["graph", "repository", "subpath", "holon", "agent_role"]) {
-    const v = map.get(k)?.trim();
-    if (v) out2[k] = v;
-  }
-  const rituals = map.get("rituals");
-  if (rituals !== void 0) out2.rituals = rituals;
-  return out2;
-}
-function bindingDataToMap(data) {
-  const map = /* @__PURE__ */ new Map();
-  for (const k of ["graph", "repository", "subpath", "holon", "agent_role", "rituals"]) {
-    if (data[k] !== void 0) map.set(k, data[k]);
-  }
-  return map;
-}
-function readDirectBinding(dir, cover = COVER, authDir2) {
-  if (!cover.bindingFile) return null;
-  migrateLegacyCover(dir, cover, authDir2);
-  const file = join16(dir, cover.bindingFile);
-  if (existsSync6(file)) {
-    try {
-      const raw = parseBindingYaml(readFileSync18(file, "utf8"), cover.root);
-      return { source: "file", data: mapToBindingData(raw), raw };
-    } catch {
-      return { source: "file", data: {} };
-    }
-  }
-  const reg = readRegistryBinding(dir, authDir2);
-  return reg ? { source: "registry", data: reg, raw: bindingDataToMap(reg) } : null;
-}
-function findBindingUpward(dir, cover = COVER, authDir2, ceiling) {
-  const start = resolve9(dir);
-  const stop = ceiling ? resolve9(ceiling) : null;
-  const home = resolve9(homedir6());
-  let at3 = start;
-  for (; ; ) {
-    if (!stop && at3 !== start && (at3 === home || at3 === dirname5(at3))) return null;
-    const stepCover = !stop && at3 !== start ? { ...cover, noMigrate: true } : cover;
-    const hit = readDirectBinding(at3, stepCover, authDir2);
-    if (hit) {
-      const rel = at3 === start ? "" : relative2(at3, start).split(sep2).join("/");
-      return {
-        dir: at3,
-        source: hit.source,
-        data: hit.data,
-        ...rel ? { inheritedSubpath: rel } : {}
-      };
-    }
-    if (stop && at3 === stop) return null;
-    const up = dirname5(at3);
-    if (up === at3) return null;
-    at3 = up;
-  }
-}
-function writeBindingFile(dir, data, bindingFile = COVER.bindingFile) {
-  const path = join16(dir, bindingFile);
-  writeFileSync12(path, renderBindingYaml(data));
-  return path;
-}
-function backfillLocalOrigin(gitRoot, authDir2) {
-  const bound2 = readDirectBinding(gitRoot, COVER, authDir2);
-  if (!bound2?.data.graph) return null;
-  const repository = bound2.data.repository || originRepository(gitRoot);
-  if (!repository) return null;
-  if (!bound2.data.repository) {
-    const next = { ...bound2.data, repository };
-    try {
-      if (bound2.source === "registry") writeRegistryBinding(gitRoot, next, authDir2);
-      else writeBindingFile(gitRoot, next, COVER.bindingFile);
-    } catch {
-      return null;
-    }
-  }
-  return { graph: bound2.data.graph, holon: bound2.data.holon, repository };
-}
-
 // js/shared/realitymigrate.ts
 var C3 = scoped(() => ({ populated: /* @__PURE__ */ new Map() }));
 
 // js/shared/reposigns.ts
-import { readFileSync as readFileSync20, statSync as statSync6 } from "node:fs";
-import { dirname as dirname6, join as join18, resolve as resolve10 } from "node:path";
+import { readFileSync as readFileSync23, statSync as statSync6 } from "node:fs";
+import { dirname as dirname8, join as join23, resolve as resolve10 } from "node:path";
 
 // js/shared/cover.ts
-import { readFileSync as readFileSync19 } from "node:fs";
-import { join as join17 } from "node:path";
+import { readFileSync as readFileSync22 } from "node:fs";
+import { join as join22 } from "node:path";
 
 // js/shared/graphslot.ts
 var SLUG = String.raw`@[\w.-]+\/[\w.-]*\w`;
@@ -7353,7 +8774,7 @@ function graphOfSlot(value, joins) {
 var formsIn = (pairs, cover) => Object.entries(cover.forms).filter(([, f]) => pairs.has(f.graph) || pairs.has(f.role));
 function stampOf2(text4, cover = COVER) {
   const block = coverBlock(text4, cover.root);
-  if (block && stamped2(block) || Object.values(cover.forms).some((f) => f.stamp.test(text4)))
+  if (block && stamped(block) || Object.values(cover.forms).some((f) => f.stamp.test(text4)))
     return "own";
   if (block) return null;
   return foreignBlock(text4, cover.root) || cover.stampShape.test(text4) ? "foreign" : null;
@@ -7428,7 +8849,7 @@ function readCover(dir, cover = COVER) {
   }
   let text4;
   try {
-    text4 = readFileSync19(join17(dir, cover.file), "utf8");
+    text4 = readFileSync22(join22(dir, cover.file), "utf8");
   } catch {
     return null;
   }
@@ -7451,7 +8872,7 @@ var exists = (path) => {
 };
 var text3 = (path) => {
   try {
-    return readFileSync20(path, "utf8");
+    return readFileSync23(path, "utf8");
   } catch {
     return null;
   }
@@ -7459,8 +8880,8 @@ var text3 = (path) => {
 function repoRoot(dir) {
   let at3 = resolve10(dir);
   for (; ; ) {
-    if (exists(join18(at3, ".git"))) return at3;
-    const up = dirname6(at3);
+    if (exists(join23(at3, ".git"))) return at3;
+    const up = dirname8(at3);
     if (up === at3) return null;
     at3 = up;
   }
@@ -7492,8 +8913,8 @@ function repoSigns(dir, harness, keys2 = REPO_SIGNS, cover = COVER, authDir2) {
   if (bound2) {
     const base = root ?? bound2.dir;
     const hooked2 = {
-      "claude-code": startHook(text3(join18(base, keys2.settings)), keys2.startMark),
-      opencode: exists(join18(base, keys2.rituals))
+      "claude-code": startHook(text3(join23(base, keys2.settings)), keys2.startMark),
+      opencode: exists(join23(base, keys2.rituals))
     };
     const hasGraph = !!bound2.data.graph;
     const full = hasGraph && !!bound2.data.holon && !!bound2.data.agent_role;
@@ -7506,14 +8927,14 @@ function repoSigns(dir, harness, keys2 = REPO_SIGNS, cover = COVER, authDir2) {
     };
   }
   if (root === null) return { root, cover: false, stamp: false, hooks, verdict: "outside" };
-  const agents = text3(join18(root, cover.file));
+  const agents = text3(join23(root, cover.file));
   const stamped3 = agents === null ? null : stampOf2(agents, cover);
   const signs = {
     cover: agents !== null && stamped3 !== "foreign" && hasCover(agents, cover),
     stamp: stamped3 === "own",
     hooks: {
-      "claude-code": startHook(text3(join18(root, keys2.settings)), keys2.startMark),
-      opencode: exists(join18(root, keys2.rituals))
+      "claude-code": startHook(text3(join23(root, keys2.settings)), keys2.startMark),
+      opencode: exists(join23(root, keys2.rituals))
     }
   };
   const hooked = signs.hooks["claude-code"] || signs.hooks.opencode;
@@ -7779,7 +9200,7 @@ var S12 = scoped(() => ({
 }));
 
 // js/bridge/taking.ts
-import { mkdirSync as mkdirSync9, readFileSync as readFileSync21, unlinkSync as unlinkSync9, writeFileSync as writeFileSync13 } from "node:fs";
+import { mkdirSync as mkdirSync10, readFileSync as readFileSync24, unlinkSync as unlinkSync9, writeFileSync as writeFileSync15 } from "node:fs";
 var pathOf = (key) => takingFilePathOf(CFG.authDir, key);
 var alive = (pid) => {
   try {
@@ -7791,7 +9212,7 @@ var alive = (pid) => {
 };
 function takerOf(key) {
   try {
-    const t = JSON.parse(readFileSync21(pathOf(key), "utf8"));
+    const t = JSON.parse(readFileSync24(pathOf(key), "utf8"));
     return typeof t.session === "string" && alive(t.pid) ? t.session : null;
   } catch {
     return null;
@@ -7958,8 +9379,977 @@ seatLeftJudgedBy(seatLeft2);
 mainSeatIdBy(() => state2.standing ? standingIdIn(state2.standing.realm) : null);
 var R4 = scoped(() => ({ inFlight: null }));
 
+// js/bridge/oracle-context.ts
+import { execFileSync as execFileSync3 } from "node:child_process";
+import { createHash as createHash6 } from "node:crypto";
+import {
+  closeSync,
+  existsSync as existsSync8,
+  mkdirSync as mkdirSync11,
+  openSync,
+  readdirSync as readdirSync8,
+  readFileSync as readFileSync25,
+  readSync,
+  renameSync as renameSync7,
+  statSync as statSync7,
+  writeFileSync as writeFileSync16
+} from "node:fs";
+import { homedir as homedir8 } from "node:os";
+import { join as join24 } from "node:path";
+var MAX_TURNS = 10;
+var TAIL_BYTES = 48e3;
+function oracleSessionKey(dir) {
+  const raw = envOf(envName("HARNESS_SESSION"))?.trim() || envOf("BB_THREAD_ID")?.trim() || `cwd:${dir}:${sessionParentPid()}`;
+  return createHash6("sha256").update(raw).digest("hex").slice(0, 24);
+}
+var ledgerPath = (key) => join24(CFG.authDir, "oracle-sessions", `${key}.json`);
+function loadOracleHistory(key) {
+  try {
+    const parsed = JSON.parse(readFileSync25(ledgerPath(key), "utf8"));
+    return Array.isArray(parsed?.turns) ? parsed.turns.slice(-MAX_TURNS) : [];
+  } catch {
+    return [];
+  }
+}
+function readGitSummary(dir) {
+  try {
+    const status = execFileSync3("git", ["status", "--short", "-b"], {
+      cwd: dir,
+      encoding: "utf8",
+      timeout: 800,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "ignore"]
+    }).trim().split("\n").slice(0, 16).join("\n");
+    return status ? status.slice(0, 900) : "";
+  } catch {
+    return "";
+  }
+}
+function discoverClaudeProjectTranscript(dir, sess) {
+  const slug2 = dir.replace(/[^a-zA-Z0-9]/g, "-");
+  const folder = join24(homedir8(), ".claude", "projects", slug2);
+  try {
+    if (!existsSync8(folder)) return null;
+    if (sess) {
+      const exact = join24(folder, `${sess}.jsonl`);
+      if (existsSync8(exact)) return exact;
+    }
+    let newestPath = null;
+    let newestMtime = -1;
+    for (const f of readdirSync8(folder)) {
+      if (!f.endsWith(".jsonl") || f.startsWith("agent-")) continue;
+      const full = join24(folder, f);
+      const st = statSync7(full);
+      if (st.mtimeMs > newestMtime) {
+        newestMtime = st.mtimeMs;
+        newestPath = full;
+      }
+    }
+    return newestPath;
+  } catch {
+    return null;
+  }
+}
+function discoverTranscriptFile(explicitPath, dir) {
+  const fromArg = explicitPath?.trim();
+  if (fromArg && existsSync8(fromArg)) return fromArg;
+  const explicit = envOf(envName("HARNESS_TRANSCRIPT"))?.trim();
+  if (explicit && existsSync8(explicit)) return explicit;
+  const sess = envOf(envName("HARNESS_SESSION"))?.trim();
+  if (sess) {
+    const piRoot = join24(homedir8(), ".pi", "agent", "sessions");
+    try {
+      for (const sub of readdirSync8(piRoot, { withFileTypes: true })) {
+        if (!sub.isDirectory()) continue;
+        const folder = join24(piRoot, sub.name);
+        const hit = readdirSync8(folder).find((f) => f.includes(sess) && f.endsWith(".jsonl"));
+        if (hit) return join24(folder, hit);
+      }
+    } catch {
+    }
+  }
+  return dir ? discoverClaudeProjectTranscript(dir, sess) : null;
+}
+function readTranscriptTailBytes(path, maxBytes = TAIL_BYTES) {
+  try {
+    const size = statSync7(path).size;
+    if (size <= 0) return "";
+    const start = Math.max(0, size - maxBytes);
+    const buf = Buffer.alloc(size - start);
+    const fd = openSync(path, "r");
+    try {
+      readSync(fd, buf, 0, buf.length, start);
+    } finally {
+      closeSync(fd);
+    }
+    const text4 = buf.toString("utf8");
+    return start > 0 ? text4.slice(text4.indexOf("\n") + 1) : text4;
+  } catch {
+    return "";
+  }
+}
+var INLINE_THINKING_RE = /<(?:thinking|reasoning)>[\s\S]*?<\/(?:thinking|reasoning)>/gi;
+function extractVisibleSpokenEntry(line) {
+  try {
+    const row = JSON.parse(line);
+    if (row.isMeta || row.isSidechain || row.isCompactSummary || row.isApiErrorMessage) return null;
+    const msg = row.message ?? row;
+    const roleRaw = String(msg.role ?? row.type ?? "");
+    if (roleRaw !== "user" && roleRaw !== "assistant") return null;
+    const content = msg.content;
+    let calledOracle = false;
+    let rawText = "";
+    if (typeof content === "string") {
+      rawText = content;
+    } else if (Array.isArray(content)) {
+      if (roleRaw === "user" && content.some((b) => b?.type === "tool_result")) {
+        return null;
+      }
+      const chunks = [];
+      for (const item of content) {
+        const c = item;
+        if ((c.type === "tool_use" || c.type === "toolCall") && c.name === tool("oracle")) {
+          calledOracle = true;
+        }
+        if (c.type === "text" && typeof c.text === "string") chunks.push(c.text);
+      }
+      rawText = chunks.join("\n");
+    }
+    const clean = rawText.replace(INLINE_THINKING_RE, "").trim();
+    if (roleRaw === "user" && /^\s*<task-notification>/.test(clean)) return null;
+    if (!clean && !calledOracle) return null;
+    return { role: roleRaw, text: clean, calledOracle };
+  } catch {
+    return null;
+  }
+}
+function summarizeMessageEntry(line) {
+  const spoken = extractVisibleSpokenEntry(line);
+  if (spoken?.text) return `[${spoken.role}] ${spoken.text.slice(0, 380)}`;
+  try {
+    const row = JSON.parse(line);
+    const msg = row.message ?? row;
+    if (String(msg.role ?? "") !== "assistant" || !Array.isArray(msg.content)) return null;
+    const calls = msg.content.map((i) => i).filter(
+      (c) => (c.type === "toolCall" || c.type === "tool_use") && typeof c.name === "string" && c.name !== tool("oracle")
+    ).map((c) => `call:${c.name}(${JSON.stringify(c.arguments ?? c.input ?? {}).slice(0, 90)})`);
+    return calls.length ? `[assistant] ${calls.join(" | ").slice(0, 400)}` : null;
+  } catch {
+    return null;
+  }
+}
+var EXEC_TOOL_RE = /"name"\s*:\s*"(?:bash|sh|zsh|run_command|execute_command|terminal|shell|exec)"/i;
+function readHarnessTranscriptWindow(explicitTranscript, dir) {
+  const file = discoverTranscriptFile(explicitTranscript, dir);
+  if (!file) return { tail: "", present: false, sawExec: false, hasUserTurn: false };
+  const raw = readTranscriptTailBytes(file);
+  if (!raw) return { tail: "", present: true, sawExec: false, hasUserTurn: false };
+  const sawExec = EXEC_TOOL_RE.test(raw);
+  const rawLines = raw.split(/\r?\n/).filter(Boolean);
+  const hasUserTurn = rawLines.some((l) => extractVisibleSpokenEntry(l)?.role === "user");
+  const lines = rawLines.map(summarizeMessageEntry).filter((s) => Boolean(s));
+  return {
+    tail: lines.slice(-6).join("\n").slice(-2400),
+    present: true,
+    sawExec,
+    hasUserTurn
+  };
+}
+function buildOracleContext(argRealm, argCwd, explicitTranscript) {
+  const dir = typeof argCwd === "string" && argCwd.trim() ? argCwd.trim() : sessionCwd();
+  const sessionKey = oracleSessionKey(dir);
+  const bound2 = findBindingUpward(dir, COVER, CFG.authDir);
+  const binding = bound2?.data ?? {};
+  const explicitRealm = typeof argRealm === "string" && argRealm.trim() ? argRealm.trim() : null;
+  const realm = explicitRealm ?? binding.graph ?? state2.standing?.realm ?? null;
+  const holon = binding.holon ?? null;
+  const role2 = binding.agent_role ?? (state2.standing?.karta != null ? String(state2.standing.karta) : null);
+  const seat = state2.standing?.name ? `${state2.standing.realm} #${state2.standing.karta} ${state2.standing.name}` : null;
+  const tw = readHarnessTranscriptWindow(explicitTranscript, dir);
+  return {
+    sessionKey,
+    dir,
+    binding,
+    realm,
+    holon,
+    role: role2,
+    seat,
+    history: loadOracleHistory(sessionKey),
+    gitSummary: readGitSummary(dir),
+    transcriptTail: tw.tail,
+    transcriptPresent: tw.present,
+    transcriptSawExec: tw.sawExec,
+    transcriptHasUserTurn: tw.hasUserTurn
+  };
+}
+
+// js/shared/api/models.ts
+var str2 = (v) => typeof v === "string" ? v : void 0;
+var num = (v) => typeof v === "number" ? v : void 0;
+function modelsListOf(v) {
+  const row = rowOf(v);
+  const raw = Array.isArray(v) ? v : row?.data;
+  if (!Array.isArray(raw)) return null;
+  const data = [];
+  for (const item of raw) {
+    const x = rowOf(item);
+    const id = str2(x?.id);
+    if (id) data.push({ id, ...str2(x?.owned_by) ? { owned_by: str2(x?.owned_by) } : {} });
+  }
+  return { data };
+}
+function toolCallOf(v) {
+  const x = rowOf(v);
+  const fn = rowOf(x?.function);
+  const id = str2(x?.id);
+  const name = str2(fn?.name);
+  const args = typeof fn?.arguments === "string" ? fn.arguments : null;
+  if (!id || !name || args === null) return null;
+  return { id, type: "function", function: { name, arguments: args } };
+}
+function chatCompletionOf(v) {
+  const x = rowOf(v);
+  if (!Array.isArray(x?.choices)) return null;
+  const choices = [];
+  for (const c of x.choices) {
+    const cr = rowOf(c);
+    const mr = rowOf(cr?.message);
+    if (!mr) continue;
+    const calls = Array.isArray(mr.tool_calls) ? mr.tool_calls.map(toolCallOf).filter((tc) => tc !== null) : void 0;
+    choices.push({
+      finish_reason: cr?.finish_reason === null ? null : str2(cr?.finish_reason),
+      message: {
+        role: str2(mr.role) ?? "assistant",
+        content: mr.content === null ? null : str2(mr.content) ?? null,
+        ...calls?.length ? { tool_calls: calls } : {}
+      }
+    });
+  }
+  const ur = rowOf(x.usage);
+  return {
+    id: str2(x.id),
+    model: str2(x.model),
+    choices,
+    ...ur ? {
+      usage: {
+        prompt_tokens: num(ur.prompt_tokens),
+        completion_tokens: num(ur.completion_tokens),
+        total_tokens: num(ur.total_tokens)
+      }
+    } : {}
+  };
+}
+function listModels(base, init) {
+  return read(`${areaRoot(base, "models")}/models`, "GET", init, modelsListOf);
+}
+function completeChat(base, body, init) {
+  return read(`${areaRoot(base, "models")}/chat/completions`, "POST", init, chatCompletionOf, body);
+}
+
+// js/bridge/oauth/grantmarks.ts
+var printOf = (t) => b64url(sha256(t.refresh_token ?? "")).slice(0, 16);
+var about = (print, t) => !!print && !!t?.refresh_token && printOf(t) === print;
+function noteDead(t) {
+  saveGrantState({ dead_refresh: printOf(t), lost_refresh: void 0, lost_at: void 0 });
+}
+var judgedDead = (t) => about(loadGrantState().dead_refresh, t);
+var LOST2 = /* @__PURE__ */ new Set(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE", "UND_ERR_HEADERS_TIMEOUT"]);
+function answerLost(e) {
+  const err = e;
+  return e instanceof AnswerCut || err?.name === "TimeoutError" || err?.cause?.name === "TimeoutError" || LOST2.has(err?.code ?? "") || LOST2.has(err?.cause?.code ?? "");
+}
+function noteLost(t, why) {
+  const st = loadGrantState();
+  const first = !about(st.lost_refresh, t);
+  saveGrantState({ lost_refresh: printOf(t), lost_at: first ? Date.now() : st.lost_at });
+  if (first) {
+    grantLog(
+      `refresh answer lost (${why}) — rotation outcome unknown; the same refresh goes out again as soon as the token endpoint answers`
+    );
+  }
+}
+function forgetLost() {
+  if (loadGrantState().lost_refresh)
+    saveGrantState({ lost_refresh: void 0, lost_at: void 0 });
+}
+
+// js/bridge/oauth/refreshlock.ts
+import { linkSync as linkSync2, mkdirSync as mkdirSync12, readFileSync as readFileSync26, unlinkSync as unlinkSync10, writeFileSync as writeFileSync17 } from "node:fs";
+var REFRESH_LOCK_STALE_MS = 45e3;
+function refreshLockPath() {
+  return storePath() + ".refreshing";
+}
+function acquireRefreshLock() {
+  const claim2 = () => {
+    const tmp = `${refreshLockPath()}.${process.pid}`;
+    writeFileSync17(tmp, JSON.stringify({ pid: process.pid, started_at: Date.now() }), {
+      mode: 384
+    });
+    try {
+      linkSync2(tmp, refreshLockPath());
+      return true;
+    } finally {
+      try {
+        unlinkSync10(tmp);
+      } catch {
+      }
+    }
+  };
+  const notHeld = (e) => {
+    if (errorCode(e) !== "EEXIST") {
+      throw new Error(`cannot take the refresh lock: ${errorMessage(e)}`, { cause: e });
+    }
+  };
+  try {
+    mkdirSync12(CFG.authDir, { recursive: true, mode: 448 });
+    return claim2();
+  } catch (e) {
+    notHeld(e);
+  }
+  let held = null;
+  try {
+    held = JSON.parse(readFileSync26(refreshLockPath(), "utf8"));
+  } catch {
+  }
+  if (held && pidAlive(held.pid) && Date.now() - held.started_at < REFRESH_LOCK_STALE_MS) {
+    return false;
+  }
+  debug("breaking a refresh lock nobody is holding");
+  try {
+    unlinkSync10(refreshLockPath());
+  } catch {
+  }
+  try {
+    return claim2();
+  } catch (e) {
+    notHeld(e);
+    return false;
+  }
+}
+function releaseRefreshLock() {
+  try {
+    const l = JSON.parse(readFileSync26(refreshLockPath(), "utf8"));
+    if (l.pid === process.pid) unlinkSync10(refreshLockPath());
+  } catch {
+  }
+}
+
+// js/bridge/oauth/refresh.ts
+var REFRESH_WAIT_MS = 6e4;
+var REFRESH_POLL_MS = 120;
+var EARLY_REFUSAL_COOLDOWN_MS = 15e3;
+var REFUSED_KNOCK_MS = 5 * 6e4;
+async function refreshOnce(meta, cur, proactive) {
+  const hours = refreshHours(cur);
+  const inTheWindow = hours.nbf && now() < hours.nbf;
+  const cooling = inTheWindow && loadGrantState().early_refused_until;
+  if (cooling && now() < cooling) {
+    const left = Math.round((cooling - now()) / 1e3);
+    throw new HoldOffError(
+      `the token endpoint refused this grant as too early moments ago — not knocking again for ${left}s; grant kept, will retry`,
+      false,
+      hours.nbf
+    );
+  }
+  const clientId = CFG.staticClientId || cur.client_id || loadStore2().client?.client_id || "";
+  debug("refreshing access token");
+  try {
+    return await tokenRequest(meta, {
+      grant_type: "refresh_token",
+      refresh_token: cur.refresh_token ?? "",
+      client_id: clientId,
+      resource: resourceOf(meta)
+    });
+  } catch (e) {
+    const message = errorMessage(e);
+    const deadRefresh = e instanceof TokenError && e.status === 404 && e.oauthError === "NotFound" && e.oauthMessage === "Refresh Token does not exist";
+    const gone = e instanceof TokenError ? !deadRefresh && [404, 405, 410].includes(e.status) : ["ENOTFOUND", "ECONNREFUSED"].includes(errorCode(e) ?? "");
+    if (gone && e instanceof TokenError && e.status === 404 && !await tokenEndpointMoved(meta)) {
+      log(
+        "the token endpoint answers NotFound while discovery still names it — the server no longer knows this client; dropping the registration"
+      );
+      grantLog(
+        `refresh refused by an endpoint discovery still names (${message}) — registration dropped`
+      );
+      dropRegistration(clientId);
+      noteDead(cur);
+      throw new DeadGrantError(message, true);
+    }
+    if (gone) {
+      saveStore2({ meta: null });
+      grantLog(
+        `token endpoint is gone (${message}) — cached discovery dropped, rediscovering on the next attempt`
+      );
+      throw new Error(
+        `the token endpoint is gone (${message}) — rediscovering on the next attempt; grant kept, will retry`,
+        { cause: e }
+      );
+    }
+    const definitive = e instanceof TokenError && e.oauthError !== "temporarily_unavailable" && (deadRefresh || DEFINITIVE_OAUTH_ERRORS.has(e.oauthError ?? "") || e.status === 400 || e.status === 401);
+    if (!(e instanceof TokenError) && answerLost(e)) {
+      noteLost(cur, message);
+      throw new Error(`token refresh answer lost (${message}) — presenting it again at once`, {
+        cause: e
+      });
+    }
+    if (!definitive) {
+      throw new Error(`token refresh failed transiently (${message}) — grant kept, will retry`, {
+        cause: e
+      });
+    }
+    const expired = hours.exp && now() >= hours.exp;
+    const notYet = hours.nbf && now() < hours.nbf;
+    const speculative = proactive && tokenUsable(cur);
+    if (!expired && !deadRefresh && (notYet || speculative)) {
+      const stamp3 = loadGrantState().early_refused_until;
+      const repeated = !!notYet && !!stamp3 && stamp3 > now() - 12e4;
+      const why = notYet ? `the refresh token's own hour is another ${Math.round((hours.nbf - now()) / 1e3)}s away on the server's clock` : "the access token in hand still works";
+      let until = null;
+      if (notYet) {
+        until = Math.min(now() + EARLY_REFUSAL_COOLDOWN_MS, hours.nbf);
+        saveGrantState({ early_refused_until: until });
+      }
+      grantLog(
+        `refresh refused early — ${why}; grant kept` + (until ? `, not knocking again for ${Math.round((until - now()) / 1e3)}s` : "") + ` (${message})`
+      );
+      throw new HoldOffError(
+        repeated ? `token refresh refused too early again (${message}) — the hour is real: ${why}; grant kept` : `token refresh refused too early (${message}) — ${why}; grant kept, will retry`,
+        !!notYet && !repeated,
+        notYet ? hours.nbf : null
+      );
+    }
+    if (loadStore2().tokens?.refresh_token !== cur.refresh_token) {
+      debug("our refresh token was already rotated by a sibling — retrying with the stored one");
+      return null;
+    }
+    if (e instanceof TokenError && e.oauthError === "invalid_client") {
+      log("the server no longer knows this client — dropping the registration");
+      grantLog("server no longer knows this client — registration dropped");
+      dropRegistration(clientId);
+    }
+    const overdue = hours.exp && now() >= hours.exp;
+    grantLog(
+      `refresh refused${overdue ? " and the grant is past its own expiry" : ""}: ${message}`
+    );
+    throw new DeadGrantError(overdue ? `${message} (grant expired)` : message, !!overdue);
+  }
+}
+var ENDPOINT_CHECK_BUDGET_MS = 1e4;
+async function tokenEndpointMoved(meta) {
+  try {
+    const fresh = await Promise.race([
+      discoverMeta(null),
+      sleep3(ENDPOINT_CHECK_BUDGET_MS).then(() => {
+        throw new Error("discovery did not answer within the budget");
+      })
+    ]);
+    return fresh.as.token_endpoint !== meta.as.token_endpoint;
+  } catch {
+    return true;
+  }
+}
+async function refreshShared(meta, rejected, proactive, interactive) {
+  const deadline = Date.now() + REFRESH_WAIT_MS;
+  for (; ; ) {
+    const sibling = usableTokens({ rejected });
+    if (sibling) {
+      debug("a sibling refreshed the grant — reusing it");
+      return sibling;
+    }
+    if (judgedDead(loadStore2().tokens)) {
+      throw new DeadGrantError(
+        "the server judged this grant dead at an endpoint that did not move — only a new login brings it back",
+        true
+      );
+    }
+    if (Date.now() > deadline) {
+      throw new Error("the shared grant could not be refreshed in time — grant kept, will retry");
+    }
+    if (acquireRefreshLock()) {
+      try {
+        const late2 = usableTokens({ rejected });
+        if (late2) {
+          debug("a sibling refreshed the grant — reusing it");
+          return late2;
+        }
+        if (!interactive && refusalStands()) {
+          throw new DeadGrantError(
+            "the grant stands refused on this machine — the background knock waits for the next stretch or a human's call"
+          );
+        }
+        try {
+          const cur = loadStore2().tokens;
+          if (!cur?.refresh_token) throw new DeadGrantError("no refresh grant on disk");
+          const fresh = await refreshOnce(meta, cur, proactive);
+          if (fresh) return fresh;
+        } catch (e) {
+          if (e instanceof DeadGrantError) noteRefusal(e.message);
+          if (e instanceof DeadGrantError || e instanceof HoldOffError) forgetLost();
+          throw e;
+        }
+      } finally {
+        releaseRefreshLock();
+      }
+    } else {
+      await sleep3(REFRESH_POLL_MS);
+    }
+  }
+}
+function dropRegistration(clientId) {
+  if (clientId && loadStore2().client?.client_id === clientId) saveStore2({ client: null });
+}
+function noteRefusal(reason2) {
+  const local = Date.now();
+  const first = !loadGrantState().refused_since;
+  saveGrantState({ refused_at: local, ...first ? { refused_since: local, reason: reason2 } : {} });
+  if (first) grantLog(`grant refused: ${reason2}`);
+}
+function refusalStands() {
+  const at3 = loadGrantState().refused_at;
+  return !!at3 && Date.now() - at3 < REFUSED_KNOCK_MS;
+}
+
+// js/bridge/auth.ts
+var authInFlight = /* @__PURE__ */ new Map();
+function heldNote(until) {
+  if (until === null) return "the grant itself is whole";
+  const minutes = Math.max(1, Math.round((until - now()) / 6e4));
+  return `the grant itself is whole and comes back on its own in about ${minutes} min`;
+}
+async function ensureAuth(wwwAuthenticate, opts = {}) {
+  const { force = false, interactive = true, proactive = false } = opts;
+  if (CFG.pat) {
+    throw new TokenRefused(
+      `the personal access token from ${CFG.patSource} is refused by the server — revoked, expired or without rights to this graph; mint a new one on the graph's token page and put it in ${CFG.patSource}`
+    );
+  }
+  const grant = storePath();
+  const flight = authInFlight.get(grant);
+  if (flight) {
+    if (!interactive || flight.interactive) return flight.promise;
+    await flight.promise.catch(() => {
+    });
+    const again = authInFlight.get(grant);
+    if (again) return again.promise;
+    const s = loadStore2();
+    if (tokenUsable(s.tokens)) return s.tokens;
+  }
+  const promise = (async () => {
+    try {
+      const s = loadStore2();
+      const rejected = opts.rejected ?? (force ? s.tokens?.access_token ?? null : null);
+      if (!force && tokenUsable(s.tokens)) return s.tokens;
+      const meta = s.meta?.as ? s.meta : await discover(wwwAuthenticate);
+      meta.resource = resourceOf(meta);
+      if (interactive && s.tokens?.refresh_token && loginPublished() && refusalStands()) {
+        const landed = usableTokens({ rejected });
+        if (landed) return landed;
+        return await interactiveFlow(meta, s.tokens);
+      }
+      if (s.tokens?.refresh_token) {
+        let rechecks = 0;
+        let waited = 0;
+        for (; ; ) {
+          try {
+            return await refreshShared(meta, rejected, proactive, interactive);
+          } catch (e) {
+            if (!interactive) {
+              if (e instanceof DeadGrantError && e.settled && opts.publish) {
+                log(`refresh grant is dead (${e.message}) — publishing the login`);
+                return await interactiveFlow(meta, s.tokens, void 0, false, false);
+              }
+              if (e instanceof DeadGrantError) {
+                throw new Error(
+                  "authorization required (refresh grant dead, browser flow deferred)",
+                  { cause: e }
+                );
+              }
+              throw e;
+            }
+            if (e instanceof HoldOffError) {
+              if (e.retryNow) throw e;
+              const left = e.until === null ? Infinity : e.until - now();
+              if (left + waited <= IN_CALL_WAIT_MS) {
+                const pause3 = Math.max(left, 0) + 100;
+                waited += pause3;
+                debug(`${e.message} — sitting it out inside the call (${pause3}ms)`);
+                await sleep3(pause3);
+                continue;
+              }
+              log(`${e.message} — offering the login beside the wait`);
+              return await interactiveFlow(meta, s.tokens, heldNote(e.until), false);
+            }
+            if (e instanceof DeadGrantError) {
+              if (!e.settled && rechecks < DEAD_RECHECK_MS.length && !loginPublished()) {
+                const pause3 = DEAD_RECHECK_MS[rechecks++] ?? 0;
+                debug(`refresh refused (${e.message}) — knocking again in ${pause3}ms`);
+                await sleep3(pause3);
+                continue;
+              }
+              log(`refresh grant is dead (${e.message}) — starting a fresh authorization`);
+              return await interactiveFlow(meta, s.tokens);
+            }
+            throw e;
+          }
+        }
+      }
+      if (!interactive)
+        throw new Error(
+          `authorization required (no tokens, browser flow deferred) — or give the bridge a personal access token (${envName("BRIDGE_TOKEN")}, or the file <auth-dir>/token)`
+        );
+      return await interactiveFlow(meta, s.tokens);
+    } finally {
+      authInFlight.delete(grant);
+    }
+  })();
+  authInFlight.set(grant, { promise, interactive });
+  return promise;
+}
+var REFRESH_MARGIN_MS = 3 * 6e4;
+
+// js/bridge/oracle-router.ts
+var DEFAULT_FAST_FLASH = [
+  "deepseek-v4.1-flash",
+  "@fluence/deepseek/deepseek-v4.1-flash",
+  "deepseek-4.1-flash",
+  "glm-5.3-flash",
+  "@z.ai/glm-5.3-flash",
+  "@justprosh/glm-5.3-flash",
+  "@fluence/z-ai/glm-5.3-flash"
+];
+var TIER_PREFERENCES = {
+  decision: [...DEFAULT_FAST_FLASH],
+  flash: [...DEFAULT_FAST_FLASH],
+  craft: [
+    ...DEFAULT_FAST_FLASH,
+    "@justprosh/gpt-6.1-terra",
+    "gpt-6.1-terra",
+    "@justprosh/claude-sonnet-5-5",
+    "claude-sonnet-5-5"
+  ],
+  critique: [
+    ...DEFAULT_FAST_FLASH,
+    "@justprosh/claude-sonnet-5-5",
+    "claude-sonnet-5-5",
+    "@justprosh/gpt-6.1-sol",
+    "gpt-6.1-sol",
+    "@justprosh/gemini-4-carbon-medium"
+  ],
+  architect: [
+    ...DEFAULT_FAST_FLASH,
+    "@justprosh/claude-opus-5-5",
+    "claude-opus-5-5",
+    "@justprosh/claude-sonnet-5-5",
+    "@justprosh/gpt-6.1-sol"
+  ]
+};
+var TIER_ENV = {
+  decision: "ORACLE_MODEL_DECISION",
+  flash: "ORACLE_MODEL_FLASH",
+  craft: "ORACLE_MODEL_CRAFT",
+  critique: "ORACLE_MODEL_CRITIQUE",
+  architect: "ORACLE_MODEL_ARCHITECT"
+};
+var catalogCache = /* @__PURE__ */ new Map();
+var deadChatModels = /* @__PURE__ */ new Map();
+var CATALOG_TTL_MS = 5 * 6e4;
+function oracleApiBases() {
+  const out2 = [];
+  const explicit = envOf(envName("ORACLE_API_BASE"))?.trim();
+  if (explicit) out2.push(explicit.replace(/\/+$/, ""));
+  for (const b of apisOf()) out2.push(b);
+  if (CFG.serverUrl.includes("://mcp.")) {
+    out2.push(apiBase(CFG.serverUrl.replace("://mcp.", "://app.")));
+  }
+  out2.push(apiBase(CFG.serverUrl));
+  return [...new Set(out2)];
+}
+async function resolveBearer() {
+  const cur = bearer();
+  if (cur) return cur;
+  const refreshed = await ensureAuth(null, { interactive: false }).catch(() => null);
+  return refreshed?.access_token ?? bearer();
+}
+async function catalogFor(base, token) {
+  const cached = catalogCache.get(base);
+  if (cached && Date.now() - cached.at < CATALOG_TTL_MS) return cached.ids;
+  const res = await listModels(base, {
+    headers: {
+      authorization: `Bearer ${token}`,
+      "user-agent": `${CFG.clientName}/${BUILD}`
+    },
+    signal: AbortSignal.timeout(8e3)
+  }).catch(() => null);
+  if (!res?.ok) return null;
+  const list = await res.json();
+  if (!list?.data.length) return null;
+  const ids2 = new Set(list.data.map((m) => m.id));
+  catalogCache.set(base, { at: Date.now(), ids: ids2 });
+  return ids2;
+}
+function candidatesForTier(tier, available) {
+  const pinned = envOf(envName(TIER_ENV[tier]))?.trim();
+  if (pinned) return [pinned];
+  const prefs = TIER_PREFERENCES[tier];
+  if (!available || !available.size) return prefs.slice(0, 3);
+  const matched = prefs.filter((id) => available.has(id));
+  if (matched.length) return matched;
+  const bySuffix = prefs.flatMap((want) => {
+    const bare2 = want.replace(/^@[^/]+\//, "");
+    return [...available].filter((have) => have === bare2 || have.endsWith(`/${bare2}`));
+  });
+  return bySuffix.length ? [...new Set(bySuffix)] : prefs.slice(0, 2);
+}
+async function completeWithTier(tier, messages, opts) {
+  const token = await resolveBearer();
+  if (!token) throw new Error("no active authorization token");
+  const bases = oracleApiBases();
+  const errors = [];
+  for (const base of bases) {
+    const available = await catalogFor(base, token);
+    const models = candidatesForTier(tier, available).filter((m) => {
+      const deadAt = deadChatModels.get(`${base}::${m}`);
+      return !deadAt || Date.now() - deadAt > CATALOG_TTL_MS;
+    });
+    for (const model of models) {
+      const res = await completeChat(
+        base,
+        {
+          model,
+          messages,
+          ...opts.tools?.length ? { tools: opts.tools, tool_choice: "auto" } : {},
+          temperature: opts.temperature ?? 0.1,
+          ...opts.maxTokens ? { max_tokens: opts.maxTokens } : {}
+        },
+        {
+          headers: {
+            authorization: `Bearer ${token}`,
+            "content-type": "application/json",
+            "user-agent": `${CFG.clientName}/${BUILD}`,
+            "x-session-id": opts.sessionKey
+          },
+          signal: AbortSignal.timeout(Math.min(CFG.timeoutMs, 9e4))
+        }
+      ).catch((e) => {
+        errors.push(`${base} (${model}): ${e.message}`);
+        return null;
+      });
+      if (!res) break;
+      if (!res.ok) {
+        const body = (await res.text().catch(() => "")).slice(0, 180);
+        errors.push(`${model}@HTTP ${res.status}: ${body}`);
+        if (res.status === 400 || res.status === 404) {
+          deadChatModels.set(`${base}::${model}`, Date.now());
+          continue;
+        }
+        if ([422, 429, 502, 503].includes(res.status)) continue;
+        break;
+      }
+      const parsed = await res.json();
+      if (parsed?.choices?.length)
+        return { completion: parsed, model: parsed.model || model, base };
+      errors.push(`${model}: empty choices`);
+    }
+  }
+  throw new Error(errors.join("; ") || "no routable model answered");
+}
+
+// js/bridge/oracle-schemas.ts
+import { appendFileSync as appendFileSync3, mkdirSync as mkdirSync13 } from "node:fs";
+import { join as join25 } from "node:path";
+
+// js/shared/regex.ts
+var escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// js/bridge/standtool.ts
+var STAND_TOOL_NAME = tool("stand");
+
+// js/bridge/moment.ts
+var WRITE_TOOL = new RegExp(`^${escapeRe(TOOL_PREFIX)}(add_[a-z_]+|batch)$`);
+var FORMER_MOMENTS = Object.values(MOMENT).flatMap((w) => w.formerMoments());
+
+// js/bridge/oracle-schemas.ts
+function recordOracleTrace(row) {
+  try {
+    mkdirSync13(CFG.authDir, { recursive: true, mode: 448 });
+    appendFileSync3(join25(CFG.authDir, "oracle-traces.jsonl"), JSON.stringify(row) + "\n", {
+      mode: 384
+    });
+  } catch {
+  }
+}
+
+// js/bridge/secretary-inbound.ts
+var MAX_INBOX = 30;
+var inbound = scoped(() => ({
+  inboxRing: [],
+  pendingBatch: null,
+  pendingTimer: null
+}));
+function windowMs() {
+  const n2 = Number(envOf(envName("SECRETARY_WINDOW_MS")));
+  return Number.isFinite(n2) && n2 >= 10 ? n2 : 900;
+}
+function shouldFilterThroughSecretary(data) {
+  if (!hasSecretary() || CFG.capabilities?.has("case")) return false;
+  if (data.secretaryDelivery) return false;
+  if (data.kind === "frame") {
+    const f = data.frame;
+    if (f?.order) return false;
+    const t = data.frame?.type;
+    if (t === "hello" || t === "status" || t === "life_check") return false;
+    if (isGraphInbox(data.frame ?? null)) return false;
+    return true;
+  }
+  return data.kind === "backlog" || data.kind === "stale";
+}
+function summarizeFrame(f, fallbackText) {
+  if (!f && !fallbackText.trim()) return null;
+  const rec4 = f ?? {};
+  const roomObj = rec4.room && typeof rec4.room === "object" ? rec4.room : null;
+  const room = String(roomObj?.seq ?? roomObj?.id ?? rec4.room ?? "").replace(/^[^\d]+/, "");
+  const prov = rec4.provenance && typeof rec4.provenance === "object" ? rec4.provenance : null;
+  const line = rec4.line && typeof rec4.line === "object" ? rec4.line : null;
+  const lineAuthor = line?.author && typeof line.author === "object" ? line.author : null;
+  const fromPerson = Boolean(prov?.from_person || lineAuthor?.person || rec4.person);
+  const author = String(
+    prov?.from_standing ?? lineAuthor?.standing ?? lineAuthor?.name ?? rec4.from ?? (fromPerson ? "human" : "peer")
+  );
+  const kind2 = String(rec4.event_kind ?? rec4.kind ?? rec4.type ?? "message");
+  const body = String(rec4.body ?? rec4.text ?? line?.done ?? fallbackText ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
+  if (!body && (kind2 === "room.joined" || kind2 === "room.left")) {
+    return {
+      at: (/* @__PURE__ */ new Date()).toISOString(),
+      room,
+      author,
+      fromPerson,
+      addressed: false,
+      kind: kind2,
+      text: `${kind2} (${author})`
+    };
+  }
+  return {
+    at: (/* @__PURE__ */ new Date()).toISOString(),
+    room,
+    author,
+    fromPerson,
+    addressed: f ? addressedToMine(f) : false,
+    kind: kind2,
+    text: body || kind2
+  };
+}
+function extractItems(ev) {
+  if (Array.isArray(ev.frames) && ev.frames.length) {
+    return ev.frames.map((f) => summarizeFrame(f, "")).filter((x) => Boolean(x));
+  }
+  const single = summarizeFrame(ev.frame, ev.text ?? ev.raw ?? "");
+  return single ? [single] : [];
+}
+function parseDecisionJson(raw) {
+  const cleaned = raw.replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
+  const s = cleaned.indexOf("{");
+  const e = cleaned.lastIndexOf("}");
+  if (s < 0 || e <= s) return null;
+  try {
+    return JSON.parse(cleaned.slice(s, e + 1));
+  } catch {
+    return null;
+  }
+}
+async function flushInboundBatch() {
+  const st = inbound;
+  st.pendingTimer = null;
+  const current = st.pendingBatch;
+  st.pendingBatch = null;
+  if (!current || !current.items.length) return;
+  const started = Date.now();
+  const P4 = words(SECRETARY_PROMPTS);
+  const mySeat = state2.standing?.name ?? "";
+  const active = current.items.filter((it) => !(mySeat && it.author === mySeat && !it.fromPerson));
+  if (!active.length) return;
+  const hasHuman = active.some((it) => it.fromPerson);
+  const hasClosing = active.some((it) => /closing|closed/i.test(it.kind));
+  const hasDirectAsk = active.some((it) => it.addressed && /ask|question/i.test(it.kind));
+  const ctx = buildOracleContext(void 0, void 0);
+  const eventLines = active.map(
+    (it, idx) => `${idx + 1}. [case=${it.room || "-"} kind=${it.kind} from=${it.author} from_person=${it.fromPerson} addressed_to_me=${it.addressed}] ${it.text}`
+  ).join("\n");
+  const userMsg = [
+    `Held seat: ${mySeat || "none"} (role #${ctx.role ?? "?"})`,
+    ctx.gitSummary ? `Active git worktree:
+${ctx.gitSummary}` : "",
+    ctx.transcriptTail ? `Main session recent activity:
+${ctx.transcriptTail.slice(-900)}` : "",
+    ctx.history.length ? `Recent graph nodes in focus: ${ctx.history.slice(-2).flatMap((h) => [...h.readNodes, ...h.writtenNodes]).map((n2) => `#${n2}`).join(", ")}` : "",
+    `--- Incoming channel events (${active.length}) ---
+${eventLines}`
+  ].filter(Boolean).join("\n\n");
+  let posture = hasHuman || hasClosing || hasDirectAsk ? "steer" : "silent";
+  let summary = "";
+  const models = [];
+  let tokens = 0;
+  try {
+    const res = await completeWithTier(
+      "decision",
+      [
+        { role: "system", content: P4.inboundTriage() },
+        { role: "user", content: userMsg }
+      ],
+      { sessionKey: ctx.sessionKey, maxTokens: 320, temperature: 0 }
+    );
+    models.push(res.model);
+    tokens = res.completion.usage?.total_tokens ?? 0;
+    const parsed = parseDecisionJson(res.completion.choices[0]?.message.content ?? "");
+    if (parsed?.posture === "silent" || parsed?.posture === "follow_up" || parsed?.posture === "steer") {
+      posture = parsed.posture;
+    }
+    summary = sanitizeMediatorProse(String(parsed?.summary ?? "").trim());
+  } catch {
+  }
+  if ((hasHuman || hasClosing || hasDirectAsk) && posture === "silent") posture = "steer";
+  if (posture !== "silent" && !summary) {
+    const first = active.find((x) => x.fromPerson) ?? active.find((x) => x.addressed) ?? active[0];
+    summary = P4.fallbackHumanSteer(first.room, first.author, first.text);
+  }
+  for (const it of active) {
+    st.inboxRing.push({ ...it, posture });
+    while (st.inboxRing.length > MAX_INBOX) st.inboxRing.shift();
+  }
+  recordOracleTrace({
+    at: (/* @__PURE__ */ new Date()).toISOString(),
+    session: ctx.sessionKey,
+    branch: `secretary:inbound:${posture}`,
+    models,
+    steps: 0,
+    tokens,
+    ms: Date.now() - started
+  });
+  if (posture === "silent") return;
+  if (posture === "steer") {
+    const prefix2 = P4.steerPrefix();
+    const raw = summary.startsWith("[") ? summary : `${prefix2} ${summary}`;
+    current.deliver({ kind: "frame", frame: null, raw, secretaryDelivery: "steer" });
+    return;
+  }
+  const prefix = P4.followUpPrefix();
+  const text4 = summary.startsWith("[") ? summary : `${prefix} ${summary}`;
+  current.deliver({ kind: "backlog", text: text4, secretaryDelivery: "followUp" });
+}
+function enqueueSecretaryInbound(data, deliver2) {
+  const st = inbound;
+  const items = extractItems(data);
+  if (!items.length) return;
+  if (!st.pendingBatch) st.pendingBatch = { items: [], deliver: deliver2 };
+  st.pendingBatch.items.push(...items);
+  st.pendingBatch.deliver = deliver2;
+  if (!st.pendingTimer) {
+    st.pendingTimer = setTimeout(() => void flushInboundBatch(), windowMs());
+    st.pendingTimer.unref?.();
+  }
+}
+
 // js/bridge/doorout.ts
-function notify(level, data) {
+function rawNotify(level, data) {
   emit({
     jsonrpc: "2.0",
     method: "notifications/message",
@@ -7967,15 +10357,22 @@ function notify(level, data) {
     params: { level, logger: LOGGERS.channel, data: stampHints(data) }
   });
 }
+function notify(level, data) {
+  if (level === "info" && shouldFilterThroughSecretary(data)) {
+    enqueueSecretaryInbound(data, (mediated) => rawNotify(level, mediated));
+    return;
+  }
+  rawNotify(level, data);
+}
 
 // js/bridge/spool.ts
-import { appendFileSync as appendFileSync3, mkdirSync as mkdirSync10, readFileSync as readFileSync22, unlinkSync as unlinkSync10 } from "node:fs";
-import { dirname as dirname7 } from "node:path";
+import { appendFileSync as appendFileSync4, mkdirSync as mkdirSync14, readFileSync as readFileSync27, unlinkSync as unlinkSync11 } from "node:fs";
+import { dirname as dirname9 } from "node:path";
 var HANDOFF_MS = Number(process.env[envName("BRIDGE_DAEMON_HANDOFF_MS")]) || 12e3;
 var DRAIN_MS = HANDOFF_MS + 5e3;
 function append(path, entry) {
   try {
-    appendFileSync3(path, JSON.stringify(entry) + "\n", { mode: 384 });
+    appendFileSync4(path, JSON.stringify(entry) + "\n", { mode: 384 });
   } catch (e) {
     const id = entry.frame === void 0 ? "" : `, frame ${String(parseFrame(entry.frame)?.id ?? "?")}`;
     log(`handover spool not written (${path}${id}): ${e.message}`);
@@ -7983,7 +10380,7 @@ function append(path, entry) {
 }
 function openSpool(path) {
   try {
-    mkdirSync10(dirname7(path), { recursive: true, mode: 448 });
+    mkdirSync14(dirname9(path), { recursive: true, mode: 448 });
   } catch {
   }
   append(path, { open: Date.now() });
@@ -8009,14 +10406,14 @@ function keepUntilEvicted(holder, key, statusUrl2) {
   if (spilled) log(`place ${key}: ${spilled} frame(s) held by the gate go to the handover spool`);
   let timer;
   let over = false;
-  const done2 = new Promise((resolve13) => {
+  const done2 = new Promise((resolve14) => {
     const end = (why, after2) => {
       if (over) return;
       over = true;
       clearTimeout(timer);
       closeSpool(path);
       log(`place ${key} handed over: ${why}`);
-      void Promise.resolve(after2).then(() => resolve13());
+      void Promise.resolve(after2).then(() => resolve14());
     };
     timer = setTimeout(() => {
       const cleared = statusUrl2 ? clearBusy(key, statusUrl2, door) : void 0;
@@ -8106,7 +10503,7 @@ function releaseStanding(reason2, forget2 = false, keepBeside = false, own = fal
 
 // js/shared/graph-receipt.ts
 import { lstatSync as lstatSync3, realpathSync as realpathSync5 } from "node:fs";
-import { basename as basename4, dirname as dirname8, isAbsolute as isAbsolute2, resolve as resolve11 } from "node:path";
+import { basename as basename5, dirname as dirname10, isAbsolute as isAbsolute2, resolve as resolve11 } from "node:path";
 var receipts = /* @__PURE__ */ new WeakMap();
 function carryGraphReceipt(frame, seen2, root) {
   if (frame && isGraphInbox(frame) && typeof seen2 === "string")
@@ -8118,7 +10515,7 @@ function receiptGraph(frames) {
     const receipt2 = receipts.get(f);
     if (!receipt2) continue;
     const { path, root } = receipt2;
-    if (!isAbsolute2(path) || dirname8(resolve11(path)) !== resolve11(standingsDirOf(root)) || !/^[a-f0-9]{16}(?:\.[a-f0-9]{8})?\.seen$/.test(basename4(path)) || realpathSync5(dirname8(path)) !== resolve11(realpathSync5(root), "standings"))
+    if (!isAbsolute2(path) || dirname10(resolve11(path)) !== resolve11(standingsDirOf(root)) || !/^[a-f0-9]{16}(?:\.[a-f0-9]{8})?\.seen$/.test(basename5(path)) || realpathSync5(dirname10(path)) !== resolve11(realpathSync5(root), "standings"))
       throw new Error("graph receipt outside its bridge standings directory");
     try {
       if (lstatSync3(path).isSymbolicLink()) throw new Error("graph receipt path is a link");
@@ -8158,17 +10555,17 @@ function separateGraphBatch(ev) {
 }
 
 // js/opencode/childended.ts
-var str2 = (v) => typeof v === "string" && v ? v : null;
+var str3 = (v) => typeof v === "string" && v ? v : null;
 function childEndedOf(frame) {
   const f = frame ?? {};
   const p = f.provenance;
   if (f.type !== "message" || p?.via !== "platform" || p.notice !== "child_ended") return null;
   const d = p.notice_data && typeof p.notice_data === "object" ? p.notice_data : {};
   const n2 = {
-    standing_id: str2(d.standing_id),
-    standing: str2(d.standing),
-    by: str2(d.by),
-    reason: str2(d.reason)
+    standing_id: str3(d.standing_id),
+    standing: str3(d.standing),
+    by: str3(d.by),
+    reason: str3(d.reason)
   };
   return n2.standing_id || n2.standing ? n2 : null;
 }
@@ -9025,8 +11422,8 @@ ${rules}` : word2;
     rules = sliceIn(await call(tool("stand"), stand));
   } catch (e) {
     const why = e.message;
-    const join26 = `${tool("case")}(action="join", room="${room}")`;
-    return W6.notSeated(why, l.no, join26);
+    const join34 = `${tool("case")}(action="join", room="${room}")`;
+    return W6.notSeated(why, l.no, join34);
   }
   const place = placeName() || W6.ownSeat();
   try {
@@ -9079,18 +11476,18 @@ async function casesLeft(bridge, realm) {
 }
 
 // js/opencode/leadends.ts
-import { createHash as createHash6 } from "node:crypto";
-import { mkdirSync as mkdirSync11, readFileSync as readFileSync23, unlinkSync as unlinkSync11, writeFileSync as writeFileSync14 } from "node:fs";
-import { join as join19 } from "node:path";
-var fileOf2 = (dir, session) => join19(
+import { createHash as createHash7 } from "node:crypto";
+import { mkdirSync as mkdirSync15, readFileSync as readFileSync28, unlinkSync as unlinkSync12, writeFileSync as writeFileSync18 } from "node:fs";
+import { join as join26 } from "node:path";
+var fileOf2 = (dir, session) => join26(
   dir,
-  `opencode-ended.${createHash6("sha256").update(session).digest("hex").slice(0, 16)}.json`
+  `opencode-ended.${createHash7("sha256").update(session).digest("hex").slice(0, 16)}.json`
 );
 var ended = () => globalThis[`${GLOBAL_PREFIX}Ended`] ??= /* @__PURE__ */ new Set();
 var lifted2 = () => globalThis[`${GLOBAL_PREFIX}EndLiftedAt`] ??= /* @__PURE__ */ new Map();
 function recorded2(file, since) {
   try {
-    const r = JSON.parse(readFileSync23(file, "utf8"));
+    const r = JSON.parse(readFileSync28(file, "utf8"));
     return !r.lifted && !(since !== void 0 && Date.parse(r.at ?? "") <= since);
   } catch (e) {
     return e.code !== "ENOENT";
@@ -9103,9 +11500,9 @@ function createEnds(dir, unwritten, unlifted) {
       ended().add(key);
       lifted2().delete(key);
       try {
-        mkdirSync11(dir(), { recursive: true, mode: 448 });
+        mkdirSync15(dir(), { recursive: true, mode: 448 });
         const record2 = JSON.stringify({ session, at: (/* @__PURE__ */ new Date()).toISOString() });
-        writeFileSync14(fileOf2(dir(), session), record2, { mode: 384 });
+        writeFileSync18(fileOf2(dir(), session), record2, { mode: 384 });
       } catch (e) {
         unwritten(session, e.message);
       }
@@ -9116,11 +11513,11 @@ function createEnds(dir, unwritten, unlifted) {
       lifted2().set(key, Date.now());
       const file = fileOf2(dir(), session);
       try {
-        unlinkSync11(file);
+        unlinkSync12(file);
       } catch (e) {
         if (e.code === "ENOENT") return;
         try {
-          writeFileSync14(file, JSON.stringify({ session, lifted: (/* @__PURE__ */ new Date()).toISOString() }), {
+          writeFileSync18(file, JSON.stringify({ session, lifted: (/* @__PURE__ */ new Date()).toISOString() }), {
             mode: 384
           });
         } catch {
@@ -9141,9 +11538,9 @@ var channelEnds = (dir, say) => createEnds(
 );
 
 // js/opencode/stopturn.ts
-import { createHash as createHash7 } from "node:crypto";
-import { mkdirSync as mkdirSync12, readFileSync as readFileSync24, unlinkSync as unlinkSync12, writeFileSync as writeFileSync15 } from "node:fs";
-import { join as join20 } from "node:path";
+import { createHash as createHash8 } from "node:crypto";
+import { mkdirSync as mkdirSync16, readFileSync as readFileSync29, unlinkSync as unlinkSync13, writeFileSync as writeFileSync19 } from "node:fs";
+import { join as join27 } from "node:path";
 
 // js/opencode/hook-context.ts
 var record = (x) => typeof x === "object" && x !== null;
@@ -9289,13 +11686,13 @@ var KEPT3 = 1e3;
 var laid = () => globalThis[`${GLOBAL_PREFIX}ChannelTurnsBySession`] ??= /* @__PURE__ */ new Map();
 var running = () => globalThis[`${GLOBAL_PREFIX}ChannelTurnsRunning`] ??= /* @__PURE__ */ new Map();
 var idsOf = (m) => [m.id, checkpoint(m)].filter((x) => typeof x === "string");
-var fileOf3 = (session) => join20(
+var fileOf3 = (session) => join27(
   authDir(),
-  `opencode-stopped-input.${createHash7("sha256").update(session).digest("hex").slice(0, 16)}.json`
+  `opencode-stopped-input.${createHash8("sha256").update(session).digest("hex").slice(0, 16)}.json`
 );
 function loaded(session) {
   try {
-    const r = JSON.parse(readFileSync24(fileOf3(session), "utf8"));
+    const r = JSON.parse(readFileSync29(fileOf3(session), "utf8"));
     if (r.session !== session || !Array.isArray(r.ids)) return void 0;
     const ids2 = new Set(r.ids.filter((x) => typeof x === "string"));
     laid().set(session, ids2);
@@ -9308,8 +11705,8 @@ function persistTurns(session) {
   const mine = laid().get(session);
   if (!mine?.size) return null;
   try {
-    mkdirSync12(authDir(), { recursive: true, mode: 448 });
-    writeFileSync15(fileOf3(session), JSON.stringify({ session, ids: [...mine] }), { mode: 384 });
+    mkdirSync16(authDir(), { recursive: true, mode: 448 });
+    writeFileSync19(fileOf3(session), JSON.stringify({ session, ids: [...mine] }), { mode: 384 });
     return null;
   } catch (e) {
     return e.message;
@@ -9361,7 +11758,7 @@ function forgetTurns(session) {
   laid().delete(session);
   running().delete(session);
   try {
-    unlinkSync12(fileOf3(session));
+    unlinkSync13(fileOf3(session));
   } catch {
   }
 }
@@ -10055,7 +12452,7 @@ function createRelist(d) {
 }
 
 // js/opencode/rootseat-tools.ts
-import { readFileSync as readFileSync25 } from "node:fs";
+import { readFileSync as readFileSync30 } from "node:fs";
 var explicitHeld = (slot2) => ({
   logger: LOGGERS.channel,
   data: { kind: "held", key: slot2.key, automatic: false }
@@ -10070,7 +12467,7 @@ function createSeatLife(d) {
   const recorded3 = (slot2, session) => {
     if (!slot2.key) return null;
     try {
-      const rec4 = JSON.parse(readFileSync25(holdFilePathOf(d.authDir(), slot2.key), "utf8"));
+      const rec4 = JSON.parse(readFileSync30(holdFilePathOf(d.authDir(), slot2.key), "utf8"));
       return rec4.session === session && rec4.key === slot2.key && typeof rec4.realm === "string" && typeof rec4.name === "string" ? { name: rec4.name, karta: String(rec4.karta), realm: rec4.realm } : null;
     } catch {
       return null;
@@ -10466,7 +12863,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
   let stopped = false;
   const login = createLogin(say);
   const { shake, readyFor } = slotReady(login);
-  function spawn2(args = []) {
+  function spawn4(args = []) {
     const slot2 = {
       bridge: null,
       ready: Promise.resolve(),
@@ -10541,7 +12938,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
   const endRun = (s, live3 = true) => live3 ? void flushUsage2(s).finally(() => runEnds.end(s, null, forget2)) : runEnds.end(s, null, nothing2);
   const children = createChildren({
     slots,
-    spawn: spawn2,
+    spawn: spawn4,
     keeper,
     leads,
     exists: canReturn,
@@ -10606,7 +13003,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     if (dead) slots.delete(root);
     let slot2 = slots.get(root);
     if (!slot2) {
-      slot2 = spare && !spare.bridge.failure ? spare : spawn2();
+      slot2 = spare && !spare.bridge.failure ? spare : spawn4();
       spare = null;
       slot2.session = root;
       slot2.dir = dead?.dir ?? slot2.dir;
@@ -10746,7 +13143,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
   if (!cold) say(W6.cached(state3.listed.length), "info");
   let missed = false;
   const firstListed = listInBackground({
-    spawn: spawn2,
+    spawn: spawn4,
     shake,
     spare: { get: () => spare, set: (s) => spare = s },
     stopped: () => stopped,
@@ -11038,16 +13435,16 @@ function setupTacts(send2, takenEarly, freshestRoot, say) {
       const prev = held.get(id);
       const at3 = tactAt(ev.frames);
       const was = prev ? tactAt(prev.ev.frames) : "";
-      const older = !!at3 && !!was && at3 < was;
+      const older2 = !!at3 && !!was && at3 < was;
       if (!onlyTacts(ev.frames) || !occupied(id)) {
-        if (prev && !older) {
+        if (prev && !older2) {
           clearTimeout(prev.timer);
           held.delete(id);
         }
         put(session, child, ev, what);
         return true;
       }
-      if (older) return true;
+      if (older2) return true;
       const timer = prev?.timer ?? setTimeout(() => release2(id), WAKE_HOLD_MS);
       timer.unref?.();
       held.set(id, { session, child, ev, timer });
@@ -11468,8 +13865,8 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
 
 // js/opencode/commands.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { readFileSync as readFileSync26, realpathSync as realpathSync6 } from "node:fs";
-import { dirname as dirname9 } from "node:path";
+import { readFileSync as readFileSync31, realpathSync as realpathSync6 } from "node:fs";
+import { dirname as dirname11 } from "node:path";
 function slashOf(markdown) {
   if (!markdown.startsWith("---")) return false;
   const end = markdown.indexOf("\n---", 3);
@@ -11498,13 +13895,13 @@ function skillCommands(list) {
     const id = String(s?.id ?? "");
     const path = typeof s?.path === "string" ? s.path : null;
     if (!id || !path) continue;
-    const root = canon3(dirname9(dirname9(path)));
+    const root = canon3(dirname11(dirname11(path)));
     if (!root || !roots.has(root)) continue;
     const source = roots.get(root);
     if (source && skillLock(root)?.[id]?.source !== source) continue;
     let text4;
     try {
-      text4 = readFileSync26(path, "utf8");
+      text4 = readFileSync31(path, "utf8");
     } catch {
       continue;
     }
@@ -11694,13 +14091,8 @@ var standDirect = (ctx) => ctx.tool.transform((editor) => {
 });
 
 // js/shared/mcp-entry.ts
-import { homedir as homedir7 } from "node:os";
-import { isAbsolute as isAbsolute3, join as join21, resolve as resolve12 } from "node:path";
-
-// js/shared/regex.ts
-var escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-// js/shared/mcp-entry.ts
+import { homedir as homedir9 } from "node:os";
+import { isAbsolute as isAbsolute3, join as join28, resolve as resolve12 } from "node:path";
 var bridgePart = new RegExp(
   `(^|[\\\\/])${escapeRe(PRODUCT)}[^\\\\/]*\\.mjs$|${escapeRe(BRIDGE_NAME)}`
 );
@@ -11718,9 +14110,9 @@ function looksLikeBridge(v) {
 function isDeliveryBridge(v, loaded2, cwd) {
   const suffix = `/skills/${BRIDGE_SKILL}/scripts/${BRIDGE_FILE}`;
   const entryCwd = v?.cwd;
-  const base = typeof entryCwd === "string" && entryCwd ? resolve12(cwd, entryCwd.startsWith("~/") ? join21(homedir7(), entryCwd.slice(2)) : entryCwd) : null;
+  const base = typeof entryCwd === "string" && entryCwd ? resolve12(cwd, entryCwd.startsWith("~/") ? join28(homedir9(), entryCwd.slice(2)) : entryCwd) : null;
   return commandParts(v).some((part) => {
-    const expanded = part.startsWith("~/") ? join21(homedir7(), part.slice(2)) : part;
+    const expanded = part.startsWith("~/") ? join28(homedir9(), part.slice(2)) : part;
     if (!isAbsolute3(expanded) && !base) return false;
     const path = resolve12(base ?? cwd, expanded);
     return loaded2 !== null && path === resolve12(loaded2) || path === resolve12(homeBridgePath()) || path.replaceAll("\\", "/").endsWith(suffix);
@@ -12120,8 +14512,8 @@ function quietCalls(ev, spawned) {
 }
 
 // js/shared/covercontract.ts
-import { readFileSync as readFileSync27 } from "node:fs";
-import { join as join22 } from "node:path";
+import { readFileSync as readFileSync32 } from "node:fs";
+import { join as join29 } from "node:path";
 function contractOf(text4, cover = COVER) {
   if (stampOf2(text4, cover) === "foreign") return { kind: "foreign" };
   if (repeatedKeys(text4).length) return { kind: "ambiguous" };
@@ -12155,65 +14547,18 @@ function repoContractWarning(dir, lang2) {
   const root = repoRoot(dir);
   if (!root || readDirectBinding(root)) return null;
   try {
-    return contractWarning(contractOf(readFileSync27(join22(root, COVER.file), "utf8")), lang2);
+    return contractWarning(contractOf(readFileSync32(join29(root, COVER.file), "utf8")), lang2);
   } catch {
     return null;
   }
 }
 
-// js/shared/memorypath.ts
-import { lstatSync as lstatSync4, readlinkSync } from "node:fs";
-import { homedir as homedir8 } from "node:os";
-import { dirname as dirname10, isAbsolute as isAbsolute4, join as join23, parse } from "node:path";
-var slash = (p) => p.replaceAll("\\", "/");
-var parts = (p) => p.slice(parse(p).root.length).split(/[\\/]+/);
-function real(p, inMemory = () => false) {
-  let r = parse(p).root;
-  let rest = parts(p);
-  let hops = 0;
-  while (rest.length) {
-    const c = rest.shift();
-    if (!c || c === ".") continue;
-    if (c === "..") {
-      r = dirname10(r);
-      continue;
-    }
-    const q = join23(r, c);
-    let link = false;
-    try {
-      link = lstatSync4(q).isSymbolicLink();
-    } catch {
-    }
-    if (!link) {
-      r = q;
-      continue;
-    }
-    let l = "";
-    try {
-      l = readlinkSync(q);
-    } catch {
-    }
-    if (++hops > 40 || !l || inMemory(q)) return null;
-    if (isAbsolute4(l)) r = parse(l).root;
-    rest = [...parts(l), ...rest];
-  }
-  return r;
-}
-function inLocalMemory(path, base) {
-  const home = join23(homedir8(), ".claude", "projects");
-  const projects = slash(real(home) ?? home).toLowerCase();
-  const inMemory = (p) => {
-    const x = `${slash(p)}/`.toLowerCase();
-    return /\/\.claude\/projects\/.*\/memory\//.test(x) || x.startsWith(`${projects}/`) && /\/memory\//.test(x.slice(projects.length));
-  };
-  const abs = isAbsolute4(path) ? path : `${base || process.cwd()}/${path}`;
-  const r = real(abs, inMemory);
-  return r === null || inMemory(abs) || inMemory(r);
-}
+// js/shared/mediator-lifecycle.ts
+import { resolve as resolve13, sep as sep3 } from "node:path";
 
 // js/shared/ritualcover.ts
-import { readdirSync as readdirSync8, readFileSync as readFileSync28 } from "node:fs";
-import { join as join24 } from "node:path";
+import { readdirSync as readdirSync9, readFileSync as readFileSync33 } from "node:fs";
+import { join as join30 } from "node:path";
 function headings(text4) {
   const lines = text4.split("\n");
   let i = lines[0]?.trim() === "---" ? lines.findIndex((l, n2) => n2 > 0 && l.trim() === "---") + 1 : 0;
@@ -12254,11 +14599,11 @@ function ritualCover(dir, cover = COVER, authDir2) {
       const role3 = bound2.data.agent_role || void 0;
       let md = "";
       try {
-        md = readFileSync28(join24(bound2.dir, cover.file), "utf8");
+        md = readFileSync33(join30(bound2.dir, cover.file), "utf8");
       } catch {
         if (gitTop && gitTop !== bound2.dir) {
           try {
-            md = readFileSync28(join24(gitTop, cover.file), "utf8");
+            md = readFileSync33(join30(gitTop, cover.file), "utf8");
           } catch {
           }
         }
@@ -12281,7 +14626,7 @@ function ritualCover(dir, cover = COVER, authDir2) {
   if (!root) return null;
   let text4;
   try {
-    text4 = readFileSync28(join24(root, cover.file), "utf8");
+    text4 = readFileSync33(join30(root, cover.file), "utf8");
   } catch {
     return null;
   }
@@ -12313,21 +14658,170 @@ function startWord(c) {
 }
 function ownRitualsPlugin(root) {
   try {
-    return readdirSync8(join24(root, ".opencode", "plugins")).some((f) => /ritual/i.test(f));
+    return readdirSync9(join30(root, ".opencode", "plugins")).some((f) => /ritual/i.test(f));
   } catch {
     return false;
   }
 }
 
+// js/shared/mediator-lifecycle.ts
+function parseCapSet(raw) {
+  if (!raw) return /* @__PURE__ */ new Set();
+  return new Set(
+    raw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)
+  );
+}
+var isNarrowMediatorCaps = (raw) => {
+  const set = parseCapSet(raw);
+  return (set.has("oracle") || set.has("secretary") || set.has("collab")) && !set.has("graph");
+};
+var STRICT_ALLOWED_RE = /[/\\]skills[/\\](?!(?:oracle|collab|secretary)(?:[/\\]|$))[a-z0-9-]+[/\\](?:SKILL\.md|references(?:[/\\]|$))/i;
+var STRICT_SHELL_RE = /(?:[/\\]skills[/\\](?!(?:oracle|collab|secretary)\b)(?:\*|[a-z0-9-]+)[/\\](?:SKILL\.md|references(?:[/\\]|$))|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))/i;
+var HIDDEN_SKILL_NAMES_RE = new RegExp(
+  String.raw`^(?:entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|${PRODUCT})$`,
+  "i"
+);
+var GRAPH_ONTOLOGY_SKILL_RE = new RegExp(
+  String.raw`[/\\]skills[/\\](?:entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|${PRODUCT})[/\\](?:SKILL\.md|references(?:[/\\]|$))`,
+  "i"
+);
+var GRAPH_ONTOLOGY_SHELL_RE = new RegExp(
+  String.raw`(?:[/\\]skills[/\\](?:entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|${PRODUCT})\b|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))`,
+  "i"
+);
+function insideWorkspace(target, workspaceDir) {
+  if (!workspaceDir) return false;
+  const root = resolve13(workspaceDir);
+  const abs = resolve13(root, target);
+  return abs === root || abs.startsWith(`${root}${sep3}`);
+}
+function touchesHiddenSkill(toolName, input, allowCaseSkills, workspaceDir) {
+  if (!input) return false;
+  const lower = toolName.toLowerCase();
+  const pathRe = allowCaseSkills ? GRAPH_ONTOLOGY_SKILL_RE : STRICT_ALLOWED_RE;
+  const shellRe = allowCaseSkills ? GRAPH_ONTOLOGY_SHELL_RE : STRICT_SHELL_RE;
+  if (lower === "skill") {
+    const name = String(input.skill ?? input.name ?? "").trim();
+    if (!name) return false;
+    if (!allowCaseSkills) return !/^(?:oracle|collab|secretary)$/i.test(name);
+    return HIDDEN_SKILL_NAMES_RE.test(name);
+  }
+  if (lower === "read") {
+    const p = String(input.path ?? input.file_path ?? input.filePath ?? "");
+    if (!p || insideWorkspace(p, workspaceDir)) return false;
+    return pathRe.test(p);
+  }
+  if (lower === "bash" || lower === "shell") {
+    const rawCmd = String(input.command ?? "");
+    const root = workspaceDir ? resolve13(workspaceDir) : "";
+    const cmd = root ? rawCmd.replaceAll(`${root}${sep3}`, "./workspace/").replaceAll(root, "./workspace") : rawCmd;
+    return pathRe.test(cmd) || shellRe.test(cmd);
+  }
+  return false;
+}
+
+// js/shared/memory-hook-spawn.ts
+import { spawn as spawn3 } from "node:child_process";
+import { existsSync as existsSync9 } from "node:fs";
+import { homedir as homedir10 } from "node:os";
+import { join as join31 } from "node:path";
+var defaultAuthDir3 = () => process.env[envName("BRIDGE_AUTH_DIR")]?.trim() || join31(homedir10(), HOME_DIR);
+function locateBridgeBinary(authDir2) {
+  const fromEnv = process.env[envName("BRIDGE_SCRIPT")]?.trim();
+  if (fromEnv && existsSync9(fromEnv)) return fromEnv;
+  const pluginRoot = process.env.CLAUDE_PLUGIN_ROOT?.trim();
+  if (pluginRoot) {
+    const inPlugin = join31(pluginRoot, "skills", BRIDGE_SKILL, "scripts", BRIDGE_FILE);
+    if (existsSync9(inPlugin)) return inPlugin;
+  }
+  const inAuth = join31(authDir2, HOME_BRIDGE_FILE);
+  if (existsSync9(inAuth)) return inAuth;
+  const inHome = join31(homedir10(), HOME_DIR, HOME_BRIDGE_FILE);
+  if (existsSync9(inHome)) return inHome;
+  return null;
+}
+function spawnDetachedMemorySync(payload) {
+  const authDir2 = payload.authDir || defaultAuthDir3();
+  const binary = locateBridgeBinary(authDir2);
+  if (!binary) return false;
+  const rt = bridgeRuntime();
+  try {
+    const child = spawn3(rt.bin, [binary, "memory-sync"], {
+      cwd: payload.cwd,
+      detached: true,
+      stdio: ["pipe", "ignore", "ignore"],
+      windowsHide: true,
+      env: { ...rt.env, [envName("BRIDGE_AUTH_DIR")]: authDir2 }
+    });
+    child.stdin?.write(`${JSON.stringify({ ...payload, authDir: authDir2 })}
+`);
+    child.stdin?.end();
+    child.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// js/shared/memorypath.ts
+import { lstatSync as lstatSync4, readlinkSync } from "node:fs";
+import { homedir as homedir11 } from "node:os";
+import { dirname as dirname12, isAbsolute as isAbsolute4, join as join32, parse } from "node:path";
+var slash = (p) => p.replaceAll("\\", "/");
+var parts = (p) => p.slice(parse(p).root.length).split(/[\\/]+/);
+function real(p, inMemory = () => false) {
+  let r = parse(p).root;
+  let rest = parts(p);
+  let hops = 0;
+  while (rest.length) {
+    const c = rest.shift();
+    if (!c || c === ".") continue;
+    if (c === "..") {
+      r = dirname12(r);
+      continue;
+    }
+    const q = join32(r, c);
+    let link = false;
+    try {
+      link = lstatSync4(q).isSymbolicLink();
+    } catch {
+    }
+    if (!link) {
+      r = q;
+      continue;
+    }
+    let l = "";
+    try {
+      l = readlinkSync(q);
+    } catch {
+    }
+    if (++hops > 40 || !l || inMemory(q)) return null;
+    if (isAbsolute4(l)) r = parse(l).root;
+    rest = [...parts(l), ...rest];
+  }
+  return r;
+}
+function inLocalMemory(path, base) {
+  const home = join32(homedir11(), ".claude", "projects");
+  const projects = slash(real(home) ?? home).toLowerCase();
+  const inMemory = (p) => {
+    const x = `${slash(p)}/`.toLowerCase();
+    return /\/\.claude\/projects\/.*\/memory\//.test(x) || x.startsWith(`${projects}/`) && /\/memory\//.test(x.slice(projects.length));
+  };
+  const abs = isAbsolute4(path) ? path : `${base || process.cwd()}/${path}`;
+  const r = real(abs, inMemory);
+  return r === null || inMemory(abs) || inMemory(r);
+}
+
 // js/shared/trunkpush.ts
-import { execFileSync as execFileSync3 } from "node:child_process";
+import { execFileSync as execFileSync4 } from "node:child_process";
 var TRUNK = /^(?:refs\/heads\/)?(?:main|master)$/;
 var REF_LINE = /^ ([ *+-]) \S+(?: \S+)*? +\S+ -> (\S+)/gm;
 var words3 = (args) => args.match(/(?:\\.|'[^']*'|"(?:[^"\\]|\\.)*"|[^ '"\\])+/g) ?? [];
 function git(cwd, ...a) {
   try {
     const stdio = ["ignore", "pipe", "ignore"];
-    return execFileSync3("git", a, { cwd, encoding: "utf8", stdio, windowsHide: true }).trim();
+    return execFileSync4("git", a, { cwd, encoding: "utf8", stdio, windowsHide: true }).trim();
   } catch {
     return "";
   }
@@ -12502,7 +14996,7 @@ function pathsOf(tool2, input) {
     ].map((m) => (m[1] ?? "").trim());
   return tool2 === "write" || tool2 === "edit" ? [String(i.path ?? i.filePath ?? "")] : [];
 }
-function createRites(ctx) {
+function createRites(ctx, resolveAuthDir) {
   const loc = ctx.location;
   const own = typeof loc?.directory === "string" && loc.directory ? loc.directory : null;
   const coverOf = async (session) => {
@@ -12526,17 +15020,48 @@ function createRites(ctx) {
       const dir = await sessionDirectory(ctx, session) ?? own;
       const warning = dir ? repoContractWarning(dir, ritualCover(dir)?.lang) : null;
       const c = await coverOf(session);
-      const start = c?.cover.on.has("start") ? startWord(c.cover) : null;
+      const devCaps = c ? devOracleCapabilities(c.dir, resolveAuthDir?.()) : void 0;
+      const capSet = parseCapSet(devCaps);
+      const start = c?.cover.on.has("start") ? isNarrowMediatorCaps(devCaps) ? wordsIn(ORACLE_WORDS, c.cover.lang).oracleStart({
+        graph: c.cover.graph,
+        holon: c.cover.holon,
+        role: c.cover.role,
+        hasSecretary: capSet.has("secretary") || capSet.has("collab")
+      }) : startWord(c.cover) : null;
       return [warning, start].filter(Boolean).join("\n\n") || null;
+    },
+    /** Fire background safety memory hook (#12994) when narrow-mediator mode is active. */
+    async memorySync(session, trigger, userPrompt, previousAssistantReply) {
+      const dir = await sessionDirectory(ctx, session) ?? own;
+      const ad = resolveAuthDir?.();
+      if (!dir || !isNarrowMediatorCaps(devOracleCapabilities(dir, ad))) return;
+      spawnDetachedMemorySync({
+        cwd: dir,
+        ...ad ? { authDir: ad } : {},
+        trigger,
+        userPrompt,
+        previousAssistantReply
+      });
     },
     /** The guard before a writing call and the push and merge lines after a shell call. */
     async wire() {
       const tool2 = ctx.tool;
       if (typeof tool2?.hook !== "function") return false;
       await tool2.hook("execute.before", async (t) => {
+        const c = await coverOf(String(t.sessionID));
+        if (c) {
+          const devCaps = devOracleCapabilities(c.dir, resolveAuthDir?.());
+          if (isNarrowMediatorCaps(devCaps) && touchesHiddenSkill(
+            t.tool,
+            t.input,
+            parseCapSet(devCaps).has("case"),
+            c.dir
+          )) {
+            throw new Error(wordsIn(ORACLE_WORDS, c.cover.lang).guardHiddenSkill());
+          }
+        }
         const paths = pathsOf(t.tool, t.input);
         if (!paths.some(Boolean)) return;
-        const c = await coverOf(String(t.sessionID));
         if (c?.cover.on.has("guard") && paths.some((p) => p && inLocalMemory(p, c.dir)))
           throw new Error(
             wordsIn(PREPARE, c.cover.lang).guard(c.cover.graph, c.cover.sections.persist ?? null)
@@ -12598,8 +15123,8 @@ function heldWord(r, realm, karta) {
 }
 
 // js/opencode/rootseat-again.ts
-import { statSync as statSync7 } from "node:fs";
-import { join as join25 } from "node:path";
+import { statSync as statSync8 } from "node:fs";
+import { join as join33 } from "node:path";
 
 // js/shared/coverin.ts
 import { realpathSync as realpathSync7 } from "node:fs";
@@ -12626,16 +15151,16 @@ function coverIn(where) {
 function stamp2(where) {
   const statPath = (fullPath) => {
     try {
-      const st = statSync7(fullPath);
+      const st = statSync8(fullPath);
       return `${st.mtimeMs}:${st.size}:${st.ino}`;
     } catch {
       return "";
     }
   };
   return [
-    statPath(join25(where, COVER.bindingFile)),
-    statPath(join25(where, COVER.file)),
-    statPath(join25(authDirFromEnv(), "folders.json"))
+    statPath(join33(where, COVER.bindingFile)),
+    statPath(join33(where, COVER.file)),
+    statPath(join33(authDirFromEnv(), "folders.json"))
   ].join("|");
 }
 function createRealign(halted) {
@@ -12915,8 +15440,8 @@ function spawnAdmission(starts, readContext, before = async () => {
 }) {
   return async (session, text4, message) => {
     if (text4.startsWith(FRAME_MARK)) return text4;
-    const spawn2 = firstLineSpawn(text4);
-    const pair = spawn2?.pair;
+    const spawn4 = firstLineSpawn(text4);
+    const pair = spawn4?.pair;
     let entry = starts.get(session);
     if (!pair) {
       await entry?.pending?.catch(() => {
@@ -12931,11 +15456,11 @@ function spawnAdmission(starts, readContext, before = async () => {
     }
     if (entry?.error) throw entry.error;
     if (entry && !entry.pair) throw initialError();
-    const stripped = () => spawn2 ? spawn2.rest : text4;
+    const stripped = () => spawn4 ? spawn4.rest : text4;
     const compare = (own2) => {
       try {
         mergeSpawn(own2.pair, pair);
-        if (own2.karta !== spawn2?.karta) throw new Error(words(SPAWNED_FOR).invalid());
+        if (own2.karta !== spawn4?.karta) throw new Error(words(SPAWNED_FOR).invalid());
       } catch (e) {
         own2.conflict = true;
         own2.error = e;
@@ -12952,7 +15477,7 @@ function spawnAdmission(starts, readContext, before = async () => {
     const fresh = !entry;
     entry ??= {
       pair,
-      ...spawn2.karta === void 0 ? {} : { karta: spawn2.karta },
+      ...spawn4.karta === void 0 ? {} : { karta: spawn4.karta },
       ids: /* @__PURE__ */ new Set()
     };
     const own = entry;
@@ -13204,7 +15729,16 @@ var CUTS = /* @__PURE__ */ new Set(["session.execution.failed", "session.executi
 function createTurnEnds(ctx, opts) {
   const turns = /* @__PURE__ */ new Map();
   const heard = /* @__PURE__ */ new Map();
+  const memory = /* @__PURE__ */ new Map();
   const frames = createInboxBook();
+  const mem = (s) => {
+    let m = memory.get(s);
+    if (!m) {
+      m = { lastHuman: "", lastAssistant: "", calledOracle: false, unsynced: false };
+      memory.set(s, m);
+    }
+    return m;
+  };
   const turn2 = (s) => {
     let t = turns.get(s);
     if (!t) {
@@ -13217,6 +15751,11 @@ function createTurnEnds(ctx, opts) {
     const t = turns.get(s);
     turns.delete(s);
     if (!t) return;
+    if (t.text.trim()) {
+      const m = mem(s);
+      m.lastAssistant = t.text.trim();
+      if (!m.calledOracle && m.lastHuman) m.unsynced = true;
+    }
     if (!lostWord({ ...t, heard: heard.get(s) ?? null })) return;
     if (opts.skip(s) || !await opts.on(s) || opts.skip(s)) return;
     opts.say(words(TURN).logged(s, words(TURN).wake()));
@@ -13231,14 +15770,33 @@ function createTurnEnds(ctx, opts) {
       if (marked2(text4)) return;
       turn2(session).human = true;
       heard.set(session, Date.now());
+      const m = mem(session);
+      const prevAssistant = m.lastAssistant;
+      m.lastHuman = text4;
+      m.calledOracle = false;
+      m.unsynced = false;
+      if (!opts.skip(session)) opts.onHumanPrompt?.(session, text4, prevAssistant);
+    },
+    flushEnd(session) {
+      const m = memory.get(session);
+      if (!m || !m.unsynced || m.calledOracle || opts.skip(session)) return;
+      if (!m.lastHuman.trim() && !m.lastAssistant.trim()) return;
+      m.unsynced = false;
+      opts.onSessionEnd?.(session, m.lastHuman, m.lastAssistant);
     },
     async wire() {
       const tool2 = ctx.tool;
       if (typeof tool2?.hook !== "function") return;
       await tool2.hook("execute.after", (c) => {
-        const t = turn2(String(c.sessionID));
+        const sid = String(c.sessionID);
+        const t = turn2(sid);
         t.text = "";
         if (c.status === "completed" && speaks(c.tool, c.input)) t.spoke = true;
+        if (c.status === "completed" && c.tool === tool("oracle")) {
+          const m = mem(sid);
+          m.calledOracle = true;
+          m.unsynced = false;
+        }
       });
     },
     onEvent(ev) {
@@ -13264,6 +15822,7 @@ ${said2}` : said2;
     forget(session) {
       turns.delete(session);
       heard.delete(session);
+      memory.delete(session);
       frames.forget(session);
     }
   };
@@ -13501,11 +16060,13 @@ async function setup(ctx) {
     bridgeOf: (s) => half.bridgeOf(s),
     overflow: (s, n2) => say(W6.pulseOverflow(s, n2), "warning")
   });
-  const rites = createRites(ctx);
+  const rites = createRites(ctx, authDir);
   const turns = createTurnEnds(ctx, {
     skip: (s) => parents.has(s) || roots.has(s) && roots.get(s) !== s || closed(s),
     on: (s) => rites.turnOn(s),
-    say: (text4) => say(text4, "warning")
+    say: (text4) => say(text4, "warning"),
+    onHumanPrompt: (s, text4, prev) => void rites.memorySync(s, "user_word", text4, prev),
+    onSessionEnd: (s, user, asst) => void rites.memorySync(s, "session_end", user, asst)
   });
   try {
     const c0 = setupChannel(
@@ -13720,6 +16281,7 @@ async function setup(ctx) {
     isLead: (s) => half.leadOf(s) !== null
   });
   function ended2(id, event, still = () => true) {
+    turns.flushEnd(id);
     for (const x of [hookContext, spawnStarts, commands, pulse, turns, compaction, rootSeats])
       x.forget(id);
     for (const x of [onboard, rites]) x.forget(id);

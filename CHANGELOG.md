@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.28.0](https://github.com/iskron-ai/skills/compare/v8.27.1...v8.28.0) (2026-12-11)
+
+
+### Features
+
+* **bridge:** Stage 1 narrow graph oracle, auto client_context, and background memory hooks ([#1024](https://github.com/iskron-ai/skills/issues/1024)) ([58a8624](https://github.com/iskron-ai/skills/commit/58a8624a1105b98dff08d593a17220394d23e5d2))
+
 ## [8.27.1](https://github.com/iskron-ai/skills/compare/v8.27.0...v8.27.1) (2026-12-11)
 
 
