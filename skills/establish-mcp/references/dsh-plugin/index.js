@@ -503,7 +503,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.29.0";
+var VERSION = "8.29.1";
 
 // js/delivery/words/asks.ts
 var ASK = {

@@ -478,7 +478,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.29.0";
+var VERSION = "8.29.1";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts

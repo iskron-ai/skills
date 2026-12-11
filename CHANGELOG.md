@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.29.1](https://github.com/iskron-ai/skills/compare/v8.29.0...v8.29.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **bridge,skills:** pass incoming mediator_chain upstream and harden narrow skills ([#1028](https://github.com/iskron-ai/skills/issues/1028)) ([1694290](https://github.com/iskron-ai/skills/commit/1694290fd45facb8af78cc6624f4a09751e5ddc1))
+
 ## [8.29.0](https://github.com/iskron-ai/skills/compare/v8.28.0...v8.29.0) (2026-12-11)
 
 
