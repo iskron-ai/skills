@@ -1,28 +1,15 @@
 // js/delivery/patterns/cover.ts
 var COVER = {
-  /** Файл привязки рабочей папки к графу, контуру и роли-стюарду (#12877). */
   bindingFile: ".iskron.yaml",
-  /** Локальный реестр привязок и приглушённых приглашений онбординга в доме моста. */
   registryFile: "folders.json",
-  /** Прежний файл обложки в каталоге сессии — только для однократной авто-трансляции (#12884). */
   file: "AGENTS.md",
-  /** Корневой ключ обложки поставки во фронтматтере. */
   root: "iskron",
-  /** Прежние формы по языку репозитория (переход): действует та, чьи ключи стоят во фронтматтере. */
   forms: {
     ru: {
-      /** Слот графа: значение начинается с полного адреса графа (хэндл владельца/slug) или rN. */
       graph: "Граф",
-      /**
-       * Слова, которыми в слоте графа перечисляют равноправные рабочие графы («@a/x или @b/y» —
-       * неоднозначно); граф за прозой (указатель на методологию, «не используется») — не рабочий (#8066).
-       */
       graphJoins: ["или", "либо", "и", "or", "and"],
-      /** Слот роли агента: значение начинается с ровно одной ссылки «#N «имя»». */
       role: "Роль агента",
-      /** Кавычки имени в ссылке роли: открывающая и закрывающая. */
       roleQuotes: ["«", "»"],
-      /** Штамп iskronify в файле обложки: «(iskronify: контракт N, штамп …». */
       stamp: /\(iskronify:\s*контракт\s*`?(\d+)`?\s*,\s*штамп/,
       contractStamp: /^[\s*_]*\(iskronify:\s*контракт\s*`?(\d+)`?(?=\s*[,—)])/m
     },
@@ -30,18 +17,11 @@ var COVER = {
       graph: "Graph",
       graphJoins: ["or", "and"],
       role: "Agent role",
-      /** Открывающая и закрывающая совпадают: имя — до первой закрывающей. */
       roleQuotes: ['"', '"'],
       stamp: /\(iskronify:\s*contract\s*`?(\d+)`?\s*,\s*stamp/,
       contractStamp: /^[\s*_]*\(iskronify:\s*contract\s*`?(\d+)`?(?=\s*[,—)])/m
     }
   },
-  /**
-   * Штамп выравнивания другой поставки: строка, начатая «(<кто>: contract|контракт N», где кто — не
-   * iskronify (свои штампы прежних шаблонов — без «штамп» или с датой вместо числа — не чужие).
-   * Он без своего — обложка чужой поставки, даже при совпавших ключах английской формы; та же
-   * скобка внутри строки прозы — не штамп.
-   */
   stampShape: /^[\s*_]*\((?!iskronify:)[^()\n]*?:\s*(?:contract|контракт)\s*`?\d+/m
 };
 
@@ -242,29 +222,17 @@ var LAUNCH_LINE = new RegExp(
 
 // js/delivery/patterns/reposigns.ts
 var REPO_SIGNS = {
-  /** Настройки Claude Code репо: хук старта — запись hooks.SessionStart. */
   settings: ".claude/settings.json",
-  /**
-   * Метка хука старта iskronify: строка зовёт «Старт» двери iskron — «iskron door» в
-   * английской проекции (hooks.md), «двери iskron» / «скилла-двери iskron» в русской
-   * (harness-surfaces.md). Прочее имя продукта в команде (iskron_orient, чужой набор) — не метка.
-   */
   startMark: /\biskron door\b|двер[иь]\s+iskron\b/i,
-  /** Плагин ритуалов OpenCode, который ставит iskronify. */
   rituals: ".opencode/plugins/iskron-rituals.js"
 };
 
 // js/delivery/patterns/sections.ts
 var SECTIONS = {
-  /** Самопроверка этапа — слово пуша. */
   check: (h) => /самопровер|self-check|self-review/i.test(h),
-  /** Жизненный цикл сессии — слово мержа, рядом с разделом мержа. */
   lifecycle: (h) => /жизненн\S* цикл|lifecycle/i.test(h),
-  /** Акты после мержа — слово мержа. */
   merge: (h) => /мерж|merge/i.test(h) && /граф|graph/i.test(h) || /every merge/i.test(h),
-  /** Пуш в ствол — слово мержа на пуше в main/master, прежде заголовка мержа (№2720). */
   trunk: (h) => /пуш|push/i.test(h) && /main|master|ствол/i.test(h),
-  /** Правила персистентности — отказ memory-guard (в nks-mcp — «Where meaning lives», #9913). */
   persist: (h) => /персистент|persistence|where meaning lives|где живёт смысл/i.test(h)
 };
 
@@ -503,7 +471,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.29.1";
+var VERSION = "8.29.2";
 
 // js/delivery/words/asks.ts
 var ASK = {
@@ -2240,12 +2208,12 @@ function superseded(frames) {
     if (line.kind !== "progress" || !key || line.verdict === "bad" || addressedToMine(f)) return;
     const k = `${idOf(rec2(r.room).id) || idOf(rec2(r.room).seq)}|${key}`;
     const e = Number(r.entry_id ?? line.entry_id);
-    const at3 = Number.isFinite(e) ? e : i;
+    const at2 = Number.isFinite(e) ? e : i;
     const was = last.get(k);
-    if (!was) return void last.set(k, { frame: f, at: at3 });
-    if (at3 >= was.at) {
+    if (!was) return void last.set(k, { frame: f, at: at2 });
+    if (at2 >= was.at) {
       out2.add(was.frame);
-      last.set(k, { frame: f, at: at3 });
+      last.set(k, { frame: f, at: at2 });
     } else out2.add(f);
   });
   return out2;
@@ -2264,17 +2232,17 @@ function card(value) {
   const r = rec(c.room);
   const a = rec(c.asker);
   const [id, num2, realm] = [text2(r.id), number(r.number), text2(r.realm)];
-  const [entry, key, at3] = [number(c.entry_id), text2(c.key), timestamp(c.asked_at)];
+  const [entry, key, at2] = [number(c.entry_id), text2(c.key), timestamp(c.asked_at)];
   const standing_id = orNull(a.standing_id, text2);
   const standing = orNull(a.standing, text2);
   const karta_seq = orNull(a.karta_seq, number);
-  if (!id || !num2 || !realm || !entry || !key || !at3 || c.asker !== a) return null;
+  if (!id || !num2 || !realm || !entry || !key || !at2 || c.asker !== a) return null;
   if (standing_id === void 0 || standing === void 0 || karta_seq === void 0) return null;
   return {
     room: { id, number: num2, realm },
     entry_id: entry,
     key,
-    asked_at: at3,
+    asked_at: at2,
     asker: { standing_id, standing, karta_seq }
   };
 }
@@ -2289,10 +2257,10 @@ function itemsOf(v) {
 function openCards(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const v = value;
-  const { count, oldest_at: at3 } = v;
+  const { count, oldest_at: at2 } = v;
   if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) return null;
-  if (count === 0) return at3 === null ? { count, oldest_at: null, ...itemsOf(v) } : null;
-  const oldest = timestamp(at3);
+  if (count === 0) return at2 === null ? { count, oldest_at: null, ...itemsOf(v) } : null;
+  const oldest = timestamp(at2);
   return oldest ? { count, oldest_at: oldest, ...itemsOf(v) } : null;
 }
 var openCardsText = (frame) => {
@@ -2813,13 +2781,13 @@ function repeatedKeys(text4) {
   let block = null;
   for (const line of f ? f.lines.slice(1, f.end) : []) {
     const kv = PAIR.exec(line);
-    const at3 = line.search(/\S/);
-    if (!kv || line[at3] === "-") continue;
+    const at2 = line.search(/\S/);
+    if (!kv || line[at2] === "-") continue;
     const name = unquote(kv[1]);
-    if (at3 === 0) block = TOP.test(line) ? { root: name, at: -1 } : null;
-    else if (!block || block.at >= 0 && block.at !== at3) continue;
-    else block.at = at3;
-    const key = at3 === 0 ? name : `${block?.root}.${name}`;
+    if (at2 === 0) block = TOP.test(line) ? { root: name, at: -1 } : null;
+    else if (!block || block.at >= 0 && block.at !== at2) continue;
+    else block.at = at2;
+    const key = at2 === 0 ? name : `${block?.root}.${name}`;
     (seen2.has(key) ? twice : seen2).add(key);
   }
   return [...twice];
@@ -2886,12 +2854,12 @@ function isOnboardMuted(dir, authDir = authDirFromEnv(), file = COVER.registryFi
   if (store.muteAll === true) return true;
   const muted = store.muted;
   if (!muted) return false;
-  let at3 = canonFolder(dir);
+  let at2 = canonFolder(dir);
   for (; ; ) {
-    if (muted[at3] === true) return true;
-    const up = dirname(at3);
-    if (up === at3) return false;
-    at3 = up;
+    if (muted[at2] === true) return true;
+    const up = dirname(at2);
+    if (up === at2) return false;
+    at2 = up;
   }
 }
 function recordCoverMigrationNotice(dir, dropped, authDir = authDirFromEnv(), file = COVER.registryFile) {
@@ -3147,24 +3115,24 @@ function findBindingUpward(dir, cover = COVER, authDir, ceiling) {
   const start = resolve5(dir);
   const stop = ceiling ? resolve5(ceiling) : null;
   const home = resolve5(homedir2());
-  let at3 = start;
+  let at2 = start;
   for (; ; ) {
-    if (!stop && at3 !== start && (at3 === home || at3 === dirname2(at3))) return null;
-    const stepCover = !stop && at3 !== start ? { ...cover, noMigrate: true } : cover;
-    const hit = readDirectBinding(at3, stepCover, authDir);
+    if (!stop && at2 !== start && (at2 === home || at2 === dirname2(at2))) return null;
+    const stepCover = !stop && at2 !== start ? { ...cover, noMigrate: true } : cover;
+    const hit = readDirectBinding(at2, stepCover, authDir);
     if (hit) {
-      const rel = at3 === start ? "" : relative(at3, start).split(sep).join("/");
+      const rel = at2 === start ? "" : relative(at2, start).split(sep).join("/");
       return {
-        dir: at3,
+        dir: at2,
         source: hit.source,
         data: hit.data,
         ...rel ? { inheritedSubpath: rel } : {}
       };
     }
-    if (stop && at3 === stop) return null;
-    const up = dirname2(at3);
-    if (up === at3) return null;
-    at3 = up;
+    if (stop && at2 === stop) return null;
+    const up = dirname2(at2);
+    if (up === at2) return null;
+    at2 = up;
   }
 }
 function writeBindingFile(dir, data, bindingFile = COVER.bindingFile) {
@@ -3333,12 +3301,12 @@ var text3 = (path) => {
   }
 };
 function repoRoot(dir) {
-  let at3 = resolve6(dir);
+  let at2 = resolve6(dir);
   for (; ; ) {
-    if (exists(join8(at3, ".git"))) return at3;
-    const up = dirname3(at3);
-    if (up === at3) return null;
-    at3 = up;
+    if (exists(join8(at2, ".git"))) return at2;
+    const up = dirname3(at2);
+    if (up === at2) return null;
+    at2 = up;
   }
 }
 function startHook(settings, mark) {
@@ -3502,6 +3470,69 @@ function startWord(c) {
   return holon && role2 ? wordsIn(RITUAL_START, lang2).start({ graph, holon, role: role2 }) : wordsIn(RITES, lang2).early(graph);
 }
 
+// js/shared/ritualsegments.ts
+function segments(command) {
+  const out2 = [];
+  let cur = "";
+  let quote2 = "";
+  const substitutions = [];
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i] ?? "";
+    if (quote2 === "'") {
+      if (c === "'") quote2 = "";
+      cur += c;
+      continue;
+    }
+    if (c === "\\") {
+      cur += c + (command[++i] ?? "");
+      continue;
+    }
+    if (c === "$" && command[i + 1] === "(") {
+      substitutions.push({ cur, quote: quote2, depth: 0 });
+      cur = "";
+      quote2 = "";
+      i++;
+      continue;
+    }
+    if (quote2 === '"') {
+      if (c === '"') quote2 = "";
+      cur += c;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      quote2 = c;
+      cur += c;
+      continue;
+    }
+    const substitution = substitutions.at(-1);
+    if (substitution && c === "(") substitution.depth++;
+    if (substitution && c === ")") {
+      if (substitution.depth === 0) {
+        out2.push({ text: cur.trimStart(), next: ")" });
+        cur = substitution.cur + "$()";
+        quote2 = substitution.quote;
+        substitutions.pop();
+        continue;
+      }
+      substitution.depth--;
+    }
+    if (c === "&" && command[i - 1] === ">" && command[i - 2] !== "\\" || !";&|()\n".includes(c)) {
+      cur += c;
+      continue;
+    }
+    const next = (c === "&" || c === "|") && command[i + 1] === c ? c + c : c;
+    out2.push({ text: cur.trimStart(), next });
+    i += next.length - 1;
+    cur = "";
+  }
+  out2.push({ text: cur.trimStart(), next: "" });
+  while (substitutions.length) {
+    const frame = substitutions.pop();
+    if (frame) out2.push({ text: (frame.cur + "$()").trimStart(), next: "" });
+  }
+  return out2;
+}
+
 // js/shared/trunkpush.ts
 import { execFileSync } from "node:child_process";
 var TRUNK = /^(?:refs\/heads\/)?(?:main|master)$/;
@@ -3541,34 +3572,41 @@ var namesTrunk = (runs) => runs.some((args2) => (targets(args2) ?? []).some((r) 
 var refFlags = (output) => [...output.matchAll(REF_LINE)].map((m) => m[1] ?? "");
 var REF_LIKE = /^ ?[ *+\-!=][\t ](?=.* -> |\s*\[|\s*[0-9a-f]{4,}\.\.)/;
 var unreadRefLines = (output) => output.split("\n").filter((l) => REF_LIKE.test(l) && !new RegExp(REF_LINE.source).test(l)).length;
-function toTrunk(runs, output, cwd, quiet2 = false) {
+function toTrunk(runs, output, cwd, quiet3 = false) {
   const printed = [...output.matchAll(REF_LINE)].map((m) => m[2] ?? "");
   if (printed.length) return printed.some((r) => TRUNK.test(r));
   const branch = () => cwd ? git(cwd, "symbolic-ref", "--short", "-q", "HEAD") : "";
-  if (quiet2) return namesTrunk(runs) ? true : isTrunk(branch()) ? null : false;
+  if (quiet3) return namesTrunk(runs) ? true : isTrunk(branch()) ? null : false;
   return runs.some(
     (args2) => (targets(args2) ?? []).some((r) => TRUNK.test(r === "HEAD" ? branch() : r))
   );
 }
 
 // js/shared/ritualjudge.ts
-var ARG = String.raw`(?:>&|\\.|'[^']*'|"(?:[^"\\]|\\.)*"|[^;&|)\n'"\\])*`;
 var ENV = String.raw`(?:env +)?(?:[A-Za-z_]+=\S+ +)*`;
 var PUSH = String.raw`${ENV}git(?: -C \S+)* push`;
-var at = (head2, noop) => String.raw`(?:^|[;&|(\n] *)${head2}(?=[ ;&|)\n]|$)(?!${ARG} (?:${noop})(?:[ ;&|)\n]|$))`;
-var PULL = new RegExp(
-  at(String.raw`${ENV}git(?: -C \S+)* (?:checkout|switch)`, "-h|--help") + String.raw` (?:main|master)(?=[ ;&|)\n]|$)` + String.raw`(?:${ARG}(?:&&|;|\n))+ *${ENV}git(?: -C \S+)* pull(?=[ ;&|)\n]|$)`
-);
 var REFUSED = /^(?:fatal:|error:| ! \[(?:remote )?rejected\])/m;
 var PUSH_REPORT = /To [^\n]+(?:\n [!=] .*)*\n [ *+-]/;
 var HELD = /^(?:[Ee]rror:|fatal:|GraphQL:|X )|not mergeable|merge failed/m;
 var TAGS_OUT = /^(?=[\s\S]*\n [*] \[new tag\])(?![\s\S]*\n (?:[ +-] |\* (?!\[new tag\])))/;
-var QUIET = new RegExp(
-  String.raw`^(?:${ARG}[;&|(\n] *)*` + PUSH + String.raw`(?=[ ;&|)\n]|$)(?!${ARG} (?:-h|--help)(?:[ ;&|)\n]|$))` + ARG + String.raw` (?:-q|--quiet)(?=[ ;&|)\n]|$)`
+var pushHead = new RegExp(String.raw`^${PUSH}(?=[ \t]|$)`);
+var checkoutHead = new RegExp(
+  String.raw`^${ENV}git(?: -C \S+)* (?:checkout|switch) (?:main|master)(?=[ \t]|$)`
 );
+var pullHead = new RegExp(String.raw`^${ENV}git(?: -C \S+)* pull(?=[ \t]|$)`);
+var quiet = (c) => pushRuns(c).some((args2) => {
+  const ws = words2(args2);
+  return !ws.some((w) => w === "-h" || w === "--help") && ws.some((w) => w === "-q" || w === "--quiet");
+});
 function ran(c, head2, noop, said) {
-  if (!new RegExp(at(head2, noop)).test(c.command)) return false;
-  const last = new RegExp(at(head2, noop) + ARG + String.raw`\s*(?:&&|$)`).test(c.command);
+  const re = new RegExp(String.raw`^${head2}(?=[ \t]|$)`);
+  const noops = new Set(noop.split("|"));
+  const found = segments(c.command.trimEnd()).filter((s) => {
+    const m = re.exec(s.text);
+    return m && !words2(s.text.slice(m[0].length)).some((w) => noops.has(w));
+  });
+  if (!found.length) return false;
+  const last = found.some((s) => s.next === "&&" || s.next === "");
   return (c.exit ?? 0) === 0 && last || said.test(c.output);
 }
 function tagOnly(args2) {
@@ -3599,8 +3637,11 @@ function tagOnly(args2) {
   return refs.length === 1 && !tags && /^(?!refs\/|tag$)[^:+]+$/.test(refs[0] ?? "") ? "bare" : "no";
 }
 var pushRuns = (c) => {
-  const all = new RegExp(String.raw`(?:^|[;&|(\n] *)${PUSH}(?=[ ;&|)\n]|$)(${ARG})`, "g");
-  return [...c.command.matchAll(all)].map((m) => m[1] ?? "");
+  if (!c.command.includes("push")) return [];
+  return segments(c.command).flatMap(({ text: text4 }) => {
+    const m = pushHead.exec(text4);
+    return m ? [text4.slice(m[0].length)] : [];
+  });
 };
 function tagsOnly(c) {
   const kinds = pushRuns(c).map(tagOnly);
@@ -3614,17 +3655,18 @@ function quietLanded(c, cwd) {
   return head2 !== "" && head2 === git(cwd, "rev-parse", "@{push}") && (!trunk || namesTrunk(pushRuns(c)));
 }
 function exitRefused(c) {
-  const last = new RegExp(at(PUSH, "-h|--help") + ARG + String.raw`\s*$`);
-  return c.exit != null && c.exit !== 0 && last.test(c.command) && !PUSH_REPORT.test(c.output);
+  return c.exit != null && c.exit !== 0 && segments(c.command.trimEnd()).some(
+    (s) => s.next === "" && pushHead.test(s.text) && !words2(s.text).some((w) => w === "-h" || w === "--help")
+  ) && !PUSH_REPORT.test(c.output);
 }
 function pushed(c, cwd) {
   if (REFUSED.test(c.output) || tagsOnly(c) || exitRefused(c)) return false;
   if (ran(c, PUSH, "-h|--help", PUSH_REPORT)) return true;
-  return QUIET.test(c.command) && !c.command.includes("<<") && quietLanded(c, cwd);
+  return !c.command.includes("<<") && quiet(c) && quietLanded(c, cwd);
 }
 function pushedTo(c, cwd) {
   if (!pushed(c, cwd)) return null;
-  const to = toTrunk(pushRuns(c), c.output, cwd, QUIET.test(c.command));
+  const to = toTrunk(pushRuns(c), c.output, cwd, quiet(c));
   return to === null ? null : to ? "trunk" : "branch";
 }
 function pushedAgain(c) {
@@ -3635,7 +3677,17 @@ function pushedAgain(c) {
 function merged(c) {
   if (HELD.test(c.output)) return false;
   const noop = "-h|--help|--auto|--disable-auto";
-  return ran(c, "gh pr merge", noop, /(Merged|Squashed and merged|Rebased and merged) pull request/) || ran(c, "fj pr merge", noop, /Merged PR #/) || (c.exit ?? 0) === 0 && PULL.test(c.command);
+  return ran(c, "gh pr merge", noop, /(Merged|Squashed and merged|Rebased and merged) pull request/) || ran(c, "fj pr merge", noop, /Merged PR #/) || (c.exit ?? 0) === 0 && c.command.includes("pull") && (() => {
+    let checkout = false;
+    for (const s of segments(c.command)) {
+      if (checkout && pullHead.test(s.text)) return true;
+      const match = checkoutHead.exec(s.text);
+      if (match && !words2(s.text.slice(match[0].length)).some((w) => w === "-h" || w === "--help"))
+        checkout = true;
+      if (!["&&", ";", "\n"].includes(s.next)) checkout = false;
+    }
+    return false;
+  })();
 }
 
 // js/shared/ritenotes.ts
@@ -4149,8 +4201,8 @@ function appendJournal(path, msg) {
     if (!lines.length) return;
     mkdirSync3(CFG.authDir, { recursive: true, mode: 448 });
     rotateJournal(path, 128e3);
-    const at3 = `${(/* @__PURE__ */ new Date()).toISOString()} pid=${process.pid} ${BUILD}`;
-    appendFileSync2(path, lines.map((l) => `${at3} ${l}
+    const at2 = `${(/* @__PURE__ */ new Date()).toISOString()} pid=${process.pid} ${BUILD}`;
+    appendFileSync2(path, lines.map((l) => `${at2} ${l}
 `).join(""), { mode: 384 });
   } catch {
   }
@@ -6681,13 +6733,13 @@ var entryOf = (channel, id, fields) => ({
 var muxes = /* @__PURE__ */ new Map();
 var replay = null;
 var onFellBack = (fn) => void (replay = fn);
-var at2 = (url) => {
+var at = (url) => {
   const secret = url ? secretOf(url) : null;
   const m = url && secret ? muxes.get(muxUrlOf(url)) : void 0;
   return m && secret ? { m, secret } : null;
 };
 function tickFor(url, scope, fields, lost) {
-  const h = at2(url);
+  const h = at(url);
   const s = h?.m.heldOf(h.secret);
   if (!h || !s || !h.m.carries(h.secret)) return false;
   if (!s.live || !s.channel) return holdEarly(s, { url: url ?? "", scope, fields, lost }), true;
@@ -6696,11 +6748,11 @@ function tickFor(url, scope, fields, lost) {
   return seats.length > 0;
 }
 var onDispatcher = (url) => {
-  const h = at2(url);
+  const h = at(url);
   return !!h && h.m.carries(h.secret);
 };
 var liveOnDispatcher = (url) => {
-  const h = at2(url);
+  const h = at(url);
   return !!h && h.m.carries(h.secret) && !!h.m.liveOf(h.secret);
 };
 
@@ -7050,13 +7102,13 @@ function firstLineSpawn(text4) {
   const first = text4.split(/\r?\n/, 1)[0];
   if (!first.startsWith(SPAWN_LINE)) return void 0;
   const body = first.slice(SPAWN_LINE.length);
-  const at3 = body.indexOf("{");
-  if (at3 < 0 || body.slice(0, at3).trim() !== "") return invalid();
+  const at2 = body.indexOf("{");
+  if (at2 < 0 || body.slice(0, at2).trim() !== "") return invalid();
   let end = -1;
   let depth = 0;
   let quoted = false;
   let escaped = false;
-  for (let i = at3; i < body.length; i++) {
+  for (let i = at2; i < body.length; i++) {
     const ch = body[i];
     if (escaped) escaped = false;
     else if (quoted && ch === "\\") escaped = true;
@@ -7069,7 +7121,7 @@ function firstLineSpawn(text4) {
     }
   }
   if (end < 0) return invalid();
-  const { pair, karta } = spawnLine(body.slice(at3, end + 1), true);
+  const { pair, karta } = spawnLine(body.slice(at2, end + 1), true);
   const role2 = karta === void 0 ? {} : { karta };
   const below = (() => {
     if (text4.length === first.length) return "";
@@ -7805,8 +7857,8 @@ function noteRefusal(reason) {
   if (first) grantLog(`grant refused: ${reason}`);
 }
 function refusalStands() {
-  const at3 = loadGrantState().refused_at;
-  return !!at3 && Date.now() - at3 < REFUSED_KNOCK_MS;
+  const at2 = loadGrantState().refused_at;
+  return !!at2 && Date.now() - at2 < REFUSED_KNOCK_MS;
 }
 
 // js/bridge/auth.ts
@@ -9214,11 +9266,11 @@ function createFirstStep(route) {
       const g = gate;
       if (!g || payload?.agent !== g.agent) return next();
       const end = Date.now() + capMs();
-      const quiet2 = Math.min(QUIET_MS, capMs() / 3);
+      const quiet3 = Math.min(QUIET_MS, capMs() / 3);
       let since = null;
       while (wait && !g.held.length && !payload?.signal?.aborted && Date.now() < end) {
         if (attached()) since ??= Date.now();
-        if (since !== null && Date.now() - since >= quiet2) break;
+        if (since !== null && Date.now() - since >= quiet3) break;
         await new Promise((r) => {
           g.wake = r;
           setTimeout(r, LOOK_MS3).unref?.();
@@ -9243,8 +9295,8 @@ function createFirstStep(route) {
         return d;
       }
       const msgs = d.messages;
-      const at3 = msgs.findIndex((x) => x?.source?.kind === "runtime-context");
-      const cut = at3 < 0 ? msgs.length : at3;
+      const at2 = msgs.findIndex((x) => x?.source?.kind === "runtime-context");
+      const cut = at2 < 0 ? msgs.length : at2;
       const words3 = held.map((h) => h.m);
       held.forEach((h) => h.done());
       return { ...d, messages: [...msgs.slice(0, cut), ...words3, ...msgs.slice(cut)] };
@@ -9270,7 +9322,7 @@ function countLine(lang2) {
 }
 var head = (lang2) => [false, true].flatMap((legacy) => [STALE[lang2].head(1, 1, legacy), STALE[lang2].head(2, 1, legacy)]).map((h) => esc4(flat2(h)).replace(/\d+/g, String.raw`\d+`));
 var LINE = `(?:${LANGS.map(countLine).join("|")})`;
-var QUIET2 = new RegExp(`^(?:${LANGS.flatMap(head).join("|")})?(?:${LINE})+$`);
+var QUIET = new RegExp(`^(?:${LANGS.flatMap(head).join("|")})?(?:${LINE})+$`);
 function compact2(lang2) {
   const T5 = FRAME_TEXT[lang2];
   const realm = String.raw`(?:\(realm="(?:[^"\\]|\\.)*"\))?`;
@@ -9320,11 +9372,11 @@ var unmarked = (text4) => {
   const t = flat2(text4);
   return t.startsWith(FRAME_MARK) ? t.slice(FRAME_MARK.length) : t;
 };
-function quiet(text4) {
+function quiet2(text4) {
   const whole = unmarked(text4);
   const body = unmarked(withoutHintBlock(text4));
   const withoutCards = body.replace(CARDS, "");
-  return withoutCards !== whole && !withoutCards || QUIET2.test(withoutCards) || COMPACT.test(withoutCards);
+  return withoutCards !== whole && !withoutCards || QUIET.test(withoutCards) || COMPACT.test(withoutCards);
 }
 
 // js/dsh/turnend.ts
@@ -9365,7 +9417,7 @@ function createTurnEnds(opts) {
     const byId = typeof m?.id === "string" && take(m.id);
     if (byId) take(textOf3(m?.content));
     if (byId || take(text4)) {
-      if (!quiet(text4)) t.framed = true;
+      if (!quiet2(text4)) t.framed = true;
     } else if (WAKES.has(text4.trim())) t.woken = true;
     else if (m?.source?.kind === "user" && !marked(text4) && (opts.watched?.() ?? true)) {
       t.human = true;
