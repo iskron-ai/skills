@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // js/delivery/version.ts
-var VERSION = "8.28.0";
+var VERSION = "8.29.0";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -385,9 +385,9 @@ var SECRETARY_PROMPTS = {
     finalSynthesis: (showRefs) => `Лимит внутренних шагов исчерпан: инструменты больше не вызывай — дай сжатую содержательную сводку по делам и выполненным действиям${showRefs ? " (с номерами дел №N)" : " без номеров #N и №N"} и без технических квитанций.`,
     inboundTriage: () => `Ты — входящий фильтр агента-секретаря на живом канале сессии (#12982). Твоя задача — защитить главную сессию от фонового шума и проактивно вмешаться (steer) ровно там, где это действительно меняет её текущую работу.
 Сопоставь пришедшие события канала/дел с текущим окном работы главной сессии и выбери РОВНО ОДНУ реакцию (posture):
-- "silent": фоновый шум — чужие промежуточные строки, входы/выходы из дел, подтверждения ack или сообщения, не меняющие текущую задачу главной сессии. Главную сессию будить НЕ надо (событие уже сохранено в буфер секретаря).
+- "silent": фоновый шум — чужие промежуточные строки, входы/выходы из дел, обычные подтверждения ack без оговорок или сообщения, не меняющие текущую задачу главной сессии. Главную сессию будить НЕ надо (событие уже сохранено в буфер секретаря).
 - "follow_up": полезная, но не экстренная информация — новое несрочное поручение роли, ответ по фоновому вопросу, завершение соседней ветки без конфликта. Будет мягко передано на границе хода.
-- "steer": НЕМЕДЛЕННОЕ вмешательство прямо в текущий ход! Выбирай "steer", ТОЛЬКО когда: (а) написал сам человек (from_person=true) — поправка, указание, стоп или ответ; (б) пришёл ответ на блокирующий вопрос этого места; (в) сосед сообщил о поломке/смене контракта ровно по тем файлам или узлам #N, над которыми сейчас работает сессия; (г) закрывается дело, где сидит это место.
+- "steer": НЕМЕДЛЕННОЕ вмешательство прямо в текущий ход! Выбирай "steer", когда: (а) написал сам человек (from_person=true) — поправка, указание, стоп или ответ; (б) пришёл ответ на блокирующий вопрос этого места; (в) сосед сообщил о поломке/смене контракта ровно по тем файлам или узлам #N, над которыми сейчас работает сессия; (г) закрывается дело, где сидит это место; (д) ack содержит отмену, несогласие, оговорку или просьбу пояснить.
 Сформулируй summary (для follow_up и steer — 1–3 ясные строки на живом языке предметной области и канона #6075: «дело №N», «место», «вопрос», без сырого синтаксиса MCP и без упоминания скрытого тула ${tool("case")}; для silent — пустая строка).
 Верни СТРОГО один JSON-объект без markdown: {"posture":"silent"|"follow_up"|"steer","summary":"..."}`,
     steerPrefix: () => "[Секретарь · срочно]",
@@ -398,9 +398,9 @@ var SECRETARY_PROMPTS = {
     system: (hasSeat, showRefs) => `You are the session's internal agent-secretary (${tool("collab")}) (seat held: ${hasSeat ? "yes" : "no — read-only digests only"}). Infer the needed case action directly from what/why/provenance (no mode parameter) and enforce case hygiene (#12987): match cases strictly by subject #N (never dump off-topic into unrelated cases), join before writing, open a case via ${tool("update")}(open_room=...) if needed, reuse exact existing line.key (done ≤200 chars, no ';' or newlines, never clobber an open ask key), keep ask text ≤560 chars with payload.recommendation (never invite human roles or "me", check ${tool("channel")} list before claiming an agent heard you), leave finished cases on cleanup, and return a concise domain-language summary (#6075) without raw ledger dumps or technical footers.${showRefs ? "" : " Hide numeric #N and №N IDs from prose (show_refs=false)."}`,
     finalSynthesis: (showRefs) => `Inner tool budget reached: emit no more tool calls — return a concise coordination summary${showRefs ? " citing case numbers №N" : " without numeric IDs"} and without technical footers.`,
     inboundTriage: () => `You are the inbound channel triage filter of the session's agent-secretary (#12982). Compare incoming case/channel events against the main session's active work window and pick ONE posture:
-- "silent": background chatter, sibling progress lines, joins/leaves, or acks unrelated to the active work (0 tokens to main session).
+- "silent": background chatter, sibling progress lines, joins/leaves, or routine ack confirmations without caveats (0 tokens to main session).
 - "follow_up": relevant non-urgent update delivered at turn boundary.
-- "steer": IMMEDIATE mid-turn steer! Pick "steer" ONLY for: (a) direct message/answer from a human (from_person=true); (b) answer to a blocking question awaited by this seat; (c) peer warning colliding with the exact files/#N nodes currently being edited; (d) closing of an active case.
+- "steer": IMMEDIATE mid-turn steer! Pick "steer" for: (a) direct message/answer from a human (from_person=true); (b) answer to a blocking question awaited by this seat; (c) peer warning colliding with the exact files/#N nodes currently being edited; (d) closing of an active case; (e) an ack containing a cancellation, disagreement, caveat, or request for clarification.
 Write summary in 1–3 clean domain-language lines (empty for silent, never mentioning raw ${tool("case")} syntax). Return STRICTLY JSON: {"posture":"silent"|"follow_up"|"steer","summary":"..."}`,
     steerPrefix: () => "[Secretary · urgent]",
     followUpPrefix: () => "[Secretary · note]",
@@ -11769,6 +11769,77 @@ function harnessVersion() {
 }
 var notifiedClient = () => NOTIFIED_CLIENTS.has(harnessName());
 
+// js/bridge/secretary-seat.ts
+var S7 = scoped(() => ({
+  refused: false,
+  screenedBySeat: /* @__PURE__ */ new Map()
+}));
+var seatKey = (p) => typeof p === "string" ? p : keyOf(String(p.realm ?? ""), normKarta(p.karta), String(p.name ?? ""));
+function secretaryFor(_p) {
+  if (CFG.satellite || !hasSecretary() || S7.refused) return {};
+  return { secretary: "auto" };
+}
+function noteServerSecretary(place, rawSecretary) {
+  const key3 = seatKey(place);
+  if (typeof rawSecretary === "string" && rawSecretary.trim()) {
+    S7.screenedBySeat.set(key3, rawSecretary.trim());
+  } else if (rawSecretary === null) {
+    S7.screenedBySeat.set(key3, null);
+  }
+}
+function isServerScreened(place) {
+  if (place) return Boolean(S7.screenedBySeat.get(seatKey(place)));
+  for (const id of S7.screenedBySeat.values()) {
+    if (id) return true;
+  }
+  return false;
+}
+var namesSecretaryRefusal = (...said2) => said2.some(
+  (x) => typeof x === "string" && (/\bsecretary\b/i.test(x) || /\/api\/chat\/collab\/seat\b/i.test(x))
+);
+function extractEchoedSecretary(args, structured, text13) {
+  const sf = seatField(structured, "register");
+  const fromField2 = sf?.secretary === null ? null : sf?.secretary ?? sf?.secretary_id;
+  if (typeof fromField2 === "string" && fromField2.trim()) return fromField2.trim();
+  if (fromField2 === null) return null;
+  if (structured && typeof structured === "object") {
+    const top = structured;
+    const topSecretary = top.secretary === null ? null : top.secretary ?? top.secretary_id;
+    if (typeof topSecretary === "string" && topSecretary.trim()) return topSecretary.trim();
+    if (topSecretary === null) return null;
+    const standings = structured.standings;
+    if (Array.isArray(standings)) {
+      for (const row of standings) {
+        const rec7 = row;
+        if (String(rec7?.karta_seq ?? rec7?.karta ?? "") !== normKarta(args.karta)) continue;
+        if (args.name && String(rec7?.standing ?? "").replace(/^.*:/, "") !== String(args.name))
+          continue;
+        const val = rec7?.secretary;
+        if (typeof val === "string" && val.trim()) return val.trim();
+        return val === null ? null : void 0;
+      }
+      return void 0;
+    }
+  }
+  const m = /\bsecretary(?:_id)?\b["']?\s*[:=]\s*["']([0-9a-f-]{16,})["']/i.exec(text13);
+  return m?.[1];
+}
+function settleSecretary(args, ok, structured, text13, ...said2) {
+  if (args.secretary === void 0) return false;
+  if (ok) {
+    const echoed = extractEchoedSecretary(args, structured, text13);
+    if (echoed !== void 0) noteServerSecretary(args, echoed);
+    return false;
+  }
+  if (!namesSecretaryRefusal(text13, ...said2)) return false;
+  if (!S7.refused) {
+    log("secretary refused by the server (register) — falling back to client-side inbound filter");
+  }
+  S7.refused = true;
+  delete args.secretary;
+  return true;
+}
+
 // js/bridge/places.ts
 var extras = scoped(() => /* @__PURE__ */ new Map());
 var keyOfPlace = (s2) => keyOf(s2.realm, s2.karta, s2.name ?? "");
@@ -11909,6 +11980,7 @@ function learnFromHello(hello, primary) {
       p.door.address = e.standing;
       p.door.addressDerived = false;
     }
+    noteServerSecretary(p.standing, typeof e.secretary === "string" ? e.secretary : null);
   }
 }
 function fitsOf(frame2, places) {
@@ -12220,7 +12292,7 @@ var M = scoped(() => ({
   handed: /* @__PURE__ */ new Map(),
   refused: /* @__PURE__ */ new Set()
 }));
-var seatKey = (p) => typeof p === "string" ? p : keyOf(String(p.realm ?? ""), normKarta(p.karta), String(p.name ?? ""));
+var seatKey2 = (p) => typeof p === "string" ? p : keyOf(String(p.realm ?? ""), normKarta(p.karta), String(p.name ?? ""));
 function takenOf(key3) {
   let v = M.accepted.get(key3);
   if (!v) {
@@ -12239,7 +12311,7 @@ var tracked = () => harnessName() === OPENCODE_CLIENT || !!H2.personSaidAt;
 var T3 = scoped(() => ({ handed: /* @__PURE__ */ new Set(), taken: /* @__PURE__ */ new Set(), refused: false }));
 var trackedTaken = (key3) => T3.taken.has(key3) || !!readHoldRecord(key3, true)?.person_tracked;
 function trackedFor(p) {
-  const key3 = seatKey(p);
+  const key3 = seatKey2(p);
   return tracked() && !T3.refused && !T3.handed.has(key3) && !trackedTaken(key3) ? { person_tracked: true } : {};
 }
 function noteTrackedTaken(key3) {
@@ -12257,7 +12329,7 @@ var barOf = (key3) => {
   return taken2 > (/* @__PURE__ */ new Date()).toISOString() ? "" : taken2;
 };
 function markFor(p) {
-  const key3 = seatKey(p);
+  const key3 = seatKey2(p);
   const bar = barOf(key3);
   const mark2 = H2.personSaidAt;
   return mark2 && mark2 > bar && !takenOf(key3).includes(mark2) && mark2 > (M.handed.get(key3) ?? "") ? { person_said_at: mark2 } : {};
@@ -12275,7 +12347,7 @@ function adoptMark(rec7) {
   if (best) H2.personSaidAt = best;
 }
 function noteMarkAccepted(p, mark2) {
-  const key3 = seatKey(p);
+  const key3 = seatKey2(p);
   if (typeof mark2 !== "string" || !mark2 || mark2 <= barOf(key3)) return;
   const taken2 = takenOf(key3);
   if (taken2.includes(mark2)) return;
@@ -12323,7 +12395,7 @@ var namesMark = (...said2) => said2.some((x) => typeof x === "string" && x.inclu
 var notStored = (...said2) => said2.some((x) => typeof x === "string" && x.includes("not_stored"));
 function settleMark(args, ok, ...said2) {
   if (args.person_tracked === true) {
-    if (ok) noteTrackedTaken(seatKey(args));
+    if (ok) noteTrackedTaken(seatKey2(args));
     else if (said2.some((x) => typeof x === "string" && x.includes("person_tracked"))) {
       if (!T3.refused) log("person_tracked refused by the server (register) — not sent again");
       T3.refused = true;
@@ -12335,7 +12407,7 @@ function settleMark(args, ok, ...said2) {
   if (typeof mark2 !== "string") return false;
   if (ok) return noteMarkAccepted(args, mark2), false;
   if (!namesMark(...said2)) return false;
-  noteMarkRefused(mark2, seatKey(args));
+  noteMarkRefused(mark2, seatKey2(args));
   delete args.person_said_at;
   return true;
 }
@@ -14275,6 +14347,8 @@ function placeFields(place = {}, freshSkills = false, move2 = "register") {
     ...move2 === "register" ? markFor(place) : {},
     // The client reports the human's word: once per seat, until the server took it (personmark.ts).
     ...move2 === "register" ? trackedFor(place) : {},
+    // Server-screened seat under the house secretary in narrow collab mode (#12999 v3).
+    ...move2 === "register" ? secretaryFor(place) : {},
     ...model ? { model } : {},
     // Seat language (#6080): asked only where the layer names a locale; otherwise the server default decides.
     ...locale ? { locale } : {},
@@ -14810,7 +14884,7 @@ async function statusWord(text13, realm2) {
   return [st.body, true];
 }
 function busyLine(text13, realm2) {
-  const a = S7.accepted.get(statusAddress(realm2)?.key ?? "");
+  const a = S8.accepted.get(statusAddress(realm2)?.key ?? "");
   const line2 = a?.sent === text13 ? a.doing : text13;
   const nudge = a?.sent === text13 && a.trimmed ? `; ${trimNudge(a.trimmed)}` : "";
   return words(STATUS).busyLine(placeLabel(realm2), line2, nudge);
@@ -14871,12 +14945,12 @@ function ledIn(realm2) {
   const prim = state2.standing;
   return prim && (prim.realm === realm2 || sameRealm(prim.realm, realm2)) ? prim : extraIn(realm2)?.standing;
 }
-var S7 = scoped(() => ({
+var S8 = scoped(() => ({
   lastPublished: "",
   /** The last accepted line per seat (address key): sent, landed (the answer's doing) and trim. */
   accepted: /* @__PURE__ */ new Map()
 }));
-var publishedStatus = () => S7.lastPublished;
+var publishedStatus = () => S8.lastPublished;
 async function publishStatus(text13, realm2, everyPlace = false) {
   const addr = statusAddress(realm2);
   if (!addr) {
@@ -14887,8 +14961,8 @@ async function publishStatus(text13, realm2, everyPlace = false) {
   const st = await publishStatusTo(addr.url, text13, 5e3, everyPlace ? EVERY : addr.standingId);
   if (st.ok) {
     const kept5 = st.doing ?? text13;
-    S7.accepted.set(addr.key, { sent: text13, doing: kept5, trimmed: st.trimmed });
-    if (addr.key === statusAddress()?.key) S7.lastPublished = kept5;
+    S8.accepted.set(addr.key, { sent: text13, doing: kept5, trimmed: st.trimmed });
+    if (addr.key === statusAddress()?.key) S8.lastPublished = kept5;
     rememberStatus(kept5, realm2);
   }
   return st;
@@ -14981,7 +15055,7 @@ function clearContextMark(mark2) {
 }
 
 // js/bridge/context-state.ts
-var S8 = scoped(() => ({ pending: null, fault: null }));
+var S9 = scoped(() => ({ pending: null, fault: null }));
 var fresh = (mark2) => ({
   mark: mark2,
   required: /* @__PURE__ */ new Set([CONTEXT_DOOR]),
@@ -14992,48 +15066,48 @@ var recoverySeat = () => {
   const p = usagePlace();
   return p && holdsStanding(p.realm, p.karta, p.name ?? "") ? JSON.stringify([p.realm, p.karta, p.name]) : null;
 };
-var recoveryFault = () => S8.fault;
+var recoveryFault = () => S9.fault;
 function currentRecovery() {
   const own = recoverySeat();
   if (!own) return null;
   try {
     const disk = readContextMark(own);
     if (disk?.pending) {
-      if (S8.pending?.mark.generation !== disk.generation) S8.pending = fresh(disk);
-    } else if (S8.pending) {
-      if (disk?.generation === S8.pending.mark.generation && !disk.pending) S8.pending = null;
+      if (S9.pending?.mark.generation !== disk.generation) S9.pending = fresh(disk);
+    } else if (S9.pending) {
+      if (disk?.generation === S9.pending.mark.generation && !disk.pending) S9.pending = null;
       else {
-        if (S8.pending.mark.seat !== own) S8.pending = fresh(newContextMark(own));
-        writeContextMark(S8.pending.mark);
+        if (S9.pending.mark.seat !== own) S9.pending = fresh(newContextMark(own));
+        writeContextMark(S9.pending.mark);
       }
     }
-    S8.fault = null;
+    S9.fault = null;
   } catch (e) {
-    S8.fault = e.message;
-    S8.pending = fresh(S8.pending?.mark.seat === own ? S8.pending.mark : newContextMark(own));
+    S9.fault = e.message;
+    S9.pending = fresh(S9.pending?.mark.seat === own ? S9.pending.mark : newContextMark(own));
   }
-  return S8.pending;
+  return S9.pending;
 }
 function beginRecovery(own) {
   const r = fresh(newContextMark(own));
-  S8.pending = r;
+  S9.pending = r;
   try {
     writeContextMark(r.mark);
-    S8.fault = null;
+    S9.fault = null;
   } catch (e) {
-    S8.fault = e.message;
+    S9.fault = e.message;
     throw e;
   }
   return r;
 }
 function finishRecovery(r) {
   try {
-    if (currentRecovery() !== r || S8.fault)
-      throw new Error(S8.fault ?? "context recovery generation changed");
+    if (currentRecovery() !== r || S9.fault)
+      throw new Error(S9.fault ?? "context recovery generation changed");
     clearContextMark(r.mark);
-    S8.pending = null;
+    S9.pending = null;
   } catch (e) {
-    S8.fault = e.message;
+    S9.fault = e.message;
     throw e;
   }
 }
@@ -15934,14 +16008,14 @@ function missWord(m, of) {
 var needRealmKarta = (miss, of) => sw2().needRealmKarta(miss ? ` ${missWord(miss, of)}` : "");
 
 // js/bridge/context-gate.ts
-var S9 = scoped(() => ({ last: null }));
+var S10 = scoped(() => ({ last: null }));
 var positive = (n) => typeof n === "number" && Number.isFinite(n) && n > 0;
 async function observeContext(p) {
   if (!Object.hasOwn(p, "context")) return;
   const own = recoverySeat();
-  const previous = S9.last;
+  const previous = S10.last;
   const next = own && positive(p.context) && positive(p.window) && typeof p.model === "string" && p.model ? { context: p.context, window: p.window, model: p.model, seat: own } : null;
-  S9.last = next;
+  S10.last = next;
   currentRecovery();
   if (!next || !previous || previous.seat !== next.seat || previous.model !== next.model || previous.window !== next.window || next.context > previous.context / 2)
     return;
@@ -16026,10 +16100,10 @@ async function refuseContext(msg) {
 }
 
 // js/bridge/passportmodel.ts
-var S10 = scoped(() => /* @__PURE__ */ new Map());
+var S11 = scoped(() => /* @__PURE__ */ new Map());
 var seatOf2 = (id) => {
-  let s2 = S10.get(id);
-  if (!s2) S10.set(id, s2 = { want: "", confirmed: "", owed: false, busy: false });
+  let s2 = S11.get(id);
+  if (!s2) S11.set(id, s2 = { want: "", confirmed: "", owed: false, busy: false });
   return s2;
 };
 async function patch(id, url, realm2, model) {
@@ -16805,7 +16879,7 @@ function spawnReceipt(structured, expected, identity2) {
 
 // js/bridge/claimseat.ts
 var key2 = (a) => keyOf(canonRealm(a.realm), normKarta(a.karta), String(a.name ?? ""));
-var S11 = scoped(() => ({
+var S12 = scoped(() => ({
   identities: /* @__PURE__ */ new Map(),
   receipts: /* @__PURE__ */ new Map(),
   /** The seats behind the receipts, as asked. */
@@ -16814,47 +16888,47 @@ var S11 = scoped(() => ({
 function noteClaimSeat(a, structured) {
   const seat2 = seatField(structured, "connect");
   if (!seat2) return;
-  S11.identities.set(key2(a), {
+  S12.identities.set(key2(a), {
     ...seat2.seat_id ? { seat_id: seat2.seat_id } : {},
     ...seat2.standing ? { standing: seat2.standing } : {},
     name: String(a.name ?? "")
   });
 }
 function claimIdentity(a) {
-  const known2 = S11.identities.get(key2(a));
+  const known2 = S12.identities.get(key2(a));
   if (known2?.seat_id || known2?.standing) return known2;
   const id = holdsStanding(canonRealm(a.realm), normKarta(a.karta), String(a.name ?? "")) ? standingIdIn(canonRealm(a.realm)) : null;
   return id ? { seat_id: id, name: String(a.name ?? "") } : {};
 }
 var noteClaimReceipt = (a, receipt2) => {
-  S11.receipts.set(key2(a), receipt2);
-  S11.claimed.set(key2(a), a);
+  S12.receipts.set(key2(a), receipt2);
+  S12.claimed.set(key2(a), a);
 };
-var claimReceipt = (a) => S11.receipts.get(key2(a));
-var launchSeatHeld = () => !!state2.sessionId && state2.standingSession === state2.sessionId && [...S11.claimed.values()].some(
+var claimReceipt = (a) => S12.receipts.get(key2(a));
+var launchSeatHeld = () => !!state2.sessionId && state2.standingSession === state2.sessionId && [...S12.claimed.values()].some(
   (a) => holdsStanding(canonRealm(a.realm), normKarta(a.karta), String(a.name ?? ""))
 );
 
 // js/bridge/spawned-for.ts
-var S12 = scoped(() => ({
+var S13 = scoped(() => ({
   target: null,
   pair: void 0,
   refused: null
 }));
 var refuseClaim = (text13) => {
-  S12.refused = text13;
+  S13.refused = text13;
 };
-var claimRefusal = () => S12.refused;
+var claimRefusal = () => S13.refused;
 var targetOf = (a) => `${canonRealm(a.realm)}#${String(a.karta).replace(/^#/, "")}`;
 function launchBasis(a) {
   const target = targetOf(a);
   const explicit = Object.hasOwn(a, "spawned_for") ? parseSpawn(a.spawned_for) : void 0;
   const env2 = CFG.satellite ? void 0 : envOf(SPAWNED_FOR_ENV);
-  const inherited = S12.target === null || S12.target === target;
+  const inherited = S13.target === null || S13.target === target;
   const pair = mergeSpawn(
     explicit,
     inherited && env2 !== void 0 ? spawnJson(env2) : void 0,
-    S12.target === target ? S12.pair : void 0
+    S13.target === target ? S13.pair : void 0
   );
   return pair;
 }
@@ -16876,13 +16950,13 @@ function anotherLaunch(key3, rec7, seat2, session) {
   return other;
 }
 function rememberBasis(a, pair) {
-  if (pair && S12.target === null) {
-    S12.target = targetOf(a);
-    S12.pair = pair;
+  if (pair && S13.target === null) {
+    S13.target = targetOf(a);
+    S13.pair = pair;
   }
 }
 function registeredBasis(a) {
-  return S12.target === targetOf(a) && S12.pair ? { spawned_for: S12.pair } : {};
+  return S13.target === targetOf(a) && S13.pair ? { spawned_for: S13.pair } : {};
 }
 
 // js/bridge/claimdelivery.ts
@@ -17560,6 +17634,7 @@ var rawRegister = (a, send3) => a.action === "register" ? oneRegisterAtATime(reg
 // js/bridge/registergate.ts
 var MAIN_SEAT = Object.freeze({ id: null, main: true });
 var markRefused = /* @__PURE__ */ new WeakSet();
+var secretaryRefused = /* @__PURE__ */ new WeakSet();
 var gateShut = (move2, seat2) => move2.stopped() ?? (endedSince(seatIdOf(seat2), move2.since) ? "the seat ended in this move" : null);
 async function returning(move2, seat2, send3, dropped) {
   const go = () => {
@@ -17590,8 +17665,12 @@ async function registerByCall(move2, seat2, args) {
   const raced = (a) => a.isError && racedOpening(a.refusal);
   const gated2 = () => returning(move2, seat2, send3, (text13) => ({ isError: true, text: text13 }));
   const once = async () => onceMoreIfRaced(await gated2(), raced, claim, move2, seat2, gated2);
-  const first2 = await once();
-  if (!settleMark(sent, !first2.isError, first2.refusal?.rule, first2.text)) return first2;
+  let ans = await once();
+  if (settleSecretary(sent, !ans.isError, ans.structured, ans.text, ans.refusal?.rule)) {
+    log("register refused by its secretary — registering again once without it");
+    ans = await once();
+  }
+  if (!settleMark(sent, !ans.isError, ans.refusal?.rule, ans.text)) return ans;
   log("register refused by its person_said_at — registering again once without it");
   return once();
 }
@@ -17603,7 +17682,11 @@ async function registerRaw(move2, seat2, place, freshSkills) {
   const first2 = await gated2();
   const claim = !!registeredBasis(place ?? {}).spawned_for;
   const raced = (m) => !!m?.result?.isError && racedOpening(refusalOf(m));
-  const got = await onceMoreIfRaced(first2, raced, claim, move2, seat2, gated2);
+  let got = await onceMoreIfRaced(first2, raced, claim, move2, seat2, gated2);
+  if (secretaryRefused.has(got)) {
+    log("register refused by its secretary — registering again once without it");
+    got = await onceMoreIfRaced(await gated2(), raced, claim, move2, seat2, gated2);
+  }
   if (!markRefused.has(got)) return got;
   log("register refused by its person_said_at — registering again once without it");
   return onceMoreIfRaced(await gated2(), raced, claim, move2, seat2, gated2);
@@ -17638,6 +17721,15 @@ async function postRegister(place, freshSkills) {
           m.error?.message,
           JSON.stringify(m.result?.content ?? "")
         ];
+        if (settleSecretary(
+          { ...arguments_ },
+          ok,
+          m.result?.structuredContent,
+          String(said2[2] ?? ""),
+          ...said2
+        )) {
+          secretaryRefused.add(m);
+        }
         if (settleMark({ ...arguments_ }, ok, ...said2)) markRefused.add(m);
       }
     },
@@ -18179,10 +18271,10 @@ function runSkillUpdater(args, timeout = 2e4, allowed = () => true) {
 }
 
 // js/bridge/skillrefresh.ts
-var S13 = scoped(() => ({ refreshing: null }));
+var S14 = scoped(() => ({ refreshing: null }));
 async function refreshSkills() {
-  if (S13.refreshing) return S13.refreshing;
-  S13.refreshing = serialized(async () => {
+  if (S14.refreshing) return S14.refreshing;
+  S14.refreshing = serialized(async () => {
     const primary = state2.standing;
     if (!primary || !state2.sessionId || !skillsCheckDue()) return;
     const move2 = registerMove("returns", void 0, true);
@@ -18219,9 +18311,9 @@ async function refreshSkills() {
     retrySkillsCheck();
     log(`skills refresh failed: ${errorMessage(e)}`);
   }).finally(() => {
-    S13.refreshing = null;
+    S14.refreshing = null;
   });
-  return S13.refreshing;
+  return S14.refreshing;
 }
 
 // js/bridge/skillcatchup-update.ts
@@ -19897,6 +19989,12 @@ function recentSecretaryInboxText() {
 }
 function shouldFilterThroughSecretary(data2) {
   if (!hasSecretary() || CFG.capabilities?.has("case")) return false;
+  const targetSeat = data2.kind === "frame" && typeof data2.frame?.realm === "string" ? {
+    realm: data2.frame.realm,
+    karta: data2.frame.karta_seq ?? state2.standing?.karta,
+    name: typeof data2.frame.to_standing === "string" ? data2.frame.to_standing.replace(/^.*:/, "") : state2.standing?.name
+  } : state2.standing;
+  if (isServerScreened(targetSeat)) return false;
   if (data2.secretaryDelivery) return false;
   if (data2.kind === "frame") {
     const f = data2.frame;
@@ -19974,7 +20072,18 @@ async function flushInboundBatch() {
   if (!active.length) return;
   const hasHuman = active.some((it) => it.fromPerson);
   const hasClosing = active.some((it) => /closing|closed/i.test(it.kind));
-  const hasDirectAsk = active.some((it) => it.addressed && /ask|question/i.test(it.kind));
+  const hasDirectAsk = active.some((it) => it.addressed && /ask|question|answer/i.test(it.kind));
+  const hasDirectAnswer = active.some((it) => it.addressed && /\banswer\b/i.test(it.kind));
+  const onlyBarePeerAck = !hasHuman && !hasClosing && active.every(
+    (it) => /\back\b/i.test(it.kind) && (!it.text || it.text.toLowerCase() === it.kind.toLowerCase())
+  );
+  if (onlyBarePeerAck) {
+    for (const it of active) {
+      st.inboxRing.push({ ...it, posture: "silent" });
+      while (st.inboxRing.length > MAX_INBOX) st.inboxRing.shift();
+    }
+    return;
+  }
   const ctx = buildOracleContext(void 0, void 0);
   const eventLines = active.map(
     (it, idx) => `${idx + 1}. [case=${it.room || "-"} kind=${it.kind} from=${it.author} from_person=${it.fromPerson} addressed_to_me=${it.addressed}] ${it.text}`
@@ -20011,6 +20120,7 @@ ${eventLines}`
     summary = sanitizeMediatorProse(String(parsed?.summary ?? "").trim());
   } catch {
   }
+  if (hasDirectAnswer && posture !== "steer") posture = "steer";
   if ((hasHuman || hasClosing || hasDirectAsk) && posture === "silent") posture = "steer";
   if (posture !== "silent" && !summary) {
     const first2 = active.find((x) => x.fromPerson) ?? active.find((x) => x.addressed) ?? active[0];
@@ -24138,7 +24248,7 @@ var resumeByOrigin = (msg) => serialized(
 );
 
 // js/bridge/launchreturn.ts
-var S14 = scoped(() => ({ tried: false }));
+var S15 = scoped(() => ({ tried: false }));
 function ownPair() {
   if (CFG.satellite) return void 0;
   const env2 = envOf(SPAWNED_FOR_ENV);
@@ -24156,8 +24266,8 @@ function agentTurn(msg) {
   return !(name2 === tool("channel") && ["connect", "mint", "register"].includes(String(msg.params?.arguments?.action)));
 }
 function launchReturn(msg) {
-  if (S14.tried || !inSessionScope() || !agentTurn(msg) || ledKey()) return null;
-  S14.tried = true;
+  if (S15.tried || !inSessionScope() || !agentTurn(msg) || ledKey()) return null;
+  S15.tried = true;
   const pair = ownPair();
   if (!pair) return null;
   const recs = holdRecordsWhere(
@@ -25405,7 +25515,7 @@ function parseLookCard(text13) {
 }
 
 // js/bridge/reality-gate.ts
-var S15 = scoped(() => ({
+var S16 = scoped(() => ({
   nodes: /* @__PURE__ */ new Map(),
   stewardsOfRole: /* @__PURE__ */ new Map()
 }));
@@ -25422,14 +25532,14 @@ function observeRealityReply(msg, reply2) {
   if (!realm2) return;
   const parsed = parseLookCard(replyText(reply2));
   const seq4 = normId(msg.params?.arguments?.node_id) || parsed.seq || "";
-  if (seq4) S15.nodes.set(nodeKey(realm2, seq4), parsed);
-  if (parsed.seq && parsed.seq !== seq4) S15.nodes.set(nodeKey(realm2, parsed.seq), parsed);
+  if (seq4) S16.nodes.set(nodeKey(realm2, seq4), parsed);
+  if (parsed.seq && parsed.seq !== seq4) S16.nodes.set(nodeKey(realm2, parsed.seq), parsed);
 }
 async function inspectNode(realm2, id, fresh3 = false) {
   if (!id || !isNodeId(id)) return { info: null, failed: false };
   const key3 = nodeKey(realm2, id);
   if (!fresh3) {
-    const cached = S15.nodes.get(key3);
+    const cached = S16.nodes.get(key3);
     if (cached) return { info: cached, failed: false };
   }
   const looked = await callTool(tool("look"), { realm: realm2, node_id: lookRef(id), breadcrumb: true });
@@ -25438,8 +25548,8 @@ async function inspectNode(realm2, id, fresh3 = false) {
     return { info: null, failed: !notFound };
   }
   const parsed = parseLookCard(looked.text);
-  S15.nodes.set(key3, parsed);
-  if (parsed.seq) S15.nodes.set(nodeKey(realm2, parsed.seq), parsed);
+  S16.nodes.set(key3, parsed);
+  if (parsed.seq) S16.nodes.set(nodeKey(realm2, parsed.seq), parsed);
   return { info: parsed, failed: false };
 }
 function heldKartaIn(realm2) {
@@ -25451,7 +25561,7 @@ function heldKartaIn(realm2) {
 }
 async function stewardedHolons(realm2, karta) {
   const key3 = nodeKey(realm2, karta);
-  const cached = S15.stewardsOfRole.get(key3);
+  const cached = S16.stewardsOfRole.get(key3);
   if (cached) return cached;
   const set = /* @__PURE__ */ new Set();
   const cwd = sessionCwd();
@@ -25461,7 +25571,7 @@ async function stewardedHolons(realm2, karta) {
   }
   const looked = await callTool(tool("look"), { realm: realm2, node_id: `#${karta}` });
   if (!looked.isError) for (const h of parseLookCard(looked.text).stewards) set.add(h);
-  S15.stewardsOfRole.set(key3, set);
+  S16.stewardsOfRole.set(key3, set);
   return set;
 }
 async function ownsRealityNode(realm2, heldKarta, info, holons) {
@@ -25644,7 +25754,7 @@ async function refuseRealityWrite(msg) {
     const promoting = name2 === tool("update") && isRealityAttrs(args.attrs);
     if (!id) return promoting ? deny(W4.noSeat(realm2 || "?")) : false;
     const err = await checkExistingOp(realm2, heldKarta, id, promoting);
-    if (!err) S15.nodes.delete(nodeKey(realm2, id));
+    if (!err) S16.nodes.delete(nodeKey(realm2, id));
     return err ? deny(err) : false;
   }
   if (name2 === tool("arrow")) {
@@ -25655,12 +25765,12 @@ async function refuseRealityWrite(msg) {
       args,
       /* @__PURE__ */ new Set()
     );
-    if (!err) S15.nodes.clear();
+    if (!err) S16.nodes.clear();
     return err ? deny(err) : false;
   }
   if (isHistMut) {
     const err = histAction === "revert" ? await checkRevertEvent(realm2, heldKarta, args.event_id) : histAction === "restore_node" ? await checkExistingOp(realm2, heldKarta, normId(args.node_id), false) : await checkArrowOp(realm2, heldKarta, "arrow_restore", args, /* @__PURE__ */ new Set());
-    if (!err) S15.nodes.clear();
+    if (!err) S16.nodes.clear();
     return err ? deny(err) : false;
   }
   if (name2 === tool("batch") && Array.isArray(args.operations)) {
@@ -25725,7 +25835,7 @@ async function refuseRealityWrite(msg) {
         if (err) return deny(err);
       }
     }
-    S15.nodes.clear();
+    S16.nodes.clear();
   }
   return false;
 }

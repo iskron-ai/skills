@@ -430,7 +430,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.28.0";
+var VERSION = "8.29.0";
 
 // js/delivery/words/frame-text.ts
 function openCard(lang2, c) {
