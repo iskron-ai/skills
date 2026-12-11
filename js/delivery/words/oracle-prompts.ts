@@ -32,6 +32,7 @@ export interface OraclePromptWords {
     tier: "craft" | "critique" | "architect" | "architectWeave",
     canWrite: boolean,
   ) => string;
+  finalSynthesis: () => string;
   agentCapsule: (capsule: Exclude<OracleAgentCapsule, "none">) => string;
 }
 
@@ -163,6 +164,8 @@ export const ORACLE_PROMPTS: Readonly<Record<Lang, OraclePromptWords>> = {
         ? `УРОВЕНЬ МОДЕЛИ — Ремесло записи: выполни запись или обновление точечно, исправь CHECKS в этом же цикле и при обнаружении межконтурного конфликта вызови escalate_to_critique.`
         : `УРОВЕНЬ МОДЕЛИ — Ремесло чтения: при обнаружении межконтурного столкновения или прямого противоречия решению вызови escalate_to_critique; иначе дай сжатый предметный ответ с путём #A —смысл→ #B и потолком свидетельства.`;
     },
+    finalSynthesis: () =>
+      "Лимит внутренних шагов исчерпан: инструменты больше не вызывай и никакую разметку вызовов не печатай — собери итоговый связный предметный ответ текстом по уже прочитанным выше карточкам, указав пройденные пути #A —смысл→ #B и потолок свидетельства.",
     agentCapsule: (capsule) => {
       if (capsule === "reality-audit") {
         return `[Памятка сессии · проверка реальностью]: прежде чем считать поведенческую правку готовой, заморозь проверяемые утверждения и прогони фальсификатор на каноническом носителе; зелёный локальный скретч — лишь предварительное свидетельство (anumita/provisional).`;
@@ -202,6 +205,8 @@ export const ORACLE_PROMPTS: Readonly<Record<Lang, OraclePromptWords>> = {
         ? `MODEL TIER — Craft write: apply the mutation cleanly, repair any CHECKS warnings before returning, and call escalate_to_critique on cross-holon conflicts.`
         : `MODEL TIER — Craft read: call escalate_to_critique on cross-holon conflicts; otherwise return a concise domain answer with walked #A —sense→ #B paths and evidence ceiling.`;
     },
+    finalSynthesis: () =>
+      "Inner tool-call budget reached: do NOT emit any more tool calls or tool markup — synthesize your concise domain answer from the cards already read above, citing walked #A —sense→ #B paths and evidence ceiling.",
     agentCapsule: (capsule) => {
       if (capsule === "reality-audit") {
         return `[Session capsule · reality-audit]: before claiming behavioral completion, freeze concrete claims and execute a falsifier on the canonical carrier; scratch runs remain provisional.`;

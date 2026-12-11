@@ -266,13 +266,17 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
         });
       }
     }
+    messages.push({ role: "user", content: words(ORACLE_PROMPTS).finalSynthesis() });
     const finalRes = await completeWithTier(tier, messages, {
       sessionKey: ctx.sessionKey,
       tools: [],
     });
     if (!usedModels.includes(finalRes.model)) usedModels.push(finalRes.model);
     totalTokens += finalRes.completion.usage?.total_tokens ?? 0;
-    return { text: (finalRes.completion.choices[0]?.message.content ?? "").trim() };
+    const cleaned = (finalRes.completion.choices[0]?.message.content ?? "")
+      .replace(/<[｜|]+DSML[｜|]+[\s\S]*$/g, "")
+      .trim();
+    return { text: cleaned };
   };
 
   let answerText: string;
