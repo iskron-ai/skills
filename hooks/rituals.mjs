@@ -3,29 +3,16 @@ import { readFileSync as readFileSync14 } from "node:fs";
 
 // js/delivery/patterns/cover.ts
 var COVER = {
-  /** Файл привязки рабочей папки к графу, контуру и роли-стюарду (#12877). */
   bindingFile: ".iskron.yaml",
-  /** Локальный реестр привязок и приглушённых приглашений онбординга в доме моста. */
   registryFile: "folders.json",
-  /** Прежний файл обложки в каталоге сессии — только для однократной авто-трансляции (#12884). */
   file: "AGENTS.md",
-  /** Корневой ключ обложки поставки во фронтматтере. */
   root: "iskron",
-  /** Прежние формы по языку репозитория (переход): действует та, чьи ключи стоят во фронтматтере. */
   forms: {
     ru: {
-      /** Слот графа: значение начинается с полного адреса графа (хэндл владельца/slug) или rN. */
       graph: "Граф",
-      /**
-       * Слова, которыми в слоте графа перечисляют равноправные рабочие графы («@a/x или @b/y» —
-       * неоднозначно); граф за прозой (указатель на методологию, «не используется») — не рабочий (#8066).
-       */
       graphJoins: ["или", "либо", "и", "or", "and"],
-      /** Слот роли агента: значение начинается с ровно одной ссылки «#N «имя»». */
       role: "Роль агента",
-      /** Кавычки имени в ссылке роли: открывающая и закрывающая. */
       roleQuotes: ["«", "»"],
-      /** Штамп iskronify в файле обложки: «(iskronify: контракт N, штамп …». */
       stamp: /\(iskronify:\s*контракт\s*`?(\d+)`?\s*,\s*штамп/,
       contractStamp: /^[\s*_]*\(iskronify:\s*контракт\s*`?(\d+)`?(?=\s*[,—)])/m
     },
@@ -33,18 +20,11 @@ var COVER = {
       graph: "Graph",
       graphJoins: ["or", "and"],
       role: "Agent role",
-      /** Открывающая и закрывающая совпадают: имя — до первой закрывающей. */
       roleQuotes: ['"', '"'],
       stamp: /\(iskronify:\s*contract\s*`?(\d+)`?\s*,\s*stamp/,
       contractStamp: /^[\s*_]*\(iskronify:\s*contract\s*`?(\d+)`?(?=\s*[,—)])/m
     }
   },
-  /**
-   * Штамп выравнивания другой поставки: строка, начатая «(<кто>: contract|контракт N», где кто — не
-   * iskronify (свои штампы прежних шаблонов — без «штамп» или с датой вместо числа — не чужие).
-   * Он без своего — обложка чужой поставки, даже при совпавших ключах английской формы; та же
-   * скобка внутри строки прозы — не штамп.
-   */
   stampShape: /^[\s*_]*\((?!iskronify:)[^()\n]*?:\s*(?:contract|контракт)\s*`?\d+/m
 };
 
@@ -195,29 +175,17 @@ var LAUNCH_LINE = new RegExp(
 
 // js/delivery/patterns/reposigns.ts
 var REPO_SIGNS = {
-  /** Настройки Claude Code репо: хук старта — запись hooks.SessionStart. */
   settings: ".claude/settings.json",
-  /**
-   * Метка хука старта iskronify: строка зовёт «Старт» двери iskron — «iskron door» в
-   * английской проекции (hooks.md), «двери iskron» / «скилла-двери iskron» в русской
-   * (harness-surfaces.md). Прочее имя продукта в команде (iskron_orient, чужой набор) — не метка.
-   */
   startMark: /\biskron door\b|двер[иь]\s+iskron\b/i,
-  /** Плагин ритуалов OpenCode, который ставит iskronify. */
   rituals: ".opencode/plugins/iskron-rituals.js"
 };
 
 // js/delivery/patterns/sections.ts
 var SECTIONS = {
-  /** Самопроверка этапа — слово пуша. */
   check: (h) => /самопровер|self-check|self-review/i.test(h),
-  /** Жизненный цикл сессии — слово мержа, рядом с разделом мержа. */
   lifecycle: (h) => /жизненн\S* цикл|lifecycle/i.test(h),
-  /** Акты после мержа — слово мержа. */
   merge: (h) => /мерж|merge/i.test(h) && /граф|graph/i.test(h) || /every merge/i.test(h),
-  /** Пуш в ствол — слово мержа на пуше в main/master, прежде заголовка мержа (№2720). */
   trunk: (h) => /пуш|push/i.test(h) && /main|master|ствол/i.test(h),
-  /** Правила персистентности — отказ memory-guard (в nks-mcp — «Where meaning lives», #9913). */
   persist: (h) => /персистент|persistence|where meaning lives|где живёт смысл/i.test(h)
 };
 
@@ -430,7 +398,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.29.1";
+var VERSION = "8.29.2";
 
 // js/delivery/words/frame-text.ts
 function openCard(lang2, c) {
@@ -1039,13 +1007,13 @@ function repeatedKeys(text3) {
   let block = null;
   for (const line of f ? f.lines.slice(1, f.end) : []) {
     const kv = PAIR.exec(line);
-    const at2 = line.search(/\S/);
-    if (!kv || line[at2] === "-") continue;
+    const at = line.search(/\S/);
+    if (!kv || line[at] === "-") continue;
     const name = unquote(kv[1]);
-    if (at2 === 0) block = TOP.test(line) ? { root: name, at: -1 } : null;
-    else if (!block || block.at >= 0 && block.at !== at2) continue;
-    else block.at = at2;
-    const key = at2 === 0 ? name : `${block?.root}.${name}`;
+    if (at === 0) block = TOP.test(line) ? { root: name, at: -1 } : null;
+    else if (!block || block.at >= 0 && block.at !== at) continue;
+    else block.at = at;
+    const key = at === 0 ? name : `${block?.root}.${name}`;
     (seen.has(key) ? twice : seen).add(key);
   }
   return [...twice];
@@ -1239,12 +1207,12 @@ function isOnboardMuted(dir, authDir = authDirFromEnv(), file = COVER.registryFi
   if (store.muteAll === true) return true;
   const muted = store.muted;
   if (!muted) return false;
-  let at2 = canonFolder(dir);
+  let at = canonFolder(dir);
   for (; ; ) {
-    if (muted[at2] === true) return true;
-    const up = dirname(at2);
-    if (up === at2) return false;
-    at2 = up;
+    if (muted[at] === true) return true;
+    const up = dirname(at);
+    if (up === at) return false;
+    at = up;
   }
 }
 function recordCoverMigrationNotice(dir, dropped, authDir = authDirFromEnv(), file = COVER.registryFile) {
@@ -1489,24 +1457,24 @@ function findBindingUpward(dir, cover = COVER, authDir, ceiling) {
   const start = resolve5(dir);
   const stop = ceiling ? resolve5(ceiling) : null;
   const home = resolve5(homedir2());
-  let at2 = start;
+  let at = start;
   for (; ; ) {
-    if (!stop && at2 !== start && (at2 === home || at2 === dirname2(at2))) return null;
-    const stepCover = !stop && at2 !== start ? { ...cover, noMigrate: true } : cover;
-    const hit = readDirectBinding(at2, stepCover, authDir);
+    if (!stop && at !== start && (at === home || at === dirname2(at))) return null;
+    const stepCover = !stop && at !== start ? { ...cover, noMigrate: true } : cover;
+    const hit = readDirectBinding(at, stepCover, authDir);
     if (hit) {
-      const rel = at2 === start ? "" : relative(at2, start).split(sep).join("/");
+      const rel = at === start ? "" : relative(at, start).split(sep).join("/");
       return {
-        dir: at2,
+        dir: at,
         source: hit.source,
         data: hit.data,
         ...rel ? { inheritedSubpath: rel } : {}
       };
     }
-    if (stop && at2 === stop) return null;
-    const up = dirname2(at2);
-    if (up === at2) return null;
-    at2 = up;
+    if (stop && at === stop) return null;
+    const up = dirname2(at);
+    if (up === at) return null;
+    at = up;
   }
 }
 function writeBindingFile(dir, data, bindingFile = COVER.bindingFile) {
@@ -1588,12 +1556,12 @@ var text = (path) => {
   }
 };
 function repoRoot(dir) {
-  let at2 = resolve6(dir);
+  let at = resolve6(dir);
   for (; ; ) {
-    if (exists(join7(at2, ".git"))) return at2;
-    const up = dirname3(at2);
-    if (up === at2) return null;
-    at2 = up;
+    if (exists(join7(at, ".git"))) return at;
+    const up = dirname3(at);
+    if (up === at) return null;
+    at = up;
   }
 }
 function startHook(settings, mark) {
@@ -1797,6 +1765,69 @@ function startWord(c) {
   return holon && role2 ? wordsIn(RITUAL_START, lang2).start({ graph, holon, role: role2 }) : wordsIn(RITES, lang2).early(graph);
 }
 
+// js/shared/ritualsegments.ts
+function segments(command) {
+  const out = [];
+  let cur = "";
+  let quote = "";
+  const substitutions = [];
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i] ?? "";
+    if (quote === "'") {
+      if (c === "'") quote = "";
+      cur += c;
+      continue;
+    }
+    if (c === "\\") {
+      cur += c + (command[++i] ?? "");
+      continue;
+    }
+    if (c === "$" && command[i + 1] === "(") {
+      substitutions.push({ cur, quote, depth: 0 });
+      cur = "";
+      quote = "";
+      i++;
+      continue;
+    }
+    if (quote === '"') {
+      if (c === '"') quote = "";
+      cur += c;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      quote = c;
+      cur += c;
+      continue;
+    }
+    const substitution = substitutions.at(-1);
+    if (substitution && c === "(") substitution.depth++;
+    if (substitution && c === ")") {
+      if (substitution.depth === 0) {
+        out.push({ text: cur.trimStart(), next: ")" });
+        cur = substitution.cur + "$()";
+        quote = substitution.quote;
+        substitutions.pop();
+        continue;
+      }
+      substitution.depth--;
+    }
+    if (c === "&" && command[i - 1] === ">" && command[i - 2] !== "\\" || !";&|()\n".includes(c)) {
+      cur += c;
+      continue;
+    }
+    const next = (c === "&" || c === "|") && command[i + 1] === c ? c + c : c;
+    out.push({ text: cur.trimStart(), next });
+    i += next.length - 1;
+    cur = "";
+  }
+  out.push({ text: cur.trimStart(), next: "" });
+  while (substitutions.length) {
+    const frame = substitutions.pop();
+    if (frame) out.push({ text: (frame.cur + "$()").trimStart(), next: "" });
+  }
+  return out;
+}
+
 // js/shared/trunkpush.ts
 import { execFileSync } from "node:child_process";
 var TRUNK = /^(?:refs\/heads\/)?(?:main|master)$/;
@@ -1836,34 +1867,41 @@ var namesTrunk = (runs) => runs.some((args) => (targets(args) ?? []).some((r) =>
 var refFlags = (output) => [...output.matchAll(REF_LINE)].map((m) => m[1] ?? "");
 var REF_LIKE = /^ ?[ *+\-!=][\t ](?=.* -> |\s*\[|\s*[0-9a-f]{4,}\.\.)/;
 var unreadRefLines = (output) => output.split("\n").filter((l) => REF_LIKE.test(l) && !new RegExp(REF_LINE.source).test(l)).length;
-function toTrunk(runs, output, cwd, quiet2 = false) {
+function toTrunk(runs, output, cwd, quiet3 = false) {
   const printed2 = [...output.matchAll(REF_LINE)].map((m) => m[2] ?? "");
   if (printed2.length) return printed2.some((r) => TRUNK.test(r));
   const branch = () => cwd ? git(cwd, "symbolic-ref", "--short", "-q", "HEAD") : "";
-  if (quiet2) return namesTrunk(runs) ? true : isTrunk(branch()) ? null : false;
+  if (quiet3) return namesTrunk(runs) ? true : isTrunk(branch()) ? null : false;
   return runs.some(
     (args) => (targets(args) ?? []).some((r) => TRUNK.test(r === "HEAD" ? branch() : r))
   );
 }
 
 // js/shared/ritualjudge.ts
-var ARG = String.raw`(?:>&|\\.|'[^']*'|"(?:[^"\\]|\\.)*"|[^;&|)\n'"\\])*`;
 var ENV = String.raw`(?:env +)?(?:[A-Za-z_]+=\S+ +)*`;
 var PUSH = String.raw`${ENV}git(?: -C \S+)* push`;
-var at = (head2, noop) => String.raw`(?:^|[;&|(\n] *)${head2}(?=[ ;&|)\n]|$)(?!${ARG} (?:${noop})(?:[ ;&|)\n]|$))`;
-var PULL = new RegExp(
-  at(String.raw`${ENV}git(?: -C \S+)* (?:checkout|switch)`, "-h|--help") + String.raw` (?:main|master)(?=[ ;&|)\n]|$)` + String.raw`(?:${ARG}(?:&&|;|\n))+ *${ENV}git(?: -C \S+)* pull(?=[ ;&|)\n]|$)`
-);
 var REFUSED = /^(?:fatal:|error:| ! \[(?:remote )?rejected\])/m;
 var PUSH_REPORT = /To [^\n]+(?:\n [!=] .*)*\n [ *+-]/;
 var HELD = /^(?:[Ee]rror:|fatal:|GraphQL:|X )|not mergeable|merge failed/m;
 var TAGS_OUT = /^(?=[\s\S]*\n [*] \[new tag\])(?![\s\S]*\n (?:[ +-] |\* (?!\[new tag\])))/;
-var QUIET = new RegExp(
-  String.raw`^(?:${ARG}[;&|(\n] *)*` + PUSH + String.raw`(?=[ ;&|)\n]|$)(?!${ARG} (?:-h|--help)(?:[ ;&|)\n]|$))` + ARG + String.raw` (?:-q|--quiet)(?=[ ;&|)\n]|$)`
+var pushHead = new RegExp(String.raw`^${PUSH}(?=[ \t]|$)`);
+var checkoutHead = new RegExp(
+  String.raw`^${ENV}git(?: -C \S+)* (?:checkout|switch) (?:main|master)(?=[ \t]|$)`
 );
+var pullHead = new RegExp(String.raw`^${ENV}git(?: -C \S+)* pull(?=[ \t]|$)`);
+var quiet = (c) => pushRuns(c).some((args) => {
+  const ws = words2(args);
+  return !ws.some((w) => w === "-h" || w === "--help") && ws.some((w) => w === "-q" || w === "--quiet");
+});
 function ran(c, head2, noop, said) {
-  if (!new RegExp(at(head2, noop)).test(c.command)) return false;
-  const last = new RegExp(at(head2, noop) + ARG + String.raw`\s*(?:&&|$)`).test(c.command);
+  const re = new RegExp(String.raw`^${head2}(?=[ \t]|$)`);
+  const noops = new Set(noop.split("|"));
+  const found = segments(c.command.trimEnd()).filter((s) => {
+    const m = re.exec(s.text);
+    return m && !words2(s.text.slice(m[0].length)).some((w) => noops.has(w));
+  });
+  if (!found.length) return false;
+  const last = found.some((s) => s.next === "&&" || s.next === "");
   return (c.exit ?? 0) === 0 && last || said.test(c.output);
 }
 function tagOnly(args) {
@@ -1894,8 +1932,11 @@ function tagOnly(args) {
   return refs.length === 1 && !tags && /^(?!refs\/|tag$)[^:+]+$/.test(refs[0] ?? "") ? "bare" : "no";
 }
 var pushRuns = (c) => {
-  const all = new RegExp(String.raw`(?:^|[;&|(\n] *)${PUSH}(?=[ ;&|)\n]|$)(${ARG})`, "g");
-  return [...c.command.matchAll(all)].map((m) => m[1] ?? "");
+  if (!c.command.includes("push")) return [];
+  return segments(c.command).flatMap(({ text: text3 }) => {
+    const m = pushHead.exec(text3);
+    return m ? [text3.slice(m[0].length)] : [];
+  });
 };
 function tagsOnly(c) {
   const kinds = pushRuns(c).map(tagOnly);
@@ -1909,17 +1950,18 @@ function quietLanded(c, cwd) {
   return head2 !== "" && head2 === git(cwd, "rev-parse", "@{push}") && (!trunk || namesTrunk(pushRuns(c)));
 }
 function exitRefused(c) {
-  const last = new RegExp(at(PUSH, "-h|--help") + ARG + String.raw`\s*$`);
-  return c.exit != null && c.exit !== 0 && last.test(c.command) && !PUSH_REPORT.test(c.output);
+  return c.exit != null && c.exit !== 0 && segments(c.command.trimEnd()).some(
+    (s) => s.next === "" && pushHead.test(s.text) && !words2(s.text).some((w) => w === "-h" || w === "--help")
+  ) && !PUSH_REPORT.test(c.output);
 }
 function pushed(c, cwd) {
   if (REFUSED.test(c.output) || tagsOnly(c) || exitRefused(c)) return false;
   if (ran(c, PUSH, "-h|--help", PUSH_REPORT)) return true;
-  return QUIET.test(c.command) && !c.command.includes("<<") && quietLanded(c, cwd);
+  return !c.command.includes("<<") && quiet(c) && quietLanded(c, cwd);
 }
 function pushedTo(c, cwd) {
   if (!pushed(c, cwd)) return null;
-  const to = toTrunk(pushRuns(c), c.output, cwd, QUIET.test(c.command));
+  const to = toTrunk(pushRuns(c), c.output, cwd, quiet(c));
   return to === null ? null : to ? "trunk" : "branch";
 }
 function pushedAgain(c) {
@@ -1930,7 +1972,17 @@ function pushedAgain(c) {
 function merged(c) {
   if (HELD.test(c.output)) return false;
   const noop = "-h|--help|--auto|--disable-auto";
-  return ran(c, "gh pr merge", noop, /(Merged|Squashed and merged|Rebased and merged) pull request/) || ran(c, "fj pr merge", noop, /Merged PR #/) || (c.exit ?? 0) === 0 && PULL.test(c.command);
+  return ran(c, "gh pr merge", noop, /(Merged|Squashed and merged|Rebased and merged) pull request/) || ran(c, "fj pr merge", noop, /Merged PR #/) || (c.exit ?? 0) === 0 && c.command.includes("pull") && (() => {
+    let checkout = false;
+    for (const s of segments(c.command)) {
+      if (checkout && pullHead.test(s.text)) return true;
+      const match = checkoutHead.exec(s.text);
+      if (match && !words2(s.text.slice(match[0].length)).some((w) => w === "-h" || w === "--help"))
+        checkout = true;
+      if (!["&&", ";", "\n"].includes(s.next)) checkout = false;
+    }
+    return false;
+  })();
 }
 
 // js/shared/ritenotes.ts
@@ -2498,13 +2550,13 @@ function scriptsOf(root, command) {
   const words3 = command.split(/\s+/).map(
     (t) => t.replace(/["']/g, "").replace(/^(?:\w+=\$\(|\$\(|`)/, "").replace(/[);`]+$/, "")
   );
-  const at2 = (t) => {
+  const at = (t) => {
     const p = t.replace(PROJECT, root);
     return isAbsolute2(p) ? p : join14(root, p);
   };
   return words3.filter(
-    (t, i) => SCRIPT.test(t) || t.includes("CLAUDE_PROJECT_DIR") || REPO_SCRIPTS.test(t) || i > 0 && INTERPRETER.test(words3[i - 1] ?? "") && /^[\w.~]/.test(t) || t.includes("/") && isFile(at2(t))
-  ).map(at2);
+    (t, i) => SCRIPT.test(t) || t.includes("CLAUDE_PROJECT_DIR") || REPO_SCRIPTS.test(t) || i > 0 && INTERPRETER.test(words3[i - 1] ?? "") && /^[\w.~]/.test(t) || t.includes("/") && isFile(at(t))
+  ).map(at);
 }
 function isFile(path) {
   try {
@@ -2649,7 +2701,7 @@ function countLine(lang2) {
 }
 var head = (lang2) => [false, true].flatMap((legacy) => [STALE[lang2].head(1, 1, legacy), STALE[lang2].head(2, 1, legacy)]).map((h) => esc2(flat2(h)).replace(/\d+/g, String.raw`\d+`));
 var LINE = `(?:${LANGS.map(countLine).join("|")})`;
-var QUIET2 = new RegExp(`^(?:${LANGS.flatMap(head).join("|")})?(?:${LINE})+$`);
+var QUIET = new RegExp(`^(?:${LANGS.flatMap(head).join("|")})?(?:${LINE})+$`);
 function compact(lang2) {
   const T = FRAME_TEXT[lang2];
   const realm = String.raw`(?:\(realm="(?:[^"\\]|\\.)*"\))?`;
@@ -2699,11 +2751,11 @@ var unmarked = (text3) => {
   const t = flat2(text3);
   return t.startsWith(FRAME_MARK) ? t.slice(FRAME_MARK.length) : t;
 };
-function quiet(text3) {
+function quiet2(text3) {
   const whole = unmarked(text3);
   const body = unmarked(withoutHintBlock(text3));
   const withoutCards = body.replace(CARDS, "");
-  return withoutCards !== whole && !withoutCards || QUIET2.test(withoutCards) || COMPACT.test(withoutCards);
+  return withoutCards !== whole && !withoutCards || QUIET.test(withoutCards) || COMPACT.test(withoutCards);
 }
 
 // js/cli/turnread.ts
@@ -2711,7 +2763,7 @@ var WATCH = /\bwatchdog(?:-exit)?\b/;
 var EXITS = /\bwatchdog-exit\b/;
 var NOTICE = /^\s*<task-notification>/;
 var OWN = [...LANGS.map((l) => WATCHDOG[l].listening("").trim()), "[Monitor "];
-var ownEvent = (event) => event.split("\n").map((l) => l.trim()).filter(Boolean).every((l) => OWN.some((p) => l.startsWith(p)) || /^\{.*"type":"hello"/.test(l) || quiet(l));
+var ownEvent = (event) => event.split("\n").map((l) => l.trim()).filter(Boolean).every((l) => OWN.some((p) => l.startsWith(p)) || /^\{.*"type":"hello"/.test(l) || quiet2(l));
 var blocks = (e) => {
   const c = e.message?.content;
   return typeof c === "string" ? [{ type: "text", text: c }] : Array.isArray(c) ? c : [];
@@ -2737,7 +2789,7 @@ function watchTasks(entries) {
 }
 function frameNotice(text3, exits) {
   const event = /<event>([\s\S]*?)<\/event>/.exec(text3)?.[1]?.trim();
-  if (event !== void 0) return !ownEvent(event) && !quiet(event);
+  if (event !== void 0) return !ownEvent(event) && !quiet2(event);
   return exits && /<status>\s*completed\s*<\/status>/.test(text3);
 }
 function prompt(e, watch) {
@@ -2751,7 +2803,7 @@ function prompt(e, watch) {
     const id = /<task-id>([^<]+)<\/task-id>/.exec(text3)?.[1]?.trim();
     return id && watch.has(id) && frameNotice(text3, watch.get(id) === true) ? "frame" : "other";
   }
-  if (marked(text3)) return quiet(text3) ? "other" : "frame";
+  if (marked(text3)) return quiet2(text3) ? "other" : "frame";
   return origin === void 0 ? "human" : "other";
 }
 var ended = (e) => {
