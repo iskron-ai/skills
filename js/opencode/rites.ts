@@ -5,10 +5,12 @@
 // or merged gets one more line (shared/ritualjudge.ts; a push to the trunk — the merge's, #8362); a kind the cover's rituals field leaves
 // out keeps silent. A repository keeping a rituals plugin
 // of its own hears only that one — the delivery keeps silent there until the transition.
-import { PREPARE } from "../delivery/index.ts";
+import { ORACLE_WORDS, PREPARE } from "../delivery/index.ts";
 import { backfillLocalOrigin } from "../shared/binding.ts";
 import { repoContractWarning } from "../shared/covercontract.ts";
+import { devOracleCapabilities } from "../shared/dev-oracle.ts";
 import { wordsIn } from "../shared/lang.ts";
+import { isNarrowMediatorCaps, parseCapSet } from "../shared/mediator-lifecycle.ts";
 import { inLocalMemory } from "../shared/memorypath.ts";
 import { repoRoot } from "../shared/reposigns.ts";
 import { shellNotes } from "../shared/ritenotes.ts";
@@ -66,7 +68,18 @@ export function createRites(ctx: Context) {
       const dir = (await sessionDirectory(ctx, session)) ?? own;
       const warning = dir ? repoContractWarning(dir, ritualCover(dir)?.lang) : null;
       const c = await coverOf(session);
-      const start = c?.cover.on.has("start") ? startWord(c.cover) : null;
+      const devCaps = c ? devOracleCapabilities(c.dir) : undefined;
+      const capSet = parseCapSet(devCaps);
+      const start = c?.cover.on.has("start")
+        ? isNarrowMediatorCaps(devCaps)
+          ? wordsIn(ORACLE_WORDS, c.cover.lang).oracleStart({
+              graph: c.cover.graph,
+              holon: c.cover.holon,
+              role: c.cover.role,
+              hasSecretary: capSet.has("secretary") || capSet.has("collab"),
+            })
+          : startWord(c.cover)
+        : null;
       return [warning, start].filter(Boolean).join("\n\n") || null;
     },
     /** The guard before a writing call and the push and merge lines after a shell call. */

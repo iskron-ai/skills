@@ -5,9 +5,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { envName, LOGGERS, PRODUCT } from "../delivery/index.ts";
+import { devOracleCapabilities } from "../shared/dev-oracle.ts";
 import { markFrame } from "../shared/frame-text.ts";
-import { isNarrowMediatorCaps, QUESTION_TOOLS } from "../shared/lifecycle-core.ts";
+import { QUESTION_TOOLS } from "../shared/lifecycle-core.ts";
 import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
+import { isNarrowMediatorCaps } from "../shared/mediator-lifecycle.ts";
 import type { SeamHookResponse, SeamLifecycleHookRequest } from "../shared/seam.ts";
 import { seamSocketPath } from "../shared/seam-entrance.ts";
 import { sendHook } from "../shared/seam-hook-client.ts";
@@ -49,19 +51,45 @@ export function setupLifecycle(pi: ExtensionAPI): void {
   const sessionDir = process.cwd();
 
   const capsFlag = `${PRODUCT}-capabilities`;
-  const readCaps = (): string | undefined => {
+  const readCaps = (cwd = sessionDir): string | undefined => {
     const v = (pi as { getFlag?: typeof pi.getFlag }).getFlag?.(capsFlag);
     const s =
-      (typeof v === "string" && v.trim()) || process.env[envName("BRIDGE_CAPABILITIES")]?.trim();
+      (typeof v === "string" && v.trim()) ||
+      process.env[envName("BRIDGE_CAPABILITIES")]?.trim() ||
+      devOracleCapabilities(cwd, authDirFromEnv());
     return s || undefined;
+  };
+
+  const readSessionFile = (ctx: unknown): string | undefined => {
+    const mgr = (ctx as { sessionManager?: { getSessionFile?: () => unknown } } | null)
+      ?.sessionManager;
+    const f = typeof mgr?.getSessionFile === "function" ? mgr.getSessionFile() : undefined;
+    return typeof f === "string" && f.trim() ? f.trim() : undefined;
   };
 
   pi.on("before_agent_start", async (event, ctx) => {
     const cwd = ctxDir(ctx, sessionDir);
     const key = sessionKey(ctx, cwd);
-    if (seenSessions.has(key)) return;
+    const capabilities = readCaps(cwd);
+    const transcript = readSessionFile(ctx);
+    const promptText =
+      typeof (event as { prompt?: unknown } | undefined)?.prompt === "string"
+        ? String((event as { prompt?: string }).prompt)
+        : undefined;
+    if (seenSessions.has(key)) {
+      if (isNarrowMediatorCaps(capabilities) && (promptText || transcript)) {
+        await runPiHook({
+          harness: "pi",
+          event: "UserPromptSubmit",
+          cwd,
+          ...(promptText ? { user_prompt: promptText } : {}),
+          ...(transcript ? { transcript_path: transcript } : {}),
+          ...(capabilities ? { capabilities } : {}),
+        });
+      }
+      return;
+    }
     seenSessions.add(key);
-    const capabilities = readCaps();
     const reply = await runPiHook({
       harness: "pi",
       event: "SessionStart",
@@ -75,15 +103,29 @@ export function setupLifecycle(pi: ExtensionAPI): void {
     return { systemPrompt: base ? `${base}\n\n${block}` : block };
   });
 
+  pi.on("agent_end", async (_event, ctx) => {
+    const cwd = ctxDir(ctx, sessionDir);
+    const capabilities = readCaps(cwd);
+    const transcript = readSessionFile(ctx);
+    if (!isNarrowMediatorCaps(capabilities) || !transcript) return;
+    await runPiHook({
+      harness: "pi",
+      event: "Stop",
+      cwd,
+      transcript_path: transcript,
+      ...(capabilities ? { capabilities } : {}),
+    });
+  });
+
   pi.on("tool_call", async (event, ctx) => {
     const toolName = String(event?.toolName ?? "");
-    const capabilities = readCaps();
+    const cwd = ctxDir(ctx, sessionDir);
+    const capabilities = readCaps(cwd);
     const checkNarrowRead =
       isNarrowMediatorCaps(capabilities) && NARROW_READ_TOOLS.has(toolName.toLowerCase());
     if (!WRITE_GUARD_TOOLS.has(toolName) && !QUESTION_TOOLS.has(toolName) && !checkNarrowRead) {
       return;
     }
-    const cwd = ctxDir(ctx, sessionDir);
     const input =
       event?.input && typeof event.input === "object"
         ? (event.input as unknown as Record<string, unknown>)

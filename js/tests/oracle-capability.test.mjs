@@ -8,11 +8,15 @@
 //   5. Механические ограды выводят потолок достоверности и полномочие владельца из provenance и запрещают git-мусор.
 //   6. Маршрутизатор разводит craft / critique / architect и пишет oracle-traces.jsonl.
 //   7. Decision Model (mode=auto) и избирательная предвыборка slice:reality (reality-check, #12976).
-//   8. --capabilities oracle,secretary (и синоним oracle,collab) выставляет iskron_oracle + iskron_secretary + iskron_stand
+//   8. --capabilities oracle,secretary (и синоним oracle,collab) выставляет iskron_oracle + iskron_collab + iskron_stand
 //      с механическими оградами места, длины ask ≤580, рекомендаций и запрета правки тела узла через update.
 //   9. Входящий фильтр агента-секретаря на живом WebSocket-канале (#12982): гасит фоновый шум (silent) в память секретаря
 //      и проактивно шлёт steer при живом слове человека или срочном столкновении.
 //  10. Герметичные хуки жизненного цикла (#12974) блокируют чтение скрытых соседних скиллов.
+// Форма моков внешних поверхностей снята с наблюдённых контрактов (#4313, #3600 п. 5):
+//   - каталог тулов nks-mcp (21 серверный тул + X-Capabilities: graph,case / graph,case,oracle): снимок surface.json и PR nks-mcp #629 (#12112, #12990);
+//   - OpenAI-совместимый прокси моделей nks-api (/api/models/v1/models и /api/models/v1/chat/completions): узел #12958, дело №6465;
+//   - WebSocket-кадры стояния nks-api (hello, case_entry, channel_message): ownseat-kit.mjs / fake-nks.mjs (#3919, #6169).
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -21,7 +25,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { evaluateLifecycleCore } from "../shared/lifecycle-core.ts";
+import { evaluateLifecycleHook as evaluateLifecycleCore } from "../shared/lifecycle-hook.ts";
 import { FILE, NODE, PAT, setup, stand, textOf, until } from "./ownseat-kit.mjs";
 
 const FULL_TOOLS = [
@@ -186,7 +190,7 @@ test("--capabilities oracle hides all 15 raw graph tools, exposes iskron_oracle 
     ["iskron_oracle", "iskron_stand"],
     `unexpected tools: ${names.join(",")}`,
   );
-  assert.deepEqual(fake.state.capsHeaders, ["graph,case"]);
+  assert.deepEqual(fake.state.capsHeaders, ["graph,case,oracle", "graph,case"]);
 
   for (const hidden of [...RAW_GRAPH.slice(0, 4), "iskron_case", "iskron_realm"]) {
     const refused = await b.call("tools/call", {
@@ -246,7 +250,7 @@ test("iskron_oracle uses Triputi schema (what/why/provenance, no inspect/basis),
     fake.mcpUrl,
     dir,
     ["--capabilities", "oracle"],
-    { ISKRON_ORACLE_API_BASE: proxy.apiBase },
+    { ISKRON_ORACLE_API_BASE: proxy.apiBase, ISKRON_ORACLE_DECISION_MODE: "heuristic" },
     repo,
   );
   await b.call("initialize", {
@@ -258,13 +262,12 @@ test("iskron_oracle uses Triputi schema (what/why/provenance, no inspect/basis),
   const oracleSchema = (list.result?.tools ?? []).find((x) => x.name === "iskron_oracle");
   assert.deepEqual(oracleSchema.inputSchema.required, ["what", "why", "provenance"]);
   assert.equal(oracleSchema.inputSchema.properties.basis, undefined, "basis removed");
-  assert.ok(!oracleSchema.inputSchema.properties.mode.enum.includes("inspect"), "inspect removed");
+  assert.equal(oracleSchema.inputSchema.properties.mode, undefined, "mode removed (#12984)");
+  assert.equal(oracleSchema.inputSchema.properties.show_refs.type, "boolean", "show_refs exposed");
 
   const ans = await b.call("tools/call", {
     name: "iskron_oracle",
     arguments: {
-      mode: "ask",
-      anchors: ["#4057", "#5408", "#12951"],
       what: "Связь трёх сюжетных узлов #4057, #5408 и #12951",
       why: "Проверить непротиворечивость сцены перед правкой диалога",
       provenance: "ещё не проверял — читаю замысел в графе",
@@ -505,7 +508,7 @@ test("iskron_oracle derives epistemic ceiling and owner authority from provenanc
     fake.mcpUrl,
     dir,
     ["--capabilities", "oracle"],
-    { ISKRON_ORACLE_API_BASE: proxy.apiBase },
+    { ISKRON_ORACLE_API_BASE: proxy.apiBase, ISKRON_ORACLE_DECISION_MODE: "heuristic" },
     repo,
   );
   await b.call("initialize", {
@@ -567,6 +570,7 @@ test("iskron_oracle routes impact to critique (Sol), design to architect (Opus) 
     ["--capabilities", "oracle"],
     {
       ISKRON_ORACLE_API_BASE: proxy.apiBase,
+      ISKRON_ORACLE_DECISION_MODE: "heuristic",
       ISKRON_ORACLE_MODEL_CRAFT: "@justprosh/gpt-6.1-terra",
       ISKRON_ORACLE_MODEL_CRITIQUE: "@justprosh/gpt-6.1-sol",
       ISKRON_ORACLE_MODEL_ARCHITECT: "@justprosh/claude-opus-5-5",
@@ -582,9 +586,8 @@ test("iskron_oracle routes impact to critique (Sol), design to architect (Opus) 
   const impact = await b.call("tools/call", {
     name: "iskron_oracle",
     arguments: {
-      mode: "impact",
-      what: "Изменение заголовка X-Capabilities",
-      why: "Оценить зацепление соседних сервисов",
+      what: "Кого заденет изменение заголовка X-Capabilities",
+      why: "Оценить радиус и потребителей соседних сервисов",
       provenance: "чтение capabilities.ts",
     },
   });
@@ -595,9 +598,8 @@ test("iskron_oracle routes impact to critique (Sol), design to architect (Opus) 
   const design = await b.call("tools/call", {
     name: "iskron_oracle",
     arguments: {
-      mode: "design",
-      what: "Ротация журнала диалога оракула",
-      why: "Спроектировать безопасное ограничение размера сессионного файла",
+      what: "Спроектировать ротацию журнала диалога оракула",
+      why: "Разложить переходы и безопасное ограничение размера сессионного файла",
       provenance: "чтение oracle-context.ts",
     },
   });
@@ -951,23 +953,26 @@ test("--capabilities oracle,secretary exposes iskron_oracle + iskron_secretary +
 
   const list = await b.call("tools/list", {});
   const names = (list.result?.tools ?? []).map((x) => x.name).sort();
-  assert.deepEqual(names, ["iskron_oracle", "iskron_secretary", "iskron_stand"]);
+  assert.deepEqual(names, ["iskron_collab", "iskron_oracle", "iskron_stand"]);
+  const collabSchema = (list.result?.tools ?? []).find((x) => x.name === "iskron_collab");
+  assert.equal(collabSchema.inputSchema.properties.mode, undefined, "no mode on iskron_collab");
+  assert.deepEqual(collabSchema.inputSchema.required, ["what"]);
 
   const rawCase = await b.call("tools/call", {
     name: "iskron_case",
     arguments: { realm: "@nks/nks-dev", action: "mine" },
   });
   assert.equal(rawCase.result?.isError, true);
-  assert.match(textOf(rawCase), /iskron_secretary/);
+  assert.match(textOf(rawCase), /iskron_collab/);
 
   // Digest before seat works and has no technical receipt footer
   const digest1 = await b.call("tools/call", {
-    name: "iskron_secretary",
-    arguments: { mode: "digest", intent: "Что сейчас по делам роли?" },
+    name: "iskron_collab",
+    arguments: { what: "Что сейчас по делам роли?" },
   });
   assert.ok(!digest1.result?.isError, `${textOf(digest1)}\n${b.stderr}`);
   assert.doesNotMatch(textOf(digest1), /\[secretary:/i);
-  assert.equal(digest1.result?._meta?.["iskron/mediator"]?.kind, "secretary");
+  assert.equal(digest1.result?._meta?.["iskron/mediator"]?.kind, "collab");
 
   // Hold seat so live WebSocket channel opens
   const s = await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "sec-seat" });
@@ -976,12 +981,10 @@ test("--capabilities oracle,secretary exposes iskron_oracle + iskron_secretary +
 
   // Outbound ask_owner passes through inner guards cleanly
   const askRes = await b.call("tools/call", {
-    name: "iskron_secretary",
+    name: "iskron_collab",
     arguments: {
-      mode: "ask_owner",
       room: "6459",
-      anchors: ["#12978"],
-      intent: "Спроси владельца о поэтапном включении флагом в проде",
+      what: "Спроси владельца по #12978 о поэтапном включении флагом в проде",
     },
   });
   assert.ok(!askRes.result?.isError, textOf(askRes));
@@ -1037,8 +1040,8 @@ test("--capabilities oracle,secretary exposes iskron_oracle + iskron_secretary +
 
   // Subsequent digest sees the silently absorbed event in prefetch!
   const digest2 = await b.call("tools/call", {
-    name: "iskron_secretary",
-    arguments: { mode: "digest", intent: "Что накопилось в фоне?" },
+    name: "iskron_collab",
+    arguments: { what: "Что накопилось в фоне?" },
   });
   assert.ok(!digest2.result?.isError, textOf(digest2));
   assert.match(lastDigestEnvelope, /поправил отступ иконки в подвале/);
@@ -1058,7 +1061,7 @@ test("evaluateLifecycleCore isolates narrow oracle,secretary sessions from legac
   });
   const startMsg = startRes?.messages?.[0] ?? "";
   assert.match(startMsg, /iskron_oracle/);
-  assert.match(startMsg, /iskron_secretary/);
+  assert.match(startMsg, /iskron_collab/);
   assert.doesNotMatch(startMsg, /мостом-спутником/, "no legacy subagent satellite prompt");
 
   for (const blockedRead of [
@@ -1088,7 +1091,7 @@ test("evaluateLifecycleCore isolates narrow oracle,secretary sessions from legac
 
   for (const allowedRead of [
     "/Users/dmitry/code/iskron/skills/.worktrees/feat-oracle-exp/skills/oracle/SKILL.md",
-    "/Users/dmitry/code/iskron/skills/.worktrees/feat-oracle-exp/skills/secretary/SKILL.md",
+    "/Users/dmitry/code/iskron/skills/.worktrees/feat-oracle-exp/skills/collab/SKILL.md",
   ]) {
     const res = evaluateLifecycleCore({
       event: "PreToolUse",
@@ -1098,6 +1101,6 @@ test("evaluateLifecycleCore isolates narrow oracle,secretary sessions from legac
       tool_name: "read",
       tool_input: { path: allowedRead },
     });
-    assert.equal(res, null, `${allowedRead} must be allowed`);
+    assert.notEqual(res?.decision, "deny", `${allowedRead} must be allowed`);
   }
 });

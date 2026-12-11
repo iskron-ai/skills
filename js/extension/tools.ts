@@ -16,6 +16,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { envName, LOGGERS, PI, PLUGIN, PRODUCT, tool } from "../delivery/index.ts";
 import { Bridge, resultToContent, snippet, toParameters } from "../shared/bridge-client.ts";
 import { HARNESS_VERSION_ENV, PI_CLIENT, SKILLS_ROOT_ENV } from "../shared/clients.ts";
+import { devOracleCapabilities } from "../shared/dev-oracle.ts";
 import { FIELDS_CAPABILITIES } from "../shared/fields.ts";
 import { COMPACT_COUNTS } from "../shared/frame-format.ts";
 import { words } from "../shared/lang.ts";
@@ -130,6 +131,7 @@ export function setupBridge(pi: ExtensionAPI, onChannel: ChannelEventSink): void
     return (
       (typeof flagVal === "string" && flagVal.trim()) ||
       process.env[envName("BRIDGE_CAPABILITIES")]?.trim() ||
+      devOracleCapabilities(process.cwd()) ||
       ""
     );
   };

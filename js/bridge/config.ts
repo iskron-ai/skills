@@ -13,8 +13,9 @@ import {
   tool,
   TOOL_PREFIX,
 } from "../delivery/index.ts";
+import { devOracleCapabilities } from "../shared/dev-oracle.ts";
 import { setServerLang } from "../shared/lang.ts";
-import { envOf, scoped } from "../shared/scope.ts";
+import { envOf, scoped, sessionCwd } from "../shared/scope.ts";
 import { selectedServer, serverChoicePath } from "../shared/server-choice.ts";
 import { BUILD } from "./build.ts";
 import { parseCapabilities } from "./capabilities.ts";
@@ -158,6 +159,10 @@ export function readArgs(argv: string[]): Config {
     else if (a === "--version") throw new ArgsError("--version", 0, BUILD + "\n");
     else if (!a.startsWith("--") && !cfg.serverUrl) cfg.serverUrl = a;
     else throw new ArgsError(`unknown argument: ${a}`, 2);
+  }
+  if (!cfg.capabilities && !cfg.satellite && !cfg.tools) {
+    const devCaps = devOracleCapabilities(sessionCwd(), cfg.authDir);
+    if (devCaps) cfg.capabilities = parseCapabilities(devCaps);
   }
   if (!cfg.serverUrl) {
     const selected = selectedServer(cfg.authDir);

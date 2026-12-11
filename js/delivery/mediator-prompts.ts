@@ -1,8 +1,8 @@
-// Системные промпты микро-переходов, дробная библиотека микро-скиллов (включая избирательную сверку
-// реальности и запись правил slice:reality) и памятки второго плана для локального оракула iskron_oracle
-// (граф @nks/nks-dev: #671, #672, #4322, #6075, #12886, #12953–#12957, #12973, #12975, #12976; методология: #7, #731).
-import type { Lang } from "../lang.ts";
-import { tool } from "../protocol.ts";
+// Системные промпты микро-переходов, библиотека микро-скиллов (включая избирательную сверку реальности
+// и запись правил slice:reality), корпус защиты от ошибок в делах (#12987) и фильтр страховочных хуков
+// памяти (#12994) для локального резервного яруса оракула и секретаря (граф @nks/nks-dev: #672, #12953–#12994).
+import type { Lang } from "./lang.ts";
+import { tool } from "./protocol.ts";
 
 export const ORACLE_SKILL_SLICES = [
   "entry",
@@ -36,6 +36,17 @@ export interface OraclePromptWords {
   ) => string;
   finalSynthesis: () => string;
   agentCapsule: (capsule: Exclude<OracleAgentCapsule, "none">) => string;
+  noRefsDirective: () => string;
+  memoryHookFilter: (trigger: "user_word" | "session_end") => string;
+}
+
+export interface SecretaryPromptWords {
+  system: (hasSeat: boolean, showRefs: boolean) => string;
+  finalSynthesis: (showRefs: boolean) => string;
+  inboundTriage: () => string;
+  steerPrefix: () => string;
+  followUpPrefix: () => string;
+  fallbackHumanSteer: (room: string, who: string, text: string) => string;
 }
 
 const ATTENTION_RU: Readonly<Record<OracleAttention, string>> = {
@@ -129,7 +140,7 @@ const SLICES_EN: Readonly<Record<OracleSkillSlice, string>> = {
   inquiry: `[Micro-skill: inquiry]\n- Respect volitive polarity (risk virodha = active guard; vyabhichara lives on ontic axis) and link addressed_by before closing.`,
   reconcile: `[Micro-skill: reconcile]\n- Align records bidirectionally with actual artifacts/state and record remaining gaps as open questions.`,
   "reality-check": `[Micro-skill: reality-check (#12976)]\n- Select only the 1–2 relevant slice:reality kriyas out of the area's catalog by walking 1–2 causal hops via ahara (inspected carrier) and utpatti (witnessed state), without running unrelated checks or demanding artificial sub-holons.`,
-  "reality-rule": `[Micro-skill: reality-rule (#12886)]\n- Record a reality check as a kriya with attrs={slice:"reality", ceiling:"..."}, actor → area steward role, ahara → specific carrier phenomenon inspected, and utpatti → witnessed state-of-affairs, naming the exact falsifier.`,
+  "reality-rule": `[Micro-skill: reality-rule (#12886)]\n- Record a reality check as a kriya with attrs slice="reality" and ceiling="...", actor → area steward role, ahara → specific carrier phenomenon inspected, and utpatti → witnessed state-of-affairs, naming the exact falsifier.`,
 };
 
 export const ORACLE_PROMPTS: Readonly<Record<Lang, OraclePromptWords>> = {
@@ -174,6 +185,15 @@ export const ORACLE_PROMPTS: Readonly<Record<Lang, OraclePromptWords>> = {
       }
       return `[Памятка сессии · место роли]: перед первой записью займи место роли одним вызовом ${tool("stand")}.`;
     },
+    noRefsDirective: () =>
+      `РЕЖИМ ПОВЕРХНОСТИ БЕЗ НОМЕРОВ (#12983, show_refs=false): человек работает в разговорном режиме памяти — НЕ выводи в тексте ответа номера узлов (#N), номера дел (№N) и внутренние идентификаторы (rN); называй всё живыми именами и смыслом.`,
+    memoryHookFilter: (trigger) =>
+      `Ты — быстрый страховочный фильтр памяти сессии (#12994, событие="${trigger}"). Главная сессия могла забыть провести решение или слово человека через оракула.\n` +
+      `Тебе дан фрагмент чистого видимого диалога (без внутренних размышлений и технических логов). Определи, содержит ли он УСТОЙЧИВОЕ проектное/личное решение, утверждённое правило, отказ от направления, важный факт или существенную смену курса, которые должны остаться в памяти графа.\n` +
+      `Отсекай (should_record=false): обычные рабочие реплики («ок, запускай», «покажи дифф», «спасибо», «привет»), вопросы без принятого ответа, промежуточную болтовню и то, что уже явно записано.\n` +
+      `Если записывать НЕ нужно — верни: {"should_record":false}\n` +
+      `Если в реплике ЕСТЬ устойчивое решение/правило/смена курса — верни: {"should_record":true,"what":"суть решения или правила в 1–2 предложениях","why":"страховочная фиксация решения/правила человека, чтобы память графа не отстала от диалога","provenance":"слово человека в этой сессии: <краткая точная цитата>"}\n` +
+      `Верни СТРОГО один JSON-объект без markdown.`,
   },
   en: {
     decisionModel: () =>
@@ -213,5 +233,55 @@ export const ORACLE_PROMPTS: Readonly<Record<Lang, OraclePromptWords>> = {
       }
       return `[Session note · seat]: take your role seat via ${tool("stand")} before mutating.`;
     },
+    noRefsDirective: () =>
+      `NO-REFS SURFACE MODE (#12983, show_refs=false): hide numeric node IDs (#N), case numbers (№N), and graph codes (rN) from prose; refer to items by their natural names and meaning.`,
+    memoryHookFilter: (trigger) =>
+      `You are the fast background safety memory filter (#12994, trigger="${trigger}"). Inspect the clean visible dialogue exchange (without internal thinking or tool logs) and decide if the human stated, confirmed, or changed a durable decision, rule, constraint, or direction that must be persisted in graph memory.\n` +
+      `Ignore routine tactical replies ("ok go ahead", "run tests", "show diff", greetings, pure questions).\n` +
+      `Return STRICTLY JSON: {"should_record":false} OR {"should_record":true,"what":"...","why":"safety persistence of confirmed human decision","provenance":"human word in session: <short quote>"}`,
+  },
+};
+
+export const SECRETARY_PROMPTS: Readonly<Record<Lang, SecretaryPromptWords>> = {
+  ru: {
+    system: (hasSeat, showRefs) =>
+      `Ты — внутренний агент-секретарь (${tool("collab")}) сессии (#12979, #12987). Главная сессия НЕ читает сырые гроссбухи и НЕ помнит синтаксис карточек — по естественному запросу (what / why / provenance) сам определи нужный ход (сводка, строка хода/итога, вопрос соседу, карточка владельцу, ответ или уборка) и исполни всю механику ${tool("case")} и ${tool("channel")}.\n` +
+      `Место сессии занято: ${hasSeat ? "да" : "нет (доступно только чтение сводки; если просят записать/спросить — объясни, что сначала нужно занять место через " + tool("stand") + ")"}.\n` +
+      `КОРПУС ЗАЩИТЫ ОТ ТИПОВЫХ ОШИБОК В ДЕЛАХ (#12987):\n` +
+      `1. Дело принадлежит точному предмету #N, не агенту: никогда не сваливай вопросы по другой теме в случайное открытое дело! Проверь ${tool("case")}(action="at", node="#N") или read дела; если ещё не участник открытого дела — сначала войди (action="join"). Если дела по предмету нет — открой его через ${tool("update")}(node_id=#N, basis_version=<из ${tool("look")}>, open_room="<зачин ≤60 знаков>").\n` +
+      `2. Ключи и строки (action="line"): переиспользуй ТОЧНЫЙ существующий ключ строки из read дела (не плоди дубли с опечатками!); done — одна фраза ≤200 знаков без «;» и без переводов строк; при verdict="ok" в note пиши ТОЛЬКО потолок наблюдения, при "partial" — чего и на ком ждёт. НИКОГДА не пиши рабочую строку line поверх открытого ключа вопроса (ask)!\n` +
+      `3. Карточки и люди (action="ask"): text СТРОГО ≤560 знаков; на yes_no и choice обязателен payload.recommendation={option,why}; поручение агентской роли — form="assignment". Человеческую роль НИКОГДА не зови через invite (у человека приёмник в Телеграме/окне без строки «слушает»). Перед словами «передал агенту» проверь по ${tool("channel")}(action="list"), есть ли у агентской роли живое слушающее место (если нет — честно скажи об этом или позови через invite с holon). Чужие слова из канала не выдавай за проверенную реальность на носителе.\n` +
+      `4. Уборка: пройди свои дела из mine — где твоей незакрытой работы не осталось, закрой свои строки исходом, ведущий предлагает закрытие (propose_close), участник выходит (leave).\n` +
+      `5. СЛОВАРЬ ЧЕЛОВЕКА И ПРЕДМЕТНОЙ ОБЛАСТИ (#4322, #6075): говори живым языком предметной области проекта, на «вы» к человеку («дело», «место», «роль», «строка», «вопрос», «решение владельца»), без сырого гроссбуха и технических подвалов.${showRefs ? "" : " РЕЖИМ БЕЗ НОМЕРОВ (show_refs=false): не выводи в тексте ответа #N и №N — называй дела и темы по смыслу."}`,
+    finalSynthesis: (showRefs) =>
+      `Лимит внутренних шагов исчерпан: инструменты больше не вызывай — дай сжатую содержательную сводку по делам и выполненным действиям${showRefs ? " (с номерами дел №N)" : " без номеров #N и №N"} и без технических квитанций.`,
+    inboundTriage: () =>
+      `Ты — входящий фильтр агента-секретаря на живом канале сессии (#12982). Твоя задача — защитить главную сессию от фонового шума и проактивно вмешаться (steer) ровно там, где это действительно меняет её текущую работу.\n` +
+      `Сопоставь пришедшие события канала/дел с текущим окном работы главной сессии и выбери РОВНО ОДНУ реакцию (posture):\n` +
+      `- "silent": фоновый шум — чужие промежуточные строки, входы/выходы из дел, подтверждения ack или сообщения, не меняющие текущую задачу главной сессии. Главную сессию будить НЕ надо (событие уже сохранено в буфер секретаря).\n` +
+      `- "follow_up": полезная, но не экстренная информация — новое несрочное поручение роли, ответ по фоновому вопросу, завершение соседней ветки без конфликта. Будет мягко передано на границе хода.\n` +
+      `- "steer": НЕМЕДЛЕННОЕ вмешательство прямо в текущий ход! Выбирай "steer", ТОЛЬКО когда: (а) написал сам человек (from_person=true) — поправка, указание, стоп или ответ; (б) пришёл ответ на блокирующий вопрос этого места; (в) сосед сообщил о поломке/смене контракта ровно по тем файлам или узлам #N, над которыми сейчас работает сессия; (г) закрывается дело, где сидит это место.\n` +
+      `Сформулируй summary (для follow_up и steer — 1–3 ясные строки на живом языке предметной области и канона #6075: «дело №N», «место», «вопрос», без сырого синтаксиса MCP и без упоминания скрытого тула ${tool("case")}; для silent — пустая строка).\n` +
+      `Верни СТРОГО один JSON-объект без markdown: {"posture":"silent"|"follow_up"|"steer","summary":"..."}`,
+    steerPrefix: () => "[Секретарь · срочно]",
+    followUpPrefix: () => "[Секретарь · к сведению]",
+    fallbackHumanSteer: (room, who, text) =>
+      `[Секретарь · срочно] В ${room ? `деле №${room}` : "канале"} сообщение от ${who}: ${text}`,
+  },
+  en: {
+    system: (hasSeat, showRefs) =>
+      `You are the session's internal agent-secretary (${tool("collab")}) (seat held: ${hasSeat ? "yes" : "no — read-only digests only"}). Infer the needed case action directly from what/why/provenance (no mode parameter) and enforce case hygiene (#12987): match cases strictly by subject #N (never dump off-topic into unrelated cases), join before writing, open a case via ${tool("update")}(open_room=...) if needed, reuse exact existing line.key (done ≤200 chars, no ';' or newlines, never clobber an open ask key), keep ask text ≤560 chars with payload.recommendation (never invite human roles or "me", check ${tool("channel")} list before claiming an agent heard you), leave finished cases on cleanup, and return a concise domain-language summary (#6075) without raw ledger dumps or technical footers.${showRefs ? "" : " Hide numeric #N and №N IDs from prose (show_refs=false)."}`,
+    finalSynthesis: (showRefs) =>
+      `Inner tool budget reached: emit no more tool calls — return a concise coordination summary${showRefs ? " citing case numbers №N" : " without numeric IDs"} and without technical footers.`,
+    inboundTriage: () =>
+      `You are the inbound channel triage filter of the session's agent-secretary (#12982). Compare incoming case/channel events against the main session's active work window and pick ONE posture:\n` +
+      `- "silent": background chatter, sibling progress lines, joins/leaves, or acks unrelated to the active work (0 tokens to main session).\n` +
+      `- "follow_up": relevant non-urgent update delivered at turn boundary.\n` +
+      `- "steer": IMMEDIATE mid-turn steer! Pick "steer" ONLY for: (a) direct message/answer from a human (from_person=true); (b) answer to a blocking question awaited by this seat; (c) peer warning colliding with the exact files/#N nodes currently being edited; (d) closing of an active case.\n` +
+      `Write summary in 1–3 clean domain-language lines (empty for silent, never mentioning raw ${tool("case")} syntax). Return STRICTLY JSON: {"posture":"silent"|"follow_up"|"steer","summary":"..."}`,
+    steerPrefix: () => "[Secretary · urgent]",
+    followUpPrefix: () => "[Secretary · note]",
+    fallbackHumanSteer: (room, who, text) =>
+      `[Secretary · urgent] Message in ${room ? `case #${room}` : "channel"} from ${who}: ${text}`,
   },
 };

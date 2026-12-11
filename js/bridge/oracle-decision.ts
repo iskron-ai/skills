@@ -19,7 +19,6 @@ import { envOf } from "../shared/scope.ts";
 import { type OracleSessionContext } from "./oracle-context.ts";
 import { type OracleBranch } from "./oracle-guards.ts";
 import { completeWithTier } from "./oracle-router.ts";
-import { type OracleMode } from "./oracle-tool.ts";
 
 export type WorkerTier = "craft" | "critique" | "architect";
 
@@ -111,7 +110,7 @@ export function policyPlanForBranch(
   };
 }
 
-function extractJsonObject(raw: string): Record<string, unknown> | null {
+export function extractJsonObject(raw: string): Record<string, unknown> | null {
   const cleaned = raw.replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
   const start = cleaned.indexOf("{");
   const end = cleaned.lastIndexOf("}");
@@ -124,7 +123,6 @@ function extractJsonObject(raw: string): Record<string, unknown> | null {
 }
 
 export async function decideOraclePlan(
-  mode: OracleMode,
   intent: string,
   ctx: OracleSessionContext,
   anchorSignalText: string,
@@ -135,17 +133,13 @@ export async function decideOraclePlan(
   const hasSeat = Boolean(ctx.seat);
   const gitDirty = Boolean(ctx.gitSummary && ctx.gitSummary.split("\n").length > 1);
   const policyOpts = { hasConflict, hasSeat, gitDirty, wantsRealityCheck, wantsRealityRule };
-  const forceLlm = envOf(envName("ORACLE_DECISION_MODE"))?.trim() === "always";
+  const skipLlm = envOf(envName("ORACLE_DECISION_MODE"))?.trim() === "heuristic";
 
-  if (mode !== "auto" && !forceLlm) {
-    return policyPlanForBranch(mode, policyOpts);
-  }
-
-  const fallbackBranch = mode !== "auto" ? mode : inferHeuristicBranch(intent);
+  const fallbackBranch = inferHeuristicBranch(intent);
   const fallback = policyPlanForBranch(fallbackBranch, policyOpts);
+  if (skipLlm) return fallback;
 
   const featureSnapshot = [
-    `Requested mode: ${mode}`,
     `Intent: ${intent}`,
     `Session seat held: ${hasSeat ? ctx.seat : "no"}`,
     `Prior oracle turns in session: ${ctx.history.length}`,
@@ -171,12 +165,9 @@ export async function decideOraclePlan(
     const parsed = extractJsonObject(cls.completion.choices[0]?.message.content ?? "");
     if (!parsed) return fallback;
 
-    const branch: OracleBranch =
-      mode !== "auto"
-        ? mode
-        : VALID_BRANCHES.includes(parsed.branch as OracleBranch)
-          ? (parsed.branch as OracleBranch)
-          : fallback.branch;
+    const branch: OracleBranch = VALID_BRANCHES.includes(parsed.branch as OracleBranch)
+      ? (parsed.branch as OracleBranch)
+      : fallback.branch;
     const base = policyPlanForBranch(branch, policyOpts);
 
     const attention: OracleAttention = ORACLE_ATTENTIONS.includes(
@@ -258,6 +249,7 @@ export function composeOraclePrompt(
   canWrite: boolean,
   ceiling: string,
   ownerWord: boolean,
+  showRefs = true,
 ): string {
   const P = words(ORACLE_PROMPTS);
   const activeSlices: OracleSkillSlice[] =
@@ -272,6 +264,7 @@ export function composeOraclePrompt(
   });
   return [
     P.baseCanon(plan.attention, plan.branch),
+    !showRefs ? P.noRefsDirective() : "",
     ...sliceBlocks,
     canWrite ? P.writeGuardFooter(ceiling, ownerWord) : "",
     P.tierDirective(tierRole, canWrite),

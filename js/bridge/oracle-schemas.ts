@@ -3,10 +3,13 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { ID_PREFIX } from "../delivery/index.ts";
+import { envName, ID_PREFIX } from "../delivery/index.ts";
 import { type ChatToolDef } from "../shared/api/models.ts";
+import { envOf } from "../shared/scope.ts";
 import { CFG } from "./config.ts";
 import { annotateToolList } from "./moment.ts";
+import { OWN_CALL_PREFIX } from "./repeat.ts";
+import { ensureStanding } from "./standing.ts";
 import { loadServerCache, saveServerCache } from "./store.ts";
 import { type CachedToolSchema, noteToolSchemas, upstreamToolSchemas } from "./toolsync.ts";
 import { post, state } from "./transport.ts";
@@ -83,6 +86,46 @@ export async function ensureUpstreamSchemas(): Promise<Map<string, CachedToolSch
     saveServerCache({ tools: reply.result });
   }
   return map;
+}
+
+let mediatorSeq = 0;
+
+/**
+ * Forward a mediator call directly to upstream nks-mcp when the server already advertises
+ * that tool (#12984, #12993). Returns null when the server lacks the tool or local-only override is set.
+ */
+export async function callUpstreamMediator(
+  name: string,
+  args: Record<string, unknown>,
+  callerId: string | number | null | undefined,
+): Promise<JsonRpcMessage | null> {
+  if (envOf(envName("ORACLE_LOCAL_ONLY"))?.trim() === "1") return null;
+  const schemas = await ensureUpstreamSchemas();
+  if (!schemas.has(name)) return null;
+  await ensureStanding();
+  const id = `${OWN_CALL_PREFIX}med-${++mediatorSeq}`;
+  let got: JsonRpcMessage | null = null;
+  await post(
+    { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } },
+    (m) => {
+      if (m.id === id) got = m;
+    },
+  );
+  const reply = got as JsonRpcMessage | null;
+  if (!reply) return null;
+  if (reply.error) {
+    return {
+      jsonrpc: "2.0",
+      id: callerId ?? null,
+      result: {
+        isError: true,
+        content: [
+          { type: "text", text: String(reply.error.message ?? JSON.stringify(reply.error)) },
+        ],
+      },
+    };
+  }
+  return { jsonrpc: "2.0", id: callerId ?? null, result: reply.result };
 }
 
 export function recordOracleTrace(row: Record<string, unknown>): void {

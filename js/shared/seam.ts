@@ -1,27 +1,7 @@
-// The "thin bridge ↔ machine daemon" seam — a local protocol.
-//
-// The daemon holds the MCP connection and channel sockets; the agent's thin bridge
-// hands the harness's stdio to the daemon of its grant directory. This module is both
-// sides of the wire: framing, handshake, versions, ack, bye, errors. Entrance —
-// seam-entrance.ts; the daemon side — seam-host.ts; the thin bridge — bridge/thin.ts.
-//
-// Wire: NDJSON over a 0600 unix socket in a private directory (a named pipe on
-// Windows), one line per `{t: …}` frame.
-//   thin → daemon   hello    first; seam version, build, path, argv, env, cwd, pid,
-//                            session (reattach by local session id), probe (build only)
-//   daemon → thin   welcome  daemon build and pid, local session id, resumed, ack
-//                   refuse   wrong seam version or session not accepted — with a reason
-//   both ways       rpc      JSON-RPC as is, the bridge's own methods and notifications too
-//   daemon → thin   ack      the request with this id was taken by the session (sent to
-//                            the kernel before the request reaches the session: no ack —
-//                            the session never saw the request)
-//   thin → daemon   bye      session end on the harness's word (stdin closed, SIGTERM)
-//   daemon → thin   bye-ok   the session left: everything in flight answered
-//   daemon → thin   log      a session line for the thin bridge's stderr
-//   daemon → thin   handover the daemon hands seats to a successor: the thin bridge
-//                            waits for it instead of raising a daemon itself
-// An unknown frame kind is skipped by both sides, so additions need no version bump.
-// A socket closed without bye ends the session after SEAM_REATTACH_GRACE_MS.
+// The "thin bridge ↔ machine daemon" seam — NDJSON over a 0600 unix socket (named pipe on Windows).
+// Entrance: seam-entrance.ts; daemon: seam-host.ts; thin bridge: bridge/thin.ts.
+// Frames: hello/welcome/refuse (handshake), rpc (JSON-RPC), ack (kernel receipt), bye/bye-ok,
+// log (stderr line), handover (seat transfer to successor). Unknown frames are skipped.
 import { createHash } from "node:crypto";
 import { connect, type Socket } from "node:net";
 
@@ -111,13 +91,23 @@ export interface SeamSessionHookRequest {
 export type SeamHookRequest =
   SeamAgyHookRequest | SeamSessionHookRequest | SeamLifecycleHookRequest;
 
+export type SeamLifecycleEvent =
+  | "SessionStart"
+  | "UserPromptSubmit"
+  | "PreToolUse"
+  | "PostToolUse"
+  | "PreInvocation"
+  | "PostInvocation"
+  | "Stop"
+  | "SessionEnd";
+
 export interface SeamLifecycleHookRequest {
   harness: "claude-code" | "antigravity" | "opencode" | "pi" | "codex" | "dsh";
-  event:
-    "SessionStart" | "PreToolUse" | "PostToolUse" | "PreInvocation" | "PostInvocation" | "Stop";
+  event: SeamLifecycleEvent;
   cwd?: string;
   lang?: string;
   source?: string;
+  user_prompt?: string;
   tool_name?: string;
   tool_input?: Record<string, unknown>;
   shell_calls?: { command: string; output: string; exit?: number | null }[];
@@ -149,6 +139,8 @@ export interface SeamAgyHookRequest {
   usage?: Record<string, unknown>;
   /** Stop hook terminationReason reported by the harness (e.g. TERMINAL_CUSTOM_HOOK). */
   termination_reason?: string;
+  /** Optional conversation transcript path for background memory hooks (#12994). */
+  transcript_path?: string;
   /** True once on the first PreInvocation after a new CHECKPOINT compaction entry (#12141, #12944). */
   context_restored?: boolean;
 }
@@ -279,6 +271,8 @@ export const HARNESS_SESSION_ENV = envName("HARNESS_SESSION");
 export const HARNESS_TRANSCRIPT_ENV = envName("HARNESS_TRANSCRIPT");
 /** Optional per-session capability group override (#12951): session-scoped, never inherited by a daemon. */
 export const BRIDGE_CAPABILITIES_ENV = envName("BRIDGE_CAPABILITIES");
+/** Optional undocumented developer oracle switch (#12993): session-scoped, never inherited by a daemon. */
+export const DEV_ORACLE_ENV = envName("DEV_ORACLE");
 
 /** A session environment key: its value is the harness's, not the daemon's. */
 export const isSessionEnvKey = (k: string): boolean =>
@@ -312,6 +306,7 @@ export function daemonEnv(env: NodeJS.ProcessEnv = process.env): Record<string, 
   delete out[HARNESS_SESSION_ENV];
   delete out[HARNESS_TRANSCRIPT_ENV];
   delete out[BRIDGE_CAPABILITIES_ENV];
+  delete out[DEV_ORACLE_ENV];
   for (const k of BASE_ENV) if (env[k] !== undefined) out[k] = env[k]!;
   return out;
 }

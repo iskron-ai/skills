@@ -51,21 +51,30 @@ export const hasOracle = (): boolean =>
 
 /** Whether this session exposes the local agent-secretary tool downstream. */
 export const hasSecretary = (): boolean =>
-  Boolean(CFG.capabilities?.has("secretary") || CFG.tools?.has(tool("secretary")));
+  Boolean(
+    CFG.capabilities?.has("secretary") ||
+    CFG.tools?.has(tool("collab")) ||
+    CFG.tools?.has(tool("secretary")),
+  );
 
-/** Upstream X-Capabilities header: null means all groups; otherwise at least graph,case (#12111). */
-export function upstreamCapabilities(): string | null {
+/** Upstream X-Capabilities header: null means all groups; mediator sessions ask for server oracle/collab first (#12111, #12990). */
+export function upstreamCapabilities(includeMediators = true): string | null {
   if (CFG.satellite) return SATELLITE_CAPABILITIES;
   if (!CFG.capabilities) return null;
-  return CFG.capabilities.has("settings") ? null : SATELLITE_CAPABILITIES;
+  const wantMediators = includeMediators && (hasOracle() || hasSecretary());
+  if (!wantMediators) return CFG.capabilities.has("settings") ? null : SATELLITE_CAPABILITIES;
+  const groups = ["graph", "case"];
+  if (CFG.capabilities.has("settings")) groups.push("settings");
+  if (hasOracle()) groups.push("oracle");
+  if (hasSecretary()) groups.push("collab");
+  return groups.join(",");
 }
 
 /** Whether a tool is permitted on the downstream harness surface under `--capabilities`. */
 export function downstreamCapabilityAllows(name: string): boolean {
   if (name === tool("stand")) return true;
   if (name === tool("oracle")) return hasOracle();
-  if (name === tool("secretary")) return hasSecretary();
-  if (CFG.satellite && SETTINGS_TOOLS.has(name)) return false;
+  if (name === tool("collab") || name === tool("secretary")) return hasSecretary();
   const caps = CFG.capabilities;
   if (!caps) return true;
   if (CASE_TOOLS.has(name)) return caps.has("case");
@@ -87,20 +96,36 @@ export async function withCapabilities(
   heard: Heard,
   once: PostOnce,
 ): Promise<void> {
-  const upstream = msg?.method === "initialize" ? upstreamCapabilities() : null;
+  const upstream = msg?.method === "initialize" ? upstreamCapabilities(true) : null;
   if (!upstream) return once(msg, heard, null);
   const sat = CFG.satellite;
+  const fallback =
+    !sat && (hasOracle() || hasSecretary()) ? upstreamCapabilities(false) : undefined;
+  let rpcRefused: JsonRpcMessage | null = null;
   const named = (m: JsonRpcMessage): void => {
     if (m.id !== msg.id || !m.error) return heard(m);
+    if (fallback !== undefined) {
+      rpcRefused = m;
+      return;
+    }
     const message = refusedWord(upstream, String(m.error.message ?? JSON.stringify(m.error)), sat);
     log(message);
     heard({ ...m, error: { ...m.error, message } });
   };
   try {
     await once(msg, named, upstream);
+    if (rpcRefused && fallback !== undefined) {
+      log(`server has no ${upstream} capability yet — falling back to ${fallback ?? "default"}`);
+      await once(msg, heard, fallback);
+    }
   } catch (e) {
     if (!(e instanceof UpstreamError) || e.kind !== "http" || e.outcome !== UpstreamError.NOT_SENT)
       throw e;
+    if (fallback !== undefined) {
+      log(`server has no ${upstream} capability yet — falling back to ${fallback ?? "default"}`);
+      await once(msg, heard, fallback);
+      return;
+    }
     const message = refusedWord(upstream, e.message, sat);
     log(message);
     throw new UpstreamError(message, e.kind, e.presented, e.outcome, false);

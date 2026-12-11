@@ -1,18 +1,27 @@
-// Local graph oracle execution engine inside the bridge
-// (graph @nks/nks-dev: #672, #4322, #6075, #12886, #12951–#12956, #12972–#12976).
+// Graph oracle execution engine inside the bridge: enriches client_context and delegates upstream
+// to nks-mcp when available, falling back seamlessly to the local Triputi engine
+// (graph @nks/nks-dev: #672, #4322, #6075, #12886, #12951–#12956, #12972–#12976, #12983–#12994).
 import {
+  extractCaseRefs,
   method,
   ORACLE_PATTERNS,
   ORACLE_PROMPTS,
   ORACLE_WORDS,
+  resolveShowRefs,
   sanitizeMediatorProse,
   tool,
 } from "../delivery/index.ts";
 import { type ChatMessage } from "../shared/api/models.ts";
 import { words } from "../shared/lang.ts";
 import { callTool } from "./call.ts";
-import { buildOracleContext, saveOracleTurn } from "./oracle-context.ts";
-import { composeOraclePrompt, decideOraclePlan } from "./oracle-decision.ts";
+import {
+  buildClientContext,
+  buildOracleContext,
+  checkMediatorCircuitBreaker,
+  type OracleTrigger,
+  saveOracleTurn,
+} from "./oracle-context.ts";
+import { composeOraclePrompt, decideOraclePlan, policyPlanForBranch } from "./oracle-decision.ts";
 import {
   epistemicCeilingFromProvenance,
   guardOracleToolCall,
@@ -24,13 +33,14 @@ import {
 } from "./oracle-guards.ts";
 import { completeWithTier, type ModelTier } from "./oracle-router.ts";
 import {
+  callUpstreamMediator,
   ensureUpstreamSchemas,
   ESCALATE_TOOL,
   extractRefs,
   recordOracleTrace,
   toToolDef,
 } from "./oracle-schemas.ts";
-import { isOracleCall, ORACLE_MODES, type OracleMode } from "./oracle-tool.ts";
+import { isOracleCall, ORACLE_TOOL_NAME } from "./oracle-tool.ts";
 import { type CachedToolSchema } from "./toolsync.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
@@ -38,7 +48,10 @@ export { isOracleCall };
 
 const orientCache = new Map<string, { at: number; text: string }>();
 
-export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
+export async function runOracleCall(
+  msg: JsonRpcMessage,
+  opts: { trigger?: OracleTrigger; transcriptPath?: string } = {},
+): Promise<JsonRpcMessage> {
   const started = Date.now();
   const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
   const what = String(raw.what ?? raw.intent ?? "").trim();
@@ -52,12 +65,9 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     .filter(Boolean)
     .join(" | ");
   const searchQuery = [what, why].filter(Boolean).join(" — ").slice(0, 240);
-  const mode: OracleMode = ORACLE_MODES.includes(raw.mode as OracleMode)
-    ? (raw.mode as OracleMode)
-    : "auto";
   const anchors = Array.isArray(raw.anchors) ? raw.anchors.map(String) : [];
 
-  const ctx = buildOracleContext(raw.realm, raw.cwd);
+  const ctx = buildOracleContext(raw.realm, raw.cwd, opts.transcriptPath);
   if (!ctx.realm) {
     return {
       jsonrpc: "2.0",
@@ -66,6 +76,64 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     };
   }
   const realm = ctx.realm;
+  const showRefs = resolveShowRefs(raw.show_refs, realm, `${what} ${why}`);
+  const baseContext = buildClientContext(ctx, opts.trigger ?? "tool", raw.client_context);
+  const breaker = checkMediatorCircuitBreaker(baseContext.mediator_chain ?? [], "oracle");
+  if (breaker.blocked) {
+    return {
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: {
+        isError: true,
+        content: [
+          { type: "text", text: words(ORACLE_WORDS).refuseMediatorCycle(breaker.chainLabel) },
+        ],
+      },
+    };
+  }
+  const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
+
+  // Delegate directly to upstream nks-mcp when it advertises the graph oracle (#12984, #12993).
+  const upstreamReply = await callUpstreamMediator(
+    ORACLE_TOOL_NAME,
+    {
+      what,
+      why,
+      provenance,
+      realm,
+      show_refs: showRefs,
+      client_context: clientContext,
+    },
+    msg.id,
+  );
+  if (upstreamReply) {
+    const upContent = upstreamReply.result?.content;
+    const upText = Array.isArray(upContent)
+      ? upContent.map((c: { text?: string }) => String(c?.text ?? "")).join("\n")
+      : "";
+    if (!upstreamReply.result?.isError && upText) {
+      saveOracleTurn(ctx.sessionKey, {
+        at: new Date().toISOString(),
+        mode: String(upstreamReply.result?._meta?.[method("mediator")]?.branch ?? "upstream"),
+        model: "upstream",
+        intent: combinedInquiry,
+        ...(provenance ? { provenance } : {}),
+        readNodes: extractRefs(upText),
+        writtenNodes: [],
+        answer: upText.slice(0, 1200),
+      });
+    }
+    recordOracleTrace({
+      at: new Date().toISOString(),
+      session: ctx.sessionKey,
+      delegated: "nks-mcp",
+      trigger: clientContext.trigger,
+      show_refs: showRefs,
+      ms: Date.now() - started,
+    });
+    return upstreamReply;
+  }
+
   const explicitIds = [
     ...new Set([...anchors.flatMap(extractRefs), ...extractRefs(`${what} ${why} ${provenance}`)]),
   ].slice(0, 8);
@@ -110,7 +178,15 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     .join("\n");
   let plan;
   try {
-    plan = await decideOraclePlan(mode, combinedInquiry, ctx, decisionSignals);
+    plan =
+      clientContext.trigger === "user_word" || clientContext.trigger === "session_end"
+        ? policyPlanForBranch("record", {
+            hasConflict: ORACLE_PATTERNS.conflict.test(`${combinedInquiry}\n${decisionSignals}`),
+            hasSeat: Boolean(ctx.seat),
+            gitDirty: false,
+            wantsRealityRule: ORACLE_PATTERNS.realityRuleWrite.test(combinedInquiry),
+          })
+        : await decideOraclePlan(combinedInquiry, ctx, decisionSignals);
   } catch (e) {
     return {
       jsonrpc: "2.0",
@@ -188,6 +264,7 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     `- Subject (what): ${what}`,
     `- Purpose (why): ${why || "(not specified)"}`,
     `- Provenance (how known / authority): ${provenance || "(not yet verified)"}`,
+    `- Show numeric IDs (#N, №N) in prose: ${showRefs ? "yes" : "no (conversational memory surface)"}`,
     anchors.length ? `- Anchors: ${anchors.join(", ")}` : "",
     `--- Dialogue history with this session ---\n${historyBlock}`,
     realityBlock ? `--- Session reality window ---\n${realityBlock}` : "",
@@ -298,7 +375,7 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     if (branch === "design") {
       const arch = await runLoop(
         "architect",
-        composeOraclePrompt(plan, "architect", false, ceiling, ownerWord),
+        composeOraclePrompt(plan, "architect", false, ceiling, ownerWord, showRefs),
         userEnvelope,
         false,
         false,
@@ -306,7 +383,7 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
       const weaveSeed = `${userEnvelope}\n\n--- Architect specification ---\n${arch.text}`;
       const woven = await runLoop(
         "craft",
-        composeOraclePrompt(plan, "architectWeave", true, ceiling, ownerWord),
+        composeOraclePrompt(plan, "architectWeave", true, ceiling, ownerWord, showRefs),
         weaveSeed,
         true,
         false,
@@ -315,7 +392,7 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     } else if (plan.initialTier === "critique") {
       const crit = await runLoop(
         "critique",
-        composeOraclePrompt(plan, "critique", canWrite, ceiling, ownerWord),
+        composeOraclePrompt(plan, "critique", canWrite, ceiling, ownerWord, showRefs),
         userEnvelope,
         canWrite,
         false,
@@ -324,7 +401,7 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     } else {
       const first = await runLoop(
         "craft",
-        composeOraclePrompt(plan, "craft", canWrite, ceiling, ownerWord),
+        composeOraclePrompt(plan, "craft", canWrite, ceiling, ownerWord, showRefs),
         userEnvelope,
         canWrite,
         true,
@@ -333,7 +410,7 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
         ? (
             await runLoop(
               "critique",
-              composeOraclePrompt(plan, "critique", canWrite, ceiling, ownerWord),
+              composeOraclePrompt(plan, "critique", canWrite, ceiling, ownerWord, showRefs),
               `${userEnvelope}\n\n--- Escalation reason ---\n${first.escalated}`,
               canWrite,
               false,
@@ -352,9 +429,15 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     };
   }
 
-  const answerText = sanitizeMediatorProse(rawAnswer);
+  for (const r of extractRefs(rawAnswer)) readSet.add(r);
+  const caseSeqs = extractCaseRefs(`${what} ${why} ${provenance} ${rawAnswer}`);
+  const allNodeSeqs = [...new Set([...readSet, ...writtenSet])]
+    .map((s) => Number(s))
+    .filter((n) => Number.isInteger(n) && n > 0);
+
+  const answerText = sanitizeMediatorProse(rawAnswer, showRefs);
   const completeness = sawTruncatedConnections
-    ? `\n\n${words(ORACLE_WORDS).completenessNote()}`
+    ? `\n\n${words(ORACLE_WORDS).completenessNote(showRefs)}`
     : "";
   const capsuleText =
     plan.agentCapsule !== "none"
@@ -373,8 +456,11 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     answer: answerText.slice(0, 1200),
   });
   const telemetry = {
-    kind: "oracle",
+    kind: "oracle" as const,
     branch,
+    show_refs: showRefs,
+    nodes: allNodeSeqs.map((seq) => ({ seq, realm })),
+    cases: caseSeqs.map((seq) => ({ seq, realm })),
     attention: plan.attention,
     micro_skills: plan.slices,
     agent_capsule: plan.agentCapsule,
@@ -389,18 +475,12 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
   recordOracleTrace({
     at: new Date().toISOString(),
     session: ctx.sessionKey,
-    branch,
-    attention: plan.attention,
+    trigger: clientContext.trigger,
     slices: plan.slices,
     agentCapsule: plan.agentCapsule,
     decisionSource: plan.decisionSource,
     ...(plan.rationale ? { rationale: plan.rationale } : {}),
-    models: usedModels,
-    steps: totalSteps,
-    tokens: totalTokens,
-    read: [...readSet],
-    wrote: [...writtenSet],
-    ms: telemetry.ms,
+    ...telemetry,
   });
 
   return {

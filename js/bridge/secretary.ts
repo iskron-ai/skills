@@ -1,7 +1,11 @@
-// Local agent-secretary execution engine inside the bridge
-// (graph @nks/nks-dev: #4322, #6075, #12978–#12982).
+// Agent-secretary execution engine inside the bridge (wire name: `<prefix>collab`):
+// delegates upstream to nks-mcp when available and enforces the 10-rule anti-mistake case guards
+// locally otherwise (graph @nks/nks-dev: #4322, #6075, #12978–#12987, #12993).
 import {
+  extractCaseRefs,
   method,
+  ORACLE_WORDS,
+  resolveShowRefs,
   sanitizeMediatorProse,
   SECRETARY_PROMPTS,
   SECRETARY_WORDS,
@@ -10,22 +14,22 @@ import {
 import { type ChatMessage } from "../shared/api/models.ts";
 import { words } from "../shared/lang.ts";
 import { callTool } from "./call.ts";
-import { buildOracleContext, saveOracleTurn } from "./oracle-context.ts";
+import {
+  buildClientContext,
+  buildOracleContext,
+  checkMediatorCircuitBreaker,
+  saveOracleTurn,
+} from "./oracle-context.ts";
 import { completeWithTier } from "./oracle-router.ts";
 import {
+  callUpstreamMediator,
   ensureUpstreamSchemas,
   extractRefs,
   recordOracleTrace,
   toToolDef,
 } from "./oracle-schemas.ts";
 import { recentSecretaryInboxText } from "./secretary-inbound.ts";
-import {
-  isSecretaryCall,
-  SECRETARY_MODES,
-  SECRETARY_VERDICTS,
-  type SecretaryMode,
-  type SecretaryVerdict,
-} from "./secretary-tool.ts";
+import { COLLAB_TOOL_NAME, isSecretaryCall } from "./secretary-tool.ts";
 import { type CachedToolSchema } from "./toolsync.ts";
 import { state } from "./transport.ts";
 import { type JsonRpcMessage } from "./types.ts";
@@ -55,12 +59,10 @@ const ALLOWED_UPDATE_KEYS = new Set([
 function guardSecretaryInnerCall(
   name: string,
   args: Record<string, unknown>,
-  mode: SecretaryMode,
   hasSeat: boolean,
 ): string | null {
   const W = words(SECRETARY_WORDS);
   if (name === tool("update")) {
-    if (mode === "digest") return W.guardReadOnly("open_room");
     if (!hasSeat) return W.needSeat();
     const keys = Object.keys(args);
     if (!args.open_room || keys.some((k) => !ALLOWED_UPDATE_KEYS.has(k))) {
@@ -70,17 +72,27 @@ function guardSecretaryInnerCall(
   }
   if (name === tool("channel")) {
     const act = String(args.action ?? "list");
-    if (act !== "list" && mode === "digest") return W.guardReadOnly(act);
     if (act !== "list" && !hasSeat) return W.needSeat();
     return null;
   }
   if (name === tool("case")) {
     const act = String(args.action ?? "");
-    if (!READ_CASE_ACTIONS.has(act)) {
-      if (mode === "digest") return W.guardReadOnly(act);
-      if (!hasSeat) return W.needSeat();
+    if (!READ_CASE_ACTIONS.has(act) && !hasSeat) return W.needSeat();
+    if (act === "invite") {
+      const karta = String(args.karta ?? "")
+        .trim()
+        .toLowerCase();
+      if (karta === "me" || karta === "realm-owner") return W.guardInviteHuman();
+    }
+    if (act === "line") {
+      const done = String(args.done ?? "");
+      if (done.length > 200 || /[;\r\n]/.test(done)) return W.guardLineBadFormat();
     }
     if (act === "ask") {
+      const karta = String(args.karta ?? "")
+        .trim()
+        .toLowerCase();
+      if (karta === "me") return W.guardInviteHuman();
       const text = String(args.text ?? "");
       if (text.length > 580) return W.guardAskTooLong(text.length);
       const payload =
@@ -99,20 +111,13 @@ function guardSecretaryInnerCall(
 export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
   const started = Date.now();
   const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
-  const intent = String(raw.intent ?? "").trim();
-  const mode: SecretaryMode = SECRETARY_MODES.includes(raw.mode as SecretaryMode)
-    ? (raw.mode as SecretaryMode)
-    : "auto";
-  const verdict: SecretaryVerdict | undefined = SECRETARY_VERDICTS.includes(
-    raw.verdict as SecretaryVerdict,
-  )
-    ? (raw.verdict as SecretaryVerdict)
-    : undefined;
+  const what = String(raw.what ?? raw.intent ?? "").trim();
+  const why = typeof raw.why === "string" && raw.why.trim() ? raw.why.trim() : undefined;
   const room = typeof raw.room === "string" && raw.room.trim() ? raw.room.trim() : undefined;
   const provenance =
-    typeof raw.provenance === "string"
+    typeof raw.provenance === "string" && raw.provenance.trim()
       ? raw.provenance.trim()
-      : typeof raw.evidence === "string"
+      : typeof raw.evidence === "string" && raw.evidence.trim()
         ? raw.evidence.trim()
         : undefined;
   const anchors = Array.isArray(raw.anchors) ? raw.anchors.map(String) : [];
@@ -126,20 +131,53 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
       result: { isError: true, content: [{ type: "text", text: W.noRealm() }] },
     };
   }
-  const hasSeat = Boolean(state.standing);
-  if (!hasSeat && ["report", "ask_peer", "ask_owner", "reply", "tidy"].includes(mode)) {
+  const realm = ctx.realm;
+  const showRefs = resolveShowRefs(raw.show_refs, realm, `${what} ${why ?? ""}`);
+  const baseContext = buildClientContext(ctx, "tool", raw.client_context);
+  const breaker = checkMediatorCircuitBreaker(baseContext.mediator_chain ?? [], "collab");
+  if (breaker.blocked) {
     return {
       jsonrpc: "2.0",
       id: msg.id,
-      result: { isError: true, content: [{ type: "text", text: W.needSeat() }] },
+      result: {
+        isError: true,
+        content: [
+          { type: "text", text: words(ORACLE_WORDS).refuseMediatorCycle(breaker.chainLabel) },
+        ],
+      },
     };
   }
+  const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
 
-  const realm = ctx.realm;
-  const nodeRefs = [...new Set([...anchors.flatMap(extractRefs), ...extractRefs(intent)])].slice(
-    0,
-    4,
+  const upstreamReply = await callUpstreamMediator(
+    COLLAB_TOOL_NAME,
+    {
+      what,
+      ...(why ? { why } : {}),
+      ...(provenance ? { provenance } : {}),
+      realm,
+      ...(room ? { room } : {}),
+      show_refs: showRefs,
+      client_context: clientContext,
+    },
+    msg.id,
   );
+  if (upstreamReply) {
+    recordOracleTrace({
+      at: new Date().toISOString(),
+      session: ctx.sessionKey,
+      delegated: "nks-mcp",
+      branch: "collab",
+      show_refs: showRefs,
+      ms: Date.now() - started,
+    });
+    return upstreamReply;
+  }
+
+  const hasSeat = Boolean(state.standing);
+  const nodeRefs = [
+    ...new Set([...anchors.flatMap(extractRefs), ...extractRefs(`${what} ${why ?? ""}`)]),
+  ].slice(0, 4);
   const [mineRes, boardRes, roomRes, ...atResults] = await Promise.all([
     callTool(tool("case"), { realm, action: "mine" }),
     ctx.role
@@ -169,18 +207,18 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
 
   const schemas = await ensureUpstreamSchemas();
   const allowedTools = SECRETARY_UPSTREAM_TOOLS.filter((n) =>
-    mode === "digest" ? n !== tool("update") : true,
+    hasSeat ? true : n !== tool("update"),
   )
     .map((n) => schemas.get(n))
     .filter((s): s is CachedToolSchema => Boolean(s))
     .map(toToolDef);
 
   const userEnvelope = [
-    `Secretary request: ${intent}`,
-    `Requested mode: ${mode}`,
+    `Request (what): ${what}`,
+    why ? `Context (why): ${why}` : "",
     room ? `Target case: ${room}` : "",
-    verdict ? `Step status: ${verdict}` : "",
     provenance ? `Provenance / recommendation context: ${provenance}` : "",
+    `- Show numeric IDs (#N, №N) in prose: ${showRefs ? "yes" : "no"}`,
     anchors.length ? `Anchors: ${anchors.join(", ")}` : "",
     ctx.transcriptTail ? `--- Session dialogue tail ---\n${ctx.transcriptTail}` : "",
     `--- Case & board prefetch ---\n${prefetch}`,
@@ -190,16 +228,21 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
 
   const P = words(SECRETARY_PROMPTS);
   const messages: ChatMessage[] = [
-    { role: "system", content: P.system(mode, hasSeat) },
+    { role: "system", content: P.system(hasSeat, showRefs) },
     { role: "user", content: userEnvelope },
   ];
   const usedModels: string[] = [];
   let steps = 0;
   let tokens = 0;
   let rawAnswer = "";
+  const touchedCases = new Set<number>();
+  if (room) {
+    const cleanRoom = Number(room.replace(/^№\s*/, ""));
+    if (Number.isInteger(cleanRoom) && cleanRoom > 0) touchedCases.add(cleanRoom);
+  }
 
   try {
-    const maxTurns = mode === "digest" ? 3 : 5;
+    const maxTurns = hasSeat ? 5 : 3;
     let finished = false;
     for (let step = 0; step < maxTurns; step++) {
       const res = await completeWithTier("craft", messages, {
@@ -233,12 +276,15 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
         if (tc.function.name === tool("case") && parsedArgs.action !== "?" && !parsedArgs.realm) {
           parsedArgs.realm = realm;
         }
-        const guardErr = guardSecretaryInnerCall(tc.function.name, parsedArgs, mode, hasSeat);
+        const guardErr = guardSecretaryInnerCall(tc.function.name, parsedArgs, hasSeat);
         if (guardErr) {
           messages.push({ role: "tool", tool_call_id: tc.id, content: guardErr });
           continue;
         }
         const ans = await callTool(tc.function.name, parsedArgs);
+        for (const c of extractCaseRefs(`${String(parsedArgs.room ?? "")} ${ans.text}`)) {
+          touchedCases.add(c);
+        }
         messages.push({
           role: "tool",
           tool_call_id: tc.id,
@@ -247,7 +293,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
       }
     }
     if (!finished) {
-      messages.push({ role: "user", content: P.finalSynthesis() });
+      messages.push({ role: "user", content: P.finalSynthesis(showRefs) });
       const finalRes = await completeWithTier("craft", messages, {
         sessionKey: ctx.sessionKey,
         tools: [],
@@ -266,10 +312,17 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
     };
   }
 
-  const answerText = sanitizeMediatorProse(rawAnswer);
+  for (const c of extractCaseRefs(rawAnswer)) touchedCases.add(c);
+  const allNodes = [...new Set([...nodeRefs, ...extractRefs(rawAnswer)])]
+    .map((s) => Number(s))
+    .filter((n) => Number.isInteger(n) && n > 0);
+  const answerText = sanitizeMediatorProse(rawAnswer, showRefs);
   const telemetry = {
-    kind: "secretary",
-    mode,
+    kind: "collab" as const,
+    branch: steps > 0 && hasSeat ? "act" : "digest",
+    show_refs: showRefs,
+    nodes: allNodes.map((seq) => ({ seq, realm })),
+    cases: [...touchedCases].map((seq) => ({ seq, realm })),
     models: usedModels,
     steps,
     tokens,
@@ -278,9 +331,9 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
 
   saveOracleTurn(ctx.sessionKey, {
     at: new Date().toISOString(),
-    mode: `secretary:${mode}`,
+    mode: "collab",
     model: usedModels.join("->"),
-    intent,
+    intent: what,
     ...(provenance ? { provenance } : {}),
     readNodes: nodeRefs,
     writtenNodes: [],
@@ -289,7 +342,8 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
   recordOracleTrace({
     at: new Date().toISOString(),
     session: ctx.sessionKey,
-    branch: `secretary:${mode}`,
+    branch: "collab",
+    show_refs: showRefs,
     models: usedModels,
     steps,
     tokens,
