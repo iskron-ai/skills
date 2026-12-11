@@ -1,5 +1,4 @@
 import { ID_PREFIX, NOTICE_MARK, tool } from "../delivery/index.ts";
-import { OWN_CLIENTS } from "../shared/clients.ts";
 import { REPLAY_ID_PREFIX } from "../shared/seam.ts";
 import { parseSpawn } from "../shared/spawned-for.ts";
 import {
@@ -13,6 +12,7 @@ import {
 import { refusedAudience } from "./audience.ts";
 import { ensureAuth } from "./auth.ts";
 import { localAway } from "./away.ts";
+import { lastServerAnswer, ownClient } from "./cacheanswer.ts";
 import { crossPlaceRefusal, resolveAgainstLed, serialized } from "./call.ts";
 import { noteCaseRead } from "./caseread.ts";
 import {
@@ -54,7 +54,7 @@ import { ownerRefusal } from "./owner.ts";
 import { isPersonSaidCall, runPersonSaid } from "./person-said.ts";
 import { settleMark } from "./personmark.ts";
 import { noteLocaleEcho, withPlaceFields } from "./placefields.ts";
-import { preinitializeWaiting } from "./preinitialize.ts";
+import { awaitPreinitialize, preinitializeWaiting } from "./preinitialize.ts";
 import { isPulseCall, runPulse } from "./pulse.ts";
 import { observeRealityReply, refuseRealityWrite } from "./reality-gate.ts";
 import { localRealm, localRealmList } from "./realmask.ts";
@@ -75,7 +75,7 @@ import { resumeByOrigin, standForHarness } from "./standdelivery.ts";
 import { ensureStanding, isUnattributed, noteStanding, replyText } from "./standing.ts";
 import { localStatus } from "./status.ts";
 import { withHeard } from "./statusheard.ts";
-import { loadServerCache, saveServerCache, sleep } from "./store.ts";
+import { saveServerCache, sleep } from "./store.ts";
 import { emit, log } from "./streams.ts";
 import { localSuspend } from "./suspend.ts";
 import { beginTaking } from "./taking.ts";
@@ -104,30 +104,6 @@ onReinitialized(() => {
     return narrowToolList(reply); // compared with what the harness would see
   }, emit);
 });
-
-// initialize/tools/list blocked by network or login are answered from the last cached server answer (#4790).
-function lastServerAnswer(msg: JsonRpcMessage): JsonRpcMessage | null {
-  const cache = loadServerCache();
-  const result =
-    msg?.method === "initialize"
-      ? cache.init
-      : msg?.method === "tools/list" && !msg.params?.cursor
-        ? cache.tools
-        : null;
-  if (!result) return null;
-  const reply: JsonRpcMessage = { jsonrpc: "2.0", id: msg.id, result };
-  if (msg?.method !== "tools/list") return reply;
-  annotateToolList(reply);
-  const shown = narrowToolList(reply);
-  noteServedTools(shown.result);
-  return shown;
-}
-
-// Own clients retry handshake refusals until login and keep the plain refusal (#4790).
-function ownClient(): boolean {
-  const info = (state.initParams as { clientInfo?: { name?: unknown } } | null)?.clientInfo;
-  return typeof info?.name === "string" && OWN_CLIENTS.has(info.name);
-}
 
 /** The delivery-behind notice, once per session, into the first tool reply with a body. */
 function withNotice(reply: JsonRpcMessage): JsonRpcMessage {
@@ -221,6 +197,13 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
         emit(await resumeByOrigin(msg));
         return;
       }
+      // A tool call that goes straight upstream waits for the harness's initialize HERE —
+      // before the reopen and the standing — so the standing it then ensures is the new
+      // session's, not an absence: a write that passed this point during a repeated
+      // initialize once went into the new session unattributed. The stand tool and the
+      // bridge's own methods answer in their own turn and never wait here (bb9cfa58).
+      if (!isInit && !isStand && msg.method === "tools/call" && preinitializeWaiting())
+        await awaitPreinitialize();
       // Deferred initialize: the session opens BEFORE the standing is ensured, so the reopen's
       // session is re-stood before its first call (#13086); only once the initialize settled.
       if (!isInit && !state.sessionId && state.initParams && !preinitializeWaiting())

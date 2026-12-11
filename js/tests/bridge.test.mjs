@@ -2702,6 +2702,58 @@ test("a first write after a deferred reopen carries the re-stood seat when the h
   });
 });
 
+// The same seat, held through a repeated initialize: the harness re-initializes and
+// the answer is held upstream; a write arrives while the handshake is in flight. The
+// write must WAIT for the new session before the standing is ensured — its
+// ensureStanding passed while no session existed (a no-op), and the exit wait then
+// let it into the newly opened session without anyone re-checking the binding: on a
+// surface without handshake auto-binding the write landed without its author. The
+// gate has to hold the upstream-bound message BEFORE the standing is ensured.
+test("a write arriving during a repeated initialize carries the re-stood seat on the new session", async (t) => {
+  await withFake(t, { pat: "nks_pat_probe", ignoreStandingHeader: true }, async ({ fake, dir }) => {
+    const door = await frontDoor(fake.mcpUrl);
+    await door.set("open");
+    const env = { ISKRON_BRIDGE_TOKEN: "nks_pat_probe", ISKRON_BRIDGE_NET_BACKOFF_MS: "20,20,20" };
+    const bridge = startBridge(door.url, dir, env);
+    try {
+      assert.ok((await bridge.call("initialize", 1, INIT_PARAMS)).result);
+      bridge.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+      const reg = await bridge.call("tools/call", 2, { name: "iskron_channel", arguments: REG });
+      assert.match(reg.result.content[0].text, /теперь говорит от стояния/);
+      // The harness re-initializes; the answer is held. The write arrives while the
+      // handshake is in flight — past its own ensureStanding, parked at the exit.
+      await fake.control({ init_hold: true });
+      const again = bridge.call("initialize", 3, INIT_PARAMS);
+      await waitFor(
+        () => fake.state.mcpRequests.filter((r) => r.msg.method === "initialize").length >= 2,
+        "the second initialize upstream",
+      );
+      const write = bridge.call("tools/call", 4, {
+        name: "iskron_add_phenomenon",
+        arguments: { realm: "nks-dev", name: "probe", given_as: "ding" },
+      });
+      await pause(200);
+      await fake.control({ init_hold: false });
+      assert.ok((await again).result);
+      const got = await write;
+      assert.match(
+        got.result?.content?.[0]?.text ?? "",
+        /автор: proba/,
+        `the write must wait for the new session and go out on the re-stood seat: ${JSON.stringify(got)}`,
+      );
+      assert.equal(fake.state.counts.unattributed, 0, "no write may land without its author");
+      assert.equal(
+        fake.state.counts.register_standing,
+        2,
+        "the new session is re-stood before the write goes out on it",
+      );
+    } finally {
+      await bridge.stop();
+      await door.close();
+    }
+  });
+});
+
 // The transparent reinitialize (transport.ts, after a session dies under the
 // caller) replays the harness's own initialize and gets back a live answer —
 // but that answer used to be swallowed rather than joining the cache the
