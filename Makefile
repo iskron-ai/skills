@@ -1,4 +1,4 @@
-.PHONY: check deps validate check-bundles check-surface check-core check-api-paths lint format format-check typecheck test test-coverage test-watchdog test-extension test-opencode test-codex test-stand test-update test-dsh build build-js build-release check-js check-frozen surface hooks
+.PHONY: check deps validate check-bundles check-surface check-core check-api-paths lint format format-check typecheck test test-coverage test-shard test-watchdog test-extension test-opencode test-codex test-stand test-update test-dsh build build-js build-release check-js check-frozen surface hooks
 
 # Run the full CI gate locally: frontmatter contract + bundle sync + surface lint
 # + the JS ladder (lint → format → types → shipped outputs in sync → the
@@ -67,6 +67,16 @@ test: build-js
 COVERAGE_IN := $(foreach d,js dist scripts skills,--test-coverage-include='$(d)/**')
 test-coverage: build-js
 	@node scripts/run-tests.mjs --test-timeout=300000 --experimental-test-coverage $(COVERAGE_IN) js/tests/*.test.mjs
+
+# One shard of the behavioural suites, for CI's matrix (the audit: one runner
+# over all 300+ files is the PR long pole). scripts/test-shard.mjs splits
+# js/tests/*.test.mjs the same way every time, balancing by the committed
+# scripts/test-timings.json; SHARD=i/N, 1-based. Same runner, same flags as
+# `make test` — only fewer files.
+test-shard: build-js
+	@files=`node scripts/test-shard.mjs $(SHARD)` || exit 2; \
+	if [ -z "$$files" ]; then echo "test-shard: shard $(SHARD) is empty, nothing to run"; exit 0; fi; \
+	node scripts/run-tests.mjs --test-timeout=300000 $$files
 
 # One suite at a time, for the red-probe discipline (see AGENTS.md).
 test-watchdog: build-js
