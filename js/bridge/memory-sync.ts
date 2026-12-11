@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { COVER, ID_PREFIX, ORACLE_PROMPTS, PRODUCT, VERSION } from "../delivery/index.ts";
+import { COVER, ID_PREFIX, ORACLE_PROMPTS, PRODUCT, tool, VERSION } from "../delivery/index.ts";
 import { findBindingUpward } from "../shared/binding.ts";
 import { sameDir } from "../shared/canon.ts";
 import { canonFolder } from "../shared/folderreg.ts";
@@ -14,6 +14,7 @@ import { words } from "../shared/lang.ts";
 import { spawnDetachedMemorySync } from "../shared/memory-hook-spawn.ts";
 import { runIn } from "../shared/scope.ts";
 import { authDirFromEnv } from "../shared/standings.ts";
+import { callTool } from "./call.ts";
 import { CFG, readArgs, setConfig } from "./config.ts";
 import { startEngine } from "./engine.ts";
 import { initializeSession } from "./initialize.ts";
@@ -224,23 +225,40 @@ export async function executeMemorySync(req: MemorySyncRequest): Promise<boolean
   // Ensure attributed write without touching or hijacking the parent session's CHANNEL_SOCKET:
   // register a distinct ephemeral hook seat under the folder's agent_role when no seat is held yet.
   const role = bound?.data.agent_role?.trim();
+  let registeredTempSeat = false;
   if (!state.standing && role && realm !== "mind") {
-    const place = { realm, karta: role, name: `memhook-${process.pid}` };
-    await registerByCall(registerMove("once"), seatOfPlace(place, false), place).catch(() => {});
+    const place = { realm, karta: role, name: "memhook" };
+    await registerByCall(registerMove("once"), seatOfPlace(place, false), place)
+      .then((ans) => {
+        registeredTempSeat = !ans.isError;
+      })
+      .catch(() => {});
   }
-  const reply = await runOracleCall(
-    {
-      jsonrpc: "2.0",
-      id: `memory-hook-${dialogue.fingerprint}`,
-      method: "tools/call",
-      params: {
-        name: ORACLE_TOOL_NAME,
-        arguments: { what, why, provenance, realm, cwd: req.cwd },
+  try {
+    const reply = await runOracleCall(
+      {
+        jsonrpc: "2.0",
+        id: `memory-hook-${dialogue.fingerprint}`,
+        method: "tools/call",
+        params: {
+          name: ORACLE_TOOL_NAME,
+          arguments: { what, why, provenance, realm },
+        },
       },
-    },
-    { trigger: req.trigger, transcriptPath: req.transcriptPath },
-  );
-  return !reply.result?.isError;
+      { trigger: req.trigger, transcriptPath: req.transcriptPath, cwd: req.cwd },
+    );
+    return !reply.result?.isError;
+  } finally {
+    if (registeredTempSeat && role) {
+      await callTool(tool("channel"), {
+        realm,
+        karta: role,
+        action: "revoke",
+        channel: "standing",
+        standing: "memhook",
+      }).catch(() => {});
+    }
+  }
 }
 
 /** Non-blocking daemon-side dispatch using a matching live session scope when present. */

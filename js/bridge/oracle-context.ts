@@ -364,10 +364,8 @@ export function buildClientContext(
     existing && typeof existing === "object" && !Array.isArray(existing)
       ? (existing as Partial<OracleClientContext>)
       : {};
-  const resolvedTrigger: OracleTrigger =
-    prev.trigger === "user_word" || prev.trigger === "session_end" || prev.trigger === "tool"
-      ? prev.trigger
-      : trigger;
+  // Never trust `trigger` from caller-supplied `client_context`: only bridge-internal hook
+  // runners (`opts.trigger`) may set `user_word` or `session_end` (#12994, #13003).
   const incomingChain = parseMediatorChain(prev.mediator_chain);
   return {
     ...(ctx.realm ? { graph: ctx.realm } : {}),
@@ -380,6 +378,6 @@ export function buildClientContext(
     ...(incomingChain.length ? { mediator_chain: incomingChain } : {}),
     saw_exec: typeof prev.saw_exec === "boolean" ? prev.saw_exec : ctx.transcriptSawExec,
     session_id: prev.session_id || ctx.sessionKey,
-    trigger: resolvedTrigger,
+    trigger,
   };
 }

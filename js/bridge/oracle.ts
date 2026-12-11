@@ -50,7 +50,7 @@ const orientCache = new Map<string, { at: number; text: string }>();
 
 export async function runOracleCall(
   msg: JsonRpcMessage,
-  opts: { trigger?: OracleTrigger; transcriptPath?: string } = {},
+  opts: { trigger?: OracleTrigger; transcriptPath?: string; cwd?: string } = {},
 ): Promise<JsonRpcMessage> {
   const started = Date.now();
   const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
@@ -65,9 +65,8 @@ export async function runOracleCall(
     .filter(Boolean)
     .join(" | ");
   const searchQuery = [what, why].filter(Boolean).join(" — ").slice(0, 240);
-  const anchors = Array.isArray(raw.anchors) ? raw.anchors.map(String) : [];
 
-  const ctx = buildOracleContext(raw.realm, raw.cwd, opts.transcriptPath);
+  const ctx = buildOracleContext(raw.realm, opts.cwd, opts.transcriptPath);
   if (!ctx.realm) {
     return {
       jsonrpc: "2.0",
@@ -134,9 +133,7 @@ export async function runOracleCall(
     return upstreamReply;
   }
 
-  const explicitIds = [
-    ...new Set([...anchors.flatMap(extractRefs), ...extractRefs(`${what} ${why} ${provenance}`)]),
-  ].slice(0, 8);
+  const explicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))].slice(0, 8);
 
   const readSet = new Set<string>(explicitIds);
   const writtenSet = new Set<string>();
@@ -269,7 +266,6 @@ export async function runOracleCall(
     `- Purpose (why): ${why || "(not specified)"}`,
     `- Provenance (how known / authority): ${provenance || "(not yet verified)"}`,
     `- Show numeric IDs (#N, №N) in prose: ${showRefs ? "yes" : "no (conversational memory surface)"}`,
-    anchors.length ? `- Anchors: ${anchors.join(", ")}` : "",
     `--- Dialogue history with this session ---\n${historyBlock}`,
     realityBlock ? `--- Session reality window ---\n${realityBlock}` : "",
     `--- Graph prefetch ---\n${prefetchBlocks.join("\n\n")}`,

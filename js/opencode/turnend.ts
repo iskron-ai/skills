@@ -112,7 +112,7 @@ export function createTurnEnds(
       const prevAssistant = m.lastAssistant;
       m.lastHuman = text;
       m.calledOracle = false;
-      m.unsynced = true;
+      m.unsynced = false;
       if (!opts.skip(session)) opts.onHumanPrompt?.(session, text, prevAssistant);
     },
     flushEnd(session) {

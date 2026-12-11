@@ -65,13 +65,16 @@ export function touchesHiddenSkill(
     return HIDDEN_SKILL_NAMES_RE.test(name);
   }
   if (lower === "read") {
-    const p = String(input.path ?? input.file_path ?? "");
+    const p = String(input.path ?? input.file_path ?? input.filePath ?? "");
     if (!p || insideWorkspace(p, workspaceDir)) return false;
     return pathRe.test(p);
   }
-  if (lower === "bash") {
-    const cmd = String(input.command ?? "");
-    if (workspaceDir && cmd.includes(resolve(workspaceDir))) return false;
+  if (lower === "bash" || lower === "shell") {
+    const rawCmd = String(input.command ?? "");
+    const root = workspaceDir ? resolve(workspaceDir) : "";
+    const cmd = root
+      ? rawCmd.replaceAll(`${root}${sep}`, "./workspace/").replaceAll(root, "./workspace")
+      : rawCmd;
     return pathRe.test(cmd) || shellRe.test(cmd);
   }
   return false;

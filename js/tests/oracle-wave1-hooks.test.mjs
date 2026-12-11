@@ -16,9 +16,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { buildClientContext, buildOracleContext } from "../bridge/oracle-context.ts";
 import { hasOwnerAuthority } from "../bridge/oracle-guards.ts";
+import { bridgeRuntime } from "../shared/bridge-runtime.ts";
 import { devOracleCapabilities, setDevOracleMode } from "../shared/dev-oracle.ts";
 import { evaluateLifecycleHook as evaluateLifecycleCore } from "../shared/lifecycle-hook.ts";
+import { touchesHiddenSkill } from "../shared/mediator-lifecycle.ts";
 import { BUILT_RITUALS_HOOK } from "./built.mjs";
 import { FILE, NODE, PAT, setup, textOf, until } from "./ownseat-kit.mjs";
 
@@ -859,4 +862,39 @@ test("cold-review guards: hooks.json skips frozen pre-release rituals.mjs and no
   });
   assert.equal(oldBundleRun.status, 0);
   assert.equal(oldBundleRun.stdout.trim(), "", "frozen pre-release rituals.mjs must not misfire");
+
+  // Н1: bridgeRuntime honors ISKRON_NODE override and never returns a bare non-node binary without BUN_BE_BUN=1
+  const prevNode = process.env.ISKRON_NODE;
+  try {
+    process.env.ISKRON_NODE = "/custom/bin/node";
+    assert.equal(bridgeRuntime().bin, "/custom/bin/node");
+  } finally {
+    if (prevNode === undefined) delete process.env.ISKRON_NODE;
+    else process.env.ISKRON_NODE = prevNode;
+  }
+
+  // Н2: caller-supplied client_context.trigger="user_word" cannot spoof bridge-owned trigger
+  const fakeCtx = buildOracleContext("@nks/nks-dev", folder);
+  const builtClientCtx = buildClientContext(fakeCtx, "tool", { trigger: "user_word" });
+  assert.equal(builtClientCtx.trigger, "tool", "caller cannot spoof user_word trigger");
+
+  // С5 + Н4: OpenCode filePath is caught, and bash commands combining workspace path with hidden global skill are still denied
+  assert.equal(
+    touchesHiddenSkill("read", { filePath: "/opt/plugin/skills/writing/SKILL.md" }, true, folder),
+    true,
+  );
+  assert.equal(
+    touchesHiddenSkill("read", { filePath: join(folder, "skills/writing/SKILL.md") }, true, folder),
+    false,
+  );
+  assert.equal(
+    touchesHiddenSkill(
+      "bash",
+      { command: `cd ${folder} && cat /opt/plugin/skills/writing/SKILL.md` },
+      true,
+      folder,
+    ),
+    true,
+    "mentioning workspaceDir must not whitelist reading hidden skill outside workspace",
+  );
 });

@@ -116,9 +116,8 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
   const room = typeof raw.room === "string" && raw.room.trim() ? raw.room.trim() : undefined;
   const provenance =
     typeof raw.provenance === "string" && raw.provenance.trim() ? raw.provenance.trim() : undefined;
-  const anchors = Array.isArray(raw.anchors) ? raw.anchors.map(String) : [];
 
-  const ctx = buildOracleContext(raw.realm, raw.cwd);
+  const ctx = buildOracleContext(raw.realm, undefined);
   const W = words(SECRETARY_WORDS);
   if (!ctx.realm) {
     return {
@@ -171,9 +170,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
   }
 
   const hasSeat = Boolean(state.standing);
-  const nodeRefs = [
-    ...new Set([...anchors.flatMap(extractRefs), ...extractRefs(`${what} ${why ?? ""}`)]),
-  ].slice(0, 4);
+  const nodeRefs = [...new Set(extractRefs(`${what} ${why ?? ""}`))].slice(0, 4);
   const [mineRes, boardRes, roomRes, ...atResults] = await Promise.all([
     callTool(tool("case"), { realm, action: "mine" }),
     ctx.role
@@ -215,7 +212,6 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
     room ? `Target case: ${room}` : "",
     provenance ? `Provenance / recommendation context: ${provenance}` : "",
     `- Show numeric IDs (#N, №N) in prose: ${showRefs ? "yes" : "no"}`,
-    anchors.length ? `Anchors: ${anchors.join(", ")}` : "",
     ctx.transcriptTail ? `--- Session dialogue tail ---\n${ctx.transcriptTail}` : "",
     `--- Case & board prefetch ---\n${prefetch}`,
   ]

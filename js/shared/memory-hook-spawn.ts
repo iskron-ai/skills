@@ -12,6 +12,7 @@ import {
   HOME_BRIDGE_FILE,
   HOME_DIR,
 } from "../delivery/product.ts";
+import { bridgeRuntime } from "./bridge-runtime.ts";
 
 const defaultAuthDir = (): string =>
   process.env[envName("BRIDGE_AUTH_DIR")]?.trim() || join(homedir(), HOME_DIR);
@@ -45,13 +46,14 @@ export function spawnDetachedMemorySync(payload: DetachedMemorySyncPayload): boo
   const authDir = payload.authDir || defaultAuthDir();
   const binary = locateBridgeBinary(authDir);
   if (!binary) return false;
+  const rt = bridgeRuntime();
   try {
-    const child = spawn(process.execPath, [binary, "memory-sync"], {
+    const child = spawn(rt.bin, [binary, "memory-sync"], {
       cwd: payload.cwd,
       detached: true,
       stdio: ["pipe", "ignore", "ignore"],
       windowsHide: true,
-      env: { ...process.env, [envName("BRIDGE_AUTH_DIR")]: authDir },
+      env: { ...rt.env, [envName("BRIDGE_AUTH_DIR")]: authDir },
     });
     child.stdin?.write(`${JSON.stringify({ ...payload, authDir })}\n`);
     child.stdin?.end();
