@@ -65,13 +65,40 @@ test("a fresh daemon identifies its UUID refusal despite handle-only MCP whoami"
   assert.equal(o.fake.state.agents.filter((r) => r.path === "/api/people/v1/whoami").length, 1);
 });
 
+test("a failing people identity door is not called again on the next tact", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  await o.queue([invite(3, AIDER)]);
+  await o.step();
+  await o.step();
+  assert.equal(o.fake.state.agents.filter((r) => r.path === "/api/people/v1/whoami").length, 1);
+});
+
+test("a different account using the same auth directory names its own refusal", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  await o.queue([invite(3, AIDER)]);
+  await o.step();
+  o.fake.state.whoami = "identity: @other · handle @other";
+  await o.queue([invite(3, AIDER, undefined, "@other:lead")]);
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 2);
+});
+
+test("our later queue refusal supersedes an older local receipt", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  await o.queue([invite(3, AIDER)]);
+  await o.step();
+  await o.queue([{ ...invite(3, AIDER), refusals: [refused("model_ambiguous")] }]);
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 2);
+});
+
 test("a successor remembers a refusal even when the queue omits it", async (t) => {
   const o = await leading(t, { descriptions: withAider });
   await o.queue([invite(3, AIDER)]);
   await o.step();
   assert.equal(o.fake.state.refuses.length, 1);
   const marks = JSON.parse(readFileSync(join(o.dir, "run", "orchestra-refusals.json"), "utf8"));
-  assert.equal(marks[`${REALM}|${ROOM}|3`].entryId, 501);
+  assert.equal(Object.values(marks)[0].entryId, 501);
   await o.queue([invite(3, AIDER)]);
   await o.restartDaemon();
   await o.step();

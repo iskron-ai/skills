@@ -36,12 +36,14 @@ export async function readAccount(s: McpSession): Promise<Account> {
 }
 
 const identity = new Map<string, Promise<string>>();
+const retryAfter = new Map<string, number>();
 
 /** Cache only a confirmed UUID for this server and token; failures leave whoami's handle intact. */
 export function accountId(serverUrl: string, token: string): Promise<string> {
   const key = `${serverUrl}\n${token}`;
   const existing = identity.get(key);
   if (existing) return existing;
+  if ((retryAfter.get(key) ?? 0) > Date.now()) return Promise.resolve("");
   const request = (async () => {
     try {
       const answer = await whoami(apiBase(serverUrl), {
@@ -56,7 +58,10 @@ export function accountId(serverUrl: string, token: string): Promise<string> {
   })();
   identity.set(key, request);
   void request.then((id) => {
-    if (!id && identity.get(key) === request) identity.delete(key);
+    if (!id && identity.get(key) === request) {
+      retryAfter.set(key, Date.now() + 10 * 60_000);
+      identity.delete(key);
+    }
   });
   return request;
 }

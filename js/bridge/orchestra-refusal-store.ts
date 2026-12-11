@@ -5,6 +5,7 @@ import {
   fsyncSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmdirSync,
@@ -15,12 +16,19 @@ import {
 import { join } from "node:path";
 
 import { seamRunDir } from "../shared/seam-entrance.ts";
+import { readBirth } from "./orchestra-proc-tree.ts";
 import { log } from "./streams.ts";
 
 type Entry = { code: string; at: number; entryId?: number };
 const MAX_AGE = 30 * 24 * 60 * 60 * 1000;
 const MAX_ENTRIES = 10000;
 const file = (authDir: string): string => join(seamRunDir(authDir), "orchestra-refusals.json");
+const pending = new Map<string, Record<string, Entry>>();
+const checking = new Set<string>();
+let born: string | null = null;
+void readBirth(process.pid).then((value) => {
+  if ("born" in value) born = value.born;
+});
 
 function read(authDir: string): Record<string, Entry> {
   try {
@@ -53,41 +61,104 @@ export function rememberRefusal(
   code: string,
   entryId?: number,
 ): void {
+  const rows = pending.get(authDir) ?? {};
+  rows[key] = { code, at: Date.now(), ...(entryId === undefined ? {} : { entryId }) };
+  pending.set(authDir, rows);
+  flushRefusals(authDir);
+}
+
+/** One non-blocking lock attempt; failures leave receipts in memory for the next tact. */
+export function flushRefusals(authDir: string): boolean {
+  const rows = pending.get(authDir);
+  if (!rows || !Object.keys(rows).length) return true;
   const dir = seamRunDir(authDir);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
   const lock = join(dir, "orchestra-refusals.lock");
-  const deadline = Date.now() + 5000;
-  for (;;) {
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
     try {
       mkdirSync(lock, { mode: 0o700 });
-      break;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-      try {
-        if (Date.now() - statSync(lock).mtimeMs > 60_000) rmdirSync(lock);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-      }
-      if (Date.now() >= deadline) throw new Error("orchestra_refusals_lock_timeout", { cause: e });
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+      inspectLock(lock);
+      return false;
     }
-  }
-  try {
-    writeLocked(authDir, key, code, entryId);
-  } finally {
-    rmdirSync(lock);
+    try {
+      writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, born }), {
+        mode: 0o600,
+      });
+      writeLocked(authDir, rows);
+      pending.delete(authDir);
+      return true;
+    } finally {
+      try {
+        unlinkSync(join(lock, "owner.json"));
+      } catch {}
+      rmdirSync(lock);
+    }
+  } catch (e) {
+    log(`orchestra refusal registry write deferred: ${String(e)}`);
+    return false;
   }
 }
 
-function writeLocked(authDir: string, key: string, code: string, entryId?: number): void {
-  const rows = read(authDir);
-  rows[key] = { code, at: Date.now(), ...(entryId === undefined ? {} : { entryId }) };
+/** Unknown process identity is not proof of death; old unidentifiable locks have a time cap. */
+function inspectLock(lock: string): void {
+  let owner: { pid?: unknown; born?: unknown };
+  let stamp: ReturnType<typeof statSync>;
+  try {
+    stamp = statSync(lock);
+    owner = JSON.parse(readFileSync(join(lock, "owner.json"), "utf8")) as typeof owner;
+  } catch {
+    expireUnknownLock(lock);
+    return;
+  }
+  if (typeof owner.pid !== "number" || typeof owner.born !== "string") {
+    expireUnknownLock(lock);
+    return;
+  }
+  if (checking.has(lock)) return;
+  checking.add(lock);
+  void readBirth(owner.pid)
+    .then((actual) => {
+      if ("unread" in actual) {
+        expireUnknownLock(lock);
+        return;
+      }
+      if (!("gone" in actual) && !("born" in actual && actual.born !== owner.born)) return;
+      try {
+        const now = statSync(lock);
+        if (now.ino !== stamp.ino || now.dev !== stamp.dev) return;
+        const current = JSON.parse(readFileSync(join(lock, "owner.json"), "utf8")) as typeof owner;
+        if (current.pid !== owner.pid || current.born !== owner.born) return;
+        unlinkSync(join(lock, "owner.json"));
+        rmdirSync(lock);
+      } catch {}
+    })
+    .finally(() => checking.delete(lock));
+}
+
+function expireUnknownLock(lock: string): void {
+  try {
+    const stamp = statSync(lock);
+    if (Date.now() - stamp.mtimeMs <= 60_000) return;
+    try {
+      unlinkSync(join(lock, "owner.json"));
+    } catch {}
+    rmdirSync(lock);
+  } catch {}
+}
+
+function writeLocked(authDir: string, additions: Record<string, Entry>): void {
+  const rows = { ...read(authDir), ...additions };
   const kept = Object.fromEntries(
     Object.entries(rows)
       .sort((a, b) => b[1].at - a[1].at)
       .slice(0, MAX_ENTRIES),
   );
   const dir = seamRunDir(authDir);
+  for (const name of readdirSync(dir)) {
+    if (/^orchestra-refusals\.json\.[0-9a-f-]{36}\.tmp$/i.test(name)) unlinkSync(join(dir, name));
+  }
   const tmp = `${file(authDir)}.${randomUUID()}.tmp`;
   const fd = openSync(tmp, "wx", 0o600);
   try {

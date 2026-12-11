@@ -104,7 +104,9 @@ async function planResolved(
     const refuse = (code: string): number =>
       say(
         w().planRefuse(
-          refusedAlready(source, code, account, authDir) ? w().caseRefusedAlready(code) : code,
+          refusedAlready(source, code, account, authDir, base)
+            ? w().caseRefusedAlready(code)
+            : code,
         ),
       );
     const key = runKey(realm, room, invite);
