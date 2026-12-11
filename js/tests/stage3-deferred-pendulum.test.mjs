@@ -198,6 +198,27 @@ test("Russian pendulum inference and settled verdict precedence", () => {
   }
 });
 
+for (const [text, expected] of [
+  [
+    "Reconciliation complete. No code change is needed, but ask the owner for a decision.",
+    "need_owner_will",
+  ],
+  ["Сверка завершена. Выбор владельца не получен, спросите владельца.", "need_owner_will"],
+  [
+    "Reconciliation complete. The owner decision is already recorded, but run an independent verifier for a cold check.",
+    "need_independent_witness",
+  ],
+  ["Сверка завершена. Нужен независимый верификатор.", "need_independent_witness"],
+]) {
+  test(`pendulum isolates active directive: ${text}`, () => {
+    const reply = { result: { content: [{ type: "text", text }] } };
+    assert.equal(
+      withPendulum(reply, "", "tool").result._meta["iskron/mediator"].pendulum,
+      expected,
+    );
+  });
+}
+
 test("satellite hints report boundaries; roots without secretary use case", () => {
   for (const lang of ["ru", "en"]) {
     for (const branch of ["need_independent_witness", "need_neighbor_seam", "need_owner_will"]) {

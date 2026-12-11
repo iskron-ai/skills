@@ -21,8 +21,8 @@ import { formOf, SATELLITE_ARGS, toolsTail } from "../cli/satform.ts";
 import { ROLES } from "../delivery/roles.ts";
 import { createChildren } from "../opencode/children.ts";
 import { rootAllowsOracle } from "../opencode/oracle-guard.ts";
-import { latchSessionCapabilities } from "../shared/session-caps.ts";
 import { setDevOracleMode } from "../shared/dev-oracle.ts";
+import { latchSessionCapabilities } from "../shared/session-caps.ts";
 import { FILE, NODE, setup, startBridge, textOf } from "./ownseat-kit.mjs";
 
 test("latched oracle root survives folder mode changes", (t) => {

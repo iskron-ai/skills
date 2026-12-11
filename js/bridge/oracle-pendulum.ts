@@ -34,7 +34,7 @@ function isOpenClause(c: string, isSettled: boolean): boolean {
 
 function inferPendulum(text: string, inquiry: string, provenance: string): OraclePendulum {
   const clauses = text
-    .split(/(?:[.!?\n]+|;\s+)/)
+    .split(/(?:[.!?\n,;]+|\s+[—–]\s+)/)
     .map((c) => c.trim())
     .filter(Boolean);
   const isSettled = ORACLE_PATTERNS.settled.test(text);
