@@ -367,6 +367,7 @@ export function buildClientContext(
   // Never trust `trigger` from caller-supplied `client_context`: only bridge-internal hook
   // runners (`opts.trigger`) may set `user_word` or `session_end` (#12994, #13003).
   const incomingChain = parseMediatorChain(prev.mediator_chain);
+  const { mediator_chain: _rawChain, ...restPrev } = prev;
   return {
     ...(ctx.realm ? { graph: ctx.realm } : {}),
     ...(ctx.holon ? { holon: ctx.holon } : {}),
@@ -374,7 +375,7 @@ export function buildClientContext(
     ...(ctx.seat ? { seat: ctx.seat } : {}),
     ...(ctx.gitSummary ? { git_status: ctx.gitSummary } : {}),
     ...(ctx.transcriptTail ? { transcript_tail: ctx.transcriptTail } : {}),
-    ...prev,
+    ...restPrev,
     ...(incomingChain.length ? { mediator_chain: incomingChain } : {}),
     saw_exec: typeof prev.saw_exec === "boolean" ? prev.saw_exec : ctx.transcriptSawExec,
     session_id: prev.session_id || ctx.sessionKey,

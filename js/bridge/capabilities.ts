@@ -43,7 +43,8 @@ type PostOnce = (msg: JsonRpcMessage, heard: Heard, caps: string | null) => Prom
 
 /** Whether this session's MCP tools include the settings group (the realm tool among them). */
 export const hasSettings = (): boolean =>
-  !CFG.satellite && (CFG.capabilities ? CFG.capabilities.has("settings") : true);
+  !CFG.satellite &&
+  (CFG.capabilities ? CFG.capabilities.has("settings") || CFG.capabilities.has("graph") : true);
 
 /** Whether this session exposes the local graph oracle tool downstream. */
 export const hasOracle = (): boolean =>
@@ -55,12 +56,16 @@ export const hasSecretary = (): boolean =>
 
 /** Upstream X-Capabilities header: null means all groups; mediator sessions ask for server oracle/collab first (#12111, #12990). */
 export function upstreamCapabilities(includeMediators = true): string | null {
-  if (CFG.satellite) return SATELLITE_CAPABILITIES;
+  if (CFG.satellite && !CFG.capabilities) return SATELLITE_CAPABILITIES;
   if (!CFG.capabilities) return null;
   const wantMediators = includeMediators && (hasOracle() || hasSecretary());
-  if (!wantMediators) return CFG.capabilities.has("settings") ? null : SATELLITE_CAPABILITIES;
+  if (!wantMediators)
+    return !CFG.satellite && (CFG.capabilities.has("settings") || CFG.capabilities.has("graph"))
+      ? "graph,case,settings"
+      : SATELLITE_CAPABILITIES;
   const groups = ["graph", "case"];
-  if (CFG.capabilities.has("settings")) groups.push("settings");
+  if (!CFG.satellite && (CFG.capabilities.has("settings") || CFG.capabilities.has("graph")))
+    groups.push("settings");
   if (hasOracle()) groups.push("oracle");
   if (hasSecretary()) groups.push("collab");
   return groups.join(",");
@@ -74,7 +79,12 @@ export function downstreamCapabilityAllows(name: string): boolean {
   const caps = CFG.capabilities;
   if (!caps) return true;
   if (CASE_TOOLS.has(name)) return caps.has("case");
-  if (SETTINGS_TOOLS.has(name)) return caps.has("settings");
+  if (SETTINGS_TOOLS.has(name))
+    return (
+      !CFG.satellite &&
+      (caps.has("settings") ||
+        (caps.has("graph") && (name === tool("realm") || name === tool("me"))))
+    );
   return caps.has("graph");
 }
 
@@ -95,8 +105,7 @@ export async function withCapabilities(
   const upstream = msg?.method === "initialize" ? upstreamCapabilities(true) : null;
   if (!upstream) return once(msg, heard, null);
   const sat = CFG.satellite;
-  const fallback =
-    !sat && (hasOracle() || hasSecretary()) ? upstreamCapabilities(false) : undefined;
+  const fallback = hasOracle() || hasSecretary() ? upstreamCapabilities(false) : undefined;
   let rpcRefused: JsonRpcMessage | null = null;
   const named = (m: JsonRpcMessage): void => {
     if (m.id !== msg.id || !m.error) return heard(m);
