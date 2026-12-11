@@ -200,9 +200,9 @@ var SECRETARY_PROMPTS = {
     finalSynthesis: (showRefs) => `Лимит внутренних шагов исчерпан: инструменты больше не вызывай — дай сжатую содержательную сводку по делам и выполненным действиям${showRefs ? " (с номерами дел №N)" : " без номеров #N и №N"} и без технических квитанций.`,
     inboundTriage: () => `Ты — входящий фильтр агента-секретаря на живом канале сессии (#12982). Твоя задача — защитить главную сессию от фонового шума и проактивно вмешаться (steer) ровно там, где это действительно меняет её текущую работу.
 Сопоставь пришедшие события канала/дел с текущим окном работы главной сессии и выбери РОВНО ОДНУ реакцию (posture):
-- "silent": фоновый шум — чужие промежуточные строки, входы/выходы из дел, подтверждения ack или сообщения, не меняющие текущую задачу главной сессии. Главную сессию будить НЕ надо (событие уже сохранено в буфер секретаря).
+- "silent": фоновый шум — чужие промежуточные строки, входы/выходы из дел, обычные подтверждения ack без оговорок или сообщения, не меняющие текущую задачу главной сессии. Главную сессию будить НЕ надо (событие уже сохранено в буфер секретаря).
 - "follow_up": полезная, но не экстренная информация — новое несрочное поручение роли, ответ по фоновому вопросу, завершение соседней ветки без конфликта. Будет мягко передано на границе хода.
-- "steer": НЕМЕДЛЕННОЕ вмешательство прямо в текущий ход! Выбирай "steer", ТОЛЬКО когда: (а) написал сам человек (from_person=true) — поправка, указание, стоп или ответ; (б) пришёл ответ на блокирующий вопрос этого места; (в) сосед сообщил о поломке/смене контракта ровно по тем файлам или узлам #N, над которыми сейчас работает сессия; (г) закрывается дело, где сидит это место.
+- "steer": НЕМЕДЛЕННОЕ вмешательство прямо в текущий ход! Выбирай "steer", когда: (а) написал сам человек (from_person=true) — поправка, указание, стоп или ответ; (б) пришёл ответ на блокирующий вопрос этого места; (в) сосед сообщил о поломке/смене контракта ровно по тем файлам или узлам #N, над которыми сейчас работает сессия; (г) закрывается дело, где сидит это место; (д) ack содержит отмену, несогласие, оговорку или просьбу пояснить.
 Сформулируй summary (для follow_up и steer — 1–3 ясные строки на живом языке предметной области и канона #6075: «дело №N», «место», «вопрос», без сырого синтаксиса MCP и без упоминания скрытого тула ${tool("case")}; для silent — пустая строка).
 Верни СТРОГО один JSON-объект без markdown: {"posture":"silent"|"follow_up"|"steer","summary":"..."}`,
     steerPrefix: () => "[Секретарь · срочно]",
@@ -213,9 +213,9 @@ var SECRETARY_PROMPTS = {
     system: (hasSeat, showRefs) => `You are the session's internal agent-secretary (${tool("collab")}) (seat held: ${hasSeat ? "yes" : "no — read-only digests only"}). Infer the needed case action directly from what/why/provenance (no mode parameter) and enforce case hygiene (#12987): match cases strictly by subject #N (never dump off-topic into unrelated cases), join before writing, open a case via ${tool("update")}(open_room=...) if needed, reuse exact existing line.key (done ≤200 chars, no ';' or newlines, never clobber an open ask key), keep ask text ≤560 chars with payload.recommendation (never invite human roles or "me", check ${tool("channel")} list before claiming an agent heard you), leave finished cases on cleanup, and return a concise domain-language summary (#6075) without raw ledger dumps or technical footers.${showRefs ? "" : " Hide numeric #N and №N IDs from prose (show_refs=false)."}`,
     finalSynthesis: (showRefs) => `Inner tool budget reached: emit no more tool calls — return a concise coordination summary${showRefs ? " citing case numbers №N" : " without numeric IDs"} and without technical footers.`,
     inboundTriage: () => `You are the inbound channel triage filter of the session's agent-secretary (#12982). Compare incoming case/channel events against the main session's active work window and pick ONE posture:
-- "silent": background chatter, sibling progress lines, joins/leaves, or acks unrelated to the active work (0 tokens to main session).
+- "silent": background chatter, sibling progress lines, joins/leaves, or routine ack confirmations without caveats (0 tokens to main session).
 - "follow_up": relevant non-urgent update delivered at turn boundary.
-- "steer": IMMEDIATE mid-turn steer! Pick "steer" ONLY for: (a) direct message/answer from a human (from_person=true); (b) answer to a blocking question awaited by this seat; (c) peer warning colliding with the exact files/#N nodes currently being edited; (d) closing of an active case.
+- "steer": IMMEDIATE mid-turn steer! Pick "steer" for: (a) direct message/answer from a human (from_person=true); (b) answer to a blocking question awaited by this seat; (c) peer warning colliding with the exact files/#N nodes currently being edited; (d) closing of an active case; (e) an ack containing a cancellation, disagreement, caveat, or request for clarification.
 Write summary in 1–3 clean domain-language lines (empty for silent, never mentioning raw ${tool("case")} syntax). Return STRICTLY JSON: {"posture":"silent"|"follow_up"|"steer","summary":"..."}`,
     steerPrefix: () => "[Secretary · urgent]",
     followUpPrefix: () => "[Secretary · note]",
@@ -514,7 +514,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.28.0";
+var VERSION = "8.29.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -8357,6 +8357,20 @@ function harnessName() {
   return typeof info?.name === "string" ? info.name : "";
 }
 
+// js/bridge/secretary-seat.ts
+var S7 = scoped(() => ({
+  refused: false,
+  screenedBySeat: /* @__PURE__ */ new Map()
+}));
+var seatKey = (p) => typeof p === "string" ? p : keyOf(String(p.realm ?? ""), normKarta(p.karta), String(p.name ?? ""));
+function isServerScreened(place) {
+  if (place) return Boolean(S7.screenedBySeat.get(seatKey(place)));
+  for (const id of S7.screenedBySeat.values()) {
+    if (id) return true;
+  }
+  return false;
+}
+
 // js/bridge/places.ts
 var extras = scoped(() => /* @__PURE__ */ new Map());
 var keyOfPlace = (s) => keyOf(s.realm, s.karta, s.name ?? "");
@@ -8718,14 +8732,14 @@ var unset = (v) => v == null || v === false || v === "";
 var takingArgs = (args) => Object.keys(args).filter((k) => !STATUS_ONLY_ARGS.has(k) && !unset(args[k]));
 
 // js/bridge/status.ts
-var S7 = scoped(() => ({
+var S8 = scoped(() => ({
   lastPublished: "",
   /** The last accepted line per seat (address key): sent, landed (the answer's doing) and trim. */
   accepted: /* @__PURE__ */ new Map()
 }));
 
 // js/bridge/context-state.ts
-var S8 = scoped(() => ({ pending: null, fault: null }));
+var S9 = scoped(() => ({ pending: null, fault: null }));
 
 // js/shared/realitymigrate.ts
 var C3 = scoped(() => ({ populated: /* @__PURE__ */ new Map() }));
@@ -9045,10 +9059,10 @@ var given = scoped(() => ({
 }));
 
 // js/bridge/context-gate.ts
-var S9 = scoped(() => ({ last: null }));
+var S10 = scoped(() => ({ last: null }));
 
 // js/bridge/passportmodel.ts
-var S10 = scoped(() => /* @__PURE__ */ new Map());
+var S11 = scoped(() => /* @__PURE__ */ new Map());
 
 // js/shared/ratelimit.ts
 var RATE_LIMIT_WAIT_S = 60;
@@ -9185,7 +9199,7 @@ function spawnReceipt(structured, expected, identity) {
 }
 
 // js/bridge/claimseat.ts
-var S11 = scoped(() => ({
+var S12 = scoped(() => ({
   identities: /* @__PURE__ */ new Map(),
   receipts: /* @__PURE__ */ new Map(),
   /** The seats behind the receipts, as asked. */
@@ -9193,7 +9207,7 @@ var S11 = scoped(() => ({
 }));
 
 // js/bridge/spawned-for.ts
-var S12 = scoped(() => ({
+var S13 = scoped(() => ({
   target: null,
   pair: void 0,
   refused: null
@@ -9249,7 +9263,7 @@ var resumeWords = new Proxy({}, {
 });
 
 // js/bridge/skillrefresh.ts
-var S13 = scoped(() => ({ refreshing: null }));
+var S14 = scoped(() => ({ refreshing: null }));
 
 // js/bridge/suspend.ts
 var PAUSE_TTL_S = Math.floor(HOLD_RECORD_MAX_AGE_MS / 1e3);
@@ -10192,6 +10206,12 @@ function windowMs() {
 }
 function shouldFilterThroughSecretary(data) {
   if (!hasSecretary() || CFG.capabilities?.has("case")) return false;
+  const targetSeat = data.kind === "frame" && typeof data.frame?.realm === "string" ? {
+    realm: data.frame.realm,
+    karta: data.frame.karta_seq ?? state2.standing?.karta,
+    name: typeof data.frame.to_standing === "string" ? data.frame.to_standing.replace(/^.*:/, "") : state2.standing?.name
+  } : state2.standing;
+  if (isServerScreened(targetSeat)) return false;
   if (data.secretaryDelivery) return false;
   if (data.kind === "frame") {
     const f = data.frame;
@@ -10269,7 +10289,18 @@ async function flushInboundBatch() {
   if (!active.length) return;
   const hasHuman = active.some((it) => it.fromPerson);
   const hasClosing = active.some((it) => /closing|closed/i.test(it.kind));
-  const hasDirectAsk = active.some((it) => it.addressed && /ask|question/i.test(it.kind));
+  const hasDirectAsk = active.some((it) => it.addressed && /ask|question|answer/i.test(it.kind));
+  const hasDirectAnswer = active.some((it) => it.addressed && /\banswer\b/i.test(it.kind));
+  const onlyBarePeerAck = !hasHuman && !hasClosing && active.every(
+    (it) => /\back\b/i.test(it.kind) && (!it.text || it.text.toLowerCase() === it.kind.toLowerCase())
+  );
+  if (onlyBarePeerAck) {
+    for (const it of active) {
+      st.inboxRing.push({ ...it, posture: "silent" });
+      while (st.inboxRing.length > MAX_INBOX) st.inboxRing.shift();
+    }
+    return;
+  }
   const ctx = buildOracleContext(void 0, void 0);
   const eventLines = active.map(
     (it, idx) => `${idx + 1}. [case=${it.room || "-"} kind=${it.kind} from=${it.author} from_person=${it.fromPerson} addressed_to_me=${it.addressed}] ${it.text}`
@@ -10306,6 +10337,7 @@ ${eventLines}`
     summary = sanitizeMediatorProse(String(parsed?.summary ?? "").trim());
   } catch {
   }
+  if (hasDirectAnswer && posture !== "steer") posture = "steer";
   if ((hasHuman || hasClosing || hasDirectAsk) && posture === "silent") posture = "steer";
   if (posture !== "silent" && !summary) {
     const first = active.find((x) => x.fromPerson) ?? active.find((x) => x.addressed) ?? active[0];

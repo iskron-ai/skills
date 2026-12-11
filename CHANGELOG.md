@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.29.0](https://github.com/iskron-ai/skills/compare/v8.28.0...v8.29.0) (2026-12-11)
+
+
+### Features
+
+* **bridge,skills:** Stage 2 secretary seat screening, collab skill, and trigger guards ([#1026](https://github.com/iskron-ai/skills/issues/1026)) ([9d2b57d](https://github.com/iskron-ai/skills/commit/9d2b57d85c2ddb35db0e47d145e173e75ff17581))
+
 ## [8.28.0](https://github.com/iskron-ai/skills/compare/v8.27.1...v8.28.0) (2026-12-11)
 
 
