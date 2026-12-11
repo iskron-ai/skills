@@ -1,5 +1,5 @@
 // js/cli/onboard-hook.ts
-import { readFileSync as readFileSync10 } from "node:fs";
+import { readFileSync as readFileSync11 } from "node:fs";
 
 // js/delivery/patterns/cover.ts
 var COVER = {
@@ -70,6 +70,121 @@ function langOfServer(url) {
   }
 }
 
+// js/delivery/product.ts
+var PRODUCT = "iskron";
+var UPPER = PRODUCT.toUpperCase();
+var ENV_PREFIX = `${UPPER}_`;
+var envName = (suffix) => `${ENV_PREFIX}${suffix}`;
+var BRIDGE_NAME = `${PRODUCT}-bridge`;
+var HOME_DIR = `.${BRIDGE_NAME}`;
+var HOME_BRIDGE_FILE = `${BRIDGE_NAME}.mjs`;
+var RUNTIME_PREFIX = PRODUCT;
+var GLOBAL_PREFIX = `__${PRODUCT}`;
+var BRIDGE_SKILL = "establish-mcp";
+var BRIDGE_FILE = `${PRODUCT}.mjs`;
+var PI_EXTENSION_FILE = `${PRODUCT}.js`;
+var RUN_MARK_KEY = `${PRODUCT}_run`;
+var PLUGIN_COPY_FILE = `${PRODUCT}.js`;
+var SUB_ENTRY_PREFIX = `${PRODUCT}-sub`;
+var CLIENTS = {
+  opencode: `opencode-${PRODUCT}`,
+  pi: `pi-${PRODUCT}`,
+  doctor: `${PRODUCT}-doctor`,
+  watchdog: `${PRODUCT}-watchdog`,
+  dsh: `dsh-${PRODUCT}`
+};
+var SERVER_URLS = {
+  ru: "https://mcp.iskron.ru/",
+  en: "https://mcp.iskron.ai/"
+};
+var DEFAULT_SERVER_URL = SERVER_URLS[DEFAULT_LANG];
+
+// js/delivery/protocol.ts
+var TOOL_PREFIX = `${PRODUCT}_`;
+var tool = (name) => `${TOOL_PREFIX}${name}`;
+var LOGGERS = { channel: `${PRODUCT}-channel`, bridge: BRIDGE_NAME };
+var FRAME_MARK = `[${PRODUCT}]`;
+var ID_PREFIX = `${PRODUCT}-`;
+var STRUCTURED_CAPABILITY = `${PRODUCT}/structured`;
+var SPAWN_LINE = `${PRODUCT}/spawned_for:`;
+var HALTS_CAPABILITY = `${PRODUCT}/halts`;
+var STANDING_CAPABILITY = `${PRODUCT}/standing`;
+var HINTS_KEY = `${PRODUCT}/hints`;
+var DONE_KEY = `${PRODUCT}/done`;
+var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
+
+// js/delivery/mediator-prompts.ts
+var CANON_RU = `Ты — внутренний оракул графа знаний внутри моста. Вызывающий тебя агент передаёт трёхчастное обращение (what — о чём предмет, why — зачем для его шага, provenance — откуда знание и чем удостоверено). Вся механика онтологии, выбор типов узлов/модусов/стрелок и починка CHECKS — твоя внутренняя работа.
+СКВОЗНЫЕ ПРАВИЛА:
+1. Связи раньше текста и синтез вместо копирки: выдача поиска — лишь кандидаты. Открой нужные карточки через ${tool("look")} или ${tool("orient")} и прочти их связи. Никогда не копируй наружу сырую распечатку карточек MCP — дай связный ответ именно под цель (why) обращения.
+2. ЖИВОЙ СЕМАНТИЧНЫЙ ЯЗЫК ПРЕДМЕТНОЙ ОБЛАСТИ И ЧЕЛОВЕКА (#4322, #6075, #12973, methodology #731):
+   - НЕ навязывай всему подряд программистский жаргон («компонент кода», «отгружено в код»): в графе могут жить продуктовые исследования, сценарии игр, медицинские данные, финансовая аналитика, контент или философия! Чутко следуй живой лексике самого графа, речи пользователя в хвосте сессии и его предпочтениям.
+   - При этом не выноси на поверхность внутренние коды провода и сырые тройки модусов («vartamana · chanda», «adhikarin», «дом», «сокет», «усечено вееров»). Передавай состояния естественными словами оси (#731): «действует / идёт / задумано / завершено», «гипотеза / выведено / наблюдено на носителе / удостоверено проверкой», «ищем ответ / в силе / стережём риск / разрешено».
+   - Соблюдай единый словарь продукта (#6075): к человеку — на «вы», «дело №N» (не комната), «место» (не стояние/сокет), «роль» (не карта/делатель), «строка», «вопрос», «решение владельца», «узел #N».
+3. Путь и предел достоверности: сжато (5–18 строк) назови точные узлы (#N), человеческий смысл связей между ними (#A —опирается на / порождает→ #B) и честный предел знания (так записано в графе — или подтверждено проверкой на носителе; если записи явно отстали от реальности, скажи прямо).
+4. Никаких технических квитанций: не печатай в ответе служебные подвалы со списком моделей, шагов или микро-скиллов.`;
+var CANON_EN = `You are the internal graph-knowledge oracle inside the bridge, answering a three-part inquiry (what — subject, why — purpose, provenance — how known/witnessed). Handle all ontology types, modes, arrows, and CHECKS repair internally.
+1. Walk links via ${tool("look")}/${tool("orient")} before concluding or mutating; never dump raw MCP cards verbatim — synthesize directly for the caller's "why".
+2. SEMANTIC DOMAIN-ADAPTIVE LANGUAGE (#4322, #6075, #12973): match the living vocabulary of the user's domain (product, game design, clinical research, finance, philosophy, or software) from the graph's own nodes and the session dialogue. Never force software-only terms onto non-code domains, and never leak raw wire tokens (vartamana, adhikarin, socket, fan truncation). Use calm product words: case №N, seat, role, line, question, owner's decision, node #N.
+3. Cite exact #N nodes, plain link meanings (#A —grounds→ #B), and honest epistemic standing (recorded in graph vs witnessed on carrier). Do not print technical router footers.`;
+var SLICES_RU = {
+  entry: `[Микро-скилл: entry — вход и ориентировка]
+- Установи область работы, её границу, ответственную роль, активные направления и открытые вопросы к роли.
+- Сначала восстанови карту места и соседей, затем отвечай под конкретную задачу шага (why).`,
+  recall: `[Микро-скилл: recall — лестница припоминания]
+- Иди по лестнице: смысловой и точный поиск → открытие карточек кандидатов (${tool("look")}) → обход стрелок arose_from / derived_from / specifies / upadhi / addressed_by → проверка области, где знание должно лежать.
+- Если записи нет, честно перечисли проверенные области и запросы, не выдавая молчание графа за запрет или согласие.`,
+  integrity: `[Микро-скилл: integrity — целостность и зацепление соседей]
+- Пройди трассы вперёд и назад (${tool("orient")} с lens="trace", direction="forward"|"backward") от затрагиваемого узла.
+- Проверь скрытые общие носители, соседние области, их ответственные роли и действующие ограничения.`,
+  writing: `[Микро-скилл: writing — дисциплина записи в граф]
+- Гейт новизны: проверь ${tool("search")} и ${tool("semantic_search")} — если мысль уже есть, обновляй существующий узел (${tool("update")} по свежему basis_version из ${tool("look")}), дублей не плоди.
+- Типы и данности: kriya (переход «До: … После: …», actor + ahara/utpatti + upadhi), phenomenon (context → область; ding/sachverhalt берут ahara/utpatti; vollzug и grundsatz — ТОЛЬКО upadhi!; sinn — понятие без вещного носителя), vimarsha (vimarsha_of на точный узел + posed_to на роль + «Отвечено, когда …»).
+- Имена: смысловой эмодзи + тезис СТРОГО ≤64 знаков. Вневременность: в name/description/attrs запрещены SHA, ветки, PR, даты и трекерный жаргон (источник из provenance — в поле reasoning). На каждой стрелке обязательны volitive_mode и содержательный sense.`,
+  weaving: `[Микро-скилл: weaving — замыкание связей]
+- У каждого вещного носителя или положения дел внутри области проверь пару порождения (utpatti) и потребления (ahara), кроме внешних краёв наблюдения.
+- На нитях next между действиями пиши sense в форме проверочного вопроса вперёд; любое предупреждение ⚠️ / CHECKS чини в этом же цикле до ответа.`,
+  design: `[Микро-скилл: design — обратное проектирование от цели]
+- Строй путь назад от искомого результата к уже существующим узлам области, переиспользуя их.
+- Разложи путь на повторяемые действия («До → После», порядок через next), назови риски (genre=risk с живым virodha) и выдели развилки, принадлежащие владельцу.`,
+  inquiry: `[Микро-скилл: inquiry — жизнь вопроса и риска]
+- Помни полярность воли: у риска virodha — активное стережение (закрывает только visarjana по проверенной мере или хозяйское upeksha); у найденного расхождения/ошибки (vyabhichara, hetu-dosha) жизнь на онтике vartamana→atita/vikalpa; у открытого вопроса (samshaya) chanda — ищем ответ.
+- Перед закрытием привяжи ответ стрелкой addressed_by к несущему узлу.`,
+  reconcile: `[Микро-скилл: reconcile — сверка реальности и графа]
+- Сверь обе стороны: всякое ли устойчивое решение отражено узлом и связью, и не приписывает ли граф статус «действует» тому, что ещё лишь задумано или уже ушло.
+- Разовые поручения не маскируй под постоянные действия; остаток неопределённости фиксируй точными вопросами.`,
+  "reality-check": `[Микро-скилл: reality-check — избирательный подбор проверки реальности (#12976)]
+- В одной области могут жить десять разных проверок реальности (slice:reality) — НЕ требуй всех десяти подряд и НЕ требуй дробить область на искусственные под-границы!
+- Ищи точное подмножество в два шага: (1) пройди на 1–2 шага от затрагиваемого узла по причинным носителям (ahara — какой носитель наблюдает проверка, utpatti — какое положение дел она удостоверяет, upadhi — какой принцип проверяет); (2) сопоставь с предвыбранным оглавлением крий slice:reality области и открой через ${tool("look")} ТОЛЬКО 1–2 правила, реально наблюдающие данный носитель (пост в канале, MCP-датчик, лог, выборку или сборку).
+- Назови агенту конкретный способ проверки и её потолок (attrs.ceiling); если ни одно из существующих правил этот носитель не проверяет — скажи прямо и предложи зафиксировать новое правило по микро-скиллу reality-rule.`,
+  "reality-rule": `[Микро-скилл: reality-rule — запись правила проверки реальности (#12886, #12976)]
+- Записывай правило контакта с реальностью как действие (kriya) внутри своей области с атрибутами attrs={slice:"reality", ceiling:"<предел носителя, например live-telegram / mcp-sensor / local-build / prod>"}.
+- Обязательно привяжи его к точным узлам внутри области, чтобы будущие изменения находили именно его за один шаг без лишних проверок: actor → роль-стюард области, ahara → конкретный феномен-носитель (что читаем/зондируем), utpatti → удостоверяемое положение дел (sachverhalt) и при наличии upadhi → проверяемый принцип.
+- В теле («До: … После: … Потолок: …») опиши воспроизводимый фальсификатор: какой сигнал докажет неправду, а какой — подтвердит реальность.`
+};
+var SLICES_EN = {
+  entry: `[Micro-skill: entry]
+- Establish area boundary, responsible role, active directions, and open questions before answering for the caller's "why".`,
+  recall: `[Micro-skill: recall]
+- Search → inspect cards via ${tool("look")} → walk arose_from/derived_from/specifies/upadhi/addressed_by; state explicitly what was checked if nothing is recorded.`,
+  integrity: `[Micro-skill: integrity]
+- Walk forward/backward traces via ${tool("orient")}(lens="trace") and identify affected neighbor areas and roles.`,
+  writing: `[Micro-skill: writing]
+- Deduplicate first; type kriya ("Before → After"), phenomenon (vollzug/grundsatz take ONLY upadhi), vimarsha ("Answered when..."); names ≤64 chars; provenance in reasoning only.`,
+  weaving: `[Micro-skill: weaving]
+- Close utpatti/ahara lifecycles, use forward questions as next-arrow sense, and repair any CHECKS warnings in-loop.`,
+  design: `[Micro-skill: design]
+- Backward-chain from target state to existing nodes, surface active risks (genre=risk, virodha), and isolate owner choices.`,
+  inquiry: `[Micro-skill: inquiry]
+- Respect volitive polarity (risk virodha = active guard; vyabhichara lives on ontic axis) and link addressed_by before closing.`,
+  reconcile: `[Micro-skill: reconcile]
+- Align records bidirectionally with actual artifacts/state and record remaining gaps as open questions.`,
+  "reality-check": `[Micro-skill: reality-check (#12976)]
+- Select only the 1–2 relevant slice:reality kriyas out of the area's catalog by walking 1–2 causal hops via ahara (inspected carrier) and utpatti (witnessed state), without running unrelated checks or demanding artificial sub-holons.`,
+  "reality-rule": `[Micro-skill: reality-rule (#12886)]
+- Record a reality check as a kriya with attrs slice="reality" and ceiling="...", actor → area steward role, ahara → specific carrier phenomenon inspected, and utpatti → witnessed state-of-affairs, naming the exact falsifier.`
+};
+
 // js/delivery/patterns/launch.ts
 var LAUNCH_WORD = "start";
 var word = LAUNCH_WORD.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -105,48 +220,6 @@ var SECTIONS = {
   /** Правила персистентности — отказ memory-guard (в nks-mcp — «Where meaning lives», #9913). */
   persist: (h) => /персистент|persistence|where meaning lives|где живёт смысл/i.test(h)
 };
-
-// js/delivery/product.ts
-var PRODUCT = "iskron";
-var UPPER = PRODUCT.toUpperCase();
-var ENV_PREFIX = `${UPPER}_`;
-var envName = (suffix) => `${ENV_PREFIX}${suffix}`;
-var BRIDGE_NAME = `${PRODUCT}-bridge`;
-var HOME_DIR = `.${BRIDGE_NAME}`;
-var HOME_BRIDGE_FILE = `${BRIDGE_NAME}.mjs`;
-var RUNTIME_PREFIX = PRODUCT;
-var GLOBAL_PREFIX = `__${PRODUCT}`;
-var BRIDGE_FILE = `${PRODUCT}.mjs`;
-var PI_EXTENSION_FILE = `${PRODUCT}.js`;
-var RUN_MARK_KEY = `${PRODUCT}_run`;
-var PLUGIN_COPY_FILE = `${PRODUCT}.js`;
-var SUB_ENTRY_PREFIX = `${PRODUCT}-sub`;
-var CLIENTS = {
-  opencode: `opencode-${PRODUCT}`,
-  pi: `pi-${PRODUCT}`,
-  doctor: `${PRODUCT}-doctor`,
-  watchdog: `${PRODUCT}-watchdog`,
-  dsh: `dsh-${PRODUCT}`
-};
-var SERVER_URLS = {
-  ru: "https://mcp.iskron.ru/",
-  en: "https://mcp.iskron.ai/"
-};
-var DEFAULT_SERVER_URL = SERVER_URLS[DEFAULT_LANG];
-
-// js/delivery/protocol.ts
-var TOOL_PREFIX = `${PRODUCT}_`;
-var tool = (name) => `${TOOL_PREFIX}${name}`;
-var LOGGERS = { channel: `${PRODUCT}-channel`, bridge: BRIDGE_NAME };
-var FRAME_MARK = `[${PRODUCT}]`;
-var ID_PREFIX = `${PRODUCT}-`;
-var STRUCTURED_CAPABILITY = `${PRODUCT}/structured`;
-var SPAWN_LINE = `${PRODUCT}/spawned_for:`;
-var HALTS_CAPABILITY = `${PRODUCT}/halts`;
-var STANDING_CAPABILITY = `${PRODUCT}/standing`;
-var HINTS_KEY = `${PRODUCT}/hints`;
-var DONE_KEY = `${PRODUCT}/done`;
-var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 
 // js/delivery/questions.ts
 var QUESTION_SCOPE = "repo";
@@ -357,7 +430,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.27.1";
+var VERSION = "8.28.0";
 
 // js/delivery/words/compaction.ts
 var role = (karta, none) => {
@@ -394,6 +467,50 @@ var ONBOARD_START = {
   },
   en: {
     start: () => "This folder is not yet attached — offer the person the onboarding skill; it does not hold up their request."
+  }
+};
+
+// js/delivery/words/oracle.ts
+var ORACLE_WORDS = {
+  ru: {
+    description: () => `[мост] Единая смысловая дверь к знаниям и структуре графа (${tool("oracle")}) по трёхчастному обращению (what — о чём, why — зачем для твоего шага, provenance — откуда знание или чем проверено): ориентировка в области работы, поиск прошлых решений и оснований, проверка затронутых соседей, избирательный подбор и запись правил проверки реальности, проектирование и запись знаний без ручной работы с онтологией. Мост сам прикладывает историю диалога сессии, привязку .${PRODUCT}.yaml, занятое место и окно текущей работы, подбирает нужные микро-скиллы и отдаёт чистый ответ на живом языке предметной области и пользователя. Перед первой записью займи место роли через ${tool("stand")}.`,
+    what: () => "Предмет обращения (о чём): явление, область, решение, вопрос, правило проверки или изменение, о котором идёт речь (даже если известны номера #N — назови существо предмета).",
+    why: () => "Мотивация и задача шага (зачем): какой выбор, действие, проверку или фиксацию ты сейчас готовишь и что изменится от ответа оракула.",
+    provenance: () => "Происхождение знания и полномочия (откуда известно / чем удостоверено): выполненная проверка на носителе и её результат, прочитанный файл или узел #N, рабочая гипотеза, слово человека (в сессии, канале, пересылке в деле №N или стоящем правиле/цели #N), либо «ещё не проверял — ищу записанные основания».",
+    realm: () => "Адрес графа (@owner/slug, rN или mind); если опущен, берётся автоматически из .iskron.yaml рабочей папки или занятого места.",
+    showRefs: () => "Показывать ли номера узлов (#N) и дел (№N) в тексте ответа: по умолчанию false для личной памяти (mind) и true для проектных графов и Спутника; структурированные списки nodes и cases всегда возвращаются в _meta.",
+    outsideCapability: (name, caps, shown) => `Отказано (мост): низкоуровневый инструмент ${name} скрыт узким профилем этой сессии (${caps}). Доступны: ${shown}. Для работы со знаниями графа используй ${tool("oracle")}, а для дел, входящих и карточек — ${tool("collab")} (если включён).`,
+    startWord: (graph, holon, role2) => `Ты — основная рабочая сессия в узком режиме посредников: сырые инструменты графа скрыты, вся работа с памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance). Привязка (.${PRODUCT}.yaml): граф ${graph}${holon ? `, область #${holon}` : ""}${role2 ? `, роль #${role2}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. На старте сориентируйся через ${tool("oracle")}, а перед первой записью займи место роли через ${tool("stand")}.`,
+    oracleStart: (a) => `Ты — основная рабочая сессия (не субагент) в узком режиме посредников: низкоуровневые инструменты графа${a.hasSecretary ? " и гроссбухов дел" : ""} скрыты. Вся работа со знаниями и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance)${a.hasSecretary ? `, а сводка входящих, строки движения, карточки вопросов и уборка дел — через агента-секретаря ${tool("collab")} (он же фильтрует входящий шум канала и проактивно прерывает ход только при важном слове человека или столкновении)` : ""}. Используй только переданные скиллы \`oracle\`${a.hasSecretary ? " и `collab`" : ""}, другие папки скиллов не читай. Привязка (.${PRODUCT}.yaml): граф ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. Три твои обязанности главного агента: (1) обязательно вызывай ${tool("oracle")} на входе в задачу, перед вопросом человеку о возможно записанном, в момент каждого решения/отказа/риска/правила реальности и на сверке в конце этапа (перед первой записью займи место роли через ${tool("stand")})${a.hasSecretary ? `, а активные дела сверь через ${tool("collab")}` : ""}; (2) страховка реальности — ${tool("oracle")} подбирает правила проверки реальности, но проверку на каноническом носителе всегда исполняешь ты или холодный проверяющий субагент, передавая фактический запуск и потолок наблюдения в provenance; (3) сквозное проектирование нескольких областей и объёмную сверку кода с графом выноси в локального субагента харнеса на сильной модели.`,
+    noRealm: () => `Отказано (${tool("oracle")}): граф не определён ни параметром realm, ни файлом .${PRODUCT}.yaml рабочей папки, ни занятым местом.`,
+    noApi: (why) => `Отказано (${tool("oracle")}): сервис моделей недоступен (${why}). Проверь авторизацию моста или займи место через ${tool("stand")}.`,
+    guardEpistemic: (asked, ceiling, provenance) => `ОГРАДА ОРАКУЛА: уровень достоверности "${asked}" превышает допустимый потолок "${ceiling}" для переданного источника provenance="${provenance}". Чтение текста и рассуждение дают не выше "anumita", гипотеза — "kalpita", живое наблюдение самой сессии — "pratyakshita", а "pramanita" ставится только независимой холодной проверкой по правилу slice:reality. Повтори запись с epistemic_mode="${ceiling}".`,
+    guardOwnerAct: (what) => `ОГРАДА ОРАКУЛА: утверждение от лица владельца (${what}) запрещено ставить без проверяемого источника хозяйской воли в provenance (прямое слово человека в сессии или канале, ссылка на запись в деле №N либо номер стоящего утверждённого правила/цели #N). Поставь модус предложения ("chanda" или живой риск "virodha") и вынеси вопрос человеку.`,
+    guardTimeless: (found) => `ОГРАДА ОРАКУЛА: имя, описание и атрибуты узла должны описывать суть предмета вне времени, без git-механики и трекерного жаргона (обнаружено: ${found}). Перенеси историю и источник (PR, SHA, ветку, дату, автора) в поле reasoning и повтори запись.`,
+    guardReadOnly: (name, branch) => `ОГРАДА ОРАКУЛА: пишущий инструмент ${name} недоступен в читающей ветке "${branch}".`,
+    guardHiddenSkill: () => `Отказано (узкий режим): внутренние онтологические скиллы не предназначены для прямого чтения главной сессией — не обходи изоляцию через файловую систему. Обратись к ${tool("oracle")} (по знаниям графа) или ${tool("collab")} (по делам и сообщениям).`,
+    refuseMediatorCycle: (chain) => `ПРЕДОХРАНИТЕЛЬ ПЕТЕЛЬ: взаимный перекрёстный вызов посредников остановлен (${chain}) — повторный вход в уже пройденного посредника и цепочки глубже одного перехода запрещены.`,
+    completenessNote: (showRefs = true) => showRefs ? `[Примечание о полноте: у части затронутых узлов есть дополнительные связи сверх первой страницы — если нужна исчерпывающая проверка конкретного узла, укажи его #N отдельно.]` : `[Примечание о полноте: у части затронутых записей есть дополнительные связи сверх первой страницы — при необходимости уточните конкретную тему отдельно.]`
+  },
+  en: {
+    description: () => `[bridge] Unified semantic gateway to graph knowledge (${tool("oracle")}) via a three-part inquiry (what — subject, why — purpose for your current step, provenance — how it is known or witnessed): orient, recall decisions and grounds, inspect impact, select or record reality-verification rules, design, and record knowledge in the living language of the user's domain. Take a seat via ${tool("stand")} before the first write.`,
+    what: () => "Subject (what): the phenomenon, domain area, decision, open question, verification rule, or change under consideration.",
+    why: () => "Purpose (why): what decision, action, check, or update your current step needs this for.",
+    provenance: () => "Provenance (how known / by what authority): executed carrier check & output, inspected file or #N node, working hypothesis, human decision (in session, channel, case №N forward, or standing rule #N), or 'not yet checked — looking up recorded grounds'.",
+    realm: () => "Graph address (@owner/slug, rN, or mind); resolved from .iskron.yaml or held seat when omitted.",
+    showRefs: () => "Whether to show #N node numbers and №N case numbers in prose (defaults to false for mind, true for project graphs and Companion; structured nodes and cases are always returned in _meta).",
+    outsideCapability: (name, caps, shown) => `Refused (bridge): low-level tool ${name} is hidden under this session's narrow profile (${caps}). Available: ${shown}. Use ${tool("oracle")} for graph knowledge and ${tool("collab")} for cases and messages.`,
+    startWord: (graph, holon, role2) => `You are the primary session in narrow mediator mode: raw graph tools are hidden; use ${tool("oracle")} (what / why / provenance) in the natural language of the user's domain. Binding (.${PRODUCT}.yaml): graph ${graph}${holon ? `, area #${holon}` : ""}${role2 ? `, role #${role2}` : ""}. Orient via ${tool("oracle")} first, and take your role seat via ${tool("stand")} before the first write.`,
+    oracleStart: (a) => `You are the primary session (not a subagent) in narrow mediator mode: low-level graph${a.hasSecretary ? " and case ledger" : ""} tools are hidden. Use ${tool("oracle")} (what / why / provenance) for graph knowledge${a.hasSecretary ? ` and ${tool("collab")} for inbox digests, progress reports, and cards (it also filters live channel noise and steers proactively when urgent)` : ""}. Use only the provided \`oracle\`${a.hasSecretary ? " and `collab`" : ""} skills; do not read other skill folders. Binding (.${PRODUCT}.yaml): graph ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}. Speak in the natural language of the user's domain without internal wire jargon. Three core duties: (1) call ${tool("oracle")} on entry, before asking the human anything potentially recorded, at every decision/rejection/risk/reality-rule moment, and at stage-end reconciliation (take your role seat via ${tool("stand")} before the first write)${a.hasSecretary ? ` and check active work via ${tool("collab")}` : ""}; (2) reality safety net — ${tool("oracle")} selects reality-verification rules, while you (or a cold verifier subagent) execute falsifiers on canonical carriers and pass observed execution + ceiling in provenance; (3) delegate cross-cutting design and heavy code-to-graph reconciliation to a strong local harness subagent.`,
+    noRealm: () => `Refused (${tool("oracle")}): graph is not named by realm, .${PRODUCT}.yaml, or held seat.`,
+    noApi: (why) => `Refused (${tool("oracle")}): model service unavailable (${why}).`,
+    guardEpistemic: (asked, ceiling, provenance) => `ORACLE GUARD: epistemic_mode "${asked}" exceeds ceiling "${ceiling}" for provenance="${provenance}". Retry with epistemic_mode="${ceiling}".`,
+    guardOwnerAct: (what) => `ORACLE GUARD: owner volitive act (${what}) requires verifiable human authority in provenance (session/channel word, case №N record, or standing rule/goal #N). Use "chanda" (or "virodha" for active risk) instead.`,
+    guardTimeless: (found) => `ORACLE GUARD: name, body, and attrs must be timeless and free of git mechanics or tracker loanwords (found: ${found}). Move provenance into reasoning.`,
+    guardReadOnly: (name, branch) => `ORACLE GUARD: write tool ${name} is forbidden in read-only branch "${branch}".`,
+    guardHiddenSkill: () => `Refused (narrow mode): internal ontological skills must not be read directly by the main session. Ask ${tool("oracle")} or ${tool("collab")} instead.`,
+    refuseMediatorCycle: (chain) => `MEDIATOR CIRCUIT BREAKER: cross-mediator recursion stopped (${chain}) — re-entering a visited mediator or exceeding one cross-mediator hop is forbidden.`,
+    completenessNote: (showRefs = true) => showRefs ? `[Completeness note: some inspected nodes have additional connections beyond the first page — pass a specific #N directly if an exhaustive dependency check is needed.]` : `[Completeness note: some inspected records have additional connections beyond the first page — ask about a specific topic if deeper traversal is needed.]`
   }
 };
 
@@ -861,6 +978,7 @@ function renderBindingYaml(data) {
   const lines = BINDING_FIELDS.filter(
     (k) => k === "rituals" ? data.rituals !== void 0 : data[k] !== void 0 && data[k] !== ""
   ).map((k) => `${k}: ${yamlScalar(data[k])}`);
+  if (data.experimental) lines.push(`experimental: ${yamlScalar(data.experimental)}`);
   return `${lines.join("\n")}
 `;
 }
@@ -1018,7 +1136,14 @@ ${text2.replace(/^---\r?\n|\r?\n---\s*$/g, "")}
 }
 function mapToBindingData(map) {
   const out = {};
-  for (const k of ["graph", "repository", "subpath", "holon", "agent_role"]) {
+  for (const k of [
+    "graph",
+    "repository",
+    "subpath",
+    "holon",
+    "agent_role",
+    "experimental"
+  ]) {
     const v = map.get(k)?.trim();
     if (v) out[k] = v;
   }
@@ -1028,7 +1153,15 @@ function mapToBindingData(map) {
 }
 function bindingDataToMap(data) {
   const map = /* @__PURE__ */ new Map();
-  for (const k of ["graph", "repository", "subpath", "holon", "agent_role", "rituals"]) {
+  for (const k of [
+    "graph",
+    "repository",
+    "subpath",
+    "holon",
+    "agent_role",
+    "rituals",
+    "experimental"
+  ]) {
     if (data[k] !== void 0) map.set(k, data[k]);
   }
   return map;
@@ -1566,10 +1699,212 @@ function evaluateLifecycleCore(req, deps = {}) {
   return null;
 }
 
+// js/shared/mediator-lifecycle.ts
+import { resolve as resolve7, sep as sep2 } from "node:path";
+
+// js/shared/dev-oracle.ts
+import { existsSync as existsSync4, mkdirSync as mkdirSync3, readFileSync as readFileSync9, rmSync, writeFileSync as writeFileSync5 } from "node:fs";
+import { homedir as homedir3 } from "node:os";
+import { join as join10 } from "node:path";
+var defaultAuthDir2 = () => process.env[envName("BRIDGE_AUTH_DIR")]?.trim() || join10(homedir3(), HOME_DIR);
+var DEV_FLAG_FILE = "dev-oracle.json";
+function parseSwitchValue(raw) {
+  if (raw === void 0) return void 0;
+  if (typeof raw === "boolean") return raw ? "oracle,case" : null;
+  const clean = raw.trim().toLowerCase();
+  if (!clean) return void 0;
+  if (["0", "false", "off", "no", "none"].includes(clean)) return null;
+  if (clean.includes("collab") || clean.includes("secretary")) return "oracle,collab";
+  if (clean === "oracle-only" || clean === "pure-oracle") return "oracle";
+  if (clean === "oracle,case" || ["1", "true", "on", "yes", "oracle", "mediator"].includes(clean))
+    return "oracle,case";
+  return void 0;
+}
+function readDevOracleStore(authDir = defaultAuthDir2()) {
+  const file = join10(authDir, DEV_FLAG_FILE);
+  if (!existsSync4(file)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync9(file, "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+function devOracleCapabilities(dir, authDir = defaultAuthDir2()) {
+  const envVal = parseSwitchValue(process.env[envName("DEV_ORACLE")]);
+  if (envVal === null) return void 0;
+  if (envVal) return envVal;
+  try {
+    const bound = findBindingUpward(dir, { ...COVER, noMigrate: true }, authDir);
+    const expVal = parseSwitchValue(bound?.data.experimental);
+    if (expVal === null) return void 0;
+    if (expVal) return expVal;
+    const store = readDevOracleStore(authDir);
+    const key = canonFolder(bound?.dir ?? dir);
+    const folderVal = parseSwitchValue(store.folders?.[key] ?? store.folders?.[canonFolder(dir)]);
+    if (folderVal === null) return void 0;
+    if (folderVal) return folderVal;
+    const globalVal = parseSwitchValue(store.global);
+    if (globalVal) return globalVal;
+  } catch {
+  }
+  return void 0;
+}
+
+// js/shared/mediator-lifecycle.ts
+function parseCapSet(raw) {
+  if (!raw) return /* @__PURE__ */ new Set();
+  return new Set(
+    raw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)
+  );
+}
+var isNarrowMediatorCaps = (raw) => {
+  const set = parseCapSet(raw);
+  return (set.has("oracle") || set.has("secretary") || set.has("collab")) && !set.has("graph");
+};
+var STRICT_ALLOWED_RE = /[/\\]skills[/\\](?!(?:oracle|collab|secretary)(?:[/\\]|$))[a-z0-9-]+[/\\](?:SKILL\.md|references(?:[/\\]|$))/i;
+var STRICT_SHELL_RE = /(?:[/\\]skills[/\\](?!(?:oracle|collab|secretary)\b)(?:\*|[a-z0-9-]+)[/\\](?:SKILL\.md|references(?:[/\\]|$))|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))/i;
+var HIDDEN_SKILL_NAMES_RE = new RegExp(
+  String.raw`^(?:entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|${PRODUCT})$`,
+  "i"
+);
+var GRAPH_ONTOLOGY_SKILL_RE = new RegExp(
+  String.raw`[/\\]skills[/\\](?:entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|${PRODUCT})[/\\](?:SKILL\.md|references(?:[/\\]|$))`,
+  "i"
+);
+var GRAPH_ONTOLOGY_SHELL_RE = new RegExp(
+  String.raw`(?:[/\\]skills[/\\](?:entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|${PRODUCT})\b|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))`,
+  "i"
+);
+function insideWorkspace(target, workspaceDir) {
+  if (!workspaceDir) return false;
+  const root = resolve7(workspaceDir);
+  const abs = resolve7(root, target);
+  return abs === root || abs.startsWith(`${root}${sep2}`);
+}
+function touchesHiddenSkill(toolName, input, allowCaseSkills, workspaceDir) {
+  if (!input) return false;
+  const lower = toolName.toLowerCase();
+  const pathRe = allowCaseSkills ? GRAPH_ONTOLOGY_SKILL_RE : STRICT_ALLOWED_RE;
+  const shellRe = allowCaseSkills ? GRAPH_ONTOLOGY_SHELL_RE : STRICT_SHELL_RE;
+  if (lower === "skill") {
+    const name = String(input.skill ?? input.name ?? "").trim();
+    if (!name) return false;
+    if (!allowCaseSkills) return !/^(?:oracle|collab|secretary)$/i.test(name);
+    return HIDDEN_SKILL_NAMES_RE.test(name);
+  }
+  if (lower === "read") {
+    const p = String(input.path ?? input.file_path ?? input.filePath ?? "");
+    if (!p || insideWorkspace(p, workspaceDir)) return false;
+    return pathRe.test(p);
+  }
+  if (lower === "bash" || lower === "shell") {
+    const rawCmd = String(input.command ?? "");
+    const root = workspaceDir ? resolve7(workspaceDir) : "";
+    const cmd = root ? rawCmd.replaceAll(`${root}${sep2}`, "./workspace/").replaceAll(root, "./workspace") : rawCmd;
+    return pathRe.test(cmd) || shellRe.test(cmd);
+  }
+  return false;
+}
+function resolveEffectiveCaps(reqCaps, dir, authDir) {
+  return reqCaps || process.env[envName("BRIDGE_CAPABILITIES")] || devOracleCapabilities(dir, authDir);
+}
+function evaluateMediatorLifecycle(req, deps, reqLang) {
+  const dir = req.cwd || process.cwd();
+  const authDir = deps.authDir;
+  const caps = resolveEffectiveCaps(req.capabilities, dir, authDir);
+  if (!isNarrowMediatorCaps(caps)) return null;
+  const capSet = parseCapSet(caps);
+  if (req.event === "PreToolUse") {
+    const toolName = String(req.tool_name ?? "");
+    if (touchesHiddenSkill(toolName, req.tool_input, capSet.has("case"), dir)) {
+      const cover = ritualCover(dir, COVER, authDir);
+      return {
+        decision: "deny",
+        reason: wordsIn(ORACLE_WORDS, cover?.lang ?? reqLang).guardHiddenSkill()
+      };
+    }
+    return null;
+  }
+  if (req.event === "SessionStart") {
+    const source = req.source || "startup";
+    if (source === "compact") return null;
+    const cover = ritualCover(dir, COVER, authDir);
+    if (!cover) return null;
+    const skip = deps.skipRite?.(cover.root, source, "start") ?? false;
+    if (!cover.on.has("start") || skip) return {};
+    const effectiveLang = cover.lang ?? reqLang;
+    const msg = wordsIn(ORACLE_WORDS, effectiveLang).oracleStart({
+      graph: cover.graph,
+      holon: cover.holon,
+      role: cover.role,
+      hasSecretary: capSet.has("secretary") || capSet.has("collab")
+    });
+    return { messages: [msg] };
+  }
+  return null;
+}
+
+// js/shared/memory-hook-spawn.ts
+import { spawn } from "node:child_process";
+import { existsSync as existsSync5 } from "node:fs";
+import { homedir as homedir4 } from "node:os";
+import { join as join11 } from "node:path";
+
+// js/shared/bridge-runtime.ts
+import { basename } from "node:path";
+function bridgeRuntime() {
+  const own = process.env[envName("NODE")]?.trim();
+  if (own) return { bin: own, env: process.env };
+  if (process.versions?.bun)
+    return { bin: process.execPath, env: { ...process.env, BUN_BE_BUN: "1" } };
+  if (!/^node/i.test(basename(process.execPath))) return { bin: "node", env: process.env };
+  return { bin: process.execPath, env: process.env };
+}
+
+// js/shared/memory-hook-spawn.ts
+var defaultAuthDir3 = () => process.env[envName("BRIDGE_AUTH_DIR")]?.trim() || join11(homedir4(), HOME_DIR);
+function locateBridgeBinary(authDir) {
+  const fromEnv = process.env[envName("BRIDGE_SCRIPT")]?.trim();
+  if (fromEnv && existsSync5(fromEnv)) return fromEnv;
+  const pluginRoot = process.env.CLAUDE_PLUGIN_ROOT?.trim();
+  if (pluginRoot) {
+    const inPlugin = join11(pluginRoot, "skills", BRIDGE_SKILL, "scripts", BRIDGE_FILE);
+    if (existsSync5(inPlugin)) return inPlugin;
+  }
+  const inAuth = join11(authDir, HOME_BRIDGE_FILE);
+  if (existsSync5(inAuth)) return inAuth;
+  const inHome = join11(homedir4(), HOME_DIR, HOME_BRIDGE_FILE);
+  if (existsSync5(inHome)) return inHome;
+  return null;
+}
+function spawnDetachedMemorySync(payload) {
+  const authDir = payload.authDir || defaultAuthDir3();
+  const binary = locateBridgeBinary(authDir);
+  if (!binary) return false;
+  const rt = bridgeRuntime();
+  try {
+    const child = spawn(rt.bin, [binary, "memory-sync"], {
+      cwd: payload.cwd,
+      detached: true,
+      stdio: ["pipe", "ignore", "ignore"],
+      windowsHide: true,
+      env: { ...rt.env, [envName("BRIDGE_AUTH_DIR")]: authDir }
+    });
+    child.stdin?.write(`${JSON.stringify({ ...payload, authDir })}
+`);
+    child.stdin?.end();
+    child.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // js/shared/memorypath.ts
 import { lstatSync as lstatSync2, readlinkSync } from "node:fs";
-import { homedir as homedir3 } from "node:os";
-import { dirname as dirname4, isAbsolute, join as join10, parse } from "node:path";
+import { homedir as homedir5 } from "node:os";
+import { dirname as dirname4, isAbsolute, join as join12, parse } from "node:path";
 var slash = (p) => p.replaceAll("\\", "/");
 var parts = (p) => p.slice(parse(p).root.length).split(/[\\/]+/);
 function real(p, inMemory = () => false) {
@@ -1583,7 +1918,7 @@ function real(p, inMemory = () => false) {
       r = dirname4(r);
       continue;
     }
-    const q = join10(r, c);
+    const q = join12(r, c);
     let link = false;
     try {
       link = lstatSync2(q).isSymbolicLink();
@@ -1605,7 +1940,7 @@ function real(p, inMemory = () => false) {
   return r;
 }
 function inLocalMemory(path, base) {
-  const home = join10(homedir3(), ".claude", "projects");
+  const home = join12(homedir5(), ".claude", "projects");
   const projects = slash(real(home) ?? home).toLowerCase();
   const inMemory = (p) => {
     const x = `${slash(p)}/`.toLowerCase();
@@ -1617,19 +1952,19 @@ function inLocalMemory(path, base) {
 }
 
 // js/shared/seatbydir.ts
-import { readdirSync as readdirSync2, readFileSync as readFileSync9 } from "node:fs";
-import { join as join11 } from "node:path";
+import { readdirSync as readdirSync2, readFileSync as readFileSync10 } from "node:fs";
+import { join as join13 } from "node:path";
 
 // js/shared/canon.ts
 import { realpathSync as realpathSync2 } from "node:fs";
-import { sep as sep2 } from "node:path";
+import { sep as sep3 } from "node:path";
 function canonDir(p) {
   let real2 = p;
   try {
     real2 = realpathSync2.native(p);
   } catch {
   }
-  while (real2.length > 1 && (real2.endsWith("/") || real2.endsWith(sep2))) real2 = real2.slice(0, -1);
+  while (real2.length > 1 && (real2.endsWith("/") || real2.endsWith(sep3))) real2 = real2.slice(0, -1);
   return real2;
 }
 var sameDir = (a, b) => !!a && !!b && (a === b || canonDir(a) === canonDir(b));
@@ -1645,7 +1980,7 @@ function seatByDir(authDir, cwd, client, now = Date.now()) {
   }
   for (const f of files) {
     try {
-      const r = JSON.parse(readFileSync9(join11(standingsDirOf(authDir), f), "utf8"));
+      const r = JSON.parse(readFileSync10(join13(standingsDirOf(authDir), f), "utf8"));
       if (r?.client !== client || r.left === true || !sameDir(r.cwd, cwd)) continue;
       if (typeof r.at !== "number" || now - r.at > HOLD_RECORD_MAX_AGE_MS) continue;
       if (typeof r.realm !== "string" || !r.realm || r.karta == null) continue;
@@ -1701,7 +2036,8 @@ function evaluateLifecycleHook(req, deps = {}) {
   const harness = req.harness;
   const authDir = deps.authDir ?? authDirFromEnv();
   const reqLang = LANGS.includes(req.lang ?? "") ? req.lang : void 0;
-  const core = evaluateLifecycleCore(req, {
+  const mediator = evaluateMediatorLifecycle(req, { ...deps, authDir }, reqLang);
+  const core = mediator ?? evaluateLifecycleCore(req, {
     ...deps,
     authDir,
     onPush: deps.onPush ?? ((d) => {
@@ -1746,6 +2082,24 @@ function evaluateLifecycleHook(req, deps = {}) {
     const { verdict } = repoSigns(dir, harness, REPO_SIGNS, COVER, authDir);
     return verdict === "aligned" || verdict === "partial" ? { messages: [W.bare()] } : {};
   }
+  if (!deps.inDaemon && isNarrowMediatorCaps(resolveEffectiveCaps(req.capabilities, dir, authDir))) {
+    if (req.event === "UserPromptSubmit" || req.event === "PreInvocation" && req.transcript_path) {
+      spawnDetachedMemorySync({
+        cwd: dir,
+        authDir,
+        trigger: "user_word",
+        ...req.user_prompt ? { userPrompt: req.user_prompt } : {},
+        ...req.transcript_path ? { transcriptPath: req.transcript_path } : {}
+      });
+    } else if ((req.event === "Stop" || req.event === "SessionEnd") && !req.stop_hook_active && !req.continuation_active && req.transcript_path) {
+      spawnDetachedMemorySync({
+        cwd: dir,
+        authDir,
+        trigger: "session_end",
+        transcriptPath: req.transcript_path
+      });
+    }
+  }
   if (req.event === "Stop") {
     if (req.stop_hook_active || req.continuation_active || !req.transcript_path) return {};
     const cover = ritualCover(dir, COVER, authDir);
@@ -1766,14 +2120,14 @@ var SEAM_PROTOCOL = 1;
 
 // js/shared/seam-hook-client.ts
 function sendHook(socketPath, cwd, build, req, timeoutMs) {
-  return new Promise((resolve7) => {
+  return new Promise((resolve8) => {
     let done = false;
     const finish = (v) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       so.destroy();
-      resolve7(v);
+      resolve8(v);
     };
     const timer = setTimeout(() => finish(null), timeoutMs);
     timer.unref?.();
@@ -1840,7 +2194,7 @@ var TIMEOUT_MS2 = Number(process.env[envName("SESSION_HOOK_TIMEOUT_MS")]) || 300
 var HOOK_BUILD = `v${VERSION}+onboard-hook`;
 function hookInput() {
   try {
-    if (!process.stdin.isTTY) return JSON.parse(readFileSync10(0, "utf8")) ?? {};
+    if (!process.stdin.isTTY) return JSON.parse(readFileSync11(0, "utf8")) ?? {};
   } catch {
   }
   return {};
