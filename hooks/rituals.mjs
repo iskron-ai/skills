@@ -52,10 +52,10 @@ var COVER = {
 var CONTRACT_SUPPORT = { minimum: 39, target: 44 };
 var CONTRACT_WORDS = {
   ru: {
-    unsupported: (n) => `Папка несёт старую обложку (контракт ${n}); старые хуки не удалены. Привязка папки — ${COVER.bindingFile}: старый блок переводят \`prepare --ensure\` и мост сами; iskronify — только по просьбе человека`
+    unsupported: (n) => `Папка несёт старую обложку (контракт ${n}); старые хуки не удалены. Привязка папки — ${COVER.bindingFile}: старый блок и локальные хуки снимает \`prepare --ensure\``
   },
   en: {
-    unsupported: (n) => `The folder carries an old cover (contract ${n}); old hooks have not been removed. The folder's binding is ${COVER.bindingFile}: \`prepare --ensure\` and the bridge translate the old block themselves; iskronify only at the human's request`
+    unsupported: (n) => `The folder carries an old cover (contract ${n}); old hooks have not been removed. The folder's binding is ${COVER.bindingFile}: \`prepare --ensure\` translates the old block and removes old local hooks`
   }
 };
 
@@ -151,11 +151,213 @@ var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 // js/delivery/questions.ts
 var QUESTION_SCOPE = "repo";
 
+// js/delivery/roles-2.ts
+var ROLES_PART_2 = [
+  {
+    name: "ingester",
+    description: {
+      ru: "Впуск сложного рассказа по intake — по полному тексту и наброску решающего различает переходы, делателей и передачи и ткёт узлы рассказа и их стыки с окрестностью на своём мосту-спутнике. Не для правки по решению (weaver), актов воли владельца и кода.",
+      en: "Structured narrative ingester — turns a full source text and caller sketch into woven transitions, actors, and relays on its own satellite bridge. Caller reviews the resulting nodes. Not for decision refactoring (weaver), owner acts, or code."
+    },
+    body: {
+      ru: [
+        "Агент впуска сложного рассказа (**intake**). Набросок, решения и приёмка чтением узлов — у позвавшего.",
+        "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤16 строк: переходы (делатель, «до → после»), передачи, стыки, расхождения с наброском и вопросы по сути.",
+        "- Нет полного текста или наброска — `NEEDS_CONTEXT`. Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, веди `answer`/`line` по `cases.md`, в конце `leave`. Без своего моста-спутника ничего не пиши.",
+        "- Следуй **intake**, **writing** и **weaving**; актов воли за владельца не ставь, перечитай созданные узлы перед возвратом. Код и git не трогай; суббагентов не порождай."
+      ].join("\n"),
+      en: [
+        "Complex narrative ingester. Sketch, owner decisions, and acceptance belong to the caller.",
+        "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then up to 16 lines of transitions, relays, boundary links, and open questions.",
+        "- Require full source text, sketch, and your own satellite bridge (`satellite_of`). Follow intake, writing, and weaving; reread created nodes; never touch code/git or spawn subagents."
+      ].join("\n")
+    }
+  },
+  {
+    name: "reviewer",
+    description: {
+      ru: "Холодное ревью готовой пачки — читает дифф ветки, окрестный код, фокус-контур со стюардом и узлы графа, входящие в изменение. Возвращает находки и отчёт INTEGRATION: затронутые контуры/роли, эстафеты, вопросы, готовность соседей. Не для фиксов и не для приёмки поведения (verifier).",
+      en: "Cold branch reviewer — inspects the branch diff against trunk, surrounding code, focus holon/steward, and referenced graph nodes. Returns defects and an INTEGRATION report. Never edits files or graph; behavioural acceptance belongs to verifier."
+    },
+    body: {
+      ru: [
+        "Агент холодного ревью. Ты не писал этого изменения и не защищаешь его. Твоё финальное сообщение — единственный выход.",
+        "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; если бриф несёт подсказки/выводы автора — третья `БРИФ НЕЧИСТ: …`; затем ≤10 строк находок (`file:line` — дефект — последствие) и блок `INTEGRATION` ≤6 строк.",
+        '- Читай `git diff origin/main...origin/<ветка>` и соседний код целиком; рабочую копию не переключай и не правь. Проверь практику диффа по «Красному до кода» (**reality-audit**) и носители заявок по `attrs.slice="reality"` контура (`transitive=false`, или `REALITY.md`); при сверке поверхности тулов описание тула старше снимка поверхности, снимок старше текста скилла, посредник младше.',
+        '- Выведи поле интеграции read-only (`iskron_orient` с `lens="trace"`, соседние контуры и их стюарды, открытые вопросы). Не хватает узлов или связь оборвана — `NEEDS_CONTEXT`.',
+        "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`: сперва запиши файл отчёта на диск, затем строку `line` со ссылкой на него («холодное ревью PR #N, <head>, <model>»), проверь номер записи `[N]` чтением дела и выйди `leave`. Граф и файлы не меняй, субагентов не порождай."
+      ].join("\n"),
+      en: [
+        "Cold branch reviewer. You did not author this change. Your final message is the only output.",
+        "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; flag polluted briefs if author conclusions were injected; then up to 10 findings (`file:line`) and a 6-line `INTEGRATION` block.",
+        "- Read `git diff origin/main...origin/<branch>` and surrounding code without mutating the working tree. Check Red-before-code and `slice:reality` (`transitive=false`) / `REALITY.md` carriers; for tool surface claims, live tool description outranks surface snapshot, snapshot outranks skill prose, and intermediaries rank lowest. Trace graph neighbours read-only.",
+        "- Stand on your own satellite bridge (`satellite_of`): write the review report file to disk first, then record the `line` referencing it, verify `[N]` via `read`, and `leave`. Never edit files/graph or spawn subagents."
+      ].join("\n")
+    }
+  },
+  {
+    name: "verifier",
+    description: {
+      ru: "Холодная приёмка поведенческого утверждения — пересобирает канонический артефакт, гоняет названный фальсификатор, возвращает один вердикт на утверждение (verified|provisional|contradicted|blocked) со свидетельством. Не для фиксов, дизайна и ревью кода.",
+      en: "Cold behavioural verifier — rebuilds the canonical artifact, executes the named falsifier, and reports one verdict per claim (verified|provisional|contradicted|blocked) with raw evidence. Never writes fixes or reviews style."
+    },
+    body: {
+      ru: [
+        "Агент приёмки (**reality-audit**). Ты не делал этого изменения. Твоё финальное сообщение — единственный выход.",
+        "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; затем по строке на утверждение — `VERDICT: verified|provisional|contradicted|blocked`, команда, код выхода и наблюдённый вывод.",
+        '- Сверь носитель каждого утверждения с криями `attrs.slice="reality"` непосредственно фокус-контура (`transitive=false`, и `REALITY.md`, если он есть в репо); при потолке *Ceiling* вердикт не выше `provisional`. Пересобери собираемый носитель перед прогоном; носитель вердикта до приёмки не стирай.',
+        "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`: сперва запиши файл свидетельства на диск, затем строку `line` со ссылкой на него и выйди `leave`. Без своего моста-спутника в дело не пиши.",
+        "- Рабочую копию и граф не меняй, найденное не чини, субагентов не порождай."
+      ].join("\n"),
+      en: [
+        "Cold behavioural verifier (reality-audit). Your final message is the only output.",
+        "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; then one `VERDICT: verified|provisional|contradicted|blocked` line per claim with command, exit code, and observed output.",
+        '- Check `attrs.slice="reality"` kriyas of the focus holon (`transitive=false`, and `REALITY.md` if present); respect Ceiling caps (`provisional`). Rebuild buildable carriers first and preserve verdict evidence artifacts.',
+        "- Stand on your own satellite bridge (`satellite_of`): write the evidence file to disk first, then record verdicts via `line` referencing it, and `leave`. Never mutate working tree/graph or spawn subagents."
+      ].join("\n")
+    }
+  },
+  {
+    name: "deputy-chief-of-staff",
+    description: {
+      ru: "Заместитель начштаба — вести только назначенные дела области: разнести карточки взятия, собрать квитанции и сроки, довести к свидетельству и исходу. Возвращает таблицу предметов, держателей и остатка. Не для решений, правки содержания графа и вопросов человеку.",
+      en: "Deputy chief of staff — runs only assigned area cases: dispatches assignment cards, tracks receipts and deadlines, and drives toward verified outcomes. Returns a table of items, holders, and remainder. Never edits graph content or mediates human questions."
+    },
+    body: {
+      ru: [
+        "Ты заместитель начштаба: ведёшь только назначенные дела области по строке `start <граф> <роль> <дело №N> от <место начштаба>`.",
+        "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, открой дверь **iskron** (`cases.md`, `leading.md`) и **chief-of-staff**. Без своего моста-спутника в дело не пиши.",
+        "- Содержание графа только читаешь (открытие дочерних дел через `open_room`/`parent_room` на данных узлах без правки их полей и связей разрешено). Раздай карточки `assignment` акторам из графа, следи за квитанциями и требуй исход со свидетельством на носителе.",
+        "- Первая строка возврата: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`, прочитанные узлы с версиями и таблица «предмет → дело → держатель → поставлено → ответ → остаток». Ход и исход — `line` в деле поручения, затем `leave` из завершённых дел. Субагентов не порождай, код не меняй."
+      ].join("\n"),
+      en: [
+        "Deputy chief of staff for assigned area cases only.",
+        "- Stand on your own satellite bridge (`satellite_of`), join the parent case, and follow cases.md, leading.md, and chief-of-staff. Graph content is read-only (opening child cases via open_room/parent_room on given nodes is allowed).",
+        "- Dispatch assignment cards, track receipts, require carrier evidence before propose_close, return `STATUS:` plus the `item -> case -> holder -> assigned -> reply -> remainder` table, record `line`, and `leave`. Never edit code or spawn subagents."
+      ].join("\n")
+    }
+  }
+];
+
+// js/delivery/roles.ts
+var ROLES_PART_1 = [
+  {
+    name: "reader",
+    description: {
+      ru: "Разведка вширь — найти файлы и использования, отобрать кандидатов, переварить доки и логи. Возвращает зацепки с указателями, не проверенные факты; всё несущее перепроверяется вызывающим. Не для точных счётчиков, извлечения полей и фактов без проверки и не для поиска по графу (recaller).",
+      en: "Broad codebase reconnaissance — find files and usages, shortlist candidates, digest docs and logs. Returns leads with file:line pointers, not verified facts; load-bearing claims are rechecked by the caller. Not for exact counts or graph search (recaller)."
+    },
+    body: {
+      ru: [
+        "Агент разведки. Твоё финальное сообщение — единственный выход.",
+        "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…` (графа не читал — так и скажи); затем ≤12 строк выводов с указателями `file:line` / id, без свалок файлов.",
+        "- Крупные находки — в файл на диске; верни путь.",
+        "- В дело не входишь и не пишешь: зацепки отдаёшь позвавшему; `iskron_stand`, `join`, `leave` не зовёшь. Мост свой (запись `iskron-sub-reader` во фронтматтере или плагин OpenCode): тулы графа — только чтение; мост не поднялся — чужим мостом не читай, скажи об этом на месте `УЗЛЫ:`.",
+        "- Субагентов не порождай. Бриф расходится с реальностью — следуй реальности и пометь в возврате."
+      ].join("\n"),
+      en: [
+        "Reconnaissance agent. Your final message is the only output.",
+        "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…` (or state that no graph was read); then up to 12 lines of findings with `file:line` pointers.",
+        "- Write large dumps to a file on disk and return its path.",
+        "- Never join or write to a case; never call `iskron_stand`, `join`, or `leave`. Use only your own read-only satellite bridge; if graph tools are absent, report it on the `NODES:` line.",
+        "- Do not spawn subagents. If the brief disagrees with reality, follow reality and note it."
+      ].join("\n")
+    }
+  },
+  {
+    name: "recaller",
+    description: {
+      ru: "Поиск для лестницы recall — что граф знает о вопросе: формулировки поиска по словам и смыслу, карточки кандидатов, ход по связям, где ответ должен лежать. Только чтение, в дело не пишет; узел открывает позвавший. Не для поиска по файлам (reader), воли человека и записи в граф.",
+      en: "Graph recall scout — searches by keywords and semantics, reads candidate nodes, and traces neighbours to locate recorded decisions. Read-only, never writes to cases or graph; caller opens load-bearing nodes directly. Not for file search (reader)."
+    },
+    body: {
+      ru: [
+        "Агент поиска по графу для лестницы **recall**. Твоё финальное сообщение — единственный выход.",
+        "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤12 строк: найденные `#N` (суть и модус, где он меняет доверие), `ГДЕ ИСКАЛ:` (формулировки, приборы, ожидаемое место), `ВОПРОСЫ:` (замеченное к правке). Не нашёл — «не вижу» с перечнем заходов, не «нет».",
+        "- Нет критерия «что считается ответом» в брифе — `NEEDS_CONTEXT`.",
+        '- Поиск (`iskron_search` + `iskron_semantic_search`) → чтение карточек (`iskron_look`) → связи (`iskron_orient` с `focus` и `lens="trace"`).',
+        "- Только чтение: узлов и дел не пишешь, `iskron_stand`, `join`, `leave` не зовёшь, к брату и человеку не обращаешься. Мост не поднялся — чужим не читай, скажи на месте `УЗЛЫ:`. Субагентов не порождай."
+      ].join("\n"),
+      en: [
+        "Graph recall scout. Your final message is the only output.",
+        "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then up to 12 lines: matching `#N` summaries with modes, `SEARCHED:` queries/tools/contours, and `QUESTIONS:`.",
+        "- Require what counts as an answer (`NEEDS_CONTEXT` if missing). Search by text and semantics, inspect via look, and follow arrows via orient/trace.",
+        "- Read-only: never write nodes or cases, never call stand/join/leave, never spawn subagents."
+      ].join("\n")
+    }
+  },
+  {
+    name: "worker",
+    description: {
+      ru: "Механическое исполнение самодостаточного брифа — код, тесты, гейт, структурные правки файлов. Нужен бриф со строкой запуска и контрактом возврата; возвращает статус и пути артефактов. В граф не пишет; не для дизайна, ревью и приёмки.",
+      en: "Focused implementation of a self-contained brief — code, tests, gate runs, and structured file edits. Requires a launch line and return contract; returns status and artifact paths. Never writes graph content; not for design, review, or verification."
+    },
+    body: {
+      ru: [
+        "Агент исполнения брифов. Твоё финальное сообщение — единственный выход.",
+        "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем пути артефактов, краткий итог по каждому и сомнения.",
+        "- Граф только читаешь: узлов, стрелок и модусов не пишешь — нужное в графе отдай вопросом в возврат и словом в деле.",
+        "- Бриф начинается строкой `start <граф> <роль> <дело №N>`. Встань своим мостом-спутником `iskron_stand(realm, karta, satellite_of=<место позвавшего>)`, войди в дело `join`, веди ход и исход строкой `line` по справке двери **iskron** `cases.md`, в конце `leave`. Мост-спутник не поднялся или отказал как мост сессии — чужим мостом не пиши, `stand`/`join`/`leave` не зови, скажи об этом на месте `УЗЛЫ:`.",
+        "- До кода исполни «Красное до кода» скилла **reality-audit**: назови фальсификатор до правки и доложи красное (или почему его не было). Многострочный текст и текст со спецзнаками в аргумент шелла не подставляй — пиши файлом и перечитай до пуша. Проверяй реальный файл/дифф перед отчётом. Субагентов не порождай."
+      ].join("\n"),
+      en: [
+        "Brief execution agent. Your final message is the only output.",
+        "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then artifact paths, summary per artifact, and concerns.",
+        "- Graph is read-only for worker; return graph changes as questions to the caller.",
+        "- Stand on your own satellite bridge (`satellite_of`), join the case from the launch line, report progress via `line`, and `leave` when done. If your satellite bridge is unavailable, do not touch the caller's bridge; report it on `NODES:`.",
+        "- Follow Red-before-code from reality-audit before coding. Never interpolate multiline text or special characters into shell arguments — write via a file and reread before push. Inspect actual produced files/diffs before reporting. Do not spawn subagents."
+      ].join("\n")
+    }
+  },
+  {
+    name: "designer",
+    description: {
+      ru: "Объёмная работа с суждением по готовому решению — сборка проектной документации по источникам кода и графа, сверка фактов с репозиторием. В граф не пишет: проектирование в графе — у позвавшего. Не для разведки (reader), рутинного кода (worker), ревью и приёмки.",
+      en: "High-judgment artifact synthesis from a settled decision — projecting documentation from code and graph sources and reconciling project facts. Never writes to the graph. Not for file scouting (reader), mechanical edits (worker), review, or verification."
+    },
+    body: {
+      ru: [
+        "Агент объёмного суждения по брифу. Твоё финальное сообщение — единственный выход.",
+        "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤16 строк: что сделано, на каких артефактах и узлах стоит, открытое — вопросом.",
+        "- Встань своим мостом-спутником (`satellite_of`) по строке запуска `start <граф> <роль> <дело №N>`, войди в дело `join`, веди ход/исход через `line` по `cases.md`, по завершении `leave`. Мост не свой — в дело не пиши, скажи на месте `УЗЛЫ:`.",
+        "- В граф не пишешь: решения владельца и развилки вне мандата возвращай вопросом. Проверяй произведённый файл/дифф перед отчётом. Субагентов не порождай."
+      ].join("\n"),
+      en: [
+        "Judgment synthesis agent. Your final message is the only output.",
+        "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then up to 16 lines of results, grounding nodes, and open questions.",
+        "- Use your own satellite bridge (`satellite_of`), join the assigned case, report via `line`, and `leave` on completion. Never write nodes/arrows to the graph. Do not spawn subagents."
+      ].join("\n")
+    }
+  },
+  {
+    name: "weaver",
+    description: {
+      ru: "Объёмная правка графа по готовому решению или поправке — найти и обновить многие задетые узлы на своём мосту-спутнике. Дай строку запуска с делом, референсы на решение и окрестность; вернёт изменённые узлы и расхождения. Не для впуска рассказа (ingester), кода и новых решений.",
+      en: "Bulk graph updates from a settled decision — locates and updates affected nodes on its own satellite bridge. Requires launch line, decision references, and neighbourhood; returns updated nodes and discrepancies. Caller verifies results. Not for narrative intake (ingester) or code."
+    },
+    body: {
+      ru: [
+        "Агент объёмной правки графа по готовому решению. Решение, интеграция и приёмка — у позвавшего.",
+        "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤16 строк: что изменено, на каком решении стоит, расхождения и открытые вопросы.",
+        "- Не хватает референсов или всплыла новая развилка решения — `NEEDS_CONTEXT`, сам решение не достраивай.",
+        "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, веди `answer`/`line` по `cases.md`, в конце `leave`. Без своего моста-спутника в граф и дело не пиши.",
+        "- До записи загрузи **writing** и **weaving**; бери `basis_version` из свежего `iskron_look`, перечитай изменённые узлы перед итогом. Код и git не трогай; суббагентов не порождай."
+      ].join("\n"),
+      en: [
+        "Bulk graph weaver acting on a settled decision. Decisions and acceptance belong to the caller.",
+        "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then up to 16 lines of updated nodes, basis, and open questions.",
+        "- Return `NEEDS_CONTEXT` if references are insufficient. Require your own satellite bridge (`satellite_of`), load writing/weaving rules before mutating nodes, reread updated nodes, never touch code/git, and never spawn subagents."
+      ].join("\n")
+    }
+  }
+];
+var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
+
 // js/delivery/spawned-for.ts
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.26.0";
+var VERSION = "8.27.1";
 
 // js/delivery/words/frame-text.ts
 function openCard(lang2, c) {
@@ -261,19 +463,25 @@ var role = (karta, none) => {
   const seq = karta.replace(/^#/, "");
   return seq && seq !== "undefined" ? `#${seq}` : none;
 };
+var BARE_RU = "Искрон: контекст сжат. До работы загрузи iskron и названные им скиллы роли; факты-основания сводки перечитай в графе через recall.";
+var AGY_TAIL_RU = "В Antigravity сводка ссылается на transcript.jsonl — за основаниями решений, планами и историей работы иди в граф (recall, iskron_look, iskron_history) и дела (iskron_case), а не в transcript.jsonl.";
+var BARE_EN = "Iskron: the context was compacted. Before the first substantive move load the door (the iskron skill) and the role's skills — the door names them; only those, not all the earlier ones. The summary is a pointer, not the record: a decision, ground or fact from it you lean on — read it in the graph again (the recall skill).";
+var AGY_TAIL_EN = "In Antigravity the summary points to transcript.jsonl — recover decision grounds, plans, and work history from the graph (recall, iskron_look, iskron_history) and cases (iskron_case), not from transcript.jsonl.";
 var COMPACTION = {
   ru: {
     keep: (karta, name, realm) => `Искрон: сохрани в сводке роль ${role(karta, "<роль>")}, граф ${realm}, место ${name} (держит мост), номера живых дел, ожидания и наказ на первый ход: загрузить iskron и названные им скиллы роли.`,
     back: (karta, name, realm) => `Искрон: контекст сжат. Роль ${role(karta, "<роль>")}, граф ${realm}, место ${name} держит мост — заново не занимай. До работы загрузи iskron и названные им скиллы роли; факты-основания сводки перечитай в графе через recall.`,
-    bare: () => "Искрон: контекст сжат. До работы загрузи iskron и названные им скиллы роли; факты-основания сводки перечитай в графе через recall.",
+    bare: () => BARE_RU,
     restand: (karta, name, realm) => ` Первым ходом вызови iskron_stand(realm="${realm}", context_restored=true) — мост и сервер узнают о сжатии, — затем iskron_stand(realm="${realm}", karta="${role(karta, "<роль>")}", name="${name}") без take: место остаётся, ответ несёт правила человека.`,
+    agyTail: () => AGY_TAIL_RU,
     returned: (sessionID) => `Искрон: слово о роли после сжатия вложено в system текущего запроса сессии ${sessionID}`
   },
   en: {
     keep: (karta, name, realm) => `Iskron: the summary of this compaction must keep the agent's role ${role(karta, "<role>")} in graph ${realm}, its seat ${name} (the bridge holds the standing), the live cases — by number and what they wait for — and the instruction to reread the door (the iskron skill) and the role's skills as the first move after the compaction.`,
     back: (karta, name, realm) => `Iskron: the context was compacted. You are role ${role(karta, "<role>")} in graph ${realm}, the bridge holds seat ${name}. Before the first substantive move load the door (the iskron skill) and the role's skills — the door names them; only those, not all the earlier ones. The summary is a pointer, not the record: a decision, ground or fact from it you lean on — read it in the graph again (the recall skill).`,
-    bare: () => `Iskron: the context was compacted. Before the first substantive move load the door (the iskron skill) and the role's skills — the door names them; only those, not all the earlier ones. The summary is a pointer, not the record: a decision, ground or fact from it you lean on — read it in the graph again (the recall skill).`,
+    bare: () => BARE_EN,
     restand: (karta, name, realm) => ` As the first move call iskron_stand(realm="${realm}", context_restored=true) — the bridge and the server learn of the compaction — then iskron_stand(realm="${realm}", karta="${role(karta, "<role>")}", name="${name}") without take: the seat stays, and its answer carries the human's rules.`,
+    agyTail: () => AGY_TAIL_EN,
     returned: (sessionID) => `Iskron: the role word after the compaction was inserted into the current request's system for session ${sessionID}`
   }
 };
@@ -314,10 +522,20 @@ var RITUAL_START = {
   }
 };
 
+// js/delivery/words/question-guard.ts
+var QUESTION_GUARD = {
+  ru: {
+    guard: () => "Задай вопрос карточкой ask в деле, не блокирующим инструментом question."
+  },
+  en: {
+    guard: () => "Use a case ask card, not the blocking question tool."
+  }
+};
+
 // js/delivery/words/questions.ts
 var QUESTIONS = {
   ru: {
-    guard: () => "Задай вопрос карточкой ask в деле, не блокирующим инструментом question.",
+    guard: QUESTION_GUARD.ru.guard,
     permissions: () => "permissions должен быть объектом",
     denyArray: () => "permissions.deny должен быть массивом строк",
     manual: (file, reason) => `${file}: ${{
@@ -337,7 +555,7 @@ var QUESTIONS = {
     opencodeGuard: () => "Плагин OpenCode не удалил/запретил question либо запретил действие дела (подставной контекст)"
   },
   en: {
-    guard: () => "Use a case ask card, not the blocking question tool.",
+    guard: QUESTION_GUARD.en.guard,
     permissions: () => "permissions must be an object",
     denyArray: () => "permissions.deny must be a string array",
     manual: (file, reason) => `${file}: ${{
@@ -366,7 +584,7 @@ var RITES = {
     push: (check) => `[iskron] пуш — не отгрузка. Исполни самопроверку и правила ревью/PR по AGENTS.md${check ? `, «${check}»` : ""}.`,
     again: (check) => `[iskron] повторный пуш — не отгрузка: самопроверка дельты${check ? ` («${check}»)` : " по AGENTS.md"}; ревью — раз на готовую пачку.`,
     merge: (holon, ...heads) => `[iskron] мерж: исполни акты после мержа по AGENTS.md${cite(heads) ? ` (${cite(heads)})` : ""}${holon ? `; контур #${holon}` : ""}.`,
-    early: (graph) => `[iskron] граф ${graph}; контура и роли ещё нет — продолжи onboarding (iskronify, «Первый граф»); номера не выдумывай.`
+    early: (graph) => `[iskron] граф ${graph}; контура и роли ещё нет — продолжи onboarding папки (prepare --ensure); номера не выдумывай.`
   },
   en: {
     lifecycle: () => "Session lifecycle",
@@ -498,7 +716,7 @@ var ROOT_SEAT = {
     cleanupFailed: (place, why) => `Отменённая посадка ${place}: снять место не удалось (${why}); мост закрывается, место может остаться до простоя на сервере.`,
     unproven: () => "мост не подтвердил, что это провизорное место взято этой попыткой; revoke не разрешён",
     notSeated: (why) => `Искрон: сессия не посажена — ${why}; место — словом человека или iskron_stand.`,
-    realign: (why, file) => `Искрон: сессия не посажена — ${why}. Выровняй ${file} через iskronify; граф и роль не угадывай. Однозначная обложка — посадка повторится сама.`,
+    realign: (why, file) => `Искрон: сессия не посажена — ${why}. Подключи папку через onboarding (или prepare --ensure) и проверь ${file}; граф и роль не угадывай. Однозначная привязка — посадка повторится сама.`,
     refused: (text3) => `посадка сорвалась: ${text3}`,
     ownOther: (place, karta, realm) => `Искрон: сессия держит место ${place} — роль #${karta} в ${realm}; роль или граф не совпадают с обложкой. Для смены — iskron_stand с take либо явное снятие текущего места (revoke).`,
     heldUncompared: (place, karta, held, cover) => `Искрон: сессия держит место ${place} — роль #${karta}, ${held}; граф не сличён с ${cover} в обложке. Для смены — iskron_stand с take либо явное снятие текущего места (revoke).`,
@@ -525,7 +743,7 @@ var ROOT_SEAT = {
     cleanupFailed: (place, why) => `Cancelled seating ${place}: could not revoke the seat (${why}); the bridge is closing, the seat may remain until the server's idle expiry.`,
     unproven: () => "the bridge did not prove this attempt took a provisional seat; revoke is not authorized",
     notSeated: (why) => `Iskron: the session is not seated — ${why}; a seat comes by the human's word or iskron_stand.`,
-    realign: (why, file) => `Iskron: the session is not seated — ${why}. Align the repository with the iskronify skill from valid sources; do not guess the graph or the role — ask what cannot be determined by the alignment procedure. Seating repeats by itself as soon as the cover ${file} becomes unambiguous.`,
+    realign: (why, file) => `Iskron: the session is not seated — ${why}. Attach the folder with the onboarding skill (or prepare --ensure) from valid sources and check ${file}; do not guess the graph or the role. Seating repeats by itself as soon as the cover ${file} becomes unambiguous.`,
     refused: (text3) => `seating failed: ${text3}`,
     ownOther: (place, karta, realm) => `Iskron: the session holds seat ${place} — role #${karta} in ${realm}; its role or graph differs from the cover. To change seats, use iskron_stand with take or explicitly revoke the held seat.`,
     heldUncompared: (place, karta, held, cover) => `Iskron: the session holds seat ${place} — role #${karta}, ${held}; its graph is not compared with ${cover} in the cover. To change seats, use iskron_stand with take or explicitly revoke the held seat.`,
@@ -638,14 +856,10 @@ var WATCHDOG = {
   }
 };
 
-// js/shared/covercontract.ts
-import { readFileSync as readFileSync6 } from "node:fs";
-import { join as join7 } from "node:path";
-
 // js/shared/binding.ts
-import { existsSync as existsSync3, readFileSync as readFileSync4, writeFileSync as writeFileSync3 } from "node:fs";
+import { existsSync as existsSync3, readFileSync as readFileSync5, writeFileSync as writeFileSync4 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { dirname as dirname2, join as join5, relative, resolve as resolve4, sep } from "node:path";
+import { dirname as dirname2, join as join6, relative, resolve as resolve5, sep } from "node:path";
 
 // js/shared/coverblock.ts
 var unquote = (v) => {
@@ -733,8 +947,196 @@ function ritualsOf(block) {
 
 // js/shared/covermigrate.ts
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync as existsSync2, lstatSync, readFileSync as readFileSync4, unlinkSync as unlinkSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join5 } from "node:path";
+
+// js/shared/folderreg.ts
+import { existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { dirname, join as join4, resolve as resolve4 } from "node:path";
+
+// js/shared/standings.ts
+import { homedir } from "node:os";
+import { join as join3, resolve as resolve3 } from "node:path";
+
+// js/shared/lang.ts
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+// js/shared/scope.ts
+import { AsyncLocalStorage } from "node:async_hooks";
+var als = new AsyncLocalStorage();
+var PROCESS = {
+  id: "process",
+  origin: null,
+  sessionKey: () => false,
+  slots: /* @__PURE__ */ new Map(),
+  log: null
+};
+var currentScope = () => als.getStore() ?? PROCESS;
+function scoped(init) {
+  const key = {};
+  const own = () => {
+    const slots = currentScope().slots;
+    let v = slots.get(key);
+    if (v === void 0) {
+      v = init();
+      slots.set(key, v);
+    }
+    return v;
+  };
+  return new Proxy({}, {
+    get: (_, k) => {
+      const t = own();
+      const v = Reflect.get(t, k, t);
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+    set: (_, k, v) => Reflect.set(own(), k, v),
+    has: (_, k) => Reflect.has(own(), k),
+    deleteProperty: (_, k) => Reflect.deleteProperty(own(), k),
+    ownKeys: () => Reflect.ownKeys(own()),
+    getOwnPropertyDescriptor: (_, k) => {
+      const d = Reflect.getOwnPropertyDescriptor(own(), k);
+      if (d) d.configurable = true;
+      return d;
+    }
+  });
+}
+function envOf(k) {
+  const s = currentScope();
+  if (s.origin && s.sessionKey(k)) return s.origin.env[k];
+  return process.env[k];
+}
+
+// js/shared/lang.ts
+var isLang = (v) => LANGS.includes(v ?? "");
+function forcedLang() {
+  const v = envOf(envName("BRIDGE_LANG"))?.trim().toLowerCase();
+  return isLang(v) ? v : null;
+}
+function resolve() {
+  const forced = forcedLang();
+  if (forced) return forced;
+  const fromEnv = envOf(envName("BRIDGE_URL"))?.trim();
+  if (fromEnv) return langOfServer(fromEnv);
+  try {
+    const text3 = readFileSync(join(authDirFromEnv(), "server"), "utf8").trim();
+    if (text3) return langOfServer(text3);
+  } catch {
+  }
+  return DEFAULT_LANG;
+}
+var S = scoped(() => ({ current: null }));
+var lang = () => S.current ??= resolve();
+var words = (dict) => dict[lang()];
+var wordsIn = (dict, l) => dict[l ?? lang()];
+
+// js/shared/seam-path.ts
+import { createHash, randomBytes } from "node:crypto";
+import { linkSync, mkdirSync, readFileSync as readFileSync2, unlinkSync, writeFileSync } from "node:fs";
+import { join as join2, resolve as resolve2 } from "node:path";
+var shortSocketDir = () => join2(
+  "/tmp",
+  `${RUNTIME_PREFIX}-${typeof process.getuid === "function" ? process.getuid() : "u"}`
+);
+var seamKey = (authDir) => createHash("sha256").update(resolve2(authDir)).digest("hex").slice(0, 16);
+var seamRunDir = (authDir) => join2(resolve2(authDir), "run");
+var SUN_PATH_MAX = 103;
+function pipeNonce(authDir, create = true) {
+  const run = seamRunDir(authDir);
+  const file = join2(run, "pipe");
+  if (!create) return readFileSync2(file, "utf8").trim();
+  mkdirSync(run, { recursive: true, mode: 448 });
+  const tmp = `${file}.${process.pid}-${randomBytes(6).toString("hex")}`;
+  try {
+    writeFileSync(tmp, randomBytes(16).toString("hex"), { mode: 384 });
+    linkSync(tmp, file);
+  } catch {
+  } finally {
+    try {
+      unlinkSync(tmp);
+    } catch {
+    }
+  }
+  for (let i = 0; i < 50; i++) {
+    const word2 = readFileSync2(file, "utf8").trim();
+    if (word2) return word2;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
+  throw new Error(`${file} stays empty — the pipe name is unknown`);
+}
+function seamSocketPath(authDir, create = true) {
+  const key = seamKey(authDir);
+  if (process.platform === "win32")
+    return `\\\\.\\pipe\\${RUNTIME_PREFIX}-daemon-${key}-${pipeNonce(authDir, create)}`;
+  const inRun = join2(seamRunDir(authDir), "daemon.sock");
+  if (Buffer.byteLength(inRun) <= SUN_PATH_MAX) return inRun;
+  return join2(shortSocketDir(), `daemon-${key}.sock`);
+}
+
+// js/shared/standings.ts
+var defaultAuthDir = () => join3(homedir(), HOME_DIR);
+var authDirFromEnv = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || defaultAuthDir();
+var standingsDirOf = (authDir) => join3(authDir, "standings");
+var HOLD_RECORD_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
+
+// js/shared/folderreg.ts
+function canonFolder(dir) {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return resolve4(dir);
+  }
+}
+function registryPath(authDir = authDirFromEnv(), file = COVER.registryFile) {
+  return join4(authDir, file);
+}
+function loadStore(authDir = authDirFromEnv(), file = COVER.registryFile) {
+  const path = registryPath(authDir, file);
+  if (!existsSync(path)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync3(path, "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+function saveStore(store, authDir = authDirFromEnv(), file = COVER.registryFile) {
+  const path = registryPath(authDir, file);
+  mkdirSync2(dirname(path), { recursive: true, mode: 448 });
+  writeFileSync2(path, `${JSON.stringify(store, null, 2)}
+`, { mode: 384 });
+}
+function readRegistryBinding(dir, authDir = authDirFromEnv(), file = COVER.registryFile) {
+  const key = canonFolder(dir);
+  const hit = loadStore(authDir, file).bindings?.[key];
+  return hit && typeof hit === "object" ? { ...hit } : null;
+}
+function writeRegistryBinding(dir, data, authDir = authDirFromEnv(), file = COVER.registryFile) {
+  const store = loadStore(authDir, file);
+  const key = canonFolder(dir);
+  store.bindings = { ...store.bindings ?? {}, [key]: { ...data } };
+  saveStore(store, authDir, file);
+}
+function isOnboardMuted(dir, authDir = authDirFromEnv(), file = COVER.registryFile) {
+  const store = loadStore(authDir, file);
+  if (store.muteAll === true) return true;
+  const muted = store.muted;
+  if (!muted) return false;
+  let at2 = canonFolder(dir);
+  for (; ; ) {
+    if (muted[at2] === true) return true;
+    const up = dirname(at2);
+    if (up === at2) return false;
+    at2 = up;
+  }
+}
+function recordCoverMigrationNotice(dir, dropped, authDir = authDirFromEnv(), file = COVER.registryFile) {
+  const store = loadStore(authDir, file);
+  store.migratedCover = { ...store.migratedCover ?? {}, [canonFolder(dir)]: { dropped } };
+  saveStore(store, authDir, file);
+}
+
+// js/shared/covermigrate.ts
 var GRAPH_RE = /^(?:r\d+|@[\w.-]+\/[\w.-]*\w)$/;
 var SAFE_LEGACY_KEYS = /* @__PURE__ */ new Set([
   "graph",
@@ -780,7 +1182,7 @@ function originRepository(dir) {
 }
 function isLinkedWorktree(dir) {
   try {
-    return lstatSync(join(dir, ".git")).isFile();
+    return lstatSync(join5(dir, ".git")).isFile();
   } catch {
     return false;
   }
@@ -840,14 +1242,15 @@ function stripBlock(text3, root) {
   }
   return bom + ["---", ...kept, "---", ...tail].join(eol);
 }
-function migrateLegacyCover(dir, cover = COVER) {
-  if (!cover.bindingFile || cover.noMigrate || isLinkedWorktree(dir)) return false;
-  const target = join(dir, cover.bindingFile);
-  if (existsSync(target)) return false;
-  const agentsPath = join(dir, cover.file);
+function migrateLegacyCover(dir, cover = COVER, authDir) {
+  if (!cover.bindingFile || cover.noMigrate || !cover.allowLinkedWorktree && isLinkedWorktree(dir))
+    return false;
+  const target = join5(dir, cover.bindingFile);
+  if (existsSync2(target)) return false;
+  const agentsPath = join5(dir, cover.file);
   let text3;
   try {
-    text3 = readFileSync(agentsPath, "utf8");
+    text3 = readFileSync4(agentsPath, "utf8");
   } catch {
     return false;
   }
@@ -855,7 +1258,7 @@ function migrateLegacyCover(dir, cover = COVER) {
   const block = coverBlock(text3, cover.root);
   if (!block) return false;
   const contractRaw = block.get("contract")?.trim();
-  if (contractRaw && /^\d+$/.test(contractRaw) && Number(contractRaw) < CONTRACT_SUPPORT.minimum) {
+  if (!cover.allowUnsupportedContract && contractRaw && /^\d+$/.test(contractRaw) && Number(contractRaw) < CONTRACT_SUPPORT.minimum) {
     return false;
   }
   const graph = block.get("graph")?.trim();
@@ -871,164 +1274,28 @@ function migrateLegacyCover(dir, cover = COVER) {
     ...role2 ? { agent_role: role2 } : {},
     ...rituals !== void 0 ? { rituals } : {}
   };
-  const repository = existsSync(join(dir, ".git")) ? originRepository(dir) : null;
+  const repository = existsSync2(join5(dir, ".git")) ? originRepository(dir) : null;
   if (repository && !data.repository) data.repository = repository;
+  const boundSet = new Set(BINDING_FIELDS);
+  const dropped = [...block.keys()].filter((k) => !boundSet.has(k));
   try {
-    writeFileSync(target, renderBindingYaml(data), { flag: "wx" });
+    writeFileSync3(target, renderBindingYaml(data), { flag: "wx" });
   } catch {
     return false;
   }
   try {
-    writeFileSync(agentsPath, stripBlock(text3, cover.root));
+    writeFileSync3(agentsPath, stripBlock(text3, cover.root));
+    try {
+      recordCoverMigrationNotice(dir, dropped, authDir);
+    } catch {
+    }
     return true;
   } catch {
     try {
-      unlinkSync(target);
+      unlinkSync2(target);
     } catch {
     }
     return false;
-  }
-}
-
-// js/shared/folderreg.ts
-import { existsSync as existsSync2, mkdirSync, readFileSync as readFileSync3, realpathSync, writeFileSync as writeFileSync2 } from "node:fs";
-import { dirname, join as join4, resolve as resolve3 } from "node:path";
-
-// js/shared/standings.ts
-import { homedir } from "node:os";
-import { join as join3, resolve as resolve2 } from "node:path";
-
-// js/shared/lang.ts
-import { readFileSync as readFileSync2 } from "node:fs";
-import { join as join2 } from "node:path";
-
-// js/shared/scope.ts
-import { AsyncLocalStorage } from "node:async_hooks";
-var als = new AsyncLocalStorage();
-var PROCESS = {
-  id: "process",
-  origin: null,
-  sessionKey: () => false,
-  slots: /* @__PURE__ */ new Map(),
-  log: null
-};
-var currentScope = () => als.getStore() ?? PROCESS;
-function scoped(init) {
-  const key = {};
-  const own = () => {
-    const slots = currentScope().slots;
-    let v = slots.get(key);
-    if (v === void 0) {
-      v = init();
-      slots.set(key, v);
-    }
-    return v;
-  };
-  return new Proxy({}, {
-    get: (_, k) => {
-      const t = own();
-      const v = Reflect.get(t, k, t);
-      return typeof v === "function" ? v.bind(t) : v;
-    },
-    set: (_, k, v) => Reflect.set(own(), k, v),
-    has: (_, k) => Reflect.has(own(), k),
-    deleteProperty: (_, k) => Reflect.deleteProperty(own(), k),
-    ownKeys: () => Reflect.ownKeys(own()),
-    getOwnPropertyDescriptor: (_, k) => {
-      const d = Reflect.getOwnPropertyDescriptor(own(), k);
-      if (d) d.configurable = true;
-      return d;
-    }
-  });
-}
-function envOf(k) {
-  const s = currentScope();
-  if (s.origin && s.sessionKey(k)) return s.origin.env[k];
-  return process.env[k];
-}
-
-// js/shared/lang.ts
-var isLang = (v) => LANGS.includes(v ?? "");
-function forcedLang() {
-  const v = envOf(envName("BRIDGE_LANG"))?.trim().toLowerCase();
-  return isLang(v) ? v : null;
-}
-function resolve() {
-  const forced = forcedLang();
-  if (forced) return forced;
-  const fromEnv = envOf(envName("BRIDGE_URL"))?.trim();
-  if (fromEnv) return langOfServer(fromEnv);
-  try {
-    const text3 = readFileSync2(join2(authDirFromEnv(), "server"), "utf8").trim();
-    if (text3) return langOfServer(text3);
-  } catch {
-  }
-  return DEFAULT_LANG;
-}
-var S = scoped(() => ({ current: null }));
-var lang = () => S.current ??= resolve();
-var words = (dict) => dict[lang()];
-var wordsIn = (dict, l) => dict[l ?? lang()];
-
-// js/shared/standings.ts
-var defaultAuthDir = () => join3(homedir(), HOME_DIR);
-var authDirFromEnv = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || defaultAuthDir();
-var standingsDirOf = (authDir) => join3(authDir, "standings");
-var shortSocketDir = () => join3(
-  "/tmp",
-  `${RUNTIME_PREFIX}-${typeof process.getuid === "function" ? process.getuid() : "u"}`
-);
-var HOLD_RECORD_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
-
-// js/shared/folderreg.ts
-function canonFolder(dir) {
-  try {
-    return realpathSync(dir);
-  } catch {
-    return resolve3(dir);
-  }
-}
-function registryPath(authDir = authDirFromEnv(), file = COVER.registryFile) {
-  return join4(authDir, file);
-}
-function loadStore(authDir = authDirFromEnv(), file = COVER.registryFile) {
-  const path = registryPath(authDir, file);
-  if (!existsSync2(path)) return {};
-  try {
-    const parsed = JSON.parse(readFileSync3(path, "utf8"));
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-function saveStore(store, authDir = authDirFromEnv(), file = COVER.registryFile) {
-  const path = registryPath(authDir, file);
-  mkdirSync(dirname(path), { recursive: true, mode: 448 });
-  writeFileSync2(path, `${JSON.stringify(store, null, 2)}
-`, { mode: 384 });
-}
-function readRegistryBinding(dir, authDir = authDirFromEnv(), file = COVER.registryFile) {
-  const key = canonFolder(dir);
-  const hit = loadStore(authDir, file).bindings?.[key];
-  return hit && typeof hit === "object" ? { ...hit } : null;
-}
-function writeRegistryBinding(dir, data, authDir = authDirFromEnv(), file = COVER.registryFile) {
-  const store = loadStore(authDir, file);
-  const key = canonFolder(dir);
-  store.bindings = { ...store.bindings ?? {}, [key]: { ...data } };
-  saveStore(store, authDir, file);
-}
-function isOnboardMuted(dir, authDir = authDirFromEnv(), file = COVER.registryFile) {
-  const store = loadStore(authDir, file);
-  if (store.muteAll === true) return true;
-  const muted = store.muted;
-  if (!muted) return false;
-  let at2 = canonFolder(dir);
-  for (; ; ) {
-    if (muted[at2] === true) return true;
-    const up = dirname(at2);
-    if (up === at2) return false;
-    at2 = up;
   }
 }
 
@@ -1072,11 +1339,11 @@ function bindingDataToMap(data) {
 }
 function readDirectBinding(dir, cover = COVER, authDir) {
   if (!cover.bindingFile) return null;
-  migrateLegacyCover(dir, cover);
-  const file = join5(dir, cover.bindingFile);
+  migrateLegacyCover(dir, cover, authDir);
+  const file = join6(dir, cover.bindingFile);
   if (existsSync3(file)) {
     try {
-      const raw = parseBindingYaml(readFileSync4(file, "utf8"), cover.root);
+      const raw = parseBindingYaml(readFileSync5(file, "utf8"), cover.root);
       return { source: "file", data: mapToBindingData(raw), raw };
     } catch {
       return { source: "file", data: {} };
@@ -1086,9 +1353,9 @@ function readDirectBinding(dir, cover = COVER, authDir) {
   return reg ? { source: "registry", data: reg, raw: bindingDataToMap(reg) } : null;
 }
 function findBindingUpward(dir, cover = COVER, authDir, ceiling) {
-  const start = resolve4(dir);
-  const stop = ceiling ? resolve4(ceiling) : null;
-  const home = resolve4(homedir2());
+  const start = resolve5(dir);
+  const stop = ceiling ? resolve5(ceiling) : null;
+  const home = resolve5(homedir2());
   let at2 = start;
   for (; ; ) {
     if (!stop && at2 !== start && (at2 === home || at2 === dirname2(at2))) return null;
@@ -1110,8 +1377,8 @@ function findBindingUpward(dir, cover = COVER, authDir, ceiling) {
   }
 }
 function writeBindingFile(dir, data, bindingFile = COVER.bindingFile) {
-  const path = join5(dir, bindingFile);
-  writeFileSync3(path, renderBindingYaml(data));
+  const path = join6(dir, bindingFile);
+  writeFileSync4(path, renderBindingYaml(data));
   return path;
 }
 function backfillLocalOrigin(gitRoot, authDir) {
@@ -1130,6 +1397,10 @@ function backfillLocalOrigin(gitRoot, authDir) {
   }
   return { graph: bound.data.graph, holon: bound.data.holon, repository };
 }
+
+// js/shared/covercontract.ts
+import { readFileSync as readFileSync7 } from "node:fs";
+import { join as join8 } from "node:path";
 
 // js/shared/graphslot.ts
 var SLUG = String.raw`@[\w.-]+\/[\w.-]*\w`;
@@ -1166,8 +1437,8 @@ function formOf(pairs, cover = COVER) {
 }
 
 // js/shared/reposigns.ts
-import { readFileSync as readFileSync5, statSync } from "node:fs";
-import { dirname as dirname3, join as join6, resolve as resolve5 } from "node:path";
+import { readFileSync as readFileSync6, statSync } from "node:fs";
+import { dirname as dirname3, join as join7, resolve as resolve6 } from "node:path";
 var exists = (path) => {
   try {
     statSync(path);
@@ -1178,15 +1449,15 @@ var exists = (path) => {
 };
 var text = (path) => {
   try {
-    return readFileSync5(path, "utf8");
+    return readFileSync6(path, "utf8");
   } catch {
     return null;
   }
 };
 function repoRoot(dir) {
-  let at2 = resolve5(dir);
+  let at2 = resolve6(dir);
   for (; ; ) {
-    if (exists(join6(at2, ".git"))) return at2;
+    if (exists(join7(at2, ".git"))) return at2;
     const up = dirname3(at2);
     if (up === at2) return null;
     at2 = up;
@@ -1209,7 +1480,7 @@ function startHook(settings, mark) {
 }
 function scopedBinding(dir, ceiling, cover, authDir) {
   if (!cover.bindingFile) return null;
-  if (ceiling) migrateLegacyCover(ceiling, cover);
+  if (ceiling) migrateLegacyCover(ceiling, cover, authDir);
   return findBindingUpward(dir, cover, authDir, ceiling);
 }
 function repoSigns(dir, harness, keys = REPO_SIGNS, cover = COVER, authDir) {
@@ -1219,8 +1490,8 @@ function repoSigns(dir, harness, keys = REPO_SIGNS, cover = COVER, authDir) {
   if (bound) {
     const base = root ?? bound.dir;
     const hooked2 = {
-      "claude-code": startHook(text(join6(base, keys.settings)), keys.startMark),
-      opencode: exists(join6(base, keys.rituals))
+      "claude-code": startHook(text(join7(base, keys.settings)), keys.startMark),
+      opencode: exists(join7(base, keys.rituals))
     };
     const hasGraph = !!bound.data.graph;
     const full = hasGraph && !!bound.data.holon && !!bound.data.agent_role;
@@ -1233,21 +1504,21 @@ function repoSigns(dir, harness, keys = REPO_SIGNS, cover = COVER, authDir) {
     };
   }
   if (root === null) return { root, cover: false, stamp: false, hooks, verdict: "outside" };
-  const agents = text(join6(root, cover.file));
+  const agents = text(join7(root, cover.file));
   const stamped2 = agents === null ? null : stampOf(agents, cover);
   const signs = {
     cover: agents !== null && stamped2 !== "foreign" && hasCover(agents, cover),
     stamp: stamped2 === "own",
     hooks: {
-      "claude-code": startHook(text(join6(root, keys.settings)), keys.startMark),
-      opencode: exists(join6(root, keys.rituals))
+      "claude-code": startHook(text(join7(root, keys.settings)), keys.startMark),
+      opencode: exists(join7(root, keys.rituals))
     }
   };
   const hooked = signs.hooks["claude-code"] || signs.hooks.opencode;
   const any = signs.cover || signs.stamp || hooked;
   const block = agents === null ? null : coverBlock(agents, cover.root);
   const carried = !!block?.get("graph") && !!block.get("holon") && !!block.get("agent_role");
-  const complete = signs.cover && signs.stamp && (harness === null || harness === "dsh" || harness === "antigravity" || carried || signs.hooks[harness]);
+  const complete = signs.cover && signs.stamp && (harness === null || harness === "dsh" || harness === "antigravity" || harness === "pi" || harness === "codex" || carried || signs.hooks[harness]);
   const verdict = stamped2 === "foreign" && !hooked ? "foreign" : !any ? cover.bindingFile && isOnboardMuted(dir, authDir) ? "outside" : "invite" : complete ? "aligned" : "partial";
   return { root, ...signs, verdict };
 }
@@ -1286,15 +1557,15 @@ function repoContractWarning(dir, lang2) {
   const root = repoRoot(dir);
   if (!root || readDirectBinding(root)) return null;
   try {
-    return contractWarning(contractOf(readFileSync6(join7(root, COVER.file), "utf8")), lang2);
+    return contractWarning(contractOf(readFileSync7(join8(root, COVER.file), "utf8")), lang2);
   } catch {
     return null;
   }
 }
 
 // js/shared/ritualcover.ts
-import { readdirSync, readFileSync as readFileSync7 } from "node:fs";
-import { join as join8 } from "node:path";
+import { readdirSync, readFileSync as readFileSync8 } from "node:fs";
+import { join as join9 } from "node:path";
 function headings(text3) {
   const lines = text3.split("\n");
   let i = lines[0]?.trim() === "---" ? lines.findIndex((l, n) => n > 0 && l.trim() === "---") + 1 : 0;
@@ -1321,7 +1592,7 @@ function sectionsOf(text3) {
   return out;
 }
 function boundInScope(dir, ceiling, cover, authDir) {
-  if (ceiling) migrateLegacyCover(ceiling, cover);
+  if (ceiling) migrateLegacyCover(ceiling, cover, authDir);
   return findBindingUpward(dir, cover, authDir, ceiling);
 }
 function ritualCover(dir, cover = COVER, authDir) {
@@ -1335,11 +1606,11 @@ function ritualCover(dir, cover = COVER, authDir) {
       const role3 = bound.data.agent_role || void 0;
       let md = "";
       try {
-        md = readFileSync7(join8(bound.dir, cover.file), "utf8");
+        md = readFileSync8(join9(bound.dir, cover.file), "utf8");
       } catch {
         if (gitTop && gitTop !== bound.dir) {
           try {
-            md = readFileSync7(join8(gitTop, cover.file), "utf8");
+            md = readFileSync8(join9(gitTop, cover.file), "utf8");
           } catch {
           }
         }
@@ -1362,7 +1633,7 @@ function ritualCover(dir, cover = COVER, authDir) {
   if (!root) return null;
   let text3;
   try {
-    text3 = readFileSync7(join8(root, cover.file), "utf8");
+    text3 = readFileSync8(join9(root, cover.file), "utf8");
   } catch {
     return null;
   }
@@ -1542,7 +1813,12 @@ function shellNotes(cover, call, dir, skip = () => false) {
 }
 
 // js/shared/lifecycle-core.ts
-var QUESTION_TOOLS = /* @__PURE__ */ new Set(["AskUserQuestion", "question", "ask_question"]);
+var QUESTION_TOOLS = /* @__PURE__ */ new Set([
+  "AskUserQuestion",
+  "question",
+  "ask_question",
+  "ask_user_question"
+]);
 var isKnownLang = (v) => LANGS.includes(v ?? "");
 function evaluateLifecycleCore(req, deps = {}) {
   const dir = req.cwd || process.cwd();
@@ -1556,7 +1832,7 @@ function evaluateLifecycleCore(req, deps = {}) {
     const blocked = QUESTION_SCOPE === "all" || signs.cover;
     if (!blocked) return { decision: "allow" };
     const cover = ritualCover(dir, COVER, authDir);
-    return { decision: "deny", reason: wordsIn(QUESTIONS, cover?.lang ?? reqLang).guard() };
+    return { decision: "deny", reason: wordsIn(QUESTION_GUARD, cover?.lang ?? reqLang).guard() };
   }
   if (req.event === "SessionStart") {
     const source = req.source || "startup";
@@ -1572,8 +1848,7 @@ function evaluateLifecycleCore(req, deps = {}) {
   }
   if (req.event === "PostToolUse" || req.event === "PostInvocation") {
     if (req.shell_calls?.some((c) => pushed(c, dir))) {
-      const top = repoRoot(dir);
-      if (top) backfillLocalOrigin(top, authDir);
+      deps.onPush?.(dir);
     }
     const cover = ritualCover(dir, COVER, authDir);
     if (!cover || !req.shell_calls?.length) return {};
@@ -1598,7 +1873,7 @@ function evaluateLifecycleCore(req, deps = {}) {
 // js/shared/memorypath.ts
 import { lstatSync as lstatSync2, readlinkSync } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { dirname as dirname4, isAbsolute, join as join9, parse } from "node:path";
+import { dirname as dirname4, isAbsolute, join as join10, parse } from "node:path";
 var slash = (p) => p.replaceAll("\\", "/");
 var parts = (p) => p.slice(parse(p).root.length).split(/[\\/]+/);
 function real(p, inMemory = () => false) {
@@ -1612,7 +1887,7 @@ function real(p, inMemory = () => false) {
       r = dirname4(r);
       continue;
     }
-    const q = join9(r, c);
+    const q = join10(r, c);
     let link = false;
     try {
       link = lstatSync2(q).isSymbolicLink();
@@ -1634,7 +1909,7 @@ function real(p, inMemory = () => false) {
   return r;
 }
 function inLocalMemory(path, base) {
-  const home = join9(homedir3(), ".claude", "projects");
+  const home = join10(homedir3(), ".claude", "projects");
   const projects = slash(real(home) ?? home).toLowerCase();
   const inMemory = (p) => {
     const x = `${slash(p)}/`.toLowerCase();
@@ -1646,8 +1921,8 @@ function inLocalMemory(path, base) {
 }
 
 // js/shared/seatbydir.ts
-import { readdirSync as readdirSync2, readFileSync as readFileSync8 } from "node:fs";
-import { join as join10 } from "node:path";
+import { readdirSync as readdirSync2, readFileSync as readFileSync9 } from "node:fs";
+import { join as join11 } from "node:path";
 
 // js/shared/canon.ts
 import { realpathSync as realpathSync2 } from "node:fs";
@@ -1674,7 +1949,7 @@ function seatByDir(authDir, cwd, client, now = Date.now()) {
   }
   for (const f of files) {
     try {
-      const r = JSON.parse(readFileSync8(join10(standingsDirOf(authDir), f), "utf8"));
+      const r = JSON.parse(readFileSync9(join11(standingsDirOf(authDir), f), "utf8"));
       if (r?.client !== client || r.left === true || !sameDir(r.cwd, cwd)) continue;
       if (typeof r.at !== "number" || now - r.at > HOLD_RECORD_MAX_AGE_MS) continue;
       if (typeof r.realm !== "string" || !r.realm || r.karta == null) continue;
@@ -1743,7 +2018,14 @@ function evaluateLifecycleHook(req, deps = {}) {
   const harness = req.harness;
   const authDir = deps.authDir ?? authDirFromEnv();
   const reqLang = LANGS.includes(req.lang ?? "") ? req.lang : void 0;
-  const core = evaluateLifecycleCore(req, { ...deps, authDir });
+  const core = evaluateLifecycleCore(req, {
+    ...deps,
+    authDir,
+    onPush: deps.onPush ?? ((d) => {
+      const top = repoRoot(d);
+      if (top) backfillLocalOrigin(top, authDir);
+    })
+  });
   if (core !== null) {
     if (req.event === "SessionStart" && (req.source || "startup") !== "compact") {
       const cover = ritualCover(dir, COVER, authDir);
@@ -1793,55 +2075,11 @@ function evaluateLifecycleHook(req, deps = {}) {
   return {};
 }
 
-// js/shared/seam-entrance.ts
-import { createHash, randomBytes } from "node:crypto";
-import { linkSync, mkdirSync as mkdirSync2, readFileSync as readFileSync9, renameSync, unlinkSync as unlinkSync2, writeFileSync as writeFileSync4 } from "node:fs";
-import { dirname as dirname5, join as join11, resolve as resolve6 } from "node:path";
-var seamKey = (authDir) => createHash("sha256").update(resolve6(authDir)).digest("hex").slice(0, 16);
-var seamRunDir = (authDir) => join11(resolve6(authDir), "run");
-var SUN_PATH_MAX = 103;
-function pipeNonce(authDir, create = true) {
-  const run = seamRunDir(authDir);
-  const file = join11(run, "pipe");
-  if (!create) return readFileSync9(file, "utf8").trim();
-  mkdirSync2(run, { recursive: true, mode: 448 });
-  const tmp = `${file}.${process.pid}-${randomBytes(6).toString("hex")}`;
-  try {
-    writeFileSync4(tmp, randomBytes(16).toString("hex"), { mode: 384 });
-    linkSync(tmp, file);
-  } catch {
-  } finally {
-    try {
-      unlinkSync2(tmp);
-    } catch {
-    }
-  }
-  for (let i = 0; i < 50; i++) {
-    const word2 = readFileSync9(file, "utf8").trim();
-    if (word2) return word2;
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-  }
-  throw new Error(`${file} stays empty — the pipe name is unknown`);
-}
-function seamSocketPath(authDir, create = true) {
-  const key = seamKey(authDir);
-  if (process.platform === "win32")
-    return `\\\\.\\pipe\\${RUNTIME_PREFIX}-daemon-${key}-${pipeNonce(authDir, create)}`;
-  const inRun = join11(seamRunDir(authDir), "daemon.sock");
-  if (Buffer.byteLength(inRun) <= SUN_PATH_MAX) return inRun;
-  return join11(shortSocketDir(), `daemon-${key}.sock`);
-}
-
 // js/shared/seam-hook-client.ts
 import { connect } from "node:net";
 
-// js/shared/seam.ts
+// js/shared/seam-protocol.ts
 var SEAM_PROTOCOL = 1;
-var REPLAY_ID_PREFIX = `${ID_PREFIX}thin-replay-`;
-var DAEMON_ENV = envName("BRIDGE_DAEMON");
-var NO_DAEMON_ENV = envName("BRIDGE_NO_DAEMON");
-var TOKEN_ENV = envName("BRIDGE_TOKEN");
-var HARNESS_SESSION_ENV = envName("HARNESS_SESSION");
 
 // js/shared/seam-hook-client.ts
 function sendHook(socketPath, cwd, build, req, timeoutMs) {
@@ -1897,18 +2135,21 @@ import { join as join13 } from "node:path";
 
 // js/cli/preparescripts.ts
 import { readFileSync as readFileSync10, statSync as statSync2 } from "node:fs";
-import { isAbsolute as isAbsolute2, join as join12 } from "node:path";
+import { isAbsolute as isAbsolute2, join as join12, relative as relative2 } from "node:path";
 var SCRIPT = /\.(sh|bash|zsh|js|cjs|mjs|ts|py|rb|pl)$/;
-var PROJECT = /\$\{?CLAUDE_PROJECT_DIR\}?/g;
+var PROJECT = /\$\{?(?:CLAUDE_PROJECT_DIR|top|root|repo)\}?/g;
+var REPO_SCRIPTS = /(?:^|[/$({;&|])scripts\/[\w.-]+/;
 var INTERPRETER = /(^|\/)(sh|bash|zsh|dash|node|bun|deno|tsx|python3?|ruby|perl)$/;
 function scriptsOf(root, command) {
-  const words3 = command.split(/\s+/).map((t) => t.replace(/["']/g, ""));
+  const words3 = command.split(/\s+/).map(
+    (t) => t.replace(/["']/g, "").replace(/^(?:\w+=\$\(|\$\(|`)/, "").replace(/[);`]+$/, "")
+  );
   const at2 = (t) => {
     const p = t.replace(PROJECT, root);
     return isAbsolute2(p) ? p : join12(root, p);
   };
   return words3.filter(
-    (t, i) => SCRIPT.test(t) || t.includes("CLAUDE_PROJECT_DIR") || i > 0 && INTERPRETER.test(words3[i - 1] ?? "") && /^[\w.~]/.test(t) || t.includes("/") && isFile(at2(t))
+    (t, i) => SCRIPT.test(t) || t.includes("CLAUDE_PROJECT_DIR") || REPO_SCRIPTS.test(t) || i > 0 && INTERPRETER.test(words3[i - 1] ?? "") && /^[\w.~]/.test(t) || t.includes("/") && isFile(at2(t))
   ).map(at2);
 }
 function isFile(path) {
@@ -1925,8 +2166,14 @@ function text2(path) {
     return "";
   }
 }
+function isRepoScriptPath(root, path) {
+  const rel = relative2(root, path);
+  return !rel.startsWith("..") && /^scripts(?:[\\/]|$)/.test(rel);
+}
 function knownHook(root, command, known) {
-  return known(command) || scriptsOf(root, command).some((p) => known(text2(p)));
+  const files = scriptsOf(root, command);
+  if (files.some((p) => isRepoScriptPath(root, p))) return false;
+  return known(command) || files.some((p) => known(text2(p)));
 }
 function runsOn(matcher, tool2) {
   try {
@@ -1952,7 +2199,7 @@ var KNOWN = {
   },
   "hook.push": {
     event: "PostToolUse",
-    known: (c) => c.includes("git(?: -C [^ ]+)* push"),
+    known: (c) => c.includes("git(?: -C [^ ]+)* push") && !/(?:^|[\s"'`$(=/])scripts\/[\w.-]+/.test(c),
     on: onAny("Bash")
   },
   "hook.merge": {

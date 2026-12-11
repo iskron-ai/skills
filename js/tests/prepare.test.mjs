@@ -221,3 +221,175 @@ test("обложка чужой поставки в AGENTS.md — отказ с 
   assert.equal(status, 1);
   assert.equal(existsSync(join(dir, ".iskron.yaml")), false);
 });
+
+test("prepare в связанном git worktree с внешним HTTP mcpServer в ~/.claude.json не падает на CFG.serverUrl и переводит старую обложку AGENTS.md без --graph (#12966)", () => {
+  const main = repo("https://github.com/acme/worktree-app.git");
+  writeFileSync(
+    join(main, "AGENTS.md"),
+    "---\niskron:\n  graph: r5\n  holon: 36\n  agent_role: 363\n  contract: 44\n  stamp: 2026-12-01\n---\n# App\n",
+  );
+  spawnSync("git", ["-C", main, "add", "AGENTS.md"]);
+  spawnSync("git", [
+    "-C",
+    main,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@e",
+    "commit",
+    "-q",
+    "-m",
+    "init",
+  ]);
+  const wt = join(scratch, `wt-${n++}`);
+  spawnSync("git", ["-C", main, "worktree", "add", "-q", "-b", "chore/yaml", wt, "HEAD"]);
+  const isolatedHome = join(scratch, `home-${n++}`);
+  mkdirSync(isolatedHome, { recursive: true });
+  // Observed Claude Code ~/.claude.json mcpServers.<name>.url surface (case #12967, doctor.test.mjs:996)
+  writeFileSync(
+    join(isolatedHome, ".claude.json"),
+    JSON.stringify({
+      mcpServers: {
+        externalHttp: { url: "https://example.com/mcp" },
+        customGraph: { url: "http://127.0.0.1:18080/mcp" },
+      },
+    }),
+  );
+  const r = spawnSync(NODE, [BRIDGE, "prepare", "--dir", wt, "--json"], {
+    env: {
+      ...env,
+      HOME: isolatedHome,
+      ISKRON_BRIDGE_NO_UPDATE: "",
+      ISKRON_BRIDGE_URL: "http://127.0.0.1:18080/mcp",
+    },
+    encoding: "utf8",
+    timeout: 10000,
+    input: "",
+  });
+  let out = null;
+  try {
+    out = JSON.parse(r.stdout);
+  } catch {}
+  assert.equal(r.status, 0, `prepare failed (${r.status}): ${r.stderr}\n${r.stdout}`);
+  assert.ok(out);
+  assert.equal(read(wt, "AGENTS.md"), "# App\n");
+  assert.deepEqual(Object.fromEntries(parseBindingYaml(read(wt, ".iskron.yaml"))), {
+    graph: "r5",
+    repository: "github.com/acme/worktree-app",
+    holon: "36",
+    agent_role: "363",
+  });
+  const workerRole = readFileSync(join(isolatedHome, ".claude", "agents", "worker.md"), "utf8");
+  assert.match(workerRole, /\bmcp__customGraph\b/);
+  assert.doesNotMatch(workerRole, /mcp__externalHttp/);
+
+  // Also test flat Russian frontmatter cover (`Граф` / `Роль агента` with contract >= 39) in a linked worktree
+  const mainFlat = repo("https://github.com/acme/flat-app.git");
+  writeFileSync(
+    join(mainFlat, "AGENTS.md"),
+    "---\n'Nature': 'production'\n'Граф': '@nks/nks-dev (r5)'\n'Фокус-контур': '#3522 «Репозиторий nks-architect»'\n'Роль агента': '#2270 «Архитектор» — adhikarin'\n---\n# Flat App\n*(iskronify: контракт 41, штамп 2026-10-10)*\n",
+  );
+  spawnSync("git", ["-C", mainFlat, "add", "AGENTS.md"]);
+  spawnSync("git", [
+    "-C",
+    mainFlat,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@e",
+    "commit",
+    "-q",
+    "-m",
+    "init",
+  ]);
+  const wtFlat = join(scratch, `wt-flat-${n++}`);
+  spawnSync("git", ["-C", mainFlat, "worktree", "add", "-q", "-b", "chore/flat", wtFlat, "HEAD"]);
+  const rFlat = prepare(wtFlat, []);
+  assert.equal(rFlat.status, 3, `flat prepare unexpected (${rFlat.status}): ${rFlat.stderr}`);
+  assert.equal(
+    read(wtFlat, "AGENTS.md"),
+    "---\n'Nature': 'production'\n'Граф': '@nks/nks-dev (r5)'\n'Фокус-контур': '#3522 «Репозиторий nks-architect»'\n'Роль агента': '#2270 «Архитектор» — adhikarin'\n---\n# Flat App\n*(iskronify: контракт 41, штамп 2026-10-10)*\n",
+  );
+  assert.deepEqual(Object.fromEntries(parseBindingYaml(read(wtFlat, ".iskron.yaml"))), {
+    graph: "@nks/nks-dev",
+    repository: "github.com/acme/flat-app",
+    agent_role: "2270",
+  });
+});
+
+test("prepare сохраняет плагин ритуалов OpenCode с гейтом в execute.after и проектный хук после пуша со скриптом репо в .claude/settings.json (#12969)", () => {
+  // Наблюдённая поверхность из случая #12969 (nks-architect 3b1cd3b, дело №6461 [149]/[153]):
+  // 1) `.opencode/plugins/iskron-rituals.js` с `id: "iskron-rituals"`, запускающий `scripts/check-repo-map.sh`
+  //    через `execFile` внутри `execute.after` без `throw`;
+  // 2) `.claude/settings.json` `PostToolUse`/`Bash`, где рядом с нашим inline-ритуалом пуша стоит
+  //    проектный гейт с тем же фильтром `git(?: -C [^ ]+)* push`, вызывающий `$top/scripts/check-repo-map.sh`.
+  const surfacesMd = readFileSync(
+    join(process.cwd(), "skills", "establish-mcp", "references", "harness-surfaces.md"),
+    "utf8",
+  );
+  const canonicalSample = surfacesMd.match(/```js\n([\s\S]*?)```/)[1];
+  const postPushGatePlugin = canonicalSample.replace(
+    "input.result = {",
+    [
+      'const { execFile } = await import("node:child_process");',
+      'const run = (f, a) => new Promise((res) => execFile(f, a, (_, so = "", se = "") => res(String(so) + String(se))));',
+      'const gateOut = pushed ? await run(`${own}/scripts/check-repo-map.sh`, []) : "";',
+      "input.result = { _gate: gateOut,",
+    ].join("\n      "),
+  );
+
+  const dir = repo();
+  mkdirSync(join(dir, ".opencode", "plugins"), { recursive: true });
+  writeFileSync(join(dir, ".opencode", "plugins", "iskron-rituals.js"), postPushGatePlugin);
+  mkdirSync(join(dir, ".claude"), { recursive: true });
+  const ritualPush =
+    'jq -e "git(?: -C [^ ]+)* push" >/dev/null && echo \'{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"[iskron] пуш"}}\' || true';
+  const projectMapGateSh =
+    'p=$(cat); printf %s "$p" | jq -e "git(?: -C [^ ]+)* push" >/dev/null || exit 0; top=$(git rev-parse --show-toplevel); out=$("$top/scripts/check-repo-map.sh" 2>&1); exit 2';
+  const projectMapGateBin =
+    'p=$(cat); printf %s "$p" | jq -e "git(?: -C [^ ]+)* push" >/dev/null || exit 0; "$top/scripts/check-repo-map" >&2; exit 2';
+  writeFileSync(
+    join(dir, ".claude", "settings.json"),
+    JSON.stringify({
+      hooks: {
+        PostToolUse: [
+          {
+            matcher: "Bash",
+            hooks: [
+              { type: "command", command: ritualPush },
+              { type: "command", command: projectMapGateSh },
+              { type: "command", command: projectMapGateBin },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+
+  const res = prepare(dir, ADDR);
+  assert.equal(res.status, 3, JSON.stringify(res.out));
+  assert.equal(read(dir, ".opencode/plugins/iskron-rituals.js"), postPushGatePlugin);
+  assert.deepEqual(items(res.out.left), ["opencode.rituals"]);
+  assert.ok(res.out.done.includes("hook.push.cleaned"));
+  const cleanedSettings = JSON.parse(read(dir, ".claude/settings.json"));
+  assert.deepEqual(cleanedSettings.hooks.PostToolUse[0].hooks, [
+    { type: "command", command: projectMapGateSh },
+    { type: "command", command: projectMapGateBin },
+  ]);
+
+  // In-process module import inside execute.after (review finding 2 on PR #1022) is also preserved
+  const localImportRepo = repo();
+  mkdirSync(join(localImportRepo, ".opencode", "plugins"), { recursive: true });
+  const localImportPlugin = canonicalSample.replace(
+    "input.result = {",
+    'const { gate } = await import("./map-gate.js");\n      input.result = { _g: gate(),',
+  );
+  writeFileSync(
+    join(localImportRepo, ".opencode", "plugins", "iskron-rituals.js"),
+    localImportPlugin,
+  );
+  const importRes = prepare(localImportRepo, ADDR);
+  assert.equal(importRes.status, 3);
+  assert.deepEqual(items(importRes.out.left), ["opencode.rituals"]);
+  assert.equal(read(localImportRepo, ".opencode/plugins/iskron-rituals.js"), localImportPlugin);
+});
