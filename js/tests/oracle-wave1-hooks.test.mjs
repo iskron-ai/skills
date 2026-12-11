@@ -737,9 +737,46 @@ test("mechanical circuit breaker (#12984 v2, #13007, #13008) allows one cross-me
       );
       return;
     }
+    // Wire observation: LAB 2026-12-11, nks-mcp 0.173.0 -> nks-agents v0.61.1,
+    // граф @nks/nks-dev, #13041, дело №6485: both re-entry and empty why
+    // return HTTP 200 with a JSON-RPC result.isError and the text below.
     if (body.method === "tools/call") {
       upstreamCalls++;
       const chain = body.params?.arguments?.client_context?.mediator_chain ?? [];
+      const mediator = body.params.name === "iskron_collab" ? "collab" : "oracle";
+      if (chain.includes(mediator)) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: `Ошибка: Служба посредников ответила HTTP 409: ${mediator} is already in the chain.`,
+                },
+              ],
+            },
+          }),
+        );
+        return;
+      }
+      if (mediator === "oracle" && !body.params.arguments.why) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              isError: true,
+              content: [{ type: "text", text: "Ошибка: why обязателен и не может быть пустым." }],
+            },
+          }),
+        );
+        return;
+      }
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
         JSON.stringify({
@@ -766,7 +803,16 @@ test("mechanical circuit breaker (#12984 v2, #13007, #13008) allows one cross-me
     clientInfo: { name: "circuit-breaker-probe", version: "1.0.0" },
   });
 
-  // 1. One cross-mediator hop (oracle -> collab) is allowed and appends "collab" to mediator_chain.
+  for (const name of ["iskron_collab", "iskron_oracle"]) {
+    const direct = await b.call("tools/call", {
+      name,
+      arguments: { realm: "@nks/nks-dev", what: "Проверка прямого вызова" },
+    });
+    assert.ok(!direct.result?.isError, textOf(direct));
+    assert.equal(textOf(direct), "chain=[]");
+  }
+
+  // One cross-mediator hop passes the incoming chain without appending collab.
   const oneHop = await b.call("tools/call", {
     name: "iskron_collab",
     arguments: {
@@ -775,9 +821,33 @@ test("mechanical circuit breaker (#12984 v2, #13007, #13008) allows one cross-me
       client_context: { mediator_chain: ["oracle"] },
     },
   });
-  assert.ok(!oneHop.result?.isError);
-  assert.equal(textOf(oneHop), 'chain=["oracle","collab"]');
-  assert.equal(upstreamCalls, 1);
+  assert.ok(!oneHop.result?.isError, textOf(oneHop));
+  assert.equal(textOf(oneHop), 'chain=["oracle"]');
+  const reverseHop = await b.call("tools/call", {
+    name: "iskron_oracle",
+    arguments: {
+      realm: "@nks/nks-dev",
+      what: "Проверка обратного перехода",
+      client_context: { mediator_chain: ["collab"] },
+    },
+  });
+  assert.ok(!reverseHop.result?.isError, textOf(reverseHop));
+  assert.equal(textOf(reverseHop), 'chain=["collab"]');
+  assert.equal(upstreamCalls, 4);
+
+  for (const chain of [["oracle", "collab"], ["collab"]]) {
+    const blocked = await b.call("tools/call", {
+      name: "iskron_collab",
+      arguments: {
+        realm: "@nks/nks-dev",
+        what: "Повторный вход",
+        client_context: { mediator_chain: chain },
+      },
+    });
+    assert.equal(blocked.result?.isError, true);
+    assert.match(textOf(blocked), /ПРЕДОХРАНИТЕЛЬ ПЕТЕЛЬ|MEDIATOR CIRCUIT BREAKER/);
+    assert.equal(upstreamCalls, 4, "blocked collab never calls upstream");
+  }
 
   // 2. Re-entry cycle (oracle -> collab -> oracle) is mechanically blocked before upstream/LLM!
   const cycle = await b.call("tools/call", {
@@ -793,7 +863,7 @@ test("mechanical circuit breaker (#12984 v2, #13007, #13008) allows one cross-me
   assert.equal(cycle.result?.isError, true);
   assert.match(textOf(cycle), /ПРЕДОХРАНИТЕЛЬ ПЕТЕЛЬ|MEDIATOR CIRCUIT BREAKER/);
   assert.match(textOf(cycle), /oracle -> collab -> oracle/);
-  assert.equal(upstreamCalls, 1, "zero upstream calls when circuit breaker trips");
+  assert.equal(upstreamCalls, 4, "zero upstream calls when circuit breaker trips");
 });
 
 test("cold-review guards: hooks.json skips frozen pre-release rituals.mjs and non-dev dirs, hasOwnerAuthority verifies user turn witness, and dev-oracle off overrides global", (t) => {
