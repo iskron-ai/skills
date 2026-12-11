@@ -12,6 +12,7 @@ import { type ChannelEvent } from "./door.ts";
 import { buildOracleContext } from "./oracle-context.ts";
 import { completeWithTier } from "./oracle-router.ts";
 import { recordOracleTrace } from "./oracle-schemas.ts";
+import { isServerScreened } from "./secretary-seat.ts";
 import { state } from "./transport.ts";
 
 export interface SecretaryInboxItem {
@@ -54,6 +55,18 @@ export function recentSecretaryInboxText(): string {
 
 export function shouldFilterThroughSecretary(data: ChannelEvent): boolean {
   if (!hasSecretary() || CFG.capabilities?.has("case")) return false;
+  const targetSeat =
+    data.kind === "frame" && typeof data.frame?.realm === "string"
+      ? {
+          realm: data.frame.realm,
+          karta: data.frame.karta_seq ?? state.standing?.karta,
+          name:
+            typeof data.frame.to_standing === "string"
+              ? data.frame.to_standing.replace(/^.*:/, "")
+              : state.standing?.name,
+        }
+      : state.standing;
+  if (isServerScreened(targetSeat)) return false;
   if (data.secretaryDelivery) return false;
   if (data.kind === "frame") {
     const f = data.frame as Record<string, unknown> | null | undefined;
@@ -158,7 +171,22 @@ async function flushInboundBatch(): Promise<void> {
 
   const hasHuman = active.some((it) => it.fromPerson);
   const hasClosing = active.some((it) => /closing|closed/i.test(it.kind));
-  const hasDirectAsk = active.some((it) => it.addressed && /ask|question/i.test(it.kind));
+  const hasDirectAsk = active.some((it) => it.addressed && /ask|question|answer/i.test(it.kind));
+  const hasDirectAnswer = active.some((it) => it.addressed && /\banswer\b/i.test(it.kind));
+  const onlyBarePeerAck =
+    !hasHuman &&
+    !hasClosing &&
+    active.every(
+      (it) =>
+        /\back\b/i.test(it.kind) && (!it.text || it.text.toLowerCase() === it.kind.toLowerCase()),
+    );
+  if (onlyBarePeerAck) {
+    for (const it of active) {
+      st.inboxRing.push({ ...it, posture: "silent" });
+      while (st.inboxRing.length > MAX_INBOX) st.inboxRing.shift();
+    }
+    return;
+  }
   const ctx = buildOracleContext(undefined, undefined);
 
   const eventLines = active
@@ -214,6 +242,7 @@ async function flushInboundBatch(): Promise<void> {
   }
 
   // Mechanical safety floor: direct human word, closing vote, or direct ask card is NEVER silently swallowed.
+  if (hasDirectAnswer && posture !== "steer") posture = "steer";
   if ((hasHuman || hasClosing || hasDirectAsk) && posture === "silent") posture = "steer";
   if (posture !== "silent" && !summary) {
     const first = active.find((x) => x.fromPerson) ?? active.find((x) => x.addressed) ?? active[0];
