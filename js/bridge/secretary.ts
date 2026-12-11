@@ -142,8 +142,6 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
       },
     };
   }
-  const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
-
   const upstreamReply = await callUpstreamMediator(
     COLLAB_TOOL_NAME,
     {
@@ -153,7 +151,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
       realm,
       ...(room ? { room } : {}),
       show_refs: showRefs,
-      client_context: clientContext,
+      client_context: baseContext,
     },
     msg.id,
   );

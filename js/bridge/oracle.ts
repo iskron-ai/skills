@@ -90,18 +90,16 @@ export async function runOracleCall(
       },
     };
   }
-  const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
-
   // Delegate directly to upstream nks-mcp when it advertises the graph oracle (#12984, #12993).
   const upstreamReply = await callUpstreamMediator(
     ORACLE_TOOL_NAME,
     {
       what,
-      why,
+      why: why || what,
       provenance,
       realm,
       show_refs: showRefs,
-      client_context: clientContext,
+      client_context: baseContext,
     },
     msg.id,
   );
@@ -126,13 +124,14 @@ export async function runOracleCall(
       at: new Date().toISOString(),
       session: ctx.sessionKey,
       delegated: "nks-mcp",
-      trigger: clientContext.trigger,
+      trigger: baseContext.trigger,
       show_refs: showRefs,
       ms: Date.now() - started,
     });
     return upstreamReply;
   }
 
+  const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
   const explicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))].slice(0, 8);
 
   const readSet = new Set<string>(explicitIds);
@@ -476,7 +475,7 @@ export async function runOracleCall(
   recordOracleTrace({
     at: new Date().toISOString(),
     session: ctx.sessionKey,
-    trigger: clientContext.trigger,
+    trigger: baseContext.trigger,
     slices: plan.slices,
     agentCapsule: plan.agentCapsule,
     decisionSource: plan.decisionSource,
