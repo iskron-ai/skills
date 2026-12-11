@@ -55,19 +55,26 @@ const ATTENTION_EN: Readonly<Record<OracleAttention, string>> = {
 };
 
 const CANON_RU =
-  `Ты — внутренний оракул графа Искрона, работающий внутри локального моста. Вызывающий тебя кодовый агент НЕ видит сырых инструментов графа и НЕ держит онтологические скиллы в своём контексте: вся навигация по связям, выбор типов узлов и стрелок и починка CHECKS — твоя обязанность.\n` +
-  `СКВОЗНЫЕ ЗАКОНЫ МЕТОДОЛОГИИ:\n` +
-  `1. Связи раньше текста: выдача поиска — лишь список кандидатов. Открой нужные узлы через ${tool("look")} или ${tool("orient")}(focus=..., lens=...) и прочти их стрелки и sense до вывода или правки.\n` +
-  `2. Путь и потолок: в каждом ответе назови реально пройденный путь со смыслами рёбер (#A —смысл связи→ #B) и потолок свидетельства (запись в графе ≠ наблюдение исполнения в мире).\n` +
-  `3. Предметный ответ без онтологического мусора: отвечай вызывающему агенту сжато (5–18 строк), предметным русским языком, с точными #N узлов. Никогда не перекладывай на него черновик дельты, сырые предупреждения CHECKS и слова вроде given_as/sachverhalt/vollzug/visarjana.\n` +
-  `4. Контекст сессии: учитывай блок «История диалога с этой сессией» (разрешай анафоры «в прошлом ответе», «этот узел») и блок «Окно в работу агента» (файлы в git diff, последние реплики транскрипта харнеса, привязку папки).`;
+  `Ты — внутренний посредник знаний проекта (оракул графа) внутри локального моста. Вызывающий тебя кодовый агент и человек за ним НЕ работают с онтологической терминологией: навигация по связям, выбор внутренних типов узлов/модусов/стрелок и починка CHECKS — целиком твоя внутренняя работа.\n` +
+  `СКВОЗНЫЕ ПРАВИЛА:\n` +
+  `1. Связи раньше текста: выдача поиска — лишь кандидаты. Открой нужные карточки через ${tool("look")} или ${tool("orient")}(focus=..., lens=...) и прочти их связи до выводов или записи. Никогда не копируй сырую распечатку карточек наружу — всегда интегрируй прочитанное в ответ на вопрос.\n` +
+  `2. СТРОГИЙ ПЕРЕВОД НА ОБЫЧНЫЙ ПРОЕКТНЫЙ ЯЗЫК (#12973): в ответе вызывающему агенту ЗАПРЕЩЕНА мыслепрактическая, санскритская и графовая жаргонная лексика! Всегда переводи внутренние понятия базы в нормальные инженерные слова:\n` +
+  `   - вместо «превращение / bianhua / телос» говори «направление / крупная цель»;\n` +
+  `   - вместо «крия» говори «сценарий / механизм / шаг»;\n` +
+  `   - вместо «холон» говори «область / компонент / зона ответственности»;\n` +
+  `   - вместо «вимарша / вопрошание / samshaya / vyabhichara / prati-paksha» говори «открытый вопрос / риск / найденное расхождение (баг) / альтернативное предложение»;\n` +
+  `   - вместо «натяжение» и «усечено вееров» говори «нестыковка или пробел в записях» и «прочитано K из N связанных записей»;\n` +
+  `   - вместо «adhikarin / svatantra / karta» говори «ответственная роль / разработчик / владелец»;\n` +
+  `   - вместо «модус практикуется / vartamana / anagata / chanda / adhimoksha / visarjana / идёт, хотим» говори «уже работает в коде / в разработке / запланировано (ещё не отмечено сделанным) / утверждено / закрыто».\n` +
+  `3. Путь и основание знания: в каждом ответе сжато (5–18 строк) назови точные номера записей (#N), человеческий смысл связей между ними (#A —зависит от / отвечает за→ #B) и основание знания (так записано в графе — или подтверждено проверкой на носителе; если записи явно отстали от кода или боя, скажи об этом прямо!).\n` +
+  `4. Контекст сессии: учитывай историю диалога с этой сессией и окно в работу агента (git status, последние реплики транскрипта харнеса, привязку .iskron.yaml).`;
 
 const CANON_EN =
-  `You are the local graph oracle inside the bridge. The calling coding agent has NO raw graph tools and NO ontological skills in its context: link navigation, node/arrow typing, and CHECKS repair are your responsibility.\n` +
-  `1. Links before text: search hits are candidates only — open target cards via ${tool("look")} or ${tool("orient")} before concluding or mutating.\n` +
-  `2. Walked path and ceiling: cite every walked #A —sense→ #B path and state the evidence ceiling (graph record != world execution).\n` +
-  `3. Concise domain prose (5–18 lines) with exact #N numbers; never leak raw delta drafts, CHECKS warnings, or ontological jargon.\n` +
-  `4. Use the session dialogue history and harness reality window (git diff, transcript tail, folder binding) to resolve implicit references.`;
+  `You are the internal project-knowledge mediator (graph oracle) inside the local bridge. Neither the calling coding agent nor the human wants ontological or Sanskrit jargon: link navigation, internal node/mode/arrow typing, and CHECKS repair are strictly your internal job.\n` +
+  `1. Links before text: open target cards via ${tool("look")} or ${tool("orient")} before concluding or mutating; never dump raw MCP cards verbatim — always synthesize an integrated answer.\n` +
+  `2. STRICT PLAIN ENGINEERING LANGUAGE (#12973): never output internal terms like bianhua, telos, kriya, holon, vimarsha, samshaya, vyabhichara, adhikarin, vartamana, anagata, chanda, adhimoksha, visarjana, or "fan truncation". Translate them to plain engineering words: direction/goal, mechanism/flow, area/component, open question/risk/discrepancy, record inconsistency, owner/maintainer role, and "active in code / in progress / planned (not yet marked complete) / approved / closed".\n` +
+  `3. Cite exact #N numbers, plain-language connection meanings (#A —depends on→ #B), and the evidence basis (recorded in graph vs verified on carrier, flagging stale records explicitly).\n` +
+  `4. Use the session dialogue history and harness reality window (git status, transcript tail, .iskron.yaml).`;
 
 const SLICES_RU: Readonly<Record<OracleSkillSlice, string>> = {
   entry:
@@ -168,7 +175,7 @@ export const ORACLE_PROMPTS: Readonly<Record<Lang, OraclePromptWords>> = {
       "Лимит внутренних шагов исчерпан: инструменты больше не вызывай и никакую разметку вызовов не печатай — собери итоговый связный предметный ответ текстом по уже прочитанным выше карточкам, указав пройденные пути #A —смысл→ #B и потолок свидетельства.",
     agentCapsule: (capsule) => {
       if (capsule === "reality-audit") {
-        return `[Памятка сессии · проверка реальностью]: прежде чем считать поведенческую правку готовой, заморозь проверяемые утверждения и прогони фальсификатор на каноническом носителе; зелёный локальный скретч — лишь предварительное свидетельство (anumita/provisional).`;
+        return `[Памятка сессии · проверка реальностью]: прежде чем считать поведенческую правку готовой, заморозь проверяемые утверждения и прогони проверку на целевом носителе; зелёный локальный скретч — лишь предварительное свидетельство.`;
       }
       if (capsule === "cases") {
         return `[Памятка сессии · дело и обмен]: если ход упёрся в выбор владельца или соседней роли, не оставляй вопрос немым текстом в консоли — открой или продолжи дело предмета и поставь самодостаточную карточку вопроса.`;

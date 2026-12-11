@@ -6,7 +6,8 @@
 import { ACTION_LIST_RE, ID_PREFIX, NARROW, ORACLE_WORDS, tool } from "../delivery/index.ts";
 import { SURFACE_CLIENT } from "../shared/clients.ts";
 import { words } from "../shared/lang.ts";
-import { downstreamCapabilityAllows, hasOracle } from "./capabilities.ts";
+import { downstreamCapabilityAllows, hasCollab, hasOracle } from "./capabilities.ts";
+import { COLLAB_TOOL_NAME, collabTool } from "./collab-tool.ts";
 import { CFG } from "./config.ts";
 import { harnessAsksFields } from "./fields.ts";
 import { ORACLE_TOOL_NAME, oracleTool } from "./oracle-tool.ts";
@@ -37,6 +38,7 @@ const ownRealmList = (msg: JsonRpcMessage): boolean =>
 function visibleCapabilitySummary(): string {
   const shown = [STAND_TOOL_NAME];
   if (hasOracle()) shown.push(ORACLE_TOOL_NAME);
+  if (hasCollab()) shown.push(COLLAB_TOOL_NAME);
   if (CFG.capabilities?.has("case")) shown.push(tool("case"), tool("channel"));
   if (CFG.capabilities?.has("settings") && !CFG.satellite)
     shown.push(tool("realm"), tool("org"), tool("admin"), tool("me"));
@@ -122,6 +124,9 @@ export function narrowToolList(reply: JsonRpcMessage): JsonRpcMessage {
   const base = [...(tools as Tool[])];
   if (hasOracle() && !base.some((t) => t?.name === ORACLE_TOOL_NAME)) {
     base.push(oracleTool());
+  }
+  if (hasCollab() && !base.some((t) => t?.name === COLLAB_TOOL_NAME)) {
+    base.push(collabTool());
   }
   const shown = base
     .filter((t) => {

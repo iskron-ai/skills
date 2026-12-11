@@ -86,7 +86,7 @@
 - `words/rootseat.ts` — слова автопосадки корня (`ROOT_SEAT`): встал, не посажен и почему (причины обложки: нет фронтматтера, нет слота, нет или несколько графов и ролей), отказ посадки, срок вышел, моста нет.
 - `words/launch.ts` — слова входа в дело по строке запуска (`LAUNCH`).
 - `words/onboardstart.ts` — одна строка приглашения в onboarding для непривязанного репозитория (`ONBOARD_START`, ru/en), функции слов как у `ROOT_SEAT`.
-- `words/oracle.ts`, `words/oracle-prompts.ts` — слова схемы инструмента `iskron_oracle`, механических оград, отказа узкого набора `--capabilities` и системных промптов микро-переходов локального оракула графа (`ORACLE_WORDS`, `ORACLE_PROMPTS`, #12951–#12956).
+- `words/oracle.ts`, `words/oracle-prompts.ts`, `words/collab.ts` — слова схем узких посредников `iskron_oracle` и `iskron_collab`, механических оград, санитайзера мыслепрактических троек, отказа узкого набора `--capabilities` и системных промптов микро-переходов (`ORACLE_WORDS`, `ORACLE_PROMPTS`, `COLLAB_WORDS`, `COLLAB_PROMPTS`, #12951–#12957, #12972–#12974, #12979–#12981).
 - `words/stalebatch.ts` — шапка пачки лежалых кадров (`STALE`).
 - `words/standings.ts` — отказы проверки личного каталога сокетов (`STANDINGS`).
 - `words/cli.ts` — слова подкоманд (`CLI`): справка `--help`, строка выравнивания дома, `update`, `use`.

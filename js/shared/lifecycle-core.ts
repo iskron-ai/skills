@@ -1,12 +1,13 @@
 // Core stateless lifecycle hook evaluation shared by the daemon and thin standalone hook bundles
-// (graph @nks/nks-dev, nodes #12882, #12883, #11719): SessionStart start/invite, PreToolUse
-// native question gate, and PostToolUse/PostInvocation push/merge rituals + origin backfill.
+// (graph @nks/nks-dev, nodes #12882, #12883, #11719, #12974): SessionStart start/invite, PreToolUse
+// native question gate + narrow-mode ontological skill isolation, and PostToolUse/PostInvocation rituals.
 import { LANGS } from "../delivery/lang.ts";
 import { COVER } from "../delivery/patterns/cover.ts";
 import { REPO_SIGNS } from "../delivery/patterns/reposigns.ts";
 import { envName } from "../delivery/product.ts";
 import { QUESTION_SCOPE } from "../delivery/questions.ts";
 import { ONBOARD_START } from "../delivery/words/onboardstart.ts";
+import { ORACLE_WORDS } from "../delivery/words/oracle.ts";
 import { QUESTION_GUARD } from "../delivery/words/question-guard.ts";
 import { RITUAL_START } from "../delivery/words/ritualstart.ts";
 import { type Lang, wordsIn } from "./lang.ts";
@@ -32,16 +33,39 @@ export interface LifecycleCoreDeps {
   onPush?: (dir: string) => void;
 }
 
-const isOracleOnly = (raw: string | undefined): boolean => {
-  if (!raw) return false;
-  const set = new Set(
+export function parseCapSet(raw: string | undefined): Set<string> {
+  if (!raw) return new Set();
+  return new Set(
     raw
       .split(",")
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean),
   );
-  return set.has("oracle") && !set.has("graph");
+}
+
+export const isNarrowMediatorCaps = (raw: string | undefined): boolean => {
+  const set = parseCapSet(raw);
+  return (set.has("oracle") || set.has("collab")) && !set.has("graph");
 };
+
+const HIDDEN_SKILL_PATH_RE =
+  /[/\\]skills[/\\](?!(?:oracle|collab)(?:[/\\]|$))[a-z0-9-]+[/\\](?:SKILL\.md|references(?:[/\\]|$))/i;
+const HIDDEN_SKILL_SHELL_RE =
+  /(?:[/\\]skills[/\\](?!(?:oracle|collab)\b)(?:\*|[a-z0-9-]+)[/\\]?(?:SKILL\.md|references)?|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))/i;
+
+function touchesHiddenSkill(toolName: string, input: Record<string, unknown> | undefined): boolean {
+  if (!input) return false;
+  const lower = toolName.toLowerCase();
+  if (lower === "read") {
+    const p = String(input.path ?? input.file_path ?? "");
+    return HIDDEN_SKILL_PATH_RE.test(p);
+  }
+  if (lower === "bash") {
+    const cmd = String(input.command ?? "");
+    return HIDDEN_SKILL_PATH_RE.test(cmd) || HIDDEN_SKILL_SHELL_RE.test(cmd);
+  }
+  return false;
+}
 
 export function evaluateLifecycleCore(
   req: SeamLifecycleHookRequest,
@@ -51,9 +75,17 @@ export function evaluateLifecycleCore(
   const harness = req.harness as HookHarness;
   const authDir = deps.authDir;
   const reqLang: Lang | undefined = isKnownLang(req.lang) ? req.lang : undefined;
+  const caps = req.capabilities ?? process.env[envName("BRIDGE_CAPABILITIES")];
 
   if (req.event === "PreToolUse") {
     const toolName = String(req.tool_name ?? "");
+    if (isNarrowMediatorCaps(caps) && touchesHiddenSkill(toolName, req.tool_input)) {
+      const cover = ritualCover(dir, COVER, authDir);
+      return {
+        decision: "deny",
+        reason: wordsIn(ORACLE_WORDS, cover?.lang ?? reqLang).guardHiddenSkill(),
+      };
+    }
     if (!QUESTION_TOOLS.has(toolName)) return null;
     const signs = repoSigns(dir, harness, REPO_SIGNS, COVER, authDir);
     const blocked = QUESTION_SCOPE === "all" || signs.cover;
@@ -70,13 +102,14 @@ export function evaluateLifecycleCore(
     if (cover) {
       const skip = deps.skipRite?.(cover.root, source, "start") ?? false;
       const effective = effectiveLang ? { ...cover, lang: effectiveLang } : cover;
-      const caps = req.capabilities ?? process.env[envName("BRIDGE_CAPABILITIES")];
       if (!cover.on.has("start") || skip) return {};
-      const msg = isOracleOnly(caps)
+      const capSet = parseCapSet(caps);
+      const msg = isNarrowMediatorCaps(caps)
         ? wordsIn(RITUAL_START, effective.lang).oracleStart({
             graph: effective.graph,
             holon: effective.holon,
             role: effective.role,
+            hasCollab: capSet.has("collab"),
           })
         : startWord(effective);
       return { messages: [msg] };

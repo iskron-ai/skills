@@ -74,6 +74,12 @@ export { CALL, type CallWords } from "./words/call.ts";
 export { CHANNEL, type ChannelWords } from "./words/channel.ts";
 export { CLI, type CliWords } from "./words/cli.ts";
 export {
+  COLLAB_PROMPTS,
+  COLLAB_WORDS,
+  type CollabPromptWords,
+  type CollabToolWords,
+} from "./words/collab.ts";
+export {
   AGY_COMPACT_BARE,
   type AgyCompactBareWords,
   COMPACTION,
@@ -119,7 +125,12 @@ export {
 export { ONBOARD_START, type OnboardStartWords } from "./words/onboardstart.ts";
 export { OPENCODE, type OpencodeWords } from "./words/opencode.ts";
 export { OPENCODE_KEEP, type OpencodeKeepWords } from "./words/opencode-keep.ts";
-export { ORACLE_PATTERNS, ORACLE_WORDS, type OracleToolWords } from "./words/oracle.ts";
+export {
+  ORACLE_PATTERNS,
+  ORACLE_WORDS,
+  type OracleToolWords,
+  sanitizeMediatorProse,
+} from "./words/oracle.ts";
 export {
   ORACLE_AGENT_CAPSULES,
   ORACLE_ATTENTIONS,

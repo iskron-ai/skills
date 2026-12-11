@@ -12,7 +12,13 @@ import { type CapabilityGroup, type JsonRpcMessage } from "./types.ts";
 export const CAPABILITIES_HEADER = "x-capabilities";
 export const SATELLITE_CAPABILITIES = "graph,case";
 
-const KNOWN_CAPABILITIES = new Set<CapabilityGroup>(["oracle", "graph", "case", "settings"]);
+const KNOWN_CAPABILITIES = new Set<CapabilityGroup>([
+  "oracle",
+  "collab",
+  "graph",
+  "case",
+  "settings",
+]);
 const CASE_TOOLS = new Set([tool("case"), tool("channel")]);
 const SETTINGS_TOOLS = new Set([tool("realm"), tool("org"), tool("admin"), tool("me")]);
 
@@ -42,6 +48,10 @@ export const hasSettings = (): boolean =>
 export const hasOracle = (): boolean =>
   Boolean(CFG.capabilities?.has("oracle") || CFG.tools?.has(tool("oracle")));
 
+/** Whether this session exposes the local case/coordination mediator tool downstream. */
+export const hasCollab = (): boolean =>
+  Boolean(CFG.capabilities?.has("collab") || CFG.tools?.has(tool("collab")));
+
 /** Upstream X-Capabilities header: null means all groups; otherwise at least graph,case (#12111). */
 export function upstreamCapabilities(): string | null {
   if (CFG.satellite) return SATELLITE_CAPABILITIES;
@@ -53,6 +63,7 @@ export function upstreamCapabilities(): string | null {
 export function downstreamCapabilityAllows(name: string): boolean {
   if (name === tool("stand")) return true;
   if (name === tool("oracle")) return hasOracle();
+  if (name === tool("collab")) return hasCollab();
   if (CFG.satellite && SETTINGS_TOOLS.has(name)) return false;
   const caps = CFG.capabilities;
   if (!caps) return true;

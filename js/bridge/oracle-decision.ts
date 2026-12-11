@@ -126,12 +126,11 @@ export async function decideOraclePlan(
   const gitDirty = Boolean(ctx.gitSummary && ctx.gitSummary.split("\n").length > 1);
   const forceLlm = envOf(envName("ORACLE_DECISION_MODE"))?.trim() === "always";
 
-  if (mode !== "auto" && mode !== "inspect" && !forceLlm) {
+  if (mode !== "auto" && !forceLlm) {
     return policyPlanForBranch(mode, { hasConflict, hasSeat, gitDirty });
   }
 
-  const fallbackBranch =
-    mode !== "auto" && mode !== "inspect" ? mode : inferHeuristicBranch(intent);
+  const fallbackBranch = mode !== "auto" ? mode : inferHeuristicBranch(intent);
   const fallback = policyPlanForBranch(fallbackBranch, { hasConflict, hasSeat, gitDirty });
 
   const featureSnapshot = [
@@ -162,7 +161,7 @@ export async function decideOraclePlan(
     if (!parsed) return fallback;
 
     const branch: OracleBranch =
-      mode !== "auto" && mode !== "inspect"
+      mode !== "auto"
         ? mode
         : VALID_BRANCHES.includes(parsed.branch as OracleBranch)
           ? (parsed.branch as OracleBranch)

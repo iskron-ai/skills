@@ -1,5 +1,11 @@
-// Local graph oracle execution engine inside the bridge (graph @nks/nks-dev: #12951–#12956).
-import { ORACLE_PATTERNS, ORACLE_PROMPTS, ORACLE_WORDS, tool } from "../delivery/index.ts";
+// Local graph oracle execution engine inside the bridge (graph @nks/nks-dev: #12951–#12956, #12972–#12976).
+import {
+  ORACLE_PATTERNS,
+  ORACLE_PROMPTS,
+  ORACLE_WORDS,
+  sanitizeMediatorProse,
+  tool,
+} from "../delivery/index.ts";
 import { type ChatMessage } from "../shared/api/models.ts";
 import { words } from "../shared/lang.ts";
 import { callTool } from "./call.ts";
@@ -59,40 +65,12 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
   const realm = ctx.realm;
   const explicitIds = [...new Set([...anchors.flatMap(extractRefs), ...extractRefs(intent)])].slice(
     0,
-    4,
+    8,
   );
-
-  if (
-    (mode === "inspect" || (mode === "auto" && ORACLE_PATTERNS.inspectOnly.test(intent))) &&
-    explicitIds.length > 0
-  ) {
-    const looks = await Promise.all(
-      explicitIds.map((node_id) => callTool(tool("look"), { realm, node_id })),
-    );
-    const body = looks.map((l) => l.text).join("\n\n---\n\n");
-    const out = `${body}\n\n[oracle: mode=inspect · model=none · steps=0 · read=${explicitIds.map((x) => `#${x}`).join(",")}]`;
-    saveOracleTurn(ctx.sessionKey, {
-      at: new Date().toISOString(),
-      mode: "inspect",
-      model: "none",
-      intent,
-      readNodes: explicitIds,
-      writtenNodes: [],
-      answer: out.slice(0, 1200),
-    });
-    recordOracleTrace({
-      at: new Date().toISOString(),
-      branch: "inspect",
-      decisionSource: "deterministic",
-      models: [],
-      steps: 0,
-      ms: Date.now() - started,
-    });
-    return { jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: out }] } };
-  }
 
   const readSet = new Set<string>(explicitIds);
   const writtenSet = new Set<string>();
+  let sawTruncatedConnections = false;
   const cacheKey = `${realm}:${ctx.holon ?? "root"}`;
   const cachedOrient = orientCache.get(cacheKey);
   const orientPromise =
@@ -105,8 +83,12 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
   const [orientText, semanticRes, ...anchorLooks] = await Promise.all([
     orientPromise,
     intent ? callTool(tool("semantic_search"), { realm, q: intent.slice(0, 240), limit: 6 }) : null,
-    ...explicitIds.slice(0, 3).map((node_id) => callTool(tool("look"), { realm, node_id })),
+    ...explicitIds.map((node_id) => callTool(tool("look"), { realm, node_id })),
   ]);
+  for (const l of anchorLooks) {
+    if (!l.isError && ORACLE_PATTERNS.truncatedPage.test(l.text)) sawTruncatedConnections = true;
+  }
+
   const prefetchBlocks = [
     `[Graph=${realm}${ctx.holon ? ` Focus=#${ctx.holon}` : ""}${ctx.role ? ` Role=#${ctx.role}` : ""}${ctx.seat ? ` Seat=${ctx.seat}` : ""}]`,
     `--- Orient ---\n${orientText.slice(0, 3200)}`,
@@ -115,16 +97,18 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
       : []),
     ...anchorLooks
       .filter((l) => !l.isError)
-      .map((l) => `--- Anchor card ---\n${l.text.slice(0, 2600)}`),
+      .map((l) => `--- Anchor card ---\n${l.text.slice(0, 2400)}`),
   ];
 
-  const anchorSignalText = anchorLooks
-    .filter((l) => !l.isError)
-    .map((l) => l.text.slice(0, 1200))
+  const decisionSignals = [
+    semanticRes && !semanticRes.isError ? semanticRes.text.slice(0, 600) : "",
+    ...anchorLooks.filter((l) => !l.isError).map((l) => l.text.slice(0, 900)),
+  ]
+    .filter(Boolean)
     .join("\n");
   let plan;
   try {
-    plan = await decideOraclePlan(mode, intent, ctx, anchorSignalText);
+    plan = await decideOraclePlan(mode, intent, ctx, decisionSignals);
   } catch (e) {
     return {
       jsonrpc: "2.0",
@@ -249,6 +233,9 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
           continue;
         }
         const mcpAns = await callTool(tc.function.name, parsedArgs);
+        if (!mcpAns.isError && ORACLE_PATTERNS.truncatedPage.test(mcpAns.text)) {
+          sawTruncatedConnections = true;
+        }
         const isWrite = (WRITE_ORACLE_TOOLS as readonly string[]).includes(tc.function.name);
         for (const r of extractRefs(JSON.stringify(parsedArgs))) readSet.add(r);
         if (isWrite && !mcpAns.isError) {
@@ -279,7 +266,7 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     return { text: cleaned };
   };
 
-  let answerText: string;
+  let rawAnswer: string;
   try {
     if (branch === "design") {
       const arch = await runLoop(
@@ -297,7 +284,7 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
         true,
         false,
       );
-      answerText = woven.text || arch.text;
+      rawAnswer = woven.text || arch.text;
     } else if (plan.initialTier === "critique") {
       const crit = await runLoop(
         "critique",
@@ -306,7 +293,7 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
         canWrite,
         false,
       );
-      answerText = crit.text;
+      rawAnswer = crit.text;
     } else {
       const first = await runLoop(
         "craft",
@@ -315,7 +302,7 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
         canWrite,
         true,
       );
-      answerText = first.escalated
+      rawAnswer = first.escalated
         ? (
             await runLoop(
               "critique",
@@ -338,6 +325,10 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     };
   }
 
+  const answerText = sanitizeMediatorProse(rawAnswer);
+  const completeness = sawTruncatedConnections
+    ? `\n\n${words(ORACLE_WORDS).completenessNote()}`
+    : "";
   const capsuleText =
     plan.agentCapsule !== "none"
       ? `\n\n${words(ORACLE_PROMPTS).agentCapsule(plan.agentCapsule)}`
@@ -352,8 +343,8 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
       .slice(0, 12)
       .map((x) => `#${x}`)
       .join(",") || "-";
-  const footer = `[oracle: mode=${branch} · attention=${plan.attention} · slices=${plan.slices.join("+")} · model=${usedModels.join("->") || "none"} · steps=${totalSteps} · read=${readList} · wrote=${wroteList}]`;
-  const finalOut = `${answerText}${capsuleText}\n\n${footer}`;
+  const footer = `[oracle: mode=${branch} · attention=${plan.attention} · cards=${plan.slices.join("+")} · model=${usedModels.join("->") || "none"} · steps=${totalSteps} · read=${readList} · wrote=${wroteList}]`;
+  const finalOut = `${answerText}${completeness}${capsuleText}\n\n${footer}`;
 
   saveOracleTurn(ctx.sessionKey, {
     at: new Date().toISOString(),

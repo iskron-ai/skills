@@ -1,5 +1,5 @@
 // The bridge's local graph oracle tool definition as the harness sees it in tools/list
-// when the oracle capability is active (graph @nks/nks-dev, nodes #12951, #12953).
+// when the oracle capability is active (graph @nks/nks-dev, nodes #12951, #12953, #12972).
 import { ORACLE_WORDS, tool } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { type JsonRpcMessage } from "./types.ts";
@@ -14,7 +14,6 @@ export const ORACLE_MODES = [
   "record",
   "design",
   "reconcile",
-  "inspect",
 ] as const;
 
 export type OracleMode = (typeof ORACLE_MODES)[number];
