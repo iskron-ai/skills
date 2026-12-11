@@ -383,7 +383,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.27.0";
+var VERSION = "8.27.1";
 
 // js/delivery/words/asks.ts
 var ASK = {
@@ -2826,7 +2826,8 @@ function stripBlock(text4, root) {
   return bom + ["---", ...kept4, "---", ...tail2].join(eol);
 }
 function migrateLegacyCover(dir, cover = COVER, authDir) {
-  if (!cover.bindingFile || cover.noMigrate || isLinkedWorktree(dir)) return false;
+  if (!cover.bindingFile || cover.noMigrate || !cover.allowLinkedWorktree && isLinkedWorktree(dir))
+    return false;
   const target = join5(dir, cover.bindingFile);
   if (existsSync2(target)) return false;
   const agentsPath = join5(dir, cover.file);
@@ -2840,7 +2841,7 @@ function migrateLegacyCover(dir, cover = COVER, authDir) {
   const block = coverBlock(text4, cover.root);
   if (!block) return false;
   const contractRaw = block.get("contract")?.trim();
-  if (contractRaw && /^\d+$/.test(contractRaw) && Number(contractRaw) < CONTRACT_SUPPORT.minimum) {
+  if (!cover.allowUnsupportedContract && contractRaw && /^\d+$/.test(contractRaw) && Number(contractRaw) < CONTRACT_SUPPORT.minimum) {
     return false;
   }
   const graph = block.get("graph")?.trim();
