@@ -19,66 +19,49 @@ on:
     branches: [main]
   pull_request:
 
+# One CI run per open PR at a time; every push to main runs on its own. A PR
+# group keyed by the merge ref cancels that PR's older run — its head is
+# superseded anyway, and the new head gets a full run of every job, so no
+# check is left without a result on the SHA a merge would use. Pushes to main
+# share no group: a group with cancel-in-progress: false still keeps only one
+# pending run, so a third push would silently cancel the second while it
+# waits — a release squash merge could then lose the post-merge CI and the
+# outputs lock's before..HEAD walk of exactly its commits, which no later run
+# repeats. A per-sha group keeps every push running, as before any
+# concurrency block; the group carries this workflow's name, so it can never
+# cancel a release-please or Live run of the same ref.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
-  validate:
-    name: Validate skill frontmatter
+  # The five prose gates each run in seconds, but a job of its own is billed a
+  # full runner minute — so they share one job and one checkout/node setup,
+  # every former check keeping its own named step.
+  static-checks:
+    name: Static checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - run: make validate
-
-  bundles-in-sync:
-    name: .skill bundles match source
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - name: Verify committed bundles match skills/ (bytes)
+      - name: Validate skill frontmatter
+        run: make validate
+      - name: .skill bundles match source
         run: make check-bundles
-
-  surface-lint:
-    name: Corpus matches the surface snapshot
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - name: Lint tool names and enum values against fixtures/surface.json
+      - name: Corpus matches the surface snapshot
         run: make check-surface
-
-  core-boundary:
-    name: Bridge core names no delivery
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - name: No Cyrillic, product name or L( in js/{bridge,shared,opencode,extension,watchdog,cli}
+      - name: Bridge core names no delivery
         run: make check-core
-
-  api-paths:
-    name: Api addresses only in js/shared/api
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - name: No api door path outside the area modules of js/shared/api
+      - name: Api addresses only in js/shared/api
         run: make check-api-paths
 
   js:
-    name: Shipped JS — lint, types, outputs, behaviour
+    name: Shipped JS — lint, types, outputs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -121,6 +104,81 @@ jobs:
         env:
           PUSH_BEFORE: ${{ github.event.before }}
         run: bash scripts/check-outputs-frozen.sh
+      # The bridge's callback rungs sit in 42000–43999, inside Linux's ephemeral range: under the
+      # suites' own load the runner's sockets can hold every rung, and a probe meets «all candidate
+      # callback ports are held» that is not its subject. The ladder is proven by its own squatter probes.
+      - name: Ephemeral ports off the callback rungs
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="44000 60999"
+
+  # The behavioural suites are the PR's long pole (the audit: ~33 min of a
+  # 33.5 min median wait): one runner over every file. On PRs they run as a
+  # matrix of shards — scripts/test-shard.mjs splits js/tests/*.test.mjs into
+  # time-balanced shards by the committed scripts/test-timings.json, and every
+  # shard runs the same runner with the same flags as `make test`, against the
+  # dev build its own `make test-shard` builds. PRs only: a push to main runs
+  # the suite once, with coverage, in the coverage job below — running both
+  # there would bill every suite twice per push.
+  tests:
+    name: Behavioural suites — shard ${{ matrix.shard }}
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      # One red shard should not cancel the others mid-run: their results say
+      # which files to look at.
+      fail-fast: false
+      matrix:
+        shard: [1/5, 2/5, 3/5, 4/5, 5/5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # The floor the shipped file claims (global WebSocket): the suites run
+          # here so the claim stays proven, not on whatever is newest.
+          node-version-file: .nvmrc
+      - name: npm cache key
+        id: npm-cache-key
+        run: |
+          echo "dir=$(npm config get cache)" >> "$GITHUB_OUTPUT"
+          echo "key=node-cache-$RUNNER_OS-$(node -p process.arch)-npm-${{ hashFiles('js/package-lock.json') }}" >> "$GITHUB_OUTPUT"
+      # Restore only: CI's js job is the one that saves this cache (node #6988).
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.npm-cache-key.outputs.dir }}
+          key: ${{ steps.npm-cache-key.outputs.key }}
+      - run: make deps
+      # The bridge's callback rungs sit in 42000–43999, inside Linux's ephemeral range: under the
+      # suites' own load the runner's sockets can hold every rung, and a probe meets «all candidate
+      # callback ports are held» that is not its subject. The ladder is proven by its own squatter probes.
+      - name: Ephemeral ports off the callback rungs
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="44000 60999"
+      - name: Behavioural suites — shard ${{ matrix.shard }} against the dev build of js/ in dist/dev (fake NKS + OAuth, fake bridge, fake socket)
+        run: make test-shard SHARD=${{ matrix.shard }}
+
+  # The behavioural suite on main: exactly what it was — the full unsharded
+  # run with the coverage includes (the PR matrix above collects no coverage,
+  # and main does not run the shards), on pushes to main only.
+  coverage:
+    name: Behavioural suites with coverage (main)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # The floor the shipped file claims (global WebSocket): the suites run
+          # here so the claim stays proven, not on whatever is newest.
+          node-version-file: .nvmrc
+      - name: npm cache key
+        id: npm-cache-key
+        run: |
+          echo "dir=$(npm config get cache)" >> "$GITHUB_OUTPUT"
+          echo "key=node-cache-$RUNNER_OS-$(node -p process.arch)-npm-${{ hashFiles('js/package-lock.json') }}" >> "$GITHUB_OUTPUT"
+      # Restore only: CI's js job is the one that saves this cache (node #6988).
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.npm-cache-key.outputs.dir }}
+          key: ${{ steps.npm-cache-key.outputs.key }}
+      - run: make deps
       # The bridge's callback rungs sit in 42000–43999, inside Linux's ephemeral range: under the
       # suites' own load the runner's sockets can hold every rung, and a probe meets «all candidate
       # callback ports are held» that is not its subject. The ladder is proven by its own squatter probes.

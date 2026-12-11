@@ -166,6 +166,7 @@ Markdown `skills/<name>/SKILL.md` (+ `references/*.md`) на скилл — об
 | Граница ядра моста | `make check-core` (офлайн): в `js/{bridge,shared,opencode,extension,watchdog,cli}` ни кириллицы, ни имени продукта, ни вызова `L(` — в тексте и в пути |
 | Адреса api только в модулях областей | `make check-api-paths` (офлайн): путь двери api в `js/{bridge,shared,opencode,extension,watchdog,cli,dsh}` вне `js/shared/api/` роняет гейт (#12838) |
 | Все пробы отгружаемого кода | `make test` (офлайн, против собранных выходов: фейк NKS + OAuth, подставные мост и сокет; `make test-coverage` — с покрытием) |
+| Один осколок поведенческих прогонов | `make test-shard SHARD=i/N` — тот же прогон и те же флаги на части файлов (матрица CI; делит `scripts/test-shard.mjs` поровну по `scripts/test-timings.json`) |
 | Пробы по предметам | `make test-extension` (pi), `make test-opencode`, `make test-codex`, `make test-watchdog`, `make test-stand`, `make test-update` (под `ISKRON_BRIDGE_NO_UPDATE=1`) — все входят в `make test` |
 | Пробы моста под Bun OpenCode | `ISKRON_NODE=$(which opencode) BUN_BE_BUN=1 make test` — условие «Node не нужен» |
 | Ревизор области плагинов ритуалов OpenCode | `node scripts/check-ritual-scope.mjs [репо...]` (= `check-rituals` dev-сборки моста): код 1 — плагин пишет в сессию чужого каталога, ломает хук в своей или не загрузился |
