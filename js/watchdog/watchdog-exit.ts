@@ -60,10 +60,32 @@ export function runWatchdogExit(argv: string[]): void {
   let batch: Frame[] = []; // the current batch's frames, its count if it did not wake
   const riders: Frame[][] = []; // count-only batches, as frames until a wake-up (heldText)
   const riderIds: string[] = [];
-  const pendingText: string[] = [];
+  const pendingGroups: Frame[][] = [];
+  const pendingShown: Shown[] = [];
+  const pendingRaw: string[] = [];
   const pendingIds = new Set<string>();
   let wakeTimer: ReturnType<typeof setTimeout> | undefined;
   const has = (k: string): boolean => seen.has(k) || pendingIds.has(k);
+  const flush = (): void => {
+    // A case shown more than once in this wake gets one shared count and header.
+    const cases = new Map<string, Frame[]>();
+    for (const { frame } of pendingShown) {
+      const room = frame.room as { seq?: unknown; id?: unknown; realm?: unknown } | undefined;
+      const number = room?.seq ?? room?.id;
+      if (number == null) continue;
+      const key = JSON.stringify([room?.realm ?? frame.realm ?? "", number]);
+      const group = cases.get(key) ?? [];
+      group.push(frame);
+      cases.set(key, group);
+    }
+    const counted = new Set(pendingGroups.flat());
+    for (const group of cases.values()) {
+      if (group.length > 1) pendingGroups.push(group.filter((frame) => !counted.has(frame)));
+    }
+    for (const s of [...heldText(pendingGroups, (k) => seen.has(k), pendingShown), ...pendingRaw])
+      wake(s);
+    for (const k of pendingIds) noteSeen(seenPath, k, seen);
+  };
   const hold = (): void => {
     if (head) riders.push(batch);
     riders.splice(0, Math.max(0, riders.length - 100)); // the oldest go: the count is bounded
@@ -88,8 +110,9 @@ export function runWatchdogExit(argv: string[]): void {
             ids: string[],
             raw: string | null = null,
           ): void => {
-            for (const s of [...heldText(groups, has, shown), ...(raw === null ? [] : [raw])])
-              pendingText.push(s);
+            pendingGroups.push(...groups);
+            pendingShown.push(...shown);
+            if (raw !== null) pendingRaw.push(raw);
             const keys = [
               ...riderIds.splice(0),
               ...ids,
@@ -97,8 +120,7 @@ export function runWatchdogExit(argv: string[]): void {
             ];
             for (const k of keys) pendingIds.add(k);
             wakeTimer ??= setTimeout(() => {
-              for (const s of pendingText) wake(s);
-              for (const k of pendingIds) noteSeen(seenPath, k, seen);
+              flush();
               process.exit(0);
             }, 200);
           };
@@ -166,7 +188,10 @@ export function runWatchdogExit(argv: string[]): void {
           break;
         case "released":
           note(wd().bridgeReleasedSocket(ev.text ?? ""));
-          if (ev.own) process.exit(0); // an own close/revoke is not the bridge leaving (#6638)
+          if (ev.own) {
+            flush(); // close/revoke sends its last batch before release (#6638)
+            process.exit(0);
+          }
           break;
         default:
           if (ev.kind === "note" && ev.batch) head = true; // a batch head goes by its frames
