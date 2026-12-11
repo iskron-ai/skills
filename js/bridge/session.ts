@@ -141,7 +141,8 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
   const rl = createInterface({ input: io.input, terminal: false });
   const pending = new Set<Promise<void>>();
   beginPreinitialize();
-  let settled = false;
+  let generation = 0;
+  let previousInit: Promise<void> | null = null;
   // Lines arrive in the writer's scope (the daemon's seam socket): run them in the session's.
   rl.on(
     "line",
@@ -164,16 +165,19 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
         deliver(msg, () => (initialized = true)).catch((e) =>
           log(`unexpected: ${(e as Error)?.stack || errorMessage(e)}`),
         );
-      if (msg.method === "initialize" && !settled) initializeArrived();
-      let p = run();
+      let p: Promise<void>;
       if (msg.method === "initialize") {
-        p = p.then(() => {
-          if (!settled) {
-            settlePreinitialize(initialized);
-            settled = true;
-          }
+        const current = ++generation;
+        if (current > 1) beginPreinitialize();
+        initializeArrived();
+        p = (previousInit ? previousInit.then(run) : run()).then(() => {
+          if (current === generation) settlePreinitialize(initialized);
         });
-      }
+        previousInit = p;
+        void p.finally(() => {
+          if (previousInit === p) previousInit = null;
+        });
+      } else p = run();
       pending.add(p);
       p.finally(() => pending.delete(p));
     }),

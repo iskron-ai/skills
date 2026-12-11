@@ -278,6 +278,32 @@ test("initialize arrival cancels a deadline already started by a waiting call", 
   });
 });
 
+test("a repeated initialize gates later calls without a concurrent reopen", async () => {
+  await withFake(async ({ fake, bridge }) => {
+    const b = bridge();
+    await handshake(b);
+    await fake.control({ init_hold: true });
+    const offset = fake.state.mcpRequests.length;
+    const init = b.request("initialize", INIT, 2);
+    await waitFor("second initialize", () =>
+      fake.state.mcpRequests.slice(offset).some((r) => r.msg.method === "initialize"),
+    );
+    const list = b.request("tools/list", {}, 3);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    } finally {
+      await fake.control({ init_hold: false });
+    }
+    assert.ok((await init).result);
+    assert.ok((await list).result?.tools);
+    const ids = fake.state.mcpRequests
+      .slice(offset)
+      .filter((r) => r.msg.method === "initialize")
+      .map((r) => r.msg.id);
+    assert.deepEqual(ids, [2]);
+  });
+});
+
 test("local refusal is immediate while initialize and an upstream call are held", async () => {
   await withFake(async ({ fake, bridge }) => {
     await fake.control({ init_hold: true });
