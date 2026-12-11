@@ -55,7 +55,7 @@ description: "Только для сессий, где открыт тул iskro
 
 ## 4. Маятник возврата и локальный субагент `oracle-architect`
 
-Сигнал `_meta["iskron/mediator"].pendulum` и подсказка ответа указывают следующий шаг: `settled` — ответ завершён; `need_world_probe` — проверь носитель и верни наблюдение в `provenance`; `need_neighbor_seam` — согласуй шов через `iskron_collab`; `need_owner_will` — вынеси выбор человеку карточкой через `iskron_collab`; `escalate_subagent` — подними локального субагента.
+Сигнал `_meta["iskron/mediator"].pendulum` и подсказка ответа указывают следующий шаг: `settled` — ответ завершён; `need_world_probe` — сам исследуй код или мир; `need_independent_witness` — поручи независимому `verifier` холодную проверку по правилу реальности; `need_neighbor_seam` — согласуй шов через `iskron_collab`; `need_owner_will` — вынеси выбор человеку карточкой через `iskron_collab`; `escalate_subagent` — подними локального субагента. Учитывай `locus` и `missing`, если они переданы. После каждого незавершённого исхода обязательно вернись в `iskron_oracle` с наблюдением, вердиктом, соглашением или решением в `provenance`.
 
 Для многоконтурного проектирования и двусторонней сверки кода с графом используй стандартного `oracle-architect` с собственным мостом `--satellite --capabilities oracle` на сильной модели харнеса, без зашитого пина модели.
 

@@ -6,6 +6,7 @@ import type { JsonRpcMessage } from "./types.ts";
 const values: readonly string[] = [
   "settled",
   "need_world_probe",
+  "need_independent_witness",
   "need_neighbor_seam",
   "need_owner_will",
   "escalate_subagent",
@@ -38,9 +39,24 @@ export function withPendulum(
       : ORACLE_PATTERNS.escalateSubagent.test(inquiry)
         ? "escalate_subagent"
         : "settled";
-  result._meta = { ...meta, [key]: { ...mediator, pendulum } };
+  result._meta = {
+    ...meta,
+    [key]: {
+      ...mediator,
+      pendulum,
+      ...(pendulum !== "settled" && typeof mediator.return_to_oracle !== "boolean"
+        ? { return_to_oracle: true }
+        : {}),
+    },
+  };
   if (trigger === "tool" && pendulum !== "settled" && Array.isArray(result.content)) {
-    result.content.push({ type: "text", text: words(ORACLE_WORDS).pendulumHint(pendulum) });
+    const context = ["locus", "missing"]
+      .flatMap((key) => (typeof mediator[key] === "string" ? [`${key}: ${mediator[key]}`] : []))
+      .join("; ");
+    result.content.push({
+      type: "text",
+      text: `${words(ORACLE_WORDS).pendulumHint(pendulum)}${context ? ` (${context})` : ""}`,
+    });
   }
   return reply;
 }

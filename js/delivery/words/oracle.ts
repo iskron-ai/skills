@@ -36,7 +36,12 @@ export interface OracleToolWords {
   completenessNote: (showRefs?: boolean) => string;
 }
 export type OraclePendulum =
-  "settled" | "need_world_probe" | "need_neighbor_seam" | "need_owner_will" | "escalate_subagent";
+  | "settled"
+  | "need_world_probe"
+  | "need_independent_witness"
+  | "need_neighbor_seam"
+  | "need_owner_will"
+  | "escalate_subagent";
 
 export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
   ru: {
@@ -45,10 +50,10 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
         settled: "",
         need_world_probe:
           "Проверьте названный носитель в коде или мире и вернитесь к оракулу с наблюдением в provenance.",
-        need_neighbor_seam: `Согласуйте шов с соседней ролью через ${tool("collab")}.`,
-        need_owner_will: `Вынесите выбор владельцу карточкой через ${tool("collab")}.`,
-        escalate_subagent:
-          "Не раздувайте главную сессию: поднимите локального oracle-architect на сильной модели харнеса.",
+        need_independent_witness: `Поручите независимому verifier холодную проверку по правилу реальности; верните вердикт в ${tool("oracle")} через provenance.`,
+        need_neighbor_seam: `Согласуйте шов с соседней ролью через ${tool("collab")}; верните ответ в ${tool("oracle")} через provenance.`,
+        need_owner_will: `Вынесите выбор владельцу карточкой через ${tool("collab")}; верните решение в ${tool("oracle")} через provenance.`,
+        escalate_subagent: `Поднимите локального oracle-architect на сильной модели; верните результат в ${tool("oracle")} через provenance.`,
       })[value],
     description: () =>
       `[мост] Единая смысловая дверь к знаниям и структуре графа (${tool("oracle")}) по трёхчастному обращению (what — о чём, why — зачем для твоего шага, provenance — откуда знание или чем проверено): ориентировка в области работы, поиск прошлых решений и оснований, проверка затронутых соседей, избирательный подбор и запись правил проверки реальности, проектирование и запись знаний без ручной работы с онтологией. Мост сам прикладывает историю диалога сессии, привязку .${PRODUCT}.yaml, занятое место и окно текущей работы, подбирает нужные микро-скиллы и отдаёт чистый ответ на живом языке предметной области и пользователя. Перед первой записью займи место роли через ${tool("stand")}.`,
@@ -98,10 +103,10 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
         settled: "",
         need_world_probe:
           "Check the named carrier in code or the world and return to the oracle with observed evidence in provenance.",
-        need_neighbor_seam: `Coordinate the seam with the neighboring role via ${tool("collab")}.`,
-        need_owner_will: `Ask the owner to choose using a card via ${tool("collab")}.`,
-        escalate_subagent:
-          "Keep the main session lean: launch a local oracle-architect on a strong harness model.",
+        need_independent_witness: `Ask an independent verifier for a cold check against the reality rule; return its verdict to ${tool("oracle")} in provenance.`,
+        need_neighbor_seam: `Coordinate the seam with the neighboring role via ${tool("collab")}; return the agreement to ${tool("oracle")} in provenance.`,
+        need_owner_will: `Ask the owner to choose using a card via ${tool("collab")}; return the decision to ${tool("oracle")} in provenance.`,
+        escalate_subagent: `Launch a local oracle-architect on a strong harness model; return its result to ${tool("oracle")} in provenance.`,
       })[value],
     description: () =>
       `[bridge] Unified semantic gateway to graph knowledge (${tool("oracle")}) via a three-part inquiry (what — subject, why — purpose for your current step, provenance — how it is known or witnessed): orient, recall decisions and grounds, inspect impact, select or record reality-verification rules, design, and record knowledge in the living language of the user's domain. Take a seat via ${tool("stand")} before the first write.`,
