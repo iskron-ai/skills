@@ -737,18 +737,44 @@ test("mechanical circuit breaker (#12984 v2, #13007, #13008) allows one cross-me
       );
       return;
     }
+    // Wire observation: LAB 2026-12-11, nks-mcp 0.173.0 -> nks-agents v0.61.1,
+    // граф @nks/nks-dev, #13041, дело №6485: both re-entry and empty why
+    // return HTTP 200 with a JSON-RPC result.isError and the text below.
     if (body.method === "tools/call") {
       upstreamCalls++;
       const chain = body.params?.arguments?.client_context?.mediator_chain ?? [];
       const mediator = body.params.name === "iskron_collab" ? "collab" : "oracle";
       if (chain.includes(mediator)) {
-        res.writeHead(409, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: `${mediator} is already in the chain` }));
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: `Ошибка: Служба посредников ответила HTTP 409: ${mediator} is already in the chain.`,
+                },
+              ],
+            },
+          }),
+        );
         return;
       }
       if (mediator === "oracle" && !body.params.arguments.why) {
-        res.writeHead(400, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: "why must not be empty" }));
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              isError: true,
+              content: [{ type: "text", text: "Ошибка: why обязателен и не может быть пустым." }],
+            },
+          }),
+        );
         return;
       }
       res.writeHead(200, { "content-type": "application/json" });
