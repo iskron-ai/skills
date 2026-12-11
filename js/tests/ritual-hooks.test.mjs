@@ -91,6 +91,32 @@ test("regression: double-quoted command substitution exposes only shell commands
   }
 });
 
+test("regression: substitution suffix stays attached to its outer command", (t) => {
+  const { dir, a } = quietRepos();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const command of [
+    'echo "$(printf x)gh pr merge 12 --squash"',
+    'echo "$(printf x)git push -q origin x"',
+    "echo $(printf x)gh pr merge 12 --squash",
+  ]) {
+    const call = { command, output: "", exit: 0 };
+    assert.equal(merged(call), false, command);
+    assert.equal(pushed(call, a), false, command);
+  }
+  assert.equal(
+    merged({
+      command: 'result="$(gh pr merge 12 --squash)"',
+      output: "✓ Squashed and merged pull request o/r#12",
+      exit: 0,
+    }),
+    true,
+  );
+  assert.equal(
+    merged({ command: 'echo "$(printf x)" && gh pr merge 12 --squash', output: "", exit: 0 }),
+    true,
+  );
+});
+
 test("ritual judging remains bounded on adversarial shell input", () => {
   for (const prefix of ["echo x", "git push", "git checkout main"]) {
     for (const tail of ["(".repeat(120), "\n  x".repeat(120)]) {
