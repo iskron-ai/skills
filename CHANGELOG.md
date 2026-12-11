@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.29.2](https://github.com/iskron-ai/skills/compare/v8.29.1...v8.29.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **bridge:** eliminate ritualjudge ReDoS and fail over on daemon ack timeout ([#1032](https://github.com/iskron-ai/skills/issues/1032)) ([775d6ed](https://github.com/iskron-ai/skills/commit/775d6ed63387d775ee27576631b6b65c59474df6))
+
 ## [8.29.1](https://github.com/iskron-ai/skills/compare/v8.29.0...v8.29.1) (2026-12-11)
 
 
