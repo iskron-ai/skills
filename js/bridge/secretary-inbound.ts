@@ -1,11 +1,6 @@
 // Inbound live-channel filter and proactive `steer` / `followUp` / `silent` dispatcher
 // for the agent-secretary (graph @nks/nks-dev, nodes #12979, #12982).
-import {
-  envName,
-  ORACLE_PATTERNS,
-  sanitizeMediatorProse,
-  SECRETARY_PROMPTS,
-} from "../delivery/index.ts";
+import { envName, sanitizeMediatorProse, SECRETARY_PROMPTS } from "../delivery/index.ts";
 import { addressedToMine } from "../shared/addressed.ts";
 import { type Frame } from "../shared/channel.ts";
 import { isGraphInbox } from "../shared/graph-inbox.ts";
@@ -178,11 +173,14 @@ async function flushInboundBatch(): Promise<void> {
   const hasClosing = active.some((it) => /closing|closed/i.test(it.kind));
   const hasDirectAsk = active.some((it) => it.addressed && /ask|question|answer/i.test(it.kind));
   const hasDirectAnswer = active.some((it) => it.addressed && /\banswer\b/i.test(it.kind));
-  const onlyPeerAck =
+  const onlyBarePeerAck =
     !hasHuman &&
     !hasClosing &&
-    active.every((it) => /\back\b/i.test(it.kind) && !ORACLE_PATTERNS.actionableAck.test(it.text));
-  if (onlyPeerAck) {
+    active.every(
+      (it) =>
+        /\back\b/i.test(it.kind) && (!it.text || it.text.toLowerCase() === it.kind.toLowerCase()),
+    );
+  if (onlyBarePeerAck) {
     for (const it of active) {
       st.inboxRing.push({ ...it, posture: "silent" });
       while (st.inboxRing.length > MAX_INBOX) st.inboxRing.shift();

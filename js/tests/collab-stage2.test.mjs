@@ -24,7 +24,14 @@ async function launch(t, refuse) {
     if (req.method === "GET") {
       res.end(JSON.stringify({ data: [{ id: "deepseek-v4.1-flash" }] }));
     } else {
-      requests.push(JSON.parse(Buffer.concat(chunks).toString()));
+      const reqBody = JSON.parse(Buffer.concat(chunks).toString());
+      requests.push(reqBody);
+      const messages = JSON.stringify(reqBody.messages);
+      const content = messages.includes("Нужно пояснение к принятому решению")
+        ? '{"posture":"steer","summary":"нужно пояснение к решению"}'
+        : messages.includes("differs: field is top-level")
+          ? '{"posture":"follow_up","summary":"deferred"}'
+          : '{"posture":"silent","summary":""}';
       res.end(
         JSON.stringify({
           model: "deepseek-v4.1-flash",
@@ -32,7 +39,7 @@ async function launch(t, refuse) {
             {
               message: {
                 role: "assistant",
-                content: '{"posture":"follow_up","summary":"deferred"}',
+                content,
               },
             },
           ],
@@ -133,7 +140,30 @@ test("register fallback and local ack/answer triage", async (t) => {
   const before = delivered(bridge).length;
   await send(fake, {
     type: "message",
-    id: "ack-1",
+    id: "ack-bare",
+    event_kind: "room.ack",
+    realm: "@nks/nks-dev",
+    karta_seq: 931,
+    to_standing: "@tester:seat",
+    addressee: { standing: "@tester:seat" },
+    room: { seq: 6459 },
+    line: {
+      kind: "ack",
+      entry_id: "12",
+      refers_to: "11",
+      author: { standing: "@peer:api" },
+      done: "",
+      fields: { to: { standing: "@tester:seat" } },
+    },
+    provenance: { via: "room", from_standing: "@peer:api", from_karta_seq: 48 },
+    body: "",
+  });
+  await pause();
+  assert.equal(requests.length, 0);
+  assert.equal(delivered(bridge).length, before);
+  await send(fake, {
+    type: "message",
+    id: "ack-routine",
     event_kind: "room.ack",
     realm: "@nks/nks-dev",
     karta_seq: 931,
@@ -148,15 +178,15 @@ test("register fallback and local ack/answer triage", async (t) => {
       done: "Accepted",
       fields: { to: { standing: "@tester:seat" } },
     },
-    provenance: { via: "room", from_standing: "@peer:api", from_karta_seq: 48 },
+    provenance: { via: "room", from_standing: "@peer:api" },
     body: "Accepted",
   });
   await pause();
-  assert.equal(requests.length, 0);
+  assert.equal(requests.length, 1);
   assert.equal(delivered(bridge).length, before);
   await send(fake, {
     type: "message",
-    id: "ack-cancel",
+    id: "ack-clarify",
     event_kind: "room.ack",
     realm: "@nks/nks-dev",
     karta_seq: 931,
@@ -168,17 +198,22 @@ test("register fallback and local ack/answer triage", async (t) => {
       entry_id: "13",
       refers_to: "11",
       author: { standing: "@peer:api" },
-      done: "Отмена прошлого решения, уточни формат",
+      done: "Нужно пояснение к принятому решению",
       fields: { to: { standing: "@tester:seat" } },
     },
     provenance: { via: "room", from_standing: "@peer:api" },
-    body: "Отмена прошлого решения, уточни формат",
+    body: "Нужно пояснение к принятому решению",
   });
   await pause();
-  assert.equal(requests.length, 1, JSON.stringify({ notifications: bridge.notifications, stderr: bridge.stderr }));
+  assert.equal(
+    requests.length,
+    2,
+    JSON.stringify({ notifications: bridge.notifications, stderr: bridge.stderr }),
+  );
   await until(
-    () => bridge.notifications.some((n) => n.params?.data?.secretaryDelivery === "followUp"),
-    "actionable ack follow-up",
+    () =>
+      delivered(bridge).filter((n) => n.params?.data?.secretaryDelivery === "steer").length === 1,
+    "actionable ack steer",
   );
   await send(fake, {
     type: "message",
@@ -201,8 +236,9 @@ test("register fallback and local ack/answer triage", async (t) => {
     body: "differs: field is top-level",
   });
   await pause();
+  assert.equal(requests.length, 3);
   assert.ok(
-    bridge.notifications.some((n) => n.params?.data?.secretaryDelivery === "steer"),
+    delivered(bridge).filter((n) => n.params?.data?.secretaryDelivery === "steer").length === 2,
     JSON.stringify({ notifications: bridge.notifications, requests, stderr: bridge.stderr }),
   );
 });
@@ -247,7 +283,7 @@ test("hello secretary bypasses local triage, disappearance restores it", async (
     karta_seq: 931,
     to_standing: seat.standing,
     event_kind: "room.ack",
-    body: "Accepted",
+    body: "",
     provenance: { from_standing: "@peer:api" },
   });
   await pause();
@@ -266,7 +302,7 @@ test("hello secretary bypasses local triage, disappearance restores it", async (
     karta_seq: 931,
     to_standing: seat.standing,
     event_kind: "room.ack",
-    body: "Accepted",
+    body: "",
     provenance: { from_standing: "@peer:api" },
   });
   await pause();
