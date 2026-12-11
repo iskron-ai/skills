@@ -585,7 +585,8 @@ export async function startFakeNks(opts = {}) {
     if (p === "/api/people/v1/whoami" && req.method === "GET") {
       if (req.headers.authorization !== `Bearer ${st.pat}` || req.headers["x-nks-realm"])
         return json(res, 401, {});
-      return opts.peopleId ? json(res, 200, { id: opts.peopleId }) : json(res, 404, {});
+      const id = st.peopleId ?? opts.peopleId;
+      return id ? json(res, 200, { id }) : json(res, 404, {});
     }
 
     // Резолвер api после выпуска (дело №1571 [82]–[89]): прямой вызов читает @owner/slug, UUID и

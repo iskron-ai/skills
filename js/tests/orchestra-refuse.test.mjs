@@ -7,7 +7,7 @@
 //
 // ISKRON_BRIDGE_PATH aims the probe at any copy of the bridge: before #12929 nothing was posted.
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
@@ -103,6 +103,47 @@ test("a successor remembers a refusal even when the queue omits it", async (t) =
   await o.restartDaemon();
   await o.step();
   assert.equal(o.fake.state.refuses.length, 1, "the successor must not post the same refusal");
+});
+
+test("a successor that learns our UUID recognizes a handle-only receipt", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  await o.queue([invite(3, AIDER)]);
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1);
+  o.fake.state.peopleId = "3c2c0100-51d5-47c4-a81e-5ad937a17b10";
+  await o.queue([invite(3, AIDER)]);
+  await o.restartDaemon();
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1);
+});
+
+test("shutdown flushes a receipt deferred by a busy lock", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  const lock = join(o.dir, "run", "orchestra-refusals.lock");
+  mkdirSync(lock);
+  writeFileSync(join(lock, "owner.json"), "{}");
+  await o.queue([invite(3, AIDER)]);
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1);
+  rmSync(lock, { recursive: true });
+  await o.queue([invite(3, AIDER)]);
+  await o.restartDaemon();
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1);
+});
+
+test("a different UUID with the same handle does not inherit a receipt", async (t) => {
+  const o = await leading(t, {
+    descriptions: withAider,
+    peopleId: "3c2c0100-51d5-47c4-a81e-5ad937a17b10",
+  });
+  await o.queue([invite(3, AIDER)]);
+  await o.step();
+  o.fake.state.peopleId = "3c2c0100-51d5-47c4-a81e-5ad937a17b11";
+  await o.queue([invite(3, AIDER)]);
+  await o.restartDaemon();
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 2);
 });
 
 test("an unreadable refusal registry does not stop a tact", async (t) => {

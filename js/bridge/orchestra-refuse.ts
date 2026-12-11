@@ -8,7 +8,7 @@ import { refusalsOf } from "../shared/api/orchestra.ts";
 import { words } from "../shared/lang.ts";
 import { type Account, accountOf, sameAccount, UUID } from "./orchestra-account.ts";
 import type { Launchers } from "./orchestra-launchers.ts";
-import { namedRefusal, rememberRefusal } from "./orchestra-refusal-store.ts";
+import { namedRefusals, rememberRefusal } from "./orchestra-refusal-store.ts";
 import type { Post } from "./orchestra-refuse-post.ts";
 import type { Run } from "./orchestra-runs.ts";
 
@@ -64,21 +64,58 @@ export const refusedAlready = (
   const code = refusalCode(raw);
   const queue = ourRefusal(source, account);
   if (queue !== null) return queue === code;
-  const key = receiptKey(source, account, server);
-  return named.get(`${authDir}|${key}`) === code || namedRefusal(authDir, key)?.code === code;
+  const found = Object.entries(namedRefusals(authDir))
+    .filter(([key]) => receiptMatches(key, source, account, server))
+    .map(([, value]) => value);
+  for (const [key, value] of named) {
+    const prefix = `${authDir}|`;
+    if (key.startsWith(prefix) && receiptMatches(key.slice(prefix.length), source, account, server))
+      found.push(value);
+  }
+  found.sort((a, b) => b.at - a.at);
+  return found[0]?.code === code;
 };
 
 const receiptKey = (source: Row, account: Account, server: string): string =>
   JSON.stringify([
     server,
-    account.id ? `id:${account.id}` : `handle:${account.handle}`,
+    { id: account.id, handle: account.handle },
     source.realm,
     source.room,
     Number(source.invite),
   ]);
 
+/** Old single-identity keys remain readable; a conflicting pair of UUIDs never matches by handle. */
+function receiptMatches(key: string, source: Row, account: Account, server: string): boolean {
+  try {
+    const value: unknown = JSON.parse(key);
+    if (!Array.isArray(value) || value.length !== 5) return false;
+    const [where, who, realm, room, invite] = value;
+    if (
+      where !== server ||
+      realm !== source.realm ||
+      room !== source.room ||
+      invite !== Number(source.invite)
+    )
+      return false;
+    const prior: Account =
+      typeof who === "string"
+        ? {
+            id: who.startsWith("id:") ? who.slice(3) : "",
+            handle: who.startsWith("handle:") ? who.slice(7) : "",
+          }
+        : {
+            id: typeof who?.id === "string" ? who.id : "",
+            handle: typeof who?.handle === "string" ? who.handle : "",
+          };
+    return sameAccount(prior, account) === true;
+  } catch {
+    return false;
+  }
+}
+
 /** What this daemon has named per call: never the same code twice for the same call. */
-const named = new Map<string, string>();
+const named = new Map<string, { code: string; at: number }>();
 
 /** The refusal's fate: told now, already in the case, answered by a refusal of the door — or
  * nothing settled (not a refusal, the api unreached). */
@@ -102,7 +139,7 @@ export async function refuseRow(
   if (refusedAlready(source, raw, account, authDir, server)) return "already";
   const got = await post(realm, room, invite, code);
   if (got.fate === "unreached") return null;
-  named.set(`${authDir}|${key}`, code);
+  named.set(`${authDir}|${key}`, { code, at: Date.now() });
   if (got.fate === "told") rememberRefusal(authDir, key, code, got.entryId);
   return got.fate;
 }

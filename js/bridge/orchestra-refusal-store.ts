@@ -52,8 +52,10 @@ function read(authDir: string): Record<string, Entry> {
   }
 }
 
-export const namedRefusal = (authDir: string, key: string): Entry | null =>
-  read(authDir)[key] ?? null;
+export const namedRefusals = (authDir: string): Record<string, Entry> => ({
+  ...read(authDir),
+  ...pending.get(authDir),
+});
 
 export function rememberRefusal(
   authDir: string,
@@ -107,7 +109,9 @@ function inspectLock(lock: string): void {
   let stamp: ReturnType<typeof statSync>;
   try {
     stamp = statSync(lock);
-    owner = JSON.parse(readFileSync(join(lock, "owner.json"), "utf8")) as typeof owner;
+    const value: unknown = JSON.parse(readFileSync(join(lock, "owner.json"), "utf8"));
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid");
+    owner = value as typeof owner;
   } catch {
     expireUnknownLock(lock);
     return;
