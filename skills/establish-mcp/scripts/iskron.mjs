@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // js/delivery/version.ts
-var VERSION = "8.29.0";
+var VERSION = "8.29.1";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -24608,16 +24608,15 @@ async function runOracleCall(msg, opts = {}) {
       }
     };
   }
-  const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
   const upstreamReply = await callUpstreamMediator(
     ORACLE_TOOL_NAME,
     {
       what,
-      why,
+      why: why || what,
       provenance,
       realm: realm2,
       show_refs: showRefs,
-      client_context: clientContext
+      client_context: baseContext
     },
     msg.id
   );
@@ -24640,12 +24639,13 @@ async function runOracleCall(msg, opts = {}) {
       at: (/* @__PURE__ */ new Date()).toISOString(),
       session: ctx.sessionKey,
       delegated: "nks-mcp",
-      trigger: clientContext.trigger,
+      trigger: baseContext.trigger,
       show_refs: showRefs,
       ms: Date.now() - started
     });
     return upstreamReply;
   }
+  const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
   const explicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))].slice(0, 8);
   const readSet = new Set(explicitIds);
   const writtenSet = /* @__PURE__ */ new Set();
@@ -24942,7 +24942,7 @@ ${words(ORACLE_PROMPTS).agentCapsule(plan.agentCapsule)}` : "";
   recordOracleTrace({
     at: (/* @__PURE__ */ new Date()).toISOString(),
     session: ctx.sessionKey,
-    trigger: clientContext.trigger,
+    trigger: baseContext.trigger,
     slices: plan.slices,
     agentCapsule: plan.agentCapsule,
     decisionSource: plan.decisionSource,
@@ -25050,7 +25050,6 @@ async function runSecretaryCall(msg) {
       }
     };
   }
-  const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
   const upstreamReply = await callUpstreamMediator(
     COLLAB_TOOL_NAME,
     {
@@ -25060,7 +25059,7 @@ async function runSecretaryCall(msg) {
       realm: realm2,
       ...room2 ? { room: room2 } : {},
       show_refs: showRefs,
-      client_context: clientContext
+      client_context: baseContext
     },
     msg.id
   );
