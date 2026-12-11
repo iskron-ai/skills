@@ -39,6 +39,7 @@ export interface ChildDoors {
 
 export function createChildren(d: ChildDoors) {
   const coming = new Map<string, Promise<unknown>>(); // marker children whose slot is still coming up
+  const narrowing = new Map<string, Promise<Slot>>();
   /**
    * A child session's bridge for its own standing — one per session: a live one is returned,
    * a dead one replaced with its seat memory; get→set is synchronous, so two standing calls of
@@ -77,10 +78,25 @@ export function createChildren(d: ChildDoors) {
   }
 
   async function narrowOracle(sessionID: string, parent?: Slot | null): Promise<Slot> {
+    const pending = narrowing.get(sessionID);
+    if (pending) return pending;
+    const transition = doNarrowOracle(sessionID, parent);
+    narrowing.set(sessionID, transition);
+    try {
+      return await transition;
+    } finally {
+      narrowing.delete(sessionID);
+    }
+  }
+
+  async function doNarrowOracle(sessionID: string, parent?: Slot | null): Promise<Slot> {
     const have = d.slots.get(sessionID);
     if (!have || have.bridge.failure)
       return childSlot(sessionID, parent, undefined, ["--capabilities", "oracle"]);
     if (have.capabilities === "oracle") return have;
+    const deadline = Date.now() + 5_000;
+    while (have.busy > 0 && Date.now() < deadline) await sleep(20);
+    if (have.busy > 0) throw new Error("Cannot narrow a busy child bridge");
     const was = {
       satelliteOf: have.satelliteOf ?? parent?.place ?? null,
       dir: have.dir,

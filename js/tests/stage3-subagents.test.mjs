@@ -28,14 +28,18 @@ test("OpenCode architect keeps narrow capabilities across plugin restart", async
   const events = join(SANDBOX, "stage3-architect.events");
   const resume = join(SANDBOX, "stage3-architect.resume");
   for (const f of [log, calls, events]) writeFileSync(f, "");
-  writeFileSync(resume, JSON.stringify({ resumed: true, key: "child-key" }));
+  writeFileSync(
+    resume,
+    JSON.stringify({ bySession: { child: { resumed: true, key: "child-key" } } }),
+  );
   const env = {
     ISKRON_BRIDGE_PATH: fileURLToPath(new URL("./fake-bridge.mjs", import.meta.url)),
     FB_LOG: log,
     FB_CALLS: calls,
     FB_EVENTS: events,
+    FB_RESUME: resume,
     FB_TOOLS: JSON.stringify(
-      ["iskron_stand", "iskron_collab"].map((name) => ({
+      ["iskron_stand", "iskron_collab", "iskron_orient"].map((name) => ({
         name,
         description: name,
         inputSchema: { type: "object", properties: {} },
@@ -70,8 +74,45 @@ test("OpenCode architect keeps narrow capabilities across plugin restart", async
     assert.match(rootOracle.content, /oracle-architect/);
     assert.doesNotMatch(readFileSync(calls, "utf8"), /iskron_oracle/);
     await first.call("iskron_stand", { realm: "r5", karta: "931" }, "child");
-    await first.call("iskron_oracle", { realm: "r5", what: "test", why: "test" }, "child");
+    const oldChildPid = readFileSync(log, "utf8").trim().split("\n").at(-1).split(/\s+/)[1];
+    appendFileSync(
+      `${events}.${oldChildPid}`,
+      JSON.stringify({
+        kind: "held",
+        automatic: false,
+        key: "child-key",
+        place: { realm: "r5", karta: "931", name: "child" },
+      }) + "\n",
+    );
+    await until(() => first.said().includes("child-key"), "old child held");
+    const refusal = await first.call(
+      "iskron_oracle",
+      { realm: "r5", what: "test", why: "test" },
+      "child",
+      "reviewer",
+    );
+    assert.match(refusal.content, /oracle-architect/);
+    await first.call("iskron_orient", { realm: "r5" }, "child", "reviewer");
+    assert.ok(
+      readFileSync(calls, "utf8")
+        .split("\n")
+        .some((line) => line.includes('"name":"iskron_orient"') && line.includes(oldChildPid)),
+    );
+    await Promise.all(
+      [1, 2].map(() =>
+        first.call("iskron_oracle", { realm: "r5", what: "test", why: "test" }, "child"),
+      ),
+    );
     const lines = readFileSync(log, "utf8").trim().split("\n");
+    assert.equal(lines.filter((line) => /--satellite --capabilities oracle/.test(line)).length, 1);
+    assert.match(readFileSync(calls, "utf8"), /iskron\/suspend/);
+    assert.ok(
+      readFileSync(calls, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map(JSON.parse)
+        .some((call) => call.name === "iskron/resume" && call.arguments.key === "child-key"),
+    );
     const narrow = lines.find((line) => /--satellite --capabilities oracle/.test(line));
     assert.ok(narrow);
     assert.match(readFileSync(calls, "utf8"), /iskron_oracle/);

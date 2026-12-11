@@ -25,11 +25,15 @@ export function inquiryText(what: string, why: string, provenance: string): stri
 }
 
 function inferPendulum(text: string, inquiry: string, provenance: string): OraclePendulum {
-  if (ORACLE_PATTERNS.settled.test(text)) return "settled";
-  if (ORACLE_PATTERNS.needWitness.test(text)) return "need_independent_witness";
-  if (ORACLE_PATTERNS.needProbe.test(text)) return "need_world_probe";
-  if (ORACLE_PATTERNS.needSeam.test(text)) return "need_neighbor_seam";
   if (ORACLE_PATTERNS.needOwner.test(text)) return "need_owner_will";
+  if (ORACLE_PATTERNS.needSeam.test(text)) return "need_neighbor_seam";
+  if (ORACLE_PATTERNS.needProbe.test(text)) return "need_world_probe";
+  const returned =
+    ORACLE_PATTERNS.settled.test(text) &&
+    ORACLE_PATTERNS.returnedSynthesis.test(text) &&
+    !ORACLE_PATTERNS.openAction.test(text);
+  if (!returned && ORACLE_PATTERNS.needWitness.test(text)) return "need_independent_witness";
+  if (ORACLE_PATTERNS.settled.test(text)) return "settled";
   if (
     !CFG.satellite &&
     !ORACLE_PATTERNS.returnedSynthesis.test(provenance) &&

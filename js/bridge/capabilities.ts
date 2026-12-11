@@ -77,7 +77,7 @@ export function downstreamCapabilityAllows(name: string): boolean {
   if (name === tool("oracle")) return hasOracle();
   if (name === tool("collab")) return hasSecretary();
   const caps = CFG.capabilities;
-  if (!caps) return !CFG.satellite || !SETTINGS_TOOLS.has(name);
+  if (!caps) return true;
   if (CASE_TOOLS.has(name)) return caps.has("case");
   if (SETTINGS_TOOLS.has(name))
     return (

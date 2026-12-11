@@ -16,12 +16,35 @@ import { test } from "node:test";
 
 import { handleDaemonHook } from "../bridge/lifecycle-hook-host.ts";
 import { buildClientContext } from "../bridge/oracle-context.ts";
+import { createRites } from "../opencode/rites.ts";
 import { devOracleCapabilities, setDevOracleMode } from "../shared/dev-oracle.ts";
 import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
 import { isMediatorCaps, isNarrowMediatorCaps } from "../shared/mediator-lifecycle.ts";
 import { latchSessionCapabilities, resolveSessionCapabilities } from "../shared/session-caps.ts";
 import { BUILT_RITUALS_HOOK } from "./built.mjs";
 import { setup } from "./ownseat-kit.mjs";
+
+test("OpenCode rites honor explicit graph,case over dev-oracle", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "stage3-rites-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, ".iskron.yaml"), "graph: r5\nagent_role: '931'\n");
+  setDevOracleMode("collab", { dir, authDir: dir });
+  const prior = process.env.ISKRON_BRIDGE_CAPABILITIES;
+  process.env.ISKRON_BRIDGE_CAPABILITIES = "graph,case";
+  t.after(() => {
+    if (prior === undefined) delete process.env.ISKRON_BRIDGE_CAPABILITIES;
+    else process.env.ISKRON_BRIDGE_CAPABILITIES = prior;
+  });
+  const rites = createRites(
+    { location: { directory: dir }, session: { get: async () => ({}) } },
+    () => dir,
+  );
+  await rites.word("explicit-rites");
+  assert.equal(
+    resolveSessionCapabilities("explicit-rites", () => "oracle", dir),
+    "graph,case",
+  );
+});
 
 test("daemon hooks latch raw sessions and handle Antigravity events per conversation", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "stage3-daemon-latch-"));

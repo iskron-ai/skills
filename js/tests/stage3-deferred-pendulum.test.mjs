@@ -32,7 +32,7 @@ test("direct digests defer, strip the tag and never defer human words", () => {
     assert.equal(stackOf(human), "interrupt");
     assert.equal(afterTurn(human), false);
   }
-  assert.equal(deferredMine({ ...digest("native", "hello"), stack: "defer" }), true);
+  assert.equal(deferredMine({ ...digest("native", "hello"), stack: "defer" }), false);
 });
 
 test("Codex holds only the latest deferred digest from each sender", () => {
@@ -170,6 +170,14 @@ test("Russian pendulum inference and settled verdict precedence", () => {
     ["Спросите владельца", "need_owner_will"],
     ["Проверьте носитель в коде", "need_world_probe"],
     ["Reconciliation complete. Independent verifier returned verdict: verified", "settled"],
+    [
+      "Reconciliation complete. Ask an independent verifier for a cold check before acceptance.",
+      "need_independent_witness",
+    ],
+    ["Ткачество завершено; выбор владельца требуется по развилке X", "need_owner_will"],
+    ["Сверка завершена; нужно согласовать шов с соседней ролью", "need_neighbor_seam"],
+    ["проверьте в коде носитель X", "need_world_probe"],
+    ["нужно проверить код", "need_world_probe"],
   ]) {
     const reply = { result: { content: [{ type: "text", text }] } };
     assert.equal(

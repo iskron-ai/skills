@@ -4,13 +4,14 @@ export const ORACLE_PATTERNS = {
   needWitness:
     /(?:independent (?:witness|verifier)|cold (?:check|verifier)|независим[а-яё]*\s+(?:(?:холодн[а-яё]*)\s+)?(?:провер|верификатор|свидетел)|холодн[а-яё]*\s+провер)/i,
   needProbe:
-    /(?:world probe|probe (?:the )?(?:world|code)|check (?:the )?(?:code|carrier|world)|проверьте?\s+(?:код|носител|реальност|мир))/i,
+    /(?:world probe|probe (?:the )?(?:world|code)|check (?:the )?(?:code|carrier|world)|(?:провер[а-яё]*)(?:\s+в\s+коде)?\s+(?:код[а-яё]*|носител[а-яё]*|реальност[а-яё]*|мир[а-яё]*))/i,
   needSeam:
     /(?:neighbor(?:ing)? (?:seam|role)|coordinate (?:the )?seam|согласу[а-яё]*\s+шов|соседн[а-яё]*\s+(?:контур|роль))/i,
   needOwner:
     /(?:owner(?:'s)? (?:choice|will|decision)|ask the owner|выбор владельца|вол[яюи] владельца|спроси[а-яё]*\s+владельца)/i,
   returnedSynthesis:
     /(?:subagent|oracle-architect|verifier|witness|субагент|проверяющ|верификатор)[\s\S]{0,100}(?:returned|reported|result|synthesis|verdict|вернул|результат|синтез|вердикт)/i,
+  openAction: /(?:ask|run|need|must|before|нужн[аоы]|требует|поручи[а-яё]*|запусти[а-яё]*)/i,
   settled:
     /(?:weave (?:is )?(?:complete|settled)|synthesis (?:is )?complete|reconciliation (?:is )?complete|сверка завершена|синтез завершён|ткачество завершено)/i,
   escalateSubagent:

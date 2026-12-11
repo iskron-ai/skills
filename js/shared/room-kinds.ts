@@ -323,8 +323,8 @@ export function deferredDirect(frame: Frame | null | undefined): boolean {
     !!frame &&
     isDirectWord(frame) &&
     (frame.origin ?? classifyOrigin(frame)) !== "human" &&
-    (frame.stack === "defer" ||
-      (typeof frame.body === "string" && /^\[stack:defer\]\r?\n/.test(frame.body)))
+    typeof frame.body === "string" &&
+    /^\[stack:defer\]\r?\n/.test(frame.body)
   );
 }
 

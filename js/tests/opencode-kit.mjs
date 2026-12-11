@@ -512,10 +512,10 @@ export async function plugin(env = {}, ctxOpts = {}) {
     }
     return rec.notes;
   };
-  rec.call = (name, input, sessionID) => {
+  rec.call = (name, input, sessionID, agent = "build") => {
     const t = rec.tools().get(name);
     assert.ok(t, `tool ${name} must be registered`);
-    return t.execute(input, { sessionID, agent: "build", messageID: "m", id: "c" });
+    return t.execute(input, { sessionID, agent, messageID: "m", id: "c" });
   };
   return rec;
 }
