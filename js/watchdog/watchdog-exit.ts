@@ -1,7 +1,7 @@
 // The `watchdog-exit` subcommand: exit on a frame, for harnesses WITHOUT a socket
 // observer, where the only thing turned into an interrupt is a process ending. The
-// bridge holds the socket; this client prints the first real message synchronously and
-// EXITS zero — the exit is the delivery. Service frames go to stderr; a dead token and
+// bridge holds the socket; this client collects a short burst and prints it before
+// EXITING zero — the exit is the delivery. Service frames go to stderr; a dead token and
 // drops while the service is alive are a non-zero exit.
 import { createHash } from "node:crypto";
 import { writeSync } from "node:fs";
@@ -60,6 +60,10 @@ export function runWatchdogExit(argv: string[]): void {
   let batch: Frame[] = []; // the current batch's frames, its count if it did not wake
   const riders: Frame[][] = []; // count-only batches, as frames until a wake-up (heldText)
   const riderIds: string[] = [];
+  const pendingText: string[] = [];
+  const pendingIds = new Set<string>();
+  let wakeTimer: ReturnType<typeof setTimeout> | undefined;
+  const has = (k: string): boolean => seen.has(k) || pendingIds.has(k);
   const hold = (): void => {
     if (head) riders.push(batch);
     riders.splice(0, Math.max(0, riders.length - 100)); // the oldest go: the count is bounded
@@ -76,7 +80,6 @@ export function runWatchdogExit(argv: string[]): void {
           }
           const id = frameId(ev);
           const f = ev.frame ?? null;
-          const has = (k: string): boolean => seen.has(k);
           // Deliver first, then mark what was printed (seen.ts deliveryKeys); the exit IS the
           // delivery. Marking before the wake-up would lose the frame on a death in between.
           const deliver = (
@@ -84,19 +87,23 @@ export function runWatchdogExit(argv: string[]): void {
             shown: Shown[],
             ids: string[],
             raw: string | null = null,
-          ): never => {
+          ): void => {
             for (const s of [...heldText(groups, has, shown), ...(raw === null ? [] : [raw])])
-              wake(s);
+              pendingText.push(s);
             const keys = [
               ...riderIds.splice(0),
               ...ids,
               ...shown.flatMap((s) => deliveryKeys(s.frame)),
             ];
-            for (const k of keys) noteSeen(seenPath, k, seen);
-            process.exit(0);
+            for (const k of keys) pendingIds.add(k);
+            wakeTimer ??= setTimeout(() => {
+              for (const s of pendingText) wake(s);
+              for (const k of pendingIds) noteSeen(seenPath, k, seen);
+              process.exit(0);
+            }, 200);
           };
           if (!ev.batch) {
-            if (seen.has(id)) return note(wd().seenEarlier(id));
+            if (has(id)) return note(wd().seenEarlier(id));
             const raw = ev.raw ?? "";
             const one = f ? [{ frame: f, text: (w: boolean) => frameToText(f, raw, w) }] : [];
             return deliver(riders.splice(0), one, [id], f ? null : raw);
@@ -111,7 +118,7 @@ export function runWatchdogExit(argv: string[]): void {
             fresh = false;
           }
           if (f) batch.push(f);
-          if (seen.has(id)) note(wd().seenEarlier(id));
+          if (has(id)) note(wd().seenEarlier(id));
           else {
             fresh = true;
             if (ev.batch.folded) folded.push(id);
