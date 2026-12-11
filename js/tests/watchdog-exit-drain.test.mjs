@@ -13,7 +13,13 @@ test("one exit drains the unseen ring and the next arm waits", async (t) => {
   await fake.control({ ws_send_many: messages });
   await pause(500);
   const arm = () => {
-    const proc = spawn(NODE, [FILE, "watchdog-exit", "proba--931--_nks_nks-dev", "--auth-dir", dir]);
+    const proc = spawn(NODE, [
+      FILE,
+      "watchdog-exit",
+      "proba--931--_nks_nks-dev",
+      "--auth-dir",
+      dir,
+    ]);
     const out = { text: "", err: "" };
     proc.stdout.on("data", (chunk) => (out.text += chunk));
     proc.stderr.on("data", (chunk) => (out.err += chunk));

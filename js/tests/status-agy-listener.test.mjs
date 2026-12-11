@@ -18,23 +18,47 @@ test("agy status distinguishes an attached local listener from the upstream sock
   let listener;
   try {
     (await entrance(dir)).close();
-    link = await connectSeam(seamSocketPath(dir), helloFrame({
-      build: "v7.9.0+test", path: BRIDGE, argv: [fake.mcpUrl, "--auth-dir", dir],
-      patSha: patShaOf("status-pat"),
-    }), 3000);
-    await rpc(link, "initialize", {
-      protocolVersion: "2025-06-18", capabilities: {},
-      clientInfo: { name: "antigravity-client", version: "1" },
-    }, 1);
-    const stood = await rpc(link, "tools/call", {
-      name: "iskron_stand", arguments: { realm: "nks-dev", karta: 931, name: "status-agy" },
-    }, 2);
+    link = await connectSeam(
+      seamSocketPath(dir),
+      helloFrame({
+        build: "v7.9.0+test",
+        path: BRIDGE,
+        argv: [fake.mcpUrl, "--auth-dir", dir],
+        patSha: patShaOf("status-pat"),
+      }),
+      3000,
+    );
+    await rpc(
+      link,
+      "initialize",
+      {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "antigravity-client", version: "1" },
+      },
+      1,
+    );
+    const stood = await rpc(
+      link,
+      "tools/call",
+      {
+        name: "iskron_stand",
+        arguments: { realm: "nks-dev", karta: 931, name: "status-agy" },
+      },
+      2,
+    );
     assert.ok(!stood.result?.isError);
-    const listening = () => JSON.parse(status(dir, ["--json"]).stdout).sessions[0].places[0].listening;
+    const listening = () =>
+      JSON.parse(status(dir, ["--json"]).stdout).sessions[0].places[0].listening;
     assert.equal(listening(), false);
-    listener = spawn(NODE, [BRIDGE, "watchdog-exit", "status-agy--931--_nks_nks-dev", "--auth-dir", dir], {
-      env, stdio: ["ignore", "ignore", "pipe"],
-    });
+    listener = spawn(
+      NODE,
+      [BRIDGE, "watchdog-exit", "status-agy--931--_nks_nks-dev", "--auth-dir", dir],
+      {
+        env,
+        stdio: ["ignore", "ignore", "pipe"],
+      },
+    );
     await new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error("listener did not attach")), 5000);
       listener.stderr.on("data", (chunk) => {

@@ -44,7 +44,7 @@ export const LISTEN: Readonly<Record<Lang, ListenWords>> = {
     claude: (monitor, exit) => `Слушать: ${monitor}; без Monitor — ${exit}.`,
     codexLine: (codex, exit) => `Слушать: ${codex}; без двери app-server — ${exit}.`,
     agy: (self, key, where) =>
-      `в Antigravity CLI (agy) уведомления MCP спящую сессию не будят — держи фоновой run_command (WaitMsBeforeAsync=500, IsDaemon=false, NotificationTimeoutSeconds большой или пустой): node "${self}" watchdog-exit ${key}${where} (выходит нулём на первом сообщении, его концом agy и просыпается); перевзводи после каждого выхода`,
+      `в Antigravity CLI (agy) уведомления MCP спящую сессию не будят — держи фоновой run_command (WaitMsBeforeAsync=500, IsDaemon=false, NotificationTimeoutSeconds большой или пустой): node "${self}" watchdog-exit ${key}${where} (выходит нулём при сообщениях, его концом agy и просыпается); перевзводи сразу после каждого выхода, пока команда действительно не уйдёт в фон; один выход может содержать несколько кадров — прочти их все`,
     agyLine: (agy) => `Слушать: ${agy}.`,
     any: (monitor, exit, codex, agy) => `Слушать: ${monitor}; ${exit}; ${codex}; ${agy}.`,
   },
@@ -68,7 +68,7 @@ export const LISTEN: Readonly<Record<Lang, ListenWords>> = {
     claude: (monitor, exit) => `Listen: ${monitor}; without Monitor — ${exit}.`,
     codexLine: (codex, exit) => `Listen: ${codex}; without the app-server door — ${exit}.`,
     agy: (self, key, where) =>
-      `in Antigravity CLI (agy) MCP notifications do not wake a sleeping session — keep a background run_command (WaitMsBeforeAsync=500, IsDaemon=false, NotificationTimeoutSeconds large or empty): node "${self}" watchdog-exit ${key}${where} (it exits zero on the first message, and by that exit agy wakes); re-arm it after every exit`,
+      `in Antigravity CLI (agy) MCP notifications do not wake a sleeping session — keep a background run_command (WaitMsBeforeAsync=500, IsDaemon=false, NotificationTimeoutSeconds large or empty): node "${self}" watchdog-exit ${key}${where} (it exits zero on messages, and by that exit agy wakes); re-arm immediately after every exit until the command actually goes into the background; one exit may carry several frames — read them all`,
     agyLine: (agy) => `Listen: ${agy}.`,
     any: (monitor, exit, codex, agy) => `Listen: ${monitor}; ${exit}; ${codex}; ${agy}.`,
   },
