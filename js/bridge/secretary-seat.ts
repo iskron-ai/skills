@@ -43,8 +43,7 @@ export function noteServerSecretary(place: Seat | string, rawSecretary: unknown)
 
 /** True when `place` (or any held seat in this session) is confirmed screened by the house secretary. */
 export function isServerScreened(place?: Seat | null): boolean {
-  if (place && S.screenedBySeat.has(seatKey(place)))
-    return Boolean(S.screenedBySeat.get(seatKey(place)));
+  if (place) return Boolean(S.screenedBySeat.get(seatKey(place)));
   for (const id of S.screenedBySeat.values()) {
     if (id) return true;
   }

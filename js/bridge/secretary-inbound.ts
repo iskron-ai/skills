@@ -1,6 +1,11 @@
 // Inbound live-channel filter and proactive `steer` / `followUp` / `silent` dispatcher
 // for the agent-secretary (graph @nks/nks-dev, nodes #12979, #12982).
-import { envName, sanitizeMediatorProse, SECRETARY_PROMPTS } from "../delivery/index.ts";
+import {
+  envName,
+  ORACLE_PATTERNS,
+  sanitizeMediatorProse,
+  SECRETARY_PROMPTS,
+} from "../delivery/index.ts";
 import { addressedToMine } from "../shared/addressed.ts";
 import { type Frame } from "../shared/channel.ts";
 import { isGraphInbox } from "../shared/graph-inbox.ts";
@@ -172,10 +177,11 @@ async function flushInboundBatch(): Promise<void> {
   const hasHuman = active.some((it) => it.fromPerson);
   const hasClosing = active.some((it) => /closing|closed/i.test(it.kind));
   const hasDirectAsk = active.some((it) => it.addressed && /ask|question|answer/i.test(it.kind));
+  const hasDirectAnswer = active.some((it) => it.addressed && /\banswer\b/i.test(it.kind));
   const onlyPeerAck =
     !hasHuman &&
     !hasClosing &&
-    active.every((it) => /\back\b/i.test(it.kind) && !/ask|question/i.test(it.text));
+    active.every((it) => /\back\b/i.test(it.kind) && !ORACLE_PATTERNS.actionableAck.test(it.text));
   if (onlyPeerAck) {
     for (const it of active) {
       st.inboxRing.push({ ...it, posture: "silent" });
@@ -238,6 +244,7 @@ async function flushInboundBatch(): Promise<void> {
   }
 
   // Mechanical safety floor: direct human word, closing vote, or direct ask card is NEVER silently swallowed.
+  if (hasDirectAnswer && posture !== "steer") posture = "steer";
   if ((hasHuman || hasClosing || hasDirectAsk) && posture === "silent") posture = "steer";
   if (posture !== "silent" && !summary) {
     const first = active.find((x) => x.fromPerson) ?? active.find((x) => x.addressed) ?? active[0];

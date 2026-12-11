@@ -32,7 +32,7 @@ async function launch(t, refuse) {
             {
               message: {
                 role: "assistant",
-                content: '{"posture":"silent","summary":""}',
+                content: '{"posture":"follow_up","summary":"deferred"}',
               },
             },
           ],
@@ -54,6 +54,7 @@ async function launch(t, refuse) {
         ISKRON_BRIDGE_NO_BROWSER: "1",
         ISKRON_BRIDGE_DAEMON: "0",
         ISKRON_SECRETARY_WINDOW_MS: "40",
+        ISKRON_BRIDGE_ROOM_BATCH_MS: "40",
         ISKRON_ORACLE_API_BASE: `http://127.0.0.1:${proxy.address().port}/api`,
       },
       stdio: ["pipe", "pipe", "pipe"],
@@ -155,6 +156,32 @@ test("register fallback and local ack/answer triage", async (t) => {
   assert.equal(delivered(bridge).length, before);
   await send(fake, {
     type: "message",
+    id: "ack-cancel",
+    event_kind: "room.ack",
+    realm: "@nks/nks-dev",
+    karta_seq: 931,
+    to_standing: "@tester:seat",
+    addressee: { standing: "@tester:seat" },
+    room: { seq: 6459 },
+    line: {
+      kind: "ack",
+      entry_id: "13",
+      refers_to: "11",
+      author: { standing: "@peer:api" },
+      done: "Отмена прошлого решения, уточни формат",
+      fields: { to: { standing: "@tester:seat" } },
+    },
+    provenance: { via: "room", from_standing: "@peer:api" },
+    body: "Отмена прошлого решения, уточни формат",
+  });
+  await pause();
+  assert.equal(requests.length, 1, JSON.stringify({ notifications: bridge.notifications, stderr: bridge.stderr }));
+  await until(
+    () => bridge.notifications.some((n) => n.params?.data?.secretaryDelivery === "followUp"),
+    "actionable ack follow-up",
+  );
+  await send(fake, {
+    type: "message",
     id: "answer-1",
     event_kind: "room.answer",
     realm: "@nks/nks-dev",
@@ -211,6 +238,23 @@ test("hello secretary bypasses local triage, disappearance restores it", async (
   );
   const personal = delivered(bridge).find((n) => JSON.stringify(n).includes("personal push"));
   assert.doesNotMatch(JSON.stringify(personal), /\[Secretary/i);
+  assert.equal(requests.length, 0);
+  const beforeOther = bridge.notifications.length;
+  await send(fake, {
+    type: "message",
+    id: "ack-other",
+    realm: "@nks/other",
+    karta_seq: 931,
+    to_standing: seat.standing,
+    event_kind: "room.ack",
+    body: "Accepted",
+    provenance: { from_standing: "@peer:api" },
+  });
+  await pause();
+  assert.ok(
+    !bridge.notifications.slice(beforeOther).some((n) => JSON.stringify(n).includes("ack-other")),
+    JSON.stringify(bridge.notifications.slice(beforeOther)),
+  );
   assert.equal(requests.length, 0);
   await send(fake, { type: "hello", standings: [seat] });
   await pause();

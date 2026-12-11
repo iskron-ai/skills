@@ -1,6 +1,8 @@
 // Non-dictionary regex patterns and surface sanitizers for narrow mediator mode (#12973, #12983, #12984),
 // kept outside js/delivery/words/ so word files remain pure bilingual function dictionaries (#6809).
 export const ORACLE_PATTERNS = {
+  actionableAck:
+    /(?:\?|уточн|переспрос|отмен|стоп|подожд|расхожд|не\s+так|возраж|пересмотр|ошибк|\bask\b|\bquestion\b|\bcancel|\brevert|\babort|\bstop\b|\bwait\b|\bdisagree|\bdiffer|\bclarif|\breopen)/i,
   orient:
     /(?:сориентир|ориентир|обзор|карт[ауы]\s+област|что в области|очередь роли|\borient\b|\boverview\b)/i,
   impact:
