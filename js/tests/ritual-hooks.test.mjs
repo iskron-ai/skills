@@ -44,6 +44,90 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { merged, pushed, pushedAgain } from "../shared/ritualjudge.ts";
+import { segments } from "../shared/ritualsegments.ts";
+
+test("regression: quiet push help is not a push on synchronized refs", (t) => {
+  const { dir, a } = quietRepos();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const flag of ["-h", "--help"])
+    assert.equal(pushed({ command: `git push -q ${flag}`, output: "", exit: 0 }, a), false, flag);
+});
+
+test("regression: final command followed by newlines retains its exit status", (t) => {
+  const { dir, a } = quietRepos();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.equal(merged({ command: "gh pr merge 12 --squash\n", output: "", exit: 0 }), true);
+  assert.equal(
+    pushed({ command: "git push\n", output: "Everything up-to-date", exit: 0 }, a),
+    true,
+  );
+  assert.equal(pushed({ command: "git push\n", output: "", exit: 1 }, a), false);
+  assert.equal(pushed({ command: "git push -q\n \n", output: "", exit: 1 }, a), false);
+  for (const separator of [";", "|", "&"])
+    assert.equal(
+      merged({ command: `gh pr merge 12 --squash${separator}\n`, output: "", exit: 0 }),
+      false,
+    );
+});
+
+test("regression: double-quoted command substitution exposes only shell commands", (t) => {
+  const { dir, a } = quietRepos();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const command = 'result="$(gh pr merge 12 --squash)"';
+  assert.ok(segments(command).some((s) => s.text === "gh pr merge 12 --squash"));
+  assert.equal(
+    merged({ command, output: "✓ Squashed and merged pull request o/r#12", exit: 0 }),
+    true,
+  );
+  for (const text of [
+    'echo "note; git push -q origin x"',
+    'gh pr create --body "fixes; git push -q origin x"',
+    "echo '$(git push -q origin x)'",
+    'echo "\\$(git push -q origin x)"',
+  ])
+    assert.equal(pushed({ command: text, output: "", exit: 0 }, a), false, text);
+  for (const text of ['echo "$(echo "', 'echo "$(echo $(echo x)', "echo '$(x"]) {
+    assert.doesNotThrow(() => segments(text));
+  }
+});
+
+test("regression: substitution suffix stays attached to its outer command", (t) => {
+  const { dir, a } = quietRepos();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const command of [
+    'echo "$(printf x)gh pr merge 12 --squash"',
+    'echo "$(printf x)git push -q origin x"',
+    "echo $(printf x)gh pr merge 12 --squash",
+  ]) {
+    const call = { command, output: "", exit: 0 };
+    assert.equal(merged(call), false, command);
+    assert.equal(pushed(call, a), false, command);
+  }
+  assert.equal(
+    merged({
+      command: 'result="$(gh pr merge 12 --squash)"',
+      output: "✓ Squashed and merged pull request o/r#12",
+      exit: 0,
+    }),
+    true,
+  );
+  assert.equal(
+    merged({ command: 'echo "$(printf x)" && gh pr merge 12 --squash', output: "", exit: 0 }),
+    true,
+  );
+});
+
+test("ritual judging remains bounded on adversarial shell input", () => {
+  for (const prefix of ["echo x", "git push", "git checkout main"]) {
+    for (const tail of ["(".repeat(120), "\n  x".repeat(120)]) {
+      const start = performance.now();
+      const call = { command: `${prefix} ${tail}`, output: "", exit: 0 };
+      pushed(call, null);
+      merged(call);
+      assert.ok(performance.now() - start < 25, prefix);
+    }
+  }
+});
 import { BUILT_RITUALS_HOOK } from "./built.mjs";
 import { ritualSample, standServer } from "./opencode-stand.mjs";
 

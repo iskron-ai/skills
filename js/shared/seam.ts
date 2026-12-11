@@ -421,6 +421,7 @@ export interface SeamLink {
   /** The link broke (daemon gone, socket closed). Once. */
   onClose(cb: () => void): void;
   close(): void;
+  destroy(): void;
 }
 
 const ABSENT = new Set(["ENOENT", "ECONNREFUSED", "ENOTSOCK", "ENOTDIR"]);
@@ -481,6 +482,7 @@ export function connectSeam(path: string, hello: SeamHello, timeoutMs: number): 
             socket.end();
             setTimeout(() => socket.destroy(), 1000).unref?.();
           },
+          destroy: () => socket.destroy(),
         });
         return;
       }
