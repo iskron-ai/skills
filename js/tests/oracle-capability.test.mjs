@@ -67,6 +67,7 @@ const RAW_GRAPH = [
 async function startFakeLlmProxy(t, responder) {
   const requests = [];
   const models = [
+    { id: "deepseek-v4.1-flash", owned_by: "deepseek" },
     { id: "@z.ai/glm-5.3-flash", owned_by: "z.ai" },
     { id: "@justprosh/gpt-6.1-terra", owned_by: "justprosh" },
     { id: "@justprosh/gpt-6.1-sol", owned_by: "justprosh" },
@@ -222,7 +223,12 @@ test("iskron_oracle inspect mode reads explicit #N anchor upstream with zero LLM
     fake.mcpUrl,
     dir,
     ["--capabilities", "oracle"],
-    { ISKRON_ORACLE_API_BASE: proxy.apiBase },
+    {
+      ISKRON_ORACLE_API_BASE: proxy.apiBase,
+      ISKRON_ORACLE_MODEL_CRAFT: "@justprosh/gpt-6.1-terra",
+      ISKRON_ORACLE_MODEL_CRITIQUE: "@justprosh/gpt-6.1-sol",
+      ISKRON_ORACLE_MODEL_ARCHITECT: "@justprosh/claude-opus-5-5",
+    },
     repo,
   );
   await b.call("initialize", {
@@ -315,7 +321,7 @@ test("iskron_oracle carries multi-turn dialogue history, harness session transcr
     arguments: { mode: "orient", intent: "Сориентируй по контуру кода поставки" },
   });
   assert.ok(!turn1.result?.isError, `${textOf(turn1)}\n${b.stderr}`);
-  assert.equal(proxy.requests[0]?.body.model, "@justprosh/gpt-6.1-terra");
+  assert.equal(proxy.requests[0]?.body.model, "deepseek-v4.1-flash");
   assert.ok(proxy.requests[0]?.headers["x-session-id"], "X-Session-Id sent to proxy");
   assert.match(textOf(turn1), /narrow\.ts/, textOf(turn1));
 
@@ -453,7 +459,12 @@ test("iskron_oracle enforces epistemic ceiling, timelessness (no git SHA in body
     fake.mcpUrl,
     dir,
     ["--capabilities", "oracle"],
-    { ISKRON_ORACLE_API_BASE: proxy.apiBase },
+    {
+      ISKRON_ORACLE_API_BASE: proxy.apiBase,
+      ISKRON_ORACLE_MODEL_CRAFT: "@justprosh/gpt-6.1-terra",
+      ISKRON_ORACLE_MODEL_CRITIQUE: "@justprosh/gpt-6.1-sol",
+      ISKRON_ORACLE_MODEL_ARCHITECT: "@justprosh/claude-opus-5-5",
+    },
     repo,
   );
   await b.call("initialize", {
@@ -513,7 +524,12 @@ test("iskron_oracle routes impact to critique (Sol), design to architect (Opus) 
     fake.mcpUrl,
     dir,
     ["--capabilities", "oracle"],
-    { ISKRON_ORACLE_API_BASE: proxy.apiBase },
+    {
+      ISKRON_ORACLE_API_BASE: proxy.apiBase,
+      ISKRON_ORACLE_MODEL_CRAFT: "@justprosh/gpt-6.1-terra",
+      ISKRON_ORACLE_MODEL_CRITIQUE: "@justprosh/gpt-6.1-sol",
+      ISKRON_ORACLE_MODEL_ARCHITECT: "@justprosh/claude-opus-5-5",
+    },
     repo,
   );
   await b.call("initialize", {
@@ -565,8 +581,8 @@ test("LLM-simulated Decision Model (mode=auto) injects selected methodological s
   const proxy = await startFakeLlmProxy(t, async (req) => {
     callIndex++;
     if (callIndex === 1) {
-      // Call 1: Decision Model pass on Flash tier
-      assert.equal(req.body.model, "@z.ai/glm-5.3-flash");
+      // Call 1: Decision Model pass defaults to cheapest deepseek-v4.1-flash
+      assert.equal(req.body.model, "deepseek-v4.1-flash");
       return {
         body: {
           id: "dm-1",
@@ -592,8 +608,8 @@ test("LLM-simulated Decision Model (mode=auto) injects selected methodological s
         },
       };
     }
-    // Call 2: Worker pass on Critique (Sol) tier with dynamically projected slices
-    assert.equal(req.body.model, "@justprosh/gpt-6.1-sol");
+    // Call 2: Worker pass also defaults to deepseek-v4.1-flash unless overridden
+    assert.equal(req.body.model, "deepseek-v4.1-flash");
     workerSystemPrompt = String(req.body.messages[0]?.content ?? "");
     return {
       body: {

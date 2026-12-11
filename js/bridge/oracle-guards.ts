@@ -38,9 +38,21 @@ const EPISTEMIC_RANK: Record<string, number> = {
   pramanita: 4,
 };
 
-export function epistemicCeilingOf(basis: OracleBasis | undefined): string {
+export interface TranscriptWitness {
+  present: boolean;
+  sawExec: boolean;
+}
+
+export function epistemicCeilingOf(
+  basis: OracleBasis | undefined,
+  witness?: TranscriptWitness,
+): string {
   if (basis === "hypothesis") return "kalpita";
-  if (basis === "observed" || basis === "owner_word") return "pratyakshita";
+  if (basis === "owner_word") return "pratyakshita";
+  if (basis === "observed") {
+    if (witness?.present && !witness.sawExec) return "anumita";
+    return "pratyakshita";
+  }
   return "anumita";
 }
 
@@ -94,13 +106,17 @@ export function guardOracleToolCall(
   branch: OracleBranch,
   basis: OracleBasis | undefined,
   evidence: string | undefined,
+  witness?: TranscriptWitness,
 ): string | null {
   if (!WRITE_SET.has(name)) return null;
   if (READ_BRANCHES.has(branch)) {
     return words(ORACLE_WORDS).guardReadOnly(name, branch);
   }
-  const effectiveBasis = basis ?? "inferred";
-  const ceiling = epistemicCeilingOf(basis);
+  const ceiling = epistemicCeilingOf(basis, witness);
+  const effectiveBasis =
+    basis === "observed" && ceiling === "anumita"
+      ? "observed(downgraded:no-exec-in-transcript)"
+      : (basis ?? "inferred");
   const ownerWord = basis === "owner_word" && Boolean(evidence?.trim());
 
   if (name === tool("batch") && Array.isArray(args.operations)) {

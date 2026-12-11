@@ -146,7 +146,8 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
 
   const branch: OracleBranch = plan.branch;
   const canWrite = ["record", "design", "reconcile"].includes(branch);
-  const ceiling = epistemicCeilingOf(basis);
+  const witness = { present: ctx.transcriptPresent, sawExec: ctx.transcriptSawExec };
+  const ceiling = epistemicCeilingOf(basis, witness);
   const ownerWord = basis === "owner_word" && Boolean(evidence);
   const schemas = await ensureUpstreamSchemas();
   const allowedNames: string[] = canWrite
@@ -235,7 +236,14 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
           return { text: choice.content ?? "", escalated: String(parsedArgs.reason ?? "conflict") };
         }
         if (!parsedArgs.realm) parsedArgs.realm = realm;
-        const guardErr = guardOracleToolCall(tc.function.name, parsedArgs, branch, basis, evidence);
+        const guardErr = guardOracleToolCall(
+          tc.function.name,
+          parsedArgs,
+          branch,
+          basis,
+          evidence,
+          witness,
+        );
         if (guardErr) {
           messages.push({ role: "tool", tool_call_id: tc.id, content: guardErr });
           continue;

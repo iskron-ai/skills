@@ -18,51 +18,40 @@ import { bearer } from "./transport.ts";
 
 export type ModelTier = "decision" | "flash" | "craft" | "critique" | "architect";
 
+const DEFAULT_FAST_FLASH = [
+  "deepseek-v4.1-flash",
+  "@fluence/deepseek/deepseek-v4.1-flash",
+  "deepseek-4.1-flash",
+  "glm-5.3-flash",
+  "@z.ai/glm-5.3-flash",
+  "@justprosh/glm-5.3-flash",
+  "@fluence/z-ai/glm-5.3-flash",
+];
+
 const TIER_PREFERENCES: Record<ModelTier, string[]> = {
-  decision: [
-    "@z.ai/glm-5.3-flash",
-    "glm-5.3-flash",
-    "@justprosh/claude-sonnet-5-5",
-    "claude-sonnet-5-5",
-    "@justprosh/gpt-6.1-terra",
-    "@z.ai/glm-5.3",
-  ],
-  flash: [
-    "@z.ai/glm-5.3-flash",
-    "glm-5.3-flash",
-    "@justprosh/glm-5.3-flash",
-    "@justprosh/gpt-6.1-terra",
-    "@z.ai/glm-5.3",
-  ],
+  decision: [...DEFAULT_FAST_FLASH],
+  flash: [...DEFAULT_FAST_FLASH],
   craft: [
+    ...DEFAULT_FAST_FLASH,
     "@justprosh/gpt-6.1-terra",
     "gpt-6.1-terra",
     "@justprosh/claude-sonnet-5-5",
     "claude-sonnet-5-5",
-    "@justprosh/gemini-4-carbon-flash",
-    "@z.ai/glm-5.3",
-    "@justprosh/glm-5.3",
-    "glm-5.3",
-    "@justprosh/gpt-6.1-sol",
   ],
   critique: [
-    "@justprosh/gpt-6.1-sol",
-    "gpt-6.1-sol",
-    "@justprosh/gpt-6.2-sol",
-    "gpt-6.2-sol",
+    ...DEFAULT_FAST_FLASH,
     "@justprosh/claude-sonnet-5-5",
     "claude-sonnet-5-5",
+    "@justprosh/gpt-6.1-sol",
+    "gpt-6.1-sol",
     "@justprosh/gemini-4-carbon-medium",
-    "@justprosh/claude-opus-5-5",
-    "@justprosh/gpt-6.1-terra",
   ],
   architect: [
+    ...DEFAULT_FAST_FLASH,
     "@justprosh/claude-opus-5-5",
     "claude-opus-5-5",
-    "@justprosh/claude-opus-5-6",
+    "@justprosh/claude-sonnet-5-5",
     "@justprosh/gpt-6.1-sol",
-    "@justprosh/gpt-6.2-sol",
-    "@justprosh/gpt-6.1-terra",
   ],
 };
 

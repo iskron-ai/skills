@@ -45,6 +45,8 @@ export interface OracleSessionContext {
   history: OracleDialogueTurn[];
   gitSummary: string;
   transcriptTail: string;
+  transcriptPresent: boolean;
+  transcriptSawExec: boolean;
 }
 
 const MAX_TURNS = 10;
@@ -174,17 +176,29 @@ function summarizeMessageEntry(line: string): string | null {
   }
 }
 
-function readHarnessTranscriptTail(): string {
+const EXEC_TOOL_RE =
+  /"name"\s*:\s*"(?:bash|sh|zsh|run_command|execute_command|terminal|shell|exec)"/i;
+
+function readHarnessTranscriptWindow(): {
+  tail: string;
+  present: boolean;
+  sawExec: boolean;
+} {
   const file = discoverTranscriptFile();
-  if (!file) return "";
+  if (!file) return { tail: "", present: false, sawExec: false };
   const raw = readTailText(file);
-  if (!raw) return "";
+  if (!raw) return { tail: "", present: true, sawExec: false };
+  const sawExec = EXEC_TOOL_RE.test(raw);
   const lines = raw
     .split(/\r?\n/)
     .filter(Boolean)
     .map(summarizeMessageEntry)
     .filter((s): s is string => Boolean(s));
-  return lines.slice(-6).join("\n").slice(-2400);
+  return {
+    tail: lines.slice(-6).join("\n").slice(-2400),
+    present: true,
+    sawExec,
+  };
 }
 
 export function buildOracleContext(argRealm?: unknown, argCwd?: unknown): OracleSessionContext {
@@ -200,6 +214,7 @@ export function buildOracleContext(argRealm?: unknown, argCwd?: unknown): Oracle
   const seat = state.standing?.name
     ? `${state.standing.realm} #${state.standing.karta} ${state.standing.name}`
     : null;
+  const tw = readHarnessTranscriptWindow();
   return {
     sessionKey,
     dir,
@@ -210,6 +225,8 @@ export function buildOracleContext(argRealm?: unknown, argCwd?: unknown): Oracle
     seat,
     history: loadOracleHistory(sessionKey),
     gitSummary: readGitSummary(dir),
-    transcriptTail: readHarnessTranscriptTail(),
+    transcriptTail: tw.tail,
+    transcriptPresent: tw.present,
+    transcriptSawExec: tw.sawExec,
   };
 }

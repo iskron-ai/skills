@@ -41,10 +41,17 @@ import { openSession } from "./session.ts";
 import { guardStream } from "./streams.ts";
 import { daemonWanted, thinMain } from "./thin.ts";
 
+function oracleInProcess(argv: string[]): boolean {
+  if (process.env[envName("BRIDGE_DAEMON")]?.trim() === "1") return false;
+  const idx = argv.indexOf("--capabilities");
+  const raw = `${idx >= 0 ? (argv[idx + 1] ?? "") : ""},${process.env[envName("BRIDGE_CAPABILITIES")] ?? ""}`;
+  return raw.split(",").some((c) => c.trim().toLowerCase() === "oracle");
+}
+
 export function bridgeMain(argv: string[]): void {
   guardStream(process.stdout); // before the first write: a broken pipe is news, not a crash
   guardStream(process.stderr);
-  if (daemonWanted()) {
+  if (daemonWanted() && !oracleInProcess(argv)) {
     thinMain(argv);
     return;
   }
