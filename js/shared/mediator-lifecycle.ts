@@ -1,5 +1,7 @@
 // Narrow-mediator lifecycle gate and startup ritual helpers (#12974, #12992–#12994, #13003),
 // layered inside `evaluateLifecycleHook` so the standalone Antigravity `hook.mjs` stays under 64 KB.
+import { resolve, sep } from "node:path";
+
 import { COVER, envName, ORACLE_WORDS, PRODUCT } from "../delivery/index.ts";
 import { devOracleCapabilities } from "./dev-oracle.ts";
 import { type Lang, wordsIn } from "./lang.ts";
@@ -25,7 +27,11 @@ export const isNarrowMediatorCaps = (raw: string | undefined): boolean => {
 const STRICT_ALLOWED_RE =
   /[/\\]skills[/\\](?!(?:oracle|collab|secretary)(?:[/\\]|$))[a-z0-9-]+[/\\](?:SKILL\.md|references(?:[/\\]|$))/i;
 const STRICT_SHELL_RE =
-  /(?:[/\\]skills[/\\](?!(?:oracle|collab|secretary)\b)(?:\*|[a-z0-9-]+)[/\\]?(?:SKILL\.md|references)?|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))/i;
+  /(?:[/\\]skills[/\\](?!(?:oracle|collab|secretary)\b)(?:\*|[a-z0-9-]+)[/\\](?:SKILL\.md|references(?:[/\\]|$))|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))/i;
+const HIDDEN_SKILL_NAMES_RE = new RegExp(
+  String.raw`^(?:entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|${PRODUCT})$`,
+  "i",
+);
 const GRAPH_ONTOLOGY_SKILL_RE = new RegExp(
   String.raw`[/\\]skills[/\\](?:entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|${PRODUCT})[/\\](?:SKILL\.md|references(?:[/\\]|$))`,
   "i",
@@ -35,21 +41,37 @@ const GRAPH_ONTOLOGY_SHELL_RE = new RegExp(
   "i",
 );
 
+function insideWorkspace(target: string, workspaceDir?: string): boolean {
+  if (!workspaceDir) return false;
+  const root = resolve(workspaceDir);
+  const abs = resolve(root, target);
+  return abs === root || abs.startsWith(`${root}${sep}`);
+}
+
 export function touchesHiddenSkill(
   toolName: string,
   input: Record<string, unknown> | undefined,
   allowCaseSkills: boolean,
+  workspaceDir?: string,
 ): boolean {
   if (!input) return false;
   const lower = toolName.toLowerCase();
   const pathRe = allowCaseSkills ? GRAPH_ONTOLOGY_SKILL_RE : STRICT_ALLOWED_RE;
   const shellRe = allowCaseSkills ? GRAPH_ONTOLOGY_SHELL_RE : STRICT_SHELL_RE;
+  if (lower === "skill") {
+    const name = String(input.skill ?? input.name ?? "").trim();
+    if (!name) return false;
+    if (!allowCaseSkills) return !/^(?:oracle|collab|secretary)$/i.test(name);
+    return HIDDEN_SKILL_NAMES_RE.test(name);
+  }
   if (lower === "read") {
     const p = String(input.path ?? input.file_path ?? "");
+    if (!p || insideWorkspace(p, workspaceDir)) return false;
     return pathRe.test(p);
   }
   if (lower === "bash") {
     const cmd = String(input.command ?? "");
+    if (workspaceDir && cmd.includes(resolve(workspaceDir))) return false;
     return pathRe.test(cmd) || shellRe.test(cmd);
   }
   return false;
@@ -78,7 +100,7 @@ export function evaluateMediatorLifecycle(
 
   if (req.event === "PreToolUse") {
     const toolName = String(req.tool_name ?? "");
-    if (touchesHiddenSkill(toolName, req.tool_input, capSet.has("case"))) {
+    if (touchesHiddenSkill(toolName, req.tool_input, capSet.has("case"), dir)) {
       const cover = ritualCover(dir, COVER, authDir);
       return {
         decision: "deny",

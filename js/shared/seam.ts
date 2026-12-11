@@ -1,7 +1,15 @@
-// The "thin bridge ↔ machine daemon" seam — NDJSON over a 0600 unix socket (named pipe on Windows).
-// Entrance: seam-entrance.ts; daemon: seam-host.ts; thin bridge: bridge/thin.ts.
-// Frames: hello/welcome/refuse (handshake), rpc (JSON-RPC), ack (kernel receipt), bye/bye-ok,
-// log (stderr line), handover (seat transfer to successor). Unknown frames are skipped.
+// The "thin bridge ↔ machine daemon" seam — NDJSON over a 0600 unix socket (named pipe on Windows),
+// graph @nks/nks-dev, nodes #8414, #11375.
+//
+//   • Entrance: seam-entrance.ts; daemon: seam-host.ts; thin bridge: bridge/thin.ts.
+//   • Handshake: thin sends `hello` (seam version, delivery product, build, argv, env without PAT,
+//     patSha fingerprint, session id for reattach or probe/snapshot/hook); daemon answers `welcome`
+//     (same seam version) or `refuse` (reason, seam version).
+//   • Traffic: `rpc` carries opaque JSON-RPC messages both ways; `ack` confirms kernel receipt;
+//     `log` forwards stderr lines; `handover` transfers held seats to a newer daemon; `bye`/`bye-ok`
+//     close cleanly (unexpected socket drop holds the session for SEAM_REATTACH_GRACE_MS).
+//   • Extensibility: unknown frame types and additive fields are ignored so rolling updates keep
+//     live thin bridges attached without dropping to in-process fallback.
 import { createHash } from "node:crypto";
 import { connect, type Socket } from "node:net";
 

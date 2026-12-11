@@ -721,7 +721,7 @@ test("Decision Model (mode=auto) prefetches area slice:reality catalog (#12976),
   ]);
 });
 
-test("--capabilities oracle,secretary exposes iskron_oracle + iskron_secretary + iskron_stand, enforces card guards, and filters live WebSocket noise vs proactive human steer (#12979, #12982)", async (t) => {
+test("--capabilities oracle,secretary exposes iskron_oracle + iskron_collab + iskron_stand, enforces card guards, and filters live WebSocket noise vs proactive human steer (#12979, #12982)", async (t) => {
   const { fake, dir } = await setup(t);
   fake.state.tools = FULL_TOOLS;
   const repo = mkdtempSync(join(tmpdir(), "secretary-repo-"));
@@ -1090,8 +1090,9 @@ test("evaluateLifecycleCore isolates narrow oracle,secretary sessions from legac
   assert.equal(bashBlocked?.decision, "deny");
 
   for (const allowedRead of [
-    "/Users/dmitry/code/iskron/skills/.worktrees/feat-oracle-exp/skills/oracle/SKILL.md",
-    "/Users/dmitry/code/iskron/skills/.worktrees/feat-oracle-exp/skills/collab/SKILL.md",
+    "/opt/plugin/skills/oracle/SKILL.md",
+    "/opt/plugin/skills/collab/SKILL.md",
+    join(repo, "skills/entry/SKILL.md"),
   ]) {
     const res = evaluateLifecycleCore({
       event: "PreToolUse",

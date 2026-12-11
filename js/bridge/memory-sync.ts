@@ -11,6 +11,7 @@ import { findBindingUpward } from "../shared/binding.ts";
 import { sameDir } from "../shared/canon.ts";
 import { canonFolder } from "../shared/folderreg.ts";
 import { words } from "../shared/lang.ts";
+import { spawnDetachedMemorySync } from "../shared/memory-hook-spawn.ts";
 import { runIn } from "../shared/scope.ts";
 import { authDirFromEnv } from "../shared/standings.ts";
 import { CFG, readArgs, setConfig } from "./config.ts";
@@ -25,7 +26,8 @@ import {
 import { extractJsonObject } from "./oracle-decision.ts";
 import { completeWithTier } from "./oracle-router.ts";
 import { ORACLE_TOOL_NAME } from "./oracle-tool.ts";
-import { holdFromEnv } from "./resume.ts";
+import { registerMove, seatOfPlace } from "./ratelimit.ts";
+import { registerByCall } from "./registergate.ts";
 import type { BridgeSession } from "./session.ts";
 import { letGo, post, state } from "./transport.ts";
 
@@ -52,6 +54,7 @@ export interface MemorySyncRequest {
   serverUrl?: string;
   trigger: "user_word" | "session_end";
   userPrompt?: string;
+  previousAssistantReply?: string;
   transcriptPath?: string;
 }
 
@@ -119,12 +122,14 @@ export function extractMemoryHookDialogue(req: MemorySyncRequest): ExtractedMemo
     }
     if (!userWord || userWord.length < 4 || userWord.startsWith("/")) return null;
 
-    let lastAssistant = "";
-    for (let i = assistantCutoff - 1; i >= 0; i--) {
-      const entry = entries[i];
-      if (entry?.role === "assistant" && entry.text) {
-        lastAssistant = entry.text;
-        break;
+    let lastAssistant = req.previousAssistantReply?.trim() ?? "";
+    if (!lastAssistant) {
+      for (let i = assistantCutoff - 1; i >= 0; i--) {
+        const entry = entries[i];
+        if (entry?.role === "assistant" && entry.text) {
+          lastAssistant = entry.text;
+          break;
+        }
       }
     }
     const snippet = [
@@ -142,7 +147,20 @@ export function extractMemoryHookDialogue(req: MemorySyncRequest): ExtractedMemo
     return { fingerprint, snippet };
   }
 
-  // session_end / Stop: skip if no human message or if the latest turn already called the graph oracle.
+  // session_end / Stop: accept in-memory turn pair (OpenCode) or JSONL transcript tail.
+  if (!entries.length && req.userPrompt?.trim()) {
+    const u = req.userPrompt.trim();
+    if (u.length < 4 || u.startsWith("/")) return null;
+    const a = req.previousAssistantReply?.trim() ?? "";
+    const tail = [`[user] ${u.slice(0, 900)}`, a ? `[assistant] ${a.slice(0, 900)}` : ""]
+      .filter(Boolean)
+      .join("\n\n");
+    const fingerprint = createHash("sha256")
+      .update(`${dirKey}::session_end::${tail}`)
+      .digest("hex")
+      .slice(0, 24);
+    return { fingerprint, snippet: tail };
+  }
   if (!entries.some((e) => e.role === "user" && e.text.length >= 4)) return null;
   let lastUserIdx = -1;
   for (let i = entries.length - 1; i >= 0; i--) {
@@ -203,6 +221,13 @@ export async function executeMemorySync(req: MemorySyncRequest): Promise<boolean
       : "Human word in session dialogue";
 
   await ensureMemoryMcpSession();
+  // Ensure attributed write without touching or hijacking the parent session's CHANNEL_SOCKET:
+  // register a distinct ephemeral hook seat under the folder's agent_role when no seat is held yet.
+  const role = bound?.data.agent_role?.trim();
+  if (!state.standing && role && realm !== "mind") {
+    const place = { realm, karta: role, name: `memhook-${process.pid}` };
+    await registerByCall(registerMove("once"), seatOfPlace(place, false), place).catch(() => {});
+  }
   const reply = await runOracleCall(
     {
       jsonrpc: "2.0",
@@ -236,12 +261,8 @@ export function triggerDaemonMemorySync(
     void runIn(picked.scope, () => executeMemorySync({ ...req, authDir })).catch(() => {});
     return;
   }
-  void (async () => {
-    const cfg = readArgs(["--auth-dir", authDir, ...(req.serverUrl ? [req.serverUrl] : [])]);
-    setConfig(cfg);
-    startEngine(cfg);
-    await executeMemorySync({ ...req, authDir });
-  })().catch(() => {});
+  // Never start an engine or timers in the daemon's root scope: spawn a short-lived detached worker.
+  spawnDetachedMemorySync({ ...req, authDir });
 }
 
 /** CLI entry (`node bridge memory-sync`) reading JSON payload from stdin for detached hook runs. */
@@ -261,7 +282,6 @@ export async function runMemorySyncCli(argv: string[]): Promise<void> {
     const cfg = readArgs(args);
     setConfig(cfg);
     startEngine(cfg);
-    holdFromEnv();
     try {
       await executeMemorySync({ ...req, authDir: cfg.authDir });
     } finally {

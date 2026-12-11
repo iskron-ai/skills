@@ -10,12 +10,14 @@
 //      (Stop / SessionEnd): отсекают бытовые реплики одним проходом flash-модели и фиксируют решения.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { hasOwnerAuthority } from "../bridge/oracle-guards.ts";
+import { devOracleCapabilities, setDevOracleMode } from "../shared/dev-oracle.ts";
 import { evaluateLifecycleHook as evaluateLifecycleCore } from "../shared/lifecycle-hook.ts";
 import { BUILT_RITUALS_HOOK } from "./built.mjs";
 import { FILE, NODE, PAT, setup, textOf, until } from "./ownseat-kit.mjs";
@@ -789,4 +791,72 @@ test("mechanical circuit breaker (#12984 v2, #13007, #13008) allows one cross-me
   assert.match(textOf(cycle), /ПРЕДОХРАНИТЕЛЬ ПЕТЕЛЬ|MEDIATOR CIRCUIT BREAKER/);
   assert.match(textOf(cycle), /oracle -> collab -> oracle/);
   assert.equal(upstreamCalls, 1, "zero upstream calls when circuit breaker trips");
+});
+
+test("cold-review guards: hooks.json skips frozen pre-release rituals.mjs and non-dev dirs, hasOwnerAuthority verifies user turn witness, and dev-oracle off overrides global", (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), "oracle-guards-"));
+  const authDir = join(tmp, "auth");
+  const folder = join(tmp, "repo");
+  const fakePlugin = join(tmp, "plugin");
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  execFileSync("mkdir", ["-p", authDir, folder, join(fakePlugin, "hooks")]);
+
+  // М3: folder-level off overrides global on
+  setDevOracleMode("on", { global: true, authDir });
+  assert.equal(devOracleCapabilities(folder, authDir), "oracle,case");
+  setDevOracleMode("off", { dir: folder, authDir });
+  assert.equal(devOracleCapabilities(folder, authDir), undefined);
+
+  // С3: self-asserted live human word without a user turn in transcript is rejected unless recorded ref or hook trigger
+  assert.equal(
+    hasOwnerAuthority(
+      "слово человека в сессии",
+      { present: true, sawExec: false, hasUserTurn: false },
+      "tool",
+    ),
+    false,
+  );
+  assert.equal(
+    hasOwnerAuthority(
+      "слово владельца в №6466 [22]",
+      { present: true, sawExec: false, hasUserTurn: false },
+      "tool",
+    ),
+    true,
+  );
+  assert.equal(
+    hasOwnerAuthority(
+      "слово человека в сессии",
+      { present: true, sawExec: false, hasUserTurn: true },
+      "tool",
+    ),
+    true,
+  );
+  assert.equal(
+    hasOwnerAuthority("", { present: true, sawExec: false, hasUserTurn: false }, "user_word"),
+    true,
+  );
+
+  // Б1: hooks/hooks.json UserPromptSubmit does not misfire on old frozen rituals.mjs lacking UserPromptSubmit
+  const hooksJson = JSON.parse(
+    readFileSync(new URL("../../hooks/hooks.json", import.meta.url), "utf8"),
+  );
+  const cmd = hooksJson.hooks.UserPromptSubmit[0].hooks[0].command;
+  writeFileSync(
+    join(fakePlugin, "hooks", "rituals.mjs"),
+    'process.stdout.write("MISFIRED_OLD_SESSION_START\\n");\n',
+  );
+  writeFileSync(join(folder, ".iskron.yaml"), "graph: @nks/nks-dev\nexperimental: oracle\n");
+  const oldBundleRun = spawnSync("/bin/sh", ["-c", cmd], {
+    cwd: folder,
+    input: JSON.stringify({ hook_event_name: "UserPromptSubmit", prompt: "привет", cwd: folder }),
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      CLAUDE_PLUGIN_ROOT: fakePlugin,
+      ISKRON_BRIDGE_AUTH_DIR: authDir,
+    },
+  });
+  assert.equal(oldBundleRun.status, 0);
+  assert.equal(oldBundleRun.stdout.trim(), "", "frozen pre-release rituals.mjs must not misfire");
 });

@@ -30,6 +30,12 @@ export function toolSet(): Set<string> | null {
   return CFG.tools ? new Set([...CFG.tools, STAND_TOOL_NAME]) : null;
 }
 
+/**
+ * The bridge's own realm list after a lost seat (lostplaces.ts) passes the session
+ * input; matched by the whole call, not the id prefix, so a harness call outside
+ * --tools is not let through. The bridge's other own moves (replay, resume) go to the
+ * server directly, bypassing the session input, and never meet this check.
+ */
 const ownRealmList = (msg: JsonRpcMessage): boolean =>
   String(msg.id ?? "").startsWith(`${ID_PREFIX}thin-realms-`) &&
   msg.params?.name === tool("realm") &&
@@ -71,6 +77,10 @@ export function outsideSetRefusal(msg: JsonRpcMessage): JsonRpcMessage | null {
   };
 }
 
+/**
+ * outputSchema reaches only a harness that asked for answer fields (fields.ts, graph
+ * @nks/nks-dev, node #6731): the harness checks structuredContent against it.
+ */
 type Tool = {
   name?: string;
   description?: string;
@@ -78,6 +88,7 @@ type Tool = {
   outputSchema?: Record<string, unknown>;
 };
 
+/** Drops the bridge's moves from the action list "one of: a | b | c" in a description. */
 function withoutPlaceMoves(text: string): string {
   return text.replace(
     ACTION_LIST_RE,

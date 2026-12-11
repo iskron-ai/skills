@@ -111,15 +111,11 @@ function guardSecretaryInnerCall(
 export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
   const started = Date.now();
   const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
-  const what = String(raw.what ?? raw.intent ?? "").trim();
+  const what = String(raw.what ?? "").trim();
   const why = typeof raw.why === "string" && raw.why.trim() ? raw.why.trim() : undefined;
   const room = typeof raw.room === "string" && raw.room.trim() ? raw.room.trim() : undefined;
   const provenance =
-    typeof raw.provenance === "string" && raw.provenance.trim()
-      ? raw.provenance.trim()
-      : typeof raw.evidence === "string" && raw.evidence.trim()
-        ? raw.evidence.trim()
-        : undefined;
+    typeof raw.provenance === "string" && raw.provenance.trim() ? raw.provenance.trim() : undefined;
   const anchors = Array.isArray(raw.anchors) ? raw.anchors.map(String) : [];
 
   const ctx = buildOracleContext(raw.realm, raw.cwd);

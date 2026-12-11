@@ -40,11 +40,22 @@ const EPISTEMIC_RANK: Record<string, number> = {
 export interface TranscriptWitness {
   present: boolean;
   sawExec: boolean;
+  hasUserTurn?: boolean;
 }
 
-export function hasOwnerAuthority(provenance: string | undefined): boolean {
+const RECORDED_AUTHORITY_REF_RE = /(?:^|[\s([,;])(?:#\d+|\u2116\s*\d+|case\s+#?\d+|node\s+#?\d+)/i;
+
+export function hasOwnerAuthority(
+  provenance: string | undefined,
+  witness?: TranscriptWitness,
+  trigger?: string,
+): boolean {
+  if (trigger === "user_word" || trigger === "session_end") return true;
   const p = (provenance ?? "").trim();
-  return Boolean(p) && ORACLE_PATTERNS.ownerProvenance.test(p);
+  if (!p || !ORACLE_PATTERNS.ownerProvenance.test(p)) return false;
+  if (RECORDED_AUTHORITY_REF_RE.test(p)) return true;
+  if (witness?.present && witness.hasUserTurn === false) return false;
+  return true;
 }
 
 export function epistemicCeilingFromProvenance(
@@ -115,6 +126,7 @@ export function guardOracleToolCall(
   branch: OracleBranch,
   provenance: string | undefined,
   witness?: TranscriptWitness,
+  trigger?: string,
 ): string | null {
   if (!WRITE_SET.has(name)) return null;
   if (READ_BRANCHES.has(branch)) {
@@ -122,7 +134,7 @@ export function guardOracleToolCall(
   }
   const ceiling = epistemicCeilingFromProvenance(provenance, witness);
   const provLabel = (provenance ?? "").trim().slice(0, 120) || "unverified";
-  const ownerWord = hasOwnerAuthority(provenance);
+  const ownerWord = hasOwnerAuthority(provenance, witness, trigger);
 
   if (name === tool("batch") && Array.isArray(args.operations)) {
     for (const op of args.operations) {

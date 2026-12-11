@@ -103,14 +103,14 @@ export function setupLifecycle(pi: ExtensionAPI): void {
     return { systemPrompt: base ? `${base}\n\n${block}` : block };
   });
 
-  pi.on("agent_end", async (_event, ctx) => {
+  pi.on("session_shutdown", async (_event, ctx) => {
     const cwd = ctxDir(ctx, sessionDir);
     const capabilities = readCaps(cwd);
     const transcript = readSessionFile(ctx);
     if (!isNarrowMediatorCaps(capabilities) || !transcript) return;
     await runPiHook({
       harness: "pi",
-      event: "Stop",
+      event: "SessionEnd",
       cwd,
       transcript_path: transcript,
       ...(capabilities ? { capabilities } : {}),

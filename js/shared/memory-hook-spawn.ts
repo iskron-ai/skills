@@ -22,6 +22,7 @@ export interface DetachedMemorySyncPayload {
   serverUrl?: string;
   trigger: "user_word" | "session_end";
   userPrompt?: string;
+  previousAssistantReply?: string;
   transcriptPath?: string;
 }
 

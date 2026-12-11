@@ -29,7 +29,8 @@ function parseSwitchValue(raw: string | boolean | undefined): string | null | un
   if (["0", "false", "off", "no", "none"].includes(clean)) return null;
   if (clean.includes("collab") || clean.includes("secretary")) return "oracle,collab";
   if (clean === "oracle-only" || clean === "pure-oracle") return "oracle";
-  if (["1", "true", "on", "yes", "oracle", "mediator"].includes(clean)) return "oracle,case";
+  if (clean === "oracle,case" || ["1", "true", "on", "yes", "oracle", "mediator"].includes(clean))
+    return "oracle,case";
   return undefined;
 }
 
@@ -89,8 +90,12 @@ export function setDevOracleMode(
   } else {
     const key = canonFolder(opts.dir || process.cwd());
     const folders = { ...(store.folders ?? {}) };
-    if (value === false) delete folders[key];
-    else folders[key] = value;
+    if (value === false) {
+      if (store.global) folders[key] = false;
+      else delete folders[key];
+    } else {
+      folders[key] = value;
+    }
     store.folders = Object.keys(folders).length ? folders : undefined;
   }
   if (!store.global && !store.folders) {

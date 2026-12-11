@@ -49,6 +49,7 @@ export interface OracleSessionContext {
   transcriptTail: string;
   transcriptPresent: boolean;
   transcriptSawExec: boolean;
+  transcriptHasUserTurn: boolean;
 }
 
 export type MediatorKind = "oracle" | "collab";
@@ -144,25 +145,52 @@ function readGitSummary(dir: string): string {
   }
 }
 
-function discoverTranscriptFile(explicitPath?: string): string | null {
+function discoverClaudeProjectTranscript(dir: string, sess?: string): string | null {
+  const slug = dir.replace(/[^a-zA-Z0-9]/g, "-");
+  const folder = join(homedir(), ".claude", "projects", slug);
+  try {
+    if (!existsSync(folder)) return null;
+    if (sess) {
+      const exact = join(folder, `${sess}.jsonl`);
+      if (existsSync(exact)) return exact;
+    }
+    let newestPath: string | null = null;
+    let newestMtime = -1;
+    for (const f of readdirSync(folder)) {
+      if (!f.endsWith(".jsonl") || f.startsWith("agent-")) continue;
+      const full = join(folder, f);
+      const st = statSync(full);
+      if (st.mtimeMs > newestMtime) {
+        newestMtime = st.mtimeMs;
+        newestPath = full;
+      }
+    }
+    return newestPath;
+  } catch {
+    return null;
+  }
+}
+
+function discoverTranscriptFile(explicitPath?: string, dir?: string): string | null {
   const fromArg = explicitPath?.trim();
   if (fromArg && existsSync(fromArg)) return fromArg;
   const explicit = envOf(envName("HARNESS_TRANSCRIPT"))?.trim();
   if (explicit && existsSync(explicit)) return explicit;
   const sess = envOf(envName("HARNESS_SESSION"))?.trim();
-  if (!sess) return null;
-  const piRoot = join(homedir(), ".pi", "agent", "sessions");
-  try {
-    for (const sub of readdirSync(piRoot, { withFileTypes: true })) {
-      if (!sub.isDirectory()) continue;
-      const folder = join(piRoot, sub.name);
-      const hit = readdirSync(folder).find((f) => f.includes(sess) && f.endsWith(".jsonl"));
-      if (hit) return join(folder, hit);
+  if (sess) {
+    const piRoot = join(homedir(), ".pi", "agent", "sessions");
+    try {
+      for (const sub of readdirSync(piRoot, { withFileTypes: true })) {
+        if (!sub.isDirectory()) continue;
+        const folder = join(piRoot, sub.name);
+        const hit = readdirSync(folder).find((f) => f.includes(sess) && f.endsWith(".jsonl"));
+        if (hit) return join(folder, hit);
+      }
+    } catch {
+      /* session dir absent */
     }
-  } catch {
-    /* session dir absent */
   }
-  return null;
+  return dir ? discoverClaudeProjectTranscript(dir, sess) : null;
 }
 
 export function readTranscriptTailBytes(path: string, maxBytes = TAIL_BYTES): string {
@@ -266,25 +294,28 @@ function summarizeMessageEntry(line: string): string | null {
 const EXEC_TOOL_RE =
   /"name"\s*:\s*"(?:bash|sh|zsh|run_command|execute_command|terminal|shell|exec)"/i;
 
-function readHarnessTranscriptWindow(explicitTranscript?: string): {
+function readHarnessTranscriptWindow(
+  explicitTranscript?: string,
+  dir?: string,
+): {
   tail: string;
   present: boolean;
   sawExec: boolean;
+  hasUserTurn: boolean;
 } {
-  const file = discoverTranscriptFile(explicitTranscript);
-  if (!file) return { tail: "", present: false, sawExec: false };
+  const file = discoverTranscriptFile(explicitTranscript, dir);
+  if (!file) return { tail: "", present: false, sawExec: false, hasUserTurn: false };
   const raw = readTranscriptTailBytes(file);
-  if (!raw) return { tail: "", present: true, sawExec: false };
+  if (!raw) return { tail: "", present: true, sawExec: false, hasUserTurn: false };
   const sawExec = EXEC_TOOL_RE.test(raw);
-  const lines = raw
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .map(summarizeMessageEntry)
-    .filter((s): s is string => Boolean(s));
+  const rawLines = raw.split(/\r?\n/).filter(Boolean);
+  const hasUserTurn = rawLines.some((l) => extractVisibleSpokenEntry(l)?.role === "user");
+  const lines = rawLines.map(summarizeMessageEntry).filter((s): s is string => Boolean(s));
   return {
     tail: lines.slice(-6).join("\n").slice(-2400),
     present: true,
     sawExec,
+    hasUserTurn,
   };
 }
 
@@ -305,7 +336,7 @@ export function buildOracleContext(
   const seat = state.standing?.name
     ? `${state.standing.realm} #${state.standing.karta} ${state.standing.name}`
     : null;
-  const tw = readHarnessTranscriptWindow(explicitTranscript);
+  const tw = readHarnessTranscriptWindow(explicitTranscript, dir);
   return {
     sessionKey,
     dir,
@@ -319,6 +350,7 @@ export function buildOracleContext(
     transcriptTail: tw.tail,
     transcriptPresent: tw.present,
     transcriptSawExec: tw.sawExec,
+    transcriptHasUserTurn: tw.hasUserTurn,
   };
 }
 

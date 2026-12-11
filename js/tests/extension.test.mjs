@@ -348,9 +348,9 @@ test("factory alone raises nothing live", async () => {
     assert.equal(rec.messages.length, 0);
     assert.equal(rec.notices.length, 0);
     assert.equal(timersAfter, timersBefore, "таймер заведён до session_start");
-    // What it DID do: hang its handlers. Both halves plus the factory's own report.
+    // What it DID do: hang its handlers. Both halves, lifecycle, plus the factory's own report.
     assert.equal(rec.handlers.get("session_start").length, 3);
-    assert.equal(rec.handlers.get("session_shutdown").length, 2);
+    assert.equal(rec.handlers.get("session_shutdown").length, 3);
     // The child is the one thing that cannot be read synchronously: spawn returns
     // at once, the log line is written by the other process. Read it after a beat,
     // or an eagerly raised bridge slips past while it is still starting.

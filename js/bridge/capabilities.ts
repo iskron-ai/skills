@@ -51,11 +51,7 @@ export const hasOracle = (): boolean =>
 
 /** Whether this session exposes the local agent-secretary tool downstream. */
 export const hasSecretary = (): boolean =>
-  Boolean(
-    CFG.capabilities?.has("secretary") ||
-    CFG.tools?.has(tool("collab")) ||
-    CFG.tools?.has(tool("secretary")),
-  );
+  Boolean(CFG.capabilities?.has("secretary") || CFG.tools?.has(tool("collab")));
 
 /** Upstream X-Capabilities header: null means all groups; mediator sessions ask for server oracle/collab first (#12111, #12990). */
 export function upstreamCapabilities(includeMediators = true): string | null {
@@ -74,7 +70,7 @@ export function upstreamCapabilities(includeMediators = true): string | null {
 export function downstreamCapabilityAllows(name: string): boolean {
   if (name === tool("stand")) return true;
   if (name === tool("oracle")) return hasOracle();
-  if (name === tool("collab") || name === tool("secretary")) return hasSecretary();
+  if (name === tool("collab")) return hasSecretary();
   const caps = CFG.capabilities;
   if (!caps) return true;
   if (CASE_TOOLS.has(name)) return caps.has("case");

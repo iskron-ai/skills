@@ -35,7 +35,6 @@ const NON_TOOL_TOKENS = new Map([
   // The bridge's agent-secretary tool (js/bridge/secretary-tool.ts),
   // synthesized downstream under narrow collab/secretary capabilities.
   ["iskron_collab", (text) => /collab|secretary|секретар/i.test(text)],
-  ["iskron_secretary", (text) => /collab|secretary|секретар/i.test(text)],
 ]);
 
 // Vocabularies that mean the same thing wherever they appear. Deliberately NOT

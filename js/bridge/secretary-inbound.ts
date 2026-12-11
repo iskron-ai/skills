@@ -5,7 +5,7 @@ import { addressedToMine } from "../shared/addressed.ts";
 import { type Frame } from "../shared/channel.ts";
 import { isGraphInbox } from "../shared/graph-inbox.ts";
 import { words } from "../shared/lang.ts";
-import { envOf } from "../shared/scope.ts";
+import { envOf, scoped } from "../shared/scope.ts";
 import { hasSecretary } from "./capabilities.ts";
 import { CFG } from "./config.ts";
 import { type ChannelEvent } from "./door.ts";
@@ -26,10 +26,14 @@ export interface SecretaryInboxItem {
 }
 
 const MAX_INBOX = 30;
-const inboxRing: SecretaryInboxItem[] = [];
-let pendingBatch: { items: SecretaryInboxItem[]; deliver: (ev: ChannelEvent) => void } | null =
-  null;
-let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+const inbound = scoped(() => ({
+  inboxRing: [] as SecretaryInboxItem[],
+  pendingBatch: null as {
+    items: SecretaryInboxItem[];
+    deliver: (ev: ChannelEvent) => void;
+  } | null,
+  pendingTimer: null as ReturnType<typeof setTimeout> | null,
+}));
 
 function windowMs(): number {
   const n = Number(envOf(envName("SECRETARY_WINDOW_MS")));
@@ -37,6 +41,7 @@ function windowMs(): number {
 }
 
 export function recentSecretaryInboxText(): string {
+  const { inboxRing } = inbound;
   if (!inboxRing.length) return "";
   return inboxRing
     .slice(-12)
@@ -51,6 +56,8 @@ export function shouldFilterThroughSecretary(data: ChannelEvent): boolean {
   if (!hasSecretary() || CFG.capabilities?.has("case")) return false;
   if (data.secretaryDelivery) return false;
   if (data.kind === "frame") {
+    const f = data.frame as Record<string, unknown> | null | undefined;
+    if (f?.order) return false;
     const t = data.frame?.type;
     if (t === "hello" || t === "status" || t === "life_check") return false;
     if (isGraphInbox(data.frame ?? null)) return false;
@@ -136,9 +143,10 @@ function parseDecisionJson(raw: string): { posture?: string; summary?: string } 
 }
 
 async function flushInboundBatch(): Promise<void> {
-  pendingTimer = null;
-  const current = pendingBatch;
-  pendingBatch = null;
+  const st = inbound;
+  st.pendingTimer = null;
+  const current = st.pendingBatch;
+  st.pendingBatch = null;
   if (!current || !current.items.length) return;
 
   const started = Date.now();
@@ -150,6 +158,7 @@ async function flushInboundBatch(): Promise<void> {
 
   const hasHuman = active.some((it) => it.fromPerson);
   const hasClosing = active.some((it) => /closing|closed/i.test(it.kind));
+  const hasDirectAsk = active.some((it) => it.addressed && /ask|question/i.test(it.kind));
   const ctx = buildOracleContext(undefined, undefined);
 
   const eventLines = active
@@ -174,7 +183,8 @@ async function flushInboundBatch(): Promise<void> {
     .filter(Boolean)
     .join("\n\n");
 
-  let posture: "silent" | "follow_up" | "steer" = hasHuman || hasClosing ? "steer" : "silent";
+  let posture: "silent" | "follow_up" | "steer" =
+    hasHuman || hasClosing || hasDirectAsk ? "steer" : "silent";
   let summary = "";
   const models: string[] = [];
   let tokens = 0;
@@ -203,16 +213,16 @@ async function flushInboundBatch(): Promise<void> {
     /* fallback below guarantees human speech is never swallowed */
   }
 
-  // Mechanical safety floor: direct human word is NEVER silently swallowed.
-  if (hasHuman && posture === "silent") posture = "steer";
+  // Mechanical safety floor: direct human word, closing vote, or direct ask card is NEVER silently swallowed.
+  if ((hasHuman || hasClosing || hasDirectAsk) && posture === "silent") posture = "steer";
   if (posture !== "silent" && !summary) {
-    const first = active.find((x) => x.fromPerson) ?? active[0];
+    const first = active.find((x) => x.fromPerson) ?? active.find((x) => x.addressed) ?? active[0];
     summary = P.fallbackHumanSteer(first.room, first.author, first.text);
   }
 
   for (const it of active) {
-    inboxRing.push({ ...it, posture });
-    while (inboxRing.length > MAX_INBOX) inboxRing.shift();
+    st.inboxRing.push({ ...it, posture });
+    while (st.inboxRing.length > MAX_INBOX) st.inboxRing.shift();
   }
 
   recordOracleTrace({
@@ -243,13 +253,14 @@ export function enqueueSecretaryInbound(
   data: ChannelEvent,
   deliver: (ev: ChannelEvent) => void,
 ): void {
+  const st = inbound;
   const items = extractItems(data);
   if (!items.length) return;
-  if (!pendingBatch) pendingBatch = { items: [], deliver };
-  pendingBatch.items.push(...items);
-  pendingBatch.deliver = deliver;
-  if (!pendingTimer) {
-    pendingTimer = setTimeout(() => void flushInboundBatch(), windowMs());
-    (pendingTimer as { unref?: () => void }).unref?.();
+  if (!st.pendingBatch) st.pendingBatch = { items: [], deliver };
+  st.pendingBatch.items.push(...items);
+  st.pendingBatch.deliver = deliver;
+  if (!st.pendingTimer) {
+    st.pendingTimer = setTimeout(() => void flushInboundBatch(), windowMs());
+    (st.pendingTimer as { unref?: () => void }).unref?.();
   }
 }

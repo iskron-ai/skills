@@ -54,9 +54,9 @@ export async function runOracleCall(
 ): Promise<JsonRpcMessage> {
   const started = Date.now();
   const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
-  const what = String(raw.what ?? raw.intent ?? "").trim();
+  const what = String(raw.what ?? "").trim();
   const why = String(raw.why ?? "").trim();
-  const provenance = String(raw.provenance ?? raw.evidence ?? "").trim();
+  const provenance = String(raw.provenance ?? "").trim();
   const combinedInquiry = [
     what ? `What: ${what}` : "",
     why ? `Why: ${why}` : "",
@@ -232,9 +232,13 @@ export async function runOracleCall(
 
   const branch: OracleBranch = plan.branch;
   const canWrite = ["record", "design", "reconcile"].includes(branch);
-  const witness = { present: ctx.transcriptPresent, sawExec: ctx.transcriptSawExec };
+  const witness = {
+    present: ctx.transcriptPresent,
+    sawExec: ctx.transcriptSawExec,
+    hasUserTurn: ctx.transcriptHasUserTurn,
+  };
   const ceiling = epistemicCeilingFromProvenance(provenance, witness);
-  const ownerWord = hasOwnerAuthority(provenance);
+  const ownerWord = hasOwnerAuthority(provenance, witness, clientContext.trigger);
   const schemas = await ensureUpstreamSchemas();
   const allowedNames: string[] = canWrite
     ? [...READ_ORACLE_TOOLS, ...WRITE_ORACLE_TOOLS]
@@ -331,6 +335,7 @@ export async function runOracleCall(
           branch,
           provenance,
           witness,
+          clientContext.trigger,
         );
         if (guardErr) {
           messages.push({ role: "tool", tool_call_id: tc.id, content: guardErr });
