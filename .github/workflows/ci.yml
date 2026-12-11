@@ -19,15 +19,20 @@ on:
     branches: [main]
   pull_request:
 
-# One CI run per ref at a time. A new push to a PR cancels that PR's older run:
-# its head is superseded anyway, and the new head gets a full run of every job,
-# so no check is left without a result on the SHA a merge would use. Runs for
-# main queue instead — never cancelled — so each push keeps walking its own
-# before..HEAD range in the outputs lock. The group carries this workflow's
-# name, so it can never cancel a release-please or Live run of the same ref.
+# One CI run per open PR at a time; every push to main runs on its own. A PR
+# group keyed by the merge ref cancels that PR's older run — its head is
+# superseded anyway, and the new head gets a full run of every job, so no
+# check is left without a result on the SHA a merge would use. Pushes to main
+# share no group: a group with cancel-in-progress: false still keeps only one
+# pending run, so a third push would silently cancel the second while it
+# waits — a release squash merge could then lose the post-merge CI and the
+# outputs lock's before..HEAD walk of exactly its commits, which no later run
+# repeats. A per-sha group keeps every push running, as before any
+# concurrency block; the group carries this workflow's name, so it can never
+# cancel a release-please or Live run of the same ref.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
