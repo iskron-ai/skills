@@ -358,7 +358,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.27.0";
+var VERSION = "8.27.1";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -4984,7 +4984,8 @@ function stripBlock(text4, root) {
   return bom + ["---", ...kept4, "---", ...tail2].join(eol);
 }
 function migrateLegacyCover(dir, cover = COVER, authDir) {
-  if (!cover.bindingFile || cover.noMigrate || isLinkedWorktree(dir)) return false;
+  if (!cover.bindingFile || cover.noMigrate || !cover.allowLinkedWorktree && isLinkedWorktree(dir))
+    return false;
   const target = join7(dir, cover.bindingFile);
   if (existsSync3(target)) return false;
   const agentsPath = join7(dir, cover.file);
@@ -4998,7 +4999,7 @@ function migrateLegacyCover(dir, cover = COVER, authDir) {
   const block = coverBlock(text4, cover.root);
   if (!block) return false;
   const contractRaw = block.get("contract")?.trim();
-  if (contractRaw && /^\d+$/.test(contractRaw) && Number(contractRaw) < CONTRACT_SUPPORT.minimum) {
+  if (!cover.allowUnsupportedContract && contractRaw && /^\d+$/.test(contractRaw) && Number(contractRaw) < CONTRACT_SUPPORT.minimum) {
     return false;
   }
   const graph = block.get("graph")?.trim();

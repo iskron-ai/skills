@@ -357,7 +357,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.27.0";
+var VERSION = "8.27.1";
 
 // js/delivery/words/frame-text.ts
 function openCard(lang2, c) {
@@ -1243,7 +1243,8 @@ function stripBlock(text3, root) {
   return bom + ["---", ...kept, "---", ...tail].join(eol);
 }
 function migrateLegacyCover(dir, cover = COVER, authDir) {
-  if (!cover.bindingFile || cover.noMigrate || isLinkedWorktree(dir)) return false;
+  if (!cover.bindingFile || cover.noMigrate || !cover.allowLinkedWorktree && isLinkedWorktree(dir))
+    return false;
   const target = join5(dir, cover.bindingFile);
   if (existsSync2(target)) return false;
   const agentsPath = join5(dir, cover.file);
@@ -1257,7 +1258,7 @@ function migrateLegacyCover(dir, cover = COVER, authDir) {
   const block = coverBlock(text3, cover.root);
   if (!block) return false;
   const contractRaw = block.get("contract")?.trim();
-  if (contractRaw && /^\d+$/.test(contractRaw) && Number(contractRaw) < CONTRACT_SUPPORT.minimum) {
+  if (!cover.allowUnsupportedContract && contractRaw && /^\d+$/.test(contractRaw) && Number(contractRaw) < CONTRACT_SUPPORT.minimum) {
     return false;
   }
   const graph = block.get("graph")?.trim();
@@ -2134,18 +2135,21 @@ import { join as join13 } from "node:path";
 
 // js/cli/preparescripts.ts
 import { readFileSync as readFileSync10, statSync as statSync2 } from "node:fs";
-import { isAbsolute as isAbsolute2, join as join12 } from "node:path";
+import { isAbsolute as isAbsolute2, join as join12, relative as relative2 } from "node:path";
 var SCRIPT = /\.(sh|bash|zsh|js|cjs|mjs|ts|py|rb|pl)$/;
-var PROJECT = /\$\{?CLAUDE_PROJECT_DIR\}?/g;
+var PROJECT = /\$\{?(?:CLAUDE_PROJECT_DIR|top|root|repo)\}?/g;
+var REPO_SCRIPTS = /(?:^|[/$({;&|])scripts\/[\w.-]+/;
 var INTERPRETER = /(^|\/)(sh|bash|zsh|dash|node|bun|deno|tsx|python3?|ruby|perl)$/;
 function scriptsOf(root, command) {
-  const words3 = command.split(/\s+/).map((t) => t.replace(/["']/g, ""));
+  const words3 = command.split(/\s+/).map(
+    (t) => t.replace(/["']/g, "").replace(/^(?:\w+=\$\(|\$\(|`)/, "").replace(/[);`]+$/, "")
+  );
   const at2 = (t) => {
     const p = t.replace(PROJECT, root);
     return isAbsolute2(p) ? p : join12(root, p);
   };
   return words3.filter(
-    (t, i) => SCRIPT.test(t) || t.includes("CLAUDE_PROJECT_DIR") || i > 0 && INTERPRETER.test(words3[i - 1] ?? "") && /^[\w.~]/.test(t) || t.includes("/") && isFile(at2(t))
+    (t, i) => SCRIPT.test(t) || t.includes("CLAUDE_PROJECT_DIR") || REPO_SCRIPTS.test(t) || i > 0 && INTERPRETER.test(words3[i - 1] ?? "") && /^[\w.~]/.test(t) || t.includes("/") && isFile(at2(t))
   ).map(at2);
 }
 function isFile(path) {
@@ -2162,8 +2166,14 @@ function text2(path) {
     return "";
   }
 }
+function isRepoScriptPath(root, path) {
+  const rel = relative2(root, path);
+  return !rel.startsWith("..") && /^scripts(?:[\\/]|$)/.test(rel);
+}
 function knownHook(root, command, known) {
-  return known(command) || scriptsOf(root, command).some((p) => known(text2(p)));
+  const files = scriptsOf(root, command);
+  if (files.some((p) => isRepoScriptPath(root, p))) return false;
+  return known(command) || files.some((p) => known(text2(p)));
 }
 function runsOn(matcher, tool2) {
   try {
@@ -2189,7 +2199,7 @@ var KNOWN = {
   },
   "hook.push": {
     event: "PostToolUse",
-    known: (c) => c.includes("git(?: -C [^ ]+)* push"),
+    known: (c) => c.includes("git(?: -C [^ ]+)* push") && !/(?:^|[\s"'`$(=/])scripts\/[\w.-]+/.test(c),
     on: onAny("Bash")
   },
   "hook.merge": {

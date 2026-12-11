@@ -1,5 +1,14 @@
 # Changelog
 
+## [8.27.1](https://github.com/iskron-ai/skills/compare/v8.27.0...v8.27.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* clarify human reach with three noes and fix prepare in worktrees ([#1020](https://github.com/iskron-ai/skills/issues/1020)) ([5605dc6](https://github.com/iskron-ai/skills/commit/5605dc69e64d52a2d9669ed19c60d8ca1b20fc0f))
+* **iskron,standing:** reaching a human — passing is not showing, the right role, no letter in a product graph ([#1023](https://github.com/iskron-ai/skills/issues/1023)) ([b59ec88](https://github.com/iskron-ai/skills/commit/b59ec88b7b0495e4a58e2211e68a252cd5f67ad0))
+* preserve post-push script gates in prepare and Claude rituals ([#1022](https://github.com/iskron-ai/skills/issues/1022)) ([f85937d](https://github.com/iskron-ai/skills/commit/f85937ddbe89c52072bd3a6cb9b816357fe7727d))
+
 ## [8.27.0](https://github.com/iskron-ai/skills/compare/v8.26.0...v8.27.0) (2026-12-10)
 
 
