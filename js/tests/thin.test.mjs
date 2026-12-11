@@ -176,6 +176,7 @@ test("a frozen attached daemon falls back and replays its unacked request", asyn
   await withFake(async ({ dir, spawnBridge }) => {
     const b = spawnBridge({
       ...REAL_ENV,
+      NODE_V8_COVERAGE: "",
       ISKRON_BRIDGE_ACK_MS: "150",
       ISKRON_BRIDGE_HELLO_MS: "150",
     });
@@ -193,7 +194,9 @@ test("a frozen attached daemon falls back and replays its unacked request", asyn
       assert.match(b.stderr, /ack.*tim|tim.*ack/i);
       assert.match(b.stderr, /going as the full bridge/);
     } finally {
-      process.kill(pid, "SIGCONT");
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
     }
   });
 });
