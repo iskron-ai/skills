@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.30.0](https://github.com/iskron-ai/skills/compare/v8.29.2...v8.30.0) (2026-12-11)
+
+
+### Features
+
+* per-session mediator isolation, command tier, and oracle-architect escalation ([#1034](https://github.com/iskron-ai/skills/issues/1034)) ([9f7f073](https://github.com/iskron-ai/skills/commit/9f7f0739bc559492684110eb76dc37581a67dd62))
+
 ## [8.29.2](https://github.com/iskron-ai/skills/compare/v8.29.1...v8.29.2) (2026-12-11)
 
 
