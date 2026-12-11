@@ -1,16 +1,100 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { withPendulum } from "../bridge/oracle-pendulum.ts";
-import { renderClaudeRole } from "../cli/prepareroles.ts";
+import { renderClaudeRole, renderOpencodeRole } from "../cli/prepareroles.ts";
 import { formOf, SATELLITE_ARGS, toolsTail } from "../cli/satform.ts";
 import { ROLES } from "../delivery/roles.ts";
 import { FILE, NODE, setup, startBridge, textOf } from "./ownseat-kit.mjs";
+
+test("OpenCode architect keeps narrow capabilities across plugin restart", async () => {
+  const { plugin, SANDBOX, until, lostMarkers } = await import("./opencode-kit.mjs");
+  const log = join(SANDBOX, "stage3-architect.log");
+  const calls = join(SANDBOX, "stage3-architect.calls");
+  const events = join(SANDBOX, "stage3-architect.events");
+  const resume = join(SANDBOX, "stage3-architect.resume");
+  for (const f of [log, calls, events]) writeFileSync(f, "");
+  writeFileSync(resume, JSON.stringify({ resumed: true, key: "child-key" }));
+  const env = {
+    ISKRON_BRIDGE_PATH: fileURLToPath(new URL("./fake-bridge.mjs", import.meta.url)),
+    FB_LOG: log,
+    FB_CALLS: calls,
+    FB_EVENTS: events,
+    FB_TOOLS: JSON.stringify(
+      ["iskron_stand", "iskron_collab"].map((name) => ({
+        name,
+        description: name,
+        inputSchema: { type: "object", properties: {} },
+      })),
+    ),
+  };
+  const sessions = [
+    { id: "root", location: { directory: "/work/stage3" } },
+    { id: "child", parentID: "root", location: { directory: "/work/stage3" } },
+  ];
+  const first = await plugin(env, { sessions });
+  try {
+    await until(() => first.tools().has("iskron_stand"), "tools", 8000);
+    await first.call("iskron_stand", { realm: "r5", karta: "931" }, "root");
+    const rootPid = readFileSync(log, "utf8").trim().split(/\s+/)[1];
+    appendFileSync(
+      `${events}.${rootPid}`,
+      JSON.stringify({
+        kind: "held",
+        automatic: false,
+        key: "root-key",
+        place: { realm: "r5", karta: "931", name: "root" },
+      }) + "\n",
+    );
+    await until(() => first.said().includes("root-key"), "root held");
+    await first.call("iskron_oracle", { realm: "r5", what: "test", why: "test" }, "child");
+    const lines = readFileSync(log, "utf8").trim().split("\n");
+    assert.match(lines[1], /--satellite --capabilities oracle/);
+    assert.match(readFileSync(calls, "utf8"), /iskron_oracle/);
+    const childPid = lines[1].split(/\s+/)[1];
+    appendFileSync(
+      `${events}.${childPid}`,
+      JSON.stringify({
+        kind: "held",
+        automatic: false,
+        key: "child-key",
+        place: { realm: "r5", karta: "931", name: "child" },
+      }) + "\n",
+    );
+    await until(() => first.said().includes("child-key"), "child held");
+  } finally {
+    await first.stop();
+  }
+  assert.ok(lostMarkers().some((f) => readFileSync(f, "utf8").includes('"capabilities":"oracle"')));
+  const second = await plugin({ ...env, FB_RESUME: resume }, { sessions, keepMarker: true });
+  try {
+    await until(
+      () =>
+        readFileSync(log, "utf8")
+          .trim()
+          .split("\n")
+          .filter((line) => /--satellite --capabilities oracle/.test(line)).length === 2,
+      "narrow child restored",
+      8000,
+    );
+  } finally {
+    await second.stop();
+  }
+});
 
 test("satellite form retains capabilities and rejects unknown flags", () => {
   const entry = { command: "node", args: [...SATELLITE_ARGS, "--capabilities", "oracle"] };
@@ -41,6 +125,19 @@ test("pendulum preserves server signal and escalates cross-cutting requests", ()
     withPendulum(reply("need_owner_will"), "simple", "user_word").result.content.length,
     1,
   );
+  const pending = reply(undefined);
+  pending.result.content[0].text = "Ask an independent verifier for a cold check";
+  assert.equal(
+    withPendulum(pending, "cross-cutting architecture", "tool").result._meta["iskron/mediator"]
+      .pendulum,
+    "need_independent_witness",
+  );
+  assert.equal(
+    withPendulum(reply(undefined), "cross-cutting architecture", "tool", {
+      provenance: "subagent returned synthesis",
+    }).result._meta["iskron/mediator"].pendulum,
+    "settled",
+  );
 });
 
 test("architect role projects its narrow satellite", () => {
@@ -51,6 +148,10 @@ test("architect role projects its narrow satellite", () => {
   assert.match(text, /--capabilities/);
   assert.match(text, /"oracle"/);
   assert.doesNotMatch(text, /^model:/m);
+  const opencode = renderOpencodeRole(role, "en");
+  assert.match(opencode, /"iskron_\*": false/);
+  assert.match(opencode, /iskron_oracle: true/);
+  assert.match(opencode, /iskron_stand: true/);
 });
 
 test("built satellite delegates to server oracle and preserves errors", async (t) => {
@@ -114,8 +215,8 @@ test("built satellite delegates to server oracle and preserves errors", async (t
   assert.equal(probe.result._meta["iskron/mediator"].pendulum, "need_world_probe");
   assert.equal(probe.result.content.length, 2);
   const escalation = await call("cross-cutting architecture");
-  assert.equal(escalation.result._meta["iskron/mediator"].pendulum, "escalate_subagent");
-  assert.match(textOf(escalation), /oracle-architect/);
+  assert.equal(escalation.result._meta["iskron/mediator"].pendulum, "settled");
+  assert.doesNotMatch(textOf(escalation), /oracle-architect/);
   const error = await call("error");
   assert.equal(error.result.isError, true);
   assert.deepEqual(error.result.content, [{ type: "text", text: "server error" }]);

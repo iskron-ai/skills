@@ -1,6 +1,14 @@
 // The "tools" half: a bridge per session, server tools under their own names (#4283).
 // The cached list and status do not wait for sign-in; ctx.tool.reload replaces the list in the background.
-import { LOGGERS, method, OPENCODE, PLUGIN, SPAWNED_FOR_ENV } from "../delivery/index.ts";
+import { oracleTool } from "../bridge/oracle-tool.ts";
+import {
+  LOGGERS,
+  method,
+  OPENCODE,
+  PLUGIN,
+  SPAWNED_FOR_ENV,
+  tool as toolName,
+} from "../delivery/index.ts";
 import { Bridge, toParameters } from "../shared/bridge-client.ts";
 import { words } from "../shared/lang.ts";
 import { createAdopt } from "./adopt.ts";
@@ -41,7 +49,6 @@ export type Say = (text: string, level: "info" | "warning" | "error") => void;
 /* eslint-disable @typescript-eslint/no-explicit-any -- bridge answers come without a schema */
 
 export type { Slot } from "./slot.ts";
-
 export async function setupTools(
   ctx: Context,
   say: Say,
@@ -65,7 +72,6 @@ export async function setupTools(
   const builds = buildsLine(path, import.meta.url);
   const hostEnv = await hostEnvOf(ctx); // OpenCode's version and the set's root — once per plugin
   await wireNotes(ctx); // the plugin's own words ride the next tool reply (replynotes.ts)
-
   const slots = new OwnedSlots(); // a dropped root's slot takes its reservation along (reserve.ts)
   const unasked = new WeakSet<Slot>(); // a root's slot that has not asked for its seat from disk yet
   let spare: Slot | null = null;
@@ -74,7 +80,6 @@ export async function setupTools(
   // The human in the browser — one sign-in for all the plugin's bridges (login.ts).
   const login = createLogin(say);
   const { shake, readyFor } = slotReady<Slot>(login);
-
   function spawn(args: string[] = []): Slot {
     const slot: Slot = {
       bridge: null as unknown as Bridge,
@@ -281,10 +286,11 @@ export async function setupTools(
   const relists = createRelist({ slots, spare: () => spare, rootOf, state, reload, say, live });
   const statusText = (): string =>
     statusLines(path, builds, login, state, slots.size, spare ? 1 : 0);
-
   await ctx.tool.transform((editor) => {
     editor.add(statusTool(statusText));
-    for (const t of state.listed) {
+    const has = (k: string) => state.listed.some((t) => t.name === toolName(k));
+    const listed = has("collab") && !has("oracle") ? [...state.listed, oracleTool()] : state.listed;
+    for (const t of listed) {
       const name = String(t.name);
       const asks = declaresAction(t.inputSchema); // "?" is help only for a tool with action
       editor.add({
@@ -319,7 +325,9 @@ export async function setupTools(
             if (word) return { content: word };
             await children.settled(String(tool.sessionID)); // a marker's child: its slot is still coming up
             runEnds.guard(String(tool.sessionID), name, input ?? {}, asks); // not through the root's bridge (#6361)
-            const slot = await slotFor(String(tool.sessionID));
+            let slot = await slotFor(String(tool.sessionID));
+            if (name === toolName("oracle") && slot.session !== caller)
+              slot = children.childSlot(caller, slot, undefined, ["--capabilities", "oracle"]);
             // A child through the root's bridge only reads; it stands by its own satellite in callThrough (#6550 item 2).
             if (slot.session !== caller && !standsBy(name, input ?? {})) {
               const no = childWriteRefusal(slot.place?.name ?? null, name, input ?? {}, asks);

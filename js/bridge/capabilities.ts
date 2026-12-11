@@ -78,7 +78,10 @@ export function downstreamCapabilityAllows(name: string): boolean {
   if (!caps) return true;
   if (CASE_TOOLS.has(name)) return caps.has("case");
   if (SETTINGS_TOOLS.has(name))
-    return caps.has("settings") || (name === tool("realm") && caps.has("graph"));
+    return (
+      caps.has("settings") ||
+      (caps.has("graph") && (name === tool("realm") || (!CFG.satellite && name === tool("me"))))
+    );
   return caps.has("graph");
 }
 

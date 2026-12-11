@@ -22,8 +22,13 @@ export function parseCapSet(raw: string | undefined): Set<string> {
 
 export const isNarrowMediatorCaps = (raw: string | undefined): boolean => {
   const set = parseCapSet(raw);
-  return (set.has("oracle") || set.has("secretary") || set.has("collab")) && !set.has("graph");
+  return set.has("oracle") && !set.has("graph");
 };
+
+export function isMediatorCaps(raw: string | undefined): boolean {
+  const set = parseCapSet(raw);
+  return set.has("oracle") || set.has("collab") || set.has("secretary");
+}
 
 const STRICT_ALLOWED_RE =
   /[/\\]skills[/\\](?!(?:oracle|collab|secretary)(?:[/\\]|$))[a-z0-9-]+[/\\](?:SKILL\.md|references(?:[/\\]|$))/i;
@@ -100,9 +105,9 @@ export function evaluateMediatorLifecycle(
   const authDir = deps.authDir;
   const fallback = () => resolveEffectiveCaps(req.capabilities, dir, authDir);
   const isStart = req.event === "SessionStart" && req.source !== "compact";
-  const caps = isStart ? fallback() : resolveSessionCapabilities(req.session_id, fallback, authDir);
-  if (isStart && req.session_id?.trim())
-    latchSessionCapabilities(req.session_id, caps ?? "raw", authDir);
+  const id = req.session_id?.trim() || req.conversation_id?.trim() || undefined;
+  const caps = isStart ? fallback() : resolveSessionCapabilities(id, fallback, authDir);
+  if (isStart && id) latchSessionCapabilities(id, caps ?? "raw", authDir);
   if (!caps) return null;
   const capSet = parseCapSet(caps);
 
@@ -120,6 +125,7 @@ export function evaluateMediatorLifecycle(
   }
 
   if (req.event === "SessionStart") {
+    if (!isMediatorCaps(caps)) return null;
     const source = req.source || "startup";
     if (source === "compact") return null;
     const cover = ritualCover(dir, COVER, authDir);

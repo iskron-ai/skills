@@ -66,7 +66,6 @@ function readDevOracleStore(authDir = defaultAuthDir()): DevOracleStore {
 export function devOracleCapabilities(dir: string, authDir = defaultAuthDir()): string | undefined {
   const envVal = parseSwitchValue(process.env[envName("DEV_ORACLE")]);
   if (envVal === null) return undefined;
-  if (envVal) return envVal;
 
   try {
     const bound = findBindingUpward(dir, { ...COVER, noMigrate: true }, authDir);
@@ -89,17 +88,21 @@ export function devOracleCapabilities(dir: string, authDir = defaultAuthDir()): 
 
     const store = readDevOracleStore(authDir);
     const key = canonFolder(bound?.dir ?? dir);
-    const expVal = parseSwitchValue(bound?.data.experimental);
-    if (expVal === null) return undefined;
-    if (expVal) return expVal;
-    const folderVal = parseSwitchValue(store.folders?.[key] ?? store.folders?.[canonFolder(dir)]);
-    if (folderVal === null) return undefined;
-    if (folderVal) return folderVal;
-
-    const globalVal = parseSwitchValue(store.global);
-    if (globalVal === null) return undefined;
-    if (globalVal) return command ? "graph,collab" : globalVal;
-    if (command) return "graph,collab";
+    const sources = [
+      process.env[envName("DEV_ORACLE")],
+      bound?.data.experimental,
+      store.folders?.[key] ?? store.folders?.[canonFolder(dir)],
+      store.global,
+    ];
+    for (const raw of sources) {
+      const value = parseSwitchValue(raw);
+      if (value === null) return undefined;
+      if (!value) continue;
+      const explicit =
+        typeof raw === "string" &&
+        (raw.includes(",") || /^(oracle-only|pure-oracle)$/i.test(raw.trim()));
+      return command && !explicit ? "graph,collab" : value;
+    }
   } catch {
     /* non-fatal */
   }
@@ -125,7 +128,7 @@ export function setDevOracleMode(
           : "oracle,case";
   if (opts.global) {
     if (value === false) delete store.global;
-    else store.global = value;
+    else store.global = mode === "on" ? true : mode === "collab" ? "collab" : value;
   } else {
     const key = canonFolder(opts.dir || process.cwd());
     const folders = { ...(store.folders ?? {}) };
@@ -133,7 +136,7 @@ export function setDevOracleMode(
       if (store.global || commandForDir) folders[key] = false;
       else delete folders[key];
     } else {
-      folders[key] = value;
+      folders[key] = mode === "on" ? true : mode === "collab" ? "collab" : value;
     }
     store.folders = Object.keys(folders).length ? folders : undefined;
   }

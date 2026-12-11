@@ -44,7 +44,6 @@ import {
 import { isOracleCall, ORACLE_TOOL_NAME } from "./oracle-tool.ts";
 import { type CachedToolSchema } from "./toolsync.ts";
 import { type JsonRpcMessage } from "./types.ts";
-
 export { isOracleCall };
 
 const orientCache = new Map<string, { at: number; text: string }>();
@@ -128,7 +127,9 @@ export async function runOracleCall(
       show_refs: showRefs,
       ms: Date.now() - started,
     });
-    return withPendulum(upstreamReply, `${what} ${why}`, baseContext.trigger ?? "tool");
+    return withPendulum(upstreamReply, `${what} ${why}`, baseContext.trigger ?? "tool", {
+      provenance,
+    });
   }
 
   const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
@@ -494,5 +495,6 @@ export async function runOracleCall(
     },
     `${what} ${why}`,
     baseContext.trigger ?? "tool",
+    { provenance },
   );
 }

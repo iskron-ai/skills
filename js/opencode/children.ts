@@ -44,14 +44,24 @@ export function createChildren(d: ChildDoors) {
    * a dead one replaced with its seat memory; get→set is synchronous, so two standing calls of
    * one batch take one bridge. back — a previous instance's marker record: memory from it, a silent return.
    */
-  function childSlot(sessionID: string, parent?: Slot | null, back?: LostEntry): Slot {
+  function childSlot(
+    sessionID: string,
+    parent?: Slot | null,
+    back?: LostEntry,
+    extraArgs: string[] = [],
+  ): Slot {
     const have = d.slots.get(sessionID);
     if (have && !have.bridge.failure) return have;
     const was =
       have ?? (back && { satelliteOf: back.of, dir: back.dir, key: back.key, stood: true });
     // The root holds a seat — the child's bridge is its satellite (satellite.ts).
     const of = was?.satelliteOf ?? parent?.place ?? null;
-    const own = d.spawn(of ? ["--satellite"] : []);
+    const args =
+      have?.childArgs ?? (back?.capabilities ? ["--capabilities", back.capabilities] : extraArgs);
+    const own = d.spawn([...(of || args.length ? ["--satellite"] : []), ...args]);
+    own.childArgs = args;
+    const capsIndex = args.indexOf("--capabilities");
+    own.capabilities = capsIndex >= 0 ? args[capsIndex + 1] : undefined;
     own.satelliteOf = of;
     own.session = sessionID;
     own.child = true;

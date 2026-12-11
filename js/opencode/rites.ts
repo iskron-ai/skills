@@ -11,6 +11,7 @@ import { repoContractWarning } from "../shared/covercontract.ts";
 import { devOracleCapabilities } from "../shared/dev-oracle.ts";
 import { wordsIn } from "../shared/lang.ts";
 import {
+  isMediatorCaps,
   isNarrowMediatorCaps,
   parseCapSet,
   touchesHiddenSkill,
@@ -78,7 +79,7 @@ export function createRites(ctx: Context, resolveAuthDir?: () => string) {
       if (session.trim()) latchSessionCapabilities(session, devCaps ?? "raw", resolveAuthDir?.());
       const capSet = parseCapSet(devCaps);
       const start = c?.cover.on.has("start")
-        ? devCaps
+        ? isMediatorCaps(devCaps)
           ? wordsIn(ORACLE_WORDS, c.cover.lang).oracleStart({
               graph: c.cover.graph,
               holon: c.cover.holon,

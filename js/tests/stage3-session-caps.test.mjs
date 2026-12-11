@@ -1,14 +1,105 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { buildClientContext } from "../bridge/oracle-context.ts";
 import { devOracleCapabilities, setDevOracleMode } from "../shared/dev-oracle.ts";
+import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
+import { isMediatorCaps, isNarrowMediatorCaps } from "../shared/mediator-lifecycle.ts";
+import { resolveSessionCapabilities } from "../shared/session-caps.ts";
 import { BUILT_RITUALS_HOOK } from "./built.mjs";
 import { setup } from "./ownseat-kit.mjs";
+
+test("parallel processes persist every distinct session", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "stage3-concurrent-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const module = new URL("../shared/session-caps.ts", import.meta.url).href;
+  const script = `import { latchSessionCapabilities } from ${JSON.stringify(module)};
+    latchSessionCapabilities(process.argv[1], "oracle", process.argv[2]);`;
+  const count = 32;
+  await Promise.all(
+    Array.from(
+      { length: count },
+      (_, i) =>
+        new Promise((resolve, reject) => {
+          const child = spawn(
+            process.execPath,
+            ["--input-type=module", "-e", script, `session-${i}`, dir],
+            { stdio: "ignore" },
+          );
+          child.on("error", reject);
+          child.on("exit", (code) =>
+            code === 0 ? resolve() : reject(new Error(`child exited ${code}`)),
+          );
+        }),
+    ),
+  );
+  const entries = JSON.parse(readFileSync(join(dir, "run", "session-caps.json"), "utf8"));
+  assert.equal(Object.keys(entries).length, count);
+  for (let i = 0; i < count; i++) assert.equal(entries[`session-${i}`], "oracle");
+});
+
+test("Antigravity first events latch conversation profiles without hijacking explicit graph,case", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "stage3-agy-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, ".iskron.yaml"), "graph: r5\nagent_role: '931'\n");
+  const prior = process.env.ISKRON_BRIDGE_CAPABILITIES;
+  t.after(() => {
+    if (prior === undefined) delete process.env.ISKRON_BRIDGE_CAPABILITIES;
+    else process.env.ISKRON_BRIDGE_CAPABILITIES = prior;
+  });
+  const run = (event, id) =>
+    evaluateLifecycleHook(
+      {
+        harness: "antigravity",
+        event,
+        conversation_id: id,
+        cwd: dir,
+        ...(event === "PreToolUse"
+          ? { tool_name: "Read", tool_input: { file_path: "/external/skills/writing/SKILL.md" } }
+          : {}),
+      },
+      { authDir: dir },
+    );
+  setDevOracleMode("collab", { dir, authDir: dir });
+  run("PreInvocation", "narrow-invocation");
+  assert.equal(run("PreToolUse", "narrow-tool").decision, "deny");
+  process.env.ISKRON_BRIDGE_CAPABILITIES = "graph,case";
+  assert.equal(run("PreToolUse", "explicit-raw").decision, "allow");
+  setDevOracleMode("off", { dir, authDir: dir });
+  assert.equal(run("PreToolUse", "narrow-invocation").decision, "deny");
+  assert.equal(run("PreToolUse", "narrow-tool").decision, "deny");
+  assert.equal(run("PreToolUse", "explicit-raw").decision, "allow");
+});
+
+test("first hook latches the current profile, and explicit starts relatch", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "stage3-first-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.equal(
+    resolveSessionCapabilities("old", () => undefined, dir),
+    undefined,
+  );
+  assert.equal(
+    resolveSessionCapabilities("old", () => "oracle", dir),
+    undefined,
+  );
+  assert.equal(
+    resolveSessionCapabilities("new", () => "oracle", dir),
+    "oracle",
+  );
+  assert.equal(
+    resolveSessionCapabilities("old", () => "oracle", dir, { isStart: true }),
+    "oracle",
+  );
+  for (const caps of ["graph,case", "graph,case,settings"])
+    assert.equal(isMediatorCaps(caps), false);
+  assert.equal(isMediatorCaps("graph,collab"), true);
+  assert.equal(isNarrowMediatorCaps("graph,oracle"), false);
+  assert.equal(isNarrowMediatorCaps("oracle,case"), true);
+});
 
 test("developer mode never writes into the workspace", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "stage3-clean-"));
@@ -31,6 +122,8 @@ test("command roles keep graph access under global collab", (t) => {
     "command_roles: [#931, #1226]\n",
   ]) {
     writeFileSync(join(dir, ".iskron.yaml"), `graph: r5\nagent_role: '931'\n${extra}`);
+    setDevOracleMode("off", { global: true, authDir: dir });
+    assert.equal(devOracleCapabilities(dir, dir), undefined);
     setDevOracleMode("collab", { global: true, authDir: dir });
     assert.equal(devOracleCapabilities(dir, dir), "graph,collab");
   }
@@ -38,7 +131,10 @@ test("command roles keep graph access under global collab", (t) => {
 
 test("graph and collab profile exposes graph and hides raw case tools", async (t) => {
   const { fake, up, cwd } = await setup(t);
-  writeFileSync(join(cwd, ".iskron.yaml"), "graph: r5\nagent_role: '931'\nrole_tier: command\n");
+  writeFileSync(
+    join(cwd, ".iskron.yaml"),
+    "graph: r5\nagent_role: '931'\nrole_tier: command\nexperimental: collab\n",
+  );
   fake.state.tools = [
     "iskron_orient",
     "iskron_look",

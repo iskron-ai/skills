@@ -38,7 +38,6 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
       (--lang — язык поверхности; команду сторожа с ним печатает блок моста)
   node iskron.mjs doctor [server-url] [--auth-dir <dir>]
   node iskron.mjs status [--json] [--auth-dir <dir>] [--lang en|ru]
-  node iskron.mjs dev-oracle [on|collab|command|off|status] [--global]   (command: graph,collab)
   node iskron.mjs stop <место|id сессии> [--realm <граф>] [--auth-dir <dir>] [--lang en|ru]   (приказ останова месту; старый api — снятие)
   node iskron.mjs orchestra <on|off|status|step|demands> [--realm <граф>]… [--auth-dir <dir>] [--lang en|ru]   (on — согласие машины, с --launcher <имя> --model <id> — и описание запускателя в mind; step — такт, step --dry-run — что поднял бы, без действий; demands — JSON очередей без исполнения)
   node iskron.mjs prepare [--dir <папка>] [--graph <@owner/slug|rN>] [--holon N] [--agent-role N] [--mode repo|stealth|registry] [--ensure] [--json] [--lang en|ru]
@@ -90,7 +89,6 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
       (--lang — the surface language; the bridge block prints the watchdog command with it)
   node iskron.mjs doctor [server-url] [--auth-dir <dir>]
   node iskron.mjs status [--json] [--auth-dir <dir>] [--lang en|ru]
-  node iskron.mjs dev-oracle [on|collab|command|off|status] [--global]   (command: graph,collab)
   node iskron.mjs stop <seat|session id> [--realm <graph>] [--auth-dir <dir>] [--lang en|ru]   (a stop order to the seat; an older api — a revoke)
   node iskron.mjs orchestra <on|off|status|step|demands> [--realm <graph>]… [--auth-dir <dir>] [--lang en|ru]   (on — machine consent, with --launcher <name> --model <id> also the launcher's description in mind; step — one tact, step --dry-run — what it would raise, acting on nothing; demands — queue JSON without execution)
   node iskron.mjs prepare [--dir <folder>] [--graph <@owner/slug|rN>] [--holon N] [--agent-role N] [--mode repo|stealth|registry] [--ensure] [--json] [--lang en|ru]

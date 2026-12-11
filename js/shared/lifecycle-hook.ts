@@ -126,7 +126,7 @@ export function evaluateLifecycleHook(
     !deps.inDaemon &&
     isNarrowMediatorCaps(
       resolveSessionCapabilities(
-        req.session_id,
+        req.session_id?.trim() || req.conversation_id?.trim() || undefined,
         () => resolveEffectiveCaps(req.capabilities, dir, authDir),
         authDir,
       ),

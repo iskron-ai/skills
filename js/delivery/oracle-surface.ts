@@ -1,6 +1,18 @@
 // Non-dictionary regex patterns and surface sanitizers for narrow mediator mode (#12973, #12983, #12984),
 // kept outside js/delivery/words/ so word files remain pure bilingual function dictionaries (#6809).
 export const ORACLE_PATTERNS = {
+  needWitness:
+    /(?:independent (?:witness|verifier)|cold (?:check|verifier)|независим\w*\s+(?:провер|верификатор|свидетел)|холодн\w*\s+провер)/i,
+  needProbe:
+    /(?:world probe|probe (?:the )?(?:world|code)|check (?:the )?(?:code|carrier|world)|проверьте?\s+(?:код|носител|реальност|мир))/i,
+  needSeam:
+    /(?:neighbor(?:ing)? (?:seam|role)|coordinate (?:the )?seam|согласу\w*\s+шов|соседн\w*\s+(?:контур|роль))/i,
+  needOwner:
+    /(?:owner(?:'s)? (?:choice|will|decision)|ask the owner|выбор владельца|вол[яюи] владельца|спроси\w*\s+владельца)/i,
+  returnedSynthesis:
+    /(?:subagent|oracle-architect|verifier|witness|субагент|проверяющ|верификатор)[\s\S]{0,100}(?:returned|reported|result|synthesis|verdict|вернул|результат|синтез|вердикт)/i,
+  settled:
+    /(?:weave (?:is )?(?:complete|settled)|synthesis (?:is )?complete|reconciliation (?:is )?complete|сверка завершена|синтез завершён|ткачество завершено)/i,
   escalateSubagent:
     /(?:(?:сквозн|многоконтур|нескольк[ои]\s+(?:контур|област))[\s\S]{0,120}(?:архитектур|проектир)|(?:архитектур|проектир)[\s\S]{0,120}(?:сквозн|многоконтур|нескольк[ои]\s+(?:контур|област))|(?:полн|двусторонн)[\s\S]{0,100}(?:свер|свед)[\s\S]{0,100}(?:граф|код|репо)|(?:cross[- ]cutting|multi[- ](?:domain|contour))[\s\S]{0,100}(?:design|architect)|(?:full|two[- ]way)[\s\S]{0,100}(?:reconcil)[\s\S]{0,100}(?:graph|code|repo))/i,
   orient:

@@ -1,6 +1,7 @@
 import { method, ORACLE_PATTERNS, ORACLE_WORDS } from "../delivery/index.ts";
 import type { OraclePendulum } from "../delivery/words/oracle.ts";
 import { words } from "../shared/lang.ts";
+import { CFG } from "./config.ts";
 import type { JsonRpcMessage } from "./types.ts";
 
 const values: readonly string[] = [
@@ -26,6 +27,7 @@ export function withPendulum(
   reply: JsonRpcMessage,
   inquiry: string,
   trigger: string,
+  opts: { provenance?: string } = {},
 ): JsonRpcMessage {
   const result = reply.result;
   if (!result || result.isError) return reply;
@@ -33,12 +35,27 @@ export function withPendulum(
   const meta = result._meta ?? {};
   const mediator = meta[key] ?? {};
   const candidate = mediator.pendulum;
-  const pendulum: OraclePendulum =
+  const text = (result.content ?? [])
+    .map((part: { text?: unknown }) => (typeof part.text === "string" ? part.text : ""))
+    .join("\n");
+  let pendulum: OraclePendulum =
     typeof candidate === "string" && values.includes(candidate)
       ? (candidate as OraclePendulum)
-      : ORACLE_PATTERNS.escalateSubagent.test(inquiry)
-        ? "escalate_subagent"
-        : "settled";
+      : ORACLE_PATTERNS.needWitness.test(text)
+        ? "need_independent_witness"
+        : ORACLE_PATTERNS.needProbe.test(text)
+          ? "need_world_probe"
+          : ORACLE_PATTERNS.needSeam.test(text)
+            ? "need_neighbor_seam"
+            : ORACLE_PATTERNS.needOwner.test(text)
+              ? "need_owner_will"
+              : !CFG.satellite &&
+                  !ORACLE_PATTERNS.returnedSynthesis.test(opts.provenance ?? "") &&
+                  !ORACLE_PATTERNS.settled.test(text) &&
+                  ORACLE_PATTERNS.escalateSubagent.test(inquiry)
+                ? "escalate_subagent"
+                : "settled";
+  if (CFG.satellite && pendulum === "escalate_subagent") pendulum = "settled";
   result._meta = {
     ...meta,
     [key]: {

@@ -48,6 +48,10 @@ function visibleCapabilitySummary(): string {
   if (CFG.capabilities?.has("case")) shown.push(tool("case"), tool("channel"));
   if (CFG.capabilities?.has("settings") && !CFG.satellite)
     shown.push(tool("realm"), tool("org"), tool("admin"), tool("me"));
+  else if (CFG.capabilities?.has("graph")) {
+    shown.push(tool("realm"));
+    if (!CFG.satellite) shown.push(tool("me"));
+  }
   if (CFG.capabilities?.has("graph")) shown.push(`${tool("orient")}, …`);
   return shown.sort().join(", ");
 }

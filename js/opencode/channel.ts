@@ -1,4 +1,8 @@
-// The channel half (graph @nks/nks-dev #4266): bridge frames reach their sessions as prompts.
+// The channel half (graph @nks/nks-dev #4266): the bridge holds the socket; the plugin prompts
+// the session. Direct words steer; wake-up and stale batches queue, except a launcher's word to
+// its lead (#7505). Case counts ride the next prompt; addressed case words wake (#6574).
+// Life checks queue to the root (#1046). Delivery is handing control back to the agent (#4355).
+// A frame goes to its bridge's session, or the freshest root if unnamed; a child gets only its own (#5154).
 import { type ChannelEvent } from "../bridge/hold.ts";
 import { envName, OPENCODE, PLUGIN } from "../delivery/index.ts";
 import { addressedToMine } from "../shared/addressed.ts";
