@@ -56,7 +56,7 @@ jobs:
         run: make check-api-paths
 
   js:
-    name: Shipped JS — lint, types, outputs, behaviour
+    name: Shipped JS — lint, types, outputs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -99,6 +99,79 @@ jobs:
         env:
           PUSH_BEFORE: ${{ github.event.before }}
         run: bash scripts/check-outputs-frozen.sh
+      # The bridge's callback rungs sit in 42000–43999, inside Linux's ephemeral range: under the
+      # suites' own load the runner's sockets can hold every rung, and a probe meets «all candidate
+      # callback ports are held» that is not its subject. The ladder is proven by its own squatter probes.
+      - name: Ephemeral ports off the callback rungs
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="44000 60999"
+
+  # The behavioural suites are the PR's long pole (the audit: ~33 min of a
+  # 33.5 min median wait): one runner over every file. Here they run as a
+  # matrix of shards — scripts/test-shard.mjs splits js/tests/*.test.mjs into
+  # count-balanced shards by the committed scripts/test-timings.json, and every
+  # shard runs the same runner with the same flags as `make test`, against the
+  # dev build its own `make test-shard` builds. Coverage is not collected on
+  # PRs: it stays a single full-suite run on main, below.
+  tests:
+    name: Behavioural suites — shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    strategy:
+      # One red shard should not cancel the others mid-run: their results say
+      # which files to look at.
+      fail-fast: false
+      matrix:
+        shard: [1/5, 2/5, 3/5, 4/5, 5/5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # The floor the shipped file claims (global WebSocket): the suites run
+          # here so the claim stays proven, not on whatever is newest.
+          node-version-file: .nvmrc
+      - name: npm cache key
+        id: npm-cache-key
+        run: |
+          echo "dir=$(npm config get cache)" >> "$GITHUB_OUTPUT"
+          echo "key=node-cache-$RUNNER_OS-$(node -p process.arch)-npm-${{ hashFiles('js/package-lock.json') }}" >> "$GITHUB_OUTPUT"
+      # Restore only: CI's js job is the one that saves this cache (node #6988).
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.npm-cache-key.outputs.dir }}
+          key: ${{ steps.npm-cache-key.outputs.key }}
+      - run: make deps
+      # The bridge's callback rungs sit in 42000–43999, inside Linux's ephemeral range: under the
+      # suites' own load the runner's sockets can hold every rung, and a probe meets «all candidate
+      # callback ports are held» that is not its subject. The ladder is proven by its own squatter probes.
+      - name: Ephemeral ports off the callback rungs
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="44000 60999"
+      - name: Behavioural suites — shard ${{ matrix.shard }} against the dev build of js/ in dist/dev (fake NKS + OAuth, fake bridge, fake socket)
+        run: make test-shard SHARD=${{ matrix.shard }}
+
+  # Coverage stays exactly what it was — the full unsharded suite with the
+  # coverage includes — but only on pushes to main: PRs take the shards above,
+  # and a PR's wait is what the audit came to cut.
+  coverage:
+    name: Behavioural suites with coverage (main)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # The floor the shipped file claims (global WebSocket): the suites run
+          # here so the claim stays proven, not on whatever is newest.
+          node-version-file: .nvmrc
+      - name: npm cache key
+        id: npm-cache-key
+        run: |
+          echo "dir=$(npm config get cache)" >> "$GITHUB_OUTPUT"
+          echo "key=node-cache-$RUNNER_OS-$(node -p process.arch)-npm-${{ hashFiles('js/package-lock.json') }}" >> "$GITHUB_OUTPUT"
+      # Restore only: CI's js job is the one that saves this cache (node #6988).
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.npm-cache-key.outputs.dir }}
+          key: ${{ steps.npm-cache-key.outputs.key }}
+      - run: make deps
       # The bridge's callback rungs sit in 42000–43999, inside Linux's ephemeral range: under the
       # suites' own load the runner's sockets can hold every rung, and a probe meets «all candidate
       # callback ports are held» that is not its subject. The ladder is proven by its own squatter probes.
