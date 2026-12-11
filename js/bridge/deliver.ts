@@ -54,6 +54,7 @@ import { ownerRefusal } from "./owner.ts";
 import { isPersonSaidCall, runPersonSaid } from "./person-said.ts";
 import { settleMark } from "./personmark.ts";
 import { noteLocaleEcho, withPlaceFields } from "./placefields.ts";
+import { preinitializeWaiting } from "./preinitialize.ts";
 import { isPulseCall, runPulse } from "./pulse.ts";
 import { observeRealityReply, refuseRealityWrite } from "./reality-gate.ts";
 import { localRealm, localRealmList } from "./realmask.ts";
@@ -220,6 +221,10 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
         emit(await resumeByOrigin(msg));
         return;
       }
+      // Deferred initialize: the session opens BEFORE the standing is ensured, so the reopen's
+      // session is re-stood before its first call (#13086); only once the initialize settled.
+      if (!isInit && !state.sessionId && state.initParams && !preinitializeWaiting())
+        await notPast(reinitialize());
       // The session may have turned over under us: rebind; its stop sends nothing (#7439).
       const stop = isInit ? null : await notPast(ensureStanding());
       if (stop ? !hasId : refuseLaunch(msg) || refuseUnbound(msg) || (await refuseContext(msg)))

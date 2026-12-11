@@ -178,15 +178,15 @@ export const seatLeftJudgedBy = (judge: () => boolean): void => {
 const NO_CARRIER = { carry: () => false, answer: () => {} };
 
 // One POST; satellite capabilities stay on initialize (#12111). Internal skips the restored carrier.
+// The deferred re-initialize is NOT here: it runs in deliver.ts, before the standing is ensured,
+// so a reopened session is re-stood before the first call goes out on it (#13086). This exit only
+// waits for the harness's own initialize to settle — a message answered locally never reaches it.
 export const post = async (
   msg: JsonRpcMessage,
   heard: (m: JsonRpcMessage) => void,
   internal = false,
 ): Promise<void> => {
-  if (msg.method !== "initialize" && !unnamedSeatRefusal(msg)) {
-    await awaitPreinitialize();
-    if (!state.sessionId && state.initParams) await reinitialize();
-  }
+  if (msg.method !== "initialize" && !unnamedSeatRefusal(msg)) await awaitPreinitialize();
   return withCapabilities(msg, heard, (m, h, caps) =>
     internal ? postOnceInner(m, h, caps, NO_CARRIER) : postOnce(m, h, caps),
   );

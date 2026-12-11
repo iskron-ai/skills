@@ -2651,6 +2651,57 @@ test("a handshake with the network down is answered from the last server answer,
   });
 });
 
+// A deferred reopen (a handshake answered from the last server answer leaves
+// initParams with no session) has to run BEFORE the standing is ensured:
+// bb9cfa58 moved the reopen to the post exit — behind that ensure — and on a
+// surface that does not bind the seat at the handshake (ignoreStandingHeader,
+// #3800) the first call after the reopen went out on a fresh session nobody
+// had re-stood: a write landed without its author (#13086). The reopened
+// session is re-stood first — the register replayed into it — and the write
+// carries its author.
+test("a first write after a deferred reopen carries the re-stood seat when the handshake does not bind", async (t) => {
+  await withFake(t, { pat: "nks_pat_probe", ignoreStandingHeader: true }, async ({ fake, dir }) => {
+    const door = await frontDoor(fake.mcpUrl);
+    await door.set("open");
+    const env = { ISKRON_BRIDGE_TOKEN: "nks_pat_probe", ISKRON_BRIDGE_NET_BACKOFF_MS: "20,20,20" };
+    const bridge = startBridge(door.url, dir, env);
+    try {
+      assert.ok((await bridge.call("initialize", 1, INIT_PARAMS)).result);
+      bridge.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+      const reg = await bridge.call("tools/call", 2, { name: "iskron_channel", arguments: REG });
+      assert.match(reg.result.content[0].text, /теперь говорит от стояния/);
+      // The harness re-initializes with the network down: the handshake stands on
+      // the last server answer, the held session is let go — initParams, no
+      // session, the standing still remembered.
+      await door.set("shut");
+      const again = await bridge.call("initialize", 3, INIT_PARAMS);
+      assert.ok(again.result?.protocolVersion, JSON.stringify(again));
+      await door.set("open");
+      // Let the machine's down window (opened by the offline handshake) lapse:
+      // the write's reopen must be its probe, not its refusal.
+      await pause(300);
+      const write = await bridge.call("tools/call", 4, {
+        name: "iskron_add_phenomenon",
+        arguments: { realm: "nks-dev", name: "probe", given_as: "ding" },
+      });
+      assert.match(
+        write.result?.content?.[0]?.text ?? "",
+        /автор: proba/,
+        `the deferred reopen must re-stand the seat before the first write: ${JSON.stringify(write)}`,
+      );
+      assert.equal(fake.state.counts.unattributed, 0, "no write may land without its author");
+      assert.equal(
+        fake.state.counts.register_standing,
+        2,
+        "the reopen re-stands the standing by replaying its register into the fresh session",
+      );
+    } finally {
+      await bridge.stop();
+      await door.close();
+    }
+  });
+});
+
 // The transparent reinitialize (transport.ts, after a session dies under the
 // caller) replays the harness's own initialize and gets back a live answer —
 // but that answer used to be swallowed rather than joining the cache the
