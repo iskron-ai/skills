@@ -1,5 +1,5 @@
 // The bridge's local graph oracle tool definition as the harness sees it in tools/list
-// when the oracle capability is active (graph @nks/nks-dev, nodes #12951, #12953, #12972).
+// when the oracle capability is active (graph @nks/nks-dev, nodes #672, #12951, #12953, #12972).
 import { ORACLE_WORDS, tool } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { type JsonRpcMessage } from "./types.ts";
@@ -18,10 +18,6 @@ export const ORACLE_MODES = [
 
 export type OracleMode = (typeof ORACLE_MODES)[number];
 
-export const ORACLE_BASES = ["observed", "inferred", "hypothesis", "owner_word"] as const;
-
-export type OracleBasis = (typeof ORACLE_BASES)[number];
-
 const str = (description: string) => ({ type: "string", description });
 
 export const oracleTool = () => {
@@ -32,18 +28,14 @@ export const oracleTool = () => {
     inputSchema: {
       type: "object",
       properties: {
-        intent: str(w.intent()),
+        what: str(w.what()),
+        why: str(w.why()),
+        provenance: str(w.provenance()),
         mode: {
           type: "string",
           enum: [...ORACLE_MODES],
           description: w.mode(),
         },
-        basis: {
-          type: "string",
-          enum: [...ORACLE_BASES],
-          description: w.basis(),
-        },
-        evidence: str(w.evidence()),
         anchors: {
           type: "array",
           items: { type: "string" },
@@ -52,7 +44,7 @@ export const oracleTool = () => {
         realm: str(w.realm()),
         cwd: str(w.cwd()),
       },
-      required: ["intent"],
+      required: ["what", "why", "provenance"],
     },
   };
 };

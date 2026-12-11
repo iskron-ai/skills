@@ -1,8 +1,7 @@
 // Mechanical methodological guardrails on inner MCP calls made by the local graph oracle
-// (graph @nks/nks-dev: #10114, #4613, #12956; methodology: #477, #492, #831).
-import { ORACLE_WORDS, tool } from "../delivery/index.ts";
+// (graph @nks/nks-dev: #10114, #4613, #12956, #12975; methodology: #477, #492, #831).
+import { ORACLE_PATTERNS, ORACLE_WORDS, tool } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
-import { type OracleBasis } from "./oracle-tool.ts";
 
 export type OracleBranch = "orient" | "ask" | "impact" | "record" | "design" | "reconcile";
 
@@ -43,13 +42,23 @@ export interface TranscriptWitness {
   sawExec: boolean;
 }
 
-export function epistemicCeilingOf(
-  basis: OracleBasis | undefined,
+export function hasOwnerAuthority(provenance: string | undefined): boolean {
+  const p = (provenance ?? "").trim();
+  return Boolean(p) && ORACLE_PATTERNS.ownerProvenance.test(p);
+}
+
+export function epistemicCeilingFromProvenance(
+  provenance: string | undefined,
   witness?: TranscriptWitness,
 ): string {
-  if (basis === "hypothesis") return "kalpita";
-  if (basis === "owner_word") return "pratyakshita";
-  if (basis === "observed") {
+  const p = (provenance ?? "").trim();
+  if (!p || ORACLE_PATTERNS.hypothesisProvenance.test(p)) return "kalpita";
+  if (ORACLE_PATTERNS.coldVerifiedProvenance.test(p)) {
+    if (witness?.present && !witness.sawExec) return "anumita";
+    return "pramanita";
+  }
+  if (ORACLE_PATTERNS.ownerProvenance.test(p)) return "pratyakshita";
+  if (ORACLE_PATTERNS.observedProvenance.test(p)) {
     if (witness?.present && !witness.sawExec) return "anumita";
     return "pratyakshita";
   }
@@ -63,13 +72,13 @@ function checkSingleRecordPayload(
   actionOrTool: string,
   params: Record<string, unknown>,
   ceiling: string,
-  basis: string,
+  provenanceSummary: string,
   ownerWord: boolean,
 ): string | null {
   const w = words(ORACLE_WORDS);
   const ep = typeof params.epistemic_mode === "string" ? params.epistemic_mode : null;
   if (ep && (EPISTEMIC_RANK[ep] ?? 0) > (EPISTEMIC_RANK[ceiling] ?? 2)) {
-    return w.guardEpistemic(ep, ceiling, basis);
+    return w.guardEpistemic(ep, ceiling, provenanceSummary);
   }
   const vol = typeof params.volitive_mode === "string" ? params.volitive_mode : null;
   const isBianhua = actionOrTool === tool("add_bianhua") || actionOrTool === "add_bianhua";
@@ -104,20 +113,16 @@ export function guardOracleToolCall(
   name: string,
   args: Record<string, unknown>,
   branch: OracleBranch,
-  basis: OracleBasis | undefined,
-  evidence: string | undefined,
+  provenance: string | undefined,
   witness?: TranscriptWitness,
 ): string | null {
   if (!WRITE_SET.has(name)) return null;
   if (READ_BRANCHES.has(branch)) {
     return words(ORACLE_WORDS).guardReadOnly(name, branch);
   }
-  const ceiling = epistemicCeilingOf(basis, witness);
-  const effectiveBasis =
-    basis === "observed" && ceiling === "anumita"
-      ? "observed(downgraded:no-exec-in-transcript)"
-      : (basis ?? "inferred");
-  const ownerWord = basis === "owner_word" && Boolean(evidence?.trim());
+  const ceiling = epistemicCeilingFromProvenance(provenance, witness);
+  const provLabel = (provenance ?? "").trim().slice(0, 120) || "unverified";
+  const ownerWord = hasOwnerAuthority(provenance);
 
   if (name === tool("batch") && Array.isArray(args.operations)) {
     for (const op of args.operations) {
@@ -127,7 +132,7 @@ export function guardOracleToolCall(
           row.action,
           row.params as Record<string, unknown>,
           ceiling,
-          effectiveBasis,
+          provLabel,
           ownerWord,
         );
         if (err) return err;
@@ -135,7 +140,7 @@ export function guardOracleToolCall(
     }
     return null;
   }
-  return checkSingleRecordPayload(name, args, ceiling, effectiveBasis, ownerWord);
+  return checkSingleRecordPayload(name, args, ceiling, provLabel, ownerWord);
 }
 
 const CHECKS_RE = /(?:⚠️|CHECKS:|\[name_is_long\]|\[application_without_steps\]|\bnot_orphan\b)/;

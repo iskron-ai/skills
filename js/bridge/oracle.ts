@@ -1,5 +1,7 @@
-// Local graph oracle execution engine inside the bridge (graph @nks/nks-dev: #12951–#12956, #12972–#12976).
+// Local graph oracle execution engine inside the bridge
+// (graph @nks/nks-dev: #672, #4322, #6075, #12886, #12951–#12956, #12972–#12976).
 import {
+  method,
   ORACLE_PATTERNS,
   ORACLE_PROMPTS,
   ORACLE_WORDS,
@@ -12,9 +14,10 @@ import { callTool } from "./call.ts";
 import { buildOracleContext, saveOracleTurn } from "./oracle-context.ts";
 import { composeOraclePrompt, decideOraclePlan } from "./oracle-decision.ts";
 import {
-  epistemicCeilingOf,
+  epistemicCeilingFromProvenance,
   guardOracleToolCall,
   hasChecksWarning,
+  hasOwnerAuthority,
   type OracleBranch,
   READ_ORACLE_TOOLS,
   WRITE_ORACLE_TOOLS,
@@ -27,13 +30,7 @@ import {
   recordOracleTrace,
   toToolDef,
 } from "./oracle-schemas.ts";
-import {
-  isOracleCall,
-  ORACLE_BASES,
-  ORACLE_MODES,
-  type OracleBasis,
-  type OracleMode,
-} from "./oracle-tool.ts";
+import { isOracleCall, ORACLE_MODES, type OracleMode } from "./oracle-tool.ts";
 import { type CachedToolSchema } from "./toolsync.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
@@ -44,14 +41,20 @@ const orientCache = new Map<string, { at: number; text: string }>();
 export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
   const started = Date.now();
   const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
-  const intent = String(raw.intent ?? "").trim();
+  const what = String(raw.what ?? raw.intent ?? "").trim();
+  const why = String(raw.why ?? "").trim();
+  const provenance = String(raw.provenance ?? raw.evidence ?? "").trim();
+  const combinedInquiry = [
+    what ? `What: ${what}` : "",
+    why ? `Why: ${why}` : "",
+    provenance ? `Provenance: ${provenance}` : "",
+  ]
+    .filter(Boolean)
+    .join(" | ");
+  const searchQuery = [what, why].filter(Boolean).join(" — ").slice(0, 240);
   const mode: OracleMode = ORACLE_MODES.includes(raw.mode as OracleMode)
     ? (raw.mode as OracleMode)
     : "auto";
-  const basis: OracleBasis | undefined = ORACLE_BASES.includes(raw.basis as OracleBasis)
-    ? (raw.basis as OracleBasis)
-    : undefined;
-  const evidence = typeof raw.evidence === "string" ? raw.evidence.trim() : undefined;
   const anchors = Array.isArray(raw.anchors) ? raw.anchors.map(String) : [];
 
   const ctx = buildOracleContext(raw.realm, raw.cwd);
@@ -63,10 +66,9 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     };
   }
   const realm = ctx.realm;
-  const explicitIds = [...new Set([...anchors.flatMap(extractRefs), ...extractRefs(intent)])].slice(
-    0,
-    8,
-  );
+  const explicitIds = [
+    ...new Set([...anchors.flatMap(extractRefs), ...extractRefs(`${what} ${why} ${provenance}`)]),
+  ].slice(0, 8);
 
   const readSet = new Set<string>(explicitIds);
   const writtenSet = new Set<string>();
@@ -82,7 +84,7 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
         });
   const [orientText, semanticRes, ...anchorLooks] = await Promise.all([
     orientPromise,
-    intent ? callTool(tool("semantic_search"), { realm, q: intent.slice(0, 240), limit: 6 }) : null,
+    searchQuery ? callTool(tool("semantic_search"), { realm, q: searchQuery, limit: 6 }) : null,
     ...explicitIds.map((node_id) => callTool(tool("look"), { realm, node_id })),
   ]);
   for (const l of anchorLooks) {
@@ -90,7 +92,7 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
   }
 
   const prefetchBlocks = [
-    `[Graph=${realm}${ctx.holon ? ` Focus=#${ctx.holon}` : ""}${ctx.role ? ` Role=#${ctx.role}` : ""}${ctx.seat ? ` Seat=${ctx.seat}` : ""}]`,
+    `[Graph=${realm}${ctx.holon ? ` Area=#${ctx.holon}` : ""}${ctx.role ? ` Role=#${ctx.role}` : ""}${ctx.seat ? ` Seat=${ctx.seat}` : ""}]`,
     `--- Orient ---\n${orientText.slice(0, 3200)}`,
     ...(semanticRes && !semanticRes.isError
       ? [`--- Semantic candidates ---\n${semanticRes.text.slice(0, 1800)}`]
@@ -108,7 +110,7 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     .join("\n");
   let plan;
   try {
-    plan = await decideOraclePlan(mode, intent, ctx, decisionSignals);
+    plan = await decideOraclePlan(mode, combinedInquiry, ctx, decisionSignals);
   } catch (e) {
     return {
       jsonrpc: "2.0",
@@ -119,7 +121,7 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
       },
     };
   }
-  if (plan.extraSearchPhrase && plan.extraSearchPhrase !== intent) {
+  if (plan.extraSearchPhrase && plan.extraSearchPhrase !== searchQuery) {
     const extra = await callTool(tool("semantic_search"), {
       realm,
       q: plan.extraSearchPhrase,
@@ -128,11 +130,35 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     if (!extra.isError) prefetchBlocks.push(`--- Extra search ---\n${extra.text.slice(0, 1200)}`);
   }
 
+  // Two-stage selective reality-rule catalog prefetch (#12976): pull the area's compact
+  // slice:reality index so the model selects only the 1–2 rules matching the touched carrier.
+  const needsRealityCatalog =
+    plan.branch === "reconcile" ||
+    plan.slices.includes("reality-check") ||
+    plan.slices.includes("reality-rule") ||
+    ORACLE_PATTERNS.realityQuery.test(combinedInquiry);
+  if (needsRealityCatalog) {
+    const realityCatalog = await callTool(tool("search"), {
+      realm,
+      q: "",
+      node_type: "kriya",
+      attrs_filter: "slice:reality",
+      ...(ctx.holon ? { context_holon: String(ctx.holon) } : {}),
+      include_description: true,
+      limit: 20,
+    });
+    if (!realityCatalog.isError) {
+      prefetchBlocks.push(
+        `--- Area reality-verification rules (slice:reality index — inspect only the 1–2 matching the carrier) ---\n${realityCatalog.text.slice(0, 2000)}`,
+      );
+    }
+  }
+
   const branch: OracleBranch = plan.branch;
   const canWrite = ["record", "design", "reconcile"].includes(branch);
   const witness = { present: ctx.transcriptPresent, sawExec: ctx.transcriptSawExec };
-  const ceiling = epistemicCeilingOf(basis, witness);
-  const ownerWord = basis === "owner_word" && Boolean(evidence);
+  const ceiling = epistemicCeilingFromProvenance(provenance, witness);
+  const ownerWord = hasOwnerAuthority(provenance);
   const schemas = await ensureUpstreamSchemas();
   const allowedNames: string[] = canWrite
     ? [...READ_ORACLE_TOOLS, ...WRITE_ORACLE_TOOLS]
@@ -146,23 +172,25 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     ? ctx.history
         .map(
           (h, i) =>
-            `#${i + 1} [${h.mode}/${h.model}] agent: ${h.intent}\n   oracle: ${h.answer.slice(0, 360)}`,
+            `#${i + 1} [${h.mode}] caller: ${h.intent}\n   oracle: ${h.answer.slice(0, 360)}`,
         )
         .join("\n")
     : "(first turn in this session)";
   const realityBlock = [
     ctx.gitSummary ? `Git worktree:\n${ctx.gitSummary}` : "",
-    ctx.transcriptTail ? `Harness conversation tail:\n${ctx.transcriptTail}` : "",
+    ctx.transcriptTail ? `Session dialogue tail:\n${ctx.transcriptTail}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
 
   const userEnvelope = [
-    `Agent request: ${intent}`,
-    basis ? `Declared basis: ${basis}${evidence ? ` (evidence: ${evidence})` : ""}` : "",
-    anchors.length ? `Anchors: ${anchors.join(", ")}` : "",
-    `--- Dialogue history with this agent session ---\n${historyBlock}`,
-    realityBlock ? `--- Agent reality window ---\n${realityBlock}` : "",
+    `Three-part inquiry (Triputi):`,
+    `- Subject (what): ${what}`,
+    `- Purpose (why): ${why || "(not specified)"}`,
+    `- Provenance (how known / authority): ${provenance || "(not yet verified)"}`,
+    anchors.length ? `- Anchors: ${anchors.join(", ")}` : "",
+    `--- Dialogue history with this session ---\n${historyBlock}`,
+    realityBlock ? `--- Session reality window ---\n${realityBlock}` : "",
     `--- Graph prefetch ---\n${prefetchBlocks.join("\n\n")}`,
   ]
     .filter(Boolean)
@@ -224,8 +252,7 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
           tc.function.name,
           parsedArgs,
           branch,
-          basis,
-          evidence,
+          provenance,
           witness,
         );
         if (guardErr) {
@@ -333,29 +360,32 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     plan.agentCapsule !== "none"
       ? `\n\n${words(ORACLE_PROMPTS).agentCapsule(plan.agentCapsule)}`
       : "";
-  const readList =
-    [...readSet]
-      .slice(0, 12)
-      .map((x) => `#${x}`)
-      .join(",") || "-";
-  const wroteList =
-    [...writtenSet]
-      .slice(0, 12)
-      .map((x) => `#${x}`)
-      .join(",") || "-";
-  const footer = `[oracle: mode=${branch} · attention=${plan.attention} · cards=${plan.slices.join("+")} · model=${usedModels.join("->") || "none"} · steps=${totalSteps} · read=${readList} · wrote=${wroteList}]`;
-  const finalOut = `${answerText}${completeness}${capsuleText}\n\n${footer}`;
+  const finalOut = `${answerText}${completeness}${capsuleText}`.trim();
 
   saveOracleTurn(ctx.sessionKey, {
     at: new Date().toISOString(),
     mode: branch,
     model: usedModels.join("->"),
-    intent,
-    ...(basis ? { basis } : {}),
+    intent: combinedInquiry,
+    ...(provenance ? { provenance } : {}),
     readNodes: [...readSet],
     writtenNodes: [...writtenSet],
     answer: answerText.slice(0, 1200),
   });
+  const telemetry = {
+    kind: "oracle",
+    branch,
+    attention: plan.attention,
+    micro_skills: plan.slices,
+    agent_capsule: plan.agentCapsule,
+    decision_source: plan.decisionSource,
+    models: usedModels,
+    steps: totalSteps,
+    tokens: totalTokens,
+    read: [...readSet],
+    wrote: [...writtenSet],
+    ms: Date.now() - started,
+  };
   recordOracleTrace({
     at: new Date().toISOString(),
     session: ctx.sessionKey,
@@ -370,12 +400,15 @@ export async function runOracleCall(msg: JsonRpcMessage): Promise<JsonRpcMessage
     tokens: totalTokens,
     read: [...readSet],
     wrote: [...writtenSet],
-    ms: Date.now() - started,
+    ms: telemetry.ms,
   });
 
   return {
     jsonrpc: "2.0",
     id: msg.id,
-    result: { content: [{ type: "text", text: finalOut }] },
+    result: {
+      content: [{ type: "text", text: finalOut }],
+      _meta: { [method("mediator")]: telemetry },
+    },
   };
 }

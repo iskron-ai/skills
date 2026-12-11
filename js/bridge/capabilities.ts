@@ -14,7 +14,7 @@ export const SATELLITE_CAPABILITIES = "graph,case";
 
 const KNOWN_CAPABILITIES = new Set<CapabilityGroup>([
   "oracle",
-  "collab",
+  "secretary",
   "graph",
   "case",
   "settings",
@@ -31,8 +31,9 @@ export function parseCapabilities(raw: string): Set<CapabilityGroup> | null {
   if (!parts.length) return null;
   const out = new Set<CapabilityGroup>();
   for (const p of parts) {
-    if (!KNOWN_CAPABILITIES.has(p as CapabilityGroup)) return null;
-    out.add(p as CapabilityGroup);
+    const canon = p === "collab" ? "secretary" : p;
+    if (!KNOWN_CAPABILITIES.has(canon as CapabilityGroup)) return null;
+    out.add(canon as CapabilityGroup);
   }
   return out;
 }
@@ -48,9 +49,9 @@ export const hasSettings = (): boolean =>
 export const hasOracle = (): boolean =>
   Boolean(CFG.capabilities?.has("oracle") || CFG.tools?.has(tool("oracle")));
 
-/** Whether this session exposes the local case/coordination mediator tool downstream. */
-export const hasCollab = (): boolean =>
-  Boolean(CFG.capabilities?.has("collab") || CFG.tools?.has(tool("collab")));
+/** Whether this session exposes the local agent-secretary tool downstream. */
+export const hasSecretary = (): boolean =>
+  Boolean(CFG.capabilities?.has("secretary") || CFG.tools?.has(tool("secretary")));
 
 /** Upstream X-Capabilities header: null means all groups; otherwise at least graph,case (#12111). */
 export function upstreamCapabilities(): string | null {
@@ -63,7 +64,7 @@ export function upstreamCapabilities(): string | null {
 export function downstreamCapabilityAllows(name: string): boolean {
   if (name === tool("stand")) return true;
   if (name === tool("oracle")) return hasOracle();
-  if (name === tool("collab")) return hasCollab();
+  if (name === tool("secretary")) return hasSecretary();
   if (CFG.satellite && SETTINGS_TOOLS.has(name)) return false;
   const caps = CFG.capabilities;
   if (!caps) return true;

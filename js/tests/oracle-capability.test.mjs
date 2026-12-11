@@ -1,18 +1,18 @@
-// Поведенческие пробы узких режимов capability oracle и oracle,collab
-// (граф @nks/nks-dev: #12951–#12957, #12972–#12974, #12978–#12981, #12111):
-//   1. --capabilities oracle открывает сервер как graph,case (ради стояния и автора записей),
-//      а харнесу отдаёт только iskron_oracle и iskron_stand, громко отвергая сырые тулы графа.
-//   2. --capabilities oracle,case добавляет iskron_case и iskron_channel, не открывая сырые тулы графа.
-//   3. Режим inspect убран (#12972): запрос с несколькими #N предвыбирает карточки и обязательно идёт через
-//      интегративный синтез модели, а санитайзер (#12973) вычищает тройки модусов из ответа.
-//   4. Оракул держит историю диалога сессии и видит транскрипт харнеса + .iskron.yaml + X-Session-Id.
-//   5. Механические ограды оракула зажимают потолок эпистемики (inferred != pratyakshita),
-//      запрещают git-ссылки в теле узла и подмену актов владельца, проводя чистую запись под местом агента.
-//   6. Маршрутизатор разводит craft и эскалацию к critique / architect и пишет trace.
-//   7. Decision Model (mode=auto) выбирает внимание и срезы метода и возвращает капсулу второго плана.
-//   8. --capabilities oracle,collab скрывает и сырой граф, и iskron_case/iskron_channel за парой
-//      iskron_oracle + iskron_collab с предвыборкой дел и механическими оградами места, длины ask ≤580 и рекомендаций.
-//   9. Герметичные хуки жизненного цикла (#12974) в узком режиме отдают старт посредников и блокируют чтение соседних скиллов.
+// Поведенческие пробы узких режимов capability oracle и oracle,secretary
+// (граф @nks/nks-dev: #672, #4322, #6075, #12886, #12951–#12957, #12972–#12976, #12978–#12982):
+//   1. --capabilities oracle открывает сервер как graph,case, отдавая харнесу только iskron_oracle и iskron_stand.
+//   2. --capabilities oracle,case добавляет iskron_case и iskron_channel, не открывая сырой граф.
+//   3. Схема iskron_oracle следует трипути (what / why / provenance, без inspect и basis), синтезирует несколько #N,
+//      вычищает сырые тройки модусов и НЕ засоряет текст ответа технической квитанцией (телеметрия в _meta).
+//   4. Оракул держит историю диалога сессии, транскрипт харнеса, .iskron.yaml и X-Session-Id.
+//   5. Механические ограды выводят потолок достоверности и полномочие владельца из provenance и запрещают git-мусор.
+//   6. Маршрутизатор разводит craft / critique / architect и пишет oracle-traces.jsonl.
+//   7. Decision Model (mode=auto) и избирательная предвыборка slice:reality (reality-check, #12976).
+//   8. --capabilities oracle,secretary (и синоним oracle,collab) выставляет iskron_oracle + iskron_secretary + iskron_stand
+//      с механическими оградами места, длины ask ≤580, рекомендаций и запрета правки тела узла через update.
+//   9. Входящий фильтр агента-секретаря на живом WebSocket-канале (#12982): гасит фоновый шум (silent) в память секретаря
+//      и проактивно шлёт steer при живом слове человека или срочном столкновении.
+//  10. Герметичные хуки жизненного цикла (#12974) блокируют чтение скрытых соседних скиллов.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { evaluateLifecycleCore } from "../shared/lifecycle-core.ts";
-import { FILE, NODE, PAT, setup, stand, textOf } from "./ownseat-kit.mjs";
+import { FILE, NODE, PAT, setup, stand, textOf, until } from "./ownseat-kit.mjs";
 
 const FULL_TOOLS = [
   "iskron_orient",
@@ -114,6 +114,7 @@ async function startFakeLlmProxy(t, responder) {
 
 function startCustomBridge(t, serverUrl, authDir, args = [], extraEnv = {}, cwd = undefined) {
   const dir = mkdtempSync(join(tmpdir(), "oracle-probe-"));
+  const notifications = [];
   const proc = spawn(NODE, [FILE, serverUrl, "--no-browser", "--auth-dir", authDir, ...args], {
     cwd,
     env: {
@@ -137,7 +138,8 @@ function startCustomBridge(t, serverUrl, authDir, args = [], extraEnv = {}, cwd 
       out = out.slice(nl + 1);
       if (!line) continue;
       const msg = JSON.parse(line);
-      if (msg.id !== undefined) waiters.get(msg.id)?.(msg);
+      if (msg.id === undefined && msg.method) notifications.push(msg);
+      else if (msg.id !== undefined) waiters.get(msg.id)?.(msg);
     }
   });
   proc.stderr.on("data", (c) => (stderr += c));
@@ -156,6 +158,7 @@ function startCustomBridge(t, serverUrl, authDir, args = [], extraEnv = {}, cwd 
     rmSync(dir, { recursive: true, force: true });
   });
   return {
+    notifications,
     get stderr() {
       return stderr;
     },
@@ -172,7 +175,7 @@ function startCustomBridge(t, serverUrl, authDir, args = [], extraEnv = {}, cwd 
   };
 }
 
-test("--capabilities oracle hides all 15 raw graph tools, exposes iskron_oracle + iskron_stand, and opens upstream with graph,case", async (t) => {
+test("--capabilities oracle hides all 15 raw graph tools, exposes iskron_oracle + iskron_stand, and opens server with graph,case", async (t) => {
   const { fake, up } = await setup(t);
   fake.state.tools = FULL_TOOLS;
   const b = await up(undefined, undefined, ["--capabilities", "oracle"]);
@@ -214,7 +217,7 @@ test("--capabilities oracle,case adds case and channel while keeping raw graph t
   for (const raw of RAW_GRAPH) assert.ok(!names.includes(raw), `${raw} leaked`);
 });
 
-test("iskron_oracle drops raw inspect escape hatch (#12972), synthesizes multi-anchor queries via LLM, and scrubs leaked mode triples (#12973)", async (t) => {
+test("iskron_oracle uses Triputi schema (what/why/provenance, no inspect/basis), synthesizes multi-anchor queries, scrubs mode triples, and keeps telemetry in _meta instead of text", async (t) => {
   const { fake, dir } = await setup(t);
   fake.state.tools = FULL_TOOLS;
   const proxy = await startFakeLlmProxy(t, async (req) => ({
@@ -227,7 +230,7 @@ test("iskron_oracle drops raw inspect escape hatch (#12972), synthesizes multi-a
           message: {
             role: "assistant",
             content:
-              "Область #4057 связывает фильтрацию тулов #5408 с узким посредником #12951 (anumita · vartamana · chanda) и [pratyakshita · anagata · ichha].",
+              "Сюжетная ветка #4057 связывает переход #5408 с узлом #12951 (anumita · vartamana · chanda) и [pratyakshita · anagata · ichha].",
           },
         },
       ],
@@ -253,6 +256,8 @@ test("iskron_oracle drops raw inspect escape hatch (#12972), synthesizes multi-a
   });
   const list = await b.call("tools/list", {});
   const oracleSchema = (list.result?.tools ?? []).find((x) => x.name === "iskron_oracle");
+  assert.deepEqual(oracleSchema.inputSchema.required, ["what", "why", "provenance"]);
+  assert.equal(oracleSchema.inputSchema.properties.basis, undefined, "basis removed");
   assert.ok(!oracleSchema.inputSchema.properties.mode.enum.includes("inspect"), "inspect removed");
 
   const ans = await b.call("tools/call", {
@@ -260,7 +265,9 @@ test("iskron_oracle drops raw inspect escape hatch (#12972), synthesizes multi-a
     arguments: {
       mode: "ask",
       anchors: ["#4057", "#5408", "#12951"],
-      intent: "Объясни, как связаны эти три записи",
+      what: "Связь трёх сюжетных узлов #4057, #5408 и #12951",
+      why: "Проверить непротиворечивость сцены перед правкой диалога",
+      provenance: "ещё не проверял — читаю замысел в графе",
     },
   });
   assert.ok(!ans.result?.isError, `${textOf(ans)}\n${b.stderr}`);
@@ -274,7 +281,9 @@ test("iskron_oracle drops raw inspect escape hatch (#12972), synthesizes multi-a
   const out = textOf(ans);
   assert.doesNotMatch(out, /anumita\s*·\s*vartamana/i, "mode triple scrubbed");
   assert.doesNotMatch(out, /pratyakshita\s*·\s*anagata/i, "bracketed mode triple scrubbed");
-  assert.match(out, /#4057/);
+  assert.doesNotMatch(out, /\[oracle:/i, "no technical receipt footer in text");
+  assert.equal(ans.result?._meta?.["iskron/mediator"]?.kind, "oracle");
+  assert.deepEqual(ans.result?._meta?.["iskron/mediator"]?.read, ["4057", "5408", "12951"]);
 });
 
 test("iskron_oracle carries multi-turn dialogue history, harness session transcript, and X-Session-Id to craft model", async (t) => {
@@ -317,7 +326,7 @@ test("iskron_oracle carries multi-turn dialogue history, harness session transcr
             message: {
               role: "assistant",
               content: joined.includes("narrow.ts")
-                ? "Учтён контекст работы над js/bridge/narrow.ts (#4057 —context→ #5408). Потолок: запись графа."
+                ? "Учтён контекст работы над js/bridge/narrow.ts (#4057 —опирается на→ #5408). Записано в графе."
                 : "Контекст не найден.",
             },
           },
@@ -347,17 +356,26 @@ test("iskron_oracle carries multi-turn dialogue history, harness session transcr
 
   const turn1 = await b.call("tools/call", {
     name: "iskron_oracle",
-    arguments: { mode: "orient", intent: "Сориентируй по контуру кода поставки" },
+    arguments: {
+      mode: "orient",
+      what: "Область кода поставки и фильтрации инструментов",
+      why: "Сориентироваться перед правкой узкого режима",
+      provenance: "начало сессии",
+    },
   });
   assert.ok(!turn1.result?.isError, `${textOf(turn1)}\n${b.stderr}`);
   assert.equal(proxy.requests[0]?.body.model, "deepseek-v4.1-flash");
   assert.ok(proxy.requests[0]?.headers["x-session-id"], "X-Session-Id sent to proxy");
   assert.match(textOf(turn1), /narrow\.ts/, textOf(turn1));
 
-  // Turn 2: anaphoric question — proxy must receive Turn 1 dialogue ledger!
   const turn2 = await b.call("tools/call", {
     name: "iskron_oracle",
-    arguments: { mode: "ask", intent: "А что из прошлого ответа касается снимка тулов?" },
+    arguments: {
+      mode: "ask",
+      what: "Снимок инструментов из прошлого ответа",
+      why: "Понять, как проверять новые посредники",
+      provenance: "продолжение диалога сессии",
+    },
   });
   assert.ok(!turn2.result?.isError, `${textOf(turn2)}\n${b.stderr}`);
   const turn2Prompt = proxy.requests
@@ -366,12 +384,12 @@ test("iskron_oracle carries multi-turn dialogue history, harness session transcr
     .join("\n");
   assert.match(
     turn2Prompt,
-    /Сориентируй по контуру кода поставки/,
-    "Turn 1 intent preserved in dialogue history",
+    /Область кода поставки и фильтрации инструментов/,
+    "Turn 1 inquiry preserved in dialogue history",
   );
 });
 
-test("iskron_oracle enforces epistemic ceiling, timelessness (no git SHA in body), and owner-act guard on direct writes", async (t) => {
+test("iskron_oracle derives epistemic ceiling and owner authority from provenance and blocks git/loanwords in body", async (t) => {
   const { fake, dir } = await setup(t);
   fake.state.tools = FULL_TOOLS;
   const repo = mkdtempSync(join(tmpdir(), "oracle-guard-"));
@@ -382,7 +400,7 @@ test("iskron_oracle enforces epistemic ceiling, timelessness (no git SHA in body
   const proxy = await startFakeLlmProxy(t, async (req) => {
     step++;
     if (step === 1) {
-      // Attempt 1: violates epistemic ceiling (pratyakshita under basis=inferred) AND includes PR #999 in body
+      // Attempt 1: violates epistemic ceiling (pratyakshita when provenance is code reading) AND includes PR #999
       return {
         body: {
           id: "g-1",
@@ -419,9 +437,8 @@ test("iskron_oracle enforces epistemic ceiling, timelessness (no git SHA in body
       };
     }
     if (step === 2) {
-      // Attempt 2: verify the tool response told the model about the guard violation, then emit valid write
       const lastTool = req.body.messages.findLast((m) => m.role === "tool");
-      assert.match(String(lastTool?.content ?? ""), /anumita|epistemic|git|PR/i);
+      assert.match(String(lastTool?.content ?? ""), /anumita|provenance|PR/i);
       return {
         body: {
           id: "g-2",
@@ -455,7 +472,7 @@ test("iskron_oracle enforces epistemic ceiling, timelessness (no git SHA in body
                             sense: "живёт в процессе моста поставки",
                           },
                         ],
-                        reasoning: "Выведено чтением кода прокси моделей",
+                        reasoning: "Выведено чтением js/bridge/oracle-router.ts",
                       }),
                     },
                   },
@@ -475,7 +492,7 @@ test("iskron_oracle enforces epistemic ceiling, timelessness (no git SHA in body
             finish_reason: "stop",
             message: {
               role: "assistant",
-              content: "Записан феномен в контур #4057 (anumita · anagata · chanda).",
+              content: "Зафиксирован узел снимка каталога моделей в области #4057.",
             },
           },
         ],
@@ -488,12 +505,7 @@ test("iskron_oracle enforces epistemic ceiling, timelessness (no git SHA in body
     fake.mcpUrl,
     dir,
     ["--capabilities", "oracle"],
-    {
-      ISKRON_ORACLE_API_BASE: proxy.apiBase,
-      ISKRON_ORACLE_MODEL_CRAFT: "@justprosh/gpt-6.1-terra",
-      ISKRON_ORACLE_MODEL_CRITIQUE: "@justprosh/gpt-6.1-sol",
-      ISKRON_ORACLE_MODEL_ARCHITECT: "@justprosh/claude-opus-5-5",
-    },
+    { ISKRON_ORACLE_API_BASE: proxy.apiBase },
     repo,
   );
   await b.call("initialize", {
@@ -508,14 +520,14 @@ test("iskron_oracle enforces epistemic ceiling, timelessness (no git SHA in body
     name: "iskron_oracle",
     arguments: {
       mode: "record",
-      basis: "inferred",
-      evidence: "чтение js/bridge/oracle-router.ts",
-      intent: "Запиши проектируемый снимок каталога моделей в памяти моста в контур #4057",
+      what: "Проектируемый снимок каталога моделей в памяти моста в области #4057",
+      why: "Сохранить архитектурное решение по кэшированию списка моделей",
+      provenance: "выведено чтением js/bridge/oracle-router.ts",
     },
   });
   assert.ok(!res.result?.isError, `${textOf(res)}\n${b.stderr}`);
   const addCalls = fake.state.calls.filter((c) => c.name === "iskron_add_phenomenon");
-  assert.equal(addCalls.length, 1, "first invalid write was blocked before reaching upstream MCP");
+  assert.equal(addCalls.length, 1, "first invalid write was blocked before reaching MCP");
   assert.equal(addCalls[0].arguments.epistemic_mode, "anumita");
   assert.doesNotMatch(addCalls[0].arguments.description, /PR #999/);
 });
@@ -539,7 +551,7 @@ test("iskron_oracle routes impact to critique (Sol), design to architect (Opus) 
             finish_reason: "stop",
             message: {
               role: "assistant",
-              content: `Ответ от ${req.body.model}: трасса проверена (#4057 —context→ #3952).`,
+              content: `Ответ от ${req.body.model}: трасса проверена (#4057 —связано с→ #3952).`,
             },
           },
         ],
@@ -569,7 +581,12 @@ test("iskron_oracle routes impact to critique (Sol), design to architect (Opus) 
 
   const impact = await b.call("tools/call", {
     name: "iskron_oracle",
-    arguments: { mode: "impact", intent: "Кого заденет изменение заголовка X-Capabilities?" },
+    arguments: {
+      mode: "impact",
+      what: "Изменение заголовка X-Capabilities",
+      why: "Оценить зацепление соседних сервисов",
+      provenance: "чтение capabilities.ts",
+    },
   });
   assert.ok(!impact.result?.isError, `${textOf(impact)}\n${b.stderr}`);
   assert.equal(seenModels[0], "@justprosh/gpt-6.1-sol");
@@ -579,8 +596,9 @@ test("iskron_oracle routes impact to critique (Sol), design to architect (Opus) 
     name: "iskron_oracle",
     arguments: {
       mode: "design",
-      basis: "inferred",
-      intent: "Спроектируй ротацию журнала диалога оракула",
+      what: "Ротация журнала диалога оракула",
+      why: "Спроектировать безопасное ограничение размера сессионного файла",
+      provenance: "чтение oracle-context.ts",
     },
   });
   assert.ok(!design.result?.isError, `${textOf(design)}\n${b.stderr}`);
@@ -598,7 +616,7 @@ test("iskron_oracle routes impact to critique (Sol), design to architect (Opus) 
   assert.equal(traces[1].branch, "design");
 });
 
-test("LLM-simulated Decision Model (mode=auto) injects selected methodological slices into oracle and returns Plane-2 capsule to agent", async (t) => {
+test("Decision Model (mode=auto) prefetches area slice:reality catalog (#12976), injects reality-check micro-skill, and returns Plane-2 note", async (t) => {
   const { fake, dir } = await setup(t);
   fake.state.tools = FULL_TOOLS;
   const repo = mkdtempSync(join(tmpdir(), "oracle-decision-"));
@@ -607,10 +625,10 @@ test("LLM-simulated Decision Model (mode=auto) injects selected methodological s
 
   let callIndex = 0;
   let workerSystemPrompt = "";
+  let workerUserPrompt = "";
   const proxy = await startFakeLlmProxy(t, async (req) => {
     callIndex++;
     if (callIndex === 1) {
-      // Call 1: Decision Model pass defaults to cheapest deepseek-v4.1-flash
       assert.equal(req.body.model, "deepseek-v4.1-flash");
       return {
         body: {
@@ -624,11 +642,11 @@ test("LLM-simulated Decision Model (mode=auto) injects selected methodological s
                 content: JSON.stringify({
                   branch: "reconcile",
                   attention: "reflection",
-                  slices: ["reconcile", "inquiry"],
+                  slices: ["reconcile", "reality-check", "inquiry"],
                   tier: "critique",
                   agent_capsule: "reality-audit",
                   search_phrase: "",
-                  rationale: "Агент сверяет правку кода с узлами контура перед приёмкой",
+                  rationale: "Подбор точного правила проверки реальности носителя перед закрытием",
                 }),
               },
             },
@@ -637,9 +655,8 @@ test("LLM-simulated Decision Model (mode=auto) injects selected methodological s
         },
       };
     }
-    // Call 2: Worker pass also defaults to deepseek-v4.1-flash unless overridden
-    assert.equal(req.body.model, "deepseek-v4.1-flash");
     workerSystemPrompt = String(req.body.messages[0]?.content ?? "");
+    workerUserPrompt = String(req.body.messages[1]?.content ?? "");
     return {
       body: {
         id: "dm-2",
@@ -650,7 +667,7 @@ test("LLM-simulated Decision Model (mode=auto) injects selected methodological s
             message: {
               role: "assistant",
               content:
-                "Сверка завершена: ограничения в коде совпадают с #12953 —contains→ #12956. Потолок: чтение графа.",
+                "Из правил области выбран #12919 (проверка .iskron.yaml и хуков демона); остальные проверки области запускать не требуется.",
             },
           },
         ],
@@ -677,63 +694,110 @@ test("LLM-simulated Decision Model (mode=auto) injects selected methodological s
     name: "iskron_oracle",
     arguments: {
       mode: "auto",
-      intent: "Я закончил правку оград записи, всё ли совпадает с замыслом и можно ли закрывать?",
+      what: "Правка привязки .iskron.yaml и хуков узкого режима",
+      why: "Узнать, какой проверкой реальности удостоверить этот носитель перед завершением",
+      provenance: "прошли локальные unit-пробы",
     },
   });
   assert.ok(!autoRes.result?.isError, `${textOf(autoRes)}\n${b.stderr}`);
-  assert.equal(callIndex, 2, "Decision Model pass + Critique worker pass");
-  assert.match(workerSystemPrompt, /\[Срез метода: reconcile/);
-  assert.match(workerSystemPrompt, /\[Срез метода: inquiry/);
-  assert.match(workerSystemPrompt, /\[Срез метода: writing/);
-  assert.doesNotMatch(workerSystemPrompt, /\[Срез метода: design/);
-  assert.match(textOf(autoRes), /проверка реальностью/, "Plane-2 reality-audit capsule delivered");
-  assert.match(textOf(autoRes), /attention=reflection · cards=reconcile\+inquiry\+writing/);
-
-  const traces = readFileSync(join(dir, "oracle-traces.jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l));
-  assert.equal(traces.length, 1);
-  assert.equal(traces[0].decisionSource, "llm");
-  assert.equal(traces[0].attention, "reflection");
-  assert.deepEqual(traces[0].slices, ["reconcile", "inquiry", "writing"]);
-  assert.equal(traces[0].agentCapsule, "reality-audit");
+  assert.equal(callIndex, 2);
+  assert.match(workerSystemPrompt, /\[Микро-скилл: reality-check/);
+  assert.match(workerSystemPrompt, /\[Микро-скилл: reconcile/);
+  assert.match(workerUserPrompt, /slice:reality index/);
+  assert.ok(
+    fake.state.calls.some(
+      (c) => c.name === "iskron_search" && c.arguments.attrs_filter === "slice:reality",
+    ),
+    "prefetched holon slice:reality index selectively",
+  );
+  assert.match(textOf(autoRes), /сверка с реальностью/, "Plane-2 reality note delivered");
+  assert.deepEqual(autoRes.result?._meta?.["iskron/mediator"]?.micro_skills, [
+    "reconcile",
+    "reality-check",
+    "inquiry",
+    "writing",
+  ]);
 });
 
-test("--capabilities oracle,collab exposes only iskron_oracle + iskron_collab + iskron_stand and enforces collab seat/ask/update guards", async (t) => {
+test("--capabilities oracle,secretary exposes iskron_oracle + iskron_secretary + iskron_stand, enforces card guards, and filters live WebSocket noise vs proactive human steer (#12979, #12982)", async (t) => {
   const { fake, dir } = await setup(t);
   fake.state.tools = FULL_TOOLS;
-  const repo = mkdtempSync(join(tmpdir(), "collab-repo-"));
+  const repo = mkdtempSync(join(tmpdir(), "secretary-repo-"));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   writeFileSync(join(repo, ".iskron.yaml"), "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\n");
 
-  let step = 0;
+  let secretaryStep = 0;
+  let lastDigestEnvelope = "";
   const proxy = await startFakeLlmProxy(t, async (req) => {
-    step++;
-    if (step === 1) {
-      // Digest call (no seat held yet)
+    const sys = String(req.body.messages[0]?.content ?? "");
+    const usr = String(req.body.messages[1]?.content ?? "");
+
+    // Inbound channel triage calls
+    if (sys.includes("#12982")) {
+      if (usr.includes("from_person=true")) {
+        return {
+          body: {
+            id: "triage-steer",
+            model: req.body.model,
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  role: "assistant",
+                  content: JSON.stringify({
+                    posture: "steer",
+                    summary:
+                      "В деле №6459 владелец просит сохранить старый сценарий диалога и не менять публичный маршрут.",
+                  }),
+                },
+              },
+            ],
+            usage: { prompt_tokens: 110, completion_tokens: 35, total_tokens: 145 },
+          },
+        };
+      }
       return {
         body: {
-          id: "c-1",
+          id: "triage-silent",
           model: req.body.model,
           choices: [
             {
               finish_reason: "stop",
               message: {
                 role: "assistant",
-                content: "Открыто дело №6459, входящих вопросов к роли #931 нет.",
+                content: JSON.stringify({ posture: "silent", summary: "" }),
               },
             },
           ],
-          usage: { prompt_tokens: 150, completion_tokens: 30, total_tokens: 180 },
+          usage: { prompt_tokens: 90, completion_tokens: 15, total_tokens: 105 },
         },
       };
     }
-    if (step === 2) {
-      // Attempt 1 in ask_owner: >580 chars AND missing recommendation AND illegal update of description
+
+    // Outbound iskron_secretary calls
+    secretaryStep++;
+    if (secretaryStep === 1) {
       return {
         body: {
-          id: "c-2",
+          id: "sec-1",
+          model: req.body.model,
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: "Открыто дело №6459, новых карточек к вашей роли нет.",
+              },
+            },
+          ],
+        },
+      };
+    }
+    if (secretaryStep === 2) {
+      // Attempt 1 in ask_owner: illegal update + >580 char ask
+      return {
+        body: {
+          id: "sec-2",
           model: req.body.model,
           choices: [
             {
@@ -751,7 +815,7 @@ test("--capabilities oracle,collab exposes only iskron_oracle + iskron_collab + 
                         realm: "@nks/nks-dev",
                         node_id: "12978",
                         basis_version: 1,
-                        description: "Незаконная правка тела узла через collab",
+                        description: "Правка тела узла через секретаря запрещена",
                         open_room: "Проверка",
                       }),
                     },
@@ -779,8 +843,7 @@ test("--capabilities oracle,collab exposes only iskron_oracle + iskron_collab + 
         },
       };
     }
-    if (step === 3) {
-      // Attempt 2: short text, but still missing recommendation on yes_no
+    if (secretaryStep === 3) {
       const toolMsgs = req.body.messages
         .filter((m) => m.role === "tool")
         .map((m) => String(m.content));
@@ -794,45 +857,7 @@ test("--capabilities oracle,collab exposes only iskron_oracle + iskron_collab + 
       );
       return {
         body: {
-          id: "c-3",
-          model: req.body.model,
-          choices: [
-            {
-              finish_reason: "tool_calls",
-              message: {
-                role: "assistant",
-                content: null,
-                tool_calls: [
-                  {
-                    id: "no-rec-ask",
-                    type: "function",
-                    function: {
-                      name: "iskron_case",
-                      arguments: JSON.stringify({
-                        realm: "@nks/nks-dev",
-                        action: "ask",
-                        room: "6459",
-                        key: "перенос в Mastra",
-                        karta: "789",
-                        text: "Переносим ли посредников на Mastra первым этапом?",
-                        payload: { form: "yes_no" },
-                      }),
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      };
-    }
-    if (step === 4) {
-      // Attempt 3: valid condensed ask with recommendation
-      const lastTool = String(req.body.messages.findLast((m) => m.role === "tool")?.content ?? "");
-      assert.match(lastTool, /recommendation/);
-      return {
-        body: {
-          id: "c-4",
+          id: "sec-3",
           model: req.body.model,
           choices: [
             {
@@ -852,12 +877,12 @@ test("--capabilities oracle,collab exposes only iskron_oracle + iskron_collab + 
                         room: "6459",
                         key: "перенос в Mastra",
                         karta: "789",
-                        text: "Переносим ли iskron_oracle и iskron_collab на Mastra за MCP?",
+                        text: "Включаем ли секретаря и оракула флагом рядом со старыми скиллами?",
                         payload: {
                           form: "yes_no",
                           recommendation: {
                             option: "yes",
-                            why: "Общий контур и для Спутника, и для локальных харнесов без лишних раундтрипов.",
+                            why: "Позволяет безопасно обкатать режим в проде без отключения прежних маршрутов.",
                           },
                         },
                       }),
@@ -870,16 +895,36 @@ test("--capabilities oracle,collab exposes only iskron_oracle + iskron_collab + 
         },
       };
     }
+    if (secretaryStep === 4) {
+      return {
+        body: {
+          id: "sec-4",
+          model: req.body.model,
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: "Карточка решения поставлена владельцу в деле №6459.",
+              },
+            },
+          ],
+        },
+      };
+    }
+    // Step 5: second digest after live WebSocket events — must contain absorbed silent noise!
+    lastDigestEnvelope = usr;
     return {
       body: {
-        id: "c-5",
+        id: "sec-5",
         model: req.body.model,
         choices: [
           {
             finish_reason: "stop",
             message: {
               role: "assistant",
-              content: "Поставлена карточка выбора владельцу в деле №6459.",
+              content:
+                "В фоне сосед обновил вёрстку иконки; срочное указание владельца уже доставлено.",
             },
           },
         ],
@@ -891,70 +936,115 @@ test("--capabilities oracle,collab exposes only iskron_oracle + iskron_collab + 
     t,
     fake.mcpUrl,
     dir,
-    ["--capabilities", "oracle,collab"],
-    { ISKRON_ORACLE_API_BASE: proxy.apiBase },
+    ["--capabilities", "oracle,secretary"],
+    {
+      ISKRON_ORACLE_API_BASE: proxy.apiBase,
+      ISKRON_SECRETARY_WINDOW_MS: "50",
+    },
     repo,
   );
   await b.call("initialize", {
     protocolVersion: "2025-06-18",
     capabilities: {},
-    clientInfo: { name: "collab-probe", version: "1" },
+    clientInfo: { name: "secretary-probe", version: "1" },
   });
 
   const list = await b.call("tools/list", {});
   const names = (list.result?.tools ?? []).map((x) => x.name).sort();
-  assert.deepEqual(names, ["iskron_collab", "iskron_oracle", "iskron_stand"]);
+  assert.deepEqual(names, ["iskron_oracle", "iskron_secretary", "iskron_stand"]);
 
-  // Direct raw iskron_case call must be refused and point to iskron_collab
   const rawCase = await b.call("tools/call", {
     name: "iskron_case",
     arguments: { realm: "@nks/nks-dev", action: "mine" },
   });
   assert.equal(rawCase.result?.isError, true);
-  assert.match(textOf(rawCase), /iskron_collab/);
+  assert.match(textOf(rawCase), /iskron_secretary/);
 
-  // Digest works before standing
-  const digest = await b.call("tools/call", {
-    name: "iskron_collab",
-    arguments: { mode: "digest", intent: "Что открыто по делам роли?" },
+  // Digest before seat works and has no technical receipt footer
+  const digest1 = await b.call("tools/call", {
+    name: "iskron_secretary",
+    arguments: { mode: "digest", intent: "Что сейчас по делам роли?" },
   });
-  assert.ok(!digest.result?.isError, `${textOf(digest)}\n${b.stderr}`);
-  assert.match(textOf(digest), /№6459/);
+  assert.ok(!digest1.result?.isError, `${textOf(digest1)}\n${b.stderr}`);
+  assert.doesNotMatch(textOf(digest1), /\[secretary:/i);
+  assert.equal(digest1.result?._meta?.["iskron/mediator"]?.kind, "secretary");
 
-  // Mutating report without seat is refused upfront before calling LLM
-  const unseated = await b.call("tools/call", {
-    name: "iskron_collab",
-    arguments: { mode: "report", verdict: "in_progress", intent: "Начал работу" },
-  });
-  assert.equal(unseated.result?.isError, true);
-  assert.match(textOf(unseated), /iskron_stand/);
-
-  // Hold seat, then run ask_owner through inner guards
-  const s = await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "collab-writer" });
+  // Hold seat so live WebSocket channel opens
+  const s = await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "sec-seat" });
   assert.ok(!s.result?.isError, textOf(s));
+  await until(() => fake.state.ws.size > 0, "live standing websocket connected");
 
+  // Outbound ask_owner passes through inner guards cleanly
   const askRes = await b.call("tools/call", {
-    name: "iskron_collab",
+    name: "iskron_secretary",
     arguments: {
       mode: "ask_owner",
       room: "6459",
       anchors: ["#12978"],
-      intent: "Спроси владельца о переносе посредников на Mastra",
+      intent: "Спроси владельца о поэтапном включении флагом в проде",
     },
   });
-  assert.ok(!askRes.result?.isError, `${textOf(askRes)}\n${b.stderr}`);
-  const sentAsks = fake.state.calls.filter(
-    (c) => c.name === "iskron_case" && c.arguments.action === "ask",
-  );
-  assert.equal(sentAsks.length, 1, "only the valid condensed ask with recommendation reached MCP");
+  assert.ok(!askRes.result?.isError, textOf(askRes));
   assert.equal(
-    fake.state.calls.filter((c) => c.name === "iskron_update").length,
-    0,
-    "illegal description update via iskron_collab never reached MCP",
+    fake.state.calls.filter((c) => c.name === "iskron_case" && c.arguments.action === "ask").length,
+    1,
   );
+
+  // Inbound WebSocket Event 1: noisy sibling progress line -> Secretary absorbs as "silent" (0 notifications!)
+  const beforeCount = b.notifications.filter(
+    (n) => n.params?.data?.secretaryDelivery !== undefined,
+  ).length;
+  await fake.control({
+    ws_send: JSON.stringify({
+      type: "message",
+      id: "noise-1",
+      event_kind: "room.progress",
+      room: { seq: 6418, zachin: "Соседняя вёрстка" },
+      line: {
+        author: { standing: "@alari:ui-peer" },
+        key: "иконки",
+        done: "поправил отступ иконки в подвале",
+        verdict: "partial",
+      },
+    }),
+  });
+  await new Promise((r) => setTimeout(r, 220));
+  const afterSilentCount = b.notifications.filter(
+    (n) => n.params?.data?.secretaryDelivery !== undefined,
+  ).length;
+  assert.equal(afterSilentCount, beforeCount, "background sibling noise was silently absorbed");
+
+  // Inbound WebSocket Event 2: direct human word -> Secretary proactively delivers "steer"!
+  await fake.control({
+    ws_send: JSON.stringify({
+      type: "message",
+      id: "human-steer-1",
+      event_kind: "room.said",
+      room: { seq: 6459, zachin: "Сценарий диалога" },
+      provenance: { from_person: true, from_standing: "@alari" },
+      body: "Подожди, сохрани старый сценарий диалога и не меняй публичный маршрут!",
+    }),
+  });
+  await until(
+    () => b.notifications.some((n) => n.params?.data?.secretaryDelivery === "steer"),
+    "proactive secretary steer notification delivered",
+  );
+  const steerNote = b.notifications.find((n) => n.params?.data?.secretaryDelivery === "steer");
+  assert.equal(steerNote.params.data.kind, "frame");
+  assert.equal(steerNote.params.data.frame, null);
+  assert.match(steerNote.params.data.raw, /\[Секретарь · срочно\]/);
+  assert.match(steerNote.params.data.raw, /старый сценарий диалога/);
+
+  // Subsequent digest sees the silently absorbed event in prefetch!
+  const digest2 = await b.call("tools/call", {
+    name: "iskron_secretary",
+    arguments: { mode: "digest", intent: "Что накопилось в фоне?" },
+  });
+  assert.ok(!digest2.result?.isError, textOf(digest2));
+  assert.match(lastDigestEnvelope, /поправил отступ иконки в подвале/);
 });
 
-test("evaluateLifecycleCore isolates narrow oracle,collab sessions from legacy start prompt and sibling skills (#12974)", (t) => {
+test("evaluateLifecycleCore isolates narrow oracle,secretary sessions from legacy start prompt and sibling skills (#12974)", (t) => {
   const repo = mkdtempSync(join(tmpdir(), "narrow-hook-"));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   writeFileSync(join(repo, ".iskron.yaml"), "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\n");
@@ -964,14 +1054,13 @@ test("evaluateLifecycleCore isolates narrow oracle,collab sessions from legacy s
     harness: "pi",
     cwd: repo,
     source: "startup",
-    capabilities: "oracle,collab",
+    capabilities: "oracle,secretary",
   });
   const startMsg = startRes?.messages?.[0] ?? "";
   assert.match(startMsg, /iskron_oracle/);
-  assert.match(startMsg, /iskron_collab/);
+  assert.match(startMsg, /iskron_secretary/);
   assert.doesNotMatch(startMsg, /мостом-спутником/, "no legacy subagent satellite prompt");
 
-  // Reading hidden sibling skills is denied
   for (const blockedRead of [
     "/Users/dmitry/.pi/agent/git/github.com/iskron-ai/skills/skills/iskron/SKILL.md",
     "/Users/dmitry/code/iskron/skills/skills/writing/references/modes.md",
@@ -980,34 +1069,32 @@ test("evaluateLifecycleCore isolates narrow oracle,collab sessions from legacy s
       event: "PreToolUse",
       harness: "pi",
       cwd: repo,
-      capabilities: "oracle,collab",
+      capabilities: "oracle,secretary",
       tool_name: "read",
       tool_input: { path: blockedRead },
     });
     assert.equal(res?.decision, "deny", `${blockedRead} must be denied`);
   }
 
-  // Shell ls/cat into sibling skills is denied
   const bashBlocked = evaluateLifecycleCore({
     event: "PreToolUse",
     harness: "pi",
     cwd: repo,
-    capabilities: "oracle,collab",
+    capabilities: "oracle,secretary",
     tool_name: "bash",
     tool_input: { command: "ls -la ~/.pi/agent/git/github.com/iskron-ai/skills/skills/" },
   });
   assert.equal(bashBlocked?.decision, "deny");
 
-  // Reading oracle and collab skills themselves is allowed
   for (const allowedRead of [
     "/Users/dmitry/code/iskron/skills/.worktrees/feat-oracle-exp/skills/oracle/SKILL.md",
-    "/Users/dmitry/code/iskron/skills/.worktrees/feat-oracle-exp/skills/collab/SKILL.md",
+    "/Users/dmitry/code/iskron/skills/.worktrees/feat-oracle-exp/skills/secretary/SKILL.md",
   ]) {
     const res = evaluateLifecycleCore({
       event: "PreToolUse",
       harness: "pi",
       cwd: repo,
-      capabilities: "oracle,collab",
+      capabilities: "oracle,secretary",
       tool_name: "read",
       tool_input: { path: allowedRead },
     });

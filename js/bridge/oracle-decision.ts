@@ -56,7 +56,13 @@ function inferHeuristicBranch(intent: string): OracleBranch {
 
 export function policyPlanForBranch(
   branch: OracleBranch,
-  opts: { hasConflict: boolean; hasSeat: boolean; gitDirty: boolean },
+  opts: {
+    hasConflict: boolean;
+    hasSeat: boolean;
+    gitDirty: boolean;
+    wantsRealityCheck?: boolean;
+    wantsRealityRule?: boolean;
+  },
 ): OracleDecisionPlan {
   const table: Record<
     OracleBranch,
@@ -65,13 +71,15 @@ export function policyPlanForBranch(
     orient: { attention: "awareness", slices: ["entry"], tier: "craft" },
     ask: {
       attention: "recall",
-      slices: ["recall"],
+      slices: opts.wantsRealityCheck ? ["recall", "reality-check"] : ["recall"],
       tier: opts.hasConflict ? "critique" : "craft",
     },
     impact: { attention: "reflection", slices: ["integrity", "recall"], tier: "critique" },
     record: {
       attention: "awareness",
-      slices: ["writing", "weaving"],
+      slices: opts.wantsRealityRule
+        ? ["reality-rule", "writing", "weaving"]
+        : ["writing", "weaving"],
       tier: opts.hasConflict ? "critique" : "craft",
     },
     design: {
@@ -81,7 +89,7 @@ export function policyPlanForBranch(
     },
     reconcile: {
       attention: "reflection",
-      slices: ["reconcile", "inquiry", "writing"],
+      slices: ["reconcile", "reality-check", "inquiry", "writing"],
       tier: opts.hasConflict ? "critique" : "craft",
     },
   };
@@ -122,16 +130,19 @@ export async function decideOraclePlan(
   anchorSignalText: string,
 ): Promise<OracleDecisionPlan> {
   const hasConflict = ORACLE_PATTERNS.conflict.test(`${intent}\n${anchorSignalText}`);
+  const wantsRealityRule = ORACLE_PATTERNS.realityRuleWrite.test(intent);
+  const wantsRealityCheck = ORACLE_PATTERNS.realityQuery.test(intent);
   const hasSeat = Boolean(ctx.seat);
   const gitDirty = Boolean(ctx.gitSummary && ctx.gitSummary.split("\n").length > 1);
+  const policyOpts = { hasConflict, hasSeat, gitDirty, wantsRealityCheck, wantsRealityRule };
   const forceLlm = envOf(envName("ORACLE_DECISION_MODE"))?.trim() === "always";
 
   if (mode !== "auto" && !forceLlm) {
-    return policyPlanForBranch(mode, { hasConflict, hasSeat, gitDirty });
+    return policyPlanForBranch(mode, policyOpts);
   }
 
   const fallbackBranch = mode !== "auto" ? mode : inferHeuristicBranch(intent);
-  const fallback = policyPlanForBranch(fallbackBranch, { hasConflict, hasSeat, gitDirty });
+  const fallback = policyPlanForBranch(fallbackBranch, policyOpts);
 
   const featureSnapshot = [
     `Requested mode: ${mode}`,
@@ -166,7 +177,7 @@ export async function decideOraclePlan(
         : VALID_BRANCHES.includes(parsed.branch as OracleBranch)
           ? (parsed.branch as OracleBranch)
           : fallback.branch;
-    const base = policyPlanForBranch(branch, { hasConflict, hasSeat, gitDirty });
+    const base = policyPlanForBranch(branch, policyOpts);
 
     const attention: OracleAttention = ORACLE_ATTENTIONS.includes(
       parsed.attention as OracleAttention,

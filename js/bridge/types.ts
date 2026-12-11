@@ -82,7 +82,7 @@ export interface JsonRpcMessage {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-export type CapabilityGroup = "oracle" | "collab" | "graph" | "case" | "settings";
+export type CapabilityGroup = "oracle" | "secretary" | "graph" | "case" | "settings";
 
 export interface Config {
   serverUrl: string;

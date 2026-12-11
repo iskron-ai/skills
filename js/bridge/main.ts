@@ -45,7 +45,9 @@ function narrowMediatorInProcess(argv: string[]): boolean {
   if (process.env[envName("BRIDGE_DAEMON")]?.trim() === "1") return false;
   const idx = argv.indexOf("--capabilities");
   const raw = `${idx >= 0 ? (argv[idx + 1] ?? "") : ""},${process.env[envName("BRIDGE_CAPABILITIES")] ?? ""}`;
-  return raw.split(",").some((c) => ["oracle", "collab"].includes(c.trim().toLowerCase()));
+  return raw
+    .split(",")
+    .some((c) => ["oracle", "secretary", "collab"].includes(c.trim().toLowerCase()));
 }
 
 export function bridgeMain(argv: string[]): void {

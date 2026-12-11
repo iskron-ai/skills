@@ -32,9 +32,9 @@ const NON_TOOL_TOKENS = new Map([
   // The bridge's local graph oracle tool (js/bridge/oracle-tool.ts), synthesized
   // downstream under `--capabilities oracle` without existing on the raw server snapshot.
   ["iskron_oracle", (text) => /oracle|оракул/i.test(text)],
-  // The bridge's local case & coordination mediator tool (js/bridge/collab-tool.ts),
-  // synthesized downstream under `--capabilities collab` without existing on the raw server snapshot.
-  ["iskron_collab", (text) => /collab|посредник/i.test(text)],
+  // The bridge's local agent-secretary tool (js/bridge/secretary-tool.ts),
+  // synthesized downstream under `--capabilities secretary` without existing on the raw server snapshot.
+  ["iskron_secretary", (text) => /secretary|секретар/i.test(text)],
 ]);
 
 // Vocabularies that mean the same thing wherever they appear. Deliberately NOT

@@ -45,13 +45,13 @@ export function parseCapSet(raw: string | undefined): Set<string> {
 
 export const isNarrowMediatorCaps = (raw: string | undefined): boolean => {
   const set = parseCapSet(raw);
-  return (set.has("oracle") || set.has("collab")) && !set.has("graph");
+  return (set.has("oracle") || set.has("secretary") || set.has("collab")) && !set.has("graph");
 };
 
 const HIDDEN_SKILL_PATH_RE =
-  /[/\\]skills[/\\](?!(?:oracle|collab)(?:[/\\]|$))[a-z0-9-]+[/\\](?:SKILL\.md|references(?:[/\\]|$))/i;
+  /[/\\]skills[/\\](?!(?:oracle|secretary)(?:[/\\]|$))[a-z0-9-]+[/\\](?:SKILL\.md|references(?:[/\\]|$))/i;
 const HIDDEN_SKILL_SHELL_RE =
-  /(?:[/\\]skills[/\\](?!(?:oracle|collab)\b)(?:\*|[a-z0-9-]+)[/\\]?(?:SKILL\.md|references)?|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))/i;
+  /(?:[/\\]skills[/\\](?!(?:oracle|secretary)\b)(?:\*|[a-z0-9-]+)[/\\]?(?:SKILL\.md|references)?|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))/i;
 
 function touchesHiddenSkill(toolName: string, input: Record<string, unknown> | undefined): boolean {
   if (!input) return false;
@@ -109,7 +109,7 @@ export function evaluateLifecycleCore(
             graph: effective.graph,
             holon: effective.holon,
             role: effective.role,
-            hasCollab: capSet.has("collab"),
+            hasSecretary: capSet.has("secretary") || capSet.has("collab"),
           })
         : startWord(effective);
       return { messages: [msg] };

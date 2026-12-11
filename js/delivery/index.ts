@@ -74,12 +74,6 @@ export { CALL, type CallWords } from "./words/call.ts";
 export { CHANNEL, type ChannelWords } from "./words/channel.ts";
 export { CLI, type CliWords } from "./words/cli.ts";
 export {
-  COLLAB_PROMPTS,
-  COLLAB_WORDS,
-  type CollabPromptWords,
-  type CollabToolWords,
-} from "./words/collab.ts";
-export {
   AGY_COMPACT_BARE,
   type AgyCompactBareWords,
   COMPACTION,
@@ -172,6 +166,12 @@ export { ROOT_SEAT, type RootSeatWords } from "./words/rootseat.ts";
 export { RUN_END, type RunEndWords } from "./words/runend.ts";
 export { SATELLITE, type SatelliteWords } from "./words/satellite.ts";
 export { SAT_PROBE, type SatProbeWords } from "./words/satprobe.ts";
+export {
+  SECRETARY_PROMPTS,
+  SECRETARY_WORDS,
+  type SecretaryPromptWords,
+  type SecretaryToolWords,
+} from "./words/secretary.ts";
 export { type Kin, SEPARATE, type SeparateWords } from "./words/separate.ts";
 export { SESSION_CHANGE } from "./words/sessionchange.ts";
 export { SKILL_CATCHUP } from "./words/skillcatchup.ts";

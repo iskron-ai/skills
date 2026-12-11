@@ -28,7 +28,7 @@ export interface OracleDialogueTurn {
   mode: string;
   model: string;
   intent: string;
-  basis?: string;
+  provenance?: string;
   readNodes: string[];
   writtenNodes: string[];
   answer: string;
