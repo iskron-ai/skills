@@ -21,7 +21,12 @@ const checkoutHead = new RegExp(
 );
 const pullHead = new RegExp(String.raw`^${ENV}git(?: -C \S+)* pull(?=[ \t]|$)`);
 const quiet = (c: ShellCall): boolean =>
-  pushRuns(c).some((args) => words(args).some((w) => w === "-q" || w === "--quiet"));
+  pushRuns(c).some((args) => {
+    const ws = words(args);
+    return (
+      !ws.some((w) => w === "-h" || w === "--help") && ws.some((w) => w === "-q" || w === "--quiet")
+    );
+  });
 
 /** One shell call as the hook sees it: the command, what it printed, its exit status if known. */
 export interface ShellCall {
@@ -33,7 +38,7 @@ export interface ShellCall {
 function ran(c: ShellCall, head: string, noop: string, said: RegExp): boolean {
   const re = new RegExp(String.raw`^${head}(?=[ \t]|$)`);
   const noops = new Set(noop.split("|"));
-  const found = segments(c.command).filter((s) => {
+  const found = segments(c.command.trimEnd()).filter((s) => {
     const m = re.exec(s.text);
     return m && !words(s.text.slice(m[0].length)).some((w) => noops.has(w));
   });
@@ -113,7 +118,7 @@ function exitRefused(c: ShellCall): boolean {
   return (
     c.exit != null &&
     c.exit !== 0 &&
-    segments(c.command).some(
+    segments(c.command.trimEnd()).some(
       (s) =>
         s.next === "" &&
         pushHead.test(s.text) &&
