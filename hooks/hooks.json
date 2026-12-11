@@ -55,6 +55,17 @@
         ]
       }
     ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"(()=>{const fs=require('node:fs'),os=require('node:os'),pt=require('node:path'),r=process.env.CLAUDE_PLUGIN_ROOT;if(!r)return;const h=pt.join(r,'hooks','rituals.mjs'),ad=process.env.ISKRON_BRIDGE_AUTH_DIR||pt.join(os.homedir(),'.iskron-bridge');if(!(process.env.ISKRON_DEV_ORACLE||process.env.ISKRON_BRIDGE_CAPABILITIES||fs.existsSync(pt.join(ad,'dev-oracle.json'))||(fs.existsSync('.iskron.yaml')&&fs.readFileSync('.iskron.yaml','utf8').includes('experimental'))))return;if(!fs.existsSync(h)||!fs.readFileSync(h,'utf8').includes('UserPromptSubmit'))return;import(require('node:url').pathToFileURL(h).href).catch(()=>{});})()\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Bash",
@@ -73,6 +84,17 @@
           {
             "type": "command",
             "command": "node -e \"const r=process.env.CLAUDE_PLUGIN_ROOT;if(r)import(require('node:url').pathToFileURL(require('node:path').join(r,'hooks','rituals.mjs')).href).catch(()=>{})\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"(()=>{const fs=require('node:fs'),os=require('node:os'),pt=require('node:path'),r=process.env.CLAUDE_PLUGIN_ROOT;if(!r)return;const h=pt.join(r,'hooks','rituals.mjs'),ad=process.env.ISKRON_BRIDGE_AUTH_DIR||pt.join(os.homedir(),'.iskron-bridge');if(!(process.env.ISKRON_DEV_ORACLE||process.env.ISKRON_BRIDGE_CAPABILITIES||fs.existsSync(pt.join(ad,'dev-oracle.json'))||(fs.existsSync('.iskron.yaml')&&fs.readFileSync('.iskron.yaml','utf8').includes('experimental'))))return;if(!fs.existsSync(h)||!fs.readFileSync(h,'utf8').includes('UserPromptSubmit'))return;import(require('node:url').pathToFileURL(h).href).catch(()=>{});})()\"",
             "timeout": 10
           }
         ]

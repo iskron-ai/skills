@@ -46,6 +46,7 @@ import { wakeTakesHints } from "./hintsink.ts";
 import { initializeSession } from "./initialize.ts";
 import { returnLaunchSeat } from "./launchreturn.ts";
 import { localLeave } from "./leave.ts";
+import { isMediatorCall, runMediatorCall } from "./mediators.ts";
 import { annotateToolList } from "./moment.ts";
 import { narrowToolList, outsideSetRefusal } from "./narrow.ts";
 import { localHalted } from "./orderhalt.ts";
@@ -103,9 +104,7 @@ onReinitialized(() => {
   }, emit);
 });
 
-// initialize/tools/list blocked by network or login are answered from the last
-// cached server answer (graph @nks/nks-dev, node #4790): a harness refused here treats the
-// server as dead until restart; the next call reinitializes and carries the login link.
+// initialize/tools/list blocked by network or login are answered from the last cached server answer (#4790).
 function lastServerAnswer(msg: JsonRpcMessage): JsonRpcMessage | null {
   const cache = loadServerCache();
   const result =
@@ -287,9 +286,10 @@ async function deliverOne(msg: JsonRpcMessage): Promise<void> {
         : hasId
           ? (outsideSetRefusal(msg) ?? crossPlaceRefusal(msg))
           : null;
-      if (cross) {
-        emit(cross);
-        return;
+      if (cross) return void emit(cross);
+      if (isMediatorCall(msg)) {
+        if (await refuseContext(msg)) return;
+        return void emit(forHarness(withNotice(await runMediatorCall(msg))));
       }
       // Taking an owner-role seat by a raw channel move needs the human's word (owner.ts); a
       // seat another session hears is not taken raw (graph @nks/nks-dev, node #6706).

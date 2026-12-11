@@ -298,6 +298,18 @@ export function setupChannel(pi: ExtensionAPI): (params: any) => void {
         return;
       case "stale":
       case "backlog":
+        if (ev.secretaryDelivery === "followUp" && ev.text) {
+          pi.sendMessage(
+            {
+              customType: LOGGERS.channel,
+              content: markFrame(ev.text),
+              display: true,
+              details: { secretaryDelivery: "followUp" },
+            },
+            { triggerTurn: true, deliverAs: "followUp" },
+          );
+          return;
+        }
         {
           const parts = separateGraphBatch(ev);
           aside.push(...parts.graph.filter((f) => !eventIn(f, (k) => marks.has(k))));

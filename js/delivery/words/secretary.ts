@@ -1,0 +1,86 @@
+// Слова поверхности агента-секретаря дел и потока сообщений (iskron_collab; граф @nks/nks-dev: #12978–#12987).
+import type { Lang } from "../lang.ts";
+import { PRODUCT } from "../product.ts";
+import { tool } from "../protocol.ts";
+
+export interface SecretaryToolWords {
+  description: () => string;
+  what: () => string;
+  why: () => string;
+  provenance: () => string;
+  realm: () => string;
+  room: () => string;
+  showRefs: () => string;
+  noRealm: () => string;
+  noApi: (why: string) => string;
+  needSeat: () => string;
+  guardAskTooLong: (len: number) => string;
+  guardAskNeedRec: () => string;
+  guardLineBadFormat: () => string;
+  guardInviteHuman: () => string;
+  guardUpdateOnlyRoom: () => string;
+}
+
+export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
+  ru: {
+    description: () =>
+      `[мост] Агент-секретарь дел, входящих сообщений и координации (${tool("collab")}): держит входящий поток без шума (поглощает фоновые сообщения и проактивно прерывает ход через steer только при важном слове человека или срочном столкновении), по естественному запросу (what / why / provenance) собирает сжатую сводку входящих и открытых дел роли, записывает ход и итог работы строкой дела, передаёт самодостаточные вопросы и поручения соседним ролям или владельцу, отвечает на карточки и прибирает завершённые дела. Перед пишущим действием займи место роли через ${tool("stand")}.`,
+    what: () =>
+      "Что нужно сделать или узнать по делам и входящим сообщениям живым языком проекта: показать сводку открытых дел и накопленных фоновых событий, записать ход или итог шага, передать вопрос или поручение соседней роли, поставить карточку решения владельцу, ответить на вопрос или прибрать завершённые дела.",
+    why: () =>
+      "Контекст текущей работы и ожиданий: над чем сейчас идёт работа, чего и от кого ждёт шаг или зачем нужна сводка.",
+    provenance: () =>
+      "Свидетельство проверки на носителе и её потолок (при отчёте об итоге или закрытии дела) либо варианты выбора и обоснованная рекомендация (при постановке карточки владельцу или соседу).",
+    realm: () =>
+      "Адрес графа (@owner/slug, rN или mind); если опущен, берётся автоматически из .iskron.yaml рабочей папки или занятого места.",
+    room: () =>
+      "Необязательный номер дела (например №6466 или 6466); если опущен, секретарь сам найдёт дело по узлу предмета или откроет новое.",
+    showRefs: () =>
+      "Показывать ли номера дел (№N) и узлов (#N) в тексте ответа: по умолчанию false для личной памяти (mind) и true для проектных графов и Спутника; списки cases и nodes всегда возвращаются в _meta.",
+    noRealm: () =>
+      `Отказано (${tool("collab")}): граф не определён ни параметром realm, ни файлом .${PRODUCT}.yaml рабочей папки, ни занятым местом.`,
+    noApi: (why) =>
+      `Отказано (${tool("collab")}): сервис моделей недоступен (${why}). Проверь авторизацию моста или займи место через ${tool("stand")}.`,
+    needSeat: () =>
+      `Отказано (${tool("collab")}): для записи в дело, постановки карточки или выхода из дела сначала займи место роли одним вызовом ${tool("stand")}.`,
+    guardAskTooLong: (len) =>
+      `ОГРАДА СЕКРЕТАРЯ: текст карточки ask (${len} знаков) превышает предел платформы (600 знаков). Сожми формулировку до ≤560 знаков (посылка одной фразой + вопрос + суть), оставив подробности в узлах #N, и повтори вызов.`,
+    guardAskNeedRec: () =>
+      `ОГРАДА СЕКРЕТАРЯ: карточка ask с формой yes_no или choice обязана содержать payload.recommendation = { option, why }. Добавь рекомендацию и повтори вызов.`,
+    guardLineBadFormat: () =>
+      `ОГРАДА СЕКРЕТАРЯ: поле done рабочей строки line должно быть одной фразой до 200 знаков без переводов строк и без «;». Сожми формулировку шага и повтори вызов.`,
+    guardInviteHuman: () =>
+      `ОГРАДА СЕКРЕТАРЯ: человеческую роль или "me" никогда не зовут через invite — человеку ставь только карточку ask на номер его роли (у него приёмник в Телеграме/окне, строка «слушает» на доске ему не нужна).`,
+    guardUpdateOnlyRoom: () =>
+      `ОГРАДА СЕКРЕТАРЯ: из ${tool("collab")} инструмент ${tool("update")} разрешён только для открытия дела на узле предмета (поле open_room) без правки текста и модусов узла.`,
+  },
+  en: {
+    description: () =>
+      `[bridge] Agent-secretary for cases, incoming messages, and coordination (${tool("collab")}): shields the main session from channel noise (proactively steering only when a human speaks or an urgent collision arrives) and handles inbox digests, progress/outcome lines, peer handoffs, owner decision cards, replies, and case cleanup from a natural request (what / why / provenance) without a mode parameter. Take a seat via ${tool("stand")} before mutating moves.`,
+    what: () =>
+      "What to do or find out regarding cases and incoming messages: inbox/board digest, record progress or outcome line, send question/assignment to peer role, send decision card to human owner, reply, or tidy finished cases.",
+    why: () => "Context of active work, expectations, or why this coordination move is needed.",
+    provenance: () =>
+      "Carrier verification witness and ceiling (for outcome lines/cleanup) or option trade-offs and recommendation (for decision cards).",
+    realm: () =>
+      "Graph address (@owner/slug, rN, or mind); resolved from .iskron.yaml or held seat when omitted.",
+    room: () => "Optional case number (e.g. №6466); auto-discovered by subject #N when omitted.",
+    showRefs: () =>
+      "Whether to show №N case numbers and #N node numbers in prose (defaults to false for mind, true for project graphs and Companion; structured cases and nodes are always in _meta).",
+    noRealm: () =>
+      `Refused (${tool("collab")}): graph is not named by realm, .${PRODUCT}.yaml, or held seat.`,
+    noApi: (why) => `Refused (${tool("collab")}): model service unavailable (${why}).`,
+    needSeat: () =>
+      `Refused (${tool("collab")}): take a role seat via ${tool("stand")} before writing to cases.`,
+    guardAskTooLong: (len) =>
+      `SECRETARY GUARD: ask text (${len} chars) exceeds the 600-char limit. Condense to ≤560 chars and retry.`,
+    guardAskNeedRec: () =>
+      `SECRETARY GUARD: yes_no and choice ask cards require payload.recommendation with option and why.`,
+    guardLineBadFormat: () =>
+      `SECRETARY GUARD: line.done must be a single clause ≤200 chars without newlines or semicolons.`,
+    guardInviteHuman: () =>
+      `SECRETARY GUARD: never call invite on human roles or karta="me" — place an ask card directly on the human's role #N.`,
+    guardUpdateOnlyRoom: () =>
+      `SECRETARY GUARD: ${tool("update")} inside ${tool("collab")} may only set open_room on an existing subject node.`,
+  },
+};

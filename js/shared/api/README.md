@@ -18,6 +18,9 @@
 Область `graph` (`/graph/v1`):
 - `graph.ts` — граф: `GET /graph/v1/realms?limit&cursor` (`listRealms` → `RealmsPage`), `GET /graph/v1/nodes/{seq}` (`readNode`).
 
+Область `models` (`/models/v1`):
+- `models.ts` — прокси моделей (#1772, #12953): `GET /models/v1/models` (`listModels` → `ModelsList`), `POST /models/v1/chat/completions` (`completeChat` → `ChatCompletion`).
+
 Без области:
 - `service.ts` — дверь сборщика: `GET /version` (`serviceVersion`) — по таблице остаётся на своём адресе.
 

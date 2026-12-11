@@ -1,0 +1,85 @@
+// Non-dictionary regex patterns and surface sanitizers for narrow mediator mode (#12973, #12983, #12984),
+// kept outside js/delivery/words/ so word files remain pure bilingual function dictionaries (#6809).
+export const ORACLE_PATTERNS = {
+  orient:
+    /(?:сориентир|ориентир|обзор|карт[ауы]\s+област|что в области|очередь роли|\borient\b|\boverview\b)/i,
+  impact:
+    /(?:кого заденет|что сломается|последств|радиус|потребител|интеграци|трасс[ауы]|\bimpact\b|blast radius|\bconsumers\b)/i,
+  design:
+    /(?:спроектир|архитектур|продумай|разложи переходы|жизненный цикл|обратный ход|\bdesign\b|\barchitect\b)/i,
+  reconcile:
+    /(?:сведи|сверь|сверка|отдай долги|приведи в порядок|\breconcile\b|align with reality)/i,
+  record:
+    /(?:запиши|зафиксируй|фиксаци|сохрани|добавь в граф|создай узел|положи в граф|обнови узел|поставь вопрос|поставь риск|правило проверки|\brecord\b|\bpersist\b|write to graph)/i,
+  realityQuery:
+    /(?:проверк[аиу] реальност|критери[йи] реальност|фальсификатор|slice:reality|reality[- ]audit|чем проверить|удостовер)/i,
+  realityRuleWrite:
+    /(?:правил[оа] проверки реальност|запиши проверку реальност|нов[ыйуюое] slice:reality|record reality rule)/i,
+  conflict: /(?:контртезис|противореч|чуж[аяой] област|чужой контур|конфликт с|сломает сосед)/i,
+  truncatedPage: /(?:…\s*ещё\s+\d+|Ещё\s+\d+\s+совпаден|\+\s*ещё\s+\d+)/i,
+  hypothesisProvenance:
+    /(?:гипотез|предполож|догадк|ещё не проверял|не проверен|ищу основан|чернов[аяой]|\bhypothesis\b|\bunverified\b|not yet checked|\bguess\b)/i,
+  ownerProvenance:
+    /(?:слов[оа] (?:человека|владельца|пользователя)|пользователь сказал|владелец решил|в чате сессии|в канале|пересла[лн]|правил[оа]\s*#\d+|цел[ьи]\s*#\d+|дел[оеа]\s*№?\s*\d+|owner(?:'s)? word|human said|standing rule)/i,
+  observedProvenance:
+    /(?:прогнал|прогон|запустил|выполнил|тест[ыа]?\s+прош|вывод команды|жив[ойоеым]\s+(?:прогон|стенд|ответ)|опубликован|лог[аеи]?[:\s]|датчик|observed|executed|ran\s+|exit\s*0|tests?\s+pass|http\s*200|witnessed)/i,
+  coldVerifiedProvenance:
+    /(?:холодн[ыйаяое]\s+проверяющ|независим[ыйаяое]\s+верификатор|cold[-_ ]verifier)\b[\s\S]*#\d+/i,
+  wantRefs:
+    /(?:с номерами|покажи номера|нужны номера|дай ссылки|назови номера|with numbers|show (?:ids|refs|numbers))/i,
+  hideRefs:
+    /(?:без номеров|не показывай номера|скрой номера|без айди|without numbers|hide (?:ids|refs|numbers)|no ids)/i,
+} as const;
+
+const RAW_MODE_TRIPLE_RE =
+  /\s*[([](?:(?:kalpita|anumita|pratyakshita|pramanita|badhita|праманита|пратьякшита|прутьякшита|анумита|калпита)\s*[·/]\s*)?(?:vartamana|anagata|atita|vikalpa|nashta|вартамана|анагата|атита)\s*[·/]\s*(?:chanda|ic+h*a|adhimoksha|upeksha|virodha|visarjana|чханда|иччха|адхимокша|упекша|виродха|висарджана)[)\]]/gi;
+
+const RAW_ROLE_TAG_RE =
+  /\s*[([](?:adhikarin|svatantra|pratibimba|agantuka|адхикарин|сватантр[аы])[)\]]/gi;
+
+const PAREN_REFS_RE =
+  /\s*\(\s*(?:(?:узел|узлы|node|nodes|дело|дела|case|cases)\s+)?(?:(?:#|№)\s*\d+(?:\s*,?\s*v\d+)?[\s,;·/иand-]*)+(?:r\d+)?\s*\)/gi;
+
+const INLINE_REF_TOKEN_RE = /(?<=^|[\s([«"':,;—–-])(?:#\d+(?:\s+v\d+)?|№\s*\d+|\br\d+\b)/g;
+
+/** Decide whether `#N` and `№N` references should appear on the human/caller surface (#12983, #12984). */
+export function resolveShowRefs(
+  rawShowRefs: unknown,
+  realm: string | null | undefined,
+  inquiryText: string,
+): boolean {
+  if (typeof rawShowRefs === "boolean") return rawShowRefs;
+  if (ORACLE_PATTERNS.wantRefs.test(inquiryText)) return true;
+  if (ORACLE_PATTERNS.hideRefs.test(inquiryText)) return false;
+  const cleanRealm = (realm ?? "").trim().toLowerCase();
+  if (cleanRealm === "mind" || cleanRealm.endsWith("/mind")) return false;
+  return true;
+}
+
+/** Extract unique numeric case sequences (`№6459` -> `6459`) mentioned in text. */
+export const extractCaseRefs = (text: string): number[] => [
+  ...new Set(
+    [...text.matchAll(/№\s*(\d+)/g)]
+      .map((m) => Number(m[1]))
+      .filter((n) => Number.isInteger(n) && n > 0),
+  ),
+];
+
+/** Strip `#N`, `№N`, and `rN` surface identifiers when `show_refs=false` (#12983). */
+export function stripSurfaceRefs(text: string): string {
+  return text
+    .replace(PAREN_REFS_RE, "")
+    .replace(/\b(уз(?:ел|ла|лу|лом|ле|лы|лов|лам|лами|лах))\s+#\d+(?:\s+v\d+)?/gi, "$1")
+    .replace(/\b(дел(?:о|а|у|ом|е|ам|ами|ах))\s+№\s*\d+/gi, "$1")
+    .replace(INLINE_REF_TOKEN_RE, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .replace(/\(\s*\)/g, "")
+    .trim();
+}
+
+/** Strip leaked bracketed wire mode triples and role codes from mediator prose (#12973). */
+export function sanitizeMediatorProse(text: string, showRefs = true): string {
+  const cleaned = text.replace(RAW_MODE_TRIPLE_RE, "").replace(RAW_ROLE_TAG_RE, "").trim();
+  return showRefs ? cleaned : stripSurfaceRefs(cleaned);
+}
