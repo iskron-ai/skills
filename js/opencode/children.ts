@@ -191,6 +191,7 @@ export function createChildren(d: ChildDoors) {
   /** A marker child's slot is coming up — wait for it (errors are not here). */
   const settled = async (session: string): Promise<unknown> => {
     await handedOver(session); // the child's satellite is still on its way from the previous folder (handoff.ts)
+    await narrowing.get(session)?.catch(() => {});
     return coming.get(session)?.catch(() => {});
   };
 

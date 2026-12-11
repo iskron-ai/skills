@@ -165,6 +165,17 @@ test("pendulum respects an explicit false return flag", () => {
 
 test("Russian pendulum inference and settled verdict precedence", () => {
   for (const [text, expected] of [
+    ["Сверка завершена. Воля владельца записана в #12, ткачество завершено.", "settled"],
+    ["Ткачество завершено. Выбор владельца уже получен и вплетён.", "settled"],
+    [
+      "Reconciliation complete. Independent verifier returned verdict: verified; no further checks needed.",
+      "settled",
+    ],
+    [
+      "Reconciliation complete. The independent verifier returned verdict: verified; all tasks done.",
+      "settled",
+    ],
+    ["Нужна независимая холодная проверка реальности заявки", "need_independent_witness"],
     ["Нужна независимая холодная проверка по правилу реальности", "need_independent_witness"],
     ["Согласуйте шов с соседней ролью", "need_neighbor_seam"],
     ["Спросите владельца", "need_owner_will"],

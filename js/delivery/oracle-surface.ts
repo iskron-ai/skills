@@ -1,6 +1,11 @@
 // Non-dictionary regex patterns and surface sanitizers for narrow mediator mode (#12973, #12983, #12984),
 // kept outside js/delivery/words/ so word files remain pure bilingual function dictionaries (#6809).
 export const ORACLE_PATTERNS = {
+  negated: /(?:\bno\b|\bnot\b|не\s+(?:требует|нужн|необходим))/i,
+  alreadyDone:
+    /(?:\balready\b|уже\s+(?:получен|вплетён|записан|согласован|выполнен|проверен|возвращён|сделан)|(?:записан|получен|вплетён|согласован|выполнен)[аоы]?(?![а-яё])|\breturned\s+(?:verdict|result|synthesis)\b)/i,
+  directive:
+    /(?:\b(?:please|ask|run|probe|check|coordinate|verify)\b|\b(?:must|need(?:s)?\s+to)\b|(?:требуется|нужн[аоы](?![а-яё])|необходимо|спроси(?:те)?(?![а-яё])|проверь(?:те)?(?![а-яё])|поручи(?:те)?(?![а-яё])|запусти(?:те)?(?![а-яё])|согласуй(?:те)?(?![а-яё])))/i,
   needWitness:
     /(?:independent (?:witness|verifier)|cold (?:check|verifier)|независим[а-яё]*\s+(?:(?:холодн[а-яё]*)\s+)?(?:провер|верификатор|свидетел)|холодн[а-яё]*\s+провер)/i,
   needProbe:

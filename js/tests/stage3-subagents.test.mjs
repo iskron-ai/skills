@@ -19,7 +19,52 @@ import { withPendulum } from "../bridge/oracle-pendulum.ts";
 import { renderClaudeRole, renderOpencodeRole } from "../cli/prepareroles.ts";
 import { formOf, SATELLITE_ARGS, toolsTail } from "../cli/satform.ts";
 import { ROLES } from "../delivery/roles.ts";
+import { createChildren } from "../opencode/children.ts";
+import { rootAllowsOracle } from "../opencode/oracle-guard.ts";
+import { latchSessionCapabilities } from "../shared/session-caps.ts";
+import { setDevOracleMode } from "../shared/dev-oracle.ts";
 import { FILE, NODE, setup, startBridge, textOf } from "./ownseat-kit.mjs";
+
+test("latched oracle root survives folder mode changes", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "oracle-latch-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const auth = join(dir, "auth");
+  setDevOracleMode("on", { dir, authDir: auth });
+  latchSessionCapabilities("root-on", "oracle,case", auth);
+  setDevOracleMode("command", { dir, authDir: auth });
+  assert.equal(rootAllowsOracle("root-on", dir, auth, true), true);
+  assert.equal(rootAllowsOracle("root-cmd", dir, auth, true), false);
+});
+
+test("child calls wait for a held bridge to finish narrowing", async () => {
+  let release;
+  const suspended = new Promise((resolve) => (release = resolve));
+  let stopped = false;
+  const old = {
+    session: "child",
+    holding: true,
+    key: "key",
+    stood: true,
+    busy: 0,
+    bridge: { request: () => suspended, stop: () => (stopped = true) },
+  };
+  const slots = new Map([["child", old]]);
+  const children = createChildren({
+    slots,
+    spawn: () => ({ bridge: {} }),
+    keeper: { resume: async () => {} },
+  });
+  const transition = children.narrowOracle("child");
+  let settled = false;
+  const waiting = children.settled("child").then(() => (settled = true));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false);
+  assert.equal(stopped, false);
+  release();
+  await transition;
+  await waiting;
+  assert.equal(slots.get("child").capabilities, "oracle");
+});
 
 test("OpenCode architect keeps narrow capabilities across plugin restart", async () => {
   const { plugin, SANDBOX, until, lostMarkers } = await import("./opencode-kit.mjs");
@@ -70,7 +115,10 @@ test("OpenCode architect keeps narrow capabilities across plugin restart", async
       { realm: "r5", what: "test", why: "test" },
       "root",
     );
-    assert.match(rootOracle.content, /graph,collab/);
+    assert.match(
+      rootOracle.content,
+      /root session without the oracle profile|корневой сессии без профиля oracle/,
+    );
     assert.match(rootOracle.content, /oracle-architect/);
     assert.doesNotMatch(readFileSync(calls, "utf8"), /iskron_oracle/);
     await first.call("iskron_stand", { realm: "r5", karta: "931" }, "child");
@@ -85,14 +133,16 @@ test("OpenCode architect keeps narrow capabilities across plugin restart", async
       }) + "\n",
     );
     await until(() => first.said().includes("child-key"), "old child held");
-    const refusal = await first.call(
-      "iskron_oracle",
-      { realm: "r5", what: "test", why: "test" },
-      "child",
-      "reviewer",
-    );
-    assert.match(refusal.content, /oracle-architect/);
-    await first.call("iskron_orient", { realm: "r5" }, "child", "reviewer");
+    for (const agent of ["reviewer", "build"]) {
+      const refusal = await first.call(
+        "iskron_oracle",
+        { realm: "r5", what: "test", why: "test" },
+        "child",
+        agent,
+      );
+      assert.match(refusal.content, /oracle-architect/);
+      await first.call("iskron_orient", { realm: "r5" }, "child", agent);
+    }
     assert.ok(
       readFileSync(calls, "utf8")
         .split("\n")
@@ -100,7 +150,12 @@ test("OpenCode architect keeps narrow capabilities across plugin restart", async
     );
     await Promise.all(
       [1, 2].map(() =>
-        first.call("iskron_oracle", { realm: "r5", what: "test", why: "test" }, "child"),
+        first.call(
+          "iskron_oracle",
+          { realm: "r5", what: "test", why: "test" },
+          "child",
+          "oracle-architect",
+        ),
       ),
     );
     const lines = readFileSync(log, "utf8").trim().split("\n");

@@ -24,20 +24,31 @@ export function inquiryText(what: string, why: string, provenance: string): stri
     .join(" | ");
 }
 
+function isOpenClause(c: string, isSettled: boolean): boolean {
+  return (
+    !ORACLE_PATTERNS.negated.test(c) &&
+    !ORACLE_PATTERNS.alreadyDone.test(c) &&
+    (!isSettled || ORACLE_PATTERNS.directive.test(c))
+  );
+}
+
 function inferPendulum(text: string, inquiry: string, provenance: string): OraclePendulum {
-  if (ORACLE_PATTERNS.needOwner.test(text)) return "need_owner_will";
-  if (ORACLE_PATTERNS.needSeam.test(text)) return "need_neighbor_seam";
-  if (ORACLE_PATTERNS.needProbe.test(text)) return "need_world_probe";
-  const returned =
-    ORACLE_PATTERNS.settled.test(text) &&
-    ORACLE_PATTERNS.returnedSynthesis.test(text) &&
-    !ORACLE_PATTERNS.openAction.test(text);
-  if (!returned && ORACLE_PATTERNS.needWitness.test(text)) return "need_independent_witness";
-  if (ORACLE_PATTERNS.settled.test(text)) return "settled";
+  const clauses = text
+    .split(/(?:[.!?\n]+|;\s+)/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+  const isSettled = ORACLE_PATTERNS.settled.test(text);
+  const needs = (pattern: RegExp) =>
+    clauses.some((c) => isOpenClause(c, isSettled) && pattern.test(c));
+  if (needs(ORACLE_PATTERNS.needOwner)) return "need_owner_will";
+  if (needs(ORACLE_PATTERNS.needSeam)) return "need_neighbor_seam";
+  if (needs(ORACLE_PATTERNS.needWitness)) return "need_independent_witness";
+  if (needs(ORACLE_PATTERNS.needProbe)) return "need_world_probe";
+  if (isSettled) return "settled";
   if (
     !CFG.satellite &&
     !ORACLE_PATTERNS.returnedSynthesis.test(provenance) &&
-    ORACLE_PATTERNS.escalateSubagent.test(inquiry)
+    (ORACLE_PATTERNS.escalateSubagent.test(text) || ORACLE_PATTERNS.escalateSubagent.test(inquiry))
   )
     return "escalate_subagent";
   return "settled";

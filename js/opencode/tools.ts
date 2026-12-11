@@ -1,9 +1,10 @@
+// The "tools" half: a bridge per session, server tools under their own names (#4283).
+// The cached list and status do not wait for sign-in; ctx.tool.reload replaces the list in the background.
 import { oracleTool } from "../bridge/oracle-tool.ts";
 import {
   LOGGERS,
   method,
   OPENCODE,
-  ORACLE_WORDS,
   PLUGIN,
   SPAWNED_FOR_ENV,
   tool as toolName,
@@ -29,7 +30,7 @@ import { createLogin } from "./login.ts";
 import { takeLostMarker } from "./marker.ts";
 import { createModels } from "./models.ts";
 import { createMoves } from "./moves.ts";
-import { otherDeliveryRole, rootAllowsOracle } from "./oracle-guard.ts";
+import { resolveOracleExecution } from "./oracle-guard.ts";
 import type { Context } from "./plugin.ts";
 import { type EndEvent, type PutDown } from "./putdown.ts";
 import { startReaper } from "./reaper.ts";
@@ -195,6 +196,8 @@ export async function setupTools(
     movedTo: mv.movedTo,
     hand: (_s, slot, to) => holder.handMoved(slot, to, keeper),
   });
+  // A previous instance stopped with a holding bridge (or a session moved here): keys to the
+  // watchdog, seats back at once, each holding session a word about its own seats (#6626).
   const lost = takeLostMarker(authDir(), home);
   if (lost?.text) say(lost.text, "warning");
   if (lost) adopt.take(lost.entries);
@@ -213,7 +216,6 @@ export async function setupTools(
     const own = (r: Reservation) => slotOf(sessionID, root, touch, r);
     return holder.rootSlot(root, slots, home, own, touch).then((s) => (seats.guard(sessionID), s));
   }
-
   async function slotOf(sessionID: string, root: string, touch: boolean, r: Reservation | null) {
     // A child that stood as its own satellite goes by its own bridge (#5154); the root's is read-only to it (#6550 item 2).
     if (root !== sessionID && !slots.has(sessionID)) {
@@ -262,7 +264,7 @@ export async function setupTools(
     if (touch) slot.lastCall = Date.now();
     return slot;
   }
-
+  // A silent session's bridge without a standing does not live forever: `opencode run` breeds sessions (reaper.ts).
   const reap = startReaper(
     slots,
     { get: () => spare, set: (s) => (spare = s) },
@@ -274,7 +276,6 @@ export async function setupTools(
     askedAt: 0, // when the catalog's list was asked (bridge-io.ts applyList)
     serverSeen: false,
   };
-
   const [reload, live] = [() => ctx.tool.reload(), () => !stopped];
   // Relisting and this instance's one publish queue (relist.ts, #12111).
   const relists = createRelist({ slots, spare: () => spare, rootOf, state, reload, say, live });
@@ -294,6 +295,8 @@ export async function setupTools(
         async execute(input, tool) {
           if (!readsOnly(name, input ?? {}, asks)) await flushUsage(String(tool.sessionID));
           return seats.explicit(String(tool.sessionID), name, input ?? {}, async () => {
+            // The launcher's revoke of its lead's seat ends the child, then goes to the platform
+            // by the launcher's bridge (#6625, #7505); a child ended by a move is answered here (adopt.ts).
             const caller = String(tool.sessionID);
             const freed = await leads.release(caller, name, input ?? {}, (realm) =>
               slotFor(caller).then(
@@ -317,32 +320,28 @@ export async function setupTools(
             if (word) return { content: word };
             await children.settled(String(tool.sessionID)); // a marker's child: its slot is still coming up
             runEnds.guard(String(tool.sessionID), name, input ?? {}, asks); // not through the root's bridge (#6361)
-            let slot = await slotFor(String(tool.sessionID));
+            const initial = await slotFor(String(tool.sessionID));
             const root = await rootOf(caller);
-            const agent = String(tool.agent ?? "");
-            if (
-              root !== caller &&
-              agent === "oracle-architect" &&
-              slot.session !== caller &&
-              slot.place
-            )
-              slot = children.childSlot(caller, slot, undefined, ["--capabilities", "oracle"]);
-            if (name === toolName("oracle")) {
-              if (
-                root === caller &&
-                !rootAllowsOracle(slot.dir ?? (await directoryOf(root)), authDir(), has("oracle"))
-              )
-                return { content: words(ORACLE_WORDS).commandRootOracle() };
-              if (root !== caller && otherDeliveryRole(agent))
-                return { content: words(ORACLE_WORDS).commandRootOracle() };
-              if (root !== caller && slot.capabilities !== "oracle")
-                slot = await children.narrowOracle(caller, slots.get(root));
-            }
+            const resolved = await resolveOracleExecution({
+              root,
+              caller,
+              agent: String(tool.agent ?? ""),
+              name,
+              slot: initial,
+              rootSlot: slots.get(root),
+              rootDir: async () => slots.get(root)?.dir ?? (await directoryOf(root)),
+              auth: authDir(),
+              hasOracleListed: has("oracle"),
+              children,
+            });
+            if (resolved.refusal) return { content: resolved.refusal };
+            const slot = resolved.slot;
             // A child through the root's bridge only reads; it stands by its own satellite in callThrough (#6550 item 2).
             if (slot.session !== caller && !standsBy(name, input ?? {})) {
               const no = childWriteRefusal(slot.place?.name ?? null, name, input ?? {}, asks);
               if (no) throw new Error(no);
             }
+            // A call in flight keeps the bridge from the reaper; idle time counts from the call's end.
             slot.busy++;
             try {
               return await callThrough(slot, name, input, String(tool.sessionID));
@@ -355,8 +354,9 @@ export async function setupTools(
       });
     }
   });
+  /** The slot's handshake raced against the sign-in: the call does not wait for the human, the address is the answer. */
   const awaitReady = (slot: Slot): Promise<void> => login.race(() => readyFor(slot));
-
+  /** One tool call through the slot's bridge. */
   async function callThrough(
     slot: Slot,
     name: string,
@@ -367,6 +367,7 @@ export async function setupTools(
     await awaitReady(slot);
     if (slot.resume) await slot.resume; // the seat is returning from disk — do not take it twice
     seats.guard(sessionID, service, name, input ?? {}); // created archived: reads only (#11657)
+    // No ceiling: the v2 execute context carries no abort signal.
     const args: Record<string, unknown> = { ...(input ?? {}) };
     const held = launchBasis(sessionID, name, args, !!slot.holding);
     if (held) return { content: held };
@@ -385,6 +386,7 @@ export async function setupTools(
     }
     const busy = name === STAND_TOOL && asSatellite(args, slot.satelliteOf, !!slot.place);
     if (name === STAND_TOOL) await models.name(args, sessionID, slot);
+    // The bridge runs in OpenCode's cwd: the standing's repo comes from the session's directory (#5108).
     if (name === STAND_TOOL && args.context_restored !== true && !args.cwd) {
       const dir = (slot.dir ??= await directoryOf(slot.session ?? sessionID));
       if (dir) args.cwd = dir;
@@ -429,9 +431,8 @@ export async function setupTools(
     say,
     missed: () => (missed = true),
   });
-
   if (lost) void keeper.resumeLost(lost.entries, lost.wordFor); // each one — about its own seats
-
+  // The launch line with a case (launch.ts): the same call as execute, with its busy count.
   const launcher = createLauncher<Slot>({
     rootOf,
     childSlot(sessionID, root) {
@@ -448,9 +449,8 @@ export async function setupTools(
     keeper.forget(session);
     seats.forget(session, word, event);
   }
-
+  // No cached list: the first prompt would get no graph tools without the server's (firstlist.ts).
   if (cold) await waitListed(firstListed, () => login.pending || missed);
-
   return {
     launch: launcher.launch,
     ...seats.half,

@@ -19,6 +19,7 @@ export interface OracleToolWords {
     opts?: { satellite?: boolean; hasSecretary?: boolean },
   ) => string;
   commandRootOracle: () => string;
+  subagentOracleOnly: () => string;
   description: () => string;
   what: () => string;
   why: () => string;
@@ -50,7 +51,9 @@ export type OraclePendulum =
 export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
   ru: {
     commandRootOracle: () =>
-      `В корневой сессии профиля graph,collab работайте с графом напрямую; ${tool("oracle")} предназначен для субагента oracle-architect.`,
+      `В корневой сессии без профиля oracle работайте с графом напрямую; ${tool("oracle")} предназначен дочернему субагенту oracle-architect.`,
+    subagentOracleOnly: () =>
+      `В дочерней сессии без профиля oracle работайте с графом напрямую; ${tool("oracle")} предназначен субагенту oracle-architect.`,
     pendulumHint: (value, opts) =>
       opts?.satellite &&
       ["need_independent_witness", "need_neighbor_seam", "need_owner_will"].includes(value)
@@ -108,7 +111,9 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
   },
   en: {
     commandRootOracle: () =>
-      `In a graph,collab command-tier root session, use direct graph tools; ${tool("oracle")} is reserved for the oracle-architect subagent.`,
+      `In a root session without the oracle profile, work with the graph directly; ${tool("oracle")} is reserved for the oracle-architect subagent.`,
+    subagentOracleOnly: () =>
+      `In a child session without the oracle profile, work with the graph directly; ${tool("oracle")} is reserved for the oracle-architect subagent.`,
     pendulumHint: (value, opts) =>
       opts?.satellite &&
       ["need_independent_witness", "need_neighbor_seam", "need_owner_will"].includes(value)
