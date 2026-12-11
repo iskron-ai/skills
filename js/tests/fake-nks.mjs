@@ -636,7 +636,7 @@ export async function startFakeNks(opts = {}) {
         (i) => i.entry_id === asked.invite && i.room_id === asked.room,
       );
       if (!item) return json(res, 404, { code: "call_unknown" });
-      const by = /\bid\s+([0-9a-f-]{36})\b/i.exec(st.whoami)?.[1] ?? "tester";
+      const by = opts.refusalBy ?? /\bid\s+([0-9a-f-]{36})\b/i.exec(st.whoami)?.[1] ?? "tester";
       const had = (item.refusals ?? []).find((r) => r.by_user === by);
       if (had?.reason === asked.reason)
         return json(res, 200, { room: asked.room, entry_id: had.entry_id });

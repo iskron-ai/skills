@@ -61,7 +61,7 @@ export async function selectedStep(
     async () => null,
     gone,
     takeCall(base, token),
-    caseRefuser(accountOfLaunchers(ls), refuseCall(base, token)),
+    caseRefuser(accountOfLaunchers(ls), refuseCall(base, token), authDir),
   );
   const launched = readRuns(authDir)[key];
   return {

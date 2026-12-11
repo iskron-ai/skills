@@ -8,6 +8,7 @@ import { refusalsOf } from "../shared/api/orchestra.ts";
 import { words } from "../shared/lang.ts";
 import { type Account, accountOf, sameAccount, UUID } from "./orchestra-account.ts";
 import type { Launchers } from "./orchestra-launchers.ts";
+import { namedRefusal, rememberRefusal } from "./orchestra-refusal-store.ts";
 import type { Post } from "./orchestra-refuse-post.ts";
 import { type Run, runKey } from "./orchestra-runs.ts";
 
@@ -52,8 +53,16 @@ export function ourRefusal(source: Row, account: Account): string | null {
 }
 
 /** The queue says our account already refused the call with the code it would refuse now. */
-export const refusedAlready = (source: Row, raw: string, account: Account): boolean =>
-  refusable(raw) && ourRefusal(source, account) === refusalCode(raw);
+export const refusedAlready = (
+  source: Row,
+  raw: string,
+  account: Account,
+  authDir: string,
+): boolean =>
+  refusable(raw) &&
+  (namedRefusal(authDir, runKey(String(source.realm), String(source.room), Number(source.invite)))
+    ?.code === refusalCode(raw) ||
+    ourRefusal(source, account) === refusalCode(raw));
 
 /** What this daemon has named per call: never the same code twice for the same call. */
 const named = new Map<string, string>();
@@ -68,6 +77,7 @@ export async function refuseRow(
   raw: string,
   account: Account,
   post: Post,
+  authDir: string,
 ): Promise<Refused> {
   if (!refusable(raw)) return null;
   const code = refusalCode(raw);
@@ -75,20 +85,23 @@ export async function refuseRow(
     room = String(source.room),
     invite = Number(source.invite);
   const key = runKey(realm, room, invite);
-  if ((named.get(key) ?? ourRefusal(source, account)) === code) return "already";
+  if (named.get(`${authDir}|${key}`) === code || refusedAlready(source, raw, account, authDir))
+    return "already";
   const got = await post(realm, room, invite, code);
-  if (got === "unreached") return null;
-  named.set(key, code);
-  return got;
+  if (got.fate === "unreached") return null;
+  named.set(`${authDir}|${key}`, code);
+  if (got.fate === "told") rememberRefusal(authDir, key, code, got.entryId);
+  return got.fate;
 }
 
 /** The raising half's refusal: named in the case, and the tact line saying so. */
 export function caseRefuser(
   account: Account,
   post: Post,
+  authDir: string,
 ): (source: Row, raw: string) => Promise<string> {
   return async (source, raw) => {
-    const fate = await refuseRow(source, raw, account, post);
+    const fate = await refuseRow(source, raw, account, post, authDir);
     if (fate === "told") return words(ORCHESTRA).caseRefused(raw);
     return fate === "already" ? words(ORCHESTRA).caseRefusedAlready(raw) : raw;
   };
@@ -107,12 +120,13 @@ export async function refuseTaken(
   account: Account,
   post: Post,
   led: readonly string[],
+  authDir: string,
 ): Promise<void> {
   for (const r of Object.values(runs)) {
     const why = r.end?.why ?? r.why;
     if (r.state !== "refused" || r.case_refused || !why || !led.includes(r.realm)) continue;
     if (!refusable(why)) continue;
-    const got = await refuseRow({ ...r }, why, account, post);
+    const got = await refuseRow({ ...r }, why, account, post, authDir);
     if (got) r.case_refused = refusalCode(why);
   }
 }

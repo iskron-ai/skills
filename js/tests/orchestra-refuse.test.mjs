@@ -7,6 +7,7 @@
 //
 // ISKRON_BRIDGE_PATH aims the probe at any copy of the bridge: before #12929 nothing was posted.
 import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
@@ -52,6 +53,41 @@ test("a refusal of ours already in the queue with the same code: nothing posted,
   assert.match(r.out, /invite 3: harness_unsupported/, r.out);
   assert.deepEqual(o.fake.state.refuses, []);
   assert.deepEqual(o.fake.state.takes, []);
+});
+
+test("a successor remembers a refusal even when the queue omits it", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  await o.queue([invite(3, AIDER)]);
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1);
+  const marks = JSON.parse(readFileSync(join(o.dir, "run", "orchestra-refusals.json"), "utf8"));
+  assert.equal(marks[`${REALM}|${ROOM}|3`].entryId, 501);
+  await o.queue([invite(3, AIDER)]);
+  await o.restartDaemon();
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1, "the successor must not post the same refusal");
+});
+
+test("an unreadable refusal registry does not stop a tact", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  writeFileSync(join(o.dir, "run", "orchestra-refusals.json"), "{bad");
+  await o.queue([invite(3, AIDER)]);
+  const result = await o.step();
+  assert.match(result.out, /invite 3: harness_unsupported/);
+  assert.equal(o.fake.state.refuses.length, 1);
+});
+
+test("a successor recognizes its receipt despite a handle-only whoami and UUID refusal", async (t) => {
+  const o = await leading(t, {
+    descriptions: withAider,
+    refusalBy: "3c2c0100-51d5-47c4-a81e-5ad937a17b10",
+  });
+  await o.queue([invite(3, AIDER)]);
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1);
+  await o.restartDaemon();
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1);
 });
 
 test("another account's refusal with the same code does not stand for ours", async (t) => {

@@ -1,5 +1,7 @@
 # js/bridge — ядро MCP-моста
 
+`orchestra-refusal-store.ts` хранит подтверждённые API отказы рядом с реестром запусков, ограничивая записи возрастом и количеством (#13086).
+
 `orchestra-process-end.ts` классифицирует наблюдённый конец процесса запуска (#12822);
 `exec-exit.ts` и `orchestra-runs.ts` сохраняют его в реестр вместе с закрытием.
 `orchestra-run-end.ts` — прочный конец строки запуска (#11556): `writeRuns` кладёт `end: {cause, at, why}`, когда строка впервые лежит терминальной, до уборки дерева (та переписывает `why`, `end` — никогда); классы — `stopped_by_person`, `need_exhausted`, `claimed_lost`, `no_seat`, `session_lost`, `client_exited`, `other`. Свои приказы останова пишут в строку `sent: [{order, seat, reason}]` — id приказа, id места и причину, с которой он отдан (`composition_empty`, `no_join`, `client_exited`).

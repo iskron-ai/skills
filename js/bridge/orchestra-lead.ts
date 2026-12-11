@@ -141,14 +141,14 @@ export function leadAct(
             (row) => roleRefusal(base, token, row, Object.values(runs)),
             gone,
             takeCall(base, token),
-            caseRefuser(account, post),
+            caseRefuser(account, post, authDir),
           )),
         );
       } finally {
         for (const [key, r] of frozen) if (runs[key] === r) delete runs[key];
       }
       // A launch refused after its take names its code in the case too (#12929).
-      await refuseTaken(runs, account, post, led);
+      await refuseTaken(runs, account, post, led, authDir);
       // The dormant rows take their turn after the new calls: a word in the case wakes the
       // continuation, a closed case or a passed window ends the sleep (#10995).
       said.push(
