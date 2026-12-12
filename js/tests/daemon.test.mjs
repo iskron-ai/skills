@@ -1376,6 +1376,123 @@ test("a beside seat comes back with the main one in the daemon change: no lost, 
   });
 });
 
+// Переходной прогон RC v8.30.1 (stand-run-upgrade T5a) упал раз из десяти: после смены
+// демона место рядом не вернулось (строки besideBack не было вовсе), а первый вызов
+// сессии не получил ответа 90 с. Подозрение — порядок у преемника: тонкий мост
+// переигрывает сохранённый initialize, и пока его ответ не пришёл, возврат из записи
+// не должен ни терять места рядом (besideRecords зовёт harnessName() из clientInfo,
+// который появляется только с initialize), ни оставлять вызов без ответа. Ответ
+// переигранного рукопожатия держим на фейке через всю смену (init_hold).
+test("a beside seat comes back through a slow replayed initialize, and the session's first call is answered", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const d = await updatableDaemon(dir);
+    try {
+      const a = bridge({});
+      await handshake(a);
+      const ra = await stand(a, { realm: "nks-dev", karta: 931, name: "slow-a" });
+      assert.ok(!ra.result?.isError, textOf(ra));
+      const rb = await stand(a, { realm: "drugoy", karta: 48, name: "slow-a" });
+      assert.ok(!rb.result?.isError, `beside: ${textOf(rb)}`);
+      const besides = () => a.notifications.filter((n) => n.params?.data?.kind === "beside");
+      await waitFor("the beside word", () => besides().length === 1);
+      const connects = fake.state.counts.connect;
+      // The handover with every initialize answer held: the successor's replayed
+      // handshake — and the return behind it — is as slow as a live transition.
+      await fake.control({ init_hold: true });
+      d.bump();
+      await waitFor(
+        "the successor",
+        () => /through the machine's bridge daemon v99/.test(a.stderr),
+        30_000,
+      );
+      // The session's first call after the handover: it may queue behind the return,
+      // but once the initialize answer comes it must be answered, not left hanging.
+      const first = stand(a, { realm: "nks-dev", status: "the first word after the change" });
+      await fake.control({ init_hold: false });
+      const answer = await first; // the kit's own no-answer timeout is the failure
+      assert.ok(answer.result ?? answer.error, JSON.stringify(answer));
+      const kinds = () =>
+        a.notifications.map((n) => `${n.params?.data?.kind}:${n.params?.data?.key ?? ""}`);
+      const why = () => `${JSON.stringify(kinds())}\n${a.stderr}\n${journalOf(dir)}`;
+      await waitFor(
+        "the beside seat back on the successor",
+        () => besides().length === 2,
+        30_000,
+      ).catch((e) => {
+        throw new Error(`${e.message}\n${why()}`);
+      });
+      assert.ok(!kinds().some((k) => k.startsWith("lost:")), `no lost word: ${why()}`);
+      assert.equal(fake.state.counts.connect, connects, `no new connect: both seats came back`);
+      const before = fake.state.writes.length;
+      const there = await a.request("tools/call", {
+        name: "iskron_add_phenomenon",
+        arguments: { realm: "drugoy", name: "после медленной смены" },
+      });
+      assert.ok(there.result && !there.result.isError, `${JSON.stringify(there)}\n${why()}`);
+      assert.equal(fake.state.writes.length, before + 1, why());
+      assert.equal(fake.state.writes.at(-1).author, "slow-a", JSON.stringify(fake.state.writes));
+    } finally {
+      d.cleanup();
+    }
+  });
+});
+
+// Тот же переход, но харнесс переждёт смену демона и переиграет рукопожатие сам
+// (как живые харнессы делают при переподключении): initialize встаёт в очередь
+// тонкого моста, replay() не шлёт свой (в очереди уже есть initialize) — и
+// resume уходит на преемника ПЕРВЫм, а initialize очереди снова встаёт за
+// воротами тонкого моста, закрытыми на resume. Тогда регистр возврата ждёт в
+// post ворот initialize, который ещё не пришёл: место рядом не возвращается,
+// а первый вызов ждёт дедлайна прибытия. Порядок должен быть initialize вперёд.
+test("a beside seat comes back when the harness re-handshakes in the break, and the first call is answered", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const d = await updatableDaemon(dir);
+    try {
+      const a = bridge({});
+      await handshake(a);
+      const ra = await stand(a, { realm: "nks-dev", karta: 931, name: "rehand-a" });
+      assert.ok(!ra.result?.isError, textOf(ra));
+      const rb = await stand(a, { realm: "drugoy", karta: 48, name: "rehand-a" });
+      assert.ok(!rb.result?.isError, `beside: ${textOf(rb)}`);
+      const besides = () => a.notifications.filter((n) => n.params?.data?.kind === "beside");
+      await waitFor("the beside word", () => besides().length === 1);
+      const connects = fake.state.counts.connect;
+      // The daemon dies hard, and the harness — as live ones do on a reconnect —
+      // shakes hands again while no link exists: the initialize queues in the thin
+      // bridge instead of being replayed by it.
+      await fake.control({ init_hold: true });
+      const [first] = daemonPids(dir);
+      process.kill(first, "SIGKILL");
+      await waitFor(
+        "the break",
+        () => /link to the machine's bridge daemon broke/.test(a.stderr),
+        10_000,
+      );
+      const rehand = a.request("initialize", INIT);
+      const firstCall = stand(a, { realm: "nks-dev", status: "the first word after the break" });
+      await fake.control({ init_hold: false });
+      const answer = await firstCall; // the kit's own no-answer timeout is the failure
+      assert.ok(answer.result ?? answer.error, JSON.stringify(answer));
+      assert.ok((await rehand).result, JSON.stringify(rehand));
+      const kinds = () =>
+        a.notifications.map((n) => `${n.params?.data?.kind}:${n.params?.data?.key ?? ""}`);
+      const why = () => `${JSON.stringify(kinds())}\n${a.stderr}\n${journalOf(dir)}`;
+      await waitFor(
+        "the beside seat back on the raised daemon",
+        () => besides().length === 2,
+        20_000,
+      ).catch((e) => {
+        throw new Error(`${e.message}\n${why()}`);
+      });
+      assert.ok(!kinds().some((k) => k.startsWith("lost:")), `no lost word: ${why()}`);
+      assert.match(journalOf(dir), /seat beside \S+ with the main one: back/, why());
+      assert.equal(fake.state.counts.connect, connects, `no new connect: both seats came back`);
+    } finally {
+      d.cleanup();
+    }
+  });
+});
+
 // №673, ревью: одно имя и одна роль в двух графах — hello не различает места по
 // роли и имени; граф записи рядом, названный коротким именем, разрешается каноном
 // по списку графов (#5838), и место рядом возвращается, а не теряется.
