@@ -3,6 +3,7 @@ import { CONTEXT_GATE, method, tool } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { scoped } from "../shared/scope.ts";
 import { readsOnly } from "../shared/toolreads.ts";
+import { hasOracle } from "./capabilities.ts";
 import {
   beginRecovery,
   currentRecovery as current,
@@ -65,6 +66,10 @@ export async function observeSkill(p: unknown): Promise<void> {
   const skill = r.calls.get(v.id);
   r.calls.delete(v.id);
   if (v.phase !== "end" || v.ok !== true || skill !== v.skill) return;
+  if (hasOracle() && (skill === "oracle" || skill === "work")) {
+    finishRecovery(r);
+    return;
+  }
   if (!r.required?.has(skill)) return;
   r.loaded.add(skill);
   if (r.required && [...r.required].every((s) => r.loaded.has(s))) finishRecovery(r);

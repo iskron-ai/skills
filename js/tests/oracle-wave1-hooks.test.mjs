@@ -973,3 +973,91 @@ test("cold-review guards: hooks.json skips frozen pre-release rituals.mjs and no
     "mentioning workspaceDir must not whitelist reading hidden skill outside workspace",
   );
 });
+
+test("narrow main-agent skill contour (#13003 v8, #13125): selective skill fence allows work/door/3rd-party skills, blocks raw ontology & ledger skills, and emits narrow compaction recovery", (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), "narrow-main-skills-"));
+  const authDir = join(tmp, "auth");
+  const repo = join(tmp, "repo");
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  execFileSync("mkdir", ["-p", authDir, repo]);
+  writeFileSync(join(repo, ".iskron.yaml"), "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\n");
+  setDevOracleMode("collab", { dir: repo, authDir });
+
+  // 1. In oracle,collab (allowCaseSkills=false), narrow main-agent skills, door SKILL.md, and 3rd-party skills are allowed:
+  for (const allowedPath of [
+    "/opt/plugin/skills/oracle/SKILL.md",
+    "/opt/plugin/skills/collab/SKILL.md",
+    "/opt/plugin/skills/work/SKILL.md",
+    "/opt/plugin/skills/reality-audit/SKILL.md",
+    "/opt/plugin/skills/establish-mcp/SKILL.md",
+    "/opt/plugin/skills/onboarding/SKILL.md",
+    "/opt/plugin/skills/help/SKILL.md",
+    "/opt/plugin/skills/single-door/methods/oracle.md",
+    "/opt/plugin/skills/single-door/methods/collab.md",
+    "/opt/plugin/skills/single-door/methods/work.md",
+    "/Users/dev/.agents/skills/context7-mcp/SKILL.md",
+    "/Users/dev/.bb/runtime/global-skills/abc/skills/git/SKILL.md",
+  ]) {
+    assert.equal(
+      touchesHiddenSkill("read", { file_path: allowedPath }, false, repo),
+      false,
+      `expected allowed in oracle,collab: ${allowedPath}`,
+    );
+  }
+  for (const allowedSkill of ["oracle", "collab", "work", "reality-audit", "impeccable"]) {
+    assert.equal(
+      touchesHiddenSkill("Skill", { skill: allowedSkill }, false, repo),
+      false,
+      `expected Skill(${allowedSkill}) allowed in oracle,collab`,
+    );
+  }
+
+  // 2. Full raw door SKILL.md, raw graph-ontology skills, raw case/ledger skills, and raw door references/methods remain blocked:
+  for (const blockedPath of [
+    "/opt/plugin/skills/iskron/SKILL.md",
+    "/opt/plugin/skills/writing/SKILL.md",
+    "/opt/plugin/skills/weaving/SKILL.md",
+    "/opt/plugin/skills/reconcile/SKILL.md",
+    "/opt/plugin/skills/standing/SKILL.md",
+    "/opt/plugin/skills/vahta/SKILL.md",
+    "/opt/plugin/skills/minding/SKILL.md",
+    "/opt/plugin/skills/feedback/SKILL.md",
+    "/opt/plugin/skills/iskron/references/cases.md",
+    "/opt/plugin/skills/iskron/references/leading.md",
+    "/opt/plugin/skills/single-door/methods/writing.md",
+    "/opt/plugin/skills/single-door/methods/collaborate.md",
+    "/opt/plugin/skills/single-door/references/door-cases.md",
+  ]) {
+    assert.equal(
+      touchesHiddenSkill("read", { file_path: blockedPath }, false, repo),
+      true,
+      `expected blocked in oracle,collab: ${blockedPath}`,
+    );
+  }
+  for (const blockedSkill of ["writing", "weaving", "standing", "vahta", "minding", "feedback"]) {
+    assert.equal(
+      touchesHiddenSkill("Skill", { skill: blockedSkill }, false, repo),
+      true,
+      `expected Skill(${blockedSkill}) blocked in oracle,collab`,
+    );
+  }
+
+  // 3. Startup and compact SessionStart hooks emit narrow-mode guidance naming work/oracle/collab without raw recall/look:
+  const startup = evaluateLifecycleCore(
+    { event: "SessionStart", harness: "claude-code", cwd: repo, source: "startup" },
+    { authDir },
+  );
+  assert.match(startup?.messages?.[0] ?? "", /\bwork\b/);
+  assert.match(startup?.messages?.[0] ?? "", /iskron_oracle/);
+  assert.match(startup?.messages?.[0] ?? "", /iskron_collab/);
+
+  const compact = evaluateLifecycleCore(
+    { event: "SessionStart", harness: "claude-code", cwd: repo, source: "compact" },
+    { authDir },
+  );
+  const compactMsg = compact?.messages?.[0] ?? "";
+  assert.match(compactMsg, /iskron_oracle/);
+  assert.match(compactMsg, /\bwork\b/);
+  assert.match(compactMsg, /context_restored=true/);
+  assert.doesNotMatch(compactMsg, /iskron_look|iskron_history|\brecall\b/);
+});
