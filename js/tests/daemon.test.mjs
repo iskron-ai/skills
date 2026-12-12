@@ -1410,7 +1410,10 @@ test("a beside seat comes back through a slow replayed initialize, and the sessi
       const first = stand(a, { realm: "nks-dev", status: "the first word after the change" });
       await fake.control({ init_hold: false });
       const answer = await first; // the kit's own no-answer timeout is the failure
-      assert.ok(answer.result ?? answer.error, JSON.stringify(answer));
+      assert.ok(
+        answer.result && !answer.result.isError,
+        `the first call must succeed from the returned seat: ${JSON.stringify(answer)}`,
+      );
       const kinds = () =>
         a.notifications.map((n) => `${n.params?.data?.kind}:${n.params?.data?.key ?? ""}`);
       const why = () => `${JSON.stringify(kinds())}\n${a.stderr}\n${journalOf(dir)}`;
@@ -1472,7 +1475,10 @@ test("a beside seat comes back when the harness re-handshakes in the break, and 
       const firstCall = stand(a, { realm: "nks-dev", status: "the first word after the break" });
       await fake.control({ init_hold: false });
       const answer = await firstCall; // the kit's own no-answer timeout is the failure
-      assert.ok(answer.result ?? answer.error, JSON.stringify(answer));
+      assert.ok(
+        answer.result && !answer.result.isError,
+        `the first call must succeed from the returned seat: ${JSON.stringify(answer)}`,
+      );
       assert.ok((await rehand).result, JSON.stringify(rehand));
       const kinds = () =>
         a.notifications.map((n) => `${n.params?.data?.kind}:${n.params?.data?.key ?? ""}`);
