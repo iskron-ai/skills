@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.31.0](https://github.com/iskron-ai/skills/compare/v8.30.2...v8.31.0) (2026-12-12)
+
+
+### Features
+
+* **skills:** add narrow main-agent work handbook and selective skill fence ([#1040](https://github.com/iskron-ai/skills/issues/1040)) ([062ac3e](https://github.com/iskron-ai/skills/commit/062ac3e91b1d8b2bb4927a70c7aab280bead2b66))
+
 ## [8.30.2](https://github.com/iskron-ai/skills/compare/v8.30.1...v8.30.2) (2026-12-12)
 
 
