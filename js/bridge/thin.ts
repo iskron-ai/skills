@@ -250,16 +250,19 @@ export function thinMain(argv: string[]): void {
   };
   // The session on the other side is new while the harness already shook hands: the
   // bridge replays initialize with its own id and keeps the answer; the held seat comes
-  // back by its hold record. An initialize queued for resend is the handshake itself.
+  // back by its hold record.
   const replay = (send: (m: JsonRpcMessage) => void) => {
     if (!initCopy || !initSent) return;
-    if (!queue.some((m) => m.method === "initialize")) {
+    // A re-handshake the harness sent in the break is the new session's handshake: it
+    // goes out first, or it re-queues behind the resume's gate and the seats are lost.
+    const own = queue.find((m) => m.method === "initialize");
+    if (!own) {
       const id = `${REPLAY_ID_PREFIX}${++replays}`;
       replayIds.add(key(id));
       closeGate(key(id));
       send({ ...initCopy, id });
       if (initializedSeen) send({ jsonrpc: "2.0", method: "notifications/initialized" });
-    }
+    } else send(queue.splice(queue.indexOf(own), 1)[0]);
     // Beside seats in other graphs come back with the held one (its return registers them,
     // #7602); judged at the return's answer — not back by then is lost, loudly.
     const held = heldKey ? { key: heldKey, realm: live.get(heldKey) ?? "" } : null;

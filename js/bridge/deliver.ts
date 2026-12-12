@@ -71,7 +71,7 @@ import { withCallOrigin } from "./seatorigin.ts";
 import { refreshSkills } from "./skillrefresh.ts";
 import { rememberBasis } from "./spawned-for.ts";
 import { isStandCall } from "./stand.ts";
-import { resumeByOrigin, standForHarness } from "./standdelivery.ts";
+import { resumeByOrigin, seedReturnHandshake, standForHarness } from "./standdelivery.ts";
 import { ensureStanding, isUnattributed, noteStanding, replyText } from "./standing.ts";
 import { localStatus } from "./status.ts";
 import { withHeard } from "./statusheard.ts";
@@ -149,6 +149,9 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
   }
   const isInit = msg?.method === "initialize";
   if (isInit) initializeSession(msg.params);
+  // A resume that precedes any initialize seeds the handshake from its hold record, so
+  // the deferred reopen below opens the session for the return (standdelivery.ts).
+  if (isResumeCall(msg)) seedReturnHandshake(msg);
   const harness = !ownClient();
   const hasId = msg?.id !== undefined && msg?.id !== null;
   let authRetried = false;
