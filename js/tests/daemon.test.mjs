@@ -1499,6 +1499,63 @@ test("a beside seat comes back when the harness re-handshakes in the break, and 
   });
 });
 
+// Тонкий мост ВЫПУЩЕННЫХ байтов (сессия, ещё не перезапущенная после обновления
+// демона) против преемника этой сборки: порядок может исправить только демон —
+// старый тонкий мост всё ещё шлёт resume раньше initialize очереди. Хандовер
+// с медленным подъёмом преемника (bump(1800)), initialize в окне разрыва.
+test("an old thin bridge re-handshaking in the break keeps its seats on the new daemon", async () => {
+  await withFake(async ({ fake, dir, procs }) => {
+    const d = await updatableDaemon(dir);
+    try {
+      const a = startBridge(fake.mcpUrl, dir, {}, [], OLD_BRIDGE);
+      procs.push(a);
+      await handshake(a);
+      const ra = await stand(a, { realm: "nks-dev", karta: 931, name: "old-a" });
+      assert.ok(!ra.result?.isError, textOf(ra));
+      const rb = await stand(a, { realm: "drugoy", karta: 48, name: "old-a" });
+      assert.ok(!rb.result?.isError, `beside: ${textOf(rb)}`);
+      const besides = () => a.notifications.filter((n) => n.params?.data?.kind === "beside");
+      await waitFor("the beside word", () => besides().length === 1);
+      const connects = fake.state.counts.connect;
+      // The successor rises slowly: the break window is wide enough for a live
+      // harness to re-handshake into the old thin bridge's queue.
+      await fake.control({ init_hold: true });
+      d.bump(1800);
+      await waitFor(
+        "the break",
+        () => /link to the machine's bridge daemon broke/.test(a.stderr),
+        30_000,
+      );
+      const rehand = a.request("initialize", INIT);
+      const firstCall = stand(a, {
+        realm: "nks-dev",
+        status: "the first word after the slow rise",
+      });
+      await fake.control({ init_hold: false });
+      const answer = await firstCall; // the kit's own no-answer timeout is the failure
+      assert.ok(
+        answer.result && !answer.result.isError,
+        `the first call must succeed from the returned seat: ${JSON.stringify(answer)}`,
+      );
+      assert.ok((await rehand).result, JSON.stringify(rehand));
+      const kinds = () =>
+        a.notifications.map((n) => `${n.params?.data?.kind}:${n.params?.data?.key ?? ""}`);
+      const why = () => `${JSON.stringify(kinds())}\n${a.stderr}\n${journalOf(dir)}`;
+      await waitFor(
+        "the beside seat back on the successor",
+        () => besides().length === 2,
+        20_000,
+      ).catch((e) => {
+        throw new Error(`${e.message}\n${why()}`);
+      });
+      assert.ok(!kinds().some((k) => k.startsWith("lost:")), `no lost word: ${why()}`);
+      assert.equal(fake.state.counts.connect, connects, `no new connect: both seats came back`);
+    } finally {
+      d.cleanup();
+    }
+  });
+});
+
 // №673, ревью: одно имя и одна роль в двух графах — hello не различает места по
 // роли и имени; граф записи рядом, названный коротким именем, разрешается каноном
 // по списку графов (#5838), и место рядом возвращается, а не теряется.
