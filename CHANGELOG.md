@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.30.2](https://github.com/iskron-ai/skills/compare/v8.30.1...v8.30.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **bridge:** a harness re-handshake queued in a link break goes before the seat return ([#1038](https://github.com/iskron-ai/skills/issues/1038)) ([9dec2fc](https://github.com/iskron-ai/skills/commit/9dec2fc3463b6f954642f474295d0f6cbd61e30d))
+
 ## [8.30.1](https://github.com/iskron-ai/skills/compare/v8.30.0...v8.30.1) (2026-12-12)
 
 
