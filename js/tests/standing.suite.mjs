@@ -351,9 +351,8 @@ test("a frame handed to a watchdog from the ring is not handed to the next one a
   await second.done;
 });
 
-// The exit watchdog leaves on the first frame: the rest of a batch that
-// waited without a listener is NOT delivered yet, so the next arm must get it.
-test("a batch from the ring is not lost to a watchdog that exits on the first frame", async (t) => {
+// A ring burst is delivered together; re-arming does not replay it.
+test("a batch from the ring is drained by one exit watchdog", async (t) => {
   const { fake, dir } = await connected(t);
   await waitFor(() => fake.state.ws.size === 1, "the socket");
   for (const [id, body] of [
@@ -366,12 +365,15 @@ test("a batch from the ring is not lost to a watchdog that exits on the first fr
   const r1 = await first.done;
   assert.equal(r1.exit, 0, first.err);
   const second = runClient("watchdog-exit", dir, undefined);
-  const r2 = await second.done;
-  assert.equal(r2.exit, 0, `the second arm must get the frame the first did not: ${second.err}`);
+  await waitFor(() => second.err.includes("слушаю"), "the second arm");
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(second.proc.exitCode, null, second.err);
   assert.ok(
-    (first.out + second.out).includes("первое") && (first.out + second.out).includes("второе"),
-    `both frames delivered, one per arm:\n${first.out}\n---\n${second.out}`,
+    first.out.includes("первое") && first.out.includes("второе"),
+    `both frames delivered in one arm:\n${first.out}`,
   );
+  second.proc.kill("SIGKILL");
+  await second.done;
 });
 
 // The platform may send a delivered frame again (same id, after the place came
@@ -533,9 +535,8 @@ test("a live copy of an event wakes the exit watchdog even when its stale copy c
   assert.ok(wd.out.includes("будит живая копия"), wd.out);
 });
 
-// The same on the live path: an exit watchdog attached while two frames land
-// back to back takes the first; the second is written to it but not delivered.
-test("a live batch is not lost to an attached watchdog that exits on the first frame", async (t) => {
+// The same on the live path: frames arriving together ride in one wake.
+test("a live batch is drained by an attached exit watchdog", async (t) => {
   const { fake, dir } = await connected(t);
   await waitFor(() => fake.state.ws.size === 1, "the socket");
   const first = runClient("watchdog-exit", dir, undefined);
@@ -552,9 +553,12 @@ test("a live batch is not lost to an attached watchdog that exits on the first f
     await fake.control({ ws_send: JSON.stringify({ type: "message", id, body }) });
   assert.equal((await first.done).exit, 0, first.err);
   const second = runClient("watchdog-exit", dir, undefined);
-  assert.equal((await second.done).exit, 0, `the second arm gets the rest: ${second.err}`);
-  const both = first.out + second.out;
-  assert.ok(both.includes("живое первое") && both.includes("живое второе"), both);
+  await waitFor(() => second.err.includes("слушаю"), "the second arm");
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(second.proc.exitCode, null, second.err);
+  assert.ok(first.out.includes("живое первое") && first.out.includes("живое второе"), first.out);
+  second.proc.kill("SIGKILL");
+  await second.done;
 });
 
 test("a dead-token close leaves the watchdog loudly and reaches the harness as an error", async (t) => {
@@ -4721,9 +4725,8 @@ test("a human case record delivered as text marks its event: the inbox copy of i
   assert.equal(offered("inbox-h"), false, "the event went in as text twice");
 });
 
-// №2: сторож выхода помечает только кадр, который напечатал, — не весь повтор кольца:
-// событие, чей кадр инбокса он не напечатал, потом доходит хотя бы счётом.
-test("the exit watchdog marks only the frame it printed, not the whole replay: an unprinted event still reaches the doer", async (t) => {
+// №2: оба выведенных события помечены, и их копии не считаются повторно.
+test("the exit watchdog marks both printed events, suppressing their later copies", async (t) => {
   const { fake, dir, key } = await connected(t, { env: { ISKRON_BRIDGE_ROOM_BATCH_MS: "500" } });
   await waitFor(() => fake.state.ws.size === 1, "the socket");
   await fake.control({
@@ -4736,6 +4739,7 @@ test("the exit watchdog marks only the frame it printed, not the whole replay: a
   const w1 = runClient("watchdog-exit", dir, key, 20_000);
   await w1.done;
   assert.ok(w1.out.includes("событие триста одиннадцать"), w1.out);
+  assert.ok(w1.out.includes("событие триста двенадцать"), w1.out);
   await fake.control({
     ws_send_many: Array.from({ length: 21 }, (_, i) =>
       JSON.stringify({ id: `fx-${i}`, type: "message", body: `fx ${i}` }),
@@ -4749,10 +4753,7 @@ test("the exit watchdog marks only the frame it printed, not the whole replay: a
     ws_send: JSON.stringify({ id: "live-x", type: "message", body: "живое-х" }),
   });
   await waitFor(() => w2.out.includes("живое-х"), "the live frame");
-  assert.ok(
-    w2.out.includes("событие триста двенадцать") || w2.out.includes("записей 1"),
-    `the event the exit watchdog never printed reached the doer neither as text nor by count:\n${w2.out}`,
-  );
+  assert.ok(!w2.out.includes("событие триста двенадцать") && !w2.out.includes("записей 1"), w2.out);
   w2.proc.kill("SIGKILL");
   await w2.done;
 });
