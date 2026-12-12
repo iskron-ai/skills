@@ -502,7 +502,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.30.0";
+var VERSION = "8.30.1";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -1001,7 +1001,7 @@ var CALLBACK_EN = {
   anotherTab: () => "iskron-bridge: another tab is finishing this login — you can close this one.",
   refused: (err) => `iskron-bridge: authorization failed (${err})`,
   stillRunning: () => "iskron-bridge: the code arrived and the exchange is still running — watch the agent.",
-  failed: (failure) => `iskron-bridge: authorization failed (${failure}) — nothing was stored; the agent has the details.`,
+  failed: (failure2) => `iskron-bridge: authorization failed (${failure2}) — nothing was stored; the agent has the details.`,
   authenticated: () => "iskron-bridge: authenticated — you can close this tab.",
   abandoned: () => "iskron-bridge: the login was abandoned — nothing was stored.",
   loginOver: () => "iskron-bridge: this page belongs to a login that is over — open the link the agent gave you."
@@ -1387,7 +1387,7 @@ var PREPARE = {
 Носители ещё не установлены${caseNo ? `; дело выравнивания №${caseNo}` : ""}. До их установления поведенческие заявки не принимаются.
 `,
     start: (a) => RITUAL_START.ru.start(a),
-    guard: (g, s, l) => RITUAL_START.ru.guard(g, s, l),
+    guard: (g2, s, l) => RITUAL_START.ru.guard(g2, s, l),
     left: (item, keys2) => ({
       "cover.repeat": `ключ ${keys2} стоит во фронтматтере AGENTS.md дважды — строгий YAML его отвергает, AGENTS.md не тронут: оставь одно значение и повтори prepare`,
       "cover.rituals": `ритуал ${keys2} в поле rituals: обложки поставка не знает — он ничего не включает; её ритуалы: start push merge guard turn. Исправь имя или сними его`,
@@ -1417,7 +1417,7 @@ var PREPARE = {
 Carriers are not established yet${caseNo ? `; alignment case №${caseNo}` : ""}. Until they are, behavioral claims are not accepted.
 `,
     start: (a) => RITUAL_START.en.start(a),
-    guard: (g, s, l) => RITUAL_START.en.guard(g, s, l),
+    guard: (g2, s, l) => RITUAL_START.en.guard(g2, s, l),
     left: (item, keys2) => ({
       "cover.repeat": `the key ${keys2} stands twice in the front matter of AGENTS.md — strict YAML refuses it, AGENTS.md is untouched: keep one value and run prepare again`,
       "cover.rituals": `the delivery knows no ritual ${keys2} in the cover's rituals: field — it switches nothing on; its rituals: start push merge guard turn. Fix the name or drop it`,
@@ -3225,13 +3225,13 @@ function groupedCounts(counted, shown, incomplete) {
   const rest = () => shown.filter((s) => !placed.has(s)).map((s) => s.text(true));
   if (!groups.length) return rest();
   if (!compactCounts())
-    return [...groups.flatMap((g) => [legacyCountLine(g, incomplete), ...under(g)]), ...rest()];
+    return [...groups.flatMap((g2) => [legacyCountLine(g2, incomplete), ...under(g2)]), ...rest()];
   if (groups.length === 1 && !incomplete)
     return [caseCountLine(groups[0]), ...under(groups[0]), ...rest()];
   const pointer = incomplete ? T().inFull("") : batchPointer(groups.flat());
   if (groups.length === 1)
     return [`${countText(groups[0], true)}; ${pointer}.`, ...under(groups[0]), ...rest()];
-  return [...groups.flatMap((g) => [countText(g, true), ...under(g)]), `${pointer}.`, ...rest()];
+  return [...groups.flatMap((g2) => [countText(g2, true), ...under(g2)]), `${pointer}.`, ...rest()];
 }
 function countsWithShown(counted, shown) {
   const asCount = shown.filter((s) => caseOf(s.frame) && !addressedToMine(s.frame));
@@ -3881,8 +3881,8 @@ function stamp(pid) {
       windowsHide: true
     }).trim() || void 0;
   } catch (e) {
-    const failure = e;
-    return failure.status === 1 && !failure.stdout?.trim() && !failure.stderr?.trim() ? null : void 0;
+    const failure2 = e;
+    return failure2.status === 1 && !failure2.stdout?.trim() && !failure2.stderr?.trim() ? null : void 0;
   }
 }
 var closing = () => globalThis[`${GLOBAL_PREFIX}ClientCloses`] ??= /* @__PURE__ */ new Map();
@@ -6664,8 +6664,8 @@ function bindCallback(port) {
       server2.on("error", (e) => log(`callback server: ${e.message}`));
       resolve14({
         port,
-        report: (failure) => tellBrowser(
-          failure ? words(CALLBACK).failed(esc5(failure)) : words(CALLBACK).authenticated()
+        report: (failure2) => tellBrowser(
+          failure2 ? words(CALLBACK).failed(esc5(failure2)) : words(CALLBACK).authenticated()
         ),
         close: () => {
           tellBrowser(words(CALLBACK).abandoned());
@@ -7449,6 +7449,39 @@ function runFlow(meta, cb, login, openTab, renew = true) {
   return device.first;
 }
 
+// js/bridge/preinitialize.ts
+var g = scoped(() => ({
+  phase: "inactive",
+  arrived: false,
+  waiters: [],
+  timer: null
+}));
+var WAIT_MS2 = Number(process.env[envName("BRIDGE_PRE_INIT_WAIT_MS")]) || 1e4;
+var LIMIT = 256;
+var failure = (reason2) => new UpstreamError(reason2, "http", null, UpstreamError.NOT_SENT);
+function finish(reason2) {
+  if (g.timer) clearTimeout(g.timer);
+  g.timer = null;
+  for (const waiter of g.waiters.splice(0)) {
+    if (reason2) waiter.reject(failure(reason2));
+    else waiter.resolve();
+  }
+}
+async function awaitPreinitialize() {
+  if (g.phase === "inactive" || g.phase === "open" || g.phase === "failed") return;
+  if (g.phase === "expired") throw failure("initialize did not arrive");
+  if (g.phase === "closed") throw failure("session closed before initialize");
+  if (g.waiters.length >= LIMIT) throw failure("initialize queue full");
+  await new Promise((resolve14, reject) => {
+    g.waiters.push({ resolve: resolve14, reject });
+    if (!g.arrived)
+      g.timer ??= setTimeout(() => {
+        g.phase = "expired";
+        finish("initialize did not arrive");
+      }, WAIT_MS2);
+  });
+}
+
 // js/bridge/repeat.ts
 var OWN_CALL_PREFIX = `${ID_PREFIX}bridge-call-`;
 var READ_TOOLS = new Set(["look", "orient", "search", "semantic_search"].map(tool));
@@ -7586,92 +7619,92 @@ var FIXED = ((v) => v && Number(v) >= 0 && Number(v) < 1 ? Number(v) : null)(
   process.env[envName("BRIDGE_RETURN_DRAW")]
 );
 var draw = () => FIXED ?? Math.random();
-var drawnLater = (g) => Math.min(CAP_MS, STEP_MS * g.waiting) * (FIXED ?? 0.5);
-async function probeOutcome(g) {
-  for (let p = g.probe; p; p = g.probe) {
+var drawnLater = (g2) => Math.min(CAP_MS, STEP_MS * g2.waiting) * (FIXED ?? 0.5);
+async function probeOutcome(g2) {
+  for (let p = g2.probe; p; p = g2.probe) {
     const down = await p;
     if (down instanceof DownError) throw down;
   }
 }
 var gates = /* @__PURE__ */ new Map();
 var gateOf = (server2) => {
-  let g = gates.get(server2);
-  if (!g) gates.set(server2, g = { probe: null, waiting: 0, returns: 0, out: 0, turns: [] });
-  return g;
+  let g2 = gates.get(server2);
+  if (!g2) gates.set(server2, g2 = { probe: null, waiting: 0, returns: 0, out: 0, turns: [] });
+  return g2;
 };
-async function turn(g) {
-  if (g.out < AT_ONCE && !g.turns.length) return void g.out++;
-  await new Promise((r) => g.turns.push(r));
+async function turn(g2) {
+  if (g2.out < AT_ONCE && !g2.turns.length) return void g2.out++;
+  await new Promise((r) => g2.turns.push(r));
 }
-async function slot(g) {
+async function slot(g2) {
   const end = stayAt(() => 0);
   try {
-    await turn(g);
+    await turn(g2);
   } finally {
     end();
   }
 }
-function done(g) {
-  const next = g.turns.shift();
+function done(g2) {
+  const next = g2.turns.shift();
   if (next)
     next();
-  else g.out--;
+  else g2.out--;
 }
-async function knocked(g, knock) {
+async function knocked(g2, knock) {
   try {
     return await knock();
   } finally {
-    done(g);
+    done(g2);
   }
 }
 async function throughGate(server2, knock, kind2 = "return") {
-  const g = gateOf(server2);
+  const g2 = gateOf(server2);
   if (kind2 === "tail") {
     const end = stayAt(() => 0);
     try {
-      await probeOutcome(g);
-      await turn(g);
+      await probeOutcome(g2);
+      await turn(g2);
     } finally {
       end();
     }
-    return knocked(g, knock);
+    return knocked(g2, knock);
   }
-  if (kind2 === "open" && !g.probe && g.waiting === 0 && g.out < AT_ONCE) {
-    g.out++;
-    return knocked(g, knock);
+  if (kind2 === "open" && !g2.probe && g2.waiting === 0 && g2.out < AT_ONCE) {
+    g2.out++;
+    return knocked(g2, knock);
   }
-  if (kind2 === "return" && !g.probe && g.returns === 0) {
+  if (kind2 === "return" && !g2.probe && g2.returns === 0) {
     log("return gate: this session is the machine's probe");
-    g.returns++;
-    const run = slot(g).then(() => knocked(g, knock));
-    g.probe = run.then(
+    g2.returns++;
+    const run = slot(g2).then(() => knocked(g2, knock));
+    g2.probe = run.then(
       () => null,
       (e) => e instanceof DownError ? e : null
     );
     try {
       return await run;
     } finally {
-      await g.probe;
-      g.probe = null;
-      g.returns--;
+      await g2.probe;
+      g2.probe = null;
+      g2.returns--;
     }
   }
-  if (kind2 === "return") g.returns++;
+  if (kind2 === "return") g2.returns++;
   const came = Date.now();
   try {
-    g.waiting++;
+    g2.waiting++;
     try {
-      const forProbe = stayAt(() => kind2 === "return" ? drawnLater(g) : 0);
+      const forProbe = stayAt(() => kind2 === "return" ? drawnLater(g2) : 0);
       try {
-        await probeOutcome(g);
+        await probeOutcome(g2);
       } finally {
         forProbe();
       }
-      if (kind2 === "return" || g.waiting > AT_ONCE) {
-        const window = Math.min(CAP_MS, STEP_MS * g.waiting);
+      if (kind2 === "return" || g2.waiting > AT_ONCE) {
+        const window = Math.min(CAP_MS, STEP_MS * g2.waiting);
         const wait = Math.floor(draw() * window);
         log(
-          `return gate: ${g.waiting} waiting — this one goes in ${wait} ms (window ${window} ms)`
+          `return gate: ${g2.waiting} waiting — this one goes in ${wait} ms (window ${window} ms)`
         );
         const until = Date.now() + wait;
         const delayed = stayAt(() => until - Date.now());
@@ -7682,15 +7715,15 @@ async function throughGate(server2, knock, kind2 = "return") {
         }
       }
       const from = Date.now();
-      await slot(g);
+      await slot(g2);
       const now2 = Date.now();
       log(`return gate: admitted after ${now2 - came} ms (waited for slot ${now2 - from} ms)`);
     } finally {
-      g.waiting--;
+      g2.waiting--;
     }
-    return await knocked(g, knock);
+    return await knocked(g2, knock);
   } finally {
-    if (kind2 === "return") g.returns--;
+    if (kind2 === "return") g2.returns--;
   }
 }
 
@@ -8021,11 +8054,14 @@ var seatLeftJudgedBy = (judge) => {
 };
 var NO_CARRIER = { carry: () => false, answer: () => {
 } };
-var post2 = (msg, heard, internal = false) => withCapabilities(
-  msg,
-  heard,
-  (m, h, caps) => internal ? postOnceInner(m, h, caps, NO_CARRIER) : postOnce(m, h, caps)
-);
+var post2 = async (msg, heard, internal = false) => {
+  if (msg.method !== "initialize" && !unnamedSeatRefusal(msg)) await awaitPreinitialize();
+  return withCapabilities(
+    msg,
+    heard,
+    (m, h, caps) => internal ? postOnceInner(m, h, caps, NO_CARRIER) : postOnce(m, h, caps)
+  );
+};
 async function postOnce(msg, heard, caps) {
   await withRestoredCarrier((carrier) => postOnceInner(msg, heard, caps, carrier), msg);
 }
@@ -8267,12 +8303,12 @@ var SEAT_KEYS = {
 };
 
 // js/shared/mindslice.ts
-var LIMIT = 100;
+var LIMIT2 = 100;
 var NODE_ROW = /^\s+\S.* \(#\d+, /;
 var SLICE_ARGS = {
   q: "",
   attrs_filter: "slice:agents,ways",
-  limit: LIMIT,
+  limit: LIMIT2,
   include_description: true
 };
 var C2 = scoped(() => ({
@@ -8371,9 +8407,9 @@ async function mindSlice(call, options = {}) {
       const line = tail2 ? fragment(tail2) : "";
       return [`  ${name} (#${seq})${line ? ` — ${line}` : ""}`];
     });
-    if (!rows.length) return listed >= LIMIT ? `${W6.empty()}
-${W6.foot(true, LIMIT)}` : W6.empty();
-    return [W6.head(rows.length), ...rows, W6.foot(listed >= LIMIT, LIMIT)].join("\n");
+    if (!rows.length) return listed >= LIMIT2 ? `${W6.empty()}
+${W6.foot(true, LIMIT2)}` : W6.empty();
+    return [W6.head(rows.length), ...rows, W6.foot(listed >= LIMIT2, LIMIT2)].join("\n");
   } catch (e) {
     if (options.strict) throw e;
     return unread(e.message);
@@ -8575,7 +8611,7 @@ var trimOf = (sent, doing, message) => ({
   cut: cutOf2(sent, doing)
 });
 var TRIMMED = "trimmed_to_limit";
-var LIMIT2 = 64;
+var LIMIT3 = 64;
 var obj3 = (v) => v && typeof v === "object" ? v : {};
 function trimToWord(text4, max) {
   const chars = [...text4];
@@ -8593,14 +8629,14 @@ function acceptedIn(body, sent) {
   const w = obj3(warnings.find((x) => obj3(x).code === TRIMMED));
   const told = typeof parsed.doing === "string" ? parsed.doing : null;
   if (!w.code) return told === null ? {} : { doing: told };
-  const doing = told ?? trimToWord(sent, LIMIT2);
+  const doing = told ?? trimToWord(sent, LIMIT3);
   const message = typeof w.message === "string" ? w.message.trim() : "";
   return { doing, trimmed: trimOf(sent, doing, message) };
 }
 function byTick(url, text4, scope) {
   if (!tickFor(url, scope, { status: text4 })) return null;
-  if ([...text4].length <= LIMIT2) return { ok: true, body: "", doing: text4 };
-  const doing = trimToWord(text4, LIMIT2);
+  if ([...text4].length <= LIMIT3) return { ok: true, body: "", doing: text4 };
+  const doing = trimToWord(text4, LIMIT3);
   toldTrim(doing);
   return { ok: true, body: "", doing, trimmed: trimOf(text4, doing, "") };
 }
@@ -8881,9 +8917,9 @@ function seatOfPairs(pairs, cover = COVER) {
   if (!graph) return { why: W6.noKey(cover.file, keys2.graph) };
   const role2 = pairs.get(keys2.role)?.trim();
   if (!role2) return { why: W6.noKey(cover.file, keys2.role) };
-  const g = graphOfSlot(graph.replace(LEAD2, ""), keys2.graphJoins ?? []);
-  if (!g) return { why: W6.noGraph(cover.file, keys2.graph) };
-  if ("many" in g) return { why: W6.manyGraphs(cover.file, keys2.graph, g.many.join(", ")) };
+  const g2 = graphOfSlot(graph.replace(LEAD2, ""), keys2.graphJoins ?? []);
+  if (!g2) return { why: W6.noGraph(cover.file, keys2.graph) };
+  if ("many" in g2) return { why: W6.manyGraphs(cover.file, keys2.graph, g2.many.join(", ")) };
   const r = role2.replace(LEAD2, "");
   const roles = distinct(roleRef(keys2.roleQuotes, "g"), r);
   if (roles.length > 1)
@@ -8893,7 +8929,7 @@ function seatOfPairs(pairs, cover = COVER) {
     return {
       why: W6.noRoleRef(cover.file, keys2.role, `#N ${keys2.roleQuotes[0]}…${keys2.roleQuotes[1]}`)
     };
-  return { realm: g.realm, karta: first[1] };
+  return { realm: g2.realm, karta: first[1] };
 }
 function readCover(dir, cover = COVER) {
   if (cover.bindingFile) {
@@ -9003,7 +9039,7 @@ function repoSigns(dir, harness, keys2 = REPO_SIGNS, cover = COVER, authDir2) {
 }
 
 // js/shared/standardslice.ts
-var LIMIT3 = 50;
+var LIMIT4 = 50;
 var NODE_ROW2 = /^\s+\S.* \(#\d+, /;
 var HOLON_ROW = /\(#(\d+), holon, ([^)]+)\)/;
 var INACTIVE = /\b(?:Bd\/[A-Z][a-z]\/[A-Z][a-z]|[A-Z][a-z]\/(?:At|Vk|Ns)\/[A-Z][a-z]|[A-Z][a-z]\/[A-Z][a-z]\/(?:Vi|Vs))\b/;
@@ -9045,7 +9081,7 @@ async function standardsSlice(call, realm) {
       q: "",
       node_type: "phenomenon",
       context_holon: `#${holonSeq}`,
-      limit: LIMIT3,
+      limit: LIMIT4,
       include_description: true
     });
     if (rules.isError) return null;
@@ -9060,7 +9096,7 @@ async function standardsSlice(call, realm) {
     const block = rows.length ? [
       W6.head(target, holonSeq, rows.length),
       ...rows,
-      W6.foot(target, holonSeq, listed >= LIMIT3, LIMIT3)
+      W6.foot(target, holonSeq, listed >= LIMIT4, LIMIT4)
     ].join("\n") : null;
     C4.byRealm.set(target, { block, expires: Date.now() + 10 * 6e4 });
     return block;
@@ -12078,7 +12114,7 @@ function createLeads(d) {
   const cascade = createCascade();
   const who = (l, child) => l.place?.name ?? W4().sessionOf(child);
   const parentOf2 = (child) => d.parentOf(child).catch(() => null);
-  async function finish(child, why, ended2 = true, wake2 = true, kind2 = "end", own = false) {
+  async function finish2(child, why, ended2 = true, wake2 = true, kind2 = "end", own = false) {
     const l = leads.get(child);
     if (!l) return null;
     leads.delete(child);
@@ -12112,7 +12148,7 @@ function createLeads(d) {
   }
   function leave(child, l, why) {
     l.leaving = why;
-    if (!l.running) void finish(child, why);
+    if (!l.running) void finish2(child, why);
   }
   async function lastLeave(child, l, room, realm) {
     const at2 = l.moves;
@@ -12170,7 +12206,7 @@ function createLeads(d) {
         if (d.ownPlace(child)) return null;
         gone.set(child, void 0);
         const place = l.place ?? null;
-        const run = await finish(child, W4().releasedByLauncher(), true, true, "end", true);
+        const run = await finish2(child, W4().releasedByLauncher(), true, true, "end", true);
         const asked = String(args.realm ?? "").trim();
         const realm = asked && !asked.startsWith("@") && run?.revoked.length ? await canon4(asked) : asked;
         const seat = place && {
@@ -12191,7 +12227,7 @@ function createLeads(d) {
       if (down && leads.has(child) && !d.ownPlace(child)) {
         const evicted = kind2 === "evicted";
         gone.set(child, evicted ? W4().placeEvictedRefusal() : W4().placeClosedRefusal());
-        void finish(child, evicted ? W4().placeEvicted() : W4().placeClosed(), true, false);
+        void finish2(child, evicted ? W4().placeEvicted() : W4().placeClosed(), true, false);
         return true;
       }
       if (gone.has(child)) return true;
@@ -12208,9 +12244,9 @@ function createLeads(d) {
       const l = stood(child, false);
       if (was.noted) l.noted = true;
       if (was.name && was.of) l.place ??= { ...was.of, name: was.name };
-      if (was.leaving && !l.running) void finish(child, was.leaving);
+      if (was.leaving && !l.running) void finish2(child, was.leaving);
     },
-    fail: async (child, why) => void await finish(child, why, true, false, "lost"),
+    fail: async (child, why) => void await finish2(child, why, true, false, "lost"),
     snapshot: (child) => {
       const l = leads.get(child);
       return { noted: !!l?.noted, leaving: l?.leaving };
@@ -12233,7 +12269,7 @@ function createLeads(d) {
           return;
         case "session.execution.interrupted":
           l.running = false;
-          if (l.leaving) return void finish(child, l.leaving);
+          if (l.leaving) return void finish2(child, l.leaving);
           if (ev.data?.reason !== "user") return;
           void cascade.byParent(l.parent, Date.now()).then(async (byParent) => {
             const p = byParent && leads.has(child) ? await l.parent : null;
@@ -12243,7 +12279,7 @@ function createLeads(d) {
         case "session.execution.succeeded":
         case "session.execution.failed":
           l.running = false;
-          if (l.leaving) return void finish(child, l.leaving);
+          if (l.leaving) return void finish2(child, l.leaving);
           if (ev.type === "session.execution.failed") return void failed2(child, l, ev.data?.error);
           l.failing = false;
           if (l.noted) return;
@@ -12253,7 +12289,7 @@ function createLeads(d) {
           });
           return;
         case "session.deleted":
-          void finish(child, W4().deleted(), false);
+          void finish2(child, W4().deleted(), false);
           return;
       }
     }
@@ -13013,12 +13049,12 @@ function createSeatLife(d) {
       const taking = standsBy(name, args) && (name !== tool("stand") || !asSatellite(args, null));
       if (taking) await attempts.get(s)?.closing;
       const a = taking ? attempts.get(s) : void 0;
-      let finish = () => {
+      let finish2 = () => {
       };
       if (a) {
         a.cancelledHere = true;
         const done2 = new Promise((r) => {
-          finish = r;
+          finish2 = r;
         });
         a.explicit = Promise.all([a.explicit, done2]).then(() => {
         });
@@ -13026,7 +13062,7 @@ function createSeatLife(d) {
       try {
         return await work();
       } finally {
-        finish();
+        finish2();
       }
     },
     answer(slot2, name, result, service, taking, s, epoch) {
@@ -13200,8 +13236,8 @@ function createSeatLife(d) {
             finished = r;
           });
         try {
-          const failure = attempts.get(s)?.failure;
-          if (!slot2.holding && failure) throw new Error(failure);
+          const failure2 = attempts.get(s)?.failure;
+          if (!slot2.holding && failure2) throw new Error(failure2);
           if (slot2.holding) {
             const p = owned2.place;
             const result = await slot2.bridge.request(
@@ -16414,7 +16450,7 @@ function createUsageFeed(opts) {
 }
 
 // js/opencode/waits.ts
-var WAIT_MS2 = Number(process.env[envName("PERMISSION_WAIT_MS")]) || 2e4;
+var WAIT_MS3 = Number(process.env[envName("PERMISSION_WAIT_MS")]) || 2e4;
 var RESOURCES = 3;
 var RESOURCE_MAX = 160;
 var toldInProcess = () => globalThis[`${GLOBAL_PREFIX}ChildWordsTold`] ??= /* @__PURE__ */ new Set();
@@ -16453,7 +16489,7 @@ function createWaits(ctx, d) {
   async function asked(ev) {
     const { id, sessionID, action, resources } = ev?.data ?? {};
     if (typeof id !== "string" || typeof sessionID !== "string" || told.has(id)) return;
-    await sleep(WAIT_MS2);
+    await sleep(WAIT_MS3);
     if (stopped || answered2.has(id)) return;
     const kid = await childOf(sessionID, ev);
     if (!kid || answered2.has(id) || !once2(id)) return;
