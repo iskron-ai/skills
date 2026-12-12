@@ -21,6 +21,9 @@
 Область `models` (`/models/v1`):
 - `models.ts` — прокси моделей (#1772, #12953): `GET /models/v1/models` (`listModels` → `ModelsList`), `POST /models/v1/chat/completions` (`completeChat` → `ChatCompletion`).
 
+Область `people` (`/people/v1`):
+- `people.ts` — `GET /people/v1/whoami` (`whoami` → id учётки), без заголовка графа.
+
 Без области:
 - `service.ts` — дверь сборщика: `GET /version` (`serviceVersion`) — по таблице остаётся на своём адресе.
 

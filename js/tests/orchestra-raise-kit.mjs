@@ -148,6 +148,8 @@ export async function leading(
     env = {},
     admitted = true,
     whoami,
+    refusalBy,
+    peopleId,
     covered = coverOf(),
     holons,
     extraRealm,
@@ -162,6 +164,8 @@ export async function leading(
     pat: "probe-pat",
     mind: { orchestra: descriptions?.(checkout) ?? [describe()], holons },
     whoami,
+    refusalBy,
+    peopleId,
   });
   writeFileSync(join(dir, "server"), `${fake.base}/mcp\n`);
   writeFileSync(join(dir, "token"), "probe-pat");
@@ -219,10 +223,12 @@ export async function leading(
     ...env,
   };
   if (!admitted) delete denv.ISKRON_ORCHESTRA;
-  const daemon = spawn(NODE, [BRIDGE, "daemon", "--auth-dir", dir], {
-    env: denv,
-    stdio: ["ignore", "ignore", "pipe"],
-  });
+  const startDaemon = () =>
+    spawn(NODE, [BRIDGE, "daemon", "--auth-dir", dir], {
+      env: denv,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+  let daemon = startDaemon();
   let derr = "";
   daemon.stderr.on("data", (c) => (derr += c));
   /** What must end while the daemon still lives — the probe's own clients of it. */
@@ -256,6 +262,19 @@ export async function leading(
     fake,
     checkout,
     beforeCleanup,
+    restartDaemon: async () => {
+      const ended = new Promise((resolve) => daemon.once("exit", resolve));
+      daemon.kill("SIGTERM");
+      await ended;
+      daemon = startDaemon();
+      daemon.stderr.on("data", (c) => (derr += c));
+      for (let i = 0; ; i++) {
+        const r = await cli(dir, ["status"]);
+        if (r.code === 0) break;
+        if (i > 100) throw new Error(`successor not ready: ${r.err}\n${derr.slice(-1500)}`);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    },
     step: () => cli(dir, ["step"]),
     launches: () => orcaCalls(log).filter((a) => a[0] === "agent"),
     closes: () => orcaCalls(log).filter((a) => a[0] === "terminal" && a[1] === "close"),

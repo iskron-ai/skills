@@ -582,6 +582,12 @@ export async function startFakeNks(opts = {}) {
     if (p === "/api/version") {
       return st.versionUp ? json(res, 200, { version: "fake-9" }) : json(res, 404, {});
     }
+    if (p === "/api/people/v1/whoami" && req.method === "GET") {
+      if (req.headers.authorization !== `Bearer ${st.pat}` || req.headers["x-nks-realm"])
+        return json(res, 401, {});
+      const id = st.peopleId ?? opts.peopleId;
+      return id ? json(res, 200, { id }) : json(res, 404, {});
+    }
 
     // Резолвер api после выпуска (дело №1571 [82]–[89]): прямой вызов читает @owner/slug, UUID и
     // числовой short_id; «rN» в пути или в X-NKS-Realm — 404. Тулы MCP переводит сервер сам.
@@ -636,7 +642,7 @@ export async function startFakeNks(opts = {}) {
         (i) => i.entry_id === asked.invite && i.room_id === asked.room,
       );
       if (!item) return json(res, 404, { code: "call_unknown" });
-      const by = /\bid\s+([0-9a-f-]{36})\b/i.exec(st.whoami)?.[1] ?? "tester";
+      const by = opts.refusalBy ?? /\bid\s+([0-9a-f-]{36})\b/i.exec(st.whoami)?.[1] ?? "tester";
       const had = (item.refusals ?? []).find((r) => r.by_user === by);
       if (had?.reason === asked.reason)
         return json(res, 200, { room: asked.room, entry_id: had.entry_id });
@@ -1395,7 +1401,11 @@ export async function startFakeNks(opts = {}) {
     if (p === "/mcp" && req.method === "POST") {
       st.counts.mcp++;
       const msg = JSON.parse(await body(req));
-      st.mcpRequests.push({ msg, restored: req.headers["x-context-restored"] ?? null });
+      st.mcpRequests.push({
+        msg,
+        restored: req.headers["x-context-restored"] ?? null,
+        sid: req.headers["mcp-session-id"] ?? null,
+      });
       if (st.mcpHangMs) await new Promise((r) => setTimeout(r, st.mcpHangMs));
       if (req.headers["x-context-restored"] && st.mcpMarkedStatusOnce) {
         const status = st.mcpMarkedStatusOnce;

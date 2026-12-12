@@ -7,6 +7,7 @@
 //
 // ISKRON_BRIDGE_PATH aims the probe at any copy of the bridge: before #12929 nothing was posted.
 import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
@@ -52,6 +53,119 @@ test("a refusal of ours already in the queue with the same code: nothing posted,
   assert.match(r.out, /invite 3: harness_unsupported/, r.out);
   assert.deepEqual(o.fake.state.refuses, []);
   assert.deepEqual(o.fake.state.takes, []);
+});
+
+test("a fresh daemon identifies its UUID refusal despite handle-only MCP whoami", async (t) => {
+  const id = "3c2c0100-51d5-47c4-a81e-5ad937a17b10";
+  const o = await leading(t, { descriptions: withAider, peopleId: id });
+  await o.queue([{ ...invite(3, AIDER), refusals: [refused("harness_unsupported", id)] }]);
+  await o.step();
+  await o.step();
+  assert.deepEqual(o.fake.state.refuses, [], "the API already has this account's refusal");
+  assert.equal(o.fake.state.agents.filter((r) => r.path === "/api/people/v1/whoami").length, 1);
+});
+
+test("a failing people identity door is not called again on the next tact", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  await o.queue([invite(3, AIDER)]);
+  await o.step();
+  await o.step();
+  assert.equal(o.fake.state.agents.filter((r) => r.path === "/api/people/v1/whoami").length, 1);
+});
+
+test("a different account using the same auth directory names its own refusal", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  await o.queue([invite(3, AIDER)]);
+  await o.step();
+  o.fake.state.whoami = "identity: @other · handle @other";
+  await o.queue([invite(3, AIDER, undefined, "@other:lead")]);
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 2);
+});
+
+test("our later queue refusal supersedes an older local receipt", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  await o.queue([invite(3, AIDER)]);
+  await o.step();
+  await o.queue([{ ...invite(3, AIDER), refusals: [refused("model_ambiguous")] }]);
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 2);
+});
+
+test("a successor remembers a refusal even when the queue omits it", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  await o.queue([invite(3, AIDER)]);
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1);
+  const marks = JSON.parse(readFileSync(join(o.dir, "run", "orchestra-refusals.json"), "utf8"));
+  assert.equal(Object.values(marks)[0].entryId, 501);
+  await o.queue([invite(3, AIDER)]);
+  await o.restartDaemon();
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1, "the successor must not post the same refusal");
+});
+
+test("a successor that learns our UUID recognizes a handle-only receipt", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  await o.queue([invite(3, AIDER)]);
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1);
+  o.fake.state.peopleId = "3c2c0100-51d5-47c4-a81e-5ad937a17b10";
+  await o.queue([invite(3, AIDER)]);
+  await o.restartDaemon();
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1);
+});
+
+test("shutdown flushes a receipt deferred by a busy lock", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  const lock = join(o.dir, "run", "orchestra-refusals.lock");
+  mkdirSync(lock);
+  writeFileSync(join(lock, "owner.json"), "{}");
+  await o.queue([invite(3, AIDER)]);
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1);
+  rmSync(lock, { recursive: true });
+  await o.queue([invite(3, AIDER)]);
+  await o.restartDaemon();
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1);
+});
+
+test("a different UUID with the same handle does not inherit a receipt", async (t) => {
+  const o = await leading(t, {
+    descriptions: withAider,
+    peopleId: "3c2c0100-51d5-47c4-a81e-5ad937a17b10",
+  });
+  await o.queue([invite(3, AIDER)]);
+  await o.step();
+  o.fake.state.peopleId = "3c2c0100-51d5-47c4-a81e-5ad937a17b11";
+  await o.queue([invite(3, AIDER)]);
+  await o.restartDaemon();
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 2);
+});
+
+test("an unreadable refusal registry does not stop a tact", async (t) => {
+  const o = await leading(t, { descriptions: withAider });
+  writeFileSync(join(o.dir, "run", "orchestra-refusals.json"), "{bad");
+  await o.queue([invite(3, AIDER)]);
+  const result = await o.step();
+  assert.match(result.out, /invite 3: harness_unsupported/);
+  assert.equal(o.fake.state.refuses.length, 1);
+});
+
+test("a successor recognizes its receipt despite a handle-only whoami and UUID refusal", async (t) => {
+  const o = await leading(t, {
+    descriptions: withAider,
+    refusalBy: "3c2c0100-51d5-47c4-a81e-5ad937a17b10",
+  });
+  await o.queue([invite(3, AIDER)]);
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1);
+  await o.restartDaemon();
+  await o.step();
+  assert.equal(o.fake.state.refuses.length, 1);
 });
 
 test("another account's refusal with the same code does not stand for ours", async (t) => {

@@ -2651,6 +2651,148 @@ test("a handshake with the network down is answered from the last server answer,
   });
 });
 
+// A deferred reopen (a handshake answered from the last server answer leaves
+// initParams with no session) has to run BEFORE the standing is ensured:
+// bb9cfa58 moved the reopen to the post exit — behind that ensure — and on a
+// surface that does not bind the seat at the handshake (ignoreStandingHeader,
+// #3800) the first call after the reopen went out on a fresh session nobody
+// had re-stood: a write landed without its author (#13086). The reopened
+// session is re-stood first — the register replayed into it — and the write
+// carries its author.
+test("a first write after a deferred reopen carries the re-stood seat when the handshake does not bind", async (t) => {
+  await withFake(t, { pat: "nks_pat_probe", ignoreStandingHeader: true }, async ({ fake, dir }) => {
+    const door = await frontDoor(fake.mcpUrl);
+    await door.set("open");
+    const env = { ISKRON_BRIDGE_TOKEN: "nks_pat_probe", ISKRON_BRIDGE_NET_BACKOFF_MS: "20,20,20" };
+    const bridge = startBridge(door.url, dir, env);
+    try {
+      assert.ok((await bridge.call("initialize", 1, INIT_PARAMS)).result);
+      bridge.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+      const reg = await bridge.call("tools/call", 2, { name: "iskron_channel", arguments: REG });
+      assert.match(reg.result.content[0].text, /теперь говорит от стояния/);
+      // The harness re-initializes with the network down: the handshake stands on
+      // the last server answer, the held session is let go — initParams, no
+      // session, the standing still remembered.
+      await door.set("shut");
+      const again = await bridge.call("initialize", 3, INIT_PARAMS);
+      assert.ok(again.result?.protocolVersion, JSON.stringify(again));
+      await door.set("open");
+      // Let the machine's down window (opened by the offline handshake) lapse:
+      // the write's reopen must be its probe, not its refusal.
+      await pause(300);
+      const write = await bridge.call("tools/call", 4, {
+        name: "iskron_add_phenomenon",
+        arguments: { realm: "nks-dev", name: "probe", given_as: "ding" },
+      });
+      assert.match(
+        write.result?.content?.[0]?.text ?? "",
+        /автор: proba/,
+        `the deferred reopen must re-stand the seat before the first write: ${JSON.stringify(write)}`,
+      );
+      assert.equal(fake.state.counts.unattributed, 0, "no write may land without its author");
+      assert.equal(
+        fake.state.counts.register_standing,
+        2,
+        "the reopen re-stands the standing by replaying its register into the fresh session",
+      );
+    } finally {
+      await bridge.stop();
+      await door.close();
+    }
+  });
+});
+
+// The same seat, held through a repeated initialize: the harness re-initializes and
+// the answer is held upstream; a write arrives while the handshake is in flight. The
+// write must WAIT for the new session before the standing is ensured — its
+// ensureStanding passed while no session existed (a no-op), and the exit wait then
+// let it into the newly opened session without anyone re-checking the binding: on a
+// surface without handshake auto-binding the write landed without its author. The
+// gate has to hold the upstream-bound message BEFORE the standing is ensured.
+test("a write arriving during a repeated initialize carries the re-stood seat on the new session", async (t) => {
+  await withFake(t, { pat: "nks_pat_probe", ignoreStandingHeader: true }, async ({ fake, dir }) => {
+    const door = await frontDoor(fake.mcpUrl);
+    await door.set("open");
+    const env = { ISKRON_BRIDGE_TOKEN: "nks_pat_probe", ISKRON_BRIDGE_NET_BACKOFF_MS: "20,20,20" };
+    const bridge = startBridge(door.url, dir, env);
+    try {
+      assert.ok((await bridge.call("initialize", 1, INIT_PARAMS)).result);
+      bridge.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+      const reg = await bridge.call("tools/call", 2, { name: "iskron_channel", arguments: REG });
+      assert.match(reg.result.content[0].text, /теперь говорит от стояния/);
+      // The harness re-initializes; the answer is held. The write arrives while the
+      // handshake is in flight — past its own ensureStanding, parked at the exit.
+      await fake.control({ init_hold: true });
+      const again = bridge.call("initialize", 3, INIT_PARAMS);
+      await waitFor(
+        () => fake.state.mcpRequests.filter((r) => r.msg.method === "initialize").length >= 2,
+        "the second initialize upstream",
+      );
+      const write = bridge.call("tools/call", 4, {
+        name: "iskron_add_phenomenon",
+        arguments: { realm: "nks-dev", name: "probe", given_as: "ding" },
+      });
+      await pause(200);
+      await fake.control({ init_hold: false });
+      assert.ok((await again).result);
+      const got = await write;
+      assert.match(
+        got.result?.content?.[0]?.text ?? "",
+        /автор: proba/,
+        `the write must wait for the new session and go out on the re-stood seat: ${JSON.stringify(got)}`,
+      );
+      assert.equal(fake.state.counts.unattributed, 0, "no write may land without its author");
+      assert.equal(
+        fake.state.counts.register_standing,
+        2,
+        "the new session is re-stood before the write goes out on it",
+      );
+    } finally {
+      await bridge.stop();
+      await door.close();
+    }
+  });
+});
+
+// A refusal the bridge makes itself — a call outside the session's capability
+// profile (narrow.ts outsideSetRefusal) — must not wait for the pre-initialize
+// gate: it needs neither the session nor the standing, and holding it behind the
+// gate answered the deadline error instead of the profile word, with the server
+// never seeing anything. As before the gate existed, it answers at once.
+test("a call outside the served profile is refused at once, before any initialize", async (t) => {
+  await withFake(t, { pat: "nks_pat_probe" }, async ({ fake, dir }) => {
+    const bridge = startBridge(fake.mcpUrl, dir, {
+      ISKRON_BRIDGE_TOKEN: "nks_pat_probe",
+      ISKRON_BRIDGE_CAPABILITIES: "graph",
+      ISKRON_BRIDGE_PRE_INIT_WAIT_MS: "150",
+    });
+    try {
+      // No initialize: nothing has settled, and the deadline is short — the refusal
+      // must arrive before it, as the profile's own word.
+      const hidden = await bridge.call("tools/call", 1, {
+        name: "iskron_oracle",
+        arguments: { q: "probe" },
+      });
+      assert.ok(
+        hidden.result?.isError && !hidden.error,
+        `the hidden tool must be refused by its own word: ${JSON.stringify(hidden)}`,
+      );
+      assert.doesNotMatch(
+        JSON.stringify(hidden),
+        /initialize did not arrive/,
+        "the profile refusal must not wait for (or eat) the pre-initialize deadline",
+      );
+      assert.equal(
+        fake.state.mcpRequests.length,
+        0,
+        "a locally refused call opens nothing upstream",
+      );
+    } finally {
+      await bridge.stop();
+    }
+  });
+});
+
 // The transparent reinitialize (transport.ts, after a session dies under the
 // caller) replays the harness's own initialize and gets back a live answer —
 // but that answer used to be swallowed rather than joining the cache the
