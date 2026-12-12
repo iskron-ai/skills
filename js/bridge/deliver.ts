@@ -197,6 +197,10 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
         emit(await resumeByOrigin(msg));
         return;
       }
+      // A call outside the served profile is refused before the wait: it needs neither the
+      // session nor the standing, and the gate once held it to the deadline instead.
+      const outside = outsideSetRefusal(msg);
+      if (outside) return void emit(outside);
       // A tool call that goes straight upstream waits for the harness's initialize HERE —
       // before the reopen and the standing — so the standing it then ensures is the new
       // session's, not an absence: a write that passed this point during a repeated
@@ -267,7 +271,7 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
             result: { isError: true, content: [{ type: "text", text: satWord }] },
           }
         : hasId
-          ? (outsideSetRefusal(msg) ?? crossPlaceRefusal(msg))
+          ? crossPlaceRefusal(msg)
           : null;
       if (cross) return void emit(cross);
       if (isMediatorCall(msg)) {

@@ -2754,6 +2754,45 @@ test("a write arriving during a repeated initialize carries the re-stood seat on
   });
 });
 
+// A refusal the bridge makes itself — a call outside the session's capability
+// profile (narrow.ts outsideSetRefusal) — must not wait for the pre-initialize
+// gate: it needs neither the session nor the standing, and holding it behind the
+// gate answered the deadline error instead of the profile word, with the server
+// never seeing anything. As before the gate existed, it answers at once.
+test("a call outside the served profile is refused at once, before any initialize", async (t) => {
+  await withFake(t, { pat: "nks_pat_probe" }, async ({ fake, dir }) => {
+    const bridge = startBridge(fake.mcpUrl, dir, {
+      ISKRON_BRIDGE_TOKEN: "nks_pat_probe",
+      ISKRON_BRIDGE_CAPABILITIES: "graph",
+      ISKRON_BRIDGE_PRE_INIT_WAIT_MS: "150",
+    });
+    try {
+      // No initialize: nothing has settled, and the deadline is short — the refusal
+      // must arrive before it, as the profile's own word.
+      const hidden = await bridge.call("tools/call", 1, {
+        name: "iskron_oracle",
+        arguments: { q: "probe" },
+      });
+      assert.ok(
+        hidden.result?.isError && !hidden.error,
+        `the hidden tool must be refused by its own word: ${JSON.stringify(hidden)}`,
+      );
+      assert.doesNotMatch(
+        JSON.stringify(hidden),
+        /initialize did not arrive/,
+        "the profile refusal must not wait for (or eat) the pre-initialize deadline",
+      );
+      assert.equal(
+        fake.state.mcpRequests.length,
+        0,
+        "a locally refused call opens nothing upstream",
+      );
+    } finally {
+      await bridge.stop();
+    }
+  });
+});
+
 // The transparent reinitialize (transport.ts, after a session dies under the
 // caller) replays the harness's own initialize and gets back a live answer —
 // but that answer used to be swallowed rather than joining the cache the
