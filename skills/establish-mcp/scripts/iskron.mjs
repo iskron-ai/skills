@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // js/delivery/version.ts
-var VERSION = "8.30.1";
+var VERSION = "8.30.2";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -24567,6 +24567,18 @@ async function launchSeatAnswer(msg) {
 }
 
 // js/bridge/standdelivery.ts
+function seedReturnHandshake(msg) {
+  if (state2.initParams) return;
+  const key3 = typeof msg.params?.key === "string" ? msg.params.key.trim() : "";
+  const rec7 = key3 ? readHoldRecord(key3) : null;
+  if (!rec7?.client) return;
+  initializeSession({
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: rec7.client, version: "0" }
+  });
+  settlePreinitialize(true);
+}
 function noteNamed(msg) {
   const named4 = msg.params?.arguments?.harness_session;
   if (typeof named4 === "string" && named4.trim()) noteHarnessSession(named4.trim());
@@ -26419,6 +26431,7 @@ async function deliverOne(msg, initialized) {
   }
   const isInit = msg?.method === "initialize";
   if (isInit) initializeSession(msg.params);
+  if (isResumeCall(msg)) seedReturnHandshake(msg);
   const harness = !ownClient2();
   const hasId = msg?.id !== void 0 && msg?.id !== null;
   let authRetried = false;
@@ -33322,13 +33335,14 @@ function thinMain(argv2) {
   };
   const replay2 = (send3) => {
     if (!initCopy || !initSent) return;
-    if (!queue2.some((m) => m.method === "initialize")) {
+    const own = queue2.find((m) => m.method === "initialize");
+    if (!own) {
       const id = `${REPLAY_ID_PREFIX}${++replays}`;
       replayIds.add(key3(id));
       closeGate(key3(id));
       send3({ ...initCopy, id });
       if (initializedSeen) send3({ jsonrpc: "2.0", method: "notifications/initialized" });
-    }
+    } else send3(queue2.splice(queue2.indexOf(own), 1)[0]);
     const held2 = heldKey2 ? { key: heldKey2, realm: live2.get(heldKey2) ?? "" } : null;
     for (const [k, realm2] of live2) if (k !== heldKey2) besideDue.set(k, realm2);
     live2.clear();

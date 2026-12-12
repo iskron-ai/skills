@@ -491,7 +491,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.30.1";
+var VERSION = "8.30.2";
 
 // js/delivery/words/asks.ts
 var ASK = {
