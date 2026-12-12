@@ -1,6 +1,7 @@
 // Built plugin + built bridge over isolated fake MCP and OpenCode hooks (#10121).
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import { delay, plugin, REAL_BRIDGE, SANDBOX, until } from "./opencode-kit.mjs";
@@ -99,6 +100,117 @@ test("context gate: OpenCode preserves adjacent fill samples and observes succes
       fake.state.placeArgs.filter((p) => p.action === "register").length,
       registers,
       "plugin confirmation is local too, not a new stand",
+    );
+  } finally {
+    await rec.stop();
+    await until(() => fake.state.sessions.size === 0, "isolated bridge closed its MCP session");
+  }
+});
+
+test("context gate + rites in narrow oracle,collab mode: OpenCode skill({ id }) blocks raw skills, allows work/oracle, and releases collapse recovery without naming blocked door", async (t) => {
+  const { fake, cwd } = await setup(t);
+  writeFileSync(join(cwd, ".iskron.yaml"), "graph: nks-dev\nholon: 4057\nagent_role: 931\n");
+  fake.state.richTools = true;
+  const rec = await plugin(
+    {
+      ISKRON_BRIDGE_PATH: REAL_BRIDGE,
+      ISKRON_BRIDGE_URL: fake.mcpUrl,
+      ISKRON_BRIDGE_TOKEN: "nks_pat_stand",
+      ISKRON_BRIDGE_DAEMON: "0",
+      ISKRON_BRIDGE_NO_UPDATE: "1",
+      ISKRON_BRIDGE_CAPABILITIES: "oracle,collab",
+    },
+    { location: { directory: cwd }, sessions: [{ id: "sn", location: { directory: cwd } }] },
+  );
+  try {
+    await until(
+      () => rec.tools().has("iskron_stand") && rec.tools().has("iskron_oracle"),
+      "narrow tools",
+    );
+    await rec.call("iskron_stand", { realm: "nks-dev", karta: "931", name: "narrow-probe" }, "sn");
+
+    const runBefore = async (tool, input) => {
+      const call = { tool, sessionID: "sn", agent: "build", messageID: "m", id: "c1", input };
+      for (const cb of rec.hooks["tool.execute.before"] ?? []) await cb(call);
+    };
+    await assert.rejects(
+      runBefore("skill", { id: "writing" }),
+      /узкий режим|narrow mode/i,
+      "OpenCode skill({ id: 'writing' }) must be blocked in narrow mode",
+    );
+    await assert.rejects(
+      runBefore("grep", { path: "/opt/plugin/skills/writing", pattern: "given_as" }),
+      /узкий режим|narrow mode/i,
+      "OpenCode grep on hidden skill folder must be blocked in narrow mode",
+    );
+    await runBefore("skill", { id: "work" });
+
+    rec.emit({
+      type: "session.step.started",
+      data: { sessionID: "sn", model: { id: "m1", providerID: "p" } },
+    });
+    const steps = (input) =>
+      rec.emit({
+        type: "session.step.ended",
+        data: { sessionID: "sn", tokens: { input, cache: { read: 0, write: 0 } } },
+      });
+    steps(160000);
+    steps(30000);
+    await delay(300);
+
+    let refusalMsg = "";
+    await assert.rejects(
+      rec.call(
+        "iskron_oracle",
+        { realm: "nks-dev", what: "карта", why: "старт", provenance: "старт" },
+        "sn",
+      ),
+      (err) => {
+        refusalMsg = String(err?.message ?? err);
+        return /контекст сжат|context.*compact/i.test(refusalMsg);
+      },
+    );
+    assert.match(refusalMsg, /\boracle\b/);
+    assert.match(refusalMsg, /\bwork\b/);
+    assert.doesNotMatch(
+      refusalMsg,
+      /скилл iskron \(дверь\)|load the iskron skill/i,
+      "narrow context-gate refusal must not instruct loading the fenced raw door",
+    );
+
+    await assert.rejects(
+      rec.call("iskron_stand", { realm: "nks-dev", status: "после сжатия" }, "sn"),
+      /контекст сжат|context.*compact/i,
+    );
+
+    const skillLoad = {
+      tool: "skill",
+      sessionID: "sn",
+      agent: "build",
+      messageID: "m",
+      id: "load-work",
+      input: { id: "work" },
+    };
+    for (const cb of rec.hooks["tool.execute.before"] ?? []) await cb(skillLoad);
+    for (const cb of rec.hooks["tool.execute.after"] ?? [])
+      await cb({ ...skillLoad, status: "completed", result: { content: "loaded" } });
+
+    const statusOut = await rec.call(
+      "iskron_stand",
+      { realm: "nks-dev", status: "после сжатия" },
+      "sn",
+    );
+    assert.ok(
+      String(statusOut).length > 0,
+      "loading work skill must release narrow context-gate recovery",
+    );
+    await assert.rejects(
+      rec.call(
+        "iskron_oracle",
+        { realm: "nks-dev", what: "карта", why: "старт", provenance: "старт" },
+        "sn",
+      ),
+      (err) => !/контекст сжат|context.*compact/i.test(String(err?.message ?? err)),
     );
   } finally {
     await rec.stop();

@@ -2,12 +2,21 @@
 // layered inside `evaluateLifecycleHook` so the standalone Antigravity `hook.mjs` stays under 64 KB.
 import { resolve, sep } from "node:path";
 
-import { COVER, envName, ORACLE_WORDS, PRODUCT } from "../delivery/index.ts";
+import {
+  BRIDGE_SKILL,
+  COVER,
+  envName,
+  ORACLE_WORDS,
+  PRODUCT,
+  REPO_SIGNS,
+} from "../delivery/index.ts";
 import { devOracleCapabilities } from "./dev-oracle.ts";
 import { type Lang, wordsIn } from "./lang.ts";
 import type { LifecycleCoreDeps } from "./lifecycle-core.ts";
+import { type HookHarness, repoSigns } from "./reposigns.ts";
 import { ritualCover } from "./ritualcover.ts";
 import type { SeamHookResponse, SeamLifecycleHookRequest } from "./seam.ts";
+import { seatByDir } from "./seatbydir.ts";
 import { latchSessionCapabilities, resolveSessionCapabilities } from "./session-caps.ts";
 
 export function parseCapSet(raw: string | undefined): Set<string> {
@@ -30,20 +39,56 @@ export function isMediatorCaps(raw: string | undefined): boolean {
   return set.has("oracle") || set.has("collab") || set.has("secretary");
 }
 
-const STRICT_ALLOWED_RE =
-  /[/\\]skills[/\\](?!(?:oracle|collab|secretary)(?:[/\\]|$))[a-z0-9-]+[/\\](?:SKILL\.md|references(?:[/\\]|$))/i;
-const STRICT_SHELL_RE =
-  /(?:[/\\]skills[/\\](?!(?:oracle|collab|secretary)\b)(?:\*|[a-z0-9-]+)[/\\](?:SKILL\.md|references(?:[/\\]|$))|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))/i;
-const HIDDEN_SKILL_NAMES_RE = new RegExp(
-  String.raw`^(?:entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|${PRODUCT})$`,
+const DEFAULT_SINGLE_DOOR = String(BRIDGE_SKILL) === String(PRODUCT);
+
+const RAW_GRAPH_NAMES =
+  "entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|architect|product-roadmap";
+const RAW_CASE_NAMES =
+  "standing|assistant|chief-of-staff|foreman|lead|collaborate|vahta|autonomous|code-work|minding|feedback";
+const RAW_DOOR_REFS =
+  "cases|leading|session-reading|measure|forks|phrasebook|phrasebook-2|door-cases|collaborate-[a-z0-9-]+";
+
+const GRAPH_SKILL_NAME_MULTI_RE = new RegExp(String.raw`^(?:${RAW_GRAPH_NAMES}|${PRODUCT})$`, "i");
+const GRAPH_SKILL_NAME_SINGLE_RE = new RegExp(String.raw`^(?:${RAW_GRAPH_NAMES})$`, "i");
+const FULL_RAW_SKILL_NAME_MULTI_RE = new RegExp(
+  String.raw`^(?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES}|${PRODUCT})$`,
   "i",
 );
-const GRAPH_ONTOLOGY_SKILL_RE = new RegExp(
-  String.raw`[/\\]skills[/\\](?:entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|${PRODUCT})[/\\](?:SKILL\.md|references(?:[/\\]|$))`,
+const FULL_RAW_SKILL_NAME_SINGLE_RE = new RegExp(
+  String.raw`^(?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES})$`,
   "i",
 );
-const GRAPH_ONTOLOGY_SHELL_RE = new RegExp(
-  String.raw`(?:[/\\]skills[/\\](?:entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|${PRODUCT})\b|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))`,
+
+const GRAPH_ONTOLOGY_MULTI_RE = new RegExp(
+  String.raw`(?:[/\\]skills[/\\](?:${RAW_GRAPH_NAMES}|${PRODUCT})(?:[/\\]|$)|[/\\]skills[/\\][a-z0-9-]+[/\\]methods[/\\](?:${RAW_GRAPH_NAMES})\.md\b)`,
+  "i",
+);
+const GRAPH_ONTOLOGY_SINGLE_RE = new RegExp(
+  String.raw`(?:[/\\]skills[/\\](?:${RAW_GRAPH_NAMES})(?:[/\\]|$)|[/\\]skills[/\\][a-z0-9-]+[/\\]methods[/\\](?:${RAW_GRAPH_NAMES})\.md\b)`,
+  "i",
+);
+const FULL_RAW_MULTI_RE = new RegExp(
+  String.raw`(?:[/\\]skills[/\\](?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES}|${PRODUCT})(?:[/\\]|$)|[/\\]skills[/\\][a-z0-9-]+[/\\]methods[/\\](?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES})\.md\b|[/\\]skills[/\\][a-z0-9-]+[/\\]references[/\\](?:${RAW_DOOR_REFS})(?:\.md\b|[/\\]|$))`,
+  "i",
+);
+const FULL_RAW_SINGLE_RE = new RegExp(
+  String.raw`(?:[/\\]skills[/\\](?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES})(?:[/\\]|$)|[/\\]skills[/\\][a-z0-9-]+[/\\]methods[/\\](?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES})\.md\b|[/\\]skills[/\\][a-z0-9-]+[/\\]references[/\\](?:${RAW_DOOR_REFS})(?:\.md\b|[/\\]|$))`,
+  "i",
+);
+const GRAPH_ONTOLOGY_SHELL_MULTI_RE = new RegExp(
+  String.raw`(?:[/\\]skills[/\\](?:${RAW_GRAPH_NAMES})\b|[/\\]skills[/\\]${PRODUCT}[/\\](?:SKILL\.md|references(?:[/\\]|$))|[/\\]methods[/\\](?:${RAW_GRAPH_NAMES})\.md\b|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))`,
+  "i",
+);
+const GRAPH_ONTOLOGY_SHELL_SINGLE_RE = new RegExp(
+  String.raw`(?:[/\\]skills[/\\](?:${RAW_GRAPH_NAMES})\b|[/\\]methods[/\\](?:${RAW_GRAPH_NAMES})\.md\b|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))`,
+  "i",
+);
+const FULL_RAW_SHELL_MULTI_RE = new RegExp(
+  String.raw`(?:[/\\]skills[/\\](?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES})\b|[/\\]skills[/\\]${PRODUCT}[/\\](?:SKILL\.md|references(?:[/\\]|$))|[/\\]methods[/\\](?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES})\.md\b|[/\\]references[/\\](?:${RAW_DOOR_REFS})(?:\.md\b|[/\\]|$)|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))`,
+  "i",
+);
+const FULL_RAW_SHELL_SINGLE_RE = new RegExp(
+  String.raw`(?:[/\\]skills[/\\](?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES})\b|[/\\]methods[/\\](?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES})\.md\b|[/\\]references[/\\](?:${RAW_DOOR_REFS})(?:\.md\b|[/\\]|$)|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))`,
   "i",
 );
 
@@ -59,24 +104,52 @@ export function touchesHiddenSkill(
   input: Record<string, unknown> | undefined,
   allowCaseSkills: boolean,
   workspaceDir?: string,
+  singleDoor = DEFAULT_SINGLE_DOOR,
 ): boolean {
   if (!input) return false;
   const lower = toolName.toLowerCase();
-  const pathRe = allowCaseSkills ? GRAPH_ONTOLOGY_SKILL_RE : STRICT_ALLOWED_RE;
-  const shellRe = allowCaseSkills ? GRAPH_ONTOLOGY_SHELL_RE : STRICT_SHELL_RE;
+  const nameRe = allowCaseSkills
+    ? singleDoor
+      ? GRAPH_SKILL_NAME_SINGLE_RE
+      : GRAPH_SKILL_NAME_MULTI_RE
+    : singleDoor
+      ? FULL_RAW_SKILL_NAME_SINGLE_RE
+      : FULL_RAW_SKILL_NAME_MULTI_RE;
+  const pathRe = allowCaseSkills
+    ? singleDoor
+      ? GRAPH_ONTOLOGY_SINGLE_RE
+      : GRAPH_ONTOLOGY_MULTI_RE
+    : singleDoor
+      ? FULL_RAW_SINGLE_RE
+      : FULL_RAW_MULTI_RE;
+  const shellRe = allowCaseSkills
+    ? singleDoor
+      ? GRAPH_ONTOLOGY_SHELL_SINGLE_RE
+      : GRAPH_ONTOLOGY_SHELL_MULTI_RE
+    : singleDoor
+      ? FULL_RAW_SHELL_SINGLE_RE
+      : FULL_RAW_SHELL_MULTI_RE;
   if (lower === "skill") {
-    const name = String(input.skill ?? input.name ?? "").trim();
+    const rawName = String(input.skill ?? input.id ?? input.name ?? "").trim();
+    const name = rawName.includes(":") ? rawName.slice(rawName.indexOf(":") + 1) : rawName;
     if (!name) return false;
-    if (!allowCaseSkills) return !/^(?:oracle|collab|secretary)$/i.test(name);
-    return HIDDEN_SKILL_NAMES_RE.test(name);
+    return nameRe.test(name);
   }
-  if (lower === "read") {
-    const p = String(input.path ?? input.file_path ?? input.filePath ?? "");
+  if (lower === "read" || lower === "read_file") {
+    const p = String(input.path ?? input.file_path ?? input.filePath ?? input.Path ?? "");
     if (!p || insideWorkspace(p, workspaceDir)) return false;
     return pathRe.test(p);
   }
-  if (lower === "bash" || lower === "shell") {
-    const rawCmd = String(input.command ?? "");
+  if (lower === "grep" || lower === "glob") {
+    for (const candidate of [input.path, input.Path, input.include, input.pattern]) {
+      const p = typeof candidate === "string" ? candidate.trim() : "";
+      if (!p || insideWorkspace(p, workspaceDir)) continue;
+      if (pathRe.test(p) || shellRe.test(p)) return true;
+    }
+    return false;
+  }
+  if (lower === "bash" || lower === "shell" || lower === "run_command") {
+    const rawCmd = String(input.command ?? input.CommandLine ?? "");
     const root = workspaceDir ? resolve(workspaceDir) : "";
     const cmd = root
       ? rawCmd.replaceAll(`${root}${sep}`, "./workspace/").replaceAll(root, "./workspace")
@@ -127,21 +200,38 @@ export function evaluateMediatorLifecycle(
   if (req.event === "SessionStart") {
     if (!isMediatorCaps(caps)) return null;
     const source = req.source || "startup";
-    if (source === "compact") return null;
     const cover = ritualCover(dir, COVER, authDir);
-    if (!cover) return null;
-    const skip = deps.skipRite?.(cover.root, source, "start") ?? false;
-    if (!cover.on.has("start") || skip) return {};
-    const effectiveLang = cover.lang ?? reqLang;
-    const msg = wordsIn(ORACLE_WORDS, effectiveLang).oracleStart({
-      graph: cover.graph,
-      holon: cover.holon,
-      role: cover.role,
+    const effectiveLang = cover?.lang ?? reqLang;
+    const addr = {
+      graph: cover?.graph ?? "",
+      holon: cover?.holon,
+      role: cover?.role,
       hasSecretary: capSet.has("secretary") || capSet.has("collab"),
       hasGraph: capSet.has("graph"),
       hasOracle: capSet.has("oracle"),
-    });
-    return { messages: [msg] };
+    };
+    if (source === "compact") {
+      if (!isNarrowMediatorCaps(caps)) return null;
+      const seat = seatByDir(authDir ?? "", dir, req.harness);
+      if (!cover && !seat) {
+        const { verdict } = repoSigns(dir, req.harness as HookHarness, REPO_SIGNS, COVER, authDir);
+        if (verdict !== "aligned" && verdict !== "partial") return {};
+      }
+      return {
+        messages: [
+          wordsIn(ORACLE_WORDS, effectiveLang).oracleCompact({
+            ...addr,
+            graph: seat?.realm || addr.graph,
+            role: seat?.karta || addr.role,
+            seatName: seat?.name,
+          }),
+        ],
+      };
+    }
+    if (!cover) return null;
+    const skip = deps.skipRite?.(cover.root, source, "start") ?? false;
+    if (!cover.on.has("start") || skip) return {};
+    return { messages: [wordsIn(ORACLE_WORDS, effectiveLang).oracleStart(addr)] };
   }
 
   return null;

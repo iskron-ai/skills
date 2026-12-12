@@ -10,7 +10,7 @@
 //      (Stop / SessionEnd): отсекают бытовые реплики одним проходом flash-модели и фиксируют решения.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,7 +22,7 @@ import { bridgeRuntime } from "../shared/bridge-runtime.ts";
 import { devOracleCapabilities, setDevOracleMode } from "../shared/dev-oracle.ts";
 import { evaluateLifecycleHook as evaluateLifecycleCore } from "../shared/lifecycle-hook.ts";
 import { touchesHiddenSkill } from "../shared/mediator-lifecycle.ts";
-import { BUILT_RITUALS_HOOK } from "./built.mjs";
+import { BUILT_ONBOARD_HOOK, BUILT_RITUALS_HOOK, REPO } from "./built.mjs";
 import { FILE, NODE, PAT, setup, textOf, until } from "./ownseat-kit.mjs";
 
 // Форма ответов моков внешних поверхностей снята с наблюдённых контрактов (#4313, #3600 п. 5):
@@ -972,4 +972,199 @@ test("cold-review guards: hooks.json skips frozen pre-release rituals.mjs and no
     true,
     "mentioning workspaceDir must not whitelist reading hidden skill outside workspace",
   );
+});
+
+test("narrow main-agent skill contour (#13003 v8, #13125): built Claude Code hooks, single-door layout, grep/glob & OpenCode skill({id}) fence, and silent unbound compaction", (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), "narrow-main-skills-"));
+  const authDir = join(tmp, "auth");
+  const repo = join(tmp, "repo");
+  const unattached = join(tmp, "unattached");
+  const pluginRoot = join(tmp, "plugin");
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  mkdirSync(join(authDir, "standings"), { recursive: true });
+  mkdirSync(join(repo, ".git"), { recursive: true });
+  mkdirSync(join(unattached, ".git"), { recursive: true });
+  mkdirSync(join(pluginRoot, "hooks"), { recursive: true });
+  copyFileSync(BUILT_RITUALS_HOOK, join(pluginRoot, "hooks", "rituals.mjs"));
+  copyFileSync(BUILT_ONBOARD_HOOK, join(pluginRoot, "hooks", "onboard.mjs"));
+  writeFileSync(join(repo, ".iskron.yaml"), "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\n");
+  setDevOracleMode("collab", { dir: repo, authDir });
+
+  // 1. Multi-skill layout (iskron-ai/skills, singleDoor=false): narrow skills & 3rd-party allowed, raw door & ontology/case skills blocked across Skill({skill}), OpenCode skill({id}), read, grep, glob:
+  for (const allowedPath of [
+    "/opt/plugin/skills/oracle/SKILL.md",
+    "/opt/plugin/skills/collab/SKILL.md",
+    "/opt/plugin/skills/work/SKILL.md",
+    "/opt/plugin/skills/reality-audit/SKILL.md",
+    "/opt/plugin/skills/establish-mcp/SKILL.md",
+    "/opt/plugin/skills/onboarding/SKILL.md",
+    "/opt/plugin/skills/help/SKILL.md",
+    "/Users/dev/.agents/skills/context7-mcp/SKILL.md",
+    "/Users/dev/.bb/runtime/global-skills/abc/skills/git/SKILL.md",
+  ]) {
+    assert.equal(
+      touchesHiddenSkill("read", { file_path: allowedPath }, false, repo),
+      false,
+      `expected allowed in oracle,collab: ${allowedPath}`,
+    );
+  }
+  for (const allowedSkill of ["oracle", "collab", "work", "reality-audit", "impeccable"]) {
+    assert.equal(touchesHiddenSkill("Skill", { skill: allowedSkill }, false, repo), false);
+    assert.equal(touchesHiddenSkill("skill", { id: allowedSkill }, false, repo), false);
+  }
+  for (const blockedSkill of [
+    "iskron",
+    "writing",
+    "weaving",
+    "standing",
+    "vahta",
+    "minding",
+    "feedback",
+  ]) {
+    assert.equal(
+      touchesHiddenSkill("Skill", { skill: blockedSkill }, false, repo),
+      true,
+      `expected Claude Skill(${blockedSkill}) blocked`,
+    );
+    assert.equal(
+      touchesHiddenSkill("skill", { id: blockedSkill }, false, repo),
+      true,
+      `expected OpenCode skill({id: "${blockedSkill}"}) blocked`,
+    );
+  }
+  assert.equal(
+    touchesHiddenSkill(
+      "grep",
+      { path: "/opt/plugin/skills/writing", pattern: "given_as" },
+      false,
+      repo,
+    ),
+    true,
+    "grep outside workspace on hidden skill dir must be blocked",
+  );
+  assert.equal(
+    touchesHiddenSkill("glob", { path: "/opt/plugin/skills/vahta", pattern: "*.md" }, false, repo),
+    true,
+    "glob outside workspace on hidden skill dir must be blocked",
+  );
+
+  // 2. Single-door layout (BRIDGE_SKILL === PRODUCT, singleDoor=true): the single door SKILL.md and narrow methods/{oracle,collab,work}.md are allowed, while raw methods/*.md and raw references/*.md remain blocked:
+  assert.equal(
+    touchesHiddenSkill("skill", { id: "iskron" }, false, repo, true),
+    false,
+    "single-door delivery must allow loading its single door skill",
+  );
+  for (const allowedSingleDoorPath of [
+    "/opt/plugin/skills/iskron/SKILL.md",
+    "/opt/plugin/skills/iskron/methods/oracle.md",
+    "/opt/plugin/skills/iskron/methods/collab.md",
+    "/opt/plugin/skills/iskron/methods/work.md",
+    "/opt/plugin/skills/iskron/methods/reality-audit.md",
+  ]) {
+    assert.equal(
+      touchesHiddenSkill("read", { filePath: allowedSingleDoorPath }, false, repo, true),
+      false,
+      `single-door path must be allowed: ${allowedSingleDoorPath}`,
+    );
+  }
+  for (const blockedSingleDoorPath of [
+    "/opt/plugin/skills/iskron/methods/writing.md",
+    "/opt/plugin/skills/iskron/methods/collaborate.md",
+    "/opt/plugin/skills/iskron/methods/autonomous.md",
+    "/opt/plugin/skills/iskron/references/door-cases.md",
+  ]) {
+    assert.equal(
+      touchesHiddenSkill("read", { filePath: blockedSingleDoorPath }, false, repo, true),
+      true,
+      `single-door raw method/ref must be blocked: ${blockedSingleDoorPath}`,
+    );
+  }
+
+  // 3. Built Claude Code hooks/hooks.json PreToolUse command enforces Skill/Read/Grep/Bash fence on narrow repo:
+  const hooksJson = JSON.parse(readFileSync(join(REPO, "hooks", "hooks.json"), "utf8"));
+  const narrowPreEntry = hooksJson.hooks.PreToolUse.find((e) => /\bSkill\b/.test(e.matcher ?? ""));
+  assert.ok(
+    narrowPreEntry,
+    "hooks/hooks.json must wire PreToolUse matcher covering Skill/Read/Bash/Grep/Glob",
+  );
+  const runPreHook = (payload) =>
+    spawnSync(narrowPreEntry.hooks[0].command, {
+      shell: true,
+      cwd: repo,
+      input: JSON.stringify({ hook_event_name: "PreToolUse", cwd: repo, ...payload }),
+      env: {
+        ...process.env,
+        CLAUDE_PLUGIN_ROOT: pluginRoot,
+        ISKRON_BRIDGE_AUTH_DIR: authDir,
+        ISKRON_BRIDGE_LANG: "ru",
+      },
+      encoding: "utf8",
+      timeout: 5000,
+    });
+
+  const deniedSkill = runPreHook({ tool_name: "Skill", tool_input: { skill: "writing" } });
+  assert.equal(deniedSkill.status, 0, deniedSkill.stderr);
+  assert.equal(
+    JSON.parse(deniedSkill.stdout).hookSpecificOutput?.permissionDecision,
+    "deny",
+    `built rituals.mjs must deny Skill(writing), got: ${deniedSkill.stdout}`,
+  );
+
+  const allowedWork = runPreHook({ tool_name: "Skill", tool_input: { skill: "work" } });
+  assert.equal(allowedWork.status, 0, allowedWork.stderr);
+  assert.equal(allowedWork.stdout.trim(), "", "built rituals.mjs must allow Skill(work)");
+
+  // 4. Built Claude Code hooks/hooks.json SessionStart(compact) stays silent in unattached repo and names two-step stand (context_restored + rules refresh) in bound repo with held seat:
+  const compactCmd = hooksJson.hooks.SessionStart.find((e) => e.matcher === "compact").hooks[0]
+    .command;
+  const runCompact = (cwdDir) =>
+    spawnSync(compactCmd, {
+      shell: true,
+      cwd: tmpdir(),
+      input: JSON.stringify({
+        session_id: "s-narrow",
+        transcript_path: "/dev/null",
+        cwd: cwdDir,
+        hook_event_name: "SessionStart",
+        source: "compact",
+      }),
+      env: {
+        ...process.env,
+        CLAUDE_PLUGIN_ROOT: pluginRoot,
+        ISKRON_BRIDGE_AUTH_DIR: authDir,
+        ISKRON_BRIDGE_LANG: "ru",
+        ISKRON_DEV_ORACLE: "collab",
+        CLAUDE_PROJECT_DIR: "",
+      },
+      encoding: "utf8",
+      timeout: 5000,
+    });
+
+  const unboundOut = runCompact(unattached);
+  assert.equal(unboundOut.status, 0, unboundOut.stderr);
+  assert.equal(
+    unboundOut.stdout,
+    "",
+    "compact hook must stay silent in an unattached repo even with ISKRON_DEV_ORACLE set",
+  );
+
+  writeFileSync(
+    join(authDir, "standings", "s1.hold"),
+    JSON.stringify({
+      realm: "@nks/nks-dev",
+      karta: 931,
+      name: "m3.skills",
+      cwd: repo,
+      client: "claude-code",
+      url: "u",
+      at: Date.now(),
+    }),
+  );
+  const boundOut = runCompact(repo);
+  assert.equal(boundOut.status, 0, boundOut.stderr);
+  assert.match(boundOut.stdout, /iskron_oracle/);
+  assert.match(boundOut.stdout, /\bwork\b/);
+  assert.match(boundOut.stdout, /context_restored=true/);
+  assert.match(boundOut.stdout, /karta="#931", name="m3\.skills"/);
+  assert.doesNotMatch(boundOut.stdout, /iskron_look|iskron_history|\brecall\b/);
 });

@@ -60,7 +60,7 @@ function inferEvent(input: HookInput): SeamLifecycleHookRequest["event"] {
     return raw;
   const tool = String(input.tool_name ?? "");
   return tool === "AskUserQuestion" ||
-    /^(?:Write|Edit|MultiEdit|NotebookEdit|Read|Bash)$/.test(tool)
+    /^(?:Write|Edit|MultiEdit|NotebookEdit|Skill|Read|Bash|Grep|Glob)$/.test(tool)
     ? "PreToolUse"
     : "SessionStart";
 }
