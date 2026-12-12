@@ -8,6 +8,7 @@ export const CONTEXT_GATE: Readonly<
     Lang,
     {
       refused: string;
+      narrowRefused: string;
       confirmed: string;
       field: string;
       storage: (why: string) => string;
@@ -25,6 +26,8 @@ export const CONTEXT_GATE: Readonly<
       `Ограда контекста не сохранена или не прочитана: ${why}. Запись не отправлена; чтение доступно. Ошибка хранения не подтверждает готовность.`,
     refused:
       "Возможно, контекст сжат (эвристика обвала заполненности). Запись не отправлена. Загрузи скилл iskron (дверь), затем повтори. Чтение доступно. Если загрузка не наблюдаема, явно подтверди перечитывание: iskron_stand(realm=<свой граф>, context_restored=true).",
+    narrowRefused:
+      "Возможно, контекст сжат (эвристика обвала заполненности). Вызов не отправлен. Загрузи узкий скилл oracle или work, затем повтори. Если загрузка не наблюдаема, явно подтверди перечитывание: iskron_stand(realm=<свой граф>, context_restored=true).",
     confirmed:
       "Перечитывание явно подтверждено для своего места и текущего поколения; запись разрешена.",
     field:
@@ -39,6 +42,8 @@ export const CONTEXT_GATE: Readonly<
       `Context recovery metadata could not be saved or read: ${why}. The write was not sent; reads remain available. Storage failure does not confirm readiness.`,
     refused:
       "Context may have been compacted (fill-collapse heuristic). The write was not sent. Load the iskron skill (the door), then retry. Reads remain available. If loading is not observable, explicitly confirm rereading: iskron_stand(realm=<your graph>, context_restored=true).",
+    narrowRefused:
+      "Context may have been compacted (fill-collapse heuristic). The call was not sent. Load the narrow skill oracle or work, then retry. If loading is not observable, explicitly confirm rereading: iskron_stand(realm=<your graph>, context_restored=true).",
     confirmed:
       "Rereading explicitly confirmed for this seat and recovery generation; writes are allowed.",
     field:
