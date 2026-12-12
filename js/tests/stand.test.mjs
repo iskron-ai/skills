@@ -3022,7 +3022,7 @@ test("iskron_stand: a header count that does not match the parsed lines blocks a
 // observed — both spellings are taken, and a name not known yet still gets the
 // recipe on the line that offers every recipe.
 const AGY_LINE =
-  /Слушать: в Antigravity CLI \(agy\) уведомления MCP спящую сессию не будят — .*run_command \(WaitMsBeforeAsync=500, IsDaemon=false, NotificationTimeoutSeconds большой или пустой\): node "[^"]+" watchdog-exit proba--931--_nks_nks-dev .*--lang ru \(выходит нулём на первом сообщении.*\); перевзводи после каждого выхода\./;
+  /Слушать: в Antigravity CLI \(agy\) уведомления MCP спящую сессию не будят — .*run_command \(WaitMsBeforeAsync=500, IsDaemon=false, NotificationTimeoutSeconds большой или пустой\): node "[^"]+" watchdog-exit proba--931--_nks_nks-dev .*--lang ru \(выходит нулём при сообщениях.*\); перевзводи сразу после каждого выхода.*прочти их все\./;
 for (const [client, expect, forbid] of [
   ["claude-code", /Слушать: под Monitor.*без Monitor — фоновой задачей/, /watchdog-codex/],
   ["codex-probe", /Слушать: в Codex внутри одной длинной команды.*без двери app-server/, /Monitor/],
@@ -3032,7 +3032,7 @@ for (const [client, expect, forbid] of [
   ["agy-cli", AGY_LINE, /Monitor|watchdog-codex/],
   [
     "stand-probe",
-    /Слушать: под Monitor.*watchdog-exit.*watchdog-codex.*в Antigravity CLI \(agy\).*перевзводи после каждого выхода\./s,
+    /Слушать: под Monitor.*watchdog-exit.*watchdog-codex.*в Antigravity CLI \(agy\).*перевзводи сразу после каждого выхода.*прочти их все\./s,
     /никогда/,
   ],
 ]) {
