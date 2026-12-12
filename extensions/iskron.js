@@ -466,7 +466,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.30.0";
+var VERSION = "8.30.1";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -824,7 +824,7 @@ var CALLBACK_EN = {
   anotherTab: () => "iskron-bridge: another tab is finishing this login — you can close this one.",
   refused: (err) => `iskron-bridge: authorization failed (${err})`,
   stillRunning: () => "iskron-bridge: the code arrived and the exchange is still running — watch the agent.",
-  failed: (failure) => `iskron-bridge: authorization failed (${failure}) — nothing was stored; the agent has the details.`,
+  failed: (failure2) => `iskron-bridge: authorization failed (${failure2}) — nothing was stored; the agent has the details.`,
   authenticated: () => "iskron-bridge: authenticated — you can close this tab.",
   abandoned: () => "iskron-bridge: the login was abandoned — nothing was stored.",
   loginOver: () => "iskron-bridge: this page belongs to a login that is over — open the link the agent gave you."
@@ -4017,13 +4017,13 @@ function groupedCounts(counted, shown, incomplete) {
   const rest = () => shown.filter((s) => !placed.has(s)).map((s) => s.text(true));
   if (!groups.length) return rest();
   if (!compactCounts())
-    return [...groups.flatMap((g) => [legacyCountLine(g, incomplete), ...under(g)]), ...rest()];
+    return [...groups.flatMap((g2) => [legacyCountLine(g2, incomplete), ...under(g2)]), ...rest()];
   if (groups.length === 1 && !incomplete)
     return [caseCountLine(groups[0]), ...under(groups[0]), ...rest()];
   const pointer = incomplete ? T().inFull("") : batchPointer(groups.flat());
   if (groups.length === 1)
     return [`${countText(groups[0], true)}; ${pointer}.`, ...under(groups[0]), ...rest()];
-  return [...groups.flatMap((g) => [countText(g, true), ...under(g)]), `${pointer}.`, ...rest()];
+  return [...groups.flatMap((g2) => [countText(g2, true), ...under(g2)]), `${pointer}.`, ...rest()];
 }
 function countsWithShown(counted, shown) {
   const asCount = shown.filter((s) => caseOf(s.frame) && !addressedToMine(s.frame));
@@ -4627,8 +4627,8 @@ function bindCallback(port) {
       server.on("error", (e) => log(`callback server: ${e.message}`));
       resolve11({
         port,
-        report: (failure) => tellBrowser(
-          failure ? words(CALLBACK).failed(esc2(failure)) : words(CALLBACK).authenticated()
+        report: (failure2) => tellBrowser(
+          failure2 ? words(CALLBACK).failed(esc2(failure2)) : words(CALLBACK).authenticated()
         ),
         close: () => {
           tellBrowser(words(CALLBACK).abandoned());
@@ -5412,6 +5412,39 @@ function runFlow(meta, cb, login, openTab, renew = true) {
   return device.first;
 }
 
+// js/bridge/preinitialize.ts
+var g = scoped(() => ({
+  phase: "inactive",
+  arrived: false,
+  waiters: [],
+  timer: null
+}));
+var WAIT_MS2 = Number(process.env[envName("BRIDGE_PRE_INIT_WAIT_MS")]) || 1e4;
+var LIMIT = 256;
+var failure = (reason) => new UpstreamError(reason, "http", null, UpstreamError.NOT_SENT);
+function finish(reason) {
+  if (g.timer) clearTimeout(g.timer);
+  g.timer = null;
+  for (const waiter of g.waiters.splice(0)) {
+    if (reason) waiter.reject(failure(reason));
+    else waiter.resolve();
+  }
+}
+async function awaitPreinitialize() {
+  if (g.phase === "inactive" || g.phase === "open" || g.phase === "failed") return;
+  if (g.phase === "expired") throw failure("initialize did not arrive");
+  if (g.phase === "closed") throw failure("session closed before initialize");
+  if (g.waiters.length >= LIMIT) throw failure("initialize queue full");
+  await new Promise((resolve11, reject) => {
+    g.waiters.push({ resolve: resolve11, reject });
+    if (!g.arrived)
+      g.timer ??= setTimeout(() => {
+        g.phase = "expired";
+        finish("initialize did not arrive");
+      }, WAIT_MS2);
+  });
+}
+
 // js/bridge/repeat.ts
 var OWN_CALL_PREFIX = `${ID_PREFIX}bridge-call-`;
 var READ_TOOLS = new Set(["look", "orient", "search", "semantic_search"].map(tool));
@@ -5549,92 +5582,92 @@ var FIXED = ((v) => v && Number(v) >= 0 && Number(v) < 1 ? Number(v) : null)(
   process.env[envName("BRIDGE_RETURN_DRAW")]
 );
 var draw = () => FIXED ?? Math.random();
-var drawnLater = (g) => Math.min(CAP_MS, STEP_MS * g.waiting) * (FIXED ?? 0.5);
-async function probeOutcome(g) {
-  for (let p = g.probe; p; p = g.probe) {
+var drawnLater = (g2) => Math.min(CAP_MS, STEP_MS * g2.waiting) * (FIXED ?? 0.5);
+async function probeOutcome(g2) {
+  for (let p = g2.probe; p; p = g2.probe) {
     const down = await p;
     if (down instanceof DownError) throw down;
   }
 }
 var gates = /* @__PURE__ */ new Map();
 var gateOf = (server) => {
-  let g = gates.get(server);
-  if (!g) gates.set(server, g = { probe: null, waiting: 0, returns: 0, out: 0, turns: [] });
-  return g;
+  let g2 = gates.get(server);
+  if (!g2) gates.set(server, g2 = { probe: null, waiting: 0, returns: 0, out: 0, turns: [] });
+  return g2;
 };
-async function turn(g) {
-  if (g.out < AT_ONCE && !g.turns.length) return void g.out++;
-  await new Promise((r) => g.turns.push(r));
+async function turn(g2) {
+  if (g2.out < AT_ONCE && !g2.turns.length) return void g2.out++;
+  await new Promise((r) => g2.turns.push(r));
 }
-async function slot(g) {
+async function slot(g2) {
   const end = stayAt(() => 0);
   try {
-    await turn(g);
+    await turn(g2);
   } finally {
     end();
   }
 }
-function done(g) {
-  const next = g.turns.shift();
+function done(g2) {
+  const next = g2.turns.shift();
   if (next)
     next();
-  else g.out--;
+  else g2.out--;
 }
-async function knocked(g, knock) {
+async function knocked(g2, knock) {
   try {
     return await knock();
   } finally {
-    done(g);
+    done(g2);
   }
 }
 async function throughGate(server, knock, kind2 = "return") {
-  const g = gateOf(server);
+  const g2 = gateOf(server);
   if (kind2 === "tail") {
     const end = stayAt(() => 0);
     try {
-      await probeOutcome(g);
-      await turn(g);
+      await probeOutcome(g2);
+      await turn(g2);
     } finally {
       end();
     }
-    return knocked(g, knock);
+    return knocked(g2, knock);
   }
-  if (kind2 === "open" && !g.probe && g.waiting === 0 && g.out < AT_ONCE) {
-    g.out++;
-    return knocked(g, knock);
+  if (kind2 === "open" && !g2.probe && g2.waiting === 0 && g2.out < AT_ONCE) {
+    g2.out++;
+    return knocked(g2, knock);
   }
-  if (kind2 === "return" && !g.probe && g.returns === 0) {
+  if (kind2 === "return" && !g2.probe && g2.returns === 0) {
     log("return gate: this session is the machine's probe");
-    g.returns++;
-    const run = slot(g).then(() => knocked(g, knock));
-    g.probe = run.then(
+    g2.returns++;
+    const run = slot(g2).then(() => knocked(g2, knock));
+    g2.probe = run.then(
       () => null,
       (e) => e instanceof DownError ? e : null
     );
     try {
       return await run;
     } finally {
-      await g.probe;
-      g.probe = null;
-      g.returns--;
+      await g2.probe;
+      g2.probe = null;
+      g2.returns--;
     }
   }
-  if (kind2 === "return") g.returns++;
+  if (kind2 === "return") g2.returns++;
   const came = Date.now();
   try {
-    g.waiting++;
+    g2.waiting++;
     try {
-      const forProbe = stayAt(() => kind2 === "return" ? drawnLater(g) : 0);
+      const forProbe = stayAt(() => kind2 === "return" ? drawnLater(g2) : 0);
       try {
-        await probeOutcome(g);
+        await probeOutcome(g2);
       } finally {
         forProbe();
       }
-      if (kind2 === "return" || g.waiting > AT_ONCE) {
-        const window = Math.min(CAP_MS, STEP_MS * g.waiting);
+      if (kind2 === "return" || g2.waiting > AT_ONCE) {
+        const window = Math.min(CAP_MS, STEP_MS * g2.waiting);
         const wait = Math.floor(draw() * window);
         log(
-          `return gate: ${g.waiting} waiting — this one goes in ${wait} ms (window ${window} ms)`
+          `return gate: ${g2.waiting} waiting — this one goes in ${wait} ms (window ${window} ms)`
         );
         const until = Date.now() + wait;
         const delayed = stayAt(() => until - Date.now());
@@ -5645,15 +5678,15 @@ async function throughGate(server, knock, kind2 = "return") {
         }
       }
       const from = Date.now();
-      await slot(g);
+      await slot(g2);
       const now2 = Date.now();
       log(`return gate: admitted after ${now2 - came} ms (waited for slot ${now2 - from} ms)`);
     } finally {
-      g.waiting--;
+      g2.waiting--;
     }
-    return await knocked(g, knock);
+    return await knocked(g2, knock);
   } finally {
-    if (kind2 === "return") g.returns--;
+    if (kind2 === "return") g2.returns--;
   }
 }
 
@@ -5956,11 +5989,14 @@ var seatLeftJudgedBy = (judge) => {
 };
 var NO_CARRIER = { carry: () => false, answer: () => {
 } };
-var post2 = (msg, heard, internal = false) => withCapabilities(
-  msg,
-  heard,
-  (m, h, caps) => internal ? postOnceInner(m, h, caps, NO_CARRIER) : postOnce(m, h, caps)
-);
+var post2 = async (msg, heard, internal = false) => {
+  if (msg.method !== "initialize" && !unnamedSeatRefusal(msg)) await awaitPreinitialize();
+  return withCapabilities(
+    msg,
+    heard,
+    (m, h, caps) => internal ? postOnceInner(m, h, caps, NO_CARRIER) : postOnce(m, h, caps)
+  );
+};
 async function postOnce(msg, heard, caps) {
   await withRestoredCarrier((carrier) => postOnceInner(msg, heard, caps, carrier), msg);
 }
@@ -6405,7 +6441,7 @@ var trimOf = (sent, doing, message) => ({
   cut: cutOf2(sent, doing)
 });
 var TRIMMED = "trimmed_to_limit";
-var LIMIT = 64;
+var LIMIT2 = 64;
 var obj3 = (v) => v && typeof v === "object" ? v : {};
 function trimToWord(text4, max) {
   const chars = [...text4];
@@ -6423,14 +6459,14 @@ function acceptedIn(body, sent) {
   const w = obj3(warnings.find((x) => obj3(x).code === TRIMMED));
   const told = typeof parsed.doing === "string" ? parsed.doing : null;
   if (!w.code) return told === null ? {} : { doing: told };
-  const doing = told ?? trimToWord(sent, LIMIT);
+  const doing = told ?? trimToWord(sent, LIMIT2);
   const message = typeof w.message === "string" ? w.message.trim() : "";
   return { doing, trimmed: trimOf(sent, doing, message) };
 }
 function byTick(url, text4, scope) {
   if (!tickFor(url, scope, { status: text4 })) return null;
-  if ([...text4].length <= LIMIT) return { ok: true, body: "", doing: text4 };
-  const doing = trimToWord(text4, LIMIT);
+  if ([...text4].length <= LIMIT2) return { ok: true, body: "", doing: text4 };
+  const doing = trimToWord(text4, LIMIT2);
   toldTrim(doing);
   return { ok: true, body: "", doing, trimmed: trimOf(text4, doing, "") };
 }
@@ -9419,20 +9455,20 @@ import { connect as connect2 } from "node:net";
 function sendHook(socketPath, cwd, build, req, timeoutMs) {
   return new Promise((resolve11) => {
     let done2 = false;
-    const finish = (v) => {
+    const finish2 = (v) => {
       if (done2) return;
       done2 = true;
       clearTimeout(timer);
       so.destroy();
       resolve11(v);
     };
-    const timer = setTimeout(() => finish(null), timeoutMs);
+    const timer = setTimeout(() => finish2(null), timeoutMs);
     timer.unref?.();
     const so = connect2(socketPath);
     let buf = "";
     so.setEncoding("utf8");
-    so.on("error", () => finish(null));
-    so.on("close", () => finish(null));
+    so.on("error", () => finish2(null));
+    so.on("close", () => finish2(null));
     so.on("connect", () => {
       const hello = {
         t: "hello",
@@ -9455,9 +9491,9 @@ function sendHook(socketPath, cwd, build, req, timeoutMs) {
       if (nl < 0) return;
       try {
         const f = JSON.parse(buf.slice(0, nl).trim());
-        finish(f?.t === "welcome" && f.hook ? f.hook : null);
+        finish2(f?.t === "welcome" && f.hook ? f.hook : null);
       } catch {
-        finish(null);
+        finish2(null);
       }
     });
   });

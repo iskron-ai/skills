@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.30.1](https://github.com/iskron-ai/skills/compare/v8.30.0...v8.30.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **bridge:** a successor daemon never re-posts a refusal, and no message goes upstream before initialize ([#1030](https://github.com/iskron-ai/skills/issues/1030)) ([2d66c83](https://github.com/iskron-ai/skills/commit/2d66c836c47dfc56c0ba1d22e2e8eeac481051a4))
+* **watchdog:** one watchdog-exit wake carries every unseen frame; agy re-arms after each exit ([#1036](https://github.com/iskron-ai/skills/issues/1036)) ([adb9522](https://github.com/iskron-ai/skills/commit/adb9522a2ae2b7e6621677ba49e2f91f70d78161))
+
 ## [8.30.0](https://github.com/iskron-ai/skills/compare/v8.29.2...v8.30.0) (2026-12-11)
 
 
