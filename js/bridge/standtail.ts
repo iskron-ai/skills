@@ -20,6 +20,7 @@ import { hasSettings, isNarrowOracle } from "./capabilities.ts";
 import { CFG } from "./config.ts";
 import { awaitHello } from "./hold.ts";
 import { H, holderGeneration } from "./holdstate.ts";
+import { isOrchestraLaunch } from "./orchestra-launch.ts";
 import { withFullCapMindCall } from "./ownmind.ts";
 import { apiRealmList } from "./realmapi.ts";
 import { canonRealm, sameRealm } from "./realms.ts";
@@ -228,7 +229,7 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
           mig.dropped.join(", "),
         );
       }
-      if (!CFG.satellite && !given.realityHolons.has(realityKey)) {
+      if (!CFG.satellite && !isOrchestraLaunch() && !given.realityHolons.has(realityKey)) {
         const top = cwd ? repoRoot(cwd) : null;
         realityMigrate = await realityMigrationSlice(callTool, {
           realm,
