@@ -11,6 +11,7 @@ import { envName, HOME_DIR } from "../delivery/product.ts";
 import { findBindingUpward } from "./binding.ts";
 import { readServerFlowMode } from "./flow-mode.ts";
 import { canonFolder } from "./folderreg.ts";
+import { envHookCapabilities, isCommandBinding, parseSwitchValue } from "./hook-client-caps.ts";
 import { envOf } from "./scope.ts";
 
 const defaultAuthDir = (): string =>
@@ -21,31 +22,6 @@ const DEV_FLAG_FILE = "dev-oracle.json";
 interface DevOracleStore {
   global?: string | boolean;
   folders?: Record<string, string | boolean>;
-}
-
-function parseSwitchValue(raw: string | boolean | undefined): string | null | undefined {
-  if (raw === undefined) return undefined;
-  if (typeof raw === "boolean") return raw ? "oracle,case" : null;
-  const clean = raw.trim().toLowerCase();
-  if (!clean) return undefined;
-  if (["0", "false", "off", "no", "none"].includes(clean)) return null;
-  if (clean === "command" || clean === "graph,collab") return "graph,collab";
-  if (clean === "collab" || clean === "secretary") return "oracle,collab";
-  if (clean === "oracle-only" || clean === "pure-oracle") return "oracle";
-  if (clean === "oracle,case" || ["1", "true", "on", "yes", "oracle", "mediator"].includes(clean))
-    return "oracle,case";
-  const parts = clean
-    .split(",")
-    .map((part) => part.trim())
-    .filter(Boolean);
-  if (
-    parts.length &&
-    parts.every((part) =>
-      ["graph", "case", "settings", "oracle", "collab", "secretary"].includes(part),
-    )
-  )
-    return [...new Set(parts)].join(",");
-  return undefined;
 }
 
 function readDevOracleStore(authDir = defaultAuthDir()): DevOracleStore {
@@ -75,22 +51,7 @@ export function devOracleCapabilities(
 
   try {
     const bound = findBindingUpward(dir, { ...COVER, noMigrate: true }, authDir);
-    let command = false;
-    if (bound?.source === "file") {
-      try {
-        const yaml = readFileSync(join(bound.dir, COVER.bindingFile), "utf8");
-        command = /^\s*role_tier:\s*["']?command\b/im.test(yaml);
-        const list =
-          /^(?:command_roles):\s*\[([^\]]*)\]/m.exec(yaml)?.[1] ??
-          /^(?:command_roles):\s*\n((?:[ \t]+-[^\n]*\n?)*)/m.exec(yaml)?.[1] ??
-          "";
-        const role = bound.data.agent_role?.replace(/^#/, "");
-        if (role && list.split(/[\s,[\]"']+/).some((s) => s.replace(/^#/, "") === role))
-          command = true;
-      } catch {
-        /* Missing binding is non-fatal. */
-      }
-    }
+    const command = isCommandBinding(bound);
 
     const store = readDevOracleStore(authDir);
     const serverMode = readServerFlowMode(authDir, expectedServerUrl);
@@ -169,10 +130,8 @@ export function hookClientCapabilities(
   dir: string,
   authDir = defaultAuthDir(),
 ): string | undefined {
-  const explicit = envOf(envName("BRIDGE_CAPABILITIES"))?.trim();
-  if (explicit) return explicit;
-  if (!envOf(envName("DEV_ORACLE"))?.trim() && !envOf(envName("BRIDGE_URL"))?.trim()) {
-    return undefined;
-  }
+  const fromEnv = envHookCapabilities(dir, authDir);
+  if (fromEnv) return fromEnv;
+  if (!envOf(envName("BRIDGE_URL"))?.trim()) return undefined;
   return devOracleCapabilities(dir, authDir) ?? "raw";
 }

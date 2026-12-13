@@ -6,7 +6,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { envName, HOME_BRIDGE_FILE, HOME_DIR } from "../delivery/index.ts";
+import { hookClientCapabilities } from "../shared/dev-oracle.ts";
 import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
+import { isDelegatedHookPayload } from "../shared/memory-hook-spawn.ts";
 import type { SeamLifecycleHookRequest } from "../shared/seam.ts";
 import { seamSocketPath } from "../shared/seam-entrance.ts";
 import { sendHook } from "../shared/seam-hook-client.ts";
@@ -106,13 +108,18 @@ export async function runCodexHook(argv: string[]): Promise<void> {
     const toolName = typeof input.tool_name === "string" ? input.tool_name : "";
     const cmd = shellCommandOf(input.tool_input);
     const lang = process.env[envName("BRIDGE_LANG")];
+    const userPrompt = typeof input.prompt === "string" ? input.prompt : undefined;
+    const transcriptPath =
+      typeof input.transcript_path === "string" ? input.transcript_path : undefined;
+    const capabilities = hookClientCapabilities(dir, authDir);
+    const delegated = isDelegatedHookPayload({ cwd: dir, userPrompt, transcriptPath });
     const req: SeamLifecycleHookRequest = {
       harness: "codex",
       event,
       cwd: dir,
       source: typeof input.source === "string" ? input.source : "startup",
       ...(lang ? { lang } : {}),
-      ...(typeof input.prompt === "string" ? { user_prompt: input.prompt } : {}),
+      ...(userPrompt !== undefined ? { user_prompt: userPrompt } : {}),
       ...(toolName ? { tool_name: toolName } : {}),
       ...(input.tool_input && typeof input.tool_input === "object"
         ? { tool_input: input.tool_input }
@@ -120,10 +127,10 @@ export async function runCodexHook(argv: string[]): Promise<void> {
       ...(event === "PostToolUse" && (SHELL_TOOLS.has(toolName) || !!cmd)
         ? { shell_calls: [{ command: cmd, ...shellOutput(input.tool_response) }] }
         : {}),
-      ...(typeof input.transcript_path === "string"
-        ? { transcript_path: input.transcript_path }
-        : {}),
+      ...(transcriptPath !== undefined ? { transcript_path: transcriptPath } : {}),
       ...(input.stop_hook_active === true ? { stop_hook_active: true } : {}),
+      ...(capabilities ? { capabilities } : {}),
+      ...(delegated ? { delegated: true } : {}),
     };
     const daemon = await sendHook(seamSocketPath(authDir), dir, HOOK_BUILD, req, TIMEOUT_MS);
     const reply = daemon?.evaluated

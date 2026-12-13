@@ -152,6 +152,8 @@ export interface SeamAgyHookRequest {
   transcript_path?: string;
   /** True once on the first PreInvocation after a new CHECKPOINT compaction entry (#12141, #12944). */
   context_restored?: boolean;
+  capabilities?: string;
+  delegated?: boolean;
 }
 
 export interface SeamHookResponse {

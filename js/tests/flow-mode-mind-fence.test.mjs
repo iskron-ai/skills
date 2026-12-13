@@ -41,7 +41,13 @@ import { readServerFlowMode, writeServerFlowMode } from "../shared/flow-mode.ts"
 import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
 import { newScope, runIn } from "../shared/scope.ts";
 import { daemonEnv, isSessionEnvKey } from "../shared/seam.ts";
-import { BUILT_ONBOARD_HOOK, BUILT_PLUGIN, BUILT_RITUALS_HOOK, REPO } from "./built.mjs";
+import {
+  BUILT_AGY_HOOK,
+  BUILT_ONBOARD_HOOK,
+  BUILT_PLUGIN,
+  BUILT_RITUALS_HOOK,
+  REPO,
+} from "./built.mjs";
 import { alive, daemonPids } from "./mux-kit.mjs";
 import { FILE, NODE, PAT, setup, stand, textOf, until } from "./ownseat-kit.mjs";
 import { entrance } from "./status-kit.mjs";
@@ -2229,6 +2235,20 @@ test("round-2 B1: daemonEnv strips ISKRON_SPAWNED_FOR, rituals.mjs forwards dele
     }),
   });
   assert.equal(hookRes.status, 0, hookRes.stderr);
+  const codexSpawnHook = spawnSync(NODE, [FILE, "codex-hook"], {
+    cwd: repo,
+    env: {
+      ...daemonEnvClean,
+      ISKRON_SPAWNED_FOR: SPAWN_ENV_VAL,
+    },
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "Stop",
+      cwd: repo,
+      transcript_path: plainTr,
+    }),
+  });
+  assert.equal(codexSpawnHook.status, 0, codexSpawnHook.stderr);
   await new Promise((r) => setTimeout(r, 250));
   let sentinelContent = "";
   try {
@@ -2237,7 +2257,7 @@ test("round-2 B1: daemonEnv strips ISKRON_SPAWNED_FOR, rituals.mjs forwards dele
   assert.equal(
     sentinelContent,
     "",
-    "live daemon must not spawn detached memory-sync when rituals.mjs client has ISKRON_SPAWNED_FOR",
+    "live daemon must not spawn detached memory-sync when rituals.mjs or codex-hook client has ISKRON_SPAWNED_FOR",
   );
   assert.equal(
     llmCalls,
@@ -2421,6 +2441,87 @@ test("round-2 B2: ISKRON_DEV_ORACLE=0 overrides server-flow-mode.json='mediated'
     compactHook.stdout,
     /iskron_oracle/,
     `onboard.mjs compact with ISKRON_DEV_ORACLE=0 and live daemon must not emit narrow oracle recovery: ${compactHook.stdout}`,
+  );
+
+  // 4. codex-hook and agy-hook against the SAME live daemon:
+  //    mediated without ISKRON_DEV_ORACLE -> denies hidden skill read;
+  //    with ISKRON_DEV_ORACLE=0 -> allows hidden skill read and emits classic SessionStart!
+  const codexMediated = spawnSync(NODE, [FILE, "codex-hook"], {
+    cwd: repo,
+    env: baseEnv,
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "PreToolUse",
+      cwd: repo,
+      tool_name: "Skill",
+      tool_input: { skill: "writing" },
+    }),
+  });
+  assert.equal(codexMediated.status, 0, codexMediated.stderr);
+  assert.equal(JSON.parse(codexMediated.stdout).hookSpecificOutput?.permissionDecision, "deny");
+
+  const codexClassic = spawnSync(NODE, [FILE, "codex-hook"], {
+    cwd: repo,
+    env: { ...baseEnv, ISKRON_DEV_ORACLE: "0" },
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "PreToolUse",
+      cwd: repo,
+      tool_name: "Skill",
+      tool_input: { skill: "writing" },
+    }),
+  });
+  assert.equal(codexClassic.status, 0, codexClassic.stderr);
+  assert.doesNotMatch(
+    codexClassic.stdout,
+    /deny/,
+    `codex-hook PreToolUse(Skill: "writing") must NOT be denied with ISKRON_DEV_ORACLE=0 and live daemon: ${codexClassic.stdout}`,
+  );
+
+  const agyMediated = spawnSync(NODE, [BUILT_AGY_HOOK, "PreToolUse"], {
+    cwd: repo,
+    env: baseEnv,
+    encoding: "utf8",
+    input: JSON.stringify({
+      conversationId: "b2-agy-mediated",
+      cwd: repo,
+      toolCall: { name: "read_file", args: { Path: "/external/skills/writing/SKILL.md" } },
+    }),
+  });
+  assert.equal(agyMediated.status, 0, agyMediated.stderr);
+  assert.equal(JSON.parse(agyMediated.stdout).decision, "deny");
+
+  const agyClassicPre = spawnSync(NODE, [BUILT_AGY_HOOK, "PreToolUse"], {
+    cwd: repo,
+    env: { ...baseEnv, ISKRON_DEV_ORACLE: "0" },
+    encoding: "utf8",
+    input: JSON.stringify({
+      conversationId: "b2-agy-classic",
+      cwd: repo,
+      toolCall: { name: "read_file", args: { Path: "/external/skills/writing/SKILL.md" } },
+    }),
+  });
+  assert.equal(agyClassicPre.status, 0, agyClassicPre.stderr);
+  assert.equal(
+    JSON.parse(agyClassicPre.stdout).decision,
+    "allow",
+    `agy-hook PreToolUse must allow hidden skill read under ISKRON_DEV_ORACLE=0 and live daemon: ${agyClassicPre.stdout}`,
+  );
+
+  const agyClassicStart = spawnSync(NODE, [BUILT_AGY_HOOK, "SessionStart"], {
+    cwd: repo,
+    env: { ...baseEnv, ISKRON_DEV_ORACLE: "0" },
+    encoding: "utf8",
+    input: JSON.stringify({
+      conversationId: "b2-agy-classic",
+      cwd: repo,
+    }),
+  });
+  assert.equal(agyClassicStart.status, 0, agyClassicStart.stderr);
+  assert.doesNotMatch(
+    agyClassicStart.stdout,
+    /iskron_oracle/,
+    `agy-hook SessionStart under ISKRON_DEV_ORACLE=0 and live daemon must not inject narrow oracle startup: ${agyClassicStart.stdout}`,
   );
 });
 
