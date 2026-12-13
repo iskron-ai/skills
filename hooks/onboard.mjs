@@ -418,7 +418,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.31.1";
+var VERSION = "8.32.0";
 
 // js/delivery/words/compaction.ts
 var role = (karta, none) => {

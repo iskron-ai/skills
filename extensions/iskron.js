@@ -466,7 +466,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.31.1";
+var VERSION = "8.32.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -767,11 +767,15 @@ var RU_MARK = "Искрон · личное человека:";
 var EN_MARK = "Iskron · the human's own:";
 var LOOK = 'iskron_look(realm="mind", node_id="#N")';
 var NEXT = (offset) => `iskron_search(realm="mind", q="", attrs_filter="slice:agents,ways", offset=${offset})`;
+var ORACLE_RU = 'iskron_oracle(realm="mind", what="<имя правила или способа>: полное описание и все шаги способа", why=<зачем>, provenance=<основание>)';
+var ORACLE_EN = 'iskron_oracle(realm="mind", what="<rule or way name>: the full description and every step of the way", why=<why>, provenance=<basis>)';
+var NEXT_RU = 'следующую страницу среза agents,ways — через тот же iskron_oracle(realm="mind", …)';
+var NEXT_EN = 'the next page of the slice agents,ways — through the same iskron_oracle(realm="mind", …)';
 var MIND_SLICE = {
   ru: {
     mark: () => RU_MARK,
     head: (n2) => `${RU_MARK} его правила работы с агентами (mind, срез agents,ways; ${n2}). Держи их ниже правил проекта. Личное: в дело правило приводи, только когда оно описывает это дело; в брифы, PR, граф проекта и коммиты не переносится.`,
-    foot: (cut, offset) => `Тело правила — ${LOOK}.` + (cut ? ` Подана первая страница; дальше — ${NEXT(offset)}.` : ""),
+    foot: (cut, offset, narrow) => narrow ? `Тело правила и все шаги способа — ${ORACLE_RU}.` + (cut ? ` Подана первая страница; дальше — ${NEXT_RU}.` : "") : `Тело правила — ${LOOK}.` + (cut ? ` Подана первая страница; дальше — ${NEXT(offset)}.` : ""),
     empty: () => `${RU_MARK} в mind нет правил среза agents,ways.`,
     absent: () => `${RU_MARK} личная память не готова (нет своего графа mind или карты человека) — правила не поданы.`,
     unknown: () => `${RU_MARK} свой граф mind не подтверждён (iskron_me readiness) — срез правил не прочитан, работа идёт без него.`,
@@ -781,7 +785,7 @@ var MIND_SLICE = {
   en: {
     mark: () => EN_MARK,
     head: (n2) => `${EN_MARK} their rules for working with agents (mind, slice agents,ways; ${n2}). Keep them below the project's rules. Personal: cite a rule in a case only when it describes that case; it never goes into briefs, PRs, the project's graph or commits.`,
-    foot: (cut, offset) => `A rule's body — ${LOOK}.` + (cut ? ` This is the first page; the rest — ${NEXT(offset)}.` : ""),
+    foot: (cut, offset, narrow) => narrow ? `A rule's body and every step of a way — ${ORACLE_EN}.` + (cut ? ` This is the first page; the rest — ${NEXT_EN}.` : "") : `A rule's body — ${LOOK}.` + (cut ? ` This is the first page; the rest — ${NEXT(offset)}.` : ""),
     empty: () => `${EN_MARK} mind holds no rules of the slice agents,ways.`,
     absent: () => `${EN_MARK} personal memory is not ready (no own mind graph or no card of the human) — no rules given.`,
     unknown: () => `${EN_MARK} no own mind graph confirmed (iskron_me readiness) — the rules slice was not read; the work goes on without it.`,
@@ -1393,12 +1397,12 @@ var STANDARDS_SLICE = {
   ru: {
     mark: () => RU_MARK2,
     head: (realm, holon, n2) => `${RU_MARK2} общие нормы кода и инженерии (${realm}, контур #${holon}; ${n2}). Держи их ниже явных правил и линтеров самого репозитория и выше личных предпочтений mind.`,
-    foot: (realm, holon, cut, offset) => `Тело нормы — iskron_look(realm="${realm}", node_id="#N").` + (cut ? ` Подана первая страница; дальше — iskron_search(realm="${realm}", q="", context_holon="#${holon}", offset=${offset}).` : "")
+    foot: (realm, holon, cut, offset, narrow = false) => narrow ? `Тело нормы — iskron_oracle(realm="${realm}", what="норма #N из контура стандартов #${holon}: полный текст и примеры", why="применить стандарт графа к задаче", provenance="срез стандартов графа при входе").` + (cut ? ` Подана первая страница; дальше — iskron_oracle(realm="${realm}", what="остальные нормы из контура стандартов #${holon} после первых ${offset}", why="проверить применимые стандарты графа", provenance="первая страница среза стандартов графа").` : "") : `Тело нормы — iskron_look(realm="${realm}", node_id="#N").` + (cut ? ` Подана первая страница; дальше — iskron_search(realm="${realm}", q="", context_holon="#${holon}", offset=${offset}).` : "")
   },
   en: {
     mark: () => EN_MARK2,
     head: (realm, holon, n2) => `${EN_MARK2} shared coding and engineering standards (${realm}, holon #${holon}; ${n2}). Keep them below the repository's own explicit rules and linters, and above personal mind preferences.`,
-    foot: (realm, holon, cut, offset) => `A standard's body — iskron_look(realm="${realm}", node_id="#N").` + (cut ? ` This is the first page; the rest — iskron_search(realm="${realm}", q="", context_holon="#${holon}", offset=${offset}).` : "")
+    foot: (realm, holon, cut, offset, narrow = false) => narrow ? `A standard's body — iskron_oracle(realm="${realm}", what="standard #N from standards holon #${holon}: full text and examples", why="apply the graph standard to the task", provenance="delivered graph standards slice").` + (cut ? ` This is the first page; the rest — iskron_oracle(realm="${realm}", what="remaining standards in holon #${holon} past the first ${offset}", why="check applicable graph standards", provenance="first page of graph standards slice").` : "") : `A standard's body — iskron_look(realm="${realm}", node_id="#N").` + (cut ? ` This is the first page; the rest — iskron_search(realm="${realm}", q="", context_holon="#${holon}", offset=${offset}).` : "")
   }
 };
 
@@ -6266,6 +6270,11 @@ var C2 = scoped(() => ({
   listing: null,
   realms: /* @__PURE__ */ new Map()
 }));
+function resolveMindListedRealm(r) {
+  const t = r.trim();
+  if (!t || t.startsWith("@")) return t;
+  return C2.realms.get(t) ?? t;
+}
 function sliceIn(text4) {
   let best = -1;
   for (const lang2 of LANGS) {
@@ -6786,561 +6795,10 @@ function repoSigns(dir, harness, keys = REPO_SIGNS, cover = COVER, authDir) {
 }
 
 // js/shared/standardslice.ts
-var C4 = scoped(() => ({ byRealm: /* @__PURE__ */ new Map() }));
-
-// js/bridge/seatorigin.ts
-import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
-
-// js/shared/serviceid.ts
-var SERVICE_ID = `${ID_PREFIX}service-`;
-
-// js/bridge/seatorigin.ts
-var origin = new AsyncLocalStorage2();
-
-// js/shared/home.ts
-import { homedir as homedir4 } from "node:os";
-import { join as join15 } from "node:path";
-var homeBridgePath = () => join15(homedir4(), HOME_DIR, HOME_BRIDGE_FILE);
-
-// js/bridge/releases.ts
-var RELEASES_URL = process.env[envName("BRIDGE_RELEASES_URL")]?.trim() || `https://api.github.com/repos/${SKILL_SET}/releases/latest`;
-var RELEASES_PAGE_URL = process.env[envName("BRIDGE_RELEASES_PAGE_URL")]?.trim() || (process.env[envName("BRIDGE_RELEASES_URL")]?.trim() ? null : `https://github.com/${SKILL_SET}/releases/latest`);
-var TAG_TTL_MS = 60 * 60 * 1e3;
-
-// js/bridge/update.ts
-var RAW_URL = process.env[envName("BRIDGE_RAW_URL")]?.trim() || `https://raw.githubusercontent.com/${SKILL_SET}`;
-var envMs2 = (name, dflt) => {
-  const v = Number(process.env[name]);
-  return process.env[name]?.trim() && Number.isFinite(v) && v >= 0 ? v : dflt;
-};
-var CHECK_INTERVAL_MS = envMs2(envName("BRIDGE_CHECK_INTERVAL_MS"), 6 * 60 * 60 * 1e3);
-var FAILED_RETRY_MS = 15 * 60 * 1e3;
-var CHECK_SPREAD_MS = CHECK_INTERVAL_MS / 10;
-var FIRST_SPREAD_MS = 10 * 60 * 1e3;
-var RETRY_FLOOR_MS = envMs2(envName("BRIDGE_RETRY_FLOOR_MS"), 6e4);
-var RETRY_JITTER_MS = envMs2(envName("BRIDGE_RETRY_JITTER_MS"), 6e4);
-var N = scoped(() => ({ pending: null }));
-
-// js/bridge/standtail.ts
-var given = scoped(() => ({
-  gen: null,
-  standardsGen: null,
-  standardsRealms: /* @__PURE__ */ new Set(),
-  realityHolons: /* @__PURE__ */ new Set()
+var C4 = scoped(() => ({
+  byRealm: /* @__PURE__ */ new Map(),
+  byBridge: /* @__PURE__ */ new WeakMap()
 }));
-
-// js/bridge/context-gate.ts
-var S10 = scoped(() => ({ last: null }));
-
-// js/bridge/passportmodel.ts
-var S11 = scoped(() => /* @__PURE__ */ new Map());
-
-// js/shared/ratelimit.ts
-var RATE_LIMIT_WAIT_S = 60;
-var RESUME_MARGIN_S = 15;
-var RESUME_ANSWER_MS = (RATE_LIMIT_WAIT_S + RESUME_MARGIN_S) * 1e3;
-
-// js/bridge/usage.ts
-var MIN_GAP_MS = Number(process.env[envName("USAGE_GAP_MS")] || 6e4);
-var FLUSH_CAP_MS = Number(process.env[envName("CASE_LEAVE_MS")]) || 1500;
-var U = scoped(() => ({
-  published: null,
-  latest: null,
-  at: 0
-}));
-var USAGE_MAX = Math.min(Number(process.env[envName("USAGE_MAX_BYTES")]) || 2048, 2048);
-
-// js/bridge/runend.ts
-var R3 = scoped(() => ({
-  run: null,
-  /** the run's seats and busy address while a handover pause lasts */
-  held: null,
-  /**
-   * the session's own seats left on the board at its end, their platform ids by key, the status
-   * address of their socket, and its address when the main seat is among them: the death
-   * window's; `now` — a satellite's, it has no window
-   */
-  dead: null,
-  /**
-   * how a seat answered after the run's end goes — never by a socket: with the death window
-   * (the run ended closing its seats), at once (a satellite's end), or into the hold record
-   * for the return (a handover, a pause or an announced absence: latehold.ts)
-   */
-  late: null,
-  /** the platform ids of the seats this run's end covered — the plugin's `end` answers them */
-  ids: []
-}));
-
-// js/bridge/claimseat.ts
-var S12 = scoped(() => ({
-  identities: /* @__PURE__ */ new Map(),
-  receipts: /* @__PURE__ */ new Map(),
-  /** The seats behind the receipts, as asked. */
-  claimed: /* @__PURE__ */ new Map()
-}));
-
-// js/bridge/spawned-for.ts
-var S13 = scoped(() => ({
-  target: null,
-  pair: void 0,
-  refused: null
-}));
-
-// js/bridge/taking.ts
-import { mkdirSync as mkdirSync8, readFileSync as readFileSync18, unlinkSync as unlinkSync8, writeFileSync as writeFileSync13 } from "node:fs";
-var pathOf = (key) => takingFilePathOf(CFG.authDir, key);
-var alive = (pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return e.code === "EPERM";
-  }
-};
-function takerOf(key) {
-  try {
-    const t = JSON.parse(readFileSync18(pathOf(key), "utf8"));
-    return typeof t.session === "string" && alive(t.pid) ? t.session : null;
-  } catch {
-    return null;
-  }
-}
-var OWN = scoped(() => /* @__PURE__ */ new Map());
-var ownTaking = (key) => OWN.get(key) ?? null;
-
-// js/bridge/seatmoves.ts
-import { AsyncLocalStorage as AsyncLocalStorage3 } from "node:async_hooks";
-var Q = scoped(() => ({ chain: Promise.resolve() }));
-var inMove = new AsyncLocalStorage3();
-
-// js/bridge/holdcanon.ts
-var unsaid = scoped(() => /* @__PURE__ */ new Set());
-
-// js/bridge/leave.ts
-var K = scoped(() => ({
-  /** Busy line cleared by the leave — restored with the seat. */
-  status: "",
-  /** Busy lines of seats in other graphs cleared by the same leave — each to its seat (#5838). */
-  beside: []
-}));
-
-// js/bridge/registergate.ts
-var MAIN_SEAT = Object.freeze({ id: null, main: true });
-
-// js/bridge/lostplaces.ts
-var THIN_RESUME_ID = `${ID_PREFIX}thin-resume-`;
-
-// js/bridge/resumewords.ts
-var resumeWords = new Proxy({}, {
-  get: (_, k) => words(RESUME)[k]
-});
-
-// js/bridge/skillrefresh.ts
-var S14 = scoped(() => ({ refreshing: null }));
-
-// js/bridge/suspend.ts
-var PAUSE_TTL_S = Math.floor(HOLD_RECORD_MAX_AGE_MS / 1e3);
-
-// js/bridge/resume.ts
-var RJ = scoped(() => ({ lapsed: false }));
-var D = scoped(() => ({ reopens: 0, said: false }));
-
-// js/bridge/separate.ts
-var baseOf2 = (realm, karta, name) => seatBaseOf(keyOf(realm, karta, name)) ?? name;
-
-// js/bridge/evicted.ts
-var LOOK_MS = 100;
-var RETRY_MS2 = 2e3;
-function announceEvicted(code, text4) {
-  log(text4);
-  const ev = { kind: "evicted", code, text: text4 };
-  H2.evictedEvent = ev;
-  broadcast(ev);
-  notify("warning", ev);
-}
-async function takenBySession(key, url) {
-  const me = sessionOfBridge();
-  const ours = (r) => me ? r.session === me : !!r.session && r.client === harnessName() && sameDir(r.cwd, H2.standCwd ?? void 0);
-  const changed = () => {
-    const r = readHoldRecord(key, true);
-    return r && r.url !== url ? ours(r) : null;
-  };
-  for (; ; ) {
-    const got = changed();
-    if (got !== null) return got;
-    const taker = takerOf(key);
-    if (me ? taker !== me : !taker) return changed() ?? false;
-    await new Promise((res) => setTimeout(res, LOOK_MS));
-  }
-}
-async function standBeside(key, s, name, beside, once = false) {
-  let moved2 = false;
-  let reopened = false;
-  let retry = once;
-  for (; ; ) {
-    if (!moved2 && !wasEvicted(s.realm, s.karta, name)) return null;
-    try {
-      return await beside(s, H2.standCwd);
-    } catch (e) {
-      moved2 ||= ledKey() !== key;
-      if (e instanceof UpstreamError && e.kind === "session" && !reopened) {
-        reopened = true;
-        const back = await reinitialize().then(
-          () => true,
-          () => false
-        );
-        if (back) continue;
-      }
-      const why = e instanceof Error ? e.message : String(e);
-      standingLog(`evicted ${key}: standing beside failed (${why})${retry ? "" : " — one retry"}`);
-      if (retry) return { ok: false, text: why };
-      retry = true;
-      await new Promise((res) => setTimeout(res, RETRY_MS2));
-    }
-  }
-}
-async function yieldPlace(key, url, code) {
-  const own = ownTaking(key);
-  if (own) {
-    await own;
-    if (H2.currentUrl !== url) return;
-  }
-  const s = state2.standing;
-  const beside = B2.beside;
-  if (await takenBySession(key, url)) {
-    if (ledKey() !== key) return;
-    standingLog(`evicted ${key} by this session's new bridge — released quietly`);
-    releaseStanding(holdWords().takenBySession(), false, false, true);
-    return;
-  }
-  const name = s?.name ?? "";
-  if (CFG.satellite || !s || !name || !beside)
-    return announceEvicted(code, holdWords().evicted(code));
-  const base = baseOf2(s.realm, s.karta, name);
-  announceEvicted(code, holdWords().evictedBeside(code, name, base));
-  F.failed = null;
-  await besideAndSay(key, s, name, base, beside, [...state2.places]);
-}
-async function besideAndSay(key, s, name, base, beside, extras3, once = false) {
-  const r = await standBeside(key, s, name, beside, once);
-  if (!r) return;
-  const others = [];
-  if (r.ok)
-    for (const x of extras3) {
-      const again = await beside(x, H2.standCwd).catch((e) => ({
-        ok: false,
-        text: e instanceof Error ? e.message : String(e)
-      }));
-      others.push(
-        holdWords().besideOther(`${x.name ?? ""} (${x.realm})`, !!again?.ok, again?.text ?? "")
-      );
-    }
-  F.failed = r.ok ? null : { key, s, name, base, extras: extras3 };
-  const text4 = [
-    r.ok ? holdWords().besideDone(name, r.text) : holdWords().besideFailed(name, base, r.text),
-    ...others
-  ].join("\n");
-  log(text4);
-  standingLog(`evicted ${key}: ${r.ok ? "stood beside" : "could not stand beside"}`);
-  notify("warning", { kind: "resumed", text: text4 });
-}
-var F = scoped(() => ({
-  failed: null,
-  again: null,
-  /** The post-eviction move in flight — a harness call awaits it. */
-  pending: null
-}));
-var B2 = { beside: null };
-whenEvicted((key, url, code) => {
-  F.pending = yieldPlace(key, url, code).finally(() => {
-    F.pending = null;
-  });
-});
-
-// js/bridge/standing.ts
-var seatLeft2 = () => {
-  const s = state2.standing;
-  return !!s && isParked(s.realm, s.karta, s.name ?? "");
-};
-seatLeftJudgedBy(seatLeft2);
-mainSeatIdBy(() => state2.standing ? standingIdIn(state2.standing.realm) : null);
-var R4 = scoped(() => ({ inFlight: null }));
-
-// js/bridge/oracle-context.ts
-import { execFileSync } from "node:child_process";
-import { createHash as createHash5 } from "node:crypto";
-import {
-  closeSync,
-  existsSync as existsSync6,
-  mkdirSync as mkdirSync9,
-  openSync,
-  readdirSync as readdirSync4,
-  readFileSync as readFileSync19,
-  readSync,
-  renameSync as renameSync6,
-  statSync as statSync4,
-  writeFileSync as writeFileSync14
-} from "node:fs";
-import { homedir as homedir5 } from "node:os";
-import { basename as basename2, join as join16 } from "node:path";
-
-// js/bridge/memory-turn-ledger.ts
-var LOCK_WAIT = new Int32Array(new SharedArrayBuffer(4));
-
-// js/bridge/oracle-context.ts
-var MAX_TURNS = 10;
-var TAIL_BYTES = 48e3;
-function oracleSessionKey(dir) {
-  const raw = envOf(envName("HARNESS_SESSION"))?.trim() || envOf("BB_THREAD_ID")?.trim() || `cwd:${dir}:${sessionParentPid()}`;
-  return createHash5("sha256").update(raw).digest("hex").slice(0, 24);
-}
-var ledgerPath = (key) => join16(CFG.authDir, "oracle-sessions", `${key}.json`);
-function loadOracleHistory(key) {
-  try {
-    const parsed = JSON.parse(readFileSync19(ledgerPath(key), "utf8"));
-    return Array.isArray(parsed?.turns) ? parsed.turns.slice(-MAX_TURNS) : [];
-  } catch {
-    return [];
-  }
-}
-function readGitSummary(dir) {
-  try {
-    const status = execFileSync("git", ["status", "--short", "-b"], {
-      cwd: dir,
-      encoding: "utf8",
-      timeout: 800,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "ignore"]
-    }).trim().split("\n").slice(0, 16).join("\n");
-    return status ? status.slice(0, 900) : "";
-  } catch {
-    return "";
-  }
-}
-function discoverClaudeProjectTranscript(dir, sess) {
-  const slug = dir.replace(/[^a-zA-Z0-9]/g, "-");
-  const folder = join16(homedir5(), ".claude", "projects", slug);
-  try {
-    if (!existsSync6(folder)) return null;
-    if (sess) {
-      const exact = join16(folder, `${sess}.jsonl`);
-      if (existsSync6(exact)) return exact;
-    }
-    let newestPath = null;
-    let newestMtime = -1;
-    for (const f of readdirSync4(folder)) {
-      if (!f.endsWith(".jsonl") || f.startsWith("agent-")) continue;
-      const full = join16(folder, f);
-      const st = statSync4(full);
-      if (st.mtimeMs > newestMtime) {
-        newestMtime = st.mtimeMs;
-        newestPath = full;
-      }
-    }
-    return newestPath;
-  } catch {
-    return null;
-  }
-}
-function discoverTranscriptFile(explicitPath, dir) {
-  const fromArg = explicitPath?.trim();
-  if (fromArg && existsSync6(fromArg)) return fromArg;
-  const explicit = envOf(envName("HARNESS_TRANSCRIPT"))?.trim();
-  if (explicit && existsSync6(explicit)) return explicit;
-  const sess = envOf(envName("HARNESS_SESSION"))?.trim();
-  if (sess) {
-    const piRoot = join16(homedir5(), ".pi", "agent", "sessions");
-    try {
-      for (const sub of readdirSync4(piRoot, { withFileTypes: true })) {
-        if (!sub.isDirectory()) continue;
-        const folder = join16(piRoot, sub.name);
-        const hit = readdirSync4(folder).find((f) => f.includes(sess) && f.endsWith(".jsonl"));
-        if (hit) return join16(folder, hit);
-      }
-    } catch {
-    }
-  }
-  return dir ? discoverClaudeProjectTranscript(dir, sess) : null;
-}
-function readTranscriptTailBytes(path, maxBytes = TAIL_BYTES) {
-  try {
-    const size = statSync4(path).size;
-    if (size <= 0) return "";
-    const start = Math.max(0, size - maxBytes);
-    const buf = Buffer.alloc(size - start);
-    const fd = openSync(path, "r");
-    try {
-      readSync(fd, buf, 0, buf.length, start);
-    } finally {
-      closeSync(fd);
-    }
-    const text4 = buf.toString("utf8");
-    return start > 0 ? text4.slice(text4.indexOf("\n") + 1) : text4;
-  } catch {
-    return "";
-  }
-}
-var INLINE_THINKING_RE = /<(?:thinking|reasoning)>[\s\S]*?<\/(?:thinking|reasoning)>/gi;
-var isOracleToolName = (name) => typeof name === "string" && (name === tool("oracle") || name.endsWith(`__${tool("oracle")}`));
-function extractVisibleSpokenEntry(line) {
-  try {
-    const row = JSON.parse(line);
-    if (row.isMeta || row.isSidechain || row.isCompactSummary || row.isApiErrorMessage) return null;
-    const msg = row.message ?? row;
-    const roleRaw = String(msg.role ?? row.type ?? "");
-    if (roleRaw !== "user" && roleRaw !== "assistant") return null;
-    const content = msg.content;
-    let calledOracle = false;
-    let rawText = "";
-    if (typeof content === "string") {
-      rawText = content;
-    } else if (Array.isArray(content)) {
-      if (roleRaw === "user" && content.some((b) => b?.type === "tool_result")) {
-        return null;
-      }
-      const chunks = [];
-      for (const item of content) {
-        const c = item;
-        if ((c.type === "tool_use" || c.type === "toolCall") && isOracleToolName(c.name)) {
-          calledOracle = true;
-        }
-        if (c.type === "text" && typeof c.text === "string") chunks.push(c.text);
-      }
-      rawText = chunks.join("\n");
-    }
-    const clean = rawText.replace(INLINE_THINKING_RE, "").trim();
-    if (roleRaw === "user" && /^\s*<task-notification>/.test(clean)) return null;
-    if (!clean && !calledOracle) return null;
-    return { role: roleRaw, text: clean, calledOracle };
-  } catch {
-    return null;
-  }
-}
-function summarizeMessageEntry(line) {
-  const spoken = extractVisibleSpokenEntry(line);
-  if (spoken?.text) return `[${spoken.role}] ${spoken.text.slice(0, 380)}`;
-  try {
-    const row = JSON.parse(line);
-    const msg = row.message ?? row;
-    if (String(msg.role ?? "") !== "assistant" || !Array.isArray(msg.content)) return null;
-    const calls = msg.content.map((i) => i).filter(
-      (c) => (c.type === "toolCall" || c.type === "tool_use") && typeof c.name === "string" && !isOracleToolName(c.name)
-    ).map((c) => `call:${c.name}(${JSON.stringify(c.arguments ?? c.input ?? {}).slice(0, 90)})`);
-    return calls.length ? `[assistant] ${calls.join(" | ").slice(0, 400)}` : null;
-  } catch {
-    return null;
-  }
-}
-var EXEC_TOOL_RE = /"name"\s*:\s*"(?:bash|sh|zsh|run_command|execute_command|terminal|shell|exec)"/i;
-function readHarnessTranscriptWindow(explicitTranscript, dir) {
-  const file2 = discoverTranscriptFile(explicitTranscript, dir);
-  if (!file2) return { tail: "", present: false, sawExec: false, hasUserTurn: false };
-  const raw = readTranscriptTailBytes(file2);
-  if (!raw) return { tail: "", present: true, sawExec: false, hasUserTurn: false };
-  const sawExec = EXEC_TOOL_RE.test(raw);
-  const rawLines = raw.split(/\r?\n/).filter(Boolean);
-  const hasUserTurn = rawLines.some((l) => extractVisibleSpokenEntry(l)?.role === "user");
-  const lines = rawLines.map(summarizeMessageEntry).filter((s) => Boolean(s));
-  return {
-    tail: lines.slice(-6).join("\n").slice(-2400),
-    present: true,
-    sawExec,
-    hasUserTurn
-  };
-}
-function buildOracleContext(argRealm, argCwd, explicitTranscript) {
-  const dir = typeof argCwd === "string" && argCwd.trim() ? argCwd.trim() : sessionCwd();
-  const sessionKey = oracleSessionKey(dir);
-  const bound2 = findBindingUpward(dir, COVER, CFG.authDir);
-  const binding = bound2?.data ?? {};
-  const explicitRealm = typeof argRealm === "string" && argRealm.trim() ? argRealm.trim() : null;
-  const realm = explicitRealm ?? binding.graph ?? state2.standing?.realm ?? null;
-  const holon = binding.holon ?? null;
-  const role2 = binding.agent_role ?? (state2.standing?.karta != null ? String(state2.standing.karta) : null);
-  const seat = state2.standing?.name ? `${state2.standing.realm} #${state2.standing.karta} ${state2.standing.name}` : null;
-  const tw = readHarnessTranscriptWindow(explicitTranscript, dir);
-  const claudeTranscript = !sessionOfBridge() ? discoverClaudeProjectTranscript(dir, envOf(envName("HARNESS_SESSION"))?.trim()) : null;
-  const harnessSessionId = sessionOfBridge() || (claudeTranscript ? basename2(claudeTranscript, ".jsonl") : null);
-  return {
-    sessionKey,
-    harnessSessionId,
-    dir,
-    binding,
-    realm,
-    holon,
-    role: role2,
-    seat,
-    history: loadOracleHistory(sessionKey),
-    gitSummary: readGitSummary(dir),
-    transcriptTail: tw.tail,
-    transcriptPresent: tw.present,
-    transcriptSawExec: tw.sawExec,
-    transcriptHasUserTurn: tw.hasUserTurn
-  };
-}
-
-// js/shared/api/models.ts
-var str2 = (v) => typeof v === "string" ? v : void 0;
-var num = (v) => typeof v === "number" ? v : void 0;
-function modelsListOf(v) {
-  const row = rowOf(v);
-  const raw = Array.isArray(v) ? v : row?.data;
-  if (!Array.isArray(raw)) return null;
-  const data = [];
-  for (const item of raw) {
-    const x = rowOf(item);
-    const id = str2(x?.id);
-    if (id) data.push({ id, ...str2(x?.owned_by) ? { owned_by: str2(x?.owned_by) } : {} });
-  }
-  return { data };
-}
-function toolCallOf(v) {
-  const x = rowOf(v);
-  const fn = rowOf(x?.function);
-  const id = str2(x?.id);
-  const name = str2(fn?.name);
-  const args = typeof fn?.arguments === "string" ? fn.arguments : null;
-  if (!id || !name || args === null) return null;
-  return { id, type: "function", function: { name, arguments: args } };
-}
-function chatCompletionOf(v) {
-  const x = rowOf(v);
-  if (!Array.isArray(x?.choices)) return null;
-  const choices = [];
-  for (const c of x.choices) {
-    const cr = rowOf(c);
-    const mr = rowOf(cr?.message);
-    if (!mr) continue;
-    const calls = Array.isArray(mr.tool_calls) ? mr.tool_calls.map(toolCallOf).filter((tc) => tc !== null) : void 0;
-    choices.push({
-      finish_reason: cr?.finish_reason === null ? null : str2(cr?.finish_reason),
-      message: {
-        role: str2(mr.role) ?? "assistant",
-        content: mr.content === null ? null : str2(mr.content) ?? null,
-        ...calls?.length ? { tool_calls: calls } : {}
-      }
-    });
-  }
-  const ur = rowOf(x.usage);
-  return {
-    id: str2(x.id),
-    model: str2(x.model),
-    choices,
-    ...ur ? {
-      usage: {
-        prompt_tokens: num(ur.prompt_tokens),
-        completion_tokens: num(ur.completion_tokens),
-        total_tokens: num(ur.total_tokens)
-      }
-    } : {}
-  };
-}
-function listModels(base, init) {
-  return read(`${areaRoot(base, "models")}/models`, "GET", init, modelsListOf);
-}
-function completeChat(base, body, init) {
-  return read(`${areaRoot(base, "models")}/chat/completions`, "POST", init, chatCompletionOf, body);
-}
 
 // js/bridge/oauth/grantmarks.ts
 var printOf = (t) => b64url(sha256(t.refresh_token ?? "")).slice(0, 16);
@@ -7370,7 +6828,7 @@ function forgetLost() {
 }
 
 // js/bridge/oauth/refreshlock.ts
-import { linkSync as linkSync3, mkdirSync as mkdirSync10, readFileSync as readFileSync20, unlinkSync as unlinkSync9, writeFileSync as writeFileSync15 } from "node:fs";
+import { linkSync as linkSync3, mkdirSync as mkdirSync8, readFileSync as readFileSync18, unlinkSync as unlinkSync8, writeFileSync as writeFileSync13 } from "node:fs";
 var REFRESH_LOCK_STALE_MS = 45e3;
 function refreshLockPath() {
   return storePath() + ".refreshing";
@@ -7378,7 +6836,7 @@ function refreshLockPath() {
 function acquireRefreshLock() {
   const claim = () => {
     const tmp = `${refreshLockPath()}.${process.pid}`;
-    writeFileSync15(tmp, JSON.stringify({ pid: process.pid, started_at: Date.now() }), {
+    writeFileSync13(tmp, JSON.stringify({ pid: process.pid, started_at: Date.now() }), {
       mode: 384
     });
     try {
@@ -7386,7 +6844,7 @@ function acquireRefreshLock() {
       return true;
     } finally {
       try {
-        unlinkSync9(tmp);
+        unlinkSync8(tmp);
       } catch {
       }
     }
@@ -7397,14 +6855,14 @@ function acquireRefreshLock() {
     }
   };
   try {
-    mkdirSync10(CFG.authDir, { recursive: true, mode: 448 });
+    mkdirSync8(CFG.authDir, { recursive: true, mode: 448 });
     return claim();
   } catch (e) {
     notHeld(e);
   }
   let held = null;
   try {
-    held = JSON.parse(readFileSync20(refreshLockPath(), "utf8"));
+    held = JSON.parse(readFileSync18(refreshLockPath(), "utf8"));
   } catch {
   }
   if (held && pidAlive(held.pid) && Date.now() - held.started_at < REFRESH_LOCK_STALE_MS) {
@@ -7412,7 +6870,7 @@ function acquireRefreshLock() {
   }
   debug("breaking a refresh lock nobody is holding");
   try {
-    unlinkSync9(refreshLockPath());
+    unlinkSync8(refreshLockPath());
   } catch {
   }
   try {
@@ -7424,8 +6882,8 @@ function acquireRefreshLock() {
 }
 function releaseRefreshLock() {
   try {
-    const l = JSON.parse(readFileSync20(refreshLockPath(), "utf8"));
-    if (l.pid === process.pid) unlinkSync9(refreshLockPath());
+    const l = JSON.parse(readFileSync18(refreshLockPath(), "utf8"));
+    if (l.pid === process.pid) unlinkSync8(refreshLockPath());
   } catch {
   }
 }
@@ -7702,6 +7160,592 @@ async function ensureAuth(wwwAuthenticate, opts = {}) {
   return promise;
 }
 var REFRESH_MARGIN_MS = 3 * 6e4;
+
+// js/bridge/ownmind.ts
+var burst = scoped(() => ({
+  session: null,
+  opening: null,
+  timer: null,
+  inflight: 0
+}));
+
+// js/bridge/seatorigin.ts
+import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
+
+// js/shared/serviceid.ts
+var SERVICE_ID = `${ID_PREFIX}service-`;
+
+// js/bridge/seatorigin.ts
+var origin = new AsyncLocalStorage2();
+
+// js/shared/home.ts
+import { homedir as homedir4 } from "node:os";
+import { join as join15 } from "node:path";
+var homeBridgePath = () => join15(homedir4(), HOME_DIR, HOME_BRIDGE_FILE);
+
+// js/bridge/releases.ts
+var RELEASES_URL = process.env[envName("BRIDGE_RELEASES_URL")]?.trim() || `https://api.github.com/repos/${SKILL_SET}/releases/latest`;
+var RELEASES_PAGE_URL = process.env[envName("BRIDGE_RELEASES_PAGE_URL")]?.trim() || (process.env[envName("BRIDGE_RELEASES_URL")]?.trim() ? null : `https://github.com/${SKILL_SET}/releases/latest`);
+var TAG_TTL_MS = 60 * 60 * 1e3;
+
+// js/bridge/update.ts
+var RAW_URL = process.env[envName("BRIDGE_RAW_URL")]?.trim() || `https://raw.githubusercontent.com/${SKILL_SET}`;
+var envMs2 = (name, dflt) => {
+  const v = Number(process.env[name]);
+  return process.env[name]?.trim() && Number.isFinite(v) && v >= 0 ? v : dflt;
+};
+var CHECK_INTERVAL_MS = envMs2(envName("BRIDGE_CHECK_INTERVAL_MS"), 6 * 60 * 60 * 1e3);
+var FAILED_RETRY_MS = 15 * 60 * 1e3;
+var CHECK_SPREAD_MS = CHECK_INTERVAL_MS / 10;
+var FIRST_SPREAD_MS = 10 * 60 * 1e3;
+var RETRY_FLOOR_MS = envMs2(envName("BRIDGE_RETRY_FLOOR_MS"), 6e4);
+var RETRY_JITTER_MS = envMs2(envName("BRIDGE_RETRY_JITTER_MS"), 6e4);
+var N = scoped(() => ({ pending: null }));
+
+// js/bridge/standtail.ts
+var given = scoped(() => ({
+  gen: null,
+  /** The rules went with a narrow session's first oracle answer, before any stand (#13150). */
+  byOracle: false,
+  oracleTried: false,
+  standardsGen: null,
+  standardsRealms: /* @__PURE__ */ new Set(),
+  /** Standards already delivered before a seat existed (oracleFirstTail or OpenCode startup, #13152). */
+  standardsByOracle: /* @__PURE__ */ new Set(),
+  realityHolons: /* @__PURE__ */ new Set()
+}));
+
+// js/bridge/context-gate.ts
+var S10 = scoped(() => ({ last: null }));
+
+// js/bridge/passportmodel.ts
+var S11 = scoped(() => /* @__PURE__ */ new Map());
+
+// js/shared/ratelimit.ts
+var RATE_LIMIT_WAIT_S = 60;
+var RESUME_MARGIN_S = 15;
+var RESUME_ANSWER_MS = (RATE_LIMIT_WAIT_S + RESUME_MARGIN_S) * 1e3;
+
+// js/bridge/usage.ts
+var MIN_GAP_MS = Number(process.env[envName("USAGE_GAP_MS")] || 6e4);
+var FLUSH_CAP_MS = Number(process.env[envName("CASE_LEAVE_MS")]) || 1500;
+var U = scoped(() => ({
+  published: null,
+  latest: null,
+  at: 0
+}));
+var USAGE_MAX = Math.min(Number(process.env[envName("USAGE_MAX_BYTES")]) || 2048, 2048);
+
+// js/bridge/runend.ts
+var R3 = scoped(() => ({
+  run: null,
+  /** the run's seats and busy address while a handover pause lasts */
+  held: null,
+  /**
+   * the session's own seats left on the board at its end, their platform ids by key, the status
+   * address of their socket, and its address when the main seat is among them: the death
+   * window's; `now` — a satellite's, it has no window
+   */
+  dead: null,
+  /**
+   * how a seat answered after the run's end goes — never by a socket: with the death window
+   * (the run ended closing its seats), at once (a satellite's end), or into the hold record
+   * for the return (a handover, a pause or an announced absence: latehold.ts)
+   */
+  late: null,
+  /** the platform ids of the seats this run's end covered — the plugin's `end` answers them */
+  ids: []
+}));
+
+// js/bridge/claimseat.ts
+var S12 = scoped(() => ({
+  identities: /* @__PURE__ */ new Map(),
+  receipts: /* @__PURE__ */ new Map(),
+  /** The seats behind the receipts, as asked. */
+  claimed: /* @__PURE__ */ new Map()
+}));
+
+// js/bridge/spawned-for.ts
+var S13 = scoped(() => ({
+  target: null,
+  pair: void 0,
+  refused: null
+}));
+
+// js/bridge/taking.ts
+import { mkdirSync as mkdirSync9, readFileSync as readFileSync19, unlinkSync as unlinkSync9, writeFileSync as writeFileSync14 } from "node:fs";
+var pathOf = (key) => takingFilePathOf(CFG.authDir, key);
+var alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+};
+function takerOf(key) {
+  try {
+    const t = JSON.parse(readFileSync19(pathOf(key), "utf8"));
+    return typeof t.session === "string" && alive(t.pid) ? t.session : null;
+  } catch {
+    return null;
+  }
+}
+var OWN = scoped(() => /* @__PURE__ */ new Map());
+var ownTaking = (key) => OWN.get(key) ?? null;
+
+// js/bridge/seatmoves.ts
+import { AsyncLocalStorage as AsyncLocalStorage3 } from "node:async_hooks";
+var Q = scoped(() => ({ chain: Promise.resolve() }));
+var inMove = new AsyncLocalStorage3();
+
+// js/bridge/holdcanon.ts
+var unsaid = scoped(() => /* @__PURE__ */ new Set());
+
+// js/bridge/leave.ts
+var K = scoped(() => ({
+  /** Busy line cleared by the leave — restored with the seat. */
+  status: "",
+  /** Busy lines of seats in other graphs cleared by the same leave — each to its seat (#5838). */
+  beside: []
+}));
+
+// js/bridge/registergate.ts
+var MAIN_SEAT = Object.freeze({ id: null, main: true });
+
+// js/bridge/lostplaces.ts
+var THIN_RESUME_ID = `${ID_PREFIX}thin-resume-`;
+
+// js/bridge/resumewords.ts
+var resumeWords = new Proxy({}, {
+  get: (_, k) => words(RESUME)[k]
+});
+
+// js/bridge/skillrefresh.ts
+var S14 = scoped(() => ({ refreshing: null }));
+
+// js/bridge/suspend.ts
+var PAUSE_TTL_S = Math.floor(HOLD_RECORD_MAX_AGE_MS / 1e3);
+
+// js/bridge/resume.ts
+var RJ = scoped(() => ({ lapsed: false }));
+var D = scoped(() => ({ reopens: 0, said: false }));
+
+// js/bridge/separate.ts
+var baseOf2 = (realm, karta, name) => seatBaseOf(keyOf(realm, karta, name)) ?? name;
+
+// js/bridge/evicted.ts
+var LOOK_MS = 100;
+var RETRY_MS2 = 2e3;
+function announceEvicted(code, text4) {
+  log(text4);
+  const ev = { kind: "evicted", code, text: text4 };
+  H2.evictedEvent = ev;
+  broadcast(ev);
+  notify("warning", ev);
+}
+async function takenBySession(key, url) {
+  const me = sessionOfBridge();
+  const ours = (r) => me ? r.session === me : !!r.session && r.client === harnessName() && sameDir(r.cwd, H2.standCwd ?? void 0);
+  const changed = () => {
+    const r = readHoldRecord(key, true);
+    return r && r.url !== url ? ours(r) : null;
+  };
+  for (; ; ) {
+    const got = changed();
+    if (got !== null) return got;
+    const taker = takerOf(key);
+    if (me ? taker !== me : !taker) return changed() ?? false;
+    await new Promise((res) => setTimeout(res, LOOK_MS));
+  }
+}
+async function standBeside(key, s, name, beside, once = false) {
+  let moved2 = false;
+  let reopened = false;
+  let retry = once;
+  for (; ; ) {
+    if (!moved2 && !wasEvicted(s.realm, s.karta, name)) return null;
+    try {
+      return await beside(s, H2.standCwd);
+    } catch (e) {
+      moved2 ||= ledKey() !== key;
+      if (e instanceof UpstreamError && e.kind === "session" && !reopened) {
+        reopened = true;
+        const back = await reinitialize().then(
+          () => true,
+          () => false
+        );
+        if (back) continue;
+      }
+      const why = e instanceof Error ? e.message : String(e);
+      standingLog(`evicted ${key}: standing beside failed (${why})${retry ? "" : " — one retry"}`);
+      if (retry) return { ok: false, text: why };
+      retry = true;
+      await new Promise((res) => setTimeout(res, RETRY_MS2));
+    }
+  }
+}
+async function yieldPlace(key, url, code) {
+  const own = ownTaking(key);
+  if (own) {
+    await own;
+    if (H2.currentUrl !== url) return;
+  }
+  const s = state2.standing;
+  const beside = B2.beside;
+  if (await takenBySession(key, url)) {
+    if (ledKey() !== key) return;
+    standingLog(`evicted ${key} by this session's new bridge — released quietly`);
+    releaseStanding(holdWords().takenBySession(), false, false, true);
+    return;
+  }
+  const name = s?.name ?? "";
+  if (CFG.satellite || !s || !name || !beside)
+    return announceEvicted(code, holdWords().evicted(code));
+  const base = baseOf2(s.realm, s.karta, name);
+  announceEvicted(code, holdWords().evictedBeside(code, name, base));
+  F.failed = null;
+  await besideAndSay(key, s, name, base, beside, [...state2.places]);
+}
+async function besideAndSay(key, s, name, base, beside, extras3, once = false) {
+  const r = await standBeside(key, s, name, beside, once);
+  if (!r) return;
+  const others = [];
+  if (r.ok)
+    for (const x of extras3) {
+      const again = await beside(x, H2.standCwd).catch((e) => ({
+        ok: false,
+        text: e instanceof Error ? e.message : String(e)
+      }));
+      others.push(
+        holdWords().besideOther(`${x.name ?? ""} (${x.realm})`, !!again?.ok, again?.text ?? "")
+      );
+    }
+  F.failed = r.ok ? null : { key, s, name, base, extras: extras3 };
+  const text4 = [
+    r.ok ? holdWords().besideDone(name, r.text) : holdWords().besideFailed(name, base, r.text),
+    ...others
+  ].join("\n");
+  log(text4);
+  standingLog(`evicted ${key}: ${r.ok ? "stood beside" : "could not stand beside"}`);
+  notify("warning", { kind: "resumed", text: text4 });
+}
+var F = scoped(() => ({
+  failed: null,
+  again: null,
+  /** The post-eviction move in flight — a harness call awaits it. */
+  pending: null
+}));
+var B2 = { beside: null };
+whenEvicted((key, url, code) => {
+  F.pending = yieldPlace(key, url, code).finally(() => {
+    F.pending = null;
+  });
+});
+
+// js/bridge/standing.ts
+var seatLeft2 = () => {
+  const s = state2.standing;
+  return !!s && isParked(s.realm, s.karta, s.name ?? "");
+};
+seatLeftJudgedBy(seatLeft2);
+mainSeatIdBy(() => state2.standing ? standingIdIn(state2.standing.realm) : null);
+var R4 = scoped(() => ({ inFlight: null }));
+
+// js/bridge/oracle-context.ts
+import { execFileSync } from "node:child_process";
+import { createHash as createHash5 } from "node:crypto";
+import {
+  closeSync,
+  existsSync as existsSync6,
+  mkdirSync as mkdirSync10,
+  openSync,
+  readdirSync as readdirSync4,
+  readFileSync as readFileSync20,
+  readSync,
+  renameSync as renameSync6,
+  statSync as statSync4,
+  writeFileSync as writeFileSync15
+} from "node:fs";
+import { homedir as homedir5 } from "node:os";
+import { basename as basename2, join as join16 } from "node:path";
+
+// js/bridge/memory-turn-ledger.ts
+var LOCK_WAIT = new Int32Array(new SharedArrayBuffer(4));
+
+// js/bridge/oracle-context.ts
+var MAX_TURNS = 10;
+var TAIL_BYTES = 48e3;
+function oracleSessionKey(dir) {
+  const raw = envOf(envName("HARNESS_SESSION"))?.trim() || envOf("BB_THREAD_ID")?.trim() || `cwd:${dir}:${sessionParentPid()}`;
+  return createHash5("sha256").update(raw).digest("hex").slice(0, 24);
+}
+var ledgerPath = (key) => join16(CFG.authDir, "oracle-sessions", `${key}.json`);
+function loadOracleHistory(key) {
+  try {
+    const parsed = JSON.parse(readFileSync20(ledgerPath(key), "utf8"));
+    return Array.isArray(parsed?.turns) ? parsed.turns.slice(-MAX_TURNS) : [];
+  } catch {
+    return [];
+  }
+}
+function readGitSummary(dir) {
+  try {
+    const status = execFileSync("git", ["status", "--short", "-b"], {
+      cwd: dir,
+      encoding: "utf8",
+      timeout: 800,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "ignore"]
+    }).trim().split("\n").slice(0, 16).join("\n");
+    return status ? status.slice(0, 900) : "";
+  } catch {
+    return "";
+  }
+}
+function discoverClaudeProjectTranscript(dir, sess) {
+  const slug = dir.replace(/[^a-zA-Z0-9]/g, "-");
+  const folder = join16(homedir5(), ".claude", "projects", slug);
+  try {
+    if (!existsSync6(folder)) return null;
+    if (sess) {
+      const exact = join16(folder, `${sess}.jsonl`);
+      if (existsSync6(exact)) return exact;
+    }
+    let newestPath = null;
+    let newestMtime = -1;
+    for (const f of readdirSync4(folder)) {
+      if (!f.endsWith(".jsonl") || f.startsWith("agent-")) continue;
+      const full = join16(folder, f);
+      const st = statSync4(full);
+      if (st.mtimeMs > newestMtime) {
+        newestMtime = st.mtimeMs;
+        newestPath = full;
+      }
+    }
+    return newestPath;
+  } catch {
+    return null;
+  }
+}
+function discoverTranscriptFile(explicitPath, dir) {
+  const fromArg = explicitPath?.trim();
+  if (fromArg && existsSync6(fromArg)) return fromArg;
+  const explicit = envOf(envName("HARNESS_TRANSCRIPT"))?.trim();
+  if (explicit && existsSync6(explicit)) return explicit;
+  const sess = envOf(envName("HARNESS_SESSION"))?.trim();
+  if (sess) {
+    const piRoot = join16(homedir5(), ".pi", "agent", "sessions");
+    try {
+      for (const sub of readdirSync4(piRoot, { withFileTypes: true })) {
+        if (!sub.isDirectory()) continue;
+        const folder = join16(piRoot, sub.name);
+        const hit = readdirSync4(folder).find((f) => f.includes(sess) && f.endsWith(".jsonl"));
+        if (hit) return join16(folder, hit);
+      }
+    } catch {
+    }
+  }
+  return dir ? discoverClaudeProjectTranscript(dir, sess) : null;
+}
+function readTranscriptTailBytes(path, maxBytes = TAIL_BYTES) {
+  try {
+    const size = statSync4(path).size;
+    if (size <= 0) return "";
+    const start = Math.max(0, size - maxBytes);
+    const buf = Buffer.alloc(size - start);
+    const fd = openSync(path, "r");
+    try {
+      readSync(fd, buf, 0, buf.length, start);
+    } finally {
+      closeSync(fd);
+    }
+    const text4 = buf.toString("utf8");
+    return start > 0 ? text4.slice(text4.indexOf("\n") + 1) : text4;
+  } catch {
+    return "";
+  }
+}
+var INLINE_THINKING_RE = /<(?:thinking|reasoning)>[\s\S]*?<\/(?:thinking|reasoning)>/gi;
+var isOracleToolName = (name) => typeof name === "string" && (name === tool("oracle") || name.endsWith(`__${tool("oracle")}`));
+function extractVisibleSpokenEntry(line) {
+  try {
+    const row = JSON.parse(line);
+    if (row.isMeta || row.isSidechain || row.isCompactSummary || row.isApiErrorMessage) return null;
+    const msg = row.message ?? row;
+    const roleRaw = String(msg.role ?? row.type ?? "");
+    if (roleRaw !== "user" && roleRaw !== "assistant") return null;
+    const content = msg.content;
+    let calledOracle = false;
+    let rawText = "";
+    if (typeof content === "string") {
+      rawText = content;
+    } else if (Array.isArray(content)) {
+      if (roleRaw === "user" && content.some((b) => b?.type === "tool_result")) {
+        return null;
+      }
+      const chunks = [];
+      for (const item of content) {
+        const c = item;
+        if ((c.type === "tool_use" || c.type === "toolCall") && isOracleToolName(c.name)) {
+          calledOracle = true;
+        }
+        if (c.type === "text" && typeof c.text === "string") chunks.push(c.text);
+      }
+      rawText = chunks.join("\n");
+    }
+    const clean = rawText.replace(INLINE_THINKING_RE, "").trim();
+    if (roleRaw === "user" && /^\s*<task-notification>/.test(clean)) return null;
+    if (!clean && !calledOracle) return null;
+    return { role: roleRaw, text: clean, calledOracle };
+  } catch {
+    return null;
+  }
+}
+function summarizeMessageEntry(line) {
+  const spoken = extractVisibleSpokenEntry(line);
+  if (spoken?.text) return `[${spoken.role}] ${spoken.text.slice(0, 380)}`;
+  try {
+    const row = JSON.parse(line);
+    const msg = row.message ?? row;
+    if (String(msg.role ?? "") !== "assistant" || !Array.isArray(msg.content)) return null;
+    const calls = msg.content.map((i) => i).filter(
+      (c) => (c.type === "toolCall" || c.type === "tool_use") && typeof c.name === "string" && !isOracleToolName(c.name)
+    ).map((c) => `call:${c.name}(${JSON.stringify(c.arguments ?? c.input ?? {}).slice(0, 90)})`);
+    return calls.length ? `[assistant] ${calls.join(" | ").slice(0, 400)}` : null;
+  } catch {
+    return null;
+  }
+}
+var EXEC_TOOL_RE = /"name"\s*:\s*"(?:bash|sh|zsh|run_command|execute_command|terminal|shell|exec)"/i;
+function readHarnessTranscriptWindow(explicitTranscript, dir) {
+  const file2 = discoverTranscriptFile(explicitTranscript, dir);
+  if (!file2) return { tail: "", present: false, sawExec: false, hasUserTurn: false };
+  const raw = readTranscriptTailBytes(file2);
+  if (!raw) return { tail: "", present: true, sawExec: false, hasUserTurn: false };
+  const sawExec = EXEC_TOOL_RE.test(raw);
+  const rawLines = raw.split(/\r?\n/).filter(Boolean);
+  const hasUserTurn = rawLines.some((l) => extractVisibleSpokenEntry(l)?.role === "user");
+  const lines = rawLines.map(summarizeMessageEntry).filter((s) => Boolean(s));
+  return {
+    tail: lines.slice(-6).join("\n").slice(-2400),
+    present: true,
+    sawExec,
+    hasUserTurn
+  };
+}
+function sameOracleRealm(a, b) {
+  const isMind = (r) => r === "mind" || /^@[^/]+\/mind$/i.test(r);
+  const na = resolveMindListedRealm(canonRealm(a) || a.trim());
+  const nb = resolveMindListedRealm(canonRealm(b) || b.trim());
+  if (!na || !nb) return false;
+  if (isMind(na) !== isMind(nb)) return false;
+  if (isMind(na)) return na === nb || na === "mind" || nb === "mind";
+  if (na === nb) return true;
+  if (na.startsWith("@") && nb.startsWith("@")) return false;
+  if (/^r\d+$/.test(na) && nb.startsWith("@")) return true;
+  if (/^r\d+$/.test(nb) && na.startsWith("@")) return true;
+  if (!na.startsWith("@") && nb.endsWith(`/${na}`)) return true;
+  if (!nb.startsWith("@") && na.endsWith(`/${nb}`)) return true;
+  return false;
+}
+function buildOracleContext(argRealm, argCwd, explicitTranscript) {
+  const dir = typeof argCwd === "string" && argCwd.trim() ? argCwd.trim() : sessionCwd();
+  const sessionKey = oracleSessionKey(dir);
+  const bound2 = findBindingUpward(dir, COVER, CFG.authDir);
+  const binding = bound2?.data ?? {};
+  const explicitRealm = typeof argRealm === "string" && argRealm.trim() ? argRealm.trim() : null;
+  const realm = explicitRealm ?? binding.graph ?? state2.standing?.realm ?? null;
+  const matchesBinding = !explicitRealm || Boolean(binding.graph && sameOracleRealm(explicitRealm, binding.graph));
+  const matchesStanding = Boolean(
+    state2.standing?.realm && realm && sameOracleRealm(realm, state2.standing.realm)
+  );
+  const holon = matchesBinding ? binding.holon ?? null : null;
+  const role2 = (matchesBinding ? binding.agent_role : void 0) ?? (matchesStanding && state2.standing?.karta != null ? String(state2.standing.karta) : null);
+  const seat = matchesStanding && state2.standing?.name ? `${state2.standing.realm} #${state2.standing.karta} ${state2.standing.name}` : null;
+  const tw = readHarnessTranscriptWindow(explicitTranscript, dir);
+  const claudeTranscript = !sessionOfBridge() ? discoverClaudeProjectTranscript(dir, envOf(envName("HARNESS_SESSION"))?.trim()) : null;
+  const harnessSessionId = sessionOfBridge() || (claudeTranscript ? basename2(claudeTranscript, ".jsonl") : null);
+  return {
+    sessionKey,
+    harnessSessionId,
+    dir,
+    binding,
+    realm,
+    holon,
+    role: role2,
+    seat,
+    history: loadOracleHistory(sessionKey),
+    gitSummary: readGitSummary(dir),
+    transcriptTail: tw.tail,
+    transcriptPresent: tw.present,
+    transcriptSawExec: tw.sawExec,
+    transcriptHasUserTurn: tw.hasUserTurn
+  };
+}
+
+// js/shared/api/models.ts
+var str2 = (v) => typeof v === "string" ? v : void 0;
+var num = (v) => typeof v === "number" ? v : void 0;
+function modelsListOf(v) {
+  const row = rowOf(v);
+  const raw = Array.isArray(v) ? v : row?.data;
+  if (!Array.isArray(raw)) return null;
+  const data = [];
+  for (const item of raw) {
+    const x = rowOf(item);
+    const id = str2(x?.id);
+    if (id) data.push({ id, ...str2(x?.owned_by) ? { owned_by: str2(x?.owned_by) } : {} });
+  }
+  return { data };
+}
+function toolCallOf(v) {
+  const x = rowOf(v);
+  const fn = rowOf(x?.function);
+  const id = str2(x?.id);
+  const name = str2(fn?.name);
+  const args = typeof fn?.arguments === "string" ? fn.arguments : null;
+  if (!id || !name || args === null) return null;
+  return { id, type: "function", function: { name, arguments: args } };
+}
+function chatCompletionOf(v) {
+  const x = rowOf(v);
+  if (!Array.isArray(x?.choices)) return null;
+  const choices = [];
+  for (const c of x.choices) {
+    const cr = rowOf(c);
+    const mr = rowOf(cr?.message);
+    if (!mr) continue;
+    const calls = Array.isArray(mr.tool_calls) ? mr.tool_calls.map(toolCallOf).filter((tc) => tc !== null) : void 0;
+    choices.push({
+      finish_reason: cr?.finish_reason === null ? null : str2(cr?.finish_reason),
+      message: {
+        role: str2(mr.role) ?? "assistant",
+        content: mr.content === null ? null : str2(mr.content) ?? null,
+        ...calls?.length ? { tool_calls: calls } : {}
+      }
+    });
+  }
+  const ur = rowOf(x.usage);
+  return {
+    id: str2(x.id),
+    model: str2(x.model),
+    choices,
+    ...ur ? {
+      usage: {
+        prompt_tokens: num(ur.prompt_tokens),
+        completion_tokens: num(ur.completion_tokens),
+        total_tokens: num(ur.total_tokens)
+      }
+    } : {}
+  };
+}
+function listModels(base, init) {
+  return read(`${areaRoot(base, "models")}/models`, "GET", init, modelsListOf);
+}
+function completeChat(base, body, init) {
+  return read(`${areaRoot(base, "models")}/chat/completions`, "POST", init, chatCompletionOf, body);
+}
 
 // js/bridge/oracle-router.ts
 var DEFAULT_FAST_FLASH = [

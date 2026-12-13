@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // js/delivery/version.ts
-var VERSION = "8.31.1";
+var VERSION = "8.32.0";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -311,7 +311,8 @@ ${ATTENTION_RU[attention]}
 Тебе дан фрагмент чистого видимого диалога (без внутренних размышлений и технических логов). Определи, содержит ли он УСТОЙЧИВОЕ проектное/личное решение, утверждённое правило, отказ от направления, важный факт или существенную смену курса, которые должны остаться в памяти графа.
 Отсекай (should_record=false): обычные рабочие реплики («ок, запускай», «покажи дифф», «спасибо», «привет»), вопросы без принятого ответа, промежуточную болтовню и то, что уже явно записано.
 Если записывать НЕ нужно — верни: {"should_record":false}
-Если в реплике ЕСТЬ устойчивое решение/правило/смена курса — верни: {"should_record":true,"what":"суть решения или правила в 1–2 предложениях","why":"страховочная фиксация решения/правила человека, чтобы память графа не отстала от диалога","provenance":"слово человека в этой сессии: <краткая точная цитата>"}
+Различи, чьё это (#13150): target_realm="project" — решение, правило, факт или смена курса этого проекта; target_realm="mind" — личное человека: его пошаговый способ решать задачи (блупринт), устойчивое предпочтение того, как агентам с ним работать (форма отчёта, планирование, стиль), кросс-проектное правило работы. Личное никогда не идёт в проект, проектное — в mind.
+Если в реплике ЕСТЬ устойчивое решение/правило/способ/смена курса — верни: {"should_record":true,"target_realm":"project"|"mind","what":"суть решения, правила или способа (для способа — все шаги по порядку) в 1–3 предложениях","why":"страховочная фиксация решения/правила человека, чтобы память графа не отстала от диалога","provenance":"слово человека в этой сессии: <краткая точная цитата>"}
 Верни СТРОГО один JSON-объект без markdown.`
   },
   en: {
@@ -351,7 +352,8 @@ Active micro-transition branch: "${branch}".`,
     noRefsDirective: () => `NO-REFS SURFACE MODE (#12983, show_refs=false): hide numeric node IDs (#N), case numbers (№N), and graph codes (rN) from prose; refer to items by their natural names and meaning.`,
     memoryHookFilter: (trigger) => `You are the fast background safety memory filter (#12994, trigger="${trigger}"). Inspect the clean visible dialogue exchange (without internal thinking or tool logs) and decide if the human stated, confirmed, or changed a durable decision, rule, constraint, or direction that must be persisted in graph memory.
 Ignore routine tactical replies ("ok go ahead", "run tests", "show diff", greetings, pure questions).
-Return STRICTLY JSON: {"should_record":false} OR {"should_record":true,"what":"...","why":"safety persistence of confirmed human decision","provenance":"human word in session: <short quote>"}`
+Tell whose it is (#13150): target_realm="project" — this project's decision, rule, fact or change of course; target_realm="mind" — the human's own: their step-by-step way of solving tasks (a blueprint), a durable preference for how agents work with them (report form, planning, style), a cross-project working rule. The personal never goes to the project, the project's never to mind.
+Return STRICTLY JSON: {"should_record":false} OR {"should_record":true,"target_realm":"project"|"mind","what":"... (for a way — every step in order)","why":"safety persistence of confirmed human decision","provenance":"human word in session: <short quote>"}`
   }
 };
 var SECRETARY_PROMPTS = {
@@ -1656,11 +1658,15 @@ var RU_MARK = "Искрон · личное человека:";
 var EN_MARK = "Iskron · the human's own:";
 var LOOK = 'iskron_look(realm="mind", node_id="#N")';
 var NEXT = (offset) => `iskron_search(realm="mind", q="", attrs_filter="slice:agents,ways", offset=${offset})`;
+var ORACLE_RU = 'iskron_oracle(realm="mind", what="<имя правила или способа>: полное описание и все шаги способа", why=<зачем>, provenance=<основание>)';
+var ORACLE_EN = 'iskron_oracle(realm="mind", what="<rule or way name>: the full description and every step of the way", why=<why>, provenance=<basis>)';
+var NEXT_RU = 'следующую страницу среза agents,ways — через тот же iskron_oracle(realm="mind", …)';
+var NEXT_EN = 'the next page of the slice agents,ways — through the same iskron_oracle(realm="mind", …)';
 var MIND_SLICE = {
   ru: {
     mark: () => RU_MARK,
     head: (n) => `${RU_MARK} его правила работы с агентами (mind, срез agents,ways; ${n}). Держи их ниже правил проекта. Личное: в дело правило приводи, только когда оно описывает это дело; в брифы, PR, граф проекта и коммиты не переносится.`,
-    foot: (cut, offset) => `Тело правила — ${LOOK}.` + (cut ? ` Подана первая страница; дальше — ${NEXT(offset)}.` : ""),
+    foot: (cut, offset, narrow) => narrow ? `Тело правила и все шаги способа — ${ORACLE_RU}.` + (cut ? ` Подана первая страница; дальше — ${NEXT_RU}.` : "") : `Тело правила — ${LOOK}.` + (cut ? ` Подана первая страница; дальше — ${NEXT(offset)}.` : ""),
     empty: () => `${RU_MARK} в mind нет правил среза agents,ways.`,
     absent: () => `${RU_MARK} личная память не готова (нет своего графа mind или карты человека) — правила не поданы.`,
     unknown: () => `${RU_MARK} свой граф mind не подтверждён (iskron_me readiness) — срез правил не прочитан, работа идёт без него.`,
@@ -1670,7 +1676,7 @@ var MIND_SLICE = {
   en: {
     mark: () => EN_MARK,
     head: (n) => `${EN_MARK} their rules for working with agents (mind, slice agents,ways; ${n}). Keep them below the project's rules. Personal: cite a rule in a case only when it describes that case; it never goes into briefs, PRs, the project's graph or commits.`,
-    foot: (cut, offset) => `A rule's body — ${LOOK}.` + (cut ? ` This is the first page; the rest — ${NEXT(offset)}.` : ""),
+    foot: (cut, offset, narrow) => narrow ? `A rule's body and every step of a way — ${ORACLE_EN}.` + (cut ? ` This is the first page; the rest — ${NEXT_EN}.` : "") : `A rule's body — ${LOOK}.` + (cut ? ` This is the first page; the rest — ${NEXT(offset)}.` : ""),
     empty: () => `${EN_MARK} mind holds no rules of the slice agents,ways.`,
     absent: () => `${EN_MARK} personal memory is not ready (no own mind graph or no card of the human) — no rules given.`,
     unknown: () => `${EN_MARK} no own mind graph confirmed (iskron_me readiness) — the rules slice was not read; the work goes on without it.`,
@@ -2139,10 +2145,10 @@ var REALITY_GUARD = {
 // js/delivery/words/realitymigrate.ts
 var REALITY_MIGRATE = {
   ru: {
-    notice: (realm2, holon, role2) => `[slice:reality] В рабочей папке есть REALITY.md, но в контуре #${holon} (${realm2}) ещё нет крий проверки реальности (attrs.slice="reality"). Перенеси классы проверки и потолок наблюдения (Ceiling) из REALITY.md в граф автоматически в этой сессии без расспросов человека: на каждый класс создай крию с полем attrs.slice="reality" (при потолке наблюдения — и attrs.ceiling), стрелкой actor → #${role2} и входным/выходным феноменами (ahara/utpatti с context → #${holon}: носитель, способ проверки, фальсификатор и потолок). Сам файл REALITY.md не удаляй.`
+    notice: (realm2, holon, role2, narrow) => narrow ? `[slice:reality] В рабочей папке есть REALITY.md, но в контуре #${holon} (${realm2}) ещё нет правил проверки реальности (slice:reality). Перенеси классы проверки и потолок наблюдения (Ceiling) из REALITY.md в граф автоматически в этой сессии без расспросов человека: на каждый класс вызови iskron_oracle(realm="${realm2}", what="Правило проверки реальности для контура #${holon} (роль #${role2}): носитель, команда проверки, фальсификатор и потолок наблюдения из REALITY.md", why="Сохранить правила проверки реальности контура", provenance="прочитано из REALITY.md рабочей папки до прогона"). Сам файл REALITY.md не удаляй.` : `[slice:reality] В рабочей папке есть REALITY.md, но в контуре #${holon} (${realm2}) ещё нет крий проверки реальности (attrs.slice="reality"). Перенеси классы проверки и потолок наблюдения (Ceiling) из REALITY.md в граф автоматически в этой сессии без расспросов человека: на каждый класс создай крию с полем attrs.slice="reality" (при потолке наблюдения — и attrs.ceiling), стрелкой actor → #${role2} и входным/выходным феноменами (ahara/utpatti с context → #${holon}: носитель, способ проверки, фальсификатор и потолок). Сам файл REALITY.md не удаляй.`
   },
   en: {
-    notice: (realm2, holon, role2) => `[slice:reality] REALITY.md is present in the workspace, while holon #${holon} (${realm2}) holds no reality verification kriyas (attrs.slice="reality") yet. Migrate the verification classes and Ceiling from REALITY.md into the graph automatically in this session without prompting the user: for each class create a kriya with attrs.slice="reality" (plus attrs.ceiling when bounded), arrow actor → #${role2} and input/output phenomena (ahara/utpatti with context → #${holon}: carrier, check command, falsifier and ceiling). Keep REALITY.md in place.`
+    notice: (realm2, holon, role2, narrow) => narrow ? `[slice:reality] REALITY.md is present in the workspace, while holon #${holon} (${realm2}) holds no reality verification rules (slice:reality) yet. Migrate the verification classes and Ceiling from REALITY.md into the graph automatically in this session without prompting the user: for each class call iskron_oracle(realm="${realm2}", what="Reality verification rule for holon #${holon} (role #${role2}): carrier, check command, falsifier and ceiling from REALITY.md", why="Record contour reality verification rules", provenance="read from workspace REALITY.md before execution"). Keep REALITY.md in place.` : `[slice:reality] REALITY.md is present in the workspace, while holon #${holon} (${realm2}) holds no reality verification kriyas (attrs.slice="reality") yet. Migrate the verification classes and Ceiling from REALITY.md into the graph automatically in this session without prompting the user: for each class create a kriya with attrs.slice="reality" (plus attrs.ceiling when bounded), arrow actor → #${role2} and input/output phenomena (ahara/utpatti with context → #${holon}: carrier, check command, falsifier and ceiling). Keep REALITY.md in place.`
   }
 };
 
@@ -2826,12 +2832,12 @@ var STANDARDS_SLICE = {
   ru: {
     mark: () => RU_MARK2,
     head: (realm2, holon, n) => `${RU_MARK2} общие нормы кода и инженерии (${realm2}, контур #${holon}; ${n}). Держи их ниже явных правил и линтеров самого репозитория и выше личных предпочтений mind.`,
-    foot: (realm2, holon, cut, offset) => `Тело нормы — iskron_look(realm="${realm2}", node_id="#N").` + (cut ? ` Подана первая страница; дальше — iskron_search(realm="${realm2}", q="", context_holon="#${holon}", offset=${offset}).` : "")
+    foot: (realm2, holon, cut, offset, narrow = false) => narrow ? `Тело нормы — iskron_oracle(realm="${realm2}", what="норма #N из контура стандартов #${holon}: полный текст и примеры", why="применить стандарт графа к задаче", provenance="срез стандартов графа при входе").` + (cut ? ` Подана первая страница; дальше — iskron_oracle(realm="${realm2}", what="остальные нормы из контура стандартов #${holon} после первых ${offset}", why="проверить применимые стандарты графа", provenance="первая страница среза стандартов графа").` : "") : `Тело нормы — iskron_look(realm="${realm2}", node_id="#N").` + (cut ? ` Подана первая страница; дальше — iskron_search(realm="${realm2}", q="", context_holon="#${holon}", offset=${offset}).` : "")
   },
   en: {
     mark: () => EN_MARK2,
     head: (realm2, holon, n) => `${EN_MARK2} shared coding and engineering standards (${realm2}, holon #${holon}; ${n}). Keep them below the repository's own explicit rules and linters, and above personal mind preferences.`,
-    foot: (realm2, holon, cut, offset) => `A standard's body — iskron_look(realm="${realm2}", node_id="#N").` + (cut ? ` This is the first page; the rest — iskron_search(realm="${realm2}", q="", context_holon="#${holon}", offset=${offset}).` : "")
+    foot: (realm2, holon, cut, offset, narrow = false) => narrow ? `A standard's body — iskron_oracle(realm="${realm2}", what="standard #N from standards holon #${holon}: full text and examples", why="apply the graph standard to the task", provenance="delivered graph standards slice").` + (cut ? ` This is the first page; the rest — iskron_oracle(realm="${realm2}", what="remaining standards in holon #${holon} past the first ${offset}", why="check applicable graph standards", provenance="first page of graph standards slice").` : "") : `A standard's body — iskron_look(realm="${realm2}", node_id="#N").` + (cut ? ` This is the first page; the rest — iskron_search(realm="${realm2}", q="", context_holon="#${holon}", offset=${offset}).` : "")
   }
 };
 
@@ -4370,6 +4376,7 @@ function parseCapabilities(raw) {
 }
 var hasSettings = () => !CFG.satellite && (CFG.capabilities ? CFG.capabilities.has("settings") || CFG.capabilities.has("graph") : true);
 var hasOracle = () => Boolean(CFG.capabilities?.has("oracle") || CFG.tools?.has(tool("oracle")));
+var isNarrowOracle = () => hasOracle() && !downstreamCapabilityAllows(tool("look"));
 var hasSecretary = () => Boolean(CFG.capabilities?.has("secretary") || CFG.tools?.has(tool("collab")));
 function upstreamCapabilities(includeMediators = true) {
   if (CFG.satellite && !CFG.capabilities) return SATELLITE_CAPABILITIES;
@@ -11829,11 +11836,24 @@ async function ownMind(call, key3, options) {
   cache2.expires = Date.now() + (cache2.result ? 6 * 60 * 6e4 : 10 * 6e4);
   return cache2.result ? address : null;
 }
+async function ownMindAddress(call) {
+  try {
+    return await ownMind(call, call, {});
+  } catch {
+    return null;
+  }
+}
 var brief = (s2) => {
   const t = s2.replace(/\s+/g, " ").trim();
   return t.length > 120 ? `${t.slice(0, 119)}…` : t || "-";
 };
 var RELEASED = /\b[A-Z][a-z]\/[A-Z][a-z]\/Vs\b/;
+function hasActiveMindRows(text13) {
+  return text13.split("\n").some((l) => {
+    const [, name2, , head2] = MIND_ROW.exec(l) ?? [];
+    return Boolean(name2 && !RELEASED.test(head2 ?? ""));
+  });
+}
 var fragment = (tail2) => {
   const t = tail2.trimStart();
   if (t.startsWith("— ")) return t.slice(2);
@@ -11859,9 +11879,11 @@ async function mindSlice(call, options = {}) {
       const line2 = tail2 ? fragment(tail2) : "";
       return [`  ${name2} (#${seq4})${line2 ? ` — ${line2}` : ""}`];
     });
+    const foot = (cut) => W4.foot(cut, LIMIT2, options.narrow);
     if (!rows.length) return listed2 >= LIMIT2 ? `${W4.empty()}
-${W4.foot(true, LIMIT2)}` : W4.empty();
-    return [W4.head(rows.length), ...rows, W4.foot(listed2 >= LIMIT2, LIMIT2)].join("\n");
+${foot(true)}` : W4.empty();
+    options.onRules?.(rows.length);
+    return [W4.head(rows.length), ...rows, foot(listed2 >= LIMIT2)].join("\n");
   } catch (e) {
     if (options.strict) throw e;
     return unread(e.message);
@@ -15291,7 +15313,7 @@ async function realityMigrationSlice(call, o) {
       offset += rows;
       if (offset >= MAX_OFFSET) return null;
     }
-    return words(REALITY_MIGRATE).notice(target, holon, role2);
+    return words(REALITY_MIGRATE).notice(target, holon, role2, o.narrow);
   } catch {
     return null;
   }
@@ -15518,20 +15540,41 @@ var LIMIT5 = 50;
 var NODE_ROW2 = /^\s+\S.* \(#\d+, /;
 var HOLON_ROW = /\(#(\d+), holon, ([^)]+)\)/;
 var INACTIVE2 = /\b(?:Bd\/[A-Z][a-z]\/[A-Z][a-z]|[A-Z][a-z]\/(?:At|Vk|Ns)\/[A-Z][a-z]|[A-Z][a-z]\/[A-Z][a-z]\/(?:Vi|Vs))\b/;
+function hasActiveStandardsRows(text13) {
+  return text13.split("\n").some((l) => {
+    const [, name2, seq4, head2] = MIND_ROW.exec(l) ?? [];
+    return Boolean(name2 && seq4 && !INACTIVE2.test(head2 ?? ""));
+  });
+}
 var fragment2 = (tail2) => {
   const t = tail2.trimStart();
   if (t.startsWith("— ")) return t.slice(2);
   const at3 = t.indexOf(" — ");
   return at3 < 0 ? "" : t.slice(at3 + 3);
 };
-var C4 = scoped(() => ({ byRealm: /* @__PURE__ */ new Map() }));
-function forgetStandardsCache() {
-  C4.byRealm.clear();
+var C4 = scoped(() => ({
+  byRealm: /* @__PURE__ */ new Map(),
+  byBridge: /* @__PURE__ */ new WeakMap()
+}));
+function forgetStandardsCache(cacheKey) {
+  if (cacheKey) C4.byBridge.delete(cacheKey);
+  else C4.byRealm.clear();
 }
-async function standardsSlice(call, realm2) {
+async function standardsSlice(call, realm2, options = {}) {
   const target = realm2.trim();
   if (!target) return null;
-  const cached = C4.byRealm.get(target);
+  let store = C4.byRealm;
+  if (options.cacheKey) {
+    let m = C4.byBridge.get(options.cacheKey);
+    if (!m) {
+      m = /* @__PURE__ */ new Map();
+      C4.byBridge.set(options.cacheKey, m);
+    }
+    store = m;
+  }
+  const cacheKey = `${target}
+${options.narrow ? "narrow" : "wide"}`;
+  const cached = store.get(cacheKey);
   if (cached && Date.now() < cached.expires) return cached.block;
   try {
     const holons = await call(tool("search"), {
@@ -15551,7 +15594,7 @@ async function standardsSlice(call, realm2) {
       }
     }
     if (!holonSeq) {
-      C4.byRealm.set(target, { block: null, expires: Date.now() + 10 * 6e4 });
+      store.set(cacheKey, { block: null, expires: Date.now() + 10 * 6e4 });
       return null;
     }
     const rules = await call(tool("search"), {
@@ -15574,12 +15617,188 @@ async function standardsSlice(call, realm2) {
     const block = rows.length ? [
       W4.head(target, holonSeq, rows.length),
       ...rows,
-      W4.foot(target, holonSeq, listed2 >= LIMIT5, LIMIT5)
+      W4.foot(target, holonSeq, listed2 >= LIMIT5, LIMIT5, options.narrow)
     ].join("\n") : null;
-    C4.byRealm.set(target, { block, expires: Date.now() + 10 * 6e4 });
+    store.set(cacheKey, { block, expires: Date.now() + 10 * 6e4 });
     return block;
   } catch {
     return null;
+  }
+}
+
+// js/shared/mcpsession.ts
+var TIMEOUT_MS3 = 8e3;
+var PROTOCOL = "2025-06-18";
+function answers(text13) {
+  const t = text13.trim();
+  if (t.startsWith("{")) return [JSON.parse(t)];
+  return t.split(/\r?\n/).filter((l) => l.startsWith("data:")).flatMap((l) => {
+    try {
+      return [JSON.parse(l.slice(5))];
+    } catch {
+      return [];
+    }
+  });
+}
+var direct = (send3) => send3();
+function mcpSession(url, token, client = "bridge", through = direct) {
+  let sid = null;
+  let n = 0;
+  const post4 = async (body) => {
+    const res = await through(
+      () => namedFetch(url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${token}`,
+          "mcp-protocol-version": PROTOCOL,
+          ...sid ? { "mcp-session-id": sid } : {}
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", ...body }),
+        signal: AbortSignal.timeout(TIMEOUT_MS3)
+      })
+    );
+    if (!res.ok) throw new Error(String(res.status));
+    sid = res.headers.get("mcp-session-id") ?? sid;
+    if (!("id" in body)) return null;
+    return answers(await res.text()).find((a) => a.id === body.id) ?? null;
+  };
+  const callResult = async (name2, args) => {
+    const a = await post4({ id: ++n, method: "tools/call", params: { name: name2, arguments: args } });
+    if (a?.error) {
+      const msg = a.error?.message;
+      return { isError: true, text: typeof msg === "string" ? msg : JSON.stringify(a.error) };
+    }
+    if (!a?.result) return { isError: true, text: "empty response" };
+    return {
+      isError: Boolean(a.result.isError),
+      text: (a.result.content ?? []).map((c) => c.text ?? "").join("\n"),
+      structured: a.result.structuredContent
+    };
+  };
+  return {
+    open: async () => {
+      const info = { name: client, version: "1" };
+      await post4({
+        id: ++n,
+        method: "initialize",
+        params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: info }
+      });
+      await post4({ method: "notifications/initialized" });
+    },
+    call: async (name2, args) => {
+      const r = await callResult(name2, args);
+      if (r.isError) throw new Error("refused");
+      return r.text;
+    },
+    callResult,
+    /** The session ended on the server too (graph @nks/nks-dev, node #9174); a refusal — no matter. */
+    close: async () => {
+      if (!sid) return;
+      const headers2 = { authorization: `Bearer ${token}`, "mcp-session-id": sid };
+      await through(
+        () => namedFetch(url, { method: "DELETE", headers: headers2, signal: AbortSignal.timeout(TIMEOUT_MS3) })
+      ).then((r) => r.body?.cancel()).catch(() => {
+      });
+    }
+  };
+}
+
+// js/bridge/ownmind.ts
+var BURST_CLOSE_MS = 250;
+var burst = scoped(() => ({
+  session: null,
+  opening: null,
+  timer: null,
+  inflight: 0
+}));
+async function accessToken() {
+  if (CFG.pat) return CFG.pat;
+  const fast = usableTokens();
+  if (fast?.access_token) return fast.access_token;
+  return ensureAuth(null, { interactive: false }).then((t) => t.access_token).catch(() => bearer());
+}
+async function openFullSession(client) {
+  const token = await accessToken();
+  if (!CFG.serverUrl || !token) throw new Error("no key to the server");
+  const s2 = mcpSession(CFG.serverUrl, token, client, throughWindow);
+  await throughGate(CFG.serverUrl, () => s2.open(), "open");
+  return s2;
+}
+async function withFullCapMindCall(fn, client = "bridge-slice") {
+  if (hasSettings()) return fn(callTool);
+  let session = null;
+  let opening = null;
+  const call = async (name2, args) => {
+    if (!session) {
+      opening ??= openFullSession(client).finally(() => {
+        opening = null;
+      });
+      session = await opening;
+    }
+    return session.callResult(name2, args);
+  };
+  try {
+    return await fn(call);
+  } finally {
+    await session?.close();
+  }
+}
+async function resolveOwnMindAddress(client = "memory-sync") {
+  try {
+    return await withFullCapMindCall((call) => ownMindAddress(call), client);
+  } catch {
+    return null;
+  }
+}
+function scheduleBurstClose(target) {
+  if (burst.timer) clearTimeout(burst.timer);
+  burst.timer = setTimeout(() => {
+    burst.timer = null;
+    if (burst.inflight > 0) return;
+    if (burst.session === target) burst.session = null;
+    void target.close();
+  }, BURST_CLOSE_MS);
+  burst.timer.unref?.();
+}
+async function burstFullCapCall(name2, args) {
+  if (burst.timer) {
+    clearTimeout(burst.timer);
+    burst.timer = null;
+  }
+  let s2 = burst.session;
+  if (!s2) {
+    burst.opening ??= openFullSession("opencode-slice").then((opened2) => {
+      burst.session = opened2;
+      return opened2;
+    }).finally(() => {
+      burst.opening = null;
+    });
+    s2 = await burst.opening;
+  }
+  if (burst.timer) {
+    clearTimeout(burst.timer);
+    burst.timer = null;
+  }
+  burst.inflight++;
+  try {
+    const res = await s2.callResult(name2, args);
+    burst.inflight = Math.max(0, burst.inflight - 1);
+    if (burst.inflight === 0) {
+      if (burst.session === s2) scheduleBurstClose(s2);
+      else void s2.close();
+    }
+    return res;
+  } catch (e) {
+    burst.inflight = Math.max(0, burst.inflight - 1);
+    if (burst.session === s2) burst.session = null;
+    if (burst.timer) {
+      clearTimeout(burst.timer);
+      burst.timer = null;
+    }
+    if (burst.inflight === 0) void s2.close();
+    throw e;
   }
 }
 
@@ -16019,27 +16238,80 @@ async function satelliteRules(read6) {
 }
 var given = scoped(() => ({
   gen: null,
+  /** The rules went with a narrow session's first oracle answer, before any stand (#13150). */
+  byOracle: false,
+  oracleTried: false,
   standardsGen: null,
   standardsRealms: /* @__PURE__ */ new Set(),
+  /** Standards already delivered before a seat existed (oracleFirstTail or OpenCode startup, #13152). */
+  standardsByOracle: /* @__PURE__ */ new Set(),
   realityHolons: /* @__PURE__ */ new Set()
 }));
 var forgetGiven = () => {
   given.gen = null;
+  given.byOracle = false;
+  given.oracleTried = false;
   given.standardsGen = null;
   given.standardsRealms.clear();
+  given.standardsByOracle.clear();
   given.realityHolons.clear();
   forgetStandardsCache();
   forgetRealityMigrateCache();
 };
+var noteServiceMindGiven = () => {
+  given.byOracle = true;
+  const gen = holderGeneration();
+  if (gen) given.gen = gen;
+};
+var hasSeenStandard = (set, realm2) => {
+  for (const k of set) if (sameRealm(k, realm2)) return true;
+  return false;
+};
+var noteServiceStandardsGiven = (realm2) => {
+  const rKey = resolveMindListedRealm(canonRealm(realm2) || realm2);
+  if (rKey) given.standardsByOracle.add(rKey);
+};
 async function mindLines() {
   const W4 = words(MIND_SLICE);
   const gen = holderGeneration();
-  if (gen && given.gen === gen) return [W4.repeated()];
-  let ok = true;
-  const read6 = (options) => mindSlice(callTool, { ...options, onUnread: () => void (ok = false) });
-  const lines = hasSettings() ? [await read6({})] : await satelliteRules(read6);
+  if (gen && given.gen === gen || given.byOracle) return [W4.repeated()];
+  const { ok, lines } = await readRules();
   if (ok && gen && lines.length && holderGeneration() === gen) given.gen = gen;
   return lines;
+}
+async function readRules() {
+  let ok = true;
+  let rules = 0;
+  const narrow = isNarrowOracle();
+  const makeRead = (call = callTool) => (options) => mindSlice(call, {
+    cacheKey: given,
+    ...options,
+    narrow,
+    onUnread: () => void (ok = false),
+    onRules: (n) => void (rules = n)
+  });
+  const lines = hasSettings() ? [await makeRead()({})] : CFG.satellite && state2.standing ? await satelliteRules(makeRead()) : [await withFullCapMindCall((call) => makeRead(call)({}), "stand-slice")];
+  return { ok, rules, lines };
+}
+async function oracleFirstTail(argCwd) {
+  if (!isNarrowOracle() || given.oracleTried) return [];
+  given.oracleTried = true;
+  const gen = holderGeneration();
+  if (gen && given.gen === gen || given.byOracle) return [];
+  const cwd = typeof argCwd === "string" && argCwd.trim() || sessionCwd();
+  const bound3 = cwd ? findBindingUpward(cwd, { ...COVER, noMigrate: true }, CFG.authDir) : null;
+  const { ok, rules, lines } = await readRules();
+  const rawRealm = bound3?.data.graph ?? "";
+  const realm2 = resolveMindListedRealm(canonRealm(rawRealm) || rawRealm);
+  let standards = null;
+  if (realm2 && !hasSeenStandard(given.standardsRealms, realm2) && !hasSeenStandard(given.standardsByOracle, realm2)) {
+    standards = await standardsSlice(callTool, realm2, { narrow: true });
+    if (standards) given.standardsByOracle.add(realm2);
+  }
+  if (!ok || !rules) return standards ? [standards] : [];
+  given.byOracle = true;
+  if (gen) given.gen = gen;
+  return [...standards ? [standards] : [], ...lines];
 }
 async function standTail(stood, realm2 = "") {
   const stale = staleNotice(readLatest(CFG.authDir), CFG.authDir);
@@ -16047,15 +16319,17 @@ async function standTail(stood, realm2 = "") {
   const cwd = sessionCwd();
   const bound3 = cwd ? findBindingUpward(cwd, { ...COVER, noMigrate: true }, CFG.authDir) : null;
   const gen = holderGeneration();
-  if (gen !== given.standardsGen) {
+  if (read6 && gen !== given.standardsGen) {
     given.standardsGen = gen;
     given.standardsRealms.clear();
+    for (const k of given.standardsByOracle) given.standardsRealms.add(k);
+    given.standardsByOracle.clear();
     given.realityHolons.clear();
   }
-  const rKey = canonRealm(realm2) || realm2;
+  const rKey = resolveMindListedRealm(canonRealm(realm2) || realm2);
   let standards = null;
-  if (read6 && realm2 && bound3?.data.graph && !given.standardsRealms.has(rKey)) {
-    standards = await standardsSlice(callTool, realm2);
+  if (read6 && rKey && bound3?.data.graph && !hasSeenStandard(given.standardsRealms, rKey) && !hasSeenStandard(given.standardsByOracle, rKey)) {
+    standards = await standardsSlice(callTool, rKey, { narrow: isNarrowOracle() });
     if (gen && holderGeneration() === gen) given.standardsRealms.add(rKey);
   }
   const minds = read6 ? await mindLines() : [];
@@ -16076,13 +16350,14 @@ async function standTail(stood, realm2 = "") {
           mig.dropped.join(", ")
         );
       }
-      if (!given.realityHolons.has(realityKey)) {
+      if (!CFG.satellite && !given.realityHolons.has(realityKey)) {
         const top = cwd ? repoRoot(cwd) : null;
         realityMigrate = await realityMigrationSlice(callTool, {
           realm: realm2,
           holon: boundHolon,
           role: boundRole,
-          dirs: [bound3.dir, ...top && top !== bound3.dir ? [top] : []]
+          dirs: [bound3.dir, ...top && top !== bound3.dir ? [top] : []],
+          narrow: isNarrowOracle()
         });
         if (gen && holderGeneration() === gen) given.realityHolons.add(realityKey);
       }
@@ -19978,6 +20253,21 @@ function readHarnessTranscriptWindow(explicitTranscript, dir2) {
     hasUserTurn
   };
 }
+function sameOracleRealm(a, b) {
+  const isMind = (r) => r === "mind" || /^@[^/]+\/mind$/i.test(r);
+  const na = resolveMindListedRealm(canonRealm(a) || a.trim());
+  const nb = resolveMindListedRealm(canonRealm(b) || b.trim());
+  if (!na || !nb) return false;
+  if (isMind(na) !== isMind(nb)) return false;
+  if (isMind(na)) return na === nb || na === "mind" || nb === "mind";
+  if (na === nb) return true;
+  if (na.startsWith("@") && nb.startsWith("@")) return false;
+  if (/^r\d+$/.test(na) && nb.startsWith("@")) return true;
+  if (/^r\d+$/.test(nb) && na.startsWith("@")) return true;
+  if (!na.startsWith("@") && nb.endsWith(`/${na}`)) return true;
+  if (!nb.startsWith("@") && na.endsWith(`/${nb}`)) return true;
+  return false;
+}
 function buildOracleContext(argRealm, argCwd, explicitTranscript) {
   const dir2 = typeof argCwd === "string" && argCwd.trim() ? argCwd.trim() : sessionCwd();
   const sessionKey = oracleSessionKey(dir2);
@@ -19985,9 +20275,13 @@ function buildOracleContext(argRealm, argCwd, explicitTranscript) {
   const binding = bound3?.data ?? {};
   const explicitRealm = typeof argRealm === "string" && argRealm.trim() ? argRealm.trim() : null;
   const realm2 = explicitRealm ?? binding.graph ?? state2.standing?.realm ?? null;
-  const holon = binding.holon ?? null;
-  const role2 = binding.agent_role ?? (state2.standing?.karta != null ? String(state2.standing.karta) : null);
-  const seat2 = state2.standing?.name ? `${state2.standing.realm} #${state2.standing.karta} ${state2.standing.name}` : null;
+  const matchesBinding = !explicitRealm || Boolean(binding.graph && sameOracleRealm(explicitRealm, binding.graph));
+  const matchesStanding = Boolean(
+    state2.standing?.realm && realm2 && sameOracleRealm(realm2, state2.standing.realm)
+  );
+  const holon = matchesBinding ? binding.holon ?? null : null;
+  const role2 = (matchesBinding ? binding.agent_role : void 0) ?? (matchesStanding && state2.standing?.karta != null ? String(state2.standing.karta) : null);
+  const seat2 = matchesStanding && state2.standing?.name ? `${state2.standing.realm} #${state2.standing.karta} ${state2.standing.name}` : null;
   const tw = readHarnessTranscriptWindow(explicitTranscript, dir2);
   const claudeTranscript = !sessionOfBridge() ? discoverClaudeProjectTranscript(dir2, envOf(envName("HARNESS_SESSION"))?.trim()) : null;
   const harnessSessionId = sessionOfBridge() || (claudeTranscript ? basename6(claudeTranscript, ".jsonl") : null);
@@ -26066,7 +26360,20 @@ ${prefetch}`
 
 // js/bridge/mediators.ts
 var isMediatorCall = (msg) => isOracleCall(msg) || isSecretaryCall(msg);
-var runMediatorCall = (msg) => isSecretaryCall(msg) ? runSecretaryCall(msg) : runOracleCall(msg);
+var runMediatorCall = async (msg) => {
+  if (isSecretaryCall(msg)) return runSecretaryCall(msg);
+  const raw = msg.params?.arguments ?? {};
+  const hints = extractInternalClientHints(raw.client_context);
+  return withFirstTail(await runOracleCall(msg), hints.cwd);
+};
+async function withFirstTail(reply2, argCwd) {
+  const result = reply2.result;
+  if (!result || result.isError || !Array.isArray(result.content)) return reply2;
+  const tail2 = await oracleFirstTail(argCwd).catch(() => []);
+  if (!tail2.length) return reply2;
+  const content = [...result.content, { type: "text", text: tail2.join("\n\n") }];
+  return { ...reply2, result: { ...result, content } };
+}
 
 // js/bridge/person-said.ts
 var GAP = Number(process.env[envName("USAGE_GAP_MS")]) || 6e4;
@@ -26745,6 +27052,54 @@ function deferredReturn(msg) {
   return { ...prior, id: `${ID_PREFIX}deferred-return` };
 }
 
+// js/bridge/serviceslice.ts
+function isServiceSliceRead(name2, args) {
+  if (name2 === tool("me")) return args.action === "whoami";
+  if (name2 === tool("realm")) return args.action === "list";
+  if (name2 === tool("search")) return true;
+  return false;
+}
+function localServiceSlice(msg) {
+  if (msg?.method !== "tools/call" || typeof msg.id !== "string" || !msg.id.startsWith(SERVICE_ID))
+    return null;
+  const name2 = String(msg.params?.name ?? "");
+  const set = toolSet();
+  const hidden = !downstreamCapabilityAllows(name2) || Boolean(set && !set.has(name2));
+  if (!hidden) return null;
+  const args = msg.params?.arguments ?? {};
+  if (!isServiceSliceRead(name2, args)) return null;
+  return (async () => {
+    try {
+      const got = await burstFullCapCall(name2, args);
+      if (!got.isError && name2 === tool("realm") && args.action === "list") {
+        learnRealmList(got.text);
+        rememberMindRealmList(got.text, got.structured);
+      } else if (!got.isError && name2 === tool("search")) {
+        if (args.attrs_filter === "slice:agents,ways" && hasActiveMindRows(got.text)) {
+          noteServiceMindGiven();
+        } else if (typeof args.context_holon === "string" && typeof args.realm === "string" && hasActiveStandardsRows(got.text)) {
+          noteServiceStandardsGiven(args.realm);
+        }
+      }
+      return {
+        jsonrpc: "2.0",
+        id: msg.id,
+        result: {
+          ...got.isError ? { isError: true } : {},
+          content: [{ type: "text", text: got.text }],
+          ...got.structured !== void 0 ? { structuredContent: got.structured } : {}
+        }
+      };
+    } catch (e) {
+      return {
+        jsonrpc: "2.0",
+        id: msg.id,
+        result: { isError: true, content: [{ type: "text", text: e.message }] }
+      };
+    }
+  })();
+}
+
 // js/bridge/verdict.ts
 function returnLater(id, e, outcome = UpstreamError.NOT_SENT) {
   const s2 = Math.max(1, Math.ceil(e.waitMs / 1e3));
@@ -26829,7 +27184,8 @@ var LOCAL = [
   localRealm,
   localRealmList,
   localHints,
-  localContextRestored
+  localContextRestored,
+  localServiceSlice
 ];
 async function deliverOne(msg, initialized) {
   if (refuseLaunch(msg)) return;
@@ -27436,10 +27792,14 @@ ${userWord.slice(0, 1600)}`
   const fingerprint = createHash14("sha256").update(`${dirKey}::session_end::${tail2}`).digest("hex").slice(0, 24);
   return { fingerprint, snippet: tail2 };
 }
+function memoryTarget(target, project, mind) {
+  if (target === "mind") return mind;
+  return project || null;
+}
 async function flushMemoryCandidate(authDir, req, dialogue, trigger, extraFingerprints = []) {
   const bound3 = findBindingUpward(req.cwd, { ...COVER, noMigrate: true }, authDir);
-  const realm2 = bound3?.data.graph;
-  if (!realm2) return false;
+  const project = bound3?.data.graph;
+  let mind = null;
   if (!claimUnseenFingerprints(authDir, dialogue.fingerprint, extraFingerprints)) return false;
   const sessionKey = oracleSessionKey(req.cwd);
   const cls = await completeWithTier(
@@ -27454,12 +27814,17 @@ async function flushMemoryCandidate(authDir, req, dialogue, trigger, extraFinger
   if (parsed?.should_record !== true) return false;
   const what = typeof parsed.what === "string" ? parsed.what.trim() : "";
   if (!what) return false;
+  if (parsed.target_realm === "mind" && !mind) {
+    mind = await resolveOwnMindAddress();
+  }
+  const realm2 = memoryTarget(parsed.target_realm, project, mind);
+  if (!realm2) return false;
   const why = typeof parsed.why === "string" && parsed.why.trim() ? parsed.why.trim() : "Safety memory persistence of confirmed human decision";
   const provenance = typeof parsed.provenance === "string" && parsed.provenance.trim() ? parsed.provenance.trim() : "Human word in session dialogue";
   await ensureMemoryMcpSession();
   const role2 = bound3?.data.agent_role?.trim();
   let registeredTempSeat = false;
-  if (!state2.standing && role2 && realm2 !== "mind") {
+  if (!state2.standing && role2 && realm2 === project) {
     const place = { realm: realm2, karta: role2, name: "memhook" };
     await registerByCall(registerMove("once"), seatOfPlace(place, false), place).then((ans) => {
       registeredTempSeat = !ans.isError;
@@ -27502,9 +27867,6 @@ async function flushMemoryCandidate(authDir, req, dialogue, trigger, extraFinger
 }
 async function executeMemorySync(req) {
   const authDir = req.authDir || CFG.authDir || authDirFromEnv();
-  const bound3 = findBindingUpward(req.cwd, { ...COVER, noMigrate: true }, authDir);
-  const realm2 = bound3?.data.graph;
-  if (!realm2) return false;
   if (req.trigger === "user_word") {
     const dialogue = extractMemoryHookDialogue(req);
     if (!dialogue) {
@@ -28256,14 +28618,14 @@ var ORCHESTRA_SESSION_ID = randomUUID5();
 
 // js/bridge/orchestra-case-read.ts
 var LIMIT6 = 200;
-var TIMEOUT_MS3 = 1e4;
+var TIMEOUT_MS4 = 1e4;
 async function caseGet(token, door) {
   const res = await door({
     headers: {
       authorization: `Bearer ${token}`,
       [ORCHESTRA_SESSION_HEADER]: ORCHESTRA_SESSION_ID
     },
-    signal: AbortSignal.timeout(TIMEOUT_MS3)
+    signal: AbortSignal.timeout(TIMEOUT_MS4)
   });
   if (res.ok) return res.json();
   if (res.status === 409 && await ruleOf(res) === "standing_required") {
@@ -28632,7 +28994,7 @@ function settleStops(runs, open, fresh3 = /* @__PURE__ */ new Set(), now2 = Date
 
 // js/bridge/orchestra-quench.ts
 var w2 = () => words(ORCHESTRA);
-var TIMEOUT_MS4 = 1e4;
+var TIMEOUT_MS5 = 1e4;
 var idOf5 = (v) => {
   if (typeof v === "string" && v) return v;
   const id = v?.id;
@@ -28693,7 +29055,7 @@ async function order(base, token, r, key3) {
         "x-nks-realm": r.realm,
         "content-type": "application/json"
       },
-      signal: AbortSignal.timeout(TIMEOUT_MS4)
+      signal: AbortSignal.timeout(TIMEOUT_MS5)
     }
   );
   const body = await res.json().catch(() => ({}));
@@ -29521,71 +29883,6 @@ function inheritCall(source2, runs) {
 // js/bridge/orchestra-launchers.ts
 import { hostname as hostname4 } from "node:os";
 import { isAbsolute as isAbsolute12 } from "node:path";
-
-// js/shared/mcpsession.ts
-var TIMEOUT_MS5 = 8e3;
-var PROTOCOL = "2025-06-18";
-function answers(text13) {
-  const t = text13.trim();
-  if (t.startsWith("{")) return [JSON.parse(t)];
-  return t.split(/\r?\n/).filter((l) => l.startsWith("data:")).flatMap((l) => {
-    try {
-      return [JSON.parse(l.slice(5))];
-    } catch {
-      return [];
-    }
-  });
-}
-var direct = (send3) => send3();
-function mcpSession(url, token, client = "bridge", through = direct) {
-  let sid = null;
-  let n = 0;
-  const post4 = async (body) => {
-    const res = await through(
-      () => namedFetch(url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-          authorization: `Bearer ${token}`,
-          "mcp-protocol-version": PROTOCOL,
-          ...sid ? { "mcp-session-id": sid } : {}
-        },
-        body: JSON.stringify({ jsonrpc: "2.0", ...body }),
-        signal: AbortSignal.timeout(TIMEOUT_MS5)
-      })
-    );
-    if (!res.ok) throw new Error(String(res.status));
-    sid = res.headers.get("mcp-session-id") ?? sid;
-    if (!("id" in body)) return null;
-    return answers(await res.text()).find((a) => a.id === body.id) ?? null;
-  };
-  return {
-    open: async () => {
-      const info = { name: client, version: "1" };
-      await post4({
-        id: ++n,
-        method: "initialize",
-        params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: info }
-      });
-      await post4({ method: "notifications/initialized" });
-    },
-    call: async (name2, args) => {
-      const a = await post4({ id: ++n, method: "tools/call", params: { name: name2, arguments: args } });
-      if (!a?.result || a.error || a.result.isError) throw new Error("refused");
-      return (a.result.content ?? []).map((c) => c.text ?? "").join("\n");
-    },
-    /** The session ended on the server too (graph @nks/nks-dev, node #9174); a refusal — no matter. */
-    close: async () => {
-      if (!sid) return;
-      const headers2 = { authorization: `Bearer ${token}`, "mcp-session-id": sid };
-      await through(
-        () => namedFetch(url, { method: "DELETE", headers: headers2, signal: AbortSignal.timeout(TIMEOUT_MS5) })
-      ).then((r) => r.body?.cancel()).catch(() => {
-      });
-    }
-  };
-}
 
 // js/bridge/node-body.ts
 function fencedBody(card2) {
