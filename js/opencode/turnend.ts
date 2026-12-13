@@ -82,15 +82,22 @@ export function createTurnEnds(
     return t;
   };
 
+  const flushEnd = (session: string): void => {
+    const m = memory.get(session);
+    if (!m || !m.unsynced || m.calledOracle || opts.skip(session)) return;
+    if (!m.lastHuman.trim() && !m.lastAssistant.trim()) return;
+    m.unsynced = false;
+    opts.onSessionEnd?.(session, m.lastHuman, m.lastAssistant);
+  };
+
   async function end(s: string): Promise<void> {
     const t = turns.get(s);
     turns.delete(s);
     if (!t) return;
     if (t.text.trim()) {
-      const m = mem(s);
-      m.lastAssistant = t.text.trim();
-      if (!m.calledOracle && m.lastHuman) m.unsynced = true;
+      mem(s).lastAssistant = t.text.trim();
     }
+    flushEnd(s);
     if (!lostWord({ ...t, heard: heard.get(s) ?? null })) return;
     if (opts.skip(s) || !(await opts.on(s)) || opts.skip(s)) return;
     // A turn opens only by a server frame passed as is (#11359): the word goes to the log and
@@ -112,16 +119,10 @@ export function createTurnEnds(
       const prevAssistant = m.lastAssistant;
       m.lastHuman = text;
       m.calledOracle = false;
-      m.unsynced = false;
+      m.unsynced = true;
       if (!opts.skip(session)) opts.onHumanPrompt?.(session, text, prevAssistant);
     },
-    flushEnd(session) {
-      const m = memory.get(session);
-      if (!m || !m.unsynced || m.calledOracle || opts.skip(session)) return;
-      if (!m.lastHuman.trim() && !m.lastAssistant.trim()) return;
-      m.unsynced = false;
-      opts.onSessionEnd?.(session, m.lastHuman, m.lastAssistant);
-    },
+    flushEnd,
     async wire() {
       const tool = (ctx as Partial<Pick<Context, "tool">>).tool;
       if (typeof tool?.hook !== "function") return;

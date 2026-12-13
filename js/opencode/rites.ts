@@ -111,6 +111,7 @@ export function createRites(ctx: Context, resolveAuthDir?: () => string) {
       spawnDetachedMemorySync({
         cwd: dir,
         ...(ad ? { authDir: ad } : {}),
+        sessionId: session,
         trigger,
         userPrompt,
         previousAssistantReply,

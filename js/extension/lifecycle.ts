@@ -40,10 +40,10 @@ async function runPiHook(req: SeamLifecycleHookRequest): Promise<Partial<SeamHoo
   return daemonReply?.evaluated ? daemonReply : evaluateLifecycleHook(full, { authDir });
 }
 
-function sessionKey(ctx: unknown, cwd: string): string {
+function sessionIdOf(ctx: unknown): string | undefined {
   const mgr = (ctx as { sessionManager?: { getSessionId?: () => unknown } } | null)?.sessionManager;
   const id = typeof mgr?.getSessionId === "function" ? mgr.getSessionId() : undefined;
-  return typeof id === "string" && id ? id : cwd;
+  return typeof id === "string" && id.trim() ? id.trim() : undefined;
 }
 
 export function setupLifecycle(pi: ExtensionAPI): void {
@@ -69,24 +69,28 @@ export function setupLifecycle(pi: ExtensionAPI): void {
 
   pi.on("before_agent_start", async (event, ctx) => {
     const cwd = ctxDir(ctx, sessionDir);
-    const key = sessionKey(ctx, cwd);
+    const sid = sessionIdOf(ctx);
+    const key = sid ?? cwd;
     const capabilities = readCaps(cwd);
     const transcript = readSessionFile(ctx);
     const promptText =
       typeof (event as { prompt?: unknown } | undefined)?.prompt === "string"
         ? String((event as { prompt?: string }).prompt)
         : undefined;
+    const fireUserPrompt = async (): Promise<void> => {
+      if (!isNarrowMediatorCaps(capabilities) || (!promptText && !transcript)) return;
+      await runPiHook({
+        harness: "pi",
+        event: "UserPromptSubmit",
+        cwd,
+        ...(sid ? { session_id: sid } : {}),
+        ...(promptText ? { user_prompt: promptText } : {}),
+        ...(transcript ? { transcript_path: transcript } : {}),
+        ...(capabilities ? { capabilities } : {}),
+      });
+    };
     if (seenSessions.has(key)) {
-      if (isNarrowMediatorCaps(capabilities) && (promptText || transcript)) {
-        await runPiHook({
-          harness: "pi",
-          event: "UserPromptSubmit",
-          cwd,
-          ...(promptText ? { user_prompt: promptText } : {}),
-          ...(transcript ? { transcript_path: transcript } : {}),
-          ...(capabilities ? { capabilities } : {}),
-        });
-      }
+      await fireUserPrompt();
       return;
     }
     seenSessions.add(key);
@@ -95,24 +99,50 @@ export function setupLifecycle(pi: ExtensionAPI): void {
       event: "SessionStart",
       source: "startup",
       cwd,
+      ...(sid ? { session_id: sid } : {}),
       ...(capabilities ? { capabilities } : {}),
     });
+    await fireUserPrompt();
     if (!reply.messages?.length) return;
     const block = reply.messages.join("\n\n");
     const base = typeof event?.systemPrompt === "string" ? event.systemPrompt : "";
     return { systemPrompt: base ? `${base}\n\n${block}` : block };
   });
 
+  pi.on("agent_end", async (event, ctx) => {
+    const ev = event as
+      | { willRetry?: unknown; messages?: readonly { role?: string; stopReason?: string }[] }
+      | undefined;
+    if (ev?.willRetry) return;
+    const last = [...(ev?.messages ?? [])].reverse().find((m) => m?.role === "assistant");
+    if (last?.stopReason === "aborted" || last?.stopReason === "error") return;
+    const cwd = ctxDir(ctx, sessionDir);
+    const capabilities = readCaps(cwd);
+    const transcript = readSessionFile(ctx);
+    const sid = sessionIdOf(ctx);
+    if (!isNarrowMediatorCaps(capabilities) || !transcript) return;
+    await runPiHook({
+      harness: "pi",
+      event: "Stop",
+      cwd,
+      transcript_path: transcript,
+      ...(sid ? { session_id: sid } : {}),
+      ...(capabilities ? { capabilities } : {}),
+    });
+  });
+
   pi.on("session_shutdown", async (_event, ctx) => {
     const cwd = ctxDir(ctx, sessionDir);
     const capabilities = readCaps(cwd);
     const transcript = readSessionFile(ctx);
+    const sid = sessionIdOf(ctx);
     if (!isNarrowMediatorCaps(capabilities) || !transcript) return;
     await runPiHook({
       harness: "pi",
       event: "SessionEnd",
       cwd,
       transcript_path: transcript,
+      ...(sid ? { session_id: sid } : {}),
       ...(capabilities ? { capabilities } : {}),
     });
   });

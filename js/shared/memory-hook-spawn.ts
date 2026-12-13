@@ -21,6 +21,7 @@ export interface DetachedMemorySyncPayload {
   cwd: string;
   authDir?: string;
   serverUrl?: string;
+  sessionId?: string;
   trigger: "user_word" | "session_end";
   userPrompt?: string;
   previousAssistantReply?: string;
