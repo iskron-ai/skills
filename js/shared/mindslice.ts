@@ -74,6 +74,11 @@ export function rememberMindRealmList(text: string, structured?: unknown): void 
   C.listing = { text, structured, at: Date.now() };
 }
 
+/** Extract the account's handle (without "@") from a `whoami` reply, or null if absent. */
+export function mindHandle(text: string): string | null {
+  return /\bhandle @([A-Za-z0-9_.-]+)/.exec(text)?.[1] ?? null;
+}
+
 async function ownMind(
   call: MindCall,
   key: object,
@@ -84,7 +89,7 @@ async function ownMind(
   if (!cache.handle) {
     const who = await call(tool("me"), { action: "whoami" });
     if (who.isError) throw new Error(who.text);
-    cache.handle = /\bhandle @([A-Za-z0-9_.-]+)/.exec(who.text)?.[1] ?? "";
+    cache.handle = mindHandle(who.text) ?? "";
     if (!cache.handle) throw new Error("account handle unknown");
   }
   const address = `@${cache.handle}/mind`;

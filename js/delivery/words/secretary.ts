@@ -19,6 +19,8 @@ export interface SecretaryToolWords {
   guardLineBadFormat: () => string;
   guardInviteHuman: () => string;
   guardUpdateOnlyRoom: () => string;
+  guardChannelAction: (action: string) => string;
+  guardChannelSendTarget: () => string;
 }
 
 export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
@@ -53,6 +55,10 @@ export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
       `ОГРАДА СЕКРЕТАРЯ: человеческую роль или "me" никогда не зовут через invite — человеку ставь только карточку ask на номер его роли (у него приёмник в Телеграме/окне, строка «слушает» на доске ему не нужна).`,
     guardUpdateOnlyRoom: () =>
       `ОГРАДА СЕКРЕТАРЯ: из ${tool("collab")} инструмент ${tool("update")} разрешён только для открытия дела на узле предмета (поле open_room) без правки текста и модусов узла.`,
+    guardChannelAction: (action) =>
+      `ОГРАДА СЕКРЕТАРЯ: из ${tool("collab")} у инструмента ${tool("channel")} разрешены только чтение доски (action="list") и односторонний ответ собственному человеку или его Спутнику (action="send"); действие "${action || "(пусто)"}" запрещено — управление местами ведёт ${tool("stand")}, а обмен с агентами идёт через дела.`,
+    guardChannelSendTarget: () =>
+      `ОГРАДА СЕКРЕТАРЯ: односторонний ${tool("channel")}(action="send") из ${tool("collab")} разрешён только на подтверждённое место-приёмник собственного человека сессии (@handle) или его Спутника (@handle:companion*); отправка другим людям, другим агентам мимо дел или без подтверждённого @handle владельца запрещена.`,
   },
   en: {
     description: () =>
@@ -82,5 +88,9 @@ export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
       `SECRETARY GUARD: never call invite on human roles or karta="me" — place an ask card directly on the human's role #N.`,
     guardUpdateOnlyRoom: () =>
       `SECRETARY GUARD: ${tool("update")} inside ${tool("collab")} may only set open_room on an existing subject node.`,
+    guardChannelAction: (action) =>
+      `SECRETARY GUARD: inside ${tool("collab")}, ${tool("channel")} permits only action="list" and one-way action="send" to the session's own human or their Companion (action="${action || "(empty)"}" is forbidden — manage seats via ${tool("stand")} and coordinate with agents in cases).`,
+    guardChannelSendTarget: () =>
+      `SECRETARY GUARD: one-way ${tool("channel")}(action="send") inside ${tool("collab")} is permitted only to the confirmed receiver of the session's own human (@handle) or their Companion (@handle:companion*); direct sends to other humans, peer agents outside cases, or without a confirmed account @handle are forbidden.`,
   },
 };

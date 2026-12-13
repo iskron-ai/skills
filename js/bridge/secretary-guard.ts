@@ -1,0 +1,105 @@
+// Mechanical anti-mistake and channel-send fences for local secretary execution
+// (graph @nks/nks-dev: #12981, #12987, #13142).
+import { isOwnHumanOrCompanionStanding, SECRETARY_WORDS, tool } from "../delivery/index.ts";
+import { words } from "../shared/lang.ts";
+import { mindHandle } from "../shared/mindslice.ts";
+import { withFullCapMindCall } from "./ownmind.ts";
+import { state } from "./transport.ts";
+
+const READ_CASE_ACTIONS = new Set(["read", "history", "mine", "at", "?"]);
+const ALLOWED_UPDATE_KEYS = new Set([
+  "realm",
+  "node_id",
+  "basis_version",
+  "open_room",
+  "parent_room",
+  "continues_room",
+  "reasoning",
+]);
+const HANDLE_RE = /^[a-z0-9][a-z0-9._-]*$/;
+
+/** Per-invocation lazy resolver for the confirmed account handle of this bridge session. */
+export function createSecretaryOwnHandleResolver(): () => Promise<string | null> {
+  let cached: Promise<string | null> | null = null;
+  return () => {
+    cached ??= resolveSecretaryOwnHandle();
+    return cached;
+  };
+}
+
+async function resolveSecretaryOwnHandle(): Promise<string | null> {
+  const seatName = (state.standing?.name ?? "").trim();
+  const seatPrefix = /^@([a-z0-9][a-z0-9._-]*):/i.exec(seatName)?.[1]?.toLowerCase() ?? null;
+  if (seatPrefix && HANDLE_RE.test(seatPrefix)) return seatPrefix;
+  try {
+    const who = await withFullCapMindCall(
+      (call) => call(tool("me"), { action: "whoami" }),
+      "secretary-send",
+    );
+    if (who.isError) return null;
+    const parsed = mindHandle(who.text)?.trim().toLowerCase() ?? null;
+    return parsed && HANDLE_RE.test(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function guardSecretaryInnerCall(
+  name: string,
+  args: Record<string, unknown>,
+  hasSeat: boolean,
+  resolveOwnHandle: () => Promise<string | null>,
+): Promise<string | null> {
+  const W = words(SECRETARY_WORDS);
+  if (name === tool("update")) {
+    if (!hasSeat) return W.needSeat();
+    const keys = Object.keys(args);
+    if (!args.open_room || keys.some((k) => !ALLOWED_UPDATE_KEYS.has(k))) {
+      return W.guardUpdateOnlyRoom();
+    }
+    return null;
+  }
+  if (name === tool("channel")) {
+    const act = typeof args.action === "string" ? args.action.trim() : "";
+    if (act === "list") return null;
+    if (act !== "send") return W.guardChannelAction(act);
+    if (!hasSeat) return W.needSeat();
+    const ownHandle = await resolveOwnHandle();
+    const target = String(args.standing ?? "").trim();
+    if (!ownHandle || !isOwnHumanOrCompanionStanding(target, ownHandle)) {
+      return W.guardChannelSendTarget();
+    }
+    return null;
+  }
+  if (name === tool("case")) {
+    const act = String(args.action ?? "");
+    if (!READ_CASE_ACTIONS.has(act) && !hasSeat) return W.needSeat();
+    if (act === "invite") {
+      const karta = String(args.karta ?? "")
+        .trim()
+        .toLowerCase();
+      if (karta === "me" || karta === "realm-owner") return W.guardInviteHuman();
+    }
+    if (act === "line") {
+      const done = String(args.done ?? "");
+      if (done.length > 200 || /[;\r\n]/.test(done)) return W.guardLineBadFormat();
+    }
+    if (act === "ask") {
+      const karta = String(args.karta ?? "")
+        .trim()
+        .toLowerCase();
+      if (karta === "me") return W.guardInviteHuman();
+      const text = String(args.text ?? "");
+      if (text.length > 580) return W.guardAskTooLong(text.length);
+      const payload =
+        args.payload && typeof args.payload === "object"
+          ? (args.payload as Record<string, unknown>)
+          : {};
+      const form = String(payload.form ?? "");
+      if ((form === "yes_no" || form === "choice") && !payload.recommendation) {
+        return W.guardAskNeedRec();
+      }
+    }
+  }
+  return null;
+}

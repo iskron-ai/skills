@@ -13,9 +13,11 @@ import { test } from "node:test";
 
 import { FILE, NODE, PAT, setup, stand, textOf, until } from "./ownseat-kit.mjs";
 
-async function launch(t, refuse) {
+async function launch(t, refuse, opts = {}) {
   const { fake, dir, cwd } = await setup(t);
   if (refuse) fake.state.registerRefuseNext = [{ text: "Unknown argument: secretary" }];
+  if (opts.tools) fake.state.tools = opts.tools;
+  if (opts.whoami !== undefined) fake.state.whoami = opts.whoami;
   const requests = [];
   const proxy = createServer(async (req, res) => {
     const chunks = [];
@@ -26,6 +28,16 @@ async function launch(t, refuse) {
     } else {
       const reqBody = JSON.parse(Buffer.concat(chunks).toString());
       requests.push(reqBody);
+      if (opts.onChat) {
+        const message = await opts.onChat(reqBody, requests.length);
+        res.end(
+          JSON.stringify({
+            model: "deepseek-v4.1-flash",
+            choices: [{ message }],
+          }),
+        );
+        return;
+      }
       const messages = JSON.stringify(reqBody.messages);
       const content = messages.includes("Нужно пояснение к принятому решению")
         ? '{"posture":"steer","summary":"нужно пояснение к решению"}'
@@ -48,7 +60,10 @@ async function launch(t, refuse) {
     }
   });
   await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
-  t.after(() => proxy.close());
+  t.after(() => {
+    proxy.closeAllConnections?.();
+    proxy.close();
+  });
   const proc = spawn(
     NODE,
     [FILE, fake.mcpUrl, "--no-browser", "--auth-dir", dir, "--capabilities", "oracle,collab"],
@@ -63,6 +78,7 @@ async function launch(t, refuse) {
         ISKRON_SECRETARY_WINDOW_MS: "40",
         ISKRON_BRIDGE_ROOM_BATCH_MS: "40",
         ISKRON_ORACLE_API_BASE: `http://127.0.0.1:${proxy.address().port}/api`,
+        ...opts.env,
       },
       stdio: ["pipe", "pipe", "pipe"],
     },
@@ -308,4 +324,342 @@ test("hello secretary bypasses local triage, disappearance restores it", async (
   await pause();
   assert.equal(delivered(bridge).length, before);
   assert.equal(requests.length, 0);
+});
+
+const COLLAB_SERVER_TOOLS = [
+  "iskron_orient",
+  "iskron_look",
+  "iskron_search",
+  "iskron_case",
+  "iskron_channel",
+  "iskron_update",
+  "iskron_realm",
+  "iskron_me",
+].map((name) => ({
+  name,
+  description: `Tool ${name}`,
+  inputSchema: {
+    type: "object",
+    properties: {
+      realm: { type: "string" },
+      action: { type: "string" },
+      standing: { type: "string" },
+      in_reply_to: { type: "string" },
+      text: { type: "string" },
+    },
+  },
+}));
+
+test("direct human channel message preserves in_reply_to, @handle, and #role in steer and upstream transcript_tail (#12982, #9128, #13142)", async (t) => {
+  const { fake, bridge, requests } = await launch(t, true, {
+    tools: [
+      ...COLLAB_SERVER_TOOLS,
+      {
+        name: "iskron_collab",
+        description: "Upstream secretary",
+        inputSchema: {
+          type: "object",
+          properties: { what: { type: "string" }, realm: { type: "string" } },
+          required: ["what"],
+        },
+      },
+    ],
+    onChat: () => ({
+      role: "assistant",
+      // Intentionally omit msg-tg-42, @alari, and #1226 in LLM triage summary
+      content: '{"posture":"steer","summary":"Владелец просит прислать готовую ссылку в Телеграм"}',
+    }),
+  });
+
+  const stood = await stand(bridge, { realm: "@nks/nks-dev", karta: 931, name: "seat" });
+  assert.ok(!stood.result?.isError, textOf(stood));
+  await until(() => fake.state.ws.size > 0, "socket");
+
+  await send(fake, {
+    type: "message",
+    id: "msg-tg-42",
+    realm: "@nks/nks-dev",
+    karta_seq: 931,
+    to_standing: "@tester:seat",
+    provenance: {
+      from_person: true,
+      user: "alari",
+      from_standing: "@alari",
+      user_karta_seq: 1226,
+    },
+    body: "Пришли готовую ссылку прямо сюда в Телеграм без карточки",
+  });
+
+  await until(
+    () => delivered(bridge).some((n) => n.params?.data?.secretaryDelivery === "steer"),
+    "direct human channel steer delivered",
+  );
+  assert.equal(requests.length, 1);
+  assert.match(JSON.stringify(requests[0].messages), /msg-tg-42/);
+
+  const steer = delivered(bridge).find((n) => n.params?.data?.secretaryDelivery === "steer");
+  const raw = String(steer?.params?.data?.raw ?? "");
+  assert.match(raw, /msg-tg-42/);
+  assert.match(raw, /in_reply_to=msg-tg-42/);
+  assert.match(raw, /@alari/);
+  assert.match(raw, /#1226/);
+
+  const collabReply = await bridge.call("tools/call", {
+    name: "iskron_collab",
+    arguments: {
+      realm: "@nks/nks-dev",
+      what: "Отправь готовую ссылку человеку в ответ на его прямое сообщение",
+      provenance: "ответ на сообщение в канале: standing=@alari, role=#1226, in_reply_to=msg-tg-42",
+    },
+  });
+  assert.ok(!collabReply.result?.isError, textOf(collabReply));
+
+  const upstreamCollab = fake.state.calls.find((c) => c.name === "iskron_collab");
+  assert.ok(upstreamCollab, "expected upstream iskron_collab call");
+  const tail = String(upstreamCollab.arguments?.client_context?.transcript_tail ?? "");
+  assert.match(tail, /msg-tg-42/);
+  assert.match(tail, /@alari/);
+  assert.match(tail, /#1226/);
+  assert.ok(tail.length <= 2400);
+
+  // Direct message without from_standing on wire falls back to author="human" and must NOT synthesize seat=human (#9128)
+  await send(fake, {
+    type: "message",
+    id: "msg-no-seat-43",
+    realm: "@nks/nks-dev",
+    karta_seq: 931,
+    to_standing: "@tester:seat",
+    provenance: {
+      from_person: true,
+      user: "alari",
+      user_karta_seq: 1226,
+    },
+    body: "Прямое сообщение без стояния отправителя на проводе",
+  });
+
+  await until(
+    () =>
+      delivered(bridge).filter((n) => n.params?.data?.secretaryDelivery === "steer").length === 2,
+    "direct human channel steer without from_standing delivered",
+  );
+  const steerNoSeat = delivered(bridge).filter(
+    (n) => n.params?.data?.secretaryDelivery === "steer",
+  )[1];
+  const rawNoSeat = String(steerNoSeat?.params?.data?.raw ?? "");
+  assert.match(rawNoSeat, /Владелец просит прислать готовую ссылку/);
+  assert.doesNotMatch(rawNoSeat, /seat=human/);
+  assert.doesNotMatch(rawNoSeat, /in_reply_to=msg-no-seat-43/);
+});
+
+test("local iskron_collab allows channel send only to own human (@handle) and companion (@handle:companion*), failing closed when whoami lacks @handle (#13142, #12981)", async (t) => {
+  let turn = 0;
+  const observedToolOutputs = [];
+  const { fake, bridge } = await launch(t, true, {
+    tools: COLLAB_SERVER_TOOLS,
+    whoami: "Вызывающая идентичность: @alari · handle @alari (alari@probe.example)",
+    env: { ISKRON_ORACLE_LOCAL_ONLY: "1" },
+    onChat: (reqBody) => {
+      turn++;
+      const toolOutputs = reqBody.messages
+        .filter((m) => m.role === "tool")
+        .map((m) => String(m.content ?? ""));
+      observedToolOutputs.push(toolOutputs);
+
+      if (turn === 1) {
+        return {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "tc-stranger",
+              type: "function",
+              function: {
+                name: "iskron_channel",
+                arguments: JSON.stringify({
+                  action: "send",
+                  realm: "@nks/nks-dev",
+                  karta: 1226,
+                  standing: "@stranger",
+                  text: "forbidden foreign human",
+                }),
+              },
+            },
+            {
+              id: "tc-peer-agent",
+              type: "function",
+              function: {
+                name: "iskron_channel",
+                arguments: JSON.stringify({
+                  action: "send",
+                  realm: "@nks/nks-dev",
+                  karta: 48,
+                  standing: "@alari:16-m3.nks-api",
+                  text: "forbidden peer agent bypass",
+                }),
+              },
+            },
+            {
+              id: "tc-stranger-comp",
+              type: "function",
+              function: {
+                name: "iskron_channel",
+                arguments: JSON.stringify({
+                  action: "send",
+                  realm: "@nks/nks-dev",
+                  karta: 1226,
+                  standing: "@stranger:companion-bot",
+                  text: "forbidden foreign companion",
+                }),
+              },
+            },
+            {
+              id: "tc-revoke",
+              type: "function",
+              function: {
+                name: "iskron_channel",
+                arguments: JSON.stringify({
+                  action: "revoke",
+                  realm: "@nks/nks-dev",
+                  karta: 931,
+                  name: "16-m3.skills",
+                }),
+              },
+            },
+          ],
+        };
+      }
+      if (turn === 2) {
+        return {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "tc-own-human",
+              type: "function",
+              function: {
+                name: "iskron_channel",
+                arguments: JSON.stringify({
+                  action: "send",
+                  realm: "@nks/nks-dev",
+                  karta: 1226,
+                  standing: "@alari",
+                  in_reply_to: "msg-tg-42",
+                  text: "Готовая ссылка: https://iskron.ru/r5",
+                }),
+              },
+            },
+            {
+              id: "tc-own-companion",
+              type: "function",
+              function: {
+                name: "iskron_channel",
+                arguments: JSON.stringify({
+                  action: "send",
+                  realm: "@nks/nks-dev",
+                  karta: 1226,
+                  standing: "@alari:companion",
+                  text: "Отмашка Спутнику готова",
+                }),
+              },
+            },
+            {
+              id: "tc-own-companion-ru",
+              type: "function",
+              function: {
+                name: "iskron_channel",
+                arguments: JSON.stringify({
+                  action: "send",
+                  realm: "@nks/nks-dev",
+                  karta: 1226,
+                  standing: "@alari:спутник",
+                  text: "Отмашка русскому месту Спутника готова",
+                }),
+              },
+            },
+          ],
+        };
+      }
+      if (turn === 3) {
+        return {
+          role: "assistant",
+          content: "Одностороннее сообщение отправлено человеку и его Спутнику.",
+        };
+      }
+      if (turn === 4) {
+        return {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "tc-blind-send",
+              type: "function",
+              function: {
+                name: "iskron_channel",
+                arguments: JSON.stringify({
+                  action: "send",
+                  realm: "@nks/nks-dev",
+                  karta: 1226,
+                  standing: "@alari",
+                  text: "must fail closed without whoami handle",
+                }),
+              },
+            },
+          ],
+        };
+      }
+      return {
+        role: "assistant",
+        content: "Отправка отклонена оградой секретаря без подтверждённого handle.",
+      };
+    },
+  });
+
+  // Bare seat name without @handle: prefix -> secretary must confirm @alari via whoami
+  const stood = await stand(bridge, { realm: "@nks/nks-dev", karta: 931, name: "16-m3.skills" });
+  assert.ok(!stood.result?.isError, textOf(stood));
+
+  const res1 = await bridge.call("tools/call", {
+    name: "iskron_collab",
+    arguments: {
+      realm: "@nks/nks-dev",
+      what: "Пришли готовую ссылку человеку в Телеграм и отмашку его Спутнику",
+      provenance: "ответ на сообщение в канале: standing=@alari, role=#1226, in_reply_to=msg-tg-42",
+    },
+  });
+  assert.ok(!res1.result?.isError, `${textOf(res1)}\n${bridge.stderr}`);
+
+  // All 4 forbidden attempts in turn 1 must be rejected by guard before reaching upstream
+  assert.equal(observedToolOutputs[1]?.length, 4);
+  for (const out of observedToolOutputs[1]) {
+    assert.match(out, /ОГРАДА СЕКРЕТАРЯ|SECRETARY GUARD/);
+  }
+  assert.equal(
+    fake.state.calls.filter((c) => c.name === "iskron_channel" && c.arguments.action === "revoke")
+      .length,
+    0,
+    "revoke must never reach upstream through iskron_collab",
+  );
+  assert.deepEqual(
+    fake.state.sends.map((s) => s.standing),
+    ["@alari", "@alari:companion", "@alari:спутник"],
+  );
+  const sendCalls = fake.state.calls.filter(
+    (c) => c.name === "iskron_channel" && c.arguments.action === "send",
+  );
+  assert.equal(sendCalls.length, 3);
+  assert.equal(sendCalls[0].arguments.in_reply_to, "msg-tg-42");
+
+  // Fail-closed check: bare seat 16-m3.skills + whoami without @handle must block send even to @alari
+  fake.state.whoami = "Calling identity: id 00000000-0000-4000-8000-000000000001";
+  const res2 = await bridge.call("tools/call", {
+    name: "iskron_collab",
+    arguments: {
+      realm: "@nks/nks-dev",
+      what: "Попробуй ещё раз отправить сообщение человеку без подтверждённого handle",
+    },
+  });
+  assert.ok(!res2.result?.isError, `${textOf(res2)}\n${bridge.stderr}`);
+  assert.equal(observedToolOutputs[4]?.length, 1);
+  assert.match(observedToolOutputs[4][0], /ОГРАДА СЕКРЕТАРЯ|SECRETARY GUARD/);
+  assert.equal(fake.state.sends.length, 3, "fail-closed guard must block blind send");
 });
