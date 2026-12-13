@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { COVER } from "../delivery/patterns/cover.ts";
 import { envName } from "../delivery/product.ts";
-import { findBindingUpward } from "./binding.ts";
+import { findBindingUpwardOnly, type ResolvedBinding } from "./binding-read.ts";
 import { envOf } from "./scope.ts";
 
 const OFF = new Set(["0", "false", "off", "no", "none"]);
@@ -29,7 +29,7 @@ export function parseSwitchValue(raw: string | boolean | undefined): string | nu
     : undefined;
 }
 
-export function isCommandBinding(b: ReturnType<typeof findBindingUpward>): boolean {
+export function isCommandBinding(b: ResolvedBinding | null): boolean {
   if (b?.source !== "file") return false;
   try {
     const y = readFileSync(join(b.dir, COVER.bindingFile), "utf8");
@@ -52,7 +52,5 @@ export function envHookCapabilities(dir: string, authDir?: string): string | und
   const val = parseSwitchValue(raw);
   if (val === null) return "raw";
   if (!val || raw.includes(",") || /^(oracle-only|pure-oracle)$/i.test(raw)) return val;
-  return isCommandBinding(findBindingUpward(dir, { ...COVER, noMigrate: true }, authDir))
-    ? "graph,collab"
-    : val;
+  return isCommandBinding(findBindingUpwardOnly(dir, COVER, authDir)) ? "graph,collab" : val;
 }

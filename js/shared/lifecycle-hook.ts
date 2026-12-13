@@ -75,6 +75,8 @@ export function evaluateLifecycleHook(
     evaluateLifecycleCore(req, {
       ...deps,
       authDir,
+      coverOf: deps.coverOf ?? ritualCover,
+      signsOf: deps.signsOf ?? repoSigns,
       onPush:
         deps.onPush ??
         ((d) => {
