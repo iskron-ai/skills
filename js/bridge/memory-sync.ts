@@ -13,7 +13,6 @@ import { sameDir } from "../shared/canon.ts";
 import { canonFolder } from "../shared/folderreg.ts";
 import { words } from "../shared/lang.ts";
 import { spawnDetachedMemorySync } from "../shared/memory-hook-spawn.ts";
-import { ownMindAddress } from "../shared/mindslice.ts";
 import { runIn } from "../shared/scope.ts";
 import { authDirFromEnv } from "../shared/standings.ts";
 import { callTool } from "./call.ts";
@@ -34,6 +33,7 @@ import {
 import { extractJsonObject } from "./oracle-decision.ts";
 import { completeWithTier } from "./oracle-router.ts";
 import { ORACLE_TOOL_NAME } from "./oracle-tool.ts";
+import { resolveOwnMindAddress } from "./ownmind.ts";
 import { registerMove, seatOfPlace } from "./ratelimit.ts";
 import { registerByCall } from "./registergate.ts";
 import type { BridgeSession } from "./session.ts";
@@ -262,8 +262,7 @@ async function flushMemoryCandidate(
   // An unbound folder keeps only the human's own ways and rules — when the account has a mind.
   let mind: string | null = null;
   if (!project) {
-    await ensureMemoryMcpSession();
-    mind = await ownMindAddress(callTool);
+    mind = await resolveOwnMindAddress();
     if (!mind) return false;
   }
   if (!claimUnseenFingerprints(authDir, dialogue.fingerprint, extraFingerprints)) return false;
@@ -285,8 +284,7 @@ async function flushMemoryCandidate(
   // Routing (#13150): the human's own step-by-step ways and preferences go to mind, never to the
   // project's graph; confirm the account's own mind before writing there, even in a bound folder.
   if (parsed.target_realm === "mind" && !mind) {
-    await ensureMemoryMcpSession();
-    mind = await ownMindAddress(callTool);
+    mind = await resolveOwnMindAddress();
   }
   const realm = memoryTarget(parsed.target_realm, project, mind);
   if (!realm) return false;

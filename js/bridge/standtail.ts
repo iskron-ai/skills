@@ -5,7 +5,12 @@ import { COVER, COVER_MIGRATE, MIND_SLICE } from "../delivery/index.ts";
 import { findBindingUpward } from "../shared/binding.ts";
 import { consumeCoverMigrationNotice } from "../shared/folderreg.ts";
 import { words } from "../shared/lang.ts";
-import { mindSlice, type MindSliceOptions, resolveMindListedRealm } from "../shared/mindslice.ts";
+import {
+  type MindCall,
+  mindSlice,
+  type MindSliceOptions,
+  resolveMindListedRealm,
+} from "../shared/mindslice.ts";
 import { forgetRealityMigrateCache, realityMigrationSlice } from "../shared/realitymigrate.ts";
 import { repoRoot } from "../shared/reposigns.ts";
 import { scoped, sessionCwd } from "../shared/scope.ts";
@@ -15,6 +20,7 @@ import { hasSettings, isNarrowOracle } from "./capabilities.ts";
 import { CFG } from "./config.ts";
 import { awaitHello } from "./hold.ts";
 import { H, holderGeneration } from "./holdstate.ts";
+import { withFullCapMindCall } from "./ownmind.ts";
 import { apiRealmList } from "./realmapi.ts";
 import { canonRealm, sameRealm } from "./realms.ts";
 import { automaticSeat } from "./seatorigin.ts";
@@ -63,6 +69,8 @@ const given = scoped(() => ({
   oracleTried: false,
   standardsGen: null as string | null,
   standardsRealms: new Set<string>(),
+  /** Standards already delivered before a seat existed (oracleFirstTail or OpenCode startup, #13152). */
+  standardsByOracle: new Set<string>(),
   realityHolons: new Set<string>(),
 }));
 
@@ -73,9 +81,28 @@ export const forgetGiven = (): void => {
   given.oracleTried = false;
   given.standardsGen = null;
   given.standardsRealms.clear();
+  given.standardsByOracle.clear();
   given.realityHolons.clear();
   forgetStandardsCache();
   forgetRealityMigrateCache();
+};
+
+/** Mark mind rules already delivered by the OpenCode plugin's service slice read (#13152). */
+export const noteServiceMindGiven = (): void => {
+  given.byOracle = true;
+  const gen = holderGeneration();
+  if (gen) given.gen = gen;
+};
+
+const hasSeenStandard = (set: Set<string>, realm: string): boolean => {
+  for (const k of set) if (sameRealm(k, realm)) return true;
+  return false;
+};
+
+/** Mark graph standards already delivered by the OpenCode plugin's service slice read (#13152). */
+export const noteServiceStandardsGiven = (realm: string): void => {
+  const rKey = resolveMindListedRealm(canonRealm(realm) || realm);
+  if (rKey) given.standardsByOracle.add(rKey);
 };
 
 /**
@@ -94,25 +121,26 @@ async function mindLines(): Promise<string[]> {
   return lines;
 }
 
-/** byOracle — before any seat: no handle to learn, the server's own-mind alias is read (#13150). */
-async function readRules(
-  byOracle = false,
-): Promise<{ ok: boolean; rules: number; lines: string[] }> {
+/** Confirm own @handle/mind via a short-lived full MCP session when settings tools are hidden (#13152). */
+async function readRules(): Promise<{ ok: boolean; rules: number; lines: string[] }> {
   let ok = true;
   let rules = 0;
   const narrow = isNarrowOracle();
-  const read: Read = (options) =>
-    mindSlice(callTool, {
-      ...options,
-      narrow,
-      onUnread: () => void (ok = false),
-      onRules: (n) => void (rules = n),
-    });
+  const makeRead =
+    (call: MindCall = callTool): Read =>
+    (options) =>
+      mindSlice(call, {
+        cacheKey: given,
+        ...options,
+        narrow,
+        onUnread: () => void (ok = false),
+        onRules: (n) => void (rules = n),
+      });
   const lines = hasSettings()
-    ? [await read({})]
-    : byOracle && !state.standing
-      ? [await read({ realm: "mind" })]
-      : await satelliteRules(read);
+    ? [await makeRead()({})]
+    : CFG.satellite && state.standing
+      ? await satelliteRules(makeRead())
+      : [await withFullCapMindCall((call) => makeRead(call)({}), "stand-slice")];
   return { ok, rules, lines };
 }
 
@@ -126,17 +154,21 @@ export async function oracleFirstTail(): Promise<string[]> {
   if (!isNarrowOracle() || given.oracleTried) return [];
   given.oracleTried = true;
   const gen = holderGeneration();
-  if (gen && given.gen === gen) return [];
+  if ((gen && given.gen === gen) || given.byOracle) return [];
   const cwd = sessionCwd();
   const bound = cwd ? findBindingUpward(cwd, { ...COVER, noMigrate: true }, CFG.authDir) : null;
-  const realm = bound?.data.graph ?? "";
-  const rKey = canonRealm(realm) || realm;
+  const { ok, rules, lines } = await readRules();
+  const rawRealm = bound?.data.graph ?? "";
+  const realm = resolveMindListedRealm(canonRealm(rawRealm) || rawRealm);
   let standards: string | null = null;
-  if (realm && !given.standardsRealms.has(rKey)) {
-    standards = await standardsSlice(callTool, realm);
-    given.standardsRealms.add(rKey);
+  if (
+    realm &&
+    !hasSeenStandard(given.standardsRealms, realm) &&
+    !hasSeenStandard(given.standardsByOracle, realm)
+  ) {
+    standards = await standardsSlice(callTool, realm, { narrow: true });
+    if (standards) given.standardsByOracle.add(realm);
   }
-  const { ok, rules, lines } = await readRules(true);
   // Only rules actually read ride the answer: a refusal or an absent mind stays silent here —
   // the oracle's answer is not the place for the slice's diagnostics; the stand says them.
   if (!ok || !rules) return standards ? [standards] : [];
@@ -152,14 +184,25 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
   const bound = cwd ? findBindingUpward(cwd, { ...COVER, noMigrate: true }, CFG.authDir) : null;
   const gen = holderGeneration();
   if (gen !== given.standardsGen) {
+    const firstSeat = given.standardsGen === null && gen !== null;
     given.standardsGen = gen;
     given.standardsRealms.clear();
+    if (firstSeat) {
+      for (const k of given.standardsByOracle) given.standardsRealms.add(k);
+    }
+    given.standardsByOracle.clear();
     given.realityHolons.clear();
   }
-  const rKey = canonRealm(realm) || realm;
+  const rKey = resolveMindListedRealm(canonRealm(realm) || realm);
   let standards: string | null = null;
-  if (read && realm && bound?.data.graph && !given.standardsRealms.has(rKey)) {
-    standards = await standardsSlice(callTool, realm);
+  if (
+    read &&
+    rKey &&
+    bound?.data.graph &&
+    !hasSeenStandard(given.standardsRealms, rKey) &&
+    !hasSeenStandard(given.standardsByOracle, rKey)
+  ) {
+    standards = await standardsSlice(callTool, rKey, { narrow: isNarrowOracle() });
     if (gen && holderGeneration() === gen) given.standardsRealms.add(rKey);
   }
   const minds = read ? await mindLines() : [];

@@ -227,6 +227,7 @@ test("show_refs hides #N and №N in mind memory mode by default while keeping s
 // taken from the observed nks-mcp implementation (#12990 v3, #12991 v3, #12984 v1; PR nks-mcp#629 @ 9baf1f62).
 test("iskron_oracle delegates directly to upstream nks-mcp when available and automatically packages client_context (#12990, #12993)", async (t) => {
   const receivedCalls = [];
+  const initHeaders = [];
   const upstreamSrv = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
@@ -237,7 +238,10 @@ test("iskron_oracle delegates directly to upstream nks-mcp when available and au
     }
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
     if (body.method === "initialize") {
-      assert.equal(req.headers["x-capabilities"], "graph,case,oracle");
+      initHeaders.push({
+        client: body.params?.clientInfo?.name ?? null,
+        caps: req.headers["x-capabilities"] ?? null,
+      });
       res.writeHead(200, {
         "content-type": "application/json",
         "mcp-session-id": "up-sess-1",
@@ -367,6 +371,11 @@ test("iskron_oracle delegates directly to upstream nks-mcp when available and au
     },
   });
   assert.ok(!ans.result?.isError, `${textOf(ans)}\n${b.stderr}`);
+  assert.equal(initHeaders[0]?.caps, "graph,case,oracle");
+  assert.ok(
+    initHeaders.slice(1).every((h) => h.client === "stand-slice" && h.caps === null),
+    `unexpected extra initialize headers: ${JSON.stringify(initHeaders)}`,
+  );
   assert.match(textOf(ans), /Ответ серверного оракула из Mastra/);
   assert.equal(receivedCalls.length, 1);
   const sent = receivedCalls[0];

@@ -8,13 +8,14 @@ import { words } from "../shared/lang.ts";
 import { isNarrowMediatorCaps, resolveEffectiveCaps } from "../shared/mediator-lifecycle.ts";
 import { mindSlice, type MindSliceOptions } from "../shared/mindslice.ts";
 import { resolveSessionCapabilities } from "../shared/session-caps.ts";
-import { standardsSlice } from "../shared/standardslice.ts";
+import { forgetStandardsCache, standardsSlice } from "../shared/standardslice.ts";
 import { textOf } from "./bridge-io.ts";
 
 /** The platform's answer — no longer than this. */
 const SLICE_MS = 10_000;
 
 export async function armCompaction(bridge: Bridge | null): Promise<void> {
+  if (bridge) forgetStandardsCache(bridge);
   await bridge
     ?.request(method("context-restored"), {}, { timeoutMs: 10_000, service: true })
     .catch(() => {});
@@ -40,7 +41,9 @@ export async function sliceBy(
   const personal = await mindSlice(call, { ...options, cacheKey: bridge });
   const dir = await options.dir;
   const bound = dir ? findBindingUpward(dir, COVER, options.authDir) : null;
-  const standards = bound?.data.graph ? await standardsSlice(call, bound.data.graph) : null;
+  const standards = bound?.data.graph
+    ? await standardsSlice(call, bound.data.graph, { narrow: options.narrow, cacheKey: bridge })
+    : null;
   const role = options.seatedRole?.replace(/^#/, "");
   const steward = bound?.data.agent_role ? String(bound.data.agent_role).replace(/^#/, "") : "";
   const mig =

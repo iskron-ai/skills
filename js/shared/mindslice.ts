@@ -161,11 +161,6 @@ export interface MindSliceOptions {
   narrow?: boolean;
   /** Told how many rules the block lists, when it lists any. */
   onRules?: (n: number) => void;
-  /**
-   * Read this address as is, without the readiness check: the server's own-mind alias "mind" for
-   * a narrow session with neither settings tools nor a seat to learn the handle from (#13150).
-   */
-  realm?: string;
 }
 
 /** The slice as a block of lines; strict recovery propagates failures instead of rendering them. */
@@ -177,7 +172,7 @@ export async function mindSlice(call: MindCall, options: MindSliceOptions = {}):
     return W.unread(brief(text));
   };
   try {
-    const realm = options.realm ?? (await ownMind(call, options.cacheKey ?? call, options));
+    const realm = await ownMind(call, options.cacheKey ?? call, options);
     if (!realm) return W.absent();
     const got = await call(tool("search"), { ...SLICE_ARGS, realm });
     if (got.isError) return unread(got.text);
