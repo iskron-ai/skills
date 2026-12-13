@@ -491,7 +491,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.31.0";
+var VERSION = "8.31.1";
 
 // js/delivery/words/asks.ts
 var ASK = {
@@ -7405,7 +7405,12 @@ import {
   writeFileSync as writeFileSync13
 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { join as join16 } from "node:path";
+import { basename as basename2, join as join16 } from "node:path";
+
+// js/bridge/memory-turn-ledger.ts
+var LOCK_WAIT = new Int32Array(new SharedArrayBuffer(4));
+
+// js/bridge/oracle-context.ts
 var MAX_TURNS = 10;
 var TAIL_BYTES = 48e3;
 function oracleSessionKey(dir) {
@@ -7499,6 +7504,7 @@ function readTranscriptTailBytes(path, maxBytes = TAIL_BYTES) {
   }
 }
 var INLINE_THINKING_RE = /<(?:thinking|reasoning)>[\s\S]*?<\/(?:thinking|reasoning)>/gi;
+var isOracleToolName = (name) => typeof name === "string" && (name === tool("oracle") || name.endsWith(`__${tool("oracle")}`));
 function extractVisibleSpokenEntry(line) {
   try {
     const row = JSON.parse(line);
@@ -7518,7 +7524,7 @@ function extractVisibleSpokenEntry(line) {
       const chunks = [];
       for (const item of content) {
         const c = item;
-        if ((c.type === "tool_use" || c.type === "toolCall") && c.name === tool("oracle")) {
+        if ((c.type === "tool_use" || c.type === "toolCall") && isOracleToolName(c.name)) {
           calledOracle = true;
         }
         if (c.type === "text" && typeof c.text === "string") chunks.push(c.text);
@@ -7541,7 +7547,7 @@ function summarizeMessageEntry(line) {
     const msg = row.message ?? row;
     if (String(msg.role ?? "") !== "assistant" || !Array.isArray(msg.content)) return null;
     const calls = msg.content.map((i) => i).filter(
-      (c) => (c.type === "toolCall" || c.type === "tool_use") && typeof c.name === "string" && c.name !== tool("oracle")
+      (c) => (c.type === "toolCall" || c.type === "tool_use") && typeof c.name === "string" && !isOracleToolName(c.name)
     ).map((c) => `call:${c.name}(${JSON.stringify(c.arguments ?? c.input ?? {}).slice(0, 90)})`);
     return calls.length ? `[assistant] ${calls.join(" | ").slice(0, 400)}` : null;
   } catch {
@@ -7576,8 +7582,11 @@ function buildOracleContext(argRealm, argCwd, explicitTranscript) {
   const role2 = binding.agent_role ?? (state2.standing?.karta != null ? String(state2.standing.karta) : null);
   const seat = state2.standing?.name ? `${state2.standing.realm} #${state2.standing.karta} ${state2.standing.name}` : null;
   const tw = readHarnessTranscriptWindow(explicitTranscript, dir);
+  const claudeTranscript = !sessionOfBridge() ? discoverClaudeProjectTranscript(dir, envOf(envName("HARNESS_SESSION"))?.trim()) : null;
+  const harnessSessionId = sessionOfBridge() || (claudeTranscript ? basename2(claudeTranscript, ".jsonl") : null);
   return {
     sessionKey,
+    harnessSessionId,
     dir,
     binding,
     realm,

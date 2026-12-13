@@ -418,7 +418,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.31.0";
+var VERSION = "8.31.1";
 
 // js/delivery/words/frame-text.ts
 function openCard(lang2, c) {
@@ -2691,9 +2691,10 @@ function evaluateLifecycleHook(req, deps = {}) {
     const { verdict } = repoSigns(dir, harness, REPO_SIGNS, COVER, authDir);
     return verdict === "aligned" || verdict === "partial" ? { messages: [W.bare()] } : {};
   }
+  const sessionId = req.session_id?.trim() || req.conversation_id?.trim() || void 0;
   if (!deps.inDaemon && isNarrowMediatorCaps(
     resolveSessionCapabilities(
-      req.session_id?.trim() || req.conversation_id?.trim() || void 0,
+      sessionId,
       () => resolveEffectiveCaps(req.capabilities, dir, authDir),
       authDir
     )
@@ -2702,6 +2703,7 @@ function evaluateLifecycleHook(req, deps = {}) {
       spawnDetachedMemorySync({
         cwd: dir,
         authDir,
+        ...sessionId ? { sessionId } : {},
         trigger: "user_word",
         ...req.user_prompt ? { userPrompt: req.user_prompt } : {},
         ...req.transcript_path ? { transcriptPath: req.transcript_path } : {}
@@ -2710,6 +2712,7 @@ function evaluateLifecycleHook(req, deps = {}) {
       spawnDetachedMemorySync({
         cwd: dir,
         authDir,
+        ...sessionId ? { sessionId } : {},
         trigger: "session_end",
         transcriptPath: req.transcript_path
       });

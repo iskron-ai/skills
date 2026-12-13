@@ -502,7 +502,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.31.0";
+var VERSION = "8.31.1";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -1414,6 +1414,7 @@ var PREPARE = {
       "opencode.rituals": PLUGIN_RU
     })[item],
     unread: (item, hook) => item === "hook.guard" ? `стоит «${hook}», и prepare не узнал, memory-guard ли это, — своего рядом не поставил: прочти скрипт; это он — ничего не делай, нет — сверь со справкой references/hooks.md скилла establish-mcp` : `стоит «${hook}», и prepare не узнал, хук старта ли это: прочти скрипт; это он — сними (старт несёт поставка, а при своём она молчит), нет — ничего не делай`,
+    heavyAgents: (bytes, names2, stamp3) => `${bytes} байт; имён сырых инструментов: ${names2.length}; встроены ${[...names2, ...stamp3 ? ["штамп iskronify"] : []].join(", ")}. Проверь сокращение для узкого профиля: skills/iskron/references/repo-setup.md; файл не изменён`,
     head: (kind2) => ({ done: "сделано", kept: "уже стоит", left: "модели" })[kind2]
   },
   en: {
@@ -1444,6 +1445,7 @@ Carriers are not established yet${caseNo ? `; alignment case №${caseNo}` : ""}
       "opencode.rituals": PLUGIN_EN
     })[item],
     unread: (item, hook) => item === "hook.guard" ? `"${hook}" stands, and prepare could not tell whether it is the memory-guard — none of its own was put beside it: read the script; if it is, do nothing, if not, check establish-mcp skill (references/hooks.md)` : `"${hook}" stands, and prepare could not tell whether it is the start hook: read the script; if it is, take it off (the delivery carries the start and keeps silent beside its own), if not, do nothing`,
+    heavyAgents: (bytes, names2, stamp3) => `${bytes} bytes; ${names2.length} raw tool names; inlines ${[...names2, ...stamp3 ? ["old contract stamp"] : []].join(", ")}. Review the narrow-profile reduction guide: skills/iskron/references/repo-setup.md; file unchanged`,
     head: (kind2) => ({ done: "done", kept: "already there", left: "for the model" })[kind2]
   }
 };
@@ -9497,7 +9499,12 @@ import {
   writeFileSync as writeFileSync16
 } from "node:fs";
 import { homedir as homedir8 } from "node:os";
-import { join as join24 } from "node:path";
+import { basename as basename5, join as join24 } from "node:path";
+
+// js/bridge/memory-turn-ledger.ts
+var LOCK_WAIT = new Int32Array(new SharedArrayBuffer(4));
+
+// js/bridge/oracle-context.ts
 var MAX_TURNS = 10;
 var TAIL_BYTES = 48e3;
 function oracleSessionKey(dir) {
@@ -9591,6 +9598,7 @@ function readTranscriptTailBytes(path, maxBytes = TAIL_BYTES) {
   }
 }
 var INLINE_THINKING_RE = /<(?:thinking|reasoning)>[\s\S]*?<\/(?:thinking|reasoning)>/gi;
+var isOracleToolName = (name) => typeof name === "string" && (name === tool("oracle") || name.endsWith(`__${tool("oracle")}`));
 function extractVisibleSpokenEntry(line) {
   try {
     const row = JSON.parse(line);
@@ -9610,7 +9618,7 @@ function extractVisibleSpokenEntry(line) {
       const chunks = [];
       for (const item of content) {
         const c = item;
-        if ((c.type === "tool_use" || c.type === "toolCall") && c.name === tool("oracle")) {
+        if ((c.type === "tool_use" || c.type === "toolCall") && isOracleToolName(c.name)) {
           calledOracle = true;
         }
         if (c.type === "text" && typeof c.text === "string") chunks.push(c.text);
@@ -9633,7 +9641,7 @@ function summarizeMessageEntry(line) {
     const msg = row.message ?? row;
     if (String(msg.role ?? "") !== "assistant" || !Array.isArray(msg.content)) return null;
     const calls = msg.content.map((i) => i).filter(
-      (c) => (c.type === "toolCall" || c.type === "tool_use") && typeof c.name === "string" && c.name !== tool("oracle")
+      (c) => (c.type === "toolCall" || c.type === "tool_use") && typeof c.name === "string" && !isOracleToolName(c.name)
     ).map((c) => `call:${c.name}(${JSON.stringify(c.arguments ?? c.input ?? {}).slice(0, 90)})`);
     return calls.length ? `[assistant] ${calls.join(" | ").slice(0, 400)}` : null;
   } catch {
@@ -9668,8 +9676,11 @@ function buildOracleContext(argRealm, argCwd, explicitTranscript) {
   const role2 = binding.agent_role ?? (state2.standing?.karta != null ? String(state2.standing.karta) : null);
   const seat = state2.standing?.name ? `${state2.standing.realm} #${state2.standing.karta} ${state2.standing.name}` : null;
   const tw = readHarnessTranscriptWindow(explicitTranscript, dir);
+  const claudeTranscript = !sessionOfBridge() ? discoverClaudeProjectTranscript(dir, envOf(envName("HARNESS_SESSION"))?.trim()) : null;
+  const harnessSessionId = sessionOfBridge() || (claudeTranscript ? basename5(claudeTranscript, ".jsonl") : null);
   return {
     sessionKey,
+    harnessSessionId,
     dir,
     binding,
     realm,
@@ -10623,7 +10634,7 @@ function releaseStanding(reason2, forget2 = false, keepBeside = false, own = fal
 
 // js/shared/graph-receipt.ts
 import { lstatSync as lstatSync3, realpathSync as realpathSync5 } from "node:fs";
-import { basename as basename5, dirname as dirname10, isAbsolute as isAbsolute2, resolve as resolve11 } from "node:path";
+import { basename as basename6, dirname as dirname10, isAbsolute as isAbsolute2, resolve as resolve11 } from "node:path";
 var receipts = /* @__PURE__ */ new WeakMap();
 function carryGraphReceipt(frame, seen2, root) {
   if (frame && isGraphInbox(frame) && typeof seen2 === "string")
@@ -10635,7 +10646,7 @@ function receiptGraph(frames) {
     const receipt2 = receipts.get(f);
     if (!receipt2) continue;
     const { path, root } = receipt2;
-    if (!isAbsolute2(path) || dirname10(resolve11(path)) !== resolve11(standingsDirOf(root)) || !/^[a-f0-9]{16}(?:\.[a-f0-9]{8})?\.seen$/.test(basename5(path)) || realpathSync5(dirname10(path)) !== resolve11(realpathSync5(root), "standings"))
+    if (!isAbsolute2(path) || dirname10(resolve11(path)) !== resolve11(standingsDirOf(root)) || !/^[a-f0-9]{16}(?:\.[a-f0-9]{8})?\.seen$/.test(basename6(path)) || realpathSync5(dirname10(path)) !== resolve11(realpathSync5(root), "standings"))
       throw new Error("graph receipt outside its bridge standings directory");
     try {
       if (lstatSync3(path).isSymbolicLink()) throw new Error("graph receipt path is a link");
@@ -12862,6 +12873,22 @@ async function resolveOracleExecution(o) {
   } else if (!rootAllows) return { slot: slot2, refusal: words(ORACLE_WORDS).subagentOracleOnly() };
   return { slot: slot2 };
 }
+async function applySessionDirToCall(name, args, sessionID, slot2, directoryOf) {
+  if (name === STAND_TOOL2 && args.context_restored !== true && !args.cwd) {
+    const dir = slot2.dir ??= await directoryOf(slot2.session ?? sessionID);
+    if (dir) args.cwd = dir;
+    return;
+  }
+  if (name === tool("oracle")) {
+    const dir = slot2.dir ??= await directoryOf(slot2.session ?? sessionID);
+    const prev = args.client_context && typeof args.client_context === "object" && !Array.isArray(args.client_context) ? args.client_context : {};
+    args.client_context = {
+      ...prev,
+      session_id: String(sessionID),
+      ...dir ? { cwd: dir } : {}
+    };
+  }
+}
 
 // js/opencode/putdown.ts
 var endWord = (event) => event === "session_closed" ? { event, kind: "archived", by: "person" } : { event, kind: "deleted" };
@@ -13707,10 +13734,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     }
     const busy = name === STAND_TOOL2 && asSatellite(args, slot2.satelliteOf, !!slot2.place);
     if (name === STAND_TOOL2) await models.name(args, sessionID, slot2);
-    if (name === STAND_TOOL2 && args.context_restored !== true && !args.cwd) {
-      const dir = slot2.dir ??= await directoryOf(slot2.session ?? sessionID);
-      if (dir) args.cwd = dir;
-    }
+    await applySessionDirToCall(name, args, sessionID, slot2, directoryOf);
     seats.guard(sessionID, service);
     const epoch = seats.epoch(sessionID);
     if (!service && slot2.child && slot2.satelliteOf && slot2.session === sessionID)
@@ -15579,6 +15603,7 @@ function createRites(ctx, resolveAuthDir) {
       spawnDetachedMemorySync({
         cwd: dir,
         ...ad ? { authDir: ad } : {},
+        sessionId: session,
         trigger,
         userPrompt,
         previousAssistantReply
@@ -16292,15 +16317,21 @@ function createTurnEnds(ctx, opts) {
     }
     return t;
   };
+  const flushEnd = (session) => {
+    const m = memory.get(session);
+    if (!m || !m.unsynced || m.calledOracle || opts.skip(session)) return;
+    if (!m.lastHuman.trim() && !m.lastAssistant.trim()) return;
+    m.unsynced = false;
+    opts.onSessionEnd?.(session, m.lastHuman, m.lastAssistant);
+  };
   async function end(s) {
     const t = turns.get(s);
     turns.delete(s);
     if (!t) return;
     if (t.text.trim()) {
-      const m = mem(s);
-      m.lastAssistant = t.text.trim();
-      if (!m.calledOracle && m.lastHuman) m.unsynced = true;
+      mem(s).lastAssistant = t.text.trim();
     }
+    flushEnd(s);
     if (!lostWord({ ...t, heard: heard.get(s) ?? null })) return;
     if (opts.skip(s) || !await opts.on(s) || opts.skip(s)) return;
     opts.say(words(TURN).logged(s, words(TURN).wake()));
@@ -16319,16 +16350,10 @@ function createTurnEnds(ctx, opts) {
       const prevAssistant = m.lastAssistant;
       m.lastHuman = text4;
       m.calledOracle = false;
-      m.unsynced = false;
+      m.unsynced = true;
       if (!opts.skip(session)) opts.onHumanPrompt?.(session, text4, prevAssistant);
     },
-    flushEnd(session) {
-      const m = memory.get(session);
-      if (!m || !m.unsynced || m.calledOracle || opts.skip(session)) return;
-      if (!m.lastHuman.trim() && !m.lastAssistant.trim()) return;
-      m.unsynced = false;
-      opts.onSessionEnd?.(session, m.lastHuman, m.lastAssistant);
-    },
+    flushEnd,
     async wire() {
       const tool2 = ctx.tool;
       if (typeof tool2?.hook !== "function") return;
