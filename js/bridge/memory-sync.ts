@@ -79,13 +79,16 @@ function loadSeenFingerprints(authDir: string): string[] {
   }
 }
 
-function markSeenFingerprint(authDir: string, fp: string): void {
+function markSeenFingerprints(authDir: string, fps: (string | undefined)[]): void {
+  const valid = fps.filter((fp): fp is string => Boolean(fp));
+  if (!valid.length) return;
   try {
     const dir = join(authDir, "oracle-sessions");
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const next = [...new Set([...loadSeenFingerprints(authDir), fp])].slice(-MAX_SEEN);
+    const next = [...new Set([...loadSeenFingerprints(authDir), ...valid])].slice(-MAX_SEEN);
     const dest = seenLedgerPath(authDir);
-    const tmp = `${dest}.tmp-${process.pid}`;
+    const nonce = Math.random().toString(36).slice(2, 8);
+    const tmp = `${dest}.tmp-${process.pid}-${nonce}`;
     writeFileSync(tmp, `${JSON.stringify({ seen: next }, null, 2)}\n`, { mode: 0o600 });
     renameSync(tmp, dest);
   } catch {
@@ -207,8 +210,12 @@ async function flushMemoryCandidate(
   req: MemorySyncRequest,
   dialogue: ExtractedMemoryDialogue,
   trigger: "user_word" | "session_end",
+  extraFingerprints: (string | undefined)[] = [],
 ): Promise<boolean> {
-  if (loadSeenFingerprints(authDir).includes(dialogue.fingerprint)) return false;
+  if (loadSeenFingerprints(authDir).includes(dialogue.fingerprint)) {
+    markSeenFingerprints(authDir, extraFingerprints);
+    return false;
+  }
 
   const bound = findBindingUpward(req.cwd, { ...COVER, noMigrate: true }, authDir);
   const realm = bound?.data.graph;
@@ -223,7 +230,7 @@ async function flushMemoryCandidate(
     ],
     { sessionKey, maxTokens: 320, temperature: 0 },
   );
-  markSeenFingerprint(authDir, dialogue.fingerprint);
+  markSeenFingerprints(authDir, [dialogue.fingerprint, ...extraFingerprints]);
 
   const parsed = extractJsonObject(cls.completion.choices[0]?.message.content ?? "");
   if (parsed?.should_record !== true) return false;
@@ -301,11 +308,21 @@ export async function executeMemorySync(req: MemorySyncRequest): Promise<boolean
   }
 
   const pending = consumePendingTurn(authDir, req.cwd);
-  if (pending?.calledOracle) return false;
   if (transcriptCalledOracleSinceLastUser(req.transcriptPath)) return false;
-  const candidate = pending ?? extractMemoryHookDialogue(req);
+  const transcriptDialogue = extractMemoryHookDialogue(req);
+  if (pending?.calledOracle) {
+    markSeenFingerprints(authDir, [pending.fingerprint, transcriptDialogue?.fingerprint]);
+    return false;
+  }
+  const candidate = pending ?? transcriptDialogue;
   if (!candidate) return false;
-  return await flushMemoryCandidate(authDir, req, candidate, "session_end");
+  return await flushMemoryCandidate(
+    authDir,
+    req,
+    candidate,
+    "session_end",
+    pending ? [transcriptDialogue?.fingerprint] : [],
+  );
 }
 
 /** Non-blocking daemon-side dispatch using a matching live session scope when present. */

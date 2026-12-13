@@ -662,6 +662,8 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
   assert.equal(readPendingWatermark(), null, "pending watermark consumed on Stop");
 
   // 1b & 2. Confirmed owner decision: 0 LLM filter calls & 0 writes at UserPromptSubmit (t=0), then Stop flushes & commits!
+  const decisionTranscript = join(repo, "cc-decision-turn.jsonl");
+  copyFileSync(transcript, decisionTranscript);
   const decisionHook = spawnSync(NODE, [BUILT_RITUALS_HOOK], {
     cwd: repo,
     env: hookEnv,
@@ -670,7 +672,7 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
       hook_event_name: "UserPromptSubmit",
       cwd: repo,
       prompt: "Да, оставляем флаг в настройках Спутника, в mind не тащим",
-      transcript_path: transcript,
+      transcript_path: decisionTranscript,
     }),
   });
   assert.equal(decisionHook.status, 0);
@@ -686,6 +688,30 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
   );
   assert.equal(phenomenonWrites().length, 0, "0 graph writes at t=0 on confirmed owner decision");
 
+  // Main turn finishes in transcript without calling iskron_oracle, then Stop fires.
+  writeFileSync(
+    decisionTranscript,
+    readFileSync(decisionTranscript, "utf8") +
+      [
+        JSON.stringify({
+          type: "user",
+          message: {
+            role: "user",
+            content: "Да, оставляем флаг в настройках Спутника, в mind не тащим",
+          },
+        }),
+        JSON.stringify({
+          type: "assistant",
+          message: {
+            role: "assistant",
+            stop_reason: "end_turn",
+            content: [{ type: "text", text: "Принято, храню флаг в настройках Спутника." }],
+          },
+        }),
+      ].join("\n") +
+      "\n",
+  );
+
   const decisionStop = spawnSync(NODE, [BUILT_RITUALS_HOOK], {
     cwd: repo,
     env: hookEnv,
@@ -693,7 +719,7 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
     input: JSON.stringify({
       hook_event_name: "Stop",
       cwd: repo,
-      transcript_path: transcript,
+      transcript_path: decisionTranscript,
     }),
   });
   assert.equal(decisionStop.status, 0);
@@ -708,6 +734,30 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
   const written = phenomenonWrites()[0];
   assert.equal(written.arguments.volitive_mode, "adhimoksha");
   assert.match(written.arguments.name, /настройках Спутника/);
+
+  // 2b. Subsequent SessionEnd (/exit) on the exact same transcript_path with no new user turn -> 0 extra LLM filter calls & 0 duplicate writes!
+  const exitAfterStop = spawnSync(NODE, [BUILT_RITUALS_HOOK], {
+    cwd: repo,
+    env: hookEnv,
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "SessionEnd",
+      cwd: repo,
+      transcript_path: decisionTranscript,
+    }),
+  });
+  assert.equal(exitAfterStop.status, 0);
+  await new Promise((r) => setTimeout(r, 350));
+  assert.equal(
+    filterPrompts.length,
+    2,
+    "SessionEnd after Stop on same transcript must make 0 additional LLM filter calls",
+  );
+  assert.equal(
+    phenomenonWrites().length,
+    1,
+    "SessionEnd after Stop on same transcript must make 0 duplicate phenomenon writes",
+  );
 
   // 3a. Live main-turn iskron_oracle call attaches client_context.turn_fingerprint, marks turn answered, and suppresses Stop!
   const upstreamOracleCalls = [];
