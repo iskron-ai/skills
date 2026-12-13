@@ -4,6 +4,7 @@
 import { startTokenKeepalive } from "./auth.ts";
 import { BUILD } from "./build.ts";
 import { CFG, setConfig } from "./config.ts";
+import { scheduleServerFlowModeSync } from "./flow-mode-sync.ts";
 import { releaseStanding } from "./hold.ts";
 import { leavingLine, released } from "./muxhold.ts";
 import { installAuthLockExitHook } from "./oauth/authlock.ts";
@@ -96,6 +97,7 @@ export function startEngine(cfg: Config, opts: { freshness?: boolean } = {}): vo
   const proxy = proxyWord();
   if (proxy) log(proxy);
   startTokenKeepalive();
+  scheduleServerFlowModeSync();
   // Delivery lag is the bridge's to tell (graph @nks/nks-dev, node #4509).
   if (opts.freshness !== false) startFreshnessWatch(CFG.authDir, CFG.serverUrl);
 }

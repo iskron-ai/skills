@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { COVER } from "../delivery/patterns/cover.ts";
 import { envName, HOME_DIR } from "../delivery/product.ts";
 import { findBindingUpward } from "./binding.ts";
+import { readServerFlowMode } from "./flow-mode.ts";
 import { canonFolder } from "./folderreg.ts";
 
 const defaultAuthDir = (): string =>
@@ -87,12 +88,14 @@ export function devOracleCapabilities(dir: string, authDir = defaultAuthDir()): 
     }
 
     const store = readDevOracleStore(authDir);
+    const serverMode = readServerFlowMode(authDir);
     const key = canonFolder(bound?.dir ?? dir);
     const sources = [
       process.env[envName("DEV_ORACLE")],
       bound?.data.experimental,
       store.folders?.[key] ?? store.folders?.[canonFolder(dir)],
       store.global,
+      serverMode === "mediated" ? "collab" : undefined,
     ];
     for (const raw of sources) {
       const value = parseSwitchValue(raw);
@@ -127,13 +130,16 @@ export function setDevOracleMode(
           ? "oracle,collab"
           : "oracle,case";
   if (opts.global) {
-    if (value === false) delete store.global;
-    else store.global = mode === "on" ? true : mode === "collab" ? "collab" : value;
+    if (value === false) {
+      if (readServerFlowMode(authDir) === "mediated") store.global = false;
+      else delete store.global;
+    } else store.global = mode === "on" ? true : mode === "collab" ? "collab" : value;
   } else {
     const key = canonFolder(opts.dir || process.cwd());
     const folders = { ...(store.folders ?? {}) };
     if (value === false) {
-      if (store.global || commandForDir) folders[key] = false;
+      if (store.global || commandForDir || readServerFlowMode(authDir) === "mediated")
+        folders[key] = false;
       else delete folders[key];
     } else {
       folders[key] = mode === "on" ? true : mode === "collab" ? "collab" : value;

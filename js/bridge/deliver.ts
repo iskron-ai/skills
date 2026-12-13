@@ -47,6 +47,7 @@ import { initializeSession } from "./initialize.ts";
 import { returnLaunchSeat } from "./launchreturn.ts";
 import { localLeave } from "./leave.ts";
 import { isMediatorCall, runMediatorCall } from "./mediators.ts";
+import { refuseDelegatedMindWrite } from "./mind-fence.ts";
 import { annotateToolList } from "./moment.ts";
 import { narrowToolList, outsideSetRefusal } from "./narrow.ts";
 import { localHalted } from "./orderhalt.ts";
@@ -297,6 +298,7 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
         return;
       }
       if (await refuseContext(msg)) return;
+      if (await refuseDelegatedMindWrite(msg)) return;
       if (await refuseRealityWrite(msg)) return;
       await sayHoldEnd(msg); // the vest before the token dies with the seat (#12779)
       expectOwnRevoke(msg); // close 4001 may outrun the reply: the bridge must know it revoked

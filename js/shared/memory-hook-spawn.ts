@@ -43,7 +43,12 @@ function locateBridgeBinary(authDir: string): string | null {
   return null;
 }
 
+const ORCHESTRA_WORKTREE_RE = /(?:^|[/\\])\.worktrees[/\\]orchestra-[^/\\]+(?:[/\\]|$)/i;
+
 export function spawnDetachedMemorySync(payload: DetachedMemorySyncPayload): boolean {
+  if (process.env[envName("SPAWNED_FOR")]?.trim() || ORCHESTRA_WORKTREE_RE.test(payload.cwd)) {
+    return false;
+  }
   const authDir = payload.authDir || defaultAuthDir();
   const binary = locateBridgeBinary(authDir);
   if (!binary) return false;

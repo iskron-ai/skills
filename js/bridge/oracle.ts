@@ -28,7 +28,8 @@ import {
 import { composeOraclePrompt, decideOraclePlan, policyPlanForBranch } from "./oracle-decision.ts";
 import {
   epistemicCeilingFromProvenance,
-  guardOracleToolCall,
+  evaluateDelegatedOracleMind,
+  guardOracleInnerCall,
   hasChecksWarning,
   hasOwnerAuthority,
   type OracleBranch,
@@ -141,7 +142,6 @@ export async function runOracleCall(
 
   const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
   const explicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))].slice(0, 8);
-
   const readSet = new Set<string>(explicitIds);
   const writtenSet = new Set<string>();
   let sawTruncatedConnections = false;
@@ -228,7 +228,15 @@ export async function runOracleCall(
   }
 
   const branch: OracleBranch = plan.branch;
-  const canWrite = ["record", "design", "reconcile"].includes(branch);
+  const dm = await evaluateDelegatedOracleMind(
+    clientContext.actor_tier,
+    realm,
+    branch,
+    clientContext.trigger,
+    combinedInquiry,
+  );
+  if (dm.refusal) return oracleErr(msg.id, dm.refusal);
+  const canWrite = !dm.mindTarget && ["record", "design", "reconcile"].includes(branch);
   const witness = {
     present: ctx.transcriptPresent,
     sawExec: ctx.transcriptSawExec,
@@ -244,7 +252,6 @@ export async function runOracleCall(
     .map((n) => schemas.get(n))
     .filter((s): s is CachedToolSchema => Boolean(s))
     .map(toToolDef);
-
   const historyBlock = ctx.history.length
     ? ctx.history
         .map(
@@ -259,7 +266,6 @@ export async function runOracleCall(
   ]
     .filter(Boolean)
     .join("\n\n");
-
   const userEnvelope = [
     `Three-part inquiry (Triputi):`,
     `- Subject (what): ${what}`,
@@ -276,7 +282,6 @@ export async function runOracleCall(
   const usedModels: string[] = plan.decisionModel ? [plan.decisionModel] : [];
   let totalSteps = 0;
   let totalTokens = 0;
-
   const runLoop = async (
     tier: ModelTier,
     sysPrompt: string,
@@ -325,13 +330,14 @@ export async function runOracleCall(
           return { text: choice.content ?? "", escalated: String(parsedArgs.reason ?? "conflict") };
         }
         if (!parsedArgs.realm) parsedArgs.realm = realm;
-        const guardErr = guardOracleToolCall(
+        const guardErr = await guardOracleInnerCall(
           tc.function.name,
           parsedArgs,
           branch,
           provenance,
           witness,
           clientContext.trigger,
+          clientContext.actor_tier,
         );
         if (guardErr) {
           messages.push({ role: "tool", tool_call_id: tc.id, content: guardErr });
@@ -384,9 +390,9 @@ export async function runOracleCall(
       const weaveSeed = `${userEnvelope}\n\n--- Architect specification ---\n${arch.text}`;
       const woven = await runLoop(
         "craft",
-        composeOraclePrompt(plan, "architectWeave", true, ceiling, ownerWord, showRefs),
+        composeOraclePrompt(plan, "architectWeave", canWrite, ceiling, ownerWord, showRefs),
         weaveSeed,
-        true,
+        canWrite,
         false,
       );
       rawAnswer = woven.text || arch.text;
