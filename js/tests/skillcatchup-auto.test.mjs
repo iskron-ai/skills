@@ -1,9 +1,20 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import {
+  existsSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { gitTreeHash } from "../shared/skilltree.ts";
 import { autoFixture } from "./skillcatchup-auto-kit.mjs";
+import { BRIDGE, NODE } from "./status-kit.mjs";
 
 test("skills catchup auto: all explicit owned names at exact SHA, never all agents", async () => {
   await autoFixture("ok", async ({ text, calls, root, sha, names, lockPath, dir }) => {
@@ -24,6 +35,67 @@ test("skills catchup auto: all explicit owned names at exact SHA, never all agen
     assert.equal(readFileSync(join(root, "stranger", "SKILL.md"), "utf8"), "before");
   });
 });
+
+test("doctor names owned retired skills and dangling links", async () => {
+  await autoFixture("ok", async ({ dir, root, lockPath, base, fake }) => {
+    const lock = JSON.parse(readFileSync(lockPath, "utf8"));
+    lock.skills.iskronify = {
+      source: "iskron-ai/skills",
+      sourceUrl: "https://github.com/iskron-ai/skills",
+      skillPath: "skills/iskronify/SKILL.md",
+    };
+    lock.skills.forked = {
+      source: "iskron-ai/skills",
+      sourceUrl: "https://github.com/someone/else",
+      skillPath: "skills/forked/SKILL.md",
+    };
+    lock.skills.edited = {
+      source: "iskron-ai/skills",
+      sourceUrl: "https://github.com/iskron-ai/skills",
+      skillPath: "skills/edited/SKILL.md",
+      skillFolderHash: "0".repeat(40),
+    };
+    mkdirSync(join(root, "edited"));
+    writeFileSync(join(root, "edited", "local.md"), "mine");
+    lock.skills.edited.skillFolderHash = gitTreeHash(join(root, "edited"));
+    linkSync(join(root, "edited", "local.md"), join(dir, "edited-hardlink"));
+    writeFileSync(lockPath, JSON.stringify(lock));
+    mkdirSync(join(dir, ".pi/agent/skills"), { recursive: true });
+    symlinkSync(join(root, "iskronify"), join(dir, ".pi/agent/skills/iskronify"));
+    const output = await new Promise((resolve) => {
+      const child = spawn(NODE, [BRIDGE, "doctor", fake.mcpUrl, "--auth-dir", join(dir, "auth")], {
+        env: {
+          ...process.env,
+          HOME: dir,
+          XDG_STATE_HOME: "",
+          ISKRON_BRIDGE_LANG: "en",
+          ISKRON_BRIDGE_RELEASES_URL: `${base}/repos/iskron-ai/skills/releases/latest`,
+        },
+      });
+      let text = "";
+      child.stdout.on("data", (chunk) => (text += chunk));
+      child.on("close", () => resolve(text));
+    });
+    assert.match(output, /retired from the set: edited, iskronify/);
+    assert.match(output, /retired, locally changed — left in place: edited/);
+    assert.match(output, /automatic cleanup runs only during catch-up/);
+    assert.match(output, /dangling links: .*\.pi\/agent\/skills\/iskronify/);
+    assert.doesNotMatch(output, /forked/);
+  });
+});
+
+for (const mode of ["retired-path", "retired-extra", "retired-fork", "retired-hardlink"])
+  test(`skills catchup keeps retired local data: ${mode}`, async () => {
+    await autoFixture(mode, async ({ root, lockPath, dir }) => {
+      assert.equal(readFileSync(join(root, "iskronify", "SKILL.md"), "utf8"), "retired-own");
+      if (mode === "retired-path" || mode === "retired-extra")
+        assert.equal(readFileSync(join(root, "iskronify", "local-draft.md"), "utf8"), "mine");
+      if (mode === "retired-hardlink")
+        assert.equal(readFileSync(join(dir, "retired-hardlink-sentinel"), "utf8"), "retired-own");
+      assert.equal(lstatSync(join(dir, ".pi/agent/skills/iskronify")).isSymbolicLink(), true);
+      assert.ok(JSON.parse(readFileSync(lockPath, "utf8")).skills.iskronify);
+    });
+  });
 
 test("skills catchup auto: SKILL.md outside skills never enters the delivery inventory", async () => {
   await autoFixture("outside-skills", async ({ text, calls, names }) => {
@@ -54,6 +126,8 @@ for (const mode of [
       assert.match(text.split("\n")[0], /SKILLS BEHIND.*not updated/);
       assert.equal(calls().length, 0, JSON.stringify(calls()));
       assert.equal(readFileSync(join(root, "stranger", "SKILL.md"), "utf8"), "before");
+      if (mode === "malformed-lock")
+        assert.equal(readFileSync(join(root, "iskronify", "SKILL.md"), "utf8"), "retired-own");
     });
   });
 
@@ -78,10 +152,25 @@ for (const mode of [
     });
   });
 
-test("skills catchup auto: retired own names are reported, never removed", async () => {
-  await autoFixture("retired", async ({ text, root }) => {
-    assert.match(text.split("\n")[0], /SKILLS UPDATED.*retired/);
-    assert.equal(readFileSync(join(root, "retired", "SKILL.md"), "utf8"), "retired-own");
+test("skills catchup auto: retired own skill and dangling links only are removed", async () => {
+  await autoFixture("retired", async ({ text, root, calls, lockPath, dir }) => {
+    assert.match(text.split("\n")[0], /SKILLS UPDATED.*iskronify/);
+    assert.equal(
+      calls().some((a) => a.includes("remove")),
+      false,
+    );
+    assert.equal(existsSync(join(root, "iskronify")), false);
+    assert.throws(() => lstatSync(join(dir, ".pi/agent/skills/iskronify")), /ENOENT/);
+    assert.throws(() => lstatSync(join(dir, ".claude/skills/iskronify")), /ENOENT/);
+    assert.equal(lstatSync(join(dir, ".codex/skills/iskronify")).isSymbolicLink(), true);
+    assert.equal(readFileSync(join(root, "stranger", "SKILL.md"), "utf8"), "before");
+    assert.equal(readFileSync(join(root, "unknown", "SKILL.md"), "utf8"), "unknown");
+    assert.equal(readFileSync(join(root, "foreign-retired", "SKILL.md"), "utf8"), "foreign");
+    assert.equal(JSON.parse(readFileSync(lockPath, "utf8")).skills.iskronify, undefined);
+    assert.deepEqual(JSON.parse(readFileSync(lockPath, "utf8")).skills["foreign-retired"], {
+      source: "someone/else",
+      extra: { keep: true },
+    });
   });
 });
 

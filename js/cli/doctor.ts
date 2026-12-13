@@ -467,6 +467,6 @@ export async function runDoctor(argv: string[]): Promise<void> {
   if (CFG.pat) await patReport();
   else grantReport();
   harnessReport();
-  skillsReport(out, codexHomes());
+  await skillsReport(out, codexHomes());
   await subagentsReport(out);
 }

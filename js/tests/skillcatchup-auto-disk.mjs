@@ -50,10 +50,51 @@ export function prepareAutoSet(dir, mode) {
   if (mode === "fork-url") lock.skills.entry.sourceUrl = "https://github.com/someone/else.git";
   if (mode === "new-name-collision") lock.skills.iskron = { source: "someone/else" };
   if (mode === "unowned") delete lock.skills.entry;
-  if (mode === "retired") {
-    mkdirSync(join(root, "retired"));
-    writeFileSync(join(root, "retired", "SKILL.md"), "retired-own");
-    lock.skills.retired = { source: "iskron-ai/skills", skillFolderHash: hash("retired") };
+  if (
+    [
+      "retired",
+      "retired-path",
+      "retired-extra",
+      "retired-fork",
+      "retired-hardlink",
+      "malformed-lock",
+    ].includes(mode)
+  ) {
+    mkdirSync(join(root, "iskronify"));
+    writeFileSync(join(root, "iskronify", "SKILL.md"), "retired-own");
+    const body = Buffer.concat([
+      Buffer.from("100644 SKILL.md\0"),
+      Buffer.from(blob("retired-own"), "hex"),
+    ]);
+    lock.skills.iskronify = {
+      source: "iskron-ai/skills",
+      sourceUrl:
+        mode === "retired-fork"
+          ? "https://github.com/someone/else"
+          : "https://github.com/iskron-ai/skills",
+      skillPath:
+        mode === "retired-path" ? "skills/different/SKILL.md" : "skills/iskronify/SKILL.md",
+      skillFolderHash: createHash("sha1")
+        .update(`tree ${body.length}\0`)
+        .update(body)
+        .digest("hex"),
+    };
+    if (mode === "retired-path" || mode === "retired-extra")
+      writeFileSync(join(root, "iskronify", "local-draft.md"), "mine");
+    if (mode === "retired-hardlink")
+      linkSync(join(root, "iskronify", "SKILL.md"), join(dir, "retired-hardlink-sentinel"));
+    mkdirSync(join(root, "unknown"));
+    writeFileSync(join(root, "unknown", "SKILL.md"), "unknown");
+    mkdirSync(join(root, "foreign-retired"));
+    writeFileSync(join(root, "foreign-retired", "SKILL.md"), "foreign");
+    lock.skills["foreign-retired"] = { source: "someone/else", extra: { keep: true } };
+    for (const agent of [".claude/skills", ".pi/agent/skills", ".codex/skills"]) {
+      mkdirSync(join(dir, agent), { recursive: true });
+      symlinkSync(
+        agent === ".codex/skills" ? join(root, "stranger") : join(root, "iskronify"),
+        join(dir, agent, "iskronify"),
+      );
+    }
   }
   const installed =
     mode === "resume" || mode === "patch" || mode === "fresh-dangling"

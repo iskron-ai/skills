@@ -25,6 +25,8 @@ export interface HarnessWords {
   skillsBelowBridge: (bridge: string) => string;
   skillsBelowRelease: (release: string) => string;
   skillsBehind: (root: string, v: string, why: string, how: string) => string;
+  skillsRetired: (names: string, dangling: string) => string;
+  skillsRetiredChanged: (names: string) => string;
   ocUnreadable: (file: string) => string;
   ocDisabled: (name: string, file: string) => string;
   ocBridge: (name: string, file: string, path: string) => string;
@@ -67,6 +69,9 @@ export const HARNESS: Readonly<Record<Lang, HarnessWords>> = {
       `НИЖЕ релиза v${release}, вровень с мостом: отстала поставка целиком (мост — подкоманда update)`,
     skillsBehind: (root, v, why, how) =>
       `скиллы: ${root} — v${v}, ${why} → обновите набор: ${how}; затем новая сессия`,
+    skillsRetired: (names, dangling) =>
+      `скиллы: снятые из набора: ${names || "нет"}; висячие ссылки: ${dangling || "нет"}; проверь вручную — автоматическая уборка проходит только при догоне набора`,
+    skillsRetiredChanged: (names) => `скиллы: сняты, локально изменены — оставлены: ${names}`,
     ocUnreadable: (file) => `OpenCode: ${file} не читается`,
     ocDisabled: (name, file) =>
       `OpenCode: запись mcp «${name}» в ${file} ведёт Искрон, но выключена — не в игре`,
@@ -113,6 +118,9 @@ export const HARNESS: Readonly<Record<Lang, HarnessWords>> = {
       `BEHIND the release v${release}, level with the bridge: the whole delivery is behind (the bridge — the update subcommand)`,
     skillsBehind: (root, v, why, how) =>
       `skills: ${root} — v${v}, ${why} → update the set: ${how}; then a new session`,
+    skillsRetired: (names, dangling) =>
+      `skills: retired from the set: ${names || "none"}; dangling links: ${dangling || "none"}; review manually — automatic cleanup runs only during catch-up`,
+    skillsRetiredChanged: (names) => `skills: retired, locally changed — left in place: ${names}`,
     ocUnreadable: (file) => `OpenCode: ${file} is unreadable`,
     ocDisabled: (name, file) =>
       `OpenCode: the mcp entry "${name}" in ${file} leads to Iskron but is disabled — not in play`,
