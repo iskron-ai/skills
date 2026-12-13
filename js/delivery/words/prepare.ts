@@ -43,6 +43,7 @@ export interface PrepareWords {
   left: (item: PrepareLeft, keys?: string) => string;
   /** Стоящий хук-скрипт, который prepare не узнал как хук этого рода: своего рядом не пишет. */
   unread: (item: PrepareLeft, hook: string) => string;
+  heavyAgents: (bytes: number, names: string[], stamp: boolean) => string;
   /** Метка строки текстового ответа: сделано, уже стояло, осталось модели. */
   head: (kind: "done" | "kept" | "left") => string;
 }
@@ -95,6 +96,8 @@ export const PREPARE: Readonly<Record<Lang, PrepareWords>> = {
       item === "hook.guard"
         ? `стоит «${hook}», и prepare не узнал, memory-guard ли это, — своего рядом не поставил: прочти скрипт; это он — ничего не делай, нет — сверь со справкой references/hooks.md скилла establish-mcp`
         : `стоит «${hook}», и prepare не узнал, хук старта ли это: прочти скрипт; это он — сними (старт несёт поставка, а при своём она молчит), нет — ничего не делай`,
+    heavyAgents: (bytes, names, stamp) =>
+      `${bytes} байт; имён сырых инструментов: ${names.length}; встроены ${[...names, ...(stamp ? ["штамп iskronify"] : [])].join(", ")}. Проверь сокращение для узкого профиля: skills/iskron/references/repo-setup.md; файл не изменён`,
     head: (kind) => ({ done: "сделано", kept: "уже стоит", left: "модели" })[kind],
   },
   en: {
@@ -134,6 +137,8 @@ export const PREPARE: Readonly<Record<Lang, PrepareWords>> = {
       item === "hook.guard"
         ? `"${hook}" stands, and prepare could not tell whether it is the memory-guard — none of its own was put beside it: read the script; if it is, do nothing, if not, check establish-mcp skill (references/hooks.md)`
         : `"${hook}" stands, and prepare could not tell whether it is the start hook: read the script; if it is, take it off (the delivery carries the start and keeps silent beside its own), if not, do nothing`,
+    heavyAgents: (bytes, names, stamp) =>
+      `${bytes} bytes; ${names.length} raw tool names; inlines ${[...names, ...(stamp ? ["old contract stamp"] : [])].join(", ")}. Review the narrow-profile reduction guide: skills/iskron/references/repo-setup.md; file unchanged`,
     head: (kind) => ({ done: "done", kept: "already there", left: "for the model" })[kind],
   },
 };

@@ -52,6 +52,29 @@ const read = (dir, f) => readFileSync(join(dir, f), "utf8");
 const items = (list) => list.map((x) => (typeof x === "string" ? x : x.item));
 const ADDR = ["--graph", "r7", "--holon", "12", "--agent-role", "34"];
 
+test("prepare reports heavy inlined mechanics without changing AGENTS.md", () => {
+  const dir = repo();
+  const heavy = `${"project facts\n".repeat(1800)}iskron_orient iskron_channel iskron_batch\n`;
+  writeFileSync(join(dir, "AGENTS.md"), heavy);
+  for (let i = 0; i < 2; i++) {
+    const result = prepare(dir, ADDR);
+    const entry = result.out.left.find((x) => x.item === "AGENTS.md");
+    assert.match(entry?.why ?? "", /repo-setup\.md/);
+    assert.match(entry.why, /iskron_orient/);
+    assert.match(entry.why, new RegExp(String(Buffer.byteLength(heavy))));
+    assert.equal(read(dir, "AGENTS.md"), heavy);
+  }
+  const lean = repo();
+  writeFileSync(join(lean, "AGENTS.md"), "# Project\niskron_orient\n");
+  assert.equal(
+    prepare(lean, ADDR).out.left.some((x) => x.item === "AGENTS.md"),
+    false,
+  );
+  const stamped = repo();
+  writeFileSync(join(stamped, "AGENTS.md"), "(iskronify: contract 44, stamp 2026-01-01)\n");
+  assert.ok(prepare(stamped, ADDR).out.left.some((x) => x.item === "AGENTS.md"));
+});
+
 test("чистый репо: .iskron.yaml записан, код выхода 0, AGENTS.md/REALITY.md/CLAUDE.md/settings.json не создаются", () => {
   const dir = repo();
   const { status, out, stderr } = prepare(dir, ADDR);
