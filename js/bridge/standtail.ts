@@ -150,12 +150,12 @@ async function readRules(): Promise<{ ok: boolean; rules: number; lines: string[
  * the first design turn sees the human's blueprints. Tried once a session; a failed read or an
  * empty slice says nothing here and leaves the stand's mark unset — the next stand reads again.
  */
-export async function oracleFirstTail(): Promise<string[]> {
+export async function oracleFirstTail(argCwd?: string): Promise<string[]> {
   if (!isNarrowOracle() || given.oracleTried) return [];
   given.oracleTried = true;
   const gen = holderGeneration();
   if ((gen && given.gen === gen) || given.byOracle) return [];
-  const cwd = sessionCwd();
+  const cwd = (typeof argCwd === "string" && argCwd.trim()) || sessionCwd();
   const bound = cwd ? findBindingUpward(cwd, { ...COVER, noMigrate: true }, CFG.authDir) : null;
   const { ok, rules, lines } = await readRules();
   const rawRealm = bound?.data.graph ?? "";

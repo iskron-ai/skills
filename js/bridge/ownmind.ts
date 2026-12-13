@@ -20,6 +20,7 @@ const burst = scoped(() => ({
   session: null as McpSession | null,
   opening: null as Promise<McpSession> | null,
   timer: null as ReturnType<typeof setTimeout> | null,
+  inflight: 0,
 }));
 
 async function accessToken(): Promise<string | null> {
@@ -75,8 +76,9 @@ export async function resolveOwnMindAddress(client = "memory-sync"): Promise<str
 function scheduleBurstClose(target: McpSession): void {
   if (burst.timer) clearTimeout(burst.timer);
   burst.timer = setTimeout(() => {
-    if (burst.session === target) burst.session = null;
     burst.timer = null;
+    if (burst.inflight > 0) return;
+    if (burst.session === target) burst.session = null;
     void target.close();
   }, BURST_CLOSE_MS);
   burst.timer.unref?.();
@@ -87,23 +89,43 @@ export async function burstFullCapCall(
   name: string,
   args: Record<string, unknown>,
 ): Promise<McpCallResult> {
-  if (!burst.session) {
-    burst.opening ??= openFullSession("opencode-slice").finally(() => {
-      burst.opening = null;
-    });
-    burst.session = await burst.opening;
+  if (burst.timer) {
+    clearTimeout(burst.timer);
+    burst.timer = null;
   }
-  const s = burst.session;
-  scheduleBurstClose(s);
+  let s = burst.session;
+  if (!s) {
+    burst.opening ??= openFullSession("opencode-slice")
+      .then((opened) => {
+        burst.session = opened;
+        return opened;
+      })
+      .finally(() => {
+        burst.opening = null;
+      });
+    s = await burst.opening;
+  }
+  if (burst.timer) {
+    clearTimeout(burst.timer);
+    burst.timer = null;
+  }
+  burst.inflight++;
   try {
-    return await s.callResult(name, args);
+    const res = await s.callResult(name, args);
+    burst.inflight = Math.max(0, burst.inflight - 1);
+    if (burst.inflight === 0) {
+      if (burst.session === s) scheduleBurstClose(s);
+      else void s.close();
+    }
+    return res;
   } catch (e) {
+    burst.inflight = Math.max(0, burst.inflight - 1);
     if (burst.session === s) burst.session = null;
     if (burst.timer) {
       clearTimeout(burst.timer);
       burst.timer = null;
     }
-    void s.close();
+    if (burst.inflight === 0) void s.close();
     throw e;
   }
 }
