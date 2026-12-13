@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.33.0](https://github.com/iskron-ai/skills/compare/v8.32.0...v8.33.0) (2026-12-13)
+
+
+### Features
+
+* **collab:** allow direct channel replies to own human and companion ([#1049](https://github.com/iskron-ai/skills/issues/1049)) ([1268a80](https://github.com/iskron-ai/skills/commit/1268a80d34b111a5ac23fddc647db05ec3c9e7b0))
+
 ## [8.32.0](https://github.com/iskron-ai/skills/compare/v8.31.1...v8.32.0) (2026-12-13)
 
 
