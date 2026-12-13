@@ -19,11 +19,13 @@ import { basename, join } from "node:path";
 
 import { COVER, envName, tool } from "../delivery/index.ts";
 import { findBindingUpward, type FolderBindingData } from "../shared/binding.ts";
+import { resolveMindListedRealm } from "../shared/mindslice.ts";
 import { envOf, sessionCwd, sessionParentPid } from "../shared/scope.ts";
 import { authDirFromEnv } from "../shared/standings.ts";
 import { CFG } from "./config.ts";
 import { sessionOfBridge } from "./holdrecord.ts";
 import { peekPendingTurnForOracle } from "./memory-turn-ledger.ts";
+import { canonRealm } from "./realms.ts";
 import { state } from "./transport.ts";
 
 export type OracleTrigger = "tool" | "user_word" | "session_end";
@@ -327,6 +329,23 @@ function readHarnessTranscriptWindow(
   };
 }
 
+export function sameOracleRealm(a: string, b: string): boolean {
+  const isMind = (r: string): boolean => r === "mind" || /^@[^/]+\/mind$/i.test(r);
+  const na = resolveMindListedRealm(canonRealm(a) || a.trim());
+  const nb = resolveMindListedRealm(canonRealm(b) || b.trim());
+  if (!na || !nb) return false;
+  if (isMind(na) !== isMind(nb)) return false;
+  if (isMind(na)) return na === nb || na === "mind" || nb === "mind";
+  if (na === nb) return true;
+  if (na.startsWith("@") && nb.startsWith("@")) return false;
+  // Unresolved short id in the workspace binding file before the realm-list cache is populated.
+  if (/^r\d+$/.test(na) && nb.startsWith("@")) return true;
+  if (/^r\d+$/.test(nb) && na.startsWith("@")) return true;
+  if (!na.startsWith("@") && nb.endsWith(`/${na}`)) return true;
+  if (!nb.startsWith("@") && na.endsWith(`/${nb}`)) return true;
+  return false;
+}
+
 export function buildOracleContext(
   argRealm?: unknown,
   argCwd?: unknown,
@@ -338,12 +357,19 @@ export function buildOracleContext(
   const binding = bound?.data ?? {};
   const explicitRealm = typeof argRealm === "string" && argRealm.trim() ? argRealm.trim() : null;
   const realm = explicitRealm ?? binding.graph ?? state.standing?.realm ?? null;
-  const holon = binding.holon ?? null;
+  const matchesBinding =
+    !explicitRealm || Boolean(binding.graph && sameOracleRealm(explicitRealm, binding.graph));
+  const matchesStanding = Boolean(
+    state.standing?.realm && realm && sameOracleRealm(realm, state.standing.realm),
+  );
+  const holon = matchesBinding ? (binding.holon ?? null) : null;
   const role =
-    binding.agent_role ?? (state.standing?.karta != null ? String(state.standing.karta) : null);
-  const seat = state.standing?.name
-    ? `${state.standing.realm} #${state.standing.karta} ${state.standing.name}`
-    : null;
+    (matchesBinding ? binding.agent_role : undefined) ??
+    (matchesStanding && state.standing?.karta != null ? String(state.standing.karta) : null);
+  const seat =
+    matchesStanding && state.standing?.name
+      ? `${state.standing.realm} #${state.standing.karta} ${state.standing.name}`
+      : null;
   const tw = readHarnessTranscriptWindow(explicitTranscript, dir);
   const claudeTranscript = !sessionOfBridge()
     ? discoverClaudeProjectTranscript(dir, envOf(envName("HARNESS_SESSION"))?.trim())

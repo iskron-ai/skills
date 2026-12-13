@@ -259,12 +259,7 @@ async function flushMemoryCandidate(
 ): Promise<boolean> {
   const bound = findBindingUpward(req.cwd, { ...COVER, noMigrate: true }, authDir);
   const project = bound?.data.graph;
-  // An unbound folder keeps only the human's own ways and rules — when the account has a mind.
   let mind: string | null = null;
-  if (!project) {
-    mind = await resolveOwnMindAddress();
-    if (!mind) return false;
-  }
   if (!claimUnseenFingerprints(authDir, dialogue.fingerprint, extraFingerprints)) return false;
 
   const sessionKey = oracleSessionKey(req.cwd);
