@@ -54,6 +54,7 @@ export interface OracleToolWords {
   guardTimeless: (found: string) => string;
   guardReadOnly: (name: string, branch: string) => string;
   guardHiddenSkill: () => string;
+  graphOnlyNoCollab: () => string;
   refuseMediatorCycle: (chain: string) => string;
   completenessNote: (showRefs?: boolean) => string;
   quotaExhausted: (
@@ -132,6 +133,7 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
       `ОГРАДА ОРАКУЛА: пишущий инструмент ${name} недоступен в читающей ветке "${branch}".`,
     guardHiddenSkill: () =>
       `Отказано (узкий режим): сырая дверь и внутренние онтологические скиллы скрыты от главной сессии — используй узкие скиллы главного агента (\`oracle\`, \`collab\`, \`work\`) и инструменты ${tool("oracle")} / ${tool("collab")}.`,
+    graphOnlyNoCollab: () => ` [Только граф: дело не читай и ${tool("collab")} не вызывай]`,
     refuseMediatorCycle: (chain) =>
       `ПРЕДОХРАНИТЕЛЬ ПЕТЕЛЬ: взаимный перекрёстный вызов посредников остановлен (${chain}) — повторный вход в уже пройденного посредника и цепочки глубже одного перехода запрещены.`,
     completenessNote: (showRefs = true) =>
@@ -229,6 +231,7 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
       `ORACLE GUARD: write tool ${name} is forbidden in read-only branch "${branch}".`,
     guardHiddenSkill: () =>
       `Refused (narrow mode): the full door and internal ontological skills are hidden from the main session — use the slim main-agent skills/methods (\`oracle\`, \`collab\`, \`work\`) and ${tool("oracle")} / ${tool("collab")} instead.`,
+    graphOnlyNoCollab: () => ` [Graph only: do not read cases or call ${tool("collab")}]`,
     refuseMediatorCycle: (chain) =>
       `MEDIATOR CIRCUIT BREAKER: cross-mediator recursion stopped (${chain}) — re-entering a visited mediator or exceeding one cross-mediator hop is forbidden.`,
     completenessNote: (showRefs = true) =>
