@@ -43,6 +43,15 @@ else
   setTimeout(
     () => {
       if (mode === "error-hang") return (result("ERROR"), setInterval(() => {}, 1000));
+      if (mode === "log-429-hang") {
+        const logFile = after("--log-file");
+        if (logFile)
+          appendFileSync(
+            logFile,
+            "E1214 01:10:39.344896 11425 errorreport.go:282] agent executor error: generating and executing: transport error (ResourceExhausted, HTTP 429): 5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit to reset. Resets in 2h16m2s.: RESOURCE_EXHAUSTED (code 429): 5-hour third-party usage limit reached.\n",
+          );
+        return setInterval(() => {}, 1000);
+      }
       result(mode === "error" ? "ERROR" : "SUCCESS");
       process.exit(mode === "error" ? 3 : 0);
     },
