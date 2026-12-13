@@ -12,9 +12,9 @@ const targetOf = (args: Record<string, unknown>): string =>
 // A stand that does more than register: it must reach the bridge even on a held seat.
 const STAND_ACTS = ["status", "room", "room_karta", "take", "mute_siblings", "repeat_knock"];
 
-const takenWord = (e: SpawnStart | undefined): string | null =>
+const takenWord = (e: SpawnStart | undefined, useCollab = false): string | null =>
   e?.pair && e.claimed && e.realm && !e.told
-    ? words(SPAWNED_FOR).taken(e.realm, e.pair.room, e.pair.invite)
+    ? words(SPAWNED_FOR).taken(e.realm, e.pair.room, e.pair.invite, useCollab)
     : null;
 
 export function createSpawnStarts(
@@ -85,14 +85,18 @@ export function createSpawnStarts(
       }
     },
     /** After the confirmed claim, until delivered: the case the seat was taken for — join it before work. */
-    taken(session: string): string | null {
-      return takenWord(starts.get(session));
+    taken(session: string, useCollab = false): string | null {
+      return takenWord(starts.get(session), useCollab);
     },
     /** The word went into a model request: told, not before — a lost request leaves it for the next. */
     delivered(session: string, sent: readonly string[]) {
       const e = starts.get(session);
-      const word = takenWord(e);
-      if (e && word && sent.includes(word)) e.told = true;
+      if (
+        e &&
+        [takenWord(e, false), takenWord(e, true)].some((word) => !!word && sent.includes(word))
+      ) {
+        e.told = true;
+      }
     },
     prompt: spawnAdmission(starts, readContext, (pair) => retries.before(pair)),
     /**
@@ -104,6 +108,7 @@ export function createSpawnStarts(
       name: string,
       args: Record<string, unknown>,
       holding = true,
+      useCollab = false,
     ): string | undefined {
       const entry = starts.get(session);
       if (entry?.error) throw entry.error;
@@ -129,6 +134,7 @@ export function createSpawnStarts(
           entry.realm ?? String(args.realm),
           pair.room,
           pair.invite,
+          useCollab,
         );
       }
       if (entry && !entry.target) entry.target = target;

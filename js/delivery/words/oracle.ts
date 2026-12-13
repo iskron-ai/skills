@@ -14,6 +14,21 @@ export interface OracleStartAddr {
   hasOracle?: boolean;
 }
 
+export interface HelperServiceCounts {
+  totalTokens: number;
+  platformTokens: number;
+  byokTokens: number;
+  amount: number;
+}
+
+export interface MediatorHelperUsage {
+  oracle: HelperServiceCounts;
+  secretary: HelperServiceCounts;
+}
+
+const fmtGroup = (n: number, sep: string): string =>
+  String(Math.max(0, Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, sep);
+
 export interface OracleToolWords {
   pendulumHint: (
     value: OraclePendulum,
@@ -41,6 +56,11 @@ export interface OracleToolWords {
   guardHiddenSkill: () => string;
   refuseMediatorCycle: (chain: string) => string;
   completenessNote: (showRefs?: boolean) => string;
+  quotaExhausted: (
+    kind: "oracle" | "secretary",
+    usage: MediatorHelperUsage | null,
+    byokErrors?: readonly string[],
+  ) => string;
 }
 export type OraclePendulum =
   | "settled"
@@ -118,6 +138,36 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
       showRefs
         ? `[Примечание о полноте: у части затронутых узлов есть дополнительные связи сверх первой страницы — если нужна исчерпывающая проверка конкретного узла, укажи его #N отдельно.]`
         : `[Примечание о полноте: у части затронутых записей есть дополнительные связи сверх первой страницы — при необходимости уточните конкретную тему отдельно.]`,
+    quotaExhausted: (kind, usage, byokErrors) => {
+      const helper =
+        kind === "oracle"
+          ? `Оракул памяти (${tool("oracle")})`
+          : `Секретарь дел (${tool("collab")})`;
+      const fmtSvc = (s: HelperServiceCounts) =>
+        s.byokTokens > 0
+          ? `${fmtGroup(s.totalTokens, " ")} токенов (встроенных: ${fmtGroup(s.platformTokens, " ")}; на своём ключе: ${fmtGroup(s.byokTokens, " ")} — 0 ₽ · свой ключ)`
+          : `${fmtGroup(s.totalTokens, " ")} токенов`;
+      const workNote =
+        "Оракул памяти ведёт и связывает память проекта, прошлые решения и контекст на быстрых лёгких моделях вместо перечитывания десятков схем и карточек дорогой основной моделью, а Секретарь дел фильтрует фоновый шум дел и будит основную сессию только ради настоящего решения — это экономит и деньги в тяжёлой основной модели, и когнитивную нагрузку человека в рабочей сессии.";
+      const valid =
+        usage && typeof usage === "object" && usage.oracle && usage.secretary ? usage : null;
+      const usageLine =
+        valid && (valid.oracle.totalTokens > 0 || valid.secretary.totalTokens > 0)
+          ? `За последние дни помощники выполнили полезную работу: Оракул памяти — ${fmtSvc(valid.oracle)}, Секретарь дел — ${fmtSvc(valid.secretary)}. ${workNote}`
+          : valid
+            ? `За текущее окно расхода по службам: Оракул памяти — 0 токенов, Секретарь дел — 0 токенов (встроенный баланс израсходован на другие вызовы моделей; на личном ключе помощники работают за 0 ₽ · свой ключ). ${workNote}`
+            : `Срез токенов по службам сейчас недоступен, но вот какую работу ведут помощники (на личном ключе они работают за 0 ₽ · свой ключ): ${workNote}`;
+      const byokFailure =
+        Array.isArray(byokErrors) && byokErrors.length > 0
+          ? `Подключённый личный ключ провайдера тоже ответил отказом (${byokErrors.slice(0, 2).join("; ")}) — проверьте ключ и доступность провайдера на /me/providers.`
+          : "";
+      return [
+        `Встроенные токены тарифа закончились, поэтому ${helper} встал на паузу (Оракул памяти и Секретарь дел ждут пополнения или рабочего личного ключа). Повторять этот же вызов не нужно; записи графа и входящие сообщения дел не теряются. Передай человеку понятное объяснение:`,
+        ...(byokFailure ? [byokFailure] : []),
+        usageLine,
+        "Самый выгодный и экономный путь (одинаково доступный на бесплатном и платном тарифе) — подписка + покупка пакета токенов (/me/billing?tab=plans и /me/billing?tab=pay), а ещё лучше — подписка + подключение своей подписки или ключа провайдера (BYOK: /me/providers и /me/companion#byok): со своей подпиской работа обходится дешевле, выбор моделей богаче, а Оракул памяти и Секретарь дел продолжают работать за 0 ₽ встроенного баланса (0 ₽ · свой ключ).",
+      ].join("\n\n");
+    },
   },
   en: {
     commandRootOracle: () =>
@@ -185,5 +235,35 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
       showRefs
         ? `[Completeness note: some inspected nodes have additional connections beyond the first page — pass a specific #N directly if an exhaustive dependency check is needed.]`
         : `[Completeness note: some inspected records have additional connections beyond the first page — ask about a specific topic if deeper traversal is needed.]`,
+    quotaExhausted: (kind, usage, byokErrors) => {
+      const helper =
+        kind === "oracle"
+          ? `Memory Oracle (${tool("oracle")})`
+          : `Case Secretary (${tool("collab")})`;
+      const fmtSvc = (s: HelperServiceCounts) =>
+        s.byokTokens > 0
+          ? `${fmtGroup(s.totalTokens, ",")} tokens (built-in: ${fmtGroup(s.platformTokens, ",")}; own key: ${fmtGroup(s.byokTokens, ",")} — 0 ₽ · own key)`
+          : `${fmtGroup(s.totalTokens, ",")} tokens`;
+      const workNote =
+        "Memory Oracle maintains and links project memory, prior decisions, and context on fast lightweight models instead of re-reading dozens of schemas in an expensive primary model, while Case Secretary filters background case noise and wakes the main session only for real decisions — saving both money in the heavy primary model and the human's cognitive load in the main session.";
+      const valid =
+        usage && typeof usage === "object" && usage.oracle && usage.secretary ? usage : null;
+      const usageLine =
+        valid && (valid.oracle.totalTokens > 0 || valid.secretary.totalTokens > 0)
+          ? `Over recent days your helpers processed: Memory Oracle — ${fmtSvc(valid.oracle)}, Case Secretary — ${fmtSvc(valid.secretary)}. ${workNote}`
+          : valid
+            ? `Current usage window by service: Memory Oracle — 0 tokens, Case Secretary — 0 tokens (built-in credits went to other model calls; on a personal key helpers run at 0 ₽ · own key). ${workNote}`
+            : `Per-service token breakdown is temporarily unavailable, yet here is what your helpers do (on a personal key they run at 0 ₽ · own key): ${workNote}`;
+      const byokFailure =
+        Array.isArray(byokErrors) && byokErrors.length > 0
+          ? `Your connected personal provider key also returned an error (${byokErrors.slice(0, 2).join("; ")}) — check the key and provider balance at /me/providers.`
+          : "";
+      return [
+        `Built-in plan tokens are exhausted, so ${helper} is paused. Do not retry this same call; graph records and incoming case messages are not lost. Share this explanation with the user:`,
+        ...(byokFailure ? [byokFailure] : []),
+        usageLine,
+        "Most cost-effective way forward (equally available on free and paid plans): subscription + a token pack (/me/billing?tab=plans and /me/billing?tab=pay), and even better — subscription + connecting your own provider subscription or API key (BYOK: /me/providers and /me/companion#byok): with your own subscription or key, work costs less, model choice is wider, and Memory Oracle and Case Secretary continue running at 0 ₽ of built-in balance.",
+      ].join("\n\n");
+    },
   },
 };

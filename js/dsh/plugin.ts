@@ -9,10 +9,24 @@
 // a log line, opening no turn (turnend.ts, #11362); in headless a task holds the root's idle for
 // frames (hold.ts, #11071); a disposed session hears nothing more.
 /* eslint-disable @typescript-eslint/no-explicit-any -- dsh SDK events without a schema */
-import { COVER, DSH, QUESTION_SCOPE, QUESTIONS, REPO_SIGNS, TURN } from "../delivery/index.ts";
+import {
+  COVER,
+  DSH,
+  ORACLE_WORDS,
+  QUESTION_SCOPE,
+  QUESTIONS,
+  REPO_SIGNS,
+  TURN,
+} from "../delivery/index.ts";
 import { markFrame } from "../shared/frame-text.ts";
 import { words, wordsIn } from "../shared/lang.ts";
 import { QUESTION_TOOLS } from "../shared/lifecycle-core.ts";
+import {
+  isNarrowMediatorCaps,
+  parseCapSet,
+  resolveEffectiveCaps,
+  touchesHiddenSkill,
+} from "../shared/mediator-lifecycle.ts";
 import { repoSigns } from "../shared/reposigns.ts";
 import { ritualCover } from "../shared/ritualcover.ts";
 import { authDirFromEnv } from "../shared/standings.ts";
@@ -145,13 +159,26 @@ export function apply(ctx: DshCtx): void {
   });
   on("tools/pre-execute", (exec, next) => {
     const toolName = String(exec?.name ?? "");
+    const dir = process.cwd();
     if (QUESTION_TOOLS.has(toolName)) {
-      const dir = process.cwd();
       const signs = repoSigns(dir, "dsh", REPO_SIGNS, COVER, authDir);
       if (QUESTION_SCOPE === "all" || signs.cover) {
         const cover = ritualCover(dir, COVER, authDir);
         return { kind: "reject", reason: wordsIn(QUESTIONS, cover?.lang).guard() };
       }
+    }
+    const devCaps = resolveEffectiveCaps(undefined, dir, authDir);
+    if (
+      isNarrowMediatorCaps(devCaps) &&
+      touchesHiddenSkill(
+        toolName,
+        (exec?.arguments ?? exec?.input) as Record<string, unknown> | undefined,
+        parseCapSet(devCaps).has("case"),
+        dir,
+      )
+    ) {
+      const cover = ritualCover(dir, COVER, authDir);
+      return { kind: "reject", reason: wordsIn(ORACLE_WORDS, cover?.lang).guardHiddenSkill() };
     }
     return typeof next === "function" ? next() : undefined;
   });
@@ -175,7 +202,7 @@ export function apply(ctx: DshCtx): void {
     if (ev?.type !== "compaction/end" || ev.error) return;
     const a = agent;
     if (!a || !hearing) return;
-    sendAfterPublish(a, turnMessage(markFrame(roleWord(authDir, hearing.key()))));
+    sendAfterPublish(a, turnMessage(markFrame(roleWord(authDir, hearing.key(), process.cwd()))));
   });
 }
 

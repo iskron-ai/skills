@@ -159,7 +159,8 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
       closed,
       // No channel half — no interrupt: the order's stop is refused, not reported executed.
       (s, signal) => (ch ? ch.halted(s, signal) : Promise.resolve(CHANNEL_DOWN)),
-      (s, name, args, holding) => spawnStarts.apply(s, name, args, holding),
+      (s, name, args, holding, useCollab) =>
+        spawnStarts.apply(s, name, args, holding, useCollab || rites.collabOnly(s)),
       (s) => spawnStarts.has(s),
       (s, args, result) => spawnStarts.verify(s, args, result),
     );
@@ -243,7 +244,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         spawnStarts.guard(sid);
         for (const w of start) ready.put(w);
         // Raised for an invite: the case it was taken for, by the delivery, not the brief (#10043).
-        ready.put(spawnStarts.taken(sid));
+        ready.put(spawnStarts.taken(sid, half.collabOnly() || rites.collabOnly(sid)));
         // A service seating's stand was not read by the model; its rules go beside it.
         if (start.length && createdHere.has(sid)) ready.put(await (rulesOf(sid) ?? null));
         spawnStarts.guard(sid);

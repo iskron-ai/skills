@@ -10,6 +10,7 @@ import { backfillLocalOrigin } from "../shared/binding.ts";
 import { repoContractWarning } from "../shared/covercontract.ts";
 import { wordsIn } from "../shared/lang.ts";
 import {
+  isCollabOnlyCaps,
   isMediatorCaps,
   isNarrowMediatorCaps,
   parseCapSet,
@@ -62,6 +63,8 @@ export function createRites(ctx: Context, resolveAuthDir?: () => string) {
   const started = new Set<string>();
   return {
     forget: (session: string): void => void started.delete(session),
+    collabOnly: (session: string): boolean =>
+      isCollabOnlyCaps(resolveSessionCapabilities(session, () => undefined, resolveAuthDir?.())),
     /** The turn's end (turnend.ts): no cover — on, a frame proves the seat; else by its rituals field. */
     async turnOn(session: string): Promise<boolean> {
       const dir = (await sessionDirectory(ctx, session)) ?? own;

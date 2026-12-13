@@ -2,7 +2,10 @@
 // #7514, #8202): флаг, граница графов и один такт — локальным входом демона машины. Демон —
 // владелец запусков; флаг лежит рядом с грантом и переживает перезапуск демона.
 import type { Lang } from "../lang.ts";
+import { PRODUCT } from "../product.ts";
 import { tool } from "../protocol.ts";
+
+export type NarrowBriefMode = "oracle_collab" | "oracle_case" | "graph_collab";
 
 export interface OrchestraWords {
   usage: () => string;
@@ -70,11 +73,17 @@ export interface OrchestraWords {
   /** Приказы учётки не прочитаны — останов по требованию не замечен в этом такте. */
   leadOrdersUnread: (why: string) => string;
   /** Бриф поднимаемого агента после строки spawned_for. */
-  brief: (realm: string, karta: number, room: string, invite: number) => string;
+  brief: (
+    realm: string,
+    karta: number,
+    room: string,
+    invite: number,
+    narrowMode?: NarrowBriefMode,
+  ) => string;
   /** Бриф агента dsh (#10777): строка запуска с ролью — место модель занимает сама. */
-  dshBrief: (realm: string, karta: number, room: string) => string;
+  dshBrief: (realm: string, karta: number, room: string, narrowMode?: NarrowBriefMode) => string;
   /** Бриф продолжения дремоты (#10995): слово в деле поднимает ту же сессию dsh. */
-  dshContinue: (room: string, n: number) => string;
+  dshContinue: (room: string, n: number, narrowMode?: NarrowBriefMode) => string;
   /** Сухой такт: rows — строки по зовам через перевод строки (может быть пуст). */
   plan: (rows: string) => string;
   /** Сухой такт: зов был бы поднят этой командой. */
@@ -172,13 +181,31 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       `описание запускателя ${what} в mind: ${code}${nodes ? ` (${nodes})` : ""} — по нему подъёма нет`,
     leadOrdersUnread: (why) =>
       `приказы учётки не прочитаны (${why}) — останов поднятых по требованию увидит следующий такт`,
-    // Short: a long line reaches the terminal as a paste that is never sent (#9966).
-    brief: (realm, _karta, room) =>
-      `Сначала: ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
-    dshBrief: (realm, karta, room) =>
-      `start ${realm} #${karta} дело ${room}. Сначала — своё место по «Старту», затем ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
-    dshContinue: (room, n) =>
-      `Продолжение зова: в деле ${room} новая запись [${n}] для тебя — встань на место, прочти дело и доведи свою долю до исхода строки.`,
+    // Short: a long line reaches the terminal as a paste that is never sent (#9966, #13185).
+    brief: (realm, _karta, room, _invite, narrowMode) =>
+      narrowMode === "oracle_collab"
+        ? `Скиллы oracle,work,collab: ${tool("stand")}, затем ${tool("collab")} в ${room}.`
+        : narrowMode === "oracle_case"
+          ? `Скиллы oracle,work: ${tool("stand")}, затем join ${room} в ${tool("case")}.`
+          : narrowMode === "graph_collab"
+            ? `Скилл collab: ${tool("stand")}, затем ${tool("collab")} в ${room}.`
+            : `Сначала: ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
+    dshBrief: (realm, karta, room, narrowMode) =>
+      narrowMode === "oracle_collab"
+        ? `start ${realm} #${karta} дело ${room}. Узкий режим: сразу загрузи скиллы oracle, work и collab (дверь ${PRODUCT} не грузи), займи место ${tool("stand")}(realm="${realm}", karta="#${karta}") и войди в дело ${room} через ${tool("collab")}.`
+        : narrowMode === "oracle_case"
+          ? `start ${realm} #${karta} дело ${room}. Узкий режим: сразу загрузи скиллы oracle и work (дверь ${PRODUCT} не грузи), займи место ${tool("stand")}(realm="${realm}", karta="#${karta}") и войди в дело ${tool("case")}(action="join", realm="${realm}", room="${room}").`
+          : narrowMode === "graph_collab"
+            ? `start ${realm} #${karta} дело ${room}. Сначала займи своё место по «Старту» (${tool("stand")}), загрузи скилл collab и войди в дело ${room} через ${tool("collab")}.`
+            : `start ${realm} #${karta} дело ${room}. Сначала — своё место по «Старту», затем ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
+    dshContinue: (room, n, narrowMode) =>
+      narrowMode === "oracle_collab"
+        ? `Продолжение зова (узкий режим — скиллы oracle, work, collab): в деле ${room} новая запись [${n}] для тебя — проверь место через ${tool("stand")}, прочти дело и запиши исход своей доли через ${tool("collab")}.`
+        : narrowMode === "oracle_case"
+          ? `Продолжение зова (узкий режим — скиллы oracle, work): в деле ${room} новая запись [${n}] для тебя — проверь место через ${tool("stand")}, прочти дело через ${tool("case")} и доведи свою долю до исхода строки.`
+          : narrowMode === "graph_collab"
+            ? `Продолжение зова (скилл collab): в деле ${room} новая запись [${n}] для тебя — проверь место через ${tool("stand")}, прочти дело и доведи свою долю до исхода через ${tool("collab")}.`
+            : `Продолжение зова: в деле ${room} новая запись [${n}] для тебя — встань на место, прочти дело и доведи свою долю до исхода строки.`,
     plan: (rows) =>
       `сухой такт — ничего не поднято, не приказано и не сдвинуто (Orca не спрошена):${rows ? `\n${rows}` : " зовов нет"}`,
     planLaunch: (argv) => `поднял бы: ${argv}`,
@@ -270,13 +297,31 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       `the launcher description ${what} in mind: ${code}${nodes ? ` (${nodes})` : ""} — nothing is raised by it`,
     leadOrdersUnread: (why) =>
       `the account's orders did not read (${why}) — a stop on demand of a raised seat is seen by the next tact`,
-    // Short: a long line reaches the terminal as a paste that is never sent (#9966).
-    brief: (realm, _karta, room) =>
-      `First: ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
-    dshBrief: (realm, karta, room) =>
-      `start ${realm} #${karta} case ${room}. First your seat by the Start, then ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
-    dshContinue: (room, n) =>
-      `Call continuation: case ${room} has a new entry [${n}] for you — take your seat, read the case and bring your share of the row to its outcome.`,
+    // Short: a long line reaches the terminal as a paste that is never sent (#9966, #13185).
+    brief: (realm, _karta, room, _invite, narrowMode) =>
+      narrowMode === "oracle_collab"
+        ? `Skills oracle,work,collab: ${tool("stand")}, then ${tool("collab")} in ${room}.`
+        : narrowMode === "oracle_case"
+          ? `Skills oracle,work: ${tool("stand")}, then join ${room} via ${tool("case")}.`
+          : narrowMode === "graph_collab"
+            ? `Skill collab: ${tool("stand")}, then ${tool("collab")} in ${room}.`
+            : `First: ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
+    dshBrief: (realm, karta, room, narrowMode) =>
+      narrowMode === "oracle_collab"
+        ? `start ${realm} #${karta} case ${room}. Narrow mode: immediately load skills oracle, work, and collab (do not load the ${PRODUCT} door), take your seat via ${tool("stand")}(realm="${realm}", karta="#${karta}"), and enter case ${room} via ${tool("collab")}.`
+        : narrowMode === "oracle_case"
+          ? `start ${realm} #${karta} case ${room}. Narrow mode: immediately load skills oracle and work (do not load the ${PRODUCT} door), take your seat via ${tool("stand")}(realm="${realm}", karta="#${karta}"), and join via ${tool("case")}(action="join", realm="${realm}", room="${room}").`
+          : narrowMode === "graph_collab"
+            ? `start ${realm} #${karta} case ${room}. First take your seat by the Start (${tool("stand")}), load skill collab, and enter case ${room} via ${tool("collab")}.`
+            : `start ${realm} #${karta} case ${room}. First your seat by the Start, then ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
+    dshContinue: (room, n, narrowMode) =>
+      narrowMode === "oracle_collab"
+        ? `Call continuation (narrow mode — skills oracle, work, collab): case ${room} has a new entry [${n}] for you — ensure your seat via ${tool("stand")}, read the case, and record your share's outcome via ${tool("collab")}.`
+        : narrowMode === "oracle_case"
+          ? `Call continuation (narrow mode — skills oracle, work): case ${room} has a new entry [${n}] for you — ensure your seat via ${tool("stand")}, read the case via ${tool("case")}, and bring your share of the row to its outcome.`
+          : narrowMode === "graph_collab"
+            ? `Call continuation (skill collab): case ${room} has a new entry [${n}] for you — ensure your seat via ${tool("stand")}, read the case, and bring your share to its outcome via ${tool("collab")}.`
+            : `Call continuation: case ${room} has a new entry [${n}] for you — take your seat, read the case and bring your share of the row to its outcome.`,
     plan: (rows) =>
       `dry run — nothing launched, ordered or moved (Orca not asked):${rows ? `\n${rows}` : " no invites"}`,
     planLaunch: (argv) => `would launch: ${argv}`,

@@ -1,0 +1,150 @@
+// Gentle 402 quota refusal helper for local and upstream mediators: fetches per-service helper
+// token usage once with a short fail-open timeout and formats human BYOK + subscription guidance
+// (graph @nks/nks-dev: #13163 v5, #13190, #13192; case №6540 [34]).
+import {
+  type HelperServiceCounts,
+  type MediatorHelperUsage,
+  ORACLE_PATTERNS,
+  ORACLE_WORDS,
+  serverProtocol,
+} from "../delivery/index.ts";
+import { myServiceUsage, type ServiceUsageItem } from "../shared/api/money.ts";
+import { words } from "../shared/lang.ts";
+import { BUILD } from "./build.ts";
+import { CFG } from "./config.ts";
+import {
+  oracleApiBases,
+  resolveBearer,
+  type UsageSource,
+  type UsageSurface,
+} from "./oracle-router.ts";
+import { finalizeUpstreamOracleReply, recordOracleTrace } from "./oracle-schemas.ts";
+import { type JsonRpcMessage } from "./types.ts";
+
+const USAGE_TIMEOUT_MS = 2_500;
+
+const emptyCounts = (): HelperServiceCounts => ({
+  totalTokens: 0,
+  platformTokens: 0,
+  byokTokens: 0,
+  amount: 0,
+});
+
+function addItem(dst: HelperServiceCounts, it: ServiceUsageItem): void {
+  const plat = Math.max(0, it.tokens_in) + Math.max(0, it.tokens_out);
+  const byok = Math.max(0, it.byok_tokens_in) + Math.max(0, it.byok_tokens_out);
+  dst.platformTokens += plat;
+  dst.byokTokens += byok;
+  dst.totalTokens += plat + byok;
+  dst.amount += Math.max(0, it.amount);
+}
+
+export function isUpstreamQuotaReply(reply: JsonRpcMessage | null | undefined): boolean {
+  if (!reply?.result?.isError) return false;
+  const content = reply.result.content;
+  const text = Array.isArray(content)
+    ? content.map((c: { text?: string }) => String(c?.text ?? "")).join("\n")
+    : "";
+  if (ORACLE_PATTERNS.hasByokGuidance.test(text)) return false;
+  const refusalMeta = reply.result._meta?.[serverProtocol.refusal];
+  const metaText = refusalMeta ? JSON.stringify(refusalMeta) : "";
+  return ORACLE_PATTERNS.quotaRefusal.test(`${text}\n${metaText}`);
+}
+
+export async function fetchMediatorHelperUsage(): Promise<MediatorHelperUsage | null> {
+  const token = await resolveBearer().catch(() => null);
+  if (!token) return null;
+  const deadline = Date.now() + USAGE_TIMEOUT_MS;
+  for (const base of oracleApiBases()) {
+    const left = deadline - Date.now();
+    if (left <= 100) break;
+    const res = await myServiceUsage(base, {
+      headers: {
+        authorization: `Bearer ${token}`,
+        "user-agent": `${CFG.clientName}/${BUILD}`,
+      },
+      signal: AbortSignal.timeout(left),
+    }).catch(() => null);
+    if (!res?.ok) continue;
+    const parsed = await res.json().catch(() => null);
+    if (!parsed) continue;
+    const oracle = emptyCounts();
+    const secretary = emptyCounts();
+    for (const item of parsed.items) {
+      const s = item.service.toLowerCase();
+      if (s === "oracle" || s.startsWith("oracle.")) addItem(oracle, item);
+      else if (
+        s === "secretary" ||
+        s.startsWith("secretary.") ||
+        s === "collab" ||
+        s.startsWith("collab.")
+      ) {
+        addItem(secretary, item);
+      }
+    }
+    return { oracle, secretary };
+  }
+  return null;
+}
+
+export function oracleUsage(
+  trigger: string | undefined,
+  canWrite: boolean,
+): { usageSource: UsageSource; usageSurface: UsageSurface } {
+  const isBg = trigger === "user_word" || trigger === "session_end";
+  return {
+    usageSource: isBg ? "oracle.memory_sync" : canWrite ? "oracle.write" : "oracle.read",
+    usageSurface: isBg ? "background" : "mcp",
+  };
+}
+
+export function oracleQuotaTrace(
+  session: string,
+  trigger: string | undefined,
+  showRefs: boolean,
+  started: number,
+): Record<string, unknown> {
+  return {
+    at: new Date().toISOString(),
+    session,
+    delegated: "nks-mcp",
+    trigger,
+    branch: "quota_exhausted",
+    show_refs: showRefs,
+    ms: Date.now() - started,
+  };
+}
+
+export async function handleUpstreamOracleReply(
+  upstreamReply: JsonRpcMessage,
+  id: JsonRpcMessage["id"],
+  opts: Parameters<typeof finalizeUpstreamOracleReply>[1],
+): Promise<JsonRpcMessage> {
+  if (isUpstreamQuotaReply(upstreamReply)) {
+    return quotaExhaustedReply(
+      id,
+      "oracle",
+      oracleQuotaTrace(opts.sessionKey, opts.trigger, opts.showRefs, opts.started),
+    );
+  }
+  return finalizeUpstreamOracleReply(upstreamReply, opts);
+}
+
+export async function quotaExhaustedReply(
+  id: JsonRpcMessage["id"],
+  kind: "oracle" | "secretary",
+  trace?: Record<string, unknown>,
+  byokErrors?: readonly string[],
+): Promise<JsonRpcMessage> {
+  if (trace) recordOracleTrace(trace);
+  const usage = await fetchMediatorHelperUsage();
+  const text = words(ORACLE_WORDS).quotaExhausted(kind, usage, byokErrors);
+  return {
+    jsonrpc: "2.0",
+    id,
+    result: {
+      isError: true,
+      content: [{ type: "text", text }],
+    },
+  };
+}
