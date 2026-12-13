@@ -21,6 +21,7 @@ import { words } from "../shared/lang.ts";
 import { danglingRetired, safeRetiredName } from "../shared/retiredskills.ts";
 import { compareVersions } from "../shared/semver.ts";
 import { skillLock } from "../shared/skilllock.ts";
+import { matchesInstalledTree, ownedSkillEntry } from "../shared/skilltree.ts";
 import { VERSION, versionIn } from "../shared/version.ts";
 import { codexCopies } from "./codexcache.ts";
 import { agyHome } from "./doctoragy.ts";
@@ -99,15 +100,19 @@ export async function skillsReport(out: Out, codexHomes: string[]): Promise<void
       .filter(
         (name) =>
           safeRetiredName(name) &&
-          lock[name]?.source === SKILL_SET &&
+          ownedSkillEntry(name, lock[name]) &&
           !manifest.names.includes(name),
       )
       .sort();
-    const dangling = danglingRetired(root).filter(
-      (path) => !manifest.names.includes(path.slice(path.lastIndexOf("/") + 1)),
+    const dangling = danglingRetired(root).filter((path) =>
+      retired.includes(path.slice(path.lastIndexOf("/") + 1)),
+    );
+    const changed = retired.filter(
+      (name) => existsSync(join(root, name)) && !matchesInstalledTree(join(root, name), lock[name]),
     );
     if (retired.length || dangling.length)
       out(hw().skillsRetired(retired.join(", "), dangling.join(", ")));
+    if (changed.length) out(hw().skillsRetiredChanged(changed.join(", ")));
   } catch {
     // Unknown inventory cannot prove a name retired.
   }

@@ -11,11 +11,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import { SKILL_SET } from "../delivery/index.ts";
 import { retiredLinks, safeRetiredName } from "../shared/retiredskills.ts";
 import { envOf } from "../shared/scope.ts";
 import { lockPlaces } from "../shared/skilllock.ts";
-import { conflictingSkillSource, flatScope } from "./skillcatchup-guard.ts";
+import { matchesInstalledTree, ownedSkillEntry } from "../shared/skilltree.ts";
+import { flatScope } from "./skillcatchup-guard.ts";
 import { type SkillManifest } from "./skillcatchup-manifest.ts";
 
 export function removeRetired(
@@ -43,17 +43,17 @@ export function removeRetired(
     .sort()
     .flatMap((name) => {
       const entry = parsed.skills?.[name];
-      if (
-        !safeRetiredName(name) ||
-        entry?.source !== SKILL_SET ||
-        conflictingSkillSource(entry) ||
-        manifest.names.includes(name)
-      )
+      if (!safeRetiredName(name) || !ownedSkillEntry(name, entry) || manifest.names.includes(name))
         return [];
       const dest = join(root, name);
       try {
         const stat = lstatSync(dest);
-        if (!stat.isDirectory() || realpathSync(dest) !== join(rootReal, name)) return [];
+        if (
+          !stat.isDirectory() ||
+          realpathSync(dest) !== join(rootReal, name) ||
+          !matchesInstalledTree(dest, entry)
+        )
+          return [];
         return [{ name, dest, dev: stat.dev, ino: stat.ino, links: retiredLinks(root, [name]) }];
       } catch {
         return [];
@@ -67,6 +67,8 @@ export function removeRetired(
   };
   unchanged();
   for (const item of candidates) {
+    if (!matchesInstalledTree(item.dest, parsed.skills[item.name]))
+      throw new Error("retired_tree_changed");
     for (const link of item.links) {
       unchanged();
       if (retiredLinks(root, [item.name]).includes(link)) unlinkSync(link);
@@ -80,6 +82,8 @@ export function removeRetired(
       realpathSync(item.dest) !== join(rootReal, item.name)
     )
       throw new Error("retired_path_changed");
+    if (!matchesInstalledTree(item.dest, parsed.skills[item.name]))
+      throw new Error("retired_tree_changed");
     rmSync(item.dest, { recursive: true });
     delete parsed.skills[item.name];
   }

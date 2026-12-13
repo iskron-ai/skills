@@ -50,10 +50,30 @@ export function prepareAutoSet(dir, mode) {
   if (mode === "fork-url") lock.skills.entry.sourceUrl = "https://github.com/someone/else.git";
   if (mode === "new-name-collision") lock.skills.iskron = { source: "someone/else" };
   if (mode === "unowned") delete lock.skills.entry;
-  if (mode === "retired" || mode === "malformed-lock") {
+  if (
+    ["retired", "retired-path", "retired-extra", "retired-fork", "malformed-lock"].includes(mode)
+  ) {
     mkdirSync(join(root, "iskronify"));
     writeFileSync(join(root, "iskronify", "SKILL.md"), "retired-own");
-    lock.skills.iskronify = { source: "iskron-ai/skills", skillFolderHash: hash("retired") };
+    const body = Buffer.concat([
+      Buffer.from("100644 SKILL.md\0"),
+      Buffer.from(blob("retired-own"), "hex"),
+    ]);
+    lock.skills.iskronify = {
+      source: "iskron-ai/skills",
+      sourceUrl:
+        mode === "retired-fork"
+          ? "https://github.com/someone/else"
+          : "https://github.com/iskron-ai/skills",
+      skillPath:
+        mode === "retired-path" ? "skills/different/SKILL.md" : "skills/iskronify/SKILL.md",
+      skillFolderHash: createHash("sha1")
+        .update(`tree ${body.length}\0`)
+        .update(body)
+        .digest("hex"),
+    };
+    if (mode === "retired-path" || mode === "retired-extra")
+      writeFileSync(join(root, "iskronify", "local-draft.md"), "mine");
     mkdirSync(join(root, "unknown"));
     writeFileSync(join(root, "unknown", "SKILL.md"), "unknown");
     mkdirSync(join(root, "foreign-retired"));
