@@ -4,7 +4,7 @@ import { COVER, MIND_FENCE, tool } from "../delivery/index.ts";
 import { findBindingUpward } from "../shared/binding.ts";
 import { words } from "../shared/lang.ts";
 import { sessionCwd } from "../shared/scope.ts";
-import { parseSpawn } from "../shared/spawned-for.ts";
+import { isEmptySpawnPlaceholder, parseSpawn } from "../shared/spawned-for.ts";
 import { CFG } from "./config.ts";
 import {
   type ActorTier,
@@ -58,7 +58,7 @@ const ADD_KINDS = [
 ] as const;
 
 function hasSpawnArg(v: unknown): boolean {
-  if (v === undefined || v === null) return false;
+  if (v === undefined || v === null || isEmptySpawnPlaceholder(v)) return false;
   try {
     return Boolean(parseSpawn(v));
   } catch {

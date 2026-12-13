@@ -665,12 +665,14 @@ test("spawned_for: a replay register dropped by the transport is retried before 
   assert.equal(fake.state.counts.unattributed, 0, seen);
 });
 
+// Empty strict-schema placeholders (null, {}, {invite: 0, room: ""}) are treated as unset (#13197);
+// every non-empty malformed value is still rejected before connect/register.
 for (const value of [
   7,
-  null,
   [],
-  {},
+  { extra: 1 },
   { invite: 1 },
+  { invite: 0, room: "not-empty" },
   { ...SPAWN, invite: 0 },
   { ...SPAWN, invite: -1 },
   { ...SPAWN, invite: 1.5 },

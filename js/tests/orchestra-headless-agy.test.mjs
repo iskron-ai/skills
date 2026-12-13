@@ -72,6 +72,7 @@ test("agy: stream-json print mode in the run's tree, -p last with the brief, the
   assert.equal(flag(call.argv, "--model"), MODELS.agy);
   assert.equal(flag(call.argv, "--mode"), "auto", "the default mode");
   assert.match(flag(call.argv, "--print-timeout"), /^\d+s$/);
+  assert.equal(call.argv.at(-3), "--dangerously-skip-permissions");
   assert.equal(call.argv.at(-2), "-p");
   assert.ok(call.argv.at(-1).startsWith(`start ${REALM} #931 `), call.argv.at(-1));
   assert.equal(
@@ -117,6 +118,20 @@ test("agy: result ERROR with no exit past the grace — the daemon ends it, agy_
   assert.equal(ended.why, "agy_result_error_hung", JSON.stringify(ended));
   assert.ok(ended.dsh.exit, "the process is gone");
   assert.equal(ended.dormant, undefined);
+});
+
+test("agy: mode plan omits --dangerously-skip-permissions while keeping -p last (#13196)", async (t) => {
+  const o = await leadingHeadless(t, "agy", {
+    offer: { mode: "plan" },
+    env: { FAKE_HEADLESS_HOLD_MS: "200" },
+    caseRoom: { status: "open", entries: [inviteEntry(75)] },
+  });
+  await o.queue([headlessInvite("agy", 75)]);
+  assert.match((await o.step()).out, /invite 75: launched/);
+  const [call] = o.calls();
+  assert.equal(flag(call.argv, "--mode"), "plan");
+  assert.ok(!call.argv.includes("--dangerously-skip-permissions"), call.argv.join(" "));
+  assert.equal(call.argv.at(-2), "-p");
 });
 
 test("agy: no agy binary — agy_missing before any tree", async (t) => {

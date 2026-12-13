@@ -2,6 +2,8 @@
 // one truth for the bridge (bridge/status.ts) and the OpenCode plugin
 // (opencode/satellite.ts). Any other set argument means taking the seat.
 
+import { isEmptySpawnPlaceholder } from "./spawned-for.ts";
+
 /** Arguments of a busy-only call; satellite_of and cwd are filled in by the OpenCode plugin. */
 export const STATUS_ONLY_ARGS: ReadonlySet<string> = new Set([
   "realm",
@@ -12,7 +14,8 @@ export const STATUS_ONLY_ARGS: ReadonlySet<string> = new Set([
   "satellite_of",
 ]);
 
-const unset = (v: unknown): boolean => v == null || v === false || v === "";
+const unset = (v: unknown): boolean =>
+  v == null || v === false || v === "" || isEmptySpawnPlaceholder(v);
 
 /** Set arguments outside the busy-only list — they take the full seat-taking path. */
 export const takingArgs = (args: Record<string, unknown>): string[] =>

@@ -43,6 +43,7 @@ export const AGY: HeadlessKind = {
     spec.mode ?? "auto",
     "--log-file",
     mark,
+    ...((spec.mode ?? "auto") !== "plan" ? ["--dangerously-skip-permissions"] : []),
     "-p",
     brief,
   ],

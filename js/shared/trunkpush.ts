@@ -33,17 +33,24 @@ function targets(args: string): string[] | null {
     else if (/^[0-9]*(?:>>?|<|>&)/.test(t)) continue;
     else if (/['"\\$`]/.test(t)) return null;
     else if (/^--(?:all|mirror)$/.test(t)) return null;
+    else if (t === "-d" || t === "--delete") return [];
     else if (/^(?:-o|--push-option|--receive-pack|--exec|--repo)$/.test(t)) skip = true;
     else if (!t.startsWith("-")) pos.push(t);
   }
+  const refs = pos.slice(1);
+  if (!refs.length) return ["HEAD"];
   const out: string[] = [];
   let tag = false;
-  for (const r of pos.slice(1)) {
+  for (const r of refs) {
     if (tag) tag = false;
     else if (r === "tag") tag = true;
-    else out.push(r.replace(/^\+/, "").split(":").at(-1) || "HEAD");
+    else {
+      const s = r.replace(/^\+/, "");
+      if (s.startsWith(":") && s.length > 1) continue;
+      out.push(s.split(":").at(-1) || "HEAD");
+    }
   }
-  return out.length ? out : ["HEAD"];
+  return out;
 }
 
 /** Whether a branch name is the trunk. */
@@ -62,13 +69,17 @@ export const refFlags = (output: string): string[] =>
 
 /** A line that looks like a ref line — a flag, a blank, then `from -> to`, a `[…]` summary or a hash range. */
 const REF_LIKE = /^ ?[ *+\-!=][\t ](?=.* -> |\s*\[|\s*[0-9a-f]{4,}\.\.)/;
+const DELETED_LINE = /^\s*- \[deleted\][\t ]+\S+/;
+const ONE_REF_LINE = new RegExp(REF_LINE.source);
 
 /**
  * Lines of the report that look like ref lines but REF_LINE did not take — cut short, set off by
  * a tab: what they name is unknown, so no outcome is drawn from the readable ones alone (#11443).
  */
 export const unreadRefLines = (output: string): number =>
-  output.split("\n").filter((l) => REF_LIKE.test(l) && !new RegExp(REF_LINE.source).test(l)).length;
+  output
+    .split("\n")
+    .filter((l) => REF_LIKE.test(l) && !DELETED_LINE.test(l) && !ONE_REF_LINE.test(l)).length;
 
 /**
  * Whether a push (its argument runs, what it printed) went to the trunk; null — not knowable. A

@@ -127,6 +127,12 @@ export async function standStatusOnly(msg: JsonRpcMessage): Promise<StatusOnly> 
   const a = msg.params?.arguments ?? {};
   if (typeof a.status !== "string") return { miss: null };
   const unset = (v: unknown): boolean => v == null || v === false || v === "";
+  if (
+    a.status === "" &&
+    !unset(a.karta) &&
+    (Object.hasOwn(a, "repeat_knock") || Object.hasOwn(a, "mute_siblings") || !unset(a.model))
+  )
+    return { miss: null };
   const extra = takingArgs(a);
   const realm = typeof a.realm === "string" ? a.realm.trim() : "";
   if (!realm) return { miss: null };

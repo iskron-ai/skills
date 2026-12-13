@@ -322,16 +322,17 @@ const cases = [
     true,
     false,
   ],
-  // …and a deleted tag wakes too, a known gap
+  // …and a deleted tag still wakes in the pre-39 jq/sample templates, while the delivery judge stays silent (#13194)
   [
     "git push origin :refs/tags/v1 2>&1 | tail -3",
     "To github.com:o/r.git\n - [deleted]         v1",
     true,
     false,
+    false,
   ],
-  ["git push -q origin :refs/tags/v1", "", true, false],
-  ["git push -q origin --delete tag v1", "", true, false],
-  ["git push -q -d origin refs/tags/v1", "", true, false],
+  ["git push -q origin :refs/tags/v1", "", true, false, false],
+  ["git push -q origin --delete tag v1", "", true, false, false],
+  ["git push -q -d origin refs/tags/v1", "", true, false, false],
   // …but a branch riding along with the tag still wakes
   [
     "git push --follow-tags 2>&1 | tail -3",
@@ -579,10 +580,13 @@ for (const [command, output, push, merge] of cases) {
   });
 }
 
-for (const [command, output, push, merge] of cases) {
+for (const [command, output, push, merge, deliveryPush = push] of cases) {
   test(`delivery judge: ${command}`, () => {
     const call = { command, output, exit: 0 };
-    assert.deepEqual({ push: pushed(call, process.cwd()), merge: merged(call) }, { push, merge });
+    assert.deepEqual(
+      { push: pushed(call, process.cwd()), merge: merged(call) },
+      { push: deliveryPush, merge },
+    );
   });
 }
 

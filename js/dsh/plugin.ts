@@ -37,7 +37,7 @@ import { isHeadless } from "./headless.ts";
 import { type DshAgent, type Hearing, startHearing, turnMessage } from "./hearing.ts";
 import { createHold } from "./hold.ts";
 import { afterPublish } from "./publish.ts";
-import { riteLines } from "./rites.ts";
+import { riteOutcome, type ShellRite } from "./rites.ts";
 import { agentOf, createRoot } from "./root.ts";
 import { createRootSeat } from "./rootseat.ts";
 import { putStartWord, seatedStart } from "./start.ts";
@@ -60,6 +60,7 @@ export function apply(ctx: DshCtx): void {
   let source: unknown = null; // the root's start: startup or resume (start.ts)
   let hearing: Hearing | null = null;
   const hold = createHold(notDelivered);
+  const seenRitesInTurn = new Set<ShellRite>();
   // No cover — on, a frame proves the seat; else by the cover's rituals field.
   const turns = createTurnEnds({
     on: () => ritualCover(process.cwd(), COVER, authDir)?.on.has(TURN_RITE) ?? true,
@@ -150,6 +151,7 @@ export function apply(ctx: DshCtx): void {
     first.end();
     seats.end();
     turns.forget();
+    seenRitesInTurn.clear();
     root.end();
   });
   // Synchronously in the idle's own call: headless checks for its exit right after (hold.ts).
@@ -185,10 +187,18 @@ export function apply(ctx: DshCtx): void {
   // A waterfall (exec, result, next): the decision passes unchanged, the lines go to the root.
   on("tools/post-execute", (exec, result, next) => {
     try {
-      const note = riteLines(exec, result, process.cwd(), authDir);
+      const outcome = riteOutcome(exec, result, process.cwd(), authDir, (kind) =>
+        seenRitesInTurn.has(kind),
+      );
       const a = agent;
       // The RITES words carry the delivery's mark themselves: no second one.
-      if (note && a) sendAfterPublish(a, turnMessage(note));
+      if (outcome && a) {
+        for (const kind of outcome.kinds) {
+          seenRitesInTurn.add(kind);
+          if (kind === "merge") seenRitesInTurn.add("push");
+        }
+        sendAfterPublish(a, turnMessage(outcome.text));
+      }
     } catch (e) {
       log(W().notDelivered((e as Error).message));
     }
@@ -197,7 +207,10 @@ export function apply(ctx: DshCtx): void {
   on("session/event", (session, ev) => {
     // A failed compaction kept the context: no word about a compaction that did not happen.
     if (!root.ours(session)) return;
-    if (ev?.type === "turn/start") hold.turnStarted();
+    if (ev?.type === "turn/start") {
+      seenRitesInTurn.clear();
+      hold.turnStarted();
+    }
     turns.onEvent(ev);
     if (ev?.type !== "compaction/end" || ev.error) return;
     const a = agent;

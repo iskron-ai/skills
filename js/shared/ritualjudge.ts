@@ -11,8 +11,10 @@ import { git, isTrunk, namesTrunk, refFlags, toTrunk, unreadRefLines, words } fr
 const ENV = String.raw`(?:env +)?(?:[A-Za-z_]+=\S+ +)*`;
 const PUSH = String.raw`${ENV}git(?: -C \S+)* push`;
 const REFUSED = /^(?:fatal:|error:| ! \[(?:remote )?rejected\])/m;
-/** git's report of a push that updated a ref. */
-const PUSH_REPORT = /To [^\n]+(?:\n [!=] .*)*\n [ *+-]/;
+/** git's report of a push that updated or created a ref (` `, `*`, `+`). */
+const PUSH_REPORT = /(?:^|\n)To [^\n]+(?:\n [!=-][\t ][^\n]*)*\n [ *+][\t ]/;
+/** git's report of a push that printed only deletions (`-`) and/or up-to-date (`=`) lines. */
+const NOOP_REPORT = /(?:^|\n)To [^\n]+(?:\n [=-][\t ][^\n]*)+/;
 const HELD = /^(?:[Ee]rror:|fatal:|GraphQL:|X )|not mergeable|merge failed/m;
 const TAGS_OUT = /^(?=[\s\S]*\n [*] \[new tag\])(?![\s\S]*\n (?:[ +-] |\* (?!\[new tag\])))/;
 const pushHead = new RegExp(String.raw`^${PUSH}(?=[ \t]|$)`);
@@ -96,6 +98,40 @@ function tagsOnly(c: ShellCall): boolean {
   );
 }
 
+/** Whether a push's arguments express only remote ref deletions (`--delete`, `-d`, or `:ref`). */
+function deleteOnly(args: string): boolean {
+  let skip = false;
+  let del = false;
+  let quoted = false;
+  const pos: string[] = [];
+  for (const t of words(args)) {
+    if (skip) skip = false;
+    else if (/^[0-9]*(?:>>?|<|>&)$/.test(t)) skip = true;
+    else if (/^[0-9]*(?:>>?|<|>&)/.test(t)) continue;
+    else if (/['"\\$`]/.test(t)) quoted = true;
+    else if (/^--(?:all|mirror|tags|follow-tags)(?:=|$)/.test(t)) return false;
+    else if (t === "-d" || t === "--delete") del = true;
+    else if (/^(?:-o|--push-option|--receive-pack|--exec|--repo)$/.test(t)) skip = true;
+    else if (!t.startsWith("-")) pos.push(t);
+  }
+  if (del) return true;
+  if (quoted) return false;
+  const nonTag: string[] = [];
+  let tag = false;
+  for (const r of pos.slice(1)) {
+    if (tag) tag = false;
+    else if (r === "tag") tag = true;
+    else if (!/^\+?refs\/tags\/[^:]+(?::refs\/tags\/[^:]+)?$/.test(r)) nonTag.push(r);
+  }
+  if (tag || !nonTag.length) return false;
+  return nonTag.every((r) => /^\+?:[^:]+$/.test(r));
+}
+
+function deletesOnly(c: ShellCall): boolean {
+  const runs = pushRuns(c);
+  return runs.length > 0 && runs.every(deleteOnly);
+}
+
 /**
  * A quiet push lands where HEAD equals its push ref. On the trunk only when a refspec names the
  * trunk: the session's folder may sit on main while the push ran from another work tree (#8362).
@@ -130,7 +166,14 @@ function exitRefused(c: ShellCall): boolean {
 
 /** Whether the call pushed a branch; cwd — the session's directory for a quiet push. */
 export function pushed(c: ShellCall, cwd: string | null): boolean {
-  if (REFUSED.test(c.output) || tagsOnly(c) || exitRefused(c)) return false;
+  if (
+    REFUSED.test(c.output) ||
+    tagsOnly(c) ||
+    deletesOnly(c) ||
+    (NOOP_REPORT.test(c.output) && !PUSH_REPORT.test(c.output)) ||
+    exitRefused(c)
+  )
+    return false;
   if (ran(c, PUSH, "-h|--help", PUSH_REPORT)) return true;
   return !c.command.includes("<<") && quiet(c) && quietLanded(c, cwd);
 }
