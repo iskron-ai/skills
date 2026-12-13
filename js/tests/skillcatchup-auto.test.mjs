@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { autoFixture } from "./skillcatchup-auto-kit.mjs";
+import { BRIDGE, NODE } from "./status-kit.mjs";
 
 test("skills catchup auto: all explicit owned names at exact SHA, never all agents", async () => {
   await autoFixture("ok", async ({ text, calls, root, sha, names, lockPath, dir }) => {
@@ -22,6 +31,33 @@ test("skills catchup auto: all explicit owned names at exact SHA, never all agen
     const lock = JSON.parse(readFileSync(lockPath, "utf8"));
     for (const name of names) assert.equal(lock.skills[name].ref, sha);
     assert.equal(readFileSync(join(root, "stranger", "SKILL.md"), "utf8"), "before");
+  });
+});
+
+test("doctor names owned retired skills and dangling links", async () => {
+  await autoFixture("ok", async ({ dir, root, lockPath, base, fake }) => {
+    const lock = JSON.parse(readFileSync(lockPath, "utf8"));
+    lock.skills.iskronify = { source: "iskron-ai/skills" };
+    writeFileSync(lockPath, JSON.stringify(lock));
+    mkdirSync(join(dir, ".pi/agent/skills"), { recursive: true });
+    symlinkSync(join(root, "iskronify"), join(dir, ".pi/agent/skills/iskronify"));
+    const output = await new Promise((resolve) => {
+      const child = spawn(NODE, [BRIDGE, "doctor", fake.mcpUrl, "--auth-dir", join(dir, "auth")], {
+        env: {
+          ...process.env,
+          HOME: dir,
+          XDG_STATE_HOME: "",
+          ISKRON_BRIDGE_LANG: "en",
+          ISKRON_BRIDGE_RELEASES_URL: `${base}/repos/iskron-ai/skills/releases/latest`,
+        },
+      });
+      let text = "";
+      child.stdout.on("data", (chunk) => (text += chunk));
+      child.on("close", () => resolve(text));
+    });
+    assert.match(output, /retired from the set: iskronify/);
+    assert.match(output, /automatic cleanup runs only during catch-up/);
+    assert.match(output, /dangling links: .*\.pi\/agent\/skills\/iskronify/);
   });
 });
 
@@ -54,6 +90,8 @@ for (const mode of [
       assert.match(text.split("\n")[0], /SKILLS BEHIND.*not updated/);
       assert.equal(calls().length, 0, JSON.stringify(calls()));
       assert.equal(readFileSync(join(root, "stranger", "SKILL.md"), "utf8"), "before");
+      if (mode === "malformed-lock")
+        assert.equal(readFileSync(join(root, "iskronify", "SKILL.md"), "utf8"), "retired-own");
     });
   });
 
@@ -78,10 +116,25 @@ for (const mode of [
     });
   });
 
-test("skills catchup auto: retired own names are reported, never removed", async () => {
-  await autoFixture("retired", async ({ text, root }) => {
-    assert.match(text.split("\n")[0], /SKILLS UPDATED.*retired/);
-    assert.equal(readFileSync(join(root, "retired", "SKILL.md"), "utf8"), "retired-own");
+test("skills catchup auto: retired own skill and dangling links only are removed", async () => {
+  await autoFixture("retired", async ({ text, root, calls, lockPath, dir }) => {
+    assert.match(text.split("\n")[0], /SKILLS UPDATED.*iskronify/);
+    assert.equal(
+      calls().some((a) => a.includes("remove")),
+      false,
+    );
+    assert.equal(existsSync(join(root, "iskronify")), false);
+    assert.throws(() => lstatSync(join(dir, ".pi/agent/skills/iskronify")), /ENOENT/);
+    assert.throws(() => lstatSync(join(dir, ".claude/skills/iskronify")), /ENOENT/);
+    assert.equal(lstatSync(join(dir, ".codex/skills/iskronify")).isSymbolicLink(), true);
+    assert.equal(readFileSync(join(root, "stranger", "SKILL.md"), "utf8"), "before");
+    assert.equal(readFileSync(join(root, "unknown", "SKILL.md"), "utf8"), "unknown");
+    assert.equal(readFileSync(join(root, "foreign-retired", "SKILL.md"), "utf8"), "foreign");
+    assert.equal(JSON.parse(readFileSync(lockPath, "utf8")).skills.iskronify, undefined);
+    assert.deepEqual(JSON.parse(readFileSync(lockPath, "utf8")).skills["foreign-retired"], {
+      source: "someone/else",
+      extra: { keep: true },
+    });
   });
 });
 

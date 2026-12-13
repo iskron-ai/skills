@@ -36,7 +36,7 @@ export const SKILL_CATCHUP: Readonly<Record<Lang, SkillCatchupWords>> = {
     failed: (root, installed, target, error, command) =>
       `SKILLS BEHIND: ${JSON.stringify(root)} v${installed} < bridge v${target}; ${JSON.stringify(error)}; not updated successfully (partial own files may remain). Next command: ${command}.`,
     updated: (root, installed, target, sha, stamp, removed) =>
-      `SKILLS UPDATED: ${JSON.stringify(root)} v${installed} → v${target}, source SHA ${sha}, stamp ${stamp}; reread the entry and role skills now. Names absent from this release (left installed): ${JSON.stringify(removed)}. Disk installation is not loaded context.`,
+      `SKILLS UPDATED: ${JSON.stringify(root)} v${installed} → v${target}, source SHA ${sha}, stamp ${stamp}; reread the entry and role skills now. Retired names removed: ${JSON.stringify(removed)}. Disk installation is not loaded context.`,
     notice: (root, source, installed, target, reason, command) =>
       `SKILLS BEHIND: ${JSON.stringify(root)} (${JSON.stringify(source)}) v${installed} < bridge v${target}; ` +
       `${
@@ -55,7 +55,7 @@ export const SKILL_CATCHUP: Readonly<Record<Lang, SkillCatchupWords>> = {
     failed: (root, installed, target, error, command) =>
       `СКИЛЛЫ ОТСТАЛИ: ${JSON.stringify(root)} v${installed} < мост v${target}; ${JSON.stringify(error)}; обновление не подтверждено (свои файлы могли измениться частично). Следующая команда: ${command}.`,
     updated: (root, installed, target, sha, stamp, removed) =>
-      `СКИЛЛЫ ОБНОВЛЕНЫ: ${JSON.stringify(root)} v${installed} → v${target}, SHA источника ${sha}, штамп ${stamp}; перечитай дверь и скилл роли сейчас. Снятые из выпуска имена (оставлены на диске): ${JSON.stringify(removed)}. Установка на диске не означает загрузку в контекст.`,
+      `СКИЛЛЫ ОБНОВЛЕНЫ: ${JSON.stringify(root)} v${installed} → v${target}, SHA источника ${sha}, штамп ${stamp}; перечитай дверь и скилл роли сейчас. Удалённые имена: ${JSON.stringify(removed)}. Установка на диске не означает загрузку в контекст.`,
     notice: (root, source, installed, target, reason, command) =>
       `СКИЛЛЫ ОТСТАЛИ: ${JSON.stringify(root)} (${JSON.stringify(source)}) v${installed} < мост v${target}; ` +
       `${

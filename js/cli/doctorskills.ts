@@ -7,11 +7,20 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { CFG } from "../bridge/config.ts";
+import { pinnedSkillManifest } from "../bridge/skillcatchup-manifest.ts";
 import { skillsRoot } from "../bridge/skillset.ts";
 import { readLatest, skillMoves } from "../bridge/update.ts";
-import { BRIDGE_FILE, BRIDGE_SKILL, HARNESS, type HarnessWords } from "../delivery/index.ts";
+import {
+  BRIDGE_FILE,
+  BRIDGE_SKILL,
+  HARNESS,
+  type HarnessWords,
+  SKILL_SET,
+} from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
+import { danglingRetired, safeRetiredName } from "../shared/retiredskills.ts";
 import { compareVersions } from "../shared/semver.ts";
+import { skillLock } from "../shared/skilllock.ts";
 import { VERSION, versionIn } from "../shared/version.ts";
 import { codexCopies } from "./codexcache.ts";
 import { agyHome } from "./doctoragy.ts";
@@ -62,7 +71,7 @@ const how = (kind: Kind): string => {
 };
 
 /** Each delivery skill set on the machine against the bridge build and the known release. */
-export function skillsReport(out: Out, codexHomes: string[]): void {
+export async function skillsReport(out: Out, codexHomes: string[]): Promise<void> {
   const latest = readLatest(CFG.authDir)?.version ?? null;
   const target = latest && compareVersions(latest, VERSION) > 0 ? latest : VERSION;
   const found = sets(codexHomes);
@@ -80,5 +89,26 @@ export function skillsReport(out: Out, codexHomes: string[]): void {
       const why = below ? hw().skillsBelowBridge(VERSION) : hw().skillsBelowRelease(target);
       out(`${todo()} ${hw().skillsBehind(root, v, why, how(kind))}`);
     }
+  }
+  const root = join(homedir(), ".agents", "skills");
+  const lock = skillLock(root);
+  if (!lock || !Object.values(lock).some((entry) => entry?.source === SKILL_SET)) return;
+  try {
+    const manifest = await pinnedSkillManifest(false);
+    const retired = Object.keys(lock)
+      .filter(
+        (name) =>
+          safeRetiredName(name) &&
+          lock[name]?.source === SKILL_SET &&
+          !manifest.names.includes(name),
+      )
+      .sort();
+    const dangling = danglingRetired(root).filter(
+      (path) => !manifest.names.includes(path.slice(path.lastIndexOf("/") + 1)),
+    );
+    if (retired.length || dangling.length)
+      out(hw().skillsRetired(retired.join(", "), dangling.join(", ")));
+  } catch {
+    // Unknown inventory cannot prove a name retired.
   }
 }

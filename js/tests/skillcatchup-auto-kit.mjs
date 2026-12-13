@@ -159,6 +159,8 @@ export async function autoFixture(mode, fn) {
       secondText,
       link,
       gateDuringLookup,
+      base,
+      bin,
     });
   } finally {
     clearInterval(stopWatch);

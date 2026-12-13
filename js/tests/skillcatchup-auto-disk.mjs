@@ -50,10 +50,22 @@ export function prepareAutoSet(dir, mode) {
   if (mode === "fork-url") lock.skills.entry.sourceUrl = "https://github.com/someone/else.git";
   if (mode === "new-name-collision") lock.skills.iskron = { source: "someone/else" };
   if (mode === "unowned") delete lock.skills.entry;
-  if (mode === "retired") {
-    mkdirSync(join(root, "retired"));
-    writeFileSync(join(root, "retired", "SKILL.md"), "retired-own");
-    lock.skills.retired = { source: "iskron-ai/skills", skillFolderHash: hash("retired") };
+  if (mode === "retired" || mode === "malformed-lock") {
+    mkdirSync(join(root, "iskronify"));
+    writeFileSync(join(root, "iskronify", "SKILL.md"), "retired-own");
+    lock.skills.iskronify = { source: "iskron-ai/skills", skillFolderHash: hash("retired") };
+    mkdirSync(join(root, "unknown"));
+    writeFileSync(join(root, "unknown", "SKILL.md"), "unknown");
+    mkdirSync(join(root, "foreign-retired"));
+    writeFileSync(join(root, "foreign-retired", "SKILL.md"), "foreign");
+    lock.skills["foreign-retired"] = { source: "someone/else", extra: { keep: true } };
+    for (const agent of [".claude/skills", ".pi/agent/skills", ".codex/skills"]) {
+      mkdirSync(join(dir, agent), { recursive: true });
+      symlinkSync(
+        agent === ".codex/skills" ? join(root, "stranger") : join(root, "iskronify"),
+        join(dir, agent, "iskronify"),
+      );
+    }
   }
   const installed =
     mode === "resume" || mode === "patch" || mode === "fresh-dangling"
