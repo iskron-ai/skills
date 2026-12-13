@@ -1651,15 +1651,9 @@ export async function startFakeNks(opts = {}) {
       }
       // A test-supplied reply for a named tool, transported by the same HTTP leg.
       if (msg.method === "tools/call" && opts.callResults?.[msg.params?.name]) {
-        return fixtureReply(
-          res,
-          {
-            jsonrpc: "2.0",
-            id: msg.id,
-            result: opts.callResults[msg.params.name],
-          },
-          extra,
-        );
+        const handler = opts.callResults[msg.params.name];
+        const result = typeof handler === "function" ? await handler(msg, st) : handler;
+        return fixtureReply(res, { jsonrpc: "2.0", id: msg.id, result }, extra);
       }
       // A test-supplied JSON-RPC error for a named tool, by the same leg.
       if (msg.method === "tools/call" && opts.callErrors?.[msg.params?.name]) {

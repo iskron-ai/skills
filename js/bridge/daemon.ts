@@ -80,8 +80,8 @@ const LOG_MARK = new RegExp(`\\[${escapeRe(BRIDGE_NAME)} [^\\]]*\\] `);
 const IDLE_MS = ms(envName("BRIDGE_DAEMON_IDLE_MS"), 60_000);
 /** How often the home copy is checked (by stat). */
 const HOME_CHECK_MS = ms(envName("BRIDGE_DAEMON_HOME_CHECK_MS"), 60_000);
-/** How long a successor waits for the leaving daemon to release the entrance. */
-const SUCCESSOR_WAIT_MS = ms(envName("BRIDGE_DAEMON_SUCCESSOR_WAIT_MS"), 20_000);
+/** How long a successor waits for the leaving daemon to drain in-flight calls and release the entrance (#13220). */
+const SUCCESSOR_WAIT_MS = ms(envName("BRIDGE_DAEMON_SUCCESSOR_WAIT_MS"), 125_000);
 /** How long a session whose seam closed without bye is kept for reattach. */
 const GRACE_MS = ms(envName("BRIDGE_DAEMON_GRACE_MS"), 5_000);
 /** How long a leaving daemon waits for a live satellite bridge to return to the successor. */

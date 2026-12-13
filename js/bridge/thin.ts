@@ -18,9 +18,8 @@
 //                 each tool call into its graph, except the stand tool.
 //   end           stdin closed, SIGTERM — bye to the daemon with a bounded wait.
 //
-// Default in every harness; BRIDGE_DAEMON=0 (or BRIDGE_NO_DAEMON=1) — always the full
-// bridge. Home sync at start (cli: syncHome/reexec) is done here as in the full bridge;
-// release checks never: only the daemon runs them (the engine, in full mode).
+// Default in every harness; BRIDGE_DAEMON=0 (or BRIDGE_NO_DAEMON=1) — always the full bridge.
+// Home sync at start (cli: syncHome/reexec) is done here; release checks run only in the daemon.
 import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 
@@ -342,6 +341,7 @@ export function thinMain(argv: string[]): void {
       watchdog.clearAll();
       link = null;
       if (leaving) return byeDone?.();
+      if (successorAwaited) successorAwaited = Date.now();
       lost(!!w.ack);
     });
     if (!resumed) replay((m) => toDaemon(l, m));

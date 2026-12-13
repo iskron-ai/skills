@@ -21,6 +21,7 @@ import { scheduleServerFlowModeSync } from "./flow-mode-sync.ts";
 import { keepHeldRecordFresh } from "./holdkeep.ts";
 import { handoverUnderway } from "./holdstate.ts";
 import { startReturnOnListener } from "./leave.ts";
+import { isMediatorCall } from "./mediators.ts";
 import { clickPending } from "./oauth/flow.ts";
 import { ORPHAN_FLOW_MS } from "./oauth/pacing.ts";
 import { tokenRequestsInFlight } from "./oauth/tokenrequest.ts";
@@ -43,8 +44,18 @@ import { letGo } from "./transport.ts";
 import { type JsonRpcMessage } from "./types.ts";
 import { lastAgentWork, noteAgentWork } from "./work.ts";
 
+const envMs = (suffix: string, dflt: number): number => {
+  const raw = process.env[envName(suffix)]?.trim();
+  const v = Number(raw);
+  return raw && Number.isFinite(v) && v >= 0 ? v : dflt;
+};
 /** How long a daemon session handing seats over waits for calls in flight; the thin bridge answers the rest. */
-const HANDOVER_WAIT_MS = Number(process.env[envName("BRIDGE_HANDOVER_WAIT_MS")]) || 10_000;
+const HANDOVER_WAIT_MS = envMs("BRIDGE_HANDOVER_WAIT_MS", 10_000);
+/** Narrow mediator calls run 12–95s (server ceiling 105s): drain active ones across a handover (#13220). */
+const MEDIATOR_HANDOVER_WAIT_MS = envMs(
+  "BRIDGE_MEDIATOR_HANDOVER_WAIT_MS",
+  envMs("BRIDGE_HANDOVER_WAIT_MS", 115_000),
+);
 
 /** Where the session reads the harness's lines and writes its answers. */
 export interface SessionIO {
@@ -142,6 +153,7 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
 
   const rl = createInterface({ input: io.input, terminal: false });
   const pending = new Set<Promise<void>>();
+  let mediatorInFlight = 0;
   beginPreinitialize();
   let generation = 0;
   let previousInit: Promise<void> | null = null;
@@ -180,8 +192,13 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
           if (previousInit === p) previousInit = null;
         });
       } else p = run();
+      const mediator = msg.method === "tools/call" && isMediatorCall(msg);
+      if (mediator) mediatorInFlight++;
       pending.add(p);
-      p.finally(() => pending.delete(p));
+      void p.finally(() => {
+        pending.delete(p);
+        if (mediator) mediatorInFlight--;
+      });
     }),
   );
   // A human may be mid-click on OUR authorize URL (the loopback link opened):
@@ -218,8 +235,10 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
       }),
       ordersSettled(),
     ]);
-    if (handover) await Promise.race([Promise.allSettled([...pending]), sleep(HANDOVER_WAIT_MS)]);
-    else await Promise.allSettled([...pending, ...tokenRequestsInFlight]);
+    if (handover) {
+      const waitMs = mediatorInFlight > 0 ? MEDIATOR_HANDOVER_WAIT_MS : HANDOVER_WAIT_MS;
+      await Promise.race([Promise.allSettled([...pending]), sleep(waitMs)]);
+    } else await Promise.allSettled([...pending, ...tokenRequestsInFlight]);
     if (paused) await pauseSettled(); // a late re-arm of the pause turned the address — wait for its write
     // The upstream session ends with the bridge's (graph @nks/nks-dev, node #9174), bounded; a
     // session handed over still answers pauses and ends unreturned runs — the daemon closes it then.
