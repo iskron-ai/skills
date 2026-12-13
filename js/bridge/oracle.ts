@@ -31,6 +31,7 @@ import {
   guardOracleInnerCall,
   hasChecksWarning,
   hasOwnerAuthority,
+  isOracleWriteCall,
   type OracleBranch,
   postPlanDelegatedMindRefusal,
   preflightDelegatedOracleMind,
@@ -44,6 +45,8 @@ import {
   ensureUpstreamSchemas,
   ESCALATE_TOOL,
   extractRefs,
+  finalizeUpstreamOracleReply,
+  narrowReadOnlyToolDef,
   recordOracleTrace,
   toToolDef,
 } from "./oracle-schemas.ts";
@@ -110,37 +113,21 @@ export async function runOracleCall(
     show_refs: showRefs,
     client_context: baseContext,
   };
-  const upstreamReply = await callUpstreamMediator(ORACLE_TOOL_NAME, upstreamArgs, msg.id);
+  const upstreamReply = preMind.mindTarget
+    ? null
+    : await callUpstreamMediator(ORACLE_TOOL_NAME, upstreamArgs, msg.id);
   if (upstreamReply) {
-    const upContent = upstreamReply.result?.content;
-    const upText = Array.isArray(upContent)
-      ? upContent.map((c: { text?: string }) => String(c?.text ?? "")).join("\n")
-      : "";
-    if (!upstreamReply.result?.isError) {
-      if (trigger === "tool") markPendingTurnAnswered(effectiveAuthDir, ctx.dir, ledgerSid);
-      if (upText) {
-        saveOracleTurn(ctx.sessionKey, {
-          at: new Date().toISOString(),
-          mode: String(upstreamReply.result?._meta?.[method("mediator")]?.branch ?? "upstream"),
-          model: "upstream",
-          intent: combinedInquiry,
-          ...(provenance ? { provenance } : {}),
-          readNodes: extractRefs(upText),
-          writtenNodes: [],
-          answer: upText.slice(0, 1200),
-        });
-      }
-    }
-    recordOracleTrace({
-      at: new Date().toISOString(),
-      session: ctx.sessionKey,
-      delegated: "nks-mcp",
+    return finalizeUpstreamOracleReply(upstreamReply, {
       trigger: baseContext.trigger,
-      show_refs: showRefs,
-      ms: Date.now() - started,
-    });
-    return withPendulum(upstreamReply, `${what} ${why}`, baseContext.trigger ?? "tool", {
+      authDir: effectiveAuthDir,
+      dir: ctx.dir,
+      ledgerSid,
+      sessionKey: ctx.sessionKey,
+      combinedInquiry,
       provenance,
+      showRefs,
+      started,
+      whatWhy: `${what} ${why}`,
     });
   }
 
@@ -253,7 +240,7 @@ export async function runOracleCall(
   const baseTools = allowedNames
     .map((n) => schemas.get(n))
     .filter((s): s is CachedToolSchema => Boolean(s))
-    .map(toToolDef);
+    .map((s) => toToolDef(s, !canWrite));
   const historyBlock = ctx.history.length
     ? ctx.history
         .map(
@@ -294,9 +281,9 @@ export async function runOracleCall(
     const loopTools = [
       ...(allowWriteNow
         ? baseTools
-        : baseTools.filter((t) =>
-            (READ_ORACLE_TOOLS as readonly string[]).includes(t.function.name),
-          )),
+        : baseTools
+            .filter((t) => (READ_ORACLE_TOOLS as readonly string[]).includes(t.function.name))
+            .map(narrowReadOnlyToolDef)),
       ...(allowEscalate ? [ESCALATE_TOOL] : []),
     ];
     const messages: ChatMessage[] = [
@@ -349,7 +336,7 @@ export async function runOracleCall(
         if (!mcpAns.isError && ORACLE_PATTERNS.truncatedPage.test(mcpAns.text)) {
           sawTruncatedConnections = true;
         }
-        const isWrite = (WRITE_ORACLE_TOOLS as readonly string[]).includes(tc.function.name);
+        const isWrite = isOracleWriteCall(tc.function.name, parsedArgs);
         for (const r of extractRefs(JSON.stringify(parsedArgs))) readSet.add(r);
         if (isWrite && !mcpAns.isError) {
           orientCache.delete(cacheKey);

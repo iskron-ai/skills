@@ -64,7 +64,11 @@ function readDevOracleStore(authDir = defaultAuthDir()): DevOracleStore {
  * Resolve narrow developer capability profile for `dir` when no explicit `--capabilities` or
  * `BRIDGE_CAPABILITIES` override was passed; returns undefined when standard mode is active.
  */
-export function devOracleCapabilities(dir: string, authDir = defaultAuthDir()): string | undefined {
+export function devOracleCapabilities(
+  dir: string,
+  authDir = defaultAuthDir(),
+  expectedServerUrl?: string,
+): string | undefined {
   const envVal = parseSwitchValue(process.env[envName("DEV_ORACLE")]);
   if (envVal === null) return undefined;
 
@@ -88,7 +92,7 @@ export function devOracleCapabilities(dir: string, authDir = defaultAuthDir()): 
     }
 
     const store = readDevOracleStore(authDir);
-    const serverMode = readServerFlowMode(authDir);
+    const serverMode = readServerFlowMode(authDir, expectedServerUrl);
     const key = canonFolder(bound?.dir ?? dir);
     const sources = [
       process.env[envName("DEV_ORACLE")],

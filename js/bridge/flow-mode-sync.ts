@@ -1,14 +1,21 @@
 // Non-blocking background sync of <authDir>/server-flow-mode.json from GET /models/v1/me/companion
-// at bridge or daemon engine startup (graph @nks/nks-dev, nodes #13171, #13173).
+// at engine startup, OAuth grant acquisition/refresh, and daemon root session opens (#13171, #13173).
 import { envName } from "../delivery/index.ts";
 import { myCompanion } from "../shared/api/models.ts";
-import { type ServerFlowMode, writeServerFlowMode } from "../shared/flow-mode.ts";
-import { envOf } from "../shared/scope.ts";
+import {
+  normalizeServerOrigin,
+  readServerFlowMode,
+  type ServerFlowMode,
+  writeServerFlowMode,
+} from "../shared/flow-mode.ts";
+import { bindScope, envOf } from "../shared/scope.ts";
+import { ensureAuth } from "./auth.ts";
 import { BUILD } from "./build.ts";
 import { CFG } from "./config.ts";
+import { actorTier } from "./mind-realm.ts";
 import { oracleApiBases } from "./oracle-router.ts";
+import { loadStore, onTokensSaved } from "./store.ts";
 import { usableTokens } from "./tokens.ts";
-import { bearer } from "./transport.ts";
 
 export interface RefreshFlowModeOpts {
   authDir?: string;
@@ -18,13 +25,30 @@ export interface RefreshFlowModeOpts {
   apiBases?: string[];
 }
 
+export interface ScheduleFlowModeOpts {
+  token?: string;
+  throttleMs?: number;
+}
+
+const lastSyncAt = new Map<string, number>();
+let tokenHookInstalled = false;
+
+async function resolveFlowBearer(): Promise<string | null> {
+  if (CFG.pat) return CFG.pat;
+  const live = usableTokens();
+  if (live) return live.access_token;
+  if (!loadStore().tokens?.refresh_token) return null;
+  const refreshed = await ensureAuth(null, { interactive: false }).catch(() => null);
+  return refreshed?.access_token ?? null;
+}
+
 export async function refreshServerFlowMode(
   opts: RefreshFlowModeOpts = {},
 ): Promise<ServerFlowMode | undefined> {
   const authDir = opts.authDir ?? CFG.authDir;
-  const token =
-    opts.token !== undefined ? opts.token : CFG.pat || usableTokens()?.access_token || bearer();
-  if (!authDir || !token) return undefined;
+  if (!authDir) return undefined;
+  const token = opts.token !== undefined ? opts.token : await resolveFlowBearer();
+  if (!token) return undefined;
   const bases = opts.apiBases ?? oracleApiBases();
   const clientName = opts.clientName ?? CFG.clientName ?? "bridge";
   const serverUrl = opts.serverUrl ?? CFG.serverUrl;
@@ -47,20 +71,47 @@ export async function refreshServerFlowMode(
   return undefined;
 }
 
-/** Fire-and-forget flow_mode refresh on root engine/daemon startup when a grant/token exists. */
-export function scheduleServerFlowModeSync(): void {
-  if (CFG.satellite || CFG.noBrowser || envOf(envName("BRIDGE_NO_UPDATE")) || !CFG.authDir) return;
-  const token = CFG.pat || usableTokens()?.access_token || bearer();
-  if (!token) return;
+/** Fire-and-forget flow_mode refresh on root engine startup, OAuth grant writes, or daemon sessions. */
+export function scheduleServerFlowModeSync(opts: ScheduleFlowModeOpts = {}): void {
+  if (
+    CFG.satellite ||
+    CFG.noBrowser ||
+    envOf(envName("BRIDGE_NO_UPDATE")) ||
+    !CFG.authDir ||
+    actorTier() !== "root"
+  )
+    return;
+  const hasGrant = Boolean(
+    opts.token || CFG.pat || usableTokens() || loadStore().tokens?.refresh_token,
+  );
+  if (!hasGrant) return;
+  const key = `${CFG.authDir}::${normalizeServerOrigin(CFG.serverUrl) ?? CFG.serverUrl}`;
+  const throttleMs = opts.throttleMs ?? 0;
+  if (throttleMs > 0 && readServerFlowMode(CFG.authDir, CFG.serverUrl) !== undefined) {
+    const prev = lastSyncAt.get(key) ?? 0;
+    if (Date.now() - prev < throttleMs) return;
+  }
+  lastSyncAt.set(key, Date.now());
   const snapshot: RefreshFlowModeOpts = {
     authDir: CFG.authDir,
     serverUrl: CFG.serverUrl,
     clientName: CFG.clientName,
-    token,
+    ...(opts.token ? { token: opts.token } : {}),
     apiBases: oracleApiBases(),
   };
-  const timer = setTimeout(() => {
-    void refreshServerFlowMode(snapshot).catch(() => {});
-  }, 0);
+  const timer = setTimeout(
+    bindScope(() => {
+      void refreshServerFlowMode(snapshot).catch(() => {});
+    }),
+    0,
+  );
   timer.unref?.();
+}
+
+export function installFlowModeTokenHook(): void {
+  if (tokenHookInstalled) return;
+  tokenHookInstalled = true;
+  onTokensSaved((t) => {
+    scheduleServerFlowModeSync({ token: t.access_token, throttleMs: 60_000 });
+  });
 }

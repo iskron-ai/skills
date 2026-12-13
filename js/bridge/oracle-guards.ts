@@ -28,7 +28,16 @@ export const WRITE_ORACLE_TOOLS = [
 ] as const;
 
 const WRITE_SET = new Set<string>(WRITE_ORACLE_TOOLS);
+const HIST_WRITE_ACTIONS = new Set(["revert", "restore_node", "restore_edge"]);
 const READ_BRANCHES = new Set<OracleBranch>(["orient", "ask", "impact"]);
+
+export function isOracleWriteCall(name: string, args?: Record<string, unknown>): boolean {
+  if (WRITE_SET.has(name)) return true;
+  if (name === tool("history")) {
+    return HIST_WRITE_ACTIONS.has(String(args?.action ?? "").trim());
+  }
+  return false;
+}
 
 const EPISTEMIC_RANK: Record<string, number> = {
   badhita: 0,
@@ -124,12 +133,15 @@ export async function preflightDelegatedOracleMind(
   trigger: string | undefined,
   inquiry: string,
 ): Promise<{ mindTarget: boolean; refusal: string | null }> {
-  if (tier === "root" || !(await isMindRealm(realm))) return { mindTarget: false, refusal: null };
+  if (tier === "root") return { mindTarget: false, refusal: null };
   const wantsWrite = Boolean(
     (trigger && trigger !== "tool") ||
-    ORACLE_PATTERNS.record.test(inquiry) ||
-    ORACLE_PATTERNS.mindWrite.test(inquiry),
+    ORACLE_PATTERNS.mindWriteImperative.test(inquiry) ||
+    ORACLE_PATTERNS.record.test(inquiry),
   );
+  if (!(await isMindRealm(realm, { failClosedShort: wantsWrite }))) {
+    return { mindTarget: false, refusal: null };
+  }
   return {
     mindTarget: true,
     refusal: wantsWrite ? words(MIND_FENCE).refuseOracleWrite(tier) : null,
@@ -160,7 +172,7 @@ export function guardOracleToolCall(
   trigger?: string,
   opts?: { actorTier?: ActorTier; mindTarget?: boolean },
 ): string | null {
-  if (!WRITE_SET.has(name)) return null;
+  if (!isOracleWriteCall(name, args)) return null;
   const tier = opts?.actorTier;
   if (tier && tier !== "root" && (opts?.mindTarget || isMindRealmSync(args.realm))) {
     return words(MIND_FENCE).guardOracle(name, tier);
@@ -201,7 +213,7 @@ export async function guardOracleInnerCall(
   actorTier: ActorTier,
 ): Promise<string | null> {
   const mindTarget =
-    WRITE_SET.has(name) && actorTier !== "root" ? await isMindRealm(args.realm) : false;
+    isOracleWriteCall(name, args) && actorTier !== "root" ? await isMindRealm(args.realm) : false;
   return guardOracleToolCall(name, args, branch, provenance, witness, trigger, {
     actorTier,
     mindTarget,

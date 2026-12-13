@@ -7,6 +7,7 @@ import { tool } from "../delivery/index.ts";
 import { backfillLocalOrigin } from "../shared/binding.ts";
 import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
 import { isNarrowMediatorCaps, resolveEffectiveCaps } from "../shared/mediator-lifecycle.ts";
+import { isDelegatedHookPayload } from "../shared/memory-hook-spawn.ts";
 import { repoRoot } from "../shared/reposigns.ts";
 import { pushed } from "../shared/ritualjudge.ts";
 import { runIn } from "../shared/scope.ts";
@@ -137,25 +138,40 @@ export function handleDaemonHook(
       life.event === "UserPromptSubmit" ||
       (life.event === "PreInvocation" && life.transcript_path)
     ) {
-      triggerDaemonMemorySync(engines, authDir, {
+      const delegated = isDelegatedHookPayload({
         cwd: dir,
-        ...(sessionId ? { sessionId } : {}),
-        trigger: "user_word",
-        ...(life.user_prompt ? { userPrompt: life.user_prompt } : {}),
-        ...(life.transcript_path ? { transcriptPath: life.transcript_path } : {}),
+        userPrompt: life.user_prompt,
+        transcriptPath: life.transcript_path,
       });
+      if (!delegated) {
+        triggerDaemonMemorySync(engines, authDir, {
+          cwd: dir,
+          ...(sessionId ? { sessionId } : {}),
+          trigger: "user_word",
+          ...(life.user_prompt ? { userPrompt: life.user_prompt } : {}),
+          ...(life.transcript_path ? { transcriptPath: life.transcript_path } : {}),
+          delegated,
+        });
+      }
     } else if (
       (life.event === "Stop" || life.event === "SessionEnd") &&
       !life.stop_hook_active &&
       !life.continuation_active &&
       life.transcript_path
     ) {
-      triggerDaemonMemorySync(engines, authDir, {
+      const delegated = isDelegatedHookPayload({
         cwd: dir,
-        ...(sessionId ? { sessionId } : {}),
-        trigger: "session_end",
         transcriptPath: life.transcript_path,
       });
+      if (!delegated) {
+        triggerDaemonMemorySync(engines, authDir, {
+          cwd: dir,
+          ...(sessionId ? { sessionId } : {}),
+          trigger: "session_end",
+          transcriptPath: life.transcript_path,
+          delegated,
+        });
+      }
     }
   }
 

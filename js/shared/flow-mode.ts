@@ -20,6 +20,25 @@ export interface ServerFlowModeRecord {
 const defaultAuthDir = (): string =>
   process.env[envName("BRIDGE_AUTH_DIR")]?.trim() || join(homedir(), HOME_DIR);
 
+export function normalizeServerOrigin(url: unknown): string | null {
+  try {
+    if (typeof url !== "string" || !url.trim()) return null;
+    const u = new URL(url.trim());
+    return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return null;
+  }
+}
+
+function readSavedServerChoice(authDir: string): string | null {
+  try {
+    const text = readFileSync(join(authDir, "server"), "utf8").trim();
+    return text || null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseServerFlowMode(raw: unknown): ServerFlowMode | undefined {
   if (typeof raw !== "string") return undefined;
   const clean = raw.trim().toLowerCase();
@@ -27,13 +46,28 @@ export function parseServerFlowMode(raw: unknown): ServerFlowMode | undefined {
   return undefined;
 }
 
-export function readServerFlowMode(authDir = defaultAuthDir()): ServerFlowMode | undefined {
+export function readServerFlowMode(
+  authDir = defaultAuthDir(),
+  expectedServerUrl?: string,
+): ServerFlowMode | undefined {
   const file = join(authDir, SERVER_FLOW_MODE_FILE);
   if (!existsSync(file)) return undefined;
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8")) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
-    return parseServerFlowMode((parsed as { flow_mode?: unknown }).flow_mode);
+    const rec = parsed as { flow_mode?: unknown; server?: unknown };
+    if (typeof rec.server === "string" && rec.server.trim()) {
+      const target =
+        expectedServerUrl?.trim() ||
+        process.env[envName("BRIDGE_URL")]?.trim() ||
+        readSavedServerChoice(authDir);
+      if (target) {
+        const recKey = normalizeServerOrigin(rec.server);
+        const tgtKey = normalizeServerOrigin(target);
+        if (!recKey || !tgtKey || recKey !== tgtKey) return undefined;
+      }
+    }
+    return parseServerFlowMode(rec.flow_mode);
   } catch {
     return undefined;
   }

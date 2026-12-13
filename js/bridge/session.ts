@@ -17,6 +17,7 @@ import { isSessionEnvKey, patShaOf } from "../shared/seam.ts";
 import { CFG, readArgs, setConfig } from "./config.ts";
 import { deliver } from "./deliver.ts";
 import { errorMessage } from "./errors.ts";
+import { scheduleServerFlowModeSync } from "./flow-mode-sync.ts";
 import { keepHeldRecordFresh } from "./holdkeep.ts";
 import { handoverUnderway } from "./holdstate.ts";
 import { startReturnOnListener } from "./leave.ts";
@@ -121,6 +122,7 @@ export function openSession(
   scope.log = opts.log ?? null;
   return runIn(scope, () => {
     applyOrigin(origin);
+    scheduleServerFlowModeSync({ throttleMs: 60_000 });
     return openIn(io, origin, scope);
   });
 }

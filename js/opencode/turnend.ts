@@ -10,7 +10,7 @@
 // lost its word gets the wake word in the service's log and the session's next completed tool
 // reply, once; the plugin opens no turn of its own (#11359, replynotes.ts).
 /* eslint-disable @typescript-eslint/no-explicit-any -- SDK events without a schema */
-import { tool as deliveryTool, TURN } from "../delivery/index.ts";
+import { SPAWN_LINE, tool as deliveryTool, TURN } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { quiet } from "../shared/quietframe.ts";
 import { lostWord, marked, speaks, type TurnSeen } from "../shared/turnend.ts";
@@ -112,7 +112,7 @@ export function createTurnEnds(
       if (!inbox || frames.prompted(session, inbox)) turn(session).framed = true;
     },
     prompt(session, text) {
-      if (marked(text)) return;
+      if (marked(text) || text.trimStart().startsWith(SPAWN_LINE)) return;
       turn(session).human = true;
       heard.set(session, Date.now());
       const m = mem(session);

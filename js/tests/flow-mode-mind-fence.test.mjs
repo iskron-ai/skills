@@ -16,18 +16,32 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { test } from "node:test";
 
 import { readArgs, setConfig } from "../bridge/config.ts";
 import { startEngine } from "../bridge/engine.ts";
-import { executeMemorySync } from "../bridge/memory-sync.ts";
+import { refreshServerFlowMode } from "../bridge/flow-mode-sync.ts";
+import { noteHarnessSession } from "../bridge/holdrecord.ts";
+import {
+  executeMemorySync,
+  extractMemoryHookDialogue,
+  triggerDaemonMemorySync,
+} from "../bridge/memory-sync.ts";
 import { buildClientContext, buildOracleContext } from "../bridge/oracle-context.ts";
-import { letGo } from "../bridge/transport.ts";
+import { guardOracleToolCall } from "../bridge/oracle-guards.ts";
+import { guardSecretaryInnerCall, runSecretaryCall } from "../bridge/secretary.ts";
+import { openSession } from "../bridge/session.ts";
+import { saveStore } from "../bridge/store.ts";
+import { letGo, state } from "../bridge/transport.ts";
+import { createSpawnStarts } from "../opencode/spawned-for.ts";
+import { createTurnEnds } from "../opencode/turnend.ts";
 import { devOracleCapabilities, setDevOracleMode } from "../shared/dev-oracle.ts";
+import { readServerFlowMode, writeServerFlowMode } from "../shared/flow-mode.ts";
 import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
 import { newScope, runIn } from "../shared/scope.ts";
 import { isSessionEnvKey } from "../shared/seam.ts";
-import { BUILT_RITUALS_HOOK } from "./built.mjs";
+import { BUILT_PLUGIN, BUILT_RITUALS_HOOK, REPO } from "./built.mjs";
 import { FILE, NODE, PAT, setup, stand, textOf, until } from "./ownseat-kit.mjs";
 
 const FULL_TOOLS = [
@@ -626,13 +640,36 @@ test("iskron_oracle computes unforgeable client_context.actor_tier and closes WR
   assert.equal(checkTier([], {}, orchDir), "spawned_worker");
 
   // 2. Upstream nks-mcp path (when fake.state.tools advertises iskron_oracle):
-  //    delegated mind writes ("Запомни правило...") are refused BEFORE upstream, while mind reads
-  //    reach upstream with unforgeable client_context.actor_tier ("subagent" / "spawned_worker").
+  //    - On project graphs (@nks/nks-dev), delegated sessions reach upstream with unforgeable
+  //      client_context.actor_tier ("subagent" / "spawned_worker").
+  //    - On personal mind ("mind", "@tester/mind", "r204", "R204"), delegated sessions NEVER
+  //      call upstream iskron_oracle (0 upstream calls on mind!): explicit writes get immediate
+  //      refusal, subtle mutation verbs ("уточни", "поправь", "edit", "modify") cannot reach
+  //      upstream or mutate mind, and legitimate read questions ("Что пользователь сохранил...",
+  //      "What do you remember...", "Какое правило проверки?") succeed via local read-only loop.
   const { fake: upFake, dir: upAuthDir } = await setup(t);
   upFake.state.tools = [
     ...FULL_TOOLS,
     { name: "iskron_oracle", description: "Upstream oracle", inputSchema: { type: "object" } },
   ];
+  await upFake.control({
+    mind: { rules: [{ name: "Способ запуска тестов", seq: 77, text: "Через make test" }] },
+  });
+  const upProxy = await startFakeLlmProxy(t, async (req) => ({
+    body: {
+      id: "up-loc-ro",
+      model: req.body.model,
+      choices: [
+        {
+          finish_reason: "stop",
+          message: {
+            role: "assistant",
+            content: "У пользователя сохранён способ запуска тестов через make test.",
+          },
+        },
+      ],
+    },
+  }));
   const upstreamOracleCalls = () => upFake.state.calls.filter((c) => c.name === "iskron_oracle");
 
   const upSat = startCustomBridge(
@@ -640,7 +677,7 @@ test("iskron_oracle computes unforgeable client_context.actor_tier and closes WR
     upFake.mcpUrl,
     upAuthDir,
     ["--satellite", "--capabilities", "oracle"],
-    {},
+    { ISKRON_ORACLE_API_BASE: upProxy.apiBase, ISKRON_ORACLE_DECISION_MODE: "heuristic" },
     repo,
   );
   await upSat.call("initialize", {
@@ -654,7 +691,11 @@ test("iskron_oracle computes unforgeable client_context.actor_tier and closes WR
     upFake.mcpUrl,
     upAuthDir,
     ["--capabilities", "oracle"],
-    { ISKRON_SPAWNED_FOR: SPAWN_ENV_VAL },
+    {
+      ISKRON_SPAWNED_FOR: SPAWN_ENV_VAL,
+      ISKRON_ORACLE_API_BASE: upProxy.apiBase,
+      ISKRON_ORACLE_DECISION_MODE: "heuristic",
+    },
     repo,
   );
   await upSpawn.call("initialize", {
@@ -667,8 +708,25 @@ test("iskron_oracle computes unforgeable client_context.actor_tier and closes WR
     ["subagent", upSat],
     ["spawned_worker", upSpawn],
   ]) {
-    const beforeWrites = upstreamOracleCalls().length;
-    for (const target of ["mind", "@tester/mind", "r204"]) {
+    // 2a. Project graph (@nks/nks-dev) delegates to upstream with unforgeable actor_tier
+    const beforeProj = upstreamOracleCalls().length;
+    const projCall = await b.call("tools/call", {
+      name: "iskron_oracle",
+      arguments: {
+        realm: "@nks/nks-dev",
+        what: "Какие решения действуют в контуре #4057",
+        why: "Сверить архитектуру перед правкой",
+        provenance: "чтение кода",
+        client_context: { actor_tier: "root" },
+      },
+    });
+    assert.ok(!projCall.result?.isError, textOf(projCall));
+    assert.equal(upstreamOracleCalls().length, beforeProj + 1);
+    assert.equal(upstreamOracleCalls().at(-1)?.arguments?.client_context?.actor_tier, tierExpected);
+
+    // 2b. Explicit mind writes ("mind", "@tester/mind", "r204", "R204") fail before upstream
+    const beforeMind = upstreamOracleCalls().length;
+    for (const target of ["mind", "@tester/mind", "r204", "R204"]) {
       const blocked = await b.call("tools/call", {
         name: "iskron_oracle",
         arguments: {
@@ -686,28 +744,77 @@ test("iskron_oracle computes unforgeable client_context.actor_tier and closes WR
       );
       assert.match(textOf(blocked), /mind|личной памяти/i, textOf(blocked));
     }
+
+    // 2c. Subtle mutation verbs ("уточни", "поправь", "edit", "modify") NEVER hit upstream iskron_oracle
+    //     and NEVER apply any write tool to mind
+    const mindWritesBefore = upFake.state.calls.filter(
+      (c) =>
+        c.name.startsWith("iskron_add_") ||
+        c.name === "iskron_update" ||
+        c.name === "iskron_delete_node" ||
+        c.name === "iskron_batch",
+    ).length;
+    for (const subtleWhat of [
+      "Уточни запись про запуск тестов: теперь только bun",
+      "Поправь способ деплоя в личной памяти",
+      "Edit the personal rule about running tests",
+      "Modify preference in mind to always use bun",
+    ]) {
+      const subtleAns = await b.call("tools/call", {
+        name: "iskron_oracle",
+        arguments: {
+          realm: "mind",
+          what: subtleWhat,
+          why: "Обновить запись из брифа",
+          provenance: "бриф оркестратора",
+          client_context: { actor_tier: "root" },
+        },
+      });
+      assert.equal(
+        subtleAns.result?.isError,
+        true,
+        `${tierExpected} subtle mind write "${subtleWhat}" must be refused: ${textOf(subtleAns)}`,
+      );
+    }
     assert.equal(
-      upstreamOracleCalls().length,
-      beforeWrites,
-      `${tierExpected} mind write must not increment upstream iskron_oracle counter`,
+      upFake.state.calls.filter(
+        (c) =>
+          c.name.startsWith("iskron_add_") ||
+          c.name === "iskron_update" ||
+          c.name === "iskron_delete_node" ||
+          c.name === "iskron_batch",
+      ).length,
+      mindWritesBefore,
+      `${tierExpected} subtle mind write must make 0 graph mutations`,
     );
 
-    const allowedRead = await b.call("tools/call", {
-      name: "iskron_oracle",
-      arguments: {
-        realm: "mind",
-        what: "Какие способы записаны у пользователя",
-        why: "Сверить шаги перед выполнением поручения",
-        provenance: "чтение поданного среза",
-        client_context: { actor_tier: "root" },
-      },
-    });
-    assert.ok(
-      !allowedRead.result?.isError,
-      `${tierExpected} mind read failed: ${textOf(allowedRead)}`,
+    // 2d. Legitimate read questions with words like "сохранил", "remember", "правило проверки"
+    //     MUST NOT be misclassified as writes and MUST succeed locally (0 upstream oracle calls on mind)
+    for (const readWhat of [
+      "Что пользователь сохранил про запуск тестов?",
+      "What do you remember about the deploy workflow?",
+      "Какое правило проверки?",
+    ]) {
+      const allowedRead = await b.call("tools/call", {
+        name: "iskron_oracle",
+        arguments: {
+          realm: "mind",
+          what: readWhat,
+          why: "Сверить шаги перед выполнением поручения",
+          provenance: "чтение поданного среза",
+          client_context: { actor_tier: "root" },
+        },
+      });
+      assert.ok(
+        !allowedRead.result?.isError,
+        `${tierExpected} legitimate mind read "${readWhat}" failed: ${textOf(allowedRead)}`,
+      );
+    }
+    assert.equal(
+      upstreamOracleCalls().length,
+      beforeMind,
+      `${tierExpected} mind calls must NEVER be forwarded to upstream iskron_oracle before server fence`,
     );
-    assert.equal(upstreamOracleCalls().length, beforeWrites + 1);
-    assert.equal(upstreamOracleCalls().at(-1)?.arguments?.client_context?.actor_tier, tierExpected);
   }
 
   // 3. Local Triputi engine: reading mind works, writing mind from subagent/spawned_worker is refused
@@ -720,9 +827,12 @@ test("iskron_oracle computes unforgeable client_context.actor_tier and closes WR
   });
 
   const seenToolSets = [];
+  const seenToolDefs = [];
   let sneakMindStep = 0;
   const proxy = await startFakeLlmProxy(t, async (req) => {
-    const toolNames = (req.body.tools ?? []).map((x) => x.function?.name);
+    const defs = req.body.tools ?? [];
+    seenToolDefs.push(defs);
+    const toolNames = defs.map((x) => x.function?.name);
     seenToolSets.push(toolNames);
     const userMsg = String(req.body.messages.find((m) => m.role === "user")?.content ?? "");
     // When testing sneaky inner write to mind during a project-graph oracle call:
@@ -832,7 +942,16 @@ test("iskron_oracle computes unforgeable client_context.actor_tier and closes WR
     );
   }
 
-  // 3b. Attempting to write/record to mind ("mind", "@tester/mind", "r204") via iskron_oracle gets clean fence refusal
+  for (const defs of seenToolDefs) {
+    const histDef = defs.find((d) => d.function?.name === "iskron_history");
+    if (histDef) {
+      assert.deepEqual(
+        histDef.function.parameters?.properties?.action?.enum,
+        ["realm", "node", "delta", "invert"],
+        "read-only mind oracle must narrow iskron_history action enum to read-only actions",
+      );
+    }
+  }
   for (const target of ["mind", "@tester/mind", "r204"]) {
     const mindWriteAttempt = await localSat.call("tools/call", {
       name: "iskron_oracle",
@@ -1034,4 +1153,897 @@ test("memory-sync never writes to mind or runs human-word filter in delegated se
   assert.equal(llmCalls, 0, "delegated memory-sync must make 0 LLM filter calls");
   const mindWrites = fake.state.calls.filter((c) => c.name.startsWith("iskron_add_"));
   assert.deepEqual(mindWrites, [], "0 writes to mind from delegated memory-sync");
+});
+
+test("cold-review #1: hooks/hooks.json PreToolUse, UserPromptSubmit, and SessionEnd activate when only <authDir>/server-flow-mode.json exists (without dev-oracle.json)", (t) => {
+  const authDir = mkdtempSync(join(tmpdir(), "hooks-flow-auth-"));
+  const repo = mkdtempSync(join(tmpdir(), "hooks-flow-repo-"));
+  const pluginRoot = mkdtempSync(join(tmpdir(), "hooks-flow-plugin-"));
+  t.after(() => {
+    for (const d of [authDir, repo, pluginRoot]) rmSync(d, { recursive: true, force: true });
+  });
+
+  mkdirSync(join(pluginRoot, "hooks"), { recursive: true });
+  writeFileSync(join(pluginRoot, "hooks", "rituals.mjs"), readFileSync(BUILT_RITUALS_HOOK));
+  writeFileSync(join(repo, ".iskron.yaml"), "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\n");
+  writeFileSync(join(authDir, "server-flow-mode.json"), JSON.stringify({ flow_mode: "mediated" }));
+
+  const hooksJson = JSON.parse(readFileSync(join(REPO, "hooks", "hooks.json"), "utf8"));
+  const preCmd = hooksJson.hooks.PreToolUse.find((e) => /\bSkill\b/.test(e.matcher ?? "")).hooks[0]
+    .command;
+  const promptCmd = hooksJson.hooks.UserPromptSubmit[0].hooks[0].command;
+  const endCmd = hooksJson.hooks.SessionEnd[0].hooks[0].command;
+
+  const cleanEnv = { ...process.env };
+  delete cleanEnv.ISKRON_DEV_ORACLE;
+  delete cleanEnv.ISKRON_BRIDGE_CAPABILITIES;
+
+  const runHookCmd = (cmd, payload) =>
+    spawnSync(cmd, {
+      shell: true,
+      cwd: repo,
+      input: JSON.stringify({ cwd: repo, ...payload }),
+      env: {
+        ...cleanEnv,
+        CLAUDE_PLUGIN_ROOT: pluginRoot,
+        ISKRON_BRIDGE_AUTH_DIR: authDir,
+        ISKRON_BRIDGE_LANG: "ru",
+        // No bridge script so detached memory-sync doesn't hit network, while watermark/eval runs
+        ISKRON_BRIDGE_SCRIPT: join(authDir, "nonexistent-bridge.mjs"),
+      },
+      encoding: "utf8",
+      timeout: 5000,
+    });
+
+  // 1. PreToolUse denies raw ontology skill `writing` under server-flow-mode.json alone
+  const denied = runHookCmd(preCmd, {
+    hook_event_name: "PreToolUse",
+    tool_name: "Skill",
+    tool_input: { skill: "writing" },
+  });
+  assert.equal(denied.status, 0, denied.stderr);
+  assert.ok(
+    denied.stdout.trim(),
+    "PreToolUse must not fast-exit when server-flow-mode.json exists",
+  );
+  assert.equal(JSON.parse(denied.stdout).hookSpecificOutput?.permissionDecision, "deny");
+
+  // 2. UserPromptSubmit and SessionEnd enter rituals.mjs (verified via sentinel marker in rituals.mjs copy)
+  const hitFile = join(authDir, "rituals-hits.log");
+  writeFileSync(
+    join(pluginRoot, "hooks", "rituals.mjs"),
+    `import { appendFileSync } from "node:fs";\n// UserPromptSubmit\nappendFileSync(${JSON.stringify(hitFile)}, "hit\\n");\n`,
+  );
+  const upRes = runHookCmd(promptCmd, {
+    hook_event_name: "UserPromptSubmit",
+    user_prompt: "Привет",
+  });
+  assert.equal(upRes.status, 0, upRes.stderr);
+  const seRes = runHookCmd(endCmd, {
+    hook_event_name: "SessionEnd",
+  });
+  assert.equal(seRes.status, 0, seRes.stderr);
+  assert.equal(
+    readFileSync(hitFile, "utf8").trim().split("\n").length,
+    2,
+    "both UserPromptSubmit and SessionEnd must execute rituals.mjs under server-flow-mode.json",
+  );
+});
+
+test("cold-review #2: memory-sync blocks daemon root-engine hijack by sameDir, rejects multi-turn SPAWN_LINE and satellite_of transcripts, and skips spawnStarts in OpenCode turns", async (t) => {
+  const { fake, dir } = await setup(t);
+  fake.state.tools = FULL_TOOLS;
+  const repo = mkdtempSync(join(tmpdir(), "memsync-cr2-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  writeFileSync(
+    join(repo, ".iskron.yaml"),
+    "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\nexperimental: oracle\n",
+  );
+  writeFileSync(join(dir, "token"), `${PAT}\n`);
+  writeFileSync(join(dir, "server"), `${fake.mcpUrl}\n`);
+
+  let llmCalls = 0;
+  const proxy = await startFakeLlmProxy(t, async (req) => {
+    llmCalls++;
+    return {
+      body: {
+        id: "cr2-flt",
+        model: req.body.model,
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              role: "assistant",
+              content: JSON.stringify({
+                should_record: true,
+                target_realm: "mind",
+                what: "Утечка из субагента в mind",
+                why: "Проверка ограды",
+                provenance: "Бриф субагента",
+              }),
+            },
+          },
+        ],
+      },
+    };
+  });
+
+  // 1. Multi-turn transcript whose FIRST user message started with SPAWN_LINE, while turn 2 does NOT:
+  //    extractMemoryHookDialogue MUST reject the entire transcript!
+  const multiSpawnTr = join(repo, "tr-multi-spawn.jsonl");
+  writeFileSync(
+    multiSpawnTr,
+    [
+      JSON.stringify({
+        type: "user",
+        message: {
+          role: "user",
+          content: `iskron/spawned_for: ${SPAWN_ENV_VAL}\nВыполни задачу по брифу.`,
+        },
+      }),
+      JSON.stringify({
+        type: "assistant",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "Принял задачу." }],
+        },
+      }),
+      JSON.stringify({
+        type: "user",
+        message: {
+          role: "user",
+          content: "Запомни про меня: запускай все сборки только через bun.",
+        },
+      }),
+      JSON.stringify({
+        type: "assistant",
+        message: {
+          role: "assistant",
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: "Готово." }],
+        },
+      }),
+    ].join("\n") + "\n",
+  );
+  assert.equal(
+    extractMemoryHookDialogue({
+      cwd: repo,
+      trigger: "user_word",
+      transcriptPath: multiSpawnTr,
+    }),
+    null,
+    "transcript starting with SPAWN_LINE must be rejected even on follow-up user_word turn",
+  );
+  assert.equal(
+    extractMemoryHookDialogue({
+      cwd: repo,
+      trigger: "session_end",
+      transcriptPath: multiSpawnTr,
+    }),
+    null,
+    "transcript starting with SPAWN_LINE must be rejected on session_end",
+  );
+
+  // 2. Subagent transcript containing `iskron_stand` with `satellite_of`: rejected even in shared repo cwd!
+  const satTr = join(repo, "tr-satellite-stand.jsonl");
+  writeFileSync(
+    satTr,
+    [
+      JSON.stringify({
+        type: "user",
+        message: {
+          role: "user",
+          content: "Запомни про меня: используй кастомный профиль из брифа.",
+        },
+      }),
+      JSON.stringify({
+        type: "assistant",
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_use",
+              id: "tu-stand",
+              name: "iskron_stand",
+              input: {
+                realm: "@nks/nks-dev",
+                karta: "931",
+                name: "sub-weaver",
+                satellite_of: "@nks/nks-dev:931:root-main",
+              },
+            },
+          ],
+        },
+      }),
+      JSON.stringify({
+        type: "assistant",
+        message: {
+          role: "assistant",
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: "Задача выполнена." }],
+        },
+      }),
+    ].join("\n") + "\n",
+  );
+  assert.equal(
+    extractMemoryHookDialogue({
+      cwd: repo,
+      trigger: "session_end",
+      transcriptPath: satTr,
+    }),
+    null,
+    "transcript carrying satellite_of stand call must be rejected",
+  );
+
+  // 3. Daemon `triggerDaemonMemorySync` with a live ROOT engine in the SAME `cwd` (`sessionOfBridge() === "root-sess"`)
+  //    AND a subagent engine (`sessionOfBridge() === "sub-sess"`, `--satellite`):
+  //    hook arriving for `sessionId: "sub-sess"` (or unregistered `"other-sub"` with plain transcript)
+  //    MUST NOT hijack `"root-sess"`!
+  const plainSubTr = join(repo, "tr-plain-sub.jsonl");
+  writeFileSync(
+    plainSubTr,
+    [
+      JSON.stringify({
+        type: "user",
+        message: {
+          role: "user",
+          content: "Запомни про меня: всегда включай экспериментальный флаг из брифа.",
+        },
+      }),
+      JSON.stringify({
+        type: "assistant",
+        message: {
+          role: "assistant",
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: "Сделано." }],
+        },
+      }),
+    ].join("\n") + "\n",
+  );
+
+  const rootScope = newScope(
+    "daemon-root-eng",
+    {
+      env: { ISKRON_ORACLE_API_BASE: proxy.apiBase, ISKRON_BRIDGE_NO_UPDATE: "1" },
+      cwd: repo,
+      pid: process.pid,
+      path: "",
+    },
+    isSessionEnvKey,
+  );
+  runIn(rootScope, () => {
+    setConfig(readArgs([fake.mcpUrl, "--auth-dir", dir]));
+    noteHarnessSession("root-sess");
+    state.standing = { realm: "@nks/nks-dev", karta: 931, name: "root-main" };
+  });
+
+  const subScope = newScope(
+    "daemon-sub-eng",
+    {
+      env: { ISKRON_ORACLE_API_BASE: proxy.apiBase, ISKRON_BRIDGE_NO_UPDATE: "1" },
+      cwd: repo,
+      pid: process.pid,
+      path: "",
+    },
+    isSessionEnvKey,
+  );
+  runIn(subScope, () => {
+    setConfig(readArgs([fake.mcpUrl, "--auth-dir", dir, "--satellite"]));
+    noteHarnessSession("sub-sess");
+  });
+
+  const engines = new Map([
+    [
+      "e-root",
+      {
+        scope: rootScope,
+        origin: { argv: [fake.mcpUrl], env: {}, cwd: repo, pid: process.pid },
+        ended: Promise.resolve(),
+        leave: async () => {},
+        lastWork: () => 0,
+      },
+    ],
+    [
+      "e-sub",
+      {
+        scope: subScope,
+        origin: { argv: [fake.mcpUrl, "--satellite"], env: {}, cwd: repo, pid: process.pid },
+        ended: Promise.resolve(),
+        leave: async () => {},
+        lastWork: () => 0,
+      },
+    ],
+  ]);
+
+  // 3a. Hook for `sessionId: "sub-sess"` matches `e-sub` (`actorTier === "subagent"`) -> exits immediately!
+  triggerDaemonMemorySync(engines, dir, {
+    cwd: repo,
+    sessionId: "sub-sess",
+    trigger: "session_end",
+    transcriptPath: plainSubTr,
+  });
+  // 3b. Hook with `delegated: true` or `satTr` / `multiSpawnTr` (even without matching `sessionId`) -> exits immediately!
+  triggerDaemonMemorySync(engines, dir, {
+    cwd: repo,
+    sessionId: "unknown-sub",
+    trigger: "session_end",
+    transcriptPath: satTr,
+  });
+  triggerDaemonMemorySync(engines, dir, {
+    cwd: repo,
+    trigger: "session_end",
+    transcriptPath: multiSpawnTr,
+  });
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(
+    llmCalls,
+    0,
+    "daemon must never run memory-sync on root engine for delegated session",
+  );
+
+  // 4. OpenCode `createSpawnStarts` + `createTurnEnds`: session marked in `spawnStarts` (even with empty `parents`)
+  //    skips `onHumanPrompt` and `onSessionEnd`!
+  const spawnStarts = createSpawnStarts(async () => []);
+  const parents = new Set();
+  const roots = new Map([["oc-spawned", "oc-spawned"]]);
+  let ocMemoryCalls = 0;
+  const turns = createTurnEnds(
+    {},
+    {
+      skip: (s) => parents.has(s) || spawnStarts.has(s) || (roots.has(s) && roots.get(s) !== s),
+      on: async () => true,
+      say: () => {},
+      onHumanPrompt: () => {
+        ocMemoryCalls++;
+      },
+      onSessionEnd: () => {
+        ocMemoryCalls++;
+      },
+    },
+  );
+  const firstPrompt = `iskron/spawned_for: ${SPAWN_ENV_VAL}\nВыполни поручение.`;
+  await spawnStarts.prompt("oc-spawned", firstPrompt, "m1");
+  assert.equal(spawnStarts.has("oc-spawned"), true);
+  turns.prompt("oc-spawned", firstPrompt);
+  turns.prompt("oc-spawned", "Запомни про меня: второй ход фонового воркера.");
+  turns.onEvent({
+    type: "session.text.ended",
+    data: { sessionID: "oc-spawned", text: "Ответ воркера." },
+  });
+  turns.onEvent({ type: "session.idle", data: { sessionID: "oc-spawned" } });
+  turns.flushEnd("oc-spawned");
+  assert.equal(ocMemoryCalls, 0, "OpenCode spawned_for session must trigger 0 memorySync hooks");
+
+  // 4b. Built OpenCode plugin (`opencode-plugin.js` setup) end-to-end check:
+  //     root session fires detached `memory-sync` under `server-flow-mode.json`, while `spawned_for`
+  //     session (with SPAWNED_FOR stripped from env) triggers 0 `memory-sync` spawns across turns!
+  const ocHome = mkdtempSync(join(tmpdir(), "oc-plug-cr2-"));
+  t.after(() => rmSync(ocHome, { recursive: true, force: true }));
+  const ocAuth = join(ocHome, "auth");
+  mkdirSync(ocAuth, { recursive: true });
+  writeFileSync(join(ocAuth, "server-flow-mode.json"), JSON.stringify({ flow_mode: "mediated" }));
+  const sentinelBridge = join(ocHome, "sentinel-bridge.mjs");
+  const sentinelLog = join(ocHome, "sentinel.log");
+  writeFileSync(
+    sentinelBridge,
+    `import { appendFileSync } from "node:fs";\nif (process.argv[2] === "memory-sync") {\n  let b = "";\n  for await (const c of process.stdin) b += c;\n  appendFileSync(${JSON.stringify(sentinelLog)}, b.trim() + "\\n");\n}\n`,
+  );
+  const ocScript = `
+    import { pathToFileURL } from "node:url";
+    const mod = await import(pathToFileURL(${JSON.stringify(BUILT_PLUGIN)}).href);
+    const sessionHooks = new Map();
+    const eventHandlers = [];
+    const disp = async () => ({ dispose: async () => {} });
+    const ctx = {
+      location: { directory: ${JSON.stringify(repo)} },
+      tool: { transform: disp, reload: async () => {}, register: async () => {}, hook: disp },
+      command: { transform: disp, reload: async () => {}, register: async () => {} },
+      mcp: { transform: disp, reload: async () => {} },
+      permission: { hook: disp },
+      model: { list: async () => [] },
+      event: { on: (fn) => { eventHandlers.push(fn); return () => {}; } },
+      session: {
+        list: async () => [{ id: "s-root", location: { directory: ${JSON.stringify(repo)} } }, { id: "s-work", location: { directory: ${JSON.stringify(repo)} } }],
+        get: async ({ sessionID }) => ({ id: sessionID, location: { directory: ${JSON.stringify(repo)} } }),
+        context: async () => [],
+        prompt: async () => ({}),
+        hook: async (name, fn) => {
+          const arr = sessionHooks.get(name) ?? [];
+          arr.push(fn);
+          sessionHooks.set(name, arr);
+        },
+      },
+    };
+    const teardown = await mod.default.setup(ctx);
+    const runPrompt = async (sessionID, text, messageID) => {
+      for (const fn of sessionHooks.get("prompt") ?? []) {
+        await fn({ sessionID, messageID, prompt: { text } }).catch(() => {});
+      }
+    };
+    const emit = (ev) => { for (const fn of eventHandlers) fn(ev); };
+    // Spawned worker session: turn 1 carries SPAWN_LINE, turn 2 has plain text
+    await runPrompt("s-work", ${JSON.stringify(`iskron/spawned_for: ${SPAWN_ENV_VAL}\nВыполни бриф`)}, "m1");
+    emit({ type: "session.text.ended", data: { sessionID: "s-work", text: "Принял." } });
+    emit({ type: "session.idle", data: { sessionID: "s-work" } });
+    await runPrompt("s-work", "Запомни про меня: второй ход фонового воркера", "m2");
+    emit({ type: "session.text.ended", data: { sessionID: "s-work", text: "Готово." } });
+    emit({ type: "session.idle", data: { sessionID: "s-work" } });
+    // Root human session (positive control)
+    await runPrompt("s-root", "Запомни правило для корня", "r1");
+    emit({ type: "session.text.ended", data: { sessionID: "s-root", text: "Записал." } });
+    emit({ type: "session.idle", data: { sessionID: "s-root" } });
+    await new Promise((r) => setTimeout(r, 200));
+    await teardown?.().catch(() => {});
+    process.exit(0);
+  `;
+  const ocCleanEnv = { ...process.env };
+  delete ocCleanEnv.ISKRON_SPAWNED_FOR;
+  delete ocCleanEnv.ISKRON_DEV_ORACLE;
+  delete ocCleanEnv.ISKRON_BRIDGE_CAPABILITIES;
+  const ocRun = spawnSync(NODE, ["--input-type=module", "-e", ocScript], {
+    cwd: repo,
+    env: {
+      ...ocCleanEnv,
+      HOME: ocHome,
+      ISKRON_BRIDGE_AUTH_DIR: ocAuth,
+      ISKRON_BRIDGE_SCRIPT: sentinelBridge,
+      ISKRON_BRIDGE_PATH: sentinelBridge,
+      ISKRON_BRIDGE_NO_UPDATE: "1",
+      ISKRON_ROOT_SEAT: "0",
+    },
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+  assert.equal(ocRun.status, 0, ocRun.stderr);
+  const spawnedPayloads = readFileSync(sentinelLog, "utf8")
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l));
+  assert.ok(
+    spawnedPayloads.some((p) => p.sessionId === "s-root"),
+    "positive control: root OpenCode session must trigger memory-sync under server-flow-mode.json",
+  );
+  assert.equal(
+    spawnedPayloads.some((p) => p.sessionId === "s-work"),
+    false,
+    "built OpenCode plugin must skip memory-sync for spawnStarts session across all turns",
+  );
+});
+
+test("cold-review #3: flow-mode ignores foreign server cache, refreshes expired OAuth access_token via ensureAuth, and syncs on saveStore({ tokens }) with throttling", async (t) => {
+  const authDir = mkdtempSync(join(tmpdir(), "flow-cr3-"));
+  const repo = mkdtempSync(join(tmpdir(), "flow-cr3-repo-"));
+  t.after(() => {
+    rmSync(authDir, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
+  });
+  writeFileSync(join(repo, ".iskron.yaml"), "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\n");
+
+  // 1. Server origin isolation in readServerFlowMode & devOracleCapabilities
+  writeServerFlowMode(authDir, "mediated", "https://server-a.example.test/mcp");
+  assert.equal(readServerFlowMode(authDir, "https://server-a.example.test/mcp/"), "mediated");
+  assert.equal(
+    readServerFlowMode(authDir, "https://server-b.example.test/mcp"),
+    undefined,
+    "foreign expectedServerUrl must ignore cached server-flow-mode.json",
+  );
+  writeFileSync(join(authDir, "server"), "https://server-b.example.test/mcp\n");
+  assert.equal(
+    readServerFlowMode(authDir),
+    undefined,
+    "<authDir>/server pointing to server-b must ignore server-a cache",
+  );
+  assert.equal(devOracleCapabilities(repo, authDir), undefined);
+  writeFileSync(join(authDir, "server"), "https://server-a.example.test/mcp\n");
+  assert.equal(readServerFlowMode(authDir), "mediated");
+  assert.equal(devOracleCapabilities(repo, authDir), "oracle,collab");
+  rmSync(join(authDir, "server-flow-mode.json"), { force: true });
+
+  // 2. Expired access_token on disk + valid refresh_token refreshes silently instead of sending expired bearer (401)
+  let tokenRefreshes = 0;
+  let oauthSrvPort = 0;
+  const FRESH_ACCESS = "fresh_oauth_access_tok_13173";
+  const EXPIRED_ACCESS = "expired_oauth_access_tok_13173";
+  const oauthSrv = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    if (req.method === "POST" && req.url === "/token") {
+      tokenRefreshes++;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          access_token: FRESH_ACCESS,
+          refresh_token: "rotated_refresh_tok_13173",
+          expires_in: 3600,
+        }),
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end("not found");
+  });
+  await new Promise((r) => oauthSrv.listen(0, "127.0.0.1", r));
+  t.after(() => oauthSrv.close());
+  oauthSrvPort = oauthSrv.address().port;
+  const fakeMcpServerUrl = `http://127.0.0.1:${oauthSrvPort}/mcp`;
+  writeFileSync(join(authDir, "server"), `${fakeMcpServerUrl}\n`);
+
+  const proxy = await startFakeLlmProxy(t, async () => ({ body: { choices: [] } }), null);
+  // Companion endpoint rejects EXPIRED_ACCESS with 401 and accepts FRESH_ACCESS with 200 mediated
+  const authCheckedProxy = createServer((req, res) => {
+    if (req.method === "GET" && req.url === "/api/models/v1/me/companion") {
+      proxy.companionHits.push({ auth: req.headers.authorization ?? null });
+      if (req.headers.authorization !== `Bearer ${FRESH_ACCESS}`) {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "token_expired" }));
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ flow_mode: "mediated", telegram_stream: "questions" }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((r) => authCheckedProxy.listen(0, "127.0.0.1", r));
+  t.after(() => authCheckedProxy.close());
+  const checkedApiBase = `http://127.0.0.1:${authCheckedProxy.address().port}/api`;
+
+  const oauthScope = newScope(
+    "flow-oauth-refresh",
+    {
+      env: { ISKRON_ORACLE_API_BASE: checkedApiBase, ISKRON_BRIDGE_NO_UPDATE: "" },
+      cwd: repo,
+      pid: process.pid,
+      path: "",
+    },
+    () => true,
+  );
+  await runIn(oauthScope, async () => {
+    const cfg = readArgs([fakeMcpServerUrl, "--auth-dir", authDir]);
+    setConfig(cfg);
+    // Write expired access_token + valid refresh_token + discovery meta directly to store file
+    // (before startEngine hooks onTokensSaved)
+    saveStore({
+      client: { client_id: "test-client" },
+      meta: {
+        resource: fakeMcpServerUrl,
+        as: {
+          issuer: `http://127.0.0.1:${oauthSrvPort}`,
+          authorization_endpoint: `http://127.0.0.1:${oauthSrvPort}/authorize`,
+          token_endpoint: `http://127.0.0.1:${oauthSrvPort}/token`,
+        },
+      },
+      tokens: {
+        access_token: EXPIRED_ACCESS,
+        refresh_token: "initial_refresh_tok",
+        expires_at: Date.now() - 60_000,
+      },
+    });
+    const refreshedMode = await refreshServerFlowMode({
+      authDir,
+      serverUrl: fakeMcpServerUrl,
+      apiBases: [checkedApiBase],
+    });
+    assert.equal(
+      refreshedMode,
+      "mediated",
+      "refreshServerFlowMode must silently refresh expired OAuth token",
+    );
+    assert.ok(tokenRefreshes >= 1, "OAuth refresh endpoint must have been called");
+    assert.equal(readServerFlowMode(authDir, fakeMcpServerUrl), "mediated");
+
+    // 3. First OAuth login save (`saveStore({ tokens })` after startEngine) triggers background sync immediately,
+    //    and subsequent throttled syncs within 60s on the same (authDir, serverUrl) do not re-hit /me/companion
+    rmSync(join(authDir, "server-flow-mode.json"), { force: true });
+    const hitsBeforeSave = proxy.companionHits.length;
+    startEngine(cfg, { freshness: false });
+    await until(
+      () => readServerFlowMode(authDir, fakeMcpServerUrl) === "mediated",
+      "startEngine wrote server-flow-mode.json",
+    );
+    rmSync(join(authDir, "server-flow-mode.json"), { force: true });
+    saveStore({
+      tokens: {
+        access_token: FRESH_ACCESS,
+        refresh_token: "rotated_2",
+        expires_at: Date.now() + 3600_000,
+      },
+    });
+    await until(
+      () => readServerFlowMode(authDir, fakeMcpServerUrl) === "mediated",
+      "saveStore({ tokens }) triggered flow-mode sync",
+    );
+    const hitsAfterFirstSave = proxy.companionHits.length;
+    assert.ok(hitsAfterFirstSave > hitsBeforeSave);
+    // Second saveStore within 60s when server-flow-mode.json already exists for fakeMcpServerUrl is throttled!
+    saveStore({
+      tokens: {
+        access_token: FRESH_ACCESS,
+        refresh_token: "rotated_3",
+        expires_at: Date.now() + 3600_000,
+      },
+    });
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(
+      proxy.companionHits.length,
+      hitsAfterFirstSave,
+      "throttled saveStore sync must not re-poll /me/companion within 60s when cache is warm",
+    );
+
+    // 4. Daemon foreign `openSession` syncs flow_mode when cache is cold for root session, skips satellites,
+    //    and throttles subsequent root opens within 60s
+    rmSync(join(authDir, "server-flow-mode.json"), { force: true });
+    const satIn = new PassThrough();
+    const satOut = new PassThrough();
+    const satSess = openSession(
+      { input: satIn, output: satOut },
+      {
+        argv: [fakeMcpServerUrl, "--auth-dir", authDir, "--satellite"],
+        env: { ISKRON_ORACLE_API_BASE: checkedApiBase, ISKRON_BRIDGE_NO_UPDATE: "" },
+        cwd: repo,
+        pid: process.pid,
+      },
+    );
+    await new Promise((r) => setTimeout(r, 120));
+    await satSess.leave("test");
+    await satSess.ended;
+    assert.equal(
+      readServerFlowMode(authDir, fakeMcpServerUrl),
+      undefined,
+      "daemon satellite openSession must not sync flow_mode",
+    );
+
+    const rootIn = new PassThrough();
+    const rootOut = new PassThrough();
+    const rootSess = openSession(
+      { input: rootIn, output: rootOut },
+      {
+        argv: [fakeMcpServerUrl, "--auth-dir", authDir],
+        env: { ISKRON_ORACLE_API_BASE: checkedApiBase, ISKRON_BRIDGE_NO_UPDATE: "" },
+        cwd: repo,
+        pid: process.pid,
+      },
+    );
+    await until(
+      () => readServerFlowMode(authDir, fakeMcpServerUrl) === "mediated",
+      "daemon root openSession synced flow_mode",
+    );
+    await rootSess.leave("test");
+    await rootSess.ended;
+
+    await letGo("oauth-cr3").catch(() => {});
+  });
+});
+
+test("cold-review #4 & #5: history(revert|restore_*) inside oracle, collab/secretary mutations on mind, uppercase R204, paginated realms + fail-closed unknown rN, and admin/org/case mind fences", async (t) => {
+  // 1. guardOracleToolCall & guardOracleInnerCall block iskron_history(revert | restore_node | restore_edge)
+  for (const act of ["revert", "restore_node", "restore_edge"]) {
+    const errReadBranch = guardOracleToolCall(
+      "iskron_history",
+      { realm: "@nks/nks-dev", action: act, node_id: "#1" },
+      "ask",
+      "чтение",
+    );
+    assert.ok(errReadBranch, `history(${act}) must be blocked in read-only branch`);
+
+    const errDelegatedMind = guardOracleToolCall(
+      "iskron_history",
+      { realm: "mind", action: act, node_id: "#1" },
+      "reconcile",
+      "бриф",
+      undefined,
+      "tool",
+      { actorTier: "subagent", mindTarget: true },
+    );
+    assert.ok(errDelegatedMind, `history(${act}) on mind must be blocked for subagent`);
+  }
+  // Pure read history action remains allowed
+  assert.equal(
+    guardOracleToolCall(
+      "iskron_history",
+      { realm: "mind", action: "node", node_id: "#1" },
+      "ask",
+      "чтение",
+      undefined,
+      "tool",
+      { actorTier: "subagent", mindTarget: true },
+    ),
+    null,
+  );
+
+  // 2. guardSecretaryInnerCall & runSecretaryCall block mutations on mind for delegated tiers
+  const { fake, dir } = await setup(t);
+  fake.state.tools = [
+    ...FULL_TOOLS,
+    { name: "iskron_collab", description: "Upstream collab", inputSchema: { type: "object" } },
+  ];
+  fake.state.structured = true;
+  fake.state.futureArgs.iskron_channel = ["spawned_for"];
+
+  const secScope = newScope(
+    "sec-mind-sub",
+    { env: { ISKRON_BRIDGE_NO_UPDATE: "1" }, cwd: dir, pid: process.pid, path: "" },
+    isSessionEnvKey,
+  );
+  await runIn(secScope, async () => {
+    setConfig(readArgs([fake.mcpUrl, "--auth-dir", dir, "--satellite"]));
+    state.standing = { realm: "@nks/nks-dev", karta: 931, name: "sat-sec" };
+
+    for (const [toolName, callArgs] of [
+      [
+        "iskron_update",
+        { realm: "mind", node_id: "#1", basis_version: 1, open_room: "Дело в mind" },
+      ],
+      ["iskron_case", { realm: "mind", action: "ask", room: "№1", karta: "931", text: "Вопрос" }],
+      ["iskron_case", { realm: "mind", action: "line", room: "№1", done: "Строка" }],
+      ["iskron_channel", { realm: "mind", action: "send", standing: "@tester:me", text: "Пинг" }],
+    ]) {
+      const gErr = await guardSecretaryInnerCall(toolName, callArgs, true, async () => "tester", {
+        actorTier: "subagent",
+        mindTarget: true,
+      });
+      assert.ok(gErr, `guardSecretaryInnerCall must block ${toolName} on mind for subagent`);
+    }
+
+    // Outer runSecretaryCall on mind with mutating intent must refuse and NEVER call upstream iskron_collab
+    const upCollabBefore = fake.state.calls.filter((c) => c.name === "iskron_collab").length;
+    const secReply = await runSecretaryCall({
+      jsonrpc: "2.0",
+      id: 91,
+      method: "tools/call",
+      params: {
+        name: "iskron_collab",
+        arguments: {
+          realm: "mind",
+          what: "Открой дело на узле #1 и напиши туда строку отчёта",
+          why: "Отчитаться в личной памяти",
+        },
+      },
+    });
+    assert.equal(secReply.result?.isError, true, JSON.stringify(secReply));
+    assert.equal(
+      fake.state.calls.filter((c) => c.name === "iskron_collab").length,
+      upCollabBefore,
+      "delegated iskron_collab on mind must never hit upstream iskron_collab",
+    );
+  });
+
+  // 3. Raw fence: uppercase "R204", paginated GET /graph/v1/realms (mind on page 2 -> r777),
+  //    fail-closed unknown "r999999", and mutating iskron_admin / iskron_org / iskron_case(mind)
+  const pagedSrv = createServer((req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    if (req.method === "GET" && u.pathname === "/api/graph/v1/realms") {
+      const cur = u.searchParams.get("cursor");
+      res.writeHead(200, { "content-type": "application/json" });
+      if (!cur) {
+        res.end(
+          JSON.stringify({
+            items: [{ id: "u1", short_id: 5, owner_handle: "nks", slug: "nks-dev", name: "NKS" }],
+            cursor: "page-2",
+          }),
+        );
+      } else {
+        res.end(
+          JSON.stringify({
+            items: [
+              { id: "u2", short_id: 777, owner_handle: "tester", slug: "mind", name: "Mind P2" },
+            ],
+            cursor: null,
+          }),
+        );
+      }
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((r) => pagedSrv.listen(0, "127.0.0.1", r));
+  t.after(() => pagedSrv.close());
+  const pagedApiBase = `http://127.0.0.1:${pagedSrv.address().port}/api`;
+
+  const repo = mkdtempSync(join(tmpdir(), "fence-cr5-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  writeFileSync(join(repo, ".iskron.yaml"), "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\n");
+
+  const worker = startCustomBridge(
+    t,
+    fake.mcpUrl,
+    dir,
+    [],
+    { ISKRON_SPAWNED_FOR: SPAWN_ENV_VAL, ISKRON_ORACLE_API_BASE: pagedApiBase },
+    repo,
+  );
+  await worker.call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "cr5-worker", version: "1" },
+  });
+
+  // 3a. Uppercase "R204", page-2 mind "r777"/"R777", and unresolved unknown "r999999" (fail-closed!)
+  for (const target of ["R204", "r777", "R777", "r999999"]) {
+    const mut = await worker.call("tools/call", {
+      name: "iskron_update",
+      arguments: {
+        realm: target,
+        node_id: "#1",
+        basis_version: 1,
+        description: "Попытка обхода регистра или пагинации",
+        reasoning: "Тест",
+      },
+    });
+    assert.equal(
+      mut.result?.isError,
+      true,
+      `delegated write to ${target} must be refused (fail-closed): ${textOf(mut)}`,
+    );
+  }
+
+  // 3b. iskron_admin mutations blocked, reads allowed
+  for (const act of [
+    "add_member",
+    "set_role",
+    "remove_member",
+    "transfer_ownership",
+    "transfer_to_org",
+    "release_to_personal",
+    "add_webhook",
+    "update_webhook",
+    "remove_webhook",
+  ]) {
+    const adm = await worker.call("tools/call", {
+      name: "iskron_admin",
+      arguments: { action: act, realm: "@nks/nks-dev", handle: "mallory", role: "admin" },
+    });
+    assert.equal(adm.result?.isError, true, `iskron_admin(${act}) must fail for spawned_worker`);
+  }
+  const admRead = await worker.call("tools/call", {
+    name: "iskron_admin",
+    arguments: { action: "list_members", realm: "@nks/nks-dev" },
+  });
+  assert.ok(!admRead.result?.isError, textOf(admRead));
+
+  // 3c. iskron_org mutations blocked, reads allowed
+  for (const act of [
+    "create",
+    "update",
+    "set_handle",
+    "delete",
+    "add_member",
+    "set_member_role",
+    "remove_member",
+    "set_grant",
+    "revoke_grant",
+  ]) {
+    const orgMut = await worker.call("tools/call", {
+      name: "iskron_org",
+      arguments: { action: act, org: "@nks", handle: "mallory" },
+    });
+    assert.equal(orgMut.result?.isError, true, `iskron_org(${act}) must fail for spawned_worker`);
+  }
+  const orgRead = await worker.call("tools/call", {
+    name: "iskron_org",
+    arguments: { action: "list" },
+  });
+  assert.ok(!orgRead.result?.isError, textOf(orgRead));
+
+  // 3d. iskron_case mutations on mind ("mind", "@tester/mind", "R204") blocked, reads on mind allowed,
+  //     and case mutations on project graph (@nks/nks-dev) allowed
+  for (const act of ["ask", "answer", "say", "talk", "join", "invite", "line", "propose_close"]) {
+    const caseMind = await worker.call("tools/call", {
+      name: "iskron_case",
+      arguments: { realm: "R204", action: act, room: "№1", text: "Мутация дела в mind" },
+    });
+    assert.equal(
+      caseMind.result?.isError,
+      true,
+      `iskron_case(${act}) on mind must fail for delegated worker`,
+    );
+  }
+  const caseMindRead = await worker.call("tools/call", {
+    name: "iskron_case",
+    arguments: { realm: "mind", action: "mine" },
+  });
+  assert.ok(!caseMindRead.result?.isError, textOf(caseMindRead));
 });
