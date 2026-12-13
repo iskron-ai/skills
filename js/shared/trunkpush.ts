@@ -1,11 +1,9 @@
-// A push whose target is the trunk (graph @nks/nks-dev, node #8362): there it ships, so the
-// merge word speaks, not the push word (ritualjudge.ts). The target is read from what git
-// printed (`a..b  x -> main`), else from the refspecs (`main`, `HEAD:main`, `+x:refs/heads/master`),
-// else — no refspec, or HEAD — from the branch checked out in the session's directory.
-// The report's flag column tells a repeated push from a first one (refFlags, #11443).
+// Single-pass push target, tag-only, and delete-only argument parsing plus trunk detection
+// (graph @nks/nks-dev, nodes #8362, #11443, #13194).
 import { execFileSync } from "node:child_process";
 
 const TRUNK = /^(?:refs\/heads\/)?(?:main|master)$/;
+const TAG_REFSPEC = /^\+?refs\/tags\/[^:]+(?::refs\/tags\/[^:]+)?$/;
 /** A ref line of git's push report: its flag (` `, `*`, `+`; `-` prints no `from -> to`), summary, `from -> to`. */
 const REF_LINE = /^ ([ *+-]) \S+(?: \S+)*? +\S+ -> (\S+)/gm;
 
@@ -23,34 +21,55 @@ export function git(cwd: string, ...a: string[]): string {
   }
 }
 
-/** The destinations a push's arguments name; HEAD for the current branch; null — not readable. */
-function targets(args: string): string[] | null {
+export interface PushArgs {
+  targets: string[] | null;
+  tagOnly: "tag" | "bare" | "no";
+  deleteOnly: boolean;
+}
+
+/** Single-pass parse of a push's arguments for trunk destinations, tag-only, and delete-only checks. */
+export function parsePushArgs(args: string): PushArgs {
   const pos: string[] = [];
-  let skip = false;
+  let [skip, quoted, all, tags, follow, del] = [false, false, false, false, false, false];
   for (const t of words(args)) {
     if (skip) skip = false;
     else if (/^[0-9]*(?:>>?|<|>&)$/.test(t)) skip = true;
     else if (/^[0-9]*(?:>>?|<|>&)/.test(t)) continue;
-    else if (/['"\\$`]/.test(t)) return null;
-    else if (/^--(?:all|mirror)$/.test(t)) return null;
-    else if (t === "-d" || t === "--delete") return [];
+    else if (/['"\\$`]/.test(t)) quoted = true;
+    else if (/^--(?:all|mirror)(?:=|$)/.test(t)) all = true;
+    else if (t === "--tags") tags = true;
+    else if (/^--(?:follow-tags(?:=|$)|tags=)/.test(t)) follow = true;
+    else if (t === "-d" || t === "--delete" || t.startsWith("--delete=")) del = true;
     else if (/^(?:-o|--push-option|--receive-pack|--exec|--repo)$/.test(t)) skip = true;
     else if (!t.startsWith("-")) pos.push(t);
   }
   const refs = pos.slice(1);
-  if (!refs.length) return ["HEAD"];
-  const out: string[] = [];
-  let tag = false;
+  const nonTag: string[] = [];
+  const dests: string[] = [];
+  let danglingTag = false;
   for (const r of refs) {
-    if (tag) tag = false;
-    else if (r === "tag") tag = true;
+    if (danglingTag) danglingTag = false;
+    else if (r === "tag") danglingTag = true;
     else {
+      if (!TAG_REFSPEC.test(r)) nonTag.push(r);
       const s = r.replace(/^\+/, "");
-      if (s.startsWith(":") && s.length > 1) continue;
-      out.push(s.split(":").at(-1) || "HEAD");
+      if (!s.startsWith(":") || s.length === 1) dests.push(s.split(":").at(-1) || "HEAD");
     }
   }
-  return out;
+  const tagOnly: "tag" | "bare" | "no" =
+    quoted || all || follow || del
+      ? "no"
+      : !danglingTag && !nonTag.length && (refs.length > 0 || tags)
+        ? "tag"
+        : refs.length === 1 && !tags && /^(?!refs\/|tag$)[^:+]+$/.test(refs[0] ?? "")
+          ? "bare"
+          : "no";
+  const deleteOnly =
+    !(all || tags || follow) &&
+    (del ||
+      (!quoted && !danglingTag && nonTag.length > 0 && nonTag.every((r) => /^\+?:[^:]+$/.test(r))));
+  const targets = quoted || all ? null : del ? [] : refs.length ? dests : ["HEAD"];
+  return { targets, tagOnly, deleteOnly };
 }
 
 /** Whether a branch name is the trunk. */
@@ -58,7 +77,7 @@ export const isTrunk = (branch: string): boolean => TRUNK.test(branch);
 
 /** Whether a refspec of the push names the trunk itself (not HEAD). */
 export const namesTrunk = (runs: string[]): boolean =>
-  runs.some((args) => (targets(args) ?? []).some((r) => TRUNK.test(r)));
+  runs.some((args) => (parsePushArgs(args).targets ?? []).some((r) => TRUNK.test(r)));
 
 /**
  * The flags of the ref lines of git's push report — ` ` a ref updated, `+` forced, `*` new on the
@@ -97,6 +116,6 @@ export function toTrunk(
   const branch = (): string => (cwd ? git(cwd, "symbolic-ref", "--short", "-q", "HEAD") : "");
   if (quiet) return namesTrunk(runs) ? true : isTrunk(branch()) ? null : false;
   return runs.some((args) =>
-    (targets(args) ?? []).some((r) => TRUNK.test(r === "HEAD" ? branch() : r)),
+    (parsePushArgs(args).targets ?? []).some((r) => TRUNK.test(r === "HEAD" ? branch() : r)),
   );
 }

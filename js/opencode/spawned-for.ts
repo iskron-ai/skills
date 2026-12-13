@@ -1,8 +1,15 @@
 // The stdio bridge cannot see prompts. Only the initial user prompt supplies this fallback.
 // Session-local, never the server process's environment (graph @nks/nks-dev, #9959).
 import { SPAWNED_FOR, tool } from "../delivery/index.ts";
+import { isStrictEmptyStatusSeating, unset } from "../shared/busyargs.ts";
 import { words } from "../shared/lang.ts";
-import { mergeSpawn, parseSpawn, sameSpawn, spawnReceipt } from "../shared/spawned-for.ts";
+import {
+  isEmptySpawnPlaceholder,
+  mergeSpawn,
+  parseSpawn,
+  sameSpawn,
+  spawnReceipt,
+} from "../shared/spawned-for.ts";
 import { spawnAdmission, type SpawnStart } from "./spawn-admission.ts";
 import { createSpawnRetries } from "./spawn-retries.ts";
 
@@ -57,7 +64,7 @@ export function createSpawnStarts(
       if (e?.pair && !e.claimed) throw new Error(words(SPAWNED_FOR).echo());
     },
     verify(session: string, args: Record<string, unknown>, result: unknown) {
-      if (!args.spawned_for) return;
+      if (args.spawned_for == null || isEmptySpawnPlaceholder(args.spawned_for)) return;
       const r = result as {
         isError?: boolean;
         structuredContent?: { place?: { name?: string } };
@@ -118,6 +125,9 @@ export function createSpawnStarts(
       ))
         return;
       if (entry?.pending) throw new Error(words(SPAWNED_FOR).initial());
+      if (args.spawned_for === null || isEmptySpawnPlaceholder(args.spawned_for)) {
+        delete args.spawned_for;
+      }
       const target = targetOf(args);
       const explicit = Object.hasOwn(args, "spawned_for")
         ? parseSpawn(args.spawned_for)
@@ -128,7 +138,12 @@ export function createSpawnStarts(
       );
       if (!pair) return;
       if (holding && entry?.claimed && entry.place && entry.pair && sameSpawn(pair, entry.pair)) {
-        if (name === tool("stand") && STAND_ACTS.some((k) => Object.hasOwn(args, k))) return;
+        const hasAct = STAND_ACTS.some((k) =>
+          k === "status"
+            ? typeof args.status === "string" && !isStrictEmptyStatusSeating(args)
+            : !unset(args[k]),
+        );
+        if (name === tool("stand") && hasAct) return;
         return words(SPAWNED_FOR).held(
           entry.place,
           entry.realm ?? String(args.realm),

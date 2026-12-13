@@ -35,7 +35,7 @@ export function launchAdmission(msg: JsonRpcMessage): JsonRpcMessage | null {
   if (!a || !(stand || (channel && ["connect", "register", "mint"].includes(String(a.action)))))
     return null;
   try {
-    if (isEmptySpawnPlaceholder(a.spawned_for)) delete a.spawned_for;
+    if (a.spawned_for === null || isEmptySpawnPlaceholder(a.spawned_for)) delete a.spawned_for;
     const basis = launchBasis(a);
     if (basis && !stand && a.action !== "register") throw new Error(words(SPAWNED_FOR).connect());
     if (basis) a.spawned_for = basis;

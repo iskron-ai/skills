@@ -154,14 +154,9 @@ test("#13194: git push --delete / :ref never wakes push or trunk rituals, while 
 });
 
 test("#13194: dsh plugin deduplicates push and merge rituals within one turn, suppresses post-merge push, and resets on turn/start", async (t) => {
-  const dshPluginPath = join(
-    BUILT,
-    "skills",
-    "establish-mcp",
-    "references",
-    "dsh-plugin",
-    "index.js",
-  );
+  const dshPluginPath =
+    process.env.ISKRON_DSH_PLUGIN ||
+    join(BUILT, "skills", "establish-mcp", "references", "dsh-plugin", "index.js");
   const { apply: applyDsh } = await import(`${dshPluginPath}?iter2-dsh-dedup`);
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "iter2-dsh-rites-")));
   const authDir = join(dir, "auth");
@@ -391,6 +386,31 @@ test("#13197: OpenAI strict-schema placeholders (spawned_for={invite:0,room:''},
   );
   assert.deepEqual(spawnRegs.at(-1)?.arguments?.spawned_for, envPair);
 
+  // Repeated strict-schema iskron_stand on the spawned bridge (with model="gpt-5.4" or model="")
+  // must return launchSeatAnswer immediately without sending a second channel(register)!
+  fake.state.registerRefuseNext = [
+    { text: "spawned_for_claimed", status: 409, rule: "spawned_for_claimed" },
+  ];
+  for (const model of ["gpt-5.4", ""]) {
+    const again = await spawned.call("tools/call", {
+      name: "iskron_stand",
+      arguments: { ...strictEnvelope, model },
+    });
+    assert.ok(
+      !again.result?.isError,
+      `repeated strict stand (model=${JSON.stringify(model)}): ${textOf(again)}`,
+    );
+    const regsNow = fake.state.calls.filter(
+      (c) => c.name === "iskron_channel" && c.arguments.action === "register",
+    );
+    assert.equal(
+      regsNow.length,
+      spawnRegs.length,
+      `repeated strict stand (model=${JSON.stringify(model)}) must not send another register`,
+    );
+  }
+  fake.state.registerRefuseNext = [];
+
   // 3. Root bridge without ISKRON_SPAWNED_FOR: placeholder never fences mind, never leaks on wire,
   //    strict seating envelope with status="" never wipes active status, and normal clear still clears.
   const root = spawnBridge(t, fake.mcpUrl, rootAuth, cwd);
@@ -467,6 +487,32 @@ test("#13197: OpenAI strict-schema placeholders (spawned_for={invite:0,room:''},
     assert.ok(!cleared.result?.isError, textOf(cleared));
     assert.equal(fake.state.status, "");
   }
+
+  // Direct iskron_channel(action="register", spawned_for=null) strips null so it never reaches the wire.
+  const directNullReg = await root.call("tools/call", {
+    name: "iskron_channel",
+    arguments: {
+      action: "register",
+      realm: REALM,
+      karta: "#931",
+      name: "strict-root-seat",
+      spawned_for: null,
+    },
+  });
+  assert.ok(!directNullReg.result?.isError, textOf(directNullReg));
+  const lastDirectReg = fake.state.calls
+    .filter((c) => c.name === "iskron_channel" && c.arguments.action === "register")
+    .at(-1);
+  assert.equal(
+    lastDirectReg?.arguments?.spawned_for,
+    undefined,
+    "null spawned_for must not reach the wire",
+  );
+  assert.equal(
+    Object.hasOwn(lastDirectReg?.arguments ?? {}, "spawned_for"),
+    false,
+    "spawned_for key must be stripped when null",
+  );
 
   // Malformed non-empty spawned_for is still rejected aloud.
   const malformed = await root.call("tools/call", {

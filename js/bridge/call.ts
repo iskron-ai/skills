@@ -193,7 +193,7 @@ async function ask(
 
 /** Seat connect and mint run under the taking intent up to the holding record (taking.ts). */
 export const callTool = async (name: string, args: Record<string, unknown>): Promise<Answer> => {
-  if (isEmptySpawnPlaceholder(args.spawned_for)) {
+  if (args.spawned_for === null || isEmptySpawnPlaceholder(args.spawned_for)) {
     const clean = { ...args };
     delete clean.spawned_for;
     args = clean;

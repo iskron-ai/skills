@@ -147,3 +147,61 @@ for (const [why, text] of [
     await assert.rejects(starts.prompt("s", text, "m"), /spawned_for/);
     assert.ok(!starts.has("s"));
   });
+
+// #13197: OpenAI strict-schema envelope emits empty placeholders (`spawned_for: {invite: 0, room: ""}`,
+// `status: ""`, `take: false`, `repeat_knock: false`, `mute_siblings: false`) on every stand call.
+test("OpenAI strict-schema stand envelope claims once, answers held on repeat, and forwards busy status", async () => {
+  const strictEnvelope = () => ({
+    realm: "@nks/nks-dev",
+    karta: "#931",
+    name: "",
+    model: "gpt-5.4",
+    cwd: "",
+    room: "",
+    room_karta: "",
+    repeat_knock: false,
+    take: false,
+    mute_siblings: false,
+    status: "",
+    satellite_of: "",
+    context_restored: false,
+    spawned_for: { invite: 0, room: "" },
+  });
+
+  // Unspawned root session: placeholder and null are stripped cleanly without throwing.
+  const plain = createSpawnStarts(async () => []);
+  const plainArgs = strictEnvelope();
+  assert.equal(plain.apply("root", "iskron_stand", plainArgs), undefined);
+  assert.equal(Object.hasOwn(plainArgs, "spawned_for"), false);
+  assert.doesNotThrow(() =>
+    plain.verify("root", { spawned_for: { invite: 0, room: "" } }, { isError: true }),
+  );
+  assert.doesNotThrow(() => plain.verify("root", { spawned_for: null }, { isError: true }));
+
+  // Spawned session: primary apply replaces placeholder with launch pair, verify confirms receipt.
+  const starts = createSpawnStarts(async () => []);
+  await starts.prompt("s", `iskron/spawned_for: ${JSON.stringify(pair)}\nhello`, "m1");
+  const firstArgs = { ...strictEnvelope(), name: "proba" };
+  assert.equal(starts.apply("s", "iskron_stand", firstArgs), undefined);
+  assert.deepEqual(firstArgs.spawned_for, pair);
+  starts.verify("s", firstArgs, receipt);
+  assert.ok(starts.taken("s")?.includes(pair.room));
+
+  // Repeated apply with strict envelope (with model="gpt-5.4" or model="", or spawned_for=null) answers held locally.
+  for (const extra of [{ model: "gpt-5.4" }, { model: "" }, { spawned_for: null }]) {
+    const againArgs = { ...strictEnvelope(), ...extra };
+    const heldWord = starts.apply("s", "iskron_stand", againArgs);
+    assert.ok(
+      typeof heldWord === "string" &&
+        heldWord.includes("@alari:proba") &&
+        heldWord.includes(pair.room),
+      `expected held word for ${JSON.stringify(extra)}, got ${String(heldWord)}`,
+    );
+    assert.equal(Object.hasOwn(againArgs, "spawned_for"), false);
+  }
+
+  // Real busy status update inside strict envelope passes through to the bridge without re-attaching spawned_for.
+  const busyArgs = { ...strictEnvelope(), model: "", status: "работаю" };
+  assert.equal(starts.apply("s", "iskron_stand", busyArgs), undefined);
+  assert.equal(Object.hasOwn(busyArgs, "spawned_for"), false);
+});

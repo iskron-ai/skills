@@ -2,11 +2,20 @@
 // section RITUALS): the same rule the bootstrap's hook samples carry in jq, here once for the
 // delivery's hooks of every harness. A command is found as a command, help and --auto never
 // wake, the exit status speaks only for the last command of a chain or one before &&, a visible
-// refusal vetoes, a push of tags only is no branch for review; a quiet push is judged by the
-// state of git in the session's directory; a push to the trunk ships (trunkpush.ts, #8362); a
+// refusal vetoes, a push of tags or deletions only is no branch for review; a quiet push is
+// judged by the state of git in the session's directory; a push to the trunk ships (#8362); a
 // repeated push into an open PR wakes with one line (#11443).
 import { segments } from "./ritualsegments.ts";
-import { git, isTrunk, namesTrunk, refFlags, toTrunk, unreadRefLines, words } from "./trunkpush.ts";
+import {
+  git,
+  isTrunk,
+  namesTrunk,
+  parsePushArgs,
+  refFlags,
+  toTrunk,
+  unreadRefLines,
+  words,
+} from "./trunkpush.ts";
 
 const ENV = String.raw`(?:env +)?(?:[A-Za-z_]+=\S+ +)*`;
 const PUSH = String.raw`${ENV}git(?: -C \S+)* push`;
@@ -49,37 +58,6 @@ function ran(c: ShellCall, head: string, noop: string, said: RegExp): boolean {
   return ((c.exit ?? 0) === 0 && last) || said.test(c.output);
 }
 
-/** A push's arguments: tags only ("tag"), one bare refspec judged by output ("bare"), else "no". */
-function tagOnly(args: string): "tag" | "bare" | "no" {
-  let skip = false;
-  let tags = false;
-  let broad = false;
-  const pos: string[] = [];
-  for (const t of words(args)) {
-    if (skip) skip = false;
-    else if (/^[0-9]*(?:>>?|<|>&)$/.test(t)) skip = true;
-    else if (/^[0-9]*(?:>>?|<|>&)/.test(t)) continue;
-    else if (/['"\\$`]/.test(t)) broad = true;
-    else if (t === "--tags") tags = true;
-    else if (/^(?:--(?:all|mirror|follow-tags|delete)(?:=|$)|-d$)/.test(t)) broad = true;
-    else if (/^(?:-o|--push-option|--receive-pack|--exec)$/.test(t)) skip = true;
-    else if (!t.startsWith("-")) pos.push(t);
-  }
-  const refs = pos.slice(1);
-  let name = false;
-  let ok = true;
-  for (const r of refs) {
-    if (name) name = false;
-    else if (r === "tag") name = true;
-    else if (!/^\+?refs\/tags\/[^:]+(?::refs\/tags\/[^:]+)?$/.test(r)) ok = false;
-  }
-  if (broad) return "no";
-  if (ok && !name && (refs.length > 0 || tags)) return "tag";
-  return refs.length === 1 && !tags && /^(?!refs\/|tag$)[^:+]+$/.test(refs[0] ?? "")
-    ? "bare"
-    : "no";
-}
-
 /** The argument runs of every push in the command. */
 const pushRuns = (c: ShellCall): string[] => {
   if (!c.command.includes("push")) return [];
@@ -90,7 +68,7 @@ const pushRuns = (c: ShellCall): string[] => {
 };
 
 function tagsOnly(c: ShellCall): boolean {
-  const kinds = pushRuns(c).map(tagOnly);
+  const kinds = pushRuns(c).map((a) => parsePushArgs(a).tagOnly);
   return (
     kinds.length > 0 &&
     !kinds.includes("no") &&
@@ -98,38 +76,9 @@ function tagsOnly(c: ShellCall): boolean {
   );
 }
 
-/** Whether a push's arguments express only remote ref deletions (`--delete`, `-d`, or `:ref`). */
-function deleteOnly(args: string): boolean {
-  let skip = false;
-  let del = false;
-  let quoted = false;
-  const pos: string[] = [];
-  for (const t of words(args)) {
-    if (skip) skip = false;
-    else if (/^[0-9]*(?:>>?|<|>&)$/.test(t)) skip = true;
-    else if (/^[0-9]*(?:>>?|<|>&)/.test(t)) continue;
-    else if (/['"\\$`]/.test(t)) quoted = true;
-    else if (/^--(?:all|mirror|tags|follow-tags)(?:=|$)/.test(t)) return false;
-    else if (t === "-d" || t === "--delete") del = true;
-    else if (/^(?:-o|--push-option|--receive-pack|--exec|--repo)$/.test(t)) skip = true;
-    else if (!t.startsWith("-")) pos.push(t);
-  }
-  if (del) return true;
-  if (quoted) return false;
-  const nonTag: string[] = [];
-  let tag = false;
-  for (const r of pos.slice(1)) {
-    if (tag) tag = false;
-    else if (r === "tag") tag = true;
-    else if (!/^\+?refs\/tags\/[^:]+(?::refs\/tags\/[^:]+)?$/.test(r)) nonTag.push(r);
-  }
-  if (tag || !nonTag.length) return false;
-  return nonTag.every((r) => /^\+?:[^:]+$/.test(r));
-}
-
 function deletesOnly(c: ShellCall): boolean {
   const runs = pushRuns(c);
-  return runs.length > 0 && runs.every(deleteOnly);
+  return runs.length > 0 && runs.every((a) => parsePushArgs(a).deleteOnly);
 }
 
 /**
@@ -148,7 +97,7 @@ function quietLanded(c: ShellCall, cwd: string | null): boolean {
 /**
  * A known non-zero exit of the push that ends the chain, with no report of a landed ref — it was
  * refused (#6919). Before && the exit is the last command's: a push that landed and printed its
- * report, then a failed `gh pr create`, is no refusal (case №2774 [19]).
+ * report, then a failed `gh pr create`, is no refusal (case #2774 [19]).
  */
 function exitRefused(c: ShellCall): boolean {
   return (
