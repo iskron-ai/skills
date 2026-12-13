@@ -119,6 +119,15 @@ async function ownMind(
   return cache.result ? address : null;
 }
 
+/** The account's own mind graph address, or null when it has none or the check fails (#13150). */
+export async function ownMindAddress(call: MindCall): Promise<string | null> {
+  try {
+    return await ownMind(call, call, {});
+  } catch {
+    return null;
+  }
+}
+
 const brief = (s: string): string => {
   const t = s.replace(/\s+/g, " ").trim();
   return t.length > 120 ? `${t.slice(0, 119)}\u2026` : t || "-";
@@ -148,6 +157,15 @@ export interface MindSliceOptions {
   list?: () => Promise<Listing | null>;
   /** Told when the slice was not read and its refusal is rendered instead. */
   onUnread?: () => void;
+  /** A narrow oracle session without raw graph tools: the foot points at the oracle (#13150). */
+  narrow?: boolean;
+  /** Told how many rules the block lists, when it lists any. */
+  onRules?: (n: number) => void;
+  /**
+   * Read this address as is, without the readiness check: the server's own-mind alias "mind" for
+   * a narrow session with neither settings tools nor a seat to learn the handle from (#13150).
+   */
+  realm?: string;
 }
 
 /** The slice as a block of lines; strict recovery propagates failures instead of rendering them. */
@@ -159,7 +177,7 @@ export async function mindSlice(call: MindCall, options: MindSliceOptions = {}):
     return W.unread(brief(text));
   };
   try {
-    const realm = await ownMind(call, options.cacheKey ?? call, options);
+    const realm = options.realm ?? (await ownMind(call, options.cacheKey ?? call, options));
     if (!realm) return W.absent();
     const got = await call(tool("search"), { ...SLICE_ARGS, realm });
     if (got.isError) return unread(got.text);
@@ -172,8 +190,10 @@ export async function mindSlice(call: MindCall, options: MindSliceOptions = {}):
       const line = tail ? fragment(tail) : "";
       return [`  ${name} (#${seq})${line ? ` — ${line}` : ""}`];
     });
-    if (!rows.length) return listed >= LIMIT ? `${W.empty()}\n${W.foot(true, LIMIT)}` : W.empty();
-    return [W.head(rows.length), ...rows, W.foot(listed >= LIMIT, LIMIT)].join("\n");
+    const foot = (cut: boolean) => W.foot(cut, LIMIT, options.narrow);
+    if (!rows.length) return listed >= LIMIT ? `${W.empty()}\n${foot(true)}` : W.empty();
+    options.onRules?.(rows.length);
+    return [W.head(rows.length), ...rows, foot(listed >= LIMIT)].join("\n");
   } catch (e) {
     if (options.strict) throw e;
     return unread((e as Error).message);

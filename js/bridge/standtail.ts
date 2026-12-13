@@ -1,5 +1,6 @@
 // The stand answer's closing lines: lag notice, standards, reality/cover migration, and mind rules (#9817).
 // A satellite without settings tools (#12111) resolves the account handle from its own seat address.
+// A narrow oracle session gets the same rules once with its first oracle answer (#13150).
 import { COVER, COVER_MIGRATE, MIND_SLICE } from "../delivery/index.ts";
 import { findBindingUpward } from "../shared/binding.ts";
 import { consumeCoverMigrationNotice } from "../shared/folderreg.ts";
@@ -10,7 +11,7 @@ import { repoRoot } from "../shared/reposigns.ts";
 import { scoped, sessionCwd } from "../shared/scope.ts";
 import { forgetStandardsCache, standardsSlice } from "../shared/standardslice.ts";
 import { callTool } from "./call.ts";
-import { hasSettings } from "./capabilities.ts";
+import { hasSettings, isNarrowOracle } from "./capabilities.ts";
 import { CFG } from "./config.ts";
 import { awaitHello } from "./hold.ts";
 import { H, holderGeneration } from "./holdstate.ts";
@@ -57,6 +58,9 @@ async function satelliteRules(read: Read): Promise<string[]> {
 /** The holder generation the rules were last given on (#12076): a repeat stand there reads none. */
 const given = scoped(() => ({
   gen: null as string | null,
+  /** The rules went with a narrow session's first oracle answer, before any stand (#13150). */
+  byOracle: false,
+  oracleTried: false,
   standardsGen: null as string | null,
   standardsRealms: new Set<string>(),
   realityHolons: new Set<string>(),
@@ -65,6 +69,8 @@ const given = scoped(() => ({
 /** A restored context (context_restored, #12081): the next stand reads the rules whole again. */
 export const forgetGiven = (): void => {
   given.gen = null;
+  given.byOracle = false;
+  given.oracleTried = false;
   given.standardsGen = null;
   given.standardsRealms.clear();
   given.realityHolons.clear();
@@ -82,13 +88,61 @@ export const forgetGiven = (): void => {
 async function mindLines(): Promise<string[]> {
   const W = words(MIND_SLICE);
   const gen = holderGeneration();
-  if (gen && given.gen === gen) return [W.repeated()];
-  let ok = true;
-  const read: Read = (options) =>
-    mindSlice(callTool, { ...options, onUnread: () => void (ok = false) });
-  const lines = hasSettings() ? [await read({})] : await satelliteRules(read);
+  if ((gen && given.gen === gen) || given.byOracle) return [W.repeated()];
+  const { ok, lines } = await readRules();
   if (ok && gen && lines.length && holderGeneration() === gen) given.gen = gen;
   return lines;
+}
+
+/** byOracle — before any seat: no handle to learn, the server's own-mind alias is read (#13150). */
+async function readRules(
+  byOracle = false,
+): Promise<{ ok: boolean; rules: number; lines: string[] }> {
+  let ok = true;
+  let rules = 0;
+  const narrow = isNarrowOracle();
+  const read: Read = (options) =>
+    mindSlice(callTool, {
+      ...options,
+      narrow,
+      onUnread: () => void (ok = false),
+      onRules: (n) => void (rules = n),
+    });
+  const lines = hasSettings()
+    ? [await read({})]
+    : byOracle && !state.standing
+      ? [await read({ realm: "mind" })]
+      : await satelliteRules(read);
+  return { ok, rules, lines };
+}
+
+/**
+ * A narrow oracle session's first oracle answer before any stand (#13150): the human's rules and
+ * ways (and the bound graph's standards) once, under the same once-mark as the stand's tail —
+ * the first design turn sees the human's blueprints. Tried once a session; a failed read or an
+ * empty slice says nothing here and leaves the stand's mark unset — the next stand reads again.
+ */
+export async function oracleFirstTail(): Promise<string[]> {
+  if (!isNarrowOracle() || given.oracleTried) return [];
+  given.oracleTried = true;
+  const gen = holderGeneration();
+  if (gen && given.gen === gen) return [];
+  const cwd = sessionCwd();
+  const bound = cwd ? findBindingUpward(cwd, { ...COVER, noMigrate: true }, CFG.authDir) : null;
+  const realm = bound?.data.graph ?? "";
+  const rKey = canonRealm(realm) || realm;
+  let standards: string | null = null;
+  if (realm && !given.standardsRealms.has(rKey)) {
+    standards = await standardsSlice(callTool, realm);
+    given.standardsRealms.add(rKey);
+  }
+  const { ok, rules, lines } = await readRules(true);
+  // Only rules actually read ride the answer: a refusal or an absent mind stays silent here —
+  // the oracle's answer is not the place for the slice's diagnostics; the stand says them.
+  if (!ok || !rules) return standards ? [standards] : [];
+  given.byOracle = true;
+  if (gen) given.gen = gen;
+  return [...(standards ? [standards] : []), ...lines];
 }
 
 export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
@@ -134,13 +188,14 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
           mig.dropped.join(", "),
         );
       }
-      if (!given.realityHolons.has(realityKey)) {
+      if (!CFG.satellite && !given.realityHolons.has(realityKey)) {
         const top = cwd ? repoRoot(cwd) : null;
         realityMigrate = await realityMigrationSlice(callTool, {
           realm,
           holon: boundHolon,
           role: boundRole,
           dirs: [bound.dir, ...(top && top !== bound.dir ? [top] : [])],
+          narrow: isNarrowOracle(),
         });
         if (gen && holderGeneration() === gen) given.realityHolons.add(realityKey);
       }

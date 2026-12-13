@@ -5,7 +5,9 @@ import { findBindingUpward } from "../shared/binding.ts";
 import type { Bridge } from "../shared/bridge-client.ts";
 import { consumeCoverMigrationNotice } from "../shared/folderreg.ts";
 import { words } from "../shared/lang.ts";
+import { isNarrowMediatorCaps, resolveEffectiveCaps } from "../shared/mediator-lifecycle.ts";
 import { mindSlice, type MindSliceOptions } from "../shared/mindslice.ts";
+import { resolveSessionCapabilities } from "../shared/session-caps.ts";
 import { standardsSlice } from "../shared/standardslice.ts";
 import { textOf } from "./bridge-io.ts";
 
@@ -62,24 +64,38 @@ export interface RulesDoors {
   noSatelliteSlice: (s: string) => void;
 }
 
+/** A narrow oracle session without raw graph tools (#13150): the foot points at the oracle. */
+const narrowOf = (s: string, dir: string | null, authDir: string): boolean =>
+  !!dir &&
+  isNarrowMediatorCaps(
+    resolveSessionCapabilities(s, () => resolveEffectiveCaps(undefined, dir, authDir), authDir),
+  );
+
 export function createRulesReader(
   d: RulesDoors,
 ): (s: string, strict?: boolean) => Promise<string> | null {
+  const dirOf = async (s: string): Promise<{ dir: string | null; narrow: boolean }> => {
+    const dir = await d.directoryOf(s);
+    return { dir, narrow: narrowOf(s, dir, d.authDir()) };
+  };
   return (s, strict = false) => {
     if (!d.satellite(s)) {
       const bridge = d.bridgeOf(s);
       return bridge
-        ? sliceBy(bridge, {
-            strict,
-            dir: d.directoryOf(s),
-            authDir: d.authDir(),
-            seatedRole: strict ? null : d.heldRole(s),
-          })
+        ? dirOf(s).then(({ dir, narrow }) =>
+            sliceBy(bridge, {
+              strict,
+              narrow,
+              dir,
+              authDir: d.authDir(),
+              seatedRole: strict ? null : d.heldRole(s),
+            }),
+          )
         : null;
     }
-    return d.rootOf(s).then((root) => {
+    return d.rootOf(s).then(async (root) => {
       const bridge = root !== s ? d.bridgeOf(root) : null;
-      if (bridge) return sliceBy(bridge, { strict, dir: d.directoryOf(s) });
+      if (bridge) return sliceBy(bridge, { strict, ...(await dirOf(s)) });
       d.noSatelliteSlice(s);
       return "";
     });

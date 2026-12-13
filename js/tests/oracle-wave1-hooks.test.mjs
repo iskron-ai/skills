@@ -1090,6 +1090,19 @@ test("mechanical circuit breaker (#12984 v2, #13007, #13008) allows one cross-me
     // Wire observation: LAB 2026-12-11, nks-mcp 0.173.0 -> nks-agents v0.61.1,
     // граф @nks/nks-dev, #13041, дело №6485: both re-entry and empty why
     // return HTTP 200 with a JSON-RPC result.isError and the text below.
+    // A narrow session's first oracle answer reads the human's slice once (#13150): plain graph
+    // reads are no mediator hop and answer an empty page.
+    if (body.method === "tools/call" && !/^iskron_(oracle|collab)$/.test(body.params?.name)) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: { content: [{ type: "text", text: "" }] },
+        }),
+      );
+      return;
+    }
     if (body.method === "tools/call") {
       upstreamCalls++;
       const chain = body.params?.arguments?.client_context?.mediator_chain ?? [];
