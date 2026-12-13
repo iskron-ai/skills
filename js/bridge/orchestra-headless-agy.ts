@@ -18,8 +18,9 @@ const DURATION = /^\d+(ms|s|m|h)$/;
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const LOG_TAIL_BYTES = 16_384;
 // Observed live on agy 1.5.27 (#13218): quota 429 with an active timer logs only to `--log-file`.
+// Pure ASCII pattern matched on `latin1`-decoded bytes so 1 code unit === 1 file byte across UTF-8.
 const LOG_QUOTA_ERR =
-  /(?:ResourceExhausted,\s*HTTP\s*429|RESOURCE_EXHAUSTED\s*\(code\s*429\))[^\n]*usage limit reached|Print mode:\s*turn ended with error/gi;
+  /(?:ResourceExhausted,[ \t]*HTTP[ \t]*429|RESOURCE_EXHAUSTED[ \t]*\(code[ \t]*429\))[^\r\n]*usage limit reached|Print mode:[ \t]*turn ended with error/gi;
 
 function readLogFailure(markPath: string): { final: string; markEnd: number } | null {
   let fd: number;
@@ -34,11 +35,11 @@ function readLogFailure(markPath: string): { final: string; markEnd: number } | 
     const start = Math.max(0, size - LOG_TAIL_BYTES);
     const buf = Buffer.allocUnsafe(size - start);
     const got = readSync(fd, buf, 0, buf.length, start);
-    const tail = buf.subarray(0, got).toString("utf8");
+    const tail = buf.subarray(0, got).toString("latin1");
     LOG_QUOTA_ERR.lastIndex = 0;
     let lastEnd = -1;
     for (let m = LOG_QUOTA_ERR.exec(tail); m; m = LOG_QUOTA_ERR.exec(tail))
-      lastEnd = start + Buffer.byteLength(tail.slice(0, m.index + m[0].length), "utf8");
+      lastEnd = start + m.index + m[0].length;
     return lastEnd >= 0 ? { final: "ERROR", markEnd: lastEnd } : null;
   } catch {
     return null;

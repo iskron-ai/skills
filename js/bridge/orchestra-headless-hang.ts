@@ -13,6 +13,10 @@ import type { SeatHolder } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-runs.ts";
 
 const HANG_MS = Number(process.env[envName("HEADLESS_HANG_MS")]) || 15_000;
+const LOG_HANG_MS =
+  Number(process.env[envName("HEADLESS_LOG_HANG_MS")]) ||
+  Number(process.env[envName("HEADLESS_HANG_MS")]) ||
+  60_000;
 
 const sizeOf = (p: string): number => {
   try {
@@ -75,7 +79,7 @@ export async function endHung(
       return true;
     }
     if (found.markEnd > d.log_fail.mark_end) d.log_fail.mark_end = found.markEnd;
-    if (now - Date.parse(d.log_fail.at) < HANG_MS) return false;
+    if (now - Date.parse(d.log_fail.at) < LOG_HANG_MS) return false;
     d.final = found.final;
     d.final_at ??= d.log_fail.at;
   }
