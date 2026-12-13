@@ -30,7 +30,7 @@ import { createLogin } from "./login.ts";
 import { takeLostMarker } from "./marker.ts";
 import { createModels } from "./models.ts";
 import { createMoves } from "./moves.ts";
-import { applySessionDirToCall, resolveOracleExecution } from "./oracle-guard.ts";
+import { applySessionDirToCall, listedCollabOnly, resolveOracleExecution } from "./oracle-guard.ts";
 import type { Context } from "./plugin.ts";
 import { type EndEvent, type PutDown } from "./putdown.ts";
 import { startReaper } from "./reaper.ts";
@@ -369,7 +369,7 @@ export async function setupTools(
     seats.guard(sessionID, service, name, input ?? {}); // created archived: reads only (#11657)
     // No ceiling: the v2 execute context carries no abort signal.
     const args: Record<string, unknown> = { ...(input ?? {}) };
-    const held = launchBasis(sessionID, name, args, !!slot.holding);
+    const held = launchBasis(sessionID, name, args, !!slot.holding, listedCollabOnly(state.listed));
     if (held) return { content: held };
     const kept = await holder.keptStand(name, slot, sessionID, args, slots); // no register (#11463)
     if (kept) return { content: kept };
@@ -480,6 +480,7 @@ export async function setupTools(
       // A lead ends as by the launcher's revoke — its bridge takes the seat off; any other child's bridge goes down with it.
       if (!(slot.satelliteOf && leads.heard(child, "stopped", slot.place))) forget(child);
     },
+    collabOnly: () => listedCollabOnly(state.listed),
     listed: firstListed.then(() => listedKind(state.serverSeen, state.listed)),
     async stop() {
       stopped = true;

@@ -6,6 +6,7 @@ import {
   BRIDGE_SKILL,
   COVER,
   envName,
+  type NarrowBriefMode,
   ORACLE_WORDS,
   PRODUCT,
   REPO_SIGNS,
@@ -38,6 +39,22 @@ export const isNarrowMediatorCaps = (raw: string | undefined): boolean => {
 export function isMediatorCaps(raw: string | undefined): boolean {
   const set = parseCapSet(raw);
   return set.has("oracle") || set.has("collab") || set.has("secretary");
+}
+
+export function isCollabOnlyCaps(raw: string | undefined): boolean {
+  const set = parseCapSet(raw);
+  return (set.has("collab") || set.has("secretary")) && !set.has("case");
+}
+
+export function narrowBriefMode(raw: string | undefined): NarrowBriefMode | undefined {
+  const set = parseCapSet(raw);
+  if (!set.size) return undefined;
+  const hasOracle = set.has("oracle") && !set.has("graph");
+  const hasCollab = (set.has("collab") || set.has("secretary")) && !set.has("case");
+  if (hasOracle && hasCollab) return "oracle_collab";
+  if (hasOracle) return "oracle_case";
+  if (hasCollab) return "graph_collab";
+  return undefined;
 }
 
 const DEFAULT_SINGLE_DOOR = String(BRIDGE_SKILL) === String(PRODUCT);

@@ -6,6 +6,10 @@ import type { createChildren } from "./children.ts";
 import { STAND_TOOL } from "./satellite.ts";
 import type { Slot } from "./slot.ts";
 
+export const listedCollabOnly = (listed: readonly { name?: unknown }[]): boolean =>
+  listed.some((t) => t.name === toolName("collab")) &&
+  !listed.some((t) => t.name === toolName("case"));
+
 export function rootAllowsOracle(
   root: string,
   dir: string | null,

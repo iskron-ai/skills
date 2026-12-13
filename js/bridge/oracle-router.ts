@@ -17,6 +17,24 @@ import { apisOf } from "./realmapi.ts";
 import { bearer } from "./transport.ts";
 
 export type ModelTier = "decision" | "flash" | "craft" | "critique" | "architect";
+export type UsageSource =
+  "oracle.answer" | "oracle.classify" | "secretary.act" | "secretary.triage";
+
+export class QuotaExhaustedError extends Error {
+  readonly status = 402;
+  constructor(message = "usage_quota_exhausted") {
+    super(message);
+    this.name = "QuotaExhaustedError";
+  }
+}
+
+const PLATFORM_NAMESPACE_RE = /^@(?:fluence|z\.ai|justprosh)\//i;
+const LIGHT_BYOK_RE = /(?:flash|mini|lite|haiku|cheapest|routines)/i;
+
+export function isPersonalByokModel(id: string): boolean {
+  const trimmed = id.trim();
+  return /^@[^/]+\/.+/.test(trimmed) && !PLATFORM_NAMESPACE_RE.test(trimmed);
+}
 
 const DEFAULT_FAST_FLASH = [
   "deepseek-v4.1-flash",
@@ -79,7 +97,7 @@ export function oracleApiBases(): string[] {
   return [...new Set(out)];
 }
 
-async function resolveBearer(): Promise<string | null> {
+export async function resolveBearer(): Promise<string | null> {
   const cur = bearer();
   if (cur) return cur;
   const refreshed = await ensureAuth(null, { interactive: false }).catch(() => null);
@@ -104,18 +122,26 @@ async function catalogFor(base: string, token: string): Promise<Set<string> | nu
   return ids;
 }
 
-function candidatesForTier(tier: ModelTier, available: Set<string> | null): string[] {
+export function candidatesForTier(tier: ModelTier, available: Set<string> | null): string[] {
   const pinned = envOf(envName(TIER_ENV[tier]))?.trim();
   if (pinned) return [pinned];
   const prefs = TIER_PREFERENCES[tier];
   if (!available || !available.size) return prefs.slice(0, 3);
   const matched = prefs.filter((id) => available.has(id));
-  if (matched.length) return matched;
-  const bySuffix = prefs.flatMap((want) => {
-    const bare = want.replace(/^@[^/]+\//, "");
-    return [...available].filter((have) => have === bare || have.endsWith(`/${bare}`));
-  });
-  return bySuffix.length ? [...new Set(bySuffix)] : prefs.slice(0, 2);
+  let baseList: string[];
+  if (matched.length) baseList = matched;
+  else {
+    const bySuffix = prefs.flatMap((want) => {
+      const bare = want.replace(/^@[^/]+\//, "");
+      return [...available].filter((have) => have === bare || have.endsWith(`/${bare}`));
+    });
+    baseList = bySuffix.length ? [...new Set(bySuffix)] : prefs.slice(0, 2);
+  }
+  const seen = new Set(baseList);
+  const byok = [...available].filter((id) => isPersonalByokModel(id) && !seen.has(id));
+  const light = byok.filter((id) => LIGHT_BYOK_RE.test(id));
+  const rest = byok.filter((id) => !LIGHT_BYOK_RE.test(id));
+  return [...baseList, ...light, ...rest];
 }
 
 export interface TierCompletionResult {
@@ -132,12 +158,14 @@ export async function completeWithTier(
     sessionKey: string;
     maxTokens?: number;
     temperature?: number;
+    usageSource?: UsageSource;
   },
 ): Promise<TierCompletionResult> {
   const token = await resolveBearer();
   if (!token) throw new Error("no active authorization token");
   const bases = oracleApiBases();
   const errors: string[] = [];
+  let saw402 = false;
 
   for (const base of bases) {
     const available = await catalogFor(base, token);
@@ -145,7 +173,10 @@ export async function completeWithTier(
       const deadAt = deadChatModels.get(`${base}::${m}`);
       return !deadAt || Date.now() - deadAt > CATALOG_TTL_MS;
     });
+    let basePlatform402 = false;
+    let baseSaw402 = false;
     for (const model of models) {
+      if (basePlatform402 && !isPersonalByokModel(model)) continue;
       const res = await completeChat(
         base,
         {
@@ -161,6 +192,12 @@ export async function completeWithTier(
             "content-type": "application/json",
             "user-agent": `${CFG.clientName}/${BUILD}`,
             "x-session-id": opts.sessionKey,
+            ...(opts.usageSource
+              ? {
+                  "x-nks-usage-source": opts.usageSource,
+                  "x-nks-usage-surface": "mcp",
+                }
+              : {}),
           },
           signal: AbortSignal.timeout(Math.min(CFG.timeoutMs, 90_000)),
         },
@@ -172,6 +209,12 @@ export async function completeWithTier(
       if (!res.ok) {
         const body = (await res.text().catch(() => "")).slice(0, 180);
         errors.push(`${model}@HTTP ${res.status}: ${body}`);
+        if (res.status === 402) {
+          saw402 = true;
+          baseSaw402 = true;
+          if (!isPersonalByokModel(model)) basePlatform402 = true;
+          continue;
+        }
         if (res.status === 400 || res.status === 404) {
           deadChatModels.set(`${base}::${model}`, Date.now());
           continue;
@@ -184,6 +227,8 @@ export async function completeWithTier(
         return { completion: parsed, model: parsed.model || model, base };
       errors.push(`${model}: empty choices`);
     }
+    if (baseSaw402) break;
   }
+  if (saw402) throw new QuotaExhaustedError(errors.join("; ") || "usage_quota_exhausted");
   throw new Error(errors.join("; ") || "no routable model answered");
 }

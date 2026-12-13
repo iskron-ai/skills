@@ -253,7 +253,12 @@ async function flushInboundBatch(): Promise<void> {
         { role: "system", content: P.inboundTriage() },
         { role: "user", content: userMsg },
       ],
-      { sessionKey: ctx.sessionKey, maxTokens: 320, temperature: 0 },
+      {
+        sessionKey: ctx.sessionKey,
+        maxTokens: 320,
+        temperature: 0,
+        usageSource: "secretary.triage",
+      },
     );
     models.push(res.model);
     tokens = res.completion.usage?.total_tokens ?? 0;

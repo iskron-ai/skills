@@ -18,12 +18,16 @@ export const SPAWNED_FOR = {
       "spawned_for: привязка взятого места к этой сессии ещё не восстановлена после проходящего отказа; мост повторит её перед следующим вызовом. Этот вызов не выполнен; другое место или вызов без пары её не заменяют.",
     schema: () =>
       "Основание запуска: номер приглашения внутри дела и UUID дела. Регистрация должна подтвердить ту же пару; отказ не обходится другим именем или take.",
-    taken: (realm: string, room: string, invite: number) =>
-      `Тебя взяли по зову ${invite} дела ${room} в графе ${realm}: регистрация подтвердила пару. До любой работы войди в это дело — ${tool("case")}(action="join", realm="${realm}", room="${room}") — и прочти его постановку; не вошёл — не работай, скажи почему.`,
+    taken: (realm: string, room: string, invite: number, useCollab = false) =>
+      useCollab
+        ? `Тебя взяли по зову ${invite} дела ${room} в графе ${realm}: регистрация подтвердила пару. До любой работы войди в это дело и прочти поручение через ${tool("collab")}(realm="${realm}", room="${room}", what="Войти в дело по зову и прочесть постановку"); не вошёл — не работай, скажи почему.`
+        : `Тебя взяли по зову ${invite} дела ${room} в графе ${realm}: регистрация подтвердила пару. До любой работы войди в это дело — ${tool("case")}(action="join", realm="${realm}", room="${room}") — и прочти его постановку; не вошёл — не работай, скажи почему.`,
     gaveUp: (tries: number, room: string, invite: number) =>
       `spawned_for: регистрация ${tries} раз не подтвердила зов ${invite} дела ${room}; этот экземпляр плагина больше не пытается и места не занимает. Подъём не удался — повтор только новым зовом.`,
-    held: (place: string, realm: string, room: string, invite: number) =>
-      `Эта сессия уже стоит на месте ${place} по зову ${invite} дела ${room}: пара подтверждена, второе место не регистрирую. Войди в дело — ${tool("case")}(action="join", realm="${realm}", room="${room}") — до работы.`,
+    held: (place: string, realm: string, room: string, invite: number, useCollab = false) =>
+      useCollab
+        ? `Эта сессия уже стоит на месте ${place} по зову ${invite} дела ${room}: пара подтверждена, второе место не регистрирую. Войди в дело и прочти поручение через ${tool("collab")}(realm="${realm}", room="${room}", what="Войти в дело по зову и прочесть постановку") до работы.`
+        : `Эта сессия уже стоит на месте ${place} по зову ${invite} дела ${room}: пара подтверждена, второе место не регистрирую. Войди в дело — ${tool("case")}(action="join", realm="${realm}", room="${room}") — до работы.`,
   },
   en: {
     invalid: () =>
@@ -40,12 +44,16 @@ export const SPAWNED_FOR = {
       "spawned_for: the taken seat is not yet bound to this session again after a passing refusal; the bridge retries before the next call. This call did not run; another seat or a call without the pair does not replace it.",
     schema: () =>
       "Launch basis: the invitation number within its case and the case UUID. Register must confirm the same pair; do not bypass a refusal with another name or take.",
-    taken: (realm: string, room: string, invite: number) =>
-      `You were taken for invite ${invite} of case ${room} in graph ${realm}: register confirmed the pair. Before any work join that case — ${tool("case")}(action="join", realm="${realm}", room="${room}") — and read its assignment; not joined — do not work, say why.`,
+    taken: (realm: string, room: string, invite: number, useCollab = false) =>
+      useCollab
+        ? `You were taken for invite ${invite} of case ${room} in graph ${realm}: register confirmed the pair. Before any work enter that case and read its assignment via ${tool("collab")}(realm="${realm}", room="${room}", what="Enter the invited case and read the assignment"); not entered — do not work, say why.`
+        : `You were taken for invite ${invite} of case ${room} in graph ${realm}: register confirmed the pair. Before any work join that case — ${tool("case")}(action="join", realm="${realm}", room="${room}") — and read its assignment; not joined — do not work, say why.`,
     gaveUp: (tries: number, room: string, invite: number) =>
       `spawned_for: register did not confirm invite ${invite} of case ${room} ${tries} times; this plugin instance stops trying and takes no seat. The launch failed — only a new invitation retries it.`,
-    held: (place: string, realm: string, room: string, invite: number) =>
-      `This session already stands on place ${place} for invite ${invite} of case ${room}: the pair is confirmed, no second place is registered. Join the case — ${tool("case")}(action="join", realm="${realm}", room="${room}") — before any work.`,
+    held: (place: string, realm: string, room: string, invite: number, useCollab = false) =>
+      useCollab
+        ? `This session already stands on place ${place} for invite ${invite} of case ${room}: the pair is confirmed, no second place is registered. Enter the case and read its assignment via ${tool("collab")}(realm="${realm}", room="${room}", what="Enter the invited case and read the assignment") before any work.`
+        : `This session already stands on place ${place} for invite ${invite} of case ${room}: the pair is confirmed, no second place is registered. Join the case — ${tool("case")}(action="join", realm="${realm}", room="${room}") — before any work.`,
   },
 };
 

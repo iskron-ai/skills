@@ -18,7 +18,7 @@
           HOME: !!js process.env.HOME
           ISKRON_BRIDGE_TOKEN: !!js process.env.ISKRON_BRIDGE_TOKEN ?? ''
           ISKRON_BRIDGE_URL: !!js process.env.ISKRON_BRIDGE_URL ?? ''
-        toolCallTimeoutMs: 120000
+        toolCallTimeoutMs: 240000
 # Описания скиллов — до ~900 байт; по умолчанию каталог режет их на 500 знаках
 # вместе с триггерами в хвосте.
 - id: tool-skill

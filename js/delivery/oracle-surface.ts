@@ -56,6 +56,9 @@ export const ORACLE_PATTERNS = {
     /(?:с номерами|покажи номера|нужны номера|дай ссылки|назови номера|with numbers|show (?:ids|refs|numbers))/i,
   hideRefs:
     /(?:без номеров|не показывай номера|скрой номера|без айди|without numbers|hide (?:ids|refs|numbers)|no ids)/i,
+  quotaRefusal:
+    /(?:\b402\b|balance_out|usage_quota_exhausted|quota_exhausted|insufficient_balance|payment[\s_-]+required|закончились\s+(?:встроенные\s+)?токены|исчерпан\s+(?:лимит|баланс))/i,
+  hasByokGuidance: /(?:\/me\/providers|\/me\/companion#byok)/i,
 } as const;
 
 const RAW_MODE_TRIPLE_RE =
