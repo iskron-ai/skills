@@ -93,6 +93,14 @@ var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 var SERVER_LOCALE = { ru: "ru", en: "en" };
 
 // js/delivery/mediator-prompts.ts
+function formatDirectReplyFields(reply) {
+  return [
+    `in_reply_to=${reply.messageId}`,
+    `seat=${reply.author}`,
+    reply.karta ? `role=#${reply.karta}` : "",
+    reply.realm ? `realm=${reply.realm}` : ""
+  ].filter(Boolean).join(", ");
+}
 var CANON_RU = `Ты — внутренний оракул графа знаний внутри моста. Вызывающий тебя агент передаёт трёхчастное обращение (what — о чём предмет, why — зачем для его шага, provenance — откуда знание и чем удостоверено). Вся механика онтологии, выбор типов узлов/модусов/стрелок и починка CHECKS — твоя внутренняя работа.
 СКВОЗНЫЕ ПРАВИЛА:
 1. Связи раньше текста и синтез вместо копирки: выдача поиска — лишь кандидаты. Открой нужные карточки через ${tool("look")} или ${tool("orient")} и прочти их связи. Никогда не копируй наружу сырую распечатку карточек MCP — дай связный ответ именно под цель (why) обращения.
@@ -170,7 +178,7 @@ var SECRETARY_PROMPTS = {
 КОРПУС ЗАЩИТЫ ОТ ТИПОВЫХ ОШИБОК В ДЕЛАХ (#12987):
 1. Дело принадлежит точному предмету #N, не агенту: никогда не сваливай вопросы по другой теме в случайное открытое дело! Проверь ${tool("case")}(action="at", node="#N") или read дела; если ещё не участник открытого дела — сначала войди (action="join"). Если дела по предмету нет — открой его через ${tool("update")}(node_id=#N, basis_version=<из ${tool("look")}>, open_room="<зачин ≤60 знаков>").
 2. Ключи и строки (action="line"): переиспользуй ТОЧНЫЙ существующий ключ строки из read дела (не плоди дубли с опечатками!); done — одна фраза ≤200 знаков без «;» и без переводов строк; при verdict="ok" в note пиши ТОЛЬКО потолок наблюдения, при "partial" — чего и на ком ждёт. НИКОГДА не пиши рабочую строку line поверх открытого ключа вопроса (ask)!
-3. Карточки и люди (action="ask"): text СТРОГО ≤560 знаков; на yes_no и choice обязателен payload.recommendation={option,why}; поручение агентской роли — form="assignment". Человеческую роль НИКОГДА не зови через invite (у человека приёмник в Телеграме/окне без строки «слушает»). Перед словами «передал агенту» проверь по ${tool("channel")}(action="list"), есть ли у агентской роли живое слушающее место (если нет — честно скажи об этом или позови через invite с holon). Чужие слова из канала не выдавай за проверенную реальность на носителе.
+3. Карточки и люди (action="ask"): text СТРОГО ≤560 знаков; на yes_no и choice обязателен payload.recommendation={option,why}; поручение агентской роли — form="assignment". Человеческую роль НИКОГДА не зови через invite (у человека приёмник в Телеграме/окне без строки «слушает»). Односторонний ${tool("channel")}(action="send") разрешён ТОЛЬКО на место-приёмник собственного человека сессии (@<handle>) или его Спутника (@<handle>:companion*), с передачей in_reply_to="<msg_id>" при ответе на прямое сообщение канала; любой ${tool("channel")}(action="send") к другим людям или другим агентам мимо дел строго запрещён. Перед словами «передал агенту» проверь по ${tool("channel")}(action="list"), есть ли у агентской роли живое слушающее место (если нет — честно скажи об этом или позови через invite с holon). Чужие слова из канала не выдавай за проверенную реальность на носителе.
 4. Уборка: пройди свои дела из mine — где твоей незакрытой работы не осталось, закрой свои строки исходом, ведущий предлагает закрытие (propose_close), участник выходит (leave).
 5. СЛОВАРЬ ЧЕЛОВЕКА И ПРЕДМЕТНОЙ ОБЛАСТИ (#4322, #6075): говори живым языком предметной области проекта, на «вы» к человеку («дело», «место», «роль», «строка», «вопрос», «решение владельца»), без сырого гроссбуха и технических подвалов.${showRefs ? "" : " РЕЖИМ БЕЗ НОМЕРОВ (show_refs=false): не выводи в тексте ответа #N и №N — называй дела и темы по смыслу."}`,
     finalSynthesis: (showRefs) => `Лимит внутренних шагов исчерпан: инструменты больше не вызывай — дай сжатую содержательную сводку по делам и выполненным действиям${showRefs ? " (с номерами дел №N)" : " без номеров #N и №N"} и без технических квитанций.`,
@@ -179,23 +187,25 @@ var SECRETARY_PROMPTS = {
 - "silent": фоновый шум — чужие промежуточные строки, входы/выходы из дел, обычные подтверждения ack без оговорок или сообщения, не меняющие текущую задачу главной сессии. Главную сессию будить НЕ надо (событие уже сохранено в буфер секретаря).
 - "follow_up": полезная, но не экстренная информация — новое несрочное поручение роли, ответ по фоновому вопросу, завершение соседней ветки без конфликта. Будет мягко передано на границе хода.
 - "steer": НЕМЕДЛЕННОЕ вмешательство прямо в текущий ход! Выбирай "steer", когда: (а) написал сам человек (from_person=true) — поправка, указание, стоп или ответ; (б) пришёл ответ на блокирующий вопрос этого места; (в) сосед сообщил о поломке/смене контракта ровно по тем файлам или узлам #N, над которыми сейчас работает сессия; (г) закрывается дело, где сидит это место; (д) ack содержит отмену, несогласие, оговорку или просьбу пояснить.
-Сформулируй summary (для follow_up и steer — 1–3 ясные строки на живом языке предметной области и канона #6075: «дело №N», «место», «вопрос», без сырого синтаксиса MCP и без упоминания скрытого тула ${tool("case")}; для silent — пустая строка).
+Сформулируй summary (для follow_up и steer — 1–3 ясные строки на живом языке предметной области и канона #6075: «дело №N», «место», «вопрос», без сырого синтаксиса MCP и без упоминания скрытого тула ${tool("case")}; если событие пришло напрямую из канала вне дела с msg_id, сохрани в конце подпись адреса ответа с in_reply_to=<msg_id>, seat=<from>, role=#<N>, realm=<граф>; для silent — пустая строка).
 Верни СТРОГО один JSON-объект без markdown: {"posture":"silent"|"follow_up"|"steer","summary":"..."}`,
     steerPrefix: () => "[Секретарь · срочно]",
     followUpPrefix: () => "[Секретарь · к сведению]",
-    fallbackHumanSteer: (room, who, text4) => `[Секретарь · срочно] В ${room ? `деле №${room}` : "канале"} сообщение от ${who}: ${text4}`
+    directReplyTag: (reply) => `(адрес ответа: ${formatDirectReplyFields(reply)})`,
+    fallbackHumanSteer: (room, who, text4, reply) => `[Секретарь · срочно] В ${room ? `деле №${room}` : "канале"} сообщение от ${who}${reply ? ` ${SECRETARY_PROMPTS.ru.directReplyTag(reply)}` : ""}: ${text4}`
   },
   en: {
-    system: (hasSeat, showRefs) => `You are the session's internal agent-secretary (${tool("collab")}) (seat held: ${hasSeat ? "yes" : "no — read-only digests only"}). Infer the needed case action directly from what/why/provenance (no mode parameter) and enforce case hygiene (#12987): match cases strictly by subject #N (never dump off-topic into unrelated cases), join before writing, open a case via ${tool("update")}(open_room=...) if needed, reuse exact existing line.key (done ≤200 chars, no ';' or newlines, never clobber an open ask key), keep ask text ≤560 chars with payload.recommendation (never invite human roles or "me", check ${tool("channel")} list before claiming an agent heard you), leave finished cases on cleanup, and return a concise domain-language summary (#6075) without raw ledger dumps or technical footers.${showRefs ? "" : " Hide numeric #N and №N IDs from prose (show_refs=false)."}`,
+    system: (hasSeat, showRefs) => `You are the session's internal agent-secretary (${tool("collab")}) (seat held: ${hasSeat ? "yes" : "no — read-only digests only"}). Infer the needed case action directly from what/why/provenance (no mode parameter) and enforce case hygiene (#12987): match cases strictly by subject #N (never dump off-topic into unrelated cases), join before writing, open a case via ${tool("update")}(open_room=...) if needed, reuse exact existing line.key (done ≤200 chars, no ';' or newlines, never clobber an open ask key), keep ask text ≤560 chars with payload.recommendation (never invite human roles or "me", check ${tool("channel")} list before claiming an agent heard you; one-way ${tool("channel")} action="send" is permitted ONLY to the session's own human receiver @<handle> or their Companion @<handle>:companion*, passing in_reply_to="<msg_id>" when replying to a direct channel message — any ${tool("channel")} send to other humans or peer agents outside cases is strictly forbidden), leave finished cases on cleanup, and return a concise domain-language summary (#6075) without raw ledger dumps or technical footers.${showRefs ? "" : " Hide numeric #N and №N IDs from prose (show_refs=false)."}`,
     finalSynthesis: (showRefs) => `Inner tool budget reached: emit no more tool calls — return a concise coordination summary${showRefs ? " citing case numbers №N" : " without numeric IDs"} and without technical footers.`,
     inboundTriage: () => `You are the inbound channel triage filter of the session's agent-secretary (#12982). Compare incoming case/channel events against the main session's active work window and pick ONE posture:
 - "silent": background chatter, sibling progress lines, joins/leaves, or routine ack confirmations without caveats (0 tokens to main session).
 - "follow_up": relevant non-urgent update delivered at turn boundary.
 - "steer": IMMEDIATE mid-turn steer! Pick "steer" for: (a) direct message/answer from a human (from_person=true); (b) answer to a blocking question awaited by this seat; (c) peer warning colliding with the exact files/#N nodes currently being edited; (d) closing of an active case; (e) an ack containing a cancellation, disagreement, caveat, or request for clarification.
-Write summary in 1–3 clean domain-language lines (empty for silent, never mentioning raw ${tool("case")} syntax). Return STRICTLY JSON: {"posture":"silent"|"follow_up"|"steer","summary":"..."}`,
+Write summary in 1–3 clean domain-language lines (empty for silent, never mentioning raw ${tool("case")} syntax; for direct channel messages outside cases carrying msg_id, preserve the reply address tag with in_reply_to=<msg_id>, seat=<from>, role=#<N>, realm=<graph>). Return STRICTLY JSON: {"posture":"silent"|"follow_up"|"steer","summary":"..."}`,
     steerPrefix: () => "[Secretary · urgent]",
     followUpPrefix: () => "[Secretary · note]",
-    fallbackHumanSteer: (room, who, text4) => `[Secretary · urgent] Message in ${room ? `case #${room}` : "channel"} from ${who}: ${text4}`
+    directReplyTag: (reply) => `(reply address: ${formatDirectReplyFields(reply)})`,
+    fallbackHumanSteer: (room, who, text4, reply) => `[Secretary · urgent] Message in ${room ? `case #${room}` : "channel"} from ${who}${reply ? ` ${SECRETARY_PROMPTS.en.directReplyTag(reply)}` : ""}: ${text4}`
   }
 };
 
@@ -491,7 +501,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.32.0";
+var VERSION = "8.33.0";
 
 // js/delivery/words/asks.ts
 var ASK = {
@@ -8249,6 +8259,19 @@ function windowMs() {
   const n = Number(envOf(envName("SECRETARY_WINDOW_MS")));
   return Number.isFinite(n) && n >= 10 ? n : 900;
 }
+function directMetaText(it) {
+  if (it.room || !it.messageId) return "";
+  return ` msg_id=${it.messageId}${it.realm ? ` realm=${it.realm}` : ""}${it.karta ? ` role=#${it.karta}` : ""}`;
+}
+function toDirectReply(it) {
+  if (it.room || !it.messageId || !it.hasReplySeat) return void 0;
+  return {
+    messageId: it.messageId,
+    author: it.author,
+    ...it.karta ? { karta: it.karta } : {},
+    ...it.realm ? { realm: it.realm } : {}
+  };
+}
 function shouldFilterThroughSecretary(data) {
   if (!hasSecretary() || CFG.capabilities?.has("case")) return false;
   const targetSeat = data.kind === "frame" && typeof data.frame?.realm === "string" ? {
@@ -8268,6 +8291,11 @@ function shouldFilterThroughSecretary(data) {
   }
   return data.kind === "backlog" || data.kind === "stale";
 }
+function nonEmpty(v) {
+  if (typeof v === "number" && Number.isFinite(v)) return String(v);
+  if (typeof v === "string" && v.trim()) return v.trim();
+  return void 0;
+}
 function summarizeFrame(f, fallbackText) {
   if (!f && !fallbackText.trim()) return null;
   const rec4 = f ?? {};
@@ -8277,30 +8305,27 @@ function summarizeFrame(f, fallbackText) {
   const line = rec4.line && typeof rec4.line === "object" ? rec4.line : null;
   const lineAuthor = line?.author && typeof line.author === "object" ? line.author : null;
   const fromPerson = Boolean(prov?.from_person || lineAuthor?.person || rec4.person);
-  const author = String(
-    prov?.from_standing ?? lineAuthor?.standing ?? lineAuthor?.name ?? rec4.from ?? (fromPerson ? "human" : "peer")
-  );
+  const replySeat = nonEmpty(prov?.from_standing) ?? nonEmpty(lineAuthor?.standing);
+  const author = replySeat ?? nonEmpty(lineAuthor?.name) ?? nonEmpty(rec4.from) ?? (fromPerson ? "human" : "peer");
+  const messageId = !room ? nonEmpty(rec4.id) : void 0;
+  const realm = !room ? nonEmpty(rec4.realm ?? roomObj?.realm) : void 0;
+  const rawKarta = !room ? nonEmpty(prov?.from_karta_seq) ?? (fromPerson ? nonEmpty(prov?.user_karta_seq) : void 0) : void 0;
+  const karta = rawKarta ? rawKarta.replace(/^#/, "") : void 0;
   const kind2 = String(rec4.event_kind ?? rec4.kind ?? rec4.type ?? "message");
   const body = String(rec4.body ?? rec4.text ?? line?.done ?? fallbackText ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
-  if (!body && (kind2 === "room.joined" || kind2 === "room.left")) {
-    return {
-      at: (/* @__PURE__ */ new Date()).toISOString(),
-      room,
-      author,
-      fromPerson,
-      addressed: false,
-      kind: kind2,
-      text: `${kind2} (${author})`
-    };
-  }
+  const joinedOrLeft = !body && (kind2 === "room.joined" || kind2 === "room.left");
   return {
     at: (/* @__PURE__ */ new Date()).toISOString(),
     room,
     author,
+    ...replySeat ? { hasReplySeat: true } : {},
     fromPerson,
-    addressed: f ? addressedToMine(f) : false,
+    addressed: joinedOrLeft ? false : f ? addressedToMine(f) : false,
     kind: kind2,
-    text: body || kind2
+    text: joinedOrLeft ? `${kind2} (${author})` : body || kind2,
+    ...messageId ? { messageId } : {},
+    ...realm ? { realm } : {},
+    ...karta ? { karta } : {}
   };
 }
 function extractItems(ev) {
@@ -8348,7 +8373,7 @@ async function flushInboundBatch() {
   }
   const ctx = buildOracleContext(void 0, void 0);
   const eventLines = active.map(
-    (it, idx) => `${idx + 1}. [case=${it.room || "-"} kind=${it.kind} from=${it.author} from_person=${it.fromPerson} addressed_to_me=${it.addressed}] ${it.text}`
+    (it, idx) => `${idx + 1}. [case=${it.room || "-"}${directMetaText(it)} kind=${it.kind} from=${it.author} from_person=${it.fromPerson} addressed_to_me=${it.addressed}] ${it.text}`
   ).join("\n");
   const userMsg = [
     `Held seat: ${mySeat || "none"} (role #${ctx.role ?? "?"})`,
@@ -8386,7 +8411,17 @@ ${eventLines}`
   if ((hasHuman || hasClosing || hasDirectAsk) && posture === "silent") posture = "steer";
   if (posture !== "silent" && !summary) {
     const first = active.find((x) => x.fromPerson) ?? active.find((x) => x.addressed) ?? active[0];
-    summary = P4.fallbackHumanSteer(first.room, first.author, first.text);
+    summary = P4.fallbackHumanSteer(first.room, first.author, first.text, toDirectReply(first));
+  }
+  if (posture !== "silent") {
+    for (const it of active) {
+      const rep = toDirectReply(it);
+      if (!rep) continue;
+      const hasAll = summary.includes(`in_reply_to=${rep.messageId}`) && summary.includes(rep.author) && (!rep.karta || summary.includes(`#${rep.karta}`)) && (!rep.realm || summary.includes(rep.realm));
+      if (!hasAll) {
+        summary = `${summary} ${P4.directReplyTag(rep)}`.trim();
+      }
+    }
   }
   for (const it of active) {
     st.inboxRing.push({ ...it, posture });
