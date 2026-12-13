@@ -7,23 +7,33 @@ import { createHash } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { COVER, ID_PREFIX, ORACLE_PROMPTS, PRODUCT, tool, VERSION } from "../delivery/index.ts";
+import {
+  COVER,
+  ID_PREFIX,
+  ORACLE_PROMPTS,
+  PRODUCT,
+  SPAWN_LINE,
+  tool,
+  VERSION,
+} from "../delivery/index.ts";
 import { findBindingUpward } from "../shared/binding.ts";
 import { sameDir } from "../shared/canon.ts";
 import { canonFolder } from "../shared/folderreg.ts";
 import { words } from "../shared/lang.ts";
-import { spawnDetachedMemorySync } from "../shared/memory-hook-spawn.ts";
+import { isDelegatedHookPayload, spawnDetachedMemorySync } from "../shared/memory-hook-spawn.ts";
 import { runIn } from "../shared/scope.ts";
 import { authDirFromEnv } from "../shared/standings.ts";
 import { callTool } from "./call.ts";
 import { CFG, readArgs, setConfig } from "./config.ts";
 import { startEngine } from "./engine.ts";
+import { sessionOfBridge } from "./holdrecord.ts";
 import { initializeSession } from "./initialize.ts";
 import {
   consumePendingTurn,
   swapPendingTurnWatermark,
   withFileLock,
 } from "./memory-turn-ledger.ts";
+import { type ActorTier, actorTier } from "./mind-fence.ts";
 import { runOracleCall } from "./oracle.ts";
 import {
   extractVisibleSpokenEntry,
@@ -65,6 +75,7 @@ export interface MemorySyncRequest {
   userPrompt?: string;
   previousAssistantReply?: string;
   transcriptPath?: string;
+  delegated?: boolean;
 }
 
 export interface ExtractedMemoryDialogue {
@@ -160,6 +171,7 @@ function transcriptCalledOracleSinceLastUser(transcriptPath?: string): boolean {
 }
 
 export function extractMemoryHookDialogue(req: MemorySyncRequest): ExtractedMemoryDialogue | null {
+  if (isDelegatedHookPayload(req)) return null;
   const entries = readVisibleTranscriptEntries(req.transcriptPath);
 
   const dirKey = canonFolder(req.cwd);
@@ -183,7 +195,13 @@ export function extractMemoryHookDialogue(req: MemorySyncRequest): ExtractedMemo
         assistantCutoff = entries.length - 1;
       }
     }
-    if (!userWord || userWord.length < 4 || userWord.startsWith("/")) return null;
+    if (
+      !userWord ||
+      userWord.length < 4 ||
+      userWord.startsWith("/") ||
+      userWord.startsWith(SPAWN_LINE)
+    )
+      return null;
 
     let lastAssistant = req.previousAssistantReply?.trim() ?? "";
     if (!lastAssistant) {
@@ -213,7 +231,7 @@ export function extractMemoryHookDialogue(req: MemorySyncRequest): ExtractedMemo
   // session_end / Stop: accept in-memory turn pair (OpenCode) or JSONL transcript tail.
   if (!entries.length && req.userPrompt?.trim()) {
     const u = req.userPrompt.trim();
-    if (u.length < 4 || u.startsWith("/")) return null;
+    if (u.length < 4 || u.startsWith("/") || u.startsWith(SPAWN_LINE)) return null;
     const a = req.previousAssistantReply?.trim() ?? "";
     const tail = [`[user] ${u.slice(0, 900)}`, a ? `[assistant] ${a.slice(0, 900)}` : ""]
       .filter(Boolean)
@@ -245,8 +263,9 @@ export function memoryTarget(
   target: unknown,
   project: string | undefined,
   mind: string | null,
+  tier: ActorTier = actorTier(),
 ): string | null {
-  if (target === "mind") return mind;
+  if (target === "mind") return tier === "root" ? mind : null;
   return project || null;
 }
 
@@ -257,6 +276,8 @@ async function flushMemoryCandidate(
   trigger: "user_word" | "session_end",
   extraFingerprints: (string | undefined)[] = [],
 ): Promise<boolean> {
+  const tier = actorTier(req.cwd);
+  if (tier !== "root") return false;
   const bound = findBindingUpward(req.cwd, { ...COVER, noMigrate: true }, authDir);
   const project = bound?.data.graph;
   let mind: string | null = null;
@@ -278,10 +299,10 @@ async function flushMemoryCandidate(
   if (!what) return false;
   // Routing (#13150): the human's own step-by-step ways and preferences go to mind, never to the
   // project's graph; confirm the account's own mind before writing there, even in a bound folder.
-  if (parsed.target_realm === "mind" && !mind) {
+  if (parsed.target_realm === "mind" && tier === "root" && !mind) {
     mind = await resolveOwnMindAddress();
   }
-  const realm = memoryTarget(parsed.target_realm, project, mind);
+  const realm = memoryTarget(parsed.target_realm, project, mind, tier);
   if (!realm) return false;
   const why =
     typeof parsed.why === "string" && parsed.why.trim()
@@ -340,6 +361,7 @@ async function flushMemoryCandidate(
 }
 
 export async function executeMemorySync(req: MemorySyncRequest): Promise<boolean> {
+  if (actorTier(req.cwd) !== "root" || isDelegatedHookPayload(req)) return false;
   const authDir = req.authDir || CFG.authDir || authDirFromEnv();
   if (req.trigger === "user_word") {
     const dialogue = extractMemoryHookDialogue(req);
@@ -381,20 +403,43 @@ export function triggerDaemonMemorySync(
   authDir: string,
   req: MemorySyncRequest,
 ): void {
+  const delegated = Boolean(req.delegated) || isDelegatedHookPayload(req);
+  if (delegated) return;
+  if (req.sessionId) {
+    for (const engine of engines.values()) {
+      if (!engine.scope) continue;
+      const sid = runIn(engine.scope, () => sessionOfBridge());
+      if (sid && sid === req.sessionId) {
+        if (runIn(engine.scope, () => actorTier(req.cwd) !== "root")) return;
+        void runIn(engine.scope, () =>
+          executeMemorySync({ ...req, authDir, delegated: false }),
+        ).catch(() => {});
+        return;
+      }
+    }
+  }
   let picked: BridgeSession | null = null;
   for (const engine of engines.values()) {
     if (!engine.scope || !engine.origin) continue;
-    if (sameDir(engine.origin.cwd, req.cwd)) {
-      picked = engine;
-      if (runIn(engine.scope, () => Boolean(state.standing))) break;
-    }
+    if (!sameDir(engine.origin.cwd, req.cwd)) continue;
+    const eligible = runIn(engine.scope, () => {
+      if (actorTier(req.cwd) !== "root") return false;
+      const boundSid = sessionOfBridge();
+      if (req.sessionId && boundSid !== req.sessionId) return false;
+      return true;
+    });
+    if (!eligible) continue;
+    picked = engine;
+    if (runIn(engine.scope, () => Boolean(state.standing))) break;
   }
   if (picked?.scope) {
-    void runIn(picked.scope, () => executeMemorySync({ ...req, authDir })).catch(() => {});
+    void runIn(picked.scope, () => executeMemorySync({ ...req, authDir, delegated: false })).catch(
+      () => {},
+    );
     return;
   }
   // Never start an engine or timers in the daemon's root scope: spawn a short-lived detached worker.
-  spawnDetachedMemorySync({ ...req, authDir });
+  spawnDetachedMemorySync({ ...req, authDir, delegated: false });
 }
 
 /** CLI entry (`node bridge memory-sync`) reading JSON payload from stdin for detached hook runs. */

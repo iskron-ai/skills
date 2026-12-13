@@ -28,10 +28,13 @@ import {
 import { composeOraclePrompt, decideOraclePlan, policyPlanForBranch } from "./oracle-decision.ts";
 import {
   epistemicCeilingFromProvenance,
-  guardOracleToolCall,
+  guardOracleInnerCall,
   hasChecksWarning,
   hasOwnerAuthority,
+  isOracleWriteCall,
   type OracleBranch,
+  postPlanDelegatedMindRefusal,
+  preflightDelegatedOracleMind,
   READ_ORACLE_TOOLS,
   WRITE_ORACLE_TOOLS,
 } from "./oracle-guards.ts";
@@ -42,6 +45,8 @@ import {
   ensureUpstreamSchemas,
   ESCALATE_TOOL,
   extractRefs,
+  finalizeUpstreamOracleReply,
+  narrowReadOnlyToolDef,
   recordOracleTrace,
   toToolDef,
 } from "./oracle-schemas.ts";
@@ -90,58 +95,44 @@ export async function runOracleCall(
     sessionId: ledgerSid,
   });
   const breaker = checkMediatorCircuitBreaker(baseContext.mediator_chain ?? [], "oracle");
-  if (breaker.blocked) {
+  if (breaker.blocked)
     return oracleErr(msg.id, words(ORACLE_WORDS).refuseMediatorCycle(breaker.chainLabel));
-  }
-  // Delegate directly to upstream nks-mcp when it advertises the graph oracle (#12984, #12993).
-  const upstreamReply = await callUpstreamMediator(
-    ORACLE_TOOL_NAME,
-    {
-      what,
-      why: why || what,
-      provenance,
-      realm,
-      show_refs: showRefs,
-      client_context: baseContext,
-    },
-    msg.id,
+  const preMind = await preflightDelegatedOracleMind(
+    baseContext.actor_tier,
+    realm,
+    baseContext.trigger,
+    combinedInquiry,
   );
+  if (preMind.refusal) return oracleErr(msg.id, preMind.refusal);
+  // Delegate directly to upstream nks-mcp when it advertises the graph oracle (#12984, #12993).
+  const upstreamArgs = {
+    what,
+    why: why || what,
+    provenance,
+    realm,
+    show_refs: showRefs,
+    client_context: baseContext,
+  };
+  const upstreamReply = preMind.mindTarget
+    ? null
+    : await callUpstreamMediator(ORACLE_TOOL_NAME, upstreamArgs, msg.id);
   if (upstreamReply) {
-    const upContent = upstreamReply.result?.content;
-    const upText = Array.isArray(upContent)
-      ? upContent.map((c: { text?: string }) => String(c?.text ?? "")).join("\n")
-      : "";
-    if (!upstreamReply.result?.isError) {
-      if (trigger === "tool") markPendingTurnAnswered(effectiveAuthDir, ctx.dir, ledgerSid);
-      if (upText) {
-        saveOracleTurn(ctx.sessionKey, {
-          at: new Date().toISOString(),
-          mode: String(upstreamReply.result?._meta?.[method("mediator")]?.branch ?? "upstream"),
-          model: "upstream",
-          intent: combinedInquiry,
-          ...(provenance ? { provenance } : {}),
-          readNodes: extractRefs(upText),
-          writtenNodes: [],
-          answer: upText.slice(0, 1200),
-        });
-      }
-    }
-    recordOracleTrace({
-      at: new Date().toISOString(),
-      session: ctx.sessionKey,
-      delegated: "nks-mcp",
+    return finalizeUpstreamOracleReply(upstreamReply, {
       trigger: baseContext.trigger,
-      show_refs: showRefs,
-      ms: Date.now() - started,
-    });
-    return withPendulum(upstreamReply, `${what} ${why}`, baseContext.trigger ?? "tool", {
+      authDir: effectiveAuthDir,
+      dir: ctx.dir,
+      ledgerSid,
+      sessionKey: ctx.sessionKey,
+      combinedInquiry,
       provenance,
+      showRefs,
+      started,
+      whatWhy: `${what} ${why}`,
     });
   }
 
   const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
   const explicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))].slice(0, 8);
-
   const readSet = new Set<string>(explicitIds);
   const writtenSet = new Set<string>();
   let sawTruncatedConnections = false;
@@ -228,7 +219,13 @@ export async function runOracleCall(
   }
 
   const branch: OracleBranch = plan.branch;
-  const canWrite = ["record", "design", "reconcile"].includes(branch);
+  const planRefusal = postPlanDelegatedMindRefusal(
+    clientContext.actor_tier,
+    preMind.mindTarget,
+    branch,
+  );
+  if (planRefusal) return oracleErr(msg.id, planRefusal);
+  const canWrite = !preMind.mindTarget && ["record", "design", "reconcile"].includes(branch);
   const witness = {
     present: ctx.transcriptPresent,
     sawExec: ctx.transcriptSawExec,
@@ -243,8 +240,7 @@ export async function runOracleCall(
   const baseTools = allowedNames
     .map((n) => schemas.get(n))
     .filter((s): s is CachedToolSchema => Boolean(s))
-    .map(toToolDef);
-
+    .map((s) => toToolDef(s, !canWrite));
   const historyBlock = ctx.history.length
     ? ctx.history
         .map(
@@ -259,7 +255,6 @@ export async function runOracleCall(
   ]
     .filter(Boolean)
     .join("\n\n");
-
   const userEnvelope = [
     `Three-part inquiry (Triputi):`,
     `- Subject (what): ${what}`,
@@ -276,7 +271,6 @@ export async function runOracleCall(
   const usedModels: string[] = plan.decisionModel ? [plan.decisionModel] : [];
   let totalSteps = 0;
   let totalTokens = 0;
-
   const runLoop = async (
     tier: ModelTier,
     sysPrompt: string,
@@ -287,9 +281,9 @@ export async function runOracleCall(
     const loopTools = [
       ...(allowWriteNow
         ? baseTools
-        : baseTools.filter((t) =>
-            (READ_ORACLE_TOOLS as readonly string[]).includes(t.function.name),
-          )),
+        : baseTools
+            .filter((t) => (READ_ORACLE_TOOLS as readonly string[]).includes(t.function.name))
+            .map(narrowReadOnlyToolDef)),
       ...(allowEscalate ? [ESCALATE_TOOL] : []),
     ];
     const messages: ChatMessage[] = [
@@ -325,13 +319,14 @@ export async function runOracleCall(
           return { text: choice.content ?? "", escalated: String(parsedArgs.reason ?? "conflict") };
         }
         if (!parsedArgs.realm) parsedArgs.realm = realm;
-        const guardErr = guardOracleToolCall(
+        const guardErr = await guardOracleInnerCall(
           tc.function.name,
           parsedArgs,
           branch,
           provenance,
           witness,
           clientContext.trigger,
+          clientContext.actor_tier,
         );
         if (guardErr) {
           messages.push({ role: "tool", tool_call_id: tc.id, content: guardErr });
@@ -341,7 +336,7 @@ export async function runOracleCall(
         if (!mcpAns.isError && ORACLE_PATTERNS.truncatedPage.test(mcpAns.text)) {
           sawTruncatedConnections = true;
         }
-        const isWrite = (WRITE_ORACLE_TOOLS as readonly string[]).includes(tc.function.name);
+        const isWrite = isOracleWriteCall(tc.function.name, parsedArgs);
         for (const r of extractRefs(JSON.stringify(parsedArgs))) readSet.add(r);
         if (isWrite && !mcpAns.isError) {
           orientCache.delete(cacheKey);
@@ -384,9 +379,9 @@ export async function runOracleCall(
       const weaveSeed = `${userEnvelope}\n\n--- Architect specification ---\n${arch.text}`;
       const woven = await runLoop(
         "craft",
-        composeOraclePrompt(plan, "architectWeave", true, ceiling, ownerWord, showRefs),
+        composeOraclePrompt(plan, "architectWeave", canWrite, ceiling, ownerWord, showRefs),
         weaveSeed,
-        true,
+        canWrite,
         false,
       );
       rawAnswer = woven.text || arch.text;
@@ -422,13 +417,11 @@ export async function runOracleCall(
   } catch (e) {
     return oracleErr(msg.id, words(ORACLE_WORDS).noApi((e as Error).message));
   }
-
   for (const r of extractRefs(rawAnswer)) readSet.add(r);
   const caseSeqs = extractCaseRefs(`${what} ${why} ${provenance} ${rawAnswer}`);
   const allNodeSeqs = [...new Set([...readSet, ...writtenSet])]
-    .map((s) => Number(s))
+    .map(Number)
     .filter((n) => Number.isInteger(n) && n > 0);
-
   const answerText = sanitizeMediatorProse(rawAnswer, showRefs);
   const completeness = sawTruncatedConnections
     ? `\n\n${words(ORACLE_WORDS).completenessNote(showRefs)}`
@@ -438,7 +431,6 @@ export async function runOracleCall(
       ? `\n\n${words(ORACLE_PROMPTS).agentCapsule(plan.agentCapsule)}`
       : "";
   const finalOut = `${answerText}${completeness}${capsuleText}`.trim();
-
   if (trigger === "tool") markPendingTurnAnswered(effectiveAuthDir, ctx.dir, ledgerSid);
   saveOracleTurn(ctx.sessionKey, {
     at: new Date().toISOString(),
@@ -477,7 +469,6 @@ export async function runOracleCall(
     ...(plan.rationale ? { rationale: plan.rationale } : {}),
     ...telemetry,
   });
-
   return withPendulum(
     {
       jsonrpc: "2.0",

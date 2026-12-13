@@ -77,6 +77,9 @@ export function rememberBasis(a: Record<string, unknown>, pair: SpawnedFor | und
   }
 }
 
+/** Whether this session has registered a spawned_for launch pair (#13173, #13174). */
+export const hasRememberedSpawn = (): boolean => Boolean(S.pair);
+
 /** Replay only to the exact graph/role, never to another seat's scope. */
 export function registeredBasis(a: { realm?: unknown; karta?: unknown }): Record<string, unknown> {
   return S.target === targetOf(a) && S.pair ? { spawned_for: S.pair } : {};

@@ -47,6 +47,7 @@ import { initializeSession } from "./initialize.ts";
 import { returnLaunchSeat } from "./launchreturn.ts";
 import { localLeave } from "./leave.ts";
 import { isMediatorCall, runMediatorCall } from "./mediators.ts";
+import { refuseDelegatedMindWrite } from "./mind-fence.ts";
 import { annotateToolList } from "./moment.ts";
 import { narrowToolList, outsideSetRefusal } from "./narrow.ts";
 import { localHalted } from "./orderhalt.ts";
@@ -231,6 +232,7 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
         await resumeByOrigin(prior).catch((e: Error) => log(`deferred return: ${e.message}`));
       await returnLaunchSeat(msg); // a launch's continuation takes its run's seat back first
       if (isStand) {
+        if (await refuseDelegatedMindWrite(msg)) return;
         emit(await standForHarness(msg, withNotice));
         return;
       }
@@ -258,12 +260,13 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
       const onChannel =
         hasId && msg.method === "tools/call" && msg.params?.name === tool("channel");
       const takes = onChannel && ["connect", "mint", "register"].includes(String(ch.action));
+      if (takes && ch.action === "register" && ch.spawned_for)
+        rememberBasis(ch, parseSpawn(ch.spawned_for));
+      if (!isMediatorCall(msg) && (await refuseDelegatedMindWrite(msg))) return;
       // One standing per bridge (graph @nks/nks-dev, node #5154); realms compared in one form
       // (node #5838); a seat-taking move goes as @owner/slug before any check (#8677, hearing.ts).
       if (takes && ch.realm != null) ch.realm = await seatRealm(ch.realm);
       else if (onChannel) await resolveAgainstLed(ch.realm);
-      if (takes && ch.action === "register" && ch.spawned_for)
-        rememberBasis(ch, parseSpawn(ch.spawned_for));
       // A satellite bridge moves only its own .sub-N seat.
       const satWord =
         hasId && msg.method === "tools/call" && msg.params?.name === tool("channel")

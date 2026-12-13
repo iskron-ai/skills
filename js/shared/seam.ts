@@ -130,6 +130,7 @@ export interface SeamLifecycleHookRequest {
   termination_reason?: string;
   context_restored?: boolean;
   capabilities?: string;
+  delegated?: boolean;
 }
 
 export interface SeamAgyHookRequest {
@@ -151,6 +152,8 @@ export interface SeamAgyHookRequest {
   transcript_path?: string;
   /** True once on the first PreInvocation after a new CHECKPOINT compaction entry (#12141, #12944). */
   context_restored?: boolean;
+  capabilities?: string;
+  delegated?: boolean;
 }
 
 export interface SeamHookResponse {
@@ -281,6 +284,8 @@ export const HARNESS_TRANSCRIPT_ENV = envName("HARNESS_TRANSCRIPT");
 export const BRIDGE_CAPABILITIES_ENV = envName("BRIDGE_CAPABILITIES");
 /** Optional undocumented developer oracle switch (#12993): session-scoped, never inherited by a daemon. */
 export const DEV_ORACLE_ENV = envName("DEV_ORACLE");
+/** Background worker launch basis (#13173): session-scoped, never inherited by a daemon. */
+export const SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 /** A session environment key: its value is the harness's, not the daemon's. */
 export const isSessionEnvKey = (k: string): boolean =>
@@ -315,6 +320,7 @@ export function daemonEnv(env: NodeJS.ProcessEnv = process.env): Record<string, 
   delete out[HARNESS_TRANSCRIPT_ENV];
   delete out[BRIDGE_CAPABILITIES_ENV];
   delete out[DEV_ORACLE_ENV];
+  delete out[SPAWNED_FOR_ENV];
   for (const k of BASE_ENV) if (env[k] !== undefined) out[k] = env[k]!;
   return out;
 }

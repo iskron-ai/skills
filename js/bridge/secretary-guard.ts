@@ -1,8 +1,14 @@
 // Mechanical anti-mistake and channel-send fences for local secretary execution
 // (graph @nks/nks-dev: #12981, #12987, #13142).
-import { isOwnHumanOrCompanionStanding, SECRETARY_WORDS, tool } from "../delivery/index.ts";
+import {
+  isOwnHumanOrCompanionStanding,
+  MIND_FENCE,
+  SECRETARY_WORDS,
+  tool,
+} from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { mindHandle } from "../shared/mindslice.ts";
+import { type ActorTier, isMindRealmSync } from "./mind-realm.ts";
 import { withFullCapMindCall } from "./ownmind.ts";
 import { state } from "./transport.ts";
 
@@ -49,7 +55,18 @@ export async function guardSecretaryInnerCall(
   args: Record<string, unknown>,
   hasSeat: boolean,
   resolveOwnHandle: () => Promise<string | null>,
+  opts?: { actorTier?: ActorTier; mindTarget?: boolean },
 ): Promise<string | null> {
+  const tier = opts?.actorTier;
+  if (tier && tier !== "root" && (opts?.mindTarget || isMindRealmSync(args.realm))) {
+    if (name === tool("update")) return words(MIND_FENCE).refuseWrite(name, tier);
+    if (name === tool("channel") && String(args.action ?? "").trim() !== "list") {
+      return words(MIND_FENCE).refuseWrite(name, tier);
+    }
+    if (name === tool("case") && !READ_CASE_ACTIONS.has(String(args.action ?? "").trim())) {
+      return words(MIND_FENCE).refuseWrite(name, tier);
+    }
+  }
   const W = words(SECRETARY_WORDS);
   if (name === tool("update")) {
     if (!hasSeat) return W.needSeat();

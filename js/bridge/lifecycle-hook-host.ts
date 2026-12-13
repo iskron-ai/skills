@@ -7,6 +7,7 @@ import { tool } from "../delivery/index.ts";
 import { backfillLocalOrigin } from "../shared/binding.ts";
 import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
 import { isNarrowMediatorCaps, resolveEffectiveCaps } from "../shared/mediator-lifecycle.ts";
+import { isDelegatedHookPayload } from "../shared/memory-hook-spawn.ts";
 import { repoRoot } from "../shared/reposigns.ts";
 import { pushed } from "../shared/ritualjudge.ts";
 import { runIn } from "../shared/scope.ts";
@@ -124,38 +125,59 @@ export function handleDaemonHook(
     ("session_id" in req && req.session_id?.trim()) ||
     ("conversation_id" in req && req.conversation_id?.trim()) ||
     undefined;
-  if (
-    isNarrowMediatorCaps(
-      resolveSessionCapabilities(
-        sessionId,
-        () => resolveEffectiveCaps(life.capabilities, dir, authDir),
-        authDir,
-      ),
-    )
-  ) {
+  const effectiveCaps =
+    life.capabilities !== undefined
+      ? resolveEffectiveCaps(life.capabilities, dir, authDir)
+      : resolveSessionCapabilities(
+          sessionId,
+          () => resolveEffectiveCaps(life.capabilities, dir, authDir),
+          authDir,
+        );
+  if (isNarrowMediatorCaps(effectiveCaps)) {
     if (
       life.event === "UserPromptSubmit" ||
       (life.event === "PreInvocation" && life.transcript_path)
     ) {
-      triggerDaemonMemorySync(engines, authDir, {
-        cwd: dir,
-        ...(sessionId ? { sessionId } : {}),
-        trigger: "user_word",
-        ...(life.user_prompt ? { userPrompt: life.user_prompt } : {}),
-        ...(life.transcript_path ? { transcriptPath: life.transcript_path } : {}),
-      });
+      const delegated =
+        Boolean(life.delegated) ||
+        isDelegatedHookPayload({
+          cwd: dir,
+          userPrompt: life.user_prompt,
+          transcriptPath: life.transcript_path,
+          delegated: life.delegated,
+        });
+      if (!delegated) {
+        triggerDaemonMemorySync(engines, authDir, {
+          cwd: dir,
+          ...(sessionId ? { sessionId } : {}),
+          trigger: "user_word",
+          ...(life.user_prompt ? { userPrompt: life.user_prompt } : {}),
+          ...(life.transcript_path ? { transcriptPath: life.transcript_path } : {}),
+          delegated,
+        });
+      }
     } else if (
       (life.event === "Stop" || life.event === "SessionEnd") &&
       !life.stop_hook_active &&
       !life.continuation_active &&
       life.transcript_path
     ) {
-      triggerDaemonMemorySync(engines, authDir, {
-        cwd: dir,
-        ...(sessionId ? { sessionId } : {}),
-        trigger: "session_end",
-        transcriptPath: life.transcript_path,
-      });
+      const delegated =
+        Boolean(life.delegated) ||
+        isDelegatedHookPayload({
+          cwd: dir,
+          transcriptPath: life.transcript_path,
+          delegated: life.delegated,
+        });
+      if (!delegated) {
+        triggerDaemonMemorySync(engines, authDir, {
+          cwd: dir,
+          ...(sessionId ? { sessionId } : {}),
+          trigger: "session_end",
+          transcriptPath: life.transcript_path,
+          delegated,
+        });
+      }
     }
   }
 

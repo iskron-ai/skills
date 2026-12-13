@@ -25,8 +25,11 @@ import { authDirFromEnv } from "../shared/standings.ts";
 import { CFG } from "./config.ts";
 import { sessionOfBridge } from "./holdrecord.ts";
 import { peekPendingTurnForOracle } from "./memory-turn-ledger.ts";
+import { type ActorTier, actorTier } from "./mind-fence.ts";
 import { canonRealm } from "./realms.ts";
 import { state } from "./transport.ts";
+
+export type { ActorTier };
 
 export type OracleTrigger = "tool" | "user_word" | "session_end";
 
@@ -72,6 +75,7 @@ export interface OracleClientContext {
   trigger: OracleTrigger;
   turn_fingerprint?: string;
   mediator_chain?: MediatorKind[];
+  actor_tier: ActorTier;
 }
 
 const MAX_MEDIATOR_HOPS = 2;
@@ -420,12 +424,13 @@ export function buildClientContext(
     existing && typeof existing === "object" && !Array.isArray(existing)
       ? (existing as Partial<OracleClientContext> & { cwd?: unknown })
       : {};
-  // Never trust `trigger`, `turn_fingerprint`, or internal `cwd` from caller-supplied
-  // `client_context`: only bridge-internal runners (`opts`) may set them (#12994, #13003, #13137).
+  // Never trust `trigger`, `turn_fingerprint`, `actor_tier`, or internal `cwd` from caller-supplied
+  // `client_context`: only bridge-internal state and runners (`opts`) may set them (#12994, #13003, #13137, #13173).
   const incomingChain = parseMediatorChain(prev.mediator_chain);
   const {
     mediator_chain: _rawChain,
     turn_fingerprint: _rawTurnFp,
+    actor_tier: _rawActorTier,
     cwd: _rawCwd,
     ...restPrev
   } = prev;
@@ -453,5 +458,6 @@ export function buildClientContext(
     saw_exec: typeof prev.saw_exec === "boolean" ? prev.saw_exec : ctx.transcriptSawExec,
     session_id: prev.session_id || ctx.sessionKey,
     trigger,
+    actor_tier: actorTier(ctx.dir),
   };
 }

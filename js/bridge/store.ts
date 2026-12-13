@@ -14,7 +14,13 @@ import { BUILD } from "./build.ts";
 import { hasSettings } from "./capabilities.ts";
 import { CFG } from "./config.ts";
 import { foldInto } from "./journal-fold.ts";
-import { type DownRecord, type GrantState, type Store } from "./types.ts";
+import { type DownRecord, type GrantState, type Store, type Tokens } from "./types.ts";
+
+const tokenListeners = new Set<(tokens: Tokens) => void>();
+
+export function onTokensSaved(fn: (tokens: Tokens) => void): void {
+  tokenListeners.add(fn);
+}
 
 export const b64url = (buf: Buffer | Uint8Array): string => Buffer.from(buf).toString("base64url");
 export const sha256 = (s: string): Buffer => createHash("sha256").update(s).digest();
@@ -58,6 +64,9 @@ export function saveStore(patch: Partial<Store>): Store {
       unlinkSync(tmp);
     } catch {}
     throw e;
+  }
+  if (patch.tokens) {
+    for (const fn of tokenListeners) fn(patch.tokens);
   }
   return next;
 }

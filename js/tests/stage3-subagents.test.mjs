@@ -341,6 +341,17 @@ test("built satellite delegates to server oracle and preserves errors", async (t
   const { dir } = await setup(t);
   const headers = [];
   const server = createServer(async (req, res) => {
+    if (req.method === "GET" && req.url?.startsWith("/api/graph/v1/realms")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          items: [
+            { id: "realm-r5", short_id: 5, slug: "nks-dev", name: "nks-dev", owner_handle: "nks" },
+          ],
+        }),
+      );
+      return;
+    }
     if (req.method !== "POST") {
       res.writeHead(405).end();
       return;

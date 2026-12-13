@@ -11,7 +11,7 @@ import {
   isNarrowMediatorCaps,
   resolveEffectiveCaps,
 } from "./mediator-lifecycle.ts";
-import { spawnDetachedMemorySync } from "./memory-hook-spawn.ts";
+import { isDelegatedHookPayload, spawnDetachedMemorySync } from "./memory-hook-spawn.ts";
 import { inLocalMemory } from "./memorypath.ts";
 import { type HookHarness, repoRoot, repoSigns } from "./reposigns.ts";
 import { ritualCover } from "./ritualcover.ts";
@@ -123,41 +123,61 @@ export function evaluateLifecycleHook(
   }
 
   const sessionId = req.session_id?.trim() || req.conversation_id?.trim() || undefined;
-  if (
-    !deps.inDaemon &&
-    isNarrowMediatorCaps(
-      resolveSessionCapabilities(
-        sessionId,
-        () => resolveEffectiveCaps(req.capabilities, dir, authDir),
-        authDir,
-      ),
-    )
-  ) {
+  const effectiveCaps =
+    req.capabilities !== undefined
+      ? resolveEffectiveCaps(req.capabilities, dir, authDir)
+      : resolveSessionCapabilities(
+          sessionId,
+          () => resolveEffectiveCaps(req.capabilities, dir, authDir),
+          authDir,
+        );
+  if (!deps.inDaemon && isNarrowMediatorCaps(effectiveCaps)) {
     if (
       req.event === "UserPromptSubmit" ||
       (req.event === "PreInvocation" && req.transcript_path)
     ) {
-      spawnDetachedMemorySync({
-        cwd: dir,
-        authDir,
-        ...(sessionId ? { sessionId } : {}),
-        trigger: "user_word",
-        ...(req.user_prompt ? { userPrompt: req.user_prompt } : {}),
-        ...(req.transcript_path ? { transcriptPath: req.transcript_path } : {}),
-      });
+      const delegated =
+        Boolean(req.delegated) ||
+        isDelegatedHookPayload({
+          cwd: dir,
+          userPrompt: req.user_prompt,
+          transcriptPath: req.transcript_path,
+          delegated: req.delegated,
+        });
+      if (!delegated) {
+        spawnDetachedMemorySync({
+          cwd: dir,
+          authDir,
+          ...(sessionId ? { sessionId } : {}),
+          trigger: "user_word",
+          ...(req.user_prompt ? { userPrompt: req.user_prompt } : {}),
+          ...(req.transcript_path ? { transcriptPath: req.transcript_path } : {}),
+          delegated,
+        });
+      }
     } else if (
       (req.event === "Stop" || req.event === "SessionEnd") &&
       !req.stop_hook_active &&
       !req.continuation_active &&
       req.transcript_path
     ) {
-      spawnDetachedMemorySync({
-        cwd: dir,
-        authDir,
-        ...(sessionId ? { sessionId } : {}),
-        trigger: "session_end",
-        transcriptPath: req.transcript_path,
-      });
+      const delegated =
+        Boolean(req.delegated) ||
+        isDelegatedHookPayload({
+          cwd: dir,
+          transcriptPath: req.transcript_path,
+          delegated: req.delegated,
+        });
+      if (!delegated) {
+        spawnDetachedMemorySync({
+          cwd: dir,
+          authDir,
+          ...(sessionId ? { sessionId } : {}),
+          trigger: "session_end",
+          transcriptPath: req.transcript_path,
+          delegated,
+        });
+      }
     }
   }
 

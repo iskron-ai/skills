@@ -15,6 +15,7 @@ import { type Lang, wordsIn } from "./lang.ts";
 import type { LifecycleCoreDeps } from "./lifecycle-core.ts";
 import { type HookHarness, repoSigns } from "./reposigns.ts";
 import { ritualCover } from "./ritualcover.ts";
+import { envOf } from "./scope.ts";
 import type { SeamHookResponse, SeamLifecycleHookRequest } from "./seam.ts";
 import { seatByDir } from "./seatbydir.ts";
 import { latchSessionCapabilities, resolveSessionCapabilities } from "./session-caps.ts";
@@ -164,9 +165,8 @@ export function resolveEffectiveCaps(
   dir: string,
   authDir?: string,
 ): string | undefined {
-  return (
-    reqCaps || process.env[envName("BRIDGE_CAPABILITIES")] || devOracleCapabilities(dir, authDir)
-  );
+  if (reqCaps === "raw") return undefined;
+  return reqCaps || envOf(envName("BRIDGE_CAPABILITIES")) || devOracleCapabilities(dir, authDir);
 }
 
 export function evaluateMediatorLifecycle(
@@ -179,7 +179,10 @@ export function evaluateMediatorLifecycle(
   const fallback = () => resolveEffectiveCaps(req.capabilities, dir, authDir);
   const isStart = req.event === "SessionStart" && req.source !== "compact";
   const id = req.session_id?.trim() || req.conversation_id?.trim() || undefined;
-  const caps = isStart ? fallback() : resolveSessionCapabilities(id, fallback, authDir);
+  const caps =
+    isStart || req.capabilities !== undefined
+      ? fallback()
+      : resolveSessionCapabilities(id, fallback, authDir);
   if (isStart && id) latchSessionCapabilities(id, caps ?? "raw", authDir);
   if (!caps) return null;
   const capSet = parseCapSet(caps);

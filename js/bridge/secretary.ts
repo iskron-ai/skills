@@ -4,6 +4,8 @@
 import {
   extractCaseRefs,
   method,
+  MIND_FENCE,
+  ORACLE_PATTERNS,
   ORACLE_WORDS,
   resolveShowRefs,
   sanitizeMediatorProse,
@@ -14,6 +16,7 @@ import {
 import { type ChatMessage } from "../shared/api/models.ts";
 import { words } from "../shared/lang.ts";
 import { callTool } from "./call.ts";
+import { isMindRealm } from "./mind-realm.ts";
 import {
   buildClientContext,
   buildOracleContext,
@@ -89,19 +92,39 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
       },
     };
   }
-  const upstreamReply = await callUpstreamMediator(
-    COLLAB_TOOL_NAME,
-    {
-      what,
-      ...(why ? { why } : {}),
-      ...(provenance ? { provenance } : {}),
-      realm,
-      ...(room ? { room } : {}),
-      show_refs: showRefs,
-      client_context: baseContext,
-    },
-    msg.id,
-  );
+  const tier = baseContext.actor_tier;
+  const wantsCollabWrite = ORACLE_PATTERNS.collabMindWrite.test(`${what} ${why ?? ""}`);
+  const delegatedMind = tier !== "root" && (await isMindRealm(realm));
+  if (tier !== "root" && delegatedMind && wantsCollabWrite) {
+    return {
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: words(MIND_FENCE).refuseWrite(COLLAB_TOOL_NAME, tier),
+          },
+        ],
+      },
+    };
+  }
+  const upstreamReply = delegatedMind
+    ? null
+    : await callUpstreamMediator(
+        COLLAB_TOOL_NAME,
+        {
+          what,
+          ...(why ? { why } : {}),
+          ...(provenance ? { provenance } : {}),
+          realm,
+          ...(room ? { room } : {}),
+          show_refs: showRefs,
+          client_context: baseContext,
+        },
+        msg.id,
+      );
   if (upstreamReply) {
     recordOracleTrace({
       at: new Date().toISOString(),
@@ -115,6 +138,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
   }
 
   const hasSeat = Boolean(state.standing);
+  const canMutate = hasSeat && !delegatedMind;
   const resolveOwnHandle = createSecretaryOwnHandleResolver();
   const nodeRefs = [...new Set(extractRefs(`${what} ${why ?? ""}`))].slice(0, 4);
   const [mineRes, boardRes, roomRes, ...atResults] = await Promise.all([
@@ -145,11 +169,11 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
 
   const schemas = await ensureUpstreamSchemas();
   const allowedTools = SECRETARY_UPSTREAM_TOOLS.filter((n) =>
-    hasSeat ? true : n !== tool("update"),
+    canMutate ? true : n !== tool("update") && (!delegatedMind || n !== tool("channel")),
   )
     .map((n) => schemas.get(n))
     .filter((s): s is CachedToolSchema => Boolean(s))
-    .map(toToolDef);
+    .map((s) => toToolDef(s, !canMutate));
 
   const userEnvelope = [
     `Request (what): ${what}`,
@@ -165,7 +189,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
 
   const P = words(SECRETARY_PROMPTS);
   const messages: ChatMessage[] = [
-    { role: "system", content: P.system(hasSeat, showRefs) },
+    { role: "system", content: P.system(canMutate, showRefs) },
     { role: "user", content: userEnvelope },
   ];
   const usedModels: string[] = [];
@@ -213,11 +237,16 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
         if (tc.function.name === tool("case") && parsedArgs.action !== "?" && !parsedArgs.realm) {
           parsedArgs.realm = realm;
         }
+        const innerMind =
+          baseContext.actor_tier !== "root"
+            ? delegatedMind || (await isMindRealm(parsedArgs.realm ?? realm))
+            : false;
         const guardErr = await guardSecretaryInnerCall(
           tc.function.name,
           parsedArgs,
-          hasSeat,
+          canMutate,
           resolveOwnHandle,
+          { actorTier: baseContext.actor_tier, mindTarget: innerMind },
         );
         if (guardErr) {
           messages.push({ role: "tool", tool_call_id: tc.id, content: guardErr });

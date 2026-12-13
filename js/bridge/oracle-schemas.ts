@@ -3,11 +3,14 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { envName, ID_PREFIX } from "../delivery/index.ts";
+import { envName, ID_PREFIX, method, tool } from "../delivery/index.ts";
 import { type ChatToolDef } from "../shared/api/models.ts";
 import { envOf } from "../shared/scope.ts";
 import { CFG } from "./config.ts";
+import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
 import { annotateToolList } from "./moment.ts";
+import { saveOracleTurn } from "./oracle-context.ts";
+import { withPendulum } from "./oracle-pendulum.ts";
 import { OWN_CALL_PREFIX } from "./repeat.ts";
 import { ensureStanding } from "./standing.ts";
 import { loadServerCache, saveServerCache } from "./store.ts";
@@ -52,10 +55,39 @@ function trimSchema(s: Record<string, unknown> | undefined): Record<string, unkn
   };
 }
 
-export function toToolDef(schema: CachedToolSchema): ChatToolDef {
+const READ_ONLY_ACTION_ENUMS: Record<string, readonly string[]> = {
+  [tool("history")]: ["realm", "node", "delta", "invert"],
+  [tool("case")]: ["read", "history", "mine", "at"],
+  [tool("channel")]: ["list"],
+};
+
+export function narrowReadOnlyToolDef(def: ChatToolDef): ChatToolDef {
+  const allowed = READ_ONLY_ACTION_ENUMS[def.function.name];
+  if (!allowed) return def;
+  const params = def.function.parameters ?? { type: "object", properties: {} };
+  const props = ((params as { properties?: Record<string, unknown> }).properties ?? {}) as Record<
+    string,
+    unknown
+  >;
+  return {
+    type: "function",
+    function: {
+      ...def.function,
+      parameters: {
+        ...params,
+        properties: {
+          ...props,
+          action: { type: "string", enum: [...allowed] },
+        },
+      },
+    },
+  };
+}
+
+export function toToolDef(schema: CachedToolSchema, readOnly = false): ChatToolDef {
   const firstLine =
     (schema.description ?? schema.name).split("\n")[0]?.slice(0, 180) ?? schema.name;
-  return {
+  const def: ChatToolDef = {
     type: "function",
     function: {
       name: schema.name,
@@ -63,6 +95,7 @@ export function toToolDef(schema: CachedToolSchema): ChatToolDef {
       parameters: trimSchema(schema.inputSchema),
     },
   };
+  return readOnly ? narrowReadOnlyToolDef(def) : def;
 }
 
 export async function ensureUpstreamSchemas(): Promise<Map<string, CachedToolSchema>> {
@@ -126,6 +159,55 @@ export async function callUpstreamMediator(
     };
   }
   return { jsonrpc: "2.0", id: callerId ?? null, result: reply.result };
+}
+
+export function finalizeUpstreamOracleReply(
+  upstreamReply: JsonRpcMessage,
+  opts: {
+    trigger: string | undefined;
+    authDir: string;
+    dir: string;
+    ledgerSid: string | null | undefined;
+    sessionKey: string;
+    combinedInquiry: string;
+    provenance: string;
+    showRefs: boolean;
+    started: number;
+    whatWhy: string;
+  },
+): JsonRpcMessage {
+  const upContent = upstreamReply.result?.content;
+  const upText = Array.isArray(upContent)
+    ? upContent.map((c: { text?: string }) => String(c?.text ?? "")).join("\n")
+    : "";
+  if (!upstreamReply.result?.isError) {
+    if ((opts.trigger ?? "tool") === "tool") {
+      markPendingTurnAnswered(opts.authDir, opts.dir, opts.ledgerSid);
+    }
+    if (upText) {
+      saveOracleTurn(opts.sessionKey, {
+        at: new Date().toISOString(),
+        mode: String(upstreamReply.result?._meta?.[method("mediator")]?.branch ?? "upstream"),
+        model: "upstream",
+        intent: opts.combinedInquiry,
+        ...(opts.provenance ? { provenance: opts.provenance } : {}),
+        readNodes: extractRefs(upText),
+        writtenNodes: [],
+        answer: upText.slice(0, 1200),
+      });
+    }
+  }
+  recordOracleTrace({
+    at: new Date().toISOString(),
+    session: opts.sessionKey,
+    delegated: "nks-mcp",
+    trigger: opts.trigger,
+    show_refs: opts.showRefs,
+    ms: Date.now() - opts.started,
+  });
+  return withPendulum(upstreamReply, opts.whatWhy, opts.trigger ?? "tool", {
+    provenance: opts.provenance,
+  });
 }
 
 export function recordOracleTrace(row: Record<string, unknown>): void {

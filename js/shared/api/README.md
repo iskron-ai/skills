@@ -19,7 +19,7 @@
 - `graph.ts` — граф: `GET /graph/v1/realms?limit&cursor` (`listRealms` → `RealmsPage`), `GET /graph/v1/nodes/{seq}` (`readNode`).
 
 Область `models` (`/models/v1`):
-- `models.ts` — прокси моделей (#1772, #12953): `GET /models/v1/models` (`listModels` → `ModelsList`), `POST /models/v1/chat/completions` (`completeChat` → `ChatCompletion`).
+- `models.ts` — прокси моделей и рабочие настройки Спутника (#1772, #12953, #13171): `GET /models/v1/models` (`listModels` → `ModelsList`), `POST /models/v1/chat/completions` (`completeChat` → `ChatCompletion`), `GET /models/v1/me/companion` (`myCompanion` → `CompanionProfile`).
 
 Область `people` (`/people/v1`):
 - `people.ts` — `GET /people/v1/whoami` (`whoami` → id учётки), без заголовка графа.

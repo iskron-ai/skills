@@ -160,14 +160,14 @@ export function readArgs(argv: string[]): Config {
     else if (!a.startsWith("--") && !cfg.serverUrl) cfg.serverUrl = a;
     else throw new ArgsError(`unknown argument: ${a}`, 2);
   }
-  if (!cfg.capabilities && !cfg.satellite && !cfg.tools) {
-    const devCaps = devOracleCapabilities(sessionCwd(), cfg.authDir);
-    if (devCaps) cfg.capabilities = parseCapabilities(devCaps);
-  }
   if (!cfg.serverUrl) {
     const selected = selectedServer(cfg.authDir);
     cfg.serverUrl = selected.url;
     cfg.serverSource = selected.source;
+  }
+  if (!cfg.capabilities && !cfg.satellite && !cfg.tools) {
+    const devCaps = devOracleCapabilities(sessionCwd(), cfg.authDir, cfg.serverUrl);
+    if (devCaps) cfg.capabilities = parseCapabilities(devCaps);
   }
   try {
     new URL(cfg.serverUrl);
