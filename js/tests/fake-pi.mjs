@@ -44,7 +44,7 @@ say({
   cwd: process.cwd(),
 });
 say({ type: "agent_start" });
-await seated(`pi-${process.pid}`);
+await seated(process.env.FAKE_SEAT_NAME || `pi-${process.pid}`);
 const message = {
   role: "assistant",
   content: [{ type: "text", text: "ok" }],
