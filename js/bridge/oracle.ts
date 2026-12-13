@@ -135,7 +135,7 @@ export async function runOracleCall(
   const readSet = new Set<string>(explicitIds);
   const writtenSet = new Set<string>();
   let sawTruncatedConnections = false;
-  const cacheKey = `${realm}:${ctx.holon ?? "root"}`;
+  const cacheKey = `${effectiveAuthDir}:${CFG.serverUrl}:${realm}:${ctx.holon ?? "root"}`;
   const cachedOrient = orientCache.get(cacheKey);
   const orientPromise =
     cachedOrient && Date.now() - cachedOrient.at < 45_000

@@ -11,7 +11,7 @@ import {
 import { join } from "node:path";
 
 import { BUILD } from "./build.ts";
-import { hasSettings } from "./capabilities.ts";
+import { hasSettings, upstreamCapabilities } from "./capabilities.ts";
 import { CFG } from "./config.ts";
 import { foldInto } from "./journal-fold.ts";
 import { type DownRecord, type GrantState, type Store, type Tokens } from "./types.ts";
@@ -82,9 +82,11 @@ export interface ServerCache {
 // Not a *.json name: the grant store is the one .json per server in the auth
 // dir, and whoever looks for it (a probe, a doctor, a plugin watching for the
 // grant) must not find the answers cache instead.
-// One cache per capability set (#12111): a satellite's narrowed answers never become a root's.
+// One cache per capability set (#12111, #13212): a satellite's or narrow mediator's answers stay isolated.
 export function serverCachePath(): string {
-  return storePath() + ".server-answers" + (hasSettings() ? "" : ".graph-case");
+  const caps = upstreamCapabilities(true);
+  const suffix = caps ? `.${caps.replace(/,/g, "-")}` : hasSettings() ? "" : ".graph-case";
+  return storePath() + ".server-answers" + suffix;
 }
 
 export function loadServerCache(): ServerCache {

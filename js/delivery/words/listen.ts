@@ -12,6 +12,8 @@ export interface ListenWords {
   codex: (self: string, key: string, where: string) => string;
   /** Харнес слушает сам: pi — расширение, иначе плагин OpenCode. */
   self: (pi: boolean) => string;
+  /** Автономный запуск по зову оркестратора (#13209): пробуждение ведёт сам демон моста. */
+  orchestra: () => string;
   claude: (monitor: string, exit: string) => string;
   codexLine: (codex: string, exit: string) => string;
   /**
@@ -41,6 +43,8 @@ export const LISTEN: Readonly<Record<Lang, ListenWords>> = {
       `в Codex внутри одной длинной команды своей оболочки — node "${self}" watchdog-codex ${key}${where} & …; kill %1 (кадр входит в идущий тред через app-server; отдельной командой с nohup сторож умирает вместе с ней)`,
     self: (pi) =>
       `Слушает ${pi ? "расширение pi" : "плагин OpenCode"} само — сторож не нужен, кадры входят в ход.`,
+    orchestra: () =>
+      "Слушает и будит сессию по id демон оркестратора моста — отдельный сторож watchdog-exit в автономном прогоне не запускай.",
     claude: (monitor, exit) => `Слушать: ${monitor}; без Monitor — ${exit}.`,
     codexLine: (codex, exit) => `Слушать: ${codex}; без двери app-server — ${exit}.`,
     agy: (self, key, where) =>
@@ -65,6 +69,8 @@ export const LISTEN: Readonly<Record<Lang, ListenWords>> = {
       `in Codex inside one long command of your shell — node "${self}" watchdog-codex ${key}${where} & …; kill %1 (a frame enters the running thread through app-server; as a separate nohup command the watchdog dies with it)`,
     self: (pi) =>
       `The ${pi ? "pi extension" : "OpenCode plugin"} listens itself — no watchdog needed, frames enter the turn.`,
+    orchestra: () =>
+      "The bridge orchestrator daemon listens and wakes the session by id — do not start a separate watchdog-exit in an autonomous run.",
     claude: (monitor, exit) => `Listen: ${monitor}; without Monitor — ${exit}.`,
     codexLine: (codex, exit) => `Listen: ${codex}; without the app-server door — ${exit}.`,
     agy: (self, key, where) =>
