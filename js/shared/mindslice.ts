@@ -136,6 +136,14 @@ const brief = (s: string): string => {
 /** A released rule (the volitive mode of the row's head) is no rule, in any wording of its mark. */
 const RELEASED = /\b[A-Z][a-z]\/[A-Z][a-z]\/Vs\b/;
 
+/** Whether a search answer carries at least one active personal rule/way row (#13152). */
+export function hasActiveMindRows(text: string): boolean {
+  return text.split("\n").some((l) => {
+    const [, name, , head] = MIND_ROW.exec(l) ?? [];
+    return Boolean(name && !RELEASED.test(head ?? ""));
+  });
+}
+
 /**
  * The description's fragment of a row's tail: the ` · …` segments before it are arrows and marks.
  * A row without them begins its tail with the dash itself — all after it is the description.

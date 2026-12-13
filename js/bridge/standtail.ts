@@ -183,13 +183,10 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
   const cwd = sessionCwd();
   const bound = cwd ? findBindingUpward(cwd, { ...COVER, noMigrate: true }, CFG.authDir) : null;
   const gen = holderGeneration();
-  if (gen !== given.standardsGen) {
-    const firstSeat = given.standardsGen === null && gen !== null;
+  if (read && gen !== given.standardsGen) {
     given.standardsGen = gen;
     given.standardsRealms.clear();
-    if (firstSeat) {
-      for (const k of given.standardsByOracle) given.standardsRealms.add(k);
-    }
+    for (const k of given.standardsByOracle) given.standardsRealms.add(k);
     given.standardsByOracle.clear();
     given.realityHolons.clear();
   }

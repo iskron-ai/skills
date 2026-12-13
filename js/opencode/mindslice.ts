@@ -6,7 +6,7 @@ import type { Bridge } from "../shared/bridge-client.ts";
 import { consumeCoverMigrationNotice } from "../shared/folderreg.ts";
 import { words } from "../shared/lang.ts";
 import { isNarrowMediatorCaps, resolveEffectiveCaps } from "../shared/mediator-lifecycle.ts";
-import { mindSlice, type MindSliceOptions } from "../shared/mindslice.ts";
+import { mindSlice, type MindSliceOptions, resolveMindListedRealm } from "../shared/mindslice.ts";
 import { resolveSessionCapabilities } from "../shared/session-caps.ts";
 import { forgetStandardsCache, standardsSlice } from "../shared/standardslice.ts";
 import { textOf } from "./bridge-io.ts";
@@ -42,7 +42,10 @@ export async function sliceBy(
   const dir = await options.dir;
   const bound = dir ? findBindingUpward(dir, COVER, options.authDir) : null;
   const standards = bound?.data.graph
-    ? await standardsSlice(call, bound.data.graph, { narrow: options.narrow, cacheKey: bridge })
+    ? await standardsSlice(call, resolveMindListedRealm(bound.data.graph), {
+        narrow: options.narrow,
+        cacheKey: bridge,
+      })
     : null;
   const role = options.seatedRole?.replace(/^#/, "");
   const steward = bound?.data.agent_role ? String(bound.data.agent_role).replace(/^#/, "") : "";

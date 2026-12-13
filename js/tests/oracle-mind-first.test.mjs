@@ -310,7 +310,7 @@ test(
   async (t) => {
     const s = await setup(t);
     const project = realpathSync(s.cwd);
-    writeBinding(project);
+    writeFileSync(join(project, ".iskron.yaml"), "graph: r5\nholon: 1506\nagent_role: 931\n");
     writeFileSync(join(s.dir, "dev-oracle.json"), JSON.stringify({ global: "collab" }));
     s.fake.state.standards = {
       holon: { seq: 12880, name: "📐 Стандарты кода" },
@@ -332,6 +332,19 @@ test(
       assert.ok(r1.system.includes(WS.mark()), `missing standards slice on start:\n${r1.system}`);
       assert.match(r1.system, ORACLE_STD_FOOT);
       assert.doesNotMatch(r1.system, /iskron_look|iskron_search/);
+
+      // Explicit iskron_stand after root auto-seating + service slice must NOT duplicate either slice!
+      const stoodTurn = await oc.turn("narrow-root", "take named seat", () => [
+        {
+          tool: "iskron_stand",
+          input: { realm: "@nks/nks-dev", karta: "#931", name: "explicit-oc" },
+        },
+      ]);
+      assert.equal(stoodTurn.calls.length, 1);
+      const standOut = String(stoodTurn.calls[0]?.content ?? "");
+      assert.ok(standOut.includes(W.repeated()), `expected repeated mind notice:\n${standOut}`);
+      assert.ok(!standOut.includes(W.head(1)), `mind slice duplicated on stand:\n${standOut}`);
+      assert.ok(!standOut.includes(WS.mark()), `standards duplicated on stand:\n${standOut}`);
 
       // Compaction (`strict = true`): previously threw outsideSetRefusal on iskron_me and wedged OpenCode!
       await oc.compact("narrow-root");

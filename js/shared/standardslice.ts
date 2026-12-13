@@ -13,6 +13,14 @@ const HOLON_ROW = /\(#(\d+), holon, ([^)]+)\)/;
 const INACTIVE =
   /\b(?:Bd\/[A-Z][a-z]\/[A-Z][a-z]|[A-Z][a-z]\/(?:At|Vk|Ns)\/[A-Z][a-z]|[A-Z][a-z]\/[A-Z][a-z]\/(?:Vi|Vs))\b/;
 
+/** Whether a search answer carries at least one active standard row (#13152). */
+export function hasActiveStandardsRows(text: string): boolean {
+  return text.split("\n").some((l) => {
+    const [, name, seq, head] = MIND_ROW.exec(l) ?? [];
+    return Boolean(name && seq && !INACTIVE.test(head ?? ""));
+  });
+}
+
 const fragment = (tail: string): string => {
   const t = tail.trimStart();
   if (t.startsWith("\u2014 ")) return t.slice(2);
