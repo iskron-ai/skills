@@ -20,7 +20,9 @@ import { join } from "node:path";
 import { COVER, envName, tool } from "../delivery/index.ts";
 import { findBindingUpward, type FolderBindingData } from "../shared/binding.ts";
 import { envOf, sessionCwd, sessionParentPid } from "../shared/scope.ts";
+import { authDirFromEnv } from "../shared/standings.ts";
 import { CFG } from "./config.ts";
+import { peekPendingTurn } from "./memory-turn-ledger.ts";
 import { state } from "./transport.ts";
 
 export type OracleTrigger = "tool" | "user_word" | "session_end";
@@ -64,6 +66,7 @@ export interface OracleClientContext {
   saw_exec: boolean;
   session_id: string;
   trigger: OracleTrigger;
+  turn_fingerprint?: string;
   mediator_chain?: MediatorKind[];
 }
 
@@ -354,20 +357,27 @@ export function buildOracleContext(
   };
 }
 
-/** Package local workspace and session context for upstream nks-mcp / nks-agents (#12984, #12993). */
+/** Package local workspace and session context for upstream nks-mcp / nks-agents (#12984, #12993, #13137). */
 export function buildClientContext(
   ctx: OracleSessionContext,
   trigger: OracleTrigger = "tool",
   existing?: unknown,
+  opts?: { authDir?: string; turnFingerprint?: string },
 ): OracleClientContext {
   const prev =
     existing && typeof existing === "object" && !Array.isArray(existing)
       ? (existing as Partial<OracleClientContext>)
       : {};
-  // Never trust `trigger` from caller-supplied `client_context`: only bridge-internal hook
-  // runners (`opts.trigger`) may set `user_word` or `session_end` (#12994, #13003).
+  // Never trust `trigger` or `turn_fingerprint` from caller-supplied `client_context`: only
+  // bridge-internal runners (`opts`) may set them (#12994, #13003, #13137).
   const incomingChain = parseMediatorChain(prev.mediator_chain);
-  const { mediator_chain: _rawChain, ...restPrev } = prev;
+  const { mediator_chain: _rawChain, turn_fingerprint: _rawTurnFp, ...restPrev } = prev;
+  const effectiveAuthDir = opts?.authDir || CFG.authDir || authDirFromEnv();
+  const turnFingerprint =
+    opts?.turnFingerprint ||
+    (trigger === "tool" && ctx.dir
+      ? peekPendingTurn(effectiveAuthDir, ctx.dir)?.fingerprint
+      : undefined);
   return {
     ...(ctx.realm ? { graph: ctx.realm } : {}),
     ...(ctx.holon ? { holon: ctx.holon } : {}),
@@ -377,6 +387,7 @@ export function buildClientContext(
     ...(ctx.transcriptTail ? { transcript_tail: ctx.transcriptTail } : {}),
     ...restPrev,
     ...(incomingChain.length ? { mediator_chain: incomingChain } : {}),
+    ...(turnFingerprint ? { turn_fingerprint: turnFingerprint } : {}),
     saw_exec: typeof prev.saw_exec === "boolean" ? prev.saw_exec : ctx.transcriptSawExec,
     session_id: prev.session_id || ctx.sessionKey,
     trigger,

@@ -13,7 +13,10 @@ import {
 } from "../delivery/index.ts";
 import { type ChatMessage } from "../shared/api/models.ts";
 import { words } from "../shared/lang.ts";
+import { authDirFromEnv } from "../shared/standings.ts";
 import { callTool } from "./call.ts";
+import { CFG } from "./config.ts";
+import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
 import {
   buildClientContext,
   buildOracleContext,
@@ -47,47 +50,43 @@ import { type JsonRpcMessage } from "./types.ts";
 export { isOracleCall };
 
 const orientCache = new Map<string, { at: number; text: string }>();
+const oracleErr = (id: JsonRpcMessage["id"], text: string): JsonRpcMessage => ({
+  jsonrpc: "2.0",
+  id,
+  result: { isError: true, content: [{ type: "text", text }] },
+});
+
 export async function runOracleCall(
   msg: JsonRpcMessage,
-  opts: { trigger?: OracleTrigger; transcriptPath?: string; cwd?: string } = {},
+  opts: {
+    trigger?: OracleTrigger;
+    transcriptPath?: string;
+    cwd?: string;
+    authDir?: string;
+    turnFingerprint?: string;
+  } = {},
 ): Promise<JsonRpcMessage> {
   const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
   const what = String(raw.what ?? "").trim();
   const why = String(raw.why ?? "").trim();
-  if ((opts.trigger ?? "tool") === "tool" && !why) {
-    return {
-      jsonrpc: "2.0",
-      id: msg.id,
-      result: { isError: true, content: [{ type: "text", text: words(ORACLE_WORDS).emptyWhy() }] },
-    };
-  }
+  const trigger = opts.trigger ?? "tool";
+  const effectiveAuthDir = opts.authDir || CFG.authDir || authDirFromEnv();
+  if (trigger === "tool" && !why) return oracleErr(msg.id, words(ORACLE_WORDS).emptyWhy());
   const started = Date.now();
   const provenance = String(raw.provenance ?? "").trim();
   const combinedInquiry = inquiryText(what, why, provenance);
   const searchQuery = [what, why].filter(Boolean).join(" — ").slice(0, 240);
   const ctx = buildOracleContext(raw.realm, opts.cwd, opts.transcriptPath);
-  if (!ctx.realm) {
-    return {
-      jsonrpc: "2.0",
-      id: msg.id,
-      result: { isError: true, content: [{ type: "text", text: words(ORACLE_WORDS).noRealm() }] },
-    };
-  }
+  if (!ctx.realm) return oracleErr(msg.id, words(ORACLE_WORDS).noRealm());
   const realm = ctx.realm;
   const showRefs = resolveShowRefs(raw.show_refs, realm, `${what} ${why}`);
-  const baseContext = buildClientContext(ctx, opts.trigger ?? "tool", raw.client_context);
+  const baseContext = buildClientContext(ctx, trigger, raw.client_context, {
+    authDir: opts.authDir,
+    turnFingerprint: opts.turnFingerprint,
+  });
   const breaker = checkMediatorCircuitBreaker(baseContext.mediator_chain ?? [], "oracle");
   if (breaker.blocked) {
-    return {
-      jsonrpc: "2.0",
-      id: msg.id,
-      result: {
-        isError: true,
-        content: [
-          { type: "text", text: words(ORACLE_WORDS).refuseMediatorCycle(breaker.chainLabel) },
-        ],
-      },
-    };
+    return oracleErr(msg.id, words(ORACLE_WORDS).refuseMediatorCycle(breaker.chainLabel));
   }
   // Delegate directly to upstream nks-mcp when it advertises the graph oracle (#12984, #12993).
   const upstreamReply = await callUpstreamMediator(
@@ -107,17 +106,22 @@ export async function runOracleCall(
     const upText = Array.isArray(upContent)
       ? upContent.map((c: { text?: string }) => String(c?.text ?? "")).join("\n")
       : "";
-    if (!upstreamReply.result?.isError && upText) {
-      saveOracleTurn(ctx.sessionKey, {
-        at: new Date().toISOString(),
-        mode: String(upstreamReply.result?._meta?.[method("mediator")]?.branch ?? "upstream"),
-        model: "upstream",
-        intent: combinedInquiry,
-        ...(provenance ? { provenance } : {}),
-        readNodes: extractRefs(upText),
-        writtenNodes: [],
-        answer: upText.slice(0, 1200),
-      });
+    if (!upstreamReply.result?.isError) {
+      if (trigger === "tool") {
+        markPendingTurnAnswered(effectiveAuthDir, ctx.dir);
+      }
+      if (upText) {
+        saveOracleTurn(ctx.sessionKey, {
+          at: new Date().toISOString(),
+          mode: String(upstreamReply.result?._meta?.[method("mediator")]?.branch ?? "upstream"),
+          model: "upstream",
+          intent: combinedInquiry,
+          ...(provenance ? { provenance } : {}),
+          readNodes: extractRefs(upText),
+          writtenNodes: [],
+          answer: upText.slice(0, 1200),
+        });
+      }
     }
     recordOracleTrace({
       at: new Date().toISOString(),
@@ -185,14 +189,7 @@ export async function runOracleCall(
           })
         : await decideOraclePlan(combinedInquiry, ctx, decisionSignals);
   } catch (e) {
-    return {
-      jsonrpc: "2.0",
-      id: msg.id,
-      result: {
-        isError: true,
-        content: [{ type: "text", text: words(ORACLE_WORDS).noApi((e as Error).message) }],
-      },
-    };
+    return oracleErr(msg.id, words(ORACLE_WORDS).noApi((e as Error).message));
   }
   if (plan.extraSearchPhrase && plan.extraSearchPhrase !== searchQuery) {
     const extra = await callTool(tool("semantic_search"), {
@@ -420,14 +417,7 @@ export async function runOracleCall(
         : first.text;
     }
   } catch (e) {
-    return {
-      jsonrpc: "2.0",
-      id: msg.id,
-      result: {
-        isError: true,
-        content: [{ type: "text", text: words(ORACLE_WORDS).noApi((e as Error).message) }],
-      },
-    };
+    return oracleErr(msg.id, words(ORACLE_WORDS).noApi((e as Error).message));
   }
 
   for (const r of extractRefs(rawAnswer)) readSet.add(r);
@@ -446,6 +436,9 @@ export async function runOracleCall(
       : "";
   const finalOut = `${answerText}${completeness}${capsuleText}`.trim();
 
+  if (trigger === "tool") {
+    markPendingTurnAnswered(effectiveAuthDir, ctx.dir);
+  }
   saveOracleTurn(ctx.sessionKey, {
     at: new Date().toISOString(),
     mode: branch,

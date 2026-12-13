@@ -221,7 +221,12 @@ test("iskron_oracle delegates directly to upstream nks-mcp when available and au
   const upstreamSrv = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
-    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (req.method === "DELETE") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
     if (body.method === "initialize") {
       assert.equal(req.headers["x-capabilities"], "graph,case,oracle");
       res.writeHead(200, {
@@ -449,7 +454,7 @@ test("undocumented dev-oracle flag (experimental: oracle in .iskron.yaml and dev
   assert.equal(offOut.stdout.trim(), "off");
 });
 
-test("background safety memory hooks (#12994) on UserPromptSubmit and Stop strip thinking/tool logs, skip routine chatter, and persist forgotten decisions", async (t) => {
+test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSubmit to Stop, strip thinking/tool logs, suppress duplicates after iskron_oracle, and recover unanswered turns", async (t) => {
   const { fake, dir } = await setup(t);
   fake.state.tools = FULL_TOOLS;
   const repo = mkdtempSync(join(tmpdir(), "mem-hook-repo-"));
@@ -462,13 +467,12 @@ test("background safety memory hooks (#12994) on UserPromptSubmit and Stop strip
   writeFileSync(join(dir, "server"), `${fake.mcpUrl}\n`);
 
   const filterPrompts = [];
-  let oracleStep = 0;
   const proxy = await startFakeLlmProxy(t, async (req) => {
     const sys = String(req.body.messages[0]?.content ?? "");
     const usr = String(req.body.messages[1]?.content ?? "");
     if (sys.includes("#12994")) {
       filterPrompts.push(usr);
-      if (usr.includes("Да, оставляем флаг")) {
+      if (usr.includes("Да, оставляем")) {
         return {
           body: {
             id: "flt-yes",
@@ -482,8 +486,7 @@ test("background safety memory hooks (#12994) on UserPromptSubmit and Stop strip
                     should_record: true,
                     what: "Хранить флаг нового режима в собственных настройках Спутника, не в mind",
                     why: "",
-                    provenance:
-                      "слово человека в этой сессии: Да, оставляем флаг в настройках Спутника, в mind не тащим",
+                    provenance: `слово человека в этой сессии: ${usr.slice(-140)}`,
                   }),
                 },
               },
@@ -504,9 +507,9 @@ test("background safety memory hooks (#12994) on UserPromptSubmit and Stop strip
         },
       };
     }
-    // Inner oracle execution
-    oracleStep++;
-    if (oracleStep === 1) {
+    // Inner oracle execution: emit write tool_call on first step, then finish once tool reply arrives.
+    const hasToolReply = req.body.messages.some((m) => m.role === "tool");
+    if (!hasToolReply) {
       return {
         body: {
           id: "orc-write",
@@ -601,7 +604,19 @@ test("background safety memory hooks (#12994) on UserPromptSubmit and Stop strip
     ISKRON_ORACLE_DECISION_MODE: "heuristic",
   };
 
-  // 1. Routine chatter ("ок, покажи логи"): hook exits immediately, background filter runs 1 pass, 0 graph writes!
+  const pendingTurnsPath = join(dir, "oracle-sessions", "pending-turns.json");
+  const readPendingWatermark = () => {
+    try {
+      const parsed = JSON.parse(readFileSync(pendingTurnsPath, "utf8"));
+      const values = Object.values(parsed?.turns ?? {});
+      return values[0] ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const phenomenonWrites = () => fake.state.calls.filter((c) => c.name === "iskron_add_phenomenon");
+
+  // 1a. Routine chatter at UserPromptSubmit (t=0): records pending watermark ONLY — 0 LLM filter calls, 0 graph writes!
   const routineHook = spawnSync(NODE, [BUILT_RITUALS_HOOK], {
     cwd: repo,
     env: hookEnv,
@@ -614,17 +629,39 @@ test("background safety memory hooks (#12994) on UserPromptSubmit and Stop strip
     }),
   });
   assert.equal(routineHook.status, 0);
-  await until(() => filterPrompts.length === 1, "routine prompt checked in background");
+  await until(
+    () => Boolean(readPendingWatermark()) || filterPrompts.length > 0,
+    "routine UserPromptSubmit recorded pending watermark",
+  );
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(
+    filterPrompts.length,
+    0,
+    "UserPromptSubmit on routine chatter must make 0 LLM filter calls at t=0",
+  );
+  assert.equal(phenomenonWrites().length, 0, "0 graph writes at t=0 on routine chatter");
+  assert.equal(readPendingWatermark()?.calledOracle, false);
+
+  // Stop flushes routine chatter through 1 filter pass (stripping thinking/tool logs), 0 graph writes.
+  const routineStop = spawnSync(NODE, [BUILT_RITUALS_HOOK], {
+    cwd: repo,
+    env: hookEnv,
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "Stop",
+      cwd: repo,
+      transcript_path: transcript,
+    }),
+  });
+  assert.equal(routineStop.status, 0);
+  await until(() => filterPrompts.length === 1, "routine prompt checked on Stop");
   assert.match(filterPrompts[0], /Предлагаю два варианта/);
   assert.match(filterPrompts[0], /ок, покажи логи/);
   assert.doesNotMatch(filterPrompts[0], /СЕКРЕТНАЯ МЫСЛЬ|Ещё скрытая мысль|companion\.ts/);
-  assert.equal(
-    fake.state.calls.filter((c) => c.name === "iskron_add_phenomenon").length,
-    0,
-    "zero graph writes on routine chatter",
-  );
+  assert.equal(phenomenonWrites().length, 0, "zero graph writes on routine chatter");
+  assert.equal(readPendingWatermark(), null, "pending watermark consumed on Stop");
 
-  // 2. Confirmed owner decision: background hook persists decision via iskron_oracle!
+  // 1b & 2. Confirmed owner decision: 0 LLM filter calls & 0 writes at UserPromptSubmit (t=0), then Stop flushes & commits!
   const decisionHook = spawnSync(NODE, [BUILT_RITUALS_HOOK], {
     cwd: repo,
     env: hookEnv,
@@ -638,29 +675,215 @@ test("background safety memory hooks (#12994) on UserPromptSubmit and Stop strip
   });
   assert.equal(decisionHook.status, 0);
   await until(
-    () => fake.state.calls.some((c) => c.name === "iskron_add_phenomenon"),
-    "background memory hook committed forgotten owner decision through oracle",
+    () => Boolean(readPendingWatermark()) || filterPrompts.length > 1,
+    "decision UserPromptSubmit recorded pending watermark",
   );
-  const written = fake.state.calls.find((c) => c.name === "iskron_add_phenomenon");
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(
+    filterPrompts.length,
+    1,
+    "UserPromptSubmit on confirmed owner decision must make 0 LLM filter calls at t=0",
+  );
+  assert.equal(phenomenonWrites().length, 0, "0 graph writes at t=0 on confirmed owner decision");
+
+  const decisionStop = spawnSync(NODE, [BUILT_RITUALS_HOOK], {
+    cwd: repo,
+    env: hookEnv,
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "Stop",
+      cwd: repo,
+      transcript_path: transcript,
+    }),
+  });
+  assert.equal(decisionStop.status, 0);
+  await until(
+    () => phenomenonWrites().length === 1,
+    "Stop flushed deferred owner decision through oracle",
+  );
+  assert.equal(filterPrompts.length, 2, "1 filter pass on Stop for deferred owner decision");
+  assert.match(filterPrompts[1], /Предлагаю два варианта/);
+  assert.match(filterPrompts[1], /Да, оставляем флаг/);
+  assert.doesNotMatch(filterPrompts[1], /СЕКРЕТНАЯ МЫСЛЬ|Ещё скрытая мысль|companion\.ts/);
+  const written = phenomenonWrites()[0];
   assert.equal(written.arguments.volitive_mode, "adhimoksha");
   assert.match(written.arguments.name, /настройках Спутника/);
 
-  // 3. Stop / SessionEnd when latest turn ALREADY called iskron_oracle -> 0 background filter calls!
-  const beforeFilterCount = filterPrompts.length;
+  // 3a. Live main-turn iskron_oracle call attaches client_context.turn_fingerprint, marks turn answered, and suppresses Stop!
+  const upstreamOracleCalls = [];
+  const upstreamSrv = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    if (req.method === "DELETE") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+    if (body.method === "initialize") {
+      res.writeHead(200, { "content-type": "application/json", "mcp-session-id": "dedup-up-1" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: {
+            protocolVersion: "2025-06-18",
+            capabilities: { tools: {} },
+            serverInfo: { name: "nks-mcp", version: "0.172.0" },
+          },
+        }),
+      );
+      return;
+    }
+    if (body.method === "notifications/initialized") {
+      res.writeHead(202);
+      res.end();
+      return;
+    }
+    if (body.method === "tools/list") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: {
+            tools: [
+              ...FULL_TOOLS,
+              {
+                name: "iskron_oracle",
+                description: "Server-side oracle",
+                inputSchema: { type: "object" },
+              },
+            ],
+          },
+        }),
+      );
+      return;
+    }
+    if (body.method === "tools/call" && body.params?.name === "iskron_oracle") {
+      upstreamOracleCalls.push(body.params.arguments);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: { content: [{ type: "text", text: "Записано основным вызовом оракула." }] },
+        }),
+      );
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: {} }));
+  });
+  await new Promise((r) => upstreamSrv.listen(0, "127.0.0.1", r));
+  t.after(() => upstreamSrv.close());
+  const upstreamUrl = `http://127.0.0.1:${upstreamSrv.address().port}/mcp`;
+
+  const answeredTurnPrompt = spawnSync(NODE, [BUILT_RITUALS_HOOK], {
+    cwd: repo,
+    env: hookEnv,
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "UserPromptSubmit",
+      cwd: repo,
+      prompt: "Да, оставляем сокет Спутника локальным, в mind не тащим",
+      transcript_path: transcript,
+    }),
+  });
+  assert.equal(answeredTurnPrompt.status, 0);
+  await until(
+    () => Boolean(readPendingWatermark()),
+    "pending watermark recorded before live oracle call",
+  );
+  const expectedTurnFp = readPendingWatermark().fingerprint;
+  assert.ok(expectedTurnFp);
+
+  const b = startCustomBridge(t, upstreamUrl, dir, ["--capabilities", "oracle"], {}, repo);
+  await b.call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "dedup-probe", version: "1" },
+  });
+  const liveAns = await b.call("tools/call", {
+    name: "iskron_oracle",
+    arguments: {
+      what: "Локальный сокет Спутника",
+      why: "Зафиксировать решение владельца в основном ходе",
+      provenance: "слово человека в сессии",
+    },
+  });
+  assert.ok(!liveAns.result?.isError, `${textOf(liveAns)}\n${b.stderr}`);
+  await b.stop();
+  assert.equal(upstreamOracleCalls.length, 1);
+  assert.equal(
+    upstreamOracleCalls[0].client_context.turn_fingerprint,
+    expectedTurnFp,
+    "live iskron_oracle call attaches turn_fingerprint from pending turn watermark",
+  );
+  assert.equal(
+    readPendingWatermark()?.calledOracle,
+    true,
+    "live iskron_oracle marks pending turn answered",
+  );
+
+  const beforeLiveStopFilters = filterPrompts.length;
+  const beforeLiveStopWrites = phenomenonWrites().length;
+  spawnSync(NODE, [BUILT_RITUALS_HOOK], {
+    cwd: repo,
+    env: hookEnv,
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "Stop",
+      cwd: repo,
+      transcript_path: transcript,
+    }),
+  });
+  await until(() => readPendingWatermark() === null, "answered pending watermark consumed on Stop");
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(
+    filterPrompts.length,
+    beforeLiveStopFilters,
+    "0 background filter calls on Stop when live iskron_oracle already ran",
+  );
+  assert.equal(
+    phenomenonWrites().length,
+    beforeLiveStopWrites,
+    "0 duplicate writes on Stop when live iskron_oracle already ran",
+  );
+
+  // 3b. Pending decision + JSONL transcript showing calledOracle -> SessionEnd makes 0 filter calls and 0 duplicate writes!
+  const beforeTranscriptFilters = filterPrompts.length;
+  const beforeTranscriptWrites = phenomenonWrites().length;
+  spawnSync(NODE, [BUILT_RITUALS_HOOK], {
+    cwd: repo,
+    env: hookEnv,
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "UserPromptSubmit",
+      cwd: repo,
+      prompt: "Да, оставляем буфер канала в настройках Спутника",
+      transcript_path: transcript,
+    }),
+  });
+  await until(
+    () => Boolean(readPendingWatermark()),
+    "pending watermark recorded before transcript SessionEnd",
+  );
+
   const transcriptWithOracle = join(repo, "cc-called-oracle.jsonl");
   writeFileSync(
     transcriptWithOracle,
     [
       JSON.stringify({
         type: "user",
-        message: { role: "user", content: "Запиши решение в настройки Спутника" },
+        message: { role: "user", content: "Да, оставляем буфер канала в настройках Спутника" },
       }),
       JSON.stringify({
         type: "assistant",
         message: {
           role: "assistant",
           content: [
-            { type: "tool_use", id: "orc-1", name: "iskron_oracle", input: { what: "флаг" } },
+            { type: "tool_use", id: "orc-1", name: "iskron_oracle", input: { what: "буфер" } },
             { type: "text", text: "Записал через оракула." },
           ],
         },
@@ -677,12 +900,69 @@ test("background safety memory hooks (#12994) on UserPromptSubmit and Stop strip
       transcript_path: transcriptWithOracle,
     }),
   });
-  await new Promise((r) => setTimeout(r, 350));
+  await until(() => readPendingWatermark() === null, "pending watermark consumed on SessionEnd");
+  await new Promise((r) => setTimeout(r, 250));
   assert.equal(
     filterPrompts.length,
-    beforeFilterCount,
-    "SessionEnd skipped when main session already called iskron_oracle",
+    beforeTranscriptFilters,
+    "SessionEnd skipped when JSONL transcript already shows iskron_oracle call",
   );
+  assert.equal(
+    phenomenonWrites().length,
+    beforeTranscriptWrites,
+    "0 duplicate writes on SessionEnd",
+  );
+
+  // 4. Crash / missing-Stop recovery: UserPromptSubmit #1 records unanswered decision, Stop never runs;
+  // UserPromptSubmit #2 flushes turn #1 while deferring turn #2!
+  const beforeCrashFilters = filterPrompts.length;
+  const beforeCrashWrites = phenomenonWrites().length;
+  spawnSync(NODE, [BUILT_RITUALS_HOOK], {
+    cwd: repo,
+    env: hookEnv,
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "UserPromptSubmit",
+      cwd: repo,
+      prompt: "Да, оставляем лимит повторов в настройках Спутника, в mind не тащим",
+      transcript_path: transcript,
+    }),
+  });
+  await until(() => Boolean(readPendingWatermark()), "turn #1 pending watermark recorded");
+  const turn1Fp = readPendingWatermark().fingerprint;
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(filterPrompts.length, beforeCrashFilters, "0 filter calls at t=0 of turn #1");
+  assert.equal(phenomenonWrites().length, beforeCrashWrites, "0 writes at t=0 of turn #1");
+
+  // Turn #1 crashes without Stop; UserPromptSubmit #2 arrives with routine prompt.
+  spawnSync(NODE, [BUILT_RITUALS_HOOK], {
+    cwd: repo,
+    env: hookEnv,
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "UserPromptSubmit",
+      cwd: repo,
+      prompt: "теперь покажи статус демона",
+      transcript_path: transcript,
+    }),
+  });
+  await until(
+    () => phenomenonWrites().length === beforeCrashWrites + 1,
+    "UserPromptSubmit #2 flushed unanswered turn #1 decision",
+  );
+  assert.equal(
+    filterPrompts.length,
+    beforeCrashFilters + 1,
+    "UserPromptSubmit #2 filtered only crashed turn #1 while deferring turn #2",
+  );
+  assert.match(filterPrompts.at(-1), /Да, оставляем лимит повторов/);
+  assert.doesNotMatch(filterPrompts.at(-1), /теперь покажи статус демона/);
+  assert.notEqual(
+    readPendingWatermark()?.fingerprint,
+    turn1Fp,
+    "turn #2 watermark replaced turn #1",
+  );
+  assert.match(readPendingWatermark()?.snippet ?? "", /теперь покажи статус демона/);
 });
 
 test("mechanical circuit breaker (#12984 v2, #13007, #13008) allows one cross-mediator hop and blocks oracle <-> collab cycles without calling LLM or upstream", async (t) => {
@@ -691,7 +971,12 @@ test("mechanical circuit breaker (#12984 v2, #13007, #13008) allows one cross-me
   const upstreamSrv = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
-    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (req.method === "DELETE") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
     if (body.method === "initialize") {
       res.writeHead(200, { "content-type": "application/json", "mcp-session-id": "cb-sess-1" });
       res.end(
@@ -948,10 +1233,14 @@ test("cold-review guards: hooks.json skips frozen pre-release rituals.mjs and no
     else process.env.ISKRON_NODE = prevNode;
   }
 
-  // Н2: caller-supplied client_context.trigger="user_word" cannot spoof bridge-owned trigger
+  // Н2: caller-supplied client_context.trigger / turn_fingerprint cannot spoof bridge-owned fields
   const fakeCtx = buildOracleContext("@nks/nks-dev", folder);
-  const builtClientCtx = buildClientContext(fakeCtx, "tool", { trigger: "user_word" });
+  const builtClientCtx = buildClientContext(fakeCtx, "tool", {
+    trigger: "user_word",
+    turn_fingerprint: "spoofed-fp",
+  });
   assert.equal(builtClientCtx.trigger, "tool", "caller cannot spoof user_word trigger");
+  assert.equal(builtClientCtx.turn_fingerprint, undefined, "caller cannot spoof turn_fingerprint");
 
   // С5 + Н4: OpenCode filePath is caught, and bash commands combining workspace path with hidden global skill are still denied
   assert.equal(

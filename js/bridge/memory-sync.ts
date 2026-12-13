@@ -1,7 +1,7 @@
-// Background safety memory-hook engine (#12994): inspects the clean visible pair
-// ("assistant's previous final spoken reply without thinking/tool logs + human's new word")
-// on UserPromptSubmit/PreInvocation and the unrecorded tail on Stop/SessionEnd, filtering cheaply
-// on the decision tier before committing durable decisions through the graph oracle.
+// Background safety memory-hook engine (#12994, #13135, #13137): captures the clean visible pair
+// ("assistant's previous final spoken reply without thinking/tool logs + human's new word") as a
+// deferred turn watermark on UserPromptSubmit/PreInvocation, and flushes unanswered turns on
+// Stop/SessionEnd (or crash-recovery next prompt) through the decision tier before committing.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,6 +18,7 @@ import { callTool } from "./call.ts";
 import { CFG, readArgs, setConfig } from "./config.ts";
 import { startEngine } from "./engine.ts";
 import { initializeSession } from "./initialize.ts";
+import { consumePendingTurn, swapPendingTurnWatermark } from "./memory-turn-ledger.ts";
 import { runOracleCall } from "./oracle.ts";
 import {
   extractVisibleSpokenEntry,
@@ -92,13 +93,36 @@ function markSeenFingerprint(authDir: string, fp: string): void {
   }
 }
 
-export function extractMemoryHookDialogue(req: MemorySyncRequest): ExtractedMemoryDialogue | null {
-  const raw = req.transcriptPath ? readTranscriptTailBytes(req.transcriptPath) : "";
-  const entries = raw
+function readVisibleTranscriptEntries(transcriptPath?: string) {
+  const raw = transcriptPath ? readTranscriptTailBytes(transcriptPath) : "";
+  return raw
     .split(/\r?\n/)
     .filter(Boolean)
     .map(extractVisibleSpokenEntry)
     .filter((e): e is NonNullable<typeof e> => Boolean(e));
+}
+
+function entriesCalledOracleSinceLastUser(
+  entries: NonNullable<ReturnType<typeof extractVisibleSpokenEntry>>[],
+): boolean {
+  let lastUserIdx = -1;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (entries[i]?.role === "user" && entries[i]?.text) {
+      lastUserIdx = i;
+      break;
+    }
+  }
+  if (lastUserIdx < 0) return false;
+  return entries.slice(lastUserIdx + 1).some((e) => e.calledOracle);
+}
+
+function transcriptCalledOracleSinceLastUser(transcriptPath?: string): boolean {
+  if (!transcriptPath) return false;
+  return entriesCalledOracleSinceLastUser(readVisibleTranscriptEntries(transcriptPath));
+}
+
+export function extractMemoryHookDialogue(req: MemorySyncRequest): ExtractedMemoryDialogue | null {
+  const entries = readVisibleTranscriptEntries(req.transcriptPath);
 
   const dirKey = canonFolder(req.cwd);
 
@@ -163,16 +187,7 @@ export function extractMemoryHookDialogue(req: MemorySyncRequest): ExtractedMemo
     return { fingerprint, snippet: tail };
   }
   if (!entries.some((e) => e.role === "user" && e.text.length >= 4)) return null;
-  let lastUserIdx = -1;
-  for (let i = entries.length - 1; i >= 0; i--) {
-    if (entries[i]?.role === "user" && entries[i]?.text) {
-      lastUserIdx = i;
-      break;
-    }
-  }
-  if (lastUserIdx < 0) return null;
-  const calledOracleSinceUser = entries.slice(lastUserIdx + 1).some((e) => e.calledOracle);
-  if (calledOracleSinceUser) return null;
+  if (entriesCalledOracleSinceLastUser(entries)) return null;
 
   const tail = entries
     .filter((e) => Boolean(e.text))
@@ -187,21 +202,23 @@ export function extractMemoryHookDialogue(req: MemorySyncRequest): ExtractedMemo
   return { fingerprint, snippet: tail };
 }
 
-export async function executeMemorySync(req: MemorySyncRequest): Promise<boolean> {
-  const authDir = req.authDir || CFG.authDir || authDirFromEnv();
+async function flushMemoryCandidate(
+  authDir: string,
+  req: MemorySyncRequest,
+  dialogue: ExtractedMemoryDialogue,
+  trigger: "user_word" | "session_end",
+): Promise<boolean> {
+  if (loadSeenFingerprints(authDir).includes(dialogue.fingerprint)) return false;
+
   const bound = findBindingUpward(req.cwd, { ...COVER, noMigrate: true }, authDir);
   const realm = bound?.data.graph;
   if (!realm) return false;
-
-  const dialogue = extractMemoryHookDialogue(req);
-  if (!dialogue) return false;
-  if (loadSeenFingerprints(authDir).includes(dialogue.fingerprint)) return false;
 
   const sessionKey = oracleSessionKey(req.cwd);
   const cls = await completeWithTier(
     "decision",
     [
-      { role: "system", content: words(ORACLE_PROMPTS).memoryHookFilter(req.trigger) },
+      { role: "system", content: words(ORACLE_PROMPTS).memoryHookFilter(trigger) },
       { role: "user", content: dialogue.snippet },
     ],
     { sessionKey, maxTokens: 320, temperature: 0 },
@@ -245,7 +262,13 @@ export async function executeMemorySync(req: MemorySyncRequest): Promise<boolean
           arguments: { what, why, provenance, realm },
         },
       },
-      { trigger: req.trigger, transcriptPath: req.transcriptPath, cwd: req.cwd },
+      {
+        trigger,
+        transcriptPath: req.transcriptPath,
+        cwd: req.cwd,
+        authDir,
+        turnFingerprint: dialogue.fingerprint,
+      },
     );
     return !reply.result?.isError;
   } finally {
@@ -259,6 +282,30 @@ export async function executeMemorySync(req: MemorySyncRequest): Promise<boolean
       }).catch(() => {});
     }
   }
+}
+
+export async function executeMemorySync(req: MemorySyncRequest): Promise<boolean> {
+  const authDir = req.authDir || CFG.authDir || authDirFromEnv();
+  const bound = findBindingUpward(req.cwd, { ...COVER, noMigrate: true }, authDir);
+  const realm = bound?.data.graph;
+  if (!realm) return false;
+
+  if (req.trigger === "user_word") {
+    const dialogue = extractMemoryHookDialogue(req);
+    if (!dialogue) return false;
+    const staleUnanswered = swapPendingTurnWatermark(authDir, req.cwd, dialogue);
+    if (staleUnanswered) {
+      return await flushMemoryCandidate(authDir, req, staleUnanswered, "user_word");
+    }
+    return false;
+  }
+
+  const pending = consumePendingTurn(authDir, req.cwd);
+  if (pending?.calledOracle) return false;
+  if (transcriptCalledOracleSinceLastUser(req.transcriptPath)) return false;
+  const candidate = pending ?? extractMemoryHookDialogue(req);
+  if (!candidate) return false;
+  return await flushMemoryCandidate(authDir, req, candidate, "session_end");
 }
 
 /** Non-blocking daemon-side dispatch using a matching live session scope when present. */
