@@ -1,5 +1,14 @@
 # Changelog
 
+## [8.31.1](https://github.com/iskron-ai/skills/compare/v8.31.0...v8.31.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **bridge:** defer user_word safety hook to turn end ([#13135](https://github.com/iskron-ai/skills/issues/13135)) ([#1043](https://github.com/iskron-ai/skills/issues/1043)) ([7a09219](https://github.com/iskron-ai/skills/commit/7a09219817bb614556943bfe9860fa4669a86242))
+* **bridge:** raise woken continuations holding their bound seat ([#13139](https://github.com/iskron-ai/skills/issues/13139)) ([#1045](https://github.com/iskron-ai/skills/issues/1045)) ([9b4e83f](https://github.com/iskron-ai/skills/commit/9b4e83f3801bb5ff3f9cedff60f3e7ab4fe3dbf1))
+* **bridge:** retired skills of our set leave the flat copy; prepare names a heavy legacy AGENTS.md ([#1042](https://github.com/iskron-ai/skills/issues/1042)) ([3e057bd](https://github.com/iskron-ai/skills/commit/3e057bd83e82b1ec74a079ee5224832cbcc7c4f2))
+
 ## [8.31.0](https://github.com/iskron-ai/skills/compare/v8.30.2...v8.31.0) (2026-12-12)
 
 

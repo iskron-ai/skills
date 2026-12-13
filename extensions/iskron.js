@@ -466,7 +466,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.31.0";
+var VERSION = "8.31.1";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -7082,7 +7082,12 @@ import {
   writeFileSync as writeFileSync14
 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { join as join16 } from "node:path";
+import { basename as basename2, join as join16 } from "node:path";
+
+// js/bridge/memory-turn-ledger.ts
+var LOCK_WAIT = new Int32Array(new SharedArrayBuffer(4));
+
+// js/bridge/oracle-context.ts
 var MAX_TURNS = 10;
 var TAIL_BYTES = 48e3;
 function oracleSessionKey(dir) {
@@ -7176,6 +7181,7 @@ function readTranscriptTailBytes(path, maxBytes = TAIL_BYTES) {
   }
 }
 var INLINE_THINKING_RE = /<(?:thinking|reasoning)>[\s\S]*?<\/(?:thinking|reasoning)>/gi;
+var isOracleToolName = (name) => typeof name === "string" && (name === tool("oracle") || name.endsWith(`__${tool("oracle")}`));
 function extractVisibleSpokenEntry(line) {
   try {
     const row = JSON.parse(line);
@@ -7195,7 +7201,7 @@ function extractVisibleSpokenEntry(line) {
       const chunks = [];
       for (const item of content) {
         const c = item;
-        if ((c.type === "tool_use" || c.type === "toolCall") && c.name === tool("oracle")) {
+        if ((c.type === "tool_use" || c.type === "toolCall") && isOracleToolName(c.name)) {
           calledOracle = true;
         }
         if (c.type === "text" && typeof c.text === "string") chunks.push(c.text);
@@ -7218,7 +7224,7 @@ function summarizeMessageEntry(line) {
     const msg = row.message ?? row;
     if (String(msg.role ?? "") !== "assistant" || !Array.isArray(msg.content)) return null;
     const calls = msg.content.map((i) => i).filter(
-      (c) => (c.type === "toolCall" || c.type === "tool_use") && typeof c.name === "string" && c.name !== tool("oracle")
+      (c) => (c.type === "toolCall" || c.type === "tool_use") && typeof c.name === "string" && !isOracleToolName(c.name)
     ).map((c) => `call:${c.name}(${JSON.stringify(c.arguments ?? c.input ?? {}).slice(0, 90)})`);
     return calls.length ? `[assistant] ${calls.join(" | ").slice(0, 400)}` : null;
   } catch {
@@ -7244,7 +7250,7 @@ function readHarnessTranscriptWindow(explicitTranscript, dir) {
 }
 function buildOracleContext(argRealm, argCwd, explicitTranscript) {
   const dir = typeof argCwd === "string" && argCwd.trim() ? argCwd.trim() : sessionCwd();
-  const sessionKey2 = oracleSessionKey(dir);
+  const sessionKey = oracleSessionKey(dir);
   const bound2 = findBindingUpward(dir, COVER, CFG.authDir);
   const binding = bound2?.data ?? {};
   const explicitRealm = typeof argRealm === "string" && argRealm.trim() ? argRealm.trim() : null;
@@ -7253,15 +7259,18 @@ function buildOracleContext(argRealm, argCwd, explicitTranscript) {
   const role2 = binding.agent_role ?? (state2.standing?.karta != null ? String(state2.standing.karta) : null);
   const seat = state2.standing?.name ? `${state2.standing.realm} #${state2.standing.karta} ${state2.standing.name}` : null;
   const tw = readHarnessTranscriptWindow(explicitTranscript, dir);
+  const claudeTranscript = !sessionOfBridge() ? discoverClaudeProjectTranscript(dir, envOf(envName("HARNESS_SESSION"))?.trim()) : null;
+  const harnessSessionId = sessionOfBridge() || (claudeTranscript ? basename2(claudeTranscript, ".jsonl") : null);
   return {
-    sessionKey: sessionKey2,
+    sessionKey,
+    harnessSessionId,
     dir,
     binding,
     realm,
     holon,
     role: role2,
     seat,
-    history: loadOracleHistory(sessionKey2),
+    history: loadOracleHistory(sessionKey),
     gitSummary: readGitSummary(dir),
     transcriptTail: tw.tail,
     transcriptPresent: tw.present,
@@ -8208,7 +8217,7 @@ function releaseStanding(reason, forget = false, keepBeside = false, own = false
 
 // js/shared/graph-receipt.ts
 import { lstatSync as lstatSync2, realpathSync as realpathSync3 } from "node:fs";
-import { basename as basename2, dirname as dirname8, isAbsolute, resolve as resolve8 } from "node:path";
+import { basename as basename3, dirname as dirname8, isAbsolute, resolve as resolve8 } from "node:path";
 var receipts = /* @__PURE__ */ new WeakMap();
 function carryGraphReceipt(frame, seen2, root) {
   if (frame && isGraphInbox(frame) && typeof seen2 === "string")
@@ -8220,7 +8229,7 @@ function receiptGraph(frames) {
     const receipt = receipts.get(f);
     if (!receipt) continue;
     const { path, root } = receipt;
-    if (!isAbsolute(path) || dirname8(resolve8(path)) !== resolve8(standingsDirOf(root)) || !/^[a-f0-9]{16}(?:\.[a-f0-9]{8})?\.seen$/.test(basename2(path)) || realpathSync3(dirname8(path)) !== resolve8(realpathSync3(root), "standings"))
+    if (!isAbsolute(path) || dirname8(resolve8(path)) !== resolve8(standingsDirOf(root)) || !/^[a-f0-9]{16}(?:\.[a-f0-9]{8})?\.seen$/.test(basename3(path)) || realpathSync3(dirname8(path)) !== resolve8(realpathSync3(root), "standings"))
       throw new Error("graph receipt outside its bridge standings directory");
     try {
       if (lstatSync2(path).isSymbolicLink()) throw new Error("graph receipt path is a link");
@@ -9294,13 +9303,13 @@ import { homedir as homedir7 } from "node:os";
 import { join as join22 } from "node:path";
 
 // js/shared/bridge-runtime.ts
-import { basename as basename3 } from "node:path";
+import { basename as basename4 } from "node:path";
 function bridgeRuntime() {
   const own = process.env[envName("NODE")]?.trim();
   if (own) return { bin: own, env: process.env };
   if (process.versions?.bun)
     return { bin: process.execPath, env: { ...process.env, BUN_BE_BUN: "1" } };
-  if (!/^node/i.test(basename3(process.execPath))) return { bin: "node", env: process.env };
+  if (!/^node/i.test(basename4(process.execPath))) return { bin: "node", env: process.env };
   return { bin: process.execPath, env: process.env };
 }
 
@@ -9482,9 +9491,10 @@ function evaluateLifecycleHook(req, deps = {}) {
     const { verdict } = repoSigns(dir, harness, REPO_SIGNS, COVER, authDir);
     return verdict === "aligned" || verdict === "partial" ? { messages: [W4.bare()] } : {};
   }
+  const sessionId = req.session_id?.trim() || req.conversation_id?.trim() || void 0;
   if (!deps.inDaemon && isNarrowMediatorCaps(
     resolveSessionCapabilities(
-      req.session_id?.trim() || req.conversation_id?.trim() || void 0,
+      sessionId,
       () => resolveEffectiveCaps(req.capabilities, dir, authDir),
       authDir
     )
@@ -9493,6 +9503,7 @@ function evaluateLifecycleHook(req, deps = {}) {
       spawnDetachedMemorySync({
         cwd: dir,
         authDir,
+        ...sessionId ? { sessionId } : {},
         trigger: "user_word",
         ...req.user_prompt ? { userPrompt: req.user_prompt } : {},
         ...req.transcript_path ? { transcriptPath: req.transcript_path } : {}
@@ -9501,6 +9512,7 @@ function evaluateLifecycleHook(req, deps = {}) {
       spawnDetachedMemorySync({
         cwd: dir,
         authDir,
+        ...sessionId ? { sessionId } : {},
         trigger: "session_end",
         transcriptPath: req.transcript_path
       });
@@ -9587,10 +9599,10 @@ async function runPiHook(req) {
   const daemonReply = await sendHook(seamSocketPath(authDir), dir, HOOK_BUILD, full, TIMEOUT_MS2);
   return daemonReply?.evaluated ? daemonReply : evaluateLifecycleHook(full, { authDir });
 }
-function sessionKey(ctx, cwd) {
+function sessionIdOf(ctx) {
   const mgr = ctx?.sessionManager;
   const id = typeof mgr?.getSessionId === "function" ? mgr.getSessionId() : void 0;
-  return typeof id === "string" && id ? id : cwd;
+  return typeof id === "string" && id.trim() ? id.trim() : void 0;
 }
 function setupLifecycle(pi) {
   const seenSessions = /* @__PURE__ */ new Set();
@@ -9608,21 +9620,25 @@ function setupLifecycle(pi) {
   };
   pi.on("before_agent_start", async (event, ctx) => {
     const cwd = ctxDir(ctx, sessionDir);
-    const key = sessionKey(ctx, cwd);
+    const sid = sessionIdOf(ctx);
+    const key = sid ?? cwd;
     const capabilities = readCaps(cwd);
     const transcript = readSessionFile(ctx);
     const promptText = typeof event?.prompt === "string" ? String(event.prompt) : void 0;
+    const fireUserPrompt = async () => {
+      if (!isNarrowMediatorCaps(capabilities) || !promptText && !transcript) return;
+      await runPiHook({
+        harness: "pi",
+        event: "UserPromptSubmit",
+        cwd,
+        ...sid ? { session_id: sid } : {},
+        ...promptText ? { user_prompt: promptText } : {},
+        ...transcript ? { transcript_path: transcript } : {},
+        ...capabilities ? { capabilities } : {}
+      });
+    };
     if (seenSessions.has(key)) {
-      if (isNarrowMediatorCaps(capabilities) && (promptText || transcript)) {
-        await runPiHook({
-          harness: "pi",
-          event: "UserPromptSubmit",
-          cwd,
-          ...promptText ? { user_prompt: promptText } : {},
-          ...transcript ? { transcript_path: transcript } : {},
-          ...capabilities ? { capabilities } : {}
-        });
-      }
+      await fireUserPrompt();
       return;
     }
     seenSessions.add(key);
@@ -9631,8 +9647,10 @@ function setupLifecycle(pi) {
       event: "SessionStart",
       source: "startup",
       cwd,
+      ...sid ? { session_id: sid } : {},
       ...capabilities ? { capabilities } : {}
     });
+    await fireUserPrompt();
     if (!reply.messages?.length) return;
     const block = reply.messages.join("\n\n");
     const base = typeof event?.systemPrompt === "string" ? event.systemPrompt : "";
@@ -9640,16 +9658,37 @@ function setupLifecycle(pi) {
 
 ${block}` : block };
   });
+  pi.on("agent_end", async (event, ctx) => {
+    const ev = event;
+    if (ev?.willRetry) return;
+    const last = [...ev?.messages ?? []].reverse().find((m) => m?.role === "assistant");
+    if (last?.stopReason === "aborted" || last?.stopReason === "error") return;
+    const cwd = ctxDir(ctx, sessionDir);
+    const capabilities = readCaps(cwd);
+    const transcript = readSessionFile(ctx);
+    const sid = sessionIdOf(ctx);
+    if (!isNarrowMediatorCaps(capabilities) || !transcript) return;
+    await runPiHook({
+      harness: "pi",
+      event: "Stop",
+      cwd,
+      transcript_path: transcript,
+      ...sid ? { session_id: sid } : {},
+      ...capabilities ? { capabilities } : {}
+    });
+  });
   pi.on("session_shutdown", async (_event, ctx) => {
     const cwd = ctxDir(ctx, sessionDir);
     const capabilities = readCaps(cwd);
     const transcript = readSessionFile(ctx);
+    const sid = sessionIdOf(ctx);
     if (!isNarrowMediatorCaps(capabilities) || !transcript) return;
     await runPiHook({
       harness: "pi",
       event: "SessionEnd",
       cwd,
       transcript_path: transcript,
+      ...sid ? { session_id: sid } : {},
       ...capabilities ? { capabilities } : {}
     });
   });
