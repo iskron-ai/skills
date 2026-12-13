@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.32.0](https://github.com/iskron-ai/skills/compare/v8.31.1...v8.32.0) (2026-12-13)
+
+
+### Features
+
+* **bridge:** deliver verified @handle/mind ways in narrow sessions and memory-sync ([#1046](https://github.com/iskron-ai/skills/issues/1046)) ([9036934](https://github.com/iskron-ai/skills/commit/90369349d93c5598fb7bd161badb9b713172ee9c))
+
+
+### Bug Fixes
+
+* **bridge:** guard slow service slices and mind context isolation ([#13152](https://github.com/iskron-ai/skills/issues/13152), [#13154](https://github.com/iskron-ai/skills/issues/13154)) ([#1048](https://github.com/iskron-ai/skills/issues/1048)) ([82b876d](https://github.com/iskron-ai/skills/commit/82b876d412252e518fe56372374e2deeed850adc))
+
 ## [8.31.1](https://github.com/iskron-ai/skills/compare/v8.31.0...v8.31.1) (2026-12-13)
 
 
