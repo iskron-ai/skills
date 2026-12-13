@@ -136,7 +136,12 @@ test("#13213 & #13215: narrow dshBrief (preserving raw #13185) and skills/{oracl
   for (const n of ["oracle", "work"]) {
     const md = skill(n);
     assert.match(md, /1[–-]2\s+связанн\S*\s+узл\S*\s+одного\s+контура/i, `${n}: 1–2 nodes`);
-    assert.match(md, /#8419/, `${n}: #8419 release/deploy separated`);
+    assert.match(
+      md,
+      /узл\S*\s+правил\s+выпуска\s+и\s+выката\s+на\s+стенд/i,
+      `${n}: release/deploy nodes separated`,
+    );
+    assert.doesNotMatch(md, /#\d+/, `${n}: no internal graph seq literals in shipped skill`);
     assert.match(md, noCaseRe, `${n}: no case/card in why/provenance`);
   }
   const takeRe =
