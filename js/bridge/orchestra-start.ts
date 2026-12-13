@@ -94,6 +94,7 @@ export async function startRun(
   }
   const narrow = narrowBriefMode(devOracleCapabilities(run.worktree, authDir));
   const prompt = promptFor(narrow);
+  if (!exec && !bridged && prompt.length > BRIEF_MAX) return "brief_too_long";
   // The pair rides the environment; the brief names the role and the case (#10777); a role
   // raised in its home opens the task with the pair and the role (#11076).
   if (bridged)

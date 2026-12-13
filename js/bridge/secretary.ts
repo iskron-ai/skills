@@ -213,7 +213,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
       const res = await completeWithTier("craft", messages, {
         tools: allowedTools,
         sessionKey: ctx.sessionKey,
-        usageSource: "secretary.act",
+        usageSource: "secretary.case_op",
       });
       if (!usedModels.includes(res.model)) usedModels.push(res.model);
       tokens += res.completion.usage?.total_tokens ?? 0;
@@ -273,7 +273,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
       const finalRes = await completeWithTier("craft", messages, {
         sessionKey: ctx.sessionKey,
         tools: [],
-        usageSource: "secretary.act",
+        usageSource: "secretary.case_op",
       });
       if (!usedModels.includes(finalRes.model)) usedModels.push(finalRes.model);
       tokens += finalRes.completion.usage?.total_tokens ?? 0;
@@ -283,7 +283,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
     }
   } catch (e) {
     if (e instanceof QuotaExhaustedError) {
-      return quotaExhaustedReply(msg.id, "secretary");
+      return quotaExhaustedReply(msg.id, "secretary", undefined, e.byokErrors);
     }
     return {
       jsonrpc: "2.0",

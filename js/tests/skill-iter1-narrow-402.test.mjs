@@ -68,7 +68,7 @@ function spawnTestBridge(t, serverUrl, authDir, cwd, extraArgs = [], extraEnv = 
   };
 }
 
-test("dsh-profile.yml sets toolCallTimeoutMs >= 240000 (#13185)", () => {
+test("dsh-profile.yml sets toolCallTimeoutMs and ISKRON_BRIDGE_TIMEOUT >= 240000 (#13185)", () => {
   const yml = readFileSync(
     join(ROOT, "skills", "establish-mcp", "references", "dsh-profile.yml"),
     "utf8",
@@ -76,6 +76,9 @@ test("dsh-profile.yml sets toolCallTimeoutMs >= 240000 (#13185)", () => {
   const m = /^\s*toolCallTimeoutMs:\s*(\d+)\s*$/m.exec(yml);
   assert.ok(m, "toolCallTimeoutMs entry must exist in dsh-profile.yml");
   assert.ok(Number(m[1]) >= 240_000, `expected toolCallTimeoutMs >= 240000, got ${m[1]}`);
+  const b = /ISKRON_BRIDGE_TIMEOUT:.*['"](\d+)['"]/m.exec(yml);
+  assert.ok(b, "ISKRON_BRIDGE_TIMEOUT default must exist in dsh-profile.yml");
+  assert.ok(Number(b[1]) >= 240_000, `expected ISKRON_BRIDGE_TIMEOUT >= 240000, got ${b[1]}`);
 });
 
 test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_collab and preserve raw byte-for-byte (#13185)", async () => {
@@ -246,9 +249,11 @@ test("orchestra dsh raises and wakes with narrow oracle_collab brief when worktr
     env: { FAKE_DSH_HOLD_MS: "4000" },
     caseRoom: { status: "open", entries: [openShare, invEntry] },
   });
+  // Folder-only setting on `o.checkout` (no `global`) must propagate into the `.worktrees/orchestra-*`
+  // git worktree created by `prepareTree` on both initial raise and dormant wake (#13185).
   writeFileSync(
     join(o.dir, "dev-oracle.json"),
-    `${JSON.stringify({ global: "collab" }, null, 2)}\n`,
+    `${JSON.stringify({ folders: { [o.checkout]: "collab" } }, null, 2)}\n`,
     { mode: 0o600 },
   );
   await o.queue([invite(n)]);
@@ -308,14 +313,16 @@ test("completeWithTier skips remaining platform models on 402, falls back to per
     for await (const c of req) chunks.push(c);
     res.setHeader("content-type", "application/json");
     if (req.method === "GET" && req.url?.startsWith("/api/models/v1/models")) {
+      // Observed /models/v1/models contract (#4097 v4, #1772 v12): owned_by is always "nks";
+      // platform models carry no `@`, while every `@<provider>/<model>` is a personal BYOK provider
+      // (including common provider names such as `@z.ai/...`).
       res.end(
         JSON.stringify({
           data: [
-            { id: "deepseek-v4.1-flash", owned_by: "platform" },
-            { id: "glm-5.3-flash", owned_by: "platform" },
-            { id: "@justprosh/glm-5.3-flash", owned_by: "platform" },
-            { id: "@my-byok/heavy-pro", owned_by: "user" },
-            { id: "@my-byok/ flash", owned_by: "user" },
+            { id: "deepseek-v4.1-flash", owned_by: "nks" },
+            { id: "glm-5.3-flash", owned_by: "nks" },
+            { id: "@my-byok/heavy-pro", owned_by: "nks" },
+            { id: "@z.ai/glm-5.3-flash", owned_by: "nks" },
           ],
         }),
       );
@@ -328,7 +335,7 @@ test("completeWithTier skips remaining platform models on 402, falls back to per
         usageSource: req.headers["x-nks-usage-source"],
         usageSurface: req.headers["x-nks-usage-surface"],
       });
-      if (!String(body.model).startsWith("@my-byok/")) {
+      if (!String(body.model).startsWith("@")) {
         res.statusCode = 402;
         res.end(
           JSON.stringify({ errors: [{ rule: "balance_out", message: "No platform credits" }] }),
@@ -391,32 +398,29 @@ test("completeWithTier skips remaining platform models on 402, falls back to per
   });
   assert.ok(!collabAns.result?.isError, textOf(collabAns));
 
-  // Platform models beyond the first 402 on that base must be skipped (glm-5.3-flash & @justprosh/... not hit),
-  // and light BYOK '@my-byok/ flash' must be chosen ahead of '@my-byok/heavy-pro'.
+  // Platform models beyond the first 402 on that base must be skipped (`glm-5.3-flash` not hit),
+  // and real personal BYOK `@z.ai/glm-5.3-flash` must be chosen ahead of `@my-byok/heavy-pro` (#1772 v12).
   assert.ok(
-    chatCalls.some((c) => c.model === "@my-byok/ flash"),
+    chatCalls.some((c) => c.model === "@z.ai/glm-5.3-flash"),
     JSON.stringify(chatCalls),
   );
   assert.ok(!chatCalls.some((c) => c.model === "glm-5.3-flash"), JSON.stringify(chatCalls));
-  assert.ok(
-    !chatCalls.some((c) => c.model === "@justprosh/glm-5.3-flash"),
-    JSON.stringify(chatCalls),
-  );
   assert.ok(!chatCalls.some((c) => c.model === "@my-byok/heavy-pro"), JSON.stringify(chatCalls));
   assert.ok(
     chatCalls.every((c) => c.usageSurface === "mcp"),
     JSON.stringify(chatCalls),
   );
+  // Closed X-NKS-Usage-Source vocabulary (#13160 v4, nks-api 0.231.0 #13163 v5):
   assert.ok(
     chatCalls.some((c) => c.usageSource === "oracle.classify"),
     JSON.stringify(chatCalls),
   );
   assert.ok(
-    chatCalls.some((c) => c.usageSource === "oracle.answer"),
+    chatCalls.some((c) => c.usageSource === "oracle.read"),
     JSON.stringify(chatCalls),
   );
   assert.ok(
-    chatCalls.some((c) => c.usageSource === "secretary.act"),
+    chatCalls.some((c) => c.usageSource === "secretary.case_op"),
     JSON.stringify(chatCalls),
   );
 });
@@ -441,6 +445,7 @@ test("full 402 (local and upstream iskron_oracle / iskron_collab) fetches GET /m
     }
     res.setHeader("content-type", "application/json");
     if (req.method === "GET" && req.url === "/api/money/v1/me/usage?expand=service") {
+      // Observed /money/v1/me/usage?expand=service contract (nks-api 0.231.0 #13195 v1, #13163 v5, #1377):
       usageRequests++;
       res.end(
         JSON.stringify({
@@ -453,7 +458,7 @@ test("full 402 (local and upstream iskron_oracle / iskron_collab) fetches GET /m
                       service: "oracle",
                       tokens_in: 120_000,
                       tokens_out: 30_000,
-                      amount: 1250,
+                      amount: "12.50",
                       byok_tokens_in: 40_000,
                       byok_tokens_out: 10_000,
                     },
@@ -461,7 +466,7 @@ test("full 402 (local and upstream iskron_oracle / iskron_collab) fetches GET /m
                       service: "secretary",
                       tokens_in: 60_000,
                       tokens_out: 15_000,
-                      amount: 600,
+                      amount: "6.00",
                       byok_tokens_in: 5_000,
                       byok_tokens_out: 0,
                     },

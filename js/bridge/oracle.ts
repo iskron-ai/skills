@@ -16,7 +16,7 @@ import { words } from "../shared/lang.ts";
 import { authDirFromEnv } from "../shared/standings.ts";
 import { callTool } from "./call.ts";
 import { CFG } from "./config.ts";
-import { isUpstreamQuotaReply, quotaExhaustedReply } from "./mediator-quota.ts";
+import { handleUpstreamOracleReply, oracleUsage, quotaExhaustedReply } from "./mediator-quota.ts";
 import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
 import {
   buildClientContext,
@@ -46,7 +46,6 @@ import {
   ensureUpstreamSchemas,
   ESCALATE_TOOL,
   extractRefs,
-  finalizeUpstreamOracleReply,
   narrowReadOnlyToolDef,
   recordOracleTrace,
   toToolDef,
@@ -117,18 +116,8 @@ export async function runOracleCall(
   const upstreamReply = preMind.mindTarget
     ? null
     : await callUpstreamMediator(ORACLE_TOOL_NAME, upstreamArgs, msg.id);
-  if (upstreamReply) {
-    if (isUpstreamQuotaReply(upstreamReply))
-      return quotaExhaustedReply(msg.id, "oracle", {
-        at: new Date().toISOString(),
-        session: ctx.sessionKey,
-        delegated: "nks-mcp",
-        trigger: baseContext.trigger,
-        branch: "quota_exhausted",
-        show_refs: showRefs,
-        ms: Date.now() - started,
-      });
-    return finalizeUpstreamOracleReply(upstreamReply, {
+  if (upstreamReply)
+    return handleUpstreamOracleReply(upstreamReply, msg.id, {
       trigger: baseContext.trigger,
       authDir: effectiveAuthDir,
       dir: ctx.dir,
@@ -140,7 +129,6 @@ export async function runOracleCall(
       started,
       whatWhy: `${what} ${why}`,
     });
-  }
 
   const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
   const explicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))].slice(0, 8);
@@ -194,7 +182,8 @@ export async function runOracleCall(
           })
         : await decideOraclePlan(combinedInquiry, ctx, decisionSignals);
   } catch (e) {
-    if (e instanceof QuotaExhaustedError) return quotaExhaustedReply(msg.id, "oracle");
+    if (e instanceof QuotaExhaustedError)
+      return quotaExhaustedReply(msg.id, "oracle", undefined, e.byokErrors);
     return oracleErr(msg.id, words(ORACLE_WORDS).noApi((e as Error).message));
   }
   if (plan.extraSearchPhrase && plan.extraSearchPhrase !== searchQuery) {
@@ -302,12 +291,13 @@ export async function runOracleCall(
       { role: "system", content: sysPrompt },
       { role: "user", content: seedUser },
     ];
+    const usageMeta = oracleUsage(clientContext.trigger, canWrite);
     const maxTurns = branch === "orient" ? 3 : canWrite ? 5 : 4;
     for (let step = 0; step < maxTurns; step++) {
       const res = await completeWithTier(tier, messages, {
         tools: loopTools,
         sessionKey: ctx.sessionKey,
-        usageSource: "oracle.answer",
+        ...usageMeta,
       });
       if (!usedModels.includes(res.model)) usedModels.push(res.model);
       totalTokens += res.completion.usage?.total_tokens ?? 0;
@@ -370,7 +360,7 @@ export async function runOracleCall(
     const finalRes = await completeWithTier(tier, messages, {
       sessionKey: ctx.sessionKey,
       tools: [],
-      usageSource: "oracle.answer",
+      ...usageMeta,
     });
     if (!usedModels.includes(finalRes.model)) usedModels.push(finalRes.model);
     totalTokens += finalRes.completion.usage?.total_tokens ?? 0;
@@ -429,7 +419,8 @@ export async function runOracleCall(
         : first.text;
     }
   } catch (e) {
-    if (e instanceof QuotaExhaustedError) return quotaExhaustedReply(msg.id, "oracle");
+    if (e instanceof QuotaExhaustedError)
+      return quotaExhaustedReply(msg.id, "oracle", undefined, e.byokErrors);
     return oracleErr(msg.id, words(ORACLE_WORDS).noApi((e as Error).message));
   }
   for (const r of extractRefs(rawAnswer)) readSet.add(r);

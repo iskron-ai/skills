@@ -258,6 +258,7 @@ async function flushInboundBatch(): Promise<void> {
         maxTokens: 320,
         temperature: 0,
         usageSource: "secretary.triage",
+        usageSurface: "background",
       },
     );
     models.push(res.model);

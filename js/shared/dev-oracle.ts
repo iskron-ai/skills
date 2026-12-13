@@ -2,9 +2,9 @@
 // (graph @nks/nks-dev, nodes #12992, #12993, #12997).
 // Wave 1 activates `oracle,case` (only the graph oracle replaces raw graph tools & ontology
 // skills, leaving cases intact); explicit `collab` opts into Wave 2 (`oracle,collab`).
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { COVER } from "../delivery/patterns/cover.ts";
 import { envName, HOME_DIR } from "../delivery/product.ts";
@@ -38,6 +38,58 @@ function readDevOracleStore(authDir = defaultAuthDir()): DevOracleStore {
 }
 
 /**
+ * Resolve the canonical main repository root for a linked git worktree (`<worktree>/.git` file
+ * pointing at `<main>/.git/worktrees/<name>` or `<main>/.worktrees/<name>` path convention), so
+ * folder-scoped `dev-oracle.json` entries on `<main>` apply inside `.worktrees/orchestra-*` and
+ * branch worktrees unless the worktree path itself has an explicit override in `store.folders`.
+ */
+function parentRepoForWorktree(candidateDir: string): string | null {
+  const clean = canonFolder(candidateDir);
+  try {
+    const dotGit = join(clean, ".git");
+    if (existsSync(dotGit) && statSync(dotGit).isFile()) {
+      const first = readFileSync(dotGit, "utf8").split(/\r?\n/)[0]?.trim() ?? "";
+      const m = /^gitdir:\s*(.+)$/i.exec(first);
+      if (m?.[1]) {
+        const gitDir = resolve(clean, m[1].trim());
+        const parent = dirname(gitDir);
+        if (parent.endsWith("/worktrees") || parent.endsWith("\\worktrees")) {
+          const commonGit = dirname(parent);
+          const repo =
+            commonGit.endsWith("/.git") || commonGit.endsWith("\\.git")
+              ? dirname(commonGit)
+              : commonGit;
+          const canon = canonFolder(repo);
+          if (canon && canon !== clean) return canon;
+        }
+      }
+    }
+  } catch {
+    /* fall through to path convention */
+  }
+  const marker = "/.worktrees/";
+  const idx = clean.indexOf(marker);
+  if (idx > 0) return canonFolder(clean.slice(0, idx));
+  return null;
+}
+
+function lookupFolderMode(
+  folders: Record<string, string | boolean> | undefined,
+  boundDir: string,
+  rawDir: string,
+): string | boolean | undefined {
+  if (!folders) return undefined;
+  const k1 = canonFolder(boundDir);
+  if (k1 in folders) return folders[k1];
+  const k2 = canonFolder(rawDir);
+  if (k2 in folders) return folders[k2];
+  for (const parent of [parentRepoForWorktree(k1), parentRepoForWorktree(k2)]) {
+    if (parent && parent in folders) return folders[parent];
+  }
+  return undefined;
+}
+
+/**
  * Resolve narrow developer capability profile for `dir` when no explicit `--capabilities` or
  * `BRIDGE_CAPABILITIES` override was passed; returns undefined when standard mode is active.
  */
@@ -55,11 +107,11 @@ export function devOracleCapabilities(
 
     const store = readDevOracleStore(authDir);
     const serverMode = readServerFlowMode(authDir, expectedServerUrl);
-    const key = canonFolder(bound?.dir ?? dir);
+    const folderVal = lookupFolderMode(store.folders, bound?.dir ?? dir, dir);
     const sources = [
       envOf(envName("DEV_ORACLE")),
       bound?.data.experimental,
-      store.folders?.[key] ?? store.folders?.[canonFolder(dir)],
+      folderVal,
       store.global,
       serverMode === "mediated" ? "collab" : undefined,
     ];

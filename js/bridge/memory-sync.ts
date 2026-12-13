@@ -290,7 +290,13 @@ async function flushMemoryCandidate(
       { role: "system", content: words(ORACLE_PROMPTS).memoryHookFilter(trigger) },
       { role: "user", content: dialogue.snippet },
     ],
-    { sessionKey, maxTokens: 320, temperature: 0, usageSource: "oracle.classify" },
+    {
+      sessionKey,
+      maxTokens: 320,
+      temperature: 0,
+      usageSource: "oracle.memory_sync",
+      usageSurface: "background",
+    },
   );
 
   const parsed = extractJsonObject(cls.completion.choices[0]?.message.content ?? "");

@@ -18,22 +18,30 @@ import { bearer } from "./transport.ts";
 
 export type ModelTier = "decision" | "flash" | "craft" | "critique" | "architect";
 export type UsageSource =
-  "oracle.answer" | "oracle.classify" | "secretary.act" | "secretary.triage";
+  | "oracle.classify"
+  | "oracle.read"
+  | "oracle.write"
+  | "oracle.memory_sync"
+  | "secretary.triage"
+  | "secretary.case_op";
+export type UsageSurface = "mcp" | "background";
 
 export class QuotaExhaustedError extends Error {
   readonly status = 402;
-  constructor(message = "usage_quota_exhausted") {
+  readonly byokErrors: readonly string[];
+  constructor(message = "usage_quota_exhausted", byokErrors: readonly string[] = []) {
     super(message);
     this.name = "QuotaExhaustedError";
+    this.byokErrors = byokErrors;
   }
 }
 
-const PLATFORM_NAMESPACE_RE = /^@(?:fluence|z\.ai|justprosh)\//i;
 const LIGHT_BYOK_RE = /(?:flash|mini|lite|haiku|cheapest|routines)/i;
 
+// Per #1772 v12 and #4097 v4, every `@<provider>/<model>` identifier in `/models/v1/models`
+// belongs to a personal BYOK provider of the caller; platform identifiers never carry `@`.
 export function isPersonalByokModel(id: string): boolean {
-  const trimmed = id.trim();
-  return /^@[^/]+\/.+/.test(trimmed) && !PLATFORM_NAMESPACE_RE.test(trimmed);
+  return /^@[^/\s]+\/\S+/.test(id.trim());
 }
 
 const DEFAULT_FAST_FLASH = [
@@ -126,7 +134,9 @@ export function candidatesForTier(tier: ModelTier, available: Set<string> | null
   const pinned = envOf(envName(TIER_ENV[tier]))?.trim();
   if (pinned) return [pinned];
   const prefs = TIER_PREFERENCES[tier];
-  if (!available || !available.size) return prefs.slice(0, 3);
+  const platformPrefs = prefs.filter((id) => !isPersonalByokModel(id));
+  if (!available || !available.size)
+    return (platformPrefs.length ? platformPrefs : prefs).slice(0, 3);
   const matched = prefs.filter((id) => available.has(id));
   let baseList: string[];
   if (matched.length) baseList = matched;
@@ -135,13 +145,18 @@ export function candidatesForTier(tier: ModelTier, available: Set<string> | null
       const bare = want.replace(/^@[^/]+\//, "");
       return [...available].filter((have) => have === bare || have.endsWith(`/${bare}`));
     });
-    baseList = bySuffix.length ? [...new Set(bySuffix)] : prefs.slice(0, 2);
+    baseList = bySuffix.length
+      ? [...new Set(bySuffix)]
+      : (platformPrefs.length ? platformPrefs : prefs).slice(0, 2);
   }
-  const seen = new Set(baseList);
+  // Put non-BYOK platform models first so personal BYOK models are ordered consistently
+  // (light BYOK first, then remaining BYOK) unless already matched in order.
+  const basePlatform = baseList.filter((id) => !isPersonalByokModel(id));
+  const seen = new Set(basePlatform);
   const byok = [...available].filter((id) => isPersonalByokModel(id) && !seen.has(id));
   const light = byok.filter((id) => LIGHT_BYOK_RE.test(id));
   const rest = byok.filter((id) => !LIGHT_BYOK_RE.test(id));
-  return [...baseList, ...light, ...rest];
+  return [...basePlatform, ...light, ...rest];
 }
 
 export interface TierCompletionResult {
@@ -159,12 +174,14 @@ export async function completeWithTier(
     maxTokens?: number;
     temperature?: number;
     usageSource?: UsageSource;
+    usageSurface?: UsageSurface;
   },
 ): Promise<TierCompletionResult> {
   const token = await resolveBearer();
   if (!token) throw new Error("no active authorization token");
   const bases = oracleApiBases();
   const errors: string[] = [];
+  const byokErrors: string[] = [];
   let saw402 = false;
 
   for (const base of bases) {
@@ -176,7 +193,8 @@ export async function completeWithTier(
     let basePlatform402 = false;
     let baseSaw402 = false;
     for (const model of models) {
-      if (basePlatform402 && !isPersonalByokModel(model)) continue;
+      const personal = isPersonalByokModel(model);
+      if (basePlatform402 && !personal) continue;
       const res = await completeChat(
         base,
         {
@@ -195,40 +213,49 @@ export async function completeWithTier(
             ...(opts.usageSource
               ? {
                   "x-nks-usage-source": opts.usageSource,
-                  "x-nks-usage-surface": "mcp",
+                  "x-nks-usage-surface": opts.usageSurface ?? "mcp",
                 }
               : {}),
           },
           signal: AbortSignal.timeout(Math.min(CFG.timeoutMs, 90_000)),
         },
       ).catch((e: unknown) => {
-        errors.push(`${base} (${model}): ${(e as Error).message}`);
+        const msg = `${base} (${model}): ${(e as Error).message}`;
+        errors.push(msg);
+        if (personal) byokErrors.push(`${model}: ${(e as Error).message}`);
         return null;
       });
-      if (!res) break;
+      if (!res) {
+        if (personal) continue;
+        break;
+      }
       if (!res.ok) {
         const body = (await res.text().catch(() => "")).slice(0, 180);
         errors.push(`${model}@HTTP ${res.status}: ${body}`);
+        if (personal) byokErrors.push(`${model} (HTTP ${res.status})`);
         if (res.status === 402) {
           saw402 = true;
           baseSaw402 = true;
-          if (!isPersonalByokModel(model)) basePlatform402 = true;
+          if (!personal) basePlatform402 = true;
           continue;
         }
         if (res.status === 400 || res.status === 404) {
           deadChatModels.set(`${base}::${model}`, Date.now());
           continue;
         }
-        if ([422, 429, 502, 503].includes(res.status)) continue;
+        if (personal || [422, 429, 502, 503].includes(res.status)) continue;
         break;
       }
       const parsed = await res.json();
       if (parsed?.choices?.length)
         return { completion: parsed, model: parsed.model || model, base };
       errors.push(`${model}: empty choices`);
+      if (personal) byokErrors.push(`${model}: empty choices`);
     }
     if (baseSaw402) break;
   }
-  if (saw402) throw new QuotaExhaustedError(errors.join("; ") || "usage_quota_exhausted");
+  if (saw402) {
+    throw new QuotaExhaustedError(errors.join("; ") || "usage_quota_exhausted", byokErrors);
+  }
   throw new Error(errors.join("; ") || "no routable model answered");
 }

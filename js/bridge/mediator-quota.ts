@@ -12,8 +12,13 @@ import { myServiceUsage, type ServiceUsageItem } from "../shared/api/money.ts";
 import { words } from "../shared/lang.ts";
 import { BUILD } from "./build.ts";
 import { CFG } from "./config.ts";
-import { oracleApiBases, resolveBearer } from "./oracle-router.ts";
-import { recordOracleTrace } from "./oracle-schemas.ts";
+import {
+  oracleApiBases,
+  resolveBearer,
+  type UsageSource,
+  type UsageSurface,
+} from "./oracle-router.ts";
+import { finalizeUpstreamOracleReply, recordOracleTrace } from "./oracle-schemas.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
 const USAGE_TIMEOUT_MS = 2_500;
@@ -82,14 +87,58 @@ export async function fetchMediatorHelperUsage(): Promise<MediatorHelperUsage | 
   return null;
 }
 
+export function oracleUsage(
+  trigger: string | undefined,
+  canWrite: boolean,
+): { usageSource: UsageSource; usageSurface: UsageSurface } {
+  const isBg = trigger === "user_word" || trigger === "session_end";
+  return {
+    usageSource: isBg ? "oracle.memory_sync" : canWrite ? "oracle.write" : "oracle.read",
+    usageSurface: isBg ? "background" : "mcp",
+  };
+}
+
+export function oracleQuotaTrace(
+  session: string,
+  trigger: string | undefined,
+  showRefs: boolean,
+  started: number,
+): Record<string, unknown> {
+  return {
+    at: new Date().toISOString(),
+    session,
+    delegated: "nks-mcp",
+    trigger,
+    branch: "quota_exhausted",
+    show_refs: showRefs,
+    ms: Date.now() - started,
+  };
+}
+
+export async function handleUpstreamOracleReply(
+  upstreamReply: JsonRpcMessage,
+  id: JsonRpcMessage["id"],
+  opts: Parameters<typeof finalizeUpstreamOracleReply>[1],
+): Promise<JsonRpcMessage> {
+  if (isUpstreamQuotaReply(upstreamReply)) {
+    return quotaExhaustedReply(
+      id,
+      "oracle",
+      oracleQuotaTrace(opts.sessionKey, opts.trigger, opts.showRefs, opts.started),
+    );
+  }
+  return finalizeUpstreamOracleReply(upstreamReply, opts);
+}
+
 export async function quotaExhaustedReply(
   id: JsonRpcMessage["id"],
   kind: "oracle" | "secretary",
   trace?: Record<string, unknown>,
+  byokErrors?: readonly string[],
 ): Promise<JsonRpcMessage> {
   if (trace) recordOracleTrace(trace);
   const usage = await fetchMediatorHelperUsage();
-  const text = words(ORACLE_WORDS).quotaExhausted(kind, usage);
+  const text = words(ORACLE_WORDS).quotaExhausted(kind, usage, byokErrors);
   return {
     jsonrpc: "2.0",
     id,

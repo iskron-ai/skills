@@ -140,3 +140,13 @@ export async function withCapabilities(
     throw new UpstreamError(message, e.kind, e.presented, e.outcome, false);
   }
 }
+
+/** Effective request timeout: upstream mediator calls take >= 240s when timeoutMs is at its 120s default (#13185). */
+export function requestTimeoutMs(msg: JsonRpcMessage): number {
+  const called =
+    msg.method === "tools/call" && typeof (msg.params as { name?: unknown })?.name === "string"
+      ? String((msg.params as { name: string }).name)
+      : "";
+  const isMediator = called === tool("oracle") || called === tool("collab");
+  return isMediator && CFG.timeoutMs === 120_000 ? 240_000 : CFG.timeoutMs;
+}
