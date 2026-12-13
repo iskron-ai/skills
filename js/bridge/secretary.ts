@@ -28,13 +28,14 @@ import {
   recordOracleTrace,
   toToolDef,
 } from "./oracle-schemas.ts";
+import { createSecretaryOwnHandleResolver, guardSecretaryInnerCall } from "./secretary-guard.ts";
 import { recentSecretaryInboxText } from "./secretary-inbound.ts";
 import { COLLAB_TOOL_NAME, isSecretaryCall } from "./secretary-tool.ts";
 import { type CachedToolSchema } from "./toolsync.ts";
 import { state } from "./transport.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
-export { isSecretaryCall };
+export { guardSecretaryInnerCall, isSecretaryCall };
 
 const SECRETARY_UPSTREAM_TOOLS = [
   tool("case"),
@@ -44,69 +45,6 @@ const SECRETARY_UPSTREAM_TOOLS = [
   tool("search"),
   tool("update"),
 ] as const;
-
-const READ_CASE_ACTIONS = new Set(["read", "history", "mine", "at", "?"]);
-const ALLOWED_UPDATE_KEYS = new Set([
-  "realm",
-  "node_id",
-  "basis_version",
-  "open_room",
-  "parent_room",
-  "continues_room",
-  "reasoning",
-]);
-
-function guardSecretaryInnerCall(
-  name: string,
-  args: Record<string, unknown>,
-  hasSeat: boolean,
-): string | null {
-  const W = words(SECRETARY_WORDS);
-  if (name === tool("update")) {
-    if (!hasSeat) return W.needSeat();
-    const keys = Object.keys(args);
-    if (!args.open_room || keys.some((k) => !ALLOWED_UPDATE_KEYS.has(k))) {
-      return W.guardUpdateOnlyRoom();
-    }
-    return null;
-  }
-  if (name === tool("channel")) {
-    const act = String(args.action ?? "list");
-    if (act !== "list" && !hasSeat) return W.needSeat();
-    return null;
-  }
-  if (name === tool("case")) {
-    const act = String(args.action ?? "");
-    if (!READ_CASE_ACTIONS.has(act) && !hasSeat) return W.needSeat();
-    if (act === "invite") {
-      const karta = String(args.karta ?? "")
-        .trim()
-        .toLowerCase();
-      if (karta === "me" || karta === "realm-owner") return W.guardInviteHuman();
-    }
-    if (act === "line") {
-      const done = String(args.done ?? "");
-      if (done.length > 200 || /[;\r\n]/.test(done)) return W.guardLineBadFormat();
-    }
-    if (act === "ask") {
-      const karta = String(args.karta ?? "")
-        .trim()
-        .toLowerCase();
-      if (karta === "me") return W.guardInviteHuman();
-      const text = String(args.text ?? "");
-      if (text.length > 580) return W.guardAskTooLong(text.length);
-      const payload =
-        args.payload && typeof args.payload === "object"
-          ? (args.payload as Record<string, unknown>)
-          : {};
-      const form = String(payload.form ?? "");
-      if ((form === "yes_no" || form === "choice") && !payload.recommendation) {
-        return W.guardAskNeedRec();
-      }
-    }
-  }
-  return null;
-}
 
 export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
   const started = Date.now();
@@ -129,6 +67,15 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
   const realm = ctx.realm;
   const showRefs = resolveShowRefs(raw.show_refs, realm, `${what} ${why ?? ""}`);
   const baseContext = buildClientContext(ctx, "tool", raw.client_context);
+  const absorbed = recentSecretaryInboxText();
+  if (absorbed) {
+    const inboxSection = `--- Live channel events ---\n${absorbed.slice(-1500)}`;
+    const prevTail = baseContext.transcript_tail ?? "";
+    const keepPrev = Math.max(0, 2400 - inboxSection.length - 1);
+    const combined =
+      prevTail && keepPrev > 0 ? `${prevTail.slice(-keepPrev)}\n${inboxSection}` : inboxSection;
+    baseContext.transcript_tail = combined.slice(-2400);
+  }
   const breaker = checkMediatorCircuitBreaker(baseContext.mediator_chain ?? [], "collab");
   if (breaker.blocked) {
     return {
@@ -168,6 +115,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
   }
 
   const hasSeat = Boolean(state.standing);
+  const resolveOwnHandle = createSecretaryOwnHandleResolver();
   const nodeRefs = [...new Set(extractRefs(`${what} ${why ?? ""}`))].slice(0, 4);
   const [mineRes, boardRes, roomRes, ...atResults] = await Promise.all([
     callTool(tool("case"), { realm, action: "mine" }),
@@ -182,7 +130,6 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
       : []),
   ]);
 
-  const absorbed = recentSecretaryInboxText();
   const prefetch = [
     `[Graph=${realm}${ctx.holon ? ` Area=#${ctx.holon}` : ""}${ctx.role ? ` Role=#${ctx.role}` : ""}${ctx.seat ? ` Seat=${ctx.seat}` : " Seat=none"}]`,
     absorbed ? `--- Absorbed live channel events ---\n${absorbed}` : "",
@@ -266,7 +213,12 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
         if (tc.function.name === tool("case") && parsedArgs.action !== "?" && !parsedArgs.realm) {
           parsedArgs.realm = realm;
         }
-        const guardErr = guardSecretaryInnerCall(tc.function.name, parsedArgs, hasSeat);
+        const guardErr = await guardSecretaryInnerCall(
+          tc.function.name,
+          parsedArgs,
+          hasSeat,
+          resolveOwnHandle,
+        );
         if (guardErr) {
           messages.push({ role: "tool", tool_call_id: tc.id, content: guardErr });
           continue;
