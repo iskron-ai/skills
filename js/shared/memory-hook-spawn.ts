@@ -14,9 +14,10 @@ import {
 } from "../delivery/product.ts";
 import { SPAWN_LINE, tool } from "../delivery/protocol.ts";
 import { bridgeRuntime } from "./bridge-runtime.ts";
+import { envOf } from "./scope.ts";
 
 const defaultAuthDir = (): string =>
-  process.env[envName("BRIDGE_AUTH_DIR")]?.trim() || join(homedir(), HOME_DIR);
+  envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || join(homedir(), HOME_DIR);
 
 export interface DetachedMemorySyncPayload {
   cwd: string;
@@ -123,8 +124,8 @@ export function isDelegatedHookPayload(input: {
   delegated?: boolean;
 }): boolean {
   return Boolean(
-    input.delegated ||
-    process.env[envName("SPAWNED_FOR")]?.trim() ||
+    input.delegated === true ||
+    envOf(envName("SPAWNED_FOR"))?.trim() ||
     ORCHESTRA_WORKTREE_RE.test(input.cwd) ||
     input.userPrompt?.trimStart().startsWith(SPAWN_LINE) ||
     hasDelegatedTranscriptMarker(input.transcriptPath),
@@ -132,9 +133,9 @@ export function isDelegatedHookPayload(input: {
 }
 
 function locateBridgeBinary(authDir: string): string | null {
-  const fromEnv = process.env[envName("BRIDGE_SCRIPT")]?.trim();
+  const fromEnv = envOf(envName("BRIDGE_SCRIPT"))?.trim();
   if (fromEnv && existsSync(fromEnv)) return fromEnv;
-  const pluginRoot = process.env.CLAUDE_PLUGIN_ROOT?.trim();
+  const pluginRoot = envOf("CLAUDE_PLUGIN_ROOT")?.trim();
   if (pluginRoot) {
     const inPlugin = join(pluginRoot, "skills", BRIDGE_SKILL, "scripts", BRIDGE_FILE);
     if (existsSync(inPlugin)) return inPlugin;

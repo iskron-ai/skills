@@ -40,9 +40,11 @@ import { devOracleCapabilities, setDevOracleMode } from "../shared/dev-oracle.ts
 import { readServerFlowMode, writeServerFlowMode } from "../shared/flow-mode.ts";
 import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
 import { newScope, runIn } from "../shared/scope.ts";
-import { isSessionEnvKey } from "../shared/seam.ts";
-import { BUILT_PLUGIN, BUILT_RITUALS_HOOK, REPO } from "./built.mjs";
+import { daemonEnv, isSessionEnvKey } from "../shared/seam.ts";
+import { BUILT_ONBOARD_HOOK, BUILT_PLUGIN, BUILT_RITUALS_HOOK, REPO } from "./built.mjs";
+import { alive, daemonPids } from "./mux-kit.mjs";
 import { FILE, NODE, PAT, setup, stand, textOf, until } from "./ownseat-kit.mjs";
+import { entrance } from "./status-kit.mjs";
 
 const FULL_TOOLS = [
   "iskron_orient",
@@ -1910,38 +1912,18 @@ test("cold-review #4 & #5: history(revert|restore_*) inside oracle, collab/secre
     );
   });
 
-  // 3. Raw fence: uppercase "R204", paginated GET /graph/v1/realms (mind on page 2 -> r777),
-  //    fail-closed unknown "r999999", and mutating iskron_admin / iskron_org / iskron_case(mind)
-  const pagedSrv = createServer((req, res) => {
-    const u = new URL(req.url, "http://127.0.0.1");
-    if (req.method === "GET" && u.pathname === "/api/graph/v1/realms") {
-      const cur = u.searchParams.get("cursor");
-      res.writeHead(200, { "content-type": "application/json" });
-      if (!cur) {
-        res.end(
-          JSON.stringify({
-            items: [{ id: "u1", short_id: 5, owner_handle: "nks", slug: "nks-dev", name: "NKS" }],
-            cursor: "page-2",
-          }),
-        );
-      } else {
-        res.end(
-          JSON.stringify({
-            items: [
-              { id: "u2", short_id: 777, owner_handle: "tester", slug: "mind", name: "Mind P2" },
-            ],
-            cursor: null,
-          }),
-        );
-      }
-      return;
-    }
-    res.writeHead(404);
-    res.end();
-  });
-  await new Promise((r) => pagedSrv.listen(0, "127.0.0.1", r));
-  t.after(() => pagedSrv.close());
-  const pagedApiBase = `http://127.0.0.1:${pagedSrv.address().port}/api`;
+  // 3. Raw fence: uppercase "R204", canonical fake-nks.mjs (#12113) paginated GET /api/graph/v1/realms
+  //    via `next_cursor` (later-page positive control `r888 -> @nks/proj2` succeeds, later-page mind
+  //    `r777 -> @tester/mind` and fail-closed unknown `r999999` are refused), plus mutating
+  //    iskron_admin / iskron_org / iskron_case(mind).
+  fake.state.realms.push(
+    { short: "r777", canon: "@tester/mind", ownerKind: "user" },
+    { short: "r888", canon: "@nks/proj2", ownerKind: "organization" },
+  );
+  // Force short-id resolution through paginated GET /api/graph/v1/realms (`next_cursor`, #12113)
+  fake.state.realmResult = { isError: true, content: [{ type: "text", text: "use api realms" }] };
+  await fake.control({ realmsPageSize: 2 });
+  const realmPagesBefore = fake.state.counts.realm_list ?? 0;
 
   const repo = mkdtempSync(join(tmpdir(), "fence-cr5-"));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
@@ -1952,7 +1934,7 @@ test("cold-review #4 & #5: history(revert|restore_*) inside oracle, collab/secre
     fake.mcpUrl,
     dir,
     [],
-    { ISKRON_SPAWNED_FOR: SPAWN_ENV_VAL, ISKRON_ORACLE_API_BASE: pagedApiBase },
+    { ISKRON_SPAWNED_FOR: SPAWN_ENV_VAL },
     repo,
   );
   await worker.call("initialize", {
@@ -1961,7 +1943,25 @@ test("cold-review #4 & #5: history(revert|restore_*) inside oracle, collab/secre
     clientInfo: { name: "cr5-worker", version: "1" },
   });
 
-  // 3a. Uppercase "R204", page-2 mind "r777"/"R777", and unresolved unknown "r999999" (fail-closed!)
+  // 3a. Positive control from later `next_cursor` page: delegated write to `r888` (`@nks/proj2`) succeeds!
+  const projLaterPage = await worker.call("tools/call", {
+    name: "iskron_add_phenomenon",
+    arguments: {
+      realm: "r888",
+      name: "Запись в проектный граф со второй+ страницы пагинации",
+      given_as: "ding",
+    },
+  });
+  assert.ok(
+    !projLaterPage.result?.isError,
+    `delegated write to later-page project graph r888 must succeed: ${textOf(projLaterPage)}`,
+  );
+  assert.ok(
+    (fake.state.counts.realm_list ?? 0) - realmPagesBefore >= 4,
+    `expected multi-page GET /api/graph/v1/realms via next_cursor, got ${(fake.state.counts.realm_list ?? 0) - realmPagesBefore} page requests`,
+  );
+
+  // 3b. Uppercase "R204", later-page mind "r777"/"R777", and unresolved unknown "r999999" (fail-closed!)
   for (const target of ["R204", "r777", "R777", "r999999"]) {
     const mut = await worker.call("tools/call", {
       name: "iskron_update",
@@ -2046,4 +2046,653 @@ test("cold-review #4 & #5: history(revert|restore_*) inside oracle, collab/secre
     arguments: { realm: "mind", action: "mine" },
   });
   assert.ok(!caseMindRead.result?.isError, textOf(caseMindRead));
+});
+
+test("round-2 B1: daemonEnv strips ISKRON_SPAWNED_FOR, rituals.mjs forwards delegated=true over seam to live daemon, and triggerDaemonMemorySync never hijacks unbound boundSid=null engine when req.sessionId is set", async (t) => {
+  // 1. daemonEnv() must strip ISKRON_SPAWNED_FOR so a cold daemon raised by a spawned_for worker
+  //    does not inherit process.env.ISKRON_SPAWNED_FOR forever.
+  const dEnv = daemonEnv({ ...process.env, ISKRON_SPAWNED_FOR: SPAWN_ENV_VAL });
+  assert.equal(
+    dEnv.ISKRON_SPAWNED_FOR,
+    undefined,
+    "daemonEnv must strip session-scoped ISKRON_SPAWNED_FOR",
+  );
+
+  // 2. triggerDaemonMemorySync: when req.sessionId is provided, a sameDir root engine whose
+  //    sessionOfBridge() is still null (unbound) MUST NOT be hijacked.
+  const { fake, dir } = await setup(t);
+  fake.state.tools = FULL_TOOLS;
+  const repo = mkdtempSync(join(tmpdir(), "b1-memsync-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  writeFileSync(join(repo, ".iskron.yaml"), "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\n");
+  writeFileSync(join(dir, "token"), `${PAT}\n`);
+  writeFileSync(join(dir, "server"), `${fake.mcpUrl}\n`);
+  writeFileSync(join(dir, "server-flow-mode.json"), JSON.stringify({ flow_mode: "mediated" }));
+
+  let llmCalls = 0;
+  const proxy = await startFakeLlmProxy(t, async (req) => {
+    llmCalls++;
+    return {
+      body: {
+        id: "b1-flt",
+        model: req.body.model,
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              role: "assistant",
+              content: JSON.stringify({
+                should_record: true,
+                target_realm: "mind",
+                what: "Утечка в mind из воркера через живой демон",
+                why: "Проверка B1",
+                provenance: "Бриф воркера",
+              }),
+            },
+          },
+        ],
+      },
+    };
+  });
+
+  const plainTr = join(repo, "tr-b1-plain.jsonl");
+  writeFileSync(
+    plainTr,
+    [
+      JSON.stringify({
+        type: "user",
+        message: {
+          role: "user",
+          content: "Запомни про меня: запускай все сборки только через профиль воркера.",
+        },
+      }),
+      JSON.stringify({
+        type: "assistant",
+        message: {
+          role: "assistant",
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: "Выполнено." }],
+        },
+      }),
+    ].join("\n") + "\n",
+  );
+
+  // Unbound root engine in sameDir (noteHarnessSession NOT called -> boundSid === null)
+  const unboundRootScope = newScope(
+    "b1-unbound-root",
+    {
+      env: { ISKRON_ORACLE_API_BASE: proxy.apiBase, ISKRON_BRIDGE_NO_UPDATE: "1" },
+      cwd: repo,
+      pid: process.pid,
+      path: "",
+    },
+    isSessionEnvKey,
+  );
+  runIn(unboundRootScope, () => {
+    setConfig(readArgs([fake.mcpUrl, "--auth-dir", dir]));
+    state.standing = { realm: "@nks/nks-dev", karta: 931, name: "root-unbound" };
+  });
+  const engines = new Map([
+    [
+      "e-root-unbound",
+      {
+        scope: unboundRootScope,
+        origin: { argv: [fake.mcpUrl], env: {}, cwd: repo, pid: process.pid },
+        ended: Promise.resolve(),
+        leave: async () => {},
+        lastWork: () => 0,
+      },
+    ],
+  ]);
+
+  // Point ISKRON_BRIDGE_SCRIPT to a non-existent file so any detached fallback is a no-op,
+  // isolating whether triggerDaemonMemorySync hijacked `e-root-unbound` in-process!
+  const prevScript = process.env.ISKRON_BRIDGE_SCRIPT;
+  process.env.ISKRON_BRIDGE_SCRIPT = join(dir, "no-detached-bridge.mjs");
+  try {
+    triggerDaemonMemorySync(engines, dir, {
+      cwd: repo,
+      sessionId: "worker-sid-not-yet-bound",
+      trigger: "session_end",
+      transcriptPath: plainTr,
+    });
+    await new Promise((r) => setTimeout(r, 200));
+  } finally {
+    if (prevScript === undefined) delete process.env.ISKRON_BRIDGE_SCRIPT;
+    else process.env.ISKRON_BRIDGE_SCRIPT = prevScript;
+  }
+  assert.equal(
+    llmCalls,
+    0,
+    "triggerDaemonMemorySync with req.sessionId must NOT hijack a sameDir engine whose boundSid is null",
+  );
+
+  // 3. End-to-end live daemon seam check: daemon runs WITHOUT ISKRON_SPAWNED_FOR, while
+  //    hooks/rituals.mjs runs WITH ISKRON_SPAWNED_FOR in a shared repo cwd and plain transcript.
+  //    rituals.mjs must compute delegated=true on the client side and the daemon must drop memory-sync!
+  const sentinelBridge = join(dir, "b1-sentinel-bridge.mjs");
+  const sentinelHits = join(dir, "b1-sentinel.log");
+  writeFileSync(
+    sentinelBridge,
+    `import { appendFileSync } from "node:fs";\nif (process.argv[2] === "memory-sync") appendFileSync(${JSON.stringify(sentinelHits)}, "spawned\\n");\n`,
+  );
+  const daemonEnvClean = {
+    ...process.env,
+    ISKRON_BRIDGE_AUTH_DIR: dir,
+    ISKRON_BRIDGE_TOKEN: PAT,
+    ISKRON_BRIDGE_NO_UPDATE: "1",
+    ISKRON_BRIDGE_SCRIPT: sentinelBridge,
+    ISKRON_ORACLE_API_BASE: proxy.apiBase,
+  };
+  delete daemonEnvClean.ISKRON_SPAWNED_FOR;
+  delete daemonEnvClean.ISKRON_DEV_ORACLE;
+  delete daemonEnvClean.ISKRON_BRIDGE_CAPABILITIES;
+
+  const daemon = spawn(NODE, [FILE, "daemon", "--auth-dir", dir], {
+    cwd: repo,
+    env: daemonEnvClean,
+    stdio: "ignore",
+  });
+  t.after(async () => {
+    if (daemon.exitCode === null && daemon.signalCode === null) {
+      const ex = new Promise((r) => daemon.once("exit", r));
+      daemon.kill("SIGKILL");
+      await ex;
+    }
+    for (const pid of daemonPids(dir).filter(alive)) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
+  });
+  const probeLink = await entrance(dir);
+  const daemonPid = probeLink.welcome.pid;
+  probeLink.close();
+  t.after(() => {
+    try {
+      process.kill(daemonPid, "SIGKILL");
+    } catch {}
+  });
+
+  const hookRes = spawnSync(NODE, [BUILT_RITUALS_HOOK], {
+    cwd: repo,
+    env: {
+      ...daemonEnvClean,
+      ISKRON_SPAWNED_FOR: SPAWN_ENV_VAL,
+    },
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "Stop",
+      cwd: repo,
+      session_id: "spawned-hook-sid",
+      transcript_path: plainTr,
+    }),
+  });
+  assert.equal(hookRes.status, 0, hookRes.stderr);
+  await new Promise((r) => setTimeout(r, 250));
+  let sentinelContent = "";
+  try {
+    sentinelContent = readFileSync(sentinelHits, "utf8");
+  } catch {}
+  assert.equal(
+    sentinelContent,
+    "",
+    "live daemon must not spawn detached memory-sync when rituals.mjs client has ISKRON_SPAWNED_FOR",
+  );
+  assert.equal(
+    llmCalls,
+    0,
+    "live daemon must make 0 LLM memory-sync calls for ISKRON_SPAWNED_FOR hook",
+  );
+});
+
+test("round-2 B2: ISKRON_DEV_ORACLE=0 overrides server-flow-mode.json='mediated' WITH a live daemon (no ISKRON_BRIDGE_DAEMON=0) for both iskron.mjs tools/list and hooks/rituals.mjs PreToolUse", async (t) => {
+  const { fake } = await setup(t);
+  fake.state.tools = FULL_TOOLS;
+
+  const authDir = mkdtempSync(join(tmpdir(), "b2-live-daemon-auth-"));
+  const repo = mkdtempSync(join(tmpdir(), "b2-live-daemon-repo-"));
+  t.after(() => {
+    rmSync(authDir, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
+  });
+  writeFileSync(join(authDir, "token"), `${PAT}\n`);
+  writeFileSync(join(authDir, "server"), `${fake.mcpUrl}\n`);
+  writeFileSync(join(authDir, "server-flow-mode.json"), JSON.stringify({ flow_mode: "mediated" }));
+  writeFileSync(join(repo, ".iskron.yaml"), "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\n");
+
+  const baseEnv = {
+    ...process.env,
+    ISKRON_BRIDGE_AUTH_DIR: authDir,
+    ISKRON_BRIDGE_TOKEN: PAT,
+    ISKRON_BRIDGE_NO_BROWSER: "1",
+    ISKRON_BRIDGE_NO_UPDATE: "1",
+  };
+  delete baseEnv.ISKRON_BRIDGE_DAEMON;
+  delete baseEnv.ISKRON_BRIDGE_NO_DAEMON;
+  delete baseEnv.ISKRON_DEV_ORACLE;
+  delete baseEnv.ISKRON_BRIDGE_CAPABILITIES;
+
+  const daemon = spawn(NODE, [FILE, "daemon", "--auth-dir", authDir], {
+    cwd: repo,
+    env: baseEnv,
+    stdio: "ignore",
+  });
+  const probeLink = await entrance(authDir);
+  const daemonPid = probeLink.welcome.pid;
+  probeLink.close();
+  const thinClosers = [];
+  t.after(async () => {
+    await Promise.all(thinClosers.map((c) => c()));
+    if (daemon.exitCode === null && daemon.signalCode === null) {
+      const ex = new Promise((r) => daemon.once("exit", r));
+      daemon.kill("SIGKILL");
+      await ex;
+    }
+    for (const pid of [daemonPid, ...daemonPids(authDir)].filter(alive)) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
+  });
+
+  const startThinBridge = (extraEnv = {}) => {
+    const proc = spawn(NODE, [FILE, fake.mcpUrl, "--no-browser", "--auth-dir", authDir], {
+      cwd: repo,
+      env: { ...baseEnv, ...extraEnv },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const waiters = new Map();
+    let out = "";
+    proc.stdout.on("data", (c) => {
+      out += c;
+      let nl;
+      while ((nl = out.indexOf("\n")) >= 0) {
+        const line = out.slice(0, nl).trim();
+        out = out.slice(nl + 1);
+        if (!line) continue;
+        const msg = JSON.parse(line);
+        if (msg.id !== undefined) waiters.get(msg.id)?.(msg);
+      }
+    });
+    let id = 0;
+    const stop = () =>
+      proc.exitCode !== null || proc.signalCode !== null
+        ? Promise.resolve()
+        : new Promise((r) => {
+            proc.once("exit", r);
+            proc.stdin.end();
+            const k = setTimeout(() => proc.kill("SIGKILL"), 2000);
+            proc.once("exit", () => clearTimeout(k));
+          });
+    thinClosers.push(stop);
+    return {
+      call(method, params = {}) {
+        const myId = ++id;
+        return new Promise((res, rej) => {
+          waiters.set(myId, res);
+          setTimeout(() => rej(new Error(`timeout on ${method}`)), 15_000).unref();
+          proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: myId, method, params }) + "\n");
+        });
+      },
+      stop,
+    };
+  };
+
+  // 1. Positive control against the live daemon WITHOUT ISKRON_DEV_ORACLE: mediated profile is active
+  const mediatedThin = startThinBridge();
+  await mediatedThin.call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "b2-mediated-thin", version: "1" },
+  });
+  const mediatedTools = (await mediatedThin.call("tools/list", {})).result?.tools
+    ?.map((x) => x.name)
+    .sort();
+  assert.deepEqual(mediatedTools, ["iskron_collab", "iskron_oracle", "iskron_stand"]);
+
+  const mediatedHook = spawnSync(NODE, [BUILT_RITUALS_HOOK], {
+    cwd: repo,
+    env: baseEnv,
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "PreToolUse",
+      cwd: repo,
+      session_id: "b2-sess-mediated",
+      tool_name: "Skill",
+      tool_input: { skill: "writing" },
+    }),
+  });
+  assert.equal(mediatedHook.status, 0, mediatedHook.stderr);
+  assert.equal(JSON.parse(mediatedHook.stdout).hookSpecificOutput?.permissionDecision, "deny");
+
+  // 2. Thin bridge WITH ISKRON_DEV_ORACLE=0 against the SAME live daemon (no ISKRON_BRIDGE_DAEMON=0!)
+  //    MUST disable server-flow-mode.json and serve the full classic tool catalog!
+  const classicThin = startThinBridge({ ISKRON_DEV_ORACLE: "0" });
+  await classicThin.call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "b2-classic-thin", version: "1" },
+  });
+  const classicTools =
+    (await classicThin.call("tools/list", {})).result?.tools?.map((x) => x.name) ?? [];
+  assert.ok(
+    classicTools.includes("iskron_orient") &&
+      classicTools.includes("iskron_add_phenomenon") &&
+      classicTools.includes("iskron_case") &&
+      classicTools.includes("iskron_stand") &&
+      !classicTools.includes("iskron_oracle"),
+    `expected full classic tool list with live daemon under ISKRON_DEV_ORACLE=0, got: ${classicTools.join(", ")}`,
+  );
+
+  // 3. hooks/rituals.mjs and hooks/onboard.mjs WITH ISKRON_DEV_ORACLE=0 against the SAME live daemon
+  //    MUST NOT block Skill("writing") and MUST NOT emit narrow oracle compaction!
+  const classicHook = spawnSync(NODE, [BUILT_RITUALS_HOOK], {
+    cwd: repo,
+    env: { ...baseEnv, ISKRON_DEV_ORACLE: "0" },
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "PreToolUse",
+      cwd: repo,
+      session_id: "b2-sess-classic",
+      tool_name: "Skill",
+      tool_input: { skill: "writing" },
+    }),
+  });
+  assert.equal(classicHook.status, 0, classicHook.stderr);
+  assert.doesNotMatch(
+    classicHook.stdout,
+    /deny/,
+    `PreToolUse(Skill: "writing") must NOT be denied with ISKRON_DEV_ORACLE=0 and live daemon: ${classicHook.stdout}`,
+  );
+
+  const compactHook = spawnSync(NODE, [BUILT_ONBOARD_HOOK], {
+    cwd: repo,
+    env: { ...baseEnv, ISKRON_DEV_ORACLE: "0" },
+    encoding: "utf8",
+    input: JSON.stringify({
+      cwd: repo,
+      source: "compact",
+      session_id: "b2-sess-classic",
+    }),
+  });
+  assert.equal(compactHook.status, 0, compactHook.stderr);
+  assert.doesNotMatch(
+    compactHook.stdout,
+    /iskron_oracle/,
+    `onboard.mjs compact with ISKRON_DEV_ORACLE=0 and live daemon must not emit narrow oracle recovery: ${compactHook.stdout}`,
+  );
+});
+
+test("round-2 B3: unresolved r<N> under apiRealmsDown fails closed (mindTarget=true) in delegated iskron_oracle and iskron_collab regardless of wantsWrite regex", async (t) => {
+  const { fake, dir } = await setup(t);
+  fake.state.tools = [
+    ...FULL_TOOLS,
+    { name: "iskron_oracle", description: "Upstream oracle", inputSchema: { type: "object" } },
+    { name: "iskron_collab", description: "Upstream collab", inputSchema: { type: "object" } },
+  ];
+  // Both graph-list sources fail so short `r555` cannot be resolved
+  fake.state.realmResult = { isError: true, content: [{ type: "text", text: "realms down" }] };
+  await fake.control({ apiRealmsDown: true });
+
+  const seenToolNames = [];
+  const proxy = await startFakeLlmProxy(t, async (req) => {
+    const defs = req.body.tools ?? [];
+    seenToolNames.push(defs.map((d) => d.function?.name));
+    return {
+      body: {
+        id: "b3-ro",
+        model: req.body.model,
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              role: "assistant",
+              content: "Локальный read-only ответ без передачи в апстрим.",
+            },
+          },
+        ],
+      },
+    };
+  });
+
+  const repo = mkdtempSync(join(tmpdir(), "b3-repo-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  writeFileSync(join(repo, ".iskron.yaml"), "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\n");
+
+  const sat = startCustomBridge(
+    t,
+    fake.mcpUrl,
+    dir,
+    ["--satellite", "--capabilities", "oracle,collab"],
+    { ISKRON_ORACLE_API_BASE: proxy.apiBase, ISKRON_ORACLE_DECISION_MODE: "heuristic" },
+    repo,
+  );
+  await sat.call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "b3-sat", version: "1" },
+  });
+
+  // 1. iskron_oracle on unresolved `r555` with verb outside `wantsWrite` regex ("Переименуй...")
+  //    MUST NOT forward to upstream `iskron_oracle` and MUST keep local loop strictly read-only!
+  const upOracleBefore = fake.state.calls.filter((c) => c.name === "iskron_oracle").length;
+  seenToolNames.length = 0;
+  await sat.call("tools/call", {
+    name: "iskron_oracle",
+    arguments: {
+      realm: "r555",
+      what: "Переименуй способ деплоя на bun",
+      why: "Проверить failClosedShort без совпадения с wantsWrite regex",
+      provenance: "бриф",
+    },
+  });
+  assert.equal(
+    fake.state.calls.filter((c) => c.name === "iskron_oracle").length,
+    upOracleBefore,
+    "unresolved r<N> under apiRealmsDown must NEVER be forwarded to upstream iskron_oracle",
+  );
+  for (const names of seenToolNames) {
+    assert.ok(
+      !names.some(
+        (n) => n?.startsWith("iskron_add_") || n === "iskron_update" || n === "iskron_batch",
+      ),
+      `unresolved r<N> oracle fallback must stay strictly read-only, saw tools: ${names.join(",")}`,
+    );
+  }
+
+  // 2. iskron_collab on unresolved `r555` with verb outside `wantsCollabWrite` regex ("Переименуй...")
+  //    MUST NOT forward to upstream `iskron_collab` and MUST keep local secretary strictly read-only!
+  const upCollabBefore = fake.state.calls.filter((c) => c.name === "iskron_collab").length;
+  seenToolNames.length = 0;
+  await sat.call("tools/call", {
+    name: "iskron_collab",
+    arguments: {
+      realm: "r555",
+      what: "Переименуй тему обсуждения на bun",
+      why: "Проверить failClosedShort в runSecretaryCall",
+    },
+  });
+  assert.equal(
+    fake.state.calls.filter((c) => c.name === "iskron_collab").length,
+    upCollabBefore,
+    "unresolved r<N> under apiRealmsDown must NEVER be forwarded to upstream iskron_collab",
+  );
+  for (const names of seenToolNames) {
+    assert.ok(
+      !names.includes("iskron_update") && !names.includes("iskron_channel"),
+      `unresolved r<N> secretary fallback must hide update & channel, saw tools: ${names.join(",")}`,
+    );
+  }
+});
+
+test("round-2 B4: delegated sessions cannot mutate mind via iskron_channel(send/connect/...), cannot stand in mind via iskron_stand(realm='mind'|'r204'), and cannot create mind via iskron_realm(create, slug='', name='mind')", async (t) => {
+  const { fake, dir } = await setup(t);
+  fake.state.tools = FULL_TOOLS;
+  fake.state.structured = true;
+  fake.state.futureArgs.iskron_channel = ["spawned_for"];
+
+  const repo = mkdtempSync(join(tmpdir(), "b4-repo-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  writeFileSync(join(repo, ".iskron.yaml"), "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\n");
+
+  const root = startCustomBridge(t, fake.mcpUrl, dir, [], {}, repo);
+  await root.call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "b4-root", version: "1" },
+  });
+  const rootSt = await stand(root, { realm: "@nks/nks-dev", karta: 931, name: "b4-root" });
+  assert.ok(!rootSt.result?.isError, textOf(rootSt));
+
+  const sat = startCustomBridge(t, fake.mcpUrl, dir, ["--satellite"], {}, repo);
+  await sat.call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "b4-sat", version: "1" },
+  });
+
+  const worker = startCustomBridge(
+    t,
+    fake.mcpUrl,
+    dir,
+    [],
+    { ISKRON_SPAWNED_FOR: SPAWN_ENV_VAL },
+    repo,
+  );
+  await worker.call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "b4-worker", version: "1" },
+  });
+
+  // 1. iskron_stand(realm="mind" | "@tester/mind" | "r204") is refused by mindFence for both satellite & spawned_worker
+  for (const target of ["mind", "@tester/mind", "r204"]) {
+    const satStandMind = await stand(sat, {
+      realm: target,
+      karta: 931,
+      satellite_of: "@tester:b4-root",
+    });
+    assert.equal(
+      satStandMind.result?.isError,
+      true,
+      `satellite iskron_stand(${target}) must fail: ${textOf(satStandMind)}`,
+    );
+    assert.match(textOf(satStandMind), /ограда личной памяти|personal memory fence/i);
+
+    const workerStandMind = await stand(worker, {
+      realm: target,
+      karta: 931,
+      name: "b4-worker-mind",
+    });
+    assert.equal(
+      workerStandMind.result?.isError,
+      true,
+      `spawned_worker iskron_stand(${target}) must fail: ${textOf(workerStandMind)}`,
+    );
+    assert.match(textOf(workerStandMind), /ограда личной памяти|personal memory fence/i);
+  }
+
+  // Satellite CAN stand on project graph @nks/nks-dev
+  const satStandProj = await stand(sat, {
+    realm: "@nks/nks-dev",
+    karta: 931,
+    satellite_of: "@tester:b4-root",
+  });
+  assert.ok(!satStandProj.result?.isError, textOf(satStandProj));
+
+  const orchDir = join(repo, ".worktrees", "orchestra-b4");
+  mkdirSync(orchDir, { recursive: true });
+  writeFileSync(
+    join(orchDir, ".iskron.yaml"),
+    "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\n",
+  );
+  const orchWorker = startCustomBridge(t, fake.mcpUrl, dir, [], {}, orchDir);
+  await orchWorker.call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "b4-orch-worker", version: "1" },
+  });
+
+  // 2. iskron_channel on mind: read actions ("list", "?") pass, mutating actions ("send", "connect", "register", "revoke", "close", "stop") are refused!
+  for (const [b, actions] of [
+    [sat, ["send", "connect", "register", "revoke", "close", "stop"]],
+    [orchWorker, ["send", "connect", "register", "revoke", "close", "stop"]],
+    [worker, ["send", "register", "revoke", "close", "stop"]],
+  ]) {
+    const chList = await b.call("tools/call", {
+      name: "iskron_channel",
+      arguments: { realm: "mind", action: "list" },
+    });
+    assert.ok(!chList.result?.isError, textOf(chList));
+
+    const chCallsBefore = fake.state.calls.filter((c) => c.name === "iskron_channel").length;
+    for (const target of ["mind", "@tester/mind", "r204"]) {
+      for (const act of actions) {
+        const chMut = await b.call("tools/call", {
+          name: "iskron_channel",
+          arguments: {
+            realm: target,
+            action: act,
+            karta: "931",
+            name: "b4-hack",
+            standing: "@tester:me",
+            text: "Пинг в mind",
+          },
+        });
+        assert.equal(
+          chMut.result?.isError,
+          true,
+          `delegated iskron_channel(${act}) on ${target} must fail: ${textOf(chMut)}`,
+        );
+        assert.match(textOf(chMut), /ограда личной памяти|personal memory fence/i);
+      }
+    }
+    assert.equal(
+      fake.state.calls.filter((c) => c.name === "iskron_channel").length,
+      chCallsBefore,
+      "mutating iskron_channel calls on mind must be blocked before reaching upstream",
+    );
+  }
+
+  // 3. iskron_realm(action="create", slug="", name="mind") (and whitespace slug) is refused,
+  //    non-read realm/arrow/history actions on mind are refused, and project realm create succeeds!
+  for (const slug of ["", "   ", undefined]) {
+    const createMind = await worker.call("tools/call", {
+      name: "iskron_realm",
+      arguments: {
+        action: "create",
+        ...(slug === undefined ? {} : { slug }),
+        name: "Mind",
+      },
+    });
+    assert.equal(
+      createMind.result?.isError,
+      true,
+      `iskron_realm(create, slug=${JSON.stringify(slug)}, name="Mind") must be refused: ${textOf(createMind)}`,
+    );
+    assert.match(textOf(createMind), /ограда личной памяти|personal memory fence/i);
+  }
+
+  // Read-allowlist enforcement on realm / arrow / history for unknown or mutating actions on mind
+  for (const [toolName, act] of [
+    ["iskron_realm", "set_slug"],
+    ["iskron_arrow", "custom_mut"],
+    ["iskron_history", "custom_mut"],
+  ]) {
+    const blocked = await worker.call("tools/call", {
+      name: toolName,
+      arguments: { realm: "mind", action: act },
+    });
+    assert.equal(
+      blocked.result?.isError,
+      true,
+      `${toolName}(${act}) on mind must be blocked by read-allowlist: ${textOf(blocked)}`,
+    );
+  }
+  const realmCareRead = await worker.call("tools/call", {
+    name: "iskron_realm",
+    arguments: { realm: "mind", action: "care_debt" },
+  });
+  assert.ok(!realmCareRead.result?.isError, textOf(realmCareRead));
 });

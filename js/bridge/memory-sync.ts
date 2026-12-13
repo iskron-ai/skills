@@ -403,7 +403,7 @@ export function triggerDaemonMemorySync(
   authDir: string,
   req: MemorySyncRequest,
 ): void {
-  const delegated = isDelegatedHookPayload(req);
+  const delegated = Boolean(req.delegated) || isDelegatedHookPayload(req);
   if (delegated) return;
   if (req.sessionId) {
     for (const engine of engines.values()) {
@@ -425,7 +425,7 @@ export function triggerDaemonMemorySync(
     const eligible = runIn(engine.scope, () => {
       if (actorTier(req.cwd) !== "root") return false;
       const boundSid = sessionOfBridge();
-      if (req.sessionId && boundSid && boundSid !== req.sessionId) return false;
+      if (req.sessionId && boundSid !== req.sessionId) return false;
       return true;
     });
     if (!eligible) continue;

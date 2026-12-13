@@ -139,7 +139,7 @@ export async function preflightDelegatedOracleMind(
     ORACLE_PATTERNS.mindWriteImperative.test(inquiry) ||
     ORACLE_PATTERNS.record.test(inquiry),
   );
-  if (!(await isMindRealm(realm, { failClosedShort: wantsWrite }))) {
+  if (!(await isMindRealm(realm))) {
     return { mindTarget: false, refusal: null };
   }
   return {

@@ -5,11 +5,12 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { envName, LOGGERS, PRODUCT } from "../delivery/index.ts";
-import { devOracleCapabilities } from "../shared/dev-oracle.ts";
+import { devOracleCapabilities, hookClientCapabilities } from "../shared/dev-oracle.ts";
 import { markFrame } from "../shared/frame-text.ts";
 import { QUESTION_TOOLS } from "../shared/lifecycle-core.ts";
 import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
 import { isNarrowMediatorCaps } from "../shared/mediator-lifecycle.ts";
+import { isDelegatedHookPayload } from "../shared/memory-hook-spawn.ts";
 import type { SeamHookResponse, SeamLifecycleHookRequest } from "../shared/seam.ts";
 import { seamSocketPath } from "../shared/seam-entrance.ts";
 import { sendHook } from "../shared/seam-hook-client.ts";
@@ -30,7 +31,19 @@ async function runPiHook(req: SeamLifecycleHookRequest): Promise<Partial<SeamHoo
   const authDir = authDirFromEnv();
   const dir = req.cwd || process.cwd();
   const lang = process.env[envName("BRIDGE_LANG")];
-  const full: SeamLifecycleHookRequest = lang ? { ...req, lang } : req;
+  const delegated =
+    Boolean(req.delegated) ||
+    isDelegatedHookPayload({
+      cwd: dir,
+      userPrompt: req.user_prompt,
+      transcriptPath: req.transcript_path,
+      delegated: req.delegated,
+    });
+  const full: SeamLifecycleHookRequest = {
+    ...req,
+    ...(lang ? { lang } : {}),
+    ...(delegated ? { delegated: true } : {}),
+  };
   // In experimental narrow mediator mode (`oracle` / `collab`), evaluate locally so an older
   // running machine daemon cannot inject the legacy full-steward startup ritual (#12974).
   if (isNarrowMediatorCaps(full.capabilities)) {
@@ -53,10 +66,11 @@ export function setupLifecycle(pi: ExtensionAPI): void {
   const capsFlag = `${PRODUCT}-capabilities`;
   const readCaps = (cwd = sessionDir): string | undefined => {
     const v = (pi as { getFlag?: typeof pi.getFlag }).getFlag?.(capsFlag);
+    const authDir = authDirFromEnv();
     const s =
       (typeof v === "string" && v.trim()) ||
-      process.env[envName("BRIDGE_CAPABILITIES")]?.trim() ||
-      devOracleCapabilities(cwd, authDirFromEnv());
+      hookClientCapabilities(cwd, authDir) ||
+      devOracleCapabilities(cwd, authDir);
     return s || undefined;
   };
 

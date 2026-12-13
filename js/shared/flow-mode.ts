@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { envName, HOME_DIR } from "../delivery/product.ts";
+import { envOf } from "./scope.ts";
 
 export const SERVER_FLOW_MODE_FILE = "server-flow-mode.json";
 
@@ -18,7 +19,7 @@ export interface ServerFlowModeRecord {
 }
 
 const defaultAuthDir = (): string =>
-  process.env[envName("BRIDGE_AUTH_DIR")]?.trim() || join(homedir(), HOME_DIR);
+  envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || join(homedir(), HOME_DIR);
 
 export function normalizeServerOrigin(url: unknown): string | null {
   try {
@@ -59,7 +60,7 @@ export function readServerFlowMode(
     if (typeof rec.server === "string" && rec.server.trim()) {
       const target =
         expectedServerUrl?.trim() ||
-        process.env[envName("BRIDGE_URL")]?.trim() ||
+        envOf(envName("BRIDGE_URL"))?.trim() ||
         readSavedServerChoice(authDir);
       if (target) {
         const recKey = normalizeServerOrigin(rec.server);

@@ -11,9 +11,10 @@ import { envName, HOME_DIR } from "../delivery/product.ts";
 import { findBindingUpward } from "./binding.ts";
 import { readServerFlowMode } from "./flow-mode.ts";
 import { canonFolder } from "./folderreg.ts";
+import { envOf } from "./scope.ts";
 
 const defaultAuthDir = (): string =>
-  process.env[envName("BRIDGE_AUTH_DIR")]?.trim() || join(homedir(), HOME_DIR);
+  envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || join(homedir(), HOME_DIR);
 
 const DEV_FLAG_FILE = "dev-oracle.json";
 
@@ -69,7 +70,7 @@ export function devOracleCapabilities(
   authDir = defaultAuthDir(),
   expectedServerUrl?: string,
 ): string | undefined {
-  const envVal = parseSwitchValue(process.env[envName("DEV_ORACLE")]);
+  const envVal = parseSwitchValue(envOf(envName("DEV_ORACLE")));
   if (envVal === null) return undefined;
 
   try {
@@ -95,7 +96,7 @@ export function devOracleCapabilities(
     const serverMode = readServerFlowMode(authDir, expectedServerUrl);
     const key = canonFolder(bound?.dir ?? dir);
     const sources = [
-      process.env[envName("DEV_ORACLE")],
+      envOf(envName("DEV_ORACLE")),
       bound?.data.experimental,
       store.folders?.[key] ?? store.folders?.[canonFolder(dir)],
       store.global,
@@ -157,4 +158,21 @@ export function setDevOracleMode(
   mkdirSync(authDir, { recursive: true, mode: 0o700 });
   writeFileSync(file, `${JSON.stringify(store, null, 2)}\n`, { mode: 0o600 });
   return value === false ? "off" : value;
+}
+
+/**
+ * Compute explicit per-client capability override when the hook client's environment sets
+ * `BRIDGE_CAPABILITIES`, `DEV_ORACLE`, or `BRIDGE_URL` (returning `"raw"` when disabled via `0`,
+ * so a live machine daemon does not fall back to `<authDir>/server-flow-mode.json`).
+ */
+export function hookClientCapabilities(
+  dir: string,
+  authDir = defaultAuthDir(),
+): string | undefined {
+  const explicit = envOf(envName("BRIDGE_CAPABILITIES"))?.trim();
+  if (explicit) return explicit;
+  if (!envOf(envName("DEV_ORACLE"))?.trim() && !envOf(envName("BRIDGE_URL"))?.trim()) {
+    return undefined;
+  }
+  return devOracleCapabilities(dir, authDir) ?? "raw";
 }

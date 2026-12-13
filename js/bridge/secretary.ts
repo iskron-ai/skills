@@ -94,8 +94,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
   }
   const tier = baseContext.actor_tier;
   const wantsCollabWrite = ORACLE_PATTERNS.collabMindWrite.test(`${what} ${why ?? ""}`);
-  const delegatedMind =
-    tier !== "root" && (await isMindRealm(realm, { failClosedShort: wantsCollabWrite }));
+  const delegatedMind = tier !== "root" && (await isMindRealm(realm));
   if (tier !== "root" && delegatedMind && wantsCollabWrite) {
     return {
       jsonrpc: "2.0",

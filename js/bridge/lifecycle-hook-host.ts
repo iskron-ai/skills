@@ -125,24 +125,27 @@ export function handleDaemonHook(
     ("session_id" in req && req.session_id?.trim()) ||
     ("conversation_id" in req && req.conversation_id?.trim()) ||
     undefined;
-  if (
-    isNarrowMediatorCaps(
-      resolveSessionCapabilities(
-        sessionId,
-        () => resolveEffectiveCaps(life.capabilities, dir, authDir),
-        authDir,
-      ),
-    )
-  ) {
+  const effectiveCaps =
+    life.capabilities !== undefined
+      ? resolveEffectiveCaps(life.capabilities, dir, authDir)
+      : resolveSessionCapabilities(
+          sessionId,
+          () => resolveEffectiveCaps(life.capabilities, dir, authDir),
+          authDir,
+        );
+  if (isNarrowMediatorCaps(effectiveCaps)) {
     if (
       life.event === "UserPromptSubmit" ||
       (life.event === "PreInvocation" && life.transcript_path)
     ) {
-      const delegated = isDelegatedHookPayload({
-        cwd: dir,
-        userPrompt: life.user_prompt,
-        transcriptPath: life.transcript_path,
-      });
+      const delegated =
+        Boolean(life.delegated) ||
+        isDelegatedHookPayload({
+          cwd: dir,
+          userPrompt: life.user_prompt,
+          transcriptPath: life.transcript_path,
+          delegated: life.delegated,
+        });
       if (!delegated) {
         triggerDaemonMemorySync(engines, authDir, {
           cwd: dir,
@@ -159,10 +162,13 @@ export function handleDaemonHook(
       !life.continuation_active &&
       life.transcript_path
     ) {
-      const delegated = isDelegatedHookPayload({
-        cwd: dir,
-        transcriptPath: life.transcript_path,
-      });
+      const delegated =
+        Boolean(life.delegated) ||
+        isDelegatedHookPayload({
+          cwd: dir,
+          transcriptPath: life.transcript_path,
+          delegated: life.delegated,
+        });
       if (!delegated) {
         triggerDaemonMemorySync(engines, authDir, {
           cwd: dir,

@@ -104,7 +104,7 @@ async function warmRealmsViaApi(): Promise<boolean> {
  */
 export async function isMindRealm(
   raw: unknown,
-  opts: { failClosedShort?: boolean } = {},
+  opts: { failClosedShort?: boolean; allowUnreachableShort?: boolean } = {},
 ): Promise<boolean> {
   const rawTrim = String(raw ?? "").trim();
   if (!rawTrim) return false;
@@ -112,7 +112,9 @@ export async function isMindRealm(
   if (isMindRealmSync(t)) return true;
   if (!/^r\d+$/.test(t)) return false;
   await resolveRealms([t], realmList).catch(() => false);
-  if (!isMindRealmSync(t) && !resolvedRealm(t)) await warmRealmsViaApi();
+  let apiAnswered = Boolean(resolvedRealm(t));
+  if (!isMindRealmSync(t) && !apiAnswered) apiAnswered = await warmRealmsViaApi();
   if (isMindRealmSync(t)) return true;
+  if (opts.allowUnreachableShort && !apiAnswered) return false;
   return (opts.failClosedShort ?? true) && !resolvedRealm(t);
 }
