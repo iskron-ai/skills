@@ -68,6 +68,7 @@ import { localEnd } from "./runend.ts";
 import { satelliteChannelRefusal } from "./satellite.ts";
 import { deferredReturn, localSeatless } from "./seatlessgate.ts";
 import { withCallOrigin } from "./seatorigin.ts";
+import { localServiceSlice } from "./serviceslice.ts";
 import { refreshSkills } from "./skillrefresh.ts";
 import { rememberBasis } from "./spawned-for.ts";
 import { isStandCall } from "./stand.ts";
@@ -139,6 +140,7 @@ const LOCAL = [
   localRealmList,
   localHints,
   localContextRestored,
+  localServiceSlice,
 ];
 async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promise<void> {
   if (refuseLaunch(msg)) return;

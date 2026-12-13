@@ -50,6 +50,10 @@ export const hasSettings = (): boolean =>
 export const hasOracle = (): boolean =>
   Boolean(CFG.capabilities?.has("oracle") || CFG.tools?.has(tool("oracle")));
 
+/** A narrow oracle session (#13150): the oracle is shown, the raw graph read tool is hidden. */
+export const isNarrowOracle = (): boolean =>
+  hasOracle() && !downstreamCapabilityAllows(tool("look"));
+
 /** Whether this session exposes the local agent-secretary tool downstream. */
 export const hasSecretary = (): boolean =>
   Boolean(CFG.capabilities?.has("secretary") || CFG.tools?.has(tool("collab")));

@@ -33,6 +33,7 @@ import {
 import { extractJsonObject } from "./oracle-decision.ts";
 import { completeWithTier } from "./oracle-router.ts";
 import { ORACLE_TOOL_NAME } from "./oracle-tool.ts";
+import { resolveOwnMindAddress } from "./ownmind.ts";
 import { registerMove, seatOfPlace } from "./ratelimit.ts";
 import { registerByCall } from "./registergate.ts";
 import type { BridgeSession } from "./session.ts";
@@ -239,6 +240,16 @@ export function extractMemoryHookDialogue(req: MemorySyncRequest): ExtractedMemo
   return { fingerprint, snippet: tail };
 }
 
+/** The graph a recorded word goes to: confirmed own mind for personal items, else the bound project's. */
+export function memoryTarget(
+  target: unknown,
+  project: string | undefined,
+  mind: string | null,
+): string | null {
+  if (target === "mind") return mind;
+  return project || null;
+}
+
 async function flushMemoryCandidate(
   authDir: string,
   req: MemorySyncRequest,
@@ -247,8 +258,13 @@ async function flushMemoryCandidate(
   extraFingerprints: (string | undefined)[] = [],
 ): Promise<boolean> {
   const bound = findBindingUpward(req.cwd, { ...COVER, noMigrate: true }, authDir);
-  const realm = bound?.data.graph;
-  if (!realm) return false;
+  const project = bound?.data.graph;
+  // An unbound folder keeps only the human's own ways and rules — when the account has a mind.
+  let mind: string | null = null;
+  if (!project) {
+    mind = await resolveOwnMindAddress();
+    if (!mind) return false;
+  }
   if (!claimUnseenFingerprints(authDir, dialogue.fingerprint, extraFingerprints)) return false;
 
   const sessionKey = oracleSessionKey(req.cwd);
@@ -265,6 +281,13 @@ async function flushMemoryCandidate(
   if (parsed?.should_record !== true) return false;
   const what = typeof parsed.what === "string" ? parsed.what.trim() : "";
   if (!what) return false;
+  // Routing (#13150): the human's own step-by-step ways and preferences go to mind, never to the
+  // project's graph; confirm the account's own mind before writing there, even in a bound folder.
+  if (parsed.target_realm === "mind" && !mind) {
+    mind = await resolveOwnMindAddress();
+  }
+  const realm = memoryTarget(parsed.target_realm, project, mind);
+  if (!realm) return false;
   const why =
     typeof parsed.why === "string" && parsed.why.trim()
       ? parsed.why.trim()
@@ -279,7 +302,7 @@ async function flushMemoryCandidate(
   // register a distinct ephemeral hook seat under the folder's agent_role when no seat is held yet.
   const role = bound?.data.agent_role?.trim();
   let registeredTempSeat = false;
-  if (!state.standing && role && realm !== "mind") {
+  if (!state.standing && role && realm === project) {
     const place = { realm, karta: role, name: "memhook" };
     await registerByCall(registerMove("once"), seatOfPlace(place, false), place)
       .then((ans) => {
@@ -323,10 +346,6 @@ async function flushMemoryCandidate(
 
 export async function executeMemorySync(req: MemorySyncRequest): Promise<boolean> {
   const authDir = req.authDir || CFG.authDir || authDirFromEnv();
-  const bound = findBindingUpward(req.cwd, { ...COVER, noMigrate: true }, authDir);
-  const realm = bound?.data.graph;
-  if (!realm) return false;
-
   if (req.trigger === "user_word") {
     const dialogue = extractMemoryHookDialogue(req);
     if (!dialogue) {

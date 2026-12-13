@@ -227,6 +227,7 @@ test("show_refs hides #N and №N in mind memory mode by default while keeping s
 // taken from the observed nks-mcp implementation (#12990 v3, #12991 v3, #12984 v1; PR nks-mcp#629 @ 9baf1f62).
 test("iskron_oracle delegates directly to upstream nks-mcp when available and automatically packages client_context (#12990, #12993)", async (t) => {
   const receivedCalls = [];
+  const initHeaders = [];
   const upstreamSrv = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
@@ -237,7 +238,10 @@ test("iskron_oracle delegates directly to upstream nks-mcp when available and au
     }
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
     if (body.method === "initialize") {
-      assert.equal(req.headers["x-capabilities"], "graph,case,oracle");
+      initHeaders.push({
+        client: body.params?.clientInfo?.name ?? null,
+        caps: req.headers["x-capabilities"] ?? null,
+      });
       res.writeHead(200, {
         "content-type": "application/json",
         "mcp-session-id": "up-sess-1",
@@ -367,6 +371,11 @@ test("iskron_oracle delegates directly to upstream nks-mcp when available and au
     },
   });
   assert.ok(!ans.result?.isError, `${textOf(ans)}\n${b.stderr}`);
+  assert.equal(initHeaders[0]?.caps, "graph,case,oracle");
+  assert.ok(
+    initHeaders.slice(1).every((h) => h.client === "stand-slice" && h.caps === null),
+    `unexpected extra initialize headers: ${JSON.stringify(initHeaders)}`,
+  );
   assert.match(textOf(ans), /Ответ серверного оракула из Mastra/);
   assert.equal(receivedCalls.length, 1);
   const sent = receivedCalls[0];
@@ -1090,6 +1099,19 @@ test("mechanical circuit breaker (#12984 v2, #13007, #13008) allows one cross-me
     // Wire observation: LAB 2026-12-11, nks-mcp 0.173.0 -> nks-agents v0.61.1,
     // граф @nks/nks-dev, #13041, дело №6485: both re-entry and empty why
     // return HTTP 200 with a JSON-RPC result.isError and the text below.
+    // A narrow session's first oracle answer reads the human's slice once (#13150): plain graph
+    // reads are no mediator hop and answer an empty page.
+    if (body.method === "tools/call" && !/^iskron_(oracle|collab)$/.test(body.params?.name)) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: { content: [{ type: "text", text: "" }] },
+        }),
+      );
+      return;
+    }
     if (body.method === "tools/call") {
       upstreamCalls++;
       const chain = body.params?.arguments?.client_context?.mediator_chain ?? [];
