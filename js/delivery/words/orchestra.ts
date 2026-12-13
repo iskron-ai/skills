@@ -117,9 +117,9 @@ export interface OrchestraWords {
 }
 
 const HEADLESS_CONTINUITY_RU =
-  "Не запускай сторож watchdog-exit (сессию будит демон оркестратора) и не завершай ход промежуточной текстовой сводкой при незаблокированной работе: после строки partial сразу вызывай следующий инструмент вплоть до финального исхода ok или блокирующей карточки ask.";
+  "Уже известные из поручения или кода узлы читай в iskron_oracle строго по одному узлу #N за вызов (без второго #N и без правил реальности в том же вызове). Не запускай сторож watchdog-exit (сессию будит демон оркестратора), не взводи многоминутные таймеры schedule и не завершай ход промежуточной текстовой сводкой при незаблокированной работе: после строки partial сразу вызывай следующий инструмент вплоть до финального исхода ok или блокирующей карточки ask.";
 const HEADLESS_CONTINUITY_EN =
-  "Do not start watchdog-exit (the orchestrator daemon wakes the session) and do not end the turn with an intermediate text summary while unblocked work remains: right after a partial line immediately call the next tool until the final ok outcome or a blocking ask card.";
+  "Read node references already known from the assignment or code strictly one #N node per iskron_oracle call (without bundling a second #N or reality rules into the same call). Do not start watchdog-exit (the orchestrator daemon wakes the session), do not arm multi-minute schedule timers, and do not end the turn with an intermediate text summary while unblocked work remains: right after a partial line immediately call the next tool until the final ok outcome or a blocking ask card.";
 
 export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
   ru: {
