@@ -30,7 +30,7 @@ import { createLogin } from "./login.ts";
 import { takeLostMarker } from "./marker.ts";
 import { createModels } from "./models.ts";
 import { createMoves } from "./moves.ts";
-import { resolveOracleExecution } from "./oracle-guard.ts";
+import { applySessionDirToCall, resolveOracleExecution } from "./oracle-guard.ts";
 import type { Context } from "./plugin.ts";
 import { type EndEvent, type PutDown } from "./putdown.ts";
 import { startReaper } from "./reaper.ts";
@@ -386,11 +386,8 @@ export async function setupTools(
     }
     const busy = name === STAND_TOOL && asSatellite(args, slot.satelliteOf, !!slot.place);
     if (name === STAND_TOOL) await models.name(args, sessionID, slot);
-    // The bridge runs in OpenCode's cwd: the standing's repo comes from the session's directory (#5108).
-    if (name === STAND_TOOL && args.context_restored !== true && !args.cwd) {
-      const dir = (slot.dir ??= await directoryOf(slot.session ?? sessionID));
-      if (dir) args.cwd = dir;
-    }
+    // The bridge runs in OpenCode's cwd: stand and oracle take the session's directory (#5108, #13137).
+    await applySessionDirToCall(name, args, sessionID, slot, directoryOf);
     seats.guard(sessionID, service);
     const epoch = seats.epoch(sessionID);
     // The dispatched call is live-turn evidence even when its execution.started never reached

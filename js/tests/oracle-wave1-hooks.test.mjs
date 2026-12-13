@@ -16,12 +16,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { readArgs, setConfig } from "../bridge/config.ts";
+import { startEngine } from "../bridge/engine.ts";
+import { executeMemorySync } from "../bridge/memory-sync.ts";
+import { peekPendingTurn } from "../bridge/memory-turn-ledger.ts";
 import { buildClientContext, buildOracleContext } from "../bridge/oracle-context.ts";
 import { hasOwnerAuthority } from "../bridge/oracle-guards.ts";
+import { letGo } from "../bridge/transport.ts";
+import { setupLifecycle } from "../extension/lifecycle.ts";
+import { applySessionDirToCall } from "../opencode/oracle-guard.ts";
+import { createTurnEnds } from "../opencode/turnend.ts";
 import { bridgeRuntime } from "../shared/bridge-runtime.ts";
 import { devOracleCapabilities, setDevOracleMode } from "../shared/dev-oracle.ts";
 import { evaluateLifecycleHook as evaluateLifecycleCore } from "../shared/lifecycle-hook.ts";
 import { touchesHiddenSkill } from "../shared/mediator-lifecycle.ts";
+import { newScope, runIn } from "../shared/scope.ts";
 import { BUILT_ONBOARD_HOOK, BUILT_RITUALS_HOOK, REPO } from "./built.mjs";
 import { FILE, NODE, PAT, setup, textOf, until } from "./ownseat-kit.mjs";
 
@@ -933,7 +942,13 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
         message: {
           role: "assistant",
           content: [
-            { type: "tool_use", id: "orc-1", name: "iskron_oracle", input: { what: "буфер" } },
+            {
+              type: "tool_use",
+              id: "orc-1",
+              // Observed Claude Code JSONL MCP tool prefix format (rituals-turn.test.mjs:31)
+              name: "mcp__plugin_iskron_iskron__iskron_oracle",
+              input: { what: "буфер" },
+            },
             { type: "text", text: "Записал через оракула." },
           ],
         },
@@ -1506,4 +1521,557 @@ test("narrow main-agent skill contour (#13003 v8, #13125): built Claude Code hoo
   assert.match(boundOut.stdout, /context_restored=true/);
   assert.match(boundOut.stdout, /karta="#931", name="m3\.skills"/);
   assert.doesNotMatch(boundOut.stdout, /iskron_look|iskron_history|\brecall\b/);
+});
+
+test("cold-review round 1 (#13135, #13137): Stop/SessionEnd in-flight race, short/slash prompt stale flush, and per-session isolation", async (t) => {
+  const { fake, dir } = await setup(t);
+  fake.state.tools = FULL_TOOLS;
+  const repo = mkdtempSync(join(tmpdir(), "mem-r1-repo-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  writeFileSync(
+    join(repo, ".iskron.yaml"),
+    "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\nexperimental: oracle\n",
+  );
+  writeFileSync(join(dir, "token"), `${PAT}\n`);
+  writeFileSync(join(dir, "server"), `${fake.mcpUrl}\n`);
+
+  const filterPrompts = [];
+  const proxy = await startFakeLlmProxy(t, async (req) => {
+    const sys = String(req.body.messages[0]?.content ?? "");
+    const usr = String(req.body.messages[1]?.content ?? "");
+    if (sys.includes("#12994")) {
+      filterPrompts.push(usr);
+      // 80ms network latency to expose Stop + SessionEnd in-flight race window
+      await new Promise((r) => setTimeout(r, 80));
+      if (usr.includes("Да, оставляем")) {
+        return {
+          body: {
+            id: "flt-r1-yes",
+            model: req.body.model,
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  role: "assistant",
+                  content: JSON.stringify({
+                    should_record: true,
+                    what: "Решение владельца в контуре Спутника",
+                    why: "",
+                    provenance: `слово человека в сессии: ${usr.slice(-120)}`,
+                  }),
+                },
+              },
+            ],
+          },
+        };
+      }
+      return {
+        body: {
+          id: "flt-r1-no",
+          model: req.body.model,
+          choices: [
+            {
+              finish_reason: "stop",
+              message: { role: "assistant", content: JSON.stringify({ should_record: false }) },
+            },
+          ],
+        },
+      };
+    }
+    const hasToolReply = req.body.messages.some((m) => m.role === "tool");
+    if (!hasToolReply) {
+      return {
+        body: {
+          id: "orc-r1-write",
+          model: req.body.model,
+          choices: [
+            {
+              finish_reason: "tool_calls",
+              message: {
+                role: "assistant",
+                content: null,
+                tool_calls: [
+                  {
+                    id: "tc-r1-1",
+                    type: "function",
+                    function: {
+                      name: "iskron_add_phenomenon",
+                      arguments: JSON.stringify({
+                        realm: "@nks/nks-dev",
+                        name: "⚙️ Решение владельца по Спутнику",
+                        given_as: "sachverhalt",
+                        epistemic_mode: "anumita",
+                        ontic_mode: "anagata",
+                        volitive_mode: "adhimoksha",
+                        description: "Зафиксировано страховочным хуком.",
+                        arrows: [
+                          {
+                            arrow_type: "context",
+                            target: "4057",
+                            volitive_mode: "adhimoksha",
+                            sense: "настройка Спутника",
+                          },
+                        ],
+                        reasoning: "Слово владельца (#13137)",
+                      }),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      };
+    }
+    return {
+      body: {
+        id: "orc-r1-done",
+        model: req.body.model,
+        choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Сохранено." } }],
+      },
+    };
+  });
+
+  const scopeEnv = {
+    ISKRON_BRIDGE_AUTH_DIR: dir,
+    ISKRON_BRIDGE_SCRIPT: FILE,
+    ISKRON_BRIDGE_TOKEN: PAT,
+    ISKRON_BRIDGE_NO_UPDATE: "1",
+    ISKRON_ORACLE_API_BASE: proxy.apiBase,
+    ISKRON_ORACLE_DECISION_MODE: "heuristic",
+  };
+  const phenomenonWrites = () => fake.state.calls.filter((c) => c.name === "iskron_add_phenomenon");
+
+  const raceTranscript = join(repo, "race.jsonl");
+  writeFileSync(
+    raceTranscript,
+    [
+      JSON.stringify({
+        type: "user",
+        message: { role: "user", content: "Да, оставляем сокет Спутника локальным" },
+      }),
+      JSON.stringify({
+        type: "assistant",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "Принято, оставляю локальным." }],
+        },
+      }),
+    ].join("\n") + "\n",
+  );
+
+  // Finding 2 + 3a inside an isolated bridge engine scope
+  const scope = newScope(
+    "r1-scope",
+    { env: scopeEnv, cwd: repo, pid: process.pid, path: FILE },
+    () => true,
+  );
+  await runIn(scope, async () => {
+    const cfg = readArgs(["--auth-dir", dir, fake.mcpUrl]);
+    setConfig(cfg);
+    startEngine(cfg);
+    try {
+      // Finding 2: Stop and SessionEnd firing 15ms apart while Stop awaits 80ms HTTP filter -> 1 filter call, 1 write!
+      await executeMemorySync({
+        cwd: repo,
+        authDir: dir,
+        trigger: "user_word",
+        userPrompt: "Да, оставляем сокет Спутника локальным",
+        transcriptPath: raceTranscript,
+      });
+      assert.equal(filterPrompts.length, 0);
+      await Promise.all([
+        executeMemorySync({
+          cwd: repo,
+          authDir: dir,
+          trigger: "session_end",
+          transcriptPath: raceTranscript,
+        }),
+        new Promise((r) => setTimeout(r, 15)).then(() =>
+          executeMemorySync({
+            cwd: repo,
+            authDir: dir,
+            trigger: "session_end",
+            transcriptPath: raceTranscript,
+          }),
+        ),
+      ]);
+      assert.equal(
+        filterPrompts.length,
+        1,
+        "in-flight Stop + SessionEnd race must run exactly 1 filter pass, not 2",
+      );
+      assert.equal(
+        phenomenonWrites().length,
+        1,
+        "in-flight Stop + SessionEnd race must commit 1 write, not 2",
+      );
+
+      // Finding 3a: Short/slash prompt ("/status" or "ок") on turn N+1 flushes & clears stale turn N decision
+      // so a subsequent read iskron_oracle call in turn N+1 cannot mark turn N answered and destroy it!
+      await executeMemorySync({
+        cwd: repo,
+        authDir: dir,
+        trigger: "user_word",
+        userPrompt: "Да, оставляем таймаут повтора 5 секунд",
+        transcriptPath: raceTranscript,
+      });
+      assert.ok(peekPendingTurn(dir, repo), "turn N watermark recorded");
+      await executeMemorySync({
+        cwd: repo,
+        authDir: dir,
+        trigger: "user_word",
+        userPrompt: "/status",
+        transcriptPath: raceTranscript,
+      });
+      assert.equal(
+        peekPendingTurn(dir, repo),
+        null,
+        "slash prompt must clear stale turn N watermark so turn N+1 oracle calls cannot poison it",
+      );
+      assert.equal(
+        phenomenonWrites().length,
+        2,
+        "slash prompt on turn N+1 must flush unanswered turn N decision",
+      );
+    } finally {
+      await letGo("r1-scope").catch(() => {});
+    }
+  });
+
+  // Finding 3b: Two concurrent sessions A and B in the same repo folder do not overwrite or consume each other's watermarks!
+  const hookEnv = { ...process.env, ...scopeEnv };
+  const beforeIsoWrites = phenomenonWrites().length;
+  spawnSync(NODE, [BUILT_RITUALS_HOOK], {
+    cwd: repo,
+    env: hookEnv,
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "UserPromptSubmit",
+      session_id: "sess-A",
+      cwd: repo,
+      prompt: "Да, оставляем изоляцию сессий по ключу в Спутнике",
+      transcript_path: raceTranscript,
+    }),
+  });
+  await until(
+    () => Boolean(peekPendingTurn(dir, repo, "sess-A")),
+    "Session A watermark recorded under sess-A",
+  );
+
+  // Session B in the same repo submits routine chatter and stops — must NOT clobber Session A!
+  spawnSync(NODE, [BUILT_RITUALS_HOOK], {
+    cwd: repo,
+    env: hookEnv,
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "UserPromptSubmit",
+      session_id: "sess-B",
+      cwd: repo,
+      prompt: "покажи ветки",
+      transcript_path: raceTranscript,
+    }),
+  });
+  await until(
+    () => Boolean(peekPendingTurn(dir, repo, "sess-B")),
+    "Session B watermark recorded under sess-B",
+  );
+  spawnSync(NODE, [BUILT_RITUALS_HOOK], {
+    cwd: repo,
+    env: hookEnv,
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "Stop",
+      session_id: "sess-B",
+      cwd: repo,
+      transcript_path: raceTranscript,
+    }),
+  });
+  await until(
+    () => peekPendingTurn(dir, repo, "sess-B") === null,
+    "Session B Stop consumed sess-B",
+  );
+  assert.ok(
+    peekPendingTurn(dir, repo, "sess-A"),
+    "Session B Stop must not consume Session A's pending turn watermark",
+  );
+
+  // Now Session A finishes without calling iskron_oracle -> Stop for sess-A flushes Session A's decision!
+  spawnSync(NODE, [BUILT_RITUALS_HOOK], {
+    cwd: repo,
+    env: hookEnv,
+    encoding: "utf8",
+    input: JSON.stringify({
+      hook_event_name: "Stop",
+      session_id: "sess-A",
+      cwd: repo,
+      transcript_path: raceTranscript,
+    }),
+  });
+  await until(
+    () => phenomenonWrites().length === beforeIsoWrites + 1,
+    "Session A Stop flushed Session A's preserved decision",
+  );
+});
+
+test("cold-review round 1 (#13135, #13137): OpenCode turn-end flush & cwd alignment, and pi first-turn UserPromptSubmit + agent_end Stop", async (t) => {
+  // Finding 4a (1): OpenCode createTurnEnds flushes onSessionEnd at turn end (session.execution.succeeded) without re-firing on idle/flushEnd
+  const prompts = [];
+  const ends = [];
+  const turnEnds = createTurnEnds(
+    {},
+    {
+      skip: () => false,
+      on: async () => false,
+      say: () => {},
+      onHumanPrompt: (s, text, prev) => prompts.push({ s, text, prev }),
+      onSessionEnd: (s, user, asst) => ends.push({ s, user, asst }),
+    },
+  );
+  turnEnds.prompt("ses-oc-1", "Да, оставляем конфиг локальным");
+  assert.equal(prompts.length, 1);
+  assert.equal(ends.length, 0);
+  turnEnds.onEvent({
+    type: "session.text.ended",
+    data: { sessionID: "ses-oc-1", text: "Принято, оставляю локальным." },
+  });
+  turnEnds.onEvent({ type: "session.execution.succeeded", data: { sessionID: "ses-oc-1" } });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(
+    ends.length,
+    1,
+    "OpenCode turn end (session.execution.succeeded) must flush deferred memory sync immediately",
+  );
+  assert.deepEqual(ends[0], {
+    s: "ses-oc-1",
+    user: "Да, оставляем конфиг локальным",
+    asst: "Принято, оставляю локальным.",
+  });
+  turnEnds.onEvent({ type: "session.idle", data: { sessionID: "ses-oc-1" } });
+  turnEnds.flushEnd("ses-oc-1");
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(ends.length, 1, "subsequent session.idle / flushEnd must not re-fire onSessionEnd");
+
+  // Finding 4a (2) + 4b: OpenCode client_context.cwd/session_id alignment & pi first-turn UserPromptSubmit + agent_end Stop
+  const { fake, dir } = await setup(t);
+  fake.state.tools = FULL_TOOLS;
+  const repo = mkdtempSync(join(tmpdir(), "mem-pi-oc-repo-"));
+  const otherCwd = mkdtempSync(join(tmpdir(), "mem-other-cwd-"));
+  t.after(() => {
+    rmSync(repo, { recursive: true, force: true });
+    rmSync(otherCwd, { recursive: true, force: true });
+  });
+  writeFileSync(
+    join(repo, ".iskron.yaml"),
+    "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\nexperimental: oracle\n",
+  );
+  writeFileSync(join(dir, "token"), `${PAT}\n`);
+  writeFileSync(join(dir, "server"), `${fake.mcpUrl}\n`);
+
+  const proxy = await startFakeLlmProxy(t, async (req) => {
+    const sys = String(req.body.messages[0]?.content ?? "");
+    if (sys.includes("#12994")) {
+      return {
+        body: {
+          id: "flt-pi-yes",
+          model: req.body.model,
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: JSON.stringify({
+                  should_record: true,
+                  what: "Первый ход pi записан на agent_end",
+                  why: "",
+                  provenance: "слово человека на первом ходу pi",
+                }),
+              },
+            },
+          ],
+        },
+      };
+    }
+    const hasToolReply = req.body.messages.some((m) => m.role === "tool");
+    if (!hasToolReply) {
+      return {
+        body: {
+          id: "orc-pi-write",
+          model: req.body.model,
+          choices: [
+            {
+              finish_reason: "tool_calls",
+              message: {
+                role: "assistant",
+                content: null,
+                tool_calls: [
+                  {
+                    id: "tc-pi-1",
+                    type: "function",
+                    function: {
+                      name: "iskron_add_phenomenon",
+                      arguments: JSON.stringify({
+                        realm: "@nks/nks-dev",
+                        name: "⚙️ Решение первого хода pi",
+                        given_as: "sachverhalt",
+                        epistemic_mode: "anumita",
+                        ontic_mode: "anagata",
+                        volitive_mode: "adhimoksha",
+                        description: "Зафиксировано на agent_end.",
+                        arrows: [
+                          {
+                            arrow_type: "context",
+                            target: "4057",
+                            volitive_mode: "adhimoksha",
+                            sense: "проверка pi",
+                          },
+                        ],
+                        reasoning: "Слово владельца (#13137)",
+                      }),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      };
+    }
+    return {
+      body: {
+        id: "orc-pi-done",
+        model: req.body.model,
+        choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Готово." } }],
+      },
+    };
+  });
+
+  // OpenCode client_context { session_id, cwd } aligns runOracleCall with rites.memorySync even when bridge cwd differs
+  const ocArgs = {
+    what: "Проверка выравнивания cwd OpenCode",
+    why: "Отметить pending turn отвеченным даже при другом process.cwd()",
+    provenance: "слово человека в сессии",
+  };
+  const fakeSlot = { session: "ses-oc-cwd" };
+  await applySessionDirToCall("iskron_oracle", ocArgs, "ses-oc-cwd", fakeSlot, async () => repo);
+  assert.deepEqual(ocArgs.client_context, { session_id: "ses-oc-cwd", cwd: repo });
+
+  await executeMemorySync({
+    cwd: repo,
+    authDir: dir,
+    sessionId: "ses-oc-cwd",
+    trigger: "user_word",
+    userPrompt: "Да, фиксируем выбор через оракула в OpenCode",
+  });
+  assert.equal(peekPendingTurn(dir, repo, "ses-oc-cwd")?.calledOracle, false);
+  const ocBridge = startCustomBridge(
+    t,
+    fake.mcpUrl,
+    dir,
+    ["--capabilities", "oracle"],
+    {
+      ISKRON_ORACLE_API_BASE: proxy.apiBase,
+      ISKRON_ORACLE_DECISION_MODE: "heuristic",
+    },
+    otherCwd,
+  );
+  await ocBridge.call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "oc-cwd-probe", version: "1" },
+  });
+  const ans = await ocBridge.call("tools/call", {
+    name: "iskron_oracle",
+    arguments: ocArgs,
+  });
+  assert.ok(!ans.result?.isError, `${textOf(ans)}\n${ocBridge.stderr}`);
+  await ocBridge.stop();
+  assert.equal(
+    peekPendingTurn(dir, repo, "ses-oc-cwd")?.calledOracle,
+    true,
+    "runOracleCall must use client_context.cwd + session_id to mark OpenCode session turn answered",
+  );
+
+  // Finding 4b: pi setupLifecycle records pending watermark on the VERY FIRST before_agent_start and flushes on agent_end!
+  const piTranscript = join(repo, "pi-session.jsonl");
+  writeFileSync(
+    piTranscript,
+    JSON.stringify({
+      message: {
+        role: "user",
+        content: [{ type: "text", text: "Да, на первом ходу pi оставляем флаг локальным" }],
+      },
+    }) + "\n",
+  );
+  const piHandlers = new Map();
+  const fakePiApi = {
+    on(ev, fn) {
+      const list = piHandlers.get(ev) ?? [];
+      list.push(fn);
+      piHandlers.set(ev, list);
+    },
+    sendMessage() {},
+  };
+  const prevEnv = {
+    auth: process.env.ISKRON_BRIDGE_AUTH_DIR,
+    script: process.env.ISKRON_BRIDGE_SCRIPT,
+    token: process.env.ISKRON_BRIDGE_TOKEN,
+    api: process.env.ISKRON_ORACLE_API_BASE,
+    mode: process.env.ISKRON_ORACLE_DECISION_MODE,
+  };
+  process.env.ISKRON_BRIDGE_AUTH_DIR = dir;
+  process.env.ISKRON_BRIDGE_SCRIPT = FILE;
+  process.env.ISKRON_BRIDGE_TOKEN = PAT;
+  process.env.ISKRON_ORACLE_API_BASE = proxy.apiBase;
+  process.env.ISKRON_ORACLE_DECISION_MODE = "heuristic";
+  try {
+    setupLifecycle(fakePiApi);
+    const piCtx = {
+      cwd: repo,
+      sessionManager: {
+        getSessionId: () => "pi-sess-1",
+        getSessionFile: () => piTranscript,
+      },
+    };
+    const beforeWrites = fake.state.calls.filter((c) => c.name === "iskron_add_phenomenon").length;
+    for (const fn of piHandlers.get("before_agent_start") ?? []) {
+      await fn(
+        { prompt: "Да, на первом ходу pi оставляем флаг локальным", systemPrompt: "base" },
+        piCtx,
+      );
+    }
+    await until(
+      () => Boolean(peekPendingTurn(dir, repo, "pi-sess-1")),
+      "first before_agent_start in pi must record pending turn watermark",
+    );
+    writeFileSync(
+      piTranscript,
+      readFileSync(piTranscript, "utf8") +
+        JSON.stringify({
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: "Принято." }],
+          },
+        }) +
+        "\n",
+    );
+    for (const fn of piHandlers.get("agent_end") ?? []) {
+      await fn({ messages: [{ role: "assistant", stopReason: "stop" }] }, piCtx);
+    }
+    await until(
+      () =>
+        fake.state.calls.filter((c) => c.name === "iskron_add_phenomenon").length > beforeWrites,
+      "pi agent_end must flush deferred decision via Stop hook",
+    );
+  } finally {
+    const restore = (k, v) => {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    };
+    restore("ISKRON_BRIDGE_AUTH_DIR", prevEnv.auth);
+    restore("ISKRON_BRIDGE_SCRIPT", prevEnv.script);
+    restore("ISKRON_BRIDGE_TOKEN", prevEnv.token);
+    restore("ISKRON_ORACLE_API_BASE", prevEnv.api);
+    restore("ISKRON_ORACLE_DECISION_MODE", prevEnv.mode);
+  }
 });

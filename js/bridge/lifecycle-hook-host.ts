@@ -121,8 +121,8 @@ export function handleDaemonHook(
   }
 
   const sessionId =
-    ("session_id" in req && req.session_id) ||
-    ("conversation_id" in req && req.conversation_id) ||
+    ("session_id" in req && req.session_id?.trim()) ||
+    ("conversation_id" in req && req.conversation_id?.trim()) ||
     undefined;
   if (
     isNarrowMediatorCaps(
@@ -139,6 +139,7 @@ export function handleDaemonHook(
     ) {
       triggerDaemonMemorySync(engines, authDir, {
         cwd: dir,
+        ...(sessionId ? { sessionId } : {}),
         trigger: "user_word",
         ...(life.user_prompt ? { userPrompt: life.user_prompt } : {}),
         ...(life.transcript_path ? { transcriptPath: life.transcript_path } : {}),
@@ -151,6 +152,7 @@ export function handleDaemonHook(
     ) {
       triggerDaemonMemorySync(engines, authDir, {
         cwd: dir,
+        ...(sessionId ? { sessionId } : {}),
         trigger: "session_end",
         transcriptPath: life.transcript_path,
       });

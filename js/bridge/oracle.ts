@@ -21,6 +21,7 @@ import {
   buildClientContext,
   buildOracleContext,
   checkMediatorCircuitBreaker,
+  extractInternalClientHints,
   type OracleTrigger,
   saveOracleTurn,
 } from "./oracle-context.ts";
@@ -64,6 +65,7 @@ export async function runOracleCall(
     cwd?: string;
     authDir?: string;
     turnFingerprint?: string;
+    sessionId?: string;
   } = {},
 ): Promise<JsonRpcMessage> {
   const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
@@ -76,13 +78,16 @@ export async function runOracleCall(
   const provenance = String(raw.provenance ?? "").trim();
   const combinedInquiry = inquiryText(what, why, provenance);
   const searchQuery = [what, why].filter(Boolean).join(" — ").slice(0, 240);
-  const ctx = buildOracleContext(raw.realm, opts.cwd, opts.transcriptPath);
+  const hints = extractInternalClientHints(raw.client_context);
+  const ctx = buildOracleContext(raw.realm, opts.cwd || hints.cwd, opts.transcriptPath);
   if (!ctx.realm) return oracleErr(msg.id, words(ORACLE_WORDS).noRealm());
   const realm = ctx.realm;
   const showRefs = resolveShowRefs(raw.show_refs, realm, `${what} ${why}`);
+  const ledgerSid = opts.sessionId || ctx.harnessSessionId || hints.sessionId;
   const baseContext = buildClientContext(ctx, trigger, raw.client_context, {
     authDir: opts.authDir,
     turnFingerprint: opts.turnFingerprint,
+    sessionId: ledgerSid,
   });
   const breaker = checkMediatorCircuitBreaker(baseContext.mediator_chain ?? [], "oracle");
   if (breaker.blocked) {
@@ -107,9 +112,7 @@ export async function runOracleCall(
       ? upContent.map((c: { text?: string }) => String(c?.text ?? "")).join("\n")
       : "";
     if (!upstreamReply.result?.isError) {
-      if (trigger === "tool") {
-        markPendingTurnAnswered(effectiveAuthDir, ctx.dir);
-      }
+      if (trigger === "tool") markPendingTurnAnswered(effectiveAuthDir, ctx.dir, ledgerSid);
       if (upText) {
         saveOracleTurn(ctx.sessionKey, {
           at: new Date().toISOString(),
@@ -436,9 +439,7 @@ export async function runOracleCall(
       : "";
   const finalOut = `${answerText}${completeness}${capsuleText}`.trim();
 
-  if (trigger === "tool") {
-    markPendingTurnAnswered(effectiveAuthDir, ctx.dir);
-  }
+  if (trigger === "tool") markPendingTurnAnswered(effectiveAuthDir, ctx.dir, ledgerSid);
   saveOracleTurn(ctx.sessionKey, {
     at: new Date().toISOString(),
     mode: branch,

@@ -122,11 +122,12 @@ export function evaluateLifecycleHook(
     return verdict === "aligned" || verdict === "partial" ? { messages: [W.bare()] } : {};
   }
 
+  const sessionId = req.session_id?.trim() || req.conversation_id?.trim() || undefined;
   if (
     !deps.inDaemon &&
     isNarrowMediatorCaps(
       resolveSessionCapabilities(
-        req.session_id?.trim() || req.conversation_id?.trim() || undefined,
+        sessionId,
         () => resolveEffectiveCaps(req.capabilities, dir, authDir),
         authDir,
       ),
@@ -139,6 +140,7 @@ export function evaluateLifecycleHook(
       spawnDetachedMemorySync({
         cwd: dir,
         authDir,
+        ...(sessionId ? { sessionId } : {}),
         trigger: "user_word",
         ...(req.user_prompt ? { userPrompt: req.user_prompt } : {}),
         ...(req.transcript_path ? { transcriptPath: req.transcript_path } : {}),
@@ -152,6 +154,7 @@ export function evaluateLifecycleHook(
       spawnDetachedMemorySync({
         cwd: dir,
         authDir,
+        ...(sessionId ? { sessionId } : {}),
         trigger: "session_end",
         transcriptPath: req.transcript_path,
       });

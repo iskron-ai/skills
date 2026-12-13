@@ -1,9 +1,10 @@
-// Background safety memory-hook engine (#12994, #13135, #13137): captures the clean visible pair
-// ("assistant's previous final spoken reply without thinking/tool logs + human's new word") as a
-// deferred turn watermark on UserPromptSubmit/PreInvocation, and flushes unanswered turns on
-// Stop/SessionEnd (or crash-recovery next prompt) through the decision tier before committing.
+// Background safety memory-hook engine (#12994, #13031, #13135, #13137): captures the clean
+// visible pair ("assistant's previous final spoken reply without thinking/tool logs + human's new
+// word") as a deferred turn watermark on UserPromptSubmit (Claude Code, pi before_agent_start) and
+// OpenCode prompt hooks, and flushes unanswered turns on Stop/SessionEnd (Claude Code, pi
+// agent_end/session_shutdown) and OpenCode turn-end/session-end hooks.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { COVER, ID_PREFIX, ORACLE_PROMPTS, PRODUCT, tool, VERSION } from "../delivery/index.ts";
@@ -18,7 +19,11 @@ import { callTool } from "./call.ts";
 import { CFG, readArgs, setConfig } from "./config.ts";
 import { startEngine } from "./engine.ts";
 import { initializeSession } from "./initialize.ts";
-import { consumePendingTurn, swapPendingTurnWatermark } from "./memory-turn-ledger.ts";
+import {
+  consumePendingTurn,
+  swapPendingTurnWatermark,
+  withFileLock,
+} from "./memory-turn-ledger.ts";
 import { runOracleCall } from "./oracle.ts";
 import {
   extractVisibleSpokenEntry,
@@ -54,6 +59,7 @@ export interface MemorySyncRequest {
   cwd: string;
   authDir?: string;
   serverUrl?: string;
+  sessionId?: string;
   trigger: "user_word" | "session_end";
   userPrompt?: string;
   previousAssistantReply?: string;
@@ -79,13 +85,8 @@ function loadSeenFingerprints(authDir: string): string[] {
   }
 }
 
-function markSeenFingerprints(authDir: string, fps: (string | undefined)[]): void {
-  const valid = fps.filter((fp): fp is string => Boolean(fp));
-  if (!valid.length) return;
+function writeSeenFingerprintsUnlocked(authDir: string, next: string[]): void {
   try {
-    const dir = join(authDir, "oracle-sessions");
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const next = [...new Set([...loadSeenFingerprints(authDir), ...valid])].slice(-MAX_SEEN);
     const dest = seenLedgerPath(authDir);
     const nonce = Math.random().toString(36).slice(2, 8);
     const tmp = `${dest}.tmp-${process.pid}-${nonce}`;
@@ -94,6 +95,39 @@ function markSeenFingerprints(authDir: string, fps: (string | undefined)[]): voi
   } catch {
     /* non-fatal */
   }
+}
+
+function markSeenFingerprints(authDir: string, fps: (string | undefined)[]): void {
+  const valid = fps.filter((fp): fp is string => Boolean(fp));
+  if (!valid.length) return;
+  withFileLock(join(authDir, "oracle-sessions"), `${seenLedgerPath(authDir)}.lock`, () => {
+    const next = [...new Set([...loadSeenFingerprints(authDir), ...valid])].slice(-MAX_SEEN);
+    writeSeenFingerprintsUnlocked(authDir, next);
+  });
+}
+
+/** Synchronously claim `primaryFp` (and any secondary aliases) before awaiting HTTP (#13135). */
+function claimUnseenFingerprints(
+  authDir: string,
+  primaryFp: string,
+  extraFps: (string | undefined)[] = [],
+): boolean {
+  const validExtras = extraFps.filter((fp): fp is string => Boolean(fp));
+  return withFileLock(join(authDir, "oracle-sessions"), `${seenLedgerPath(authDir)}.lock`, () => {
+    const seen = loadSeenFingerprints(authDir);
+    if (seen.includes(primaryFp)) {
+      if (validExtras.some((fp) => !seen.includes(fp))) {
+        writeSeenFingerprintsUnlocked(
+          authDir,
+          [...new Set([...seen, ...validExtras])].slice(-MAX_SEEN),
+        );
+      }
+      return false;
+    }
+    const next = [...new Set([...seen, primaryFp, ...validExtras])].slice(-MAX_SEEN);
+    writeSeenFingerprintsUnlocked(authDir, next);
+    return true;
+  });
 }
 
 function readVisibleTranscriptEntries(transcriptPath?: string) {
@@ -212,14 +246,10 @@ async function flushMemoryCandidate(
   trigger: "user_word" | "session_end",
   extraFingerprints: (string | undefined)[] = [],
 ): Promise<boolean> {
-  if (loadSeenFingerprints(authDir).includes(dialogue.fingerprint)) {
-    markSeenFingerprints(authDir, extraFingerprints);
-    return false;
-  }
-
   const bound = findBindingUpward(req.cwd, { ...COVER, noMigrate: true }, authDir);
   const realm = bound?.data.graph;
   if (!realm) return false;
+  if (!claimUnseenFingerprints(authDir, dialogue.fingerprint, extraFingerprints)) return false;
 
   const sessionKey = oracleSessionKey(req.cwd);
   const cls = await completeWithTier(
@@ -230,7 +260,6 @@ async function flushMemoryCandidate(
     ],
     { sessionKey, maxTokens: 320, temperature: 0 },
   );
-  markSeenFingerprints(authDir, [dialogue.fingerprint, ...extraFingerprints]);
 
   const parsed = extractJsonObject(cls.completion.choices[0]?.message.content ?? "");
   if (parsed?.should_record !== true) return false;
@@ -275,6 +304,7 @@ async function flushMemoryCandidate(
         cwd: req.cwd,
         authDir,
         turnFingerprint: dialogue.fingerprint,
+        sessionId: req.sessionId,
       },
     );
     return !reply.result?.isError;
@@ -299,15 +329,21 @@ export async function executeMemorySync(req: MemorySyncRequest): Promise<boolean
 
   if (req.trigger === "user_word") {
     const dialogue = extractMemoryHookDialogue(req);
-    if (!dialogue) return false;
-    const staleUnanswered = swapPendingTurnWatermark(authDir, req.cwd, dialogue);
+    if (!dialogue) {
+      const stale = consumePendingTurn(authDir, req.cwd, req.sessionId);
+      if (stale && !stale.calledOracle) {
+        return await flushMemoryCandidate(authDir, req, stale, "user_word");
+      }
+      return false;
+    }
+    const staleUnanswered = swapPendingTurnWatermark(authDir, req.cwd, dialogue, req.sessionId);
     if (staleUnanswered) {
       return await flushMemoryCandidate(authDir, req, staleUnanswered, "user_word");
     }
     return false;
   }
 
-  const pending = consumePendingTurn(authDir, req.cwd);
+  const pending = consumePendingTurn(authDir, req.cwd, req.sessionId);
   if (transcriptCalledOracleSinceLastUser(req.transcriptPath)) return false;
   const transcriptDialogue = extractMemoryHookDialogue(req);
   if (pending?.calledOracle) {
