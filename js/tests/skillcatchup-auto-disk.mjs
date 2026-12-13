@@ -51,7 +51,14 @@ export function prepareAutoSet(dir, mode) {
   if (mode === "new-name-collision") lock.skills.iskron = { source: "someone/else" };
   if (mode === "unowned") delete lock.skills.entry;
   if (
-    ["retired", "retired-path", "retired-extra", "retired-fork", "malformed-lock"].includes(mode)
+    [
+      "retired",
+      "retired-path",
+      "retired-extra",
+      "retired-fork",
+      "retired-hardlink",
+      "malformed-lock",
+    ].includes(mode)
   ) {
     mkdirSync(join(root, "iskronify"));
     writeFileSync(join(root, "iskronify", "SKILL.md"), "retired-own");
@@ -74,6 +81,8 @@ export function prepareAutoSet(dir, mode) {
     };
     if (mode === "retired-path" || mode === "retired-extra")
       writeFileSync(join(root, "iskronify", "local-draft.md"), "mine");
+    if (mode === "retired-hardlink")
+      linkSync(join(root, "iskronify", "SKILL.md"), join(dir, "retired-hardlink-sentinel"));
     mkdirSync(join(root, "unknown"));
     writeFileSync(join(root, "unknown", "SKILL.md"), "unknown");
     mkdirSync(join(root, "foreign-retired"));

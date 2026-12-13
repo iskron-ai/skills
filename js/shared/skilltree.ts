@@ -26,6 +26,7 @@ export function gitTreeHash(dir: string): string {
     if (!Buffer.from(name.toString()).equals(name)) throw new Error("invalid_tree_name");
     const path = join(dir, name.toString());
     const stat = lstatSync(path);
+    if (!stat.isDirectory() && stat.nlink > 1) throw new Error("hardlinked_tree_entry");
     if (stat.isDirectory())
       return { name, mode: "40000", hash: Buffer.from(gitTreeHash(path), "hex"), dir: true };
     if (stat.isSymbolicLink())

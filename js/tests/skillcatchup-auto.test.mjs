@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import {
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -11,6 +12,7 @@ import {
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { gitTreeHash } from "../shared/skilltree.ts";
 import { autoFixture } from "./skillcatchup-auto-kit.mjs";
 import { BRIDGE, NODE } from "./status-kit.mjs";
 
@@ -55,6 +57,8 @@ test("doctor names owned retired skills and dangling links", async () => {
     };
     mkdirSync(join(root, "edited"));
     writeFileSync(join(root, "edited", "local.md"), "mine");
+    lock.skills.edited.skillFolderHash = gitTreeHash(join(root, "edited"));
+    linkSync(join(root, "edited", "local.md"), join(dir, "edited-hardlink"));
     writeFileSync(lockPath, JSON.stringify(lock));
     mkdirSync(join(dir, ".pi/agent/skills"), { recursive: true });
     symlinkSync(join(root, "iskronify"), join(dir, ".pi/agent/skills/iskronify"));
@@ -80,12 +84,14 @@ test("doctor names owned retired skills and dangling links", async () => {
   });
 });
 
-for (const mode of ["retired-path", "retired-extra", "retired-fork"])
+for (const mode of ["retired-path", "retired-extra", "retired-fork", "retired-hardlink"])
   test(`skills catchup keeps retired local data: ${mode}`, async () => {
     await autoFixture(mode, async ({ root, lockPath, dir }) => {
       assert.equal(readFileSync(join(root, "iskronify", "SKILL.md"), "utf8"), "retired-own");
-      if (mode !== "retired-fork")
+      if (mode === "retired-path" || mode === "retired-extra")
         assert.equal(readFileSync(join(root, "iskronify", "local-draft.md"), "utf8"), "mine");
+      if (mode === "retired-hardlink")
+        assert.equal(readFileSync(join(dir, "retired-hardlink-sentinel"), "utf8"), "retired-own");
       assert.equal(lstatSync(join(dir, ".pi/agent/skills/iskronify")).isSymbolicLink(), true);
       assert.ok(JSON.parse(readFileSync(lockPath, "utf8")).skills.iskronify);
     });
