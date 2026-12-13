@@ -117,23 +117,34 @@ function checkSingleRecordPayload(
   return null;
 }
 
-/** Evaluate outer delegated mind policy for local oracle calls (#13173, #13174). */
-export async function evaluateDelegatedOracleMind(
+/** Preflight delegated mind fence before upstream or local oracle execution (#13173, #13174). */
+export async function preflightDelegatedOracleMind(
   tier: ActorTier,
   realm: string,
-  branch: OracleBranch,
   trigger: string | undefined,
   inquiry: string,
 ): Promise<{ mindTarget: boolean; refusal: string | null }> {
   if (tier === "root" || !(await isMindRealm(realm))) return { mindTarget: false, refusal: null };
-  const wantsWrite =
-    branch === "record" ||
+  const wantsWrite = Boolean(
     (trigger && trigger !== "tool") ||
-    (["design", "reconcile"].includes(branch) && ORACLE_PATTERNS.record.test(inquiry));
+    ORACLE_PATTERNS.record.test(inquiry) ||
+    ORACLE_PATTERNS.mindWrite.test(inquiry),
+  );
   return {
     mindTarget: true,
     refusal: wantsWrite ? words(MIND_FENCE).refuseOracleWrite(tier) : null,
   };
+}
+
+/** Secondary delegated mind check once the local Decision Model chooses `branch` (#13173). */
+export function postPlanDelegatedMindRefusal(
+  tier: ActorTier,
+  mindTarget: boolean,
+  branch: OracleBranch,
+): string | null {
+  return tier !== "root" && mindTarget && branch === "record"
+    ? words(MIND_FENCE).refuseOracleWrite(tier)
+    : null;
 }
 
 /**

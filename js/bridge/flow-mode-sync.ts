@@ -1,7 +1,9 @@
 // Non-blocking background sync of <authDir>/server-flow-mode.json from GET /models/v1/me/companion
 // at bridge or daemon engine startup (graph @nks/nks-dev, nodes #13171, #13173).
+import { envName } from "../delivery/index.ts";
 import { myCompanion } from "../shared/api/models.ts";
 import { type ServerFlowMode, writeServerFlowMode } from "../shared/flow-mode.ts";
+import { envOf } from "../shared/scope.ts";
 import { BUILD } from "./build.ts";
 import { CFG } from "./config.ts";
 import { oracleApiBases } from "./oracle-router.ts";
@@ -47,7 +49,7 @@ export async function refreshServerFlowMode(
 
 /** Fire-and-forget flow_mode refresh on root engine/daemon startup when a grant/token exists. */
 export function scheduleServerFlowModeSync(): void {
-  if (CFG.satellite || CFG.noBrowser || !CFG.authDir) return;
+  if (CFG.satellite || CFG.noBrowser || envOf(envName("BRIDGE_NO_UPDATE")) || !CFG.authDir) return;
   const token = CFG.pat || usableTokens()?.access_token || bearer();
   if (!token) return;
   const snapshot: RefreshFlowModeOpts = {

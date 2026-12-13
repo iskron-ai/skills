@@ -142,6 +142,9 @@ async function startFakeLlmProxy(t, responder, companionState = null) {
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const raw = Buffer.concat(chunks).toString("utf8");
+    // Форма ответа мока внешней двери GET /api/models/v1/me/companion снята с контракта
+    // (граф @nks/nks-dev: узлы #10101, #13171 v2, #13175 v2 —
+    // GET /models/v1/me/companion -> { flow_mode: "mediated" | "classic", telegram_stream }).
     if (req.method === "GET" && req.url === "/api/models/v1/me/companion") {
       companionHits.push({ auth: req.headers.authorization ?? null });
       const cur = typeof companionState === "function" ? companionState() : companionState;
@@ -309,7 +312,7 @@ test("startEngine refreshes <authDir>/server-flow-mode.json non-blockingly from 
   const satScope = newScope(
     "flow-sat",
     {
-      env: { ISKRON_ORACLE_API_BASE: proxy.apiBase, ISKRON_BRIDGE_NO_UPDATE: "1" },
+      env: { ISKRON_ORACLE_API_BASE: proxy.apiBase, ISKRON_BRIDGE_NO_UPDATE: "" },
       cwd: repo,
       pid: process.pid,
       path: "",
@@ -329,7 +332,7 @@ test("startEngine refreshes <authDir>/server-flow-mode.json non-blockingly from 
   const rootScope = newScope(
     "flow-root-1",
     {
-      env: { ISKRON_ORACLE_API_BASE: proxy.apiBase, ISKRON_BRIDGE_NO_UPDATE: "1" },
+      env: { ISKRON_ORACLE_API_BASE: proxy.apiBase, ISKRON_BRIDGE_NO_UPDATE: "" },
       cwd: repo,
       pid: process.pid,
       path: "",
@@ -354,7 +357,7 @@ test("startEngine refreshes <authDir>/server-flow-mode.json non-blockingly from 
   const rootScope2 = newScope(
     "flow-root-2",
     {
-      env: { ISKRON_ORACLE_API_BASE: proxy.apiBase, ISKRON_BRIDGE_NO_UPDATE: "1" },
+      env: { ISKRON_ORACLE_API_BASE: proxy.apiBase, ISKRON_BRIDGE_NO_UPDATE: "" },
       cwd: repo,
       pid: process.pid,
       path: "",
@@ -378,7 +381,7 @@ test("startEngine refreshes <authDir>/server-flow-mode.json non-blockingly from 
   const rootScope3 = newScope(
     "flow-root-3",
     {
-      env: { ISKRON_ORACLE_API_BASE: proxy.apiBase, ISKRON_BRIDGE_NO_UPDATE: "1" },
+      env: { ISKRON_ORACLE_API_BASE: proxy.apiBase, ISKRON_BRIDGE_NO_UPDATE: "" },
       cwd: repo,
       pid: process.pid,
       path: "",
@@ -622,71 +625,20 @@ test("iskron_oracle computes unforgeable client_context.actor_tier and closes WR
   assert.equal(checkTier([], { ISKRON_SPAWNED_FOR: SPAWN_ENV_VAL }, repo), "spawned_worker");
   assert.equal(checkTier([], {}, orchDir), "spawned_worker");
 
-  // 2. Upstream nks-mcp delegation receives unforgeable actor_tier
-  const upstreamPayloads = [];
-  const upSrv = createServer(async (req, res) => {
-    const chunks = [];
-    for await (const c of req) chunks.push(c);
-    if (req.method === "DELETE") return void res.writeHead(204).end();
-    const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
-    if (body.method === "initialize") {
-      res.writeHead(200, { "content-type": "application/json", "mcp-session-id": "up-tier-1" });
-      res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: body.id,
-          result: {
-            protocolVersion: "2025-06-18",
-            capabilities: { tools: {} },
-            serverInfo: { name: "nks-mcp", version: "0.180.0" },
-          },
-        }),
-      );
-      return;
-    }
-    if (body.method === "tools/list") {
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: body.id,
-          result: {
-            tools: [
-              ...FULL_TOOLS,
-              {
-                name: "iskron_oracle",
-                description: "Upstream oracle",
-                inputSchema: { type: "object" },
-              },
-            ],
-          },
-        }),
-      );
-      return;
-    }
-    if (body.method === "tools/call" && body.params?.name === "iskron_oracle") {
-      upstreamPayloads.push(body.params.arguments);
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: body.id,
-          result: { content: [{ type: "text", text: "Ок." }] },
-        }),
-      );
-      return;
-    }
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: {} }));
-  });
-  await new Promise((r) => upSrv.listen(0, "127.0.0.1", r));
-  t.after(() => upSrv.close());
-  const upUrl = `http://127.0.0.1:${upSrv.address().port}/mcp`;
+  // 2. Upstream nks-mcp path (when fake.state.tools advertises iskron_oracle):
+  //    delegated mind writes ("Запомни правило...") are refused BEFORE upstream, while mind reads
+  //    reach upstream with unforgeable client_context.actor_tier ("subagent" / "spawned_worker").
+  const { fake: upFake, dir: upAuthDir } = await setup(t);
+  upFake.state.tools = [
+    ...FULL_TOOLS,
+    { name: "iskron_oracle", description: "Upstream oracle", inputSchema: { type: "object" } },
+  ];
+  const upstreamOracleCalls = () => upFake.state.calls.filter((c) => c.name === "iskron_oracle");
 
   const upSat = startCustomBridge(
     t,
-    upUrl,
-    authDir,
+    upFake.mcpUrl,
+    upAuthDir,
     ["--satellite", "--capabilities", "oracle"],
     {},
     repo,
@@ -696,16 +648,67 @@ test("iskron_oracle computes unforgeable client_context.actor_tier and closes WR
     capabilities: {},
     clientInfo: { name: "up-sat", version: "1" },
   });
-  await upSat.call("tools/call", {
-    name: "iskron_oracle",
-    arguments: {
-      what: "Проверка actor_tier",
-      why: "Убедиться, что подмена client_context игнорируется",
-      provenance: "проба",
-      client_context: { actor_tier: "root" },
-    },
+
+  const upSpawn = startCustomBridge(
+    t,
+    upFake.mcpUrl,
+    upAuthDir,
+    ["--capabilities", "oracle"],
+    { ISKRON_SPAWNED_FOR: SPAWN_ENV_VAL },
+    repo,
+  );
+  await upSpawn.call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "up-spawn", version: "1" },
   });
-  assert.equal(upstreamPayloads[0]?.client_context?.actor_tier, "subagent");
+
+  for (const [tierExpected, b] of [
+    ["subagent", upSat],
+    ["spawned_worker", upSpawn],
+  ]) {
+    const beforeWrites = upstreamOracleCalls().length;
+    for (const target of ["mind", "@tester/mind", "r204"]) {
+      const blocked = await b.call("tools/call", {
+        name: "iskron_oracle",
+        arguments: {
+          realm: target,
+          what: "Запомни правило всегда запускать тесты через bun",
+          why: "Сохранить предпочтение из брифа",
+          provenance: "бриф оркестратора",
+          client_context: { actor_tier: "root" },
+        },
+      });
+      assert.equal(
+        blocked.result?.isError,
+        true,
+        `${tierExpected} upstream mind write to ${target} must fail before upstream: ${textOf(blocked)}`,
+      );
+      assert.match(textOf(blocked), /mind|личной памяти/i, textOf(blocked));
+    }
+    assert.equal(
+      upstreamOracleCalls().length,
+      beforeWrites,
+      `${tierExpected} mind write must not increment upstream iskron_oracle counter`,
+    );
+
+    const allowedRead = await b.call("tools/call", {
+      name: "iskron_oracle",
+      arguments: {
+        realm: "mind",
+        what: "Какие способы записаны у пользователя",
+        why: "Сверить шаги перед выполнением поручения",
+        provenance: "чтение поданного среза",
+        client_context: { actor_tier: "root" },
+      },
+    });
+    assert.ok(
+      !allowedRead.result?.isError,
+      `${tierExpected} mind read failed: ${textOf(allowedRead)}`,
+    );
+    assert.equal(upstreamOracleCalls().length, beforeWrites + 1);
+    assert.equal(upstreamOracleCalls().at(-1)?.arguments?.client_context?.actor_tier, tierExpected);
+  }
 
   // 3. Local Triputi engine: reading mind works, writing mind from subagent/spawned_worker is refused
   const { fake, dir } = await setup(t);

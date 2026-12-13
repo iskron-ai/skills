@@ -28,11 +28,12 @@ import {
 import { composeOraclePrompt, decideOraclePlan, policyPlanForBranch } from "./oracle-decision.ts";
 import {
   epistemicCeilingFromProvenance,
-  evaluateDelegatedOracleMind,
   guardOracleInnerCall,
   hasChecksWarning,
   hasOwnerAuthority,
   type OracleBranch,
+  postPlanDelegatedMindRefusal,
+  preflightDelegatedOracleMind,
   READ_ORACLE_TOOLS,
   WRITE_ORACLE_TOOLS,
 } from "./oracle-guards.ts";
@@ -91,22 +92,25 @@ export async function runOracleCall(
     sessionId: ledgerSid,
   });
   const breaker = checkMediatorCircuitBreaker(baseContext.mediator_chain ?? [], "oracle");
-  if (breaker.blocked) {
+  if (breaker.blocked)
     return oracleErr(msg.id, words(ORACLE_WORDS).refuseMediatorCycle(breaker.chainLabel));
-  }
-  // Delegate directly to upstream nks-mcp when it advertises the graph oracle (#12984, #12993).
-  const upstreamReply = await callUpstreamMediator(
-    ORACLE_TOOL_NAME,
-    {
-      what,
-      why: why || what,
-      provenance,
-      realm,
-      show_refs: showRefs,
-      client_context: baseContext,
-    },
-    msg.id,
+  const preMind = await preflightDelegatedOracleMind(
+    baseContext.actor_tier,
+    realm,
+    baseContext.trigger,
+    combinedInquiry,
   );
+  if (preMind.refusal) return oracleErr(msg.id, preMind.refusal);
+  // Delegate directly to upstream nks-mcp when it advertises the graph oracle (#12984, #12993).
+  const upstreamArgs = {
+    what,
+    why: why || what,
+    provenance,
+    realm,
+    show_refs: showRefs,
+    client_context: baseContext,
+  };
+  const upstreamReply = await callUpstreamMediator(ORACLE_TOOL_NAME, upstreamArgs, msg.id);
   if (upstreamReply) {
     const upContent = upstreamReply.result?.content;
     const upText = Array.isArray(upContent)
@@ -228,15 +232,13 @@ export async function runOracleCall(
   }
 
   const branch: OracleBranch = plan.branch;
-  const dm = await evaluateDelegatedOracleMind(
+  const planRefusal = postPlanDelegatedMindRefusal(
     clientContext.actor_tier,
-    realm,
+    preMind.mindTarget,
     branch,
-    clientContext.trigger,
-    combinedInquiry,
   );
-  if (dm.refusal) return oracleErr(msg.id, dm.refusal);
-  const canWrite = !dm.mindTarget && ["record", "design", "reconcile"].includes(branch);
+  if (planRefusal) return oracleErr(msg.id, planRefusal);
+  const canWrite = !preMind.mindTarget && ["record", "design", "reconcile"].includes(branch);
   const witness = {
     present: ctx.transcriptPresent,
     sawExec: ctx.transcriptSawExec,
@@ -428,13 +430,11 @@ export async function runOracleCall(
   } catch (e) {
     return oracleErr(msg.id, words(ORACLE_WORDS).noApi((e as Error).message));
   }
-
   for (const r of extractRefs(rawAnswer)) readSet.add(r);
   const caseSeqs = extractCaseRefs(`${what} ${why} ${provenance} ${rawAnswer}`);
   const allNodeSeqs = [...new Set([...readSet, ...writtenSet])]
-    .map((s) => Number(s))
+    .map(Number)
     .filter((n) => Number.isInteger(n) && n > 0);
-
   const answerText = sanitizeMediatorProse(rawAnswer, showRefs);
   const completeness = sawTruncatedConnections
     ? `\n\n${words(ORACLE_WORDS).completenessNote(showRefs)}`
@@ -444,7 +444,6 @@ export async function runOracleCall(
       ? `\n\n${words(ORACLE_PROMPTS).agentCapsule(plan.agentCapsule)}`
       : "";
   const finalOut = `${answerText}${completeness}${capsuleText}`.trim();
-
   if (trigger === "tool") markPendingTurnAnswered(effectiveAuthDir, ctx.dir, ledgerSid);
   saveOracleTurn(ctx.sessionKey, {
     at: new Date().toISOString(),
@@ -483,7 +482,6 @@ export async function runOracleCall(
     ...(plan.rationale ? { rationale: plan.rationale } : {}),
     ...telemetry,
   });
-
   return withPendulum(
     {
       jsonrpc: "2.0",
