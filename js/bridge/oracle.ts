@@ -15,6 +15,7 @@ import { type ChatMessage } from "../shared/api/models.ts";
 import { words } from "../shared/lang.ts";
 import { authDirFromEnv } from "../shared/standings.ts";
 import { callTool } from "./call.ts";
+import { hasSecretary } from "./capabilities.ts";
 import { CFG } from "./config.ts";
 import { handleUpstreamOracleReply, oracleUsage, quotaExhaustedReply } from "./mediator-quota.ts";
 import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
@@ -104,10 +105,20 @@ export async function runOracleCall(
     combinedInquiry,
   );
   if (preMind.refusal) return oracleErr(msg.id, preMind.refusal);
-  // Delegate directly to upstream nks-mcp when it advertises the graph oracle (#12984, #12993).
-  const upstreamArgs = {
+  // Delegate directly to upstream nks-mcp when it advertises the graph oracle (#12984, #12993, #13213).
+  const baseWhy = why || what;
+  const noCollab =
+    trigger === "tool" &&
+    !baseContext.mediator_chain?.length &&
+    hasSecretary() &&
+    !ORACLE_PATTERNS.wantsOpenRoom.test(what) &&
+    ORACLE_PATTERNS.ambientCaseRef.test(`${why}\n${provenance}`)
+      ? words(ORACLE_WORDS).graphOnlyNoCollab()
+      : "";
+  const upWhy = noCollab && !baseWhy.includes(noCollab) ? `${baseWhy}${noCollab}` : baseWhy;
+  const upArgs = {
     what,
-    why: why || what,
+    why: upWhy,
     provenance,
     realm,
     show_refs: showRefs,
@@ -115,7 +126,7 @@ export async function runOracleCall(
   };
   const upstreamReply = preMind.mindTarget
     ? null
-    : await callUpstreamMediator(ORACLE_TOOL_NAME, upstreamArgs, msg.id);
+    : await callUpstreamMediator(ORACLE_TOOL_NAME, upArgs, msg.id);
   if (upstreamReply)
     return handleUpstreamOracleReply(upstreamReply, msg.id, {
       trigger: baseContext.trigger,
@@ -251,19 +262,15 @@ export async function runOracleCall(
         .join("\n")
     : "(first turn in this session)";
   const realityBlock = [
-    ctx.gitSummary ? `Git worktree:\n${ctx.gitSummary}` : "",
-    ctx.transcriptTail ? `Session dialogue tail:\n${ctx.transcriptTail}` : "",
+    ctx.gitSummary && `Git worktree:\n${ctx.gitSummary}`,
+    ctx.transcriptTail && `Session dialogue tail:\n${ctx.transcriptTail}`,
   ]
     .filter(Boolean)
     .join("\n\n");
   const userEnvelope = [
-    `Three-part inquiry (Triputi):`,
-    `- Subject (what): ${what}`,
-    `- Purpose (why): ${why || "(not specified)"}`,
-    `- Provenance (how known / authority): ${provenance || "(not yet verified)"}`,
-    `- Show numeric IDs (#N, №N) in prose: ${showRefs ? "yes" : "no (conversational memory surface)"}`,
+    `Three-part inquiry (Triputi):\n- Subject (what): ${what}\n- Purpose (why): ${why || "(not specified)"}\n- Provenance (how known / authority): ${provenance || "(not yet verified)"}\n- Show numeric IDs (#N, №N) in prose: ${showRefs ? "yes" : "no (conversational memory surface)"}`,
     `--- Dialogue history with this session ---\n${historyBlock}`,
-    realityBlock ? `--- Session reality window ---\n${realityBlock}` : "",
+    realityBlock && `--- Session reality window ---\n${realityBlock}`,
     `--- Graph prefetch ---\n${prefetchBlocks.join("\n\n")}`,
   ]
     .filter(Boolean)
