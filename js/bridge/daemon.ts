@@ -172,11 +172,8 @@ export async function daemonMain(argv: string[]): Promise<void> {
     idle.hold();
     log(`handing over to ${to}: ${why} — ${sessions.size} session(s)`);
     beginHandover(why);
-    server?.close();
-    door?.close();
     // Thin bridges wait for the successor instead of raising a daemon themselves.
     for (const so of sockets) writeFrame(so, { t: "handover", why });
-    spawnDaemon(to, authDir, true); // the successor waits for this one to release the entrance
     // A satellite with a live thin bridge is paused, not ended (pauserecord.ts); one whose
     // bridge died ends as before.
     const paused: [Scope, number][] = [];
@@ -190,6 +187,9 @@ export async function daemonMain(argv: string[]): Promise<void> {
     }
     await Promise.allSettled([...sessions.values()].map((s) => s.end(`daemon handover: ${why}`)));
     await Promise.allSettled([...answering]); // handover pause answers go out before the cut
+    server?.close();
+    door?.close();
+    spawnDaemon(to, authDir, true); // spawned once drained so entrance & idle stay intact (#13220)
     for (const so of sockets) so.end();
     // Seat sockets stay until the successor evicts them; frames are spooled (#6586).
     await handoffsSettled();
@@ -450,8 +450,6 @@ export async function daemonMain(argv: string[]): Promise<void> {
     if (draining) return;
     draining = true;
     log(`${sig} — ending ${sessions.size} session(s)`);
-    server?.close();
-    door?.close();
     // A session whose bridge is alive is a holder change, not a leave; a dead
     // bridge's seat is released (graph @nks/nks-dev, node #6485). A live bridge (attached or
     // in the reattach window) raises a new daemon and returns the seat by its hold record.
@@ -465,6 +463,8 @@ export async function daemonMain(argv: string[]): Promise<void> {
     }
     void Promise.allSettled([...sessions.values()].map((s) => s.end(sig)))
       .then(() => {
+        server?.close();
+        door?.close();
         for (const so of sockets) so.destroy();
         return handoffsSettled();
       })

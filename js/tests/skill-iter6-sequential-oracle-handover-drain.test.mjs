@@ -66,12 +66,12 @@ const init = (b) =>
     clientInfo: { name: "iter6-probe", version: "0" },
   });
 
-test("#13220: daemon SIGTERM & planned handover drain in-flight mediator calls past HANDOVER_WAIT_MS while keeping 10s raw ceiling", async (t) => {
+test("#13220: SIGTERM & planned handover drain mediators past HANDOVER_WAIT_MS, DAEMON_RISE_MS, HANDOFF_MS & IDLE_MS while keeping raw 10s ceiling", async (t) => {
   let onEnter = null;
-  let holdMs = 380;
+  let releaseGate = null;
   const gate = async (reply) => {
     onEnter?.();
-    await new Promise((r) => setTimeout(r, holdMs));
+    await releaseGate;
     return reply;
   };
   const fake = await startFakeNks({
@@ -97,6 +97,9 @@ test("#13220: daemon SIGTERM & planned handover drain in-flight mediator calls p
     readFileSync(FILE, "utf8").replaceAll('"iskron-build:dev"', '"iskron-build:release"');
   const homeBridge = join(home, ".iskron-bridge", "iskron-bridge.mjs");
   writeFileSync(homeBridge, relText());
+  // Intentionally set ONLY ISKRON_BRIDGE_HANDOVER_WAIT_MS="100" (without MEDIATOR_HANDOVER_WAIT_MS)
+  // to prove raw handover cap does not lower the 115s mediator drain, and set HANDOFF_MS="500" +
+  // IDLE_MS="400" shorter than the 850ms drain to falsify premature closeRun or early successor spawn.
   const env = {
     ...process.env,
     HOME: home,
@@ -104,12 +107,17 @@ test("#13220: daemon SIGTERM & planned handover drain in-flight mediator calls p
     ISKRON_BRIDGE_AUTH_DIR: authDir,
     ISKRON_BRIDGE_TOKEN: PAT,
     ISKRON_BRIDGE_NO_BROWSER: "1",
-    ISKRON_BRIDGE_HANDOVER_WAIT_MS: "120",
-    ISKRON_BRIDGE_MEDIATOR_HANDOVER_WAIT_MS: "4000",
-    ISKRON_BRIDGE_DAEMON_HOME_CHECK_MS: "80",
+    ISKRON_BRIDGE_HANDOVER_WAIT_MS: "100",
+    ISKRON_BRIDGE_DAEMON_HANDOFF_MS: "500",
+    ISKRON_BRIDGE_DAEMON_HOME_CHECK_MS: "60",
     ISKRON_BRIDGE_DAEMON_IDLE_MS: "400",
   };
-  for (const k of ["ISKRON_BRIDGE_NO_UPDATE", "ISKRON_BRIDGE_DAEMON", "ISKRON_BRIDGE_NO_DAEMON"])
+  for (const k of [
+    "ISKRON_BRIDGE_NO_UPDATE",
+    "ISKRON_BRIDGE_DAEMON",
+    "ISKRON_BRIDGE_NO_DAEMON",
+    "ISKRON_BRIDGE_MEDIATOR_HANDOVER_WAIT_MS",
+  ])
     delete env[k];
   const closers = [];
   t.after(async () => {
@@ -122,30 +130,42 @@ test("#13220: daemon SIGTERM & planned handover drain in-flight mediator calls p
     rmSync(box, { recursive: true, force: true });
   });
 
-  const pidOf = async () => {
+  const probeWelcome = async () => {
     const link = await entrance(authDir);
-    const pid = link.welcome.pid;
+    const w = link.welcome;
     link.close();
-    return pid;
+    return w;
   };
+  const ageLockPastRise = () => {
+    const lp = join(authDir, "run", "daemon.lock");
+    const held = JSON.parse(readFileSync(lp, "utf8"));
+    writeFileSync(lp, JSON.stringify({ ...held, started_at: Date.now() - 30_000 }));
+  };
+  const journal = () => readFileSync(join(authDir, "run", "daemon.log"), "utf8");
+
   spawn(NODE, [homeBridge, "daemon", "--auth-dir", authDir], { cwd, env, stdio: "ignore" }).unref();
-  const p1 = await pidOf();
+  const p1 = (await probeWelcome()).pid;
   const narrow = spawnThin(homeBridge, fake.mcpUrl, authDir, cwd, env, [
     "--capabilities",
     "oracle,collab",
   ]);
   closers.push(narrow.stop);
   await init(narrow);
-  assert.ok(
-    !(
-      await narrow.call("tools/call", {
-        name: "iskron_stand",
-        arguments: { realm: "@nks/nks-dev", karta: "#931", name: "iter6-narrow" },
-      })
-    ).result?.isError,
-  );
+  const stood = await narrow.call("tools/call", {
+    name: "iskron_stand",
+    arguments: {
+      realm: "@nks/nks-dev",
+      karta: "#931",
+      name: "iter6-narrow",
+      status: "пишу узел",
+    },
+  });
+  assert.ok(!stood.result?.isError, textOf(stood));
 
-  // 1. SIGTERM reload mid-oracle (>120ms HANDOVER_WAIT_MS) drains cleanly without UNKNOWN error:
+  // 1. SIGTERM reload mid-oracle (>100ms HANDOVER_WAIT_MS & >500ms HANDOFF_MS) drains cleanly:
+  ageLockPastRise();
+  let release;
+  releaseGate = new Promise((r) => (release = r));
   let entered = new Promise((r) => (onEnter = r));
   const oracleFlight = narrow.call("tools/call", {
     name: "iskron_oracle",
@@ -153,27 +173,25 @@ test("#13220: daemon SIGTERM & planned handover drain in-flight mediator calls p
   });
   await entered;
   process.kill(p1, "SIGTERM");
+  await new Promise((r) => setTimeout(r, 650));
+  assert.equal((await probeWelcome()).pid, p1, "draining daemon keeps entrance until oracle ends");
+  release();
   const oracleAns = await oracleFlight;
-  assert.equal(
-    oracleAns.error,
-    undefined,
-    `SIGTERM severed in-flight oracle: ${JSON.stringify(oracleAns)}`,
-  );
-  assert.ok(
-    !oracleAns.result?.isError,
-    `SIGTERM returned tool error: ${JSON.stringify(oracleAns)}`,
-  );
+  assert.equal(oracleAns.error, undefined, `SIGTERM severed oracle: ${JSON.stringify(oracleAns)}`);
+  assert.ok(!oracleAns.result?.isError, JSON.stringify(oracleAns));
   assert.match(textOf(oracleAns), /Узел #13200 обновлён без обрыва/);
 
-  // 2. Planned successor handover (v99.0.0) mid-collab (>120ms) drains cleanly and hands over to v99:
-  holdMs = 5;
-  await narrow.call("tools/call", {
+  // 2. Planned successor handover (v99.0.0) with lock >15s (DAEMON_RISE_MS) & drain 850ms (>500ms HANDOFF_MS & >400ms IDLE_MS):
+  releaseGate = Promise.resolve();
+  const warm = await narrow.call("tools/call", {
     name: "iskron_collab",
     arguments: { realm: "@nks/nks-dev", room: "№6551", what: "Прочти" },
   });
-  const p2 = await pidOf();
+  assert.equal(warm.error, undefined);
+  const p2 = (await probeWelcome()).pid;
   assert.notEqual(p2, p1);
-  holdMs = 380;
+  ageLockPastRise();
+  releaseGate = new Promise((r) => (release = r));
   entered = new Promise((r) => (onEnter = r));
   const collabFlight = narrow.call("tools/call", {
     name: "iskron_collab",
@@ -184,28 +202,35 @@ test("#13220: daemon SIGTERM & planned handover drain in-flight mediator calls p
     homeBridge,
     relText().replace(/^((?:const|let|var)\s+VERSION\s*=\s*)"[^"]+"/m, '$1"99.0.0"'),
   );
+  await until(() => journal().includes("handing over to"), 5_000);
+  await new Promise((r) => setTimeout(r, 850));
+  const mid = await probeWelcome();
+  assert.equal(mid.pid, p2, `successor stole entrance mid-drain: ${JSON.stringify(mid)}`);
+  assert.doesNotMatch(journal(), /no successor took the socket|busy line cleared/);
+  release();
   const collabAns = await collabFlight;
-  assert.equal(
-    collabAns.error,
-    undefined,
-    `Planned handover severed in-flight collab: ${JSON.stringify(collabAns)}`,
-  );
-  assert.ok(
-    !collabAns.result?.isError,
-    `Planned handover returned tool error: ${JSON.stringify(collabAns)}`,
-  );
+  assert.equal(collabAns.error, undefined, `Handover severed collab: ${JSON.stringify(collabAns)}`);
+  assert.ok(!collabAns.result?.isError, JSON.stringify(collabAns));
   assert.match(textOf(collabAns), /Строка в №6551 записана без обрыва/);
-  await until(
-    () => readFileSync(join(authDir, "run", "daemon.log"), "utf8").includes("v99.0.0"),
-    10_000,
-  );
-  assert.equal(existsSync(join(authDir, "fallback")), false);
+  await until(() => journal().includes("v99.0.0"), 10_000);
 
-  // 3. Negative control: raw non-mediator call still respects 120ms HANDOVER_WAIT_MS on SIGTERM:
-  const p3 = await pidOf();
+  // Follow-up call through the thin bridge proves successor survived past IDLE_MS and took seat cleanly:
+  releaseGate = Promise.resolve();
+  const after = await narrow.call("tools/call", {
+    name: "iskron_collab",
+    arguments: { realm: "@nks/nks-dev", room: "№6551", what: "Контрольное чтение после смены" },
+  });
+  assert.equal(after.error, undefined, `Post-handover call failed: ${JSON.stringify(after)}`);
+  assert.ok(!after.result?.isError, JSON.stringify(after));
+  assert.equal(existsSync(join(authDir, "fallback")), false);
+  assert.doesNotMatch(journal(), /no successor took the socket|busy line cleared/);
+
+  // 3. Negative control: raw non-mediator call still cuts at 100ms HANDOVER_WAIT_MS on SIGTERM:
+  const p3 = (await probeWelcome()).pid;
   const raw = spawnThin(homeBridge, fake.mcpUrl, authDir, cwd, env);
   closers.push(raw.stop);
   await init(raw);
+  releaseGate = new Promise((r) => (release = r));
   entered = new Promise((r) => (onEnter = r));
   const rawFlight = raw.call("tools/call", {
     name: "iskron_orient",
@@ -214,10 +239,8 @@ test("#13220: daemon SIGTERM & planned handover drain in-flight mediator calls p
   await entered;
   process.kill(p3, "SIGTERM");
   const rawAns = await rawFlight;
-  assert.ok(
-    rawAns.error,
-    `expected JSON-RPC error on raw call past HANDOVER_WAIT_MS: ${JSON.stringify(rawAns)}`,
-  );
+  release();
+  assert.ok(rawAns.error, `expected JSON-RPC error on raw call: ${JSON.stringify(rawAns)}`);
   assert.match(rawAns.error.message, /OUTCOME IS UNKNOWN|broke before the answer/i);
 });
 

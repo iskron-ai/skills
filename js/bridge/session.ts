@@ -52,10 +52,7 @@ const envMs = (suffix: string, dflt: number): number => {
 /** How long a daemon session handing seats over waits for calls in flight; the thin bridge answers the rest. */
 const HANDOVER_WAIT_MS = envMs("BRIDGE_HANDOVER_WAIT_MS", 10_000);
 /** Narrow mediator calls run 12–95s (server ceiling 105s): drain active ones across a handover (#13220). */
-const MEDIATOR_HANDOVER_WAIT_MS = envMs(
-  "BRIDGE_MEDIATOR_HANDOVER_WAIT_MS",
-  envMs("BRIDGE_HANDOVER_WAIT_MS", 115_000),
-);
+const MEDIATOR_HANDOVER_WAIT_MS = envMs("BRIDGE_MEDIATOR_HANDOVER_WAIT_MS", 115_000);
 
 /** Where the session reads the harness's lines and writes its answers. */
 export interface SessionIO {
@@ -227,6 +224,9 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
     // Handover to a successor daemon (daemon.ts): the seat is kept, calls in flight get a short wait.
     const handover = !!origin && handoverUnderway();
     const paused = suspended();
+    if (handover && mediatorInFlight > 0) {
+      await Promise.race([Promise.allSettled([...pending]), sleep(MEDIATOR_HANDOVER_WAIT_MS)]);
+    }
     // A failure of the run's end does not break the leave; a stop order in flight is answered first.
     await Promise.all([
       closeRun(why, handover).catch((e: Error) => {
@@ -235,10 +235,8 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
       }),
       ordersSettled(),
     ]);
-    if (handover) {
-      const waitMs = mediatorInFlight > 0 ? MEDIATOR_HANDOVER_WAIT_MS : HANDOVER_WAIT_MS;
-      await Promise.race([Promise.allSettled([...pending]), sleep(waitMs)]);
-    } else await Promise.allSettled([...pending, ...tokenRequestsInFlight]);
+    if (handover) await Promise.race([Promise.allSettled([...pending]), sleep(HANDOVER_WAIT_MS)]);
+    else await Promise.allSettled([...pending, ...tokenRequestsInFlight]);
     if (paused) await pauseSettled(); // a late re-arm of the pause turned the address — wait for its write
     // The upstream session ends with the bridge's (graph @nks/nks-dev, node #9174), bounded; a
     // session handed over still answers pauses and ends unreturned runs — the daemon closes it then.
