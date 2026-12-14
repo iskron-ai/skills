@@ -149,20 +149,24 @@ test("#13220: SIGTERM & planned handover drain mediators past HANDOVER_WAIT_MS, 
     "--capabilities",
     "oracle,collab",
   ]);
-  closers.push(narrow.stop);
-  await init(narrow);
-  const stood = await narrow.call("tools/call", {
-    name: "iskron_stand",
-    arguments: {
-      realm: "@nks/nks-dev",
-      karta: "#931",
-      name: "iter6-narrow",
-      status: "пишу узел",
-    },
-  });
-  assert.ok(!stood.result?.isError, textOf(stood));
+  const idlePeer = spawnThin(homeBridge, fake.mcpUrl, authDir, cwd, env, [
+    "--capabilities",
+    "oracle,collab",
+  ]);
+  closers.push(narrow.stop, idlePeer.stop);
+  await Promise.all([init(narrow), init(idlePeer)]);
+  for (const [client, name, status] of [
+    [narrow, "iter6-narrow", "пишу узел"],
+    [idlePeer, "iter6-peer", "дежурю рядом"],
+  ]) {
+    const stood = await client.call("tools/call", {
+      name: "iskron_stand",
+      arguments: { realm: "@nks/nks-dev", karta: "#931", name, status },
+    });
+    assert.ok(!stood.result?.isError, textOf(stood));
+  }
 
-  // 1. SIGTERM reload mid-oracle (>100ms HANDOVER_WAIT_MS & >500ms HANDOFF_MS) drains cleanly:
+  // 1. SIGTERM reload mid-oracle (>100ms HANDOVER_WAIT_MS & >500ms HANDOFF_MS) with idle sibling seat:
   ageLockPastRise();
   let release;
   releaseGate = new Promise((r) => (release = r));
@@ -175,19 +179,23 @@ test("#13220: SIGTERM & planned handover drain mediators past HANDOVER_WAIT_MS, 
   process.kill(p1, "SIGTERM");
   await new Promise((r) => setTimeout(r, 650));
   assert.equal((await probeWelcome()).pid, p1, "draining daemon keeps entrance until oracle ends");
+  assert.doesNotMatch(journal(), /no successor took the socket|busy line cleared/);
   release();
   const oracleAns = await oracleFlight;
   assert.equal(oracleAns.error, undefined, `SIGTERM severed oracle: ${JSON.stringify(oracleAns)}`);
   assert.ok(!oracleAns.result?.isError, JSON.stringify(oracleAns));
   assert.match(textOf(oracleAns), /Узел #13200 обновлён без обрыва/);
 
-  // 2. Planned successor handover (v99.0.0) with lock >15s (DAEMON_RISE_MS) & drain 850ms (>500ms HANDOFF_MS & >400ms IDLE_MS):
+  // 2. Planned successor handover (v99.0.0) with lock >15s (DAEMON_RISE_MS), idlePeer & drain 850ms (>500ms HANDOFF_MS & >400ms IDLE_MS):
   releaseGate = Promise.resolve();
-  const warm = await narrow.call("tools/call", {
-    name: "iskron_collab",
-    arguments: { realm: "@nks/nks-dev", room: "№6551", what: "Прочти" },
-  });
-  assert.equal(warm.error, undefined);
+  for (const client of [narrow, idlePeer]) {
+    const warm = await client.call("tools/call", {
+      name: "iskron_collab",
+      arguments: { realm: "@nks/nks-dev", room: "№6551", what: "Прочти" },
+    });
+    assert.equal(warm.error, undefined);
+  }
+  assert.doesNotMatch(journal(), /no successor took the socket|busy line cleared/);
   const p2 = (await probeWelcome()).pid;
   assert.notEqual(p2, p1);
   ageLockPastRise();
@@ -214,14 +222,16 @@ test("#13220: SIGTERM & planned handover drain mediators past HANDOVER_WAIT_MS, 
   assert.match(textOf(collabAns), /Строка в №6551 записана без обрыва/);
   await until(() => journal().includes("v99.0.0"), 10_000);
 
-  // Follow-up call through the thin bridge proves successor survived past IDLE_MS and took seat cleanly:
+  // Follow-up calls through BOTH thin bridges prove successor survived past IDLE_MS and took both seats cleanly:
   releaseGate = Promise.resolve();
-  const after = await narrow.call("tools/call", {
-    name: "iskron_collab",
-    arguments: { realm: "@nks/nks-dev", room: "№6551", what: "Контрольное чтение после смены" },
-  });
-  assert.equal(after.error, undefined, `Post-handover call failed: ${JSON.stringify(after)}`);
-  assert.ok(!after.result?.isError, JSON.stringify(after));
+  for (const client of [narrow, idlePeer]) {
+    const after = await client.call("tools/call", {
+      name: "iskron_collab",
+      arguments: { realm: "@nks/nks-dev", room: "№6551", what: "Контрольное чтение после смены" },
+    });
+    assert.equal(after.error, undefined, `Post-handover call failed: ${JSON.stringify(after)}`);
+    assert.ok(!after.result?.isError, JSON.stringify(after));
+  }
   assert.equal(existsSync(join(authDir, "fallback")), false);
   assert.doesNotMatch(journal(), /no successor took the socket|busy line cleared/);
 

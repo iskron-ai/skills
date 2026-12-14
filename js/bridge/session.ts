@@ -61,6 +61,8 @@ export interface SessionIO {
 }
 
 export interface BridgeSession {
+  /** Drain in-flight calls before a daemon handover or stop closes seats (#13220). */
+  drain(): Promise<void>;
   /** One leave per session: a second caller waits for the first. Does not exit the process. */
   leave(why: string): Promise<void>;
   /** Input closed (or leave called) and everything answered. */
@@ -211,6 +213,18 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
   // The harness closes stdin AND sends SIGTERM: the second leave waits for the first (graph @nks/nks-dev, node #5140).
   // Otherwise it exits before the first takes busyness off the board. A daemon session's
   // input is not its process: the daemon awaits it.
+  let drainingCalls: Promise<void> | null = null;
+  const drain = bindScope(
+    (): Promise<void> =>
+      (drainingCalls ??= new Promise<void>((r) => setImmediate(r)).then(() =>
+        pending.size === 0
+          ? undefined
+          : Promise.race([
+              Promise.allSettled([...pending]),
+              sleep(mediatorInFlight > 0 ? MEDIATOR_HANDOVER_WAIT_MS : HANDOVER_WAIT_MS),
+            ]).then(() => {}),
+      )),
+  );
   let leaving: Promise<void> | null = null;
   let markEnded!: () => void;
   const ended = new Promise<void>((resolve) => (markEnded = resolve));
@@ -221,12 +235,10 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
   const windDown = async (why: string) => {
     debug(`${why} — winding down`);
     closePreinitialize();
-    // Handover to a successor daemon (daemon.ts): the seat is kept, calls in flight get a short wait.
+    // Handover to a successor daemon (daemon.ts): the seat is kept, calls in flight get a bounded drain.
     const handover = !!origin && handoverUnderway();
     const paused = suspended();
-    if (handover && mediatorInFlight > 0) {
-      await Promise.race([Promise.allSettled([...pending]), sleep(MEDIATOR_HANDOVER_WAIT_MS)]);
-    }
+    if (handover) await drain();
     // A failure of the run's end does not break the leave; a stop order in flight is answered first.
     await Promise.all([
       closeRun(why, handover).catch((e: Error) => {
@@ -235,8 +247,7 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
       }),
       ordersSettled(),
     ]);
-    if (handover) await Promise.race([Promise.allSettled([...pending]), sleep(HANDOVER_WAIT_MS)]);
-    else await Promise.allSettled([...pending, ...tokenRequestsInFlight]);
+    if (!handover) await Promise.allSettled([...pending, ...tokenRequestsInFlight]);
     if (paused) await pauseSettled(); // a late re-arm of the pause turned the address — wait for its write
     // The upstream session ends with the bridge's (graph @nks/nks-dev, node #9174), bounded; a
     // session handed over still answers pauses and ends unreturned runs — the daemon closes it then.
@@ -270,5 +281,5 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
     "close",
     bindScope(() => void leave("stdin closed, the harness is gone")),
   );
-  return { leave, ended, origin, scope, lastWork: bindScope(lastAgentWork) };
+  return { drain, leave, ended, origin, scope, lastWork: bindScope(lastAgentWork) };
 }

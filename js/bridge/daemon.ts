@@ -1,21 +1,14 @@
 // The machine daemon: the daemon side of the thin-bridge/daemon seam (wire
 // shared/seam.ts, entrance shared/seam-entrance.ts, host shared/seam-host.ts).
-//
 //   <bridge>.mjs daemon --auth-dir <dir> [--successor]
-//
 //   one per grant   life lock and listenSeam socket; a second exits DAEMON_BUSY_EXIT
 //   sessions        Map id → engine session in its own scope (session.ts, shared/scope.ts)
-//   idle            the last session gone — the daemon leaves after the idle window;
-//                   a login awaiting a click holds it only up to a limit (daemon-idle.ts)
-//   death           a session ended without an announced absence (away.ts): its seats
-//                   no bridge took back close after the window (runend.ts endDeadRun)
-//   update          a newer home copy or thin bridge — places are handed to a successor
-//                   (resume.ts, suspend.ts, handoff.ts), then the daemon leaves; only the
-//                   daemon checks releases. Handover: no new requests (unacked ones are
-//                   resent to the successor), in-flight calls awaited, seat doors closed
-//                   without "released" and without clearing busy
-//   journal         <grant dir>/run/daemon.log; an overfull one moves to daemon.log.1
-//                   instead of being erased (store.ts rotateJournal)
+//   idle            the last session gone — leaves after the idle window (daemon-idle.ts)
+//   death           unannounced end — seats close after the window (runend.ts endDeadRun)
+//   update          newer home copy or thin bridge — places handed to a successor (resume.ts,
+//                   suspend.ts, handoff.ts): unacked calls resent, in-flight calls drained across
+//                   all sessions first, seat doors closed without "released" or clearing busy
+//   journal         <grant dir>/run/daemon.log; rotated to daemon.log.1 (store.ts)
 import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { type Server, type Socket } from "node:net";
@@ -166,14 +159,20 @@ export async function daemonMain(argv: string[]): Promise<void> {
   );
   const armIdle = idle.arm;
 
+  const drainEngines = async (): Promise<void> => {
+    for (const [id, e] of engines) if (e.scope) handed.set(id, e.scope);
+    await Promise.allSettled([...engines.values()].map((e) => e.drain()));
+  };
+
   const handover = async (to: string, why: string): Promise<void> => {
     if (draining) return;
     draining = true;
     idle.hold();
     log(`handing over to ${to}: ${why} — ${sessions.size} session(s)`);
-    beginHandover(why);
     // Thin bridges wait for the successor instead of raising a daemon themselves.
     for (const so of sockets) writeFrame(so, { t: "handover", why });
+    await drainEngines(); // drain active calls across all sessions before starting HANDOFF_MS (#13220)
+    beginHandover(why);
     // A satellite with a live thin bridge is paused, not ended (pauserecord.ts); one whose
     // bridge died ends as before.
     const paused: [Scope, number][] = [];
@@ -446,13 +445,14 @@ export async function daemonMain(argv: string[]): Promise<void> {
   checkHome();
   armIdle();
 
-  const stop = (sig: string): void => {
+  const stop = async (sig: string): Promise<void> => {
     if (draining) return;
     draining = true;
+    idle.hold();
     log(`${sig} — ending ${sessions.size} session(s)`);
-    // A session whose bridge is alive is a holder change, not a leave; a dead
-    // bridge's seat is released (graph @nks/nks-dev, node #6485). A live bridge (attached or
-    // in the reattach window) raises a new daemon and returns the seat by its hold record.
+    await drainEngines(); // drain active calls before closing idle peers' seats (#13220)
+    // A session whose bridge is alive is a holder change, not a leave; a dead bridge's seat is
+    // released (#6485). A live bridge raises a new daemon and returns the seat by hold record.
     const kept: Scope[] = [];
     for (const id of sessions.keys()) {
       if (!attached.has(id) && !ownPidAlive(bridgePids.get(id))) continue;
@@ -461,21 +461,18 @@ export async function daemonMain(argv: string[]): Promise<void> {
       runIn(scope, () => beginSessionHandover(`daemon ${sig}`));
       kept.push(scope);
     }
-    void Promise.allSettled([...sessions.values()].map((s) => s.end(sig)))
-      .then(() => {
-        server?.close();
-        door?.close();
-        for (const so of sockets) so.destroy();
-        return handoffsSettled();
-      })
-      .then(() => closeKept([...kept, ...dying.values()], `daemon ${sig}`))
-      .then(() => {
-        flushRefusals(authDir);
-        process.exit(0);
-      });
+    await Promise.allSettled([...sessions.values()].map((s) => s.end(sig)));
+    await Promise.allSettled([...answering]);
+    server?.close();
+    door?.close();
+    for (const so of sockets) so.destroy();
+    await handoffsSettled();
+    await closeKept([...kept, ...dying.values()], `daemon ${sig}`);
+    flushRefusals(authDir);
+    process.exit(0);
   };
-  process.on("SIGTERM", () => stop("SIGTERM"));
-  process.on("SIGINT", () => stop("SIGINT"));
+  process.on("SIGTERM", () => void stop("SIGTERM"));
+  process.on("SIGINT", () => void stop("SIGINT"));
 }
 
 /** Spawn a detached daemon from this file. */
