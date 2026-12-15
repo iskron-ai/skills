@@ -130,8 +130,8 @@ export interface SeamLifecycleHookRequest {
   capabilities?: string;
   delegated?: boolean;
   non_user?: boolean;
+  observed_at?: string;
 }
-
 export interface SeamAgyHookRequest {
   harness: "antigravity";
   event: "SessionStart" | "PreToolUse" | "PreInvocation" | "PostInvocation" | "Stop";

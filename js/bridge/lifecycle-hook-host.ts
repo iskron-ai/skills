@@ -22,6 +22,7 @@ import { lostWord } from "../shared/turnend.ts";
 import { handleAgyHook } from "./agy-hook-host.ts";
 import { callTool } from "./call.ts";
 import { CFG } from "./config.ts";
+import { dshPerson } from "./dsh-person-host.ts";
 import { triggerDaemonMemorySync } from "./memory-sync.ts";
 import { otherRealm } from "./realms.ts";
 import type { BridgeSession } from "./session.ts";
@@ -106,6 +107,8 @@ export function handleDaemonHook(
   }
 
   const life = req as SeamLifecycleHookRequest;
+  if (life.harness === "dsh" && life.event === "UserPromptSubmit" && life.session_id)
+    dshPerson(engines, attached, life.session_id, life.observed_at);
   const dir = life.cwd || process.cwd();
   const evaluated = evaluateLifecycleHook(life, {
     authDir,
