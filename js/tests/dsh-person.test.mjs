@@ -15,6 +15,66 @@ const init = {
   clientInfo: { name: "dsh-mcp-client", version: "0.2.2" },
 };
 
+test("dsh sends a corrected human mark after the clock moves backwards", async () => {
+  await withMux(async ({ fake, mux, dir, session }) => {
+    const savedAuth = process.env.ISKRON_BRIDGE_AUTH_DIR;
+    const savedRoot = process.env.ISKRON_ROOT_SEAT;
+    process.env.ISKRON_BRIDGE_AUTH_DIR = dir;
+    process.env.ISKRON_ROOT_SEAT = "0";
+    const handlers = new Map();
+    const root = { id: "dsh-clock-back" };
+    const agent = { session: root, followup: () => {} };
+    apply({ on: (name, fn) => handlers.set(name, fn), get: () => undefined });
+    const RealDate = globalThis.Date;
+    try {
+      const own = await session([], init);
+      await own.stand({
+        realm: "nks-dev",
+        karta: 931,
+        name: "dsh-clock",
+        harness_session: root.id,
+      });
+      const channel = channelOf(fake, "dsh-clock");
+      await muxCarrying(fake, mux, [channel]);
+      handlers.get("agent/created")?.({ agent, source: "startup" });
+      handlers.get("session/event")?.(root, { type: "turn/start" });
+      const say = (text) =>
+        handlers.get("session/event")?.(root, {
+          type: "user/message",
+          data: { id: text, source: { kind: "user" }, content: [{ type: "text", text }] },
+        });
+      globalThis.Date = class extends RealDate {
+        constructor(...args) {
+          super(...(args.length ? args : [RealDate.now() + 3_600_000]));
+        }
+        static now() {
+          return RealDate.now() + 3_600_000;
+        }
+      };
+      say("future");
+      globalThis.Date = RealDate;
+      await handlers.get("agent/request")?.({ agent }, () => {});
+      await sleep(200);
+      const before = Date.now();
+      say("corrected");
+      await handlers.get("agent/request")?.({ agent }, () => {});
+      const mark = await waitFor("corrected mark", () =>
+        mux.ticks.flatMap((t) => t.entries).find((e) => e.person_said_at),
+      );
+      assert.equal(mark.channel_id, channel);
+      assert.ok(Date.parse(mark.person_said_at) >= before);
+      assert.ok(Date.parse(mark.person_said_at) <= Date.now());
+    } finally {
+      globalThis.Date = RealDate;
+      handlers.get("session/disposed")?.(root);
+      if (savedAuth === undefined) delete process.env.ISKRON_BRIDGE_AUTH_DIR;
+      else process.env.ISKRON_BRIDGE_AUTH_DIR = savedAuth;
+      if (savedRoot === undefined) delete process.env.ISKRON_ROOT_SEAT;
+      else process.env.ISKRON_ROOT_SEAT = savedRoot;
+    }
+  });
+});
+
 test("dsh replays the original human observation after its seat comes up", async () => {
   await withMux(async ({ fake, mux, dir, session }) => {
     const savedAuth = process.env.ISKRON_BRIDGE_AUTH_DIR;

@@ -205,6 +205,7 @@ const ENV_KEYS = [
   "FB_EVENTS",
   "FB_PULSE_REFUSE",
   "FB_PERSON_REFUSE",
+  "FB_PERSON_INVALID",
   "FB_PULSE_HOLD",
   "FB_STAND_HELD",
   "FB_ENV",
@@ -2567,6 +2568,33 @@ test("pi retains an unconfirmed human mark and stops retrying after acceptance",
     await rec.fire("input", { text: "wake again", source: "extension" });
     await delay(150);
     assert.equal(marks().length, 2, "accepted mark is not replayed");
+  } finally {
+    await rec.stop();
+  }
+});
+
+test("pi drops a definitively invalid mark rather than retrying it", async () => {
+  const calls = join(SANDBOX, "person-invalid.calls");
+  const invalid = join(SANDBOX, "person-invalid.marker");
+  writeFileSync(invalid, "");
+  const { env } = bridgeEnv("person-invalid", { FB_CALLS: calls, FB_PERSON_INVALID: invalid });
+  const rec = await session(env);
+  const marks = () =>
+    readFileSync(calls, "utf8")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+      .filter((c) => c.name === "iskron/person_said");
+  try {
+    await rec.fire("input", { text: "hello", source: "interactive" });
+    await delay(150);
+    await rec.fire("input", { text: "wake", source: "extension" });
+    await delay(150);
+    assert.equal(marks().length, 1, "a definitive refusal is not retried");
+    await rec.fire("input", { text: "fresh", source: "interactive" });
+    await delay(150);
+    assert.equal(marks().length, 2, "a later human input is still reported");
   } finally {
     await rec.stop();
   }

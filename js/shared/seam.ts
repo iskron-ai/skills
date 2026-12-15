@@ -159,6 +159,7 @@ export interface SeamAgyHookRequest {
 export interface SeamHookResponse {
   /** True when the daemon matched conversation_id to a live harness session. */
   bound: boolean;
+  person_refused?: boolean;
   /** A session hook: how many bridges of that harness process took the session id. */
   named?: number;
   /** True when the usage snapshot was taken by the bound session. */

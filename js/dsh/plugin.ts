@@ -61,7 +61,7 @@ export function apply(ctx: DshCtx): void {
   let source: unknown = null; // the root's start: startup or resume (start.ts)
   let hearing: Hearing | null = null;
   let eventSession: string | null = null;
-  const personAt: string[] = [];
+  let personAt: { at: string } | null = null;
   let sendingPerson: object | null = null;
   let retryPerson = false;
   function flushPerson(session: string): void {
@@ -69,16 +69,14 @@ export function apply(ctx: DshCtx): void {
       retryPerson = true;
       return;
     }
-    if (!personAt.length) return;
+    if (!personAt) return;
     const token = {};
     sendingPerson = token;
     void (async () => {
-      while (sendingPerson === token && personAt.length) {
-        const at = personAt[0];
-        if (!(await personSaid(authDir, session, at))) break;
-        if (sendingPerson !== token || personAt[0] !== at) break;
-        personAt.shift();
-      }
+      const observed = personAt;
+      if (!observed) return;
+      const outcome = await personSaid(authDir, session, observed.at);
+      if (sendingPerson === token && personAt === observed && outcome !== "retry") personAt = null;
     })().finally(() => {
       if (sendingPerson !== token) return;
       sendingPerson = null;
@@ -99,7 +97,7 @@ export function apply(ctx: DshCtx): void {
     watched: () => !headless,
     person: () => {
       if (eventSession && eventSession === raw?.session?.id) {
-        personAt.push(new Date().toISOString());
+        personAt = { at: new Date().toISOString() };
       }
     },
   });
@@ -173,7 +171,7 @@ export function apply(ctx: DshCtx): void {
   });
   on("agent/request", async (payload, next) => {
     await seats.request(payload?.agent);
-    if (personAt.length && payload?.agent === raw && typeof raw?.session?.id === "string") {
+    if (personAt && payload?.agent === raw && typeof raw?.session?.id === "string") {
       flushPerson(raw.session.id);
     }
     return typeof next === "function" ? next() : undefined;
@@ -184,7 +182,7 @@ export function apply(ctx: DshCtx): void {
     hearing = null;
     agent = null;
     raw = null;
-    personAt.length = 0;
+    personAt = null;
     sendingPerson = null;
     retryPerson = false;
     hold.end();

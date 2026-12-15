@@ -369,11 +369,13 @@ export function setupBridge(pi: ExtensionAPI, onChannel: ChannelEventSink): void
         sendingPerson === token &&
         bridge === live &&
         personAt === at &&
-        reply?.person_said_at >= at
+        (reply?.person_refused === true || reply?.person_said_at >= at)
       )
         personAt = null;
-    } catch {
-      // An unconfirmed observation stays for the next opportunity.
+    } catch (e) {
+      if (sendingPerson === token && personAt === at && (e as { code?: unknown }).code === -32602)
+        personAt = null;
+      // Other unconfirmed observations stay for the next opportunity.
     } finally {
       if (sendingPerson === token) {
         sendingPerson = null;

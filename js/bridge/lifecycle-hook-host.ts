@@ -100,9 +100,14 @@ export function handleDaemonHook(
         !("user_prompt" in req && req.user_prompt)))
   ) {
     const life = req as SeamLifecycleHookRequest;
-    const bound =
-      !!life.session_id && dshPerson(engines, attached, life.session_id, life.observed_at);
-    return { bound, evaluated: true };
+    const outcome = life.session_id
+      ? dshPerson(engines, attached, life.session_id, life.observed_at)
+      : "retry";
+    return {
+      bound: outcome === "taken",
+      ...(outcome === "refused" ? { person_refused: true } : {}),
+      evaluated: true,
+    };
   }
   let base: SeamHookResponse = { bound: false };
   if (req.harness === "claude-code" && "session_id" in req && req.session_id) {

@@ -18,6 +18,7 @@ test("replayed future observations never advance the human mark", async () => {
     const future = "2099-01-02T00:00:00.000Z";
     const initial = await rpc(link, "iskron/person_said", { observed_at: future }, 17);
     assert.ok(!initial.result.person_said_at, "future input does not invent a first mark");
+    assert.equal(initial.result.person_refused, true);
     const mark = (await rpc(link, "iskron/person_said", {}, 18)).result.person_said_at;
     await wait(20);
     const one = await rpc(link, "iskron/person_said", { observed_at: future }, 19);
@@ -25,6 +26,7 @@ test("replayed future observations never advance the human mark", async () => {
     const two = await rpc(link, "iskron/person_said", { observed_at: future }, 20);
     assert.equal(one.result.person_said_at, mark);
     assert.equal(two.result.person_said_at, mark);
+    assert.equal(one.result.person_refused, true);
   });
 });
 

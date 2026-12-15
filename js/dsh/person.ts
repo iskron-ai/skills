@@ -7,7 +7,7 @@ export async function personSaid(
   authDir: string,
   session: string,
   observedAt: string,
-): Promise<boolean> {
+): Promise<"taken" | "retry" | "refused"> {
   const reply = await sendHook(
     seamSocketPath(authDir),
     process.cwd(),
@@ -15,5 +15,5 @@ export async function personSaid(
     { harness: "dsh", event: "PersonSaid", session_id: session, observed_at: observedAt },
     500,
   ).catch(() => null);
-  return reply?.bound === true;
+  return reply?.bound === true ? "taken" : reply?.person_refused ? "refused" : "retry";
 }

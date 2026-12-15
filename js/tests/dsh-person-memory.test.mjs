@@ -98,7 +98,9 @@ test("dsh wake and subsequent model requests never replay a human mark or consum
     event("user/message", user("second human word"));
     event("user/message", user("third human word"));
     await handlers.get("agent/request")?.({ agent }, () => {});
-    await waitFor("two more marks", () => seen.length === 3);
+    await waitFor("latest mark", () => seen.length === 2);
+    await sleep(50);
+    assert.equal(seen.length, 2, "two pending inputs fold to the latest observation");
     assert.notEqual(seen[1].observed_at, seen[0].observed_at);
     assert.equal(peekPendingTurn(dir, cwd, sid)?.fingerprint, "keep");
     handleDaemonHook(engines, () => true, dir, {
