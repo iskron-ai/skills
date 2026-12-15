@@ -13,7 +13,9 @@ import { words } from "../shared/lang.ts";
 import { BUILD } from "./build.ts";
 import { CFG } from "./config.ts";
 import {
+  ModelFallbackExhaustedError,
   oracleApiBases,
+  QuotaExhaustedError,
   resolveBearer,
   type UsageSource,
   type UsageSurface,
@@ -40,26 +42,53 @@ function addItem(dst: HelperServiceCounts, it: ServiceUsageItem): void {
   dst.amount += Math.max(0, it.amount);
 }
 
-export function isUpstreamQuotaReply(reply: JsonRpcMessage | null | undefined): boolean {
-  if (!reply?.result?.isError) return false;
+const PLATFORM_QUOTA_RULES = new Set([
+  "balance_out",
+  "usage_quota_exhausted",
+  "insufficient_balance",
+]);
+
+function extractErrorText(reply: JsonRpcMessage | null | undefined): string {
+  if (!reply?.result?.isError) return "";
   const content = reply.result.content;
-  const text = Array.isArray(content)
+  return Array.isArray(content)
     ? content.map((c: { text?: string }) => String(c?.text ?? "")).join("\n")
     : "";
+}
+
+function hasPlatformQuotaMeta(reply: JsonRpcMessage, text: string): boolean {
+  const refusalMeta = reply.result?._meta?.[serverProtocol.refusal] as
+    { rule?: unknown } | undefined;
+  const rule = typeof refusalMeta?.rule === "string" ? refusalMeta.rule.trim().toLowerCase() : "";
+  return PLATFORM_QUOTA_RULES.has(rule) && !ORACLE_PATTERNS.byokModelFailure.test(text);
+}
+
+function matchesZeroWriteModelFailure(
+  reply: JsonRpcMessage | null | undefined,
+  text: string,
+): boolean {
+  if (!reply?.result?.isError) return false;
+  if (ORACLE_PATTERNS.partialWriteFailure.test(text)) return false;
+  if (!ORACLE_PATTERNS.zeroWriteModelFailure.test(text)) return false;
+  return !hasPlatformQuotaMeta(reply, text);
+}
+
+export function isUpstreamQuotaReply(reply: JsonRpcMessage | null | undefined): boolean {
+  if (!reply?.result?.isError) return false;
+  const text = extractErrorText(reply);
   if (ORACLE_PATTERNS.hasByokGuidance.test(text)) return false;
+  if (ORACLE_PATTERNS.partialWriteFailure.test(text)) return false;
+  if (matchesZeroWriteModelFailure(reply, text)) return false;
+  if (ORACLE_PATTERNS.byokModelFailure.test(text)) return false;
+  if (hasPlatformQuotaMeta(reply, text)) return true;
   const refusalMeta = reply.result._meta?.[serverProtocol.refusal];
   const metaText = refusalMeta ? JSON.stringify(refusalMeta) : "";
   return ORACLE_PATTERNS.quotaRefusal.test(`${text}\n${metaText}`);
 }
 
 export function isZeroWriteUpstreamModelFailure(reply: JsonRpcMessage | null | undefined): boolean {
-  if (!reply?.result?.isError || isUpstreamQuotaReply(reply)) return false;
-  const content = reply.result.content;
-  const text = Array.isArray(content)
-    ? content.map((c: { text?: string }) => String(c?.text ?? "")).join("\n")
-    : "";
-  if (ORACLE_PATTERNS.partialWriteFailure.test(text)) return false;
-  const matched = ORACLE_PATTERNS.zeroWriteModelFailure.test(text);
+  const text = extractErrorText(reply);
+  const matched = matchesZeroWriteModelFailure(reply, text);
   if (matched)
     log("upstream mediator model failed with zero writes — falling back to local router");
   return matched;
@@ -162,4 +191,17 @@ export async function quotaExhaustedReply(
       content: [{ type: "text", text }],
     },
   };
+}
+
+export async function mapOracleModelError(
+  id: JsonRpcMessage["id"],
+  e: unknown,
+): Promise<JsonRpcMessage> {
+  if (e instanceof QuotaExhaustedError)
+    return quotaExhaustedReply(id, "oracle", undefined, e.byokErrors);
+  const text =
+    e instanceof ModelFallbackExhaustedError
+      ? e.message
+      : words(ORACLE_WORDS).noApi((e as Error).message);
+  return { jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text }] } };
 }

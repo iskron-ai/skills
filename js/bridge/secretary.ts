@@ -28,7 +28,11 @@ import {
   checkMediatorCircuitBreaker,
   saveOracleTurn,
 } from "./oracle-context.ts";
-import { completeWithTier, QuotaExhaustedError } from "./oracle-router.ts";
+import {
+  completeWithTier,
+  ModelFallbackExhaustedError,
+  QuotaExhaustedError,
+} from "./oracle-router.ts";
 import {
   callUpstreamMediator,
   ensureUpstreamSchemas,
@@ -289,10 +293,14 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
     if (e instanceof QuotaExhaustedError) {
       return quotaExhaustedReply(msg.id, "secretary", undefined, e.byokErrors);
     }
+    const errText =
+      e instanceof ModelFallbackExhaustedError
+        ? W.modelFallbackExhausted(e.tierEnvVar, e.failures)
+        : W.noApi((e as Error).message);
     return {
       jsonrpc: "2.0",
       id: msg.id,
-      result: { isError: true, content: [{ type: "text", text: W.noApi((e as Error).message) }] },
+      result: { isError: true, content: [{ type: "text", text: errText }] },
     };
   }
 

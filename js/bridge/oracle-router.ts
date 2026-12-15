@@ -12,6 +12,7 @@ import {
 } from "../shared/api/models.ts";
 import { words } from "../shared/lang.ts";
 import { envOf } from "../shared/scope.ts";
+import { patShaOf } from "../shared/seam.ts";
 import { ensureAuth } from "./auth.ts";
 import { BUILD } from "./build.ts";
 import { CFG } from "./config.ts";
@@ -35,6 +36,17 @@ export class QuotaExhaustedError extends Error {
     super(message);
     this.name = "QuotaExhaustedError";
     this.byokErrors = byokErrors;
+  }
+}
+
+export class ModelFallbackExhaustedError extends Error {
+  readonly tierEnvVar: string;
+  readonly failures: string;
+  constructor(tierEnvVar: string, failures: string) {
+    super(words(ORACLE_WORDS).modelFallbackExhausted(tierEnvVar, failures));
+    this.name = "ModelFallbackExhaustedError";
+    this.tierEnvVar = tierEnvVar;
+    this.failures = failures;
   }
 }
 
@@ -70,13 +82,21 @@ const TIER_ENV: Record<ModelTier, string> = {
   architect: "ORACLE_MODEL_ARCHITECT",
 };
 
+interface DeadChatModelEntry {
+  at: number;
+  error: string;
+  byokError?: string;
+}
+
 const catalogCache = new Map<string, { at: number; ids: Set<string> }>();
-const deadChatModels = new Map<string, number>();
+const deadChatModels = new Map<string, DeadChatModelEntry>();
 const CATALOG_TTL_MS = 5 * 60_000;
 const DEAD_HTTP_STATUSES = new Set([400, 401, 403, 404, 410]);
 const LIMIT_REFUSAL_RE =
   /weekly\/monthly limit exhausted|limit exhausted|insufficient_quota|subscription_expired|quota_exceeded|rate_limit/i;
 const DEAD_LIMIT_RE = /weekly\/monthly limit exhausted|subscription_expired|insufficient_quota/i;
+
+const tokenCacheKey = (token: string): string => patShaOf(token) ?? "anon";
 
 export function resetOracleRouterCaches(): void {
   catalogCache.clear();
@@ -85,8 +105,7 @@ export function resetOracleRouterCaches(): void {
 
 function modelOriginLabel(model: string, trippedLimit: boolean): string {
   const m = /^(@[^/\s]+)\/\S+/.exec(model.trim());
-  if (m) return trippedLimit ? `BYOK provider ${m[1]}, limit tripped` : `BYOK provider ${m[1]}`;
-  return trippedLimit ? "platform, limit tripped" : "platform";
+  return words(ORACLE_WORDS).modelOriginLabel(m ? m[1] : null, trippedLimit);
 }
 
 function parseJson(raw: string): unknown {
@@ -154,7 +173,8 @@ export async function resolveBearer(): Promise<string | null> {
 }
 
 async function catalogFor(base: string, token: string): Promise<Set<string> | null> {
-  const cached = catalogCache.get(base);
+  const cacheKey = `${base}::${tokenCacheKey(token)}`;
+  const cached = catalogCache.get(cacheKey);
   if (cached && Date.now() - cached.at < CATALOG_TTL_MS) return cached.ids;
   const res = await listModels(base, {
     headers: {
@@ -167,7 +187,7 @@ async function catalogFor(base: string, token: string): Promise<Set<string> | nu
   const list = await res.json();
   if (!list?.data.length) return null;
   const ids = new Set(list.data.map((m) => m.id));
-  catalogCache.set(base, { at: Date.now(), ids });
+  catalogCache.set(cacheKey, { at: Date.now(), ids });
   return ids;
 }
 
@@ -224,6 +244,7 @@ export async function completeWithTier(
 ): Promise<TierCompletionResult> {
   const token = await resolveBearer();
   if (!token) throw new Error("no active authorization token");
+  const tokenKey = tokenCacheKey(token);
   const bases = oracleApiBases();
   const errors: string[] = [];
   const byokErrors: string[] = [];
@@ -232,15 +253,28 @@ export async function completeWithTier(
   for (const base of bases) {
     const available = await catalogFor(base, token);
     const allCandidates = candidatesForTier(tier, available);
-    const liveCandidates = allCandidates.filter((m) => {
-      const deadAt = deadChatModels.get(`${base}::${m}`);
-      return !deadAt || Date.now() - deadAt > CATALOG_TTL_MS;
-    });
+    const skippedErrors: string[] = [];
+    const skippedByokErrors: string[] = [];
+    const liveCandidates: string[] = [];
+    for (const m of allCandidates) {
+      const dead = deadChatModels.get(`${base}::${tokenKey}::${m}`);
+      if (dead && Date.now() - dead.at <= CATALOG_TTL_MS) {
+        skippedErrors.push(dead.error);
+        if (dead.byokError) skippedByokErrors.push(dead.byokError);
+      } else {
+        liveCandidates.push(m);
+      }
+    }
     const models = liveCandidates.length ? liveCandidates : allCandidates;
+    if (liveCandidates.length) {
+      errors.push(...skippedErrors);
+      byokErrors.push(...skippedByokErrors);
+    }
     let basePlatform402 = false;
     let baseSawPlatform402 = false;
     for (const model of models) {
       const personal = isPersonalByokModel(model);
+      const deadKey = `${base}::${tokenKey}::${model}`;
       if (basePlatform402 && !personal) continue;
       const res = await completeChat(
         base,
@@ -297,7 +331,11 @@ export async function completeWithTier(
           DEAD_LIMIT_RE.test(rawBody) ||
           DEAD_LIMIT_RE.test(detail)
         ) {
-          deadChatModels.set(`${base}::${model}`, Date.now());
+          deadChatModels.set(deadKey, {
+            at: Date.now(),
+            error: entry,
+            ...(personal ? { byokError: entry } : {}),
+          });
         }
         continue;
       }
@@ -305,20 +343,25 @@ export async function completeWithTier(
       const rawJson = parseJson(rawBody);
       const parsed = chatCompletionOf(rawJson);
       if (parsed?.choices?.length) {
-        deadChatModels.delete(`${base}::${model}`);
+        deadChatModels.delete(deadKey);
         return { completion: parsed, model: parsed.model || model, base };
       }
       const hasJsonError = Boolean(
         rawJson && typeof rawJson === "object" && ("error" in rawJson || "errors" in rawJson),
       );
-      const detail = hasJsonError ? extractErrorDetail(rawBody) : "empty choices";
+      const emptyLabel = words(ORACLE_WORDS).modelEmptyChoices();
+      const detail = hasJsonError ? extractErrorDetail(rawBody) : emptyLabel;
       const trippedLimit = LIMIT_REFUSAL_RE.test(rawBody) || LIMIT_REFUSAL_RE.test(detail);
-      if (DEAD_LIMIT_RE.test(rawBody) || DEAD_LIMIT_RE.test(detail)) {
-        deadChatModels.set(`${base}::${model}`, Date.now());
-      }
       const entry = hasJsonError
         ? `${model} (${modelOriginLabel(model, trippedLimit)}, HTTP ${res.status}: ${detail})`
-        : `${model} (${modelOriginLabel(model, false)}: empty choices)`;
+        : `${model} (${modelOriginLabel(model, false)}: ${emptyLabel})`;
+      if (DEAD_LIMIT_RE.test(rawBody) || DEAD_LIMIT_RE.test(detail)) {
+        deadChatModels.set(deadKey, {
+          at: Date.now(),
+          error: entry,
+          ...(personal ? { byokError: entry } : {}),
+        });
+      }
       errors.push(entry);
       if (personal) byokErrors.push(entry);
     }
@@ -327,6 +370,6 @@ export async function completeWithTier(
   if (sawPlatform402) {
     throw new QuotaExhaustedError(errors.join("; ") || "usage_quota_exhausted", byokErrors);
   }
-  const summary = errors.join("; ") || "no routable model answered";
-  throw new Error(words(ORACLE_WORDS).modelFallbackExhausted(envName(TIER_ENV[tier]), summary));
+  const summary = errors.join("; ") || words(ORACLE_WORDS).noRoutableModel();
+  throw new ModelFallbackExhaustedError(envName(TIER_ENV[tier]), summary);
 }

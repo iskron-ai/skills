@@ -238,11 +238,18 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
   let markEnded!: () => void;
   const ended = new Promise<void>((resolve) => (markEnded = resolve));
   void ended.then(keepHeldRecordFresh());
-  void ended.then(registerHotConfigWatcher(bindScope(() => void syncHotConfig(emit, false))));
+  const stopHotConfigWatch = registerHotConfigWatcher(
+    bindScope(() => {
+      if (pending.size > 0 || leaving || io.output.writableEnded || io.output.destroyed) return;
+      syncHotConfig(emit, false);
+    }),
+  );
+  void ended.then(stopHotConfigWatch);
   const leave = bindScope(
     (why: string): Promise<void> => (leaving ??= windDown(why).finally(markEnded)),
   );
   const windDown = async (why: string) => {
+    stopHotConfigWatch();
     debug(`${why} — winding down`);
     closePreinitialize();
     // Handover to a successor daemon (daemon.ts): the seat is kept, calls in flight get a bounded drain.

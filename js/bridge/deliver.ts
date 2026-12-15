@@ -145,6 +145,11 @@ const LOCAL = [
   localServiceSlice,
 ];
 async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promise<void> {
+  if (msg?.method === "tools/list" || msg?.method === "tools/call") {
+    syncHotConfig(emit, msg.method === "tools/call");
+  } else if (msg?.method === "initialize") {
+    syncHotConfig(emit, false);
+  }
   if (refuseLaunch(msg)) return;
   const local = LOCAL.reduce((got, f) => got ?? f(msg), localSeatless(msg) ?? contextCall(msg));
   if (local) {
@@ -204,7 +209,6 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
         emit(await resumeByOrigin(msg));
         return;
       }
-      if (msg?.method === "tools/list" || isToolCall) syncHotConfig(emit, isToolCall);
       // A call outside the served profile is refused before the wait without session or standing.
       const outside = outsideSetRefusal(msg);
       if (outside) return void emit(outside);

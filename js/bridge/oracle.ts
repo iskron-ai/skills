@@ -17,7 +17,7 @@ import { authDirFromEnv } from "../shared/standings.ts";
 import { callTool } from "./call.ts";
 import { hasSecretary } from "./capabilities.ts";
 import { CFG } from "./config.ts";
-import { handleUpstreamOracleReply, oracleUsage, quotaExhaustedReply } from "./mediator-quota.ts";
+import { handleUpstreamOracleReply, mapOracleModelError, oracleUsage } from "./mediator-quota.ts";
 import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
 import {
   buildClientContext,
@@ -41,7 +41,7 @@ import {
   WRITE_ORACLE_TOOLS,
 } from "./oracle-guards.ts";
 import { inquiryText, withPendulum } from "./oracle-pendulum.ts";
-import { completeWithTier, type ModelTier, QuotaExhaustedError } from "./oracle-router.ts";
+import { completeWithTier, type ModelTier } from "./oracle-router.ts";
 import {
   callUpstreamMediator,
   ensureUpstreamSchemas,
@@ -194,9 +194,7 @@ export async function runOracleCall(
           })
         : await decideOraclePlan(combinedInquiry, ctx, decisionSignals);
   } catch (e) {
-    if (e instanceof QuotaExhaustedError)
-      return quotaExhaustedReply(msg.id, "oracle", undefined, e.byokErrors);
-    return oracleErr(msg.id, words(ORACLE_WORDS).noApi((e as Error).message));
+    return mapOracleModelError(msg.id, e);
   }
   if (plan.extraSearchPhrase && plan.extraSearchPhrase !== searchQuery) {
     const extra = await callTool(tool("semantic_search"), {
@@ -426,9 +424,7 @@ export async function runOracleCall(
         : first.text;
     }
   } catch (e) {
-    if (e instanceof QuotaExhaustedError)
-      return quotaExhaustedReply(msg.id, "oracle", undefined, e.byokErrors);
-    return oracleErr(msg.id, words(ORACLE_WORDS).noApi((e as Error).message));
+    return mapOracleModelError(msg.id, e);
   }
   for (const r of extractRefs(rawAnswer)) readSet.add(r);
   const caseSeqs = extractCaseRefs(`${what} ${why} ${provenance} ${rawAnswer}`);

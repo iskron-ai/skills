@@ -1,6 +1,6 @@
 // Слова поверхности агента-секретаря дел и потока сообщений (iskron_collab; граф @nks/nks-dev: #12978–#12987).
 import type { Lang } from "../lang.ts";
-import { PRODUCT } from "../product.ts";
+import { envName, PRODUCT } from "../product.ts";
 import { tool } from "../protocol.ts";
 
 export interface SecretaryToolWords {
@@ -13,6 +13,7 @@ export interface SecretaryToolWords {
   showRefs: () => string;
   noRealm: () => string;
   noApi: (why: string) => string;
+  modelFallbackExhausted: (tierEnvVar: string, failures: string) => string;
   needSeat: () => string;
   guardAskTooLong: (len: number) => string;
   guardAskNeedRec: () => string;
@@ -43,6 +44,8 @@ export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
       `Отказано (${tool("collab")}): граф не определён ни параметром realm, ни файлом .${PRODUCT}.yaml рабочей папки, ни занятым местом.`,
     noApi: (why) =>
       `Отказано (${tool("collab")}): сервис моделей недоступен (${why}). Проверь авторизацию моста или займи место через ${tool("stand")}.`,
+    modelFallbackExhausted: (tierEnvVar, failures) =>
+      `Отказано (${tool("collab")}): все модели уровня отказали — ${failures}. Следующий шаг: проверьте или переключите слот вспомогательной модели в настройках Спутника (/me/companion#byok) либо переменную ${tierEnvVar} (${envName("ORACLE_MODEL_")}*), или пополните личный ключ BYOK (/me/providers) / баланс платформы (/me/billing).`,
     needSeat: () =>
       `Отказано (${tool("collab")}): для записи в дело, постановки карточки или выхода из дела сначала займи место роли одним вызовом ${tool("stand")}.`,
     guardAskTooLong: (len) =>
@@ -76,6 +79,8 @@ export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
     noRealm: () =>
       `Refused (${tool("collab")}): graph is not named by realm, .${PRODUCT}.yaml, or held seat.`,
     noApi: (why) => `Refused (${tool("collab")}): model service unavailable (${why}).`,
+    modelFallbackExhausted: (tierEnvVar, failures) =>
+      `Refused (${tool("collab")}): all candidate models failed — ${failures}. Next action: check or switch the helper model slot in Companion settings (/me/companion#byok) or ${tierEnvVar} (${envName("ORACLE_MODEL_")}*), or top up your BYOK provider key (/me/providers) / platform balance (/me/billing).`,
     needSeat: () =>
       `Refused (${tool("collab")}): take a role seat via ${tool("stand")} before writing to cases.`,
     guardAskTooLong: (len) =>
