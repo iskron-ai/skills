@@ -16,7 +16,11 @@ import {
 import { type ChatMessage } from "../shared/api/models.ts";
 import { words } from "../shared/lang.ts";
 import { callTool } from "./call.ts";
-import { isUpstreamQuotaReply, quotaExhaustedReply } from "./mediator-quota.ts";
+import {
+  isUpstreamQuotaReply,
+  isZeroWriteUpstreamModelFailure,
+  quotaExhaustedReply,
+} from "./mediator-quota.ts";
 import { isMindRealm } from "./mind-realm.ts";
 import {
   buildClientContext,
@@ -24,7 +28,11 @@ import {
   checkMediatorCircuitBreaker,
   saveOracleTurn,
 } from "./oracle-context.ts";
-import { completeWithTier, QuotaExhaustedError } from "./oracle-router.ts";
+import {
+  completeWithTier,
+  ModelFallbackExhaustedError,
+  QuotaExhaustedError,
+} from "./oracle-router.ts";
 import {
   callUpstreamMediator,
   ensureUpstreamSchemas,
@@ -126,7 +134,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
         },
         msg.id,
       );
-  if (upstreamReply) {
+  if (upstreamReply && !isZeroWriteUpstreamModelFailure(upstreamReply)) {
     recordOracleTrace({
       at: new Date().toISOString(),
       session: ctx.sessionKey,
@@ -285,10 +293,14 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
     if (e instanceof QuotaExhaustedError) {
       return quotaExhaustedReply(msg.id, "secretary", undefined, e.byokErrors);
     }
+    const errText =
+      e instanceof ModelFallbackExhaustedError
+        ? W.modelFallbackExhausted(e.tierEnvVar, e.failures)
+        : W.noApi((e as Error).message);
     return {
       jsonrpc: "2.0",
       id: msg.id,
-      result: { isError: true, content: [{ type: "text", text: W.noApi((e as Error).message) }] },
+      result: { isError: true, content: [{ type: "text", text: errText }] },
     };
   }
 

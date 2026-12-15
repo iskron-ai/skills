@@ -31,7 +31,12 @@ export interface ScheduleFlowModeOpts {
 }
 
 const lastSyncAt = new Map<string, number>();
+const flowModeListeners = new Set<() => void>();
 let tokenHookInstalled = false;
+
+export function onFlowModeChanged(fn: () => void): void {
+  flowModeListeners.add(fn);
+}
 
 async function resolveFlowBearer(): Promise<string | null> {
   if (CFG.pat) return CFG.pat;
@@ -64,7 +69,11 @@ export async function refreshServerFlowMode(
     if (!res?.ok) continue;
     const parsed = await res.json().catch(() => null);
     if (parsed?.flow_mode === "mediated" || parsed?.flow_mode === "classic") {
+      const prev = readServerFlowMode(authDir, serverUrl);
       writeServerFlowMode(authDir, parsed.flow_mode, serverUrl);
+      if (prev !== parsed.flow_mode) {
+        for (const fn of flowModeListeners) fn();
+      }
       return parsed.flow_mode;
     }
   }

@@ -1,14 +1,8 @@
-// The machine daemon: the daemon side of the thin-bridge/daemon seam (wire
-// shared/seam.ts, entrance shared/seam-entrance.ts, host shared/seam-host.ts).
-//   <bridge>.mjs daemon --auth-dir <dir> [--successor]
-//   one per grant   life lock and listenSeam socket; a second exits DAEMON_BUSY_EXIT
-//   sessions        Map id → engine session in its own scope (session.ts, shared/scope.ts)
-//   idle            the last session gone — leaves after the idle window (daemon-idle.ts)
-//   death           unannounced end — seats close after the window (runend.ts endDeadRun)
-//   update          newer home copy or thin bridge — places handed to a successor (resume.ts,
-//                   suspend.ts, handoff.ts): unacked calls resent, in-flight calls drained across
-//                   all sessions first, seat doors closed without "released" or clearing busy
-//   journal         <grant dir>/run/daemon.log; rotated to daemon.log.1 (store.ts)
+// Machine daemon (`<bridge>.mjs daemon --auth-dir <dir> [--successor]`; wire shared/seam.ts,
+// entrance shared/seam-entrance.ts, host shared/seam-host.ts): one per grant under life lock
+// (second exits DAEMON_BUSY_EXIT); engine sessions in isolated Scopes; leaves after idle window
+// (daemon-idle.ts); closes dead seats after window (runend.ts); drains active calls across all
+// sessions before handing over to a newer build; logs to <grant>/run/daemon.log(.1).
 import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { type Server, type Socket } from "node:net";
@@ -41,6 +35,7 @@ import { pruneFallbacks } from "./fallback.ts";
 import { handoffsSettled } from "./handoff.ts";
 import { eraOf, HOLD_RECORD_MAX_AGE_MS, holdRecordsWhere } from "./holdrecord.ts";
 import { beginHandover, beginSessionHandover, H } from "./holdstate.ts";
+import { freshBearer, refreshFilePat } from "./hot-config.ts";
 import { foldInto } from "./journal-fold.ts";
 import { handleDaemonHook } from "./lifecycle-hook-host.ts";
 import { openOrchestra, orchestraLeading, orchestraServe } from "./orchestra.ts";
@@ -56,7 +51,7 @@ import { rotateJournal } from "./store.ts";
 import { log, setProcessLog } from "./streams.ts";
 import { localSuspend, pauseSettled } from "./suspend.ts";
 import { noteSessionLag } from "./thinlag.ts";
-import { bearer, letGo, state } from "./transport.ts";
+import { letGo, state } from "./transport.ts";
 import { startFreshnessWatch, syncHome, tellNotice, updatesDisabled } from "./update.ts";
 
 /** A duration in ms from the environment variable `name`, else `dflt` (thin.ts reads it too). */
@@ -252,7 +247,10 @@ export async function daemonMain(argv: string[]): Promise<void> {
         ),
       ),
     }),
-    hook: (req) => handleDaemonHook(engines, (id) => attached.has(id), authDir, req),
+    hook: (req) => (
+      refreshFilePat(),
+      handleDaemonHook(engines, (id) => attached.has(id), authDir, req)
+    ),
     draining: () => draining,
     // A pause asked during handover becomes a harness pause (suspend.ts), not a refusal.
     answerDraining(id, msg) {
@@ -268,6 +266,7 @@ export async function daemonMain(argv: string[]): Promise<void> {
     },
     find: (id) => sessions.get(id) ?? null,
     open(hello) {
+      refreshFilePat();
       const id = `s${++counter}-${process.pid}`;
       let engine: BridgeSession | null = null;
       let s: SeamSession;
@@ -392,7 +391,7 @@ export async function daemonMain(argv: string[]): Promise<void> {
         );
         return freshest?.url ? apiBase(freshest.url) : "";
       },
-      token: bearer,
+      token: freshBearer,
       seats: () => seatHolders(engines, bridgePids, attached),
       notify: seatNotify(() => engines.values()),
       // The discovered half of the boundary (#8202): realms of live sessions' places plus hold records

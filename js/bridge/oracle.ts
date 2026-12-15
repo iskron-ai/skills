@@ -17,7 +17,7 @@ import { authDirFromEnv } from "../shared/standings.ts";
 import { callTool } from "./call.ts";
 import { hasSecretary } from "./capabilities.ts";
 import { CFG } from "./config.ts";
-import { handleUpstreamOracleReply, oracleUsage, quotaExhaustedReply } from "./mediator-quota.ts";
+import { handleUpstreamOracleReply, mapOracleModelError, oracleUsage } from "./mediator-quota.ts";
 import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
 import {
   buildClientContext,
@@ -41,7 +41,7 @@ import {
   WRITE_ORACLE_TOOLS,
 } from "./oracle-guards.ts";
 import { inquiryText, withPendulum } from "./oracle-pendulum.ts";
-import { completeWithTier, type ModelTier, QuotaExhaustedError } from "./oracle-router.ts";
+import { completeWithTier, type ModelTier } from "./oracle-router.ts";
 import {
   callUpstreamMediator,
   ensureUpstreamSchemas,
@@ -105,7 +105,7 @@ export async function runOracleCall(
     combinedInquiry,
   );
   if (preMind.refusal) return oracleErr(msg.id, preMind.refusal);
-  // Delegate directly to upstream nks-mcp when it advertises the graph oracle (#12984, #12993, #13213).
+  // Delegate directly to upstream nks-mcp when available (#12984, #12993, #13213).
   const baseWhy = why || what;
   const noCollab =
     trigger === "tool" &&
@@ -124,11 +124,10 @@ export async function runOracleCall(
     show_refs: showRefs,
     client_context: baseContext,
   };
-  const upstreamReply = preMind.mindTarget
-    ? null
-    : await callUpstreamMediator(ORACLE_TOOL_NAME, upArgs, msg.id);
-  if (upstreamReply)
-    return handleUpstreamOracleReply(upstreamReply, msg.id, {
+  const settledUpstream = await handleUpstreamOracleReply(
+    preMind.mindTarget ? null : await callUpstreamMediator(ORACLE_TOOL_NAME, upArgs, msg.id),
+    msg.id,
+    {
       trigger: baseContext.trigger,
       authDir: effectiveAuthDir,
       dir: ctx.dir,
@@ -139,7 +138,9 @@ export async function runOracleCall(
       showRefs,
       started,
       whatWhy: `${what} ${why}`,
-    });
+    },
+  );
+  if (settledUpstream) return settledUpstream;
 
   const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
   const explicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))].slice(0, 8);
@@ -193,9 +194,7 @@ export async function runOracleCall(
           })
         : await decideOraclePlan(combinedInquiry, ctx, decisionSignals);
   } catch (e) {
-    if (e instanceof QuotaExhaustedError)
-      return quotaExhaustedReply(msg.id, "oracle", undefined, e.byokErrors);
-    return oracleErr(msg.id, words(ORACLE_WORDS).noApi((e as Error).message));
+    return mapOracleModelError(msg.id, e);
   }
   if (plan.extraSearchPhrase && plan.extraSearchPhrase !== searchQuery) {
     const extra = await callTool(tool("semantic_search"), {
@@ -206,8 +205,7 @@ export async function runOracleCall(
     if (!extra.isError) prefetchBlocks.push(`--- Extra search ---\n${extra.text.slice(0, 1200)}`);
   }
 
-  // Two-stage selective reality-rule catalog prefetch (#12976): pull the area's compact
-  // slice:reality index so the model selects only the 1–2 rules matching the touched carrier.
+  // Selective slice:reality catalog prefetch (#12976): pull area index so the model inspects 1–2 matching rules.
   const needsRealityCatalog =
     plan.branch === "reconcile" ||
     plan.slices.includes("reality-check") ||
@@ -426,9 +424,7 @@ export async function runOracleCall(
         : first.text;
     }
   } catch (e) {
-    if (e instanceof QuotaExhaustedError)
-      return quotaExhaustedReply(msg.id, "oracle", undefined, e.byokErrors);
-    return oracleErr(msg.id, words(ORACLE_WORDS).noApi((e as Error).message));
+    return mapOracleModelError(msg.id, e);
   }
   for (const r of extractRefs(rawAnswer)) readSet.add(r);
   const caseSeqs = extractCaseRefs(`${what} ${why} ${provenance} ${rawAnswer}`);

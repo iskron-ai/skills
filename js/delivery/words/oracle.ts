@@ -1,7 +1,7 @@
 // Слова инструмента iskron_oracle (трёхчастное обращение по трипути #672: what / why / provenance),
 // отказов узкого набора возможностей, ограды скрытых скиллов и предохранителя петель (#12951–#13008).
 import type { Lang } from "../lang.ts";
-import { PRODUCT } from "../product.ts";
+import { envName, PRODUCT } from "../product.ts";
 import { tool } from "../protocol.ts";
 
 export interface OracleStartAddr {
@@ -49,6 +49,10 @@ export interface OracleToolWords {
   noRealm: () => string;
   emptyWhy: () => string;
   noApi: (why: string) => string;
+  modelOriginLabel: (provider: string | null, trippedLimit: boolean) => string;
+  modelEmptyChoices: () => string;
+  noRoutableModel: () => string;
+  modelFallbackExhausted: (tierEnvVar: string, failures: string) => string;
   guardEpistemic: (asked: string, ceiling: string, provenance: string) => string;
   guardOwnerAct: (what: string) => string;
   guardTimeless: (found: string) => string;
@@ -123,6 +127,18 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
     emptyWhy: () => "Укажите, зачем нужно это обращение: поле why не может быть пустым.",
     noApi: (why) =>
       `Отказано (${tool("oracle")}): сервис моделей недоступен (${why}). Проверь авторизацию моста или займи место через ${tool("stand")}.`,
+    modelOriginLabel: (provider, trippedLimit) =>
+      provider
+        ? trippedLimit
+          ? `личный провайдер BYOK ${provider}, сработал лимит`
+          : `личный провайдер BYOK ${provider}`
+        : trippedLimit
+          ? "платформа, сработал лимит"
+          : "платформа",
+    modelEmptyChoices: () => "пустой ответ модели",
+    noRoutableModel: () => "ни одна модель не ответила",
+    modelFallbackExhausted: (tierEnvVar, failures) =>
+      `Отказано (${tool("oracle")}): все модели уровня отказали — ${failures}. Следующий шаг: проверьте или переключите слот вспомогательной модели в настройках Спутника (/me/companion#byok) либо переменную ${tierEnvVar} (${envName("ORACLE_MODEL_")}*), или пополните личный ключ BYOK (/me/providers) / баланс платформы (/me/billing).`,
     guardEpistemic: (asked, ceiling, provenance) =>
       `ОГРАДА ОРАКУЛА: уровень достоверности "${asked}" превышает допустимый потолок "${ceiling}" для переданного источника provenance="${provenance}". Чтение текста и рассуждение дают не выше "anumita", гипотеза — "kalpita", живое наблюдение самой сессии — "pratyakshita", а "pramanita" ставится только независимой холодной проверкой по правилу slice:reality. Повтори запись с epistemic_mode="${ceiling}".`,
     guardOwnerAct: (what) =>
@@ -223,6 +239,18 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
       `Refused (${tool("oracle")}): graph is not named by realm, .${PRODUCT}.yaml, or held seat.`,
     emptyWhy: () => "Provide the purpose of this request: why must not be empty.",
     noApi: (why) => `Refused (${tool("oracle")}): model service unavailable (${why}).`,
+    modelOriginLabel: (provider, trippedLimit) =>
+      provider
+        ? trippedLimit
+          ? `BYOK provider ${provider}, limit tripped`
+          : `BYOK provider ${provider}`
+        : trippedLimit
+          ? "platform, limit tripped"
+          : "platform",
+    modelEmptyChoices: () => "empty choices",
+    noRoutableModel: () => "no routable model answered",
+    modelFallbackExhausted: (tierEnvVar, failures) =>
+      `Refused (${tool("oracle")}): all candidate models failed — ${failures}. Next action: check or switch the helper model slot in Companion settings (/me/companion#byok) or ${tierEnvVar} (${envName("ORACLE_MODEL_")}*), or top up your BYOK provider key (/me/providers) / platform balance (/me/billing).`,
     guardEpistemic: (asked, ceiling, provenance) =>
       `ORACLE GUARD: epistemic_mode "${asked}" exceeds ceiling "${ceiling}" for provenance="${provenance}". Retry with epistemic_mode="${ceiling}".`,
     guardOwnerAct: (what) =>
