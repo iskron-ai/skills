@@ -1,5 +1,23 @@
 # Changelog
 
+## [8.34.0](https://github.com/iskron-ai/skills/compare/v8.33.0...v8.34.0) (2026-12-15)
+
+
+### Features
+
+* **bridge,skills:** sync server flow_mode and fence delegated mind writes ([#1051](https://github.com/iskron-ai/skills/issues/1051)) ([e4e7e67](https://github.com/iskron-ai/skills/commit/e4e7e67f4d37b177f182fb513d1e46960b5e3cbb))
+* **skills,bridge:** narrow orchestra/dsh start, mediator discipline, and 402 BYOK guidance ([#1053](https://github.com/iskron-ai/skills/issues/1053)) ([ee350f1](https://github.com/iskron-ai/skills/commit/ee350f1e184c91ecba57ade99db53b6210bf1ef1))
+
+
+### Bug Fixes
+
+* **bridge,dsh,skills:** delete-push silence, dsh rite dedup, agy headless permissions, strict spawn placeholders ([#1054](https://github.com/iskron-ai/skills/issues/1054)) ([47d073b](https://github.com/iskron-ai/skills/commit/47d073b95a08ce509ba75463f1efaa9d0a533820))
+* **bridge,skills:** empirical iteration 3 — narrow daemon seat binding, headless continuity, and atomic mediator recovery ([#1055](https://github.com/iskron-ai/skills/issues/1055)) ([004eb8e](https://github.com/iskron-ai/skills/commit/004eb8e2f2626c54d004ac90a2a17ba5b656cd5f))
+* **bridge,skills:** empirical iteration 4 — oracle collab-hop guard, 1–2 node contour reads, and [N] collab take ([#1056](https://github.com/iskron-ai/skills/issues/1056)) ([9193104](https://github.com/iskron-ai/skills/commit/9193104d36667fb4dc0b9d2b0a0e5a8a315eb30d))
+* **bridge,skills:** empirical iteration 5 — single known #N oracle reads and agy 429 log-hang cleanup ([#1057](https://github.com/iskron-ai/skills/issues/1057)) ([6df215a](https://github.com/iskron-ai/skills/commit/6df215a9d81ec2ae693c48777f7fe7d4d7760a29))
+* **bridge,skills:** empirical iteration 6 — sequential single-node oracle discipline and mediator handover drain ([#1058](https://github.com/iskron-ai/skills/issues/1058)) ([64cd561](https://github.com/iskron-ai/skills/commit/64cd561386189d375cbdb24b31f46f50beb4af4c))
+* **bridge:** pinned model fallback, model-limit diagnostics, and live config hot-reload ([#1059](https://github.com/iskron-ai/skills/issues/1059)) ([ba1ef0d](https://github.com/iskron-ai/skills/commit/ba1ef0de58f3b27bc05b855ab2ad2c4bb176580a))
+
 ## [8.33.0](https://github.com/iskron-ai/skills/compare/v8.32.0...v8.33.0) (2026-12-13)
 
 

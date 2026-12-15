@@ -371,122 +371,14 @@ function advanceTranscript(path, prev, completedCmds) {
   }
 }
 
-// js/shared/lang.ts
-import { readFileSync as readFileSync3 } from "node:fs";
-import { join as join4 } from "node:path";
+// js/shared/hook-client-caps.ts
+import { readFileSync as readFileSync6 } from "node:fs";
+import { join as join7 } from "node:path";
 
-// js/shared/scope.ts
-import { AsyncLocalStorage } from "node:async_hooks";
-var als = new AsyncLocalStorage();
-var PROCESS = {
-  id: "process",
-  origin: null,
-  sessionKey: () => false,
-  slots: /* @__PURE__ */ new Map(),
-  log: null
-};
-var currentScope = () => als.getStore() ?? PROCESS;
-function scoped(init) {
-  const key = {};
-  const own = () => {
-    const slots = currentScope().slots;
-    let v = slots.get(key);
-    if (v === void 0) {
-      v = init();
-      slots.set(key, v);
-    }
-    return v;
-  };
-  return new Proxy({}, {
-    get: (_, k) => {
-      const t = own();
-      const v = Reflect.get(t, k, t);
-      return typeof v === "function" ? v.bind(t) : v;
-    },
-    set: (_, k, v) => Reflect.set(own(), k, v),
-    has: (_, k) => Reflect.has(own(), k),
-    deleteProperty: (_, k) => Reflect.deleteProperty(own(), k),
-    ownKeys: () => Reflect.ownKeys(own()),
-    getOwnPropertyDescriptor: (_, k) => {
-      const d = Reflect.getOwnPropertyDescriptor(own(), k);
-      if (d) d.configurable = true;
-      return d;
-    }
-  });
-}
-function envOf(k) {
-  const s = currentScope();
-  if (s.origin && s.sessionKey(k)) return s.origin.env[k];
-  return process.env[k];
-}
-
-// js/shared/standings.ts
-import { homedir } from "node:os";
-import { join as join3, resolve as resolve2 } from "node:path";
-var defaultAuthDir = () => join3(homedir(), HOME_DIR);
-var authDirFromEnv = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || defaultAuthDir();
-var HOLD_RECORD_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
-
-// js/shared/lang.ts
-var isLang = (v) => LANGS.includes(v ?? "");
-function forcedLang() {
-  const v = envOf(envName("BRIDGE_LANG"))?.trim().toLowerCase();
-  return isLang(v) ? v : null;
-}
-function resolve3() {
-  const forced = forcedLang();
-  if (forced) return forced;
-  const fromEnv = envOf(envName("BRIDGE_URL"))?.trim();
-  if (fromEnv) return langOfServer(fromEnv);
-  try {
-    const text2 = readFileSync3(join4(authDirFromEnv(), "server"), "utf8").trim();
-    if (text2) return langOfServer(text2);
-  } catch {
-  }
-  return DEFAULT_LANG;
-}
-var S = scoped(() => ({ current: null }));
-var lang = () => S.current ??= resolve3();
-var wordsIn = (dict, l) => dict[l ?? lang()];
-
-// js/delivery/patterns/reposigns.ts
-var REPO_SIGNS = {
-  settings: ".claude/settings.json",
-  startMark: /\biskron door\b|двер[иь]\s+iskron\b/i,
-  rituals: ".opencode/plugins/iskron-rituals.js"
-};
-
-// js/delivery/questions.ts
-var QUESTION_SCOPE = "repo";
-
-// js/delivery/words/onboardstart.ts
-var ONBOARD_START = {
-  ru: {
-    start: () => "Папка не подключена к Искрону: предложи человеку onboarding; его запрос это не задерживает."
-  },
-  en: {
-    start: () => "This folder is not yet attached — offer the person the onboarding skill; it does not hold up their request."
-  }
-};
-
-// js/delivery/words/question-guard.ts
-var QUESTION_GUARD = {
-  ru: {
-    guard: () => "Задай вопрос карточкой ask в деле, не блокирующим инструментом question."
-  },
-  en: {
-    guard: () => "Use a case ask card, not the blocking question tool."
-  }
-};
-
-// js/shared/reposigns.ts
-import { readFileSync as readFileSync7, statSync } from "node:fs";
-import { dirname as dirname3, join as join8, resolve as resolve6 } from "node:path";
-
-// js/shared/binding.ts
-import { existsSync as existsSync3, readFileSync as readFileSync6, writeFileSync as writeFileSync5 } from "node:fs";
+// js/shared/binding-read.ts
+import { existsSync as existsSync2, readFileSync as readFileSync5 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { dirname as dirname2, join as join7, relative, resolve as resolve5, sep } from "node:path";
+import { dirname as dirname2, join as join6, relative, resolve as resolve5, sep } from "node:path";
 
 // js/shared/coverblock.ts
 var unquote = (v) => {
@@ -543,23 +435,6 @@ function coverBlocks(text2) {
   }
   return blocks;
 }
-function repeatedKeys(text2) {
-  const f = fences(text2);
-  const [seen, twice] = [/* @__PURE__ */ new Set(), /* @__PURE__ */ new Set()];
-  let block = null;
-  for (const line of f ? f.lines.slice(1, f.end) : []) {
-    const kv = PAIR.exec(line);
-    const at = line.search(/\S/);
-    if (!kv || line[at] === "-") continue;
-    const name = unquote(kv[1]);
-    if (at === 0) block = TOP.test(line) ? { root: name, at: -1 } : null;
-    else if (!block || block.at >= 0 && block.at !== at) continue;
-    else block.at = at;
-    const key = at === 0 ? name : `${block?.root}.${name}`;
-    (seen.has(key) ? twice : seen).add(key);
-  }
-  return [...twice];
-}
 var coverBlock = (text2, root) => coverBlocks(text2).get(root) ?? null;
 var stamped = (block) => /^\d+$/.test(block.get("contract") ?? "") && !!block.get("stamp");
 var foreignBlock = (text2, root) => [...coverBlocks(text2)].some(([k, b]) => k !== root && b.has("contract"));
@@ -572,17 +447,91 @@ function ritualsOf(block) {
   return { on: new Set(names.filter(known)), unknown: names.filter((n) => !known(n)) };
 }
 
-// js/shared/covermigrate.ts
-import { spawnSync } from "node:child_process";
-import { existsSync as existsSync2, lstatSync, readFileSync as readFileSync5, unlinkSync as unlinkSync2, writeFileSync as writeFileSync4 } from "node:fs";
-import { join as join6 } from "node:path";
-
-// js/delivery/contract.ts
-var CONTRACT_SUPPORT = { minimum: 39, target: 44 };
-
 // js/shared/folderreg.ts
 import { existsSync, mkdirSync as mkdirSync3, readFileSync as readFileSync4, realpathSync, writeFileSync as writeFileSync3 } from "node:fs";
 import { dirname, join as join5, resolve as resolve4 } from "node:path";
+
+// js/shared/standings.ts
+import { homedir } from "node:os";
+import { join as join4, resolve as resolve3 } from "node:path";
+
+// js/shared/lang.ts
+import { readFileSync as readFileSync3 } from "node:fs";
+import { join as join3 } from "node:path";
+
+// js/shared/scope.ts
+import { AsyncLocalStorage } from "node:async_hooks";
+var als = new AsyncLocalStorage();
+var PROCESS = {
+  id: "process",
+  origin: null,
+  sessionKey: () => false,
+  slots: /* @__PURE__ */ new Map(),
+  log: null
+};
+var currentScope = () => als.getStore() ?? PROCESS;
+function scoped(init) {
+  const key = {};
+  const own = () => {
+    const slots = currentScope().slots;
+    let v = slots.get(key);
+    if (v === void 0) {
+      v = init();
+      slots.set(key, v);
+    }
+    return v;
+  };
+  return new Proxy({}, {
+    get: (_, k) => {
+      const t = own();
+      const v = Reflect.get(t, k, t);
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+    set: (_, k, v) => Reflect.set(own(), k, v),
+    has: (_, k) => Reflect.has(own(), k),
+    deleteProperty: (_, k) => Reflect.deleteProperty(own(), k),
+    ownKeys: () => Reflect.ownKeys(own()),
+    getOwnPropertyDescriptor: (_, k) => {
+      const d = Reflect.getOwnPropertyDescriptor(own(), k);
+      if (d) d.configurable = true;
+      return d;
+    }
+  });
+}
+function envOf(k) {
+  const s = currentScope();
+  if (s.origin && s.sessionKey(k)) return s.origin.env[k];
+  return process.env[k];
+}
+
+// js/shared/lang.ts
+var isLang = (v) => LANGS.includes(v ?? "");
+function forcedLang() {
+  const v = envOf(envName("BRIDGE_LANG"))?.trim().toLowerCase();
+  return isLang(v) ? v : null;
+}
+function resolve2() {
+  const forced = forcedLang();
+  if (forced) return forced;
+  const fromEnv = envOf(envName("BRIDGE_URL"))?.trim();
+  if (fromEnv) return langOfServer(fromEnv);
+  try {
+    const text2 = readFileSync3(join3(authDirFromEnv(), "server"), "utf8").trim();
+    if (text2) return langOfServer(text2);
+  } catch {
+  }
+  return DEFAULT_LANG;
+}
+var S = scoped(() => ({ current: null }));
+var lang = () => S.current ??= resolve2();
+var wordsIn = (dict, l) => dict[l ?? lang()];
+
+// js/shared/standings.ts
+var defaultAuthDir = () => join4(homedir(), HOME_DIR);
+var authDirFromEnv = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || defaultAuthDir();
+var HOLD_RECORD_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
+
+// js/shared/folderreg.ts
 function canonFolder(dir) {
   try {
     return realpathSync(dir);
@@ -603,12 +552,6 @@ function loadStore(authDir = authDirFromEnv(), file = COVER.registryFile) {
     return {};
   }
 }
-function saveStore(store, authDir = authDirFromEnv(), file = COVER.registryFile) {
-  const path = registryPath(authDir, file);
-  mkdirSync3(dirname(path), { recursive: true, mode: 448 });
-  writeFileSync3(path, `${JSON.stringify(store, null, 2)}
-`, { mode: 384 });
-}
 function readRegistryBinding(dir, authDir = authDirFromEnv(), file = COVER.registryFile) {
   const key = canonFolder(dir);
   const hit = loadStore(authDir, file).bindings?.[key];
@@ -627,177 +570,8 @@ function isOnboardMuted(dir, authDir = authDirFromEnv(), file = COVER.registryFi
     at = up;
   }
 }
-function recordCoverMigrationNotice(dir, dropped, authDir = authDirFromEnv(), file = COVER.registryFile) {
-  const store = loadStore(authDir, file);
-  store.migratedCover = { ...store.migratedCover ?? {}, [canonFolder(dir)]: { dropped } };
-  saveStore(store, authDir, file);
-}
 
-// js/shared/covermigrate.ts
-var GRAPH_RE = /^(?:r\d+|@[\w.-]+\/[\w.-]*\w)$/;
-var SAFE_LEGACY_KEYS = /* @__PURE__ */ new Set([
-  "graph",
-  "holon",
-  "agent_role",
-  "contract",
-  "stamp",
-  "rituals",
-  "repository",
-  "subpath"
-]);
-function yamlScalar(v) {
-  const s = String(v);
-  if (s === "") return "''";
-  return /^[A-Za-z0-9_][\w/.-]*$/.test(s) ? s : `'${s.replace(/'/g, "''")}'`;
-}
-var BINDING_FIELDS = [
-  "graph",
-  "repository",
-  "subpath",
-  "holon",
-  "agent_role",
-  "rituals"
-];
-function renderBindingYaml(data) {
-  const lines = BINDING_FIELDS.filter(
-    (k) => k === "rituals" ? data.rituals !== void 0 : data[k] !== void 0 && data[k] !== ""
-  ).map((k) => `${k}: ${yamlScalar(data[k])}`);
-  if (data.experimental) lines.push(`experimental: ${yamlScalar(data.experimental)}`);
-  return `${lines.join("\n")}
-`;
-}
-function originRepository(dir) {
-  const r = spawnSync("git", ["-C", dir, "remote", "get-url", "origin"], {
-    encoding: "utf8",
-    windowsHide: true
-  });
-  if (r.status !== 0) return null;
-  const url = r.stdout.trim();
-  if (!url) return null;
-  const scp = /^(?:[^/:]+@)?([^/:]+):(?![/])(.+)$/.exec(url);
-  const path = scp ? `${scp[1]}/${scp[2]}` : url.replace(/^[a-z][\w+.-]*:\/\//i, "").replace(/^[^/@]+@/, "").replace(/:\d+\//, "/");
-  return path.replace(/\.git$/, "").replace(/\/+$/, "") || null;
-}
-function isLinkedWorktree(dir) {
-  try {
-    return lstatSync(join6(dir, ".git")).isFile();
-  } catch {
-    return false;
-  }
-}
-function hasOnlySafeFlatChildren(text2, root) {
-  const f = fences(text2);
-  if (!f) return false;
-  const inner = f.lines.slice(1, f.end);
-  const seen = /* @__PURE__ */ new Set();
-  for (let i = 0; i < inner.length; i++) {
-    const top = TOP.exec(inner[i]);
-    if (!top || unquote(top[1]) !== root) continue;
-    if (top[2] && !/^#/.test(top[2].trim())) return false;
-    while (i + 1 < inner.length) {
-      const next = inner[i + 1];
-      if (/^\s*(?:#|$)/.test(next)) {
-        if (/^\s*$/.test(next) && !CHILD.test(inner[i + 2] ?? "")) break;
-        i++;
-        continue;
-      }
-      if (!/^\s/.test(next)) break;
-      const m = CHILD.exec(next);
-      if (!m) return false;
-      const key = unquote(m[1]);
-      const rawVal = (m[2] ?? "").trim();
-      if (!SAFE_LEGACY_KEYS.has(key) || seen.has(key) || /^[[\]{}|>-]/.test(rawVal)) return false;
-      seen.add(key);
-      i++;
-    }
-  }
-  return seen.size > 0;
-}
-function stripBlock(text2, root) {
-  const eol = text2.includes("\r\n") ? "\r\n" : "\n";
-  const bom = text2.startsWith("\uFEFF") ? "\uFEFF" : "";
-  const f = fences(text2);
-  if (!f) return text2;
-  const inner = f.lines.slice(1, f.end);
-  const kept = [];
-  for (let i = 0; i < inner.length; i++) {
-    const line = inner[i];
-    const top = TOP.exec(line);
-    if (top && unquote(top[1]) === root) {
-      while (i + 1 < inner.length && /^(\s+\S|\s*$)/.test(inner[i + 1])) {
-        if (/^\s*$/.test(inner[i + 1]) && !CHILD.test(inner[i + 2] ?? "")) break;
-        i++;
-      }
-      continue;
-    }
-    kept.push(line);
-  }
-  const hasContent = kept.some((l) => !/^\s*(?:#|$)/.test(l));
-  const tail = f.lines.slice(f.end + 1);
-  if (!hasContent) {
-    while (tail.length > 0 && tail[0]?.trim() === "") tail.shift();
-    return bom + tail.join(eol);
-  }
-  return bom + ["---", ...kept, "---", ...tail].join(eol);
-}
-function migrateLegacyCover(dir, cover = COVER, authDir) {
-  if (!cover.bindingFile || cover.noMigrate || !cover.allowLinkedWorktree && isLinkedWorktree(dir))
-    return false;
-  const target = join6(dir, cover.bindingFile);
-  if (existsSync2(target)) return false;
-  const agentsPath = join6(dir, cover.file);
-  let text2;
-  try {
-    text2 = readFileSync5(agentsPath, "utf8");
-  } catch {
-    return false;
-  }
-  if (!hasOnlySafeFlatChildren(text2, cover.root) || repeatedKeys(text2).length > 0) return false;
-  const block = coverBlock(text2, cover.root);
-  if (!block) return false;
-  const contractRaw = block.get("contract")?.trim();
-  if (!cover.allowUnsupportedContract && contractRaw && /^\d+$/.test(contractRaw) && Number(contractRaw) < CONTRACT_SUPPORT.minimum) {
-    return false;
-  }
-  const graph = block.get("graph")?.trim();
-  const holon = block.get("holon")?.trim();
-  const role = block.get("agent_role")?.trim();
-  const rituals = block.get("rituals");
-  if (!graph || !GRAPH_RE.test(graph)) return false;
-  if (holon && !/^\d+$/.test(holon)) return false;
-  if (role && !/^\d+$/.test(role)) return false;
-  const data = {
-    graph,
-    ...holon ? { holon } : {},
-    ...role ? { agent_role: role } : {},
-    ...rituals !== void 0 ? { rituals } : {}
-  };
-  const repository = existsSync2(join6(dir, ".git")) ? originRepository(dir) : null;
-  if (repository && !data.repository) data.repository = repository;
-  const boundSet = new Set(BINDING_FIELDS);
-  const dropped = [...block.keys()].filter((k) => !boundSet.has(k));
-  try {
-    writeFileSync4(target, renderBindingYaml(data), { flag: "wx" });
-  } catch {
-    return false;
-  }
-  try {
-    writeFileSync4(agentsPath, stripBlock(text2, cover.root));
-    try {
-      recordCoverMigrationNotice(dir, dropped, authDir);
-    } catch {
-    }
-    return true;
-  } catch {
-    try {
-      unlinkSync2(target);
-    } catch {
-    }
-    return false;
-  }
-}
-
-// js/shared/binding.ts
+// js/shared/binding-read.ts
 var PAIR_RE = /^\s*('(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s'"#][^:]*?)\s*:(?:\s+(.*))?$/;
 var stripComment = (v) => unquote(
   /^['"]/.test(v.trim()) ? v.trim().replace(/^('(?:[^']|'')*'|"(?:[^"\\]|\\.)*")\s+#.*$/, "$1") : v.replace(/\s+#.*$/, "")
@@ -850,13 +624,12 @@ function bindingDataToMap(data) {
   }
   return map;
 }
-function readDirectBinding(dir, cover = COVER, authDir) {
+function readDirectBindingOnly(dir, cover = COVER, authDir) {
   if (!cover.bindingFile) return null;
-  migrateLegacyCover(dir, cover, authDir);
-  const file = join7(dir, cover.bindingFile);
-  if (existsSync3(file)) {
+  const file = join6(dir, cover.bindingFile);
+  if (existsSync2(file)) {
     try {
-      const raw = parseBindingYaml(readFileSync6(file, "utf8"), cover.root);
+      const raw = parseBindingYaml(readFileSync5(file, "utf8"), cover.root);
       return { source: "file", data: mapToBindingData(raw), raw };
     } catch {
       return { source: "file", data: {} };
@@ -865,15 +638,16 @@ function readDirectBinding(dir, cover = COVER, authDir) {
   const reg = readRegistryBinding(dir, authDir);
   return reg ? { source: "registry", data: reg, raw: bindingDataToMap(reg) } : null;
 }
-function findBindingUpward(dir, cover = COVER, authDir, ceiling) {
+function findBindingUpwardOnly(dir, cover = COVER, authDir, ceiling, beforeStep) {
+  if (!cover.bindingFile) return null;
   const start = resolve5(dir);
   const stop = ceiling ? resolve5(ceiling) : null;
   const home = resolve5(homedir2());
   let at = start;
   for (; ; ) {
     if (!stop && at !== start && (at === home || at === dirname2(at))) return null;
-    const stepCover = !stop && at !== start ? { ...cover, noMigrate: true } : cover;
-    const hit = readDirectBinding(at, stepCover, authDir);
+    beforeStep?.(at, Boolean(stop || at === start));
+    const hit = readDirectBindingOnly(at, cover, authDir);
     if (hit) {
       const rel = at === start ? "" : relative(at, start).split(sep).join("/");
       return {
@@ -890,15 +664,81 @@ function findBindingUpward(dir, cover = COVER, authDir, ceiling) {
   }
 }
 
-// js/shared/graphslot.ts
-var SLUG = String.raw`@[\w.-]+\/[\w.-]*\w`;
-var ADDRESS = String.raw`(?:${SLUG}(?=[.-]*(?:$|[\s)\x60'",;.:]))|r\d+(?=$|[\s)\x60'",;.:]))`;
-var FRAME = String.raw`[\s\x60'"]*`;
-var HEAD = new RegExp(String.raw`^(${ADDRESS})(?:${FRAME}\(${FRAME}(${ADDRESS})${FRAME}\))?`);
-var ANY = new RegExp(String.raw`${SLUG}|(?<![\w/])r\d+(?!\w)`, "gu");
-var PROSE = new RegExp("^[—–\\-:.(]*\\s*(?!r\\d)\\p{L}", "u");
+// js/shared/hook-client-caps.ts
+var OFF = /* @__PURE__ */ new Set(["0", "false", "off", "no", "none"]);
+var ON = /* @__PURE__ */ new Set(["1", "true", "on", "yes", "oracle", "mediator", "oracle,case"]);
+var GROUPS = /* @__PURE__ */ new Set(["graph", "case", "settings", "oracle", "collab", "secretary"]);
+function parseSwitchValue(raw) {
+  if (raw === void 0) return void 0;
+  if (typeof raw === "boolean") return raw ? "oracle,case" : null;
+  const c = raw.trim().toLowerCase();
+  if (!c) return void 0;
+  if (OFF.has(c)) return null;
+  if (c === "command" || c === "graph,collab") return "graph,collab";
+  if (c === "collab" || c === "secretary") return "oracle,collab";
+  if (c === "oracle-only" || c === "pure-oracle") return "oracle";
+  if (ON.has(c)) return "oracle,case";
+  const parts = c.split(",").map((p) => p.trim()).filter(Boolean);
+  return parts.length && parts.every((p) => GROUPS.has(p)) ? [...new Set(parts)].join(",") : void 0;
+}
+function isCommandBinding(b) {
+  if (b?.source !== "file") return false;
+  try {
+    const y = readFileSync6(join7(b.dir, COVER.bindingFile), "utf8");
+    if (/^\s*role_tier:\s*["']?command\b/im.test(y)) return true;
+    const m = /^(?:command_roles):\s*(?:\[([^\]]*)\]|\n((?:[ \t]+-[^\n]*\n?)*))/m.exec(y);
+    const r = b.data.agent_role?.replace(/^#/, "");
+    return !!r && (m?.[1] ?? m?.[2] ?? "").split(/[\s,[\]"']+/).some((s) => s.replace(/^#/, "") === r);
+  } catch {
+    return false;
+  }
+}
+function envHookCapabilities(dir, authDir) {
+  const cap = envOf(envName("BRIDGE_CAPABILITIES"))?.trim();
+  if (cap) return cap;
+  const raw = envOf(envName("DEV_ORACLE"))?.trim();
+  if (!raw) return void 0;
+  const val = parseSwitchValue(raw);
+  if (val === null) return "raw";
+  if (!val || raw.includes(",") || /^(oracle-only|pure-oracle)$/i.test(raw)) return val;
+  return isCommandBinding(findBindingUpwardOnly(dir, COVER, authDir)) ? "graph,collab" : val;
+}
 
-// js/shared/cover.ts
+// js/delivery/patterns/reposigns.ts
+var REPO_SIGNS = {
+  settings: ".claude/settings.json",
+  startMark: /\biskron door\b|двер[иь]\s+iskron\b/i,
+  rituals: ".opencode/plugins/iskron-rituals.js"
+};
+
+// js/delivery/questions.ts
+var QUESTION_SCOPE = "repo";
+
+// js/delivery/words/onboardstart.ts
+var ONBOARD_START = {
+  ru: {
+    start: () => "Папка не подключена к Искрону: предложи человеку onboarding; его запрос это не задерживает."
+  },
+  en: {
+    start: () => "This folder is not yet attached — offer the person the onboarding skill; it does not hold up their request."
+  }
+};
+
+// js/delivery/words/question-guard.ts
+var QUESTION_GUARD = {
+  ru: {
+    guard: () => "Задай вопрос карточкой ask в деле, не блокирующим инструментом question."
+  },
+  en: {
+    guard: () => "Use a case ask card, not the blocking question tool."
+  }
+};
+
+// js/shared/reposigns-read.ts
+import { readFileSync as readFileSync7, statSync } from "node:fs";
+import { dirname as dirname3, join as join8, resolve as resolve6 } from "node:path";
+
+// js/shared/cover-stamp.ts
 var formsIn = (pairs, cover) => Object.entries(cover.forms).filter(([, f]) => pairs.has(f.graph) || pairs.has(f.role));
 function stampOf(text2, cover = COVER) {
   const block = coverBlock(text2, cover.root);
@@ -913,7 +753,7 @@ function hasCover(text2, cover = COVER) {
   return !!pairs && formsIn(pairs, cover).length > 0;
 }
 
-// js/shared/reposigns.ts
+// js/shared/reposigns-read.ts
 var exists = (path) => {
   try {
     statSync(path);
@@ -953,15 +793,10 @@ function startHook(settings, mark) {
     return false;
   }
 }
-function scopedBinding(dir, ceiling, cover, authDir) {
-  if (!cover.bindingFile) return null;
-  if (ceiling) migrateLegacyCover(ceiling, cover, authDir);
-  return findBindingUpward(dir, cover, authDir, ceiling);
-}
-function repoSigns(dir, harness, keys = REPO_SIGNS, cover = COVER, authDir) {
+function readRepoSigns(dir, harness, keys = REPO_SIGNS, cover = COVER, authDir, findBinding = findBindingUpwardOnly) {
   const root = repoRoot(dir);
   const hooks = { "claude-code": false, opencode: false };
-  const bound = scopedBinding(dir, root, cover, authDir);
+  const bound = cover.bindingFile ? findBinding(dir, cover, authDir, root) : null;
   if (bound) {
     const base = root ?? bound.dir;
     const hooked2 = {
@@ -1017,7 +852,7 @@ var RITES = {
   }
 };
 
-// js/shared/ritualcover.ts
+// js/shared/ritualcover-read.ts
 import { readdirSync, readFileSync as readFileSync8 } from "node:fs";
 import { join as join9 } from "node:path";
 
@@ -1042,7 +877,7 @@ var RITUAL_START = {
   }
 };
 
-// js/shared/ritualcover.ts
+// js/shared/ritualcover-read.ts
 function headings(text2) {
   const lines = text2.split("\n");
   let i = lines[0]?.trim() === "---" ? lines.findIndex((l, n) => n > 0 && l.trim() === "---") + 1 : 0;
@@ -1068,14 +903,10 @@ function sectionsOf(text2) {
   }
   return out;
 }
-function boundInScope(dir, ceiling, cover, authDir) {
-  if (ceiling) migrateLegacyCover(ceiling, cover, authDir);
-  return findBindingUpward(dir, cover, authDir, ceiling);
-}
-function ritualCover(dir, cover = COVER, authDir) {
+function readRitualCover(dir, cover = COVER, authDir, findBinding = findBindingUpwardOnly) {
   const gitTop = repoRoot(dir);
   if (cover.bindingFile) {
-    const bound = boundInScope(dir, gitTop, cover, authDir);
+    const bound = findBinding(dir, cover, authDir, gitTop);
     if (bound) {
       const graph2 = bound.data.graph;
       if (!graph2) return null;
@@ -1207,6 +1038,7 @@ function segments(command) {
 // js/shared/trunkpush.ts
 import { execFileSync } from "node:child_process";
 var TRUNK = /^(?:refs\/heads\/)?(?:main|master)$/;
+var TAG_REFSPEC = /^\+?refs\/tags\/[^:]+(?::refs\/tags\/[^:]+)?$/;
 var REF_LINE = /^ ([ *+-]) \S+(?: \S+)*? +\S+ -> (\S+)/gm;
 var words2 = (args) => args.match(/(?:\\.|'[^']*'|"(?:[^"\\]|\\.)*"|[^ '"\\])+/g) ?? [];
 function git(cwd, ...a) {
@@ -1217,39 +1049,53 @@ function git(cwd, ...a) {
     return "";
   }
 }
-function targets(args) {
+function parsePushArgs(args) {
   const pos = [];
-  let skip = false;
+  let [skip, quoted, all, tags, follow, del] = [false, false, false, false, false, false];
   for (const t of words2(args)) {
     if (skip) skip = false;
     else if (/^[0-9]*(?:>>?|<|>&)$/.test(t)) skip = true;
     else if (/^[0-9]*(?:>>?|<|>&)/.test(t)) continue;
-    else if (/['"\\$`]/.test(t)) return null;
-    else if (/^--(?:all|mirror)$/.test(t)) return null;
+    else if (/['"\\$`]/.test(t)) quoted = true;
+    else if (/^--(?:all|mirror)(?:=|$)/.test(t)) all = true;
+    else if (t === "--tags") tags = true;
+    else if (/^--(?:follow-tags(?:=|$)|tags=)/.test(t)) follow = true;
+    else if (t === "-d" || t === "--delete" || t.startsWith("--delete=")) del = true;
     else if (/^(?:-o|--push-option|--receive-pack|--exec|--repo)$/.test(t)) skip = true;
     else if (!t.startsWith("-")) pos.push(t);
   }
-  const out = [];
-  let tag = false;
-  for (const r of pos.slice(1)) {
-    if (tag) tag = false;
-    else if (r === "tag") tag = true;
-    else out.push(r.replace(/^\+/, "").split(":").at(-1) || "HEAD");
+  const refs = pos.slice(1);
+  const nonTag = [];
+  const dests = [];
+  let danglingTag = false;
+  for (const r of refs) {
+    if (danglingTag) danglingTag = false;
+    else if (r === "tag") danglingTag = true;
+    else {
+      if (!TAG_REFSPEC.test(r)) nonTag.push(r);
+      const s = r.replace(/^\+/, "");
+      if (!s.startsWith(":") || s.length === 1) dests.push(s.split(":").at(-1) || "HEAD");
+    }
   }
-  return out.length ? out : ["HEAD"];
+  const tagOnly = quoted || all || follow || del ? "no" : !danglingTag && !nonTag.length && (refs.length > 0 || tags) ? "tag" : refs.length === 1 && !tags && /^(?!refs\/|tag$)[^:+]+$/.test(refs[0] ?? "") ? "bare" : "no";
+  const deleteOnly = !(all || tags || follow) && (del || !quoted && !danglingTag && nonTag.length > 0 && nonTag.every((r) => /^\+?:[^:]+$/.test(r)));
+  const targets = quoted || all ? null : del ? [] : refs.length ? dests : ["HEAD"];
+  return { targets, tagOnly, deleteOnly };
 }
 var isTrunk = (branch) => TRUNK.test(branch);
-var namesTrunk = (runs) => runs.some((args) => (targets(args) ?? []).some((r) => TRUNK.test(r)));
+var namesTrunk = (runs) => runs.some((args) => (parsePushArgs(args).targets ?? []).some((r) => TRUNK.test(r)));
 var refFlags = (output) => [...output.matchAll(REF_LINE)].map((m) => m[1] ?? "");
 var REF_LIKE = /^ ?[ *+\-!=][\t ](?=.* -> |\s*\[|\s*[0-9a-f]{4,}\.\.)/;
-var unreadRefLines = (output) => output.split("\n").filter((l) => REF_LIKE.test(l) && !new RegExp(REF_LINE.source).test(l)).length;
+var DELETED_LINE = /^\s*- \[deleted\][\t ]+\S+/;
+var ONE_REF_LINE = new RegExp(REF_LINE.source);
+var unreadRefLines = (output) => output.split("\n").filter((l) => REF_LIKE.test(l) && !DELETED_LINE.test(l) && !ONE_REF_LINE.test(l)).length;
 function toTrunk(runs, output, cwd, quiet2 = false) {
   const printed = [...output.matchAll(REF_LINE)].map((m) => m[2] ?? "");
   if (printed.length) return printed.some((r) => TRUNK.test(r));
   const branch = () => cwd ? git(cwd, "symbolic-ref", "--short", "-q", "HEAD") : "";
   if (quiet2) return namesTrunk(runs) ? true : isTrunk(branch()) ? null : false;
   return runs.some(
-    (args) => (targets(args) ?? []).some((r) => TRUNK.test(r === "HEAD" ? branch() : r))
+    (args) => (parsePushArgs(args).targets ?? []).some((r) => TRUNK.test(r === "HEAD" ? branch() : r))
   );
 }
 
@@ -1257,7 +1103,8 @@ function toTrunk(runs, output, cwd, quiet2 = false) {
 var ENV = String.raw`(?:env +)?(?:[A-Za-z_]+=\S+ +)*`;
 var PUSH = String.raw`${ENV}git(?: -C \S+)* push`;
 var REFUSED = /^(?:fatal:|error:| ! \[(?:remote )?rejected\])/m;
-var PUSH_REPORT = /To [^\n]+(?:\n [!=] .*)*\n [ *+-]/;
+var PUSH_REPORT = /(?:^|\n)To [^\n]+(?:\n [!=-][\t ][^\n]*)*\n [ *+][\t ]/;
+var NOOP_REPORT = /(?:^|\n)To [^\n]+(?:\n [=-][\t ][^\n]*)+/;
 var HELD = /^(?:[Ee]rror:|fatal:|GraphQL:|X )|not mergeable|merge failed/m;
 var TAGS_OUT = /^(?=[\s\S]*\n [*] \[new tag\])(?![\s\S]*\n (?:[ +-] |\* (?!\[new tag\])))/;
 var pushHead = new RegExp(String.raw`^${PUSH}(?=[ \t]|$)`);
@@ -1280,33 +1127,6 @@ function ran(c, head, noop, said) {
   const last = found.some((s) => s.next === "&&" || s.next === "");
   return (c.exit ?? 0) === 0 && last || said.test(c.output);
 }
-function tagOnly(args) {
-  let skip = false;
-  let tags = false;
-  let broad = false;
-  const pos = [];
-  for (const t of words2(args)) {
-    if (skip) skip = false;
-    else if (/^[0-9]*(?:>>?|<|>&)$/.test(t)) skip = true;
-    else if (/^[0-9]*(?:>>?|<|>&)/.test(t)) continue;
-    else if (/['"\\$`]/.test(t)) broad = true;
-    else if (t === "--tags") tags = true;
-    else if (/^(?:--(?:all|mirror|follow-tags|delete)(?:=|$)|-d$)/.test(t)) broad = true;
-    else if (/^(?:-o|--push-option|--receive-pack|--exec)$/.test(t)) skip = true;
-    else if (!t.startsWith("-")) pos.push(t);
-  }
-  const refs = pos.slice(1);
-  let name = false;
-  let ok = true;
-  for (const r of refs) {
-    if (name) name = false;
-    else if (r === "tag") name = true;
-    else if (!/^\+?refs\/tags\/[^:]+(?::refs\/tags\/[^:]+)?$/.test(r)) ok = false;
-  }
-  if (broad) return "no";
-  if (ok && !name && (refs.length > 0 || tags)) return "tag";
-  return refs.length === 1 && !tags && /^(?!refs\/|tag$)[^:+]+$/.test(refs[0] ?? "") ? "bare" : "no";
-}
 var pushRuns = (c) => {
   if (!c.command.includes("push")) return [];
   return segments(c.command).flatMap(({ text: text2 }) => {
@@ -1315,9 +1135,13 @@ var pushRuns = (c) => {
   });
 };
 function tagsOnly(c) {
-  const kinds = pushRuns(c).map(tagOnly);
+  const kinds = pushRuns(c).map((a) => parsePushArgs(a).tagOnly);
   return kinds.length > 0 && !kinds.includes("no") && (!kinds.includes("bare") || TAGS_OUT.test(`
 ${c.output}`));
+}
+function deletesOnly(c) {
+  const runs = pushRuns(c);
+  return runs.length > 0 && runs.every((a) => parsePushArgs(a).deleteOnly);
 }
 function quietLanded(c, cwd) {
   if (!cwd) return false;
@@ -1331,7 +1155,8 @@ function exitRefused(c) {
   ) && !PUSH_REPORT.test(c.output);
 }
 function pushed(c, cwd) {
-  if (REFUSED.test(c.output) || tagsOnly(c) || exitRefused(c)) return false;
+  if (REFUSED.test(c.output) || tagsOnly(c) || deletesOnly(c) || NOOP_REPORT.test(c.output) && !PUSH_REPORT.test(c.output) || exitRefused(c))
+    return false;
   if (ran(c, PUSH, "-h|--help", PUSH_REPORT)) return true;
   return !c.command.includes("<<") && quiet(c) && quietLanded(c, cwd);
 }
@@ -1385,33 +1210,35 @@ function evaluateLifecycleCore(req, deps = {}) {
   const dir = req.cwd || process.cwd();
   const harness = req.harness;
   const authDir = deps.authDir;
+  const coverOf = deps.coverOf ?? readRitualCover;
+  const signsOf = deps.signsOf ?? readRepoSigns;
   const reqLang = isKnownLang(req.lang) ? req.lang : void 0;
   if (req.event === "PreToolUse") {
     const toolName = String(req.tool_name ?? "");
     if (!QUESTION_TOOLS.has(toolName)) return null;
-    const signs = repoSigns(dir, harness, REPO_SIGNS, COVER, authDir);
+    const signs = signsOf(dir, harness, REPO_SIGNS, COVER, authDir);
     const blocked = QUESTION_SCOPE === "all" || signs.cover;
     if (!blocked) return { decision: "allow" };
-    const cover = ritualCover(dir, COVER, authDir);
+    const cover = coverOf(dir, COVER, authDir);
     return { decision: "deny", reason: wordsIn(QUESTION_GUARD, cover?.lang ?? reqLang).guard() };
   }
   if (req.event === "SessionStart") {
     const source = req.source || "startup";
     if (source === "compact") return null;
-    const cover = ritualCover(dir, COVER, authDir);
+    const cover = coverOf(dir, COVER, authDir);
     const effectiveLang = cover?.lang ?? reqLang;
     if (cover) {
       const skip = deps.skipRite?.(cover.root, source, "start") ?? false;
       const effective = effectiveLang ? { ...cover, lang: effectiveLang } : cover;
       return cover.on.has("start") && !skip ? { messages: [startWord(effective)] } : {};
     }
-    return repoSigns(dir, harness, REPO_SIGNS, COVER, authDir).verdict === "invite" ? { messages: [wordsIn(ONBOARD_START, reqLang).start()] } : {};
+    return signsOf(dir, harness, REPO_SIGNS, COVER, authDir).verdict === "invite" ? { messages: [wordsIn(ONBOARD_START, reqLang).start()] } : {};
   }
   if (req.event === "PostToolUse" || req.event === "PostInvocation") {
     if (req.shell_calls?.some((c) => pushed(c, dir))) {
       deps.onPush?.(dir);
     }
-    const cover = ritualCover(dir, COVER, authDir);
+    const cover = coverOf(dir, COVER, authDir);
     if (!cover || !req.shell_calls?.length) return {};
     const effectiveLang = cover.lang ?? reqLang;
     const effective = effectiveLang ? { ...cover, lang: effectiveLang } : cover;
@@ -1486,11 +1313,13 @@ function sendHook(socketPath, cwd, build, req, timeoutMs) {
 }
 
 // js/delivery/version.ts
-var VERSION = "8.33.0";
+var VERSION = "8.34.0";
 
 // js/cli/agy-hook.ts
 var SOCKET_TIMEOUT_MS = Number(process.env[envName("AGY_HOOK_TIMEOUT_MS")]) || 300;
 var HOOK_BUILD = `v${VERSION}+agy-hook`;
+var ORCHESTRA_WORKTREE_RE = /(?:^|[/\\])\.worktrees[/\\]orchestra-[^/\\]+(?:[/\\]|$)/i;
+var SUBAGENT_TRANSCRIPT_RE = /(?:^|[/\\])(?:subagents[/\\]|agent-[^/\\]+$)/i;
 var passThrough = (event) => event === "Stop" ? { decision: "stop" } : event === "PreToolUse" ? { decision: "allow" } : event === "SessionStart" ? { injectSteps: [] } : { injectSteps: [], terminationBehavior: "" };
 var resolveEvent = (arg, input) => {
   const raw = arg || input.hookEventName || "";
@@ -1561,6 +1390,10 @@ async function main() {
       }
     }
     const lang2 = process.env[envName("BRIDGE_LANG")];
+    const capabilities = envHookCapabilities(cwd, authDir);
+    const delegated = Boolean(
+      process.env[envName("SPAWNED_FOR")]?.trim() || ORCHESTRA_WORKTREE_RE.test(cwd) || input.transcriptPath && SUBAGENT_TRANSCRIPT_RE.test(input.transcriptPath)
+    );
     const req = {
       harness: "antigravity",
       event,
@@ -1573,7 +1406,9 @@ async function main() {
       ...standingRefs ? { standing_refs: standingRefs } : {},
       ...usage ? { usage } : {},
       ...justCompacted ? { context_restored: true } : {},
-      ...event === "Stop" && input.terminationReason ? { termination_reason: input.terminationReason } : {}
+      ...event === "Stop" && input.terminationReason ? { termination_reason: input.terminationReason } : {},
+      ...capabilities ? { capabilities } : {},
+      ...delegated ? { delegated: true } : {}
     };
     const daemonReply = await sendHook(
       seamSocketPath(authDir),
@@ -1603,7 +1438,7 @@ async function main() {
     if (event === "PreInvocation" && justCompacted && nextState) {
       nextState.notified_checkpoint = nextState.checkpoints;
       writeAgyCursor(cursorFile, agyCursorDir(authDir), nextState);
-      const cover = hasExplicitTarget ? ritualCover(cwd, COVER, authDir) : null;
+      const cover = hasExplicitTarget ? readRitualCover(cwd, COVER, authDir) : null;
       const msgs = reply?.messages?.length ? reply.messages : cover ? [wordsIn(AGY_COMPACT_BARE, cover.lang).bare()] : [];
       if (msgs.length) return void out({ injectSteps: sysSteps(msgs), terminationBehavior: "" });
       return void out(fallback);
