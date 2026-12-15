@@ -19,7 +19,6 @@ export interface HelperServiceCounts {
   platformTokens: number;
   byokTokens: number;
   amount: number;
-  byokEstimatedAmount?: number;
 }
 
 export interface MediatorHelperUsage {
@@ -146,13 +145,11 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
         kind === "oracle"
           ? `Оракул памяти (${tool("oracle")})`
           : `Секретарь дел (${tool("collab")})`;
-      const fmtByokRu = (s: HelperServiceCounts) =>
-        (s.byokEstimatedAmount ?? 0) > 0
-          ? `оплачено по своему ключу (~${fmtGroup(s.byokEstimatedAmount ?? 0, " ")} ₽ по ставкам каталога)`
-          : "оплачено по своему ключу";
+      const fmtPlatRub = (amt: number) =>
+        amt >= 0.5 ? `, ${fmtGroup(amt, " ")} ₽` : amt > 0 ? ", < 1 ₽" : "";
       const fmtSvc = (s: HelperServiceCounts) =>
         s.byokTokens > 0
-          ? `${fmtGroup(s.totalTokens, " ")} токенов всего (платформа: ${fmtGroup(s.platformTokens, " ")}${s.amount > 0 ? `, ${fmtGroup(s.amount, " ")} ₽` : ""}; свой ключ: ${fmtGroup(s.byokTokens, " ")} — ${fmtByokRu(s)})`
+          ? `${fmtGroup(s.totalTokens, " ")} токенов всего (платформа: ${fmtGroup(s.platformTokens, " ")}${fmtPlatRub(s.amount)}; свой ключ: ${fmtGroup(s.byokTokens, " ")} — оплачено по своему ключу)`
           : `${fmtGroup(s.totalTokens, " ")} токенов`;
       const workNote =
         "Оракул памяти ведёт и связывает память проекта, прошлые решения и контекст на быстрых лёгких моделях вместо перечитывания десятков схем и карточек дорогой основной моделью, а Секретарь дел фильтрует фоновый шум дел и будит основную сессию только ради настоящего решения — это экономит и деньги в тяжёлой основной модели, и когнитивную нагрузку человека в рабочей сессии.";
@@ -248,13 +245,11 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
         kind === "oracle"
           ? `Memory Oracle (${tool("oracle")})`
           : `Case Secretary (${tool("collab")})`;
-      const fmtByokEn = (s: HelperServiceCounts) =>
-        (s.byokEstimatedAmount ?? 0) > 0
-          ? `paid via own key (~${fmtGroup(s.byokEstimatedAmount ?? 0, ",")} RUB at catalog rates)`
-          : "paid via own key";
+      const fmtPlatEn = (amt: number) =>
+        amt >= 0.5 ? `, ${fmtGroup(amt, ",")} RUB` : amt > 0 ? ", < 1 RUB" : "";
       const fmtSvc = (s: HelperServiceCounts) =>
         s.byokTokens > 0
-          ? `${fmtGroup(s.totalTokens, ",")} total tokens (platform: ${fmtGroup(s.platformTokens, ",")}; own key: ${fmtGroup(s.byokTokens, ",")} — ${fmtByokEn(s)})`
+          ? `${fmtGroup(s.totalTokens, ",")} total tokens (platform: ${fmtGroup(s.platformTokens, ",")}${fmtPlatEn(s.amount)}; own key: ${fmtGroup(s.byokTokens, ",")} — paid via own key)`
           : `${fmtGroup(s.totalTokens, ",")} tokens`;
       const workNote =
         "Memory Oracle maintains and links project memory, prior decisions, and context on fast lightweight models instead of re-reading dozens of schemas in an expensive primary model, while Case Secretary filters background case noise and wakes the main session only for real decisions — saving both money in the heavy primary model and the human's cognitive load in the main session.";

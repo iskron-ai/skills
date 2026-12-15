@@ -1,6 +1,12 @@
 // Mechanical read-only fence on personal mind and account/org/admin settings for delegated
 // sessions: satellite_of subagents (--satellite) and spawned_for background workers (#13171, #13173, #13174).
-import { COVER, MIND_FENCE, tool } from "../delivery/index.ts";
+import {
+  COVER,
+  MIND_FENCE,
+  REALITY_DELTA_HEADER_RE,
+  REALITY_NOT_FOUND_RE,
+  tool,
+} from "../delivery/index.ts";
 import { findBindingUpward } from "../shared/binding.ts";
 import { words } from "../shared/lang.ts";
 import { sessionCwd } from "../shared/scope.ts";
@@ -54,14 +60,18 @@ export function hasCompanionSliceAttr(args: Record<string, unknown>): boolean {
 
 function collectMutatedNodeIds(name: string, args: Record<string, unknown>): string[] {
   const ids: string[] = [];
+  const histAct =
+    name === tool("history") || name === "history" ? String(args.action ?? "").trim() : "";
   if (
     name === tool("update") ||
     name === tool("delete_node") ||
     name === "update" ||
-    name === "delete_node"
+    name === "update_node" ||
+    name === "delete_node" ||
+    histAct === "restore_node"
   ) {
     const id = String(args.node_id ?? "").trim();
-    if (id) ids.push(id);
+    ids.push(id || "?");
   } else if ((name === tool("batch") || name === "batch") && Array.isArray(args.operations)) {
     for (const op of args.operations) {
       const row = op as { action?: unknown; params?: unknown };
@@ -79,17 +89,68 @@ function collectMutatedNodeIds(name: string, args: Record<string, unknown>): str
   return ids;
 }
 
+function collectRevertEvents(name: string, args: Record<string, unknown>): unknown[] {
+  const out: unknown[] = [];
+  if (
+    (name === tool("history") || name === "history") &&
+    String(args.action ?? "").trim() === "revert"
+  ) {
+    out.push(args.event_id ?? args.to_event ?? "");
+  } else if (
+    (name === tool("batch") || name === "batch") &&
+    args.compensates !== undefined &&
+    args.compensates !== null
+  ) {
+    out.push(args.compensates);
+  }
+  return out;
+}
+
+async function nodeIdTouchesCompanion(realm: string, rawId: string): Promise<boolean> {
+  const trimmed = rawId.trim().replace(/^#/, "");
+  if (!trimmed || trimmed === "?") return true;
+  const ref = /^\d+$/.test(trimmed) ? `#${trimmed}` : trimmed;
+  const looked = await callTool(tool("look"), { realm, node_id: ref });
+  if (looked.isError) return !REALITY_NOT_FOUND_RE.test(looked.text);
+  return isCompanionLookCard(looked.text);
+}
+
+async function revertTouchesCompanion(realm: string, eventId: unknown): Promise<boolean> {
+  const ev = String(eventId ?? "").trim();
+  if (!ev) return true;
+  const delta = await callTool(tool("history"), { realm, action: "delta", event_id: eventId });
+  if (delta.isError) return true;
+  const cleanLines = delta.text
+    .split(/\r?\n/)
+    .filter((l) => !REALITY_DELTA_HEADER_RE.test(l))
+    .join("\n");
+  if (/"slice"\s*:\s*"companion"|\bslice:\s*companion\b/i.test(cleanLines)) return true;
+  const ids = new Set<string>();
+  for (const m of cleanLines.matchAll(/#(\d+)\b/g)) {
+    if (m[1] && m[1] !== ev) ids.add(m[1]);
+  }
+  for (const m of cleanLines.matchAll(
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+  )) {
+    if (m[0]) ids.add(m[0]);
+  }
+  for (const id of ids) {
+    if (await nodeIdTouchesCompanion(realm, id)) return true;
+  }
+  return false;
+}
+
 export async function targetsExistingCompanionNode(
   realm: string,
   name: string,
   args: Record<string, unknown>,
 ): Promise<boolean> {
   if (!realm) return false;
-  const ids = collectMutatedNodeIds(name, args);
-  for (const rawId of ids) {
-    const ref = /^\d+$/.test(rawId) ? `#${rawId}` : rawId;
-    const looked = await callTool(tool("look"), { realm, node_id: ref });
-    if (!looked.isError && isCompanionLookCard(looked.text)) return true;
+  for (const rawId of collectMutatedNodeIds(name, args)) {
+    if (await nodeIdTouchesCompanion(realm, rawId)) return true;
+  }
+  for (const ev of collectRevertEvents(name, args)) {
+    if (await revertTouchesCompanion(realm, ev)) return true;
   }
   return false;
 }
@@ -158,16 +219,21 @@ export async function refuseDelegatedMindWrite(msg: JsonRpcMessage): Promise<boo
   if (act === "?") return false;
 
   if (tier === "root") {
+    const isHistNodeMut = name === tool("history") && (act === "revert" || act === "restore_node");
     const isNodeMut =
       ADD_KINDS.some((k) => name === tool(k)) ||
       name === tool("update") ||
       name === tool("delete_node") ||
-      name === tool("batch");
+      name === tool("batch") ||
+      isHistNodeMut;
     if (!isNodeMut) return false;
     const hasAttr = hasCompanionSliceAttr(args);
     const needsLook =
       !hasAttr &&
-      (name === tool("update") || name === tool("delete_node") || name === tool("batch"));
+      (name === tool("update") ||
+        name === tool("delete_node") ||
+        name === tool("batch") ||
+        isHistNodeMut);
     if (!hasAttr && !needsLook) return false;
     const target = String(args.realm ?? "").trim() || state.standing?.realm || "";
     if (!target || !(await isMindRealm(target))) return false;

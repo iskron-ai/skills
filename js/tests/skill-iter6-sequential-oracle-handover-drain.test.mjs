@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -291,23 +292,59 @@ test("#13219: sequential 1-call-per-turn oracle discipline, no-neighbor default,
   assert.match(skill("work"), /TimerCondition/);
 });
 
-test("#13231: root session cannot create, update, or delete attrs.slice='companion' nodes in personal mind while slice='agents' stays writable", async (t) => {
+// Mock provenance (#3600 rows 5–6):
+// - iskron_look card format ("  ОПИСАНИЕ:\n⟦...⟧\n\n  АТРИБУТЫ:\n  slice: <val>") observed live on
+//   iskron_look(realm="mind", node_id="#96") v2 & iskron_look(realm="@nks/nks-dev", node_id="#13050") v2 (nks-mcp 2026-12-15);
+// - iskron_history(action="delta") format ("Дельта события #N...\n  узел #88...") observed on nks-mcp & iskron-yaml-pivot.test.mjs (#12886).
+test("#13231: root session & local oracle cannot create, update, batch(update_node/compensates), delete, or history(revert/restore_node) slice='companion' in mind (fail-closed on look error)", async (t) => {
   let addedCount = 0;
   let updatedCount = 0;
+  let deletedCount = 0;
+  let batchCount = 0;
+  let histMutCount = 0;
+  let failLook = false;
   const fake = await startFakeNks({
     pat: PAT,
     callResults: {
-      iskron_look: (msg) => ({
-        content: [
-          {
-            type: "text",
-            text:
-              String(msg.params?.arguments?.node_id ?? "").replace(/^#/, "") === "88"
-                ? "🗒 Промт Спутника (#88, phenomenon, v4)\n  ОПИСАНИЕ:\n⟦\nПривет\n⟧\n  АТРИБУТЫ:\n  slice: companion"
-                : "🤖 Правило агентам (#36, phenomenon, v1)\n  ОПИСАНИЕ:\n⟦\nПравило\n⟧\n  АТРИБУТЫ:\n  slice: agents",
-          },
-        ],
-      }),
+      iskron_look: (msg) => {
+        if (failLook) {
+          return {
+            isError: true,
+            content: [{ type: "text", text: "Ошибка: Отказано (503): upstream unavailable" }],
+          };
+        }
+        const id = String(msg.params?.arguments?.node_id ?? "").replace(/^#/, "");
+        if (id === "404") {
+          return {
+            isError: true,
+            content: [{ type: "text", text: "Ошибка: Узел #404 не найден (not found)" }],
+          };
+        }
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                id === "88"
+                  ? "🗒 Промт Спутника (#88, phenomenon, v4)\n  ОПИСАНИЕ:\n⟦\nПривет\n⟧\n\n  АТРИБУТЫ:\n  slice: companion"
+                  : "🤖 Правило агентам (#36, phenomenon, v1)\n  ОПИСАНИЕ:\n⟦\nПравило\n⟧\n\n  АТРИБУТЫ:\n  slice: agents",
+            },
+          ],
+        };
+      },
+      iskron_history: (msg) => {
+        const act = String(msg.params?.arguments?.action ?? "");
+        if (act === "delta") {
+          const ev = String(msg.params?.arguments?.event_id ?? "");
+          const body =
+            ev === "137358"
+              ? "Дельта события #137358:\n  изменён узел #88 (🗒 Промт Спутника)"
+              : "Дельта события #100:\n  изменён узел #36 (🤖 Правило агентам)";
+          return { content: [{ type: "text", text: body }] };
+        }
+        histMutCount++;
+        return { content: [{ type: "text", text: "Откат выполнен" }] };
+      },
       iskron_add_phenomenon: () => {
         addedCount++;
         return { content: [{ type: "text", text: "Создан phenomenon #99" }] };
@@ -316,14 +353,108 @@ test("#13231: root session cannot create, update, or delete attrs.slice='compani
         updatedCount++;
         return { content: [{ type: "text", text: "Узел изменён" }] };
       },
+      iskron_delete_node: () => {
+        deletedCount++;
+        return { content: [{ type: "text", text: "Узел удалён" }] };
+      },
+      iskron_batch: () => {
+        batchCount++;
+        return { content: [{ type: "text", text: "Пакет применён" }] };
+      },
     },
   });
   Object.assign(fake.state, {
-    tools: "look,add_phenomenon,update,delete_node,batch"
+    tools: "look,history,add_phenomenon,update,delete_node,batch"
       .split(",")
       .map((s) => ({ name: `iskron_${s}`, description: s, inputSchema: { type: "object" } })),
     structured: true,
   });
+
+  // Minimal fake LLM proxy for local iskron_oracle trying batch(update_node) on mind #88:
+  let llmStep = 0;
+  const seenGuardFeedback = [];
+  const llm = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      res.setHeader("content-type", "application/json");
+      if (req.url?.startsWith("/api/models/v1/models")) {
+        res.end(JSON.stringify({ data: [{ id: "deepseek-v4.1-flash" }] }));
+        return;
+      }
+      const parsed = JSON.parse(body || "{}");
+      const msgs = parsed.messages ?? [];
+      for (const m of msgs) {
+        if (m.role === "tool" && typeof m.content === "string") seenGuardFeedback.push(m.content);
+      }
+      llmStep++;
+      if (!parsed.tools) {
+        res.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    branch: "record",
+                    attention: "awareness",
+                    slices: ["minding"],
+                    tier: "craft",
+                    agent_capsule: "none",
+                    search_phrase: "",
+                    rationale: "write mind",
+                  }),
+                },
+              },
+            ],
+          }),
+        );
+        return;
+      }
+      if (llmStep === 2) {
+        res.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: null,
+                  tool_calls: [
+                    {
+                      id: "tc-batch-88",
+                      type: "function",
+                      function: {
+                        name: "iskron_batch",
+                        arguments: JSON.stringify({
+                          realm: "mind",
+                          operations: [
+                            {
+                              action: "update_node",
+                              params: {
+                                node_id: "#88",
+                                basis_version: 4,
+                                description: "Переписал промт батчем",
+                              },
+                            },
+                          ],
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        );
+        return;
+      }
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { content: "Промт Спутника ставит только человек." } }],
+        }),
+      );
+    });
+  });
+  await new Promise((r) => llm.listen(0, "127.0.0.1", r));
+
   const box = mkdtempSync(join(tmpdir(), "iter6-companion-fence-"));
   const [authDir, cwd] = [join(box, "auth"), join(box, "repo")];
   for (const d of [authDir, cwd]) mkdirSync(d, { recursive: true });
@@ -334,61 +465,132 @@ test("#13231: root session cannot create, update, or delete attrs.slice='compani
     ISKRON_BRIDGE_NO_BROWSER: "1",
     ISKRON_BRIDGE_NO_DAEMON: "1",
     ISKRON_BRIDGE_NO_UPDATE: "1",
+    ISKRON_ORACLE_LOCAL_ONLY: "1",
+    ISKRON_ORACLE_API_BASE: `http://127.0.0.1:${llm.address().port}/api`,
   };
   const root = spawnThin(FILE, fake.mcpUrl, authDir, cwd, env);
+  const narrow = spawnThin(FILE, fake.mcpUrl, authDir, cwd, env, ["--capabilities", "oracle"]);
   t.after(async () => {
-    await root.stop();
+    await Promise.all([root.stop(), narrow.stop()]);
+    llm.closeAllConnections?.();
+    llm.close();
     await fake.stop();
     rmSync(box, { recursive: true, force: true });
   });
-  await init(root);
+  await Promise.all([init(root), init(narrow)]);
 
-  // 1. Creating slice:companion in mind from root session is blocked:
-  const addComp = await root.call("tools/call", {
-    name: "iskron_add_phenomenon",
-    arguments: {
-      realm: "mind",
-      name: "Сам себе промт",
-      attrs: { slice: "companion" },
-    },
+  const expectBlocked = async (client, name, args) => {
+    const ans = await client.call("tools/call", { name, arguments: args });
+    assert.equal(ans.result?.isError, true, `${name} should be blocked: ${JSON.stringify(ans)}`);
+    assert.match(textOf(ans), /\/me\/companion|\/prompt/);
+  };
+
+  // 1. Direct add_phenomenon, update, delete_node on slice:companion (#88):
+  await expectBlocked(root, "iskron_add_phenomenon", {
+    realm: "mind",
+    name: "Сам себе промт",
+    attrs: { slice: "companion" },
   });
-  assert.equal(addComp.result?.isError, true);
-  assert.match(textOf(addComp), /\/me\/companion|\/prompt/);
+  await expectBlocked(root, "iskron_update", {
+    realm: "mind",
+    node_id: "#88",
+    description: "Переписал промт",
+  });
+  await expectBlocked(root, "iskron_delete_node", { realm: "mind", node_id: "#88" });
+
+  // 2. iskron_batch with update_node, delete_node, add_phenomenon, and compensates:
+  await expectBlocked(root, "iskron_batch", {
+    realm: "mind",
+    operations: [
+      { action: "update_node", params: { node_id: "#88", basis_version: 4, description: "Батч" } },
+    ],
+  });
+  await expectBlocked(root, "iskron_batch", {
+    realm: "mind",
+    operations: [{ action: "delete_node", params: { node_id: "#88" } }],
+  });
+  await expectBlocked(root, "iskron_batch", {
+    realm: "mind",
+    operations: [
+      { action: "add_phenomenon", params: { name: "Промт", attrs: { slice: "companion" } } },
+    ],
+  });
+  await expectBlocked(root, "iskron_batch", {
+    realm: "mind",
+    compensates: 137358,
+    operations: [],
+  });
+
+  // 3. iskron_history(revert | restore_node) touching #88:
+  await expectBlocked(root, "iskron_history", {
+    realm: "mind",
+    action: "revert",
+    event_id: 137358,
+  });
+  await expectBlocked(root, "iskron_history", {
+    realm: "mind",
+    action: "restore_node",
+    node_id: "#88",
+  });
+
+  // 4. Fail-closed when iskron_look fails with transient 503:
+  failLook = true;
+  await expectBlocked(root, "iskron_update", {
+    realm: "mind",
+    node_id: "#36",
+    description: "Во время 503",
+  });
+  failLook = false;
+
   assert.equal(addedCount, 0);
+  assert.equal(updatedCount, 0);
+  assert.equal(deletedCount, 0);
+  assert.equal(batchCount, 0);
+  assert.equal(histMutCount, 0);
 
-  // 2. Updating existing slice:companion node #88 in mind (even without attrs in args) is blocked:
-  const updComp = await root.call("tools/call", {
-    name: "iskron_update",
+  // 5. Local iskron_oracle inner loop attempting iskron_batch(update_node) on mind #88 is blocked:
+  const oraAns = await narrow.call("tools/call", {
+    name: "iskron_oracle",
     arguments: {
       realm: "mind",
-      node_id: "#88",
-      description: "Переписал промт",
+      what: "Обнови #88",
+      why: "тест",
+      provenance: "слово человека в этой сессии: поменяй",
     },
   });
-  assert.equal(updComp.result?.isError, true);
-  assert.match(textOf(updComp), /\/me\/companion|\/prompt/);
-  assert.equal(updatedCount, 0);
+  assert.equal(oraAns.error, undefined);
+  assert.equal(batchCount, 0, "local oracle must not execute batch(update_node) on #88");
+  assert.ok(
+    seenGuardFeedback.some((s) => /\/me\/companion|\/prompt/.test(s)),
+    `expected companion guard feedback in inner loop, got: ${JSON.stringify(seenGuardFeedback)}`,
+  );
 
-  // 3. Control: root session can still create/update slice:agents in mind:
+  // 6. Controls: slice:agents (#36) remains writable via add, update, batch(update_node), and history(revert):
   const addAgent = await root.call("tools/call", {
     name: "iskron_add_phenomenon",
-    arguments: {
-      realm: "mind",
-      name: "Правило для кодовых агентов",
-      attrs: { slice: "agents" },
-    },
+    arguments: { realm: "mind", name: "Правило агентам", attrs: { slice: "agents" } },
   });
   assert.ok(!addAgent.result?.isError, textOf(addAgent));
-  assert.equal(addedCount, 1);
-
   const updAgent = await root.call("tools/call", {
     name: "iskron_update",
-    arguments: {
-      realm: "mind",
-      node_id: "#36",
-      description: "Обновил правило",
-    },
+    arguments: { realm: "mind", node_id: "#36", description: "Обновил правило" },
   });
   assert.ok(!updAgent.result?.isError, textOf(updAgent));
+  const batchAgent = await root.call("tools/call", {
+    name: "iskron_batch",
+    arguments: {
+      realm: "mind",
+      operations: [{ action: "update_node", params: { node_id: "#36", description: "Батч #36" } }],
+    },
+  });
+  assert.ok(!batchAgent.result?.isError, textOf(batchAgent));
+  const revAgent = await root.call("tools/call", {
+    name: "iskron_history",
+    arguments: { realm: "mind", action: "revert", event_id: 100 },
+  });
+  assert.ok(!revAgent.result?.isError, textOf(revAgent));
+  assert.equal(addedCount, 1);
   assert.equal(updatedCount, 1);
+  assert.equal(batchCount, 1);
+  assert.equal(histMutCount, 1);
 });

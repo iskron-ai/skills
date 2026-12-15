@@ -10,7 +10,6 @@ export interface ServiceUsageItem {
   amount: number;
   byok_tokens_in: number;
   byok_tokens_out: number;
-  byok_estimated_amount: number;
 }
 
 /** Parsed per-service usage summary returned by GET /money/v1/me/usage?expand=service. */
@@ -46,9 +45,6 @@ export function serviceUsageOf(v: unknown): ServiceUsage | null {
       amount: numOrZero(row?.amount),
       byok_tokens_in: numOrZero(row?.byok_tokens_in),
       byok_tokens_out: numOrZero(row?.byok_tokens_out),
-      byok_estimated_amount: numOrZero(
-        row?.byok_estimated_amount ?? row?.byok_catalog_amount ?? row?.estimated_byok_amount,
-      ),
     });
   }
   return { items };

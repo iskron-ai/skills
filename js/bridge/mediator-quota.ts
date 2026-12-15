@@ -28,7 +28,6 @@ const emptyCounts = (): HelperServiceCounts => ({
   platformTokens: 0,
   byokTokens: 0,
   amount: 0,
-  byokEstimatedAmount: 0,
 });
 
 function addItem(dst: HelperServiceCounts, it: ServiceUsageItem): void {
@@ -38,8 +37,6 @@ function addItem(dst: HelperServiceCounts, it: ServiceUsageItem): void {
   dst.byokTokens += byok;
   dst.totalTokens += plat + byok;
   dst.amount += Math.max(0, it.amount);
-  dst.byokEstimatedAmount =
-    (dst.byokEstimatedAmount ?? 0) + Math.max(0, it.byok_estimated_amount ?? 0);
 }
 
 export function isUpstreamQuotaReply(reply: JsonRpcMessage | null | undefined): boolean {

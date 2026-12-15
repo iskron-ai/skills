@@ -216,14 +216,22 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
   let drainingCalls: Promise<void> | null = null;
   const drain = bindScope(
     (): Promise<void> =>
-      (drainingCalls ??= new Promise<void>((r) => setImmediate(r)).then(() =>
-        pending.size === 0
-          ? undefined
-          : Promise.race([
-              Promise.allSettled([...pending]),
-              sleep(mediatorInFlight > 0 ? MEDIATOR_HANDOVER_WAIT_MS : HANDOVER_WAIT_MS),
-            ]).then(() => {}),
-      )),
+      (drainingCalls ??= new Promise<void>((r) => setImmediate(r)).then(() => {
+        if (pending.size === 0) return undefined;
+        const ms = mediatorInFlight > 0 ? MEDIATOR_HANDOVER_WAIT_MS : HANDOVER_WAIT_MS;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const cap = new Promise<void>((r) => {
+          timer = setTimeout(r, ms);
+        });
+        return Promise.race([Promise.allSettled([...pending]), cap]).then(
+          () => {
+            if (timer !== undefined) clearTimeout(timer);
+          },
+          () => {
+            if (timer !== undefined) clearTimeout(timer);
+          },
+        );
+      })),
   );
   let leaving: Promise<void> | null = null;
   let markEnded!: () => void;
