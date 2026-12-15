@@ -613,6 +613,7 @@ const toolCalls = (file) =>
         .split("\n")
         .filter(Boolean)
         .map((l) => JSON.parse(l))
+        .filter((c) => c.name !== "iskron/person_said")
     : [];
 const starts = (log) => readFileSync(log, "utf8").trim().split("\n");
 
@@ -1506,6 +1507,43 @@ async function asideMessages(name, frames, n) {
 
 // #11439 review: pi with the real bridge — a seat beside in a second graph is heard by the
 // extension itself: the stand answer names no watchdog line to follow, and its frame enters a turn.
+test("real bridge pi: only interactive input marks the seat", async () => {
+  const fake = await startFakeNks({ pat: "nks_pat_person" });
+  await fake.control({ richTools: true });
+  const auth = mkdtempSync(join(SANDBOX, "person-"));
+  const rec = await session({
+    ISKRON_BRIDGE_PATH: BUILT_BRIDGE,
+    ISKRON_BRIDGE_URL: fake.mcpUrl,
+    ISKRON_BRIDGE_TOKEN: "nks_pat_person",
+    ISKRON_BRIDGE_AUTH_DIR: auth,
+    ISKRON_BRIDGE_NO_BROWSER: "1",
+    ISKRON_BRIDGE_DAEMON: "0",
+  });
+  try {
+    await rec.tools
+      .get("iskron_stand")
+      .execute(
+        "id",
+        { realm: "nks-dev", karta: 931, name: "person-pi" },
+        undefined,
+        () => {},
+        rec.ctx,
+      );
+    const marked = () => fake.state.calls.filter((c) => c.arguments?.person_said_at);
+    await rec.fire("input", { text: "injected", source: "extension" });
+    await rec.fire("input", { text: "rpc", source: "rpc" });
+    await delay(150);
+    assert.equal(marked().length, 0);
+    await rec.fire("input", { text: "human", source: "interactive" });
+    for (let i = 0; i < 50 && !marked().length; i++) await delay(100);
+    assert.ok(marked().length, "interactive input reaches the seat registration");
+    assert.equal(marked().at(-1).arguments.person_tracked, true);
+  } finally {
+    await rec.stop();
+    await fake.stop();
+  }
+});
+
 test("real bridge pi: a seat beside in a second graph — the extension hears it itself, its frame arrives", async () => {
   const fake = await startFakeNks({ pat: "nks_pat_beside" });
   await fake.control({ richTools: true });
