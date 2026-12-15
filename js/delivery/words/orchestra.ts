@@ -116,12 +116,12 @@ export interface OrchestraWords {
   describeReason: () => string;
 }
 
-const ORACLE_SINGLE_NODE_RU = `Уже известные из поручения или кода узлы читай в ${tool("oracle")} строго по одному узлу #N за вызов (без второго #N и без правил реальности в том же вызове).`;
-const ORACLE_SINGLE_NODE_EN = `Read node references already known from the assignment or code strictly one #N node per ${tool("oracle")} call (without bundling a second #N or reality rules into the same call).`;
+const ORACLE_SINGLE_NODE_RU = `Уже известные из поручения или кода узлы читай в ${tool("oracle")} строго по одному узлу #N за вызов без обхода соседей и без параллельного веера (не более одного вызова ${tool("oracle")} за ход модели, без второго #N и без правил реальности в том же вызове; при обновлении одного узла #N не вставляй посторонние номера #M в provenance и why).`;
+const ORACLE_SINGLE_NODE_EN = `Read node references already known from the assignment or code strictly one #N node per ${tool("oracle")} call without walking neighbors and with no parallel fan-out (at most one ${tool("oracle")} call per model turn, without bundling a second #N or reality rules; when updating a single #N node, keep extraneous #M numbers out of provenance and why).`;
 const HEADLESS_CONTINUITY_RU =
-  "Не запускай сторож watchdog-exit (сессию будит демон оркестратора), не взводи многоминутные таймеры schedule и не завершай ход промежуточной текстовой сводкой при незаблокированной работе: после строки partial сразу вызывай следующий инструмент вплоть до финального исхода ok или блокирующей карточки ask.";
+  "Не запускай сторож watchdog-exit (сессию будит демон оркестратора), не взводи многоминутные таймеры schedule (и не опрашивай субагентов серией schedule без TimerCondition) и не завершай ход промежуточной текстовой сводкой при незаблокированной работе: после строки partial сразу вызывай следующий инструмент вплоть до финального исхода ok или блокирующей карточки ask.";
 const HEADLESS_CONTINUITY_EN =
-  "Do not start watchdog-exit (the orchestrator daemon wakes the session), do not arm multi-minute schedule timers, and do not end the turn with an intermediate text summary while unblocked work remains: right after a partial line immediately call the next tool until the final ok outcome or a blocking ask card.";
+  "Do not start watchdog-exit (the orchestrator daemon wakes the session), do not arm multi-minute schedule timers (or poll subagents with repeated schedule timers without TimerCondition), and do not end the turn with an intermediate text summary while unblocked work remains: right after a partial line immediately call the next tool until the final ok outcome or a blocking ask card.";
 
 export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
   ru: {

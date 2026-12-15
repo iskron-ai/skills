@@ -2,7 +2,13 @@
 // (graph @nks/nks-dev: #10114, #4613, #12956, #12975; methodology: #477, #492, #831).
 import { MIND_FENCE, ORACLE_PATTERNS, ORACLE_WORDS, tool } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
-import { type ActorTier, isMindRealm, isMindRealmSync } from "./mind-fence.ts";
+import {
+  type ActorTier,
+  hasCompanionSliceAttr,
+  isMindRealm,
+  isMindRealmSync,
+  targetsExistingCompanionNode,
+} from "./mind-fence.ts";
 
 export type OracleBranch = "orient" | "ask" | "impact" | "record" | "design" | "reconcile";
 
@@ -173,9 +179,13 @@ export function guardOracleToolCall(
   opts?: { actorTier?: ActorTier; mindTarget?: boolean },
 ): string | null {
   if (!isOracleWriteCall(name, args)) return null;
+  const isMind = Boolean(opts?.mindTarget || isMindRealmSync(args.realm));
   const tier = opts?.actorTier;
-  if (tier && tier !== "root" && (opts?.mindTarget || isMindRealmSync(args.realm))) {
+  if (tier && tier !== "root" && isMind) {
     return words(MIND_FENCE).guardOracle(name, tier);
+  }
+  if (isMind && hasCompanionSliceAttr(args)) {
+    return words(MIND_FENCE).refuseCompanionPromptWrite(name);
   }
   if (READ_BRANCHES.has(branch)) {
     return words(ORACLE_WORDS).guardReadOnly(name, branch);
@@ -212,8 +222,16 @@ export async function guardOracleInnerCall(
   trigger: string | undefined,
   actorTier: ActorTier,
 ): Promise<string | null> {
-  const mindTarget =
-    isOracleWriteCall(name, args) && actorTier !== "root" ? await isMindRealm(args.realm) : false;
+  const isWrite = isOracleWriteCall(name, args);
+  const realmStr = String(args.realm ?? "").trim();
+  const mindTarget = isWrite && realmStr ? await isMindRealm(realmStr) : false;
+  if (
+    actorTier === "root" &&
+    mindTarget &&
+    (hasCompanionSliceAttr(args) || (await targetsExistingCompanionNode(realmStr, name, args)))
+  ) {
+    return words(MIND_FENCE).refuseCompanionPromptWrite(name);
+  }
   return guardOracleToolCall(name, args, branch, provenance, witness, trigger, {
     actorTier,
     mindTarget,

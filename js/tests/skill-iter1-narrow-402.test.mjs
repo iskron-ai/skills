@@ -466,7 +466,7 @@ test("full 402 (local and upstream iskron_oracle / iskron_collab) fetches GET /m
                       service: "secretary",
                       tokens_in: 60_000,
                       tokens_out: 15_000,
-                      amount: "6.00",
+                      amount: "0.25",
                       byok_tokens_in: 5_000,
                       byok_tokens_out: 0,
                     },
@@ -532,8 +532,9 @@ test("full 402 (local and upstream iskron_oracle / iskron_collab) fetches GET /m
       `expected secretary tokens ${expectedSecretaryTokens} in:\n${text}`,
     );
     if (expectByokNote) {
-      assert.match(text, /0 ₽ · свой ключ/);
+      assert.match(text, /оплачено по своему ключу/);
     }
+    assert.doesNotMatch(text, /(?:~|,\s*)0\s*₽|0\s*₽\s*·\s*свой ключ|за\s+0\s*₽\s+встроенного/);
     assert.match(text, /Оракул памяти/);
     assert.match(text, /Секретарь дел/);
     assert.match(text, /когнитивн/i);
@@ -585,6 +586,7 @@ test("full 402 (local and upstream iskron_oracle / iskron_collab) fetches GET /m
   assert.equal(localCollab.result?.isError, true);
   // oracle: 120k + 30k + 40k + 10k = 200 000; secretary: 60k + 15k + 5k + 0 = 80 000
   assertHumanGuidance(textOf(localCollab), "200 000", "80 000", true);
+  assert.match(textOf(localCollab), /< 1 ₽/);
   assert.ok(
     usageRequests >= 2,
     `expected /money/v1/me/usage?expand=service calls, got ${usageRequests}`,
