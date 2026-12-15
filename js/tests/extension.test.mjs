@@ -204,6 +204,7 @@ const ENV_KEYS = [
   "FB_CALLS",
   "FB_EVENTS",
   "FB_PULSE_REFUSE",
+  "FB_PERSON_REFUSE",
   "FB_PULSE_HOLD",
   "FB_STAND_HELD",
   "FB_ENV",
@@ -2535,6 +2536,37 @@ test("one pi input cannot send the same human mark twice while its reply is pend
       .map((l) => JSON.parse(l))
       .filter((c) => c.name === "iskron/person_said");
     assert.equal(records.length, 1, JSON.stringify(records));
+  } finally {
+    await rec.stop();
+  }
+});
+
+test("pi retains an unconfirmed human mark and stops retrying after acceptance", async () => {
+  const calls = join(SANDBOX, "person-retry.calls");
+  const refuse = join(SANDBOX, "person-retry.refuse");
+  writeFileSync(refuse, "");
+  const { env } = bridgeEnv("person-retry", { FB_CALLS: calls, FB_PERSON_REFUSE: refuse });
+  const rec = await session(env);
+  const marks = () =>
+    existsSync(calls)
+      ? readFileSync(calls, "utf8")
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => JSON.parse(l))
+          .filter((c) => c.name === "iskron/person_said")
+      : [];
+  try {
+    await rec.fire("input", { text: "hello", source: "interactive" });
+    await delay(150);
+    assert.equal(marks().length, 1);
+    await rec.fire("input", { text: "wake", source: "extension" });
+    await delay(150);
+    assert.equal(marks().length, 2, "refused mark is retried");
+    assert.equal(marks()[0].arguments.observed_at, marks()[1].arguments.observed_at);
+    await rec.fire("input", { text: "wake again", source: "extension" });
+    await delay(150);
+    assert.equal(marks().length, 2, "accepted mark is not replayed");
   } finally {
     await rec.stop();
   }

@@ -347,15 +347,41 @@ export function setupBridge(pi: ExtensionAPI, onChannel: ChannelEventSink): void
   let pulse: PulseWord = { reset: () => {}, seated: () => {}, stop: () => {} };
   let personAt: string | null = null;
   let generation = 0;
+  let sendingPerson: object | null = null;
+  let retryPerson = false;
   async function flushPerson(): Promise<void> {
+    if (sendingPerson) {
+      retryPerson = true;
+      return;
+    }
     const at = personAt;
     const live = bridge;
     if (!at || !live) return;
-    personAt = null;
+    const token = {};
+    sendingPerson = token;
     try {
-      await live.request(method("person_said"), { observed_at: at }, { timeoutMs: 1500 });
+      const reply = await live.request(
+        method("person_said"),
+        { observed_at: at },
+        { timeoutMs: 1500 },
+      );
+      if (
+        sendingPerson === token &&
+        bridge === live &&
+        personAt === at &&
+        reply?.person_said_at >= at
+      )
+        personAt = null;
     } catch {
-      // The mark is best effort; never replay an already sent observation.
+      // An unconfirmed observation stays for the next opportunity.
+    } finally {
+      if (sendingPerson === token) {
+        sendingPerson = null;
+        if (retryPerson) {
+          retryPerson = false;
+          void flushPerson();
+        }
+      }
     }
   }
   function flushWhenRaised(mine: number): void {
@@ -405,6 +431,8 @@ export function setupBridge(pi: ExtensionAPI, onChannel: ChannelEventSink): void
     pulse.reset(); // the old session's turn and read clocks are not the new one's (pulse.ts)
     prompted = false;
     personAt = null;
+    sendingPerson = null;
+    retryPerson = false;
     heldName = null;
     seats.clear();
     const id: unknown = ctx.sessionManager?.getSessionId?.();
@@ -444,6 +472,8 @@ export function setupBridge(pi: ExtensionAPI, onChannel: ChannelEventSink): void
     // Idempotent: pi calls this on paths where nothing came up too.
     pulse.stop();
     personAt = null;
+    sendingPerson = null;
+    retryPerson = false;
     bridge?.stop();
     bridge = null;
   });

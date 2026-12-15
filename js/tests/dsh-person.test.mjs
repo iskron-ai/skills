@@ -35,6 +35,7 @@ test("dsh replays the original human observation after its seat comes up", async
         data: { id: "early", source: { kind: "user" }, content: [{ type: "text", text: "hello" }] },
       });
       const after = Date.now();
+      await handlers.get("agent/request")?.({ agent }, () => {});
       await sleep(100);
       await own.stand({
         realm: "nks-dev",
@@ -50,6 +51,51 @@ test("dsh replays the original human observation after its seat comes up", async
       );
       assert.equal(mark.channel_id, channel);
       assert.equal(mark.person_tracked, true);
+      assert.ok(
+        Date.parse(mark.person_said_at) >= before && Date.parse(mark.person_said_at) <= after,
+      );
+    } finally {
+      handlers.get("session/disposed")?.(root);
+      if (savedAuth === undefined) delete process.env.ISKRON_BRIDGE_AUTH_DIR;
+      else process.env.ISKRON_BRIDGE_AUTH_DIR = savedAuth;
+      if (savedRoot === undefined) delete process.env.ISKRON_ROOT_SEAT;
+      else process.env.ISKRON_ROOT_SEAT = savedRoot;
+    }
+  });
+});
+
+test("dsh bridge retains a confirmed human mark before its seat exists", async () => {
+  await withMux(async ({ fake, mux, dir, session }) => {
+    const savedAuth = process.env.ISKRON_BRIDGE_AUTH_DIR;
+    const savedRoot = process.env.ISKRON_ROOT_SEAT;
+    process.env.ISKRON_BRIDGE_AUTH_DIR = dir;
+    process.env.ISKRON_ROOT_SEAT = "0";
+    const handlers = new Map();
+    const root = { id: "dsh-named-before-seat" };
+    const agent = { session: root, followup: () => {} };
+    apply({ on: (name, fn) => handlers.set(name, fn), get: () => undefined });
+    try {
+      const own = await session([], init);
+      await own.rpc("iskron/check", { session: root.id });
+      handlers.get("agent/created")?.({ agent, source: "startup" });
+      handlers.get("session/event")?.(root, { type: "turn/start" });
+      const before = Date.now();
+      handlers.get("session/event")?.(root, {
+        type: "user/message",
+        data: { id: "early", source: { kind: "user" }, content: [{ type: "text", text: "hello" }] },
+      });
+      const after = Date.now();
+      await handlers.get("agent/request")?.({ agent }, () => {});
+      await sleep(200);
+      await own.stand({
+        realm: "nks-dev",
+        karta: 931,
+        name: "dsh-named-early",
+        harness_session: root.id,
+      });
+      await muxCarrying(fake, mux, [channelOf(fake, "dsh-named-early")]);
+      const mark = fake.state.calls.find((c) => c.arguments?.person_said_at)?.arguments;
+      assert.equal(mark?.person_tracked, true);
       assert.ok(
         Date.parse(mark.person_said_at) >= before && Date.parse(mark.person_said_at) <= after,
       );

@@ -62,6 +62,32 @@ export function apply(ctx: DshCtx): void {
   let hearing: Hearing | null = null;
   let eventSession: string | null = null;
   const personAt: string[] = [];
+  let sendingPerson: object | null = null;
+  let retryPerson = false;
+  function flushPerson(session: string): void {
+    if (sendingPerson) {
+      retryPerson = true;
+      return;
+    }
+    if (!personAt.length) return;
+    const token = {};
+    sendingPerson = token;
+    void (async () => {
+      while (sendingPerson === token && personAt.length) {
+        const at = personAt[0];
+        if (!(await personSaid(authDir, session, at))) break;
+        if (sendingPerson !== token || personAt[0] !== at) break;
+        personAt.shift();
+      }
+    })().finally(() => {
+      if (sendingPerson !== token) return;
+      sendingPerson = null;
+      if (retryPerson) {
+        retryPerson = false;
+        flushPerson(session);
+      }
+    });
+  }
   const hold = createHold(notDelivered);
   const seenRitesInTurn = new Set<ShellRite>();
   // No cover — on, a frame proves the seat; else by the cover's rituals field.
@@ -148,7 +174,7 @@ export function apply(ctx: DshCtx): void {
   on("agent/request", async (payload, next) => {
     await seats.request(payload?.agent);
     if (personAt.length && payload?.agent === raw && typeof raw?.session?.id === "string") {
-      for (const observedAt of personAt.splice(0)) personSaid(authDir, raw.session.id, observedAt);
+      flushPerson(raw.session.id);
     }
     return typeof next === "function" ? next() : undefined;
   });
@@ -159,6 +185,8 @@ export function apply(ctx: DshCtx): void {
     agent = null;
     raw = null;
     personAt.length = 0;
+    sendingPerson = null;
+    retryPerson = false;
     hold.end();
     first.end();
     seats.end();

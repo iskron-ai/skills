@@ -12,6 +12,7 @@ import {
   peekPendingTurn,
   swapPendingTurnWatermark,
 } from "../bridge/memory-turn-ledger.ts";
+import { state } from "../bridge/transport.ts";
 import { newScope, runIn } from "../shared/scope.ts";
 import { seamSocketPath } from "../shared/seam-entrance.ts";
 import { BUILT } from "./built.mjs";
@@ -33,7 +34,10 @@ test("dsh wake and subsequent model requests never replay a human mark or consum
   const cwd = process.cwd();
   const sid = "dsh-memory-probe";
   const scope = newScope("probe", { cwd, env: {}, pid: process.pid, path: "" }, () => false);
-  runIn(scope, () => noteHarnessSession(sid));
+  runIn(scope, () => {
+    noteHarnessSession(sid);
+    state.initParams = { clientInfo: { name: "dsh-mcp-client" } };
+  });
   const engines = new Map([["probe", { scope, origin: scope.origin }]]);
   const seen = [];
   const server = createServer((client) => {
