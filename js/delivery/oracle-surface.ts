@@ -59,6 +59,8 @@ export const ORACLE_PATTERNS = {
   quotaRefusal:
     /(?:\b402\b|balance_out|usage_quota_exhausted|quota_exhausted|insufficient_balance|payment[\s_-]+required|закончились\s+(?:встроенные\s+)?токены|исчерпан\s+(?:лимит|баланс))/i,
   hasByokGuidance: /(?:\/me\/providers|\/me\/companion#byok)/i,
+  zeroWriteModelFailure: /not done:\s*the model failed\b[\s\S]*;\s*nothing was written\.?/i,
+  partialWriteFailure: /\bafter\s+\d+\s+write\(s\)/i,
   wantsOpenRoom:
     /(?:\b(?:open_room|parent_room)\b|(?:(?<![а-яё])(?:откро(?:й|йте)|открыть|открыти(?:е|я|ю|ем)|завед(?:и|ите)|завести|заведени(?:е|я|ю|ем)|созда(?:й|йте)|создать|создани(?:е|я|ю|ем)|привяж(?:и|ите)|привязать)(?![а-яё])(?:[\s\S]{0,60}(?<![а-яё])(?:дочерн(?:ее|его|ему|им)|нов(?:ое|ого|ому|ым))\s+(?:дел(?:о|а|у|е|ом)|комнат(?:у|ы|е|ой))|\s+(?:(?:нов(?:ое|ого|ому|ым)|дочерн(?:ее|его|ему|им)|отдельн(?:ое|ого|ому|ым))\s+)*(?:дел(?:о|а|у|е|ом)|комнат(?:у|ы|е|ой)))(?![а-яё]))|\b(?:open|opening|create|creating|start|starting|attach|attaching)\b(?:[\s\S]{0,60}\b(?:child|new)\s+(?:case|room)\b|\s+(?:a\s+|the\s+)?(?:(?:new|child|sub|separate)\s+)*(?:case|room)\b))/i,
   ambientCaseRef:

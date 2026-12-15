@@ -16,7 +16,11 @@ import {
 import { type ChatMessage } from "../shared/api/models.ts";
 import { words } from "../shared/lang.ts";
 import { callTool } from "./call.ts";
-import { isUpstreamQuotaReply, quotaExhaustedReply } from "./mediator-quota.ts";
+import {
+  isUpstreamQuotaReply,
+  isZeroWriteUpstreamModelFailure,
+  quotaExhaustedReply,
+} from "./mediator-quota.ts";
 import { isMindRealm } from "./mind-realm.ts";
 import {
   buildClientContext,
@@ -126,7 +130,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
         },
         msg.id,
       );
-  if (upstreamReply) {
+  if (upstreamReply && !isZeroWriteUpstreamModelFailure(upstreamReply)) {
     recordOracleTrace({
       at: new Date().toISOString(),
       session: ctx.sessionKey,

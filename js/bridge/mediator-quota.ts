@@ -19,6 +19,7 @@ import {
   type UsageSurface,
 } from "./oracle-router.ts";
 import { finalizeUpstreamOracleReply, recordOracleTrace } from "./oracle-schemas.ts";
+import { log } from "./streams.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
 const USAGE_TIMEOUT_MS = 2_500;
@@ -49,6 +50,19 @@ export function isUpstreamQuotaReply(reply: JsonRpcMessage | null | undefined): 
   const refusalMeta = reply.result._meta?.[serverProtocol.refusal];
   const metaText = refusalMeta ? JSON.stringify(refusalMeta) : "";
   return ORACLE_PATTERNS.quotaRefusal.test(`${text}\n${metaText}`);
+}
+
+export function isZeroWriteUpstreamModelFailure(reply: JsonRpcMessage | null | undefined): boolean {
+  if (!reply?.result?.isError || isUpstreamQuotaReply(reply)) return false;
+  const content = reply.result.content;
+  const text = Array.isArray(content)
+    ? content.map((c: { text?: string }) => String(c?.text ?? "")).join("\n")
+    : "";
+  if (ORACLE_PATTERNS.partialWriteFailure.test(text)) return false;
+  const matched = ORACLE_PATTERNS.zeroWriteModelFailure.test(text);
+  if (matched)
+    log("upstream mediator model failed with zero writes — falling back to local router");
+  return matched;
 }
 
 export async function fetchMediatorHelperUsage(): Promise<MediatorHelperUsage | null> {
@@ -116,10 +130,11 @@ export function oracleQuotaTrace(
 }
 
 export async function handleUpstreamOracleReply(
-  upstreamReply: JsonRpcMessage,
+  upstreamReply: JsonRpcMessage | null,
   id: JsonRpcMessage["id"],
   opts: Parameters<typeof finalizeUpstreamOracleReply>[1],
-): Promise<JsonRpcMessage> {
+): Promise<JsonRpcMessage | null> {
+  if (!upstreamReply || isZeroWriteUpstreamModelFailure(upstreamReply)) return null;
   if (isUpstreamQuotaReply(upstreamReply)) {
     return quotaExhaustedReply(
       id,

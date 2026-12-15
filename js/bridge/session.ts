@@ -20,6 +20,7 @@ import { errorMessage } from "./errors.ts";
 import { scheduleServerFlowModeSync } from "./flow-mode-sync.ts";
 import { keepHeldRecordFresh } from "./holdkeep.ts";
 import { handoverUnderway } from "./holdstate.ts";
+import { registerHotConfigWatcher, syncHotConfig } from "./hot-config.ts";
 import { startReturnOnListener } from "./leave.ts";
 import { isMediatorCall } from "./mediators.ts";
 import { clickPending } from "./oauth/flow.ts";
@@ -38,7 +39,7 @@ import { closeRun, deathPending } from "./runend.ts";
 import { releaseSatelliteClaims } from "./satellite.ts";
 import { closesSettled } from "./sessionclose.ts";
 import { sleep } from "./store.ts";
-import { debug, flushStdout, guardStream, log, setSessionOutput } from "./streams.ts";
+import { debug, emit, flushStdout, guardStream, log, setSessionOutput } from "./streams.ts";
 import { pauseSettled, suspended } from "./suspend.ts";
 import { letGo } from "./transport.ts";
 import { type JsonRpcMessage } from "./types.ts";
@@ -237,6 +238,7 @@ function openIn(io: SessionIO, origin: SessionOrigin | null, scope: Scope | null
   let markEnded!: () => void;
   const ended = new Promise<void>((resolve) => (markEnded = resolve));
   void ended.then(keepHeldRecordFresh());
+  void ended.then(registerHotConfigWatcher(bindScope(() => void syncHotConfig(emit, false))));
   const leave = bindScope(
     (why: string): Promise<void> => (leaving ??= windDown(why).finally(markEnded)),
   );

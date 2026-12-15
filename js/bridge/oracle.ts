@@ -105,7 +105,7 @@ export async function runOracleCall(
     combinedInquiry,
   );
   if (preMind.refusal) return oracleErr(msg.id, preMind.refusal);
-  // Delegate directly to upstream nks-mcp when it advertises the graph oracle (#12984, #12993, #13213).
+  // Delegate directly to upstream nks-mcp when available (#12984, #12993, #13213).
   const baseWhy = why || what;
   const noCollab =
     trigger === "tool" &&
@@ -124,11 +124,10 @@ export async function runOracleCall(
     show_refs: showRefs,
     client_context: baseContext,
   };
-  const upstreamReply = preMind.mindTarget
-    ? null
-    : await callUpstreamMediator(ORACLE_TOOL_NAME, upArgs, msg.id);
-  if (upstreamReply)
-    return handleUpstreamOracleReply(upstreamReply, msg.id, {
+  const settledUpstream = await handleUpstreamOracleReply(
+    preMind.mindTarget ? null : await callUpstreamMediator(ORACLE_TOOL_NAME, upArgs, msg.id),
+    msg.id,
+    {
       trigger: baseContext.trigger,
       authDir: effectiveAuthDir,
       dir: ctx.dir,
@@ -139,7 +138,9 @@ export async function runOracleCall(
       showRefs,
       started,
       whatWhy: `${what} ${why}`,
-    });
+    },
+  );
+  if (settledUpstream) return settledUpstream;
 
   const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
   const explicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))].slice(0, 8);
@@ -206,8 +207,7 @@ export async function runOracleCall(
     if (!extra.isError) prefetchBlocks.push(`--- Extra search ---\n${extra.text.slice(0, 1200)}`);
   }
 
-  // Two-stage selective reality-rule catalog prefetch (#12976): pull the area's compact
-  // slice:reality index so the model selects only the 1–2 rules matching the touched carrier.
+  // Selective slice:reality catalog prefetch (#12976): pull area index so the model inspects 1–2 matching rules.
   const needsRealityCatalog =
     plan.branch === "reconcile" ||
     plan.slices.includes("reality-check") ||

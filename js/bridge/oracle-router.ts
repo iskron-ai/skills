@@ -1,14 +1,16 @@
 // Decision router and multi-tier inference client over /models/v1 for the local graph oracle
 // (graph @nks/nks-dev, nodes #1772, #4096, #12953, #12955, #12956).
-import { envName } from "../delivery/index.ts";
+import { envName, ORACLE_WORDS } from "../delivery/index.ts";
 import { apiBase } from "../shared/api/door.ts";
 import {
   type ChatCompletion,
+  chatCompletionOf,
   type ChatMessage,
   type ChatToolDef,
   completeChat,
   listModels,
 } from "../shared/api/models.ts";
+import { words } from "../shared/lang.ts";
 import { envOf } from "../shared/scope.ts";
 import { ensureAuth } from "./auth.ts";
 import { BUILD } from "./build.ts";
@@ -45,40 +47,19 @@ export function isPersonalByokModel(id: string): boolean {
 }
 
 const DEFAULT_FAST_FLASH = [
+  "qwen3.7-flash",
+  "qwen4-35b-a3b-noreason",
   "deepseek-v4.1-flash",
-  "@fluence/deepseek/deepseek-v4.1-flash",
   "deepseek-4.1-flash",
   "glm-5.3-flash",
-  "@z.ai/glm-5.3-flash",
-  "@justprosh/glm-5.3-flash",
-  "@fluence/z-ai/glm-5.3-flash",
 ];
 
 const TIER_PREFERENCES: Record<ModelTier, string[]> = {
   decision: [...DEFAULT_FAST_FLASH],
   flash: [...DEFAULT_FAST_FLASH],
-  craft: [
-    ...DEFAULT_FAST_FLASH,
-    "@justprosh/gpt-6.1-terra",
-    "gpt-6.1-terra",
-    "@justprosh/claude-sonnet-5-5",
-    "claude-sonnet-5-5",
-  ],
-  critique: [
-    ...DEFAULT_FAST_FLASH,
-    "@justprosh/claude-sonnet-5-5",
-    "claude-sonnet-5-5",
-    "@justprosh/gpt-6.1-sol",
-    "gpt-6.1-sol",
-    "@justprosh/gemini-4-carbon-medium",
-  ],
-  architect: [
-    ...DEFAULT_FAST_FLASH,
-    "@justprosh/claude-opus-5-5",
-    "claude-opus-5-5",
-    "@justprosh/claude-sonnet-5-5",
-    "@justprosh/gpt-6.1-sol",
-  ],
+  craft: [...DEFAULT_FAST_FLASH, "gpt-6.1-terra", "claude-sonnet-5-5"],
+  critique: [...DEFAULT_FAST_FLASH, "claude-sonnet-5-5", "gpt-6.1-sol", "gemini-4-carbon-medium"],
+  architect: [...DEFAULT_FAST_FLASH, "claude-opus-5-5", "claude-sonnet-5-5", "gpt-6.1-sol"],
 };
 
 const TIER_ENV: Record<ModelTier, string> = {
@@ -92,6 +73,66 @@ const TIER_ENV: Record<ModelTier, string> = {
 const catalogCache = new Map<string, { at: number; ids: Set<string> }>();
 const deadChatModels = new Map<string, number>();
 const CATALOG_TTL_MS = 5 * 60_000;
+const DEAD_HTTP_STATUSES = new Set([400, 401, 403, 404, 410]);
+const LIMIT_REFUSAL_RE =
+  /weekly\/monthly limit exhausted|limit exhausted|insufficient_quota|subscription_expired|quota_exceeded|rate_limit/i;
+const DEAD_LIMIT_RE = /weekly\/monthly limit exhausted|subscription_expired|insufficient_quota/i;
+
+export function resetOracleRouterCaches(): void {
+  catalogCache.clear();
+  deadChatModels.clear();
+}
+
+function modelOriginLabel(model: string, trippedLimit: boolean): string {
+  const m = /^(@[^/\s]+)\/\S+/.exec(model.trim());
+  if (m) return trippedLimit ? `BYOK provider ${m[1]}, limit tripped` : `BYOK provider ${m[1]}`;
+  return trippedLimit ? "platform, limit tripped" : "platform";
+}
+
+function parseJson(raw: string): unknown {
+  try {
+    return raw ? (JSON.parse(raw) as unknown) : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractErrorDetail(rawText: string): string {
+  const trimmed = rawText.trim();
+  if (!trimmed) return "empty response";
+  try {
+    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+    const err = parsed?.error;
+    if (typeof err === "string" && err.trim()) return err.trim().slice(0, 220);
+    if (err && typeof err === "object") {
+      const obj = err as Record<string, unknown>;
+      const msg = typeof obj.message === "string" ? obj.message.trim() : "";
+      const code =
+        typeof obj.code === "string"
+          ? obj.code.trim()
+          : typeof obj.type === "string"
+            ? obj.type.trim()
+            : "";
+      if (msg && code && !msg.toLowerCase().includes(code.toLowerCase()))
+        return `${code}: ${msg}`.slice(0, 220);
+      if (msg || code) return (msg || code).slice(0, 220);
+    }
+    if (Array.isArray(parsed?.errors) && parsed.errors[0] && typeof parsed.errors[0] === "object") {
+      const first = parsed.errors[0] as Record<string, unknown>;
+      const msg = typeof first.message === "string" ? first.message.trim() : "";
+      const rule = typeof first.rule === "string" ? first.rule.trim() : "";
+      if (msg && rule && !msg.toLowerCase().includes(rule.toLowerCase()))
+        return `${rule}: ${msg}`.slice(0, 220);
+      if (msg || rule) return (msg || rule).slice(0, 220);
+    }
+    if (typeof parsed?.message === "string" && parsed.message.trim()) {
+      return parsed.message.trim().slice(0, 220);
+    }
+  } catch {
+    /* plain text body */
+  }
+  return trimmed.replace(/\s+/g, " ").slice(0, 220);
+}
 
 export function oracleApiBases(): string[] {
   const out: string[] = [];
@@ -130,9 +171,7 @@ async function catalogFor(base: string, token: string): Promise<Set<string> | nu
   return ids;
 }
 
-export function candidatesForTier(tier: ModelTier, available: Set<string> | null): string[] {
-  const pinned = envOf(envName(TIER_ENV[tier]))?.trim();
-  if (pinned) return [pinned];
+function orderedTierFallbacks(tier: ModelTier, available: Set<string> | null): string[] {
   const prefs = TIER_PREFERENCES[tier];
   const platformPrefs = prefs.filter((id) => !isPersonalByokModel(id));
   if (!available || !available.size)
@@ -159,6 +198,12 @@ export function candidatesForTier(tier: ModelTier, available: Set<string> | null
   return [...basePlatform, ...light, ...rest];
 }
 
+export function candidatesForTier(tier: ModelTier, available: Set<string> | null): string[] {
+  const pinned = envOf(envName(TIER_ENV[tier]))?.trim();
+  const ordered = orderedTierFallbacks(tier, available);
+  return pinned ? [pinned, ...ordered.filter((id) => id !== pinned)] : ordered;
+}
+
 export interface TierCompletionResult {
   completion: ChatCompletion;
   model: string;
@@ -182,16 +227,18 @@ export async function completeWithTier(
   const bases = oracleApiBases();
   const errors: string[] = [];
   const byokErrors: string[] = [];
-  let saw402 = false;
+  let sawPlatform402 = false;
 
   for (const base of bases) {
     const available = await catalogFor(base, token);
-    const models = candidatesForTier(tier, available).filter((m) => {
+    const allCandidates = candidatesForTier(tier, available);
+    const liveCandidates = allCandidates.filter((m) => {
       const deadAt = deadChatModels.get(`${base}::${m}`);
       return !deadAt || Date.now() - deadAt > CATALOG_TTL_MS;
     });
+    const models = liveCandidates.length ? liveCandidates : allCandidates;
     let basePlatform402 = false;
-    let baseSaw402 = false;
+    let baseSawPlatform402 = false;
     for (const model of models) {
       const personal = isPersonalByokModel(model);
       if (basePlatform402 && !personal) continue;
@@ -220,42 +267,66 @@ export async function completeWithTier(
           signal: AbortSignal.timeout(Math.min(CFG.timeoutMs, 90_000)),
         },
       ).catch((e: unknown) => {
-        const msg = `${base} (${model}): ${(e as Error).message}`;
-        errors.push(msg);
-        if (personal) byokErrors.push(`${model}: ${(e as Error).message}`);
+        const detail = (e as Error).message || "network error";
+        const entry = `${model} (${modelOriginLabel(model, LIMIT_REFUSAL_RE.test(detail))}, ${base}: ${detail})`;
+        errors.push(entry);
+        if (personal) byokErrors.push(entry);
         return null;
       });
-      if (!res) {
-        if (personal) continue;
-        break;
-      }
+      if (!res) continue;
       if (!res.ok) {
-        const body = (await res.text().catch(() => "")).slice(0, 180);
-        errors.push(`${model}@HTTP ${res.status}: ${body}`);
-        if (personal) byokErrors.push(`${model} (HTTP ${res.status})`);
-        if (res.status === 402) {
-          saw402 = true;
-          baseSaw402 = true;
-          if (!personal) basePlatform402 = true;
+        const rawBody = await res.text().catch(() => "");
+        const detail = extractErrorDetail(rawBody);
+        const trippedLimit =
+          res.status === 402 ||
+          res.status === 429 ||
+          LIMIT_REFUSAL_RE.test(rawBody) ||
+          LIMIT_REFUSAL_RE.test(detail);
+        const entry = `${model} (${modelOriginLabel(model, trippedLimit)}, HTTP ${res.status}: ${detail})`;
+        errors.push(entry);
+        if (personal) byokErrors.push(entry);
+        if (res.status === 402 && !personal) {
+          sawPlatform402 = true;
+          baseSawPlatform402 = true;
+          basePlatform402 = true;
           continue;
         }
-        if (res.status === 400 || res.status === 404) {
+        if (
+          DEAD_HTTP_STATUSES.has(res.status) ||
+          (personal && res.status === 402) ||
+          DEAD_LIMIT_RE.test(rawBody) ||
+          DEAD_LIMIT_RE.test(detail)
+        ) {
           deadChatModels.set(`${base}::${model}`, Date.now());
-          continue;
         }
-        if (personal || [422, 429, 502, 503].includes(res.status)) continue;
-        break;
+        continue;
       }
-      const parsed = await res.json();
-      if (parsed?.choices?.length)
+      const rawBody = await res.text().catch(() => "");
+      const rawJson = parseJson(rawBody);
+      const parsed = chatCompletionOf(rawJson);
+      if (parsed?.choices?.length) {
+        deadChatModels.delete(`${base}::${model}`);
         return { completion: parsed, model: parsed.model || model, base };
-      errors.push(`${model}: empty choices`);
-      if (personal) byokErrors.push(`${model}: empty choices`);
+      }
+      const hasJsonError = Boolean(
+        rawJson && typeof rawJson === "object" && ("error" in rawJson || "errors" in rawJson),
+      );
+      const detail = hasJsonError ? extractErrorDetail(rawBody) : "empty choices";
+      const trippedLimit = LIMIT_REFUSAL_RE.test(rawBody) || LIMIT_REFUSAL_RE.test(detail);
+      if (DEAD_LIMIT_RE.test(rawBody) || DEAD_LIMIT_RE.test(detail)) {
+        deadChatModels.set(`${base}::${model}`, Date.now());
+      }
+      const entry = hasJsonError
+        ? `${model} (${modelOriginLabel(model, trippedLimit)}, HTTP ${res.status}: ${detail})`
+        : `${model} (${modelOriginLabel(model, false)}: empty choices)`;
+      errors.push(entry);
+      if (personal) byokErrors.push(entry);
     }
-    if (baseSaw402) break;
+    if (baseSawPlatform402) break;
   }
-  if (saw402) {
+  if (sawPlatform402) {
     throw new QuotaExhaustedError(errors.join("; ") || "usage_quota_exhausted", byokErrors);
   }
-  throw new Error(errors.join("; ") || "no routable model answered");
+  const summary = errors.join("; ") || "no routable model answered";
+  throw new Error(words(ORACLE_WORDS).modelFallbackExhausted(envName(TIER_ENV[tier]), summary));
 }
