@@ -1,5 +1,5 @@
 // js/cli/onboard-hook.ts
-import { readFileSync as readFileSync12 } from "node:fs";
+import { readFileSync as readFileSync14 } from "node:fs";
 
 // js/delivery/patterns/cover.ts
 var COVER = {
@@ -205,12 +205,12 @@ var ROLES_PART_2 = [
       ru: [
         "Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая: `УЗЛЫ: #N, #M…`; далее ≤16 строк: синтез или расхождения кода и графа, файлы `file:line`, узлы, потолок свидетельства и развилки воли владельца.",
         "Исследуй файлы репозитория и обращайся к `iskron_oracle` с `what`, `why`, `provenance`, `show_refs: true`. Если бриф содержит `start <граф> <роль> <дело №N>` и свой мост-спутник открыт, займи место через `iskron_stand(..., satellite_of=...)`; иначе работай через оракула без stand/join/leave и не пользуйся чужим мостом.",
-        "По поручению start проверь волну задетых соседей и эстафет и замкни вплетение через `iskron_oracle`. Акты воли владельца, выбор развилок, решения и приёмка остаются за позвавшим. Код и git не правь, субагентов не порождай."
+        "По поручению start проверь волну задетых соседей и эстафет и замкни вплетение в проектный граф через `iskron_oracle`. К поданному срезу личной памяти `mind` у субагента `satellite_of` доступ строго read-only и ноль прав на запись в `mind` и настройки аккаунта; акты воли владельца, выбор развилок, решения и приёмка остаются за позвавшим. Код и git не правь, субагентов не порождай."
       ].join("\n"),
       en: [
         "First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then at most 16 lines of synthesis or code-to-graph discrepancies, `file:line` and nodes, evidence ceiling and owner choices.",
         "Read repository files and call `iskron_oracle` with `what`, `why`, `provenance`, `show_refs: true`. If the brief includes `start <graph> <role> <case №N>` and your satellite is open, stand using `iskron_stand(..., satellite_of=...)`; otherwise use the oracle without stand/join/leave and never use another bridge.",
-        "For a start errand, check the wave of affected neighbors and relays and close the weave via `iskron_oracle`. Owner-will acts, fork choices, decisions, and acceptance remain with the caller. Do not edit code or git or spawn subagents."
+        "For a start errand, check the wave of affected neighbors and relays and close the project-graph weave via `iskron_oracle`. Personal `mind` is strictly read-only for `satellite_of` subagents (zero write access to `mind` or account settings); owner-will acts, fork choices, decisions, and acceptance remain with the caller. Do not edit code or git or spawn subagents."
       ].join("\n")
     }
   },
@@ -225,12 +225,12 @@ var ROLES_PART_2 = [
         "Агент впуска сложного рассказа (**intake**). Набросок, решения и приёмка чтением узлов — у позвавшего.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤16 строк: переходы (делатель, «до → после»), передачи, стыки, расхождения с наброском и вопросы по сути.",
         "- Нет полного текста или наброска — `NEEDS_CONTEXT`. Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, веди `answer`/`line` по `cases.md`, в конце `leave`. Без своего моста-спутника ничего не пиши.",
-        "- Следуй **intake**, **writing** и **weaving**; актов воли за владельца не ставь, перечитай созданные узлы перед возвратом. Код и git не трогай; суббагентов не порождай."
+        "- Правь только целевой проектный граф поручения; к поданному срезу личной памяти `mind` у субагента `satellite_of` доступ строго read-only и ноль прав на запись в `mind` и настройки аккаунта. Следуй **intake**, **writing** и **weaving**; актов воли за владельца не ставь, перечитай созданные узлы перед возвратом. Код и git не трогай; суббагентов не порождай."
       ].join("\n"),
       en: [
         "Complex narrative ingester. Sketch, owner decisions, and acceptance belong to the caller.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then up to 16 lines of transitions, relays, boundary links, and open questions.",
-        "- Require full source text, sketch, and your own satellite bridge (`satellite_of`). Follow intake, writing, and weaving; reread created nodes; never touch code/git or spawn subagents."
+        "- Require full source text, sketch, and your own satellite bridge (`satellite_of`). Mutate only the target project graph; personal `mind` is strictly read-only for `satellite_of` subagents (zero write access to `mind` or account settings). Follow intake, writing, and weaving; reread created nodes; never touch code/git or spawn subagents."
       ].join("\n")
     }
   },
@@ -402,12 +402,12 @@ var ROLES_PART_1 = [
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤16 строк: что изменено, на каком решении стоит, расхождения и открытые вопросы.",
         "- Не хватает референсов или всплыла новая развилка решения — `NEEDS_CONTEXT`, сам решение не достраивай.",
         "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, веди `answer`/`line` по `cases.md`, в конце `leave`. Без своего моста-спутника в граф и дело не пиши.",
-        "- До записи загрузи **writing** и **weaving**; бери `basis_version` из свежего `iskron_look`, перечитай изменённые узлы перед итогом. Код и git не трогай; суббагентов не порождай."
+        "- До записи загрузи **writing** и **weaving**; бери `basis_version` из свежего `iskron_look`, перечитай изменённые узлы перед итогом. Правь только назначенный проектный граф: к поданному срезу личной памяти `mind` у субагента `satellite_of` доступ только на чтение и ноль прав на запись в `mind` и настройки аккаунта. Код и git не трогай; суббагентов не порождай."
       ].join("\n"),
       en: [
         "Bulk graph weaver acting on a settled decision. Decisions and acceptance belong to the caller.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then up to 16 lines of updated nodes, basis, and open questions.",
-        "- Return `NEEDS_CONTEXT` if references are insufficient. Require your own satellite bridge (`satellite_of`), load writing/weaving rules before mutating nodes, reread updated nodes, never touch code/git, and never spawn subagents."
+        "- Return `NEEDS_CONTEXT` if references are insufficient. Require your own satellite bridge (`satellite_of`), load writing/weaving rules before mutating project nodes, reread updated nodes, never write to personal `mind` or account settings (read-only slice access only), never touch code/git, and never spawn subagents."
       ].join("\n")
     }
   }
@@ -418,7 +418,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.33.0";
+var VERSION = "8.34.0";
 
 // js/delivery/words/compaction.ts
 var role = (karta, none) => {
@@ -459,6 +459,7 @@ var ONBOARD_START = {
 };
 
 // js/delivery/words/oracle.ts
+var fmtGroup = (n, sep4) => String(Math.max(0, Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, sep4);
 var ORACLE_WORDS = {
   ru: {
     commandRootOracle: () => `В корневой сессии без профиля oracle работайте с графом напрямую; ${tool("oracle")} предназначен дочернему субагенту oracle-architect.`,
@@ -479,7 +480,7 @@ var ORACLE_WORDS = {
     showRefs: () => "Показывать ли номера узлов (#N) и дел (№N) в тексте ответа: по умолчанию false для личной памяти (mind) и true для проектных графов и Спутника; структурированные списки nodes и cases всегда возвращаются в _meta.",
     outsideCapability: (name, caps, shown) => `Отказано (мост): инструмент ${name} скрыт профилем (${caps}). Доступны: ${shown}.${shown.includes(tool("oracle")) ? ` Для графа используйте ${tool("oracle")}.` : caps.split(",").includes("graph") ? " Для графа используйте прямые инструменты графа." : ""}${shown.includes(tool("collab")) ? ` Для дел используйте ${tool("collab")}.` : ""}`,
     startWord: (graph, holon, role2) => `Ты — основная рабочая сессия в узком режиме посредников: сырые инструменты графа скрыты, вся работа с памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance). Привязка (.${PRODUCT}.yaml): граф ${graph}${holon ? `, область #${holon}` : ""}${role2 ? `, роль #${role2}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. На старте сориентируйся через ${tool("oracle")}, а перед первой записью займи место роли через ${tool("stand")}.`,
-    oracleStart: (a) => a.hasGraph && a.hasSecretary && !a.hasOracle ? `Работай с графом ${a.graph} напрямую; дела и сообщения веди через ${tool("collab")} и скилл collab.` : `Ты — основная рабочая сессия (не субагент) в узком режиме посредников: низкоуровневые инструменты графа${a.hasSecretary ? " и гроссбухов дел" : ""} скрыты. Вся работа со знаниями, личной памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance)${a.hasSecretary ? `, а сводка входящих, строки движения, карточки вопросов и уборка дел — через агента-секретаря ${tool("collab")} (он же фильтрует входящий шум канала и проактивно прерывает ход только при важном слове человека или столкновении)` : ""}. Опирайся на узкий набор скиллов главного агента (\`oracle\`, \`work\`${a.hasSecretary ? ", `collab`" : ""}), сырые онтологические скиллы не читай. Привязка (.${PRODUCT}.yaml): граф ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. Три твои обязанности главного агента: (1) обязательно вызывай ${tool("oracle")} на входе в задачу, перед вопросом человеку о возможно записанном, в момент каждого решения/отказа/риска/правила реальности и на сверке в конце этапа (перед первой записью займи место роли через ${tool("stand")})${a.hasSecretary ? `, а активные дела сверь через ${tool("collab")}` : ""}; (2) страховка реальности — ${tool("oracle")} подбирает правила проверки реальности, но проверку на каноническом носителе всегда исполняешь ты или холодный проверяющий субагент, передавая фактический запуск и потолок наблюдения в provenance; (3) сквозное проектирование нескольких областей и объёмную сверку кода с графом выноси в локального субагента oracle-architect на сильной модели.`,
+    oracleStart: (a) => a.hasGraph && a.hasSecretary && !a.hasOracle ? `Работай с графом ${a.graph} напрямую; дела и сообщения веди через ${tool("collab")} — сразу загрузи скилл \`collab\` до первых действий.` : `Ты — основная рабочая сессия (не субагент) в узком режиме посредников: низкоуровневые инструменты графа${a.hasSecretary ? " и гроссбухов дел" : ""} скрыты. Вся работа со знаниями, личной памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance)${a.hasSecretary ? `, а сводка входящих, строки движения, карточки вопросов и уборка дел — через агента-секретаря ${tool("collab")} (он же фильтрует входящий шум канала и проактивно прерывает ход только при важном слове человека или столкновении)` : ""}. До первых действий сам загрузи узкие скиллы главного агента \`oracle\` и \`work\`${a.hasSecretary ? ", а также `collab`" : ""} (без ручного вызова скиллов человеком); сырые онтологические скиллы не читай. Привязка (.${PRODUCT}.yaml): граф ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. Три твои обязанности главного агента: (1) обязательно вызывай ${tool("oracle")} на входе в задачу, перед вопросом человеку о возможно записанном, в момент каждого решения/отказа/риска/правила реальности и на сверке в конце этапа (перед первой записью займи место роли через ${tool("stand")})${a.hasSecretary ? `, а активные дела сверь через ${tool("collab")}` : ""}; (2) страховка реальности — ${tool("oracle")} подбирает правила проверки реальности, но проверку на каноническом носителе всегда исполняешь ты или холодный проверяющий субагент, передавая фактический запуск и потолок наблюдения в provenance; (3) сквозное проектирование нескольких областей и объёмную сверку кода с графом выноси в локального субагента oracle-architect на сильной модели.`,
     oracleCompact: (a) => {
       const r = a.role ? `#${String(a.role).replace(/^#/, "")}` : void 0;
       const restand = a.graph && r && a.seatName ? `${tool("stand")}(realm="${a.graph}", context_restored=true), затем ${tool("stand")}(realm="${a.graph}", karta="${r}", name="${a.seatName}") без take (место сохраняется, ответ возвращает правила человека)` : `${tool("stand")}(realm="${a.graph || "<свой граф>"}", context_restored=true) (снимет локальную ограду записи; чтобы вернуть правила человека, следом вызови обычный ${tool("stand")} на своём месте без take)`;
@@ -488,13 +489,33 @@ var ORACLE_WORDS = {
     noRealm: () => `Отказано (${tool("oracle")}): граф не определён ни параметром realm, ни файлом .${PRODUCT}.yaml рабочей папки, ни занятым местом.`,
     emptyWhy: () => "Укажите, зачем нужно это обращение: поле why не может быть пустым.",
     noApi: (why) => `Отказано (${tool("oracle")}): сервис моделей недоступен (${why}). Проверь авторизацию моста или займи место через ${tool("stand")}.`,
+    modelOriginLabel: (provider, trippedLimit) => provider ? trippedLimit ? `личный провайдер BYOK ${provider}, сработал лимит` : `личный провайдер BYOK ${provider}` : trippedLimit ? "платформа, сработал лимит" : "платформа",
+    modelEmptyChoices: () => "пустой ответ модели",
+    noRoutableModel: () => "ни одна модель не ответила",
+    modelFallbackExhausted: (tierEnvVar, failures) => `Отказано (${tool("oracle")}): все модели уровня отказали — ${failures}. Следующий шаг: проверьте или переключите слот вспомогательной модели в настройках Спутника (/me/companion#byok) либо переменную ${tierEnvVar} (${envName("ORACLE_MODEL_")}*), или пополните личный ключ BYOK (/me/providers) / баланс платформы (/me/billing).`,
     guardEpistemic: (asked, ceiling, provenance) => `ОГРАДА ОРАКУЛА: уровень достоверности "${asked}" превышает допустимый потолок "${ceiling}" для переданного источника provenance="${provenance}". Чтение текста и рассуждение дают не выше "anumita", гипотеза — "kalpita", живое наблюдение самой сессии — "pratyakshita", а "pramanita" ставится только независимой холодной проверкой по правилу slice:reality. Повтори запись с epistemic_mode="${ceiling}".`,
     guardOwnerAct: (what) => `ОГРАДА ОРАКУЛА: утверждение от лица владельца (${what}) запрещено ставить без проверяемого источника хозяйской воли в provenance (прямое слово человека в сессии или канале, ссылка на запись в деле №N либо номер стоящего утверждённого правила/цели #N). Поставь модус предложения ("chanda" или живой риск "virodha") и вынеси вопрос человеку.`,
     guardTimeless: (found) => `ОГРАДА ОРАКУЛА: имя, описание и атрибуты узла должны описывать суть предмета вне времени, без git-механики и трекерного жаргона (обнаружено: ${found}). Перенеси историю и источник (PR, SHA, ветку, дату, автора) в поле reasoning и повтори запись.`,
     guardReadOnly: (name, branch) => `ОГРАДА ОРАКУЛА: пишущий инструмент ${name} недоступен в читающей ветке "${branch}".`,
     guardHiddenSkill: () => `Отказано (узкий режим): сырая дверь и внутренние онтологические скиллы скрыты от главной сессии — используй узкие скиллы главного агента (\`oracle\`, \`collab\`, \`work\`) и инструменты ${tool("oracle")} / ${tool("collab")}.`,
+    graphOnlyNoCollab: () => ` [Только граф: дело не читай и ${tool("collab")} не вызывай]`,
     refuseMediatorCycle: (chain) => `ПРЕДОХРАНИТЕЛЬ ПЕТЕЛЬ: взаимный перекрёстный вызов посредников остановлен (${chain}) — повторный вход в уже пройденного посредника и цепочки глубже одного перехода запрещены.`,
-    completenessNote: (showRefs = true) => showRefs ? `[Примечание о полноте: у части затронутых узлов есть дополнительные связи сверх первой страницы — если нужна исчерпывающая проверка конкретного узла, укажи его #N отдельно.]` : `[Примечание о полноте: у части затронутых записей есть дополнительные связи сверх первой страницы — при необходимости уточните конкретную тему отдельно.]`
+    completenessNote: (showRefs = true) => showRefs ? `[Примечание о полноте: у части затронутых узлов есть дополнительные связи сверх первой страницы — если нужна исчерпывающая проверка конкретного узла, укажи его #N отдельно.]` : `[Примечание о полноте: у части затронутых записей есть дополнительные связи сверх первой страницы — при необходимости уточните конкретную тему отдельно.]`,
+    quotaExhausted: (kind, usage, byokErrors) => {
+      const helper = kind === "oracle" ? `Оракул памяти (${tool("oracle")})` : `Секретарь дел (${tool("collab")})`;
+      const fmtPlatRub = (amt) => amt >= 0.5 ? `, ${fmtGroup(amt, " ")} ₽` : amt > 0 ? ", < 1 ₽" : "";
+      const fmtSvc = (s) => s.byokTokens > 0 ? `${fmtGroup(s.totalTokens, " ")} токенов всего (платформа: ${fmtGroup(s.platformTokens, " ")}${fmtPlatRub(s.amount)}; свой ключ: ${fmtGroup(s.byokTokens, " ")} — оплачено по своему ключу)` : `${fmtGroup(s.totalTokens, " ")} токенов`;
+      const workNote = "Оракул памяти ведёт и связывает память проекта, прошлые решения и контекст на быстрых лёгких моделях вместо перечитывания десятков схем и карточек дорогой основной моделью, а Секретарь дел фильтрует фоновый шум дел и будит основную сессию только ради настоящего решения — это экономит и деньги в тяжёлой основной модели, и когнитивную нагрузку человека в рабочей сессии.";
+      const valid = usage && typeof usage === "object" && usage.oracle && usage.secretary ? usage : null;
+      const usageLine = valid && (valid.oracle.totalTokens > 0 || valid.secretary.totalTokens > 0) ? `За последние дни помощники выполнили полезную работу: Оракул памяти — ${fmtSvc(valid.oracle)}, Секретарь дел — ${fmtSvc(valid.secretary)}. ${workNote}` : valid ? `За текущее окно расхода по службам: Оракул памяти — 0 токенов, Секретарь дел — 0 токенов (встроенный баланс израсходован на другие вызовы моделей; на личном ключе помощники работают без списаний с баланса Искрона — оплачено по своему ключу). ${workNote}` : `Срез токенов по службам сейчас недоступен, но вот какую работу ведут помощники (на личном ключе они работают без списаний с баланса Искрона — оплачено по своему ключу): ${workNote}`;
+      const byokFailure = Array.isArray(byokErrors) && byokErrors.length > 0 ? `Подключённый личный ключ провайдера тоже ответил отказом (${byokErrors.slice(0, 2).join("; ")}) — проверьте ключ и доступность провайдера на /me/providers.` : "";
+      return [
+        `Встроенные токены тарифа закончились, поэтому ${helper} встал на паузу (Оракул памяти и Секретарь дел ждут пополнения или рабочего личного ключа). Повторять этот же вызов не нужно; записи графа и входящие сообщения дел не теряются. Передай человеку понятное объяснение:`,
+        ...byokFailure ? [byokFailure] : [],
+        usageLine,
+        "Самый выгодный и экономный путь (одинаково доступный на бесплатном и платном тарифе) — подписка + покупка пакета токенов (/me/billing?tab=plans и /me/billing?tab=pay), а ещё лучше — подписка + подключение своей подписки или ключа провайдера (BYOK: /me/providers и /me/companion#byok): со своей подпиской работа обходится дешевле, выбор моделей богаче, а Оракул памяти и Секретарь дел продолжают работать без списаний с баланса Искрона (оплачено по своему ключу)."
+      ].join("\n\n");
+    }
   },
   en: {
     commandRootOracle: () => `In a root session without the oracle profile, work with the graph directly; ${tool("oracle")} is reserved for the oracle-architect subagent.`,
@@ -515,7 +536,7 @@ var ORACLE_WORDS = {
     showRefs: () => "Whether to show #N node numbers and №N case numbers in prose (defaults to false for mind, true for project graphs and Companion; structured nodes and cases are always returned in _meta).",
     outsideCapability: (name, caps, shown) => `Refused (bridge): tool ${name} is hidden under this session's profile (${caps}). Available: ${shown}.${shown.includes(tool("oracle")) ? ` Use ${tool("oracle")} for graph knowledge.` : caps.split(",").includes("graph") ? " Use direct graph tools for graph knowledge." : ""}${shown.includes(tool("collab")) ? ` Use ${tool("collab")} for cases and messages.` : ""}`,
     startWord: (graph, holon, role2) => `You are the primary session in narrow mediator mode: raw graph tools are hidden; use ${tool("oracle")} (what / why / provenance) in the natural language of the user's domain. Binding (.${PRODUCT}.yaml): graph ${graph}${holon ? `, area #${holon}` : ""}${role2 ? `, role #${role2}` : ""}. Orient via ${tool("oracle")} first, and take your role seat via ${tool("stand")} before the first write.`,
-    oracleStart: (a) => a.hasGraph && a.hasSecretary && !a.hasOracle ? `Work directly with graph ${a.graph}; use ${tool("collab")} and the collab skill for cases and messages.` : `You are the primary session (not a subagent) in narrow mediator mode: low-level graph${a.hasSecretary ? " and case ledger" : ""} tools are hidden. Use ${tool("oracle")} (what / why / provenance) for graph and personal memory knowledge${a.hasSecretary ? ` and ${tool("collab")} for inbox digests, progress reports, and cards (it also filters live channel noise and steers proactively when urgent)` : ""}. Follow the slim main-agent skills (\`oracle\`, \`work\`${a.hasSecretary ? ", `collab`" : ""}); do not read raw ontological skills. Binding (.${PRODUCT}.yaml): graph ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}. Speak in the natural language of the user's domain without internal wire jargon. Three core duties: (1) call ${tool("oracle")} on entry, before asking the human anything potentially recorded, at every decision/rejection/risk/reality-rule moment, and at stage-end reconciliation (take your role seat via ${tool("stand")} before the first write)${a.hasSecretary ? ` and check active work via ${tool("collab")}` : ""}; (2) reality safety net — ${tool("oracle")} selects reality-verification rules, while you (or a cold verifier subagent) execute falsifiers on canonical carriers and pass observed execution + ceiling in provenance; (3) delegate cross-cutting design and heavy code-to-graph reconciliation to the local oracle-architect subagent on a strong model.`,
+    oracleStart: (a) => a.hasGraph && a.hasSecretary && !a.hasOracle ? `Work directly with graph ${a.graph}; load the \`collab\` skill immediately and use ${tool("collab")} for cases and messages.` : `You are the primary session (not a subagent) in narrow mediator mode: low-level graph${a.hasSecretary ? " and case ledger" : ""} tools are hidden. Use ${tool("oracle")} (what / why / provenance) for graph and personal memory knowledge${a.hasSecretary ? ` and ${tool("collab")} for inbox digests, progress reports, and cards (it also filters live channel noise and steers proactively when urgent)` : ""}. Load the slim main-agent skills \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""} immediately before acting without waiting for the human to invoke a skill; do not read raw ontological skills. Binding (.${PRODUCT}.yaml): graph ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}. Speak in the natural language of the user's domain without internal wire jargon. Three core duties: (1) call ${tool("oracle")} on entry, before asking the human anything potentially recorded, at every decision/rejection/risk/reality-rule moment, and at stage-end reconciliation (take your role seat via ${tool("stand")} before the first write)${a.hasSecretary ? ` and check active work via ${tool("collab")}` : ""}; (2) reality safety net — ${tool("oracle")} selects reality-verification rules, while you (or a cold verifier subagent) execute falsifiers on canonical carriers and pass observed execution + ceiling in provenance; (3) delegate cross-cutting design and heavy code-to-graph reconciliation to the local oracle-architect subagent on a strong model.`,
     oracleCompact: (a) => {
       const r = a.role ? `#${String(a.role).replace(/^#/, "")}` : void 0;
       const restand = a.graph && r && a.seatName ? `${tool("stand")}(realm="${a.graph}", context_restored=true), then ${tool("stand")}(realm="${a.graph}", karta="${r}", name="${a.seatName}") without take (the seat stays and its answer refreshes the human's rules)` : `${tool("stand")}(realm="${a.graph || "<your graph>"}", context_restored=true) (lifts the local write gate; follow with a regular ${tool("stand")} on your seat without take to refresh the human's rules)`;
@@ -524,15 +545,39 @@ var ORACLE_WORDS = {
     noRealm: () => `Refused (${tool("oracle")}): graph is not named by realm, .${PRODUCT}.yaml, or held seat.`,
     emptyWhy: () => "Provide the purpose of this request: why must not be empty.",
     noApi: (why) => `Refused (${tool("oracle")}): model service unavailable (${why}).`,
+    modelOriginLabel: (provider, trippedLimit) => provider ? trippedLimit ? `BYOK provider ${provider}, limit tripped` : `BYOK provider ${provider}` : trippedLimit ? "platform, limit tripped" : "platform",
+    modelEmptyChoices: () => "empty choices",
+    noRoutableModel: () => "no routable model answered",
+    modelFallbackExhausted: (tierEnvVar, failures) => `Refused (${tool("oracle")}): all candidate models failed — ${failures}. Next action: check or switch the helper model slot in Companion settings (/me/companion#byok) or ${tierEnvVar} (${envName("ORACLE_MODEL_")}*), or top up your BYOK provider key (/me/providers) / platform balance (/me/billing).`,
     guardEpistemic: (asked, ceiling, provenance) => `ORACLE GUARD: epistemic_mode "${asked}" exceeds ceiling "${ceiling}" for provenance="${provenance}". Retry with epistemic_mode="${ceiling}".`,
     guardOwnerAct: (what) => `ORACLE GUARD: owner volitive act (${what}) requires verifiable human authority in provenance (session/channel word, case №N record, or standing rule/goal #N). Use "chanda" (or "virodha" for active risk) instead.`,
     guardTimeless: (found) => `ORACLE GUARD: name, body, and attrs must be timeless and free of git mechanics or tracker loanwords (found: ${found}). Move provenance into reasoning.`,
     guardReadOnly: (name, branch) => `ORACLE GUARD: write tool ${name} is forbidden in read-only branch "${branch}".`,
     guardHiddenSkill: () => `Refused (narrow mode): the full door and internal ontological skills are hidden from the main session — use the slim main-agent skills/methods (\`oracle\`, \`collab\`, \`work\`) and ${tool("oracle")} / ${tool("collab")} instead.`,
+    graphOnlyNoCollab: () => ` [Graph only: do not read cases or call ${tool("collab")}]`,
     refuseMediatorCycle: (chain) => `MEDIATOR CIRCUIT BREAKER: cross-mediator recursion stopped (${chain}) — re-entering a visited mediator or exceeding one cross-mediator hop is forbidden.`,
-    completenessNote: (showRefs = true) => showRefs ? `[Completeness note: some inspected nodes have additional connections beyond the first page — pass a specific #N directly if an exhaustive dependency check is needed.]` : `[Completeness note: some inspected records have additional connections beyond the first page — ask about a specific topic if deeper traversal is needed.]`
+    completenessNote: (showRefs = true) => showRefs ? `[Completeness note: some inspected nodes have additional connections beyond the first page — pass a specific #N directly if an exhaustive dependency check is needed.]` : `[Completeness note: some inspected records have additional connections beyond the first page — ask about a specific topic if deeper traversal is needed.]`,
+    quotaExhausted: (kind, usage, byokErrors) => {
+      const helper = kind === "oracle" ? `Memory Oracle (${tool("oracle")})` : `Case Secretary (${tool("collab")})`;
+      const fmtPlatEn = (amt) => amt >= 0.5 ? `, ${fmtGroup(amt, ",")} RUB` : amt > 0 ? ", < 1 RUB" : "";
+      const fmtSvc = (s) => s.byokTokens > 0 ? `${fmtGroup(s.totalTokens, ",")} total tokens (platform: ${fmtGroup(s.platformTokens, ",")}${fmtPlatEn(s.amount)}; own key: ${fmtGroup(s.byokTokens, ",")} — paid via own key)` : `${fmtGroup(s.totalTokens, ",")} tokens`;
+      const workNote = "Memory Oracle maintains and links project memory, prior decisions, and context on fast lightweight models instead of re-reading dozens of schemas in an expensive primary model, while Case Secretary filters background case noise and wakes the main session only for real decisions — saving both money in the heavy primary model and the human's cognitive load in the main session.";
+      const valid = usage && typeof usage === "object" && usage.oracle && usage.secretary ? usage : null;
+      const usageLine = valid && (valid.oracle.totalTokens > 0 || valid.secretary.totalTokens > 0) ? `Over recent days your helpers processed: Memory Oracle — ${fmtSvc(valid.oracle)}, Case Secretary — ${fmtSvc(valid.secretary)}. ${workNote}` : valid ? `Current usage window by service: Memory Oracle — 0 tokens, Case Secretary — 0 tokens (built-in credits went to other model calls; on a personal key helpers run without charging built-in balance — paid via own key). ${workNote}` : `Per-service token breakdown is temporarily unavailable, yet here is what your helpers do (on a personal key they run without charging built-in balance — paid via own key): ${workNote}`;
+      const byokFailure = Array.isArray(byokErrors) && byokErrors.length > 0 ? `Your connected personal provider key also returned an error (${byokErrors.slice(0, 2).join("; ")}) — check the key and provider balance at /me/providers.` : "";
+      return [
+        `Built-in plan tokens are exhausted, so ${helper} is paused. Do not retry this same call; graph records and incoming case messages are not lost. Share this explanation with the user:`,
+        ...byokFailure ? [byokFailure] : [],
+        usageLine,
+        "Most cost-effective way forward (equally available on free and paid plans): subscription + a token pack (/me/billing?tab=plans and /me/billing?tab=pay), and even better — subscription + connecting your own provider subscription or API key (BYOK: /me/providers and /me/companion#byok): with your own subscription or key, work costs less, model choice is wider, and Memory Oracle and Case Secretary continue running without charging built-in balance (paid via own key)."
+      ].join("\n\n");
+    }
   }
 };
+
+// js/delivery/words/orchestra.ts
+var ORACLE_SINGLE_NODE_RU = `Уже известные из поручения или кода узлы читай в ${tool("oracle")} строго по одному узлу #N за вызов без обхода соседей и без параллельного веера (не более одного вызова ${tool("oracle")} за ход модели, без второго #N и без правил реальности в том же вызове; при обновлении одного узла #N не вставляй посторонние номера #M в provenance и why).`;
+var ORACLE_SINGLE_NODE_EN = `Read node references already known from the assignment or code strictly one #N node per ${tool("oracle")} call without walking neighbors and with no parallel fan-out (at most one ${tool("oracle")} call per model turn, without bundling a second #N or reality rules; when updating a single #N node, keep extraneous #M numbers out of provenance and why).`;
 
 // js/delivery/words/ritualstart.ts
 var RITUAL_START = {
@@ -691,135 +736,19 @@ var TURN = {
   }
 };
 
-// js/shared/lang.ts
-import { readFileSync as readFileSync2 } from "node:fs";
-import { join as join3 } from "node:path";
-
-// js/shared/scope.ts
-import { AsyncLocalStorage } from "node:async_hooks";
-var als = new AsyncLocalStorage();
-var PROCESS = {
-  id: "process",
-  origin: null,
-  sessionKey: () => false,
-  slots: /* @__PURE__ */ new Map(),
-  log: null
-};
-var currentScope = () => als.getStore() ?? PROCESS;
-function scoped(init) {
-  const key = {};
-  const own = () => {
-    const slots = currentScope().slots;
-    let v = slots.get(key);
-    if (v === void 0) {
-      v = init();
-      slots.set(key, v);
-    }
-    return v;
-  };
-  return new Proxy({}, {
-    get: (_, k) => {
-      const t = own();
-      const v = Reflect.get(t, k, t);
-      return typeof v === "function" ? v.bind(t) : v;
-    },
-    set: (_, k, v) => Reflect.set(own(), k, v),
-    has: (_, k) => Reflect.has(own(), k),
-    deleteProperty: (_, k) => Reflect.deleteProperty(own(), k),
-    ownKeys: () => Reflect.ownKeys(own()),
-    getOwnPropertyDescriptor: (_, k) => {
-      const d = Reflect.getOwnPropertyDescriptor(own(), k);
-      if (d) d.configurable = true;
-      return d;
-    }
-  });
-}
-function envOf(k) {
-  const s = currentScope();
-  if (s.origin && s.sessionKey(k)) return s.origin.env[k];
-  return process.env[k];
-}
-
-// js/shared/standings.ts
-import { homedir } from "node:os";
-import { join as join2, resolve as resolve2 } from "node:path";
-
-// js/shared/seam-path.ts
-import { createHash, randomBytes } from "node:crypto";
-import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-var shortSocketDir = () => join(
-  "/tmp",
-  `${RUNTIME_PREFIX}-${typeof process.getuid === "function" ? process.getuid() : "u"}`
-);
-var seamKey = (authDir) => createHash("sha256").update(resolve(authDir)).digest("hex").slice(0, 16);
-var seamRunDir = (authDir) => join(resolve(authDir), "run");
-var SUN_PATH_MAX = 103;
-function pipeNonce(authDir, create = true) {
-  const run = seamRunDir(authDir);
-  const file2 = join(run, "pipe");
-  if (!create) return readFileSync(file2, "utf8").trim();
-  mkdirSync(run, { recursive: true, mode: 448 });
-  const tmp = `${file2}.${process.pid}-${randomBytes(6).toString("hex")}`;
-  try {
-    writeFileSync(tmp, randomBytes(16).toString("hex"), { mode: 384 });
-    linkSync(tmp, file2);
-  } catch {
-  } finally {
-    try {
-      unlinkSync(tmp);
-    } catch {
-    }
-  }
-  for (let i = 0; i < 50; i++) {
-    const word2 = readFileSync(file2, "utf8").trim();
-    if (word2) return word2;
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-  }
-  throw new Error(`${file2} stays empty — the pipe name is unknown`);
-}
-function seamSocketPath(authDir, create = true) {
-  const key = seamKey(authDir);
-  if (process.platform === "win32")
-    return `\\\\.\\pipe\\${RUNTIME_PREFIX}-daemon-${key}-${pipeNonce(authDir, create)}`;
-  const inRun = join(seamRunDir(authDir), "daemon.sock");
-  if (Buffer.byteLength(inRun) <= SUN_PATH_MAX) return inRun;
-  return join(shortSocketDir(), `daemon-${key}.sock`);
-}
-
-// js/shared/standings.ts
-var defaultAuthDir = () => join2(homedir(), HOME_DIR);
-var authDirFromEnv = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || defaultAuthDir();
-var standingsDirOf = (authDir) => join2(authDir, "standings");
-var HOLD_RECORD_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
-
-// js/shared/lang.ts
-var isLang = (v) => LANGS.includes(v ?? "");
-function forcedLang() {
-  const v = envOf(envName("BRIDGE_LANG"))?.trim().toLowerCase();
-  return isLang(v) ? v : null;
-}
-function resolve3() {
-  const forced = forcedLang();
-  if (forced) return forced;
-  const fromEnv = envOf(envName("BRIDGE_URL"))?.trim();
-  if (fromEnv) return langOfServer(fromEnv);
-  try {
-    const text2 = readFileSync2(join3(authDirFromEnv(), "server"), "utf8").trim();
-    if (text2) return langOfServer(text2);
-  } catch {
-  }
-  return DEFAULT_LANG;
-}
-var S = scoped(() => ({ current: null }));
-var lang = () => S.current ??= resolve3();
-var words = (dict) => dict[lang()];
-var wordsIn = (dict, l) => dict[l ?? lang()];
+// js/shared/dev-oracle.ts
+import { existsSync as existsSync5, mkdirSync as mkdirSync4, readFileSync as readFileSync8, rmSync, statSync, writeFileSync as writeFileSync6 } from "node:fs";
+import { homedir as homedir4 } from "node:os";
+import { dirname as dirname3, join as join10, resolve as resolve6 } from "node:path";
 
 // js/shared/binding.ts
-import { existsSync as existsSync3, readFileSync as readFileSync5, writeFileSync as writeFileSync4 } from "node:fs";
+import { writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join7 } from "node:path";
+
+// js/shared/binding-read.ts
+import { existsSync as existsSync2, readFileSync as readFileSync4 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { dirname as dirname2, join as join6, relative, resolve as resolve5, sep } from "node:path";
+import { dirname as dirname2, join as join5, relative, resolve as resolve5, sep } from "node:path";
 
 // js/shared/coverblock.ts
 var unquote = (v) => {
@@ -905,14 +834,136 @@ function ritualsOf(block) {
   return { on: new Set(names.filter(known)), unknown: names.filter((n) => !known(n)) };
 }
 
-// js/shared/covermigrate.ts
-import { spawnSync } from "node:child_process";
-import { existsSync as existsSync2, lstatSync, readFileSync as readFileSync4, unlinkSync as unlinkSync2, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join5 } from "node:path";
-
 // js/shared/folderreg.ts
 import { existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync, writeFileSync as writeFileSync2 } from "node:fs";
 import { dirname, join as join4, resolve as resolve4 } from "node:path";
+
+// js/shared/standings.ts
+import { homedir } from "node:os";
+import { join as join3, resolve as resolve3 } from "node:path";
+
+// js/shared/lang.ts
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+// js/shared/scope.ts
+import { AsyncLocalStorage } from "node:async_hooks";
+var als = new AsyncLocalStorage();
+var PROCESS = {
+  id: "process",
+  origin: null,
+  sessionKey: () => false,
+  slots: /* @__PURE__ */ new Map(),
+  log: null
+};
+var currentScope = () => als.getStore() ?? PROCESS;
+function scoped(init) {
+  const key = {};
+  const own = () => {
+    const slots = currentScope().slots;
+    let v = slots.get(key);
+    if (v === void 0) {
+      v = init();
+      slots.set(key, v);
+    }
+    return v;
+  };
+  return new Proxy({}, {
+    get: (_, k) => {
+      const t = own();
+      const v = Reflect.get(t, k, t);
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+    set: (_, k, v) => Reflect.set(own(), k, v),
+    has: (_, k) => Reflect.has(own(), k),
+    deleteProperty: (_, k) => Reflect.deleteProperty(own(), k),
+    ownKeys: () => Reflect.ownKeys(own()),
+    getOwnPropertyDescriptor: (_, k) => {
+      const d = Reflect.getOwnPropertyDescriptor(own(), k);
+      if (d) d.configurable = true;
+      return d;
+    }
+  });
+}
+function envOf(k) {
+  const s = currentScope();
+  if (s.origin && s.sessionKey(k)) return s.origin.env[k];
+  return process.env[k];
+}
+
+// js/shared/lang.ts
+var isLang = (v) => LANGS.includes(v ?? "");
+function forcedLang() {
+  const v = envOf(envName("BRIDGE_LANG"))?.trim().toLowerCase();
+  return isLang(v) ? v : null;
+}
+function resolve() {
+  const forced = forcedLang();
+  if (forced) return forced;
+  const fromEnv = envOf(envName("BRIDGE_URL"))?.trim();
+  if (fromEnv) return langOfServer(fromEnv);
+  try {
+    const text2 = readFileSync(join(authDirFromEnv(), "server"), "utf8").trim();
+    if (text2) return langOfServer(text2);
+  } catch {
+  }
+  return DEFAULT_LANG;
+}
+var S = scoped(() => ({ current: null }));
+var lang = () => S.current ??= resolve();
+var words = (dict) => dict[lang()];
+var wordsIn = (dict, l) => dict[l ?? lang()];
+
+// js/shared/seam-path.ts
+import { createHash, randomBytes } from "node:crypto";
+import { linkSync, mkdirSync, readFileSync as readFileSync2, unlinkSync, writeFileSync } from "node:fs";
+import { join as join2, resolve as resolve2 } from "node:path";
+var shortSocketDir = () => join2(
+  "/tmp",
+  `${RUNTIME_PREFIX}-${typeof process.getuid === "function" ? process.getuid() : "u"}`
+);
+var seamKey = (authDir) => createHash("sha256").update(resolve2(authDir)).digest("hex").slice(0, 16);
+var seamRunDir = (authDir) => join2(resolve2(authDir), "run");
+var SUN_PATH_MAX = 103;
+function pipeNonce(authDir, create = true) {
+  const run = seamRunDir(authDir);
+  const file2 = join2(run, "pipe");
+  if (!create) return readFileSync2(file2, "utf8").trim();
+  mkdirSync(run, { recursive: true, mode: 448 });
+  const tmp = `${file2}.${process.pid}-${randomBytes(6).toString("hex")}`;
+  try {
+    writeFileSync(tmp, randomBytes(16).toString("hex"), { mode: 384 });
+    linkSync(tmp, file2);
+  } catch {
+  } finally {
+    try {
+      unlinkSync(tmp);
+    } catch {
+    }
+  }
+  for (let i = 0; i < 50; i++) {
+    const word2 = readFileSync2(file2, "utf8").trim();
+    if (word2) return word2;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
+  throw new Error(`${file2} stays empty — the pipe name is unknown`);
+}
+function seamSocketPath(authDir, create = true) {
+  const key = seamKey(authDir);
+  if (process.platform === "win32")
+    return `\\\\.\\pipe\\${RUNTIME_PREFIX}-daemon-${key}-${pipeNonce(authDir, create)}`;
+  const inRun = join2(seamRunDir(authDir), "daemon.sock");
+  if (Buffer.byteLength(inRun) <= SUN_PATH_MAX) return inRun;
+  return join2(shortSocketDir(), `daemon-${key}.sock`);
+}
+
+// js/shared/standings.ts
+var defaultAuthDir = () => join3(homedir(), HOME_DIR);
+var authDirFromEnv = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || defaultAuthDir();
+var standingsDirOf = (authDir) => join3(authDir, "standings");
+var HOLD_RECORD_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
+
+// js/shared/folderreg.ts
 function canonFolder(dir) {
   try {
     return realpathSync(dir);
@@ -969,7 +1020,103 @@ function recordCoverMigrationNotice(dir, dropped, authDir = authDirFromEnv(), fi
   saveStore(store, authDir, file2);
 }
 
+// js/shared/binding-read.ts
+var PAIR_RE = /^\s*('(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s'"#][^:]*?)\s*:(?:\s+(.*))?$/;
+var stripComment = (v) => unquote(
+  /^['"]/.test(v.trim()) ? v.trim().replace(/^('(?:[^']|'')*'|"(?:[^"\\]|\\.)*")\s+#.*$/, "$1") : v.replace(/\s+#.*$/, "")
+);
+function parseBindingYaml(text2, rootKey = COVER.root) {
+  const block = coverBlock(`---
+${text2.replace(/^---\r?\n|\r?\n---\s*$/g, "")}
+---`, rootKey);
+  if (block && block.size > 0) return block;
+  const map = /* @__PURE__ */ new Map();
+  for (const line of text2.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t || t === "---" || t.startsWith("#") || /^\s/.test(line)) continue;
+    const m = PAIR_RE.exec(line);
+    if (!m) continue;
+    const key = unquote(m[1]);
+    if (key) map.set(key, stripComment(m[2] ?? ""));
+  }
+  return map;
+}
+function mapToBindingData(map) {
+  const out = {};
+  for (const k of [
+    "graph",
+    "repository",
+    "subpath",
+    "holon",
+    "agent_role",
+    "experimental"
+  ]) {
+    const v = map.get(k)?.trim();
+    if (v) out[k] = v;
+  }
+  const rituals = map.get("rituals");
+  if (rituals !== void 0) out.rituals = rituals;
+  return out;
+}
+function bindingDataToMap(data) {
+  const map = /* @__PURE__ */ new Map();
+  for (const k of [
+    "graph",
+    "repository",
+    "subpath",
+    "holon",
+    "agent_role",
+    "rituals",
+    "experimental"
+  ]) {
+    if (data[k] !== void 0) map.set(k, data[k]);
+  }
+  return map;
+}
+function readDirectBindingOnly(dir, cover = COVER, authDir) {
+  if (!cover.bindingFile) return null;
+  const file2 = join5(dir, cover.bindingFile);
+  if (existsSync2(file2)) {
+    try {
+      const raw = parseBindingYaml(readFileSync4(file2, "utf8"), cover.root);
+      return { source: "file", data: mapToBindingData(raw), raw };
+    } catch {
+      return { source: "file", data: {} };
+    }
+  }
+  const reg = readRegistryBinding(dir, authDir);
+  return reg ? { source: "registry", data: reg, raw: bindingDataToMap(reg) } : null;
+}
+function findBindingUpwardOnly(dir, cover = COVER, authDir, ceiling, beforeStep) {
+  if (!cover.bindingFile) return null;
+  const start = resolve5(dir);
+  const stop = ceiling ? resolve5(ceiling) : null;
+  const home = resolve5(homedir2());
+  let at = start;
+  for (; ; ) {
+    if (!stop && at !== start && (at === home || at === dirname2(at))) return null;
+    beforeStep?.(at, Boolean(stop || at === start));
+    const hit = readDirectBindingOnly(at, cover, authDir);
+    if (hit) {
+      const rel = at === start ? "" : relative(at, start).split(sep).join("/");
+      return {
+        dir: at,
+        source: hit.source,
+        data: hit.data,
+        ...rel ? { inheritedSubpath: rel } : {}
+      };
+    }
+    if (stop && at === stop) return null;
+    const up = dirname2(at);
+    if (up === at) return null;
+    at = up;
+  }
+}
+
 // js/shared/covermigrate.ts
+import { spawnSync } from "node:child_process";
+import { existsSync as existsSync3, lstatSync, readFileSync as readFileSync5, unlinkSync as unlinkSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join6 } from "node:path";
 var GRAPH_RE = /^(?:r\d+|@[\w.-]+\/[\w.-]*\w)$/;
 var SAFE_LEGACY_KEYS = /* @__PURE__ */ new Set([
   "graph",
@@ -1016,7 +1163,7 @@ function originRepository(dir) {
 }
 function isLinkedWorktree(dir) {
   try {
-    return lstatSync(join5(dir, ".git")).isFile();
+    return lstatSync(join6(dir, ".git")).isFile();
   } catch {
     return false;
   }
@@ -1079,12 +1226,12 @@ function stripBlock(text2, root) {
 function migrateLegacyCover(dir, cover = COVER, authDir) {
   if (!cover.bindingFile || cover.noMigrate || !cover.allowLinkedWorktree && isLinkedWorktree(dir))
     return false;
-  const target = join5(dir, cover.bindingFile);
-  if (existsSync2(target)) return false;
-  const agentsPath = join5(dir, cover.file);
+  const target = join6(dir, cover.bindingFile);
+  if (existsSync3(target)) return false;
+  const agentsPath = join6(dir, cover.file);
   let text2;
   try {
-    text2 = readFileSync4(agentsPath, "utf8");
+    text2 = readFileSync5(agentsPath, "utf8");
   } catch {
     return false;
   }
@@ -1108,7 +1255,7 @@ function migrateLegacyCover(dir, cover = COVER, authDir) {
     ...role2 ? { agent_role: role2 } : {},
     ...rituals !== void 0 ? { rituals } : {}
   };
-  const repository = existsSync2(join5(dir, ".git")) ? originRepository(dir) : null;
+  const repository = existsSync3(join6(dir, ".git")) ? originRepository(dir) : null;
   if (repository && !data.repository) data.repository = repository;
   const boundSet = new Set(BINDING_FIELDS);
   const dropped = [...block.keys()].filter((k) => !boundSet.has(k));
@@ -1134,99 +1281,18 @@ function migrateLegacyCover(dir, cover = COVER, authDir) {
 }
 
 // js/shared/binding.ts
-var PAIR_RE = /^\s*('(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s'"#][^:]*?)\s*:(?:\s+(.*))?$/;
-var stripComment = (v) => unquote(
-  /^['"]/.test(v.trim()) ? v.trim().replace(/^('(?:[^']|'')*'|"(?:[^"\\]|\\.)*")\s+#.*$/, "$1") : v.replace(/\s+#.*$/, "")
-);
-function parseBindingYaml(text2, rootKey = COVER.root) {
-  const block = coverBlock(`---
-${text2.replace(/^---\r?\n|\r?\n---\s*$/g, "")}
----`, rootKey);
-  if (block && block.size > 0) return block;
-  const map = /* @__PURE__ */ new Map();
-  for (const line of text2.replace(/^\uFEFF/, "").split(/\r?\n/)) {
-    const t = line.trim();
-    if (!t || t === "---" || t.startsWith("#") || /^\s/.test(line)) continue;
-    const m = PAIR_RE.exec(line);
-    if (!m) continue;
-    const key = unquote(m[1]);
-    if (key) map.set(key, stripComment(m[2] ?? ""));
-  }
-  return map;
-}
-function mapToBindingData(map) {
-  const out = {};
-  for (const k of [
-    "graph",
-    "repository",
-    "subpath",
-    "holon",
-    "agent_role",
-    "experimental"
-  ]) {
-    const v = map.get(k)?.trim();
-    if (v) out[k] = v;
-  }
-  const rituals = map.get("rituals");
-  if (rituals !== void 0) out.rituals = rituals;
-  return out;
-}
-function bindingDataToMap(data) {
-  const map = /* @__PURE__ */ new Map();
-  for (const k of [
-    "graph",
-    "repository",
-    "subpath",
-    "holon",
-    "agent_role",
-    "rituals",
-    "experimental"
-  ]) {
-    if (data[k] !== void 0) map.set(k, data[k]);
-  }
-  return map;
-}
 function readDirectBinding(dir, cover = COVER, authDir) {
   if (!cover.bindingFile) return null;
   migrateLegacyCover(dir, cover, authDir);
-  const file2 = join6(dir, cover.bindingFile);
-  if (existsSync3(file2)) {
-    try {
-      const raw = parseBindingYaml(readFileSync5(file2, "utf8"), cover.root);
-      return { source: "file", data: mapToBindingData(raw), raw };
-    } catch {
-      return { source: "file", data: {} };
-    }
-  }
-  const reg = readRegistryBinding(dir, authDir);
-  return reg ? { source: "registry", data: reg, raw: bindingDataToMap(reg) } : null;
+  return readDirectBindingOnly(dir, cover, authDir);
 }
 function findBindingUpward(dir, cover = COVER, authDir, ceiling) {
-  const start = resolve5(dir);
-  const stop = ceiling ? resolve5(ceiling) : null;
-  const home = resolve5(homedir2());
-  let at = start;
-  for (; ; ) {
-    if (!stop && at !== start && (at === home || at === dirname2(at))) return null;
-    const stepCover = !stop && at !== start ? { ...cover, noMigrate: true } : cover;
-    const hit = readDirectBinding(at, stepCover, authDir);
-    if (hit) {
-      const rel = at === start ? "" : relative(at, start).split(sep).join("/");
-      return {
-        dir: at,
-        source: hit.source,
-        data: hit.data,
-        ...rel ? { inheritedSubpath: rel } : {}
-      };
-    }
-    if (stop && at === stop) return null;
-    const up = dirname2(at);
-    if (up === at) return null;
-    at = up;
-  }
+  return findBindingUpwardOnly(dir, cover, authDir, ceiling, (at, canMigrate) => {
+    if (canMigrate) migrateLegacyCover(at, cover, authDir);
+  });
 }
 function writeBindingFile(dir, data, bindingFile = COVER.bindingFile) {
-  const path = join6(dir, bindingFile);
+  const path = join7(dir, bindingFile);
   writeFileSync4(path, renderBindingYaml(data));
   return path;
 }
@@ -1247,19 +1313,186 @@ function backfillLocalOrigin(gitRoot, authDir) {
   return { graph: bound.data.graph, holon: bound.data.holon, repository };
 }
 
-// js/shared/covercontract.ts
-import { readFileSync as readFileSync7 } from "node:fs";
+// js/shared/flow-mode.ts
+import { existsSync as existsSync4, mkdirSync as mkdirSync3, readFileSync as readFileSync6, renameSync, writeFileSync as writeFileSync5 } from "node:fs";
+import { homedir as homedir3 } from "node:os";
 import { join as join8 } from "node:path";
+var SERVER_FLOW_MODE_FILE = "server-flow-mode.json";
+var defaultAuthDir2 = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || join8(homedir3(), HOME_DIR);
+function normalizeServerOrigin(url) {
+  try {
+    if (typeof url !== "string" || !url.trim()) return null;
+    const u = new URL(url.trim());
+    return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return null;
+  }
+}
+function readSavedServerChoice(authDir) {
+  try {
+    const text2 = readFileSync6(join8(authDir, "server"), "utf8").trim();
+    return text2 || null;
+  } catch {
+    return null;
+  }
+}
+function parseServerFlowMode(raw) {
+  if (typeof raw !== "string") return void 0;
+  const clean = raw.trim().toLowerCase();
+  if (clean === "mediated" || clean === "classic") return clean;
+  return void 0;
+}
+function readServerFlowMode(authDir = defaultAuthDir2(), expectedServerUrl) {
+  const file2 = join8(authDir, SERVER_FLOW_MODE_FILE);
+  if (!existsSync4(file2)) return void 0;
+  try {
+    const parsed = JSON.parse(readFileSync6(file2, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return void 0;
+    const rec = parsed;
+    if (typeof rec.server === "string" && rec.server.trim()) {
+      const target = expectedServerUrl?.trim() || envOf(envName("BRIDGE_URL"))?.trim() || readSavedServerChoice(authDir);
+      if (target) {
+        const recKey = normalizeServerOrigin(rec.server);
+        const tgtKey = normalizeServerOrigin(target);
+        if (!recKey || !tgtKey || recKey !== tgtKey) return void 0;
+      }
+    }
+    return parseServerFlowMode(rec.flow_mode);
+  } catch {
+    return void 0;
+  }
+}
 
-// js/shared/graphslot.ts
-var SLUG = String.raw`@[\w.-]+\/[\w.-]*\w`;
-var ADDRESS = String.raw`(?:${SLUG}(?=[.-]*(?:$|[\s)\x60'",;.:]))|r\d+(?=$|[\s)\x60'",;.:]))`;
-var FRAME = String.raw`[\s\x60'"]*`;
-var HEAD = new RegExp(String.raw`^(${ADDRESS})(?:${FRAME}\(${FRAME}(${ADDRESS})${FRAME}\))?`);
-var ANY = new RegExp(String.raw`${SLUG}|(?<![\w/])r\d+(?!\w)`, "gu");
-var PROSE = new RegExp("^[—–\\-:.(]*\\s*(?!r\\d)\\p{L}", "u");
+// js/shared/hook-client-caps.ts
+import { readFileSync as readFileSync7 } from "node:fs";
+import { join as join9 } from "node:path";
+var OFF = /* @__PURE__ */ new Set(["0", "false", "off", "no", "none"]);
+var ON = /* @__PURE__ */ new Set(["1", "true", "on", "yes", "oracle", "mediator", "oracle,case"]);
+var GROUPS = /* @__PURE__ */ new Set(["graph", "case", "settings", "oracle", "collab", "secretary"]);
+function parseSwitchValue(raw) {
+  if (raw === void 0) return void 0;
+  if (typeof raw === "boolean") return raw ? "oracle,case" : null;
+  const c = raw.trim().toLowerCase();
+  if (!c) return void 0;
+  if (OFF.has(c)) return null;
+  if (c === "command" || c === "graph,collab") return "graph,collab";
+  if (c === "collab" || c === "secretary") return "oracle,collab";
+  if (c === "oracle-only" || c === "pure-oracle") return "oracle";
+  if (ON.has(c)) return "oracle,case";
+  const parts2 = c.split(",").map((p) => p.trim()).filter(Boolean);
+  return parts2.length && parts2.every((p) => GROUPS.has(p)) ? [...new Set(parts2)].join(",") : void 0;
+}
+function isCommandBinding(b) {
+  if (b?.source !== "file") return false;
+  try {
+    const y = readFileSync7(join9(b.dir, COVER.bindingFile), "utf8");
+    if (/^\s*role_tier:\s*["']?command\b/im.test(y)) return true;
+    const m = /^(?:command_roles):\s*(?:\[([^\]]*)\]|\n((?:[ \t]+-[^\n]*\n?)*))/m.exec(y);
+    const r = b.data.agent_role?.replace(/^#/, "");
+    return !!r && (m?.[1] ?? m?.[2] ?? "").split(/[\s,[\]"']+/).some((s) => s.replace(/^#/, "") === r);
+  } catch {
+    return false;
+  }
+}
+function envHookCapabilities(dir, authDir) {
+  const cap = envOf(envName("BRIDGE_CAPABILITIES"))?.trim();
+  if (cap) return cap;
+  const raw = envOf(envName("DEV_ORACLE"))?.trim();
+  if (!raw) return void 0;
+  const val = parseSwitchValue(raw);
+  if (val === null) return "raw";
+  if (!val || raw.includes(",") || /^(oracle-only|pure-oracle)$/i.test(raw)) return val;
+  return isCommandBinding(findBindingUpwardOnly(dir, COVER, authDir)) ? "graph,collab" : val;
+}
 
-// js/shared/cover.ts
+// js/shared/dev-oracle.ts
+var defaultAuthDir3 = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || join10(homedir4(), HOME_DIR);
+var DEV_FLAG_FILE = "dev-oracle.json";
+function readDevOracleStore(authDir = defaultAuthDir3()) {
+  const file2 = join10(authDir, DEV_FLAG_FILE);
+  if (!existsSync5(file2)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync8(file2, "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+function parentRepoForWorktree(candidateDir) {
+  const clean = canonFolder(candidateDir);
+  try {
+    const dotGit = join10(clean, ".git");
+    if (existsSync5(dotGit) && statSync(dotGit).isFile()) {
+      const first = readFileSync8(dotGit, "utf8").split(/\r?\n/)[0]?.trim() ?? "";
+      const m = /^gitdir:\s*(.+)$/i.exec(first);
+      if (m?.[1]) {
+        const gitDir = resolve6(clean, m[1].trim());
+        const parent = dirname3(gitDir);
+        if (parent.endsWith("/worktrees") || parent.endsWith("\\worktrees")) {
+          const commonGit = dirname3(parent);
+          const repo = commonGit.endsWith("/.git") || commonGit.endsWith("\\.git") ? dirname3(commonGit) : commonGit;
+          const canon = canonFolder(repo);
+          if (canon && canon !== clean) return canon;
+        }
+      }
+    }
+  } catch {
+  }
+  const marker = "/.worktrees/";
+  const idx = clean.indexOf(marker);
+  if (idx > 0) return canonFolder(clean.slice(0, idx));
+  return null;
+}
+function lookupFolderMode(folders, boundDir, rawDir) {
+  if (!folders) return void 0;
+  const k1 = canonFolder(boundDir);
+  if (k1 in folders) return folders[k1];
+  const k2 = canonFolder(rawDir);
+  if (k2 in folders) return folders[k2];
+  for (const parent of [parentRepoForWorktree(k1), parentRepoForWorktree(k2)]) {
+    if (parent && parent in folders) return folders[parent];
+  }
+  return void 0;
+}
+function devOracleCapabilities(dir, authDir = defaultAuthDir3(), expectedServerUrl) {
+  const envVal = parseSwitchValue(envOf(envName("DEV_ORACLE")));
+  if (envVal === null) return void 0;
+  try {
+    const bound = findBindingUpward(dir, { ...COVER, noMigrate: true }, authDir);
+    const command = isCommandBinding(bound);
+    const store = readDevOracleStore(authDir);
+    const serverMode = readServerFlowMode(authDir, expectedServerUrl);
+    const folderVal = lookupFolderMode(store.folders, bound?.dir ?? dir, dir);
+    const sources = [
+      envOf(envName("DEV_ORACLE")),
+      bound?.data.experimental,
+      folderVal,
+      store.global,
+      serverMode === "mediated" ? "collab" : void 0
+    ];
+    for (const raw of sources) {
+      const value = parseSwitchValue(raw);
+      if (value === null) return void 0;
+      if (!value) continue;
+      const explicit = typeof raw === "string" && (raw.includes(",") || /^(oracle-only|pure-oracle)$/i.test(raw.trim()));
+      return command && !explicit ? "graph,collab" : value;
+    }
+  } catch {
+  }
+  return void 0;
+}
+function hookClientCapabilities(dir, authDir = defaultAuthDir3()) {
+  const fromEnv = envHookCapabilities(dir, authDir);
+  if (fromEnv) return fromEnv;
+  if (!envOf(envName("BRIDGE_URL"))?.trim()) return void 0;
+  return devOracleCapabilities(dir, authDir) ?? "raw";
+}
+
+// js/shared/covercontract.ts
+import { readFileSync as readFileSync10 } from "node:fs";
+import { join as join12 } from "node:path";
+
+// js/shared/cover-stamp.ts
 var formsIn = (pairs, cover) => Object.entries(cover.forms).filter(([, f]) => pairs.has(f.graph) || pairs.has(f.role));
 function stampOf(text2, cover = COVER) {
   const block = coverBlock(text2, cover.root);
@@ -1273,6 +1506,16 @@ function hasCover(text2, cover = COVER) {
   const pairs = frontMatter(text2);
   return !!pairs && formsIn(pairs, cover).length > 0;
 }
+
+// js/shared/graphslot.ts
+var SLUG = String.raw`@[\w.-]+\/[\w.-]*\w`;
+var ADDRESS = String.raw`(?:${SLUG}(?=[.-]*(?:$|[\s)\x60'",;.:]))|r\d+(?=$|[\s)\x60'",;.:]))`;
+var FRAME = String.raw`[\s\x60'"]*`;
+var HEAD = new RegExp(String.raw`^(${ADDRESS})(?:${FRAME}\(${FRAME}(${ADDRESS})${FRAME}\))?`);
+var ANY = new RegExp(String.raw`${SLUG}|(?<![\w/])r\d+(?!\w)`, "gu");
+var PROSE = new RegExp("^[—–\\-:.(]*\\s*(?!r\\d)\\p{L}", "u");
+
+// js/shared/cover.ts
 function formOf(pairs, cover = COVER) {
   const W = words(ROOT_SEAT);
   const listed = (keys) => keys.map((k) => `'${k}'`).join(", ");
@@ -1285,12 +1528,12 @@ function formOf(pairs, cover = COVER) {
   return { lang: lang2, form };
 }
 
-// js/shared/reposigns.ts
-import { readFileSync as readFileSync6, statSync } from "node:fs";
-import { dirname as dirname3, join as join7, resolve as resolve6 } from "node:path";
+// js/shared/reposigns-read.ts
+import { readFileSync as readFileSync9, statSync as statSync2 } from "node:fs";
+import { dirname as dirname4, join as join11, resolve as resolve7 } from "node:path";
 var exists = (path) => {
   try {
-    statSync(path);
+    statSync2(path);
     return true;
   } catch {
     return false;
@@ -1298,16 +1541,16 @@ var exists = (path) => {
 };
 var text = (path) => {
   try {
-    return readFileSync6(path, "utf8");
+    return readFileSync9(path, "utf8");
   } catch {
     return null;
   }
 };
 function repoRoot(dir) {
-  let at = resolve6(dir);
+  let at = resolve7(dir);
   for (; ; ) {
-    if (exists(join7(at, ".git"))) return at;
-    const up = dirname3(at);
+    if (exists(join11(at, ".git"))) return at;
+    const up = dirname4(at);
     if (up === at) return null;
     at = up;
   }
@@ -1327,20 +1570,15 @@ function startHook(settings, mark) {
     return false;
   }
 }
-function scopedBinding(dir, ceiling, cover, authDir) {
-  if (!cover.bindingFile) return null;
-  if (ceiling) migrateLegacyCover(ceiling, cover, authDir);
-  return findBindingUpward(dir, cover, authDir, ceiling);
-}
-function repoSigns(dir, harness, keys = REPO_SIGNS, cover = COVER, authDir) {
+function readRepoSigns(dir, harness, keys = REPO_SIGNS, cover = COVER, authDir, findBinding = findBindingUpwardOnly) {
   const root = repoRoot(dir);
   const hooks = { "claude-code": false, opencode: false };
-  const bound = scopedBinding(dir, root, cover, authDir);
+  const bound = cover.bindingFile ? findBinding(dir, cover, authDir, root) : null;
   if (bound) {
     const base = root ?? bound.dir;
     const hooked2 = {
-      "claude-code": startHook(text(join7(base, keys.settings)), keys.startMark),
-      opencode: exists(join7(base, keys.rituals))
+      "claude-code": startHook(text(join11(base, keys.settings)), keys.startMark),
+      opencode: exists(join11(base, keys.rituals))
     };
     const hasGraph = !!bound.data.graph;
     const full = hasGraph && !!bound.data.holon && !!bound.data.agent_role;
@@ -1353,14 +1591,14 @@ function repoSigns(dir, harness, keys = REPO_SIGNS, cover = COVER, authDir) {
     };
   }
   if (root === null) return { root, cover: false, stamp: false, hooks, verdict: "outside" };
-  const agents = text(join7(root, cover.file));
+  const agents = text(join11(root, cover.file));
   const stamped2 = agents === null ? null : stampOf(agents, cover);
   const signs = {
     cover: agents !== null && stamped2 !== "foreign" && hasCover(agents, cover),
     stamp: stamped2 === "own",
     hooks: {
-      "claude-code": startHook(text(join7(root, keys.settings)), keys.startMark),
-      opencode: exists(join7(root, keys.rituals))
+      "claude-code": startHook(text(join11(root, keys.settings)), keys.startMark),
+      opencode: exists(join11(root, keys.rituals))
     }
   };
   const hooked = signs.hooks["claude-code"] || signs.hooks.opencode;
@@ -1370,6 +1608,14 @@ function repoSigns(dir, harness, keys = REPO_SIGNS, cover = COVER, authDir) {
   const complete = signs.cover && signs.stamp && (harness === null || harness === "dsh" || harness === "antigravity" || harness === "pi" || harness === "codex" || carried || signs.hooks[harness]);
   const verdict = stamped2 === "foreign" && !hooked ? "foreign" : !any ? cover.bindingFile && isOnboardMuted(dir, authDir) ? "outside" : "invite" : complete ? "aligned" : "partial";
   return { root, ...signs, verdict };
+}
+
+// js/shared/reposigns.ts
+function repoSigns(dir, harness, keys = REPO_SIGNS, cover = COVER, authDir) {
+  return readRepoSigns(dir, harness, keys, cover, authDir, (d, c, a, ceiling) => {
+    if (ceiling) migrateLegacyCover(ceiling, c, a);
+    return findBindingUpward(d, c, a, ceiling);
+  });
 }
 
 // js/shared/covercontract.ts
@@ -1406,15 +1652,15 @@ function repoContractWarning(dir, lang2) {
   const root = repoRoot(dir);
   if (!root || readDirectBinding(root)) return null;
   try {
-    return contractWarning(contractOf(readFileSync7(join8(root, COVER.file), "utf8")), lang2);
+    return contractWarning(contractOf(readFileSync10(join12(root, COVER.file), "utf8")), lang2);
   } catch {
     return null;
   }
 }
 
-// js/shared/ritualcover.ts
-import { readdirSync, readFileSync as readFileSync8 } from "node:fs";
-import { join as join9 } from "node:path";
+// js/shared/ritualcover-read.ts
+import { readdirSync, readFileSync as readFileSync11 } from "node:fs";
+import { join as join13 } from "node:path";
 function headings(text2) {
   const lines = text2.split("\n");
   let i = lines[0]?.trim() === "---" ? lines.findIndex((l, n) => n > 0 && l.trim() === "---") + 1 : 0;
@@ -1440,14 +1686,10 @@ function sectionsOf(text2) {
   }
   return out;
 }
-function boundInScope(dir, ceiling, cover, authDir) {
-  if (ceiling) migrateLegacyCover(ceiling, cover, authDir);
-  return findBindingUpward(dir, cover, authDir, ceiling);
-}
-function ritualCover(dir, cover = COVER, authDir) {
+function readRitualCover(dir, cover = COVER, authDir, findBinding = findBindingUpwardOnly) {
   const gitTop = repoRoot(dir);
   if (cover.bindingFile) {
-    const bound = boundInScope(dir, gitTop, cover, authDir);
+    const bound = findBinding(dir, cover, authDir, gitTop);
     if (bound) {
       const graph2 = bound.data.graph;
       if (!graph2) return null;
@@ -1455,11 +1697,11 @@ function ritualCover(dir, cover = COVER, authDir) {
       const role3 = bound.data.agent_role || void 0;
       let md = "";
       try {
-        md = readFileSync8(join9(bound.dir, cover.file), "utf8");
+        md = readFileSync11(join13(bound.dir, cover.file), "utf8");
       } catch {
         if (gitTop && gitTop !== bound.dir) {
           try {
-            md = readFileSync8(join9(gitTop, cover.file), "utf8");
+            md = readFileSync11(join13(gitTop, cover.file), "utf8");
           } catch {
           }
         }
@@ -1482,7 +1724,7 @@ function ritualCover(dir, cover = COVER, authDir) {
   if (!root) return null;
   let text2;
   try {
-    text2 = readFileSync8(join9(root, cover.file), "utf8");
+    text2 = readFileSync11(join13(root, cover.file), "utf8");
   } catch {
     return null;
   }
@@ -1579,6 +1821,7 @@ function segments(command) {
 // js/shared/trunkpush.ts
 import { execFileSync } from "node:child_process";
 var TRUNK = /^(?:refs\/heads\/)?(?:main|master)$/;
+var TAG_REFSPEC = /^\+?refs\/tags\/[^:]+(?::refs\/tags\/[^:]+)?$/;
 var REF_LINE = /^ ([ *+-]) \S+(?: \S+)*? +\S+ -> (\S+)/gm;
 var words2 = (args) => args.match(/(?:\\.|'[^']*'|"(?:[^"\\]|\\.)*"|[^ '"\\])+/g) ?? [];
 function git(cwd, ...a) {
@@ -1589,39 +1832,53 @@ function git(cwd, ...a) {
     return "";
   }
 }
-function targets(args) {
+function parsePushArgs(args) {
   const pos = [];
-  let skip = false;
+  let [skip, quoted, all, tags, follow, del] = [false, false, false, false, false, false];
   for (const t of words2(args)) {
     if (skip) skip = false;
     else if (/^[0-9]*(?:>>?|<|>&)$/.test(t)) skip = true;
     else if (/^[0-9]*(?:>>?|<|>&)/.test(t)) continue;
-    else if (/['"\\$`]/.test(t)) return null;
-    else if (/^--(?:all|mirror)$/.test(t)) return null;
+    else if (/['"\\$`]/.test(t)) quoted = true;
+    else if (/^--(?:all|mirror)(?:=|$)/.test(t)) all = true;
+    else if (t === "--tags") tags = true;
+    else if (/^--(?:follow-tags(?:=|$)|tags=)/.test(t)) follow = true;
+    else if (t === "-d" || t === "--delete" || t.startsWith("--delete=")) del = true;
     else if (/^(?:-o|--push-option|--receive-pack|--exec|--repo)$/.test(t)) skip = true;
     else if (!t.startsWith("-")) pos.push(t);
   }
-  const out = [];
-  let tag = false;
-  for (const r of pos.slice(1)) {
-    if (tag) tag = false;
-    else if (r === "tag") tag = true;
-    else out.push(r.replace(/^\+/, "").split(":").at(-1) || "HEAD");
+  const refs = pos.slice(1);
+  const nonTag = [];
+  const dests = [];
+  let danglingTag = false;
+  for (const r of refs) {
+    if (danglingTag) danglingTag = false;
+    else if (r === "tag") danglingTag = true;
+    else {
+      if (!TAG_REFSPEC.test(r)) nonTag.push(r);
+      const s = r.replace(/^\+/, "");
+      if (!s.startsWith(":") || s.length === 1) dests.push(s.split(":").at(-1) || "HEAD");
+    }
   }
-  return out.length ? out : ["HEAD"];
+  const tagOnly = quoted || all || follow || del ? "no" : !danglingTag && !nonTag.length && (refs.length > 0 || tags) ? "tag" : refs.length === 1 && !tags && /^(?!refs\/|tag$)[^:+]+$/.test(refs[0] ?? "") ? "bare" : "no";
+  const deleteOnly = !(all || tags || follow) && (del || !quoted && !danglingTag && nonTag.length > 0 && nonTag.every((r) => /^\+?:[^:]+$/.test(r)));
+  const targets = quoted || all ? null : del ? [] : refs.length ? dests : ["HEAD"];
+  return { targets, tagOnly, deleteOnly };
 }
 var isTrunk = (branch) => TRUNK.test(branch);
-var namesTrunk = (runs) => runs.some((args) => (targets(args) ?? []).some((r) => TRUNK.test(r)));
+var namesTrunk = (runs) => runs.some((args) => (parsePushArgs(args).targets ?? []).some((r) => TRUNK.test(r)));
 var refFlags = (output) => [...output.matchAll(REF_LINE)].map((m) => m[1] ?? "");
 var REF_LIKE = /^ ?[ *+\-!=][\t ](?=.* -> |\s*\[|\s*[0-9a-f]{4,}\.\.)/;
-var unreadRefLines = (output) => output.split("\n").filter((l) => REF_LIKE.test(l) && !new RegExp(REF_LINE.source).test(l)).length;
+var DELETED_LINE = /^\s*- \[deleted\][\t ]+\S+/;
+var ONE_REF_LINE = new RegExp(REF_LINE.source);
+var unreadRefLines = (output) => output.split("\n").filter((l) => REF_LIKE.test(l) && !DELETED_LINE.test(l) && !ONE_REF_LINE.test(l)).length;
 function toTrunk(runs, output, cwd, quiet2 = false) {
   const printed = [...output.matchAll(REF_LINE)].map((m) => m[2] ?? "");
   if (printed.length) return printed.some((r) => TRUNK.test(r));
   const branch = () => cwd ? git(cwd, "symbolic-ref", "--short", "-q", "HEAD") : "";
   if (quiet2) return namesTrunk(runs) ? true : isTrunk(branch()) ? null : false;
   return runs.some(
-    (args) => (targets(args) ?? []).some((r) => TRUNK.test(r === "HEAD" ? branch() : r))
+    (args) => (parsePushArgs(args).targets ?? []).some((r) => TRUNK.test(r === "HEAD" ? branch() : r))
   );
 }
 
@@ -1629,7 +1886,8 @@ function toTrunk(runs, output, cwd, quiet2 = false) {
 var ENV = String.raw`(?:env +)?(?:[A-Za-z_]+=\S+ +)*`;
 var PUSH = String.raw`${ENV}git(?: -C \S+)* push`;
 var REFUSED = /^(?:fatal:|error:| ! \[(?:remote )?rejected\])/m;
-var PUSH_REPORT = /To [^\n]+(?:\n [!=] .*)*\n [ *+-]/;
+var PUSH_REPORT = /(?:^|\n)To [^\n]+(?:\n [!=-][\t ][^\n]*)*\n [ *+][\t ]/;
+var NOOP_REPORT = /(?:^|\n)To [^\n]+(?:\n [=-][\t ][^\n]*)+/;
 var HELD = /^(?:[Ee]rror:|fatal:|GraphQL:|X )|not mergeable|merge failed/m;
 var TAGS_OUT = /^(?=[\s\S]*\n [*] \[new tag\])(?![\s\S]*\n (?:[ +-] |\* (?!\[new tag\])))/;
 var pushHead = new RegExp(String.raw`^${PUSH}(?=[ \t]|$)`);
@@ -1652,33 +1910,6 @@ function ran(c, head, noop, said) {
   const last = found.some((s) => s.next === "&&" || s.next === "");
   return (c.exit ?? 0) === 0 && last || said.test(c.output);
 }
-function tagOnly(args) {
-  let skip = false;
-  let tags = false;
-  let broad = false;
-  const pos = [];
-  for (const t of words2(args)) {
-    if (skip) skip = false;
-    else if (/^[0-9]*(?:>>?|<|>&)$/.test(t)) skip = true;
-    else if (/^[0-9]*(?:>>?|<|>&)/.test(t)) continue;
-    else if (/['"\\$`]/.test(t)) broad = true;
-    else if (t === "--tags") tags = true;
-    else if (/^(?:--(?:all|mirror|follow-tags|delete)(?:=|$)|-d$)/.test(t)) broad = true;
-    else if (/^(?:-o|--push-option|--receive-pack|--exec)$/.test(t)) skip = true;
-    else if (!t.startsWith("-")) pos.push(t);
-  }
-  const refs = pos.slice(1);
-  let name = false;
-  let ok = true;
-  for (const r of refs) {
-    if (name) name = false;
-    else if (r === "tag") name = true;
-    else if (!/^\+?refs\/tags\/[^:]+(?::refs\/tags\/[^:]+)?$/.test(r)) ok = false;
-  }
-  if (broad) return "no";
-  if (ok && !name && (refs.length > 0 || tags)) return "tag";
-  return refs.length === 1 && !tags && /^(?!refs\/|tag$)[^:+]+$/.test(refs[0] ?? "") ? "bare" : "no";
-}
 var pushRuns = (c) => {
   if (!c.command.includes("push")) return [];
   return segments(c.command).flatMap(({ text: text2 }) => {
@@ -1687,9 +1918,13 @@ var pushRuns = (c) => {
   });
 };
 function tagsOnly(c) {
-  const kinds = pushRuns(c).map(tagOnly);
+  const kinds = pushRuns(c).map((a) => parsePushArgs(a).tagOnly);
   return kinds.length > 0 && !kinds.includes("no") && (!kinds.includes("bare") || TAGS_OUT.test(`
 ${c.output}`));
+}
+function deletesOnly(c) {
+  const runs = pushRuns(c);
+  return runs.length > 0 && runs.every((a) => parsePushArgs(a).deleteOnly);
 }
 function quietLanded(c, cwd) {
   if (!cwd) return false;
@@ -1703,7 +1938,8 @@ function exitRefused(c) {
   ) && !PUSH_REPORT.test(c.output);
 }
 function pushed(c, cwd) {
-  if (REFUSED.test(c.output) || tagsOnly(c) || exitRefused(c)) return false;
+  if (REFUSED.test(c.output) || tagsOnly(c) || deletesOnly(c) || NOOP_REPORT.test(c.output) && !PUSH_REPORT.test(c.output) || exitRefused(c))
+    return false;
   if (ran(c, PUSH, "-h|--help", PUSH_REPORT)) return true;
   return !c.command.includes("<<") && quiet(c) && quietLanded(c, cwd);
 }
@@ -1757,33 +1993,35 @@ function evaluateLifecycleCore(req, deps = {}) {
   const dir = req.cwd || process.cwd();
   const harness = req.harness;
   const authDir = deps.authDir;
+  const coverOf = deps.coverOf ?? readRitualCover;
+  const signsOf = deps.signsOf ?? readRepoSigns;
   const reqLang = isKnownLang(req.lang) ? req.lang : void 0;
   if (req.event === "PreToolUse") {
     const toolName = String(req.tool_name ?? "");
     if (!QUESTION_TOOLS.has(toolName)) return null;
-    const signs = repoSigns(dir, harness, REPO_SIGNS, COVER, authDir);
+    const signs = signsOf(dir, harness, REPO_SIGNS, COVER, authDir);
     const blocked = QUESTION_SCOPE === "all" || signs.cover;
     if (!blocked) return { decision: "allow" };
-    const cover = ritualCover(dir, COVER, authDir);
+    const cover = coverOf(dir, COVER, authDir);
     return { decision: "deny", reason: wordsIn(QUESTION_GUARD, cover?.lang ?? reqLang).guard() };
   }
   if (req.event === "SessionStart") {
     const source = req.source || "startup";
     if (source === "compact") return null;
-    const cover = ritualCover(dir, COVER, authDir);
+    const cover = coverOf(dir, COVER, authDir);
     const effectiveLang = cover?.lang ?? reqLang;
     if (cover) {
       const skip = deps.skipRite?.(cover.root, source, "start") ?? false;
       const effective = effectiveLang ? { ...cover, lang: effectiveLang } : cover;
       return cover.on.has("start") && !skip ? { messages: [startWord(effective)] } : {};
     }
-    return repoSigns(dir, harness, REPO_SIGNS, COVER, authDir).verdict === "invite" ? { messages: [wordsIn(ONBOARD_START, reqLang).start()] } : {};
+    return signsOf(dir, harness, REPO_SIGNS, COVER, authDir).verdict === "invite" ? { messages: [wordsIn(ONBOARD_START, reqLang).start()] } : {};
   }
   if (req.event === "PostToolUse" || req.event === "PostInvocation") {
     if (req.shell_calls?.some((c) => pushed(c, dir))) {
       deps.onPush?.(dir);
     }
-    const cover = ritualCover(dir, COVER, authDir);
+    const cover = coverOf(dir, COVER, authDir);
     if (!cover || !req.shell_calls?.length) return {};
     const effectiveLang = cover.lang ?? reqLang;
     const effective = effectiveLang ? { ...cover, lang: effectiveLang } : cover;
@@ -1804,82 +2042,19 @@ function evaluateLifecycleCore(req, deps = {}) {
 }
 
 // js/shared/mediator-lifecycle.ts
-import { resolve as resolve7, sep as sep3 } from "node:path";
+import { resolve as resolve8, sep as sep3 } from "node:path";
 
-// js/shared/dev-oracle.ts
-import { existsSync as existsSync4, mkdirSync as mkdirSync3, readFileSync as readFileSync9, rmSync, writeFileSync as writeFileSync5 } from "node:fs";
-import { homedir as homedir3 } from "node:os";
-import { join as join10 } from "node:path";
-var defaultAuthDir2 = () => process.env[envName("BRIDGE_AUTH_DIR")]?.trim() || join10(homedir3(), HOME_DIR);
-var DEV_FLAG_FILE = "dev-oracle.json";
-function parseSwitchValue(raw) {
-  if (raw === void 0) return void 0;
-  if (typeof raw === "boolean") return raw ? "oracle,case" : null;
-  const clean = raw.trim().toLowerCase();
-  if (!clean) return void 0;
-  if (["0", "false", "off", "no", "none"].includes(clean)) return null;
-  if (clean === "command" || clean === "graph,collab") return "graph,collab";
-  if (clean === "collab" || clean === "secretary") return "oracle,collab";
-  if (clean === "oracle-only" || clean === "pure-oracle") return "oracle";
-  if (clean === "oracle,case" || ["1", "true", "on", "yes", "oracle", "mediator"].includes(clean))
-    return "oracle,case";
-  const parts2 = clean.split(",").map((part) => part.trim()).filter(Boolean);
-  if (parts2.length && parts2.every(
-    (part) => ["graph", "case", "settings", "oracle", "collab", "secretary"].includes(part)
-  ))
-    return [...new Set(parts2)].join(",");
-  return void 0;
-}
-function readDevOracleStore(authDir = defaultAuthDir2()) {
-  const file2 = join10(authDir, DEV_FLAG_FILE);
-  if (!existsSync4(file2)) return {};
-  try {
-    const parsed = JSON.parse(readFileSync9(file2, "utf8"));
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-function devOracleCapabilities(dir, authDir = defaultAuthDir2()) {
-  const envVal = parseSwitchValue(process.env[envName("DEV_ORACLE")]);
-  if (envVal === null) return void 0;
-  try {
-    const bound = findBindingUpward(dir, { ...COVER, noMigrate: true }, authDir);
-    let command = false;
-    if (bound?.source === "file") {
-      try {
-        const yaml = readFileSync9(join10(bound.dir, COVER.bindingFile), "utf8");
-        command = /^\s*role_tier:\s*["']?command\b/im.test(yaml);
-        const list = /^(?:command_roles):\s*\[([^\]]*)\]/m.exec(yaml)?.[1] ?? /^(?:command_roles):\s*\n((?:[ \t]+-[^\n]*\n?)*)/m.exec(yaml)?.[1] ?? "";
-        const role2 = bound.data.agent_role?.replace(/^#/, "");
-        if (role2 && list.split(/[\s,[\]"']+/).some((s) => s.replace(/^#/, "") === role2))
-          command = true;
-      } catch {
-      }
-    }
-    const store = readDevOracleStore(authDir);
-    const key = canonFolder(bound?.dir ?? dir);
-    const sources = [
-      process.env[envName("DEV_ORACLE")],
-      bound?.data.experimental,
-      store.folders?.[key] ?? store.folders?.[canonFolder(dir)],
-      store.global
-    ];
-    for (const raw of sources) {
-      const value = parseSwitchValue(raw);
-      if (value === null) return void 0;
-      if (!value) continue;
-      const explicit = typeof raw === "string" && (raw.includes(",") || /^(oracle-only|pure-oracle)$/i.test(raw.trim()));
-      return command && !explicit ? "graph,collab" : value;
-    }
-  } catch {
-  }
-  return void 0;
+// js/shared/ritualcover.ts
+function ritualCover(dir, cover = COVER, authDir) {
+  return readRitualCover(dir, cover, authDir, (d, c, a, ceiling) => {
+    if (ceiling) migrateLegacyCover(ceiling, c, a);
+    return findBindingUpward(d, c, a, ceiling);
+  });
 }
 
 // js/shared/seatbydir.ts
-import { readdirSync as readdirSync2, readFileSync as readFileSync10 } from "node:fs";
-import { join as join11 } from "node:path";
+import { readdirSync as readdirSync2, readFileSync as readFileSync12 } from "node:fs";
+import { join as join14 } from "node:path";
 
 // js/shared/canon.ts
 import { realpathSync as realpathSync2 } from "node:fs";
@@ -1906,7 +2081,7 @@ function seatByDir(authDir, cwd, client, now = Date.now()) {
   }
   for (const f of files) {
     try {
-      const r = JSON.parse(readFileSync10(join11(standingsDirOf(authDir), f), "utf8"));
+      const r = JSON.parse(readFileSync12(join14(standingsDirOf(authDir), f), "utf8"));
       if (r?.client !== client || r.left === true || !sameDir(r.cwd, cwd)) continue;
       if (typeof r.at !== "number" || now - r.at > HOLD_RECORD_MAX_AGE_MS) continue;
       if (typeof r.realm !== "string" || !r.realm || r.karta == null) continue;
@@ -1922,22 +2097,22 @@ function seatByDir(authDir, cwd, client, now = Date.now()) {
 // js/shared/session-caps.ts
 import {
   closeSync,
-  mkdirSync as mkdirSync4,
+  mkdirSync as mkdirSync5,
   openSync,
-  readFileSync as readFileSync11,
-  renameSync,
-  statSync as statSync2,
+  readFileSync as readFileSync13,
+  renameSync as renameSync2,
+  statSync as statSync3,
   unlinkSync as unlinkSync3,
-  writeFileSync as writeFileSync6
+  writeFileSync as writeFileSync7
 } from "node:fs";
-import { homedir as homedir4 } from "node:os";
-import { join as join12 } from "node:path";
+import { homedir as homedir5 } from "node:os";
+import { join as join15 } from "node:path";
 var cache = /* @__PURE__ */ new Map();
-var auth = (dir) => dir ?? (process.env[envName("BRIDGE_AUTH_DIR")]?.trim() || join12(homedir4(), HOME_DIR));
-var file = (dir) => join12(auth(dir), "run", "session-caps.json");
+var auth = (dir) => dir ?? (process.env[envName("BRIDGE_AUTH_DIR")]?.trim() || join15(homedir5(), HOME_DIR));
+var file = (dir) => join15(auth(dir), "run", "session-caps.json");
 function read(dir) {
   try {
-    const data = JSON.parse(readFileSync11(file(dir), "utf8"));
+    const data = JSON.parse(readFileSync13(file(dir), "utf8"));
     if (!data || typeof data !== "object" || Array.isArray(data)) return {};
     return Object.fromEntries(Object.entries(data).filter(([, v]) => typeof v === "string"));
   } catch {
@@ -1952,13 +2127,13 @@ function latchSessionCapabilities(id, caps, dir) {
   const token = `${process.pid}:${Date.now()}:${Math.random()}`;
   let locked = false;
   try {
-    mkdirSync4(join12(auth(dir), "run"), { recursive: true, mode: 448 });
+    mkdirSync5(join15(auth(dir), "run"), { recursive: true, mode: 448 });
     const deadline = Date.now() + 5e3;
     while (!locked) {
       try {
         const fd = openSync(lock, "wx", 384);
         try {
-          writeFileSync6(fd, token);
+          writeFileSync7(fd, token);
         } finally {
           closeSync(fd);
         }
@@ -1966,8 +2141,8 @@ function latchSessionCapabilities(id, caps, dir) {
       } catch (error) {
         if (error.code !== "EEXIST") throw error;
         try {
-          const age = Date.now() - statSync2(lock).mtimeMs;
-          const pid = Number(readFileSync11(lock, "utf8").split(":")[0]);
+          const age = Date.now() - statSync3(lock).mtimeMs;
+          const pid = Number(readFileSync13(lock, "utf8").split(":")[0]);
           let dead = !pid;
           if (pid) {
             try {
@@ -1987,15 +2162,15 @@ function latchSessionCapabilities(id, caps, dir) {
     delete entries[id];
     entries[id] = caps;
     const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
-    writeFileSync6(tmp, JSON.stringify(Object.fromEntries(Object.entries(entries).slice(-200))), {
+    writeFileSync7(tmp, JSON.stringify(Object.fromEntries(Object.entries(entries).slice(-200))), {
       mode: 384
     });
-    renameSync(tmp, target);
+    renameSync2(tmp, target);
   } catch {
   } finally {
     if (locked) {
       try {
-        if (readFileSync11(lock, "utf8") === token) unlinkSync3(lock);
+        if (readFileSync13(lock, "utf8") === token) unlinkSync3(lock);
       } catch {
       }
     }
@@ -2078,8 +2253,8 @@ var FULL_RAW_SHELL_SINGLE_RE = new RegExp(
 );
 function insideWorkspace(target, workspaceDir) {
   if (!workspaceDir) return false;
-  const root = resolve7(workspaceDir);
-  const abs = resolve7(root, target);
+  const root = resolve8(workspaceDir);
+  const abs = resolve8(root, target);
   return abs === root || abs.startsWith(`${root}${sep3}`);
 }
 function touchesHiddenSkill(toolName, input, allowCaseSkills, workspaceDir, singleDoor = DEFAULT_SINGLE_DOOR) {
@@ -2109,14 +2284,15 @@ function touchesHiddenSkill(toolName, input, allowCaseSkills, workspaceDir, sing
   }
   if (lower === "bash" || lower === "shell" || lower === "run_command") {
     const rawCmd = String(input.command ?? input.CommandLine ?? "");
-    const root = workspaceDir ? resolve7(workspaceDir) : "";
+    const root = workspaceDir ? resolve8(workspaceDir) : "";
     const cmd = root ? rawCmd.replaceAll(`${root}${sep3}`, "./workspace/").replaceAll(root, "./workspace") : rawCmd;
     return pathRe.test(cmd) || shellRe.test(cmd);
   }
   return false;
 }
 function resolveEffectiveCaps(reqCaps, dir, authDir) {
-  return reqCaps || process.env[envName("BRIDGE_CAPABILITIES")] || devOracleCapabilities(dir, authDir);
+  if (reqCaps === "raw") return void 0;
+  return reqCaps || envOf(envName("BRIDGE_CAPABILITIES")) || devOracleCapabilities(dir, authDir);
 }
 function evaluateMediatorLifecycle(req, deps, reqLang) {
   const dir = req.cwd || process.cwd();
@@ -2124,7 +2300,7 @@ function evaluateMediatorLifecycle(req, deps, reqLang) {
   const fallback = () => resolveEffectiveCaps(req.capabilities, dir, authDir);
   const isStart = req.event === "SessionStart" && req.source !== "compact";
   const id = req.session_id?.trim() || req.conversation_id?.trim() || void 0;
-  const caps = isStart ? fallback() : resolveSessionCapabilities(id, fallback, authDir);
+  const caps = isStart || req.capabilities !== void 0 ? fallback() : resolveSessionCapabilities(id, fallback, authDir);
   if (isStart && id) latchSessionCapabilities(id, caps ?? "raw", authDir);
   if (!caps) return null;
   const capSet = parseCapSet(caps);
@@ -2181,9 +2357,9 @@ function evaluateMediatorLifecycle(req, deps, reqLang) {
 
 // js/shared/memory-hook-spawn.ts
 import { spawn } from "node:child_process";
-import { existsSync as existsSync5 } from "node:fs";
-import { homedir as homedir5 } from "node:os";
-import { join as join13 } from "node:path";
+import { closeSync as closeSync2, existsSync as existsSync6, openSync as openSync2, readSync, statSync as statSync4 } from "node:fs";
+import { homedir as homedir6 } from "node:os";
+import { basename as basename2, join as join16 } from "node:path";
 
 // js/shared/bridge-runtime.ts
 import { basename } from "node:path";
@@ -2197,23 +2373,92 @@ function bridgeRuntime() {
 }
 
 // js/shared/memory-hook-spawn.ts
-var defaultAuthDir3 = () => process.env[envName("BRIDGE_AUTH_DIR")]?.trim() || join13(homedir5(), HOME_DIR);
-function locateBridgeBinary(authDir) {
-  const fromEnv = process.env[envName("BRIDGE_SCRIPT")]?.trim();
-  if (fromEnv && existsSync5(fromEnv)) return fromEnv;
-  const pluginRoot = process.env.CLAUDE_PLUGIN_ROOT?.trim();
-  if (pluginRoot) {
-    const inPlugin = join13(pluginRoot, "skills", BRIDGE_SKILL, "scripts", BRIDGE_FILE);
-    if (existsSync5(inPlugin)) return inPlugin;
+var defaultAuthDir4 = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || join16(homedir6(), HOME_DIR);
+var ORCHESTRA_WORKTREE_RE = /(?:^|[/\\])\.worktrees[/\\]orchestra-[^/\\]+(?:[/\\]|$)/i;
+var STAND_TOOL2 = tool("stand");
+function readBytesAt(path, start, len) {
+  const buf = Buffer.alloc(len);
+  const fd = openSync2(path, "r");
+  try {
+    const got = readSync(fd, buf, 0, len, start);
+    return buf.subarray(0, got).toString("utf8");
+  } finally {
+    closeSync2(fd);
   }
-  const inAuth = join13(authDir, HOME_BRIDGE_FILE);
-  if (existsSync5(inAuth)) return inAuth;
-  const inHome = join13(homedir5(), HOME_DIR, HOME_BRIDGE_FILE);
-  if (existsSync5(inHome)) return inHome;
+}
+function lineHasDelegatedMarker(line) {
+  try {
+    const row = JSON.parse(line);
+    if (row.isSidechain) return true;
+    const msg = row.message ?? row;
+    const role2 = String(msg.role ?? row.type ?? "");
+    const content = msg.content;
+    if (role2 === "user") {
+      const text2 = typeof content === "string" ? content : Array.isArray(content) ? content.map(
+        (c) => c?.type === "text" ? c.text ?? "" : ""
+      ).join("\n") : "";
+      return text2.trimStart().startsWith(SPAWN_LINE);
+    }
+    if (role2 === "assistant" && Array.isArray(content)) {
+      for (const item of content) {
+        const c = item;
+        if ((c.type === "tool_use" || c.type === "toolCall") && typeof c.name === "string" && (c.name === STAND_TOOL2 || c.name.endsWith(`__${STAND_TOOL2}`))) {
+          const raw = c.input ?? c.arguments;
+          const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+          const sat = parsed?.satellite_of;
+          if (typeof sat === "string" && sat.trim()) return true;
+        }
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+function hasDelegatedTranscriptMarker(transcriptPath) {
+  if (!transcriptPath) return false;
+  if (basename2(transcriptPath).startsWith("agent-") || /[/\\]subagents[/\\]/i.test(transcriptPath))
+    return true;
+  try {
+    const size = statSync4(transcriptPath).size;
+    if (size <= 0) return false;
+    const headLen = Math.min(size, 32768);
+    const head = readBytesAt(transcriptPath, 0, headLen);
+    const headLines = size > headLen ? head.split(/\r?\n/).slice(0, -1) : head.split(/\r?\n/);
+    if (headLines.some((l) => l && lineHasDelegatedMarker(l))) return true;
+    if (size > headLen) {
+      const tailLen = Math.min(size, 48e3);
+      const tail = readBytesAt(transcriptPath, size - tailLen, tailLen);
+      const tailLines = tail.slice(tail.indexOf("\n") + 1).split(/\r?\n/);
+      if (tailLines.some((l) => l && lineHasDelegatedMarker(l))) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+function isDelegatedHookPayload(input) {
+  return Boolean(
+    input.delegated === true || envOf(envName("SPAWNED_FOR"))?.trim() || ORCHESTRA_WORKTREE_RE.test(input.cwd) || input.userPrompt?.trimStart().startsWith(SPAWN_LINE) || hasDelegatedTranscriptMarker(input.transcriptPath)
+  );
+}
+function locateBridgeBinary(authDir) {
+  const fromEnv = envOf(envName("BRIDGE_SCRIPT"))?.trim();
+  if (fromEnv && existsSync6(fromEnv)) return fromEnv;
+  const pluginRoot = envOf("CLAUDE_PLUGIN_ROOT")?.trim();
+  if (pluginRoot) {
+    const inPlugin = join16(pluginRoot, "skills", BRIDGE_SKILL, "scripts", BRIDGE_FILE);
+    if (existsSync6(inPlugin)) return inPlugin;
+  }
+  for (const dir of [authDir, join16(homedir6(), HOME_DIR)]) {
+    const p = join16(dir, HOME_BRIDGE_FILE);
+    if (existsSync6(p)) return p;
+  }
   return null;
 }
 function spawnDetachedMemorySync(payload) {
-  const authDir = payload.authDir || defaultAuthDir3();
+  if (isDelegatedHookPayload(payload)) return false;
+  const authDir = payload.authDir || defaultAuthDir4();
   const binary = locateBridgeBinary(authDir);
   if (!binary) return false;
   const rt = bridgeRuntime();
@@ -2225,7 +2470,7 @@ function spawnDetachedMemorySync(payload) {
       windowsHide: true,
       env: { ...rt.env, [envName("BRIDGE_AUTH_DIR")]: authDir }
     });
-    child.stdin?.write(`${JSON.stringify({ ...payload, authDir })}
+    child.stdin?.write(`${JSON.stringify({ ...payload, authDir, delegated: false })}
 `);
     child.stdin?.end();
     child.unref();
@@ -2237,8 +2482,8 @@ function spawnDetachedMemorySync(payload) {
 
 // js/shared/memorypath.ts
 import { lstatSync as lstatSync2, readlinkSync } from "node:fs";
-import { homedir as homedir6 } from "node:os";
-import { dirname as dirname4, isAbsolute, join as join14, parse } from "node:path";
+import { homedir as homedir7 } from "node:os";
+import { dirname as dirname5, isAbsolute, join as join17, parse } from "node:path";
 var slash = (p) => p.replaceAll("\\", "/");
 var parts = (p) => p.slice(parse(p).root.length).split(/[\\/]+/);
 function real(p, inMemory = () => false) {
@@ -2249,10 +2494,10 @@ function real(p, inMemory = () => false) {
     const c = rest.shift();
     if (!c || c === ".") continue;
     if (c === "..") {
-      r = dirname4(r);
+      r = dirname5(r);
       continue;
     }
-    const q = join14(r, c);
+    const q = join17(r, c);
     let link = false;
     try {
       link = lstatSync2(q).isSymbolicLink();
@@ -2274,7 +2519,7 @@ function real(p, inMemory = () => false) {
   return r;
 }
 function inLocalMemory(path, base) {
-  const home = join14(homedir6(), ".claude", "projects");
+  const home = join17(homedir7(), ".claude", "projects");
   const projects = slash(real(home) ?? home).toLowerCase();
   const inMemory = (p) => {
     const x = `${slash(p)}/`.toLowerCase();
@@ -2332,6 +2577,8 @@ function evaluateLifecycleHook(req, deps = {}) {
   const core = mediator ?? evaluateLifecycleCore(req, {
     ...deps,
     authDir,
+    coverOf: deps.coverOf ?? ritualCover,
+    signsOf: deps.signsOf ?? repoSigns,
     onPush: deps.onPush ?? ((d) => {
       const top = repoRoot(d);
       if (top) backfillLocalOrigin(top, authDir);
@@ -2375,30 +2622,46 @@ function evaluateLifecycleHook(req, deps = {}) {
     return verdict === "aligned" || verdict === "partial" ? { messages: [W.bare()] } : {};
   }
   const sessionId = req.session_id?.trim() || req.conversation_id?.trim() || void 0;
-  if (!deps.inDaemon && isNarrowMediatorCaps(
-    resolveSessionCapabilities(
-      sessionId,
-      () => resolveEffectiveCaps(req.capabilities, dir, authDir),
-      authDir
-    )
-  )) {
+  const effectiveCaps = req.capabilities !== void 0 ? resolveEffectiveCaps(req.capabilities, dir, authDir) : resolveSessionCapabilities(
+    sessionId,
+    () => resolveEffectiveCaps(req.capabilities, dir, authDir),
+    authDir
+  );
+  if (!deps.inDaemon && isNarrowMediatorCaps(effectiveCaps)) {
     if (req.event === "UserPromptSubmit" || req.event === "PreInvocation" && req.transcript_path) {
-      spawnDetachedMemorySync({
+      const delegated = Boolean(req.delegated) || isDelegatedHookPayload({
         cwd: dir,
-        authDir,
-        ...sessionId ? { sessionId } : {},
-        trigger: "user_word",
-        ...req.user_prompt ? { userPrompt: req.user_prompt } : {},
-        ...req.transcript_path ? { transcriptPath: req.transcript_path } : {}
+        userPrompt: req.user_prompt,
+        transcriptPath: req.transcript_path,
+        delegated: req.delegated
       });
+      if (!delegated) {
+        spawnDetachedMemorySync({
+          cwd: dir,
+          authDir,
+          ...sessionId ? { sessionId } : {},
+          trigger: "user_word",
+          ...req.user_prompt ? { userPrompt: req.user_prompt } : {},
+          ...req.transcript_path ? { transcriptPath: req.transcript_path } : {},
+          delegated
+        });
+      }
     } else if ((req.event === "Stop" || req.event === "SessionEnd") && !req.stop_hook_active && !req.continuation_active && req.transcript_path) {
-      spawnDetachedMemorySync({
+      const delegated = Boolean(req.delegated) || isDelegatedHookPayload({
         cwd: dir,
-        authDir,
-        ...sessionId ? { sessionId } : {},
-        trigger: "session_end",
-        transcriptPath: req.transcript_path
+        transcriptPath: req.transcript_path,
+        delegated: req.delegated
       });
+      if (!delegated) {
+        spawnDetachedMemorySync({
+          cwd: dir,
+          authDir,
+          ...sessionId ? { sessionId } : {},
+          trigger: "session_end",
+          transcriptPath: req.transcript_path,
+          delegated
+        });
+      }
     }
   }
   if (req.event === "Stop") {
@@ -2421,14 +2684,14 @@ var SEAM_PROTOCOL = 1;
 
 // js/shared/seam-hook-client.ts
 function sendHook(socketPath, cwd, build, req, timeoutMs) {
-  return new Promise((resolve8) => {
+  return new Promise((resolve9) => {
     let done = false;
     const finish = (v) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       so.destroy();
-      resolve8(v);
+      resolve9(v);
     };
     const timer = setTimeout(() => finish(null), timeoutMs);
     timer.unref?.();
@@ -2495,7 +2758,7 @@ var TIMEOUT_MS2 = Number(process.env[envName("SESSION_HOOK_TIMEOUT_MS")]) || 300
 var HOOK_BUILD = `v${VERSION}+onboard-hook`;
 function hookInput() {
   try {
-    if (!process.stdin.isTTY) return JSON.parse(readFileSync12(0, "utf8")) ?? {};
+    if (!process.stdin.isTTY) return JSON.parse(readFileSync14(0, "utf8")) ?? {};
   } catch {
   }
   return {};
@@ -2512,13 +2775,15 @@ async function main() {
       return;
     }
     const lang2 = process.env[envName("BRIDGE_LANG")];
+    const capabilities = hookClientCapabilities(dir, authDir);
     const req = {
       harness: "claude-code",
       event: "SessionStart",
       cwd: dir,
       source,
       ...lang2 ? { lang: lang2 } : {},
-      ...sessionId ? { session_id: sessionId, ancestors: ancestors() } : {}
+      ...sessionId ? { session_id: sessionId, ancestors: ancestors() } : {},
+      ...capabilities ? { capabilities } : {}
     };
     const daemonReply = await sendHook(seamSocketPath(authDir), dir, HOOK_BUILD, req, TIMEOUT_MS2);
     const reply = daemonReply?.evaluated ? daemonReply : evaluateLifecycleHook(req, { authDir });
