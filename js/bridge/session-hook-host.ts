@@ -7,11 +7,14 @@
 // session; none — nothing is guessed. Any later hook names it again, idempotently.
 import { runIn, sessionParentPid } from "../shared/scope.ts";
 import { type SeamHookResponse, type SeamSessionHookRequest } from "../shared/seam.ts";
+import { marked } from "../shared/turnend.ts";
 import { harnessName } from "./client.ts";
 import { signHeldRecord } from "./holdkeep.ts";
 import { noteHarnessSession, sessionOfBridge } from "./holdrecord.ts";
+import { runPersonSaid } from "./person-said.ts";
 import { type BridgeSession } from "./session.ts";
 import { log } from "./streams.ts";
+import { usagePlace } from "./usage.ts";
 
 /** Claude Code's handshake name. */
 const CLAUDE_CODE = "claude-code";
@@ -31,16 +34,33 @@ export function handleSessionHook(
   );
   if (!id || id.length > MAX_ID || !above.size) return { bound: false };
   let named = 0;
+  const seated: BridgeSession[] = [];
   for (const [sid, engine] of engines) {
     if (!engine.scope || !attached(sid)) continue;
     runIn(engine.scope, () => {
       if (harnessName() !== CLAUDE_CODE || !above.has(sessionParentPid())) return;
       named++;
+      if (usagePlace()) seated.push(engine);
       if (sessionOfBridge() === id) return;
       noteHarnessSession(id);
       signHeldRecord();
       log(`Claude Code named its session ${id} (${req.event} hook) — the seats carry it from now`);
     });
+  }
+  const prompt = req.user_prompt?.trimStart();
+  if (
+    req.event === "UserPromptSubmit" &&
+    prompt &&
+    !req.non_user &&
+    !req.delegated &&
+    !marked(prompt) &&
+    !/^(?:<task-notification>|<event>|\[Monitor )/.test(prompt) &&
+    seated.length === 1 &&
+    seated[0].scope
+  ) {
+    void runIn(seated[0].scope, () =>
+      runPersonSaid({ jsonrpc: "2.0", method: "", params: {} }),
+    ).catch(() => {});
   }
   return { bound: named > 0, named };
 }

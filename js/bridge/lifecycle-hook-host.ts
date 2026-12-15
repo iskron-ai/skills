@@ -97,6 +97,9 @@ export function handleDaemonHook(
       event: req.event,
       session_id: req.session_id,
       ancestors: req.ancestors ?? [],
+      ...("user_prompt" in req && typeof req.user_prompt === "string"
+        ? { user_prompt: req.user_prompt, non_user: req.non_user, delegated: req.delegated }
+        : {}),
     });
   } else if (req.harness === "antigravity" && "conversation_id" in req && req.conversation_id) {
     base = handleAgyHook(engines, req as SeamAgyHookRequest);
