@@ -97,12 +97,13 @@ test("dsh human input marks only its own seat, never a frame or headless task", 
       const channel = channelOf(fake, "dsh-person");
       await muxCarrying(fake, mux, [channel, channelOf(fake, "dsh-other")]);
       const rows = () => mux.ticks.flatMap((t) => t.entries).filter((e) => e.person_said_at);
-      const create = () =>
-        handlers.get("agent/created")?.({
-          agent: { session: root, followup: () => {} },
-          source: "startup",
-        });
+      let currentAgent;
+      const create = () => {
+        currentAgent = { session: root, followup: () => {} };
+        handlers.get("agent/created")?.({ agent: currentAgent, source: "startup" });
+      };
       const event = (ev) => handlers.get("session/event")?.(root, ev);
+      const request = () => handlers.get("agent/request")?.({ agent: currentAgent }, () => {});
       const say = (text, kind = "user") =>
         event({
           type: "user/message",
@@ -122,6 +123,7 @@ test("dsh human input marks only its own seat, never a frame or headless task", 
       await sleep(500);
       assert.equal(rows().length, 0);
       say("human typed this");
+      await request();
       await waitFor("dsh human mark", () => rows().length > 0);
       assert.equal(rows().at(-1).channel_id, channel);
       assert.equal(rows().at(-1).person_tracked, true);
@@ -131,6 +133,7 @@ test("dsh human input marks only its own seat, never a frame or headless task", 
       create();
       event({ type: "turn/start" });
       say("headless task");
+      await request();
       await sleep(600);
       assert.equal(rows().length, before, "headless input does not advance either seat");
       handlers.get("session/disposed")?.(root);
@@ -146,6 +149,7 @@ test("dsh human input marks only its own seat, never a frame or headless task", 
       create();
       event({ type: "turn/start" });
       say("ambiguous human input");
+      await request();
       await sleep(600);
       assert.equal(rows().length, before, "two attached seats with this id are not guessed");
     } finally {

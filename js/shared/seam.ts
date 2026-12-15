@@ -101,6 +101,7 @@ export type SeamHookRequest =
 export type SeamLifecycleEvent =
   | "SessionStart"
   | "UserPromptSubmit"
+  | "PersonSaid"
   | "PreToolUse"
   | "PostToolUse"
   | "PreInvocation"

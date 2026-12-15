@@ -8,7 +8,7 @@ export function personSaid(authDir: string, session: string, observedAt: string)
     seamSocketPath(authDir),
     process.cwd(),
     `v${VERSION}+dsh-person`,
-    { harness: "dsh", event: "UserPromptSubmit", session_id: session, observed_at: observedAt },
+    { harness: "dsh", event: "PersonSaid", session_id: session, observed_at: observedAt },
     500,
   ).catch(() => null);
 }

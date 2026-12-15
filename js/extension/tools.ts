@@ -351,11 +351,11 @@ export function setupBridge(pi: ExtensionAPI, onChannel: ChannelEventSink): void
     const at = personAt;
     const live = bridge;
     if (!at || !live) return;
+    personAt = null;
     try {
       await live.request(method("person_said"), { observed_at: at }, { timeoutMs: 1500 });
-      if (personAt === at && bridge === live) personAt = null;
     } catch {
-      // Retain the observation until the bridge is available again.
+      // The mark is best effort; never replay an already sent observation.
     }
   }
   function flushWhenRaised(mine: number): void {

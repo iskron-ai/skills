@@ -2518,6 +2518,28 @@ test("a silent bridge does not hold interactive input after session start times 
   }
 });
 
+test("one pi input cannot send the same human mark twice while its reply is pending", async () => {
+  const calls = join(SANDBOX, "person-once.calls");
+  const { env } = bridgeEnv("person-once", { FB_CALLS: calls });
+  const rec = await session(env);
+  try {
+    await Promise.all([
+      rec.fire("input", { text: "hello", source: "interactive" }),
+      rec.fire("input", { text: "wake", source: "extension" }),
+    ]);
+    await delay(200);
+    const records = readFileSync(calls, "utf8")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+      .filter((c) => c.name === "iskron/person_said");
+    assert.equal(records.length, 1, JSON.stringify(records));
+  } finally {
+    await rec.stop();
+  }
+});
+
 // hasUI is false in rpc mode, where stdout belongs to the protocol. Nothing may
 // be printed and nothing may throw for want of a UI.
 test("a session without UI neither prints nor throws", async () => {

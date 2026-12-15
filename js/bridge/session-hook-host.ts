@@ -22,6 +22,16 @@ const CLAUDE_CODE = "claude-code";
 /** The api's longest harness session id (holdrecord.ts channelSession). */
 const MAX_ID = 128;
 
+export function isClaudeHumanPrompt(req: { user_prompt?: string; non_user?: boolean }): boolean {
+  const prompt = req.user_prompt?.trimStart();
+  return !!(
+    prompt &&
+    !req.non_user &&
+    !marked(prompt) &&
+    !/^(?:<task-notification>|<event>|\[Monitor )/.test(prompt)
+  );
+}
+
 export function handleSessionHook(
   engines: Map<string, BridgeSession>,
   attached: (id: string) => boolean,
@@ -49,14 +59,10 @@ export function handleSessionHook(
       log(`Claude Code named its session ${id} (${req.event} hook) — the seats carry it from now`);
     });
   }
-  const prompt = req.user_prompt?.trimStart();
   if (
     req.event === "UserPromptSubmit" &&
-    prompt &&
-    !req.non_user &&
+    isClaudeHumanPrompt(req) &&
     !req.delegated &&
-    !marked(prompt) &&
-    !/^(?:<task-notification>|<event>|\[Monitor )/.test(prompt) &&
     seated.length === 1 &&
     seated[0].scope
   ) {

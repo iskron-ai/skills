@@ -26,7 +26,7 @@ import { dshPerson } from "./dsh-person-host.ts";
 import { triggerDaemonMemorySync } from "./memory-sync.ts";
 import { otherRealm } from "./realms.ts";
 import type { BridgeSession } from "./session.ts";
-import { handleSessionHook } from "./session-hook-host.ts";
+import { handleSessionHook, isClaudeHumanPrompt } from "./session-hook-host.ts";
 import { state } from "./transport.ts";
 
 const syncedOriginHolons = new Set<string>();
@@ -91,6 +91,18 @@ export function handleDaemonHook(
   authDir: string,
   req: SeamHookRequest,
 ): SeamHookResponse {
+  if (
+    req.harness === "dsh" &&
+    (req.event === "PersonSaid" ||
+      (req.event === "UserPromptSubmit" &&
+        "observed_at" in req &&
+        !!req.observed_at &&
+        !("user_prompt" in req && req.user_prompt)))
+  ) {
+    const life = req as SeamLifecycleHookRequest;
+    if (life.session_id) dshPerson(engines, attached, life.session_id, life.observed_at);
+    return { bound: false, evaluated: true };
+  }
   let base: SeamHookResponse = { bound: false };
   if (req.harness === "claude-code" && "session_id" in req && req.session_id) {
     base = handleSessionHook(engines, attached, {
@@ -107,8 +119,6 @@ export function handleDaemonHook(
   }
 
   const life = req as SeamLifecycleHookRequest;
-  if (life.harness === "dsh" && life.event === "UserPromptSubmit" && life.session_id)
-    dshPerson(engines, attached, life.session_id, life.observed_at);
   const dir = life.cwd || process.cwd();
   const evaluated = evaluateLifecycleHook(life, {
     authDir,
@@ -141,7 +151,8 @@ export function handleDaemonHook(
         );
   if (isNarrowMediatorCaps(effectiveCaps)) {
     if (
-      life.event === "UserPromptSubmit" ||
+      (life.event === "UserPromptSubmit" &&
+        (life.harness !== "claude-code" || isClaudeHumanPrompt(life))) ||
       (life.event === "PreInvocation" && life.transcript_path)
     ) {
       const delegated =

@@ -61,7 +61,7 @@ export function apply(ctx: DshCtx): void {
   let source: unknown = null; // the root's start: startup or resume (start.ts)
   let hearing: Hearing | null = null;
   let eventSession: string | null = null;
-  let personAt: string | null = null;
+  const personAt: string[] = [];
   const hold = createHold(notDelivered);
   const seenRitesInTurn = new Set<ShellRite>();
   // No cover — on, a frame proves the seat; else by the cover's rituals field.
@@ -73,8 +73,7 @@ export function apply(ctx: DshCtx): void {
     watched: () => !headless,
     person: () => {
       if (eventSession && eventSession === raw?.session?.id) {
-        personAt = new Date().toISOString();
-        personSaid(authDir, eventSession, personAt);
+        personAt.push(new Date().toISOString());
       }
     },
   });
@@ -148,8 +147,9 @@ export function apply(ctx: DshCtx): void {
   });
   on("agent/request", async (payload, next) => {
     await seats.request(payload?.agent);
-    if (personAt && payload?.agent === raw && typeof raw?.session?.id === "string")
-      personSaid(authDir, raw.session.id, personAt);
+    if (personAt.length && payload?.agent === raw && typeof raw?.session?.id === "string") {
+      for (const observedAt of personAt.splice(0)) personSaid(authDir, raw.session.id, observedAt);
+    }
     return typeof next === "function" ? next() : undefined;
   });
   on("session/disposed", (session) => {
@@ -158,7 +158,7 @@ export function apply(ctx: DshCtx): void {
     hearing = null;
     agent = null;
     raw = null;
-    personAt = null;
+    personAt.length = 0;
     hold.end();
     first.end();
     seats.end();
