@@ -204,6 +204,8 @@ const ENV_KEYS = [
   "FB_CALLS",
   "FB_EVENTS",
   "FB_PULSE_REFUSE",
+  "FB_PERSON_REFUSE",
+  "FB_PERSON_INVALID",
   "FB_PULSE_HOLD",
   "FB_STAND_HELD",
   "FB_ENV",
@@ -613,6 +615,7 @@ const toolCalls = (file) =>
         .split("\n")
         .filter(Boolean)
         .map((l) => JSON.parse(l))
+        .filter((c) => c.name !== "iskron/person_said")
     : [];
 const starts = (log) => readFileSync(log, "utf8").trim().split("\n");
 
@@ -1506,6 +1509,43 @@ async function asideMessages(name, frames, n) {
 
 // #11439 review: pi with the real bridge — a seat beside in a second graph is heard by the
 // extension itself: the stand answer names no watchdog line to follow, and its frame enters a turn.
+test("real bridge pi: only interactive input marks the seat", async () => {
+  const fake = await startFakeNks({ pat: "nks_pat_person" });
+  await fake.control({ richTools: true });
+  const auth = mkdtempSync(join(SANDBOX, "person-"));
+  const rec = await session({
+    ISKRON_BRIDGE_PATH: BUILT_BRIDGE,
+    ISKRON_BRIDGE_URL: fake.mcpUrl,
+    ISKRON_BRIDGE_TOKEN: "nks_pat_person",
+    ISKRON_BRIDGE_AUTH_DIR: auth,
+    ISKRON_BRIDGE_NO_BROWSER: "1",
+    ISKRON_BRIDGE_DAEMON: "0",
+  });
+  try {
+    await rec.tools
+      .get("iskron_stand")
+      .execute(
+        "id",
+        { realm: "nks-dev", karta: 931, name: "person-pi" },
+        undefined,
+        () => {},
+        rec.ctx,
+      );
+    const marked = () => fake.state.calls.filter((c) => c.arguments?.person_said_at);
+    await rec.fire("input", { text: "injected", source: "extension" });
+    await rec.fire("input", { text: "rpc", source: "rpc" });
+    await delay(150);
+    assert.equal(marked().length, 0);
+    await rec.fire("input", { text: "human", source: "interactive" });
+    for (let i = 0; i < 50 && !marked().length; i++) await delay(100);
+    assert.ok(marked().length, "interactive input reaches the seat registration");
+    assert.equal(marked().at(-1).arguments.person_tracked, true);
+  } finally {
+    await rec.stop();
+    await fake.stop();
+  }
+});
+
 test("real bridge pi: a seat beside in a second graph — the extension hears it itself, its frame arrives", async () => {
   const fake = await startFakeNks({ pat: "nks_pat_beside" });
   await fake.control({ richTools: true });
@@ -2464,6 +2504,97 @@ test("a silent bridge does not hold the session start hostage", async () => {
     assert.ok(waited < 5000, `старт держали ${waited} мс`);
     assert.equal(rec.tools.size, 0);
     assert.match(rec.said(), /мост ещё поднимается/);
+  } finally {
+    await rec.stop();
+  }
+});
+
+test("a silent bridge does not hold interactive input after session start times out", async () => {
+  const { env } = bridgeEnv("mute-person", { FB_MODE: "mute", ISKRON_MCP_READY_WAIT_MS: 100 });
+  const rec = await session(env);
+  try {
+    const result = await Promise.race([prompt(rec, "hello"), delay(150).then(() => "blocked")]);
+    assert.equal(result, "hello", "input does not wait for the bridge handshake");
+  } finally {
+    await rec.stop();
+  }
+});
+
+test("one pi input cannot send the same human mark twice while its reply is pending", async () => {
+  const calls = join(SANDBOX, "person-once.calls");
+  const { env } = bridgeEnv("person-once", { FB_CALLS: calls });
+  const rec = await session(env);
+  try {
+    await Promise.all([
+      rec.fire("input", { text: "hello", source: "interactive" }),
+      rec.fire("input", { text: "wake", source: "extension" }),
+    ]);
+    await delay(200);
+    const records = readFileSync(calls, "utf8")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+      .filter((c) => c.name === "iskron/person_said");
+    assert.equal(records.length, 1, JSON.stringify(records));
+  } finally {
+    await rec.stop();
+  }
+});
+
+test("pi retains an unconfirmed human mark and stops retrying after acceptance", async () => {
+  const calls = join(SANDBOX, "person-retry.calls");
+  const refuse = join(SANDBOX, "person-retry.refuse");
+  writeFileSync(refuse, "");
+  const { env } = bridgeEnv("person-retry", { FB_CALLS: calls, FB_PERSON_REFUSE: refuse });
+  const rec = await session(env);
+  const marks = () =>
+    existsSync(calls)
+      ? readFileSync(calls, "utf8")
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => JSON.parse(l))
+          .filter((c) => c.name === "iskron/person_said")
+      : [];
+  try {
+    await rec.fire("input", { text: "hello", source: "interactive" });
+    await delay(150);
+    assert.equal(marks().length, 1);
+    await rec.fire("input", { text: "wake", source: "extension" });
+    await delay(150);
+    assert.equal(marks().length, 2, "refused mark is retried");
+    assert.equal(marks()[0].arguments.observed_at, marks()[1].arguments.observed_at);
+    await rec.fire("input", { text: "wake again", source: "extension" });
+    await delay(150);
+    assert.equal(marks().length, 2, "accepted mark is not replayed");
+  } finally {
+    await rec.stop();
+  }
+});
+
+test("pi drops a definitively invalid mark rather than retrying it", async () => {
+  const calls = join(SANDBOX, "person-invalid.calls");
+  const invalid = join(SANDBOX, "person-invalid.marker");
+  writeFileSync(invalid, "");
+  const { env } = bridgeEnv("person-invalid", { FB_CALLS: calls, FB_PERSON_INVALID: invalid });
+  const rec = await session(env);
+  const marks = () =>
+    readFileSync(calls, "utf8")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+      .filter((c) => c.name === "iskron/person_said");
+  try {
+    await rec.fire("input", { text: "hello", source: "interactive" });
+    await delay(150);
+    await rec.fire("input", { text: "wake", source: "extension" });
+    await delay(150);
+    assert.equal(marks().length, 1, "a definitive refusal is not retried");
+    await rec.fire("input", { text: "fresh", source: "interactive" });
+    await delay(150);
+    assert.equal(marks().length, 2, "a later human input is still reported");
   } finally {
     await rec.stop();
   }

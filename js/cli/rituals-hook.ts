@@ -31,6 +31,12 @@ interface HookInput {
   transcript_path?: unknown;
   stop_hook_active?: unknown;
   session_id?: unknown;
+  origin?: { kind?: unknown };
+  role?: unknown;
+  isMeta?: unknown;
+  isSidechain?: unknown;
+  isCompactSummary?: unknown;
+  isSynthetic?: unknown;
 }
 
 function hookInput(): HookInput {
@@ -112,6 +118,17 @@ async function main(): Promise<void> {
       ...(sessionId ? { session_id: sessionId, ancestors: ancestors() } : {}),
       ...(capabilities ? { capabilities } : {}),
       ...(delegated ? { delegated: true } : {}),
+      ...(input.isMeta === true ||
+      input.isSidechain === true ||
+      input.isCompactSummary === true ||
+      input.isSynthetic === true ||
+      (typeof input.role === "string" && input.role !== "user") ||
+      (typeof input.origin?.kind === "string" && input.origin.kind !== "human") ||
+      (event === "UserPromptSubmit" &&
+        typeof input.source === "string" &&
+        !["human", "user", "interactive"].includes(input.source))
+        ? { non_user: true }
+        : {}),
     };
 
     const daemonReply = await sendHook(seamSocketPath(authDir), dir, HOOK_BUILD, req, TIMEOUT_MS);

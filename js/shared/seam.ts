@@ -77,38 +77,37 @@ export interface SeamHello {
   /** Sessionless harness hook message (e.g. Antigravity); used together with probe for old daemon compatibility. */
   hook?: SeamHookRequest;
 }
-
 export interface SeamHookRef {
   /** Server standing_id UUID of the seat life. */
   id: string;
   /** 16-hex holder generation fingerprint (rotates on take/socket reissue). */
   gen: string;
 }
-
 /**
  * A Claude Code hook naming its session (#12751): the session id from the hook's input and the
  * pids above the hook process — the Claude Code process among them is the parent of its bridge.
  */
-export interface SeamSessionHookRequest {
+export interface SeamSessionHookRequest extends Pick<
+  SeamLifecycleHookRequest,
+  "user_prompt" | "non_user" | "delegated"
+> {
   harness: "claude-code";
   event: string;
   session_id: string;
   ancestors: number[];
 }
-
 export type SeamHookRequest =
   SeamAgyHookRequest | SeamSessionHookRequest | SeamLifecycleHookRequest;
-
 export type SeamLifecycleEvent =
   | "SessionStart"
   | "UserPromptSubmit"
+  | "PersonSaid"
   | "PreToolUse"
   | "PostToolUse"
   | "PreInvocation"
   | "PostInvocation"
   | "Stop"
   | "SessionEnd";
-
 export interface SeamLifecycleHookRequest {
   harness: "claude-code" | "antigravity" | "opencode" | "pi" | "codex" | "dsh";
   event: SeamLifecycleEvent;
@@ -131,8 +130,9 @@ export interface SeamLifecycleHookRequest {
   context_restored?: boolean;
   capabilities?: string;
   delegated?: boolean;
+  non_user?: boolean;
+  observed_at?: string;
 }
-
 export interface SeamAgyHookRequest {
   harness: "antigravity";
   event: "SessionStart" | "PreToolUse" | "PreInvocation" | "PostInvocation" | "Stop";
@@ -159,6 +159,7 @@ export interface SeamAgyHookRequest {
 export interface SeamHookResponse {
   /** True when the daemon matched conversation_id to a live harness session. */
   bound: boolean;
+  person_refused?: boolean;
   /** A session hook: how many bridges of that harness process took the session id. */
   named?: number;
   /** True when the usage snapshot was taken by the bound session. */

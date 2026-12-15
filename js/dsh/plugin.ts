@@ -36,6 +36,7 @@ import { type DshCtx, listenerOf, loudOf } from "./console.ts";
 import { isHeadless } from "./headless.ts";
 import { type DshAgent, type Hearing, startHearing, turnMessage } from "./hearing.ts";
 import { createHold } from "./hold.ts";
+import { personSaid } from "./person.ts";
 import { afterPublish } from "./publish.ts";
 import { riteOutcome, type ShellRite } from "./rites.ts";
 import { agentOf, createRoot } from "./root.ts";
@@ -59,6 +60,32 @@ export function apply(ctx: DshCtx): void {
   let headless = false; // the sign shows on agent/created, not on apply (observed, #11071)
   let source: unknown = null; // the root's start: startup or resume (start.ts)
   let hearing: Hearing | null = null;
+  let eventSession: string | null = null;
+  let personAt: { at: string } | null = null;
+  let sendingPerson: object | null = null;
+  let retryPerson = false;
+  function flushPerson(session: string): void {
+    if (sendingPerson) {
+      retryPerson = true;
+      return;
+    }
+    if (!personAt) return;
+    const token = {};
+    sendingPerson = token;
+    void (async () => {
+      const observed = personAt;
+      if (!observed) return;
+      const outcome = await personSaid(authDir, session, observed.at);
+      if (sendingPerson === token && personAt === observed && outcome !== "retry") personAt = null;
+    })().finally(() => {
+      if (sendingPerson !== token) return;
+      sendingPerson = null;
+      if (retryPerson) {
+        retryPerson = false;
+        flushPerson(session);
+      }
+    });
+  }
   const hold = createHold(notDelivered);
   const seenRitesInTurn = new Set<ShellRite>();
   // No cover — on, a frame proves the seat; else by the cover's rituals field.
@@ -68,6 +95,11 @@ export function apply(ctx: DshCtx): void {
     // no tool reply to ride: tools/post-execute's result has no shape common to every tool.
     wake: (text) => log(words(TURN).logged("root", text)),
     watched: () => !headless,
+    person: () => {
+      if (eventSession && eventSession === raw?.session?.id) {
+        personAt = { at: new Date().toISOString() };
+      }
+    },
   });
   // A word of the hearing: into the root's first step, the turn running, a held idle, a new turn.
   const route = (m: unknown): unknown =>
@@ -139,6 +171,9 @@ export function apply(ctx: DshCtx): void {
   });
   on("agent/request", async (payload, next) => {
     await seats.request(payload?.agent);
+    if (personAt && payload?.agent === raw && typeof raw?.session?.id === "string") {
+      flushPerson(raw.session.id);
+    }
     return typeof next === "function" ? next() : undefined;
   });
   on("session/disposed", (session) => {
@@ -147,6 +182,9 @@ export function apply(ctx: DshCtx): void {
     hearing = null;
     agent = null;
     raw = null;
+    personAt = null;
+    sendingPerson = null;
+    retryPerson = false;
     hold.end();
     first.end();
     seats.end();
@@ -211,7 +249,12 @@ export function apply(ctx: DshCtx): void {
       seenRitesInTurn.clear();
       hold.turnStarted();
     }
-    turns.onEvent(ev);
+    eventSession = typeof session?.id === "string" ? session.id : null;
+    try {
+      turns.onEvent(ev);
+    } finally {
+      eventSession = null;
+    }
     if (ev?.type !== "compaction/end" || ev.error) return;
     const a = agent;
     if (!a || !hearing) return;

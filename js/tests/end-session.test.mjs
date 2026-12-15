@@ -5,9 +5,9 @@
 // The local session's end goes as the vest session_ended {harness_session_id, reason} (#12759).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 import { BUILT_RITUALS_HOOK } from "./built.mjs";
@@ -239,9 +239,17 @@ for (const [how, named] of [
 async function claudeHook(dir, input) {
   const cwd = mkdtempSync(join(tmpdir(), "iskron-cc-hook-"));
   try {
-    const p = spawn(process.execPath, [BUILT_RITUALS_HOOK], {
+    const manifest = JSON.parse(readFileSync(new URL("../../hooks/hooks.json", import.meta.url)));
+    const command = manifest.hooks.UserPromptSubmit[0].hooks[0].command;
+    const isPrompt = input.hook_event_name === "UserPromptSubmit";
+    const p = spawn(isPrompt ? command : process.execPath, isPrompt ? [] : [BUILT_RITUALS_HOOK], {
       cwd,
-      env: { ...process.env, ISKRON_BRIDGE_AUTH_DIR: dir },
+      shell: isPrompt,
+      env: {
+        ...process.env,
+        CLAUDE_PLUGIN_ROOT: dirname(dirname(BUILT_RITUALS_HOOK)),
+        ISKRON_BRIDGE_AUTH_DIR: dir,
+      },
       stdio: ["pipe", "ignore", "ignore"],
     });
     p.stdin.end(JSON.stringify({ cwd, ...input }));
@@ -256,6 +264,108 @@ const CLAUDE_INIT = {
   capabilities: {},
   clientInfo: { name: "claude-code", version: "2.1.0" },
 };
+
+test("Claude human prompt does not mark a satellite as the root", async () => {
+  await withMux(async ({ fake, mux, dir, session }) => {
+    await fake.control({ places: [{ karta: "931", name: "host.repo", listening: true }] });
+    const a = await session(["--satellite"], CLAUDE_INIT);
+    await a.stand({ realm: "nks-dev", karta: 931, satellite_of: "@tester:host.repo" });
+    const channel = channelOf(fake, "host.repo.sub-1");
+    assert.ok(channel, "satellite is seated");
+    await muxCarrying(fake, mux, [channel]);
+    await claudeHook(dir, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: "cc-root",
+      prompt: "human typed at the root",
+    });
+    await claudeHook(dir, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: "cc-root",
+      prompt: "another word at the root",
+    });
+    await sleep(700);
+    assert.ok(!mux.ticks.flatMap((t) => t.entries).some((e) => e.person_said_at));
+    assert.ok(!fake.state.calls.some((c) => c.arguments?.person_said_at));
+  });
+});
+
+test("Claude human prompt does not mark a bridge already bound to another session", async () => {
+  await withMux(async ({ fake, mux, dir, session }) => {
+    const a = await session([], CLAUDE_INIT);
+    await a.rpc("iskron/check", { session: "cc-other" });
+    await a.stand({ realm: "nks-dev", karta: 931, name: "cc-other-seat" });
+    await muxCarrying(fake, mux, [channelOf(fake, "cc-other-seat")]);
+    await claudeHook(dir, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: "cc-root",
+      prompt: "human typed at the root",
+    });
+    await claudeHook(dir, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: "cc-root",
+      prompt: "another word at the root",
+    });
+    await sleep(700);
+    assert.ok(!mux.ticks.flatMap((t) => t.entries).some((e) => e.person_said_at));
+    assert.ok(!fake.state.calls.some((c) => c.arguments?.person_said_at));
+  });
+});
+
+test("Claude prompt without a bound seated bridge leaves no pending mark", async () => {
+  await withMux(async ({ fake, mux, dir, session }) => {
+    const a = await session([], CLAUDE_INIT);
+    await claudeHook(dir, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: "cc-not-seated",
+      prompt: "human typed before seating",
+    });
+    await a.stand({ realm: "nks-dev", karta: 931, name: "cc-unseated" });
+    const channel = channelOf(fake, "cc-unseated");
+    await muxCarrying(fake, mux, [channel]);
+    await sleep(500);
+    assert.ok(
+      !mux.ticks.flatMap((t) => t.entries).some((e) => e.person_said_at),
+      "no mark is remembered for a later seat",
+    );
+    assert.ok(!fake.state.calls.some((c) => c.arguments?.person_said_at));
+  });
+});
+
+test("Claude prompt marks only its uniquely bound seated session", async () => {
+  await withMux(async ({ fake, mux, dir, session }) => {
+    const a = await session([], CLAUDE_INIT);
+    await a.stand({ realm: "nks-dev", karta: 931, name: "cc-person" });
+    const channel = channelOf(fake, "cc-person");
+    await muxCarrying(fake, mux, [channel]);
+    const rows = () => mux.ticks.flatMap((t) => t.entries).filter((e) => e.person_said_at);
+    const hook = (prompt, extra = {}) =>
+      claudeHook(dir, {
+        hook_event_name: "UserPromptSubmit",
+        session_id: "cc-person-session",
+        prompt,
+        ...extra,
+      });
+    await hook("[iskron] channel wake");
+    await hook("<task-notification><event>wake</event></task-notification>");
+    await hook("<event>monitor wake</event>");
+    await hook("not a user", { source: "agent" });
+    await hook("not a user", { origin: { kind: "task-notification" } });
+    await sleep(500);
+    assert.equal(rows().length, 0, "frames and non-user input do not mark");
+    await hook("human typed this");
+    await waitFor("human mark", () => rows().length > 0);
+    const mark = rows().at(-1);
+    assert.equal(mark.channel_id, channel);
+    assert.equal(mark.person_tracked, true);
+    const before = rows().length;
+    const b = await session([], CLAUDE_INIT);
+    await b.stand({ realm: "nks-dev", karta: 932, name: "cc-ambiguous" });
+    await muxCarrying(fake, mux, [channel, channelOf(fake, "cc-ambiguous")]);
+    await hook("ambiguous human input");
+    await sleep(700);
+    assert.equal(rows().length, before, "two matching seated bridges cannot be guessed");
+  });
+});
 
 // Claude Code names its session only to its hooks (#12751): the hook hands session_id to the
 // daemon, which binds it to the bridges of the same Claude Code process — their parent pid is

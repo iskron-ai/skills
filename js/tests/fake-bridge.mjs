@@ -470,7 +470,13 @@ process.stdin.on("data", (chunk) => {
           process.env.FB_CALLS,
           JSON.stringify({ name: msg.method, arguments: msg.params, pid: process.pid }) + "\n",
         );
-      ok(msg.id, { person_said_at: new Date().toISOString() });
+      const refuse = process.env.FB_PERSON_REFUSE && existsSync(process.env.FB_PERSON_REFUSE);
+      const invalid = process.env.FB_PERSON_INVALID && existsSync(process.env.FB_PERSON_INVALID);
+      if (refuse) unlinkSync(process.env.FB_PERSON_REFUSE);
+      if (invalid) unlinkSync(process.env.FB_PERSON_INVALID);
+      if (refuse) send({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: "refused" } });
+      else if (invalid) ok(msg.id, { person_refused: true });
+      else ok(msg.id, { person_said_at: new Date().toISOString() });
     } else if (msg.method === "iskron/usage") {
       // The session's spend from the OpenCode plugin (js/bridge/usage.ts, #6271).
       if (process.env.FB_CALLS)
