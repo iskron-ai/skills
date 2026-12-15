@@ -532,8 +532,9 @@ test("full 402 (local and upstream iskron_oracle / iskron_collab) fetches GET /m
       `expected secretary tokens ${expectedSecretaryTokens} in:\n${text}`,
     );
     if (expectByokNote) {
-      assert.match(text, /0 ₽ · свой ключ/);
+      assert.match(text, /оплачено по своему ключу/);
     }
+    assert.doesNotMatch(text, /0\s*₽\s*·\s*свой ключ|за\s+0\s*₽\s+встроенного/);
     assert.match(text, /Оракул памяти/);
     assert.match(text, /Секретарь дел/);
     assert.match(text, /когнитивн/i);

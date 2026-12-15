@@ -5,6 +5,7 @@ import { findBindingUpward } from "../shared/binding.ts";
 import { words } from "../shared/lang.ts";
 import { sessionCwd } from "../shared/scope.ts";
 import { isEmptySpawnPlaceholder, parseSpawn } from "../shared/spawned-for.ts";
+import { callTool } from "./call.ts";
 import { CFG } from "./config.ts";
 import {
   type ActorTier,
@@ -13,11 +14,85 @@ import {
   isMindRealmSync,
   isOrchestraWorktree,
 } from "./mind-realm.ts";
+import { isCompanionLookCard } from "./reality-parse.ts";
 import { emit } from "./streams.ts";
 import { state } from "./transport.ts";
 import type { JsonRpcMessage } from "./types.ts";
 
 export { type ActorTier, actorTier, isMindRealm, isMindRealmSync, isOrchestraWorktree };
+
+const COMPANION_SLICE = "companion";
+
+function sliceOfAttrs(raw: unknown): string {
+  if (!raw) return "";
+  if (typeof raw === "string") {
+    try {
+      return sliceOfAttrs(JSON.parse(raw));
+    } catch {
+      return "";
+    }
+  }
+  if (typeof raw === "object" && !Array.isArray(raw)) {
+    const val = (raw as Record<string, unknown>).slice;
+    return typeof val === "string" ? val.trim().toLowerCase() : "";
+  }
+  return "";
+}
+
+export function hasCompanionSliceAttr(args: Record<string, unknown>): boolean {
+  if (sliceOfAttrs(args.attrs) === COMPANION_SLICE) return true;
+  if (Array.isArray(args.operations)) {
+    for (const op of args.operations) {
+      const p = (op as { params?: unknown })?.params;
+      if (p && typeof p === "object" && !Array.isArray(p)) {
+        if (hasCompanionSliceAttr(p as Record<string, unknown>)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function collectMutatedNodeIds(name: string, args: Record<string, unknown>): string[] {
+  const ids: string[] = [];
+  if (
+    name === tool("update") ||
+    name === tool("delete_node") ||
+    name === "update" ||
+    name === "delete_node"
+  ) {
+    const id = String(args.node_id ?? "").trim();
+    if (id) ids.push(id);
+  } else if ((name === tool("batch") || name === "batch") && Array.isArray(args.operations)) {
+    for (const op of args.operations) {
+      const row = op as { action?: unknown; params?: unknown };
+      if (
+        row &&
+        typeof row.action === "string" &&
+        row.params &&
+        typeof row.params === "object" &&
+        !Array.isArray(row.params)
+      ) {
+        ids.push(...collectMutatedNodeIds(row.action, row.params as Record<string, unknown>));
+      }
+    }
+  }
+  return ids;
+}
+
+export async function targetsExistingCompanionNode(
+  realm: string,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<boolean> {
+  if (!realm) return false;
+  const ids = collectMutatedNodeIds(name, args);
+  for (const rawId of ids) {
+    const ref = /^\d+$/.test(rawId) ? `#${rawId}` : rawId;
+    const looked = await callTool(tool("look"), { realm, node_id: ref });
+    if (!looked.isError && isCompanionLookCard(looked.text)) return true;
+  }
+  return false;
+}
 
 const ME_READ = new Set([
   "whoami",
@@ -79,9 +154,34 @@ export async function refuseDelegatedMindWrite(msg: JsonRpcMessage): Promise<boo
       : (name === tool("stand") || name === tool("channel")) && hasSpawnArg(args.spawned_for)
         ? "spawned_worker"
         : "root";
-  if (tier === "root") return false;
   const act = String(args.action ?? "").trim();
   if (act === "?") return false;
+
+  if (tier === "root") {
+    const isNodeMut =
+      ADD_KINDS.some((k) => name === tool(k)) ||
+      name === tool("update") ||
+      name === tool("delete_node") ||
+      name === tool("batch");
+    if (!isNodeMut) return false;
+    const hasAttr = hasCompanionSliceAttr(args);
+    const needsLook =
+      !hasAttr &&
+      (name === tool("update") || name === tool("delete_node") || name === tool("batch"));
+    if (!hasAttr && !needsLook) return false;
+    const target = String(args.realm ?? "").trim() || state.standing?.realm || "";
+    if (!target || !(await isMindRealm(target))) return false;
+    if (hasAttr || (await targetsExistingCompanionNode(target, name, args))) {
+      const text = words(MIND_FENCE).refuseCompanionPromptWrite(name);
+      emit({
+        jsonrpc: "2.0",
+        id: msg.id,
+        result: { isError: true, content: [{ type: "text", text }] },
+      });
+      return true;
+    }
+    return false;
+  }
 
   const deny = (): true => {
     const text = words(MIND_FENCE).refuseWrite(name, tier);

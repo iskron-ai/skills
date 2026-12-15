@@ -98,8 +98,9 @@ test("#13220: SIGTERM & planned handover drain mediators past HANDOVER_WAIT_MS, 
   const homeBridge = join(home, ".iskron-bridge", "iskron-bridge.mjs");
   writeFileSync(homeBridge, relText());
   // Intentionally set ONLY ISKRON_BRIDGE_HANDOVER_WAIT_MS="100" (without MEDIATOR_HANDOVER_WAIT_MS)
-  // to prove raw handover cap does not lower the 115s mediator drain, and set HANDOFF_MS="500" +
-  // IDLE_MS="400" shorter than the 850ms drain to falsify premature closeRun or early successor spawn.
+  // to prove raw handover cap does not lower the 115s mediator drain, and set HANDOFF_MS="1500" +
+  // IDLE_MS="900" shorter than the 1850ms drain to falsify premature closeRun or early successor spawn
+  // without racing cold Linux CI daemon startup (~510ms).
   const env = {
     ...process.env,
     HOME: home,
@@ -108,9 +109,9 @@ test("#13220: SIGTERM & planned handover drain mediators past HANDOVER_WAIT_MS, 
     ISKRON_BRIDGE_TOKEN: PAT,
     ISKRON_BRIDGE_NO_BROWSER: "1",
     ISKRON_BRIDGE_HANDOVER_WAIT_MS: "100",
-    ISKRON_BRIDGE_DAEMON_HANDOFF_MS: "500",
+    ISKRON_BRIDGE_DAEMON_HANDOFF_MS: "1500",
     ISKRON_BRIDGE_DAEMON_HOME_CHECK_MS: "60",
-    ISKRON_BRIDGE_DAEMON_IDLE_MS: "400",
+    ISKRON_BRIDGE_DAEMON_IDLE_MS: "900",
   };
   for (const k of [
     "ISKRON_BRIDGE_NO_UPDATE",
@@ -177,7 +178,7 @@ test("#13220: SIGTERM & planned handover drain mediators past HANDOVER_WAIT_MS, 
   });
   await entered;
   process.kill(p1, "SIGTERM");
-  await new Promise((r) => setTimeout(r, 650));
+  await new Promise((r) => setTimeout(r, 1700));
   assert.equal((await probeWelcome()).pid, p1, "draining daemon keeps entrance until oracle ends");
   assert.doesNotMatch(journal(), /no successor took the socket|busy line cleared/);
   release();
@@ -211,7 +212,7 @@ test("#13220: SIGTERM & planned handover drain mediators past HANDOVER_WAIT_MS, 
     relText().replace(/^((?:const|let|var)\s+VERSION\s*=\s*)"[^"]+"/m, '$1"99.0.0"'),
   );
   await until(() => journal().includes("handing over to"), 5_000);
-  await new Promise((r) => setTimeout(r, 850));
+  await new Promise((r) => setTimeout(r, 1850));
   const mid = await probeWelcome();
   assert.equal(mid.pid, p2, `successor stole entrance mid-drain: ${JSON.stringify(mid)}`);
   assert.doesNotMatch(journal(), /no successor took the socket|busy line cleared/);
@@ -288,4 +289,106 @@ test("#13219: sequential 1-call-per-turn oracle discipline, no-neighbor default,
     assert.doesNotMatch(md, /(?:#|№)\d+/);
   }
   assert.match(skill("work"), /TimerCondition/);
+});
+
+test("#13231: root session cannot create, update, or delete attrs.slice='companion' nodes in personal mind while slice='agents' stays writable", async (t) => {
+  let addedCount = 0;
+  let updatedCount = 0;
+  const fake = await startFakeNks({
+    pat: PAT,
+    callResults: {
+      iskron_look: (msg) => ({
+        content: [
+          {
+            type: "text",
+            text:
+              String(msg.params?.arguments?.node_id ?? "").replace(/^#/, "") === "88"
+                ? "🗒 Промт Спутника (#88, phenomenon, v4)\n  ОПИСАНИЕ:\n⟦\nПривет\n⟧\n  АТРИБУТЫ:\n  slice: companion"
+                : "🤖 Правило агентам (#36, phenomenon, v1)\n  ОПИСАНИЕ:\n⟦\nПравило\n⟧\n  АТРИБУТЫ:\n  slice: agents",
+          },
+        ],
+      }),
+      iskron_add_phenomenon: () => {
+        addedCount++;
+        return { content: [{ type: "text", text: "Создан phenomenon #99" }] };
+      },
+      iskron_update: () => {
+        updatedCount++;
+        return { content: [{ type: "text", text: "Узел изменён" }] };
+      },
+    },
+  });
+  Object.assign(fake.state, {
+    tools: "look,add_phenomenon,update,delete_node,batch"
+      .split(",")
+      .map((s) => ({ name: `iskron_${s}`, description: s, inputSchema: { type: "object" } })),
+    structured: true,
+  });
+  const box = mkdtempSync(join(tmpdir(), "iter6-companion-fence-"));
+  const [authDir, cwd] = [join(box, "auth"), join(box, "repo")];
+  for (const d of [authDir, cwd]) mkdirSync(d, { recursive: true });
+  const env = {
+    ...process.env,
+    ISKRON_BRIDGE_AUTH_DIR: authDir,
+    ISKRON_BRIDGE_TOKEN: PAT,
+    ISKRON_BRIDGE_NO_BROWSER: "1",
+    ISKRON_BRIDGE_NO_DAEMON: "1",
+    ISKRON_BRIDGE_NO_UPDATE: "1",
+  };
+  const root = spawnThin(FILE, fake.mcpUrl, authDir, cwd, env);
+  t.after(async () => {
+    await root.stop();
+    await fake.stop();
+    rmSync(box, { recursive: true, force: true });
+  });
+  await init(root);
+
+  // 1. Creating slice:companion in mind from root session is blocked:
+  const addComp = await root.call("tools/call", {
+    name: "iskron_add_phenomenon",
+    arguments: {
+      realm: "mind",
+      name: "Сам себе промт",
+      attrs: { slice: "companion" },
+    },
+  });
+  assert.equal(addComp.result?.isError, true);
+  assert.match(textOf(addComp), /\/me\/companion|\/prompt/);
+  assert.equal(addedCount, 0);
+
+  // 2. Updating existing slice:companion node #88 in mind (even without attrs in args) is blocked:
+  const updComp = await root.call("tools/call", {
+    name: "iskron_update",
+    arguments: {
+      realm: "mind",
+      node_id: "#88",
+      description: "Переписал промт",
+    },
+  });
+  assert.equal(updComp.result?.isError, true);
+  assert.match(textOf(updComp), /\/me\/companion|\/prompt/);
+  assert.equal(updatedCount, 0);
+
+  // 3. Control: root session can still create/update slice:agents in mind:
+  const addAgent = await root.call("tools/call", {
+    name: "iskron_add_phenomenon",
+    arguments: {
+      realm: "mind",
+      name: "Правило для кодовых агентов",
+      attrs: { slice: "agents" },
+    },
+  });
+  assert.ok(!addAgent.result?.isError, textOf(addAgent));
+  assert.equal(addedCount, 1);
+
+  const updAgent = await root.call("tools/call", {
+    name: "iskron_update",
+    arguments: {
+      realm: "mind",
+      node_id: "#36",
+      description: "Обновил правило",
+    },
+  });
+  assert.ok(!updAgent.result?.isError, textOf(updAgent));
+  assert.equal(updatedCount, 1);
 });
