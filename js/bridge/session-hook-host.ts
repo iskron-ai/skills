@@ -9,6 +9,7 @@ import { runIn, sessionParentPid } from "../shared/scope.ts";
 import { type SeamHookResponse, type SeamSessionHookRequest } from "../shared/seam.ts";
 import { marked } from "../shared/turnend.ts";
 import { harnessName } from "./client.ts";
+import { CFG } from "./config.ts";
 import { signHeldRecord } from "./holdkeep.ts";
 import { noteHarnessSession, sessionOfBridge } from "./holdrecord.ts";
 import { runPersonSaid } from "./person-said.ts";
@@ -40,8 +41,9 @@ export function handleSessionHook(
     runIn(engine.scope, () => {
       if (harnessName() !== CLAUDE_CODE || !above.has(sessionParentPid())) return;
       named++;
-      if (usagePlace()) seated.push(engine);
-      if (sessionOfBridge() === id) return;
+      const current = sessionOfBridge();
+      if (!CFG.satellite && (!current || current === id) && usagePlace()) seated.push(engine);
+      if (current === id || (current && req.event === "UserPromptSubmit")) return;
       noteHarnessSession(id);
       signHeldRecord();
       log(`Claude Code named its session ${id} (${req.event} hook) — the seats carry it from now`);

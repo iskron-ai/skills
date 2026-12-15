@@ -358,6 +358,11 @@ export function setupBridge(pi: ExtensionAPI, onChannel: ChannelEventSink): void
       // Retain the observation until the bridge is available again.
     }
   }
+  function flushWhenRaised(mine: number): void {
+    void raising.then(() => {
+      if (mine === generation) void flushPerson();
+    });
+  }
 
   // The launch line with a case (shared/launch.ts): the first prompt stands and enters the case
   // before the model's turn. The launcher's seat — the "from <seat>" tail, else the SATELLITE_OF
@@ -366,15 +371,13 @@ export function setupBridge(pi: ExtensionAPI, onChannel: ChannelEventSink): void
     const mine = generation;
     if (event.source === "interactive") personAt = new Date().toISOString();
     if (prompted) {
-      await raising;
-      if (mine === generation) await flushPerson();
+      flushWhenRaised(mine);
       return { action: "continue" };
     }
     prompted = true;
     const l = parseLaunch(event.text);
     if (!l) {
-      await raising;
-      if (mine === generation) await flushPerson();
+      flushWhenRaised(mine);
       return { action: "continue" };
     }
     const of = l.of ?? (process.env[envName("SATELLITE_OF")]?.trim() || null);
@@ -385,7 +388,7 @@ export function setupBridge(pi: ExtensionAPI, onChannel: ChannelEventSink): void
     }
     await raising;
     if (mine !== generation) return { action: "continue" };
-    await flushPerson();
+    void flushPerson();
     const live = bridge;
     const word = live
       ? await enterCase(l, callVia(live, ctx, seats), of, () => heldName)

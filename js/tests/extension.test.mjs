@@ -2507,6 +2507,17 @@ test("a silent bridge does not hold the session start hostage", async () => {
   }
 });
 
+test("a silent bridge does not hold interactive input after session start times out", async () => {
+  const { env } = bridgeEnv("mute-person", { FB_MODE: "mute", ISKRON_MCP_READY_WAIT_MS: 100 });
+  const rec = await session(env);
+  try {
+    const result = await Promise.race([prompt(rec, "hello"), delay(150).then(() => "blocked")]);
+    assert.equal(result, "hello", "input does not wait for the bridge handshake");
+  } finally {
+    await rec.stop();
+  }
+});
+
 // hasUI is false in rpc mode, where stdout belongs to the protocol. Nothing may
 // be printed and nothing may throw for want of a UI.
 test("a session without UI neither prints nor throws", async () => {

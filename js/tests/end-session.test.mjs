@@ -265,6 +265,52 @@ const CLAUDE_INIT = {
   clientInfo: { name: "claude-code", version: "2.1.0" },
 };
 
+test("Claude human prompt does not mark a satellite as the root", async () => {
+  await withMux(async ({ fake, mux, dir, session }) => {
+    await fake.control({ places: [{ karta: "931", name: "host.repo", listening: true }] });
+    const a = await session(["--satellite"], CLAUDE_INIT);
+    await a.stand({ realm: "nks-dev", karta: 931, satellite_of: "@tester:host.repo" });
+    const channel = channelOf(fake, "host.repo.sub-1");
+    assert.ok(channel, "satellite is seated");
+    await muxCarrying(fake, mux, [channel]);
+    await claudeHook(dir, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: "cc-root",
+      prompt: "human typed at the root",
+    });
+    await claudeHook(dir, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: "cc-root",
+      prompt: "another word at the root",
+    });
+    await sleep(700);
+    assert.ok(!mux.ticks.flatMap((t) => t.entries).some((e) => e.person_said_at));
+    assert.ok(!fake.state.calls.some((c) => c.arguments?.person_said_at));
+  });
+});
+
+test("Claude human prompt does not mark a bridge already bound to another session", async () => {
+  await withMux(async ({ fake, mux, dir, session }) => {
+    const a = await session([], CLAUDE_INIT);
+    await a.rpc("iskron/check", { session: "cc-other" });
+    await a.stand({ realm: "nks-dev", karta: 931, name: "cc-other-seat" });
+    await muxCarrying(fake, mux, [channelOf(fake, "cc-other-seat")]);
+    await claudeHook(dir, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: "cc-root",
+      prompt: "human typed at the root",
+    });
+    await claudeHook(dir, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: "cc-root",
+      prompt: "another word at the root",
+    });
+    await sleep(700);
+    assert.ok(!mux.ticks.flatMap((t) => t.entries).some((e) => e.person_said_at));
+    assert.ok(!fake.state.calls.some((c) => c.arguments?.person_said_at));
+  });
+});
+
 test("Claude prompt without a bound seated bridge leaves no pending mark", async () => {
   await withMux(async ({ fake, mux, dir, session }) => {
     const a = await session([], CLAUDE_INIT);
