@@ -28,6 +28,7 @@ import { closeSession, noteOpened } from "./sessionclose.ts";
 import { hearLater } from "./statusheard.ts";
 import { loadStore, saveServerCache } from "./store.ts";
 import { debug, emit, log } from "./streams.ts";
+import { TLS_REFUSALS } from "./tls-refusals.ts";
 import { heardListChanged, isListChanged } from "./toolsync.ts";
 import { type JsonRpcMessage } from "./types.ts";
 import { unnamedSeatRefusal } from "./unnamed.ts";
@@ -146,23 +147,6 @@ async function* sseEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<stri
   }
 }
 
-// A certificate the machine does not trust fails the TLS handshake before the
-// request leaves. Node puts the code in cause.code, Bun in code (both observed
-// for DEPTH_ZERO_SELF_SIGNED_CERT; the rest are Node's documented certificate
-// codes — graph @nks/nks-dev, node #4716).
-const TLS_REFUSALS = new Set([
-  "DEPTH_ZERO_SELF_SIGNED_CERT",
-  "SELF_SIGNED_CERT_IN_CHAIN",
-  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
-  "UNABLE_TO_GET_ISSUER_CERT",
-  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
-  "CERT_HAS_EXPIRED",
-  "CERT_NOT_YET_VALID",
-  "CERT_UNTRUSTED",
-  "CERT_REVOKED",
-  "ERR_TLS_CERT_ALTNAME_INVALID",
-]);
-
 /** The account's key: a PAT outranks the store — with it the grant on disk is not read at all (#4267). */
 export const bearer = (): string | null => CFG.pat ?? loadStore().tokens?.access_token ?? null;
 
@@ -185,10 +169,13 @@ export const post = async (
   msg: JsonRpcMessage,
   heard: (m: JsonRpcMessage) => void,
   internal = false,
+  requestHeaders?: Record<string, string>,
 ): Promise<void> => {
   if (msg.method !== "initialize" && !unnamedSeatRefusal(msg)) await awaitPreinitialize();
   return withCapabilities(msg, heard, (m, h, caps) =>
-    internal ? postOnceInner(m, h, caps, NO_CARRIER) : postOnce(m, h, caps),
+    internal
+      ? postOnceInner(m, h, caps, NO_CARRIER, requestHeaders)
+      : postOnce(m, h, caps, requestHeaders),
   );
 };
 
@@ -197,14 +184,19 @@ async function postOnce(
   msg: JsonRpcMessage,
   heard: (m: JsonRpcMessage) => void,
   caps: string | null,
+  requestHeaders?: Record<string, string>,
 ): Promise<void> {
-  await withRestoredCarrier((carrier) => postOnceInner(msg, heard, caps, carrier), msg);
+  await withRestoredCarrier(
+    (carrier) => postOnceInner(msg, heard, caps, carrier, requestHeaders),
+    msg,
+  );
 }
 async function postOnceInner(
   msg: JsonRpcMessage,
   heard: (m: JsonRpcMessage) => void,
   caps: string | null,
   carrier: { carry: () => boolean; answer: (message: JsonRpcMessage) => void },
+  requestHeaders?: Record<string, string>,
 ): Promise<void> {
   let answered = false;
   // The standing header this initialize is sent with (null — no initialize, or no standing
@@ -255,6 +247,7 @@ async function postOnceInner(
   const headers: Record<string, string> = {
     "content-type": "application/json",
     accept: "application/json, text/event-stream",
+    ...requestHeaders,
   };
   // The api's prose language follows the session's (shared/lang.ts) where the layer names it.
   const locale = SERVER_LOCALE[lang()];

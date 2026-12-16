@@ -27,6 +27,8 @@ import {
   saveOracleTurn,
 } from "./oracle-context.ts";
 import { composeOraclePrompt, decideOraclePlan, policyPlanForBranch } from "./oracle-decision.ts";
+import { localOracleReply, oracleEnginePath } from "./oracle-engine.ts";
+import { oracleErr } from "./oracle-error.ts";
 import {
   epistemicCeilingFromProvenance,
   guardOracleInnerCall,
@@ -57,13 +59,7 @@ import { isOracleCall, ORACLE_TOOL_NAME } from "./oracle-tool.ts";
 import { type CachedToolSchema } from "./toolsync.ts";
 import { type JsonRpcMessage } from "./types.ts";
 export { isOracleCall };
-
 const orientCache = new Map<string, { at: number; text: string }>();
-const oracleErr = (id: JsonRpcMessage["id"], text: string): JsonRpcMessage => ({
-  jsonrpc: "2.0",
-  id,
-  result: { isError: true, content: [{ type: "text", text }] },
-});
 
 export async function runOracleCall(
   msg: JsonRpcMessage,
@@ -127,6 +123,15 @@ export async function runOracleCall(
     show_refs: showRefs,
     client_context: baseContext,
   };
+  const enginePath = oracleEnginePath();
+  if (enginePath)
+    return localOracleReply(enginePath, { ...upArgs, context: ctx }, msg.id, {
+      trigger,
+      effectiveAuthDir,
+      ledgerSid,
+      combinedInquiry,
+      provenance,
+    });
   const settledUpstream = await handleUpstreamOracleReply(
     preMind.mindTarget ? null : await callUpstreamMediator(ORACLE_TOOL_NAME, upArgs, msg.id),
     msg.id,
