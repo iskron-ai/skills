@@ -51,6 +51,7 @@ import { isMediatorCall, runMediatorCall } from "./mediators.ts";
 import { refuseDelegatedMindWrite } from "./mind-fence.ts";
 import { annotateToolList } from "./moment.ts";
 import { narrowToolList, outsideSetRefusal } from "./narrow.ts";
+import { cancelOracle } from "./oracle-engine-cancel.ts";
 import { localHalted } from "./orderhalt.ts";
 import { ownerRefusal } from "./owner.ts";
 import { isPersonSaidCall, runPersonSaid } from "./person-said.ts";
@@ -121,6 +122,7 @@ function withNotice(reply: JsonRpcMessage): JsonRpcMessage {
 
 // Deliver with one auth/session retry; final failures always answer the request id.
 export async function deliver(msg: JsonRpcMessage, initialized?: () => void): Promise<void> {
+  cancelOracle(msg);
   const listed = msg?.method === "tools/list" ? watchHarnessListing(msg, emit) : null;
   try {
     await deliverOne(msg, initialized);

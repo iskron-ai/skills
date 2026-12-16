@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,11 +17,18 @@ test("local engine uses graph and model ports, persists the turn, and never dele
     bundle,
     `
     import { writeFileSync } from "node:fs";
-    export async function runOracleTurn(input, ports) {
-      const graph = await ports.graphPort.call("iskron_look", { realm: input.realm, node_id: "42" });
-      const model = await ports.modelPort.complete("craft", [{ role: "user", content: "probe" }], { sessionKey: input.context.sessionKey });
-      writeFileSync(${JSON.stringify(received)}, JSON.stringify({ input, graph, model, overlay: ports.overlay }));
-      return { text: "local answer", structured: { local: true } };
+    export const ORACLE_ENGINE_API_VERSION = 1;
+    export const DEFAULT_MICRO_SKILLS = {};
+    export const ORACLE_ENGINE_MICRO_SKILLS = {};
+    export const createGraphPort = (raw) => raw;
+    export const createOverlayGraphPort = (base) => base;
+    export function createOracleEngine({ graph, model, skills }) {
+      return { routes: ["locator"], async run(input, control) {
+        const reply = await graph.read({ op: "look", args: { realm: input.realm, node_id: "42" } }, control.signal);
+        const output = await model.generate({ model: "deepseek-4.1-flash", system: "probe", input: {}, outputSchema: {}, maxOutputTokens: 100 }, control.signal);
+        writeFileSync(${JSON.stringify(received)}, JSON.stringify({ input, reply, output, skills }));
+        return { kind: "answer", text: "local answer", supports: [], checked: [], ceiling: "recorded", trace: [] };
+      } };
     }
   `,
   );
@@ -33,10 +40,10 @@ test("local engine uses graph and model ports, persists the turn, and never dele
     if (req.url === "/api/models/v1/models")
       return res.end(JSON.stringify({ data: [{ id: "qwen3.7-flash" }] }));
     if (req.url === "/api/models/v1/chat/completions") {
-      calls.push({ model: true });
+      calls.push({ model: JSON.parse(Buffer.concat(chunks).toString()).model });
       return res.end(
         JSON.stringify({
-          model: "qwen3.7-flash",
+          model: "deepseek-4.1-flash",
           choices: [{ message: { role: "assistant", content: "model answer" } }],
         }),
       );
@@ -84,7 +91,6 @@ test("local engine uses graph and model ports, persists the turn, and never dele
           ISKRON_BRIDGE_DAEMON: "0",
           ISKRON_BRIDGE_NO_UPDATE: "1",
           ISKRON_ORACLE_ENGINE_PATH: enginePath,
-          ISKRON_ORACLE_OVERLAY: "1",
           ISKRON_ORACLE_API_BASE: `${url}/api`,
         },
         stdio: ["pipe", "pipe", "pipe"],
@@ -111,6 +117,8 @@ test("local engine uses graph and model ports, persists the turn, and never dele
         setTimeout(() => reject(new Error(`timeout ${method}`)), 15000).unref();
         proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: n, method, params }) + "\n");
       });
+    call.notify = (method, params) =>
+      proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n");
     return call;
   };
   const call = start(bundle);
@@ -123,17 +131,17 @@ test("local engine uses graph and model ports, persists the turn, and never dele
     name: "iskron_oracle",
     arguments: { realm: "r5", what: "subject", why: "reason", provenance: "source" },
   });
-  assert.match(textOf(answer), /local answer/);
-  assert.deepEqual(answer.result.structuredContent, { local: true });
+  assert.match(textOf(answer), /local answer/, JSON.stringify(answer));
+  assert.equal(answer.result.structuredContent.kind, "answer");
   const data = JSON.parse(readFileSync(received, "utf8"));
   assert.equal(data.input.realm, "r5");
   assert.equal(data.input.what, "subject");
-  assert.equal(data.graph.text, "graph answer");
-  assert.deepEqual(data.graph.structured, { node: 42 });
-  assert.equal(data.overlay, true);
-  assert.equal(data.model.completion.choices[0].message.content, "model answer");
+  assert.deepEqual(data.reply.structuredContent, { node: 42 });
+  assert.equal(data.output.text, "model answer");
   assert.equal(calls.find((c) => c.name === "iskron_look").raw, "v1");
-  assert.ok(calls.some((c) => c.model));
+  assert.ok(calls.some((c) => c.model === "deepseek-4.1-flash"));
+  assert.equal(data.input.routeHint, undefined);
+  assert.equal(data.input.route, undefined);
   assert.ok(!calls.some((c) => c.name === "iskron_oracle"));
   const ledger = join(dir, "oracle-sessions", readdirSync(join(dir, "oracle-sessions"))[0]);
   assert.equal(JSON.parse(readFileSync(ledger, "utf8")).turns[0].answer, "local answer");
@@ -160,16 +168,10 @@ test("local engine uses graph and model ports, persists the turn, and never dele
   assert.equal(calls.slice(before).filter((c) => c.name === "iskron_oracle").length, 1);
   const missing = join(dir, "missing.mjs");
   const noExport = join(dir, "no-export.mjs");
-  const throws = join(dir, "throws.mjs");
   writeFileSync(noExport, "export const other = 1;\n");
-  writeFileSync(
-    throws,
-    "export function runOracleTurn() { throw new Error('bundle exploded'); }\n",
-  );
   for (const [path, message] of [
     [missing, /Cannot find module/],
-    [noExport, /missing runOracleTurn export/],
-    [throws, /bundle exploded/],
+    [noExport, /ORACLE_ENGINE_API_VERSION/],
   ]) {
     const count = calls.length;
     const failure = await invoke(path);
@@ -179,4 +181,97 @@ test("local engine uses graph and model ports, persists the turn, and never dele
     assert.match(textOf(failure), message);
     assert.ok(!calls.slice(count).some((c) => c.name === "iskron_oracle"));
   }
+  const original = readFileSync(bundle, "utf8");
+  const variants = [
+    [
+      "absence",
+      original.replace(
+        'kind: "answer", text: "local answer"',
+        'kind: "absence", text: "nothing found"',
+      ),
+      /nothing found/,
+      false,
+    ],
+    [
+      "unsupported",
+      original.replace(
+        'return { kind: "answer", text: "local answer", supports: [], checked: [], ceiling: "recorded", trace: [] };',
+        'return { kind: "unsupported", code: "unsupported_route", message: "not built", trace: [] };',
+      ),
+      /unsupported_route: not built/,
+      true,
+    ],
+    [
+      "failed",
+      original.replace(
+        'return { kind: "answer", text: "local answer", supports: [], checked: [], ceiling: "recorded", trace: [] };',
+        'return { kind: "failed", code: "prepare", message: "missing skills", trace: [] };',
+      ),
+      /prepare: missing skills/,
+      true,
+    ],
+    [
+      "version",
+      original.replace("ORACLE_ENGINE_API_VERSION = 1", "ORACLE_ENGINE_API_VERSION = 2"),
+      /ORACLE_ENGINE_API_VERSION/,
+      true,
+    ],
+    [
+      "export",
+      original.replace("export const createOverlayGraphPort", "const createOverlayGraphPort"),
+      /missing export createOverlayGraphPort/,
+      true,
+    ],
+    [
+      "batch",
+      original.replace('op: "look"', 'op: "batch"'),
+      /unsupported graph operation: batch/,
+      true,
+    ],
+    [
+      "model",
+      original.replace("deepseek-4.1-flash", "unknown-model"),
+      /unsupported model: unknown-model/,
+      true,
+    ],
+  ];
+  for (const [name, source, expected, isError] of variants) {
+    const path = join(dir, `${name}.mjs`);
+    writeFileSync(path, source);
+    const count = calls.length;
+    const result = await invoke(path);
+    assert.match(textOf(result), expected, name);
+    assert.equal(Boolean(result.result.isError), isError, name);
+    assert.ok(!calls.slice(count).some((c) => c.name === "iskron_oracle"));
+    if (name === "batch") assert.ok(!calls.slice(count).some((c) => c.name === "iskron_batch"));
+  }
+  const ready = join(dir, "cancel-ready");
+  const cancelBundle = join(dir, "cancel.mjs");
+  writeFileSync(
+    cancelBundle,
+    original.replace(
+      "const reply = await graph.read",
+      `writeFileSync(${JSON.stringify(ready)}, "ready");
+       await new Promise((resolve) => control.signal.addEventListener("abort", resolve, { once: true }));
+       return { kind: "cancelled", code: "cancelled", message: "aborted", trace: [] };
+       const reply = await graph.read`,
+    ),
+  );
+  const cancellable = start(cancelBundle);
+  await cancellable("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "probe", version: "1" },
+  });
+  const pending = cancellable("tools/call", {
+    name: "iskron_oracle",
+    arguments: { realm: "r5", what: "subject", why: "reason", provenance: "source" },
+  });
+  for (let i = 0; i < 100 && !existsSync(ready); i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(existsSync(ready), "engine entered before cancellation");
+  cancellable.notify("notifications/cancelled", { requestId: 2 });
+  const cancelled = await pending;
+  assert.equal(cancelled.result.isError, true);
+  assert.match(textOf(cancelled), /cancelled: aborted/);
 });

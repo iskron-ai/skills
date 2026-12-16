@@ -60,7 +60,6 @@ import { type CachedToolSchema } from "./toolsync.ts";
 import { type JsonRpcMessage } from "./types.ts";
 export { isOracleCall };
 const orientCache = new Map<string, { at: number; text: string }>();
-
 export async function runOracleCall(
   msg: JsonRpcMessage,
   opts: {
@@ -70,6 +69,7 @@ export async function runOracleCall(
     authDir?: string;
     turnFingerprint?: string;
     sessionId?: string;
+    signal?: AbortSignal;
   } = {},
 ): Promise<JsonRpcMessage> {
   const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
@@ -125,12 +125,13 @@ export async function runOracleCall(
   };
   const enginePath = oracleEnginePath();
   if (enginePath)
-    return localOracleReply(enginePath, { ...upArgs, context: ctx }, msg.id, {
+    return localOracleReply(enginePath, { ...upArgs, why: why || what, context: ctx }, msg.id, {
       trigger,
       effectiveAuthDir,
       ledgerSid,
       combinedInquiry,
       provenance,
+      signal: opts.signal,
     });
   const settledUpstream = await handleUpstreamOracleReply(
     preMind.mindTarget ? null : await callUpstreamMediator(ORACLE_TOOL_NAME, upArgs, msg.id),
@@ -149,7 +150,6 @@ export async function runOracleCall(
     },
   );
   if (settledUpstream) return settledUpstream;
-
   const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
   const allExplicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))];
   const [explicitIds, skippedLookIds] = [allExplicitIds.slice(0, 8), allExplicitIds.slice(8)];

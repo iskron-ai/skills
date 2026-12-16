@@ -170,12 +170,13 @@ export const post = async (
   heard: (m: JsonRpcMessage) => void,
   internal = false,
   requestHeaders?: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<void> => {
   if (msg.method !== "initialize" && !unnamedSeatRefusal(msg)) await awaitPreinitialize();
   return withCapabilities(msg, heard, (m, h, caps) =>
     internal
-      ? postOnceInner(m, h, caps, NO_CARRIER, requestHeaders)
-      : postOnce(m, h, caps, requestHeaders),
+      ? postOnceInner(m, h, caps, NO_CARRIER, requestHeaders, signal)
+      : postOnce(m, h, caps, requestHeaders, signal),
   );
 };
 
@@ -185,9 +186,10 @@ async function postOnce(
   heard: (m: JsonRpcMessage) => void,
   caps: string | null,
   requestHeaders?: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<void> {
   await withRestoredCarrier(
-    (carrier) => postOnceInner(msg, heard, caps, carrier, requestHeaders),
+    (carrier) => postOnceInner(msg, heard, caps, carrier, requestHeaders, signal),
     msg,
   );
 }
@@ -197,6 +199,7 @@ async function postOnceInner(
   caps: string | null,
   carrier: { carry: () => boolean; answer: (message: JsonRpcMessage) => void },
   requestHeaders?: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<void> {
   let answered = false;
   // The standing header this initialize is sent with (null — no initialize, or no standing
@@ -290,7 +293,9 @@ async function postOnceInner(
       method: "POST",
       headers: carrier.carry() ? { ...headers, "x-context-restored": "1" } : headers,
       body: JSON.stringify(sent),
-      signal: AbortSignal.timeout(reqTimeoutMs),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(reqTimeoutMs)])
+        : AbortSignal.timeout(reqTimeoutMs),
     });
   };
   let res: Response;

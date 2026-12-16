@@ -6,7 +6,7 @@
 
 `oracle-pendulum.ts` определяет и добавляет сигнал возврата посредника (#13027).
 
-`oracle-engine.ts` и `oracle-engine-context.ts` — dev-подключение локального бандла, его портов и контекста (#13312).
+`oracle-engine.ts`, `oracle-engine-types.ts`, `oracle-engine-graph.ts`, `oracle-engine-model.ts` и `oracle-engine-cancel.ts` — dev-подключение локального бандла и его портов (#13312, #13345).
 `oracle-error.ts` — общий ответ отказа оракула; `tls-refusals.ts` — коды отказов TLS транспорта (#4716).
 
 Профиль командного корня `graph,collab` оставляет прямой граф и инструменты realm/me; спутник никогда не получает settings. `lifecycle-hook-host.ts` закрепляет профиль за сессией и использует его также для фоновой синхронизации памяти.
