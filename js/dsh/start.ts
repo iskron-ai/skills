@@ -46,7 +46,7 @@ export function startText(
   if (source !== "startup" && source !== "resume") return null;
   const cover = ritualCover(dir, COVER, authDir);
   const warning = repoContractWarning(dir, cover?.lang);
-  const budgetWarn = cover ? repoAgentsBudgetWarning(dir, cover.lang) : null;
+  const budgetWarn = cover ? repoAgentsBudgetWarning(dir, cover.lang, cover.root) : null;
   const devCaps = cover ? resolveEffectiveCaps(undefined, dir, authDir) : undefined;
   const capSet = parseCapSet(devCaps);
   const narrow = narrowBriefMode(devCaps);

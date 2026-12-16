@@ -183,10 +183,11 @@ export async function runPrepare(argv: string[]): Promise<void> {
         : W.left(item, listed(item === "cover.rituals" ? out.rituals : out.repeated)),
     }));
     left.push(...heavyAgents(rootOrDir, W));
+    const earlyBudgetWarn = repoAgentsBudgetWarning(geom.dir, undefined, rootOrDir);
     return say(json, left.length ? 3 : 0, {
       repo: rootOrDir,
       dir: geom.dir,
-      warnings: [warning],
+      warnings: [warning, ...(earlyBudgetWarn ? [earlyBudgetWarn] : [])],
       cover: legacyCover,
       done: out.done,
       kept: out.kept,

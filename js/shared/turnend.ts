@@ -30,7 +30,10 @@ export function speaks(name: unknown, input: unknown): boolean {
 /** Text the delivery laid into the session: a frame, a word of its own. */
 export const marked = (text: string): boolean => text.trimStart().startsWith(FRAME_MARK);
 
-/** Claude Code UserPromptSubmit input that carries an actual human prompt (graph @nks/nks-dev, #12132, #12604). */
+/**
+ * Claude Code UserPromptSubmit filter: `<task-notification>` observed in Claude Code 2.1.273–2.1.277
+ * transcripts (#9342); `<event>` and `[Monitor ` are defensive non-human prompt guards (#12132, #12604).
+ */
 export function isClaudeHumanPrompt(req: { user_prompt?: string; non_user?: boolean }): boolean {
   const prompt = req.user_prompt?.trimStart();
   return !!(

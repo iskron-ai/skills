@@ -1,5 +1,4 @@
-// Graph oracle execution engine inside the bridge: enriches client_context and delegates upstream
-// to nks-mcp when available, falling back seamlessly to the local Triputi engine
+// Graph oracle engine: enriches client_context, delegates upstream to nks-mcp, or runs Triputi locally
 // (graph @nks/nks-dev: #672, #4322, #6075, #12886, #12951–#12956, #12972–#12976, #12983–#12994, #13260).
 import {
   extractCaseRefs,
@@ -78,20 +77,22 @@ export async function runOracleCall(
   } = {},
 ): Promise<JsonRpcMessage> {
   const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
-  const what = String(raw.what ?? "").trim();
-  const why = String(raw.why ?? "").trim();
+  const [what, why, provenance] = [raw.what, raw.why, raw.provenance].map((v) =>
+    String(v ?? "").trim(),
+  );
   const trigger = opts.trigger ?? "tool";
   const effectiveAuthDir = opts.authDir || CFG.authDir || authDirFromEnv();
   if (trigger === "tool" && !why) return oracleErr(msg.id, words(ORACLE_WORDS).emptyWhy());
   const started = Date.now();
-  const provenance = String(raw.provenance ?? "").trim();
   const combinedInquiry = inquiryText(what, why, provenance);
   const searchQuery = [what, why].filter(Boolean).join(" — ").slice(0, 240);
   const hints = extractInternalClientHints(raw.client_context);
   const ctx = buildOracleContext(raw.realm, opts.cwd || hints.cwd, opts.transcriptPath);
   if (!ctx.realm) return oracleErr(msg.id, words(ORACLE_WORDS).noRealm());
-  const realm = ctx.realm;
-  const showRefs = resolveShowRefs(raw.show_refs, realm, `${what} ${why}`);
+  const [realm, showRefs] = [
+    ctx.realm,
+    resolveShowRefs(raw.show_refs, ctx.realm, `${what} ${why}`),
+  ];
   const ledgerSid = opts.sessionId || ctx.harnessSessionId || hints.sessionId;
   const baseContext = buildClientContext(ctx, trigger, raw.client_context, {
     authDir: opts.authDir,
@@ -108,8 +109,7 @@ export async function runOracleCall(
     combinedInquiry,
   );
   if (preMind.refusal) return oracleErr(msg.id, preMind.refusal);
-  // Delegate directly to upstream nks-mcp when available (#12984, #12993, #13213).
-  const baseWhy = why || what;
+  const baseWhy = why || what; // Delegate directly to upstream nks-mcp when available (#12984, #12993, #13213).
   const noCollab =
     trigger === "tool" &&
     !baseContext.mediator_chain?.length &&
@@ -152,7 +152,11 @@ export async function runOracleCall(
     (id) => id !== String(ctx.holon ?? "").replace(/^#/, ""),
   );
   const [orientAnchorIds, skippedOrientIds] = [nonHolonIds.slice(0, 3), nonHolonIds.slice(3)];
-  const [readSet, writtenSet] = [new Set<string>(), new Set<string>()];
+  const [readSet, writtenSet, failedIds] = [
+    new Set<string>(),
+    new Set<string>(),
+    new Set<string>(skippedLookIds),
+  ];
   const cacheKey = `${effectiveAuthDir}:${CFG.serverUrl}:${realm}:${ctx.holon ?? "root"}`;
   const cachedOrient = orientCache.get(cacheKey);
   const orientPromise =
@@ -178,7 +182,7 @@ export async function runOracleCall(
       })),
     ),
   ]);
-  for (const a of anchorLooks) if (!a.res.isError) readSet.add(a.node_id);
+  for (const a of anchorLooks) (a.res.isError ? failedIds : readSet).add(a.node_id);
   const prefetched = assembleOraclePrefetch({
     realm,
     ctx,
@@ -213,14 +217,10 @@ export async function runOracleCall(
     return mapOracleModelError(msg.id, e);
   }
   if (plan.extraSearchPhrase && plan.extraSearchPhrase !== searchQuery) {
-    const extra = await callTool(tool("semantic_search"), {
-      realm,
-      q: plan.extraSearchPhrase,
-      limit: 5,
-    });
+    const q = plan.extraSearchPhrase;
+    const extra = await callTool(tool("semantic_search"), { realm, q, limit: 5 });
     if (!extra.isError) prefetchBlocks.push(`--- Extra search ---\n${extra.text.slice(0, 1200)}`);
   }
-
   // Selective slice:reality catalog prefetch (#12976): pull area index so the model inspects 1–2 matching rules.
   const needsRealityCatalog =
     plan.branch === "reconcile" ||
@@ -237,13 +237,11 @@ export async function runOracleCall(
       include_description: true,
       limit: 20,
     });
-    if (!realityCatalog.isError) {
+    if (!realityCatalog.isError)
       prefetchBlocks.push(
         `--- Area reality-verification rules (slice:reality index — inspect only the 1–2 matching the carrier) ---\n${realityCatalog.text.slice(0, 2000)}`,
       );
-    }
   }
-
   const branch: OracleBranch = plan.branch;
   const planRefusal = postPlanDelegatedMindRefusal(
     clientContext.actor_tier,
@@ -272,10 +270,8 @@ export async function runOracleCall(
     { what, why, provenance, showRefs },
     prefetchBlocks,
   );
-
   const usedModels: string[] = plan.decisionModel ? [plan.decisionModel] : [];
-  let totalSteps = 0;
-  let totalTokens = 0;
+  let [totalSteps, totalTokens] = [0, 0];
   const runLoop = async (
     tier: ModelTier,
     sysPrompt: string,
@@ -322,9 +318,8 @@ export async function runOracleCall(
           });
           continue;
         }
-        if (tc.function.name === "escalate_to_critique") {
+        if (tc.function.name === "escalate_to_critique")
           return { text: choice.content ?? "", escalated: String(parsedArgs.reason ?? "conflict") };
-        }
         if (!parsedArgs.realm) parsedArgs.realm = realm;
         const guardErr = await guardOracleInnerCall(
           tc.function.name,
@@ -349,7 +344,12 @@ export async function runOracleCall(
           : { text: mcpAns.text.slice(0, 6000), truncated: false };
         if (clippedAns.truncated) sawTruncatedConnections = true;
         const isWrite = isOracleWriteCall(tc.function.name, parsedArgs);
-        for (const r of extractRefs(JSON.stringify(parsedArgs))) readSet.add(r);
+        for (const r of extractRefs(JSON.stringify(parsedArgs))) {
+          if (!mcpAns.isError) {
+            failedIds.delete(r);
+            readSet.add(r);
+          } else if (!readSet.has(r)) failedIds.add(r);
+        }
         if (isWrite && !mcpAns.isError) {
           orientCache.delete(cacheKey);
           for (const r of extractRefs(mcpAns.text)) writtenSet.add(r);
@@ -430,7 +430,7 @@ export async function runOracleCall(
   } catch (e) {
     return mapOracleModelError(msg.id, e);
   }
-  for (const r of extractRefs(rawAnswer)) readSet.add(r);
+  for (const r of extractRefs(rawAnswer)) if (!failedIds.has(r)) readSet.add(r);
   const caseSeqs = extractCaseRefs(`${what} ${why} ${provenance} ${rawAnswer}`);
   const allNodeSeqs = [...new Set([...readSet, ...writtenSet])]
     .map(Number)
@@ -445,8 +445,9 @@ export async function runOracleCall(
       : "";
   const finalOut = `${answerText}${completeness}${capsuleText}`.trim();
   if (trigger === "tool") markPendingTurnAnswered(effectiveAuthDir, ctx.dir, ledgerSid);
+  const nowIso = new Date().toISOString();
   saveOracleTurn(ctx.sessionKey, {
-    at: new Date().toISOString(),
+    at: nowIso,
     mode: branch,
     model: usedModels.join("->"),
     intent: combinedInquiry,
@@ -473,7 +474,7 @@ export async function runOracleCall(
     ms: Date.now() - started,
   };
   recordOracleTrace({
-    at: new Date().toISOString(),
+    at: nowIso,
     session: ctx.sessionKey,
     trigger: baseContext.trigger,
     slices: plan.slices,
@@ -482,17 +483,13 @@ export async function runOracleCall(
     ...(plan.rationale ? { rationale: plan.rationale } : {}),
     ...telemetry,
   });
-  return withPendulum(
-    {
-      jsonrpc: "2.0",
-      id: msg.id,
-      result: {
-        content: [{ type: "text", text: finalOut }],
-        _meta: { [method("mediator")]: telemetry },
-      },
+  const rpcRes = {
+    jsonrpc: "2.0" as const,
+    id: msg.id,
+    result: {
+      content: [{ type: "text", text: finalOut }],
+      _meta: { [method("mediator")]: telemetry },
     },
-    `${what} ${why}`,
-    baseContext.trigger ?? "tool",
-    { provenance },
-  );
+  };
+  return withPendulum(rpcRes, `${what} ${why}`, baseContext.trigger ?? "tool", { provenance });
 }

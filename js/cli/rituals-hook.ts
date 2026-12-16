@@ -31,8 +31,9 @@ interface HookInput {
   transcript_path?: unknown;
   stop_hook_active?: unknown;
   session_id?: unknown;
-  // Non-human prompt markers observed on Claude Code 2.1.285+ UserPromptSubmit stdin and session
-  // transcripts (graph @nks/nks-dev, nodes #12132, #12604, #12751).
+  // origin.kind ("task-notification" / "human") observed in Claude Code 2.1.273–2.1.277
+  // transcripts (rituals-turn.test.mjs; graph @nks/nks-dev, #9342, #12132, #12604); remaining
+  // fields below are defensive non-human stdin guards.
   origin?: { kind?: unknown };
   role?: unknown;
   isMeta?: unknown;

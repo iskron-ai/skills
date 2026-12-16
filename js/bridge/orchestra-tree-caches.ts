@@ -21,8 +21,8 @@ const hasNestedGit = (dir: string): boolean => {
   try {
     lstatSync(join(dir, ".git"));
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException)?.code !== "ENOENT";
   }
 };
 
@@ -64,7 +64,8 @@ export async function evictReproducibleBuildCaches(
       candidates.push([entry, abs]);
       continue;
     }
-    if (entry.startsWith(".") || entry.startsWith(":") || !directory(abs)) continue;
+    if (entry.startsWith(".") || entry.startsWith(":") || !directory(abs) || hasNestedGit(abs))
+      continue;
     // Never descend into an already-ignored user directory (e.g. backups/, scratch/), fail-closed on git error.
     if ((await execute(tree.path, ["check-ignore", "-q", "--", entry])).code !== 1) continue;
     let children: string[];

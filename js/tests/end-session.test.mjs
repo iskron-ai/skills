@@ -331,8 +331,8 @@ test("Claude prompt without a bound seated bridge leaves no pending mark", async
   });
 });
 
-// Stdin fields (origin.kind, source:"agent", <task-notification>, <event>, [Monitor) observed on
-// Claude Code 2.1.285+ UserPromptSubmit hooks (graph @nks/nks-dev, nodes #12132, #12604, #12751).
+// origin.kind:"task-notification" and <task-notification> observed in Claude Code 2.1.273–2.1.277
+// transcripts (rituals-turn.test.mjs, #9342); source:"agent", <event>, [Monitor are defensive guards (#12132, #12604).
 test("Claude prompt marks only its uniquely bound seated session", async () => {
   await withMux(async ({ fake, mux, dir, session }) => {
     const a = await session([], CLAUDE_INIT);

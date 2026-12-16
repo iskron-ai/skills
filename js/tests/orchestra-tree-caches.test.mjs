@@ -147,13 +147,34 @@ test("safety guards preserve tracked, case-mismatched, staged-removed, ignored-p
     assert.ok(lstatSync(join(f.tree, "node_modules")).isSymbolicLink());
     assert.equal(readFileSync(join(outside, "precious.txt"), "utf8"), "keep\n");
   });
-  await t.test("nested git repository inside ignored dist survives", async (t) => {
-    const f = await setup(t, "dist/\n");
-    const nested = join(f.tree, "dist");
-    mkdirSync(nested, { recursive: true });
-    command(nested, "init", "-q");
-    put(nested, "gh-pages.html");
-    assert.equal((await cleanup(f)).why, "tree_dirty_retained");
-    assert.equal(readFileSync(join(nested, "gh-pages.html"), "utf8"), "keep\n");
-  });
+  await t.test(
+    "nested git repository inside ignored dist or depth-1 vendor survives, and check-ignore error fails closed",
+    async (t) => {
+      const f = await setup(t, "dist/\n");
+      const nested = join(f.tree, "dist");
+      mkdirSync(nested, { recursive: true });
+      command(nested, "init", "-q");
+      put(nested, "gh-pages.html");
+      const vendor = join(f.tree, "vendor");
+      mkdirSync(vendor, { recursive: true });
+      command(vendor, "init", "-q");
+      put(vendor, "dist/bundle.js");
+      assert.equal((await cleanup(f)).why, "tree_dirty_retained");
+      assert.equal(readFileSync(join(nested, "gh-pages.html"), "utf8"), "keep\n");
+      assert.equal(readFileSync(join(vendor, "dist/bundle.js"), "utf8"), "keep\n");
+
+      const fErr = await setup(t, "dist/\n");
+      put(fErr.tree, "packages/dist/out.js");
+      const { evictReproducibleBuildCaches } = await import("../bridge/orchestra-tree-caches.ts");
+      await evictReproducibleBuildCaches(
+        { path: fErr.tree, kind: "worktree" },
+        () => true,
+        async (_cwd, args) =>
+          args[0] === "check-ignore" && args[3] === "packages"
+            ? { code: 128, out: "", err: "git error" }
+            : { code: 0, out: "", err: "" },
+      );
+      assert.equal(readFileSync(join(fErr.tree, "packages/dist/out.js"), "utf8"), "keep\n");
+    },
+  );
 });

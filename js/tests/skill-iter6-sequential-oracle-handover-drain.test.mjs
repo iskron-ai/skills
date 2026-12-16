@@ -832,7 +832,14 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
         oracleUserPrompts.push(String(msgs[1]?.content ?? ""));
         res.end(
           JSON.stringify({
-            choices: [{ message: { content: "Связи #13258 и #13260 в контуре #4057 проверены." } }],
+            choices: [
+              {
+                message: {
+                  content:
+                    "Связи #13258 и #13260 в контуре #4057 проверены; узел #13200 не найден.",
+                },
+              },
+            ],
           }),
         );
         return;
@@ -1004,7 +1011,7 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
   assert.match(oracleUserPrompts[0], /--- Anchor neighborhood \(#13260\) ---/);
   assert.match(
     oracleUserPrompts[0],
-    /--- Unread or failed neighborhoods \(inspect via orient if needed\) ---\n#13200: look error\n#12987: orient error\n#13200: not prefetched \(limit 3\)/,
+    /--- Unread or failed cards\/neighborhoods \(inspect via look\/orient if needed\) ---\n#13200: look error\n#12987: orient error\n#13200: not prefetched \(limit 3\)/,
   );
   const metaRead = oraAns.result?._meta?.["iskron/mediator"]?.read ?? [];
   assert.ok(
@@ -1040,10 +1047,14 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
   );
 
   // 1c. Decision Model (#13260 v2 item 3): primary branch slice base.slices[0] stays first in mergedSlices:
+  const { parseArgs, setConfig } = await import("../bridge/config.ts");
   const prevApiBase = process.env.ISKRON_ORACLE_API_BASE;
   const prevDecisionMode = process.env.ISKRON_ORACLE_DECISION_MODE;
+  const prevToken = process.env.ISKRON_BRIDGE_TOKEN;
   process.env.ISKRON_ORACLE_API_BASE = `http://127.0.0.1:${llm.address().port}/api`;
+  process.env.ISKRON_BRIDGE_TOKEN = PAT;
   delete process.env.ISKRON_ORACLE_DECISION_MODE;
+  setConfig(parseArgs(["--auth-dir", authDir]));
   try {
     const plan = await decideOraclePlan(
       "Кого заденет изменение #13260?",
@@ -1063,16 +1074,18 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
       },
       "",
     );
+    assert.equal(plan.decisionSource, "llm");
     assert.equal(plan.branch, "impact");
     assert.equal(
       plan.slices[0],
       "integrity",
       `primary branch slice must stay first: ${JSON.stringify(plan.slices)}`,
     );
-    for (const [b, prompt] of [
-      ["design", "Спроектируй переход #13260"],
-      ["reconcile", "Сверь код и граф по #13260"],
-      ["record", "Запиши правило проверки реальности slice:reality для #13260"],
+    for (const [b, prompt, mustContain] of [
+      ["design", "Спроектируй переход #13260", "writing"],
+      ["reconcile", "Сверь код и граф по #13260", "writing"],
+      ["record", "Запиши правило проверки реальности slice:reality для #13260", "writing"],
+      ["ask", "Чем проверить критерии реальности #13260?", "reality-check"],
     ]) {
       forcedBranch = b;
       const wPlan = await decideOraclePlan(
@@ -1088,19 +1101,22 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
           gitSummary: "",
           transcriptTail: "",
           transcriptPresent: false,
-          transcriptSawExec: false,
+          transcriptSawExec: b === "ask",
           transcriptHasUserTurn: false,
         },
         "",
       );
+      assert.equal(wPlan.decisionSource, "llm");
       assert.ok(
-        wPlan.slices.includes("writing"),
-        `branch ${b} with 4 custom slices must retain mandatory writing: ${JSON.stringify(wPlan.slices)}`,
+        wPlan.slices.includes(mustContain),
+        `branch ${b} with 4 custom slices must retain mandatory ${mustContain}: ${JSON.stringify(wPlan.slices)}`,
       );
     }
   } finally {
     if (prevApiBase === undefined) delete process.env.ISKRON_ORACLE_API_BASE;
     else process.env.ISKRON_ORACLE_API_BASE = prevApiBase;
+    if (prevToken === undefined) delete process.env.ISKRON_BRIDGE_TOKEN;
+    else process.env.ISKRON_BRIDGE_TOKEN = prevToken;
     if (prevDecisionMode !== undefined) process.env.ISKRON_ORACLE_DECISION_MODE = prevDecisionMode;
   }
 

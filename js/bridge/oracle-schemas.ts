@@ -293,7 +293,7 @@ export function assembleOraclePrefetch(opts: {
   if (unreadOrFailed.length > 0) {
     sawTruncated = true;
     blocks.push(
-      `--- Unread or failed neighborhoods (inspect via orient if needed) ---\n${unreadOrFailed.join("\n")}`,
+      `--- Unread or failed cards/neighborhoods (inspect via look/orient if needed) ---\n${unreadOrFailed.join("\n")}`,
     );
   }
   return { blocks, sawTruncated };

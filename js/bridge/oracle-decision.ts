@@ -194,12 +194,16 @@ export async function decideOraclePlan(
     const headCandidates = [
       ...new Set([...(primarySlice ? [primarySlice] : []), ...rawSlices, ...base.slices]),
     ];
-    const headLimit = Math.max(
-      0,
-      4 - tailMandatory.filter((m) => !headCandidates.slice(0, 4).includes(m)).length,
+    const allowedNonMandatory = new Set(
+      headCandidates
+        .filter((s) => !tailMandatory.includes(s))
+        .slice(0, Math.max(0, 4 - tailMandatory.length)),
     );
     const mergedSlices = [
-      ...new Set([...headCandidates.slice(0, headLimit), ...tailMandatory]),
+      ...new Set([
+        ...headCandidates.filter((s) => tailMandatory.includes(s) || allowedNonMandatory.has(s)),
+        ...tailMandatory,
+      ]),
     ].slice(0, 4);
     const slices = mergedSlices.length ? mergedSlices : base.slices;
 

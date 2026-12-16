@@ -1,5 +1,5 @@
 // dsh human-word + narrow memory-sync probes against the observed @deepseek-ai/dsh-session
-// 0.2.2-rc.1 plugin surface (graph @nks/nks-dev, nodes #10657, #11071, #12166, #12994).
+// 0.2.2-rc.1 plugin surface (graph @nks/nks-dev, nodes #10657, #11071, #12142, #12151, #12635, #12994).
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
