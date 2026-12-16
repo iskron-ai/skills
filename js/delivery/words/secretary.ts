@@ -59,7 +59,7 @@ export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
     guardNumericKey: (key) =>
       `ОГРАДА СЕКРЕТАРЯ: поле key ("${key}") не может быть голым номером записи [N]. Поле key обязано быть смысловым именем темы предмета из сводки гроссбуха (${tool("case")} action="read"); передай имя темы и повтори вызов.`,
     guardHistoryUnbounded: () =>
-      `ОГРАДА СЕКРЕТАРЯ: вызов ${tool("case")}(action="history") без key и без since перечитывает всю историю дела с начала. Используй action="read" (сводку гроссбуха) либо укажи key конкретной темы или курсор since.`,
+      `ОГРАДА СЕКРЕТАРЯ: вызов ${tool("case")}(action="history") с from_start=true или без положительного since / нечислового именованного key перечитывает всю историю дела с начала. Используй action="read" (сводку гроссбуха) либо узкий добор с положительным since или смысловым key конкретной темы без from_start.`,
     guardInviteHuman: () =>
       `ОГРАДА СЕКРЕТАРЯ: человеческую роль или "me" никогда не зовут через invite — человеку ставь только карточку ask на номер его роли (у него приёмник в Телеграме/окне, строка «слушает» на доске ему не нужна).`,
     guardUpdateOnlyRoom: () =>
@@ -98,7 +98,7 @@ export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
     guardNumericKey: (key) =>
       `SECRETARY GUARD: field key ("${key}") cannot be a bare entry number [N]. Field key must be a meaningful subject theme name from the case ledger summary (${tool("case")} action="read"); pass the theme name and retry.`,
     guardHistoryUnbounded: () =>
-      `SECRETARY GUARD: ${tool("case")}(action="history") without key or since re-reads the entire case history from the start. Use action="read" (ledger summary) or specify a theme key or since cursor.`,
+      `SECRETARY GUARD: ${tool("case")}(action="history") with from_start=true or without a positive since / non-numeric named key re-reads the entire case history from the start. Use action="read" (ledger summary) or a narrow fetch with a positive since cursor or semantic theme key without from_start.`,
     guardInviteHuman: () =>
       `SECRETARY GUARD: never call invite on human roles or karta="me" — place an ask card directly on the human's role #N.`,
     guardUpdateOnlyRoom: () =>

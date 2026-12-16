@@ -43,8 +43,10 @@ import {
 import { inquiryText, withPendulum } from "./oracle-pendulum.ts";
 import { completeWithTier, type ModelTier } from "./oracle-router.ts";
 import {
+  assembleOraclePrefetch,
   buildOracleUserEnvelope,
   callUpstreamMediator,
+  clipOraclePrefetchText,
   ensureUpstreamSchemas,
   ESCALATE_TOOL,
   extractRefs,
@@ -144,12 +146,14 @@ export async function runOracleCall(
   if (settledUpstream) return settledUpstream;
 
   const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
-  const explicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))].slice(0, 8);
+  const allExplicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))];
+  const explicitIds = allExplicitIds.slice(0, 8);
   const holonId = String(ctx.holon ?? "").replace(/^#/, "");
-  const orientAnchorIds = explicitIds.filter((id) => id !== holonId).slice(0, 3);
+  const nonHolonIds = allExplicitIds.filter((id) => id !== holonId);
+  const orientAnchorIds = nonHolonIds.slice(0, 3);
+  const skippedOrientIds = nonHolonIds.slice(3);
   const readSet = new Set<string>(explicitIds);
   const writtenSet = new Set<string>();
-  let sawTruncatedConnections = false;
   const cacheKey = `${effectiveAuthDir}:${CFG.serverUrl}:${realm}:${ctx.holon ?? "root"}`;
   const cachedOrient = orientCache.get(cacheKey);
   const orientPromise =
@@ -170,31 +174,17 @@ export async function runOracleCall(
       })),
     ),
   ]);
-  for (const l of anchorLooks) {
-    if (!l.isError && ORACLE_PATTERNS.truncatedPage.test(l.text)) sawTruncatedConnections = true;
-  }
-  for (const { res } of anchorOrients) {
-    if (!res.isError && ORACLE_PATTERNS.truncatedPage.test(res.text)) {
-      sawTruncatedConnections = true;
-    }
-  }
-
-  const prefetchBlocks = [
-    `[Graph=${realm}${ctx.holon ? ` Area=#${ctx.holon}` : ""}${ctx.role ? ` Role=#${ctx.role}` : ""}${ctx.seat ? ` Seat=${ctx.seat}` : ""}]`,
-    `--- Orient ---\n${orientText.slice(0, 3200)}`,
-    ...(semanticRes && !semanticRes.isError
-      ? [`--- Semantic candidates ---\n${semanticRes.text.slice(0, 1800)}`]
-      : []),
-    ...anchorLooks
-      .filter((l) => !l.isError)
-      .map((l) => `--- Anchor card ---\n${l.text.slice(0, 2400)}`),
-    ...anchorOrients
-      .filter(({ res }) => !res.isError && res.text.trim().length > 0)
-      .map(
-        ({ node_id, res }) =>
-          `--- Anchor neighborhood (#${node_id}) ---\n${res.text.slice(0, 2400)}`,
-      ),
-  ];
+  const prefetched = assembleOraclePrefetch({
+    realm,
+    ctx,
+    orientText,
+    semanticRes,
+    anchorLooks,
+    anchorOrients,
+    skippedOrientIds,
+  });
+  let sawTruncatedConnections = prefetched.sawTruncated;
+  const prefetchBlocks = prefetched.blocks;
 
   const decisionSignals = [
     semanticRes && !semanticRes.isError ? semanticRes.text.slice(0, 600) : "",
@@ -344,9 +334,14 @@ export async function runOracleCall(
           continue;
         }
         const mcpAns = await callTool(tc.function.name, parsedArgs);
-        if (!mcpAns.isError && ORACLE_PATTERNS.truncatedPage.test(mcpAns.text)) {
-          sawTruncatedConnections = true;
-        }
+        const clippedAns = !mcpAns.isError
+          ? clipOraclePrefetchText(
+              mcpAns.text,
+              6000,
+              tc.function.name === tool("orient") || tc.function.name === tool("look"),
+            )
+          : { text: mcpAns.text.slice(0, 6000), truncated: false };
+        if (clippedAns.truncated) sawTruncatedConnections = true;
         const isWrite = isOracleWriteCall(tc.function.name, parsedArgs);
         for (const r of extractRefs(JSON.stringify(parsedArgs))) readSet.add(r);
         if (isWrite && !mcpAns.isError) {
@@ -360,7 +355,7 @@ export async function runOracleCall(
         messages.push({
           role: "tool",
           tool_call_id: tc.id,
-          content: mcpAns.text.slice(0, 6000) + warnTail,
+          content: clippedAns.text + warnTail,
         });
       }
     }

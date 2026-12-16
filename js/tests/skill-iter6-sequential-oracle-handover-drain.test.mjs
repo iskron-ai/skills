@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { decideOraclePlan } from "../bridge/oracle-decision.ts";
 import { guardSecretaryInnerCall } from "../bridge/secretary-guard.ts";
 import {
   ORACLE_PROMPTS,
@@ -691,15 +692,26 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
         );
         assert.ok(askErr, `ask with key=${badKey} (${l}) must be rejected`);
         assert.match(askErr, /\[N\]/);
+        const histNumErr = await guardSecretaryInnerCall(
+          "iskron_case",
+          { action: "history", room: "6584", key: badKey },
+          false,
+          resolveOwn,
+        );
+        assert.ok(histNumErr, `history with numeric key=${badKey} (${l}) must be rejected`);
+        assert.match(histNumErr, /\[N\]/);
       }
-      const histErr = await guardSecretaryInnerCall(
-        "iskron_case",
+      for (const badHist of [
         { action: "history", room: "6584" },
-        false,
-        resolveOwn,
-      );
-      assert.ok(histErr, `unbounded history (${l}) must be rejected`);
-      assert.match(histErr, /action="read"[\s\S]*since/);
+        { action: "history", room: "6584", since: 0 },
+        { action: "history", room: "6584", from_start: true },
+        { action: "history", room: "6584", key: "бюджет AGENTS.md", from_start: true },
+        { action: "history", room: "6584", since: 15, from_start: true },
+      ]) {
+        const histErr = await guardSecretaryInnerCall("iskron_case", badHist, false, resolveOwn);
+        assert.ok(histErr, `unbounded history ${JSON.stringify(badHist)} (${l}) must be rejected`);
+        assert.match(histErr, /action="read"[\s\S]*since/);
+      }
     }
   } finally {
     setLang("ru");
@@ -719,6 +731,7 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
   const orientFocuses = [];
   const lookIds = [];
   const executedCaseCalls = [];
+  let longOrientMode = false;
   const fake = await startFakeNks({
     pat: PAT,
     callResults: {
@@ -729,9 +742,20 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
         }
         const focus = String(a.focus ?? "root");
         orientFocuses.push(focus);
+        if (longOrientMode) {
+          return {
+            content: [{ type: "text", text: `Связи ${focus}: ${"а→б ".repeat(1400)}` }],
+          };
+        }
+        if (focus === "#12987") {
+          return {
+            isError: true,
+            content: [{ type: "text", text: "Ошибка: временный сбой orient #12987" }],
+          };
+        }
         const text =
           focus === "#13260"
-            ? "Окрестность #13260: #13258 —связан→ #13260\n  … ещё 14 связей"
+            ? "Окрестность #13260: #13258 —связан→ #13260"
             : `Окрестность ${focus}: связи узла ${focus}`;
         return { content: [{ type: "text", text }] };
       },
@@ -778,6 +802,28 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
       const parsed = JSON.parse(body || "{}");
       const msgs = parsed.messages ?? [];
       const sys = String(msgs[0]?.content ?? "");
+      if (sys.includes("Decision Model") || sys.includes("Модель Решений")) {
+        res.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    branch: "impact",
+                    attention: "reflection",
+                    slices: ["recall", "weaving", "inquiry", "entry"],
+                    tier: "critique",
+                    agent_capsule: "none",
+                    search_phrase: "",
+                    rationale: "custom slices test",
+                  }),
+                },
+              },
+            ],
+          }),
+        );
+        return;
+      }
       if (sys.includes("оракул") || sys.includes("oracle")) {
         oracleUserPrompts.push(String(msgs[1]?.content ?? ""));
         res.end(
@@ -804,7 +850,12 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
                       type: "function",
                       function: {
                         name: "iskron_case",
-                        arguments: JSON.stringify({ action: "history", room: "№6584" }),
+                        arguments: JSON.stringify({
+                          action: "history",
+                          room: "№6584",
+                          key: "бюджет AGENTS.md",
+                          from_start: true,
+                        }),
                       },
                     },
                     {
@@ -947,11 +998,73 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
   assert.match(oracleUserPrompts[0], /--- Anchor card ---/);
   assert.match(oracleUserPrompts[0], /--- Anchor neighborhood \(#13258\) ---/);
   assert.match(oracleUserPrompts[0], /--- Anchor neighborhood \(#13260\) ---/);
-  assert.match(oracleUserPrompts[0], /--- Anchor neighborhood \(#12987\) ---/);
+  assert.match(
+    oracleUserPrompts[0],
+    /--- Unread or failed neighborhoods \(inspect via orient if needed\) ---\n#12987: orient error\n#13200: not prefetched \(limit 3\)/,
+  );
   assert.ok(
     textOf(oraAns).includes(ORACLE_WORDS.ru.completenessNote(true)),
-    `truncatedPage in anchor orient must append completenessNote: ${textOf(oraAns)}`,
+    `skipped (>3) / failed anchor neighborhood must append completenessNote even without '… ещё N': ${textOf(oraAns)}`,
   );
+
+  // 1b. Long orient (> 4800 chars) WITHOUT '… ещё N' and <= 3 anchors appends explicit truncation footer + completenessNote:
+  longOrientMode = true;
+  const oraLongAns = await narrow.call("tools/call", {
+    name: "iskron_oracle",
+    arguments: {
+      realm: "@nks/nks-dev",
+      what: "Проверь длинную окрестность #13258",
+      why: "проверка локального усечения без маркера сервера",
+      provenance: "проба",
+    },
+  });
+  longOrientMode = false;
+  assert.ok(!oraLongAns.result?.isError, textOf(oraLongAns));
+  assert.equal(oracleUserPrompts.length, 2);
+  assert.match(
+    oracleUserPrompts[1],
+    /\[…усечено на \d+ из \d+ знаков — при нужде дочитай полные связи через orient\/look\]/,
+  );
+  assert.ok(
+    textOf(oraLongAns).includes(ORACLE_WORDS.ru.completenessNote(true)),
+    `locally truncated orient must append completenessNote: ${textOf(oraLongAns)}`,
+  );
+
+  // 1c. Decision Model (#13260 v2 item 3): primary branch slice base.slices[0] stays first in mergedSlices:
+  const prevApiBase = process.env.ISKRON_ORACLE_API_BASE;
+  const prevDecisionMode = process.env.ISKRON_ORACLE_DECISION_MODE;
+  process.env.ISKRON_ORACLE_API_BASE = `http://127.0.0.1:${llm.address().port}/api`;
+  delete process.env.ISKRON_ORACLE_DECISION_MODE;
+  try {
+    const plan = await decideOraclePlan(
+      "Кого заденет изменение #13260?",
+      {
+        realm: "@nks/nks-dev",
+        dir: cwd,
+        holon: "4057",
+        role: "931",
+        seat: "@tester:iter6",
+        sessionKey: "iter6-plan",
+        history: [],
+        gitSummary: "",
+        transcriptTail: "",
+        transcriptPresent: false,
+        transcriptSawExec: false,
+        transcriptHasUserTurn: false,
+      },
+      "",
+    );
+    assert.equal(plan.branch, "impact");
+    assert.equal(
+      plan.slices[0],
+      "integrity",
+      `primary branch slice must stay first: ${JSON.stringify(plan.slices)}`,
+    );
+  } finally {
+    if (prevApiBase === undefined) delete process.env.ISKRON_ORACLE_API_BASE;
+    else process.env.ISKRON_ORACLE_API_BASE = prevApiBase;
+    if (prevDecisionMode !== undefined) process.env.ISKRON_ORACLE_DECISION_MODE = prevDecisionMode;
+  }
 
   // 2. Local collab blocks unbounded history and numeric [N] keys, letting named ledger key pass:
   const colAns = await narrow.call("tools/call", {

@@ -32,6 +32,7 @@ export interface OraclePromptWords {
   finalSynthesis: () => string;
   agentCapsule: (capsule: Exclude<OracleAgentCapsule, "none">) => string;
   noRefsDirective: () => string;
+  prefetchTruncated: (limit: number, total: number) => string;
   memoryHookFilter: (trigger: "user_word" | "session_end") => string;
 }
 
@@ -130,6 +131,8 @@ export const ORACLE_PROMPTS: Readonly<Record<Lang, OraclePromptWords>> = {
     },
     noRefsDirective: () =>
       `РЕЖИМ ПОВЕРХНОСТИ БЕЗ НОМЕРОВ (#12983, show_refs=false): человек работает в разговорном режиме памяти — НЕ выводи в тексте ответа номера узлов (#N), номера дел (№N) и внутренние идентификаторы (rN); называй всё живыми именами и смыслом.`,
+    prefetchTruncated: (limit, total) =>
+      `[…усечено на ${limit} из ${total} знаков — при нужде дочитай полные связи через orient/look]`,
     memoryHookFilter: (trigger) =>
       `Ты — быстрый страховочный фильтр памяти сессии (#12994, событие="${trigger}"). Главная сессия могла забыть провести решение или слово человека через оракула.\n` +
       `Тебе дан фрагмент чистого видимого диалога (без внутренних размышлений и технических логов). Определи, содержит ли он УСТОЙЧИВОЕ проектное/личное решение, утверждённое правило, отказ от направления, важный факт или существенную смену курса, которые должны остаться в памяти графа.\n` +
@@ -179,6 +182,8 @@ export const ORACLE_PROMPTS: Readonly<Record<Lang, OraclePromptWords>> = {
     },
     noRefsDirective: () =>
       `NO-REFS SURFACE MODE (#12983, show_refs=false): hide numeric node IDs (#N), case numbers (№N), and graph codes (rN) from prose; refer to items by their natural names and meaning.`,
+    prefetchTruncated: (limit, total) =>
+      `[…truncated at ${limit} of ${total} chars — inspect full links via orient/look if needed]`,
     memoryHookFilter: (trigger) =>
       `You are the fast background safety memory filter (#12994, trigger="${trigger}"). Inspect the clean visible dialogue exchange (without internal thinking or tool logs) and decide if the human stated, confirmed, or changed a durable decision, rule, constraint, or direction that must be persisted in graph memory.\n` +
       `Ignore routine tactical replies ("ok go ahead", "run tests", "show diff", greetings, pure questions).\n` +

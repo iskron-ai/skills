@@ -110,7 +110,25 @@ test("AGENTS.md byte-budget warning: silent at <= 24000 bytes, localized 1-line 
   writeFileSync(join(unattachedWs, "AGENTS.md"), hugeAgents);
 
   assert.equal(repoAgentsBudgetWarning(compactWs, "ru"), null);
+  assert.equal(repoAgentsBudgetWarning(compactWs, "ru", compactWs), null);
   assert.match(repoAgentsBudgetWarning(bloatedWs, "en") ?? "", new RegExp(String(hugeBytes)));
+
+  // Small nested AGENTS.md inside a subdirectory MUST NOT hide an oversized root AGENTS.md:
+  const bloatedSub = join(bloatedWs, "packages", "sub");
+  spawnSync("mkdir", ["-p", bloatedSub]);
+  const tinyNestedAgents = "# Subpackage\nLocal hint.\n";
+  const tinyBytes = Buffer.byteLength(tinyNestedAgents, "utf8");
+  writeFileSync(join(bloatedSub, "AGENTS.md"), tinyNestedAgents);
+  assert.match(
+    repoAgentsBudgetWarning(bloatedSub, "ru", bloatedWs) ?? "",
+    new RegExp(String(hugeBytes + tinyBytes)),
+  );
+  // Also via git repoRoot(dir) when boundRoot is omitted (e.g. doctor CLI inside subdir):
+  spawnSync("git", ["init", "-q"], { cwd: bloatedWs });
+  assert.match(
+    repoAgentsBudgetWarning(bloatedSub, "en") ?? "",
+    new RegExp(String(hugeBytes + tinyBytes)),
+  );
 
   // 1. Daemon SessionStart hook host (lifecycle-hook-host.ts):
   const engines = new Map();
@@ -159,6 +177,19 @@ test("AGENTS.md byte-budget warning: silent at <= 24000 bytes, localized 1-line 
     assert.match(hits[0], re);
     assert.ok(!hits[0].includes("\n"), "warning must be 1 line");
   }
+  const nestedStart = handleDaemonHook(engines, () => false, authDir, {
+    harness: "codex",
+    event: "SessionStart",
+    source: "startup",
+    cwd: bloatedSub,
+    lang: "ru",
+  });
+  assert.ok(
+    (nestedStart.messages ?? []).some((m) =>
+      m.includes(`AGENTS.md весит ${hugeBytes + tinyBytes} байт`),
+    ),
+    `nested subdir with tiny AGENTS.md must still warn on bloated root AGENTS.md: ${JSON.stringify(nestedStart)}`,
+  );
   assert.equal(
     readFileSync(join(bloatedWs, "AGENTS.md"), "utf8"),
     hugeAgents,

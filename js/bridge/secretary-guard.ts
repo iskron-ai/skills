@@ -25,6 +25,13 @@ const ALLOWED_UPDATE_KEYS = new Set([
 const HANDLE_RE = /^[a-z0-9][a-z0-9._-]*$/;
 const NUMERIC_ENTRY_KEY_RE = /^\[?\d+\]?$/;
 
+function hasPositiveSinceCursor(raw: unknown): boolean {
+  const s = String(raw ?? "")
+    .trim()
+    .replace(/^\[|\]$/g, "");
+  return /^\d+$/.test(s) && Number(s) > 0;
+}
+
 /** Per-invocation lazy resolver for the confirmed account handle of this bridge session. */
 export function createSecretaryOwnHandleResolver(): () => Promise<string | null> {
   let cached: Promise<string | null> | null = null;
@@ -93,9 +100,15 @@ export async function guardSecretaryInnerCall(
     const act = String(args.action ?? "").trim();
     if (!READ_CASE_ACTIONS.has(act) && !hasSeat) return W.needSeat();
     if (act === "history") {
-      const hasKey = String(args.key ?? "").trim().length > 0;
-      const hasSince = String(args.since ?? "").trim().length > 0;
-      if (!hasKey && !hasSince) return W.guardHistoryUnbounded();
+      const key = String(args.key ?? "").trim();
+      if (NUMERIC_ENTRY_KEY_RE.test(key)) return W.guardNumericKey(key);
+      const fromStart =
+        args.from_start === true ||
+        String(args.from_start ?? "")
+          .trim()
+          .toLowerCase() === "true";
+      const hasSince = hasPositiveSinceCursor(args.since);
+      if (fromStart || (!key && !hasSince)) return W.guardHistoryUnbounded();
     }
     if (act === "invite") {
       const karta = String(args.karta ?? "")
