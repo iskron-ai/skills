@@ -4,6 +4,7 @@ const names = [
   "orchestra-tree.ts",
   "orchestra-tree-check.ts",
   "orchestra-tree-clean.ts",
+  "orchestra-tree-caches.ts",
   "orchestra-tree-path.ts",
 ];
 const fsShim = new URL("./tree-win-fs.mjs", import.meta.url).href;
@@ -50,6 +51,7 @@ registerHooks({
         )
         .replace("import { isAbsolute, join }", "import { isAbsolute, join, relative }");
     source = source
+      .replaceAll('"node:fs/promises"', JSON.stringify(fsShim))
       .replaceAll('"node:fs"', JSON.stringify(fsShim))
       .replaceAll('"node:path"', JSON.stringify(pathShim));
     return { ...loaded, source };
