@@ -33,6 +33,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { CODEX_SESSION_END_MAX_TIMEOUT_SEC, installCodexHooks } from "../cli/codex-hook.ts";
+import { BUILT_BRIDGE } from "./built.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = process.env.ISKRON_PLUGIN_ROOT || join(HERE, "..", "..");
@@ -47,6 +48,42 @@ const VALIDATOR = join(
 );
 
 const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
+
+test("installer preserves foreign codex-hook commands and migrates only its own", () => {
+  const home = mkdtempSync(join(tmpdir(), "codex-hook-ownership-"));
+  const foreign = { type: "command", command: "node /opt/other-tool.mjs codex-hook", timeout: 8 };
+  const old = { type: "command", command: 'node "/old path/iskron.mjs" codex-hook', timeout: 30 };
+  try {
+    const file = join(home, "hooks.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        hooks: {
+          SessionStart: [{ hooks: [foreign] }],
+          SessionEnd: [{ hooks: [foreign, old] }],
+        },
+      }),
+    );
+    const install = () => {
+      const result = spawnSync(
+        process.execPath,
+        [process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE, "codex-hook", "--install"],
+        { env: { ...process.env, CODEX_HOME: home }, encoding: "utf8" },
+      );
+      assert.equal(result.status, 0, result.stderr);
+    };
+    install();
+    const first = readJson(file);
+    assert.equal(first.hooks.SessionEnd[0].hooks[0].timeout, 8);
+    assert.equal(first.hooks.SessionEnd[0].hooks[1].timeout, 3);
+    assert.equal(first.hooks.SessionStart.length, 2);
+    assert.deepEqual(first.hooks.SessionStart[0].hooks[0], foreign);
+    install();
+    assert.deepEqual(readJson(file), first);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
 
 // Codex's own name rules, copied from identifier_validation.py because the rules
 // are the thing being held — a marketplace whose name Codex rejects never loads.

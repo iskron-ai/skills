@@ -3,9 +3,9 @@
 // PostToolUse and Stop via the machine daemon with local fallback, and merges into hooks.json.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
-import { envName, HOME_BRIDGE_FILE, HOME_DIR } from "../delivery/index.ts";
+import { BRIDGE_FILE, envName, HOME_BRIDGE_FILE, HOME_DIR } from "../delivery/index.ts";
 import { hookClientCapabilities } from "../shared/dev-oracle.ts";
 import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
 import { isDelegatedHookPayload } from "../shared/memory-hook-spawn.ts";
@@ -76,11 +76,20 @@ export function installCodexHooks(codexHome: string, bridgePath: string): string
   >;
   doc.hooks = hooks;
   const cmd = `node "${bridgePath}" codex-hook`;
+  const isOwnCommand = (command: unknown): boolean => {
+    if (command === cmd) return true;
+    if (typeof command !== "string") return false;
+    const match = /^node\s+(?:"([^"]+)"|'([^']+)'|([^\s"'\\]+))\s+codex-hook\s*$/.exec(command);
+    return (
+      !!match &&
+      [BRIDGE_FILE, HOME_BRIDGE_FILE].includes(basename(match[1] || match[2] || match[3]))
+    );
+  };
   for (const ev of ["SessionStart", "PreToolUse", "PostToolUse", "Stop"] as const) {
     const list = Array.isArray(hooks[ev]) ? hooks[ev] : [];
     const present = list.some((e) =>
-      ((e as { hooks?: { command?: unknown }[] })?.hooks ?? []).some(
-        (h) => typeof h?.command === "string" && /\bcodex-hook\b/.test(h.command),
+      ((e as { hooks?: { command?: unknown }[] })?.hooks ?? []).some((h) =>
+        isOwnCommand(h?.command),
       ),
     );
     if (!present)
@@ -92,8 +101,7 @@ export function installCodexHooks(codexHome: string, bridgePath: string): string
       for (const h of (entry as { hooks?: { command?: unknown; timeout?: unknown }[] })?.hooks ??
         []) {
         if (
-          typeof h?.command === "string" &&
-          /\bcodex-hook\b/.test(h.command) &&
+          isOwnCommand(h?.command) &&
           (typeof h.timeout !== "number" || h.timeout > CODEX_SESSION_END_MAX_TIMEOUT_SEC)
         ) {
           h.timeout = CODEX_SESSION_END_MAX_TIMEOUT_SEC;
