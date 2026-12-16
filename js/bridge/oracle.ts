@@ -1,6 +1,6 @@
 // Graph oracle execution engine inside the bridge: enriches client_context and delegates upstream
 // to nks-mcp when available, falling back seamlessly to the local Triputi engine
-// (graph @nks/nks-dev: #672, #4322, #6075, #12886, #12951–#12956, #12972–#12976, #12983–#12994).
+// (graph @nks/nks-dev: #672, #4322, #6075, #12886, #12951–#12956, #12972–#12976, #12983–#12994, #13260).
 import {
   extractCaseRefs,
   method,
@@ -43,6 +43,7 @@ import {
 import { inquiryText, withPendulum } from "./oracle-pendulum.ts";
 import { completeWithTier, type ModelTier } from "./oracle-router.ts";
 import {
+  buildOracleUserEnvelope,
   callUpstreamMediator,
   ensureUpstreamSchemas,
   ESCALATE_TOOL,
@@ -144,6 +145,8 @@ export async function runOracleCall(
 
   const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
   const explicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))].slice(0, 8);
+  const holonId = String(ctx.holon ?? "").replace(/^#/, "");
+  const orientAnchorIds = explicitIds.filter((id) => id !== holonId).slice(0, 3);
   const readSet = new Set<string>(explicitIds);
   const writtenSet = new Set<string>();
   let sawTruncatedConnections = false;
@@ -156,13 +159,24 @@ export async function runOracleCall(
           if (!r.isError) orientCache.set(cacheKey, { at: Date.now(), text: r.text });
           return r.text;
         });
-  const [orientText, semanticRes, ...anchorLooks] = await Promise.all([
+  const [orientText, semanticRes, anchorLooks, anchorOrients] = await Promise.all([
     orientPromise,
     searchQuery ? callTool(tool("semantic_search"), { realm, q: searchQuery, limit: 6 }) : null,
-    ...explicitIds.map((node_id) => callTool(tool("look"), { realm, node_id })),
+    Promise.all(explicitIds.map((node_id) => callTool(tool("look"), { realm, node_id }))),
+    Promise.all(
+      orientAnchorIds.map(async (node_id) => ({
+        node_id,
+        res: await callTool(tool("orient"), { realm, focus: `#${node_id}` }),
+      })),
+    ),
   ]);
   for (const l of anchorLooks) {
     if (!l.isError && ORACLE_PATTERNS.truncatedPage.test(l.text)) sawTruncatedConnections = true;
+  }
+  for (const { res } of anchorOrients) {
+    if (!res.isError && ORACLE_PATTERNS.truncatedPage.test(res.text)) {
+      sawTruncatedConnections = true;
+    }
   }
 
   const prefetchBlocks = [
@@ -174,6 +188,12 @@ export async function runOracleCall(
     ...anchorLooks
       .filter((l) => !l.isError)
       .map((l) => `--- Anchor card ---\n${l.text.slice(0, 2400)}`),
+    ...anchorOrients
+      .filter(({ res }) => !res.isError && res.text.trim().length > 0)
+      .map(
+        ({ node_id, res }) =>
+          `--- Anchor neighborhood (#${node_id}) ---\n${res.text.slice(0, 2400)}`,
+      ),
   ];
 
   const decisionSignals = [
@@ -251,28 +271,11 @@ export async function runOracleCall(
     .map((n) => schemas.get(n))
     .filter((s): s is CachedToolSchema => Boolean(s))
     .map((s) => toToolDef(s, !canWrite));
-  const historyBlock = ctx.history.length
-    ? ctx.history
-        .map(
-          (h, i) =>
-            `#${i + 1} [${h.mode}] caller: ${h.intent}\n   oracle: ${h.answer.slice(0, 360)}`,
-        )
-        .join("\n")
-    : "(first turn in this session)";
-  const realityBlock = [
-    ctx.gitSummary && `Git worktree:\n${ctx.gitSummary}`,
-    ctx.transcriptTail && `Session dialogue tail:\n${ctx.transcriptTail}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  const userEnvelope = [
-    `Three-part inquiry (Triputi):\n- Subject (what): ${what}\n- Purpose (why): ${why || "(not specified)"}\n- Provenance (how known / authority): ${provenance || "(not yet verified)"}\n- Show numeric IDs (#N, №N) in prose: ${showRefs ? "yes" : "no (conversational memory surface)"}`,
-    `--- Dialogue history with this session ---\n${historyBlock}`,
-    realityBlock && `--- Session reality window ---\n${realityBlock}`,
-    `--- Graph prefetch ---\n${prefetchBlocks.join("\n\n")}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  const userEnvelope = buildOracleUserEnvelope(
+    ctx,
+    { what, why, provenance, showRefs },
+    prefetchBlocks,
+  );
 
   const usedModels: string[] = plan.decisionModel ? [plan.decisionModel] : [];
   let totalSteps = 0;

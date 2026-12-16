@@ -1,4 +1,4 @@
-// Слова поверхности агента-секретаря дел и потока сообщений (iskron_collab; граф @nks/nks-dev: #12978–#12987).
+// Слова поверхности агента-секретаря дел и потока сообщений (iskron_collab; граф @nks/nks-dev: #12978–#12987, #13260).
 import type { Lang } from "../lang.ts";
 import { envName, PRODUCT } from "../product.ts";
 import { tool } from "../protocol.ts";
@@ -18,6 +18,8 @@ export interface SecretaryToolWords {
   guardAskTooLong: (len: number) => string;
   guardAskNeedRec: () => string;
   guardLineBadFormat: () => string;
+  guardNumericKey: (key: string) => string;
+  guardHistoryUnbounded: () => string;
   guardInviteHuman: () => string;
   guardUpdateOnlyRoom: () => string;
   guardChannelAction: (action: string) => string;
@@ -54,6 +56,10 @@ export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
       `ОГРАДА СЕКРЕТАРЯ: карточка ask с формой yes_no или choice обязана содержать payload.recommendation = { option, why }. Добавь рекомендацию и повтори вызов.`,
     guardLineBadFormat: () =>
       `ОГРАДА СЕКРЕТАРЯ: поле done рабочей строки line должно быть одной фразой до 200 знаков без переводов строк и без «;». Сожми формулировку шага и повтори вызов.`,
+    guardNumericKey: (key) =>
+      `ОГРАДА СЕКРЕТАРЯ: поле key ("${key}") не может быть голым номером записи [N]. Поле key обязано быть смысловым именем темы предмета из сводки гроссбуха (${tool("case")} action="read"); передай имя темы и повтори вызов.`,
+    guardHistoryUnbounded: () =>
+      `ОГРАДА СЕКРЕТАРЯ: вызов ${tool("case")}(action="history") без key и без since перечитывает всю историю дела с начала. Используй action="read" (сводку гроссбуха) либо укажи key конкретной темы или курсор since.`,
     guardInviteHuman: () =>
       `ОГРАДА СЕКРЕТАРЯ: человеческую роль или "me" никогда не зовут через invite — человеку ставь только карточку ask на номер его роли (у него приёмник в Телеграме/окне, строка «слушает» на доске ему не нужна).`,
     guardUpdateOnlyRoom: () =>
@@ -89,6 +95,10 @@ export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
       `SECRETARY GUARD: yes_no and choice ask cards require payload.recommendation with option and why.`,
     guardLineBadFormat: () =>
       `SECRETARY GUARD: line.done must be a single clause ≤200 chars without newlines or semicolons.`,
+    guardNumericKey: (key) =>
+      `SECRETARY GUARD: field key ("${key}") cannot be a bare entry number [N]. Field key must be a meaningful subject theme name from the case ledger summary (${tool("case")} action="read"); pass the theme name and retry.`,
+    guardHistoryUnbounded: () =>
+      `SECRETARY GUARD: ${tool("case")}(action="history") without key or since re-reads the entire case history from the start. Use action="read" (ledger summary) or specify a theme key or since cursor.`,
     guardInviteHuman: () =>
       `SECRETARY GUARD: never call invite on human roles or karta="me" — place an ask card directly on the human's role #N.`,
     guardUpdateOnlyRoom: () =>

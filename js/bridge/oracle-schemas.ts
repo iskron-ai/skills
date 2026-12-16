@@ -9,7 +9,7 @@ import { envOf } from "../shared/scope.ts";
 import { CFG } from "./config.ts";
 import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
 import { annotateToolList } from "./moment.ts";
-import { saveOracleTurn } from "./oracle-context.ts";
+import { type OracleSessionContext, saveOracleTurn } from "./oracle-context.ts";
 import { withPendulum } from "./oracle-pendulum.ts";
 import { OWN_CALL_PREFIX } from "./repeat.ts";
 import { ensureStanding } from "./standing.ts";
@@ -208,6 +208,35 @@ export function finalizeUpstreamOracleReply(
   return withPendulum(upstreamReply, opts.whatWhy, opts.trigger ?? "tool", {
     provenance: opts.provenance,
   });
+}
+
+export function buildOracleUserEnvelope(
+  ctx: OracleSessionContext,
+  args: { what: string; why: string; provenance: string; showRefs: boolean },
+  prefetchBlocks: readonly string[],
+): string {
+  const historyBlock = ctx.history.length
+    ? ctx.history
+        .map(
+          (h, i) =>
+            `#${i + 1} [${h.mode}] caller: ${h.intent}\n   oracle: ${h.answer.slice(0, 360)}`,
+        )
+        .join("\n")
+    : "(first turn in this session)";
+  const realityBlock = [
+    ctx.gitSummary && `Git worktree:\n${ctx.gitSummary}`,
+    ctx.transcriptTail && `Session dialogue tail:\n${ctx.transcriptTail}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return [
+    `Three-part inquiry (Triputi):\n- Subject (what): ${args.what}\n- Purpose (why): ${args.why || "(not specified)"}\n- Provenance (how known / authority): ${args.provenance || "(not yet verified)"}\n- Show numeric IDs (#N, №N) in prose: ${args.showRefs ? "yes" : "no (conversational memory surface)"}`,
+    `--- Dialogue history with this session ---\n${historyBlock}`,
+    realityBlock && `--- Session reality window ---\n${realityBlock}`,
+    `--- Graph prefetch ---\n${prefetchBlocks.join("\n\n")}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 export function recordOracleTrace(row: Record<string, unknown>): void {
