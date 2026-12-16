@@ -1,6 +1,6 @@
 import { chatCompletionOf, completeChat } from "../shared/api/models.ts";
 import { CFG } from "./config.ts";
-import { type ModelPort } from "./oracle-engine-types.ts";
+import type { ModelPort } from "./oracle-engine-api.d.mts";
 import { oracleApiBases, resolveBearer } from "./oracle-router.ts";
 
 export function engineModelPort(sessionKey: string): ModelPort {

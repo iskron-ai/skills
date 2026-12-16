@@ -13,9 +13,9 @@ import {
   type OracleTrigger,
   saveOracleTurn,
 } from "./oracle-context.ts";
+import type * as OracleBundle from "./oracle-engine-api.d.mts";
 import { engineGraphTransport } from "./oracle-engine-graph.ts";
 import { engineModelPort } from "./oracle-engine-model.ts";
-import { type OracleBundle } from "./oracle-engine-types.ts";
 import { extractRefs } from "./oracle-schemas.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
@@ -23,15 +23,17 @@ const BUDGET = { maxGraphReads: 20, maxModelCalls: 8, maxOutputTokens: 4096 };
 export const oracleEnginePath = (): string | undefined =>
   envOf(envName("ORACLE_ENGINE_PATH")) || undefined;
 
-async function loadBundle(path: string, dir: string): Promise<OracleBundle> {
-  const bundle = (await import(pathToFileURL(resolve(dir, path)).href)) as Partial<OracleBundle>;
+async function loadBundle(path: string, dir: string): Promise<typeof OracleBundle> {
+  const bundle = (await import(pathToFileURL(resolve(dir, path)).href)) as Partial<
+    typeof OracleBundle
+  >;
   if (bundle.ORACLE_ENGINE_API_VERSION !== 1)
     throw new Error("unsupported ORACLE_ENGINE_API_VERSION");
   for (const key of ["createGraphPort", "createOverlayGraphPort", "createOracleEngine"] as const)
     if (typeof bundle[key] !== "function") throw new Error(`missing export ${key}`);
-  for (const key of ["DEFAULT_MICRO_SKILLS", "ORACLE_ENGINE_MICRO_SKILLS"] as const)
+  for (const key of ["ORACLE_ENGINE_MICRO_SKILLS"] as const)
     if (!(key in bundle)) throw new Error(`missing export ${key}`);
-  return bundle as OracleBundle;
+  return bundle as typeof OracleBundle;
 }
 
 export async function localOracleReply(
@@ -71,13 +73,8 @@ export async function localOracleReply(
         what: input.what,
         why: input.why,
         provenance: input.provenance,
+        route: "locator",
         language: lang(),
-        caller: {
-          ...(input.context.role ? { karta: input.context.role } : {}),
-          ...(input.context.holon ? { holon: input.context.holon } : {}),
-          showRefs: input.show_refs,
-          ...(input.context.transcriptTail ? { sessionTail: input.context.transcriptTail } : {}),
-        },
       },
       {
         signal: opts.signal ?? new AbortController().signal,

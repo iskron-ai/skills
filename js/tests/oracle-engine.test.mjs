@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -7,6 +8,15 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
+
+// graph @nks/nks-dev #13357 — the producer's contract; update only from that node.
+test("producer declaration bytes stay pinned", () => {
+  const bytes = readFileSync(new URL("../bridge/oracle-engine-api.d.mts", import.meta.url));
+  assert.equal(
+    createHash("sha256").update(bytes).digest("hex"),
+    "33a6f8248275af85d84d7d1ab047397db9ff51558c725b93b5300944b45ae5c3",
+  );
+});
 
 test("local engine uses graph and model ports, persists the turn, and never delegates", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "oracle-engine-"));
@@ -18,8 +28,10 @@ test("local engine uses graph and model ports, persists the turn, and never dele
     `
     import { writeFileSync } from "node:fs";
     export const ORACLE_ENGINE_API_VERSION = 1;
-    export const DEFAULT_MICRO_SKILLS = {};
-    export const ORACLE_ENGINE_MICRO_SKILLS = {};
+    export const ORACLE_ENGINE_MICRO_SKILLS = Object.fromEntries(
+      ["situation", "L0", "L1", "L2", "L3", "L4"].map(stage =>
+        [stage, { ref: { realm: "r5", seq: 42, version: "v1" }, body: stage }])
+    );
     export const createGraphPort = (raw) => raw;
     export const createOverlayGraphPort = (base) => base;
     export function createOracleEngine({ graph, model, skills }) {
@@ -27,7 +39,9 @@ test("local engine uses graph and model ports, persists the turn, and never dele
         const reply = await graph.read({ op: "look", args: { realm: input.realm, node_id: "42" } }, control.signal);
         const output = await model.generate({ model: "deepseek-4.1-flash", system: "probe", input: {}, outputSchema: {}, maxOutputTokens: 100 }, control.signal);
         writeFileSync(${JSON.stringify(received)}, JSON.stringify({ input, reply, output, skills }));
-        return { kind: "answer", text: "local answer", supports: [], checked: [], ceiling: "recorded", trace: [] };
+        const common = { runId: input.runId, route: input.route, checked: [], ceiling: { kind: "record_only", limitations: [] }, trace: [] };
+        const node = { realm: "r5", seq: 42, version: "v1" };
+        return { ...common, kind: "answer", text: "local answer", supports: [{ node, readReceiptId: "read", path: [] }] };
       } };
     }
   `,
@@ -141,7 +155,8 @@ test("local engine uses graph and model ports, persists the turn, and never dele
   assert.equal(calls.find((c) => c.name === "iskron_look").raw, "v1");
   assert.ok(calls.some((c) => c.model === "deepseek-4.1-flash"));
   assert.equal(data.input.routeHint, undefined);
-  assert.equal(data.input.route, undefined);
+  assert.equal(data.input.route, "locator");
+  assert.equal(data.input.caller, undefined);
   assert.ok(!calls.some((c) => c.name === "iskron_oracle"));
   const ledger = join(dir, "oracle-sessions", readdirSync(join(dir, "oracle-sessions"))[0]);
   assert.equal(JSON.parse(readFileSync(ledger, "utf8")).turns[0].answer, "local answer");
@@ -187,7 +202,7 @@ test("local engine uses graph and model ports, persists the turn, and never dele
       "absence",
       original.replace(
         'kind: "answer", text: "local answer"',
-        'kind: "absence", text: "nothing found"',
+        'kind: "absence", text: "nothing found", criterion: "missing", expected: { holon: { realm: "r5", seq: 1 }, steward: { realm: "r5", seq: 2 } }, basisQueryIds: ["read"]',
       ),
       /nothing found/,
       false,
@@ -195,17 +210,17 @@ test("local engine uses graph and model ports, persists the turn, and never dele
     [
       "unsupported",
       original.replace(
-        'return { kind: "answer", text: "local answer", supports: [], checked: [], ceiling: "recorded", trace: [] };',
-        'return { kind: "unsupported", code: "unsupported_route", message: "not built", trace: [] };',
+        'return { ...common, kind: "answer", text: "local answer", supports: [{ node, readReceiptId: "read", path: [] }] };',
+        'return { ...common, kind: "unsupported", code: "route_not_implemented", message: "not built" };',
       ),
-      /unsupported_route: not built/,
+      /route_not_implemented: not built/,
       true,
     ],
     [
       "failed",
       original.replace(
-        'return { kind: "answer", text: "local answer", supports: [], checked: [], ceiling: "recorded", trace: [] };',
-        'return { kind: "failed", code: "prepare", message: "missing skills", trace: [] };',
+        'return { ...common, kind: "answer", text: "local answer", supports: [{ node, readReceiptId: "read", path: [] }] };',
+        'return { ...common, kind: "failed", code: "prepare", message: "missing skills" };',
       ),
       /prepare: missing skills/,
       true,
@@ -253,7 +268,7 @@ test("local engine uses graph and model ports, persists the turn, and never dele
       "const reply = await graph.read",
       `writeFileSync(${JSON.stringify(ready)}, "ready");
        await new Promise((resolve) => control.signal.addEventListener("abort", resolve, { once: true }));
-       return { kind: "cancelled", code: "cancelled", message: "aborted", trace: [] };
+       return { kind: "cancelled", code: "aborted", message: "aborted", runId: input.runId, route: input.route, checked: [], ceiling: { kind: "record_only", limitations: [] }, trace: [] };
        const reply = await graph.read`,
     ),
   );
@@ -273,5 +288,5 @@ test("local engine uses graph and model ports, persists the turn, and never dele
   cancellable.notify("notifications/cancelled", { requestId: 2 });
   const cancelled = await pending;
   assert.equal(cancelled.result.isError, true);
-  assert.match(textOf(cancelled), /cancelled: aborted/);
+  assert.match(textOf(cancelled), /aborted: aborted/);
 });

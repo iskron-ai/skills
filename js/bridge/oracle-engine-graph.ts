@@ -1,6 +1,6 @@
 import { tool, TOOL_PREFIX } from "../delivery/index.ts";
 import { callTool } from "./call.ts";
-import { type Json, type RawGraphTransport } from "./oracle-engine-types.ts";
+import type { Json, RawGraphTransport } from "./oracle-engine-api.d.mts";
 
 const READ_OPS = new Set(["look", "search", "semantic_search", "orient"]);
 
