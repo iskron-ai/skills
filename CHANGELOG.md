@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.35.0](https://github.com/iskron-ai/skills/compare/v8.34.0...v8.35.0) (2026-12-16)
+
+
+### Features
+
+* **bridge:** human-typed mark from Claude Code, pi and dsh ([#1060](https://github.com/iskron-ai/skills/issues/1060)) ([ea975c6](https://github.com/iskron-ai/skills/commit/ea975c6103ab74ae1834828e34f32c16e8a745c8))
+* fit AGENTS.md within 24KB/32KB budget, clamp SessionEnd to 3s, and restore narrow canon ([#1062](https://github.com/iskron-ai/skills/issues/1062)) ([b0bfd4c](https://github.com/iskron-ai/skills/commit/b0bfd4cb0a5c57b50c1703a9fb691e3e96f57fa1))
+
+
+### Bug Fixes
+
+* **bridge,skills:** resolve 8.35.0 pre-release review findings and default capability refusal ([#1064](https://github.com/iskron-ai/skills/issues/1064)) ([5949d41](https://github.com/iskron-ai/skills/commit/5949d41cbe608317b1b7e400e89553b3276189f3))
+* **bridge:** evict reproducible gitignored build caches in ended orchestra trees ([#1063](https://github.com/iskron-ai/skills/issues/1063)) ([335d742](https://github.com/iskron-ai/skills/commit/335d7420324c8914888f86cea9f40ad0ada5a5df))
+
 ## [8.34.0](https://github.com/iskron-ai/skills/compare/v8.33.0...v8.34.0) (2026-12-15)
 
 
