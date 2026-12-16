@@ -3,9 +3,16 @@
 // PostToolUse and Stop via the machine daemon with local fallback, and merges into hooks.json.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { isAbsolute, join, normalize, sep } from "node:path";
 
-import { BRIDGE_FILE, envName, HOME_BRIDGE_FILE, HOME_DIR } from "../delivery/index.ts";
+import {
+  BRIDGE_FILE,
+  BRIDGE_SKILL,
+  envName,
+  HOME_BRIDGE_FILE,
+  HOME_DIR,
+  PLUGIN_NAME,
+} from "../delivery/index.ts";
 import { hookClientCapabilities } from "../shared/dev-oracle.ts";
 import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
 import { isDelegatedHookPayload } from "../shared/memory-hook-spawn.ts";
@@ -80,9 +87,16 @@ export function installCodexHooks(codexHome: string, bridgePath: string): string
     if (command === cmd) return true;
     if (typeof command !== "string") return false;
     const match = /^node\s+(?:"([^"]+)"|'([^']+)'|([^\s"'\\]+))\s+codex-hook\s*$/.exec(command);
+    if (!match) return false;
+    const path = normalize(match[1] || match[2] || match[3]);
+    if (path === normalize(bridgePath) || path === join(homedir(), HOME_DIR, HOME_BRIDGE_FILE))
+      return true;
+    if (!isAbsolute(path)) return false;
+    const parts = path.split(sep);
+    const suffix = ["skills", BRIDGE_SKILL, "scripts", BRIDGE_FILE];
     return (
-      !!match &&
-      [BRIDGE_FILE, HOME_BRIDGE_FILE].includes(basename(match[1] || match[2] || match[3]))
+      suffix.every((part, i) => parts[parts.length - suffix.length + i] === part) &&
+      parts.slice(0, -suffix.length).includes(PLUGIN_NAME)
     );
   };
   for (const ev of ["SessionStart", "PreToolUse", "PostToolUse", "Stop"] as const) {
