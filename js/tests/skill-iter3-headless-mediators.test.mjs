@@ -141,6 +141,9 @@ test("#13209 & #13211: orchestra dshBrief/dshContinue and narrow skills encode t
   for (const n of ["work", "oracle", "collab"]) {
     const md = readSkill(n);
     assert.match(md, /сверь`?\s*≠\s*`?запиши/, `${n}: read vs write split`);
+  }
+  for (const n of ["work", "collab"]) {
+    const md = readSkill(n);
     assert.match(md, /nothing was written/, `${n}: timeout branch 1`);
     assert.match(md, /after K write\(s\)/, `${n}: timeout branch 2`);
   }

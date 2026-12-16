@@ -1,5 +1,6 @@
 // Слова инструмента iskron_oracle (трёхчастное обращение по трипути #672: what / why / provenance),
-// отказов узкого набора возможностей, ограды скрытых скиллов и предохранителя петель (#12951–#13008).
+// отказов узкого набора возможностей, ограды скрытых скиллов и предохранителя петель
+// (граф @nks/nks-dev, узлы #12951–#13008, #13360).
 import type { Lang } from "../lang.ts";
 import { envName, PRODUCT } from "../product.ts";
 import { tool } from "../protocol.ts";
@@ -61,6 +62,7 @@ export interface OracleToolWords {
   graphOnlyNoCollab: () => string;
   refuseMediatorCycle: (chain: string) => string;
   completenessNote: (showRefs?: boolean) => string;
+  timeoutGuidance: (text: string) => string;
   quotaExhausted: (
     kind: "oracle" | "secretary",
     usage: MediatorHelperUsage | null,
@@ -95,7 +97,7 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
             escalate_subagent: `Поднимите локального oracle-architect на сильной модели; верните результат в ${tool("oracle")} через provenance.`,
           }[value],
     description: () =>
-      `[мост] Единая смысловая дверь к знаниям и структуре графа (${tool("oracle")}) по трёхчастному обращению на естественном языке сессии (what — о чём, why — зачем для твоего шага, provenance — откуда знание или чем проверено, без фраз-паролей; не более одного последовательного вызова за ход, разделяя чтение/сверку и запись). Внутренняя оптика моделирования (для агента и оракула — против скатывания в трекер задач): связи раньше текста; kriyā क्रिया, морфизм, профунктор («До → После»); φαινόμενον, νόημα, объект категории в 6 гнёздах given_as (物 ding · 勢 sachverhalt · 名 sinn · 理 bildung · 行 vollzug · 法 grundsatz); vimarśa विमर्श, ζήτησις; kartā कर्तृ, актант (主 svatantra · 能 adhikarin · 象 pratibimba · 客 agantuka); holon ὅλον, ὅρος, марковское одеяло; 变化 biànhuà, μεταβολή. Запрашивай #N вместе с задетыми связями, эстафетами и соседями, раскладывая новые переходы в узлы и стрелки; речь к человеку всегда веди на чистом живом языке его предметной области без онтологического жаргона. Перед первой записью займи место роли через ${tool("stand")}.`,
+      `[мост] Сократический собеседник по знаниям дела и личной памяти (${tool("oracle")}) по трёхчастному обращению на естественном языке текущей беседы (what — предмет в связях своего жизненного цикла и эстафет, why — зачем для твоего текущего шага, provenance — откуда знание и каков потолок наблюдения; не более одного последовательного вызова за ход, строго разделяя разведку/сверку и утверждение записи). Оракул разворачивает картину из твоего стояния (${tool("stand")}), испытывает каждый замысел и перемену на полноту рождения и завершения жизненных циклов, вложенность и непрерывность эстафет между областями, и возвращает связную опору, предел достоверности и встречные развилки на чистом языке предметной области без внутреннего жаргона. Перед первой записью займи место роли через ${tool("stand")}.`,
     what: () =>
       "Предмет обращения (о чём): явление, область, решение, вопрос, правило проверки или изменение, о котором идёт речь (даже если известны номера #N — назови существо предмета).",
     why: () =>
@@ -156,6 +158,15 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
       showRefs
         ? `[Примечание о полноте: у части затронутых узлов есть дополнительные связи сверх первой страницы — если нужна исчерпывающая проверка конкретного узла, укажи его #N отдельно.]`
         : `[Примечание о полноте: у части затронутых записей есть дополнительные связи сверх первой страницы — при необходимости уточните конкретную тему отдельно.]`,
+    timeoutGuidance: (text) => {
+      if (/\bafter\s+\d+\s+write\(s\)/i.test(text) && !/не повторяйте.*вслепую/i.test(text)) {
+        return `${text}\nЧасть изменений уже сохранена: не повторяйте запись вслепую — сначала коротким чтением через ${tool("oracle")} проверьте, что уже легло, и допишите отдельным вызовом только недостающий остаток.`;
+      }
+      if (/ran out of time[\s\S]*nothing was written/i.test(text) && !/сузьте/i.test(text)) {
+        return `${text}\nНичего не записано: не повторяйте широкий запрос дословно — сузьте обращение до одного конкретного вопроса или одного предмета.`;
+      }
+      return text;
+    },
     quotaExhausted: (kind, usage, byokErrors) => {
       const helper =
         kind === "oracle"
@@ -208,7 +219,7 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
             escalate_subagent: `Launch a local oracle-architect on a strong harness model; return its result to ${tool("oracle")} in provenance.`,
           }[value],
     description: () =>
-      `[bridge] Unified semantic gateway to graph knowledge (${tool("oracle")}) via a natural-language three-part inquiry (what — subject, why — purpose for your step, provenance — how known or witnessed, with no trigger passwords; at most one sequential call per turn, keeping read/audit separate from write). Internal modeling nests (for agent and Oracle against PM/Jira flattening): connections before text; kriyā क्रिया, morphism, profunctor ("Before → After"); φαινόμενον, νόημα, category object across 6 given_as nests (物 ding · 勢 sachverhalt · 名 sinn · 理 bildung · 行 vollzug · 法 grundsatz); vimarśa विमर्श, ζήτησις; kartā कर्तृ, actant (主 svatantra · 能 adhikarin · 象 pratibimba · 客 agantuka); holon ὅλον, ὅρος, Markov blanket; 变化 biànhuà, μεταβολή. Ask for #N together with affected links, relays, and neighbors, decomposing new transitions into nodes and arrows, while keeping human-facing speech in clean natural domain language free of ontology jargon. Take a seat via ${tool("stand")} before the first write.`,
+      `[bridge] Socratic partner for domain knowledge and personal memory (${tool("oracle")}) via a natural-language three-part inquiry (what — subject in the relations of its full lifecycle and relays, why — purpose for your current step, provenance — how known and observation ceiling; at most one sequential call per turn, separating inquiry/audit from recording). From your standing (${tool("stand")}), the Oracle tests plans and changes for closed lifecycles (origin to completion), nested cycles, and relay handovers across neighboring responsibilities, returning connected domain answers, epistemic ceilings, and boundary forks free of internal jargon. Take your role seat via ${tool("stand")} before the first write.`,
     what: () =>
       "Subject (what): the phenomenon, domain area, decision, open question, verification rule, or change under consideration.",
     why: () =>
@@ -268,6 +279,15 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
       showRefs
         ? `[Completeness note: some inspected nodes have additional connections beyond the first page — pass a specific #N directly if an exhaustive dependency check is needed.]`
         : `[Completeness note: some inspected records have additional connections beyond the first page — ask about a specific topic if deeper traversal is needed.]`,
+    timeoutGuidance: (text) => {
+      if (/\bafter\s+\d+\s+write\(s\)/i.test(text) && !/do not retry blindly/i.test(text)) {
+        return `${text}\nPart of the changes was already saved: do not retry blindly — first run a short read via ${tool("oracle")} to inspect what landed, then record only the missing remainder.`;
+      }
+      if (/ran out of time[\s\S]*nothing was written/i.test(text) && !/narrow/i.test(text)) {
+        return `${text}\nNothing was written: do not repeat a broad request verbatim — narrow the call to a single focused question or item.`;
+      }
+      return text;
+    },
     quotaExhausted: (kind, usage, byokErrors) => {
       const helper =
         kind === "oracle"

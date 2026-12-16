@@ -1,5 +1,5 @@
 // Upstream schema compaction and trace logging helpers for the local graph oracle
-// (graph @nks/nks-dev, nodes #12953, #12956).
+// (graph @nks/nks-dev, nodes #12953, #12956, #13360).
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -9,6 +9,7 @@ import {
   method,
   ORACLE_PATTERNS,
   ORACLE_PROMPTS,
+  ORACLE_WORDS,
   tool,
 } from "../delivery/index.ts";
 import { type ChatToolDef } from "../shared/api/models.ts";
@@ -188,7 +189,15 @@ export function finalizeUpstreamOracleReply(
   const upText = Array.isArray(upContent)
     ? upContent.map((c: { text?: string }) => String(c?.text ?? "")).join("\n")
     : "";
-  if (!upstreamReply.result?.isError) {
+  if (upstreamReply.result?.isError && upText) {
+    const guided = words(ORACLE_WORDS).timeoutGuidance(upText);
+    if (guided !== upText) {
+      upstreamReply = {
+        ...upstreamReply,
+        result: { ...upstreamReply.result, content: [{ type: "text", text: guided }] },
+      };
+    }
+  } else if (!upstreamReply.result?.isError) {
     if ((opts.trigger ?? "tool") === "tool") {
       markPendingTurnAnswered(opts.authDir, opts.dir, opts.ledgerSid);
     }
