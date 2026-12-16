@@ -16,7 +16,7 @@ import {
   ORACLE_WORDS,
   REPO_SIGNS,
 } from "../delivery/index.ts";
-import { repoContractWarning } from "../shared/covercontract.ts";
+import { repoAgentsBudgetWarning, repoContractWarning } from "../shared/covercontract.ts";
 import { consumeCoverMigrationNotice } from "../shared/folderreg.ts";
 import { wordsIn } from "../shared/lang.ts";
 import {
@@ -46,6 +46,7 @@ export function startText(
   if (source !== "startup" && source !== "resume") return null;
   const cover = ritualCover(dir, COVER, authDir);
   const warning = repoContractWarning(dir, cover?.lang);
+  const budgetWarn = cover ? repoAgentsBudgetWarning(dir, cover.lang, cover.root) : null;
   const devCaps = cover ? resolveEffectiveCaps(undefined, dir, authDir) : undefined;
   const capSet = parseCapSet(devCaps);
   const narrow = narrowBriefMode(devCaps);
@@ -89,7 +90,7 @@ export function startText(
     repoSigns(dir, "dsh", REPO_SIGNS, COVER, authDir).verdict === "invite"
       ? wordsIn(ONBOARD_START, cover?.lang).start()
       : null;
-  return [warning, start, migWord, invite].filter(Boolean).join("\n\n") || null;
+  return [warning, budgetWarn, start, migWord, invite].filter(Boolean).join("\n\n") || null;
 }
 
 /**

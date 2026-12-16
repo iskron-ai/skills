@@ -239,16 +239,25 @@ export function clipOraclePrefetchText(
 export function assembleOraclePrefetch(opts: {
   realm: string;
   ctx: OracleSessionContext;
-  orientText: string;
+  orientRes: { isError: boolean; text: string };
   semanticRes: { isError: boolean; text: string } | null;
-  anchorLooks: readonly { isError: boolean; text: string }[];
+  anchorLooks: readonly { node_id: string; res: { isError: boolean; text: string } }[];
   anchorOrients: readonly { node_id: string; res: { isError: boolean; text: string } }[];
+  skippedLookIds?: readonly string[];
   skippedOrientIds: readonly string[];
 }): { blocks: string[]; sawTruncated: boolean } {
-  const { realm, ctx, orientText, semanticRes, anchorLooks, anchorOrients, skippedOrientIds } =
-    opts;
-  let sawTruncated = false;
-  const orientClip = clipOraclePrefetchText(orientText, ORIENT_PREFETCH_LIMIT);
+  const {
+    realm,
+    ctx,
+    orientRes,
+    semanticRes,
+    anchorLooks,
+    anchorOrients,
+    skippedLookIds = [],
+    skippedOrientIds,
+  } = opts;
+  let sawTruncated = orientRes.isError;
+  const orientClip = clipOraclePrefetchText(orientRes.text, ORIENT_PREFETCH_LIMIT);
   if (orientClip.truncated) sawTruncated = true;
   const blocks: string[] = [
     `[Graph=${realm}${ctx.holon ? ` Area=#${ctx.holon}` : ""}${ctx.role ? ` Role=#${ctx.role}` : ""}${ctx.seat ? ` Seat=${ctx.seat}` : ""}]`,
@@ -258,9 +267,9 @@ export function assembleOraclePrefetch(opts: {
     const semClip = clipOraclePrefetchText(semanticRes.text, SEMANTIC_PREFETCH_LIMIT, false);
     blocks.push(`--- Semantic candidates ---\n${semClip.text}`);
   }
-  for (const l of anchorLooks) {
-    if (l.isError) continue;
-    const lookClip = clipOraclePrefetchText(l.text, LOOK_PREFETCH_LIMIT);
+  for (const { res } of anchorLooks) {
+    if (res.isError) continue;
+    const lookClip = clipOraclePrefetchText(res.text, LOOK_PREFETCH_LIMIT);
     if (lookClip.truncated) sawTruncated = true;
     blocks.push(`--- Anchor card ---\n${lookClip.text}`);
   }
@@ -271,15 +280,20 @@ export function assembleOraclePrefetch(opts: {
     blocks.push(`--- Anchor neighborhood (#${node_id}) ---\n${nbClip.text}`);
   }
   const unreadOrFailed = [
+    ...(orientRes.isError ? ["area/root orient: error"] : []),
+    ...anchorLooks.filter(({ res }) => res.isError).map(({ node_id }) => `#${node_id}: look error`),
+    ...skippedLookIds.map((node_id) => `#${node_id}: card not prefetched (limit 8)`),
     ...anchorOrients
-      .filter(({ res }) => res.isError)
-      .map(({ node_id }) => `#${node_id}: orient error`),
+      .filter(({ res }) => res.isError || !res.text.trim())
+      .map(({ node_id, res }) =>
+        res.isError ? `#${node_id}: orient error` : `#${node_id}: empty neighborhood`,
+      ),
     ...skippedOrientIds.map((node_id) => `#${node_id}: not prefetched (limit 3)`),
   ];
   if (unreadOrFailed.length > 0) {
     sawTruncated = true;
     blocks.push(
-      `--- Unread or failed neighborhoods (inspect via orient if needed) ---\n${unreadOrFailed.join("\n")}`,
+      `--- Unread or failed cards/neighborhoods (inspect via look/orient if needed) ---\n${unreadOrFailed.join("\n")}`,
     );
   }
   return { blocks, sawTruncated };

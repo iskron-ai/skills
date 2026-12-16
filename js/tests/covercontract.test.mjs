@@ -196,7 +196,46 @@ test("AGENTS.md byte-budget warning: silent at <= 24000 bytes, localized 1-line 
     "SessionStart must never modify AGENTS.md",
   );
 
-  // 2. doctor CLI command: silent < 28672, localized non-blocking warning > 32768
+  // Symlinked subdirectory + non-git boundRoot (dsh startText & prepare):
+  const nonGitWs = join(scratch, "nongit-bloated");
+  const nonGitSub = join(nonGitWs, "nested", "app");
+  spawnSync("mkdir", ["-p", nonGitSub]);
+  writeFileSync(join(nonGitWs, ".iskron.yaml"), binding);
+  writeFileSync(join(nonGitWs, "AGENTS.md"), hugeAgents);
+  writeFileSync(join(nonGitSub, "AGENTS.md"), tinyNestedAgents);
+  const symParent = join(scratch, "sym-link-app");
+  spawnSync("ln", ["-s", nonGitSub, symParent]);
+  assert.match(
+    repoAgentsBudgetWarning(symParent, "ru", nonGitWs) ?? "",
+    new RegExp(String(hugeBytes + tinyBytes)),
+  );
+  const { startText } = await import("../dsh/start.ts");
+  assert.match(
+    startText(nonGitSub, "startup", null, authDir) ?? "",
+    new RegExp(`AGENTS\\.md весит ${hugeBytes + tinyBytes} байт`),
+  );
+
+  // 2. doctor & prepare CLI commands: silent <= 24000, localized non-blocking warning > 24000
+  const prepRu = spawnSync(process.execPath, [BUILT_BRIDGE, "prepare", "--json"], {
+    cwd: bloatedWs,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      HOME: scratch,
+      ISKRON_BRIDGE_AUTH_DIR: authDir,
+      ISKRON_BRIDGE_DAEMON: "0",
+      ISKRON_BRIDGE_NO_UPDATE: "1",
+      ISKRON_BRIDGE_LANG: "ru",
+    },
+  });
+  assert.equal(prepRu.status, 0, prepRu.stderr);
+  assert.ok(
+    (JSON.parse(prepRu.stdout).warnings ?? []).some((w) =>
+      w.includes(`AGENTS.md весит ${hugeBytes} байт`),
+    ),
+    prepRu.stdout,
+  );
+
   const runDoc = (cwd, lang) =>
     spawnSync(process.execPath, [BUILT_BRIDGE, "doctor", fake.mcpUrl, "--auth-dir", authDir], {
       cwd,

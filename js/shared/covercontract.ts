@@ -81,9 +81,16 @@ export function repoAgentsBudgetWarning(
   const candidates = [dir, ...roots].filter(
     (d): d is string => typeof d === "string" && d.length > 0,
   );
+  const canon = (p: string): string => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return resolve(p);
+    }
+  };
   for (const top of roots) {
-    const absTop = resolve(top);
-    let cur = resolve(dir);
+    const absTop = canon(top);
+    let cur = canon(dir);
     while (cur !== absTop) {
       const parent = dirname(cur);
       if (parent === cur) break;
