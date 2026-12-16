@@ -105,17 +105,12 @@ export function installCodexHooks(codexHome: string, bridgePath: string): string
   for (const ev of ["SessionStart", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"] as const) {
     const list = Array.isArray(hooks[ev]) ? hooks[ev] : [];
     let present = false;
-    const updated = list.flatMap((entry) => {
-      if (!entry || typeof entry !== "object") return [entry];
+    for (const entry of list) {
+      if (!entry || typeof entry !== "object") continue;
       const group = entry as { hooks?: { command?: unknown; timeout?: unknown }[] };
-      if (!Array.isArray(group.hooks)) return [entry];
-      let removed = false;
-      const items = group.hooks.filter((h) => {
-        if (!isOwnCommand(h?.command)) return true;
-        if (present) {
-          removed = true;
-          return false;
-        }
+      if (!Array.isArray(group.hooks)) continue;
+      for (const h of group.hooks) {
+        if (!isOwnCommand(h?.command)) continue;
         present = true;
         h.command = cmd;
         if (
@@ -123,15 +118,12 @@ export function installCodexHooks(codexHome: string, bridgePath: string): string
           (typeof h.timeout !== "number" || h.timeout > CODEX_SESSION_END_MAX_TIMEOUT_SEC)
         )
           h.timeout = CODEX_SESSION_END_MAX_TIMEOUT_SEC;
-        return true;
-      });
-      if (!removed) return [entry];
-      return items.length ? [{ ...group, hooks: items }] : [];
-    });
-    if (!present && ev !== "SessionEnd") {
-      updated.push({ hooks: [{ type: "command", command: cmd, timeout: hookTimeoutSec(ev) }] });
+      }
     }
-    if (ev !== "SessionEnd" || Array.isArray(hooks[ev])) hooks[ev] = updated;
+    if (!present && ev !== "SessionEnd") {
+      list.push({ hooks: [{ type: "command", command: cmd, timeout: hookTimeoutSec(ev) }] });
+    }
+    if (ev !== "SessionEnd" || Array.isArray(hooks[ev])) hooks[ev] = list;
   }
   writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
   return file;

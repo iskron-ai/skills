@@ -56,6 +56,51 @@ const VALIDATOR = join(
 
 const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 
+test("migration preserves matcher groups and their positions", () => {
+  const home = mkdtempSync(join(tmpdir(), "codex-matchers-"));
+  try {
+    const old = join(
+      home,
+      "plugins",
+      "cache",
+      "market",
+      DELIVERY_PLUGIN_NAME,
+      "old",
+      "skills",
+      BRIDGE_SKILL,
+      "scripts",
+      BRIDGE_FILE,
+    );
+    const current = join(home, HOME_DIR, HOME_BRIDGE_FILE);
+    const file = join(home, "hooks.json");
+    const groups = [
+      { matcher: "Write", hooks: [{ command: `node "${old}" codex-hook`, timeout: 7 }] },
+      { hooks: [{ command: `node "${current}" codex-hook`, timeout: 10 }] },
+    ];
+    writeFileSync(file, JSON.stringify({ hooks: { PreToolUse: groups } }));
+    const run = spawnSync(process.execPath, [BUILT_BRIDGE, "codex-hook", "--install"], {
+      env: { ...process.env, HOME: home, CODEX_HOME: home },
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const updated = readJson(file).hooks.PreToolUse;
+    assert.deepEqual(
+      updated.map((group) => group.matcher ?? "*"),
+      ["Write", "*"],
+    );
+    assert.deepEqual(
+      updated.map((group) => group.hooks[0].command),
+      [`node "${current}" codex-hook`, `node "${current}" codex-hook`],
+    );
+    assert.deepEqual(
+      updated.map((group) => group.hooks[0].timeout),
+      [7, 10],
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("marketplace name alone does not make a foreign cached plugin ours", () => {
   const home = mkdtempSync(join(tmpdir(), "codex-foreign-cache-"));
   try {
@@ -94,7 +139,7 @@ test("marketplace name alone does not make a foreign cached plugin ours", () => 
   }
 });
 
-test("old cached plugin hooks migrate to the current bridge without duplicates", () => {
+test("old cached plugin hooks migrate to the current bridge in place", () => {
   const home = mkdtempSync(join(tmpdir(), "codex-old-cache-"));
   try {
     const file = join(home, "hooks.json");
@@ -129,8 +174,9 @@ test("old cached plugin hooks migrate to the current bridge without duplicates",
     const updated = readJson(file).hooks;
     const expected = `node "${join(home, HOME_DIR, HOME_BRIDGE_FILE)}" codex-hook`;
     for (const event of events) {
-      assert.equal(updated[event].length, 1);
+      assert.equal(updated[event].length, 2);
       assert.equal(updated[event][0].hooks[0].command, expected);
+      assert.equal(updated[event][1].hooks[0].command, expected);
     }
   } finally {
     rmSync(home, { recursive: true, force: true });
@@ -254,7 +300,7 @@ test("recognizes the home and installed plugin paths, not lookalike paths", () =
     installCodexHooks(home, "/current/bridge.mjs");
     assert.deepEqual(
       readJson(file).hooks.SessionEnd[0].hooks.map((hook) => hook.timeout),
-      [3, 30, 30],
+      [3, 3, 30, 30],
     );
   } finally {
     rmSync(home, { recursive: true, force: true });
