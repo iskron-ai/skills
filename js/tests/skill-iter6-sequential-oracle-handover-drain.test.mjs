@@ -10,7 +10,14 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { ORCHESTRA } from "../delivery/words/orchestra.ts";
+import {
+  ORACLE_PROMPTS,
+  ORACLE_SKILL_SLICES,
+  ORACLE_WORDS,
+  ORCHESTRA,
+  SECRETARY_PROMPTS,
+  SECRETARY_WORDS,
+} from "../delivery/index.ts";
 import { startFakeNks } from "./fake-nks.mjs";
 import { alive, daemonPids } from "./mux-kit.mjs";
 import { FILE, NODE, PAT, textOf, until } from "./ownseat-kit.mjs";
@@ -256,7 +263,7 @@ test("#13220: SIGTERM & planned handover drain mediators past HANDOVER_WAIT_MS, 
   assert.match(rawAns.error.message, /OUTCOME IS UNKNOWN|broke before the answer/i);
 });
 
-test("#13219: sequential 1-call-per-turn oracle discipline, no-neighbor default, clean write provenance, and TimerCondition rule", () => {
+test("#13219 & #13260: sequential 1-call-per-turn oracle discipline, restored topology (no anti-neighbor crutches), semantic nests, full ledger methodology, and TimerCondition rule", () => {
   const skill = (n) => readFileSync(join(ROOT, "skills", n, "SKILL.md"), "utf8");
   const REALM = "@nks/nks-dev";
   const ROOM = "7ebd3132-4041-4ea7-a4e0-45663d895692";
@@ -265,14 +272,16 @@ test("#13219: sequential 1-call-per-turn oracle discipline, no-neighbor default,
     const en = ORCHESTRA.en.dshBrief(REALM, 2816, ROOM, mode);
     assert.match(
       ru,
-      /по\s+одному\s+узлу\s+#N[\s\S]*без\s+параллельн\S*\s+веер|не\s+более\s+одного\s+вызова\s+iskron_oracle\s+за\s+ход/i,
+      /не\s+более\s+одного\s+последовательного\s+вызова\s+iskron_oracle\s+за\s+ход/i,
     );
-    assert.match(ru, /без\s+обхода\s+сосед/i);
+    assert.match(ru, /связи\s+раньше\s+текста[\s\S]*вместе\s+с\s+его\s+задетыми\s+связями/i);
+    assert.doesNotMatch(ru, /без\s+обхода\s+сосед/i);
+    assert.match(en, /at\s+most\s+one\s+sequential\s+iskron_oracle\s+call\s+per\s+model\s+turn/i);
     assert.match(
       en,
-      /one\s+#N\s+node\s+per\s+iskron_oracle[\s\S]*(?:one\s+iskron_oracle\s+call\s+per\s+turn|no\s+parallel)/i,
+      /connections\s+before\s+text[\s\S]*affected\s+links,\s+relays,\s+and\s+neighbors/i,
     );
-    assert.match(en, /without\s+walking\s+neighbor/i);
+    assert.doesNotMatch(en, /without\s+walking\s+neighbor/i);
   }
   for (const l of ["ru", "en"]) {
     assert.doesNotMatch(ORCHESTRA[l].dshBrief(REALM, 931, ROOM, "graph_collab"), /oracle/i);
@@ -283,13 +292,69 @@ test("#13219: sequential 1-call-per-turn oracle discipline, no-neighbor default,
     assert.doesNotMatch(md, /параллельно\s+или\s+последовательно|в\s+том\s+числе\s+параллельно/i);
     assert.match(
       md,
-      /не\s+более\s+одного\s+вызова\s+`?iskron_oracle`?\s+за\s+ход|без\s+параллельного\s+веера/i,
+      /не\s+более\s+одного\s+последовательного\s+вызова\s+`?iskron_oracle`?\s+за\s+ход|без\s+параллельного\s+веера/i,
     );
-    assert.match(md, /без\s+обхода\s+сосед/i);
-    assert.match(md, /посторонн\S*\s+номер\S*\s+`?#M`?\s+в\s+`?provenance`?/i);
+    assert.doesNotMatch(md, /без\s+обхода\s+сосед/i);
+    assert.doesNotMatch(md, /посторонн\S*\s+номер\S*\s+`?#M`?/i);
+    assert.match(md, /раскладыва\S*\s+нов\S*\s+переход\S*[\s\S]{0,140}в\s+собственн\S*\s+узлы/i);
     assert.doesNotMatch(md, /(?:#|№)\d+/);
   }
+  assert.doesNotMatch(skill("collab"), /(?:#|№)\d+/);
   assert.match(skill("work"), /TimerCondition/);
+
+  // Semantic nests restored on agent-facing & mediator-facing surfaces (#13260):
+  for (const lang of ["ru", "en"]) {
+    const desc = ORACLE_WORDS[lang].description();
+    for (const nest of [
+      "kriyā",
+      "φαινόμενον",
+      "物 ding",
+      "勢 sachverhalt",
+      "名 sinn",
+      "理 bildung",
+      "行 vollzug",
+      "法 grundsatz",
+      "vimarśa",
+      "kartā",
+      "主 svatantra",
+      "能 adhikarin",
+      "象 pratibimba",
+      "客 agantuka",
+      "holon ὅλον",
+      "变化 biànhuà",
+    ]) {
+      assert.ok(desc.includes(nest), `ORACLE_WORDS.${lang}.description missing ${nest}`);
+      assert.ok(skill("oracle").includes(nest), `skills/oracle/SKILL.md missing ${nest}`);
+    }
+    for (const slice of ORACLE_SKILL_SLICES) {
+      const text = ORACLE_PROMPTS[lang].skillSlice(slice);
+      assert.ok(text.split("\n").length >= 4, `${lang} slice ${slice} must be expanded`);
+    }
+    assert.match(
+      ORACLE_PROMPTS[lang].skillSlice("writing"),
+      /vikalpa[\s\S]*badhita[\s\S]*anagata\s*\+\s*upeksha/i,
+    );
+    assert.match(ORACLE_PROMPTS[lang].skillSlice("writing"), /象\s*pratibimba[\s\S]*posed_to/i);
+    assert.match(ORACLE_PROMPTS[lang].skillSlice("weaving"), /contains/i);
+    assert.match(ORACLE_PROMPTS[lang].skillSlice("design"), /мотивац|motivation/i);
+    assert.match(
+      ORACLE_PROMPTS[lang].skillSlice("inquiry"),
+      /virodha[\s\S]*visarjana[\s\S]*upeksha/i,
+    );
+
+    // Full Ledger Methodology restored on secretary surfaces (#13260):
+    const secDesc = SECRETARY_WORDS[lang].description();
+    const secSys = SECRETARY_PROMPTS[lang].system(true, true);
+    assert.match(secDesc, /гроссбух|ledger/i);
+    assert.match(secDesc, /assignment/i);
+    assert.match(secSys, /kalpita/i);
+    assert.match(secSys, /\[N\]/);
+  }
+  assert.match(skill("collab"), /гроссбух\s+переходов\s+состояния/i);
+  assert.match(
+    skill("collab"),
+    /оценк\S*\s+обстановки[\s\S]*`?kalpita`?[\s\S]*признак\s+фальсификации/i,
+  );
 });
 
 // Mock provenance (#3600 rows 5–6):

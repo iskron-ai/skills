@@ -125,14 +125,14 @@ test("#13213 & #13215: narrow dshBrief (preserving raw #13185) and skills/{oracl
   );
   assert.match(
     ORCHESTRA.ru.dshBrief(REALM, 931, ROOM, "oracle_collab"),
-    /\(1\)[^;]*join[^;]*\[N\][^;]*карточк[\s\S]*\(2\)[\s\S]*take[\s\S]*\[N\][\s\S]*однострочн[\s\S]*повторн\S*\s+join[\s\S]*истори[\s\S]*partial/i,
+    /\(1\)[^;]*join[^;]*сводк\S*\s+гроссбух[^;]*именованн\S*\s+тем\S*\/ключ[\s\S]*\(2\)[\s\S]*take[\s\S]*реальн\S*\s+имен\S*\s+тем\S*\/ключ[\s\S]*своими\s+словами[\s\S]*никогда\s+не\s+передавай\s+числов\S*\s+номер[\s\S]*повтор\S*\s+join[\s\S]*истори[\s\S]*partial/i,
   );
   assert.match(
     ORCHESTRA.en.dshBrief(REALM, 931, ROOM, "oracle_collab"),
-    /\(1\)[^;]*join[^;]*\[N\][^;]*assignment card[\s\S]*\(2\)[\s\S]*take[\s\S]*\[N\][\s\S]*single-line[\s\S]*repeat\s+join[\s\S]*history[\s\S]*partial/i,
+    /\(1\)[^;]*join[^;]*ledger\s+summary[^;]*named\s+subject\s+theme\/key[\s\S]*\(2\)[\s\S]*take[\s\S]*actual\s+named\s+subject\s+theme\/key[\s\S]*own\s+words[\s\S]*never\s+pass\s+a\s+numeric\s+message\s+ID[\s\S]*repeat\s+join[\s\S]*history[\s\S]*partial/i,
   );
   const noCaseRe =
-    /запрещ\S*[\s\S]{0,140}дело\s*№N[\s\S]{0,80}карточк\S*-поручен[\s\S]{0,80}why[\s\S]{0,40}provenance/i;
+    /запрещ\S*[\s\S]{0,140}дело\s*`?№N`?[\s\S]{0,80}карточк\S*-поручен[\s\S]{0,80}`?why`?[\s\S]{0,40}`?provenance`?/i;
   for (const n of ["oracle", "work"]) {
     const md = skill(n);
     assert.match(md, /1[–-]2\s+связанн\S*\s+узл\S*\s+одного\s+контура/i, `${n}: 1–2 nodes`);
@@ -145,10 +145,14 @@ test("#13213 & #13215: narrow dshBrief (preserving raw #13185) and skills/{oracl
     assert.match(md, noCaseRe, `${n}: no case/card in why/provenance`);
   }
   const takeRe =
-    /вторым[\s\S]{0,360}\[N\][\s\S]{0,180}однострочн[\s\S]{0,180}повторн\S*\s+`?join`?[\s\S]{0,120}истори[\s\S]{0,120}`?partial`?/i;
+    /вторым[\s\S]{0,420}реальн\S*\s+имен\S*\s+тем\S*\/ключ[\s\S]{0,220}своими\s+словами[\s\S]{0,220}числов\S*\s+номер\s+записи\s+`?\[N\]`?\s+строкой\s+ключа/i;
   for (const n of ["collab", "work"]) {
     const md = skill(n);
-    assert.match(md, /первым[\s\S]{0,220}join[\s\S]{0,160}\[N\]/i, `${n}: join asks [N]`);
-    assert.match(md, takeRe, `${n}: take with [N] and no repeat join/history/partial`);
+    assert.match(
+      md,
+      /первым[\s\S]{0,240}join[\s\S]{0,200}сводк\S*\s+гроссбух[\s\S]{0,160}именованн\S*\s+тем\S*\/ключ/i,
+      `${n}: join reads ledger summary & named theme/key`,
+    );
+    assert.match(md, takeRe, `${n}: take by named theme/key without numeric [N] key crutch`);
   }
 });

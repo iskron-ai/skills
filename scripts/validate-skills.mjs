@@ -755,6 +755,24 @@ if (existsSync(CONNECT)) {
         fail("skills/help/references/connect.md", `команды «${cmd}» нет в SETUP.md строкой как есть — справка повторяет только его команды`);
 }
 
+// 10. Codex clamps SessionEnd hook timeout to 3s with a startup warning (#13258):
+//     hooks/hooks.json SessionEnd entries must stay <= 3s.
+const HOOKS_JSON = join(root, "hooks", "hooks.json");
+if (existsSync(HOOKS_JSON)) {
+  try {
+    const doc = JSON.parse(readFileSync(HOOKS_JSON, "utf8"));
+    for (const entry of doc?.hooks?.SessionEnd ?? []) {
+      for (const h of entry?.hooks ?? []) {
+        if (typeof h?.timeout !== "number" || h.timeout > 3) {
+          fail("hooks/hooks.json", `SessionEnd hook timeout is ${JSON.stringify(h?.timeout)} — must be <= 3 (Codex clamps SessionEnd timeout to 3s)`);
+        }
+      }
+    }
+  } catch (e) {
+    fail("hooks/hooks.json", `could not read/parse: ${e.message}`);
+  }
+}
+
 // Report.
 if (warnings.length > 0) {
   console.warn(`⚠ ${warnings.length} warning${warnings.length === 1 ? "" : "s"} (non-fatal):`);

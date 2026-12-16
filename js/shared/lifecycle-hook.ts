@@ -3,8 +3,8 @@
 // write guard and lost-turn Stop handling on top of `evaluateLifecycleCore`.
 import { COMPACTION, COVER, LANGS, REPO_SIGNS, RITUAL_START, TURN } from "../delivery/index.ts";
 import { backfillLocalOrigin } from "./binding.ts";
-import { repoContractWarning } from "./covercontract.ts";
-import { type Lang, wordsIn } from "./lang.ts";
+import { repoAgentsBudgetWarning, repoContractWarning } from "./covercontract.ts";
+import { forcedLang, type Lang, wordsIn } from "./lang.ts";
 import { evaluateLifecycleCore, type LifecycleCoreDeps } from "./lifecycle-core.ts";
 import {
   evaluateMediatorLifecycle,
@@ -87,8 +87,13 @@ export function evaluateLifecycleHook(
   if (core !== null) {
     if (req.event === "SessionStart" && (req.source || "startup") !== "compact") {
       const cover = ritualCover(dir, COVER, authDir);
-      const warning = repoContractWarning(dir, cover?.lang ?? reqLang);
-      if (warning) return { ...core, messages: [warning, ...(core.messages ?? [])] };
+      const warnings = [
+        repoContractWarning(dir, cover?.lang ?? reqLang),
+        cover
+          ? repoAgentsBudgetWarning(dir, reqLang ?? forcedLang() ?? cover.lang, cover.root)
+          : null,
+      ].filter((w): w is string => Boolean(w));
+      if (warnings.length) return { ...core, messages: [...warnings, ...(core.messages ?? [])] };
     }
     return core;
   }

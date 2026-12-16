@@ -18,11 +18,21 @@
 // Offline; reads ~/.codex only to run the validator, and writes nothing there.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { CODEX_SESSION_END_MAX_TIMEOUT_SEC, installCodexHooks } from "../cli/codex-hook.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = process.env.ISKRON_PLUGIN_ROOT || join(HERE, "..", "..");
@@ -147,4 +157,48 @@ test("the Claude Code plugin record names the bridge through the exact ${CLAUDE_
     existsSync(resolve(ROOT, rec.args[0].slice("${CLAUDE_PLUGIN_ROOT}/".length))),
     "the file must ship",
   );
+});
+
+test("hooks/hooks.json and codex-hook keep SessionEnd timeout <= 3s so Codex never warns (#13258)", () => {
+  const hooksDoc = readJson(resolve(ROOT, "hooks", "hooks.json"));
+  const sessionEnd = hooksDoc.hooks?.SessionEnd ?? [];
+  assert.ok(Array.isArray(sessionEnd) && sessionEnd.length > 0, "SessionEnd hook entry must exist");
+  for (const group of sessionEnd) {
+    assert.ok(Array.isArray(group.hooks) && group.hooks.length > 0);
+    for (const h of group.hooks) {
+      assert.equal(typeof h.timeout, "number");
+      assert.ok(
+        h.timeout <= 3,
+        `hooks/hooks.json SessionEnd timeout must be <= 3s, got ${h.timeout}`,
+      );
+    }
+  }
+
+  const scratch = mkdtempSync(join(tmpdir(), "codex-hook-timeout-"));
+  try {
+    writeFileSync(
+      join(scratch, "hooks.json"),
+      JSON.stringify({
+        hooks: {
+          SessionEnd: [
+            {
+              hooks: [{ type: "command", command: 'node "/b/iskron.mjs" codex-hook', timeout: 10 }],
+            },
+            { hooks: [{ type: "command", command: "echo foreign", timeout: 10 }] },
+          ],
+        },
+      }),
+    );
+    installCodexHooks(scratch, "/b/iskron.mjs");
+    const updated = readJson(join(scratch, "hooks.json"));
+    assert.equal(updated.hooks.SessionEnd[0].hooks[0].timeout, CODEX_SESSION_END_MAX_TIMEOUT_SEC);
+    assert.ok(updated.hooks.SessionEnd[0].hooks[0].timeout <= 3);
+    assert.equal(
+      updated.hooks.SessionEnd[1].hooks[0].timeout,
+      10,
+      "foreign hook entries are not modified",
+    );
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 });
