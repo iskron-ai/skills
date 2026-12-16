@@ -4,6 +4,7 @@ const names = [
   "orchestra-tree.ts",
   "orchestra-tree-check.ts",
   "orchestra-tree-clean.ts",
+  "orchestra-tree-caches.ts",
   "orchestra-tree-path.ts",
 ];
 const fsShim = new URL("./tree-win-fs.mjs", import.meta.url).href;
