@@ -15,6 +15,7 @@ export const mkdirSync = (p, opts) => fs.mkdirSync(toNative(p), opts);
 export const lstatSync = (p) => fs.lstatSync(toNative(p));
 export const readdirSync = (p) => fs.readdirSync(toNative(p));
 export const rmSync = (p, opts) => fs.rmSync(toNative(p), opts);
+export const rm = (p, opts) => fs.promises.rm(toNative(p), opts);
 export const realpathSync = { native: (p) => toWindows(fs.realpathSync.native(toNative(p))) };
 export const readFileSync = (p, opts) => {
   const result = fs.readFileSync(toNative(p), opts);

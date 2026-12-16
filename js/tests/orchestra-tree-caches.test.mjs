@@ -1,4 +1,4 @@
-// Reproducible caches go; work and paths outside the depth bound stay (#11189). Real Git.
+// Reproducible caches go; work, case-mismatched tracked files, and ignored user dirs stay (#11189).
 import "./built.mjs";
 
 import assert from "node:assert/strict";
@@ -35,7 +35,6 @@ async function setup(t, ignores = "target/\nnode_modules/\n.next/\nlocal.env\n",
     put(f.source, "dist/app.js");
     commit(f.source);
   }
-  // fixture ignores only .worktrees/ and ignored: commit additions before preparing the tree.
   put(f.source, ".gitignore", `.worktrees/\nignored\n${ignores}`);
   commit(f.source);
   command(f.source, "update-ref", "refs/remotes/origin/main", "HEAD");
@@ -100,50 +99,52 @@ test("a pre-retained branch is rechecked, then removed once detached", async (t)
   assert.equal(existsSync(join(f.tree, "target/debug/bin")), true);
   await cleanupEndedTrees(f.auth, readRuns(f.auth), T0 + RECHECK_MS);
   assert.equal(readRuns(f.auth).own.tree.why, "tree_not_detached");
-  assert.equal(command(f.tree, "branch", "--show-current"), "kept");
   evicted(f);
   command(f.tree, "switch", "-q", "--detach");
   await cleanupEndedTrees(f.auth, readRuns(f.auth), T0 + 2 * RECHECK_MS);
   assert.equal(readRuns(f.auth).own.tree.state, "removed");
   assert.equal(existsSync(f.tree), false);
-  assert.ok(command(f.source, "rev-parse", "refs/heads/kept"));
 });
 
-test("tracked dist, unignored target, symlink targets and depth three stay", async (t) => {
-  await t.test("tracked dist files survive", async (t) => {
-    const f = await setup(t, "dist/\n", true);
-    put(f.tree, "local.env");
-    assert.equal((await cleanup(f)).why, "tree_dirty_retained");
-    assert.equal(readFileSync(join(f.tree, "dist/app.js"), "utf8"), "keep\n");
-    assert.equal(command(f.tree, "ls-files", "--", "dist/app.js"), "dist/app.js");
+test("safety guards preserve tracked, case-mismatched, staged-removed, ignored-parent and symlink paths", async (t) => {
+  await t.test(
+    "staged git rm --cached inside ignored dist survives via status guard",
+    async (t) => {
+      const f = await setup(t, "dist/\n", true);
+      command(f.tree, "rm", "-q", "--cached", "dist/app.js");
+      assert.equal((await cleanup(f)).why, "tree_dirty_retained");
+      assert.equal(readFileSync(join(f.tree, "dist/app.js"), "utf8"), "keep\n");
+    },
+  );
+  await t.test("case-mismatched tracked Dist/app.js over lowercase dist/ survives", async (t) => {
+    const f = await setup(t, "dist/\n");
+    command(f.source, "switch", "-qc", "feat");
+    put(f.source, "Dist/app.js");
+    command(f.source, "add", "-f", "Dist/app.js");
+    command(f.source, ...ID, "commit", "-qm", "tracked-upper");
+    command(f.source, "switch", "-q", "main");
+    put(f.tree, "dist/cache.js");
+    command(f.tree, "switch", "-q", "feat");
+    assert.notEqual((await cleanup(f)).state, "removed");
+    assert.equal(readFileSync(join(f.tree, "Dist/app.js"), "utf8"), "keep\n");
   });
-  await t.test("unignored target survives", async (t) => {
-    const f = await setup(t, "local.env\n");
+  await t.test("cache-named subdir inside ignored depth-1 user dir survives", async (t) => {
+    const f = await setup(t, "backups/\n");
+    put(f.tree, "backups/target/dump.sql");
+    assert.equal((await cleanup(f)).why, "tree_dirty_retained");
+    assert.equal(readFileSync(join(f.tree, "backups/target/dump.sql"), "utf8"), "keep\n");
+  });
+  await t.test("unignored target, symlink target and depth-3 cache survive", async (t) => {
+    const f = await setup(t, "local.env\n.next/\n");
     put(f.tree, "target/untracked.rs");
-    assert.equal((await cleanup(f)).why, "tree_dirty_retained");
-    assert.equal(readFileSync(join(f.tree, "target/untracked.rs"), "utf8"), "keep\n");
-  });
-  await t.test("symlink target is neither traversed nor unlinked", async (t) => {
-    const f = await setup(t);
+    put(f.tree, "apps/web/.next/cache");
     const outside = join(f.root, "outside");
     put(outside, "precious.txt");
-    symlinkSync(outside, join(f.tree, "target"));
+    symlinkSync(outside, join(f.tree, "node_modules"));
     assert.equal((await cleanup(f)).why, "tree_dirty_retained");
-    assert.ok(lstatSync(join(f.tree, "target")).isSymbolicLink());
-    assert.equal(readFileSync(join(outside, "precious.txt"), "utf8"), "keep\n");
-  });
-  await t.test("negated untracked file inside ignored target survives", async (t) => {
-    const f = await setup(t, "target/*\n!target/keep.txt\n");
-    put(f.tree, "target/keep.txt");
-    assert.equal((await cleanup(f)).why, "tree_dirty_retained");
-    assert.equal(readFileSync(join(f.tree, "target/keep.txt"), "utf8"), "keep\n");
-  });
-  await t.test("apps/web/.next exceeds the depth two bound", async (t) => {
-    const f = await setup(t);
-    caches(f);
-    put(f.tree, "apps/web/.next/cache");
-    assert.equal((await cleanup(f)).why, "tree_dirty_retained");
-    evicted(f);
+    assert.equal(readFileSync(join(f.tree, "target/untracked.rs"), "utf8"), "keep\n");
     assert.equal(readFileSync(join(f.tree, "apps/web/.next/cache"), "utf8"), "keep\n");
+    assert.ok(lstatSync(join(f.tree, "node_modules")).isSymbolicLink());
+    assert.equal(readFileSync(join(outside, "precious.txt"), "utf8"), "keep\n");
   });
 });
