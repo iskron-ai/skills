@@ -7,7 +7,7 @@
 // session; none — nothing is guessed. Any later hook names it again, idempotently.
 import { runIn, sessionParentPid } from "../shared/scope.ts";
 import { type SeamHookResponse, type SeamSessionHookRequest } from "../shared/seam.ts";
-import { marked } from "../shared/turnend.ts";
+import { isClaudeHumanPrompt } from "../shared/turnend.ts";
 import { harnessName } from "./client.ts";
 import { CFG } from "./config.ts";
 import { signHeldRecord } from "./holdkeep.ts";
@@ -22,15 +22,7 @@ const CLAUDE_CODE = "claude-code";
 /** The api's longest harness session id (holdrecord.ts channelSession). */
 const MAX_ID = 128;
 
-export function isClaudeHumanPrompt(req: { user_prompt?: string; non_user?: boolean }): boolean {
-  const prompt = req.user_prompt?.trimStart();
-  return !!(
-    prompt &&
-    !req.non_user &&
-    !marked(prompt) &&
-    !/^(?:<task-notification>|<event>|\[Monitor )/.test(prompt)
-  );
-}
+export { isClaudeHumanPrompt };
 
 export function handleSessionHook(
   engines: Map<string, BridgeSession>,

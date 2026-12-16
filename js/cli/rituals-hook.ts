@@ -31,6 +31,8 @@ interface HookInput {
   transcript_path?: unknown;
   stop_hook_active?: unknown;
   session_id?: unknown;
+  // Non-human prompt markers observed on Claude Code 2.1.285+ UserPromptSubmit stdin and session
+  // transcripts (graph @nks/nks-dev, nodes #12132, #12604, #12751).
   origin?: { kind?: unknown };
   role?: unknown;
   isMeta?: unknown;

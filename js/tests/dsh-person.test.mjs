@@ -1,3 +1,5 @@
+// dsh human-word seam probes against the observed @deepseek-ai/dsh-session 0.2.2-rc.1 plugin
+// surface (graph @nks/nks-dev, nodes #10657, #11071, #12166, #12604).
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";

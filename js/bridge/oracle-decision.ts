@@ -187,12 +187,19 @@ export async function decideOraclePlan(
         )
       : [];
     const primarySlice = base.slices[0];
+    const tailMandatory: OracleSkillSlice[] = [
+      ...(["record", "design", "reconcile"].includes(branch) ? (["writing"] as const) : []),
+      ...(branch === "ask" && wantsRealityCheck ? (["reality-check"] as const) : []),
+    ];
+    const headCandidates = [
+      ...new Set([...(primarySlice ? [primarySlice] : []), ...rawSlices, ...base.slices]),
+    ];
+    const headLimit = Math.max(
+      0,
+      4 - tailMandatory.filter((m) => !headCandidates.slice(0, 4).includes(m)).length,
+    );
     const mergedSlices = [
-      ...new Set([
-        ...(primarySlice ? [primarySlice] : []),
-        ...rawSlices,
-        ...(["record", "design", "reconcile"].includes(branch) ? (["writing"] as const) : []),
-      ]),
+      ...new Set([...headCandidates.slice(0, headLimit), ...tailMandatory]),
     ].slice(0, 4);
     const slices = mergedSlices.length ? mergedSlices : base.slices;
 

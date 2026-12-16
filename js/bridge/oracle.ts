@@ -147,26 +147,30 @@ export async function runOracleCall(
 
   const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
   const allExplicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))];
-  const explicitIds = allExplicitIds.slice(0, 8);
-  const holonId = String(ctx.holon ?? "").replace(/^#/, "");
-  const nonHolonIds = allExplicitIds.filter((id) => id !== holonId);
-  const orientAnchorIds = nonHolonIds.slice(0, 3);
-  const skippedOrientIds = nonHolonIds.slice(3);
-  const readSet = new Set<string>(explicitIds);
-  const writtenSet = new Set<string>();
+  const [explicitIds, skippedLookIds] = [allExplicitIds.slice(0, 8), allExplicitIds.slice(8)];
+  const nonHolonIds = allExplicitIds.filter(
+    (id) => id !== String(ctx.holon ?? "").replace(/^#/, ""),
+  );
+  const [orientAnchorIds, skippedOrientIds] = [nonHolonIds.slice(0, 3), nonHolonIds.slice(3)];
+  const [readSet, writtenSet] = [new Set<string>(), new Set<string>()];
   const cacheKey = `${effectiveAuthDir}:${CFG.serverUrl}:${realm}:${ctx.holon ?? "root"}`;
   const cachedOrient = orientCache.get(cacheKey);
   const orientPromise =
     cachedOrient && Date.now() - cachedOrient.at < 45_000
-      ? Promise.resolve(cachedOrient.text)
+      ? Promise.resolve({ isError: false, text: cachedOrient.text })
       : callTool(tool("orient"), ctx.holon ? { realm, focus: ctx.holon } : { realm }).then((r) => {
           if (!r.isError) orientCache.set(cacheKey, { at: Date.now(), text: r.text });
-          return r.text;
+          return r;
         });
-  const [orientText, semanticRes, anchorLooks, anchorOrients] = await Promise.all([
+  const [orientRes, semanticRes, anchorLooks, anchorOrients] = await Promise.all([
     orientPromise,
     searchQuery ? callTool(tool("semantic_search"), { realm, q: searchQuery, limit: 6 }) : null,
-    Promise.all(explicitIds.map((node_id) => callTool(tool("look"), { realm, node_id }))),
+    Promise.all(
+      explicitIds.map(async (node_id) => ({
+        node_id,
+        res: await callTool(tool("look"), { realm, node_id }),
+      })),
+    ),
     Promise.all(
       orientAnchorIds.map(async (node_id) => ({
         node_id,
@@ -174,13 +178,15 @@ export async function runOracleCall(
       })),
     ),
   ]);
+  for (const a of anchorLooks) if (!a.res.isError) readSet.add(a.node_id);
   const prefetched = assembleOraclePrefetch({
     realm,
     ctx,
-    orientText,
+    orientRes,
     semanticRes,
     anchorLooks,
     anchorOrients,
+    skippedLookIds,
     skippedOrientIds,
   });
   let sawTruncatedConnections = prefetched.sawTruncated;
@@ -188,7 +194,7 @@ export async function runOracleCall(
 
   const decisionSignals = [
     semanticRes && !semanticRes.isError ? semanticRes.text.slice(0, 600) : "",
-    ...anchorLooks.filter((l) => !l.isError).map((l) => l.text.slice(0, 900)),
+    ...anchorLooks.filter(({ res }) => !res.isError).map(({ res }) => res.text.slice(0, 900)),
   ]
     .filter(Boolean)
     .join("\n");

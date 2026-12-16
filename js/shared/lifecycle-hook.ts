@@ -19,7 +19,7 @@ import type { SeamHookResponse, SeamLifecycleHookRequest } from "./seam.ts";
 import { seatByDir } from "./seatbydir.ts";
 import { resolveSessionCapabilities } from "./session-caps.ts";
 import { authDirFromEnv } from "./standings.ts";
-import { TURN_RITE } from "./turnend.ts";
+import { isClaudeHumanPrompt, TURN_RITE } from "./turnend.ts";
 
 const WRITE_TOOLS = new Set([
   "Write",
@@ -140,7 +140,8 @@ export function evaluateLifecycleHook(
         );
   if (!deps.inDaemon && isNarrowMediatorCaps(effectiveCaps)) {
     if (
-      req.event === "UserPromptSubmit" ||
+      (req.event === "UserPromptSubmit" &&
+        (req.harness !== "claude-code" || isClaudeHumanPrompt(req))) ||
       (req.event === "PreInvocation" && req.transcript_path)
     ) {
       const delegated =

@@ -48,10 +48,10 @@ const OWN_INIT_PARAMS = { ...INIT_PARAMS, clientInfo: { name: "opencode-iskron",
 
 // `browser: true` lets the bridge reach for the OS opener, which the test then
 // impersonates; every other test keeps the browser shut.
-function startBridge(serverUrl, authDir, extraEnv = {}, { browser = false } = {}) {
+function startBridge(serverUrl, authDir, extraEnv = {}, { browser = false, args = [] } = {}) {
   const proc = spawn(
     NODE,
-    [BRIDGE, serverUrl, ...(browser ? [] : ["--no-browser"]), "--auth-dir", authDir],
+    [BRIDGE, serverUrl, ...(browser ? [] : ["--no-browser"]), "--auth-dir", authDir, ...args],
     {
       env: {
         ...process.env,
@@ -2789,6 +2789,42 @@ test("a call outside the served profile is refused at once, before any initializ
       );
     } finally {
       await bridge.stop();
+    }
+  });
+});
+
+test("default and satellite capability refusals list actually available raw tools (#13261)", async (t) => {
+  await withFake(t, { pat: "nks_pat_probe" }, async ({ fake, dir }) => {
+    const def = startBridge(fake.mcpUrl, dir, { ISKRON_BRIDGE_TOKEN: "nks_pat_probe" });
+    const sat = startBridge(
+      fake.mcpUrl,
+      dir,
+      { ISKRON_BRIDGE_TOKEN: "nks_pat_probe" },
+      { args: ["--satellite"] },
+    );
+    try {
+      const defRefusal = await def.call("tools/call", 1, {
+        name: "iskron_oracle",
+        arguments: { realm: "@nks/nks-dev", what: "probe" },
+      });
+      const defText = defRefusal.result?.content?.[0]?.text ?? "";
+      assert.ok(defRefusal.result?.isError, JSON.stringify(defRefusal));
+      assert.match(
+        defText,
+        /iskron_case.*iskron_channel.*iskron_me.*iskron_orient, ….*iskron_realm/,
+      );
+
+      const satRefusal = await sat.call("tools/call", 1, {
+        name: "iskron_oracle",
+        arguments: { realm: "@nks/nks-dev", what: "probe" },
+      });
+      const satText = satRefusal.result?.content?.[0]?.text ?? "";
+      assert.ok(satRefusal.result?.isError, JSON.stringify(satRefusal));
+      assert.match(satText, /iskron_case.*iskron_channel.*iskron_orient, ….*iskron_stand/);
+      assert.doesNotMatch(satText, /iskron_realm|iskron_admin/);
+    } finally {
+      await def.stop();
+      await sat.stop();
     }
   });
 });

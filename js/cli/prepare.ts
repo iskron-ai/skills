@@ -18,7 +18,7 @@ import {
 } from "../delivery/index.ts";
 import { bindingDataToMap } from "../shared/binding.ts";
 import { coverBlock, ritualsOf } from "../shared/coverblock.ts";
-import { repoContractWarning } from "../shared/covercontract.ts";
+import { repoAgentsBudgetWarning, repoContractWarning } from "../shared/covercontract.ts";
 import { consumeCoverMigrationNotice, setOnboardMuted } from "../shared/folderreg.ts";
 import { setLang, words } from "../shared/lang.ts";
 import {
@@ -257,8 +257,10 @@ export async function runPrepare(argv: string[]): Promise<void> {
   }
   const mig = consumeCoverMigrationNotice(geom.dir) ?? consumeCoverMigrationNotice(rootOrDir);
   const stillWarn = repoContractWarning(rootOrDir);
+  const budgetWarn = repoAgentsBudgetWarning(geom.dir, undefined, rootOrDir);
   const warnings = [
     ...(stillWarn ? [stillWarn] : []),
+    ...(budgetWarn ? [budgetWarn] : []),
     ...(mig && COVER.bindingFile
       ? [words(COVER_MIGRATE).notice(COVER.bindingFile, COVER.file, mig.dropped.join(", "))]
       : []),

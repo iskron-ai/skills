@@ -1,5 +1,5 @@
 // Reproducible caches may go before an ended tree's content is judged (graph @nks/nks-dev, #11189).
-import { readdirSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -16,6 +16,15 @@ export const REPRODUCIBLE_BUILD_DIRS = [
   ".parcel-cache",
   ".vite",
 ] as const;
+
+const hasNestedGit = (dir: string): boolean => {
+  try {
+    lstatSync(join(dir, ".git"));
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const touchesPrefix = (paths: readonly string[], relLower: string): boolean =>
   paths.some((p) => p === relLower || p.startsWith(`${relLower}/`));
@@ -56,8 +65,8 @@ export async function evictReproducibleBuildCaches(
       continue;
     }
     if (entry.startsWith(".") || entry.startsWith(":") || !directory(abs)) continue;
-    // Never descend into an already-ignored user directory (e.g. backups/, scratch/).
-    if ((await execute(tree.path, ["check-ignore", "-q", "--", entry])).code === 0) continue;
+    // Never descend into an already-ignored user directory (e.g. backups/, scratch/), fail-closed on git error.
+    if ((await execute(tree.path, ["check-ignore", "-q", "--", entry])).code !== 1) continue;
     let children: string[];
     try {
       children = readdirSync(abs);
@@ -84,7 +93,7 @@ export async function evictReproducibleBuildCaches(
   const statusLower = porcelainPathsLower(status.out);
   for (const [rel, abs] of candidates) {
     if (!current()) return;
-    if (!directory(abs)) continue;
+    if (!directory(abs) || hasNestedGit(abs)) continue;
     const relLower = rel.toLowerCase();
     if (touchesPrefix(trackedLower, relLower) || touchesPrefix(statusLower, relLower)) continue;
     if ((await execute(tree.path, ["check-ignore", "-q", "--", rel])).code !== 0) continue;

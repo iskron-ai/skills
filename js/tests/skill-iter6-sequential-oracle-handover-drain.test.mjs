@@ -762,6 +762,9 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
       iskron_look: (msg) => {
         const id = String(msg.params?.arguments?.node_id ?? "");
         lookIds.push(id);
+        if (id.replace(/^#/, "") === "13200") {
+          return { isError: true, content: [{ type: "text", text: "Node #13200 not found" }] };
+        }
         return { content: [{ type: "text", text: `Карточка #${id.replace(/^#/, "")} (v1)` }] };
       },
       iskron_semantic_search: () => ({ content: [{ type: "text", text: "Кандидат #13260" }] }),
@@ -790,6 +793,7 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
   const oracleUserPrompts = [];
   const collabToolFeedback = [];
   let collabTurn = 0;
+  let forcedBranch = "impact";
   const llm = createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
@@ -809,9 +813,9 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
               {
                 message: {
                   content: JSON.stringify({
-                    branch: "impact",
+                    branch: forcedBranch,
                     attention: "reflection",
-                    slices: ["recall", "weaving", "inquiry", "entry"],
+                    slices: ["recall", "integrity", "inquiry", "entry"],
                     tier: "critique",
                     agent_capsule: "none",
                     search_phrase: "",
@@ -1000,7 +1004,12 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
   assert.match(oracleUserPrompts[0], /--- Anchor neighborhood \(#13260\) ---/);
   assert.match(
     oracleUserPrompts[0],
-    /--- Unread or failed neighborhoods \(inspect via orient if needed\) ---\n#12987: orient error\n#13200: not prefetched \(limit 3\)/,
+    /--- Unread or failed neighborhoods \(inspect via orient if needed\) ---\n#13200: look error\n#12987: orient error\n#13200: not prefetched \(limit 3\)/,
+  );
+  const metaRead = oraAns.result?._meta?.["iskron/mediator"]?.read ?? [];
+  assert.ok(
+    !metaRead.includes("13200") && !metaRead.includes("#13200"),
+    `failed look #13200 must not enter _meta.read: ${JSON.stringify(metaRead)}`,
   );
   assert.ok(
     textOf(oraAns).includes(ORACLE_WORDS.ru.completenessNote(true)),
@@ -1060,6 +1069,35 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
       "integrity",
       `primary branch slice must stay first: ${JSON.stringify(plan.slices)}`,
     );
+    for (const [b, prompt] of [
+      ["design", "Спроектируй переход #13260"],
+      ["reconcile", "Сверь код и граф по #13260"],
+      ["record", "Запиши правило проверки реальности slice:reality для #13260"],
+    ]) {
+      forcedBranch = b;
+      const wPlan = await decideOraclePlan(
+        prompt,
+        {
+          realm: "@nks/nks-dev",
+          dir: cwd,
+          holon: "4057",
+          role: "931",
+          seat: "@tester:iter6",
+          sessionKey: `iter6-plan-${b}`,
+          history: [],
+          gitSummary: "",
+          transcriptTail: "",
+          transcriptPresent: false,
+          transcriptSawExec: false,
+          transcriptHasUserTurn: false,
+        },
+        "",
+      );
+      assert.ok(
+        wPlan.slices.includes("writing"),
+        `branch ${b} with 4 custom slices must retain mandatory writing: ${JSON.stringify(wPlan.slices)}`,
+      );
+    }
   } finally {
     if (prevApiBase === undefined) delete process.env.ISKRON_ORACLE_API_BASE;
     else process.env.ISKRON_ORACLE_API_BASE = prevApiBase;

@@ -30,6 +30,17 @@ export function speaks(name: unknown, input: unknown): boolean {
 /** Text the delivery laid into the session: a frame, a word of its own. */
 export const marked = (text: string): boolean => text.trimStart().startsWith(FRAME_MARK);
 
+/** Claude Code UserPromptSubmit input that carries an actual human prompt (graph @nks/nks-dev, #12132, #12604). */
+export function isClaudeHumanPrompt(req: { user_prompt?: string; non_user?: boolean }): boolean {
+  const prompt = req.user_prompt?.trimStart();
+  return !!(
+    prompt &&
+    !req.non_user &&
+    !marked(prompt) &&
+    !/^(?:<task-notification>|<event>|\[Monitor )/.test(prompt)
+  );
+}
+
 /** What a turn showed, as each harness reads it. */
 export interface TurnSeen {
   /** A frame of the channel or a case started it, or entered it — one addressing the seat (quietframe.ts). */

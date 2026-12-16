@@ -147,4 +147,13 @@ test("safety guards preserve tracked, case-mismatched, staged-removed, ignored-p
     assert.ok(lstatSync(join(f.tree, "node_modules")).isSymbolicLink());
     assert.equal(readFileSync(join(outside, "precious.txt"), "utf8"), "keep\n");
   });
+  await t.test("nested git repository inside ignored dist survives", async (t) => {
+    const f = await setup(t, "dist/\n");
+    const nested = join(f.tree, "dist");
+    mkdirSync(nested, { recursive: true });
+    command(nested, "init", "-q");
+    put(nested, "gh-pages.html");
+    assert.equal((await cleanup(f)).why, "tree_dirty_retained");
+    assert.equal(readFileSync(join(nested, "gh-pages.html"), "utf8"), "keep\n");
+  });
 });
