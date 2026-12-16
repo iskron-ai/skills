@@ -33,6 +33,14 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { CODEX_SESSION_END_MAX_TIMEOUT_SEC, installCodexHooks } from "../cli/codex-hook.ts";
+import {
+  BRIDGE_FILE,
+  BRIDGE_SKILL,
+  HOME_BRIDGE_FILE,
+  HOME_DIR,
+  PLUGIN_NAME as DELIVERY_PLUGIN_NAME,
+} from "../delivery/index.ts";
+import { BUILT_BRIDGE } from "./built.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = process.env.ISKRON_PLUGIN_ROOT || join(HERE, "..", "..");
@@ -47,6 +55,257 @@ const VALIDATOR = join(
 );
 
 const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
+
+test("migration preserves matcher groups and their positions", () => {
+  const home = mkdtempSync(join(tmpdir(), "codex-matchers-"));
+  try {
+    const old = join(
+      home,
+      "plugins",
+      "cache",
+      "market",
+      DELIVERY_PLUGIN_NAME,
+      "old",
+      "skills",
+      BRIDGE_SKILL,
+      "scripts",
+      BRIDGE_FILE,
+    );
+    const current = join(home, HOME_DIR, HOME_BRIDGE_FILE);
+    const file = join(home, "hooks.json");
+    const groups = [
+      { matcher: "Write", hooks: [{ command: `node "${old}" codex-hook`, timeout: 7 }] },
+      { hooks: [{ command: `node "${current}" codex-hook`, timeout: 10 }] },
+    ];
+    writeFileSync(file, JSON.stringify({ hooks: { PreToolUse: groups } }));
+    const run = spawnSync(process.execPath, [BUILT_BRIDGE, "codex-hook", "--install"], {
+      env: { ...process.env, HOME: home, CODEX_HOME: home },
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const updated = readJson(file).hooks.PreToolUse;
+    assert.deepEqual(
+      updated.map((group) => group.matcher ?? "*"),
+      ["Write", "*"],
+    );
+    assert.deepEqual(
+      updated.map((group) => group.hooks[0].command),
+      [`node "${current}" codex-hook`, `node "${current}" codex-hook`],
+    );
+    assert.deepEqual(
+      updated.map((group) => group.hooks[0].timeout),
+      [7, 10],
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("marketplace name alone does not make a foreign cached plugin ours", () => {
+  const home = mkdtempSync(join(tmpdir(), "codex-foreign-cache-"));
+  try {
+    const file = join(home, "hooks.json");
+    const path = join(
+      home,
+      "plugins",
+      "cache",
+      DELIVERY_PLUGIN_NAME,
+      "other-plugin",
+      "v1",
+      "skills",
+      BRIDGE_SKILL,
+      "scripts",
+      BRIDGE_FILE,
+    );
+    const foreign = { command: `node "${path}" codex-hook`, timeout: 8 };
+    writeFileSync(
+      file,
+      JSON.stringify({
+        hooks: {
+          SessionStart: [{ hooks: [foreign] }],
+          SessionEnd: [{ hooks: [foreign] }],
+        },
+      }),
+    );
+    const result = spawnSync(process.execPath, [BUILT_BRIDGE, "codex-hook", "--install"], {
+      env: { ...process.env, HOME: home, CODEX_HOME: home },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const hooks = readJson(file).hooks;
+    assert.deepEqual([hooks.SessionStart.length, hooks.SessionEnd[0].hooks[0].timeout], [2, 8]);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("old cached plugin hooks migrate to the current bridge in place", () => {
+  const home = mkdtempSync(join(tmpdir(), "codex-old-cache-"));
+  try {
+    const file = join(home, "hooks.json");
+    const old = join(
+      home,
+      "plugins",
+      "cache",
+      DELIVERY_PLUGIN_NAME,
+      DELIVERY_PLUGIN_NAME,
+      "old-version",
+      "skills",
+      BRIDGE_SKILL,
+      "scripts",
+      BRIDGE_FILE,
+    );
+    const events = ["SessionStart", "PreToolUse", "PostToolUse", "Stop"];
+    const hooks = Object.fromEntries(
+      events.map((event) => [
+        event,
+        [
+          { hooks: [{ command: `node "${old}" codex-hook`, timeout: 10 }] },
+          { hooks: [{ command: `node "${old}" codex-hook`, timeout: 10 }] },
+        ],
+      ]),
+    );
+    writeFileSync(file, JSON.stringify({ hooks }));
+    const result = spawnSync(process.execPath, [BUILT_BRIDGE, "codex-hook", "--install"], {
+      env: { ...process.env, HOME: home, CODEX_HOME: home },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const updated = readJson(file).hooks;
+    const expected = `node "${join(home, HOME_DIR, HOME_BRIDGE_FILE)}" codex-hook`;
+    for (const event of events) {
+      assert.equal(updated[event].length, 2);
+      assert.equal(updated[event][0].hooks[0].command, expected);
+      assert.equal(updated[event][1].hooks[0].command, expected);
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a foreign bridge with the delivered filename is not ours", () => {
+  const home = mkdtempSync(join(tmpdir(), "codex-hook-foreign-"));
+  const foreign = {
+    type: "command",
+    command: "node /opt/other-team/iskron.mjs codex-hook",
+    timeout: 8,
+  };
+  try {
+    const file = join(home, "hooks.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        hooks: { SessionStart: [{ hooks: [foreign] }], SessionEnd: [{ hooks: [foreign] }] },
+      }),
+    );
+    const result = spawnSync(
+      process.execPath,
+      [process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE, "codex-hook", "--install"],
+      { env: { ...process.env, HOME: home, CODEX_HOME: home }, encoding: "utf8" },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const updated = readJson(file);
+    assert.deepEqual(
+      [updated.hooks.SessionStart.length, updated.hooks.SessionEnd[0].hooks[0].timeout],
+      [2, 8],
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("installer preserves foreign codex-hook commands and migrates only its own", () => {
+  const home = mkdtempSync(join(tmpdir(), "codex-hook-ownership-"));
+  const foreign = { type: "command", command: "node /opt/other-tool.mjs codex-hook", timeout: 8 };
+  const old = {
+    type: "command",
+    command: `node "${join(home, "plugins", "cache", DELIVERY_PLUGIN_NAME, DELIVERY_PLUGIN_NAME, "old", "skills", BRIDGE_SKILL, "scripts", BRIDGE_FILE)}" codex-hook`,
+    timeout: 30,
+  };
+  try {
+    const file = join(home, "hooks.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        hooks: {
+          SessionStart: [{ hooks: [foreign] }],
+          SessionEnd: [{ hooks: [foreign, old] }],
+        },
+      }),
+    );
+    const install = () => {
+      const result = spawnSync(
+        process.execPath,
+        [process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE, "codex-hook", "--install"],
+        { env: { ...process.env, CODEX_HOME: home }, encoding: "utf8" },
+      );
+      assert.equal(result.status, 0, result.stderr);
+    };
+    install();
+    const first = readJson(file);
+    assert.equal(first.hooks.SessionEnd[0].hooks[0].timeout, 8);
+    assert.equal(first.hooks.SessionEnd[0].hooks[1].timeout, 3);
+    assert.equal(first.hooks.SessionStart.length, 2);
+    assert.deepEqual(first.hooks.SessionStart[0].hooks[0], foreign);
+    install();
+    assert.deepEqual(readJson(file), first);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("recognizes the home and installed plugin paths, not lookalike paths", () => {
+  const home = mkdtempSync(join(tmpdir(), "codex-hook-paths-"));
+  const commands = [
+    join(homedir(), HOME_DIR, HOME_BRIDGE_FILE),
+    join(
+      home,
+      "plugins",
+      "cache",
+      "market",
+      DELIVERY_PLUGIN_NAME,
+      "v1",
+      "skills",
+      BRIDGE_SKILL,
+      "scripts",
+      BRIDGE_FILE,
+    ),
+    join(
+      "/plugins",
+      `${DELIVERY_PLUGIN_NAME}-other`,
+      "skills",
+      BRIDGE_SKILL,
+      "scripts",
+      BRIDGE_FILE,
+    ),
+    join("/plugins", DELIVERY_PLUGIN_NAME, "other", BRIDGE_FILE),
+  ];
+  try {
+    const file = join(home, "hooks.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        hooks: {
+          SessionEnd: [
+            {
+              hooks: commands.map((path) => ({
+                command: `node "${path}" codex-hook`,
+                timeout: 30,
+              })),
+            },
+          ],
+        },
+      }),
+    );
+    installCodexHooks(home, "/current/bridge.mjs");
+    assert.deepEqual(
+      readJson(file).hooks.SessionEnd[0].hooks.map((hook) => hook.timeout),
+      [3, 3, 30, 30],
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
 
 // Codex's own name rules, copied from identifier_validation.py because the rules
 // are the thing being held — a marketplace whose name Codex rejects never loads.
