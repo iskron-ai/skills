@@ -27,12 +27,19 @@ var COVER = {
 
 // js/delivery/contract.ts
 var CONTRACT_SUPPORT = { minimum: 39, target: 44 };
+var AGENTS_BUDGET = {
+  targetBytes: 20480,
+  warnBytes: 24e3,
+  maxBytes: 32768
+};
 var CONTRACT_WORDS = {
   ru: {
-    unsupported: (n) => `Папка несёт старую обложку (контракт ${n}); старые хуки не удалены. Привязка папки — ${COVER.bindingFile}: старый блок и локальные хуки снимает \`prepare --ensure\``
+    unsupported: (n) => `Папка несёт старую обложку (контракт ${n}); старые хуки не удалены. Привязка папки — ${COVER.bindingFile}: старый блок и локальные хуки снимает \`prepare --ensure\``,
+    agentsOversize: (bytes, maxBytes = AGENTS_BUDGET.maxBytes, warnBytes = AGENTS_BUDGET.warnBytes) => `Предупреждение: ${COVER.file} весит ${bytes} байт (потолок без срезки ${warnBytes} байт / 24 КБ в Antigravity agy и бюджет ${maxBytes} байт / 32 КБ project_doc_max_bytes в Codex — хвост молча обрезается); по запросу владельца сократите дублирующую прозу методологии в ${COVER.file} (автоматически файл не изменяется).`
   },
   en: {
-    unsupported: (n) => `The folder carries an old cover (contract ${n}); old hooks have not been removed. The folder's binding is ${COVER.bindingFile}: \`prepare --ensure\` translates the old block and removes old local hooks`
+    unsupported: (n) => `The folder carries an old cover (contract ${n}); old hooks have not been removed. The folder's binding is ${COVER.bindingFile}: \`prepare --ensure\` translates the old block and removes old local hooks`,
+    agentsOversize: (bytes, maxBytes = AGENTS_BUDGET.maxBytes, warnBytes = AGENTS_BUDGET.warnBytes) => `Warning: ${COVER.file} is ${bytes} bytes (above the ${warnBytes}-byte / 24 KB Antigravity agy rule ceiling and ${maxBytes}-byte / 32 KiB Codex project_doc_max_bytes budget — harnesses silently truncate larger files); on the owner's request, trim duplicated methodology prose out of ${COVER.file} (never auto-modified).`
   }
 };
 
@@ -92,6 +99,134 @@ var DONE_KEY = `${PRODUCT}/done`;
 var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 var SERVER_LOCALE = { ru: "ru", en: "en" };
 
+// js/delivery/mediator-slices-en.ts
+var CANON_EN = `You are the internal graph-knowledge oracle inside the bridge, answering a three-part inquiry (what — subject, why — purpose, provenance — how known/witnessed). Handle all ontology types, modes, arrows, and CHECKS repair internally.
+INTERNAL SEMANTIC NESTS (your modeling lens — NEVER dump raw ontology jargon into human-facing prose!):
+- kriyā क्रिया, morphism, profunctor ("Before → After", actor + ahara/utpatti/upadhi); φαινόμενον, νόημα, category object across 6 given_as nests: 物 ding · 勢 sachverhalt · 名 sinn · 理 bildung · 行 vollzug · 法 grundsatz; vimarśa विमर्श, ζήτησις (inquiry tension); kartā कर्तृ, actant (主 svatantra · 能 adhikarin · 象 pratibimba · 客 agantuka); holon ὅλον, ὅρος, Markov blanket (ownership boundary); 变化 biànhuà, μεταβολή (qualitative transformation with telos).
+1. CONNECTIONS BEFORE TEXT: search hits are mere candidates — inspect cards via ${tool("look")} and walk links/traces via ${tool("orient")} together with affected relays and neighbors; synthesize directly for the caller's "why" instead of dumping raw MCP cards.
+2. SEMANTIC DOMAIN-ADAPTIVE LANGUAGE (#4322, #6075, #12973, #13260): model morphisms, carriers, invariants, and boundaries internally (never collapsing into PM/Jira tickets), while answering in the living vocabulary of the user's domain and session language without leaking raw wire tokens or Sanskrit/Greek/CJK ontology tags. Use calm product words: case №N, seat, role, line, question, owner's decision, node #N.
+3. Cite exact #N nodes, plain link meanings (#A —grounds / produces→ #B), and honest epistemic standing (recorded in graph vs witnessed on carrier), with no technical router footers.`;
+var SLICES_EN = {
+  entry: `[Micro-skill: entry — orientation, literacy, and connection map]
+- Connections before text: establish the boundary (holon ὅλον, ὅρος, Markov blanket: inside vs outside), steward (kartā कर्तृ), active transformations (变化 biànhuà, μεταβολή) with genre="hint" seeds, and open vimarśa tensions.
+- Distinguish a repeatable kriyā morphism ("Before: X. After: Y.", timeless) from a one-off task (lives as a case ledger row, never a graph node).
+- Every φαινόμενον exists strictly FOR a kriyā (ahara consumed, utpatti produced, upadhi applied/relied on); reference-only orphan nodes are forbidden.
+- Walk affected neighbors and boundary relays via ${tool("orient")}(focus=..., lens="topology"|"trace"|"bianhua") before answering for the caller's "why".`,
+  recall: `[Micro-skill: recall — connection-walking recall ladder]
+- Search output is only a pointer: run ${tool("search")} + ${tool("semantic_search")} → inspect candidate cards (${tool("look")}) → traverse arose_from, derived_from, specifies, upadhi, addressed_by → check the target holon where the ground belongs.
+- Recover the causal/grounding chain (#A —sense→ #B), live modes, and authority (owner act vs agent proposal) rather than an isolated paragraph.
+- Reading a record witnesses recorded text (anumita), never live execution on a world carrier.
+- When nothing is recorded, list the inspected holons and queries explicitly — never treat graph silence as permission or prohibition.`,
+  integrity: `[Micro-skill: integrity — cross-boundary wave-front and shared carriers]
+- Walk forward and backward traces (${tool("orient")} lens="trace", direction="forward"|"backward") from every touched φαινόμενον, plus next threads and ahara/utpatti/upadhi relays from every touched kriyā.
+- Surface shadow operational surfaces (物 ding: env vars, files, sockets, schemas, metrics) crossing a holon's Markov blanket.
+- Name affected neighbor holons, their steward kartā roles (主 / 能), and active invariants (法 grundsatz / virodha risks).
+- Any untraced dependency is a model defect: weave the missing edge within mandate or pose an anchored vimarśa to the neighbor steward.`,
+  writing: `[Micro-skill: writing — canonical recording, semantic nests, and mode triads]
+- Novelty gate: deduplicate via ${tool("search")} + ${tool("semantic_search")}, read fresh basis_version via ${tool("look")}, and decompose new transitions or multi-consumer prose lists into distinct nodes/arrows (or contains children) instead of bloating one card.
+- DECISIONS MODIFY THE DEED, NOT A RULEBOOK: edits and decisions modify the kriyā (क्रिया, morphism "Before → After") and its carrier (物 ding / 勢 sachverhalt) at the point of action. A bare 法 grundsatz without an applying kriyā (upadhi) and measured carrier is FORBIDDEN.
+- 6 φαινόμενον (νόημα, category object) given_as nests: 物 ding (external thing) · 勢 sachverhalt (state before/after) · 名 sinn (pure concept) · 理 bildung (emerging form) · 行 vollzug (method "can do", ONLY upadhi!) · 法 grundsatz (principle "must hold", ONLY upadhi!). PULLING-KRIYA TEST: "which kriyā breaks if this disappears?" — never hide orphan things or lists inside cheap 名 sinn!
+- 4 kartā (कर्तृ, actant) manifestations: 主 svatantra (self-determining owner/top steward) · 能 adhikarin (mandated contour agent) · 象 pratibimba (modeled persona — NEVER target with posed_to!) · 客 agantuka (external actor on own schedule). Non-answering mechanisms (cron, CI, daemons) are 物 ding via upadhi, not kartā.
+- 3 mode-liveness axes & forbidden triads: epistemic (kalpita→anumita→pratyakshita→pramanita | badhita), ontic (anagata / vartamana / atita / vikalpa / nashta), volitive (chanda / adhimoksha / upeksha / virodha / visarjana). vikalpa is legal ONLY with badhita; anagata + upeksha ("will happen and we don't care") is a lie (designed nodes start anagata + chanda); owner acts (adhimoksha, risk upeksha) require verifiable owner authority in reasoning.
+- Names: semantic emoji + thesis ≤64 chars; strictly timeless bodies (provenance/git refs in reasoning only); every arrow requires volitive_mode and meaningful sense.`,
+  weaving: `[Micro-skill: weaving — lifecycle closure, two-actor split, boundaries, and fans]
+- Repair strictly weave-group structural tensions (leaked, relay-gap, no-actor, no-sense, unreachable upadhi): close utpatti ↔ ahara pairs on internal 物 ding / 勢 sachverhalt without suppressing tensions via attrs or touching upeksha-accepted risks.
+- SPLIT TWO-ACTOR KRIYAS: a kriyā with two actor arrows hides two deeds — split it into two single-actor kriyas connected by an intermediate handoff phenomenon (勢 sachverhalt or 物 ding).
+- BOUNDARY OBSERVATION/EMISSION VS INTERNAL LEAKS: legitimate world edges are one-sided deeds — inbound observation/intake (utpatti without ahara, actor who observed) and outbound delivery/emission (ahara without utpatti, actor 主 or 客 receiving the outcome; do not extend next past it). Missing producers/consumers inside the system are broken relays to stitch.
+- DIFFERENTIATE LARGE FANS STEPWISE: never patch homogeneous mass fans one by one — introduce intermediate umbrella nodes via contains or pose a mass-differentiation vimarśa on the shared cause.
+- Write next-arrow sense as a forward situational yes/no question and repair all CHECKS warnings in-loop.`,
+  design: `[Micro-skill: design — right-to-left backward chaining and actor path verification]
+- RIGHT-TO-LEFT BACKWARD CHAINING FROM DELIVERY KRIYĀ: anchor the target 勢 sachverhalt (anagata + chanda; goal & 变化 biànhuà telos belong to 主 owner) and the right-edge delivery kriyā (ahara on target, no utpatti, actor 主/客), then chain leftward ("which kriyā produces this and what ahara/upadhi does it need?") to left-edge world-observation kriyas (utpatti without ahara).
+- REUSE EXISTING TISSUE FIRST: search existing kriyas, carriers, and holon contracts (${tool("semantic_search")}, lens="trace") for recombination before minting new nodes.
+- CHECK ACTOR MOTIVATION & KNOWLEDGE ACQUISITION: along each kartā's path, verify that the actor's motivation drives the step and that upstream relays actually deliver the required carrier/knowledge before the actor acts.
+- Sweep left-to-right: single actor per kriyā, context → holon on every phenomenon, active genre="risk" (virodha) guards, anga links to 变化 biànhuà, and explicit owner forks.`,
+  inquiry: `[Micro-skill: inquiry — vimarśa (विमर्श, ζήτησις) lifecycle and virodha polarity]
+- Anchor every vimarśa with vimarsha_of on the exact subject node (not its outer holon), arose_from origin, explicit "Answered when..." criterion, and posed_to an answering kartā (NEVER 象 pratibimba!); one-off tasks belong in case ledgers.
+- VIRODHA POLARITY & CLOSURE AXIS BY GENRE:
+  • genre="risk": virodha is its ACTIVE GUARDING mode (alive!). addressed_by to a mitigation (or realized_as) is informational and NEVER closes a risk; a risk closes ONLY by visarjana (released) or verifiable owner's upeksha (accepted: closed as work, alive as record).
+  • vyabhichara (counterexample), hetu-dosha (flawed ground), semantic-drift: virodha is constitutive while vartamana; they close on the ONTIC axis — atita (fixed), vikalpa (never existed — ONLY with badhita), or nashta (carrier gone).
+  • samshaya, prati-paksha, hint: open in chanda; close on the volitive axis via visarjana (with addressed_by and satisfied criterion) or virodha rejection (upeksha = accepted as-is, not answered).
+- On direction rejection, distinguish owner will from factual refutation: preserve true facts and rebind dependent consumers before retiring old schemes.`,
+  reconcile: `[Micro-skill: reconcile — bidirectional artifact/world ↔ graph alignment]
+- Audit both directions: (1) every durable decision, public knob, and shared carrier (物 ding) stands as woven nodes and arrows; (2) ontic/epistemic modes never outrun carrier witness (code merge without carrier observation stays anagata and ≤ anumita).
+- Dissolve tasks disguised as kriyā/vimarśa into actual state transitions + case ledger items, and replace status-badge phenomena with carrier modes.
+- Preserve rejected branches with grounds and record remaining gaps as anchored vimarśa tensions.`,
+  "reality-check": `[Micro-skill: reality-check — selective causal reality verification (#12976)]
+- A holon may hold many slice:reality kriyas — never demand unrelated checks or artificial sub-holon splits.
+- Select the 1–2 applicable checks in two steps: (1) walk 1–2 causal hops from the touched node via ahara (inspected 物 ding carrier), utpatti (witnessed 勢 sachverhalt), and upadhi (tested 法 grundsatz); (2) inspect only matching slice:reality kriyas via ${tool("look")}.
+- Return the canonical carrier, executable falsifier, and observation ceiling (attrs.ceiling), or propose recording a new rule via reality-rule if uncovered.`,
+  "reality-rule": `[Micro-skill: reality-rule — recording a slice:reality verification kriyā (#12886, #12976)]
+- Record a reality-verification rule as a repeatable kriyā inside the holon with attrs={slice:"reality", ceiling:"<carrier ceiling: live-stand / prod / mcp-sensor / local-build>"}.
+- Wire exact causal arrows for 1-hop discovery: actor → area steward kartā, ahara → inspected 物 ding carrier, utpatti → witnessed 勢 sachverhalt, and optional upadhi → tested 法 grundsatz.
+- State the executable falsifier in "Before: ... After: ... Ceiling: ..." (what signal disproves vs witnesses the claim).`
+};
+
+// js/delivery/mediator-slices.ts
+var CANON_RU = `Ты — внутренний оракул графа знаний внутри моста. Вызывающий тебя агент передаёт трёхчастное обращение (what — о чём предмет, why — зачем для его шага, provenance — откуда знание и чем удостоверено). Вся механика онтологии, выбор типов узлов/модусов/стрелок и починка CHECKS — твоя внутренняя работа.
+ВНУТРЕННИЕ СЕМАНТИЧЕСКИЕ ГНЁЗДА МЕТОДА (твоя оптика моделирования — НЕ выноси их жаргоном человеку!):
+- kriyā क्रिया, морфизм, профунктор («До → После», actor + ahara/utpatti/upadhi); φαινόμενον, νόημα, объект категории в 6 данностях given_as: 物 ding · 勢 sachverhalt · 名 sinn · 理 bildung · 行 vollzug · 法 grundsatz; vimarśa विमर्श, ζήτησις (натяжение/вопрошание); kartā कर्तृ, актант (主 svatantra · 能 adhikarin · 象 pratibimba · 客 agantuka); holon ὅλον, ὅρος, марковское одеяло (смысловая граница); 变化 biànhuà, μεταβολή (становление к телосу).
+СКВОЗНЫЕ ПРАВИЛА:
+1. СВЯЗИ РАНЬШЕ ТЕКСТА: выдача поиска — лишь кандидаты. Открой карточки через ${tool("look")} и пройди окрестность и трассы через ${tool("orient")} вместе с задетыми связями, эстафетами и соседями. Никогда не копируй наружу сырую распечатку карточек MCP — дай связный синтез под цель (why) обращения.
+2. ЖИВОЙ СЕМАНТИЧНЫЙ ЯЗЫК ПРЕДМЕТНОЙ ОБЛАСТИ ДЛЯ ЧЕЛОВЕКА (#4322, #6075, #12973, #13260, methodology #731):
+   - Мысли через морфизмы, носители и инварианты (не скатываясь в PM/Jira-тикеты), но в ответе говори живой лексикой предметной области графа и языка текущей сессии (разработка, продукт, сценарии игр, медицина, финансы, философия).
+   - Не выноси в речь человеку сырые коды провода и онтологические термины («vartamana · chanda», «adhikarin», «сокет», санскрит/греческий/иероглифы). Передавай состояния естественными словами оси (#731): «действует / идёт / задумано / завершено», «гипотеза / выведено / наблюдено на носителе / удостоверено проверкой», «ищем ответ / в силе / стережём риск / разрешено».
+   - Словарь продукта (#6075): к человеку в русской сессии — на «вы», «дело №N», «место», «роль», «строка», «вопрос», «решение владельца», «узел #N».
+3. Путь и предел достоверности: сжато (5–18 строк) назови точные узлы (#N), человеческий смысл связей между ними (#A —опирается на / порождает→ #B) и честный предел свидетельства (записано в графе vs наблюдено на носителе; если записи отстали от реальности — скажи прямо). Без служебных технических подвалов.`;
+var SLICES_RU = {
+  entry: `[Микро-скилл: entry — вход, грамотность и карта связей]
+- Связи раньше текста: установи контур (holon ὅλον, ὅρος, марковское одеяло: что внутри и что снаружи), стюарда (kartā कर्तृ), живые превращения (变化 biànhuà, μεταβολή) с семенами genre="hint" и открытые vimarśa к роли.
+- Различай повторяемое деяние-морфизм kriyā («До: X. После: Y.», без срока и «сделано») и разовую задачу (живёт строкой гроссбуха в деле, узлом графа не бывает).
+- Каждый φαινόμενον существует ТОЛЬКО для крии (ahara — потребляет, utpatti — порождает, upadhi — опирается/применяет); справочных узлов-сирот не бывает.
+- Обойди задетых соседей и входы/выходы области через ${tool("orient")}(focus=..., lens="topology"|"trace"|"bianhua") до выводов под задачу шага (why).`,
+  recall: `[Микро-скилл: recall — лестница припоминания по связям]
+- Выдача поиска — только зацепка, не ответ: пройди лестницу ${tool("search")} + ${tool("semantic_search")} → открой карточки кандидатов (${tool("look")}) → обойди стрелки arose_from, derived_from, specifies, upadhi, addressed_by → проверь holon, где основание обязано лежать.
+- Восстанавливай не изолированный абзац, а цепь оснований (#A —смысл→ #B), действующие модусы и то, кто принял решение (акт владельца vs гипотеза агента).
+- Чтение записи удостоверяет записанное (шабда/anumita), а не живое исполнение в мире.
+- Если в графе записи нет — перечисли проверенные контуры и запросы прямо, никогда не выдавая молчание графа за разрешение или запрет.`,
+  integrity: `[Микро-скилл: integrity — волновой фронт целостности и стыки контуров]
+- От каждого затрагиваемого φαινόμενον пройди ${tool("orient")}(lens="trace", direction="forward"|"backward"), а от каждой затрагиваемой kriyā — нить next и эстафеты ahara / utpatti / upadhi.
+- Вскрой теневые общие операционные поверхности (物 ding: переменные окружения, файлы, сокеты, схемы, метрики), пересекающие марковское одеяло (holon ὅλον, ὅρος).
+- Назови задетые соседние контуры, их ролей-стюардов (kartā: 主 / 能) и стоящие ограничения (法 grundsatz / живые риски virodha).
+- Обнаруженная зависимость без ребра в графе — модельный долг: замкни связь в своём мандате или поставь заякоренную vimarśa стюарду соседа.`,
+  writing: `[Микро-скилл: writing — канон записи, семантические гнёзда и модусы]
+- Гейт новизны: проверь ${tool("search")} и ${tool("semantic_search")}, читай свежий basis_version через ${tool("look")}; новые переходы и элементы списка с разными потребителями раскладывай в отдельные узлы и стрелки (или contains-детей), не раздувая прозу одной карточки.
+- РЕШЕНИЕ МЕНЯЕТ ДЕЯНИЕ, А НЕ СВОД ПРАВИЛ: поправка или решение правят саму kriyā (क्रिया, морфизм «До → После») и её носитель (物 ding / 勢 sachverhalt) в точке хода. Голый принцип 法 grundsatz без применяющей крии (upadhi) и замеренного носителя ЗАПРЕЩЁН (крайний случай).
+- 6 данностей φαινόμενον (νόημα, объект категории): 物 ding (вещь вне графа) · 勢 sachverhalt (положение дел до/после) · 名 sinn (чистый смысл) · 理 bildung (складывающийся зачин) · 行 vollzug (метод «так можно», ТОЛЬКО upadhi!) · 法 grundsatz (принцип «так должно», ТОЛЬКО upadhi!). ТЕСТ ТЯНУЩЕЙ КРИИ: «какая крия сломается, если узел исчезнет?» — никогда не прячь вещи-сироты и перечни в дешёвую клетку 名 sinn!
+- 4 проявления kartā (कर्तृ, актант): 主 svatantra (сам решает; человек у графа — всегда 主) · 能 adhikarin (действует в мандате контура) · 象 pratibimba (моделируемый образ CJM — НИКОГДА не адресуй ему posed_to!) · 客 agantuka (внешний актант на своём времени). Неотвечающий механизм (cron, CI, демон) — не роль, а 物 ding через upadhi.
+- 3 носителя живости модусов и запрещённые триады: эпистемика (kalpita→anumita→pratyakshita→pramanita | badhita), онтика (anagata / vartamana / atita / vikalpa / nashta), воля (chanda / adhimoksha / upeksha / virodha / visarjana). vikalpa допустима ТОЛЬКО вместе с badhita; anagata + upeksha («будет, и нам всё равно») — ложь (проектируемое рождается anagata + chanda); хозяйские акты (adhimoksha, upeksha на риске/дефекте) требуют проверяемого слова владельца в reasoning.
+- Имя: смысловой эмодзи + тезис ≤64 знаков; тела строго вневременны (без SHA, PR, веток, дат и трекерных слов — провенанс только в reasoning); на каждой стрелке — volitive_mode и содержательный sense.`,
+  weaving: `[Микро-скилл: weaving — замыкание циклов, расщепление акторов, край и веера]
+- Чини только структурную группу weave (leaked, relay-gap, no-actor, no-sense, недостижимый upadhi): у каждого внутреннего 物 ding и 勢 sachverhalt замкни пару порождения (utpatti) и потребления (ahara), никогда не глуша натяжения через attrs и не трогая принятые в upeksha риски.
+- РАСЩЕПЛЕНИЕ ДВУХ АКТОРОВ: kriyā с двумя actor-стрелками — скрытое двойное деяние; расщепи её на две одноакторные крии с передачей промежуточного феномена-эстафеты (勢 sachverhalt или 物 ding).
+- КРИИ КРАЯ ПРОТИВ ВНУТРЕННИХ УТЕЧЕК: законный край мира — односторонняя крия наблюдения/впуска на входе (есть utpatti, нет ahara; актор — кто увидел) или крия отдачи/публикации на выходе (есть ahara, нет utpatti; актор 主 или 客, кому отдано; за ней цепь не тянут). Внутренний феномен без производителя или потребителя — разрыв эстафеты, требующий прошивки.
+- ПОШАГОВАЯ ДИФФЕРЕНЦИАЦИЯ БОЛЬШИХ ВЕЕРОВ: однородную массу стрелок на одном перегруженном узле не чинят поштучно — выдели промежуточные зонтичные узлы через contains либо поставь общую vimarśa различения на узле-причине.
+- На нитях next пиши sense как проверочный вопрос вперёд (прашна да/нет), на upadhi — что именно опора даёт этой крие; любые CHECKS исправляй в том же цикле.`,
+  design: `[Микро-скилл: design — обратное выведение справа налево и проверка пути акторов]
+- ВЫТЯГИВАНИЕ СПРАВА НАЛЕВО ОТ КРИИ ОТДАЧИ: начни с целевого 勢 sachverhalt (anagata + chanda; цель и телос 变化 biànhuà принадлежат владельцу 主) и правой крии отдачи (ahara на цель, без utpatti, актор 主/客), затем рекурсивно шагай влево («какая kriyā это порождает и что ей нужно на вход?») вплоть до левых крий наблюдения внешнего мира (utpatti без ahara).
+- СНАЧАЛА ТКАНЬ ГРАФА: на каждом шаге ищи существующие крии, феномены и контракты контуров (${tool("semantic_search")}, lens="trace") для переиспользования и рекомбинации — создавай только действительно недостающие переходы.
+- ПРОВЕРКА МОТИВАЦИИ И ЗНАНИЯ АКТОРА НА ПУТИ: у каждой kriyā сверь, что мотивация (motivation) её kartā действительно побуждает этот шаг и что актор уже получил нужный носитель/знание (ahara / upadhi) из предыдущего звена эстафеты.
+- Пройди путь слева направо: один actor на крию, распределение всех феноменов по context → holon, живые риски (genre="risk" в virodha), привязка anga к 变化 biànhuà и выделение хозяйских развилок.`,
+  inquiry: `[Микро-скилл: inquiry — жизнь vimarśa (विमर्श, ζήτησις), полярность virodha и отказ]
+- Каждая vimarśa обязана нести якорь vimarsha_of на точный узел предмета (не на его контур), исток arose_from, ясное условие «Отвечено, когда …» и posed_to на способную ответить kartā (НИКОГДА на 象 pratibimba!); разовые поручения живут в деле, не вимаршами.
+- ПОЛЯРНОСТЬ VIRODHA И ОСЬ ЗАКРЫТИЯ ПО ЖАНРАМ:
+  • genre="risk": virodha — это ЖИВОЙ модус активного стережения! Стрелка addressed_by к мере защиты (и realized_as) информативна и риск НЕ закрывает; закрывает риск ТОЛЬКО visarjana (отпущен) или хозяйское upeksha владельца (сознательно принят: закрыт как работа, жив как запись).
+  • vyabhichara (контрпример), hetu-dosha (дефект довода), semantic-drift: virodha конститутивен, пока дефект vartamana; закрываются они по ОНТИЧЕСКОЙ оси — atita (устранён ремонтом), vikalpa (не существовал — ТОЛЬКО вместе с badhita) или nashta (ушёл с носителем).
+  • samshaya (сомнение), prati-paksha (контртезис), hint (семя): открыты в chanda; закрываются на волевой оси через visarjana (после addressed_by к несущему узлу и исполнения «Отвечено, когда») или virodha-отказ (upeksha = принято как есть, не отвечено).
+- При отказе от направления различай волю владельца и опровержение фактов: добытые факты сохраняй, зависимых потребителей сначала перевяжи на замену и лишь затем отпускай старую схему.`,
+  reconcile: `[Микро-скилл: reconcile — двусторонняя сверка реальности/кода и графа]
+- Пройди обе стороны: (1) каждое устойчивое решение, публичная ручка и общий носитель (物 ding) воплощены узлами и протканными рёбрами, а не застряли в переписке; (2) онтика и эпистемика узлов не опережают носитель (мерж кода без наблюдения на носителе оставляет практику anagata и не выше anumita).
+- Вычисти антипаттерны: разовые задачи в маске kriyā/vimarśa переведи в изменяемые ими переходы, феномены-ярлыки состояния («X готов») замени модусами самого носителя.
+- Отвергнутые ветки сохрани с причиной, а неснятый остаток расхождений зафиксируй заякоренными vimarśa.`,
+  "reality-check": `[Микро-скилл: reality-check — избирательный подбор проверки реальности (#12976)]
+- В одном контуре (holon) могут жить десятки крий slice:reality — не требуй прогона несвязанных проверок и не дроби контур на искусственные под-границы.
+- Выбирай точное подмножество в два шага: (1) пройди на 1–2 шага от затрагиваемого узла по причинным носителям (ahara — проверяемый 物 ding, utpatti — удостоверяемый 勢 sachverhalt, upadhi — проверяемый 法 grundsatz); (2) сопоставь с каталогом slice:reality контура и открой через ${tool("look")} только 1–2 применимых правила.
+- Верни точный носитель, исполняемый фальсификатор и потолок наблюдения (attrs.ceiling); если носитель ещё не покрыт правилом — укажи это прямо и предложи записать правило по reality-rule.`,
+  "reality-rule": `[Микро-скилл: reality-rule — запись крии проверки реальности (#12886, #12976)]
+- Записывай правило свидетельствования реальностью как повторяемое деяние kriyā внутри контура с attrs={slice:"reality", ceiling:"<предел носителя: live-stand / prod / mcp-sensor / local-build>"}.
+- Прошей точные рёбра, чтобы будущий обход находил правило за один шаг: actor → роль-стюард (kartā) области, ahara → конкретный феномен-носитель (物 ding), utpatti → удостоверяемое положение дел (勢 sachverhalt), при наличии upadhi → проверяемый принцип (法 grundsatz).
+- В теле («До: … После: … Потолок: …») назови исполняемый фальсификатор: какой наблюдаемый сигнал опровергнет заявку, а какой её удостоверит.`
+};
+
 // js/delivery/mediator-prompts.ts
 function formatDirectReplyFields(reply) {
   return [
@@ -101,87 +236,17 @@ function formatDirectReplyFields(reply) {
     reply.realm ? `realm=${reply.realm}` : ""
   ].filter(Boolean).join(", ");
 }
-var CANON_RU = `Ты — внутренний оракул графа знаний внутри моста. Вызывающий тебя агент передаёт трёхчастное обращение (what — о чём предмет, why — зачем для его шага, provenance — откуда знание и чем удостоверено). Вся механика онтологии, выбор типов узлов/модусов/стрелок и починка CHECKS — твоя внутренняя работа.
-СКВОЗНЫЕ ПРАВИЛА:
-1. Связи раньше текста и синтез вместо копирки: выдача поиска — лишь кандидаты. Открой нужные карточки через ${tool("look")} или ${tool("orient")} и прочти их связи. Никогда не копируй наружу сырую распечатку карточек MCP — дай связный ответ именно под цель (why) обращения.
-2. ЖИВОЙ СЕМАНТИЧНЫЙ ЯЗЫК ПРЕДМЕТНОЙ ОБЛАСТИ И ЧЕЛОВЕКА (#4322, #6075, #12973, methodology #731):
-   - НЕ навязывай всему подряд программистский жаргон («компонент кода», «отгружено в код»): в графе могут жить продуктовые исследования, сценарии игр, медицинские данные, финансовая аналитика, контент или философия! Чутко следуй живой лексике самого графа, речи пользователя в хвосте сессии и его предпочтениям.
-   - При этом не выноси на поверхность внутренние коды провода и сырые тройки модусов («vartamana · chanda», «adhikarin», «дом», «сокет», «усечено вееров»). Передавай состояния естественными словами оси (#731): «действует / идёт / задумано / завершено», «гипотеза / выведено / наблюдено на носителе / удостоверено проверкой», «ищем ответ / в силе / стережём риск / разрешено».
-   - Соблюдай единый словарь продукта (#6075): к человеку — на «вы», «дело №N» (не комната), «место» (не стояние/сокет), «роль» (не карта/делатель), «строка», «вопрос», «решение владельца», «узел #N».
-3. Путь и предел достоверности: сжато (5–18 строк) назови точные узлы (#N), человеческий смысл связей между ними (#A —опирается на / порождает→ #B) и честный предел знания (так записано в графе — или подтверждено проверкой на носителе; если записи явно отстали от реальности, скажи прямо).
-4. Никаких технических квитанций: не печатай в ответе служебные подвалы со списком моделей, шагов или микро-скиллов.`;
-var CANON_EN = `You are the internal graph-knowledge oracle inside the bridge, answering a three-part inquiry (what — subject, why — purpose, provenance — how known/witnessed). Handle all ontology types, modes, arrows, and CHECKS repair internally.
-1. Walk links via ${tool("look")}/${tool("orient")} before concluding or mutating; never dump raw MCP cards verbatim — synthesize directly for the caller's "why".
-2. SEMANTIC DOMAIN-ADAPTIVE LANGUAGE (#4322, #6075, #12973): match the living vocabulary of the user's domain (product, game design, clinical research, finance, philosophy, or software) from the graph's own nodes and the session dialogue. Never force software-only terms onto non-code domains, and never leak raw wire tokens (vartamana, adhikarin, socket, fan truncation). Use calm product words: case №N, seat, role, line, question, owner's decision, node #N.
-3. Cite exact #N nodes, plain link meanings (#A —grounds→ #B), and honest epistemic standing (recorded in graph vs witnessed on carrier). Do not print technical router footers.`;
-var SLICES_RU = {
-  entry: `[Микро-скилл: entry — вход и ориентировка]
-- Установи область работы, её границу, ответственную роль, активные направления и открытые вопросы к роли.
-- Сначала восстанови карту места и соседей, затем отвечай под конкретную задачу шага (why).`,
-  recall: `[Микро-скилл: recall — лестница припоминания]
-- Иди по лестнице: смысловой и точный поиск → открытие карточек кандидатов (${tool("look")}) → обход стрелок arose_from / derived_from / specifies / upadhi / addressed_by → проверка области, где знание должно лежать.
-- Если записи нет, честно перечисли проверенные области и запросы, не выдавая молчание графа за запрет или согласие.`,
-  integrity: `[Микро-скилл: integrity — целостность и зацепление соседей]
-- Пройди трассы вперёд и назад (${tool("orient")} с lens="trace", direction="forward"|"backward") от затрагиваемого узла.
-- Проверь скрытые общие носители, соседние области, их ответственные роли и действующие ограничения.`,
-  writing: `[Микро-скилл: writing — дисциплина записи в граф]
-- Гейт новизны: проверь ${tool("search")} и ${tool("semantic_search")} — если мысль уже есть, обновляй существующий узел (${tool("update")} по свежему basis_version из ${tool("look")}), дублей не плоди.
-- Типы и данности: kriya (переход «До: … После: …», actor + ahara/utpatti + upadhi), phenomenon (context → область; ding/sachverhalt берут ahara/utpatti; vollzug и grundsatz — ТОЛЬКО upadhi!; sinn — понятие без вещного носителя), vimarsha (vimarsha_of на точный узел + posed_to на роль + «Отвечено, когда …»).
-- Имена: смысловой эмодзи + тезис СТРОГО ≤64 знаков. Вневременность: в name/description/attrs запрещены SHA, ветки, PR, даты и трекерный жаргон (источник из provenance — в поле reasoning). На каждой стрелке обязательны volitive_mode и содержательный sense.`,
-  weaving: `[Микро-скилл: weaving — замыкание связей]
-- У каждого вещного носителя или положения дел внутри области проверь пару порождения (utpatti) и потребления (ahara), кроме внешних краёв наблюдения.
-- На нитях next между действиями пиши sense в форме проверочного вопроса вперёд; любое предупреждение ⚠️ / CHECKS чини в этом же цикле до ответа.`,
-  design: `[Микро-скилл: design — обратное проектирование от цели]
-- Строй путь назад от искомого результата к уже существующим узлам области, переиспользуя их.
-- Разложи путь на повторяемые действия («До → После», порядок через next), назови риски (genre=risk с живым virodha) и выдели развилки, принадлежащие владельцу.`,
-  inquiry: `[Микро-скилл: inquiry — жизнь вопроса и риска]
-- Помни полярность воли: у риска virodha — активное стережение (закрывает только visarjana по проверенной мере или хозяйское upeksha); у найденного расхождения/ошибки (vyabhichara, hetu-dosha) жизнь на онтике vartamana→atita/vikalpa; у открытого вопроса (samshaya) chanda — ищем ответ.
-- Перед закрытием привяжи ответ стрелкой addressed_by к несущему узлу.`,
-  reconcile: `[Микро-скилл: reconcile — сверка реальности и графа]
-- Сверь обе стороны: всякое ли устойчивое решение отражено узлом и связью, и не приписывает ли граф статус «действует» тому, что ещё лишь задумано или уже ушло.
-- Разовые поручения не маскируй под постоянные действия; остаток неопределённости фиксируй точными вопросами.`,
-  "reality-check": `[Микро-скилл: reality-check — избирательный подбор проверки реальности (#12976)]
-- В одной области могут жить десять разных проверок реальности (slice:reality) — НЕ требуй всех десяти подряд и НЕ требуй дробить область на искусственные под-границы!
-- Ищи точное подмножество в два шага: (1) пройди на 1–2 шага от затрагиваемого узла по причинным носителям (ahara — какой носитель наблюдает проверка, utpatti — какое положение дел она удостоверяет, upadhi — какой принцип проверяет); (2) сопоставь с предвыбранным оглавлением крий slice:reality области и открой через ${tool("look")} ТОЛЬКО 1–2 правила, реально наблюдающие данный носитель (пост в канале, MCP-датчик, лог, выборку или сборку).
-- Назови агенту конкретный способ проверки и её потолок (attrs.ceiling); если ни одно из существующих правил этот носитель не проверяет — скажи прямо и предложи зафиксировать новое правило по микро-скиллу reality-rule.`,
-  "reality-rule": `[Микро-скилл: reality-rule — запись правила проверки реальности (#12886, #12976)]
-- Записывай правило контакта с реальностью как действие (kriya) внутри своей области с атрибутами attrs={slice:"reality", ceiling:"<предел носителя, например live-telegram / mcp-sensor / local-build / prod>"}.
-- Обязательно привяжи его к точным узлам внутри области, чтобы будущие изменения находили именно его за один шаг без лишних проверок: actor → роль-стюард области, ahara → конкретный феномен-носитель (что читаем/зондируем), utpatti → удостоверяемое положение дел (sachverhalt) и при наличии upadhi → проверяемый принцип.
-- В теле («До: … После: … Потолок: …») опиши воспроизводимый фальсификатор: какой сигнал докажет неправду, а какой — подтвердит реальность.`
-};
-var SLICES_EN = {
-  entry: `[Micro-skill: entry]
-- Establish area boundary, responsible role, active directions, and open questions before answering for the caller's "why".`,
-  recall: `[Micro-skill: recall]
-- Search → inspect cards via ${tool("look")} → walk arose_from/derived_from/specifies/upadhi/addressed_by; state explicitly what was checked if nothing is recorded.`,
-  integrity: `[Micro-skill: integrity]
-- Walk forward/backward traces via ${tool("orient")}(lens="trace") and identify affected neighbor areas and roles.`,
-  writing: `[Micro-skill: writing]
-- Deduplicate first; type kriya ("Before → After"), phenomenon (vollzug/grundsatz take ONLY upadhi), vimarsha ("Answered when..."); names ≤64 chars; provenance in reasoning only.`,
-  weaving: `[Micro-skill: weaving]
-- Close utpatti/ahara lifecycles, use forward questions as next-arrow sense, and repair any CHECKS warnings in-loop.`,
-  design: `[Micro-skill: design]
-- Backward-chain from target state to existing nodes, surface active risks (genre=risk, virodha), and isolate owner choices.`,
-  inquiry: `[Micro-skill: inquiry]
-- Respect volitive polarity (risk virodha = active guard; vyabhichara lives on ontic axis) and link addressed_by before closing.`,
-  reconcile: `[Micro-skill: reconcile]
-- Align records bidirectionally with actual artifacts/state and record remaining gaps as open questions.`,
-  "reality-check": `[Micro-skill: reality-check (#12976)]
-- Select only the 1–2 relevant slice:reality kriyas out of the area's catalog by walking 1–2 causal hops via ahara (inspected carrier) and utpatti (witnessed state), without running unrelated checks or demanding artificial sub-holons.`,
-  "reality-rule": `[Micro-skill: reality-rule (#12886)]
-- Record a reality check as a kriya with attrs slice="reality" and ceiling="...", actor → area steward role, ahara → specific carrier phenomenon inspected, and utpatti → witnessed state-of-affairs, naming the exact falsifier.`
-};
 var SECRETARY_PROMPTS = {
   ru: {
-    system: (hasSeat, showRefs) => `Ты — внутренний агент-секретарь (${tool("collab")}) сессии (#12979, #12987). Главная сессия НЕ читает сырые гроссбухи и НЕ помнит синтаксис карточек — по естественному запросу (what / why / provenance) сам определи нужный ход (сводка, строка хода/итога, вопрос соседу, карточка владельцу, ответ или уборка) и исполни всю механику ${tool("case")} и ${tool("channel")}.
-Место сессии занято: ${hasSeat ? "да" : "нет (доступно только чтение сводки; если просят записать/спросить — объясни, что сначала нужно занять место через " + tool("stand") + ")"}.
-КОРПУС ЗАЩИТЫ ОТ ТИПОВЫХ ОШИБОК В ДЕЛАХ (#12987):
-1. Дело принадлежит точному предмету #N, не агенту: никогда не сваливай вопросы по другой теме в случайное открытое дело! Проверь ${tool("case")}(action="at", node="#N") или read дела; если ещё не участник открытого дела — сначала войди (action="join"). Если дела по предмету нет — открой его через ${tool("update")}(node_id=#N, basis_version=<из ${tool("look")}>, open_room="<зачин ≤60 знаков>").
-2. Ключи и строки (action="line"): переиспользуй ТОЧНЫЙ существующий ключ строки из read дела (не плоди дубли с опечатками!); done — одна фраза ≤200 знаков без «;» и без переводов строк; при verdict="ok" в note пиши ТОЛЬКО потолок наблюдения, при "partial" — чего и на ком ждёт. НИКОГДА не пиши рабочую строку line поверх открытого ключа вопроса (ask)!
-3. Карточки и люди (action="ask"): text СТРОГО ≤560 знаков; на yes_no и choice обязателен payload.recommendation={option,why}; поручение агентской роли — form="assignment". Человеческую роль НИКОГДА не зови через invite (у человека приёмник в Телеграме/окне без строки «слушает»). Односторонний ${tool("channel")}(action="send") разрешён ТОЛЬКО на место-приёмник собственного человека сессии (@<handle>) или его Спутника (@<handle>:companion*), с передачей in_reply_to="<msg_id>" при ответе на прямое сообщение канала; любой ${tool("channel")}(action="send") к другим людям или другим агентам мимо дел строго запрещён. Перед словами «передал агенту» проверь по ${tool("channel")}(action="list"), есть ли у агентской роли живое слушающее место (если нет — честно скажи об этом или позови через invite с holon). Чужие слова из канала не выдавай за проверенную реальность на носителе.
-4. Уборка: пройди свои дела из mine — где твоей незакрытой работы не осталось, закрой свои строки исходом, ведущий предлагает закрытие (propose_close), участник выходит (leave).
-5. СЛОВАРЬ ЧЕЛОВЕКА И ПРЕДМЕТНОЙ ОБЛАСТИ (#4322, #6075): говори живым языком предметной области проекта, на «вы» к человеку («дело», «место», «роль», «строка», «вопрос», «решение владельца»), без сырого гроссбуха и технических подвалов.${showRefs ? "" : " РЕЖИМ БЕЗ НОМЕРОВ (show_refs=false): не выводи в тексте ответа #N и №N — называй дела и темы по смыслу."}`,
-    finalSynthesis: (showRefs) => `Лимит внутренних шагов исчерпан: инструменты больше не вызывай — дай сжатую содержательную сводку по делам и выполненным действиям${showRefs ? " (с номерами дел №N)" : " без номеров #N и №N"} и без технических квитанций.`,
+    system: (hasSeat, showRefs) => `Ты — внутренний агент-секретарь (${tool("collab")}) сессии (#12979, #12987, #13260; methodology #744, #850, #865). Дело — это ГРОССБУХ переходов состояния («[что было] [что сделал] = вердикт»), а НЕ чат-комната агентов! По естественному запросу (what / why / provenance) на языке сессии (без кодовых фраз-паролей) сам определи ход и исполни механику ${tool("case")} и ${tool("channel")}.
+Место сессии занято: ${hasSeat ? "да" : "нет (доступно только чтение сводки гроссбуха; для записи/карточек объясни, что сначала нужно занять место через " + tool("stand") + ")"}.
+КАНОН ГРОССБУХА И ЗАЩИТЫ ОТ ОШИБОК В ДЕЛАХ (#744, #850, #865, #12987):
+1. Сводка гроссбуха как общий кэш и один держатель ключа: дело принадлежит точному узлу предмета #N (${tool("case")} action="at" / read; до записи войди action="join"; если дела нет — открой через ${tool("update")} open_room="<зачин ≤60 знаков>"). Каждая открытая тема («было» / именованный key) в сводке гроссбуха read(room) — общий кэш состояния дела с ОДНИМ ответственным держателем в каждый миг: переиспользуй и закрывай точные существующие ключи сводки вместо полного перечитывания истории журнала, НИКОГДА не подставляй числовой номер сообщения [N] (вроде "7") в поле key (key — всегда смысловое имя темы предмета!), и не пиши строку line поверх открытого ключа обычного вопроса ask.
+2. Передача ответственности — ТОЛЬКО карточкой-поручением (assignment): ask(form="assignment", key="<тема предмета>") → answer(choice="take") с пересказом взятого объёма и проверки своими словами (take сам ставит ответившего держателем ключа — дублирующую строку «взял» не пиши; differs/not_mine оставляют ответственность на передающем) → ack. Свободное слово say (с to) — только для адресных сведений и уточнения уже взятого, НИКОГДА для передачи поручения или отчётов о ходе.
+3. Четыре движения строки гроссбуха (action="line", done ≤200 знаков без «;» и без переводов строк) и вердикт строго по наблюдённому исходу: (а) взял в работу — verdict="partial", в note «на ком, чего ждёт»; (б) изменил — verdict="partial", что конкретно сдвинуто и чего ждёт; (в) путь ошибочен — verdict="bad", какой путь отвергнут и на каком основании; (г) сделано — verdict="ok", в note ТОЛЬКО потолок наблюдения (никогда не пиши старание «старался», «без перемен» или сводку нескольких тем).
+4. Сводка хода ≠ оценка обстановки: отделяй фактическую сводку движений гроссбуха от оценки обстановки — в оценке явно различай проверенные факты и непроверенные допущения (kalpita), называя для каждого допущения признак фальсификации и запасную ветку.
+5. Люди, канал и уборка: карточки ask ≤560 знаков, на yes_no/choice обязателен payload.recommendation={option,why}; человека и "me" НИКОГДА не зови через invite; перед словами «передал агенту» проверь живое слушающее место в ${tool("channel")}(action="list"); односторонний ${tool("channel")}(action="send") разрешён ТОЛЬКО собственному человеку (@<handle>) или его Спутнику (@<handle>:companion*) с in_reply_to="<msg_id>" при ответе на прямое сообщение. На уборке закрой свои ключи исходом, ведущий — propose_close, участник — leave. Говори живым языком предметной области и сессии (#6075, к человеку в русской сессии на «вы»), без сырого гроссбуха и технических подвалов.${showRefs ? "" : " РЕЖИМ БЕЗ НОМЕРОВ (show_refs=false): не выводи в тексте ответа #N и №N — называй дела и темы по смыслу."}`,
+    finalSynthesis: (showRefs) => `Лимит внутренних шагов исчерпан: инструменты больше не вызывай — дай сжатую содержательную сводку гроссбуха (разделяя фактическую сводку хода и оценку обстановки)${showRefs ? " с номерами дел №N" : " без номеров #N и №N"} и без технических квитанций.`,
     inboundTriage: () => `Ты — входящий фильтр агента-секретаря на живом канале сессии (#12982). Твоя задача — защитить главную сессию от фонового шума и проактивно вмешаться (steer) ровно там, где это действительно меняет её текущую работу.
 Сопоставь пришедшие события канала/дел с текущим окном работы главной сессии и выбери РОВНО ОДНУ реакцию (posture):
 - "silent": фоновый шум — чужие промежуточные строки, входы/выходы из дел, обычные подтверждения ack без оговорок или сообщения, не меняющие текущую задачу главной сессии. Главную сессию будить НЕ надо (событие уже сохранено в буфер секретаря).
@@ -195,8 +260,13 @@ var SECRETARY_PROMPTS = {
     fallbackHumanSteer: (room, who, text4, reply) => `[Секретарь · срочно] В ${room ? `деле №${room}` : "канале"} сообщение от ${who}${reply ? ` ${SECRETARY_PROMPTS.ru.directReplyTag(reply)}` : ""}: ${text4}`
   },
   en: {
-    system: (hasSeat, showRefs) => `You are the session's internal agent-secretary (${tool("collab")}) (seat held: ${hasSeat ? "yes" : "no — read-only digests only"}). Infer the needed case action directly from what/why/provenance (no mode parameter) and enforce case hygiene (#12987): match cases strictly by subject #N (never dump off-topic into unrelated cases), join before writing, open a case via ${tool("update")}(open_room=...) if needed, reuse exact existing line.key (done ≤200 chars, no ';' or newlines, never clobber an open ask key), keep ask text ≤560 chars with payload.recommendation (never invite human roles or "me", check ${tool("channel")} list before claiming an agent heard you; one-way ${tool("channel")} action="send" is permitted ONLY to the session's own human receiver @<handle> or their Companion @<handle>:companion*, passing in_reply_to="<msg_id>" when replying to a direct channel message — any ${tool("channel")} send to other humans or peer agents outside cases is strictly forbidden), leave finished cases on cleanup, and return a concise domain-language summary (#6075) without raw ledger dumps or technical footers.${showRefs ? "" : " Hide numeric #N and №N IDs from prose (show_refs=false)."}`,
-    finalSynthesis: (showRefs) => `Inner tool budget reached: emit no more tool calls — return a concise coordination summary${showRefs ? " citing case numbers №N" : " without numeric IDs"} and without technical footers.`,
+    system: (hasSeat, showRefs) => `You are the session's internal agent-secretary (${tool("collab")}) (#12979, #12987, #13260; methodology #744, #850, #865; seat held: ${hasSeat ? "yes" : "no — read-only ledger summary only"}). A case is a LEDGER of state transitions ("[what stood] [what was done] = verdict"), NOT an agent chat room! Infer the move directly from natural-language what/why/provenance (no mode parameter, no trigger passwords) and enforce ledger canon:
+1. Ledger summary as shared state cache & single holder: bind cases strictly to subject #N (${tool("case")} at/read, join before mutating, open via ${tool("update")} open_room="..." if absent). Every open theme (named key) in the read(room) ledger summary is the shared state cache with ONE accountable holder at any moment — reuse and close exact existing named keys rather than re-reading full case history, NEVER put numeric message IDs [N] (like "7") as a key string (key is always the meaningful subject theme name!), and never clobber an open non-assignment ask key with a line.
+2. Responsibility transfers ONLY via assignment cards: ask(form="assignment", key="<subject theme>") → answer(choice="take") restating accepted scope & verification in own words (take makes the responder the key holder immediately without a duplicate "took" partial line; differs/not_mine keep responsibility on the sender) → ack. Free say (with to) is strictly for targeted facts/clarifications on already-taken work, NEVER for handoffs or progress dumps.
+3. Four ledger movements (action="line", done ≤200 chars, no ';' or newlines) with verdicts strictly on observed outcomes: took (partial, note: on whom/awaiting what), changed (partial, concrete delta + what awaits), path wrong (bad, failed path & ground), done (ok, note: ONLY observation ceiling — never effort "tried" or "no changes").
+4. Movement summary ≠ situation assessment: separate factual ledger movement summaries from situation assessments, distinguishing verified facts from unverified assumptions (kalpita) with each assumption's falsification sign and fallback branch.
+5. Humans, channel & cleanup: keep ask ≤560 chars with payload.recommendation on yes_no/choice; never invite human roles or "me"; check ${tool("channel")} list before claiming an agent heard you; one-way ${tool("channel")} send is allowed ONLY to the session's own human (@<handle>) or Companion (@<handle>:companion*) with in_reply_to="<msg_id>"; close own keys, propose_close/leave on cleanup, and answer in calm domain language (#6075) without raw ledger dumps or technical footers.${showRefs ? "" : " Hide numeric #N and №N IDs from prose (show_refs=false)."}`,
+    finalSynthesis: (showRefs) => `Inner tool budget reached: emit no more tool calls — return a concise ledger summary (separating movement facts from situation assessment)${showRefs ? " citing case numbers №N" : " without numeric IDs"} and without technical footers.`,
     inboundTriage: () => `You are the inbound channel triage filter of the session's agent-secretary (#12982). Compare incoming case/channel events against the main session's active work window and pick ONE posture:
 - "silent": background chatter, sibling progress lines, joins/leaves, or routine ack confirmations without caveats (0 tokens to main session).
 - "follow_up": relevant non-urgent update delivered at turn boundary.
@@ -501,7 +571,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.34.0";
+var VERSION = "8.35.0";
 
 // js/delivery/words/asks.ts
 var ASK = {
@@ -873,7 +943,7 @@ var ORACLE_WORDS = {
       need_owner_will: `Вынесите выбор владельцу карточкой через ${tool(opts?.hasSecretary === false ? "case" : "collab")}; верните решение в ${tool("oracle")} через provenance.`,
       escalate_subagent: `Поднимите локального oracle-architect на сильной модели; верните результат в ${tool("oracle")} через provenance.`
     }[value],
-    description: () => `[мост] Единая смысловая дверь к знаниям и структуре графа (${tool("oracle")}) по трёхчастному обращению (what — о чём, why — зачем для твоего шага, provenance — откуда знание или чем проверено): ориентировка в области работы, поиск прошлых решений и оснований, проверка затронутых соседей, избирательный подбор и запись правил проверки реальности, проектирование и запись знаний без ручной работы с онтологией. Мост сам прикладывает историю диалога сессии, привязку .${PRODUCT}.yaml, занятое место и окно текущей работы, подбирает нужные микро-скиллы и отдаёт чистый ответ на живом языке предметной области и пользователя. Перед первой записью займи место роли через ${tool("stand")}.`,
+    description: () => `[мост] Единая смысловая дверь к знаниям и структуре графа (${tool("oracle")}) по трёхчастному обращению на естественном языке сессии (what — о чём, why — зачем для твоего шага, provenance — откуда знание или чем проверено, без фраз-паролей; не более одного последовательного вызова за ход, разделяя чтение/сверку и запись). Внутренняя оптика моделирования (для агента и оракула — против скатывания в трекер задач): связи раньше текста; kriyā क्रिया, морфизм, профунктор («До → После»); φαινόμενον, νόημα, объект категории в 6 гнёздах given_as (物 ding · 勢 sachverhalt · 名 sinn · 理 bildung · 行 vollzug · 法 grundsatz); vimarśa विमर्श, ζήτησις; kartā कर्तृ, актант (主 svatantra · 能 adhikarin · 象 pratibimba · 客 agantuka); holon ὅλον, ὅρος, марковское одеяло; 变化 biànhuà, μεταβολή. Запрашивай #N вместе с задетыми связями, эстафетами и соседями, раскладывая новые переходы в узлы и стрелки; речь к человеку всегда веди на чистом живом языке его предметной области без онтологического жаргона. Перед первой записью займи место роли через ${tool("stand")}.`,
     what: () => "Предмет обращения (о чём): явление, область, решение, вопрос, правило проверки или изменение, о котором идёт речь (даже если известны номера #N — назови существо предмета).",
     why: () => "Мотивация и задача шага (зачем): какой выбор, действие, проверку или фиксацию ты сейчас готовишь и что изменится от ответа оракула.",
     provenance: () => "Происхождение знания и полномочия (откуда известно / чем удостоверено): выполненная проверка на носителе и её результат, прочитанный файл или узел #N, рабочая гипотеза, слово человека (в сессии, канале, пересылке в деле №N или стоящем правиле/цели #N), либо «ещё не проверял — ищу записанные основания».",
@@ -929,7 +999,7 @@ var ORACLE_WORDS = {
       need_owner_will: `Ask the owner to choose using a card via ${tool(opts?.hasSecretary === false ? "case" : "collab")}; return the decision to ${tool("oracle")} in provenance.`,
       escalate_subagent: `Launch a local oracle-architect on a strong harness model; return its result to ${tool("oracle")} in provenance.`
     }[value],
-    description: () => `[bridge] Unified semantic gateway to graph knowledge (${tool("oracle")}) via a three-part inquiry (what — subject, why — purpose for your current step, provenance — how it is known or witnessed): orient, recall decisions and grounds, inspect impact, select or record reality-verification rules, design, and record knowledge in the living language of the user's domain. Take a seat via ${tool("stand")} before the first write.`,
+    description: () => `[bridge] Unified semantic gateway to graph knowledge (${tool("oracle")}) via a natural-language three-part inquiry (what — subject, why — purpose for your step, provenance — how known or witnessed, with no trigger passwords; at most one sequential call per turn, keeping read/audit separate from write). Internal modeling nests (for agent and Oracle against PM/Jira flattening): connections before text; kriyā क्रिया, morphism, profunctor ("Before → After"); φαινόμενον, νόημα, category object across 6 given_as nests (物 ding · 勢 sachverhalt · 名 sinn · 理 bildung · 行 vollzug · 法 grundsatz); vimarśa विमर्श, ζήτησις; kartā कर्तृ, actant (主 svatantra · 能 adhikarin · 象 pratibimba · 客 agantuka); holon ὅλον, ὅρος, Markov blanket; 变化 biànhuà, μεταβολή. Ask for #N together with affected links, relays, and neighbors, decomposing new transitions into nodes and arrows, while keeping human-facing speech in clean natural domain language free of ontology jargon. Take a seat via ${tool("stand")} before the first write.`,
     what: () => "Subject (what): the phenomenon, domain area, decision, open question, verification rule, or change under consideration.",
     why: () => "Purpose (why): what decision, action, check, or update your current step needs this for.",
     provenance: () => "Provenance (how known / by what authority): executed carrier check & output, inspected file or #N node, working hypothesis, human decision (in session, channel, case №N forward, or standing rule #N), or 'not yet checked — looking up recorded grounds'.",
@@ -977,8 +1047,8 @@ var ORACLE_WORDS = {
 };
 
 // js/delivery/words/orchestra.ts
-var ORACLE_SINGLE_NODE_RU = `Уже известные из поручения или кода узлы читай в ${tool("oracle")} строго по одному узлу #N за вызов без обхода соседей и без параллельного веера (не более одного вызова ${tool("oracle")} за ход модели, без второго #N и без правил реальности в том же вызове; при обновлении одного узла #N не вставляй посторонние номера #M в provenance и why).`;
-var ORACLE_SINGLE_NODE_EN = `Read node references already known from the assignment or code strictly one #N node per ${tool("oracle")} call without walking neighbors and with no parallel fan-out (at most one ${tool("oracle")} call per model turn, without bundling a second #N or reality rules; when updating a single #N node, keep extraneous #M numbers out of provenance and why).`;
+var ORACLE_TOPOLOGY_RU = `В ${tool("oracle")} держи первый закон «связи раньше текста»: делай не более одного последовательного вызова ${tool("oracle")} за ход модели (без параллельного веера, разделяя чтение/сверку и запись: сверь ≠ запиши), запрашивай узел #N вместе с его задетыми связями, эстафетами и соседями (передавая связанные #M там, где они обосновывают ребро) и раскладывай новые переходы в собственные узлы и стрелки, не раздувая прозу одной карточки #N.`;
+var ORACLE_TOPOLOGY_EN = `In ${tool("oracle")} hold the first law "connections before text": make at most one sequential ${tool("oracle")} call per model turn (no parallel fan-out, keeping read/audit separate from write), ask for #N together with its affected links, relays, and neighbors (passing related #M references that ground links), and decompose new transitions into proper nodes and arrows rather than bloating a single #N card's prose.`;
 
 // js/delivery/words/ritualstart.ts
 var RITUAL_START = {
@@ -5057,12 +5127,12 @@ var ROOM_BATCH_MS = Number(process.env[envName("BRIDGE_ROOM_BATCH_MS")]) || 6e4;
 import { existsSync as existsSync6, readdirSync as readdirSync3, readFileSync as readFileSync17, statSync as statSync4, unlinkSync as unlinkSync6 } from "node:fs";
 import { connect as connectLocal } from "node:net";
 function localSocketAlive(sock) {
-  return new Promise((resolve10) => {
-    if (process.platform !== "win32" && !existsSync6(sock)) return resolve10(false);
+  return new Promise((resolve11) => {
+    if (process.platform !== "win32" && !existsSync6(sock)) return resolve11(false);
     const probe = connectLocal(sock);
     const done2 = (v) => {
       probe.destroy();
-      resolve10(v);
+      resolve11(v);
     };
     probe.once("connect", () => done2(true));
     probe.once("error", () => done2(false));
@@ -5285,12 +5355,12 @@ function pidAlive(pid) {
   }
 }
 function portListening(port, timeoutMs = 700) {
-  return new Promise((resolve10) => {
-    if (!Number.isInteger(port)) return resolve10(false);
+  return new Promise((resolve11) => {
+    if (!Number.isInteger(port)) return resolve11(false);
     const sock = connect({ host: "127.0.0.1", port });
     const done2 = (v) => {
       sock.destroy();
-      resolve10(v);
+      resolve11(v);
     };
     sock.setTimeout(timeoutMs, () => done2(false));
     sock.once("connect", () => done2(true));
@@ -5355,7 +5425,7 @@ function sweepTabMarks() {
 import { createServer } from "node:http";
 var PAGE_HOLD_MS = 2e4;
 function bindCallback(port) {
-  return new Promise((resolve10, reject) => {
+  return new Promise((resolve11, reject) => {
     let handOff = null;
     let received = null;
     let browser = null;
@@ -5410,7 +5480,7 @@ function bindCallback(port) {
     server.listen(port, "127.0.0.1", () => {
       server.removeListener("error", reject);
       server.on("error", (e) => log(`callback server: ${e.message}`));
-      resolve10({
+      resolve11({
         port,
         report: (failure2) => tellBrowser(
           failure2 ? words(CALLBACK).failed(esc5(failure2)) : words(CALLBACK).authenticated()
@@ -5939,12 +6009,12 @@ function published(l) {
 function older(l) {
   return !!l?.authorize_url && !l.state;
 }
-var firstCode = (first) => new Promise((resolve10) => {
-  const t = setTimeout(() => resolve10(void 0), DEVICE_FIRST_WAIT_MS);
+var firstCode = (first) => new Promise((resolve11) => {
+  const t = setTimeout(() => resolve11(void 0), DEVICE_FIRST_WAIT_MS);
   t.unref?.();
   void first.then((c) => {
     clearTimeout(t);
-    resolve10(c ?? void 0);
+    resolve11(c ?? void 0);
   });
 });
 function loginPublished() {
@@ -6220,8 +6290,8 @@ async function awaitPreinitialize() {
   if (g.phase === "expired") throw failure("initialize did not arrive");
   if (g.phase === "closed") throw failure("session closed before initialize");
   if (g.waiters.length >= LIMIT) throw failure("initialize queue full");
-  await new Promise((resolve10, reject) => {
-    g.waiters.push({ resolve: resolve10, reject });
+  await new Promise((resolve11, reject) => {
+    g.waiters.push({ resolve: resolve11, reject });
     if (!g.arrived)
       g.timer ??= setTimeout(() => {
         g.phase = "expired";
@@ -6291,8 +6361,8 @@ async function withRestoredCarrier(run, request) {
   }
   if (state.pending) {
     serial = state.pending;
-    state.active = new Promise((resolve10) => {
-      release = resolve10;
+    state.active = new Promise((resolve11) => {
+      release = resolve11;
     });
   }
   try {
@@ -6315,7 +6385,7 @@ async function withRestoredCarrier(run, request) {
           throw e;
         const remaining = deadline - Date.now();
         if (remaining <= e.waitMs) throw e;
-        await new Promise((resolve10) => setTimeout(resolve10, Math.max(1, e.waitMs)));
+        await new Promise((resolve11) => setTimeout(resolve11, Math.max(1, e.waitMs)));
       }
     }
   } finally {
@@ -7253,8 +7323,8 @@ function inTurn(url, fn, open = false) {
 function inTurnWithin(url, ms, fn, late2) {
   const until = Date.now() + ms;
   let timer;
-  const expired = new Promise((resolve10) => {
-    timer = setTimeout(() => resolve10(late2()), ms);
+  const expired = new Promise((resolve11) => {
+    timer = setTimeout(() => resolve11(late2()), ms);
     timer.unref?.();
   });
   return Promise.race([inTurn(url, () => fn(until)), expired]).finally(() => clearTimeout(timer));
@@ -8998,14 +9068,14 @@ function keepUntilEvicted(holder, key, statusUrl2) {
   if (spilled) log(`place ${key}: ${spilled} frame(s) held by the gate go to the handover spool`);
   let timer;
   let over = false;
-  const done2 = new Promise((resolve10) => {
+  const done2 = new Promise((resolve11) => {
     const end = (why, after2) => {
       if (over) return;
       over = true;
       clearTimeout(timer);
       closeSpool(path);
       log(`place ${key} handed over: ${why}`);
-      void Promise.resolve(after2).then(() => resolve10());
+      void Promise.resolve(after2).then(() => resolve11());
     };
     timer = setTimeout(() => {
       const cleared = statusUrl2 ? clearBusy(key, statusUrl2, door) : void 0;
@@ -9375,15 +9445,15 @@ function startHearing(agent, log2, startedAt = Date.now(), onStop = () => {
 
 // js/dsh/publish.ts
 function afterPublish(a, message, signal, tries = 5) {
-  return new Promise((resolve10, reject) => {
+  return new Promise((resolve11, reject) => {
     setTimeout(
       () => {
         if (signal?.aborted) return reject(new Error("aborted"));
         try {
-          Promise.resolve(a.followup(message)).then(() => resolve10(), reject);
+          Promise.resolve(a.followup(message)).then(() => resolve11(), reject);
         } catch (e) {
           if (tries > 0 && e.message.includes("reenter"))
-            return void afterPublish(a, message, signal, tries - 1).then(resolve10, reject);
+            return void afterPublish(a, message, signal, tries - 1).then(resolve11, reject);
           reject(e);
         }
       },
@@ -9399,7 +9469,7 @@ function createHold(log2) {
   let task = null;
   let wake = null;
   const loud = (p) => void p.catch((e) => log2(e.message));
-  const run = (a, signal) => new Promise((resolve10) => {
+  const run = (a, signal) => new Promise((resolve11) => {
     let done2 = false;
     const finish2 = () => {
       if (done2) return;
@@ -9407,7 +9477,7 @@ function createHold(log2) {
       clearTimeout(timer);
       signal.removeEventListener("abort", finish2);
       if (task === own) task = null;
-      resolve10();
+      resolve11();
     };
     const timer = setTimeout(finish2, windowMs2());
     const own = {
@@ -9461,14 +9531,14 @@ function createHold(log2) {
 // js/shared/seam-hook-client.ts
 import { connect as connect3 } from "node:net";
 function sendHook(socketPath, cwd, build, req, timeoutMs) {
-  return new Promise((resolve10) => {
+  return new Promise((resolve11) => {
     let done2 = false;
     const finish2 = (v) => {
       if (done2) return;
       done2 = true;
       clearTimeout(timer);
       so.destroy();
-      resolve10(v);
+      resolve11(v);
     };
     const timer = setTimeout(() => finish2(null), timeoutMs);
     timer.unref?.();
@@ -9505,6 +9575,18 @@ function sendHook(socketPath, cwd, build, req, timeoutMs) {
       }
     });
   });
+}
+
+// js/dsh/person.ts
+async function personSaid(authDir, session, observedAt) {
+  const reply = await sendHook(
+    seamSocketPath(authDir),
+    process.cwd(),
+    `v${VERSION}+dsh-person`,
+    { harness: "dsh", event: "PersonSaid", session_id: session, observed_at: observedAt },
+    500
+  ).catch(() => null);
+  return reply?.bound === true ? "taken" : reply?.person_refused ? "refused" : "retry";
 }
 
 // js/dsh/rites.ts
@@ -9881,8 +9963,8 @@ function createRootSeat(ctx, startedAt, authDir, log2) {
 }
 
 // js/shared/covercontract.ts
-import { readFileSync as readFileSync28 } from "node:fs";
-import { join as join23 } from "node:path";
+import { readFileSync as readFileSync28, realpathSync as realpathSync4, statSync as statSync6 } from "node:fs";
+import { dirname as dirname9, isAbsolute, join as join23, relative as relative2, resolve as resolve10 } from "node:path";
 function contractOf(text4, cover = COVER) {
   if (stampOf(text4, cover) === "foreign") return { kind: "foreign" };
   if (repeatedKeys(text4).length) return { kind: "ambiguous" };
@@ -9921,6 +10003,56 @@ function repoContractWarning(dir, lang2) {
     return null;
   }
 }
+function agentsBudgetWarning(bytes, lang2) {
+  return bytes > AGENTS_BUDGET.warnBytes ? wordsIn(CONTRACT_WORDS, lang2).agentsOversize(
+    bytes,
+    AGENTS_BUDGET.maxBytes,
+    AGENTS_BUDGET.warnBytes
+  ) : null;
+}
+function repoAgentsBudgetWarning(dir, lang2, boundRoot) {
+  const roots = [boundRoot, repoRoot(dir)].filter(
+    (d) => typeof d === "string" && d.length > 0
+  );
+  const candidates = [dir, ...roots].filter(
+    (d) => typeof d === "string" && d.length > 0
+  );
+  const canon = (p) => {
+    try {
+      return realpathSync4(p);
+    } catch {
+      return resolve10(p);
+    }
+  };
+  for (const top of roots) {
+    const absTop = canon(top);
+    let cur = canon(dir);
+    while (cur !== absTop) {
+      const parent = dirname9(cur);
+      if (parent === cur) break;
+      const rel = relative2(absTop, cur);
+      if (!rel || rel.startsWith("..") || isAbsolute(rel)) break;
+      candidates.push(cur);
+      cur = parent;
+    }
+  }
+  const seenFiles = /* @__PURE__ */ new Set();
+  let totalBytes = 0;
+  let maxBytes = 0;
+  for (const d of candidates) {
+    try {
+      const realFile = realpathSync4(join23(d, COVER.file));
+      if (seenFiles.has(realFile)) continue;
+      const st = statSync6(realFile);
+      if (!st.isFile()) continue;
+      seenFiles.add(realFile);
+      totalBytes += st.size;
+      if (st.size > maxBytes) maxBytes = st.size;
+    } catch {
+    }
+  }
+  return seenFiles.size > 0 ? agentsBudgetWarning(Math.max(maxBytes, totalBytes), lang2) : null;
+}
 
 // js/dsh/start.ts
 var START_SECTION = "delivery:start";
@@ -9929,6 +10061,7 @@ function startText(dir, source, seat, authDir) {
   if (source !== "startup" && source !== "resume") return null;
   const cover = ritualCover(dir, COVER, authDir);
   const warning = repoContractWarning(dir, cover?.lang);
+  const budgetWarn = cover ? repoAgentsBudgetWarning(dir, cover.lang, cover.root) : null;
   const devCaps = cover ? resolveEffectiveCaps(void 0, dir, authDir) : void 0;
   const capSet = parseCapSet(devCaps);
   const narrow = narrowBriefMode(devCaps);
@@ -9950,7 +10083,7 @@ function startText(dir, source, seat, authDir) {
     mig.dropped.join(", ")
   ) : null;
   const invite = repoSigns(dir, "dsh", REPO_SIGNS, COVER, authDir).verdict === "invite" ? wordsIn(ONBOARD_START, cover?.lang).start() : null;
-  return [warning, start, migWord, invite].filter(Boolean).join("\n\n") || null;
+  return [warning, budgetWarn, start, migWord, invite].filter(Boolean).join("\n\n") || null;
 }
 function putStartWord(agent, source, dir, log2, authDir) {
   const text4 = startText(dir, source, null, authDir);
@@ -10184,6 +10317,7 @@ function createTurnEnds(opts) {
     else if (m?.source?.kind === "user" && !marked(text4) && (opts.watched?.() ?? true)) {
       t.human = true;
       heard = Date.now();
+      opts.person?.();
     }
   }
   function end(reason) {
@@ -10239,6 +10373,32 @@ function apply(ctx) {
   let headless = false;
   let source = null;
   let hearing = null;
+  let eventSession = null;
+  let personAt = null;
+  let sendingPerson = null;
+  let retryPerson = false;
+  function flushPerson(session) {
+    if (sendingPerson) {
+      retryPerson = true;
+      return;
+    }
+    if (!personAt) return;
+    const token = {};
+    sendingPerson = token;
+    void (async () => {
+      const observed = personAt;
+      if (!observed) return;
+      const outcome = await personSaid(authDir, session, observed.at);
+      if (sendingPerson === token && personAt === observed && outcome !== "retry") personAt = null;
+    })().finally(() => {
+      if (sendingPerson !== token) return;
+      sendingPerson = null;
+      if (retryPerson) {
+        retryPerson = false;
+        flushPerson(session);
+      }
+    });
+  }
   const hold = createHold(notDelivered);
   const seenRitesInTurn = /* @__PURE__ */ new Set();
   const turns = createTurnEnds({
@@ -10246,7 +10406,12 @@ function apply(ctx) {
     // A log line, never a turn of the plugin's own (#11362; as OpenCode's turnend.ts). dsh gives
     // no tool reply to ride: tools/post-execute's result has no shape common to every tool.
     wake: (text4) => log2(words(TURN).logged("root", text4)),
-    watched: () => !headless
+    watched: () => !headless,
+    person: () => {
+      if (eventSession && eventSession === raw?.session?.id) {
+        personAt = { at: (/* @__PURE__ */ new Date()).toISOString() };
+      }
+    }
   });
   const route = (m) => agent ? hold.through(m) ?? toTurn(raw, agent.followup, m) : notDelivered("no live agent");
   const first = createFirstStep(route);
@@ -10302,6 +10467,9 @@ function apply(ctx) {
   });
   on("agent/request", async (payload, next) => {
     await seats.request(payload?.agent);
+    if (personAt && payload?.agent === raw && typeof raw?.session?.id === "string") {
+      flushPerson(raw.session.id);
+    }
     return typeof next === "function" ? next() : void 0;
   });
   on("session/disposed", (session) => {
@@ -10310,6 +10478,9 @@ function apply(ctx) {
     hearing = null;
     agent = null;
     raw = null;
+    personAt = null;
+    sendingPerson = null;
+    retryPerson = false;
     hold.end();
     first.end();
     seats.end();
@@ -10371,7 +10542,12 @@ function apply(ctx) {
       seenRitesInTurn.clear();
       hold.turnStarted();
     }
-    turns.onEvent(ev);
+    eventSession = typeof session?.id === "string" ? session.id : null;
+    try {
+      turns.onEvent(ev);
+    } finally {
+      eventSession = null;
+    }
     if (ev?.type !== "compaction/end" || ev.error) return;
     const a = agent;
     if (!a || !hearing) return;
