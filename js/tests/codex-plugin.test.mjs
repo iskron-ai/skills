@@ -56,6 +56,87 @@ const VALIDATOR = join(
 
 const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 
+test("marketplace name alone does not make a foreign cached plugin ours", () => {
+  const home = mkdtempSync(join(tmpdir(), "codex-foreign-cache-"));
+  try {
+    const file = join(home, "hooks.json");
+    const path = join(
+      home,
+      "plugins",
+      "cache",
+      DELIVERY_PLUGIN_NAME,
+      "other-plugin",
+      "v1",
+      "skills",
+      BRIDGE_SKILL,
+      "scripts",
+      BRIDGE_FILE,
+    );
+    const foreign = { command: `node "${path}" codex-hook`, timeout: 8 };
+    writeFileSync(
+      file,
+      JSON.stringify({
+        hooks: {
+          SessionStart: [{ hooks: [foreign] }],
+          SessionEnd: [{ hooks: [foreign] }],
+        },
+      }),
+    );
+    const result = spawnSync(process.execPath, [BUILT_BRIDGE, "codex-hook", "--install"], {
+      env: { ...process.env, HOME: home, CODEX_HOME: home },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const hooks = readJson(file).hooks;
+    assert.deepEqual([hooks.SessionStart.length, hooks.SessionEnd[0].hooks[0].timeout], [2, 8]);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("old cached plugin hooks migrate to the current bridge without duplicates", () => {
+  const home = mkdtempSync(join(tmpdir(), "codex-old-cache-"));
+  try {
+    const file = join(home, "hooks.json");
+    const old = join(
+      home,
+      "plugins",
+      "cache",
+      DELIVERY_PLUGIN_NAME,
+      DELIVERY_PLUGIN_NAME,
+      "old-version",
+      "skills",
+      BRIDGE_SKILL,
+      "scripts",
+      BRIDGE_FILE,
+    );
+    const events = ["SessionStart", "PreToolUse", "PostToolUse", "Stop"];
+    const hooks = Object.fromEntries(
+      events.map((event) => [
+        event,
+        [
+          { hooks: [{ command: `node "${old}" codex-hook`, timeout: 10 }] },
+          { hooks: [{ command: `node "${old}" codex-hook`, timeout: 10 }] },
+        ],
+      ]),
+    );
+    writeFileSync(file, JSON.stringify({ hooks }));
+    const result = spawnSync(process.execPath, [BUILT_BRIDGE, "codex-hook", "--install"], {
+      env: { ...process.env, HOME: home, CODEX_HOME: home },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const updated = readJson(file).hooks;
+    const expected = `node "${join(home, HOME_DIR, HOME_BRIDGE_FILE)}" codex-hook`;
+    for (const event of events) {
+      assert.equal(updated[event].length, 1);
+      assert.equal(updated[event][0].hooks[0].command, expected);
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("a foreign bridge with the delivered filename is not ours", () => {
   const home = mkdtempSync(join(tmpdir(), "codex-hook-foreign-"));
   const foreign = {
@@ -92,7 +173,7 @@ test("installer preserves foreign codex-hook commands and migrates only its own"
   const foreign = { type: "command", command: "node /opt/other-tool.mjs codex-hook", timeout: 8 };
   const old = {
     type: "command",
-    command: 'node "/old path/iskron/skills/establish-mcp/scripts/iskron.mjs" codex-hook',
+    command: `node "${join(home, "plugins", "cache", DELIVERY_PLUGIN_NAME, DELIVERY_PLUGIN_NAME, "old", "skills", BRIDGE_SKILL, "scripts", BRIDGE_FILE)}" codex-hook`,
     timeout: 30,
   };
   try {
@@ -131,7 +212,18 @@ test("recognizes the home and installed plugin paths, not lookalike paths", () =
   const home = mkdtempSync(join(tmpdir(), "codex-hook-paths-"));
   const commands = [
     join(homedir(), HOME_DIR, HOME_BRIDGE_FILE),
-    join("/plugins", DELIVERY_PLUGIN_NAME, "v1", "skills", BRIDGE_SKILL, "scripts", BRIDGE_FILE),
+    join(
+      home,
+      "plugins",
+      "cache",
+      "market",
+      DELIVERY_PLUGIN_NAME,
+      "v1",
+      "skills",
+      BRIDGE_SKILL,
+      "scripts",
+      BRIDGE_FILE,
+    ),
     join(
       "/plugins",
       `${DELIVERY_PLUGIN_NAME}-other`,
@@ -162,7 +254,7 @@ test("recognizes the home and installed plugin paths, not lookalike paths", () =
     installCodexHooks(home, "/current/bridge.mjs");
     assert.deepEqual(
       readJson(file).hooks.SessionEnd[0].hooks.map((hook) => hook.timeout),
-      [3, 3, 30, 30],
+      [3, 30, 30],
     );
   } finally {
     rmSync(home, { recursive: true, force: true });

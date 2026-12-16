@@ -3,7 +3,7 @@
 // PostToolUse and Stop via the machine daemon with local fallback, and merges into hooks.json.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, normalize, sep } from "node:path";
+import { join, normalize, relative, sep } from "node:path";
 
 import {
   BRIDGE_FILE,
@@ -91,37 +91,47 @@ export function installCodexHooks(codexHome: string, bridgePath: string): string
     const path = normalize(match[1] || match[2] || match[3]);
     if (path === normalize(bridgePath) || path === join(homedir(), HOME_DIR, HOME_BRIDGE_FILE))
       return true;
-    if (!isAbsolute(path)) return false;
-    const parts = path.split(sep);
-    const suffix = ["skills", BRIDGE_SKILL, "scripts", BRIDGE_FILE];
+    const parts = relative(join(codexHome, "plugins", "cache"), path).split(sep);
     return (
-      suffix.every((part, i) => parts[parts.length - suffix.length + i] === part) &&
-      parts.slice(0, -suffix.length).includes(PLUGIN_NAME)
+      parts.length === 7 &&
+      !!parts[0] &&
+      parts[0] !== ".." &&
+      parts[1] === PLUGIN_NAME &&
+      !!parts[2] &&
+      parts[2] !== ".." &&
+      ["skills", BRIDGE_SKILL, "scripts", BRIDGE_FILE].every((part, i) => parts[i + 3] === part)
     );
   };
-  for (const ev of ["SessionStart", "PreToolUse", "PostToolUse", "Stop"] as const) {
+  for (const ev of ["SessionStart", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"] as const) {
     const list = Array.isArray(hooks[ev]) ? hooks[ev] : [];
-    const present = list.some((e) =>
-      ((e as { hooks?: { command?: unknown }[] })?.hooks ?? []).some((h) =>
-        isOwnCommand(h?.command),
-      ),
-    );
-    if (!present)
-      list.push({ hooks: [{ type: "command", command: cmd, timeout: hookTimeoutSec(ev) }] });
-    hooks[ev] = list;
-  }
-  if (Array.isArray(hooks.SessionEnd)) {
-    for (const entry of hooks.SessionEnd) {
-      for (const h of (entry as { hooks?: { command?: unknown; timeout?: unknown }[] })?.hooks ??
-        []) {
-        if (
-          isOwnCommand(h?.command) &&
-          (typeof h.timeout !== "number" || h.timeout > CODEX_SESSION_END_MAX_TIMEOUT_SEC)
-        ) {
-          h.timeout = CODEX_SESSION_END_MAX_TIMEOUT_SEC;
+    let present = false;
+    const updated = list.flatMap((entry) => {
+      if (!entry || typeof entry !== "object") return [entry];
+      const group = entry as { hooks?: { command?: unknown; timeout?: unknown }[] };
+      if (!Array.isArray(group.hooks)) return [entry];
+      let removed = false;
+      const items = group.hooks.filter((h) => {
+        if (!isOwnCommand(h?.command)) return true;
+        if (present) {
+          removed = true;
+          return false;
         }
-      }
+        present = true;
+        h.command = cmd;
+        if (
+          ev === "SessionEnd" &&
+          (typeof h.timeout !== "number" || h.timeout > CODEX_SESSION_END_MAX_TIMEOUT_SEC)
+        )
+          h.timeout = CODEX_SESSION_END_MAX_TIMEOUT_SEC;
+        return true;
+      });
+      if (!removed) return [entry];
+      return items.length ? [{ ...group, hooks: items }] : [];
+    });
+    if (!present && ev !== "SessionEnd") {
+      updated.push({ hooks: [{ type: "command", command: cmd, timeout: hookTimeoutSec(ev) }] });
     }
+    if (ev !== "SessionEnd" || Array.isArray(hooks[ev])) hooks[ev] = updated;
   }
   writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
   return file;
