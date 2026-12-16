@@ -98,11 +98,11 @@ test("#13217 & #13218: dshBrief/dshContinue keep graph_collab free of oracle and
   for (const mode of ["oracle_collab", "oracle_case"]) {
     assert.match(
       ORCHESTRA.ru.dshBrief(REALM, 931, ROOM, mode),
-      /по\s+одному\s+узлу\s+#N[\s\S]*таймер\S*\s+schedule/i,
+      /связи\s+раньше\s+текста[\s\S]*таймер\S*\s+schedule/i,
     );
     assert.match(
       ORCHESTRA.en.dshBrief(REALM, 931, ROOM, mode),
-      /one\s+#N\s+node\s+per\s+iskron_oracle[\s\S]*schedule\s+timers/i,
+      /connections\s+before\s+text[\s\S]*schedule\s+timers/i,
     );
   }
   for (const l of ["ru", "en"]) {
@@ -113,8 +113,8 @@ test("#13217 & #13218: dshBrief/dshContinue keep graph_collab free of oracle and
     const md = skill(n);
     assert.match(
       md,
-      /строго\s+один\s+(?:известн\S*\s+)?узел\s+`?#N`?/i,
-      `${n}: strictly 1 known #N`,
+      /связи\s+раньше\s+текста[\s\S]*вместе\s+с\s+его\s+задетыми\s+связями/i,
+      `${n}: connections before text with links/relays/neighbors`,
     );
     assert.doesNotMatch(md, /(?:#|№)\d+/, `${n}: zero internal numeric seq literals`);
   }

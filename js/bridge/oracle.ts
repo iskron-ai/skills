@@ -1,6 +1,6 @@
 // Graph oracle execution engine inside the bridge: enriches client_context and delegates upstream
 // to nks-mcp when available, falling back seamlessly to the local Triputi engine
-// (graph @nks/nks-dev: #672, #4322, #6075, #12886, #12951–#12956, #12972–#12976, #12983–#12994).
+// (graph @nks/nks-dev: #672, #4322, #6075, #12886, #12951–#12956, #12972–#12976, #12983–#12994, #13260).
 import {
   extractCaseRefs,
   method,
@@ -43,7 +43,10 @@ import {
 import { inquiryText, withPendulum } from "./oracle-pendulum.ts";
 import { completeWithTier, type ModelTier } from "./oracle-router.ts";
 import {
+  assembleOraclePrefetch,
+  buildOracleUserEnvelope,
   callUpstreamMediator,
+  clipOraclePrefetchText,
   ensureUpstreamSchemas,
   ESCALATE_TOOL,
   extractRefs,
@@ -143,10 +146,14 @@ export async function runOracleCall(
   if (settledUpstream) return settledUpstream;
 
   const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
-  const explicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))].slice(0, 8);
+  const allExplicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))];
+  const explicitIds = allExplicitIds.slice(0, 8);
+  const holonId = String(ctx.holon ?? "").replace(/^#/, "");
+  const nonHolonIds = allExplicitIds.filter((id) => id !== holonId);
+  const orientAnchorIds = nonHolonIds.slice(0, 3);
+  const skippedOrientIds = nonHolonIds.slice(3);
   const readSet = new Set<string>(explicitIds);
   const writtenSet = new Set<string>();
-  let sawTruncatedConnections = false;
   const cacheKey = `${effectiveAuthDir}:${CFG.serverUrl}:${realm}:${ctx.holon ?? "root"}`;
   const cachedOrient = orientCache.get(cacheKey);
   const orientPromise =
@@ -156,25 +163,28 @@ export async function runOracleCall(
           if (!r.isError) orientCache.set(cacheKey, { at: Date.now(), text: r.text });
           return r.text;
         });
-  const [orientText, semanticRes, ...anchorLooks] = await Promise.all([
+  const [orientText, semanticRes, anchorLooks, anchorOrients] = await Promise.all([
     orientPromise,
     searchQuery ? callTool(tool("semantic_search"), { realm, q: searchQuery, limit: 6 }) : null,
-    ...explicitIds.map((node_id) => callTool(tool("look"), { realm, node_id })),
+    Promise.all(explicitIds.map((node_id) => callTool(tool("look"), { realm, node_id }))),
+    Promise.all(
+      orientAnchorIds.map(async (node_id) => ({
+        node_id,
+        res: await callTool(tool("orient"), { realm, focus: `#${node_id}` }),
+      })),
+    ),
   ]);
-  for (const l of anchorLooks) {
-    if (!l.isError && ORACLE_PATTERNS.truncatedPage.test(l.text)) sawTruncatedConnections = true;
-  }
-
-  const prefetchBlocks = [
-    `[Graph=${realm}${ctx.holon ? ` Area=#${ctx.holon}` : ""}${ctx.role ? ` Role=#${ctx.role}` : ""}${ctx.seat ? ` Seat=${ctx.seat}` : ""}]`,
-    `--- Orient ---\n${orientText.slice(0, 3200)}`,
-    ...(semanticRes && !semanticRes.isError
-      ? [`--- Semantic candidates ---\n${semanticRes.text.slice(0, 1800)}`]
-      : []),
-    ...anchorLooks
-      .filter((l) => !l.isError)
-      .map((l) => `--- Anchor card ---\n${l.text.slice(0, 2400)}`),
-  ];
+  const prefetched = assembleOraclePrefetch({
+    realm,
+    ctx,
+    orientText,
+    semanticRes,
+    anchorLooks,
+    anchorOrients,
+    skippedOrientIds,
+  });
+  let sawTruncatedConnections = prefetched.sawTruncated;
+  const prefetchBlocks = prefetched.blocks;
 
   const decisionSignals = [
     semanticRes && !semanticRes.isError ? semanticRes.text.slice(0, 600) : "",
@@ -251,28 +261,11 @@ export async function runOracleCall(
     .map((n) => schemas.get(n))
     .filter((s): s is CachedToolSchema => Boolean(s))
     .map((s) => toToolDef(s, !canWrite));
-  const historyBlock = ctx.history.length
-    ? ctx.history
-        .map(
-          (h, i) =>
-            `#${i + 1} [${h.mode}] caller: ${h.intent}\n   oracle: ${h.answer.slice(0, 360)}`,
-        )
-        .join("\n")
-    : "(first turn in this session)";
-  const realityBlock = [
-    ctx.gitSummary && `Git worktree:\n${ctx.gitSummary}`,
-    ctx.transcriptTail && `Session dialogue tail:\n${ctx.transcriptTail}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  const userEnvelope = [
-    `Three-part inquiry (Triputi):\n- Subject (what): ${what}\n- Purpose (why): ${why || "(not specified)"}\n- Provenance (how known / authority): ${provenance || "(not yet verified)"}\n- Show numeric IDs (#N, №N) in prose: ${showRefs ? "yes" : "no (conversational memory surface)"}`,
-    `--- Dialogue history with this session ---\n${historyBlock}`,
-    realityBlock && `--- Session reality window ---\n${realityBlock}`,
-    `--- Graph prefetch ---\n${prefetchBlocks.join("\n\n")}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  const userEnvelope = buildOracleUserEnvelope(
+    ctx,
+    { what, why, provenance, showRefs },
+    prefetchBlocks,
+  );
 
   const usedModels: string[] = plan.decisionModel ? [plan.decisionModel] : [];
   let totalSteps = 0;
@@ -341,9 +334,14 @@ export async function runOracleCall(
           continue;
         }
         const mcpAns = await callTool(tc.function.name, parsedArgs);
-        if (!mcpAns.isError && ORACLE_PATTERNS.truncatedPage.test(mcpAns.text)) {
-          sawTruncatedConnections = true;
-        }
+        const clippedAns = !mcpAns.isError
+          ? clipOraclePrefetchText(
+              mcpAns.text,
+              6000,
+              tc.function.name === tool("orient") || tc.function.name === tool("look"),
+            )
+          : { text: mcpAns.text.slice(0, 6000), truncated: false };
+        if (clippedAns.truncated) sawTruncatedConnections = true;
         const isWrite = isOracleWriteCall(tc.function.name, parsedArgs);
         for (const r of extractRefs(JSON.stringify(parsedArgs))) readSet.add(r);
         if (isWrite && !mcpAns.isError) {
@@ -357,7 +355,7 @@ export async function runOracleCall(
         messages.push({
           role: "tool",
           tool_call_id: tc.id,
-          content: mcpAns.text.slice(0, 6000) + warnTail,
+          content: clippedAns.text + warnTail,
         });
       }
     }

@@ -186,8 +186,10 @@ export async function decideOraclePlan(
           ORACLE_SKILL_SLICES.includes(s as OracleSkillSlice),
         )
       : [];
+    const primarySlice = base.slices[0];
     const mergedSlices = [
       ...new Set([
+        ...(primarySlice ? [primarySlice] : []),
         ...rawSlices,
         ...(["record", "design", "reconcile"].includes(branch) ? (["writing"] as const) : []),
       ]),

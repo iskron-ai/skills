@@ -3,12 +3,15 @@
 // evaluation and automatic `attrs.repository` backfill on the first git push after `origin` appears.
 import { standingRites } from "../cli/hookkinds.ts";
 import { lastTurn } from "../cli/turnread.ts";
-import { tool } from "../delivery/index.ts";
+import { COVER, LANGS, tool } from "../delivery/index.ts";
 import { backfillLocalOrigin } from "../shared/binding.ts";
+import { repoAgentsBudgetWarning } from "../shared/covercontract.ts";
+import { forcedLang, type Lang } from "../shared/lang.ts";
 import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
 import { isNarrowMediatorCaps, resolveEffectiveCaps } from "../shared/mediator-lifecycle.ts";
 import { isDelegatedHookPayload } from "../shared/memory-hook-spawn.ts";
 import { repoRoot } from "../shared/reposigns.ts";
+import { ritualCover } from "../shared/ritualcover.ts";
 import { pushed } from "../shared/ritualjudge.ts";
 import { runIn } from "../shared/scope.ts";
 import type {
@@ -204,11 +207,32 @@ export function handleDaemonHook(
     }
   }
 
-  const mergedMessages = [...(base.messages ?? []), ...(evaluated?.messages ?? [])];
+  const mergedMessages = [
+    ...new Set([
+      ...(base.messages ?? []),
+      ...sessionStartAgentsWarnings(life, dir, authDir),
+      ...(evaluated?.messages ?? []),
+    ]),
+  ];
   return {
     ...base,
     ...evaluated,
     ...(mergedMessages.length ? { messages: mergedMessages } : {}),
     evaluated: true,
   };
+}
+
+function sessionStartAgentsWarnings(
+  req: SeamLifecycleHookRequest,
+  dir: string,
+  authDir: string,
+): string[] {
+  if (req.event !== "SessionStart" || (req.source || "startup") === "compact") return [];
+  const cover = ritualCover(dir, COVER, authDir);
+  if (!cover) return [];
+  const reqLang: Lang | undefined = (LANGS as readonly string[]).includes(req.lang ?? "")
+    ? (req.lang as Lang)
+    : undefined;
+  const warning = repoAgentsBudgetWarning(dir, reqLang ?? forcedLang() ?? cover.lang, cover.root);
+  return warning ? [warning] : [];
 }

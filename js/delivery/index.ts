@@ -2,7 +2,7 @@
 // поставка отличается, — этим одним путём. Порядок — по пути файла: язык, формы
 // прозы сервера (patterns/), имя продукта, протокол, версия, слова (words/).
 export { CONTEXT_DOOR, CONTEXT_GATE } from "./context-gate.ts";
-export { CONTRACT_SUPPORT, CONTRACT_WORDS } from "./contract.ts";
+export { AGENTS_BUDGET, CONTRACT_SUPPORT, CONTRACT_WORDS } from "./contract.ts";
 export { DEFAULT_LANG, type Lang, langOfServer, LANGS } from "./lang.ts";
 export {
   type DirectReplyAddress,

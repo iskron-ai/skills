@@ -10,7 +10,17 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { ORCHESTRA } from "../delivery/words/orchestra.ts";
+import { decideOraclePlan } from "../bridge/oracle-decision.ts";
+import { guardSecretaryInnerCall } from "../bridge/secretary-guard.ts";
+import {
+  ORACLE_PROMPTS,
+  ORACLE_SKILL_SLICES,
+  ORACLE_WORDS,
+  ORCHESTRA,
+  SECRETARY_PROMPTS,
+  SECRETARY_WORDS,
+} from "../delivery/index.ts";
+import { setLang } from "../shared/lang.ts";
 import { startFakeNks } from "./fake-nks.mjs";
 import { alive, daemonPids } from "./mux-kit.mjs";
 import { FILE, NODE, PAT, textOf, until } from "./ownseat-kit.mjs";
@@ -256,7 +266,7 @@ test("#13220: SIGTERM & planned handover drain mediators past HANDOVER_WAIT_MS, 
   assert.match(rawAns.error.message, /OUTCOME IS UNKNOWN|broke before the answer/i);
 });
 
-test("#13219: sequential 1-call-per-turn oracle discipline, no-neighbor default, clean write provenance, and TimerCondition rule", () => {
+test("#13219 & #13260: sequential 1-call-per-turn oracle discipline, restored topology (no anti-neighbor crutches), semantic nests, full ledger methodology, and TimerCondition rule", () => {
   const skill = (n) => readFileSync(join(ROOT, "skills", n, "SKILL.md"), "utf8");
   const REALM = "@nks/nks-dev";
   const ROOM = "7ebd3132-4041-4ea7-a4e0-45663d895692";
@@ -265,14 +275,16 @@ test("#13219: sequential 1-call-per-turn oracle discipline, no-neighbor default,
     const en = ORCHESTRA.en.dshBrief(REALM, 2816, ROOM, mode);
     assert.match(
       ru,
-      /по\s+одному\s+узлу\s+#N[\s\S]*без\s+параллельн\S*\s+веер|не\s+более\s+одного\s+вызова\s+iskron_oracle\s+за\s+ход/i,
+      /не\s+более\s+одного\s+последовательного\s+вызова\s+iskron_oracle\s+за\s+ход/i,
     );
-    assert.match(ru, /без\s+обхода\s+сосед/i);
+    assert.match(ru, /связи\s+раньше\s+текста[\s\S]*вместе\s+с\s+его\s+задетыми\s+связями/i);
+    assert.doesNotMatch(ru, /без\s+обхода\s+сосед/i);
+    assert.match(en, /at\s+most\s+one\s+sequential\s+iskron_oracle\s+call\s+per\s+model\s+turn/i);
     assert.match(
       en,
-      /one\s+#N\s+node\s+per\s+iskron_oracle[\s\S]*(?:one\s+iskron_oracle\s+call\s+per\s+turn|no\s+parallel)/i,
+      /connections\s+before\s+text[\s\S]*affected\s+links,\s+relays,\s+and\s+neighbors/i,
     );
-    assert.match(en, /without\s+walking\s+neighbor/i);
+    assert.doesNotMatch(en, /without\s+walking\s+neighbor/i);
   }
   for (const l of ["ru", "en"]) {
     assert.doesNotMatch(ORCHESTRA[l].dshBrief(REALM, 931, ROOM, "graph_collab"), /oracle/i);
@@ -283,13 +295,69 @@ test("#13219: sequential 1-call-per-turn oracle discipline, no-neighbor default,
     assert.doesNotMatch(md, /параллельно\s+или\s+последовательно|в\s+том\s+числе\s+параллельно/i);
     assert.match(
       md,
-      /не\s+более\s+одного\s+вызова\s+`?iskron_oracle`?\s+за\s+ход|без\s+параллельного\s+веера/i,
+      /не\s+более\s+одного\s+последовательного\s+вызова\s+`?iskron_oracle`?\s+за\s+ход|без\s+параллельного\s+веера/i,
     );
-    assert.match(md, /без\s+обхода\s+сосед/i);
-    assert.match(md, /посторонн\S*\s+номер\S*\s+`?#M`?\s+в\s+`?provenance`?/i);
+    assert.doesNotMatch(md, /без\s+обхода\s+сосед/i);
+    assert.doesNotMatch(md, /посторонн\S*\s+номер\S*\s+`?#M`?/i);
+    assert.match(md, /раскладыва\S*\s+нов\S*\s+переход\S*[\s\S]{0,140}в\s+собственн\S*\s+узлы/i);
     assert.doesNotMatch(md, /(?:#|№)\d+/);
   }
+  assert.doesNotMatch(skill("collab"), /(?:#|№)\d+/);
   assert.match(skill("work"), /TimerCondition/);
+
+  // Semantic nests restored on agent-facing & mediator-facing surfaces (#13260):
+  for (const lang of ["ru", "en"]) {
+    const desc = ORACLE_WORDS[lang].description();
+    for (const nest of [
+      "kriyā",
+      "φαινόμενον",
+      "物 ding",
+      "勢 sachverhalt",
+      "名 sinn",
+      "理 bildung",
+      "行 vollzug",
+      "法 grundsatz",
+      "vimarśa",
+      "kartā",
+      "主 svatantra",
+      "能 adhikarin",
+      "象 pratibimba",
+      "客 agantuka",
+      "holon ὅλον",
+      "变化 biànhuà",
+    ]) {
+      assert.ok(desc.includes(nest), `ORACLE_WORDS.${lang}.description missing ${nest}`);
+      assert.ok(skill("oracle").includes(nest), `skills/oracle/SKILL.md missing ${nest}`);
+    }
+    for (const slice of ORACLE_SKILL_SLICES) {
+      const text = ORACLE_PROMPTS[lang].skillSlice(slice);
+      assert.ok(text.split("\n").length >= 4, `${lang} slice ${slice} must be expanded`);
+    }
+    assert.match(
+      ORACLE_PROMPTS[lang].skillSlice("writing"),
+      /vikalpa[\s\S]*badhita[\s\S]*anagata\s*\+\s*upeksha/i,
+    );
+    assert.match(ORACLE_PROMPTS[lang].skillSlice("writing"), /象\s*pratibimba[\s\S]*posed_to/i);
+    assert.match(ORACLE_PROMPTS[lang].skillSlice("weaving"), /contains/i);
+    assert.match(ORACLE_PROMPTS[lang].skillSlice("design"), /мотивац|motivation/i);
+    assert.match(
+      ORACLE_PROMPTS[lang].skillSlice("inquiry"),
+      /virodha[\s\S]*visarjana[\s\S]*upeksha/i,
+    );
+
+    // Full Ledger Methodology restored on secretary surfaces (#13260):
+    const secDesc = SECRETARY_WORDS[lang].description();
+    const secSys = SECRETARY_PROMPTS[lang].system(true, true);
+    assert.match(secDesc, /гроссбух|ledger/i);
+    assert.match(secDesc, /assignment/i);
+    assert.match(secSys, /kalpita/i);
+    assert.match(secSys, /\[N\]/);
+  }
+  assert.match(skill("collab"), /гроссбух\s+переходов\s+состояния/i);
+  assert.match(
+    skill("collab"),
+    /оценк\S*\s+обстановки[\s\S]*`?kalpita`?[\s\S]*признак\s+фальсификации/i,
+  );
 });
 
 // Mock provenance (#3600 rows 5–6):
@@ -593,4 +661,440 @@ test("#13231: root session & local oracle cannot create, update, batch(update_no
   assert.equal(updatedCount, 1);
   assert.equal(batchCount, 1);
   assert.equal(histMutCount, 1);
+});
+
+test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(focus='#N') alongside look (first 3 non-holon refs + truncatedPage) and secretary guard blocks bare numeric [N] keys & unbounded history", async (t) => {
+  const resolveOwn = async () => "tester";
+  try {
+    for (const l of ["ru", "en"]) {
+      setLang(l);
+      for (const badKey of ["7", "[7]", " 42 ", "[108]"]) {
+        const lineErr = await guardSecretaryInnerCall(
+          "iskron_case",
+          { action: "line", room: "6584", key: badKey, done: "Шаг", verdict: "partial" },
+          true,
+          resolveOwn,
+        );
+        assert.ok(lineErr, `line with key=${badKey} (${l}) must be rejected`);
+        assert.match(lineErr, /\[N\]/);
+        const askErr = await guardSecretaryInnerCall(
+          "iskron_case",
+          {
+            action: "ask",
+            room: "6584",
+            karta: 48,
+            key: badKey,
+            text: "Берёшь объём?",
+            payload: { form: "assignment" },
+          },
+          true,
+          resolveOwn,
+        );
+        assert.ok(askErr, `ask with key=${badKey} (${l}) must be rejected`);
+        assert.match(askErr, /\[N\]/);
+        const histNumErr = await guardSecretaryInnerCall(
+          "iskron_case",
+          { action: "history", room: "6584", key: badKey },
+          false,
+          resolveOwn,
+        );
+        assert.ok(histNumErr, `history with numeric key=${badKey} (${l}) must be rejected`);
+        assert.match(histNumErr, /\[N\]/);
+      }
+      for (const badHist of [
+        { action: "history", room: "6584" },
+        { action: "history", room: "6584", since: 0 },
+        { action: "history", room: "6584", from_start: true },
+        { action: "history", room: "6584", key: "бюджет AGENTS.md", from_start: true },
+        { action: "history", room: "6584", since: 15, from_start: true },
+      ]) {
+        const histErr = await guardSecretaryInnerCall("iskron_case", badHist, false, resolveOwn);
+        assert.ok(histErr, `unbounded history ${JSON.stringify(badHist)} (${l}) must be rejected`);
+        assert.match(histErr, /action="read"[\s\S]*since/);
+      }
+    }
+  } finally {
+    setLang("ru");
+  }
+
+  for (const okArgs of [
+    { action: "line", room: "6584", key: "бюджет AGENTS.md", done: "Сжал", verdict: "ok" },
+    { action: "line", room: "6584", key: "#13260 канон гроссбуха", done: "Вернул", verdict: "ok" },
+    { action: "ask", room: "6584", karta: 48, key: "схема API", text: "Берёшь?" },
+    { action: "history", room: "6584", key: "бюджет AGENTS.md" },
+    { action: "history", room: "6584", since: 15 },
+  ]) {
+    const allowed = await guardSecretaryInnerCall("iskron_case", okArgs, true, resolveOwn);
+    assert.equal(allowed, null, `expected null for ${JSON.stringify(okArgs)}, got ${allowed}`);
+  }
+
+  const orientFocuses = [];
+  const lookIds = [];
+  const executedCaseCalls = [];
+  let longOrientMode = false;
+  const fake = await startFakeNks({
+    pat: PAT,
+    callResults: {
+      iskron_orient: (msg) => {
+        const a = msg.params?.arguments ?? {};
+        if (a.lens === "board") {
+          return { content: [{ type: "text", text: "Доска роли #931: пусто" }] };
+        }
+        const focus = String(a.focus ?? "root");
+        orientFocuses.push(focus);
+        if (longOrientMode) {
+          return {
+            content: [{ type: "text", text: `Связи ${focus}: ${"а→б ".repeat(1400)}` }],
+          };
+        }
+        if (focus === "#12987") {
+          return {
+            isError: true,
+            content: [{ type: "text", text: "Ошибка: временный сбой orient #12987" }],
+          };
+        }
+        const text =
+          focus === "#13260"
+            ? "Окрестность #13260: #13258 —связан→ #13260"
+            : `Окрестность ${focus}: связи узла ${focus}`;
+        return { content: [{ type: "text", text }] };
+      },
+      iskron_look: (msg) => {
+        const id = String(msg.params?.arguments?.node_id ?? "");
+        lookIds.push(id);
+        return { content: [{ type: "text", text: `Карточка #${id.replace(/^#/, "")} (v1)` }] };
+      },
+      iskron_semantic_search: () => ({ content: [{ type: "text", text: "Кандидат #13260" }] }),
+      iskron_case: (msg) => {
+        const a = msg.params?.arguments ?? {};
+        executedCaseCalls.push(a);
+        if (a.action === "mine") {
+          return { content: [{ type: "text", text: "№6584 «Канон узкого режима»" }] };
+        }
+        if (a.action === "read") {
+          return {
+            content: [{ type: "text", text: "Сводка №6584: [бюджет AGENTS.md] на #931" }],
+          };
+        }
+        return { content: [{ type: "text", text: `Записано: ${a.action} (${a.key ?? ""})` }] };
+      },
+    },
+  });
+  Object.assign(fake.state, {
+    tools: "orient,look,semantic_search,search,case,channel,stand"
+      .split(",")
+      .map((s) => ({ name: `iskron_${s}`, description: s, inputSchema: { type: "object" } })),
+    structured: true,
+  });
+
+  const oracleUserPrompts = [];
+  const collabToolFeedback = [];
+  let collabTurn = 0;
+  const llm = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      res.setHeader("content-type", "application/json");
+      if (req.url?.startsWith("/api/models/v1/models")) {
+        res.end(JSON.stringify({ data: [{ id: "deepseek-v4.1-flash" }] }));
+        return;
+      }
+      const parsed = JSON.parse(body || "{}");
+      const msgs = parsed.messages ?? [];
+      const sys = String(msgs[0]?.content ?? "");
+      if (sys.includes("Decision Model") || sys.includes("Модель Решений")) {
+        res.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    branch: "impact",
+                    attention: "reflection",
+                    slices: ["recall", "weaving", "inquiry", "entry"],
+                    tier: "critique",
+                    agent_capsule: "none",
+                    search_phrase: "",
+                    rationale: "custom slices test",
+                  }),
+                },
+              },
+            ],
+          }),
+        );
+        return;
+      }
+      if (sys.includes("оракул") || sys.includes("oracle")) {
+        oracleUserPrompts.push(String(msgs[1]?.content ?? ""));
+        res.end(
+          JSON.stringify({
+            choices: [{ message: { content: "Связи #13258 и #13260 в контуре #4057 проверены." } }],
+          }),
+        );
+        return;
+      }
+      for (const m of msgs) {
+        if (m.role === "tool" && typeof m.content === "string") collabToolFeedback.push(m.content);
+      }
+      collabTurn++;
+      if (collabTurn === 1) {
+        res.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: null,
+                  tool_calls: [
+                    {
+                      id: "tc-hist-unbounded",
+                      type: "function",
+                      function: {
+                        name: "iskron_case",
+                        arguments: JSON.stringify({
+                          action: "history",
+                          room: "№6584",
+                          key: "бюджет AGENTS.md",
+                          from_start: true,
+                        }),
+                      },
+                    },
+                    {
+                      id: "tc-line-num",
+                      type: "function",
+                      function: {
+                        name: "iskron_case",
+                        arguments: JSON.stringify({
+                          action: "line",
+                          room: "№6584",
+                          key: "7",
+                          done: "Сжал AGENTS.md",
+                          verdict: "ok",
+                        }),
+                      },
+                    },
+                    {
+                      id: "tc-ask-num",
+                      type: "function",
+                      function: {
+                        name: "iskron_case",
+                        arguments: JSON.stringify({
+                          action: "ask",
+                          room: "№6584",
+                          karta: 48,
+                          key: "[12]",
+                          text: "Примешь проверку?",
+                          payload: { form: "assignment" },
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        );
+        return;
+      }
+      if (collabTurn === 2) {
+        res.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: null,
+                  tool_calls: [
+                    {
+                      id: "tc-line-named",
+                      type: "function",
+                      function: {
+                        name: "iskron_case",
+                        arguments: JSON.stringify({
+                          action: "line",
+                          room: "№6584",
+                          key: "бюджет AGENTS.md",
+                          done: "Сжал AGENTS.md до 23.4 КБ",
+                          verdict: "ok",
+                          note: "make check",
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        );
+        return;
+      }
+      res.end(
+        JSON.stringify({
+          choices: [
+            { message: { content: "Строка по теме «бюджет AGENTS.md» записана в №6584." } },
+          ],
+        }),
+      );
+    });
+  });
+  await new Promise((r) => llm.listen(0, "127.0.0.1", r));
+
+  const box = mkdtempSync(join(tmpdir(), "iter6-13260-"));
+  const [authDir, cwd] = [join(box, "auth"), join(box, "repo")];
+  for (const d of [authDir, cwd]) mkdirSync(d, { recursive: true });
+  writeFileSync(
+    join(cwd, ".iskron.yaml"),
+    "graph: '@nks/nks-dev'\nholon: '4057'\nagent_role: '931'\n",
+  );
+  const env = {
+    ...process.env,
+    ISKRON_BRIDGE_AUTH_DIR: authDir,
+    ISKRON_BRIDGE_TOKEN: PAT,
+    ISKRON_BRIDGE_NO_BROWSER: "1",
+    ISKRON_BRIDGE_NO_DAEMON: "1",
+    ISKRON_BRIDGE_NO_UPDATE: "1",
+    ISKRON_ORACLE_LOCAL_ONLY: "1",
+    ISKRON_ORACLE_DECISION_MODE: "heuristic",
+    ISKRON_ORACLE_API_BASE: `http://127.0.0.1:${llm.address().port}/api`,
+  };
+  const narrow = spawnThin(FILE, fake.mcpUrl, authDir, cwd, env, [
+    "--capabilities",
+    "oracle,collab",
+  ]);
+  t.after(async () => {
+    await narrow.stop();
+    llm.closeAllConnections?.();
+    llm.close();
+    await fake.stop();
+    rmSync(box, { recursive: true, force: true });
+  });
+  await init(narrow);
+  const stood = await narrow.call("tools/call", {
+    name: "iskron_stand",
+    arguments: { realm: "@nks/nks-dev", karta: "#931", name: "iter6-13260", status: "проба" },
+  });
+  assert.ok(!stood.result?.isError, textOf(stood));
+
+  // 1. Local oracle prefetches orient(focus="#N") alongside look for the first 3 non-holon explicitIds:
+  const oraAns = await narrow.call("tools/call", {
+    name: "iskron_oracle",
+    arguments: {
+      realm: "@nks/nks-dev",
+      what: "Проверь связи #4057, #13258, #13260, #12987 и #13200",
+      why: "убедиться в целостности эстафет перед правкой",
+      provenance: "проба",
+    },
+  });
+  assert.ok(!oraAns.result?.isError, textOf(oraAns));
+  assert.deepEqual(lookIds.sort(), ["12987", "13200", "13258", "13260", "4057"]);
+  assert.ok(orientFocuses.includes("4057"), `expected area orient 4057, got ${orientFocuses}`);
+  for (const expectedFocus of ["#13258", "#13260", "#12987"]) {
+    assert.ok(
+      orientFocuses.includes(expectedFocus),
+      `expected anchor orient ${expectedFocus}, got ${JSON.stringify(orientFocuses)}`,
+    );
+  }
+  assert.ok(!orientFocuses.includes("#4057"), "ctx.holon must not be prefetched twice as #4057");
+  assert.ok(!orientFocuses.includes("#13200"), "anchor orient prefetch must cap at first 3 IDs");
+  assert.equal(oracleUserPrompts.length, 1);
+  assert.match(oracleUserPrompts[0], /--- Anchor card ---/);
+  assert.match(oracleUserPrompts[0], /--- Anchor neighborhood \(#13258\) ---/);
+  assert.match(oracleUserPrompts[0], /--- Anchor neighborhood \(#13260\) ---/);
+  assert.match(
+    oracleUserPrompts[0],
+    /--- Unread or failed neighborhoods \(inspect via orient if needed\) ---\n#12987: orient error\n#13200: not prefetched \(limit 3\)/,
+  );
+  assert.ok(
+    textOf(oraAns).includes(ORACLE_WORDS.ru.completenessNote(true)),
+    `skipped (>3) / failed anchor neighborhood must append completenessNote even without '… ещё N': ${textOf(oraAns)}`,
+  );
+
+  // 1b. Long orient (> 4800 chars) WITHOUT '… ещё N' and <= 3 anchors appends explicit truncation footer + completenessNote:
+  longOrientMode = true;
+  const oraLongAns = await narrow.call("tools/call", {
+    name: "iskron_oracle",
+    arguments: {
+      realm: "@nks/nks-dev",
+      what: "Проверь длинную окрестность #13258",
+      why: "проверка локального усечения без маркера сервера",
+      provenance: "проба",
+    },
+  });
+  longOrientMode = false;
+  assert.ok(!oraLongAns.result?.isError, textOf(oraLongAns));
+  assert.equal(oracleUserPrompts.length, 2);
+  assert.match(
+    oracleUserPrompts[1],
+    /\[…усечено на \d+ из \d+ знаков — при нужде дочитай полные связи через orient\/look\]/,
+  );
+  assert.ok(
+    textOf(oraLongAns).includes(ORACLE_WORDS.ru.completenessNote(true)),
+    `locally truncated orient must append completenessNote: ${textOf(oraLongAns)}`,
+  );
+
+  // 1c. Decision Model (#13260 v2 item 3): primary branch slice base.slices[0] stays first in mergedSlices:
+  const prevApiBase = process.env.ISKRON_ORACLE_API_BASE;
+  const prevDecisionMode = process.env.ISKRON_ORACLE_DECISION_MODE;
+  process.env.ISKRON_ORACLE_API_BASE = `http://127.0.0.1:${llm.address().port}/api`;
+  delete process.env.ISKRON_ORACLE_DECISION_MODE;
+  try {
+    const plan = await decideOraclePlan(
+      "Кого заденет изменение #13260?",
+      {
+        realm: "@nks/nks-dev",
+        dir: cwd,
+        holon: "4057",
+        role: "931",
+        seat: "@tester:iter6",
+        sessionKey: "iter6-plan",
+        history: [],
+        gitSummary: "",
+        transcriptTail: "",
+        transcriptPresent: false,
+        transcriptSawExec: false,
+        transcriptHasUserTurn: false,
+      },
+      "",
+    );
+    assert.equal(plan.branch, "impact");
+    assert.equal(
+      plan.slices[0],
+      "integrity",
+      `primary branch slice must stay first: ${JSON.stringify(plan.slices)}`,
+    );
+  } finally {
+    if (prevApiBase === undefined) delete process.env.ISKRON_ORACLE_API_BASE;
+    else process.env.ISKRON_ORACLE_API_BASE = prevApiBase;
+    if (prevDecisionMode !== undefined) process.env.ISKRON_ORACLE_DECISION_MODE = prevDecisionMode;
+  }
+
+  // 2. Local collab blocks unbounded history and numeric [N] keys, letting named ledger key pass:
+  const colAns = await narrow.call("tools/call", {
+    name: "iskron_collab",
+    arguments: {
+      realm: "@nks/nks-dev",
+      room: "№6584",
+      what: "Запиши завершение темы «бюджет AGENTS.md»",
+      provenance: "make check",
+    },
+  });
+  assert.ok(!colAns.result?.isError, textOf(colAns));
+  assert.ok(
+    !executedCaseCalls.some((c) => c.action === "history"),
+    `unbounded history must not execute upstream: ${JSON.stringify(executedCaseCalls)}`,
+  );
+  assert.ok(
+    !executedCaseCalls.some((c) => c.key === "7" || c.key === "[12]"),
+    `numeric [N] key must not execute upstream: ${JSON.stringify(executedCaseCalls)}`,
+  );
+  assert.ok(
+    executedCaseCalls.some((c) => c.action === "line" && c.key === "бюджет AGENTS.md"),
+    `named ledger key must execute upstream: ${JSON.stringify(executedCaseCalls)}`,
+  );
+  assert.ok(
+    collabToolFeedback.some((s) => /action="read"[\s\S]*since/.test(s)),
+    `expected unbounded history guard feedback: ${JSON.stringify(collabToolFeedback)}`,
+  );
+  assert.ok(
+    collabToolFeedback.filter((s) => /\[N\]/.test(s)).length >= 2,
+    `expected numeric key guard feedback on line & ask: ${JSON.stringify(collabToolFeedback)}`,
+  );
 });

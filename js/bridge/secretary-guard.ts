@@ -1,5 +1,5 @@
 // Mechanical anti-mistake and channel-send fences for local secretary execution
-// (graph @nks/nks-dev: #12981, #12987, #13142).
+// (graph @nks/nks-dev: #12981, #12987, #13142, #13260).
 import {
   isOwnHumanOrCompanionStanding,
   MIND_FENCE,
@@ -23,6 +23,14 @@ const ALLOWED_UPDATE_KEYS = new Set([
   "reasoning",
 ]);
 const HANDLE_RE = /^[a-z0-9][a-z0-9._-]*$/;
+const NUMERIC_ENTRY_KEY_RE = /^\[?\d+\]?$/;
+
+function hasPositiveSinceCursor(raw: unknown): boolean {
+  const s = String(raw ?? "")
+    .trim()
+    .replace(/^\[|\]$/g, "");
+  return /^\d+$/.test(s) && Number(s) > 0;
+}
 
 /** Per-invocation lazy resolver for the confirmed account handle of this bridge session. */
 export function createSecretaryOwnHandleResolver(): () => Promise<string | null> {
@@ -89,13 +97,28 @@ export async function guardSecretaryInnerCall(
     return null;
   }
   if (name === tool("case")) {
-    const act = String(args.action ?? "");
+    const act = String(args.action ?? "").trim();
     if (!READ_CASE_ACTIONS.has(act) && !hasSeat) return W.needSeat();
+    if (act === "history") {
+      const key = String(args.key ?? "").trim();
+      if (NUMERIC_ENTRY_KEY_RE.test(key)) return W.guardNumericKey(key);
+      const fromStart =
+        args.from_start === true ||
+        String(args.from_start ?? "")
+          .trim()
+          .toLowerCase() === "true";
+      const hasSince = hasPositiveSinceCursor(args.since);
+      if (fromStart || (!key && !hasSince)) return W.guardHistoryUnbounded();
+    }
     if (act === "invite") {
       const karta = String(args.karta ?? "")
         .trim()
         .toLowerCase();
       if (karta === "me" || karta === "realm-owner") return W.guardInviteHuman();
+    }
+    if (act === "line" || act === "ask") {
+      const key = String(args.key ?? "").trim();
+      if (NUMERIC_ENTRY_KEY_RE.test(key)) return W.guardNumericKey(key);
     }
     if (act === "line") {
       const done = String(args.done ?? "");

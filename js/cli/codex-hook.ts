@@ -57,6 +57,12 @@ function shellCommandOf(input: Record<string, unknown> | undefined): string {
   return typeof input.cmd === "string" ? input.cmd : "";
 }
 
+export const CODEX_SESSION_END_MAX_TIMEOUT_SEC = 3;
+
+function hookTimeoutSec(event: string): number {
+  return event === "SessionEnd" ? CODEX_SESSION_END_MAX_TIMEOUT_SEC : 10;
+}
+
 export function installCodexHooks(codexHome: string, bridgePath: string): string {
   mkdirSync(codexHome, { recursive: true });
   const file = join(codexHome, "hooks.json");
@@ -77,8 +83,23 @@ export function installCodexHooks(codexHome: string, bridgePath: string): string
         (h) => typeof h?.command === "string" && /\bcodex-hook\b/.test(h.command),
       ),
     );
-    if (!present) list.push({ hooks: [{ type: "command", command: cmd, timeout: 10 }] });
+    if (!present)
+      list.push({ hooks: [{ type: "command", command: cmd, timeout: hookTimeoutSec(ev) }] });
     hooks[ev] = list;
+  }
+  if (Array.isArray(hooks.SessionEnd)) {
+    for (const entry of hooks.SessionEnd) {
+      for (const h of (entry as { hooks?: { command?: unknown; timeout?: unknown }[] })?.hooks ??
+        []) {
+        if (
+          typeof h?.command === "string" &&
+          /\bcodex-hook\b/.test(h.command) &&
+          (typeof h.timeout !== "number" || h.timeout > CODEX_SESSION_END_MAX_TIMEOUT_SEC)
+        ) {
+          h.timeout = CODEX_SESSION_END_MAX_TIMEOUT_SEC;
+        }
+      }
+    }
   }
   writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
   return file;

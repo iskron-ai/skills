@@ -248,11 +248,19 @@ test("iskron_oracle(realm='mind') isolates project holon/role/seat and client_co
   const mindOrients = fake.state.calls
     .slice(beforeMindCalls)
     .filter((c) => c.name === "iskron_orient" && c.arguments?.realm === "mind");
-  assert.equal(mindOrients.length, 1);
+  assert.ok(
+    mindOrients.every((c) => !String(c.arguments?.focus ?? "").includes("1506")),
+    `project holon leaked into mind orient: ${JSON.stringify(mindOrients)}`,
+  );
   assert.equal(
-    mindOrients[0].arguments.focus,
-    undefined,
-    `project holon leaked into mind orient: ${JSON.stringify(mindOrients[0])}`,
+    mindOrients.length,
+    2,
+    `expected root + #41 mind orients: ${JSON.stringify(mindOrients)}`,
+  );
+  assert.deepEqual(
+    new Set(mindOrients.map((c) => c.arguments?.focus)),
+    new Set([undefined, "#41"]),
+    `unexpected mind orient focuses: ${JSON.stringify(mindOrients)}`,
   );
   const mindPrompt = JSON.stringify(llmRequests.slice(beforeLlm));
   assert.doesNotMatch(mindPrompt, /Area=#1506|Role=#931|Seat=@nks\/nks-dev/);

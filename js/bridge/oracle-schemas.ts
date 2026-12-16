@@ -3,13 +3,21 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { envName, ID_PREFIX, method, tool } from "../delivery/index.ts";
+import {
+  envName,
+  ID_PREFIX,
+  method,
+  ORACLE_PATTERNS,
+  ORACLE_PROMPTS,
+  tool,
+} from "../delivery/index.ts";
 import { type ChatToolDef } from "../shared/api/models.ts";
+import { words } from "../shared/lang.ts";
 import { envOf } from "../shared/scope.ts";
 import { CFG } from "./config.ts";
 import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
 import { annotateToolList } from "./moment.ts";
-import { saveOracleTurn } from "./oracle-context.ts";
+import { type OracleSessionContext, saveOracleTurn } from "./oracle-context.ts";
 import { withPendulum } from "./oracle-pendulum.ts";
 import { OWN_CALL_PREFIX } from "./repeat.ts";
 import { ensureStanding } from "./standing.ts";
@@ -208,6 +216,102 @@ export function finalizeUpstreamOracleReply(
   return withPendulum(upstreamReply, opts.whatWhy, opts.trigger ?? "tool", {
     provenance: opts.provenance,
   });
+}
+
+const ORIENT_PREFETCH_LIMIT = 4800;
+const SEMANTIC_PREFETCH_LIMIT = 2400;
+const LOOK_PREFETCH_LIMIT = 3600;
+const NEIGHBORHOOD_PREFETCH_LIMIT = 3600;
+
+export function clipOraclePrefetchText(
+  text: string,
+  limit: number,
+  checkConnections = true,
+): { text: string; truncated: boolean } {
+  const serverTruncated = checkConnections && ORACLE_PATTERNS.truncatedPage.test(text);
+  if (text.length <= limit) return { text, truncated: serverTruncated };
+  return {
+    text: `${text.slice(0, limit)}\n${words(ORACLE_PROMPTS).prefetchTruncated(limit, text.length)}`,
+    truncated: true,
+  };
+}
+
+export function assembleOraclePrefetch(opts: {
+  realm: string;
+  ctx: OracleSessionContext;
+  orientText: string;
+  semanticRes: { isError: boolean; text: string } | null;
+  anchorLooks: readonly { isError: boolean; text: string }[];
+  anchorOrients: readonly { node_id: string; res: { isError: boolean; text: string } }[];
+  skippedOrientIds: readonly string[];
+}): { blocks: string[]; sawTruncated: boolean } {
+  const { realm, ctx, orientText, semanticRes, anchorLooks, anchorOrients, skippedOrientIds } =
+    opts;
+  let sawTruncated = false;
+  const orientClip = clipOraclePrefetchText(orientText, ORIENT_PREFETCH_LIMIT);
+  if (orientClip.truncated) sawTruncated = true;
+  const blocks: string[] = [
+    `[Graph=${realm}${ctx.holon ? ` Area=#${ctx.holon}` : ""}${ctx.role ? ` Role=#${ctx.role}` : ""}${ctx.seat ? ` Seat=${ctx.seat}` : ""}]`,
+    `--- Orient ---\n${orientClip.text}`,
+  ];
+  if (semanticRes && !semanticRes.isError) {
+    const semClip = clipOraclePrefetchText(semanticRes.text, SEMANTIC_PREFETCH_LIMIT, false);
+    blocks.push(`--- Semantic candidates ---\n${semClip.text}`);
+  }
+  for (const l of anchorLooks) {
+    if (l.isError) continue;
+    const lookClip = clipOraclePrefetchText(l.text, LOOK_PREFETCH_LIMIT);
+    if (lookClip.truncated) sawTruncated = true;
+    blocks.push(`--- Anchor card ---\n${lookClip.text}`);
+  }
+  for (const { node_id, res } of anchorOrients) {
+    if (res.isError || !res.text.trim()) continue;
+    const nbClip = clipOraclePrefetchText(res.text, NEIGHBORHOOD_PREFETCH_LIMIT);
+    if (nbClip.truncated) sawTruncated = true;
+    blocks.push(`--- Anchor neighborhood (#${node_id}) ---\n${nbClip.text}`);
+  }
+  const unreadOrFailed = [
+    ...anchorOrients
+      .filter(({ res }) => res.isError)
+      .map(({ node_id }) => `#${node_id}: orient error`),
+    ...skippedOrientIds.map((node_id) => `#${node_id}: not prefetched (limit 3)`),
+  ];
+  if (unreadOrFailed.length > 0) {
+    sawTruncated = true;
+    blocks.push(
+      `--- Unread or failed neighborhoods (inspect via orient if needed) ---\n${unreadOrFailed.join("\n")}`,
+    );
+  }
+  return { blocks, sawTruncated };
+}
+
+export function buildOracleUserEnvelope(
+  ctx: OracleSessionContext,
+  args: { what: string; why: string; provenance: string; showRefs: boolean },
+  prefetchBlocks: readonly string[],
+): string {
+  const historyBlock = ctx.history.length
+    ? ctx.history
+        .map(
+          (h, i) =>
+            `#${i + 1} [${h.mode}] caller: ${h.intent}\n   oracle: ${h.answer.slice(0, 360)}`,
+        )
+        .join("\n")
+    : "(first turn in this session)";
+  const realityBlock = [
+    ctx.gitSummary && `Git worktree:\n${ctx.gitSummary}`,
+    ctx.transcriptTail && `Session dialogue tail:\n${ctx.transcriptTail}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return [
+    `Three-part inquiry (Triputi):\n- Subject (what): ${args.what}\n- Purpose (why): ${args.why || "(not specified)"}\n- Provenance (how known / authority): ${args.provenance || "(not yet verified)"}\n- Show numeric IDs (#N, №N) in prose: ${args.showRefs ? "yes" : "no (conversational memory surface)"}`,
+    `--- Dialogue history with this session ---\n${historyBlock}`,
+    realityBlock && `--- Session reality window ---\n${realityBlock}`,
+    `--- Graph prefetch ---\n${prefetchBlocks.join("\n\n")}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 export function recordOracleTrace(row: Record<string, unknown>): void {

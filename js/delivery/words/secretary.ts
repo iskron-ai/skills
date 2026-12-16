@@ -1,4 +1,4 @@
-// Слова поверхности агента-секретаря дел и потока сообщений (iskron_collab; граф @nks/nks-dev: #12978–#12987).
+// Слова поверхности агента-секретаря дел и потока сообщений (iskron_collab; граф @nks/nks-dev: #12978–#12987, #13260).
 import type { Lang } from "../lang.ts";
 import { envName, PRODUCT } from "../product.ts";
 import { tool } from "../protocol.ts";
@@ -18,6 +18,8 @@ export interface SecretaryToolWords {
   guardAskTooLong: (len: number) => string;
   guardAskNeedRec: () => string;
   guardLineBadFormat: () => string;
+  guardNumericKey: (key: string) => string;
+  guardHistoryUnbounded: () => string;
   guardInviteHuman: () => string;
   guardUpdateOnlyRoom: () => string;
   guardChannelAction: (action: string) => string;
@@ -27,9 +29,9 @@ export interface SecretaryToolWords {
 export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
   ru: {
     description: () =>
-      `[мост] Агент-секретарь дел, входящих сообщений и координации (${tool("collab")}): держит входящий поток без шума (поглощает фоновые сообщения и проактивно прерывает ход через steer только при важном слове человека или срочном столкновении), по естественному запросу (what / why / provenance) собирает сжатую сводку входящих и открытых дел роли, записывает ход и итог работы строкой дела, передаёт самодостаточные вопросы и поручения соседним ролям или владельцу, отвечает на карточки и прибирает завершённые дела. Перед пишущим действием займи место роли через ${tool("stand")}.`,
+      `[мост] Агент-секретарь гроссбуха дел и координации (${tool("collab")}; methodology #744, #850, #865): дело — гроссбух переходов состояния («[что было] [что сделал] = вердикт»), а не чат-комната агентов. Экранирует сессию от фонового шума канала (steer только при слове человека или срочном столкновении) и по естественному запросу на языке сессии (what / why / provenance, без кодовых фраз-паролей) ведёт сводку гроссбуха (общий кэш состояния дела, где у каждого именованного ключа один ответственный держатель; обновляй и закрывай точные именованные ключи сводки без перечитывания всей истории и никогда не ставь числовой номер записи [N] ключом), передачу ответственности строго карточкой assignment (ask → answer(take) с пересказом взятого объёма своими словами → ack, никогда через свободный say), четыре движения строки (взял / изменил / путь ошибочен / сделано — вердикты строго по наблюдённому исходу с потолком наблюдения на ok, без «старался» и «без перемен») и разделение сводки хода с оценкой обстановки (факты против допущений kalpita с признаком фальсификации и запасной веткой). Перед записью займи место через ${tool("stand")}.`,
     what: () =>
-      "Что нужно сделать или узнать по делам и входящим сообщениям живым языком проекта: показать сводку открытых дел и накопленных фоновых событий, записать ход или итог шага, передать вопрос или поручение соседней роли, поставить карточку решения владельцу, ответить на вопрос или прибрать завершённые дела.",
+      "Что нужно сделать или узнать по гроссбуху дел на естественном языке сессии: прочитать сводку гроссбуха и открытые именованные ключи, записать движение строки (взял / изменил / путь ошибочен / сделано) по точному имени темы/ключа, передать или принять поручение assignment (пересказав объём своими словами), поставить карточку решения владельцу, отделить сводку хода от оценки обстановки или прибрать завершённые дела.",
     why: () =>
       "Контекст текущей работы и ожиданий: над чем сейчас идёт работа, чего и от кого ждёт шаг или зачем нужна сводка.",
     provenance: () =>
@@ -54,6 +56,10 @@ export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
       `ОГРАДА СЕКРЕТАРЯ: карточка ask с формой yes_no или choice обязана содержать payload.recommendation = { option, why }. Добавь рекомендацию и повтори вызов.`,
     guardLineBadFormat: () =>
       `ОГРАДА СЕКРЕТАРЯ: поле done рабочей строки line должно быть одной фразой до 200 знаков без переводов строк и без «;». Сожми формулировку шага и повтори вызов.`,
+    guardNumericKey: (key) =>
+      `ОГРАДА СЕКРЕТАРЯ: поле key ("${key}") не может быть голым номером записи [N]. Поле key обязано быть смысловым именем темы предмета из сводки гроссбуха (${tool("case")} action="read"); передай имя темы и повтори вызов.`,
+    guardHistoryUnbounded: () =>
+      `ОГРАДА СЕКРЕТАРЯ: вызов ${tool("case")}(action="history") с from_start=true или без положительного since / нечислового именованного key перечитывает всю историю дела с начала. Используй action="read" (сводку гроссбуха) либо узкий добор с положительным since или смысловым key конкретной темы без from_start.`,
     guardInviteHuman: () =>
       `ОГРАДА СЕКРЕТАРЯ: человеческую роль или "me" никогда не зовут через invite — человеку ставь только карточку ask на номер его роли (у него приёмник в Телеграме/окне, строка «слушает» на доске ему не нужна).`,
     guardUpdateOnlyRoom: () =>
@@ -65,9 +71,9 @@ export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
   },
   en: {
     description: () =>
-      `[bridge] Agent-secretary for cases, incoming messages, and coordination (${tool("collab")}): shields the main session from channel noise (proactively steering only when a human speaks or an urgent collision arrives) and handles inbox digests, progress/outcome lines, peer handoffs, owner decision cards, replies, and case cleanup from a natural request (what / why / provenance) without a mode parameter. Take a seat via ${tool("stand")} before mutating moves.`,
+      `[bridge] Agent-secretary for the case ledger and coordination (${tool("collab")}; methodology #744, #850, #865): a case is a ledger of state transitions ("[what stood] [what was done] = verdict"), not an agent chat room. Shields the main session from channel noise (steering only on human words or urgent collisions) and from natural-language what / why / provenance (no mode parameter, no trigger passwords) manages the ledger summary as the shared state cache (one accountable holder per named theme key — update/close exact named keys rather than re-reading full history, and never pass numeric [N] entry IDs as a key), transfers responsibility strictly via assignment cards (ask → answer(take) restating scope in own words → ack, never via free say), records the four ledger movements (took / changed / path wrong / done — verdicts strictly on observed outcomes with observation ceiling on ok, never effort or "no changes"), and separates movement summaries from situation assessments (verified facts vs kalpita assumptions with falsification sign & fallback branch). Take a seat via ${tool("stand")} before mutating moves.`,
     what: () =>
-      "What to do or find out regarding cases and incoming messages: inbox/board digest, record progress or outcome line, send question/assignment to peer role, send decision card to human owner, reply, or tidy finished cases.",
+      "What to do or read in the case ledger in natural session language: read ledger summary & named theme keys, record one of the four movements (took / changed / path wrong / done) on an exact named key, send or accept an assignment card (restating scope in own words), place an owner decision card, separate movement summary from situation assessment, or tidy finished cases.",
     why: () => "Context of active work, expectations, or why this coordination move is needed.",
     provenance: () =>
       "Carrier verification witness and ceiling (for outcome lines/cleanup) or option trade-offs and recommendation (for decision cards).",
@@ -89,6 +95,10 @@ export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
       `SECRETARY GUARD: yes_no and choice ask cards require payload.recommendation with option and why.`,
     guardLineBadFormat: () =>
       `SECRETARY GUARD: line.done must be a single clause ≤200 chars without newlines or semicolons.`,
+    guardNumericKey: (key) =>
+      `SECRETARY GUARD: field key ("${key}") cannot be a bare entry number [N]. Field key must be a meaningful subject theme name from the case ledger summary (${tool("case")} action="read"); pass the theme name and retry.`,
+    guardHistoryUnbounded: () =>
+      `SECRETARY GUARD: ${tool("case")}(action="history") with from_start=true or without a positive since / non-numeric named key re-reads the entire case history from the start. Use action="read" (ledger summary) or a narrow fetch with a positive since cursor or semantic theme key without from_start.`,
     guardInviteHuman: () =>
       `SECRETARY GUARD: never call invite on human roles or karta="me" — place an ask card directly on the human's role #N.`,
     guardUpdateOnlyRoom: () =>
