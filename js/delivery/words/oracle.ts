@@ -47,6 +47,9 @@ export interface OracleToolWords {
   startWord: (graph: string, holon?: string, role?: string) => string;
   oracleStart: (a: OracleStartAddr) => string;
   oracleCompact: (a: OracleStartAddr) => string;
+  oracleCompactKeep: (a: OracleStartAddr) => string;
+  oracleMemoryGuard: (graph: string, section?: string | null) => string;
+  oracleMerge: (holon?: string) => string;
   noRealm: () => string;
   emptyWhy: () => string;
   noApi: (why: string) => string;
@@ -97,7 +100,7 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
             escalate_subagent: `Поднимите локального oracle-architect на сильной модели; верните результат в ${tool("oracle")} через provenance.`,
           }[value],
     description: () =>
-      `[мост] Сократический собеседник по знаниям дела и личной памяти (${tool("oracle")}) по трёхчастному обращению на естественном языке текущей беседы (what — предмет в связях своего жизненного цикла и эстафет, why — зачем для твоего текущего шага, provenance — откуда знание и каков потолок наблюдения; не более одного последовательного вызова за ход, строго разделяя разведку/сверку и утверждение записи). Оракул разворачивает картину из твоего стояния (${tool("stand")}), испытывает каждый замысел и перемену на полноту рождения и завершения жизненных циклов, вложенность и непрерывность эстафет между областями, и возвращает связную опору, предел достоверности и встречные развилки на чистом языке предметной области без внутреннего жаргона. Перед первой записью займи место роли через ${tool("stand")}.`,
+      `[мост] Сократический собеседник по знаниям дела и личной памяти (${tool("oracle")}) по трёхчастному обращению на естественном языке текущей беседы (what — предмет в связях своего жизненного цикла и эстафет, why — зачем для твоего текущего шага, provenance — откуда знание и каков потолок наблюдения; не более одного последовательного вызова за ход, строго разделяя разведку/сверку и утверждение записи). Оракул разворачивает картину из твоего стояния (${tool("stand")}), испытывает каждый замысел и перемену на полноту рождения и завершения жизненных циклов, вложенность и непрерывность эстафет между областями, и возвращает связную опору, предел достоверности и встречные вопросы на чистом языке предметной области без внутреннего жаргона. Внимательно читай весь ответ Оракула: ты на стоянии — его единственные глаза и руки в мире, поэтому исполняй его информационные просьбы и возвращай добытое сведение, не пролистывая ответ как квитанцию. Перед первой записью займи место роли через ${tool("stand")}.`,
     what: () =>
       "Предмет обращения (о чём): явление, область, решение, вопрос, правило проверки или изменение, о котором идёт речь (даже если известны номера #N — назови существо предмета).",
     why: () =>
@@ -124,6 +127,14 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
           : `${tool("stand")}(realm="${a.graph || "<свой граф>"}", context_restored=true) (снимет локальную ограду записи; чтобы вернуть правила человека, следом вызови обычный ${tool("stand")} на своём месте без take)`;
       return `Искрон (узкий режим): контекст сжат.${a.graph ? ` Граф ${a.graph}${r ? `, роль ${r}` : ""}${a.seatName ? `, место ${a.seatName}` : ""}.` : ""} Загрузи \`oracle\` и \`work\`${a.hasSecretary ? " (и `collab`)" : ""}, вызови ${restand}, а основания решений из сводки перепроверь через ${tool("oracle")}${a.hasSecretary ? ` и активные дела — через ${tool("collab")}` : ""} (сводка — лишь указатель, не запись графа).`;
     },
+    oracleCompactKeep: (a) => {
+      const r = a.role ? `#${String(a.role).replace(/^#/, "")}` : "<роль>";
+      return `Искрон (узкий режим): сохрани в сводке роль ${r}, граф ${a.graph || "<граф>"}, место ${a.seatName || "<место>"} (держит мост), номера живых дел, ожидания и наказ на первый ход после сжатия: загрузить \`oracle\` и \`work\`${a.hasSecretary ? " (и `collab`)" : ""} и перепроверить опоры сводки через ${tool("oracle")}.`;
+    },
+    oracleMemoryGuard: (graph, section = "Правила персистентности") =>
+      `BLOCKED: локальная память среды запрещена целиком (AGENTS.md${section ? `, «${section}»` : ""}). Правила и команды рабочего места → AGENTS.md; решения, жизненные циклы, ловушки и состояние дела → память ${graph} через ${tool("oracle")}; личные предпочтения и способы человека вне одного проекта → ${tool("oracle")}(realm="mind", ...). Директорию памяти не меняй.`,
+    oracleMerge: (holon) =>
+      `[${PRODUCT}] мерж (узкий режим): проведи сведение после слияния последовательными обращениями к ${tool("oracle")}${holon ? ` (область #${holon})` : ""} по скиллам \`work\` и \`oracle\` — сначала сверь правила проверки реальности и вердикт независимого проверяющего, затем отдельным вызовом зафиксируй переходы состояний, закрытые вопросы и расхождения.`,
     noRealm: () =>
       `Отказано (${tool("oracle")}): граф не определён ни параметром realm, ни файлом .${PRODUCT}.yaml рабочей папки, ни занятым местом.`,
     emptyWhy: () => "Укажите, зачем нужно это обращение: поле why не может быть пустым.",
@@ -219,7 +230,7 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
             escalate_subagent: `Launch a local oracle-architect on a strong harness model; return its result to ${tool("oracle")} in provenance.`,
           }[value],
     description: () =>
-      `[bridge] Socratic partner for domain knowledge and personal memory (${tool("oracle")}) via a natural-language three-part inquiry (what — subject in the relations of its full lifecycle and relays, why — purpose for your current step, provenance — how known and observation ceiling; at most one sequential call per turn, separating inquiry/audit from recording). From your standing (${tool("stand")}), the Oracle tests plans and changes for closed lifecycles (origin to completion), nested cycles, and relay handovers across neighboring responsibilities, returning connected domain answers, epistemic ceilings, and boundary forks free of internal jargon. Take your role seat via ${tool("stand")} before the first write.`,
+      `[bridge] Socratic partner for domain knowledge and personal memory (${tool("oracle")}) via a natural-language three-part inquiry (what — subject in the relations of its full lifecycle and relays, why — purpose for your current step, provenance — how known and observation ceiling; at most one sequential call per turn, separating inquiry/audit from recording). From your standing (${tool("stand")}), the Oracle tests plans and changes for closed lifecycles (origin to completion), nested cycles, and relay handovers across neighboring responsibilities, returning connected domain answers, epistemic ceilings, and clarifying questions free of internal jargon. Read every Oracle reply attentively: on your standing you are its only eyes and hands in the world, so carry out its information requests and return the requested evidence rather than skimming the reply as a receipt. Take your role seat via ${tool("stand")} before the first write.`,
     what: () =>
       "Subject (what): the phenomenon, domain area, decision, open question, verification rule, or change under consideration.",
     why: () =>
@@ -246,6 +257,14 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
           : `${tool("stand")}(realm="${a.graph || "<your graph>"}", context_restored=true) (lifts the local write gate; follow with a regular ${tool("stand")} on your seat without take to refresh the human's rules)`;
       return `Narrow mediator mode: context was compacted.${a.graph ? ` Graph ${a.graph}${r ? `, role ${r}` : ""}${a.seatName ? `, seat ${a.seatName}` : ""}.` : ""} Load \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""}, call ${restand}, and re-verify load-bearing grounds from the summary via ${tool("oracle")}${a.hasSecretary ? ` and active cases via ${tool("collab")}` : ""} (a summary is a pointer, not a graph record).`;
     },
+    oracleCompactKeep: (a) => {
+      const r = a.role ? `#${String(a.role).replace(/^#/, "")}` : "<role>";
+      return `Narrow mediator mode: keep role ${r} in graph ${a.graph || "<graph>"}, seat ${a.seatName || "<seat>"} (held by bridge), live cases and expectations, and the first-move instruction after compaction: load \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""} and re-verify summary grounds via ${tool("oracle")}.`;
+    },
+    oracleMemoryGuard: (graph, section = "Persistence rules") =>
+      `BLOCKED: local agent memory is forbidden entirely (AGENTS.md${section ? `, «${section}»` : ""}). Route workspace commands/conventions → AGENTS.md; project decisions, lifecycles, gotchas, and state → ${graph} via ${tool("oracle")}; personal user facts and ways outside a single project → ${tool("oracle")}(realm="mind", ...). Keep the local memory directory frozen.`,
+    oracleMerge: (holon) =>
+      `[${PRODUCT}] merge (narrow mode) — complete post-merge reconciliation through sequential ${tool("oracle")} calls${holon ? ` (area #${holon})` : ""} per \`work\` and \`oracle\`: first verify reality rules and independent witness verdict, then record state transitions, resolved questions, and drift in a separate call.`,
     noRealm: () =>
       `Refused (${tool("oracle")}): graph is not named by realm, .${PRODUCT}.yaml, or held seat.`,
     emptyWhy: () => "Provide the purpose of this request: why must not be empty.",

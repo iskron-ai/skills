@@ -3,6 +3,7 @@
 // Code's rituals hook, dsh's plugin. The outcome is judged by ritualjudge.ts; a push to the trunk
 // shipped and speaks the merge word (#8362); a repeated push into an open PR — one line (#11443);
 // a kind the cover's rituals field leaves out is silent.
+import { ORACLE_WORDS } from "../delivery/words/oracle.ts";
 import { RITES } from "../delivery/words/rites.ts";
 import { wordsIn } from "./lang.ts";
 import { mergeHeads, type RitualCover } from "./ritualcover-read.ts";
@@ -16,13 +17,19 @@ export function shellNotes(
   call: ShellCall,
   dir: string,
   skip: (kind: ShellRite) => boolean = () => false,
+  narrowOracle = false,
 ): string[] {
   const W = wordsIn(RITES, cover.lang);
   const { on, holon, sections } = cover;
   const push = on.has("push") && !skip("push") ? pushedTo(call, dir) : null;
   const said: string[] = [];
   if (push === "branch") said.push((pushedAgain(call) ? W.again : W.push)(sections.check));
-  if (push === "trunk" || (on.has("merge") && !skip("merge") && merged(call)))
-    said.push(W.merge(holon, ...mergeHeads(sections, push === "trunk")));
+  if (push === "trunk" || (on.has("merge") && !skip("merge") && merged(call))) {
+    said.push(
+      narrowOracle
+        ? wordsIn(ORACLE_WORDS, cover.lang).oracleMerge(holon)
+        : W.merge(holon, ...mergeHeads(sections, push === "trunk")),
+    );
+  }
   return said;
 }

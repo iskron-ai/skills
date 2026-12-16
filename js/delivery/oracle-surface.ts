@@ -42,6 +42,8 @@ export const ORACLE_PATTERNS = {
     /(?:проверк[аиу] реальност|критери[йи] реальност|фальсификатор|slice:reality|reality[- ]audit|чем проверить|удостовер)/i,
   realityRuleWrite:
     /(?:правил[оа] проверки реальност|запиши проверку реальност|нов[ыйуюое] slice:reality|record reality rule)/i,
+  intake:
+    /(?:впуск|шабд|\bintake\b|переслан|внешн\S*\s+источник|\.canvas|многодельн\S*\s+(?:рассказ|сценари))/i,
   conflict: /(?:контртезис|противореч|чуж[аяой] област|чужой контур|конфликт с|сломает сосед)/i,
   truncatedPage: /(?:…\s*ещё\s+\d+|Ещё\s+\d+\s+совпаден|\+\s*ещё\s+\d+)/i,
   hypothesisProvenance:

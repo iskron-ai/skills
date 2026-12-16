@@ -1,7 +1,15 @@
 // Unified lifecycle hook evaluation across Claude Code, OpenCode and Antigravity
 // (graph @nks/nks-dev, nodes #12882, #12883, #11719). Layers compaction recovery, local memory
 // write guard and lost-turn Stop handling on top of `evaluateLifecycleCore`.
-import { COMPACTION, COVER, LANGS, REPO_SIGNS, RITUAL_START, TURN } from "../delivery/index.ts";
+import {
+  COMPACTION,
+  COVER,
+  LANGS,
+  ORACLE_WORDS,
+  REPO_SIGNS,
+  RITUAL_START,
+  TURN,
+} from "../delivery/index.ts";
 import { backfillLocalOrigin } from "./binding.ts";
 import { repoAgentsBudgetWarning, repoContractWarning } from "./covercontract.ts";
 import { forcedLang, type Lang, wordsIn } from "./lang.ts";
@@ -69,12 +77,24 @@ export function evaluateLifecycleHook(
     ? (req.lang as Lang)
     : undefined;
 
+  const sessionId = req.session_id?.trim() || req.conversation_id?.trim() || undefined;
+  const effectiveCaps =
+    req.capabilities !== undefined
+      ? resolveEffectiveCaps(req.capabilities, dir, authDir)
+      : resolveSessionCapabilities(
+          sessionId,
+          () => resolveEffectiveCaps(req.capabilities, dir, authDir),
+          authDir,
+        );
+  const narrowOracle = isNarrowMediatorCaps(effectiveCaps);
+
   const mediator = evaluateMediatorLifecycle(req, { ...deps, authDir }, reqLang);
   const core =
     mediator ??
     evaluateLifecycleCore(req, {
       ...deps,
       authDir,
+      narrowOracle,
       coverOf: deps.coverOf ?? ritualCover,
       signsOf: deps.signsOf ?? repoSigns,
       onPush:
@@ -105,10 +125,15 @@ export function evaluateLifecycleHook(
       if (cover?.on.has("guard") && paths.some((p) => inLocalMemory(p, dir))) {
         return {
           decision: "deny",
-          reason: wordsIn(RITUAL_START, cover.lang ?? reqLang).guard(
-            cover.graph,
-            cover.sections.persist ?? null,
-          ),
+          reason: narrowOracle
+            ? wordsIn(ORACLE_WORDS, cover.lang ?? reqLang).oracleMemoryGuard(
+                cover.graph,
+                cover.sections.persist ?? null,
+              )
+            : wordsIn(RITUAL_START, cover.lang ?? reqLang).guard(
+                cover.graph,
+                cover.sections.persist ?? null,
+              ),
         };
       }
     }
@@ -129,16 +154,7 @@ export function evaluateLifecycleHook(
     return verdict === "aligned" || verdict === "partial" ? { messages: [W.bare()] } : {};
   }
 
-  const sessionId = req.session_id?.trim() || req.conversation_id?.trim() || undefined;
-  const effectiveCaps =
-    req.capabilities !== undefined
-      ? resolveEffectiveCaps(req.capabilities, dir, authDir)
-      : resolveSessionCapabilities(
-          sessionId,
-          () => resolveEffectiveCaps(req.capabilities, dir, authDir),
-          authDir,
-        );
-  if (!deps.inDaemon && isNarrowMediatorCaps(effectiveCaps)) {
+  if (!deps.inDaemon && narrowOracle) {
     if (
       (req.event === "UserPromptSubmit" &&
         (req.harness !== "claude-code" || isClaudeHumanPrompt(req))) ||

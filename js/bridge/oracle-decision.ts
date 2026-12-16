@@ -61,6 +61,7 @@ export function policyPlanForBranch(
     gitDirty: boolean;
     wantsRealityCheck?: boolean;
     wantsRealityRule?: boolean;
+    wantsIntake?: boolean;
   },
 ): OracleDecisionPlan {
   const table: Record<
@@ -70,15 +71,21 @@ export function policyPlanForBranch(
     orient: { attention: "awareness", slices: ["entry"], tier: "craft" },
     ask: {
       attention: "recall",
-      slices: opts.wantsRealityCheck ? ["recall", "reality-check"] : ["recall"],
+      slices: opts.wantsIntake
+        ? ["intake", "recall"]
+        : opts.wantsRealityCheck
+          ? ["recall", "reality-check"]
+          : ["recall"],
       tier: opts.hasConflict ? "critique" : "craft",
     },
     impact: { attention: "reflection", slices: ["integrity", "recall"], tier: "critique" },
     record: {
       attention: "awareness",
-      slices: opts.wantsRealityRule
-        ? ["reality-rule", "writing", "weaving"]
-        : ["writing", "weaving"],
+      slices: opts.wantsIntake
+        ? ["intake", "writing", "weaving"]
+        : opts.wantsRealityRule
+          ? ["reality-rule", "writing", "weaving"]
+          : ["writing", "weaving"],
       tier: opts.hasConflict ? "critique" : "craft",
     },
     design: {
@@ -130,9 +137,17 @@ export async function decideOraclePlan(
   const hasConflict = ORACLE_PATTERNS.conflict.test(`${intent}\n${anchorSignalText}`);
   const wantsRealityRule = ORACLE_PATTERNS.realityRuleWrite.test(intent);
   const wantsRealityCheck = ORACLE_PATTERNS.realityQuery.test(intent);
+  const wantsIntake = ORACLE_PATTERNS.intake.test(intent);
   const hasSeat = Boolean(ctx.seat);
   const gitDirty = Boolean(ctx.gitSummary && ctx.gitSummary.split("\n").length > 1);
-  const policyOpts = { hasConflict, hasSeat, gitDirty, wantsRealityCheck, wantsRealityRule };
+  const policyOpts = {
+    hasConflict,
+    hasSeat,
+    gitDirty,
+    wantsRealityCheck,
+    wantsRealityRule,
+    wantsIntake,
+  };
   const skipLlm = envOf(envName("ORACLE_DECISION_MODE"))?.trim() === "heuristic";
 
   const fallbackBranch = inferHeuristicBranch(intent);

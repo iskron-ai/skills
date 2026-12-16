@@ -32,6 +32,7 @@ const isKnownLang = (v: string | undefined): v is Lang =>
 
 export interface LifecycleCoreDeps {
   authDir?: string;
+  narrowOracle?: boolean;
   skipRite?: (root: string, sourceOrTool: string, kind: "start" | ShellRite) => boolean;
   onPush?: (dir: string) => void;
   coverOf?: (dir: string, cover?: CoverKeys, authDir?: string) => RitualCover | null;
@@ -96,6 +97,7 @@ export function evaluateLifecycleCore(
           call,
           dir,
           (kind) => deps.skipRite?.(cover.root, "Bash", kind) ?? false,
+          Boolean(deps.narrowOracle),
         ),
       );
     }
