@@ -44,6 +44,12 @@ export const ORACLE_PATTERNS = {
     /(?:правил[оа] проверки реальност|запиши проверку реальност|нов[ыйуюое] slice:reality|record reality rule)/i,
   intake:
     /(?:впуск|шабд|\bintake\b|переслан|внешн\S*\s+источник|\.canvas|многодельн\S*\s+(?:рассказ|сценари))/i,
+  readOnlyDraft:
+    /(?:ещё\s+не\s+записыва|не\s+записыва[йя]\s+(?:узл|в\s+памят|в\s+граф|окончательн|сейчас|пока)|без\s+запис[ией]|в\s+память\s+не\s+клад|покажи\s+(?:сначала\s+)?(?:набросок|черновик)|сначала\s+покажи\s+набросок|только\s+(?:сверь|набросок|черновик)|without\s+(?:writing|mutating|recording)|do\s+not\s+(?:write|record|mutate)\s+yet|show\s+(?:a\s+)?draft\s+first)/i,
+  explicitCommitOverride:
+    /(?:(?<![а-яё])(?:вплети(?:те)?|заверши(?:те)?\s+впуск|запиши(?:те)?\s+(?:эту|выверенн|итогов))(?![а-яё])|\b(?:commit\s+this|weave\s+this\s+verified)\b)/i,
+  speakerHandleClaim:
+    /(?:по\s+(?:слову|решению|указанию)\s+(?:владельца\s+|человека\s+|пользователя\s+)?|per\s+(?:word|decision|instruction)\s+of\s+)@([a-z0-9_.-]+)/i,
   conflict: /(?:контртезис|противореч|чуж[аяой] област|чужой контур|конфликт с|сломает сосед)/i,
   truncatedPage: /(?:…\s*ещё\s+\d+|Ещё\s+\d+\s+совпаден|\+\s*ещё\s+\d+)/i,
   hypothesisProvenance:
@@ -51,7 +57,7 @@ export const ORACLE_PATTERNS = {
   ownerProvenance:
     /(?:слов[оа] (?:человека|владельца|пользователя)|пользователь сказал|владелец решил|в чате сессии|в канале|пересла[лн]|правил[оа]\s*#\d+|цел[ьи]\s*#\d+|дел[оеа]\s*№?\s*\d+|owner(?:'s)? word|human said|standing rule)/i,
   observedProvenance:
-    /(?:прогнал|прогон|запустил|выполнил|тест[ыа]?\s+прош|вывод команды|жив[ойоеым]\s+(?:прогон|стенд|ответ)|опубликован|лог[аеи]?[:\s]|датчик|observed|executed|ran\s+|exit\s*0|tests?\s+pass|http\s*200|witnessed)/i,
+    /(?:прогнал|прогон|запустил|выполнил|тест[ыа]?\s+прош|вывод команды|жив[ойоеым]\s+(?:прогон|стенд|ответ)|опубликован|лог[аеи]?[:\s]|датчик|прочитан[а-яё]*\s+(?:мною\s+|лично\s+)?(?:письм|документ|оригинал|файл|текст)|прям[аяоеой]\s+сверк[аиу]\s+текст|observed|executed|ran\s+|exit\s*0|tests?\s+pass|http\s*200|witnessed|read\s+(?:the\s+)?(?:document|file|letter|source))/i,
   coldVerifiedProvenance:
     /(?:холодн[ыйаяое]\s+проверяющ|независим[ыйаяое]\s+верификатор|cold[-_ ]verifier)\b[\s\S]*#\d+/i,
   wantRefs:
@@ -76,6 +82,9 @@ const RAW_MODE_TRIPLE_RE =
 
 const RAW_ROLE_TAG_RE =
   /\s*[([](?:adhikarin|svatantra|pratibimba|agantuka|адхикарин|сватантр[аы])[)\]]/gi;
+
+const RAW_CJK_ONTOLOGY_RE =
+  /\s*[([](?:物\s*ding|勢\s*sachverhalt|名\s*sinn|理\s*bildung|行\s*vollzug|法\s*grundsatz|主\s*svatantra|能\s*adhikarin|象\s*pratibimba|客\s*agantuka|变化\s*biànhuà|kalpita|anumita|pratyakshita|pramanita|badhita|vartamana|anagata|atita|vikalpa|nashta|chanda|adhimoksha|upeksha|virodha|visarjana)[)\]]|\s*(?:物\s*ding|勢\s*sachverhalt|名\s*sinn|理\s*bildung|行\s*vollzug|法\s*grundsatz|主\s*svatantra|能\s*adhikarin|象\s*pratibimba|客\s*agantuka|变化\s*biànhuà)\b/gi;
 
 const PAREN_REFS_RE =
   /\s*\(\s*(?:(?:узел|узлы|node|nodes|дело|дела|case|cases)\s+)?(?:(?:#|№)\s*\d+(?:\s*,?\s*v\d+)?[\s,;·/иand-]*)+(?:r\d+)?\s*\)/gi;
@@ -120,6 +129,11 @@ export function stripSurfaceRefs(text: string): string {
 
 /** Strip leaked bracketed wire mode triples and role codes from mediator prose (#12973). */
 export function sanitizeMediatorProse(text: string, showRefs = true): string {
-  const cleaned = text.replace(RAW_MODE_TRIPLE_RE, "").replace(RAW_ROLE_TAG_RE, "").trim();
+  const cleaned = text
+    .replace(RAW_MODE_TRIPLE_RE, "")
+    .replace(RAW_ROLE_TAG_RE, "")
+    .replace(RAW_CJK_ONTOLOGY_RE, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
   return showRefs ? cleaned : stripSurfaceRefs(cleaned);
 }

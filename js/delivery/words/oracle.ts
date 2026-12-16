@@ -4,6 +4,7 @@
 import type { Lang } from "../lang.ts";
 import { envName, PRODUCT } from "../product.ts";
 import { tool } from "../protocol.ts";
+import { RITES } from "./rites.ts";
 
 export interface OracleStartAddr {
   graph: string;
@@ -59,6 +60,7 @@ export interface OracleToolWords {
   modelFallbackExhausted: (tierEnvVar: string, failures: string) => string;
   guardEpistemic: (asked: string, ceiling: string, provenance: string) => string;
   guardOwnerAct: (what: string) => string;
+  guardSpeakerMismatch: (claimed: string, authenticated: string) => string;
   guardTimeless: (found: string) => string;
   guardReadOnly: (name: string, branch: string) => string;
   guardHiddenSkill: () => string;
@@ -133,8 +135,7 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
     },
     oracleMemoryGuard: (graph, section = "Правила персистентности") =>
       `BLOCKED: локальная память среды запрещена целиком (AGENTS.md${section ? `, «${section}»` : ""}). Правила и команды рабочего места → AGENTS.md; решения, жизненные циклы, ловушки и состояние дела → память ${graph} через ${tool("oracle")}; личные предпочтения и способы человека вне одного проекта → ${tool("oracle")}(realm="mind", ...). Директорию памяти не меняй.`,
-    oracleMerge: (holon) =>
-      `[${PRODUCT}] мерж (узкий режим): проведи сведение после слияния последовательными обращениями к ${tool("oracle")}${holon ? ` (область #${holon})` : ""} по скиллам \`work\` и \`oracle\` — сначала сверь правила проверки реальности и вердикт независимого проверяющего, затем отдельным вызовом зафиксируй переходы состояний, закрытые вопросы и расхождения.`,
+    oracleMerge: (holon) => RITES.ru.oracleMerge(holon),
     noRealm: () =>
       `Отказано (${tool("oracle")}): граф не определён ни параметром realm, ни файлом .${PRODUCT}.yaml рабочей папки, ни занятым местом.`,
     emptyWhy: () => "Укажите, зачем нужно это обращение: поле why не может быть пустым.",
@@ -156,6 +157,8 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
       `ОГРАДА ОРАКУЛА: уровень достоверности "${asked}" превышает допустимый потолок "${ceiling}" для переданного источника provenance="${provenance}". Чтение текста и рассуждение дают не выше "anumita", гипотеза — "kalpita", живое наблюдение самой сессии — "pratyakshita", а "pramanita" ставится только независимой холодной проверкой по правилу slice:reality. Повтори запись с epistemic_mode="${ceiling}".`,
     guardOwnerAct: (what) =>
       `ОГРАДА ОРАКУЛА: утверждение от лица владельца (${what}) запрещено ставить без проверяемого источника хозяйской воли в provenance (прямое слово человека в сессии или канале, ссылка на запись в деле №N либо номер стоящего утверждённого правила/цели #N). Поставь модус предложения ("chanda" или живой риск "virodha") и вынеси вопрос человеку.`,
+    guardSpeakerMismatch: (claimed, authenticated) =>
+      `ОГРАДА ОРАКУЛА (#362): в reasoning указана прямая атрибуция слову ${claimed}, тогда как удостоверенный владелец ключей/места этой сессии — ${authenticated}, а ссылка на запись (#N или дело №N) не приведена. Никогда не выводи имя говорившего из ролей графа: укажи ${authenticated} (если говорил человек этой сессии) либо приведи точный адрес записи (#N / дело №N [K]).`,
     guardTimeless: (found) =>
       `ОГРАДА ОРАКУЛА: имя, описание и атрибуты узла должны описывать суть предмета вне времени, без git-механики и трекерного жаргона (обнаружено: ${found}). Перенеси историю и источник (PR, SHA, ветку, дату, автора) в поле reasoning и повтори запись.`,
     guardReadOnly: (name, branch) =>
@@ -263,8 +266,7 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
     },
     oracleMemoryGuard: (graph, section = "Persistence rules") =>
       `BLOCKED: local agent memory is forbidden entirely (AGENTS.md${section ? `, «${section}»` : ""}). Route workspace commands/conventions → AGENTS.md; project decisions, lifecycles, gotchas, and state → ${graph} via ${tool("oracle")}; personal user facts and ways outside a single project → ${tool("oracle")}(realm="mind", ...). Keep the local memory directory frozen.`,
-    oracleMerge: (holon) =>
-      `[${PRODUCT}] merge (narrow mode) — complete post-merge reconciliation through sequential ${tool("oracle")} calls${holon ? ` (area #${holon})` : ""} per \`work\` and \`oracle\`: first verify reality rules and independent witness verdict, then record state transitions, resolved questions, and drift in a separate call.`,
+    oracleMerge: (holon) => RITES.en.oracleMerge(holon),
     noRealm: () =>
       `Refused (${tool("oracle")}): graph is not named by realm, .${PRODUCT}.yaml, or held seat.`,
     emptyWhy: () => "Provide the purpose of this request: why must not be empty.",
@@ -285,6 +287,8 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
       `ORACLE GUARD: epistemic_mode "${asked}" exceeds ceiling "${ceiling}" for provenance="${provenance}". Retry with epistemic_mode="${ceiling}".`,
     guardOwnerAct: (what) =>
       `ORACLE GUARD: owner volitive act (${what}) requires verifiable human authority in provenance (session/channel word, case №N record, or standing rule/goal #N). Use "chanda" (or "virodha" for active risk) instead.`,
+    guardSpeakerMismatch: (claimed, authenticated) =>
+      `ORACLE GUARD (#362): reasoning attributes direct speech to ${claimed}, whereas the authenticated session key holder is ${authenticated} and no recorded #N / case №N source is cited. Never infer the speaker from graph roles: attribute to ${authenticated} or cite the exact #N / case №N [K] record.`,
     guardTimeless: (found) =>
       `ORACLE GUARD: name, body, and attrs must be timeless and free of git mechanics or tracker loanwords (found: ${found}). Move provenance into reasoning.`,
     guardReadOnly: (name, branch) =>

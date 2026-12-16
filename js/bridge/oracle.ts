@@ -1,13 +1,10 @@
 // Graph oracle engine: enriches client_context, delegates upstream to nks-mcp, or runs Triputi locally
 // (graph @nks/nks-dev: #672, #4322, #6075, #12886, #12951–#12956, #12972–#12976, #12983–#12994, #13260).
 import {
-  extractCaseRefs,
-  method,
   ORACLE_PATTERNS,
   ORACLE_PROMPTS,
   ORACLE_WORDS,
   resolveShowRefs,
-  sanitizeMediatorProse,
   tool,
 } from "../delivery/index.ts";
 import { type ChatMessage } from "../shared/api/models.ts";
@@ -17,14 +14,12 @@ import { callTool } from "./call.ts";
 import { hasSecretary } from "./capabilities.ts";
 import { CFG } from "./config.ts";
 import { handleUpstreamOracleReply, mapOracleModelError, oracleUsage } from "./mediator-quota.ts";
-import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
 import {
   buildClientContext,
   buildOracleContext,
   checkMediatorCircuitBreaker,
   extractInternalClientHints,
   type OracleTrigger,
-  saveOracleTurn,
 } from "./oracle-context.ts";
 import { composeOraclePrompt, decideOraclePlan, policyPlanForBranch } from "./oracle-decision.ts";
 import {
@@ -36,25 +31,24 @@ import {
   type OracleBranch,
   postPlanDelegatedMindRefusal,
   preflightDelegatedOracleMind,
-  READ_ORACLE_TOOLS,
   WRITE_ORACLE_TOOLS,
 } from "./oracle-guards.ts";
-import { inquiryText, withPendulum } from "./oracle-pendulum.ts";
+import { inquiryText } from "./oracle-pendulum.ts";
 import { completeWithTier, type ModelTier } from "./oracle-router.ts";
 import {
   assembleOraclePrefetch,
+  buildCompactOracleTools,
   buildOracleUserEnvelope,
+  buildWriteCommitTools,
   callUpstreamMediator,
   clipOraclePrefetchText,
   ensureUpstreamSchemas,
   ESCALATE_TOOL,
   extractRefs,
-  narrowReadOnlyToolDef,
-  recordOracleTrace,
-  toToolDef,
+  finalizeOracleResponse,
+  isReadOnlyDraftInquiry,
 } from "./oracle-schemas.ts";
 import { isOracleCall, ORACLE_TOOL_NAME } from "./oracle-tool.ts";
-import { type CachedToolSchema } from "./toolsync.ts";
 import { type JsonRpcMessage } from "./types.ts";
 export { isOracleCall };
 
@@ -170,15 +164,15 @@ export async function runOracleCall(
     orientPromise,
     searchQuery ? callTool(tool("semantic_search"), { realm, q: searchQuery, limit: 6 }) : null,
     Promise.all(
-      explicitIds.map(async (node_id) => ({
-        node_id,
-        res: await callTool(tool("look"), { realm, node_id }),
+      explicitIds.map(async (id) => ({
+        node_id: id,
+        res: await callTool(tool("look"), { realm, node_id: id }),
       })),
     ),
     Promise.all(
-      orientAnchorIds.map(async (node_id) => ({
-        node_id,
-        res: await callTool(tool("orient"), { realm, focus: `#${node_id}` }),
+      orientAnchorIds.map(async (id) => ({
+        node_id: id,
+        res: await callTool(tool("orient"), { realm, focus: `#${id}` }),
       })),
     ),
   ]);
@@ -242,14 +236,17 @@ export async function runOracleCall(
         `--- Area reality-verification rules (slice:reality index — inspect only the 1–2 matching the carrier) ---\n${realityCatalog.text.slice(0, 2000)}`,
       );
   }
-  const branch: OracleBranch = plan.branch;
+  const draftReadOnly = trigger === "tool" && isReadOnlyDraftInquiry(what, why);
+  const branch: OracleBranch =
+    draftReadOnly && ["record", "design", "reconcile"].includes(plan.branch) ? "ask" : plan.branch;
   const planRefusal = postPlanDelegatedMindRefusal(
     clientContext.actor_tier,
     preMind.mindTarget,
     branch,
   );
   if (planRefusal) return oracleErr(msg.id, planRefusal);
-  const canWrite = !preMind.mindTarget && ["record", "design", "reconcile"].includes(branch);
+  const canWrite =
+    !draftReadOnly && !preMind.mindTarget && ["record", "design", "reconcile"].includes(branch);
   const witness = {
     present: ctx.transcriptPresent,
     sawExec: ctx.transcriptSawExec,
@@ -258,13 +255,11 @@ export async function runOracleCall(
   const ceiling = epistemicCeilingFromProvenance(provenance, witness);
   const ownerWord = hasOwnerAuthority(provenance, witness, clientContext.trigger);
   const schemas = await ensureUpstreamSchemas();
-  const allowedNames: string[] = canWrite
-    ? [...READ_ORACLE_TOOLS, ...WRITE_ORACLE_TOOLS]
-    : [...READ_ORACLE_TOOLS];
-  const baseTools = allowedNames
-    .map((n) => schemas.get(n))
-    .filter((s): s is CachedToolSchema => Boolean(s))
-    .map((s) => toToolDef(s, !canWrite));
+  const [writeToolsList, commitToolsList, readToolsList] = [
+    buildCompactOracleTools(schemas, true, WRITE_ORACLE_TOOLS),
+    buildWriteCommitTools(schemas, WRITE_ORACLE_TOOLS),
+    buildCompactOracleTools(schemas, false),
+  ];
   const userEnvelope = buildOracleUserEnvelope(
     ctx,
     { what, why, provenance, showRefs },
@@ -278,13 +273,10 @@ export async function runOracleCall(
     seedUser: string,
     allowWriteNow: boolean,
     allowEscalate: boolean,
+    commitImmediate = false,
   ): Promise<{ text: string; escalated?: string }> => {
     const loopTools = [
-      ...(allowWriteNow
-        ? baseTools
-        : baseTools
-            .filter((t) => (READ_ORACLE_TOOLS as readonly string[]).includes(t.function.name))
-            .map(narrowReadOnlyToolDef)),
+      ...(allowWriteNow ? (commitImmediate ? commitToolsList : writeToolsList) : readToolsList),
       ...(allowEscalate ? [ESCALATE_TOOL] : []),
     ];
     const messages: ChatMessage[] = [
@@ -292,20 +284,36 @@ export async function runOracleCall(
       { role: "user", content: seedUser },
     ];
     const usageMeta = oracleUsage(clientContext.trigger, canWrite);
-    const maxTurns = branch === "orient" ? 3 : canWrite ? 5 : 4;
+    const maxTurns = allowWriteNow ? (commitImmediate ? 2 : 3) : 2;
     for (let step = 0; step < maxTurns; step++) {
+      const inCommitPhase = allowWriteNow && (commitImmediate || step >= 1);
+      if (allowWriteNow && !commitImmediate && step === 1 && writtenSet.size === 0) {
+        const last = messages[messages.length - 1];
+        if (last?.role === "tool") {
+          last.content = `${last.content ?? ""}\n\n[${words(ORACLE_PROMPTS).commitPhase()}]`;
+        } else {
+          messages.push({ role: "user", content: words(ORACLE_PROMPTS).commitPhase() });
+        }
+      }
       const res = await completeWithTier(tier, messages, {
-        tools: loopTools,
+        tools: inCommitPhase && commitToolsList.length > 0 ? commitToolsList : loopTools,
         sessionKey: ctx.sessionKey,
+        maxTokens: allowWriteNow ? 10240 : 4096,
         ...usageMeta,
       });
       if (!usedModels.includes(res.model)) usedModels.push(res.model);
       totalTokens += res.completion.usage?.total_tokens ?? 0;
-      const choice = res.completion.choices[0]?.message;
+      const firstChoice = res.completion.choices[0];
+      const choice = firstChoice?.message;
       if (!choice) break;
+      if (!choice.tool_calls?.length) {
+        const trimmed = (choice.content ?? "").trim();
+        if (!trimmed && firstChoice?.finish_reason === "length") break;
+        messages.push(choice);
+        return { text: trimmed };
+      }
       messages.push(choice);
-      if (!choice.tool_calls?.length) return { text: (choice.content ?? "").trim() };
-      for (const tc of choice.tool_calls) {
+      for (const tc of choice.tool_calls.slice(0, 4)) {
         totalSteps++;
         let parsedArgs: Record<string, unknown>;
         try {
@@ -321,6 +329,18 @@ export async function runOracleCall(
         if (tc.function.name === "escalate_to_critique")
           return { text: choice.content ?? "", escalated: String(parsedArgs.reason ?? "conflict") };
         if (!parsedArgs.realm) parsedArgs.realm = realm;
+        if (
+          inCommitPhase &&
+          writtenSet.size === 0 &&
+          !isOracleWriteCall(tc.function.name, parsedArgs)
+        ) {
+          messages.push({
+            role: "tool",
+            tool_call_id: tc.id,
+            content: words(ORACLE_PROMPTS).commitPhase(),
+          });
+          continue;
+        }
         const guardErr = await guardOracleInnerCall(
           tc.function.name,
           parsedArgs,
@@ -329,6 +349,7 @@ export async function runOracleCall(
           witness,
           clientContext.trigger,
           clientContext.actor_tier,
+          ctx.authenticatedUser,
         );
         if (guardErr) {
           messages.push({ role: "tool", tool_call_id: tc.id, content: guardErr });
@@ -338,10 +359,10 @@ export async function runOracleCall(
         const clippedAns = !mcpAns.isError
           ? clipOraclePrefetchText(
               mcpAns.text,
-              6000,
+              3600,
               tc.function.name === tool("orient") || tc.function.name === tool("look"),
             )
-          : { text: mcpAns.text.slice(0, 6000), truncated: false };
+          : { text: mcpAns.text.slice(0, 3600), truncated: false };
         if (clippedAns.truncated) sawTruncatedConnections = true;
         const isWrite = isOracleWriteCall(tc.function.name, parsedArgs);
         for (const r of extractRefs(JSON.stringify(parsedArgs))) {
@@ -364,11 +385,24 @@ export async function runOracleCall(
           content: clippedAns.text + warnTail,
         });
       }
+      for (const skippedTc of choice.tool_calls.slice(4)) {
+        messages.push({
+          role: "tool",
+          tool_call_id: skippedTc.id,
+          content: "Skipped excess parallel call (max 4 per step); synthesize from read cards.",
+        });
+      }
     }
-    messages.push({ role: "user", content: words(ORACLE_PROMPTS).finalSynthesis() });
+    const lastMsg = messages[messages.length - 1];
+    if (lastMsg?.role === "tool") {
+      lastMsg.content = `${lastMsg.content ?? ""}\n\n[${words(ORACLE_PROMPTS).finalSynthesis()}]`;
+    } else {
+      messages.push({ role: "user", content: words(ORACLE_PROMPTS).finalSynthesis() });
+    }
     const finalRes = await completeWithTier(tier, messages, {
       sessionKey: ctx.sessionKey,
       tools: [],
+      maxTokens: 4096,
       ...usageMeta,
     });
     if (!usedModels.includes(finalRes.model)) usedModels.push(finalRes.model);
@@ -396,17 +430,19 @@ export async function runOracleCall(
         weaveSeed,
         canWrite,
         false,
+        true,
       );
       rawAnswer = woven.text || arch.text;
     } else if (plan.initialTier === "critique") {
-      const crit = await runLoop(
-        "critique",
-        composeOraclePrompt(plan, "critique", canWrite, ceiling, ownerWord, showRefs),
-        userEnvelope,
-        canWrite,
-        false,
-      );
-      rawAnswer = crit.text;
+      rawAnswer = (
+        await runLoop(
+          "critique",
+          composeOraclePrompt(plan, "critique", canWrite, ceiling, ownerWord, showRefs),
+          userEnvelope,
+          canWrite,
+          false,
+        )
+      ).text;
     } else {
       const first = await runLoop(
         "craft",
@@ -430,66 +466,29 @@ export async function runOracleCall(
   } catch (e) {
     return mapOracleModelError(msg.id, e);
   }
-  for (const r of extractRefs(rawAnswer)) if (!failedIds.has(r)) readSet.add(r);
-  const caseSeqs = extractCaseRefs(`${what} ${why} ${provenance} ${rawAnswer}`);
-  const allNodeSeqs = [...new Set([...readSet, ...writtenSet])]
-    .map(Number)
-    .filter((n) => Number.isInteger(n) && n > 0);
-  const answerText = sanitizeMediatorProse(rawAnswer, showRefs);
-  const completeness = sawTruncatedConnections
-    ? `\n\n${words(ORACLE_WORDS).completenessNote(showRefs)}`
-    : "";
-  const capsuleText =
-    plan.agentCapsule !== "none"
-      ? `\n\n${words(ORACLE_PROMPTS).agentCapsule(plan.agentCapsule)}`
-      : "";
-  const finalOut = `${answerText}${completeness}${capsuleText}`.trim();
-  if (trigger === "tool") markPendingTurnAnswered(effectiveAuthDir, ctx.dir, ledgerSid);
-  const nowIso = new Date().toISOString();
-  saveOracleTurn(ctx.sessionKey, {
-    at: nowIso,
-    mode: branch,
-    model: usedModels.join("->"),
-    intent: combinedInquiry,
-    ...(provenance ? { provenance } : {}),
-    readNodes: [...readSet],
-    writtenNodes: [...writtenSet],
-    answer: answerText.slice(0, 1200),
-  });
-  const telemetry = {
-    kind: "oracle" as const,
-    branch,
-    show_refs: showRefs,
-    nodes: allNodeSeqs.map((seq) => ({ seq, realm })),
-    cases: caseSeqs.map((seq) => ({ seq, realm })),
-    attention: plan.attention,
-    micro_skills: plan.slices,
-    agent_capsule: plan.agentCapsule,
-    decision_source: plan.decisionSource,
-    models: usedModels,
-    steps: totalSteps,
-    tokens: totalTokens,
-    read: [...readSet],
-    wrote: [...writtenSet],
-    ms: Date.now() - started,
-  };
-  recordOracleTrace({
-    at: nowIso,
-    session: ctx.sessionKey,
-    trigger: baseContext.trigger,
-    slices: plan.slices,
-    agentCapsule: plan.agentCapsule,
-    decisionSource: plan.decisionSource,
-    ...(plan.rationale ? { rationale: plan.rationale } : {}),
-    ...telemetry,
-  });
-  const rpcRes = {
-    jsonrpc: "2.0" as const,
+  return finalizeOracleResponse({
     id: msg.id,
-    result: {
-      content: [{ type: "text", text: finalOut }],
-      _meta: { [method("mediator")]: telemetry },
-    },
-  };
-  return withPendulum(rpcRes, `${what} ${why}`, baseContext.trigger ?? "tool", { provenance });
+    realm,
+    branch,
+    showRefs,
+    what,
+    why,
+    provenance,
+    combinedInquiry,
+    rawAnswer,
+    sawTruncatedConnections,
+    trigger,
+    baseTrigger: baseContext.trigger,
+    effectiveAuthDir,
+    ctx,
+    ledgerSid,
+    plan,
+    usedModels,
+    totalSteps,
+    totalTokens,
+    readSet,
+    writtenSet,
+    failedIds,
+    started,
+  });
 }

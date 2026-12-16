@@ -220,6 +220,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
     for (let step = 0; step < maxTurns; step++) {
       const res = await completeWithTier("craft", messages, {
         tools: allowedTools,
+        maxTokens: 4096,
         sessionKey: ctx.sessionKey,
         usageSource: "secretary.case_op",
       });
@@ -229,11 +230,13 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
       if (!choice) break;
       messages.push(choice);
       if (!choice.tool_calls?.length) {
-        rawAnswer = (choice.content ?? "").trim();
+        const trimmed = (choice.content ?? "").trim();
+        if (!trimmed && res.completion.choices[0]?.finish_reason === "length") break;
+        rawAnswer = trimmed;
         finished = true;
         break;
       }
-      for (const tc of choice.tool_calls) {
+      for (const tc of choice.tool_calls.slice(0, 4)) {
         steps++;
         let parsedArgs: Record<string, unknown>;
         try {
@@ -277,10 +280,16 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
       }
     }
     if (!finished) {
-      messages.push({ role: "user", content: P.finalSynthesis(showRefs) });
+      const lastMsg = messages[messages.length - 1];
+      if (lastMsg?.role === "tool") {
+        lastMsg.content = `${lastMsg.content ?? ""}\n\n[${P.finalSynthesis(showRefs)}]`;
+      } else {
+        messages.push({ role: "user", content: P.finalSynthesis(showRefs) });
+      }
       const finalRes = await completeWithTier("craft", messages, {
         sessionKey: ctx.sessionKey,
         tools: [],
+        maxTokens: 4096,
         usageSource: "secretary.case_op",
       });
       if (!usedModels.includes(finalRes.model)) usedModels.push(finalRes.model);

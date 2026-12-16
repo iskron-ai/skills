@@ -50,6 +50,7 @@ export interface ChatRequest {
   tool_choice?: "auto" | "none";
   temperature?: number;
   max_tokens?: number;
+  reasoning_effort?: "low" | "medium" | "high";
 }
 
 /** Token usage counters returned by POST /models/v1/chat/completions. */
