@@ -708,13 +708,12 @@ test("dsh plugin in narrow mode emits oracleStart + narrow DSH tail (never telli
   assert.doesNotMatch(startSec, /Загрузи скилл iskron тулом skill/i);
   assert.doesNotMatch(startSec, /Load the iskron skill with the skill tool/i);
 
-  // 2. tools/pre-execute rejects raw ontological skills and door references, allows narrow skills.
+  // 2. The door remains available, while raw ontological skills stay guarded.
   const pre = handlers.get("tools/pre-execute");
   const denyDoor = await pre({ name: "skill", arguments: { id: "iskron" }, agent }, async () => ({
     kind: "accept",
   }));
-  assert.equal(denyDoor?.kind, "reject");
-  assert.match(String(denyDoor?.reason ?? ""), /oracle/i);
+  assert.equal(denyDoor?.kind, "accept");
 
   const denyWriting = await pre(
     { name: "skill", arguments: { id: "writing" }, agent },
