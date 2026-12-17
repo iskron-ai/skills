@@ -1,7 +1,7 @@
 // Слой поставки (граф @nks/nks-dev, узел #6809): ядро js/ берёт отсюда всё, чем
 // поставка отличается, — этим одним путём. Порядок — по пути файла: язык, формы
 // прозы сервера (patterns/), имя продукта, протокол, версия, слова (words/).
-export { CONTEXT_DOOR, CONTEXT_GATE } from "./context-gate.ts";
+export { CONTEXT_DOOR, CONTEXT_GATE, CONTEXT_REALM_PLACEHOLDER_RE } from "./context-gate.ts";
 export { AGENTS_BUDGET, CONTRACT_SUPPORT, CONTRACT_WORDS } from "./contract.ts";
 export { DEFAULT_LANG, type Lang, langOfServer, LANGS } from "./lang.ts";
 export {
@@ -19,6 +19,7 @@ export {
 } from "./mediator-prompts.ts";
 export {
   extractCaseRefs,
+  normalizeSecretaryVerdict,
   ORACLE_PATTERNS,
   resolveShowRefs,
   sanitizeMediatorProse,

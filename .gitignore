@@ -7,6 +7,9 @@ node_modules
 .claude/worktrees/
 # рабочие деревья веток — внутри репо, никогда не в индекс
 .worktrees/
+# локальный скретч сессий — никогда не в индекс
+.scratch
+.scratch/
 # локальные ролевые файлы-оверрайды субагентов — вне git (домашний комплект раскладывает prepare --roles)
 .claude/agents/reader.md
 .claude/agents/recaller.md

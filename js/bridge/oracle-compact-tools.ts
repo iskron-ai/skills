@@ -47,6 +47,7 @@ const COMPACT_PROP_WHITELIST: Readonly<Record<string, readonly string[]>> = {
     "attrs",
     "open_room",
     "parent_room",
+    "continues_room",
     "reasoning",
   ],
 };
@@ -66,6 +67,7 @@ function projectCompactDef(schema: CachedToolSchema, readOnly: boolean): ChatToo
             reasoning: { type: "string", description: "Why and by whose verified authority" },
             open_room: { type: "string" },
             parent_room: { type: "string" },
+            continues_room: { type: "string" },
             operations: {
               type: "array",
               items: {
@@ -127,6 +129,9 @@ function projectCompactDef(schema: CachedToolSchema, readOnly: boolean): ChatToo
                       essence: { type: "string" },
                       telos: { type: "string" },
                       motivation: { type: "string" },
+                      temp_id: { type: "string" },
+                      actor: { type: "string" },
+                      attrs: { type: "object", additionalProperties: true },
                       node_id: { type: "string" },
                       basis_version: { type: "integer" },
                       parent_id: { type: "string" },

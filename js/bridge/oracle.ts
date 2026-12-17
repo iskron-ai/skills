@@ -356,13 +356,14 @@ export async function runOracleCall(
           continue;
         }
         const mcpAns = await callTool(tc.function.name, parsedArgs);
+        const innerLimit = tc.function.name === tool("look") ? 12000 : 4800;
         const clippedAns = !mcpAns.isError
           ? clipOraclePrefetchText(
               mcpAns.text,
-              3600,
+              innerLimit,
               tc.function.name === tool("orient") || tc.function.name === tool("look"),
             )
-          : { text: mcpAns.text.slice(0, 3600), truncated: false };
+          : { text: mcpAns.text.slice(0, 4800), truncated: false };
         if (clippedAns.truncated) sawTruncatedConnections = true;
         const isWrite = isOracleWriteCall(tc.function.name, parsedArgs);
         for (const r of extractRefs(JSON.stringify(parsedArgs))) {

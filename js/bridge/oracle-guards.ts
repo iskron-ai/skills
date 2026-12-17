@@ -9,6 +9,7 @@ import {
   isMindRealmSync,
   targetsExistingCompanionNode,
 } from "./mind-fence.ts";
+import { checkRealityWriteError } from "./reality-gate.ts";
 
 export type OracleBranch = "orient" | "ask" | "impact" | "record" | "design" | "reconcile";
 
@@ -264,11 +265,13 @@ export async function guardOracleInnerCall(
   ) {
     return words(MIND_FENCE).refuseCompanionPromptWrite(name);
   }
-  return guardOracleToolCall(name, args, branch, provenance, witness, trigger, {
+  const syncErr = guardOracleToolCall(name, args, branch, provenance, witness, trigger, {
     actorTier,
     mindTarget,
     authenticatedUser,
   });
+  if (syncErr || !isWrite) return syncErr;
+  return await checkRealityWriteError(name, args);
 }
 
 const CHECKS_RE = /(?:⚠️|CHECKS:|\[name_is_long\]|\[application_without_steps\]|\bnot_orphan\b)/;

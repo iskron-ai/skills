@@ -3,6 +3,8 @@
 import {
   isOwnHumanOrCompanionStanding,
   MIND_FENCE,
+  normalizeSecretaryVerdict,
+  ORACLE_PATTERNS,
   SECRETARY_WORDS,
   tool,
 } from "../delivery/index.ts";
@@ -12,7 +14,7 @@ import { type ActorTier, isMindRealmSync } from "./mind-realm.ts";
 import { withFullCapMindCall } from "./ownmind.ts";
 import { state } from "./transport.ts";
 
-const READ_CASE_ACTIONS = new Set(["read", "history", "mine", "at", "?"]);
+export const READ_CASE_ACTIONS = new Set(["read", "history", "mine", "at", "?"]);
 const ALLOWED_UPDATE_KEYS = new Set([
   "realm",
   "node_id",
@@ -24,6 +26,35 @@ const ALLOWED_UPDATE_KEYS = new Set([
 ]);
 const HANDLE_RE = /^[a-z0-9][a-z0-9._-]*$/;
 const NUMERIC_ENTRY_KEY_RE = /^\[?\d+\]?$/;
+
+export function classifySecretaryMutation(
+  name: string,
+  args: Record<string, unknown>,
+): "join" | "non_join" | null {
+  if (name === tool("update")) return "non_join";
+  if (name === tool("channel")) {
+    return String(args.action ?? "").trim() === "send" ? "non_join" : null;
+  }
+  if (name === tool("case")) {
+    const act = String(args.action ?? "").trim();
+    if (!act || READ_CASE_ACTIONS.has(act)) return null;
+    return act === "join" ? "join" : "non_join";
+  }
+  return null;
+}
+
+export function extractOpenAskKeys(
+  readText: string,
+  into = new Map<string, string>(),
+): Map<string, string> {
+  const re = /^\s*ask\s*=\s*[^·\r\n]+·\s*([^·\r\n]+?)\s*·[^\r\n]*·\s*\[(\d+)\]/gm;
+  for (const m of readText.matchAll(re)) {
+    const key = (m[1] ?? "").trim();
+    const seq = (m[2] ?? "").trim();
+    if (key && seq) into.set(seq, key);
+  }
+  return into;
+}
 
 function hasPositiveSinceCursor(raw: unknown): boolean {
   const s = String(raw ?? "")
@@ -63,7 +94,12 @@ export async function guardSecretaryInnerCall(
   args: Record<string, unknown>,
   hasSeat: boolean,
   resolveOwnHandle: () => Promise<string | null>,
-  opts?: { actorTier?: ActorTier; mindTarget?: boolean },
+  opts?: {
+    actorTier?: ActorTier;
+    mindTarget?: boolean;
+    callerIntent?: string;
+    openAskKeys?: ReadonlyMap<string, string>;
+  },
 ): Promise<string | null> {
   const tier = opts?.actorTier;
   if (tier && tier !== "root" && (opts?.mindTarget || isMindRealmSync(args.realm))) {
@@ -116,13 +152,70 @@ export async function guardSecretaryInnerCall(
         .toLowerCase();
       if (karta === "me" || karta === "realm-owner") return W.guardInviteHuman();
     }
+    if (act === "propose_close") {
+      if (
+        opts?.callerIntent !== undefined &&
+        !ORACLE_PATTERNS.wantsCloseCase.test(opts.callerIntent)
+      ) {
+        return W.guardUnrequestedClose();
+      }
+    }
     if (act === "line" || act === "ask") {
       const key = String(args.key ?? "").trim();
       if (NUMERIC_ENTRY_KEY_RE.test(key)) return W.guardNumericKey(key);
     }
     if (act === "line") {
+      if (args.verdict !== undefined && args.verdict !== null) {
+        const rawVerdict = String(args.verdict).trim();
+        const mapped = normalizeSecretaryVerdict(rawVerdict);
+        if (!mapped) return W.guardLineBadVerdict(rawVerdict);
+        args.verdict = mapped;
+      }
       const done = String(args.done ?? "");
-      if (done.length > 200 || /[;\r\n]/.test(done)) return W.guardLineBadFormat();
+      const doneTrim = done.trim();
+      if (
+        doneTrim.length < 4 ||
+        done.length > 190 ||
+        /[;\r\n]/.test(done) ||
+        ORACLE_PATTERNS.stubLineDone.test(doneTrim)
+      ) {
+        return W.guardLineBadFormat();
+      }
+      if (args.due !== undefined && args.due !== null && String(args.due).trim() !== "") {
+        const dueStr = String(args.due).trim();
+        const dueMs = Date.parse(dueStr);
+        if (Number.isNaN(dueMs) || dueMs <= Date.now()) return W.guardLinePastDue(dueStr);
+      }
+      if (
+        args.withdraws !== undefined &&
+        args.withdraws !== null &&
+        String(args.withdraws).trim() !== ""
+      ) {
+        const wSeq = String(args.withdraws)
+          .trim()
+          .replace(/^\[|\]$/g, "");
+        const expectedKey = opts?.openAskKeys?.get(wSeq);
+        const actualKey = String(args.key ?? "").trim();
+        if (expectedKey && actualKey && expectedKey !== actualKey) {
+          return W.guardWithdrawKeyMismatch(wSeq, expectedKey, actualKey);
+        }
+      }
+    }
+    if (act === "answer") {
+      const ansText = String(args.text ?? "");
+      const bytes = Buffer.byteLength(ansText, "utf8");
+      if (bytes > 395) return W.guardAnswerTooLong(bytes);
+      const payload =
+        args.payload && typeof args.payload === "object"
+          ? (args.payload as Record<string, unknown>)
+          : {};
+      const choice = String(payload.choice ?? "").trim();
+      if (
+        choice === "take" &&
+        (ansText.trim().length < 12 || ORACLE_PATTERNS.stubTakeAnswer.test(ansText.trim()))
+      ) {
+        return W.guardTakeNeedRestatement();
+      }
     }
     if (act === "ask") {
       const karta = String(args.karta ?? "")

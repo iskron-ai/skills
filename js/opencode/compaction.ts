@@ -8,7 +8,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- SDK events without a schema */
 import { COMPACTION, ORACLE_WORDS } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
-import { isNarrowMediatorCaps, parseCapSet } from "../shared/mediator-lifecycle.ts";
+import { isMediatorCaps, parseCapSet } from "../shared/mediator-lifecycle.ts";
 import type { Place } from "./satellite.ts";
 import type { Say } from "./tools.ts";
 
@@ -61,7 +61,7 @@ export function createCompaction(doors: CompactionDoors) {
       if (!p) return; // a session without a seat keeps no mark
       const caps = doors.caps?.(s);
       const set = parseCapSet(caps);
-      const keepText = isNarrowMediatorCaps(caps)
+      const keepText = isMediatorCaps(caps)
         ? words(ORACLE_WORDS).oracleCompactKeep({
             graph: p.realm,
             role: p.karta,
@@ -107,7 +107,7 @@ export function createCompaction(doors: CompactionDoors) {
       if (!p) return;
       const caps = doors.caps?.(s);
       const set = parseCapSet(caps);
-      const backText = isNarrowMediatorCaps(caps)
+      const backText = isMediatorCaps(caps)
         ? words(ORACLE_WORDS).oracleCompact({
             graph: p.realm,
             role: p.karta,

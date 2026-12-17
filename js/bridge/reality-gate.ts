@@ -287,10 +287,10 @@ async function checkRevertEvent(
   return null;
 }
 
-export async function refuseRealityWrite(msg: JsonRpcMessage): Promise<boolean> {
-  if (msg.method !== "tools/call" || msg.id === undefined || msg.id === null) return false;
-  const name = String(msg.params?.name ?? "");
-  const args = (msg.params?.arguments ?? {}) as Record<string, unknown>;
+export async function checkRealityWriteError(
+  name: string,
+  args: Record<string, unknown>,
+): Promise<string | null> {
   const realm = String(args.realm ?? "").trim();
   const isAdd = [
     "add_kriya",
@@ -309,38 +309,23 @@ export async function refuseRealityWrite(msg: JsonRpcMessage): Promise<boolean> 
     name === tool("arrow") ||
     isHistMut ||
     name === tool("batch");
-  if (!isAdd && !isMut) return false;
-  if (isAdd && !isRealityAttrs(args.attrs)) return false;
+  if (!isAdd && !isMut) return null;
+  if (isAdd && !isRealityAttrs(args.attrs)) return null;
 
-  const deny = (text: string): true => {
-    emit({
-      jsonrpc: "2.0",
-      id: msg.id,
-      result: { isError: true, content: [{ type: "text", text }] },
-    });
-    return true;
-  };
   const W = words(REALITY_GUARD);
   const heldKarta = heldKartaIn(realm);
 
   if (isAdd) {
-    if (!heldKarta) return deny(W.noSeat(realm || "?"));
-    const err = await checkCreateOp(
-      realm,
-      heldKarta,
-      args,
-      [],
-      await stewardedHolons(realm, heldKarta),
-    );
-    return err ? deny(err) : false;
+    if (!heldKarta) return W.noSeat(realm || "?");
+    return await checkCreateOp(realm, heldKarta, args, [], await stewardedHolons(realm, heldKarta));
   }
   if (name === tool("update") || name === tool("delete_node")) {
     const id = normId(args.node_id);
     const promoting = name === tool("update") && isRealityAttrs(args.attrs);
-    if (!id) return promoting ? deny(W.noSeat(realm || "?")) : false;
+    if (!id) return promoting ? W.noSeat(realm || "?") : null;
     const err = await checkExistingOp(realm, heldKarta, id, promoting);
     if (!err) S.nodes.delete(nodeKey(realm, id));
-    return err ? deny(err) : false;
+    return err;
   }
   if (name === tool("arrow")) {
     const err = await checkArrowOp(
@@ -351,7 +336,7 @@ export async function refuseRealityWrite(msg: JsonRpcMessage): Promise<boolean> 
       new Set(),
     );
     if (!err) S.nodes.clear();
-    return err ? deny(err) : false;
+    return err;
   }
   if (isHistMut) {
     const err =
@@ -361,12 +346,12 @@ export async function refuseRealityWrite(msg: JsonRpcMessage): Promise<boolean> 
           ? await checkExistingOp(realm, heldKarta, normId(args.node_id), false)
           : await checkArrowOp(realm, heldKarta, "arrow_restore", args, new Set());
     if (!err) S.nodes.clear();
-    return err ? deny(err) : false;
+    return err;
   }
   if (name === tool("batch") && Array.isArray(args.operations)) {
     if (args.compensates !== undefined && args.compensates !== null) {
       const compErr = await checkRevertEvent(realm, heldKarta, args.compensates);
-      if (compErr) return deny(compErr);
+      if (compErr) return compErr;
     }
     const ops = args.operations as { action?: unknown; params?: Record<string, unknown> }[];
     const tempReality = new Set<string>();
@@ -406,7 +391,7 @@ export async function refuseRealityWrite(msg: JsonRpcMessage): Promise<boolean> 
       const p = ops[idx]?.params ?? {};
       if (act.startsWith("add_")) {
         if (!isRealityAttrs(p.attrs)) continue;
-        if (!heldKarta) return deny(W.noSeat(realm || "?"));
+        if (!heldKarta) return W.noSeat(realm || "?");
         const err = await checkCreateOp(
           realm,
           heldKarta,
@@ -414,7 +399,7 @@ export async function refuseRealityWrite(msg: JsonRpcMessage): Promise<boolean> 
           tempExtra.get(`temp:${idx}`) ?? [],
           await stewardedHolons(realm, heldKarta),
         );
-        if (err) return deny(err);
+        if (err) return err;
       } else if (act === "update_node" || act === "delete_node") {
         const id = normId(p.node_id);
         const promoting = act === "update_node" && isRealityAttrs(p.attrs);
@@ -423,13 +408,27 @@ export async function refuseRealityWrite(msg: JsonRpcMessage): Promise<boolean> 
           : promoting
             ? W.noSeat(realm || "?")
             : null;
-        if (err) return deny(err);
+        if (err) return err;
       } else if (act.startsWith("arrow_")) {
         const err = await checkArrowOp(realm, heldKarta, act, p, tempReality);
-        if (err) return deny(err);
+        if (err) return err;
       }
     }
     S.nodes.clear();
   }
-  return false;
+  return null;
+}
+
+export async function refuseRealityWrite(msg: JsonRpcMessage): Promise<boolean> {
+  if (msg.method !== "tools/call" || msg.id === undefined || msg.id === null) return false;
+  const name = String(msg.params?.name ?? "");
+  const args = (msg.params?.arguments ?? {}) as Record<string, unknown>;
+  const err = await checkRealityWriteError(name, args);
+  if (!err) return false;
+  emit({
+    jsonrpc: "2.0",
+    id: msg.id,
+    result: { isError: true, content: [{ type: "text", text: err }] },
+  });
+  return true;
 }

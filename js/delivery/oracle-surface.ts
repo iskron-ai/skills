@@ -33,7 +33,7 @@ export const ORACLE_PATTERNS = {
   reconcile:
     /(?:сведи|сверь|сверка|отдай долги|приведи в порядок|\breconcile\b|align with reality)/i,
   record:
-    /(?:(?<![а-яё])(?:запомни(?:ть)?|перезапиш[иа]|записать|сохранить|зафиксировать|запиши|зафиксируй|сохрани)(?![а-яё])|фиксаци|добавь в граф|создай узел|положи в граф|обнови узел|поставь вопрос|поставь риск|\brecord\b|\bpersist\b|\boverwrite\b|write to graph)/i,
+    /(?:(?<![а-яё])(?:запомни(?:ть)?|перезапиш[иа]|записать|сохранить|зафиксировать|запиши|зафиксируй|сохрани|поправь(?:те)?|исправь(?:те)?|измени(?:те)?|уточни(?:те)?|обнови(?:те)?)(?![а-яё])|фиксаци|добавь в граф|создай узел|положи в граф|обнови узел|поставь вопрос|поставь риск|\brecord\b|\bpersist\b|\boverwrite\b|write to graph)/i,
   mindWriteImperative:
     /(?:(?<![а-яё])(?:запомни(?:те)?|запиши(?:те)?|зафиксируй(?:те)?|перезапиши(?:те)?|сохрани(?:те)?|поправь(?:те)?|уточни(?:те)?|исправь(?:те)?|измени(?:те)?|обнови(?:те)?|добавь(?:те)?|удали(?:те)?|сотри(?:те)?)(?![а-яё])|(?:^|[.!?;:|\n]\s*|,\s*)(?:remember\s+(?:that|this|my|user|to\b)|(?:record|persist|overwrite|save|add|update|edit|modify|change|delete|remove)\s+(?:in\s+mind|to\s+mind|from\s+mind|(?:the\s+|this\s+|my\s+|user(?:'s)?\s+)?(?:personal\s+)?(?:rule|preference|way|setting|record|memory|note)))\b)/i,
   collabMindWrite:
@@ -72,10 +72,39 @@ export const ORACLE_PATTERNS = {
     /(?:the model failed\s*\(\s*@[^/\s)]+\/|weekly\/monthly limit exhausted|внешн[а-яё]*\s+(?:подписк|провайдер|ключ)|external\s+(?:subscription|provider|key))/i,
   partialWriteFailure: /\bafter\s+\d+\s+write\(s\)/i,
   wantsOpenRoom:
-    /(?:\b(?:open_room|parent_room)\b|(?:(?<![а-яё])(?:откро(?:й|йте)|открыть|открыти(?:е|я|ю|ем)|завед(?:и|ите)|завести|заведени(?:е|я|ю|ем)|созда(?:й|йте)|создать|создани(?:е|я|ю|ем)|привяж(?:и|ите)|привязать)(?![а-яё])(?:[\s\S]{0,60}(?<![а-яё])(?:дочерн(?:ее|его|ему|им)|нов(?:ое|ого|ому|ым))\s+(?:дел(?:о|а|у|е|ом)|комнат(?:у|ы|е|ой))|\s+(?:(?:нов(?:ое|ого|ому|ым)|дочерн(?:ее|его|ему|им)|отдельн(?:ое|ого|ому|ым))\s+)*(?:дел(?:о|а|у|е|ом)|комнат(?:у|ы|е|ой)))(?![а-яё]))|\b(?:open|opening|create|creating|start|starting|attach|attaching)\b(?:[\s\S]{0,60}\b(?:child|new)\s+(?:case|room)\b|\s+(?:a\s+|the\s+)?(?:(?:new|child|sub|separate)\s+)*(?:case|room)\b))/i,
+    /(?:\b(?:open_room|parent_room|continues_room)\b|(?:(?<![а-яё])(?:откро(?:й|йте)|открыть|открыти(?:е|я|ю|ем)|завед(?:и|ите)|завести|заведени(?:е|я|ю|ем)|созда(?:й|йте)|создать|создани(?:е|я|ю|ем)|привяж(?:и|ите)|привязать)(?![а-яё])(?:[\s\S]{0,60}(?<![а-яё])(?:дочерн(?:ее|его|ему|им)|нов(?:ое|ого|ому|ым)|продолжающ(?:ее|его|ему|им))\s+(?:дел(?:о|а|у|е|ом)|комнат(?:у|ы|е|ой))|\s+(?:(?:нов(?:ое|ого|ому|ым)|дочерн(?:ее|его|ему|им)|продолжающ(?:ее|его|ему|им)|отдельн(?:ое|ого|ому|ым))\s+)*(?:дел(?:о|а|у|е|ом)|комнат(?:у|ы|е|ой)))(?![а-яё]))|\b(?:open|opening|create|creating|start|starting|attach|attaching)\b(?:[\s\S]{0,60}\b(?:child|new|continuation)\s+(?:case|room)\b|\s+(?:a\s+|the\s+)?(?:(?:new|child|sub|continuation|separate)\s+)*(?:case|room)\b))/i,
+  wantsCloseCase:
+    /(?:\bpropose_close\b|предлож[а-яё]*\s+закры|(?:(?<![а-яё])(?:закро(?:й|йте)|закрыть|заверши(?:ть|те)?)(?![а-яё])\s+(?:это\s+|выполненн[а-яё]*\s+|завершённ[а-яё]*\s+)?(?:дел[оа]|комнат[уы]))|прибер[а-яё]*\s+(?:завершённ[а-яё]*\s+)?дел|\b(?:close|propose\s+closing)\s+(?:the\s+|this\s+|finished\s+)?(?:case|room)\b|\btidy\s+(?:finished\s+)?cases\b)/i,
+  wantsInviteRole:
+    /(?:приглас|позов|подним[иа]|запуст[иа]\s+(?:агент|рол|брат)|\binvite\b|\braise\s+(?:role|agent)\b)/i,
+  honestRefusal:
+    /(?:отклонен|отказан|ошибк|не\s+(?:записан|отправлен|поставлен|принят|удалос|смог)|оград[аы]|невозможн|запрещен|\b(?:refused|rejected|failed|error|blocked|denied|cannot|could\s+not)\b|\bnot\s+(?:written|sent|recorded|placed)\b)/i,
+  stubLineDone: /^(?:ok|ок|partial|частично|bad|moved|took|взял|готово|сделано|done)[.!]?$/i,
+  stubTakeAnswer: /^(?:беру|принято|принял|take|taken|ok|ок)[.!]?$/i,
   ambientCaseRef:
     /(?:№\s*\d+|(?<![а-яё])(?:дел(?:о|а|у|е|ом)\s*(?:№|#)?\s*(?:\d+|[0-9a-f]{8}-[0-9a-f-]{27})|(?:в|из|по|для)\s+дел(?:е|а|у)|поручени(?:е|я|ю|ем|й|ям|ями|ях)|карточк(?:а|и|е|у|ой)(?:\s*-\s*поручени(?:е|я|ю|ем|й)|\s+поручени(?:я|й)|\s+вопрос(?:а|у|ом|е|ов)?|\s+выбор(?:а|у|ом|е)?|\s+в\s+деле|\s*\[\d+\]|\s*№\s*\d+))(?![а-яё])|\b(?:(?:case|room)\s*(?:#|№|no\.?\s*)?(?:\d+|[0-9a-f]{8}-[0-9a-f-]{27})|assignment(?:\s+card)?)\b)/i,
 } as const;
+
+const SECRETARY_VERDICT_ALIAS: Readonly<Record<string, string>> = {
+  ok: "ok",
+  ок: "ok",
+  готово: "ok",
+  сделано: "ok",
+  partial: "partial",
+  частично: "partial",
+  "в работе": "partial",
+  bad: "bad",
+  ошибка: "bad",
+  плохо: "bad",
+  отвергнуто: "bad",
+  тупик: "bad",
+  moved: "moved",
+  перенесено: "moved",
+};
+
+export function normalizeSecretaryVerdict(raw: string): string | null {
+  return SECRETARY_VERDICT_ALIAS[raw.trim().toLowerCase()] ?? null;
+}
 
 const RAW_MODE_TRIPLE_RE =
   /\s*[([](?:(?:kalpita|anumita|pratyakshita|pramanita|badhita|праманита|пратьякшита|прутьякшита|анумита|калпита)\s*[·/]\s*)?(?:vartamana|anagata|atita|vikalpa|nashta|вартамана|анагата|атита)\s*[·/]\s*(?:chanda|ic+h*a|adhimoksha|upeksha|virodha|visarjana|чханда|иччха|адхимокша|упекша|виродха|висарджана)[)\]]/gi;

@@ -14,6 +14,7 @@ import {
 import { devOracleCapabilities } from "./dev-oracle.ts";
 import { type Lang, wordsIn } from "./lang.ts";
 import type { LifecycleCoreDeps } from "./lifecycle-core.ts";
+import { isSubagentHookPayload } from "./memory-hook-spawn.ts";
 import { type HookHarness, repoSigns } from "./reposigns.ts";
 import { ritualCover } from "./ritualcover.ts";
 import { envOf } from "./scope.ts";
@@ -207,6 +208,16 @@ export function evaluateMediatorLifecycle(
   reqLang: Lang | undefined,
 ): Partial<SeamHookResponse> | null {
   const dir = req.cwd || process.cwd();
+  if (
+    isSubagentHookPayload({
+      cwd: dir,
+      userPrompt: req.user_prompt,
+      transcriptPath: req.transcript_path,
+      delegated: req.delegated,
+    })
+  ) {
+    return null;
+  }
   const authDir = deps.authDir;
   const fallback = () => resolveEffectiveCaps(req.capabilities, dir, authDir);
   const isStart = req.event === "SessionStart" && req.source !== "compact";
@@ -246,7 +257,6 @@ export function evaluateMediatorLifecycle(
       hasOracle: capSet.has("oracle"),
     };
     if (source === "compact") {
-      if (!isNarrowMediatorCaps(caps)) return null;
       const seat = seatByDir(authDir ?? "", dir, req.harness);
       if (!cover && !seat) {
         const { verdict } = repoSigns(dir, req.harness as HookHarness, REPO_SIGNS, COVER, authDir);

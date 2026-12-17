@@ -242,8 +242,8 @@ export function finalizeUpstreamOracleReply(
 
 const ORIENT_PREFETCH_LIMIT = 4800;
 const SEMANTIC_PREFETCH_LIMIT = 2400;
-const LOOK_PREFETCH_LIMIT = 3600;
-const NEIGHBORHOOD_PREFETCH_LIMIT = 3600;
+const LOOK_PREFETCH_LIMIT = 12000;
+const NEIGHBORHOOD_PREFETCH_LIMIT = 4800;
 
 export function clipOraclePrefetchText(
   text: string,
@@ -344,7 +344,7 @@ export function buildOracleUserEnvelope(
     .join("\n\n");
   return [
     `Three-part inquiry (Triputi):\n- Subject (what): ${args.what}\n- Purpose (why): ${args.why || "(not specified)"}\n- Provenance (how known / authority): ${args.provenance || "(not yet verified)"}\n- Show numeric IDs (#N, №N) in prose: ${args.showRefs ? "yes" : "no (conversational memory surface)"}`,
-    `--- Dialogue history with this session ---\n${historyBlock}`,
+    `--- Dialogue history with this session (non-authoritative pointer — always read full node bodies from prefetch or ${tool("look")} when exact node text, rules, or criteria are requested) ---\n${historyBlock}`,
     realityBlock && `--- Session reality window ---\n${realityBlock}`,
     `--- Graph prefetch (already executed: reuse these cards/candidates instead of repeating broad searches; read at most 1-3 missing neighbor cards if needed, and on write turns submit all mutations in one atomic ${tool("batch")} call) ---\n${prefetchBlocks.join("\n\n")}`,
   ]

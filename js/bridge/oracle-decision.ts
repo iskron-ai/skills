@@ -45,6 +45,9 @@ const VALID_BRANCHES: readonly OracleBranch[] = [
 const VALID_TIERS: readonly WorkerTier[] = ["craft", "critique", "architect"];
 
 function inferHeuristicBranch(intent: string): OracleBranch {
+  if (ORACLE_PATTERNS.wantsOpenRoom.test(intent) && !ORACLE_PATTERNS.readOnlyDraft.test(intent)) {
+    return "record";
+  }
   if (ORACLE_PATTERNS.design.test(intent)) return "design";
   if (ORACLE_PATTERNS.impact.test(intent)) return "impact";
   if (ORACLE_PATTERNS.reconcile.test(intent)) return "reconcile";
@@ -185,9 +188,15 @@ export async function decideOraclePlan(
     const parsed = extractJsonObject(cls.completion.choices[0]?.message.content ?? "");
     if (!parsed) return fallback;
 
-    const branch: OracleBranch = VALID_BRANCHES.includes(parsed.branch as OracleBranch)
+    const parsedBranch: OracleBranch = VALID_BRANCHES.includes(parsed.branch as OracleBranch)
       ? (parsed.branch as OracleBranch)
       : fallback.branch;
+    const branch: OracleBranch =
+      ["orient", "ask", "impact"].includes(parsedBranch) &&
+      ORACLE_PATTERNS.wantsOpenRoom.test(intent) &&
+      !ORACLE_PATTERNS.readOnlyDraft.test(intent)
+        ? "record"
+        : parsedBranch;
     const base = policyPlanForBranch(branch, policyOpts);
 
     const attention: OracleAttention = ORACLE_ATTENTIONS.includes(

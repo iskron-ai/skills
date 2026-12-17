@@ -18,6 +18,13 @@ export interface SecretaryToolWords {
   guardAskTooLong: (len: number) => string;
   guardAskNeedRec: () => string;
   guardLineBadFormat: () => string;
+  guardLineBadVerdict: (verdict: string) => string;
+  guardLinePastDue: (due: string) => string;
+  guardAnswerTooLong: (bytes: number) => string;
+  guardTakeNeedRestatement: () => string;
+  guardUnrequestedClose: () => string;
+  guardWithdrawKeyMismatch: (seq: string, expectedKey: string, actualKey: string) => string;
+  zeroMutationRefusal: (errors: string, joinedRoom?: string) => string;
   guardNumericKey: (key: string) => string;
   guardHistoryUnbounded: () => string;
   guardInviteHuman: () => string;
@@ -55,7 +62,21 @@ export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
     guardAskNeedRec: () =>
       `ОГРАДА СЕКРЕТАРЯ: карточка ask с формой yes_no или choice обязана содержать payload.recommendation = { option, why }. Добавь рекомендацию и повтори вызов.`,
     guardLineBadFormat: () =>
-      `ОГРАДА СЕКРЕТАРЯ: поле done рабочей строки line должно быть одной фразой до 200 знаков без переводов строк и без «;». Сожми формулировку шага и повтори вызов.`,
+      `ОГРАДА СЕКРЕТАРЯ: поле done рабочей строки line должно быть содержательной фразой о сделанном шаге (8–190 знаков, без переводов строк, без «;» и не одним словом-вердиктом вроде "partial"/"ok"). Сожми формулировку шага до ≤190 знаков и повтори вызов.`,
+    guardLineBadVerdict: (verdict) =>
+      `ОГРАДА СЕКРЕТАРЯ: недопустимый verdict="${verdict}". Используй строго одно из кодовых значений контура: "ok" | "partial" | "bad" | "moved".`,
+    guardLinePastDue: (due) =>
+      `ОГРАДА СЕКРЕТАРЯ: срок due="${due}" должен быть валидной меткой RFC 3339 строго в будущем (UTC) либо опущен.`,
+    guardAnswerTooLong: (bytes) =>
+      `ОГРАДА СЕКРЕТАРЯ: текст ответа answer (${bytes} байт UTF-8) превышает предел контура (400 байт UTF-8, ~180 русских знаков). Сожми ТОЛЬКО собственный смысл ответа до ≤380 байт без подстановки постороннего текста сессии и повтори вызов.`,
+    guardTakeNeedRestatement: () =>
+      `ОГРАДА СЕКРЕТАРЯ: ответ answer с choice="take" обязан содержать краткий пересказ взятого объёма и способа проверки своими словами (12–380 байт UTF-8), а не однословную заглушку.`,
+    guardUnrequestedClose: () =>
+      `ОГРАДА СЕКРЕТАРЯ: действие propose_close запрещено, когда вызывающий не просил закрыть или прибрать завершённое дело (#368). Выполни только запрошенное действие.`,
+    guardWithdrawKeyMismatch: (seq, expectedKey, actualKey) =>
+      `ОГРАДА СЕКРЕТАРЯ (#13387): строка line с withdraws=${seq} обязана писаться строго на собственный ключ снимаемой карточки «${expectedKey}» (передан чужой ключ «${actualKey}»). Снимай карточку [${seq}] на её ключе «${expectedKey}», а рабочую строку другого ключа пиши отдельным вызовом без withdraws.`,
+    zeroMutationRefusal: (errors, joinedRoom) =>
+      `Отказано (${tool("collab")}): запрошенная запись в дело не выполнена — контур или ограда отклонили вызов (${errors}).${joinedRoom ? ` Вход join в дело ${joinedRoom} уже выполнен — повторно звать join не нужно, исправь и повтори только само действие.` : ""}`,
     guardNumericKey: (key) =>
       `ОГРАДА СЕКРЕТАРЯ: поле key ("${key}") не может быть голым номером записи [N]. Поле key обязано быть смысловым именем темы предмета из сводки гроссбуха (${tool("case")} action="read"); передай имя темы и повтори вызов.`,
     guardHistoryUnbounded: () =>
@@ -94,7 +115,21 @@ export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
     guardAskNeedRec: () =>
       `SECRETARY GUARD: yes_no and choice ask cards require payload.recommendation with option and why.`,
     guardLineBadFormat: () =>
-      `SECRETARY GUARD: line.done must be a single clause ≤200 chars without newlines or semicolons.`,
+      `SECRETARY GUARD: line.done must be a meaningful single clause of 8–190 chars without newlines, semicolons, or one-word verdict stubs ("partial"/"ok"). Condense to ≤190 chars and retry.`,
+    guardLineBadVerdict: (verdict) =>
+      `SECRETARY GUARD: invalid verdict="${verdict}". Must be strictly one of "ok" | "partial" | "bad" | "moved".`,
+    guardLinePastDue: (due) =>
+      `SECRETARY GUARD: line.due="${due}" must be a valid RFC 3339 timestamp strictly in the future (UTC) or omitted.`,
+    guardAnswerTooLong: (bytes) =>
+      `SECRETARY GUARD: answer.text (${bytes} UTF-8 bytes) exceeds the 400-byte server limit. Condense ONLY the answer's own meaning to ≤380 UTF-8 bytes without pasting unrelated session text and retry.`,
+    guardTakeNeedRestatement: () =>
+      `SECRETARY GUARD: answer with choice="take" must restate the accepted scope and verification in your own words (12–380 UTF-8 bytes), not a one-word stub.`,
+    guardUnrequestedClose: () =>
+      `SECRETARY GUARD: propose_close is forbidden when the caller did not ask to close or tidy a finished case (#368).`,
+    guardWithdrawKeyMismatch: (seq, expectedKey, actualKey) =>
+      `SECRETARY GUARD (#13387): line with withdraws=${seq} must use [${seq}]'s exact own key "${expectedKey}" (got "${actualKey}"). Withdraw [${seq}] on "${expectedKey}" and write other work keys separately.`,
+    zeroMutationRefusal: (errors, joinedRoom) =>
+      `Refused (${tool("collab")}): the requested case write did not land (${errors}).${joinedRoom ? ` Entry (join) into case ${joinedRoom} already succeeded — do not repeat join; retry only the failed action.` : ""}`,
     guardNumericKey: (key) =>
       `SECRETARY GUARD: field key ("${key}") cannot be a bare entry number [N]. Field key must be a meaningful subject theme name from the case ledger summary (${tool("case")} action="read"); pass the theme name and retry.`,
     guardHistoryUnbounded: () =>

@@ -117,19 +117,27 @@ export function hasDelegatedTranscriptMarker(transcriptPath?: string): boolean {
   }
 }
 
-export function isDelegatedHookPayload(input: {
+export function isSubagentHookPayload(input: {
   cwd: string;
   userPrompt?: string;
   transcriptPath?: string;
   delegated?: boolean;
 }): boolean {
   return Boolean(
-    input.delegated === true ||
     envOf(envName("SPAWNED_FOR"))?.trim() ||
-    ORCHESTRA_WORKTREE_RE.test(input.cwd) ||
     input.userPrompt?.trimStart().startsWith(SPAWN_LINE) ||
-    hasDelegatedTranscriptMarker(input.transcriptPath),
+    hasDelegatedTranscriptMarker(input.transcriptPath) ||
+    (input.delegated === true && !ORCHESTRA_WORKTREE_RE.test(input.cwd)),
   );
+}
+
+export function isDelegatedHookPayload(input: {
+  cwd: string;
+  userPrompt?: string;
+  transcriptPath?: string;
+  delegated?: boolean;
+}): boolean {
+  return Boolean(isSubagentHookPayload(input) || ORCHESTRA_WORKTREE_RE.test(input.cwd));
 }
 
 function locateBridgeBinary(authDir: string): string | null {

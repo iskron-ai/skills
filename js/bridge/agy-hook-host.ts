@@ -2,7 +2,7 @@
 // Matches every hook request strictly by BOTH the server standing_id UUID AND the latest holder
 // generation (sha256 of the socket URL, rotated on every take/reissue, ordered by monotonic seq):
 // evicted or superseded holders, dropped sessions, and new holders of the same name never cross-bind.
-import { COMPACTION, ORACLE_WORDS } from "../delivery/index.ts";
+import { COMPACTION, ORACLE_WORDS, tool } from "../delivery/index.ts";
 import { isAntigravityClient } from "../shared/clients.ts";
 import { setLang, words } from "../shared/lang.ts";
 import { parseCapSet } from "../shared/mediator-lifecycle.ts";
@@ -13,7 +13,7 @@ import {
   type SeamHookRequest,
   type SeamHookResponse,
 } from "../shared/seam.ts";
-import { hasOracle, hasSecretary } from "./capabilities.ts";
+import { downstreamCapabilityAllows, hasOracle, hasSecretary } from "./capabilities.ts";
 import { harnessName } from "./client.ts";
 import { currentHolderGen, H } from "./holdstate.ts";
 import { confirmHookStop, hookStoppedRef, markHookHalts, takeHookStop } from "./orderhalt.ts";
@@ -89,7 +89,14 @@ export function handleAgyHook(
             : capSet
               ? capSet.has("secretary") || capSet.has("collab")
               : hasSecretary();
-        if (useOracle) {
+        const useGraph =
+          !useOracle &&
+          (reqCaps === "raw"
+            ? true
+            : capSet
+              ? capSet.has("graph")
+              : downstreamCapabilityAllows(tool("look")));
+        if (useOracle || useSecretary) {
           return {
             bound: true,
             messages: [
@@ -98,7 +105,8 @@ export function handleAgyHook(
                 role: place ? String(place.karta) : undefined,
                 seatName: place?.name,
                 hasSecretary: useSecretary,
-                hasOracle: true,
+                hasGraph: useGraph,
+                hasOracle: useOracle,
               }),
             ],
           };

@@ -127,10 +127,16 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
         a.graph && r && a.seatName
           ? `${tool("stand")}(realm="${a.graph}", context_restored=true), затем ${tool("stand")}(realm="${a.graph}", karta="${r}", name="${a.seatName}") без take (место сохраняется, ответ возвращает правила человека)`
           : `${tool("stand")}(realm="${a.graph || "<свой граф>"}", context_restored=true) (снимет локальную ограду записи; чтобы вернуть правила человека, следом вызови обычный ${tool("stand")} на своём месте без take)`;
+      if (!a.hasOracle && a.hasSecretary) {
+        return `Искрон (режим секретаря дел): контекст сжат.${a.graph ? ` Граф ${a.graph}${r ? `, роль ${r}` : ""}${a.seatName ? `, место ${a.seatName}` : ""}.` : ""} Загрузи ${a.hasGraph ? "`iskron` и `collab`" : "`collab`"}, вызови ${restand},${a.hasGraph ? " факты-основания сводки перечитай в графе через recall," : ""} а активные дела сверь через ${tool("collab")} (сырые ${tool("case")} и ${tool("channel")} скрыты; сводка — лишь указатель).`;
+      }
       return `Искрон (узкий режим): контекст сжат.${a.graph ? ` Граф ${a.graph}${r ? `, роль ${r}` : ""}${a.seatName ? `, место ${a.seatName}` : ""}.` : ""} Загрузи \`oracle\` и \`work\`${a.hasSecretary ? " (и `collab`)" : ""}, вызови ${restand}, а основания решений из сводки перепроверь через ${tool("oracle")}${a.hasSecretary ? ` и активные дела — через ${tool("collab")}` : ""} (сводка — лишь указатель, не запись графа).`;
     },
     oracleCompactKeep: (a) => {
       const r = a.role ? `#${String(a.role).replace(/^#/, "")}` : "<роль>";
+      if (!a.hasOracle && a.hasSecretary) {
+        return `Искрон (режим секретаря дел): сохрани в сводке роль ${r}, граф ${a.graph || "<граф>"}, место ${a.seatName || "<место>"} (держит мост), номера живых дел, ожидания и наказ на первый ход после сжатия: загрузить ${a.hasGraph ? "`iskron` и `collab`" : "`collab`"} и сверить активные дела через ${tool("collab")}.`;
+      }
       return `Искрон (узкий режим): сохрани в сводке роль ${r}, граф ${a.graph || "<граф>"}, место ${a.seatName || "<место>"} (держит мост), номера живых дел, ожидания и наказ на первый ход после сжатия: загрузить \`oracle\` и \`work\`${a.hasSecretary ? " (и `collab`)" : ""} и перепроверить опоры сводки через ${tool("oracle")}.`;
     },
     oracleMemoryGuard: (graph, section = "Правила персистентности") =>
@@ -258,10 +264,16 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
         a.graph && r && a.seatName
           ? `${tool("stand")}(realm="${a.graph}", context_restored=true), then ${tool("stand")}(realm="${a.graph}", karta="${r}", name="${a.seatName}") without take (the seat stays and its answer refreshes the human's rules)`
           : `${tool("stand")}(realm="${a.graph || "<your graph>"}", context_restored=true) (lifts the local write gate; follow with a regular ${tool("stand")} on your seat without take to refresh the human's rules)`;
+      if (!a.hasOracle && a.hasSecretary) {
+        return `Case secretary mode: context was compacted.${a.graph ? ` Graph ${a.graph}${r ? `, role ${r}` : ""}${a.seatName ? `, seat ${a.seatName}` : ""}.` : ""} Load ${a.hasGraph ? "`iskron` and `collab`" : "`collab`"}, call ${restand},${a.hasGraph ? " re-read summary grounds in the graph via recall," : ""} and check active cases via ${tool("collab")} (raw ${tool("case")} and ${tool("channel")} are hidden; a summary is a pointer).`;
+      }
       return `Narrow mediator mode: context was compacted.${a.graph ? ` Graph ${a.graph}${r ? `, role ${r}` : ""}${a.seatName ? `, seat ${a.seatName}` : ""}.` : ""} Load \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""}, call ${restand}, and re-verify load-bearing grounds from the summary via ${tool("oracle")}${a.hasSecretary ? ` and active cases via ${tool("collab")}` : ""} (a summary is a pointer, not a graph record).`;
     },
     oracleCompactKeep: (a) => {
       const r = a.role ? `#${String(a.role).replace(/^#/, "")}` : "<role>";
+      if (!a.hasOracle && a.hasSecretary) {
+        return `Case secretary mode: keep role ${r} in graph ${a.graph || "<graph>"}, seat ${a.seatName || "<seat>"} (held by bridge), live cases and expectations, and the first-move instruction after compaction: load ${a.hasGraph ? "`iskron` and `collab`" : "`collab`"} and check active cases via ${tool("collab")}.`;
+      }
       return `Narrow mediator mode: keep role ${r} in graph ${a.graph || "<graph>"}, seat ${a.seatName || "<seat>"} (held by bridge), live cases and expectations, and the first-move instruction after compaction: load \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""} and re-verify summary grounds via ${tool("oracle")}.`;
     },
     oracleMemoryGuard: (graph, section = "Persistence rules") =>
