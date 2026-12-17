@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // js/delivery/version.ts
-var VERSION = "8.35.0";
+var VERSION = "8.35.1";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -52,8 +52,8 @@ var CONTEXT_GATE = {
     extra: (keys) => `Подтверждение не принято: лишние параметры ${keys}. Убери их и повтори; занятость меняется отдельным вызовом.`,
     alias: (given2, canon2) => `Подтверждение не принято: адрес «${given2}» мост не связал с графом своего места (${canon2}) без чтения списка графов, а ограда списка не читает. Запись не отправлена. Повтори полным адресом: iskron_stand(realm="${canon2}", context_restored=true).`,
     storage: (why) => `Ограда контекста не сохранена или не прочитана: ${why}. Запись не отправлена; чтение доступно. Ошибка хранения не подтверждает готовность.`,
-    refused: "Возможно, контекст сжат (эвристика обвала заполненности). Запись не отправлена. Загрузи скилл iskron (дверь), затем повтори. Чтение доступно. Если загрузка не наблюдаема, явно подтверди перечитывание: iskron_stand(realm=<свой граф>, context_restored=true).",
-    narrowRefused: "Возможно, контекст сжат (эвристика обвала заполненности). Вызов не отправлен. Загрузи узкий скилл oracle или work, затем повтори. Если загрузка не наблюдаема, явно подтверди перечитывание: iskron_stand(realm=<свой граф>, context_restored=true).",
+    refused: "Возможно, контекст сжат; запись не отправлена. Загрузи скилл iskron; если запись всё ещё отклонена, подтверди перечитывание: iskron_stand(realm=<свой граф>, context_restored=true).",
+    narrowRefused: "Возможно, контекст сжат; вызов не отправлен. Загрузи скилл iskron; если запись всё ещё отклонена, подтверди перечитывание: iskron_stand(realm=<свой граф>, context_restored=true).",
     confirmed: "Перечитывание явно подтверждено для своего места и текущего поколения; запись разрешена.",
     field: "Явно подтвердить перечитывание двери (скилла iskron) после обвала контекста. Только своё уже удерживаемое место; локально, без register и нового стояния."
   },
@@ -61,8 +61,8 @@ var CONTEXT_GATE = {
     extra: (keys) => `Confirmation refused: extra parameters ${keys}. Remove them and retry; update status in a separate call.`,
     alias: (given2, canon2) => `Confirmation not accepted: the bridge did not link the address "${given2}" to its seat's graph (${canon2}) without reading the graph list, and the gate reads no list. The write was not sent. Repeat with the full address: iskron_stand(realm="${canon2}", context_restored=true).`,
     storage: (why) => `Context recovery metadata could not be saved or read: ${why}. The write was not sent; reads remain available. Storage failure does not confirm readiness.`,
-    refused: "Context may have been compacted (fill-collapse heuristic). The write was not sent. Load the iskron skill (the door), then retry. Reads remain available. If loading is not observable, explicitly confirm rereading: iskron_stand(realm=<your graph>, context_restored=true).",
-    narrowRefused: "Context may have been compacted (fill-collapse heuristic). The call was not sent. Load the narrow skill oracle or work, then retry. If loading is not observable, explicitly confirm rereading: iskron_stand(realm=<your graph>, context_restored=true).",
+    refused: "Context may have been compacted; the write was not sent. Load the iskron skill; if the write is still refused, confirm rereading with iskron_stand(realm=<your graph>, context_restored=true).",
+    narrowRefused: "Context may have been compacted; the call was not sent. Load the iskron skill; if the write is still refused, confirm rereading with iskron_stand(realm=<your graph>, context_restored=true).",
     confirmed: "Rereading explicitly confirmed for this seat and recovery generation; writes are allowed.",
     field: "Explicitly confirm rereading the door (the iskron skill) after a context collapse. Only your already held seat; local, without register or taking a new seat."
   }
@@ -1893,7 +1893,7 @@ var ONBOARD_START = {
 };
 
 // js/delivery/words/oracle.ts
-var fmtGroup = (n, sep7) => String(Math.max(0, Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, sep7);
+var fmtGroup = (n, sep8) => String(Math.max(0, Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, sep8);
 var ORACLE_WORDS = {
   ru: {
     commandRootOracle: () => `В корневой сессии без профиля oracle работайте с графом напрямую; ${tool("oracle")} предназначен дочернему субагенту oracle-architect.`,
@@ -1931,7 +1931,7 @@ var ORACLE_WORDS = {
     guardOwnerAct: (what) => `ОГРАДА ОРАКУЛА: утверждение от лица владельца (${what}) запрещено ставить без проверяемого источника хозяйской воли в provenance (прямое слово человека в сессии или канале, ссылка на запись в деле №N либо номер стоящего утверждённого правила/цели #N). Поставь модус предложения ("chanda" или живой риск "virodha") и вынеси вопрос человеку.`,
     guardTimeless: (found) => `ОГРАДА ОРАКУЛА: имя, описание и атрибуты узла должны описывать суть предмета вне времени, без git-механики и трекерного жаргона (обнаружено: ${found}). Перенеси историю и источник (PR, SHA, ветку, дату, автора) в поле reasoning и повтори запись.`,
     guardReadOnly: (name2, branch) => `ОГРАДА ОРАКУЛА: пишущий инструмент ${name2} недоступен в читающей ветке "${branch}".`,
-    guardHiddenSkill: () => `Отказано (узкий режим): сырая дверь и внутренние онтологические скиллы скрыты от главной сессии — используй узкие скиллы главного агента (\`oracle\`, \`collab\`, \`work\`) и инструменты ${tool("oracle")} / ${tool("collab")}.`,
+    guardHiddenSkill: () => `Отказано (узкий режим): внутренние онтологические скиллы скрыты от главной сессии — используй узкие скиллы главного агента (\`oracle\`, \`collab\`, \`work\`) и инструменты ${tool("oracle")} / ${tool("collab")}.`,
     graphOnlyNoCollab: () => ` [Только граф: дело не читай и ${tool("collab")} не вызывай]`,
     refuseMediatorCycle: (chain) => `ПРЕДОХРАНИТЕЛЬ ПЕТЕЛЬ: взаимный перекрёстный вызов посредников остановлен (${chain}) — повторный вход в уже пройденного посредника и цепочки глубже одного перехода запрещены.`,
     completenessNote: (showRefs = true) => showRefs ? `[Примечание о полноте: у части затронутых узлов есть дополнительные связи сверх первой страницы — если нужна исчерпывающая проверка конкретного узла, укажи его #N отдельно.]` : `[Примечание о полноте: у части затронутых записей есть дополнительные связи сверх первой страницы — при необходимости уточните конкретную тему отдельно.]`,
@@ -1987,7 +1987,7 @@ var ORACLE_WORDS = {
     guardOwnerAct: (what) => `ORACLE GUARD: owner volitive act (${what}) requires verifiable human authority in provenance (session/channel word, case №N record, or standing rule/goal #N). Use "chanda" (or "virodha" for active risk) instead.`,
     guardTimeless: (found) => `ORACLE GUARD: name, body, and attrs must be timeless and free of git mechanics or tracker loanwords (found: ${found}). Move provenance into reasoning.`,
     guardReadOnly: (name2, branch) => `ORACLE GUARD: write tool ${name2} is forbidden in read-only branch "${branch}".`,
-    guardHiddenSkill: () => `Refused (narrow mode): the full door and internal ontological skills are hidden from the main session — use the slim main-agent skills/methods (\`oracle\`, \`collab\`, \`work\`) and ${tool("oracle")} / ${tool("collab")} instead.`,
+    guardHiddenSkill: () => `Refused (narrow mode): internal ontological skills are hidden from the main session — use the slim main-agent skills/methods (\`oracle\`, \`collab\`, \`work\`) and ${tool("oracle")} / ${tool("collab")} instead.`,
     graphOnlyNoCollab: () => ` [Graph only: do not read cases or call ${tool("collab")}]`,
     refuseMediatorCycle: (chain) => `MEDIATOR CIRCUIT BREAKER: cross-mediator recursion stopped (${chain}) — re-entering a visited mediator or exceeding one cross-mediator hop is forbidden.`,
     completenessNote: (showRefs = true) => showRefs ? `[Completeness note: some inspected nodes have additional connections beyond the first page — pass a specific #N directly if an exhaustive dependency check is needed.]` : `[Completeness note: some inspected records have additional connections beyond the first page — ask about a specific topic if deeper traversal is needed.]`,
@@ -2908,7 +2908,7 @@ var STAND = {
     badAction: () => "Отказано: у stand нет действий action; убери параметр action.",
     badRole: () => "Отказано: роль karta укажи номером #N или N, не именем роли.",
     needRealmKarta: (tail2) => "Отказано (мост): iskron_stand требует realm и karta — граф и роль из AGENTS.md или строки запуска." + tail2,
-    badCwd: (cwd, relative6) => `Отказано (мост): cwd должен быть существующим абсолютным каталогом — получено «${cwd}»${relative6 ? " (относительный путь резолвился бы от cwd моста, не сессии)" : ""}.`,
+    badCwd: (cwd, relative7) => `Отказано (мост): cwd должен быть существующим абсолютным каталогом — получено «${cwd}»${relative7 ? " (относительный путь резолвился бы от cwd моста, не сессии)" : ""}.`,
     badName: (asked3, fault, max) => `Отказано (мост): name «${asked3}» — ${fault}; правило имени: строчные латинские буквы, цифры, точка, подчёркивание, дефис, первый знак — буква или цифра, не длиннее ${max} знаков. Имя не укорачивается молча: короткое имя адресовало бы другое место.`,
     cutPart: (k) => k === "repo" ? "репо" : k === "host" ? "машина" : "модель",
     nameCut: (full, max, name2, what) => `выведенное имя ${full} длиннее предела ${max} знаков — укорочено до ${name2} (срезано: ${what}); нужно другое — передай name`,
@@ -2955,7 +2955,7 @@ var STAND = {
     badAction: () => "Refused: stand has no action values; omit the action parameter.",
     badRole: () => "Refused: specify karta as role number #N or N, not a role name.",
     needRealmKarta: (tail2) => "Refused (bridge): iskron_stand needs realm and karta — the graph and the role from AGENTS.md or the launch line." + tail2,
-    badCwd: (cwd, relative6) => `Refused (bridge): cwd must be an existing absolute directory — got "${cwd}"${relative6 ? " (a relative path would resolve against the bridge's cwd, not the session's)" : ""}.`,
+    badCwd: (cwd, relative7) => `Refused (bridge): cwd must be an existing absolute directory — got "${cwd}"${relative7 ? " (a relative path would resolve against the bridge's cwd, not the session's)" : ""}.`,
     badName: (asked3, fault, max) => `Refused (bridge): name "${asked3}" — ${fault}; the name rule: lowercase latin letters, digits, dot, underscore, hyphen, the first sign a letter or digit, at most ${max} signs. A name is never cut silently: a shorter name would address another seat.`,
     cutPart: (k) => k === "repo" ? "repo" : k === "host" ? "host" : "model",
     nameCut: (full, max, name2, what) => `the derived name ${full} is longer than the ${max}-sign limit — cut to ${name2} (dropped: ${what}); want another — pass name`,
@@ -8318,9 +8318,9 @@ var obj = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
 var str2 = (v) => typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "";
 var after = (key3, prefix) => key3.startsWith(prefix) ? key3.slice(prefix.length) : key3;
 var need = (v) => str2(v) || "?";
-var opt = (sep7, v) => {
+var opt = (sep8, v) => {
   const x = str2(v);
-  return x ? sep7 + x : "";
+  return x ? sep8 + x : "";
 };
 var pick = (dict, key3) => Object.hasOwn(dict, key3) ? dict[key3] : void 0;
 var mineOf = (frame2) => [str2(frame2.to_standing_id), str2(frame2.to_standing)].filter(Boolean);
@@ -23790,10 +23790,10 @@ var DEFAULT_SINGLE_DOOR = String(BRIDGE_SKILL) === String(PRODUCT);
 var RAW_GRAPH_NAMES = "entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|architect|product-roadmap";
 var RAW_CASE_NAMES = "standing|assistant|chief-of-staff|foreman|lead|collaborate|vahta|autonomous|code-work|minding|feedback";
 var RAW_DOOR_REFS = "cases|leading|session-reading|measure|forks|phrasebook|phrasebook-2|door-cases|collaborate-[a-z0-9-]+";
-var GRAPH_SKILL_NAME_MULTI_RE = new RegExp(String.raw`^(?:${RAW_GRAPH_NAMES}|${PRODUCT})$`, "i");
+var GRAPH_SKILL_NAME_MULTI_RE = new RegExp(String.raw`^(?:${RAW_GRAPH_NAMES})$`, "i");
 var GRAPH_SKILL_NAME_SINGLE_RE = new RegExp(String.raw`^(?:${RAW_GRAPH_NAMES})$`, "i");
 var FULL_RAW_SKILL_NAME_MULTI_RE = new RegExp(
-  String.raw`^(?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES}|${PRODUCT})$`,
+  String.raw`^(?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES})$`,
   "i"
 );
 var FULL_RAW_SKILL_NAME_SINGLE_RE = new RegExp(
@@ -23832,6 +23832,11 @@ var FULL_RAW_SHELL_SINGLE_RE = new RegExp(
   String.raw`(?:[/\\]skills[/\\](?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES})\b|[/\\]methods[/\\](?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES})\.md\b|[/\\]references[/\\](?:${RAW_DOOR_REFS})(?:\.md\b|[/\\]|$)|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))`,
   "i"
 );
+var DOOR_READ_RE = new RegExp(
+  String.raw`[/\\]skills[/\\]${PRODUCT}[/\\](?:SKILL\.md(?![a-z0-9._/-])|references(?![a-z0-9._-])(?!(?:[/\\][^\s"'|;&]*)?[/\\]\.\.(?:[/\\]|$))(?:[/\\][a-z0-9._/-]+)?)`,
+  "gi"
+);
+var withoutDoorReads = (text13) => text13.replace(DOOR_READ_RE, "/door-file");
 function insideWorkspace(target, workspaceDir) {
   if (!workspaceDir) return false;
   const root = resolve16(workspaceDir);
@@ -23853,13 +23858,19 @@ function touchesHiddenSkill(toolName, input, allowCaseSkills, workspaceDir, sing
   if (lower === "read" || lower === "read_file") {
     const p = String(input.path ?? input.file_path ?? input.filePath ?? input.Path ?? "");
     if (!p || insideWorkspace(p, workspaceDir)) return false;
+    if (new RegExp(
+      String.raw`(?:^|[/\\])skills[/\\]${PRODUCT}[/\\](?:SKILL\.md$|references(?:[/\\]|$))`,
+      "i"
+    ).test(resolve16(workspaceDir ?? process.cwd(), p)))
+      return false;
     return pathRe.test(p);
   }
   if (lower === "grep" || lower === "glob") {
     for (const candidate of [input.path, input.Path, input.include, input.pattern]) {
       const p = typeof candidate === "string" ? candidate.trim() : "";
       if (!p || insideWorkspace(p, workspaceDir)) continue;
-      if (pathRe.test(p) || shellRe.test(p)) return true;
+      const inspected = withoutDoorReads(p);
+      if (pathRe.test(inspected) || shellRe.test(inspected)) return true;
     }
     return false;
   }
@@ -23867,7 +23878,8 @@ function touchesHiddenSkill(toolName, input, allowCaseSkills, workspaceDir, sing
     const rawCmd = String(input.command ?? input.CommandLine ?? "");
     const root = workspaceDir ? resolve16(workspaceDir) : "";
     const cmd2 = root ? rawCmd.replaceAll(`${root}${sep5}`, "./workspace/").replaceAll(root, "./workspace") : rawCmd;
-    return pathRe.test(cmd2) || shellRe.test(cmd2);
+    const inspected = withoutDoorReads(cmd2);
+    return pathRe.test(inspected) || shellRe.test(inspected);
   }
   return false;
 }
@@ -37384,7 +37396,7 @@ function runWatchdogExit(argv2) {
 // js/cli/codex-hook.ts
 import { existsSync as existsSync32, mkdirSync as mkdirSync38, readFileSync as readFileSync70, writeFileSync as writeFileSync37 } from "node:fs";
 import { homedir as homedir23 } from "node:os";
-import { join as join79 } from "node:path";
+import { join as join79, normalize, relative as relative5, sep as sep6 } from "node:path";
 
 // js/shared/seam-hook-client.ts
 import { connect as connect6 } from "node:net";
@@ -37471,25 +37483,36 @@ function installCodexHooks(codexHome, bridgePath) {
   const hooks = doc.hooks && typeof doc.hooks === "object" ? doc.hooks : {};
   doc.hooks = hooks;
   const cmd2 = `node "${bridgePath}" codex-hook`;
-  for (const ev of ["SessionStart", "PreToolUse", "PostToolUse", "Stop"]) {
+  const isOwnCommand = (command) => {
+    if (command === cmd2) return true;
+    if (typeof command !== "string") return false;
+    const match = /^node\s+(?:"([^"]+)"|'([^']+)'|([^\s"'\\]+))\s+codex-hook\s*$/.exec(command);
+    if (!match) return false;
+    const path2 = normalize(match[1] || match[2] || match[3]);
+    if (path2 === normalize(bridgePath) || path2 === join79(homedir23(), HOME_DIR, HOME_BRIDGE_FILE))
+      return true;
+    const parts2 = relative5(join79(codexHome, "plugins", "cache"), path2).split(sep6);
+    return parts2.length === 7 && !!parts2[0] && parts2[0] !== ".." && parts2[1] === PLUGIN_NAME && !!parts2[2] && parts2[2] !== ".." && ["skills", BRIDGE_SKILL, "scripts", BRIDGE_FILE].every((part, i) => parts2[i + 3] === part);
+  };
+  for (const ev of ["SessionStart", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"]) {
     const list3 = Array.isArray(hooks[ev]) ? hooks[ev] : [];
-    const present = list3.some(
-      (e) => (e?.hooks ?? []).some(
-        (h) => typeof h?.command === "string" && /\bcodex-hook\b/.test(h.command)
-      )
-    );
-    if (!present)
-      list3.push({ hooks: [{ type: "command", command: cmd2, timeout: hookTimeoutSec(ev) }] });
-    hooks[ev] = list3;
-  }
-  if (Array.isArray(hooks.SessionEnd)) {
-    for (const entry of hooks.SessionEnd) {
-      for (const h of entry?.hooks ?? []) {
-        if (typeof h?.command === "string" && /\bcodex-hook\b/.test(h.command) && (typeof h.timeout !== "number" || h.timeout > CODEX_SESSION_END_MAX_TIMEOUT_SEC)) {
+    let present = false;
+    for (const entry of list3) {
+      if (!entry || typeof entry !== "object") continue;
+      const group = entry;
+      if (!Array.isArray(group.hooks)) continue;
+      for (const h of group.hooks) {
+        if (!isOwnCommand(h?.command)) continue;
+        present = true;
+        h.command = cmd2;
+        if (ev === "SessionEnd" && (typeof h.timeout !== "number" || h.timeout > CODEX_SESSION_END_MAX_TIMEOUT_SEC))
           h.timeout = CODEX_SESSION_END_MAX_TIMEOUT_SEC;
-        }
       }
     }
+    if (!present && ev !== "SessionEnd") {
+      list3.push({ hooks: [{ type: "command", command: cmd2, timeout: hookTimeoutSec(ev) }] });
+    }
+    if (ev !== "SessionEnd" || Array.isArray(hooks[ev])) hooks[ev] = list3;
   }
   writeFileSync37(file5, `${JSON.stringify(doc, null, 2)}
 `);
@@ -37622,9 +37645,9 @@ function toolsTail(e) {
 function formOf3(e) {
   const base = cmdBase(e.command);
   if (base === "node" && (e.args[0] === "-e" || e.args[0] === "--eval")) {
-    const sep7 = e.args.indexOf("--", 2);
-    if (sep7 < 0) return e.args.slice(2).includes("--satellite") ? "eval-no-sep" : "session";
-    const after2 = e.args.slice(sep7 + 1);
+    const sep8 = e.args.indexOf("--", 2);
+    if (sep8 < 0) return e.args.slice(2).includes("--satellite") ? "eval-no-sep" : "session";
+    const after2 = e.args.slice(sep8 + 1);
     const spliced = /process\.argv\.splice\(\s*1\s*,\s*0\s*,/.test(e.args[1] ?? "");
     if (!(spliced ? after2 : after2.slice(1)).includes("--satellite")) return "eval-session";
     const tail2 = after2.slice(1);
@@ -38687,7 +38710,7 @@ function parseJsonc(text13) {
 var bridgePart = new RegExp(
   `(^|[\\\\/])${escapeRe(PRODUCT)}[^\\\\/]*\\.mjs$|${escapeRe(BRIDGE_NAME)}`
 );
-var normalize = (url) => url.replace(/\/+$/, "");
+var normalize2 = (url) => url.replace(/\/+$/, "");
 function commandParts(v) {
   const e = v ?? {};
   return [
@@ -38703,7 +38726,7 @@ function mcpEntryKind(v, server2) {
   if (e.type !== "remote" && looksLikeBridge(v)) return "bridge";
   if (e.type === "local" || typeof e.url !== "string") return null;
   const urls = server2 ? [server2] : LANGS.map((l) => SERVER_URLS[l]);
-  return urls.some((url) => normalize(url) === normalize(e.url)) ? "http" : null;
+  return urls.some((url) => normalize2(url) === normalize2(e.url)) ? "http" : null;
 }
 
 // js/cli/opencode-config.ts
@@ -39211,7 +39234,7 @@ import { join as join91 } from "node:path";
 // js/cli/preparefiles.ts
 import { spawnSync as spawnSync3 } from "node:child_process";
 import { existsSync as existsSync41, mkdirSync as mkdirSync39, readFileSync as readFileSync79, statSync as statSync26, unlinkSync as unlinkSync29, writeFileSync as writeFileSync38 } from "node:fs";
-import { basename as basename12, dirname as dirname28, isAbsolute as isAbsolute16, join as join88, relative as relative5, resolve as resolve22, sep as sep6 } from "node:path";
+import { basename as basename12, dirname as dirname28, isAbsolute as isAbsolute16, join as join88, relative as relative6, resolve as resolve22, sep as sep7 } from "node:path";
 
 // js/cli/preparequestions.ts
 function object3(value) {
@@ -39254,7 +39277,7 @@ function inspectGeometry(dir2) {
   const parent = up !== abs ? findBindingUpward(up, { ...COVER, noMigrate: true }) : null;
   const within = parent && (!gitTop || canonFolder(parent.dir).startsWith(gitTop)) ? parent : null;
   const relFrom = !atGitRoot && gitTop ? gitTop : within ? canonFolder(within.dir) : null;
-  const subpath = relFrom ? relative5(relFrom, abs).split(sep6).join("/") : void 0;
+  const subpath = relFrom ? relative6(relFrom, abs).split(sep7).join("/") : void 0;
   return {
     dir: abs,
     gitTop,
@@ -39271,7 +39294,7 @@ function isGitExcluded(dir2, gitTop, bindingFile = COVER.bindingFile) {
   if (!common) return false;
   const excludePath = join88(isAbsolute16(common) ? common : resolve22(dir2, common), "info", "exclude");
   if (!existsSync41(excludePath)) return false;
-  const relDir = relative5(canonFolder(gitTop), canonFolder(dir2)).split(sep6).join("/");
+  const relDir = relative6(canonFolder(gitTop), canonFolder(dir2)).split(sep7).join("/");
   const entry = relDir ? `/${relDir}/${bindingFile}` : `/${bindingFile}`;
   const lines = readFileSync79(excludePath, "utf8").split(/\r?\n/).map((l) => l.trim());
   return lines.includes(entry) || lines.includes(bindingFile);
@@ -39288,7 +39311,7 @@ function ensureGitExclude(dir2, gitTop, bindingFile = COVER.bindingFile) {
   if (!common) return false;
   const infoDir = join88(isAbsolute16(common) ? common : resolve22(dir2, common), "info");
   const excludePath = join88(infoDir, "exclude");
-  const relDir = relative5(canonFolder(gitTop), canonFolder(dir2)).split(sep6).join("/");
+  const relDir = relative6(canonFolder(gitTop), canonFolder(dir2)).split(sep7).join("/");
   const entry = relDir ? `/${relDir}/${bindingFile}` : `/${bindingFile}`;
   mkdirSync39(infoDir, { recursive: true });
   const existing = existsSync41(excludePath) ? readFileSync79(excludePath, "utf8") : "";
