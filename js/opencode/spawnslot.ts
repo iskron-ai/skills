@@ -3,7 +3,7 @@
 // word when a holding bridge dies against the plugin's will (#5140). Everything it needs
 // comes by doors: the bridge's path, the host's version, and the halves' moves.
 /* eslint-disable @typescript-eslint/no-explicit-any -- channel frames come without a schema */
-import { LOGGERS, OPENCODE, PLUGIN, SPAWNED_FOR_ENV } from "../delivery/index.ts";
+import { envName, LOGGERS, OPENCODE, PLUGIN, SPAWNED_FOR_ENV } from "../delivery/index.ts";
 import { Bridge } from "../shared/bridge-client.ts";
 import { words } from "../shared/lang.ts";
 import { answerHalt, type CutOutcome } from "./cuts.ts";
@@ -93,7 +93,16 @@ export function createSpawnSlot(d: SpawnDoors): (args?: string[]) => Slot {
       },
       args,
     );
-    slot.bridge.start({ ...d.hostEnv, [SPAWNED_FOR_ENV]: undefined });
+    // A satellite ignores the environment's capability pins (#13267): it opens graph,case
+    // whatever the harness's environment carries — the catalogue listing and a child's own
+    // bridge alike. Only its own --capabilities argument may narrow it (an oracle child).
+    const env: Record<string, string | undefined> = {
+      ...d.hostEnv,
+      [SPAWNED_FOR_ENV]: undefined,
+    };
+    if (args.includes("--satellite"))
+      for (const k of [envName("BRIDGE_CAPABILITIES"), envName("DEV_ORACLE")]) env[k] = undefined;
+    slot.bridge.start(env);
     d.shake(slot);
     return slot;
   };

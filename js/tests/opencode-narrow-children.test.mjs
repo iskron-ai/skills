@@ -51,8 +51,9 @@ function ownBridges() {
 /**
  * One scenario's own grant dir and narrow switch. The dev switch narrows the ROOT bridge
  * alone: a satellite's `--satellite` skips the dev fallback, so children stay graph,case.
+ * `beforeLoad` — a hand on the fake before the plugin loads.
  */
-async function scene(t, narrow) {
+async function scene(t, narrow, beforeLoad) {
   const wasDev = process.env.ISKRON_DEV_ORACLE;
   if (narrow) process.env.ISKRON_DEV_ORACLE = narrow;
   else delete process.env.ISKRON_DEV_ORACLE;
@@ -67,6 +68,7 @@ async function scene(t, narrow) {
   fake.state.tools = TOOLS;
   // The cover the rites' hidden-skill guard needs (a plain binding, as in the field).
   writeFileSync(join(cwd, ".iskron.yaml"), "graph: nks-dev\nholon: 4057\nagent_role: 931\n");
+  beforeLoad?.(fake);
   const rec = await plugin(
     {
       ISKRON_BRIDGE_PATH: REAL_BRIDGE,
@@ -84,8 +86,7 @@ async function scene(t, narrow) {
     },
   );
   t.after(() => rec.stop());
-  await until(() => rec.tools().has("iskron_stand"), "stand tool");
-  return { fake, rec };
+  return { fake, rec, cwd };
 }
 
 /** The skill tool's execute.before hooks, as OpenCode runs them for a session. */
@@ -221,4 +222,92 @@ test("a full root is unchanged: no listing bridge, the catalog the server's, the
   assert.ok(out, "the root reads directly");
   const sats = ownBridges().filter((args) => /--satellite/.test(args));
   assert.equal(sats.length, 1, "only the child's satellite — no listing bridge for a full root");
+});
+
+// A capability pin in the plugin's environment narrows the ROOT bridge alone: the catalogue
+// bridge and a child's own satellite must still open graph,case — the pin must not ride their
+// inheritance (#13267).
+test("a pinned environment narrows the root alone: satellites still open graph,case", async (t) => {
+  const was = process.env.ISKRON_BRIDGE_CAPABILITIES;
+  process.env.ISKRON_BRIDGE_CAPABILITIES = "oracle,collab";
+  t.after(() => {
+    if (was === undefined) delete process.env.ISKRON_BRIDGE_CAPABILITIES;
+    else process.env.ISKRON_BRIDGE_CAPABILITIES = was;
+  });
+  const { fake, rec } = await scene(t, null);
+  await until(() => rec.tools().has("iskron_look"), "the merged catalog", 8000);
+  await rec.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931", name: "pin-root" }, "root");
+  const sats = fake.state.capsHeaders.filter((h) => h === "graph,case").length;
+  await rec.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931" }, "child");
+  assert.ok(
+    fake.state.capsHeaders.filter((h) => h === "graph,case").length > sats,
+    "the child's bridge came up as a satellite (graph,case)",
+  );
+  const out = await rec.call("iskron_look", { realm: "@nks/nks-dev", node_id: "#1" }, "child");
+  assert.ok(out, "the child reads by its own satellite");
+  assert.ok(
+    fake.state.calls.some((c) => c.name === "iskron_look"),
+    "its read reached the server",
+  );
+  await assert.rejects(
+    rec.call("iskron_look", { realm: "@nks/nks-dev", node_id: "#1" }, "root"),
+    /скрыт профилем \(oracle,collab\)/,
+    "the root itself stays pinned and narrow",
+  );
+});
+
+// A hung catalogue bridge must not hold the root's own tools: the narrow list publishes at
+// once — the cold window (#8742) never waits on the satellite listing — and the merge rides
+// behind it, landing when (if) the listing answers.
+test("a hanging catalogue bridge delays no root tool: the cold window gets the root's list at once", async (t) => {
+  const { rec } = await scene(t, "collab", (fake) => {
+    // Hold every satellite's opening (X-Capabilities exactly graph,case) but the root's own
+    // fallback try, which follows its refused wider set: the catalogue bridge's listing
+    // never answers.
+    fake.state.requestHook = (req, _res, u) => {
+      if (u.pathname !== "/mcp" || req.method !== "POST") return false;
+      if (req.headers["x-capabilities"] !== "graph,case") return false;
+      const history = fake.state.capsHeaders;
+      return history[history.length - 1] !== "graph,case,oracle,collab";
+    };
+  });
+  assert.ok(
+    rec.tools().has("iskron_stand"),
+    "iskron_stand is published — the cold window did not wait",
+  );
+  assert.ok(rec.tools().has("iskron_oracle"), "the profile's own tools too");
+  assert.ok(rec.tools().has("iskron_collab"), "collab too");
+  assert.ok(!rec.tools().has("iskron_look"), "the merge still rides behind the hung listing");
+});
+
+// The root's launcher's revoke under a narrow profile: the call is outside the root's own
+// set, so it is refused before ANY side effect — no seat released, no end event, nothing on
+// the server (#13267).
+test("the root's revoke under a narrow profile is refused before any side effect", async (t) => {
+  const { fake, rec } = await scene(t, "collab");
+  await until(() => rec.tools().has("iskron_look"), "the merged catalog", 8000);
+  await rec.call(
+    "iskron_stand",
+    { realm: "@nks/nks-dev", karta: "931", name: "revoke-root" },
+    "root",
+  );
+  await rec.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931" }, "child");
+  const seat = [...fake.state.places.keys()].find((k) => k.endsWith(".sub-1"));
+  assert.ok(seat, "the child's satellite seat is on the board");
+  const ends = fake.state.endEvents.length;
+  await assert.rejects(
+    rec.call(
+      "iskron_channel",
+      { realm: "@nks/nks-dev", action: "revoke", standing: "@tester:revoke-root.sub-1" },
+      "root",
+    ),
+    /скрыт профилем \(oracle,collab\)/,
+    "the revoke is refused with the narrow word, not answered with a release",
+  );
+  assert.equal(fake.state.endEvents.length, ends, "no end event was made");
+  assert.ok(fake.state.places.has(seat), "the child's seat stays on the board");
+  assert.ok(
+    !fake.state.calls.some((c) => c.arguments?.action === "revoke"),
+    "no revoke reached the server",
+  );
 });

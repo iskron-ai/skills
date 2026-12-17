@@ -260,9 +260,22 @@ export async function setupTools(
         async execute(input, tool) {
           if (!readsOnly(name, input ?? {}, asks)) await flushUsage(String(tool.sessionID));
           return seats.explicit(String(tool.sessionID), name, input ?? {}, async () => {
+            const caller = String(tool.sessionID);
+            await children.settled(caller); // a marker's child: its slot is still coming up
+            const root = await rootOf(caller);
+            const rootDir = async (): Promise<string | null> =>
+              slots.get(root)?.dir ?? (await directoryOf(root));
+            // The calling session's own profile judges the call BEFORE any handling with a
+            // side effect (#13267) — no launcher's release, no adopted word, no bridge: the
+            // refusal is the call's whole effect. Standing is never refused: it is how a
+            // child raises its own satellite. Never the shared catalog — the root session's
+            // own profile (narrow-catalog.ts); a child with its own slot goes to its own bridge.
+            if (name !== STAND_TOOL && (root === caller || !slots.get(caller))) {
+              const refusal = await rootProfileRefusal(name, root, rootDir, authDir());
+              if (refusal) throw new Error(refusal);
+            }
             // The launcher's revoke of its lead's seat ends the child, then goes to the platform
             // by the launcher's bridge (#6625, #7505); a child ended by a move is answered here (adopt.ts).
-            const caller = String(tool.sessionID);
             const freed = await leads.release(caller, name, input ?? {}, (realm) =>
               slotFor(caller).then(
                 (slot) => canonOf(slot, realm),
@@ -283,20 +296,7 @@ export async function setupTools(
               };
             const word = adopt.revoked(name, input ?? {});
             if (word) return { content: word };
-            await children.settled(caller); // a marker's child: its slot is still coming up
             runEnds.guard(caller, name, input ?? {}, asks); // not through the root's bridge (#6361)
-            const root = await rootOf(caller);
-            const rootDir = async (): Promise<string | null> =>
-              slots.get(root)?.dir ?? (await directoryOf(root));
-            // The calling session's own profile judges the call (#13267) — never the shared
-            // catalog. A child with its own satellite slot goes to its own bridge; the root
-            // itself, or a child that would fall to the root's bridge, is refused before any
-            // bridge, with the wording the bridge gives such a call. Standing is never refused:
-            // it is how a child raises its own satellite.
-            if (name !== STAND_TOOL && (root === caller || !slots.get(caller))) {
-              const refusal = await rootProfileRefusal(name, root, rootDir, authDir());
-              if (refusal) throw new Error(refusal);
-            }
             const initial = await slotFor(caller);
             const resolved = await resolveOracleExecution({
               root,
