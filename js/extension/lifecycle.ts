@@ -9,7 +9,7 @@ import { devOracleCapabilities, hookClientCapabilities } from "../shared/dev-ora
 import { markFrame } from "../shared/frame-text.ts";
 import { QUESTION_TOOLS } from "../shared/lifecycle-core.ts";
 import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
-import { isNarrowMediatorCaps } from "../shared/mediator-lifecycle.ts";
+import { isMediatorCaps, isNarrowMediatorCaps } from "../shared/mediator-lifecycle.ts";
 import { isDelegatedHookPayload } from "../shared/memory-hook-spawn.ts";
 import type { SeamHookResponse, SeamLifecycleHookRequest } from "../shared/seam.ts";
 import { seamSocketPath } from "../shared/seam-entrance.ts";
@@ -46,7 +46,7 @@ async function runPiHook(req: SeamLifecycleHookRequest): Promise<Partial<SeamHoo
   };
   // In experimental narrow mediator mode (`oracle` / `collab`), evaluate locally so an older
   // running machine daemon cannot inject the legacy full-steward startup ritual (#12974).
-  if (isNarrowMediatorCaps(full.capabilities)) {
+  if (isMediatorCaps(full.capabilities)) {
     return evaluateLifecycleHook(full, { authDir });
   }
   const daemonReply = await sendHook(seamSocketPath(authDir), dir, HOOK_BUILD, full, TIMEOUT_MS);
@@ -195,7 +195,7 @@ export function setupLifecycle(pi: ExtensionAPI): void {
       .map((c) => ("text" in c && typeof c.text === "string" ? c.text : ""))
       .join("\n");
     const cwd = ctxDir(ctx, sessionDir);
-    const capabilities = readCaps();
+    const capabilities = readCaps(cwd);
     const reply = await runPiHook({
       harness: "pi",
       event: "PostToolUse",
@@ -215,7 +215,7 @@ export function setupLifecycle(pi: ExtensionAPI): void {
 
   pi.on("session_compact", async (_event, ctx) => {
     const cwd = ctxDir(ctx, sessionDir);
-    const capabilities = readCaps();
+    const capabilities = readCaps(cwd);
     const reply = await runPiHook({
       harness: "pi",
       event: "SessionStart",

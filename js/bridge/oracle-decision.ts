@@ -45,6 +45,9 @@ const VALID_BRANCHES: readonly OracleBranch[] = [
 const VALID_TIERS: readonly WorkerTier[] = ["craft", "critique", "architect"];
 
 function inferHeuristicBranch(intent: string): OracleBranch {
+  if (ORACLE_PATTERNS.wantsOpenRoom.test(intent) && !ORACLE_PATTERNS.readOnlyDraft.test(intent)) {
+    return "record";
+  }
   if (ORACLE_PATTERNS.design.test(intent)) return "design";
   if (ORACLE_PATTERNS.impact.test(intent)) return "impact";
   if (ORACLE_PATTERNS.reconcile.test(intent)) return "reconcile";
@@ -61,6 +64,7 @@ export function policyPlanForBranch(
     gitDirty: boolean;
     wantsRealityCheck?: boolean;
     wantsRealityRule?: boolean;
+    wantsIntake?: boolean;
   },
 ): OracleDecisionPlan {
   const table: Record<
@@ -70,15 +74,21 @@ export function policyPlanForBranch(
     orient: { attention: "awareness", slices: ["entry"], tier: "craft" },
     ask: {
       attention: "recall",
-      slices: opts.wantsRealityCheck ? ["recall", "reality-check"] : ["recall"],
+      slices: opts.wantsIntake
+        ? ["intake", "recall"]
+        : opts.wantsRealityCheck
+          ? ["recall", "reality-check"]
+          : ["recall"],
       tier: opts.hasConflict ? "critique" : "craft",
     },
     impact: { attention: "reflection", slices: ["integrity", "recall"], tier: "critique" },
     record: {
       attention: "awareness",
-      slices: opts.wantsRealityRule
-        ? ["reality-rule", "writing", "weaving"]
-        : ["writing", "weaving"],
+      slices: opts.wantsIntake
+        ? ["intake", "writing", "weaving"]
+        : opts.wantsRealityRule
+          ? ["reality-rule", "writing", "weaving"]
+          : ["writing", "weaving"],
       tier: opts.hasConflict ? "critique" : "craft",
     },
     design: {
@@ -130,9 +140,17 @@ export async function decideOraclePlan(
   const hasConflict = ORACLE_PATTERNS.conflict.test(`${intent}\n${anchorSignalText}`);
   const wantsRealityRule = ORACLE_PATTERNS.realityRuleWrite.test(intent);
   const wantsRealityCheck = ORACLE_PATTERNS.realityQuery.test(intent);
+  const wantsIntake = ORACLE_PATTERNS.intake.test(intent);
   const hasSeat = Boolean(ctx.seat);
   const gitDirty = Boolean(ctx.gitSummary && ctx.gitSummary.split("\n").length > 1);
-  const policyOpts = { hasConflict, hasSeat, gitDirty, wantsRealityCheck, wantsRealityRule };
+  const policyOpts = {
+    hasConflict,
+    hasSeat,
+    gitDirty,
+    wantsRealityCheck,
+    wantsRealityRule,
+    wantsIntake,
+  };
   const skipLlm = envOf(envName("ORACLE_DECISION_MODE"))?.trim() === "heuristic";
 
   const fallbackBranch = inferHeuristicBranch(intent);
@@ -170,9 +188,15 @@ export async function decideOraclePlan(
     const parsed = extractJsonObject(cls.completion.choices[0]?.message.content ?? "");
     if (!parsed) return fallback;
 
-    const branch: OracleBranch = VALID_BRANCHES.includes(parsed.branch as OracleBranch)
+    const parsedBranch: OracleBranch = VALID_BRANCHES.includes(parsed.branch as OracleBranch)
       ? (parsed.branch as OracleBranch)
       : fallback.branch;
+    const branch: OracleBranch =
+      ["orient", "ask", "impact"].includes(parsedBranch) &&
+      ORACLE_PATTERNS.wantsOpenRoom.test(intent) &&
+      !ORACLE_PATTERNS.readOnlyDraft.test(intent)
+        ? "record"
+        : parsedBranch;
     const base = policyPlanForBranch(branch, policyOpts);
 
     const attention: OracleAttention = ORACLE_ATTENTIONS.includes(

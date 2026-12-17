@@ -53,6 +53,7 @@ export interface OracleSessionContext {
   holon: string | null;
   role: string | null;
   seat: string | null;
+  authenticatedUser?: string | null;
   history: OracleDialogueTurn[];
   gitSummary: string;
   transcriptTail: string;
@@ -68,6 +69,7 @@ export interface OracleClientContext {
   holon?: string;
   role?: string;
   seat?: string;
+  authenticated_user?: string;
   git_status?: string;
   transcript_tail?: string;
   saw_exec: boolean;
@@ -374,6 +376,8 @@ export function buildOracleContext(
     matchesStanding && state.standing?.name
       ? `${state.standing.realm} #${state.standing.karta} ${state.standing.name}`
       : null;
+  const seatHandleMatch = /^(@[a-z0-9_.-]+):/i.exec(String(state.standing?.name ?? "").trim());
+  const authenticatedUser = seatHandleMatch ? seatHandleMatch[1].toLowerCase() : null;
   const tw = readHarnessTranscriptWindow(explicitTranscript, dir);
   const claudeTranscript = !sessionOfBridge()
     ? discoverClaudeProjectTranscript(dir, envOf(envName("HARNESS_SESSION"))?.trim())
@@ -389,6 +393,7 @@ export function buildOracleContext(
     holon,
     role,
     seat,
+    authenticatedUser,
     history: loadOracleHistory(sessionKey),
     gitSummary: readGitSummary(dir),
     transcriptTail: tw.tail,
@@ -431,6 +436,7 @@ export function buildClientContext(
     mediator_chain: _rawChain,
     turn_fingerprint: _rawTurnFp,
     actor_tier: _rawActorTier,
+    authenticated_user: _rawAuthUser,
     cwd: _rawCwd,
     ...restPrev
   } = prev;
@@ -450,6 +456,7 @@ export function buildClientContext(
     ...(ctx.holon ? { holon: ctx.holon } : {}),
     ...(ctx.role ? { role: ctx.role } : {}),
     ...(ctx.seat ? { seat: ctx.seat } : {}),
+    ...(ctx.authenticatedUser ? { authenticated_user: ctx.authenticatedUser } : {}),
     ...(ctx.gitSummary ? { git_status: ctx.gitSummary } : {}),
     ...(ctx.transcriptTail ? { transcript_tail: ctx.transcriptTail } : {}),
     ...restPrev,

@@ -9,6 +9,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- dsh SDK objects without a schema */
 import { COVER, envName } from "../delivery/index.ts";
 import { backfillLocalOrigin } from "../shared/binding.ts";
+import { isNarrowMediatorCaps, resolveEffectiveCaps } from "../shared/mediator-lifecycle.ts";
 import { repoRoot } from "../shared/reposigns.ts";
 import { shellNotes, type ShellRite } from "../shared/ritenotes.ts";
 import { ritualCover } from "../shared/ritualcover.ts";
@@ -69,8 +70,13 @@ export function riteOutcome(
   const to = cover.on.has("push") ? pushedTo(call, dir) : null;
   const hasPush = to === "branch" && !skip("push");
   const hasMerge = (to === "trunk" || (cover.on.has("merge") && merged(call))) && !skip("merge");
-  const notes = shellNotes(cover, call, dir, (kind) =>
-    kind === "push" ? (to === "trunk" ? !hasMerge : !hasPush) : !hasMerge,
+  const narrow = isNarrowMediatorCaps(resolveEffectiveCaps(undefined, dir, authDir));
+  const notes = shellNotes(
+    cover,
+    call,
+    dir,
+    (kind) => (kind === "push" ? (to === "trunk" ? !hasMerge : !hasPush) : !hasMerge),
+    narrow,
   );
   if (!notes.length) return null;
   const kinds: ShellRite[] = [];

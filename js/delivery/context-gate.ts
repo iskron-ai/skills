@@ -2,6 +2,7 @@
 import type { Lang } from "./lang.ts";
 
 export const CONTEXT_DOOR = "iskron";
+export const CONTEXT_REALM_PLACEHOLDER_RE = /<свой граф>|<your graph>/g;
 
 export const CONTEXT_GATE: Readonly<
   Record<
@@ -27,7 +28,7 @@ export const CONTEXT_GATE: Readonly<
     refused:
       "Возможно, контекст сжат; запись не отправлена. Загрузи скилл iskron; если запись всё ещё отклонена, подтверди перечитывание: iskron_stand(realm=<свой граф>, context_restored=true).",
     narrowRefused:
-      "Возможно, контекст сжат; вызов не отправлен. Загрузи скилл iskron; если запись всё ещё отклонена, подтверди перечитывание: iskron_stand(realm=<свой граф>, context_restored=true).",
+      "Возможно, контекст сжат; вызов не отправлен. Загрузи узкие скиллы режима (oracle / work / collab) или скилл iskron; если вызов всё ещё отклонён, подтверди перечитывание: iskron_stand(realm=<свой граф>, context_restored=true).",
     confirmed:
       "Перечитывание явно подтверждено для своего места и текущего поколения; запись разрешена.",
     field:
@@ -43,7 +44,7 @@ export const CONTEXT_GATE: Readonly<
     refused:
       "Context may have been compacted; the write was not sent. Load the iskron skill; if the write is still refused, confirm rereading with iskron_stand(realm=<your graph>, context_restored=true).",
     narrowRefused:
-      "Context may have been compacted; the call was not sent. Load the iskron skill; if the write is still refused, confirm rereading with iskron_stand(realm=<your graph>, context_restored=true).",
+      "Context may have been compacted; the call was not sent. Load the narrow mode skills (oracle / work / collab) or load the iskron skill; if the call is still refused, confirm rereading with iskron_stand(realm=<your graph>, context_restored=true).",
     confirmed:
       "Rereading explicitly confirmed for this seat and recovery generation; writes are allowed.",
     field:

@@ -80,16 +80,14 @@ function noteSessionChange(oldId: string | null, newId: string | null): void {
 }
 
 /**
- * A knock of this session's return through the machine's gate (returngate.ts, #11375). A
- * session that already came back through it does not wait again (#11413): its re-registration
- * or board read goes as the return's tail — still behind a probe out for the server. `opens` —
- * the knock opens a new session (an initialize): never a tail. The session the knock leaves is
- * marked as come back; the mark goes with the session — its next 404 or reopen drops it.
+ * A knock of this session's return through the machine's gate (returngate.ts, #11375). Non-opening
+ * knocks wait for this session's initialize before taking a gate slot, then ride as "tail" once
+ * returned (#11413); `opens` (initialize) is never a tail. A 404 or reopen drops the mark.
  */
 export async function throughReturn<T>(knock: () => Promise<T>, opens = false): Promise<T> {
+  if (!opens) await awaitPreinitialize();
   const back = !opens && !!state.sessionId && state.returned === state.sessionId;
   const got = await throughGate(CFG.serverUrl, knock, back ? "tail" : "return");
-  // A session a sibling's 404 already lost meanwhile earns no mark.
   state.returned = state.sessionId === state.goneSession ? null : state.sessionId;
   return got;
 }

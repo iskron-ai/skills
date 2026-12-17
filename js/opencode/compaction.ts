@@ -6,8 +6,9 @@
 // Cancellation invalidates awaiting contexts; concurrent contexts commit only once. This proves
 // system insertion, not provider delivery or the model's reading. An inbox word arrives a step late.
 /* eslint-disable @typescript-eslint/no-explicit-any -- SDK events without a schema */
-import { COMPACTION } from "../delivery/index.ts";
+import { COMPACTION, ORACLE_WORDS } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
+import { isMediatorCaps, parseCapSet } from "../shared/mediator-lifecycle.ts";
 import type { Place } from "./satellite.ts";
 import type { Say } from "./tools.ts";
 
@@ -20,6 +21,8 @@ export interface CompactionDoors {
   closed(session: string): boolean;
   /** The human's rules read by the session's bridge (mindslice.ts); no bridge — null. */
   slice(session: string): Promise<string> | null;
+  /** Optional capability profile of the session for narrow oracle recovery (#13363). */
+  caps?: (session: string) => string | undefined;
   say: Say;
 }
 
@@ -56,7 +59,19 @@ export function createCompaction(doors: CompactionDoors) {
       const s = String(req.sessionID);
       const p = seated(s);
       if (!p) return; // a session without a seat keeps no mark
-      req.system.push({ type: "text", text: W().keep(p.karta, p.name, p.realm) });
+      const caps = doors.caps?.(s);
+      const set = parseCapSet(caps);
+      const keepText = isMediatorCaps(caps)
+        ? words(ORACLE_WORDS).oracleCompactKeep({
+            graph: p.realm,
+            role: p.karta,
+            seatName: p.name,
+            hasSecretary: set.has("secretary") || set.has("collab"),
+            hasGraph: set.has("graph"),
+            hasOracle: set.has("oracle"),
+          })
+        : W().keep(p.karta, p.name, p.realm);
+      req.system.push({ type: "text", text: keepText });
       if (!pending.has(s)) pending.set(s, { rules: read(s) }); // retries keep their generation
     },
     /** The "context" hook: the first eligible request after a compaction carries the complete word. */
@@ -90,7 +105,19 @@ export function createCompaction(doors: CompactionDoors) {
       }
       const p = doors.placeOf(s);
       if (!p) return;
-      const block = [{ type: "text", text: W().back(p.karta, p.name, p.realm) }];
+      const caps = doors.caps?.(s);
+      const set = parseCapSet(caps);
+      const backText = isMediatorCaps(caps)
+        ? words(ORACLE_WORDS).oracleCompact({
+            graph: p.realm,
+            role: p.karta,
+            seatName: p.name,
+            hasSecretary: set.has("secretary") || set.has("collab"),
+            hasGraph: set.has("graph"),
+            hasOracle: set.has("oracle"),
+          })
+        : W().back(p.karta, p.name, p.realm);
+      const block = [{ type: "text", text: backText }];
       if (text) block.push({ type: "text", text });
       // No await between the generation check, full insertion and consumption.
       req.system.push(...block);

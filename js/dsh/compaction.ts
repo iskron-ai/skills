@@ -7,11 +7,7 @@ import { readFileSync } from "node:fs";
 
 import { COMPACTION, COVER, ORACLE_WORDS } from "../delivery/index.ts";
 import { words, wordsIn } from "../shared/lang.ts";
-import {
-  isNarrowMediatorCaps,
-  parseCapSet,
-  resolveEffectiveCaps,
-} from "../shared/mediator-lifecycle.ts";
+import { isMediatorCaps, parseCapSet, resolveEffectiveCaps } from "../shared/mediator-lifecycle.ts";
 import { ritualCover } from "../shared/ritualcover.ts";
 import { holdFilePathOf } from "../shared/standings.ts";
 
@@ -41,7 +37,7 @@ export function placeOf(authDir: string, key: string | null): Place | null {
 export function roleWord(authDir: string, key: string | null, dir = process.cwd()): string {
   const p = placeOf(authDir, key);
   const devCaps = resolveEffectiveCaps(undefined, dir, authDir);
-  if (isNarrowMediatorCaps(devCaps)) {
+  if (isMediatorCaps(devCaps)) {
     const cover = ritualCover(dir, COVER, authDir);
     const capSet = parseCapSet(devCaps);
     return wordsIn(ORACLE_WORDS, cover?.lang).oracleCompact({

@@ -165,10 +165,10 @@ test("candidatesForTier places pinned ISKRON_ORACLE_MODEL_<TIER> first while ret
   );
   const unpinned = runIn(unpinnedScope, () => candidatesForTier("craft", catalog));
   assert.deepEqual(unpinned.slice(0, 4), [
-    "qwen3.7-flash",
-    "qwen4-35b-a3b-noreason",
     "deepseek-v4.1-flash",
     "glm-5.3-flash",
+    "qwen4-35b-a3b-noreason",
+    "qwen3.7-flash",
   ]);
   assert.ok(unpinned.includes("@z.ai/glm-5.3-flash"));
   assert.ok(unpinned.includes("@justprosh/claude-sonnet-5-5"));
@@ -190,10 +190,10 @@ test("candidatesForTier places pinned ISKRON_ORACLE_MODEL_<TIER> first while ret
     `expected fallbacks after pinned model, got ${JSON.stringify(pinned)}`,
   );
   assert.deepEqual(pinned.slice(1, 5), [
-    "qwen3.7-flash",
-    "qwen4-35b-a3b-noreason",
     "deepseek-v4.1-flash",
     "glm-5.3-flash",
+    "qwen4-35b-a3b-noreason",
+    "qwen3.7-flash",
   ]);
   assert.equal(
     pinned.filter((m) => m === "@justprosh/claude-sonnet-5-5").length,

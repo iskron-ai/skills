@@ -1,9 +1,15 @@
 // Recovery after an observed fill collapse (graph @nks/nks-dev, node #10121).
-import { CONTEXT_DOOR, CONTEXT_GATE, method, tool } from "../delivery/index.ts";
+import {
+  CONTEXT_DOOR,
+  CONTEXT_GATE,
+  CONTEXT_REALM_PLACEHOLDER_RE,
+  method,
+  tool,
+} from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { scoped } from "../shared/scope.ts";
 import { readsOnly } from "../shared/toolreads.ts";
-import { hasOracle } from "./capabilities.ts";
+import { downstreamCapabilityAllows, hasOracle, hasSecretary } from "./capabilities.ts";
 import {
   beginRecovery,
   currentRecovery as current,
@@ -66,13 +72,33 @@ export async function observeSkill(p: unknown): Promise<void> {
   const skill = r.calls.get(v.id);
   r.calls.delete(v.id);
   if (v.phase !== "end" || v.ok !== true || skill !== v.skill) return;
-  if (hasOracle() && (skill === "oracle" || skill === "work" || skill === CONTEXT_DOOR)) {
+  const completeSkillRecovery = (): void => {
     finishRecovery(r);
+    armRestored();
+    forgetGiven();
+  };
+  if (
+    hasOracle() &&
+    (skill === "oracle" ||
+      skill === "work" ||
+      (hasSecretary() && skill === "collab") ||
+      skill === CONTEXT_DOOR)
+  ) {
+    completeSkillRecovery();
+    return;
+  }
+  if (
+    !hasOracle() &&
+    hasSecretary() &&
+    !downstreamCapabilityAllows(tool("look")) &&
+    (skill === "collab" || skill === CONTEXT_DOOR)
+  ) {
+    completeSkillRecovery();
     return;
   }
   if (!r.required?.has(skill)) return;
   r.loaded.add(skill);
-  if (r.required && [...r.required].every((s) => r.loaded.has(s))) finishRecovery(r);
+  if (r.required && [...r.required].every((s) => r.loaded.has(s))) completeSkillRecovery();
 }
 
 const answer = (msg: JsonRpcMessage, text: string, isError = false): JsonRpcMessage => ({
@@ -80,10 +106,19 @@ const answer = (msg: JsonRpcMessage, text: string, isError = false): JsonRpcMess
   id: msg.id,
   result: { ...(isError ? { isError: true } : {}), content: [{ type: "text", text }] },
 });
-const refusalReason = (): string => {
+const refusalReason = (includeHeldRealm = false): string => {
   const fault = recoveryFault();
   if (fault) return words(CONTEXT_GATE).storage(fault);
-  return hasOracle() ? words(CONTEXT_GATE).narrowRefused : words(CONTEXT_GATE).refused;
+  const narrow = hasOracle() || (hasSecretary() && !downstreamCapabilityAllows(tool("look")));
+  const base = narrow ? words(CONTEXT_GATE).narrowRefused : words(CONTEXT_GATE).refused;
+  if (!includeHeldRealm || !narrow) return base;
+  const place = usagePlace();
+  const held = place?.realm
+    ? resolvedRealm(place.realm)
+      ? canonRealm(place.realm)
+      : String(place.realm)
+    : "";
+  return held ? base.replace(CONTEXT_REALM_PLACEHOLDER_RE, `"${held}"`) : base;
 };
 
 export function localContextRestored(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null {
@@ -141,7 +176,7 @@ export function contextCall(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null
     })();
   }
   if (!r || readsOnly(name, args, toolDeclaresAction(name))) return null;
-  return Promise.resolve(answer(msg, refusalReason(), true));
+  return Promise.resolve(answer(msg, refusalReason(true), true));
 }
 
 /** Recheck after asynchronous admission, immediately before dispatch as well. */

@@ -16,13 +16,19 @@ export function shellNotes(
   call: ShellCall,
   dir: string,
   skip: (kind: ShellRite) => boolean = () => false,
+  narrowOracle = false,
 ): string[] {
   const W = wordsIn(RITES, cover.lang);
   const { on, holon, sections } = cover;
   const push = on.has("push") && !skip("push") ? pushedTo(call, dir) : null;
   const said: string[] = [];
   if (push === "branch") said.push((pushedAgain(call) ? W.again : W.push)(sections.check));
-  if (push === "trunk" || (on.has("merge") && !skip("merge") && merged(call)))
-    said.push(W.merge(holon, ...mergeHeads(sections, push === "trunk")));
+  if (push === "trunk" || (on.has("merge") && !skip("merge") && merged(call))) {
+    said.push(
+      narrowOracle
+        ? W.oracleMerge(holon)
+        : W.merge(holon, ...mergeHeads(sections, push === "trunk")),
+    );
+  }
   return said;
 }

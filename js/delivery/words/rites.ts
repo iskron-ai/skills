@@ -3,6 +3,8 @@
 // исходу вызова, и слово раннего входа онбординга (#8018); разделы — заголовки AGENTS.md репо,
 // узнанные по роду (patterns/sections.ts, #9351), не узнан — AGENTS.md без раздела. Слово старта и отказ memory-guard — PREPARE (одни слова на хук репо и поставку).
 import type { Lang } from "../lang.ts";
+import { PRODUCT } from "../product.ts";
+import { tool } from "../protocol.ts";
 
 export interface RiteWords {
   /** Заголовок раздела, на который ссылаются слова: стоит в теле AGENTS.md — язык слов ритуалов. */
@@ -21,6 +23,8 @@ export interface RiteWords {
   merge: (holon?: string, ...heads: (string | undefined)[]) => string;
   /** Старт, когда обложка называет только граф: контура и роли ещё нет — онбординг не окончен. */
   early: (graph: string) => string;
+  /** Мерж в узком режиме посредников (через iskron_oracle). */
+  oracleMerge: (holon?: string) => string;
 }
 
 /** Заголовки AGENTS.md как стоят, в кавычках, через запятую; ни одного — пусто. */
@@ -41,6 +45,8 @@ export const RITES: Readonly<Record<Lang, RiteWords>> = {
       `[iskron] мерж: исполни акты после мержа по AGENTS.md${cite(heads) ? ` (${cite(heads)})` : ""}${holon ? `; контур #${holon}` : ""}.`,
     early: (graph) =>
       `[iskron] граф ${graph}; контура и роли ещё нет — продолжи onboarding папки (prepare --ensure); номера не выдумывай.`,
+    oracleMerge: (holon) =>
+      `[${PRODUCT}] мерж (узкий режим): проведи сведение после слияния последовательными обращениями к ${tool("oracle")}${holon ? ` (область #${holon})` : ""} по скиллам \`work\` и \`oracle\` — сначала сверь правила проверки реальности и вердикт независимого проверяющего, затем отдельным вызовом зафиксируй переходы состояний, закрытые вопросы и расхождения.`,
   },
   en: {
     lifecycle: () => "Session lifecycle",
@@ -52,5 +58,7 @@ export const RITES: Readonly<Record<Lang, RiteWords>> = {
       `[iskron] merge — the after-merge acts of AGENTS.md${cite(heads) ? ` (${cite(heads)})` : ""}: weave ${holon ? `holon #${holon}` : "the holon"}, advance the map, modes by evidence, close along the axis, reconcile, vocabulary pass; feedback reflection — if AGENTS.md calls for it; work by reference from an agent — only the transformation seed and the delivery modes.`,
     early: (graph) =>
       `[iskron] .iskron.yaml names graph ${graph}, with no holon and agent role in it yet — continue the folder onboarding from the holon and steward step; do not invent holon or role numbers.`,
+    oracleMerge: (holon) =>
+      `[${PRODUCT}] merge (narrow mode) — complete post-merge reconciliation through sequential ${tool("oracle")} calls${holon ? ` (area #${holon})` : ""} per \`work\` and \`oracle\`: first verify reality rules and independent witness verdict, then record state transitions, resolved questions, and drift in a separate call.`,
   },
 };

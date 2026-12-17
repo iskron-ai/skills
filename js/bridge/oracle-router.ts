@@ -58,20 +58,30 @@ export function isPersonalByokModel(id: string): boolean {
   return /^@[^/\s]+\/\S+/.test(id.trim());
 }
 
-const DEFAULT_FAST_FLASH = [
-  "qwen3.7-flash",
+// Non-reasoning MoE classifier first on JSON-only decision/flash tiers; fast tool-calling
+// deepseek/glm flash ahead of slow reasoning-heavy qwen3.7-flash on worker tiers (graph @nks/nks-dev, #13250).
+const DECISION_FAST_FLASH = [
   "qwen4-35b-a3b-noreason",
   "deepseek-v4.1-flash",
   "deepseek-4.1-flash",
   "glm-5.3-flash",
+  "qwen3.7-flash",
+];
+
+const WORKER_FAST_FLASH = [
+  "deepseek-v4.1-flash",
+  "deepseek-4.1-flash",
+  "glm-5.3-flash",
+  "qwen4-35b-a3b-noreason",
+  "qwen3.7-flash",
 ];
 
 const TIER_PREFERENCES: Record<ModelTier, string[]> = {
-  decision: [...DEFAULT_FAST_FLASH],
-  flash: [...DEFAULT_FAST_FLASH],
-  craft: [...DEFAULT_FAST_FLASH, "gpt-6.1-terra", "claude-sonnet-5-5"],
-  critique: [...DEFAULT_FAST_FLASH, "claude-sonnet-5-5", "gpt-6.1-sol", "gemini-4-carbon-medium"],
-  architect: [...DEFAULT_FAST_FLASH, "claude-opus-5-5", "claude-sonnet-5-5", "gpt-6.1-sol"],
+  decision: [...DECISION_FAST_FLASH],
+  flash: [...DECISION_FAST_FLASH],
+  craft: [...WORKER_FAST_FLASH, "gpt-6.1-terra", "claude-sonnet-5-5"],
+  critique: [...WORKER_FAST_FLASH, "claude-sonnet-5-5", "gpt-6.1-sol", "gemini-4-carbon-medium"],
+  architect: [...WORKER_FAST_FLASH, "claude-opus-5-5", "claude-sonnet-5-5", "gpt-6.1-sol"],
 };
 
 const TIER_ENV: Record<ModelTier, string> = {
@@ -284,6 +294,14 @@ export async function completeWithTier(
           ...(opts.tools?.length ? { tools: opts.tools, tool_choice: "auto" as const } : {}),
           temperature: opts.temperature ?? 0.1,
           ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}),
+          ...(!personal
+            ? {
+                reasoning_effort:
+                  tier === "architect" || tier === "critique"
+                    ? ("medium" as const)
+                    : ("low" as const),
+              }
+            : {}),
         },
         {
           headers: {
@@ -298,7 +316,7 @@ export async function completeWithTier(
                 }
               : {}),
           },
-          signal: AbortSignal.timeout(Math.min(CFG.timeoutMs, 90_000)),
+          signal: AbortSignal.timeout(Math.min(CFG.timeoutMs, 60_000)),
         },
       ).catch((e: unknown) => {
         const detail = (e as Error).message || "network error";

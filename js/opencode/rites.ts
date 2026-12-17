@@ -80,6 +80,14 @@ export function createRites(
           resolveAuthDir?.(),
         ),
       ),
+    caps: (session: string): string | undefined => {
+      const ad = resolveAuthDir?.();
+      return resolveSessionCapabilities(
+        session,
+        () => (own ? resolveEffectiveCaps(undefined, own, ad) : undefined),
+        ad,
+      );
+    },
     /** The turn's end (turnend.ts): no cover — on, a frame proves the seat; else by its rituals field. */
     async turnOn(session: string): Promise<boolean> {
       const dir = (await sessionDirectory(ctx, session)) ?? own;
@@ -143,32 +151,42 @@ export function createRites(
       await tool.hook("execute.before", async (t) => {
         const sid = String(t.sessionID);
         const c = await coverOf(sid);
-        if (c) {
-          const devCaps = resolveSessionCapabilities(
-            sid,
-            () => resolveEffectiveCaps(undefined, c.dir, resolveAuthDir?.()),
-            resolveAuthDir?.(),
-          );
-          // The fence is the root session's (#13267): a child session is not the narrow main
-          // session, its door and ontology reads are not refused.
-          if (
-            isNarrowMediatorCaps(devCaps) &&
-            (await rootOf(sid)) === sid &&
-            touchesHiddenSkill(
-              t.tool,
-              t.input as Record<string, unknown> | undefined,
-              parseCapSet(devCaps).has("case"),
-              c.dir,
+        const devCaps = c
+          ? resolveSessionCapabilities(
+              sid,
+              () => resolveEffectiveCaps(undefined, c.dir, resolveAuthDir?.()),
+              resolveAuthDir?.(),
             )
-          ) {
-            throw new Error(wordsIn(ORACLE_WORDS, c.cover.lang).guardHiddenSkill());
-          }
+          : undefined;
+        const narrow = isNarrowMediatorCaps(devCaps);
+        // The fence is the root session's (#13267): a child session is not the narrow main
+        // session, its door and ontology reads are not refused.
+        if (
+          c &&
+          narrow &&
+          (await rootOf(sid)) === sid &&
+          touchesHiddenSkill(
+            t.tool,
+            t.input as Record<string, unknown> | undefined,
+            parseCapSet(devCaps).has("case"),
+            c.dir,
+          )
+        ) {
+          throw new Error(wordsIn(ORACLE_WORDS, c.cover.lang).guardHiddenSkill());
         }
         const paths = pathsOf(t.tool, t.input);
         if (!paths.some(Boolean)) return;
         if (c?.cover.on.has("guard") && paths.some((p) => p && inLocalMemory(p, c.dir)))
           throw new Error(
-            wordsIn(PREPARE, c.cover.lang).guard(c.cover.graph, c.cover.sections.persist ?? null),
+            narrow
+              ? wordsIn(ORACLE_WORDS, c.cover.lang).oracleMemoryGuard(
+                  c.cover.graph,
+                  c.cover.sections.persist ?? null,
+                )
+              : wordsIn(PREPARE, c.cover.lang).guard(
+                  c.cover.graph,
+                  c.cover.sections.persist ?? null,
+                ),
           );
       });
       await tool.hook("execute.after", async (t) => {
@@ -191,7 +209,18 @@ export function createRites(
           const top = repoRoot(c.dir);
           if (top) backfillLocalOrigin(top);
         }
-        const note = shellNotes(c.cover, call, c.dir).join("\n\n");
+        const devCaps = resolveSessionCapabilities(
+          t.sessionID,
+          () => resolveEffectiveCaps(undefined, c.dir, resolveAuthDir?.()),
+          resolveAuthDir?.(),
+        );
+        const note = shellNotes(
+          c.cover,
+          call,
+          c.dir,
+          undefined,
+          isNarrowMediatorCaps(devCaps),
+        ).join("\n\n");
         if (!note || !once(t.id)) return;
         const next: Result = {
           ...result,

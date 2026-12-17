@@ -1,14 +1,17 @@
 // Upstream schema compaction and trace logging helpers for the local graph oracle
-// (graph @nks/nks-dev, nodes #12953, #12956).
+// (graph @nks/nks-dev, nodes #12953, #12956, #13360).
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import {
   envName,
+  extractCaseRefs,
   ID_PREFIX,
   method,
   ORACLE_PATTERNS,
   ORACLE_PROMPTS,
+  ORACLE_WORDS,
+  sanitizeMediatorProse,
   tool,
 } from "../delivery/index.ts";
 import { type ChatToolDef } from "../shared/api/models.ts";
@@ -17,7 +20,16 @@ import { envOf } from "../shared/scope.ts";
 import { CFG } from "./config.ts";
 import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
 import { annotateToolList } from "./moment.ts";
-import { type OracleSessionContext, saveOracleTurn } from "./oracle-context.ts";
+import {
+  buildCompactOracleTools,
+  buildWriteCommitTools,
+  isReadOnlyDraftInquiry,
+} from "./oracle-compact-tools.ts";
+import { type OracleSessionContext, type OracleTrigger, saveOracleTurn } from "./oracle-context.ts";
+import { type decideOraclePlan } from "./oracle-decision.ts";
+import { type OracleBranch } from "./oracle-guards.ts";
+
+type OraclePlan = Awaited<ReturnType<typeof decideOraclePlan>>;
 import { withPendulum } from "./oracle-pendulum.ts";
 import { OWN_CALL_PREFIX } from "./repeat.ts";
 import { ensureStanding } from "./standing.ts";
@@ -106,6 +118,8 @@ export function toToolDef(schema: CachedToolSchema, readOnly = false): ChatToolD
   return readOnly ? narrowReadOnlyToolDef(def) : def;
 }
 
+export { buildCompactOracleTools, buildWriteCommitTools, isReadOnlyDraftInquiry };
+
 export async function ensureUpstreamSchemas(): Promise<Map<string, CachedToolSchema>> {
   const map = upstreamToolSchemas();
   if (map.size > 0) return map;
@@ -188,7 +202,15 @@ export function finalizeUpstreamOracleReply(
   const upText = Array.isArray(upContent)
     ? upContent.map((c: { text?: string }) => String(c?.text ?? "")).join("\n")
     : "";
-  if (!upstreamReply.result?.isError) {
+  if (upstreamReply.result?.isError && upText) {
+    const guided = words(ORACLE_WORDS).timeoutGuidance(upText);
+    if (guided !== upText) {
+      upstreamReply = {
+        ...upstreamReply,
+        result: { ...upstreamReply.result, content: [{ type: "text", text: guided }] },
+      };
+    }
+  } else if (!upstreamReply.result?.isError) {
     if ((opts.trigger ?? "tool") === "tool") {
       markPendingTurnAnswered(opts.authDir, opts.dir, opts.ledgerSid);
     }
@@ -220,8 +242,8 @@ export function finalizeUpstreamOracleReply(
 
 const ORIENT_PREFETCH_LIMIT = 4800;
 const SEMANTIC_PREFETCH_LIMIT = 2400;
-const LOOK_PREFETCH_LIMIT = 3600;
-const NEIGHBORHOOD_PREFETCH_LIMIT = 3600;
+const LOOK_PREFETCH_LIMIT = 12000;
+const NEIGHBORHOOD_PREFETCH_LIMIT = 4800;
 
 export function clipOraclePrefetchText(
   text: string,
@@ -306,23 +328,25 @@ export function buildOracleUserEnvelope(
 ): string {
   const historyBlock = ctx.history.length
     ? ctx.history
+        .slice(-4)
         .map(
           (h, i) =>
-            `#${i + 1} [${h.mode}] caller: ${h.intent}\n   oracle: ${h.answer.slice(0, 360)}`,
+            `#${i + 1} [${h.mode}] caller: ${h.intent.slice(0, 260)}\n   oracle: ${h.answer.slice(0, 280)}`,
         )
         .join("\n")
     : "(first turn in this session)";
   const realityBlock = [
+    ctx.authenticatedUser && `Authenticated session key holder: ${ctx.authenticatedUser}`,
     ctx.gitSummary && `Git worktree:\n${ctx.gitSummary}`,
-    ctx.transcriptTail && `Session dialogue tail:\n${ctx.transcriptTail}`,
+    ctx.transcriptTail && `Session dialogue tail:\n${ctx.transcriptTail.slice(-1800)}`,
   ]
     .filter(Boolean)
     .join("\n\n");
   return [
     `Three-part inquiry (Triputi):\n- Subject (what): ${args.what}\n- Purpose (why): ${args.why || "(not specified)"}\n- Provenance (how known / authority): ${args.provenance || "(not yet verified)"}\n- Show numeric IDs (#N, №N) in prose: ${args.showRefs ? "yes" : "no (conversational memory surface)"}`,
-    `--- Dialogue history with this session ---\n${historyBlock}`,
+    `--- Dialogue history with this session (non-authoritative pointer — always read full node bodies from prefetch or ${tool("look")} when exact node text, rules, or criteria are requested) ---\n${historyBlock}`,
     realityBlock && `--- Session reality window ---\n${realityBlock}`,
-    `--- Graph prefetch ---\n${prefetchBlocks.join("\n\n")}`,
+    `--- Graph prefetch (already executed: reuse these cards/candidates instead of repeating broad searches; read at most 1-3 missing neighbor cards if needed, and on write turns submit all mutations in one atomic ${tool("batch")} call) ---\n${prefetchBlocks.join("\n\n")}`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -337,4 +361,96 @@ export function recordOracleTrace(row: Record<string, unknown>): void {
   } catch {
     /* non-fatal */
   }
+}
+
+export function finalizeOracleResponse(opts: {
+  id: JsonRpcMessage["id"];
+  realm: string;
+  branch: OracleBranch;
+  showRefs: boolean;
+  what: string;
+  why: string;
+  provenance: string;
+  combinedInquiry: string;
+  rawAnswer: string;
+  sawTruncatedConnections: boolean;
+  trigger: OracleTrigger;
+  baseTrigger?: OracleTrigger;
+  effectiveAuthDir: string;
+  ctx: OracleSessionContext;
+  ledgerSid?: string;
+  plan: OraclePlan;
+  usedModels: string[];
+  totalSteps: number;
+  totalTokens: number;
+  readSet: Set<string>;
+  writtenSet: Set<string>;
+  failedIds: Set<string>;
+  started: number;
+}): JsonRpcMessage {
+  for (const r of extractRefs(opts.rawAnswer)) if (!opts.failedIds.has(r)) opts.readSet.add(r);
+  const caseSeqs = extractCaseRefs(`${opts.what} ${opts.why} ${opts.provenance} ${opts.rawAnswer}`);
+  const allNodeSeqs = [...new Set([...opts.readSet, ...opts.writtenSet])]
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0);
+  const answerText = sanitizeMediatorProse(opts.rawAnswer, opts.showRefs);
+  const completeness = opts.sawTruncatedConnections
+    ? `\n\n${words(ORACLE_WORDS).completenessNote(opts.showRefs)}`
+    : "";
+  const capsuleText =
+    opts.plan.agentCapsule !== "none"
+      ? `\n\n${words(ORACLE_PROMPTS).agentCapsule(opts.plan.agentCapsule)}`
+      : "";
+  const finalOut = `${answerText}${completeness}${capsuleText}`.trim();
+  if (opts.trigger === "tool")
+    markPendingTurnAnswered(opts.effectiveAuthDir, opts.ctx.dir, opts.ledgerSid);
+  const nowIso = new Date().toISOString();
+  saveOracleTurn(opts.ctx.sessionKey, {
+    at: nowIso,
+    mode: opts.branch,
+    model: opts.usedModels.join("->"),
+    intent: opts.combinedInquiry,
+    ...(opts.provenance ? { provenance: opts.provenance } : {}),
+    readNodes: [...opts.readSet],
+    writtenNodes: [...opts.writtenSet],
+    answer: answerText.slice(0, 1200),
+  });
+  const telemetry = {
+    kind: "oracle" as const,
+    branch: opts.branch,
+    show_refs: opts.showRefs,
+    nodes: allNodeSeqs.map((seq) => ({ seq, realm: opts.realm })),
+    cases: caseSeqs.map((seq) => ({ seq, realm: opts.realm })),
+    attention: opts.plan.attention,
+    micro_skills: opts.plan.slices,
+    agent_capsule: opts.plan.agentCapsule,
+    decision_source: opts.plan.decisionSource,
+    models: opts.usedModels,
+    steps: opts.totalSteps,
+    tokens: opts.totalTokens,
+    read: [...opts.readSet],
+    wrote: [...opts.writtenSet],
+    ms: Date.now() - opts.started,
+  };
+  recordOracleTrace({
+    at: nowIso,
+    session: opts.ctx.sessionKey,
+    trigger: opts.baseTrigger,
+    slices: opts.plan.slices,
+    agentCapsule: opts.plan.agentCapsule,
+    decisionSource: opts.plan.decisionSource,
+    ...(opts.plan.rationale ? { rationale: opts.plan.rationale } : {}),
+    ...telemetry,
+  });
+  const rpcRes = {
+    jsonrpc: "2.0" as const,
+    id: opts.id,
+    result: {
+      content: [{ type: "text", text: finalOut }],
+      _meta: { [method("mediator")]: telemetry },
+    },
+  };
+  return withPendulum(rpcRes, `${opts.what} ${opts.why}`, opts.baseTrigger ?? "tool", {
+    provenance: opts.provenance,
+  });
 }

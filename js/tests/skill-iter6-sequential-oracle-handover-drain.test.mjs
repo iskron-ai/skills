@@ -299,36 +299,19 @@ test("#13219 & #13260: sequential 1-call-per-turn oracle discipline, restored to
     );
     assert.doesNotMatch(md, /без\s+обхода\s+сосед/i);
     assert.doesNotMatch(md, /посторонн\S*\s+номер\S*\s+`?#M`?/i);
-    assert.match(md, /раскладыва\S*\s+нов\S*\s+переход\S*[\s\S]{0,140}в\s+собственн\S*\s+узлы/i);
+    if (n === "work") {
+      assert.match(md, /раскладыва\S*\s+нов\S*\s+переход\S*[\s\S]{0,140}в\s+собственн\S*\s+узлы/i);
+    }
     assert.doesNotMatch(md, /(?:#|№)\d+/);
   }
   assert.doesNotMatch(skill("collab"), /(?:#|№)\d+/);
   assert.match(skill("work"), /TimerCondition/);
 
-  // Semantic nests restored on agent-facing & mediator-facing surfaces (#13260):
+  // Internal semantic nests live inside ORACLE_PROMPTS micro-skills, while outer oracle surface stays ontology-free (#13360):
   for (const lang of ["ru", "en"]) {
     const desc = ORACLE_WORDS[lang].description();
-    for (const nest of [
-      "kriyā",
-      "φαινόμενον",
-      "物 ding",
-      "勢 sachverhalt",
-      "名 sinn",
-      "理 bildung",
-      "行 vollzug",
-      "法 grundsatz",
-      "vimarśa",
-      "kartā",
-      "主 svatantra",
-      "能 adhikarin",
-      "象 pratibimba",
-      "客 agantuka",
-      "holon ὅλον",
-      "变化 biànhuà",
-    ]) {
-      assert.ok(desc.includes(nest), `ORACLE_WORDS.${lang}.description missing ${nest}`);
-      assert.ok(skill("oracle").includes(nest), `skills/oracle/SKILL.md missing ${nest}`);
-    }
+    assert.match(desc, /жизненн\S*\s+цикл|lifecycle/i);
+    assert.match(desc, /эстафет|relay/i);
     for (const slice of ORACLE_SKILL_SLICES) {
       const text = ORACLE_PROMPTS[lang].skillSlice(slice);
       assert.ok(text.split("\n").length >= 4, `${lang} slice ${slice} must be expanded`);

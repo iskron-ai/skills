@@ -135,15 +135,20 @@ test("#13213 & #13215: narrow dshBrief (preserving raw #13185) and skills/{oracl
     /запрещ\S*[\s\S]{0,140}дело\s*`?№N`?[\s\S]{0,80}карточк\S*-поручен[\s\S]{0,80}`?why`?[\s\S]{0,40}`?provenance`?/i;
   for (const n of ["oracle", "work"]) {
     const md = skill(n);
-    assert.match(md, /1[–-]2\s+связанн\S*\s+узл\S*\s+одного\s+контура/i, `${n}: 1–2 nodes`);
-    assert.match(
-      md,
-      /узл\S*\s+правил\s+выпуска\s+и\s+выката\s+на\s+стенд/i,
-      `${n}: release/deploy nodes separated`,
-    );
     assert.doesNotMatch(md, /#\d+/, `${n}: no internal graph seq literals in shipped skill`);
     assert.match(md, noCaseRe, `${n}: no case/card in why/provenance`);
   }
+  // Правила про контурные узлы кода и выкат на стенд живут в деятельностном work, не в роленезависимом oracle (граф @nks/nks-dev, узел #13360):
+  assert.match(
+    skill("work"),
+    /1[–-]2\s+связанн\S*\s+узл\S*\s+одного\s+контура/i,
+    "work: 1–2 nodes",
+  );
+  assert.match(
+    skill("work"),
+    /узл\S*\s+правил\s+выпуска\s+и\s+выката\s+на\s+стенд/i,
+    "work: release/deploy nodes separated",
+  );
   const takeRe =
     /вторым[\s\S]{0,420}реальн\S*\s+имен\S*\s+тем\S*\/ключ[\s\S]{0,220}своими\s+словами[\s\S]{0,220}числов\S*\s+номер\s+записи\s+`?\[N\]`?\s+строкой\s+ключа/i;
   for (const n of ["collab", "work"]) {

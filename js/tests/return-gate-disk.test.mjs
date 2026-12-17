@@ -258,13 +258,32 @@ test("after a handover, an mcp restart under live sockets: each seat re-register
     const all = await seats(bridge, N, "lh");
     const [first] = await waitFor("the daemon", () => daemonsOf(dir).length && daemonsOf(dir));
     process.kill(first, "SIGTERM");
-    await waitFor("the successor", () => daemonsOf(dir).length >= 2, 20_000);
+    const [, second] = await waitFor(
+      "the successor",
+      () => daemonsOf(dir).length >= 2 && daemonsOf(dir),
+      20_000,
+    );
     for (const b of all) {
       const r = await b.request("tools/call", whoami);
       assert.ok(r.result && !r.error, JSON.stringify(r));
     }
     await waitFor("the seats back from disk", () =>
       (journalOf(dir).match(/standing resumed from disk/g) ?? []).length >= N ? true : null,
+    );
+    // Each returning session passes the return gate once on its replayed initialize (#11413); its
+    // disk-return register awaits pre-initialize before entering the gate so it rides as tail and
+    // never holds a return-gate slot while waiting on its own initialize.
+    const handoverGates = journalOf(dir)
+      .split("\n")
+      .filter(
+        (l) =>
+          l.includes(`pid=${second} `) &&
+          /return gate: (this session is the machine's probe|\d+ waiting — )/.test(l),
+      );
+    assert.equal(
+      handoverGates.length,
+      N,
+      `each session passed the successor's return gate once:\n${handoverGates.join("\n")}`,
     );
     const [lists, regs] = [fake.state.counts.list, fake.state.counts.register_standing];
     await fake.control({ kill_session: true });

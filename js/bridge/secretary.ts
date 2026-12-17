@@ -40,7 +40,13 @@ import {
   recordOracleTrace,
   toToolDef,
 } from "./oracle-schemas.ts";
-import { createSecretaryOwnHandleResolver, guardSecretaryInnerCall } from "./secretary-guard.ts";
+import { withFullCapMindCall } from "./ownmind.ts";
+import {
+  classifySecretaryMutation,
+  createSecretaryOwnHandleResolver,
+  extractOpenAskKeys,
+  guardSecretaryInnerCall,
+} from "./secretary-guard.ts";
 import { recentSecretaryInboxText } from "./secretary-inbound.ts";
 import { COLLAB_TOOL_NAME, isSecretaryCall } from "./secretary-tool.ts";
 import { type CachedToolSchema } from "./toolsync.ts";
@@ -80,14 +86,11 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
   const showRefs = resolveShowRefs(raw.show_refs, realm, `${what} ${why ?? ""}`);
   const baseContext = buildClientContext(ctx, "tool", raw.client_context);
   const absorbed = recentSecretaryInboxText();
-  if (absorbed) {
-    const inboxSection = `--- Live channel events ---\n${absorbed.slice(-1500)}`;
-    const prevTail = baseContext.transcript_tail ?? "";
-    const keepPrev = Math.max(0, 2400 - inboxSection.length - 1);
-    const combined =
-      prevTail && keepPrev > 0 ? `${prevTail.slice(-keepPrev)}\n${inboxSection}` : inboxSection;
-    baseContext.transcript_tail = combined.slice(-2400);
-  }
+  // Never pass the main session's assistant transcript monologue to Secretary (#376):
+  // keep strictly live absorbed channel events so 422 retries never paste unrelated prose.
+  baseContext.transcript_tail = absorbed
+    ? `--- Live channel events ---\n${absorbed.slice(-1800)}`
+    : undefined;
   const breaker = checkMediatorCircuitBreaker(baseContext.mediator_chain ?? [], "collab");
   if (breaker.blocked) {
     return {
@@ -152,9 +155,25 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
   const hasSeat = Boolean(state.standing);
   const canMutate = hasSeat && !delegatedMind;
   const resolveOwnHandle = createSecretaryOwnHandleResolver();
+  const callerIntent = `${what}\n${why ?? ""}`;
+  const wantsInvite = ORACLE_PATTERNS.wantsInviteRole.test(callerIntent);
   const nodeRefs = [...new Set(extractRefs(`${what} ${why ?? ""}`))].slice(0, 4);
-  const [mineRes, boardRes, roomRes, ...atResults] = await Promise.all([
+  const [mineRes, channelRes, orchestraRes, boardRes, roomRes, ...atResults] = await Promise.all([
     callTool(tool("case"), { realm, action: "mine" }),
+    callTool(tool("channel"), { realm, action: "list" }),
+    wantsInvite
+      ? withFullCapMindCall(
+          (call) =>
+            call(tool("search"), {
+              realm: "mind",
+              q: "",
+              attrs_filter: "slice:orchestra",
+              include_description: true,
+              limit: 4,
+            }),
+          "secretary-orchestra",
+        ).catch(() => null)
+      : null,
     ctx.role
       ? callTool(tool("orient"), { realm, lens: "board", focus: ctx.role, scope: "role" })
       : null,
@@ -165,10 +184,18 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
           .map((n) => callTool(tool("case"), { realm, action: "at", node: `#${n}` }))
       : []),
   ]);
+  const openAskKeys = new Map<string, string>();
+  if (roomRes && !roomRes.isError) extractOpenAskKeys(roomRes.text, openAskKeys);
 
   const prefetch = [
     `[Graph=${realm}${ctx.holon ? ` Area=#${ctx.holon}` : ""}${ctx.role ? ` Role=#${ctx.role}` : ""}${ctx.seat ? ` Seat=${ctx.seat}` : " Seat=none"}]`,
     absorbed ? `--- Absorbed live channel events ---\n${absorbed}` : "",
+    !channelRes.isError
+      ? `--- Active channel seats & human receivers (channel list) ---\n${channelRes.text.slice(0, 1800)}`
+      : "",
+    orchestraRes && !orchestraRes.isError && orchestraRes.text.trim()
+      ? `--- Personal launcher cards (mind slice:orchestra — pass matching launcher/harness/model in invite attrs for absent roles) ---\n${orchestraRes.text.slice(0, 1600)}`
+      : "",
     !mineRes.isError ? `--- My active cases (mine) ---\n${mineRes.text.slice(0, 2400)}` : "",
     boardRes && !boardRes.isError ? `--- Role board ---\n${boardRes.text.slice(0, 2400)}` : "",
     roomRes && !roomRes.isError ? `--- Case ${room} ---\n${roomRes.text.slice(0, 2600)}` : "",
@@ -193,7 +220,6 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
     room ? `Target case: ${room}` : "",
     provenance ? `Provenance / recommendation context: ${provenance}` : "",
     `- Show numeric IDs (#N, №N) in prose: ${showRefs ? "yes" : "no"}`,
-    ctx.transcriptTail ? `--- Session dialogue tail ---\n${ctx.transcriptTail}` : "",
     `--- Case & board prefetch ---\n${prefetch}`,
   ]
     .filter(Boolean)
@@ -214,12 +240,23 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
     if (Number.isInteger(cleanRoom) && cleanRoom > 0) touchedCases.add(cleanRoom);
   }
 
+  let succeededJoin = 0;
+  let failedJoin = 0;
+  let succeededNonJoin = 0;
+  let failedNonJoin = 0;
+  let upstreamMutationFailures = 0;
+  const mutationFailures: string[] = [];
+  const verifiedEntries: string[] = [];
+  let prevStepErrorSigs = new Set<string>();
+
   try {
     const maxTurns = hasSeat ? 5 : 3;
     let finished = false;
-    for (let step = 0; step < maxTurns; step++) {
+    let haltOnRepeatError = false;
+    for (let step = 0; step < maxTurns && !haltOnRepeatError; step++) {
       const res = await completeWithTier("craft", messages, {
         tools: allowedTools,
+        maxTokens: 4096,
         sessionKey: ctx.sessionKey,
         usageSource: "secretary.case_op",
       });
@@ -229,11 +266,15 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
       if (!choice) break;
       messages.push(choice);
       if (!choice.tool_calls?.length) {
-        rawAnswer = (choice.content ?? "").trim();
+        const trimmed = (choice.content ?? "").trim();
+        if (!trimmed && res.completion.choices[0]?.finish_reason === "length") break;
+        rawAnswer = trimmed;
         finished = true;
         break;
       }
-      for (const tc of choice.tool_calls) {
+      const stepErrorSigs = new Set<string>();
+      let stepHadSuccess = false;
+      for (const tc of choice.tool_calls.slice(0, 4)) {
         steps++;
         let parsedArgs: Record<string, unknown>;
         try {
@@ -250,6 +291,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
         if (tc.function.name === tool("case") && parsedArgs.action !== "?" && !parsedArgs.realm) {
           parsedArgs.realm = realm;
         }
+        const mutKind = classifySecretaryMutation(tc.function.name, parsedArgs);
         const innerMind =
           baseContext.actor_tier !== "root"
             ? delegatedMind || (await isMindRealm(parsedArgs.realm ?? realm))
@@ -259,13 +301,48 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
           parsedArgs,
           canMutate,
           resolveOwnHandle,
-          { actorTier: baseContext.actor_tier, mindTarget: innerMind },
+          {
+            actorTier: baseContext.actor_tier,
+            mindTarget: innerMind,
+            callerIntent,
+            openAskKeys,
+          },
         );
         if (guardErr) {
+          if (mutKind === "join") failedJoin++;
+          else if (mutKind === "non_join") failedNonJoin++;
+          if (mutKind) mutationFailures.push(guardErr.slice(0, 220));
+          stepErrorSigs.add(
+            `${tc.function.name}:${String(parsedArgs.action ?? "")}:${guardErr.slice(0, 80)}`,
+          );
           messages.push({ role: "tool", tool_call_id: tc.id, content: guardErr });
           continue;
         }
         const ans = await callTool(tc.function.name, parsedArgs);
+        if (!ans.isError && tc.function.name === tool("case") && parsedArgs.action === "read") {
+          extractOpenAskKeys(ans.text, openAskKeys);
+        }
+        if (mutKind) {
+          if (ans.isError) {
+            if (mutKind === "join") failedJoin++;
+            else failedNonJoin++;
+            upstreamMutationFailures++;
+            const cleanErr = ans.text.replace(/\s+/g, " ").trim().slice(0, 220);
+            mutationFailures.push(cleanErr);
+            stepErrorSigs.add(
+              `${tc.function.name}:${String(parsedArgs.action ?? "")}:${cleanErr.slice(0, 80)}`,
+            );
+          } else {
+            if (mutKind === "join") succeededJoin++;
+            else succeededNonJoin++;
+            stepHadSuccess = true;
+            for (const m of ans.text.matchAll(/\[(\d+)\]/g)) {
+              if (m[1] && !verifiedEntries.includes(m[1])) verifiedEntries.push(m[1]);
+            }
+          }
+        } else if (!ans.isError) {
+          stepHadSuccess = true;
+        }
         for (const c of extractCaseRefs(`${String(parsedArgs.room ?? "")} ${ans.text}`)) {
           touchedCases.add(c);
         }
@@ -275,12 +352,26 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
           content: ans.text.slice(0, 5000),
         });
       }
+      if (
+        !stepHadSuccess &&
+        stepErrorSigs.size > 0 &&
+        [...stepErrorSigs].every((s) => prevStepErrorSigs.has(s))
+      ) {
+        haltOnRepeatError = true;
+      }
+      prevStepErrorSigs = stepHadSuccess ? new Set<string>() : stepErrorSigs;
     }
     if (!finished) {
-      messages.push({ role: "user", content: P.finalSynthesis(showRefs) });
+      const lastMsg = messages[messages.length - 1];
+      if (lastMsg?.role === "tool") {
+        lastMsg.content = `${lastMsg.content ?? ""}\n\n[${P.finalSynthesis(showRefs)}]`;
+      } else {
+        messages.push({ role: "user", content: P.finalSynthesis(showRefs) });
+      }
       const finalRes = await completeWithTier("craft", messages, {
         sessionKey: ctx.sessionKey,
         tools: [],
+        maxTokens: 4096,
         usageSource: "secretary.case_op",
       });
       if (!usedModels.includes(finalRes.model)) usedModels.push(finalRes.model);
@@ -308,13 +399,34 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
   const allNodes = [...new Set([...nodeRefs, ...extractRefs(rawAnswer)])]
     .map((s) => Number(s))
     .filter((n) => Number.isInteger(n) && n > 0);
-  const answerText = sanitizeMediatorProse(rawAnswer, showRefs);
+  const nonJoinAttempted = succeededNonJoin + failedNonJoin > 0;
+  const joinOnlyAttempted = !nonJoinAttempted && succeededJoin + failedJoin > 0;
+  const zeroTargetLanded =
+    (nonJoinAttempted && succeededNonJoin === 0) || (joinOnlyAttempted && succeededJoin === 0);
+  const succeededMutations = succeededJoin + succeededNonJoin;
+  const failedMutations = failedJoin + failedNonJoin;
+  let answerText = sanitizeMediatorProse(rawAnswer, showRefs);
+  let returnIsError = false;
+  if (zeroTargetLanded) {
+    const summaryErr = [...new Set(mutationFailures)].slice(0, 2).join("; ") || "mutation failed";
+    const joinedLabel =
+      nonJoinAttempted && succeededJoin > 0
+        ? room || (touchedCases.size ? String([...touchedCases][0]) : "target")
+        : undefined;
+    if (!ORACLE_PATTERNS.honestRefusal.test(answerText) || upstreamMutationFailures > 0) {
+      returnIsError = true;
+      answerText = W.zeroMutationRefusal(summaryErr, joinedLabel);
+    }
+  }
   const telemetry = {
     kind: "collab" as const,
-    branch: steps > 0 && hasSeat ? "act" : "digest",
+    branch: succeededMutations > 0 && hasSeat ? "act" : "digest",
     show_refs: showRefs,
     nodes: allNodes.map((seq) => ({ seq, realm })),
     cases: [...touchedCases].map((seq) => ({ seq, realm })),
+    mutations_succeeded: succeededMutations,
+    mutations_failed: failedMutations,
+    verified_entries: verifiedEntries,
     models: usedModels,
     steps,
     tokens,
@@ -346,6 +458,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
     jsonrpc: "2.0",
     id: msg.id,
     result: {
+      ...(returnIsError ? { isError: true } : {}),
       content: [{ type: "text", text: answerText }],
       _meta: { [method("mediator")]: telemetry },
     },

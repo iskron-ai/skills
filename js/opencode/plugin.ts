@@ -1,8 +1,7 @@
 // OpenCode 2 door (graph @nks/nks-dev, #4266, #4283): the server holds many sessions,
 // each root with its own bridge and standing.
 //
-//   • tools    — a bridge child process per root session (and per child session that
-//                stood by its own call, node #5154), each server tool under its own name (tools.ts);
+//   • tools    — a bridge child process per root session (and per child that stood by its own call, #5154);
 //   • channel  — frames of the standing the session's bridge holds enter it as a prompt (channel.ts);
 //   • commands — every installed delivery skill with `slash: true` becomes a «/» command (commands.ts).
 //
@@ -266,6 +265,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
     placeOf: (s) => half.held(s)?.place ?? null,
     closed,
     slice: (s) => rulesOf(s, true),
+    caps: (s) => rites.caps(s),
     say,
   });
   cancelCompaction = () => compaction.sweep();

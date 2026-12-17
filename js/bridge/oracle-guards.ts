@@ -9,6 +9,7 @@ import {
   isMindRealmSync,
   targetsExistingCompanionNode,
 } from "./mind-fence.ts";
+import { checkRealityWriteError } from "./reality-gate.ts";
 
 export type OracleBranch = "orient" | "ask" | "impact" | "record" | "design" | "reconcile";
 
@@ -95,6 +96,9 @@ export function epistemicCeilingFromProvenance(
 const GIT_OR_LOANWORD_RE =
   /\b(?:PR\s*#\d+|(?:feat|fix|chore|refactor)\/[A-Za-z0-9._-]+|commit\s+[0-9a-f]{7,40}|ticket|sprint|backlog|epic|blocker)\b/i;
 
+const VALID_ONTIC = new Set(["vartamana", "anagata", "atita", "vikalpa", "nashta"]);
+const VALID_VOLITIVE = new Set(["chanda", "adhimoksha", "upeksha", "virodha", "visarjana"]);
+
 function checkSingleRecordPayload(
   actionOrTool: string,
   params: Record<string, unknown>,
@@ -104,10 +108,20 @@ function checkSingleRecordPayload(
 ): string | null {
   const w = words(ORACLE_WORDS);
   const ep = typeof params.epistemic_mode === "string" ? params.epistemic_mode : null;
+  if (ep && !(ep in EPISTEMIC_RANK)) {
+    return `Invalid epistemic_mode="${ep}"; must be one of kalpita|anumita|pratyakshita|pramanita|badhita.`;
+  }
   if (ep && (EPISTEMIC_RANK[ep] ?? 0) > (EPISTEMIC_RANK[ceiling] ?? 2)) {
     return w.guardEpistemic(ep, ceiling, provenanceSummary);
   }
+  const ont = typeof params.ontic_mode === "string" ? params.ontic_mode : null;
+  if (ont && !VALID_ONTIC.has(ont)) {
+    return `Invalid ontic_mode="${ont}"; must be one of vartamana|anagata|atita|vikalpa|nashta.`;
+  }
   const vol = typeof params.volitive_mode === "string" ? params.volitive_mode : null;
+  if (vol && !VALID_VOLITIVE.has(vol)) {
+    return `Invalid volitive_mode="${vol}"; must be one of chanda|adhimoksha|upeksha|virodha|visarjana.`;
+  }
   const isBianhua = actionOrTool === tool("add_bianhua") || actionOrTool === "add_bianhua";
   const isGrundsatz = params.given_as === "grundsatz";
   const isRisk = params.genre === "risk";
@@ -176,7 +190,7 @@ export function guardOracleToolCall(
   provenance: string | undefined,
   witness?: TranscriptWitness,
   trigger?: string,
-  opts?: { actorTier?: ActorTier; mindTarget?: boolean },
+  opts?: { actorTier?: ActorTier; mindTarget?: boolean; authenticatedUser?: string | null },
 ): string | null {
   if (!isOracleWriteCall(name, args)) return null;
   const isMind = Boolean(opts?.mindTarget || isMindRealmSync(args.realm));
@@ -190,21 +204,39 @@ export function guardOracleToolCall(
   if (READ_BRANCHES.has(branch)) {
     return words(ORACLE_WORDS).guardReadOnly(name, branch);
   }
+  const authUser = opts?.authenticatedUser?.trim().toLowerCase();
+  const reasoningStr = typeof args.reasoning === "string" ? args.reasoning : "";
+  if (authUser && reasoningStr) {
+    const claim = ORACLE_PATTERNS.speakerHandleClaim.exec(reasoningStr);
+    const cited = RECORDED_AUTHORITY_REF_RE.test(`${reasoningStr}\n${provenance ?? ""}`);
+    if (claim && `@${claim[1].toLowerCase()}` !== authUser && !cited) {
+      return words(ORACLE_WORDS).guardSpeakerMismatch(`@${claim[1]}`, authUser);
+    }
+  }
   const ceiling = epistemicCeilingFromProvenance(provenance, witness);
   const provLabel = (provenance ?? "").trim().slice(0, 120) || "unverified";
   const ownerWord = hasOwnerAuthority(provenance, witness, trigger);
 
   if (name === tool("batch") && Array.isArray(args.operations)) {
-    for (const op of args.operations) {
-      const row = op as { action?: unknown; params?: unknown };
+    for (let idx = 0; idx < args.operations.length; idx++) {
+      const row = args.operations[idx] as { action?: unknown; params?: unknown };
       if (row && typeof row.action === "string" && row.params && typeof row.params === "object") {
-        const err = checkSingleRecordPayload(
-          row.action,
-          row.params as Record<string, unknown>,
-          ceiling,
-          provLabel,
-          ownerWord,
-        );
+        const paramsObj = row.params as Record<string, unknown>;
+        if (Array.isArray(paramsObj.arrows)) {
+          paramsObj.arrows = paramsObj.arrows.filter((a) => {
+            const at = String((a as { arrow_type?: unknown })?.arrow_type ?? "");
+            if (at === "context" && row.action !== "add_phenomenon") return false;
+            if (at === "supersedes" && row.action !== "add_vimarsha") return false;
+            return true;
+          });
+        }
+        const pJson = JSON.stringify(paramsObj);
+        for (const m of pJson.matchAll(/\btemp:(\d+)\b/g)) {
+          if (Number(m[1]) >= idx) {
+            return `Batch operation #${idx} references forward "${m[0]}"; create target nodes first so temp:N only points to earlier operations (N < ${idx}).`;
+          }
+        }
+        const err = checkSingleRecordPayload(row.action, paramsObj, ceiling, provLabel, ownerWord);
         if (err) return err;
       }
     }
@@ -221,6 +253,7 @@ export async function guardOracleInnerCall(
   witness: TranscriptWitness | undefined,
   trigger: string | undefined,
   actorTier: ActorTier,
+  authenticatedUser?: string | null,
 ): Promise<string | null> {
   const isWrite = isOracleWriteCall(name, args);
   const realmStr = String(args.realm ?? "").trim();
@@ -232,10 +265,13 @@ export async function guardOracleInnerCall(
   ) {
     return words(MIND_FENCE).refuseCompanionPromptWrite(name);
   }
-  return guardOracleToolCall(name, args, branch, provenance, witness, trigger, {
+  const syncErr = guardOracleToolCall(name, args, branch, provenance, witness, trigger, {
     actorTier,
     mindTarget,
+    authenticatedUser,
   });
+  if (syncErr || !isWrite) return syncErr;
+  return await checkRealityWriteError(name, args);
 }
 
 const CHECKS_RE = /(?:⚠️|CHECKS:|\[name_is_long\]|\[application_without_steps\]|\bnot_orphan\b)/;
