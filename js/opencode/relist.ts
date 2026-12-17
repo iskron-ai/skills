@@ -27,7 +27,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- globalThis registry */
 import { GLOBAL_PREFIX, OPENCODE, PLUGIN } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
-import { applyList, authDir, type Catalog, listTools } from "./bridge-io.ts";
+import { applyList, authDir, type Catalog, listReplaces, listTools } from "./bridge-io.ts";
 import {
   knownSatellite,
   narrowLanding,
@@ -121,7 +121,7 @@ export function createRelist(d: RelistDoors) {
     grant: authDir(),
     live: d.live,
     settle(list, askedAt, always = false, hold = false) {
-      const pending = pendingAt > 0 && pendingAt <= askedAt;
+      const pending = pendingAt > 0 && listReplaces(askedAt, pendingAt);
       const settled = pending && !hold;
       if (settled) pendingAt = 0;
       if (settled || always || (hold && pending)) void publish(list, askedAt);

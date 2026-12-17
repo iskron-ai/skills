@@ -13,7 +13,7 @@ import {
   resolveEffectiveCaps,
 } from "../shared/mediator-lifecycle.ts";
 import { resolveSessionCapabilities } from "../shared/session-caps.ts";
-import { listTools } from "./bridge-io.ts";
+import { listReplaces, listTools } from "./bridge-io.ts";
 import { STAND_TOOL } from "./satellite.ts";
 import type { Slot } from "./slot.ts";
 
@@ -76,14 +76,15 @@ export function knownSatellite(grant: string): readonly unknown[] {
 
 /**
  * Remember a satellite listing — or a merged list, the satellite-set tools of either — as
- * the grant's last known set. Only a listing asked STRICTLY later than the one the set
- * carries replaces it (#13267): a late answer of an older asked_at must not roll it back —
- * its publish is dropped by the asked_at rule, and so is its memory. `at` 0 — the cached
- * catalog's seed — never outranks a live listing.
+ * the grant's last known set, by the catalog's own ordering rule (bridge-io.ts
+ * `listReplaces`, #13267): a listing whose asked_at replaces the one the set carries wins —
+ * equal asked_at, the later-arriving answer; strictly older is dropped, so a late answer
+ * does not roll the set back. `at` 0 — the cached catalog's seed — never outranks a live
+ * listing.
  */
 export function rememberSatellite(grant: string, listing: readonly unknown[], at: number): void {
   const known = knownOf().get(grant);
-  if (known && known.at >= at) return;
+  if (known && !listReplaces(at, known.at)) return;
   knownOf().set(grant, { at, tools: listing.filter((t) => SATELLITE_SET.has(nameOf(t))) });
 }
 

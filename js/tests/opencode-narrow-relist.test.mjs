@@ -128,6 +128,38 @@ test("a late satellite answer does not roll the known set back", async (t) => {
   );
 });
 
+// Two instances of one grant can ask in one millisecond: two answers at the SAME asked_at.
+// The catalog takes the later-arriving one (applyList accepts an equal asked_at) — the known
+// set must follow the same rule, or the next warm publish brings the first answer back.
+test("two answers at one asked_at: the later one wins the known set too", async (t) => {
+  ownGrant(t);
+  const mark = (m) => SATELLITE.map((x) => ({ ...x, description: m }));
+  const answers = [
+    Promise.resolve(mark("obsolete")),
+    Promise.resolve(mark("current")),
+    Promise.resolve(null),
+  ];
+  let call = 0;
+  const A = anInstance(t, () => answers[call++]);
+
+  await A.relist.landed(NARROW, 200); // the first answer at asked_at 200
+  await until(
+    () => A.state.listed.find((x) => x.name === "iskron_look")?.description === "obsolete",
+    "the first answer landed",
+  );
+  await A.relist.landed(NARROW, 200); // the same asked_at, the later answer
+  await until(
+    () => A.state.listed.find((x) => x.name === "iskron_look")?.description === "current",
+    "the catalog took the later answer at the equal asked_at",
+  );
+  await A.relist.landed(NARROW, 300); // the next warm publish
+  assert.equal(
+    A.state.listed.find((x) => x.name === "iskron_look")?.description,
+    "current",
+    "the known set followed the catalog's rule — the first answer does not return",
+  );
+});
+
 // A newer landing supersedes a stale merge: the merge of an older asked_at does not land
 // after a newer list has published.
 test("a newer landing supersedes the stale merge of an older asked_at", async (t) => {
