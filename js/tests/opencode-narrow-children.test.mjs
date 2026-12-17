@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { plugin, REAL_BRIDGE, SANDBOX, until } from "./opencode-kit.mjs";
+import { delay, plugin, REAL_BRIDGE, SANDBOX, until } from "./opencode-kit.mjs";
 import { setup } from "./ownseat-kit.mjs";
 
 process.on("exit", () => rmSync(SANDBOX, { recursive: true, force: true }));
@@ -310,4 +310,37 @@ test("the root's revoke under a narrow profile is refused before any side effect
     !fake.state.calls.some((c) => c.arguments?.action === "revoke"),
     "no revoke reached the server",
   );
+});
+
+// A warm relist under a narrow root: the immediate re-publish of the root's own list must
+// carry the grant's last known satellite set — a child that already reads through the
+// merged tools does not lose them while the new satellite listing answers (or never
+// answers, as here: only the new catalogue bridge's opening is held) (#13267).
+test("a warm relist keeps the merged reads: the last known satellite set rides the immediate publish", async (t) => {
+  const { fake, rec } = await scene(t, "collab");
+  await until(() => rec.tools().has("iskron_look"), "the merged catalog", 8000);
+  await rec.call(
+    "iskron_stand",
+    { realm: "@nks/nks-dev", karta: "931", name: "warm-root" },
+    "root",
+  );
+  await rec.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931" }, "child");
+  const read = await rec.call("iskron_look", { realm: "@nks/nks-dev", node_id: "#1" }, "child");
+  assert.ok(read, "the child reads through the merged catalog");
+  // Hold every NEW satellite opening — the warm relist's catalogue bridge never answers;
+  // the root's bridge relists fine (its tools/list carries no capability header).
+  fake.state.requestHook = (req, _res, u) => {
+    if (u.pathname !== "/mcp" || req.method !== "POST") return false;
+    if (req.headers["x-capabilities"] !== "graph,case") return false;
+    const history = fake.state.capsHeaders;
+    return history[history.length - 1] !== "graph,case,oracle,collab";
+  };
+  const lists = () => fake.state.mcpRequests.filter((r) => r.msg?.method === "tools/list").length;
+  const before = lists();
+  await fake.control({ list_changed: true });
+  await rec.call("iskron_look", { realm: "@nks/nks-dev", node_id: "#1" }, "child"); // the child's bridge hears it
+  await until(() => lists() > before, "the root's bridge relisted", 8000);
+  await delay(400); // the immediate publish and its reload; the held listing cannot merge
+  assert.ok(rec.tools().has("iskron_look"), "the child's read tool stays registered");
+  assert.ok(rec.tools().has("iskron_orient"), "the whole satellite set stays");
 });

@@ -5,7 +5,7 @@
 // A narrow landing merges one satellite listing under the root's own entries; a call by the
 // root itself, or by a child with no satellite of its own, is judged by the root session's
 // own profile and refused before any bridge — the shared catalog is never the authority.
-import { ORACLE_WORDS, tool } from "../delivery/index.ts";
+import { GLOBAL_PREFIX, ORACLE_WORDS, tool } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import {
   isNarrowMediatorCaps,
@@ -16,6 +16,8 @@ import { resolveSessionCapabilities } from "../shared/session-caps.ts";
 import { listTools } from "./bridge-io.ts";
 import { STAND_TOOL } from "./satellite.ts";
 import type { Slot } from "./slot.ts";
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- the process registry carries catalog lists */
 
 /** The graph's read tools a satellite's set carries (#12111); a narrow profile hides them. */
 const READ_TOOLS = ["look", "orient", "search", "semantic_search", "history"].map(tool);
@@ -45,17 +47,38 @@ export function underRoot(root: readonly unknown[], satellite: readonly unknown[
 }
 
 /**
- * One landing (relist.ts): a narrow list takes one satellite listing under it — the caller
- * provides the listing, a bridge raised with the satellite args. null leaves the list as it
- * landed, no merge: the root keeps its own tools, children keep the old refusal.
+ * One landing's satellite phase (relist.ts): the listing the caller's bridge raised, with
+ * the list it merges under the root's own. null — no listing (failed, stuck or none): the
+ * narrow list stays as it landed, and the grant's last known set stays as it was.
  */
-export async function mergeNarrow(
+export async function satellitePhase(
   list: unknown[],
   satellite: () => Promise<readonly unknown[] | null>,
-): Promise<unknown[]> {
-  if (!narrowLanding(list)) return list;
-  const extra = await satellite().catch(() => null);
-  return extra ? underRoot(list, extra) : list;
+): Promise<{ listing: readonly unknown[]; full: unknown[] } | null> {
+  if (!narrowLanding(list)) return null;
+  const listing = await satellite().catch(() => null);
+  return listing ? { listing, full: underRoot(list, listing) } : null;
+}
+
+/** The grants' last known satellite sets (#13267), as the catalog doors: a process registry. */
+const knownOf = (): Map<string, readonly unknown[]> =>
+  ((globalThis as any)[`${GLOBAL_PREFIX}SatelliteKnown`] ??= new Map());
+
+/** The grant's last merged-in satellite tools: a narrow root's immediate publish carries them. */
+export function knownSatellite(grant: string): readonly unknown[] {
+  return knownOf().get(grant) ?? [];
+}
+
+/**
+ * Remember a satellite listing — or a merged list, the satellite-set tools of either — as
+ * the grant's last known set: only a newer successful listing replaces it, so a warm relist
+ * never takes the merged reads off while the new listing answers (#13267).
+ */
+export function rememberSatellite(grant: string, listing: readonly unknown[]): void {
+  knownOf().set(
+    grant,
+    listing.filter((t) => SATELLITE_SET.has(nameOf(t))),
+  );
 }
 
 /** How long a landing waits for the satellite listing's bridge: a slow or stuck answer leaves the catalog narrow for that landing, never empty or hanging. */
