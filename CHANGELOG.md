@@ -1,5 +1,14 @@
 # Changelog
 
+## [8.35.1](https://github.com/iskron-ai/skills/compare/v8.35.0...v8.35.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **bridge,hooks:** the door stays loadable under a narrow profile ([#1070](https://github.com/iskron-ai/skills/issues/1070)) ([fd86d65](https://github.com/iskron-ai/skills/commit/fd86d65e5fd320bbee2dd678e6995b2bdd4d1ceb))
+* **cli:** codex hook installer touches only its own entries ([#1065](https://github.com/iskron-ai/skills/issues/1065)) ([71cf66f](https://github.com/iskron-ai/skills/commit/71cf66ff87a24b829856d21a8d1a8921f7258fba))
+* **opencode:** subagents with their own bridge read the graph under a narrow root ([#1069](https://github.com/iskron-ai/skills/issues/1069)) ([9196a55](https://github.com/iskron-ai/skills/commit/9196a55aeecc05928c22c145a19bbba9c50aca8f))
+
 ## [8.35.0](https://github.com/iskron-ai/skills/compare/v8.34.0...v8.35.0) (2026-12-16)
 
 
