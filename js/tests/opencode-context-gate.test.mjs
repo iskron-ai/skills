@@ -107,7 +107,7 @@ test("context gate: OpenCode preserves adjacent fill samples and observes succes
   }
 });
 
-test("context gate + rites in narrow oracle,collab mode: OpenCode skill({ id }) blocks raw skills, allows work/oracle, and releases collapse recovery without naming blocked door", async (t) => {
+test("context gate + rites in narrow oracle,collab mode: door stays available and its load releases recovery", async (t) => {
   const { fake, cwd } = await setup(t);
   writeFileSync(join(cwd, ".iskron.yaml"), "graph: nks-dev\nholon: 4057\nagent_role: 931\n");
   fake.state.richTools = true;
@@ -138,6 +138,9 @@ test("context gate + rites in narrow oracle,collab mode: OpenCode skill({ id }) 
       /узкий режим|narrow mode/i,
       "OpenCode skill({ id: 'writing' }) must be blocked in narrow mode",
     );
+    await runBefore("skill", { id: "iskron" });
+    await runBefore("read", { filePath: "/opt/plugin/skills/iskron/SKILL.md" });
+    await runBefore("read", { filePath: "/opt/plugin/skills/iskron/references/start.md" });
     await assert.rejects(
       runBefore("grep", { path: "/opt/plugin/skills/writing", pattern: "given_as" }),
       /узкий режим|narrow mode/i,
@@ -170,13 +173,8 @@ test("context gate + rites in narrow oracle,collab mode: OpenCode skill({ id }) 
         return /контекст сжат|context.*compact/i.test(refusalMsg);
       },
     );
-    assert.match(refusalMsg, /\boracle\b/);
-    assert.match(refusalMsg, /\bwork\b/);
-    assert.doesNotMatch(
-      refusalMsg,
-      /скилл iskron \(дверь\)|load the iskron skill/i,
-      "narrow context-gate refusal must not instruct loading the fenced raw door",
-    );
+    assert.match(refusalMsg, /скилл iskron|load the iskron skill/i);
+    assert.match(refusalMsg, /context_restored=true/);
 
     await assert.rejects(
       rec.call("iskron_stand", { realm: "nks-dev", status: "после сжатия" }, "sn"),
@@ -188,8 +186,8 @@ test("context gate + rites in narrow oracle,collab mode: OpenCode skill({ id }) 
       sessionID: "sn",
       agent: "build",
       messageID: "m",
-      id: "load-work",
-      input: { id: "work" },
+      id: "load-door",
+      input: { id: "iskron" },
     };
     for (const cb of rec.hooks["tool.execute.before"] ?? []) await cb(skillLoad);
     for (const cb of rec.hooks["tool.execute.after"] ?? [])
@@ -202,7 +200,7 @@ test("context gate + rites in narrow oracle,collab mode: OpenCode skill({ id }) 
     );
     assert.ok(
       String(statusOut).length > 0,
-      "loading work skill must release narrow context-gate recovery",
+      "loading door skill must release narrow context-gate recovery",
     );
     await assert.rejects(
       rec.call(

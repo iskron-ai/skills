@@ -1065,7 +1065,6 @@ test("evaluateLifecycleCore isolates narrow oracle,secretary sessions from legac
   assert.doesNotMatch(startMsg, /мостом-спутником/, "no legacy subagent satellite prompt");
 
   for (const blockedRead of [
-    "/Users/dmitry/.pi/agent/git/github.com/iskron-ai/skills/skills/iskron/SKILL.md",
     "/Users/dmitry/code/iskron/skills/skills/writing/references/modes.md",
   ]) {
     const res = evaluateLifecycleCore({
@@ -1090,6 +1089,7 @@ test("evaluateLifecycleCore isolates narrow oracle,secretary sessions from legac
   assert.equal(bashBlocked?.decision, "deny");
 
   for (const allowedRead of [
+    "/Users/dmitry/.pi/agent/git/github.com/iskron-ai/skills/skills/iskron/SKILL.md",
     "/opt/plugin/skills/oracle/SKILL.md",
     "/opt/plugin/skills/collab/SKILL.md",
     join(repo, "skills/entry/SKILL.md"),
