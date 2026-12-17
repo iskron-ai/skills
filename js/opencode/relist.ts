@@ -129,8 +129,9 @@ export function createRelist(d: RelistDoors) {
   };
   doors().add(self);
   // The grant's last known satellite set starts from the cached catalog (#13267): a warm
-  // restart's first narrow landing does not take the merged reads off before the merge.
-  if (d.state.listed.length) rememberSatellite(self.grant, d.state.listed);
+  // restart's first narrow landing does not take the merged reads off before the merge. The
+  // state's asked_at — 0 for a fresh catalog — keeps the seed below any live listing.
+  if (d.state.listed.length) rememberSatellite(self.grant, d.state.listed, d.state.askedAt);
 
   /**
    * The one landing of every full list this instance fetched — its first list and each relist:
@@ -166,7 +167,9 @@ export function createRelist(d: RelistDoors) {
     void satellitePhase(list, d.satellite)
       .then((phase) => {
         if (!phase) return; // no listing — the narrow list stays as it landed
-        rememberSatellite(self.grant, phase.listing); // only a successful listing replaces the set
+        // The known set takes only a listing asked strictly later than the one it carries:
+        // a late answer of an older asked_at must not roll it back (#13267).
+        rememberSatellite(self.grant, phase.listing, askedAt);
         settle(phase.full);
         void publish(phase.full, askedAt);
       })

@@ -61,24 +61,30 @@ export async function satellitePhase(
 }
 
 /** The grants' last known satellite sets (#13267), as the catalog doors: a process registry. */
-const knownOf = (): Map<string, readonly unknown[]> =>
+interface KnownSatellite {
+  /** The asked_at of the listing that produced the set; 0 — a seed from the cached catalog. */
+  at: number;
+  tools: readonly unknown[];
+}
+const knownOf = (): Map<string, KnownSatellite> =>
   ((globalThis as any)[`${GLOBAL_PREFIX}SatelliteKnown`] ??= new Map());
 
 /** The grant's last merged-in satellite tools: a narrow root's immediate publish carries them. */
 export function knownSatellite(grant: string): readonly unknown[] {
-  return knownOf().get(grant) ?? [];
+  return knownOf().get(grant)?.tools ?? [];
 }
 
 /**
  * Remember a satellite listing — or a merged list, the satellite-set tools of either — as
- * the grant's last known set: only a newer successful listing replaces it, so a warm relist
- * never takes the merged reads off while the new listing answers (#13267).
+ * the grant's last known set. Only a listing asked STRICTLY later than the one the set
+ * carries replaces it (#13267): a late answer of an older asked_at must not roll it back —
+ * its publish is dropped by the asked_at rule, and so is its memory. `at` 0 — the cached
+ * catalog's seed — never outranks a live listing.
  */
-export function rememberSatellite(grant: string, listing: readonly unknown[]): void {
-  knownOf().set(
-    grant,
-    listing.filter((t) => SATELLITE_SET.has(nameOf(t))),
-  );
+export function rememberSatellite(grant: string, listing: readonly unknown[], at: number): void {
+  const known = knownOf().get(grant);
+  if (known && known.at >= at) return;
+  knownOf().set(grant, { at, tools: listing.filter((t) => SATELLITE_SET.has(nameOf(t))) });
 }
 
 /** How long a landing waits for the satellite listing's bridge: a slow or stuck answer leaves the catalog narrow for that landing, never empty or hanging. */

@@ -94,6 +94,40 @@ test("the merged phase of an asked_at reaches the pending neighbour its first ph
   assert.ok(refused, "B's refusal was consumed by its own failed publish");
 });
 
+// A late satellite answer must not roll the known set back (#13267): the answer of an older
+// asked_at, arriving after a newer one has landed, does not change the visible list (the
+// asked_at rule drops its publish) — and must not change the grant's last known set either,
+// or the next immediate publish brings the obsolete tools back.
+test("a late satellite answer does not roll the known set back", async (t) => {
+  ownGrant(t);
+  const mark = (m) => SATELLITE.map((x) => ({ ...x, description: m }));
+  let answer;
+  const late = new Promise((r) => (answer = r)); // asked_at 100's listing, answering late
+  const answers = [late, Promise.resolve(mark("current")), Promise.resolve(null)];
+  let call = 0;
+  const A = anInstance(t, () => answers[call++]);
+
+  await A.relist.landed(NARROW, 100); // its satellite is the late one
+  await A.relist.landed(NARROW, 200); // the newer one's listing lands at once
+  await until(
+    () => A.state.listed.find((x) => x.name === "iskron_look")?.description === "current",
+    "the current listing landed",
+  );
+  answer(mark("obsolete")); // the late answer of the older asked_at
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(
+    A.state.listed.find((x) => x.name === "iskron_look")?.description,
+    "current",
+    "the visible list unchanged",
+  );
+  await A.relist.landed(NARROW, 300); // the next immediate publish
+  assert.equal(
+    A.state.listed.find((x) => x.name === "iskron_look")?.description,
+    "current",
+    "the known set was not rolled back — no obsolete tools return",
+  );
+});
+
 // A newer landing supersedes a stale merge: the merge of an older asked_at does not land
 // after a newer list has published.
 test("a newer landing supersedes the stale merge of an older asked_at", async (t) => {
