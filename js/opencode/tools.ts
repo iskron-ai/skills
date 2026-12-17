@@ -1,20 +1,12 @@
 // The "tools" half: a bridge per session, server tools under their own names (#4283).
 // The cached list and status do not wait for sign-in; ctx.tool.reload replaces the list in the background.
 import { oracleTool } from "../bridge/oracle-tool.ts";
-import {
-  LOGGERS,
-  method,
-  OPENCODE,
-  PLUGIN,
-  SPAWNED_FOR_ENV,
-  tool as toolName,
-} from "../delivery/index.ts";
-import { Bridge, toParameters } from "../shared/bridge-client.ts";
+import { method, OPENCODE, PLUGIN, tool as toolName } from "../delivery/index.ts";
+import { toParameters } from "../shared/bridge-client.ts";
 import { words } from "../shared/lang.ts";
 import { createAdopt } from "./adopt.ts";
 import { authDir, buildsLine, findBridge, readCache, slotReady } from "./bridge-io.ts";
 import { createChildren } from "./children.ts";
-import { answerHalt } from "./cuts.ts";
 import { listedKind, listInBackground, waitListed } from "./firstlist.ts";
 import { type Halted, idleHalf, type SpawnBasis, type ToolsHalf } from "./half.ts";
 import { createHandoff } from "./handoff.ts";
@@ -30,6 +22,7 @@ import { createLogin } from "./login.ts";
 import { takeLostMarker } from "./marker.ts";
 import { createModels } from "./models.ts";
 import { createMoves } from "./moves.ts";
+import { rootProfileRefusal, satelliteLister } from "./narrow-catalog.ts";
 import { applySessionDirToCall, listedCollabOnly, resolveOracleExecution } from "./oracle-guard.ts";
 import type { Context } from "./plugin.ts";
 import { type EndEvent, type PutDown } from "./putdown.ts";
@@ -44,6 +37,7 @@ import { childWriteRefusal, createRunEnds, declaresAction, readsOnly } from "./r
 import { asSatellite, STAND_TOOL, standsBy } from "./satellite.ts";
 import { inSlot } from "./service.ts";
 import { type Slot } from "./slot.ts";
+import { createSpawnSlot } from "./spawnslot.ts";
 import { statusLines, statusTool } from "./status.ts";
 
 export type Say = (text: string, level: "info" | "warning" | "error") => void;
@@ -80,63 +74,23 @@ export async function setupTools(
   // The human in the browser — one sign-in for all the plugin's bridges (login.ts).
   const login = createLogin(say);
   const { shake, readyFor } = slotReady<Slot>(login);
-  function spawn(args: string[] = []): Slot {
-    const slot: Slot = {
-      bridge: null as unknown as Bridge,
-      ready: Promise.resolve(),
-      session: null,
-      holding: false,
-      stood: false,
-      dir: null,
-      key: null,
-      resume: null,
-      lastCall: Date.now(),
-      busy: 0,
-      ownStop: false,
-    };
-    slot.bridge = new Bridge(
-      path,
-      (line) => say(P.bridgeLine(line), "info"),
-      (method, params) => {
-        if (method === "notifications/tools/list_changed") return relists.relist(slot); // #5406, #12111
-        if (method !== "notifications/message" || params?.logger !== LOGGERS.channel) return;
-        if (slot.ownStop) return; // cleanup's revoke is not a new owner stop or a word to a deleted session
-        const kind = models.seen(slot, params?.data); // the graphs of its seats too (#7591)
-        if (seats.observe(slot, kind, params?.data))
-          params = { ...params, data: { ...params.data, automatic: true } };
-        // Taken off by its owner (#7439): the hearing watchdog no longer raises this session's seat.
-        if (kind === "stopped" && slot.session) keeper.forget(slot.session);
-        // Only a satellite child is a lead (#6550 item 4); a child on a plain bridge is one run (children.ts).
-        const lead = !!slot.child && !!slot.satelliteOf && !!slot.session;
-        const session = slot.session as string;
-        if (kind === "stopped") {
-          // An ended lead gets no channel words — but a stop still interrupts its turn (channel.ts).
-          relay(slot.session, params, !!slot.child);
-          // A stop by an order: the bridge answers the order once the interrupt ended (cuts.ts),
-          // and only then may a lead's end take its bridge down — the answer goes by that bridge.
-          const answered = answerHalt(slot.bridge, params?.data, (signal) =>
-            halted(slot.session, signal),
-          );
-          if (lead) void answered.then(() => leads.heard(session, kind, slot.place));
-          return;
-        }
-        const over = lead && leads.heard(session, kind, slot.place);
-        if (!over) relay(slot.session, params, !!slot.child);
-      },
-      (e) => {
-        // A holding bridge exited against our will — a word into the session, not a log line (#5140).
-        if (slot.ownStop || stopped || !slot.holding) return;
-        slot.holding = false;
-        if (slot.session && !slot.child) keeper.seatLost(slot.session); // no marker names this loss
-        const text = W.hearingLost(new Date().toTimeString().slice(0, 5), e.message);
-        say(text, "warning");
-      },
-      args,
-    );
-    slot.bridge.start({ ...hostEnv, [SPAWNED_FOR_ENV]: undefined });
-    shake(slot);
-    return slot;
-  }
+  // One bridge's slot with its hearing wired (spawnslot.ts). The halves' moves arrive by doors:
+  // the ones defined below this line are late-bound — called only once the setup has them.
+  const spawn = createSpawnSlot({
+    path,
+    hostEnv,
+    say,
+    shake,
+    stopped: () => stopped,
+    relist: (slot) => relists.relist(slot),
+    seen: (slot, data) => models.seen(slot, data),
+    observe: (slot, kind, data) => seats.observe(slot, kind, data),
+    forget: (session) => keeper.forget(session),
+    seatLost: (session) => keeper.seatLost(session),
+    heard: (session, kind, place) => leads.heard(session, kind, place),
+    relay: (session, params, child) => relay(session, params, !!child),
+    halted,
+  });
   const mv = createMoves(ctx, say);
   const { home, directoryOf, canReturn } = mv;
   const relay = mv.relay(onChannel, say);
@@ -277,8 +231,19 @@ export async function setupTools(
     serverSeen: false,
   };
   const [reload, live] = [() => ctx.tool.reload(), () => !stopped];
+  // The satellite listing a narrow landing merges under the root's own (narrow-catalog.ts, #13267).
+  const sat = satelliteLister({ spawn, ready: (slot) => awaitReady(slot), stopped: () => stopped });
   // Relisting and this instance's one publish queue (relist.ts, #12111).
-  const relists = createRelist({ slots, spare: () => spare, rootOf, state, reload, say, live });
+  const relists = createRelist({
+    slots,
+    spare: () => spare,
+    rootOf,
+    state,
+    reload,
+    say,
+    live,
+    satellite: sat,
+  });
   const statusText = (): string =>
     statusLines(path, builds, login, state, slots.size, spare ? 1 : 0);
   await ctx.tool.transform((editor) => {
@@ -318,10 +283,21 @@ export async function setupTools(
               };
             const word = adopt.revoked(name, input ?? {});
             if (word) return { content: word };
-            await children.settled(String(tool.sessionID)); // a marker's child: its slot is still coming up
-            runEnds.guard(String(tool.sessionID), name, input ?? {}, asks); // not through the root's bridge (#6361)
-            const initial = await slotFor(String(tool.sessionID));
+            await children.settled(caller); // a marker's child: its slot is still coming up
+            runEnds.guard(caller, name, input ?? {}, asks); // not through the root's bridge (#6361)
             const root = await rootOf(caller);
+            const rootDir = async (): Promise<string | null> =>
+              slots.get(root)?.dir ?? (await directoryOf(root));
+            // The calling session's own profile judges the call (#13267) — never the shared
+            // catalog. A child with its own satellite slot goes to its own bridge; the root
+            // itself, or a child that would fall to the root's bridge, is refused before any
+            // bridge, with the wording the bridge gives such a call. Standing is never refused:
+            // it is how a child raises its own satellite.
+            if (name !== STAND_TOOL && (root === caller || !slots.get(caller))) {
+              const refusal = await rootProfileRefusal(name, root, rootDir, authDir());
+              if (refusal) throw new Error(refusal);
+            }
+            const initial = await slotFor(caller);
             const resolved = await resolveOracleExecution({
               root,
               caller,
@@ -329,7 +305,7 @@ export async function setupTools(
               name,
               slot: initial,
               rootSlot: slots.get(root),
-              rootDir: async () => slots.get(root)?.dir ?? (await directoryOf(root)),
+              rootDir,
               auth: authDir(),
               hasOracleListed: has("oracle"),
               children,

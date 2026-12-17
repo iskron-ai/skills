@@ -9,6 +9,12 @@
 // root's bridge in any instance), and a list any instance of the same grant fetched later than the
 // change settles it. Fetches go one at a time.
 //
+// A narrow mediator root's landing (#13267) merges one satellite listing under the root's own
+// entries (narrow-catalog.ts) before anything is settled or published: the root's profile hides
+// the graph read tools and the case pair from every session, and a child with its own satellite
+// bridge still needs them registered under their own names. Only the fetching instance lists;
+// every instance the list settles gets it already merged.
+//
 // Publication is each instance's own choke point: every list that lands in an instance's catalog
 // — its first list, its relists, a list fetched by another instance (through a bridge this one
 // owns, or while this one was pending) — goes through this instance's one serialized queue and
@@ -18,6 +24,7 @@
 import { GLOBAL_PREFIX, OPENCODE, PLUGIN } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { applyList, authDir, type Catalog, listTools } from "./bridge-io.ts";
+import { mergeNarrow } from "./narrow-catalog.ts";
 import type { Slot } from "./slot.ts";
 import { heldInProcess, slotOwners } from "./twins.ts";
 
@@ -70,6 +77,8 @@ export interface RelistDoors {
   say: (text: string, level: "info" | "warning") => void;
   /** The plugin is not stopped: after a stop — no replacement, no word. */
   live: () => boolean;
+  /** One satellite listing for a narrow landing (#13267); null — none, the list lands as it is. */
+  satellite: () => Promise<readonly unknown[] | null>;
 }
 
 export function createRelist(d: RelistDoors) {
@@ -109,18 +118,20 @@ export function createRelist(d: RelistDoors) {
    * The one landing of every full list this instance fetched — its first list and each relist:
    * the bridge's owner instance (if another) and every instance of the same grant pending since
    * before the list was asked get it too; then this instance publishes it. `via` — the fetching slot.
+   * A narrow mediator root's list lands with the satellite set merged under it (#13267).
    */
-  const landed = (list: unknown[], askedAt: number, via?: Slot): Promise<boolean> => {
+  const landed = async (list: unknown[], askedAt: number, via?: Slot): Promise<boolean> => {
+    const full = await mergeNarrow(list, d.satellite);
     const owner = via ? slotOwners().get(via) : undefined;
     for (const o of doors()) {
       if (o === self) continue;
       if (!o.live()) doors().delete(o);
       // The bridge's own instance had its server mark cleared by this list: it publishes it too.
-      else if (owner && o.slots === owner) o.settle(list, askedAt, true);
+      else if (owner && o.slots === owner) o.settle(full, askedAt, true);
       // An instance of the same grant pending since before this list: it lands there as well.
-      else if (o.grant === self.grant) o.settle(list, askedAt);
+      else if (o.grant === self.grant) o.settle(full, askedAt);
     }
-    return publish(list, askedAt);
+    return publish(full, askedAt);
   };
 
   let fetching = false;
