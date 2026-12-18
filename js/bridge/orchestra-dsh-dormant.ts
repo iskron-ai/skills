@@ -12,6 +12,7 @@ import { devOracleCapabilities } from "../shared/dev-oracle.ts";
 import { words } from "../shared/lang.ts";
 import { narrowBriefMode } from "../shared/mediator-lifecycle.ts";
 import { continueOpenCode } from "./exec-continue.ts";
+import { archiveEndedBb, wakeBb } from "./orchestra-bb-proc.ts";
 import { type CaseEntry, readCaseHistory, readCaseStatus } from "./orchestra-case-read.ts";
 import { judgeShare, shareJudgment } from "./orchestra-case-share.ts";
 import {
@@ -78,7 +79,7 @@ export async function goDormant(
     // stays, the tact retries the read — and the window counts this sleep like any other.
     // The wake caches are left unset: the tact establishes them from the invite itself
     // before its first judgement (#10995 review 2).
-    const exitFrom = !r.dsh && r.state !== "ended" ? r.state : undefined;
+    const exitFrom = !r.dsh && !r.bb && r.state !== "ended" ? r.state : undefined;
     r.state = "dormant";
     r.why = readErrorWhy(e);
     r.dormant = {
@@ -190,7 +191,7 @@ export async function dormantFromEnds(
   boundary?: string[],
 ): Promise<void> {
   for (const r of Object.values(runs))
-    if (r.dsh && r.state === "ended" && !r.foreign_stop && r.tree?.state === "ready")
+    if ((r.dsh || r.bb) && r.state === "ended" && !r.foreign_stop && r.tree?.state === "ready")
       await goDormant(base, token, r, boundary);
 }
 
@@ -260,6 +261,7 @@ export async function stepDormant(...args: Parameters<typeof stepSleeps>): Promi
   const sleeping = Object.values(args[3]).filter((r) => r.state === "dormant");
   const out = await stepSleeps(...args);
   for (const r of sleeping) markDue(r);
+  await archiveEndedBb(args[3]);
   return out;
 }
 
@@ -277,7 +279,8 @@ async function stepSleeps(
 ): Promise<string[]> {
   const out: string[] = [];
   for (const [key, r] of Object.entries(runs)) {
-    if (r.state !== "dormant" || (!r.dsh && r.harness !== "opencode") || !r.dormant) continue;
+    if (r.state !== "dormant" || (!r.dsh && !r.bb && r.harness !== "opencode") || !r.dormant)
+      continue;
     if (boundary && !boundary.includes(r.realm)) continue;
     if (gone?.gone) break;
     // The sticky foreign stop ends the sleep before anything else: no read, no wake, no
@@ -366,7 +369,7 @@ async function stepSleeps(
       // OpenCode (#12835, #12845): while its server lives, its plugin carries the word — the
       // sleep stands; a server gone raises the same session anew (exec-continue.ts). A tree run
       // without exec keeps the word until the window.
-      if (!r.dsh) {
+      if (!r.dsh && !r.bb) {
         if (!r.exec) continue;
         const latest = readRuns(authDir)[key];
         if (
@@ -462,17 +465,20 @@ async function stepSleeps(
       }
       const offer = resolved.own.harnesses[r.harness];
       const spec = offer.dsh ?? offer.headless;
-      if (!spec) {
+      if (!spec && !offer.bb) {
         r.state = "ended";
         r.why = "harness_not_offered";
         out.push(w().leadRow(r.realm, r.room, r.invite, r.why));
         continue;
       }
       const narrow = narrowBriefMode(devOracleCapabilities(r.worktree, authDir));
-      const task =
-        homeLine(resolved.own, r) +
-        w().dshContinue(caseRealm(`№${r.room}`, r.realm), verdict.wake.n, narrow);
-      const why = await launch(authDir, runs, key, spec, task);
+      const cont = w().dshContinue(caseRealm(`№${r.room}`, r.realm), verdict.wake.n, narrow);
+      const task = offer.bb && r.harness === "opencode" ? cont : homeLine(resolved.own, r) + cont;
+      const why = offer.bb
+        ? await wakeBb(authDir, runs, key, offer.bb, task)
+        : spec
+          ? await launch(authDir, runs, key, spec, task)
+          : "harness_not_offered";
       // The cursor lands on the waking entry only when the continuation truly launched: a
       // refused one keeps the sleep, and the same word is tried again next tact (#10995).
       if (why === "launched") r.dormant = { ...r.dormant, cursor: verdict.wake.n };

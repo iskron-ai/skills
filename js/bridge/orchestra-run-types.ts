@@ -46,6 +46,20 @@ export interface Run {
     /** Observed exact-client exit, not proof of durable halt. */
     exit?: string;
   };
+  /** A thread raised and managed through the local `bb` CLI (#13430, #13431). */
+  bb?: {
+    thread?: string;
+    project: string;
+    provider: string;
+    environment?: string;
+    bin?: string;
+    dispatched_at: string;
+    active_seen?: boolean;
+    final?: string;
+    exit?: string;
+    stopped?: string;
+    archived?: string;
+  };
   /** A process the bridge started itself (#10777): dsh's, or a headless harness's as `harness`
    * names it (#12904) — the field keeps its name for the rows on disk. Its pid, its event file,
    * what it said. */

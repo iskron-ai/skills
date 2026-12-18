@@ -9,6 +9,7 @@
 import { ORCHESTRA, type OrchestraWords } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import type { OpenOrder } from "./demand-rows.ts";
+import { archiveEndedBb } from "./orchestra-bb-proc.ts";
 import { readDemands, type TactInvites } from "./orchestra-demands.ts";
 import { dormantFromEnds, stepDormant } from "./orchestra-dsh-dormant.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
@@ -119,6 +120,7 @@ export function leadAct(
       said.push(...(await closeEnded(runs, gone, undefined, held)));
       if (gone?.gone) return said;
       writeRuns(authDir, runs);
+      if (await archiveEndedBb(runs)) writeRuns(authDir, runs);
       await cleanupEndedTrees(authDir, runs);
       let launchers;
       try {
@@ -170,6 +172,7 @@ export function leadAct(
         )),
       );
       writeRuns(authDir, runs);
+      if (await archiveEndedBb(runs)) writeRuns(authDir, runs);
       await cleanupEndedTrees(authDir, runs);
       return said;
     } finally {

@@ -5,6 +5,7 @@ import { devOracleCapabilities } from "../shared/dev-oracle.ts";
 import { words } from "../shared/lang.ts";
 import { narrowBriefMode } from "../shared/mediator-lifecycle.ts";
 import { launchExec } from "./exec-launch.ts";
+import { launchBb } from "./orchestra-bb-proc.ts";
 import { launchBridged } from "./orchestra-headless-run.ts";
 import type { Launcher } from "./orchestra-launchers.ts";
 import { launchArgv, orcaLaunch } from "./orchestra-orca.ts";
@@ -32,6 +33,7 @@ export async function startRun(
   canon: (name: string) => Promise<string | null>,
   gone?: { gone: boolean },
   take?: Take,
+  bbProject?: string,
 ): Promise<string> {
   const run: Run = {
     realm: String(row.realm),
@@ -58,9 +60,9 @@ export async function startRun(
     `${SPAWN_LINE} ${JSON.stringify(pair)} ` +
     words(ORCHESTRA).brief(run.realm, run.karta, run.room, run.invite, narrow);
   const prePrompt = promptFor(narrowBriefMode(devOracleCapabilities(run.worktree, authDir)));
-  const { exec, dsh, headless } = own.harnesses[run.harness];
+  const { exec, dsh, headless, bb } = own.harnesses[run.harness];
   const bridged = dsh ?? headless;
-  if (!exec && !bridged && prePrompt.length > BRIEF_MAX) return "brief_too_long";
+  if (!exec && !bridged && !bb && prePrompt.length > BRIEF_MAX) return "brief_too_long";
   // The call is taken before its tree and launch (#12742): not ours — the row stays refused
   // with the api's code, no tree; an api without the door — launched as before.
   const notOurs = (await take?.(run.realm, run.room, run.invite)) ?? null;
@@ -94,7 +96,8 @@ export async function startRun(
   }
   const narrow = narrowBriefMode(devOracleCapabilities(run.worktree, authDir));
   const prompt = promptFor(narrow);
-  if (!exec && !bridged && prompt.length > BRIEF_MAX) return "brief_too_long";
+  if (!exec && !bridged && !bb && prompt.length > BRIEF_MAX) return "brief_too_long";
+  if (bb) return launchBb(authDir, runs, key, own, bb, bbProject ?? "proj_personal", narrow);
   // The pair rides the environment; the brief names the role and the case (#10777); a role
   // raised in its home opens the task with the pair and the role (#11076).
   if (bridged)

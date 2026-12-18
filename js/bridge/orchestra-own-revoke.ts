@@ -55,7 +55,8 @@ const handEnd = (r: Run): boolean =>
 
 /** An ended row of our own process whose seat is still ours: its revoke is due. */
 export function markDue(r: Run): void {
-  if (r.state !== "ended" || !r.dsh || !r.standing_id || r.own_revoke || handEnd(r)) return;
+  if (r.state !== "ended" || (!r.dsh && !r.bb) || !r.standing_id || r.own_revoke || handEnd(r))
+    return;
   r.own_revoke = DUE;
 }
 
@@ -67,8 +68,12 @@ export async function revokeDue(base: string, token: string, r: Run): Promise<bo
     r.own_revoke = "person_order";
     return true;
   }
-  const now = await runProcess(r);
-  if (!("gone" in now)) return false;
+  if (r.bb) {
+    if (!r.bb.stopped && !r.bb.exit) return false;
+  } else {
+    const now = await runProcess(r);
+    if (!("gone" in now)) return false;
+  }
   await revokeSeat(base, token, r, r.standing_id);
   return true;
 }
