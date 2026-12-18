@@ -42,7 +42,7 @@ export interface ChatToolDef {
   };
 }
 
-/** Request payload for POST /models/v1/chat/completions. */
+/** Request payload for POST /models/v1/chat/completions (#1772, #13254). */
 export interface ChatRequest {
   model: string;
   messages: ChatMessage[];
@@ -50,6 +50,8 @@ export interface ChatRequest {
   tool_choice?: "auto" | "none";
   temperature?: number;
   max_tokens?: number;
+  reasoning?: { enabled: boolean };
+  chat_template_kwargs?: { enable_thinking: boolean };
 }
 
 /** Token usage counters returned by POST /models/v1/chat/completions. */

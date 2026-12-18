@@ -338,41 +338,66 @@ export async function completeWithTier(
     }
     let basePlatform402 = false;
     let baseSawPlatform402 = false;
+    // Never clamp max_tokens below 1024 (#13254 v5): default-thinking models (e.g. deepseek-v4.1-flash-1214,
+    // qwen3.7-flash) emit reasoning_content before content and otherwise starve small budgets (160/320).
+    const effectiveMaxTokens = opts.maxTokens ? Math.max(opts.maxTokens, 1024) : undefined;
+    const disableThinking = (tier === "decision" || tier === "flash") && !opts.tools?.length;
     for (const model of models) {
       const personal = isPersonalByokModel(model);
       const deadKey = `${base}::${tokenKey}::${model}`;
       if (basePlatform402 && !personal) continue;
-      const res = await completeChat(
-        base,
-        {
-          model,
-          messages,
-          ...(opts.tools?.length ? { tools: opts.tools, tool_choice: "auto" as const } : {}),
-          temperature: opts.temperature ?? 0.1,
-          ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}),
-        },
-        {
-          headers: {
-            authorization: `Bearer ${token}`,
-            "content-type": "application/json",
-            "user-agent": `${CFG.clientName}/${BUILD}`,
-            "x-session-id": opts.sessionKey,
-            ...(opts.usageSource
-              ? {
-                  "x-nks-usage-source": opts.usageSource,
-                  "x-nks-usage-surface": opts.usageSurface ?? "mcp",
-                }
-              : {}),
+      const headers: Record<string, string> = {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        "user-agent": `${CFG.clientName}/${BUILD}`,
+        "x-session-id": opts.sessionKey,
+        ...(opts.usageSource
+          ? {
+              "x-nks-usage-source": opts.usageSource,
+              "x-nks-usage-surface": opts.usageSurface ?? "mcp",
+            }
+          : {}),
+      };
+      const baseReq = {
+        model,
+        messages,
+        ...(opts.tools?.length ? { tools: opts.tools, tool_choice: "auto" as const } : {}),
+        temperature: opts.temperature ?? 0.1,
+        ...(effectiveMaxTokens ? { max_tokens: effectiveMaxTokens } : {}),
+      };
+      const sendReq = (withThinkingOff: boolean) =>
+        completeChat(
+          base,
+          withThinkingOff
+            ? {
+                ...baseReq,
+                reasoning: { enabled: false },
+                chat_template_kwargs: { enable_thinking: false },
+              }
+            : baseReq,
+          {
+            headers,
+            signal: AbortSignal.timeout(Math.min(CFG.timeoutMs, 90_000)),
           },
-          signal: AbortSignal.timeout(Math.min(CFG.timeoutMs, 90_000)),
-        },
-      ).catch((e: unknown) => {
+        );
+      let res = await sendReq(disableThinking).catch((e: unknown) => {
         const detail = (e as Error).message || "network error";
         const entry = `${model} (${modelOriginLabel(model, LIMIT_REFUSAL_RE.test(detail))}, ${base}: ${detail})`;
         errors.push(entry);
         if (personal) byokErrors.push(entry);
         return null;
       });
+      // Strict OpenAI-schema providers may reject optional thinking-control fields with HTTP 400 (#13254 v5);
+      // retry once without them before treating the model as failed.
+      if (disableThinking && res && !res.ok && res.status === 400) {
+        res = await sendReq(false).catch((e: unknown) => {
+          const detail = (e as Error).message || "network error";
+          const entry = `${model} (${modelOriginLabel(model, LIMIT_REFUSAL_RE.test(detail))}, ${base}: ${detail})`;
+          errors.push(entry);
+          if (personal) byokErrors.push(entry);
+          return null;
+        });
+      }
       if (!res) continue;
       if (!res.ok) {
         const rawBody = await res.text().catch(() => "");
@@ -408,7 +433,15 @@ export async function completeWithTier(
       const rawBody = await res.text().catch(() => "");
       const rawJson = parseJson(rawBody);
       const parsed = chatCompletionOf(rawJson);
-      if (parsed?.choices?.length) {
+      const nonStarved = parsed?.choices?.some(
+        (c) =>
+          !(
+            c.finish_reason === "length" &&
+            !c.message.content?.trim() &&
+            !c.message.tool_calls?.length
+          ),
+      );
+      if (parsed?.choices?.length && nonStarved) {
         deadChatModels.delete(deadKey);
         return { completion: parsed, model: parsed.model || model, base };
       }

@@ -160,7 +160,13 @@ test("/models/v1/me/companion slots.{oracle,secretary} step across platform 402 
     if (req.method === "POST" && req.url?.startsWith("/api/models/v1/chat/completions")) {
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
       const source = String(req.headers["x-nks-usage-source"] ?? "");
-      hitCalls.push({ model: body.model, source });
+      hitCalls.push({
+        model: body.model,
+        source,
+        max_tokens: body.max_tokens,
+        reasoning: body.reasoning,
+        chat_template_kwargs: body.chat_template_kwargs,
+      });
       if (!String(body.model).startsWith("@")) {
         res.statusCode = 402;
         res.end(
@@ -170,10 +176,31 @@ test("/models/v1/me/companion slots.{oracle,secretary} step across platform 402 
         );
         return;
       }
+      // Simulate a strict provider on secretary backup that rejects reasoning/chat_template_kwargs with 400:
+      if (
+        body.model === "@fluence/deepseek/deepseek-v4.1-flash" &&
+        (body.reasoning || body.chat_template_kwargs)
+      ) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: { message: "unknown field reasoning" } }));
+        return;
+      }
       res.end(
         JSON.stringify({
           model: body.model,
-          choices: [{ message: { role: "assistant", content: `OK via ${body.model}` } }],
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                reasoning_content: "checking graph context",
+                content:
+                  source === "oracle.classify"
+                    ? '{"branch":"read_focus","focus":"1506","reason":"orient"}'
+                    : `OK via ${body.model}`,
+              },
+            },
+          ],
           usage: { prompt_tokens: 30, completion_tokens: 10, total_tokens: 40 },
         }),
       );
@@ -196,7 +223,6 @@ test("/models/v1/me/companion slots.{oracle,secretary} step across platform 402 
   const bridge = spawnBridge(t, fake.mcpUrl, authDir, cwd, ["--capabilities", "oracle,collab"], {
     ISKRON_ORACLE_LOCAL_ONLY: "1",
     ISKRON_ORACLE_API_BASE: apiBase,
-    ISKRON_ORACLE_DECISION_MODE: "heuristic",
   });
   await bridge.call("initialize", {
     protocolVersion: "2025-06-18",
@@ -210,6 +236,16 @@ test("/models/v1/me/companion slots.{oracle,secretary} step across platform 402 
   });
   assert.ok(!oracleRes.result?.isError, textOf(oracleRes));
   assert.match(textOf(oracleRes), /OK via @fluence\/deepseek\/deepseek-v4\.1-flash-1214/);
+  const classifyHit = hitCalls.find(
+    (c) =>
+      c.model === "@fluence/deepseek/deepseek-v4.1-flash-1214" && c.source === "oracle.classify",
+  );
+  assert.ok(classifyHit, `expected oracle.classify on -1214: ${JSON.stringify(hitCalls)}`);
+  assert.ok(
+    classifyHit.max_tokens >= 1024,
+    `expected max_tokens >= 1024: ${classifyHit.max_tokens}`,
+  );
+  assert.deepEqual(classifyHit.reasoning, { enabled: false });
 
   const collabRes = await bridge.call("tools/call", {
     name: "iskron_collab",
@@ -319,19 +355,37 @@ test("402 without working BYOK unlocks direct classic tools, emits notifications
   await bridge.call("iskron/usage", { context: 240_000, window: 1_000_000, model: "glm-5.4" });
   await bridge.call("iskron/usage", { context: 42_000, window: 1_000_000, model: "glm-5.4" });
 
-  // Narrow mediator write immediately after compaction MUST NOT be refused by context-gate!
+  // Narrow compaction enters recovery and is unlocked via iskron_stand(context_restored=true) (#13393):
+  const lockedCompact = await bridge.call("tools/call", {
+    name: "iskron_oracle",
+    arguments: {
+      realm: "@nks/nks-dev",
+      what: "Запиши решение в #1506",
+      why: "запись сразу после компакшна до подтверждения",
+      provenance: "слово человека",
+    },
+  });
+  assert.equal(lockedCompact.result?.isError, true);
+  assert.match(textOf(lockedCompact), /context_restored=true/);
+
+  const restored = await bridge.call("tools/call", {
+    name: "iskron_stand",
+    arguments: { realm: "@nks/nks-dev", context_restored: true },
+  });
+  assert.ok(!restored.result?.isError, textOf(restored));
+
   const afterCompact = await bridge.call("tools/call", {
     name: "iskron_oracle",
     arguments: {
       realm: "@nks/nks-dev",
       what: "Запиши решение в #1506",
-      why: "запись сразу после компакшна в узком режиме",
+      why: "запись после context_restored=true в узком режиме",
       provenance: "слово человека",
     },
   });
   assert.ok(
     !afterCompact.result?.isError,
-    `narrow compaction locked oracle: ${textOf(afterCompact)}`,
+    `narrow compaction locked oracle after context_restored=true: ${textOf(afterCompact)}`,
   );
   assert.match(textOf(afterCompact), /Оракул записал решение после сжатия контекста/);
 
