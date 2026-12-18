@@ -153,11 +153,12 @@ export const COMPANION_SLOT_NAMES = [
 
 export type CompanionSlotName = (typeof COMPANION_SLOT_NAMES)[number];
 
-/** Non-secret companion preferences from GET /models/v1/me/companion (#13161, #13171, #13173). */
+/** Non-secret companion preferences from GET /models/v1/me/companion (#10101, #13161, #13449). */
 export interface CompanionProfile {
   flow_mode?: "mediated" | "classic";
   model?: string | null;
   slots?: Partial<Record<CompanionSlotName, CompanionModelSlot>>;
+  defaults?: Partial<Record<CompanionSlotName, CompanionModelSlot>>;
 }
 
 const nullableStr = (v: unknown): string | null | undefined =>
@@ -175,26 +176,32 @@ function slotOf(v: unknown): CompanionModelSlot | undefined {
   };
 }
 
+function slotMapOf(
+  raw: unknown,
+): Partial<Record<CompanionSlotName, CompanionModelSlot>> | undefined {
+  const map = rowOf(raw);
+  if (!map) return undefined;
+  const parsed: Partial<Record<CompanionSlotName, CompanionModelSlot>> = {};
+  for (const key of COMPANION_SLOT_NAMES) {
+    const s = slotOf(map[key]);
+    if (s) parsed[key] = s;
+  }
+  return Object.keys(parsed).length > 0 ? parsed : undefined;
+}
+
 export function companionProfileOf(v: unknown): CompanionProfile | null {
   const x = rowOf(v);
   if (!x || Array.isArray(x.choices)) return null;
   const inner = rowOf(x.companion) ?? rowOf(x.data) ?? x;
   const fm = str(inner.flow_mode);
   const rootModel = nullableStr(inner.model);
-  const rawSlots = rowOf(inner.slots);
-  let slots: Partial<Record<CompanionSlotName, CompanionModelSlot>> | undefined;
-  if (rawSlots) {
-    const parsed: Partial<Record<CompanionSlotName, CompanionModelSlot>> = {};
-    for (const key of COMPANION_SLOT_NAMES) {
-      const s = slotOf(rawSlots[key]);
-      if (s) parsed[key] = s;
-    }
-    if (Object.keys(parsed).length > 0) slots = parsed;
-  }
+  const slots = slotMapOf(inner.slots);
+  const defaults = slotMapOf(inner.defaults);
   return {
     ...(fm === "mediated" || fm === "classic" ? { flow_mode: fm } : {}),
     ...(rootModel !== undefined ? { model: rootModel } : {}),
     ...(slots ? { slots } : {}),
+    ...(defaults ? { defaults } : {}),
   };
 }
 /** GET /models/v1/me/companion — read the caller's companion flow_mode preference. */

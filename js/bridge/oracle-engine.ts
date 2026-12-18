@@ -1,9 +1,7 @@
-// Bundle v1 entry (graph @nks/nks-dev, #13345).
+// Bundle v1 entry (graph @nks/nks-dev: #13312, #13345, #13357, #13469, #13470).
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 
-import { envName } from "../delivery/index.ts";
+import { envName, method } from "../delivery/index.ts";
 import { lang } from "../shared/lang.ts";
 import { envOf } from "../shared/scope.ts";
 import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
@@ -13,28 +11,17 @@ import {
   type OracleTrigger,
   saveOracleTurn,
 } from "./oracle-context.ts";
-import type * as OracleBundle from "./oracle-engine-api.d.mts";
+import type { TraceEvent } from "./oracle-engine-api.d.mts";
 import { engineGraphTransport } from "./oracle-engine-graph.ts";
+import { buildCallerStanding, isRoutingReceipt, loadOracleBundle } from "./oracle-engine-load.ts";
 import { engineModelPort } from "./oracle-engine-model.ts";
-import { extractRefs } from "./oracle-schemas.ts";
+import { extractRefs, recordOracleTrace } from "./oracle-schemas.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
-const BUDGET = { maxGraphReads: 20, maxModelCalls: 8, maxOutputTokens: 4096 };
+const BUDGET = { maxGraphReads: 24, maxModelCalls: 12, maxOutputTokens: 24576 };
+
 export const oracleEnginePath = (): string | undefined =>
   envOf(envName("ORACLE_ENGINE_PATH")) || undefined;
-
-async function loadBundle(path: string, dir: string): Promise<typeof OracleBundle> {
-  const bundle = (await import(pathToFileURL(resolve(dir, path)).href)) as Partial<
-    typeof OracleBundle
-  >;
-  if (bundle.ORACLE_ENGINE_API_VERSION !== 1)
-    throw new Error("unsupported ORACLE_ENGINE_API_VERSION");
-  for (const key of ["createGraphPort", "createOverlayGraphPort", "createOracleEngine"] as const)
-    if (typeof bundle[key] !== "function") throw new Error(`missing export ${key}`);
-  for (const key of ["ORACLE_ENGINE_MICRO_SKILLS"] as const)
-    if (!(key in bundle)) throw new Error(`missing export ${key}`);
-  return bundle as typeof OracleBundle;
-}
 
 export async function localOracleReply(
   path: string,
@@ -57,15 +44,17 @@ export async function localOracleReply(
     signal?: AbortSignal;
   },
 ): Promise<JsonRpcMessage> {
+  const started = Date.now();
   try {
-    const bundle = await loadBundle(path, input.context.dir);
+    const bundle = await loadOracleBundle(path, input.context.dir);
     const graph = bundle.createGraphPort(engineGraphTransport(), { rawDataVersion: "v1" });
     const engine = bundle.createOracleEngine({
       graph,
-      model: engineModelPort(input.context.sessionKey),
+      model: engineModelPort(input.context.sessionKey, opts.trigger),
       skills: bundle.ORACLE_ENGINE_MICRO_SKILLS,
+      prompts: bundle.TACT_PROMPT_CATALOG,
     });
-    const trace: unknown[] = [];
+    const trace: TraceEvent[] = [];
     const result = await engine.run(
       {
         runId: randomUUID(),
@@ -73,8 +62,9 @@ export async function localOracleReply(
         what: input.what,
         why: input.why,
         provenance: input.provenance,
-        route: "locator",
         language: lang(),
+        showRefs: input.show_refs,
+        callerStanding: buildCallerStanding(input),
       },
       {
         signal: opts.signal ?? new AbortController().signal,
@@ -82,6 +72,7 @@ export async function localOracleReply(
         onTrace: (event) => trace.push(event),
       },
     );
+    if (!isRoutingReceipt(result.routing)) throw new Error("missing RoutingReceipt in result");
     if (result.kind === "failed" || result.kind === "unsupported" || result.kind === "cancelled") {
       return {
         jsonrpc: "2.0",
@@ -89,28 +80,61 @@ export async function localOracleReply(
         result: {
           isError: true,
           content: [{ type: "text", text: `${result.code}: ${result.message}` }],
+          structuredContent: result,
         },
       };
     }
-    if ((result.kind !== "answer" && result.kind !== "absence") || typeof result.text !== "string")
+    if (
+      (result.kind !== "answer" && result.kind !== "absence" && result.kind !== "fallback") ||
+      typeof result.text !== "string"
+    ) {
       throw new Error("invalid oracle-engine result");
+    }
+    const usedModels = [
+      ...new Set(
+        [...trace, ...(result.trace ?? [])]
+          .map((e) => e.model)
+          .filter((m): m is string => typeof m === "string" && m.length > 0),
+      ),
+    ];
     if (opts.trigger === "tool")
       markPendingTurnAnswered(opts.effectiveAuthDir, input.context.dir, opts.ledgerSid);
+    const nowIso = new Date().toISOString();
     if (result.text)
       saveOracleTurn(input.context.sessionKey, {
-        at: new Date().toISOString(),
+        at: nowIso,
         mode: result.kind,
-        model: `engine; trace events=${trace.length}`,
+        model: usedModels.join("->") || `engine; route=${result.routing.route_id}`,
         intent: opts.combinedInquiry,
         ...(opts.provenance ? { provenance: opts.provenance } : {}),
         readNodes: extractRefs(result.text),
         writtenNodes: [],
         answer: result.text.slice(0, 1200),
       });
+    const telemetry = {
+      kind: "oracle" as const,
+      branch: result.kind,
+      route: result.route,
+      routing: result.routing,
+      models: usedModels,
+      show_refs: input.show_refs,
+      trace_events: trace.length,
+      ms: Date.now() - started,
+    };
+    recordOracleTrace({
+      at: nowIso,
+      session: input.context.sessionKey,
+      trigger: opts.trigger,
+      ...telemetry,
+    });
     return {
       jsonrpc: "2.0",
       id,
-      result: { content: [{ type: "text", text: result.text }], structuredContent: result },
+      result: {
+        content: [{ type: "text", text: result.text }],
+        structuredContent: result,
+        _meta: { [method("mediator")]: telemetry },
+      },
     };
   } catch (e) {
     return {
