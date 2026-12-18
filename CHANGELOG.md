@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.36.0](https://github.com/iskron-ai/skills/compare/v8.35.1...v8.36.0) (2026-12-18)
+
+
+### Features
+
+* **bridge:** add bb orchestrator adapter and setup docs ([#1073](https://github.com/iskron-ai/skills/issues/1073)) ([ccd0e6e](https://github.com/iskron-ai/skills/commit/ccd0e6e9812475c870fb15181db5613a09697839))
+
+
+### Bug Fixes
+
+* **bridge,opencode,pi,agy:** sync secretary seat, tool catalog, and compaction in narrow flow_mode ([#1075](https://github.com/iskron-ai/skills/issues/1075)) ([8fb8cd5](https://github.com/iskron-ai/skills/commit/8fb8cd5551b7fd1a8cfbfd762c98bcdb92234b28))
+* **bridge,skills:** require paid plan in 402 BYOK guidance ([#1074](https://github.com/iskron-ai/skills/issues/1074)) ([1267c17](https://github.com/iskron-ai/skills/commit/1267c179f506c7575ee910c4807749411e8ac0e6))
+* **bridge,skills:** resolve 8.36.0 pre-release blockers and stand-run revoke contract ([#1076](https://github.com/iskron-ai/skills/issues/1076)) ([0200264](https://github.com/iskron-ai/skills/commit/0200264ea57941216e6ab42b50fad19edc2a41a2))
+* **bridge:** use /me/companion slots and unlock direct tools on 402 ([#1071](https://github.com/iskron-ai/skills/issues/1071)) ([9c5a21a](https://github.com/iskron-ai/skills/commit/9c5a21a369ee16d5d5395065b8084c1cbf3562b4))
+
 ## [8.35.1](https://github.com/iskron-ai/skills/compare/v8.35.0...v8.35.1) (2026-12-17)
 
 
