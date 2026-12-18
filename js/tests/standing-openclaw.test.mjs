@@ -5,12 +5,13 @@
 // повторяет доставку при рестарте/ECONNREFUSED и 503/502/504/429 и помечает .seen только после 2xx.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { OpenClawDeliverer } from "../watchdog/openclaw-http.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { ask, ME, ME_ID, MY_KARTA, roomFrame } from "./room-frames.mjs";
@@ -604,4 +605,54 @@ test("watchdog-openclaw: standalone launchd SIGTERM and SIGKILL mid-503 preserve
   await waitFor(() => readSeenFiles(dir).includes(fKill.id), ".seen marked for fKill");
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(hook.received.length, 2, "no duplicates from outbox after 2xx");
+});
+
+test("watchdog-openclaw: late 2xx after stop() preserves unsent queued items in outbox", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-openclaw-late2xx-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let respondA = null;
+  const gotA = new Promise((resolve) => (respondA = resolve));
+  let resA = null;
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      resA = res;
+      respondA?.();
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(() => resolve())));
+
+  const outboxPath = join(dir, "seat.openclaw-outbox.json");
+  const marked = [];
+  const d = new OpenClawDeliverer({
+    hookUrl: `http://127.0.0.1:${server.address().port}/hooks/agent`,
+    token: HOOK_TOKEN,
+    agentId: "main",
+    sessionKey: "agent:main:iskron",
+    retryMs: 20,
+    maxRetryMs: 40,
+    timeoutMs: 1000,
+    outboxPath,
+    note: () => {},
+  });
+
+  d.enqueue("frame-A", ["id-A"], () => marked.push("id-A"));
+  d.enqueue("frame-B", ["id-B"], () => marked.push("id-B"));
+  await gotA;
+  assert.equal(JSON.parse(readFileSync(outboxPath, "utf8")).length, 2);
+
+  // SIGTERM вызывает stop(false), затем на уже ушедший A приходит поздний 200
+  d.stop(false);
+  assert.ok(existsSync(outboxPath), "outbox preserved on stop(false)");
+  resA.writeHead(200, { "content-type": "application/json" });
+  resA.end(JSON.stringify({ ok: true }));
+  await new Promise((r) => setTimeout(r, 100));
+
+  assert.deepEqual(marked, ["id-A"], "delivered A is marked");
+  assert.ok(existsSync(outboxPath), "outbox must survive late 2xx for A while B is unsent");
+  const remaining = JSON.parse(readFileSync(outboxPath, "utf8"));
+  assert.equal(remaining.length, 1, "only unsent B remains in outbox");
+  assert.equal(remaining[0].message, "frame-B");
+  assert.deepEqual(remaining[0].keys, ["id-B"]);
 });

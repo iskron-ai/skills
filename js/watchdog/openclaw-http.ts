@@ -47,6 +47,7 @@ export class OpenClawDeliverer {
   private outboxPath: string | null;
   private running = false;
   private stopped = false;
+  private discarded = false;
   private sleepTimer: ReturnType<typeof setTimeout> | null = null;
   private sleepWake: (() => void) | null = null;
   private idleWaiters: (() => void)[] = [];
@@ -114,11 +115,14 @@ export class OpenClawDeliverer {
     });
   }
 
-  /** Stop the pump; keep persisted outbox on disk unless `discardOutbox` (seat permanently stopped). */
+  /** Stop the pump; keep queued items and outbox on disk unless `discardOutbox` (seat stopped). */
   stop(discardOutbox = false): void {
     this.stopped = true;
-    this.queue.length = 0;
-    if (discardOutbox && this.outboxPath) clearOutbox(this.outboxPath);
+    if (discardOutbox) {
+      this.discarded = true;
+      this.queue.length = 0;
+      if (this.outboxPath) clearOutbox(this.outboxPath);
+    }
     if (this.sleepTimer) clearTimeout(this.sleepTimer);
     this.sleepTimer = null;
     const wake = this.sleepWake;
@@ -128,7 +132,7 @@ export class OpenClawDeliverer {
   }
 
   private syncOutbox(): void {
-    if (!this.outboxPath) return;
+    if (!this.outboxPath || this.discarded) return;
     const records = this.queue
       .filter((i) => i.persist)
       .map(({ message, keys }) => ({ message, keys }));
@@ -186,6 +190,7 @@ export class OpenClawDeliverer {
           this.opts.note(wd().openClawDelivered(this.opts.hookUrl, res.status));
           return;
         }
+        if (this.stopped) return;
         const snippet = redactSnippet(await res.text().catch(() => ""), this.opts.token);
         if (isRetryableStatus(res.status)) {
           const wait = retryAfterMs(res, this.opts.retryMs, this.opts.maxRetryMs) ?? delay;
@@ -202,6 +207,7 @@ export class OpenClawDeliverer {
         this.removeItem(item);
         return;
       } catch (e) {
+        if (this.stopped) return;
         this.opts.note(wd().openClawRetry(e instanceof Error ? e.message : String(e), delay));
         await this.sleep(delay);
         delay = Math.min(this.opts.maxRetryMs, delay * 2);
