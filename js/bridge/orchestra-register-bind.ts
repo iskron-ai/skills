@@ -21,10 +21,12 @@ export type RegisterProof =
   | { key: string; identity: string; seat: string; bbPreparing?: boolean }
   | { key: string; identity: string; unknown: string; bbPreparing?: boolean };
 
-const sameProofIdentity = (r: Run, proof: RegisterProof): boolean =>
-  runIdentity(r) === proof.identity ||
-  (Boolean(proof.bbPreparing && r.bb?.thread) &&
-    runIdentity({ ...r, bb: { ...r.bb!, thread: undefined } }) === proof.identity);
+const sameProofIdentity = (r: Run, proof: RegisterProof): boolean => {
+  if (runIdentity(r) === proof.identity) return true;
+  const bb = r.bb;
+  if (!proof.bbPreparing || !bb?.thread) return false;
+  return runIdentity({ ...r, bb: { ...bb, thread: undefined } }) === proof.identity;
+};
 
 /** The one live bridge-own row the registration's pair names: a headless launch/continuation, or a
  * woken dsh continuation re-registering on its pair (#13139). */

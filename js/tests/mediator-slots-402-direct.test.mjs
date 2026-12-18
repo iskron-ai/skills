@@ -514,6 +514,8 @@ test("ready server 402 with BYOK guidance (/me/providers) still unlocks direct t
       "graph: '@nks/nks-dev'\nholon: '1506'\nagent_role: '931'\n",
     );
 
+    // Mock shape observed from nks-mcp/nks-agents 402 refusal envelope (#13190 v7, #13192 v5,
+    // _meta[serverProtocol.refusal] = { rule: "balance_out", status: 402 }).
     const fake = await startFakeNks({
       pat: PAT,
       callResults: {
@@ -589,13 +591,14 @@ test("ready server 402 with BYOK guidance (/me/providers) still unlocks direct t
   }
 });
 
-test("companion profile 503 or timeout fails closed — never scrapes unselected BYOK models from catalog (#13164)", async (t) => {
-  for (const mode of ["503", "abort"]) {
+test("companion profile 404, 503, or timeout fails closed — never scrapes unselected BYOK models from catalog (#13164 v14)", async (t) => {
+  for (const mode of ["404", "503", "abort"]) {
     const authDir = mkdtempSync(join(tmpdir(), `comp-fail-${mode}-`));
     t.after(() => rmSync(authDir, { recursive: true, force: true }));
     writeFileSync(join(authDir, "token"), `nks_pat_comp_fail_${mode}\n`, { mode: 0o600 });
 
     const chatCalls = [];
+    // Mock shape observed from nks-api /api/models/v1/{me/companion,models,chat/completions} (#1772 v12, #13164 v14).
     const api = createServer(async (req, res) => {
       const chunks = [];
       for await (const c of req) chunks.push(c);
@@ -604,9 +607,13 @@ test("companion profile 503 or timeout fails closed — never scrapes unselected
           req.socket.destroy();
           return;
         }
-        res.statusCode = 503;
+        res.statusCode = mode === "404" ? 404 : 503;
         res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify({ error: "companion_temporarily_unavailable" }));
+        res.end(
+          JSON.stringify({
+            error: mode === "404" ? "not_found" : "companion_temporarily_unavailable",
+          }),
+        );
         return;
       }
       res.setHeader("content-type", "application/json");

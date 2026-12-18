@@ -15,9 +15,11 @@ import { log } from "./streams.ts";
 
 type Seat = { realm?: unknown; karta?: unknown; name?: unknown };
 
+const REGISTER_HELLO_GRACE_MS = 3_000;
+
 const S = scoped(() => ({
   refused: false,
-  screenedBySeat: new Map<string, { id: string | null; fromHello: boolean }>(),
+  screenedBySeat: new Map<string, { id: string | null; registerAt?: number }>(),
 }));
 
 const seatKey = (p: Seat | string): string =>
@@ -51,13 +53,25 @@ export function noteServerSecretary(
 ): void {
   const key = seatKey(place);
   if (typeof rawSecretary === "string" && rawSecretary.trim()) {
-    S.screenedBySeat.set(key, { id: rawSecretary.trim(), fromHello });
+    S.screenedBySeat.set(key, {
+      id: rawSecretary.trim(),
+      ...(fromHello ? {} : { registerAt: Date.now() }),
+    });
   } else if (rawSecretary === null) {
     const prev = S.screenedBySeat.get(key);
-    // An initial hello opened by connect before register committed must not clobber the register's
-    // confirmed secretary UUID; a subsequent hello after hello saw secretary still clears it.
-    if (fromHello && prev?.id && !prev.fromHello) return;
-    S.screenedBySeat.set(key, { id: null, fromHello });
+    // At most one initial hello opened by connect right before register committed may carry a stale
+    // null; consume that grace once within REGISTER_HELLO_GRACE_MS so any subsequent hello(null)
+    // clears server screening instead of latching forever (#12999).
+    if (
+      fromHello &&
+      prev?.id &&
+      prev.registerAt !== undefined &&
+      Date.now() - prev.registerAt <= REGISTER_HELLO_GRACE_MS
+    ) {
+      S.screenedBySeat.set(key, { id: prev.id });
+      return;
+    }
+    S.screenedBySeat.set(key, { id: null });
   }
 }
 
