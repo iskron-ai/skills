@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { slotPairFor } from "../bridge/oracle-router.ts";
+import { ORACLE_WORDS } from "../delivery/words/oracle.ts";
 import { companionProfileOf } from "../shared/api/models.ts";
 import { startFakeNks } from "./fake-nks.mjs";
 import { FILE, NODE, PAT, textOf, until } from "./ownseat-kit.mjs";
@@ -411,6 +412,9 @@ test("402 without working BYOK unlocks direct classic tools, emits notifications
   const errText = textOf(on402);
   assert.match(errText, /ведут граф памяти проекта/);
   assert.match(errText, /Спутник/);
+  assert.match(errText, /доступно на любой платной подписке/);
+  assert.doesNotMatch(errText, /на любом тарифе/i);
+  assert.doesNotMatch(errText, /подписка со своей подпиской/i);
   assert.match(errText, /iskron_orient/);
 
   await until(
@@ -477,4 +481,18 @@ test("role-based slots (#13161 v6, #13164 v13): empty classifier never burns hea
     primary: "deepseek-v4.1-flash",
     backup: "@fluence/qwen/qwen3.7-flash",
   });
+});
+
+test("402 quotaExhausted wording (#13190 v7, #13192 v5): BYOK requires paid plan in both RU and EN", () => {
+  const ru = ORACLE_WORDS.ru.quotaExhausted("oracle", null, undefined, true);
+  assert.match(ru, /Спутник/);
+  assert.match(ru, /ведут граф памяти проекта/);
+  assert.match(ru, /доступно на любой платной подписке/);
+  assert.doesNotMatch(ru, /на любом тарифе|подписка со своей подпиской/i);
+
+  const en = ORACLE_WORDS.en.quotaExhausted("secretary", null, undefined, true);
+  assert.match(en, /Companion/);
+  assert.match(en, /maintain the project memory graph/);
+  assert.match(en, /available on any paid plan/i);
+  assert.doesNotMatch(en, /available on any plan\b/i);
 });
