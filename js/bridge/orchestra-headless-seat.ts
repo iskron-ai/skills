@@ -17,6 +17,10 @@ import { treeHolders } from "./orchestra-tree-holders.ts";
 /** The states a headless row's seat is bound in. */
 export const OPEN = new Set<Run["state"]>(["launched", "no_seat", "refused", "raised", "stopping"]);
 
+/** True while a row may accept a seat binding, including a bb launch awaiting `bb thread spawn` (#13431). */
+export const canBindSeat = (r: Run): boolean =>
+  OPEN.has(r.state) || (!!r.bb && r.state === "preparing");
+
 /** True while an open row still awaits seat confirmation for its current launch/wake (#13139). */
 export const awaitingSeat = (r: Run): boolean =>
   OPEN.has(r.state) && r.state !== "raised" && r.state !== "stopping";
@@ -74,7 +78,7 @@ export async function bindOwnSeats(
  * Only a row still open takes a seat — an ended row stays ended, never raised again by a late
  * binding. False — not bound. */
 export function bindSeat(r: Run, seat: string): boolean {
-  if (!OPEN.has(r.state)) return false;
+  if (!canBindSeat(r)) return false;
   const claim = r.seat_claims?.[seat];
   r.standing_id = seat;
   if (claim) {
@@ -85,6 +89,6 @@ export function bindSeat(r: Run, seat: string): boolean {
   }
   delete r.seat_claims;
   if (r.dsh) delete r.dsh.bind_unknown;
-  if (r.state !== "raised" && r.state !== "stopping") r.state = "raised";
+  if (r.state !== "raised" && r.state !== "stopping" && r.state !== "preparing") r.state = "raised";
   return true;
 }

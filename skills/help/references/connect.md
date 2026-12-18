@@ -28,7 +28,7 @@ codex plugin add iskron@iskron
 pi install git:github.com/iskron-ai/skills
 ```
 
-**OpenCode, Cursor и другие** — скиллы одной командой, а подключение доделает сам агент:
+**OpenCode, Antigravity, Cursor и другие** — скиллы одной командой, а подключение доделает сам агент:
 
 ```sh
 npx skills add iskron-ai/skills --all --global

@@ -92,7 +92,7 @@ interface DeadChatModelEntry {
 const catalogCache = new Map<string, { at: number; ids: Set<string> }>();
 const companionCache = new Map<
   string,
-  { at: number; fetched: boolean; profile: CompanionProfile | null }
+  { at: number; fetched: boolean; legacyUnsupported: boolean; profile: CompanionProfile | null }
 >();
 const deadChatModels = new Map<string, DeadChatModelEntry>();
 const CATALOG_TTL_MS = 5 * 60_000;
@@ -161,14 +161,20 @@ async function catalogFor(base: string, token: string): Promise<Set<string> | nu
   return ids;
 }
 
+const LEGACY_MISSING_STATUSES = new Set([404, 405, 501]);
+
 async function companionFor(
   base: string,
   token: string,
-): Promise<{ fetched: boolean; profile: CompanionProfile | null }> {
+): Promise<{ fetched: boolean; legacyUnsupported: boolean; profile: CompanionProfile | null }> {
   const cacheKey = `${base}::${tokenCacheKey(token)}`;
   const cached = companionCache.get(cacheKey);
   if (cached && Date.now() - cached.at < COMPANION_TTL_MS) {
-    return { fetched: cached.fetched, profile: cached.profile };
+    return {
+      fetched: cached.fetched,
+      legacyUnsupported: cached.legacyUnsupported,
+      profile: cached.profile,
+    };
   }
   const res = await myCompanion(base, {
     headers: {
@@ -178,14 +184,26 @@ async function companionFor(
     signal: AbortSignal.timeout(4_000),
   }).catch(() => null);
   if (!res?.ok) {
-    const miss = { at: Date.now(), fetched: false, profile: null };
-    companionCache.set(cacheKey, miss);
-    return { fetched: false, profile: null };
+    const legacyUnsupported = Boolean(res && LEGACY_MISSING_STATUSES.has(res.status));
+    if (legacyUnsupported) {
+      companionCache.set(cacheKey, {
+        at: Date.now(),
+        fetched: false,
+        legacyUnsupported: true,
+        profile: null,
+      });
+    }
+    return { fetched: false, legacyUnsupported, profile: null };
   }
   const profile = await res.json().catch(() => null);
-  const entry = { at: Date.now(), fetched: profile !== null, profile };
+  const entry = {
+    at: Date.now(),
+    fetched: profile !== null,
+    legacyUnsupported: false,
+    profile,
+  };
   companionCache.set(cacheKey, entry);
-  return { fetched: entry.fetched, profile };
+  return { fetched: entry.fetched, legacyUnsupported: false, profile };
 }
 
 export { slotPairFor };
@@ -220,11 +238,16 @@ export function candidatesForTier(
   available: Set<string> | null,
   opts?: {
     companionFetched?: boolean;
+    allowLegacyByokSuffix?: boolean;
     slot?: { primary: string | null; backup: string | null };
   },
 ): string[] {
   const pinned = envOf(envName(TIER_ENV[tier]))?.trim();
-  const ordered = orderedTierFallbacks(tier, available, !opts?.companionFetched);
+  const allowByokSuffix =
+    opts?.allowLegacyByokSuffix !== undefined
+      ? opts.allowLegacyByokSuffix
+      : !opts?.companionFetched;
+  const ordered = orderedTierFallbacks(tier, available, allowByokSuffix);
   const slot = opts?.slot;
   const head: string[] = [];
   if (pinned) head.push(pinned);
@@ -272,6 +295,7 @@ export async function completeWithTier(
     const slot = slotPairFor(companion.profile, tier, opts.usageSource);
     const allCandidates = candidatesForTier(tier, available, {
       companionFetched: companion.fetched,
+      allowLegacyByokSuffix: companion.legacyUnsupported,
       slot,
     });
     const skippedErrors: string[] = [];

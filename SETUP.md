@@ -371,6 +371,8 @@ claude mcp add --scope user iskron-bridge -- node "$HOME/.iskron-bridge/iskron-b
 один клик лечит всю машину, и ни один вызов не висит в ожидании человека.
 Нужен Node 22+. Что стоит и что чинить — скилл `establish-mcp`.
 
+### bb и автоподъём агентов
+
 **bb (`getbb.app`) и автоподъём агентов по протоколу (`adapter: "bb"`).**
 Внутри **bb** треды исполняются установленными на машине провайдерами харнесов:
 `claude-code` (Claude Code), `codex` (Codex), `acp-opencode` (OpenCode),

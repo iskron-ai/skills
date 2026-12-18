@@ -6,6 +6,7 @@ import type { Launcher } from "./orchestra-launcher-types.ts";
 import { freshLife } from "./orchestra-own-slept.ts";
 import { homeLine, homeOf } from "./orchestra-raise-gates.ts";
 import { readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
+import { rememberRuns } from "./orchestra-runs-delta.ts";
 import { dropUnlaunched } from "./orchestra-tree-drop.ts";
 
 const STARTUP_GRACE_MS = 15_000;
@@ -80,8 +81,25 @@ export async function launchBb(
     60_000,
   );
   const thread = res.code === 0 ? parseThread(res.out) : null;
+  // Re-read the registry synchronously after `bb thread spawn`: a fast worker inside the thread
+  // may have registered its seat while `run.state` was still `preparing` (#13431).
+  const latestRuns = readRuns(authDir);
+  const latest = latestRuns[key];
+  const sameLaunch =
+    !!latest &&
+    runIdentity({ ...latest, standing_id: undefined }) ===
+      runIdentity({ ...run, standing_id: undefined });
+  const targetRuns = sameLaunch ? latestRuns : runs;
+  const target = targetRuns[key] ?? run;
+  const syncCaller = (): void => {
+    if (targetRuns !== runs) {
+      runs[key] = structuredClone(target);
+      rememberRuns(authDir, runs, true);
+    }
+  };
   if (thread?.id) {
-    run.bb = {
+    target.bb = {
+      ...target.bb,
       ...run.bb,
       thread: thread.id,
       dispatched_at: new Date().toISOString(),
@@ -91,15 +109,23 @@ export async function launchBb(
         ? { environment: thread.environmentId }
         : {}),
     };
-    run.state = "launched";
-    writeRuns(authDir, runs);
+    target.state =
+      target.state === "stopping" ? "stopping" : target.standing_id ? "raised" : "launched";
+    writeRuns(authDir, targetRuns);
+    syncCaller();
     return "launched";
   }
-  if (res.code === "timeout" || res.code === 0) {
-    run.state = "ambiguity";
-    run.why = res.code === "timeout" ? "bb_spawn_timeout" : "bb_spawn_unparsed";
-    writeRuns(authDir, runs);
-    return run.why;
+  if (res.code === "timeout" || res.code === 0 || target.standing_id) {
+    target.state = "ambiguity";
+    target.why =
+      res.code === "timeout"
+        ? "bb_spawn_timeout"
+        : res.code === 0
+          ? "bb_spawn_unparsed"
+          : `bb_spawn_failed_${res.code}`;
+    writeRuns(authDir, targetRuns);
+    syncCaller();
+    return target.why;
   }
   delete run.bb;
   const kept = await dropUnlaunched(authDir, runs, key);

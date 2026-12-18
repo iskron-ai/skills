@@ -61,6 +61,7 @@ export interface OracleToolWords {
   graphOnlyNoCollab: () => string;
   refuseMediatorCycle: (chain: string) => string;
   completenessNote: (showRefs?: boolean) => string;
+  directToolsUnlockedNote: () => string;
   quotaExhausted: (
     kind: "oracle" | "secretary",
     usage: MediatorHelperUsage | null,
@@ -157,6 +158,8 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
       showRefs
         ? `[Примечание о полноте: у части затронутых узлов есть дополнительные связи сверх первой страницы — если нужна исчерпывающая проверка конкретного узла, укажи его #N отдельно.]`
         : `[Примечание о полноте: у части затронутых записей есть дополнительные связи сверх первой страницы — при необходимости уточните конкретную тему отдельно.]`,
+    directToolsUnlockedNote: () =>
+      `Чтобы работа не блокировалась, эта сессия автоматически переведена на прямые инструменты графа и дел (${tool("orient")}, ${tool("look")}, ${tool("case")} и др.) без траты баланса Искрона: вы можете продолжить работу в один поток за счёт токенов и контекста основной модели вашего харнеса (загрузите скилл \`${PRODUCT}\`), хотя расход контекста на методологию будет выше.`,
     quotaExhausted: (kind, usage, byokErrors, directToolsUnlocked) => {
       const helper =
         kind === "oracle"
@@ -182,9 +185,7 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
         Array.isArray(byokErrors) && byokErrors.length > 0
           ? `Подключённый личный ключ провайдера тоже ответил отказом (${byokErrors.slice(0, 2).join("; ")}) — проверьте ключ и доступность провайдера на /me/providers и выбор моделей в разделе «Модели помощников» (/me/companion#byok).`
           : "";
-      const directNote = directToolsUnlocked
-        ? `Чтобы работа не блокировалась, эта сессия автоматически переведена на прямые инструменты графа и дел (${tool("orient")}, ${tool("look")}, ${tool("case")} и др.) без траты баланса Искрона: вы можете продолжить работу в один поток за счёт токенов и контекста основной модели вашего харнеса (загрузите скилл \`${PRODUCT}\`), хотя расход контекста на методологию будет выше.`
-        : "";
+      const directNote = directToolsUnlocked ? ORACLE_WORDS.ru.directToolsUnlockedNote() : "";
       return [
         `Встроенные токены на модели закончились, поэтому ${helper} встал на паузу (Спутник, Оракул памяти и Секретарь дел ждут тарифа, пополнения баланса или рабочего личного ключа). Повторять этот же вызов посредника не нужно; записи графа и входящие сообщения дел не теряются. Передай человеку понятное объяснение:`,
         ...(byokFailure ? [byokFailure] : []),
@@ -273,6 +274,8 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
       showRefs
         ? `[Completeness note: some inspected nodes have additional connections beyond the first page — pass a specific #N directly if an exhaustive dependency check is needed.]`
         : `[Completeness note: some inspected records have additional connections beyond the first page — ask about a specific topic if deeper traversal is needed.]`,
+    directToolsUnlockedNote: () =>
+      `So your work is not blocked, this bridge session has automatically unlocked direct graph and case tools (${tool("orient")}, ${tool("look")}, ${tool("case")}, etc.) at zero platform token cost: you can continue single-stream work using your harness model's own tokens and context (load the \`${PRODUCT}\` skill), though methodology context cost will be higher.`,
     quotaExhausted: (kind, usage, byokErrors, directToolsUnlocked) => {
       const helper =
         kind === "oracle"
@@ -298,9 +301,7 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
         Array.isArray(byokErrors) && byokErrors.length > 0
           ? `Your connected personal provider key also returned an error (${byokErrors.slice(0, 2).join("; ")}) — check the key and provider balance at /me/providers and helper model slots at /me/companion#byok.`
           : "";
-      const directNote = directToolsUnlocked
-        ? `So your work is not blocked, this bridge session has automatically unlocked direct graph and case tools (${tool("orient")}, ${tool("look")}, ${tool("case")}, etc.) at zero platform token cost: you can continue single-stream work using your harness model's own tokens and context (load the \`${PRODUCT}\` skill), though methodology context cost will be higher.`
-        : "";
+      const directNote = directToolsUnlocked ? ORACLE_WORDS.en.directToolsUnlockedNote() : "";
       return [
         `Built-in model tokens are exhausted, so ${helper} is paused (Companion, Memory Oracle, and Case Secretary await a plan upgrade, balance top-up, or working personal key). Do not retry this same mediator call; graph records and incoming case messages are not lost. Share this explanation with the user:`,
         ...(byokFailure ? [byokFailure] : []),
