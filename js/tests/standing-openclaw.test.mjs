@@ -481,11 +481,11 @@ test("watchdog-openclaw: unaddressed batch does not wake alone, rides with addre
   assert.equal(hook.received.length, 1, "stopped 4001 must not wake OpenClaw");
 });
 
-test("watchdog-openclaw: handles 504 + Retry-After and redacts token on 401 without marking .seen", async (t) => {
+test("watchdog-openclaw: handles 504 + Retry-After and redacts token even across 160-char boundary on 401", async (t) => {
   const hook = await startFakeOpenClaw(t, {
     statuses: [
       { status: 504, headers: { "retry-after": "0" } },
-      { status: 401, body: `bad token ${HOOK_TOKEN}` },
+      { status: 401, body: `${"x".repeat(152)}${HOOK_TOKEN}` },
       200,
     ],
   });
@@ -504,6 +504,104 @@ test("watchdog-openclaw: handles 504 + Retry-After and redacts token on 401 with
   assert.equal(hook.attempts[0].status, 504);
   assert.equal(hook.attempts[1].status, 401);
   assert.ok(readSeenFiles(dir).includes(f.id), ".seen marked after 200");
-  assert.ok(wd.err.includes("[redacted]"), "401 body token redacted in stderr");
-  assert.ok(!wd.err.includes(HOOK_TOKEN), "token never appears in stderr");
+  assert.ok(!wd.err.includes(HOOK_TOKEN), "full token never appears in stderr");
+  assert.ok(
+    !wd.err.includes(HOOK_TOKEN.slice(0, 8)),
+    `token prefix must not leak at 160-char boundary:\n${wd.err}`,
+  );
+});
+
+test("watchdog-openclaw: standalone launchd SIGTERM and SIGKILL mid-503 preserve pending frames via durable outbox", async (t) => {
+  const fake = await startFakeNks({ pat: "nks_pat_openclaw" });
+  t.after(() => fake.stop());
+  const hook = await startFakeOpenClaw(t, { statuses: [503, 503, 503, 503, 503] });
+  const dir = mkdtempSync(join(tmpdir(), "iskron-openclaw-outbox-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const launchArgs = [
+    "--realm",
+    "@nks/nks-dev",
+    "--karta",
+    "931",
+    "--name",
+    "proba",
+    "--server",
+    fake.mcpUrl,
+    "--url",
+    hook.url,
+    "--token",
+    HOOK_TOKEN,
+    "--auth-dir",
+    dir,
+  ];
+  const patEnv = { ISKRON_BRIDGE_TOKEN: "nks_pat_openclaw" };
+
+  // 1. Автономный процесс получает ask-кадр во время 503 и перезапускается по SIGTERM до 2xx
+  const wd1 = runOpenClaw(launchArgs, patEnv);
+  t.after(() => wd1.proc.kill("SIGKILL"));
+  await waitFor(() => wd1.err.includes("слушаю стояние"), "wd1 up", 10_000);
+
+  const askMidRestart = choiceAsk(701);
+  await sendRoom(fake, askMidRestart);
+  await waitFor(() => hook.attempts.length >= 2, "two 503 attempts before SIGTERM", 5000);
+  assert.equal(hook.received.length, 0);
+  assert.ok(!readSeenFiles(dir).includes(askMidRestart.id), ".seen unmarked before SIGTERM");
+
+  wd1.proc.kill("SIGTERM");
+  const r1 = await wd1.done;
+  assert.equal(r1.code, 0, `expected exit 0 on SIGTERM, got ${r1.code}`);
+
+  // Переключаем OpenClaw на 200 (очищая оставшиеся 503 через новый инстанс на том же порту)
+  await hook.stop();
+  const hookUp = createServer((req, res) => {
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      hook.received.push({ json: JSON.parse(body), status: 200 });
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+  await new Promise((resolve) => hookUp.listen(hook.port, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => hookUp.close(() => resolve())));
+
+  // Повторный старт автономного watchdog-openclaw досылает кадр из outbox (без повтора от NKS!)
+  const wd2 = runOpenClaw(launchArgs, patEnv);
+  t.after(() => wd2.proc.kill("SIGKILL"));
+  await waitFor(() => hook.received.length === 1, "outbox delivered ask after SIGTERM", 10_000);
+  assert.match(hook.received[0].json.message, /\[701\]/);
+  assert.match(hook.received[0].json.message, /canary/);
+  assert.match(hook.received[0].json.message, /сначала проверить на стенде/);
+  await waitFor(() => readSeenFiles(dir).includes(askMidRestart.id), ".seen marked after 200");
+
+  // 2. Теперь SIGKILL посреди ECONNREFUSED -> следующий запуск досылает новый кадр без дубля старого
+  await new Promise((resolve) => hookUp.close(() => resolve()));
+  const fKill = word(702, "Пережил SIGKILL в outbox");
+  await sendRoom(fake, fKill);
+  await new Promise((r) => setTimeout(r, 250));
+  wd2.proc.kill("SIGKILL");
+  await wd2.done;
+  assert.ok(!readSeenFiles(dir).includes(fKill.id), ".seen unmarked after SIGKILL");
+
+  const hookUp2 = createServer((req, res) => {
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      hook.received.push({ json: JSON.parse(body), status: 200 });
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+  await new Promise((resolve) => hookUp2.listen(hook.port, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => hookUp2.close(() => resolve())));
+
+  const wd3 = runOpenClaw(launchArgs, patEnv);
+  t.after(() => wd3.proc.kill("SIGKILL"));
+  await waitFor(() => hook.received.length === 2, "outbox delivered word after SIGKILL", 10_000);
+  assert.match(hook.received[1].json.message, /Пережил SIGKILL в outbox/);
+  await waitFor(() => readSeenFiles(dir).includes(fKill.id), ".seen marked for fKill");
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(hook.received.length, 2, "no duplicates from outbox after 2xx");
 });

@@ -14,6 +14,7 @@ import { type OpenClawArgs, parseOpenClawArgs } from "./openclaw-args.ts";
 import { enrichStaleForOpenClaw, formatOpenClawFrame } from "./openclaw-format.ts";
 import { type HeldOpenClawSeat, holdSeatForOpenClaw } from "./openclaw-hold.ts";
 import { OpenClawDeliverer } from "./openclaw-http.ts";
+import { outboxPathOf } from "./openclaw-outbox.ts";
 import { doer, wd } from "./words.ts";
 
 const FLUSH_WAIT_MS = 5000;
@@ -62,6 +63,7 @@ async function startOpenClaw(args: OpenClawArgs): Promise<void> {
     retryMs: args.retryMs,
     maxRetryMs: args.maxRetryMs,
     timeoutMs: args.timeoutMs,
+    outboxPath: outboxPathOf(seenPath),
     note,
   });
 
@@ -104,11 +106,11 @@ async function startOpenClaw(args: OpenClawArgs): Promise<void> {
     deliverer.enqueue(text, keys, () => markKeys(keys));
   };
 
-  const shutdown = (sig: string, code: number): void => {
+  const shutdown = (sig: string, code: number, discardOutbox = false): void => {
     if (shuttingDown) return;
     shuttingDown = true;
     detach?.();
-    deliverer.stop();
+    deliverer.stop(discardOutbox);
     if (held) void held.leave(sig).finally(() => process.exit(code));
     else process.exit(code);
   };
@@ -121,6 +123,7 @@ async function startOpenClaw(args: OpenClawArgs): Promise<void> {
         case "attached":
           replay = ev.buffered ?? 0;
           seenPath = adoptSeenPath(ev.seen, seenPath, seen);
+          deliverer.adoptOutbox(outboxPathOf(seenPath), (k) => seen.has(k), markKeys);
           note(wd().listeningOpenClaw(ev.key, args.hookUrl, args.sessionKey));
           break;
         case "frame": {
@@ -158,7 +161,7 @@ async function startOpenClaw(args: OpenClawArgs): Promise<void> {
           break;
         case "stopped":
           note(ev.text ?? wd().seatLost());
-          shutdown("stopped", 0);
+          shutdown("stopped", 0, true);
           break;
         case "alive":
           note(ev.text ?? wd().aliveNote());

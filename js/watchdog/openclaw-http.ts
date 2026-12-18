@@ -1,8 +1,9 @@
-// Serialized HTTP POST /hooks/agent delivery queue with retry on network errors
-// and 503/502/504/429/408; delivery callback (.seen) runs strictly after 2xx
+// Serialized HTTP POST /hooks/agent delivery queue with durable outbox and retry
+// on network errors and 503/502/504/429/408; .seen runs strictly after 2xx
 // (graph @nks/nks-dev, nodes #13507, #13508, #13509).
 import { namedFetch } from "../shared/http.ts";
 import { buildOpenClawEnvelope } from "./openclaw-format.ts";
+import { clearOutbox, loadOutbox, type OutboxRecord, saveOutbox } from "./openclaw-outbox.ts";
 import { wd } from "./words.ts";
 
 export interface DelivererOptions {
@@ -13,12 +14,12 @@ export interface DelivererOptions {
   retryMs: number;
   maxRetryMs: number;
   timeoutMs: number;
+  outboxPath?: string;
   note: (line: string) => void;
 }
 
-interface QueueItem {
-  message: string;
-  keys: string[];
+interface QueueItem extends OutboxRecord {
+  persist: boolean;
   onDelivered: () => void;
 }
 
@@ -31,11 +32,19 @@ function retryAfterMs(res: Response, minMs: number, maxMs: number): number | nul
   return Number.isFinite(at) ? Math.min(maxMs, Math.max(minMs, at - Date.now())) : null;
 }
 
+function redactSnippet(raw: string, token: string): string {
+  const cleaned = token ? raw.replaceAll(token, "[redacted]") : raw;
+  const collapsed = cleaned.replace(/\s+/g, " ").trim();
+  const safe = token ? collapsed.replaceAll(token, "[redacted]") : collapsed;
+  return safe.slice(0, 160);
+}
+
 const isRetryableStatus = (s: number): boolean => s === 408 || s === 429 || s >= 500;
 
 export class OpenClawDeliverer {
   private readonly opts: DelivererOptions;
   private readonly queue: QueueItem[] = [];
+  private outboxPath: string | null;
   private running = false;
   private stopped = false;
   private sleepTimer: ReturnType<typeof setTimeout> | null = null;
@@ -44,6 +53,30 @@ export class OpenClawDeliverer {
 
   constructor(opts: DelivererOptions) {
     this.opts = opts;
+    this.outboxPath = opts.outboxPath ?? null;
+  }
+
+  /** Adopt a new outbox path (after `attached` names seenPath) and restore pending items. */
+  adoptOutbox(
+    path: string,
+    isSeen: (k: string) => boolean,
+    onDelivered: (keys: string[]) => void,
+  ): void {
+    const prev = this.outboxPath;
+    this.outboxPath = path;
+    const restored = [
+      ...(prev && prev !== path ? loadOutbox(prev) : []),
+      ...loadOutbox(path),
+    ].filter((r) => !r.keys.length || !r.keys.every(isSeen));
+    if (prev && prev !== path) clearOutbox(prev);
+    const fresh = restored.filter((r) => !this.hasQueued(r.keys));
+    if (fresh.length) {
+      this.queue.unshift(
+        ...fresh.map((r) => ({ ...r, persist: true, onDelivered: () => onDelivered(r.keys) })),
+      );
+    }
+    this.syncOutbox();
+    if (this.queue.length && !this.running && !this.stopped) void this.pump();
   }
 
   hasKey(key: string): boolean {
@@ -54,13 +87,18 @@ export class OpenClawDeliverer {
     return keys.some((k) => this.hasKey(k));
   }
 
-  enqueue(message: string, keys: string[], onDelivered: () => void): void {
+  enqueue(
+    message: string,
+    keys: string[],
+    onDelivered: () => void,
+    persist = keys.length > 0,
+  ): void {
     if (this.stopped || !message) return;
-    this.queue.push({ message, keys, onDelivered });
+    this.queue.push({ message, keys, persist, onDelivered });
+    if (persist) this.syncOutbox();
     if (!this.running) void this.pump();
   }
 
-  /** Wait until the queue drains or timeoutMs elapses. Returns true if drained. */
   flush(timeoutMs: number): Promise<boolean> {
     if (!this.running && this.queue.length === 0) return Promise.resolve(true);
     return new Promise((resolve) => {
@@ -76,15 +114,25 @@ export class OpenClawDeliverer {
     });
   }
 
-  stop(): void {
+  /** Stop the pump; keep persisted outbox on disk unless `discardOutbox` (seat permanently stopped). */
+  stop(discardOutbox = false): void {
     this.stopped = true;
     this.queue.length = 0;
+    if (discardOutbox && this.outboxPath) clearOutbox(this.outboxPath);
     if (this.sleepTimer) clearTimeout(this.sleepTimer);
     this.sleepTimer = null;
     const wake = this.sleepWake;
     this.sleepWake = null;
     wake?.();
     for (const fn of this.idleWaiters.splice(0)) fn();
+  }
+
+  private syncOutbox(): void {
+    if (!this.outboxPath) return;
+    const records = this.queue
+      .filter((i) => i.persist)
+      .map(({ message, keys }) => ({ message, keys }));
+    saveOutbox(this.outboxPath, records);
   }
 
   private sleep(ms: number): Promise<void> {
@@ -102,6 +150,7 @@ export class OpenClawDeliverer {
   private removeItem(item: QueueItem): void {
     const idx = this.queue.indexOf(item);
     if (idx >= 0) this.queue.splice(idx, 1);
+    if (item.persist) this.syncOutbox();
   }
 
   private async pump(): Promise<void> {
@@ -131,13 +180,13 @@ export class OpenClawDeliverer {
           signal: AbortSignal.timeout(this.opts.timeoutMs),
         });
         if (res.status >= 200 && res.status < 300) {
-          this.removeItem(item);
+          // Mark .seen BEFORE removing from outbox so a crash in between never loses or duplicates.
           item.onDelivered();
+          this.removeItem(item);
           this.opts.note(wd().openClawDelivered(this.opts.hookUrl, res.status));
           return;
         }
-        const raw = (await res.text().catch(() => "")).replace(/\s+/g, " ").trim().slice(0, 160);
-        const snippet = this.opts.token ? raw.replaceAll(this.opts.token, "[redacted]") : raw;
+        const snippet = redactSnippet(await res.text().catch(() => ""), this.opts.token);
         if (isRetryableStatus(res.status)) {
           const wait = retryAfterMs(res, this.opts.retryMs, this.opts.maxRetryMs) ?? delay;
           this.opts.note(wd().openClawRetry(`HTTP ${res.status}`, wait));
