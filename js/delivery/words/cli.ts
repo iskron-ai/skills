@@ -35,6 +35,7 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
   node iskron.mjs watchdog [ключ] [--auth-dir <dir>] [--lang en|ru]
   node iskron.mjs watchdog-exit [ключ] [--auth-dir <dir>] [--lang en|ru]
   node iskron.mjs watchdog-codex [ключ] [--auth-dir <dir>] [--lang en|ru]   (из оболочки Codex: CODEX_THREAD_ID, CODEX_HOME)
+  node iskron.mjs watchdog-openclaw [ключ] --url <url> --token <token> [--session-key <key>] [--agent-id <id>] [--realm <граф> --karta <роль> [--name <имя>]] [--auth-dir <dir>] [--lang en|ru]   (под launchd для OpenClaw /hooks/agent)
       (--lang — язык поверхности; команду сторожа с ним печатает блок моста)
   node iskron.mjs doctor [server-url] [--auth-dir <dir>]
   node iskron.mjs status [--json] [--auth-dir <dir>] [--lang en|ru]
@@ -86,6 +87,7 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
   node iskron.mjs watchdog [key] [--auth-dir <dir>] [--lang en|ru]
   node iskron.mjs watchdog-exit [key] [--auth-dir <dir>] [--lang en|ru]
   node iskron.mjs watchdog-codex [key] [--auth-dir <dir>] [--lang en|ru]   (from the Codex shell: CODEX_THREAD_ID, CODEX_HOME)
+  node iskron.mjs watchdog-openclaw [key] --url <url> --token <token> [--session-key <key>] [--agent-id <id>] [--realm <graph> --karta <role> [--name <name>]] [--auth-dir <dir>] [--lang en|ru]   (under launchd for OpenClaw /hooks/agent)
       (--lang — the surface language; the bridge block prints the watchdog command with it)
   node iskron.mjs doctor [server-url] [--auth-dir <dir>]
   node iskron.mjs status [--json] [--auth-dir <dir>] [--lang en|ru]
