@@ -34,6 +34,28 @@ export function narrowLanding(list: readonly unknown[]): boolean {
   return names.has(tool("oracle")) && READ_TOOLS.some((n) => !names.has(n));
 }
 
+/**
+ * Derive a root bridge's live capability profile from its own raw `tools/list` (before satellite
+ * merge): `"raw"` when classic or 402-unlocked direct tools are exposed, else the narrowed set.
+ */
+export function profileFromListed(list: readonly unknown[]): string {
+  const names = new Set(list.map(nameOf));
+  const hasOracle = names.has(tool("oracle"));
+  const hasCollab = names.has(tool("collab"));
+  const hasGraph = READ_TOOLS.some((n) => names.has(n));
+  const hasCase = CASE_TOOLS.some((n) => names.has(n));
+  const hasSettings = SETTINGS_TOOLS.some((n) => names.has(n));
+  if (!hasOracle && !hasCollab) return "raw";
+  if (hasOracle && hasGraph && hasCase) return "raw";
+  const caps: string[] = [];
+  if (hasOracle) caps.push("oracle");
+  if (hasCollab) caps.push("collab");
+  if (hasGraph) caps.push("graph");
+  if (hasCase) caps.push("case");
+  if (hasSettings) caps.push("settings");
+  return caps.length ? caps.join(",") : "raw";
+}
+
 /** The satellite listing under the root's own: the root's entries win on a name clash. */
 export function underRoot(root: readonly unknown[], satellite: readonly unknown[]): unknown[] {
   const names = new Set(root.map(nameOf));
@@ -160,8 +182,9 @@ export function outsideProfile(name: string, profile: string | undefined): strin
 }
 
 /**
- * The refusal that judges a call by the root session's own profile: resolveSessionCapabilities
- * of the root — never the merged catalog, which is shared and must not become the authority.
+ * The refusal that judges a call by the root session's own profile: prefers the root bridge's
+ * live listed profile (synced on flow_mode hot-reload) over a stale disk latch, and never locks
+ * out raw tools when the published catalog carries no mediators at all.
  * `dir` — the root's directory, as the oracle guard finds it (oracle-guard.ts).
  */
 export async function rootProfileRefusal(
@@ -169,7 +192,16 @@ export async function rootProfileRefusal(
   root: string,
   dir: () => Promise<string | null>,
   auth: string,
+  rootSlotProfile?: string,
+  listed?: readonly unknown[],
 ): Promise<string | null> {
+  if (listed) {
+    const names = new Set(listed.map(nameOf));
+    if (!names.has(tool("oracle")) && !names.has(tool("collab"))) return null;
+  }
+  if (rootSlotProfile !== undefined) {
+    return outsideProfile(name, rootSlotProfile === "raw" ? undefined : rootSlotProfile);
+  }
   const d = await dir();
   const profile = resolveSessionCapabilities(
     root,

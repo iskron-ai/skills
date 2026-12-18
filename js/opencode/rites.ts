@@ -69,6 +69,12 @@ export function createRites(
   const started = new Set<string>();
   return {
     forget: (session: string): void => void started.delete(session),
+    capsOf: (session: string): string | undefined =>
+      resolveSessionCapabilities(
+        session,
+        () => (own ? resolveEffectiveCaps(undefined, own, resolveAuthDir?.()) : undefined),
+        resolveAuthDir?.(),
+      ),
     collabOnly: (session: string): boolean =>
       isCollabOnlyCaps(
         resolveSessionCapabilities(

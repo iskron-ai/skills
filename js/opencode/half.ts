@@ -71,6 +71,8 @@ export interface ToolsHalf {
   halt(child: string): void;
   /** Whether the listed tool surface carries collab without raw case (#13185). */
   collabOnly(): boolean;
+  /** The root session's live bridge-listed capability profile, if known ("raw" or caps). */
+  profileOf(session: string): string | undefined;
   /** The plugin's own bridge's first tool list: with graph tools, without them, none (#11646). */
   listed: Promise<Listed>;
 }
@@ -98,6 +100,7 @@ export const idleHalf = (): ToolsHalf => ({
   children: () => [],
   halt() {},
   collabOnly: () => false,
+  profileOf: () => undefined,
   listed: Promise.resolve("none"),
 });
 

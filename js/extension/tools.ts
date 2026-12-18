@@ -285,8 +285,12 @@ export function setupBridge(pi: ExtensionAPI, onChannel: ChannelEventSink): void
       }
     }
 
+    let relisting = false;
+    let relistQueued = false;
     async function relist(from: Bridge): Promise<void> {
       if (bridge !== from) return;
+      if (relisting) return void (relistQueued = true);
+      relisting = true;
       try {
         const fresh: any[] = [];
         let next: string | undefined;
@@ -299,34 +303,43 @@ export function setupBridge(pi: ExtensionAPI, onChannel: ChannelEventSink): void
         } while (next);
         if (bridge !== from) return;
         const kept = new Set(fresh.map((t) => String(t.name)));
+        const added = fresh.map((t) => String(t.name)).filter((n) => !known.has(n));
         const dropped = tools.map((t) => String(t.name)).filter((n) => !kept.has(n));
         registerAll(fresh);
-        // pi does not re-activate a name it knows: a returning tool is enabled explicitly, a dropped one removed.
         const back = [...offByUs].filter((n) => kept.has(n));
+        const enable = [...new Set([...added, ...back])];
         for (const n of dropped) offByUs.add(n);
         for (const n of back) offByUs.delete(n);
-        if (dropped.length || back.length)
+        if (dropped.length || enable.length)
           pi.setActiveTools([
-            ...new Set([...pi.getActiveTools().filter((n) => !dropped.includes(n)), ...back]),
+            ...new Set([...pi.getActiveTools().filter((n) => !dropped.includes(n)), ...enable]),
           ]);
         tools.splice(0, tools.length, ...fresh);
         notify(W.serverChanged(fresh.length), "info");
       } catch (e) {
-        if (bridge !== from) return; // the bridge already changed — its refusal is no word for the new session
+        if (bridge !== from) return;
         notify(P.relistFailed((e as Error).message), "warning");
+      } finally {
+        relisting = false;
+        if (relistQueued && bridge === from) {
+          relistQueued = false;
+          void relist(from);
+        }
       }
     }
 
-    // A new bridge — a new list: known but missing names leave the active set, returning ones are enabled.
+    // A new bridge — a new list: known but missing names leave the active set, newly appearing and returning ones are enabled.
     const listed = new Set(tools.map((t) => String(t.name)));
+    const added = tools.map((t) => String(t.name)).filter((n) => !known.has(n));
     const gone = [...known].filter((n) => !listed.has(n));
     const returned = [...offByUs].filter((n) => listed.has(n));
+    const enableInit = [...new Set([...added, ...returned])];
     registerAll(tools);
     for (const n of gone) offByUs.add(n);
     for (const n of returned) offByUs.delete(n);
     if (gone.length || returned.length)
       pi.setActiveTools([
-        ...new Set([...pi.getActiveTools().filter((n) => !gone.includes(n)), ...returned]),
+        ...new Set([...pi.getActiveTools().filter((n) => !gone.includes(n)), ...enableInit]),
       ]);
 
     const server = init?.serverInfo;

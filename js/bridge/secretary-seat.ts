@@ -17,7 +17,7 @@ type Seat = { realm?: unknown; karta?: unknown; name?: unknown };
 
 const S = scoped(() => ({
   refused: false,
-  screenedBySeat: new Map<string, string | null>(),
+  screenedBySeat: new Map<string, { id: string | null; fromHello: boolean }>(),
 }));
 
 const seatKey = (p: Seat | string): string =>
@@ -25,27 +25,47 @@ const seatKey = (p: Seat | string): string =>
     ? p
     : keyOf(String(p.realm ?? ""), normKarta(p.karta), String(p.name ?? ""));
 
-/** The `secretary` field carried on `register` when narrow secretary mode is active (#12999 v3). */
-export function secretaryFor(_p: Seat): { secretary?: "auto" } {
-  if (CFG.satellite || !hasSecretary() || S.refused) return {};
-  return { secretary: "auto" };
+/**
+ * The `secretary` field carried on `register` (#12999 v3): `"auto"` when narrow secretary mode is
+ * active; `null` when leaving secretary mode on a seat previously confirmed screened so the server
+ * clears `standings.secretary_id` instead of keeping the seat behind `:secretary`.
+ */
+export function secretaryFor(place: Seat): { secretary?: "auto" | null } {
+  if (CFG.satellite || S.refused) return {};
+  if (hasSecretary()) return { secretary: "auto" };
+  if (isServerScreened(place)) return { secretary: null };
+  return {};
+}
+
+/** True when the held seat's server-side secretary screening differs from the active profile. */
+export function needsSecretarySync(place?: Seat | null): boolean {
+  if (!place || CFG.satellite || S.refused) return false;
+  return hasSecretary() !== isServerScreened(place);
 }
 
 /** Record whether `place` is screened by a server secretary UUID (`hello` or `register` echo). */
-export function noteServerSecretary(place: Seat | string, rawSecretary: unknown): void {
+export function noteServerSecretary(
+  place: Seat | string,
+  rawSecretary: unknown,
+  fromHello = false,
+): void {
   const key = seatKey(place);
   if (typeof rawSecretary === "string" && rawSecretary.trim()) {
-    S.screenedBySeat.set(key, rawSecretary.trim());
+    S.screenedBySeat.set(key, { id: rawSecretary.trim(), fromHello });
   } else if (rawSecretary === null) {
-    S.screenedBySeat.set(key, null);
+    const prev = S.screenedBySeat.get(key);
+    // An initial hello opened by connect before register committed must not clobber the register's
+    // confirmed secretary UUID; a subsequent hello after hello saw secretary still clears it.
+    if (fromHello && prev?.id && !prev.fromHello) return;
+    S.screenedBySeat.set(key, { id: null, fromHello });
   }
 }
 
 /** True when `place` (or any held seat in this session) is confirmed screened by the house secretary. */
 export function isServerScreened(place?: Seat | null): boolean {
-  if (place) return Boolean(S.screenedBySeat.get(seatKey(place)));
-  for (const id of S.screenedBySeat.values()) {
-    if (id) return true;
+  if (place) return Boolean(S.screenedBySeat.get(seatKey(place))?.id);
+  for (const entry of S.screenedBySeat.values()) {
+    if (entry.id) return true;
   }
   return false;
 }
@@ -84,15 +104,15 @@ function extractEchoedSecretary(
       return undefined;
     }
   }
-  const m = /\bsecretary(?:_id)?\b["']?\s*[:=]\s*["']([0-9a-f-]{16,})["']/i.exec(text);
+  const m = /\bsecretary(?:_id)?\b["']?\s*[:=]\s*["']?([0-9a-f-]{16,})["']?/i.exec(text);
   return m?.[1];
 }
 
 /**
  * Settle the answer to a `register` carrying `args.secretary`:
- * when accepted, records any echoed secretary UUID; when refused for `secretary` (older server or
- * house endpoint not yet deployed), strips `args.secretary`, remembers `S.refused`, and returns
- * `true` so `registergate` retries once without it.
+ * when accepted, records any echoed secretary UUID (or clears it when `args.secretary === null`);
+ * when refused for `secretary` (older server or house endpoint not yet deployed), strips
+ * `args.secretary`, remembers `S.refused`, and returns `true` so `registergate` retries once without it.
  */
 export function settleSecretary(
   args: Record<string, unknown>,
@@ -105,6 +125,7 @@ export function settleSecretary(
   if (ok) {
     const echoed = extractEchoedSecretary(args, structured, text);
     if (echoed !== undefined) noteServerSecretary(args, echoed);
+    else if (args.secretary === null) noteServerSecretary(args, null);
     return false;
   }
   if (!namesSecretaryRefusal(text, ...said)) return false;

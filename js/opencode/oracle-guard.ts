@@ -15,7 +15,11 @@ export function rootAllowsOracle(
   dir: string | null,
   auth: string,
   listed: boolean,
+  rootSlotProfile?: string,
 ): boolean {
+  if (rootSlotProfile !== undefined) {
+    return rootSlotProfile === "raw" ? listed : parseCapSet(rootSlotProfile).has("oracle");
+  }
   const effective = resolveSessionCapabilities(
     root,
     () => (dir ? resolveEffectiveCaps(undefined, dir, auth) : undefined),
@@ -46,7 +50,13 @@ export async function resolveOracleExecution(o: {
   )
     slot = o.children.childSlot(o.caller, slot, undefined, ["--capabilities", "oracle"]);
   if (o.name !== toolName("oracle")) return { slot };
-  const rootAllows = rootAllowsOracle(o.root, await o.rootDir(), o.auth, o.hasOracleListed);
+  const rootAllows = rootAllowsOracle(
+    o.root,
+    await o.rootDir(),
+    o.auth,
+    o.hasOracleListed,
+    o.rootSlot?.listedProfile,
+  );
   if (o.root === o.caller)
     return rootAllows ? { slot } : { slot, refusal: words(ORACLE_WORDS).commandRootOracle() };
   if (o.agent === "oracle-architect") {
