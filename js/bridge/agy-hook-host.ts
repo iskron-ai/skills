@@ -4,9 +4,10 @@
 // evicted or superseded holders, dropped sessions, and new holders of the same name never cross-bind.
 import { COMPACTION, ORACLE_WORDS } from "../delivery/index.ts";
 import { isAntigravityClient } from "../shared/clients.ts";
+import { devOracleCapabilities } from "../shared/dev-oracle.ts";
 import { setLang, words } from "../shared/lang.ts";
 import { parseCapSet } from "../shared/mediator-lifecycle.ts";
-import { runIn } from "../shared/scope.ts";
+import { runIn, sessionCwd } from "../shared/scope.ts";
 import {
   type SeamAgyHookRequest,
   type SeamHookRef,
@@ -15,6 +16,7 @@ import {
 } from "../shared/seam.ts";
 import { hasOracle, hasSecretary } from "./capabilities.ts";
 import { harnessName } from "./client.ts";
+import { CFG } from "./config.ts";
 import { currentHolderGen, H } from "./holdstate.ts";
 import { confirmHookStop, hookStoppedRef, markHookHalts, takeHookStop } from "./orderhalt.ts";
 import { extraPlaces } from "./places.ts";
@@ -81,10 +83,16 @@ export function handleAgyHook(
         forgetGiven();
         const place = usagePlace();
         const reqCaps = (req as SeamAgyHookRequest).capabilities;
-        const capSet = reqCaps && reqCaps !== "raw" ? parseCapSet(reqCaps) : null;
-        const useOracle = reqCaps === "raw" ? false : capSet ? capSet.has("oracle") : hasOracle();
+        const liveCaps =
+          reqCaps === undefined && !CFG.satellite && !CFG.tools && !CFG.pinnedCapabilities
+            ? (devOracleCapabilities(sessionCwd(), CFG.authDir, CFG.serverUrl) ?? "raw")
+            : undefined;
+        const effectiveRaw = reqCaps ?? liveCaps;
+        const capSet = effectiveRaw && effectiveRaw !== "raw" ? parseCapSet(effectiveRaw) : null;
+        const useOracle =
+          effectiveRaw === "raw" ? false : capSet ? capSet.has("oracle") : hasOracle();
         const useSecretary =
-          reqCaps === "raw"
+          effectiveRaw === "raw"
             ? false
             : capSet
               ? capSet.has("secretary") || capSet.has("collab")

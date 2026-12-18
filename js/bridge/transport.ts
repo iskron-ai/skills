@@ -24,6 +24,7 @@ import { repeatable } from "./repeat.ts";
 import { withRestoredCarrier } from "./restoredmark.ts";
 import { throughGate } from "./returngate.ts";
 import { boundByHeaderSign } from "./seatsession.ts";
+import { needsSecretarySync } from "./secretary-seat.ts";
 import { closeSession, noteOpened } from "./sessionclose.ts";
 import { hearLater } from "./statusheard.ts";
 import { loadStore, saveServerCache } from "./store.ts";
@@ -211,15 +212,12 @@ async function postOnceInner(
   // to bind), and the session as the answer's own id leaves it.
   let boundByHeader: string | null = null;
   let answerSession: string | null = null;
-  // The server's sign on the standing header this initialize was sent with (handshake.ts,
-  // #11403): the session is bound already, and the register is not replayed into it — only
-  // while nothing moved since the send: the same standing, no seat beside (the header binds
-  // the main seat alone), the seat not left by word (it returns by its own stand — standing.ts
-  // `rebind`), and this answer's session still the held one.
+  // The server's sign on the standing header this initialize was sent with (handshake.ts, #11403):
+  // spares the register replay while nothing moved since the send and secretary state matches.
   const noteBinding = (answer: JsonRpcMessage): void => {
     if (!boundByHeader || !boundByHandshake(answer)) return;
     if (standingHeader() !== boundByHeader || state.places.length > 0) return;
-    if (seatLeft()) return;
+    if (seatLeft() || needsSecretarySync(state.standing)) return;
     if (!answerSession || state.sessionId !== answerSession) return;
     boundByHeaderSign(state);
   };

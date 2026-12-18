@@ -4,6 +4,7 @@ import { oracleTool } from "../bridge/oracle-tool.ts";
 import { method, OPENCODE, PLUGIN, tool as toolName } from "../delivery/index.ts";
 import { toParameters } from "../shared/bridge-client.ts";
 import { words } from "../shared/lang.ts";
+import { latchSessionCapabilities } from "../shared/session-caps.ts";
 import { createAdopt } from "./adopt.ts";
 import { authDir, buildsLine, findBridge, readCache, slotReady } from "./bridge-io.ts";
 import { createChildren } from "./children.ts";
@@ -197,6 +198,7 @@ export async function setupTools(
       slot = spare && !spare.bridge.failure ? spare : spawn();
       spare = null;
       slot.session = root;
+      if (slot.listedProfile) latchSessionCapabilities(root, slot.listedProfile, authDir());
       // The dead bridge's directory and seat key pass to its replacement: the return goes by key.
       slot.dir = dead?.dir ?? slot.dir;
       slot.key = dead?.key ?? slot.key;
@@ -271,7 +273,14 @@ export async function setupTools(
             // child raises its own satellite. Never the shared catalog — the root session's
             // own profile (narrow-catalog.ts); a child with its own slot goes to its own bridge.
             if (name !== STAND_TOOL && (root === caller || !slots.get(caller))) {
-              const refusal = await rootProfileRefusal(name, root, rootDir, authDir());
+              const refusal = await rootProfileRefusal(
+                name,
+                root,
+                rootDir,
+                authDir(),
+                slots.get(root)?.listedProfile,
+                state.listed,
+              );
               if (refusal) throw new Error(refusal);
             }
             // The launcher's revoke of its lead's seat ends the child, then goes to the platform
@@ -457,6 +466,7 @@ export async function setupTools(
       if (!(slot.satelliteOf && leads.heard(child, "stopped", slot.place))) forget(child);
     },
     collabOnly: () => listedCollabOnly(state.listed),
+    profileOf: (s) => slots.get(s)?.listedProfile,
     listed: firstListed.then(() => listedKind(state.serverSeen, state.listed)),
     async stop() {
       stopped = true;

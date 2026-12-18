@@ -264,7 +264,7 @@ export function learnFromHello(hello: Frame | null, primary: Place | null): void
       p.door.address = e.standing;
       p.door.addressDerived = false;
     }
-    noteServerSecretary(p.standing, typeof e.secretary === "string" ? e.secretary : null);
+    noteServerSecretary(p.standing, typeof e.secretary === "string" ? e.secretary : null, true);
   }
 }
 

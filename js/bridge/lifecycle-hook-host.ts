@@ -3,12 +3,16 @@
 // evaluation and automatic `attrs.repository` backfill on the first git push after `origin` appears.
 import { standingRites } from "../cli/hookkinds.ts";
 import { lastTurn } from "../cli/turnread.ts";
-import { COVER, LANGS, tool } from "../delivery/index.ts";
+import { COVER, LANGS, ORACLE_WORDS, tool } from "../delivery/index.ts";
 import { backfillLocalOrigin } from "../shared/binding.ts";
 import { repoAgentsBudgetWarning } from "../shared/covercontract.ts";
-import { forcedLang, type Lang } from "../shared/lang.ts";
+import { forcedLang, type Lang, wordsIn } from "../shared/lang.ts";
 import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
-import { isNarrowMediatorCaps, resolveEffectiveCaps } from "../shared/mediator-lifecycle.ts";
+import {
+  isNarrowMediatorCaps,
+  parseCapSet,
+  resolveEffectiveCaps,
+} from "../shared/mediator-lifecycle.ts";
 import { isDelegatedHookPayload } from "../shared/memory-hook-spawn.ts";
 import { repoRoot } from "../shared/reposigns.ts";
 import { ritualCover } from "../shared/ritualcover.ts";
@@ -204,6 +208,34 @@ export function handleDaemonHook(
           delegated,
         });
       }
+    }
+  }
+
+  if (
+    req.harness === "antigravity" &&
+    req.event === "PreInvocation" &&
+    (req as SeamAgyHookRequest).context_restored &&
+    !base.messages?.length &&
+    isNarrowMediatorCaps(effectiveCaps)
+  ) {
+    const cover = ritualCover(dir, COVER, authDir);
+    if (cover) {
+      const reqLang: Lang | undefined = (LANGS as readonly string[]).includes(req.lang ?? "")
+        ? (req.lang as Lang)
+        : undefined;
+      const capSet = parseCapSet(effectiveCaps);
+      base = {
+        ...base,
+        messages: [
+          wordsIn(ORACLE_WORDS, cover.lang ?? reqLang).oracleCompact({
+            graph: cover.graph,
+            holon: cover.holon,
+            role: cover.role,
+            hasSecretary: capSet.has("secretary") || capSet.has("collab"),
+            hasOracle: true,
+          }),
+        ],
+      };
     }
   }
 

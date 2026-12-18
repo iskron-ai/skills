@@ -195,7 +195,7 @@ export function setupLifecycle(pi: ExtensionAPI): void {
       .map((c) => ("text" in c && typeof c.text === "string" ? c.text : ""))
       .join("\n");
     const cwd = ctxDir(ctx, sessionDir);
-    const capabilities = readCaps();
+    const capabilities = readCaps(cwd);
     const reply = await runPiHook({
       harness: "pi",
       event: "PostToolUse",
@@ -215,7 +215,7 @@ export function setupLifecycle(pi: ExtensionAPI): void {
 
   pi.on("session_compact", async (_event, ctx) => {
     const cwd = ctxDir(ctx, sessionDir);
-    const capabilities = readCaps();
+    const capabilities = readCaps(cwd);
     const reply = await runPiHook({
       harness: "pi",
       event: "SessionStart",
