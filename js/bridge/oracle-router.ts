@@ -18,6 +18,7 @@ import { patShaOf } from "../shared/seam.ts";
 import { ensureAuth } from "./auth.ts";
 import { BUILD } from "./build.ts";
 import { CFG } from "./config.ts";
+import { extractErrorDetail, slotPairFor } from "./oracle-slots.ts";
 import { apisOf } from "./realmapi.ts";
 import { bearer } from "./transport.ts";
 
@@ -122,43 +123,6 @@ function parseJson(raw: string): unknown {
   }
 }
 
-function extractErrorDetail(rawText: string): string {
-  const trimmed = rawText.trim();
-  if (!trimmed) return "empty response";
-  try {
-    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-    const err = parsed?.error;
-    if (typeof err === "string" && err.trim()) return err.trim().slice(0, 220);
-    if (err && typeof err === "object") {
-      const obj = err as Record<string, unknown>;
-      const msg = typeof obj.message === "string" ? obj.message.trim() : "";
-      const code =
-        typeof obj.code === "string"
-          ? obj.code.trim()
-          : typeof obj.type === "string"
-            ? obj.type.trim()
-            : "";
-      if (msg && code && !msg.toLowerCase().includes(code.toLowerCase()))
-        return `${code}: ${msg}`.slice(0, 220);
-      if (msg || code) return (msg || code).slice(0, 220);
-    }
-    if (Array.isArray(parsed?.errors) && parsed.errors[0] && typeof parsed.errors[0] === "object") {
-      const first = parsed.errors[0] as Record<string, unknown>;
-      const msg = typeof first.message === "string" ? first.message.trim() : "";
-      const rule = typeof first.rule === "string" ? first.rule.trim() : "";
-      if (msg && rule && !msg.toLowerCase().includes(rule.toLowerCase()))
-        return `${rule}: ${msg}`.slice(0, 220);
-      if (msg || rule) return (msg || rule).slice(0, 220);
-    }
-    if (typeof parsed?.message === "string" && parsed.message.trim()) {
-      return parsed.message.trim().slice(0, 220);
-    }
-  } catch {
-    /* plain text body */
-  }
-  return trimmed.replace(/\s+/g, " ").slice(0, 220);
-}
-
 export function oracleApiBases(): string[] {
   const out: string[] = [];
   const explicit = envOf(envName("ORACLE_API_BASE"))?.trim();
@@ -224,16 +188,7 @@ async function companionFor(
   return { fetched: entry.fetched, profile };
 }
 
-function slotPairFor(
-  profile: CompanionProfile | null,
-  usageSource?: UsageSource,
-): { primary: string | null; backup: string | null } {
-  const slotKey = usageSource?.startsWith("secretary.") ? "secretary" : "oracle";
-  const slot = profile?.slots?.[slotKey];
-  const primary = slot?.model ?? (slot === undefined ? (profile?.model ?? null) : null);
-  const backup = slot?.backup_model ?? null;
-  return { primary: primary || null, backup: backup || null };
-}
+export { slotPairFor };
 
 function orderedTierFallbacks(
   tier: ModelTier,
@@ -314,7 +269,7 @@ export async function completeWithTier(
       catalogFor(base, token),
       companionFor(base, token),
     ]);
-    const slot = slotPairFor(companion.profile, opts.usageSource);
+    const slot = slotPairFor(companion.profile, tier, opts.usageSource);
     const allCandidates = candidatesForTier(tier, available, {
       companionFetched: companion.fetched,
       slot,
@@ -341,7 +296,12 @@ export async function completeWithTier(
     // Never clamp max_tokens below 1024 (#13254 v5): default-thinking models (e.g. deepseek-v4.1-flash-1214,
     // qwen3.7-flash) emit reasoning_content before content and otherwise starve small budgets (160/320).
     const effectiveMaxTokens = opts.maxTokens ? Math.max(opts.maxTokens, 1024) : undefined;
-    const disableThinking = (tier === "decision" || tier === "flash") && !opts.tools?.length;
+    const disableThinking =
+      (tier === "decision" ||
+        tier === "flash" ||
+        opts.usageSource === "oracle.classify" ||
+        opts.usageSource === "secretary.triage") &&
+      !opts.tools?.length;
     for (const model of models) {
       const personal = isPersonalByokModel(model);
       const deadKey = `${base}::${tokenKey}::${model}`;

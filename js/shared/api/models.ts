@@ -141,7 +141,17 @@ export interface CompanionModelSlot {
   backup_model?: string | null;
 }
 
-export type CompanionSlotName = "companion" | "summary" | "oracle" | "secretary";
+export const COMPANION_SLOT_NAMES = [
+  "companion",
+  "summary",
+  "subagent",
+  "classifier",
+  "oracle_read",
+  "oracle",
+  "secretary",
+] as const;
+
+export type CompanionSlotName = (typeof COMPANION_SLOT_NAMES)[number];
 
 /** Non-secret companion preferences from GET /models/v1/me/companion (#13161, #13171, #13173). */
 export interface CompanionProfile {
@@ -175,7 +185,7 @@ export function companionProfileOf(v: unknown): CompanionProfile | null {
   let slots: Partial<Record<CompanionSlotName, CompanionModelSlot>> | undefined;
   if (rawSlots) {
     const parsed: Partial<Record<CompanionSlotName, CompanionModelSlot>> = {};
-    for (const key of ["companion", "summary", "oracle", "secretary"] as const) {
+    for (const key of COMPANION_SLOT_NAMES) {
       const s = slotOf(rawSlots[key]);
       if (s) parsed[key] = s;
     }

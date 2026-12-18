@@ -16,6 +16,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { slotPairFor } from "../bridge/oracle-router.ts";
+import { companionProfileOf } from "../shared/api/models.ts";
 import { startFakeNks } from "./fake-nks.mjs";
 import { FILE, NODE, PAT, textOf, until } from "./ownseat-kit.mjs";
 
@@ -427,4 +429,52 @@ test("402 without working BYOK unlocks direct classic tools, emits notifications
   });
   assert.ok(!directOrient.result?.isError, textOf(directOrient));
   assert.match(textOf(directOrient), /Прямой iskron_orient ответил без траты токенов/);
+});
+
+test("role-based slots (#13161 v6, #13164 v13): empty classifier never burns heavy slots.oracle/secretary, while oracle_read and classifier slots route independently", () => {
+  const profile = companionProfileOf({
+    model: "claude-opus-5-5",
+    slots: {
+      companion: { model: "claude-opus-5-5", backup_model: null },
+      oracle_read: { model: "glm-5.3-flash", backup_model: null },
+      oracle: {
+        model: "claude-opus-5-5",
+        backup_model: "@fluence/deepseek/deepseek-v4.1-flash-1214",
+      },
+      secretary: { model: "gpt-6.1-terra", backup_model: "@fluence/z-ai/glm-5.3-flash" },
+      subagent: { model: "gpt-6.1-terra", backup_model: null },
+    },
+  });
+  assert.ok(profile?.slots?.subagent);
+  // Empty classifier slot must NOT pull heavy claude-opus-5-5 or gpt-6.1-terra as primary,
+  // while still inheriting personal BYOK backup for 402 survival:
+  assert.deepEqual(slotPairFor(profile, "decision", "oracle.classify"), {
+    primary: null,
+    backup: "@fluence/deepseek/deepseek-v4.1-flash-1214",
+  });
+  assert.deepEqual(slotPairFor(profile, "decision", "secretary.triage"), {
+    primary: null,
+    backup: "@fluence/z-ai/glm-5.3-flash",
+  });
+  // oracle.read prefers slots.oracle_read over heavy slots.oracle:
+  assert.deepEqual(slotPairFor(profile, "flash", "oracle.read"), {
+    primary: "glm-5.3-flash",
+    backup: "@fluence/deepseek/deepseek-v4.1-flash-1214",
+  });
+  // oracle.write uses heavy slots.oracle:
+  assert.deepEqual(slotPairFor(profile, "craft", "oracle.write"), {
+    primary: "claude-opus-5-5",
+    backup: "@fluence/deepseek/deepseek-v4.1-flash-1214",
+  });
+  // Explicit classifier slot overrides fast classification primary:
+  const withClassifier = companionProfileOf({
+    slots: {
+      classifier: { model: "deepseek-v4.1-flash", backup_model: "@fluence/qwen/qwen3.7-flash" },
+      oracle: { model: "claude-opus-5-5", backup_model: null },
+    },
+  });
+  assert.deepEqual(slotPairFor(withClassifier, "decision", "oracle.classify"), {
+    primary: "deepseek-v4.1-flash",
+    backup: "@fluence/qwen/qwen3.7-flash",
+  });
 });
