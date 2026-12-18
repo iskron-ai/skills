@@ -18,7 +18,10 @@ import { clientGone, keepProof } from "./orchestra-tree-proof.ts";
 import { recheckDue, recheckKept } from "./orchestra-tree-recheck.ts";
 
 /** Ended — or a dsh launch refused by its own exit before any session (#10777). */
-const over = (r: Run): boolean => r.state === "ended" || (r.state === "refused" && !!r.dsh?.exit);
+const over = (r: Run): boolean =>
+  r.state === "ended" ||
+  (r.state === "refused" && !!(r.dsh?.exit || r.bb?.exit)) ||
+  (r.state === "no_seat" && !!r.bb?.exit);
 
 export async function cleanupTree(
   authDir: string,

@@ -27,7 +27,7 @@ function rowOf(runs: Record<string, Run>, reg: Registered): [string, Run] | null
   const room = reg.pair.room.toLowerCase();
   const found = Object.entries(runs).filter(
     ([, r]) =>
-      (isHeadless(r.harness) || (!!r.dsh && !!r.standing_id)) &&
+      (!!r.bb || isHeadless(r.harness) || (!!r.dsh && !!r.standing_id)) &&
       OPEN.has(r.state) &&
       String(r.room).toLowerCase() === room &&
       (r.pair ?? r.invite) === reg.pair.invite,
@@ -48,6 +48,7 @@ export async function proveRegistered(
   const [key, r] = found;
   if (r.standing_id && !awaitingSeat(r)) return null;
   const identity = runIdentity(r);
+  if (r.bb) return { key, identity, seat: reg.seat };
   const unknown = (why: string): RegisterProof => ({ key, identity, unknown: why });
   if (!born) return unknown(`holder_birth_unread ${reg.pid}`);
   const now = await runProcess(r, io);
@@ -77,7 +78,7 @@ export function applyRegistered(authDir: string, proof: RegisterProof | null): b
       !r.standing_id &&
       "seat" in proof &&
       r.state === "ended" &&
-      r.dsh?.exit &&
+      (r.dsh?.exit || r.bb?.exit) &&
       !r.foreign_stop
     ) {
       r.standing_id = proof.seat;
