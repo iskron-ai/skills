@@ -1,0 +1,145 @@
+// Bundle v1 entry (graph @nks/nks-dev: #13312, #13345, #13357, #13469, #13470).
+import { randomUUID } from "node:crypto";
+
+import { envName, method } from "../delivery/index.ts";
+import { lang } from "../shared/lang.ts";
+import { envOf } from "../shared/scope.ts";
+import { mapOracleModelError } from "./mediator-quota.ts";
+import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
+import {
+  type OracleClientContext,
+  type OracleSessionContext,
+  type OracleTrigger,
+  saveOracleTurn,
+} from "./oracle-context.ts";
+import type { TraceEvent } from "./oracle-engine-api.d.mts";
+import { engineGraphTransport } from "./oracle-engine-graph.ts";
+import { buildCallerStanding, loadOracleBundle } from "./oracle-engine-load.ts";
+import { engineModelPort } from "./oracle-engine-model.ts";
+import {
+  assertSuccessResult,
+  buildEngineTelemetry,
+  isRoutingReceipt,
+  usedModelsOf,
+  writtenNodesOf,
+} from "./oracle-engine-result.ts";
+import { QuotaExhaustedError } from "./oracle-router.ts";
+import { extractRefs, recordOracleTrace } from "./oracle-schemas.ts";
+import { type JsonRpcMessage } from "./types.ts";
+
+const BUDGET = { maxGraphReads: 24, maxModelCalls: 12, maxOutputTokens: 24576 };
+
+export const oracleEnginePath = (): string | undefined =>
+  envOf(envName("ORACLE_ENGINE_PATH")) || undefined;
+
+export async function localOracleReply(
+  path: string,
+  input: {
+    what: string;
+    why: string;
+    provenance: string;
+    realm: string;
+    show_refs: boolean;
+    client_context: OracleClientContext;
+    context: OracleSessionContext;
+  },
+  id: JsonRpcMessage["id"],
+  opts: {
+    trigger: OracleTrigger;
+    effectiveAuthDir: string;
+    ledgerSid: string | null | undefined;
+    combinedInquiry: string;
+    mindTarget?: boolean;
+    signal?: AbortSignal;
+  },
+): Promise<JsonRpcMessage> {
+  const started = Date.now();
+  try {
+    const bundle = await loadOracleBundle(path, input.context.dir);
+    const graph = bundle.createGraphPort(
+      engineGraphTransport({
+        allowWrite: !opts.mindTarget,
+        actorTier: input.client_context.actor_tier,
+      }),
+      { rawDataVersion: "v1" },
+    );
+    const engine = bundle.createOracleEngine({
+      graph,
+      model: engineModelPort(input.context.sessionKey, opts.trigger),
+      skills: bundle.ORACLE_ENGINE_MICRO_SKILLS,
+      prompts: bundle.TACT_PROMPT_CATALOG,
+    });
+    const trace: TraceEvent[] = [];
+    const result = await engine.run(
+      {
+        runId: randomUUID(),
+        realm: input.realm,
+        what: input.what,
+        why: input.why,
+        provenance: input.provenance,
+        language: lang(),
+        showRefs: input.show_refs,
+        callerStanding: buildCallerStanding(input, !opts.mindTarget),
+      },
+      {
+        signal: opts.signal ?? new AbortController().signal,
+        budget: { ...BUDGET },
+        onTrace: (event) => trace.push(event),
+      },
+    );
+    if (!isRoutingReceipt(result.routing)) throw new Error("missing RoutingReceipt in result");
+    if (result.kind === "failed" || result.kind === "unsupported" || result.kind === "cancelled") {
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          isError: true,
+          content: [{ type: "text", text: `${result.code}: ${result.message}` }],
+          structuredContent: result,
+        },
+      };
+    }
+    const ok = assertSuccessResult(result);
+    const usedModels = usedModelsOf(trace, ok.trace);
+    if (opts.trigger === "tool")
+      markPendingTurnAnswered(opts.effectiveAuthDir, input.context.dir, opts.ledgerSid);
+    const nowIso = new Date().toISOString();
+    if (ok.text)
+      saveOracleTurn(input.context.sessionKey, {
+        at: nowIso,
+        mode: ok.kind,
+        model: usedModels.join("->") || `engine; route=${ok.routing.route_id}`,
+        intent: opts.combinedInquiry,
+        ...(input.provenance ? { provenance: input.provenance } : {}),
+        readNodes: extractRefs(ok.text),
+        writtenNodes: writtenNodesOf(ok),
+        answer: ok.text.slice(0, 1200),
+      });
+    const telemetry = buildEngineTelemetry(
+      ok,
+      usedModels,
+      input.show_refs,
+      trace.length,
+      Date.now() - started,
+    );
+    recordOracleTrace({
+      at: nowIso,
+      session: input.context.sessionKey,
+      trigger: opts.trigger,
+      ...telemetry,
+    });
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        content: [{ type: "text", text: ok.text }],
+        structuredContent: ok,
+        _meta: { [method("mediator")]: telemetry },
+      },
+    };
+  } catch (e) {
+    if (e instanceof QuotaExhaustedError) return mapOracleModelError(id, e);
+    const text = `${envName("ORACLE_ENGINE_PATH")}=${path}: ${String(e)}`;
+    return { jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text }] } };
+  }
+}

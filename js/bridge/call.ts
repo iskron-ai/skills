@@ -176,6 +176,8 @@ let seq = 0;
 async function ask(
   name: string,
   args: Record<string, unknown>,
+  requestHeaders?: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<{ msg: JsonRpcMessage; got: JsonRpcMessage | null }> {
   const id = `${OWN_CALL_PREFIX}${++seq}`;
   const msg: JsonRpcMessage = {
@@ -185,14 +187,25 @@ async function ask(
     params: { name, arguments: args },
   };
   let reply: JsonRpcMessage | null = null;
-  await post(msg, (m) => {
-    if (m.id === id) reply = m;
-  });
+  await post(
+    msg,
+    (m) => {
+      if (m.id === id) reply = m;
+    },
+    false,
+    requestHeaders,
+    signal,
+  );
   return { msg, got: reply as JsonRpcMessage | null };
 }
 
 /** Seat connect and mint run under the taking intent up to the holding record (taking.ts). */
-export const callTool = async (name: string, args: Record<string, unknown>): Promise<Answer> => {
+export const callTool = async (
+  name: string,
+  args: Record<string, unknown>,
+  requestHeaders?: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<Answer> => {
   if (args.spawned_for === null || isEmptySpawnPlaceholder(args.spawned_for)) {
     const clean = { ...args };
     delete clean.spawned_for;
@@ -205,8 +218,8 @@ export const callTool = async (name: string, args: Record<string, unknown>): Pro
   }
   try {
     return await (name === tool("channel")
-      ? takingSeat(args, () => answer(name, args))
-      : answer(name, args));
+      ? takingSeat(args, () => answer(name, args, requestHeaders, signal))
+      : answer(name, args, requestHeaders, signal));
   } catch (e) {
     if (name === tool("channel") && args.action === "register" && args.spawned_for) {
       const text = `${words(SPAWNED_FOR).echo()} ${errorMessage(e)}`;
@@ -217,9 +230,14 @@ export const callTool = async (name: string, args: Record<string, unknown>): Pro
   }
 };
 
-async function answer(name: string, args: Record<string, unknown>): Promise<Answer> {
+async function answer(
+  name: string,
+  args: Record<string, unknown>,
+  requestHeaders?: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<Answer> {
   // One send: a register's retry after a seat-open race lives in the gate (registergate.ts).
-  const { msg, got: reply } = await ask(name, args);
+  const { msg, got: reply } = await ask(name, args, requestHeaders, signal);
   let got = reply;
   if (!got) {
     if (args.spawned_for && !launchSeatHeld()) refuseClaim(words(SPAWNED_FOR).echo());

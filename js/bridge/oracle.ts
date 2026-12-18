@@ -27,6 +27,8 @@ import {
   saveOracleTurn,
 } from "./oracle-context.ts";
 import { composeOraclePrompt, decideOraclePlan, policyPlanForBranch } from "./oracle-decision.ts";
+import { localOracleReply, oracleEnginePath } from "./oracle-engine.ts";
+import { oracleErr } from "./oracle-error.ts";
 import {
   epistemicCeilingFromProvenance,
   guardOracleInnerCall,
@@ -57,14 +59,7 @@ import { isOracleCall, ORACLE_TOOL_NAME } from "./oracle-tool.ts";
 import { type CachedToolSchema } from "./toolsync.ts";
 import { type JsonRpcMessage } from "./types.ts";
 export { isOracleCall };
-
 const orientCache = new Map<string, { at: number; text: string }>();
-const oracleErr = (id: JsonRpcMessage["id"], text: string): JsonRpcMessage => ({
-  jsonrpc: "2.0",
-  id,
-  result: { isError: true, content: [{ type: "text", text }] },
-});
-
 export async function runOracleCall(
   msg: JsonRpcMessage,
   opts: {
@@ -74,6 +69,7 @@ export async function runOracleCall(
     authDir?: string;
     turnFingerprint?: string;
     sessionId?: string;
+    signal?: AbortSignal;
   } = {},
 ): Promise<JsonRpcMessage> {
   const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
@@ -127,6 +123,16 @@ export async function runOracleCall(
     show_refs: showRefs,
     client_context: baseContext,
   };
+  const enginePath = oracleEnginePath();
+  if (enginePath)
+    return localOracleReply(enginePath, { ...upArgs, why: why || what, context: ctx }, msg.id, {
+      trigger,
+      effectiveAuthDir,
+      ledgerSid,
+      combinedInquiry,
+      mindTarget: preMind.mindTarget,
+      signal: opts.signal,
+    });
   const settledUpstream = await handleUpstreamOracleReply(
     preMind.mindTarget ? null : await callUpstreamMediator(ORACLE_TOOL_NAME, upArgs, msg.id),
     msg.id,
@@ -144,7 +150,6 @@ export async function runOracleCall(
     },
   );
   if (settledUpstream) return settledUpstream;
-
   const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
   const allExplicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))];
   const [explicitIds, skippedLookIds] = [allExplicitIds.slice(0, 8), allExplicitIds.slice(8)];
