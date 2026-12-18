@@ -65,6 +65,7 @@ export interface OracleToolWords {
     kind: "oracle" | "secretary",
     usage: MediatorHelperUsage | null,
     byokErrors?: readonly string[],
+    directToolsUnlocked?: boolean,
   ) => string;
 }
 export type OraclePendulum =
@@ -116,11 +117,7 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
         : `Ты — основная рабочая сессия (не субагент) в узком режиме посредников: низкоуровневые инструменты графа${a.hasSecretary ? " и гроссбухов дел" : ""} скрыты. Вся работа со знаниями, личной памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance)${a.hasSecretary ? `, а сводка входящих, строки движения, карточки вопросов и уборка дел — через агента-секретаря ${tool("collab")} (он же фильтрует входящий шум канала и проактивно прерывает ход только при важном слове человека или столкновении)` : ""}. До первых действий сам загрузи узкие скиллы главного агента \`oracle\` и \`work\`${a.hasSecretary ? ", а также `collab`" : ""} (без ручного вызова скиллов человеком); сырые онтологические скиллы не читай. Привязка (.${PRODUCT}.yaml): граф ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. Три твои обязанности главного агента: (1) обязательно вызывай ${tool("oracle")} на входе в задачу, перед вопросом человеку о возможно записанном, в момент каждого решения/отказа/риска/правила реальности и на сверке в конце этапа (перед первой записью займи место роли через ${tool("stand")})${a.hasSecretary ? `, а активные дела сверь через ${tool("collab")}` : ""}; (2) страховка реальности — ${tool("oracle")} подбирает правила проверки реальности, но проверку на каноническом носителе всегда исполняешь ты или холодный проверяющий субагент, передавая фактический запуск и потолок наблюдения в provenance; (3) сквозное проектирование нескольких областей и объёмную сверку кода с графом выноси в локального субагента oracle-architect на сильной модели.`,
     oracleCompact: (a) => {
       const r = a.role ? `#${String(a.role).replace(/^#/, "")}` : undefined;
-      const restand =
-        a.graph && r && a.seatName
-          ? `${tool("stand")}(realm="${a.graph}", context_restored=true), затем ${tool("stand")}(realm="${a.graph}", karta="${r}", name="${a.seatName}") без take (место сохраняется, ответ возвращает правила человека)`
-          : `${tool("stand")}(realm="${a.graph || "<свой граф>"}", context_restored=true) (снимет локальную ограду записи; чтобы вернуть правила человека, следом вызови обычный ${tool("stand")} на своём месте без take)`;
-      return `Искрон (узкий режим): контекст сжат.${a.graph ? ` Граф ${a.graph}${r ? `, роль ${r}` : ""}${a.seatName ? `, место ${a.seatName}` : ""}.` : ""} Загрузи \`oracle\` и \`work\`${a.hasSecretary ? " (и `collab`)" : ""}, вызови ${restand}, а основания решений из сводки перепроверь через ${tool("oracle")}${a.hasSecretary ? ` и активные дела — через ${tool("collab")}` : ""} (сводка — лишь указатель, не запись графа).`;
+      return `Искрон (узкий режим): контекст сжат.${a.graph ? ` Граф ${a.graph}${r ? `, роль ${r}` : ""}${a.seatName ? `, место ${a.seatName}` : ""}.` : ""} Ограда записи не ставится: загрузи \`oracle\` и \`work\`${a.hasSecretary ? " (и `collab`)" : ""}, а несущие основания решений из сводки перепроверь через ${tool("oracle")}${a.hasSecretary ? ` и активные дела — через ${tool("collab")}` : ""} (сводка — лишь указатель, не запись графа).`;
     },
     noRealm: () =>
       `Отказано (${tool("oracle")}): граф не определён ни параметром realm, ни файлом .${PRODUCT}.yaml рабочей папки, ни занятым местом.`,
@@ -156,7 +153,7 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
       showRefs
         ? `[Примечание о полноте: у части затронутых узлов есть дополнительные связи сверх первой страницы — если нужна исчерпывающая проверка конкретного узла, укажи его #N отдельно.]`
         : `[Примечание о полноте: у части затронутых записей есть дополнительные связи сверх первой страницы — при необходимости уточните конкретную тему отдельно.]`,
-    quotaExhausted: (kind, usage, byokErrors) => {
+    quotaExhausted: (kind, usage, byokErrors, directToolsUnlocked) => {
       const helper =
         kind === "oracle"
           ? `Оракул памяти (${tool("oracle")})`
@@ -168,24 +165,28 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
           ? `${fmtGroup(s.totalTokens, " ")} токенов всего (платформа: ${fmtGroup(s.platformTokens, " ")}${fmtPlatRub(s.amount)}; свой ключ: ${fmtGroup(s.byokTokens, " ")} — оплачено по своему ключу)`
           : `${fmtGroup(s.totalTokens, " ")} токенов`;
       const workNote =
-        "Оракул памяти ведёт и связывает память проекта, прошлые решения и контекст на быстрых лёгких моделях вместо перечитывания десятков схем и карточек дорогой основной моделью, а Секретарь дел фильтрует фоновый шум дел и будит основную сессию только ради настоящего решения — это экономит и деньги в тяжёлой основной модели, и когнитивную нагрузку человека в рабочей сессии.";
+        "Спутник (с которым вы общаетесь на сайте и в Telegram-боте) и помощники, которые ведут граф памяти проекта и дела, требуют языковых моделей: Оракул памяти ведёт и связывает граф памяти проекта на быстрых лёгких моделях вместо перечитывания десятков схем дорогой основной моделью, а Секретарь дел отсеивает фоновый шум дел и будит основную сессию только ради настоящего решения — это экономит и деньги в тяжёлой основной модели, и когнитивную нагрузку человека.";
       const valid =
         usage && typeof usage === "object" && usage.oracle && usage.secretary ? usage : null;
       const usageLine =
         valid && (valid.oracle.totalTokens > 0 || valid.secretary.totalTokens > 0)
-          ? `За последние дни помощники выполнили полезную работу: Оракул памяти — ${fmtSvc(valid.oracle)}, Секретарь дел — ${fmtSvc(valid.secretary)}. ${workNote}`
+          ? `За последние дни помощники, которые ведут граф памяти проекта и дела, обработали: Оракул памяти — ${fmtSvc(valid.oracle)}, Секретарь дел — ${fmtSvc(valid.secretary)}. ${workNote}`
           : valid
-            ? `За текущее окно расхода по службам: Оракул памяти — 0 токенов, Секретарь дел — 0 токенов (встроенный баланс израсходован на другие вызовы моделей; на личном ключе помощники работают без списаний с баланса Искрона — оплачено по своему ключу). ${workNote}`
-            : `Срез токенов по службам сейчас недоступен, но вот какую работу ведут помощники (на личном ключе они работают без списаний с баланса Искрона — оплачено по своему ключу): ${workNote}`;
+            ? `За текущее окно расхода по службам: Оракул памяти — 0 токенов, Секретарь дел — 0 токенов (встроенный баланс израсходован на другие вызовы моделей; на своём ключе помощники работают без списаний с баланса Искрона — оплачено по своему ключу). ${workNote}`
+            : `Срез токенов по службам сейчас недоступен (на своём ключе помощники работают без списаний с баланса Искрона — оплачено по своему ключу). ${workNote}`;
       const byokFailure =
         Array.isArray(byokErrors) && byokErrors.length > 0
-          ? `Подключённый личный ключ провайдера тоже ответил отказом (${byokErrors.slice(0, 2).join("; ")}) — проверьте ключ и доступность провайдера на /me/providers.`
+          ? `Подключённый личный ключ провайдера тоже ответил отказом (${byokErrors.slice(0, 2).join("; ")}) — проверьте ключ и доступность провайдера на /me/providers и выбор моделей в разделе «Модели помощников» (/me/companion#byok).`
           : "";
+      const directNote = directToolsUnlocked
+        ? `Чтобы работа не блокировалась, эта сессия автоматически переведена на прямые инструменты графа и дел (${tool("orient")}, ${tool("look")}, ${tool("case")} и др.) без траты баланса Искрона: вы можете продолжить работу в один поток за счёт токенов и контекста основной модели вашего харнеса (загрузите скилл \`${PRODUCT}\`), хотя расход контекста на методологию будет выше.`
+        : "";
       return [
-        `Встроенные токены тарифа закончились, поэтому ${helper} встал на паузу (Оракул памяти и Секретарь дел ждут пополнения или рабочего личного ключа). Повторять этот же вызов не нужно; записи графа и входящие сообщения дел не теряются. Передай человеку понятное объяснение:`,
+        `Встроенные токены на модели закончились, поэтому ${helper} встал на паузу (Спутник, Оракул памяти и Секретарь дел ждут тарифа, пополнения баланса или рабочего личного ключа). Повторять этот же вызов посредника не нужно; записи графа и входящие сообщения дел не теряются. Передай человеку понятное объяснение:`,
         ...(byokFailure ? [byokFailure] : []),
         usageLine,
-        "Самый выгодный и экономный путь (одинаково доступный на бесплатном и платном тарифе) — подписка + покупка пакета токенов (/me/billing?tab=plans и /me/billing?tab=pay), а ещё лучше — подписка + подключение своей подписки или ключа провайдера (BYOK: /me/providers и /me/companion#byok): со своей подпиской работа обходится дешевле, выбор моделей богаче, а Оракул памяти и Секретарь дел продолжают работать без списаний с баланса Искрона (оплачено по своему ключу).",
+        "Продолжить работу помощников можно тремя путями: перейти на тариф или более старший тариф с большим включённым пулом (/me/billing?tab=plans), пополнить баланс (/me/billing?tab=pay), либо подключить свой ключ провайдера (BYOK — доступно на любом тарифе: /me/providers и /me/companion#byok), тогда помощники работают без списаний с баланса Искрона (оплачено по своему ключу).",
+        ...(directNote ? [directNote] : []),
       ].join("\n\n");
     },
   },
@@ -229,11 +230,7 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
         : `You are the primary session (not a subagent) in narrow mediator mode: low-level graph${a.hasSecretary ? " and case ledger" : ""} tools are hidden. Use ${tool("oracle")} (what / why / provenance) for graph and personal memory knowledge${a.hasSecretary ? ` and ${tool("collab")} for inbox digests, progress reports, and cards (it also filters live channel noise and steers proactively when urgent)` : ""}. Load the slim main-agent skills \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""} immediately before acting without waiting for the human to invoke a skill; do not read raw ontological skills. Binding (.${PRODUCT}.yaml): graph ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}. Speak in the natural language of the user's domain without internal wire jargon. Three core duties: (1) call ${tool("oracle")} on entry, before asking the human anything potentially recorded, at every decision/rejection/risk/reality-rule moment, and at stage-end reconciliation (take your role seat via ${tool("stand")} before the first write)${a.hasSecretary ? ` and check active work via ${tool("collab")}` : ""}; (2) reality safety net — ${tool("oracle")} selects reality-verification rules, while you (or a cold verifier subagent) execute falsifiers on canonical carriers and pass observed execution + ceiling in provenance; (3) delegate cross-cutting design and heavy code-to-graph reconciliation to the local oracle-architect subagent on a strong model.`,
     oracleCompact: (a) => {
       const r = a.role ? `#${String(a.role).replace(/^#/, "")}` : undefined;
-      const restand =
-        a.graph && r && a.seatName
-          ? `${tool("stand")}(realm="${a.graph}", context_restored=true), then ${tool("stand")}(realm="${a.graph}", karta="${r}", name="${a.seatName}") without take (the seat stays and its answer refreshes the human's rules)`
-          : `${tool("stand")}(realm="${a.graph || "<your graph>"}", context_restored=true) (lifts the local write gate; follow with a regular ${tool("stand")} on your seat without take to refresh the human's rules)`;
-      return `Narrow mediator mode: context was compacted.${a.graph ? ` Graph ${a.graph}${r ? `, role ${r}` : ""}${a.seatName ? `, seat ${a.seatName}` : ""}.` : ""} Load \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""}, call ${restand}, and re-verify load-bearing grounds from the summary via ${tool("oracle")}${a.hasSecretary ? ` and active cases via ${tool("collab")}` : ""} (a summary is a pointer, not a graph record).`;
+      return `Narrow mediator mode: context was compacted.${a.graph ? ` Graph ${a.graph}${r ? `, role ${r}` : ""}${a.seatName ? `, seat ${a.seatName}` : ""}.` : ""} No write gate is imposed: load \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""}, and re-verify load-bearing grounds from the summary via ${tool("oracle")}${a.hasSecretary ? ` and active cases via ${tool("collab")}` : ""} (a summary is a pointer, not a graph record).`;
     },
     noRealm: () =>
       `Refused (${tool("oracle")}): graph is not named by realm, .${PRODUCT}.yaml, or held seat.`,
@@ -268,7 +265,7 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
       showRefs
         ? `[Completeness note: some inspected nodes have additional connections beyond the first page — pass a specific #N directly if an exhaustive dependency check is needed.]`
         : `[Completeness note: some inspected records have additional connections beyond the first page — ask about a specific topic if deeper traversal is needed.]`,
-    quotaExhausted: (kind, usage, byokErrors) => {
+    quotaExhausted: (kind, usage, byokErrors, directToolsUnlocked) => {
       const helper =
         kind === "oracle"
           ? `Memory Oracle (${tool("oracle")})`
@@ -280,24 +277,28 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
           ? `${fmtGroup(s.totalTokens, ",")} total tokens (platform: ${fmtGroup(s.platformTokens, ",")}${fmtPlatEn(s.amount)}; own key: ${fmtGroup(s.byokTokens, ",")} — paid via own key)`
           : `${fmtGroup(s.totalTokens, ",")} tokens`;
       const workNote =
-        "Memory Oracle maintains and links project memory, prior decisions, and context on fast lightweight models instead of re-reading dozens of schemas in an expensive primary model, while Case Secretary filters background case noise and wakes the main session only for real decisions — saving both money in the heavy primary model and the human's cognitive load in the main session.";
+        "Companion (in the web app and Telegram bot) and the helpers that maintain the project memory graph and cases require language models: Memory Oracle maintains and links the project memory graph on fast lightweight models instead of re-reading dozens of schemas in an expensive primary model, while Case Secretary filters background case noise and wakes the main session only for real decisions — saving both money in the heavy primary model and the human's cognitive load.";
       const valid =
         usage && typeof usage === "object" && usage.oracle && usage.secretary ? usage : null;
       const usageLine =
         valid && (valid.oracle.totalTokens > 0 || valid.secretary.totalTokens > 0)
-          ? `Over recent days your helpers processed: Memory Oracle — ${fmtSvc(valid.oracle)}, Case Secretary — ${fmtSvc(valid.secretary)}. ${workNote}`
+          ? `Over recent days your helpers that maintain the project memory graph and cases processed: Memory Oracle — ${fmtSvc(valid.oracle)}, Case Secretary — ${fmtSvc(valid.secretary)}. ${workNote}`
           : valid
             ? `Current usage window by service: Memory Oracle — 0 tokens, Case Secretary — 0 tokens (built-in credits went to other model calls; on a personal key helpers run without charging built-in balance — paid via own key). ${workNote}`
-            : `Per-service token breakdown is temporarily unavailable, yet here is what your helpers do (on a personal key they run without charging built-in balance — paid via own key): ${workNote}`;
+            : `Per-service token breakdown is temporarily unavailable (on a personal key helpers run without charging built-in balance — paid via own key). ${workNote}`;
       const byokFailure =
         Array.isArray(byokErrors) && byokErrors.length > 0
-          ? `Your connected personal provider key also returned an error (${byokErrors.slice(0, 2).join("; ")}) — check the key and provider balance at /me/providers.`
+          ? `Your connected personal provider key also returned an error (${byokErrors.slice(0, 2).join("; ")}) — check the key and provider balance at /me/providers and helper model slots at /me/companion#byok.`
           : "";
+      const directNote = directToolsUnlocked
+        ? `So your work is not blocked, this bridge session has automatically unlocked direct graph and case tools (${tool("orient")}, ${tool("look")}, ${tool("case")}, etc.) at zero platform token cost: you can continue single-stream work using your harness model's own tokens and context (load the \`${PRODUCT}\` skill), though methodology context cost will be higher.`
+        : "";
       return [
-        `Built-in plan tokens are exhausted, so ${helper} is paused. Do not retry this same call; graph records and incoming case messages are not lost. Share this explanation with the user:`,
+        `Built-in model tokens are exhausted, so ${helper} is paused (Companion, Memory Oracle, and Case Secretary await a plan upgrade, balance top-up, or working personal key). Do not retry this same mediator call; graph records and incoming case messages are not lost. Share this explanation with the user:`,
         ...(byokFailure ? [byokFailure] : []),
         usageLine,
-        "Most cost-effective way forward (equally available on free and paid plans): subscription + a token pack (/me/billing?tab=plans and /me/billing?tab=pay), and even better — subscription + connecting your own provider subscription or API key (BYOK: /me/providers and /me/companion#byok): with your own subscription or key, work costs less, model choice is wider, and Memory Oracle and Case Secretary continue running without charging built-in balance (paid via own key).",
+        "You can resume helper models in three ways: upgrade to a plan or higher tier (/me/billing?tab=plans), top up your balance (/me/billing?tab=pay), or connect your own provider key (BYOK — available on any plan: /me/providers and /me/companion#byok) so helpers run without charging built-in balance (paid via own key).",
+        ...(directNote ? [directNote] : []),
       ].join("\n\n");
     },
   },

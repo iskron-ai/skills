@@ -7,8 +7,10 @@ import {
   chatCompletionOf,
   type ChatMessage,
   type ChatToolDef,
+  type CompanionProfile,
   completeChat,
   listModels,
+  myCompanion,
 } from "../shared/api/models.ts";
 import { words } from "../shared/lang.ts";
 import { envOf } from "../shared/scope.ts";
@@ -50,9 +52,7 @@ export class ModelFallbackExhaustedError extends Error {
   }
 }
 
-const LIGHT_BYOK_RE = /(?:flash|mini|lite|haiku|cheapest|routines)/i;
-
-// Per #1772 v12 and #4097 v4, every `@<provider>/<model>` identifier in `/models/v1/models`
+// Per #1772 v12 and #4097 v5, every `@<provider>/<model>` identifier in `/models/v1/models`
 // belongs to a personal BYOK provider of the caller; platform identifiers never carry `@`.
 export function isPersonalByokModel(id: string): boolean {
   return /^@[^/\s]+\/\S+/.test(id.trim());
@@ -89,8 +89,13 @@ interface DeadChatModelEntry {
 }
 
 const catalogCache = new Map<string, { at: number; ids: Set<string> }>();
+const companionCache = new Map<
+  string,
+  { at: number; fetched: boolean; profile: CompanionProfile | null }
+>();
 const deadChatModels = new Map<string, DeadChatModelEntry>();
 const CATALOG_TTL_MS = 5 * 60_000;
+const COMPANION_TTL_MS = 60_000;
 const DEAD_HTTP_STATUSES = new Set([400, 401, 403, 404, 410]);
 const LIMIT_REFUSAL_RE =
   /weekly\/monthly limit exhausted|limit exhausted|insufficient_quota|subscription_expired|quota_exceeded|rate_limit/i;
@@ -100,6 +105,7 @@ const tokenCacheKey = (token: string): string => patShaOf(token) ?? "anon";
 
 export function resetOracleRouterCaches(): void {
   catalogCache.clear();
+  companionCache.clear();
   deadChatModels.clear();
 }
 
@@ -191,37 +197,90 @@ async function catalogFor(base: string, token: string): Promise<Set<string> | nu
   return ids;
 }
 
-function orderedTierFallbacks(tier: ModelTier, available: Set<string> | null): string[] {
+async function companionFor(
+  base: string,
+  token: string,
+): Promise<{ fetched: boolean; profile: CompanionProfile | null }> {
+  const cacheKey = `${base}::${tokenCacheKey(token)}`;
+  const cached = companionCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < COMPANION_TTL_MS) {
+    return { fetched: cached.fetched, profile: cached.profile };
+  }
+  const res = await myCompanion(base, {
+    headers: {
+      authorization: `Bearer ${token}`,
+      "user-agent": `${CFG.clientName}/${BUILD}`,
+    },
+    signal: AbortSignal.timeout(4_000),
+  }).catch(() => null);
+  if (!res?.ok) {
+    const miss = { at: Date.now(), fetched: false, profile: null };
+    companionCache.set(cacheKey, miss);
+    return { fetched: false, profile: null };
+  }
+  const profile = await res.json().catch(() => null);
+  const entry = { at: Date.now(), fetched: profile !== null, profile };
+  companionCache.set(cacheKey, entry);
+  return { fetched: entry.fetched, profile };
+}
+
+function slotPairFor(
+  profile: CompanionProfile | null,
+  usageSource?: UsageSource,
+): { primary: string | null; backup: string | null } {
+  const slotKey = usageSource?.startsWith("secretary.") ? "secretary" : "oracle";
+  const slot = profile?.slots?.[slotKey];
+  const primary = slot?.model ?? (slot === undefined ? (profile?.model ?? null) : null);
+  const backup = slot?.backup_model ?? null;
+  return { primary: primary || null, backup: backup || null };
+}
+
+function orderedTierFallbacks(
+  tier: ModelTier,
+  available: Set<string> | null,
+  allowTierByokSuffix = true,
+): string[] {
   const prefs = TIER_PREFERENCES[tier];
   const platformPrefs = prefs.filter((id) => !isPersonalByokModel(id));
   if (!available || !available.size)
     return (platformPrefs.length ? platformPrefs : prefs).slice(0, 3);
-  const matched = prefs.filter((id) => available.has(id));
-  let baseList: string[];
-  if (matched.length) baseList = matched;
-  else {
-    const bySuffix = prefs.flatMap((want) => {
-      const bare = want.replace(/^@[^/]+\//, "");
-      return [...available].filter((have) => have === bare || have.endsWith(`/${bare}`));
-    });
-    baseList = bySuffix.length
-      ? [...new Set(bySuffix)]
-      : (platformPrefs.length ? platformPrefs : prefs).slice(0, 2);
+  const matchedPlatform = platformPrefs.filter((id) => available.has(id));
+  if (!allowTierByokSuffix) {
+    return matchedPlatform.length ? matchedPlatform : platformPrefs.slice(0, 2);
   }
-  // Put non-BYOK platform models first so personal BYOK models are ordered consistently
-  // (light BYOK first, then remaining BYOK) unless already matched in order.
-  const basePlatform = baseList.filter((id) => !isPersonalByokModel(id));
-  const seen = new Set(basePlatform);
-  const byok = [...available].filter((id) => isPersonalByokModel(id) && !seen.has(id));
-  const light = byok.filter((id) => LIGHT_BYOK_RE.test(id));
-  const rest = byok.filter((id) => !LIGHT_BYOK_RE.test(id));
-  return [...basePlatform, ...light, ...rest];
+  // Legacy servers without /models/v1/me/companion: only match explicit tier preference suffixes,
+  // never scrape arbitrary @provider/* models (haiku, nova-lite, opus) from /models/v1/models (#13164 v11).
+  const byokTierMatches = prefs.flatMap((want) => {
+    const bare = want.replace(/^@[^/]+\//, "");
+    return [...available].filter((have) => isPersonalByokModel(have) && have.endsWith(`/${bare}`));
+  });
+  if (matchedPlatform.length || byokTierMatches.length) {
+    return [...new Set([...matchedPlatform, ...byokTierMatches])];
+  }
+  return platformPrefs.slice(0, 2);
 }
 
-export function candidatesForTier(tier: ModelTier, available: Set<string> | null): string[] {
+export function candidatesForTier(
+  tier: ModelTier,
+  available: Set<string> | null,
+  opts?: {
+    companionFetched?: boolean;
+    slot?: { primary: string | null; backup: string | null };
+  },
+): string[] {
   const pinned = envOf(envName(TIER_ENV[tier]))?.trim();
-  const ordered = orderedTierFallbacks(tier, available);
-  return pinned ? [pinned, ...ordered.filter((id) => id !== pinned)] : ordered;
+  const ordered = orderedTierFallbacks(tier, available, !opts?.companionFetched);
+  const slot = opts?.slot;
+  const head: string[] = [];
+  if (pinned) head.push(pinned);
+  if (slot?.primary) head.push(slot.primary);
+  else if (slot?.backup && ordered.length > 0 && !isPersonalByokModel(ordered[0])) {
+    // When primary is "site default" (null) and backup is set (#13164 v11), try the primary
+    // platform default first and place the chosen backup immediately behind it so a 402 steps straight to backup.
+    head.push(ordered[0]);
+  }
+  if (slot?.backup) head.push(slot.backup);
+  return [...new Set([...head, ...ordered])];
 }
 
 export interface TierCompletionResult {
@@ -251,8 +310,15 @@ export async function completeWithTier(
   let sawPlatform402 = false;
 
   for (const base of bases) {
-    const available = await catalogFor(base, token);
-    const allCandidates = candidatesForTier(tier, available);
+    const [available, companion] = await Promise.all([
+      catalogFor(base, token),
+      companionFor(base, token),
+    ]);
+    const slot = slotPairFor(companion.profile, opts.usageSource);
+    const allCandidates = candidatesForTier(tier, available, {
+      companionFetched: companion.fetched,
+      slot,
+    });
     const skippedErrors: string[] = [];
     const skippedByokErrors: string[] = [];
     const liveCandidates: string[] = [];

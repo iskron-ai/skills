@@ -11,6 +11,7 @@ import {
 import { myServiceUsage, type ServiceUsageItem } from "../shared/api/money.ts";
 import { words } from "../shared/lang.ts";
 import { BUILD } from "./build.ts";
+import { isDirectFallbackUnlocked, unlockDirectToolsOnQuota } from "./capabilities.ts";
 import { CFG } from "./config.ts";
 import {
   ModelFallbackExhaustedError,
@@ -21,7 +22,7 @@ import {
   type UsageSurface,
 } from "./oracle-router.ts";
 import { finalizeUpstreamOracleReply, recordOracleTrace } from "./oracle-schemas.ts";
-import { log } from "./streams.ts";
+import { emit, log } from "./streams.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
 const USAGE_TIMEOUT_MS = 2_500;
@@ -181,8 +182,17 @@ export async function quotaExhaustedReply(
   byokErrors?: readonly string[],
 ): Promise<JsonRpcMessage> {
   if (trace) recordOracleTrace(trace);
+  const bgTrigger = trace?.trigger === "user_word" || trace?.trigger === "session_end";
+  if (!bgTrigger && unlockDirectToolsOnQuota()) {
+    emit({ jsonrpc: "2.0", method: "notifications/tools/list_changed", params: {} });
+  }
   const usage = await fetchMediatorHelperUsage();
-  const text = words(ORACLE_WORDS).quotaExhausted(kind, usage, byokErrors);
+  const text = words(ORACLE_WORDS).quotaExhausted(
+    kind,
+    usage,
+    byokErrors,
+    isDirectFallbackUnlocked(),
+  );
   return {
     jsonrpc: "2.0",
     id,

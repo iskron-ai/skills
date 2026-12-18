@@ -133,16 +133,57 @@ export function chatCompletionOf(v: unknown): ChatCompletion | null {
   };
 }
 
-/** Non-secret companion preferences from GET /models/v1/me/companion (#13171, #13173). */
+/** One primary + backup model pair for a helper slot (#13161, #13164). */
+export interface CompanionModelSlot {
+  model?: string | null;
+  backup_model?: string | null;
+}
+
+export type CompanionSlotName = "companion" | "summary" | "oracle" | "secretary";
+
+/** Non-secret companion preferences from GET /models/v1/me/companion (#13161, #13171, #13173). */
 export interface CompanionProfile {
   flow_mode?: "mediated" | "classic";
+  model?: string | null;
+  slots?: Partial<Record<CompanionSlotName, CompanionModelSlot>>;
 }
+
+const nullableStr = (v: unknown): string | null | undefined =>
+  v === null ? null : typeof v === "string" && v.trim() ? v.trim() : undefined;
+
+function slotOf(v: unknown): CompanionModelSlot | undefined {
+  const x = rowOf(v);
+  if (!x) return undefined;
+  const model = nullableStr(x.model);
+  const backup = nullableStr(x.backup_model);
+  if (model === undefined && backup === undefined) return undefined;
+  return {
+    ...(model !== undefined ? { model } : {}),
+    ...(backup !== undefined ? { backup_model: backup } : {}),
+  };
+}
+
 export function companionProfileOf(v: unknown): CompanionProfile | null {
   const x = rowOf(v);
   if (!x) return null;
   const inner = rowOf(x.companion) ?? rowOf(x.data) ?? x;
   const fm = str(inner.flow_mode);
-  return fm === "mediated" || fm === "classic" ? { flow_mode: fm } : {};
+  const rootModel = nullableStr(inner.model);
+  const rawSlots = rowOf(inner.slots);
+  let slots: Partial<Record<CompanionSlotName, CompanionModelSlot>> | undefined;
+  if (rawSlots) {
+    const parsed: Partial<Record<CompanionSlotName, CompanionModelSlot>> = {};
+    for (const key of ["companion", "summary", "oracle", "secretary"] as const) {
+      const s = slotOf(rawSlots[key]);
+      if (s) parsed[key] = s;
+    }
+    if (Object.keys(parsed).length > 0) slots = parsed;
+  }
+  return {
+    ...(fm === "mediated" || fm === "classic" ? { flow_mode: fm } : {}),
+    ...(rootModel !== undefined ? { model: rootModel } : {}),
+    ...(slots ? { slots } : {}),
+  };
 }
 /** GET /models/v1/me/companion — read the caller's companion flow_mode preference. */
 export function myCompanion(base: string, init: Init): Promise<Answer<CompanionProfile | null>> {

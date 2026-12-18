@@ -3,7 +3,7 @@ import { CONTEXT_DOOR, CONTEXT_GATE, method, tool } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { scoped } from "../shared/scope.ts";
 import { readsOnly } from "../shared/toolreads.ts";
-import { hasOracle } from "./capabilities.ts";
+import { hasOracle, isNarrowOracle } from "./capabilities.ts";
 import {
   beginRecovery,
   currentRecovery as current,
@@ -49,6 +49,13 @@ export async function observeContext(p: Record<string, unknown>): Promise<void> 
     next.context > previous.context / 2
   )
     return;
+  if (isNarrowOracle()) {
+    // Narrow mediator sessions hold no raw ontology tools (#13393): refresh human rules
+    // on the next mediator/stand turn without locking mediator tools.
+    armRestored();
+    forgetGiven();
+    return;
+  }
   beginRecovery(next.seat);
 }
 
