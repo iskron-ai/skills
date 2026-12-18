@@ -16,8 +16,11 @@ export async function withOracleCancellation<T>(
   }
 }
 
-export function cancelOracle(msg: JsonRpcMessage): void {
-  if (msg.method !== "notifications/cancelled") return;
+export function cancelOracle(msg: JsonRpcMessage): boolean {
+  if (msg.method !== "notifications/cancelled") return false;
   const id: unknown = msg.params?.requestId;
-  if (typeof id === "string" || typeof id === "number") state.calls.get(id)?.abort();
+  const active = typeof id === "string" || typeof id === "number" ? state.calls.get(id) : undefined;
+  if (!active) return false;
+  active.abort();
+  return true;
 }

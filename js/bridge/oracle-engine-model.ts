@@ -38,7 +38,10 @@ export function engineModelPort(sessionKey: string, trigger?: OracleTrigger): Mo
     const res = await myCompanion(base, {
       headers: { authorization: `Bearer ${token}`, "user-agent": `${CFG.clientName}/${BUILD}` },
       signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
-    }).catch(() => null);
+    }).catch((e: unknown) => {
+      if (signal.aborted) throw e;
+      return null;
+    });
     const profile = res?.ok ? await res.json().catch(() => null) : null;
     const entry = { fetched: profile !== null, profile };
     companionByBase.set(base, entry);
@@ -90,10 +93,17 @@ export function engineModelPort(sessionKey: string, trigger?: OracleTrigger): Mo
         for (const model of queue.filter((m) => !dead.has(m))) {
           signal.throwIfAborted();
           const personal = isPersonalByokModel(model);
-          if (platform402Bases.has(base) && !personal) continue;
+          if (platform402Bases.has(base) && !personal) {
+            sawPlatform402 = true;
+            recordErr(`${model} (skipped: platform 402 on base)`, false);
+            continue;
+          }
+          const maxTokens = disableThinking
+            ? request.maxOutputTokens
+            : Math.max(request.maxOutputTokens, 1024);
           const res = await sendEngineCompletion(
             base,
-            { model, messages, max_tokens: request.maxOutputTokens },
+            { model, messages, max_tokens: maxTokens },
             headers,
             disableThinking,
             signal,
@@ -103,7 +113,10 @@ export function engineModelPort(sessionKey: string, trigger?: OracleTrigger): Mo
             return null;
           });
           if (!res) continue;
-          const rawBody = await res.text().catch(() => "");
+          const rawBody = await res.text().catch((e: unknown) => {
+            if (signal.aborted) throw e;
+            return "";
+          });
           if (!res.ok) {
             recordErr(`${model} (HTTP ${res.status}: ${extractErrorDetail(rawBody)})`, personal);
             if (res.status === 402 && !personal) {

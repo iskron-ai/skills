@@ -41,7 +41,7 @@ export function parseEngineModelResult(
 ): ModelGenerateResult | null {
   const parsed = chatCompletionOf(parseJson(rawBody));
   const text = parsed?.choices[0]?.message.content;
-  if (typeof text !== "string" || !text.length) return null;
+  if (typeof text !== "string" || !text.trim()) return null;
   return {
     text,
     model: parsed?.model || fallbackModel,

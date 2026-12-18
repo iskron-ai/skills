@@ -122,7 +122,7 @@ function withNotice(reply: JsonRpcMessage): JsonRpcMessage {
 
 // Deliver with one auth/session retry; final failures always answer the request id.
 export async function deliver(msg: JsonRpcMessage, initialized?: () => void): Promise<void> {
-  cancelOracle(msg);
+  if (cancelOracle(msg)) return;
   const listed = msg?.method === "tools/list" ? watchHarnessListing(msg, emit) : null;
   try {
     await deliverOne(msg, initialized);

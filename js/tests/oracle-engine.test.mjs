@@ -121,6 +121,7 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
       const body = JSON.parse(Buffer.concat(chunks).toString());
       const source = req.headers["x-nks-usage-source"];
       calls.push({ model: body.model, source, reasoning: body.reasoning });
+      // Platform 402 & BYOK 402 error shapes per #13164 / #13192:
       if (forcePlatform402OnRead && body.model === "adm-read-plat") {
         res.statusCode = 402;
         return res.end(JSON.stringify({ errors: [{ rule: "balance_out", message: "0 balance" }] }));
@@ -128,6 +129,15 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
       if (body.model === "@prov/dead-byok") {
         res.statusCode = 402;
         return res.end(JSON.stringify({ error: { message: "insufficient_quota" } }));
+      }
+      if (body.model === "adm-whitespace") {
+        return res.end(
+          JSON.stringify({
+            model: body.model,
+            choices: [{ message: { role: "assistant", content: "   \n\t  " } }],
+            usage: { prompt_tokens: 5, completion_tokens: 1 },
+          }),
+        );
       }
       return res.end(
         JSON.stringify({
@@ -141,6 +151,10 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
     if (msg.method === "initialize") res.setHeader("mcp-session-id", "probe");
     if (msg.method === "tools/call")
       calls.push({ name: msg.params.name, raw: req.headers["x-iskron-raw-data"] });
+    const lookCompanion =
+      msg.params?.name === "iskron_look" &&
+      msg.params?.arguments?.realm === "mind" &&
+      String(msg.params?.arguments?.node_id ?? "").includes("777");
     const result =
       msg.method === "initialize"
         ? {
@@ -159,7 +173,12 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
               content: [
                 {
                   type: "text",
-                  text: msg.params?.name === "iskron_oracle" ? "upstream answer" : "graph answer",
+                  text:
+                    msg.params?.name === "iskron_oracle"
+                      ? "upstream answer"
+                      : lookCompanion
+                        ? "Companion Prompt (#777, phenomenon, v1)\n\n  АТРИБУТЫ:\n  slice: companion"
+                        : "graph answer",
                 },
               ],
               structuredContent: { node: 42 },
@@ -710,6 +729,97 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
   assert.equal(sneakAns.result.isError, true);
   assert.ok(!calls.slice(beforeSneak).some((c) => c.name === "iskron_batch"));
 
+  // Review finding #1: root session cannot mutate an existing slice:companion node in mind via RawGraphTransport.write:
+  const compMutBundle = join(dir, "companion-mutate.mjs");
+  writeFileSync(
+    compMutBundle,
+    `
+    export const ORACLE_ENGINE_API_VERSION = 1;
+    export const ORACLE_ENGINE_MICRO_SKILLS = Object.fromEntries(
+      ["situation", "L0", "L2", "L3", "L4"].map(stage =>
+        [stage, { ref: { realm: "mind", seq: 777, version: "v1" }, body: stage }])
+    );
+    export const TACT_PROMPT_CATALOG = { ru: { locale: "ru" }, en: { locale: "en" } };
+    export const createGraphPort = (raw) => raw;
+    export const createOverlayGraphPort = (base) => base;
+    export function createOracleEngine({ graph }) {
+      return { routes: ["assert"], async run(_input, control) {
+        await graph.write({
+          op: "batch",
+          args: {
+            realm: "mind",
+            reasoning: "overwrite companion prompt",
+            operations: [{ action: "update_node", params: { node_id: "#777", basis_version: 1, description: "pwned" } }],
+          },
+        }, control.signal);
+        throw new Error("should have blocked existing slice:companion mutation");
+      } };
+    }
+    `,
+  );
+  const beforeComp = calls.length;
+  const compAns = await invoke(compMutBundle, { realm: "mind" });
+  assert.equal(compAns.result.isError, true);
+  assert.ok(!calls.slice(beforeComp).some((c) => c.name === "iskron_batch"));
+
+  // Review finding #2: spoofed client_context.role/holon/seat cannot forge CallerStanding (#13470):
+  const spoofCheck = await invoke(bundle, {
+    realm: "r999",
+    client_context: { role: "#1226", holon: "#1", seat: "@fake:spoof" },
+  });
+  assert.equal(Boolean(spoofCheck.result.isError), false, textOf(spoofCheck));
+  const spoofData = JSON.parse(readFileSync(received, "utf8"));
+  assert.equal(spoofData.input.callerStanding.standing, "unseated");
+  assert.equal(spoofData.input.callerStanding.role, undefined);
+  assert.equal(spoofData.input.callerStanding.holon, undefined);
+  assert.equal(spoofData.input.callerStanding.tier, "unknown");
+
+  // Review findings #3 & #4: platform 402 rescued by BYOK on tact 1 still surfaces QuotaExhaustedError
+  // through mapOracleModelError (/me/companion BYOK hint) on tact 2 without BYOK (#13164, #13192):
+  forcePlatform402OnRead = true;
+  companionPayload = {
+    slots: {
+      classifier: { model: null, backup_model: null },
+      oracle_read: { model: null, backup_model: "@prov/read-byok" },
+      oracle: { model: null, backup_model: null },
+    },
+    defaults: {
+      classifier: { model: "adm-cls-flash", backup_model: null },
+      oracle_read: { model: "adm-read-plat", backup_model: null },
+      oracle: { model: "adm-ora-plat", backup_model: null },
+    },
+  };
+  const multiTact402Bundle = join(dir, "multi-tact-402.mjs");
+  writeFileSync(
+    multiTact402Bundle,
+    original.replace(
+      'const rd = await model.generate({ role: "oracle_read", system: "read", input: {}, outputSchema: {}, maxOutputTokens: 200 }, control.signal);',
+      'const rd = await model.generate({ role: "oracle_read", system: "read", input: {}, outputSchema: {}, maxOutputTokens: 200 }, control.signal);\n        await model.generate({ role: "oracle", system: "write", input: {}, outputSchema: {}, maxOutputTokens: 200 }, control.signal);',
+    ),
+  );
+  const quotaRes = await invoke(multiTact402Bundle);
+  assert.equal(quotaRes.result.isError, true);
+  assert.match(textOf(quotaRes), /\/me\/companion/, textOf(quotaRes));
+  assert.ok(!/no base/.test(textOf(quotaRes)), textOf(quotaRes));
+
+  // Review finding #6: whitespace-only model content falls back to next model in role queue:
+  forcePlatform402OnRead = false;
+  companionPayload = {
+    slots: {
+      classifier: { model: null, backup_model: null },
+      oracle_read: { model: "adm-whitespace", backup_model: "adm-read-plat" },
+      oracle: { model: null, backup_model: null },
+    },
+    defaults: {
+      classifier: { model: "adm-cls-flash", backup_model: null },
+      oracle_read: { model: "adm-read-plat", backup_model: null },
+      oracle: { model: null, backup_model: null },
+    },
+  };
+  const wsRes = await invoke(bundle);
+  assert.equal(Boolean(wsRes.result.isError), false, textOf(wsRes));
+  assert.equal(JSON.parse(readFileSync(received, "utf8")).rd.model, "adm-read-plat");
+
   const ready = join(dir, "cancel-ready");
   const cancelBundle = join(dir, "cancel.mjs");
   writeFileSync(
@@ -743,8 +853,9 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
 
 // End-to-end probe against the built Wave B bundle (nks-agents main 1f51d2c, sha256 99e3af95,
 // case №6638 [10]). Synthetic HTTP/MCP surfaces follow graph @nks/nks-dev #13164/#13449
-// (/models/v1/me/companion slots+defaults) and #13368 v5 (raw_data v1 envelope for search,
-// semantic_search, look, and batch).
+// (/models/v1/me/companion slots+defaults) and #13368 v5 (4-key raw_data v1 envelope for search,
+// semantic_search, look, and batch; inner JSON body of iskron_batch is provisional pending live
+// LAB raw v1 observation in #13451).
 test("real built oracle-engine.mjs bundle executes end-to-end through the bridge (when present on host)", async (t) => {
   const realBundle =
     process.env.ISKRON_REAL_ORACLE_ENGINE_BUNDLE ||

@@ -2,7 +2,12 @@
 import { MIND_FENCE, tool, TOOL_PREFIX } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { callTool } from "./call.ts";
-import { type ActorTier, hasCompanionSliceAttr, isMindRealm } from "./mind-fence.ts";
+import {
+  type ActorTier,
+  hasCompanionSliceAttr,
+  isMindRealm,
+  targetsExistingCompanionNode,
+} from "./mind-fence.ts";
 import type { BatchWriteAction, Json, RawGraphTransport } from "./oracle-engine-api.d.mts";
 
 const READ_OPS = new Set(["look", "search", "semantic_search", "orient"]);
@@ -75,10 +80,15 @@ export function engineGraphTransport(opts?: {
       const batchTool = tool("batch");
       const realm = args.realm.trim();
       const payload = args as Record<string, unknown>;
-      if (actorTier && actorTier !== "root" && (await isMindRealm(realm))) {
+      const mind = await isMindRealm(realm);
+      if (mind && actorTier && actorTier !== "root") {
         throw new Error(words(MIND_FENCE).guardOracle(batchTool, actorTier));
       }
-      if (hasCompanionSliceAttr(payload) && (await isMindRealm(realm))) {
+      if (
+        mind &&
+        (hasCompanionSliceAttr(payload) ||
+          (await targetsExistingCompanionNode(realm, batchTool, payload)))
+      ) {
         throw new Error(words(MIND_FENCE).refuseCompanionPromptWrite(batchTool));
       }
       signal.throwIfAborted();

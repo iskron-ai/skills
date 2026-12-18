@@ -309,6 +309,10 @@ async function postOnceInner(
       return send();
     });
   } catch (e) {
+    if (signal?.aborted) {
+      gate.knock.release();
+      throw e;
+    }
     const err = e as { name?: string };
     const timedOut = err.name === "TimeoutError";
     // Node says only «fetch failed» and keeps the cause in cause.code; the code

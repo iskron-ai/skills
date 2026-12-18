@@ -29,9 +29,9 @@ export function buildCallerStanding(
   },
   allowWrite = true,
 ): OracleBundle.CallerStanding {
-  const role = parseNodeRef(input.realm, input.client_context.role || input.context.role);
-  const holon = parseNodeRef(input.realm, input.client_context.holon || input.context.holon);
-  const standing = (input.client_context.seat || input.context.seat || "").trim() || "unseated";
+  const role = parseNodeRef(input.realm, input.context.role);
+  const holon = parseNodeRef(input.realm, input.context.holon);
+  const standing = (input.context.seat || "").trim() || "unseated";
   const tier: NonNullable<OracleBundle.CallerStanding["tier"]> =
     input.client_context.actor_tier === "subagent" ||
     input.client_context.actor_tier === "spawned_worker"

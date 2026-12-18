@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { envName, method } from "../delivery/index.ts";
 import { lang } from "../shared/lang.ts";
 import { envOf } from "../shared/scope.ts";
+import { mapOracleModelError } from "./mediator-quota.ts";
 import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
 import {
   type OracleClientContext,
@@ -22,6 +23,7 @@ import {
   usedModelsOf,
   writtenNodesOf,
 } from "./oracle-engine-result.ts";
+import { QuotaExhaustedError } from "./oracle-router.ts";
 import { extractRefs, recordOracleTrace } from "./oracle-schemas.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
@@ -136,13 +138,8 @@ export async function localOracleReply(
       },
     };
   } catch (e) {
-    return {
-      jsonrpc: "2.0",
-      id,
-      result: {
-        isError: true,
-        content: [{ type: "text", text: `${envName("ORACLE_ENGINE_PATH")}=${path}: ${String(e)}` }],
-      },
-    };
+    if (e instanceof QuotaExhaustedError) return mapOracleModelError(id, e);
+    const text = `${envName("ORACLE_ENGINE_PATH")}=${path}: ${String(e)}`;
+    return { jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text }] } };
   }
 }
