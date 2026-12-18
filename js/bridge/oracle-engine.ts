@@ -13,8 +13,15 @@ import {
 } from "./oracle-context.ts";
 import type { TraceEvent } from "./oracle-engine-api.d.mts";
 import { engineGraphTransport } from "./oracle-engine-graph.ts";
-import { buildCallerStanding, isRoutingReceipt, loadOracleBundle } from "./oracle-engine-load.ts";
+import { buildCallerStanding, loadOracleBundle } from "./oracle-engine-load.ts";
 import { engineModelPort } from "./oracle-engine-model.ts";
+import {
+  assertSuccessResult,
+  buildEngineTelemetry,
+  isRoutingReceipt,
+  usedModelsOf,
+  writtenNodesOf,
+} from "./oracle-engine-result.ts";
 import { extractRefs, recordOracleTrace } from "./oracle-schemas.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
@@ -40,14 +47,20 @@ export async function localOracleReply(
     effectiveAuthDir: string;
     ledgerSid: string | null | undefined;
     combinedInquiry: string;
-    provenance: string;
+    mindTarget?: boolean;
     signal?: AbortSignal;
   },
 ): Promise<JsonRpcMessage> {
   const started = Date.now();
   try {
     const bundle = await loadOracleBundle(path, input.context.dir);
-    const graph = bundle.createGraphPort(engineGraphTransport(), { rawDataVersion: "v1" });
+    const graph = bundle.createGraphPort(
+      engineGraphTransport({
+        allowWrite: !opts.mindTarget,
+        actorTier: input.client_context.actor_tier,
+      }),
+      { rawDataVersion: "v1" },
+    );
     const engine = bundle.createOracleEngine({
       graph,
       model: engineModelPort(input.context.sessionKey, opts.trigger),
@@ -64,7 +77,7 @@ export async function localOracleReply(
         provenance: input.provenance,
         language: lang(),
         showRefs: input.show_refs,
-        callerStanding: buildCallerStanding(input),
+        callerStanding: buildCallerStanding(input, !opts.mindTarget),
       },
       {
         signal: opts.signal ?? new AbortController().signal,
@@ -84,43 +97,29 @@ export async function localOracleReply(
         },
       };
     }
-    if (
-      (result.kind !== "answer" && result.kind !== "absence" && result.kind !== "fallback") ||
-      typeof result.text !== "string"
-    ) {
-      throw new Error("invalid oracle-engine result");
-    }
-    const usedModels = [
-      ...new Set(
-        [...trace, ...(result.trace ?? [])]
-          .map((e) => e.model)
-          .filter((m): m is string => typeof m === "string" && m.length > 0),
-      ),
-    ];
+    const ok = assertSuccessResult(result);
+    const usedModels = usedModelsOf(trace, ok.trace);
     if (opts.trigger === "tool")
       markPendingTurnAnswered(opts.effectiveAuthDir, input.context.dir, opts.ledgerSid);
     const nowIso = new Date().toISOString();
-    if (result.text)
+    if (ok.text)
       saveOracleTurn(input.context.sessionKey, {
         at: nowIso,
-        mode: result.kind,
-        model: usedModels.join("->") || `engine; route=${result.routing.route_id}`,
+        mode: ok.kind,
+        model: usedModels.join("->") || `engine; route=${ok.routing.route_id}`,
         intent: opts.combinedInquiry,
-        ...(opts.provenance ? { provenance: opts.provenance } : {}),
-        readNodes: extractRefs(result.text),
-        writtenNodes: [],
-        answer: result.text.slice(0, 1200),
+        ...(input.provenance ? { provenance: input.provenance } : {}),
+        readNodes: extractRefs(ok.text),
+        writtenNodes: writtenNodesOf(ok),
+        answer: ok.text.slice(0, 1200),
       });
-    const telemetry = {
-      kind: "oracle" as const,
-      branch: result.kind,
-      route: result.route,
-      routing: result.routing,
-      models: usedModels,
-      show_refs: input.show_refs,
-      trace_events: trace.length,
-      ms: Date.now() - started,
-    };
+    const telemetry = buildEngineTelemetry(
+      ok,
+      usedModels,
+      input.show_refs,
+      trace.length,
+      Date.now() - started,
+    );
     recordOracleTrace({
       at: nowIso,
       session: input.context.sessionKey,
@@ -131,8 +130,8 @@ export async function localOracleReply(
       jsonrpc: "2.0",
       id,
       result: {
-        content: [{ type: "text", text: result.text }],
-        structuredContent: result,
+        content: [{ type: "text", text: ok.text }],
+        structuredContent: ok,
         _meta: { [method("mediator")]: telemetry },
       },
     };

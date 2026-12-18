@@ -13,7 +13,7 @@ export type VersionedNodeRef = NodeRef & {
 export type ModelSlotRole = 'classifier' | 'oracle_read' | 'oracle';
 export type TactMaturity = 'kalpita' | 'anumita' | 'pramanita';
 export type TactAttention = 'recall' | 'awareness' | 'reflection';
-export type TactId = 'oracle-root' | 'weigh-standing' | 'locator' | 'focus-search' | 'deepen-links' | 'judge-supports' | 'fallback-resolve' | 'compose-return';
+export type TactId = 'oracle-root' | 'weigh-standing' | 'locator' | 'focus-search' | 'deepen-links' | 'judge-supports' | 'assert-pramiti' | 'draft-pramiti' | 'verify-wave' | 'fallback-resolve' | 'compose-return';
 export type MicroSkillStage = 'situation' | 'L0' | 'L2' | 'L3' | 'L4';
 export type Stage = MicroSkillStage | 'fallback' | 'materialize' | TactId;
 export type Route = 'locator' | 'assert' | 'weave' | 'falsify';
@@ -49,8 +49,25 @@ export interface RawGraphCall {
     readonly op: 'look' | 'search' | 'semantic_search' | 'orient';
     readonly args: JsonObject;
 }
+export type BatchWriteAction = 'add_phenomenon' | 'add_kriya' | 'add_vimarsha' | 'add_karta' | 'add_holon' | 'add_bianhua' | 'arrow_link' | 'arrow_update' | 'arrow_delete' | 'arrow_reconnect' | 'update_node' | 'delete_node';
+export interface BatchWriteOperation {
+    readonly action: BatchWriteAction;
+    readonly params: JsonObject;
+}
+export interface RawGraphWriteCall {
+    readonly op: 'batch';
+    readonly args: {
+        readonly realm: string;
+        readonly reasoning: string;
+        readonly operations: readonly BatchWriteOperation[];
+    };
+}
 export interface RawGraphTransport {
     read(call: RawGraphCall, signal: AbortSignal): Promise<{
+        readonly structuredContent?: Json;
+        readonly isError?: boolean;
+    }>;
+    write?(call: RawGraphWriteCall, signal: AbortSignal): Promise<{
         readonly structuredContent?: Json;
         readonly isError?: boolean;
     }>;
@@ -98,9 +115,39 @@ export interface Ceiling {
     readonly kind: 'record_only';
     readonly limitations: readonly string[];
 }
+export type EpistemicMode = 'kalpita' | 'anumita' | 'pratyakshita' | 'pramanita' | 'badhita';
+export type OnticMode = 'vartamana' | 'anagata' | 'atita' | 'vikalpa' | 'nashta';
+export type VolitiveMode = 'chanda' | 'adhimoksha' | 'upeksha' | 'virodha' | 'visarjana';
+export type VimarshaSeamKind = 'cross_boundary' | 'volitive_ceiling';
+export interface PramitiDeltaOp {
+    readonly op: 'add_node' | 'update_node' | 'add_arrow' | 'add_vimarsha';
+    readonly target?: string;
+    readonly basisVersion?: number;
+    readonly nodeType?: 'phenomenon' | 'kriya' | 'vimarsha' | 'holon' | 'karta' | 'bianhua';
+    readonly givenAs?: 'ding' | 'sachverhalt' | 'sinn' | 'bildung' | 'vollzug' | 'grundsatz';
+    readonly epistemicMode?: EpistemicMode;
+    readonly onticMode?: OnticMode;
+    readonly volitiveMode?: VolitiveMode;
+    readonly seamKind?: VimarshaSeamKind;
+    readonly sense?: string;
+    readonly reasoning: string;
+    readonly args: JsonObject;
+}
+export interface SecretaryCall {
+    readonly kind: 'verify_carrier' | 'confirm_with_owner' | 'handover_case' | 'follow_up_check';
+    readonly summary: string;
+    readonly targetRole?: string;
+    readonly nodeRef?: NodeRef;
+}
+export interface DeltaCheckWarning {
+    readonly code: string;
+    readonly severity: 'error' | 'warning';
+    readonly target: string;
+    readonly message: string;
+}
 export interface PhenomenonRef {
     readonly id: string;
-    readonly kind: 'situated_request' | 'weighed_standing' | 'locator_query' | 'working_frame' | 'search_spec' | 'candidate_pool' | 'node_read_demand' | 'read_node_pool' | 'demand' | 'read_supports' | 'judged_supports' | 'bounded_absence' | 'fallback_resolution' | 'locator_result';
+    readonly kind: 'situated_request' | 'weighed_standing' | 'locator_query' | 'working_frame' | 'search_spec' | 'candidate_pool' | 'node_read_demand' | 'read_node_pool' | 'demand' | 'read_supports' | 'judged_supports' | 'bounded_absence' | 'pramiti_delta' | 'applied_delta_wave' | 'secretary_call' | 'fallback_resolution' | 'locator_result';
 }
 export interface RoutingReceipt {
     readonly route_id: Route | 'fallback';
@@ -149,6 +196,14 @@ export type RunResult = RunCommon & ({
         readonly steward: NodeRef;
     };
     readonly basisQueryIds: NonEmpty<string>;
+} | {
+    readonly kind: 'asserted';
+    readonly route: 'assert';
+    readonly text: string;
+    readonly supports: readonly Support[];
+    readonly committedOps: readonly PramitiDeltaOp[];
+    readonly secretaryCalls: readonly SecretaryCall[];
+    readonly checks: readonly DeltaCheckWarning[];
 } | {
     readonly kind: 'fallback';
     readonly route: 'fallback';
@@ -211,6 +266,12 @@ export interface TactPromptCatalog {
         readonly 'judge-supports': {
             readonly system: string;
         };
+        readonly 'draft-pramiti': {
+            readonly system: string;
+        };
+        readonly 'verify-wave': {
+            readonly system: string;
+        };
         readonly 'fallback-resolve': {
             readonly system: string;
         };
@@ -220,6 +281,7 @@ export interface TactPromptCatalog {
     };
     readonly prasnas: {
         readonly route_locator: string;
+        readonly route_assert: string;
         readonly route_fallback: string;
         readonly route_unsupported: string;
         readonly search_ready: string;
@@ -229,6 +291,12 @@ export interface TactPromptCatalog {
         readonly ready_to_judge: string;
         readonly supports_judged: string;
         readonly need_absence_check: string;
+        readonly draft_ready: string;
+        readonly volitive_ceiling_hit: string;
+        readonly commit_delta: string;
+        readonly revise_delta: string;
+        readonly abort_delta: string;
+        readonly pramiti_asserted: string;
         readonly fallback_resolved: string;
         readonly return_composed: string;
     };
@@ -242,6 +310,9 @@ export interface TactPromptCatalog {
         readonly ceilingRecordOnly: string;
         readonly fallbackCeiling: string;
         readonly fallbackCluster: string;
+        readonly assertedHeading: string;
+        readonly secretaryCallsHeading: string;
+        readonly assertCeiling: string;
     };
 }
 export type BilingualPromptCatalog = Readonly<Record<'ru' | 'en', TactPromptCatalog>>;

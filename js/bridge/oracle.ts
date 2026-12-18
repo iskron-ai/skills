@@ -130,7 +130,7 @@ export async function runOracleCall(
       effectiveAuthDir,
       ledgerSid,
       combinedInquiry,
-      provenance,
+      mindTarget: preMind.mindTarget,
       signal: opts.signal,
     });
   const settledUpstream = await handleUpstreamOracleReply(

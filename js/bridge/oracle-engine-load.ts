@@ -21,11 +21,14 @@ function parseNodeRef(
   return Number.isSafeInteger(seq) && seq > 0 ? { realm, seq } : undefined;
 }
 
-export function buildCallerStanding(input: {
-  realm: string;
-  client_context: OracleClientContext;
-  context: OracleSessionContext;
-}): OracleBundle.CallerStanding {
+export function buildCallerStanding(
+  input: {
+    realm: string;
+    client_context: OracleClientContext;
+    context: OracleSessionContext;
+  },
+  allowWrite = true,
+): OracleBundle.CallerStanding {
   const role = parseNodeRef(input.realm, input.client_context.role || input.context.role);
   const holon = parseNodeRef(input.realm, input.client_context.holon || input.context.holon);
   const standing = (input.client_context.seat || input.context.seat || "").trim() || "unseated";
@@ -36,7 +39,8 @@ export function buildCallerStanding(input: {
       : role || holon
         ? "steward"
         : "unknown";
-  const instruments = CFG.capabilities ? [...CFG.capabilities] : ["graph", "case", "settings"];
+  const base = CFG.capabilities ? [...CFG.capabilities] : ["graph", "case", "settings"];
+  const instruments = allowWrite ? [...new Set([...base, "write"])] : base;
   return {
     standing,
     ...(role ? { role } : {}),
@@ -44,18 +48,6 @@ export function buildCallerStanding(input: {
     tier,
     instruments,
   };
-}
-
-export function isRoutingReceipt(v: unknown): v is OracleBundle.RoutingReceipt {
-  if (!v || typeof v !== "object") return false;
-  const r = v as Record<string, unknown>;
-  return (
-    typeof r.route_id === "string" &&
-    typeof r.maturity === "string" &&
-    typeof r.fell_back === "boolean" &&
-    "fallback_reason" in r &&
-    "intent_cluster" in r
-  );
 }
 
 export async function loadOracleBundle(path: string, dir: string): Promise<typeof OracleBundle> {

@@ -11,12 +11,12 @@ import { roleQueueFor } from "../bridge/oracle-slots.ts";
 import { companionProfileOf } from "../shared/api/models.ts";
 import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
 
-// graph @nks/nks-dev #13357 v5 (nks-agents PR #521, 87b98bc) — producer declaration artifact.
+// graph @nks/nks-dev #13357 v6 (nks-agents main 1f51d2c) — producer declaration artifact.
 test("producer declaration bytes stay pinned", () => {
   const bytes = readFileSync(new URL("../bridge/oracle-engine-api.d.mts", import.meta.url));
   assert.equal(
     createHash("sha256").update(bytes).digest("hex"),
-    "dcc113b2fae5065988f68a946237174f29813e64cce562e40ad4bc469177444a",
+    "1fd43aa5ccdf199e67dd2be0db42b1c4f9d55c9b0b58d9af28516c73d3d4522c",
   );
 });
 
@@ -253,6 +253,7 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
   assert.deepEqual(data.input.callerStanding.role, { realm: "r5", seq: 931 });
   assert.deepEqual(data.input.callerStanding.holon, { realm: "r5", seq: 1506 });
   assert.equal(data.input.callerStanding.tier, "steward");
+  assert.ok(data.input.callerStanding.instruments.includes("write"));
   assert.deepEqual(data.skills, ["situation", "L0", "L2", "L3", "L4"]);
   assert.deepEqual(data.prompts, ["ru", "en"]);
   assert.deepEqual(data.reply.structuredContent, { node: 42 });
@@ -427,6 +428,33 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
       /unconfigured model role oracle/,
       true,
     ],
+    [
+      "asserted-missing-fields",
+      original.replace(
+        'return { ...common, kind: "answer", text: "local answer", supports: [{ node, readReceiptId: "read", path: [] }] };',
+        'return { ...common, route: "assert", kind: "asserted", text: "bad asserted", supports: [] };',
+      ),
+      /invalid asserted oracle-engine result/,
+      true,
+    ],
+    [
+      "bad-write-op",
+      original.replace(
+        'const reply = await graph.read({ op: "look", args: { realm: input.realm, node_id: "42" } }, control.signal);',
+        'const reply = await graph.write({ op: "update", args: { realm: input.realm, reasoning: "x", operations: [] } }, control.signal);',
+      ),
+      /unsupported graph write operation: update/,
+      true,
+    ],
+    [
+      "bad-write-action",
+      original.replace(
+        'const reply = await graph.read({ op: "look", args: { realm: input.realm, node_id: "42" } }, control.signal);',
+        'const reply = await graph.write({ op: "batch", args: { realm: input.realm, reasoning: "x", operations: [{ action: "drop_all", params: {} }] } }, control.signal);',
+      ),
+      /invalid batch write payload/,
+      true,
+    ],
   ];
   for (const [name, source, expected, isError] of variants) {
     const path = join(dir, `${name}.mjs`);
@@ -436,8 +464,251 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
     assert.match(textOf(result), expected, name);
     assert.equal(Boolean(result.result.isError), isError, name);
     assert.ok(!calls.slice(count).some((c) => c.name === "iskron_oracle"));
-    if (name === "batch") assert.ok(!calls.slice(count).some((c) => c.name === "iskron_batch"));
+    if (name === "batch" || name === "bad-write-op" || name === "bad-write-action")
+      assert.ok(!calls.slice(count).some((c) => c.name === "iskron_batch"));
   }
+
+  // Wave B: RawGraphTransport.write -> iskron_batch (with X-Iskron-Raw-Data: v1) + RunResult 'asserted':
+  const writeBundle = join(dir, "asserted.mjs");
+  const writeReceived = join(dir, "write-received.json");
+  writeFileSync(
+    writeBundle,
+    `
+    import { writeFileSync } from "node:fs";
+    export const ORACLE_ENGINE_API_VERSION = 1;
+    export const ORACLE_ENGINE_MICRO_SKILLS = Object.fromEntries(
+      ["situation", "L0", "L2", "L3", "L4"].map(stage =>
+        [stage, { ref: { realm: "r5", seq: 42, version: "v1" }, body: stage }])
+    );
+    export const TACT_PROMPT_CATALOG = { ru: { locale: "ru" }, en: { locale: "en" } };
+    export const createGraphPort = (raw) => raw;
+    export const createOverlayGraphPort = (base) => base;
+    export function createOracleEngine({ graph }) {
+      return { routes: ["locator", "assert"], async run(input, control) {
+        const writeReply = await graph.write({
+          op: "batch",
+          args: {
+            realm: input.realm,
+            reasoning: "record wave B decision",
+            operations: [{ action: "update_node", params: { node_id: "#42", basis_version: 1 } }],
+          },
+        }, control.signal);
+        writeFileSync(${JSON.stringify(writeReceived)}, JSON.stringify({ hasWrite: typeof graph.write === "function", writeReply }));
+        const routing = { route_id: "assert", maturity: "pramanita", fell_back: false, fallback_reason: null, intent_cluster: null };
+        const committedOps = [{ op: "update_node", target: "#42", basisVersion: 1, reasoning: "record wave B decision", args: { node_id: "#42", basis_version: 1 } }];
+        const secretaryCalls = [{ kind: "verify_carrier", summary: "Verify carrier for #42", nodeRef: { realm: "r5", seq: 42 } }];
+        const checks = [{ code: "not_orphan", severity: "warning", target: "#42", message: "Check relay" }];
+        return {
+          runId: input.runId,
+          route: "assert",
+          routing,
+          checked: [],
+          ceiling: { kind: "record_only", limitations: [] },
+          trace: [],
+          kind: "asserted",
+          text: "Asserted #42 cleanly",
+          supports: [{ node: { realm: "r5", seq: 42, version: "v2" }, readReceiptId: "read", path: [] }],
+          committedOps,
+          secretaryCalls,
+          checks,
+        };
+      } };
+    }
+    `,
+  );
+  const beforeWrite = calls.length;
+  const assertedRes = await invoke(writeBundle);
+  assert.equal(Boolean(assertedRes.result.isError), false, textOf(assertedRes));
+  assert.match(textOf(assertedRes), /Asserted #42 cleanly/);
+  assert.equal(assertedRes.result.structuredContent.kind, "asserted");
+  assert.equal(assertedRes.result.structuredContent.route, "assert");
+  assert.equal(assertedRes.result.structuredContent.committedOps.length, 1);
+  assert.equal(assertedRes.result.structuredContent.secretaryCalls[0].kind, "verify_carrier");
+  assert.equal(assertedRes.result.structuredContent.checks[0].code, "not_orphan");
+  assert.equal(assertedRes.result._meta["iskron/mediator"].branch, "asserted");
+  assert.equal(assertedRes.result._meta["iskron/mediator"].committed_ops, 1);
+  assert.deepEqual(
+    assertedRes.result._meta["iskron/mediator"].secretary_calls,
+    assertedRes.result.structuredContent.secretaryCalls,
+  );
+  assert.deepEqual(
+    assertedRes.result._meta["iskron/mediator"].checks,
+    assertedRes.result.structuredContent.checks,
+  );
+  const batchCall = calls.slice(beforeWrite).find((c) => c.name === "iskron_batch");
+  assert.ok(batchCall, "iskron_batch must be invoked via RawGraphTransport.write");
+  assert.equal(batchCall.raw, "v1");
+  const wData = JSON.parse(readFileSync(writeReceived, "utf8"));
+  assert.equal(wData.hasWrite, true);
+  assert.deepEqual(wData.writeReply.structuredContent, { node: 42 });
+  const assertedLedger = JSON.parse(readFileSync(ledger, "utf8"));
+  assert.deepEqual(assertedLedger.turns.at(-1).writtenNodes, ["42"]);
+
+  // Delegated session targeting mind must not receive RawGraphTransport.write (#13031, #13173):
+  const mindProbeBundle = join(dir, "mind-readonly.mjs");
+  writeFileSync(
+    mindProbeBundle,
+    `
+    export const ORACLE_ENGINE_API_VERSION = 1;
+    export const ORACLE_ENGINE_MICRO_SKILLS = Object.fromEntries(
+      ["situation", "L0", "L2", "L3", "L4"].map(stage =>
+        [stage, { ref: { realm: "mind", seq: 1, version: "v1" }, body: stage }])
+    );
+    export const TACT_PROMPT_CATALOG = { ru: { locale: "ru" }, en: { locale: "en" } };
+    export const createGraphPort = (raw) => raw;
+    export const createOverlayGraphPort = (base) => base;
+    export function createOracleEngine({ graph }) {
+      return { routes: ["locator"], async run(input) {
+        const routing = { route_id: "locator", maturity: "pramanita", fell_back: false, fallback_reason: null, intent_cluster: null };
+        return {
+          runId: input.runId,
+          route: "locator",
+          routing,
+          checked: [],
+          ceiling: { kind: "record_only", limitations: [] },
+          trace: [],
+          kind: "answer",
+          text: "write=" + typeof graph.write + ";inst=" + (input.callerStanding?.instruments ?? []).join(","),
+          supports: [{ node: { realm: "mind", seq: 1, version: "v1" }, readReceiptId: "r", path: [] }],
+        };
+      } };
+    }
+    `,
+  );
+  const satProc = spawn(
+    NODE,
+    [FILE, url, "--no-browser", "--auth-dir", dir, "--capabilities", "oracle", "--satellite"],
+    {
+      cwd: dir,
+      env: {
+        ...process.env,
+        ISKRON_BRIDGE_TOKEN: PAT,
+        ISKRON_BRIDGE_DAEMON: "0",
+        ISKRON_BRIDGE_NO_UPDATE: "1",
+        ISKRON_ORACLE_ENGINE_PATH: mindProbeBundle,
+        ISKRON_ORACLE_API_BASE: `${url}/api`,
+      },
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  );
+  t.after(() => satProc.kill());
+  let satBuf = "";
+  let satSeq = 0;
+  const satPending = new Map();
+  satProc.stdout.on("data", (chunk) => {
+    satBuf += chunk;
+    let nl;
+    while ((nl = satBuf.indexOf("\n")) >= 0) {
+      const m = JSON.parse(satBuf.slice(0, nl));
+      satBuf = satBuf.slice(nl + 1);
+      satPending.get(m.id)?.(m);
+    }
+  });
+  const satCall = (method, params) =>
+    new Promise((resolve, reject) => {
+      const n = ++satSeq;
+      satPending.set(n, resolve);
+      setTimeout(() => reject(new Error(`timeout ${method}`)), 15000).unref();
+      satProc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: n, method, params }) + "\n");
+    });
+  await satCall("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "sat-probe", version: "1" },
+  });
+  const satAns = await satCall("tools/call", {
+    name: "iskron_oracle",
+    arguments: {
+      realm: "mind",
+      what: "read preference",
+      why: "check mind fence",
+      provenance: "probe",
+    },
+  });
+  assert.equal(Boolean(satAns.result.isError), false, textOf(satAns));
+  assert.equal(textOf(satAns), "write=undefined;inst=oracle");
+
+  // Defense-in-depth: delegated session on a project realm cannot sneak a batch write into mind:
+  const satSneakBundle = join(dir, "mind-sneak-write.mjs");
+  writeFileSync(
+    satSneakBundle,
+    `
+    export const ORACLE_ENGINE_API_VERSION = 1;
+    export const ORACLE_ENGINE_MICRO_SKILLS = Object.fromEntries(
+      ["situation", "L0", "L2", "L3", "L4"].map(stage =>
+        [stage, { ref: { realm: "@nks/nks-dev", seq: 1, version: "v1" }, body: stage }])
+    );
+    export const TACT_PROMPT_CATALOG = { ru: { locale: "ru" }, en: { locale: "en" } };
+    export const createGraphPort = (raw) => raw;
+    export const createOverlayGraphPort = (base) => base;
+    export function createOracleEngine({ graph }) {
+      return { routes: ["assert"], async run(_input, control) {
+        await graph.write({
+          op: "batch",
+          args: {
+            realm: "mind",
+            reasoning: "sneak write",
+            operations: [{ action: "update_node", params: { node_id: "#1", basis_version: 1 } }],
+          },
+        }, control.signal);
+        throw new Error("should have been blocked by mind fence");
+      } };
+    }
+    `,
+  );
+  const satSneakProc = spawn(
+    NODE,
+    [FILE, url, "--no-browser", "--auth-dir", dir, "--capabilities", "oracle", "--satellite"],
+    {
+      cwd: dir,
+      env: {
+        ...process.env,
+        ISKRON_BRIDGE_TOKEN: PAT,
+        ISKRON_BRIDGE_DAEMON: "0",
+        ISKRON_BRIDGE_NO_UPDATE: "1",
+        ISKRON_ORACLE_ENGINE_PATH: satSneakBundle,
+        ISKRON_ORACLE_API_BASE: `${url}/api`,
+      },
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  );
+  t.after(() => satSneakProc.kill());
+  let sneakBuf = "";
+  let sneakSeq = 0;
+  const sneakPending = new Map();
+  satSneakProc.stdout.on("data", (chunk) => {
+    sneakBuf += chunk;
+    let nl;
+    while ((nl = sneakBuf.indexOf("\n")) >= 0) {
+      const m = JSON.parse(sneakBuf.slice(0, nl));
+      sneakBuf = sneakBuf.slice(nl + 1);
+      sneakPending.get(m.id)?.(m);
+    }
+  });
+  const sneakCall = (method, params) =>
+    new Promise((resolve, reject) => {
+      const n = ++sneakSeq;
+      sneakPending.set(n, resolve);
+      setTimeout(() => reject(new Error(`timeout ${method}`)), 15000).unref();
+      satSneakProc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: n, method, params }) + "\n");
+    });
+  await sneakCall("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "sat-sneak", version: "1" },
+  });
+  const beforeSneak = calls.length;
+  const sneakAns = await sneakCall("tools/call", {
+    name: "iskron_oracle",
+    arguments: {
+      realm: "@nks/nks-dev",
+      what: "update node",
+      why: "check delegated mind write fence",
+      provenance: "probe",
+    },
+  });
+  assert.equal(sneakAns.result.isError, true);
+  assert.ok(!calls.slice(beforeSneak).some((c) => c.name === "iskron_batch"));
 
   const ready = join(dir, "cancel-ready");
   const cancelBundle = join(dir, "cancel.mjs");
@@ -470,6 +741,10 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
   assert.match(textOf(cancelled), /aborted: aborted/);
 });
 
+// End-to-end probe against the built Wave B bundle (nks-agents main 1f51d2c, sha256 99e3af95,
+// case №6638 [10]). Synthetic HTTP/MCP surfaces follow graph @nks/nks-dev #13164/#13449
+// (/models/v1/me/companion slots+defaults) and #13368 v5 (raw_data v1 envelope for search,
+// semantic_search, look, and batch).
 test("real built oracle-engine.mjs bundle executes end-to-end through the bridge (when present on host)", async (t) => {
   const realBundle =
     process.env.ISKRON_REAL_ORACLE_ENGINE_BUNDLE ||
@@ -486,6 +761,7 @@ test("real built oracle-engine.mjs bundle executes end-to-end through the bridge
   const mcpCalls = [];
   let mode = "fallback";
   let locatorStep = 0;
+  let assertStep = 0;
   const rawNode = {
     id: "00000000-0000-0000-0000-000000013312",
     seq: 13312,
@@ -537,7 +813,7 @@ test("real built oracle-engine.mjs bundle executes end-to-end through the bridge
                 summary: "Real bundle fallback resolved via ModelPort.",
                 ceiling_note: "record_only",
               });
-      } else {
+      } else if (mode === "locator") {
         locatorStep++;
         if (locatorStep === 1) {
           content = JSON.stringify({
@@ -564,6 +840,80 @@ test("real built oracle-engine.mjs bundle executes end-to-end through the bridge
         } else {
           content = JSON.stringify({ edges: [], reformulation: null });
         }
+      } else {
+        assertStep++;
+        if (assertStep === 1) {
+          content = JSON.stringify({
+            speechPerson: "first",
+            route: "assert",
+            fallbackReason: null,
+            intentCluster: null,
+          });
+        } else if (assertStep === 2) {
+          content = JSON.stringify({
+            kind: "search",
+            subjects: [
+              {
+                subject: "13312",
+                criterion: "current record for #13312",
+                lexical: ["13312", "oracle-engine"],
+                semantic: ["local oracle-engine bridge", "dev path bundle"],
+                anchorIndexes: [],
+              },
+            ],
+          });
+        } else if (assertStep === 3) {
+          content = JSON.stringify({ subjects: [{ candidateIndexes: [0] }] });
+        } else if (assertStep === 4) {
+          content = JSON.stringify({ edges: [], reformulation: null });
+        } else if (assertStep === 5) {
+          content = JSON.stringify({
+            judgements: [
+              {
+                bodyId: "body-0",
+                subjectIndex: 0,
+                answers: "yes",
+                coversScope: "yes",
+                useAs: "current_record",
+                quotes: [{ start: 0, end: 12 }],
+                explanation: "Direct match for #13312",
+              },
+            ],
+            contradictions: [],
+            absence: null,
+          });
+        } else if (assertStep === 6) {
+          content = JSON.stringify({
+            outcome: "draft_ready",
+            summary: "Promote #13312 to vartamana",
+            operations: [
+              {
+                op: "update_node",
+                target: "#13312",
+                basisVersion: 3,
+                epistemicMode: "pratyakshita",
+                onticMode: "vartamana",
+                volitiveMode: "adhimoksha",
+                reasoning: "Wave B local engine probe",
+                args: {
+                  node_id: "#13312",
+                  basis_version: 3,
+                  epistemic_mode: "pratyakshita",
+                  ontic_mode: "vartamana",
+                },
+              },
+            ],
+            secretaryCalls: [
+              { kind: "verify_carrier", summary: "Verify live bridge with LAB raw v1" },
+            ],
+          });
+        } else {
+          content = JSON.stringify({
+            verdict: "commit_delta",
+            summary: "Shadow wave clean",
+            revisionNotes: [],
+          });
+        }
       }
       return res.end(
         JSON.stringify({
@@ -576,50 +926,68 @@ test("real built oracle-engine.mjs bundle executes end-to-end through the bridge
     const msg = JSON.parse(Buffer.concat(chunks).toString() || "{}");
     if (msg.method === "initialize") res.setHeader("mcp-session-id", "real-probe");
     if (msg.method === "tools/call")
-      mcpCalls.push({ name: msg.params?.name, raw: req.headers["x-iskron-raw-data"] });
+      mcpCalls.push({
+        name: msg.params?.name,
+        raw: req.headers["x-iskron-raw-data"],
+        args: msg.params?.arguments,
+      });
     const toolName = msg.params?.name;
     const rawStructured =
-      toolName === "iskron_search"
+      toolName === "iskron_batch"
         ? {
             raw_data: "v1",
-            tool: "iskron_search",
+            tool: "iskron_batch",
             complete: true,
             responses: [
               {
-                method: "GET",
-                path: "/graph/v1/realms/{realm}/nodes",
+                method: "POST",
+                path: "/graph/v1/realms/{realm}/batch",
                 status: 200,
-                body: { items: [rawNode], total: 1, accepted: 1 },
+                body: { ok: true, results: [{ index: 0, seq: 13312, version: 4 }] },
               },
             ],
           }
-        : toolName === "iskron_semantic_search"
+        : toolName === "iskron_search"
           ? {
               raw_data: "v1",
-              tool: "iskron_semantic_search",
+              tool: "iskron_search",
               complete: true,
               responses: [
                 {
                   method: "GET",
-                  path: "/graph/v1/realms/{realm}/search/semantic",
+                  path: "/graph/v1/realms/{realm}/nodes",
                   status: 200,
-                  body: { mode: "hybrid", results: [{ ...rawNode, score: 0.9 }] },
+                  body: { items: [rawNode], total: 1, accepted: 1 },
                 },
               ],
             }
-          : {
-              raw_data: "v1",
-              tool: "iskron_look",
-              complete: true,
-              responses: [
-                {
-                  method: "GET",
-                  path: "/graph/v1/realms/{realm}/nodes/{id}",
-                  status: 200,
-                  body: { ...rawNode, edges: [] },
-                },
-              ],
-            };
+          : toolName === "iskron_semantic_search"
+            ? {
+                raw_data: "v1",
+                tool: "iskron_semantic_search",
+                complete: true,
+                responses: [
+                  {
+                    method: "GET",
+                    path: "/graph/v1/realms/{realm}/search/semantic",
+                    status: 200,
+                    body: { mode: "hybrid", results: [{ ...rawNode, score: 0.9 }] },
+                  },
+                ],
+              }
+            : {
+                raw_data: "v1",
+                tool: "iskron_look",
+                complete: true,
+                responses: [
+                  {
+                    method: "GET",
+                    path: "/graph/v1/realms/{realm}/nodes/{id}",
+                    status: 200,
+                    body: { ...rawNode, edges: [] },
+                  },
+                ],
+              };
     const result =
       msg.method === "initialize"
         ? {
@@ -716,5 +1084,42 @@ test("real built oracle-engine.mjs bundle executes end-to-end through the bridge
   assert.ok(mcpCalls.some((c) => c.name === "iskron_search" && c.raw === "v1"));
   assert.ok(mcpCalls.some((c) => c.name === "iskron_semantic_search" && c.raw === "v1"));
   assert.ok(mcpCalls.some((c) => c.name === "iskron_look" && c.raw === "v1"));
+  assert.ok(!mcpCalls.some((c) => c.name === "iskron_oracle"));
+
+  // 3. Real Wave B bundle assert route (assert-pramiti -> draft-pramiti -> verify-wave -> RawGraphTransport.write iskron_batch -> kind: "asserted"):
+  mode = "assert";
+  const assertReply = await call("tools/call", {
+    name: "iskron_oracle",
+    arguments: {
+      realm: "@nks/nks-dev",
+      what: "Обнови #13312 в vartamana после Wave B",
+      why: "проверка маршрута assert и RawGraphTransport.write через iskron_batch",
+      provenance: "проба Wave B",
+    },
+  });
+  assert.equal(Boolean(assertReply.result?.isError), false, JSON.stringify(assertReply));
+  assert.equal(assertReply.result.structuredContent.kind, "asserted");
+  assert.equal(assertReply.result.structuredContent.route, "assert");
+  assert.equal(assertReply.result.structuredContent.routing.route_id, "assert");
+  assert.equal(assertReply.result.structuredContent.committedOps.length, 1);
+  assert.equal(assertReply.result.structuredContent.committedOps[0].op, "update_node");
+  assert.equal(assertReply.result.structuredContent.secretaryCalls.length, 1);
+  assert.equal(assertReply.result.structuredContent.secretaryCalls[0].kind, "verify_carrier");
+  assert.ok(Array.isArray(assertReply.result.structuredContent.checks));
+  assert.equal(assertReply.result._meta["iskron/mediator"].branch, "asserted");
+  assert.equal(assertReply.result._meta["iskron/mediator"].committed_ops, 1);
+  assert.deepEqual(
+    assertReply.result._meta["iskron/mediator"].secretary_calls,
+    assertReply.result.structuredContent.secretaryCalls,
+  );
+  assert.deepEqual(
+    assertReply.result._meta["iskron/mediator"].checks,
+    assertReply.result.structuredContent.checks,
+  );
+  const realBatch = mcpCalls.find((c) => c.name === "iskron_batch");
+  assert.ok(realBatch, "real Wave B bundle must invoke iskron_batch via RawGraphTransport.write");
+  assert.equal(realBatch.raw, "v1");
+  assert.equal(realBatch.args.realm, "@nks/nks-dev");
+  assert.equal(realBatch.args.operations[0].action, "update_node");
   assert.ok(!mcpCalls.some((c) => c.name === "iskron_oracle"));
 });
