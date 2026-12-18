@@ -6,6 +6,15 @@ export interface WatchdogWords {
   doer: (text: string) => string;
   listening: (key: string | undefined, tail?: string) => string;
   listeningCodex: (key: string | undefined, thread: string | undefined) => string;
+  listeningOpenClaw: (key: string | undefined, url: string, sessionKey: string) => string;
+  openClawDelivered: (url: string, status: number) => string;
+  openClawRetry: (why: string, delayMs: number) => string;
+  openClawRefused: (status: number, why: string) => string;
+  openClawStandFailed: (why: string) => string;
+  openClawNoUrl: () => string;
+  openClawNoToken: () => string;
+  openClawNeedPair: () => string;
+  openClawBadUrl: (url: string) => string;
   /** count — готовое число кадров (frames). */
   backfilled: (count: string) => string;
   frames: (n: number) => string;
@@ -54,6 +63,18 @@ export const WATCHDOG: Readonly<Record<Lang, WatchdogWords>> = {
     doer: (text) => `ДЕЛАТЕЛЬ: ${text}`,
     listening: (key, tail = "") => `слушаю стояние ${key}${tail}`,
     listeningCodex: (key, thread) => `слушаю стояние ${key}; кадры кладу в тред ${thread}`,
+    listeningOpenClaw: (key, url, sessionKey) =>
+      `слушаю стояние ${key}; кадры шлю в OpenClaw ${url} (${sessionKey})`,
+    openClawDelivered: (url, status) => `кадр доставлен в OpenClaw ${url} (HTTP ${status})`,
+    openClawRetry: (why, delayMs) =>
+      `OpenClaw не принял кадр (${why}) — повтор через ${delayMs}ms, .seen не сдвинут`,
+    openClawRefused: (status, why) =>
+      `ДЕЛАТЕЛЬ: OpenClaw отверг кадр (HTTP ${status}${why ? `: ${why}` : ""})`,
+    openClawStandFailed: (why) => `ДЕЛАТЕЛЬ: не удалось занять стояние для OpenClaw — ${why}`,
+    openClawNoUrl: () => "нужен адрес OpenClaw: --url <http(s)://...> (или ISKRON_OPENCLAW_URL)",
+    openClawNoToken: () => "нужен токен OpenClaw: --token <token> (или ISKRON_OPENCLAW_TOKEN)",
+    openClawNeedPair: () => "--realm и --karta задаются вместе (удержание места под launchd)",
+    openClawBadUrl: (url) => `неверный --url (нужен http:// или https://): ${url}`,
     backfilled: (count) => ` (${count} задним числом)`,
     frames: ruFrames,
     noHeld: () => "мост без места: iskron_stand(realm, karta, model); команда слушания — в ответе",
@@ -96,6 +117,19 @@ export const WATCHDOG: Readonly<Record<Lang, WatchdogWords>> = {
     listening: (key, tail = "") => `listening on standing ${key}${tail}`,
     listeningCodex: (key, thread) =>
       `listening on standing ${key}; putting frames into thread ${thread}`,
+    listeningOpenClaw: (key, url, sessionKey) =>
+      `listening on standing ${key}; forwarding frames to OpenClaw ${url} (${sessionKey})`,
+    openClawDelivered: (url, status) => `frame delivered to OpenClaw ${url} (HTTP ${status})`,
+    openClawRetry: (why, delayMs) =>
+      `OpenClaw did not accept the frame (${why}) — retrying in ${delayMs}ms, .seen unchanged`,
+    openClawRefused: (status, why) =>
+      `DOER: OpenClaw refused the frame (HTTP ${status}${why ? `: ${why}` : ""})`,
+    openClawStandFailed: (why) => `DOER: could not hold the standing for OpenClaw — ${why}`,
+    openClawNoUrl: () => "OpenClaw URL required: --url <http(s)://...> (or ISKRON_OPENCLAW_URL)",
+    openClawNoToken: () => "OpenClaw token required: --token <token> (or ISKRON_OPENCLAW_TOKEN)",
+    openClawNeedPair: () =>
+      "--realm and --karta must be given together (launchd seat-holding mode)",
+    openClawBadUrl: (url) => `invalid --url (expected http:// or https://): ${url}`,
     backfilled: (count) => ` (${count} back-dated)`,
     frames: (n) => `${n} ${n === 1 ? "frame" : "frames"}`,
     noHeld: () =>
