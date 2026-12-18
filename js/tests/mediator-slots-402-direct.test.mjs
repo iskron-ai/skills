@@ -1,0 +1,498 @@
+// Behavioral probes for #13161, #13164 v11, #13190 v7, #13192 v4, and #13393:
+//   1. Local router fetches GET /models/v1/me/companion (slots.oracle and slots.secretary),
+//      steps from platform 402 primary to the slot's personal @provider/... backup_model,
+//      and NEVER scrapes unselected @provider/* models (nova-lite, haiku, opus) from /v1/models.
+//   2. Upon terminal 402 (local or upstream) without working BYOK backup, the bridge returns
+//      unified #13190 v7 guidance ("ведут граф памяти проекта", Спутник in web & Telegram bot),
+//      automatically unlocks direct classic tools (orient, look, case, channel) in the session,
+//      and emits notifications/tools/list_changed (#13192 v4).
+//   3. Context fill collapse in narrow oracle mode never locks iskron_oracle or iskron_collab
+//      behind the raw-door context-gate (#13393).
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { slotPairFor } from "../bridge/oracle-router.ts";
+import { ORACLE_WORDS } from "../delivery/words/oracle.ts";
+import { companionProfileOf } from "../shared/api/models.ts";
+import { startFakeNks } from "./fake-nks.mjs";
+import { FILE, NODE, PAT, textOf, until } from "./ownseat-kit.mjs";
+
+const FULL_TOOLS = [
+  "iskron_orient",
+  "iskron_look",
+  "iskron_search",
+  "iskron_semantic_search",
+  "iskron_update",
+  "iskron_case",
+  "iskron_channel",
+  "iskron_realm",
+  "iskron_me",
+].map((name) => ({
+  name,
+  description: `Tool ${name}`,
+  inputSchema: { type: "object", properties: { realm: { type: "string" } } },
+}));
+
+function spawnBridge(t, serverUrl, authDir, cwd, extraArgs = [], extraEnv = {}) {
+  const env = {
+    ...process.env,
+    ISKRON_BRIDGE_NO_BROWSER: "1",
+    ISKRON_BRIDGE_NO_UPDATE: "1",
+    ISKRON_BRIDGE_DAEMON: "0",
+    ISKRON_BRIDGE_TOKEN: PAT,
+    ...extraEnv,
+  };
+  const notifications = [];
+  const waiters = new Map();
+  let stdoutBuf = "";
+  let stderrBuf = "";
+  let seq = 0;
+  const proc = spawn(NODE, [FILE, serverUrl, "--no-browser", "--auth-dir", authDir, ...extraArgs], {
+    cwd,
+    env,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  proc.stdout.on("data", (chunk) => {
+    stdoutBuf += chunk;
+    let nl;
+    while ((nl = stdoutBuf.indexOf("\n")) >= 0) {
+      const line = stdoutBuf.slice(0, nl).trim();
+      stdoutBuf = stdoutBuf.slice(nl + 1);
+      if (!line) continue;
+      const msg = JSON.parse(line);
+      if (msg.id === undefined && msg.method) notifications.push(msg);
+      else if (msg.id !== undefined) waiters.get(msg.id)?.(msg);
+    }
+  });
+  proc.stderr.on("data", (c) => {
+    stderrBuf += c;
+  });
+  const stop = async () => {
+    if (proc.exitCode !== null || proc.signalCode !== null) return;
+    const exited = new Promise((r) => proc.once("exit", r));
+    proc.stdin.end();
+    const killTimer = setTimeout(() => proc.kill("SIGKILL"), 3_000);
+    await exited;
+    clearTimeout(killTimer);
+  };
+  t.after(stop);
+  return {
+    notifications,
+    get stderr() {
+      return stderrBuf;
+    },
+    notify(method, params = {}) {
+      proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
+    },
+    call(method, params = {}) {
+      const id = ++seq;
+      const p = new Promise((res, rej) => {
+        waiters.set(id, res);
+        setTimeout(() => rej(new Error(`timeout on ${method}`)), 8_000).unref();
+      });
+      proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+      return p;
+    },
+  };
+}
+
+test("/models/v1/me/companion slots.{oracle,secretary} step across platform 402 to chosen BYOK backup and never scrape unselected @provider/* models (#13161, #13164 v11)", async (t) => {
+  const authDir = mkdtempSync(join(tmpdir(), "slots-auth-"));
+  const cwd = mkdtempSync(join(tmpdir(), "slots-cwd-"));
+  t.after(() => {
+    rmSync(authDir, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  });
+  writeFileSync(
+    join(cwd, ".iskron.yaml"),
+    "graph: '@nks/nks-dev'\nholon: '1506'\nagent_role: '931'\n",
+  );
+
+  let companionPayload = {
+    model: null,
+    slots: {
+      companion: { model: null, backup_model: "@fluence/deepseek/deepseek-v4.1-flash-1214" },
+      summary: { model: null, backup_model: "@fluence/z-ai/glm-5.3-flash" },
+      oracle: {
+        model: "deepseek-v4.1-flash",
+        backup_model: "@fluence/deepseek/deepseek-v4.1-flash-1214",
+      },
+      secretary: {
+        model: "glm-5.3-flash",
+        backup_model: "@fluence/deepseek/deepseek-v4.1-flash",
+      },
+    },
+    flow_mode: "classic",
+  };
+
+  const hitCalls = [];
+  const api = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    res.setHeader("content-type", "application/json");
+    if (req.method === "GET" && req.url?.startsWith("/api/models/v1/me/companion")) {
+      res.end(JSON.stringify(companionPayload));
+      return;
+    }
+    if (req.method === "GET" && req.url?.startsWith("/api/models/v1/models")) {
+      res.end(
+        JSON.stringify({
+          data: [
+            { id: "deepseek-v4.1-flash" },
+            { id: "glm-5.3-flash" },
+            { id: "qwen3.7-flash" },
+            { id: "@fluence/amazon/nova-2-lite-v1" },
+            { id: "@fluence/anthropic/claude-haiku-5.5" },
+            { id: "@fluence/anthropic/claude-opus-5-5" },
+            { id: "@fluence/deepseek/deepseek-v4.1-flash-1214" },
+            { id: "@fluence/deepseek/deepseek-v4.1-flash" },
+          ],
+        }),
+      );
+      return;
+    }
+    if (req.method === "GET" && req.url?.startsWith("/api/money/v1/me/usage")) {
+      res.end(JSON.stringify({ by_service: { items: [] } }));
+      return;
+    }
+    if (req.method === "POST" && req.url?.startsWith("/api/models/v1/chat/completions")) {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      const source = String(req.headers["x-nks-usage-source"] ?? "");
+      hitCalls.push({
+        model: body.model,
+        source,
+        max_tokens: body.max_tokens,
+        reasoning: body.reasoning,
+        chat_template_kwargs: body.chat_template_kwargs,
+      });
+      if (!String(body.model).startsWith("@")) {
+        res.statusCode = 402;
+        res.end(
+          JSON.stringify({
+            errors: [{ rule: "usage_quota_exhausted", message: "0 RUB balance" }],
+          }),
+        );
+        return;
+      }
+      // Simulate a strict provider on secretary backup that rejects reasoning/chat_template_kwargs with 400:
+      if (
+        body.model === "@fluence/deepseek/deepseek-v4.1-flash" &&
+        (body.reasoning || body.chat_template_kwargs)
+      ) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: { message: "unknown field reasoning" } }));
+        return;
+      }
+      res.end(
+        JSON.stringify({
+          model: body.model,
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                reasoning_content: "checking graph context",
+                content:
+                  source === "oracle.classify"
+                    ? '{"branch":"read_focus","focus":"1506","reason":"orient"}'
+                    : `OK via ${body.model}`,
+              },
+            },
+          ],
+          usage: { prompt_tokens: 30, completion_tokens: 10, total_tokens: 40 },
+        }),
+      );
+      return;
+    }
+    res.statusCode = 404;
+    res.end("{}");
+  });
+  await new Promise((r) => api.listen(0, "127.0.0.1", r));
+  t.after(() => {
+    api.closeAllConnections?.();
+    api.close();
+  });
+  const apiBase = `http://127.0.0.1:${api.address().port}/api`;
+
+  const fake = await startFakeNks({ pat: PAT });
+  t.after(() => fake.stop());
+  fake.state.tools = FULL_TOOLS;
+
+  const bridge = spawnBridge(t, fake.mcpUrl, authDir, cwd, ["--capabilities", "oracle,collab"], {
+    ISKRON_ORACLE_LOCAL_ONLY: "1",
+    ISKRON_ORACLE_API_BASE: apiBase,
+  });
+  await bridge.call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "slots-probe", version: "1" },
+  });
+
+  const oracleRes = await bridge.call("tools/call", {
+    name: "iskron_oracle",
+    arguments: { realm: "@nks/nks-dev", what: "Стюард #1506", why: "проверка слота oracle" },
+  });
+  assert.ok(!oracleRes.result?.isError, textOf(oracleRes));
+  assert.match(textOf(oracleRes), /OK via @fluence\/deepseek\/deepseek-v4\.1-flash-1214/);
+  const classifyHit = hitCalls.find(
+    (c) =>
+      c.model === "@fluence/deepseek/deepseek-v4.1-flash-1214" && c.source === "oracle.classify",
+  );
+  assert.ok(classifyHit, `expected oracle.classify on -1214: ${JSON.stringify(hitCalls)}`);
+  assert.ok(
+    classifyHit.max_tokens >= 1024,
+    `expected max_tokens >= 1024: ${classifyHit.max_tokens}`,
+  );
+  assert.deepEqual(classifyHit.reasoning, { enabled: false });
+
+  const collabRes = await bridge.call("tools/call", {
+    name: "iskron_collab",
+    arguments: { realm: "@nks/nks-dev", what: "Сводка открытых дел" },
+  });
+  assert.ok(!collabRes.result?.isError, textOf(collabRes));
+  assert.match(textOf(collabRes), /OK via @fluence\/deepseek\/deepseek-v4\.1-flash/);
+
+  // Forbidden unselected BYOK models must NEVER be called:
+  for (const forbidden of [
+    "@fluence/amazon/nova-2-lite-v1",
+    "@fluence/anthropic/claude-haiku-5.5",
+    "@fluence/anthropic/claude-opus-5-5",
+  ]) {
+    assert.ok(
+      !hitCalls.some((c) => c.model === forbidden),
+      `unselected BYOK model ${forbidden} must never be called: ${JSON.stringify(hitCalls)}`,
+    );
+  }
+
+  // Now test with NO BYOK selected in /me/companion (slots empty): platform 402 must NOT scrape @fluence/* from /v1/models!
+  const authDir2 = mkdtempSync(join(tmpdir(), "slots-no-byok-"));
+  t.after(() => rmSync(authDir2, { recursive: true, force: true }));
+  companionPayload = {
+    model: null,
+    slots: {
+      oracle: { model: null, backup_model: null },
+      secretary: { model: null, backup_model: null },
+    },
+    flow_mode: "classic",
+  };
+  hitCalls.length = 0;
+
+  const bridge2 = spawnBridge(t, fake.mcpUrl, authDir2, cwd, ["--capabilities", "oracle,collab"], {
+    ISKRON_ORACLE_LOCAL_ONLY: "1",
+    ISKRON_ORACLE_API_BASE: apiBase,
+    ISKRON_ORACLE_DECISION_MODE: "heuristic",
+  });
+  await bridge2.call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "no-byok-scrape-probe", version: "1" },
+  });
+
+  const q402 = await bridge2.call("tools/call", {
+    name: "iskron_oracle",
+    arguments: { realm: "@nks/nks-dev", what: "Обзор", why: "проверка 402 без выбранного BYOK" },
+  });
+  assert.equal(q402.result?.isError, true);
+  assert.ok(
+    !hitCalls.some((c) => String(c.model).startsWith("@")),
+    `must never scrape unselected @fluence/* models when /me/companion has no BYOK selected: ${JSON.stringify(hitCalls)}`,
+  );
+});
+
+test("402 without working BYOK unlocks direct classic tools, emits notifications/tools/list_changed, and includes #13190 v7 + #13192 v4 guidance; narrow compaction never locks mediators (#13192 v4, #13393)", async (t) => {
+  const authDir = mkdtempSync(join(tmpdir(), "direct-402-auth-"));
+  const cwd = mkdtempSync(join(tmpdir(), "direct-402-cwd-"));
+  t.after(() => {
+    rmSync(authDir, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  });
+  writeFileSync(
+    join(cwd, ".iskron.yaml"),
+    "graph: '@nks/nks-dev'\nholon: '1506'\nagent_role: '931'\n",
+  );
+
+  let oracleShould402 = false;
+  const fake = await startFakeNks({
+    pat: PAT,
+    callResults: {
+      iskron_oracle: () =>
+        oracleShould402
+          ? {
+              isError: true,
+              content: [{ type: "text", text: "HTTP 402: usage_quota_exhausted (balance_out)" }],
+            }
+          : {
+              content: [{ type: "text", text: "Оракул записал решение после сжатия контекста." }],
+            },
+      iskron_orient: () => ({
+        content: [{ type: "text", text: "Прямой iskron_orient ответил без траты токенов." }],
+      }),
+    },
+  });
+  t.after(() => fake.stop());
+  fake.state.tools = [
+    ...FULL_TOOLS,
+    { name: "iskron_oracle", description: "Upstream oracle", inputSchema: { type: "object" } },
+    { name: "iskron_collab", description: "Upstream collab", inputSchema: { type: "object" } },
+  ];
+
+  const bridge = spawnBridge(t, fake.mcpUrl, authDir, cwd, ["--capabilities", "oracle,collab"]);
+  await bridge.call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "opencode-iskron", version: "2.4.3" },
+  });
+
+  // 1. Take seat and simulate >50% context compaction collapse (#13393):
+  const stood = await bridge.call("tools/call", {
+    name: "iskron_stand",
+    arguments: { realm: "@nks/nks-dev", karta: "#931" },
+  });
+  assert.ok(!stood.result?.isError, textOf(stood));
+
+  await bridge.call("iskron/usage", { context: 240_000, window: 1_000_000, model: "glm-5.4" });
+  await bridge.call("iskron/usage", { context: 42_000, window: 1_000_000, model: "glm-5.4" });
+
+  // Narrow compaction enters recovery and is unlocked via iskron_stand(context_restored=true) (#13393):
+  const lockedCompact = await bridge.call("tools/call", {
+    name: "iskron_oracle",
+    arguments: {
+      realm: "@nks/nks-dev",
+      what: "Запиши решение в #1506",
+      why: "запись сразу после компакшна до подтверждения",
+      provenance: "слово человека",
+    },
+  });
+  assert.equal(lockedCompact.result?.isError, true);
+  assert.match(textOf(lockedCompact), /context_restored=true/);
+
+  const restored = await bridge.call("tools/call", {
+    name: "iskron_stand",
+    arguments: { realm: "@nks/nks-dev", context_restored: true },
+  });
+  assert.ok(!restored.result?.isError, textOf(restored));
+
+  const afterCompact = await bridge.call("tools/call", {
+    name: "iskron_oracle",
+    arguments: {
+      realm: "@nks/nks-dev",
+      what: "Запиши решение в #1506",
+      why: "запись после context_restored=true в узком режиме",
+      provenance: "слово человека",
+    },
+  });
+  assert.ok(
+    !afterCompact.result?.isError,
+    `narrow compaction locked oracle after context_restored=true: ${textOf(afterCompact)}`,
+  );
+  assert.match(textOf(afterCompact), /Оракул записал решение после сжатия контекста/);
+
+  // 2. Before 402, direct iskron_orient is hidden and refused:
+  const listBefore = await bridge.call("tools/list", {});
+  const namesBefore = listBefore.result.tools.map((x) => x.name);
+  assert.ok(!namesBefore.includes("iskron_orient"), namesBefore.join(","));
+  const refusedBefore = await bridge.call("tools/call", {
+    name: "iskron_orient",
+    arguments: { realm: "@nks/nks-dev" },
+  });
+  assert.equal(refusedBefore.result?.isError, true);
+
+  // 3. Trigger 402 on iskron_oracle -> #13190 v7 text + auto-switch to direct classic tools + tools/list_changed!
+  oracleShould402 = true;
+  const on402 = await bridge.call("tools/call", {
+    name: "iskron_oracle",
+    arguments: { realm: "@nks/nks-dev", what: "Обзор", why: "старт" },
+  });
+  assert.equal(on402.result?.isError, true);
+  const errText = textOf(on402);
+  assert.match(errText, /ведут граф памяти проекта/);
+  assert.match(errText, /Спутник/);
+  assert.match(errText, /доступно на любой платной подписке/);
+  assert.doesNotMatch(errText, /на любом тарифе/i);
+  assert.doesNotMatch(errText, /подписка со своей подпиской/i);
+  assert.match(errText, /iskron_orient/);
+
+  await until(
+    () => bridge.notifications.some((n) => n.method === "notifications/tools/list_changed"),
+    "expected notifications/tools/list_changed after 402 direct-mode fallback",
+  );
+
+  const listAfter = await bridge.call("tools/list", {});
+  const namesAfter = listAfter.result.tools.map((x) => x.name);
+  assert.ok(namesAfter.includes("iskron_orient"), namesAfter.join(","));
+  assert.ok(namesAfter.includes("iskron_case"), namesAfter.join(","));
+
+  const directOrient = await bridge.call("tools/call", {
+    name: "iskron_orient",
+    arguments: { realm: "@nks/nks-dev" },
+  });
+  assert.ok(!directOrient.result?.isError, textOf(directOrient));
+  assert.match(textOf(directOrient), /Прямой iskron_orient ответил без траты токенов/);
+});
+
+test("role-based slots (#13161 v6, #13164 v13): empty classifier never burns heavy slots.oracle/secretary, while oracle_read and classifier slots route independently", () => {
+  const profile = companionProfileOf({
+    model: "claude-opus-5-5",
+    slots: {
+      companion: { model: "claude-opus-5-5", backup_model: null },
+      oracle_read: { model: "glm-5.3-flash", backup_model: null },
+      oracle: {
+        model: "claude-opus-5-5",
+        backup_model: "@fluence/deepseek/deepseek-v4.1-flash-1214",
+      },
+      secretary: { model: "gpt-6.1-terra", backup_model: "@fluence/z-ai/glm-5.3-flash" },
+      subagent: { model: "gpt-6.1-terra", backup_model: null },
+    },
+  });
+  assert.ok(profile?.slots?.subagent);
+  // Empty classifier slot must NOT pull heavy claude-opus-5-5 or gpt-6.1-terra as primary,
+  // while still inheriting personal BYOK backup for 402 survival:
+  assert.deepEqual(slotPairFor(profile, "decision", "oracle.classify"), {
+    primary: null,
+    backup: "@fluence/deepseek/deepseek-v4.1-flash-1214",
+  });
+  assert.deepEqual(slotPairFor(profile, "decision", "secretary.triage"), {
+    primary: null,
+    backup: "@fluence/z-ai/glm-5.3-flash",
+  });
+  // oracle.read prefers slots.oracle_read over heavy slots.oracle:
+  assert.deepEqual(slotPairFor(profile, "flash", "oracle.read"), {
+    primary: "glm-5.3-flash",
+    backup: "@fluence/deepseek/deepseek-v4.1-flash-1214",
+  });
+  // oracle.write uses heavy slots.oracle:
+  assert.deepEqual(slotPairFor(profile, "craft", "oracle.write"), {
+    primary: "claude-opus-5-5",
+    backup: "@fluence/deepseek/deepseek-v4.1-flash-1214",
+  });
+  // Explicit classifier slot overrides fast classification primary:
+  const withClassifier = companionProfileOf({
+    slots: {
+      classifier: { model: "deepseek-v4.1-flash", backup_model: "@fluence/qwen/qwen3.7-flash" },
+      oracle: { model: "claude-opus-5-5", backup_model: null },
+    },
+  });
+  assert.deepEqual(slotPairFor(withClassifier, "decision", "oracle.classify"), {
+    primary: "deepseek-v4.1-flash",
+    backup: "@fluence/qwen/qwen3.7-flash",
+  });
+});
+
+test("402 quotaExhausted wording (#13190 v7, #13192 v5): BYOK requires paid plan in both RU and EN", () => {
+  const ru = ORACLE_WORDS.ru.quotaExhausted("oracle", null, undefined, true);
+  assert.match(ru, /Спутник/);
+  assert.match(ru, /ведут граф памяти проекта/);
+  assert.match(ru, /доступно на любой платной подписке/);
+  assert.doesNotMatch(ru, /на любом тарифе|подписка со своей подпиской/i);
+
+  const en = ORACLE_WORDS.en.quotaExhausted("secretary", null, undefined, true);
+  assert.match(en, /Companion/);
+  assert.match(en, /maintain the project memory graph/);
+  assert.match(en, /available on any paid plan/i);
+  assert.doesNotMatch(en, /available on any plan\b/i);
+});

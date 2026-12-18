@@ -582,7 +582,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.35.0";
+var VERSION = "8.35.1";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -1381,7 +1381,7 @@ var ORACLE_WORDS = {
     guardOwnerAct: (what) => `ОГРАДА ОРАКУЛА: утверждение от лица владельца (${what}) запрещено ставить без проверяемого источника хозяйской воли в provenance (прямое слово человека в сессии или канале, ссылка на запись в деле №N либо номер стоящего утверждённого правила/цели #N). Поставь модус предложения ("chanda" или живой риск "virodha") и вынеси вопрос человеку.`,
     guardTimeless: (found) => `ОГРАДА ОРАКУЛА: имя, описание и атрибуты узла должны описывать суть предмета вне времени, без git-механики и трекерного жаргона (обнаружено: ${found}). Перенеси историю и источник (PR, SHA, ветку, дату, автора) в поле reasoning и повтори запись.`,
     guardReadOnly: (name, branch) => `ОГРАДА ОРАКУЛА: пишущий инструмент ${name} недоступен в читающей ветке "${branch}".`,
-    guardHiddenSkill: () => `Отказано (узкий режим): сырая дверь и внутренние онтологические скиллы скрыты от главной сессии — используй узкие скиллы главного агента (\`oracle\`, \`collab\`, \`work\`) и инструменты ${tool("oracle")} / ${tool("collab")}.`,
+    guardHiddenSkill: () => `Отказано (узкий режим): внутренние онтологические скиллы скрыты от главной сессии — используй узкие скиллы главного агента (\`oracle\`, \`collab\`, \`work\`) и инструменты ${tool("oracle")} / ${tool("collab")}.`,
     graphOnlyNoCollab: () => ` [Только граф: дело не читай и ${tool("collab")} не вызывай]`,
     refuseMediatorCycle: (chain) => `ПРЕДОХРАНИТЕЛЬ ПЕТЕЛЬ: взаимный перекрёстный вызов посредников остановлен (${chain}) — повторный вход в уже пройденного посредника и цепочки глубже одного перехода запрещены.`,
     completenessNote: (showRefs = true) => showRefs ? `[Примечание о полноте: у части затронутых узлов есть дополнительные связи сверх первой страницы — если нужна исчерпывающая проверка конкретного узла, укажи его #N отдельно.]` : `[Примечание о полноте: у части затронутых записей есть дополнительные связи сверх первой страницы — при необходимости уточните конкретную тему отдельно.]`,
@@ -1437,7 +1437,7 @@ var ORACLE_WORDS = {
     guardOwnerAct: (what) => `ORACLE GUARD: owner volitive act (${what}) requires verifiable human authority in provenance (session/channel word, case №N record, or standing rule/goal #N). Use "chanda" (or "virodha" for active risk) instead.`,
     guardTimeless: (found) => `ORACLE GUARD: name, body, and attrs must be timeless and free of git mechanics or tracker loanwords (found: ${found}). Move provenance into reasoning.`,
     guardReadOnly: (name, branch) => `ORACLE GUARD: write tool ${name} is forbidden in read-only branch "${branch}".`,
-    guardHiddenSkill: () => `Refused (narrow mode): the full door and internal ontological skills are hidden from the main session — use the slim main-agent skills/methods (\`oracle\`, \`collab\`, \`work\`) and ${tool("oracle")} / ${tool("collab")} instead.`,
+    guardHiddenSkill: () => `Refused (narrow mode): internal ontological skills are hidden from the main session — use the slim main-agent skills/methods (\`oracle\`, \`collab\`, \`work\`) and ${tool("oracle")} / ${tool("collab")} instead.`,
     graphOnlyNoCollab: () => ` [Graph only: do not read cases or call ${tool("collab")}]`,
     refuseMediatorCycle: (chain) => `MEDIATOR CIRCUIT BREAKER: cross-mediator recursion stopped (${chain}) — re-entering a visited mediator or exceeding one cross-mediator hop is forbidden.`,
     completenessNote: (showRefs = true) => showRefs ? `[Completeness note: some inspected nodes have additional connections beyond the first page — pass a specific #N directly if an exhaustive dependency check is needed.]` : `[Completeness note: some inspected records have additional connections beyond the first page — ask about a specific topic if deeper traversal is needed.]`,
@@ -4186,6 +4186,7 @@ function grantStamp() {
   }
 }
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+var listReplaces = (at2, held) => at2 >= held;
 function readCacheFile() {
   try {
     const v = JSON.parse(readFileSync5(cachePath(), "utf8"));
@@ -4201,7 +4202,7 @@ function readCache() {
 }
 function writeCache(tools, askedAt) {
   try {
-    if ((readCacheFile()?.askedAt ?? 0) > askedAt) return;
+    if (!listReplaces(askedAt, readCacheFile()?.askedAt ?? 0)) return;
     mkdirSync2(join7(cachePath(), ".."), { recursive: true, mode: 448 });
     const tmp = `${cachePath()}.${process.pid}.tmp`;
     writeFileSync3(tmp, JSON.stringify({ asked_at: askedAt, tools }), { mode: 384 });
@@ -4284,7 +4285,7 @@ function textOf2(result) {
   return resultToContent(result).map((c) => c.type === "text" ? c.text : "[image]").join("\n");
 }
 async function applyList(state3, list, askedAt, reload) {
-  if (state3.askedAt > askedAt) return "older";
+  if (!listReplaces(askedAt, state3.askedAt)) return "older";
   const was = { listed: state3.listed, askedAt: state3.askedAt, source: state3.source };
   Object.assign(state3, { askedAt, source: words(OPENCODE).fromServer() });
   if (JSON.stringify(list) === JSON.stringify(state3.listed)) {
@@ -13147,10 +13148,10 @@ var DEFAULT_SINGLE_DOOR = String(BRIDGE_SKILL) === String(PRODUCT);
 var RAW_GRAPH_NAMES = "entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|architect|product-roadmap";
 var RAW_CASE_NAMES = "standing|assistant|chief-of-staff|foreman|lead|collaborate|vahta|autonomous|code-work|minding|feedback";
 var RAW_DOOR_REFS = "cases|leading|session-reading|measure|forks|phrasebook|phrasebook-2|door-cases|collaborate-[a-z0-9-]+";
-var GRAPH_SKILL_NAME_MULTI_RE = new RegExp(String.raw`^(?:${RAW_GRAPH_NAMES}|${PRODUCT})$`, "i");
+var GRAPH_SKILL_NAME_MULTI_RE = new RegExp(String.raw`^(?:${RAW_GRAPH_NAMES})$`, "i");
 var GRAPH_SKILL_NAME_SINGLE_RE = new RegExp(String.raw`^(?:${RAW_GRAPH_NAMES})$`, "i");
 var FULL_RAW_SKILL_NAME_MULTI_RE = new RegExp(
-  String.raw`^(?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES}|${PRODUCT})$`,
+  String.raw`^(?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES})$`,
   "i"
 );
 var FULL_RAW_SKILL_NAME_SINGLE_RE = new RegExp(
@@ -13189,6 +13190,11 @@ var FULL_RAW_SHELL_SINGLE_RE = new RegExp(
   String.raw`(?:[/\\]skills[/\\](?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES})\b|[/\\]methods[/\\](?:${RAW_GRAPH_NAMES}|${RAW_CASE_NAMES})\.md\b|[/\\]references[/\\](?:${RAW_DOOR_REFS})(?:\.md\b|[/\\]|$)|\bls\b[^\n;|]*[/\\]skills[/\\]?(?:\s|;|\||2>|$))`,
   "i"
 );
+var DOOR_READ_RE = new RegExp(
+  String.raw`[/\\]skills[/\\]${PRODUCT}[/\\](?:SKILL\.md(?![a-z0-9._/-])|references(?![a-z0-9._-])(?!(?:[/\\][^\s"'|;&]*)?[/\\]\.\.(?:[/\\]|$))(?:[/\\][a-z0-9._/-]+)?)`,
+  "gi"
+);
+var withoutDoorReads = (text4) => text4.replace(DOOR_READ_RE, "/door-file");
 function insideWorkspace(target, workspaceDir) {
   if (!workspaceDir) return false;
   const root = resolve13(workspaceDir);
@@ -13210,13 +13216,19 @@ function touchesHiddenSkill(toolName, input, allowCaseSkills, workspaceDir, sing
   if (lower === "read" || lower === "read_file") {
     const p = String(input.path ?? input.file_path ?? input.filePath ?? input.Path ?? "");
     if (!p || insideWorkspace(p, workspaceDir)) return false;
+    if (new RegExp(
+      String.raw`(?:^|[/\\])skills[/\\]${PRODUCT}[/\\](?:SKILL\.md$|references(?:[/\\]|$))`,
+      "i"
+    ).test(resolve13(workspaceDir ?? process.cwd(), p)))
+      return false;
     return pathRe.test(p);
   }
   if (lower === "grep" || lower === "glob") {
     for (const candidate of [input.path, input.Path, input.include, input.pattern]) {
       const p = typeof candidate === "string" ? candidate.trim() : "";
       if (!p || insideWorkspace(p, workspaceDir)) continue;
-      if (pathRe.test(p) || shellRe.test(p)) return true;
+      const inspected = withoutDoorReads(p);
+      if (pathRe.test(inspected) || shellRe.test(inspected)) return true;
     }
     return false;
   }
@@ -13224,13 +13236,102 @@ function touchesHiddenSkill(toolName, input, allowCaseSkills, workspaceDir, sing
     const rawCmd = String(input.command ?? input.CommandLine ?? "");
     const root = workspaceDir ? resolve13(workspaceDir) : "";
     const cmd = root ? rawCmd.replaceAll(`${root}${sep3}`, "./workspace/").replaceAll(root, "./workspace") : rawCmd;
-    return pathRe.test(cmd) || shellRe.test(cmd);
+    const inspected = withoutDoorReads(cmd);
+    return pathRe.test(inspected) || shellRe.test(inspected);
   }
   return false;
 }
 function resolveEffectiveCaps(reqCaps, dir, authDir2) {
   if (reqCaps === "raw") return void 0;
   return reqCaps || envOf(envName("BRIDGE_CAPABILITIES")) || devOracleCapabilities(dir, authDir2);
+}
+
+// js/opencode/narrow-catalog.ts
+var READ_TOOLS3 = ["look", "orient", "search", "semantic_search", "history"].map(tool);
+var CASE_TOOLS2 = [tool("case"), tool("channel")];
+var SETTINGS_TOOLS2 = [tool("realm"), tool("org"), tool("admin"), tool("me")];
+var SATELLITE_SET = /* @__PURE__ */ new Set([...READ_TOOLS3, ...CASE_TOOLS2]);
+var nameOf2 = (t) => String(t?.name ?? "");
+function narrowLanding(list) {
+  const names2 = new Set(list.map(nameOf2));
+  return names2.has(tool("oracle")) && READ_TOOLS3.some((n2) => !names2.has(n2));
+}
+function underRoot(root, satellite) {
+  const names2 = new Set(root.map(nameOf2));
+  return [
+    ...root,
+    ...satellite.filter((t) => {
+      const name = nameOf2(t);
+      return SATELLITE_SET.has(name) && !names2.has(name);
+    })
+  ];
+}
+async function satellitePhase(list, satellite) {
+  if (!narrowLanding(list)) return null;
+  const listing2 = await satellite().catch(() => null);
+  return listing2 ? { listing: listing2, full: underRoot(list, listing2) } : null;
+}
+var knownOf = () => globalThis[`${GLOBAL_PREFIX}SatelliteKnown`] ??= /* @__PURE__ */ new Map();
+function knownSatellite(grant) {
+  return knownOf().get(grant)?.tools ?? [];
+}
+function rememberSatellite(grant, listing2, at2) {
+  const known = knownOf().get(grant);
+  if (known && !listReplaces(at2, known.at)) return;
+  knownOf().set(grant, { at: at2, tools: listing2.filter((t) => SATELLITE_SET.has(nameOf2(t))) });
+}
+var SAT_LIST_MS = 15e3;
+function satelliteLister(doors3) {
+  return function satelliteList() {
+    if (doors3.stopped()) return Promise.resolve(null);
+    const slot2 = doors3.spawn(["--satellite"]);
+    slot2.child = true;
+    const listing2 = (async () => {
+      await doors3.ready(slot2);
+      return await listTools(slot2.bridge);
+    })();
+    let fire = () => {
+    };
+    const cap = new Promise((r) => fire = () => r(null));
+    const timer = setTimeout(fire, SAT_LIST_MS);
+    timer.unref?.();
+    return Promise.race([listing2, cap]).catch(() => null).finally(() => {
+      clearTimeout(timer);
+      slot2.ownStop = true;
+      slot2.bridge.stop();
+    });
+  };
+}
+function profileAllows(name, caps) {
+  if (name === STAND_TOOL2) return true;
+  if (name === tool("oracle")) return caps.has("oracle");
+  if (name === tool("collab")) return caps.has("collab") || caps.has("secretary");
+  if (CASE_TOOLS2.includes(name)) return caps.has("case");
+  if (SETTINGS_TOOLS2.includes(name))
+    return caps.has("settings") || caps.has("graph") && (name === tool("realm") || name === tool("me"));
+  return caps.has("graph");
+}
+function shownTools(caps) {
+  const shown = [STAND_TOOL2];
+  if (caps.has("oracle")) shown.push(tool("oracle"));
+  if (caps.has("collab") || caps.has("secretary")) shown.push(tool("collab"));
+  if (caps.has("case")) shown.push(...CASE_TOOLS2);
+  if (caps.has("settings")) shown.push(...SETTINGS_TOOLS2);
+  return shown.sort().join(", ");
+}
+function outsideProfile(name, profile) {
+  if (!profile || !isNarrowMediatorCaps(profile)) return null;
+  const caps = parseCapSet(profile);
+  return profileAllows(name, caps) ? null : words(ORACLE_WORDS).outsideCapability(name, profile, shownTools(caps));
+}
+async function rootProfileRefusal(name, root, dir, auth2) {
+  const d = await dir();
+  const profile = resolveSessionCapabilities(
+    root,
+    () => d ? resolveEffectiveCaps(void 0, d, auth2) : void 0,
+    auth2
+  );
+  return outsideProfile(name, profile);
 }
 
 // js/opencode/oracle-guard.ts
@@ -13382,22 +13483,39 @@ function createRelist(d) {
     slots: d.slots,
     grant: authDir(),
     live: d.live,
-    settle(list, askedAt, always = false) {
-      const settled = pendingAt > 0 && pendingAt <= askedAt;
+    settle(list, askedAt, always = false, hold = false) {
+      const pending3 = pendingAt > 0 && listReplaces(askedAt, pendingAt);
+      const settled = pending3 && !hold;
       if (settled) pendingAt = 0;
-      if (settled || always) void publish(list, askedAt);
+      if (settled || always || hold && pending3) void publish(list, askedAt);
     }
   };
   doors2().add(self);
+  if (d.state.listed.length) rememberSatellite(self.grant, d.state.listed, d.state.askedAt);
   const landed = (list, askedAt, via2) => {
-    const owner = via2 ? slotOwners().get(via2) : void 0;
-    for (const o of doors2()) {
-      if (o === self) continue;
-      if (!o.live()) doors2().delete(o);
-      else if (owner && o.slots === owner) o.settle(list, askedAt, true);
-      else if (o.grant === self.grant) o.settle(list, askedAt);
-    }
-    return publish(list, askedAt);
+    const settle2 = (l, hold = false) => {
+      const owner = via2 ? slotOwners().get(via2) : void 0;
+      for (const o of doors2()) {
+        if (o === self) continue;
+        if (!o.live()) doors2().delete(o);
+        else if (owner && o.slots === owner) o.settle(l, askedAt, true);
+        else if (o.grant === self.grant) o.settle(l, askedAt, false, hold);
+      }
+    };
+    const land = (l, hold = false) => {
+      settle2(l, hold);
+      return publish(l, askedAt);
+    };
+    if (!narrowLanding(list)) return land(list);
+    const published2 = land(underRoot(list, knownSatellite(self.grant)), true);
+    void satellitePhase(list, d.satellite).then((phase) => {
+      if (!phase) return;
+      rememberSatellite(self.grant, phase.listing, askedAt);
+      settle2(phase.full);
+      void publish(phase.full, askedAt);
+    }).catch(() => {
+    });
+    return published2;
   };
   let fetching = false;
   let next = null;
@@ -13806,6 +13924,71 @@ async function inSlot(slot2, call) {
   }
 }
 
+// js/opencode/spawnslot.ts
+function createSpawnSlot(d) {
+  const P4 = words(PLUGIN);
+  const W6 = words(OPENCODE);
+  return function spawn4(args = []) {
+    const slot2 = {
+      bridge: null,
+      ready: Promise.resolve(),
+      session: null,
+      holding: false,
+      stood: false,
+      dir: null,
+      key: null,
+      resume: null,
+      lastCall: Date.now(),
+      busy: 0,
+      ownStop: false
+    };
+    slot2.bridge = new Bridge(
+      d.path,
+      (line) => d.say(P4.bridgeLine(line), "info"),
+      (method2, params) => {
+        if (method2 === "notifications/tools/list_changed") return d.relist(slot2);
+        if (method2 !== "notifications/message" || params?.logger !== LOGGERS.channel) return;
+        if (slot2.ownStop) return;
+        const kind2 = d.seen(slot2, params?.data);
+        if (d.observe(slot2, kind2, params?.data))
+          params = { ...params, data: { ...params.data, automatic: true } };
+        if (kind2 === "stopped" && slot2.session) d.forget(slot2.session);
+        const lead = !!slot2.child && !!slot2.satelliteOf && !!slot2.session;
+        const session = slot2.session;
+        if (kind2 === "stopped") {
+          d.relay(slot2.session, params, !!slot2.child);
+          const answered2 = answerHalt(
+            slot2.bridge,
+            params?.data,
+            (signal2) => d.halted(slot2.session, signal2)
+          );
+          if (lead) void answered2.then(() => d.heard(session, kind2, slot2.place));
+          return;
+        }
+        const over = lead && d.heard(session, kind2, slot2.place);
+        if (!over) d.relay(slot2.session, params, !!slot2.child);
+      },
+      (e) => {
+        if (slot2.ownStop || d.stopped() || !slot2.holding) return;
+        slot2.holding = false;
+        if (slot2.session && !slot2.child) d.seatLost(slot2.session);
+        const text4 = W6.hearingLost((/* @__PURE__ */ new Date()).toTimeString().slice(0, 5), e.message);
+        d.say(text4, "warning");
+      },
+      args
+    );
+    const env = {
+      ...d.hostEnv,
+      [SPAWNED_FOR_ENV]: void 0
+    };
+    if (args.includes("--satellite"))
+      for (const k of [envName("BRIDGE_CAPABILITIES"), envName("DEV_ORACLE")]) env[k] = void 0;
+    slot2.bridge.start(env);
+    d.shake(slot2);
+    return slot2;
+  };
+}
+
 // js/opencode/status.ts
 var STATUS_TOOL = tool("bridge");
 var statusTool = (text4) => ({
@@ -13852,59 +14035,21 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
   let stopped = false;
   const login = createLogin(say);
   const { shake, readyFor } = slotReady(login);
-  function spawn4(args = []) {
-    const slot2 = {
-      bridge: null,
-      ready: Promise.resolve(),
-      session: null,
-      holding: false,
-      stood: false,
-      dir: null,
-      key: null,
-      resume: null,
-      lastCall: Date.now(),
-      busy: 0,
-      ownStop: false
-    };
-    slot2.bridge = new Bridge(
-      path,
-      (line) => say(P4.bridgeLine(line), "info"),
-      (method2, params) => {
-        if (method2 === "notifications/tools/list_changed") return relists.relist(slot2);
-        if (method2 !== "notifications/message" || params?.logger !== LOGGERS.channel) return;
-        if (slot2.ownStop) return;
-        const kind2 = models.seen(slot2, params?.data);
-        if (seats.observe(slot2, kind2, params?.data))
-          params = { ...params, data: { ...params.data, automatic: true } };
-        if (kind2 === "stopped" && slot2.session) keeper.forget(slot2.session);
-        const lead = !!slot2.child && !!slot2.satelliteOf && !!slot2.session;
-        const session = slot2.session;
-        if (kind2 === "stopped") {
-          relay(slot2.session, params, !!slot2.child);
-          const answered2 = answerHalt(
-            slot2.bridge,
-            params?.data,
-            (signal2) => halted(slot2.session, signal2)
-          );
-          if (lead) void answered2.then(() => leads.heard(session, kind2, slot2.place));
-          return;
-        }
-        const over = lead && leads.heard(session, kind2, slot2.place);
-        if (!over) relay(slot2.session, params, !!slot2.child);
-      },
-      (e) => {
-        if (slot2.ownStop || stopped || !slot2.holding) return;
-        slot2.holding = false;
-        if (slot2.session && !slot2.child) keeper.seatLost(slot2.session);
-        const text4 = W6.hearingLost((/* @__PURE__ */ new Date()).toTimeString().slice(0, 5), e.message);
-        say(text4, "warning");
-      },
-      args
-    );
-    slot2.bridge.start({ ...hostEnv, [SPAWNED_FOR_ENV]: void 0 });
-    shake(slot2);
-    return slot2;
-  }
+  const spawn4 = createSpawnSlot({
+    path,
+    hostEnv,
+    say,
+    shake,
+    stopped: () => stopped,
+    relist: (slot2) => relists.relist(slot2),
+    seen: (slot2, data) => models.seen(slot2, data),
+    observe: (slot2, kind2, data) => seats.observe(slot2, kind2, data),
+    forget: (session) => keeper.forget(session),
+    seatLost: (session) => keeper.seatLost(session),
+    heard: (session, kind2, place) => leads.heard(session, kind2, place),
+    relay: (session, params, child) => relay(session, params, !!child),
+    halted
+  });
   const mv = createMoves(ctx, say);
   const { home, directoryOf, canReturn } = mv;
   const relay = mv.relay(onChannel, say);
@@ -14023,7 +14168,17 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     serverSeen: false
   };
   const [reload, live2] = [() => ctx.tool.reload(), () => !stopped];
-  const relists = createRelist({ slots, spare: () => spare, rootOf, state: state3, reload, say, live: live2 });
+  const sat = satelliteLister({ spawn: spawn4, ready: (slot2) => awaitReady(slot2), stopped: () => stopped });
+  const relists = createRelist({
+    slots,
+    spare: () => spare,
+    rootOf,
+    state: state3,
+    reload,
+    say,
+    live: live2,
+    satellite: sat
+  });
   const statusText = () => statusLines(path, builds, login, state3, slots.size, spare ? 1 : 0);
   await ctx.tool.transform((editor) => {
     editor.add(statusTool(statusText));
@@ -14040,6 +14195,13 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
           if (!readsOnly(name, input ?? {}, asks)) await flushUsage2(String(tool2.sessionID));
           return seats.explicit(String(tool2.sessionID), name, input ?? {}, async () => {
             const caller = String(tool2.sessionID);
+            await children.settled(caller);
+            const root = await rootOf(caller);
+            const rootDir = async () => slots.get(root)?.dir ?? await directoryOf(root);
+            if (name !== STAND_TOOL2 && (root === caller || !slots.get(caller))) {
+              const refusal = await rootProfileRefusal(name, root, rootDir, authDir());
+              if (refusal) throw new Error(refusal);
+            }
             const freed = await leads.release(
               caller,
               name,
@@ -14063,10 +14225,8 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
               };
             const word2 = adopt.revoked(name, input ?? {});
             if (word2) return { content: word2 };
-            await children.settled(String(tool2.sessionID));
-            runEnds.guard(String(tool2.sessionID), name, input ?? {}, asks);
-            const initial = await slotFor(String(tool2.sessionID));
-            const root = await rootOf(caller);
+            runEnds.guard(caller, name, input ?? {}, asks);
+            const initial = await slotFor(caller);
             const resolved = await resolveOracleExecution({
               root,
               caller,
@@ -14074,7 +14234,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
               name,
               slot: initial,
               rootSlot: slots.get(root),
-              rootDir: async () => slots.get(root)?.dir ?? await directoryOf(root),
+              rootDir,
               auth: authDir(),
               hasOracleListed: has("oracle"),
               children
@@ -15276,13 +15436,13 @@ function* texts(messages) {
       else if (part?.type === "tool-result") yield JSON.stringify(part.result ?? "");
     }
 }
-function annotate(req, nameOf2) {
+function annotate(req, nameOf3) {
   const seen2 = /* @__PURE__ */ new Set();
   for (const text4 of texts(req.messages ?? []))
     for (const [, child] of text4.matchAll(COMPLETED)) {
       if (!child || seen2.has(child)) continue;
       seen2.add(child);
-      const name = nameOf2(child);
+      const name = nameOf3(child);
       if (name) req.system.push({ type: "text", text: W4().notice(child, name) });
     }
 }
@@ -16183,7 +16343,7 @@ function pathsOf(tool2, input) {
     ].map((m) => (m[1] ?? "").trim());
   return tool2 === "write" || tool2 === "edit" ? [String(i.path ?? i.filePath ?? "")] : [];
 }
-function createRites(ctx, resolveAuthDir) {
+function createRites(ctx, resolveAuthDir, rootOf = (s) => Promise.resolve(s)) {
   const loc = ctx.location;
   const own = typeof loc?.directory === "string" && loc.directory ? loc.directory : null;
   const coverOf = async (session) => {
@@ -16194,7 +16354,16 @@ function createRites(ctx, resolveAuthDir) {
   const started = /* @__PURE__ */ new Set();
   return {
     forget: (session) => void started.delete(session),
-    collabOnly: (session) => isCollabOnlyCaps(resolveSessionCapabilities(session, () => void 0, resolveAuthDir?.())),
+    collabOnly: (session) => isCollabOnlyCaps(
+      resolveSessionCapabilities(
+        session,
+        // The folder's own profile, not "unknown": a miss latched as "raw" would hide a
+        // narrow mediator profile from every later reader (#13267) — the fence and the
+        // call guard would go quiet.
+        () => own ? resolveEffectiveCaps(void 0, own, resolveAuthDir?.()) : void 0,
+        resolveAuthDir?.()
+      )
+    ),
     /** The turn's end (turnend.ts): no cover — on, a frame proves the seat; else by its rituals field. */
     async turnOn(session) {
       const dir = await sessionDirectory(ctx, session) ?? own;
@@ -16244,14 +16413,15 @@ function createRites(ctx, resolveAuthDir) {
       const tool2 = ctx.tool;
       if (typeof tool2?.hook !== "function") return false;
       await tool2.hook("execute.before", async (t) => {
-        const c = await coverOf(String(t.sessionID));
+        const sid = String(t.sessionID);
+        const c = await coverOf(sid);
         if (c) {
           const devCaps = resolveSessionCapabilities(
-            t.sessionID,
+            sid,
             () => resolveEffectiveCaps(void 0, c.dir, resolveAuthDir?.()),
             resolveAuthDir?.()
           );
-          if (isNarrowMediatorCaps(devCaps) && touchesHiddenSkill(
+          if (isNarrowMediatorCaps(devCaps) && await rootOf(sid) === sid && touchesHiddenSkill(
             t.tool,
             t.input,
             parseCapSet(devCaps).has("case"),
@@ -17268,7 +17438,7 @@ async function setup(ctx) {
     bridgeOf: (s) => half.bridgeOf(s),
     overflow: (s, n2) => say(W6.pulseOverflow(s, n2), "warning")
   });
-  const rites = createRites(ctx, authDir);
+  const rites = createRites(ctx, authDir, rootOf);
   const turns = createTurnEnds(ctx, {
     skip: (s) => parents.has(s) || spawnStarts.has(s) || roots.has(s) && roots.get(s) !== s || closed(s),
     on: (s) => rites.turnOn(s),

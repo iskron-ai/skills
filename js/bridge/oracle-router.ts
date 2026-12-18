@@ -7,8 +7,10 @@ import {
   chatCompletionOf,
   type ChatMessage,
   type ChatToolDef,
+  type CompanionProfile,
   completeChat,
   listModels,
+  myCompanion,
 } from "../shared/api/models.ts";
 import { words } from "../shared/lang.ts";
 import { envOf } from "../shared/scope.ts";
@@ -16,6 +18,7 @@ import { patShaOf } from "../shared/seam.ts";
 import { ensureAuth } from "./auth.ts";
 import { BUILD } from "./build.ts";
 import { CFG } from "./config.ts";
+import { extractErrorDetail, slotPairFor } from "./oracle-slots.ts";
 import { apisOf } from "./realmapi.ts";
 import { bearer } from "./transport.ts";
 
@@ -50,9 +53,7 @@ export class ModelFallbackExhaustedError extends Error {
   }
 }
 
-const LIGHT_BYOK_RE = /(?:flash|mini|lite|haiku|cheapest|routines)/i;
-
-// Per #1772 v12 and #4097 v4, every `@<provider>/<model>` identifier in `/models/v1/models`
+// Per #1772 v12 and #4097 v5, every `@<provider>/<model>` identifier in `/models/v1/models`
 // belongs to a personal BYOK provider of the caller; platform identifiers never carry `@`.
 export function isPersonalByokModel(id: string): boolean {
   return /^@[^/\s]+\/\S+/.test(id.trim());
@@ -89,8 +90,13 @@ interface DeadChatModelEntry {
 }
 
 const catalogCache = new Map<string, { at: number; ids: Set<string> }>();
+const companionCache = new Map<
+  string,
+  { at: number; fetched: boolean; profile: CompanionProfile | null }
+>();
 const deadChatModels = new Map<string, DeadChatModelEntry>();
 const CATALOG_TTL_MS = 5 * 60_000;
+const COMPANION_TTL_MS = 60_000;
 const DEAD_HTTP_STATUSES = new Set([400, 401, 403, 404, 410]);
 const LIMIT_REFUSAL_RE =
   /weekly\/monthly limit exhausted|limit exhausted|insufficient_quota|subscription_expired|quota_exceeded|rate_limit/i;
@@ -100,6 +106,7 @@ const tokenCacheKey = (token: string): string => patShaOf(token) ?? "anon";
 
 export function resetOracleRouterCaches(): void {
   catalogCache.clear();
+  companionCache.clear();
   deadChatModels.clear();
 }
 
@@ -114,43 +121,6 @@ function parseJson(raw: string): unknown {
   } catch {
     return null;
   }
-}
-
-function extractErrorDetail(rawText: string): string {
-  const trimmed = rawText.trim();
-  if (!trimmed) return "empty response";
-  try {
-    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-    const err = parsed?.error;
-    if (typeof err === "string" && err.trim()) return err.trim().slice(0, 220);
-    if (err && typeof err === "object") {
-      const obj = err as Record<string, unknown>;
-      const msg = typeof obj.message === "string" ? obj.message.trim() : "";
-      const code =
-        typeof obj.code === "string"
-          ? obj.code.trim()
-          : typeof obj.type === "string"
-            ? obj.type.trim()
-            : "";
-      if (msg && code && !msg.toLowerCase().includes(code.toLowerCase()))
-        return `${code}: ${msg}`.slice(0, 220);
-      if (msg || code) return (msg || code).slice(0, 220);
-    }
-    if (Array.isArray(parsed?.errors) && parsed.errors[0] && typeof parsed.errors[0] === "object") {
-      const first = parsed.errors[0] as Record<string, unknown>;
-      const msg = typeof first.message === "string" ? first.message.trim() : "";
-      const rule = typeof first.rule === "string" ? first.rule.trim() : "";
-      if (msg && rule && !msg.toLowerCase().includes(rule.toLowerCase()))
-        return `${rule}: ${msg}`.slice(0, 220);
-      if (msg || rule) return (msg || rule).slice(0, 220);
-    }
-    if (typeof parsed?.message === "string" && parsed.message.trim()) {
-      return parsed.message.trim().slice(0, 220);
-    }
-  } catch {
-    /* plain text body */
-  }
-  return trimmed.replace(/\s+/g, " ").slice(0, 220);
 }
 
 export function oracleApiBases(): string[] {
@@ -191,37 +161,81 @@ async function catalogFor(base: string, token: string): Promise<Set<string> | nu
   return ids;
 }
 
-function orderedTierFallbacks(tier: ModelTier, available: Set<string> | null): string[] {
+async function companionFor(
+  base: string,
+  token: string,
+): Promise<{ fetched: boolean; profile: CompanionProfile | null }> {
+  const cacheKey = `${base}::${tokenCacheKey(token)}`;
+  const cached = companionCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < COMPANION_TTL_MS) {
+    return { fetched: cached.fetched, profile: cached.profile };
+  }
+  const res = await myCompanion(base, {
+    headers: {
+      authorization: `Bearer ${token}`,
+      "user-agent": `${CFG.clientName}/${BUILD}`,
+    },
+    signal: AbortSignal.timeout(4_000),
+  }).catch(() => null);
+  if (!res?.ok) {
+    const miss = { at: Date.now(), fetched: false, profile: null };
+    companionCache.set(cacheKey, miss);
+    return { fetched: false, profile: null };
+  }
+  const profile = await res.json().catch(() => null);
+  const entry = { at: Date.now(), fetched: profile !== null, profile };
+  companionCache.set(cacheKey, entry);
+  return { fetched: entry.fetched, profile };
+}
+
+export { slotPairFor };
+
+function orderedTierFallbacks(
+  tier: ModelTier,
+  available: Set<string> | null,
+  allowTierByokSuffix = true,
+): string[] {
   const prefs = TIER_PREFERENCES[tier];
   const platformPrefs = prefs.filter((id) => !isPersonalByokModel(id));
   if (!available || !available.size)
     return (platformPrefs.length ? platformPrefs : prefs).slice(0, 3);
-  const matched = prefs.filter((id) => available.has(id));
-  let baseList: string[];
-  if (matched.length) baseList = matched;
-  else {
-    const bySuffix = prefs.flatMap((want) => {
-      const bare = want.replace(/^@[^/]+\//, "");
-      return [...available].filter((have) => have === bare || have.endsWith(`/${bare}`));
-    });
-    baseList = bySuffix.length
-      ? [...new Set(bySuffix)]
-      : (platformPrefs.length ? platformPrefs : prefs).slice(0, 2);
+  const matchedPlatform = platformPrefs.filter((id) => available.has(id));
+  if (!allowTierByokSuffix) {
+    return matchedPlatform.length ? matchedPlatform : platformPrefs.slice(0, 2);
   }
-  // Put non-BYOK platform models first so personal BYOK models are ordered consistently
-  // (light BYOK first, then remaining BYOK) unless already matched in order.
-  const basePlatform = baseList.filter((id) => !isPersonalByokModel(id));
-  const seen = new Set(basePlatform);
-  const byok = [...available].filter((id) => isPersonalByokModel(id) && !seen.has(id));
-  const light = byok.filter((id) => LIGHT_BYOK_RE.test(id));
-  const rest = byok.filter((id) => !LIGHT_BYOK_RE.test(id));
-  return [...basePlatform, ...light, ...rest];
+  // Legacy servers without /models/v1/me/companion: only match explicit tier preference suffixes,
+  // never scrape arbitrary @provider/* models (haiku, nova-lite, opus) from /models/v1/models (#13164 v11).
+  const byokTierMatches = prefs.flatMap((want) => {
+    const bare = want.replace(/^@[^/]+\//, "");
+    return [...available].filter((have) => isPersonalByokModel(have) && have.endsWith(`/${bare}`));
+  });
+  if (matchedPlatform.length || byokTierMatches.length) {
+    return [...new Set([...matchedPlatform, ...byokTierMatches])];
+  }
+  return platformPrefs.slice(0, 2);
 }
 
-export function candidatesForTier(tier: ModelTier, available: Set<string> | null): string[] {
+export function candidatesForTier(
+  tier: ModelTier,
+  available: Set<string> | null,
+  opts?: {
+    companionFetched?: boolean;
+    slot?: { primary: string | null; backup: string | null };
+  },
+): string[] {
   const pinned = envOf(envName(TIER_ENV[tier]))?.trim();
-  const ordered = orderedTierFallbacks(tier, available);
-  return pinned ? [pinned, ...ordered.filter((id) => id !== pinned)] : ordered;
+  const ordered = orderedTierFallbacks(tier, available, !opts?.companionFetched);
+  const slot = opts?.slot;
+  const head: string[] = [];
+  if (pinned) head.push(pinned);
+  if (slot?.primary) head.push(slot.primary);
+  else if (slot?.backup && ordered.length > 0 && !isPersonalByokModel(ordered[0])) {
+    // When primary is "site default" (null) and backup is set (#13164 v11), try the primary
+    // platform default first and place the chosen backup immediately behind it so a 402 steps straight to backup.
+    head.push(ordered[0]);
+  }
+  if (slot?.backup) head.push(slot.backup);
+  return [...new Set([...head, ...ordered])];
 }
 
 export interface TierCompletionResult {
@@ -251,8 +265,15 @@ export async function completeWithTier(
   let sawPlatform402 = false;
 
   for (const base of bases) {
-    const available = await catalogFor(base, token);
-    const allCandidates = candidatesForTier(tier, available);
+    const [available, companion] = await Promise.all([
+      catalogFor(base, token),
+      companionFor(base, token),
+    ]);
+    const slot = slotPairFor(companion.profile, tier, opts.usageSource);
+    const allCandidates = candidatesForTier(tier, available, {
+      companionFetched: companion.fetched,
+      slot,
+    });
     const skippedErrors: string[] = [];
     const skippedByokErrors: string[] = [];
     const liveCandidates: string[] = [];
@@ -272,41 +293,71 @@ export async function completeWithTier(
     }
     let basePlatform402 = false;
     let baseSawPlatform402 = false;
+    // Never clamp max_tokens below 1024 (#13254 v5): default-thinking models (e.g. deepseek-v4.1-flash-1214,
+    // qwen3.7-flash) emit reasoning_content before content and otherwise starve small budgets (160/320).
+    const effectiveMaxTokens = opts.maxTokens ? Math.max(opts.maxTokens, 1024) : undefined;
+    const disableThinking =
+      (tier === "decision" ||
+        tier === "flash" ||
+        opts.usageSource === "oracle.classify" ||
+        opts.usageSource === "secretary.triage") &&
+      !opts.tools?.length;
     for (const model of models) {
       const personal = isPersonalByokModel(model);
       const deadKey = `${base}::${tokenKey}::${model}`;
       if (basePlatform402 && !personal) continue;
-      const res = await completeChat(
-        base,
-        {
-          model,
-          messages,
-          ...(opts.tools?.length ? { tools: opts.tools, tool_choice: "auto" as const } : {}),
-          temperature: opts.temperature ?? 0.1,
-          ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}),
-        },
-        {
-          headers: {
-            authorization: `Bearer ${token}`,
-            "content-type": "application/json",
-            "user-agent": `${CFG.clientName}/${BUILD}`,
-            "x-session-id": opts.sessionKey,
-            ...(opts.usageSource
-              ? {
-                  "x-nks-usage-source": opts.usageSource,
-                  "x-nks-usage-surface": opts.usageSurface ?? "mcp",
-                }
-              : {}),
+      const headers: Record<string, string> = {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        "user-agent": `${CFG.clientName}/${BUILD}`,
+        "x-session-id": opts.sessionKey,
+        ...(opts.usageSource
+          ? {
+              "x-nks-usage-source": opts.usageSource,
+              "x-nks-usage-surface": opts.usageSurface ?? "mcp",
+            }
+          : {}),
+      };
+      const baseReq = {
+        model,
+        messages,
+        ...(opts.tools?.length ? { tools: opts.tools, tool_choice: "auto" as const } : {}),
+        temperature: opts.temperature ?? 0.1,
+        ...(effectiveMaxTokens ? { max_tokens: effectiveMaxTokens } : {}),
+      };
+      const sendReq = (withThinkingOff: boolean) =>
+        completeChat(
+          base,
+          withThinkingOff
+            ? {
+                ...baseReq,
+                reasoning: { enabled: false },
+                chat_template_kwargs: { enable_thinking: false },
+              }
+            : baseReq,
+          {
+            headers,
+            signal: AbortSignal.timeout(Math.min(CFG.timeoutMs, 90_000)),
           },
-          signal: AbortSignal.timeout(Math.min(CFG.timeoutMs, 90_000)),
-        },
-      ).catch((e: unknown) => {
+        );
+      let res = await sendReq(disableThinking).catch((e: unknown) => {
         const detail = (e as Error).message || "network error";
         const entry = `${model} (${modelOriginLabel(model, LIMIT_REFUSAL_RE.test(detail))}, ${base}: ${detail})`;
         errors.push(entry);
         if (personal) byokErrors.push(entry);
         return null;
       });
+      // Strict OpenAI-schema providers may reject optional thinking-control fields with HTTP 400 (#13254 v5);
+      // retry once without them before treating the model as failed.
+      if (disableThinking && res && !res.ok && res.status === 400) {
+        res = await sendReq(false).catch((e: unknown) => {
+          const detail = (e as Error).message || "network error";
+          const entry = `${model} (${modelOriginLabel(model, LIMIT_REFUSAL_RE.test(detail))}, ${base}: ${detail})`;
+          errors.push(entry);
+          if (personal) byokErrors.push(entry);
+          return null;
+        });
+      }
       if (!res) continue;
       if (!res.ok) {
         const rawBody = await res.text().catch(() => "");
@@ -342,7 +393,15 @@ export async function completeWithTier(
       const rawBody = await res.text().catch(() => "");
       const rawJson = parseJson(rawBody);
       const parsed = chatCompletionOf(rawJson);
-      if (parsed?.choices?.length) {
+      const nonStarved = parsed?.choices?.some(
+        (c) =>
+          !(
+            c.finish_reason === "length" &&
+            !c.message.content?.trim() &&
+            !c.message.tool_calls?.length
+          ),
+      );
+      if (parsed?.choices?.length && nonStarved) {
         deadChatModels.delete(deadKey);
         return { completion: parsed, model: parsed.model || model, base };
       }

@@ -51,7 +51,7 @@ export function foldTape(realm: string, tape: Signal[], runs: Record<string, Run
     let at: Composition = run;
     // A row without its process recorded (a daemon gone between the tree and the launch) has
     // no tree to prove a seat by: its seats stay claims, none bound, none stopped.
-    if (seat && isHeadless(run.harness) && seat !== run.standing_id) {
+    if (seat && !run.bb && isHeadless(run.harness) && seat !== run.standing_id) {
       run.seat_claims ??= {};
       at = run.seat_claims[seat] ??= {};
     } else {

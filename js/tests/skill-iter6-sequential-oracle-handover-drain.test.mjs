@@ -450,6 +450,11 @@ test("#13231: root session & local oracle cannot create, update, batch(update_no
         res.end(JSON.stringify({ data: [{ id: "deepseek-v4.1-flash" }] }));
         return;
       }
+      if (req.method !== "POST") {
+        res.statusCode = 404;
+        res.end("{}");
+        return;
+      }
       const parsed = JSON.parse(body || "{}");
       const msgs = parsed.messages ?? [];
       for (const m of msgs) {
@@ -801,6 +806,11 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
       res.setHeader("content-type", "application/json");
       if (req.url?.startsWith("/api/models/v1/models")) {
         res.end(JSON.stringify({ data: [{ id: "deepseek-v4.1-flash" }] }));
+        return;
+      }
+      if (req.method !== "POST") {
+        res.statusCode = 404;
+        res.end("{}");
         return;
       }
       const parsed = JSON.parse(body || "{}");

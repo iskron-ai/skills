@@ -83,7 +83,8 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
     overflow: (s, n) => say(W.pulseOverflow(s, n), "warning"),
   });
   // The session rituals by the repository's cover: start word, memory guard, push and merge (rites.ts).
-  const rites = createRites(ctx, authDir);
+  // rootOf — the hidden-skill fence is the root session's alone (#13267).
+  const rites = createRites(ctx, authDir, rootOf);
   // A frame's turn that left its word in the console is woken once (turnend.ts, #9342) — unless
   // the cover's rituals field leaves `turn` out.
   const turns = createTurnEnds(ctx, {
@@ -260,16 +261,16 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
     say(W.launchDown((e as Error).message), "error");
   }
 
-  // A compacted session with a seat keeps its role: the summary's order, one word in the next request (compaction.ts).
+  // A compacted session with a seat keeps its role (compaction.ts).
   const compaction = createCompaction({
     placeOf: (s) => half.held(s)?.place ?? null,
     closed,
     slice: (s) => rulesOf(s, true),
+    capsOf: (s) => half.profileOf(s) ?? rites.capsOf(s),
     say,
   });
   cancelCompaction = () => compaction.sweep();
-  // OpenCode's «completed» at the end of a lead subagent's turn — a word to the model that it is a turn (notice.ts).
-  // A turn of a stopped session reads the stop word here, not from its inbox (#7585).
+  // OpenCode's «completed» at the end of a lead subagent's turn (notice.ts); stopped sessions read their stop word here (#7585).
   try {
     for (const hook of ["context", "compaction"] as const)
       await ctx.session.hook(hook, async (req) => {

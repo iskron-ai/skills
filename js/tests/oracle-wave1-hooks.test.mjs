@@ -1366,7 +1366,7 @@ test("narrow main-agent skill contour (#13003 v8, #13125): built Claude Code hoo
   writeFileSync(join(repo, ".iskron.yaml"), "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\n");
   setDevOracleMode("collab", { dir: repo, authDir });
 
-  // 1. Multi-skill layout (iskron-ai/skills, singleDoor=false): narrow skills & 3rd-party allowed, raw door & ontology/case skills blocked across Skill({skill}), OpenCode skill({id}), read, grep, glob:
+  // 1. Multi-skill layout: the door stays available, ontology/case skills remain guarded.
   for (const allowedPath of [
     "/opt/plugin/skills/oracle/SKILL.md",
     "/opt/plugin/skills/collab/SKILL.md",
@@ -1388,15 +1388,7 @@ test("narrow main-agent skill contour (#13003 v8, #13125): built Claude Code hoo
     assert.equal(touchesHiddenSkill("Skill", { skill: allowedSkill }, false, repo), false);
     assert.equal(touchesHiddenSkill("skill", { id: allowedSkill }, false, repo), false);
   }
-  for (const blockedSkill of [
-    "iskron",
-    "writing",
-    "weaving",
-    "standing",
-    "vahta",
-    "minding",
-    "feedback",
-  ]) {
+  for (const blockedSkill of ["writing", "weaving", "standing", "vahta", "minding", "feedback"]) {
     assert.equal(
       touchesHiddenSkill("Skill", { skill: blockedSkill }, false, repo),
       true,
@@ -1408,6 +1400,20 @@ test("narrow main-agent skill contour (#13003 v8, #13125): built Claude Code hoo
       `expected OpenCode skill({id: "${blockedSkill}"}) blocked`,
     );
   }
+  assert.equal(touchesHiddenSkill("Skill", { skill: "iskron" }, false, repo), false);
+  assert.equal(
+    touchesHiddenSkill("Read", { file_path: "/opt/plugin/skills/iskron/SKILL.md" }, false, repo),
+    false,
+  );
+  assert.equal(
+    touchesHiddenSkill(
+      "Read",
+      { file_path: "/opt/plugin/skills/iskron/references/cases.md" },
+      false,
+      repo,
+    ),
+    false,
+  );
   assert.equal(
     touchesHiddenSkill(
       "grep",
@@ -1424,7 +1430,7 @@ test("narrow main-agent skill contour (#13003 v8, #13125): built Claude Code hoo
     "glob outside workspace on hidden skill dir must be blocked",
   );
 
-  // 2. Single-door layout (BRIDGE_SKILL === PRODUCT, singleDoor=true): the single door SKILL.md and narrow methods/{oracle,collab,work}.md are allowed, while raw methods/*.md and raw references/*.md remain blocked:
+  // 2. Single-door layout: door files and narrow methods are allowed; raw methods remain blocked.
   assert.equal(
     touchesHiddenSkill("skill", { id: "iskron" }, false, repo, true),
     false,
@@ -1447,7 +1453,6 @@ test("narrow main-agent skill contour (#13003 v8, #13125): built Claude Code hoo
     "/opt/plugin/skills/iskron/methods/writing.md",
     "/opt/plugin/skills/iskron/methods/collaborate.md",
     "/opt/plugin/skills/iskron/methods/autonomous.md",
-    "/opt/plugin/skills/iskron/references/door-cases.md",
   ]) {
     assert.equal(
       touchesHiddenSkill("read", { filePath: blockedSingleDoorPath }, false, repo, true),
@@ -1478,6 +1483,31 @@ test("narrow main-agent skill contour (#13003 v8, #13125): built Claude Code hoo
       timeout: 5000,
     });
 
+  for (const command of [
+    "cat /opt/plugin/skills/iskron/SKILL.md",
+    "cat /opt/plugin/skills/iskron/references/cases.md",
+  ]) {
+    const result = runPreHook({ tool_name: "Bash", tool_input: { command } });
+    assert.equal(result.stdout.trim(), "", command);
+  }
+  const mixed = runPreHook({
+    tool_name: "Bash",
+    tool_input: {
+      command: "cat /opt/plugin/skills/iskron/SKILL.md /opt/plugin/skills/writing/SKILL.md",
+    },
+  });
+  assert.equal(JSON.parse(mixed.stdout).hookSpecificOutput?.permissionDecision, "deny");
+  const traversal = runPreHook({
+    tool_name: "Bash",
+    tool_input: { command: "cat /opt/plugin/skills/iskron/references/../methods/writing.md" },
+  });
+  assert.equal(JSON.parse(traversal.stdout).hookSpecificOutput?.permissionDecision, "deny");
+  const grepDoor = runPreHook({
+    tool_name: "Grep",
+    tool_input: { path: "/opt/plugin/skills/iskron/references/cases.md", pattern: "card" },
+  });
+  assert.equal(grepDoor.stdout.trim(), "");
+
   const deniedSkill = runPreHook({ tool_name: "Skill", tool_input: { skill: "writing" } });
   assert.equal(deniedSkill.status, 0, deniedSkill.stderr);
   assert.equal(
@@ -1485,6 +1515,9 @@ test("narrow main-agent skill contour (#13003 v8, #13125): built Claude Code hoo
     "deny",
     `built rituals.mjs must deny Skill(writing), got: ${deniedSkill.stdout}`,
   );
+  const allowedDoor = runPreHook({ tool_name: "Skill", tool_input: { skill: "iskron" } });
+  assert.equal(allowedDoor.status, 0, allowedDoor.stderr);
+  assert.equal(allowedDoor.stdout.trim(), "");
 
   const allowedWork = runPreHook({ tool_name: "Skill", tool_input: { skill: "work" } });
   assert.equal(allowedWork.status, 0, allowedWork.stderr);
