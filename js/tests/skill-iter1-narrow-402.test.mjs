@@ -312,6 +312,17 @@ test("completeWithTier skips remaining platform models on 402, falls back to per
     const chunks = [];
     for await (const c of req) chunks.push(c);
     res.setHeader("content-type", "application/json");
+    if (req.method === "GET" && req.url?.startsWith("/api/models/v1/me/companion")) {
+      res.end(
+        JSON.stringify({
+          slots: {
+            oracle: { model: null, backup_model: "@z.ai/glm-5.3-flash" },
+            secretary: { model: null, backup_model: "@z.ai/glm-5.3-flash" },
+          },
+        }),
+      );
+      return;
+    }
     if (req.method === "GET" && req.url?.startsWith("/api/models/v1/models")) {
       // Observed /models/v1/models contract (#4097 v4, #1772 v12): owned_by is always "nks";
       // platform models carry no `@`, while every `@<provider>/<model>` is a personal BYOK provider
@@ -491,6 +502,17 @@ test("full 402 (local and upstream iskron_oracle / iskron_collab) fetches GET /m
                         byok_tokens_out: 0,
                       },
                     ],
+          },
+        }),
+      );
+      return;
+    }
+    if (req.method === "GET" && req.url?.startsWith("/api/models/v1/me/companion")) {
+      res.end(
+        JSON.stringify({
+          slots: {
+            oracle: { model: null, backup_model: "@z.ai/glm-5.3-flash" },
+            secretary: { model: null, backup_model: "@z.ai/glm-5.3-flash" },
           },
         }),
       );

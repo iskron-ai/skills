@@ -16,9 +16,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { slotPairFor } from "../bridge/oracle-router.ts";
+import { downstreamCapabilityAllows, unlockDirectToolsOnQuota } from "../bridge/capabilities.ts";
+import { readArgs, setConfig } from "../bridge/config.ts";
+import { completeWithTier, QuotaExhaustedError, slotPairFor } from "../bridge/oracle-router.ts";
+import { serverProtocol } from "../delivery/index.ts";
 import { ORACLE_WORDS } from "../delivery/words/oracle.ts";
 import { companionProfileOf } from "../shared/api/models.ts";
+import { newScope, runIn } from "../shared/scope.ts";
 import { startFakeNks } from "./fake-nks.mjs";
 import { FILE, NODE, PAT, textOf, until } from "./ownseat-kit.mjs";
 
@@ -495,4 +499,241 @@ test("402 quotaExhausted wording (#13190 v7, #13192 v5): BYOK requires paid plan
   assert.match(en, /maintain the project memory graph/);
   assert.match(en, /available on any paid plan/i);
   assert.doesNotMatch(en, /available on any plan\b/i);
+});
+
+test("ready server 402 with BYOK guidance (/me/providers) still unlocks direct tools and emits list_changed for both oracle and collab (#13190, #13192)", async (t) => {
+  for (const mediator of ["iskron_oracle", "iskron_collab"]) {
+    const authDir = mkdtempSync(join(tmpdir(), `ready-402-${mediator}-auth-`));
+    const cwd = mkdtempSync(join(tmpdir(), `ready-402-${mediator}-cwd-`));
+    t.after(() => {
+      rmSync(authDir, { recursive: true, force: true });
+      rmSync(cwd, { recursive: true, force: true });
+    });
+    writeFileSync(
+      join(cwd, ".iskron.yaml"),
+      "graph: '@nks/nks-dev'\nholon: '1506'\nagent_role: '931'\n",
+    );
+
+    // Mock shape observed from nks-mcp/nks-agents 402 refusal envelope (#13190 v7, #13192 v5,
+    // _meta[serverProtocol.refusal] = { rule: "balance_out", status: 402 }).
+    const fake = await startFakeNks({
+      pat: PAT,
+      callResults: {
+        [mediator]: () => ({
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: "HTTP 402: usage_quota_exhausted (balance_out). Подключите свой ключ BYOK на /me/providers или пополните баланс на /me/billing?tab=pay.",
+            },
+          ],
+          _meta: { [serverProtocol.refusal]: { rule: "balance_out", status: 402 } },
+        }),
+      },
+    });
+    t.after(() => fake.stop());
+    fake.state.tools = [
+      ...FULL_TOOLS,
+      {
+        name: "iskron_oracle",
+        description: "Server oracle",
+        inputSchema: { type: "object", properties: { what: { type: "string" } } },
+      },
+      {
+        name: "iskron_collab",
+        description: "Server collab",
+        inputSchema: { type: "object", properties: { what: { type: "string" } } },
+      },
+    ];
+
+    const bridge = spawnBridge(t, fake.mcpUrl, authDir, cwd, ["--capabilities", "oracle,collab"], {
+      ISKRON_BRIDGE_LANG: "ru",
+    });
+    await bridge.call("initialize", {
+      protocolVersion: "2025-03-26",
+      capabilities: {},
+      clientInfo: { name: "test-ready-402", version: "1.0.0" },
+    });
+    bridge.notify("notifications/initialized");
+
+    const beforeNames = (await bridge.call("tools/list", {})).result.tools.map((x) => x.name);
+    assert.ok(!beforeNames.includes("iskron_orient"), beforeNames.join(","));
+
+    const res = await bridge.call("tools/call", {
+      name: mediator,
+      arguments:
+        mediator === "iskron_oracle"
+          ? {
+              what: "проверить #1506",
+              why: "перед задачей",
+              provenance: "user",
+              realm: "@nks/nks-dev",
+            }
+          : { what: "покажи мои дела", why: "старт", provenance: "user", realm: "@nks/nks-dev" },
+    });
+    assert.equal(res.result?.isError, true, `${mediator}: expected error reply`);
+    const body = textOf(res);
+    assert.match(body, /\/me\/providers/, `${mediator}: preserve server BYOK guidance`);
+    assert.match(
+      body,
+      /прямые инструменты|direct graph and case tools/i,
+      `${mediator}: explain direct unlock`,
+    );
+
+    await until(
+      () => bridge.notifications.some((n) => n.method === "notifications/tools/list_changed"),
+      `${mediator}: expected notifications/tools/list_changed on ready server 402`,
+    );
+
+    const afterNames = (await bridge.call("tools/list", {})).result.tools.map((x) => x.name);
+    assert.ok(afterNames.includes("iskron_orient"), `${mediator}: ${afterNames.join(",")}`);
+    assert.ok(afterNames.includes("iskron_case"), `${mediator}: ${afterNames.join(",")}`);
+  }
+});
+
+test("companion profile 404, 503, or timeout fails closed — never scrapes unselected BYOK models from catalog (#13164 v14)", async (t) => {
+  for (const mode of ["404", "503", "abort"]) {
+    const authDir = mkdtempSync(join(tmpdir(), `comp-fail-${mode}-`));
+    t.after(() => rmSync(authDir, { recursive: true, force: true }));
+    writeFileSync(join(authDir, "token"), `nks_pat_comp_fail_${mode}\n`, { mode: 0o600 });
+
+    const chatCalls = [];
+    // Mock shape observed from nks-api /api/models/v1/{me/companion,models,chat/completions} (#1772 v12, #13164 v14).
+    const api = createServer(async (req, res) => {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      if (req.method === "GET" && req.url?.startsWith("/api/models/v1/me/companion")) {
+        if (mode === "abort") {
+          req.socket.destroy();
+          return;
+        }
+        res.statusCode = mode === "404" ? 404 : 503;
+        res.setHeader("content-type", "application/json");
+        res.end(
+          JSON.stringify({
+            error: mode === "404" ? "not_found" : "companion_temporarily_unavailable",
+          }),
+        );
+        return;
+      }
+      res.setHeader("content-type", "application/json");
+      if (req.method === "GET" && req.url?.startsWith("/api/models/v1/models")) {
+        res.end(
+          JSON.stringify({
+            data: [
+              { id: "qwen3.7-flash", owned_by: "nks" },
+              { id: "@unselected/qwen3.7-flash", owned_by: "nks" },
+            ],
+          }),
+        );
+        return;
+      }
+      if (req.method === "POST" && req.url?.startsWith("/api/models/v1/chat/completions")) {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        chatCalls.push(body.model);
+        if (body.model === "qwen3.7-flash") {
+          res.statusCode = 402;
+          res.end(JSON.stringify({ error: { message: "balance_out" } }));
+          return;
+        }
+        res.end(
+          JSON.stringify({
+            choices: [{ message: { role: "assistant", content: "unexpected byok spend" } }],
+          }),
+        );
+        return;
+      }
+      res.statusCode = 404;
+      res.end("{}");
+    });
+    await new Promise((r) => api.listen(0, "127.0.0.1", r));
+    t.after(() => api.close());
+    const port = api.address().port;
+
+    const scope = newScope(
+      `comp-fail-${mode}`,
+      { env: {}, cwd: process.cwd(), pid: process.pid, path: "" },
+      () => true,
+    );
+    await runIn(scope, async () => {
+      setConfig(readArgs([`http://127.0.0.1:${port}/mcp`, "--auth-dir", authDir, "--no-browser"]));
+      await assert.rejects(
+        () =>
+          completeWithTier("flash", [{ role: "user", content: "ping" }], {
+            sessionKey: `comp-fail-${mode}`,
+            usageSource: "oracle.read",
+            usageSurface: "mcp",
+          }),
+        QuotaExhaustedError,
+        `${mode}: must raise QuotaExhaustedError instead of calling unselected BYOK`,
+      );
+    });
+    assert.deepEqual(
+      chatCalls,
+      ["qwen3.7-flash"],
+      `${mode}: unselected @unselected/qwen3.7-flash must never be called`,
+    );
+  }
+});
+
+test("unlockDirectToolsOnQuota preserves explicitly granted settings (org/admin) on root while keeping satellites fenced", () => {
+  const cases = [
+    {
+      label: "root oracle",
+      caps: "oracle",
+      satellite: false,
+      before: { orient: false, case: false, realm: false, me: false, org: false, admin: false },
+      after: { orient: true, case: true, realm: true, me: true, org: false, admin: false },
+    },
+    {
+      label: "root oracle,settings",
+      caps: "oracle,settings",
+      satellite: false,
+      before: { orient: false, case: false, realm: true, me: true, org: true, admin: true },
+      after: { orient: true, case: true, realm: true, me: true, org: true, admin: true },
+    },
+    {
+      label: "root graph,collab",
+      caps: "graph,collab",
+      satellite: false,
+      before: { orient: true, case: false, realm: true, me: true, org: false, admin: false },
+      after: { orient: true, case: true, realm: true, me: true, org: false, admin: false },
+    },
+    {
+      label: "satellite oracle",
+      caps: "oracle",
+      satellite: true,
+      before: { orient: false, case: false, realm: false, me: false, org: false, admin: false },
+      after: { orient: false, case: false, realm: false, me: false, org: false, admin: false },
+    },
+  ];
+  const probe = () => ({
+    orient: downstreamCapabilityAllows("iskron_orient"),
+    case: downstreamCapabilityAllows("iskron_case"),
+    realm: downstreamCapabilityAllows("iskron_realm"),
+    me: downstreamCapabilityAllows("iskron_me"),
+    org: downstreamCapabilityAllows("iskron_org"),
+    admin: downstreamCapabilityAllows("iskron_admin"),
+  });
+  for (const c of cases) {
+    const scope = newScope(
+      `caps-${c.label}`,
+      { env: {}, cwd: process.cwd(), pid: process.pid, path: "" },
+      () => true,
+    );
+    runIn(scope, () => {
+      setConfig(
+        readArgs([
+          "http://127.0.0.1:9/mcp",
+          "--no-browser",
+          ...(c.satellite ? ["--satellite"] : []),
+          "--capabilities",
+          c.caps,
+        ]),
+      );
+      assert.deepEqual(probe(), c.before, `${c.label}: before 402`);
+      unlockDirectToolsOnQuota();
+      assert.deepEqual(probe(), c.after, `${c.label}: after 402`);
+    });
+  }
 });

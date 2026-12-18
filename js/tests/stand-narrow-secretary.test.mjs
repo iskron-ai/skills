@@ -15,7 +15,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
+import { isServerScreened, noteServerSecretary } from "../bridge/secretary-seat.ts";
 import { writeServerFlowMode } from "../shared/flow-mode.ts";
+import { newScope, runIn } from "../shared/scope.ts";
 import { BUILT_AGY_HOOK, BUILT_EXTENSION } from "./built.mjs";
 import { FILE, NODE, PAT, setup, stand, textOf, until } from "./ownseat-kit.mjs";
 
@@ -365,6 +367,40 @@ test("pi extension keeps active tools non-empty across classic <-> mediated flow
   );
   assert.ok(!active.has("iskron_oracle"), "iskron_oracle dropped from active set in classic mode");
   assert.ok(!active.has("iskron_collab"), "iskron_collab dropped from active set in classic mode");
+
+  // Even if server-flow-mode.json still says mediated (e.g. after 402 direct-mode unlock),
+  // once live tools include iskron_look + iskron_case, pi lifecycle must allow reading raw skills (#13192).
+  writeServerFlowMode(dir, "mediated", fake.mcpUrl);
+  for (const fn of handlers.get("tool_call") ?? []) {
+    const verdict = await fn(
+      { toolName: "read", input: { path: "/tmp/.agents/skills/writing/SKILL.md" } },
+      ctx,
+    );
+    assert.equal(
+      verdict?.block,
+      undefined,
+      `pi lifecycle must not block writing/SKILL.md once direct tools are live: ${JSON.stringify(verdict)}`,
+    );
+  }
+});
+
+test("noteServerSecretary ignores at most one stale hello(null) right after register(uuid), then subsequent hello(null) clears server screening (#12999)", () => {
+  const scope = newScope(
+    "secretary-seat-hello-grace",
+    { env: {}, cwd: process.cwd(), pid: process.pid, path: "" },
+    () => true,
+  );
+  runIn(scope, () => {
+    const place = { realm: "@nks/nks-dev", karta: "931", name: "probe" };
+    noteServerSecretary(place, "00000000-0000-4000-8000-000000000777", false);
+    assert.equal(isServerScreened(place), true);
+    // First stale hello(null) from connect racing with register is ignored once:
+    noteServerSecretary(place, null, true);
+    assert.equal(isServerScreened(place), true);
+    // Any subsequent hello(null) reflects real server un-screening and clears the latch:
+    noteServerSecretary(place, null, true);
+    assert.equal(isServerScreened(place), false);
+  });
 });
 
 test("agy offline/unbound compaction and pi session_compact under flow_mode=mediated do not demand raw iskron or recall", async (t) => {

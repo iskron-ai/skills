@@ -97,7 +97,12 @@ export function downstreamCapabilityAllows(name: string): boolean {
   if (directFallback.unlocked) {
     if (CASE_TOOLS.has(name)) return true;
     if (SETTINGS_TOOLS.has(name))
-      return !CFG.satellite && (name === tool("realm") || name === tool("me"));
+      return (
+        !CFG.satellite &&
+        (Boolean(CFG.capabilities?.has("settings")) ||
+          name === tool("realm") ||
+          name === tool("me"))
+      );
     return true;
   }
   const caps = CFG.capabilities;

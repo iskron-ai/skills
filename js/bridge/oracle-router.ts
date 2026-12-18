@@ -90,10 +90,7 @@ interface DeadChatModelEntry {
 }
 
 const catalogCache = new Map<string, { at: number; ids: Set<string> }>();
-const companionCache = new Map<
-  string,
-  { at: number; fetched: boolean; profile: CompanionProfile | null }
->();
+const companionCache = new Map<string, { at: number; profile: CompanionProfile | null }>();
 const deadChatModels = new Map<string, DeadChatModelEntry>();
 const CATALOG_TTL_MS = 5 * 60_000;
 const COMPANION_TTL_MS = 60_000;
@@ -164,11 +161,11 @@ async function catalogFor(base: string, token: string): Promise<Set<string> | nu
 async function companionFor(
   base: string,
   token: string,
-): Promise<{ fetched: boolean; profile: CompanionProfile | null }> {
+): Promise<{ profile: CompanionProfile | null }> {
   const cacheKey = `${base}::${tokenCacheKey(token)}`;
   const cached = companionCache.get(cacheKey);
   if (cached && Date.now() - cached.at < COMPANION_TTL_MS) {
-    return { fetched: cached.fetched, profile: cached.profile };
+    return { profile: cached.profile };
   }
   const res = await myCompanion(base, {
     headers: {
@@ -178,41 +175,25 @@ async function companionFor(
     signal: AbortSignal.timeout(4_000),
   }).catch(() => null);
   if (!res?.ok) {
-    const miss = { at: Date.now(), fetched: false, profile: null };
-    companionCache.set(cacheKey, miss);
-    return { fetched: false, profile: null };
+    return { profile: null };
   }
   const profile = await res.json().catch(() => null);
-  const entry = { at: Date.now(), fetched: profile !== null, profile };
-  companionCache.set(cacheKey, entry);
-  return { fetched: entry.fetched, profile };
+  companionCache.set(cacheKey, { at: Date.now(), profile });
+  return { profile };
 }
 
 export { slotPairFor };
 
-function orderedTierFallbacks(
-  tier: ModelTier,
-  available: Set<string> | null,
-  allowTierByokSuffix = true,
-): string[] {
+// Never scrape unselected `@provider/*` personal BYOK models from `/models/v1/models` (#13164 v14):
+// personal models enter the queue only when explicitly pinned (`*_ORACLE_MODEL_<TIER>`) or
+// chosen in the caller's `/models/v1/me/companion` slot.
+function orderedTierFallbacks(tier: ModelTier, available: Set<string> | null): string[] {
   const prefs = TIER_PREFERENCES[tier];
   const platformPrefs = prefs.filter((id) => !isPersonalByokModel(id));
   if (!available || !available.size)
     return (platformPrefs.length ? platformPrefs : prefs).slice(0, 3);
   const matchedPlatform = platformPrefs.filter((id) => available.has(id));
-  if (!allowTierByokSuffix) {
-    return matchedPlatform.length ? matchedPlatform : platformPrefs.slice(0, 2);
-  }
-  // Legacy servers without /models/v1/me/companion: only match explicit tier preference suffixes,
-  // never scrape arbitrary @provider/* models (haiku, nova-lite, opus) from /models/v1/models (#13164 v11).
-  const byokTierMatches = prefs.flatMap((want) => {
-    const bare = want.replace(/^@[^/]+\//, "");
-    return [...available].filter((have) => isPersonalByokModel(have) && have.endsWith(`/${bare}`));
-  });
-  if (matchedPlatform.length || byokTierMatches.length) {
-    return [...new Set([...matchedPlatform, ...byokTierMatches])];
-  }
-  return platformPrefs.slice(0, 2);
+  return matchedPlatform.length ? matchedPlatform : platformPrefs.slice(0, 2);
 }
 
 export function candidatesForTier(
@@ -224,7 +205,7 @@ export function candidatesForTier(
   },
 ): string[] {
   const pinned = envOf(envName(TIER_ENV[tier]))?.trim();
-  const ordered = orderedTierFallbacks(tier, available, !opts?.companionFetched);
+  const ordered = orderedTierFallbacks(tier, available);
   const slot = opts?.slot;
   const head: string[] = [];
   if (pinned) head.push(pinned);
@@ -270,10 +251,7 @@ export async function completeWithTier(
       companionFor(base, token),
     ]);
     const slot = slotPairFor(companion.profile, tier, opts.usageSource);
-    const allCandidates = candidatesForTier(tier, available, {
-      companionFetched: companion.fetched,
-      slot,
-    });
+    const allCandidates = candidatesForTier(tier, available, { slot });
     const skippedErrors: string[] = [];
     const skippedByokErrors: string[] = [];
     const liveCandidates: string[] = [];

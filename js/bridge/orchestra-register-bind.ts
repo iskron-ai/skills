@@ -8,7 +8,7 @@
 // written in the tact's own order, and only onto the same row, still unbound.
 import { bornOfSession } from "./bridge-births.ts";
 import { isHeadless } from "./orchestra-headless.ts";
-import { awaitingSeat, bindSeat, OPEN } from "./orchestra-headless-seat.ts";
+import { awaitingSeat, bindSeat, canBindSeat } from "./orchestra-headless-seat.ts";
 import { runProcess } from "./orchestra-own-proof.ts";
 import { markDue } from "./orchestra-own-revoke.ts";
 import { PROC_IO, type ProcIo, same, subtreeOf } from "./orchestra-proc-state.ts";
@@ -18,8 +18,15 @@ import { log } from "./streams.ts";
 
 /** What the registration proved of one row: the seat is the run's, or why it is not known. */
 export type RegisterProof =
-  | { key: string; identity: string; seat: string }
-  | { key: string; identity: string; unknown: string };
+  | { key: string; identity: string; seat: string; bbPreparing?: boolean }
+  | { key: string; identity: string; unknown: string; bbPreparing?: boolean };
+
+const sameProofIdentity = (r: Run, proof: RegisterProof): boolean => {
+  if (runIdentity(r) === proof.identity) return true;
+  const bb = r.bb;
+  if (!proof.bbPreparing || !bb?.thread) return false;
+  return runIdentity({ ...r, bb: { ...bb, thread: undefined } }) === proof.identity;
+};
 
 /** The one live bridge-own row the registration's pair names: a headless launch/continuation, or a
  * woken dsh continuation re-registering on its pair (#13139). */
@@ -28,7 +35,7 @@ function rowOf(runs: Record<string, Run>, reg: Registered): [string, Run] | null
   const found = Object.entries(runs).filter(
     ([, r]) =>
       (!!r.bb || isHeadless(r.harness) || (!!r.dsh && !!r.standing_id)) &&
-      OPEN.has(r.state) &&
+      canBindSeat(r) &&
       String(r.room).toLowerCase() === room &&
       (r.pair ?? r.invite) === reg.pair.invite,
   );
@@ -48,7 +55,8 @@ export async function proveRegistered(
   const [key, r] = found;
   if (r.standing_id && !awaitingSeat(r)) return null;
   const identity = runIdentity(r);
-  if (r.bb) return { key, identity, seat: reg.seat };
+  if (r.bb)
+    return { key, identity, seat: reg.seat, ...(!r.bb.thread ? { bbPreparing: true } : {}) };
   const unknown = (why: string): RegisterProof => ({ key, identity, unknown: why });
   if (!born) return unknown(`holder_birth_unread ${reg.pid}`);
   const now = await runProcess(r, io);
@@ -69,8 +77,8 @@ export function applyRegistered(authDir: string, proof: RegisterProof | null): b
   if (!proof) return false;
   const runs = readRuns(authDir);
   const r = runs[proof.key];
-  if (!r || (r.standing_id && !awaitingSeat(r)) || runIdentity(r) !== proof.identity) return false;
-  if (!OPEN.has(r.state)) {
+  if (!r || (r.standing_id && !awaitingSeat(r)) || !sameProofIdentity(r, proof)) return false;
+  if (!canBindSeat(r)) {
     const what = "seat" in proof ? `seat ${proof.seat}` : proof.unknown;
     // Proven while its process lived, laid after its exit ended the row unseated (#12941): the
     // seat is the run's still — bound, its own revoke due; the end itself stands.
