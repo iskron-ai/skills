@@ -224,3 +224,88 @@ test("adapter bb: raises opencode from flat spawn JSON across cold-idle startup,
   assert.ok(endedRow.own_revoke, `expected own_revoke to settle, got: ${JSON.stringify(endedRow)}`);
   assert.equal(existsSync(worktreePath), false, "worktree cleaned up after dead thread wakeFailed");
 });
+
+test("adapter bb: early seat registration while bb thread spawn is still in preparing survives into raised/dormant without false no_seat (#13431)", async (t) => {
+  const box = realpathSync.native(mkdtempSync(join(tmpdir(), "iskron-bb-race-")));
+  t.after(() => removeDir(box));
+  const bbBin = join(box, "bb");
+  const bbState = join(box, "bb-state.json");
+  const bbLog = join(box, "bb-calls.log");
+  const authHolder = join(box, "auth-dir.txt");
+  const sourceHolder = join(box, "source-dir.txt");
+  // Delay CLI exit on `thread spawn` by 2s so the worker registers its seat BEFORE `bbRun` returns:
+  writeFileSync(
+    bbBin,
+    `#!/bin/sh
+OUT=$(FAKE_BB_AUTH_DIR="$(cat "${authHolder}" 2>/dev/null)" FAKE_BB_SOURCE="$(cat "${sourceHolder}" 2>/dev/null)" "${NODE}" "${join(HERE, "fake-bb.mjs")}" "$@")
+CODE=$?
+if [ "$1" = "thread" ] && [ "$2" = "spawn" ]; then
+  sleep 2
+fi
+printf '%s\\n' "$OUT"
+exit $CODE
+`,
+    { mode: 0o755 },
+  );
+
+  const o = await leadingDsh(t, {
+    adapter: "bb",
+    orca: false,
+    harnesses: () => ({
+      opencode: { models: [MODEL], bin: bbBin, visibility: "hidden" },
+    }),
+    env: {
+      FAKE_BB_STATE: bbState,
+      FAKE_BB_LOG: bbLog,
+      FAKE_SEAT_BRIDGE: BRIDGE,
+      FAKE_BB_PROVISIONAL: "1",
+      FAKE_BB_COLD_IDLE_MS: "0",
+      FAKE_BB_HOLD_MS: "800",
+    },
+    serverFile: false,
+    processes: () => {
+      if (!existsSync(bbState)) return [];
+      const s = JSON.parse(readFileSync(bbState, "utf8"));
+      return Object.values(s.threads)
+        .filter((th) => th.runtimePid)
+        .map((th) => ({ pid: th.runtimePid }));
+    },
+  });
+  writeFileSync(authHolder, o.dir);
+  writeFileSync(sourceHolder, o.checkout);
+  o.fake.state.structured = true;
+  o.fake.state.futureArgs.iskron_channel = ["spawned_for"];
+
+  await o.queue([invite(1, { harness: "opencode", model: MODEL })]);
+  const step1 = await o.step();
+  assert.equal(step1.code, 0, step1.err || step1.out);
+  assert.match(step1.out, /launched/, step1.out);
+
+  const seat1 = await waitFor(() => readLines(`${bbLog}.seats`)[0], "early turn 1 seat");
+  assert.ok(seat1.standing, `expected standing id, got: ${JSON.stringify(seat1)}`);
+
+  const spawnedCall = readLines(bbLog).find((c) => c.cmd === "thread spawn");
+  assert.ok(spawnedCall, "expected thread spawn call");
+  assert.ok(existsSync(spawnedCall.environment), "worktree must still exist");
+
+  await o.room("open", [
+    { id: 1, kind: "invite", author: "@tester:lead", to_karta_node_id: "role-931" },
+    { id: 2, kind: "joined", author_standing_id: seat1.standing },
+    {
+      id: 3,
+      kind: "progress",
+      line: { key: "early-race-slice", verdict: "partial" },
+      payload: { verdict: "partial" },
+      author_standing_id: seat1.standing,
+    },
+  ]);
+  await o.queue([]);
+
+  const dormantRow = await o.until(1, (r) => r.state === "dormant" || r.state === "ended");
+  assert.equal(dormantRow.state, "dormant", `expected dormant, got: ${JSON.stringify(dormantRow)}`);
+  assert.equal(dormantRow.standing_id, seat1.standing, "early standing_id must be preserved");
+  assert.equal(dormantRow.bb?.thread, spawnedCall.id);
+  assert.equal(existsSync(spawnedCall.environment), true, "worktree must NOT be deleted");
+  const archived = readLines(bbLog).find((c) => c.cmd === "thread archive");
+  assert.equal(archived, undefined, "thread must NOT be archived while partial share is open");
+});

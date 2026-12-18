@@ -4,7 +4,7 @@
 // on bash tool_result, and compaction role recovery on session_compact.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { envName, LOGGERS, PRODUCT } from "../delivery/index.ts";
+import { envName, LOGGERS, PRODUCT, tool } from "../delivery/index.ts";
 import { devOracleCapabilities, hookClientCapabilities } from "../shared/dev-oracle.ts";
 import { markFrame } from "../shared/frame-text.ts";
 import { QUESTION_TOOLS } from "../shared/lifecycle-core.ts";
@@ -59,12 +59,34 @@ function sessionIdOf(ctx: unknown): string | undefined {
   return typeof id === "string" && id.trim() ? id.trim() : undefined;
 }
 
-export function setupLifecycle(pi: ExtensionAPI): void {
+function liveCapsFromListed(
+  names: readonly string[] | null | undefined,
+): string | null | undefined {
+  if (!names?.length) return undefined;
+  const set = new Set(names);
+  const hasRawGraph = set.has(tool("look")) || set.has(tool("orient"));
+  const hasRawCase = set.has(tool("case"));
+  const hasOracle = set.has(tool("oracle"));
+  const hasCollab = set.has(tool("collab"));
+  if (hasRawGraph && hasRawCase) return null;
+  if (hasRawGraph && hasCollab && !hasRawCase) return "graph,collab";
+  if (hasOracle && hasCollab && !hasRawGraph && !hasRawCase) return "oracle,collab";
+  if (hasOracle && !hasRawGraph) return "oracle";
+  if (hasCollab && !hasRawCase) return "collab";
+  return undefined;
+}
+
+export function setupLifecycle(
+  pi: ExtensionAPI,
+  getListed: () => readonly string[] | null = () => null,
+): void {
   const seenSessions = new Set<string>();
   const sessionDir = process.cwd();
 
   const capsFlag = `${PRODUCT}-capabilities`;
   const readCaps = (cwd = sessionDir): string | undefined => {
+    const live = liveCapsFromListed(getListed());
+    if (live !== undefined) return live ?? undefined;
     const v = (pi as { getFlag?: typeof pi.getFlag }).getFlag?.(capsFlag);
     const authDir = authDirFromEnv();
     const s =

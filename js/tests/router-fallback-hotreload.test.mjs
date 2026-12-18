@@ -148,7 +148,7 @@ function spawnLiveBridge(
   };
 }
 
-test("candidatesForTier places pinned ISKRON_ORACLE_MODEL_<TIER> first while retaining economical platform + BYOK fallbacks (#13250)", () => {
+test("candidatesForTier places pinned ISKRON_ORACLE_MODEL_<TIER> first while keeping platform fallbacks and never scraping unselected BYOK (#13250, #13164 v14)", () => {
   const catalog = new Set([
     "deepseek-v4.1-flash",
     "qwen3.7-flash",
@@ -164,14 +164,22 @@ test("candidatesForTier places pinned ISKRON_ORACLE_MODEL_<TIER> first while ret
     () => true,
   );
   const unpinned = runIn(unpinnedScope, () => candidatesForTier("craft", catalog));
-  assert.deepEqual(unpinned.slice(0, 4), [
+  assert.deepEqual(unpinned, [
     "qwen3.7-flash",
     "qwen4-35b-a3b-noreason",
     "deepseek-v4.1-flash",
     "glm-5.3-flash",
   ]);
-  assert.ok(unpinned.includes("@z.ai/glm-5.3-flash"));
-  assert.ok(unpinned.includes("@justprosh/claude-sonnet-5-5"));
+  assert.ok(!unpinned.includes("@z.ai/glm-5.3-flash"));
+  assert.ok(!unpinned.includes("@justprosh/claude-sonnet-5-5"));
+
+  const withExplicitSlot = runIn(unpinnedScope, () =>
+    candidatesForTier("craft", catalog, {
+      slot: { primary: null, backup: "@justprosh/claude-sonnet-5-5" },
+    }),
+  );
+  assert.deepEqual(withExplicitSlot.slice(0, 2), ["qwen3.7-flash", "@justprosh/claude-sonnet-5-5"]);
+  assert.ok(!withExplicitSlot.includes("@z.ai/glm-5.3-flash"));
 
   const pinnedScope = newScope(
     "router-pinned",
@@ -225,7 +233,7 @@ test("completeWithTier preserves cooled-down BYOK failure reason across turns, i
       res.end(
         JSON.stringify({
           data: isTokenB
-            ? [{ id: "@tokenb/glm-5.3-flash", owned_by: "nks" }]
+            ? [{ id: "glm-5.3-flash", owned_by: "nks" }]
             : [
                 { id: "qwen3.7-flash", owned_by: "nks" },
                 { id: "@justprosh/claude-sonnet-5-5", owned_by: "nks" },
@@ -383,7 +391,7 @@ test("completeWithTier preserves cooled-down BYOK failure reason across turns, i
       sessionKey: "s-token-b",
     });
     assert.ok(catalogHits > hitsBeforeTokenB, "catalogCache must re-fetch for a different token");
-    assert.equal(stepTokenB.model, "@tokenb/glm-5.3-flash");
+    assert.equal(stepTokenB.model, "glm-5.3-flash");
   });
 
   // 6. English localization (ISKRON_BRIDGE_LANG=en) uses pure English labels.
