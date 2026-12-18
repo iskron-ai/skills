@@ -29,7 +29,7 @@ export const claimRefusal = (): string | null => S.refused;
 const targetOf = (a: { realm?: unknown; karta?: unknown }): string =>
   `${canonRealm(a.realm)}#${String(a.karta).replace(/^#/, "")}`;
 
-function bbLaunchBasis(a: Record<string, unknown>): SpawnedFor | undefined {
+function matchLiveBbRun(a: Record<string, unknown>) {
   if (CFG.satellite) return undefined;
   const thr = bbThread();
   const cwd = typeof a.cwd === "string" && a.cwd ? a.cwd : sessionCwd();
@@ -48,8 +48,6 @@ function bbLaunchBasis(a: Record<string, unknown>): SpawnedFor | undefined {
   );
   if (candidates.length !== 1) return undefined;
   const r = candidates[0];
-  const askKarta = a.karta != null ? Number(String(a.karta).replace(/^#/, "")) : NaN;
-  if (Number.isFinite(askKarta) && askKarta !== r.karta) return undefined;
   if (a.realm !== undefined && a.realm !== null && String(a.realm).trim() !== "") {
     const cr = canonRealm(a.realm);
     if (cr === "mind" && r.realm !== "mind") return undefined;
@@ -62,6 +60,20 @@ function bbLaunchBasis(a: Record<string, unknown>): SpawnedFor | undefined {
     )
       return undefined;
   }
+  return r;
+}
+
+/** For an auto-seat in a live bb thread (e.g. a `homes` checkout on Turn 2), return the run's assigned role. */
+export function bbLaunchRole(a: Record<string, unknown>): string | undefined {
+  const r = matchLiveBbRun(a);
+  return r ? String(r.karta) : undefined;
+}
+
+function bbLaunchBasis(a: Record<string, unknown>): SpawnedFor | undefined {
+  const r = matchLiveBbRun(a);
+  if (!r) return undefined;
+  const askKarta = a.karta != null ? Number(String(a.karta).replace(/^#/, "")) : NaN;
+  if (Number.isFinite(askKarta) && askKarta !== r.karta) return undefined;
   return { invite: r.pair ?? r.invite, room: r.room };
 }
 

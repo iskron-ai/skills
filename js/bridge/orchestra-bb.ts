@@ -10,7 +10,7 @@ import { sameTreePath } from "./orchestra-tree-path.ts";
 
 export type BbHarness = "opencode" | "agy" | "pi" | "claude" | "codex";
 export type BbPermissionMode = "accept-edits" | "auto" | "full";
-export type BbVisibility = "visible" | "background";
+export type BbVisibility = "visible" | "hidden";
 
 export interface BbSpec {
   harness: BbHarness;
@@ -18,7 +18,7 @@ export interface BbSpec {
   provider: string;
   permission_mode: BbPermissionMode;
   reasoning_level?: string;
-  visibility: BbVisibility;
+  visibility?: BbVisibility;
   section?: string;
 }
 
@@ -52,11 +52,22 @@ const hostFolded = (r: string): string => {
 
 export const isBbHarness = (name: string): name is BbHarness => Object.hasOwn(BB_PROVIDER, name);
 
+const ALLOWED_BB_KEYS = new Set([
+  "models",
+  "bin",
+  "provider",
+  "permission_mode",
+  "reasoning_level",
+  "visibility",
+  "section",
+]);
+
 export function parseBb(
   name: BbHarness,
   x: Record<string, unknown>,
   topBin?: string,
 ): BbSpec | null {
+  if (Object.keys(x).some((k) => !ALLOWED_BB_KEYS.has(k))) return null;
   const bin =
     x.bin === undefined ? topBin : str(x.bin) && isAbsolute(x.bin.trim()) ? x.bin.trim() : null;
   if (bin === null) return null;
@@ -67,8 +78,8 @@ export function parseBb(
   const allowed = BB_MODES[provider] ?? ["accept-edits", "auto", "full"];
   if (mode !== "accept-edits" && mode !== "auto" && mode !== "full") return null;
   if (!allowed.includes(mode)) return null;
-  const vis = x.visibility === undefined ? "background" : x.visibility;
-  if (vis !== "visible" && vis !== "background") return null;
+  const vis = x.visibility;
+  if (vis !== undefined && vis !== "visible" && vis !== "hidden") return null;
   if (x.reasoning_level !== undefined && !str(x.reasoning_level)) return null;
   if (x.section !== undefined && !str(x.section)) return null;
   return {
@@ -77,13 +88,15 @@ export function parseBb(
     provider,
     permission_mode: mode,
     ...(str(x.reasoning_level) ? { reasoning_level: x.reasoning_level.trim() } : {}),
-    visibility: vis,
+    ...(vis ? { visibility: vis } : {}),
     ...(str(x.section) ? { section: x.section.trim() } : {}),
   };
 }
 
 export function bbBin(named?: string): string | null {
   if (named) return binOf(named, "bb");
+  const envCli = process.env.BB_CLI?.trim();
+  if (envCli && isAbsolute(envCli) && runnable(envCli)) return envCli;
   const fromPath = binOf(null, "bb");
   if (fromPath) return fromPath;
   const rel = "Contents/Resources/app.asar.unpacked/node_modules/bb-app/host-daemon/dist/bb";
@@ -168,7 +181,8 @@ export async function bbProjects(bin: string): Promise<BbProjects | string> {
     list.map(async (p) => {
       const url = typeof p.gitRemoteUrl === "string" ? p.gitRemoteUrl.trim() : "";
       const remote = url ? await sshRepository(url, runCmd) : null;
-      const key = typeof remote === "string" ? remote : url ? remoteKey(url) : "";
+      const key =
+        typeof remote === "string" ? remote : remote === null && url ? remoteKey(url) : "";
       const paths = (Array.isArray(p.sources) ? p.sources : [])
         .filter((s) => (!s.hostId || s.hostId === "local") && typeof s.path === "string" && s.path)
         .map((s) => String(s.path));
@@ -218,8 +232,7 @@ export const bbSpawnArgv = (
   spec.permission_mode,
   ...(spec.reasoning_level ? ["--reasoning-level", spec.reasoning_level] : []),
   ...(spec.section ? ["--section", spec.section] : []),
-  "--visibility",
-  spec.visibility,
+  ...(spec.visibility ? ["--visibility", spec.visibility] : []),
   "--title",
   title,
   "--prompt-file",

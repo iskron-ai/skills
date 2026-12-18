@@ -8,7 +8,9 @@ import { homeLine, homeOf } from "./orchestra-raise-gates.ts";
 import { readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
 import { dropUnlaunched } from "./orchestra-tree-drop.ts";
 
-const STARTUP_GRACE_MS = 3_000;
+const STARTUP_GRACE_MS = 15_000;
+const GONE_RE = /not found|thread_not_found/i;
+const ARCHIVED_OR_GONE_RE = /not found|thread_not_found|already archived/i;
 
 interface ShownThread {
   id?: string;
@@ -21,10 +23,16 @@ interface ShownThread {
   updatedAt?: string;
 }
 
+const isBusyStatus = (status?: string): boolean =>
+  status === "pending" || status === "starting" || status === "active" || status === "stopping";
+
 function parseThread(raw: string): ShownThread | null {
   try {
-    const x = JSON.parse(raw) as { thread?: ShownThread } | null;
-    return x && typeof x === "object" && x.thread && typeof x.thread === "object" ? x.thread : null;
+    const x = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!x || typeof x !== "object" || x.ok === false) return null;
+    const inner =
+      x.thread && typeof x.thread === "object" ? (x.thread as Record<string, unknown>) : x;
+    return typeof inner.id === "string" && inner.id ? (inner as ShownThread) : null;
   } catch {
     return null;
   }
@@ -49,13 +57,12 @@ export async function launchBb(
     writeRuns(authDir, runs);
     return `bb_missing, ${kept}`;
   }
-  const dispatched = new Date().toISOString();
   // Persist run.bb before spawning so a fast agent stand inside run.worktree sees its pair at once.
   run.bb = {
     provider: spec.provider,
     project,
     ...(spec.bin ? { bin: spec.bin } : {}),
-    dispatched_at: dispatched,
+    dispatched_at: new Date().toISOString(),
   };
   writeRuns(authDir, runs);
   const home = !!homeOf(own, run.realm, run.karta);
@@ -77,6 +84,9 @@ export async function launchBb(
     run.bb = {
       ...run.bb,
       thread: thread.id,
+      dispatched_at: new Date().toISOString(),
+      ...(typeof thread.updatedAt === "string" ? { baseline_updated_at: thread.updatedAt } : {}),
+      active_seen: isBusyStatus(thread.status),
       ...(typeof thread.environmentId === "string" && thread.environmentId
         ? { environment: thread.environmentId }
         : {}),
@@ -85,9 +95,9 @@ export async function launchBb(
     writeRuns(authDir, runs);
     return "launched";
   }
-  if (res.code === "timeout") {
+  if (res.code === "timeout" || res.code === 0) {
     run.state = "ambiguity";
-    run.why = "bb_spawn_timeout";
+    run.why = res.code === "timeout" ? "bb_spawn_timeout" : "bb_spawn_unparsed";
     writeRuns(authDir, runs);
     return run.why;
   }
@@ -125,6 +135,7 @@ export async function wakeBb(
     dispatched_at: new Date().toISOString(),
     active_seen: false,
   };
+  delete run.bb.baseline_updated_at;
   delete run.bb.final;
   delete run.bb.exit;
   delete run.bb.stopped;
@@ -136,9 +147,17 @@ export async function wakeBb(
     task,
     30_000,
   );
-  if (res.code === 0) return "launched";
+  if (res.code === 0) {
+    run.bb.dispatched_at = new Date().toISOString();
+    writeRuns(authDir, runs);
+    return "launched";
+  }
+  const wakes = run.wakes;
+  const foreignStop = run.foreign_stop;
   Object.assign(run, before);
   for (const k of Object.keys(run) as (keyof Run)[]) if (!(k in before)) delete run[k];
+  if (wakes !== undefined) run.wakes = wakes;
+  if (foreignStop !== undefined) run.foreign_stop = foreignStop;
   run.why = `dormant_wake_bb_tell_${res.code}`;
   writeRuns(authDir, runs);
   return `bb_tell_${res.code}`;
@@ -146,12 +165,12 @@ export async function wakeBb(
 
 async function stopRuntime(bin: string, id: string): Promise<boolean> {
   const r = await bbRun(bin, ["thread", "stop", id, "--json"], undefined, 15_000);
-  return r.code === 0 || /not found/i.test(r.err);
+  return r.code === 0 || GONE_RE.test(`${r.err}\n${r.out}`);
 }
 
 async function archiveThread(bin: string, id: string): Promise<boolean> {
   const r = await bbRun(bin, ["thread", "archive", id, "--json"], undefined, 15_000);
-  return r.code === 0 || /not found|already archived/i.test(r.err);
+  return r.code === 0 || ARCHIVED_OR_GONE_RE.test(`${r.err}\n${r.out}`);
 }
 
 export async function observeBb(r: Run, now = Date.now()): Promise<boolean> {
@@ -173,7 +192,7 @@ export async function observeBb(r: Run, now = Date.now()): Promise<boolean> {
   }
   const shown = await bbRun(bin, ["thread", "show", b.thread, "--json"], undefined, 10_000);
   if (shown.code !== 0) {
-    if (/not found/i.test(shown.err)) return finish("deleted", "deleted");
+    if (GONE_RE.test(`${shown.err}\n${shown.out}`)) return finish("deleted", "deleted");
     return false;
   }
   const t = parseThread(shown.out);
@@ -185,10 +204,7 @@ export async function observeBb(r: Run, now = Date.now()): Promise<boolean> {
     return finish("archived", "archived");
   }
   const busy =
-    t.status === "pending" ||
-    t.status === "starting" ||
-    t.status === "active" ||
-    t.status === "stopping" ||
+    isBusyStatus(t.status) ||
     (t.queuedMessageCount ?? 0) > 0 ||
     (t.activeBackgroundAgentCount ?? 0) > 0;
   if (busy) {
@@ -202,10 +218,13 @@ export async function observeBb(r: Run, now = Date.now()): Promise<boolean> {
   if (t.status !== "idle") return false;
   const dispatchedMs = Date.parse(b.dispatched_at);
   const updatedMs = t.updatedAt ? Date.parse(t.updatedAt) : NaN;
+  const updatedChanged = Boolean(t.updatedAt && t.updatedAt !== b.baseline_updated_at);
   const settled =
     Boolean(b.active_seen) ||
-    r.state === "raised" ||
-    (Number.isFinite(updatedMs) && Number.isFinite(dispatchedMs) && updatedMs > dispatchedMs) ||
+    (updatedChanged &&
+      Number.isFinite(updatedMs) &&
+      Number.isFinite(dispatchedMs) &&
+      updatedMs > dispatchedMs) ||
     !Number.isFinite(dispatchedMs) ||
     now - dispatchedMs >= STARTUP_GRACE_MS;
   if (!settled) return false;

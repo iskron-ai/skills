@@ -1,5 +1,5 @@
 // Stand-in for the local `bb` CLI, modeled on observed `bb 0.52.0` JSON and flags
-// (graph @nks/nks-dev, nodes #13430, #13431).
+// (`bb guide json`, `bb thread spawn --help`, graph @nks/nks-dev, nodes #13430, #13431).
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -15,6 +15,7 @@ const PERMISSION_MODES = {
   "claude-code": ["accept-edits", "auto", "full"],
   codex: ["accept-edits", "auto", "full"],
 };
+const VISIBILITIES = new Set(["visible", "hidden"]);
 
 const stateFile = process.env.FAKE_BB_STATE;
 const logFile = process.env.FAKE_BB_LOG;
@@ -32,6 +33,12 @@ function recordCall(entry) {
   if (logFile) appendFileSync(logFile, JSON.stringify(entry) + "\n");
 }
 
+function failJson(code, message) {
+  process.stdout.write(JSON.stringify({ ok: false, error: { code, message } }) + "\n");
+  process.stderr.write(message + "\n");
+  process.exit(1);
+}
+
 function readStdin() {
   try {
     return readFileSync(0, "utf8");
@@ -46,6 +53,16 @@ function flagOf(argv, name) {
 }
 
 async function runWorkerTurn(threadId, worktree, promptText) {
+  const coldIdleMs = Number(process.env.FAKE_BB_COLD_IDLE_MS || "0");
+  if (coldIdleMs > 0) {
+    await new Promise((r) => setTimeout(r, coldIdleMs));
+    const cur0 = loadState();
+    const t0 = cur0.threads[threadId];
+    if (!t0 || t0.runtimeStopped) return;
+    t0.status = "active";
+    t0.updatedAt = new Date().toISOString();
+    saveState(cur0);
+  }
   const seatEnv = {
     ...process.env,
     BB_THREAD_ID: threadId,
@@ -114,7 +131,7 @@ async function runWorkerTurn(threadId, worktree, promptText) {
   await new Promise((r) => setTimeout(r, holdMs));
   const cur = loadState();
   const t = cur.threads[threadId];
-  if (t && t.status !== "idle") {
+  if (t && !t.runtimeStopped && t.status !== "idle") {
     const failed = process.env.FAKE_BB_TURN_ERROR === "1";
     t.status = failed ? "error" : "idle";
     if (failed) t.failedTurn = { message: "simulated provider failure" };
@@ -152,17 +169,23 @@ if (argv[0] === "--worker") {
   const allowed = PERMISSION_MODES[provider];
   if (!allowed || !allowed.includes(permissionMode)) {
     recordCall({ cmd: "thread spawn", error: "bad_permission_mode", provider, permissionMode });
-    process.stderr.write(`unsupported permission mode ${permissionMode} for ${provider}\n`);
-    process.exit(1);
+    failJson("invalid_value", `unsupported permission mode ${permissionMode} for ${provider}`);
   }
+  const rawVis = flagOf(argv, "--visibility");
+  if (rawVis !== undefined && !VISIBILITIES.has(rawVis)) {
+    recordCall({ cmd: "thread spawn", error: "bad_visibility", visibility: rawVis });
+    failJson("invalid_value", `unsupported visibility ${rawVis}; expected visible or hidden`);
+  }
+  const visibility = rawVis ?? "visible";
   const project = flagOf(argv, "--project") ?? "";
   const environment = flagOf(argv, "--environment") ?? "";
   const model = flagOf(argv, "--model") ?? "";
-  const visibility = flagOf(argv, "--visibility") ?? "visible";
+  const title = flagOf(argv, "--title") ?? null;
   const prompt =
     flagOf(argv, "--prompt-file") === "-" ? readStdin() : (flagOf(argv, "--prompt") ?? "");
   const id = `thr_${randomBytes(5).toString("hex")}`;
   const now = new Date().toISOString();
+  const coldIdle = Number(process.env.FAKE_BB_COLD_IDLE_MS || "0") > 0;
   const worker = spawn(
     process.execPath,
     [fileURLToPath(import.meta.url), "--worker", id, environment, prompt],
@@ -176,6 +199,7 @@ if (argv[0] === "--worker") {
   const state = loadState();
   const thread = {
     id,
+    title,
     projectId: project,
     environmentId: `env_${id.slice(4)}`,
     worktree: environment,
@@ -183,7 +207,7 @@ if (argv[0] === "--worker") {
     model,
     permissionMode,
     visibility,
-    status: "active",
+    status: coldIdle ? "idle" : "active",
     archivedAt: null,
     deletedAt: null,
     queuedMessageCount: 0,
@@ -204,35 +228,34 @@ if (argv[0] === "--worker") {
     provider,
     model,
     permissionMode,
-    visibility,
+    visibility: rawVis ?? null,
     prompt,
     leakedThreadEnv: Boolean(process.env.BB_THREAD_ID || process.env.BB_THREAD_TOKEN),
   });
-  process.stdout.write(JSON.stringify({ thread }) + "\n");
+  // `bb thread spawn --json` prints the flat created thread object (`bb guide json`, #13430 v1 p.4).
+  process.stdout.write(JSON.stringify(thread) + "\n");
 } else if (argv[0] === "thread" && argv[1] === "show") {
   const id = argv[2];
   const state = loadState();
   const thread = state.threads[id];
-  if (!thread) {
-    process.stderr.write(`thread not found: ${id}\n`);
-    process.exit(1);
-  }
+  if (!thread) failJson("thread_not_found", `Thread ${id} not found`);
+  // `bb thread show <id> --json` wraps thread fields under `.thread` (`bb guide json`, #13430 v1 p.5).
   process.stdout.write(JSON.stringify({ thread }) + "\n");
 } else if (argv[0] === "thread" && argv[1] === "tell") {
   const id = argv[2];
   const state = loadState();
   const thread = state.threads[id];
   if (!thread) {
-    process.stderr.write(`thread not found: ${id}\n`);
-    process.exit(1);
+    recordCall({ cmd: "thread tell", id, error: "thread_not_found" });
+    failJson("thread_not_found", `Thread ${id} not found`);
   }
   const msg =
     flagOf(argv, "--message-file") === "-" ? readStdin() : (flagOf(argv, "--message") ?? "");
   if (thread.provider === "acp-opencode" && msg.trimStart().startsWith("iskron/spawned_for:")) {
     recordCall({ cmd: "thread tell", id, error: "spawn_line_on_non_empty_session" });
-    process.stderr.write("spawned-for line is invalid on a non-empty opencode session\n");
-    process.exit(1);
+    failJson("invalid_value", "spawned-for line is invalid on a non-empty opencode session");
   }
+  const coldIdle = Number(process.env.FAKE_BB_COLD_IDLE_MS || "0") > 0;
   const worker = spawn(
     process.execPath,
     [fileURLToPath(import.meta.url), "--worker", id, thread.worktree || process.cwd(), msg],
@@ -243,21 +266,18 @@ if (argv[0] === "--worker") {
     },
   );
   worker.unref();
-  thread.status = "active";
+  thread.status = coldIdle ? "idle" : "active";
   thread.runtimePid = worker.pid;
   thread.runtimeStopped = false;
   thread.updatedAt = new Date().toISOString();
   saveState(state);
   recordCall({ cmd: "thread tell", id, mode: flagOf(argv, "--mode"), msg });
-  process.stdout.write(JSON.stringify({ thread, delivery: "started" }) + "\n");
+  process.stdout.write(JSON.stringify({ threadId: id, delivery: "started" }) + "\n");
 } else if (argv[0] === "thread" && argv[1] === "stop") {
   const id = argv[2];
   const state = loadState();
   const thread = state.threads[id];
-  if (!thread) {
-    process.stderr.write(`thread not found: ${id}\n`);
-    process.exit(1);
-  }
+  if (!thread) failJson("thread_not_found", `Thread ${id} not found`);
   if (thread.runtimePid) {
     try {
       process.kill(thread.runtimePid, "SIGKILL");
@@ -272,21 +292,26 @@ if (argv[0] === "--worker") {
   thread.updatedAt = new Date().toISOString();
   saveState(state);
   recordCall({ cmd: "thread stop", id });
-  process.stdout.write(JSON.stringify({ thread }) + "\n");
+  process.stdout.write(JSON.stringify({ ok: true, progress: "complete", threadId: id }) + "\n");
 } else if (argv[0] === "thread" && argv[1] === "archive") {
   const id = argv[2];
   const state = loadState();
   const thread = state.threads[id];
-  if (!thread) {
-    process.stderr.write(`thread not found: ${id}\n`);
-    process.exit(1);
-  }
-  thread.archivedAt = new Date().toISOString();
+  if (!thread) failJson("thread_not_found", `Thread ${id} not found`);
+  const alreadyArchived = Boolean(thread.archivedAt);
+  thread.archivedAt ??= new Date().toISOString();
   thread.updatedAt = thread.archivedAt;
   saveState(state);
   recordCall({ cmd: "thread archive", id });
-  process.stdout.write(JSON.stringify({ thread }) + "\n");
+  process.stdout.write(
+    JSON.stringify({
+      ok: true,
+      threadId: id,
+      alreadyArchived,
+      archivedAt: thread.archivedAt,
+      archivedThreadIds: alreadyArchived ? [] : [id],
+    }) + "\n",
+  );
 } else {
-  process.stderr.write(`unknown fake-bb command: ${argv.join(" ")}\n`);
-  process.exit(1);
+  failJson("unknown_command", `unknown fake-bb command: ${argv.join(" ")}`);
 }

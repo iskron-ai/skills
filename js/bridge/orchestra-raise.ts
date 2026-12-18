@@ -105,7 +105,7 @@ export async function raiseRows(
       const worktree = checkoutFor(
         own,
         repository,
-        typeof bbProjs === "object" ? bbProjs.checkouts : () => ({ code: "no_checkout" }),
+        typeof bbProjs === "string" ? () => ({ code: bbProjs as string }) : bbProjs.checkouts,
         home,
       );
       if (typeof worktree !== "string") {

@@ -54,6 +54,7 @@ export interface Run {
     environment?: string;
     bin?: string;
     dispatched_at: string;
+    baseline_updated_at?: string;
     active_seen?: boolean;
     final?: string;
     exit?: string;

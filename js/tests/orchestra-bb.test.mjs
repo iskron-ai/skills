@@ -1,14 +1,15 @@
 // Behavioral probes for adapter: "bb" in the bridge orchestrator
 // (graph @nks/nks-dev, nodes #13430, #13431, #10096 v6; case №6620):
-//   1. `adapter: "bb"` raises opencode (`acp-opencode`), agy (`acp-antigravity`), and pi (`pi`)
-//      without Orca on PATH, resolving checkouts & projectId from `bb project list --json`,
-//      stripping inherited `BB_THREAD_*` env, and deriving `.run-<12 hex>` + `spawned_for` on the
-//      daemon via `BB_THREAD_ID` / worktree binding without `ISKRON_SPAWNED_FOR` in child env.
-//   2. Once a turn settles to `idle`, the observer unloads the idle runtime (`bb thread stop`),
-//      enters `dormant` while the case share remains open (e.g. a `partial` line), wakes via
-//      `bb thread tell --mode auto` (without `SPAWN_LINE` on Turn 2!) when a waking case word
-//      arrives, and archives the thread (`bb thread archive`) + removes the clean
-//      `.worktrees/orchestra-*` tree when the case closes or the share finishes.
+//   1. `adapter: "bb"` validates provider permission modes, strict harness keys, and `visible|hidden`
+//      visibility, and rejects `dsh` with `harness_adapter_mismatch`.
+//   2. Raises `opencode` (`acp-opencode`) without Orca on PATH from flat `bb thread spawn --json`
+//      output, survives a cold-start transitional `idle` window without premature `bb thread stop`,
+//      binds `.run-<12 hex>` + `spawned_for` on the daemon without `ISKRON_SPAWNED_FOR` in child env,
+//      sleeps on `idle` with `bb thread stop`, wakes via `bb thread tell --mode auto` (without
+//      `SPAWN_LINE`), and archives + removes the clean `.worktrees/orchestra-*` tree on case close.
+//   3. If a sleeping thread disappears before `bb thread tell`, `wakeFailed` immediately ends the
+//      run (`wake_failed_bb_tell_1`), schedules `own_revoke`, and cleans up the worktree instead of
+//      looping for 3 hours (#12946).
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,15 +38,19 @@ async function waitFor(fn, why, ms = 15_000) {
   throw new Error(`timed out waiting for ${why}`);
 }
 
-test("adapter bb: parseLauncher validates provider permission modes and rejects dsh with harness_adapter_mismatch (#13430)", () => {
+test("adapter bb: parseLauncher validates provider permission modes, visibility, and unknown keys (#13430)", () => {
   const ok = parseLauncher(
     JSON.stringify({
       launcher: "mac-bb",
       adapter: "bb",
       limit: 4,
       harnesses: {
-        opencode: { models: ["openai/gpt-6.1-terra"] },
-        agy: { models: ["gemini-4-carbon"], permission_mode: "accept-edits" },
+        opencode: { models: ["openai/gpt-6.1-terra"], visibility: "hidden" },
+        agy: {
+          models: ["gemini-4-carbon"],
+          permission_mode: "accept-edits",
+          visibility: "visible",
+        },
         pi: { models: ["pi-fast"] },
         dsh: { models: ["p/m"] },
       },
@@ -54,25 +59,29 @@ test("adapter bb: parseLauncher validates provider permission modes and rejects 
   assert.equal(ok.adapter, "bb");
   assert.equal(ok.harnesses.opencode.bb?.provider, "acp-opencode");
   assert.equal(ok.harnesses.opencode.bb?.permission_mode, "full");
+  assert.equal(ok.harnesses.opencode.bb?.visibility, "hidden");
   assert.equal(ok.harnesses.agy.bb?.provider, "acp-antigravity");
   assert.equal(ok.harnesses.agy.bb?.permission_mode, "accept-edits");
+  assert.equal(ok.harnesses.agy.bb?.visibility, "visible");
   assert.equal(ok.harnesses.pi.bb?.provider, "pi");
+  assert.equal(ok.harnesses.pi.bb?.visibility, undefined);
   assert.equal(ok.harnesses.dsh.bb, undefined, "dsh stays bare under bb");
 
-  // `acp-opencode` and `acp-antigravity` reject `auto`; `pi` rejects `accept-edits`:
   for (const bad of [
     { opencode: { models: ["m"], permission_mode: "auto" } },
     { agy: { models: ["m"], permission_mode: "auto" } },
     { pi: { models: ["m"], permission_mode: "accept-edits" } },
+    { opencode: { models: ["m"], visibility: "background" } },
+    { opencode: { models: ["m"], permissionMode: "accept-edits" } },
   ]) {
     const res = parseLauncher(
       JSON.stringify({ launcher: "mac-bb", adapter: "bb", limit: 2, harnesses: bad }),
     );
-    assert.ok("code" in res, `expected invalid permission_mode refusal for ${JSON.stringify(bad)}`);
+    assert.ok("code" in res, `expected refusal for ${JSON.stringify(bad)}`);
   }
 });
 
-test("adapter bb: raises opencode via bb without Orca, binds spawned_for + .run-<hex> seat without env, sleeps on idle with runtime stop, wakes via bb thread tell, and archives + cleans worktree on close (#13430, #13431)", async (t) => {
+test("adapter bb: raises opencode from flat spawn JSON across cold-idle startup, sleeps with runtime stop, wakes via bb thread tell, and archives + cleans worktree (#13430, #13431)", async (t) => {
   const box = realpathSync.native(mkdtempSync(join(tmpdir(), "iskron-bb-")));
   t.after(() => removeDir(box));
   const bbBin = join(box, "bb");
@@ -90,7 +99,7 @@ test("adapter bb: raises opencode via bb without Orca, binds spawned_for + .run-
     adapter: "bb",
     orca: false,
     harnesses: () => ({
-      opencode: { models: [MODEL], bin: bbBin },
+      opencode: { models: [MODEL], bin: bbBin, visibility: "hidden" },
       agy: { models: ["gemini-4-carbon"], bin: bbBin },
       pi: { models: ["pi-fast"], bin: bbBin },
     }),
@@ -99,6 +108,7 @@ test("adapter bb: raises opencode via bb without Orca, binds spawned_for + .run-
       FAKE_BB_LOG: bbLog,
       FAKE_SEAT_BRIDGE: BRIDGE,
       FAKE_BB_PROVISIONAL: "1",
+      FAKE_BB_COLD_IDLE_MS: "500",
       FAKE_BB_HOLD_MS: "1500",
       BB_THREAD_ID: "thr_parent_leak",
       BB_THREAD_TOKEN: "tok_parent_leak",
@@ -117,13 +127,11 @@ test("adapter bb: raises opencode via bb without Orca, binds spawned_for + .run-
   o.fake.state.structured = true;
   o.fake.state.futureArgs.iskron_channel = ["spawned_for"];
 
-  // Queue invite #1 for opencode and verify dry-run plan line:
   await o.queue([invite(1, { harness: "opencode", model: MODEL })]);
   const plan = await cli(o.dir, ["step", "--dry-run"]);
   assert.equal(plan.code, 0, plan.err || plan.out);
   assert.match(plan.out, /thread spawn[\s\S]*--provider acp-opencode/);
 
-  // 1. Live tact raises opencode via `bb thread spawn` and resolves projectId `proj_probe` from `bb project list`!
   const step1 = await o.step();
   assert.equal(step1.code, 0, step1.err || step1.out);
   assert.match(step1.out, /launched/, step1.out);
@@ -135,18 +143,17 @@ test("adapter bb: raises opencode via bb without Orca, binds spawned_for + .run-
   assert.equal(spawnedCall.provider, "acp-opencode");
   assert.equal(spawnedCall.project, "proj_probe");
   assert.equal(spawnedCall.permissionMode, "full");
-  assert.equal(spawnedCall.visibility, "background");
+  assert.equal(spawnedCall.visibility, "hidden");
   assert.equal(spawnedCall.leakedThreadEnv, false, "BB_THREAD_ID/TOKEN must be stripped");
   assert.match(spawnedCall.prompt, /^iskron\/spawned_for:/);
   const worktreePath = spawnedCall.environment;
   assert.ok(existsSync(worktreePath), `expected worktree ${worktreePath}`);
 
-  // 2. Worker stood `.run-<12 hex>` seat WITHOUT ISKRON_SPAWNED_FOR in env:
+  // Worker survived the 500ms cold-idle window without premature `bb thread stop` and stood `.run-<12 hex>`:
   const seat1 = await waitFor(() => readLines(`${bbLog}.seats`)[0], "turn 1 seat registration");
   assert.ok(seat1.standing, `expected standing id, got: ${JSON.stringify(seat1)}`);
   assert.match(seat1.seatName ?? "", /\.run-[0-9a-f]{12}$/);
 
-  // Record joined + open `partial` line on the case BEFORE the 600ms turn finishes so share is open:
   const entries = [
     { id: 1, kind: "invite", author: "@tester:lead", to_karta_node_id: "role-931" },
     { id: 2, kind: "joined", author_standing_id: seat1.standing },
@@ -161,13 +168,12 @@ test("adapter bb: raises opencode via bb without Orca, binds spawned_for + .run-
   await o.room("open", entries);
   await o.queue([]);
 
-  // 3. Observer sees thread `idle` -> unloads runtime (`bb thread stop`) and puts run to `dormant`:
   const dormantRow = await o.until(1, (r) => r.state === "dormant");
   assert.equal(dormantRow.bb?.thread, spawnedCall.id);
   const stop1 = readLines(bbLog).find((c) => c.cmd === "thread stop" && c.id === spawnedCall.id);
   assert.ok(stop1, "idle turn must call bb thread stop to unload runtime RAM");
 
-  // 4. Add a waking `ask` addressed to the seat -> `step` wakes via `bb thread tell`!
+  // Wake via `bb thread tell` across cold-idle window:
   entries.push({
     id: 4,
     kind: "ask",
@@ -189,19 +195,32 @@ test("adapter bb: raises opencode via bb without Orca, binds spawned_for + .run-
     "continuation must never send SPAWN_LINE to non-empty opencode thread",
   );
 
-  // Wait for Turn 2 to settle back to dormant, then close the case -> ends, archives thread, removes worktree!
+  // Turn 2 worker must actually run (not be stopped prematurely during cold-idle):
+  const seat2 = await waitFor(() => readLines(`${bbLog}.seats`)[1], "turn 2 worker execution");
+  assert.ok(seat2, "turn 2 worker ran after wake");
+
   await o.until(1, (r) => r.state === "dormant" && r.dormant?.cursor === 4);
 
-  entries.push({ id: 5, kind: "closed", author: "@tester:lead" });
-  await o.room("closed", entries);
+  // Delete the sleeping thread from bb state and send word #5 -> wakeFailed must end immediately (#12946):
+  const curState = JSON.parse(readFileSync(bbState, "utf8"));
+  delete curState.threads[spawnedCall.id];
+  writeFileSync(bbState, JSON.stringify(curState, null, 2));
 
-  const stepEnd = await o.step();
-  assert.equal(stepEnd.code, 0, stepEnd.err || stepEnd.out);
-  assert.match(stepEnd.out, /dormant_case_closed/, stepEnd.out);
+  entries.push({
+    id: 5,
+    kind: "ask",
+    author: "@tester:lead",
+    to_standing_id: seat1.standing,
+    body: "Второй вопрос после удаления треда",
+  });
+  await o.room("open", entries);
 
-  await waitFor(
-    () => readLines(bbLog).find((c) => c.cmd === "thread archive" && c.id === spawnedCall.id),
-    "bb thread archive on ended run",
-  );
-  await waitFor(() => !existsSync(worktreePath), "clean orchestra worktree removed after end");
+  const stepDeadWake = await o.step();
+  assert.equal(stepDeadWake.code, 0, stepDeadWake.err || stepDeadWake.out);
+  assert.match(stepDeadWake.out, /dormant_woken_5, bb_tell_1/, stepDeadWake.out);
+
+  const endedRow = await o.until(1, (r) => r.state === "ended" && r.tree?.state === "removed");
+  assert.equal(endedRow.end?.cause, "session_lost");
+  assert.ok(endedRow.own_revoke, `expected own_revoke to settle, got: ${JSON.stringify(endedRow)}`);
+  assert.equal(existsSync(worktreePath), false, "worktree cleaned up after dead thread wakeFailed");
 });

@@ -387,7 +387,8 @@ claude mcp add --scope user iskron-bridge -- node "$HOME/.iskron-bridge/iskron-b
 - находит чекаут и `projectId` через `bb project list --json` (либо по картам
   `checkouts` / `homes` описания запускателя в личном `mind`);
 - создаёт запертое рабочее дерево `.worktrees/orchestra-<uuid>` и поднимает
-  фоновый тред (`bb thread spawn --visibility background --permission-mode full`)
+  тред (`bb thread spawn --permission-mode full`, при необходимости
+  `--visibility hidden`)
   для `opencode`, `agy`, `pi`, `claude` или `codex`, автоматически привязывая
   место `.run-<hex>` и пару `spawned_for` на стороне демона;
 - когда ход агента переходит в `idle`, выгружает рантайм из оперативной памяти
