@@ -167,7 +167,7 @@ function slotOf(v: unknown): CompanionModelSlot | undefined {
 
 export function companionProfileOf(v: unknown): CompanionProfile | null {
   const x = rowOf(v);
-  if (!x) return null;
+  if (!x || Array.isArray(x.choices)) return null;
   const inner = rowOf(x.companion) ?? rowOf(x.data) ?? x;
   const fm = str(inner.flow_mode);
   const rootModel = nullableStr(inner.model);
