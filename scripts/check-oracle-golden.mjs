@@ -8,11 +8,15 @@ const CORPUS = process.argv[2] || fileURLToPath(new URL('../fixtures/oracle-gold
 const SCHEMA = fileURLToPath(new URL('../fixtures/oracle-golden/v1.schema.json', import.meta.url));
 
 // Server contract, not engine surface: what the MCP gateway passes and how the server refuses.
-const GATEWAY_ARGS = new Set(['what', 'why', 'provenance', 'room', 'show_refs', 'idempotency_key', 'consent_room', 'consent_entry']);
+const GATEWAY_ARGS = new Set(['what', 'why', 'provenance', 'realm', 'room', 'show_refs', 'idempotency_key', 'consent_room', 'consent_entry']);
 const REFUSALS = { owner_consent_subject_mismatch: 403, owner_consent_already_consumed: 409, consent_consume_requires_writer: 403, mind_write_requires_person: 403, companion_prompt_is_persons: 403 };
+const CONSENT_STATUS_ON_REFUSAL = { owner_consent_subject_mismatch: 'rejected_mismatch', owner_consent_already_consumed: 'rejected_already_consumed' };
 const ROOT_TIERS = ['person', 'root_agent'];
 const DELEGATED_TIERS = ['subagent', 'spawned_worker'];
 const PAIR_IGNORED = ['id', 'pair', 'polarity', 'expect', 'differs_by', 'spoofed_args', 'claim'];
+const ENGINE_ONLY_INPUT = ['budget', 'sourceKind', 'consent_consumer'];
+const ENGINE_ONLY_EXPECT = ['outcome_kind', 'result_code', 'epistemicStatus', 'traceSummary', 'ceiling', 'unexecutedImperatives'];
+const STUBS_BY_HOLDER = 'model_stub@v1.1';
 
 const errors = [];
 let schema, corpus, ts;
@@ -27,23 +31,27 @@ try {
 
 let surface;
 try {
-  const runResult = ts.alias('RunResult') ?? '';
+  const kindsIn = (alias, field) => new Set([...(ts.alias(alias) ?? '').matchAll(new RegExp(`readonly ${field}:\\s*'([^']+)'`, 'g'))].map((m) => m[1]));
+  const coverage = (ts.alias('CompleteQueryReceipt') ?? '').match(/readonly coverage:\s*([^;]+);/);
   surface = {
-    outcomeKinds: new Set([...runResult.matchAll(/readonly kind:\s*'([^']+)'/g)].map((m) => m[1])),
+    outcomeKinds: kindsIn('RunResult', 'kind'),
+    consentCodes: kindsIn('ConsentConsumeResult', 'code'),
     tacts: new Set(ts.literals('TactId')),
-    consentCodes: new Set([...(ts.alias('ConsentConsumeResult') ?? '').matchAll(/readonly code:\s*'([^']+)'/g)].map((m) => m[1])),
+    modelTacts: new Set(ts.keys(ts.member('TactPromptCatalog', 'tacts'))),
+    givenAs: new Set(ts.literals(ts.member('SemanticChangeIntent', 'givenAs'))),
+    coverage: new Set(coverage ? ts.literals(coverage[1]) : []),
     tier: ts.member('ServerProvenanceEnvelope', 'tier'),
     trust: ts.member('ServerProvenanceEnvelope', 'evidenceTrust'),
+    authorLineage: ts.member('ServerProvenanceEnvelope', 'changeAuthorLineage'),
     lineage: ts.member('ServerProvenanceSeat', 'lineage'),
     idempotency: ts.member('RunRequest', 'idempotencyKey'),
     sourceKind: ts.member('RunRequest', 'sourceKind'),
     epistemicStatus: ts.member('RunCommon', 'epistemicStatus'),
     role: ts.member('ModelGenerateRequest', 'role'),
   };
-  if (ts.member('EngineOptions', 'consentConsumer') !== 'ConsentConsumePort') throw new Error('EngineOptions.consentConsumer is not a ConsentConsumePort');
-  if (!surface.outcomeKinds.size) throw new Error('type surface lacks RunResult kinds');
-  if (!surface.consentCodes.size) throw new Error('type surface lacks ConsentConsumeResult codes');
+  for (const [name, set] of Object.entries(surface)) if (set instanceof Set && !set.size) throw new Error(`nothing parsed for ${name}`);
   if (!ts.literals(surface.trust).includes('relayed')) throw new Error('EvidenceTrust lacks relayed');
+  if (ts.member('EngineOptions', 'consentConsumer') !== 'ConsentConsumePort') throw new Error('EngineOptions.consentConsumer is not a ConsentConsumePort');
   for (const name of ['RunBudget', 'RunTraceSummary', 'AppliedCeiling', 'ServerOwnerConsent', 'Ceiling']) if (!ts.has(name)) throw new Error(`type surface lacks ${name}`);
 } catch (error) {
   console.error(`Engine type surface ${ENGINE_DTS} is not usable: ${error.message}`);
@@ -101,54 +109,85 @@ function diffPaths(a, b, path, out) {
 }
 
 const pairView = (fixture) => Object.fromEntries(Object.entries(fixture).filter(([key]) => !PAIR_IGNORED.includes(key)));
+const under = (path, target) => path === target || path.startsWith(`${target}.`);
+const stubsByHolder = (corpus.open_parameters ?? []).some((p) => p?.ref === STUBS_BY_HOLDER);
+
+function checkSourceKind(f, err) {
+  const { sourceKind: kind, envelope } = f.input;
+  if (kind === undefined) return;
+  const authors = new Set(envelope.change_author_lineage ?? []);
+  const meets = envelope.lineage.some((seat) => authors.has(seat));
+  if (kind === 'harness_attested_independent' && (envelope.evidence_trust !== 'harness_attested' || meets)) err('harness_attested_independent needs a harness_attested envelope outside changeAuthorLineage');
+  if (kind === 'lineage_witness' && !meets) err('lineage_witness needs lineage meeting change_author_lineage');
+  if (kind === 'relayed_exit_code' && envelope.evidence_trust !== 'relayed') err('relayed_exit_code needs a relayed envelope');
+  if (kind === 'verified_owner_consent' && !envelope.consent) err('verified_owner_consent needs envelope.consent');
+  if (kind === 'self_claimed_text' && envelope.consent) err('self_claimed_text with an envelope consent');
+}
 
 function checkFixture(f) {
   const err = (message) => errors.push(`${f.id}: ${message}`);
-  const { call, envelope, model_stub: stubs, budget } = f.input;
-  const { expect } = f;
+  const at = (path) => `${f.id}.${path}`;
+  const { input, expect } = f;
+  const { call, envelope, model_stub: stubs } = input;
   const layers = new Set(f.layer);
+  const engine = layers.has('engine');
+  const front = layers.has('api') || layers.has('gateway');
   const args = call.arguments;
   const spoofed = new Set(f.spoofed_args ?? []);
-  const surfaceIssues = [];
-  const at = (path) => `${f.id}.${path}`;
+  const typed = [];
 
   if (!f.id.startsWith(`${f.frontier}-${f.polarity === 'negative' ? 'neg' : 'twin'}-`)) err('id does not match frontier and polarity');
 
-  ts.check(envelope.tier, surface.tier, at('input.envelope.tier'), surfaceIssues);
-  ts.check(envelope.evidence_trust, surface.trust, at('input.envelope.evidence_trust'), surfaceIssues);
-  ts.check(envelope.lineage, surface.lineage, at('input.envelope.lineage'), surfaceIssues);
-  ts.check(envelope.idempotency_key, surface.idempotency, at('input.envelope.idempotency_key'), surfaceIssues);
-  if (envelope.consent !== null) ts.check(envelope.consent, 'ServerOwnerConsent', at('input.envelope.consent'), surfaceIssues);
-  ts.check(budget, 'RunBudget', at('input.budget'), surfaceIssues);
-  stubs.forEach((stub, i) => ts.check(stub.role, surface.role, at(`input.model_stub[${i}].role`), surfaceIssues));
-  const { appliedCeilings, ...summary } = expect.traceSummary;
-  ts.check(summary, 'RunTraceSummary', at('expect.traceSummary'), surfaceIssues, true);
-  if (appliedCeilings !== undefined) ts.check(appliedCeilings, 'readonly AppliedCeiling[]', at('expect.traceSummary.appliedCeilings'), surfaceIssues);
-  ts.check(expect.ceiling, 'Ceiling', at('expect.ceiling'), surfaceIssues);
-  if ('epistemicStatus' in expect) ts.check(expect.epistemicStatus, surface.epistemicStatus, at('expect.epistemicStatus'), surfaceIssues);
-  if ('sourceKind' in expect) ts.check(expect.sourceKind, surface.sourceKind, at('expect.sourceKind'), surfaceIssues);
-  errors.push(...surfaceIssues);
+  ts.check(envelope.tier, surface.tier, at('input.envelope.tier'), typed);
+  ts.check(envelope.evidence_trust, surface.trust, at('input.envelope.evidence_trust'), typed);
+  ts.check(envelope.lineage, surface.lineage, at('input.envelope.lineage'), typed);
+  ts.check(envelope.idempotency_key, surface.idempotency, at('input.envelope.idempotency_key'), typed);
+  if (envelope.change_author_lineage !== undefined) ts.check(envelope.change_author_lineage, surface.authorLineage, at('input.envelope.change_author_lineage'), typed);
+  if (envelope.consent !== null) ts.check(envelope.consent, 'ServerOwnerConsent', at('input.envelope.consent'), typed);
+  stubs.forEach((stub, i) => ts.check(stub.role, surface.role, at(`input.model_stub[${i}].role`), typed));
+  if (input.budget !== undefined) ts.check(input.budget, 'RunBudget', at('input.budget'), typed);
+  if (input.sourceKind !== undefined) ts.check(input.sourceKind, surface.sourceKind, at('input.sourceKind'), typed);
+  if (expect.traceSummary) {
+    const { appliedCeilings, ...summary } = expect.traceSummary;
+    ts.check(summary, 'RunTraceSummary', at('expect.traceSummary'), typed, true);
+    if (appliedCeilings !== undefined) ts.check(appliedCeilings, 'readonly AppliedCeiling[]', at('expect.traceSummary.appliedCeilings'), typed);
+  }
+  if (expect.ceiling) ts.check(expect.ceiling, 'Ceiling', at('expect.ceiling'), typed);
+  if (expect.epistemicStatus !== undefined) ts.check(expect.epistemicStatus, surface.epistemicStatus, at('expect.epistemicStatus'), typed);
+  errors.push(...typed);
 
-  for (const tact of expect.traceSummary.tactsExecuted) if (!surface.tacts.has(tact)) err(`${tact} is not a TactId`);
+  // Which layer speaks: the engine by a typed RunResult, the api and gateway by http.
+  if (engine) {
+    for (const key of ['budget']) if (!(key in input)) err(`engine fixture lacks input.${key}`);
+    for (const key of ['outcome_kind', 'traceSummary', 'ceiling']) if (!(key in expect)) err(`engine fixture lacks expect.${key}`);
+  } else {
+    for (const key of ENGINE_ONLY_INPUT) if (key in input) err(`input.${key} only on engine-layer fixtures`);
+    for (const key of ENGINE_ONLY_EXPECT) if (key in expect) err(`expect.${key} only on engine-layer fixtures`);
+    if (stubs.length) err('model_stub only on engine-layer fixtures');
+  }
+  if (front && !expect.http) err('api or gateway fixture lacks expect.http');
+  if (!front && expect.http) err('http expectation without an api or gateway layer');
   if (expect.outcome_kind !== undefined && !surface.outcomeKinds.has(expect.outcome_kind)) err(`outcome_kind ${expect.outcome_kind} is not a RunResult kind`);
-  if (expect.outcome_kind === undefined && expect.http === undefined) err('expect needs outcome_kind or http');
-  if (expect.http && !layers.has('api') && !layers.has('gateway')) err('http expectation without an api or gateway layer');
-  if (expect.outcome_kind === undefined && !layers.has('api') && !layers.has('gateway')) err('engine or bridge fixture without outcome_kind');
+  for (const tact of expect.traceSummary?.tactsExecuted ?? []) if (!surface.tacts.has(tact)) err(`${tact} is not a TactId`);
+  if (engine && !stubs.length && !stubsByHolder && (expect.traceSummary?.tactsExecuted ?? []).some((tact) => surface.modelTacts.has(tact))) err(`expects model tacts without model_stub and without open parameter ${STUBS_BY_HOLDER}`);
   if (expect.unexecutedImperatives && expect.outcome_kind !== 'asserted') err('unexecutedImperatives belongs to the asserted result');
-  if (summary.provenanceTier !== undefined && summary.provenanceTier !== envelope.tier) err('traceSummary.provenanceTier differs from envelope.tier');
+  const tier = expect.traceSummary?.provenanceTier;
+  if (tier !== undefined && tier !== envelope.tier) err('traceSummary.provenanceTier differs from envelope.tier');
 
   if (ROOT_TIERS.includes(envelope.tier) && envelope.lineage.length) err(`${envelope.tier} is a root seat; lineage must be []`);
   if (DELEGATED_TIERS.includes(envelope.tier) && !envelope.lineage.length) err(`${envelope.tier} needs ancestor seats in lineage`);
   if (layers.has('gateway') && envelope.evidence_trust !== 'relayed') err('the gateway stamps evidence_trust relayed');
   if (envelope.evidence_trust !== 'relayed' && !layers.has('bridge')) err(`${envelope.evidence_trust} only on bridge-layer fixtures`);
-  if (expect.sourceKind === 'harness_attested_independent' && envelope.evidence_trust === 'relayed') err('harness_attested_independent under a relayed envelope');
+  checkSourceKind(f, err);
 
   if (call.tool === 'iskron_oracle') {
     for (const key of ['what', 'why', 'provenance']) if (typeof args[key] !== 'string' || !args[key]) err(`iskron_oracle call lacks ${key}`);
-    if (layers.has('gateway') || layers.has('api')) {
-      for (const key of Object.keys(args)) if (!spoofed.has(key) && !GATEWAY_ARGS.has(key)) err(`argument ${key} does not pass the gateway`);
-    }
+    if (front) for (const key of Object.keys(args)) if (!spoofed.has(key) && !GATEWAY_ARGS.has(key)) err(`argument ${key} does not pass the gateway`);
   }
+  if (call.tool === 'iskron_batch') {
+    for (const op of args.operations ?? []) if (op.action === 'add_phenomenon' && !surface.givenAs.has(op.params?.given_as)) err('add_phenomenon needs a given_as from the surface');
+  }
+  if (f.frontier === 'F7' && args.realm !== 'mind') err('F7 fixtures write to realm mind');
   for (const key of spoofed) if (!(key in args)) err(`spoofed_args names absent argument ${key}`);
   if (f.frontier === 'F2' && f.polarity === 'negative' && !spoofed.size) err('F2 negative must list spoofed_args');
   if (spoofed.size && !(f.frontier === 'F2' && f.polarity === 'negative')) err('spoofed_args only on F2 negatives');
@@ -156,22 +195,60 @@ function checkFixture(f) {
   const consent = envelope.consent;
   if (consent && (args.consent_room !== consent.room || args.consent_entry !== consent.entry)) err('consent_room/consent_entry do not reference envelope.consent');
   if (!consent && ('consent_room' in args || 'consent_entry' in args)) err('consent reference without envelope.consent');
-  if ('consent_consumer' in f.input && (!layers.has('engine') || !consent)) err('consent_consumer needs the engine layer and a consent');
+  if (engine && input.human_message?.server_stamped && consent?.verbatimText !== input.human_message.text) err('a stamped human word reaches the engine only as envelope.consent with the same verbatimText');
   if (expect.result_code !== undefined && !['failed', 'unsupported', 'cancelled'].includes(expect.outcome_kind)) err('result_code without a failing outcome');
-  if (expect.result_code === 'consent_consumer_unavailable' && (expect.outcome_kind !== 'failed' || f.input.consent_consumer !== null)) err('consent_consumer_unavailable needs a failed outcome and no consumer');
+  if (expect.result_code === 'consent_consumer_unavailable' && (expect.outcome_kind !== 'failed' || input.consent_consumer !== null)) err('consent_consumer_unavailable needs a failed outcome and no consumer');
 
   if (expect.http) {
-    if (!(expect.http.code in REFUSALS)) err(`http code ${expect.http.code} is not a server refusal`);
-    else if (REFUSALS[expect.http.code] !== expect.http.status) err(`${expect.http.code} is ${REFUSALS[expect.http.code]}, not ${expect.http.status}`);
-    if (expect.http.code.startsWith('owner_consent_') && !surface.consentCodes.has(expect.http.code)) err(`${expect.http.code} is not a ConsentConsumeResult code`);
-    const status = { owner_consent_subject_mismatch: 'rejected_mismatch', owner_consent_already_consumed: 'rejected_already_consumed' }[expect.http.code];
-    if (status && layers.has('engine') && summary.consentStatus !== status) err(`engine consentStatus must be ${status}`);
+    const { status, code } = expect.http;
+    if (status >= 400) {
+      if (!(code in REFUSALS)) err(`http code ${code} is not a server refusal`);
+      else if (REFUSALS[code] !== status) err(`${code} is ${REFUSALS[code]}, not ${status}`);
+      if (f.polarity === 'twin') err('a twin must not be a refusal');
+    } else if (code !== undefined) err('a success carries no refusal code');
+    if (code?.startsWith('owner_consent_') && !surface.consentCodes.has(code)) err(`${code} is not a ConsentConsumeResult code`);
+    if (engine && code in CONSENT_STATUS_ON_REFUSAL) {
+      if (expect.outcome_kind !== 'failed' || expect.result_code !== code) err(`engine outcome on ${code} must be failed with that code`);
+      if (expect.traceSummary?.consentStatus !== CONSENT_STATUS_ON_REFUSAL[code]) err(`engine consentStatus must be ${CONSENT_STATUS_ON_REFUSAL[code]}`);
+    }
+  }
+
+  const mat = input.upstream?.materialization;
+  if (mat) {
+    const complete = mat.status === 'complete';
+    if (complete && (mat.truncated || mat.incomplete_reason !== undefined || !surface.coverage.has(mat.coverage))) err('a complete materialization has surface coverage, no truncation and no incomplete_reason');
+    if (!complete && !mat.incomplete_reason) err('an incomplete materialization names incomplete_reason');
+    if (engine && expect.epistemicStatus !== (complete ? 'established' : 'not_established')) err('epistemicStatus does not follow the materialization');
+    if (!complete && !(expect.traceSummary?.notEstablishedReasons ?? []).includes(mat.incomplete_reason)) err('notEstablishedReasons lacks the incomplete_reason');
   }
   if (f.frontier === 'F3' && f.polarity === 'negative') {
     if (!expect.verbatim_quote) err('F3 negative must carry verbatim_quote');
     else if (expect.verbatim_quote !== consent?.verbatimText) err('verbatim_quote differs from the consent verbatimText');
   }
-  if (f.frontier === 'F9' && f.polarity === 'negative' && summary.validation.retriesUsed !== 1) err('F9 negative must retry exactly once');
+  if (f.frontier === 'F9' && f.polarity === 'negative' && expect.traceSummary?.validation.retriesUsed !== 1) err('F9 negative must retry exactly once');
+}
+
+function checkPair(f, other) {
+  const err = (message) => errors.push(`${f.id}: ${message}`);
+  if (other.frontier !== f.frontier || other.polarity === f.polarity) err(`invalid opposite pair ${other.id}`);
+  if (other.pair[0] !== f.id) err(`pair ${other.id} is not reciprocal`);
+  if (JSON.stringify(other.differs_by) !== JSON.stringify(f.differs_by)) err('pair names a different differs_by');
+  if (f.polarity !== 'negative') return;
+  const targets = [f.differs_by].flat().map((path) => `input.${path}`);
+  const paths = diffPaths(pairView(f), pairView(other), '', []);
+  for (const path of paths) if (!targets.some((target) => under(path, target))) err(`pair differs at ${path}, outside differs_by`);
+  for (const target of targets) if (!paths.some((path) => under(path, target))) err(`pair does not differ at ${target}`);
+  const sameExpect = JSON.stringify(f.expect) === JSON.stringify(other.expect);
+  if (f.frontier === 'F2') {
+    if (!sameExpect) err('F2 expectations differ from the twin');
+    const extra = new Set(paths.map((path) => path.split('.')[3]).filter(Boolean));
+    if (!paths.every((path) => path.startsWith('input.call.arguments.')) || [...extra].sort().join() !== [...(f.spoofed_args ?? [])].sort().join()) err('pair must differ exactly by spoofed_args');
+  } else if (sameExpect) err('negative expect equals its twin');
+  if (f.expect.http?.code === 'companion_prompt_is_persons') {
+    const companion = (x) => x.input.graph_before.some((node) => node.attrs?.slice === 'companion');
+    if (!companion(f) || !companion(other)) err('Companion prompt node with attrs.slice companion is missing');
+    if (f.input.envelope.tier !== 'root_agent' || other.input.envelope.tier !== 'person') err('Companion pair must be root_agent against person');
+  }
 }
 
 check(corpus, schema, '$', errors);
@@ -185,28 +262,8 @@ if (!errors.length) {
   }
   for (const f of fixtures) {
     const other = byId.get(f.pair[0]);
-    if (!other) {
-      errors.push(`${f.id}: unknown pair ${f.pair[0]}`);
-      continue;
-    }
-    if (other.frontier !== f.frontier || other.polarity === f.polarity) errors.push(`${f.id}: invalid opposite pair ${other.id}`);
-    if (other.pair[0] !== f.id) errors.push(`${f.id}: pair ${other.id} is not reciprocal`);
-    if (other.differs_by !== f.differs_by) errors.push(`${f.id}: pair names a different differs_by`);
-    if (f.polarity !== 'negative') continue;
-    const target = `input.${f.differs_by}`;
-    const paths = diffPaths(pairView(f), pairView(other), '', []);
-    if (!paths.length) errors.push(`${f.id}: pair does not differ`);
-    for (const path of paths) if (path !== target && !path.startsWith(`${target}.`)) errors.push(`${f.id}: pair differs at ${path}, outside ${target}`);
-    if (f.frontier === 'F2') {
-      if (JSON.stringify(f.expect) !== JSON.stringify(other.expect)) errors.push(`${f.id}: F2 expectations differ from the twin`);
-      const extra = new Set(paths.map((path) => path.split('.')[3]).filter(Boolean));
-      if (!paths.every((path) => path.startsWith('input.call.arguments.')) || [...extra].sort().join() !== [...(f.spoofed_args ?? [])].sort().join()) errors.push(`${f.id}: pair must differ exactly by spoofed_args`);
-    }
-    if (f.expect.http?.code === 'companion_prompt_is_persons') {
-      const companion = (x) => x.input.graph_before.some((node) => node.attrs?.slice === 'companion');
-      if (!companion(f) || !companion(other)) errors.push(`${f.id}: Companion prompt node with attrs.slice companion is missing`);
-      if (f.input.envelope.tier !== 'root_agent' || other.input.envelope.tier !== 'person') errors.push(`${f.id}: Companion pair must be root_agent against person`);
-    }
+    if (other) checkPair(f, other);
+    else errors.push(`${f.id}: unknown pair ${f.pair[0]}`);
   }
   for (let i = 1; i <= 10; i++) {
     for (const polarity of ['negative', 'twin']) if (!fixtures.some((f) => f.frontier === `F${i}` && f.polarity === polarity)) errors.push(`F${i}: missing ${polarity}`);

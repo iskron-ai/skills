@@ -38,6 +38,7 @@ check-api-paths:
 
 check-oracle-golden:
 	@node scripts/check-oracle-golden.mjs
+	@node scripts/check-oracle-golden.test.mjs
 
 # --- the JS ladder, over js/ (the single source of every shipped executable) ---
 lint:

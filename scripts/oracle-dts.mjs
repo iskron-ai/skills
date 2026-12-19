@@ -32,8 +32,8 @@ function splitTop(text, sep) {
 function members(body) {
   const out = new Map();
   for (const part of splitTop(body, ';')) {
-    const m = part.match(/^(?:readonly\s+)?(\w+)(\?)?\s*:\s*([\s\S]+)$/);
-    if (m) out.set(m[1], { optional: Boolean(m[2]), type: m[3].trim() });
+    const m = part.match(/^(?:readonly\s+)?(\w+|'[^']+')(\?)?\s*:\s*([\s\S]+)$/);
+    if (m) out.set(m[1].replace(/^'|'$/g, ''), { optional: Boolean(m[2]), type: m[3].trim() });
   }
   return out;
 }
@@ -122,6 +122,7 @@ export function createChecker(surface) {
   return {
     member,
     literals,
+    keys: (type) => [...members(type.trim().replace(/^\{|\}$/g, '')).keys()],
     has: (name) => interfaces.has(name) || aliases.has(name),
     alias: (name) => aliases.get(name),
     check: (value, type, path, issues, partial = false) => check(value, type, path, partial, issues),
