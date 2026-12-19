@@ -5,7 +5,7 @@
 // повторяет доставку при рестарте/ECONNREFUSED и 503/502/504/429 и помечает .seen только после 2xx.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -64,6 +64,7 @@ async function startFakeOpenClaw(t, { statuses = [] } = {}) {
           url: req.url,
           auth: req.headers.authorization ?? "",
           contentType: req.headers["content-type"] ?? "",
+          idempotencyKey: req.headers["idempotency-key"] ?? "",
           body,
           json,
           status,
@@ -304,6 +305,8 @@ test("watchdog-openclaw: retries on 503/502/429 and marks .seen only after 2xx w
   // После серии 503/502/429 приходит 200: кадр доставлен полностью и помечен в .seen
   await waitFor(() => hook.received.length === 1, "delivered after retries", 5000);
   assert.equal(hook.attempts.length, 5, "expected 4 failed attempts + 1 success");
+  assert.ok(hook.attempts[0].idempotencyKey, "frame has an idempotency key");
+  assert.ok(hook.attempts.every((a) => a.idempotencyKey === hook.attempts[0].idempotencyKey));
   assert.match(hook.received[0].json.message, /canary/);
   assert.match(hook.received[0].json.message, /сначала проверить на стенде/);
   await waitFor(() => readSeenFiles(dir).includes(askFrame.id), ".seen marked after 2xx");
@@ -362,6 +365,9 @@ test("watchdog-openclaw: survives OpenClaw restart (ECONNREFUSED) and SIGKILL be
   await waitFor(() => hook2.received.length === 1, "ring frame delivered after restart", 5000);
   assert.match(hook2.received[0].json.message, /\[302\]/);
   assert.match(hook2.received[0].json.message, /Канарка 10%/);
+  const firstKey = hook.attempts.find((a) => a.json?.message?.includes("[302]"))?.idempotencyKey;
+  assert.ok(firstKey, "first attempt has an idempotency key");
+  assert.equal(hook2.received[0].idempotencyKey, firstKey);
   assert.ok(readSeenFiles(dir).includes(f2.id));
 });
 
@@ -634,10 +640,13 @@ test("watchdog-openclaw: late 2xx after stop() preserves unsent queued items in 
     maxRetryMs: 40,
     timeoutMs: 1000,
     outboxPath,
-    note: () => {},
+    note: () => assert.ok(marked.includes("id-A"), "cursor marked before delivery log"),
   });
 
-  d.enqueue("frame-A", ["id-A"], () => marked.push("id-A"));
+  d.enqueue("frame-A", ["id-A"], () => {
+    assert.equal(JSON.parse(readFileSync(outboxPath, "utf8")).length, 2, "cursor before outbox");
+    marked.push("id-A");
+  });
   d.enqueue("frame-B", ["id-B"], () => marked.push("id-B"));
   await gotA;
   assert.equal(JSON.parse(readFileSync(outboxPath, "utf8")).length, 2);
@@ -655,4 +664,99 @@ test("watchdog-openclaw: late 2xx after stop() preserves unsent queued items in 
   assert.equal(remaining.length, 1, "only unsent B remains in outbox");
   assert.equal(remaining[0].message, "frame-B");
   assert.deepEqual(remaining[0].keys, ["id-B"]);
+});
+
+test("openclaw: identical id-less items have different durable retry keys", async (t) => {
+  const hook = await startFakeOpenClaw(t, { statuses: [503] });
+  const dir = mkdtempSync(join(tmpdir(), "openclaw-item-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "outbox.json");
+  const opts = {
+    hookUrl: `${hook.url}/hooks/agent`,
+    token: HOOK_TOKEN,
+    agentId: "main",
+    sessionKey: "test",
+    retryMs: 10000,
+    maxRetryMs: 10000,
+    timeoutMs: 1000,
+    outboxPath: path,
+    note: () => {},
+  };
+  const first = new OpenClawDeliverer(opts);
+  first.enqueue("same", [], () => {}, true);
+  await waitFor(() => hook.attempts.length === 1, "first attempt");
+  const key = hook.attempts[0].idempotencyKey;
+  assert.ok(key);
+  first.stop();
+  const second = new OpenClawDeliverer(opts);
+  t.after(() => second.stop());
+  second.adoptOutbox(
+    path,
+    () => false,
+    () => {},
+  );
+  await waitFor(() => hook.attempts.length === 2, "restored attempt");
+  assert.equal(hook.attempts[1].idempotencyKey, key);
+  await waitFor(() => !existsSync(path), "outbox drained");
+  second.enqueue("same", [], () => {}, true);
+  await waitFor(() => hook.attempts.length === 3, "new identical item");
+  assert.notEqual(hook.attempts[2].idempotencyKey, key);
+});
+
+test("openclaw: legacy outbox receives a persistent key before retry", async (t) => {
+  const hook = await startFakeOpenClaw(t, { statuses: [503] });
+  const dir = mkdtempSync(join(tmpdir(), "openclaw-legacy-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "outbox.json");
+  writeFileSync(path, JSON.stringify([{ message: "old", keys: ["id-old"] }]));
+  const d = new OpenClawDeliverer({
+    hookUrl: `${hook.url}/hooks/agent`,
+    token: HOOK_TOKEN,
+    agentId: "main",
+    sessionKey: "test",
+    retryMs: 10000,
+    maxRetryMs: 10000,
+    timeoutMs: 1000,
+    outboxPath: path,
+    note: () => {},
+  });
+  t.after(() => d.stop());
+  d.adoptOutbox(
+    path,
+    () => false,
+    () => {},
+  );
+  const saved = JSON.parse(readFileSync(path, "utf8"))[0].idempotencyKey;
+  assert.ok(saved);
+  await waitFor(() => hook.attempts.length === 1, "legacy attempt");
+  assert.equal(hook.attempts[0].idempotencyKey, saved);
+});
+
+test("openclaw: same outbox adopted during retry does not duplicate id-less item", async (t) => {
+  const hook = await startFakeOpenClaw(t, { statuses: [503] });
+  const dir = mkdtempSync(join(tmpdir(), "openclaw-handover-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "outbox.json");
+  const d = new OpenClawDeliverer({
+    hookUrl: `${hook.url}/hooks/agent`,
+    token: HOOK_TOKEN,
+    agentId: "main",
+    sessionKey: "test",
+    retryMs: 200,
+    maxRetryMs: 200,
+    timeoutMs: 1000,
+    outboxPath: path,
+    note: () => {},
+  });
+  t.after(() => d.stop());
+  d.enqueue("alive", [], () => {});
+  await waitFor(() => hook.attempts.length === 1, "first attempt");
+  d.adoptOutbox(
+    path,
+    () => false,
+    () => {},
+  );
+  await waitFor(() => hook.received.length >= 1, "first acceptance");
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(hook.received.length, 1, "one accepted post after handover");
 });

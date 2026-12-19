@@ -13,6 +13,7 @@ import {
   saveOracleTurn,
 } from "./oracle-context.ts";
 import type { TraceEvent } from "./oracle-engine-api.d.mts";
+import { withOracleCancellation } from "./oracle-engine-cancel.ts";
 import { engineGraphTransport } from "./oracle-engine-graph.ts";
 import { buildCallerStanding, loadOracleBundle } from "./oracle-engine-load.ts";
 import { engineModelPort } from "./oracle-engine-model.ts";
@@ -32,7 +33,18 @@ const BUDGET = { maxGraphReads: 32, maxModelCalls: 24, maxOutputTokens: 24576 };
 export const oracleEnginePath = (): string | undefined =>
   envOf(envName("ORACLE_ENGINE_PATH")) || undefined;
 
-export async function localOracleReply(
+export function localOracleReply(
+  ...[path, input, id, opts]: Parameters<typeof localOracleReplyInner>
+): Promise<JsonRpcMessage> {
+  return withOracleCancellation(id, (signal) =>
+    localOracleReplyInner(path, input, id, {
+      ...opts,
+      signal: opts.signal ? AbortSignal.any([opts.signal, signal]) : signal,
+    }),
+  );
+}
+
+async function localOracleReplyInner(
   path: string,
   input: {
     what: string;
@@ -56,6 +68,7 @@ export async function localOracleReply(
   const started = Date.now();
   try {
     const bundle = await loadOracleBundle(path, input.context.dir);
+    opts.signal?.throwIfAborted();
     const graph = bundle.createGraphPort(
       engineGraphTransport({
         allowWrite: !opts.mindTarget,

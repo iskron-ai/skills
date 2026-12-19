@@ -1,6 +1,8 @@
 // Serialized HTTP POST /hooks/agent delivery queue with durable outbox and retry
 // on network errors and 503/502/504/429/408; .seen runs strictly after 2xx
 // (graph @nks/nks-dev, nodes #13507, #13508, #13509).
+import { randomUUID } from "node:crypto";
+
 import { namedFetch } from "../shared/http.ts";
 import { buildOpenClawEnvelope } from "./openclaw-format.ts";
 import { clearOutbox, loadOutbox, type OutboxRecord, saveOutbox } from "./openclaw-outbox.ts";
@@ -70,7 +72,12 @@ export class OpenClawDeliverer {
       ...loadOutbox(path),
     ].filter((r) => !r.keys.length || !r.keys.every(isSeen));
     if (prev && prev !== path) clearOutbox(prev);
-    const fresh = restored.filter((r) => !this.hasQueued(r.keys));
+    const queued = new Set(this.queue.map((item) => item.idempotencyKey));
+    const fresh = restored.filter((r) => {
+      if (queued.has(r.idempotencyKey) || this.hasQueued(r.keys)) return false;
+      queued.add(r.idempotencyKey);
+      return true;
+    });
     if (fresh.length) {
       this.queue.unshift(
         ...fresh.map((r) => ({ ...r, persist: true, onDelivered: () => onDelivered(r.keys) })),
@@ -88,14 +95,9 @@ export class OpenClawDeliverer {
     return keys.some((k) => this.hasKey(k));
   }
 
-  enqueue(
-    message: string,
-    keys: string[],
-    onDelivered: () => void,
-    persist = keys.length > 0,
-  ): void {
+  enqueue(message: string, keys: string[], onDelivered: () => void, persist = true): void {
     if (this.stopped || !message) return;
-    this.queue.push({ message, keys, persist, onDelivered });
+    this.queue.push({ message, keys, persist, onDelivered, idempotencyKey: randomUUID() });
     if (persist) this.syncOutbox();
     if (!this.running) void this.pump();
   }
@@ -135,7 +137,7 @@ export class OpenClawDeliverer {
     if (!this.outboxPath || this.discarded) return;
     const records = this.queue
       .filter((i) => i.persist)
-      .map(({ message, keys }) => ({ message, keys }));
+      .map(({ message, keys, idempotencyKey }) => ({ message, keys, idempotencyKey }));
     saveOutbox(this.outboxPath, records);
   }
 
@@ -179,12 +181,13 @@ export class OpenClawDeliverer {
           headers: {
             "content-type": "application/json",
             authorization: `Bearer ${this.opts.token}`,
+            "Idempotency-Key": item.idempotencyKey,
           },
           body,
           signal: AbortSignal.timeout(this.opts.timeoutMs),
         });
         if (res.status >= 200 && res.status < 300) {
-          // Mark .seen BEFORE removing from outbox so a crash in between never loses or duplicates.
+          // Mark .seen first; a crash before this point can still repeat the POST.
           item.onDelivered();
           this.removeItem(item);
           this.opts.note(wd().openClawDelivered(this.opts.hookUrl, res.status));
