@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { lang } from "../shared/lang.ts";
-import { CFG } from "./config.ts";
 import { type OracleClientContext, type OracleSessionContext } from "./oracle-context.ts";
 import type * as OracleBundle from "./oracle-engine-api.d.mts";
 
@@ -39,8 +38,7 @@ export function buildCallerStanding(
       : role || holon
         ? "steward"
         : "unknown";
-  const base = CFG.capabilities ? [...CFG.capabilities] : ["graph", "case", "settings"];
-  const instruments = allowWrite ? [...new Set([...base, "write"])] : base;
+  const instruments: OracleBundle.StandingInstrument[] = allowWrite ? ["read", "write"] : ["read"];
   return {
     standing,
     ...(role ? { role } : {}),

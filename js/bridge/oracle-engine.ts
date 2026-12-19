@@ -27,7 +27,7 @@ import { QuotaExhaustedError } from "./oracle-router.ts";
 import { extractRefs, recordOracleTrace } from "./oracle-schemas.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
-const BUDGET = { maxGraphReads: 24, maxModelCalls: 12, maxOutputTokens: 24576 };
+const BUDGET = { maxGraphReads: 32, maxModelCalls: 24, maxOutputTokens: 24576 };
 
 export const oracleEnginePath = (): string | undefined =>
   envOf(envName("ORACLE_ENGINE_PATH")) || undefined;

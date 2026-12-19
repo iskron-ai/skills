@@ -75,7 +75,7 @@ export function engineModelPort(sessionKey: string, trigger?: OracleTrigger): Mo
       const messages = [
         {
           role: "system" as const,
-          content: `${request.system}\nReturn JSON matching this schema: ${JSON.stringify(request.outputSchema)}`,
+          content: `${request.system}\nOutput compact single-line raw JSON (no indentation, no markdown fences, no prose) matching this schema: ${JSON.stringify(request.outputSchema)}`,
         },
         { role: "user" as const, content: JSON.stringify(request.input) },
       ];
@@ -98,9 +98,7 @@ export function engineModelPort(sessionKey: string, trigger?: OracleTrigger): Mo
             recordErr(`${model} (skipped: platform 402 on base)`, false);
             continue;
           }
-          const maxTokens = disableThinking
-            ? request.maxOutputTokens
-            : Math.max(request.maxOutputTokens, 1024);
+          const maxTokens = request.maxOutputTokens;
           const res = await sendEngineCompletion(
             base,
             { model, messages, max_tokens: maxTokens },
