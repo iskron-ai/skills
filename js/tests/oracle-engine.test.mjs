@@ -107,6 +107,10 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
   let companionGets = 0;
   let forcePlatform402OnRead = true;
   const calls = [];
+  let releaseUpstream;
+  let upstreamStarted;
+  const upstreamReady = new Promise((resolve) => (upstreamStarted = resolve));
+  const cancelledUpstream = [];
   const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -171,6 +175,11 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
       );
     }
     const msg = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    if (msg.method === "notifications/cancelled") cancelledUpstream.push(msg);
+    if (msg.params?.name === "iskron_oracle" && msg.params?.arguments?.what === "cancel probe") {
+      upstreamStarted();
+      await new Promise((resolve) => (releaseUpstream = resolve));
+    }
     if (msg.method === "initialize") res.setHeader("mcp-session-id", "probe");
     if (msg.method === "tools/call")
       calls.push({ name: msg.params.name, raw: req.headers["x-iskron-raw-data"] });
@@ -942,6 +951,28 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
   const emptyFencedRes = await invoke(bundle);
   assert.equal(Boolean(emptyFencedRes.result.isError), false, textOf(emptyFencedRes));
   assert.equal(JSON.parse(readFileSync(received, "utf8")).rd.model, "adm-read-plat");
+
+  const standard = start(undefined);
+  await standard("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "probe", version: "1" },
+  });
+  const standardPending = standard("tools/call", {
+    name: "iskron_oracle",
+    arguments: { realm: "r5", what: "cancel probe", why: "reason", provenance: "source" },
+  });
+  await upstreamReady;
+  standard.notify("notifications/cancelled", { requestId: 2, reason: "cancel probe" });
+  for (let i = 0; i < 50 && !cancelledUpstream.length; i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  releaseUpstream();
+  await standardPending;
+  assert.deepEqual(cancelledUpstream[0], {
+    jsonrpc: "2.0",
+    method: "notifications/cancelled",
+    params: { requestId: 2, reason: "cancel probe" },
+  });
 
   const ready = join(dir, "cancel-ready");
   const cancelBundle = join(dir, "cancel.mjs");

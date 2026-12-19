@@ -1,7 +1,6 @@
 // Unified dispatcher for downstream narrow mediators (graph @nks/nks-dev: #12953, #12979).
 import { isOracleCall, runOracleCall } from "./oracle.ts";
 import { extractInternalClientHints } from "./oracle-context.ts";
-import { withOracleCancellation } from "./oracle-engine-cancel.ts";
 import { isSecretaryCall, runSecretaryCall } from "./secretary.ts";
 import { oracleFirstTail } from "./standtail.ts";
 import { type JsonRpcMessage } from "./types.ts";
@@ -13,10 +12,7 @@ export const runMediatorCall = async (msg: JsonRpcMessage): Promise<JsonRpcMessa
   if (isSecretaryCall(msg)) return runSecretaryCall(msg);
   const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
   const hints = extractInternalClientHints(raw.client_context);
-  return withFirstTail(
-    await withOracleCancellation(msg.id, (signal) => runOracleCall(msg, { signal })),
-    hints.cwd,
-  );
+  return withFirstTail(await runOracleCall(msg), hints.cwd);
 };
 
 /** A narrow session's first oracle answer carries the human's rules and ways once (#13150). */

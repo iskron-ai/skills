@@ -13,6 +13,7 @@ import {
   saveOracleTurn,
 } from "./oracle-context.ts";
 import type { TraceEvent } from "./oracle-engine-api.d.mts";
+import { withOracleCancellation } from "./oracle-engine-cancel.ts";
 import { engineGraphTransport } from "./oracle-engine-graph.ts";
 import { buildCallerStanding, loadOracleBundle } from "./oracle-engine-load.ts";
 import { engineModelPort } from "./oracle-engine-model.ts";
@@ -70,22 +71,24 @@ export async function localOracleReply(
       prompts: bundle.TACT_PROMPT_CATALOG,
     });
     const trace: TraceEvent[] = [];
-    const result = await engine.run(
-      {
-        runId: randomUUID(),
-        realm: input.realm,
-        what: input.what,
-        why: input.why,
-        provenance: input.provenance,
-        language: lang(),
-        showRefs: input.show_refs,
-        callerStanding: buildCallerStanding(input, !opts.mindTarget),
-      },
-      {
-        signal: opts.signal ?? new AbortController().signal,
-        budget: { ...BUDGET },
-        onTrace: (event) => trace.push(event),
-      },
+    const result = await withOracleCancellation(id, (signal) =>
+      engine.run(
+        {
+          runId: randomUUID(),
+          realm: input.realm,
+          what: input.what,
+          why: input.why,
+          provenance: input.provenance,
+          language: lang(),
+          showRefs: input.show_refs,
+          callerStanding: buildCallerStanding(input, !opts.mindTarget),
+        },
+        {
+          signal: opts.signal ?? signal,
+          budget: { ...BUDGET },
+          onTrace: (event) => trace.push(event),
+        },
+      ),
     );
     if (!isRoutingReceipt(result.routing)) throw new Error("missing RoutingReceipt in result");
     if (result.kind === "failed" || result.kind === "unsupported" || result.kind === "cancelled") {
