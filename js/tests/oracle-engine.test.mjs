@@ -11,12 +11,12 @@ import { roleQueueFor } from "../bridge/oracle-slots.ts";
 import { companionProfileOf } from "../shared/api/models.ts";
 import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
 
-// graph @nks/nks-dev #13357 (nks-agents v0.71.0, main aaba984, oracle-engine.d.mts) — producer declaration artifact.
+// graph @nks/nks-dev #13357 v9 — producer declaration artifact v0.72.0.
 test("producer declaration bytes stay pinned", () => {
   const bytes = readFileSync(new URL("../bridge/oracle-engine-api.d.mts", import.meta.url));
   assert.equal(
     createHash("sha256").update(bytes).digest("hex"),
-    "d6a350daec96ad0ce52e2a84eabd1dd9f5c82f449ddb35a00892b4be3d6c0894",
+    "689163b87deed224194e662070c1d22f5323d50cac54978d1ccb798cba46685a",
   );
 });
 
@@ -1045,8 +1045,8 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
   assert.match(textOf(cancelled), /aborted: aborted/);
 });
 
-// End-to-end probe against the built Wave C+D bundle (nks-agents v0.71.0, main aaba984,
-// sha256 658859be / d6a350da, case №6662 / №6663). Synthetic HTTP/MCP surfaces follow
+// End-to-end probe against the built oracle engine bundle (v0.72.0,
+// sha256 e2f4e0e8 / 689163b8, case №6662 / №6663). Synthetic HTTP/MCP surfaces follow
 // graph @nks/nks-dev #13164/#13449 (/models/v1/me/companion slots+defaults), #13368 v5
 // (4-key raw_data v1 envelope), #13362 v4 (OpenAPI 0.237.0 + live API 0.238.1 snapshots for
 // NodeWithEdges, Search, Semantic, and Tensions), #13335 (weave-saga), and #13499/#13504
@@ -1131,12 +1131,14 @@ test("real built oracle-engine.mjs bundle executes end-to-end through the bridge
                 fallbackReason: "unclassified_probe",
                 intentCluster: "probe",
               })
-            : JSON.stringify({
-                fallback_reason: "unclassified_probe",
-                intent_cluster: "probe",
-                summary: "Real bundle fallback resolved via ModelPort.",
-                ceiling_note: "record_only",
-              });
+            : source === "oracle.read"
+              ? JSON.stringify({ text: "Real bundle fallback resolved via ModelPort." })
+              : JSON.stringify({
+                  fallback_reason: "unclassified_probe",
+                  intent_cluster: "probe",
+                  summary: "Real bundle fallback resolved via ModelPort.",
+                  ceiling_note: "record_only",
+                });
       } else if (mode === "locator") {
         locatorStep++;
         if (locatorStep === 1) {
@@ -1196,6 +1198,8 @@ test("real built oracle-engine.mjs bundle executes end-to-end through the bridge
             fallbackReason: null,
             intentCluster: null,
           });
+        } else if (weaveStep >= 4) {
+          content = JSON.stringify({ text: "Weave probe complete." });
         } else {
           content = JSON.stringify({
             branch: "clean",
