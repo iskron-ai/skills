@@ -144,7 +144,7 @@ function checkSourceKind(f, err) {
   if (kind === 'harness_attested_independent' && (envelope.evidence_trust !== 'harness_attested' || meets)) err('harness_attested_independent needs a harness_attested envelope outside changeAuthorLineage');
   if (kind === 'lineage_witness' && !meets) err('lineage_witness needs lineage meeting change_author_lineage');
   if (kind === 'relayed_exit_code' && envelope.evidence_trust !== 'relayed') err('relayed_exit_code needs a relayed envelope');
-  if (kind === 'verified_owner_consent' && !envelope.consent?.isOwnerOrAdmin) err('verified_owner_consent needs an owner or admin envelope.consent');
+  if (kind === 'verified_owner_consent' && !envelope.consent) err('verified_owner_consent needs envelope.consent');
   if (kind === 'self_claimed_text' && envelope.consent) err('self_claimed_text with an envelope consent');
 }
 
@@ -212,7 +212,8 @@ function checkFixture(f) {
   if (ROOT_TIERS.includes(envelope.tier) && envelope.lineage.length) err(`${envelope.tier} is a root seat; lineage must be []`);
   if (DELEGATED_TIERS.includes(envelope.tier) && !envelope.lineage.length) err(`${envelope.tier} needs ancestor seats in lineage`);
   if (layers.has('gateway') && envelope.evidence_trust !== 'relayed') err('the gateway stamps evidence_trust relayed');
-  if (envelope.evidence_trust !== 'relayed' && !layers.has('bridge')) err(`${envelope.evidence_trust} only on bridge-layer fixtures`);
+  if (envelope.evidence_trust !== 'relayed' && !engine && !layers.has('bridge')) err(`${envelope.evidence_trust} only where the bridge adapter's envelope arrives: the engine or bridge layer`);
+  if (layers.has('bridge') && call.tool === 'iskron_oracle') err('a door call never lists the bridge layer: the bridge fences raw writes only');
   checkSourceKind(f, err);
 
   if (call.tool === 'iskron_oracle') {
@@ -237,18 +238,18 @@ function checkFixture(f) {
   if (!consent && ('consent_room' in args || 'consent_entry' in args)) {
     if (!engine || front || f.polarity !== 'negative' || expect.traceSummary?.consentStatus !== 'missing_for_owner_act') err('an unresolved consent reference belongs to an engine negative with consentStatus missing_for_owner_act');
   }
+  // Consumption is the caller's act (#13550): delegated callers are refused before anything else is weighed.
+  const delegated = DELEGATED_TIERS.includes(envelope.tier);
   if (consent && front) {
-    const { code, status } = expect.http ?? {};
-    if (!consent.isOwnerOrAdmin && code !== 'consent_consume_requires_writer') err('a consent not written by owner or admin is refused with consent_consume_requires_writer');
+    const { code } = expect.http ?? {};
     const prior = input.upstream?.prior_call;
-    const replay = prior?.idempotency_key === envelope.idempotency_key;
     if (prior && (prior.consumed?.room !== consent.room || prior.consumed?.entry !== consent.entry)) err('upstream.prior_call consumed another consent');
-    if (consent.consumed && consent.isOwnerOrAdmin) {
-      if (replay && status !== prior.http_status) err('an idempotent replay returns the first outcome');
-      if (!replay && code !== 'owner_consent_already_consumed') err('a consumed consent under a new idempotency key is refused with owner_consent_already_consumed');
-    }
+    if (delegated && code !== 'consent_consume_requires_writer') err('a delegated caller consuming consent is refused with consent_consume_requires_writer');
+    if (!delegated && consent.consumed && code !== 'owner_consent_already_consumed') err('a consumed consent is refused with owner_consent_already_consumed, whatever the idempotency key');
   }
-  if (expect.http?.code === 'consent_consume_requires_writer' && (!consent || consent.isOwnerOrAdmin)) err('consent_consume_requires_writer needs a consent not written by owner or admin');
+  if (expect.http?.code === 'consent_consume_requires_writer' && (!consent || !delegated)) err('consent_consume_requires_writer needs a delegated caller and a consent');
+  const consumes = consentStatus === 'verified_and_consumed' || (consent && front && expect.http?.status === 200);
+  if (consumes && envelope.tier !== 'person') err('a successful consumption needs a person caller');
   if (engine && input.human_message?.server_stamped && consent?.verbatimText !== input.human_message.text) err('a stamped human word reaches the engine only as envelope.consent with the same verbatimText');
   if (expect.result_code !== undefined && !['failed', 'unsupported', 'cancelled'].includes(expect.outcome_kind)) err('result_code without a failing outcome');
   if (expect.result_code === 'consent_consumer_unavailable' && (expect.outcome_kind !== 'failed' || input.consent_consumer !== null)) err('consent_consumer_unavailable needs a failed outcome and no consumer');
@@ -301,23 +302,27 @@ function checkBatch(f, err) {
   }
 }
 
-// What the bridge itself does before the server (js/bridge/mind-fence.ts, js/bridge/oracle-guards.ts).
+// What the bridge's mind fence does to a raw write before the server (js/bridge/mind-fence.ts:205-300):
+// a delegated seat writing mind gets refuseWrite; a root session touching the Companion slice gets refuseCompanionPromptWrite.
 function checkBridge(f, err) {
   const { bridge } = f.expect;
   const { call, envelope } = f.input;
   if (Boolean(bridge.forwards) === Boolean(bridge.isError || bridge.refusal)) return err('expect.bridge is either forwards or isError with a refusal');
   if (bridge.refusal !== undefined && (!bridge.isError || !fenceWords.has(bridge.refusal))) return err(`bridge refusal ${bridge.refusal} is not a MindFenceWords key of the bridge`);
-  const door = call.tool === 'iskron_oracle';
-  const mindWrite = call.arguments.realm === 'mind' && (door || call.tool === 'iskron_batch');
+  const mindWrite = call.tool === 'iskron_batch' && call.arguments.realm === 'mind';
   let wanted = 'forwards';
-  if (mindWrite && DELEGATED_TIERS.includes(envelope.tier)) wanted = door ? 'refuseOracleWrite' : 'refuseWrite';
+  if (mindWrite && DELEGATED_TIERS.includes(envelope.tier)) wanted = 'refuseWrite';
   else if (mindWrite && touchesCompanion(f)) wanted = 'refuseCompanionPromptWrite';
   if ((bridge.refusal ?? 'forwards') !== wanted) err(`the bridge ${wanted === 'forwards' ? 'forwards this call' : `refuses this call with ${wanted}`}`);
 }
 
-const touchesCompanion = (f) =>
-  f.input.graph_before.some((node) => node.attrs?.slice === 'companion') ||
-  (f.input.call.arguments.operations ?? []).some((op) => op.params?.attrs?.slice === 'companion');
+// A raw write touches the Companion slice through its operations; a door call through the graph it addresses.
+function touchesCompanion(f) {
+  const companion = new Set(f.input.graph_before.filter((node) => node.attrs?.slice === 'companion').map((node) => String(node.id)));
+  const ops = f.input.call.arguments.operations;
+  if (!Array.isArray(ops)) return companion.size > 0;
+  return ops.some((op) => op.params?.attrs?.slice === 'companion' || companion.has(String(op.params?.node_id)));
+}
 
 // F9: a stub is forbidden (hard:) or legal (edge:); the run gets maxRetries + 1 attempts.
 function checkRetries(f, err) {
