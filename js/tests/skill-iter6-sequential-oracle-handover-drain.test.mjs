@@ -307,9 +307,23 @@ test("#13219 & #13260: sequential 1-call-per-turn oracle discipline, restored to
   assert.doesNotMatch(skill("collab"), /(?:#|№)\d+/);
   assert.match(skill("work"), /TimerCondition/);
 
-  // Semantic nests stay on the mediator-facing surface (#13260); the role-free oracle skill carries none (#13360):
+  // Neither the calling agent's tool description nor the role-free oracle skill carries ontology nests
+  // or a read/write split; the description says in plain words what the tool is for (#13360):
   for (const lang of ["ru", "en"]) {
     const desc = ORACLE_WORDS[lang].description();
+    assert.doesNotMatch(
+      desc,
+      /сверь\S*\s*≠\s*запиш|разделяя\s+чтение|чтение\/сверку\s+и\s+запись|read\/audit|separate\s+from\s+write|read\s+(?:vs\.?|and)\s+write/i,
+      `ORACLE_WORDS.${lang}.description keeps a read/write split`,
+    );
+    assert.match(desc, /what[\s\S]*why[\s\S]*provenance/);
+    assert.ok(desc.length <= 1000, `ORACLE_WORDS.${lang}.description grew to ${desc.length}`);
+    const topology = ORCHESTRA[lang].dshBrief("@nks/nks-dev", 2816, ROOM, "oracle_case");
+    assert.doesNotMatch(
+      topology,
+      /сверь\S*\s*≠\s*запиш|разделяя\s+чтение|read\/audit|separate\s+from\s+write/i,
+      `ORCHESTRA.${lang} oracle topology keeps a read/write split`,
+    );
     for (const nest of [
       "kriyā",
       "φαινόμενον",
@@ -328,7 +342,7 @@ test("#13219 & #13260: sequential 1-call-per-turn oracle discipline, restored to
       "holon ὅλον",
       "变化 biànhuà",
     ]) {
-      assert.ok(desc.includes(nest), `ORACLE_WORDS.${lang}.description missing ${nest}`);
+      assert.ok(!desc.includes(nest), `ORACLE_WORDS.${lang}.description leaked ${nest}`);
       assert.ok(!skill("oracle").includes(nest), `skills/oracle/SKILL.md leaked ${nest}`);
     }
     for (const slice of ORACLE_SKILL_SLICES) {
