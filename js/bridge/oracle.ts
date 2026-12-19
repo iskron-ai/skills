@@ -125,7 +125,7 @@ export async function runOracleCall(
       ledgerSid,
       combinedInquiry,
       mindTarget: preMind.mindTarget,
-      turnStartedAt: opts.turnStartedAt,
+      turn: opts.turn,
       signal: opts.signal,
     });
   const settledUpstream = await handleUpstreamOracleReply(

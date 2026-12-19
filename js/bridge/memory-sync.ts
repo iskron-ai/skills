@@ -31,6 +31,7 @@ import { initializeSession } from "./initialize.ts";
 import { entriesCalledOracleSinceLastUser, readTranscriptWindow } from "./memory-transcript.ts";
 import {
   consumePendingTurn,
+  type PendingTurnWatermark,
   swapPendingTurnWatermark,
   withFileLock,
 } from "./memory-turn-ledger.ts";
@@ -45,6 +46,7 @@ import { registerMove, seatOfPlace } from "./ratelimit.ts";
 import { registerByCall } from "./registergate.ts";
 import type { BridgeSession } from "./session.ts";
 import { letGo, post, state } from "./transport.ts";
+import { latestPersonMark } from "./turn-person.ts";
 
 async function ensureMemoryMcpSession(): Promise<void> {
   if (state.sessionId) return;
@@ -247,7 +249,7 @@ export function memoryTarget(
 async function flushMemoryCandidate(
   authDir: string,
   req: MemorySyncRequest,
-  dialogue: ExtractedMemoryDialogue & { createdAt?: number },
+  dialogue: ExtractedMemoryDialogue | PendingTurnWatermark,
   trigger: "user_word" | "session_end",
   extraFingerprints: (string | undefined)[] = [],
 ): Promise<boolean> {
@@ -324,7 +326,7 @@ async function flushMemoryCandidate(
         cwd: req.cwd,
         authDir,
         turnFingerprint: dialogue.fingerprint,
-        turnStartedAt: dialogue.createdAt,
+        ...("createdAt" in dialogue ? { turn: dialogue } : {}),
         sessionId: req.sessionId,
       },
     );
@@ -354,7 +356,13 @@ export async function executeMemorySync(req: MemorySyncRequest): Promise<boolean
       }
       return false;
     }
-    const staleUnanswered = swapPendingTurnWatermark(authDir, req.cwd, dialogue, req.sessionId);
+    const staleUnanswered = swapPendingTurnWatermark(
+      authDir,
+      req.cwd,
+      dialogue,
+      req.sessionId,
+      (openedAfter) => latestPersonMark(authDir, req.sessionId, openedAfter),
+    );
     if (staleUnanswered) {
       return await flushMemoryCandidate(authDir, req, staleUnanswered, "user_word");
     }

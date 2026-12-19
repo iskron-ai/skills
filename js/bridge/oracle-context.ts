@@ -24,7 +24,7 @@ import { envOf, sessionCwd, sessionParentPid } from "../shared/scope.ts";
 import { authDirFromEnv } from "../shared/standings.ts";
 import { CFG } from "./config.ts";
 import { sessionOfBridge } from "./holdrecord.ts";
-import { peekPendingTurnForOracle } from "./memory-turn-ledger.ts";
+import { peekPendingTurnForOracle, type PendingTurnWatermark } from "./memory-turn-ledger.ts";
 import { type ActorTier, actorTier } from "./mind-fence.ts";
 import { canonRealm } from "./realms.ts";
 import { state } from "./transport.ts";
@@ -39,8 +39,8 @@ export interface OracleCallOpts {
   cwd?: string;
   authDir?: string;
   turnFingerprint?: string;
-  /** start of the turn a memory flush records (its pending-turn watermark, #13312) */
-  turnStartedAt?: number;
+  /** the recorded turn a memory flush writes — only its bound person mark attests it (#13312) */
+  turn?: PendingTurnWatermark;
   sessionId?: string;
   signal?: AbortSignal;
 }

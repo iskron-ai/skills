@@ -5,7 +5,7 @@ import { envName, method, sanitizeMediatorProse } from "../delivery/index.ts";
 import { lang } from "../shared/lang.ts";
 import { envOf } from "../shared/scope.ts";
 import { mapOracleModelError } from "./mediator-quota.ts";
-import { markPendingTurnAnswered, peekPendingTurnForOracle } from "./memory-turn-ledger.ts";
+import { markPendingTurnAnswered, type PendingTurnWatermark } from "./memory-turn-ledger.ts";
 import { isMindRealm } from "./mind-fence.ts";
 import {
   type OracleClientContext,
@@ -16,11 +16,7 @@ import {
 import type { TraceEvent } from "./oracle-engine-api.d.mts";
 import { withOracleCancellation } from "./oracle-engine-cancel.ts";
 import { engineGraphTransport } from "./oracle-engine-graph.ts";
-import {
-  buildCallerStanding,
-  loadOracleBundle,
-  personAttestedSince,
-} from "./oracle-engine-load.ts";
+import { buildCallerStanding, loadOracleBundle } from "./oracle-engine-load.ts";
 import { engineModelPort } from "./oracle-engine-model.ts";
 import {
   assertSuccessResult,
@@ -34,6 +30,7 @@ import {
 import { engineSurfaceStructured } from "./oracle-engine-surface.ts";
 import { QuotaExhaustedError } from "./oracle-router.ts";
 import { extractRefs, recordOracleTrace } from "./oracle-schemas.ts";
+import { livePersonAttested, turnPersonAttested } from "./turn-person.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
 const BUDGET = { maxGraphReads: 32, maxModelCalls: 24, maxOutputTokens: 24576 };
@@ -70,7 +67,8 @@ async function localOracleReplyInner(
     ledgerSid: string | null | undefined;
     combinedInquiry: string;
     mindTarget?: boolean;
-    turnStartedAt?: number;
+    /** the recorded turn a memory flush writes; absent on a live tool call */
+    turn?: PendingTurnWatermark;
     signal?: AbortSignal;
   },
 ): Promise<JsonRpcMessage> {
@@ -108,13 +106,10 @@ async function localOracleReplyInner(
         callerStanding: buildCallerStanding(input, {
           allowWrite: !opts.mindTarget,
           isMind: confirmedMind,
-          personAttested: personAttestedSince(
-            opts.turnStartedAt ??
-              (opts.trigger === "tool"
-                ? peekPendingTurnForOracle(opts.effectiveAuthDir, input.context.dir, opts.ledgerSid)
-                    ?.createdAt
-                : undefined),
-          ),
+          personAttested: opts.turn
+            ? turnPersonAttested(opts.turn)
+            : opts.trigger === "tool" &&
+              livePersonAttested(opts.effectiveAuthDir, input.context.dir, opts.ledgerSid),
         }),
       },
       {
@@ -176,12 +171,15 @@ async function localOracleReplyInner(
       result: {
         content: [{ type: "text", text: displayText }],
         structuredContent: out,
-        _meta: { [method("mediator")]: telemetry },
+        _meta: { [method("mediator")]: engineSurfaceStructured(telemetry, input.show_refs) },
       },
     };
   } catch (e) {
     if (e instanceof QuotaExhaustedError) return mapOracleModelError(id, e);
-    const text = `${envName("ORACLE_ENGINE_PATH")}=${path}: ${String(e)}`;
+    const text = sanitizeMediatorProse(
+      `${envName("ORACLE_ENGINE_PATH")}=${path}: ${String(e)}`,
+      input.show_refs,
+    );
     return { jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text }] } };
   }
 }

@@ -3,17 +3,10 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { lang } from "../shared/lang.ts";
-import { H } from "./holdstate.ts";
 import { type OracleClientContext, type OracleSessionContext } from "./oracle-context.ts";
 import type * as OracleBundle from "./oracle-engine-api.d.mts";
 
 const MICRO_SKILL_STAGES = ["situation", "L0", "L2", "L3", "L4"] as const;
-
-/** The harness attested the human's word for this turn: the session's person-said mark is newer than the turn's start (#13312). */
-export function personAttestedSince(turnStartedAt: number | undefined): boolean {
-  const mark = H.personSaidAt ? Date.parse(H.personSaidAt) : NaN;
-  return turnStartedAt !== undefined && Number.isFinite(mark) && mark > turnStartedAt;
-}
 
 function parseNodeRef(
   realm: string,

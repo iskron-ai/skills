@@ -247,6 +247,22 @@ test("localOracleReply passes tier=person only for root mind with this turn's pe
               message: "Узел #13312 в деле №6677 (r5)",
             };
           }
+          if (mode === "throw-dirty") throw new Error("сбой на узле #13312 в деле №6677 (r5)");
+          if (mode === "asserted-dirty") {
+            return {
+              ...common,
+              realm: "r5",
+              kind: "asserted",
+              route: "assert",
+              routing: { route_id: "assert", maturity: "pramanita", fell_back: false, fallback_reason: null, intent_cluster: null },
+              trace: [{ runId: input.runId, sequence: 1, stage: "assert-pramiti", tactId: "assert-pramiti", phase: "done", model: "deepseek-r1", summary: "записал узел #13312 в r5" }],
+              text: "Записано в узел #13312.",
+              supports: [{ node: { realm: "r5", seq: 13312, version: "v1" }, readReceiptId: "r1", path: [] }],
+              committedOps: [{ op: "update_node", target: "#123", basisVersion: 1, reasoning: "правка узла #13312", args: { node_id: "#123" } }],
+              secretaryCalls: [{ kind: "verify_carrier", summary: "проверь узел #13312 в r5" }],
+              checks: [{ code: "c1", severity: "warning", target: "#123", message: "узел #13312 в деле №6677" }],
+            };
+          }
           if (mode === "masked-dirty") {
             return {
               ...common,
@@ -520,6 +536,19 @@ test("localOracleReply passes tier=person only for root mind with this turn's pe
     },
   );
 
+  await t.test("OpenCode order: mark first, turn recorded later -> person in mind", async () => {
+    await new Promise((r) => setTimeout(r, 5));
+    await rootCall("iskron/person_said", {});
+    await new Promise((r) => setTimeout(r, 5));
+    swapPendingTurnWatermark(dir, dir, { fingerprint: "fp-oc", snippet: "opencode turn" });
+    await rootCall("tools/call", {
+      name: "iskron_oracle",
+      arguments: { realm: "r9", what: "Запомни способ", why: "личный способ", provenance: "" },
+    });
+    rec = JSON.parse(readFileSync(receivedFile, "utf8"));
+    assert.equal(rec.callerStanding.tier, "person");
+  });
+
   // 1d. Root targeting project graph with routine case ref (NOT owner speech) -> stays "steward":
   await rootCall("tools/call", {
     name: "iskron_oracle",
@@ -645,7 +674,7 @@ test("localOracleReply passes tier=person only for root mind with this turn's pe
   // 2b'. Error results under show_refs=false carry no #N/№N/rN in text or structured prose:
   await t.test("error paths carry no refs under show_refs=false", async () => {
     const leak = /#13312|№\s*6677|(?<![A-Za-z0-9_])r5(?![A-Za-z0-9_])/;
-    for (const mode of ["failed-dirty", "masked-dirty"]) {
+    for (const mode of ["failed-dirty", "masked-dirty", "throw-dirty"]) {
       writeFileSync(modeFile, mode);
       const ans = await rootCall("tools/call", {
         name: "iskron_oracle",
@@ -659,10 +688,50 @@ test("localOracleReply passes tier=person only for root mind with this turn's pe
       });
       assert.equal(ans.result.isError, true, mode);
       assert.doesNotMatch(textOf(ans), leak, mode);
-      const sc = ans.result.structuredContent;
+      const sc = ans.result.structuredContent ?? {};
       for (const s of [sc.message, sc.text, sc.trace?.[0]?.summary].filter(Boolean))
         assert.doesNotMatch(s, leak, mode);
     }
+  });
+
+  const dirtyAsserted = async () => {
+    writeFileSync(modeFile, "asserted-dirty");
+    const ans = await rootCall("tools/call", {
+      name: "iskron_oracle",
+      arguments: {
+        realm: "r5",
+        what: "запиши W",
+        why: "проба",
+        provenance: "проба",
+        show_refs: false,
+      },
+    });
+    assert.equal(Boolean(ans.result.isError), false);
+    return ans.result;
+  };
+  await t.test("_meta prose is clean under show_refs=false", async () => {
+    const leak = /#13312|№\s*6677|(?<![A-Za-z0-9_])r5(?![A-Za-z0-9_])/;
+    const res = await dirtyAsserted();
+    const meta = res._meta["iskron/mediator"];
+    assert.doesNotMatch(meta.secretary_calls[0].summary, leak);
+    assert.doesNotMatch(meta.checks[0].message, leak);
+    const sc = res.structuredContent;
+    assert.doesNotMatch(sc.text, leak);
+    assert.doesNotMatch(sc.trace[0].summary, leak);
+    assert.doesNotMatch(sc.committedOps[0].reasoning, leak);
+  });
+
+  await t.test("realm, target, model and ids survive the sanitising", async () => {
+    const res = await dirtyAsserted();
+    const meta = res._meta["iskron/mediator"];
+    assert.equal(meta.checks[0].target, "#123");
+    assert.ok(meta.models.includes("deepseek-r1"));
+    const sc = res.structuredContent;
+    assert.equal(sc.realm, "r5");
+    assert.equal(sc.committedOps[0].target, "#123");
+    assert.equal(sc.checks[0].target, "#123");
+    assert.equal(sc.trace[0].model, "deepseek-r1");
+    assert.equal(sc.supports[0].readReceiptId, "r1");
   });
 
   // 2c. Clean unclassified fallback returns isError=false and, like the standard path, marks the pending turn answered:
