@@ -2,6 +2,11 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import {
+  DIRECT_PERSON_PROVENANCE_RE,
+  HEARSAY_PROVENANCE_RE,
+  PERSONAL_MIND_PROVENANCE,
+} from "../delivery/index.ts";
 import { lang } from "../shared/lang.ts";
 import {
   type OracleClientContext,
@@ -11,10 +16,6 @@ import {
 import type * as OracleBundle from "./oracle-engine-api.d.mts";
 
 const MICRO_SKILL_STAGES = ["situation", "L0", "L2", "L3", "L4"] as const;
-const DIRECT_PERSON_PROVENANCE_RE =
-  /(?:слов[оауе]\s+(?:человека|владельца|пользователя)|(?:человек|владелец|пользователь)\s+(?:сказал[аи]?|решил[аи]?|отменил[аи]?|подтвердил[аи]?|отказал(?:ся|ась|ись)?|выбрал[аи]?|велел[аи]?|попросил[аи]?|запретил[аи]?|разрешил[аи]?|утвердил[аи]?)|(?:акт(?:ом|а|у|е)?|решени[еяюи]|вол[яеию]|распоряжени[еяюи]|указани[еяюи]|приказ(?:ом|а|у|е)?|санкци[яиюей]|поручени[еяюи]|подтверждени[еяюи]|отказ(?:ом|а|у|е)?|отмен[аыуеой])\s+владельца|в\s+чате\s+сессии|прям[оаяые]+\s+слов[оауе]\s+(?:человека|владельца|пользователя)|(?:owner|human|user)(?:'s)?\s+(?:word|decision|act|will|sanction|approval|instruction)|(?:owner|human|user)\s+(?:said|decided|confirmed|cancelled|canceled|rejected|approved|chose|directed|instructed)|direct\s+(?:human|owner|user)\s+(?:word|turn|decision|chat))/i;
-const HEARSAY_PROVENANCE_RE =
-  /(?:пересказ|со\s+слов\s+(?:агента|бота|соседа)|по\s+словам\s+(?:агента|бота|соседа)|second[- ]hand|hearsay|agent\s+paraphrase)/i;
 const RECORDED_REF_RE = /(?:^|[\s([,;])(?:#\d+|\u2116\s*\d+|case\s+#?\d+|node\s+#?\d+)/i;
 
 function isDirectPersonAuthority(
@@ -46,9 +47,7 @@ function parseNodeRef(
 export function effectiveEngineProvenance(provenance: string, confirmedMind: boolean): string {
   if (provenance) return provenance;
   if (!confirmedMind) return "";
-  return lang() === "ru"
-    ? "Слово человека в личной сессии mind"
-    : "Direct human word in personal mind session";
+  return PERSONAL_MIND_PROVENANCE[lang()];
 }
 
 export function buildCallerStanding(
