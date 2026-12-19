@@ -229,6 +229,14 @@ var SLICES_RU = {
 - В теле («До: … После: … Потолок: …») назови исполняемый фальсификатор: какой наблюдаемый сигнал опровергнет заявку, а какой её удостоверит.`
 };
 
+// js/delivery/oracle-surface.ts
+var REF_ATOM = "(?:@[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+(?:\\s*#\\s*\\d+(?:\\s*v\\d+)?)?|r\\d+(?:\\/?#\\d+(?:\\s*v\\d+)?)?|(?:#|№)\\s*\\d+(?:\\s*v\\d+)?)";
+var PAREN_REFS_RE = new RegExp(
+  `\\s*\\(\\s*(?:(?:узел|узлы|node|nodes|дело|дела|case|cases|граф|graph|realm)\\s+)?${REF_ATOM}(?:[\\s,;·/иand-]+${REF_ATOM})*\\s*\\)`,
+  "giu"
+);
+var WRAPPED_SINGLE_REF_RE = new RegExp(`\`\\s*${REF_ATOM}\\s*\``, "giu");
+
 // js/delivery/patterns/launch.ts
 var LAUNCH_WORD = "start";
 var word = LAUNCH_WORD.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -482,7 +490,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.37.0";
+var VERSION = "8.37.1";
 
 // js/delivery/words/compaction.ts
 var role = (karta, none) => {

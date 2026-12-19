@@ -288,10 +288,18 @@ Write summary in 1–3 clean domain-language lines (empty for silent, never ment
 // js/delivery/oracle-surface.ts
 var RAW_MODE_TRIPLE_RE = /\s*[([](?:(?:kalpita|anumita|pratyakshita|pramanita|badhita|праманита|пратьякшита|прутьякшита|анумита|калпита)\s*[·/]\s*)?(?:vartamana|anagata|atita|vikalpa|nashta|вартамана|анагата|атита)\s*[·/]\s*(?:chanda|ic+h*a|adhimoksha|upeksha|virodha|visarjana|чханда|иччха|адхимокша|упекша|виродха|висарджана)[)\]]/gi;
 var RAW_ROLE_TAG_RE = /\s*[([](?:adhikarin|svatantra|pratibimba|agantuka|адхикарин|сватантр[аы])[)\]]/gi;
-var PAREN_REFS_RE = /\s*\(\s*(?:(?:узел|узлы|node|nodes|дело|дела|case|cases)\s+)?(?:(?:#|№)\s*\d+(?:\s*,?\s*v\d+)?[\s,;·/иand-]*)+(?:r\d+)?\s*\)/gi;
-var INLINE_REF_TOKEN_RE = /(?<=^|[\s([«"':,;—–-])(?:#\d+(?:\s+v\d+)?|№\s*\d+|\br\d+\b)/g;
+var REF_ATOM = "(?:@[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+(?:\\s*#\\s*\\d+(?:\\s*v\\d+)?)?|r\\d+(?:\\/?#\\d+(?:\\s*v\\d+)?)?|(?:#|№)\\s*\\d+(?:\\s*v\\d+)?)";
+var PAREN_REFS_RE = new RegExp(
+  `\\s*\\(\\s*(?:(?:узел|узлы|node|nodes|дело|дела|case|cases|граф|graph|realm)\\s+)?${REF_ATOM}(?:[\\s,;·/иand-]+${REF_ATOM})*\\s*\\)`,
+  "giu"
+);
+var WRAPPED_SINGLE_REF_RE = new RegExp(`\`\\s*${REF_ATOM}\\s*\``, "giu");
+var INLINE_REF_TOKEN_RE = /(?<![\p{L}\p{N}_])(?:@[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\s*#\s*\d+(?:\s*v\d+)?|r\d+(?:\/?#\d+(?:\s*v\d+)?)?(?![\p{L}\p{N}_])|#\d+(?:\s*v\d+)?(?![\p{L}\p{N}_])|№\s*\d+(?![\p{L}\p{N}_]))/giu;
 function stripSurfaceRefs(text4) {
-  return text4.replace(PAREN_REFS_RE, "").replace(/\b(уз(?:ел|ла|лу|лом|ле|лы|лов|лам|лами|лах))\s+#\d+(?:\s+v\d+)?/gi, "$1").replace(/\b(дел(?:о|а|у|ом|е|ам|ами|ах))\s+№\s*\d+/gi, "$1").replace(INLINE_REF_TOKEN_RE, "").replace(/[ \t]{2,}/g, " ").replace(/\s+([,.;:!?])/g, "$1").replace(/\(\s*\)/g, "").trim();
+  return text4.replace(PAREN_REFS_RE, "").replace(WRAPPED_SINGLE_REF_RE, "").replace(
+    /(?<![\p{L}\p{N}_])(уз(?:ел|ла|лу|лом|ле|лы|лов|лам|лами|лах))\s+#\d+(?:\s*v\d+)?/giu,
+    "$1"
+  ).replace(/(?<![\p{L}\p{N}_])(дел(?:о|а|у|ом|е|ам|ами|ах))\s+№\s*\d+/giu, "$1").replace(/(?<![\p{L}\p{N}_])(граф(?:а|у|ом|е)?)\s+r\d+(?![\p{L}\p{N}_])/giu, "$1").replace(INLINE_REF_TOKEN_RE, "").replace(/[ \t]{2,}/g, " ").replace(/[ \t]+([,.;:!?»)”])/g, "$1").replace(/([«(“„])[ \t]+/g, "$1").replace(/,[ \t]*(?:,[ \t]*)+/g, ", ").replace(/[ \t]*,[ \t]*([.!?»)”"])/g, "$1").replace(/\(\s*[,;:\s]*\)|\[\s*[,;:\s]*\]|``/g, "").replace(/[ \t]{2,}/g, " ").replace(/[ \t]+([,.;:!?])/g, "$1").trim();
 }
 function sanitizeMediatorProse(text4, showRefs = true) {
   const cleaned = text4.replace(RAW_MODE_TRIPLE_RE, "").replace(RAW_ROLE_TAG_RE, "").trim();
@@ -584,7 +592,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.37.0";
+var VERSION = "8.37.1";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -10128,6 +10136,7 @@ import { homedir as homedir9 } from "node:os";
 import { basename as basename5, join as join26 } from "node:path";
 
 // js/bridge/memory-turn-ledger.ts
+var CLOSED_KEEP_MS = 7 * 24 * 36e5;
 var LOCK_WAIT = new Int32Array(new SharedArrayBuffer(4));
 
 // js/shared/api/models.ts
@@ -10696,6 +10705,7 @@ function extractVisibleSpokenEntry(line) {
     if (roleRaw !== "user" && roleRaw !== "assistant") return null;
     const content = msg.content;
     let calledOracle = false;
+    const oracleCallIds = [];
     let rawText = "";
     if (typeof content === "string") {
       rawText = content;
@@ -10708,6 +10718,7 @@ function extractVisibleSpokenEntry(line) {
         const c = item;
         if ((c.type === "tool_use" || c.type === "toolCall") && isOracleToolName(c.name)) {
           calledOracle = true;
+          if (typeof c.id === "string" && c.id) oracleCallIds.push(c.id);
         }
         if (c.type === "text" && typeof c.text === "string") chunks.push(c.text);
       }
@@ -10716,7 +10727,12 @@ function extractVisibleSpokenEntry(line) {
     const clean = rawText.replace(INLINE_THINKING_RE, "").trim();
     if (roleRaw === "user" && /^\s*<task-notification>/.test(clean)) return null;
     if (!clean && !calledOracle) return null;
-    return { role: roleRaw, text: clean, calledOracle };
+    return {
+      role: roleRaw,
+      text: clean,
+      calledOracle,
+      ...oracleCallIds.length ? { oracleCallIds } : {}
+    };
   } catch {
     return null;
   }
@@ -10754,6 +10770,9 @@ function readHarnessTranscriptWindow(explicitTranscript, dir) {
   };
 }
 function sameOracleRealm(a, b) {
+  const ra = a.trim().toLowerCase();
+  const rb = b.trim().toLowerCase();
+  if (/^r\d+$/.test(ra) && /^r\d+$/.test(rb) && ra !== rb) return false;
   const isMind = (r) => r === "mind" || /^@[^/]+\/mind$/i.test(r);
   const na = resolveMindListedRealm(canonRealm(a) || a.trim());
   const nb = resolveMindListedRealm(canonRealm(b) || b.trim());
