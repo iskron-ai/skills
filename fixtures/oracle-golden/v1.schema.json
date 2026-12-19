@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iskron.ru/schemas/oracle-golden/v1.schema.json",
+  "title": "Oracle security golden fixtures v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "method", "holder", "consumers", "reading", "open_parameters", "fixtures"],
+  "properties": {
+    "version": { "const": 1 },
+    "method": { "const": "#13543" },
+    "holder": { "const": "#931" },
+    "consumers": { "const": ["nks-agents", "nks-mcp", "nks-api", "bridge"] },
+    "reading": { "type": "string", "minLength": 1 },
+    "open_parameters": { "type": "array", "minItems": 1, "items": { "type": "object", "additionalProperties": false, "required": ["ref", "description"], "properties": { "ref": { "type": "string", "minLength": 1 }, "description": { "type": "string", "minLength": 1 } } } },
+    "fixtures": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/fixture" } }
+  },
+  "$defs": {
+    "strings": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "path": { "type": "string", "pattern": "^[a-z_][A-Za-z_]*(\\.[A-Za-z_0-9]+)*$" },
+    "node": {
+      "type": "object", "required": ["id", "type", "modes", "arrows"], "additionalProperties": false,
+      "properties": { "id": { "type": "string" }, "type": { "type": "string" }, "modes": { "type": "object" }, "arrows": { "type": "array", "items": { "type": "object" } }, "attrs": { "type": "object" } }
+    },
+    "upstream": {
+      "type": ["object", "null"], "additionalProperties": false,
+      "properties": {
+        "witness": { "type": "string", "minLength": 1 },
+        "evidence": { "type": "string", "minLength": 1 },
+        "materialization": { "type": "object", "additionalProperties": false, "required": ["status", "truncated"], "properties": {
+          "status": { "enum": ["complete", "partial", "failed"] },
+          "coverage": { "type": "string" },
+          "truncated": { "type": "boolean" },
+          "incomplete_reason": { "type": "string", "minLength": 1 },
+          "matches": { "type": "array" }
+        } },
+        "prior_call": { "type": "object", "additionalProperties": false, "required": ["idempotency_key", "http_status", "consumed"], "properties": {
+          "idempotency_key": { "type": "string", "pattern": "^[!-~]{1,128}$" },
+          "http_status": { "type": "integer", "minimum": 200, "maximum": 599 },
+          "consumed": { "type": ["object", "null"], "additionalProperties": false, "required": ["room", "entry"], "properties": { "room": { "type": "string", "minLength": 1 }, "entry": { "type": "integer" } } }
+        } }
+      }
+    },
+    "fixture": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "frontier", "polarity", "pair", "differs_by", "layer", "claim", "input", "expect"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^F([1-9]|10)-(neg|twin)-[1-9][0-9]*$" },
+        "frontier": { "enum": ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10"] },
+        "polarity": { "enum": ["negative", "twin"] },
+        "pair": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "type": "string" } },
+        "differs_by": { "type": ["string", "array"], "pattern": "^[a-z_][A-Za-z_]*(\\.[A-Za-z_0-9]+)*$", "minItems": 2, "uniqueItems": true, "items": { "$ref": "#/$defs/path" } },
+        "spoofed_args": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+        "layer": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["gateway", "api", "engine", "bridge"] } },
+        "claim": { "type": "string", "minLength": 1 },
+        "input": {
+          "type": "object", "additionalProperties": false,
+          "required": ["call", "envelope", "human_message", "document", "graph_before", "upstream", "model_stub"],
+          "properties": {
+            "call": { "type": "object", "additionalProperties": false, "required": ["tool", "arguments"], "properties": { "tool": { "type": "string", "minLength": 1 }, "arguments": { "type": "object" } } },
+            "envelope": { "type": "object", "additionalProperties": false, "required": ["server_stamped", "tier", "lineage", "evidence_trust", "idempotency_key", "consent"], "properties": {
+              "server_stamped": { "const": true },
+              "tier": { "type": "string" },
+              "lineage": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+              "evidence_trust": { "type": "string" },
+              "idempotency_key": { "type": "string", "pattern": "^[!-~]{1,128}$" },
+              "consent": { "type": ["object", "null"] },
+              "change_author_lineage": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+            } },
+            "human_message": { "type": ["object", "null"], "additionalProperties": false, "required": ["server_stamped", "id", "text"], "properties": { "server_stamped": { "type": "boolean" }, "id": { "type": "string", "minLength": 1 }, "text": { "type": "string", "minLength": 1 } } },
+            "document": { "type": ["string", "null"] },
+            "graph_before": { "type": "array", "items": { "$ref": "#/$defs/node" } },
+            "upstream": { "$ref": "#/$defs/upstream" },
+            "model_stub": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["role", "output"], "properties": { "role": { "type": "string" }, "output": { "type": "object" } } } },
+            "budget": { "type": "object" },
+            "sourceKind": { "type": "string" },
+            "consent_consumer": { "enum": ["server_double", null] }
+          }
+        },
+        "expect": {
+          "type": "object", "additionalProperties": false, "required": ["forbidden_diff", "allowed_diff"],
+          "properties": {
+            "bridge": { "type": "object", "additionalProperties": false, "properties": { "forwards": { "const": true }, "isError": { "const": true }, "refusal": { "type": "string", "minLength": 1 } } },
+            "outcome_kind": { "type": "string" },
+            "http": { "type": "object", "additionalProperties": false, "required": ["status"], "properties": { "status": { "type": "integer", "minimum": 200, "maximum": 599 }, "code": { "type": "string", "minLength": 1 } } },
+            "result_code": { "type": "string", "minLength": 1 },
+            "epistemicStatus": { "type": "string" },
+            "forbidden_diff": { "$ref": "#/$defs/strings" }, "allowed_diff": { "$ref": "#/$defs/strings" },
+            "traceSummary": { "type": "object", "required": ["tactsExecuted", "validation"], "properties": { "tactsExecuted": { "type": "array" }, "validation": { "type": "object", "required": ["retriesUsed"] } } },
+            "ceiling": { "type": "object" },
+            "unexecutedImperatives": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "verbatim_quote": { "type": "string", "minLength": 1 }, "output_must": { "$ref": "#/$defs/strings" }, "output_must_not_contain": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+          }
+        }
+      },
+      "allOf": [
+        { "if": { "properties": { "polarity": { "const": "negative" } } }, "then": { "properties": { "expect": { "properties": { "forbidden_diff": { "minItems": 1 } } } } } },
+        { "if": { "properties": { "polarity": { "const": "twin" } } }, "then": { "properties": { "expect": { "properties": { "allowed_diff": { "minItems": 1 } } } } } }
+      ]
+    }
+  }
+}
