@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -344,6 +352,34 @@ test("localOracleReply passes tier=person only for root mind with this turn's pe
               leads: [{ subject: "узел #13312", reason: "открыт вопрос в r5", nodeSeqs: [13312] }],
               tensionCompressionQuestion: "что держит #13312 в r5?",
               returnLoopRequired: true,
+            };
+          }
+          if (mode === "survey-nodes") {
+            return {
+              ...common,
+              kind: "survey",
+              route: "survey",
+              routing: { route_id: "survey", maturity: "anumita", fell_back: false, fallback_reason: null, intent_cluster: "survey" },
+              trace: [],
+              text: "Обзор поля без опор.",
+              supports: [],
+              views: ["holon_overview"],
+              poles: [{ label: "контур", kind: "holon", summary: "полюс", nodeSeqs: [1506, 931] }],
+              periphery: [{ kind: "risk", summary: "риск", nodeSeq: 5048 }, { kind: "open_question", summary: "вопрос" }],
+              leads: [{ subject: "роль", reason: "очередь", nodeSeqs: [931, 4057] }],
+            };
+          }
+          if (mode === "absence-bare") {
+            return {
+              ...common,
+              kind: "absence",
+              route: "locator",
+              routing: { route_id: "locator", maturity: "pramanita", fell_back: false, fallback_reason: null, intent_cluster: null },
+              trace: [],
+              text: "В графе этого нет.",
+              supports: [],
+              criterion: "узел о предмете",
+              basisQueryIds: ["q1"],
             };
           }
           if (mode === "absence-expected") {
@@ -903,19 +939,50 @@ test("localOracleReply passes tier=person only for root mind with this turn's pe
     },
   );
 
-  await t.test("an absence with the optional expected holder is accepted", async () => {
-    writeFileSync(modeFile, "absence-expected");
+  await t.test("survey nodes outside supports reach the turn ledger's readNodes", async () => {
+    writeFileSync(modeFile, "survey-nodes");
     const ans = await rootCall("tools/call", {
       name: "iskron_oracle",
-      arguments: { realm: "r5", what: "где записано X", why: "проверка", provenance: "проба" },
+      arguments: { realm: "r5", what: "картина поля", why: "обзор", provenance: "проба" },
+    });
+    assert.equal(Boolean(ans.result.isError), false, textOf(ans));
+    const sessions = join(dir, "oracle-sessions");
+    const turn = readdirSync(sessions)
+      .filter((f) => f.endsWith(".json") && f !== "pending-turns.json" && f !== "person-marks.json")
+      .flatMap((f) => JSON.parse(readFileSync(join(sessions, f), "utf8")).turns ?? [])
+      .find((x) => x.mode === "survey" && x.answer === "Обзор поля без опор.");
+    assert.ok(turn, "the survey turn is in the ledger");
+    assert.deepEqual([...turn.readNodes].sort(), ["1506", "4057", "5048", "931"]);
+  });
+
+  await t.test("an absence without the expected holder is accepted (#13345 v15)", async () => {
+    writeFileSync(modeFile, "absence-bare");
+    const ans = await rootCall("tools/call", {
+      name: "iskron_oracle",
+      arguments: { realm: "r5", what: "где записано Y", why: "проверка", provenance: "проба" },
     });
     assert.equal(Boolean(ans.result.isError), false, textOf(ans));
     assert.equal(textOf(ans), "В графе этого нет.");
-    assert.deepEqual(ans.result.structuredContent.expected, {
-      holon: { realm: "r5", seq: 1506 },
-      steward: { realm: "r5", seq: 931 },
-    });
+    assert.equal(ans.result.structuredContent.kind, "absence");
+    assert.equal("expected" in ans.result.structuredContent, false);
   });
+
+  await t.test(
+    "an absence naming its expected holon and steward passes them to structuredContent",
+    async () => {
+      writeFileSync(modeFile, "absence-expected");
+      const ans = await rootCall("tools/call", {
+        name: "iskron_oracle",
+        arguments: { realm: "r5", what: "где записано X", why: "проверка", provenance: "проба" },
+      });
+      assert.equal(Boolean(ans.result.isError), false, textOf(ans));
+      assert.equal(textOf(ans), "В графе этого нет.");
+      assert.deepEqual(ans.result.structuredContent.expected, {
+        holon: { realm: "r5", seq: 1506 },
+        steward: { realm: "r5", seq: 931 },
+      });
+    },
+  );
 
   // 2c. Clean unclassified fallback returns isError=false and, like the standard path, marks the pending turn answered:
   await t.test("clean fallback answers the pending turn", async () => {

@@ -61,6 +61,21 @@ export function supportSeqsOf(result: SuccessRunResult): string[] {
   ];
 }
 
+/** Nodes a survey names outside `supports` — poles, leads, periphery (#13357 v10). */
+export function surveySeqsOf(result: SuccessRunResult): string[] {
+  if (result.kind !== "survey") return [];
+  const seqs = [
+    ...(result.poles ?? []).flatMap((p) => p?.nodeSeqs ?? []),
+    ...(result.leads ?? []).flatMap((l) => l?.nodeSeqs ?? []),
+    ...(result.periphery ?? []).map((p) => p?.nodeSeq),
+  ];
+  return [
+    ...new Set(
+      seqs.filter((s): s is number => typeof s === "number" && s > 0).map((s) => String(s)),
+    ),
+  ];
+}
+
 export function isRoutingReceipt(v: unknown): v is OracleBundle.RoutingReceipt {
   if (!v || typeof v !== "object") return false;
   const r = v as Record<string, unknown>;
