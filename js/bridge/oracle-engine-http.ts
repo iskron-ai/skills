@@ -35,13 +35,21 @@ export async function sendEngineCompletion(
   return disableThinking && !first.ok && first.status === 400 ? post(false) : first;
 }
 
+function stripJsonFence(text: string): string {
+  const trimmed = text.trim();
+  const match = /^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```$/i.exec(trimmed);
+  return match ? match[1] : text;
+}
+
 export function parseEngineModelResult(
   rawBody: string,
   fallbackModel: string,
 ): ModelGenerateResult | null {
   const parsed = chatCompletionOf(parseJson(rawBody));
-  const text = parsed?.choices[0]?.message.content;
-  if (typeof text !== "string" || !text.trim()) return null;
+  const rawText = parsed?.choices[0]?.message.content;
+  if (typeof rawText !== "string" || !rawText.trim()) return null;
+  const text = stripJsonFence(rawText);
+  if (!text.trim()) return null;
   return {
     text,
     model: parsed?.model || fallbackModel,

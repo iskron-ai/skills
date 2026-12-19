@@ -1,9 +1,9 @@
-// Result validation, written-node extraction, and telemetry for local oracle-engine (#13312, #13332, #13357).
+// Result validation, written-node extraction, and telemetry for local oracle-engine (#13312, #13332, #13335, #13357, #13499, #13504).
 import type * as OracleBundle from "./oracle-engine-api.d.mts";
 
 export type SuccessRunResult = Extract<
   OracleBundle.RunResult,
-  { kind: "answer" | "absence" | "asserted" | "fallback" }
+  { kind: "answer" | "absence" | "asserted" | "woven" | "fallback" }
 >;
 
 export function isRoutingReceipt(v: unknown): v is OracleBundle.RoutingReceipt {
@@ -30,6 +30,21 @@ export function assertSuccessResult(result: OracleBundle.RunResult): SuccessRunR
     }
     return result;
   }
+  if (result.kind === "woven") {
+    if (
+      typeof result.text !== "string" ||
+      !Array.isArray(result.committedOps) ||
+      !Array.isArray(result.secretaryCalls) ||
+      !Array.isArray(result.checks) ||
+      !result.ruptureSeed ||
+      typeof result.ruptureSeed !== "object" ||
+      !Array.isArray(result.compressedGaps) ||
+      typeof result.paused !== "boolean"
+    ) {
+      throw new Error("invalid woven oracle-engine result");
+    }
+    return result;
+  }
   if (
     (result.kind !== "answer" && result.kind !== "absence" && result.kind !== "fallback") ||
     typeof result.text !== "string"
@@ -40,10 +55,15 @@ export function assertSuccessResult(result: OracleBundle.RunResult): SuccessRunR
 }
 
 export function writtenNodesOf(result: SuccessRunResult): string[] {
-  if (result.kind !== "asserted") return [];
+  const ops =
+    result.kind === "asserted" || result.kind === "woven"
+      ? result.committedOps
+      : result.kind === "answer" && Array.isArray(result.concomitantOps)
+        ? result.concomitantOps
+        : [];
   return [
     ...new Set(
-      result.committedOps
+      ops
         .map((op) => (typeof op?.target === "string" ? op.target.trim().replace(/^#/, "") : ""))
         .filter((clean) => /^\d+$/.test(clean)),
     ),
@@ -79,11 +99,22 @@ export function buildEngineTelemetry(
     show_refs: showRefs,
     trace_events: traceEvents,
     ms,
-    ...(result.kind === "asserted"
+    ...(result.kind === "asserted" || result.kind === "woven"
       ? {
           committed_ops: result.committedOps.length,
           secretary_calls: result.secretaryCalls,
           checks: result.checks,
+          ...(result.kind === "asserted"
+            ? {
+                ...(result.mandateDecision ? { mandate_decision: result.mandateDecision } : {}),
+                ...(result.reflectiveIntent
+                  ? { revision_kind: result.reflectiveIntent.revisionKind }
+                  : {}),
+              }
+            : {
+                paused: result.paused,
+                compressed_gaps: result.compressedGaps.length,
+              }),
         }
       : {}),
   };
