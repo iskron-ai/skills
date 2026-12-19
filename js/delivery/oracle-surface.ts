@@ -75,10 +75,18 @@ const RAW_MODE_TRIPLE_RE =
 const RAW_ROLE_TAG_RE =
   /\s*[([](?:adhikarin|svatantra|pratibimba|agantuka|адхикарин|сватантр[аы])[)\]]/gi;
 
-const PAREN_REFS_RE =
-  /\s*\(\s*(?:(?:узел|узлы|node|nodes|дело|дела|case|cases)\s+)?(?:(?:#|№)\s*\d+(?:\s*,?\s*v\d+)?[\s,;·/иand-]*)+(?:r\d+)?\s*\)/gi;
+const REF_ATOM =
+  "(?:@[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+(?:\\s*#\\s*\\d+(?:\\s*v\\d+)?)?|r\\d+(?:\\/?#\\d+(?:\\s*v\\d+)?)?|(?:#|№)\\s*\\d+(?:\\s*v\\d+)?)";
 
-const INLINE_REF_TOKEN_RE = /(?<=^|[\s([«"':,;—–-])(?:#\d+(?:\s+v\d+)?|№\s*\d+|\br\d+\b)/g;
+const PAREN_REFS_RE = new RegExp(
+  `\\s*\\(\\s*(?:(?:узел|узлы|node|nodes|дело|дела|case|cases|граф|graph|realm)\\s+)?${REF_ATOM}(?:[\\s,;·/иand-]+${REF_ATOM})*\\s*\\)`,
+  "giu",
+);
+
+const WRAPPED_SINGLE_REF_RE = new RegExp(`\`\\s*${REF_ATOM}\\s*\``, "giu");
+
+const INLINE_REF_TOKEN_RE =
+  /(?<![\p{L}\p{N}_])(?:@[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\s*#\s*\d+(?:\s*v\d+)?|r\d+(?:\/?#\d+(?:\s*v\d+)?)?(?![\p{L}\p{N}_])|#\d+(?:\s*v\d+)?(?![\p{L}\p{N}_])|№\s*\d+(?![\p{L}\p{N}_]))/giu;
 
 /** Decide whether `#N` and `№N` references should appear on the human/caller surface (#12983, #12984). */
 export function resolveShowRefs(
@@ -103,16 +111,26 @@ export const extractCaseRefs = (text: string): number[] => [
   ),
 ];
 
-/** Strip `#N`, `№N`, and `rN` surface identifiers when `show_refs=false` (#12983). */
+/** Strip `#N`, `№N`, `rN`, and `@owner/slug#N` surface identifiers when `show_refs=false` (#12983, #13536). */
 export function stripSurfaceRefs(text: string): string {
   return text
     .replace(PAREN_REFS_RE, "")
-    .replace(/\b(уз(?:ел|ла|лу|лом|ле|лы|лов|лам|лами|лах))\s+#\d+(?:\s+v\d+)?/gi, "$1")
-    .replace(/\b(дел(?:о|а|у|ом|е|ам|ами|ах))\s+№\s*\d+/gi, "$1")
+    .replace(WRAPPED_SINGLE_REF_RE, "")
+    .replace(
+      /(?<![\p{L}\p{N}_])(уз(?:ел|ла|лу|лом|ле|лы|лов|лам|лами|лах))\s+#\d+(?:\s*v\d+)?/giu,
+      "$1",
+    )
+    .replace(/(?<![\p{L}\p{N}_])(дел(?:о|а|у|ом|е|ам|ами|ах))\s+№\s*\d+/giu, "$1")
+    .replace(/(?<![\p{L}\p{N}_])(граф(?:а|у|ом|е)?)\s+r\d+(?![\p{L}\p{N}_])/giu, "$1")
     .replace(INLINE_REF_TOKEN_RE, "")
     .replace(/[ \t]{2,}/g, " ")
-    .replace(/\s+([,.;:!?])/g, "$1")
-    .replace(/\(\s*\)/g, "")
+    .replace(/[ \t]+([,.;:!?»)”])/g, "$1")
+    .replace(/([«(“„])[ \t]+/g, "$1")
+    .replace(/,[ \t]*(?:,[ \t]*)+/g, ", ")
+    .replace(/[ \t]*,[ \t]*([.!?»)”"])/g, "$1")
+    .replace(/\(\s*[,;:\s]*\)|\[\s*[,;:\s]*\]|``/g, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+([,.;:!?])/g, "$1")
     .trim();
 }
 

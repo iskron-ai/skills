@@ -1,10 +1,65 @@
-// Result validation, written-node extraction, and telemetry for local oracle-engine (#13312, #13332, #13335, #13357, #13499, #13504).
+// Result validation, written-node extraction, and telemetry for local oracle-engine (#13312, #13332, #13335, #13357, #13499, #13504, #13537).
 import type * as OracleBundle from "./oracle-engine-api.d.mts";
 
 export type SuccessRunResult = Extract<
   OracleBundle.RunResult,
   { kind: "answer" | "absence" | "asserted" | "woven" | "fallback" }
 >;
+
+const ASSERT_TACTS = new Set<string>([
+  "assert-pramiti",
+  "discern-revision",
+  "draft-pramiti",
+  "adapt-uha",
+  "replace-pratinidhi",
+  "apply-badha",
+  "weigh-mandate",
+  "verify-wave",
+]);
+
+const ASSERT_FAIL_REASON_RE =
+  /(?:assert|pramiti|write|commit)[\w\s-]{0,24}(?:fail|error|abort|exhaust)|(?:fail|error|abort|exhaust)[\w\s-]{0,24}(?:assert|pramiti|write|commit)/i;
+
+export function isFailedAssertFallback(
+  result: OracleBundle.RunResult,
+  liveTrace: readonly OracleBundle.TraceEvent[],
+): boolean {
+  if (result.kind !== "fallback") return false;
+  if (
+    ASSERT_FAIL_REASON_RE.test(result.fallbackReason || "") ||
+    ASSERT_FAIL_REASON_RE.test(result.routing.fallback_reason || "")
+  )
+    return true;
+  return [...liveTrace, ...(result.trace ?? [])].some(
+    (e) =>
+      e.phase === "error" &&
+      (ASSERT_TACTS.has(String(e.tactId ?? "")) || ASSERT_TACTS.has(String(e.stage ?? ""))),
+  );
+}
+
+export function engineFailureText(
+  result: OracleBundle.RunResult,
+  liveTrace: readonly OracleBundle.TraceEvent[],
+): string | null {
+  if (result.kind === "failed" || result.kind === "unsupported" || result.kind === "cancelled") {
+    return `${result.code}: ${result.message}`;
+  }
+  if (isFailedAssertFallback(result, liveTrace) && result.kind === "fallback") {
+    return `${result.fallbackReason || "assert_failed"}: ${result.text}`;
+  }
+  return null;
+}
+
+export function supportSeqsOf(result: SuccessRunResult): string[] {
+  const supports = "supports" in result && Array.isArray(result.supports) ? result.supports : [];
+  return [
+    ...new Set(
+      supports
+        .map((s) => (typeof s?.node?.seq === "number" && s.node.seq > 0 ? String(s.node.seq) : ""))
+        .filter(Boolean),
+    ),
+  ];
+}
 
 export function isRoutingReceipt(v: unknown): v is OracleBundle.RoutingReceipt {
   if (!v || typeof v !== "object") return false;

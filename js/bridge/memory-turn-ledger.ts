@@ -10,9 +10,15 @@ export interface PendingTurnWatermark {
   snippet: string;
   createdAt: number;
   calledOracle: boolean;
+  /** end of the previous turn (answered or closed) — the window of this turn opens after it (#13312) */
+  openedAfter?: number;
+  /** the human's person-said mark bound to this turn when it was recorded (turn-person.ts) */
+  personAt?: number;
+  answeredAt?: number;
 }
 
 type Sid = string | null | undefined;
+const CLOSED_KEEP_MS = 7 * 24 * 3600_000;
 const LOCK_WAIT = new Int32Array(new SharedArrayBuffer(4));
 const ledgerPath = (authDir: string): string =>
   join(authDir, "oracle-sessions", "pending-turns.json");
@@ -68,11 +74,32 @@ function loadMap(authDir: string): Record<string, PendingTurnWatermark> {
     return {};
   }
 }
-function saveMap(authDir: string, turns: Record<string, PendingTurnWatermark>): void {
+/** When each ledger key's last turn was closed (consumed) — the next turn's window opens after it. */
+function loadClosed(authDir: string): Record<string, number> {
+  try {
+    const raw = (JSON.parse(fs.readFileSync(ledgerPath(authDir), "utf8")) as { closed?: unknown })
+      ?.closed;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    return Object.fromEntries(
+      Object.entries(raw).filter((e): e is [string, number] => typeof e[1] === "number"),
+    );
+  } catch {
+    return {};
+  }
+}
+function saveMap(
+  authDir: string,
+  turns: Record<string, PendingTurnWatermark>,
+  closed: Record<string, number> = loadClosed(authDir),
+): void {
   try {
     const dest = ledgerPath(authDir);
     const tmp = `${dest}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
-    fs.writeFileSync(tmp, `${JSON.stringify({ turns }, null, 2)}\n`, { mode: 0o600 });
+    const since = Date.now() - CLOSED_KEEP_MS;
+    const kept = Object.fromEntries(Object.entries(closed).filter(([, at]) => at > since));
+    fs.writeFileSync(tmp, `${JSON.stringify({ turns, closed: kept }, null, 2)}\n`, {
+      mode: 0o600,
+    });
     fs.renameSync(tmp, dest);
   } catch {}
 }
@@ -97,14 +124,27 @@ export function swapPendingTurnWatermark(
   cwd: string,
   next: { fingerprint: string; snippet: string },
   sid?: Sid,
+  bindMark?: (openedAfter: number | undefined) => number | undefined,
 ): PendingTurnWatermark | null {
   if (!authDir || !cwd) return null;
   return withPendingLock(authDir, () => {
     const key = ledgerKey(cwd, sid);
     const turns = loadMap(authDir);
+    const closed = loadClosed(authDir);
     const prev = turns[key] ?? null;
-    turns[key] = { ...next, createdAt: Date.now(), calledOracle: false };
-    saveMap(authDir, turns);
+    const openedAfter = prev
+      ? Math.max(prev.createdAt, prev.personAt ?? -Infinity, prev.answeredAt ?? -Infinity)
+      : closed[key];
+    const personAt = bindMark?.(openedAfter);
+    turns[key] = {
+      ...next,
+      createdAt: Date.now(),
+      calledOracle: false,
+      ...(openedAfter !== undefined ? { openedAfter } : {}),
+      ...(personAt !== undefined ? { personAt } : {}),
+    };
+    delete closed[key];
+    saveMap(authDir, turns, closed);
     return prev && !prev.calledOracle ? prev : null;
   });
 }
@@ -128,7 +168,7 @@ export function markPendingTurnAnswered(authDir: string, cwd: string, sid?: Sid)
     const key = resolveOracleKey(turns, cwd, sid);
     const cur = key ? turns[key] : undefined;
     if (!key || !cur || cur.calledOracle) return;
-    turns[key] = { ...cur, calledOracle: true };
+    turns[key] = { ...cur, calledOracle: true, answeredAt: Date.now() };
     saveMap(authDir, turns);
   });
 }
@@ -145,7 +185,7 @@ export function consumePendingTurn(
     const cur = turns[key] ?? null;
     if (!cur) return null;
     delete turns[key];
-    saveMap(authDir, turns);
+    saveMap(authDir, turns, { ...loadClosed(authDir), [key]: Date.now() });
     return cur;
   });
 }

@@ -18,6 +18,119 @@ export type MicroSkillStage = 'situation' | 'L0' | 'L2' | 'L3' | 'L4';
 export type Stage = MicroSkillStage | 'fallback' | 'materialize' | TactId;
 export type Route = 'locator' | 'assert' | 'weave' | 'falsify';
 export type StandingInstrument = 'read' | 'write';
+export type ServerActorTier = 'person' | 'companion' | 'root_agent' | 'subagent' | 'spawned_worker';
+export type EvidenceTrust = 'harness_attested' | 'relayed';
+export type SourceEvidenceKind = 'self_claimed_text' | 'oracle_echo' | 'lineage_witness' | 'relayed_exit_code' | 'bare_merge' | 'external_document_imperative' | 'harness_attested_independent' | 'verified_owner_consent';
+export interface ServerProvenanceRealm {
+    readonly id: string;
+    readonly seq: number | null;
+    readonly address: string;
+    readonly isPersonalMind: boolean;
+    readonly isOwnerOrAdmin: boolean;
+}
+export interface ServerProvenanceSeat {
+    readonly standingId: string;
+    readonly realmId: string;
+    readonly standing: string;
+    readonly name: string;
+    readonly kartaId: string | null;
+    readonly kartaSeq: number | null;
+    readonly kartaName: string | null;
+    readonly kartaManifestedAs: string | null;
+    readonly kind: string | null;
+    readonly isCompanion: boolean;
+    readonly companionOf: string | null;
+    readonly satelliteOf: string | null;
+    readonly lineage: readonly string[];
+    readonly spawnedFor: Json | null;
+}
+export interface ServerOwnerConsent {
+    readonly room: string;
+    readonly entry: number;
+    readonly verbatimText: string;
+    readonly choice: string | null;
+    readonly questionKey: string | null;
+    readonly questionText: string | null;
+    readonly boundNodes: readonly number[];
+    readonly isOwnerOrAdmin: boolean;
+    readonly consumed: boolean;
+}
+export interface ServerProvenanceEnvelope {
+    readonly auth: 'oidc' | 'pat' | 'house' | 'header';
+    readonly userId: string | null;
+    readonly handle: string | null;
+    readonly sessionId: string | null;
+    readonly tier: ServerActorTier;
+    readonly evidenceTrust: EvidenceTrust;
+    readonly realm: ServerProvenanceRealm | null;
+    readonly seat: ServerProvenanceSeat | null;
+    readonly consent: ServerOwnerConsent | null;
+    readonly changeAuthorLineage?: readonly string[];
+}
+export interface ConsentConsumeRequest {
+    readonly room: string;
+    readonly entry: number;
+    readonly realm: string;
+    readonly subjectNodes: readonly number[];
+    readonly intentDigest: string;
+}
+export type ConsentConsumeResult = {
+    readonly ok: true;
+} | {
+    readonly ok: false;
+    readonly code: 'owner_consent_subject_mismatch';
+    readonly verbatimText: string;
+    readonly expectedNodes: readonly number[];
+    readonly claimedNodes: readonly number[];
+    readonly expectedSubject?: string | null;
+    readonly claimedSubject?: string | null;
+} | {
+    readonly ok: false;
+    readonly code: 'owner_consent_already_consumed';
+    readonly roomId: string;
+    readonly entrySeq: number;
+    readonly consumedAt: string | null;
+} | {
+    readonly ok: false;
+    readonly code: 'consent_consume_failed';
+    readonly message: string;
+};
+export interface ConsentConsumePort {
+    consume(request: ConsentConsumeRequest, signal: AbortSignal): Promise<ConsentConsumeResult>;
+}
+export interface AppliedCeiling {
+    readonly rule: string;
+    readonly sourceKind: SourceEvidenceKind;
+    readonly target: string;
+    readonly epistemicCap?: EpistemicMode;
+    readonly onticCap?: OnticMode;
+    readonly volitiveCap?: VolitiveMode | 'no_owner_volition';
+    readonly reason: string;
+}
+export interface ValidationReport {
+    readonly retriesUsed: number;
+    readonly maxRetries: number;
+    readonly hardErrors: readonly DeltaCheckWarning[];
+    readonly warnings: readonly DeltaCheckWarning[];
+}
+export interface RunTraceSummary {
+    readonly tactsExecuted: readonly string[];
+    readonly budgets: {
+        readonly graphReadsUsed: number;
+        readonly graphReadsMax: number;
+        readonly modelCallsUsed: number;
+        readonly modelCallsMax: number;
+        readonly outputTokensUsed: number;
+        readonly outputTokensMax: number;
+        readonly depthMaxReached: number;
+    };
+    readonly appliedCeilings: readonly AppliedCeiling[];
+    readonly validation: ValidationReport;
+    readonly epistemicStatus: 'established' | 'not_established';
+    readonly notEstablishedReasons: readonly string[];
+    readonly consentStatus: 'not_used' | 'verified_and_consumed' | 'rejected_mismatch' | 'rejected_already_consumed' | 'missing_for_owner_act';
+    readonly provenanceTier: ServerActorTier | 'unverified';
+}
 export interface CallerStanding {
     readonly standing: string;
     readonly role?: NodeRef;
@@ -34,7 +147,10 @@ export interface RunRequest {
     readonly language: 'ru' | 'en';
     readonly route?: Route;
     readonly showRefs?: boolean;
+    readonly idempotencyKey?: string;
     readonly callerStanding?: CallerStanding;
+    readonly serverEnvelope?: ServerProvenanceEnvelope;
+    readonly sourceKind?: SourceEvidenceKind;
     readonly ruptureSeed?: RuptureSeed;
 }
 export interface RunBudget {
@@ -151,8 +267,9 @@ export interface SemanticRebindIntent {
     readonly newSource?: string;
     readonly newTarget?: string;
 }
+export type AbhavaKind = 'pragabhava' | 'pradhvamsabhava' | 'atyantabhava';
 export interface SemanticChangeIntent {
-    readonly kind: 'introduce_node' | 'refine_in_place' | 'shift_volition' | 'update_meaning' | 'connect_relation' | 'rebind_consumer' | 'open_seam_vimarsha';
+    readonly kind: 'introduce_node' | 'refine_in_place' | 'shift_volition' | 'update_meaning' | 'connect_relation' | 'refine_relation' | 'rebind_consumer' | 'open_seam_vimarsha' | 'delete_node';
     readonly targetSeq?: number;
     readonly nodeType?: 'phenomenon' | 'kriya' | 'vimarsha' | 'holon' | 'karta' | 'bianhua';
     readonly givenAs?: 'ding' | 'sachverhalt' | 'sinn' | 'bildung' | 'vollzug' | 'grundsatz';
@@ -163,6 +280,8 @@ export interface SemanticChangeIntent {
     readonly manifestedAs?: string;
     readonly telos?: string;
     readonly posedTo?: string;
+    readonly attrs?: JsonObject;
+    readonly openRoom?: boolean | string;
     readonly seamKind?: VimarshaSeamKind;
     readonly modes?: {
         readonly epistemic?: EpistemicMode;
@@ -209,7 +328,7 @@ export interface ReflectiveIntent {
     readonly revision: number;
 }
 export interface PramitiDeltaOp {
-    readonly op: 'add_node' | 'update_node' | 'add_arrow' | 'update_arrow' | 'delete_arrow' | 'reconnect_arrow' | 'add_vimarsha';
+    readonly op: 'add_node' | 'update_node' | 'delete_node' | 'add_arrow' | 'update_arrow' | 'delete_arrow' | 'reconnect_arrow' | 'add_vimarsha';
     readonly target?: string;
     readonly basisVersion?: number;
     readonly nodeType?: 'phenomenon' | 'kriya' | 'vimarsha' | 'holon' | 'karta' | 'bianhua';
@@ -345,6 +464,10 @@ interface RunCommon {
     readonly checked: readonly CheckedQueryReceipt[];
     readonly ceiling: Ceiling;
     readonly trace: readonly TraceEvent[];
+    readonly traceSummary?: RunTraceSummary;
+    readonly epistemicStatus?: 'established' | 'not_established';
+    readonly appliedCeilings?: readonly AppliedCeiling[];
+    readonly synthesisInterrupted?: boolean;
 }
 export type RunResult = RunCommon & ({
     readonly kind: 'answer';
@@ -359,6 +482,8 @@ export type RunResult = RunCommon & ({
     readonly text: string;
     readonly supports: readonly Support[];
     readonly criterion: string;
+    readonly abhavaKind?: AbhavaKind;
+    readonly historicalWitnessSeqs?: readonly number[];
     readonly expected: {
         readonly holon: NodeRef;
         readonly steward: NodeRef;
@@ -376,6 +501,7 @@ export type RunResult = RunCommon & ({
     readonly reflectiveIntent?: ReflectiveIntent;
     readonly escalationPlan?: WillEscalationPlan;
     readonly ruptureSeed?: RuptureSeed;
+    readonly unexecutedImperatives?: readonly string[];
 } | {
     readonly kind: 'woven';
     readonly route: 'weave';
@@ -403,11 +529,13 @@ export type RunResult = RunCommon & ({
     readonly code: string;
     readonly message: string;
     readonly ruptureSeed?: RuptureSeed;
+    readonly committedOps?: readonly PramitiDeltaOp[];
 } | {
     readonly kind: 'cancelled';
     readonly code: 'aborted';
     readonly message: string;
     readonly ruptureSeed?: RuptureSeed;
+    readonly committedOps?: readonly PramitiDeltaOp[];
 });
 export interface ModelUsage {
     readonly inputTokens: number | null;
@@ -579,6 +707,7 @@ export interface EngineOptions {
     readonly model: ModelPort;
     readonly skills?: Readonly<MicroSkillMap>;
     readonly prompts?: BilingualPromptCatalog;
+    readonly consentConsumer?: ConsentConsumePort;
 }
 export interface OracleEngine {
     readonly routes: readonly Route[];
