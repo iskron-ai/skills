@@ -5,6 +5,7 @@ import { CFG } from "./config.ts";
 import { readHoldRecord, sessionOfBridge, writeHoldRecord } from "./holdrecord.ts";
 import { H } from "./holdstate.ts";
 import { onDispatcher, tickFor } from "./muxhold.ts";
+import { oracleEnginePath } from "./oracle-engine-load.ts";
 import { noteMarkHanded, noteTrackedHanded, trackedFor } from "./personmark.ts";
 import { registerMove } from "./ratelimit.ts";
 import { replayRegister } from "./standing.ts";
@@ -74,7 +75,7 @@ export async function runPersonSaid(msg: JsonRpcMessage): Promise<JsonRpcMessage
   const stamp = valid ? observed : now;
   if (!H.personSaidAt || ahead || stamp > H.personSaidAt) H.personSaidAt = stamp;
   const mark = H.personSaidAt;
-  recordPersonMark(CFG.authDir, sessionOfBridge(), mark);
+  if (oracleEnginePath()) recordPersonMark(CFG.authDir, sessionOfBridge(), mark);
   const key = H.currentKey;
   const rec = key && readHoldRecord(key, true);
   if (key && rec && rec.url === H.currentUrl)

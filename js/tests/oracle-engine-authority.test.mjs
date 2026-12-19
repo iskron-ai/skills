@@ -7,30 +7,26 @@ import { test } from "node:test";
 import { H } from "../bridge/holdstate.ts";
 import { peekPendingTurn, swapPendingTurnWatermark } from "../bridge/memory-turn-ledger.ts";
 import * as load from "../bridge/oracle-engine-load.ts";
+import * as tp from "../bridge/turn-person.ts";
 
 const { buildCallerStanding } = load;
-// The turn's person window (turn-person.ts); on a tree without it the probes judge the earlier rule
-// («the session's mark is newer than the turn's start») so they stay meaningful there.
-const tp = await import("../bridge/turn-person.ts").catch(() => null);
 const SID = "sess-1";
-const record = (authDir, at) => {
-  const iso = new Date(at).toISOString();
-  if (tp) tp.recordPersonMark(authDir, SID, iso);
-  else H.personSaidAt = iso;
-};
+const record = (authDir, at) => tp.recordPersonMark(authDir, SID, new Date(at).toISOString());
+// A tree before the harness's turn end was heard has no recordTurnEnd: the end goes unheard there.
+const endTurn = (authDir, at = Date.now()) =>
+  tp.recordTurnEnd?.(authDir, SID, new Date(at).toISOString());
 const swap = (authDir, cwd, fp) =>
-  swapPendingTurnWatermark(
-    authDir,
-    cwd,
-    { fingerprint: fp, snippet: fp },
-    SID,
-    tp ? (o) => tp.latestPersonMark(authDir, SID, o) : undefined,
+  swapPendingTurnWatermark(authDir, cwd, { fingerprint: fp, snippet: fp }, SID, (o) =>
+    tp.latestPersonMark(authDir, SID, o),
   );
-const flushAttested = (turn) =>
-  tp ? tp.turnPersonAttested(turn) : load.personAttestedSince(turn.createdAt);
-const liveAttested = (authDir, cwd, turn) =>
-  tp ? tp.livePersonAttested(authDir, cwd, SID) : load.personAttestedSince(turn.createdAt);
+const flushAttested = (authDir, turn) =>
+  tp.turnPersonAttested.length >= 3
+    ? tp.turnPersonAttested(authDir, SID, turn)
+    : tp.turnPersonAttested(turn);
+const liveAttested = (authDir, cwd, now = Date.now()) =>
+  tp.livePersonAttested(authDir, cwd, SID, now);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const MIN = 60_000;
 function sandbox(t) {
   const dir = mkdtempSync(join(tmpdir(), "turn-person-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -44,8 +40,8 @@ test("OpenCode order: the mark comes first, the turn is recorded later -> person
   await sleep(5);
   swap(dir, dir, "turn-1");
   const turn = peekPendingTurn(dir, dir, SID);
-  assert.equal(liveAttested(dir, dir, turn), true);
-  assert.equal(flushAttested(turn), true);
+  assert.equal(liveAttested(dir, dir), true);
+  assert.equal(flushAttested(dir, turn), true);
 });
 
 test("a mark of turn N+1 does not attest turn N", async (t) => {
@@ -56,26 +52,59 @@ test("a mark of turn N+1 does not attest turn N", async (t) => {
   await sleep(5);
   const stale = swap(dir, dir, "turn-N+1");
   assert.ok(stale);
-  assert.equal(flushAttested(stale), false);
+  assert.equal(flushAttested(dir, stale), false);
 });
 
 test("a future mark beyond the clock skew never opens person", async (t) => {
   const dir = sandbox(t);
   swap(dir, dir, "turn-0");
   await sleep(5);
-  record(dir, Date.now() + 60_000);
-  const turn = peekPendingTurn(dir, dir, SID);
-  assert.equal(liveAttested(dir, dir, turn), false);
+  record(dir, Date.now() + MIN);
+  assert.equal(liveAttested(dir, dir), false);
   const next = swap(dir, dir, "turn-1");
-  assert.equal(flushAttested(next), false);
+  assert.equal(flushAttested(dir, next), false);
 });
 
 test("no mark -> no person", async (t) => {
   const dir = sandbox(t);
   const stale = (swap(dir, dir, "a"), swap(dir, dir, "b"));
-  const turn = peekPendingTurn(dir, dir, SID);
-  assert.equal(liveAttested(dir, dir, turn), false);
-  assert.equal(flushAttested(stale), false);
+  assert.equal(liveAttested(dir, dir), false);
+  assert.equal(flushAttested(dir, stale), false);
+});
+
+test("human word -> person in its turn; after the harness's turn end a wake-frame turn has none", async (t) => {
+  const dir = sandbox(t);
+  swap(dir, dir, "turn-0");
+  await sleep(5);
+  record(dir, Date.now());
+  await sleep(5);
+  swap(dir, dir, "turn-1");
+  assert.equal(liveAttested(dir, dir), true);
+  await sleep(5);
+  endTurn(dir);
+  await sleep(5);
+  // A frame opens the next turn: no human word, no new turn record.
+  assert.equal(liveAttested(dir, dir), false);
+});
+
+test("an unknown end: the mark attests for the TTL only", async (t) => {
+  const dir = sandbox(t);
+  swap(dir, dir, "turn-0");
+  await sleep(5);
+  record(dir, Date.now());
+  await sleep(5);
+  swap(dir, dir, "turn-1");
+  assert.equal(liveAttested(dir, dir), true);
+  assert.equal(liveAttested(dir, dir, Date.now() + 11 * MIN), false);
+});
+
+test("a first turn record without openedAfter never takes an older stored mark", async (t) => {
+  const dir = sandbox(t);
+  record(dir, Date.now() - 60 * MIN);
+  const first = (swap(dir, dir, "first"), peekPendingTurn(dir, dir, SID));
+  assert.equal(first.openedAfter, undefined);
+  assert.equal(liveAttested(dir, dir), false);
+  assert.equal(flushAttested(dir, first), false);
 });
 
 const root = {

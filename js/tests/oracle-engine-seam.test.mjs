@@ -8,6 +8,7 @@ import { test } from "node:test";
 
 import { extractMemoryHookDialogue } from "../bridge/memory-sync.ts";
 import { swapPendingTurnWatermark } from "../bridge/memory-turn-ledger.ts";
+import { latestPersonMark } from "../bridge/turn-person.ts";
 import { sanitizeMediatorProse, stripSurfaceRefs } from "../delivery/oracle-surface.ts";
 import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
 
@@ -254,11 +255,19 @@ test("localOracleReply passes tier=person only for root mind with this turn's pe
               realm: "r5",
               kind: "asserted",
               route: "assert",
-              routing: { route_id: "assert", maturity: "pramanita", fell_back: false, fallback_reason: null, intent_cluster: null },
+              routing: { route_id: "assert", maturity: "pramanita", fell_back: false, fallback_reason: "сбой у #13312 в r5", intent_cluster: null },
               trace: [{ runId: input.runId, sequence: 1, stage: "assert-pramiti", tactId: "assert-pramiti", phase: "done", model: "deepseek-r1", summary: "записал узел #13312 в r5" }],
               text: "Записано в узел #13312.",
+              fallbackReason: "сбой у #13312 в r5",
+              criterion: "проверь узел #13312 в r5",
+              ceiling: { kind: "record_only", limitations: ["только узел #13312 в r5"] },
+              unexecutedImperatives: ["поправь узел #13312 в r5"],
+              compressedGaps: [{ questionForSteward: "что с узлом #13312 в r5?" }],
+              ruptureSeed: { pauseReason: "ждём узел #13312 в r5" },
+              reflectiveIntent: { revisionKind: "uha", volitiveCeilingReason: "по делу №6677" },
+              intendedChanges: [{ substance: "узел #13312 в r5" }],
               supports: [{ node: { realm: "r5", seq: 13312, version: "v1" }, readReceiptId: "r1", path: [] }],
-              committedOps: [{ op: "update_node", target: "#123", basisVersion: 1, reasoning: "правка узла #13312", args: { node_id: "#123" } }],
+              committedOps: [{ op: "update_node", target: "#123", basisVersion: 1, reasoning: "правка узла #13312", sense: "смысл узла #13312 в r5", args: { node_id: "#123" } }],
               secretaryCalls: [{ kind: "verify_carrier", summary: "проверь узел #13312 в r5" }],
               checks: [{ code: "c1", severity: "warning", target: "#123", message: "узел #13312 в деле №6677" }],
             };
@@ -549,6 +558,49 @@ test("localOracleReply passes tier=person only for root mind with this turn's pe
     assert.equal(rec.callerStanding.tier, "person");
   });
 
+  await t.test("without the local engine the bridge keeps no person marks", async () => {
+    const sid = "seam-no-engine";
+    const plain = spawnBridge([], { ISKRON_HARNESS_SESSION: sid, ISKRON_ORACLE_ENGINE_PATH: "" });
+    await plain("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "seam-plain", version: "1" },
+    });
+    await plain("iskron/person_said", {});
+    const book = join(dir, "oracle-sessions", "person-marks.json");
+    const kept = existsSync(book) ? readFileSync(book, "utf8") : "";
+    assert.doesNotMatch(kept, new RegExp(sid));
+  });
+
+  await t.test("a wake-frame turn after the turn end writes mind without person", async () => {
+    const sid = "seam-session-1";
+    const named = spawnBridge([], { ISKRON_HARNESS_SESSION: sid });
+    await named("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "seam-named", version: "1" },
+    });
+    const mind = () =>
+      named("tools/call", {
+        name: "iskron_oracle",
+        arguments: { realm: "r9", what: "Запомни способ", why: "личный способ", provenance: "" },
+      });
+    await named("iskron/person_said", {});
+    await new Promise((r) => setTimeout(r, 5));
+    swapPendingTurnWatermark(dir, dir, { fingerprint: "fp-named", snippet: "human" }, sid, (o) =>
+      latestPersonMark(dir, sid, o),
+    );
+    await mind();
+    rec = JSON.parse(readFileSync(receivedFile, "utf8"));
+    assert.equal(rec.callerStanding.tier, "person", "the human's own turn");
+    await new Promise((r) => setTimeout(r, 5));
+    await named("iskron/pulse", { state: "idle", turn_at: new Date().toISOString() });
+    await new Promise((r) => setTimeout(r, 5));
+    await mind();
+    rec = JSON.parse(readFileSync(receivedFile, "utf8"));
+    assert.notEqual(rec.callerStanding.tier, "person", "a frame's turn after the turn end");
+  });
+
   // 1d. Root targeting project graph with routine case ref (NOT owner speech) -> stays "steward":
   await rootCall("tools/call", {
     name: "iskron_oracle",
@@ -719,6 +771,26 @@ test("localOracleReply passes tier=person only for root mind with this turn's pe
     assert.doesNotMatch(sc.text, leak);
     assert.doesNotMatch(sc.trace[0].summary, leak);
     assert.doesNotMatch(sc.committedOps[0].reasoning, leak);
+  });
+
+  await t.test("every prose field outside the identifier list comes out clean", async () => {
+    const leak = /#13312|№\s*6677|(?<![A-Za-z0-9_])r5(?![A-Za-z0-9_])/;
+    const res = await dirtyAsserted();
+    const sc = res.structuredContent;
+    const fields = {
+      fallbackReason: sc.fallbackReason,
+      "routing.fallback_reason": sc.routing.fallback_reason,
+      "_meta routing.fallback_reason": res._meta["iskron/mediator"].routing.fallback_reason,
+      criterion: sc.criterion,
+      limitations: sc.ceiling.limitations[0],
+      unexecutedImperatives: sc.unexecutedImperatives[0],
+      questionForSteward: sc.compressedGaps[0].questionForSteward,
+      pauseReason: sc.ruptureSeed.pauseReason,
+      volitiveCeilingReason: sc.reflectiveIntent.volitiveCeilingReason,
+      substance: sc.intendedChanges[0].substance,
+      sense: sc.committedOps[0].sense,
+    };
+    for (const [name, value] of Object.entries(fields)) assert.doesNotMatch(value, leak, name);
   });
 
   await t.test("realm, target, model and ids survive the sanitising", async () => {

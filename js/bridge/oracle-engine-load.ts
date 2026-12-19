@@ -2,9 +2,15 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { envName } from "../delivery/index.ts";
 import { lang } from "../shared/lang.ts";
+import { envOf } from "../shared/scope.ts";
 import { type OracleClientContext, type OracleSessionContext } from "./oracle-context.ts";
 import type * as OracleBundle from "./oracle-engine-api.d.mts";
+
+/** The dev flag of the local engine; marks and turn ends are kept only where it is set (turn-person.ts). */
+export const oracleEnginePath = (): string | undefined =>
+  envOf(envName("ORACLE_ENGINE_PATH")) || undefined;
 
 const MICRO_SKILL_STAGES = ["situation", "L0", "L2", "L3", "L4"] as const;
 

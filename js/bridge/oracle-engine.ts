@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 
 import { envName, method, sanitizeMediatorProse } from "../delivery/index.ts";
 import { lang } from "../shared/lang.ts";
-import { envOf } from "../shared/scope.ts";
 import { mapOracleModelError } from "./mediator-quota.ts";
 import { markPendingTurnAnswered, type PendingTurnWatermark } from "./memory-turn-ledger.ts";
 import { isMindRealm } from "./mind-fence.ts";
@@ -16,7 +15,7 @@ import {
 import type { TraceEvent } from "./oracle-engine-api.d.mts";
 import { withOracleCancellation } from "./oracle-engine-cancel.ts";
 import { engineGraphTransport } from "./oracle-engine-graph.ts";
-import { buildCallerStanding, loadOracleBundle } from "./oracle-engine-load.ts";
+import { buildCallerStanding, loadOracleBundle, oracleEnginePath } from "./oracle-engine-load.ts";
 import { engineModelPort } from "./oracle-engine-model.ts";
 import {
   assertSuccessResult,
@@ -35,8 +34,7 @@ import { type JsonRpcMessage } from "./types.ts";
 
 const BUDGET = { maxGraphReads: 32, maxModelCalls: 24, maxOutputTokens: 24576 };
 
-export const oracleEnginePath = (): string | undefined =>
-  envOf(envName("ORACLE_ENGINE_PATH")) || undefined;
+export { oracleEnginePath };
 
 export function localOracleReply(
   ...[path, input, id, opts]: Parameters<typeof localOracleReplyInner>
@@ -107,7 +105,7 @@ async function localOracleReplyInner(
           allowWrite: !opts.mindTarget,
           isMind: confirmedMind,
           personAttested: opts.turn
-            ? turnPersonAttested(opts.turn)
+            ? turnPersonAttested(opts.effectiveAuthDir, opts.ledgerSid, opts.turn)
             : opts.trigger === "tool" &&
               livePersonAttested(opts.effectiveAuthDir, input.context.dir, opts.ledgerSid),
         }),
