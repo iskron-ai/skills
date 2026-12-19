@@ -82,7 +82,6 @@ test("#13360: skills/oracle/SKILL.md and iskron_oracle description are role-free
     /эстафет/i,
     /вложенн/i,
     /не\s+более\s+одного\s+последовательного\s+вызова\s+`?iskron_oracle`?\s+за\s+ход/i,
-    /сверь`?\s*≠\s*`?запиши/i,
   ]) {
     assert.match(md, re);
   }

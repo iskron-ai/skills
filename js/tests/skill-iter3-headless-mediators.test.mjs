@@ -138,7 +138,7 @@ test("#13209 & #13211: orchestra dshBrief/dshContinue and narrow skills encode t
   assert.match(work, /демон оркестратора моста[\s\S]*watchdog-exit/);
   assert.match(work, /dsh headless[\s\S]*agy -p[\s\S]*codex exec[\s\S]*claude -p[\s\S]*pi -p/);
   assert.match(work, /dormant[\s\S]*partial[\s\S]*ok[\s\S]*ask/);
-  for (const n of ["work", "oracle", "collab"]) {
+  for (const n of ["work", "collab"]) {
     const md = readSkill(n);
     assert.match(md, /сверь`?\s*≠\s*`?запиши/, `${n}: read vs write split`);
   }

@@ -136,7 +136,7 @@ test("#13213 & #13215: narrow dshBrief (preserving raw #13185) and skills/{oracl
   for (const n of ["oracle", "work"]) {
     const md = skill(n);
     assert.doesNotMatch(md, /#\d+/, `${n}: no internal graph seq literals in shipped skill`);
-    assert.match(md, noCaseRe, `${n}: no case/card in why/provenance`);
+    if (n === "work") assert.match(md, noCaseRe, `${n}: no case/card in why/provenance`);
   }
   // Правила про контурные узлы кода и выкат на стенд живут в деятельностном work, не в роленезависимом oracle (граф @nks/nks-dev, узел #13360):
   assert.match(

@@ -20,7 +20,8 @@ const BANNED_ONTOLOGY =
 test("#13360 v3 & #13364: oracle skill encodes mirror-triad attentiveness & 3 persons, and references/intake.md models intake ontology-free", () => {
   const oracleMd = readFileSync(join(ROOT, "skills", "oracle", "SKILL.md"), "utf8");
   assert.match(oracleMd, /единственн\S*\s+глаз\S*\s+и\s+рук/i);
-  assert.match(oracleMd, /не\s+пролистыва\S*[\s\S]{0,80}квитанци/i);
+  assert.match(oracleMd, /живой\s+ответ\s+целиком/i);
+  assert.match(oracleMd, /Возвращай\s+ответы\s+на\s+его\s+вопросы/);
   assert.match(
     oracleMd,
     /эхо\s+слов\s+Оракула|прежн\S*\s+ответ\S*\s+Оракула[\s\S]{0,90}не\s+рожда\S*\s+нов/i,
