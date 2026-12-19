@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.37.1](https://github.com/iskron-ai/skills/compare/v8.37.0...v8.37.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **bridge:** oracle-engine seam — tier=person for mind/owner, assert failures surfaced, showRefs=false sanitised; pin v0.72 declarations ([#1083](https://github.com/iskron-ai/skills/issues/1083)) ([02a3de8](https://github.com/iskron-ai/skills/commit/02a3de84624c3a93045a5d2840e2d80213511138))
+
 ## [8.37.0](https://github.com/iskron-ai/skills/compare/v8.36.0...v8.37.0) (2026-12-19)
 
 
