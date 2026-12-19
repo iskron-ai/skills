@@ -142,7 +142,12 @@ async function probe(t, early, retry = false, status = 404, sendCancel = true, q
     if (retry) {
       assert.equal(oracleCalls.length, 1, "cancelled mediator must not be sent again");
       if (status === 404) assert.equal(reply.result?.isError, true);
-      else assert.match(reply.error?.message ?? "", /THE OUTCOME IS UNKNOWN/);
+      else {
+        // Sent and unsettled: the unknown-outcome text in the gateway's own shape (#13545).
+        assert.equal(reply.result?.isError, true);
+        assert.match(reply.result?.content?.[0]?.text ?? "", /THE OUTCOME IS UNKNOWN/);
+        assert.equal(reply.result?._meta?.["iskron/mediator"]?.status, "not_established");
+      }
     }
     if (sendCancel)
       assert.deepEqual(cancel?.params, { requestId: upstreamId, reason: "cancel probe" });
@@ -156,7 +161,9 @@ test("upstream oracle cancellation prevents retry after 404", (t) => probe(t, fa
 test("upstream oracle 500 preserves unknown outcome with cancellation", async (t) => {
   const normal = await probe(t, false, true, 500, false);
   const cancelled = await probe(t, false, true, 500, true);
-  assert.deepEqual(cancelled.error, normal.error);
+  const reason = (r) => r.result?._meta?.["iskron/mediator"]?.reason;
+  assert.equal(reason(normal), "http_5xx");
+  assert.equal(reason(cancelled), "cancelled", "the cancellation after send is said, not hidden");
 });
 test("upstream oracle cancellation while restored carrier holds POST", (t) =>
   probe(t, false, false, 404, true, true));

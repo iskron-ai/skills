@@ -1,4 +1,9 @@
 // Unified dispatcher for downstream narrow mediators (graph @nks/nks-dev: #12953, #12979).
+import {
+  MediatorNotEstablished,
+  notEstablishedReply,
+  stampMediatorKey,
+} from "./mediator-outcome.ts";
 import { isOracleCall, runOracleCall } from "./oracle.ts";
 import { extractInternalClientHints } from "./oracle-context.ts";
 import { isSecretaryCall, runSecretaryCall } from "./secretary.ts";
@@ -9,10 +14,17 @@ export const isMediatorCall = (msg: JsonRpcMessage): boolean =>
   isOracleCall(msg) || isSecretaryCall(msg);
 
 export const runMediatorCall = async (msg: JsonRpcMessage): Promise<JsonRpcMessage> => {
-  if (isSecretaryCall(msg)) return runSecretaryCall(msg);
-  const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
-  const hints = extractInternalClientHints(raw.client_context);
-  return withFirstTail(await runOracleCall(msg), hints.cwd);
+  // One key for the call, carried by every resend of it (mediator-outcome.ts, #13545).
+  stampMediatorKey(msg);
+  try {
+    if (isSecretaryCall(msg)) return await runSecretaryCall(msg);
+    const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
+    const hints = extractInternalClientHints(raw.client_context);
+    return withFirstTail(await runOracleCall(msg), hints.cwd);
+  } catch (e) {
+    if (e instanceof MediatorNotEstablished) return notEstablishedReply(msg.id, e);
+    throw e;
+  }
 };
 
 /** A narrow session's first oracle answer carries the human's rules and ways once (#13150). */

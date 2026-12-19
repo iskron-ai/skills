@@ -133,6 +133,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
           client_context: baseContext,
         },
         msg.id,
+        raw.idempotency_key,
       );
   if (upstreamReply && !isZeroWriteUpstreamModelFailure(upstreamReply)) {
     recordOracleTrace({

@@ -32,7 +32,6 @@ export const ENGINE_ID_FIELDS: ReadonlySet<string> = new Set([
   "relation",
   "nodeType",
   "locus",
-  "counterMember",
   "origin",
   "axis",
   "partKind",
