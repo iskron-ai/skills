@@ -5,7 +5,7 @@
 // повторяет доставку при рестарте/ECONNREFUSED и 503/502/504/429 и помечает .seen только после 2xx.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -664,4 +664,70 @@ test("watchdog-openclaw: late 2xx after stop() preserves unsent queued items in 
   assert.equal(remaining.length, 1, "only unsent B remains in outbox");
   assert.equal(remaining[0].message, "frame-B");
   assert.deepEqual(remaining[0].keys, ["id-B"]);
+});
+
+test("openclaw: identical id-less items have different durable retry keys", async (t) => {
+  const hook = await startFakeOpenClaw(t, { statuses: [503] });
+  const dir = mkdtempSync(join(tmpdir(), "openclaw-item-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "outbox.json");
+  const opts = {
+    hookUrl: `${hook.url}/hooks/agent`,
+    token: HOOK_TOKEN,
+    agentId: "main",
+    sessionKey: "test",
+    retryMs: 10000,
+    maxRetryMs: 10000,
+    timeoutMs: 1000,
+    outboxPath: path,
+    note: () => {},
+  };
+  const first = new OpenClawDeliverer(opts);
+  first.enqueue("same", [], () => {}, true);
+  await waitFor(() => hook.attempts.length === 1, "first attempt");
+  const key = hook.attempts[0].idempotencyKey;
+  assert.ok(key);
+  first.stop();
+  const second = new OpenClawDeliverer(opts);
+  t.after(() => second.stop());
+  second.adoptOutbox(
+    path,
+    () => false,
+    () => {},
+  );
+  await waitFor(() => hook.attempts.length === 2, "restored attempt");
+  assert.equal(hook.attempts[1].idempotencyKey, key);
+  await waitFor(() => !existsSync(path), "outbox drained");
+  second.enqueue("same", [], () => {}, true);
+  await waitFor(() => hook.attempts.length === 3, "new identical item");
+  assert.notEqual(hook.attempts[2].idempotencyKey, key);
+});
+
+test("openclaw: legacy outbox receives a persistent key before retry", async (t) => {
+  const hook = await startFakeOpenClaw(t, { statuses: [503] });
+  const dir = mkdtempSync(join(tmpdir(), "openclaw-legacy-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "outbox.json");
+  writeFileSync(path, JSON.stringify([{ message: "old", keys: ["id-old"] }]));
+  const d = new OpenClawDeliverer({
+    hookUrl: `${hook.url}/hooks/agent`,
+    token: HOOK_TOKEN,
+    agentId: "main",
+    sessionKey: "test",
+    retryMs: 10000,
+    maxRetryMs: 10000,
+    timeoutMs: 1000,
+    outboxPath: path,
+    note: () => {},
+  });
+  t.after(() => d.stop());
+  d.adoptOutbox(
+    path,
+    () => false,
+    () => {},
+  );
+  const saved = JSON.parse(readFileSync(path, "utf8"))[0].idempotencyKey;
+  assert.ok(saved);
+  await waitFor(() => hook.attempts.length === 1, "legacy attempt");
+  assert.equal(hook.attempts[0].idempotencyKey, saved);
 });

@@ -1,7 +1,7 @@
 // Serialized HTTP POST /hooks/agent delivery queue with durable outbox and retry
 // on network errors and 503/502/504/429/408; .seen runs strictly after 2xx
 // (graph @nks/nks-dev, nodes #13507, #13508, #13509).
-import { createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { namedFetch } from "../shared/http.ts";
 import { buildOpenClawEnvelope } from "./openclaw-format.ts";
@@ -90,14 +90,9 @@ export class OpenClawDeliverer {
     return keys.some((k) => this.hasKey(k));
   }
 
-  enqueue(
-    message: string,
-    keys: string[],
-    onDelivered: () => void,
-    persist = keys.length > 0,
-  ): void {
+  enqueue(message: string, keys: string[], onDelivered: () => void, persist = true): void {
     if (this.stopped || !message) return;
-    this.queue.push({ message, keys, persist, onDelivered });
+    this.queue.push({ message, keys, persist, onDelivered, idempotencyKey: randomUUID() });
     if (persist) this.syncOutbox();
     if (!this.running) void this.pump();
   }
@@ -137,7 +132,7 @@ export class OpenClawDeliverer {
     if (!this.outboxPath || this.discarded) return;
     const records = this.queue
       .filter((i) => i.persist)
-      .map(({ message, keys }) => ({ message, keys }));
+      .map(({ message, keys, idempotencyKey }) => ({ message, keys, idempotencyKey }));
     saveOutbox(this.outboxPath, records);
   }
 
@@ -173,9 +168,6 @@ export class OpenClawDeliverer {
     const body = JSON.stringify(
       buildOpenClawEnvelope(item.message, this.opts.agentId, this.opts.sessionKey),
     );
-    const idempotencyKey = createHash("sha256")
-      .update(JSON.stringify([this.opts.sessionKey, item.keys.length ? item.keys : item.message]))
-      .digest("hex");
     let delay = this.opts.retryMs;
     while (!this.stopped) {
       try {
@@ -184,7 +176,7 @@ export class OpenClawDeliverer {
           headers: {
             "content-type": "application/json",
             authorization: `Bearer ${this.opts.token}`,
-            "Idempotency-Key": idempotencyKey,
+            "Idempotency-Key": item.idempotencyKey,
           },
           body,
           signal: AbortSignal.timeout(this.opts.timeoutMs),

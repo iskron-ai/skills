@@ -11,6 +11,6 @@
 - `openclaw.ts`, `openclaw-args.ts`, `openclaw-format.ts`, `openclaw-http.ts`, `openclaw-outbox.ts`, `openclaw-hold.ts` — `watchdog-openclaw`: долгоживущая подкоманда под launchd для внешнего HTTP-хука OpenClaw `POST <url>/hooks/agent` (#13507, #13508, #13509). Поддерживает как самостоятельное удержание места (`--realm`, `--karta`, `--name`) независимо от рестарта OpenClaw, так и прицепление к локальному сокету моста/демона; включает полные поля карточек `ask` (`form`, `options`, `recommendation`), держит долговечный outbox на диске (переживает `SIGTERM`/`SIGKILL` самого `watchdog-openclaw` во время `503`), повторяет доставку при сетевом отказе и 503/502/504/429/408 и помечает `.seen` только после 2xx. Проба — `standing-openclaw.test.mjs`.
 - `words.ts` — доступ к словам сторожей на языке сессии (#6080); сами слова — `js/delivery/words/watchdog.ts`.
 
-OpenClaw получает стабильный `Idempotency-Key` для повторов кадра; после 2xx `.seen` записывается до удаления outbox и журнала. При падении до записи `.seen` возможна повторная доставка, которую получатель может устранить по ключу.
+OpenClaw получает отдельный `Idempotency-Key` записи outbox, сохранённый для повторов и рестарта; старые записи получают ключ при загрузке. После 2xx `.seen` записывается до удаления outbox и журнала. При падении до записи `.seen` возможна повторная доставка, которую получатель может устранить по ключу.
 
 Пробы — `js/tests/standing.test.mjs` (`make test-watchdog`), устаревшие сторожа нативного транспорта — `js/tests/watchdog-legacy.test.mjs`.
