@@ -1,11 +1,11 @@
-// Bundle v1 entry (graph @nks/nks-dev: #13312, #13345, #13357, #13469, #13470).
+// Bundle v1 entry (graph @nks/nks-dev: #13312, #13345, #13357, #13469, #13470, #13536, #13537).
 import { randomUUID } from "node:crypto";
 
-import { envName, method } from "../delivery/index.ts";
+import { envName, method, sanitizeMediatorProse } from "../delivery/index.ts";
 import { lang } from "../shared/lang.ts";
-import { envOf } from "../shared/scope.ts";
 import { mapOracleModelError } from "./mediator-quota.ts";
-import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
+import { markPendingTurnAnswered, type PendingTurnWatermark } from "./memory-turn-ledger.ts";
+import { isMindRealm } from "./mind-fence.ts";
 import {
   type OracleClientContext,
   type OracleSessionContext,
@@ -15,23 +15,26 @@ import {
 import type { TraceEvent } from "./oracle-engine-api.d.mts";
 import { withOracleCancellation } from "./oracle-engine-cancel.ts";
 import { engineGraphTransport } from "./oracle-engine-graph.ts";
-import { buildCallerStanding, loadOracleBundle } from "./oracle-engine-load.ts";
+import { buildCallerStanding, loadOracleBundle, oracleEnginePath } from "./oracle-engine-load.ts";
 import { engineModelPort } from "./oracle-engine-model.ts";
 import {
   assertSuccessResult,
   buildEngineTelemetry,
+  engineFailureText,
   isRoutingReceipt,
+  supportSeqsOf,
   usedModelsOf,
   writtenNodesOf,
 } from "./oracle-engine-result.ts";
+import { engineSurfaceStructured } from "./oracle-engine-surface.ts";
 import { QuotaExhaustedError } from "./oracle-router.ts";
 import { extractRefs, recordOracleTrace } from "./oracle-schemas.ts";
+import { livePersonAttested, turnPersonAttested } from "./turn-person.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
 const BUDGET = { maxGraphReads: 32, maxModelCalls: 24, maxOutputTokens: 24576 };
 
-export const oracleEnginePath = (): string | undefined =>
-  envOf(envName("ORACLE_ENGINE_PATH")) || undefined;
+export { oracleEnginePath };
 
 export function localOracleReply(
   ...[path, input, id, opts]: Parameters<typeof localOracleReplyInner>
@@ -62,6 +65,8 @@ async function localOracleReplyInner(
     ledgerSid: string | null | undefined;
     combinedInquiry: string;
     mindTarget?: boolean;
+    /** the recorded turn a memory flush writes; absent on a live tool call */
+    turn?: PendingTurnWatermark;
     signal?: AbortSignal;
   },
 ): Promise<JsonRpcMessage> {
@@ -82,6 +87,10 @@ async function localOracleReplyInner(
       skills: bundle.ORACLE_ENGINE_MICRO_SKILLS,
       prompts: bundle.TACT_PROMPT_CATALOG,
     });
+    const confirmedMind =
+      input.client_context.actor_tier === "root" &&
+      (await isMindRealm(input.realm, { failClosedShort: false }));
+    const { provenance } = input;
     const trace: TraceEvent[] = [];
     const result = await engine.run(
       {
@@ -89,10 +98,17 @@ async function localOracleReplyInner(
         realm: input.realm,
         what: input.what,
         why: input.why,
-        provenance: input.provenance,
+        provenance,
         language: lang(),
         showRefs: input.show_refs,
-        callerStanding: buildCallerStanding(input, !opts.mindTarget),
+        callerStanding: buildCallerStanding(input, {
+          allowWrite: !opts.mindTarget,
+          isMind: confirmedMind,
+          personAttested: opts.turn
+            ? turnPersonAttested(opts.effectiveAuthDir, opts.ledgerSid, opts.turn)
+            : opts.trigger === "tool" &&
+              livePersonAttested(opts.effectiveAuthDir, input.context.dir, opts.ledgerSid),
+        }),
       },
       {
         signal: opts.signal ?? new AbortController().signal,
@@ -101,32 +117,38 @@ async function localOracleReplyInner(
       },
     );
     if (!isRoutingReceipt(result.routing)) throw new Error("missing RoutingReceipt in result");
-    if (result.kind === "failed" || result.kind === "unsupported" || result.kind === "cancelled") {
+    const errText = engineFailureText(result, trace);
+    if (errText !== null) {
       return {
         jsonrpc: "2.0",
         id,
         result: {
           isError: true,
-          content: [{ type: "text", text: `${result.code}: ${result.message}` }],
-          structuredContent: result,
+          content: [{ type: "text", text: sanitizeMediatorProse(errText, input.show_refs) }],
+          structuredContent: engineSurfaceStructured(result, input.show_refs),
         },
       };
     }
     const ok = assertSuccessResult(result);
+    const displayText = sanitizeMediatorProse(ok.text, input.show_refs);
+    const out = engineSurfaceStructured(
+      displayText === ok.text ? ok : { ...ok, text: displayText },
+      input.show_refs,
+    );
     const usedModels = usedModelsOf(trace, ok.trace);
     if (opts.trigger === "tool")
       markPendingTurnAnswered(opts.effectiveAuthDir, input.context.dir, opts.ledgerSid);
     const nowIso = new Date().toISOString();
-    if (ok.text)
+    if (displayText)
       saveOracleTurn(input.context.sessionKey, {
         at: nowIso,
         mode: ok.kind,
         model: usedModels.join("->") || `engine; route=${ok.routing.route_id}`,
         intent: opts.combinedInquiry,
-        ...(input.provenance ? { provenance: input.provenance } : {}),
-        readNodes: extractRefs(ok.text),
+        ...(provenance ? { provenance } : {}),
+        readNodes: [...new Set([...extractRefs(ok.text), ...supportSeqsOf(ok)])],
         writtenNodes: writtenNodesOf(ok),
-        answer: ok.text.slice(0, 1200),
+        answer: displayText.slice(0, 1200),
       });
     const telemetry = buildEngineTelemetry(
       ok,
@@ -145,14 +167,17 @@ async function localOracleReplyInner(
       jsonrpc: "2.0",
       id,
       result: {
-        content: [{ type: "text", text: ok.text }],
-        structuredContent: ok,
-        _meta: { [method("mediator")]: telemetry },
+        content: [{ type: "text", text: displayText }],
+        structuredContent: out,
+        _meta: { [method("mediator")]: engineSurfaceStructured(telemetry, input.show_refs) },
       },
     };
   } catch (e) {
     if (e instanceof QuotaExhaustedError) return mapOracleModelError(id, e);
-    const text = `${envName("ORACLE_ENGINE_PATH")}=${path}: ${String(e)}`;
+    const text = sanitizeMediatorProse(
+      `${envName("ORACLE_ENGINE_PATH")}=${path}: ${String(e)}`,
+      input.show_refs,
+    );
     return { jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text }] } };
   }
 }

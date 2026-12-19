@@ -31,10 +31,12 @@ import { callTool } from "./call.ts";
 import { CFG } from "./config.ts";
 import { dshPerson } from "./dsh-person-host.ts";
 import { triggerDaemonMemorySync } from "./memory-sync.ts";
+import { oracleEnginePath } from "./oracle-engine-load.ts";
 import { otherRealm } from "./realms.ts";
 import type { BridgeSession } from "./session.ts";
 import { handleSessionHook, isClaudeHumanPrompt } from "./session-hook-host.ts";
 import { state } from "./transport.ts";
+import { recordTurnEnd } from "./turn-person.ts";
 
 const syncedOriginHolons = new Set<string>();
 
@@ -163,6 +165,9 @@ export function handleDaemonHook(
           authDir,
         );
   if (isNarrowMediatorCaps(effectiveCaps)) {
+    // Claude Code's own end of turn closes the window of the human's word (turn-person.ts).
+    if (life.event === "Stop" && sessionId && oracleEnginePath())
+      recordTurnEnd(authDir, sessionId, new Date().toISOString());
     if (
       (life.event === "UserPromptSubmit" &&
         (life.harness !== "claude-code" || isClaudeHumanPrompt(life))) ||
