@@ -84,6 +84,7 @@ var SERVER_URLS = {
   en: "https://mcp.iskron.ai/"
 };
 var DEFAULT_SERVER_URL = SERVER_URLS[DEFAULT_LANG];
+var OPENCLAW_SESSION_KEY = `agent:main:${PRODUCT}`;
 
 // js/delivery/protocol.ts
 var TOOL_PREFIX = `${PRODUCT}_`;
@@ -583,7 +584,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.36.0";
+var VERSION = "8.37.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -4293,19 +4294,19 @@ async function listTools(b) {
 function textOf2(result) {
   return resultToContent(result).map((c) => c.type === "text" ? c.text : "[image]").join("\n");
 }
-async function applyList(state3, list, askedAt, reload) {
-  if (!listReplaces(askedAt, state3.askedAt)) return "older";
-  const was = { listed: state3.listed, askedAt: state3.askedAt, source: state3.source };
-  Object.assign(state3, { askedAt, source: words(OPENCODE).fromServer() });
-  if (JSON.stringify(list) === JSON.stringify(state3.listed)) {
+async function applyList(state4, list, askedAt, reload) {
+  if (!listReplaces(askedAt, state4.askedAt)) return "older";
+  const was = { listed: state4.listed, askedAt: state4.askedAt, source: state4.source };
+  Object.assign(state4, { askedAt, source: words(OPENCODE).fromServer() });
+  if (JSON.stringify(list) === JSON.stringify(state4.listed)) {
     writeCache(list, askedAt);
     return "same";
   }
-  state3.listed = list;
+  state4.listed = list;
   try {
     await reload();
   } catch (e) {
-    if (state3.askedAt === askedAt && state3.listed === list) Object.assign(state3, was);
+    if (state4.askedAt === askedAt && state4.listed === list) Object.assign(state4, was);
     throw e;
   }
   writeCache(list, askedAt);
@@ -6855,11 +6856,11 @@ function releaseAuthLock(owns) {
   } catch {
   }
 }
-var tabMarkPath = (state3) => `${authLockPath()}.tab-${state3}`;
-function claimTab(state3) {
+var tabMarkPath = (state4) => `${authLockPath()}.tab-${state4}`;
+function claimTab(state4) {
   try {
     mkdirSync10(CFG.authDir, { recursive: true, mode: 448 });
-    writeFileSync14(tabMarkPath(state3), "", { flag: "wx", mode: 384 });
+    writeFileSync14(tabMarkPath(state4), "", { flag: "wx", mode: 384 });
     return true;
   } catch {
     return false;
@@ -7025,10 +7026,10 @@ async function registerDeviceClient(meta, redirectUri) {
 // js/bridge/oauth/devicehandout.ts
 import { readFileSync as readFileSync22, renameSync as renameSync7, writeFileSync as writeFileSync15 } from "node:fs";
 var freshPath = () => `${authLockPath()}.device`;
-function callerCode(state3) {
+function callerCode(state4) {
   try {
     const f = JSON.parse(readFileSync22(freshPath(), "utf8"));
-    return state3 && f.state === state3 ? f.code : void 0;
+    return state4 && f.state === state4 ? f.code : void 0;
   } catch {
     return void 0;
   }
@@ -7053,10 +7054,10 @@ async function renewed(meta, l, stale) {
   const fresh = { ...code2, interval_ms: Math.max(code2.interval_ms, stale.interval_ms) };
   return keepCallerCode(l.state, fresh) ? fresh : alive2(stale);
 }
-function keepCallerCode(state3, code2) {
+function keepCallerCode(state4, code2) {
   const tmp = `${freshPath()}.tmp-${process.pid}`;
   try {
-    writeFileSync15(tmp, JSON.stringify({ state: state3, code: code2 }), { mode: 384 });
+    writeFileSync15(tmp, JSON.stringify({ state: state4, code: code2 }), { mode: 384 });
     renameSync7(tmp, freshPath());
     return true;
   } catch (e) {
@@ -7064,8 +7065,8 @@ function keepCallerCode(state3, code2) {
     return false;
   }
 }
-function callerCodeDead(state3, dead) {
-  if (callerCode(state3)?.device_code === dead.device_code) keepCallerCode(state3, dead);
+function callerCodeDead(state4, dead) {
+  if (callerCode(state4)?.device_code === dead.device_code) keepCallerCode(state4, dead);
 }
 
 // js/bridge/oauth/discovery.ts
@@ -7721,6 +7722,57 @@ function runFlow(meta, cb, login, openTab, renew = true) {
   return device.first;
 }
 
+// js/bridge/gatestay.ts
+var LIMIT_MS = ((v) => Number.isFinite(v) && v > 0 ? v : 2e4)(
+  Number(process.env[envName("BRIDGE_RETURN_LIMIT_MS")])
+);
+var S5 = scoped(() => ({
+  stay: null,
+  /** When the current stay began, and the time at the gate before it. */
+  from: 0,
+  spent: 0,
+  asking: /* @__PURE__ */ new Set()
+}));
+var tell = () => {
+  for (const ask2 of [...S5.asking]) ask2();
+};
+function stayAt(left) {
+  const now2 = Date.now();
+  if (S5.stay) S5.spent += now2 - S5.from;
+  const me = { left };
+  S5.stay = me;
+  S5.from = now2;
+  tell();
+  return () => {
+    if (S5.stay !== me) return;
+    S5.spent += Date.now() - S5.from;
+    S5.stay = null;
+    tell();
+  };
+}
+
+// js/bridge/oracle-engine-cancel.ts
+var state = scoped(() => ({
+  calls: /* @__PURE__ */ new Map(),
+  upstream: /* @__PURE__ */ new Map(),
+  callers: /* @__PURE__ */ new Map(),
+  dispatched: /* @__PURE__ */ new Set(),
+  pending: /* @__PURE__ */ new Map()
+}));
+var OracleCancelled = class extends Error {
+};
+var isOracleCancelled = (id) => id != null && !!state.pending.get(id)?.cancelled;
+function checkOracleCancellation(id) {
+  if (isOracleCancelled(id)) throw new OracleCancelled();
+}
+function guardOracleDispatch(id) {
+  if (typeof id !== "string") return;
+  const caller = state.callers.get(id);
+  if (caller == null) return;
+  checkOracleCancellation(caller);
+  state.dispatched.add(id);
+}
+
 // js/bridge/preinitialize.ts
 var g = scoped(() => ({
   phase: "inactive",
@@ -7776,13 +7828,13 @@ function ownPlaceEnd(msg, name, action) {
 }
 
 // js/bridge/restoredmark.ts
-var state = scoped(() => ({ pending: 0, serial: 0, active: null }));
+var state2 = scoped(() => ({ pending: 0, serial: 0, active: null }));
 async function withRestoredCarrier(run, request) {
   let serial = 0;
   let sent = false;
   let release2;
   const deadline = Date.now() + CFG.timeoutMs;
-  while (state.active) {
+  while (state2.active) {
     const remaining = deadline - Date.now();
     if (remaining <= 0)
       throw new UpstreamError(
@@ -7794,7 +7846,7 @@ async function withRestoredCarrier(run, request) {
     let timer;
     try {
       await Promise.race([
-        state.active,
+        state2.active,
         new Promise((_, reject) => {
           timer = setTimeout(
             () => reject(
@@ -7813,9 +7865,9 @@ async function withRestoredCarrier(run, request) {
       if (timer) clearTimeout(timer);
     }
   }
-  if (state.pending) {
-    serial = state.pending;
-    state.active = new Promise((resolve16) => {
+  if (state2.pending) {
+    serial = state2.pending;
+    state2.active = new Promise((resolve16) => {
       release2 = resolve16;
     });
   }
@@ -7826,8 +7878,8 @@ async function withRestoredCarrier(run, request) {
         return !!serial;
       },
       answer(message) {
-        if (sent && request.id !== void 0 && message.id === request.id && (message.result !== void 0 || message.error !== void 0) && state.pending === serial)
-          state.pending = 0;
+        if (sent && request.id !== void 0 && message.id === request.id && (message.result !== void 0 || message.error !== void 0) && state2.pending === serial)
+          state2.pending = 0;
       }
     };
     for (; ; ) {
@@ -7844,39 +7896,10 @@ async function withRestoredCarrier(run, request) {
     }
   } finally {
     if (serial) {
-      state.active = null;
+      state2.active = null;
       release2?.();
     }
   }
-}
-
-// js/bridge/gatestay.ts
-var LIMIT_MS = ((v) => Number.isFinite(v) && v > 0 ? v : 2e4)(
-  Number(process.env[envName("BRIDGE_RETURN_LIMIT_MS")])
-);
-var S5 = scoped(() => ({
-  stay: null,
-  /** When the current stay began, and the time at the gate before it. */
-  from: 0,
-  spent: 0,
-  asking: /* @__PURE__ */ new Set()
-}));
-var tell = () => {
-  for (const ask2 of [...S5.asking]) ask2();
-};
-function stayAt(left) {
-  const now2 = Date.now();
-  if (S5.stay) S5.spent += now2 - S5.from;
-  const me = { left };
-  S5.stay = me;
-  S5.from = now2;
-  tell();
-  return () => {
-    if (S5.stay !== me) return;
-    S5.spent += Date.now() - S5.from;
-    S5.stay = null;
-    tell();
-  };
 }
 
 // js/bridge/returngate.ts
@@ -8157,6 +8180,20 @@ function toldTrim(doing) {
   for (const d of told) if (told.size > MAX) told.delete(d);
 }
 
+// js/bridge/tls-refusals.ts
+var TLS_REFUSALS = /* @__PURE__ */ new Set([
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UNABLE_TO_GET_ISSUER_CERT",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "CERT_HAS_EXPIRED",
+  "CERT_NOT_YET_VALID",
+  "CERT_UNTRUSTED",
+  "CERT_REVOKED",
+  "ERR_TLS_CERT_ALTNAME_INVALID"
+]);
+
 // js/shared/toolreads.ts
 var READ_TOOLS2 = new Set(["look", "orient", "search", "semantic_search"].map(tool));
 var READ_ACTIONS = {
@@ -8247,7 +8284,7 @@ function unnamedSeatRefusal(msg) {
 }
 
 // js/bridge/transport.ts
-var state2 = scoped(() => ({
+var state3 = scoped(() => ({
   sessionId: null,
   confirmedSession: null,
   // survives a failed reopen
@@ -8288,21 +8325,21 @@ function noteSessionChange(oldId, newId) {
     hearLater(words(SESSION_CHANGE).changed(oldId.slice(-8), newId?.slice(-8) ?? "?"));
 }
 async function throughReturn(knock, opens = false) {
-  const back = !opens && !!state2.sessionId && state2.returned === state2.sessionId;
+  const back = !opens && !!state3.sessionId && state3.returned === state3.sessionId;
   const got = await throughGate(CFG.serverUrl, knock, back ? "tail" : "return");
-  state2.returned = state2.sessionId === state2.goneSession ? null : state2.sessionId;
+  state3.returned = state3.sessionId === state3.goneSession ? null : state3.sessionId;
   return got;
 }
 function letGo(why) {
-  const id = state2.sessionId;
-  state2.sessionId = null;
-  state2.sessionToken = null;
-  state2.returned = null;
-  if (!id || id === state2.goneSession) return Promise.resolve();
-  return closeSession({ id, token: bearer(), protocolVersion: state2.protocolVersion }, why);
+  const id = state3.sessionId;
+  state3.sessionId = null;
+  state3.sessionToken = null;
+  state3.returned = null;
+  if (!id || id === state3.goneSession) return Promise.resolve();
+  return closeSession({ id, token: bearer(), protocolVersion: state3.protocolVersion }, why);
 }
 function standingHeader() {
-  const s = state2.standing;
+  const s = state3.standing;
   if (!s?.realm || s.karta == null || !s.name) return null;
   const h = `${s.realm} ${s.karta} ${s.name}`;
   if (!/^[\x21-\x7e]+ [\x21-\x7e]+ [\x21-\x7e]+$/.test(h)) return null;
@@ -8325,18 +8362,6 @@ async function* sseEvents(body) {
     }
   }
 }
-var TLS_REFUSALS = /* @__PURE__ */ new Set([
-  "DEPTH_ZERO_SELF_SIGNED_CERT",
-  "SELF_SIGNED_CERT_IN_CHAIN",
-  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
-  "UNABLE_TO_GET_ISSUER_CERT",
-  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
-  "CERT_HAS_EXPIRED",
-  "CERT_NOT_YET_VALID",
-  "CERT_UNTRUSTED",
-  "CERT_REVOKED",
-  "ERR_TLS_CERT_ALTNAME_INVALID"
-]);
 var bearer = () => CFG.pat ?? loadStore2().tokens?.access_token ?? null;
 var seatLeft = () => false;
 var seatLeftJudgedBy = (judge) => {
@@ -8344,34 +8369,37 @@ var seatLeftJudgedBy = (judge) => {
 };
 var NO_CARRIER = { carry: () => false, answer: () => {
 } };
-var post2 = async (msg, heard, internal = false) => {
+var post2 = async (msg, heard, internal = false, requestHeaders, signal2) => {
   if (msg.method !== "initialize" && !unnamedSeatRefusal(msg)) await awaitPreinitialize();
   return withCapabilities(
     msg,
     heard,
-    (m, h, caps) => internal ? postOnceInner(m, h, caps, NO_CARRIER) : postOnce(m, h, caps)
+    (m, h, caps) => internal ? postOnceInner(m, h, caps, NO_CARRIER, requestHeaders, signal2) : postOnce(m, h, caps, requestHeaders, signal2)
   );
 };
-async function postOnce(msg, heard, caps) {
-  await withRestoredCarrier((carrier) => postOnceInner(msg, heard, caps, carrier), msg);
+async function postOnce(msg, heard, caps, requestHeaders, signal2) {
+  await withRestoredCarrier(
+    (carrier) => postOnceInner(msg, heard, caps, carrier, requestHeaders, signal2),
+    msg
+  );
 }
-async function postOnceInner(msg, heard, caps, carrier) {
+async function postOnceInner(msg, heard, caps, carrier, requestHeaders, signal2) {
   let answered2 = false;
   let boundByHeader = null;
   let answerSession = null;
   const noteBinding = (answer) => {
     if (!boundByHeader || !boundByHandshake(answer)) return;
-    if (standingHeader() !== boundByHeader || state2.places.length > 0) return;
-    if (seatLeft() || needsSecretarySync(state2.standing)) return;
-    if (!answerSession || state2.sessionId !== answerSession) return;
-    boundByHeaderSign(state2);
+    if (standingHeader() !== boundByHeader || state3.places.length > 0) return;
+    if (seatLeft() || needsSecretarySync(state3.standing)) return;
+    if (!answerSession || state3.sessionId !== answerSession) return;
+    boundByHeaderSign(state3);
   };
   const onMessage = (m) => {
     carrier.answer(m);
     if (msg.method && msg.id !== void 0 && m.id === msg.id) answered2 = true;
-    if (answerSession && answerSession === state2.sessionId && msg.id !== void 0 && m.id === msg.id && (msg.method !== "initialize" || !!m.result && !m.error)) {
-      noteSessionChange(state2.confirmedSession, answerSession);
-      state2.confirmedSession = answerSession;
+    if (answerSession && answerSession === state3.sessionId && msg.id !== void 0 && m.id === msg.id && (msg.method !== "initialize" || !!m.result && !m.error)) {
+      noteSessionChange(state3.confirmedSession, answerSession);
+      state3.confirmedSession = answerSession;
     }
     if (boundByHeader && msg.id !== void 0 && m.id === msg.id) noteBinding(m);
     if (isListChanged(m)) heardListChanged(msg, emit);
@@ -8391,7 +8419,8 @@ async function postOnceInner(msg, heard, caps, carrier) {
   if (unnamed) return void onMessage(unnamed);
   const headers2 = {
     "content-type": "application/json",
-    accept: "application/json, text/event-stream"
+    accept: "application/json, text/event-stream",
+    ...requestHeaders
   };
   const locale = SERVER_LOCALE[lang()];
   if (locale) headers2["accept-language"] = locale;
@@ -8402,24 +8431,25 @@ async function postOnceInner(msg, heard, caps, carrier) {
   const gate = admit();
   if (gate.refused) throw new DownError(null, UpstreamError.NOT_SENT, false, gate.waitMs);
   const isInit = msg?.method === "initialize";
-  if (isInit && state2.sessionId) {
-    log(`initialize under a held session id (${state2.sessionId}) — sent without it`);
+  if (isInit && state3.sessionId) {
+    log(`initialize under a held session id (${state3.sessionId}) — sent without it`);
     void letGo("the harness re-initialized");
   }
-  const sentSession = state2.sessionId;
+  const sentSession = state3.sessionId;
   if (sentSession) headers2["mcp-session-id"] = sentSession;
-  if (state2.protocolVersion) headers2["mcp-protocol-version"] = state2.protocolVersion;
+  if (state3.protocolVersion) headers2["mcp-protocol-version"] = state3.protocolVersion;
   boundByHeader = isInit ? standingHeader() : null;
   if (boundByHeader) headers2["x-nks-standing"] = boundByHeader;
   if (caps) headers2[CAPABILITIES_HEADER] = caps;
   const sent = isInit ? { ...msg, params: withHintsAsked(withFieldsAsked(msg.params)) } : msg;
   const reqTimeoutMs = requestTimeoutMs(msg);
   const send2 = () => {
+    guardOracleDispatch(msg.id);
     return namedFetch(CFG.serverUrl, {
       method: "POST",
       headers: carrier.carry() ? { ...headers2, "x-context-restored": "1" } : headers2,
       body: JSON.stringify(sent),
-      signal: AbortSignal.timeout(reqTimeoutMs)
+      signal: signal2 ? AbortSignal.any([signal2, AbortSignal.timeout(reqTimeoutMs)]) : AbortSignal.timeout(reqTimeoutMs)
     });
   };
   let res;
@@ -8432,6 +8462,10 @@ async function postOnceInner(msg, heard, caps, carrier) {
       return send2();
     });
   } catch (e) {
+    if (e instanceof OracleCancelled || signal2?.aborted) {
+      gate.knock.release();
+      throw e;
+    }
     const err = e;
     const timedOut = err.name === "TimeoutError";
     const code2 = errorCode(e);
@@ -8469,24 +8503,24 @@ async function postOnceInner(msg, heard, caps, carrier) {
   }
   if (res.status === 404 && sentSession) {
     res.body?.cancel?.();
-    state2.goneSession = sentSession;
-    if (state2.returned === sentSession) state2.returned = null;
+    state3.goneSession = sentSession;
+    if (state3.returned === sentSession) state3.returned = null;
     throw new UpstreamError("session expired upstream", "session", null, UpstreamError.NOT_SENT);
   }
   const sid = res.headers.get("mcp-session-id");
-  if (sid && (isInit || sentSession === state2.sessionId)) {
-    if (sid !== state2.sessionId && !isInit) {
+  if (sid && (isInit || sentSession === state3.sessionId)) {
+    if (sid !== state3.sessionId && !isInit) {
       log(
-        `upstream replaced the session mid-call (${state2.sessionId} -> ${sid}) — this call may have gone unattributed`
+        `upstream replaced the session mid-call (${state3.sessionId} -> ${sid}) — this call may have gone unattributed`
       );
     }
-    if (sid !== state2.sessionId) {
+    if (sid !== state3.sessionId) {
       noteOpened(sid);
     }
-    state2.sessionId = sid;
-    state2.sessionToken = token;
+    state3.sessionId = sid;
+    state3.sessionToken = token;
   }
-  answerSession = sid ?? sentSession ?? state2.sessionId;
+  answerSession = sid ?? sentSession ?? state3.sessionId;
   if (res.status === 202 || res.status === 204) {
     requireAnswer();
     return;
@@ -8538,13 +8572,13 @@ async function reinitialize() {
   if (reinit.inFlight) return reinit.inFlight;
   reinit.inFlight = (async () => {
     try {
-      if (!state2.initParams) throw new UpstreamError("session lost before initialize", "session");
+      if (!state3.initParams) throw new UpstreamError("session lost before initialize", "session");
       log("upstream session lost — re-initializing transparently");
       void letGo("re-initialize");
-      const id = `${ID_PREFIX}bridge-reinit-${++state2.reinitCounter}`;
+      const id = `${ID_PREFIX}bridge-reinit-${++state3.reinitCounter}`;
       let result = null;
       await throughReturn(
-        () => post2({ jsonrpc: "2.0", id, method: "initialize", params: state2.initParams }, (m) => {
+        () => post2({ jsonrpc: "2.0", id, method: "initialize", params: state3.initParams }, (m) => {
           if (m.id === id) result = m;
         }),
         true
@@ -8556,11 +8590,11 @@ async function reinitialize() {
           "session"
         );
       }
-      if (got.result?.protocolVersion) state2.protocolVersion = got.result.protocolVersion;
+      if (got.result?.protocolVersion) state3.protocolVersion = got.result.protocolVersion;
       if (got.result) saveServerCache({ init: got.result });
       await post2({ jsonrpc: "2.0", method: "notifications/initialized" }, () => {
       });
-      log(`session re-established (${state2.sessionId || "no session id"})`);
+      log(`session re-established (${state3.sessionId || "no session id"})`);
       for (const hook of reinitHooks) void hook();
     } finally {
       reinit.inFlight = null;
@@ -8837,7 +8871,7 @@ function spawnReceipt(structured, expected, identity) {
 }
 
 // js/bridge/client.ts
-var clientInfo = () => state2.initParams?.clientInfo;
+var clientInfo = () => state3.initParams?.clientInfo;
 function harnessName() {
   const info = clientInfo();
   return typeof info?.name === "string" ? info.name : "";
@@ -8878,7 +8912,7 @@ function dropExtra(key, reason2, forget2, as, ended2 = false) {
   p.door.close();
   if (forget2) {
     dropHoldRecord(key);
-    state2.places = state2.places.filter((s) => keyOfPlace(s) !== key);
+    state3.places = state3.places.filter((s) => keyOfPlace(s) !== key);
   }
   standingLog(`released ${key}: ${reason2}${forget2 ? " (record dropped)" : ""}`);
   if (!handoverReason())
@@ -8887,7 +8921,7 @@ function dropExtra(key, reason2, forget2, as, ended2 = false) {
 function dropAllExtras(reason2, forget2, own = false, ended2 = false) {
   for (const k of [...extras.keys()])
     dropExtra(k, reason2, forget2, own || ended2 ? "own" : void 0, ended2);
-  if (forget2) state2.places = [];
+  if (forget2) state3.places = [];
 }
 
 // js/bridge/refusal.ts
@@ -10014,7 +10048,7 @@ async function yieldPlace(key, url, code2) {
     await own;
     if (H2.currentUrl !== url) return;
   }
-  const s = state2.standing;
+  const s = state3.standing;
   const beside = B2.beside;
   if (await takenBySession(key, url)) {
     if (ledKey() !== key) return;
@@ -10028,7 +10062,7 @@ async function yieldPlace(key, url, code2) {
   const base = baseOf2(s.realm, s.karta, name);
   announceEvicted(code2, holdWords().evictedBeside(code2, name, base));
   F.failed = null;
-  await besideAndSay(key, s, name, base, beside, [...state2.places]);
+  await besideAndSay(key, s, name, base, beside, [...state3.places]);
 }
 async function besideAndSay(key, s, name, base, beside, extras3, once2 = false) {
   const r = await standBeside(key, s, name, beside, once2);
@@ -10068,11 +10102,11 @@ whenEvicted((key, url, code2) => {
 
 // js/bridge/standing.ts
 var seatLeft2 = () => {
-  const s = state2.standing;
+  const s = state3.standing;
   return !!s && isParked(s.realm, s.karta, s.name ?? "");
 };
 seatLeftJudgedBy(seatLeft2);
-mainSeatIdBy(() => state2.standing ? standingIdIn(state2.standing.realm) : null);
+mainSeatIdBy(() => state3.standing ? standingIdIn(state3.standing.realm) : null);
 var R4 = scoped(() => ({ inFlight: null }));
 
 // js/bridge/oracle-context.ts
@@ -10173,26 +10207,29 @@ function slotOf(v) {
     ...backup !== void 0 ? { backup_model: backup } : {}
   };
 }
+function slotMapOf(raw) {
+  const map = rowOf(raw);
+  if (!map) return void 0;
+  const parsed = {};
+  for (const key of COMPANION_SLOT_NAMES) {
+    const s = slotOf(map[key]);
+    if (s) parsed[key] = s;
+  }
+  return Object.keys(parsed).length > 0 ? parsed : void 0;
+}
 function companionProfileOf(v) {
   const x = rowOf(v);
   if (!x || Array.isArray(x.choices)) return null;
   const inner = rowOf(x.companion) ?? rowOf(x.data) ?? x;
   const fm = str2(inner.flow_mode);
   const rootModel = nullableStr(inner.model);
-  const rawSlots = rowOf(inner.slots);
-  let slots;
-  if (rawSlots) {
-    const parsed = {};
-    for (const key of COMPANION_SLOT_NAMES) {
-      const s = slotOf(rawSlots[key]);
-      if (s) parsed[key] = s;
-    }
-    if (Object.keys(parsed).length > 0) slots = parsed;
-  }
+  const slots = slotMapOf(inner.slots);
+  const defaults = slotMapOf(inner.defaults);
   return {
     ...fm === "mediated" || fm === "classic" ? { flow_mode: fm } : {},
     ...rootModel !== void 0 ? { model: rootModel } : {},
-    ...slots ? { slots } : {}
+    ...slots ? { slots } : {},
+    ...defaults ? { defaults } : {}
   };
 }
 function myCompanion(base, init) {
@@ -10737,14 +10774,14 @@ function buildOracleContext(argRealm, argCwd, explicitTranscript) {
   const bound2 = findBindingUpward(dir, COVER, CFG.authDir);
   const binding = bound2?.data ?? {};
   const explicitRealm = typeof argRealm === "string" && argRealm.trim() ? argRealm.trim() : null;
-  const realm = explicitRealm ?? binding.graph ?? state2.standing?.realm ?? null;
+  const realm = explicitRealm ?? binding.graph ?? state3.standing?.realm ?? null;
   const matchesBinding = !explicitRealm || Boolean(binding.graph && sameOracleRealm(explicitRealm, binding.graph));
   const matchesStanding = Boolean(
-    state2.standing?.realm && realm && sameOracleRealm(realm, state2.standing.realm)
+    state3.standing?.realm && realm && sameOracleRealm(realm, state3.standing.realm)
   );
   const holon = matchesBinding ? binding.holon ?? null : null;
-  const role2 = (matchesBinding ? binding.agent_role : void 0) ?? (matchesStanding && state2.standing?.karta != null ? String(state2.standing.karta) : null);
-  const seat = matchesStanding && state2.standing?.name ? `${state2.standing.realm} #${state2.standing.karta} ${state2.standing.name}` : null;
+  const role2 = (matchesBinding ? binding.agent_role : void 0) ?? (matchesStanding && state3.standing?.karta != null ? String(state3.standing.karta) : null);
+  const seat = matchesStanding && state3.standing?.name ? `${state3.standing.realm} #${state3.standing.karta} ${state3.standing.name}` : null;
   const tw = readHarnessTranscriptWindow(explicitTranscript, dir);
   const claudeTranscript = !sessionOfBridge() ? discoverClaudeProjectTranscript(dir, envOf(envName("HARNESS_SESSION"))?.trim()) : null;
   const harnessSessionId = sessionOfBridge() || (claudeTranscript ? basename5(claudeTranscript, ".jsonl") : null);
@@ -10824,9 +10861,9 @@ function shouldFilterThroughSecretary(data) {
   if (!hasSecretary() || CFG.capabilities?.has("case")) return false;
   const targetSeat = data.kind === "frame" && typeof data.frame?.realm === "string" ? {
     realm: data.frame.realm,
-    karta: data.frame.karta_seq ?? state2.standing?.karta,
-    name: typeof data.frame.to_standing === "string" ? data.frame.to_standing.replace(/^.*:/, "") : state2.standing?.name
-  } : state2.standing;
+    karta: data.frame.karta_seq ?? state3.standing?.karta,
+    name: typeof data.frame.to_standing === "string" ? data.frame.to_standing.replace(/^.*:/, "") : state3.standing?.name
+  } : state3.standing;
   if (isServerScreened(targetSeat)) return false;
   if (data.secretaryDelivery) return false;
   if (data.kind === "frame") {
@@ -10902,7 +10939,7 @@ async function flushInboundBatch() {
   if (!current || !current.items.length) return;
   const started = Date.now();
   const P4 = words(SECRETARY_PROMPTS);
-  const mySeat = state2.standing?.name ?? "";
+  const mySeat = state3.standing?.name ?? "";
   const active = current.items.filter((it) => !(mySeat && it.author === mySeat && !it.fromPerson));
   if (!active.length) return;
   const hasHuman = active.some((it) => it.fromPerson);
@@ -11113,7 +11150,7 @@ function letGo2(holder, keepFor, reason2, statusUrl2 = null) {
 
 // js/bridge/hold.ts
 function keyFor() {
-  const s = state2.standing;
+  const s = state3.standing;
   return s ? keyOf(s.realm, s.karta, s.name ?? "") : ENV_KEY;
 }
 var ledKey = () => H2.currentKey;
@@ -11122,7 +11159,7 @@ var doors = () => [
   ...extraPlaces().map((p) => p.door)
 ];
 function isOwn(realm, karta, name) {
-  const s = state2.standing;
+  const s = state3.standing;
   if (!H2.currentKey) return false;
   if (extraOf(realm, karta, name)) return true;
   return !!s && (s.realm === realm || sameRealm(s.realm, realm)) && String(s.karta) === String(karta) && (s.name ?? "") === name && H2.currentKey === keyFor();
@@ -14200,7 +14237,7 @@ var statusTool = (text4) => ({
     return { content: text4() };
   }
 });
-function statusLines(path, builds, login, state3, sessions, spare) {
+function statusLines(path, builds, login, state4, sessions, spare) {
   const W6 = words(OPENCODE);
   return [
     W6.statusBridge(path),
@@ -14208,8 +14245,8 @@ function statusLines(path, builds, login, state3, sessions, spare) {
     login.pending ? W6.statusLoginPending(
       login.url ? W6.openInBrowser(login.url) : W6.finishInBrowser(),
       elsewhere(login.device)
-    ) : state3.serverSeen ? W6.statusLoginDone() : W6.statusLoginWaiting(),
-    W6.statusTools(state3.listed.length, state3.source),
+    ) : state4.serverSeen ? W6.statusLoginDone() : W6.statusLoginWaiting(),
+    W6.statusTools(state4.listed.length, state4.source),
     W6.statusBridges(sessions + spare, sessions)
   ].join("\n");
 }
@@ -14359,9 +14396,9 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
   const reap = startReaper(
     slots,
     { get: () => spare, set: (s) => spare = s },
-    () => state3.serverSeen
+    () => state4.serverSeen
   );
-  const state3 = {
+  const state4 = {
     listed: readCache() ?? [],
     source: W6.fromCache(),
     askedAt: 0,
@@ -14374,17 +14411,17 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     slots,
     spare: () => spare,
     rootOf,
-    state: state3,
+    state: state4,
     reload,
     say,
     live: live2,
     satellite: sat
   });
-  const statusText = () => statusLines(path, builds, login, state3, slots.size, spare ? 1 : 0);
+  const statusText = () => statusLines(path, builds, login, state4, slots.size, spare ? 1 : 0);
   await ctx.tool.transform((editor) => {
     editor.add(statusTool(statusText));
-    const has = (k) => state3.listed.some((t) => t.name === tool(k));
-    const listed = has("collab") && !has("oracle") ? [...state3.listed, oracleTool()] : state3.listed;
+    const has = (k) => state4.listed.some((t) => t.name === tool(k));
+    const listed = has("collab") && !has("oracle") ? [...state4.listed, oracleTool()] : state4.listed;
     for (const t of listed) {
       const name = String(t.name);
       const asks = declaresAction(t.inputSchema);
@@ -14406,7 +14443,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
                 rootDir,
                 authDir(),
                 slots.get(root)?.listedProfile,
-                state3.listed
+                state4.listed
               );
               if (refusal) throw new Error(refusal);
             }
@@ -14471,7 +14508,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     if (slot2.resume) await slot2.resume;
     seats.guard(sessionID, service, name, input ?? {});
     const args = { ...input ?? {} };
-    const held = launchBasis2(sessionID, name, args, !!slot2.holding, listedCollabOnly(state3.listed));
+    const held = launchBasis2(sessionID, name, args, !!slot2.holding, listedCollabOnly(state4.listed));
     if (held) return { content: held };
     const kept4 = await keptStand(name, slot2, sessionID, args, slots);
     if (kept4) return { content: kept4 };
@@ -14510,15 +14547,15 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
       leads.called(sessionID, name, args, slot2.place);
     return out2;
   }
-  const cold = !state3.listed.length;
-  if (!cold) say(W6.cached(state3.listed.length), "info");
+  const cold = !state4.listed.length;
+  if (!cold) say(W6.cached(state4.listed.length), "info");
   let missed = false;
   const firstListed = listInBackground({
     spawn: spawn4,
     shake,
     spare: { get: () => spare, set: (s) => spare = s },
     stopped: () => stopped,
-    state: state3,
+    state: state4,
     landed: relists.landed,
     say,
     missed: () => missed = true
@@ -14570,9 +14607,9 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
       keeper.forget(child);
       if (!(slot2.satelliteOf && leads.heard(child, "stopped", slot2.place))) forget2(child);
     },
-    collabOnly: () => listedCollabOnly(state3.listed),
+    collabOnly: () => listedCollabOnly(state4.listed),
     profileOf: (s) => slots.get(s)?.listedProfile,
-    listed: firstListed.then(() => listedKind(state3.serverSeen, state3.listed)),
+    listed: firstListed.then(() => listedKind(state4.serverSeen, state4.listed)),
     async stop() {
       stopped = true;
       reap();
@@ -15311,11 +15348,11 @@ async function listSkills(ctx) {
   return skillCommands(Array.isArray(res) ? res : res?.data ?? []);
 }
 async function setupCommands(ctx, say) {
-  const state3 = { commands: await listSkills(ctx) };
+  const state4 = { commands: await listSkills(ctx) };
   const key = `${PRODUCT}:command`;
   const pending3 = /* @__PURE__ */ new Map();
   await ctx.command.transform((editor) => {
-    for (const { id, description } of state3.commands) {
+    for (const { id, description } of state4.commands) {
       editor.add({
         name: id,
         description,
@@ -15341,7 +15378,7 @@ async function setupCommands(ctx, say) {
       });
     }
   });
-  if (state3.commands.length) say(words(OPENCODE).commandsCount(state3.commands.length), "info");
+  if (state4.commands.length) say(words(OPENCODE).commandsCount(state4.commands.length), "info");
   return {
     word(session, metadata) {
       const nonce = metadata?.[key];
@@ -15357,8 +15394,8 @@ async function setupCommands(ctx, say) {
     stop: () => pending3.clear(),
     async refresh() {
       const next = await listSkills(ctx);
-      const same2 = next.length === state3.commands.length && next.every((c, i) => c.id === state3.commands[i]?.id);
-      state3.commands = next;
+      const same2 = next.length === state4.commands.length && next.every((c, i) => c.id === state4.commands[i]?.id);
+      state4.commands = next;
       if (!same2) await ctx.command.reload();
     }
   };
