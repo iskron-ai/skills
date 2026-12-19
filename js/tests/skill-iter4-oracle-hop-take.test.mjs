@@ -106,7 +106,7 @@ test("#13213 bridge: upstream iskron_oracle appends localized graphOnlyNoCollab 
   assert.equal(upCase.why, "в деле №6554");
 });
 
-test("#13213 & #13215: narrow dshBrief (preserving raw #13185) and skills/{oracle,collab,work} enforce 1–2 node contour reads, clean why/provenance, and [N] join->take", () => {
+test("#13213 & #13215: narrow dshBrief (preserving raw #13185) and skills/{oracle,collab,work} drop the retired 1–2 node and case-number crutches, keep [N] join->take", () => {
   assert.equal(
     ORCHESTRA.ru.dshBrief(REALM, 931, ROOM),
     `start ${REALM} #931 дело ${ROOM}. Сначала — своё место по «Старту», затем iskron_case(action="join", realm="${REALM}", room="${ROOM}").`,
@@ -135,15 +135,19 @@ test("#13213 & #13215: narrow dshBrief (preserving raw #13185) and skills/{oracl
     /запрещ\S*[\s\S]{0,140}дело\s*`?№N`?[\s\S]{0,80}карточк\S*-поручен[\s\S]{0,80}`?why`?[\s\S]{0,40}`?provenance`?/i;
   for (const n of ["oracle", "work"]) {
     const md = skill(n);
-    assert.match(md, /1[–-]2\s+связанн\S*\s+узл\S*\s+одного\s+контура/i, `${n}: 1–2 nodes`);
-    assert.match(
+    assert.doesNotMatch(
       md,
-      /узл\S*\s+правил\s+выпуска\s+и\s+выката\s+на\s+стенд/i,
-      `${n}: release/deploy nodes separated`,
+      /1[–-]2\s+связанн\S*\s+узл\S*\s+одного\s+контура/i,
+      `${n}: the retired 1–2 node crutch stays out`,
     );
     assert.doesNotMatch(md, /#\d+/, `${n}: no internal graph seq literals in shipped skill`);
-    assert.match(md, noCaseRe, `${n}: no case/card in why/provenance`);
+    assert.doesNotMatch(md, noCaseRe, `${n}: the retired case/card ban stays out`);
   }
+  assert.match(
+    skill("work"),
+    /узл\S*\s+правил\s+выпуска\s+и\s+выката\s+на\s+стенд/i,
+    "work: release/deploy nodes separated",
+  );
   const takeRe =
     /вторым[\s\S]{0,420}реальн\S*\s+имен\S*\s+тем\S*\/ключ[\s\S]{0,220}своими\s+словами[\s\S]{0,220}числов\S*\s+номер\s+записи\s+`?\[N\]`?\s+строкой\s+ключа/i;
   for (const n of ["collab", "work"]) {
