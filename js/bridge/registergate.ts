@@ -13,7 +13,7 @@ import { endedSince } from "./endedseats.ts";
 import { H } from "./holdstate.ts";
 import { settleMark } from "./personmark.ts";
 import { placeFields } from "./placefields.ts";
-import { awaitPreinitialize, preinitializeWaiting } from "./preinitialize.ts";
+import { awaitPreinitialize } from "./preinitialize.ts";
 import { type MoveSeat, type RegisterMove, seatIdOf } from "./ratelimit.ts";
 import { racedOpening, refusalOf } from "./refusal.ts";
 import { oneRegisterAtATime, registerKey } from "./registerlock.ts";
@@ -43,8 +43,6 @@ const secretaryRefused = new WeakSet<object>();
 export const gateShut = (move: RegisterMove, seat: MoveSeat): string | null =>
   move.stopped() ?? (endedSince(seatIdOf(seat), move.since) ? "the seat ended in this move" : null);
 
-const initializePending = new Error("initialize began while the register waited at the gate");
-
 /**
  * A re-registration (a rebind after a lost session, a return from disk after a reload or a
  * handover, a skills refresh after a self-update) goes through the machine's return gate
@@ -61,7 +59,6 @@ async function returning<R>(
   dropped: (why: string) => R,
 ): Promise<R> {
   const go = (): Promise<R> => {
-    if (move.regate && preinitializeWaiting()) throw initializePending;
     const shut = gateShut(move, seat) ?? (H.parked ? "the seat was left meanwhile" : null);
     if (!shut) return send();
     log(`register not sent: ${shut}`);
@@ -70,14 +67,8 @@ async function returning<R>(
   // The registration's post waits for this session's initialize. Waiting inside a
   // return slot can occupy both slots and prevent that initialize from entering.
   if (move.regate) {
-    for (;;) {
-      await awaitPreinitialize();
-      try {
-        return await throughReturn(go);
-      } catch (e) {
-        if (e !== initializePending) throw e;
-      }
-    }
+    await awaitPreinitialize();
+    return throughReturn(go);
   }
   return go();
 }
@@ -120,13 +111,11 @@ export async function registerByCall(
   if (shut) return { isError: true, text: shut };
   const sent = { ...args };
   const key = registerKey(sent.realm, sent.karta, sent.name);
-  const send = () => callTool(tool("channel"), { ...sent, action: "register" });
+  const send = () =>
+    oneRegisterAtATime(key, () => callTool(tool("channel"), { ...sent, action: "register" }));
   const claim = !!(args.spawned_for || launchBasis(args)); // callTool adds the same basis
   const raced = (a: Answer): boolean => a.isError && racedOpening(a.refusal);
-  const gated = () =>
-    oneRegisterAtATime(key, () =>
-      returning(move, seat, send, (text): Answer => ({ isError: true, text })),
-    );
+  const gated = () => returning(move, seat, send, (text): Answer => ({ isError: true, text }));
   const once = async () => onceMoreIfRaced(await gated(), raced, claim, move, seat, gated);
   let ans = await once();
   if (settleSecretary(sent, !ans.isError, ans.structured, ans.text, ans.refusal?.rule)) {
@@ -152,8 +141,8 @@ export async function registerRaw(
 ): Promise<JsonRpcMessage | null> {
   if (gateShut(move, seat) || claimRefusal()) return null;
   const key = registerKey(place?.realm, place?.karta, place?.name);
-  const send = () => postRegister(place, freshSkills);
-  const gated = () => oneRegisterAtATime(key, () => returning(move, seat, send, () => null));
+  const send = () => oneRegisterAtATime(key, () => postRegister(place, freshSkills));
+  const gated = () => returning(move, seat, send, () => null);
   const first = await gated();
   const claim = !!registeredBasis(place ?? {}).spawned_for; // remembered by the send itself
   const raced = (m: JsonRpcMessage | null): boolean =>
