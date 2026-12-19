@@ -138,13 +138,9 @@ test("#13209 & #13211: orchestra dshBrief/dshContinue and narrow skills encode t
   assert.match(work, /демон оркестратора моста[\s\S]*watchdog-exit/);
   assert.match(work, /dsh headless[\s\S]*agy -p[\s\S]*codex exec[\s\S]*claude -p[\s\S]*pi -p/);
   assert.match(work, /dormant[\s\S]*partial[\s\S]*ok[\s\S]*ask/);
-  for (const n of ["work", "collab"]) {
-    const md = readSkill(n);
-    assert.match(md, /сверь`?\s*≠\s*`?запиши/, `${n}: read vs write split`);
-  }
-  for (const n of ["work", "collab"]) {
-    const md = readSkill(n);
-    assert.match(md, /nothing was written/, `${n}: timeout branch 1`);
-    assert.match(md, /after K write\(s\)/, `${n}: timeout branch 2`);
-  }
+  const collab = readSkill("collab");
+  assert.match(collab, /сверь`?\s*≠\s*`?запиши/, "collab: read vs write split");
+  assert.match(collab, /nothing was written/, "collab: timeout branch 1");
+  assert.match(collab, /after K write\(s\)/, "collab: timeout branch 2");
+  assert.match(work, /никогда не повторяй вслепую/, "work: no blind write retry");
 });
