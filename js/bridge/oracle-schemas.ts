@@ -21,6 +21,7 @@ import {
   mediatorKind,
   MediatorNotEstablished,
   notEstablishedOf,
+  takesKey,
 } from "./mediator-outcome.ts";
 import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
 import { annotateToolList } from "./moment.ts";
@@ -156,8 +157,10 @@ export async function callUpstreamMediator(
   await ensureStanding();
   checkOracleCancellation(callerId);
   const id = `${OWN_CALL_PREFIX}med-${++mediatorSeq}`;
-  const [kind, key] = [mediatorKind(name), mediatorKey(clientKey)];
-  const sent = { ...args, idempotency_key: key };
+  const kind = mediatorKind(name);
+  // A gateway whose schema does not declare the key is sent none (#13545).
+  const key = takesKey(schemas.get(name)) ? mediatorKey(clientKey) : null;
+  const sent = key === null ? args : { ...args, idempotency_key: key };
   const controller = new AbortController();
   let got: JsonRpcMessage | null = null;
   try {
@@ -177,9 +180,10 @@ export async function callUpstreamMediator(
       controller,
     );
   } catch (e) {
-    // Cancelled after it left: the gateway answers nothing (#13545), the bridge closes it.
-    if (controller.signal.aborted) throw new MediatorNotEstablished(kind, "cancelled", key);
-    throw notEstablishedOf(e, kind, key, hasLeft(controller)) ?? e;
+    // Cancelled after it left: the gateway answers nothing (#13545), the bridge closes it —
+    // unless the answer already came: the real answer wins.
+    if (!controller.signal.aborted) throw notEstablishedOf(e, kind, key, hasLeft(controller)) ?? e;
+    if (!got) throw new MediatorNotEstablished(kind, "cancelled", key);
   }
   const reply = got as JsonRpcMessage | null;
   if (!reply) return null;

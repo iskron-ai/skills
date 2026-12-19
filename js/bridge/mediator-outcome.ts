@@ -30,9 +30,10 @@ function lostAs(e: UpstreamError): NotEstablished {
 export class MediatorNotEstablished extends Error {
   kind: string;
   reason: NotEstablished;
-  key: string;
+  /** null — the gateway's schema does not take a key, and none was sent. */
+  key: string | null;
   down: boolean;
-  constructor(kind: string, reason: NotEstablished, key: string, failure?: unknown) {
+  constructor(kind: string, reason: NotEstablished, key: string | null, failure?: unknown) {
     super(
       reason === "cancelled"
         ? `${kind} cancelled after it was sent`
@@ -50,22 +51,39 @@ export class MediatorNotEstablished extends Error {
 export const mediatorKind = (name: string): string =>
   name === tool("collab") ? "collab" : "oracle";
 
-const given = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
+/** The gateway's own key format (#12991): 1..128 printable ASCII without spaces, else it stamps its own. */
+const valid = (v: unknown): v is string => typeof v === "string" && /^[\x21-\x7e]{1,128}$/.test(v);
 
-/** The call's key: the client's own, else one fresh for this call. */
-export const mediatorKey = (v: unknown): string => given(v) ?? randomUUID();
+/** The call's key: the client's own when the gateway would take it, else one fresh for this call. */
+export const mediatorKey = (v: unknown): string => (valid(v) ? v : randomUUID());
 
-/** Stamps the key on the client's arguments once, so every resend of the call carries it. */
+/**
+ * Stamps the key on the client's arguments once, so every resend of the call carries it; a client
+ * key the gateway would not take is replaced, aloud — else not_established would name a key the
+ * server never used.
+ */
 export function stampMediatorKey(msg: JsonRpcMessage): void {
   const args = msg.params?.arguments as Record<string, unknown> | undefined;
-  if (args && typeof args === "object" && !given(args.idempotency_key))
-    args.idempotency_key = randomUUID();
+  if (!args || typeof args !== "object" || valid(args.idempotency_key)) return;
+  const own = randomUUID();
+  if (args.idempotency_key != null && args.idempotency_key !== "")
+    log(
+      `${String(msg.params?.name)}: the client's idempotency_key is not 1..128 printable ASCII ` +
+        `without spaces — replaced by the bridge's ${own}`,
+    );
+  args.idempotency_key = own;
+}
+
+/** Whether the upstream tool's schema declares the key: a gateway before it is not sent one. */
+export function takesKey(schema: { inputSchema?: Record<string, unknown> } | undefined): boolean {
+  const props = schema?.inputSchema?.properties;
+  return !!props && typeof props === "object" && "idempotency_key" in props;
 }
 
 /** The gateway echoes the key on a 200; another one is logged, the call stands. */
-export function checkKeyEcho(reply: JsonRpcMessage, kind: string, key: string): void {
+export function checkKeyEcho(reply: JsonRpcMessage, kind: string, key: string | null): void {
   const echo: unknown = reply.result?._meta?.[META]?.idempotency_key;
-  if (echo !== undefined && echo !== key)
+  if (key !== null && echo !== undefined && echo !== key)
     log(`${kind}: idempotency_key echo mismatch — sent ${key}, echoed ${String(echo)}`);
 }
 
@@ -76,7 +94,7 @@ export function checkKeyEcho(reply: JsonRpcMessage, kind: string, key: string): 
 export function notEstablishedOf(
   e: unknown,
   kind: string,
-  key: string,
+  key: string | null,
   left: boolean,
 ): MediatorNotEstablished | null {
   if (e instanceof UpstreamError) {
@@ -94,7 +112,7 @@ export function notEstablishedReply(
   const text = String(
     syntheticError(id, e.message, UpstreamError.UNKNOWN, e.down && "down").error?.message,
   );
-  log(`${e.kind} not established (${e.reason}, key ${e.key}): ${e.message}`);
+  log(`${e.kind} not established (${e.reason}, key ${e.key ?? "none"}): ${e.message}`);
   return {
     jsonrpc: "2.0",
     id: id ?? null,
@@ -106,7 +124,7 @@ export function notEstablishedReply(
           kind: e.kind,
           status: "not_established",
           reason: e.reason,
-          idempotency_key: e.key,
+          ...(e.key !== null ? { idempotency_key: e.key } : {}),
         },
       },
     },

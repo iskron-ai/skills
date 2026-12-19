@@ -17,8 +17,14 @@ const ORACLE = tool("oracle");
 const META = method("mediator");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** A fake gateway whose oracle answers come from `onOracle(msg, res, n)`; true — it answered. */
-async function rig(t, onOracle) {
+/**
+ * A fake gateway whose oracle answers come from `onOracle(msg, res, n)`; true — it answered.
+ * `keyless` — a gateway before 0.177.0: its oracle schema does not declare idempotency_key.
+ */
+async function rig(t, onOracle, keyless = false) {
+  const what = { what: { type: "string" } };
+  const properties = keyless ? what : { ...what, idempotency_key: { type: "string" } };
+  const inputSchema = { type: "object", properties };
   const dir = mkdtempSync(join(tmpdir(), "mediator-ne-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, ".iskron.yaml"), "graph: r5\n");
@@ -42,7 +48,7 @@ async function rig(t, onOracle) {
             serverInfo: { name: "fake", version: "1" },
           }
         : msg.method === "tools/list"
-          ? { tools: [{ name: ORACLE, inputSchema: { type: "object" } }] }
+          ? { tools: [{ name: ORACLE, inputSchema }] }
           : { content: [{ type: "text", text: "answer" }] };
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
@@ -213,4 +219,57 @@ test("a call refused before it left is resent", async (t) => {
   assert.equal(reply.result?.content?.[0]?.text, "answer");
   assert.equal(r.oracle.length, 1, "the resend reached the gateway");
   assert.match(r.stderr(), /ECONNREFUSED|ConnectionRefused/);
+});
+
+test("a client key the gateway would not take is replaced by the bridge's, aloud", async (t) => {
+  const r = await rig(t, async () => false);
+  for (const [id, bad] of [
+    [3, "has space"],
+    [4, "x".repeat(129)],
+  ]) {
+    await within(r.ask(id, { idempotency_key: bad }), 5000, "bad key");
+    const sent = r.oracle.at(-1).params.arguments.idempotency_key;
+    assert.notEqual(sent, bad, "the invalid client key is not sent");
+    assert.match(sent, /^[\x21-\x7e]{1,128}$/);
+  }
+  for (let i = 0; i < 50 && !/replaced by the bridge's/.test(r.stderr()); i++) await sleep(20);
+  assert.match(r.stderr(), /client's idempotency_key is not 1\.\.128 printable ASCII/);
+});
+
+test("a gateway whose schema does not declare the key is sent none", async (t) => {
+  const r = await rig(
+    t,
+    async (_msg, res, n) => {
+      if (n === 1) return false;
+      res.statusCode = 503;
+      res.end("down");
+      return true;
+    },
+    true,
+  );
+  await within(r.ask(3, { idempotency_key: "client-key-1" }), 5000, "keyless");
+  assert.equal("idempotency_key" in r.oracle[0].params.arguments, false, "no key upstream");
+  const lost = await within(r.ask(4), 5000, "keyless 503");
+  assert.equal("idempotency_key" in r.oracle[1].params.arguments, false, "no key upstream");
+  assert.deepEqual(meta(lost), { kind: "oracle", status: "not_established", reason: "http_5xx" });
+});
+
+test("a cancel after the answer came keeps the real answer", async (t) => {
+  let hold;
+  const held = new Promise((r) => (hold = r));
+  t.after(() => hold());
+  const r = await rig(t, async (msg, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    const result = { content: [{ type: "text", text: "answer" }] };
+    res.write(`data: ${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result })}\n\n`);
+    await Promise.race([held, new Promise((done) => res.on("close", done))]);
+    return true;
+  });
+  const pending = r.ask(3);
+  for (let i = 0; i < 250 && !r.oracle.length; i++) await sleep(20);
+  await sleep(300); // the answer is in, the stream still open
+  r.send({ method: "notifications/cancelled", params: { requestId: 3, reason: "probe" } });
+  const reply = await within(pending, 3000, "cancel after answer");
+  assert.equal(reply.result?.isError, undefined);
+  assert.equal(reply.result?.content?.[0]?.text, "answer");
 });
