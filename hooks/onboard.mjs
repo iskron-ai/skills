@@ -85,6 +85,7 @@ var SERVER_URLS = {
   en: "https://mcp.iskron.ai/"
 };
 var DEFAULT_SERVER_URL = SERVER_URLS[DEFAULT_LANG];
+var OPENCLAW_SESSION_KEY = `agent:main:${PRODUCT}`;
 
 // js/delivery/protocol.ts
 var TOOL_PREFIX = `${PRODUCT}_`;
@@ -481,7 +482,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.36.0";
+var VERSION = "8.37.0";
 
 // js/delivery/words/compaction.ts
 var role = (karta, none) => {

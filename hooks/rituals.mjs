@@ -85,6 +85,7 @@ var SERVER_URLS = {
   en: "https://mcp.iskron.ai/"
 };
 var DEFAULT_SERVER_URL = SERVER_URLS[DEFAULT_LANG];
+var OPENCLAW_SESSION_KEY = `agent:main:${PRODUCT}`;
 
 // js/delivery/protocol.ts
 var TOOL_PREFIX = `${PRODUCT}_`;
@@ -481,7 +482,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.36.0";
+var VERSION = "8.37.0";
 
 // js/delivery/words/frame-text.ts
 function openCard(lang2, c) {
@@ -1043,6 +1044,15 @@ var WATCHDOG = {
     doer: (text3) => `ДЕЛАТЕЛЬ: ${text3}`,
     listening: (key, tail = "") => `слушаю стояние ${key}${tail}`,
     listeningCodex: (key, thread) => `слушаю стояние ${key}; кадры кладу в тред ${thread}`,
+    listeningOpenClaw: (key, url, sessionKey) => `слушаю стояние ${key}; кадры шлю в OpenClaw ${url} (${sessionKey})`,
+    openClawDelivered: (url, status) => `кадр доставлен в OpenClaw ${url} (HTTP ${status})`,
+    openClawRetry: (why, delayMs) => `OpenClaw не принял кадр (${why}) — повтор через ${delayMs}ms, .seen не сдвинут`,
+    openClawRefused: (status, why) => `ДЕЛАТЕЛЬ: OpenClaw отверг кадр (HTTP ${status}${why ? `: ${why}` : ""})`,
+    openClawStandFailed: (why) => `ДЕЛАТЕЛЬ: не удалось занять стояние для OpenClaw — ${why}`,
+    openClawNoUrl: () => "нужен адрес OpenClaw: --url <http(s)://...> (или ISKRON_OPENCLAW_URL)",
+    openClawNoToken: () => "нужен токен OpenClaw: --token <token> (или ISKRON_OPENCLAW_TOKEN)",
+    openClawNeedPair: () => "--realm и --karta задаются вместе (удержание места под launchd)",
+    openClawBadUrl: (url) => `неверный --url (нужен http:// или https://): ${url}`,
     backfilled: (count) => ` (${count} задним числом)`,
     frames: ruFrames,
     noHeld: () => "мост без места: iskron_stand(realm, karta, model); команда слушания — в ответе",
@@ -1077,6 +1087,15 @@ var WATCHDOG = {
     doer: (text3) => `DOER: ${text3}`,
     listening: (key, tail = "") => `listening on standing ${key}${tail}`,
     listeningCodex: (key, thread) => `listening on standing ${key}; putting frames into thread ${thread}`,
+    listeningOpenClaw: (key, url, sessionKey) => `listening on standing ${key}; forwarding frames to OpenClaw ${url} (${sessionKey})`,
+    openClawDelivered: (url, status) => `frame delivered to OpenClaw ${url} (HTTP ${status})`,
+    openClawRetry: (why, delayMs) => `OpenClaw did not accept the frame (${why}) — retrying in ${delayMs}ms, .seen unchanged`,
+    openClawRefused: (status, why) => `DOER: OpenClaw refused the frame (HTTP ${status}${why ? `: ${why}` : ""})`,
+    openClawStandFailed: (why) => `DOER: could not hold the standing for OpenClaw — ${why}`,
+    openClawNoUrl: () => "OpenClaw URL required: --url <http(s)://...> (or ISKRON_OPENCLAW_URL)",
+    openClawNoToken: () => "OpenClaw token required: --token <token> (or ISKRON_OPENCLAW_TOKEN)",
+    openClawNeedPair: () => "--realm and --karta must be given together (launchd seat-holding mode)",
+    openClawBadUrl: (url) => `invalid --url (expected http:// or https://): ${url}`,
     backfilled: (count) => ` (${count} back-dated)`,
     frames: (n) => `${n} ${n === 1 ? "frame" : "frames"}`,
     noHeld: () => "the bridge holds no standing — name yourself with one call to iskron_stand(realm, karta, model): its answer names the listening command",

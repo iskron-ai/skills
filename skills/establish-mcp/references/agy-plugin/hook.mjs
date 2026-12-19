@@ -67,6 +67,7 @@ var SERVER_URLS = {
   en: "https://mcp.iskron.ai/"
 };
 var DEFAULT_SERVER_URL = SERVER_URLS[DEFAULT_LANG];
+var OPENCLAW_SESSION_KEY = `agent:main:${PRODUCT}`;
 
 // js/delivery/words/compaction.ts
 var BARE_RU = "Искрон: контекст сжат. До работы загрузи iskron и названные им скиллы роли; факты-основания сводки перечитай в графе через recall.";
@@ -1369,7 +1370,7 @@ function sendHook(socketPath, cwd, build, req, timeoutMs) {
 }
 
 // js/delivery/version.ts
-var VERSION = "8.36.0";
+var VERSION = "8.37.0";
 
 // js/cli/agy-hook.ts
 var SOCKET_TIMEOUT_MS = Number(process.env[envName("AGY_HOOK_TIMEOUT_MS")]) || 300;
