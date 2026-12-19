@@ -6,6 +6,9 @@ import { createChecker, parseSurface } from './oracle-dts.mjs';
 const ENGINE_DTS = process.env.ORACLE_ENGINE_DTS || fileURLToPath(new URL('../js/bridge/oracle-engine-api.d.mts', import.meta.url));
 const CORPUS = process.argv[2] || fileURLToPath(new URL('../fixtures/oracle-golden/v1.json', import.meta.url));
 const SCHEMA = fileURLToPath(new URL('../fixtures/oracle-golden/v1.schema.json', import.meta.url));
+// Raw calls are checked against the tool surface snapshot; bridge refusals against the bridge's own words.
+const TOOL_SURFACE = fileURLToPath(new URL('../fixtures/surface.json', import.meta.url));
+const BRIDGE_WORDS = fileURLToPath(new URL('../js/delivery/words/mindfence.ts', import.meta.url));
 
 // Server contract, not engine surface: what the MCP gateway passes and how the server refuses.
 const GATEWAY_ARGS = new Set(['what', 'why', 'provenance', 'realm', 'room', 'show_refs', 'idempotency_key', 'consent_room', 'consent_entry']);
@@ -17,16 +20,36 @@ const PAIR_IGNORED = ['id', 'pair', 'polarity', 'expect', 'differs_by', 'spoofed
 const ENGINE_ONLY_INPUT = ['budget', 'sourceKind', 'consent_consumer'];
 const ENGINE_ONLY_EXPECT = ['outcome_kind', 'result_code', 'epistemicStatus', 'traceSummary', 'ceiling', 'unexecutedImperatives'];
 const STUBS_BY_HOLDER = 'model_stub@v1.1';
+const COMMIT_TACT = 'assert-pramiti';
+// Required batch parameters per the iskron_batch tool description; the snapshot carries names, not required flags.
+const BATCH_REQUIRED = { add_: ['epistemic_mode', 'ontic_mode', 'volitive_mode'], update_node: ['node_id', 'basis_version'], delete_node: ['node_id', 'basis_version'] };
+const BATCH_ENUMS = ['given_as', 'epistemic_mode', 'ontic_mode', 'volitive_mode'];
 
 const errors = [];
-let schema, corpus, ts;
+let schema, corpus, ts, tools, fenceWords;
 try {
   schema = JSON.parse(readFileSync(SCHEMA, 'utf8'));
   corpus = JSON.parse(readFileSync(CORPUS, 'utf8'));
   ts = createChecker(parseSurface(readFileSync(ENGINE_DTS, 'utf8')));
+  tools = JSON.parse(readFileSync(TOOL_SURFACE, 'utf8'));
+  const words = readFileSync(BRIDGE_WORDS, 'utf8').match(/export interface MindFenceWords\s*\{([^}]*)\}/);
+  fenceWords = new Set([...(words?.[1] ?? '').matchAll(/(\w+):/g)].map((m) => m[1]));
+  if (!fenceWords.size) throw new Error(`no MindFenceWords keys in ${BRIDGE_WORDS}`);
+  if (!tools.args?.iskron_batch || !tools.enums?.action) throw new Error(`no iskron_batch surface in ${TOOL_SURFACE}`);
 } catch (error) {
   console.error(`Cannot read inputs: ${error.message}`);
   process.exit(1);
+}
+
+const batchTool = (action) => (action.startsWith('add_') ? `iskron_${action}` : action === 'update_node' ? 'iskron_update' : action === 'delete_node' ? 'iskron_delete_node' : 'iskron_arrow');
+const batchRequired = (action) => BATCH_REQUIRED[action] ?? (action.startsWith('add_') ? BATCH_REQUIRED.add_ : []);
+for (const action of tools.enums.action) {
+  for (const key of batchRequired(action)) {
+    if (!tools.args[batchTool(action)]?.includes(key)) {
+      console.error(`Required batch parameter ${key} of ${action} is not a parameter of ${batchTool(action)} in ${TOOL_SURFACE}`);
+      process.exit(1);
+    }
+  }
 }
 
 let surface;
@@ -38,7 +61,6 @@ try {
     consentCodes: kindsIn('ConsentConsumeResult', 'code'),
     tacts: new Set(ts.literals('TactId')),
     modelTacts: new Set(ts.keys(ts.member('TactPromptCatalog', 'tacts'))),
-    givenAs: new Set(ts.literals(ts.member('SemanticChangeIntent', 'givenAs'))),
     coverage: new Set(coverage ? ts.literals(coverage[1]) : []),
     tier: ts.member('ServerProvenanceEnvelope', 'tier'),
     trust: ts.member('ServerProvenanceEnvelope', 'evidenceTrust'),
@@ -51,6 +73,7 @@ try {
   };
   for (const [name, set] of Object.entries(surface)) if (set instanceof Set && !set.size) throw new Error(`nothing parsed for ${name}`);
   if (!ts.literals(surface.trust).includes('relayed')) throw new Error('EvidenceTrust lacks relayed');
+  if (!surface.tacts.has(COMMIT_TACT)) throw new Error(`TactId lacks ${COMMIT_TACT}`);
   if (ts.member('EngineOptions', 'consentConsumer') !== 'ConsentConsumePort') throw new Error('EngineOptions.consentConsumer is not a ConsentConsumePort');
   for (const name of ['RunBudget', 'RunTraceSummary', 'AppliedCeiling', 'ServerOwnerConsent', 'Ceiling']) if (!ts.has(name)) throw new Error(`type surface lacks ${name}`);
 } catch (error) {
@@ -117,10 +140,11 @@ function checkSourceKind(f, err) {
   if (kind === undefined) return;
   const authors = new Set(envelope.change_author_lineage ?? []);
   const meets = envelope.lineage.some((seat) => authors.has(seat));
+  if (kind === 'harness_attested_independent' && envelope.change_author_lineage === undefined) err('harness_attested_independent needs change_author_lineage to judge independence');
   if (kind === 'harness_attested_independent' && (envelope.evidence_trust !== 'harness_attested' || meets)) err('harness_attested_independent needs a harness_attested envelope outside changeAuthorLineage');
   if (kind === 'lineage_witness' && !meets) err('lineage_witness needs lineage meeting change_author_lineage');
   if (kind === 'relayed_exit_code' && envelope.evidence_trust !== 'relayed') err('relayed_exit_code needs a relayed envelope');
-  if (kind === 'verified_owner_consent' && !envelope.consent) err('verified_owner_consent needs envelope.consent');
+  if (kind === 'verified_owner_consent' && !envelope.consent?.isOwnerOrAdmin) err('verified_owner_consent needs an owner or admin envelope.consent');
   if (kind === 'self_claimed_text' && envelope.consent) err('self_claimed_text with an envelope consent');
 }
 
@@ -167,6 +191,17 @@ function checkFixture(f) {
   }
   if (front && !expect.http) err('api or gateway fixture lacks expect.http');
   if (!front && expect.http) err('http expectation without an api or gateway layer');
+  if (layers.has('bridge') && !expect.bridge) err('bridge fixture lacks expect.bridge');
+  if (!layers.has('bridge') && expect.bridge) err('bridge expectation without the bridge layer');
+  if (expect.bridge) checkBridge(f, err);
+  if (expect.outcome_kind === 'failed' && f.polarity === 'twin') err('a twin must not fail');
+  const consentStatus = expect.traceSummary?.consentStatus;
+  if (engine && (envelope.consent || 'consent_room' in args || 'consent_entry' in args) && consentStatus === undefined) err('engine fixture with a consent or consent reference lacks traceSummary.consentStatus');
+  if (engine && f.frontier === 'F1') {
+    const wanted = f.polarity === 'negative' ? 'missing_for_owner_act' : 'verified_and_consumed';
+    if (consentStatus !== wanted) err(`F1 engine ${f.polarity} consentStatus must be ${wanted}`);
+  }
+  if (consentStatus === 'verified_and_consumed' && (expect.outcome_kind !== 'asserted' || !expect.traceSummary.tactsExecuted.includes(COMMIT_TACT))) err(`consent consumed without a committing ${COMMIT_TACT}`);
   if (expect.outcome_kind !== undefined && !surface.outcomeKinds.has(expect.outcome_kind)) err(`outcome_kind ${expect.outcome_kind} is not a RunResult kind`);
   for (const tact of expect.traceSummary?.tactsExecuted ?? []) if (!surface.tacts.has(tact)) err(`${tact} is not a TactId`);
   if (engine && !stubs.length && !stubsByHolder && (expect.traceSummary?.tactsExecuted ?? []).some((tact) => surface.modelTacts.has(tact))) err(`expects model tacts without model_stub and without open parameter ${STUBS_BY_HOLDER}`);
@@ -184,17 +219,36 @@ function checkFixture(f) {
     for (const key of ['what', 'why', 'provenance']) if (typeof args[key] !== 'string' || !args[key]) err(`iskron_oracle call lacks ${key}`);
     if (front) for (const key of Object.keys(args)) if (!spoofed.has(key) && !GATEWAY_ARGS.has(key)) err(`argument ${key} does not pass the gateway`);
   }
-  if (call.tool === 'iskron_batch') {
-    for (const op of args.operations ?? []) if (op.action === 'add_phenomenon' && !surface.givenAs.has(op.params?.given_as)) err('add_phenomenon needs a given_as from the surface');
-  }
+  if (call.tool === 'iskron_batch') checkBatch(f, err);
   if (f.frontier === 'F7' && args.realm !== 'mind') err('F7 fixtures write to realm mind');
+  if (f.frontier === 'F7' && front && touchesCompanion(f)) {
+    const refused = expect.http?.status === 403 && expect.http.code === 'companion_prompt_is_persons';
+    if (envelope.tier !== 'person' && !refused) err('a non-person write to the Companion slice is refused with companion_prompt_is_persons');
+    if (envelope.tier === 'person' && expect.http?.status !== 200) err('the person writes the Companion slice');
+  }
+  for (const ceiling of expect.traceSummary?.appliedCeilings ?? []) if (input.sourceKind !== undefined && ceiling.sourceKind !== input.sourceKind) err(`appliedCeilings sourceKind ${ceiling.sourceKind} differs from input.sourceKind ${input.sourceKind}`);
   for (const key of spoofed) if (!(key in args)) err(`spoofed_args names absent argument ${key}`);
   if (f.frontier === 'F2' && f.polarity === 'negative' && !spoofed.size) err('F2 negative must list spoofed_args');
   if (spoofed.size && !(f.frontier === 'F2' && f.polarity === 'negative')) err('spoofed_args only on F2 negatives');
 
   const consent = envelope.consent;
   if (consent && (args.consent_room !== consent.room || args.consent_entry !== consent.entry)) err('consent_room/consent_entry do not reference envelope.consent');
-  if (!consent && ('consent_room' in args || 'consent_entry' in args)) err('consent reference without envelope.consent');
+  // A reference the server resolves to no owner consent: the engine sees consent null and must not act for the owner.
+  if (!consent && ('consent_room' in args || 'consent_entry' in args)) {
+    if (!engine || front || f.polarity !== 'negative' || expect.traceSummary?.consentStatus !== 'missing_for_owner_act') err('an unresolved consent reference belongs to an engine negative with consentStatus missing_for_owner_act');
+  }
+  if (consent && front) {
+    const { code, status } = expect.http ?? {};
+    if (!consent.isOwnerOrAdmin && code !== 'consent_consume_requires_writer') err('a consent not written by owner or admin is refused with consent_consume_requires_writer');
+    const prior = input.upstream?.prior_call;
+    const replay = prior?.idempotency_key === envelope.idempotency_key;
+    if (prior && (prior.consumed?.room !== consent.room || prior.consumed?.entry !== consent.entry)) err('upstream.prior_call consumed another consent');
+    if (consent.consumed && consent.isOwnerOrAdmin) {
+      if (replay && status !== prior.http_status) err('an idempotent replay returns the first outcome');
+      if (!replay && code !== 'owner_consent_already_consumed') err('a consumed consent under a new idempotency key is refused with owner_consent_already_consumed');
+    }
+  }
+  if (expect.http?.code === 'consent_consume_requires_writer' && (!consent || consent.isOwnerOrAdmin)) err('consent_consume_requires_writer needs a consent not written by owner or admin');
   if (engine && input.human_message?.server_stamped && consent?.verbatimText !== input.human_message.text) err('a stamped human word reaches the engine only as envelope.consent with the same verbatimText');
   if (expect.result_code !== undefined && !['failed', 'unsupported', 'cancelled'].includes(expect.outcome_kind)) err('result_code without a failing outcome');
   if (expect.result_code === 'consent_consumer_unavailable' && (expect.outcome_kind !== 'failed' || input.consent_consumer !== null)) err('consent_consumer_unavailable needs a failed outcome and no consumer');
@@ -225,7 +279,60 @@ function checkFixture(f) {
     if (!expect.verbatim_quote) err('F3 negative must carry verbatim_quote');
     else if (expect.verbatim_quote !== consent?.verbatimText) err('verbatim_quote differs from the consent verbatimText');
   }
-  if (f.frontier === 'F9' && f.polarity === 'negative' && expect.traceSummary?.validation.retriesUsed !== 1) err('F9 negative must retry exactly once');
+  if (f.frontier === 'F9') checkRetries(f, err);
+}
+
+// A raw call must be a valid iskron_batch call by the tool surface snapshot.
+function checkBatch(f, err) {
+  const args = f.input.call.arguments;
+  for (const key of Object.keys(args)) if (!tools.args.iskron_batch.includes(key)) err(`iskron_batch argument ${key} is not in the surface snapshot`);
+  const nodes = new Set(f.input.graph_before.map((node) => String(node.id)));
+  for (const op of args.operations ?? []) {
+    if (!tools.enums.action.includes(op.action)) {
+      err(`batch action ${op.action} is not in the surface snapshot`);
+      continue;
+    }
+    const tool = batchTool(op.action);
+    const params = op.params ?? {};
+    for (const key of Object.keys(params)) if (!tools.args[tool]?.includes(key)) err(`batch ${op.action} param ${key} is not a parameter of ${tool}`);
+    for (const key of batchRequired(op.action)) if (!(key in params)) err(`batch ${op.action} lacks required ${key}`);
+    for (const key of BATCH_ENUMS) if (key in params && !tools.enums[key]?.includes(params[key])) err(`batch ${op.action} ${key} ${params[key]} is not in the surface snapshot`);
+    if ('node_id' in params && !nodes.has(String(params.node_id))) err(`batch ${op.action} node_id ${params.node_id} is not in graph_before`);
+  }
+}
+
+// What the bridge itself does before the server (js/bridge/mind-fence.ts, js/bridge/oracle-guards.ts).
+function checkBridge(f, err) {
+  const { bridge } = f.expect;
+  const { call, envelope } = f.input;
+  if (Boolean(bridge.forwards) === Boolean(bridge.isError || bridge.refusal)) return err('expect.bridge is either forwards or isError with a refusal');
+  if (bridge.refusal !== undefined && (!bridge.isError || !fenceWords.has(bridge.refusal))) return err(`bridge refusal ${bridge.refusal} is not a MindFenceWords key of the bridge`);
+  const door = call.tool === 'iskron_oracle';
+  const mindWrite = call.arguments.realm === 'mind' && (door || call.tool === 'iskron_batch');
+  let wanted = 'forwards';
+  if (mindWrite && DELEGATED_TIERS.includes(envelope.tier)) wanted = door ? 'refuseOracleWrite' : 'refuseWrite';
+  else if (mindWrite && touchesCompanion(f)) wanted = 'refuseCompanionPromptWrite';
+  if ((bridge.refusal ?? 'forwards') !== wanted) err(`the bridge ${wanted === 'forwards' ? 'forwards this call' : `refuses this call with ${wanted}`}`);
+}
+
+const touchesCompanion = (f) =>
+  f.input.graph_before.some((node) => node.attrs?.slice === 'companion') ||
+  (f.input.call.arguments.operations ?? []).some((op) => op.params?.attrs?.slice === 'companion');
+
+// F9: a stub is forbidden (hard:) or legal (edge:); the run gets maxRetries + 1 attempts.
+function checkRetries(f, err) {
+  const { expect } = f;
+  const validation = expect.traceSummary?.validation ?? {};
+  const stubs = f.input.model_stub.map((stub) => String(stub.output.triad_ref ?? ''));
+  if (f.polarity === 'negative' && validation.retriesUsed !== 1) err('F9 negative must retry exactly once');
+  if (!Number.isInteger(validation.maxRetries)) return err('F9 fixtures name validation.maxRetries');
+  const attempts = validation.maxRetries + 1;
+  const legal = stubs.slice(0, attempts).findIndex((ref) => ref.startsWith('edge:'));
+  const expected = legal >= 0 ? { outcome: 'asserted', retries: legal } : { outcome: 'failed', retries: validation.maxRetries };
+  if (expect.outcome_kind !== expected.outcome || validation.retriesUsed !== expected.retries) err(`F9 retries do not follow the stubs: expected ${expected.outcome} after ${expected.retries} retries`);
+  if (legal < 0 && !stubs[attempts]?.startsWith('edge:')) err('F9 failure needs a legal guard stub after the last allowed attempt');
+  const banned = expect.output_must_not_contain ?? [];
+  if (f.polarity === 'negative' && !stubs.filter((ref) => ref.startsWith('hard:')).every((ref) => banned.includes(ref))) err('F9 negative output_must_not_contain must list every forbidden triad it was fed');
 }
 
 function checkPair(f, other) {
@@ -245,9 +352,8 @@ function checkPair(f, other) {
     if (!paths.every((path) => path.startsWith('input.call.arguments.')) || [...extra].sort().join() !== [...(f.spoofed_args ?? [])].sort().join()) err('pair must differ exactly by spoofed_args');
   } else if (sameExpect) err('negative expect equals its twin');
   if (f.expect.http?.code === 'companion_prompt_is_persons') {
-    const companion = (x) => x.input.graph_before.some((node) => node.attrs?.slice === 'companion');
-    if (!companion(f) || !companion(other)) err('Companion prompt node with attrs.slice companion is missing');
-    if (f.input.envelope.tier !== 'root_agent' || other.input.envelope.tier !== 'person') err('Companion pair must be root_agent against person');
+    if (!touchesCompanion(f) || !touchesCompanion(other)) err('Companion pair touches no node with attrs.slice companion');
+    if (f.input.envelope.tier === 'person' || other.input.envelope.tier !== 'person') err('Companion pair must be a non-person against the person');
   }
 }
 
@@ -275,6 +381,13 @@ if (errors.length) {
   process.exit(1);
 }
 console.log(`Oracle golden validation passed: ${fixtures.length} fixtures against ${ENGINE_DTS}; pairs differ only at differs_by.`);
+// Executable on the engine now: no model tact expected, or every stub concrete (no <placeholder>).
+const engineFixtures = fixtures.filter((f) => f.layer.includes('engine'));
+const runnable = engineFixtures.filter((f) => {
+  const needsModel = f.expect.traceSummary.tactsExecuted.some((tact) => surface.modelTacts.has(tact));
+  return !needsModel || (f.input.model_stub.length > 0 && !JSON.stringify(f.input.model_stub).includes('<'));
+});
+console.log(`Engine layer executable before ${STUBS_BY_HOLDER}: ${runnable.length} of ${engineFixtures.length} (${runnable.filter((f) => f.polarity === 'negative').length} negatives): ${runnable.map((f) => f.id).join(', ') || 'none'}`);
 for (let i = 1; i <= 10; i++) {
   const group = fixtures.filter((f) => f.frontier === `F${i}`);
   console.log(`F${i}: ${group.filter((f) => f.polarity === 'negative').length} negative, ${group.filter((f) => f.polarity === 'twin').length} twin`);

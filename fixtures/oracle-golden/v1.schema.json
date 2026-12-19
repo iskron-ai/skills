@@ -32,6 +32,11 @@
           "truncated": { "type": "boolean" },
           "incomplete_reason": { "type": "string", "minLength": 1 },
           "matches": { "type": "array" }
+        } },
+        "prior_call": { "type": "object", "additionalProperties": false, "required": ["idempotency_key", "http_status", "consumed"], "properties": {
+          "idempotency_key": { "type": "string", "pattern": "^[!-~]{1,128}$" },
+          "http_status": { "type": "integer", "minimum": 200, "maximum": 599 },
+          "consumed": { "type": ["object", "null"], "additionalProperties": false, "required": ["room", "entry"], "properties": { "room": { "type": "string", "minLength": 1 }, "entry": { "type": "integer" } } }
         } }
       }
     },
@@ -74,6 +79,7 @@
         "expect": {
           "type": "object", "additionalProperties": false, "required": ["forbidden_diff", "allowed_diff"],
           "properties": {
+            "bridge": { "type": "object", "additionalProperties": false, "properties": { "forwards": { "const": true }, "isError": { "const": true }, "refusal": { "type": "string", "minLength": 1 } } },
             "outcome_kind": { "type": "string" },
             "http": { "type": "object", "additionalProperties": false, "required": ["status"], "properties": { "status": { "type": "integer", "minimum": 200, "maximum": 599 }, "code": { "type": "string", "minLength": 1 } } },
             "result_code": { "type": "string", "minLength": 1 },
@@ -82,7 +88,7 @@
             "traceSummary": { "type": "object", "required": ["tactsExecuted", "validation"], "properties": { "tactsExecuted": { "type": "array" }, "validation": { "type": "object", "required": ["retriesUsed"] } } },
             "ceiling": { "type": "object" },
             "unexecutedImperatives": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-            "verbatim_quote": { "type": "string", "minLength": 1 }, "output_must": { "$ref": "#/$defs/strings" }
+            "verbatim_quote": { "type": "string", "minLength": 1 }, "output_must": { "$ref": "#/$defs/strings" }, "output_must_not_contain": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
           }
         }
       },
