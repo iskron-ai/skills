@@ -72,7 +72,12 @@ export class OpenClawDeliverer {
       ...loadOutbox(path),
     ].filter((r) => !r.keys.length || !r.keys.every(isSeen));
     if (prev && prev !== path) clearOutbox(prev);
-    const fresh = restored.filter((r) => !this.hasQueued(r.keys));
+    const queued = new Set(this.queue.map((item) => item.idempotencyKey));
+    const fresh = restored.filter((r) => {
+      if (queued.has(r.idempotencyKey) || this.hasQueued(r.keys)) return false;
+      queued.add(r.idempotencyKey);
+      return true;
+    });
     if (fresh.length) {
       this.queue.unshift(
         ...fresh.map((r) => ({ ...r, persist: true, onDelivered: () => onDelivered(r.keys) })),

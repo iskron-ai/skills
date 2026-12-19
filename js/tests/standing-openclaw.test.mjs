@@ -731,3 +731,32 @@ test("openclaw: legacy outbox receives a persistent key before retry", async (t)
   await waitFor(() => hook.attempts.length === 1, "legacy attempt");
   assert.equal(hook.attempts[0].idempotencyKey, saved);
 });
+
+test("openclaw: same outbox adopted during retry does not duplicate id-less item", async (t) => {
+  const hook = await startFakeOpenClaw(t, { statuses: [503] });
+  const dir = mkdtempSync(join(tmpdir(), "openclaw-handover-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "outbox.json");
+  const d = new OpenClawDeliverer({
+    hookUrl: `${hook.url}/hooks/agent`,
+    token: HOOK_TOKEN,
+    agentId: "main",
+    sessionKey: "test",
+    retryMs: 200,
+    maxRetryMs: 200,
+    timeoutMs: 1000,
+    outboxPath: path,
+    note: () => {},
+  });
+  t.after(() => d.stop());
+  d.enqueue("alive", [], () => {});
+  await waitFor(() => hook.attempts.length === 1, "first attempt");
+  d.adoptOutbox(
+    path,
+    () => false,
+    () => {},
+  );
+  await waitFor(() => hook.received.length >= 1, "first acceptance");
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(hook.received.length, 1, "one accepted post after handover");
+});
