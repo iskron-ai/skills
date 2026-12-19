@@ -15,10 +15,17 @@ import { type ChatToolDef } from "../shared/api/models.ts";
 import { words } from "../shared/lang.ts";
 import { envOf } from "../shared/scope.ts";
 import { CFG } from "./config.ts";
+import {
+  checkKeyEcho,
+  mediatorKey,
+  mediatorKind,
+  MediatorNotEstablished,
+  notEstablishedOf,
+} from "./mediator-outcome.ts";
 import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
 import { annotateToolList } from "./moment.ts";
 import { type OracleSessionContext, saveOracleTurn } from "./oracle-context.ts";
-import { checkOracleCancellation, withUpstreamId } from "./oracle-engine-cancel.ts";
+import { checkOracleCancellation, hasLeft, withUpstreamId } from "./oracle-engine-cancel.ts";
 import { withPendulum } from "./oracle-pendulum.ts";
 import { OWN_CALL_PREFIX } from "./repeat.ts";
 import { ensureStanding } from "./standing.ts";
@@ -140,6 +147,7 @@ export async function callUpstreamMediator(
   name: string,
   args: Record<string, unknown>,
   callerId: string | number | null | undefined,
+  clientKey?: unknown,
 ): Promise<JsonRpcMessage | null> {
   if (envOf(envName("ORACLE_LOCAL_ONLY"))?.trim() === "1") return null;
   const schemas = await ensureUpstreamSchemas();
@@ -148,14 +156,34 @@ export async function callUpstreamMediator(
   await ensureStanding();
   checkOracleCancellation(callerId);
   const id = `${OWN_CALL_PREFIX}med-${++mediatorSeq}`;
+  const [kind, key] = [mediatorKind(name), mediatorKey(clientKey)];
+  const sent = { ...args, idempotency_key: key };
+  const controller = new AbortController();
   let got: JsonRpcMessage | null = null;
-  await withUpstreamId(callerId, id, () =>
-    post({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }, (m) => {
-      if (m.id === id) got = m;
-    }),
-  );
+  try {
+    await withUpstreamId(
+      callerId,
+      id,
+      () =>
+        post(
+          { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: sent } },
+          (m) => {
+            if (m.id === id) got = m;
+          },
+          false,
+          undefined,
+          controller.signal,
+        ),
+      controller,
+    );
+  } catch (e) {
+    // Cancelled after it left: the gateway answers nothing (#13545), the bridge closes it.
+    if (controller.signal.aborted) throw new MediatorNotEstablished(kind, "cancelled", key);
+    throw notEstablishedOf(e, kind, key, hasLeft(controller)) ?? e;
+  }
   const reply = got as JsonRpcMessage | null;
   if (!reply) return null;
+  checkKeyEcho(reply, kind, key);
   if (reply.error) {
     return {
       jsonrpc: "2.0",

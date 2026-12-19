@@ -129,7 +129,9 @@ export async function runOracleCall(
       signal: opts.signal,
     });
   const settledUpstream = await handleUpstreamOracleReply(
-    preMind.mindTarget ? null : await callUpstreamMediator(ORACLE_TOOL_NAME, upArgs, msg.id),
+    preMind.mindTarget
+      ? null
+      : await callUpstreamMediator(ORACLE_TOOL_NAME, upArgs, msg.id, raw.idempotency_key),
     msg.id,
     {
       trigger: baseContext.trigger,

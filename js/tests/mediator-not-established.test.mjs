@@ -1,0 +1,216 @@
+// A mediator call's fate on the bridge ↔ gateway seam (graph @nks/nks-dev, nodes #13545, #12991):
+// the bridge stamps one idempotency key per call, checks its echo, closes a call that left and
+// lost its answer — or was cancelled after it left — as not_established, and resends only a
+// request the gateway certainly did not accept.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { method, tool } from "../delivery/protocol.ts";
+import { FILE, NODE, PAT } from "./ownseat-kit.mjs";
+
+const ORACLE = tool("oracle");
+const META = method("mediator");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A fake gateway whose oracle answers come from `onOracle(msg, res, n)`; true — it answered. */
+async function rig(t, onOracle) {
+  const dir = mkdtempSync(join(tmpdir(), "mediator-ne-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, ".iskron.yaml"), "graph: r5\n");
+  const oracle = [];
+  const cancels = [];
+  const handler = async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const msg = JSON.parse(body || "{}");
+    if (msg.method === "initialize") res.setHeader("mcp-session-id", "probe");
+    if (msg.method === "notifications/cancelled") cancels.push(msg);
+    if (msg.params?.name === ORACLE) {
+      oracle.push(msg);
+      if (await onOracle(msg, res, oracle.length)) return;
+    }
+    const result =
+      msg.method === "initialize"
+        ? {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            serverInfo: { name: "fake", version: "1" },
+          }
+        : msg.method === "tools/list"
+          ? { tools: [{ name: ORACLE, inputSchema: { type: "object" } }] }
+          : { content: [{ type: "text", text: "answer" }] };
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
+  };
+  let server = createServer(handler);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  t.after(() => server.close());
+  const env = {
+    ...process.env,
+    HOME: dir,
+    ISKRON_BRIDGE_TOKEN: PAT,
+    ISKRON_BRIDGE_DAEMON: "0",
+    ISKRON_BRIDGE_NO_UPDATE: "1",
+    ISKRON_BRIDGE_NET_BACKOFF_MS: "400,400,400",
+  };
+  delete env.ISKRON_ORACLE_ENGINE_PATH;
+  const args = [`http://127.0.0.1:${port}`, "--no-browser", "--auth-dir", dir];
+  const proc = spawn(NODE, [FILE, ...args, "--capabilities", "oracle"], {
+    cwd: dir,
+    env,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  t.after(() => proc.kill());
+  let buffer = "";
+  let stderr = "";
+  const waiters = new Map();
+  proc.stderr.on("data", (c) => (stderr += c));
+  proc.stdout.on("data", (chunk) => {
+    buffer += chunk;
+    let nl;
+    while ((nl = buffer.indexOf("\n")) >= 0) {
+      const msg = JSON.parse(buffer.slice(0, nl));
+      buffer = buffer.slice(nl + 1);
+      waiters.get(msg.id)?.(msg);
+    }
+  });
+  const send = (msg) => proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
+  const call = (id, m, params) =>
+    new Promise((resolve) => {
+      waiters.set(id, resolve);
+      send({ id, method: m, params });
+    });
+  await call(1, "initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "probe", version: "1" },
+  });
+  await call(2, "tools/list", {});
+  const ask = (id, extra = {}) =>
+    call(id, "tools/call", {
+      name: ORACLE,
+      arguments: { realm: "r5", what: "subject", why: "reason", provenance: "source", ...extra },
+    });
+  /** Down while the call is refused, back on the same port after `ms`. */
+  const away = async (ms) => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    setTimeout(() => {
+      server = createServer(handler);
+      server.listen(port, "127.0.0.1");
+    }, ms);
+  };
+  return { oracle, cancels, send, ask, away, stderr: () => stderr };
+}
+
+const within = (p, ms, what) =>
+  Promise.race([p, sleep(ms).then(() => assert.fail(`${what}: no answer within ${ms} ms`))]);
+
+const meta = (reply) => reply.result?._meta?.[META];
+
+test("a mediator call cancelled after it left answers at once as not_established, unsent again", async (t) => {
+  let hold;
+  const held = new Promise((r) => (hold = r));
+  t.after(() => hold());
+  const r = await rig(t, async (_msg, res) => {
+    await Promise.race([held, new Promise((done) => res.on("close", done))]);
+    return true;
+  });
+  const pending = r.ask(3);
+  for (let i = 0; i < 250 && !r.oracle.length; i++) await sleep(20);
+  assert.equal(r.oracle.length, 1, "the call reached the gateway");
+  r.send({ method: "notifications/cancelled", params: { requestId: 3, reason: "probe" } });
+  const reply = await within(pending, 3000, "cancelled after send");
+  const key = r.oracle[0].params.arguments.idempotency_key;
+  assert.equal(reply.result?.isError, true);
+  assert.match(reply.result.content[0].text, /THE OUTCOME IS UNKNOWN/);
+  assert.deepEqual(meta(reply), {
+    kind: "oracle",
+    status: "not_established",
+    reason: "cancelled",
+    idempotency_key: key,
+  });
+  for (let i = 0; i < 50 && !r.cancels.length; i++) await sleep(20);
+  assert.equal(r.cancels[0]?.params?.requestId, r.oracle[0].id, "cancel goes on upstream");
+  await sleep(600);
+  assert.equal(r.oracle.length, 1, "not sent again");
+});
+
+test("a call without a key gets one upstream, the same on the resend after 404", async (t) => {
+  const r = await rig(t, async (_msg, res, n) => {
+    if (n > 1) return false;
+    res.statusCode = 404;
+    res.end();
+    return true;
+  });
+  const reply = await within(r.ask(3), 10000, "404 resend");
+  assert.equal(reply.result?.content?.[0]?.text, "answer");
+  assert.equal(r.oracle.length, 2, "resent after the 404");
+  const [a, b] = r.oracle.map((m) => m.params.arguments.idempotency_key);
+  assert.equal(typeof a, "string");
+  assert.ok(a.length > 0, "a key is stamped");
+  assert.equal(b, a, "the resend carries the same key");
+});
+
+test("the client's own key goes upstream and a wrong echo is logged", async (t) => {
+  const r = await rig(t, async (msg, res) => {
+    res.setHeader("content-type", "application/json");
+    const _meta = { [META]: { kind: "oracle", idempotency_key: "echo-other" } };
+    const result = { content: [{ type: "text", text: "answer" }], _meta };
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
+    return true;
+  });
+  const reply = await within(r.ask(3, { idempotency_key: "client-key-1" }), 5000, "echo");
+  assert.equal(reply.result?.isError, undefined);
+  assert.equal(r.oracle[0].params.arguments.idempotency_key, "client-key-1");
+  for (let i = 0; i < 50 && !/echo mismatch/.test(r.stderr()); i++) await sleep(20);
+  assert.match(r.stderr(), /idempotency_key echo mismatch — sent client-key-1, echoed echo-other/);
+});
+
+test("a 503 after the call left is not_established/http_5xx and not resent", async (t) => {
+  const r = await rig(t, async (_msg, res) => {
+    res.statusCode = 503;
+    res.end("down");
+    return true;
+  });
+  const reply = await within(r.ask(3), 5000, "503");
+  assert.equal(reply.result?.isError, true);
+  assert.match(reply.result.content[0].text, /THE OUTCOME IS UNKNOWN/);
+  assert.equal(meta(reply)?.status, "not_established");
+  assert.equal(meta(reply)?.reason, "http_5xx");
+  assert.equal(meta(reply)?.kind, "oracle");
+  assert.equal(meta(reply)?.idempotency_key, r.oracle[0].params.arguments.idempotency_key);
+  await sleep(600);
+  assert.equal(r.oracle.length, 1, "not resent");
+});
+
+test("a connection reset mid-response is not_established/network and not resent", async (t) => {
+  const r = await rig(t, async (_msg, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write(": open\n\n");
+    setTimeout(() => res.socket?.destroy(), 50);
+    return true;
+  });
+  const reply = await within(r.ask(3), 5000, "reset");
+  assert.equal(reply.result?.isError, true);
+  assert.match(reply.result.content[0].text, /THE OUTCOME IS UNKNOWN/);
+  assert.equal(meta(reply)?.status, "not_established");
+  assert.equal(meta(reply)?.reason, "network");
+  await sleep(600);
+  assert.equal(r.oracle.length, 1, "not resent");
+});
+
+test("a call refused before it left is resent", async (t) => {
+  const r = await rig(t, async () => false);
+  await r.away(150);
+  const reply = await within(r.ask(3), 10000, "refused");
+  assert.equal(reply.result?.content?.[0]?.text, "answer");
+  assert.equal(r.oracle.length, 1, "the resend reached the gateway");
+  assert.match(r.stderr(), /ECONNREFUSED|ConnectionRefused/);
+});

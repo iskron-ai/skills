@@ -52,7 +52,6 @@ import { refuseDelegatedMindWrite } from "./mind-fence.ts";
 import { annotateToolList } from "./moment.ts";
 import { narrowToolList, outsideSetRefusal } from "./narrow.ts";
 import * as oracleCancel from "./oracle-engine-cancel.ts";
-import { isOracleCall } from "./oracle-tool.ts";
 import { localHalted } from "./orderhalt.ts";
 import { ownerRefusal } from "./owner.ts";
 import { isPersonSaidCall, runPersonSaid } from "./person-said.ts";
@@ -121,7 +120,7 @@ export async function deliver(msg: JsonRpcMessage, initialized?: () => void): Pr
   msg = oracleCancel.mapOracleCancellation(msg);
   const listed = msg?.method === "tools/list" ? watchHarnessListing(msg, emit) : null;
   try {
-    if (isOracleCall(msg))
+    if (isMediatorCall(msg))
       await oracleCancel.withAcceptedOracle(msg.id, () => deliverOne(msg, initialized), emit);
     else await deliverOne(msg, initialized);
   } finally {
