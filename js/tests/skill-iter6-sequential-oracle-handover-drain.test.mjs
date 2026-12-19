@@ -299,13 +299,15 @@ test("#13219 & #13260: sequential 1-call-per-turn oracle discipline, restored to
     );
     assert.doesNotMatch(md, /без\s+обхода\s+сосед/i);
     assert.doesNotMatch(md, /посторонн\S*\s+номер\S*\s+`?#M`?/i);
-    assert.match(md, /раскладыва\S*\s+нов\S*\s+переход\S*[\s\S]{0,140}в\s+собственн\S*\s+узлы/i);
+    if (n === "work") {
+      assert.match(md, /раскладыва\S*\s+нов\S*\s+переход\S*[\s\S]{0,140}в\s+собственн\S*\s+узлы/i);
+    }
     assert.doesNotMatch(md, /(?:#|№)\d+/);
   }
   assert.doesNotMatch(skill("collab"), /(?:#|№)\d+/);
   assert.match(skill("work"), /TimerCondition/);
 
-  // Semantic nests restored on agent-facing & mediator-facing surfaces (#13260):
+  // Semantic nests stay on the mediator-facing surface (#13260); the role-free oracle skill carries none (#13360):
   for (const lang of ["ru", "en"]) {
     const desc = ORACLE_WORDS[lang].description();
     for (const nest of [
@@ -327,7 +329,7 @@ test("#13219 & #13260: sequential 1-call-per-turn oracle discipline, restored to
       "变化 biànhuà",
     ]) {
       assert.ok(desc.includes(nest), `ORACLE_WORDS.${lang}.description missing ${nest}`);
-      assert.ok(skill("oracle").includes(nest), `skills/oracle/SKILL.md missing ${nest}`);
+      assert.ok(!skill("oracle").includes(nest), `skills/oracle/SKILL.md leaked ${nest}`);
     }
     for (const slice of ORACLE_SKILL_SLICES) {
       const text = ORACLE_PROMPTS[lang].skillSlice(slice);
