@@ -90,7 +90,6 @@ import { type JsonRpcMessage } from "./types.ts";
 import { takeNotice } from "./update.ts";
 import { isUsageCall, runUsage } from "./usage.ts";
 import { returnLater, syntheticError } from "./verdict.ts";
-
 onReinitialized(() => {
   if (harnessListing()) return;
   return recheckTools(async () => {
@@ -108,7 +107,6 @@ onReinitialized(() => {
     return narrowToolList(reply); // compared with what the harness would see
   }, emit);
 });
-
 function withNotice(reply: JsonRpcMessage): JsonRpcMessage {
   const content = withHeard(reply)?.result?.content; // the server's late busy-line word (#289)
   if (!Array.isArray(content)) return reply;
@@ -118,7 +116,6 @@ function withNotice(reply: JsonRpcMessage): JsonRpcMessage {
   }
   return reply;
 }
-
 export async function deliver(msg: JsonRpcMessage, initialized?: () => void): Promise<void> {
   if (oracleCancel.cancelOracle(msg)) return;
   msg = oracleCancel.mapOracleCancellation(msg);
@@ -173,7 +170,9 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
   // Across retries the honest verdict is the worst one seen: an attempt that
   // went out with a lost answer is not undone by a later attempt that never left.
   let outcome: Outcome = UpstreamError.NOT_SENT;
+  let lastFailure: unknown;
   const note = (e: unknown) => {
+    lastFailure = e;
     if (!(e instanceof UpstreamError) || e.outcome === UpstreamError.UNKNOWN) {
       outcome = UpstreamError.UNKNOWN;
     }
@@ -376,10 +375,11 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
     } catch (e) {
       endTaking?.();
       if (e instanceof oracleCancel.OracleCancelled)
-        return void emit(oracleCancel.oracleCancelledReply(msg.id));
-      oracleCancel.checkOracleCancellation(msg.id);
+        return void emit(oracleCancel.oracleCancelledReply(msg.id, outcome, lastFailure));
       if (e instanceof ReturnLater) return void (hasId && emit(returnLater(msg.id, e, outcome)));
       note(e);
+      if (oracleCancel.isOracleCancelled(msg.id))
+        return void emit(oracleCancel.oracleCancelledReply(msg.id, outcome, e));
       if (
         e instanceof UpstreamError &&
         e.kind === "network" &&

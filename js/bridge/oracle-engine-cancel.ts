@@ -1,8 +1,10 @@
 import { BRIDGE_CLIENT } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { scoped } from "../shared/scope.ts";
+import { DownError, errorMessage, type Outcome, UpstreamError } from "./errors.ts";
 import { oracleErr } from "./oracle-error.ts";
 import { type JsonRpcMessage } from "./types.ts";
+import { syntheticError } from "./verdict.ts";
 
 const state = scoped(() => ({
   calls: new Map<string | number, AbortController>(),
@@ -30,11 +32,25 @@ export async function withAcceptedOracle(
 
 export class OracleCancelled extends Error {}
 
-export const oracleCancelledReply = (id: JsonRpcMessage["id"]): JsonRpcMessage =>
-  oracleErr(id, words(BRIDGE_CLIENT).aborted());
+export const oracleCancelledReply = (
+  id: JsonRpcMessage["id"],
+  outcome: Outcome = UpstreamError.NOT_SENT,
+  failure?: unknown,
+): JsonRpcMessage =>
+  outcome === UpstreamError.UNKNOWN
+    ? syntheticError(
+        id,
+        errorMessage(failure),
+        outcome,
+        failure instanceof DownError ? "down" : false,
+      )
+    : oracleErr(id, words(BRIDGE_CLIENT).aborted());
+
+export const isOracleCancelled = (id: JsonRpcMessage["id"]): boolean =>
+  id != null && !!state.pending.get(id)?.cancelled;
 
 export function checkOracleCancellation(id: JsonRpcMessage["id"]): void {
-  if (id != null && state.pending.get(id)?.cancelled) throw new OracleCancelled();
+  if (isOracleCancelled(id)) throw new OracleCancelled();
 }
 
 export async function withUpstreamId<T>(

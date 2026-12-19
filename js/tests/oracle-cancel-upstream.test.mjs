@@ -8,7 +8,7 @@ import { test } from "node:test";
 
 import { FILE, NODE, PAT } from "./ownseat-kit.mjs";
 
-async function probe(t, early, retry = false) {
+async function probe(t, early, retry = false, status = 404, sendCancel = true) {
   const dir = mkdtempSync(join(tmpdir(), "oracle-cancel-up-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, ".iskron.yaml"), "graph: r5\n");
@@ -31,7 +31,7 @@ async function probe(t, early, retry = false) {
       if (oracleCalls.length === 1) {
         await new Promise((resolve) => (release = resolve));
         if (retry) {
-          res.statusCode = 404;
+          res.statusCode = status;
           return res.end();
         }
       }
@@ -95,14 +95,16 @@ async function probe(t, early, retry = false) {
   for (let i = 0; i < 250 && (early ? !listing : upstreamId === undefined); i++)
     await new Promise((r) => setTimeout(r, 20));
   assert.ok(early ? listing : upstreamId !== undefined, "server received expected request");
-  proc.stdin.write(
-    JSON.stringify({
-      jsonrpc: "2.0",
-      method: "notifications/cancelled",
-      params: { requestId: 2, reason: "cancel probe" },
-    }) + "\n",
-  );
-  for (let i = 0; i < 50 && !cancel; i++) await new Promise((r) => setTimeout(r, 20));
+  if (sendCancel) {
+    proc.stdin.write(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "notifications/cancelled",
+        params: { requestId: 2, reason: "cancel probe" },
+      }) + "\n",
+    );
+    for (let i = 0; i < 50 && !cancel; i++) await new Promise((r) => setTimeout(r, 20));
+  }
   release();
   if (early) {
     for (let i = 0; i < 50 && upstreamId === undefined; i++)
@@ -116,12 +118,20 @@ async function probe(t, early, retry = false) {
     const reply = await pending;
     if (retry) {
       assert.equal(oracleCalls.length, 1, "cancelled mediator must not be sent again");
-      assert.equal(reply.result?.isError, true);
+      if (status === 404) assert.equal(reply.result?.isError, true);
+      else assert.match(reply.error?.message ?? "", /THE OUTCOME IS UNKNOWN/);
     }
-    assert.deepEqual(cancel?.params, { requestId: upstreamId, reason: "cancel probe" });
+    if (sendCancel)
+      assert.deepEqual(cancel?.params, { requestId: upstreamId, reason: "cancel probe" });
+    return reply;
   }
 }
 
 test("upstream oracle cancellation names its upstream request", (t) => probe(t, false));
 test("upstream oracle cancellation before dispatch", (t) => probe(t, true));
 test("upstream oracle cancellation prevents retry after 404", (t) => probe(t, false, true));
+test("upstream oracle 500 preserves unknown outcome with cancellation", async (t) => {
+  const normal = await probe(t, false, true, 500, false);
+  const cancelled = await probe(t, false, true, 500, true);
+  assert.deepEqual(cancelled.error, normal.error);
+});
