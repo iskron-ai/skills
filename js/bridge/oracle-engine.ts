@@ -33,7 +33,18 @@ const BUDGET = { maxGraphReads: 32, maxModelCalls: 24, maxOutputTokens: 24576 };
 export const oracleEnginePath = (): string | undefined =>
   envOf(envName("ORACLE_ENGINE_PATH")) || undefined;
 
-export async function localOracleReply(
+export function localOracleReply(
+  ...[path, input, id, opts]: Parameters<typeof localOracleReplyInner>
+): Promise<JsonRpcMessage> {
+  return withOracleCancellation(id, (signal) =>
+    localOracleReplyInner(path, input, id, {
+      ...opts,
+      signal: opts.signal ? AbortSignal.any([opts.signal, signal]) : signal,
+    }),
+  );
+}
+
+async function localOracleReplyInner(
   path: string,
   input: {
     what: string;
@@ -57,6 +68,7 @@ export async function localOracleReply(
   const started = Date.now();
   try {
     const bundle = await loadOracleBundle(path, input.context.dir);
+    opts.signal?.throwIfAborted();
     const graph = bundle.createGraphPort(
       engineGraphTransport({
         allowWrite: !opts.mindTarget,
@@ -71,24 +83,22 @@ export async function localOracleReply(
       prompts: bundle.TACT_PROMPT_CATALOG,
     });
     const trace: TraceEvent[] = [];
-    const result = await withOracleCancellation(id, (signal) =>
-      engine.run(
-        {
-          runId: randomUUID(),
-          realm: input.realm,
-          what: input.what,
-          why: input.why,
-          provenance: input.provenance,
-          language: lang(),
-          showRefs: input.show_refs,
-          callerStanding: buildCallerStanding(input, !opts.mindTarget),
-        },
-        {
-          signal: opts.signal ?? signal,
-          budget: { ...BUDGET },
-          onTrace: (event) => trace.push(event),
-        },
-      ),
+    const result = await engine.run(
+      {
+        runId: randomUUID(),
+        realm: input.realm,
+        what: input.what,
+        why: input.why,
+        provenance: input.provenance,
+        language: lang(),
+        showRefs: input.show_refs,
+        callerStanding: buildCallerStanding(input, !opts.mindTarget),
+      },
+      {
+        signal: opts.signal ?? new AbortController().signal,
+        budget: { ...BUDGET },
+        onTrace: (event) => trace.push(event),
+      },
     );
     if (!isRoutingReceipt(result.routing)) throw new Error("missing RoutingReceipt in result");
     if (result.kind === "failed" || result.kind === "unsupported" || result.kind === "cancelled") {

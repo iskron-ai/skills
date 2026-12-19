@@ -111,6 +111,7 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
   let upstreamStarted;
   const upstreamReady = new Promise((resolve) => (upstreamStarted = resolve));
   const cancelledUpstream = [];
+  let upstreamId;
   const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -177,6 +178,7 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
     const msg = JSON.parse(Buffer.concat(chunks).toString() || "{}");
     if (msg.method === "notifications/cancelled") cancelledUpstream.push(msg);
     if (msg.params?.name === "iskron_oracle" && msg.params?.arguments?.what === "cancel probe") {
+      upstreamId = msg.id;
       upstreamStarted();
       await new Promise((resolve) => (releaseUpstream = resolve));
     }
@@ -952,6 +954,44 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
   assert.equal(Boolean(emptyFencedRes.result.isError), false, textOf(emptyFencedRes));
   assert.equal(JSON.parse(readFileSync(received, "utf8")).rd.model, "adm-read-plat");
 
+  const importReady = join(dir, "import-ready");
+  const importRelease = join(dir, "import-release");
+  const runMarker = join(dir, "import-ran");
+  const slowBundle = join(dir, "slow-import.mjs");
+  writeFileSync(
+    slowBundle,
+    `
+    import { existsSync, writeFileSync } from "node:fs";
+    writeFileSync(${JSON.stringify(importReady)}, "ready");
+    while (!existsSync(${JSON.stringify(importRelease)})) await new Promise(r => setTimeout(r, 10));
+    ${original
+      .replace('import { writeFileSync } from "node:fs";', "")
+      .replace(
+        "const reply = await graph.read",
+        `writeFileSync(${JSON.stringify(runMarker)}, "ran"); const reply = await graph.read`,
+      )}
+  `,
+  );
+  const importing = start(slowBundle);
+  await importing("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "probe", version: "1" },
+  });
+  const importPending = importing("tools/call", {
+    name: "iskron_oracle",
+    arguments: { realm: "r5", what: "subject", why: "reason", provenance: "source" },
+  });
+  for (let i = 0; i < 100 && !existsSync(importReady); i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(existsSync(importReady));
+  importing.notify("notifications/cancelled", { requestId: 2 });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  writeFileSync(importRelease, "go");
+  const importResult = await importPending;
+  assert.equal(importResult.result.isError, true, "cancel during import must refuse");
+  assert.equal(existsSync(runMarker), false, "cancel during import must not run engine");
+
   const standard = start(undefined);
   await standard("initialize", {
     protocolVersion: "2025-06-18",
@@ -971,7 +1011,7 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
   assert.deepEqual(cancelledUpstream[0], {
     jsonrpc: "2.0",
     method: "notifications/cancelled",
-    params: { requestId: 2, reason: "cancel probe" },
+    params: { requestId: upstreamId, reason: "cancel probe" },
   });
 
   const ready = join(dir, "cancel-ready");

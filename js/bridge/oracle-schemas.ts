@@ -18,6 +18,7 @@ import { CFG } from "./config.ts";
 import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
 import { annotateToolList } from "./moment.ts";
 import { type OracleSessionContext, saveOracleTurn } from "./oracle-context.ts";
+import { withUpstreamId } from "./oracle-engine-cancel.ts";
 import { withPendulum } from "./oracle-pendulum.ts";
 import { OWN_CALL_PREFIX } from "./repeat.ts";
 import { ensureStanding } from "./standing.ts";
@@ -146,11 +147,10 @@ export async function callUpstreamMediator(
   await ensureStanding();
   const id = `${OWN_CALL_PREFIX}med-${++mediatorSeq}`;
   let got: JsonRpcMessage | null = null;
-  await post(
-    { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } },
-    (m) => {
+  await withUpstreamId(callerId, id, () =>
+    post({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }, (m) => {
       if (m.id === id) got = m;
-    },
+    }),
   );
   const reply = got as JsonRpcMessage | null;
   if (!reply) return null;

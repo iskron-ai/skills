@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { FILE, NODE, PAT } from "./ownseat-kit.mjs";
+
+test("upstream oracle cancellation names its upstream request", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "oracle-cancel-up-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, ".iskron.yaml"), "graph: r5\n");
+  let release, upstreamId, cancel;
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const msg = JSON.parse(body || "{}");
+    if (msg.method === "initialize") res.setHeader("mcp-session-id", "probe");
+    if (msg.method === "notifications/cancelled") cancel = msg;
+    if (msg.params?.name === "iskron_oracle") {
+      upstreamId = msg.id;
+      await new Promise((resolve) => (release = resolve));
+    }
+    const result =
+      msg.method === "initialize"
+        ? {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            serverInfo: { name: "fake", version: "1" },
+          }
+        : msg.method === "tools/list"
+          ? { tools: [{ name: "iskron_oracle", inputSchema: { type: "object" } }] }
+          : { content: [{ type: "text", text: "answer" }] };
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const env = { ...process.env, ISKRON_BRIDGE_TOKEN: PAT, ISKRON_BRIDGE_DAEMON: "0" };
+  delete env.ISKRON_ORACLE_ENGINE_PATH;
+  const proc = spawn(
+    NODE,
+    [
+      FILE,
+      `http://127.0.0.1:${server.address().port}`,
+      "--no-browser",
+      "--auth-dir",
+      dir,
+      "--capabilities",
+      "oracle",
+    ],
+    { cwd: dir, env, stdio: ["pipe", "pipe", "pipe"] },
+  );
+  t.after(() => proc.kill());
+  let buffer = "";
+  const waiters = new Map();
+  proc.stdout.on("data", (chunk) => {
+    buffer += chunk;
+    let nl;
+    while ((nl = buffer.indexOf("\n")) >= 0) {
+      const msg = JSON.parse(buffer.slice(0, nl));
+      buffer = buffer.slice(nl + 1);
+      waiters.get(msg.id)?.(msg);
+    }
+  });
+  const call = (id, method, params) =>
+    new Promise((resolve) => {
+      waiters.set(id, resolve);
+      proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+    });
+  await call(1, "initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "probe", version: "1" },
+  });
+  const pending = call(2, "tools/call", {
+    name: "iskron_oracle",
+    arguments: { realm: "r5", what: "subject", why: "reason", provenance: "source" },
+  });
+  for (let i = 0; i < 250 && upstreamId === undefined; i++)
+    await new Promise((r) => setTimeout(r, 20));
+  assert.notEqual(upstreamId, undefined, "server received oracle call");
+  proc.stdin.write(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      method: "notifications/cancelled",
+      params: { requestId: 2, reason: "cancel probe" },
+    }) + "\n",
+  );
+  for (let i = 0; i < 50 && !cancel; i++) await new Promise((r) => setTimeout(r, 20));
+  release();
+  await pending;
+  assert.deepEqual(cancel?.params, { requestId: upstreamId, reason: "cancel probe" });
+});
