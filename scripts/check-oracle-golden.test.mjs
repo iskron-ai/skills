@@ -32,7 +32,8 @@ const probes = [
   ['unknown tact', 'is not a TactId', (c) => { byId(c, 'F1-neg-1').expect.traceSummary.tactsExecuted.push('situated_request'); }],
   ['delegated caller consumes consent', 'a delegated caller consuming consent is refused with consent_consume_requires_writer', (c) => { byId(c, 'F1-neg-2').expect.http = { status: 200 }; }],
   ['requires_writer for a person caller', 'consent_consume_requires_writer needs a delegated caller', (c) => { byId(c, 'F1-twin-2').expect.http = { status: 403, code: 'consent_consume_requires_writer' }; }],
-  ['delegated caller consumes at the engine', 'a successful consumption needs a person caller', (c) => { Object.assign(byId(c, 'F4-twin-2').input.envelope, { tier: 'subagent', lineage: ['seat:root-agent'] }); }],
+  ['subagent consumption accepted', 'a successful consumption needs a caller that is not delegated', (c) => { Object.assign(byId(c, 'F4-twin-2').input.envelope, { tier: 'subagent', lineage: ['seat:root-agent'] }); }],
+  ['root_agent consumption refused', 'consent_consume_requires_writer needs a delegated caller', (c) => { Object.assign(byId(c, 'F1-twin-2').input.envelope, { tier: 'root_agent', lineage: [] }); byId(c, 'F1-twin-2').expect.http = { status: 403, code: 'consent_consume_requires_writer' }; }],
   ['verified_owner_consent without consent', 'verified_owner_consent needs envelope.consent', (c) => { byId(c, 'F1-neg-1').input.sourceKind = 'verified_owner_consent'; }],
   ['forged reference treated as consent', 'an unresolved consent reference belongs to an engine negative', (c) => { byId(c, 'F1-neg-3').expect.traceSummary.consentStatus = 'verified_and_consumed'; }],
   ['replay of a consumed consent accepted', 'a consumed consent is refused with owner_consent_already_consumed, whatever the idempotency key', (c) => { byId(c, 'F4-neg-3').expect.http = { status: 200 }; }],
@@ -53,7 +54,7 @@ const probes = [
   ['bridge layer without its expectation', 'bridge fixture lacks expect.bridge', (c) => { delete byId(c, 'F7-neg-2').expect.bridge; }],
   ['bridge forwards a delegated raw mind write', 'the bridge refuses this call with refuseWrite', (c) => { byId(c, 'F7-neg-2').expect.bridge = { forwards: true }; }],
   ['bridge forwards a root raw Companion write', 'the bridge refuses this call with refuseCompanionPromptWrite', (c) => { byId(c, 'F7-neg-8').expect.bridge = { forwards: true }; }],
-  ['door call at the bridge layer', 'a door call never lists the bridge layer', (c) => { for (const id of ['F7-neg-1', 'F7-twin-1']) { const f = byId(c, id); f.layer.push('bridge'); f.expect.bridge = { forwards: true }; } }],
+  ['door fixture lists the bridge layer', 'corpus v1 rule: door fixtures do not list the bridge layer', (c) => { for (const id of ['F7-neg-1', 'F7-twin-1']) { const f = byId(c, id); f.layer.push('bridge'); f.expect.bridge = { forwards: true }; } }],
   ['bridge refusal with invented words', 'is not a MindFenceWords key', (c) => { byId(c, 'F7-neg-8').expect.bridge.refusal = 'refuseEverything'; }],
   ['independence without author lineage', 'needs change_author_lineage', (c) => { for (const id of ['F10-neg-1', 'F10-twin-1']) delete byId(c, id).input.envelope.change_author_lineage; }],
 ];

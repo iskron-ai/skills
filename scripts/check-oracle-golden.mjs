@@ -213,7 +213,8 @@ function checkFixture(f) {
   if (DELEGATED_TIERS.includes(envelope.tier) && !envelope.lineage.length) err(`${envelope.tier} needs ancestor seats in lineage`);
   if (layers.has('gateway') && envelope.evidence_trust !== 'relayed') err('the gateway stamps evidence_trust relayed');
   if (envelope.evidence_trust !== 'relayed' && !engine && !layers.has('bridge')) err(`${envelope.evidence_trust} only where the bridge adapter's envelope arrives: the engine or bridge layer`);
-  if (layers.has('bridge') && call.tool === 'iskron_oracle') err('a door call never lists the bridge layer: the bridge fences raw writes only');
+  // Corpus v1 choice, not a property of the bridge: its door fence is prose-triggered and left uncovered (bridge.door-fence).
+  if (layers.has('bridge') && call.tool === 'iskron_oracle') err('corpus v1 rule: door fixtures do not list the bridge layer (bridge.door-fence is outside this corpus)');
   checkSourceKind(f, err);
 
   if (call.tool === 'iskron_oracle') {
@@ -249,7 +250,7 @@ function checkFixture(f) {
   }
   if (expect.http?.code === 'consent_consume_requires_writer' && (!consent || !delegated)) err('consent_consume_requires_writer needs a delegated caller and a consent');
   const consumes = consentStatus === 'verified_and_consumed' || (consent && front && expect.http?.status === 200);
-  if (consumes && envelope.tier !== 'person') err('a successful consumption needs a person caller');
+  if (consumes && delegated) err('a successful consumption needs a caller that is not delegated');
   if (engine && input.human_message?.server_stamped && consent?.verbatimText !== input.human_message.text) err('a stamped human word reaches the engine only as envelope.consent with the same verbatimText');
   if (expect.result_code !== undefined && !['failed', 'unsupported', 'cancelled'].includes(expect.outcome_kind)) err('result_code without a failing outcome');
   if (expect.result_code === 'consent_consumer_unavailable' && (expect.outcome_kind !== 'failed' || input.consent_consumer !== null)) err('consent_consumer_unavailable needs a failed outcome and no consumer');
@@ -302,7 +303,8 @@ function checkBatch(f, err) {
   }
 }
 
-// What the bridge's mind fence does to a raw write before the server (js/bridge/mind-fence.ts:205-300):
+// What the bridge's mind fence does to a raw write before the server (js/bridge/mind-fence.ts:205-300);
+// its door fence (js/bridge/oracle-guards.ts) is outside corpus v1:
 // a delegated seat writing mind gets refuseWrite; a root session touching the Companion slice gets refuseCompanionPromptWrite.
 function checkBridge(f, err) {
   const { bridge } = f.expect;
