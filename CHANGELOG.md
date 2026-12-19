@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.37.0](https://github.com/iskron-ai/skills/compare/v8.36.0...v8.37.0) (2026-12-19)
+
+
+### Features
+
+* **bridge:** local oracle-engine bundle behind a dev path ([#1067](https://github.com/iskron-ai/skills/issues/1067)) ([073a0aa](https://github.com/iskron-ai/skills/commit/073a0aaf99658b48207d856c6e9c85ad1b6a2e14))
+* **watchdog:** add watchdog-openclaw launchd HTTP hook door ([#1078](https://github.com/iskron-ai/skills/issues/1078)) ([7b53ef1](https://github.com/iskron-ai/skills/commit/7b53ef11c7b13788d0ca50de5b6af411f3a1e36f))
+
+
+### Bug Fixes
+
+* **bridge:** sync local oracle-engine Wave C+D contract and ModelPort bounds ([#1079](https://github.com/iskron-ai/skills/issues/1079)) ([d2c6087](https://github.com/iskron-ai/skills/commit/d2c60871b24faa040a3352c374b6e8e4db045e0c))
+* **bridge:** wait for initialize before return registration ([#1081](https://github.com/iskron-ai/skills/issues/1081)) ([5fe6e47](https://github.com/iskron-ai/skills/commit/5fe6e4702059adecf57f8bb60ca0b91a2da92038))
+* release 8.37.0 blockers — upstream oracle cancel, OpenClaw idempotency key ([#1080](https://github.com/iskron-ai/skills/issues/1080)) ([75483a7](https://github.com/iskron-ai/skills/commit/75483a73f78da69e4ff97fe3dd10d5ef00192658))
+
 ## [8.36.0](https://github.com/iskron-ai/skills/compare/v8.35.1...v8.36.0) (2026-12-18)
 
 
