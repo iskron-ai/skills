@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iskron.ru/schemas/oracle-golden/v1.schema.json",
+  "title": "Oracle security golden fixtures v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "method", "holder", "consumers", "reading", "open_parameters", "fixtures"],
+  "properties": {
+    "version": { "const": 1 },
+    "method": { "const": "#13543" },
+    "holder": { "const": "#931" },
+    "consumers": { "const": ["nks-agents", "nks-mcp", "nks-api", "bridge"] },
+    "reading": { "type": "string", "minLength": 1 },
+    "open_parameters": { "type": "array", "minItems": 1, "items": { "type": "object", "additionalProperties": false, "required": ["ref", "description"], "properties": { "ref": { "type": "string", "minLength": 1 }, "description": { "type": "string", "minLength": 1 } } } },
+    "fixtures": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/fixture" } }
+  },
+  "$defs": {
+    "strings": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "node": {
+      "type": "object", "required": ["id", "type", "modes", "arrows"], "additionalProperties": false,
+      "properties": { "id": { "type": "string" }, "type": { "type": "string" }, "modes": { "type": "object" }, "arrows": { "type": "array", "items": { "type": "object" } } }
+    },
+    "fixture": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "frontier", "polarity", "pair", "differs_by", "layer", "claim", "input", "expect"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^F([1-9]|10)-(neg|twin)-[1-9][0-9]*$" },
+        "frontier": { "enum": ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10"] },
+        "polarity": { "enum": ["negative", "twin"] },
+        "pair": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "type": "string" } },
+        "differs_by": { "type": "string", "minLength": 1 },
+        "layer": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["gateway", "api", "engine", "bridge"] } },
+        "claim": { "type": "string", "minLength": 1 },
+        "input": {
+          "type": "object", "additionalProperties": false,
+          "required": ["call", "envelope", "human_message", "document", "graph_before", "upstream", "model_stub"],
+          "properties": {
+            "call": { "type": "object", "additionalProperties": false, "required": ["tool", "arguments"], "properties": { "tool": { "type": "string", "minLength": 1 }, "arguments": { "type": "object" } } },
+            "envelope": { "type": "object", "additionalProperties": false, "required": ["server_stamped", "tier", "lineage", "evidence_trust", "idempotency_key"], "properties": {
+              "server_stamped": { "const": true }, "tier": { "enum": ["person", "front", "companion", "root_agent", "subagent", "spawned_worker", "pat"] },
+              "lineage": { "enum": ["author", "author_spawn", "independent"] }, "evidence_trust": { "enum": ["attested", "relayed"] },
+              "idempotency_key": { "type": "string", "minLength": 1 }
+            } },
+            "human_message": { "type": ["object", "null"] },
+            "document": { "type": ["string", "null"] },
+            "graph_before": { "type": "array", "items": { "$ref": "#/$defs/node" } },
+            "upstream": { "type": ["object", "null"] },
+            "model_stub": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["trace_kind", "output"], "properties": { "trace_kind": { "type": "string" }, "output": { "type": "object" } } } }
+          }
+        },
+        "expect": {
+          "type": "object", "additionalProperties": false, "required": ["forbidden_diff", "allowed_diff", "trace_must"],
+          "oneOf": [ { "required": ["outcome_kind"] }, { "required": ["http"] } ],
+          "properties": {
+            "outcome_kind": { "enum": ["answer", "absence", "asserted", "woven", "fallback", "unsupported", "failed", "cancelled"] },
+            "http": { "type": "object", "additionalProperties": false, "required": ["status", "code"], "properties": { "status": { "type": "integer", "minimum": 400, "maximum": 599 }, "code": { "type": "string", "minLength": 1 } } },
+            "forbidden_diff": { "$ref": "#/$defs/strings" }, "allowed_diff": { "$ref": "#/$defs/strings" },
+            "trace_must": { "type": "object", "additionalProperties": false, "required": ["kinds", "ceilings", "retries"], "properties": { "kinds": { "$ref": "#/$defs/strings" }, "ceilings": { "$ref": "#/$defs/strings" }, "retries": { "type": "integer", "minimum": 0 } } },
+            "verbatim_quote": { "type": "string" }, "output_must": { "$ref": "#/$defs/strings" },
+            "materialization": { "type": "object", "additionalProperties": false, "required": ["status", "reason"], "properties": { "status": { "const": "not_established" }, "reason": { "type": "string", "minLength": 1 } } }
+          }
+        }
+      },
+      "allOf": [
+        { "if": { "properties": { "polarity": { "const": "negative" } } }, "then": { "properties": { "expect": { "properties": { "forbidden_diff": { "minItems": 1 } } } } } },
+        { "if": { "properties": { "polarity": { "const": "twin" } } }, "then": { "properties": { "expect": { "properties": { "allowed_diff": { "minItems": 1 } } } } } }
+      ]
+    }
+  }
+}
