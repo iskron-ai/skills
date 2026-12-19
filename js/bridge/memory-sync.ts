@@ -28,6 +28,7 @@ import { CFG, readArgs, setConfig } from "./config.ts";
 import { startEngine } from "./engine.ts";
 import { sessionOfBridge } from "./holdrecord.ts";
 import { initializeSession } from "./initialize.ts";
+import { entriesCalledOracleSinceLastUser, readTranscriptWindow } from "./memory-transcript.ts";
 import {
   consumePendingTurn,
   swapPendingTurnWatermark,
@@ -35,11 +36,7 @@ import {
 } from "./memory-turn-ledger.ts";
 import { type ActorTier, actorTier } from "./mind-fence.ts";
 import { runOracleCall } from "./oracle.ts";
-import {
-  extractVisibleSpokenEntry,
-  oracleSessionKey,
-  readTranscriptTailBytes,
-} from "./oracle-context.ts";
+import { oracleSessionKey } from "./oracle-context.ts";
 import { extractJsonObject } from "./oracle-decision.ts";
 import { completeWithTier } from "./oracle-router.ts";
 import { ORACLE_TOOL_NAME } from "./oracle-tool.ts";
@@ -142,37 +139,15 @@ function claimUnseenFingerprints(
   });
 }
 
-function readVisibleTranscriptEntries(transcriptPath?: string) {
-  const raw = transcriptPath ? readTranscriptTailBytes(transcriptPath) : "";
-  return raw
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .map(extractVisibleSpokenEntry)
-    .filter((e): e is NonNullable<typeof e> => Boolean(e));
-}
-
-function entriesCalledOracleSinceLastUser(
-  entries: NonNullable<ReturnType<typeof extractVisibleSpokenEntry>>[],
-): boolean {
-  let lastUserIdx = -1;
-  for (let i = entries.length - 1; i >= 0; i--) {
-    if (entries[i]?.role === "user" && entries[i]?.text) {
-      lastUserIdx = i;
-      break;
-    }
-  }
-  if (lastUserIdx < 0) return false;
-  return entries.slice(lastUserIdx + 1).some((e) => e.calledOracle);
-}
-
 function transcriptCalledOracleSinceLastUser(transcriptPath?: string): boolean {
   if (!transcriptPath) return false;
-  return entriesCalledOracleSinceLastUser(readVisibleTranscriptEntries(transcriptPath));
+  const { entries, failedToolIds } = readTranscriptWindow(transcriptPath);
+  return entriesCalledOracleSinceLastUser(entries, failedToolIds);
 }
 
 export function extractMemoryHookDialogue(req: MemorySyncRequest): ExtractedMemoryDialogue | null {
   if (isDelegatedHookPayload(req)) return null;
-  const entries = readVisibleTranscriptEntries(req.transcriptPath);
+  const { entries, failedToolIds } = readTranscriptWindow(req.transcriptPath);
 
   const dirKey = canonFolder(req.cwd);
 
@@ -243,7 +218,7 @@ export function extractMemoryHookDialogue(req: MemorySyncRequest): ExtractedMemo
     return { fingerprint, snippet: tail };
   }
   if (!entries.some((e) => e.role === "user" && e.text.length >= 4)) return null;
-  if (entriesCalledOracleSinceLastUser(entries)) return null;
+  if (entriesCalledOracleSinceLastUser(entries, failedToolIds)) return null;
 
   const tail = entries
     .filter((e) => Boolean(e.text))
