@@ -6,7 +6,7 @@
 
 `oracle-pendulum.ts` определяет и добавляет сигнал возврата посредника (#13027).
 
-Отмена принятого oracle до отправки останавливает вызов без уведомления серверу; после отправки сервер получает отмену с id серверного вызова вместо id клиента. Локальный движок принимает отмену и во время загрузки.
+Отмена принятого oracle до отправки останавливает вызов без уведомления серверу; после отправки сервер получает отмену с id серверного вызова вместо id клиента, а мост не повторяет отменённый вызов при ошибке транспорта или смене сессии. Локальный движок принимает отмену и во время загрузки.
 
 `oracle-engine.ts`, `oracle-engine-load.ts`, `oracle-engine-result.ts`, `oracle-engine-api.d.mts`, `oracle-engine-graph.ts`, `oracle-engine-model.ts`, `oracle-engine-http.ts` и `oracle-engine-cancel.ts` — dev-подключение локального бандла, его портов (GraphPort raw v1 на чтение и атомарную запись `RawGraphTransport.write` → `iskron_batch` с оградой `mind` для делегированных сессий; ролевой ModelPort на `ModelSlotRole` через `slots` + `defaults` без хардкода моделей), `callerStanding` (`instruments: ("read" | "write")[]`)/`showRefs`, `RoutingReceipt` и веток `RunResult` `asserted` (`committedOps`, `secretaryCalls`, `checks`, `mandateDecision`, `reflectiveIntent`, `escalationPlan`) и `woven` (`committedOps`, `secretaryCalls`, `checks`, `ruptureSeed`, `compressedGaps`, `paused`) (#13312, #13332, #13335, #13345, #13357, #13449, #13470, #13499, #13504).
 `oracle-error.ts` — общий ответ отказа оракула; `tls-refusals.ts` — коды отказов TLS транспорта (#4716).

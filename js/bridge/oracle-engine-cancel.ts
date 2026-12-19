@@ -73,14 +73,14 @@ export async function withOracleCancellation<T>(
 export function cancelOracle(msg: JsonRpcMessage): boolean {
   if (msg.method !== "notifications/cancelled") return false;
   const id: unknown = msg.params?.requestId;
+  const pending = typeof id === "string" || typeof id === "number" ? state.pending.get(id) : null;
+  if (pending) pending.cancelled = true;
   const active = typeof id === "string" || typeof id === "number" ? state.calls.get(id) : undefined;
   if (active) {
     active.abort();
     return true;
   }
-  const pending = typeof id === "string" || typeof id === "number" ? state.pending.get(id) : null;
   if (!pending || (typeof id !== "string" && typeof id !== "number") || state.upstream.has(id))
     return false;
-  pending.cancelled = true;
   return true;
 }

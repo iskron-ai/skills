@@ -204,10 +204,10 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
     }
     emit(m);
   };
-
   let endTaking: (() => void) | null = null;
   for (;;) {
     try {
+      oracleCancel.checkOracleCancellation(msg.id);
       if (isCheckCall(msg) && liveHearing()) {
         emit(await resumeByOrigin(msg));
         return;
@@ -377,6 +377,7 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
       endTaking?.();
       if (e instanceof oracleCancel.OracleCancelled)
         return void emit(oracleCancel.oracleCancelledReply(msg.id));
+      oracleCancel.checkOracleCancellation(msg.id);
       if (e instanceof ReturnLater) return void (hasId && emit(returnLater(msg.id, e, outcome)));
       note(e);
       if (

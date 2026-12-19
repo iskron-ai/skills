@@ -8,11 +8,12 @@ import { test } from "node:test";
 
 import { FILE, NODE, PAT } from "./ownseat-kit.mjs";
 
-async function probe(t, early) {
+async function probe(t, early, retry = false) {
   const dir = mkdtempSync(join(tmpdir(), "oracle-cancel-up-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, ".iskron.yaml"), "graph: r5\n");
   let release, upstreamId, cancel;
+  const oracleCalls = [];
   let listing = false;
   const server = createServer(async (req, res) => {
     let body = "";
@@ -25,8 +26,15 @@ async function probe(t, early) {
       await new Promise((resolve) => (release = resolve));
     }
     if (msg.params?.name === "iskron_oracle") {
+      oracleCalls.push(msg.id);
       upstreamId = msg.id;
-      await new Promise((resolve) => (release = resolve));
+      if (oracleCalls.length === 1) {
+        await new Promise((resolve) => (release = resolve));
+        if (retry) {
+          res.statusCode = 404;
+          return res.end();
+        }
+      }
     }
     const result =
       msg.method === "initialize"
@@ -105,10 +113,15 @@ async function probe(t, early) {
     assert.equal(cancel, undefined, "no stray cancellation");
     assert.equal(reply.result?.isError, true);
   } else {
-    await pending;
+    const reply = await pending;
+    if (retry) {
+      assert.equal(oracleCalls.length, 1, "cancelled mediator must not be sent again");
+      assert.equal(reply.result?.isError, true);
+    }
     assert.deepEqual(cancel?.params, { requestId: upstreamId, reason: "cancel probe" });
   }
 }
 
 test("upstream oracle cancellation names its upstream request", (t) => probe(t, false));
 test("upstream oracle cancellation before dispatch", (t) => probe(t, true));
+test("upstream oracle cancellation prevents retry after 404", (t) => probe(t, false, true));
