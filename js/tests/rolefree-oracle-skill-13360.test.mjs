@@ -59,13 +59,48 @@ function spawnBridge(url, authDir, cwd, env) {
   };
 }
 
+// The Oracle's answer has no prescribed form (#13307 v8, #13319 v9); retired crutches (#13003 v15).
+const BANNED_ANSWER_FORMS = [
+  /квитанци/i,
+  /рубрик/i,
+  /расписк/i,
+  /шаблон/i,
+  /маркер/i,
+  /читай\s+в\s+ответе\s+\S+\s+(?:две|три|четыре|пять)\s+вещи/i,
+];
+const BANNED_CRUTCHES = [/сверь`?\s*≠\s*`?запиши/i, /1[–-]2\s+(?:связанн\S*\s+)?узл/i];
+
+function purityViolations(md) {
+  const out = [];
+  if (/(?:#|№)\d+/.test(md)) out.push("graph seq");
+  if (/\b(?:git\s|worktree|pull\s+request|make\s+check)\b/i.test(md)) out.push("code/git binding");
+  for (const term of [...BANNED_ONTOLOGY, ...BANNED_WIRE_AND_FAULTS])
+    if (md.includes(term)) out.push(term);
+  for (const re of [...BANNED_ANSWER_FORMS, ...BANNED_CRUTCHES])
+    if (re.test(md)) out.push(String(re));
+  return out;
+}
+
+test("#13360: the purity probe goes red on a planted ontology term, answer template or seq, green on the shipped text", () => {
+  const md = readFileSync(join(ROOT, "skills", "oracle", "SKILL.md"), "utf8");
+  assert.deepEqual(purityViolations(md), []);
+  for (const plant of [
+    "\nЗапиши переход как kriyā.\n",
+    "\nЗапиши положение дел (勢 sachverhalt).\n",
+    "\nЧитай в ответе Оракула три вещи: картину, потолок и просьбу.\n",
+    "\nОтвет Оракула приходит квитанцией «записано».\n",
+    "\nОтвет идёт по шаблону из рубрик.\n",
+    "\nСм. узел #4057.\n",
+    "\nПри 402 не повторяй.\n",
+    "\nДержи `сверь` ≠ `запиши`.\n",
+  ]) {
+    assert.notDeepEqual(purityViolations(md + plant), [], `probe must catch: ${plant.trim()}`);
+  }
+});
+
 test("#13360: skills/oracle/SKILL.md and iskron_oracle description are role-free, ontology-free, and preserve lifecycles & relays", () => {
   const md = readFileSync(join(ROOT, "skills", "oracle", "SKILL.md"), "utf8");
-  assert.doesNotMatch(md, /(?:#|№)\d+/);
-  assert.doesNotMatch(md, /\b(?:git\s|worktree|pull\s+request|make\s+check)\b/i);
-  for (const term of [...BANNED_ONTOLOGY, ...BANNED_WIRE_AND_FAULTS]) {
-    assert.equal(md.includes(term), false, `skills/oracle/SKILL.md must not leak "${term}"`);
-  }
+  assert.deepEqual(purityViolations(md), []);
   for (const lang of ["ru", "en"]) {
     const desc = ORACLE_WORDS[lang].description();
     for (const term of BANNED_ONTOLOGY) {
