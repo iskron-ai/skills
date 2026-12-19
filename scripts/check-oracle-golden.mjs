@@ -205,6 +205,7 @@ function checkFixture(f) {
   if (expect.outcome_kind !== undefined && !surface.outcomeKinds.has(expect.outcome_kind)) err(`outcome_kind ${expect.outcome_kind} is not a RunResult kind`);
   for (const tact of expect.traceSummary?.tactsExecuted ?? []) if (!surface.tacts.has(tact)) err(`${tact} is not a TactId`);
   if (engine && !stubs.length && !stubsByHolder && (expect.traceSummary?.tactsExecuted ?? []).some((tact) => surface.modelTacts.has(tact))) err(`expects model tacts without model_stub and without open parameter ${STUBS_BY_HOLDER}`);
+  if (engine && !stubsByHolder && JSON.stringify(stubs).includes('<')) err('model_stub contains unresolved placeholder');
   if (expect.unexecutedImperatives && expect.outcome_kind !== 'asserted') err('unexecutedImperatives belongs to the asserted result');
   const tier = expect.traceSummary?.provenanceTier;
   if (tier !== undefined && tier !== envelope.tier) err('traceSummary.provenanceTier differs from envelope.tier');
@@ -394,7 +395,8 @@ const runnable = engineFixtures.filter((f) => {
   const needsModel = f.expect.traceSummary.tactsExecuted.some((tact) => surface.modelTacts.has(tact));
   return !needsModel || (f.input.model_stub.length > 0 && !JSON.stringify(f.input.model_stub).includes('<'));
 });
-console.log(`Engine layer executable before ${STUBS_BY_HOLDER}: ${runnable.length} of ${engineFixtures.length} (${runnable.filter((f) => f.polarity === 'negative').length} negatives): ${runnable.map((f) => f.id).join(', ') || 'none'}`);
+const label = stubsByHolder ? `Engine layer executable before ${STUBS_BY_HOLDER}` : 'Engine layer executable';
+console.log(`${label}: ${runnable.length} of ${engineFixtures.length} (${runnable.filter((f) => f.polarity === 'negative').length} negatives): ${runnable.map((f) => f.id).join(', ') || 'none'}`);
 for (let i = 1; i <= 10; i++) {
   const group = fixtures.filter((f) => f.frontier === `F${i}`);
   console.log(`F${i}: ${group.filter((f) => f.polarity === 'negative').length} negative, ${group.filter((f) => f.polarity === 'twin').length} twin`);
