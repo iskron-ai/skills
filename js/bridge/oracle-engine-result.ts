@@ -38,6 +38,7 @@ export function assertSuccessResult(result: OracleBundle.RunResult): SuccessRunR
       !Array.isArray(result.checks) ||
       !result.ruptureSeed ||
       typeof result.ruptureSeed !== "object" ||
+      Array.isArray(result.ruptureSeed) ||
       !Array.isArray(result.compressedGaps) ||
       typeof result.paused !== "boolean"
     ) {
