@@ -1055,7 +1055,7 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
 test("real built oracle-engine.mjs bundle executes end-to-end through the bridge (when present on host)", async (t) => {
   const realBundle =
     process.env.ISKRON_REAL_ORACLE_ENGINE_BUNDLE ||
-    join(homedir(), ".iskron-review", "oracle-engine-v1", "oracle-engine.mjs");
+    join(homedir(), ".iskron-review", "oracle-engine-v072", "oracle-engine.mjs");
   if (!existsSync(realBundle)) {
     t.skip(`real bundle not present at ${realBundle}`);
     return;

@@ -247,7 +247,7 @@ export function memoryTarget(
 async function flushMemoryCandidate(
   authDir: string,
   req: MemorySyncRequest,
-  dialogue: ExtractedMemoryDialogue,
+  dialogue: ExtractedMemoryDialogue & { createdAt?: number },
   trigger: "user_word" | "session_end",
   extraFingerprints: (string | undefined)[] = [],
 ): Promise<boolean> {
@@ -324,6 +324,7 @@ async function flushMemoryCandidate(
         cwd: req.cwd,
         authDir,
         turnFingerprint: dialogue.fingerprint,
+        turnStartedAt: dialogue.createdAt,
         sessionId: req.sessionId,
       },
     );

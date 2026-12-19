@@ -186,7 +186,7 @@ test("extractMemoryHookDialogue does not suppress session_end when the only iskr
   assert.ok(failedPiRes, "failed pi toolResult (isError=true) must NOT suppress memory-sync");
 });
 
-test("localOracleReply passes tier=person for root mind and direct owner word, blocks echo/delegates, surfaces assert failure without marking pending turn, and sanitizes showRefs=false (#13536, #13537)", async (t) => {
+test("localOracleReply passes tier=person only for root mind with this turn's person mark, never from provenance text, surfaces assert failure without marking pending turn, and sanitizes showRefs=false on every path (#13312, #13536, #13537)", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "oracle-seam-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, ".iskron.yaml"), "graph: r5\nholon: 1506\nagent_role: 931\n");
@@ -234,6 +234,30 @@ test("localOracleReply passes tier=person for root mind and direct owner word, b
               trace: [],
               code: "assert_failed",
               message: "assert-pramiti rejected commit",
+            };
+          }
+          if (mode === "failed-dirty") {
+            return {
+              ...common,
+              kind: "failed",
+              route: "assert",
+              routing: { route_id: "assert", maturity: "pramanita", fell_back: false, fallback_reason: null, intent_cluster: null },
+              trace: [],
+              code: "assert_pramiti_failed",
+              message: "Узел #13312 в деле №6677 (r5)",
+            };
+          }
+          if (mode === "masked-dirty") {
+            return {
+              ...common,
+              kind: "fallback",
+              route: "fallback",
+              routing: { route_id: "fallback", maturity: "kalpita", fell_back: true, fallback_reason: "assert_pramiti_failed", intent_cluster: "assert" },
+              trace: [{ runId: input.runId, sequence: 1, stage: "assert-pramiti", tactId: "assert-pramiti", phase: "error", methodology: [{ realm: "r5", seq: 13537, version: "v1" }], summary: "сбой на узле #13312 в r5" }],
+              text: "Не удалось записать узел #13312 в деле №6677.",
+              supports: [],
+              fallbackReason: "assert_pramiti_failed",
+              intentCluster: "assert",
             };
           }
           if (mode === "masked-assert-fallback") {
@@ -422,55 +446,79 @@ test("localOracleReply passes tier=person for root mind and direct owner word, b
     clientInfo: { name: "seam-root", version: "1" },
   });
 
-  // 1a. Root targeting "mind" with empty provenance -> tier="person", write enabled, non-empty provenance:
-  await rootCall("tools/call", {
-    name: "iskron_oracle",
-    arguments: {
-      realm: "mind",
-      what: "Пересмотри моё правило",
-      why: "пересмотр в mind",
-      provenance: "",
-    },
-  });
-  let rec = JSON.parse(readFileSync(receivedFile, "utf8"));
-  assert.equal(rec.callerStanding.tier, "person");
-  assert.deepEqual(rec.callerStanding.instruments, ["read", "write"]);
-  assert.equal(rec.hasWrite, true);
-  assert.ok(
-    rec.provenance.length > 0,
-    "empty mind provenance should get authenticated mind default",
-  );
+  let rec;
+  await t.test(
+    "person only for mind with this turn's mark, never from provenance text, none fabricated",
+    async () => {
+      // 1a. Root targeting "mind" with empty provenance and no attested human word -> not "person",
+      // write enabled, provenance stays empty (none fabricated):
+      await rootCall("tools/call", {
+        name: "iskron_oracle",
+        arguments: {
+          realm: "mind",
+          what: "Пересмотри моё правило",
+          why: "пересмотр в mind",
+          provenance: "",
+        },
+      });
+      rec = JSON.parse(readFileSync(receivedFile, "utf8"));
+      assert.equal(rec.callerStanding.tier, "unknown");
+      assert.deepEqual(rec.callerStanding.instruments, ["read", "write"]);
+      assert.equal(rec.hasWrite, true);
+      assert.equal(rec.provenance, "", "empty mind provenance must not be fabricated");
 
-  // 1b. Root targeting resolved short mind id "r9" -> tier="person" (not "unknown"):
-  await rootCall("tools/call", {
-    name: "iskron_oracle",
-    arguments: {
-      realm: "r9",
-      what: "Запомни способ",
-      why: "личный способ",
-      provenance: "гипотеза",
-    },
-  });
-  rec = JSON.parse(readFileSync(receivedFile, "utf8"));
-  assert.equal(rec.callerStanding.tier, "person");
-  assert.equal(
-    rec.provenance,
-    "гипотеза",
-    "explicit caller provenance in mind must not be overwritten",
-  );
+      // 1b. Resolved short mind id "r9", human's word in provenance text only -> still not "person":
+      await rootCall("tools/call", {
+        name: "iskron_oracle",
+        arguments: {
+          realm: "r9",
+          what: "Запомни способ",
+          why: "личный способ",
+          provenance: "слово владельца в чате сессии",
+        },
+      });
+      rec = JSON.parse(readFileSync(receivedFile, "utf8"));
+      assert.equal(rec.callerStanding.tier, "unknown");
+      assert.equal(rec.provenance, "слово владельца в чате сессии");
 
-  // 1c. Root targeting project graph with direct owner word -> tier="person":
-  await rootCall("tools/call", {
-    name: "iskron_oracle",
-    arguments: {
-      realm: "r5",
-      what: "Отказываемся от направления X (badha)",
-      why: "акт владельца",
-      provenance: "слово владельца в чате сессии",
+      // 1b'. Mind with the bridge's person-said mark newer than this turn's start -> "person";
+      // a newer turn without a new mark -> not "person" again:
+      mkdirSync(join(dir, "oracle-sessions"), { recursive: true });
+      swapPendingTurnWatermark(dir, dir, { fingerprint: "fp-person-1", snippet: "human turn 1" });
+      await new Promise((r) => setTimeout(r, 5));
+      await rootCall("iskron/person_said", {});
+      await rootCall("tools/call", {
+        name: "iskron_oracle",
+        arguments: { realm: "r9", what: "Запомни способ", why: "личный способ", provenance: "" },
+      });
+      rec = JSON.parse(readFileSync(receivedFile, "utf8"));
+      assert.equal(rec.callerStanding.tier, "person");
+      await new Promise((r) => setTimeout(r, 5));
+      swapPendingTurnWatermark(dir, dir, { fingerprint: "fp-person-2", snippet: "human turn 2" });
+      await rootCall("tools/call", {
+        name: "iskron_oracle",
+        arguments: { realm: "r9", what: "Запомни способ", why: "личный способ", provenance: "" },
+      });
+      rec = JSON.parse(readFileSync(receivedFile, "utf8"));
+      assert.equal(rec.callerStanding.tier, "unknown");
+
+      // 1c. Project graph with direct owner word in provenance -> "steward", even with a fresh mark:
+      swapPendingTurnWatermark(dir, dir, { fingerprint: "fp-person-3", snippet: "human turn 3" });
+      await new Promise((r) => setTimeout(r, 5));
+      await rootCall("iskron/person_said", {});
+      await rootCall("tools/call", {
+        name: "iskron_oracle",
+        arguments: {
+          realm: "r5",
+          what: "Отказываемся от направления X (badha)",
+          why: "акт владельца",
+          provenance: "слово владельца в чате сессии",
+        },
+      });
+      rec = JSON.parse(readFileSync(receivedFile, "utf8"));
+      assert.equal(rec.callerStanding.tier, "steward");
     },
-  });
-  rec = JSON.parse(readFileSync(receivedFile, "utf8"));
-  assert.equal(rec.callerStanding.tier, "person");
+  );
 
   // 1d. Root targeting project graph with routine case ref (NOT owner speech) -> stays "steward":
   await rootCall("tools/call", {
@@ -594,19 +642,44 @@ test("localOracleReply passes tier=person for root mind and direct owner word, b
     "masked assert fallback must NOT mark pending turn answered",
   );
 
-  // 2c. Clean unclassified fallback returns isError=false, and STILL keeps pending turn unmarked for memory-sync:
-  swapPendingTurnWatermark(dir, dir, { fingerprint: "fp-clean-fb", snippet: "owner word 3" });
-  writeFileSync(modeFile, "clean-fallback");
-  const fbAns = await rootCall("tools/call", {
-    name: "iskron_oracle",
-    arguments: { realm: "r5", what: "свободный вопрос", why: "проверка", provenance: "проба" },
+  // 2b'. Error results under show_refs=false carry no #N/№N/rN in text or structured prose:
+  await t.test("error paths carry no refs under show_refs=false", async () => {
+    const leak = /#13312|№\s*6677|(?<![A-Za-z0-9_])r5(?![A-Za-z0-9_])/;
+    for (const mode of ["failed-dirty", "masked-dirty"]) {
+      writeFileSync(modeFile, mode);
+      const ans = await rootCall("tools/call", {
+        name: "iskron_oracle",
+        arguments: {
+          realm: "r5",
+          what: "запиши Z",
+          why: "проба",
+          provenance: "проба",
+          show_refs: false,
+        },
+      });
+      assert.equal(ans.result.isError, true, mode);
+      assert.doesNotMatch(textOf(ans), leak, mode);
+      const sc = ans.result.structuredContent;
+      for (const s of [sc.message, sc.text, sc.trace?.[0]?.summary].filter(Boolean))
+        assert.doesNotMatch(s, leak, mode);
+    }
   });
-  assert.equal(Boolean(fbAns.result.isError), false);
-  assert.equal(
-    readPending()?.calledOracle,
-    false,
-    "fallback must NOT silence pending memory-sync turn",
-  );
+
+  // 2c. Clean unclassified fallback returns isError=false and, like the standard path, marks the pending turn answered:
+  await t.test("clean fallback answers the pending turn", async () => {
+    swapPendingTurnWatermark(dir, dir, { fingerprint: "fp-clean-fb", snippet: "owner word 3" });
+    writeFileSync(modeFile, "clean-fallback");
+    const fbAns = await rootCall("tools/call", {
+      name: "iskron_oracle",
+      arguments: { realm: "r5", what: "свободный вопрос", why: "проверка", provenance: "проба" },
+    });
+    assert.equal(Boolean(fbAns.result.isError), false);
+    assert.equal(
+      readPending()?.calledOracle,
+      true,
+      "clean fallback answers the turn as the standard path does",
+    );
+  });
 
   // 3. showRefs=false sanitizes both content[0].text and structuredContent.text, while keeping supports:
   writeFileSync(modeFile, "dirty-prose");

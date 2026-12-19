@@ -18,11 +18,6 @@ export {
   type SecretaryPromptWords,
 } from "./mediator-prompts.ts";
 export {
-  DIRECT_PERSON_PROVENANCE_RE,
-  HEARSAY_PROVENANCE_RE,
-  PERSONAL_MIND_PROVENANCE,
-} from "./oracle-provenance.ts";
-export {
   extractCaseRefs,
   ORACLE_PATTERNS,
   resolveShowRefs,

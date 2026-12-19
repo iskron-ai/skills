@@ -23,7 +23,7 @@ import {
   buildOracleContext,
   checkMediatorCircuitBreaker,
   extractInternalClientHints,
-  type OracleTrigger,
+  type OracleCallOpts,
   saveOracleTurn,
 } from "./oracle-context.ts";
 import { composeOraclePrompt, decideOraclePlan, policyPlanForBranch } from "./oracle-decision.ts";
@@ -63,15 +63,7 @@ export { isOracleCall };
 const orientCache = new Map<string, { at: number; text: string }>();
 export async function runOracleCall(
   msg: JsonRpcMessage,
-  opts: {
-    trigger?: OracleTrigger;
-    transcriptPath?: string;
-    cwd?: string;
-    authDir?: string;
-    turnFingerprint?: string;
-    sessionId?: string;
-    signal?: AbortSignal;
-  } = {},
+  opts: OracleCallOpts = {},
 ): Promise<JsonRpcMessage> {
   const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
   const [what, why, provenance] = [raw.what, raw.why, raw.provenance].map((v) =>
@@ -133,6 +125,7 @@ export async function runOracleCall(
       ledgerSid,
       combinedInquiry,
       mindTarget: preMind.mindTarget,
+      turnStartedAt: opts.turnStartedAt,
       signal: opts.signal,
     });
   const settledUpstream = await handleUpstreamOracleReply(

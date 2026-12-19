@@ -5,7 +5,7 @@ import { envName, method, sanitizeMediatorProse } from "../delivery/index.ts";
 import { lang } from "../shared/lang.ts";
 import { envOf } from "../shared/scope.ts";
 import { mapOracleModelError } from "./mediator-quota.ts";
-import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
+import { markPendingTurnAnswered, peekPendingTurnForOracle } from "./memory-turn-ledger.ts";
 import { isMindRealm } from "./mind-fence.ts";
 import {
   type OracleClientContext,
@@ -18,8 +18,8 @@ import { withOracleCancellation } from "./oracle-engine-cancel.ts";
 import { engineGraphTransport } from "./oracle-engine-graph.ts";
 import {
   buildCallerStanding,
-  effectiveEngineProvenance,
   loadOracleBundle,
+  personAttestedSince,
 } from "./oracle-engine-load.ts";
 import { engineModelPort } from "./oracle-engine-model.ts";
 import {
@@ -31,6 +31,7 @@ import {
   usedModelsOf,
   writtenNodesOf,
 } from "./oracle-engine-result.ts";
+import { engineSurfaceStructured } from "./oracle-engine-surface.ts";
 import { QuotaExhaustedError } from "./oracle-router.ts";
 import { extractRefs, recordOracleTrace } from "./oracle-schemas.ts";
 import { type JsonRpcMessage } from "./types.ts";
@@ -69,6 +70,7 @@ async function localOracleReplyInner(
     ledgerSid: string | null | undefined;
     combinedInquiry: string;
     mindTarget?: boolean;
+    turnStartedAt?: number;
     signal?: AbortSignal;
   },
 ): Promise<JsonRpcMessage> {
@@ -92,7 +94,7 @@ async function localOracleReplyInner(
     const confirmedMind =
       input.client_context.actor_tier === "root" &&
       (await isMindRealm(input.realm, { failClosedShort: false }));
-    const provenance = effectiveEngineProvenance(input.provenance, confirmedMind);
+    const { provenance } = input;
     const trace: TraceEvent[] = [];
     const result = await engine.run(
       {
@@ -103,10 +105,17 @@ async function localOracleReplyInner(
         provenance,
         language: lang(),
         showRefs: input.show_refs,
-        callerStanding: buildCallerStanding(
-          { ...input, provenance },
-          { allowWrite: !opts.mindTarget, isMind: confirmedMind, trigger: opts.trigger },
-        ),
+        callerStanding: buildCallerStanding(input, {
+          allowWrite: !opts.mindTarget,
+          isMind: confirmedMind,
+          personAttested: personAttestedSince(
+            opts.turnStartedAt ??
+              (opts.trigger === "tool"
+                ? peekPendingTurnForOracle(opts.effectiveAuthDir, input.context.dir, opts.ledgerSid)
+                    ?.createdAt
+                : undefined),
+          ),
+        }),
       },
       {
         signal: opts.signal ?? new AbortController().signal,
@@ -122,16 +131,19 @@ async function localOracleReplyInner(
         id,
         result: {
           isError: true,
-          content: [{ type: "text", text: errText }],
-          structuredContent: result,
+          content: [{ type: "text", text: sanitizeMediatorProse(errText, input.show_refs) }],
+          structuredContent: engineSurfaceStructured(result, input.show_refs),
         },
       };
     }
     const ok = assertSuccessResult(result);
     const displayText = sanitizeMediatorProse(ok.text, input.show_refs);
-    const out = displayText === ok.text ? ok : { ...ok, text: displayText };
+    const out = engineSurfaceStructured(
+      displayText === ok.text ? ok : { ...ok, text: displayText },
+      input.show_refs,
+    );
     const usedModels = usedModelsOf(trace, ok.trace);
-    if (opts.trigger === "tool" && ok.kind !== "fallback")
+    if (opts.trigger === "tool")
       markPendingTurnAnswered(opts.effectiveAuthDir, input.context.dir, opts.ledgerSid);
     const nowIso = new Date().toISOString();
     if (displayText)

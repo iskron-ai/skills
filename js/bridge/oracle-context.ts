@@ -33,6 +33,18 @@ export type { ActorTier };
 
 export type OracleTrigger = "tool" | "user_word" | "session_end";
 
+export interface OracleCallOpts {
+  trigger?: OracleTrigger;
+  transcriptPath?: string;
+  cwd?: string;
+  authDir?: string;
+  turnFingerprint?: string;
+  /** start of the turn a memory flush records (its pending-turn watermark, #13312) */
+  turnStartedAt?: number;
+  sessionId?: string;
+  signal?: AbortSignal;
+}
+
 export interface OracleDialogueTurn {
   at: string;
   mode: string;

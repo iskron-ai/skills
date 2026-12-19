@@ -2,34 +2,17 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import {
-  DIRECT_PERSON_PROVENANCE_RE,
-  HEARSAY_PROVENANCE_RE,
-  PERSONAL_MIND_PROVENANCE,
-} from "../delivery/index.ts";
 import { lang } from "../shared/lang.ts";
-import {
-  type OracleClientContext,
-  type OracleSessionContext,
-  type OracleTrigger,
-} from "./oracle-context.ts";
+import { H } from "./holdstate.ts";
+import { type OracleClientContext, type OracleSessionContext } from "./oracle-context.ts";
 import type * as OracleBundle from "./oracle-engine-api.d.mts";
 
 const MICRO_SKILL_STAGES = ["situation", "L0", "L2", "L3", "L4"] as const;
-const RECORDED_REF_RE = /(?:^|[\s([,;])(?:#\d+|\u2116\s*\d+|case\s+#?\d+|node\s+#?\d+)/i;
 
-function isDirectPersonAuthority(
-  provenance: string | undefined,
-  context: OracleSessionContext,
-  trigger?: OracleTrigger,
-): boolean {
-  if (trigger === "user_word" || trigger === "session_end") return true;
-  const p = (provenance ?? "").trim();
-  if (!p || !DIRECT_PERSON_PROVENANCE_RE.test(p)) return false;
-  const hasRecordedRef = RECORDED_REF_RE.test(p);
-  if (HEARSAY_PROVENANCE_RE.test(p) && !hasRecordedRef) return false;
-  if (context.transcriptPresent && !context.transcriptHasUserTurn && !hasRecordedRef) return false;
-  return true;
+/** The harness attested the human's word for this turn: the session's person-said mark is newer than the turn's start (#13312). */
+export function personAttestedSince(turnStartedAt: number | undefined): boolean {
+  const mark = H.personSaidAt ? Date.parse(H.personSaidAt) : NaN;
+  return turnStartedAt !== undefined && Number.isFinite(mark) && mark > turnStartedAt;
 }
 
 function parseNodeRef(
@@ -44,20 +27,13 @@ function parseNodeRef(
   return Number.isSafeInteger(seq) && seq > 0 ? { realm, seq } : undefined;
 }
 
-export function effectiveEngineProvenance(provenance: string, confirmedMind: boolean): string {
-  if (provenance) return provenance;
-  if (!confirmedMind) return "";
-  return PERSONAL_MIND_PROVENANCE[lang()];
-}
-
 export function buildCallerStanding(
   input: {
     realm: string;
-    provenance?: string;
     client_context: OracleClientContext;
     context: OracleSessionContext;
   },
-  opts: { allowWrite?: boolean; isMind?: boolean; trigger?: OracleTrigger } = {},
+  opts: { allowWrite?: boolean; isMind?: boolean; personAttested?: boolean } = {},
 ): OracleBundle.CallerStanding {
   const allowWrite = opts.allowWrite ?? true;
   const role = parseNodeRef(input.realm, input.context.role);
@@ -68,7 +44,7 @@ export function buildCallerStanding(
     input.client_context.actor_tier === "spawned_worker";
   const tier: NonNullable<OracleBundle.CallerStanding["tier"]> = delegated
     ? "worker"
-    : opts.isMind || isDirectPersonAuthority(input.provenance, input.context, opts.trigger)
+    : opts.isMind && opts.personAttested
       ? "person"
       : role || holon
         ? "steward"
