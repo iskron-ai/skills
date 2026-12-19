@@ -59,6 +59,8 @@ jobs:
         run: make check-core
       - name: Api addresses only in js/shared/api
         run: make check-api-paths
+      - name: Oracle golden corpus structure
+        run: make check-oracle-golden
 
   js:
     name: Shipped JS — lint, types, outputs

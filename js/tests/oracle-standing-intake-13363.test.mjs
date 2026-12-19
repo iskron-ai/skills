@@ -117,7 +117,7 @@ test("#13363: narrow standing lifecycle hooks express memory-guard, merge, and O
     closed: () => false,
     slice: () => Promise.resolve("rules"),
     say: () => {},
-    caps: () => "oracle,collab",
+    capsOf: () => "oracle,collab",
   });
   const keepReq = { sessionID: "s1", system: [] };
   c.instruct(keepReq);

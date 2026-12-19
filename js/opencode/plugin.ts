@@ -260,17 +260,16 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
     say(W.launchDown((e as Error).message), "error");
   }
 
-  // A compacted session with a seat keeps its role: the summary's order, one word in the next request (compaction.ts).
+  // A compacted session with a seat keeps its role (compaction.ts).
   const compaction = createCompaction({
     placeOf: (s) => half.held(s)?.place ?? null,
     closed,
     slice: (s) => rulesOf(s, true),
-    caps: (s) => rites.caps(s),
+    capsOf: (s) => half.profileOf(s) ?? rites.capsOf(s),
     say,
   });
   cancelCompaction = () => compaction.sweep();
-  // OpenCode's «completed» at the end of a lead subagent's turn — a word to the model that it is a turn (notice.ts).
-  // A turn of a stopped session reads the stop word here, not from its inbox (#7585).
+  // OpenCode's «completed» at the end of a lead subagent's turn (notice.ts); stopped sessions read their stop word here (#7585).
   try {
     for (const hook of ["context", "compaction"] as const)
       await ctx.session.hook(hook, async (req) => {

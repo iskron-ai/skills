@@ -378,28 +378,40 @@ try {
     check(board3.includes(`:${nameA} —`), "main seat still held after the one beside is taken off");
   } else report.push("SKIP seat beside — no --realm2");
 
-  // 4. Own revoke in every form the bridge must recognise as its own (graph @nks/nks-dev,
-  // node #6987): karta as a JSON number, as "N", as "#N"; standing as the full address and as
-  // the name alone. Each is quiet — no stop word; the seat is taken again between them.
+  // 4. Own revoke in every form (graph @nks/nks-dev, nodes #6987, #12103): role-only forms
+  // (karta as a JSON number, "N", "#N") are refused with a route because a role may hold several
+  // seats; addressed forms (full standing address and bare name) revoke quietly with no stop word.
   // whoami speaks the session's language: the handle is the first @name that is not a graph.
   const handle = (who.text.match(/(?:^|\s)(@[\w.-]+)(?![\w./-])/m) || [])[1] ?? (expectUser ? `@${expectUser}` : "");
   const forms = [
-    ["karta as a JSON number", () => ({ karta: Number(karta) })],
-    ['karta as "N"', () => ({ karta: String(karta) })],
-    ['karta as "#N"', () => ({ karta: `#${karta}` })],
-    ["standing as the full address", () => ({ karta: `#${karta}`, standing: `${handle}:${nameA}` })],
-    ["standing as the name alone", () => ({ karta: `#${karta}`, standing: nameA })],
+    ["karta as a JSON number", () => ({ karta: Number(karta) }), true],
+    ['karta as "N"', () => ({ karta: String(karta) }), true],
+    ['karta as "#N"', () => ({ karta: `#${karta}` }), true],
+    ["standing as the full address", () => ({ karta: `#${karta}`, standing: `${handle}:${nameA}` }), false],
+    ["standing as the name alone", () => ({ karta: `#${karta}`, standing: nameA }), false],
   ];
-  for (const [label, args] of forms) {
+  for (const [label, args, roleOnly] of forms) {
     if (!seatId((await readBoard(realm, karta)), nameA))
       await A.call("iskron_stand", { realm, karta: `#${karta}`, name: nameA, model: "stand-run" });
     const before4 = A.notes.length;
     const own4 = await A.call("iskron_channel", { realm, action: "revoke", ...args() });
-    check(!own4.error, `own revoke (${label}) answered`, own4.text.split("\n")[0].slice(0, 160));
-    await sleep(12_000);
-    const notes4 = A.notes.slice(before4).map(noteText);
-    check(!notes4.some((t) => /остановлен/.test(t)), `own revoke (${label}): no stop word`, notes4.join(" | ").slice(0, 200));
-    check(!seatId((await readBoard(realm, karta)), nameA), `own revoke (${label}): the seat is gone`);
+    if (roleOnly) {
+      check(
+        own4.error && /standing|мест|адрес|channel|list/i.test(own4.text),
+        `own revoke (${label}) refused with route`,
+        own4.text.split("\n")[0].slice(0, 160),
+      );
+      await sleep(2_000);
+      const notes4 = A.notes.slice(before4).map(noteText);
+      check(!notes4.some((t) => /остановлен/.test(t)), `own revoke (${label}): no stop word`, notes4.join(" | ").slice(0, 200));
+      check(!!seatId((await readBoard(realm, karta)), nameA), `own revoke (${label}): the seat stays`);
+    } else {
+      check(!own4.error, `own revoke (${label}) answered`, own4.text.split("\n")[0].slice(0, 160));
+      await sleep(12_000);
+      const notes4 = A.notes.slice(before4).map(noteText);
+      check(!notes4.some((t) => /остановлен/.test(t)), `own revoke (${label}): no stop word`, notes4.join(" | ").slice(0, 200));
+      check(!seatId((await readBoard(realm, karta)), nameA), `own revoke (${label}): the seat is gone`);
+    }
   }
 
   // 6. The owner's stop order (#7519): laid on a seat by POST /standings/{id}/stop, it reaches

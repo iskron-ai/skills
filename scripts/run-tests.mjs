@@ -30,7 +30,16 @@ for (const name of ["open", "xdg-open"]) {
 
 // The harness run the suites are launched from (an ACP client, a bb thread) is not the probes'
 // own: a bridge reads it as its seat's run (js/bridge/bbrun.ts).
-const { OPENCODE_CLIENT: _client, BB_THREAD_ID: _thread, ...env } = process.env;
+const {
+  OPENCODE_CLIENT: _client,
+  BB_THREAD_ID: _thread,
+  ISKRON_SPAWNED_FOR: _spawned,
+  ISKRON_BRIDGE_AUTH_DIR: _authDir,
+  ISKRON_BRIDGE_URL: _url,
+  ISKRON_BRIDGE_LANG: _lang,
+  ISKRON_HARNESS_VERSION: _harnessVer,
+  ...env
+} = process.env;
 const run = spawnSync(process.execPath, ["--test", ...process.argv.slice(2)], {
   stdio: "inherit",
   env: { ...env, ISKRON_BRIDGE_NO_UPDATE: "1", PATH: `${shim}:${process.env.PATH}` },

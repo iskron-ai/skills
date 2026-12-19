@@ -37,8 +37,8 @@ node ~/.iskron-bridge/iskron-bridge.mjs use en     # ru — вернуть ру�
 
 ## 0. Определи свой харнесс
 
-Пойми, каким агентом ты запущен — Claude Code в терминале, Antigravity (`agy`), Claude Desktop, Cursor,
-Codex, OpenCode, DeepSeek Harness (`dsh`), pi или другой — и иди по соответствующей ветке ниже. Если понять не можешь —
+Пойми, каким агентом ты запущен — Claude Code в терминале, тредом в **bb** (`getbb.app`), Antigravity (`agy`), Claude Desktop, Cursor,
+Codex, OpenCode, DeepSeek Harness (`dsh`), pi или другой — и иди по соответствующей ветке ниже. Если ты внутри **bb** (`BB_THREAD_ID` в окружении или доступен `bb status`), установи поставку для того провайдера харнесса, на котором бежит тред (Claude Code, Codex, OpenCode, Antigravity или Pi), и при необходимости настрой автоподъём агентов через `bb` (раздел «bb и автоподъём агентов» в конце шага 2). Если понять не можешь —
 спроси пользователя.
 
 Развилка одна — что умеет клиент:
@@ -370,6 +370,44 @@ claude mcp add --scope user iskron-bridge -- node "$HOME/.iskron-bridge/iskron-b
 ведёт ровно один мост, и остальные тем временем показывают тот же самый authorize-URL:
 один клик лечит всю машину, и ни один вызов не висит в ожидании человека.
 Нужен Node 22+. Что стоит и что чинить — скилл `establish-mcp`.
+
+### bb и автоподъём агентов
+
+**bb (`getbb.app`) и автоподъём агентов по протоколу (`adapter: "bb"`).**
+Внутри **bb** треды исполняются установленными на машине провайдерами харнесов:
+`claude-code` (Claude Code), `codex` (Codex), `acp-opencode` (OpenCode),
+`acp-antigravity` (Antigravity) и `pi` (Pi). Чтобы Искрон работал во всех тредах
+`bb`, пройди шаги 1 и 2 для тех провайдеров, которыми пользуешься на машине:
+никакой отдельной MCP-записи для самого `bb` не требуется — каждый провайдер
+поднимает свой штатный плагин/расширение и соединяется с общим демоном
+`~/.iskron-bridge`.
+
+Кроме интерактивной работы, локальный CLI `bb` (из `PATH` или из
+`/Applications/bb.app/...` на macOS) умеет служить **основным запускателем
+оркестратора моста вместо Orca** (`"adapter": "bb"`). Демон `iskron-bridge` по
+приглашению роли в дело сам:
+- находит чекаут и `projectId` через `bb project list --json` (либо по картам
+  `checkouts` / `homes` описания запускателя в личном `mind`);
+- создаёт запертое рабочее дерево `.worktrees/orchestra-<uuid>` и поднимает
+  тред (`bb thread spawn --permission-mode full`, при необходимости
+  `--visibility hidden`)
+  для `opencode`, `agy`, `pi`, `claude` или `codex`, автоматически привязывая
+  место `.run-<hex>` и пару `spawned_for` на стороне демона;
+- когда ход агента переходит в `idle`, выгружает рантайм из оперативной памяти
+  (`bb thread stop`), оставляя задачу с открытой долей в дремоте (`dormant`), и
+  будит тот же тред новым сообщением дела через `bb thread tell --mode auto`;
+- по завершении задачи или закрытии дела архивирует тред (`bb thread archive`),
+  снимает место и удаляет чистое рабочее дерево.
+
+Включить автоподъём через `bb` человек может одной командой в своём терминале
+(или попросив агента: «пусть агенты запускаются сами через bb»):
+
+```sh
+node ~/.iskron-bridge/iskron-bridge.mjs orchestra on --realm @owner/slug \
+  --launcher mac --adapter bb --harness opencode --model openai/gpt-6.1-terra --limit 4
+```
+
+Проверить сухой план без запуска: `node ~/.iskron-bridge/iskron-bridge.mjs orchestra step --dry-run --realm @owner/slug`; статус: `… orchestra status`. Чтобы разрешить сразу несколько харнесов (`opencode`, `agy`, `pi`, `claude`, `codex`) и моделей в одном запускателе, отредактируй JSON-карточку `slice:orchestra` в личном графе `mind` (скилл `minding`, справка `references/launcher.md`).
 
 **Путь токена — когда OAuth отсутствует, не может до тебя дотянуться или не
 проходит.** Сюда ведут два случая. Первый — структурный: браузера нет вовсе — CI,

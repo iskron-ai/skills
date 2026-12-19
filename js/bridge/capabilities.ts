@@ -4,6 +4,7 @@
 // `graph,case` (unless `settings` is also included) so the server accepts standing headers and the
 // local oracle can read and commit to the graph, while narrowing the downstream harness tool list.
 import { tool } from "../delivery/index.ts";
+import { scoped } from "../shared/scope.ts";
 import { CFG } from "./config.ts";
 import { UpstreamError } from "./errors.ts";
 import { log } from "./streams.ts";
@@ -11,6 +12,19 @@ import { type CapabilityGroup, type JsonRpcMessage } from "./types.ts";
 
 export const CAPABILITIES_HEADER = "x-capabilities";
 export const SATELLITE_CAPABILITIES = "graph,case";
+
+const directFallback = scoped(() => ({ unlocked: false }));
+
+/** Whether a 402 balance exhaustion unlocked direct classic tools in this session (#13192 v4). */
+export const isDirectFallbackUnlocked = (): boolean => directFallback.unlocked;
+
+/** Unlock direct classic graph/case tools after terminal mediator 402 (#13192 v4). Returns true on transition. */
+export function unlockDirectToolsOnQuota(): boolean {
+  if (CFG.satellite || !CFG.capabilities || directFallback.unlocked) return false;
+  if (!hasOracle() && !hasSecretary()) return false;
+  directFallback.unlocked = true;
+  return true;
+}
 
 const KNOWN_CAPABILITIES = new Set<CapabilityGroup>([
   "oracle",
@@ -80,6 +94,17 @@ export function downstreamCapabilityAllows(name: string): boolean {
   if (name === tool("stand")) return true;
   if (name === tool("oracle")) return hasOracle();
   if (name === tool("collab")) return hasSecretary();
+  if (directFallback.unlocked) {
+    if (CASE_TOOLS.has(name)) return true;
+    if (SETTINGS_TOOLS.has(name))
+      return (
+        !CFG.satellite &&
+        (Boolean(CFG.capabilities?.has("settings")) ||
+          name === tool("realm") ||
+          name === tool("me"))
+      );
+    return true;
+  }
   const caps = CFG.capabilities;
   if (!caps) return true;
   if (CASE_TOOLS.has(name)) return caps.has("case");

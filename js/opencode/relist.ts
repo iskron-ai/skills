@@ -27,10 +27,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- globalThis registry */
 import { GLOBAL_PREFIX, OPENCODE, PLUGIN } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
+import { latchSessionCapabilities } from "../shared/session-caps.ts";
 import { applyList, authDir, type Catalog, listReplaces, listTools } from "./bridge-io.ts";
 import {
   knownSatellite,
   narrowLanding,
+  profileFromListed,
   rememberSatellite,
   satellitePhase,
   underRoot,
@@ -146,6 +148,11 @@ export function createRelist(d: RelistDoors) {
    * phase settles only with the merged phase of that asked_at.
    */
   const landed = (list: unknown[], askedAt: number, via?: Slot): Promise<boolean> => {
+    if (via && !via.child) {
+      const profile = profileFromListed(list);
+      via.listedProfile = profile;
+      if (via.session) latchSessionCapabilities(via.session, profile, self.grant);
+    }
     const settle = (l: unknown[], hold = false): void => {
       const owner = via ? slotOwners().get(via) : undefined;
       for (const o of doors()) {

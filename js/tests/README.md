@@ -5,7 +5,7 @@
 носитель там, где это поддерживает конкретная проба. Исходные `.ts` импорты
 проверяют модуль, а не автоматически весь собранный вход.
 
-`oracle-wave1-hooks.test.mjs`, `skill-iter1-narrow-402.test.mjs` и `opencode-context-gate.test.mjs` проверяют доступность двери в узком профиле, ограду остальных скиллов и восстановление после сжатия в OpenCode.
+`oracle-wave1-hooks.test.mjs`, `skill-iter1-narrow-402.test.mjs` и `opencode-context-gate.test.mjs` проверяют доступность двери в узком профиле, ограду остальных скиллов и восстановление после сжатия в OpenCode. `stand-narrow-secretary.test.mjs` и `opencode-narrow-flow-mode.test.mjs` проверяют узкий режим `flow_mode=mediated` (`oracle,collab`): собственное ролевое место через `iskron_stand` с `secretary: "auto"` рядом с `:secretary` и синхронизацию `secretary: null`/`"auto"` при смене режима, сохранение активных тулов при переключении `classic ↔ mediated` в OpenCode, `pi` и `agy`, а также узкие слова хуков сжатия без требования `iskron` и `recall`.
 
 `opencode-real-bridges.test.mjs` — пять проб настоящих мостов: снятие спутника,
 подтверждение снятия, модель дочерней сессии и одно имя в двух графах.

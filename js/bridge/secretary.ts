@@ -17,7 +17,7 @@ import { type ChatMessage } from "../shared/api/models.ts";
 import { words } from "../shared/lang.ts";
 import { callTool } from "./call.ts";
 import {
-  isUpstreamQuotaReply,
+  handleUpstreamQuotaReply,
   isZeroWriteUpstreamModelFailure,
   quotaExhaustedReply,
 } from "./mediator-quota.ts";
@@ -136,6 +136,7 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
           client_context: baseContext,
         },
         msg.id,
+        raw.idempotency_key,
       );
   if (upstreamReply && !isZeroWriteUpstreamModelFailure(upstreamReply)) {
     recordOracleTrace({
@@ -146,9 +147,8 @@ export async function runSecretaryCall(msg: JsonRpcMessage): Promise<JsonRpcMess
       show_refs: showRefs,
       ms: Date.now() - started,
     });
-    if (isUpstreamQuotaReply(upstreamReply)) {
-      return quotaExhaustedReply(msg.id, "secretary");
-    }
+    const quotaReply = await handleUpstreamQuotaReply(upstreamReply, msg.id, "secretary");
+    if (quotaReply) return quotaReply;
     return upstreamReply;
   }
 

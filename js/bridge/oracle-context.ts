@@ -24,7 +24,7 @@ import { envOf, sessionCwd, sessionParentPid } from "../shared/scope.ts";
 import { authDirFromEnv } from "../shared/standings.ts";
 import { CFG } from "./config.ts";
 import { sessionOfBridge } from "./holdrecord.ts";
-import { peekPendingTurnForOracle } from "./memory-turn-ledger.ts";
+import { peekPendingTurnForOracle, type PendingTurnWatermark } from "./memory-turn-ledger.ts";
 import { type ActorTier, actorTier } from "./mind-fence.ts";
 import { canonRealm } from "./realms.ts";
 import { state } from "./transport.ts";
@@ -32,6 +32,18 @@ import { state } from "./transport.ts";
 export type { ActorTier };
 
 export type OracleTrigger = "tool" | "user_word" | "session_end";
+
+export interface OracleCallOpts {
+  trigger?: OracleTrigger;
+  transcriptPath?: string;
+  cwd?: string;
+  authDir?: string;
+  turnFingerprint?: string;
+  /** the recorded turn a memory flush writes — only its bound person mark attests it (#13312) */
+  turn?: PendingTurnWatermark;
+  sessionId?: string;
+  signal?: AbortSignal;
+}
 
 export interface OracleDialogueTurn {
   at: string;
@@ -231,9 +243,12 @@ const isOracleToolName = (name: unknown): boolean =>
   typeof name === "string" && (name === tool("oracle") || name.endsWith(`__${tool("oracle")}`));
 
 /** Extract strictly visible spoken text (stripping thinking blocks, tool_use, and tool_result). */
-export function extractVisibleSpokenEntry(
-  line: string,
-): { role: "user" | "assistant"; text: string; calledOracle: boolean } | null {
+export function extractVisibleSpokenEntry(line: string): {
+  role: "user" | "assistant";
+  text: string;
+  calledOracle: boolean;
+  oracleCallIds?: string[];
+} | null {
   try {
     const row = JSON.parse(line) as {
       type?: string;
@@ -251,6 +266,7 @@ export function extractVisibleSpokenEntry(
     if (roleRaw !== "user" && roleRaw !== "assistant") return null;
     const content = msg.content;
     let calledOracle = false;
+    const oracleCallIds: string[] = [];
     let rawText = "";
     if (typeof content === "string") {
       rawText = content;
@@ -263,9 +279,10 @@ export function extractVisibleSpokenEntry(
       }
       const chunks: string[] = [];
       for (const item of content) {
-        const c = item as { type?: string; text?: string; name?: string };
+        const c = item as { type?: string; text?: string; name?: string; id?: string };
         if ((c.type === "tool_use" || c.type === "toolCall") && isOracleToolName(c.name)) {
           calledOracle = true;
+          if (typeof c.id === "string" && c.id) oracleCallIds.push(c.id);
         }
         // Ignore thinking, reasoning, tool_use, toolCall, tool_result blocks completely (#12994).
         if (c.type === "text" && typeof c.text === "string") chunks.push(c.text);
@@ -275,7 +292,12 @@ export function extractVisibleSpokenEntry(
     const clean = rawText.replace(INLINE_THINKING_RE, "").trim();
     if (roleRaw === "user" && /^\s*<task-notification>/.test(clean)) return null;
     if (!clean && !calledOracle) return null;
-    return { role: roleRaw, text: clean, calledOracle };
+    return {
+      role: roleRaw,
+      text: clean,
+      calledOracle,
+      ...(oracleCallIds.length ? { oracleCallIds } : {}),
+    };
   } catch {
     return null;
   }
@@ -336,6 +358,9 @@ function readHarnessTranscriptWindow(
 }
 
 export function sameOracleRealm(a: string, b: string): boolean {
+  const ra = a.trim().toLowerCase();
+  const rb = b.trim().toLowerCase();
+  if (/^r\d+$/.test(ra) && /^r\d+$/.test(rb) && ra !== rb) return false;
   const isMind = (r: string): boolean => r === "mind" || /^@[^/]+\/mind$/i.test(r);
   const na = resolveMindListedRealm(canonRealm(a) || a.trim());
   const nb = resolveMindListedRealm(canonRealm(b) || b.trim());

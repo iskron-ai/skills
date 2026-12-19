@@ -19,9 +19,12 @@ import {
   buildOracleContext,
   checkMediatorCircuitBreaker,
   extractInternalClientHints,
-  type OracleTrigger,
+  type OracleCallOpts,
 } from "./oracle-context.ts";
 import { composeOraclePrompt, decideOraclePlan, policyPlanForBranch } from "./oracle-decision.ts";
+import { localOracleReply, oracleEnginePath } from "./oracle-engine.ts";
+import { checkOracleCancellation } from "./oracle-engine-cancel.ts";
+import { oracleErr } from "./oracle-error.ts";
 import {
   epistemicCeilingFromProvenance,
   guardOracleInnerCall,
@@ -51,24 +54,10 @@ import {
 import { isOracleCall, ORACLE_TOOL_NAME } from "./oracle-tool.ts";
 import { type JsonRpcMessage } from "./types.ts";
 export { isOracleCall };
-
 const orientCache = new Map<string, { at: number; text: string }>();
-const oracleErr = (id: JsonRpcMessage["id"], text: string): JsonRpcMessage => ({
-  jsonrpc: "2.0",
-  id,
-  result: { isError: true, content: [{ type: "text", text }] },
-});
-
 export async function runOracleCall(
   msg: JsonRpcMessage,
-  opts: {
-    trigger?: OracleTrigger;
-    transcriptPath?: string;
-    cwd?: string;
-    authDir?: string;
-    turnFingerprint?: string;
-    sessionId?: string;
-  } = {},
+  opts: OracleCallOpts = {},
 ): Promise<JsonRpcMessage> {
   const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
   const [what, why, provenance] = [raw.what, raw.why, raw.provenance].map((v) =>
@@ -103,7 +92,7 @@ export async function runOracleCall(
     combinedInquiry,
   );
   if (preMind.refusal) return oracleErr(msg.id, preMind.refusal);
-  const baseWhy = why || what; // Delegate directly to upstream nks-mcp when available (#12984, #12993, #13213).
+  const baseWhy = why || what; // Delegate upstream when available (#12984, #12993, #13213).
   const noCollab =
     trigger === "tool" &&
     !baseContext.mediator_chain?.length &&
@@ -121,8 +110,22 @@ export async function runOracleCall(
     show_refs: showRefs,
     client_context: baseContext,
   };
+  const enginePath = oracleEnginePath();
+  checkOracleCancellation(msg.id);
+  if (enginePath)
+    return localOracleReply(enginePath, { ...upArgs, why: why || what, context: ctx }, msg.id, {
+      trigger,
+      effectiveAuthDir,
+      ledgerSid,
+      combinedInquiry,
+      mindTarget: preMind.mindTarget,
+      turn: opts.turn,
+      signal: opts.signal,
+    });
   const settledUpstream = await handleUpstreamOracleReply(
-    preMind.mindTarget ? null : await callUpstreamMediator(ORACLE_TOOL_NAME, upArgs, msg.id),
+    preMind.mindTarget
+      ? null
+      : await callUpstreamMediator(ORACLE_TOOL_NAME, upArgs, msg.id, raw.idempotency_key),
     msg.id,
     {
       trigger: baseContext.trigger,
@@ -138,7 +141,6 @@ export async function runOracleCall(
     },
   );
   if (settledUpstream) return settledUpstream;
-
   const clientContext = { ...baseContext, mediator_chain: breaker.nextChain };
   const allExplicitIds = [...new Set(extractRefs(`${what} ${why} ${provenance}`))];
   const [explicitIds, skippedLookIds] = [allExplicitIds.slice(0, 8), allExplicitIds.slice(8)];
@@ -189,7 +191,6 @@ export async function runOracleCall(
   });
   let sawTruncatedConnections = prefetched.sawTruncated;
   const prefetchBlocks = prefetched.blocks;
-
   const decisionSignals = [
     semanticRes && !semanticRes.isError ? semanticRes.text.slice(0, 600) : "",
     ...anchorLooks.filter(({ res }) => !res.isError).map(({ res }) => res.text.slice(0, 900)),
@@ -413,7 +414,6 @@ export async function runOracleCall(
       .trim();
     return { text: cleaned };
   };
-
   let rawAnswer: string;
   try {
     if (branch === "design") {

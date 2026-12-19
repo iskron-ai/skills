@@ -13,7 +13,7 @@ import tseslint from "typescript-eslint";
 export default tseslint.config(
   {
     // Деревья гейта границы ядра — нарочно нарушающие куски, не модули.
-    ignores: ["node_modules", "tests/fixtures/core-gate/**"],
+    ignores: ["node_modules", "tests/fixtures/core-gate/**", "bridge/oracle-engine-api.d.mts"],
   },
   {
     files: ["**/*.{ts,mjs}"],

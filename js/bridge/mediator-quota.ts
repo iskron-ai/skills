@@ -11,6 +11,7 @@ import {
 import { myServiceUsage, type ServiceUsageItem } from "../shared/api/money.ts";
 import { words } from "../shared/lang.ts";
 import { BUILD } from "./build.ts";
+import { isDirectFallbackUnlocked, unlockDirectToolsOnQuota } from "./capabilities.ts";
 import { CFG } from "./config.ts";
 import {
   ModelFallbackExhaustedError,
@@ -21,7 +22,7 @@ import {
   type UsageSurface,
 } from "./oracle-router.ts";
 import { finalizeUpstreamOracleReply, recordOracleTrace } from "./oracle-schemas.ts";
-import { log } from "./streams.ts";
+import { emit, log } from "./streams.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
 const USAGE_TIMEOUT_MS = 2_500;
@@ -73,10 +74,11 @@ function matchesZeroWriteModelFailure(
   return !hasPlatformQuotaMeta(reply, text);
 }
 
-export function isUpstreamQuotaReply(reply: JsonRpcMessage | null | undefined): boolean {
+function matchesPlatformQuotaReply(
+  reply: JsonRpcMessage | null | undefined,
+  text: string,
+): boolean {
   if (!reply?.result?.isError) return false;
-  const text = extractErrorText(reply);
-  if (ORACLE_PATTERNS.hasByokGuidance.test(text)) return false;
   if (ORACLE_PATTERNS.partialWriteFailure.test(text)) return false;
   if (matchesZeroWriteModelFailure(reply, text)) return false;
   if (ORACLE_PATTERNS.byokModelFailure.test(text)) return false;
@@ -84,6 +86,12 @@ export function isUpstreamQuotaReply(reply: JsonRpcMessage | null | undefined): 
   const refusalMeta = reply.result._meta?.[serverProtocol.refusal];
   const metaText = refusalMeta ? JSON.stringify(refusalMeta) : "";
   return ORACLE_PATTERNS.quotaRefusal.test(`${text}\n${metaText}`);
+}
+
+export function isUpstreamQuotaReply(reply: JsonRpcMessage | null | undefined): boolean {
+  const text = extractErrorText(reply);
+  if (!matchesPlatformQuotaReply(reply, text)) return false;
+  return !ORACLE_PATTERNS.hasByokGuidance.test(text);
 }
 
 export function isZeroWriteUpstreamModelFailure(reply: JsonRpcMessage | null | undefined): boolean {
@@ -158,19 +166,53 @@ export function oracleQuotaTrace(
   };
 }
 
+function unlockDirectToolsOnTerminalQuota(bgTrigger: boolean): boolean {
+  if (!bgTrigger && unlockDirectToolsOnQuota()) {
+    emit({ jsonrpc: "2.0", method: "notifications/tools/list_changed", params: {} });
+  }
+  return isDirectFallbackUnlocked();
+}
+
+export async function handleUpstreamQuotaReply(
+  upstreamReply: JsonRpcMessage,
+  id: JsonRpcMessage["id"],
+  kind: "oracle" | "secretary",
+  trace?: Record<string, unknown>,
+): Promise<JsonRpcMessage | null> {
+  const text = extractErrorText(upstreamReply);
+  if (!matchesPlatformQuotaReply(upstreamReply, text)) return null;
+  if (ORACLE_PATTERNS.hasByokGuidance.test(text)) {
+    if (trace) recordOracleTrace(trace);
+    const bgTrigger = trace?.trigger === "user_word" || trace?.trigger === "session_end";
+    const unlocked = unlockDirectToolsOnTerminalQuota(bgTrigger);
+    const directNote = unlocked ? words(ORACLE_WORDS).directToolsUnlockedNote() : "";
+    const finalText = directNote ? `${text.trimEnd()}\n\n${directNote}` : text;
+    return {
+      ...upstreamReply,
+      id,
+      result: {
+        ...upstreamReply.result,
+        isError: true,
+        content: [{ type: "text", text: finalText }],
+      },
+    };
+  }
+  return quotaExhaustedReply(id, kind, trace);
+}
+
 export async function handleUpstreamOracleReply(
   upstreamReply: JsonRpcMessage | null,
   id: JsonRpcMessage["id"],
   opts: Parameters<typeof finalizeUpstreamOracleReply>[1],
 ): Promise<JsonRpcMessage | null> {
   if (!upstreamReply || isZeroWriteUpstreamModelFailure(upstreamReply)) return null;
-  if (isUpstreamQuotaReply(upstreamReply)) {
-    return quotaExhaustedReply(
-      id,
-      "oracle",
-      oracleQuotaTrace(opts.sessionKey, opts.trigger, opts.showRefs, opts.started),
-    );
-  }
+  const quotaReply = await handleUpstreamQuotaReply(
+    upstreamReply,
+    id,
+    "oracle",
+    oracleQuotaTrace(opts.sessionKey, opts.trigger, opts.showRefs, opts.started),
+  );
+  if (quotaReply) return quotaReply;
   return finalizeUpstreamOracleReply(upstreamReply, opts);
 }
 
@@ -181,8 +223,10 @@ export async function quotaExhaustedReply(
   byokErrors?: readonly string[],
 ): Promise<JsonRpcMessage> {
   if (trace) recordOracleTrace(trace);
+  const bgTrigger = trace?.trigger === "user_word" || trace?.trigger === "session_end";
+  const unlocked = unlockDirectToolsOnTerminalQuota(bgTrigger);
   const usage = await fetchMediatorHelperUsage();
-  const text = words(ORACLE_WORDS).quotaExhausted(kind, usage, byokErrors);
+  const text = words(ORACLE_WORDS).quotaExhausted(kind, usage, byokErrors, unlocked);
   return {
     jsonrpc: "2.0",
     id,

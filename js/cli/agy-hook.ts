@@ -20,6 +20,7 @@ import {
   type CompletedShellCall,
   usageParamsOf,
 } from "../shared/agy-transcript.ts";
+import { readServerFlowMode } from "../shared/flow-mode.ts";
 import { envHookCapabilities } from "../shared/hook-client-caps.ts";
 import { wordsIn } from "../shared/lang.ts";
 import { evaluateLifecycleCore } from "../shared/lifecycle-core.ts";
@@ -214,11 +215,24 @@ async function main(): Promise<void> {
       nextState.notified_checkpoint = nextState.checkpoints;
       writeAgyCursor(cursorFile, agyCursorDir(authDir), nextState);
       const cover = hasExplicitTarget ? readRitualCover(cwd, COVER, authDir) : null;
-      const msgs = reply?.messages?.length
-        ? reply.messages
-        : cover
-          ? [wordsIn(AGY_COMPACT_BARE, cover.lang).bare()]
-          : [];
+      let msgs = reply?.messages ?? [];
+      if (!msgs.length && cover) {
+        const rawCaps =
+          capabilities ?? (readServerFlowMode(authDir) === "mediated" ? "oracle,collab" : "");
+        const capSet =
+          rawCaps && rawCaps !== "raw"
+            ? new Set(
+                rawCaps
+                  .split(",")
+                  .map((s) => s.trim().toLowerCase())
+                  .filter(Boolean),
+              )
+            : null;
+        const narrow = Boolean(capSet?.has("oracle") && !capSet.has("graph"));
+        const hasSec = Boolean(capSet?.has("collab") || capSet?.has("secretary"));
+        const w = wordsIn(AGY_COMPACT_BARE, cover.lang);
+        msgs = [narrow ? w.bareNarrow(hasSec) : w.bare()];
+      }
       if (msgs.length) return void out({ injectSteps: sysSteps(msgs), terminationBehavior: "" });
       return void out(fallback);
     }

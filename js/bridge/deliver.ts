@@ -51,6 +51,7 @@ import { isMediatorCall, runMediatorCall } from "./mediators.ts";
 import { refuseDelegatedMindWrite } from "./mind-fence.ts";
 import { annotateToolList } from "./moment.ts";
 import { narrowToolList, outsideSetRefusal } from "./narrow.ts";
+import * as oracleCancel from "./oracle-engine-cancel.ts";
 import { localHalted } from "./orderhalt.ts";
 import { ownerRefusal } from "./owner.ts";
 import { isPersonSaidCall, runPersonSaid } from "./person-said.ts";
@@ -88,8 +89,6 @@ import { type JsonRpcMessage } from "./types.ts";
 import { takeNotice } from "./update.ts";
 import { isUsageCall, runUsage } from "./usage.ts";
 import { returnLater, syntheticError } from "./verdict.ts";
-
-// After a reopen the tool list is rechecked against the harness's copy, unless the harness's own tools/list is in flight (#5405).
 onReinitialized(() => {
   if (harnessListing()) return;
   return recheckTools(async () => {
@@ -107,8 +106,6 @@ onReinitialized(() => {
     return narrowToolList(reply); // compared with what the harness would see
   }, emit);
 });
-
-/** The delivery-behind notice, once per session, into the first tool reply with a body. */
 function withNotice(reply: JsonRpcMessage): JsonRpcMessage {
   const content = withHeard(reply)?.result?.content; // the server's late busy-line word (#289)
   if (!Array.isArray(content)) return reply;
@@ -118,12 +115,14 @@ function withNotice(reply: JsonRpcMessage): JsonRpcMessage {
   }
   return reply;
 }
-
-// Deliver with one auth/session retry; final failures always answer the request id.
 export async function deliver(msg: JsonRpcMessage, initialized?: () => void): Promise<void> {
+  if (oracleCancel.cancelOracle(msg)) return;
+  msg = oracleCancel.mapOracleCancellation(msg);
   const listed = msg?.method === "tools/list" ? watchHarnessListing(msg, emit) : null;
   try {
-    await deliverOne(msg, initialized);
+    if (isMediatorCall(msg))
+      await oracleCancel.withAcceptedOracle(msg.id, () => deliverOne(msg, initialized), emit);
+    else await deliverOne(msg, initialized);
   } finally {
     listed?.();
     settleOwnRevoke(msg);
@@ -170,7 +169,9 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
   // Across retries the honest verdict is the worst one seen: an attempt that
   // went out with a lost answer is not undone by a later attempt that never left.
   let outcome: Outcome = UpstreamError.NOT_SENT;
+  let lastFailure: unknown;
   const note = (e: unknown) => {
+    lastFailure = e;
     if (!(e instanceof UpstreamError) || e.outcome === UpstreamError.UNKNOWN) {
       outcome = UpstreamError.UNKNOWN;
     }
@@ -201,10 +202,10 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
     }
     emit(m);
   };
-
   let endTaking: (() => void) | null = null;
   for (;;) {
     try {
+      oracleCancel.checkOracleCancellation(msg.id);
       if (isCheckCall(msg) && liveHearing()) {
         emit(await resumeByOrigin(msg));
         return;
@@ -264,8 +265,6 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
       if (takes && ch.action === "register" && ch.spawned_for)
         rememberBasis(ch, parseSpawn(ch.spawned_for));
       if (!isMediatorCall(msg) && (await refuseDelegatedMindWrite(msg))) return;
-      // One standing per bridge (graph @nks/nks-dev, node #5154); realms compared in one form
-      // (node #5838); a seat-taking move goes as @owner/slug before any check (#8677, hearing.ts).
       if (takes && ch.realm != null) ch.realm = await seatRealm(ch.realm);
       else if (onChannel) await resolveAgainstLed(ch.realm);
       // A satellite bridge moves only its own .sub-N seat.
@@ -374,8 +373,12 @@ async function deliverOne(msg: JsonRpcMessage, initialized?: () => void): Promis
       return;
     } catch (e) {
       endTaking?.();
+      if (e instanceof oracleCancel.OracleCancelled)
+        return void emit(oracleCancel.oracleCancelledReply(msg.id, outcome, lastFailure));
       if (e instanceof ReturnLater) return void (hasId && emit(returnLater(msg.id, e, outcome)));
       note(e);
+      if (oracleCancel.isOracleCancelled(msg.id))
+        return void emit(oracleCancel.oracleCancelledReply(msg.id, outcome, e));
       if (
         e instanceof UpstreamError &&
         e.kind === "network" &&

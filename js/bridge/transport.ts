@@ -19,15 +19,18 @@ import { closedUnder, DownError, errorCode, errorMessage, UpstreamError } from "
 import { boundByHandshake } from "./handshake.ts";
 import { withHintsAsked } from "./hints.ts";
 import { loginPublished } from "./oauth/flow.ts";
+import { guardOracleDispatch, OracleCancelled } from "./oracle-engine-cancel.ts";
 import { awaitPreinitialize } from "./preinitialize.ts";
 import { repeatable } from "./repeat.ts";
 import { withRestoredCarrier } from "./restoredmark.ts";
 import { throughGate } from "./returngate.ts";
 import { boundByHeaderSign } from "./seatsession.ts";
+import { needsSecretarySync } from "./secretary-seat.ts";
 import { closeSession, noteOpened } from "./sessionclose.ts";
 import { hearLater } from "./statusheard.ts";
 import { loadStore, saveServerCache } from "./store.ts";
 import { debug, emit, log } from "./streams.ts";
+import { TLS_REFUSALS } from "./tls-refusals.ts";
 import { heardListChanged, isListChanged } from "./toolsync.ts";
 import { type JsonRpcMessage } from "./types.ts";
 import { unnamedSeatRefusal } from "./unnamed.ts";
@@ -80,14 +83,16 @@ function noteSessionChange(oldId: string | null, newId: string | null): void {
 }
 
 /**
- * A knock of this session's return through the machine's gate (returngate.ts, #11375). Non-opening
- * knocks wait for this session's initialize before taking a gate slot, then ride as "tail" once
- * returned (#11413); `opens` (initialize) is never a tail. A 404 or reopen drops the mark.
+ * A knock of this session's return through the machine's gate (returngate.ts, #11375). A
+ * session that already came back through it does not wait again (#11413): its re-registration
+ * or board read goes as the return's tail — still behind a probe out for the server. `opens` —
+ * the knock opens a new session (an initialize): never a tail. The session the knock leaves is
+ * marked as come back; the mark goes with the session — its next 404 or reopen drops it.
  */
 export async function throughReturn<T>(knock: () => Promise<T>, opens = false): Promise<T> {
-  if (!opens) await awaitPreinitialize();
   const back = !opens && !!state.sessionId && state.returned === state.sessionId;
   const got = await throughGate(CFG.serverUrl, knock, back ? "tail" : "return");
+  // A session a sibling's 404 already lost meanwhile earns no mark.
   state.returned = state.sessionId === state.goneSession ? null : state.sessionId;
   return got;
 }
@@ -144,23 +149,6 @@ async function* sseEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<stri
   }
 }
 
-// A certificate the machine does not trust fails the TLS handshake before the
-// request leaves. Node puts the code in cause.code, Bun in code (both observed
-// for DEPTH_ZERO_SELF_SIGNED_CERT; the rest are Node's documented certificate
-// codes — graph @nks/nks-dev, node #4716).
-const TLS_REFUSALS = new Set([
-  "DEPTH_ZERO_SELF_SIGNED_CERT",
-  "SELF_SIGNED_CERT_IN_CHAIN",
-  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
-  "UNABLE_TO_GET_ISSUER_CERT",
-  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
-  "CERT_HAS_EXPIRED",
-  "CERT_NOT_YET_VALID",
-  "CERT_UNTRUSTED",
-  "CERT_REVOKED",
-  "ERR_TLS_CERT_ALTNAME_INVALID",
-]);
-
 /** The account's key: a PAT outranks the store — with it the grant on disk is not read at all (#4267). */
 export const bearer = (): string | null => CFG.pat ?? loadStore().tokens?.access_token ?? null;
 
@@ -183,10 +171,14 @@ export const post = async (
   msg: JsonRpcMessage,
   heard: (m: JsonRpcMessage) => void,
   internal = false,
+  requestHeaders?: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<void> => {
   if (msg.method !== "initialize" && !unnamedSeatRefusal(msg)) await awaitPreinitialize();
   return withCapabilities(msg, heard, (m, h, caps) =>
-    internal ? postOnceInner(m, h, caps, NO_CARRIER) : postOnce(m, h, caps),
+    internal
+      ? postOnceInner(m, h, caps, NO_CARRIER, requestHeaders, signal)
+      : postOnce(m, h, caps, requestHeaders, signal),
   );
 };
 
@@ -195,29 +187,33 @@ async function postOnce(
   msg: JsonRpcMessage,
   heard: (m: JsonRpcMessage) => void,
   caps: string | null,
+  requestHeaders?: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<void> {
-  await withRestoredCarrier((carrier) => postOnceInner(msg, heard, caps, carrier), msg);
+  await withRestoredCarrier(
+    (carrier) => postOnceInner(msg, heard, caps, carrier, requestHeaders, signal),
+    msg,
+  );
 }
 async function postOnceInner(
   msg: JsonRpcMessage,
   heard: (m: JsonRpcMessage) => void,
   caps: string | null,
   carrier: { carry: () => boolean; answer: (message: JsonRpcMessage) => void },
+  requestHeaders?: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<void> {
   let answered = false;
   // The standing header this initialize is sent with (null — no initialize, or no standing
   // to bind), and the session as the answer's own id leaves it.
   let boundByHeader: string | null = null;
   let answerSession: string | null = null;
-  // The server's sign on the standing header this initialize was sent with (handshake.ts,
-  // #11403): the session is bound already, and the register is not replayed into it — only
-  // while nothing moved since the send: the same standing, no seat beside (the header binds
-  // the main seat alone), the seat not left by word (it returns by its own stand — standing.ts
-  // `rebind`), and this answer's session still the held one.
+  // The server's sign on the standing header this initialize was sent with (handshake.ts, #11403):
+  // spares the register replay while nothing moved since the send and secretary state matches.
   const noteBinding = (answer: JsonRpcMessage): void => {
     if (!boundByHeader || !boundByHandshake(answer)) return;
     if (standingHeader() !== boundByHeader || state.places.length > 0) return;
-    if (seatLeft()) return;
+    if (seatLeft() || needsSecretarySync(state.standing)) return;
     if (!answerSession || state.sessionId !== answerSession) return;
     boundByHeaderSign(state);
   };
@@ -253,6 +249,7 @@ async function postOnceInner(
   const headers: Record<string, string> = {
     "content-type": "application/json",
     accept: "application/json, text/event-stream",
+    ...requestHeaders,
   };
   // The api's prose language follows the session's (shared/lang.ts) where the layer names it.
   const locale = SERVER_LOCALE[lang()];
@@ -285,17 +282,19 @@ async function postOnceInner(
   boundByHeader = isInit ? standingHeader() : null;
   if (boundByHeader) headers["x-nks-standing"] = boundByHeader;
   if (caps) headers[CAPABILITIES_HEADER] = caps;
-
   // The bridge asks for reply fields and takes hints on every session open, re-opens too
   // (shared/fields.ts, hints.ts).
   const sent = isInit ? { ...msg, params: withHintsAsked(withFieldsAsked(msg.params)) } : msg;
   const reqTimeoutMs = requestTimeoutMs(msg);
   const send = (): Promise<Response> => {
+    guardOracleDispatch(msg.id);
     return namedFetch(CFG.serverUrl, {
       method: "POST",
       headers: carrier.carry() ? { ...headers, "x-context-restored": "1" } : headers,
       body: JSON.stringify(sent),
-      signal: AbortSignal.timeout(reqTimeoutMs),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(reqTimeoutMs)])
+        : AbortSignal.timeout(reqTimeoutMs),
     });
   };
   let res: Response;
@@ -311,6 +310,10 @@ async function postOnceInner(
       return send();
     });
   } catch (e) {
+    if (e instanceof OracleCancelled || signal?.aborted) {
+      gate.knock.release();
+      throw e;
+    }
     const err = e as { name?: string };
     const timedOut = err.name === "TimeoutError";
     // Node says only «fetch failed» and keeps the cause in cause.code; the code
@@ -354,7 +357,6 @@ async function postOnceInner(
     throw downHttp(gate.knock, res.status, body.slice(0, 300), pause);
   }
   windowAnswered(gate.knock);
-
   if (res.status === 401) {
     const challenge = res.headers.get("www-authenticate") || "";
     const body = await res.text().catch(() => "");

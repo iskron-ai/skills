@@ -69,6 +69,12 @@ export function createRites(
   const started = new Set<string>();
   return {
     forget: (session: string): void => void started.delete(session),
+    capsOf: (session: string): string | undefined =>
+      resolveSessionCapabilities(
+        session,
+        () => (own ? resolveEffectiveCaps(undefined, own, resolveAuthDir?.()) : undefined),
+        resolveAuthDir?.(),
+      ),
     collabOnly: (session: string): boolean =>
       isCollabOnlyCaps(
         resolveSessionCapabilities(
@@ -80,14 +86,6 @@ export function createRites(
           resolveAuthDir?.(),
         ),
       ),
-    caps: (session: string): string | undefined => {
-      const ad = resolveAuthDir?.();
-      return resolveSessionCapabilities(
-        session,
-        () => (own ? resolveEffectiveCaps(undefined, own, ad) : undefined),
-        ad,
-      );
-    },
     /** The turn's end (turnend.ts): no cover — on, a frame proves the seat; else by its rituals field. */
     async turnOn(session: string): Promise<boolean> {
       const dir = (await sessionDirectory(ctx, session)) ?? own;

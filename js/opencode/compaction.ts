@@ -8,7 +8,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- SDK events without a schema */
 import { COMPACTION, ORACLE_WORDS } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
-import { isMediatorCaps, parseCapSet } from "../shared/mediator-lifecycle.ts";
+import { isMediatorCaps, isNarrowMediatorCaps, parseCapSet } from "../shared/mediator-lifecycle.ts";
 import type { Place } from "./satellite.ts";
 import type { Say } from "./tools.ts";
 
@@ -21,8 +21,8 @@ export interface CompactionDoors {
   closed(session: string): boolean;
   /** The human's rules read by the session's bridge (mindslice.ts); no bridge — null. */
   slice(session: string): Promise<string> | null;
-  /** Optional capability profile of the session for narrow oracle recovery (#13363). */
-  caps?: (session: string) => string | undefined;
+  /** The session's live capability profile ("raw" or comma-separated groups), if known (#13363). */
+  capsOf?: (session: string) => string | undefined;
   say: Say;
 }
 
@@ -59,18 +59,22 @@ export function createCompaction(doors: CompactionDoors) {
       const s = String(req.sessionID);
       const p = seated(s);
       if (!p) return; // a session without a seat keeps no mark
-      const caps = doors.caps?.(s);
-      const set = parseCapSet(caps);
-      const keepText = isMediatorCaps(caps)
-        ? words(ORACLE_WORDS).oracleCompactKeep({
-            graph: p.realm,
-            role: p.karta,
-            seatName: p.name,
-            hasSecretary: set.has("secretary") || set.has("collab"),
-            hasGraph: set.has("graph"),
-            hasOracle: set.has("oracle"),
-          })
-        : W().keep(p.karta, p.name, p.realm);
+      const caps = doors.capsOf?.(s);
+      const mediated = caps !== undefined && caps !== "raw" && isMediatorCaps(caps);
+      const set = parseCapSet(mediated ? caps : undefined);
+      const hasSecretary = set.has("secretary") || set.has("collab");
+      const keepText = !mediated
+        ? W().keep(p.karta, p.name, p.realm)
+        : isNarrowMediatorCaps(caps)
+          ? W().keepNarrow(p.karta, p.name, p.realm, hasSecretary)
+          : words(ORACLE_WORDS).oracleCompactKeep({
+              graph: p.realm,
+              role: p.karta,
+              seatName: p.name,
+              hasSecretary,
+              hasGraph: set.has("graph"),
+              hasOracle: set.has("oracle"),
+            });
       req.system.push({ type: "text", text: keepText });
       if (!pending.has(s)) pending.set(s, { rules: read(s) }); // retries keep their generation
     },
@@ -105,9 +109,10 @@ export function createCompaction(doors: CompactionDoors) {
       }
       const p = doors.placeOf(s);
       if (!p) return;
-      const caps = doors.caps?.(s);
-      const set = parseCapSet(caps);
-      const backText = isMediatorCaps(caps)
+      const caps = doors.capsOf?.(s);
+      const mediated = caps !== undefined && caps !== "raw" && isMediatorCaps(caps);
+      const set = parseCapSet(mediated ? caps : undefined);
+      const backText = mediated
         ? words(ORACLE_WORDS).oracleCompact({
             graph: p.realm,
             role: p.karta,

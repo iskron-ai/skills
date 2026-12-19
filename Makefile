@@ -1,9 +1,9 @@
-.PHONY: check deps validate check-bundles check-surface check-core check-api-paths lint format format-check typecheck test test-coverage test-shard test-watchdog test-extension test-opencode test-codex test-stand test-update test-dsh build build-js build-release check-js check-frozen surface hooks
+.PHONY: check deps validate check-bundles check-surface check-core check-api-paths check-oracle-golden lint format format-check typecheck test test-coverage test-shard test-watchdog test-extension test-opencode test-codex test-stand test-update test-dsh build build-js build-release check-js check-frozen surface hooks
 
 # Run the full CI gate locally: frontmatter contract + bundle sync + surface lint
 # + the JS ladder (lint → format → types → shipped outputs in sync → the
 # behavioural suites of the shipped code). Needs `make deps` once per clone.
-check: validate check-bundles check-surface check-core check-api-paths lint format-check typecheck check-js check-frozen test
+check: validate check-bundles check-surface check-core check-api-paths check-oracle-golden lint format-check typecheck check-js check-frozen test
 
 # The dev toolchain for js/ — typescript, esbuild, eslint, prettier, and pi's
 # own types, which the extension is checked against. Nothing here ships: the
@@ -35,6 +35,10 @@ check-core:
 # Node): a path of the api anywhere else in the shipped code fails.
 check-api-paths:
 	@node scripts/check-api-paths.mjs
+
+check-oracle-golden:
+	@node scripts/check-oracle-golden.mjs
+	@node scripts/check-oracle-golden.test.mjs
 
 # --- the JS ladder, over js/ (the single source of every shipped executable) ---
 lint:
@@ -92,11 +96,11 @@ test-extension: build-js
 
 test-opencode: build-js
 	@node scripts/run-tests.mjs js/tests/opencode-package*.test.mjs
-	@node scripts/run-tests.mjs js/tests/opencode.test.mjs js/tests/opencode-2.test.mjs js/tests/opencode-3.test.mjs js/tests/opencode-real-bridges.test.mjs js/tests/opencode-siblings.test.mjs js/tests/opencode-lineage-stop.test.mjs js/tests/opencode-compaction.test.mjs js/tests/opencode-mindslice.test.mjs js/tests/opencode-context-restored.test.mjs js/tests/opencode-hook-context.test.mjs js/tests/opencode-hook-stop.test.mjs js/tests/opencode-leadend.test.mjs js/tests/opencode-endgate.test.mjs js/tests/opencode-turnend.test.mjs js/tests/opencode-once.test.mjs js/tests/opencode-resume-wait.test.mjs js/tests/opencode-narrow-children.test.mjs js/tests/opencode-narrow-relist.test.mjs
+	@node scripts/run-tests.mjs js/tests/opencode.test.mjs js/tests/opencode-2.test.mjs js/tests/opencode-3.test.mjs js/tests/opencode-real-bridges.test.mjs js/tests/opencode-siblings.test.mjs js/tests/opencode-lineage-stop.test.mjs js/tests/opencode-compaction.test.mjs js/tests/opencode-mindslice.test.mjs js/tests/opencode-context-restored.test.mjs js/tests/opencode-hook-context.test.mjs js/tests/opencode-hook-stop.test.mjs js/tests/opencode-leadend.test.mjs js/tests/opencode-endgate.test.mjs js/tests/opencode-turnend.test.mjs js/tests/opencode-once.test.mjs js/tests/opencode-resume-wait.test.mjs js/tests/opencode-narrow-children.test.mjs js/tests/opencode-narrow-relist.test.mjs js/tests/opencode-narrow-flow-mode.test.mjs
 
 # Probes for the bridge's own tool iskron_stand and for the self-update.
 test-stand: build-js
-	@node scripts/run-tests.mjs --test-timeout=120000 js/tests/stand.test.mjs js/tests/stand-2.test.mjs js/tests/stand-3.test.mjs
+	@node scripts/run-tests.mjs --test-timeout=120000 js/tests/stand.test.mjs js/tests/stand-2.test.mjs js/tests/stand-3.test.mjs js/tests/stand-narrow-secretary.test.mjs
 
 test-update: build-js
 	@node scripts/run-tests.mjs --test-timeout=120000 js/tests/update.test.mjs

@@ -55,7 +55,7 @@
 | Задача | Команда |
 |---|---|
 | Тулчейн и сборка | `make deps` (`npm ci` в `js/`); `make build` (`make build-js` → `dist/dev/` + `*.skill`; `make build-release` — только выпуск); `make hooks` (не при чужом `core.hooksPath`, #4522); `unzip -l <name>.skill` |
-| Гейт CI и проверки | `make check` (= `validate` `check-bundles` `check-surface` `check-core` `check-api-paths` `lint` `format-check` `typecheck` `check-js` `check-frozen` `test`); `make format`; `make check-api-paths` (#12838); `make check-frozen` (`BASE=origin/main`) |
+| Гейт CI и проверки | `make check` (= `validate` `check-bundles` `check-surface` `check-core` `check-api-paths` `check-oracle-golden` `lint` `format-check` `typecheck` `check-js` `check-frozen` `test`); `make format`; `make check-api-paths` (#12838); `make check-frozen` (`BASE=origin/main`) |
 | Пробы (`dist/dev`) | `make test` (`make test-coverage`, `make test-shard SHARD=i/N` по `scripts/test-timings.json`); `make test-{extension,opencode,codex,watchdog,stand,update,dsh}`; под Bun — `ISKRON_NODE=$(which opencode) BUN_BE_BUN=1 make test` |
 | Мост, оркестратор, аудит | `node dist/dev/skills/establish-mcp/scripts/iskron.mjs status\|stop\|orchestra …` (`on\|off\|status\|step --dry-run\|demands`); `node scripts/orca-demands-plan.mjs demands.json orca-map.json`; `ISKRON_ROOT_SEAT=0 opencode run --standalone …` (`scripts/rootseat-run-opencode.mjs`); `node scripts/check-ritual-scope.mjs [репо...]` |
 | Снимок и обновление | `make surface` (сеть + грант); `node ~/.iskron-bridge/iskron-bridge.mjs update` |

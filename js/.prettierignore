@@ -1,3 +1,4 @@
 node_modules
 *.html
 tests/fixtures/core-gate
+bridge/oracle-engine-api.d.mts

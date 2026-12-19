@@ -6,6 +6,8 @@ import type { Lang } from "../lang.ts";
 export interface CompactionWords {
   /** В system запроса сжатия: что сводка обязана сохранить. */
   keep: (karta: string, name: string, realm: string) => string;
+  /** В system запроса сжатия узкого режима посредников (oracle / collab). */
+  keepNarrow: (karta: string, name: string, realm: string, hasSecretary: boolean) => string;
   /** Одно слово в system первого запроса сессии после сжатия. */
   back: (karta: string, name: string, realm: string) => string;
   /** То же слово, когда место сессии однозначно не установить: без роли и места. */
@@ -33,17 +35,28 @@ const AGY_TAIL_EN =
 
 export interface AgyCompactBareWords {
   bare: () => string;
+  bareNarrow: (hasSecretary: boolean) => string;
 }
 
 export const AGY_COMPACT_BARE: Readonly<Record<Lang, AgyCompactBareWords>> = {
-  ru: { bare: () => `${BARE_RU} ${AGY_TAIL_RU}` },
-  en: { bare: () => `${BARE_EN} ${AGY_TAIL_EN}` },
+  ru: {
+    bare: () => `${BARE_RU} ${AGY_TAIL_RU}`,
+    bareNarrow: (hasSecretary) =>
+      `Искрон (узкий режим): контекст сжат. Загрузи \`oracle\` и \`work\`${hasSecretary ? " (и `collab`)" : ""}, вызови iskron_stand(realm=<свой граф>, context_restored=true). В Antigravity сводка ссылается на transcript.jsonl — за основаниями решений, планами и историей работы иди через iskron_oracle${hasSecretary ? " и iskron_collab" : ""}, а не в transcript.jsonl.`,
+  },
+  en: {
+    bare: () => `${BARE_EN} ${AGY_TAIL_EN}`,
+    bareNarrow: (hasSecretary) =>
+      `Iskron (narrow mode): context was compacted. Load \`oracle\` and \`work\`${hasSecretary ? " (and `collab`)" : ""} and call iskron_stand(realm=<your graph>, context_restored=true). In Antigravity the summary points to transcript.jsonl — recover decision grounds, plans, and work history via iskron_oracle${hasSecretary ? " and iskron_collab" : ""}, not from transcript.jsonl.`,
+  },
 };
 
 export const COMPACTION: Readonly<Record<Lang, CompactionWords>> = {
   ru: {
     keep: (karta, name, realm) =>
       `Искрон: сохрани в сводке роль ${role(karta, "<роль>")}, граф ${realm}, место ${name} (держит мост), номера живых дел, ожидания и наказ на первый ход: загрузить iskron и названные им скиллы роли.`,
+    keepNarrow: (karta, name, realm, hasSecretary) =>
+      `Искрон (узкий режим): сохрани в сводке роль ${role(karta, "<роль>")}, граф ${realm}, место ${name} (держит мост), номера живых дел, ожидания и наказ на первый ход: загрузить \`oracle\` и \`work\`${hasSecretary ? " (и `collab`)" : ""}, а основания решений перепроверить через iskron_oracle${hasSecretary ? " и iskron_collab" : ""}.`,
     back: (karta, name, realm) =>
       `Искрон: контекст сжат. Роль ${role(karta, "<роль>")}, граф ${realm}, место ${name} держит мост — заново не занимай. До работы загрузи iskron и названные им скиллы роли; факты-основания сводки перечитай в графе через recall.`,
     bare: () => BARE_RU,
@@ -58,6 +71,10 @@ export const COMPACTION: Readonly<Record<Lang, CompactionWords>> = {
       `Iskron: the summary of this compaction must keep the agent's role ${role(karta, "<role>")} ` +
       `in graph ${realm}, its seat ${name} (the bridge holds the standing), the live cases — by number ` +
       `and what they wait for — and the instruction to reread the door (the iskron skill) and the role's skills as the first move after the compaction.`,
+    keepNarrow: (karta, name, realm, hasSecretary) =>
+      `Iskron (narrow mode): the summary of this compaction must keep role ${role(karta, "<role>")} ` +
+      `in graph ${realm}, seat ${name} (the bridge holds the standing), live cases and what they wait for, ` +
+      `and the instruction to load \`oracle\` and \`work\`${hasSecretary ? " (and `collab`)" : ""} and re-verify grounds via iskron_oracle${hasSecretary ? " and iskron_collab" : ""} as the first move after compaction.`,
     back: (karta, name, realm) =>
       `Iskron: the context was compacted. You are role ${role(karta, "<role>")} in graph ${realm}, ` +
       `the bridge holds seat ${name}. Before the first substantive move load the door (the iskron skill) ` +

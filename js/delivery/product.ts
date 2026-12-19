@@ -85,5 +85,7 @@ export const DEFAULT_SERVER_URL = SERVER_URLS[DEFAULT_LANG];
  */
 export const SATELLITE_CODE =
   "const p=require('path').join(require('os').homedir(),'.iskron-bridge','iskron-bridge.mjs');process.argv.splice(1,0,p);import(require('url').pathToFileURL(p).href)";
+/** Ключ постоянной сессии OpenClaw по умолчанию (граф @nks/nks-dev, узел #13508). */
+export const OPENCLAW_SESSION_KEY = `agent:main:${PRODUCT}`;
 /** Имя раздела хуков в скилле бутстрапа поставки — на языке слов. */
 export const HOOKS_SECTION: Readonly<Record<Lang, string>> = { ru: "Хуки", en: "Hooks" };
