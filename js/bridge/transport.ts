@@ -19,6 +19,7 @@ import { closedUnder, DownError, errorCode, errorMessage, UpstreamError } from "
 import { boundByHandshake } from "./handshake.ts";
 import { withHintsAsked } from "./hints.ts";
 import { loginPublished } from "./oauth/flow.ts";
+import { guardOracleDispatch, OracleCancelled } from "./oracle-engine-cancel.ts";
 import { awaitPreinitialize } from "./preinitialize.ts";
 import { repeatable } from "./repeat.ts";
 import { withRestoredCarrier } from "./restoredmark.ts";
@@ -281,12 +282,12 @@ async function postOnceInner(
   boundByHeader = isInit ? standingHeader() : null;
   if (boundByHeader) headers["x-nks-standing"] = boundByHeader;
   if (caps) headers[CAPABILITIES_HEADER] = caps;
-
   // The bridge asks for reply fields and takes hints on every session open, re-opens too
   // (shared/fields.ts, hints.ts).
   const sent = isInit ? { ...msg, params: withHintsAsked(withFieldsAsked(msg.params)) } : msg;
   const reqTimeoutMs = requestTimeoutMs(msg);
   const send = (): Promise<Response> => {
+    guardOracleDispatch(msg.id);
     return namedFetch(CFG.serverUrl, {
       method: "POST",
       headers: carrier.carry() ? { ...headers, "x-context-restored": "1" } : headers,
@@ -309,7 +310,7 @@ async function postOnceInner(
       return send();
     });
   } catch (e) {
-    if (signal?.aborted) {
+    if (e instanceof OracleCancelled || signal?.aborted) {
       gate.knock.release();
       throw e;
     }
@@ -356,7 +357,6 @@ async function postOnceInner(
     throw downHttp(gate.knock, res.status, body.slice(0, 300), pause);
   }
   windowAnswered(gate.knock);
-
   if (res.status === 401) {
     const challenge = res.headers.get("www-authenticate") || "";
     const body = await res.text().catch(() => "");

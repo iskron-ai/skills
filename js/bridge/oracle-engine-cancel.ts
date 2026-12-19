@@ -9,6 +9,8 @@ import { syntheticError } from "./verdict.ts";
 const state = scoped(() => ({
   calls: new Map<string | number, AbortController>(),
   upstream: new Map<string | number, string>(),
+  callers: new Map<string, string | number>(),
+  dispatched: new Set<string>(),
   pending: new Map<string | number, { cancelled: boolean }>(),
 }));
 
@@ -58,12 +60,25 @@ export async function withUpstreamId<T>(
   upstream: string,
   run: () => Promise<T>,
 ): Promise<T> {
-  if (caller != null) state.upstream.set(caller, upstream);
+  if (caller != null) {
+    state.upstream.set(caller, upstream);
+    state.callers.set(upstream, caller);
+  }
   try {
     return await run();
   } finally {
     if (caller != null && state.upstream.get(caller) === upstream) state.upstream.delete(caller);
+    state.callers.delete(upstream);
+    state.dispatched.delete(upstream);
   }
+}
+
+export function guardOracleDispatch(id: JsonRpcMessage["id"]): void {
+  if (typeof id !== "string") return;
+  const caller = state.callers.get(id);
+  if (caller == null) return;
+  checkOracleCancellation(caller);
+  state.dispatched.add(id);
 }
 
 export function mapOracleCancellation(msg: JsonRpcMessage): JsonRpcMessage {
@@ -96,7 +111,8 @@ export function cancelOracle(msg: JsonRpcMessage): boolean {
     active.abort();
     return true;
   }
-  if (!pending || (typeof id !== "string" && typeof id !== "number") || state.upstream.has(id))
-    return false;
+  if (!pending || (typeof id !== "string" && typeof id !== "number")) return false;
+  const upstream = state.upstream.get(id);
+  if (upstream && state.dispatched.has(upstream)) return false;
   return true;
 }
