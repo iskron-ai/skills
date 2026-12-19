@@ -11,6 +11,7 @@ import { isGraphInbox } from "../shared/graph-inbox.ts";
 import { bindAll } from "../shared/scope.ts";
 import { deliveryKeys, isLifeCheck, noteSeen } from "../shared/seen.ts";
 import { socketPathOf } from "../shared/standings.ts";
+import { attachBbWake, detachBbWake } from "./bbwake.ts";
 import { countedBefore } from "./caseseen.ts";
 import { harnessName, notifiedClient } from "./client.ts";
 import { stampOrigin } from "./complete.ts";
@@ -226,11 +227,10 @@ const held = (): Place | null =>
   H.door && state.standing ? { standing: state.standing, door: H.door } : null;
 
 /**
- * Release everything held: service socket, doors, publication. Idempotent.
- * `forget` also drops hold records (revoke, dead token). `keepBeside`: the same channel
- * reopens and places beside stay on it. `own`: the session's own close, revoke or leave;
- * released carries own and watchdogs leave without alarm (#6638); `ended` — the agent's session
- * ended: watchdogs open no turn more. `keepBusy`: a paused place (suspend.ts).
+ * Release everything held: service socket, doors, publication. Idempotent. `forget` also drops
+ * hold records (revoke, dead token). `keepBeside`: the same channel reopens and places beside
+ * stay on it. `own`: the session's own close, revoke or leave (watchdogs leave without alarm,
+ * #6638); `ended` — the agent's session ended, no turn more. `keepBusy`: a paused place (suspend.ts).
  */
 export function releaseStanding(
   reason: string,
@@ -268,6 +268,7 @@ export function releaseStanding(
   letGo(H.holder, handover && !forget ? (key ?? null) : null, reason, busy); // before eviction (#6586)
   Object.assign(H, { holder: null, proven: false }); // no holder — no proven hearing
   for (const w of [...H.helloWaiters]) w(null); // no hello will come from a released socket
+  if (H.door) detachBbWake(H.door);
   H.door?.close();
   H.door = null;
   Object.assign(H, { parked: false, unheard: false, currentKey: null, currentUrl: null });
@@ -278,14 +279,14 @@ export function releaseStanding(
 export function holdStanding(url: string, statusUrl?: string | null): string {
   const key = keyFor();
   if (url === H.currentUrl && key === H.currentKey && H.holder?.alive) return key;
-  // Another name: the old place's record is dropped, else a cwd resume would raise it (#5140).
-  // The same place again: places beside stay on the channel (#5838).
+  // Another name: the old place's record is dropped, else a cwd resume would raise it (#5140); the same place again: places beside stay on the channel (#5838).
   const same = !!H.currentKey && H.currentKey === key;
   releaseStanding(holdWords().newSocket(), !!H.currentKey && H.currentKey !== key, same);
   const status = statusUrl || deriveStatusUrl(url);
   Object.assign(H, { currentKey: key, currentUrl: url, currentStatusUrl: status });
   H.door = new Door(key, doorHooks);
   H.door.open();
+  attachBbWake(H.door); // a BB thread without notifications is woken through bb, not a watchdog
   restoreHints(CFG.authDir, key, url); // the same holding's debt, kept by an earlier bridge (hints.ts)
   const s = state.standing;
   if (s)
@@ -306,8 +307,7 @@ export function holdStanding(url: string, statusUrl?: string | null): string {
   if (same && ch) repointExtras(ch);
   openHolder(url, key);
   standingLog(`held ${key}${H.standCwd ? ` cwd=${H.standCwd}` : ""}`);
-  // The plugin learns holding/place from this event (#5140, #6002), not a local socket.
-  // A positive provisional flag is this bridge's promise to honor replacement (#7972).
+  // The plugin learns holding/place from this event (#5140, #6002), not a local socket; a positive provisional flag is this bridge's promise to honor replacement (#7972).
   const place = s ? { realm: s.realm, karta: String(s.karta), name: s.name ?? "" } : undefined;
   notify("info", heldProof(key, place));
   return key;
@@ -321,6 +321,7 @@ export function parkStanding(reason: string): string | null {
   H.holder = null;
   // A left seat awaits no hello: a drop's wait (expectHello) is not the return's (heardOnReturn).
   Object.assign(H, { parked: true, unheard: false, proven: false });
+  for (const d of doors()) detachBbWake(d); // left: nothing to wake until the return
   standingLog(`parked ${H.currentKey}: ${reason}`);
   const text = holdWords().parked(reason);
   broadcast({ kind: "note", text });
@@ -341,6 +342,7 @@ export function resumeStanding(): boolean {
   H.parked = false;
   expectHello();
   openHolder(H.currentUrl, H.currentKey);
+  for (const d of doors()) attachBbWake(d); // the return: the seat is heard again
   standingLog(`resumed ${H.currentKey}: socket reopened on the same address`);
   return true;
 }

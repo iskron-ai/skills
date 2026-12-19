@@ -44,6 +44,9 @@ const STRIP_ENV = new Set([
   "BB_PROJECT_ID",
   "BB_ENVIRONMENT_ID",
 ]);
+/** A thread the CLI no longer knows; a tell to it is not retried, the wake ends. */
+export const BB_GONE_RE = /not found|thread_not_found/i;
+export const BB_ARCHIVED_OR_GONE_RE = /not found|thread_not_found|already archived/i;
 const str = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
 const hostFolded = (r: string): string => {
   const i = r.indexOf("/");
@@ -113,11 +116,16 @@ export function bbRun(
   args: string[],
   stdinText?: string,
   timeoutMs = 20_000,
+  extraEnv: Record<string, string> = {},
 ): Promise<{ code: number | string; out: string; err: string }> {
   return new Promise((resolve) => {
     const env = Object.fromEntries(
       Object.entries(process.env).filter(([k, v]) => v !== undefined && !STRIP_ENV.has(k)),
     ) as NodeJS.ProcessEnv;
+    // The session's own BB address, never its thread identity: a tell must read as an
+    // external bridge wake, not as the thread talking to itself.
+    for (const [k, v] of Object.entries(extraEnv))
+      if (!STRIP_ENV.has(k) && v !== undefined) env[k] = v;
     const child = spawn(bin, args, {
       env,
       windowsHide: true,

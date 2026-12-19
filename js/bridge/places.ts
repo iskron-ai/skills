@@ -8,6 +8,7 @@ import { type Frame } from "../shared/channel.ts";
 import { words } from "../shared/lang.ts";
 import { runIn, type Scope, scoped } from "../shared/scope.ts";
 import { ownPidAlive } from "../shared/seam-entrance.ts";
+import { attachBbWake, detachBbWake } from "./bbwake.ts";
 import { bridgeBorn } from "./bridge-births.ts";
 import { harnessName } from "./client.ts";
 import { type ChannelEvent, Door, type DoorHooks } from "./door.ts";
@@ -155,6 +156,7 @@ export function addExtra(
   const place = { standing: s, door };
   deriveAddress(place, primaryAddress);
   door.open();
+  attachBbWake(door);
   extras.set(key, place);
   writeRecord(place, ch);
   standingLog(`held ${key} beside the channel`);
@@ -199,6 +201,7 @@ export function dropExtra(
   const p = extras.get(key);
   if (!p) return;
   extras.delete(key);
+  detachBbWake(p.door);
   const former = formerKeysOf(key); // read before the record may go
   // Handed to the successor with the main seat (#7602): its record stays, its watchdog waits.
   const handover = !forget && !as ? handoverReason() : null;

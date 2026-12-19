@@ -2,6 +2,7 @@
 import { apiBase } from "../shared/api/door.ts";
 import { runIn } from "../shared/scope.ts";
 import { safePlace, type SessionSnapshot } from "../shared/snapshot.ts";
+import { bbWakeHeld } from "./bbwake.ts";
 import { harnessName, notifiedClient } from "./client.ts";
 import { CFG } from "./config.ts";
 import { doors, heldPlaces, holdsChannel } from "./hold.ts";
@@ -56,7 +57,9 @@ export function sessionSnapshot(
           address: door?.address ?? undefined,
           satellite_of: attrs.satellite_of,
           listening:
-            !H.unheard && holdsChannel() && (notifiedClient() ? attached : !!door?.clients.size),
+            !H.unheard &&
+            holdsChannel() &&
+            (notifiedClient() ? attached : !!door?.clients.size || bbWakeHeld(door)),
           ...(last ? { last_work_at: new Date(last).toISOString() } : {}),
           usage: attrs.usage,
           pulse: sentPulse(),

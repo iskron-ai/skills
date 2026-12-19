@@ -145,6 +145,11 @@ export function frameEvent(raw: string, frame: Frame | null, seen: string): Chan
 export class Door {
   readonly key: string;
   readonly clients = new Set<Socket>();
+  /**
+   * In-process readers of what this door gives out (the bridge's own wake consumers, not
+   * local clients): they hear every event a watchdog socket would, without a socket.
+   */
+  readonly taps = new Set<(ev: ChannelEvent) => void>();
   /** Its clients' word on the missed hints, and the ring's wait for it (doorhints.ts). */
   readonly hints = new HintAsks();
   /** Clients attached while the orders read after a hello is not through: their ring waits for it (ordergate.ts). */
@@ -249,12 +254,18 @@ export class Door {
   }
 
   broadcast(ev: ChannelEvent): void {
+    const out = stampHints(ev); // a wake: the hints still open (hints.ts), stamped once
+    for (const tap of this.taps) {
+      try {
+        tap(out);
+      } catch {}
+    }
     for (const c of this.clients) {
       // A client waiting for its ring gets a frame with it — only a hello reaches here while the gate
       // is closed, and the ring holds it; what the gate holds comes after the ring (ordergate.ts).
       if (ev.kind === "frame" && this.attaching.has(c)) continue;
       try {
-        c.write(JSON.stringify(stampHints(ev)) + "\n"); // a wake: the hints still open (hints.ts)
+        c.write(JSON.stringify(out) + "\n");
       } catch {
         this.clients.delete(c);
       }
@@ -448,6 +459,7 @@ export class Door {
       } catch {}
     }
     this.clients.clear();
+    this.taps.clear();
     this.hints.clear();
     if (this.freshen) clearInterval(this.freshen);
     const srv = this.server;
