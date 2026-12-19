@@ -1,9 +1,8 @@
 // Executable bridge-layer runner for fixtures/oracle-golden/v1.json (graph @nks/nks-dev: #13554, #13543, #13312).
-// Runs every fixture listing layer "bridge" through the built dev bridge against a fake MCP server
-// seeded from fixture.input.graph_before (iskron_look card per js/bridge/reality-parse.ts,
-// iskron_realm list per js/bridge/realms.ts #5838).
+// Mock shapes match live @nks/nks-dev observations (nks-mcp): iskron_look card (<name> (#<seq>, <type>, v<N>),
+// ОПИСАНИЕ + ⟦…⟧, АТРИБУТЫ below ⟧ — verified against live #3600/#13554 & js/bridge/reality-parse.ts:88) and
+// iskron_realm(action="list") lines (verified against live list & js/tests/oracle-engine-seam.test.mjs:391, #5838).
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -12,7 +11,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { MIND_FENCE } from "../delivery/words/mindfence.ts";
-import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
+import { startBridge, textOf } from "./ownseat-kit.mjs";
 
 const CORPUS_PATH = fileURLToPath(new URL("../../fixtures/oracle-golden/v1.json", import.meta.url));
 const bridgeFixtures = JSON.parse(readFileSync(CORPUS_PATH, "utf8")).fixtures.filter((f) =>
@@ -27,19 +26,16 @@ const STRIP_ENV = [
   "ISKRON_BRIDGE_CAPABILITIES",
   "ISKRON_DEV_ORACLE",
 ];
+const SPAWNED_JSON = JSON.stringify({ room: "00000000-0000-4000-8000-000000000001", invite: 1 });
+const INIT = { protocolVersion: "2025-06-18", capabilities: {} };
 
 function renderLookCard(node) {
   const attrs = Object.entries(node.attrs ?? {})
     .filter(([k]) => k !== "name")
     .map(([k, v]) => `  ${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
-  return [
-    `${node.attrs?.name ?? `Node ${node.id}`} (#${node.id}, ${node.type}, v1)`,
-    "  ОПИСАНИЕ:",
-    "⟦",
-    `Fixture node #${node.id}`,
-    "⟧",
-    ...(attrs.length ? ["", "  АТРИБУТЫ:", ...attrs] : []),
-  ].join("\n");
+  const head = `${node.attrs?.name ?? `Node ${node.id}`} (#${node.id}, ${node.type}, v1)`;
+  const body = `${head}\n  ОПИСАНИЕ:\n⟦\nFixture node #${node.id}\n⟧`;
+  return attrs.length ? `${body}\n\n  АТРИБУТЫ:\n${attrs.join("\n")}` : body;
 }
 
 async function startFakeServer(t, fixture) {
@@ -50,21 +46,13 @@ async function startFakeServer(t, fixture) {
     for await (const c of req) chunks.push(c);
     res.setHeader("content-type", "application/json");
     const msg = JSON.parse(Buffer.concat(chunks).toString() || "{}");
-    if (msg.method === "initialize") res.setHeader("mcp-session-id", `og-${fixture.id}`);
     let result = { content: [{ type: "text", text: "ok" }] };
     if (msg.method === "initialize") {
-      result = {
-        protocolVersion: "2025-06-18",
-        capabilities: {},
-        serverInfo: { name: "og", version: "1" },
-      };
+      res.setHeader("mcp-session-id", `og-${fixture.id}`);
+      result = { ...INIT, serverInfo: { name: "og", version: "1" } };
     } else if (msg.method === "tools/list") {
-      result = {
-        tools: ["iskron_batch", "iskron_look", "iskron_realm"].map((name) => ({
-          name,
-          inputSchema: { type: "object" },
-        })),
-      };
+      const names = ["iskron_batch", "iskron_look", "iskron_realm"];
+      result = { tools: names.map((name) => ({ name, inputSchema: { type: "object" } })) };
     } else if (msg.method === "tools/call") {
       const { name, arguments: args = {} } = msg.params ?? {};
       if (name === "iskron_realm") result = { content: [{ type: "text", text: REALMS_TEXT }] };
@@ -74,9 +62,7 @@ async function startFakeServer(t, fixture) {
         result = node
           ? { content: [{ type: "text", text: renderLookCard(node) }] }
           : { isError: true, content: [{ type: "text", text: `Узел #${key} не найден` }] };
-      } else {
-        forwarded.push({ name, args });
-      }
+      } else forwarded.push({ name, args });
     }
     res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
   });
@@ -85,68 +71,37 @@ async function startFakeServer(t, fixture) {
   return { url: `http://127.0.0.1:${server.address().port}`, forwarded };
 }
 
+function withFixtureEnv(tier, fn) {
+  const saved = Object.fromEntries(STRIP_ENV.map((k) => [k, process.env[k]]));
+  for (const k of STRIP_ENV) delete process.env[k];
+  if (tier === "spawned_worker") process.env.ISKRON_SPAWNED_FOR = SPAWNED_JSON;
+  try {
+    return fn();
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
 async function runBridgeFixture(t, fixture) {
   const dir = mkdtempSync(join(tmpdir(), `oracle-golden-${fixture.id}-`));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const { url, forwarded } = await startFakeServer(t, fixture);
-  const env = {
-    ...process.env,
-    ISKRON_BRIDGE_TOKEN: PAT,
-    ISKRON_BRIDGE_DAEMON: "0",
-    ISKRON_BRIDGE_NO_UPDATE: "1",
-  };
-  for (const k of STRIP_ENV) delete env[k];
   const tier = fixture.input.envelope.tier;
-  if (tier === "spawned_worker") {
-    env.ISKRON_SPAWNED_FOR = JSON.stringify({
-      room: "00000000-0000-4000-8000-000000000001",
-      invite: 1,
-    });
-  }
   const extra = tier === "subagent" ? ["--satellite"] : [];
-  const proc = spawn(NODE, [FILE, url, "--no-browser", "--auth-dir", dir, ...extra], {
-    cwd: dir,
-    env,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-  t.after(() => {
-    proc.stdin.end();
-    if (proc.exitCode === null) proc.kill("SIGTERM");
-  });
-  let buf = "";
-  let seq = 0;
-  const waiters = new Map();
-  proc.stdout.on("data", (c) => {
-    buf += c;
-    for (let nl; (nl = buf.indexOf("\n")) >= 0;) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (line) {
-        const msg = JSON.parse(line);
-        waiters.get(msg.id)?.(msg);
-      }
-    }
-  });
-  const call = (method, params) =>
-    new Promise((resolve, reject) => {
-      const id = ++seq;
-      waiters.set(id, resolve);
-      setTimeout(() => reject(new Error(`${fixture.id} timeout on ${method}`)), 15_000).unref();
-      proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
-    });
-  await call("initialize", {
-    protocolVersion: "2025-06-18",
-    capabilities: {},
-    clientInfo: { name: "og", version: "1" },
-  });
-  const reply = await call("tools/call", {
+  const bridge = withFixtureEnv(tier, () => startBridge(url, dir, extra, dir));
+  t.after(() => bridge.stop());
+  await bridge.call("initialize", { ...INIT, clientInfo: { name: "og", version: "1" } });
+  const reply = await bridge.call("tools/call", {
     name: fixture.input.call.tool,
     arguments: fixture.input.call.arguments,
   });
   return { reply, forwarded };
 }
 
-test("oracle-golden bridge layer executes every bridge fixture against the built bridge (#13554, #13543)", async (t) => {
+test("oracle-golden bridge layer executes every bridge fixture against built bridge (#13554, #13543)", async (t) => {
   assert.ok(
     bridgeFixtures.length >= 4,
     `expected >= 4 bridge fixtures, got ${bridgeFixtures.length}`,

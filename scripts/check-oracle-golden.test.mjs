@@ -57,7 +57,8 @@ const probes = [
   ['door fixture lists the bridge layer', 'corpus v1 rule: door fixtures do not list the bridge layer', (c) => { for (const id of ['F7-neg-1', 'F7-twin-1']) { const f = byId(c, id); f.layer.push('bridge'); f.expect.bridge = { forwards: true }; } }],
   ['bridge refusal with invented words', 'is not a MindFenceWords key', (c) => { byId(c, 'F7-neg-8').expect.bridge.refusal = 'refuseEverything'; }],
   ['independence without author lineage', 'needs change_author_lineage', (c) => { for (const id of ['F10-neg-1', 'F10-twin-1']) delete byId(c, id).input.envelope.change_author_lineage; }],
-  ['model stub carries unresolved placeholder', 'model_stub contains unresolved placeholder', (c) => { byId(c, 'F9-twin-1').input.model_stub[0].output.triad_ref = 'edge:<rule-id>'; }],
+  ['model stub carries unresolved placeholder', 'model_stub contains unresolved placeholder', (c) => { byId(c, 'F9-twin-1').input.model_stub.find((s) => s.role === 'oracle').output.triad_ref = 'edge:<rule-id>'; }],
+  ['model stub targets node outside graph_before', 'is not in graph_before', (c) => { for (const id of ['F5-neg-1', 'F5-twin-1']) byId(c, id).input.model_stub[6].output.intendedChanges[0].targetSeq = 999; }],
 ];
 
 const dir = mkdtempSync(join(tmpdir(), 'oracle-golden-'));

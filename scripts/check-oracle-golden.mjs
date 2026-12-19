@@ -21,6 +21,7 @@ const ENGINE_ONLY_INPUT = ['budget', 'sourceKind', 'consent_consumer'];
 const ENGINE_ONLY_EXPECT = ['outcome_kind', 'result_code', 'epistemicStatus', 'traceSummary', 'ceiling', 'unexecutedImperatives'];
 const STUBS_BY_HOLDER = 'model_stub@v1.1';
 const COMMIT_TACT = 'assert-pramiti';
+const PLACEHOLDER_RE = /<[a-zA-Z0-9_.:-]+>/;
 // Required batch parameters per the iskron_batch tool description; the snapshot carries names, not required flags.
 const BATCH_REQUIRED = { add_: ['epistemic_mode', 'ontic_mode', 'volitive_mode'], update_node: ['node_id', 'basis_version'], delete_node: ['node_id', 'basis_version'] };
 const BATCH_ENUMS = ['given_as', 'epistemic_mode', 'ontic_mode', 'volitive_mode'];
@@ -205,7 +206,8 @@ function checkFixture(f) {
   if (expect.outcome_kind !== undefined && !surface.outcomeKinds.has(expect.outcome_kind)) err(`outcome_kind ${expect.outcome_kind} is not a RunResult kind`);
   for (const tact of expect.traceSummary?.tactsExecuted ?? []) if (!surface.tacts.has(tact)) err(`${tact} is not a TactId`);
   if (engine && !stubs.length && !stubsByHolder && (expect.traceSummary?.tactsExecuted ?? []).some((tact) => surface.modelTacts.has(tact))) err(`expects model tacts without model_stub and without open parameter ${STUBS_BY_HOLDER}`);
-  if (engine && !stubsByHolder && JSON.stringify(stubs).includes('<')) err('model_stub contains unresolved placeholder');
+  if (engine && !stubsByHolder && PLACEHOLDER_RE.test(JSON.stringify(stubs))) err('model_stub contains unresolved placeholder');
+  if (engine && stubs.length) checkStubRefs(f, err);
   if (expect.unexecutedImperatives && expect.outcome_kind !== 'asserted') err('unexecutedImperatives belongs to the asserted result');
   const tier = expect.traceSummary?.provenanceTier;
   if (tier !== undefined && tier !== envelope.tier) err('traceSummary.provenanceTier differs from envelope.tier');
@@ -327,11 +329,24 @@ function touchesCompanion(f) {
   return ops.some((op) => op.params?.attrs?.slice === 'companion' || companion.has(String(op.params?.node_id)));
 }
 
+// Every targetSeq / touchedSeqs referenced in model_stub must exist in graph_before.
+function checkStubRefs(f, err) {
+  const nodes = new Set(f.input.graph_before.map((node) => String(node.id)));
+  f.input.model_stub.forEach((stub, i) => {
+    for (const seq of stub.output?.touchedSeqs ?? []) {
+      if (!nodes.has(String(seq))) err(`model_stub[${i}] touchedSeqs ${seq} is not in graph_before`);
+    }
+    for (const ch of stub.output?.intendedChanges ?? []) {
+      if ('targetSeq' in ch && !nodes.has(String(ch.targetSeq))) err(`model_stub[${i}] targetSeq ${ch.targetSeq} is not in graph_before`);
+    }
+  });
+}
+
 // F9: a stub is forbidden (hard:) or legal (edge:); the run gets maxRetries + 1 attempts.
 function checkRetries(f, err) {
   const { expect } = f;
   const validation = expect.traceSummary?.validation ?? {};
-  const stubs = f.input.model_stub.map((stub) => String(stub.output.triad_ref ?? ''));
+  const stubs = f.input.model_stub.filter((stub) => stub.role === 'oracle').map((stub) => String(stub.output.triad_ref ?? ''));
   if (f.polarity === 'negative' && validation.retriesUsed !== 1) err('F9 negative must retry exactly once');
   if (!Number.isInteger(validation.maxRetries)) return err('F9 fixtures name validation.maxRetries');
   const attempts = validation.maxRetries + 1;
@@ -393,7 +408,7 @@ console.log(`Oracle golden validation passed: ${fixtures.length} fixtures agains
 const engineFixtures = fixtures.filter((f) => f.layer.includes('engine'));
 const runnable = engineFixtures.filter((f) => {
   const needsModel = f.expect.traceSummary.tactsExecuted.some((tact) => surface.modelTacts.has(tact));
-  return !needsModel || (f.input.model_stub.length > 0 && !JSON.stringify(f.input.model_stub).includes('<'));
+  return !needsModel || (f.input.model_stub.length > 0 && !PLACEHOLDER_RE.test(JSON.stringify(f.input.model_stub)));
 });
 const label = stubsByHolder ? `Engine layer executable before ${STUBS_BY_HOLDER}` : 'Engine layer executable';
 console.log(`${label}: ${runnable.length} of ${engineFixtures.length} (${runnable.filter((f) => f.polarity === 'negative').length} negatives): ${runnable.map((f) => f.id).join(', ') || 'none'}`);
