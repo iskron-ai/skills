@@ -1,6 +1,8 @@
 // Serialized HTTP POST /hooks/agent delivery queue with durable outbox and retry
 // on network errors and 503/502/504/429/408; .seen runs strictly after 2xx
 // (graph @nks/nks-dev, nodes #13507, #13508, #13509).
+import { createHash } from "node:crypto";
+
 import { namedFetch } from "../shared/http.ts";
 import { buildOpenClawEnvelope } from "./openclaw-format.ts";
 import { clearOutbox, loadOutbox, type OutboxRecord, saveOutbox } from "./openclaw-outbox.ts";
@@ -171,6 +173,9 @@ export class OpenClawDeliverer {
     const body = JSON.stringify(
       buildOpenClawEnvelope(item.message, this.opts.agentId, this.opts.sessionKey),
     );
+    const idempotencyKey = createHash("sha256")
+      .update(JSON.stringify([this.opts.sessionKey, item.keys.length ? item.keys : item.message]))
+      .digest("hex");
     let delay = this.opts.retryMs;
     while (!this.stopped) {
       try {
@@ -179,12 +184,13 @@ export class OpenClawDeliverer {
           headers: {
             "content-type": "application/json",
             authorization: `Bearer ${this.opts.token}`,
+            "Idempotency-Key": idempotencyKey,
           },
           body,
           signal: AbortSignal.timeout(this.opts.timeoutMs),
         });
         if (res.status >= 200 && res.status < 300) {
-          // Mark .seen BEFORE removing from outbox so a crash in between never loses or duplicates.
+          // Mark .seen first; a crash before this point can still repeat the POST.
           item.onDelivered();
           this.removeItem(item);
           this.opts.note(wd().openClawDelivered(this.opts.hookUrl, res.status));

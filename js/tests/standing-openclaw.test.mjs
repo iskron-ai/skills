@@ -64,6 +64,7 @@ async function startFakeOpenClaw(t, { statuses = [] } = {}) {
           url: req.url,
           auth: req.headers.authorization ?? "",
           contentType: req.headers["content-type"] ?? "",
+          idempotencyKey: req.headers["idempotency-key"] ?? "",
           body,
           json,
           status,
@@ -304,6 +305,8 @@ test("watchdog-openclaw: retries on 503/502/429 and marks .seen only after 2xx w
   // После серии 503/502/429 приходит 200: кадр доставлен полностью и помечен в .seen
   await waitFor(() => hook.received.length === 1, "delivered after retries", 5000);
   assert.equal(hook.attempts.length, 5, "expected 4 failed attempts + 1 success");
+  assert.ok(hook.attempts[0].idempotencyKey, "frame has an idempotency key");
+  assert.ok(hook.attempts.every((a) => a.idempotencyKey === hook.attempts[0].idempotencyKey));
   assert.match(hook.received[0].json.message, /canary/);
   assert.match(hook.received[0].json.message, /сначала проверить на стенде/);
   await waitFor(() => readSeenFiles(dir).includes(askFrame.id), ".seen marked after 2xx");
@@ -362,6 +365,9 @@ test("watchdog-openclaw: survives OpenClaw restart (ECONNREFUSED) and SIGKILL be
   await waitFor(() => hook2.received.length === 1, "ring frame delivered after restart", 5000);
   assert.match(hook2.received[0].json.message, /\[302\]/);
   assert.match(hook2.received[0].json.message, /Канарка 10%/);
+  const firstKey = hook.attempts.find((a) => a.json?.message?.includes("[302]"))?.idempotencyKey;
+  assert.ok(firstKey, "first attempt has an idempotency key");
+  assert.equal(hook2.received[0].idempotencyKey, firstKey);
   assert.ok(readSeenFiles(dir).includes(f2.id));
 });
 
@@ -634,10 +640,13 @@ test("watchdog-openclaw: late 2xx after stop() preserves unsent queued items in 
     maxRetryMs: 40,
     timeoutMs: 1000,
     outboxPath,
-    note: () => {},
+    note: () => assert.ok(marked.includes("id-A"), "cursor marked before delivery log"),
   });
 
-  d.enqueue("frame-A", ["id-A"], () => marked.push("id-A"));
+  d.enqueue("frame-A", ["id-A"], () => {
+    assert.equal(JSON.parse(readFileSync(outboxPath, "utf8")).length, 2, "cursor before outbox");
+    marked.push("id-A");
+  });
   d.enqueue("frame-B", ["id-B"], () => marked.push("id-B"));
   await gotA;
   assert.equal(JSON.parse(readFileSync(outboxPath, "utf8")).length, 2);
