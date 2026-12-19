@@ -12,7 +12,13 @@ const state = scoped(() => ({
   callers: new Map<string, string | number>(),
   dispatched: new Set<string>(),
   pending: new Map<string | number, { cancelled: boolean }>(),
+  // A mediator call sent upstream under the bridge's id: its wait, and whether it left (#13545).
+  sent: new Map<string, AbortController>(),
+  left: new WeakSet<AbortController>(),
 }));
+
+/** Whether the mediator send under this controller reached the wire. */
+export const hasLeft = (controller: AbortController): boolean => state.left.has(controller);
 
 export async function withAcceptedOracle(
   id: JsonRpcMessage["id"],
@@ -59,26 +65,32 @@ export async function withUpstreamId<T>(
   caller: JsonRpcMessage["id"],
   upstream: string,
   run: () => Promise<T>,
+  controller?: AbortController,
 ): Promise<T> {
   if (caller != null) {
     state.upstream.set(caller, upstream);
     state.callers.set(upstream, caller);
   }
+  if (controller) state.sent.set(upstream, controller);
   try {
     return await run();
   } finally {
     if (caller != null && state.upstream.get(caller) === upstream) state.upstream.delete(caller);
     state.callers.delete(upstream);
     state.dispatched.delete(upstream);
+    if (controller && state.sent.get(upstream) === controller) state.sent.delete(upstream);
   }
 }
 
 export function guardOracleDispatch(id: JsonRpcMessage["id"]): void {
   if (typeof id !== "string") return;
+  const sent = state.sent.get(id);
   const caller = state.callers.get(id);
-  if (caller == null) return;
-  checkOracleCancellation(caller);
-  state.dispatched.add(id);
+  if (caller != null) {
+    checkOracleCancellation(caller);
+    state.dispatched.add(id);
+  }
+  if (sent) state.left.add(sent);
 }
 
 export function mapOracleCancellation(msg: JsonRpcMessage): JsonRpcMessage {
@@ -113,6 +125,8 @@ export function cancelOracle(msg: JsonRpcMessage): boolean {
   }
   if (!pending || (typeof id !== "string" && typeof id !== "number")) return false;
   const upstream = state.upstream.get(id);
-  if (upstream && state.dispatched.has(upstream)) return false;
-  return true;
+  if (!upstream || !state.dispatched.has(upstream)) return true;
+  // Sent: the wait stops at once and the cancellation goes on upstream under the bridge's id.
+  state.sent.get(upstream)?.abort();
+  return false;
 }
