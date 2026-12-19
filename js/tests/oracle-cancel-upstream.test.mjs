@@ -8,17 +8,22 @@ import { test } from "node:test";
 
 import { FILE, NODE, PAT } from "./ownseat-kit.mjs";
 
-test("upstream oracle cancellation names its upstream request", async (t) => {
+async function probe(t, early) {
   const dir = mkdtempSync(join(tmpdir(), "oracle-cancel-up-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, ".iskron.yaml"), "graph: r5\n");
   let release, upstreamId, cancel;
+  let listing = false;
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
     const msg = JSON.parse(body || "{}");
     if (msg.method === "initialize") res.setHeader("mcp-session-id", "probe");
     if (msg.method === "notifications/cancelled") cancel = msg;
+    if (early && msg.method === "tools/list") {
+      listing = true;
+      await new Promise((resolve) => (release = resolve));
+    }
     if (msg.params?.name === "iskron_oracle") {
       upstreamId = msg.id;
       await new Promise((resolve) => (release = resolve));
@@ -79,9 +84,9 @@ test("upstream oracle cancellation names its upstream request", async (t) => {
     name: "iskron_oracle",
     arguments: { realm: "r5", what: "subject", why: "reason", provenance: "source" },
   });
-  for (let i = 0; i < 250 && upstreamId === undefined; i++)
+  for (let i = 0; i < 250 && (early ? !listing : upstreamId === undefined); i++)
     await new Promise((r) => setTimeout(r, 20));
-  assert.notEqual(upstreamId, undefined, "server received oracle call");
+  assert.ok(early ? listing : upstreamId !== undefined, "server received expected request");
   proc.stdin.write(
     JSON.stringify({
       jsonrpc: "2.0",
@@ -91,6 +96,19 @@ test("upstream oracle cancellation names its upstream request", async (t) => {
   );
   for (let i = 0; i < 50 && !cancel; i++) await new Promise((r) => setTimeout(r, 20));
   release();
-  await pending;
-  assert.deepEqual(cancel?.params, { requestId: upstreamId, reason: "cancel probe" });
-});
+  if (early) {
+    for (let i = 0; i < 50 && upstreamId === undefined; i++)
+      await new Promise((r) => setTimeout(r, 20));
+    if (upstreamId !== undefined) release();
+    const reply = await pending;
+    assert.equal(upstreamId, undefined, "cancelled call was not sent");
+    assert.equal(cancel, undefined, "no stray cancellation");
+    assert.equal(reply.result?.isError, true);
+  } else {
+    await pending;
+    assert.deepEqual(cancel?.params, { requestId: upstreamId, reason: "cancel probe" });
+  }
+}
+
+test("upstream oracle cancellation names its upstream request", (t) => probe(t, false));
+test("upstream oracle cancellation before dispatch", (t) => probe(t, true));

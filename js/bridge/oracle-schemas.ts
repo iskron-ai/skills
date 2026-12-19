@@ -18,7 +18,7 @@ import { CFG } from "./config.ts";
 import { markPendingTurnAnswered } from "./memory-turn-ledger.ts";
 import { annotateToolList } from "./moment.ts";
 import { type OracleSessionContext, saveOracleTurn } from "./oracle-context.ts";
-import { withUpstreamId } from "./oracle-engine-cancel.ts";
+import { checkOracleCancellation, withUpstreamId } from "./oracle-engine-cancel.ts";
 import { withPendulum } from "./oracle-pendulum.ts";
 import { OWN_CALL_PREFIX } from "./repeat.ts";
 import { ensureStanding } from "./standing.ts";
@@ -143,8 +143,10 @@ export async function callUpstreamMediator(
 ): Promise<JsonRpcMessage | null> {
   if (envOf(envName("ORACLE_LOCAL_ONLY"))?.trim() === "1") return null;
   const schemas = await ensureUpstreamSchemas();
+  checkOracleCancellation(callerId);
   if (!schemas.has(name)) return null;
   await ensureStanding();
+  checkOracleCancellation(callerId);
   const id = `${OWN_CALL_PREFIX}med-${++mediatorSeq}`;
   let got: JsonRpcMessage | null = null;
   await withUpstreamId(callerId, id, () =>

@@ -1,10 +1,41 @@
+import { BRIDGE_CLIENT } from "../delivery/index.ts";
+import { words } from "../shared/lang.ts";
 import { scoped } from "../shared/scope.ts";
+import { oracleErr } from "./oracle-error.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
 const state = scoped(() => ({
   calls: new Map<string | number, AbortController>(),
   upstream: new Map<string | number, string>(),
+  pending: new Map<string | number, { cancelled: boolean }>(),
 }));
+
+export async function withAcceptedOracle(
+  id: JsonRpcMessage["id"],
+  run: () => Promise<void>,
+  emit: (msg: JsonRpcMessage) => void,
+): Promise<void> {
+  if (id == null) return run();
+  const pending = { cancelled: false };
+  state.pending.set(id, pending);
+  try {
+    await run();
+  } catch (e) {
+    if (!(e instanceof OracleCancelled)) throw e;
+    emit(oracleCancelledReply(id));
+  } finally {
+    if (state.pending.get(id) === pending) state.pending.delete(id);
+  }
+}
+
+export class OracleCancelled extends Error {}
+
+export const oracleCancelledReply = (id: JsonRpcMessage["id"]): JsonRpcMessage =>
+  oracleErr(id, words(BRIDGE_CLIENT).aborted());
+
+export function checkOracleCancellation(id: JsonRpcMessage["id"]): void {
+  if (id != null && state.pending.get(id)?.cancelled) throw new OracleCancelled();
+}
 
 export async function withUpstreamId<T>(
   caller: JsonRpcMessage["id"],
@@ -43,7 +74,13 @@ export function cancelOracle(msg: JsonRpcMessage): boolean {
   if (msg.method !== "notifications/cancelled") return false;
   const id: unknown = msg.params?.requestId;
   const active = typeof id === "string" || typeof id === "number" ? state.calls.get(id) : undefined;
-  if (!active) return false;
-  active.abort();
+  if (active) {
+    active.abort();
+    return true;
+  }
+  const pending = typeof id === "string" || typeof id === "number" ? state.pending.get(id) : null;
+  if (!pending || (typeof id !== "string" && typeof id !== "number") || state.upstream.has(id))
+    return false;
+  pending.cancelled = true;
   return true;
 }

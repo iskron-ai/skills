@@ -28,6 +28,7 @@ import {
 } from "./oracle-context.ts";
 import { composeOraclePrompt, decideOraclePlan, policyPlanForBranch } from "./oracle-decision.ts";
 import { localOracleReply, oracleEnginePath } from "./oracle-engine.ts";
+import { checkOracleCancellation } from "./oracle-engine-cancel.ts";
 import { oracleErr } from "./oracle-error.ts";
 import {
   epistemicCeilingFromProvenance,
@@ -105,7 +106,7 @@ export async function runOracleCall(
     combinedInquiry,
   );
   if (preMind.refusal) return oracleErr(msg.id, preMind.refusal);
-  const baseWhy = why || what; // Delegate directly to upstream nks-mcp when available (#12984, #12993, #13213).
+  const baseWhy = why || what; // Delegate upstream when available (#12984, #12993, #13213).
   const noCollab =
     trigger === "tool" &&
     !baseContext.mediator_chain?.length &&
@@ -124,6 +125,7 @@ export async function runOracleCall(
     client_context: baseContext,
   };
   const enginePath = oracleEnginePath();
+  checkOracleCancellation(msg.id);
   if (enginePath)
     return localOracleReply(enginePath, { ...upArgs, why: why || what, context: ctx }, msg.id, {
       trigger,
@@ -200,7 +202,6 @@ export async function runOracleCall(
   });
   let sawTruncatedConnections = prefetched.sawTruncated;
   const prefetchBlocks = prefetched.blocks;
-
   const decisionSignals = [
     semanticRes && !semanticRes.isError ? semanticRes.text.slice(0, 600) : "",
     ...anchorLooks.filter(({ res }) => !res.isError).map(({ res }) => res.text.slice(0, 900)),
@@ -383,7 +384,6 @@ export async function runOracleCall(
       .trim();
     return { text: cleaned };
   };
-
   let rawAnswer: string;
   try {
     if (branch === "design") {
