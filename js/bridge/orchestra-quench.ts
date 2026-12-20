@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { ORCHESTRA, type OrchestraWords } from "../delivery/index.ts";
 import { type StopAnswer, stopStanding } from "../shared/api/places.ts";
 import { words } from "../shared/lang.ts";
-import { endPark, expectOwnStop, parkOf, unpark } from "./dshpark.ts";
+import { expectOwnStop, parkOf, unpark } from "./dshpark.ts";
 import { caseLed } from "./orchestra-dsh-cases.ts";
 import { signalRun } from "./orchestra-dsh-reinvite.ts";
 import { isHeadless } from "./orchestra-headless.ts";
@@ -110,9 +110,10 @@ async function order(base: string, token: string, r: Run, key: string) {
 }
 
 /**
- * A sleeping run ordered to stop: nobody runs to confirm the order, so the parked seat ends by its
- * own token at once (dshpark.ts endPark); without a park (a restarted daemon) the order stands for
- * the api. The row ends, its end and order kept as our own.
+ * A sleeping run ordered to stop: the park is the seat's holder and carries the order as a live
+ * bridge does (dshparkstop.ts: accepted, the vest by the seat's token, stopped — the api ends the
+ * seat); without a park (a restarted daemon) the order stands for the api. The row ends, its end
+ * and order kept as our own.
  */
 async function retireAsleep(r: Run, id: string | null): Promise<string> {
   const seat = r.standing_id ?? "";
@@ -130,7 +131,9 @@ async function retireAsleep(r: Run, id: string | null): Promise<string> {
     r.order_id = id;
     r.orders = [...(r.orders ?? []), id];
   }
-  if (parkOf(seat)) r.own_revoke = await endPark(seat);
+  // The parked seat carries our order as any holder does (dshparkstop.ts): confirmed, the seat
+  // ends by the api's taking of the outcome — no own revoke follows it.
+  if (parkOf(seat)) r.own_revoke = "order_carried";
   return w().leadRow(r.realm, r.room, r.invite, `${r.why}, stop_ordered`);
 }
 

@@ -101,7 +101,20 @@ export function parkHeld(): boolean {
   const id = s ? standingIdIn(s.realm) : null;
   const pair = s ? launchPairOf(s) : undefined;
   if (!H.holder?.alive || !H.currentKey || !H.currentUrl || !id || !pair) return false;
-  parkSeat(H.holder, H.currentKey, H.currentUrl, id, { invite: pair.invite, room: pair.room });
+  parkSeat(
+    H.holder,
+    H.currentKey,
+    H.currentUrl,
+    id,
+    { invite: pair.invite, room: pair.room },
+    {
+      name: s?.name ?? "",
+      realm: s?.realm ?? "",
+      karta: s?.karta ?? "",
+      // `stop @handle:name` checks the owner by it (PlaceSnapshot, #7494; PR #1097 review).
+      ...(H.door?.address ? { address: H.door.address } : {}),
+    },
+  );
   // The socket lives on in the park: the hold record's term counts from now (holdkeep.ts).
   H.heardAt = Date.now();
   H.holder = null;

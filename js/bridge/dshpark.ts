@@ -9,11 +9,17 @@
 // restarted daemon has none.
 import { unlinkSync } from "node:fs";
 
+import { apiBase } from "../shared/api/door.ts";
 import { DEAD_TOKEN_CODES, EVICTED_CODE, type Frame, type Holder } from "../shared/channel.ts";
+import { currentScope, runIn, type Scope } from "../shared/scope.ts";
+import { type SessionSnapshot } from "../shared/snapshot.ts";
 import { spoolFilePathOf } from "../shared/standings.ts";
 import { CFG } from "./config.ts";
+import { carryParked, frameOrder } from "./dshparkstop.ts";
 import { reportEnd } from "./endreport.ts";
 import { dropOwnHoldRecord, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
+import { windowEnd } from "./orderack.ts";
+import { ANSWER_WINDOW_MS } from "./orderjournal.ts";
 import { closeSpool, openSpool, spoolFrame } from "./spool.ts";
 import { log } from "./streams.ts";
 
@@ -29,8 +35,14 @@ export interface Park {
   holder: Holder;
   /** The launch pair the session stood for: the run's row is found by it before its seat binds. */
   pair: { invite: number; room: string };
-  /** Our own composition order on the seat is coming (orchestra-quench.ts). */
-  ownStop?: boolean;
+  /** Until when a stop order on this seat is carried, or ours awaited (orchestra-quench.ts): the
+   * order's answer window — nothing else ends the seat meanwhile (dshparkstop.ts). */
+  stopUntil?: number;
+  /** The seat as the snapshot names it — the `stop` CLI finds a parked seat by it. */
+  seat: { name: string; realm: string; karta: string | number; address?: string };
+  server: string;
+  /** The parking session's scope: its config, grant and order journal carry the stop. */
+  scope: Scope;
 }
 
 const parks = new Map<string, Park>();
@@ -71,13 +83,31 @@ function onRaw(p: Park, path: string, raw: string): void {
       );
     return;
   }
-  // Our own composition order (orchestra-quench.ts) is no hand's: the seat ends by its token.
-  if (f?.type === "stop" && p.ownStop) return;
-  // A stop order or the seat ended: a hand ends the sleep, nobody here carries the order.
-  if (f?.type === "stop" || f?.type === "standing_ended")
-    return void ended(p, path, "stopped", true);
+  // A stop order — ours or a person's: the park is the holder and carries it (dshparkstop.ts).
+  if (f?.type === "stop") return carry(p, path, f);
+  // The seat already ended by another's hand: nothing to carry.
+  if (f?.type === "standing_ended") return void ended(p, path, "stopped", true);
   spoolFrame(path, raw);
   if (wakesSeat(f, p.standing)) p.words++;
+}
+
+function carry(p: Park, path: string, f: Frame): void {
+  if (p.gone) return;
+  // Another seat's order on a shared channel is none of this park's: no lock, nothing carried.
+  const o = frameOrder(f);
+  if (!o || o.standing_id !== p.standing)
+    return log(`parked seat ${p.key}: a stop frame for another seat or without an order — ignored`);
+  // The order's answer window, counted from the frame's receipt or its issue, the later: a frame
+  // that came late (a resend after a reconnect, a clock ahead) still locks while it is carried.
+  const at = Date.now();
+  const issued = Date.parse(o.issued_at ?? "");
+  const from = Number.isFinite(issued) ? Math.max(at, issued) : at;
+  p.stopUntil = windowEnd({ ...o, issued_at: new Date(from).toISOString() }, at);
+  void runIn(p.scope, () => carryParked(p.url, p.standing, f))
+    .then((end) => {
+      if (end) ended(p, path, "stopped", true);
+    })
+    .catch((e: Error) => log(`parked seat ${p.key}: the stop order not carried — ${e.message}`));
 }
 
 function ended(p: Park, path: string, why: string, close = false): void {
@@ -95,10 +125,23 @@ export function parkSeat(
   url: string,
   standing: string,
   pair: Park["pair"],
+  seat: Park["seat"],
 ): void {
   const path = spoolFilePathOf(CFG.authDir, key);
   openSpool(path);
-  const p: Park = { key, url, standing, since: Date.now(), words: 0, gone: null, holder, pair };
+  const p: Park = {
+    key,
+    url,
+    standing,
+    since: Date.now(),
+    words: 0,
+    gone: null,
+    holder,
+    pair,
+    seat,
+    server: CFG.serverUrl,
+    scope: currentScope(),
+  };
   parks.set(standing, p);
   holder.handOff(
     (raw) => onRaw(p, path, raw),
@@ -122,8 +165,14 @@ export function touchPark(standing: string): void {
 
 export function expectOwnStop(standing: string): void {
   const p = parks.get(standing);
-  if (p) p.ownStop = true;
+  // Its frame names the order's own window when it comes (carry); until then the default one.
+  if (p) p.stopUntil = Date.now() + ANSWER_WINDOW_MS;
 }
+
+/** An order on the seat is being carried or awaited: nothing else ends the seat meanwhile —
+ * past the order's answer window the waiting is over. */
+export const carrying = (p: Park, now = Date.now()): boolean =>
+  !p.gone && p.stopUntil !== undefined && now < p.stopUntil;
 
 /** Let the seat go: for a continuation the spool stays for the returning session; for an end
  * (`drop`) it goes. Answers the words it took. */
@@ -150,6 +199,8 @@ export function unpark(standing: string, why: string, drop = true): number {
 export async function endPark(standing: string): Promise<string> {
   const p = parks.get(standing);
   if (!p) return "no_park";
+  // A stop order the park carries ends the seat itself: no second end over it.
+  if (carrying(p)) return "order_carried";
   parks.delete(standing);
   const r = p.gone ? null : await reportEnd(p.url, "session_deleted");
   const path = spoolFilePathOf(CFG.authDir, p.key);
@@ -167,3 +218,22 @@ export async function endPark(standing: string): Promise<string> {
 }
 
 export const parked = (): Park[] => [...parks.values()];
+
+/** The parked seats in the machine's inventory (snapshot.ts): the human's `stop` finds a sleeping
+ * seat there and orders it to stop — the park carries the order (LAB 8.38.1, T8-live2: «absent
+ * from its local session list», exit 1). Each is a holder of its own, harness `parked`. */
+export const parkSnapshots = (build: string): SessionSnapshot[] =>
+  [...parks.values()]
+    .filter((p) => !p.gone)
+    .map((p) => ({
+      local_id: `parked-${p.key}`,
+      thin_pid: 0,
+      attached: false,
+      harness: "parked",
+      harness_session: null,
+      cwd: "",
+      build,
+      server: p.server,
+      api: apiBase(p.url),
+      places: [{ ...p.seat, primary: true, standing_id: p.standing, listening: true }],
+    }));

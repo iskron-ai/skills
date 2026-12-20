@@ -29,6 +29,7 @@ import { forgetBridge, noteBridge } from "./bridge-births.ts";
 import { BUILD } from "./build.ts";
 import { parseArgs } from "./config.ts";
 import { idleWatch } from "./daemon-idle.ts";
+import { parkSnapshots } from "./dshpark.ts";
 import { installCrashWords, startEngine } from "./engine.ts";
 import { errorMessage } from "./errors.ts";
 import { pruneFallbacks } from "./fallback.ts";
@@ -237,15 +238,18 @@ export async function daemonMain(argv: string[]): Promise<void> {
     count: () => sessions.size,
     snapshot: () => ({
       daemon: { pid: process.pid, build: BUILD, path: SELF },
-      sessions: [...engines].map(([id, e]) =>
-        sessionSnapshot(
-          id,
-          e,
-          bridgePids.get(id) ?? 0,
-          attached.has(id),
-          bridgeBuilds.get(id) ?? "",
+      sessions: [
+        ...[...engines].map(([id, e]) =>
+          sessionSnapshot(
+            id,
+            e,
+            bridgePids.get(id) ?? 0,
+            attached.has(id),
+            bridgeBuilds.get(id) ?? "",
+          ),
         ),
-      ),
+        ...parkSnapshots(BUILD), // the seats of sleeping dsh runs (dshpark.ts): `stop` finds them
+      ],
     }),
     hook: (req) => (
       refreshFilePat(),
