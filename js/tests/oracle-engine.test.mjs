@@ -1045,8 +1045,8 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
   assert.match(textOf(cancelled), /aborted: aborted/);
 });
 
-// End-to-end probe against the built oracle engine bundle (v0.73, #13357 v10,
-// sha256 b8a3bf35 / 6741bf16). Synthetic HTTP/MCP surfaces follow
+// End-to-end probe against the built oracle engine bundle (v0.73.0, build 0b83563b, #13357 v10,
+// sha256 78efec94 / 6741bf16). Synthetic HTTP/MCP surfaces follow
 // graph @nks/nks-dev #13164/#13449 (/models/v1/me/companion slots+defaults), #13368 v5
 // (4-key raw_data v1 envelope), #13362 v4 (OpenAPI 0.237.0 + live API 0.238.1 snapshots for
 // NodeWithEdges, Search, Semantic, and Tensions), #13335 (weave-saga), and #13499/#13504
@@ -1055,7 +1055,7 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
 test("real built oracle-engine.mjs bundle executes end-to-end through the bridge (when present on host)", async (t) => {
   const realBundle =
     process.env.ISKRON_REAL_ORACLE_ENGINE_BUNDLE ||
-    join(homedir(), ".iskron-review", "oracle-engine-v073-812709eb", "oracle-engine.mjs");
+    join(homedir(), ".iskron-review", "oracle-engine-v073-0b83563b", "oracle-engine.mjs");
   if (!existsSync(realBundle)) {
     t.skip(`real bundle not present at ${realBundle}`);
     return;
