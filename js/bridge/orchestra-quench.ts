@@ -110,9 +110,10 @@ async function order(base: string, token: string, r: Run, key: string) {
 }
 
 /**
- * A sleeping run ordered to stop: nobody runs to confirm the order, so the parked seat ends by its
- * own token at once (dshpark.ts endPark); without a park (a restarted daemon) the order stands for
- * the api. The row ends, its end and order kept as our own.
+ * A sleeping run ordered to stop: the park is the seat's holder and carries the order as a live
+ * bridge does (dshparkstop.ts: accepted, the vest by the seat's token, stopped — the api ends the
+ * seat); without a park (a restarted daemon) the order stands for the api. The row ends, its end
+ * and order kept as our own.
  */
 async function retireAsleep(r: Run, id: string | null): Promise<string> {
   const seat = r.standing_id ?? "";

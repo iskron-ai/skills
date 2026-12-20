@@ -15,9 +15,11 @@ import { currentScope, runIn, type Scope } from "../shared/scope.ts";
 import { type SessionSnapshot } from "../shared/snapshot.ts";
 import { spoolFilePathOf } from "../shared/standings.ts";
 import { CFG } from "./config.ts";
-import { carryParked } from "./dshparkstop.ts";
+import { carryParked, frameOrder } from "./dshparkstop.ts";
 import { reportEnd } from "./endreport.ts";
 import { dropOwnHoldRecord, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
+import { windowEnd } from "./orderack.ts";
+import { ANSWER_WINDOW_MS } from "./orderjournal.ts";
 import { closeSpool, openSpool, spoolFrame } from "./spool.ts";
 import { log } from "./streams.ts";
 
@@ -33,11 +35,11 @@ export interface Park {
   holder: Holder;
   /** The launch pair the session stood for: the run's row is found by it before its seat binds. */
   pair: { invite: number; room: string };
-  /** When a stop order on the seat began to be carried, or ours was sent (orchestra-quench.ts):
-   * the park carries it and nothing else ends the seat meanwhile (dshparkstop.ts). */
-  stopAt?: number;
+  /** Until when a stop order on this seat is carried, or ours awaited (orchestra-quench.ts): the
+   * order's answer window — nothing else ends the seat meanwhile (dshparkstop.ts). */
+  stopUntil?: number;
   /** The seat as the snapshot names it — the `stop` CLI finds a parked seat by it. */
-  seat: { name: string; realm: string; karta: string | number };
+  seat: { name: string; realm: string; karta: string | number; address?: string };
   server: string;
   /** The parking session's scope: its config, grant and order journal carry the stop. */
   scope: Scope;
@@ -91,7 +93,11 @@ function onRaw(p: Park, path: string, raw: string): void {
 
 function carry(p: Park, path: string, f: Frame): void {
   if (p.gone) return;
-  p.stopAt = Date.now();
+  // Another seat's order on a shared channel is none of this park's: no lock, nothing carried.
+  const o = frameOrder(f);
+  if (!o || o.standing_id !== p.standing)
+    return log(`parked seat ${p.key}: a stop frame for another seat or without an order — ignored`);
+  p.stopUntil = windowEnd(o, Date.now());
   void runIn(p.scope, () => carryParked(p.url, p.standing, f))
     .then((end) => {
       if (end) ended(p, path, "stopped", true);
@@ -154,13 +160,14 @@ export function touchPark(standing: string): void {
 
 export function expectOwnStop(standing: string): void {
   const p = parks.get(standing);
-  if (p) p.stopAt = Date.now();
+  // Its frame names the order's own window when it comes (carry); until then the default one.
+  if (p) p.stopUntil = Date.now() + ANSWER_WINDOW_MS;
 }
 
 /** An order on the seat is being carried or awaited: nothing else ends the seat meanwhile —
- * past a minute (the order's answer window) the waiting is over. */
+ * past the order's answer window the waiting is over. */
 export const carrying = (p: Park, now = Date.now()): boolean =>
-  !p.gone && p.stopAt !== undefined && now - p.stopAt < 60_000;
+  !p.gone && p.stopUntil !== undefined && now < p.stopUntil;
 
 /** Let the seat go: for a continuation the spool stays for the returning session; for an end
  * (`drop`) it goes. Answers the words it took. */
