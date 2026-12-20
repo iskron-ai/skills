@@ -129,8 +129,27 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
         model: body.model,
         source,
         reasoning: body.reasoning,
+        chatTemplateKwargs: body.chat_template_kwargs,
         maxTokens: body.max_tokens,
       });
+      if ("chat_template_kwargs" in body && body.model === "adm-strict-cls") {
+        res.statusCode = 400;
+        return res.end(JSON.stringify({ error: { message: "unsupported_provider_control" } }));
+      }
+      if (body.model === "adm-reasoning-model") {
+        return res.end(
+          JSON.stringify({
+            model: body.model,
+            choices: [{ message: { role: "assistant", content: '{"ok":true}' } }],
+            usage: {
+              prompt_tokens: 120,
+              completion_tokens: 1815,
+              total_tokens: 1935,
+              completion_tokens_details: { reasoning_tokens: 1802 },
+            },
+          }),
+        );
+      }
       // Platform 402 & BYOK 402 error shapes per #13164 / #13192:
       if (forcePlatform402OnRead && body.model === "adm-read-plat") {
         res.statusCode = 402;
@@ -318,6 +337,11 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
   assert.equal(clsCall.model, "adm-cls-flash");
   assert.equal(clsCall.maxTokens, 120);
   assert.deepEqual(clsCall.reasoning, { enabled: false });
+  assert.equal(
+    clsCall.chatTemplateKwargs,
+    undefined,
+    "primary classifier request must not send chat_template_kwargs (#13565)",
+  );
   // Platform 402 on adm-read-plat skipped adm-read-plat-2 and stepped straight to @prov/read-byok,
   // and respected request.maxOutputTokens (200) without inflating above reserved budget:
   assert.ok(!calls.some((c) => c.model === "adm-read-plat-2"));
@@ -953,6 +977,32 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
   const emptyFencedRes = await invoke(bundle);
   assert.equal(Boolean(emptyFencedRes.result.isError), false, textOf(emptyFencedRes));
   assert.equal(JSON.parse(readFileSync(received, "utf8")).rd.model, "adm-read-plat");
+
+  // #13565: reasoning_tokens inside completion_tokens are subtracted for visible outputTokens,
+  // and strict providers rejecting chat_template_kwargs succeed in 1 request with reasoning.enabled=false:
+  companionPayload = {
+    slots: {
+      classifier: { model: "adm-strict-cls", backup_model: null },
+      oracle_read: { model: "adm-reasoning-model", backup_model: null },
+      oracle: { model: null, backup_model: null },
+    },
+    defaults: {
+      classifier: { model: "adm-strict-cls", backup_model: null },
+      oracle_read: { model: "adm-reasoning-model", backup_model: null },
+      oracle: { model: null, backup_model: null },
+    },
+  };
+  const beforeReason = calls.length;
+  const reasonRes = await invoke(bundle);
+  assert.equal(Boolean(reasonRes.result.isError), false, textOf(reasonRes));
+  const reasonData = JSON.parse(readFileSync(received, "utf8"));
+  assert.equal(reasonData.cls.model, "adm-strict-cls");
+  assert.equal(
+    calls.slice(beforeReason).filter((c) => c.model === "adm-strict-cls").length,
+    1,
+    "strict provider must succeed in 1 call without 400 retry from chat_template_kwargs (#13565)",
+  );
+  assert.deepEqual(reasonData.rd.usage, { inputTokens: 120, outputTokens: 13 });
 
   const importReady = join(dir, "import-ready");
   const importRelease = join(dir, "import-release");
