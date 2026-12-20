@@ -141,11 +141,23 @@ test("#13209 & #13211: orchestra dshBrief/dshContinue and narrow skills encode t
   const collab = readSkill("collab");
   // #13260 v3, answer condition 2: the retired split and wire-string recovery leave collab, the ledger grammar stays.
   assert.doesNotMatch(collab, /сверь`?\s*≠\s*`?запиши/, "collab: retired read/write split");
-  assert.doesNotMatch(collab, /nothing was written|after K write\(s\)/, "collab: no wire-string recovery");
+  assert.doesNotMatch(
+    collab,
+    /nothing was written|after K write\(s\)/,
+    "collab: no wire-string recovery",
+  );
   assert.match(collab, /\[что было\] \[что сделал\] = вердикт/, "collab: ledger line grammar");
   assert.match(collab, /единственн\S*\s+держател/, "collab: one holder per theme");
-  assert.match(collab, /`ask`[\s\S]{0,120}`answer\(take\)`[\s\S]{0,200}`ack`/, "collab: ask -> take -> ack");
-  assert.match(collab, /Прежде чем писать строку, сверься со сводкой/, "collab: check the summary before a line");
+  assert.match(
+    collab,
+    /`ask`[\s\S]{0,120}`answer\(take\)`[\s\S]{0,200}`ack`/,
+    "collab: ask -> take -> ack",
+  );
+  assert.match(
+    collab,
+    /Прежде чем писать строку, сверься со сводкой/,
+    "collab: check the summary before a line",
+  );
   for (const n of ["work", "oracle"]) {
     assert.doesNotMatch(readSkill(n), /сверь`?\s*≠\s*`?запиши/, `${n}: retired read/write split`);
   }

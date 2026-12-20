@@ -296,7 +296,12 @@ test("#13219 & #13260: sequential 1-call-per-turn oracle discipline, restored to
     const oneCallRe =
       /не\s+более\s+одного\s+последовательного\s+вызова\s+`?iskron_oracle`?\s+за\s+ход|без\s+параллельного\s+веера/i;
     if (n === "oracle") assert.match(md, oneCallRe);
-    else assert.doesNotMatch(md, oneCallRe, "work points to the oracle call contract, not restates it");
+    else
+      assert.doesNotMatch(
+        md,
+        oneCallRe,
+        "work points to the oracle call contract, not restates it",
+      );
     assert.doesNotMatch(md, /без\s+обхода\s+сосед/i);
     assert.doesNotMatch(md, /посторонн\S*\s+номер\S*\s+`?#M`?/i);
     if (n === "work") {
