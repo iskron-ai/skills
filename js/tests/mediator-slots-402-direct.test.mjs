@@ -253,6 +253,7 @@ test("/models/v1/me/companion slots.{oracle,secretary} step across platform 402 
     `expected max_tokens >= 1024: ${classifyHit.max_tokens}`,
   );
   assert.deepEqual(classifyHit.reasoning, { enabled: false });
+  assert.equal(classifyHit.chat_template_kwargs, undefined);
 
   const collabRes = await bridge.call("tools/call", {
     name: "iskron_collab",
