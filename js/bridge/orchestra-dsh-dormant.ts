@@ -11,6 +11,7 @@ import { ORCHESTRA } from "../delivery/index.ts";
 import { devOracleCapabilities } from "../shared/dev-oracle.ts";
 import { words } from "../shared/lang.ts";
 import { narrowBriefMode } from "../shared/mediator-lifecycle.ts";
+import { parkGone, parkToContinuation, seatWordsOf } from "./dshparkend.ts";
 import { continueOpenCode } from "./exec-continue.ts";
 import { archiveEndedBb, wakeBb } from "./orchestra-bb-proc.ts";
 import { type CaseEntry, readCaseHistory, readCaseStatus } from "./orchestra-case-read.ts";
@@ -22,7 +23,7 @@ import {
   pairFor,
   SHARE_CLAIMED,
 } from "./orchestra-dsh-reinvite.ts";
-import { entryCursor, wakesBy } from "./orchestra-dsh-wake.ts";
+import { entryCursor, judge, wakesBy } from "./orchestra-dsh-wake.ts";
 import { launchBridged } from "./orchestra-headless-run.ts";
 import type { Launchers } from "./orchestra-launcher-types.ts";
 import { markDue } from "./orchestra-own-revoke.ts";
@@ -195,58 +196,6 @@ export async function dormantFromEnds(
       await goDormant(base, token, r, boundary);
 }
 
-/** What a journal entry means for the sleep: the platform's addressing wakes — a said or an
- * ask to a standing id the call's seat had, an ask or an invite to the invited role's karta
- * uuid, an answer to the seat's own ask; a left of the seat with reason revoked ends it. */
-type Verdict = { wake: CaseEntry } | { end: string; cursor: number } | { cursor: number };
-
-function judge(entries: CaseEntry[], from: number, r: Run): Verdict {
-  const seats = new Set(r.dormant?.seats ?? []);
-  const karta = r.dormant?.karta;
-  const wakes = wakesBy(seats, karta, r.dormant?.asks ?? {}, entries);
-  // Words the live agent had before the sleep, behind a word still waiting for its body.
-  const seen = new Set(r.dormant?.seen ?? []);
-  let cursor = from;
-  let wake: CaseEntry | undefined;
-  let pending: number | undefined;
-  let end: { code: string; n: number } | undefined;
-  for (const e of entries) {
-    // A number at or behind the cursor replaces its predecessor — it never wakes twice.
-    if (e.n <= from) continue;
-    if (e.aborted) {
-      cursor = Math.max(cursor, e.n);
-      continue;
-    }
-    if (e.kind === "closed") {
-      end ??= { code: "dormant_case_closed", n: e.n };
-      continue;
-    }
-    if (e.kind === "left" && e.author_standing_id && seats.has(e.author_standing_id)) {
-      // By reason, not by order (#10995 review 2): our own exit stop's left is revoked — a
-      // late trace with no live seat to end; the agent's own farewell is leave.
-      if (e.reason === "leave") end ??= { code: "dormant_seat_left", n: e.n };
-      cursor = Math.max(cursor, e.n);
-      continue;
-    }
-    // The call's own words never wake it: the seat speaking is the live agent's business.
-    if (e.author_standing_id && seats.has(e.author_standing_id)) {
-      cursor = Math.max(cursor, e.n);
-      continue;
-    }
-    if (wakes(e) && !seen.has(e.n)) {
-      if (e.body_pending) pending ??= e.n;
-      else if (!wake && pending === undefined) wake = e;
-      continue;
-    }
-    cursor = Math.max(cursor, e.n);
-  }
-  // The read is decided whole: an end anywhere on it beats an earlier waking word — nothing
-  // continues a sleep whose own page says it is over (#10995 review).
-  if (end) return { end: end.code, cursor: end.n };
-  if (wake) return { wake };
-  return { cursor: pending === undefined ? cursor : Math.min(cursor, pending - 1) };
-}
-
 /**
  * One tact over the dormant rows (#10995): each case is read from its cursor after its status.
  * A waking word launches the continuation on the slept session — the cursor lands on the waking
@@ -298,6 +247,15 @@ async function stepSleeps(
       out.push(w().leadRow(r.realm, r.room, r.invite, r.why));
       continue;
     }
+    // The parked seat's hold ended by a hand (dshparkend.ts, #13573): the sleep ends with it.
+    const byHand = parkGone(r);
+    if (byHand) {
+      r.state = "ended";
+      r.why = byHand;
+      out.push(w().leadRow(r.realm, r.room, r.invite, r.why));
+      continue;
+    }
+    sleep = r.dormant ?? sleep;
     let entries: CaseEntry[];
     let claimed: boolean;
     try {
@@ -365,12 +323,15 @@ async function stepSleeps(
       continue;
     }
     const verdict = judge(entries, sleep.cursor ?? 0, r);
-    if ("wake" in verdict) {
+    // A word to the parked seat wakes as a waking entry does (#13573); an end on the page wins.
+    const wakeN = "wake" in verdict ? verdict.wake.n : null;
+    const seatWords = seatWordsOf(r);
+    if (!("end" in verdict) && (wakeN !== null || seatWords > 0)) {
       // OpenCode (#12835, #12845): while its server lives, its plugin carries the word — the
       // sleep stands; a server gone raises the same session anew (exec-continue.ts). A tree run
       // without exec keeps the word until the window.
       if (!r.dsh && !r.bb) {
-        if (!r.exec) continue;
+        if (!r.exec || wakeN === null) continue;
         const latest = readRuns(authDir)[key];
         if (
           gone?.gone ||
@@ -379,9 +340,9 @@ async function stepSleeps(
           runIdentity(latest) !== runIdentity(r)
         )
           continue;
-        const why = await oc(r, verdict.wake.n);
+        const why = await oc(r, wakeN);
         if (why.startsWith("server_")) continue;
-        out.push(w().leadRow(r.realm, r.room, r.invite, `dormant_woken_${verdict.wake.n}, ${why}`));
+        out.push(w().leadRow(r.realm, r.room, r.invite, `dormant_woken_${wakeN}, ${why}`));
         continue;
       }
       // The reads above awaited: the row may have moved under them — another writer ended it,
@@ -472,8 +433,13 @@ async function stepSleeps(
         continue;
       }
       const narrow = narrowBriefMode(devOracleCapabilities(r.worktree, authDir));
-      const cont = w().dshContinue(caseRealm(`№${r.room}`, r.realm), verdict.wake.n, narrow);
+      const room = caseRealm(`№${r.room}`, r.realm);
+      const cont =
+        wakeN !== null
+          ? w().dshContinue(room, wakeN, narrow)
+          : w().dshContinueSeat(room, seatWords, narrow);
       const task = offer.bb && r.harness === "opencode" ? cont : homeLine(resolved.own, r) + cont;
+      parkToContinuation(r, seatWords);
       const why = offer.bb
         ? await wakeBb(authDir, runs, key, offer.bb, task)
         : spec
@@ -481,10 +447,14 @@ async function stepSleeps(
           : "harness_not_offered";
       // The cursor lands on the waking entry only when the continuation truly launched: a
       // refused one keeps the sleep, and the same word is tried again next tact (#10995).
-      if (why === "launched") r.dormant = { ...r.dormant, cursor: verdict.wake.n };
+      if (why === "launched") {
+        const { seat_words: _taken, ...rest } = r.dormant ?? sleep;
+        r.dormant = wakeN !== null ? { ...rest, cursor: wakeN } : rest;
+      }
       // A return the harness refused, or the third failed one of this word, ends the run (#12946).
-      else wakeFailed(r, verdict.wake.n, why);
-      out.push(w().leadRow(r.realm, r.room, r.invite, `dormant_woken_${verdict.wake.n}, ${why}`));
+      else wakeFailed(r, wakeN ?? 0, why);
+      const word = wakeN ?? `seat_${seatWords}`;
+      out.push(w().leadRow(r.realm, r.room, r.invite, `dormant_woken_${word}, ${why}`));
       continue;
     }
     if ("end" in verdict) {
@@ -494,7 +464,7 @@ async function stepSleeps(
       out.push(w().leadRow(r.realm, r.room, r.invite, r.why));
       continue;
     }
-    r.dormant = { ...r.dormant, cursor: verdict.cursor };
+    if ("cursor" in verdict) r.dormant = { ...r.dormant, cursor: verdict.cursor };
   }
   return out;
 }

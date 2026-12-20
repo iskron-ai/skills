@@ -97,22 +97,41 @@ test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_col
     ORCHESTRA.en.brief(REALM, karta, uuid, inv),
     `First: iskron_case(action="join", realm="${REALM}", room="${uuid}").`,
   );
+  // Every bridge-raised brief and continuation ends with the rule: a person only by an ask card
+  // in the case, never a channel message, and no turn ends on an unsent question (#13573).
+  const SENT_RU =
+    " К человеку, чей ответ нужен, обращайся только карточкой ask в своём деле (karta и standing человека, с рекомендацией), никогда словом в канал: человек не пишет в дела и ответ каналом не будит спящий зов, а ответ карточки ложится в дело и будит его. Не кончай ход на вопросе человеку или роли, не отправив его так.";
+  const SENT_EN =
+    " Address a person whose answer you need only by an ask card in your case (the person's karta and standing, with a recommendation), never by a direct channel message: a person never writes into cases and a channel reply cannot wake a sleeping run, while the card's answer lands in the case and wakes it. Never end a turn on a question to a person or a role without having sent it that way.";
   assert.equal(
     ORCHESTRA.ru.dshBrief(REALM, karta, uuid),
-    `start ${REALM} #${karta} дело ${uuid}. Сначала — своё место по «Старту», затем iskron_case(action="join", realm="${REALM}", room="${uuid}").`,
+    `start ${REALM} #${karta} дело ${uuid}. Сначала — своё место по «Старту», затем iskron_case(action="join", realm="${REALM}", room="${uuid}").${SENT_RU}`,
   );
   assert.equal(
     ORCHESTRA.en.dshBrief(REALM, karta, uuid),
-    `start ${REALM} #${karta} case ${uuid}. First your seat by the Start, then iskron_case(action="join", realm="${REALM}", room="${uuid}").`,
+    `start ${REALM} #${karta} case ${uuid}. First your seat by the Start, then iskron_case(action="join", realm="${REALM}", room="${uuid}").${SENT_EN}`,
   );
   assert.equal(
     ORCHESTRA.ru.dshContinue(`№${uuid}`, 42),
-    `Продолжение зова: в деле №${uuid} новая запись [42] для тебя — встань на место, прочти дело и доведи свою долю до исхода строки.`,
+    `Продолжение зова: в деле №${uuid} новая запись [42] для тебя — встань на место, прочти дело и доведи свою долю до исхода строки.${SENT_RU}`,
   );
   assert.equal(
     ORCHESTRA.en.dshContinue(`№${uuid}`, 42),
-    `Call continuation: case №${uuid} has a new entry [42] for you — take your seat, read the case and bring your share of the row to its outcome.`,
+    `Call continuation: case №${uuid} has a new entry [42] for you — take your seat, read the case and bring your share of the row to its outcome.${SENT_EN}`,
   );
+  for (const [lang, sent] of [
+    ["ru", SENT_RU],
+    ["en", SENT_EN],
+  ])
+    for (const mode of [undefined, "oracle_collab", "oracle_case", "graph_collab"]) {
+      const W = ORCHESTRA[lang];
+      for (const text of [
+        W.dshBrief(REALM, karta, uuid, mode),
+        W.dshContinue(`№${uuid}`, 42, mode),
+        W.dshContinueSeat(`№${uuid}`, 2, mode),
+      ])
+        assert.ok(text.endsWith(sent), `${lang} ${mode ?? "raw"}: the sent-question rule: ${text}`);
+    }
 
   // 2. oracle_collab mode (ru & en).
   for (const lang of ["ru", "en"]) {

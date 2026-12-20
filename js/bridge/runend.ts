@@ -17,6 +17,7 @@ import {
 import { CFG } from "./config.ts";
 import { heldSince, recordAt, seatKeyOf } from "./deadseat.ts";
 import { closeDeadSeats } from "./deadstop.ts";
+import { parkable, parkHeld } from "./dshparkend.ts";
 import { END_EVENTS, type EndEvent, reportEnd } from "./endreport.ts";
 import { endOnWord } from "./endword.ts";
 import { localSocketPathOf, releaseStanding, standingIdIn } from "./hold.ts";
@@ -109,7 +110,10 @@ export function closeRun(
         `${why} under bb thread ${bbThread()} without the harness's end — a transport restart, the seat is kept`,
       );
     const away = awayAnnounced() || restart;
-    const mortal = !CFG.satellite && !paused && !handover && !away && !seatless();
+    // The seat of an orchestrator's own dsh run is parked, not closed by the window: the run may
+    // sleep, and a word to its seat must reach the machine (dshparkend.ts, #13573).
+    const park = !now && !CFG.satellite && !paused && !handover && !away && parkable();
+    const mortal = !CFG.satellite && !paused && !handover && !away && !seatless() && !park;
     // A satellite's end is its death, as the harness's word is: a seat answered late goes at once (lateSeat).
     R.late = mortal && !now ? "window" : (CFG.satellite || mortal) && !paused ? "now" : "hold";
     const dying = mortal && !!H.currentKey;
@@ -131,6 +135,7 @@ export function closeRun(
     const eras = new Map(own.map((s) => [seatKeyOf(s), recordAt(seatKeyOf(s))]));
     // On the dispatcher the cleared busy line goes in the tact before the unsubscribe (#8620 v11).
     const line = addr && closing ? leavingLine(addr.url) : "none";
+    if (park && parkHeld()) log(`${why}: the seat parked for its dsh run's sleep (#13573)`);
     // A paused seat keeps its busyness even if nobody takes the handover socket.
     // The end at once (the harness's word, a satellite's end) is the agent's: its watchdogs
     // open no turn more (the end gate, #11359); a death window's end is not known yet. Which

@@ -696,8 +696,20 @@ test("dormant tact: the seat's left by reason — revoked is our stop's trace, l
   );
   assert.equal(farewell.state, "ended");
   assert.equal(farewell.why, "dormant_seat_left");
-  // A said still wakes past a revoked trace.
-  api.state.entries = [invite, left(10, "revoked"), entry(11, "said", { to_standing_id: SEAT })];
+  // A said still wakes past a revoked trace — on the ownerless invite the seat's end opened, the
+  // continuation's pair (orchestra-dsh-reinvite.ts).
+  const ownerless = entry(12, "invite", {
+    to_karta_node_id: KARTA,
+    author_standing_id: null,
+    author: null,
+    payload: { cause: "ownerless", gone_standing: SEAT },
+  });
+  api.state.entries = [
+    invite,
+    left(10, "revoked"),
+    entry(11, "said", { to_standing_id: SEAT }),
+    ownerless,
+  ];
   const wakes = sleepingRow();
   await stepDormant(
     await dormantDir(t, { k: wakes }),
@@ -710,6 +722,24 @@ test("dormant tact: the seat's left by reason — revoked is our stop's trace, l
     launchStub().run,
   );
   assert.equal(wakes.state, "launched");
+  // No ownerless invite after the revoked seat: its pair went with it — the said ends the sleep
+  // instead of a continuation the api would refuse 422 spawned_for_unknown (#13572).
+  api.state.entries = [invite, left(10, "revoked"), entry(11, "said", { to_standing_id: SEAT })];
+  const spent = sleepingRow();
+  const none = launchStub();
+  await stepDormant(
+    await dormantDir(t, { k: spent }),
+    api.base,
+    "key",
+    { k: spent },
+    launchers(),
+    undefined,
+    AWAKE_NOW,
+    none.run,
+  );
+  assert.equal(spent.state, "ended");
+  assert.equal(spent.why, "dormant_pair_spent");
+  assert.equal(none.calls.length, 0);
 });
 
 test("dormancy: no sleep when the seat left the case before the process exited", async (t) => {
@@ -766,6 +796,13 @@ test("dormancy: the arming cursor is the seat's last word that is not a left", a
       entry(10, "progress", { author_standing_id: SEAT, line: { key: "k1", verdict: "partial" } }),
       entry(11, "said", { to_standing_id: SEAT }),
       entry(12, "left", { author_standing_id: SEAT, payload: { reason: "revoked" } }),
+      // The seat's end opened the role's ownerless invite: the continuation's live pair.
+      entry(13, "invite", {
+        to_karta_node_id: KARTA,
+        author_standing_id: null,
+        author: null,
+        payload: { cause: "ownerless", gone_standing: SEAT },
+      }),
     ],
   });
   const r = exitedRun({ why: undefined, stop_outcome: "stopped" });

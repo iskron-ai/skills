@@ -6,6 +6,7 @@
 // a sleep's end, «session not returnable», or a registration laid on a row its exit had just
 // ended — waits for it as `due`; the observer's pass sends it (exec-exit.ts).
 import { revokeStanding } from "../shared/api/places.ts";
+import { endPark, parkOf, unpark } from "./dshpark.ts";
 import { runProcess } from "./orchestra-own-proof.ts";
 import type { Run } from "./orchestra-runs.ts";
 import { ORCHESTRA_SESSION_HEADER } from "./orchestra-session.ts";
@@ -16,7 +17,9 @@ export const DUE = "due";
 
 async function revokeOwn(base: string, token: string, r: Run, seat: string): Promise<string> {
   const session = seatSessionOf(seat);
-  if (!session) return "no_seat_session";
+  // A seat parked for a sleep (dshpark.ts, #13573) outlives its MCP session: its own token ends it.
+  if (!session) return parkOf(seat) ? endPark(seat) : "no_seat_session";
+  unpark(seat, "revoked by its own session");
   try {
     const res = await revokeStanding(base, seat, {
       redirect: "error",
@@ -66,6 +69,7 @@ export async function revokeDue(base: string, token: string, r: Run): Promise<bo
   if (r.own_revoke !== DUE || !r.standing_id) return false;
   if (handEnd(r)) {
     r.own_revoke = "person_order";
+    unpark(r.standing_id, "a hand ended the run");
     return true;
   }
   if (r.bb) {

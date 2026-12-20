@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 
 import { stopStanding } from "../shared/api/places.ts";
+import { settleParks } from "./dshparkend.ts";
 import { execExited } from "./exec-client-exit.ts";
 import { execBound, importAttempt } from "./exec-launch.ts";
 import { bindExecRaised } from "./exec-raised.ts";
@@ -101,6 +102,8 @@ export async function observeExec(
     const ended = readRuns(authDir);
     for (const r of Object.values(ended))
       if (await revokeDue(base, token, r)) writeRuns(authDir, ended);
+    // A parked seat whose run is over is let go (dshparkend.ts, #13573).
+    settleParks(ended);
     if (await archiveEndedBb(ended)) writeRuns(authDir, ended);
     await cleanupEndedTrees(authDir, readRuns(authDir));
   } catch {

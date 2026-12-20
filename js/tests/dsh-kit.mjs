@@ -154,6 +154,8 @@ export async function leadingDsh(
     FAKE_SEAT_SERVER: `${fake.base}/mcp`,
     FAKE_SEAT_REALM: REALM,
     FAKE_SEAT_KARTA: "931",
+    // The daemon a seated substitute dsh's bridge joins (fake-dsh.mjs FAKE_DSH_SEAT).
+    FAKE_DSH_AUTH_DIR: dir,
     // No server file: the daemon's own choice is its environment's (as the LAB daemon's was).
     ...(serverFile ? {} : { ISKRON_BRIDGE_URL: `${fake.base}/mcp` }),
     ...env,
@@ -221,6 +223,11 @@ export async function leadingDsh(
     patch,
     fake,
     step: () => cli(dir, ["step"]),
+    /** The daemon's journal so far (run/daemon.log). */
+    daemonLog: () => {
+      const f = join(dir, "run", "daemon.log");
+      return existsSync(f) ? readFileSync(f, "utf8") : "";
+    },
     status: () => cli(dir, ["status"]),
     dshCalls: () => lines(dshLog),
     orcaCalls: () => lines(orcaLog),
