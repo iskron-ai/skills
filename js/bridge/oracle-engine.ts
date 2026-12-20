@@ -23,6 +23,7 @@ import {
   engineFailureText,
   isRoutingReceipt,
   supportSeqsOf,
+  surveySeqsOf,
   usedModelsOf,
   writtenNodesOf,
 } from "./oracle-engine-result.ts";
@@ -146,7 +147,9 @@ async function localOracleReplyInner(
         model: usedModels.join("->") || `engine; route=${ok.routing.route_id}`,
         intent: opts.combinedInquiry,
         ...(provenance ? { provenance } : {}),
-        readNodes: [...new Set([...extractRefs(ok.text), ...supportSeqsOf(ok)])],
+        readNodes: [
+          ...new Set([...extractRefs(ok.text), ...supportSeqsOf(ok), ...surveySeqsOf(ok)]),
+        ],
         writtenNodes: writtenNodesOf(ok),
         answer: displayText.slice(0, 1200),
       });

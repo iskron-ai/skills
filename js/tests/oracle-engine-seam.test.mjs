@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -327,6 +335,65 @@ test("localOracleReply passes tier=person only for root mind with this turn's pe
               supports: [],
               fallbackReason: "unclassified",
               intentCluster: "strategy",
+            };
+          }
+          if (mode === "survey-dirty") {
+            return {
+              ...common,
+              kind: "survey",
+              route: "survey",
+              routing: { route_id: "survey", maturity: "anumita", fell_back: false, fallback_reason: null, intent_cluster: "survey" },
+              trace: [],
+              text: "Обзор поля: полюс у #13312 в r5; на периферии — риск по делу №6677.",
+              supports: [{ node: { realm: "r5", seq: 13312, version: "v1" }, readReceiptId: "r1", path: [] }],
+              views: ["holon_overview", "vimarshas_field"],
+              poles: [{ label: "Контур #13312", kind: "holon", summary: "держит узел #13312 в r5", nodeSeqs: [13312, 1506] }],
+              periphery: [{ kind: "risk", summary: "риск по делу №6677 у #13312", nodeSeq: 13312 }],
+              leads: [{ subject: "узел #13312", reason: "открыт вопрос в r5", nodeSeqs: [13312] }],
+              tensionCompressionQuestion: "что держит #13312 в r5?",
+              returnLoopRequired: true,
+            };
+          }
+          if (mode === "survey-nodes") {
+            return {
+              ...common,
+              kind: "survey",
+              route: "survey",
+              routing: { route_id: "survey", maturity: "anumita", fell_back: false, fallback_reason: null, intent_cluster: "survey" },
+              trace: [],
+              text: "Обзор поля без опор.",
+              supports: [],
+              views: ["holon_overview"],
+              poles: [{ label: "контур", kind: "holon", summary: "полюс", nodeSeqs: [1506, 931] }],
+              periphery: [{ kind: "risk", summary: "риск", nodeSeq: 5048 }, { kind: "open_question", summary: "вопрос" }],
+              leads: [{ subject: "роль", reason: "очередь", nodeSeqs: [931, 4057] }],
+            };
+          }
+          if (mode === "absence-bare") {
+            return {
+              ...common,
+              kind: "absence",
+              route: "locator",
+              routing: { route_id: "locator", maturity: "pramanita", fell_back: false, fallback_reason: null, intent_cluster: null },
+              trace: [],
+              text: "В графе этого нет.",
+              supports: [],
+              criterion: "узел о предмете",
+              basisQueryIds: ["q1"],
+            };
+          }
+          if (mode === "absence-expected") {
+            return {
+              ...common,
+              kind: "absence",
+              route: "locator",
+              routing: { route_id: "locator", maturity: "pramanita", fell_back: false, fallback_reason: null, intent_cluster: null },
+              trace: [],
+              text: "В графе этого нет.",
+              supports: [],
+              criterion: "узел о предмете",
+              expected: { holon: { realm: "r5", seq: 1506 }, steward: { realm: "r5", seq: 931 } },
+              basisQueryIds: ["q1"],
             };
           }
           if (mode === "dirty-prose") {
@@ -809,6 +876,113 @@ test("localOracleReply passes tier=person only for root mind with this turn's pe
     assert.equal(sc.trace[0].model, "deepseek-r1");
     assert.equal(sc.supports[0].readReceiptId, "r1");
   });
+
+  const surveyCall = (showRefs) => {
+    writeFileSync(modeFile, "survey-dirty");
+    return rootCall("tools/call", {
+      name: "iskron_oracle",
+      arguments: {
+        realm: "r5",
+        what: "какова картина поля",
+        why: "обзор",
+        provenance: "проба",
+        show_refs: showRefs,
+      },
+    });
+  };
+  await t.test(
+    "a survey result is a success carried whole as text and structuredContent (#13357 v10)",
+    async () => {
+      swapPendingTurnWatermark(dir, dir, { fingerprint: "fp-survey", snippet: "owner survey" });
+      const ans = await surveyCall(true);
+      assert.equal(Boolean(ans.result.isError), false, textOf(ans));
+      assert.equal(
+        textOf(ans),
+        "Обзор поля: полюс у #13312 в r5; на периферии — риск по делу №6677.",
+      );
+      const sc = ans.result.structuredContent;
+      assert.equal(sc.kind, "survey");
+      assert.equal(sc.route, "survey");
+      assert.deepEqual(sc.views, ["holon_overview", "vimarshas_field"]);
+      assert.equal(sc.poles[0].summary, "держит узел #13312 в r5");
+      assert.equal(sc.periphery[0].summary, "риск по делу №6677 у #13312");
+      assert.equal(sc.leads[0].reason, "открыт вопрос в r5");
+      assert.equal(sc.tensionCompressionQuestion, "что держит #13312 в r5?");
+      assert.equal(sc.returnLoopRequired, true);
+      assert.equal(readPending()?.calledOracle, true, "a survey answers the pending turn");
+    },
+  );
+
+  await t.test(
+    "survey prose comes out clean under show_refs=false, identifiers intact",
+    async () => {
+      const leak = /#13312|№\s*6677|(?<![A-Za-z0-9_])r5(?![A-Za-z0-9_])/;
+      const ans = await surveyCall(false);
+      assert.equal(Boolean(ans.result.isError), false, textOf(ans));
+      assert.doesNotMatch(textOf(ans), leak);
+      const sc = ans.result.structuredContent;
+      assert.equal(sc.text, textOf(ans));
+      const fields = {
+        "poles.label": sc.poles[0].label,
+        "poles.summary": sc.poles[0].summary,
+        "periphery.summary": sc.periphery[0].summary,
+        "leads.subject": sc.leads[0].subject,
+        "leads.reason": sc.leads[0].reason,
+        tensionCompressionQuestion: sc.tensionCompressionQuestion,
+      };
+      for (const [name, value] of Object.entries(fields)) assert.doesNotMatch(value, leak, name);
+      assert.deepEqual(sc.views, ["holon_overview", "vimarshas_field"]);
+      assert.equal(sc.poles[0].kind, "holon");
+      assert.deepEqual(sc.poles[0].nodeSeqs, [13312, 1506]);
+      assert.equal(sc.periphery[0].nodeSeq, 13312);
+      assert.deepEqual(sc.leads[0].nodeSeqs, [13312]);
+    },
+  );
+
+  await t.test("survey nodes outside supports reach the turn ledger's readNodes", async () => {
+    writeFileSync(modeFile, "survey-nodes");
+    const ans = await rootCall("tools/call", {
+      name: "iskron_oracle",
+      arguments: { realm: "r5", what: "картина поля", why: "обзор", provenance: "проба" },
+    });
+    assert.equal(Boolean(ans.result.isError), false, textOf(ans));
+    const sessions = join(dir, "oracle-sessions");
+    const turn = readdirSync(sessions)
+      .filter((f) => f.endsWith(".json") && f !== "pending-turns.json" && f !== "person-marks.json")
+      .flatMap((f) => JSON.parse(readFileSync(join(sessions, f), "utf8")).turns ?? [])
+      .find((x) => x.mode === "survey" && x.answer === "Обзор поля без опор.");
+    assert.ok(turn, "the survey turn is in the ledger");
+    assert.deepEqual([...turn.readNodes].sort(), ["1506", "4057", "5048", "931"]);
+  });
+
+  await t.test("an absence without the expected holder is accepted (#13345 v15)", async () => {
+    writeFileSync(modeFile, "absence-bare");
+    const ans = await rootCall("tools/call", {
+      name: "iskron_oracle",
+      arguments: { realm: "r5", what: "где записано Y", why: "проверка", provenance: "проба" },
+    });
+    assert.equal(Boolean(ans.result.isError), false, textOf(ans));
+    assert.equal(textOf(ans), "В графе этого нет.");
+    assert.equal(ans.result.structuredContent.kind, "absence");
+    assert.equal("expected" in ans.result.structuredContent, false);
+  });
+
+  await t.test(
+    "an absence naming its expected holon and steward passes them to structuredContent",
+    async () => {
+      writeFileSync(modeFile, "absence-expected");
+      const ans = await rootCall("tools/call", {
+        name: "iskron_oracle",
+        arguments: { realm: "r5", what: "где записано X", why: "проверка", provenance: "проба" },
+      });
+      assert.equal(Boolean(ans.result.isError), false, textOf(ans));
+      assert.equal(textOf(ans), "В графе этого нет.");
+      assert.deepEqual(ans.result.structuredContent.expected, {
+        holon: { realm: "r5", seq: 1506 },
+        steward: { realm: "r5", seq: 931 },
+      });
+    },
+  );
 
   // 2c. Clean unclassified fallback returns isError=false and, like the standard path, marks the pending turn answered:
   await t.test("clean fallback answers the pending turn", async () => {

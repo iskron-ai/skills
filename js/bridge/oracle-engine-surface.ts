@@ -52,6 +52,7 @@ export const ENGINE_ID_FIELDS: ReadonlySet<string> = new Set([
   "room",
   "handle",
   "posedTo",
+  "views",
 ]);
 const ID_SUFFIX_RE = /(?:Id|Ids|_id)$/;
 

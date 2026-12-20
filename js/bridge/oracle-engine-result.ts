@@ -1,9 +1,9 @@
-// Result validation, written-node extraction, and telemetry for local oracle-engine (#13312, #13332, #13335, #13357, #13499, #13504, #13537).
+// Result validation, written-node extraction, and telemetry for local oracle-engine (#13312, #13332, #13335, #13357 v10, #13499, #13504, #13537).
 import type * as OracleBundle from "./oracle-engine-api.d.mts";
 
 export type SuccessRunResult = Extract<
   OracleBundle.RunResult,
-  { kind: "answer" | "absence" | "asserted" | "woven" | "fallback" }
+  { kind: "answer" | "survey" | "absence" | "asserted" | "woven" | "fallback" }
 >;
 
 const ASSERT_TACTS = new Set<string>([
@@ -61,6 +61,21 @@ export function supportSeqsOf(result: SuccessRunResult): string[] {
   ];
 }
 
+/** Nodes a survey names outside `supports` — poles, leads, periphery (#13357 v10). */
+export function surveySeqsOf(result: SuccessRunResult): string[] {
+  if (result.kind !== "survey") return [];
+  const seqs = [
+    ...(result.poles ?? []).flatMap((p) => p?.nodeSeqs ?? []),
+    ...(result.leads ?? []).flatMap((l) => l?.nodeSeqs ?? []),
+    ...(result.periphery ?? []).map((p) => p?.nodeSeq),
+  ];
+  return [
+    ...new Set(
+      seqs.filter((s): s is number => typeof s === "number" && s > 0).map((s) => String(s)),
+    ),
+  ];
+}
+
 export function isRoutingReceipt(v: unknown): v is OracleBundle.RoutingReceipt {
   if (!v || typeof v !== "object") return false;
   const r = v as Record<string, unknown>;
@@ -98,6 +113,18 @@ export function assertSuccessResult(result: OracleBundle.RunResult): SuccessRunR
       typeof result.paused !== "boolean"
     ) {
       throw new Error("invalid woven oracle-engine result");
+    }
+    return result;
+  }
+  if (result.kind === "survey") {
+    if (
+      typeof result.text !== "string" ||
+      !Array.isArray(result.views) ||
+      !Array.isArray(result.poles) ||
+      !Array.isArray(result.periphery) ||
+      !Array.isArray(result.leads)
+    ) {
+      throw new Error("invalid survey oracle-engine result");
     }
     return result;
   }

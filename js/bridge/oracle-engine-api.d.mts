@@ -13,10 +13,27 @@ export type VersionedNodeRef = NodeRef & {
 export type ModelSlotRole = 'classifier' | 'oracle_read' | 'oracle';
 export type TactMaturity = 'kalpita' | 'anumita' | 'pramanita';
 export type TactAttention = 'recall' | 'awareness' | 'reflection';
-export type TactId = 'oracle-root' | 'weigh-standing' | 'locator' | 'focus-search' | 'deepen-links' | 'judge-supports' | 'concomitant-weave' | 'assert-pramiti' | 'discern-revision' | 'draft-pramiti' | 'adapt-uha' | 'replace-pratinidhi' | 'apply-badha' | 'weigh-mandate' | 'verify-wave' | 'weave-saga' | 'triage-rupture' | 'weave-relay' | 'triage-fat-node' | 'introduce-middle' | 'fallback-resolve' | 'compose-return';
+export type TactId = 'oracle-root' | 'weigh-standing' | 'survey-field' | 'locator' | 'focus-search' | 'deepen-links' | 'judge-supports' | 'concomitant-weave' | 'assert-pramiti' | 'discern-revision' | 'draft-pramiti' | 'adapt-uha' | 'replace-pratinidhi' | 'apply-badha' | 'weigh-mandate' | 'verify-wave' | 'weave-saga' | 'triage-rupture' | 'weave-relay' | 'triage-fat-node' | 'introduce-middle' | 'fallback-resolve' | 'compose-return';
 export type MicroSkillStage = 'situation' | 'L0' | 'L2' | 'L3' | 'L4';
 export type Stage = MicroSkillStage | 'fallback' | 'materialize' | TactId;
-export type Route = 'locator' | 'assert' | 'weave' | 'falsify';
+export type Route = 'locator' | 'survey' | 'assert' | 'weave' | 'falsify';
+export type SurveyViewKind = 'graph_overview' | 'steward_post' | 'holon_overview' | 'holon_integration' | 'role_queue' | 'bianhua_map' | 'vimarshas_field' | 'tensions_clusters' | 'relay_trace' | 'wide_topology' | 'temporal_delta';
+export interface SurveyPole {
+    readonly label: string;
+    readonly kind: 'holon' | 'role_queue' | 'bianhua' | 'vimarsha' | 'tension_cluster' | 'relay_wave' | 'wide_fan' | 'temporal_delta';
+    readonly summary: string;
+    readonly nodeSeqs: readonly number[];
+}
+export interface SurveyPeripheryItem {
+    readonly kind: 'risk' | 'constraint' | 'relay' | 'bianhua' | 'open_question';
+    readonly summary: string;
+    readonly nodeSeq?: number;
+}
+export interface SurveyLead {
+    readonly subject: string;
+    readonly reason: string;
+    readonly nodeSeqs: readonly number[];
+}
 export type StandingInstrument = 'read' | 'write';
 export type ServerActorTier = 'person' | 'companion' | 'root_agent' | 'subagent' | 'spawned_worker';
 export type EvidenceTrust = 'harness_attested' | 'relayed';
@@ -432,7 +449,7 @@ export interface CompressedGap {
 }
 export interface PhenomenonRef {
     readonly id: string;
-    readonly kind: 'situated_request' | 'weighed_standing' | 'locator_query' | 'working_frame' | 'search_spec' | 'candidate_pool' | 'node_read_demand' | 'read_node_pool' | 'demand' | 'read_supports' | 'judged_supports' | 'bounded_absence' | 'revision_case' | 'reflective_intent' | 'pramiti_delta' | 'applied_delta_wave' | 'secretary_call' | 'rupture_seed' | 'tension_slice' | 'weaving_case' | 'weave_result' | 'fallback_resolution' | 'locator_result';
+    readonly kind: 'situated_request' | 'weighed_standing' | 'survey_slice' | 'survey_poles' | 'locator_query' | 'working_frame' | 'search_spec' | 'candidate_pool' | 'node_read_demand' | 'read_node_pool' | 'demand' | 'read_supports' | 'judged_supports' | 'bounded_absence' | 'revision_case' | 'reflective_intent' | 'pramiti_delta' | 'applied_delta_wave' | 'secretary_call' | 'rupture_seed' | 'tension_slice' | 'weaving_case' | 'weave_result' | 'fallback_resolution' | 'locator_result';
 }
 export interface RoutingReceipt {
     readonly route_id: Route | 'fallback';
@@ -476,6 +493,19 @@ export type RunResult = RunCommon & ({
     readonly supports: NonEmpty<Support>;
     readonly ruptureSeed?: RuptureSeed;
     readonly concomitantOps?: readonly PramitiDeltaOp[];
+    readonly periphery?: readonly SurveyPeripheryItem[];
+    readonly returnLoopRequired?: boolean;
+} | {
+    readonly kind: 'survey';
+    readonly route: 'survey' | 'locator';
+    readonly text: string;
+    readonly supports: readonly Support[];
+    readonly views: readonly SurveyViewKind[];
+    readonly poles: readonly SurveyPole[];
+    readonly periphery: readonly SurveyPeripheryItem[];
+    readonly leads: readonly SurveyLead[];
+    readonly tensionCompressionQuestion?: string | null;
+    readonly returnLoopRequired?: boolean;
 } | {
     readonly kind: 'absence';
     readonly route: 'locator';
@@ -484,7 +514,7 @@ export type RunResult = RunCommon & ({
     readonly criterion: string;
     readonly abhavaKind?: AbhavaKind;
     readonly historicalWitnessSeqs?: readonly number[];
-    readonly expected: {
+    readonly expected?: {
         readonly holon: NodeRef;
         readonly steward: NodeRef;
     };
@@ -569,6 +599,9 @@ export interface TactPromptCatalog {
         readonly 'weigh-standing': {
             readonly system: string;
         };
+        readonly 'survey-field': {
+            readonly system: string;
+        };
         readonly 'focus-search': {
             readonly system: string;
         };
@@ -624,10 +657,13 @@ export interface TactPromptCatalog {
     };
     readonly prasnas: {
         readonly route_locator: string;
+        readonly route_survey: string;
         readonly route_assert: string;
         readonly route_weave: string;
         readonly route_fallback: string;
         readonly route_unsupported: string;
+        readonly survey_ready: string;
+        readonly survey_to_locator: string;
         readonly search_ready: string;
         readonly outside_record_scope: string;
         readonly need_more_reads: string;
@@ -687,6 +723,9 @@ export interface TactPromptCatalog {
         readonly compressedGapsHeading: string;
         readonly ruptureExtrudedHeading: string;
         readonly weaveCeiling: string;
+        readonly surveyHeading: string;
+        readonly surveyCeiling: string;
+        readonly returnLoopHeading: string;
     };
 }
 export type BilingualPromptCatalog = Readonly<Record<'ru' | 'en', TactPromptCatalog>>;
