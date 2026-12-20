@@ -113,7 +113,9 @@ test("#13217 & #13218: dshBrief/dshContinue keep graph_collab free of oracle and
     const md = skill(n);
     assert.match(
       md,
-      /связи\s+раньше\s+текста[\s\S]*вместе\s+с\s+его\s+задетыми\s+связями/i,
+      n === "oracle"
+        ? /связи\s+раньше\s+текста[\s\S]*вместе\s+с\s+его\s+задетыми\s+связями/i
+        : /связи\s+раньше\s+текста:[^.]{0,80}скилл\S*\s+`oracle`,\s+§4–5/i,
       `${n}: connections before text with links/relays/neighbors`,
     );
     assert.doesNotMatch(md, /(?:#|№)\d+/, `${n}: zero internal numeric seq literals`);
