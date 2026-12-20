@@ -1,5 +1,21 @@
 # Changelog
 
+## [8.38.0](https://github.com/iskron-ai/skills/compare/v8.37.0...v8.38.0) (2026-12-20)
+
+
+### Features
+
+* **oracle,work:** return loop, whole-answer reading, no answer templates ([#1088](https://github.com/iskron-ai/skills/issues/1088)) ([22c5b70](https://github.com/iskron-ai/skills/commit/22c5b707dfd5c25f98bb27bb2a693847c97bbb91))
+
+
+### Bug Fixes
+
+* **bridge:** mediator calls — not_established on cancel and lost answers, own idempotency key, resend only when not accepted ([#1085](https://github.com/iskron-ai/skills/issues/1085)) ([ff8841b](https://github.com/iskron-ai/skills/commit/ff8841b574c827cfd373d5acccb54aeba9ac85ef))
+* **bridge:** oracle-engine seam — tier=person for mind/owner, assert failures surfaced, showRefs=false sanitised; pin v0.72 declarations ([#1083](https://github.com/iskron-ai/skills/issues/1083)) ([02a3de8](https://github.com/iskron-ai/skills/commit/02a3de84624c3a93045a5d2840e2d80213511138))
+* **bridge:** oracle-engine survey results; pin declarations v0.73 ([#13357](https://github.com/iskron-ai/skills/issues/13357) v10) ([#1090](https://github.com/iskron-ai/skills/issues/1090)) ([1991fbe](https://github.com/iskron-ai/skills/commit/1991fbe0e413dc47d997265787d3cd9730286bd5))
+* **oracle:** tool description and orchestrator brief without ontology nests or read/write split ([#13360](https://github.com/iskron-ai/skills/issues/13360)) ([#1089](https://github.com/iskron-ai/skills/issues/1089)) ([3c47f2b](https://github.com/iskron-ai/skills/commit/3c47f2be1f64216a4b677dffd1c473a9d1782777))
+* **skills:** oracle references, work and collab per the 8.38.0 proofread ([#1092](https://github.com/iskron-ai/skills/issues/1092)) ([f2a9b03](https://github.com/iskron-ai/skills/commit/f2a9b032be513ccd6244b4802fe4146eb44164d2))
+
 ## [8.37.0](https://github.com/iskron-ai/skills/compare/v8.36.0...v8.37.0) (2026-12-19)
 
 
