@@ -1,4 +1,4 @@
-.PHONY: check deps validate check-bundles check-surface check-core check-api-paths check-oracle-golden lint format format-check typecheck test test-coverage test-shard test-watchdog test-extension test-opencode test-codex test-stand test-update test-dsh build build-js build-release check-js check-frozen surface hooks
+.PHONY: check deps validate check-bundles check-surface check-core check-api-paths check-oracle-golden lint format format-check typecheck test test-coverage test-shard test-watchdog test-openclaw test-extension test-opencode test-codex test-stand test-update test-dsh build build-js build-release check-js check-frozen surface hooks
 
 # Run the full CI gate locally: frontmatter contract + bundle sync + surface lint
 # + the JS ladder (lint → format → types → shipped outputs in sync → the
@@ -85,6 +85,11 @@ test-shard: build-js
 # One suite at a time, for the red-probe discipline (see AGENTS.md).
 test-watchdog: build-js
 	@node scripts/run-tests.mjs --test-timeout=120000 js/tests/standing-*.test.mjs
+
+# OpenClaw door probe — on demand only: named *.probe.mjs so it stays out of
+# `make test`, the CI shards and coverage (owner's decision).
+test-openclaw: build-js
+	@node scripts/run-tests.mjs --test-timeout=120000 js/tests/standing-openclaw.probe.mjs
 
 # Probe for the dsh hearing plugin — the built bundle against a stand-in dsh context
 # and a stand-in standing socket (frames, repeats, disposal, compaction, rituals).
