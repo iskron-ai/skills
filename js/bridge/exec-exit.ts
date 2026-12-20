@@ -103,7 +103,8 @@ export async function observeExec(
     for (const r of Object.values(ended))
       if (await revokeDue(base, token, r)) writeRuns(authDir, ended);
     // A parked seat whose run is over is let go (dshparkend.ts, #13573).
-    settleParks(ended);
+    await settleParks(ended);
+    writeRuns(authDir, ended);
     if (await archiveEndedBb(ended)) writeRuns(authDir, ended);
     await cleanupEndedTrees(authDir, readRuns(authDir));
   } catch {

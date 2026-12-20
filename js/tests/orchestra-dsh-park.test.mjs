@@ -160,6 +160,69 @@ test("dsh park: a revoked seat ends the sleep — nothing wakes into it", async 
   assert.equal(o.dshCalls().length, 1, "no continuation");
 });
 
+// PR #1096 review: a run that ends with no own revoke due (here its seat never bound to the row)
+// dropped its park by closing the socket alone — the seat stayed on the server with no holder.
+// Now the dropped park ends the seat by its own token.
+test("dsh park: a run over with no revoke due ends its parked seat on the server, never leaves it hanging", async (t) => {
+  const n = 471;
+  const box = realpathSync.native(mkdtempSync(join(tmpdir(), "iskron-dsh-park-")));
+  const log = join(box, "dsh.log");
+  const o = await leadingDsh(t, {
+    env: {
+      FAKE_DSH_HOLD_MS: "1500",
+      FAKE_DSH_SEAT: "1",
+      FAKE_SEAT_BRIDGE: BRIDGE,
+      FAKE_SEAT_NAME: NAME,
+      FAKE_HEADLESS_LOG: log,
+      ISKRON_BRIDGE_DEATH_MS: "300",
+    },
+    caseRoom: { status: "open", entries: [inviteEntry(n)] },
+    processes: () => lines(`${log}.procs`),
+  });
+  t.after(() => removeDir(box));
+  o.fake.state.structured = true;
+  o.fake.state.futureArgs.iskron_channel = ["spawned_for"];
+  o.fake.state.endVest = true;
+  await o.queue([invite(n)]);
+  assert.match((await o.step()).out, new RegExp(`invite ${n}: launched`));
+  // No raised signal is folded: the row never learns its seat, and ends at the exit.
+  await o.until(n, (r) => r.state === "ended", 30_000);
+  for (const end = Date.now() + 20_000; Date.now() < end;) {
+    if (notices(o).some((e) => e.reason === "harness_session_deleted") && !heldSockets(o)) break;
+    await new Promise((d) => setTimeout(d, 200));
+  }
+  assert.ok(
+    notices(o).some((e) => e.reason === "harness_session_deleted"),
+    `the seat ended by its token: ${JSON.stringify(o.fake.state.endEvents)}`,
+  );
+  assert.equal(heldSockets(o), 0, "nobody holds a seat that is left on the server");
+});
+
+// PR #1096 review: at most one continuation in flight per run — words arriving together, or
+// while the continuation runs, reach that one continuation and never raise a second.
+test("dsh park: two wake frames in quick succession raise one continuation", async (t) => {
+  const n = 481;
+  const { o, seat, seats } = await asleepSeated(t, n);
+  await o.fake.control({ ws_say: { name: NAME, text: "first", id: "w-481a" } });
+  await o.fake.control({ ws_say: { name: NAME, text: "second", id: "w-481b" } });
+  let out = "";
+  for (const end = Date.now() + 20_000; Date.now() < end;) {
+    out += (await o.step()).out;
+    if (/dormant_woken_seat_/.test(out)) break;
+    await new Promise((d) => setTimeout(d, 300));
+  }
+  assert.match(out, new RegExp(`invite ${n}: dormant_woken_seat_2, launched`), out);
+  // Steps while the continuation runs and after it sleeps again raise nothing more.
+  for (let i = 0; i < 4; i++) {
+    await o.step();
+    await new Promise((d) => setTimeout(d, 600));
+  }
+  await o.until(n, (r) => r.state === "dormant", 30_000);
+  await o.step();
+  assert.equal(o.dshCalls().length, 2, "one continuation for both words");
+  assert.equal(seats()[1]?.standing, seat);
+});
+
 // #5042: the platform's idle_due on the raised tape retires the sleeping run — the stop order
 // composition_empty goes, and the parked seat ends by its own token (nobody runs to confirm it).
 test("dsh park: idle_due retires the sleeping run — composition_empty order, the parked seat ends by its token", async (t) => {

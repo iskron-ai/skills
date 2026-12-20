@@ -53,7 +53,7 @@ export async function revokeSeat(base: string, token: string, r: Run, seat: stri
 }
 
 /** Ends that are no own end of the seat: a person's stop of it (its trace stands, U6). */
-const handEnd = (r: Run): boolean =>
+export const handEnd = (r: Run): boolean =>
   !!r.foreign_stop || r.why === "seat_revoked" || /_elsewhere$/.test(r.why ?? "");
 
 /** An ended row of our own process whose seat is still ours: its revoke is due. */

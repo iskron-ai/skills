@@ -4,10 +4,10 @@
 // death: the run may sleep and a word to its seat must wake it, so the death window does not
 // close it — the orchestrator ends it, lets it go to the continuation, or a hand ends it.
 import { CFG } from "./config.ts";
-import { parked, parkOf, parkSeat, unpark } from "./dshpark.ts";
+import { endPark, parked, parkOf, parkSeat, touchPark, unpark } from "./dshpark.ts";
 import { standingIdIn } from "./hold.ts";
 import { H } from "./holdstate.ts";
-import { DUE } from "./orchestra-own-revoke.ts";
+import { DUE, handEnd } from "./orchestra-own-revoke.ts";
 import { readRuns, type Run } from "./orchestra-runs.ts";
 import { sameRealm } from "./realms.ts";
 import { launchPairOf } from "./spawned-for.ts";
@@ -40,10 +40,12 @@ export function parkable(): boolean {
 
 /**
  * A park whose run is over goes (exec-exit.ts, each observer pass): the run ended and its own
- * revoke is not still due (done, or a hand ended it — orchestra-own-revoke.ts), or no row of the
- * registry names the seat. A row that sleeps, judges its exit or continues keeps its park.
+ * revoke is not still due, or no row of the registry names the seat. The seat never stays on the
+ * server without a holder (PR #1096 review): it ends by its own token (endPark) — only a hand's
+ * end (a person's stop, a revoke; orchestra-own-revoke.ts) keeps its trace and just lets go. A
+ * row that sleeps, judges its exit or continues keeps its park, the hold record kept fresh.
  */
-export function settleParks(runs: Record<string, Run>): void {
+export async function settleParks(runs: Record<string, Run>): Promise<void> {
   for (const { standing: seat, pair } of parked()) {
     const rows = Object.values(runs).filter(
       (r) =>
@@ -53,7 +55,13 @@ export function settleParks(runs: Record<string, Run>): void {
     );
     const live = rows.some((r) => r.state !== "ended" && r.state !== "refused");
     const due = rows.some((r) => r.own_revoke === DUE);
-    if (!live && !due) unpark(seat, rows.length ? "its run ended" : "no run names it");
+    if (live) touchPark(seat);
+    if (live || due) continue;
+    if (rows.some(handEnd)) unpark(seat, "a hand ended its run");
+    else {
+      const got = await endPark(seat);
+      for (const r of rows) r.own_revoke ??= got;
+    }
   }
 }
 
@@ -64,6 +72,7 @@ export function settleParks(runs: Record<string, Run>): void {
  */
 export function parkGone(r: Run): string | null {
   const park = r.dsh ? parkOf(r.standing_id) : undefined;
+  if (park && !park.gone) touchPark(park.standing);
   if (!park?.gone || !r.standing_id || !r.dormant) return null;
   const words = unpark(r.standing_id, "its hold ended", park.gone !== "dropped");
   if (park.gone === "dropped") {
@@ -93,6 +102,8 @@ export function parkHeld(): boolean {
   const pair = s ? launchPairOf(s) : undefined;
   if (!H.holder?.alive || !H.currentKey || !H.currentUrl || !id || !pair) return false;
   parkSeat(H.holder, H.currentKey, H.currentUrl, id, { invite: pair.invite, room: pair.room });
+  // The socket lives on in the park: the hold record's term counts from now (holdkeep.ts).
+  H.heardAt = Date.now();
   H.holder = null;
   return true;
 }

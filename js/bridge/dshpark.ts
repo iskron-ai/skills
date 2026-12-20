@@ -13,7 +13,7 @@ import { DEAD_TOKEN_CODES, EVICTED_CODE, type Frame, type Holder } from "../shar
 import { spoolFilePathOf } from "../shared/standings.ts";
 import { CFG } from "./config.ts";
 import { reportEnd } from "./endreport.ts";
-import { dropOwnHoldRecord } from "./holdrecord.ts";
+import { dropOwnHoldRecord, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
 import { closeSpool, openSpool, spoolFrame } from "./spool.ts";
 import { log } from "./streams.ts";
 
@@ -109,6 +109,16 @@ export function parkSeat(
 
 export const parkOf = (standing: string | null | undefined): Park | undefined =>
   standing ? parks.get(standing) : undefined;
+
+/** A sleep has no window now (#5042): the parked seat's hold record would lapse at its age
+ * (six hours) and the continuation could not return by it — it is kept fresh while held. */
+const TOUCH_MS = 60 * 60_000;
+export function touchPark(standing: string): void {
+  const p = parks.get(standing);
+  const rec = p && !p.gone ? readHoldRecord(p.key, true) : null;
+  if (!p || !rec || rec.url !== p.url || Date.now() - (rec.at ?? 0) < TOUCH_MS) return;
+  writeHoldRecord(p.key, rec);
+}
 
 export function expectOwnStop(standing: string): void {
   const p = parks.get(standing);

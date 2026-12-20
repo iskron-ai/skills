@@ -111,8 +111,12 @@ export function closeRun(
       );
     const away = awayAnnounced() || restart;
     // The seat of an orchestrator's own dsh run is parked, not closed by the window: the run may
-    // sleep, and a word to its seat must reach the machine (dshparkend.ts, #13573).
-    const park = !now && !CFG.satellite && !paused && !handover && !away && parkable();
+    // sleep, and a word to its seat must reach the machine (dshparkend.ts, #13573). Parked here,
+    // at the decision: a holder gone between the check and the park leaves the seat to the
+    // ordinary death window, never to nobody (PR #1096 review).
+    const park =
+      !now && !CFG.satellite && !paused && !handover && !away && parkable() && parkHeld();
+    if (park) log(`${why}: the seat parked for its dsh run's sleep (#13573)`);
     const mortal = !CFG.satellite && !paused && !handover && !away && !seatless() && !park;
     // A satellite's end is its death, as the harness's word is: a seat answered late goes at once (lateSeat).
     R.late = mortal && !now ? "window" : (CFG.satellite || mortal) && !paused ? "now" : "hold";
@@ -135,7 +139,6 @@ export function closeRun(
     const eras = new Map(own.map((s) => [seatKeyOf(s), recordAt(seatKeyOf(s))]));
     // On the dispatcher the cleared busy line goes in the tact before the unsubscribe (#8620 v11).
     const line = addr && closing ? leavingLine(addr.url) : "none";
-    if (park && parkHeld()) log(`${why}: the seat parked for its dsh run's sleep (#13573)`);
     // A paused seat keeps its busyness even if nobody takes the handover socket.
     // The end at once (the harness's word, a satellite's end) is the agent's: its watchdogs
     // open no turn more (the end gate, #11359); a death window's end is not known yet. Which
