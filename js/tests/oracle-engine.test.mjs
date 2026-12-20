@@ -7,6 +7,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { parseEngineModelResult, sendEngineCompletion } from "../bridge/oracle-engine-http.ts";
 import { roleQueueFor } from "../bridge/oracle-slots.ts";
 import { companionProfileOf } from "../shared/api/models.ts";
 import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
@@ -1003,6 +1004,82 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
     "strict provider must succeed in 1 call without 400 retry from chat_template_kwargs (#13565)",
   );
   assert.deepEqual(reasonData.rd.usage, { inputTokens: 120, outputTokens: 13 });
+
+  // Direct edge-case coverage for parseEngineModelResult & sendEngineCompletion (#13565):
+  assert.deepEqual(
+    parseEngineModelResult(
+      JSON.stringify({
+        model: "m",
+        choices: [{ message: { role: "assistant", content: '{"a":1}' } }],
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 5,
+          completion_tokens_details: { reasoning_tokens: 20 },
+        },
+      }),
+      "fb",
+    )?.usage,
+    { inputTokens: 10, outputTokens: 0 },
+  );
+  assert.deepEqual(
+    parseEngineModelResult(
+      JSON.stringify({
+        model: "m",
+        choices: [{ message: { role: "assistant", content: '{"a":1}' } }],
+        usage: { prompt_tokens: -3, completion_tokens: 4.5 },
+      }),
+      "fb",
+    )?.usage,
+    { inputTokens: null, outputTokens: null },
+  );
+  const retryHits = [];
+  const retrySrv = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString());
+    retryHits.push({ reasoning: body.reasoning, kwargs: body.chat_template_kwargs });
+    res.setHeader("content-type", "application/json");
+    if (body.reasoning) {
+      res.statusCode = 400;
+      return res.end(JSON.stringify({ error: { message: "unknown field reasoning" } }));
+    }
+    if (body.model === "always-400") {
+      res.statusCode = 400;
+      return res.end(JSON.stringify({ error: { message: "bad request" } }));
+    }
+    res.end(
+      JSON.stringify({
+        model: body.model,
+        choices: [{ message: { role: "assistant", content: "ok" } }],
+        usage: { prompt_tokens: 4, completion_tokens: 2 },
+      }),
+    );
+  });
+  await new Promise((r) => retrySrv.listen(0, "127.0.0.1", r));
+  t.after(() => retrySrv.close());
+  const retryBase = `http://127.0.0.1:${retrySrv.address().port}/api`;
+  const retried = await sendEngineCompletion(
+    retryBase,
+    { model: "strict-no-reasoning", messages: [{ role: "user", content: "hi" }] },
+    { "content-type": "application/json" },
+    true,
+    AbortSignal.timeout(5_000),
+  );
+  assert.equal(retried.ok, true);
+  assert.deepEqual(retryHits, [
+    { reasoning: { enabled: false }, kwargs: undefined },
+    { reasoning: undefined, kwargs: undefined },
+  ]);
+  retryHits.length = 0;
+  const noRetry = await sendEngineCompletion(
+    retryBase,
+    { model: "always-400", messages: [{ role: "user", content: "hi" }] },
+    { "content-type": "application/json" },
+    false,
+    AbortSignal.timeout(5_000),
+  );
+  assert.equal(noRetry.status, 400);
+  assert.equal(retryHits.length, 1);
 
   const importReady = join(dir, "import-ready");
   const importRelease = join(dir, "import-release");

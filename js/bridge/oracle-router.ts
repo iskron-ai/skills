@@ -306,13 +306,7 @@ export async function completeWithTier(
       const sendReq = (withThinkingOff: boolean) =>
         completeChat(
           base,
-          withThinkingOff
-            ? {
-                ...baseReq,
-                reasoning: { enabled: false },
-                chat_template_kwargs: { enable_thinking: false },
-              }
-            : baseReq,
+          withThinkingOff ? { ...baseReq, reasoning: { enabled: false } } : baseReq,
           {
             headers,
             signal: AbortSignal.timeout(Math.min(CFG.timeoutMs, 90_000)),

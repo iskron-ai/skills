@@ -29,7 +29,10 @@ export async function sendEngineCompletion(
   disableThinking: boolean,
   signal: AbortSignal,
 ) {
-  const timeout = Math.min(CFG.timeoutMs, 90_000);
+  const timeout =
+    typeof CFG.timeoutMs === "number" && CFG.timeoutMs > 0
+      ? Math.min(CFG.timeoutMs, 90_000)
+      : 90_000;
   const post = (thinkingOff: boolean) =>
     completeChat(base, thinkingOff ? { ...body, reasoning: { enabled: false } } : body, {
       headers,
