@@ -89,6 +89,7 @@ var OPENCLAW_SESSION_KEY = `agent:main:${PRODUCT}`;
 // js/delivery/protocol.ts
 var TOOL_PREFIX = `${PRODUCT}_`;
 var tool = (name) => `${TOOL_PREFIX}${name}`;
+var method = (name) => `${PRODUCT}/${name}`;
 var LOGGERS = { channel: `${PRODUCT}-channel`, bridge: BRIDGE_NAME };
 var FRAME_MARK = `[${PRODUCT}]`;
 var ID_PREFIX = `${PRODUCT}-`;
@@ -284,10 +285,18 @@ Write summary in 1–3 clean domain-language lines (empty for silent, never ment
 // js/delivery/oracle-surface.ts
 var RAW_MODE_TRIPLE_RE = /\s*[([](?:(?:kalpita|anumita|pratyakshita|pramanita|badhita|праманита|пратьякшита|прутьякшита|анумита|калпита)\s*[·/]\s*)?(?:vartamana|anagata|atita|vikalpa|nashta|вартамана|анагата|атита)\s*[·/]\s*(?:chanda|ic+h*a|adhimoksha|upeksha|virodha|visarjana|чханда|иччха|адхимокша|упекша|виродха|висарджана)[)\]]/gi;
 var RAW_ROLE_TAG_RE = /\s*[([](?:adhikarin|svatantra|pratibimba|agantuka|адхикарин|сватантр[аы])[)\]]/gi;
-var PAREN_REFS_RE = /\s*\(\s*(?:(?:узел|узлы|node|nodes|дело|дела|case|cases)\s+)?(?:(?:#|№)\s*\d+(?:\s*,?\s*v\d+)?[\s,;·/иand-]*)+(?:r\d+)?\s*\)/gi;
-var INLINE_REF_TOKEN_RE = /(?<=^|[\s([«"':,;—–-])(?:#\d+(?:\s+v\d+)?|№\s*\d+|\br\d+\b)/g;
+var REF_ATOM = "(?:@[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+(?:\\s*#\\s*\\d+(?:\\s*v\\d+)?)?|r\\d+(?:\\/?#\\d+(?:\\s*v\\d+)?)?|(?:#|№)\\s*\\d+(?:\\s*v\\d+)?)";
+var PAREN_REFS_RE = new RegExp(
+  `\\s*\\(\\s*(?:(?:узел|узлы|node|nodes|дело|дела|case|cases|граф|graph|realm)\\s+)?${REF_ATOM}(?:[\\s,;·/иand-]+${REF_ATOM})*\\s*\\)`,
+  "giu"
+);
+var WRAPPED_SINGLE_REF_RE = new RegExp(`\`\\s*${REF_ATOM}\\s*\``, "giu");
+var INLINE_REF_TOKEN_RE = /(?<![\p{L}\p{N}_])(?:@[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\s*#\s*\d+(?:\s*v\d+)?|r\d+(?:\/?#\d+(?:\s*v\d+)?)?(?![\p{L}\p{N}_])|#\d+(?:\s*v\d+)?(?![\p{L}\p{N}_])|№\s*\d+(?![\p{L}\p{N}_]))/giu;
 function stripSurfaceRefs(text4) {
-  return text4.replace(PAREN_REFS_RE, "").replace(/\b(уз(?:ел|ла|лу|лом|ле|лы|лов|лам|лами|лах))\s+#\d+(?:\s+v\d+)?/gi, "$1").replace(/\b(дел(?:о|а|у|ом|е|ам|ами|ах))\s+№\s*\d+/gi, "$1").replace(INLINE_REF_TOKEN_RE, "").replace(/[ \t]{2,}/g, " ").replace(/\s+([,.;:!?])/g, "$1").replace(/\(\s*\)/g, "").trim();
+  return text4.replace(PAREN_REFS_RE, "").replace(WRAPPED_SINGLE_REF_RE, "").replace(
+    /(?<![\p{L}\p{N}_])(уз(?:ел|ла|лу|лом|ле|лы|лов|лам|лами|лах))\s+#\d+(?:\s*v\d+)?/giu,
+    "$1"
+  ).replace(/(?<![\p{L}\p{N}_])(дел(?:о|а|у|ом|е|ам|ами|ах))\s+№\s*\d+/giu, "$1").replace(/(?<![\p{L}\p{N}_])(граф(?:а|у|ом|е)?)\s+r\d+(?![\p{L}\p{N}_])/giu, "$1").replace(INLINE_REF_TOKEN_RE, "").replace(/[ \t]{2,}/g, " ").replace(/[ \t]+([,.;:!?»)”])/g, "$1").replace(/([«(“„])[ \t]+/g, "$1").replace(/,[ \t]*(?:,[ \t]*)+/g, ", ").replace(/[ \t]*,[ \t]*([.!?»)”"])/g, "$1").replace(/\(\s*[,;:\s]*\)|\[\s*[,;:\s]*\]|``/g, "").replace(/[ \t]{2,}/g, " ").replace(/[ \t]+([,.;:!?])/g, "$1").trim();
 }
 function sanitizeMediatorProse(text4, showRefs = true) {
   const cleaned = text4.replace(RAW_MODE_TRIPLE_RE, "").replace(RAW_ROLE_TAG_RE, "").trim();
@@ -573,7 +582,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.37.0";
+var VERSION = "8.38.0";
 
 // js/delivery/words/asks.ts
 var ASK = {
@@ -947,7 +956,7 @@ var ORACLE_WORDS = {
       need_owner_will: `Вынесите выбор владельцу карточкой через ${tool(opts?.hasSecretary === false ? "case" : "collab")}; верните решение в ${tool("oracle")} через provenance.`,
       escalate_subagent: `Поднимите локального oracle-architect на сильной модели; верните результат в ${tool("oracle")} через provenance.`
     }[value],
-    description: () => `[мост] Единая смысловая дверь к знаниям и структуре графа (${tool("oracle")}) по трёхчастному обращению на естественном языке сессии (what — о чём, why — зачем для твоего шага, provenance — откуда знание или чем проверено, без фраз-паролей; не более одного последовательного вызова за ход, разделяя чтение/сверку и запись). Внутренняя оптика моделирования (для агента и оракула — против скатывания в трекер задач): связи раньше текста; kriyā क्रिया, морфизм, профунктор («До → После»); φαινόμενον, νόημα, объект категории в 6 гнёздах given_as (物 ding · 勢 sachverhalt · 名 sinn · 理 bildung · 行 vollzug · 法 grundsatz); vimarśa विमर्श, ζήτησις; kartā कर्तृ, актант (主 svatantra · 能 adhikarin · 象 pratibimba · 客 agantuka); holon ὅλον, ὅρος, марковское одеяло; 变化 biànhuà, μεταβολή. Запрашивай #N вместе с задетыми связями, эстафетами и соседями, раскладывая новые переходы в узлы и стрелки; речь к человеку всегда веди на чистом живом языке его предметной области без онтологического жаргона. Перед первой записью займи место роли через ${tool("stand")}.`,
+    description: () => `[мост] Спроси граф (${tool("oracle")}) о том, что нужно твоему шагу, — на естественном языке сессии, тремя частями: what — о чём, why — зачем это твоему шагу, provenance — откуда ты это знаешь или чем проверено; без фраз-паролей. Не более одного последовательного вызова за ход. Прочти ответ целиком, прежде чем действовать, и следующим вызовом верни то, что нашёл, и ответы на встречные вопросы Оракула. Речь к человеку веди на языке его предметной области. Перед первой записью займи место роли через ${tool("stand")}.`,
     what: () => "Предмет обращения (о чём): явление, область, решение, вопрос, правило проверки или изменение, о котором идёт речь (даже если известны номера #N — назови существо предмета).",
     why: () => "Мотивация и задача шага (зачем): какой выбор, действие, проверку или фиксацию ты сейчас готовишь и что изменится от ответа оракула.",
     provenance: () => "Происхождение знания и полномочия (откуда известно / чем удостоверено): выполненная проверка на носителе и её результат, прочитанный файл или узел #N, рабочая гипотеза, слово человека (в сессии, канале, пересылке в деле №N или стоящем правиле/цели #N), либо «ещё не проверял — ищу записанные основания».",
@@ -1006,7 +1015,7 @@ var ORACLE_WORDS = {
       need_owner_will: `Ask the owner to choose using a card via ${tool(opts?.hasSecretary === false ? "case" : "collab")}; return the decision to ${tool("oracle")} in provenance.`,
       escalate_subagent: `Launch a local oracle-architect on a strong harness model; return its result to ${tool("oracle")} in provenance.`
     }[value],
-    description: () => `[bridge] Unified semantic gateway to graph knowledge (${tool("oracle")}) via a natural-language three-part inquiry (what — subject, why — purpose for your step, provenance — how known or witnessed, with no trigger passwords; at most one sequential call per turn, keeping read/audit separate from write). Internal modeling nests (for agent and Oracle against PM/Jira flattening): connections before text; kriyā क्रिया, morphism, profunctor ("Before → After"); φαινόμενον, νόημα, category object across 6 given_as nests (物 ding · 勢 sachverhalt · 名 sinn · 理 bildung · 行 vollzug · 法 grundsatz); vimarśa विमर्श, ζήτησις; kartā कर्तृ, actant (主 svatantra · 能 adhikarin · 象 pratibimba · 客 agantuka); holon ὅλον, ὅρος, Markov blanket; 变化 biànhuà, μεταβολή. Ask for #N together with affected links, relays, and neighbors, decomposing new transitions into nodes and arrows, while keeping human-facing speech in clean natural domain language free of ontology jargon. Take a seat via ${tool("stand")} before the first write.`,
+    description: () => `[bridge] Ask the graph (${tool("oracle")}) what your step needs, in the session's natural language and in three parts: what — the subject, why — what it is for in your step, provenance — how you know it or how it was checked; no trigger passwords. At most one sequential call per turn. Read the whole answer before acting, and in your next call return what you found and your answers to the Oracle's counter-questions. Speak to the human in their domain language. Take a seat via ${tool("stand")} before the first write.`,
     what: () => "Subject (what): the phenomenon, domain area, decision, open question, verification rule, or change under consideration.",
     why: () => "Purpose (why): what decision, action, check, or update your current step needs this for.",
     provenance: () => "Provenance (how known / by what authority): executed carrier check & output, inspected file or #N node, working hypothesis, human decision (in session, channel, case №N forward, or standing rule #N), or 'not yet checked — looking up recorded grounds'.",
@@ -1057,8 +1066,8 @@ var ORACLE_WORDS = {
 };
 
 // js/delivery/words/orchestra.ts
-var ORACLE_TOPOLOGY_RU = `В ${tool("oracle")} держи первый закон «связи раньше текста»: делай не более одного последовательного вызова ${tool("oracle")} за ход модели (без параллельного веера, разделяя чтение/сверку и запись: сверь ≠ запиши), запрашивай узел #N вместе с его задетыми связями, эстафетами и соседями (передавая связанные #M там, где они обосновывают ребро) и раскладывай новые переходы в собственные узлы и стрелки, не раздувая прозу одной карточки #N.`;
-var ORACLE_TOPOLOGY_EN = `In ${tool("oracle")} hold the first law "connections before text": make at most one sequential ${tool("oracle")} call per model turn (no parallel fan-out, keeping read/audit separate from write), ask for #N together with its affected links, relays, and neighbors (passing related #M references that ground links), and decompose new transitions into proper nodes and arrows rather than bloating a single #N card's prose.`;
+var ORACLE_TOPOLOGY_RU = `В ${tool("oracle")} держи первый закон «связи раньше текста»: делай не более одного последовательного вызова ${tool("oracle")} за ход модели (без параллельного веера), запрашивай узел #N вместе с его задетыми связями, эстафетами и соседями (передавая связанные #M там, где они обосновывают ребро) и раскладывай новые переходы в собственные узлы и стрелки, не раздувая прозу одной карточки #N.`;
+var ORACLE_TOPOLOGY_EN = `In ${tool("oracle")} hold the first law "connections before text": make at most one sequential ${tool("oracle")} call per model turn (no parallel fan-out), ask for #N together with its affected links, relays, and neighbors (passing related #M references that ground links), and decompose new transitions into proper nodes and arrows rather than bloating a single #N card's prose.`;
 
 // js/delivery/words/ritualstart.ts
 var RITUAL_START = {
@@ -6343,7 +6352,10 @@ var state = scoped(() => ({
   upstream: /* @__PURE__ */ new Map(),
   callers: /* @__PURE__ */ new Map(),
   dispatched: /* @__PURE__ */ new Set(),
-  pending: /* @__PURE__ */ new Map()
+  pending: /* @__PURE__ */ new Map(),
+  // A mediator call sent upstream under the bridge's id: its wait, and whether it left (#13545).
+  sent: /* @__PURE__ */ new Map(),
+  left: /* @__PURE__ */ new WeakSet()
 }));
 var OracleCancelled = class extends Error {
 };
@@ -6353,10 +6365,13 @@ function checkOracleCancellation(id) {
 }
 function guardOracleDispatch(id) {
   if (typeof id !== "string") return;
+  const sent = state.sent.get(id);
   const caller = state.callers.get(id);
-  if (caller == null) return;
-  checkOracleCancellation(caller);
-  state.dispatched.add(id);
+  if (caller != null) {
+    checkOracleCancellation(caller);
+    state.dispatched.add(id);
+  }
+  if (sent) state.left.add(sent);
 }
 
 // js/bridge/preinitialize.ts
@@ -8315,6 +8330,7 @@ import { homedir as homedir5 } from "node:os";
 import { basename as basename2, join as join19 } from "node:path";
 
 // js/bridge/memory-turn-ledger.ts
+var CLOSED_KEEP_MS = 7 * 24 * 36e5;
 var LOCK_WAIT = new Int32Array(new SharedArrayBuffer(4));
 
 // js/shared/api/models.ts
@@ -8883,6 +8899,7 @@ function extractVisibleSpokenEntry(line) {
     if (roleRaw !== "user" && roleRaw !== "assistant") return null;
     const content = msg.content;
     let calledOracle = false;
+    const oracleCallIds = [];
     let rawText = "";
     if (typeof content === "string") {
       rawText = content;
@@ -8895,6 +8912,7 @@ function extractVisibleSpokenEntry(line) {
         const c = item;
         if ((c.type === "tool_use" || c.type === "toolCall") && isOracleToolName(c.name)) {
           calledOracle = true;
+          if (typeof c.id === "string" && c.id) oracleCallIds.push(c.id);
         }
         if (c.type === "text" && typeof c.text === "string") chunks.push(c.text);
       }
@@ -8903,7 +8921,12 @@ function extractVisibleSpokenEntry(line) {
     const clean = rawText.replace(INLINE_THINKING_RE, "").trim();
     if (roleRaw === "user" && /^\s*<task-notification>/.test(clean)) return null;
     if (!clean && !calledOracle) return null;
-    return { role: roleRaw, text: clean, calledOracle };
+    return {
+      role: roleRaw,
+      text: clean,
+      calledOracle,
+      ...oracleCallIds.length ? { oracleCallIds } : {}
+    };
   } catch {
     return null;
   }
@@ -8941,6 +8964,9 @@ function readHarnessTranscriptWindow(explicitTranscript, dir) {
   };
 }
 function sameOracleRealm(a, b) {
+  const ra = a.trim().toLowerCase();
+  const rb = b.trim().toLowerCase();
+  if (/^r\d+$/.test(ra) && /^r\d+$/.test(rb) && ra !== rb) return false;
   const isMind = (r) => r === "mind" || /^@[^/]+\/mind$/i.test(r);
   const na = resolveMindListedRealm(canonRealm(a) || a.trim());
   const nb = resolveMindListedRealm(canonRealm(b) || b.trim());
@@ -8993,6 +9019,9 @@ function buildOracleContext(argRealm, argCwd, explicitTranscript) {
 // js/bridge/oracle-schemas.ts
 import { appendFileSync as appendFileSync3, mkdirSync as mkdirSync12 } from "node:fs";
 import { join as join20 } from "node:path";
+
+// js/bridge/mediator-outcome.ts
+var META = method("mediator");
 
 // js/shared/regex.ts
 var escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
