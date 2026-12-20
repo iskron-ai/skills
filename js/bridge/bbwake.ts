@@ -14,9 +14,11 @@ import { WakeFeed, wakeText } from "../shared/wake.ts";
 import { BB_CLI_ENV, BB_HOST_DAEMON_PORT_ENV, BB_SERVER_URL_ENV, bbThread } from "./bbrun.ts";
 import { notifiedClient } from "./client.ts";
 import { type ChannelEvent, type Door } from "./door.ts";
+import { isCut } from "./endedseats.ts";
 import { BB_ARCHIVED_OR_GONE_RE, BB_GONE_RE, bbBin, bbRun } from "./orchestra-bb.ts";
 import { binOf, runnable } from "./orchestra-bin.ts";
 import { isOrchestraLaunch } from "./orchestra-launch.ts";
+import { whenOrdersRead } from "./ordergate.ts";
 import { log } from "./streams.ts";
 
 /**
@@ -54,6 +56,7 @@ function bbChildEnv(): Record<string, string> {
 interface Tell {
   owner: BbWake;
   text: string;
+  terminal: boolean;
   /** `gone` (optional): the thread is gone or archived, the owner detaches too. */
   done: (delivered: boolean, gone?: boolean) => void;
 }
@@ -66,7 +69,7 @@ class TellQueue {
   private readonly items: Tell[] = [];
   private readonly bin: string;
   private readonly thread: string;
-  private running = false;
+  private running: { door: Door; result: Promise<void> } | null = null;
   private stopped = false;
   constructor(bin: string, thread: string) {
     this.bin = bin;
@@ -75,8 +78,15 @@ class TellQueue {
 
   push(item: Tell): void {
     if (this.stopped) return item.done(false, true);
+    if (item.terminal) for (const waiting of this.items.splice(0)) waiting.done(false);
     this.items.push(item);
     this.drain();
+  }
+
+  /** A returned tap replays after its previous delivery has had a chance to mark the ring. */
+  afterTell(door: Door, replay: () => void): void {
+    if (this.running?.door === door) void this.running.result.then(replay);
+    else replay();
   }
 
   /** A consumer left: its waiting messages are not delivered (their frames stay unmarked). */
@@ -102,19 +112,22 @@ class TellQueue {
     if (this.running || this.stopped) return;
     const item = this.items.shift();
     if (!item) return;
+    if (!item.terminal && isCut(item.owner.door.key)) {
+      item.done(false);
+      return this.drain();
+    }
     if (!item.text.trim()) {
       item.done(true);
       return this.drain();
     }
-    this.running = true;
-    void bbRun(
+    const result = bbRun(
       this.bin,
       ["thread", "tell", this.thread, "--mode", TELL_MODE, "--message-file", "-", "--json"],
       item.text,
       TELL_TIMEOUT_MS,
       bbChildEnv(),
     ).then((res) => {
-      this.running = false;
+      this.running = null;
       if (res.code === 0) {
         // In --json both delivery "sent" and "queued" are success: the message is in the
         // thread. A queued one is never sent again.
@@ -134,6 +147,7 @@ class TellQueue {
       );
       this.drain();
     });
+    this.running = { door: item.owner.door, result };
   }
 }
 
@@ -154,7 +168,7 @@ const attached = new WeakMap<Door, BbWake>();
 class BbWake {
   private readonly feed: WakeFeed;
   private readonly tap: (ev: ChannelEvent) => void;
-  private readonly door: Door;
+  readonly door: Door;
   private readonly queue: TellQueue;
   private closed = false;
 
@@ -178,11 +192,20 @@ class BbWake {
     door.taps.add(this.tap);
   }
 
-  private tell(text: string): Promise<boolean> {
+  arm(): void {
+    this.queue.afterTell(this.door, () =>
+      whenOrdersRead(() => {
+        if (!this.closed) this.door.replay(this.tap);
+      }),
+    );
+  }
+
+  private tell(text: string, terminal = false): Promise<boolean> {
     return new Promise((done) =>
       this.queue.push({
         owner: this,
         text,
+        terminal,
         done: (delivered, gone) => {
           if (gone) this.stop(false); // the thread is gone: no more wakes for this door
           done(delivered);
@@ -217,8 +240,12 @@ class BbWake {
         return this.stop(false);
       case "dead":
       case "evicted":
-      case "stopped":
         return this.stop(false);
+      case "stopped":
+        this.stop(false);
+        // Every door hears this event, but only the primary sends the terminal word.
+        if (ev.key === this.door.key && ev.text) void this.tell(ev.text, true);
+        break;
       case "alive":
         if (ev.text) log(ev.text);
         break;
@@ -227,15 +254,19 @@ class BbWake {
     }
   }
 
+  /** Cancel ordinary work at the cut, keeping the tap for the terminal event. */
+  discard(): void {
+    this.feed.close(false);
+    this.queue.drop(this);
+  }
+
   /** Detach; `keepQueue` lets an already flushed tell finish (an own release). */
   stop(keepQueue = false): void {
     if (this.closed) return;
     this.closed = true;
     if (attached.get(this.door) === this) attached.delete(this.door);
     this.door.taps.delete(this.tap);
-    if (keepQueue) return;
-    this.feed.close(false);
-    this.queue.drop(this);
+    if (!keepQueue) this.discard();
   }
 }
 
@@ -248,7 +279,9 @@ export function attachBbWake(door: Door): void {
   const thread = bbThread();
   const bin = bbCli();
   if (!thread || !bin || !bbWakePossible(door.key, bin)) return;
-  attached.set(door, new BbWake(door, queueFor(thread, bin)));
+  const wake = new BbWake(door, queueFor(thread, bin));
+  attached.set(door, wake);
+  wake.arm();
 }
 
 /**
@@ -260,11 +293,10 @@ export function bbWakePossible(key: string | null, bin: string | null = bbCli())
 }
 
 export function detachBbWake(door: Door): void {
-  const wake = attached.get(door);
-  if (!wake) return;
-  attached.delete(door);
-  wake.stop(false);
+  attached.get(door)?.stop(false);
 }
+
+export const cutBbWake = (door: Door): void => attached.get(door)?.discard();
 
 /** Whether this door is woken natively: then no watchdog-exit is needed for it. */
 export const bbWakeHeld = (door: Door | null | undefined): boolean => !!door && attached.has(door);

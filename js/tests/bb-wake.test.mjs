@@ -15,7 +15,9 @@ import { test } from "node:test";
 
 import { bbWakePossible } from "../bridge/bbwake.ts";
 import { WakeFeed } from "../shared/wake.ts";
-import { textOf, waitFor, withMux } from "./mux-kit.mjs";
+import { sleep, textOf, waitFor, withMux } from "./mux-kit.mjs";
+import { graphPosed, roomFrame } from "./room-frames.mjs";
+import { states } from "./stoporder-kit.mjs";
 import { removeDir } from "./teardown-kit.mjs";
 
 const REALM = "nks-dev";
@@ -378,3 +380,161 @@ test("BB wake: leaving detaches and standing again attaches anew", async () => {
     removeDir(box);
   }
 });
+
+const MAIN = { realm: REALM, karta: 931, name: "bb-main" };
+const BESIDE = { realm: "@nks/drugoy", karta: 48, name: "bb-beside" };
+const channelCall = (client, args) =>
+  client.rpc("tools/call", { name: "iskron_channel", arguments: args });
+
+async function withBb(fn, cliOptions) {
+  const box = mkdtempSync(join(tmpdir(), "bb-wake-"));
+  try {
+    const log = join(box, "bb.log");
+    const cli = fakeCli(box, "bb-probe", cliOptions);
+    await withMux(
+      async (ctx) => {
+        const { session, mux, fake } = ctx;
+        const client = await session([], BB_INIT, { BB_THREAD_ID: "thr_probe", BB_CLI: cli });
+        ok(await client.stand(MAIN), "main stands");
+        const channel = [...fake.state.channels.keys()][0];
+        await waitFor("main subscription", () => mux.subOf(channel));
+        await waitFor("initial order read", () => fake.state.orders.reads > 0);
+        const seat = (name) =>
+          [...fake.state.channels.get(channel).places.values()].find((p) => p.name === name)
+            .standing_id;
+        const roundTrip = async () => {
+          ok(await channelCall(client, { action: "leave", realm: REALM }), "leaves");
+          ok(await client.stand(MAIN), "returns");
+        };
+        await fn({
+          ...ctx,
+          client,
+          channel,
+          seat,
+          roundTrip,
+          tells: () => readLines(log),
+          enableCli: () => fakeCli(box, "bb-probe"),
+        });
+      },
+      { daemonEnv: { FAKE_BB_LOG: log } },
+    );
+  } finally {
+    removeDir(box);
+  }
+}
+
+test("BB wake: only one terminal tell survives a stop with a slow accepted ACK", async () => {
+  await withBb(async ({ client, fake, mux, channel, seat, tells, dir }) => {
+    ok(await client.stand(BESIDE), "secondary stands");
+    const id = seat(MAIN.name);
+    const order = "bb-stop";
+    await fake.control({
+      orders_ack_delay: { accepted: 500 },
+      stop_order: { id: order, standing_id: id, frame: false },
+    });
+    mux.say(MAIN.name, "ordinary work before stop", "bb-cut-frame");
+    mux.inject(channel, {
+      type: "stop",
+      order_id: order,
+      standing_id: id,
+      by: "person",
+      ack_window_seconds: 60,
+    });
+    await waitFor("stop outcome", () => states(fake, order).includes("stopped"));
+    await waitFor("terminal tell", () => tells().length > 0);
+    await sleep(350);
+    assert.equal(tells().length, 1, "both doors together produce only one tell");
+    assert.match(tells()[0].msg, /end the work|работу кончи/);
+    assert.doesNotMatch(tells()[0].msg, /ordinary work/);
+    assert.doesNotMatch(seenText(dir), /bb-cut-frame/);
+  });
+});
+
+test("BB wake: a transient tell failure replays exactly once on leave and return", async () => {
+  await withBb(
+    async ({ dir, enableCli, journal, mux, roundTrip, tells }) => {
+      const channel = mux.say(MAIN.name, "recover this wake", "bb-retry-frame");
+      await waitFor("failed tell", () => journal().includes("frames left unmarked"));
+      assert.deepEqual(mux.queues.get(channel), [], "server already acknowledged the frame");
+      assert.doesNotMatch(seenText(dir), /bb-retry-frame/);
+      enableCli();
+      await roundTrip();
+      await waitFor("replayed delivery mark", () => seenText(dir).includes("bb-retry-frame"), 2000);
+      await roundTrip();
+      await sleep(350);
+      assert.equal(tells().length, 2, "one failed attempt and one successful replay");
+      assert.match(tells()[1].msg, /recover this wake/);
+    },
+    { exit: 1, err: "temporary failure" },
+  );
+});
+
+test("BB wake: a soft graph question waits for the next arm", async () => {
+  await withBb(async ({ mux, channel, roundTrip, tells, dir }) => {
+    mux.inject(channel, graphPosed("bb-soft-graph"));
+    await sleep(350);
+    assert.deepEqual(tells(), [], "a soft question does not interrupt");
+    await roundTrip();
+    await waitFor("graph delivery mark", () => seenText(dir).includes("bb-soft-graph"), 2000);
+    assert.equal(tells().length, 1);
+    assert.match(tells()[0].msg, /"vimarsha_seq":5829/);
+    assert.equal(tells()[0].mode, "queue");
+  });
+});
+
+test("BB wake: rotating the primary socket keeps the secondary tap", async () => {
+  await withBb(async ({ client, fake, mux, channel, tells }) => {
+    ok(await client.stand(BESIDE), "secondary stands");
+    const sub = mux.subOf(channel);
+    const connects = fake.state.counts.connect;
+    ok(await channelCall(client, { action: "connect", ...MAIN }), "primary rotates");
+    assert.equal(fake.state.counts.connect, connects + 1);
+    await waitFor("rotated subscription", () => {
+      const current = mux.subOf(channel);
+      return current && current !== sub;
+    });
+    assert.equal(mux.say(BESIDE.name, "secondary after rotation"), channel);
+    await waitFor("secondary tell", () => tells().length > 0, 2000);
+    assert.equal(tells().length, 1);
+    assert.match(tells()[0].msg, /secondary after rotation/);
+  });
+});
+
+for (const own of [true, false]) {
+  test(`BB wake: ${own ? "own revoke flushes" : "forced removal drops"} the secondary room batch`, async () => {
+    await withBb(async ({ client, mux, channel, seat, tells, dir }) => {
+      ok(await client.stand(BESIDE), "secondary stands");
+      const id = seat(BESIDE.name);
+      const frame = {
+        ...roomFrame("progress", {
+          line: { done: "last secondary word", verdict: "ok" },
+          envelope: { addressee: `@tester:${BESIDE.name}` },
+        }),
+        to_standing_id: id,
+        to_standing: `@tester:${BESIDE.name}`,
+      };
+      mux.inject(channel, frame);
+      await sleep(350);
+      assert.deepEqual(tells(), [], "the room batch is still waiting");
+      if (own) {
+        ok(
+          await channelCall(client, {
+            action: "revoke",
+            realm: BESIDE.realm,
+            karta: BESIDE.karta,
+            standing: BESIDE.name,
+          }),
+          "secondary revokes itself",
+        );
+        await waitFor("final tell", () => seenText(dir).includes(frame.id), 2000);
+      } else {
+        mux.inject(channel, { type: "standing_ended", standing_id: id, by: "person" });
+        await waitFor("secondary released", () => client.heard("beside-gone") > 0);
+      }
+      await sleep(350);
+      assert.equal(tells().length, own ? 1 : 0);
+      if (own) assert.match(tells()[0].msg, /last secondary word/);
+      else assert.ok(!seenText(dir).includes(frame.id));
+    });
+  });
+}

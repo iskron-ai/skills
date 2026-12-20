@@ -251,7 +251,7 @@ export function releaseStanding(
     // Handed to a successor daemon (daemon.ts), not released: the watchdog re-attaches the
     // same door, the plugin keeps holding, the thin bridge restores the place in a new session.
     standingLog(`handed over ${H.currentKey ?? "?"}: ${handover}`);
-    broadcast({ kind: "handover", key, text: handover });
+    H.door?.broadcast({ kind: "handover", key, text: handover });
   } else {
     standingLog(`released ${H.currentKey ?? "?"}: ${reason}${forget ? " (record dropped)" : ""}`);
     const released: ChannelEvent = {
@@ -261,7 +261,7 @@ export function releaseStanding(
       ...(own && { own }),
       ...(ended && { ended }),
     };
-    broadcast(released);
+    H.door?.broadcast(released);
     notify("info", released); // the OpenCode plugin drops holding on this word, not a guess (#5140)
   }
   const busy = keepBusy ? null : H.currentStatusUrl;

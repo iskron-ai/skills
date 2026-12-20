@@ -201,12 +201,12 @@ export function dropExtra(
   const p = extras.get(key);
   if (!p) return;
   extras.delete(key);
-  detachBbWake(p.door);
   const former = formerKeysOf(key); // read before the record may go
   // Handed to the successor with the main seat (#7602): its record stays, its watchdog waits.
   const handover = !forget && !as ? handoverReason() : null;
   if (handover) {
     p.door.broadcast({ kind: "handover", key, text: handover });
+    detachBbWake(p.door);
     p.door.handedOver = true; // what the gate holds for it goes to the successor (ordergate.ts spillHeld)
     p.door.close();
     return standingLog(`handed over ${key} beside the channel: ${handover}`);
@@ -219,6 +219,7 @@ export function dropExtra(
     p.door.broadcast({ kind: "released", key, text: reason, own: true, ...(ended && { ended }) });
   } else if (as === "beside")
     p.door.broadcast({ kind: "released", key, text: reason, beside: true });
+  detachBbWake(p.door);
   p.door.close();
   if (forget) {
     dropHoldRecord(key);
