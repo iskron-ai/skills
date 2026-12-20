@@ -92,9 +92,11 @@ export async function seatRevoked(
     const relevant = runs.filter((r) => r.room === room);
     const seats = (r: Run): string[] =>
       [...new Set([...(r.dormant?.seats ?? []), r.standing_id])].filter((s): s is string => !!s);
-    const own = new Set(
-      relevant.filter((r) => r.closed === "client_exited" && !r.foreign_stop).flatMap(seats),
-    );
+    // Every seat a row of ours holds or held — not only an exited row's (case №6688, [13]–[24]:
+    // the platform ended our run's earlier seat, the run's continuation stood on a new seat and
+    // cleared its exit; the old revoke then read as a person's and refused the role). A person's
+    // end still names itself (ended_by person, a foreign by.id or account) or its stop order.
+    const own = new Set(relevant.filter((r) => !r.foreign_stop).flatMap(seats));
     const stopped = new Set(relevant.filter((r) => !!r.foreign_stop).flatMap(seats));
     const result = revokedForRole(entries, role, own, stopped, quenchedSeats(relevant));
     // A missing joined entry is not evidence of revocation; report the seat once, never guess.

@@ -59,11 +59,23 @@ export const refusedAlready = (
   account: Account,
   authDir: string,
   server: string,
-): boolean => {
-  if (!refusable(raw)) return false;
-  const code = refusalCode(raw);
+): boolean =>
+  refusable(raw) && ourNamedRefusal(source, account, authDir, server) === refusalCode(raw);
+
+/**
+ * The code our account last named for this call in its case — the queue's word, else this
+ * daemon's memory of what it named; null — never refused. A refusal named stands for us (case
+ * №6688, invite [24]: refused seat_revoked at one pass, taken at a later one when the judgment
+ * flipped): the raising half keeps a standing refusal (STANDING below; orchestra-raise.ts).
+ */
+export function ourNamedRefusal(
+  source: Row,
+  account: Account,
+  authDir: string,
+  server: string,
+): string | null {
   const queue = ourRefusal(source, account);
-  if (queue !== null) return queue === code;
+  if (queue !== null) return queue;
   const found = Object.entries(namedRefusals(authDir))
     .filter(([key]) => receiptMatches(key, source, account, server))
     .map(([, value]) => value);
@@ -73,8 +85,8 @@ export const refusedAlready = (
       found.push(value);
   }
   found.sort((a, b) => b.at - a.at);
-  return found[0]?.code === code;
-};
+  return found[0]?.code ?? null;
+}
 
 const receiptKey = (source: Row, account: Account, server: string): string =>
   JSON.stringify([
@@ -144,18 +156,33 @@ export async function refuseRow(
   return got.fate;
 }
 
-/** The raising half's refusal: named in the case, and the tact line saying so. */
+/**
+ * The refusals that stand once named: a judgment of the case's own past (a person's revoke of the
+ * role's seat, #12607) does not change on a later pass — a later take would contradict the case
+ * (№6688 [24]). Every other code is judged again each pass, as #12929 designs: a fixed description
+ * or a returned checkout raises the call.
+ */
+const STANDING = new Set(["seat_revoked"]);
+
+/** The raising half's refusal: named in the case, and the tact line saying so. `before` — the
+ * code our account already named for the call, which the raising half keeps (orchestra-raise.ts). */
 export function caseRefuser(
   account: Account,
   post: Post,
   authDir: string,
   server: string,
-): (source: Row, raw: string) => Promise<string> {
-  return async (source, raw) => {
+): ((source: Row, raw: string) => Promise<string>) & { before: (source: Row) => string | null } {
+  const refuse = async (source: Row, raw: string): Promise<string> => {
     const fate = await refuseRow(source, raw, account, post, authDir, server);
     if (fate === "told") return words(ORCHESTRA).caseRefused(raw);
     return fate === "already" ? words(ORCHESTRA).caseRefusedAlready(raw) : raw;
   };
+  return Object.assign(refuse, {
+    before: (source: Row) => {
+      const code = ourNamedRefusal(source, account, authDir, server);
+      return code && STANDING.has(code) ? code : null;
+    },
+  });
 }
 
 /** The account of the launchers' key. */
