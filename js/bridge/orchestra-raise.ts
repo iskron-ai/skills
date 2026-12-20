@@ -28,11 +28,8 @@ export async function raiseRows(
   role: (row: Row) => Promise<string | null>,
   gone?: { gone: boolean },
   take?: Take,
-  /** A refusal before the take named in the call's case (#12929): the tact line's code; its
-   * `before` — the code our account already named for the call. */
-  refuse?: ((source: Row, code: string) => Promise<string>) & {
-    before?: (source: Row) => string | null;
-  },
+  /** A refusal before the take named in the call's case (#12929): the tact line's code. */
+  refuse?: (source: Row, code: string) => Promise<string>,
 ): Promise<string[]> {
   const said: string[] = [];
   let ready: string | null | undefined;
@@ -51,13 +48,6 @@ export async function raiseRows(
     };
     if (dormantShare(source, runs)) {
       said.push(w().leadRow(realm, room, invite, "dormant_share"));
-      continue;
-    }
-    // A standing refusal our account named in the case (seat_revoked) stays for us: a later pass
-    // judging it otherwise does not take it (case №6688, invite [24]: refused, raised five minutes on).
-    const named = refuse?.before?.(source);
-    if (named) {
-      said.push(w().leadRow(realm, room, invite, w().caseRefusedAlready(named)));
       continue;
     }
     const roleWhy = await role(source);

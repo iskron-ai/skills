@@ -97,7 +97,12 @@ function carry(p: Park, path: string, f: Frame): void {
   const o = frameOrder(f);
   if (!o || o.standing_id !== p.standing)
     return log(`parked seat ${p.key}: a stop frame for another seat or without an order — ignored`);
-  p.stopUntil = windowEnd(o, Date.now());
+  // The order's answer window, counted from the frame's receipt or its issue, the later: a frame
+  // that came late (a resend after a reconnect, a clock ahead) still locks while it is carried.
+  const at = Date.now();
+  const issued = Date.parse(o.issued_at ?? "");
+  const from = Number.isFinite(issued) ? Math.max(at, issued) : at;
+  p.stopUntil = windowEnd({ ...o, issued_at: new Date(from).toISOString() }, at);
   void runIn(p.scope, () => carryParked(p.url, p.standing, f))
     .then((end) => {
       if (end) ended(p, path, "stopped", true);

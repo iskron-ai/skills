@@ -351,6 +351,53 @@ test("dsh park: another seat's stop frame locks nothing — the sleep's own end 
   assert.equal(acksOf(o, "ord-other").length, 0, "another seat's order is not answered");
 });
 
+// Review of 7ac5dc63, finding 3: the carrying lock counted from the order's issued_at alone, so a
+// frame that came later than its window (a resend after a reconnect) locked nothing, and the
+// sleep's own end ended the seat by its token while the order was still being carried.
+test("dsh park: a late stop frame still locks the park's own end while the order is carried", async (t) => {
+  const n = 503;
+  const { o, seat } = await asleepSeated(t, n);
+  // The frame alone (the account's order list does not show it to the tact: a hand's stop read
+  // there ends the row by its own path); its accepted answer is held, so the order stays in flight.
+  await o.fake.control({ orders_ack_delay: { accepted: 15000 } });
+  const late = {
+    type: "stop",
+    order_id: "ord-late",
+    standing_id: seat,
+    reason_code: "person_request",
+    by: "person",
+    issued_at: new Date(Date.now() - 3600_000).toISOString(),
+    ack_window_seconds: 60,
+  };
+  await o.fake.control({ ws_send_name: { name: NAME, text: JSON.stringify(late) } });
+  await new Promise((d) => setTimeout(d, 500));
+  // The agent's own leave ends the sleep while the order is in flight.
+  await o.room("open", [
+    share(n, seat),
+    inviteEntry(n),
+    entry(n + 1, "left", { author_standing_id: seat, payload: { reason: "leave" } }),
+  ]);
+  for (const end = Date.now() + 12_000; o.run(n).state !== "ended" && Date.now() < end;) {
+    await o.step();
+    await new Promise((d) => setTimeout(d, 500));
+  }
+  assert.equal(o.run(n).why, "dormant_seat_left");
+  // The sleep's end asks the park to end the seat; the order is still in flight (accepted held).
+  const asked = await settled(o, () => !!o.run(n).own_revoke && o.run(n).own_revoke !== "due");
+  assert.ok(asked, JSON.stringify(o.run(n)));
+  assert.equal(o.run(n).own_revoke, "order_carried", "the carried order locks the park's own end");
+  assert.ok(
+    !notices(o).some((e) => e.reason === "harness_session_deleted"),
+    `no end by the park's own token over the carried order: ${JSON.stringify(o.fake.state.endEvents)}`,
+  );
+  const done = await settled(
+    o,
+    () => acksOf(o, "ord-late").some((a) => a.state === "stopped"),
+    30_000,
+  );
+  assert.ok(done, `the order carried: ${JSON.stringify(o.fake.state.orders.acks)}`);
+});
+
 // #5042: the platform's idle_due on the raised tape retires the sleeping run — the stop order
 // composition_empty goes, and the park carries it like any order (#7519): stopped, the seat off.
 test("dsh park: idle_due retires the sleeping run — composition_empty order carried by the park", async (t) => {
