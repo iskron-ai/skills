@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { ORCHESTRA, type OrchestraWords } from "../delivery/index.ts";
 import { type StopAnswer, stopStanding } from "../shared/api/places.ts";
 import { words } from "../shared/lang.ts";
-import { endPark, expectOwnStop, parkOf, unpark } from "./dshpark.ts";
+import { expectOwnStop, parkOf, unpark } from "./dshpark.ts";
 import { caseLed } from "./orchestra-dsh-cases.ts";
 import { signalRun } from "./orchestra-dsh-reinvite.ts";
 import { isHeadless } from "./orchestra-headless.ts";
@@ -130,7 +130,9 @@ async function retireAsleep(r: Run, id: string | null): Promise<string> {
     r.order_id = id;
     r.orders = [...(r.orders ?? []), id];
   }
-  if (parkOf(seat)) r.own_revoke = await endPark(seat);
+  // The parked seat carries our order as any holder does (dshparkstop.ts): confirmed, the seat
+  // ends by the api's taking of the outcome — no own revoke follows it.
+  if (parkOf(seat)) r.own_revoke = "order_carried";
   return w().leadRow(r.realm, r.room, r.invite, `${r.why}, stop_ordered`);
 }
 

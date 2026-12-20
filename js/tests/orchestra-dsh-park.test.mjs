@@ -223,9 +223,78 @@ test("dsh park: two wake frames in quick succession raise one continuation", asy
   assert.equal(seats()[1]?.standing, seat);
 });
 
+/** The answers the api took for an order, in order of arrival. */
+const acksOf = (o, id) => o.fake.state.orders.acks.filter((a) => a.id === id && !a.dropped);
+const seatLive = (o, seat) =>
+  [...o.fake.state.channels.values()].some((c) =>
+    [...c.places.values()].some((p) => p.standing_id === seat),
+  );
+async function settled(o, ok, ms = 20_000) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    if (ok()) return true;
+    await new Promise((d) => setTimeout(d, 200));
+  }
+  return ok();
+}
+
+// LAB 8.38.1, T8-live3: an order on a parked seat was laid 201, the park only let its socket go,
+// the order stayed issued and the seat live. The park is the holder: it carries the order as a
+// live bridge does (#7519) — accepted, the vest by the seat's token, stopped; the seat ends.
+test("dsh park: a stop order on the parked seat is carried — confirmed stopped, the seat ended, the run ended", async (t) => {
+  const n = 491;
+  const { o, seat } = await asleepSeated(t, n);
+  await o.fake.control({
+    stop_order: { id: "ord-park", standing_id: seat, realm: "@nks/nks-dev", karta_seq: 931 },
+  });
+  const done = await settled(o, () => acksOf(o, "ord-park").some((a) => a.state === "stopped"));
+  assert.ok(done, `the order answered: ${JSON.stringify(o.fake.state.orders.acks)}`);
+  assert.deepEqual(
+    acksOf(o, "ord-park").map((a) => a.state),
+    ["accepted", "stopped"],
+  );
+  assert.equal(o.fake.state.orders.list.get("ord-park").state, "stopped");
+  assert.equal(seatLive(o, seat), false, "the seat is off the board");
+  assert.ok(
+    o.fake.state.endEvents.some((e) => String(e.reason ?? "").startsWith("main_seat_hold_ended")),
+    `the session's end said by the seat's token: ${JSON.stringify(o.fake.state.endEvents)}`,
+  );
+  for (const end = Date.now() + 20_000; o.run(n).state !== "ended" && Date.now() < end;) {
+    await o.step();
+    await new Promise((d) => setTimeout(d, 300));
+  }
+  assert.equal(o.run(n).state, "ended");
+  assert.equal(o.dshCalls().length, 1, "no continuation");
+});
+
+// LAB 8.38.1, T8-live2: `stop <seat>` returned exit 1 — the sleeping seat was «absent from its
+// local session list». The machine's inventory names parked seats too; the order goes and the
+// park carries it.
+test("dsh park: the human's `stop <seat>` finds the parked seat and the park carries the order", async (t) => {
+  const n = 495;
+  const { o, seat } = await asleepSeated(t, n);
+  const { spawn } = await import("node:child_process");
+  const run = spawn(
+    process.env.ISKRON_NODE || process.execPath,
+    [BRIDGE, "stop", NAME, "--auth-dir", o.dir, "--lang", "en"],
+    { env: { ...process.env, ISKRON_BRIDGE_NO_UPDATE: "1" }, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let out = "";
+  let err = "";
+  run.stdout.on("data", (c) => (out += c));
+  run.stderr.on("data", (c) => (err += c));
+  const code = await new Promise((r) => run.once("exit", r));
+  assert.equal(code, 0, `stop: ${out}${err}`);
+  const posts = o.fake.state.orders.human.filter((h) => h.method === "POST" && h.id === seat);
+  assert.equal(posts.length, 1, JSON.stringify(o.fake.state.orders.human));
+  const id = [...o.fake.state.orders.list.values()].find((x) => x.standing_id === seat)?.id;
+  const done = await settled(o, () => acksOf(o, id).some((a) => a.state === "stopped"));
+  assert.ok(done, `the order answered: ${JSON.stringify(o.fake.state.orders.acks)}`);
+  assert.equal(seatLive(o, seat), false, "the seat is off the board");
+});
+
 // #5042: the platform's idle_due on the raised tape retires the sleeping run — the stop order
-// composition_empty goes, and the parked seat ends by its own token (nobody runs to confirm it).
-test("dsh park: idle_due retires the sleeping run — composition_empty order, the parked seat ends by its token", async (t) => {
+// composition_empty goes, and the park carries it like any order (#7519): stopped, the seat off.
+test("dsh park: idle_due retires the sleeping run — composition_empty order carried by the park", async (t) => {
   const n = 461;
   const { o, seat } = await asleepSeated(t, n);
   const sig = (i, cause) => ({
@@ -244,10 +313,10 @@ test("dsh park: idle_due retires the sleeping run — composition_empty order, t
   const stops = o.fake.state.orders.human.filter((h) => h.method === "POST" && h.id === seat);
   assert.equal(stops[0]?.body.reason_code, "composition_empty", JSON.stringify(stops));
   assert.equal(o.run(n).state, "ended");
-  assert.ok(
-    notices(o).some((e) => e.reason === "harness_session_deleted"),
-    JSON.stringify(o.fake.state.endEvents),
-  );
+  const id = [...o.fake.state.orders.list.values()].find((x) => x.standing_id === seat)?.id;
+  const done = await settled(o, () => acksOf(o, id).some((a) => a.state === "stopped"));
+  assert.ok(done, `our order carried: ${JSON.stringify(o.fake.state.orders.acks)}`);
+  assert.equal(seatLive(o, seat), false, "the seat is off the board");
 });
 
 // №6685 [18]–[22]: the platform revoked the seat, invited the role ownerless [19], the lead
