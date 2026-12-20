@@ -150,13 +150,18 @@ test("#13213 & #13215: narrow dshBrief (preserving raw #13185) and skills/{oracl
   );
   const takeRe =
     /вторым[\s\S]{0,420}реальн\S*\s+имен\S*\s+тем\S*\/ключ[\s\S]{0,220}своими\s+словами[\s\S]{0,220}числов\S*\s+номер\s+записи\s+`?\[N\]`?\s+строкой\s+ключа/i;
-  for (const n of ["collab", "work"]) {
-    const md = skill(n);
-    assert.match(
-      md,
-      /первым[\s\S]{0,240}join[\s\S]{0,200}сводк\S*\s+гроссбух[\s\S]{0,160}именованн\S*\s+тем\S*\/ключ/i,
-      `${n}: join reads ledger summary & named theme/key`,
-    );
-    assert.match(md, takeRe, `${n}: take by named theme/key without numeric [N] key crutch`);
-  }
+  const collab = skill("collab");
+  assert.match(
+    collab,
+    /первым[\s\S]{0,240}join[\s\S]{0,200}сводк\S*\s+гроссбух[\s\S]{0,160}именованн\S*\s+тем\S*\/ключ/i,
+    "collab: join reads ledger summary & named theme/key",
+  );
+  assert.match(collab, takeRe, "collab: take by named theme/key without numeric [N] key crutch");
+  // work keeps one home for the two-step entry: it points to collab instead of restating it.
+  assert.match(
+    skill("work"),
+    /двухшаговый вход по скиллу `collab`, §1/,
+    "work: points to collab's entry",
+  );
+  assert.doesNotMatch(skill("work"), takeRe, "work: no near-copy of collab's entry");
 });

@@ -535,12 +535,27 @@ test("#13197: OpenAI strict-schema placeholders (spawned_for={invite:0,room:''},
     assert.match(caseBrief, /spawned_for=\{invite:0,room:""\}/);
     assert.match(caseBrief, /плагин|plugin/i);
   }
-  for (const skill of ["oracle", "collab", "work"]) {
+  for (const skill of ["collab", "work"]) {
     const md = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
     assert.match(md, /spawned_for=\{invite:0,room:""\}/, `${skill}/SKILL.md placeholder warning`);
   }
-  for (const skill of ["collab", "work"]) {
-    const md = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
-    assert.match(md, /первым[\s\S]*вторым/i, `${skill}/SKILL.md two-step collab entry`);
-  }
+  const oracleMd = readFileSync(join(ROOT, "skills", "oracle", "SKILL.md"), "utf8");
+  assert.doesNotMatch(
+    oracleMd,
+    /spawned_for|satellite_of/,
+    "oracle base carries no wire detail (#13360)",
+  );
+  assert.match(
+    oracleMd,
+    /без пустых заглушек/,
+    "oracle/SKILL.md placeholder warning in plain words",
+  );
+  const collabMd = readFileSync(join(ROOT, "skills", "collab", "SKILL.md"), "utf8");
+  assert.match(collabMd, /первым[\s\S]*вторым/i, "collab/SKILL.md two-step collab entry");
+  const workMd = readFileSync(join(ROOT, "skills", "work", "SKILL.md"), "utf8");
+  assert.match(
+    workMd,
+    /двухшаговый вход по скиллу `collab`/,
+    "work points to collab's two-step entry",
+  );
 });
