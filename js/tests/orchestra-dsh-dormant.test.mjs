@@ -189,16 +189,19 @@ test("a pending word later aborted is consumed without waking", async (t) => {
   assert.equal(r.dormant.cursor, 10);
 });
 
-test("a clean exit without an open share does not sleep", async (t) => {
+test("a clean exit without an open share: a headless run does not sleep, a dsh run does (#5042)", async (t) => {
   const api = await caseApi(t, {
     entries: [
       entry(1, "joined", { author_standing_id: SEAT }),
       entry(2, "progress", { author_standing_id: SEAT, line: { key: "k1", verdict: "ok" } }),
     ],
   });
-  const r = exitedRun();
+  const r = exitedRun({ harness: "pi" });
   assert.equal(await goDormant(api.base, "key", r), false);
   assert.equal(r.state, "ended");
+  const dshRow = exitedRun();
+  assert.equal(await goDormant(api.base, "key", dshRow), true);
+  assert.equal(dshRow.state, "dormant");
 });
 
 test("a daemon handover lost the exit code: final completed, exit unknown, the share open — the run sleeps, and an ask to its role wakes the same session (#12863)", async (t) => {
@@ -255,14 +258,20 @@ for (const [label, entries, sleeps] of [
 ])
   test(`clean exit share: ${label}`, async (t) => {
     const api = await caseApi(t, { entries });
-    const r = exitedRun();
+    // The share decides a headless harness's sleep; a dsh run sleeps whatever it says (#5042).
+    const r = exitedRun({ harness: "pi" });
     assert.equal(await goDormant(api.base, "key", r), sleeps);
     assert.equal(r.state, sleeps ? "dormant" : "ended");
+    const dshRow = exitedRun();
+    assert.equal(await goDormant(api.base, "key", dshRow), true);
+    assert.equal(dshRow.state, "dormant");
   });
 
-test("an unread entry share is retried at the first dormant tact", async (t) => {
+test("an unread entry share is retried at the first dormant tact (headless; a dsh run is judged by no share)", async (t) => {
   const api = await caseApi(t, { refuse: "history", entries: [] });
-  const r = exitedRun();
+  const dshRow = exitedRun();
+  assert.equal(await goDormant(api.base, "key", dshRow), true);
+  const r = exitedRun({ harness: "pi" });
   assert.equal(await goDormant(api.base, "key", r), true);
   assert.equal(r.dormant.share_pending, true);
   api.state.refuse = 0;
@@ -280,6 +289,19 @@ test("an unread entry share is retried at the first dormant tact", async (t) => 
   );
   assert.equal(r.state, "ended");
   assert.equal(r.why, "dormant_no_open_share");
+  const sleeps = { k: dshRow };
+  await stepDormant(
+    await dormantDir(t, sleeps),
+    api.base,
+    "key",
+    sleeps,
+    launchers(),
+    undefined,
+    Date.now(),
+    launchStub().run,
+  );
+  assert.equal(dshRow.state, "dormant", "no share judgment ends a dsh sleep");
+  assert.equal(dshRow.dormant.share_pending, false);
 });
 
 test("an inactive role ends the sleep without a continuation", async (t) => {
@@ -429,13 +451,19 @@ test("dormancy: the seats collect the row's own id and every earlier one", async
   assert.deepEqual(r.dormant.seats, [OTHER, SEAT]);
 });
 
-test("dormancy: a definitively closed case and an unclean exit keep the end", async (t) => {
-  const closed = exitedRun();
+test("dormancy: a definitively closed case (headless) and an unclean exit keep the end", async (t) => {
+  const closed = exitedRun({ harness: "pi" });
   assert.equal(
     await goDormant((await caseApi(t, { status: "closed" })).base, "key", closed),
     false,
   );
   assert.equal(closed.state, "ended");
+  // A dsh run sleeps on a closed case too: the platform's composition signal retires it (#5042).
+  const dshClosed = exitedRun();
+  assert.equal(
+    await goDormant((await caseApi(t, { status: "closed" })).base, "key", dshClosed),
+    true,
+  );
   assert.equal(
     dshSleepable(
       exitedRun({ dsh: { pid: 1, events: "/e", final: "stopped", exit: "0", session: "s" } }),
@@ -464,7 +492,8 @@ test("dormancy: a definitively closed case and an unclean exit keep the end", as
 test("dormancy: a transient read refusal sleeps the row on the invite floor, not the end", async (t) => {
   // A 5xx names neither open nor closed: only a definitive closed|abandoned may end the run —
   // the row sleeps with the error named, the tree stays, and the tact retries the read.
-  const status = exitedRun();
+  // A headless run reads the status; a dsh run's sleep asks no status at all (#5042).
+  const status = exitedRun({ harness: "pi" });
   assert.equal(await goDormant((await caseApi(t, { refuse: "status" })).base, "key", status), true);
   assert.equal(status.state, "dormant");
   assert.equal(status.why, "dormant_read_error");
@@ -480,7 +509,9 @@ test("dormancy: a transient read refusal sleeps the row on the invite floor, not
   assert.equal(history.dormant.cursor, 9);
   // The window still counts on an error-armed row: the sleep cannot outlive it on a dead api.
   const api = await caseApi(t, { refuse: true });
+  // A headless harness's sleep: the window still counts (a dsh sleep has none, #5042).
   const aged = sleepingRow({
+    harness: "pi",
     dormant: { ...sleepingRow().dormant, since: "2026-10-01T00:00:00Z" },
   });
   aged.why = "dormant_read_error";
@@ -567,7 +598,8 @@ test("dormant tact: the page is decided whole — an end anywhere beats an earli
       entry(11, "closed"),
     ],
   });
-  const r = sleepingRow();
+  // A headless harness's sleep: a closed entry is an end (a dsh sleep it never ends, #5042).
+  const r = sleepingRow({ harness: "pi" });
   const launch = launchStub();
   await stepDormant(
     "/tmp/unused",
@@ -629,11 +661,25 @@ test("dormant tact: an answer to a stranger's ask, a said to another seat and ot
   assert.equal(said.length, 0);
 });
 
-test("dormant tact: a closed entry and a closed or abandoned status end the sleep", async (t) => {
+test("dormant tact: a closed entry and a closed or abandoned status end a headless sleep, never a dsh one", async (t) => {
   const api = await caseApi(t, {
     entries: [entry(9, "invite", { to_karta_node_id: KARTA }), entry(10, "closed")],
   });
-  const closed = sleepingRow();
+  // A dsh run: the platform's composition signal retires it, not its case (#5042).
+  const dshRow = sleepingRow();
+  await stepDormant(
+    "/tmp/unused",
+    api.base,
+    "key",
+    { k: dshRow },
+    launchers(),
+    undefined,
+    AWAKE_NOW,
+    launchStub().run,
+  );
+  assert.equal(dshRow.state, "dormant");
+  assert.equal(dshRow.dormant.cursor, 10, "the closed entry only moves the cursor");
+  const closed = sleepingRow({ harness: "pi" });
   await stepDormant(
     "/tmp/unused",
     api.base,
@@ -647,7 +693,7 @@ test("dormant tact: a closed entry and a closed or abandoned status end the slee
   assert.equal(closed.why, "dormant_case_closed");
   api.state.entries = [entry(9, "invite", { to_karta_node_id: KARTA })];
   api.state.status = "abandoned";
-  const abandoned = sleepingRow();
+  const abandoned = sleepingRow({ harness: "pi" });
   await stepDormant(
     "/tmp/unused",
     api.base,
@@ -836,7 +882,9 @@ test("dormant tact: the window and gone launcher end, while a taken slot holds",
       entry(10, "said", { to_standing_id: SEAT }),
     ],
   });
+  // The window ends a headless harness's sleep; a dsh run has none (#5042, #10995 v15).
   const past = sleepingRow({
+    harness: "pi",
     dormant: { ...sleepingRow().dormant, since: "2026-10-01T00:00:00Z" },
   });
   const said = await stepDormant(
@@ -852,6 +900,22 @@ test("dormant tact: the window and gone launcher end, while a taken slot holds",
   assert.equal(past.state, "ended");
   assert.equal(past.why, "dormant_window");
   assert.ok(said.join("; ").includes("dormant_window"));
+  const oldDsh = sleepingRow({
+    dormant: { ...sleepingRow().dormant, since: "2026-10-01T00:00:00Z" },
+  });
+  const stub = launchStub();
+  await stepDormant(
+    await dormantDir(t, { k: oldDsh }),
+    api.base,
+    "key",
+    { k: oldDsh },
+    launchers(),
+    undefined,
+    AWAKE_NOW,
+    stub.run,
+  );
+  assert.notEqual(oldDsh.why, "dormant_window", "no window ends a dsh sleep");
+  assert.equal(stub.calls.length, 1, "the word wakes it however long it slept");
   // The slot is taken by another live run of the same launcher: the waking word waits.
   const sleeping = sleepingRow();
   const busy = {

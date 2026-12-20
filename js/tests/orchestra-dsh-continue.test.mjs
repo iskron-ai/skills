@@ -48,7 +48,16 @@ const seatSignal = (n) => ({
   standing: SEAT,
 });
 
-test("dsh: a clean exit with only completed work ends and removes the tree", async (t) => {
+/** The platform's composition on the raised tape (#5042, #6010): the seat left its cases, then
+ * stayed empty across its wakes — «to stop» (idle_due). */
+const idleSignals = (n, from = 2) => [
+  { ...seatSignal(n), cursor: `s-${n}-${from}`, n: from, cause: "left", rooms: [] },
+  { ...seatSignal(n), cursor: `s-${n}-${from + 1}`, n: from + 1, cause: "idle_due", rooms: [] },
+];
+
+// A dsh run is retired as a live raised agent (#5042, #10995 v15): no share judgment ends it —
+// it sleeps until the platform's idle_due, then the stop order composition_empty ends it.
+test("dsh: a clean exit with only completed work sleeps until idle_due, then ends and removes the tree", async (t) => {
   const n = 141;
   const done = {
     ...openShare(n),
@@ -66,7 +75,11 @@ test("dsh: a clean exit with only completed work ends and removes the tree", asy
   assert.match((await o.step()).out, /launched/);
   await o.queue([], [seatSignal(n)]);
   await o.step();
+  await o.until(n, (r) => r.state === "dormant", 30_000);
+  await o.queue([], idleSignals(n));
+  assert.match((await o.step()).out, new RegExp(`invite ${n}: dormant_composition_empty`));
   const ended = await o.until(n, (r) => r.state === "ended" && r.tree?.state === "removed", 30_000);
+  assert.equal(ended.why, "dormant_composition_empty");
   assert.equal(existsSync(ended.worktree), false);
   assert.equal(o.dshCalls().length, 1);
 });
@@ -118,26 +131,26 @@ test("dsh: a clean exit sleeps while the case is open; a said to the call's seat
   assert.equal(again.tree.state, "ready");
 });
 
-test("dsh: a closed case ends the sleep, no continuation, the tree goes", async (t) => {
+test("dsh: a closed case alone does not end the sleep; the platform's idle_due does, the tree goes", async (t) => {
   const { o } = await asleep(t, 41);
   await o.room("closed", [inviteEntry(41)]);
   await o.step();
+  assert.equal(o.run(41).state, "dormant", "a closed case is no end of a dsh sleep (#5042)");
+  await o.queue([], idleSignals(41));
+  await o.step();
   const ended = await o.until(41, (r) => r.state === "ended");
-  assert.equal(ended.why, "dormant_case_closed");
+  assert.equal(ended.why, "dormant_composition_empty");
   await o.until(41, (r) => r.tree?.state === "removed");
   assert.equal(existsSync(ended.worktree), false);
   assert.equal(o.dshCalls().length, 1, "no continuation was launched");
 });
 
-test("dsh: the dormant window lapses into an ended run and the ordinary tree cleanup", async (t) => {
+test("dsh: no dormant window — a word long past it wakes the same session", async (t) => {
   const { o } = await asleep(t, 51, { env: { ISKRON_ORCHESTRA_DORMANT_WINDOW_MS: "100" } });
   await new Promise((d) => setTimeout(d, 300));
   await o.room("open", [inviteEntry(51), said(52, SEAT)]);
-  await o.step();
-  const ended = await o.until(51, (r) => r.state === "ended");
-  assert.equal(ended.why, "dormant_window");
-  await o.until(51, (r) => r.tree?.state === "removed");
-  assert.equal(o.dshCalls().length, 1, "a word past the window does not wake");
+  assert.match((await o.step()).out, /invite 51: dormant_woken_52, launched/);
+  assert.equal(o.dshCalls().length, 2, "a word past the old window wakes (#5042)");
 });
 
 test("dsh: a said to another seat does not wake; the cursor moves past it", async (t) => {
@@ -255,12 +268,12 @@ test("dsh: a failed continuation rolls the whole sleep back — a later close st
   assert.equal(kept.tree.exit, row.tree.exit, "the slept life's exit proof returns with it");
   assert.deepEqual(kept.process_end, row.process_end, "the slept life's process end returns too");
   assert.equal(kept.stop_outcome, row.stop_outcome);
-  // The case then closes: the ordinary end and cleanup must still take the tree — no launch
-  // happens, so the broken binary needs no mending.
-  await o.room("closed", [inviteEntry(131)]);
+  // The platform then retires it (idle_due): the ordinary end and cleanup must still take the
+  // tree — no launch happens, so the broken binary needs no mending.
+  await o.queue([], idleSignals(131));
   await o.step();
   const ended = await o.until(131, (r) => r.state === "ended");
-  assert.equal(ended.why, "dormant_case_closed");
+  assert.equal(ended.why, "dormant_composition_empty");
   await o.until(131, (r) => r.tree?.state === "removed");
   assert.equal(existsSync(ended.worktree), false);
 });

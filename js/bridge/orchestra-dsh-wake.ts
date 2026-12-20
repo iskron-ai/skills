@@ -9,7 +9,9 @@ import type { Run } from "./orchestra-runs.ts";
  * uuid, an answer to the seat's own ask; a left of the seat with reason revoked ends it. */
 type Verdict = { wake: CaseEntry } | { end: string; cursor: number } | { cursor: number };
 
-export function judge(entries: CaseEntry[], from: number, r: Run): Verdict {
+/** `closedEnds` — a closed entry ends the sleep; a dsh run's other open cases keep it
+ * (orchestra-dsh-cases.ts), and the entry only moves the cursor. */
+export function judge(entries: CaseEntry[], from: number, r: Run, closedEnds = true): Verdict {
   const seats = new Set(r.dormant?.seats ?? []);
   const karta = r.dormant?.karta;
   const wakes = wakesBy(seats, karta, r.dormant?.asks ?? {}, entries);
@@ -27,7 +29,8 @@ export function judge(entries: CaseEntry[], from: number, r: Run): Verdict {
       continue;
     }
     if (e.kind === "closed") {
-      end ??= { code: "dormant_case_closed", n: e.n };
+      if (closedEnds) end ??= { code: "dormant_case_closed", n: e.n };
+      else cursor = Math.max(cursor, e.n);
       continue;
     }
     if (e.kind === "left" && e.author_standing_id && seats.has(e.author_standing_id)) {

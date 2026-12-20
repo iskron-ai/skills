@@ -29,6 +29,8 @@ export interface Park {
   holder: Holder;
   /** The launch pair the session stood for: the run's row is found by it before its seat binds. */
   pair: { invite: number; room: string };
+  /** Our own composition order on the seat is coming (orchestra-quench.ts). */
+  ownStop?: boolean;
 }
 
 const parks = new Map<string, Park>();
@@ -69,6 +71,8 @@ function onRaw(p: Park, path: string, raw: string): void {
       );
     return;
   }
+  // Our own composition order (orchestra-quench.ts) is no hand's: the seat ends by its token.
+  if (f?.type === "stop" && p.ownStop) return;
   // A stop order or the seat ended: a hand ends the sleep, nobody here carries the order.
   if (f?.type === "stop" || f?.type === "standing_ended")
     return void ended(p, path, "stopped", true);
@@ -105,6 +109,11 @@ export function parkSeat(
 
 export const parkOf = (standing: string | null | undefined): Park | undefined =>
   standing ? parks.get(standing) : undefined;
+
+export function expectOwnStop(standing: string): void {
+  const p = parks.get(standing);
+  if (p) p.ownStop = true;
+}
 
 /** Let the seat go: for a continuation the spool stays for the returning session; for an end
  * (`drop`) it goes. Answers the words it took. */

@@ -53,10 +53,22 @@ export const PAIR_SPENT = "dormant_pair_spent";
  * another seat, or no live pair left (PAIR_SPENT) — the code the call ends with; the read's
  * refusal rides out as thrown.
  */
-export async function pairFor(base: string, token: string, r: Run): Promise<string | null> {
-  const revoked = await seatRevoked(base, token, r.room, r.invite, r.dormant?.karta ?? undefined, [
-    r,
-  ]);
+export async function pairFor(
+  base: string,
+  token: string,
+  r: Run,
+  all: readonly Run[] = [r],
+): Promise<string | null> {
+  // The revoke is judged against the whole registry, as the raise judges it (case №6685 [34]):
+  // an earlier run's seat of the role, ended by its own end, is no person's revoke of the role.
+  const revoked = await seatRevoked(
+    base,
+    token,
+    r.room,
+    r.invite,
+    r.dormant?.karta ?? undefined,
+    all.includes(r) ? all : [r, ...all],
+  );
   if (revoked && revoked !== "seat_revoked") throw new Error(revoked);
   if (revoked) return revoked;
   const { entries } = await readCaseHistory(base, token, r.room, Math.max(0, r.invite - 1));

@@ -160,6 +160,33 @@ test("dsh park: a revoked seat ends the sleep — nothing wakes into it", async 
   assert.equal(o.dshCalls().length, 1, "no continuation");
 });
 
+// #5042: the platform's idle_due on the raised tape retires the sleeping run — the stop order
+// composition_empty goes, and the parked seat ends by its own token (nobody runs to confirm it).
+test("dsh park: idle_due retires the sleeping run — composition_empty order, the parked seat ends by its token", async (t) => {
+  const n = 461;
+  const { o, seat } = await asleepSeated(t, n);
+  const sig = (i, cause) => ({
+    id: `s${i}`,
+    cursor: `c${i}`,
+    n: i,
+    standing: seat,
+    spawned_for: { invite: n, room: ROOM },
+    room: { id: ROOM },
+    rooms: [],
+    cause,
+  });
+  await o.queue([], [sig(2, "left"), sig(3, "idle_due")]);
+  const out = (await o.step()).out;
+  assert.match(out, new RegExp(`invite ${n}: dormant_composition_empty`), out);
+  const stops = o.fake.state.orders.human.filter((h) => h.method === "POST" && h.id === seat);
+  assert.equal(stops[0]?.body.reason_code, "composition_empty", JSON.stringify(stops));
+  assert.equal(o.run(n).state, "ended");
+  assert.ok(
+    notices(o).some((e) => e.reason === "harness_session_deleted"),
+    JSON.stringify(o.fake.state.endEvents),
+  );
+});
+
 // №6685 [18]–[22]: the platform revoked the seat, invited the role ownerless [19], the lead
 // withdrew it [20], and an ask to the role [22] woke the sleep into the spent pair: 422 three
 // times. Now the sleep ends on the spent pair, no continuation (journal only, no real seat).

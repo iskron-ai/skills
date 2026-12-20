@@ -92,20 +92,16 @@ test("dsh clean exit with an open partial: no stop order is sent, the row sleeps
   assert.equal(own.order_id, undefined);
 });
 
-// No stop order follows a gone process (#12941, LAB on 412b0b68): its seat goes by the seat's own
-// revoke (orchestra-own-end-clean.test.mjs); this row's seat session is not known — nothing goes.
-test("dsh clean exit without a share: no exit stop, the row ends (#12863, #12941)", async (t) => {
+// No stop order follows a gone process (#12941); and no share is judged for a dsh run — it sleeps
+// until the platform's composition signal retires it (#5042, #10995 v15).
+test("dsh clean exit without a share: no exit stop, the row sleeps (#12863, #12941, #5042)", async (t) => {
   const f = await exited(t);
   const a = await api(t, { entries: [invite] });
   await observeExec(f.auth, a.url, "synthetic");
   assert.deepEqual(a.stops, []);
   const own = readRuns(f.auth).own;
-  assert.equal(own.state, "ended", JSON.stringify(own));
-  assert.equal(own.own_revoke, "no_seat_session");
-  assert.deepEqual((({ open, why }) => ({ open, why }))(own.share_judgment ?? {}), {
-    open: false,
-    why: "no line",
-  });
+  assert.equal(own.state, "dormant", JSON.stringify(own));
+  assert.equal(own.share_judgment?.open, true);
 });
 
 const ownStop = {
