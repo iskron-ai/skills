@@ -34,6 +34,9 @@ export interface Run {
     /** The waking word whose continuations failed after the harness started, and how many
      * times in a row (orchestra-wake-fail.ts, #12946). */
     wake_fails?: { word: number; count: number };
+    /** Words the parked seat took (dshpark.ts, #13573) not yet handed to a launched
+     * continuation: a refused launch keeps them, and the next tact wakes on them again. */
+    seat_words?: number;
   };
   tree?: RunTree;
   exec?: {

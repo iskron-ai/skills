@@ -84,6 +84,8 @@ export interface OrchestraWords {
   dshBrief: (realm: string, karta: number, room: string, narrowMode?: NarrowBriefMode) => string;
   /** Бриф продолжения дремоты (#10995): слово в деле поднимает ту же сессию dsh. */
   dshContinue: (room: string, n: number, narrowMode?: NarrowBriefMode) => string;
+  /** Бриф продолжения по слову месту (#13573): words — слов, пришедших запаркованному месту. */
+  dshContinueSeat: (room: string, words: number, narrowMode?: NarrowBriefMode) => string;
   /** Сухой такт: rows — строки по зовам через перевод строки (может быть пуст). */
   plan: (rows: string) => string;
   /** Сухой такт: зов был бы поднят этой командой. */
@@ -122,6 +124,14 @@ const HEADLESS_CONTINUITY_RU =
   "Не запускай сторож watchdog-exit (сессию будит демон оркестратора), не взводи многоминутные таймеры schedule (и не опрашивай субагентов серией schedule без TimerCondition) и не завершай ход промежуточной текстовой сводкой при незаблокированной работе: после строки partial сразу вызывай следующий инструмент вплоть до финального исхода ok или блокирующей карточки ask.";
 const HEADLESS_CONTINUITY_EN =
   "Do not start watchdog-exit (the orchestrator daemon wakes the session), do not arm multi-minute schedule timers (or poll subagents with repeated schedule timers without TimerCondition), and do not end the turn with an intermediate text summary while unblocked work remains: right after a partial line immediately call the next tool until the final ok outcome or a blocking ask card.";
+// A question kept in the turn's text reaches nobody once the turn ends, and a person's channel
+// reply cannot wake a sleeping run — a person never writes into cases, the card's answer lands in
+// the case and wakes it (graph @nks/nks-dev, #13573; case №6685, the owner's word): every brief of
+// a bridge-raised agent and its continuation carries it.
+const SENT_RU = (brief: string): string =>
+  `${brief} К человеку, чей ответ нужен, обращайся только карточкой ask в своём деле (karta и standing человека, с рекомендацией), никогда словом в канал: человек не пишет в дела и ответ каналом не будит спящий зов, а ответ карточки ложится в дело и будит его. Не кончай ход на вопросе человеку или роли, не отправив его так.`;
+const SENT_EN = (brief: string): string =>
+  `${brief} Address a person whose answer you need only by an ask card in your case (the person's karta and standing, with a recommendation), never by a direct channel message: a person never writes into cases and a channel reply cannot wake a sleeping run, while the card's answer lands in the case and wakes it. Never end a turn on a question to a person or a role without having sent it that way.`;
 
 export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
   ru: {
@@ -198,21 +208,29 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
             ? `Скилл collab: ${tool("stand")}, затем ${tool("collab")} в ${room}.`
             : `Сначала: ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
     dshBrief: (realm, karta, room, narrowMode) =>
-      narrowMode === "oracle_collab"
-        ? `start ${realm} #${karta} дело ${room}. Узкий режим: сразу загрузи скиллы oracle, work и collab (дверь ${PRODUCT} не грузи). Если плагин харнеса уже занял место на старте (системный промпт уже называет занятое место), повторно вызывать ${tool("stand")} для посадки не нужно; иначе один раз вызови ${tool("stand")}(realm="${realm}", karta="#${karta}") и никогда не передавай пустые заглушки вроде spawned_for={invite:0,room:""}. Вход в дело ${room} — в два отдельных вызова ${tool("collab")}: (1) первым вызовом войди (join) в дело ${room} и прочитай сводку гроссбуха и свою открытую карточку-поручение с её именованной темой/ключом предмета (не отвечай на карточку в том же вызове и не вызывай оракула); (2) убедившись, что твоё место числится в участниках дела (если первый вызов оборвался до join — повтори join), вторым вызовом ${tool("collab")} прими поручение (take — «беру») по реальному имени темы/ключа предмета из сводки гроссбуха, пересказав взятый объём и способ проверки своими словами (никогда не передавай числовой номер сообщения [N] строкой ключа, не повторяй join, не перечитывай всю историю журнала и не дублируй take строкой partial). ${ORACLE_TOPOLOGY_RU} ${HEADLESS_CONTINUITY_RU}`
-        : narrowMode === "oracle_case"
-          ? `start ${realm} #${karta} дело ${room}. Узкий режим: сразу загрузи скиллы oracle и work (дверь ${PRODUCT} не грузи). Если плагин харнеса уже занял место на старте (системный промпт уже называет занятое место), повторно вызывать ${tool("stand")} для посадки не нужно; иначе один раз вызови ${tool("stand")}(realm="${realm}", karta="#${karta}"), никогда не передавая пустые заглушки вроде spawned_for={invite:0,room:""}, и войди в дело ${tool("case")}(action="join", realm="${realm}", room="${room}"). ${ORACLE_TOPOLOGY_RU} ${HEADLESS_CONTINUITY_RU}`
-          : narrowMode === "graph_collab"
-            ? `start ${realm} #${karta} дело ${room}. Сначала займи своё место по «Старту» (${tool("stand")}), загрузи скилл collab и войди в дело ${room} через ${tool("collab")}. ${HEADLESS_CONTINUITY_RU}`
-            : `start ${realm} #${karta} дело ${room}. Сначала — своё место по «Старту», затем ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
+      SENT_RU(
+        narrowMode === "oracle_collab"
+          ? `start ${realm} #${karta} дело ${room}. Узкий режим: сразу загрузи скиллы oracle, work и collab (дверь ${PRODUCT} не грузи). Если плагин харнеса уже занял место на старте (системный промпт уже называет занятое место), повторно вызывать ${tool("stand")} для посадки не нужно; иначе один раз вызови ${tool("stand")}(realm="${realm}", karta="#${karta}") и никогда не передавай пустые заглушки вроде spawned_for={invite:0,room:""}. Вход в дело ${room} — в два отдельных вызова ${tool("collab")}: (1) первым вызовом войди (join) в дело ${room} и прочитай сводку гроссбуха и свою открытую карточку-поручение с её именованной темой/ключом предмета (не отвечай на карточку в том же вызове и не вызывай оракула); (2) убедившись, что твоё место числится в участниках дела (если первый вызов оборвался до join — повтори join), вторым вызовом ${tool("collab")} прими поручение (take — «беру») по реальному имени темы/ключа предмета из сводки гроссбуха, пересказав взятый объём и способ проверки своими словами (никогда не передавай числовой номер сообщения [N] строкой ключа, не повторяй join, не перечитывай всю историю журнала и не дублируй take строкой partial). ${ORACLE_TOPOLOGY_RU} ${HEADLESS_CONTINUITY_RU}`
+          : narrowMode === "oracle_case"
+            ? `start ${realm} #${karta} дело ${room}. Узкий режим: сразу загрузи скиллы oracle и work (дверь ${PRODUCT} не грузи). Если плагин харнеса уже занял место на старте (системный промпт уже называет занятое место), повторно вызывать ${tool("stand")} для посадки не нужно; иначе один раз вызови ${tool("stand")}(realm="${realm}", karta="#${karta}"), никогда не передавая пустые заглушки вроде spawned_for={invite:0,room:""}, и войди в дело ${tool("case")}(action="join", realm="${realm}", room="${room}"). ${ORACLE_TOPOLOGY_RU} ${HEADLESS_CONTINUITY_RU}`
+            : narrowMode === "graph_collab"
+              ? `start ${realm} #${karta} дело ${room}. Сначала займи своё место по «Старту» (${tool("stand")}), загрузи скилл collab и войди в дело ${room} через ${tool("collab")}. ${HEADLESS_CONTINUITY_RU}`
+              : `start ${realm} #${karta} дело ${room}. Сначала — своё место по «Старту», затем ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
+      ),
     dshContinue: (room, n, narrowMode) =>
-      narrowMode === "oracle_collab"
-        ? `Продолжение зова (узкий режим — скиллы oracle, work, collab): в деле ${room} новая запись [${n}] для тебя — проверь место через ${tool("stand")}, сверь сводку гроссбуха и запиши исход своей доли по точному имени ключа через ${tool("collab")}. ${ORACLE_TOPOLOGY_RU} ${HEADLESS_CONTINUITY_RU}`
-        : narrowMode === "oracle_case"
-          ? `Продолжение зова (узкий режим — скиллы oracle, work): в деле ${room} новая запись [${n}] для тебя — проверь место через ${tool("stand")}, прочти дело через ${tool("case")} и доведи свою долю до исхода строки. ${ORACLE_TOPOLOGY_RU} ${HEADLESS_CONTINUITY_RU}`
-          : narrowMode === "graph_collab"
-            ? `Продолжение зова (скилл collab): в деле ${room} новая запись [${n}] для тебя — проверь место через ${tool("stand")}, сверь сводку гроссбуха и доведи свою долю до исхода через ${tool("collab")}. ${HEADLESS_CONTINUITY_RU}`
-            : `Продолжение зова: в деле ${room} новая запись [${n}] для тебя — встань на место, прочти дело и доведи свою долю до исхода строки.`,
+      SENT_RU(
+        narrowMode === "oracle_collab"
+          ? `Продолжение зова (узкий режим — скиллы oracle, work, collab): в деле ${room} новая запись [${n}] для тебя — проверь место через ${tool("stand")}, сверь сводку гроссбуха и запиши исход своей доли по точному имени ключа через ${tool("collab")}. ${ORACLE_TOPOLOGY_RU} ${HEADLESS_CONTINUITY_RU}`
+          : narrowMode === "oracle_case"
+            ? `Продолжение зова (узкий режим — скиллы oracle, work): в деле ${room} новая запись [${n}] для тебя — проверь место через ${tool("stand")}, прочти дело через ${tool("case")} и доведи свою долю до исхода строки. ${ORACLE_TOPOLOGY_RU} ${HEADLESS_CONTINUITY_RU}`
+            : narrowMode === "graph_collab"
+              ? `Продолжение зова (скилл collab): в деле ${room} новая запись [${n}] для тебя — проверь место через ${tool("stand")}, сверь сводку гроссбуха и доведи свою долю до исхода через ${tool("collab")}. ${HEADLESS_CONTINUITY_RU}`
+              : `Продолжение зова: в деле ${room} новая запись [${n}] для тебя — встань на место, прочти дело и доведи свою долю до исхода строки.`,
+      ),
+    dshContinueSeat: (room, words, narrowMode) =>
+      SENT_RU(
+        `Продолжение зова: пока ты спал, твоему месту пришло слов: ${words} — они придут тебе с места${narrowMode ? ` (узкий режим: скиллы ${narrowMode === "graph_collab" ? "collab" : narrowMode === "oracle_case" ? "oracle, work" : "oracle, work, collab"})` : ""}. Встань на прежнее место, ответь на них и доведи свою долю в деле ${room} до исхода строки.`,
+      ),
     plan: (rows) =>
       `сухой такт — ничего не поднято, не приказано и не сдвинуто (Orca не спрошена):${rows ? `\n${rows}` : " зовов нет"}`,
     planLaunch: (argv) => `поднял бы: ${argv}`,
@@ -314,21 +332,29 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
             ? `Skill collab: ${tool("stand")}, then ${tool("collab")} in ${room}.`
             : `First: ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
     dshBrief: (realm, karta, room, narrowMode) =>
-      narrowMode === "oracle_collab"
-        ? `start ${realm} #${karta} case ${room}. Narrow mode: immediately load skills oracle, work, and collab (do not load the ${PRODUCT} door). If the harness plugin already took your seat at startup (the system prompt already names the taken seat), do not call ${tool("stand")} again for seating; otherwise call ${tool("stand")}(realm="${realm}", karta="#${karta}") once and never pass empty placeholders like spawned_for={invite:0,room:""}. Enter case ${room} in two separate ${tool("collab")} calls: (1) first call — enter (join) case ${room} and read the ledger summary and your open assignment card with its named subject theme/key (do not answer the card in the same call and do not call the oracle); (2) after confirming your seat is listed in the case members (if the first call timed out before join, join first), in a second ${tool("collab")} call accept (take) the assignment on its actual named subject theme/key from the ledger summary, restating the accepted scope and verification in your own words (never pass a numeric message ID [N] as a key string, do not repeat join, do not re-read full case history, and do not add a duplicate partial line). ${ORACLE_TOPOLOGY_EN} ${HEADLESS_CONTINUITY_EN}`
-        : narrowMode === "oracle_case"
-          ? `start ${realm} #${karta} case ${room}. Narrow mode: immediately load skills oracle and work (do not load the ${PRODUCT} door). If the harness plugin already took your seat at startup (the system prompt already names the taken seat), do not call ${tool("stand")} again for seating; otherwise call ${tool("stand")}(realm="${realm}", karta="#${karta}") once (never pass empty placeholders like spawned_for={invite:0,room:""}), and join via ${tool("case")}(action="join", realm="${realm}", room="${room}"). ${ORACLE_TOPOLOGY_EN} ${HEADLESS_CONTINUITY_EN}`
-          : narrowMode === "graph_collab"
-            ? `start ${realm} #${karta} case ${room}. First take your seat by the Start (${tool("stand")}), load skill collab, and enter case ${room} via ${tool("collab")}. ${HEADLESS_CONTINUITY_EN}`
-            : `start ${realm} #${karta} case ${room}. First your seat by the Start, then ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
+      SENT_EN(
+        narrowMode === "oracle_collab"
+          ? `start ${realm} #${karta} case ${room}. Narrow mode: immediately load skills oracle, work, and collab (do not load the ${PRODUCT} door). If the harness plugin already took your seat at startup (the system prompt already names the taken seat), do not call ${tool("stand")} again for seating; otherwise call ${tool("stand")}(realm="${realm}", karta="#${karta}") once and never pass empty placeholders like spawned_for={invite:0,room:""}. Enter case ${room} in two separate ${tool("collab")} calls: (1) first call — enter (join) case ${room} and read the ledger summary and your open assignment card with its named subject theme/key (do not answer the card in the same call and do not call the oracle); (2) after confirming your seat is listed in the case members (if the first call timed out before join, join first), in a second ${tool("collab")} call accept (take) the assignment on its actual named subject theme/key from the ledger summary, restating the accepted scope and verification in your own words (never pass a numeric message ID [N] as a key string, do not repeat join, do not re-read full case history, and do not add a duplicate partial line). ${ORACLE_TOPOLOGY_EN} ${HEADLESS_CONTINUITY_EN}`
+          : narrowMode === "oracle_case"
+            ? `start ${realm} #${karta} case ${room}. Narrow mode: immediately load skills oracle and work (do not load the ${PRODUCT} door). If the harness plugin already took your seat at startup (the system prompt already names the taken seat), do not call ${tool("stand")} again for seating; otherwise call ${tool("stand")}(realm="${realm}", karta="#${karta}") once (never pass empty placeholders like spawned_for={invite:0,room:""}), and join via ${tool("case")}(action="join", realm="${realm}", room="${room}"). ${ORACLE_TOPOLOGY_EN} ${HEADLESS_CONTINUITY_EN}`
+            : narrowMode === "graph_collab"
+              ? `start ${realm} #${karta} case ${room}. First take your seat by the Start (${tool("stand")}), load skill collab, and enter case ${room} via ${tool("collab")}. ${HEADLESS_CONTINUITY_EN}`
+              : `start ${realm} #${karta} case ${room}. First your seat by the Start, then ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
+      ),
     dshContinue: (room, n, narrowMode) =>
-      narrowMode === "oracle_collab"
-        ? `Call continuation (narrow mode — skills oracle, work, collab): case ${room} has a new entry [${n}] for you — ensure your seat via ${tool("stand")}, read the ledger summary, and record your share's outcome on the exact named key via ${tool("collab")}. ${ORACLE_TOPOLOGY_EN} ${HEADLESS_CONTINUITY_EN}`
-        : narrowMode === "oracle_case"
-          ? `Call continuation (narrow mode — skills oracle, work): case ${room} has a new entry [${n}] for you — ensure your seat via ${tool("stand")}, read the case via ${tool("case")}, and bring your share of the row to its outcome. ${ORACLE_TOPOLOGY_EN} ${HEADLESS_CONTINUITY_EN}`
-          : narrowMode === "graph_collab"
-            ? `Call continuation (skill collab): case ${room} has a new entry [${n}] for you — ensure your seat via ${tool("stand")}, read the ledger summary, and bring your share to its outcome via ${tool("collab")}. ${HEADLESS_CONTINUITY_EN}`
-            : `Call continuation: case ${room} has a new entry [${n}] for you — take your seat, read the case and bring your share of the row to its outcome.`,
+      SENT_EN(
+        narrowMode === "oracle_collab"
+          ? `Call continuation (narrow mode — skills oracle, work, collab): case ${room} has a new entry [${n}] for you — ensure your seat via ${tool("stand")}, read the ledger summary, and record your share's outcome on the exact named key via ${tool("collab")}. ${ORACLE_TOPOLOGY_EN} ${HEADLESS_CONTINUITY_EN}`
+          : narrowMode === "oracle_case"
+            ? `Call continuation (narrow mode — skills oracle, work): case ${room} has a new entry [${n}] for you — ensure your seat via ${tool("stand")}, read the case via ${tool("case")}, and bring your share of the row to its outcome. ${ORACLE_TOPOLOGY_EN} ${HEADLESS_CONTINUITY_EN}`
+            : narrowMode === "graph_collab"
+              ? `Call continuation (skill collab): case ${room} has a new entry [${n}] for you — ensure your seat via ${tool("stand")}, read the ledger summary, and bring your share to its outcome via ${tool("collab")}. ${HEADLESS_CONTINUITY_EN}`
+              : `Call continuation: case ${room} has a new entry [${n}] for you — take your seat, read the case and bring your share of the row to its outcome.`,
+      ),
+    dshContinueSeat: (room, words, narrowMode) =>
+      SENT_EN(
+        `Call continuation: while you slept, your seat got ${words} word(s) — they come to you from the seat${narrowMode ? ` (narrow mode: skills ${narrowMode === "graph_collab" ? "collab" : narrowMode === "oracle_case" ? "oracle, work" : "oracle, work, collab"})` : ""}. Take your same seat, answer them and bring your share in case ${room} to its outcome.`,
+      ),
     plan: (rows) =>
       `dry run — nothing launched, ordered or moved (Orca not asked):${rows ? `\n${rows}` : " no invites"}`,
     planLaunch: (argv) => `would launch: ${argv}`,

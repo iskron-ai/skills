@@ -87,14 +87,17 @@ test("#13217 & #13218: dshBrief/dshContinue keep graph_collab free of oracle and
   const skill = (name) => readFileSync(join(ROOT, "skills", name, "SKILL.md"), "utf8");
   const REALM = "@nks/nks-dev";
   const ROOM = "c5a38abb-a249-4e32-8b9f-2b6723eaab03";
+  // The rule of a person only by an ask card closes every brief (#13573; skill-iter1 holds its text).
+  const sent = (l) => ORCHESTRA[l].dshBrief(REALM, 931, ROOM).replace(/^.*?\)\.(?= )/, "");
   assert.equal(
     ORCHESTRA.ru.dshBrief(REALM, 931, ROOM),
-    `start ${REALM} #931 дело ${ROOM}. Сначала — своё место по «Старту», затем iskron_case(action="join", realm="${REALM}", room="${ROOM}").`,
+    `start ${REALM} #931 дело ${ROOM}. Сначала — своё место по «Старту», затем iskron_case(action="join", realm="${REALM}", room="${ROOM}").${sent("ru")}`,
   );
   assert.equal(
     ORCHESTRA.en.dshBrief(REALM, 931, ROOM),
-    `start ${REALM} #931 case ${ROOM}. First your seat by the Start, then iskron_case(action="join", realm="${REALM}", room="${ROOM}").`,
+    `start ${REALM} #931 case ${ROOM}. First your seat by the Start, then iskron_case(action="join", realm="${REALM}", room="${ROOM}").${sent("en")}`,
   );
+  assert.match(sent("en"), /^ Address a person whose answer you need only by an ask card/);
   for (const mode of ["oracle_collab", "oracle_case"]) {
     assert.match(
       ORCHESTRA.ru.dshBrief(REALM, 931, ROOM, mode),

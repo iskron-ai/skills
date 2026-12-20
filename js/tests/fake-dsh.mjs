@@ -45,6 +45,17 @@ if (!unproven)
     JSON.stringify({ type: "session", sessionId: id, cwd: process.cwd() }) + "\n",
   );
 if (unproven) process.on("SIGTERM", () => {});
+// FAKE_DSH_SEAT — as dsh's MCP child bridge stands the call's role (#13573): the built bridge
+// (FAKE_SEAT_BRIDGE) joins the probe's daemon (FAKE_DSH_AUTH_DIR) naming this dsh session, and
+// stands the role by FAKE_SEAT_NAME; it ends with this process at the turn's end.
+if (process.env.FAKE_DSH_SEAT && !unproven && mode === "ok") {
+  const { seated } = await import("./fake-seat.mjs");
+  await seated(process.env.FAKE_SEAT_NAME || `dsh-${process.pid}`, {
+    ...process.env,
+    ISKRON_BRIDGE_AUTH_DIR: process.env.FAKE_DSH_AUTH_DIR,
+    ISKRON_HARNESS_SESSION: id,
+  });
+}
 if (mode === "hang") setInterval(() => {}, 1000);
 else if (mode === "crash") setTimeout(() => process.exit(5), 200);
 else
