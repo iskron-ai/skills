@@ -27,6 +27,7 @@ import {
   socketPathOf,
   standingsDirOf,
 } from "../shared/standings.ts";
+import { frameId } from "../shared/wake.ts";
 import { Backlog } from "./backlog.ts";
 import { CFG } from "./config.ts";
 import { closeServerKeeping, stampOf, unlinkOwned, writeOwned } from "./doorfiles.ts";
@@ -130,16 +131,6 @@ export interface DoorHooks {
   lateEvent: () => ChannelEvent | null;
   /** The local socket did not come up: a word to the doer. */
   onError: (text: string) => void;
-}
-
-/** Delivery metadata belongs to this local door, never to fields of the server frame. */
-export function frameEvent(raw: string, frame: Frame | null, seen: string): ChannelEvent {
-  return {
-    kind: "frame",
-    raw,
-    frame,
-    ...(isGraphInbox(frame) ? { seen, marks: deliveryKeys(frame) } : {}),
-  };
 }
 
 export class Door {
@@ -251,6 +242,17 @@ export class Door {
   push(raw: string, frame: Frame | null): void {
     this.ring.push({ raw, frame });
     if (this.ring.length > RING) this.ring.shift();
+  }
+
+  /** Message debt can outlive the socket that accepted it. Do not copy its hello. */
+  unmarkedMessages(excluded: ReadonlySet<string> = new Set()): { raw: string; frame: Frame }[] {
+    return this.ring
+      .concat(this.blockedGraph)
+      .filter((entry): entry is { raw: string; frame: Frame } => {
+        if (entry.frame?.type !== "message") return false;
+        const id = frameId(entry);
+        return !excluded.has(id) && !this.marks(id);
+      });
   }
 
   broadcast(ev: ChannelEvent): void {

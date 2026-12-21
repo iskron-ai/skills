@@ -15,7 +15,7 @@ import { test } from "node:test";
 
 import { bbWakePossible } from "../bridge/bbwake.ts";
 import { WakeFeed } from "../shared/wake.ts";
-import { sleep, textOf, waitFor, withMux } from "./mux-kit.mjs";
+import { daemonPids, sleep, textOf, waitFor, withMux } from "./mux-kit.mjs";
 import { graphPosed, roomFrame } from "./room-frames.mjs";
 import { states } from "./stoporder-kit.mjs";
 import { removeDir } from "./teardown-kit.mjs";
@@ -44,22 +44,31 @@ const readLines = (f) =>
  * A stand-in bb CLI: it records argv, the message from stdin and the BB_* environment
  * it got, then answers with the configured delivery and exit code.
  */
-function fakeCli(box, name, { exit = 0, delivery = "sent", err = "" } = {}) {
+function fakeCli(box, name, { exit = 0, delivery = "sent", err = "", block, logPath } = {}) {
   const path = join(box, name);
   const script = `#!${process.execPath}
-const { appendFileSync } = require("node:fs");
+const { appendFileSync, existsSync } = require("node:fs");
+const { setTimeout: sleep } = require("node:timers/promises");
+const log = ${JSON.stringify(logPath ?? "")} || process.env.FAKE_BB_LOG;
 let msg = "";
 process.stdin.on("data", (c) => (msg += c));
-process.stdin.on("end", () => {
+process.stdin.on("end", async () => {
+  const block = ${JSON.stringify(block ?? "")};
+  if (block && msg.includes(block)) {
+    appendFileSync(log + ".started", msg + "\\n");
+    while (!existsSync(log + ".release")) await sleep(10);
+  }
   const argv = process.argv.slice(2);
   appendFileSync(
-    process.env.FAKE_BB_LOG,
+    log,
     JSON.stringify({
       cli: process.argv[1],
       argv,
       thread: argv[2],
       mode: argv[4],
       msg,
+      exit: ${exit},
+      daemon: process.ppid,
       env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("BB_"))),
     }) + "\\n",
   );
@@ -389,8 +398,8 @@ const channelCall = (client, args) =>
 async function withBb(fn, cliOptions) {
   const box = mkdtempSync(join(tmpdir(), "bb-wake-"));
   try {
-    const log = join(box, "bb.log");
     const cli = fakeCli(box, "bb-probe", cliOptions);
+    const log = join(box, "bb.log");
     await withMux(
       async (ctx) => {
         const { session, mux, fake } = ctx;
@@ -413,6 +422,8 @@ async function withBb(fn, cliOptions) {
           seat,
           roundTrip,
           tells: () => readLines(log),
+          started: () => existsSync(`${log}.started`),
+          unblock: () => writeFileSync(`${log}.release`, ""),
           enableCli: () => fakeCli(box, "bb-probe"),
         });
       },
@@ -448,6 +459,38 @@ test("BB wake: only one terminal tell survives a stop with a slow accepted ACK",
     assert.doesNotMatch(tells()[0].msg, /ordinary work/);
     assert.doesNotMatch(seenText(dir), /bb-cut-frame/);
   });
+});
+
+test("BB wake: stop cancels an ordinary CLI child blocked before submission", async () => {
+  await withBb(
+    async ({ fake, mux, channel, seat, started, unblock, tells, dir }) => {
+      const id = seat(MAIN.name);
+      const order = "bb-running-stop";
+      await fake.control({
+        orders_ack_delay: { accepted: 500 },
+        stop_order: { id: order, standing_id: id, frame: false },
+      });
+      mux.say(MAIN.name, "blocked ordinary work", "bb-running-cut");
+      await waitFor("ordinary CLI blocked", started);
+      fake.state.orders.onAck = (orderId, ack) => {
+        if (orderId === order && ack.state === "accepted") unblock();
+      };
+      mux.inject(channel, {
+        type: "stop",
+        order_id: order,
+        standing_id: id,
+        by: "person",
+        ack_window_seconds: 60,
+      });
+      await waitFor("stop outcome", () => states(fake, order).includes("stopped"));
+      await waitFor("terminal tell", () =>
+        tells().some((t) => /end the work|работу кончи/.test(t.msg)),
+      );
+      assert.equal(tells().length, 1, "only the terminal submission makes it to BB");
+      assert.doesNotMatch(seenText(dir), /bb-running-cut/);
+    },
+    { block: "blocked ordinary work" },
+  );
 });
 
 test("BB wake: a transient tell failure replays exactly once on leave and return", async () => {
@@ -498,6 +541,105 @@ test("BB wake: rotating the primary socket keeps the secondary tap", async () =>
     assert.equal(tells().length, 1);
     assert.match(tells()[0].msg, /secondary after rotation/);
   });
+});
+
+for (const timing of ["burst", "failed tell", "in-flight success"]) {
+  test(`BB wake: primary rotation delivers exactly once (${timing})`, async () => {
+    const failing = timing === "failed tell";
+    await withBb(
+      async ({ client, dir, enableCli, journal, mux, started, unblock, tells }) => {
+        const id = "bb-rotate-frame";
+        const word = "work across primary rotation";
+        const chan = mux.say(MAIN.name, word, id);
+        await waitFor(
+          "acknowledged frame",
+          () => client.heard(id) && !mux.queues.get(chan)?.length,
+        );
+        if (failing) {
+          await waitFor("failed tell", () => journal().includes("frames left unmarked"));
+          enableCli();
+        }
+        if (timing === "in-flight success") await waitFor("CLI blocked", started);
+        assert.doesNotMatch(seenText(dir), new RegExp(id));
+        if (timing === "burst") assert.equal(tells().length, 0, "still in the burst window");
+        ok(await channelCall(client, { action: "connect", ...MAIN }), "primary rotates");
+        if (timing === "in-flight success") unblock();
+        await waitFor("one delivery mark after rotation", () => seenText(dir).includes(id), 2000);
+        await sleep(350);
+        const successes = tells().filter((t) => t.exit === 0);
+        assert.equal(successes.length, 1);
+        assert.match(successes[0].msg, new RegExp(word));
+      },
+      failing ? { exit: 1 } : { block: timing === "in-flight success" ? "work across" : undefined },
+    );
+  });
+}
+
+test("BB wake: reconnect after leave rearms both retained seats", async () => {
+  await withBb(async ({ client, dir, mux, channel, tells }) => {
+    ok(await client.stand(BESIDE), "secondary stands");
+    ok(await channelCall(client, { action: "leave", realm: REALM }), "leaves");
+    ok(await channelCall(client, { action: "connect", ...MAIN }), "primary reconnects");
+    assert.equal(mux.say(MAIN.name, "primary after reconnect", "bb-return-main"), channel);
+    assert.equal(mux.say(BESIDE.name, "secondary after reconnect", "bb-return-beside"), channel);
+    await waitFor("both seats marked", () =>
+      ["bb-return-main", "bb-return-beside"].every((id) => seenText(dir).includes(id)),
+    );
+    await sleep(350);
+    assert.equal(tells().length, 2);
+    for (const seat of ["primary", "secondary"])
+      assert.equal(tells().filter((t) => t.msg.includes(`${seat} after reconnect`)).length, 1);
+  });
+});
+
+test("BB wake: daemon handover inside the burst window delivers once on the successor", async () => {
+  const box = mkdtempSync(join(tmpdir(), "bb-wake-"));
+  try {
+    const log = join(box, "bb.log");
+    await withMux(
+      async ({ dir, fake, journal, mux, thin }) => {
+        const client = await thin("1", BB_INIT);
+        ok(await client.stand(MAIN), "main stands");
+        const [old] = await waitFor("first daemon", () => daemonPids(dir)[0] && daemonPids(dir));
+        const id = "bb-handover-frame";
+        const word = "work across daemon handover";
+        const chan = [...fake.state.channels.keys()][0];
+        await waitFor(
+          "main subscription and orders",
+          () => mux.subOf(chan) && fake.state.orders.reads,
+        );
+        assert.equal(mux.say(MAIN.name, word, id), chan);
+        await waitFor(
+          "acknowledged frame at the outgoing bridge",
+          () =>
+            client.all.some((m) => m.params?.data?.frame?.id === id) &&
+            !mux.queues.get(chan)?.length,
+        );
+        assert.deepEqual(readLines(log), [], "the outgoing burst has not fired");
+        process.kill(old, "SIGTERM");
+        await waitFor("successor daemon", () => daemonPids(dir).find((pid) => pid !== old), 20_000);
+        await waitFor("successor delivery mark", () => seenText(dir).includes(id), 6000).catch(
+          (e) => {
+            throw new Error(`${e.message}\n${journal()}\n${client.stderr}`, { cause: e });
+          },
+        );
+        await sleep(350);
+        const tells = readLines(log);
+        assert.equal(tells.length, 1);
+        assert.notEqual(tells[0].daemon, old);
+        assert.match(tells[0].msg, new RegExp(word));
+      },
+      {
+        own: false,
+        daemonEnv: {
+          BB_THREAD_ID: "thr_handover",
+          BB_CLI: fakeCli(box, "bb-handover", { logPath: log }),
+        },
+      },
+    );
+  } finally {
+    removeDir(box);
+  }
 });
 
 for (const own of [true, false]) {

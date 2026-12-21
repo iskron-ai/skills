@@ -111,12 +111,15 @@ export function bbBin(named?: string): string | null {
   return null;
 }
 
+export const BB_RUN_TIMEOUT_MS = 20_000;
+
 export function bbRun(
   bin: string,
   args: string[],
   stdinText?: string,
-  timeoutMs = 20_000,
+  timeoutMs = BB_RUN_TIMEOUT_MS,
   extraEnv: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<{ code: number | string; out: string; err: string }> {
   return new Promise((resolve) => {
     const env = Object.fromEntries(
@@ -131,6 +134,9 @@ export function bbRun(
       windowsHide: true,
       stdio: [stdinText !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
     });
+    const abort = (): void => void child.kill("SIGKILL");
+    if (signal?.aborted) abort();
+    else signal?.addEventListener("abort", abort, { once: true });
     let out = "";
     let err = "";
     let timedOut = false;
@@ -147,6 +153,7 @@ export function bbRun(
     });
     child.once("close", (code) => {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
       resolve({ code: timedOut ? "timeout" : (code ?? 1), out, err });
     });
     if (stdinText !== undefined && child.stdin) {

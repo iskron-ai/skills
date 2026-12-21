@@ -10,15 +10,21 @@ import { isAbsolute, resolve } from "node:path";
 import { envOf, scoped, sessionCwd } from "../shared/scope.ts";
 import { carryGraphMarks, noteSeen, seenIds } from "../shared/seen.ts";
 import { staleOf } from "../shared/stalebatch.ts";
-import { WakeFeed, wakeText } from "../shared/wake.ts";
+import { frameId, WakeFeed, wakeText } from "../shared/wake.ts";
 import { BB_CLI_ENV, BB_HOST_DAEMON_PORT_ENV, BB_SERVER_URL_ENV, bbThread } from "./bbrun.ts";
 import { notifiedClient } from "./client.ts";
 import { type ChannelEvent, type Door } from "./door.ts";
 import { isCut } from "./endedseats.ts";
-import { BB_ARCHIVED_OR_GONE_RE, BB_GONE_RE, bbBin, bbRun } from "./orchestra-bb.ts";
+import {
+  BB_ARCHIVED_OR_GONE_RE,
+  BB_GONE_RE,
+  BB_RUN_TIMEOUT_MS,
+  bbBin,
+  bbRun,
+} from "./orchestra-bb.ts";
 import { binOf, runnable } from "./orchestra-bin.ts";
 import { isOrchestraLaunch } from "./orchestra-launch.ts";
-import { whenOrdersRead } from "./ordergate.ts";
+import { heldIds, whenOrdersRead } from "./ordergate.ts";
 import { log } from "./streams.ts";
 
 /**
@@ -27,7 +33,6 @@ import { log } from "./streams.ts";
  * new turn. `auto` may steer a running turn, so it is not used for a bridge wake.
  */
 const TELL_MODE = "queue";
-const TELL_TIMEOUT_MS = 20_000;
 
 /** The bb CLI of this session: BB_CLI (possibly renamed by a wrapper), else bb on PATH. */
 export function bbCli(): string | null {
@@ -69,7 +74,7 @@ class TellQueue {
   private readonly items: Tell[] = [];
   private readonly bin: string;
   private readonly thread: string;
-  private running: { door: Door; result: Promise<void> } | null = null;
+  private running: { item: Tell; result: Promise<void>; abort: AbortController } | null = null;
   private stopped = false;
   constructor(bin: string, thread: string) {
     this.bin = bin;
@@ -83,10 +88,16 @@ class TellQueue {
     this.drain();
   }
 
-  /** A returned tap replays after its previous delivery has had a chance to mark the ring. */
-  afterTell(door: Door, replay: () => void): void {
-    if (this.running?.door === door) void this.running.result.then(replay);
-    else replay();
+  /** Includes an in-flight tell from any predecessor door of this seat. */
+  pending(key: string): Promise<void> | undefined {
+    return this.running?.item.owner.door.key === key ? this.running.result : undefined;
+  }
+
+  cut(key: string): void {
+    const running = this.running;
+    if (!running || running.item.terminal) return;
+    const runningKey = running.item.owner.door.key;
+    if (runningKey === key || isCut(runningKey)) running.abort.abort();
   }
 
   /** A consumer left: its waiting messages are not delivered (their frames stay unmarked). */
@@ -120,18 +131,24 @@ class TellQueue {
       item.done(true);
       return this.drain();
     }
+    const abort = new AbortController();
     const result = bbRun(
       this.bin,
       ["thread", "tell", this.thread, "--mode", TELL_MODE, "--message-file", "-", "--json"],
       item.text,
-      TELL_TIMEOUT_MS,
+      BB_RUN_TIMEOUT_MS,
       bbChildEnv(),
+      abort.signal,
     ).then((res) => {
       this.running = null;
       if (res.code === 0) {
         // In --json both delivery "sent" and "queued" are success: the message is in the
         // thread. A queued one is never sent again.
         item.done(true);
+        return this.drain();
+      }
+      if (abort.signal.aborted) {
+        item.done(false);
         return this.drain();
       }
       const said = `${res.err}\n${res.out}`;
@@ -147,7 +164,7 @@ class TellQueue {
       );
       this.drain();
     });
-    this.running = { door: item.owner.door, result };
+    this.running = { item, result, abort };
   }
 }
 
@@ -171,6 +188,7 @@ class BbWake {
   readonly door: Door;
   private readonly queue: TellQueue;
   private closed = false;
+  private replaying = true;
 
   constructor(door: Door, queue: TellQueue) {
     this.door = door;
@@ -188,16 +206,23 @@ class BbWake {
         note: (text) => log(text),
       },
     });
-    this.tap = (ev) => this.event(ev);
+    this.tap = (ev) => {
+      // Frames arriving before a predecessor settles are picked up by the same ring replay.
+      if (!this.replaying || ev.kind !== "frame" || ev.frame?.type !== "message") this.event(ev);
+    };
     door.taps.add(this.tap);
   }
 
   arm(): void {
-    this.queue.afterTell(this.door, () =>
+    const replay = (): void =>
       whenOrdersRead(() => {
-        if (!this.closed) this.door.replay(this.tap);
-      }),
-    );
+        if (this.closed) return;
+        this.replaying = false;
+        this.door.replay(this.tap);
+      });
+    const pending = this.queue.pending(this.door.key);
+    if (pending) void pending.then(replay);
+    else replay();
   }
 
   private tell(text: string, terminal = false): Promise<boolean> {
@@ -242,6 +267,7 @@ class BbWake {
       case "evicted":
         return this.stop(false);
       case "stopped":
+        this.queue.cut(this.door.key);
         this.stop(false);
         // Every door hears this event, but only the primary sends the terminal word.
         if (ev.key === this.door.key && ev.text) void this.tell(ev.text, true);
@@ -296,7 +322,33 @@ export function detachBbWake(door: Door): void {
   attached.get(door)?.stop(false);
 }
 
-export const cutBbWake = (door: Door): void => attached.get(door)?.discard();
+export function cutBbWake(door: Door): void {
+  const thread = bbThread();
+  if (thread) queues.get(thread)?.cut(door.key);
+  attached.get(door)?.discard();
+}
+
+/** Snapshot native replay debt before closing the doors; in-flight success still marks it. */
+export function bbHandover(doors: Door[]): (put: (raw: string) => void) => Promise<void> {
+  const thread = bbThread();
+  const queue = thread ? queues.get(thread) : undefined;
+  const gated = heldIds();
+  const debt = doors
+    .filter((door) => attached.has(door) && !isCut(door.key))
+    .map((door) => ({
+      door,
+      frames: door.unmarkedMessages(gated),
+      pending: queue?.pending(door.key),
+    }));
+  return async (put) => {
+    for (const { door, frames, pending } of debt) {
+      if (pending) await pending;
+      for (const entry of frames) {
+        if (!door.marks(frameId(entry))) put(entry.raw);
+      }
+    }
+  };
+}
 
 /** Whether this door is woken natively: then no watchdog-exit is needed for it. */
 export const bbWakeHeld = (door: Door | null | undefined): boolean => !!door && attached.has(door);
