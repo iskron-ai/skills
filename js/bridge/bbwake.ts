@@ -5,168 +5,18 @@
 // this consumer reads the same events a watchdog would and tells only what would wake it.
 // BB hands the thread's environment to the MCP bridge (BB_THREAD_ID, BB_CLI,
 // BB_SERVER_URL, BB_HOST_DAEMON_PORT); the thread token is never forwarded.
-import { carryGraphMarks, noteSeen, seenIds } from "../shared/seen.ts";
-import { staleOf } from "../shared/stalebatch.ts";
-import { frameId, WakeFeed, wakeText } from "../shared/wake.ts";
+import { frameId } from "../shared/wake.ts";
+import { BbWake } from "./bbconsumer.ts";
 import { bbThread } from "./bbrun.ts";
-import { bbCli, queueFor, queues, type TellQueue } from "./bbtell.ts";
+import { bbCli, queueFor, queues } from "./bbtell.ts";
 import { notifiedClient } from "./client.ts";
-import { type ChannelEvent, type Door } from "./door.ts";
+import { type Door } from "./door.ts";
 import { isCut } from "./endedseats.ts";
 import { isOrchestraLaunch } from "./orchestra-launch.ts";
-import { heldIds, whenOrdersRead } from "./ordergate.ts";
-import { log } from "./streams.ts";
+import { heldIds } from "./ordergate.ts";
 
 /** Attached consumers by door: a door belongs to one session, so this crosses no scope. */
 const attached = new WeakMap<Door, BbWake>();
-
-/** How long a left watchdog has to re-arm before the bridge takes its frames over. */
-const REGAIN_MS = 2_000;
-
-class BbWake {
-  private readonly feed: WakeFeed;
-  private readonly tap: (ev: ChannelEvent) => void;
-  readonly door: Door;
-  private readonly queue: TellQueue;
-  private closed = false;
-  private replaying = true;
-  private deferred = false;
-  private regain: ReturnType<typeof setTimeout> | null = null;
-
-  constructor(door: Door, queue: TellQueue) {
-    this.door = door;
-    this.queue = queue;
-    // The seat's memory may hold marks of a watchdog that ran before this consumer.
-    for (const k of seenIds(door.seenPath)) door.seen.add(k);
-    this.feed = new WakeFeed({
-      seenPath: () => door.seenPath,
-      seen: door.seen,
-      sink: {
-        // A watchdog on this door (a BB plugin's or a hand-run one) delivers by its own exit:
-        // the thread is woken once, so the bridge stands down and leaves the frames unmarked.
-        deliver: (lines) => {
-          if (door.clients.size > 0) {
-            log(`bb wake: a watchdog listens at ${door.key} — it delivers, no tell`);
-            this.deferred = true; // taken over when the last client leaves (regain)
-            return false;
-          }
-          return lines.length ? this.tell(wakeText(lines)) : true; // else only marks
-        },
-        quiet: (ids) => {
-          for (const k of ids) noteSeen(door.seenPath, k, door.seen);
-        },
-        note: (text) => log(text),
-      },
-    });
-    this.tap = (ev) => {
-      // Frames arriving before a predecessor settles are picked up by the same ring replay.
-      if (!this.replaying || ev.kind !== "frame" || ev.frame?.type !== "message") this.event(ev);
-    };
-    door.taps.add(this.tap);
-    door.onGone.add(this.gone);
-  }
-
-  /**
-   * A client left after the bridge stood down: a watchdog that exits on a wake re-arms
-   * within the grace; if none came back (it died, or was a short probe), the bridge takes
-   * over and replays what is still unmarked — a frame the watchdog delivered is marked.
-   */
-  private readonly gone = (): void => {
-    if (!this.deferred || this.closed || this.door.clients.size > 0 || this.regain) return;
-    this.regain = setTimeout(() => {
-      this.regain = null;
-      if (this.closed || this.door.clients.size > 0) return;
-      this.deferred = false;
-      this.door.replay(this.tap);
-    }, REGAIN_MS);
-    this.regain.unref?.();
-  };
-
-  arm(): void {
-    const replay = (): void =>
-      whenOrdersRead(() => {
-        if (this.closed) return;
-        this.replaying = false;
-        this.door.replay(this.tap);
-      });
-    const pending = this.queue.pending(this.door.key);
-    if (pending) void pending.then(replay);
-    else replay();
-  }
-
-  private tell(text: string, terminal = false): Promise<boolean> {
-    return new Promise((done) =>
-      this.queue.push({
-        owner: this,
-        text,
-        terminal,
-        done: (delivered, gone) => {
-          if (gone) this.stop(false); // the thread is gone: no more wakes for this door
-          done(delivered);
-        },
-      }),
-    );
-  }
-
-  private event(ev: ChannelEvent): void {
-    if (this.closed) return;
-    carryGraphMarks(ev.frame, ev.marks);
-    switch (ev.kind) {
-      case "frame":
-        return this.feed.frame(ev);
-      case "stale": {
-        const b = staleOf(ev, (k) => this.door.seen.has(k));
-        if (b.text) log(b.text);
-        for (const k of b.keys) noteSeen(this.door.seenPath, k, this.door.seen);
-        break;
-      }
-      case "note":
-        if (ev.batch) this.feed.markBatchHead();
-        if (ev.text) log(ev.text);
-        break;
-      case "released":
-        if (ev.own && !ev.ended && !ev.beside) {
-          this.feed.close(true); // the last batch leaves before the release
-          return this.stop(true);
-        }
-        return this.stop(false);
-      case "handover":
-        return this.stop(false);
-      case "dead":
-      case "evicted":
-        return this.stop(false);
-      case "stopped":
-        this.queue.cut(this.door.key);
-        this.stop(false);
-        // Every door hears this event, but only the primary sends the terminal word.
-        if (ev.key === this.door.key && ev.text) void this.tell(ev.text, true);
-        break;
-      case "alive":
-        if (ev.text) log(ev.text);
-        break;
-      default:
-        break;
-    }
-  }
-
-  /** Cancel ordinary work at the cut, keeping the tap for the terminal event. */
-  discard(): void {
-    this.feed.close(false);
-    this.queue.drop(this);
-  }
-
-  /** Detach; `keepQueue` lets an already flushed tell finish (an own release). */
-  stop(keepQueue = false): void {
-    if (this.closed) return;
-    this.closed = true;
-    if (attached.get(this.door) === this) attached.delete(this.door);
-    this.door.taps.delete(this.tap);
-    this.door.onGone.delete(this.gone);
-    if (this.regain) clearTimeout(this.regain);
-    this.regain = null;
-    if (!keepQueue) this.discard();
-  }
-}
 
 /**
  * Attach the thread's wake consumer to a held seat's door: only a harness that is not
@@ -177,7 +27,9 @@ export function attachBbWake(door: Door): void {
   const thread = bbThread();
   const bin = bbCli();
   if (!thread || !bin || !bbWakePossible(door.key, bin)) return;
-  const wake = new BbWake(door, queueFor(thread, bin));
+  const wake = new BbWake(door, queueFor(thread, bin), (w) => {
+    if (attached.get(w.door) === w) attached.delete(w.door);
+  });
   attached.set(door, wake);
   wake.arm();
 }

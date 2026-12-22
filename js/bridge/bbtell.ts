@@ -1,55 +1,13 @@
-// The bb CLI side of the bridge's own BB thread wake (graph @nks/nks-dev, #4057, #13626):
-// which bb runs, with which environment, and one tell at a time per thread (bbwake.ts).
-import { isAbsolute, resolve } from "node:path";
-
-import { envOf, scoped, sessionCwd } from "../shared/scope.ts";
-import { BB_CLI_ENV, BB_HOST_DAEMON_PORT_ENV, BB_SERVER_URL_ENV } from "./bbrun.ts";
+// One bb tell at a time per BB thread for the bridge's own wake (graph @nks/nks-dev,
+// #4057, #13626): which bb and how it is called live in bbcli.ts, the consumer in bbconsumer.ts.
+import { scoped } from "../shared/scope.ts";
+import { bbChildEnv, TELL_MODE, threadGone } from "./bbcli.ts";
 import { type Door } from "./door.ts";
 import { isCut } from "./endedseats.ts";
-import { BB_RUN_TIMEOUT_MS, bbBin, bbRun } from "./orchestra-bb.ts";
-import { binOf, runnable } from "./orchestra-bin.ts";
+import { BB_RUN_TIMEOUT_MS, bbRun } from "./orchestra-bb.ts";
 import { log } from "./streams.ts";
 
-/**
- * How a wake enters the thread. `queue` never steers or interrupts a turn the human is
- * in: the message waits in the thread's queue, and an idle thread takes it at once as a
- * new turn. `auto` may steer a running turn, so it is not used for a bridge wake.
- */
-const TELL_MODE = "queue";
-
-/**
- * Only the thread itself gone ends the wake; "command not found", a 404 of an absent host
- * or any other failure is transient and leaves the frames unmarked. Observed on bb 0.52.0
- * (`bb thread tell <missing> --json`, exit 1): `{"ok":false,"error":{"code":"thread_not_found",
- * "message":"HTTP 404: Thread not found"}}`; "already archived" is the orchestrator's
- * observed archive refusal (orchestra-bb-proc.ts).
- */
-const threadGone = (said: string): boolean =>
-  /"code"\s*:\s*"thread_not_found"/.test(said) || /already archived/i.test(said);
-
-/** The bb CLI of this session: BB_CLI (possibly renamed by a wrapper), else bb on PATH. */
-export function bbCli(): string | null {
-  const named = envOf(BB_CLI_ENV)?.trim();
-  if (named) {
-    if (isAbsolute(named)) return runnable(named) ? named : null;
-    if (named.includes("/") || named.includes("\\")) {
-      const path = resolve(sessionCwd(), named);
-      return runnable(path) ? path : null;
-    }
-    return binOf(null, named);
-  }
-  return bbBin();
-}
-
-/** The session's BB address for the CLI child; never its thread id or token. */
-function bbChildEnv(): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const k of [BB_SERVER_URL_ENV, BB_HOST_DAEMON_PORT_ENV]) {
-    const v = envOf(k)?.trim();
-    if (v) out[k] = v;
-  }
-  return out;
-}
+export { bbCli } from "./bbcli.ts";
 
 /** Who asked for a tell: a wake consumer on one door. */
 export interface TellOwner {
