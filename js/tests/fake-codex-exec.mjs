@@ -34,6 +34,8 @@ const resume = argv[0] === "exec" && argv[1] === "resume";
 // exec resume [OPTIONS] <id> <prompt>: the id is the last but one word.
 const id = resume ? argv.at(-2) : randomUUID();
 const mode = process.env.FAKE_CODEX_MODE || "ok";
+// fail-continue: an `exec resume` continuation exits 1 before any event.
+if (mode === "fail-continue" && resume) process.exit(1);
 const APPROVAL = "MCP tool call requires approval, but approval policy is never";
 const say = (e) => process.stdout.write(JSON.stringify(e) + "\n");
 say({ type: "thread.started", thread_id: id });
@@ -60,7 +62,7 @@ if (entry && !approved)
     `${process.env.FAKE_HEADLESS_LOG}.seats`,
     JSON.stringify({ harness: process.pid, bridge: null, standing: null, why: APPROVAL }) + "\n",
   );
-else await seated(`codex-${process.pid}`, env, entry);
+else await seated(process.env.FAKE_SEAT_NAME || `codex-${process.pid}`, env, entry);
 if (mode === "tool") toolChild();
 if (mode === "hang" || mode === "tool") setInterval(() => {}, 1000);
 else

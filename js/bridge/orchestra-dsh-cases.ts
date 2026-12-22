@@ -12,7 +12,7 @@
 import type { Run } from "./orchestra-runs.ts";
 
 /** The harnesses whose continuation returns to the same session: their sleep is led so. */
-const SAME_SESSION = new Set(["dsh", "pi", "claude"]);
+const SAME_SESSION = new Set(["dsh", "pi", "claude", "codex"]);
 
 /** A harness whose sleeping seat the daemon parks (dshparkend.ts). */
 export const parkedHarness = (harness: string): boolean => SAME_SESSION.has(harness);

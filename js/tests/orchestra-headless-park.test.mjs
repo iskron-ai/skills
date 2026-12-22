@@ -116,3 +116,5 @@ parkProbe("pi", 611);
 refusedProbe("pi", 621);
 parkProbe("claude", 612);
 refusedProbe("claude", 622);
+parkProbe("codex", 613);
+refusedProbe("codex", 623);
