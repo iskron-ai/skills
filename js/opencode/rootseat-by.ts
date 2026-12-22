@@ -90,6 +90,9 @@ async function outcome(
 
 export interface SeatAnswer {
   content: string;
+  /** A refusal said as the call's result, not thrown (#13942). */
+  isError?: true;
+  metadata?: { isError: true };
   place?: HeldSeat;
   provisional?: boolean;
   key?: string;

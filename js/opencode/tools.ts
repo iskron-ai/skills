@@ -382,7 +382,14 @@ export async function setupTools(
       leads.dispatched(sessionID, name, args);
     const result = await slot.bridge.request("tools/call", { name, arguments: args }, { service });
     relists.afterCall(slot); // a change kept pending while no root bridge stood
-    verifyClaim(sessionID, args, result);
+    // The launch's receipt refused is this call's refusal, said as its result — never a throw
+    // out of the tool, which ends the turn as the provider's internal error (#13942).
+    try {
+      verifyClaim(sessionID, args, result);
+    } catch (e) {
+      const text = (e as Error).message;
+      return { content: text, isError: true, metadata: { isError: true } };
+    }
     if (slot.session === sessionID && holder.foreign(slot, slots))
       return holder.foreignAnswer(result, name);
     const out = seats.answer(
