@@ -556,7 +556,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.38.0";
+var VERSION = "8.38.1";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/asks.ts
@@ -1744,7 +1744,7 @@ var words = (dict) => dict[lang()];
 var wordsIn = (dict, l) => dict[l ?? lang()];
 
 // js/extension/channel.ts
-import { randomUUID } from "node:crypto";
+import { randomUUID as randomUUID2 } from "node:crypto";
 
 // js/shared/version.ts
 import { createHash as createHash3 } from "node:crypto";
@@ -6928,6 +6928,44 @@ var KEEP_MS2 = 24 * 36e5;
 var RETRY_MS = (process.env[envName("ORDER_RETRY_MS")] || "1000,2000,5000,15000,30000,60000").split(",").map(Number).filter((n2) => Number.isFinite(n2) && n2 > 0);
 var P = scoped(() => ({ timer: null, step: 0 }));
 
+// js/bridge/spool.ts
+import { appendFileSync as appendFileSync3, mkdirSync as mkdirSync9, readFileSync as readFileSync18, unlinkSync as unlinkSync8 } from "node:fs";
+import { dirname as dirname6 } from "node:path";
+var HANDOFF_MS = Number(process.env[envName("BRIDGE_DAEMON_HANDOFF_MS")]) || 12e3;
+var DRAIN_MS = HANDOFF_MS + 5e3;
+function append(path, entry) {
+  try {
+    appendFileSync3(path, JSON.stringify(entry) + "\n", { mode: 384 });
+  } catch (e) {
+    const id = entry.frame === void 0 ? "" : `, frame ${String(parseFrame(entry.frame)?.id ?? "?")}`;
+    log(`handover spool not written (${path}${id}): ${e.message}`);
+  }
+}
+function openSpool(path) {
+  try {
+    mkdirSync9(dirname6(path), { recursive: true, mode: 448 });
+  } catch {
+  }
+  append(path, { open: Date.now() });
+}
+var spoolFrame = (path, raw) => append(path, { frame: raw, at: Date.now() });
+var closeSpool = (path) => append(path, { done: Date.now() });
+function parseFrame(raw) {
+  try {
+    const f = JSON.parse(raw);
+    return f && typeof f === "object" ? f : null;
+  } catch {
+    return null;
+  }
+}
+
+// js/bridge/dshpark.ts
+var TOUCH_MS = 60 * 6e4;
+
+// js/bridge/orchestra-session.ts
+import { randomUUID } from "node:crypto";
+var ORCHESTRA_SESSION_ID = randomUUID();
+
 // js/bridge/holdkeep.ts
 var FRESHEN_MS = Number(process.env[envName("HOLD_FRESHEN_MS")]) || HOLD_RECORD_MAX_AGE_MS / 12;
 
@@ -6952,7 +6990,7 @@ var hookHalt = scoped(() => ({
 }));
 
 // js/bridge/skillset.ts
-import { dirname as dirname6, join as join15, resolve as resolve7 } from "node:path";
+import { dirname as dirname7, join as join15, resolve as resolve7 } from "node:path";
 var BRIDGE_IN_SET = join15(BRIDGE_SKILL, "scripts", BRIDGE_FILE);
 var R2 = scoped(() => ({ identity: "", root: null, missing: "" }));
 
@@ -6979,7 +7017,7 @@ var P3 = scoped(() => ({
 var extras2 = scoped(() => /* @__PURE__ */ new Map());
 
 // js/bridge/realmapi.ts
-import { readFileSync as readFileSync18 } from "node:fs";
+import { readFileSync as readFileSync19 } from "node:fs";
 import { join as join16 } from "node:path";
 var LIST_MS = Number(process.env[envName("BRIDGE_REALMS_MS")]) || 15e3;
 var seen = scoped(() => ({ url: null }));
@@ -6987,7 +7025,7 @@ var keptFile = () => join16(CFG.authDir, "api-base.json");
 var kept3 = scoped(() => ({ api: null }));
 function keptApi() {
   try {
-    const k = JSON.parse(readFileSync18(keptFile(), "utf8"));
+    const k = JSON.parse(readFileSync19(keptFile(), "utf8"));
     return sameServer(k.server) && typeof k.api === "string" ? k.api : null;
   } catch {
     return null;
@@ -7048,8 +7086,8 @@ var S11 = scoped(() => ({ pending: null, fault: null }));
 var C3 = scoped(() => ({ populated: /* @__PURE__ */ new Map() }));
 
 // js/shared/reposigns-read.ts
-import { readFileSync as readFileSync19, statSync as statSync4 } from "node:fs";
-import { dirname as dirname7, join as join17, resolve as resolve8 } from "node:path";
+import { readFileSync as readFileSync20, statSync as statSync4 } from "node:fs";
+import { dirname as dirname8, join as join17, resolve as resolve8 } from "node:path";
 
 // js/shared/cover-stamp.ts
 var formsIn = (pairs, cover) => Object.entries(cover.forms).filter(([, f]) => pairs.has(f.graph) || pairs.has(f.role));
@@ -7077,7 +7115,7 @@ var exists = (path) => {
 };
 var text3 = (path) => {
   try {
-    return readFileSync19(path, "utf8");
+    return readFileSync20(path, "utf8");
   } catch {
     return null;
   }
@@ -7086,7 +7124,7 @@ function repoRoot(dir) {
   let at2 = resolve8(dir);
   for (; ; ) {
     if (exists(join17(at2, ".git"))) return at2;
-    const up = dirname7(at2);
+    const up = dirname8(at2);
     if (up === at2) return null;
     at2 = up;
   }
@@ -7188,7 +7226,7 @@ function forgetLost() {
 }
 
 // js/bridge/oauth/refreshlock.ts
-import { linkSync as linkSync3, mkdirSync as mkdirSync9, readFileSync as readFileSync20, unlinkSync as unlinkSync8, writeFileSync as writeFileSync14 } from "node:fs";
+import { linkSync as linkSync3, mkdirSync as mkdirSync10, readFileSync as readFileSync21, unlinkSync as unlinkSync9, writeFileSync as writeFileSync14 } from "node:fs";
 var REFRESH_LOCK_STALE_MS = 45e3;
 function refreshLockPath() {
   return storePath() + ".refreshing";
@@ -7204,7 +7242,7 @@ function acquireRefreshLock() {
       return true;
     } finally {
       try {
-        unlinkSync8(tmp);
+        unlinkSync9(tmp);
       } catch {
       }
     }
@@ -7215,14 +7253,14 @@ function acquireRefreshLock() {
     }
   };
   try {
-    mkdirSync9(CFG.authDir, { recursive: true, mode: 448 });
+    mkdirSync10(CFG.authDir, { recursive: true, mode: 448 });
     return claim();
   } catch (e) {
     notHeld(e);
   }
   let held = null;
   try {
-    held = JSON.parse(readFileSync20(refreshLockPath(), "utf8"));
+    held = JSON.parse(readFileSync21(refreshLockPath(), "utf8"));
   } catch {
   }
   if (held && pidAlive(held.pid) && Date.now() - held.started_at < REFRESH_LOCK_STALE_MS) {
@@ -7230,7 +7268,7 @@ function acquireRefreshLock() {
   }
   debug("breaking a refresh lock nobody is holding");
   try {
-    unlinkSync8(refreshLockPath());
+    unlinkSync9(refreshLockPath());
   } catch {
   }
   try {
@@ -7242,8 +7280,8 @@ function acquireRefreshLock() {
 }
 function releaseRefreshLock() {
   try {
-    const l = JSON.parse(readFileSync20(refreshLockPath(), "utf8"));
-    if (l.pid === process.pid) unlinkSync8(refreshLockPath());
+    const l = JSON.parse(readFileSync21(refreshLockPath(), "utf8"));
+    if (l.pid === process.pid) unlinkSync9(refreshLockPath());
   } catch {
   }
 }
@@ -7618,7 +7656,7 @@ var R3 = scoped(() => ({
 }));
 
 // js/bridge/taking.ts
-import { mkdirSync as mkdirSync10, readFileSync as readFileSync21, unlinkSync as unlinkSync9, writeFileSync as writeFileSync15 } from "node:fs";
+import { mkdirSync as mkdirSync11, readFileSync as readFileSync22, unlinkSync as unlinkSync10, writeFileSync as writeFileSync15 } from "node:fs";
 var pathOf = (key) => takingFilePathOf(CFG.authDir, key);
 var alive = (pid) => {
   try {
@@ -7630,7 +7668,7 @@ var alive = (pid) => {
 };
 function takerOf(key) {
   try {
-    const t = JSON.parse(readFileSync21(pathOf(key), "utf8"));
+    const t = JSON.parse(readFileSync22(pathOf(key), "utf8"));
     return typeof t.session === "string" && alive(t.pid) ? t.session : null;
   } catch {
     return null;
@@ -7803,10 +7841,10 @@ import { createHash as createHash6 } from "node:crypto";
 import {
   closeSync,
   existsSync as existsSync7,
-  mkdirSync as mkdirSync11,
+  mkdirSync as mkdirSync12,
   openSync,
   readdirSync as readdirSync4,
-  readFileSync as readFileSync22,
+  readFileSync as readFileSync23,
   readSync,
   renameSync as renameSync7,
   statSync as statSync5,
@@ -8196,11 +8234,7 @@ async function completeWithTier(tier, messages, opts) {
       };
       const sendReq = (withThinkingOff) => completeChat(
         base,
-        withThinkingOff ? {
-          ...baseReq,
-          reasoning: { enabled: false },
-          chat_template_kwargs: { enable_thinking: false }
-        } : baseReq,
+        withThinkingOff ? { ...baseReq, reasoning: { enabled: false } } : baseReq,
         {
           headers: headers2,
           signal: AbortSignal.timeout(Math.min(CFG.timeoutMs, 9e4))
@@ -8291,7 +8325,7 @@ function oracleSessionKey(dir) {
 var ledgerPath = (key) => join19(CFG.authDir, "oracle-sessions", `${key}.json`);
 function loadOracleHistory(key) {
   try {
-    const parsed = JSON.parse(readFileSync22(ledgerPath(key), "utf8"));
+    const parsed = JSON.parse(readFileSync23(ledgerPath(key), "utf8"));
     return Array.isArray(parsed?.turns) ? parsed.turns.slice(-MAX_TURNS) : [];
   } catch {
     return [];
@@ -8503,7 +8537,7 @@ function buildOracleContext(argRealm, argCwd, explicitTranscript) {
 }
 
 // js/bridge/oracle-schemas.ts
-import { appendFileSync as appendFileSync3, mkdirSync as mkdirSync12 } from "node:fs";
+import { appendFileSync as appendFileSync4, mkdirSync as mkdirSync13 } from "node:fs";
 import { join as join20 } from "node:path";
 
 // js/bridge/mediator-outcome.ts
@@ -8527,8 +8561,8 @@ var READ_ONLY_ACTION_ENUMS = {
 };
 function recordOracleTrace(row) {
   try {
-    mkdirSync12(CFG.authDir, { recursive: true, mode: 448 });
-    appendFileSync3(join20(CFG.authDir, "oracle-traces.jsonl"), JSON.stringify(row) + "\n", {
+    mkdirSync13(CFG.authDir, { recursive: true, mode: 448 });
+    appendFileSync4(join20(CFG.authDir, "oracle-traces.jsonl"), JSON.stringify(row) + "\n", {
       mode: 384
     });
   } catch {
@@ -8768,37 +8802,6 @@ function notify(level, data) {
     return;
   }
   rawNotify(level, data);
-}
-
-// js/bridge/spool.ts
-import { appendFileSync as appendFileSync4, mkdirSync as mkdirSync13, readFileSync as readFileSync23, unlinkSync as unlinkSync10 } from "node:fs";
-import { dirname as dirname8 } from "node:path";
-var HANDOFF_MS = Number(process.env[envName("BRIDGE_DAEMON_HANDOFF_MS")]) || 12e3;
-var DRAIN_MS = HANDOFF_MS + 5e3;
-function append(path, entry) {
-  try {
-    appendFileSync4(path, JSON.stringify(entry) + "\n", { mode: 384 });
-  } catch (e) {
-    const id = entry.frame === void 0 ? "" : `, frame ${String(parseFrame(entry.frame)?.id ?? "?")}`;
-    log(`handover spool not written (${path}${id}): ${e.message}`);
-  }
-}
-function openSpool(path) {
-  try {
-    mkdirSync13(dirname8(path), { recursive: true, mode: 448 });
-  } catch {
-  }
-  append(path, { open: Date.now() });
-}
-var spoolFrame = (path, raw) => append(path, { frame: raw, at: Date.now() });
-var closeSpool = (path) => append(path, { done: Date.now() });
-function parseFrame(raw) {
-  try {
-    const f = JSON.parse(raw);
-    return f && typeof f === "object" ? f : null;
-  } catch {
-    return null;
-  }
 }
 
 // js/bridge/handoff.ts
@@ -9049,7 +9052,7 @@ function setupChannel(pi) {
     const unit = [...aside];
     const out2 = splitBatch(unit, Infinity, (k) => marks.has(k));
     if (!out2.kept.length) return;
-    const token = randomUUID();
+    const token = randomUUID2();
     graphHandoff = { token, unit, kept: out2.kept, keys: out2.keys };
     return {
       message: {
