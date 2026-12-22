@@ -1155,6 +1155,54 @@ test("settled hearing loss and return do not prompt an idle live session", async
   }
 });
 
+// #11338: a delivery event — the plugin reloaded by an update, hearing lost and returned by the
+// bridge itself — over several finished sessions that still hold seats opens no turn in any of
+// them; the one word an agent gets is a return that failed, and only in its own session.
+test("a reload with hearing lost and returned over three idle seated sessions wakes none; only a failed return speaks", async () => {
+  const ids = ["fin-1", "fin-2", "fin-3"];
+  const sessions = ids.map((id) => ({ id, location: { directory: `/work/${id}` } }));
+  const b = bridgeEnv("finished-three");
+  const first = await plugin(b.env, { sessions });
+  try {
+    await serverTools(first);
+    for (const id of ids) {
+      await first.call("iskron_channel", { action: "connect" }, id);
+      const pid = pidsOf(b.log).at(-1);
+      appendFileSync(`${b.events}.${pid}`, event("held", { key: `${id}--931--nks-dev` }));
+      await until(() => first.said().includes(`мост держит место ${id}--931--nks-dev`), id);
+    }
+  } finally {
+    await first.stop();
+  }
+  const answer = join(SANDBOX, "finished-three.answer");
+  writeFileSync(answer, JSON.stringify({ resumed: true, pending: 0, word: "возврат места" }));
+  const before = pidsOf(b.log).length;
+  const second = await plugin({ ...b.env, FB_RESUME: answer }, { keepMarker: true, sessions });
+  try {
+    await serverTools(second);
+    await until(() => pidsOf(b.log).length >= before + ids.length, "the bridges back", 10_000);
+    for (const pid of pidsOf(b.log).slice(before)) {
+      appendFileSync(`${b.events}.${pid}`, event("lost", { text: `hearing lost ${pid}` }));
+      appendFileSync(`${b.events}.${pid}`, event("resumed", { text: `hearing back ${pid}` }));
+    }
+    await delay(800);
+    assert.deepEqual(second.prompts, [], "no turn in any finished session");
+    assert.deepEqual(second.synthetics, [], "nothing laid into any finished session");
+    const pid = pidsOf(b.log).at(-1);
+    appendFileSync(`${b.events}.${pid}`, event("return_failed", { text: "место не вернулось" }));
+    await until(
+      () => second.prompts.length + second.synthetics.length >= 1,
+      "the failed return's word",
+    );
+    await delay(300);
+    const words = [...second.prompts, ...second.synthetics];
+    assert.equal(words.length, 1, JSON.stringify(words));
+    assert.match(words[0].text, /не вернулось/);
+  } finally {
+    await second.stop();
+  }
+});
+
 test("an idle-expired seat (4002) is loud: an error line and a prompt that names the move", async () => {
   const b = bridgeEnv("dead");
   const rec = await plugin(b.env);
@@ -6262,6 +6310,46 @@ test("after a plugin reload no frame reaches the stopped session until it stands
   } finally {
     await next?.stop();
     first.restore();
+  }
+});
+
+// #9256: a leave frees the seat and nothing brings it back in the background — a plugin reload
+// returns no seat to the session that left, and a late frame opens no turn in it.
+test("after a leave and a plugin reload, the session that left gets no background return and no turn", async () => {
+  const calls = join(SANDBOX, "leave-reload.calls");
+  writeFileSync(calls, "");
+  const b = bridgeEnv("leave-reload", { FB_CALLS: calls });
+  const sessions = [{ id: "s-left", location: { directory: "/work/left" } }];
+  const first = await plugin(b.env, { sessions });
+  try {
+    await serverTools(first);
+    await first.call("iskron_channel", { action: "connect" }, "s-left");
+    appendFileSync(`${b.events}.${pidOf(b.log)}`, event("held", { key: "left--931--nks-dev" }));
+    await until(() => /мост держит место left--931--nks-dev/.test(first.said()), "the held line");
+    await first.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "s-left");
+    appendFileSync(
+      `${b.events}.${pidOf(b.log)}`,
+      event("released", { key: "left--931--nks-dev", text: "ушёл с места" }),
+    );
+    await delay(200);
+  } finally {
+    await first.stop();
+  }
+  writeFileSync(calls, "");
+  const second = await plugin(b.env, { keepMarker: true, sessions });
+  try {
+    await serverTools(second);
+    await delay(600);
+    const resumes = readFileSync(calls, "utf8")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+      .filter((c) => c.name === "iskron/resume" && c.arguments?.key === "left--931--nks-dev");
+    assert.deepEqual(resumes, [], "no return of the seat it left");
+    assert.deepEqual(second.prompts, [], "no turn in the session that left");
+  } finally {
+    await second.stop();
   }
 });
 
