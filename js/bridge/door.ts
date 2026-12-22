@@ -272,6 +272,7 @@ export class Door {
         c.write(JSON.stringify(out) + "\n");
       } catch {
         this.clients.delete(c);
+        for (const fn of this.onGone) fn();
       }
     }
   }
