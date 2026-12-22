@@ -23,9 +23,14 @@ test("holonSlice lists active rules and acceptance of the holon itself", async (
       if (a.given_as === "grundsatz")
         return page([
           "  📏 Коммиты по Conventional (#11, phenomenon, Pt/Va/Ad, v1) · стрелки 1→ 0← — feat/fix",
+          // The row's arrows as the live server prints them (observed 22.12.2026): not rules.
+          "     ↳ upadhi ← 🔧 Правка кода (#13, kriya) — применяет правило",
           "  📏 Отпущенное (#12, phenomenon, Pt/Va/Vs, v1)",
         ]);
-      return page(["  🔬 Прогон бандла (#21, kriya, Pt/Va/Up, v1) · стрелки 2→ 0←"]);
+      return page([
+        "  🔬 Прогон бандла (#21, kriya, Pt/Va/Up, v1) · стрелки 2→ 0←",
+        "     ↳ actor → 📜 Стюард (#22, karta) — держит контур",
+      ]);
     },
     { realm: "@acme/a", holon: "#1506" },
   );
@@ -65,6 +70,59 @@ test("holonSlice does not cache a block whose body read failed", async () => {
   };
   assert.match(await holonSlice(call, { realm: "@acme/d", holon: "4" }), /П \(#41\)$/m);
   assert.match(await holonSlice(call, { realm: "@acme/d", holon: "4" }), /П \(#41\) — Тело/);
+});
+
+// #14505: a principle without the slice:agents mark (a product principle, an ADR) is not a rule
+// for the agent; with no marked rule the block says so instead of serving every principle.
+test("holonSlice serves only marked rules and names a holon that has none", async () => {
+  const served = (marked) => async (_n, a) => {
+    if (a.node_id) return { text: "⟦\nТело\n⟧" };
+    if (a.given_as !== "grundsatz") return page([]);
+    const rule = "  📏 Рабочее правило (#51, phenomenon, Pt/Va/Ad, v1)";
+    if (a.attrs_filter === "slice:agents") return page(marked ? [rule] : []);
+    return page([...(marked ? [rule] : []), "  📐 ADR (#52, phenomenon, Pt/Va/Ad, v1)"]);
+  };
+  const some = await holonSlice(served(true), { realm: "@acme/e", holon: "5" });
+  assert.match(some, /Рабочее правило \(#51\)/);
+  assert.doesNotMatch(some, /ADR|нет помеченных правил/);
+  const none = await holonSlice(served(false), { realm: "@acme/f", holon: "6" });
+  assert.match(none, /в контуре нет помеченных правил \(@acme\/f, #6\)/);
+  assert.doesNotMatch(none, /ADR|#52/);
+});
+
+// Live iskron_search (22.12.2026) prints a node's main arrows under its row: they are not rules.
+test("holonSlice does not count the arrow lines under a rule as rules", async () => {
+  const rows = Array.from({ length: 26 }, (_, i) => [
+    `  📏 Правило ${i} (#${100 + i}, phenomenon, Pt/Va/Ad, v1) · стрелки 1→ 1← — фраг`,
+    `     ↳ upadhi ← 🔧 Правка кода (#${200 + i}, kriya) — применяет правило`,
+  ]).flat();
+  const block = await holonSlice(
+    async (_n, a) => (a.node_id ? { text: "⟦\nТело\n⟧" } : page(a.given_as ? rows : [])),
+    { realm: "@acme/h", holon: "3" },
+  );
+  assert.match(block, /правила контура \(@acme\/h, #3; 26\)/);
+  assert.doesNotMatch(block, /↳|Правка кода|первая страница/);
+  assert.match(block, /Правило 19 \(#119\) — Тело/, "the body budget goes to rules only");
+});
+
+test("holonSlice does not cache an empty rule set whose second read was refused", async () => {
+  const of = { realm: "@acme/g", holon: "8" };
+  const call = async (_n, a) =>
+    a.given_as && !a.attrs_filter ? { isError: true, text: "403" } : page([]);
+  assert.equal(await holonSlice(call, of), null);
+  assert.equal(holonSliceWhole(of), false);
+});
+
+test("holonSlice keeps the acceptance it has read when the unmarked-rules read throws", async () => {
+  const of = { realm: "@acme/i", holon: "2" };
+  const call = async (_n, a) => {
+    if (a.node_id) return { text: "⟦\nТело\n⟧" };
+    if (!a.given_as) return page(["  🔬 Проверка (#61, kriya, Pt/Va/Up, v1)"]);
+    if (!a.attrs_filter) throw new Error("ECONNRESET");
+    return page([]);
+  };
+  assert.match(await holonSlice(call, of), /Проверка \(#61\)/);
+  assert.equal(holonSliceWhole(of), false, "half-read: the next stand reads again");
 });
 
 test("holonSlice is silent when the holon holds nothing active", async () => {
