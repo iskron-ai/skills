@@ -18,7 +18,7 @@ import { forgetStandardsCache, standardsSlice } from "../shared/standardslice.ts
 import { callTool } from "./call.ts";
 import { hasSettings, isNarrowOracle } from "./capabilities.ts";
 import { CFG } from "./config.ts";
-import { awaitHello } from "./hold.ts";
+import { awaitHello, ledKey } from "./hold.ts";
 import { H, holderGeneration } from "./holdstate.ts";
 import { isOrchestraLaunch } from "./orchestra-launch.ts";
 import { withFullCapMindCall } from "./ownmind.ts";
@@ -229,7 +229,7 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
           mig.dropped.join(", "),
         );
       }
-      if (!CFG.satellite && !isOrchestraLaunch() && !given.realityHolons.has(realityKey)) {
+      if (!CFG.satellite && !isOrchestraLaunch(ledKey()) && !given.realityHolons.has(realityKey)) {
         const top = cwd ? repoRoot(cwd) : null;
         realityMigrate = await realityMigrationSlice(callTool, {
           realm,

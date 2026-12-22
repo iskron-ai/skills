@@ -1554,7 +1554,15 @@ for (const how of ["tui", "run", "stand again"])
 // seat off, but the shared client is not closed — the other seat lives on, named in the word.
 test("the full stop of one of two seated roots of one client archives it and keeps the client", async () => {
   const client = spawn(process.execPath, [standIn()], { stdio: "ignore" });
-  const b = bridgeEnv("stopped-shared-client", { ISKRON_OPENCODE_CLIENT_PID: client.pid });
+  const calls = join(SANDBOX, "stopped-shared-client.calls");
+  const resume = join(SANDBOX, "stopped-shared-client.resume");
+  writeFileSync(calls, "");
+  const b = bridgeEnv("stopped-shared-client", {
+    ISKRON_OPENCODE_CLIENT_PID: client.pid,
+    ISKRON_BRIDGE_WATCH_MS: 300,
+    FB_CALLS: calls,
+    FB_RESUME: resume,
+  });
   const rec = await plugin(b.env, {
     app: { name: "opencode", version: "2.2.1", channel: "latest" },
     sessions: [
@@ -1567,18 +1575,38 @@ test("the full stop of one of two seated roots of one client archives it and kee
     await rec.call("iskron_channel", { action: "connect" }, "s-shared-a");
     await rec.call("iskron_channel", { action: "connect" }, "s-shared-b");
     const [pidA, pidB] = pidsOf(b.log);
+    // The hearing watchdog can check either seat before the stop finishes. Its answer
+    // must agree with the synthetic held events instead of the fake's default "no seat".
+    writeFileSync(
+      resume,
+      JSON.stringify({
+        bySession: {
+          "s-shared-a": { holding: true, key: "k-a" },
+          "s-shared-b": { holding: true, key: "k-b" },
+        },
+      }),
+    );
     await rootHolds(rec, b, { pid: pidA, key: "k-a", place: { ...ROOT_PLACE, name: "host.a" } });
     await rootHolds(rec, b, { pid: pidB, key: "k-b", place: { ...ROOT_PLACE, name: "host.b" } });
+    await until(
+      () => callsIn(calls).some((c) => c.name === "iskron/check" && c.pid === pidB),
+      "the watchdog check of the other root",
+    );
     appendFileSync(
       `${b.events}.${pidA}`,
       event("stopped", { order: "shared-order", key: "k-a", text: "место host.a снято" }),
     );
     await until(() => rec.archives.length === 1, "the archive of the stopped session");
     assert.deepEqual(rec.archives[0], { sessionID: "s-shared-a", archived: true });
-    await until(() => /клиент не закрыт/.test(rec.said()), "the word of the kept client", 8000);
+    await until(
+      () => client.signalCode !== null || /клиент не закрыт/.test(rec.said()),
+      "the shared-client stop outcome",
+      8000,
+    );
+    assert.equal(client.signalCode, null, "the shared client is not signalled");
     assert.match(rec.said(), /клиент не закрыт: в нём ещё места host\.b/);
     await delay(500);
-    assert.equal(client.signalCode, null, "the shared client is not signalled");
+    assert.equal(client.signalCode, null, "the shared client stays unsignalled");
     assert.equal(client.exitCode, null, "the shared client is not signalled");
     assert.ok(alive(pidB), "the other seat's bridge lives on");
     assert.doesNotMatch(rec.said(), /клиент закрыт \(pid/);

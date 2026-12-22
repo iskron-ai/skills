@@ -1,7 +1,14 @@
 // Lifecycle of a thread raised through the local `bb` CLI (graph @nks/nks-dev, #13430, #13431).
 import { type NarrowBriefMode, ORCHESTRA, SPAWN_LINE } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
-import { bbBin, bbRun, bbSpawnArgv, type BbSpec } from "./orchestra-bb.ts";
+import {
+  BB_ARCHIVED_OR_GONE_RE,
+  BB_GONE_RE,
+  bbBin,
+  bbRun,
+  bbSpawnArgv,
+  type BbSpec,
+} from "./orchestra-bb.ts";
 import type { Launcher } from "./orchestra-launcher-types.ts";
 import { freshLife } from "./orchestra-own-slept.ts";
 import { homeLine, homeOf } from "./orchestra-raise-gates.ts";
@@ -10,8 +17,6 @@ import { rememberRuns } from "./orchestra-runs-delta.ts";
 import { dropUnlaunched } from "./orchestra-tree-drop.ts";
 
 const STARTUP_GRACE_MS = 15_000;
-const GONE_RE = /not found|thread_not_found/i;
-const ARCHIVED_OR_GONE_RE = /not found|thread_not_found|already archived/i;
 
 interface ShownThread {
   id?: string;
@@ -191,12 +196,12 @@ export async function wakeBb(
 
 async function stopRuntime(bin: string, id: string): Promise<boolean> {
   const r = await bbRun(bin, ["thread", "stop", id, "--json"], undefined, 15_000);
-  return r.code === 0 || GONE_RE.test(`${r.err}\n${r.out}`);
+  return r.code === 0 || BB_GONE_RE.test(`${r.err}\n${r.out}`);
 }
 
 async function archiveThread(bin: string, id: string): Promise<boolean> {
   const r = await bbRun(bin, ["thread", "archive", id, "--json"], undefined, 15_000);
-  return r.code === 0 || ARCHIVED_OR_GONE_RE.test(`${r.err}\n${r.out}`);
+  return r.code === 0 || BB_ARCHIVED_OR_GONE_RE.test(`${r.err}\n${r.out}`);
 }
 
 export async function observeBb(r: Run, now = Date.now()): Promise<boolean> {
@@ -218,7 +223,7 @@ export async function observeBb(r: Run, now = Date.now()): Promise<boolean> {
   }
   const shown = await bbRun(bin, ["thread", "show", b.thread, "--json"], undefined, 10_000);
   if (shown.code !== 0) {
-    if (GONE_RE.test(`${shown.err}\n${shown.out}`)) return finish("deleted", "deleted");
+    if (BB_GONE_RE.test(`${shown.err}\n${shown.out}`)) return finish("deleted", "deleted");
     return false;
   }
   const t = parseThread(shown.out);
