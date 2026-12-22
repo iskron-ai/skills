@@ -30,11 +30,14 @@ appendFileSync(
 );
 // As agy 1.5.27: -p takes the next word as the prompt; a flag after it is eaten (exit 2).
 if (argv.indexOf("-p") !== argv.length - 2) process.exit(2);
-const id = after("--conversation") ?? randomUUID();
+const resumed = after("--conversation");
+const id = resumed ?? randomUUID();
 const mode = process.env.FAKE_AGY_MODE || "ok";
+// fail-continue: a `--conversation` continuation exits 1 before any event.
+if (mode === "fail-continue" && resumed) process.exit(1);
 const say = (e) => process.stdout.write(JSON.stringify(e) + "\n");
 say({ event: "init", conversation_id: id, init: { cwd: process.cwd(), tools: [] } });
-await seated(`agy-${process.pid}`);
+await seated(process.env.FAKE_SEAT_NAME || `agy-${process.pid}`);
 if (mode === "tool") toolChild();
 const result = (status) =>
   say({ event: "result", result: { conversation_id: id, status, response: "ok" } });
