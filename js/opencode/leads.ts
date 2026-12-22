@@ -14,6 +14,7 @@ import { sameSeat } from "../shared/seat.ts";
 import { createCascade } from "./cascade.ts";
 import type { LeadDoors, Leads, RunEnd } from "./leaddoors.ts";
 import type { Up } from "./leadframes.ts";
+import { returnedSeat } from "./leadseat.ts";
 import { unrevokedWord, W } from "./leadwords.ts";
 import { type Place, standsBy } from "./satellite.ts";
 
@@ -231,7 +232,8 @@ export function createLeads(d: LeadDoors): Leads {
       if (over.has(child)) return;
       const l = stood(child, false);
       if (was.noted) l.noted = true; // the turn was told to the parent by the previous instance
-      if (was.name && was.of) l.place ??= { ...was.of, name: was.name }; // revoke by name before "held"
+      // A revoke before "held" names the child's own seat, never the launcher's role (#7505).
+      l.place ??= returnedSeat(was) ?? undefined;
       // A leave the previous instance had already accepted is not lost to the reload: the
       // turn's end it waited for may never reach this instance — its end still comes (the
       // regression of №1317 [19]; a terminal event

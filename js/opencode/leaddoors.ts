@@ -46,7 +46,7 @@ export interface Leads {
   /** The child's bridge word: "held" names the seat. true — the child is ended, do not deliver to it. */
   heard(child: string, kind: unknown, place?: Place | null): boolean;
   /** A child of a previous plugin instance returns as a lead — with its errand case and said turn. */
-  back(child: string, was: Partial<Snapshot> & { name?: string; of?: Place | null }): void;
+  back(child: string, was: Returned): void;
   /** The seat could not be returned — the bridge goes down, the parent gets a word without a wake-up. */
   fail(child: string, why: string): Promise<void>;
   /** What of the lead survives a reload — into the loss marker. */
@@ -87,6 +87,15 @@ export interface Snapshot {
   /** A leave accepted and waiting for its turn's end — it must survive a reload (№1317 [19]). */
   leaving?: string;
 }
+
+/** What a loss marker record of a child says about its lead (records.ts LostEntry). */
+export type Returned = Partial<Snapshot> & {
+  name?: string;
+  of?: Place | null;
+  /** The child's own seat as held; an older marker without it — its hold record by `key`. */
+  seat?: Place | null;
+  key?: string | null;
+};
 
 export interface LeadDoors {
   say: Say;
