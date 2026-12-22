@@ -118,7 +118,17 @@ pi install git:github.com/iskron-ai/skills
 
 ### bb (`getbb.app`) и автоподъём агентов по протоколу
 
-**bb** — визуальная агентская IDE для проектов, тредов и git-ворктри, которая запускает установленные на машине харнесы (**Claude Code**, **Codex**, **OpenCode** через `acp-opencode`, **Antigravity** через `acp-antigravity` и **Pi**). Отдельного плагина Искрона внутри `bb` ставить не нужно: установи поставку Искрона для тех харнесов, которыми пользуешься в `bb` (разделы выше и ниже — Claude Code, Codex, OpenCode, Pi, Antigravity), и любой тред `bb` сразу подхватит скиллы, домашний демон `iskron-bridge`, стояние на канале и ритуалы `.iskron.yaml`.
+**bb** — визуальная агентская IDE для проектов, тредов и git-ворктри, которая запускает установленные на машине харнесы (**Claude Code**, **Codex**, **OpenCode** через `acp-opencode`, **Antigravity** через `acp-antigravity` и **Pi**). Сначала установи поставку Искрона для тех харнесов, которыми пользуешься в `bb` (разделы выше и ниже — Claude Code, Codex, OpenCode, Pi, Antigravity), и любой тред `bb` сразу подхватит скиллы, домашний демон `iskron-bridge`, стояние на канале и ритуалы `.iskron.yaml`.
+
+Затем поставь плагин BB `iskron` — он будит тред, когда агенту приходит слово или ответ на карточку, и не запирает твой ввод:
+
+```sh
+node ~/.iskron-bridge/iskron-bridge.mjs update
+bb plugin install https://github.com/iskron-ai/skills.git --plugin iskron --yes
+bb plugin list    # iskron … running
+```
+
+Обновление — `bb plugin update iskron --yes`. Стоял прежний `iskron-wakeup` — порядок замены в [`SETUP.md`](SETUP.md), раздел «Плагин BB».
 
 Через **`bb`** работает и **штатный автоподъём агентов оркестратором моста** (`"adapter": "bb"`, без Orca): когда роль в деле приглашают к работе, демон `iskron-bridge` сам создаёт изолированное рабочее дерево `.worktrees/orchestra-*`, находит проект в `bb project list --json`, поднимает фоновый тред нужного провайдера (`opencode`, `agy`, `pi`, `claude`, `codex`) через `bb thread spawn`, по завершении хода выгружает простаивающий рантайм из памяти (`bb thread stop`), переводит агента с открытой долей в дремоту (`dormant`), будит его новым словом в деле через `bb thread tell`, а после закрытия дела архивирует тред (`bb thread archive`) и убирает чистое дерево.
 

@@ -12,9 +12,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { pickSeat, refuseAttach } from "../../extensions/bb-iskron-wakeup/attach.ts";
-import { listBridgePlaces } from "../../extensions/bb-iskron-wakeup/bridge.ts";
-import { WatcherManager } from "../../extensions/bb-iskron-wakeup/watcher.ts";
+import { pickSeat, refuseAttach } from "../../extensions/bb-iskron/attach.ts";
+import { listBridgePlaces } from "../../extensions/bb-iskron/bridge.ts";
+import { WatcherManager } from "../../extensions/bb-iskron/watcher.ts";
 import { bbEnv, CLAUDE_INIT, count, tellRecorder } from "./bb-tell-kit.mjs";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { sleep, waitFor, withMux } from "./mux-kit.mjs";

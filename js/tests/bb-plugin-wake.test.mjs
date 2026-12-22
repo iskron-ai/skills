@@ -1,5 +1,5 @@
 // Probes for the BB plugin beside the bridge's own BB wake (graph @nks/nks-dev, #4057,
-// #13626, #13681): the plugin `extensions/bb-iskron-wakeup` holds the seat's door with its
+// #13626, #13681): the plugin `extensions/bb-iskron` holds the seat's door with its
 // own watchdog-exit loop; while it does, the bridge's `bb thread tell` stays silent and
 // each frame wakes the thread once, through the plugin — also a frame that lands in the gap
 // between one watchdog's exit and the next one's arm. The plugin gone, the bridge wakes.
@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { WatcherManager } from "../../extensions/bb-iskron-wakeup/watcher.ts";
+import { WatcherManager } from "../../extensions/bb-iskron/watcher.ts";
 import { bbEnv, CLAUDE_INIT, count, tellRecorder } from "./bb-tell-kit.mjs";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { sleep, waitFor, withMux } from "./mux-kit.mjs";
