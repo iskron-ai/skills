@@ -67,6 +67,32 @@ test("holonSlice does not cache a block whose body read failed", async () => {
   assert.match(await holonSlice(call, { realm: "@acme/d", holon: "4" }), /П \(#41\) — Тело/);
 });
 
+// #14505: a principle without the slice:agents mark (a product principle, an ADR) is not a rule
+// for the agent; with no marked rule the block says so instead of serving every principle.
+test("holonSlice serves only marked rules and names a holon that has none", async () => {
+  const served = (marked) => async (_n, a) => {
+    if (a.node_id) return { text: "⟦\nТело\n⟧" };
+    if (a.given_as !== "grundsatz") return page([]);
+    const rule = "  📏 Рабочее правило (#51, phenomenon, Pt/Va/Ad, v1)";
+    if (a.attrs_filter === "slice:agents") return page(marked ? [rule] : []);
+    return page([...(marked ? [rule] : []), "  📐 ADR (#52, phenomenon, Pt/Va/Ad, v1)"]);
+  };
+  const some = await holonSlice(served(true), { realm: "@acme/e", holon: "5" });
+  assert.match(some, /Рабочее правило \(#51\)/);
+  assert.doesNotMatch(some, /ADR|нет помеченных правил/);
+  const none = await holonSlice(served(false), { realm: "@acme/f", holon: "6" });
+  assert.match(none, /в контуре нет помеченных правил \(@acme\/f, #6\)/);
+  assert.doesNotMatch(none, /ADR|#52/);
+});
+
+test("holonSlice does not cache an empty rule set whose second read was refused", async () => {
+  const of = { realm: "@acme/g", holon: "8" };
+  const call = async (_n, a) =>
+    a.given_as && !a.attrs_filter ? { isError: true, text: "403" } : page([]);
+  assert.equal(await holonSlice(call, of), null);
+  assert.equal(holonSliceWhole(of), false);
+});
+
 test("holonSlice is silent when the holon holds nothing active", async () => {
   const block = await holonSlice(async () => page([]), { realm: "@acme/b", holon: "7" });
   assert.equal(block, null);
