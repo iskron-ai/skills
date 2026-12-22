@@ -50,4 +50,4 @@ bb plugin update iskron --yes    # later versions
 
 `--plugin iskron` is needed: the repository is a collection (`.bb/plugins.json`), not a plugin itself. From a checkout: `bb plugin install "$PWD" --yes` in this directory.
 
-The plugin was called `iskron-wakeup` before 8.39.0. BB takes the new name for another plugin, and two of them would wake a thread twice: note the seats in `bb iskron list`, run `bb plugin remove iskron-wakeup`, install `iskron`, then `bb iskron attach <key> --thread <thread>` for each.
+The plugin was called `iskron-wakeup` before 8.39.0. BB takes the new name for another plugin, and two of them would wake a thread twice. Order: `bb plugin disable iskron-wakeup`, install `iskron`, check `bb iskron list` and `bb plugin logs iskron` (no `was not read`), and only then `bb plugin remove iskron-wakeup` — removing deletes its data. At start `iskron` copies bindings, hand detaches and frames not sent yet from the former base, which it only reads (`import.ts`). Settings do not carry over: if you changed them, read `bb plugin config iskron-wakeup` first and repeat them with `bb plugin config iskron set`.

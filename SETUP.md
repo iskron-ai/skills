@@ -392,8 +392,19 @@ bb plugin list    # iskron … running
 Обновление: `bb plugin update iskron --yes`; мост обновляется отдельно, первой командой выше.
 
 **Стоял `iskron-wakeup`** (имя до 8.39.0): для bb это другой плагин, и вдвоём они будят тред
-дважды. Запиши пары «место → тред» из `bb iskron list`, затем `bb plugin remove iskron-wakeup`,
-установка командой выше и `bb iskron attach <место> --thread <тред>` на каждую пару.
+дважды. Порядок важен — удаление стирает данные плагина, в том числе ещё не отправленные слова:
+
+```sh
+bb plugin config iskron-wakeup     # менял настройки — запиши, они не переносятся
+bb plugin disable iskron-wakeup
+bb plugin install https://github.com/iskron-ai/skills.git --plugin iskron --yes
+bb iskron list                     # прежние места на своих тредах, listening
+bb plugin logs iskron              # есть «was not read» — прежний пока не удаляй
+bb plugin remove iskron-wakeup
+```
+
+Привязки, снятые вручную места и неотправленные слова `iskron` забирает у прежнего сам при старте.
+Свои настройки повтори через `bb plugin config iskron set <ключ> <значение>`.
 
 ### bb и автоподъём агентов
 

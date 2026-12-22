@@ -10,6 +10,7 @@ import {
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { attachPlaces, autoAttachable, pickSeat, refuseAttach, type Refusal } from "./attach.ts";
+import { formerBase, importFormer } from "./import.ts";
 import { MAX_WAKE_CHARS, threadFree } from "./pump.ts";
 import { STORE_MIGRATIONS, wakeStore } from "./store.ts";
 import {
@@ -86,6 +87,17 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_bindings_thread_id ON bindings(thread_id)`,
     ...STORE_MIGRATIONS,
   ]);
+  try {
+    const got = importFormer(db, formerBase(db.name));
+    if (got && (got.bindings || got.detached || got.frames))
+      bb.log.info(
+        `taken from the former plugin iskron-wakeup: ${got.bindings} seat(s), ${got.detached} hand detach(es), ${got.frames} kept frame(s)`,
+      );
+  } catch (err) {
+    bb.log.error(
+      `the former plugin's base was not read, do not remove iskron-wakeup yet: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 
   const stmtAll = db.prepare<[], BindingRow>(
     `SELECT * FROM bindings ORDER BY updated_at_ms DESC`,
