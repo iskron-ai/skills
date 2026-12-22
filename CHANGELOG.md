@@ -1,5 +1,14 @@
 # Changelog
 
+## [8.38.1](https://github.com/iskron-ai/skills/compare/v8.38.0...v8.38.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **bridge:** a parked dsh seat carries stop orders; stop finds parked seats ([#1097](https://github.com/iskron-ai/skills/issues/1097)) ([a30c899](https://github.com/iskron-ai/skills/commit/a30c899ef1eb0cb35fc460efe628db1c5e005136))
+* **bridge:** a sleeping dsh run keeps its seat, wakes on any word, retires only by the platform's signal ([#1096](https://github.com/iskron-ai/skills/issues/1096)) ([bd80228](https://github.com/iskron-ai/skills/commit/bd8022878024c85efdc2411cfa8701269792c307))
+* **bridge:** handle reasoning_tokens and omit chat_template_kwargs ([#13565](https://github.com/iskron-ai/skills/issues/13565)) ([#1093](https://github.com/iskron-ai/skills/issues/1093)) ([12af84b](https://github.com/iskron-ai/skills/commit/12af84bc7e6be06f3158e7b6c1e69064fb5cdf9e))
+
 ## [8.38.0](https://github.com/iskron-ai/skills/compare/v8.37.0...v8.38.0) (2026-12-20)
 
 
