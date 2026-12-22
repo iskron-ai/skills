@@ -9,7 +9,7 @@ import {
   isValidStandingKey,
   parseStandingKey,
 } from "./bridge.ts";
-import { WatcherManager, type WatchBinding } from "./watcher.ts";
+import { WatcherManager, type WakeOutbox, type WatchBinding } from "./watcher.ts";
 
 test("standing key building, parsing, and validation", () => {
   const key = buildStandingKey(
@@ -116,23 +116,31 @@ if (count === 0) {
   }
 });
 
-/** A stand-in watchdog-exit: its first life prints `firstOut` and exits 0, later lives listen until stopped. */
-function onceBridge(dir: string, firstOut: string): string {
+/**
+ * A stand-in watchdog-exit: life i prints outs[i] (JS expressions) and exits 0 — or, with
+ * `hang`, prints and waits to be killed; later lives listen until stopped.
+ */
+function livesBridge(dir: string, outs: string[], hang = false): string {
   const path = join(dir, "mock-bridge.mjs");
   const counter = join(dir, "count.txt");
   writeFileSync(
     path,
     `
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+const outs = [${outs.join(", ")}];
 const count = existsSync(${JSON.stringify(counter)}) ? Number(readFileSync(${JSON.stringify(counter)}, "utf8")) : 0;
 writeFileSync(${JSON.stringify(counter)}, String(count + 1));
 process.stderr.write("listening on mock\\n");
-if (count === 0) setTimeout(() => { process.stdout.write(${firstOut} + "\\n"); process.exit(0); }, 40);
-else setInterval(() => {}, 1000);
+setInterval(() => {}, 1000);
+if (count < outs.length) setTimeout(() => {
+  process.stdout.write(outs[count] + "\\n");
+  if (!${hang}) process.exit(0);
+}, 40);
 `,
   );
   return path;
 }
+const onceBridge = (dir: string, firstOut: string): string => livesBridge(dir, [firstOut]);
 
 const BINDING: WatchBinding = {
   standingKey: "host.repo.model--4632--_owner_project",
@@ -141,7 +149,14 @@ const BINDING: WatchBinding = {
   karta: "4632",
   name: "host.repo.model",
 };
-const FAST = { nodeBin: process.execPath, lang: "ru" as const, respawnDelayMs: 30, backoffMs: [50, 100], killGraceMs: 200 };
+const FAST = {
+  nodeBin: process.execPath,
+  lang: "ru" as const,
+  respawnDelayMs: 30,
+  backoffMs: [50, 100],
+  retryMs: [50, 100],
+  killGraceMs: 200,
+};
 
 async function until(what: string, cond: () => boolean, ms = 3000): Promise<void> {
   const end = Date.now() + ms;
@@ -225,7 +240,7 @@ test("a frame not yet accepted when the plugin stops goes first in its next life
   }
 });
 
-test("the watchdog runs as node under BB's Electron: ELECTRON_RUN_AS_NODE=1 in its environment", async () => {
+test("the watchdog child's environment carries ELECTRON_RUN_AS_NODE=1 (seen from a node child; Electron itself is the live REALITY row)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "bb-iskron-test-"));
   const saved = process.env.ELECTRON_RUN_AS_NODE;
   delete process.env.ELECTRON_RUN_AS_NODE;
@@ -243,4 +258,70 @@ test("the watchdog runs as node under BB's Electron: ELECTRON_RUN_AS_NODE=1 in i
     if (saved !== undefined) process.env.ELECTRON_RUN_AS_NODE = saved;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+/** An outbox the test can look into (and share between plugin lives). */
+function testOutbox(): WakeOutbox & { kept: Map<number, { key: string; payload: string }> } {
+  const kept = new Map<number, { key: string; payload: string }>();
+  let next = 1;
+  return {
+    kept,
+    hold: (b, payload) => {
+      kept.set(next, { key: b.standingKey, payload });
+      return next++;
+    },
+    release: (id) => void kept.delete(id),
+    pending: (key) => [...kept].filter(([, h]) => h.key === key).map(([id, h]) => ({ id, payload: h.payload })),
+  };
+}
+
+test("a frame BB keeps refusing stays kept, the watcher re-arms, and later frames are delivered past it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bb-iskron-test-"));
+  const outbox = testOutbox();
+  const tries = new Map<string, number>();
+  const wakes: string[] = [];
+  const manager = new WatcherManager(
+    { ...FAST, bridgePath: livesBridge(dir, [`"poison"`, `"next word"`]) },
+    {
+      outbox,
+      async onWake(_b, payload) {
+        tries.set(payload, (tries.get(payload) ?? 0) + 1);
+        if (payload === "poison") throw new Error("HTTP 409: thread refuses sends");
+        wakes.push(payload);
+      },
+    },
+  );
+  try {
+    manager.sync([BINDING]);
+    await until("the later frame", () => wakes.includes("next word"));
+    await until("the refused frame retried", () => (tries.get("poison") ?? 0) >= 3);
+    assert.deepEqual(wakes, ["next word"]);
+    assert.deepEqual([...outbox.kept.values()].map((h) => h.payload), ["poison"], "kept, not dropped");
+    await until("the watcher armed again", () => manager.getState(BINDING.standingKey)?.status === "listening");
+  } finally {
+    await manager.stopAll();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a frame printed by a watchdog killed before it exited (SIGTERM on stop) is kept", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bb-iskron-test-"));
+  const outbox = testOutbox();
+  const manager = new WatcherManager(
+    { ...FAST, bridgePath: livesBridge(dir, [`"printed, then killed"`], true) },
+    {
+      outbox,
+      onWake: async () => {
+        throw new Error("BB is unloading the plugin");
+      },
+    },
+  );
+  try {
+    manager.sync([BINDING]);
+    await new Promise((r) => setTimeout(r, 400)); // printed, still alive
+  } finally {
+    await manager.stopAll();
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.deepEqual([...outbox.kept.values()].map((h) => h.payload), ["printed, then killed"]);
 });

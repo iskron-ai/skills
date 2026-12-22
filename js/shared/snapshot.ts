@@ -97,7 +97,7 @@ export function safePlace(v: unknown): PlaceSnapshot {
     ...(typeof p.standing_id === "string" ? { standing_id: p.standing_id } : {}),
     ...(typeof p.address === "string" && p.address ? { address: p.address } : {}),
     ...(typeof p.satellite_of === "string" ? { satellite_of: p.satellite_of } : {}),
-    ...(p.orchestra === true ? { orchestra: true } : {}),
+    ...(typeof p.orchestra === "boolean" ? { orchestra: p.orchestra } : {}),
     ...(typeof p.last_work_at === "string" ? { last_work_at: p.last_work_at } : {}),
     ...(usage ? { usage } : {}),
     ...(pulse ? { pulse } : {}),

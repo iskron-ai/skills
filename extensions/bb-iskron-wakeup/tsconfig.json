@@ -20,6 +20,10 @@
     "watcher.ts",
     "watcher.test.ts",
     "attach.ts",
-    "attach.test.ts"
+    "attach.test.ts",
+    "pump.ts",
+    "pump.test.ts",
+    "store.ts",
+    "store.test.ts"
   ]
 }

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { DeliveryPump } from "./pump.ts";
 
 export interface WatchBinding {
   standingKey: string;
@@ -25,6 +26,8 @@ export interface WatcherConfig {
   bridgePath: string;
   lang: "ru" | "en";
   backoffMs?: readonly number[];
+  /** Retry schedule of a send BB refused, capped at its last step (pump.ts). */
+  retryMs?: readonly number[];
   respawnDelayMs?: number;
   maxOutputBytes?: number;
   killGraceMs?: number;
@@ -84,6 +87,7 @@ interface ManagedWatcher {
   child: ChildProcess | null;
   state: WatcherRuntimeState;
   loopPromise: Promise<void>;
+  pump: DeliveryPump | null;
 }
 
 export class WatcherManager {
@@ -161,7 +165,7 @@ export class WatcherManager {
       entry.abort.abort();
       terminateChild(entry.child, grace);
     }
-    await Promise.allSettled(entries.map((e) => e.loopPromise));
+    await Promise.allSettled(entries.flatMap((e) => [e.loopPromise, e.pump?.done]));
   }
 
   private startBinding(binding: WatchBinding, configKey: string): void {
@@ -183,10 +187,25 @@ export class WatcherManager {
       child: null,
       state: initialState,
       loopPromise: Promise.resolve(),
+      pump: null,
     };
 
     this.watchers.set(binding.standingKey, entry);
     this.callbacks.onStateChange?.(initialState);
+    // What an earlier life kept goes first; the pump starts with the outbox as it is.
+    entry.pump = new DeliveryPump({
+      outbox: this.outbox,
+      binding,
+      onWake: this.callbacks.onWake,
+      signal: abort.signal,
+      retryMs: this.config.retryMs,
+      onFailure: (msg) => {
+        this.callbacks.log?.error(
+          `failed to deliver wakeup for ${binding.standingKey} -> ${binding.threadId}, kept for retry: ${msg}`,
+        );
+        this.setState(entry, { lastError: `delivery failed, kept for retry: ${msg}` });
+      },
+    });
     entry.loopPromise = this.runLoop(entry);
   }
 
@@ -207,23 +226,24 @@ export class WatcherManager {
     let failures = 0;
 
     while (!entry.abort.signal.aborted && !this.disposed) {
-      // What an earlier watchdog printed goes first: the door will not give a marked frame again.
-      if (await this.drain(entry, backoff)) await sleepAbortable(respawnDelayMs, entry.abort.signal);
-      if (entry.abort.signal.aborted || this.disposed) break;
-
       const cfg = this.config;
       const args = [cfg.bridgePath, "watchdog-exit", entry.binding.standingKey, "--lang", cfg.lang];
 
       const result = await this.spawnOnce(entry, cfg.nodeBin, args, maxOutputBytes, killGraceMs);
       const payload = result.stdout.trim();
-      if (result.exitCode === 0 && payload.length > 0) {
-        // Printed is marked at the door: kept before anything else can fail (even an unload).
+      if (payload.length > 0) {
+        // Printed is marked at the door, whatever the exit (a SIGTERM after the print too):
+        // kept before anything else can fail, handed to BB by the pump while the watcher re-arms.
         this.outbox.hold(entry.binding, payload);
-        failures = 0;
-        this.setState(entry, { pid: null, lastExitCode: 0, lastError: null });
-        continue;
+        entry.pump?.kick();
       }
       if (entry.abort.signal.aborted || this.disposed) break;
+      if (result.exitCode === 0 && payload.length > 0) {
+        failures = 0;
+        this.setState(entry, { status: "starting", pid: null, lastExitCode: 0 });
+        await sleepAbortable(respawnDelayMs, entry.abort.signal);
+        continue;
+      }
 
       const lastStderrLine = extractLastLine(result.stderr);
 
@@ -248,31 +268,6 @@ export class WatcherManager {
 
       await sleepAbortable(delayMs, entry.abort.signal);
     }
-  }
-
-  /** Hand every kept frame of this standing to BB, retrying until it is accepted. */
-  private async drain(entry: ManagedWatcher, backoff: readonly number[]): Promise<boolean> {
-    let delivered = false;
-    for (const held of this.outbox.pending(entry.binding.standingKey)) {
-      for (let failures = 0; ; failures++) {
-        if (entry.abort.signal.aborted || this.disposed) return delivered;
-        this.setState(entry, { status: "delivering", pid: null });
-        try {
-          await this.callbacks.onWake(entry.binding, held.payload);
-          this.outbox.release(held.id);
-          delivered = true;
-          break;
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          this.callbacks.log?.error(
-            `failed to deliver wakeup for ${entry.binding.standingKey} -> ${entry.binding.threadId}, kept for retry: ${msg}`,
-          );
-          this.setState(entry, { status: "reconnecting", lastError: `delivery failed: ${msg}` });
-          await sleepAbortable(backoff[Math.min(failures, backoff.length - 1)] ?? 5_000, entry.abort.signal);
-        }
-      }
-    }
-    return delivered;
   }
 
   private spawnOnce(

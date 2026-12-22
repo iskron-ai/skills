@@ -11,8 +11,9 @@ export interface BridgePlace {
   cwd: string;
   harness: string;
   pending: number;
-  /** An orchestrator launch's seat: the bridge's orchestrator wakes its thread, not this plugin. */
-  orchestra: boolean;
+  /** An orchestrator launch's seat: the bridge's orchestrator wakes its thread, not this plugin.
+   * null — the bridge does not say (8.38.1 and older). */
+  orchestra: boolean | null;
 }
 
 const SAFE_KEY_RE = /^[A-Za-z0-9._:@/-]+--[0-9]+--[A-Za-z0-9._-]+$/u;
@@ -115,7 +116,7 @@ export async function listBridgePlaces(
         cwd,
         harness,
         pending: typeof place.pulse?.pending === "number" ? place.pulse.pending : 0,
-        orchestra: place.orchestra === true,
+        orchestra: typeof place.orchestra === "boolean" ? place.orchestra : null,
       });
     }
   }

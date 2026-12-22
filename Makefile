@@ -126,7 +126,7 @@ BB_PLUGIN := extensions/bb-iskron-wakeup
 check-bb-plugin:
 	@cd $(BB_PLUGIN) && npm ci --ignore-scripts --no-fund --no-audit --loglevel=error
 	@cd $(BB_PLUGIN) && npm run -s typecheck
-	@node scripts/run-tests.mjs $(BB_PLUGIN)/watcher.test.ts $(BB_PLUGIN)/attach.test.ts
+	@node scripts/run-tests.mjs $(BB_PLUGIN)/watcher.test.ts $(BB_PLUGIN)/attach.test.ts $(BB_PLUGIN)/pump.test.ts $(BB_PLUGIN)/store.test.ts
 	@if command -v bb >/dev/null 2>&1; then cd $(BB_PLUGIN) && bb plugin build; \
 	else echo "check-bb-plugin: no bb on PATH, bb plugin build skipped"; fi
 

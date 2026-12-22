@@ -4,13 +4,15 @@
 //     it; a refused send keeps the frame and retries it — duplicate, never loss — with or
 //     without the bridge's own BB wake beside it, and the frame still wakes once;
 //   - `status --json` marks an orchestrator launch's seat `orchestra`, and the plugin's reading
-//     of it carries the mark: such a seat is the orchestrator's to wake, not the plugin's.
+//     of it carries the mark: such a seat is the orchestrator's to wake, not the plugin's — the
+//     plugin refuses it on an older bridge too, by the launch's seat name.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { refuseAttach } from "../../extensions/bb-iskron-wakeup/attach.ts";
 import { listBridgePlaces } from "../../extensions/bb-iskron-wakeup/bridge.ts";
 import { WatcherManager } from "../../extensions/bb-iskron-wakeup/watcher.ts";
 import { bbEnv, CLAUDE_INIT, count, tellRecorder } from "./bb-tell-kit.mjs";
@@ -104,7 +106,8 @@ for (const beside of [false, true]) {
   });
 }
 
-test("status --json: an orchestrator launch's seat carries `orchestra`, a plain seat does not", async () => {
+/** A plain seat and an orchestrator launch's seat on one daemon, as the plugin reads them. */
+async function plainAndLaunch(fn) {
   await withMux(async ({ fake, dir, session }) => {
     fake.state.structured = true; // register echoes the pair it confirmed (stand-launch-held.test.mjs)
     fake.state.futureArgs.iskron_channel = ["spawned_for"];
@@ -116,16 +119,27 @@ test("status --json: an orchestrator launch's seat carries `orchestra`, a plain 
     const stood = await launch.stand({ realm: REALM, karta: 931, model: "opus-4-6" });
     assert.ok(stood.result && !stood.result.isError, `the launch stands: ${JSON.stringify(stood)}`);
     const places = await inHome(dir, () => listBridgePlaces(process.execPath, BRIDGE));
-    const byName = (re) => places.filter((p) => re.test(p.name));
-    assert.deepEqual(
-      byName(/^plainseat$/).map((p) => p.orchestra),
-      [false],
-      JSON.stringify(places),
-    );
-    assert.deepEqual(
-      byName(/\.run-[0-9a-f]{12}$/).map((p) => p.orchestra),
-      [true],
-      JSON.stringify(places),
-    );
+    const one = (re) => {
+      const found = places.filter((p) => re.test(p.name));
+      assert.equal(found.length, 1, JSON.stringify(places));
+      return found[0];
+    };
+    await fn({ plain: one(/^plainseat$/), launch: one(/\.run-[0-9a-f]{12}$/) });
+  });
+}
+
+test("status --json: an orchestrator launch's seat carries `orchestra`, a plain seat does not", async () => {
+  await plainAndLaunch(({ plain, launch }) => {
+    assert.equal(plain.orchestra, false);
+    assert.equal(launch.orchestra, true);
+  });
+});
+
+// Holds on the released bridge too (ISKRON_BRIDGE_PATH=<committed v8.38.1 iskron.mjs>): there
+// status says nothing about launches and the plugin goes by the launch's seat name.
+test("the plugin refuses to attach an orchestrator launch's seat, on this bridge and an older one", async () => {
+  await plainAndLaunch(({ plain, launch }) => {
+    assert.equal(refuseAttach(plain.standingKey, plain), null);
+    assert.equal(refuseAttach(launch.standingKey, launch)?.code, "orchestra_run");
   });
 });

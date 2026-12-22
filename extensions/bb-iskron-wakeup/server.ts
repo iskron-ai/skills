@@ -9,7 +9,8 @@ import {
   type BbPluginApi,
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { autoAttachable, refuseAttach } from "./attach.ts";
+import { attachPlaces, autoAttachable, refuseAttach } from "./attach.ts";
+import { STORE_MIGRATIONS, wakeStore } from "./store.ts";
 import {
   buildStandingKey,
   extractThreadIdFromCwd,
@@ -19,7 +20,7 @@ import {
   parseStandingKey,
   type BridgePlace,
 } from "./bridge.ts";
-import { WatcherManager, type WakeOutbox, type WatchBinding } from "./watcher.ts";
+import { WatcherManager, type WatchBinding } from "./watcher.ts";
 
 interface BindingRow {
   standing_key: string;
@@ -78,13 +79,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
       last_error TEXT
     )`,
     `CREATE INDEX IF NOT EXISTS idx_bindings_thread_id ON bindings(thread_id)`,
-    // Frames a watchdog printed (marked delivered at the door) that BB has not accepted yet.
-    `CREATE TABLE IF NOT EXISTS pending_wakes (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      standing_key TEXT NOT NULL,
-      payload TEXT NOT NULL,
-      created_at_ms INTEGER NOT NULL
-    )`,
+    ...STORE_MIGRATIONS,
   ]);
 
   const stmtAll = db.prepare<[], BindingRow>(
@@ -120,27 +115,13 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
      WHERE standing_key = @standing_key`,
   );
 
-  const stmtHold = db.prepare(
-    `INSERT INTO pending_wakes (standing_key, payload, created_at_ms) VALUES (@standing_key, @payload, @now)`,
-  );
-  const stmtRelease = db.prepare<[number]>(`DELETE FROM pending_wakes WHERE id = ?`);
-  const stmtPending = db.prepare<[string], { id: number; payload: string }>(
-    `SELECT id, payload FROM pending_wakes WHERE standing_key = ? ORDER BY id`,
-  );
-  const stmtDropPending = db.prepare<[string]>(`DELETE FROM pending_wakes WHERE standing_key = ?`);
-  const outbox: WakeOutbox = {
-    hold: (b, payload) =>
-      Number(stmtHold.run({ standing_key: b.standingKey, payload, now: Date.now() }).lastInsertRowid),
-    release: (id) => void stmtRelease.run(id),
-    pending: (key) => stmtPending.all(key),
-  };
-  /** Seats detached by hand: auto-attach leaves them alone for this plugin's life. */
-  const detachedByHand = new Set<string>();
+  // Kept frames and hand detaches live in the plugin's database (store.ts): across BB restarts.
+  const store = wakeStore(db);
 
   /** The thread is gone: the binding and the frames kept for it go. */
   const forgetGone = (standingKey: string): void => {
     stmtDeleteKey.run(standingKey);
-    stmtDropPending.run(standingKey);
+    store.dropPending(standingKey);
     manager.stopKey(standingKey);
   };
 
@@ -230,7 +211,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
         }
         updatePluginStatus();
       },
-      outbox,
+      outbox: store.outbox,
       log: {
         info: (m) => bb.log.info(m),
         warn: (m) => bb.log.warn(m),
@@ -289,10 +270,10 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
       standingKey = buildStandingKey(name, karta, realm);
     }
 
-    // The auto-detect needs the bridge's places; a named key only asks them about an orchestrator launch.
-    let places: BridgePlace[] = [];
-    if (!standingKey) places = await listBridgePlaces(resolveNodeBin(), bridgePath, opts.signal);
-    else places = await listBridgePlaces(resolveNodeBin(), bridgePath, opts.signal).catch(() => []);
+    // The bridge's places pick the seat and tell an orchestrator launch's; unreadable — no attach.
+    const read = await attachPlaces(() => listBridgePlaces(resolveNodeBin(), bridgePath, opts.signal));
+    if (!Array.isArray(read)) throw new PluginCliError(read.message, { code: read.code, hint: read.hint });
+    const places: BridgePlace[] = read;
 
     if (!standingKey) {
       let candidates = places;
@@ -334,7 +315,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
       });
     }
 
-    const refusal = refuseAttach(places.find((p) => p.standingKey === standingKey));
+    const refusal = refuseAttach(standingKey, places.find((p) => p.standingKey === standingKey));
     if (refusal) throw new PluginCliError(refusal.message, { code: refusal.code, hint: refusal.hint });
 
     const parsed = parseStandingKey(standingKey);
@@ -350,7 +331,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
       });
     }
 
-    detachedByHand.delete(standingKey);
+    store.undetach(standingKey);
     stmtUpsert.run({
       standing_key: standingKey,
       thread_id: opts.threadId,
@@ -374,8 +355,8 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     if (opts.key?.trim()) {
       const key = opts.key.trim();
       const res = stmtDeleteKey.run(key);
-      detachedByHand.add(key);
       manager.stopKey(key);
+      store.detach(key);
       updatePluginStatus();
       return res.changes;
     }
@@ -383,8 +364,8 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
       const existing = stmtByThread.all(opts.threadId);
       const res = stmtDeleteThread.run(opts.threadId);
       for (const row of existing) {
-        detachedByHand.add(row.standing_key);
         manager.stopKey(row.standing_key);
+        store.detach(row.standing_key);
       }
       updatePluginStatus();
       return res.changes;
@@ -410,7 +391,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
 
     let changed = false;
     const isBound = (key: string): boolean => stmtGet.get(key) !== undefined;
-    for (const { place, threadId } of autoAttachable(places, isBound, detachedByHand)) {
+    for (const { place, threadId } of autoAttachable(places, isBound, store.detachedKeys())) {
       try {
         const thread = await bb.sdk.threads.get({ threadId });
         if (thread.archivedAt !== null) continue;
