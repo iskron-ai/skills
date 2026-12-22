@@ -26,6 +26,11 @@ export const STORE_MIGRATIONS: readonly string[] = [
   // A kept frame belongs to the thread it was printed for (#14496). A row from before names none,
   // and nothing in the base proves whose it was: it stays, undelivered, and is said in the log (unclaimed).
   `ALTER TABLE pending_wakes ADD COLUMN thread_id TEXT NOT NULL DEFAULT ''`,
+  // What was taken from the plugin's former id (import.ts): the last kept frame copied.
+  `CREATE TABLE IF NOT EXISTS imports (
+    source TEXT PRIMARY KEY,
+    last_wake_id INTEGER NOT NULL
+  )`,
 ];
 
 export interface WakeStore {

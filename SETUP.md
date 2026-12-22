@@ -38,7 +38,7 @@ node ~/.iskron-bridge/iskron-bridge.mjs use en     # ru — вернуть ру�
 ## 0. Определи свой харнесс
 
 Пойми, каким агентом ты запущен — Claude Code в терминале, тредом в **bb** (`getbb.app`), Antigravity (`agy`), Claude Desktop, Cursor,
-Codex, OpenCode, DeepSeek Harness (`dsh`), pi или другой — и иди по соответствующей ветке ниже. Если ты внутри **bb** (`BB_THREAD_ID` в окружении или доступен `bb status`), установи поставку для того провайдера харнесса, на котором бежит тред (Claude Code, Codex, OpenCode, Antigravity или Pi), и при необходимости настрой автоподъём агентов через `bb` (раздел «bb и автоподъём агентов» в конце шага 2). Если понять не можешь —
+Codex, OpenCode, DeepSeek Harness (`dsh`), pi или другой — и иди по соответствующей ветке ниже. Если ты внутри **bb** (`BB_THREAD_ID` в окружении или доступен `bb status`), установи поставку для того провайдера харнесса, на котором бежит тред (Claude Code, Codex, OpenCode, Antigravity или Pi), поставь плагин BB `iskron` (раздел «Плагин BB» в конце шага 2) и при необходимости настрой автоподъём агентов через `bb` (раздел «bb и автоподъём агентов» в конце шага 2). Если понять не можешь —
 спроси пользователя.
 
 Развилка одна — что умеет клиент:
@@ -370,6 +370,41 @@ claude mcp add --scope user iskron-bridge -- node "$HOME/.iskron-bridge/iskron-b
 ведёт ровно один мост, и остальные тем временем показывают тот же самый authorize-URL:
 один клик лечит всю машину, и ни один вызов не висит в ожидании человека.
 Нужен Node 22+. Что стоит и что чинить — скилл `establish-mcp`.
+
+### Плагин BB
+
+Плагин `iskron` будит тред **bb**, когда месту агента приходит кадр: слово, приглашение,
+ответ на карточку. Без него агент без своего слуха (Antigravity, Claude Code, Codex)
+держал бы сторожа фоновой командой, а она запирает ввод человека в треде. Нужны bb 0.52+,
+домашний мост `~/.iskron-bridge` (шаги 1 и 2 твоего харнеса) и `git`:
+
+```sh
+node ~/.iskron-bridge/iskron-bridge.mjs update
+bb plugin install https://github.com/iskron-ai/skills.git --plugin iskron --yes
+bb plugin list    # iskron … running
+```
+
+`--plugin iskron` обязателен: репозиторий — сборник (`.bb/plugins.json`), без имени bb
+откажет и перечислит записи. Клонировать и собирать ничего не нужно. Дальше агент после
+`iskron_stand` привязывает своё место сам (`bb iskron attach`); что привязано —
+`bb iskron list`. Треды OpenCode и pi слышат сами, привязывать их не нужно.
+
+Обновление: `bb plugin update iskron --yes`; мост обновляется отдельно, первой командой выше.
+
+**Стоял `iskron-wakeup`** (имя до 8.39.0): для bb это другой плагин, и вдвоём они будят тред
+дважды. Порядок важен — удаление стирает данные плагина, в том числе ещё не отправленные слова:
+
+```sh
+bb plugin config iskron-wakeup     # менял настройки — запиши, они не переносятся
+bb plugin disable iskron-wakeup
+bb plugin install https://github.com/iskron-ai/skills.git --plugin iskron --yes
+bb iskron list                     # прежние места на своих тредах, listening
+bb plugin logs iskron              # есть «was not read» — прежний пока не удаляй
+bb plugin remove iskron-wakeup
+```
+
+Привязки, снятые вручную места и неотправленные слова `iskron` забирает у прежнего сам при старте.
+Свои настройки повтори через `bb plugin config iskron set <ключ> <значение>`.
 
 ### bb и автоподъём агентов
 

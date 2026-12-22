@@ -1,4 +1,4 @@
-# bb-plugin-iskron-wakeup
+# bb-plugin-iskron
 
 A native [BB](https://getbb.app) plugin that keeps Iskron bridge standings alive and wakes BB threads automatically when Iskron frames arrive — without blocking agent turns or running background `watchdog-exit` shell processes inside turns.
 
@@ -14,8 +14,8 @@ In BB, running `node ~/.iskron-bridge/iskron-bridge.mjs watchdog-exit ...` insid
 
 - **CLI**: `bb iskron attach [standing-key]`, `bb iskron detach <key|--all>`, `bb iskron list`, `bb iskron places`
 - **Agent tool**: `iskron_bb_watch` (`attach`, `detach`, `list`, `places`)
-- **Bundled skill**: `skills/iskron-wakeup/SKILL.md`
-- **Config**: optional `bridgePath` via `bb plugin config iskron-wakeup set bridgePath <path>` (defaults to `~/.iskron-bridge/iskron-bridge.mjs`)
+- **Bundled skill**: `skills/iskron-bb/SKILL.md`
+- **Config**: optional `bridgePath` via `bb plugin config iskron set bridgePath <path>` (defaults to `~/.iskron-bridge/iskron-bridge.mjs`)
 
 ## Which seat a keyless attach takes
 
@@ -42,7 +42,12 @@ bb plugin build           # dist/server.js, dist/server.meta.json
 ## Install in BB
 
 ```sh
-bb plugin install "$PWD" --yes   # from this directory, after `bb plugin build`
-bb plugin list                   # iskron-wakeup: running
-bb plugin logs iskron-wakeup
+bb plugin install https://github.com/iskron-ai/skills.git --plugin iskron --yes
+bb plugin list                   # iskron: running
+bb plugin logs iskron
+bb plugin update iskron --yes    # later versions
 ```
+
+`--plugin iskron` is needed: the repository is a collection (`.bb/plugins.json`), not a plugin itself. From a checkout: `bb plugin install "$PWD" --yes` in this directory.
+
+The plugin was called `iskron-wakeup` before 8.39.0. BB takes the new name for another plugin, and two of them would wake a thread twice. Order: `bb plugin disable iskron-wakeup`, install `iskron`, check `bb iskron list` and `bb plugin logs iskron` (no `was not read`), and only then `bb plugin remove iskron-wakeup` — removing deletes its data. At start `iskron` copies bindings, hand detaches and frames not sent yet from the former base, which it only reads (`import.ts`). Settings do not carry over: if you changed them, read `bb plugin config iskron-wakeup` first and repeat them with `bb plugin config iskron set`.

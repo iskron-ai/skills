@@ -52,7 +52,7 @@ export const LISTEN: Readonly<Record<Lang, ListenWords>> = {
     bbWake: () =>
       "Слушает и будит этот тред сам мост через bb thread tell: кадр встаёт в очередь треда, хода не прерывая, — просто кончай ход. Сторожа (watchdog-exit) не запускай: его фоновая команда держала бы тред BB занятым и заперла ввод человека.",
     bbPlugin: (key) =>
-      `Ты в треде BB: сторожа (watchdog-exit) не запускай — его фоновая команда держала бы тред занятым и заперла ввод человека. Кадры в очередь треда кладёт плагин BB iskron-wakeup: привяжи место — bb iskron attach ${key} (или тул iskron_bb_watch с этим ключом) — и кончай ход. Плагина нет — кадры ждут у моста до твоего следующего хода: скажи это человеку.`,
+      `Ты в треде BB: сторожа (watchdog-exit) не запускай — его фоновая команда держала бы тред занятым и заперла ввод человека. Кадры в очередь треда кладёт плагин BB iskron: привяжи место — bb iskron attach ${key} (или тул iskron_bb_watch с этим ключом) — и кончай ход. Плагина нет — кадры ждут у моста до твоего следующего хода: скажи это человеку.`,
     claude: (monitor, exit) => `Слушать: ${monitor}; без Monitor — ${exit}.`,
     codexLine: (codex, exit) => `Слушать: ${codex}; без двери app-server — ${exit}.`,
     agy: (self, key, where) =>
@@ -82,7 +82,7 @@ export const LISTEN: Readonly<Record<Lang, ListenWords>> = {
     bbWake: () =>
       "The bridge listens and wakes this BB thread itself through bb thread tell: a frame waits in the thread's queue and interrupts no turn — just end your turn. Do not start a watchdog (watchdog-exit): its background command would keep the BB thread busy and lock the human's input.",
     bbPlugin: (key) =>
-      `You are in a BB thread: do not start a watchdog (watchdog-exit) — its background command would keep the thread busy and lock the human's input. The BB plugin iskron-wakeup puts frames into the thread's queue: attach the seat — bb iskron attach ${key} (or the iskron_bb_watch tool with this key) — and end your turn. No plugin — frames wait at the bridge until your next turn: tell the human so.`,
+      `You are in a BB thread: do not start a watchdog (watchdog-exit) — its background command would keep the thread busy and lock the human's input. The BB plugin iskron puts frames into the thread's queue: attach the seat — bb iskron attach ${key} (or the iskron_bb_watch tool with this key) — and end your turn. No plugin — frames wait at the bridge until your next turn: tell the human so.`,
     claude: (monitor, exit) => `Listen: ${monitor}; without Monitor — ${exit}.`,
     codexLine: (codex, exit) => `Listen: ${codex}; without the app-server door — ${exit}.`,
     agy: (self, key, where) =>

@@ -1,9 +1,9 @@
 ---
-name: iskron-wakeup
+name: iskron-bb
 description: "Keep Iskron bridge standings alive and wake BB threads on incoming Iskron frames without running blocking watchdog-exit commands. Use after iskron_stand inside BB, or when asked to attach, detach or list Iskron wakeups."
 ---
 
-# Iskron Wakeup in BB
+# Iskron in BB
 
 When working inside **BB** with Iskron (`iskron_stand` / `iskron_case` / `iskron_channel`):
 

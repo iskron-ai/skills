@@ -122,11 +122,12 @@ test-codex:
 # type peer of the SDK here; strict types against the pinned @get-bb/plugin-sdk, its watcher
 # suite, and `bb plugin build` (no server needed) where bb is installed — CI has none.
 # Its watcher against the built bridge is a probe of `make test` (js/tests/bb-plugin-wake.test.mjs).
-BB_PLUGIN := extensions/bb-iskron-wakeup
+BB_PLUGIN := extensions/bb-iskron
 check-bb-plugin:
+	@node -e 'const p=require("./.bb/plugins.json").plugins.find((x)=>x.name==="iskron"); if(p?.source!=="./$(BB_PLUGIN)"||require("./$(BB_PLUGIN)/package.json").name!=="bb-plugin-iskron"){console.error("check-bb-plugin: .bb/plugins.json does not lead to the iskron plugin in $(BB_PLUGIN)");process.exit(1)}'
 	@cd $(BB_PLUGIN) && npm ci --ignore-scripts --no-fund --no-audit --loglevel=error
 	@cd $(BB_PLUGIN) && npm run -s typecheck
-	@node scripts/run-tests.mjs $(BB_PLUGIN)/watcher.test.ts $(BB_PLUGIN)/attach.test.ts $(BB_PLUGIN)/pump.test.ts $(BB_PLUGIN)/store.test.ts
+	@node scripts/run-tests.mjs $(BB_PLUGIN)/watcher.test.ts $(BB_PLUGIN)/attach.test.ts $(BB_PLUGIN)/pump.test.ts $(BB_PLUGIN)/store.test.ts $(BB_PLUGIN)/import.test.ts
 	@if command -v bb >/dev/null 2>&1; then cd $(BB_PLUGIN) && bb plugin build; \
 	else echo "check-bb-plugin: no bb on PATH, bb plugin build skipped"; fi
 

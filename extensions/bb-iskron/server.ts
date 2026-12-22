@@ -10,6 +10,7 @@ import {
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { attachPlaces, autoAttachable, pickSeat, refuseAttach, type Refusal } from "./attach.ts";
+import { formerBase, importFormer } from "./import.ts";
 import { MAX_WAKE_CHARS, threadFree } from "./pump.ts";
 import { STORE_MIGRATIONS, wakeStore } from "./store.ts";
 import {
@@ -38,7 +39,7 @@ interface BindingRow {
 const DEFAULT_BRIDGE_PATH = join(homedir(), ".iskron-bridge", "iskron-bridge.mjs");
 const RECONCILE_INTERVAL_MS = 15_000;
 /** This plugin's id, as BB stamps it on the queue rows it sent. */
-const PLUGIN_ID = "iskron-wakeup";
+const PLUGIN_ID = "iskron";
 
 /** The hint rides in the message too: an agent tool's failure shows only the message. */
 const refused = (r: Refusal): PluginCliError =>
@@ -86,6 +87,17 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_bindings_thread_id ON bindings(thread_id)`,
     ...STORE_MIGRATIONS,
   ]);
+  try {
+    const got = importFormer(db, formerBase(db.name));
+    if (got && (got.bindings || got.detached || got.frames))
+      bb.log.info(
+        `taken from the former plugin iskron-wakeup: ${got.bindings} seat(s), ${got.detached} hand detach(es), ${got.frames} kept frame(s)`,
+      );
+  } catch (err) {
+    bb.log.error(
+      `the former plugin's base was not read, do not remove iskron-wakeup yet: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 
   const stmtAll = db.prepare<[], BindingRow>(
     `SELECT * FROM bindings ORDER BY updated_at_ms DESC`,
@@ -292,7 +304,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     if (!existsSync(bridgePath)) {
       throw new PluginCliError(`iskron-bridge.mjs not found at ${bridgePath}`, {
         code: "bridge_not_found",
-        hint: "Set bridgePath via `bb plugin config iskron-wakeup set bridgePath <path>`.",
+        hint: "Set bridgePath via `bb plugin config iskron set bridgePath <path>`.",
       });
     }
 
