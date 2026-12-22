@@ -76,7 +76,11 @@ export async function holonSlice(
     ]);
     if (!rules && !checks) return null;
     // No marked rule while principles stand there: said aloud, never replaced by all of them.
-    const unmarked = rules && !rules.rows.length ? await activeRows(call, principles) : undefined;
+    // A thrown read is a refused one here: it must not take the acceptance already read with it.
+    const unmarked =
+      rules && !rules.rows.length
+        ? await activeRows(call, principles).catch(() => null)
+        : undefined;
     const W = words(HOLON_SLICE);
     let bodiesRead = unmarked !== null;
     const whole = async (rows: string[]) => {

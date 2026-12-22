@@ -113,6 +113,18 @@ test("holonSlice does not cache an empty rule set whose second read was refused"
   assert.equal(holonSliceWhole(of), false);
 });
 
+test("holonSlice keeps the acceptance it has read when the unmarked-rules read throws", async () => {
+  const of = { realm: "@acme/i", holon: "2" };
+  const call = async (_n, a) => {
+    if (a.node_id) return { text: "⟦\nТело\n⟧" };
+    if (!a.given_as) return page(["  🔬 Проверка (#61, kriya, Pt/Va/Up, v1)"]);
+    if (!a.attrs_filter) throw new Error("ECONNRESET");
+    return page([]);
+  };
+  assert.match(await holonSlice(call, of), /Проверка \(#61\)/);
+  assert.equal(holonSliceWhole(of), false, "half-read: the next stand reads again");
+});
+
 test("holonSlice is silent when the holon holds nothing active", async () => {
   const block = await holonSlice(async () => page([]), { realm: "@acme/b", holon: "7" });
   assert.equal(block, null);
