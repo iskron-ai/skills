@@ -58,6 +58,14 @@ export async function proveRegistered(
   if (r.bb)
     return { key, identity, seat: reg.seat, ...(!r.bb.thread ? { bbPreparing: true } : {}) };
   const unknown = (why: string): RegisterProof => ({ key, identity, unknown: why });
+  // agy's thin bridge is spawned by Antigravity's shared machine server, never inside the tree of
+  // `agy -p` (#13236, #12903): the registration's unique pair, while the run's own process lives,
+  // is the proof.
+  if (r.harness === "agy") {
+    const now = await runProcess(r, io);
+    if ("unknown" in now) return unknown(`process_unknown ${now.unknown}`);
+    return "alive" in now ? { key, identity, seat: reg.seat } : null;
+  }
   if (!born) return unknown(`holder_birth_unread ${reg.pid}`);
   const now = await runProcess(r, io);
   if ("unknown" in now) return unknown(`process_unknown ${now.unknown}`);
