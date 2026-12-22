@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { holonSlice } from "../shared/holonslice.ts";
+import { holonSlice, holonSliceWhole } from "../shared/holonslice.ts";
 import { fencedBody, withBodies } from "../shared/slicebodies.ts";
 import { isTransient, retryingReads } from "../shared/transient.ts";
 
@@ -83,9 +83,12 @@ test("holonSlice does not cache a half-read slice", async () => {
   };
   const first = await holonSlice(call, { realm: "@acme/c", holon: "9" });
   assert.doesNotMatch(first, /Правило/);
+  const of = { realm: "@acme/c", holon: "#9" };
+  assert.equal(holonSliceWhole(of), false, "the stand does not count it as said");
   refuse = false;
   const second = await holonSlice(call, { realm: "@acme/c", holon: "9" });
   assert.match(second, /Правило \(#31\)/);
+  assert.equal(holonSliceWhole(of), true);
 });
 
 test("retryingReads does not retry an unreachable server", async () => {

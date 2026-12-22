@@ -10,6 +10,10 @@ export function tellRecorder(box) {
     path,
     `#!${process.execPath}
 const { appendFileSync } = require("node:fs");
+if (process.argv[3] === "show") {
+  process.stdout.write(JSON.stringify({ thread: { id: process.argv[4], status: "idle" } }));
+  process.exit(0);
+}
 let msg = "";
 process.stdin.on("data", (c) => (msg += c));
 process.stdin.on("end", () => {
