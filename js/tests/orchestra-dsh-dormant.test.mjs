@@ -18,6 +18,10 @@ import {
 const SEAT = "11111111-1111-4111-8111-111111111111";
 const OTHER = "44444444-4444-4444-8444-444444444444";
 const KARTA = "22222222-2222-4222-8222-222222222222";
+// A sleep the composition rule does not lead (orchestra-dsh-cases.ts: only runs whose continuation
+// returns to the same session are; OpenCode and bb are not): its share, case and window still end
+// it. The rows below borrow the own-process shape to keep that path under probe.
+const OLD_RULES = "opencode";
 const LEAD = "33333333-3333-4333-8333-333333333333";
 
 const entry = (id, kind, fields = {}) => ({
@@ -189,14 +193,14 @@ test("a pending word later aborted is consumed without waking", async (t) => {
   assert.equal(r.dormant.cursor, 10);
 });
 
-test("a clean exit without an open share: a headless run does not sleep, a dsh run does (#5042)", async (t) => {
+test("a clean exit without an open share: a run off the composition rule does not sleep, a dsh run does (#5042)", async (t) => {
   const api = await caseApi(t, {
     entries: [
       entry(1, "joined", { author_standing_id: SEAT }),
       entry(2, "progress", { author_standing_id: SEAT, line: { key: "k1", verdict: "ok" } }),
     ],
   });
-  const r = exitedRun({ harness: "pi" });
+  const r = exitedRun({ harness: OLD_RULES });
   assert.equal(await goDormant(api.base, "key", r), false);
   assert.equal(r.state, "ended");
   const dshRow = exitedRun();
@@ -258,8 +262,8 @@ for (const [label, entries, sleeps] of [
 ])
   test(`clean exit share: ${label}`, async (t) => {
     const api = await caseApi(t, { entries });
-    // The share decides a headless harness's sleep; a dsh run sleeps whatever it says (#5042).
-    const r = exitedRun({ harness: "pi" });
+    // The share decides a sleep off the composition rule; a dsh run sleeps whatever it says (#5042).
+    const r = exitedRun({ harness: OLD_RULES });
     assert.equal(await goDormant(api.base, "key", r), sleeps);
     assert.equal(r.state, sleeps ? "dormant" : "ended");
     const dshRow = exitedRun();
@@ -267,11 +271,11 @@ for (const [label, entries, sleeps] of [
     assert.equal(dshRow.state, "dormant");
   });
 
-test("an unread entry share is retried at the first dormant tact (headless; a dsh run is judged by no share)", async (t) => {
+test("an unread entry share is retried at the first dormant tact (off the composition rule; a dsh run is judged by no share)", async (t) => {
   const api = await caseApi(t, { refuse: "history", entries: [] });
   const dshRow = exitedRun();
   assert.equal(await goDormant(api.base, "key", dshRow), true);
-  const r = exitedRun({ harness: "pi" });
+  const r = exitedRun({ harness: OLD_RULES });
   assert.equal(await goDormant(api.base, "key", r), true);
   assert.equal(r.dormant.share_pending, true);
   api.state.refuse = 0;
@@ -451,8 +455,8 @@ test("dormancy: the seats collect the row's own id and every earlier one", async
   assert.deepEqual(r.dormant.seats, [OTHER, SEAT]);
 });
 
-test("dormancy: a definitively closed case (headless) and an unclean exit keep the end", async (t) => {
-  const closed = exitedRun({ harness: "pi" });
+test("dormancy: a definitively closed case (off the composition rule) and an unclean exit keep the end", async (t) => {
+  const closed = exitedRun({ harness: OLD_RULES });
   assert.equal(
     await goDormant((await caseApi(t, { status: "closed" })).base, "key", closed),
     false,
@@ -492,8 +496,8 @@ test("dormancy: a definitively closed case (headless) and an unclean exit keep t
 test("dormancy: a transient read refusal sleeps the row on the invite floor, not the end", async (t) => {
   // A 5xx names neither open nor closed: only a definitive closed|abandoned may end the run —
   // the row sleeps with the error named, the tree stays, and the tact retries the read.
-  // A headless run reads the status; a dsh run's sleep asks no status at all (#5042).
-  const status = exitedRun({ harness: "pi" });
+  // A run off the composition rule reads the status; a dsh run's sleep asks none at all (#5042).
+  const status = exitedRun({ harness: OLD_RULES });
   assert.equal(await goDormant((await caseApi(t, { refuse: "status" })).base, "key", status), true);
   assert.equal(status.state, "dormant");
   assert.equal(status.why, "dormant_read_error");
@@ -509,9 +513,9 @@ test("dormancy: a transient read refusal sleeps the row on the invite floor, not
   assert.equal(history.dormant.cursor, 9);
   // The window still counts on an error-armed row: the sleep cannot outlive it on a dead api.
   const api = await caseApi(t, { refuse: true });
-  // A headless harness's sleep: the window still counts (a dsh sleep has none, #5042).
+  // A sleep off the composition rule: the window still counts (a dsh sleep has none, #5042).
   const aged = sleepingRow({
-    harness: "pi",
+    harness: OLD_RULES,
     dormant: { ...sleepingRow().dormant, since: "2026-10-01T00:00:00Z" },
   });
   aged.why = "dormant_read_error";
@@ -598,8 +602,8 @@ test("dormant tact: the page is decided whole — an end anywhere beats an earli
       entry(11, "closed"),
     ],
   });
-  // A headless harness's sleep: a closed entry is an end (a dsh sleep it never ends, #5042).
-  const r = sleepingRow({ harness: "pi" });
+  // A sleep off the composition rule: a closed entry is an end (a dsh sleep it never ends, #5042).
+  const r = sleepingRow({ harness: OLD_RULES });
   const launch = launchStub();
   await stepDormant(
     "/tmp/unused",
@@ -661,7 +665,7 @@ test("dormant tact: an answer to a stranger's ask, a said to another seat and ot
   assert.equal(said.length, 0);
 });
 
-test("dormant tact: a closed entry and a closed or abandoned status end a headless sleep, never a dsh one", async (t) => {
+test("dormant tact: a closed entry and a closed or abandoned status end a sleep off the composition rule, never a dsh one", async (t) => {
   const api = await caseApi(t, {
     entries: [entry(9, "invite", { to_karta_node_id: KARTA }), entry(10, "closed")],
   });
@@ -679,7 +683,7 @@ test("dormant tact: a closed entry and a closed or abandoned status end a headle
   );
   assert.equal(dshRow.state, "dormant");
   assert.equal(dshRow.dormant.cursor, 10, "the closed entry only moves the cursor");
-  const closed = sleepingRow({ harness: "pi" });
+  const closed = sleepingRow({ harness: OLD_RULES });
   await stepDormant(
     "/tmp/unused",
     api.base,
@@ -693,7 +697,7 @@ test("dormant tact: a closed entry and a closed or abandoned status end a headle
   assert.equal(closed.why, "dormant_case_closed");
   api.state.entries = [entry(9, "invite", { to_karta_node_id: KARTA })];
   api.state.status = "abandoned";
-  const abandoned = sleepingRow({ harness: "pi" });
+  const abandoned = sleepingRow({ harness: OLD_RULES });
   await stepDormant(
     "/tmp/unused",
     api.base,
@@ -882,9 +886,9 @@ test("dormant tact: the window and gone launcher end, while a taken slot holds",
       entry(10, "said", { to_standing_id: SEAT }),
     ],
   });
-  // The window ends a headless harness's sleep; a dsh run has none (#5042, #10995 v15).
+  // The window ends a sleep off the composition rule; a dsh run has none (#5042, #10995 v15).
   const past = sleepingRow({
-    harness: "pi",
+    harness: OLD_RULES,
     dormant: { ...sleepingRow().dormant, since: "2026-10-01T00:00:00Z" },
   });
   const said = await stepDormant(

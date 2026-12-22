@@ -1,12 +1,14 @@
 // Which session end parks its seat (graph @nks/nks-dev, nodes #13573, #10995; dshpark.ts): the
-// main seat of a session the orchestrator raised for a dsh run of its own — the launch pair of
-// the session names a run of the registry with harness dsh that has not ended. Its end is no
+// main seat of a session the orchestrator raised for a run of its own whose continuation returns
+// to the same session (orchestra-dsh-cases.ts: dsh and the headless harnesses, case №6730) — the
+// launch pair of the session names such a run of the registry that has not ended. Its end is no
 // death: the run may sleep and a word to its seat must wake it, so the death window does not
 // close it — the orchestrator ends it, lets it go to the continuation, or a hand ends it.
 import { CFG } from "./config.ts";
 import { endPark, parked, parkOf, parkSeat, touchPark, unpark } from "./dshpark.ts";
 import { standingIdIn } from "./hold.ts";
 import { H } from "./holdstate.ts";
+import { parkedHarness } from "./orchestra-dsh-cases.ts";
 import { DUE, handEnd } from "./orchestra-own-revoke.ts";
 import { readRuns, type Run } from "./orchestra-runs.ts";
 import { sameRealm } from "./realms.ts";
@@ -28,7 +30,7 @@ export function parkable(): boolean {
   }
   return Object.values(runs).some(
     (r) =>
-      r.harness === "dsh" &&
+      parkedHarness(r.harness) &&
       !!r.dsh &&
       r.state !== "ended" &&
       r.state !== "refused" &&
