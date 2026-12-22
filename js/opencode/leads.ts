@@ -82,7 +82,7 @@ export function createLeads(d: LeadDoors): Leads {
     await d.end(child).catch((e: Error) => d.say(W().notDown(who(l, child), e.message), "warning"));
     const failed = run?.failed ?? null;
     if (kind !== "lost" && !own && (failed === null || failed.length))
-      await tell(unrevokedWord(who(l, child), failed), false);
+      await tell(unrevokedWord(who(l, child), failed, run?.seats), false);
     return run;
   }
 

@@ -6671,6 +6671,32 @@ test("a lead child's end: a place its bridge could not revoke comes as a correct
   }
 });
 
+// #11232: every satellite of a session is `.sub-1`, so a revoke by that name is refused (and
+// without karta refused before that). The correction names the seat by its graph, role and id.
+test("a lead child's end: the correction names the seat left by its id and role, not by the repeated name", async () => {
+  const id = "5eed0000-0000-4000-8000-000000000001";
+  const seats = JSON.stringify([{ realm: "@nks/nks-dev", karta: "931", name: SUB, id }]);
+  const { rec, childPid } = await leadChild("lead-unrevoked-id", {
+    FB_END_FAILED: SUB,
+    FB_END_SEATS: seats,
+  });
+  try {
+    await rec.call("iskron_channel", { realm: "nks-dev", action: "leave" }, "child");
+    settle(rec);
+    await until(() => !alive(childPid), "the child's bridge to go");
+    const fix = () => rec.synthetics.find((s) => /место не снято/.test(s.text));
+    await until(fix, "the correction in the parent");
+    assert.match(
+      fix().text,
+      new RegExp(`action="revoke", realm="@nks/nks-dev", karta="931", channel="${id}"`),
+      fix().text,
+    );
+    assert.doesNotMatch(fix().text, /standing=/, fix().text);
+  } finally {
+    await rec.stop();
+  }
+});
+
 test("a lead child's end with its place revoked: no word of the plugin's into the parent", async () => {
   const { rec, childPid } = await leadChild("lead-revoked");
   try {

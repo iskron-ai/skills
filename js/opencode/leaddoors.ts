@@ -4,7 +4,7 @@
 import { method } from "../delivery/index.ts";
 import type { Bridge } from "../shared/bridge-client.ts";
 import { markFrame } from "../shared/frame-text.ts";
-import type { SeatKey } from "../shared/seat.ts";
+import type { LeftSeat, SeatKey } from "../shared/seat.ts";
 import { authDir } from "./bridge-io.ts";
 import { casesLeft } from "./casesleft.ts";
 import { live } from "./endgate.ts";
@@ -74,6 +74,8 @@ export interface Released {
 export interface RunEnd {
   failed: string[];
   revoked: SeatKey[];
+  /** The seats left, as a revoke by hand names them — id and role (#11232); an older bridge: none. */
+  seats?: LeftSeat[];
 }
 
 /** Its cases are not here: whether a leave is the last, the platform says (casesleft.ts). */
@@ -136,7 +138,10 @@ export function leadDoors(
       if (!got?.ended) return null;
       // A bare name (an older bridge) is no seat: it confirms nothing.
       const revoked = (got.revoked ?? []).filter((k: any) => typeof k?.name === "string");
-      return { failed: got.failed ?? [], revoked };
+      const seats = (Array.isArray(got.seats) ? got.seats : []).filter(
+        (k: any) => typeof k?.name === "string" && typeof k?.karta === "string",
+      );
+      return { failed: got.failed ?? [], revoked, ...(seats.length ? { seats } : {}) };
     },
     sits: (child, realm) => casesLeft(slots.get(child)?.bridge, realm),
     seal: (child) => end(child, null),

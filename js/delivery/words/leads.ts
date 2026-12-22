@@ -13,8 +13,8 @@ export interface LeadWords {
   endSaid: (who: string, why: string) => string;
   keptSaid: (who: string, place: string) => string;
   unrevokedUnknown: (who: string) => string;
-  /** places — места через запятую. */
-  unrevoked: (who: string, places: string, first: string) => string;
+  /** places — места через запятую; args — аргументы revoke первого: граф, роль и id места (#11232). */
+  unrevoked: (who: string, places: string, args: string) => string;
   turn: (place: string) => string;
   notice: (child: string, place: string) => string;
   release: (who: string) => string;
@@ -81,8 +81,8 @@ export const LEAD: Readonly<Record<Lang, LeadWords>> = {
     keptSaid: (who, place) => `Искрон: ${keptRu(who, place)}`,
     unrevokedUnknown: (who) =>
       `Искрон: мост субагента ${who} погашен; снял ли он место — не ответил: осталось на доске — сними iskron_channel(action="revoke").`,
-    unrevoked: (who, places, first) =>
-      `Искрон: у субагента ${who} место не снято (сеть): ${places} — сними iskron_channel(action="revoke", standing="${first}").`,
+    unrevoked: (who, places, args) =>
+      `Искрон: у субагента ${who} место не снято (сеть): ${places} — сними iskron_channel(action="revoke", ${args}).`,
     turn: (place) =>
       `Искрон: ${place} сдал ход, не поручение; ждёт кадров дела. О конце скажет сервер (child_ended). Отпустить — iskron_channel(action="revoke", standing="${place}").`,
     notice: (child, place) =>
@@ -164,8 +164,8 @@ export const LEAD: Readonly<Record<Lang, LeadWords>> = {
     keptSaid: (who, place) => `Iskron: ${keptEn(who, place)}`,
     unrevokedUnknown: (who) =>
       `Iskron: the bridge of subagent ${who} is down; whether it revoked its seat it did not answer: if it is left on the board — revoke it with iskron_channel(action="revoke").`,
-    unrevoked: (who, places, first) =>
-      `Iskron: subagent ${who}'s seat was not revoked (network): ${places} — revoke it with iskron_channel(action="revoke", standing="${first}").`,
+    unrevoked: (who, places, args) =>
+      `Iskron: subagent ${who}'s seat was not revoked (network): ${places} — revoke it with iskron_channel(action="revoke", ${args}).`,
     turn: (place) =>
       `Iskron: subagent ${place} handed over a turn, not the errand — it goes on and waits for frames of its case; the server tells of its end (child_ended). ` +
       `To release it earlier — iskron_channel(action="revoke", standing="${place}").`,

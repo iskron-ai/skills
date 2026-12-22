@@ -460,8 +460,11 @@ process.stdin.on("data", (chunk) => {
         });
       // FB_END_IDS — the platform ids of the seats the run's end covered (comma-separated).
       const ids = (process.env.FB_END_IDS ?? "").split(",").filter(Boolean);
+      // FB_END_SEATS — the seats left as a revoke by hand names them (JSON array, #11232).
+      const seats = process.env.FB_END_SEATS ? JSON.parse(process.env.FB_END_SEATS) : undefined;
       setTimeout(
-        () => ok(msg.id, { ended: true, failed, revoked, probably, ids }),
+        () =>
+          ok(msg.id, { ended: true, failed, revoked, probably, ids, ...(seats ? { seats } : {}) }),
         Number(process.env.FB_END_DELAY_MS || 0),
       );
     } else if (msg.method === "iskron/person_said") {
