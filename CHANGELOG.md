@@ -1,5 +1,24 @@
 # Changelog
 
+## [8.39.0](https://github.com/iskron-ai/skills/compare/v8.38.1...v8.39.0) (2026-12-22)
+
+
+### Features
+
+* **bb:** native BB plugin for non-blocking Iskron wakeups ([#1105](https://github.com/iskron-ai/skills/issues/1105)) ([9e2f915](https://github.com/iskron-ai/skills/commit/9e2f9159dfb3625956ef44d1ba145f99f9722a5d))
+* **bb:** the BB plugin is named iskron and installs from GitHub with one command ([#1108](https://github.com/iskron-ai/skills/issues/1108)) ([5e806fd](https://github.com/iskron-ai/skills/commit/5e806fd352c1a59c58e38bf36f583b9502790ac0))
+* **bridge:** the repository slice serves only rules marked slice:agents ([#1109](https://github.com/iskron-ai/skills/issues/1109)) ([525a967](https://github.com/iskron-ai/skills/commit/525a967f244e585f24f7627d091bf60cd54db4c7))
+* **bridge:** wake a BB thread natively, once ([#1100](https://github.com/iskron-ai/skills/issues/1100)) ([f00a62b](https://github.com/iskron-ai/skills/commit/f00a62ba8080c2ccb0f802af86b3ca0638f5cb87))
+* repository holon rules and acceptance reach every session; whole rule bodies; skills keep repo rules in the holon ([#1103](https://github.com/iskron-ai/skills/issues/1103)) ([6685426](https://github.com/iskron-ai/skills/commit/668542638e6bd0dd0cd54e595a77e77a61199fc0))
+
+
+### Bug Fixes
+
+* **bb:** wakes wait for a free thread and leave as one message; kept frames stay with their thread ([#1107](https://github.com/iskron-ai/skills/issues/1107)) ([2d1be64](https://github.com/iskron-ai/skills/commit/2d1be64bf0b1cb4fab54bbc963f551631da6960e))
+* **bridge:** close seat lifecycles by harness — park headless sleeps, agy pair binding, satellites by id, SSE answer kept ([#1104](https://github.com/iskron-ai/skills/issues/1104)) ([19eb78f](https://github.com/iskron-ai/skills/commit/19eb78f398379f2e11d251a4ffb85e33643e74af))
+* **bridge:** inside a BB thread iskron_stand never prints a blocking watchdog command ([#1106](https://github.com/iskron-ai/skills/issues/1106)) ([a85628f](https://github.com/iskron-ai/skills/commit/a85628f5d96347c7de2620dde7669741618112ed))
+* **codex:** mark the bridge MCP server required so spawned subagents wait for it ([#1099](https://github.com/iskron-ai/skills/issues/1099)) ([87f1259](https://github.com/iskron-ai/skills/commit/87f1259c13bb47b2210b757a3f2884ff104a6484))
+
 ## [8.38.1](https://github.com/iskron-ai/skills/compare/v8.38.0...v8.38.1) (2026-12-20)
 
 
