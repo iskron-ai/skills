@@ -185,14 +185,18 @@ export function createLeads(d: LeadDoors): Leads {
         // the call's graph (rN, slug) goes by the launcher's bridge first (#8191, #7599).
         const asked = String(args.realm ?? "").trim();
         const realm =
-          asked && !asked.startsWith("@") && run?.revoked.length ? await canon(asked) : asked;
+          asked && !asked.startsWith("@") && (run?.revoked.length || run?.seats?.length)
+            ? await canon(asked)
+            : asked;
         const seat = place && {
           realm: realm || place.realm,
           karta: args.karta == null ? place.karta : String(args.karta),
           name: place.name,
         };
         const off = !!seat && !!run?.revoked.some((k) => sameSeat(k, seat));
-        return { word: W().release(who(l, child)), place, off };
+        // Left on the board: the child's bridge names its own seat's id — the revoke goes by it.
+        const id = (seat && run?.seats?.find((k) => k.id && sameSeat(k, seat))?.id) || null;
+        return { word: W().release(who(l, child)), place, off, ...(id ? { id } : {}) };
       }
       return null;
     },

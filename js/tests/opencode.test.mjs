@@ -7260,6 +7260,34 @@ test("the launcher's revoke of its child's place ends the child for good: the ch
   }
 });
 
+// #7621, #7505: the child's bridge could not end its seat and named it by its id; the name is
+// `.sub-1`, which a newer satellite may hold by now. The launcher's revoke goes by that id — the
+// child's own seat — never by the name.
+test("the launcher's revoke of a seat its child's bridge left names the child's seat id, not the repeated name", async () => {
+  const id = "5eed0000-0000-4000-8000-000000000002";
+  const seats = JSON.stringify([{ ...ROOT_PLACE, name: SUB, id }]);
+  const { rec, rootPid, childPid, sent } = await leadChild("lead-release-id", {
+    FB_END_FAILED: SUB,
+    FB_END_SEATS: seats,
+  });
+  try {
+    const word = await rec.call(
+      "iskron_channel",
+      { realm: "nks-dev", action: "revoke", standing: `@me:${SUB}` },
+      "root",
+    );
+    await until(() => !alive(childPid), "the child's bridge to go");
+    const revokes = sent().filter((c) => c.pid === rootPid && c.arguments.action === "revoke");
+    assert.equal(revokes.length, 1, JSON.stringify(revokes));
+    assert.equal(revokes[0].arguments.channel, id, JSON.stringify(revokes[0]));
+    assert.equal(revokes[0].arguments.standing, undefined, JSON.stringify(revokes[0]));
+    assert.equal(revokes[0].arguments.karta, ROOT_PLACE.karta);
+    assert.match(word.content, /отпущен/);
+  } finally {
+    await rec.stop();
+  }
+});
+
 test("the launcher's revoke the platform refuses is a loud refusal of the launcher's call, not «отпущен»", async () => {
   const { b, rec, childPid } = await leadChild("lead-release-refused");
   try {

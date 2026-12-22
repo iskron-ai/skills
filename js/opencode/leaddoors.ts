@@ -65,6 +65,9 @@ export interface Released {
   word: string;
   place: Place | null;
   off: boolean;
+  /** The child's own seat id its bridge reported left (RunEnd.seats): the launcher's revoke goes
+   * by it — a newer holder of the same name is never taken off (#7621, #7505). */
+  id?: string | null;
 }
 
 /**
