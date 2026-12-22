@@ -3973,10 +3973,17 @@ test("satellite: iskron/end names the places its end ended and those it could no
   assert.ok(!(await standAs(sat2, SAT_ARGS)).result?.isError, sat2.stderr);
   fake2.state.endEvent = "drop"; // the end event goes unanswered
   const bad = (await sat2.call("iskron/end", {})).result;
+  // The seat left is named as a revoke by hand needs it — graph, role and its id (#11232).
+  const { seats, ...rest } = noIds(bad);
   assert.deepEqual(
-    noIds(bad),
+    rest,
     { ended: true, failed: [`${CALLER}.sub-1`], revoked: [], probably: [] },
     sat2.stderr,
+  );
+  assert.deepEqual(
+    seats?.map(({ id, ...k }) => ({ ...k, id: typeof id })),
+    [{ realm: "@nks/nks-dev", karta: "931", name: `${CALLER}.sub-1`, id: "string" }],
+    JSON.stringify(bad),
   );
   await sat2.stop();
   assert.deepEqual(revokes(fake2), [], "no revoke by name");
