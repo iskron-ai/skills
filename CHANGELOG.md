@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.39.1](https://github.com/iskron-ai/skills/compare/v8.39.0...v8.39.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **codex:** the bridge is not a required server, so Codex opens before the sign-in ([#1110](https://github.com/iskron-ai/skills/issues/1110)) ([415630f](https://github.com/iskron-ai/skills/commit/415630fed753234a0e12825006245b26b27b8569))
+
 ## [8.39.0](https://github.com/iskron-ai/skills/compare/v8.38.1...v8.39.0) (2026-12-22)
 
 
