@@ -189,7 +189,11 @@ test("adapter bb: raises opencode from flat spawn JSON across cold-idle startup,
 
   const tellCall = readLines(bbLog).find((c) => c.cmd === "thread tell");
   assert.ok(tellCall, `expected bb thread tell: ${JSON.stringify(readLines(bbLog))}`);
-  assert.equal(tellCall.mode, "auto");
+  assert.equal(
+    tellCall.mode,
+    "queue",
+    "the dormant wake queues behind a live turn, never steers it",
+  );
   assert.ok(
     !tellCall.msg.trimStart().startsWith("iskron/spawned_for:"),
     "continuation must never send SPAWN_LINE to non-empty opencode thread",
