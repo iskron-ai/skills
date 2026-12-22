@@ -46,7 +46,16 @@ const readLines = (f) =>
     : [];
 
 /**
- * A stand-in bb CLI: it records argv, the message from stdin and the BB_* environment
+ * Observed on bb 0.52.0: `bb thread tell --help` lists `--mode queue` and
+ * `--message-file -`; `bb thread tell thr_missing --mode queue --message-file - --json`
+ * exits 1 with this body. The success body ({threadId, delivery}) is not observed here:
+ * the bridge reads only the exit code of a tell.
+ */
+const GONE_JSON =
+  '{"ok":false,"error":{"code":"thread_not_found","message":"HTTP 404: Thread not found"}}';
+
+/**
+ * A stand-in bb CLI (surface observed above): it records argv, the message from stdin and the BB_* environment
  * it got, then answers with the configured delivery and exit code.
  */
 function fakeCli(box, name, { exit = 0, delivery = "sent", err = "", block, logPath } = {}) {
@@ -265,7 +274,7 @@ test("BB wake: a gone or archived thread detaches (no loop) and its frames stay 
   try {
     const log = join(box, "bb.log");
     const seats = [
-      { name: "bb-gone", thread: "thr_gone", err: "Thread thr_gone not found" },
+      { name: "bb-gone", thread: "thr_gone", err: GONE_JSON },
       { name: "bb-arch", thread: "thr_arch", err: "Thread thr_arch is already archived" },
     ];
     await withMux(
@@ -332,6 +341,32 @@ test("BB wake: no runnable bb CLI falls back to the watchdog recipe", async () =
         "unheard: the watchdog block is offered",
       );
     });
+  } finally {
+    removeDir(box);
+  }
+});
+
+test("BB wake: a transient failure that only says «not found» does not detach the thread", async () => {
+  const box = mkdtempSync(join(tmpdir(), "bb-wake-"));
+  try {
+    const log = join(box, "bb.log");
+    const cli = fakeCli(box, "bb-flaky", { exit: 1, err: "Error: HTTP 404: Not Found (host)" });
+    await withMux(
+      async ({ mux, session }) => {
+        const c = await session([], BB_INIT, {
+          BB_THREAD_ID: "thr_flaky",
+          BB_CLI: cli,
+          BB_SERVER_URL: "http://127.0.0.1:4107",
+          BB_HOST_DAEMON_PORT: "4107",
+        });
+        ok(await c.stand({ realm: REALM, karta: 931, name: "bb-flaky" }), "stands");
+        mux.say("bb-flaky", "first try", "frame-flaky-1");
+        await waitFor("the failed tell", () => readLines(log).length === 1, 10_000);
+        mux.say("bb-flaky", "second try", "frame-flaky-2");
+        await waitFor("still telling", () => readLines(log).length >= 2, 10_000);
+      },
+      { daemonEnv: { FAKE_BB_LOG: log } },
+    );
   } finally {
     removeDir(box);
   }
