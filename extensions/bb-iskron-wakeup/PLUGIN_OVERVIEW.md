@@ -3,7 +3,7 @@ Deliver live Iskron bridge frames directly into BB agent threads without blockin
 ## What you get
 
 - **Zero-lock live wakeups** inside the BB server: incoming Iskron case cards, channel mentions, and heartbeats wake the attached BB thread immediately without occupying `run_command` or locking the turn.
-- **CLI commands** (`bb iskron attach`, `bb iskron detach`, `bb iskron status`) to attach/detach any BB thread to an Iskron standing (`realm`, `karta`, `standing_key`).
+- **CLI commands** (`bb iskron attach`, `bb iskron detach`, `bb iskron list`, `bb iskron places`) to attach/detach any BB thread to an Iskron standing (`realm`, `karta`, `standing_key`).
 - **Native delivery** through the BB Plugin SDK, keeping standings alive cleanly across idle turns.
 
 ## How it works

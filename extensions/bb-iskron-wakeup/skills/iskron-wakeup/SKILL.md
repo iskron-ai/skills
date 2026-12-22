@@ -1,18 +1,15 @@
 ---
 name: iskron-wakeup
-description: Keep Iskron bridge standings alive and wake BB threads on incoming Iskron frames without running blocking watchdog-exit commands.
+description: "Keep Iskron bridge standings alive and wake BB threads on incoming Iskron frames without running blocking watchdog-exit commands. Use after iskron_stand inside BB, or when asked to attach, detach or list Iskron wakeups."
 ---
 
 # Iskron Wakeup in BB
 
 When working inside **BB** with Iskron (`iskron_stand` / `iskron_case` / `iskron_channel`):
 
-1. **NEVER run `node ~/.iskron-bridge/iskron-bridge.mjs watchdog-exit ...` inside a shell/tool command** — in BB, an unfinished background command keeps the thread locked in `running` state and blocks user messages and automations.
-2. **After calling `iskron_stand`**, attach your standing to this BB thread via the `iskron-wakeup` plugin:
-   - CLI: `bb iskron attach <standing-key>` (or `bb iskron attach` to auto-detect from `iskron-bridge status --json`), OR
-   - Native tool: `iskron_bb_watch({ action: "attach", standing_key: "<key>" })`.
-3. **End your turn normally.** The BB `iskron-wakeup` plugin keeps the bridge watcher alive outside your turn so:
-   - Your Iskron standing never expires after 15 minutes of idle time.
-   - Your BB thread stays cleanly `idle` (never locked).
-   - Any addressed Iskron frame (card answers, `say`, `ask`, `invite`) wakes this thread automatically with `[iskron frame · ...]`.
+1. **Never run `node ~/.iskron-bridge/iskron-bridge.mjs watchdog-exit ...` (or any watchdog) inside a shell/tool command** — in BB, an unfinished background command keeps the thread `running` and queues the human's messages and automations behind it. This plugin is the watchdog, outside your turn.
+2. **After calling `iskron_stand`**, attach your standing to this BB thread:
+   - native tool: `iskron_bb_watch({ action: "attach", standing_key: "<key>" })` (omit the key to auto-detect), or
+   - CLI: `bb iskron attach <standing-key>` (or `bb iskron attach` to auto-detect from `iskron-bridge status --json`).
+3. **End your turn normally.** While the plugin holds the standing's door, the bridge does not wake the thread itself (`bb thread tell`): each addressed frame (card answers, `say`, `ask`, `invite`) wakes this thread once, as a message `[iskron frame · ...]` queued behind a running turn. If the plugin stops and the bridge can wake this thread itself (its `bb` CLI rides the session), the bridge takes over within a few seconds — still once.
 4. To inspect or detach: `bb iskron list`, `bb iskron places`, `bb iskron detach <key>` (or `--all`). Archiving or deleting a thread detaches automatically.

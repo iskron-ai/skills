@@ -17,16 +17,26 @@ In BB, running `node ~/.iskron-bridge/iskron-bridge.mjs watchdog-exit ...` insid
 - **Bundled skill**: `skills/iskron-wakeup/SKILL.md`
 - **Config**: optional `bridgePath` via `bb plugin config iskron-wakeup set bridgePath <path>` (defaults to `~/.iskron-bridge/iskron-bridge.mjs`)
 
+## Beside the bridge's own BB wake
+
+The bridge can wake a BB thread itself (`bb thread tell`). The two never wake one frame twice: while this plugin's watcher holds the standing's door, the bridge stays silent, and it takes over only when the watcher is gone for a couple of seconds. Auto-attach skips standings someone already listens to (`listening` in `iskron-bridge status --json`, which includes the bridge's own wake). The repo probe `js/tests/bb-plugin-wake.test.mjs` drives this watcher against the built bridge.
+
 ## Development & Verification
 
+From the repo root: `make check-bb-plugin` (`npm ci --ignore-scripts`, typecheck, tests, `bb plugin build` when `bb` is on PATH). By hand:
+
 ```sh
-npm ci
+npm ci --ignore-scripts
 npm run typecheck
 npm test
+bb plugin types --check   # the SDK pin matches the running bb
+bb plugin build           # dist/server.js, dist/server.meta.json
 ```
 
 ## Install in BB
 
 ```sh
-bb plugin install ./extensions/bb-iskron-wakeup
+bb plugin install "$PWD" --yes   # from this directory, after `bb plugin build`
+bb plugin list                   # iskron-wakeup: running
+bb plugin logs iskron-wakeup
 ```

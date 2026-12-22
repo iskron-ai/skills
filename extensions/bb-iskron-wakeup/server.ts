@@ -164,7 +164,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
 
     await bb.sdk.threads.send({
       threadId: binding.threadId,
-      mode: "auto",
+      mode: "queue-if-active",
       input: [
         {
           type: "text",
