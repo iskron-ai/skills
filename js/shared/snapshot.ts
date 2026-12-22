@@ -10,6 +10,8 @@ export interface PlaceSnapshot {
   address?: string;
   satellite_of?: string;
   listening: boolean;
+  /** An orchestrator launch's seat (#13431): its orchestrator wakes it, no local watcher attaches. */
+  orchestra?: boolean;
   last_work_at?: string;
   usage?: Record<string, string | number>;
   /** The last pulse the seat's socket carried (graph @nks/nks-dev, node #7529), with sent_at. */
@@ -95,6 +97,7 @@ export function safePlace(v: unknown): PlaceSnapshot {
     ...(typeof p.standing_id === "string" ? { standing_id: p.standing_id } : {}),
     ...(typeof p.address === "string" && p.address ? { address: p.address } : {}),
     ...(typeof p.satellite_of === "string" ? { satellite_of: p.satellite_of } : {}),
+    ...(p.orchestra === true ? { orchestra: true } : {}),
     ...(typeof p.last_work_at === "string" ? { last_work_at: p.last_work_at } : {}),
     ...(usage ? { usage } : {}),
     ...(pulse ? { pulse } : {}),
