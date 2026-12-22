@@ -8,19 +8,24 @@
 //   - a mark is written only after the tell exits 0 (also when BB says "queued");
 //   - a gone/archived thread detaches instead of looping, and the seat says so again.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { bbWakePossible } from "../bridge/bbwake.ts";
+import { socketPathOf } from "../shared/standings.ts";
 import { WakeFeed } from "../shared/wake.ts";
+import { BUILT_BRIDGE } from "./built.mjs";
 import { daemonPids, sleep, textOf, waitFor, withMux } from "./mux-kit.mjs";
 import { graphPosed, roomFrame } from "./room-frames.mjs";
 import { states } from "./stoporder-kit.mjs";
 import { removeDir } from "./teardown-kit.mjs";
 
 const REALM = "nks-dev";
+const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
 const ok = (r, what) => assert.ok(r.result && !r.result.isError, `${what}: ${textOf(r)}`);
 
 const INIT = (name) => ({
@@ -327,6 +332,90 @@ test("BB wake: no runnable bb CLI falls back to the watchdog recipe", async () =
         "unheard: the watchdog block is offered",
       );
     });
+  } finally {
+    removeDir(box);
+  }
+});
+
+test("BB wake: a watchdog on the door (a BB plugin's) wakes the thread alone — no second tell", async () => {
+  const box = mkdtempSync(join(tmpdir(), "bb-wake-"));
+  try {
+    const log = join(box, "bb.log");
+    const cli = fakeCli(box, "bb-wd");
+    await withMux(
+      async ({ dir, mux, session }) => {
+        const c = await session([], BB_INIT, {
+          BB_THREAD_ID: "thr_wd",
+          BB_CLI: cli,
+          BB_SERVER_URL: "http://127.0.0.1:4105",
+          BB_HOST_DAEMON_PORT: "4105",
+        });
+        ok(await c.stand({ realm: REALM, karta: 931, name: "bb-wd" }), "stands");
+        const out = { text: "", code: undefined };
+        const wd = spawn(
+          process.execPath,
+          [BRIDGE, "watchdog-exit", "bb-wd--931--_nks_nks-dev", "--auth-dir", dir],
+          { stdio: ["ignore", "pipe", "pipe"] },
+        );
+        wd.stdout.on("data", (b) => (out.text += b));
+        wd.stderr.on("data", (b) => (out.text += b));
+        wd.on("exit", (code) => (out.code = code));
+        try {
+          await waitFor(
+            "the watchdog listens",
+            () => /слушаю|listening/i.test(out.text),
+            10_000,
+          ).catch((e) => {
+            throw new Error(`${e.message}:\n${out.text}`);
+          });
+          mux.say("bb-wd", "one wake only", "frame-wd-1");
+          await waitFor("the watchdog's wake", () => out.code === 0, 10_000);
+          assert.match(out.text, /one wake only/);
+          await sleep(800);
+          assert.deepEqual(
+            readLines(log).filter((t) => t.msg.includes("one wake only")),
+            [],
+            "the bridge told the thread a second time",
+          );
+        } finally {
+          wd.kill();
+        }
+      },
+      { daemonEnv: { FAKE_BB_LOG: log } },
+    );
+  } finally {
+    removeDir(box);
+  }
+});
+
+test("BB wake: a client that left without delivering hands its frame back to the bridge", async () => {
+  const box = mkdtempSync(join(tmpdir(), "bb-wake-"));
+  try {
+    const log = join(box, "bb.log");
+    const cli = fakeCli(box, "bb-gone-client");
+    await withMux(
+      async ({ dir, mux, session }) => {
+        const c = await session([], BB_INIT, {
+          BB_THREAD_ID: "thr_gc",
+          BB_CLI: cli,
+          BB_SERVER_URL: "http://127.0.0.1:4106",
+          BB_HOST_DAEMON_PORT: "4106",
+        });
+        ok(await c.stand({ realm: REALM, karta: 931, name: "bb-gc" }), "stands");
+        const sock = createConnection(socketPathOf(dir, "bb-gc--931--_nks_nks-dev"));
+        await new Promise((r) => sock.once("connect", r));
+        await sleep(300);
+        mux.say("bb-gc", "taken back", "frame-gc-1");
+        await sleep(800);
+        assert.equal(readLines(log).length, 0, "the bridge stands down while a client is here");
+        sock.destroy();
+        await waitFor("the bridge's own tell", () => readLines(log).length > 0, 8_000);
+        assert.match(readLines(log)[0].msg, /taken back/);
+        await sleep(800);
+        assert.equal(readLines(log).length, 1, "taken back once");
+      },
+      { daemonEnv: { FAKE_BB_LOG: log } },
+    );
   } finally {
     removeDir(box);
   }
