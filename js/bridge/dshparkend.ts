@@ -6,6 +6,7 @@
 // close it — the orchestrator ends it, lets it go to the continuation, or a hand ends it.
 import { CFG } from "./config.ts";
 import { endPark, parked, parkOf, parkSeat, touchPark, unpark } from "./dshpark.ts";
+import { handSeat } from "./dshparkhand.ts";
 import { standingIdIn } from "./hold.ts";
 import { H } from "./holdstate.ts";
 import { parkedHarness } from "./orchestra-dsh-cases.ts";
@@ -92,7 +93,9 @@ export const seatWordsOf = (r: Run): number =>
 /** The parked seat goes to the continuation, which returns to it by the hold record and drains
  * its spool (hold.ts takeSpool); the words stay counted on the row until the launch holds. */
 export function parkToContinuation(r: Run, words: number): void {
-  if (!r.standing_id || !r.dormant || !parkOf(r.standing_id)) return;
+  const park = r.standing_id ? parkOf(r.standing_id) : undefined;
+  if (!r.standing_id || !r.dormant || !park) return;
+  handSeat(r.standing_id, park.key, park.url);
   unpark(r.standing_id, "a continuation returns to it", false);
   r.dormant = { ...r.dormant, seat_words: words };
 }
