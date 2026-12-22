@@ -9,7 +9,10 @@ import { isTransient, retryingReads } from "../shared/transient.ts";
 
 // Row form of live iskron_search (observed 27.11.2026, the same form fake-nks.mjs serves for the
 // mind and standards slices): "  name (#N, type, Ep/On/Vo, vK) · стрелки N→ M← — fragment".
-const page = (rows) => ({ isError: false, text: `Найдено ${rows.length} узлов:\n${rows.join("\n")}` });
+const page = (rows) => ({
+  isError: false,
+  text: `Найдено ${rows.length} узлов:\n${rows.join("\n")}`,
+});
 
 test("holonSlice lists active rules and acceptance of the holon itself", async () => {
   const seen = [];
@@ -36,6 +39,33 @@ test("holonSlice lists active rules and acceptance of the holon itself", async (
 test("holonSlice is silent when the holon holds nothing active", async () => {
   const block = await holonSlice(async () => page([]), { realm: "@acme/b", holon: "7" });
   assert.equal(block, null);
+});
+
+test("holonSlice does not cache a half-read slice", async () => {
+  let refuse = true;
+  const call = async (_n, a) => {
+    if (a.given_as === "grundsatz")
+      return refuse
+        ? { isError: true, text: "403" }
+        : page(["  📏 Правило (#31, phenomenon, Pt/Va/Ad, v1)"]);
+    return page(["  🔬 Проверка (#32, kriya, Pt/Va/Up, v1)"]);
+  };
+  const first = await holonSlice(call, { realm: "@acme/c", holon: "9" });
+  assert.doesNotMatch(first, /Правило/);
+  refuse = false;
+  const second = await holonSlice(call, { realm: "@acme/c", holon: "9" });
+  assert.match(second, /Правило \(#31\)/);
+});
+
+test("retryingReads does not retry an unreachable server", async () => {
+  let n = 0;
+  const call = retryingReads(
+    async () => (n++, { isError: true, text: "connect ECONNREFUSED" }),
+    3,
+    1,
+  );
+  await call("x", {});
+  assert.equal(n, 1);
 });
 
 test("retryingReads retries a reset and returns the read", async () => {
