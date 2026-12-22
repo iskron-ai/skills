@@ -157,8 +157,8 @@ test("1. automagic REALITY.md -> slice:reality directive fires on steward stand 
   const repeatText = (repeatSameGen?.result?.content ?? []).map((c) => c.text ?? "").join("\n");
   assert.doesNotMatch(repeatText, /\[slice:reality\]/, "must not repeat within holder generation");
 
-  // Child subholon slice:reality kriya must NOT suppress migration of parent holon's own REALITY.md:
-  // search MUST pass transitive=false so child subholons are excluded!
+  // A repository's checks live in its sub-holons (live r5: #1506 holds its slice:reality kriyas
+  // only through sub-holons, #13631): a sub-holon's active kriya means the holon is populated.
   const parentWithChildOnly = await realityMigrationSlice(
     async (_name, args) => {
       if (args.transitive !== false) {
@@ -171,11 +171,7 @@ test("1. automagic REALITY.md -> slice:reality directive fires on steward stand 
     },
     { realm: "@acme/parent-child", holon: "1506", role: "931", dirs: [dir] },
   );
-  assert.match(
-    parentWithChildOnly ?? "",
-    /\[slice:reality\].*REALITY\.md.*#1506/,
-    "realityMigrationSlice must pass transitive:false so child subholon checks do not mask empty parent holon",
-  );
+  assert.equal(parentWithChildOnly, null, "a sub-holon's active check suppresses the directive");
 
   // Pagination past 50 retired kriyas to an active kriya on page 2 suppresses duplicate migration
   let searchCalls = 0;
@@ -221,6 +217,13 @@ test("1. automagic REALITY.md -> slice:reality directive fires on steward stand 
   });
   const stewardAfter = await standAs(931, "steward-after");
   assert.doesNotMatch(stewardAfter.text, /\[slice:reality\]/);
+  // The holon's acceptance now rides every stand in the folder, steward or not (#13631).
+  assert.match(
+    stewardAfter.text,
+    /приёмка контура — крии slice:reality.*#1506[\s\S]*Прогон бандла \(#7701\)/,
+  );
+  const foreignAfter = await standAs(48, "foreign-after");
+  assert.match(foreignAfter.text, /Прогон бандла \(#7701\)/);
 });
 
 test("3. dsh plugin enforces dynamic question gate, supports registry bindings, and backfills origin on git push", async (t) => {

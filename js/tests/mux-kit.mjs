@@ -182,10 +182,10 @@ export async function withMux(
       closers.push(() => s.close());
       return s;
     };
-    const thin = async (daemonSwitch = "1") => {
+    const thin = async (daemonSwitch = "1", init = INIT) => {
       const b = thinBridge(dir, fake, daemonSwitch, daemonEnv); // a daemon it raises gets it too
       closers.push(() => b.stop());
-      await b.rpc("initialize", INIT);
+      await b.rpc("initialize", init);
       return b;
     };
     const full = () => thin("0");

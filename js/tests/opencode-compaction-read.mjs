@@ -58,8 +58,8 @@ for (const failure of ["OFFLINE", "readiness refusal", "search refusal"]) {
     assert.deepEqual(
       calls.slice(before),
       failure === "search refusal"
-        ? ["iskron_search"]
-        : ["iskron_me", "iskron_realm", "iskron_search"],
+        ? ["iskron_search", "iskron_look"]
+        : ["iskron_me", "iskron_realm", "iskron_search", "iskron_look"],
       "retry the failed read",
     );
     assert.equal(words(text(retry)), 1);
@@ -69,7 +69,8 @@ for (const failure of ["OFFLINE", "readiness refusal", "search refusal"]) {
     assert.equal(text(again), "");
     assert.equal(
       calls.length,
-      before + (failure === "search refusal" ? 1 : 3),
+      // The rule's whole body is one more read per listed rule (#13631).
+      before + (failure === "search refusal" ? 2 : 4),
       "one complete return consumes the obligation",
     );
   });

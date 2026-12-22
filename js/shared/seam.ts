@@ -15,6 +15,7 @@ import { connect, type Socket } from "node:net";
 
 import { ENV_PREFIX, envName, PRODUCT } from "../delivery/product.ts";
 import { ID_PREFIX } from "../delivery/protocol.ts";
+import { HARNESS_ENV } from "./harness-env.ts";
 import { SEAM_PROTOCOL } from "./seam-protocol.ts";
 import { type MachineSnapshot } from "./snapshot.ts";
 
@@ -274,9 +275,6 @@ const PASS_ENV = new Set([
   "all_proxy",
 ]);
 
-// What the harness says of its own run (bridge/bbrun.ts): read by the session, never handed
-// to a daemon the session raises — the daemon outlives that run.
-const HARNESS_ENV = new Set(["OPENCODE_CLIENT", "BB_THREAD_ID"]);
 /** The harness session a harness raising a bridge per session names in its env (#12751): the session's, never the daemon's. */
 export const HARNESS_SESSION_ENV = envName("HARNESS_SESSION");
 /** Optional harness conversation transcript file path for the local graph oracle (#12952). */

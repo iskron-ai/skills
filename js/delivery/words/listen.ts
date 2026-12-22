@@ -14,6 +14,8 @@ export interface ListenWords {
   self: (pi: boolean) => string;
   /** Автономный запуск по зову оркестратора (#13209): пробуждение ведёт сам демон моста. */
   orchestra: () => string;
+  /** Внутри BB мост сам будит тред через bb thread tell: блокирующий watchdog-exit не нужен. */
+  bbWake: () => string;
   claude: (monitor: string, exit: string) => string;
   codexLine: (codex: string, exit: string) => string;
   /**
@@ -45,6 +47,8 @@ export const LISTEN: Readonly<Record<Lang, ListenWords>> = {
       `Слушает ${pi ? "расширение pi" : "плагин OpenCode"} само — сторож не нужен, кадры входят в ход.`,
     orchestra: () =>
       "Слушает и будит сессию по id демон оркестратора моста — отдельный сторож watchdog-exit в автономном прогоне не запускай.",
+    bbWake: () =>
+      "Слушает и будит этот тред сам мост через bb thread tell — отдельный watchdog-exit не запускай: его фоновая команда держала бы тред BB занятым.",
     claude: (monitor, exit) => `Слушать: ${monitor}; без Monitor — ${exit}.`,
     codexLine: (codex, exit) => `Слушать: ${codex}; без двери app-server — ${exit}.`,
     agy: (self, key, where) =>
@@ -71,6 +75,8 @@ export const LISTEN: Readonly<Record<Lang, ListenWords>> = {
       `The ${pi ? "pi extension" : "OpenCode plugin"} listens itself — no watchdog needed, frames enter the turn.`,
     orchestra: () =>
       "The bridge orchestrator daemon listens and wakes the session by id — do not start a separate watchdog-exit in an autonomous run.",
+    bbWake: () =>
+      "The bridge listens and wakes this BB thread itself through bb thread tell — do not start watchdog-exit: its background command would keep the BB thread busy.",
     claude: (monitor, exit) => `Listen: ${monitor}; without Monitor — ${exit}.`,
     codexLine: (codex, exit) => `Listen: ${codex}; without the app-server door — ${exit}.`,
     agy: (self, key, where) =>

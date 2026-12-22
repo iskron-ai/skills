@@ -121,7 +121,8 @@ test("a seated session after a compaction reads the human's rules in the first r
     const mind = sent(files.calls).filter((c) => c.name !== "iskron_channel");
     assert.deepEqual(
       mind.map((c) => c.name),
-      ["iskron_me", "iskron_realm", "iskron_search"],
+      // The last read takes the rule's whole body by its number (#13631).
+      ["iskron_me", "iskron_realm", "iskron_search", "iskron_look"],
     );
     assert.equal(mind[2].arguments.realm, "@tester/mind");
     assert.equal(mind[2].arguments.attrs_filter, "slice:agents,ways");
@@ -185,7 +186,7 @@ test("the plugin uses strict production reads only for compaction and retries a 
       sent(files.calls)
         .filter((c) => c.name !== "iskron_channel")
         .map((c) => c.name),
-      ["iskron_me", "iskron_me", "iskron_realm", "iskron_search"],
+      ["iskron_me", "iskron_me", "iskron_realm", "iskron_search", "iskron_look"],
     );
   } finally {
     await rec.stop();

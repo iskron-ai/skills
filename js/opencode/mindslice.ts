@@ -4,6 +4,7 @@ import { COVER, COVER_MIGRATE, method } from "../delivery/index.ts";
 import { findBindingUpward } from "../shared/binding.ts";
 import type { Bridge } from "../shared/bridge-client.ts";
 import { consumeCoverMigrationNotice } from "../shared/folderreg.ts";
+import { forgetHolonSliceCache, holonSlice } from "../shared/holonslice.ts";
 import { words } from "../shared/lang.ts";
 import { isNarrowMediatorCaps, resolveEffectiveCaps } from "../shared/mediator-lifecycle.ts";
 import { mindSlice, type MindSliceOptions, resolveMindListedRealm } from "../shared/mindslice.ts";
@@ -16,6 +17,7 @@ const SLICE_MS = 10_000;
 
 export async function armCompaction(bridge: Bridge | null): Promise<void> {
   if (bridge) forgetStandardsCache(bridge);
+  forgetHolonSliceCache();
   await bridge
     ?.request(method("context-restored"), {}, { timeoutMs: 10_000, service: true })
     .catch(() => {});
@@ -47,6 +49,13 @@ export async function sliceBy(
         cacheKey: bridge,
       })
     : null;
+  const holon = bound?.data.holon
+    ? await holonSlice(call, {
+        realm: resolveMindListedRealm(bound.data.graph ?? ""),
+        holon: String(bound.data.holon),
+        narrow: options.narrow,
+      })
+    : null;
   const role = options.seatedRole?.replace(/^#/, "");
   const steward = bound?.data.agent_role ? String(bound.data.agent_role).replace(/^#/, "") : "";
   const mig =
@@ -57,7 +66,7 @@ export async function sliceBy(
     mig && COVER.bindingFile
       ? words(COVER_MIGRATE).notice(COVER.bindingFile, COVER.file, mig.dropped.join(", "))
       : null;
-  return [migWord, standards, personal].filter(Boolean).join("\n\n");
+  return [migWord, holon, standards, personal].filter(Boolean).join("\n\n");
 }
 
 export interface RulesDoors {
