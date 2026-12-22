@@ -1,9 +1,9 @@
-.PHONY: check deps validate check-bundles check-surface check-core check-api-paths check-oracle-golden lint format format-check typecheck test test-coverage test-shard test-watchdog test-openclaw test-extension test-opencode test-codex test-stand test-update test-dsh build build-js build-release check-js check-frozen surface hooks
+.PHONY: check deps validate check-bundles check-surface check-core check-api-paths check-oracle-golden check-bb-plugin lint format format-check typecheck test test-coverage test-shard test-watchdog test-openclaw test-extension test-opencode test-codex test-stand test-update test-dsh build build-js build-release check-js check-frozen surface hooks
 
 # Run the full CI gate locally: frontmatter contract + bundle sync + surface lint
 # + the JS ladder (lint → format → types → shipped outputs in sync → the
 # behavioural suites of the shipped code). Needs `make deps` once per clone.
-check: validate check-bundles check-surface check-core check-api-paths check-oracle-golden lint format-check typecheck check-js check-frozen test
+check: validate check-bundles check-surface check-core check-api-paths check-oracle-golden lint format-check typecheck check-js check-frozen check-bb-plugin test
 
 # The dev toolchain for js/ — typescript, esbuild, eslint, prettier, and pi's
 # own types, which the extension is checked against. Nothing here ships: the
@@ -116,6 +116,19 @@ test-update: build-js
 # skips by name and the structural half still runs.
 test-codex:
 	@node scripts/run-tests.mjs js/tests/codex-plugin.test.mjs
+
+# The native BB plugin (graph @nks/nks-dev, #13626): its own toolchain under its own lock in
+# its directory (never in a .skill bundle), install scripts off — better-sqlite3 is only a
+# type peer of the SDK here; strict types against the pinned @get-bb/plugin-sdk, its watcher
+# suite, and `bb plugin build` (no server needed) where bb is installed — CI has none.
+# Its watcher against the built bridge is a probe of `make test` (js/tests/bb-plugin-wake.test.mjs).
+BB_PLUGIN := extensions/bb-iskron-wakeup
+check-bb-plugin:
+	@cd $(BB_PLUGIN) && npm ci --ignore-scripts --no-fund --no-audit --loglevel=error
+	@cd $(BB_PLUGIN) && npm run -s typecheck
+	@node scripts/run-tests.mjs $(BB_PLUGIN)/watcher.test.ts
+	@if command -v bb >/dev/null 2>&1; then cd $(BB_PLUGIN) && bb plugin build; \
+	else echo "check-bb-plugin: no bb on PATH, bb plugin build skipped"; fi
 
 # Build the shipped JS from js/: one file for the bridge, both watchdogs and
 # doctor, the OpenCode plugin, the pi extension, the roadmap template with

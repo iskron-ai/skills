@@ -96,6 +96,8 @@ jobs:
       - run: make lint
       - run: make format-check
       - run: make typecheck
+      - name: BB plugin — types against its SDK pin, watcher suite (no bb here, so no bb plugin build)
+        run: make check-bb-plugin
       - name: Committed outputs are the release build (no dev mark; only the release job writes them)
         run: make check-js
       # The lock: a PR from any branch but the release job's leaves the committed outputs
