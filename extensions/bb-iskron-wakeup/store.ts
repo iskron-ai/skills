@@ -23,10 +23,13 @@ export const STORE_MIGRATIONS: readonly string[] = [
     standing_key TEXT PRIMARY KEY,
     detached_at_ms INTEGER NOT NULL
   )`,
-  // A kept frame belongs to the thread it was printed for (#14496). Rows from before name none:
-  // whose they were is not guessed, they go.
+  // A kept frame belongs to the thread it was printed for (#14496). A row from before names none:
+  // a binding untouched since the frame was kept proves its thread; any other is not guessed —
+  // the row stays, undelivered, and is said in the log (unclaimed).
   `ALTER TABLE pending_wakes ADD COLUMN thread_id TEXT NOT NULL DEFAULT ''`,
-  `DELETE FROM pending_wakes WHERE thread_id = ''`,
+  `UPDATE pending_wakes SET thread_id = COALESCE(
+    (SELECT b.thread_id FROM bindings b
+     WHERE b.standing_key = pending_wakes.standing_key AND b.updated_at_ms <= pending_wakes.created_at_ms), '')`,
 ];
 
 export interface WakeStore {
@@ -38,6 +41,8 @@ export interface WakeStore {
   /** Attached by hand again: auto-attach may see it again. */
   undetach(standingKey: string): void;
   detachedKeys(): Set<string>;
+  /** Frames of an older base whose thread is not known, by seat: kept, sent to nobody. */
+  unclaimed(): Array<{ standing_key: string; frames: number }>;
 }
 
 export function wakeStore(db: SqlDb): WakeStore {
@@ -55,6 +60,9 @@ export function wakeStore(db: SqlDb): WakeStore {
      ON CONFLICT(standing_key) DO UPDATE SET detached_at_ms = excluded.detached_at_ms`,
   );
   const undetach = db.prepare(`DELETE FROM detached WHERE standing_key = ?`);
+  const unclaimed = db.prepare(
+    `SELECT standing_key, COUNT(*) AS frames FROM pending_wakes WHERE thread_id = '' GROUP BY standing_key`,
+  );
   const detached = db.prepare(`SELECT standing_key FROM detached`);
   return {
     outbox: {
@@ -73,6 +81,7 @@ export function wakeStore(db: SqlDb): WakeStore {
       detach.run(key, Date.now());
     },
     undetach: (key) => void undetach.run(key),
+    unclaimed: () => unclaimed.all() as Array<{ standing_key: string; frames: number }>,
     detachedKeys: () =>
       new Set((detached.all() as Array<{ standing_key: string }>).map((r) => r.standing_key)),
   };

@@ -89,8 +89,10 @@ export async function holonSlice(
       ? [...parts, W.foot(realm, holon, Boolean(rules?.cut || checks?.cut), o.narrow)].join("\n")
       : null;
     // A half-read slice (a search half or a body refused) is not cached: the next stand reads again.
+    // An expired whole one goes too: it must not vouch for this read (holonSliceWhole).
     if (rules && checks && bodiesRead)
       C.byKey.set(key, { block, expires: Date.now() + 10 * 60_000 });
+    else C.byKey.delete(key);
     return block;
   } catch {
     return null;

@@ -72,7 +72,7 @@ test("holonSlice is silent when the holon holds nothing active", async () => {
   assert.equal(block, null);
 });
 
-test("holonSlice does not cache a half-read slice", async () => {
+test("holonSlice does not cache a half-read slice", async (t) => {
   let refuse = true;
   const call = async (_n, a) => {
     if (a.given_as === "grundsatz")
@@ -89,6 +89,11 @@ test("holonSlice does not cache a half-read slice", async () => {
   const second = await holonSlice(call, { realm: "@acme/c", holon: "9" });
   assert.match(second, /Правило \(#31\)/);
   assert.equal(holonSliceWhole(of), true);
+  // The whole read expired and the next one is half again: the old one does not vouch for it.
+  refuse = true;
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 11 * 60_000 });
+  assert.doesNotMatch(await holonSlice(call, of), /Правило/);
+  assert.equal(holonSliceWhole(of), false);
 });
 
 test("retryingReads does not retry an unreachable server", async () => {

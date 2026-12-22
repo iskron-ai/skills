@@ -125,6 +125,10 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
 
   // Kept frames and hand detaches live in the plugin's database (store.ts): across BB restarts.
   const store = wakeStore(db);
+  for (const u of store.unclaimed())
+    bb.log.warn(
+      `${u.frames} frame(s) of ${u.standing_key} kept by an older version name no thread: not sent, still in pending_wakes`,
+    );
 
   /** The thread is gone: its binding and the frames kept for it go; a seat rebound since stays. */
   const forgetGone = (standingKey: string, threadId: string): void => {
