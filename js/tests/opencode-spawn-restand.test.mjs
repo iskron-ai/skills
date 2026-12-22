@@ -51,3 +51,39 @@ test(
     }
   },
 );
+
+// The receipt refused before the seat was claimed is remembered; every later taking call of the
+// session is refused by it — as the call's result with isError, never a throw out of the tool.
+test(
+  "#13942: a launch whose receipt was refused refuses later stand and connect as results, never throws",
+  { timeout: 90_000 },
+  async (t) => {
+    const s = await setup(t);
+    const project = realpathSync(s.cwd);
+    writeAgents(project, COVER);
+    s.fake.state.structured = false; // register never echoes the pair: the receipt is refused
+    s.fake.state.richTools = true; // iskron_channel listed: its connect is a taking call too
+    s.fake.state.futureArgs.iskron_channel = ["spawned_for"];
+    const oc = await rootPlugin(s, project);
+    try {
+      oc.create("spawn-bad", { emit: false });
+      await assert.rejects(
+        oc.turn("spawn-bad", `iskron/spawned_for: ${JSON.stringify(pair)}\nhello`),
+      );
+      const ctx = { sessionID: "spawn-bad", agent: "build", messageID: "m-x", id: "c-x" };
+      for (const [tool, input] of [
+        ["iskron_stand", { realm: "nks-dev", karta: "931" }],
+        ["iskron_channel", { realm: "nks-dev", action: "connect" }],
+      ]) {
+        const t = oc.tools().get(tool);
+        assert.ok(t, `${tool} listed: ${[...oc.tools().keys()].join(", ")}`);
+        const out = await t.execute(input, ctx).catch((e) => ({ thrown: e.message }));
+        assert.equal(out.thrown, undefined, `${tool} threw: ${out.thrown}`);
+        assert.equal(out.isError, true, `${tool}: ${JSON.stringify(out)}`);
+        assert.match(String(out.content), /spawned_for|Подъём не подтверждён/, out.content);
+      }
+    } finally {
+      await oc.stop();
+    }
+  },
+);

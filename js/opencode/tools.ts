@@ -32,7 +32,7 @@ import { revokeAsLauncher } from "./release.ts";
 import { createRelist } from "./relist.ts";
 import { toldAside, wireNotes } from "./replynotes.ts";
 import { OwnedSlots, type Reservation } from "./reserve.ts";
-import { canonOf, type SeatAnswer } from "./rootseat-by.ts";
+import { canonOf, refused, type SeatAnswer } from "./rootseat-by.ts";
 import { createSeatLife, explicitHeld } from "./rootseat-tools.ts";
 import { childWriteRefusal, createRunEnds, declaresAction, readsOnly } from "./runends.ts";
 import { asSatellite, STAND_TOOL, standsBy } from "./satellite.ts";
@@ -354,7 +354,16 @@ export async function setupTools(
     seats.guard(sessionID, service, name, input ?? {}); // created archived: reads only (#11657)
     // No ceiling: the v2 execute context carries no abort signal.
     const args: Record<string, unknown> = { ...(input ?? {}) };
-    const held = launchBasis(sessionID, name, args, !!slot.holding, listedCollabOnly(state.listed));
+    // The launch's refusals — a receipt refused earlier, the launch line not yet read — are the
+    // agent's call's result (isError), never a throw out of the tool that ends its turn (#13942);
+    // the launch line's own service move still fails by the throw its prompt hook reads.
+    let held: string | undefined;
+    try {
+      held = launchBasis(sessionID, name, args, !!slot.holding, listedCollabOnly(state.listed));
+    } catch (e) {
+      if (service) throw e;
+      return refused(e);
+    }
     if (held) return { content: held };
     const kept = await holder.keptStand(name, slot, sessionID, args, slots); // no register (#11463)
     if (kept) return { content: kept };
@@ -387,8 +396,7 @@ export async function setupTools(
     try {
       verifyClaim(sessionID, args, result);
     } catch (e) {
-      const text = (e as Error).message;
-      return { content: text, isError: true, metadata: { isError: true } };
+      return refused(e);
     }
     if (slot.session === sessionID && holder.foreign(slot, slots))
       return holder.foreignAnswer(result, name);
