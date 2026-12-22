@@ -1,0 +1,61 @@
+// The repository holon's rules and acceptance ride the stand answer (graph @nks/nks-dev, #13631):
+// grundsatz phenomena and active slice:reality kriyas of the holon from .iskron.yaml, any role;
+// slice reads survive a transport reset by retrying.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { holonSlice } from "../shared/holonslice.ts";
+import { isTransient, retryingReads } from "../shared/transient.ts";
+
+const page = (rows) => ({ isError: false, text: `Найдено ${rows.length} узлов:\n${rows.join("\n")}` });
+
+test("holonSlice lists active rules and acceptance of the holon itself", async () => {
+  const seen = [];
+  const block = await holonSlice(
+    async (_n, a) => {
+      seen.push(a);
+      if (a.given_as === "grundsatz")
+        return page([
+          "  📏 Коммиты по Conventional (#11, phenomenon, Pt/Va/Ad, v1) · стрелки 1→ 0← — feat/fix",
+          "  📏 Отпущенное (#12, phenomenon, Pt/Va/Vs, v1)",
+        ]);
+      return page(["  🔬 Прогон бандла (#21, kriya, Pt/Va/Up, v1) · стрелки 2→ 0←"]);
+    },
+    { realm: "@acme/a", holon: "#1506" },
+  );
+  assert.ok(seen.every((a) => a.transitive === false && a.context_holon === "#1506"));
+  assert.match(block, /правила контура \(@acme\/a, #1506; 1\)/);
+  assert.match(block, /Коммиты по Conventional \(#11\) — feat\/fix/);
+  assert.doesNotMatch(block, /Отпущенное/);
+  assert.match(block, /приёмка контура — крии slice:reality \(@acme\/a, #1506; 1\)/);
+  assert.match(block, /Прогон бандла \(#21\)/);
+});
+
+test("holonSlice is silent when the holon holds nothing active", async () => {
+  const block = await holonSlice(async () => page([]), { realm: "@acme/b", holon: "7" });
+  assert.equal(block, null);
+});
+
+test("retryingReads retries a reset and returns the read", async () => {
+  let n = 0;
+  const call = retryingReads(
+    async () => {
+      n++;
+      if (n === 1) throw new Error("upstream stream broke mid-response: ECONNRESET");
+      if (n === 2) return { isError: true, text: "socket hang up" };
+      return { text: "ok" };
+    },
+    3,
+    1,
+  );
+  assert.deepEqual(await call("iskron_search", {}), { text: "ok" });
+  assert.equal(n, 3);
+  assert.ok(!isTransient("Недостаточно прав"));
+});
+
+test("retryingReads does not repeat a refusal", async () => {
+  let n = 0;
+  const call = retryingReads(async () => (n++, { isError: true, text: "403 forbidden" }), 3, 1);
+  assert.equal((await call("x", {})).text, "403 forbidden");
+  assert.equal(n, 1);
+});
