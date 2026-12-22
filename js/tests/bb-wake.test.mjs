@@ -320,30 +320,79 @@ test("BB wake: a gone or archived thread detaches (no loop) and its frames stay 
   }
 });
 
-test("BB wake: no runnable bb CLI falls back to the watchdog recipe", async () => {
+/** A runnable watchdog command or agy's recipe for one: inside BB it locks the thread (#14391). */
+const RECIPE = /watchdog(?:-exit|-codex)? \S+--\d+--|IsDaemon|run_command|Monitor/;
+
+test("BB stand: agy with a bb CLI is told of the thread's queue and given no watchdog command", async () => {
   const box = mkdtempSync(join(tmpdir(), "bb-wake-"));
   try {
-    await withMux(async ({ session }) => {
-      const c = await session([], AGY_INIT, {
-        BB_THREAD_ID: "thr_c",
-        BB_CLI: join(box, "no-such-bb"),
-        BB_SERVER_URL: "http://127.0.0.1:4104",
-        BB_HOST_DAEMON_PORT: "4104",
-      });
-      const stood = await c.stand({ realm: REALM, karta: 931, name: "bb-c" });
-      ok(stood, "C stands");
-      assert.doesNotMatch(textOf(stood), /bb thread tell/, "no native wake without a bb CLI");
-      assert.match(textOf(stood), /watchdog-exit/, "the old recipe stays as the fallback");
-      const status = await c.stand({ realm: REALM, status: "busy" });
-      assert.match(
-        textOf(status),
-        /No watchdog is attached|Сторож к этому месту не прицеплен/,
-        "unheard: the watchdog block is offered",
-      );
-    });
+    const log = join(box, "bb.log");
+    const cli = fakeCli(box, "bb-agy", { delivery: "queued" });
+    await withMux(
+      async ({ mux, session }) => {
+        const c = await session([], AGY_INIT, { BB_THREAD_ID: "thr_agy", BB_CLI: cli });
+        const stood = await c.stand({ realm: REALM, karta: 931, name: "bb-agy" });
+        ok(stood, "agy stands");
+        assert.doesNotMatch(textOf(stood), RECIPE);
+        assert.match(textOf(stood), /очередь треда|thread's queue/);
+        assert.match(textOf(stood), /не запускай|[Dd]o not start/);
+        // The wake goes on after a wake: a second frame is told too, with nothing re-armed.
+        for (const n of [1, 2]) {
+          mux.say("bb-agy", `word ${n}`, `frame-agy-${n}`);
+          await waitFor(`tell ${n}`, () => readLines(log).length === n, 10_000);
+          assert.equal(readLines(log)[n - 1].mode, "queue");
+          assert.match(readLines(log)[n - 1].msg, new RegExp(`word ${n}`));
+        }
+      },
+      { daemonEnv: { FAKE_BB_LOG: log } },
+    );
   } finally {
     removeDir(box);
   }
+});
+
+for (const [who, init] of [
+  ["agy", AGY_INIT],
+  ["claude-code", BB_INIT],
+  ["codex", INIT("codex-mcp-client")],
+  ["an unknown harness", INIT("some-harness")],
+]) {
+  test(`BB stand: no runnable bb CLI — ${who} is sent to the BB plugin, never to a watchdog command`, async () => {
+    const box = mkdtempSync(join(tmpdir(), "bb-wake-"));
+    try {
+      await withMux(async ({ session }) => {
+        const c = await session([], init, {
+          BB_THREAD_ID: "thr_c",
+          BB_CLI: join(box, "no-such-bb"),
+        });
+        const stood = await c.stand({ realm: REALM, karta: 931, name: "bb-c" });
+        ok(stood, "C stands");
+        const status = await c.stand({ realm: REALM, status: "busy" });
+        assert.match(
+          textOf(status),
+          /No watchdog is attached|Сторож к этому месту не прицеплен/,
+          "unheard: the seat is told nobody listens",
+        );
+        for (const text of [textOf(stood), textOf(status)]) {
+          assert.doesNotMatch(text, /bb thread tell/, "no native wake without a bb CLI");
+          assert.doesNotMatch(text, RECIPE);
+          assert.match(text, /bb iskron attach bb-c--931--_nks_nks-dev/);
+        }
+      });
+    } finally {
+      removeDir(box);
+    }
+  });
+}
+
+test("outside BB agy keeps its watchdog recipe", async () => {
+  await withMux(async ({ session }) => {
+    const c = await session([], AGY_INIT, {});
+    const stood = await c.stand({ realm: REALM, karta: 931, name: "no-bb" });
+    ok(stood, "stands");
+    assert.match(textOf(stood), /IsDaemon=false/);
+    assert.match(textOf(stood), /watchdog-exit no-bb--931--/);
+  });
 });
 
 test("BB wake: a transient failure that only says «not found» does not detach the thread", async () => {

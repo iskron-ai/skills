@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { refuseAttach } from "../../extensions/bb-iskron-wakeup/attach.ts";
+import { pickSeat, refuseAttach } from "../../extensions/bb-iskron-wakeup/attach.ts";
 import { listBridgePlaces } from "../../extensions/bb-iskron-wakeup/bridge.ts";
 import { WatcherManager } from "../../extensions/bb-iskron-wakeup/watcher.ts";
 import { bbEnv, CLAUDE_INIT, count, tellRecorder } from "./bb-tell-kit.mjs";
@@ -133,6 +133,38 @@ test("status --json: an orchestrator launch's seat carries `orchestra`, a plain 
     assert.equal(plain.orchestra, false);
     assert.equal(launch.orchestra, true);
   });
+});
+
+// #14383: several live seats on the machine, two of them BB threads in one folder.
+test("status --json names each seat's BB thread, and a keyless attach takes its own thread's seat", async () => {
+  const box = mkdtempSync(join(tmpdir(), "bb-pick-"));
+  const bb = tellRecorder(box);
+  try {
+    await withMux(async ({ dir, session }) => {
+      for (const [name, env] of [
+        ["pick-a", bbEnv("thr_a", bb.path, 4113)],
+        ["pick-b", bbEnv("thr_b", bb.path, 4113)],
+        ["pick-term", {}],
+      ]) {
+        const c = await session([], CLAUDE_INIT, env);
+        const stood = await c.stand({ realm: REALM, karta: 931, name });
+        assert.ok(stood.result && !stood.result.isError, `${name} stands`);
+      }
+      const places = await inHome(dir, () => listBridgePlaces(process.execPath, BRIDGE));
+      assert.deepEqual(Object.fromEntries(places.map((p) => [p.name, p.bbThread])), {
+        "pick-a": "thr_a",
+        "pick-b": "thr_b",
+        "pick-term": null,
+      });
+      const pick = (threadId) =>
+        pickSeat(places, { threadId, threadPath: places[0].cwd }, () => undefined);
+      assert.equal(pick("thr_a").name, "pick-a");
+      assert.equal(pick("thr_b").name, "pick-b");
+      assert.equal(pick("thr_none").code, "standing_ambiguous");
+    });
+  } finally {
+    removeDir(box);
+  }
 });
 
 // Holds on the released bridge too (ISKRON_BRIDGE_PATH=<committed v8.38.1 iskron.mjs>): there

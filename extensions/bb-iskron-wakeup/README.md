@@ -17,6 +17,10 @@ In BB, running `node ~/.iskron-bridge/iskron-bridge.mjs watchdog-exit ...` insid
 - **Bundled skill**: `skills/iskron-wakeup/SKILL.md`
 - **Config**: optional `bridgePath` via `bb plugin config iskron-wakeup set bridgePath <path>` (defaults to `~/.iskron-bridge/iskron-bridge.mjs`)
 
+## Which seat a keyless attach takes
+
+`bb iskron attach` (and `iskron_bb_watch`) without a key takes the seat whose session runs for the calling thread: a bridge newer than 8.38.1 names it (`bb_thread_id` of a session in `iskron-bridge status --json`; `null` — the session's environment names no thread). With an older bridge the thread's own folder decides, if exactly one unbound seat is held there. Another thread's seat is never taken. When the seat is not certain, the refusal prints a ready `bb iskron attach <key>` for each candidate. A thread whose harness takes its frames itself (OpenCode, pi) is refused (`hears_itself`): there is nothing to attach. Auto-attach goes by the same thread name.
+
 ## Beside the bridge's own BB wake
 
 A bridge newer than 8.38.1 can wake a BB thread itself (`bb thread tell`). The two never wake one frame twice: while this plugin's watcher holds the standing's door, the bridge stays silent, and it takes over only when the watcher is gone for a couple of seconds. Auto-attach skips standings someone already listens to (`listening` in `iskron-bridge status --json`, which includes the bridge's own wake), and standings detached by hand (remembered in the plugin's database, across BB restarts; a hand detach also drops that standing's kept frames). An orchestrator launch's seat is refused (`orchestra_run`): the bridge's orchestrator wakes its thread. A bridge newer than 8.38.1 marks it (`orchestra` in that status); with an older one the plugin goes by the launch's seat name (`….run-<12 hex>`). If `status --json` does not answer, nothing attaches.

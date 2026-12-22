@@ -9,11 +9,10 @@ import {
   type BbPluginApi,
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { attachPlaces, autoAttachable, refuseAttach } from "./attach.ts";
+import { attachPlaces, autoAttachable, pickSeat, refuseAttach, type Refusal } from "./attach.ts";
 import { STORE_MIGRATIONS, wakeStore } from "./store.ts";
 import {
   buildStandingKey,
-  extractThreadIdFromCwd,
   isValidStandingKey,
   listBridgePlaces,
   normalizeKarta,
@@ -39,6 +38,10 @@ const DEFAULT_BRIDGE_PATH = join(homedir(), ".iskron-bridge", "iskron-bridge.mjs
 const RECONCILE_INTERVAL_MS = 15_000;
 const MAX_WAKE_CHARS = 16_000;
 
+/** The hint rides in the message too: an agent tool's failure shows only the message. */
+const refused = (r: Refusal): PluginCliError =>
+  new PluginCliError(`${r.message}. ${r.hint}`, { code: r.code });
+
 export default async function plugin(bb: BbPluginApi): Promise<void> {
   const settings = bb.settings.define({
     enabled: {
@@ -59,7 +62,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     },
     autoAttachWorkspaceThreads: {
       type: "boolean",
-      label: "Auto-attach personal-workspace threads by cwd",
+      label: "Auto-attach seats of known BB threads nobody listens to",
       default: true,
     },
   });
@@ -243,6 +246,17 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     updatePluginStatus();
   };
 
+  /** The folder of the thread's environment; null — none, or BB does not answer. */
+  const threadPath = async (threadId: string): Promise<string | null> => {
+    try {
+      const { environmentId } = await bb.sdk.threads.get({ threadId });
+      if (!environmentId) return null;
+      return (await bb.sdk.environments.get({ environmentId })).path ?? null;
+    } catch {
+      return null;
+    }
+  };
+
   const attachBinding = async (opts: {
     threadId: string;
     key?: string;
@@ -272,40 +286,20 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
 
     // The bridge's places pick the seat and tell an orchestrator launch's; unreadable — no attach.
     const read = await attachPlaces(() => listBridgePlaces(resolveNodeBin(), bridgePath, opts.signal));
-    if (!Array.isArray(read)) throw new PluginCliError(read.message, { code: read.code, hint: read.hint });
+    if (!Array.isArray(read)) throw refused(read);
     const places: BridgePlace[] = read;
 
     if (!standingKey) {
-      let candidates = places;
-      if (realm) candidates = candidates.filter((p) => p.realm === realm);
-      if (karta) candidates = candidates.filter((p) => normalizeKarta(p.karta) === karta);
-      if (name) candidates = candidates.filter((p) => p.name === name);
-
-      if (candidates.length > 1) {
-        const byThreadCwd = candidates.filter(
-          (p) => extractThreadIdFromCwd(p.cwd) === opts.threadId,
-        );
-        if (byThreadCwd.length === 1) candidates = byThreadCwd;
-      }
-
-      if (candidates.length === 1) {
-        const picked = candidates[0]!;
-        standingKey = picked.standingKey;
-        realm = picked.realm;
-        karta = normalizeKarta(picked.karta);
-        name = picked.name;
-      } else if (candidates.length === 0) {
-        throw new PluginCliError("no matching live Iskron standing found in iskron-bridge status", {
-          code: "standing_not_found",
-          hint: "Call iskron_stand first, then run `bb iskron places` to inspect live standing keys.",
-        });
-      } else {
-        const listed = candidates.map((c) => `${c.standingKey} (${c.realm} #${c.karta})`).join(", ");
-        throw new PluginCliError(`multiple live standings match: ${listed}`, {
-          code: "standing_ambiguous",
-          hint: "Pass an explicit standing key: `bb iskron attach <standingKey>`.",
-        });
-      }
+      const picked = pickSeat(
+        places,
+        { threadId: opts.threadId, threadPath: await threadPath(opts.threadId), realm, karta, name },
+        (key) => stmtGet.get(key)?.thread_id,
+      );
+      if ("code" in picked) throw refused(picked);
+      standingKey = picked.standingKey;
+      realm = picked.realm;
+      karta = normalizeKarta(picked.karta);
+      name = picked.name;
     }
 
     if (!isValidStandingKey(standingKey)) {
@@ -316,7 +310,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     }
 
     const refusal = refuseAttach(standingKey, places.find((p) => p.standingKey === standingKey));
-    if (refusal) throw new PluginCliError(refusal.message, { code: refusal.code, hint: refusal.hint });
+    if (refusal) throw refused(refusal);
 
     const parsed = parseStandingKey(standingKey);
     if (!name && parsed) name = parsed.name;
