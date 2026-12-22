@@ -21,7 +21,6 @@ export class BbWake {
   private replaying = true;
   private deferred = false;
   private regain: ReturnType<typeof setTimeout> | null = null;
-
   /** `onStop`: the attacher forgets this consumer (bbwake.ts). */
   private readonly onStop: (wake: BbWake) => void;
   constructor(door: Door, queue: TellQueue, onStop: (wake: BbWake) => void) {
@@ -33,9 +32,10 @@ export class BbWake {
       seenPath: () => door.seenPath,
       seen: door.seen,
       sink: {
-        // A watchdog here (BB plugin or by hand) wakes by its exit: stand down, leave unmarked.
+        // A watchdog here (BB plugin or by hand) wakes by its exit: stand down, leave unmarked —
+        // also in the grace after it left, where the next one re-arms and meets it in the ring.
         deliver: (lines) => {
-          if (door.clients.size > 0) {
+          if (door.clients.size > 0 || this.regain) {
             log(`bb wake: a watchdog listens at ${door.key} — it delivers, no tell`);
             this.deferred = true; // taken over when the last client leaves (regain)
             return false;

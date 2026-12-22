@@ -174,7 +174,8 @@ export async function wakeBb(
   writeRuns(authDir, runs);
   const res = await bbRun(
     bin,
-    ["thread", "tell", thread, "--mode", "auto", "--message-file", "-", "--json"],
+    // queue, not auto: auto steers a turn a person started meanwhile (bb thread tell --help, 0.52.0)
+    ["thread", "tell", thread, "--mode", "queue", "--message-file", "-", "--json"],
     task,
     30_000,
   );

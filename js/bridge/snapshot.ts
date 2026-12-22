@@ -8,6 +8,7 @@ import { CFG } from "./config.ts";
 import { doors, heldPlaces, holdsChannel } from "./hold.ts";
 import { sessionOfBridge } from "./holdrecord.ts";
 import { H } from "./holdstate.ts";
+import { isOrchestraLaunch } from "./orchestra-launch.ts";
 import { observedPlaceAttrs } from "./placefields.ts";
 import { extraPlaces } from "./places.ts";
 import { sentPulse } from "./pulse.ts";
@@ -60,6 +61,7 @@ export function sessionSnapshot(
             !H.unheard &&
             holdsChannel() &&
             (notifiedClient() ? attached : !!door?.clients.size || bbWakeHeld(door)),
+          orchestra: isOrchestraLaunch(p.key),
           ...(last ? { last_work_at: new Date(last).toISOString() } : {}),
           usage: attrs.usage,
           pulse: sentPulse(),
