@@ -182,6 +182,9 @@ function queueFor(thread: string, bin: string): TellQueue {
 /** Attached consumers by door: a door belongs to one session, so this crosses no scope. */
 const attached = new WeakMap<Door, BbWake>();
 
+/** How long a left watchdog has to re-arm before the bridge takes its frames over. */
+const REGAIN_MS = 2_000;
+
 class BbWake {
   private readonly feed: WakeFeed;
   private readonly tap: (ev: ChannelEvent) => void;
@@ -189,6 +192,8 @@ class BbWake {
   private readonly queue: TellQueue;
   private closed = false;
   private replaying = true;
+  private deferred = false;
+  private regain: ReturnType<typeof setTimeout> | null = null;
 
   constructor(door: Door, queue: TellQueue) {
     this.door = door;
@@ -204,6 +209,7 @@ class BbWake {
         deliver: (lines) => {
           if (door.clients.size > 0) {
             log(`bb wake: a watchdog listens at ${door.key} — it delivers, no tell`);
+            this.deferred = true; // taken over when the last client leaves (regain)
             return false;
           }
           return lines.length ? this.tell(wakeText(lines)) : true; // else only marks
@@ -219,7 +225,24 @@ class BbWake {
       if (!this.replaying || ev.kind !== "frame" || ev.frame?.type !== "message") this.event(ev);
     };
     door.taps.add(this.tap);
+    door.onGone.add(this.gone);
   }
+
+  /**
+   * A client left after the bridge stood down: a watchdog that exits on a wake re-arms
+   * within the grace; if none came back (it died, or was a short probe), the bridge takes
+   * over and replays what is still unmarked — a frame the watchdog delivered is marked.
+   */
+  private readonly gone = (): void => {
+    if (!this.deferred || this.closed || this.door.clients.size > 0 || this.regain) return;
+    this.regain = setTimeout(() => {
+      this.regain = null;
+      if (this.closed || this.door.clients.size > 0) return;
+      this.deferred = false;
+      this.door.replay(this.tap);
+    }, REGAIN_MS);
+    this.regain.unref?.();
+  };
 
   arm(): void {
     const replay = (): void =>
@@ -300,6 +323,9 @@ class BbWake {
     this.closed = true;
     if (attached.get(this.door) === this) attached.delete(this.door);
     this.door.taps.delete(this.tap);
+    this.door.onGone.delete(this.gone);
+    if (this.regain) clearTimeout(this.regain);
+    this.regain = null;
     if (!keepQueue) this.discard();
   }
 }

@@ -136,6 +136,8 @@ export interface DoorHooks {
 export class Door {
   readonly key: string;
   readonly clients = new Set<Socket>();
+  /** Called when a local client leaves (bbwake.ts takes over what it did not deliver). */
+  readonly onGone = new Set<() => void>();
   /**
    * In-process readers of what this door gives out (the bridge's own wake consumers, not
    * local clients): they hear every event a watchdog socket would, without a socket.
@@ -339,6 +341,7 @@ export class Door {
       this.clients.delete(sock);
       this.attaching.delete(sock);
       this.hints.gone(sock);
+      for (const fn of this.onGone) fn();
     });
     const onClient = bindScope((sock: Socket) => {
       this.clients.add(sock);
