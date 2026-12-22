@@ -114,3 +114,5 @@ function refusedProbe(harness, n) {
 
 parkProbe("pi", 611);
 refusedProbe("pi", 621);
+parkProbe("claude", 612);
+refusedProbe("claude", 622);

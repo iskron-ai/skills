@@ -55,7 +55,7 @@ say({ type: "system", subtype: "init", session_id: id, cwd: process.cwd(), tools
 // The MCP entry's bridge, as Claude Code raises it: a direct child standing the call's seat. A
 // continuation under FAKE_CLAUDE_WOKEN=case stands nothing: its agent goes straight to the case.
 if (resumed && process.env.FAKE_CLAUDE_WOKEN === "case") await woken();
-else await seated(`claude-${process.pid}`);
+else await seated(process.env.FAKE_SEAT_NAME || `claude-${process.pid}`);
 // FAKE_HEADLESS_HOLD_FILE — once seated, the turn waits while this file exists: a probe acts
 // between the seat and the turn's end, however fast that end comes after.
 const holdFile = process.env.FAKE_HEADLESS_HOLD_FILE;

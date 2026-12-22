@@ -62,7 +62,10 @@ test("a LIVE headless run's empty composition still gets its stop order (#12941:
   assert.equal(o.fake.state.orders.human.filter((h) => h.method === "DELETE").length, 0);
 });
 
-test("headless crash with an open share: one own revoke by the seat's session, then the ownerless call inherits", async (t) => {
+// Claude Code returns to the same session, so its seat is parked when the session ends
+// (orchestra-dsh-cases.ts, case №6730): the crashed run's seat then ends by the park's own token —
+// the seat itself, as the own revoke — not by a DELETE.
+test("headless crash with an open share: one own end of the seat, then the ownerless call inherits", async (t) => {
   const n = 302;
   const call = n + 2;
   const o = await leadingHeadless(t, "claude", {
@@ -76,36 +79,33 @@ test("headless crash with an open share: one own revoke by the seat's session, t
   await o.queue([], [{ cursor: `s-${n}`, spawned_for: { invite: n, room: ROOM }, standing: seat }]);
   await o.step();
   await o.until(n, (r) => r.standing_id === seat, 20_000);
-  // The api writes the ownerless call only for the seat's own revoke.
   const st = o.fake.state;
-  st.onSeatRevoke = ({ id, ended_by }) => {
-    const room = st.caseRooms[ROOM];
-    room.entries.push(
-      entry(n + 1, "left", {
-        author_standing_id: id,
-        payload: { reason: "revoked", ended_by, ...(ended_by === "self" ? { by: { id } } : {}) },
-      }),
-    );
-    if (ended_by === "self")
-      room.entries.push(
-        entry(call, "invite", {
-          author_standing_id: null,
-          author: null,
-          to_karta_node_id: KARTA,
-          payload: { cause: "ownerless", gone_standing: id },
-        }),
-      );
-  };
   // The harness dies mid-turn; nothing else is done.
   process.kill(o.seats()[0].harness, "SIGKILL");
-  const ended = await o.until(n, (r) => r.state === "ended", 30_000);
-  const revokes = st.orders.human.filter((h) => h.method === "DELETE");
-  assert.deepEqual(
-    revokes.map((h) => ({ id: h.id, session: h.session, ended_by: h.ended_by })),
-    [{ id: seat, session: st.seatSessions.get(seat), ended_by: "self" }],
-    JSON.stringify(ended),
+  const ended = await o.until(
+    n,
+    (r) => r.state === "ended" && !!r.own_revoke && r.own_revoke !== "due",
+    30_000,
   );
-  assert.equal(st.orders.human.filter((h) => h.method === "POST").length, 0, "no stop order");
+  assert.equal(ended.own_revoke, "revoked", JSON.stringify(ended));
+  const own = st.endEvents.filter(
+    (e) => e.event === "session_deleted" || e.reason === "harness_session_deleted",
+  );
+  assert.equal(own.length, 1, `one own end: ${JSON.stringify(st.endEvents)}`);
+  assert.deepEqual(st.orders.human, [], "no DELETE, no stop order");
+  // The api writes the ownerless call for the seat's own end.
+  st.caseRooms[ROOM].entries.push(
+    entry(n + 1, "left", {
+      author_standing_id: seat,
+      payload: { reason: "revoked", ended_by: "self", by: { id: seat } },
+    }),
+    entry(call, "invite", {
+      author_standing_id: null,
+      author: null,
+      to_karta_node_id: KARTA,
+      payload: { cause: "ownerless", gone_standing: seat },
+    }),
+  );
   assert.equal(
     st.endEvents.filter((e) => e.event === "process_died").length,
     0,

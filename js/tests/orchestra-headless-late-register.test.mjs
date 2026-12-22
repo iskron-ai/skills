@@ -21,7 +21,9 @@ const inviteEntry = (n) => ({
   payload: {},
 });
 
-test("a fast turn registered during a long tact: the row learns its seat, its clean exit takes one own revoke", async (t) => {
+// Claude Code's `--resume` returns to the same session: its clean exit sleeps on the parked seat
+// (orchestra-dsh-cases.ts, case №6730) — the seat bound, nothing revoked.
+test("a fast turn registered during a long tact: the row learns its seat and sleeps on it", async (t) => {
   const [fast, slow] = [402, 404];
   const o = await leadingHeadless(t, "claude", {
     env: {
@@ -36,11 +38,8 @@ test("a fast turn registered during a long tact: the row learns its seat, its cl
   const step = await o.step();
   assert.match(step.out, new RegExp(`invite ${fast}: launched`), step.out + step.err);
   const seat = await o.seat(0, 30_000);
-  const row = await o.until(fast, (r) => r.state === "ended", 40_000);
+  const row = await o.until(fast, (r) => r.state === "dormant", 40_000);
   assert.equal(row.standing_id, seat, `the row learned its seat: ${JSON.stringify(row)}`);
-  assert.equal(row.own_revoke, "revoked", JSON.stringify(row));
-  const revokes = o.fake.state.orders.human.filter((h) => h.method === "DELETE" && h.id === seat);
-  assert.equal(revokes.length, 1, JSON.stringify(o.fake.state.orders.human));
-  assert.equal(revokes[0].ended_by, "self", "with the seat's own session");
-  assert.equal(o.fake.state.orders.human.filter((h) => h.method === "POST").length, 0);
+  assert.deepEqual(row.dormant.seats, [seat], JSON.stringify(row));
+  assert.deepEqual(o.fake.state.orders.human, [], "no revoke, no stop");
 });
