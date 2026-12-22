@@ -26,7 +26,8 @@
         "./skills/establish-mcp/scripts/iskron.mjs"
       ],
       "cwd": ".",
-      "startup_timeout_sec": 60
+      "startup_timeout_sec": 60,
+      "required": true
     }
   },
   "interface": {
