@@ -63,7 +63,7 @@ test("a LIVE headless run's empty composition still gets its stop order (#12941:
 });
 
 // Claude Code returns to the same session, so its seat is parked when the session ends
-// (orchestra-dsh-cases.ts, case №6730): the crashed run's seat then ends by the park's own token —
+// (orchestra-dsh-cases.ts; #5042, #7493 v9, #12963): the crashed run's seat then ends by the park's own token —
 // the seat itself, as the own revoke — not by a DELETE.
 test("headless crash with an open share: one own end of the seat, then the ownerless call inherits", async (t) => {
   const n = 302;

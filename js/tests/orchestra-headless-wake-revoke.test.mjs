@@ -3,7 +3,7 @@
 // `wake_failed_<h>_exit_1` at once, but the daemon made no call on the seat — only the dead
 // session's notice, answered `waiting`, the seat held for its holder an hour: no ownerless call,
 // no new launch). The seat now goes by its own hand — for a harness whose seat is parked while it
-// sleeps (case №6730), by the handed socket's own token (dshparkhand.ts) — and the platform's
+// sleeps (#5042, #7493 v9), by the handed socket's own token (dshparkhand.ts) — and the platform's
 // ownerless call raises the role again by the ended row's admission.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -67,7 +67,7 @@ const wake = async (o, n, seat) => {
 // LAB 10.12 on b25f5c62, pi U12946: the dead session's death window had closed its MCP session
 // and laid the end notice (holder_gone) before the wake; the revoke carried that session and the
 // api read it as a person's — the stop trace, no ownerless call. The sleeping seat is parked now
-// (case №6730): no death window closes it, and the refused wake ends it by its own token — never
+// (#7493 v9, #12963): no death window closes it, and the refused wake ends it by its own token — never
 // a DELETE a person's hand would be.
 const ownEnds = (st) =>
   st.endEvents.filter(
@@ -121,7 +121,7 @@ test("headless: a refused wake ends the run and its seat goes by one own revoke;
   const ended = await o.until(n, (r) => r.own_revoke === "revoked", 30_000);
   assert.equal(ended.why, "wake_failed_claude_exit_1");
   const st = o.fake.state;
-  // The parked seat went to the continuation; refused, it ends by its own token (case №6730).
+  // The parked seat went to the continuation; refused, it ends by its own token (#12946).
   assert.equal(ownEnds(st).length, 1, JSON.stringify(st.endEvents));
   assert.deepEqual(st.orders.human, [], "no DELETE, no stop order");
   // The platform's ownerless call of the role in the same case: a new launch.

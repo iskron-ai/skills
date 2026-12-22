@@ -1,6 +1,6 @@
 // Which session end parks its seat (graph @nks/nks-dev, nodes #13573, #10995; dshpark.ts): the
 // main seat of a session the orchestrator raised for a run of its own whose continuation returns
-// to the same session (orchestra-dsh-cases.ts: dsh and the headless harnesses, case №6730) — the
+// to the same session (orchestra-dsh-cases.ts: dsh and the headless harnesses, #5042, #7493 v9, #12963) — the
 // launch pair of the session names such a run of the registry that has not ended. Its end is no
 // death: the run may sleep and a word to its seat must wake it, so the death window does not
 // close it — the orchestrator ends it, lets it go to the continuation, or a hand ends it.

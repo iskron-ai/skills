@@ -22,7 +22,7 @@ const inviteEntry = (n) => ({
 });
 
 // Claude Code's `--resume` returns to the same session: its clean exit sleeps on the parked seat
-// (orchestra-dsh-cases.ts, case №6730) — the seat bound, nothing revoked.
+// (orchestra-dsh-cases.ts; #5042, #7493 v9, #12963) — the seat bound, nothing revoked.
 test("a fast turn registered during a long tact: the row learns its seat and sleeps on it", async (t) => {
   const [fast, slow] = [402, 404];
   const o = await leadingHeadless(t, "claude", {

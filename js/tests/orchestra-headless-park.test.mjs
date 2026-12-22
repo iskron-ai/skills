@@ -1,5 +1,5 @@
 // The owner's rule of a sleep is not per harness (graph @nks/nks-dev, #5042, #7493 v9, #12963,
-// #13573; case №6730): a headless run whose continuation returns to the same session (pi
+// #13573): a headless run whose continuation returns to the same session (pi
 // `--session`, Claude Code `--resume`, `codex exec resume`, agy `--conversation`) sleeps on a seat
 // the daemon parks, as a dsh run does (dshpark.ts) — the death window no longer ends it and the
 // role is no longer raised again only an hour later; a closed case ends nothing; a word to the
