@@ -23,13 +23,9 @@ export const STORE_MIGRATIONS: readonly string[] = [
     standing_key TEXT PRIMARY KEY,
     detached_at_ms INTEGER NOT NULL
   )`,
-  // A kept frame belongs to the thread it was printed for (#14496). A row from before names none:
-  // a binding untouched since the frame was kept proves its thread; any other is not guessed —
-  // the row stays, undelivered, and is said in the log (unclaimed).
+  // A kept frame belongs to the thread it was printed for (#14496). A row from before names none,
+  // and nothing in the base proves whose it was: it stays, undelivered, and is said in the log (unclaimed).
   `ALTER TABLE pending_wakes ADD COLUMN thread_id TEXT NOT NULL DEFAULT ''`,
-  `UPDATE pending_wakes SET thread_id = COALESCE(
-    (SELECT b.thread_id FROM bindings b
-     WHERE b.standing_key = pending_wakes.standing_key AND b.updated_at_ms <= pending_wakes.created_at_ms), '')`,
 ];
 
 export interface WakeStore {

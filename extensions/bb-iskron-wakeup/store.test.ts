@@ -23,8 +23,6 @@ function lives(): { open: (upTo?: number) => DatabaseSync; done: () => void } {
   return {
     open: (upTo = STORE_MIGRATIONS.length) => {
       const db = new DatabaseSync(file);
-      // The bindings table comes first in the plugin's migrations (server.ts).
-      db.exec("CREATE TABLE IF NOT EXISTS bindings (standing_key TEXT PRIMARY KEY, thread_id TEXT, updated_at_ms INTEGER)");
       // Each migration once per base, as bb.storage.migrate runs them.
       const { user_version: done } = db.prepare("PRAGMA user_version").get() as { user_version: number };
       for (const sql of STORE_MIGRATIONS.slice(done, upTo)) db.exec(sql);
@@ -96,23 +94,18 @@ test("a rebound seat's kept frames stay with the thread they were printed for, a
   }
 });
 
-test("a base from before threads were kept: a frame goes to its proven thread, an unproven one is kept and named", () => {
+test("a base from before threads were kept: its frames are neither lost nor sent to a guessed thread", () => {
   const l = lives();
   try {
-    const old = l.open(2);
-    const bind = old.prepare("INSERT INTO bindings (standing_key, thread_id, updated_at_ms) VALUES (?, ?, ?)");
-    bind.run(seat("a").standingKey, "thr_a", 100); // untouched since the frame
-    bind.run(seat("b").standingKey, "thr_b", 300); // rebound (or woken) after it
-    const keep = old.prepare("INSERT INTO pending_wakes (standing_key, payload, created_at_ms) VALUES (?, ?, 200)");
-    for (const n of ["a", "b", "c"]) keep.run(seat(n).standingKey, `for ${n}`);
-
+    const keep = l
+      .open(2)
+      .prepare("INSERT INTO pending_wakes (standing_key, payload, created_at_ms) VALUES (?, ?, ?)");
+    keep.run(seat("a").standingKey, "whose?", 200);
     const store = wakeStore(l.open());
-    assert.deepEqual(store.outbox.pending(seat("a")).map((p) => p.payload), ["for a"]);
-    assert.deepEqual(store.outbox.pending(seat("b")), []);
+    assert.deepEqual(store.outbox.pending(seat("a")), []);
     assert.deepEqual(
       store.unclaimed().map((u) => [u.standing_key, u.frames]),
-      [[seat("b").standingKey, 1], [seat("c").standingKey, 1]],
-      "nothing lost, nothing guessed",
+      [[seat("a").standingKey, 1]],
     );
   } finally {
     l.done();
