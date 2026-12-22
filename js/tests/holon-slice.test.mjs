@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { holonSlice } from "../shared/holonslice.ts";
+import { holonSlice, holonSliceWhole } from "../shared/holonslice.ts";
 import { fencedBody, withBodies } from "../shared/slicebodies.ts";
 import { isTransient, retryingReads } from "../shared/transient.ts";
 
@@ -72,7 +72,7 @@ test("holonSlice is silent when the holon holds nothing active", async () => {
   assert.equal(block, null);
 });
 
-test("holonSlice does not cache a half-read slice", async () => {
+test("holonSlice does not cache a half-read slice", async (t) => {
   let refuse = true;
   const call = async (_n, a) => {
     if (a.given_as === "grundsatz")
@@ -83,9 +83,17 @@ test("holonSlice does not cache a half-read slice", async () => {
   };
   const first = await holonSlice(call, { realm: "@acme/c", holon: "9" });
   assert.doesNotMatch(first, /Правило/);
+  const of = { realm: "@acme/c", holon: "#9" };
+  assert.equal(holonSliceWhole(of), false, "the stand does not count it as said");
   refuse = false;
   const second = await holonSlice(call, { realm: "@acme/c", holon: "9" });
   assert.match(second, /Правило \(#31\)/);
+  assert.equal(holonSliceWhole(of), true);
+  // The whole read expired and the next one is half again: the old one does not vouch for it.
+  refuse = true;
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 11 * 60_000 });
+  assert.doesNotMatch(await holonSlice(call, of), /Правило/);
+  assert.equal(holonSliceWhole(of), false);
 });
 
 test("retryingReads does not retry an unreachable server", async () => {

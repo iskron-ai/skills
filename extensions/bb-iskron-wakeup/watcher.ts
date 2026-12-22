@@ -28,6 +28,8 @@ export interface WatcherConfig {
   backoffMs?: readonly number[];
   /** Retry schedule of a send BB refused, capped at its last step (pump.ts). */
   retryMs?: readonly number[];
+  /** How often a busy thread with kept frames is looked at again (pump.ts). */
+  holdMs?: number;
   respawnDelayMs?: number;
   maxOutputBytes?: number;
   killGraceMs?: number;
@@ -41,20 +43,23 @@ export interface WatcherConfig {
 export interface WakeOutbox {
   hold(binding: WatchBinding, payload: string): number;
   release(id: number): void;
-  pending(standingKey: string): Array<{ id: number; payload: string }>;
+  /** The frames kept for this seat and this thread: a rebound seat's old ones are not the new thread's. */
+  pending(binding: WatchBinding): Array<{ id: number; payload: string }>;
 }
 
 export function memoryOutbox(): WakeOutbox {
-  const held = new Map<number, { key: string; payload: string }>();
+  const held = new Map<number, { key: string; threadId: string; payload: string }>();
   let next = 1;
   return {
     hold: (b, payload) => {
-      held.set(next, { key: b.standingKey, payload });
+      held.set(next, { key: b.standingKey, threadId: b.threadId, payload });
       return next++;
     },
     release: (id) => void held.delete(id),
-    pending: (key) =>
-      [...held].filter(([, h]) => h.key === key).map(([id, h]) => ({ id, payload: h.payload })),
+    pending: (b) =>
+      [...held]
+        .filter(([, h]) => h.key === b.standingKey && h.threadId === b.threadId)
+        .map(([id, h]) => ({ id, payload: h.payload })),
   };
 }
 
@@ -66,6 +71,8 @@ export function childEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessE
 export interface WatcherCallbacks {
   /** Resolves when BB accepted the frame (or the thread is gone); throws to have it retried. */
   onWake: (binding: WatchBinding, payload: string) => Promise<void>;
+  /** Whether the thread takes a wake now; false holds its frames (pump.ts). */
+  ready?: (binding: WatchBinding) => Promise<boolean>;
   outbox?: WakeOutbox;
   onStateChange?: (state: WatcherRuntimeState) => void;
   log?: {
@@ -141,6 +148,11 @@ export class WatcherManager {
     return w ? { ...w.state } : null;
   }
 
+  /** The thread became free: its kept frames go now. */
+  kickThread(threadId: string): void {
+    for (const w of this.watchers.values()) if (w.binding.threadId === threadId) w.pump?.kick();
+  }
+
   stopKey(standingKey: string): void {
     const entry = this.watchers.get(standingKey);
     if (!entry) return;
@@ -197,8 +209,10 @@ export class WatcherManager {
       outbox: this.outbox,
       binding,
       onWake: this.callbacks.onWake,
+      ready: this.callbacks.ready,
       signal: abort.signal,
       retryMs: this.config.retryMs,
+      holdMs: this.config.holdMs,
       onFailure: (msg) => {
         this.callbacks.log?.error(
           `failed to deliver wakeup for ${binding.standingKey} -> ${binding.threadId}, kept for retry: ${msg}`,

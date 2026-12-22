@@ -10,6 +10,7 @@ import {
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { attachPlaces, autoAttachable, pickSeat, refuseAttach, type Refusal } from "./attach.ts";
+import { MAX_WAKE_CHARS, threadFree } from "./pump.ts";
 import { STORE_MIGRATIONS, wakeStore } from "./store.ts";
 import {
   buildStandingKey,
@@ -36,7 +37,8 @@ interface BindingRow {
 
 const DEFAULT_BRIDGE_PATH = join(homedir(), ".iskron-bridge", "iskron-bridge.mjs");
 const RECONCILE_INTERVAL_MS = 15_000;
-const MAX_WAKE_CHARS = 16_000;
+/** This plugin's id, as BB stamps it on the queue rows it sent. */
+const PLUGIN_ID = "iskron-wakeup";
 
 /** The hint rides in the message too: an agent tool's failure shows only the message. */
 const refused = (r: Refusal): PluginCliError =>
@@ -106,6 +108,9 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
        last_error = NULL`,
   );
   const stmtDeleteKey = db.prepare<[string]>(`DELETE FROM bindings WHERE standing_key = ?`);
+  const stmtDeleteBinding = db.prepare<[string, string]>(
+    `DELETE FROM bindings WHERE standing_key = ? AND thread_id = ?`,
+  );
   const stmtDeleteThread = db.prepare<[string]>(`DELETE FROM bindings WHERE thread_id = ?`);
   const stmtRecordWake = db.prepare(
     `UPDATE bindings
@@ -120,12 +125,15 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
 
   // Kept frames and hand detaches live in the plugin's database (store.ts): across BB restarts.
   const store = wakeStore(db);
+  for (const u of store.unclaimed())
+    bb.log.warn(
+      `${u.frames} frame(s) of ${u.standing_key} kept by an older version name no thread: not sent, still in pending_wakes`,
+    );
 
-  /** The thread is gone: the binding and the frames kept for it go. */
-  const forgetGone = (standingKey: string): void => {
-    stmtDeleteKey.run(standingKey);
-    store.dropPending(standingKey);
-    manager.stopKey(standingKey);
+  /** The thread is gone: its binding and the frames kept for it go; a seat rebound since stays. */
+  const forgetGone = (standingKey: string, threadId: string): void => {
+    store.dropThread(threadId);
+    if (stmtDeleteBinding.run(standingKey, threadId).changes) manager.stopKey(standingKey);
   };
 
   const listBindings = (): BindingRow[] => stmtAll.all();
@@ -147,19 +155,31 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     // bb.status only signals `needsConfiguration` when bridgePath is missing.
   };
 
+  const takesWake = async ({ threadId }: WatchBinding): Promise<boolean> => {
+    try {
+      const thread = await bb.sdk.threads.get({ threadId });
+      if (thread.archivedAt !== null) return true; // deliverWakeup detaches it
+      const queue = await bb.sdk.threads.queuedMessages.list({ threadId });
+      return threadFree(thread.status, queue, PLUGIN_ID);
+    } catch (err) {
+      if (err instanceof experimental_BbHttpError && err.status === 404) return true;
+      throw err;
+    }
+  };
+
   const deliverWakeup = async (binding: WatchBinding, rawPayload: string): Promise<void> => {
     try {
       const thread = await bb.sdk.threads.get({ threadId: binding.threadId });
       if (thread.archivedAt !== null) {
         bb.log.info(`thread ${binding.threadId} is archived; detaching ${binding.standingKey}`);
-        forgetGone(binding.standingKey);
+        forgetGone(binding.standingKey, binding.threadId);
         updatePluginStatus();
         return;
       }
     } catch (err) {
       if (err instanceof experimental_BbHttpError && err.status === 404) {
         bb.log.info(`thread ${binding.threadId} no longer exists; detaching ${binding.standingKey}`);
-        forgetGone(binding.standingKey);
+        forgetGone(binding.standingKey, binding.threadId);
         updatePluginStatus();
         return;
       }
@@ -200,6 +220,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     },
     {
       onWake: deliverWakeup,
+      ready: takesWake,
       onStateChange: (state) => {
         if (state.status === "reconnecting" && state.lastError) {
           try {
@@ -414,18 +435,23 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     void syncWatchers();
   });
 
+  bb.events.on("thread.idle", ({ thread }) => manager.kickThread(thread.id));
+  bb.events.on("thread.failed", ({ thread }) => manager.kickThread(thread.id));
+
   bb.events.on("thread.archived", ({ thread }) => {
+    store.dropThread(thread.id);
     const existing = stmtByThread.all(thread.id);
     if (existing.length === 0) return;
-    for (const row of existing) forgetGone(row.standing_key);
+    for (const row of existing) forgetGone(row.standing_key, row.thread_id);
     updatePluginStatus();
     bb.log.info(`auto-detached ${existing.length} Iskron standing(s) for archived thread ${thread.id}`);
   });
 
   bb.events.on("thread.deleted", ({ thread }) => {
+    store.dropThread(thread.id);
     const existing = stmtByThread.all(thread.id);
     if (existing.length === 0) return;
-    for (const row of existing) forgetGone(row.standing_key);
+    for (const row of existing) forgetGone(row.standing_key, row.thread_id);
     updatePluginStatus();
     bb.log.info(`auto-detached ${existing.length} Iskron standing(s) for deleted thread ${thread.id}`);
   });

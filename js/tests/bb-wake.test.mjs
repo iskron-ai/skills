@@ -64,6 +64,17 @@ function fakeCli(box, name, { exit = 0, delivery = "sent", err = "", block, logP
 const { appendFileSync, existsSync } = require("node:fs");
 const { setTimeout: sleep } = require("node:timers/promises");
 const log = ${JSON.stringify(logPath ?? "")} || process.env.FAKE_BB_LOG;
+// \`show\` and \`wait\` (bb 0.52.0: {thread: {status}}; wait ends when the status is reached):
+// the thread is busy while the probe keeps <log>.busy.
+const busy = () => existsSync(log + ".busy");
+if (process.argv[3] === "show") {
+  process.stdout.write(JSON.stringify({ thread: { id: process.argv[4], status: busy() ? "active" : "idle" } }));
+  process.exit(0);
+}
+if (process.argv[3] === "wait") {
+  const timer = setInterval(() => { if (!busy()) { clearInterval(timer); process.exit(0); } }, 20);
+  return;
+}
 let msg = "";
 process.stdin.on("data", (c) => (msg += c));
 process.stdin.on("end", async () => {
@@ -597,6 +608,7 @@ async function withBb(fn, cliOptions) {
           tells: () => readLines(log),
           started: () => existsSync(`${log}.started`),
           unblock: () => writeFileSync(`${log}.release`, ""),
+          busy: (on) => (on ? writeFileSync(`${log}.busy`, "") : removeDir(`${log}.busy`)),
           enableCli: () => fakeCli(box, "bb-probe"),
         });
       },
@@ -606,6 +618,44 @@ async function withBb(fn, cliOptions) {
     removeDir(box);
   }
 }
+
+test("BB wake: words for a busy thread wait at the bridge and leave as one message, once", async () => {
+  await withBb(async ({ busy, mux, tells, dir }) => {
+    busy(true);
+    for (let i = 1; i <= 4; i++) {
+      mux.say(MAIN.name, `gathered ${i}`, `bb-busy-${i}`);
+      await sleep(350); // each its own burst
+    }
+    await sleep(600);
+    assert.deepEqual(tells(), [], "nothing stands in BB's queue ahead of the human's word");
+    assert.doesNotMatch(seenText(dir), /bb-busy-/, "not told, not marked");
+    busy(false);
+    await waitFor("the marks", () => seenText(dir).includes("bb-busy-4"), 10_000);
+    await sleep(400);
+    assert.equal(tells().length, 1);
+    for (let i = 1; i <= 4; i++) assert.match(tells()[0].msg, new RegExp(`gathered ${i}`));
+  });
+});
+
+test("BB wake: a stop's terminal word does not wait for the running turn", async () => {
+  await withBb(async ({ busy, fake, mux, channel, seat, tells }) => {
+    busy(true);
+    mux.say(MAIN.name, "ordinary word", "bb-busy-cut");
+    await sleep(600);
+    const id = seat(MAIN.name);
+    await fake.control({ stop_order: { id: "bb-busy-stop", standing_id: id, frame: false } });
+    mux.inject(channel, {
+      type: "stop",
+      order_id: "bb-busy-stop",
+      standing_id: id,
+      by: "person",
+      ack_window_seconds: 60,
+    });
+    await waitFor("terminal tell", () => tells().length > 0, 10_000);
+    assert.equal(tells().length, 1);
+    assert.match(tells()[0].msg, /end the work|работу кончи/);
+  });
+});
 
 test("BB wake: only one terminal tell survives a stop with a slow accepted ACK", async () => {
   await withBb(async ({ client, fake, mux, channel, seat, tells, dir }) => {

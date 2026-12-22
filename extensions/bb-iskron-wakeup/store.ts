@@ -23,48 +23,61 @@ export const STORE_MIGRATIONS: readonly string[] = [
     standing_key TEXT PRIMARY KEY,
     detached_at_ms INTEGER NOT NULL
   )`,
+  // A kept frame belongs to the thread it was printed for (#14496). A row from before names none,
+  // and nothing in the base proves whose it was: it stays, undelivered, and is said in the log (unclaimed).
+  `ALTER TABLE pending_wakes ADD COLUMN thread_id TEXT NOT NULL DEFAULT ''`,
 ];
 
 export interface WakeStore {
   outbox: WakeOutbox;
-  /** The thread is gone: its seat's kept frames go. */
-  dropPending(standingKey: string): void;
+  /** The thread is gone: the frames kept for it go, whatever seat they came by. */
+  dropThread(threadId: string): void;
   /** Detached by hand: kept frames go (no thread wants them), and auto-attach stays away. */
   detach(standingKey: string): void;
   /** Attached by hand again: auto-attach may see it again. */
   undetach(standingKey: string): void;
   detachedKeys(): Set<string>;
+  /** Frames of an older base whose thread is not known, by seat: kept, sent to nobody. */
+  unclaimed(): Array<{ standing_key: string; frames: number }>;
 }
 
 export function wakeStore(db: SqlDb): WakeStore {
   const hold = db.prepare(
-    `INSERT INTO pending_wakes (standing_key, payload, created_at_ms) VALUES (?, ?, ?)`,
+    `INSERT INTO pending_wakes (standing_key, thread_id, payload, created_at_ms) VALUES (?, ?, ?, ?)`,
   );
   const release = db.prepare(`DELETE FROM pending_wakes WHERE id = ?`);
-  const pending = db.prepare(`SELECT id, payload FROM pending_wakes WHERE standing_key = ? ORDER BY id`);
+  const pending = db.prepare(
+    `SELECT id, payload FROM pending_wakes WHERE standing_key = ? AND thread_id = ? ORDER BY id`,
+  );
+  const dropThread = db.prepare(`DELETE FROM pending_wakes WHERE thread_id = ?`);
   const dropPending = db.prepare(`DELETE FROM pending_wakes WHERE standing_key = ?`);
   const detach = db.prepare(
     `INSERT INTO detached (standing_key, detached_at_ms) VALUES (?, ?)
      ON CONFLICT(standing_key) DO UPDATE SET detached_at_ms = excluded.detached_at_ms`,
   );
   const undetach = db.prepare(`DELETE FROM detached WHERE standing_key = ?`);
+  const unclaimed = db.prepare(
+    `SELECT standing_key, COUNT(*) AS frames FROM pending_wakes WHERE thread_id = '' GROUP BY standing_key`,
+  );
   const detached = db.prepare(`SELECT standing_key FROM detached`);
   return {
     outbox: {
-      hold: (b, payload) => Number(hold.run(b.standingKey, payload, Date.now()).lastInsertRowid),
+      hold: (b, payload) =>
+        Number(hold.run(b.standingKey, b.threadId, payload, Date.now()).lastInsertRowid),
       release: (id) => void release.run(id),
-      pending: (key) =>
-        (pending.all(key) as Array<{ id: number | bigint; payload: string }>).map((r) => ({
+      pending: (b) =>
+        (pending.all(b.standingKey, b.threadId) as Array<{ id: number | bigint; payload: string }>).map((r) => ({
           id: Number(r.id),
           payload: r.payload,
         })),
     },
-    dropPending: (key) => void dropPending.run(key),
+    dropThread: (threadId) => void dropThread.run(threadId),
     detach: (key) => {
       dropPending.run(key);
       detach.run(key, Date.now());
     },
     undetach: (key) => void undetach.run(key),
+    unclaimed: () => unclaimed.all() as Array<{ standing_key: string; frames: number }>,
     detachedKeys: () =>
       new Set((detached.all() as Array<{ standing_key: string }>).map((r) => r.standing_key)),
   };
