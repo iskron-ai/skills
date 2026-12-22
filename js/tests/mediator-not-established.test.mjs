@@ -254,6 +254,23 @@ test("a gateway whose schema does not declare the key is sent none", async (t) =
   assert.deepEqual(meta(lost), { kind: "oracle", status: "not_established", reason: "http_5xx" });
 });
 
+// #13563: the answer came by SSE, then the connection broke — the bridge gave not_established
+// /network instead of the answer it had, and the agent's resend ran the call a second time.
+test("an answer that came by SSE before the connection broke is the answer, not not_established", async (t) => {
+  const r = await rig(t, async (msg, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    const result = { content: [{ type: "text", text: "answer" }] };
+    res.write(`data: ${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result })}\n\n`);
+    setTimeout(() => res.socket?.destroy(), 100);
+    return true;
+  });
+  const reply = await within(r.ask(3), 5000, "answer then reset");
+  assert.equal(reply.result?.isError, undefined, JSON.stringify(reply));
+  assert.equal(reply.result?.content?.[0]?.text, "answer");
+  await sleep(600);
+  assert.equal(r.oracle.length, 1, "not resent");
+});
+
 test("a cancel after the answer came keeps the real answer", async (t) => {
   let hold;
   const held = new Promise((r) => (hold = r));

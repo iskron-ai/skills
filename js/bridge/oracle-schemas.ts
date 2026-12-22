@@ -180,10 +180,14 @@ export async function callUpstreamMediator(
       controller,
     );
   } catch (e) {
-    // Cancelled after it left: the gateway answers nothing (#13545), the bridge closes it —
-    // unless the answer already came: the real answer wins.
-    if (!controller.signal.aborted) throw notEstablishedOf(e, kind, key, hasLeft(controller)) ?? e;
-    if (!got) throw new MediatorNotEstablished(kind, "cancelled", key);
+    // The answer already came — the stream broke after it, or the call was cancelled after it:
+    // the real answer wins, never not_established (#13563, #13545).
+    if (!got) {
+      if (!controller.signal.aborted)
+        throw notEstablishedOf(e, kind, key, hasLeft(controller)) ?? e;
+      // Cancelled after it left: the gateway answers nothing (#13545), the bridge closes it.
+      throw new MediatorNotEstablished(kind, "cancelled", key);
+    }
   }
   const reply = got as JsonRpcMessage | null;
   if (!reply) return null;

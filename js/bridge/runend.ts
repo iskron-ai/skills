@@ -341,8 +341,15 @@ export function localEnd(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null {
   // Who archived the session (the end word's kind, #12823): a short word, else none.
   const by = typeof params?.by === "string" && /^[a-z_]{1,32}$/.test(params.by) ? params.by : null;
   return closeRun(words(RUN_END).pluginEnd(), false, true, event, by)
-    .then(({ failed, revoked, probably }) =>
-      answer({ ended: true, failed, revoked, probably, ids: R.ids }),
+    .then(({ failed, revoked, probably, seats }) =>
+      answer({
+        ended: true,
+        failed,
+        revoked,
+        probably,
+        ids: R.ids,
+        ...(seats?.length ? { seats } : {}),
+      }),
     )
     .catch((e: Error) => answer({ ended: false, word: e.message }));
 }

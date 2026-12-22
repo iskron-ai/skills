@@ -143,7 +143,12 @@ export function createSpawnStarts(
             ? typeof args.status === "string" && !isStrictEmptyStatusSeating(args)
             : !unset(args[k]),
         );
-        if (name === tool("stand") && hasAct) return;
+        // A busy line or a model on the held seat registers nothing: no pair goes, no receipt is
+        // asked of its answer (#13942 — the repeated pair demanded a register's receipt).
+        if (name === tool("stand") && hasAct) {
+          delete args.spawned_for;
+          return;
+        }
         return words(SPAWNED_FOR).held(
           entry.place,
           entry.realm ?? String(args.realm),

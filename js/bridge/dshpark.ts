@@ -15,6 +15,7 @@ import { currentScope, runIn, type Scope } from "../shared/scope.ts";
 import { type SessionSnapshot } from "../shared/snapshot.ts";
 import { spoolFilePathOf } from "../shared/standings.ts";
 import { CFG } from "./config.ts";
+import { endOutcome } from "./dshparkhand.ts";
 import { carryParked, frameOrder } from "./dshparkstop.ts";
 import { reportEnd } from "./endreport.ts";
 import { dropOwnHoldRecord, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
@@ -211,10 +212,7 @@ export async function endPark(standing: string): Promise<string> {
     /* none written */
   }
   dropOwnHoldRecord(p.key, p.url);
-  if (!r) return "gone";
-  if (r.how === "stopped" && (r.ended.includes(standing) || !r.waiting.includes(standing)))
-    return "revoked";
-  return r.how === "moved" ? "gone" : `park_end_${r.how}`;
+  return endOutcome(r, standing);
 }
 
 export const parked = (): Park[] => [...parks.values()];

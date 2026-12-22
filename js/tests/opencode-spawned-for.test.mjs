@@ -204,4 +204,11 @@ test("OpenAI strict-schema stand envelope claims once, answers held on repeat, a
   const busyArgs = { ...strictEnvelope(), model: "", status: "работаю" };
   assert.equal(starts.apply("s", "iskron_stand", busyArgs), undefined);
   assert.equal(Object.hasOwn(busyArgs, "spawned_for"), false);
+
+  // #13942: the same pair named explicitly with a busy line and a model goes without it — no
+  // second register, no receipt asked of the busy line's answer.
+  const samePair = { realm: "nks-dev", status: "работаю", model: "m", spawned_for: { ...pair } };
+  assert.equal(starts.apply("s", "iskron_stand", samePair), undefined);
+  assert.equal(Object.hasOwn(samePair, "spawned_for"), false);
+  assert.doesNotThrow(() => starts.verify("s", samePair, { content: [] }));
 });

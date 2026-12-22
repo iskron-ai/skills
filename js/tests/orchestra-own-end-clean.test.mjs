@@ -13,10 +13,27 @@ import { readRuns, runIdentity } from "../bridge/orchestra-runs.ts";
 import { api, CLEAN, crashed, SEAT, SEAT_SESSION } from "./own-end-kit.mjs";
 
 const sent = (a) => a.stops.length + a.events.length + a.revokes.length;
+// The share decides only a sleep off the composition rule (orchestra-dsh-cases.ts; #5042, #7493 v9,
+// #12963): a Claude Code run returns to its session and sleeps whatever its share says, as dsh
+// does. The share's judgment and the own revoke after it stay under probe on the live carrier the
+// rule does not lead and the own revoke serves — a bb thread's row (r.bb; bbSleepable, markDue).
+const OFF_RULE = {
+  ...CLEAN,
+  harness: "opencode",
+  dsh: undefined,
+  bb: {
+    provider: "acp-opencode",
+    project: "p",
+    dispatched_at: "t",
+    thread: "th-1",
+    final: "completed",
+    exit: "0",
+  },
+};
 
 test("clean exit, no open share: one revoke by the seat's own session, no stop order (#12941)", async (t) => {
   const a = await api(t, { verdict: "ok" });
-  const f = await crashed(t, a, CLEAN);
+  const f = await crashed(t, a, OFF_RULE);
   await observeExec(f.auth, a.url, "synthetic");
   await observeExec(f.auth, a.url, "synthetic");
   assert.equal(a.stops.length, 0, "no stop order on the seat of a gone process");
@@ -31,7 +48,7 @@ test("clean exit, no open share: one revoke by the seat's own session, no stop o
 
 test("clean exit, the case closed: the same own revoke, judged closed (#12941)", async (t) => {
   const a = await api(t, { closed: true });
-  const f = await crashed(t, a, CLEAN);
+  const f = await crashed(t, a, OFF_RULE);
   await observeExec(f.auth, a.url, "synthetic");
   assert.equal(a.stops.length, 0);
   assert.equal(a.revokes.length, 1);
@@ -43,7 +60,7 @@ test("clean exit, the case closed: the same own revoke, judged closed (#12941)",
 
 test("clean exit with an open share: the row sleeps, nothing is sent (#12863)", async (t) => {
   const a = await api(t);
-  const f = await crashed(t, a, CLEAN);
+  const f = await crashed(t, a, OFF_RULE);
   await observeExec(f.auth, a.url, "synthetic");
   assert.equal(sent(a), 0);
   const own = readRuns(f.auth).own;
