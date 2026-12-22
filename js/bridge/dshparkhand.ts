@@ -1,13 +1,16 @@
-// A parked seat handed to a continuation (graph @nks/nks-dev, nodes #13573, #12741, #12946; case
-// №6730): the park lets the socket go so the continuation returns by the hold record. Until that
+// A parked seat handed to a continuation (graph @nks/nks-dev, nodes #13573, #12741, #12946,
+// #7493 v9): the park lets the socket go so the continuation returns by the hold record. Until that
 // continuation holds the seat, its socket address is kept here: a continuation the harness refused
 // (wake_failed) leaves the seat with no MCP session of ours, and the seat would wait out its
-// holder's term — it ends by that address's token instead, by the seat itself (endreport.ts).
-// Process-wide, by seat id: a restarted daemon has none.
+// holder's term — it ends by that address's token instead, by the seat itself (endreport.ts). A
+// continuation that keeps the seat binds it in its own session: the address is dropped then — an
+// old token never ends the seat later. Process-wide, by seat id: a restarted daemon has none.
 import { type Reported, reportEnd } from "./endreport.ts";
 import { dropOwnHoldRecord } from "./holdrecord.ts";
+import { onSeatBound } from "./seatsession.ts";
 
 const handed = new Map<string, { key: string; url: string }>();
+onSeatBound((seat) => handed.delete(seat));
 
 /** The outcome of a seat's end by its own token, as the row's own_revoke names it. */
 export function endOutcome(r: Reported | null, standing: string): string {
