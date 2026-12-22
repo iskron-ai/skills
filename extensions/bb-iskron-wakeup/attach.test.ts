@@ -102,6 +102,18 @@ test("a bridge that names no threads (8.38.1 and older): the thread's folder dec
   assert.match(pick([]), /^standing_not_found/u);
 });
 
+test("a seat known only by the thread's own workspace is not taken back from the thread it is bound to", () => {
+  const cwd = "/home/dev/.bb/host-data/workspaces/thr_me";
+  const key = "ws--931--_nks_nks-dev";
+  for (const bbThread of [null, undefined]) {
+    const ws = seat("ws", { cwd, bbThread });
+    assert.equal(pick([ws]), "ws");
+    assert.match(pick([ws], {}, { [key]: "thr_other" }), /^standing_not_found/u);
+  }
+  // the bridge's own word is stronger than an old binding
+  assert.equal(pick([seat("ws", { bbThread: "thr_me" })], {}, { [key]: "thr_other" }), "ws");
+});
+
 test("auto-attach takes a seat whose thread the bridge names, whatever its folder; a subagent's never", () => {
   const sub = seat("named.sub-1", { bbThread: "thr_me", satellite: true });
   const seats = [seat("named", { bbThread: "thr_me" }), seat("unnamed"), sub];

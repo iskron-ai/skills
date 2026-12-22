@@ -84,7 +84,12 @@ export function pickSeat(
       (!query.karta || normalizeKarta(p.karta) === query.karta) &&
       (!query.name || p.name === query.name),
   );
-  const mine = asked.filter((p) => threadOf(p) === query.threadId);
+  // Bound to another thread by an explicit attach: its frames go there, only a key moves them.
+  const elsewhere = (p: BridgePlace): boolean =>
+    (boundTo(p.standingKey) ?? query.threadId) !== query.threadId;
+  const mine = asked.filter(
+    (p) => p.bbThread === query.threadId || (threadOf(p) === query.threadId && !elsewhere(p)),
+  );
   const attachable = mine.filter((p) => !hearsItself(p));
   if (attachable.length === 1) return attachable[0]!;
   if (attachable.length > 1)
@@ -104,7 +109,7 @@ export function pickSeat(
       threadOf(p) === null &&
       !hearsItself(p) &&
       !refuseAttach(p.standingKey, p) &&
-      (boundTo(p.standingKey) ?? query.threadId) === query.threadId,
+      !elsewhere(p),
   );
   // The folder tells only on a bridge that names no threads: a newer one's null is a session
   // outside BB, whose seat in the same folder is not this thread's.

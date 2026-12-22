@@ -24,7 +24,8 @@ export interface BridgePlace {
 
 const SAFE_KEY_RE = /^[A-Za-z0-9._:@/-]+--[0-9]+--[A-Za-z0-9._-]+$/u;
 const MAX_STATUS_BYTES = 1024 * 1024;
-const STATUS_TIMEOUT_MS = 5_000;
+/** status asks only the local daemon (0.15 s idle), but a loaded machine starts node slowly: 5 s was observed too short. */
+const STATUS_TIMEOUT_MS = 20_000;
 
 export function normalizeRealmForKey(realm: string): string {
   return realm.trim().replace(/^@/u, "_").replace(/\//gu, "_");
