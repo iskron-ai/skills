@@ -398,6 +398,22 @@ test("what the manifest promises is on disk", () => {
   );
 });
 
+// A thread spawned by Codex (a role subagent such as recaller) builds its own
+// MCP catalog and does not wait for an optional server still starting: its log
+// reads «omitting pending optional MCP server server_name=iskron», and the child
+// runs with no iskron_* tools at all — «нет доступа в граф» (graph @nks/nks-dev,
+// node #13618). `required` makes Codex wait for the bridge instead of dropping it.
+// Observed on codex-cli 0.153.4: the log line above in ~/.codex/logs_2.sqlite,
+// and `required` among the RawMcpServerConfig keys in the binary's strings.
+test("the Codex bridge record is required, so spawned threads wait for it (#13618)", () => {
+  const rec = readJson(join(ROOT, ".codex-plugin", "plugin.json")).mcpServers?.iskron;
+  assert.equal(
+    rec?.required,
+    true,
+    "запись моста в Codex должна быть required: иначе дочерний поток опускает её, пока мост стартует",
+  );
+});
+
 // The Claude Code plugin record. Claude Code substitutes the EXACT token
 // `${CLAUDE_PLUGIN_ROOT}` in a plugin's .mcp.json; a shell-style default
 // (`${CLAUDE_PLUGIN_ROOT:-.}`) is not that token and falls through to generic
