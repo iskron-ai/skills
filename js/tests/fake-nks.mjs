@@ -196,6 +196,7 @@ export async function startFakeNks(opts = {}) {
     registerAt: [], // мгновение каждого register места
     initDelayMs: 0,
     initRefuse: null,
+    initError: false, // рукопожатие отвечает ошибкой JSON-RPC
     // Закрытие сессии клиентом (спека MCP, DELETE с её id; #9174): каждый DELETE как пришёл.
     deletes: [],
     // Кто спрашивал (#9972): метод, путь и user-agent каждого запроса и апгрейда, кроме
@@ -1085,6 +1086,7 @@ export async function startFakeNks(opts = {}) {
         "listError", // tools/list отвечает ошибкой JSON-RPC (сервер снимает пометку и так, #6817)
         "initDelayMs", // каждое рукопожатие отвечает на столько позже: видно, сколько их в полёте
         "standingRegisterDelayMs", // каждый register места ложится на столько позже
+        "initError",
         "initRefuse", // { status, retryAfter } — рукопожатие отвечает этим (502/503/504 — сервер лёг)
         "capsRefuse", // "rpc" | "http": рукопожатие с X-Capabilities отказано (fake-caps.mjs)
         "realmsPageSize", // GET /api/graph/v1/realms страницами по n, next_cursor — пока есть ещё
@@ -1484,6 +1486,10 @@ export async function startFakeNks(opts = {}) {
         }
         if (st.initDelayMs) await new Promise((r) => setTimeout(r, st.initDelayMs));
         if (st.initHold) await st.initHold;
+        if (st.initError) {
+          const error = { code: -32600, message: "initialize refused" };
+          return json(res, 200, { jsonrpc: "2.0", id: msg.id, error });
+        }
       }
       if (sid && st.dead.has(sid) && msg.method === "initialize") {
         // Как на бою: рукопожатие под закрытой сессией — 404 unknown_session, сколько
