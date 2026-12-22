@@ -10,7 +10,7 @@ import { scoped } from "./scope.ts";
 import { withBodies } from "./slicebodies.ts";
 
 const LIMIT = 50;
-const NODE_ROW = /^\s+\S.* \(#\d+, /;
+const NODE_ROW = /^\s+(?!↳)\S.* \(#\d+, /;
 // Inactive modes: refuted (Bd), past/construct/lost (At/Vk/Ns), deprecated/released (Vi/Vs).
 const INACTIVE =
   /\b(?:Bd\/[A-Z][a-z]\/[A-Z][a-z]|[A-Z][a-z]\/(?:At|Vk|Ns)\/[A-Z][a-z]|[A-Z][a-z]\/[A-Z][a-z]\/(?:Vi|Vs))\b/;

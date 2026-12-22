@@ -10,4 +10,5 @@
 // версия), хвост за скобкой; хвост разбирает ядро — сегменты до « — » не текст правила.
 export const MIND_PRESENT = /^\s*personal_mind\b[^\n]*—\s*present\b/m;
 export const MIND_MISSING = /^\s*personal_mind\b[^\n]*—\s*missing\b/m;
-export const MIND_ROW = /^\s+(\S[^\n]*?) \(#(\d+), [^\s,)]+([^)\n]*)\)(?: ([^\n]*))?$/;
+// Строка связи под узлом («↳ upadhi ← имя (#N, kriya)») — тоже не строка узла.
+export const MIND_ROW = /^\s+(?!↳)(\S[^\n]*?) \(#(\d+), [^\s,)]+([^)\n]*)\)(?: ([^\n]*))?$/;

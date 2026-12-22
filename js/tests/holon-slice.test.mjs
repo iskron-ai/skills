@@ -23,9 +23,14 @@ test("holonSlice lists active rules and acceptance of the holon itself", async (
       if (a.given_as === "grundsatz")
         return page([
           "  📏 Коммиты по Conventional (#11, phenomenon, Pt/Va/Ad, v1) · стрелки 1→ 0← — feat/fix",
+          // The row's arrows as the live server prints them (observed 22.12.2026): not rules.
+          "     ↳ upadhi ← 🔧 Правка кода (#13, kriya) — применяет правило",
           "  📏 Отпущенное (#12, phenomenon, Pt/Va/Vs, v1)",
         ]);
-      return page(["  🔬 Прогон бандла (#21, kriya, Pt/Va/Up, v1) · стрелки 2→ 0←"]);
+      return page([
+        "  🔬 Прогон бандла (#21, kriya, Pt/Va/Up, v1) · стрелки 2→ 0←",
+        "     ↳ actor → 📜 Стюард (#22, karta) — держит контур",
+      ]);
     },
     { realm: "@acme/a", holon: "#1506" },
   );
@@ -83,6 +88,21 @@ test("holonSlice serves only marked rules and names a holon that has none", asyn
   const none = await holonSlice(served(false), { realm: "@acme/f", holon: "6" });
   assert.match(none, /в контуре нет помеченных правил \(@acme\/f, #6\)/);
   assert.doesNotMatch(none, /ADR|#52/);
+});
+
+// Live iskron_search (22.12.2026) prints a node's main arrows under its row: they are not rules.
+test("holonSlice does not count the arrow lines under a rule as rules", async () => {
+  const rows = Array.from({ length: 26 }, (_, i) => [
+    `  📏 Правило ${i} (#${100 + i}, phenomenon, Pt/Va/Ad, v1) · стрелки 1→ 1← — фраг`,
+    `     ↳ upadhi ← 🔧 Правка кода (#${200 + i}, kriya) — применяет правило`,
+  ]).flat();
+  const block = await holonSlice(
+    async (_n, a) => (a.node_id ? { text: "⟦\nТело\n⟧" } : page(a.given_as ? rows : [])),
+    { realm: "@acme/h", holon: "3" },
+  );
+  assert.match(block, /правила контура \(@acme\/h, #3; 26\)/);
+  assert.doesNotMatch(block, /↳|Правка кода|первая страница/);
+  assert.match(block, /Правило 19 \(#119\) — Тело/, "the body budget goes to rules only");
 });
 
 test("holonSlice does not cache an empty rule set whose second read was refused", async () => {
