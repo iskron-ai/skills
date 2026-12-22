@@ -62,7 +62,12 @@ test("the link back within the server's grace: the same refresh again, the grant
     );
     assert.equal(fake.state.counts.grace_refused ?? 0, 0, "and never refused");
     assert.equal(published(dir) - logins, 0, "no login");
-    assert.equal(grantState(dir).lost_refresh, undefined, "the outcome is known now");
+    // The bridge stores the grant first and clears its memory of the lost answer right after.
+    await waitFor(
+      () => grantState(dir).lost_refresh === undefined,
+      "the outcome is known now",
+      2000,
+    );
     assert.match(grantLog(dir), /refresh answer lost/);
   });
 });
