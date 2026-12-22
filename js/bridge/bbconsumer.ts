@@ -28,14 +28,12 @@ export class BbWake {
     this.onStop = onStop;
     this.door = door;
     this.queue = queue;
-    // The seat's memory may hold marks of a watchdog that ran before this consumer.
-    for (const k of seenIds(door.seenPath)) door.seen.add(k);
+    for (const k of seenIds(door.seenPath)) door.seen.add(k); // marks of an earlier watchdog
     this.feed = new WakeFeed({
       seenPath: () => door.seenPath,
       seen: door.seen,
       sink: {
-        // A watchdog on this door (a BB plugin's or a hand-run one) delivers by its own exit:
-        // the thread is woken once, so the bridge stands down and leaves the frames unmarked.
+        // A watchdog here (BB plugin or by hand) wakes by its exit: stand down, leave unmarked.
         deliver: (lines) => {
           if (door.clients.size > 0) {
             log(`bb wake: a watchdog listens at ${door.key} — it delivers, no tell`);

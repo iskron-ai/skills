@@ -6,9 +6,9 @@
 // BB hands the thread's environment to the MCP bridge (BB_THREAD_ID, BB_CLI,
 // BB_SERVER_URL, BB_HOST_DAEMON_PORT); the thread token is never forwarded.
 import { frameId } from "../shared/wake.ts";
+import { bbCli } from "./bbcli.ts";
 import { BbWake } from "./bbconsumer.ts";
 import { bbThread } from "./bbrun.ts";
-import { bbCli } from "./bbcli.ts";
 import { queueFor, queues } from "./bbtell.ts";
 import { notifiedClient } from "./client.ts";
 import { type Door } from "./door.ts";
