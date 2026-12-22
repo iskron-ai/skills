@@ -403,6 +403,8 @@ test("what the manifest promises is on disk", () => {
 // reads «omitting pending optional MCP server server_name=iskron», and the child
 // runs with no iskron_* tools at all — «нет доступа в граф» (graph @nks/nks-dev,
 // node #13618). `required` makes Codex wait for the bridge instead of dropping it.
+// Observed on codex-cli 0.153.4: the log line above in ~/.codex/logs_2.sqlite,
+// and `required` among the RawMcpServerConfig keys in the binary's strings.
 test("the Codex bridge record is required, so spawned threads wait for it (#13618)", () => {
   const rec = readJson(join(ROOT, ".codex-plugin", "plugin.json")).mcpServers?.iskron;
   assert.equal(
