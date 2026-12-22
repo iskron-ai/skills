@@ -18,6 +18,8 @@
     "server.ts",
     "bridge.ts",
     "watcher.ts",
-    "watcher.test.ts"
+    "watcher.test.ts",
+    "attach.ts",
+    "attach.test.ts"
   ]
 }

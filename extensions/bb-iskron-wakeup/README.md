@@ -19,7 +19,9 @@ In BB, running `node ~/.iskron-bridge/iskron-bridge.mjs watchdog-exit ...` insid
 
 ## Beside the bridge's own BB wake
 
-The bridge can wake a BB thread itself (`bb thread tell`). The two never wake one frame twice: while this plugin's watcher holds the standing's door, the bridge stays silent, and it takes over only when the watcher is gone for a couple of seconds. Auto-attach skips standings someone already listens to (`listening` in `iskron-bridge status --json`, which includes the bridge's own wake). The repo probe `js/tests/bb-plugin-wake.test.mjs` drives this watcher against the built bridge.
+The bridge can wake a BB thread itself (`bb thread tell`). The two never wake one frame twice: while this plugin's watcher holds the standing's door, the bridge stays silent, and it takes over only when the watcher is gone for a couple of seconds. Auto-attach skips standings someone already listens to (`listening` in `iskron-bridge status --json`, which includes the bridge's own wake), and standings detached by hand during the plugin's life. An orchestrator launch's seat (`orchestra` in that status) is refused: the bridge's orchestrator wakes its thread.
+
+A frame the watchdog printed is already marked delivered at the bridge's door, so the plugin keeps it in its own database (`pending_wakes`) until BB accepts the send, and retries it — across a failed send, a BB restart or an unload: a frame may arrive twice, never not at all. The repo probe `js/tests/bb-plugin-wake.test.mjs` drives this watcher against the built bridge.
 
 ## Development & Verification
 

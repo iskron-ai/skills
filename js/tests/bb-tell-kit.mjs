@@ -1,0 +1,48 @@
+// A stand-in `bb` CLI for the BB wake probes: records each `bb thread tell` message, answers
+// queued, exits 0 (bb 0.52.0 flags: --mode, --message-file -, --json).
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export function tellRecorder(box) {
+  const path = join(box, "bb");
+  const log = join(box, "tells.log");
+  writeFileSync(
+    path,
+    `#!${process.execPath}
+const { appendFileSync } = require("node:fs");
+let msg = "";
+process.stdin.on("data", (c) => (msg += c));
+process.stdin.on("end", () => {
+  appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: process.argv.slice(2), msg }) + "\\n");
+  process.stdout.write(JSON.stringify({ threadId: process.argv[4], delivery: "queued" }) + "\\n");
+});
+`,
+    { mode: 0o755 },
+  );
+  const tells = () =>
+    existsSync(log)
+      ? readFileSync(log, "utf8")
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => JSON.parse(l).msg)
+      : [];
+  return { path, tells };
+}
+
+export const count = (texts, needle) => texts.filter((t) => t.includes(needle)).length;
+
+/** The handshake of a harness BB does not notify itself. */
+export const CLAUDE_INIT = {
+  protocolVersion: "2025-06-18",
+  capabilities: {},
+  clientInfo: { name: "claude-code", version: "0" },
+};
+
+/** A BB thread's environment for a session, with this stand-in as its bb CLI. */
+export const bbEnv = (thread, cli, port) => ({
+  BB_THREAD_ID: thread,
+  BB_CLI: cli,
+  BB_SERVER_URL: `http://127.0.0.1:${port}`,
+  BB_HOST_DAEMON_PORT: String(port),
+});

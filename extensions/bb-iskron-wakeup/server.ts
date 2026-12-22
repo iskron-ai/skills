@@ -9,6 +9,7 @@ import {
   type BbPluginApi,
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { autoAttachable, refuseAttach } from "./attach.ts";
 import {
   buildStandingKey,
   extractThreadIdFromCwd,
@@ -18,7 +19,7 @@ import {
   parseStandingKey,
   type BridgePlace,
 } from "./bridge.ts";
-import { WatcherManager, type WatchBinding } from "./watcher.ts";
+import { WatcherManager, type WakeOutbox, type WatchBinding } from "./watcher.ts";
 
 interface BindingRow {
   standing_key: string;
@@ -77,6 +78,13 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
       last_error TEXT
     )`,
     `CREATE INDEX IF NOT EXISTS idx_bindings_thread_id ON bindings(thread_id)`,
+    // Frames a watchdog printed (marked delivered at the door) that BB has not accepted yet.
+    `CREATE TABLE IF NOT EXISTS pending_wakes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      standing_key TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      created_at_ms INTEGER NOT NULL
+    )`,
   ]);
 
   const stmtAll = db.prepare<[], BindingRow>(
@@ -112,6 +120,30 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
      WHERE standing_key = @standing_key`,
   );
 
+  const stmtHold = db.prepare(
+    `INSERT INTO pending_wakes (standing_key, payload, created_at_ms) VALUES (@standing_key, @payload, @now)`,
+  );
+  const stmtRelease = db.prepare<[number]>(`DELETE FROM pending_wakes WHERE id = ?`);
+  const stmtPending = db.prepare<[string], { id: number; payload: string }>(
+    `SELECT id, payload FROM pending_wakes WHERE standing_key = ? ORDER BY id`,
+  );
+  const stmtDropPending = db.prepare<[string]>(`DELETE FROM pending_wakes WHERE standing_key = ?`);
+  const outbox: WakeOutbox = {
+    hold: (b, payload) =>
+      Number(stmtHold.run({ standing_key: b.standingKey, payload, now: Date.now() }).lastInsertRowid),
+    release: (id) => void stmtRelease.run(id),
+    pending: (key) => stmtPending.all(key),
+  };
+  /** Seats detached by hand: auto-attach leaves them alone for this plugin's life. */
+  const detachedByHand = new Set<string>();
+
+  /** The thread is gone: the binding and the frames kept for it go. */
+  const forgetGone = (standingKey: string): void => {
+    stmtDeleteKey.run(standingKey);
+    stmtDropPending.run(standingKey);
+    manager.stopKey(standingKey);
+  };
+
   const listBindings = (): BindingRow[] => stmtAll.all();
 
   const toWatchBindings = (rows: BindingRow[]): WatchBinding[] =>
@@ -136,20 +168,18 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
       const thread = await bb.sdk.threads.get({ threadId: binding.threadId });
       if (thread.archivedAt !== null) {
         bb.log.info(`thread ${binding.threadId} is archived; detaching ${binding.standingKey}`);
-        stmtDeleteKey.run(binding.standingKey);
-        manager.stopKey(binding.standingKey);
+        forgetGone(binding.standingKey);
         updatePluginStatus();
         return;
       }
     } catch (err) {
       if (err instanceof experimental_BbHttpError && err.status === 404) {
         bb.log.info(`thread ${binding.threadId} no longer exists; detaching ${binding.standingKey}`);
-        stmtDeleteKey.run(binding.standingKey);
-        manager.stopKey(binding.standingKey);
+        forgetGone(binding.standingKey);
         updatePluginStatus();
         return;
       }
-      throw err;
+      throw err; // transient: the watcher keeps the frame and retries (watcher.ts drain)
     }
 
     const clipped =
@@ -200,6 +230,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
         }
         updatePluginStatus();
       },
+      outbox,
       log: {
         info: (m) => bb.log.info(m),
         warn: (m) => bb.log.warn(m),
@@ -258,8 +289,12 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
       standingKey = buildStandingKey(name, karta, realm);
     }
 
+    // The auto-detect needs the bridge's places; a named key only asks them about an orchestrator launch.
+    let places: BridgePlace[] = [];
+    if (!standingKey) places = await listBridgePlaces(resolveNodeBin(), bridgePath, opts.signal);
+    else places = await listBridgePlaces(resolveNodeBin(), bridgePath, opts.signal).catch(() => []);
+
     if (!standingKey) {
-      const places = await listBridgePlaces(resolveNodeBin(), bridgePath, opts.signal);
       let candidates = places;
       if (realm) candidates = candidates.filter((p) => p.realm === realm);
       if (karta) candidates = candidates.filter((p) => normalizeKarta(p.karta) === karta);
@@ -299,6 +334,9 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
       });
     }
 
+    const refusal = refuseAttach(places.find((p) => p.standingKey === standingKey));
+    if (refusal) throw new PluginCliError(refusal.message, { code: refusal.code, hint: refusal.hint });
+
     const parsed = parseStandingKey(standingKey);
     if (!name && parsed) name = parsed.name;
     if (!karta && parsed) karta = parsed.karta;
@@ -312,6 +350,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
       });
     }
 
+    detachedByHand.delete(standingKey);
     stmtUpsert.run({
       standing_key: standingKey,
       thread_id: opts.threadId,
@@ -335,6 +374,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     if (opts.key?.trim()) {
       const key = opts.key.trim();
       const res = stmtDeleteKey.run(key);
+      detachedByHand.add(key);
       manager.stopKey(key);
       updatePluginStatus();
       return res.changes;
@@ -343,6 +383,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
       const existing = stmtByThread.all(opts.threadId);
       const res = stmtDeleteThread.run(opts.threadId);
       for (const row of existing) {
+        detachedByHand.add(row.standing_key);
         manager.stopKey(row.standing_key);
       }
       updatePluginStatus();
@@ -368,14 +409,8 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     }
 
     let changed = false;
-    for (const place of places) {
-      if (place.listening) continue;
-      if (place.harness.includes("opencode")) continue;
-      if (stmtGet.get(place.standingKey)) continue;
-
-      const threadId = extractThreadIdFromCwd(place.cwd);
-      if (!threadId) continue;
-
+    const isBound = (key: string): boolean => stmtGet.get(key) !== undefined;
+    for (const { place, threadId } of autoAttachable(places, isBound, detachedByHand)) {
       try {
         const thread = await bb.sdk.threads.get({ threadId });
         if (thread.archivedAt !== null) continue;
@@ -407,8 +442,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
   bb.events.on("thread.archived", ({ thread }) => {
     const existing = stmtByThread.all(thread.id);
     if (existing.length === 0) return;
-    stmtDeleteThread.run(thread.id);
-    for (const row of existing) manager.stopKey(row.standing_key);
+    for (const row of existing) forgetGone(row.standing_key);
     updatePluginStatus();
     bb.log.info(`auto-detached ${existing.length} Iskron standing(s) for archived thread ${thread.id}`);
   });
@@ -416,8 +450,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
   bb.events.on("thread.deleted", ({ thread }) => {
     const existing = stmtByThread.all(thread.id);
     if (existing.length === 0) return;
-    stmtDeleteThread.run(thread.id);
-    for (const row of existing) manager.stopKey(row.standing_key);
+    for (const row of existing) forgetGone(row.standing_key);
     updatePluginStatus();
     bb.log.info(`auto-detached ${existing.length} Iskron standing(s) for deleted thread ${thread.id}`);
   });

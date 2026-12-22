@@ -115,3 +115,132 @@ if (count === 0) {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/** A stand-in watchdog-exit: its first life prints `firstOut` and exits 0, later lives listen until stopped. */
+function onceBridge(dir: string, firstOut: string): string {
+  const path = join(dir, "mock-bridge.mjs");
+  const counter = join(dir, "count.txt");
+  writeFileSync(
+    path,
+    `
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+const count = existsSync(${JSON.stringify(counter)}) ? Number(readFileSync(${JSON.stringify(counter)}, "utf8")) : 0;
+writeFileSync(${JSON.stringify(counter)}, String(count + 1));
+process.stderr.write("listening on mock\\n");
+if (count === 0) setTimeout(() => { process.stdout.write(${firstOut} + "\\n"); process.exit(0); }, 40);
+else setInterval(() => {}, 1000);
+`,
+  );
+  return path;
+}
+
+const BINDING: WatchBinding = {
+  standingKey: "host.repo.model--4632--_owner_project",
+  threadId: "thr_test123",
+  realm: "@owner/project",
+  karta: "4632",
+  name: "host.repo.model",
+};
+const FAST = { nodeBin: process.execPath, lang: "ru" as const, respawnDelayMs: 30, backoffMs: [50, 100], killGraceMs: 200 };
+
+async function until(what: string, cond: () => boolean, ms = 3000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`timed out: ${what}`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+test("a frame BB refused is kept and retried until accepted — the door will not give it again", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bb-iskron-test-"));
+  let calls = 0;
+  const wakes: string[] = [];
+  const manager = new WatcherManager(
+    { ...FAST, bridgePath: onceBridge(dir, JSON.stringify("ответ на карточку")) },
+    {
+      async onWake(_b, payload) {
+        calls += 1;
+        if (calls === 1) throw new Error("bb send 503");
+        wakes.push(payload);
+      },
+    },
+  );
+  try {
+    manager.sync([BINDING]);
+    await until("the retried delivery", () => wakes.length > 0);
+    assert.deepEqual(wakes, ["ответ на карточку"]);
+    assert.equal(calls, 2);
+  } finally {
+    await manager.stopAll();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a frame not yet accepted when the plugin stops goes first in its next life (the outbox)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bb-iskron-test-"));
+  const kept = new Map<number, { key: string; payload: string }>();
+  let next = 1;
+  const outbox = {
+    hold: (b: WatchBinding, payload: string) => {
+      kept.set(next, { key: b.standingKey, payload });
+      return next++;
+    },
+    release: (id: number) => void kept.delete(id),
+    pending: (key: string) =>
+      [...kept].filter(([, h]) => h.key === key).map(([id, h]) => ({ id, payload: h.payload })),
+  };
+  const bridgePath = onceBridge(dir, JSON.stringify("слово человека"));
+  let attempts = 0;
+  const first = new WatcherManager(
+    { ...FAST, bridgePath },
+    {
+      outbox,
+      async onWake() {
+        attempts += 1;
+        throw new Error("BB server restarting");
+      },
+    },
+  );
+  try {
+    first.sync([BINDING]);
+    await until("the first life tried", () => attempts > 0);
+  } finally {
+    await first.stopAll();
+  }
+  assert.equal(kept.size, 1, "the printed frame is kept across the stop");
+
+  const wakes: string[] = [];
+  const second = new WatcherManager(
+    { ...FAST, bridgePath },
+    { outbox, onWake: async (_b, payload) => void wakes.push(payload) },
+  );
+  try {
+    second.sync([BINDING]);
+    await until("the next life delivered", () => wakes.length > 0);
+    assert.deepEqual(wakes, ["слово человека"]);
+    assert.equal(kept.size, 0, "accepted, the frame leaves the outbox");
+  } finally {
+    await second.stopAll();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the watchdog runs as node under BB's Electron: ELECTRON_RUN_AS_NODE=1 in its environment", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bb-iskron-test-"));
+  const saved = process.env.ELECTRON_RUN_AS_NODE;
+  delete process.env.ELECTRON_RUN_AS_NODE;
+  const wakes: string[] = [];
+  const manager = new WatcherManager(
+    { ...FAST, bridgePath: onceBridge(dir, `"ELECTRON_RUN_AS_NODE=" + process.env.ELECTRON_RUN_AS_NODE`) },
+    { onWake: async (_b, payload) => void wakes.push(payload) },
+  );
+  try {
+    manager.sync([BINDING]);
+    await until("the wake", () => wakes.length > 0);
+    assert.deepEqual(wakes, ["ELECTRON_RUN_AS_NODE=1"]);
+  } finally {
+    await manager.stopAll();
+    if (saved !== undefined) process.env.ELECTRON_RUN_AS_NODE = saved;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

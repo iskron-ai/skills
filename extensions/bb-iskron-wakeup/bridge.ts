@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { childEnv } from "./watcher.ts";
 
 export interface BridgePlace {
   standingKey: string;
@@ -10,6 +11,8 @@ export interface BridgePlace {
   cwd: string;
   harness: string;
   pending: number;
+  /** An orchestrator launch's seat: the bridge's orchestrator wakes its thread, not this plugin. */
+  orchestra: boolean;
 }
 
 const SAFE_KEY_RE = /^[A-Za-z0-9._:@/-]+--[0-9]+--[A-Za-z0-9._-]+$/u;
@@ -69,6 +72,7 @@ interface RawBridgeStatus {
       address?: string;
       listening?: boolean;
       pulse?: { pending?: number };
+      orchestra?: boolean;
     }>;
   }>;
 }
@@ -111,6 +115,7 @@ export async function listBridgePlaces(
         cwd,
         harness,
         pending: typeof place.pulse?.pending === "number" ? place.pulse.pending : 0,
+        orchestra: place.orchestra === true,
       });
     }
   }
@@ -131,6 +136,7 @@ function execBounded(
     }
 
     const child = spawn(cmd, args, {
+      env: childEnv(),
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
     });

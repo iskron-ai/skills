@@ -4,12 +4,13 @@
 // each frame wakes the thread once, through the plugin — also a frame that lands in the gap
 // between one watchdog's exit and the next one's arm. The plugin gone, the bridge wakes.
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { WatcherManager } from "../../extensions/bb-iskron-wakeup/watcher.ts";
+import { bbEnv, CLAUDE_INIT, count, tellRecorder } from "./bb-tell-kit.mjs";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { sleep, waitFor, withMux } from "./mux-kit.mjs";
 import { removeDir } from "./teardown-kit.mjs";
@@ -20,56 +21,13 @@ const KEY = "bb-plug--931--_nks_nks-dev";
 /** The bridge's take-over grace after a watchdog leaves (js/bridge/bbconsumer.ts), and a margin. */
 const PAST_REGAIN_MS = 3_000;
 
-/** A stand-in bb CLI: records each `bb thread tell` message, answers queued, exits 0. */
-function tellRecorder(box) {
-  const path = join(box, "bb");
-  const log = join(box, "tells.log");
-  writeFileSync(
-    path,
-    `#!${process.execPath}
-const { appendFileSync } = require("node:fs");
-let msg = "";
-process.stdin.on("data", (c) => (msg += c));
-process.stdin.on("end", () => {
-  appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: process.argv.slice(2), msg }) + "\\n");
-  process.stdout.write(JSON.stringify({ threadId: process.argv[4], delivery: "queued" }) + "\\n");
-});
-`,
-    { mode: 0o755 },
-  );
-  const tells = () =>
-    existsSync(log)
-      ? readFileSync(log, "utf8")
-          .trim()
-          .split("\n")
-          .filter(Boolean)
-          .map((l) => JSON.parse(l).msg)
-      : [];
-  return { path, tells };
-}
-
-const count = (texts, needle) => texts.filter((t) => t.includes(needle)).length;
-
 test("BB plugin: its watcher at the door wakes each frame once, the bridge tells nothing; gone, the bridge wakes", async () => {
   const box = mkdtempSync(join(tmpdir(), "bb-plugin-"));
   const bb = tellRecorder(box);
   const authBefore = process.env.ISKRON_BRIDGE_AUTH_DIR;
   try {
     await withMux(async ({ dir, mux, session }) => {
-      const c = await session(
-        [],
-        {
-          protocolVersion: "2025-06-18",
-          capabilities: {},
-          clientInfo: { name: "claude-code", version: "0" },
-        },
-        {
-          BB_THREAD_ID: "thr_plug",
-          BB_CLI: bb.path,
-          BB_SERVER_URL: "http://127.0.0.1:4111",
-          BB_HOST_DAEMON_PORT: "4111",
-        },
-      );
+      const c = await session([], CLAUDE_INIT, bbEnv("thr_plug", bb.path, 4111));
       const stood = await c.stand({ realm: REALM, karta: 931, name: "bb-plug" });
       assert.ok(stood.result && !stood.result.isError, "stands");
 
