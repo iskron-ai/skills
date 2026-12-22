@@ -44,9 +44,7 @@ export class BbWake {
           }
           return lines.length ? this.tell(wakeText(lines)) : true; // else only marks
         },
-        quiet: (ids) => {
-          for (const k of ids) noteSeen(door.seenPath, k, door.seen);
-        },
+        quiet: (ids) => ids.forEach((k) => noteSeen(door.seenPath, k, door.seen)),
         note: (text) => log(text),
       },
     });
@@ -58,11 +56,8 @@ export class BbWake {
     door.onGone.add(this.gone);
   }
 
-  /**
-   * A client left after the bridge stood down: a watchdog that exits on a wake re-arms
-   * within the grace; if none came back (it died, or was a short probe), the bridge takes
-   * over and replays what is still unmarked — a frame the watchdog delivered is marked.
-   */
+  /** A client left after a stand-down: unless it re-arms within the grace (a watchdog after
+   * its wake), the bridge replays what is still unmarked (died, or a short probe). */
   private readonly gone = (): void => {
     if (!this.deferred || this.closed || this.door.clients.size > 0 || this.regain) return;
     this.regain = setTimeout(() => {
@@ -132,11 +127,8 @@ export class BbWake {
         // Every door hears this event, but only the primary sends the terminal word.
         if (ev.key === this.door.key && ev.text) void this.tell(ev.text, true);
         break;
-      case "alive":
-        if (ev.text) log(ev.text);
-        break;
       default:
-        break;
+        if (ev.kind === "alive" && ev.text) log(ev.text);
     }
   }
 
@@ -153,7 +145,7 @@ export class BbWake {
     this.onStop(this);
     this.door.taps.delete(this.tap);
     this.door.onGone.delete(this.gone);
-    if (this.regain) clearTimeout(this.regain);
+    clearTimeout(this.regain ?? undefined);
     this.regain = null;
     if (!keepQueue) this.discard();
   }

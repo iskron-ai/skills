@@ -7,8 +7,6 @@ import { isCut } from "./endedseats.ts";
 import { BB_RUN_TIMEOUT_MS, bbRun } from "./orchestra-bb.ts";
 import { log } from "./streams.ts";
 
-export { bbCli } from "./bbcli.ts";
-
 /** Who asked for a tell: a wake consumer on one door. */
 export interface TellOwner {
   readonly door: Door;

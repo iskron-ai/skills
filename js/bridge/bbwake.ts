@@ -8,7 +8,8 @@
 import { frameId } from "../shared/wake.ts";
 import { BbWake } from "./bbconsumer.ts";
 import { bbThread } from "./bbrun.ts";
-import { bbCli, queueFor, queues } from "./bbtell.ts";
+import { bbCli } from "./bbcli.ts";
+import { queueFor, queues } from "./bbtell.ts";
 import { notifiedClient } from "./client.ts";
 import { type Door } from "./door.ts";
 import { isCut } from "./endedseats.ts";
