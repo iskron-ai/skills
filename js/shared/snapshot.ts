@@ -26,6 +26,11 @@ export interface SessionSnapshot {
   attached: boolean;
   harness: string;
   harness_session: string | null;
+  /**
+   * The BB thread the session runs for (#14383): the BB plugin finds its thread's seat by it.
+   * null — the session's environment names none; absent — nothing is known (an older bridge).
+   */
+  bb_thread_id?: string | null;
   cwd: string;
   build: string;
   /** The session's server and its seats' api (the socket's origin): `stop` keys and addresses a seat by them. */
@@ -121,6 +126,9 @@ export function safeSnapshot(v: unknown): MachineSnapshot {
         attached: s.attached === true,
         harness: text(s.harness),
         harness_session: typeof s.harness_session === "string" ? s.harness_session : null,
+        ...(typeof s.bb_thread_id === "string" || s.bb_thread_id === null
+          ? { bb_thread_id: s.bb_thread_id }
+          : {}),
         cwd: text(s.cwd),
         build: text(s.build),
         ...(typeof s.server === "string" && s.server ? { server: s.server } : {}),

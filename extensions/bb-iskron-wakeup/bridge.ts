@@ -14,6 +14,12 @@ export interface BridgePlace {
   /** An orchestrator launch's seat: the bridge's orchestrator wakes its thread, not this plugin.
    * null — the bridge does not say (8.38.1 and older). */
   orchestra: boolean | null;
+  /** The BB thread the seat's session runs for. null — its environment names none: outside BB, or
+   * a harness that hides BB's environment from its MCP servers. Absent — the bridge does not say
+   * (8.38.1 and older). */
+  bbThread?: string | null;
+  /** A subagent's seat: it lives by its run inside the caller's thread, whose own seat is another. */
+  satellite: boolean;
 }
 
 const SAFE_KEY_RE = /^[A-Za-z0-9._:@/-]+--[0-9]+--[A-Za-z0-9._-]+$/u;
@@ -65,6 +71,7 @@ interface RawBridgeStatus {
   sessions?: Array<{
     attached?: boolean;
     harness?: string;
+    bb_thread_id?: string | null;
     cwd?: string;
     places?: Array<{
       name?: string;
@@ -74,6 +81,7 @@ interface RawBridgeStatus {
       listening?: boolean;
       pulse?: { pending?: number };
       orchestra?: boolean;
+      satellite_of?: string;
     }>;
   }>;
 }
@@ -98,6 +106,7 @@ export async function listBridgePlaces(
     if (!session.attached) continue;
     const cwd = typeof session.cwd === "string" ? session.cwd : "";
     const harness = typeof session.harness === "string" ? session.harness : "";
+    const bbThread = session.bb_thread_id;
     for (const place of session.places ?? []) {
       const name = typeof place.name === "string" ? place.name.trim() : "";
       const realm = typeof place.realm === "string" ? place.realm.trim() : "";
@@ -117,6 +126,8 @@ export async function listBridgePlaces(
         harness,
         pending: typeof place.pulse?.pending === "number" ? place.pulse.pending : 0,
         orchestra: typeof place.orchestra === "boolean" ? place.orchestra : null,
+        ...(typeof bbThread === "string" || bbThread === null ? { bbThread } : {}),
+        satellite: Boolean(place.satellite_of),
       });
     }
   }
