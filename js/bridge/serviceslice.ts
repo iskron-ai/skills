@@ -40,6 +40,8 @@ export function localServiceSlice(msg: JsonRpcMessage): Promise<JsonRpcMessage> 
         if (args.attrs_filter === "slice:agents,ways" && hasActiveMindRows(got.text)) {
           noteServiceMindGiven();
         } else if (
+          // The holon slice reads its own holon only (transitive=false); it is not the standards.
+          args.transitive !== false &&
           typeof args.context_holon === "string" &&
           typeof args.realm === "string" &&
           hasActiveStandardsRows(got.text)

@@ -183,10 +183,17 @@ export async function oracleFirstTail(argCwd?: string): Promise<string[]> {
   }
   // Only rules actually read ride the answer: a refusal or an absent mind stays silent here —
   // the oracle's answer is not the place for the slice's diagnostics; the stand says them.
-  if (!ok || !rules) return standards ? [standards] : [];
+  const holonKey = `${realm}#${bound?.data.holon?.replace(/^#/, "") ?? ""}`;
+  const holon =
+    realm && bound?.data.holon && !given.holonSlices.has(holonKey)
+      ? await holonSlice(callTool, { realm, holon: bound.data.holon, narrow: true })
+      : null;
+  if (holon && gen) given.holonSlices.add(holonKey);
+  const shared = [...(holon ? [holon] : []), ...(standards ? [standards] : [])];
+  if (!ok || !rules) return shared;
   given.byOracle = true;
   if (gen) given.gen = gen;
-  return [...(standards ? [standards] : []), ...lines];
+  return [...shared, ...lines];
 }
 
 export async function standTail(stood: boolean, realm = ""): Promise<string[]> {

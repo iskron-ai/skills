@@ -5,6 +5,7 @@ import { MIND_ROW, STANDARDS_SLICE, tool } from "../delivery/index.ts";
 import { words } from "./lang.ts";
 import type { MindCall } from "./mindslice.ts";
 import { scoped } from "./scope.ts";
+import { withBodies } from "./slicebodies.ts";
 
 const LIMIT = 50;
 const NODE_ROW = /^\s+\S.* \(#\d+, /;
@@ -99,7 +100,7 @@ export async function standardsSlice(
     const block = rows.length
       ? [
           W.head(target, holonSeq, rows.length),
-          ...rows,
+          ...(options.narrow ? rows : await withBodies(call, target, rows)),
           W.foot(target, holonSeq, listed >= LIMIT, LIMIT, options.narrow),
         ].join("\n")
       : null;

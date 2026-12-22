@@ -222,7 +222,10 @@ test("1. automagic REALITY.md -> slice:reality directive fires on steward stand 
   const stewardAfter = await standAs(931, "steward-after");
   assert.doesNotMatch(stewardAfter.text, /\[slice:reality\]/);
   // The holon's acceptance now rides every stand in the folder, steward or not (#13631).
-  assert.match(stewardAfter.text, /приёмка контура — крии slice:reality.*#1506[\s\S]*Прогон бандла \(#7701\)/);
+  assert.match(
+    stewardAfter.text,
+    /приёмка контура — крии slice:reality.*#1506[\s\S]*Прогон бандла \(#7701\)/,
+  );
   const foreignAfter = await standAs(48, "foreign-after");
   assert.match(foreignAfter.text, /Прогон бандла \(#7701\)/);
 });

@@ -7,6 +7,7 @@
 import { LANGS, MIND_ROW, MIND_SLICE, STANDARDS_SLICE, tool } from "../delivery/index.ts";
 import { words } from "./lang.ts";
 import { scoped } from "./scope.ts";
+import { withBodies } from "./slicebodies.ts";
 
 /** One tool call on the account's behalf: the answer's text and whether it was a refusal. */
 export type MindCall = (
@@ -201,7 +202,8 @@ export async function mindSlice(call: MindCall, options: MindSliceOptions = {}):
     const foot = (cut: boolean) => W.foot(cut, LIMIT, options.narrow);
     if (!rows.length) return listed >= LIMIT ? `${W.empty()}\n${foot(true)}` : W.empty();
     options.onRules?.(rows.length);
-    return [W.head(rows.length), ...rows, foot(listed >= LIMIT)].join("\n");
+    const whole = options.narrow ? rows : await withBodies(call, realm, rows);
+    return [W.head(rows.length), ...whole, foot(listed >= LIMIT)].join("\n");
   } catch (e) {
     if (options.strict) throw e;
     return unread((e as Error).message);

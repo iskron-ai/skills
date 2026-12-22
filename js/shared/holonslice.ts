@@ -1,11 +1,12 @@
 // The repository holon's own rules and acceptance into the session (graph @nks/nks-dev,
-// nodes #13631, #12886): the holon bound in .iskron.yaml says its principles (grundsatz
+// nodes #13631, #12886): the holon of the folder's binding says its principles (grundsatz
 // phenomena living in it) and its active slice:reality kriyas — the ways its work is accepted.
 // Only the holon itself (transitive=false): a sub-holon speaks for its own folder.
 import { HOLON_SLICE, MIND_ROW, tool } from "../delivery/index.ts";
 import { words } from "./lang.ts";
 import type { MindCall } from "./mindslice.ts";
 import { scoped } from "./scope.ts";
+import { withBodies } from "./slicebodies.ts";
 
 const LIMIT = 50;
 const NODE_ROW = /^\s+\S.* \(#\d+, /;
@@ -66,9 +67,12 @@ export async function holonSlice(
     ]);
     if (!rules && !checks) return null;
     const W = words(HOLON_SLICE);
+    const whole = (rows: string[]) => (o.narrow ? rows : withBodies(call, realm, rows));
     const parts: string[] = [];
-    if (rules?.rows.length) parts.push(W.rules(realm, holon, rules.rows.length), ...rules.rows);
-    if (checks?.rows.length) parts.push(W.checks(realm, holon, checks.rows.length), ...checks.rows);
+    if (rules?.rows.length)
+      parts.push(W.rules(realm, holon, rules.rows.length), ...(await whole(rules.rows)));
+    if (checks?.rows.length)
+      parts.push(W.checks(realm, holon, checks.rows.length), ...(await whole(checks.rows)));
     const block = parts.length
       ? [...parts, W.foot(realm, holon, Boolean(rules?.cut || checks?.cut), o.narrow)].join("\n")
       : null;

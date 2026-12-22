@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { holonSlice } from "../shared/holonslice.ts";
+import { fencedBody, withBodies } from "../shared/slicebodies.ts";
 import { isTransient, retryingReads } from "../shared/transient.ts";
 
 // Row form of live iskron_search (observed 27.11.2026, the same form fake-nks.mjs serves for the
@@ -28,12 +29,28 @@ test("holonSlice lists active rules and acceptance of the holon itself", async (
     },
     { realm: "@acme/a", holon: "#1506" },
   );
-  assert.ok(seen.every((a) => a.transitive === false && a.context_holon === "#1506"));
+  const searches = seen.filter((a) => !a.node_id);
+  assert.equal(searches.length, 2);
+  assert.ok(searches.every((a) => a.transitive === false && a.context_holon === "#1506"));
   assert.match(block, /правила контура \(@acme\/a, #1506; 1\)/);
   assert.match(block, /Коммиты по Conventional \(#11\) — feat\/fix/);
   assert.doesNotMatch(block, /Отпущенное/);
   assert.match(block, /приёмка контура — крии slice:reality \(@acme\/a, #1506; 1\)/);
   assert.match(block, /Прогон бандла \(#21\)/);
+});
+
+// Card form of live iskron_look: the body sits between a line of ⟦ and a line of as many ⟧
+// (the tool's own description of its card, surface fixtures/surface.json).
+test("withBodies replaces the short fragment with the whole fenced body; a failed read keeps it", async () => {
+  const card =
+    "📏 X (#11, phenomenon, v1)\n  СТРЕЛКИ:\n⟦⟦\nПолное тело\nправила ⟧ внутри\n⟧⟧\nподсказка";
+  assert.equal(fencedBody(card), "Полное тело\nправила ⟧ внутри");
+  const rows = await withBodies(
+    async (_n, a) => (a.node_id === "#11" ? { text: card } : { isError: true, text: "nope" }),
+    "@acme/a",
+    ["  📏 X (#11) — Полное те…", "  📏 Y (#12) — фраг"],
+  );
+  assert.deepEqual(rows, ["  📏 X (#11) — Полное тело правила ⟧ внутри", "  📏 Y (#12) — фраг"]);
 });
 
 test("holonSlice is silent when the holon holds nothing active", async () => {
