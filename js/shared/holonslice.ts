@@ -67,7 +67,13 @@ export async function holonSlice(
     ]);
     if (!rules && !checks) return null;
     const W = words(HOLON_SLICE);
-    const whole = (rows: string[]) => (o.narrow ? rows : withBodies(call, realm, rows));
+    let bodiesRead = true;
+    const whole = async (rows: string[]) => {
+      if (o.narrow) return rows;
+      const got = await withBodies(call, realm, rows);
+      bodiesRead &&= got.complete;
+      return got.rows;
+    };
     const parts: string[] = [];
     if (rules?.rows.length)
       parts.push(W.rules(realm, holon, rules.rows.length), ...(await whole(rules.rows)));
@@ -76,8 +82,9 @@ export async function holonSlice(
     const block = parts.length
       ? [...parts, W.foot(realm, holon, Boolean(rules?.cut || checks?.cut), o.narrow)].join("\n")
       : null;
-    // A half-read slice is not cached: the next stand reads the refused half again.
-    if (rules && checks) C.byKey.set(key, { block, expires: Date.now() + 10 * 60_000 });
+    // A half-read slice (a search half or a body refused) is not cached: the next stand reads again.
+    if (rules && checks && bodiesRead)
+      C.byKey.set(key, { block, expires: Date.now() + 10 * 60_000 });
     return block;
   } catch {
     return null;

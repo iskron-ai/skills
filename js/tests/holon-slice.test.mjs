@@ -50,7 +50,20 @@ test("withBodies replaces the short fragment with the whole fenced body; a faile
     "@acme/a",
     ["  📏 X (#11) — Полное те…", "  📏 Y (#12) — фраг"],
   );
-  assert.deepEqual(rows, ["  📏 X (#11) — Полное тело правила ⟧ внутри", "  📏 Y (#12) — фраг"]);
+  assert.deepEqual(rows, {
+    rows: ["  📏 X (#11) — Полное тело правила ⟧ внутри", "  📏 Y (#12) — фраг"],
+    complete: false,
+  });
+});
+
+test("holonSlice does not cache a block whose body read failed", async () => {
+  let looks = 0;
+  const call = async (_n, a) => {
+    if (a.node_id) return ++looks === 1 ? { isError: true, text: "nope" } : { text: "⟦\nТело\n⟧" };
+    return a.given_as ? page(["  📏 П (#41, phenomenon, Pt/Va/Ad, v1)"]) : page([]);
+  };
+  assert.match(await holonSlice(call, { realm: "@acme/d", holon: "4" }), /П \(#41\)$/m);
+  assert.match(await holonSlice(call, { realm: "@acme/d", holon: "4" }), /П \(#41\) — Тело/);
 });
 
 test("holonSlice is silent when the holon holds nothing active", async () => {

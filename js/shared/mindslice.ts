@@ -202,7 +202,7 @@ export async function mindSlice(call: MindCall, options: MindSliceOptions = {}):
     const foot = (cut: boolean) => W.foot(cut, LIMIT, options.narrow);
     if (!rows.length) return listed >= LIMIT ? `${W.empty()}\n${foot(true)}` : W.empty();
     options.onRules?.(rows.length);
-    const whole = options.narrow ? rows : await withBodies(call, realm, rows);
+    const whole = options.narrow ? rows : (await withBodies(call, realm, rows)).rows;
     return [W.head(rows.length), ...whole, foot(listed >= LIMIT)].join("\n");
   } catch (e) {
     if (options.strict) throw e;

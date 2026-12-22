@@ -28,23 +28,36 @@ const compact = (s: string): string => {
 
 const ROW = /^( {2}.+ \(#(\d+)\))(?: \u2014 .*)?$/;
 
-/** The same rows with each one's fragment replaced by its compacted whole body, where read. */
+/** Reads at once — a wide stand reads three slices, and the graph limits the rate. */
+const PARALLEL = 4;
+
+/**
+ * The same rows with each one's fragment replaced by its compacted whole body, where read;
+ * `complete` is false when some read failed — such a block is not cached (#13631).
+ */
 export async function withBodies(
   call: MindCall,
   realm: string,
   rows: readonly string[],
-): Promise<string[]> {
-  return Promise.all(
-    rows.map(async (row, i) => {
-      const m = ROW.exec(row);
-      if (!m || i >= BODY_ROWS) return row;
+): Promise<{ rows: string[]; complete: boolean }> {
+  const out = [...rows];
+  let complete = true;
+  const todo = rows.flatMap((row, i) => {
+    const m = ROW.exec(row);
+    return m && i < BODY_ROWS ? [{ i, head: m[1], seq: m[2] }] : [];
+  });
+  const worker = async () => {
+    for (let job = todo.shift(); job; job = todo.shift()) {
       try {
-        const got = await call(tool("look"), { realm, node_id: `#${m[2]}` });
+        const got = await call(tool("look"), { realm, node_id: `#${job.seq}` });
         const body = got.isError ? null : fencedBody(got.text);
-        return body?.trim() ? `${m[1]} \u2014 ${compact(body)}` : row;
+        if (got.isError) complete = false;
+        if (body?.trim()) out[job.i] = `${job.head} \u2014 ${compact(body)}`;
       } catch {
-        return row;
+        complete = false;
       }
-    }),
-  );
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLEL }, worker));
+  return { rows: out, complete };
 }

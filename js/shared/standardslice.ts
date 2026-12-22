@@ -97,14 +97,19 @@ export async function standardsSlice(
       return [`  ${name} (#${seq})${line ? ` \u2014 ${line}` : ""}`];
     });
     const W = words(STANDARDS_SLICE);
+    const whole =
+      options.narrow || !rows.length
+        ? { rows, complete: true }
+        : await withBodies(call, target, rows);
     const block = rows.length
       ? [
           W.head(target, holonSeq, rows.length),
-          ...(options.narrow ? rows : await withBodies(call, target, rows)),
+          ...whole.rows,
           W.foot(target, holonSeq, listed >= LIMIT, LIMIT, options.narrow),
         ].join("\n")
       : null;
-    store.set(cacheKey, { block, expires: Date.now() + 10 * 60_000 });
+    // A body refused leaves the block uncached (#13631): the next stand reads it again.
+    if (whole.complete) store.set(cacheKey, { block, expires: Date.now() + 10 * 60_000 });
     return block;
   } catch {
     return null;
