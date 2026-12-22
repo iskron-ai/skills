@@ -199,7 +199,15 @@ class BbWake {
       seenPath: () => door.seenPath,
       seen: door.seen,
       sink: {
-        deliver: (lines) => (lines.length ? this.tell(wakeText(lines)) : true), // else only marks
+        // A watchdog on this door (a BB plugin's or a hand-run one) delivers by its own exit:
+        // the thread is woken once, so the bridge stands down and leaves the frames unmarked.
+        deliver: (lines) => {
+          if (door.clients.size > 0) {
+            log(`bb wake: a watchdog listens at ${door.key} — it delivers, no tell`);
+            return false;
+          }
+          return lines.length ? this.tell(wakeText(lines)) : true; // else only marks
+        },
         quiet: (ids) => {
           for (const k of ids) noteSeen(door.seenPath, k, door.seen);
         },
