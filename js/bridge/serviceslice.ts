@@ -11,13 +11,19 @@ import { downstreamCapabilityAllows } from "./capabilities.ts";
 import { toolSet } from "./narrow.ts";
 import { burstFullCapCall } from "./ownmind.ts";
 import { learnRealmList } from "./realms.ts";
-import { noteServiceMindGiven, noteServiceStandardsGiven } from "./standtail.ts";
+import {
+  noteServiceHolonGiven,
+  noteServiceMindGiven,
+  noteServiceStandardsGiven,
+} from "./standtail.ts";
 import type { JsonRpcMessage } from "./types.ts";
 
 function isServiceSliceRead(name: string, args: Record<string, unknown>): boolean {
   if (name === tool("me")) return args.action === "whoami";
   if (name === tool("realm")) return args.action === "list";
   if (name === tool("search")) return true;
+  // A slice row's whole body by its number (#13631): a read, never a write.
+  if (name === tool("look")) return true;
   return false;
 }
 
@@ -40,8 +46,14 @@ export function localServiceSlice(msg: JsonRpcMessage): Promise<JsonRpcMessage> 
         if (args.attrs_filter === "slice:agents,ways" && hasActiveMindRows(got.text)) {
           noteServiceMindGiven();
         } else if (
-          // The holon slice reads its own holon only (transitive=false); it is not the standards.
-          args.transitive !== false &&
+          (args.given_as === "grundsatz" || args.attrs_filter === "slice:reality") &&
+          typeof args.context_holon === "string" &&
+          typeof args.realm === "string" &&
+          hasActiveStandardsRows(got.text)
+        ) {
+          // The repository holon's slice (#13631) — not the graph's standards.
+          noteServiceHolonGiven(args.realm, args.context_holon);
+        } else if (
           typeof args.context_holon === "string" &&
           typeof args.realm === "string" &&
           hasActiveStandardsRows(got.text)

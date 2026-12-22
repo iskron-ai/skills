@@ -31,7 +31,8 @@ test("holonSlice lists active rules and acceptance of the holon itself", async (
   );
   const searches = seen.filter((a) => !a.node_id);
   assert.equal(searches.length, 2);
-  assert.ok(searches.every((a) => a.transitive === false && a.context_holon === "#1506"));
+  // Sub-holons count (live r5, #13631): the holon's checks live in its parts.
+  assert.ok(searches.every((a) => a.transitive !== false && a.context_holon === "#1506"));
   assert.match(block, /правила контура \(@acme\/a, #1506; 1\)/);
   assert.match(block, /Коммиты по Conventional \(#11\) — feat\/fix/);
   assert.doesNotMatch(block, /Отпущенное/);

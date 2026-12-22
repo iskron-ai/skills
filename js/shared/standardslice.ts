@@ -97,10 +97,7 @@ export async function standardsSlice(
       return [`  ${name} (#${seq})${line ? ` \u2014 ${line}` : ""}`];
     });
     const W = words(STANDARDS_SLICE);
-    const whole =
-      options.narrow || !rows.length
-        ? { rows, complete: true }
-        : await withBodies(call, target, rows);
+    const whole = !rows.length ? { rows, complete: true } : await withBodies(call, target, rows);
     const block = rows.length
       ? [
           W.head(target, holonSeq, rows.length),

@@ -82,6 +82,8 @@ const given = scoped(() => ({
   realityHolons: new Set<string>(),
   /** Holons whose own rules and acceptance were given on this generation (#13631). */
   holonSlices: new Set<string>(),
+  /** Holon slices delivered before a seat existed (oracleFirstTail or OpenCode startup). */
+  holonByService: new Set<string>(),
 }));
 
 /** A restored context (context_restored, #12081): the next stand reads the rules whole again. */
@@ -94,6 +96,7 @@ export const forgetGiven = (): void => {
   given.standardsByOracle.clear();
   given.realityHolons.clear();
   given.holonSlices.clear();
+  given.holonByService.clear();
   forgetStandardsCache();
   forgetHolonSliceCache();
   forgetRealityMigrateCache();
@@ -104,6 +107,12 @@ export const noteServiceMindGiven = (): void => {
   given.byOracle = true;
   const gen = holderGeneration();
   if (gen) given.gen = gen;
+};
+
+/** Mark the repository holon's slice delivered by the OpenCode plugin's service read (#13631). */
+export const noteServiceHolonGiven = (realm: string, holon: string): void => {
+  const rKey = resolveMindListedRealm(canonRealm(realm) || realm);
+  if (rKey) given.holonByService.add(`${rKey}#${holon.replace(/^#/, "")}`);
 };
 
 const hasSeenStandard = (set: Set<string>, realm: string): boolean => {
@@ -185,10 +194,13 @@ export async function oracleFirstTail(argCwd?: string): Promise<string[]> {
   // the oracle's answer is not the place for the slice's diagnostics; the stand says them.
   const holonKey = `${realm}#${bound?.data.holon?.replace(/^#/, "") ?? ""}`;
   const holon =
-    realm && bound?.data.holon && !given.holonSlices.has(holonKey)
+    realm &&
+    bound?.data.holon &&
+    !given.holonSlices.has(holonKey) &&
+    !given.holonByService.has(holonKey)
       ? await holonSlice(callTool, { realm, holon: bound.data.holon, narrow: true })
       : null;
-  if (holon && gen) given.holonSlices.add(holonKey);
+  if (holon) given.holonByService.add(holonKey);
   const shared = [...(holon ? [holon] : []), ...(standards ? [standards] : [])];
   if (!ok || !rules) return shared;
   given.byOracle = true;
@@ -209,6 +221,8 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
     given.standardsByOracle.clear();
     given.realityHolons.clear();
     given.holonSlices.clear();
+    for (const k of given.holonByService) given.holonSlices.add(k);
+    given.holonByService.clear();
   }
   const rKey = resolveMindListedRealm(canonRealm(realm) || realm);
   let standards: string | null = null;
@@ -230,7 +244,13 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
   const boundRole = bound?.data.agent_role?.replace(/^#/, "");
   const realityKey = `${rKey}#${boundHolon ?? ""}`;
   let holonRules: string | null = null;
-  if (read && bound?.data.graph && boundHolon && !given.holonSlices.has(realityKey)) {
+  if (
+    read &&
+    bound?.data.graph &&
+    boundHolon &&
+    !given.holonSlices.has(realityKey) &&
+    !given.holonByService.has(realityKey)
+  ) {
     const boundRealm = resolveMindListedRealm(canonRealm(bound.data.graph));
     if (sameRealm(rKey, boundRealm)) {
       holonRules = await holonSlice(callTool, {

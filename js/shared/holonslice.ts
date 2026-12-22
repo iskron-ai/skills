@@ -1,7 +1,7 @@
 // The repository holon's own rules and acceptance into the session (graph @nks/nks-dev,
 // nodes #13631, #12886): the holon of the folder's binding says its principles (grundsatz
 // phenomena living in it) and its active slice:reality kriyas — the ways its work is accepted.
-// Only the holon itself (transitive=false): a sub-holon speaks for its own folder.
+// The holon with its sub-holons: a repository's rules and checks often live in its parts.
 import { HOLON_SLICE, MIND_ROW, tool } from "../delivery/index.ts";
 import { words } from "./lang.ts";
 import type { MindCall } from "./mindslice.ts";
@@ -60,7 +60,7 @@ export async function holonSlice(
   const cached = C.byKey.get(key);
   if (cached && Date.now() < cached.expires) return cached.block;
   try {
-    const scope = { realm, context_holon: `#${holon}`, transitive: false };
+    const scope = { realm, context_holon: `#${holon}` };
     const [rules, checks] = await Promise.all([
       activeRows(call, { ...scope, node_type: "phenomenon", given_as: "grundsatz" }),
       activeRows(call, { ...scope, node_type: "kriya", attrs_filter: "slice:reality" }),
@@ -69,7 +69,6 @@ export async function holonSlice(
     const W = words(HOLON_SLICE);
     let bodiesRead = true;
     const whole = async (rows: string[]) => {
-      if (o.narrow) return rows;
       const got = await withBodies(call, realm, rows);
       bodiesRead &&= got.complete;
       return got.rows;
