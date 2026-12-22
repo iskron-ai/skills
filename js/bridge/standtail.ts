@@ -4,6 +4,7 @@
 import { COVER, COVER_MIGRATE, MIND_SLICE } from "../delivery/index.ts";
 import { findBindingUpward } from "../shared/binding.ts";
 import { consumeCoverMigrationNotice } from "../shared/folderreg.ts";
+import { forgetHolonSliceCache, holonSlice } from "../shared/holonslice.ts";
 import { words } from "../shared/lang.ts";
 import {
   type MindCall,
@@ -15,7 +16,8 @@ import { forgetRealityMigrateCache, realityMigrationSlice } from "../shared/real
 import { repoRoot } from "../shared/reposigns.ts";
 import { scoped, sessionCwd } from "../shared/scope.ts";
 import { forgetStandardsCache, standardsSlice } from "../shared/standardslice.ts";
-import { callTool } from "./call.ts";
+import { retryingReads } from "../shared/transient.ts";
+import { callTool as rawCallTool } from "./call.ts";
 import { hasSettings, isNarrowOracle } from "./capabilities.ts";
 import { CFG } from "./config.ts";
 import { awaitHello, ledKey } from "./hold.ts";
@@ -30,6 +32,11 @@ import { state } from "./transport.ts";
 import { readLatest, staleNotice } from "./update.ts";
 
 const HELLO_MS = 4000;
+/**
+ * Every read of the tail survives a network reset by retrying (#13631): slices are reads only.
+ * Late-bound: call.ts sits in an import cycle and is not yet defined while this module loads.
+ */
+const callTool: MindCall = retryingReads((name, args) => rawCallTool(name, args));
 
 /** The account's handle from this seat's own address; a seat without one — null. */
 async function ownHandle(): Promise<string | null> {
@@ -73,6 +80,10 @@ const given = scoped(() => ({
   /** Standards already delivered before a seat existed (oracleFirstTail or OpenCode startup, #13152). */
   standardsByOracle: new Set<string>(),
   realityHolons: new Set<string>(),
+  /** Holons whose own rules and acceptance were given on this generation (#13631). */
+  holonSlices: new Set<string>(),
+  /** Holon slices delivered before a seat existed (oracleFirstTail or OpenCode startup). */
+  holonByService: new Set<string>(),
 }));
 
 /** A restored context (context_restored, #12081): the next stand reads the rules whole again. */
@@ -84,7 +95,10 @@ export const forgetGiven = (): void => {
   given.standardsRealms.clear();
   given.standardsByOracle.clear();
   given.realityHolons.clear();
+  given.holonSlices.clear();
+  given.holonByService.clear();
   forgetStandardsCache();
+  forgetHolonSliceCache();
   forgetRealityMigrateCache();
 };
 
@@ -93,6 +107,12 @@ export const noteServiceMindGiven = (): void => {
   given.byOracle = true;
   const gen = holderGeneration();
   if (gen) given.gen = gen;
+};
+
+/** Mark the repository holon's slice delivered by the OpenCode plugin's service read (#13631). */
+export const noteServiceHolonGiven = (realm: string, holon: string): void => {
+  const rKey = resolveMindListedRealm(canonRealm(realm) || realm);
+  if (rKey) given.holonByService.add(`${rKey}#${holon.replace(/^#/, "")}`);
 };
 
 const hasSeenStandard = (set: Set<string>, realm: string): boolean => {
@@ -141,7 +161,7 @@ async function readRules(): Promise<{ ok: boolean; rules: number; lines: string[
     ? [await makeRead()({})]
     : CFG.satellite && state.standing
       ? await satelliteRules(makeRead())
-      : [await withFullCapMindCall((call) => makeRead(call)({}), "stand-slice")];
+      : [await withFullCapMindCall((call) => makeRead(retryingReads(call))({}), "stand-slice")];
   return { ok, rules, lines };
 }
 
@@ -172,10 +192,20 @@ export async function oracleFirstTail(argCwd?: string): Promise<string[]> {
   }
   // Only rules actually read ride the answer: a refusal or an absent mind stays silent here —
   // the oracle's answer is not the place for the slice's diagnostics; the stand says them.
-  if (!ok || !rules) return standards ? [standards] : [];
+  const holonKey = `${realm}#${bound?.data.holon?.replace(/^#/, "") ?? ""}`;
+  const holon =
+    realm &&
+    bound?.data.holon &&
+    !given.holonSlices.has(holonKey) &&
+    !given.holonByService.has(holonKey)
+      ? await holonSlice(callTool, { realm, holon: bound.data.holon, narrow: true })
+      : null;
+  if (holon) given.holonByService.add(holonKey);
+  const shared = [...(holon ? [holon] : []), ...(standards ? [standards] : [])];
+  if (!ok || !rules) return shared;
   given.byOracle = true;
   if (gen) given.gen = gen;
-  return [...(standards ? [standards] : []), ...lines];
+  return [...shared, ...lines];
 }
 
 export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
@@ -190,6 +220,9 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
     for (const k of given.standardsByOracle) given.standardsRealms.add(k);
     given.standardsByOracle.clear();
     given.realityHolons.clear();
+    given.holonSlices.clear();
+    for (const k of given.holonByService) given.holonSlices.add(k);
+    given.holonByService.clear();
   }
   const rKey = resolveMindListedRealm(canonRealm(realm) || realm);
   let standards: string | null = null;
@@ -210,6 +243,24 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
   const boundHolon = bound?.data.holon?.replace(/^#/, "");
   const boundRole = bound?.data.agent_role?.replace(/^#/, "");
   const realityKey = `${rKey}#${boundHolon ?? ""}`;
+  let holonRules: string | null = null;
+  if (
+    read &&
+    bound?.data.graph &&
+    boundHolon &&
+    !given.holonSlices.has(realityKey) &&
+    !given.holonByService.has(realityKey)
+  ) {
+    const boundRealm = resolveMindListedRealm(canonRealm(bound.data.graph));
+    if (sameRealm(rKey, boundRealm)) {
+      holonRules = await holonSlice(callTool, {
+        realm,
+        holon: boundHolon,
+        narrow: isNarrowOracle(),
+      });
+      if (holonRules && gen && holderGeneration() === gen) given.holonSlices.add(realityKey);
+    }
+  }
   if (
     read &&
     realm &&
@@ -245,6 +296,7 @@ export async function standTail(stood: boolean, realm = ""): Promise<string[]> {
   return [
     ...(stale ? [stale] : []),
     ...(coverMigrate ? [coverMigrate] : []),
+    ...(holonRules ? [holonRules] : []),
     ...(standards ? [standards] : []),
     ...(realityMigrate ? [realityMigrate] : []),
     ...minds,

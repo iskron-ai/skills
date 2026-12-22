@@ -7,27 +7,34 @@
 Типы ответов — в модуле двери, по контракту (документ `openapi.json`, связка по operationId из #12640), с теми полями, что мост читает; разбор — функцией `…Of` рядом (`realmsPageOf`, `caseViewOf`, `inviteQueueOf`, `raisedPageOf`, `standingViewOf`, `orderViewOf`). Вызывающий не разбирает сырой ответ: `null` он называет своим кодом.
 
 Область `places` (`/places/v1`):
+
 - `places.ts` — места: `POST /places/v1/standings/{id}/stop` (`stopStanding`), `DELETE /places/v1/standings/{id}` (`revokeStanding` → `null`, тела нет), `PATCH /places/v1/standings/{id}` (`patchStanding`, модель места → `StandingView`), `GET /places/v1/me/standings?standing=` (`myStanding`).
 - `channel.ts` — двери канала: токен и секрет выданного адреса сокета (`channelTokenOf`, `secretOf`), адрес строки занятости (`statusUrl`, `STATUS_RE`) — читаются по хвосту `/channel/…`, какой бы корень адресу ни дал сервис; диспетчер `/places/v1/channel/mux` (`muxUrlOf`), конец сессии `POST /places/v1/channel/ws/{token}/event` (`postChannelEvent`).
 - `orders.ts` — приказы останова учётки: `GET /places/v1/me/orders?[open=true&]limit&since` (`myOrders`), `POST /places/v1/me/orders/{id}/ack` (`ackOrder` → `OrderView`).
 
 Область `cases` (`/cases/v1`):
+
 - `cases.ts` — дела: `GET /cases/v1/rooms/{id}` (`caseOf` → `CaseView`), `GET /cases/v1/rooms/{id}/history?since&limit&advance=false` (`caseHistory`), `POST /cases/v1/realms/{realm}/invites/take` (`takeInvite`, взятие зова учёткой машины до запуска, #12742), `POST /cases/v1/realms/{realm}/invites/refuse` (`refuseInvite`, отказ подъёма в деле зова учёткой машины, #12929).
 - `orchestra.ts` — очереди оркестратора по графу: `GET /cases/v1/realms/{realm}/invites` (`realmInvites` → `InviteQueue`; на зове — `refusals`, последний отказ каждой учётки, `refusalsOf`, #12929), `GET /cases/v1/realms/{realm}/raised?limit&since` (`realmRaised` → `RaisedPage`).
 
 Область `graph` (`/graph/v1`):
+
 - `graph.ts` — граф: `GET /graph/v1/realms?limit&cursor` (`listRealms` → `RealmsPage`), `GET /graph/v1/nodes/{seq}` (`readNode`).
 
 Область `models` (`/models/v1`):
+
 - `models.ts` — прокси моделей и рабочие настройки Спутника (#1772, #12953, #13171): `GET /models/v1/models` (`listModels` → `ModelsList`), `POST /models/v1/chat/completions` (`completeChat` → `ChatCompletion`), `GET /models/v1/me/companion` (`myCompanion` → `CompanionProfile`).
 
 Область `money` (`/money/v1`):
+
 - `money.ts` — расход и биллинг учётки (`nks-api 0.231.0`, #13163 v5, №6540 [34]): `GET /money/v1/me/usage?expand=service` (`myServiceUsage` → `ServiceUsage`, срез `by_service.items[]` по службам `oracle`, `secretary` и др. со встроенными и `byok_*` токенами).
 
 Область `people` (`/people/v1`):
+
 - `people.ts` — `GET /people/v1/whoami` (`whoami` → id учётки), без заголовка графа.
 
 Без области:
+
 - `service.ts` — дверь сборщика: `GET /version` (`serviceVersion`) — по таблице остаётся на своём адресе.
 
 Вне модулей не области этого api: MCP-сервер и вход OAuth (`../../bridge/oauth/`, `../mcpsession.ts`), api сервера OpenCode (`/api/session`, `../../bridge/exec-prepare.ts`), релизы GitHub.

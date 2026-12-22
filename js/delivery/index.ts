@@ -124,6 +124,7 @@ export { HANDOFF, type HandoffWords } from "./words/handoff.ts";
 export { HEARING, type HearingWords } from "./words/hearing.ts";
 export { HINTS, type HintWords } from "./words/hints.ts";
 export { HOLD, type HoldWords } from "./words/hold.ts";
+export { HOLON_SLICE, type HolonSliceWords } from "./words/holonslice.ts";
 export { LAUNCH, type LaunchWords } from "./words/launch.ts";
 export { LEAD, type LeadWords } from "./words/leads.ts";
 export { LEAVE, type LeaveWords } from "./words/leave.ts";

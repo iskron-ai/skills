@@ -1,0 +1,124 @@
+// The repository holon's rules and acceptance ride the stand answer (graph @nks/nks-dev, #13631):
+// grundsatz phenomena and active slice:reality kriyas of the holon from .iskron.yaml, any role;
+// slice reads survive a transport reset by retrying.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { holonSlice } from "../shared/holonslice.ts";
+import { fencedBody, withBodies } from "../shared/slicebodies.ts";
+import { isTransient, retryingReads } from "../shared/transient.ts";
+
+// Row form of live iskron_search (observed 27.11.2026, the same form fake-nks.mjs serves for the
+// mind and standards slices): "  name (#N, type, Ep/On/Vo, vK) · стрелки N→ M← — fragment".
+const page = (rows) => ({
+  isError: false,
+  text: `Найдено ${rows.length} узлов:\n${rows.join("\n")}`,
+});
+
+test("holonSlice lists active rules and acceptance of the holon itself", async () => {
+  const seen = [];
+  const block = await holonSlice(
+    async (_n, a) => {
+      seen.push(a);
+      if (a.given_as === "grundsatz")
+        return page([
+          "  📏 Коммиты по Conventional (#11, phenomenon, Pt/Va/Ad, v1) · стрелки 1→ 0← — feat/fix",
+          "  📏 Отпущенное (#12, phenomenon, Pt/Va/Vs, v1)",
+        ]);
+      return page(["  🔬 Прогон бандла (#21, kriya, Pt/Va/Up, v1) · стрелки 2→ 0←"]);
+    },
+    { realm: "@acme/a", holon: "#1506" },
+  );
+  const searches = seen.filter((a) => !a.node_id);
+  assert.equal(searches.length, 2);
+  // Sub-holons count (live r5, #13631): the holon's checks live in its parts.
+  assert.ok(searches.every((a) => a.transitive !== false && a.context_holon === "#1506"));
+  assert.match(block, /правила контура \(@acme\/a, #1506; 1\)/);
+  assert.match(block, /Коммиты по Conventional \(#11\) — feat\/fix/);
+  assert.doesNotMatch(block, /Отпущенное/);
+  assert.match(block, /приёмка контура — крии slice:reality \(@acme\/a, #1506; 1\)/);
+  assert.match(block, /Прогон бандла \(#21\)/);
+});
+
+// Card form of live iskron_look: the body sits between a line of ⟦ and a line of as many ⟧
+// (the tool's own description of its card, surface fixtures/surface.json).
+test("withBodies replaces the short fragment with the whole fenced body; a failed read keeps it", async () => {
+  const card =
+    "📏 X (#11, phenomenon, v1)\n  СТРЕЛКИ:\n⟦⟦\nПолное тело\nправила ⟧ внутри\n⟧⟧\nподсказка";
+  assert.equal(fencedBody(card), "Полное тело\nправила ⟧ внутри");
+  const rows = await withBodies(
+    async (_n, a) => (a.node_id === "#11" ? { text: card } : { isError: true, text: "nope" }),
+    "@acme/a",
+    ["  📏 X (#11) — Полное те…", "  📏 Y (#12) — фраг"],
+  );
+  assert.deepEqual(rows, {
+    rows: ["  📏 X (#11) — Полное тело правила ⟧ внутри", "  📏 Y (#12) — фраг"],
+    complete: false,
+  });
+});
+
+test("holonSlice does not cache a block whose body read failed", async () => {
+  let looks = 0;
+  const call = async (_n, a) => {
+    if (a.node_id) return ++looks === 1 ? { isError: true, text: "nope" } : { text: "⟦\nТело\n⟧" };
+    return a.given_as ? page(["  📏 П (#41, phenomenon, Pt/Va/Ad, v1)"]) : page([]);
+  };
+  assert.match(await holonSlice(call, { realm: "@acme/d", holon: "4" }), /П \(#41\)$/m);
+  assert.match(await holonSlice(call, { realm: "@acme/d", holon: "4" }), /П \(#41\) — Тело/);
+});
+
+test("holonSlice is silent when the holon holds nothing active", async () => {
+  const block = await holonSlice(async () => page([]), { realm: "@acme/b", holon: "7" });
+  assert.equal(block, null);
+});
+
+test("holonSlice does not cache a half-read slice", async () => {
+  let refuse = true;
+  const call = async (_n, a) => {
+    if (a.given_as === "grundsatz")
+      return refuse
+        ? { isError: true, text: "403" }
+        : page(["  📏 Правило (#31, phenomenon, Pt/Va/Ad, v1)"]);
+    return page(["  🔬 Проверка (#32, kriya, Pt/Va/Up, v1)"]);
+  };
+  const first = await holonSlice(call, { realm: "@acme/c", holon: "9" });
+  assert.doesNotMatch(first, /Правило/);
+  refuse = false;
+  const second = await holonSlice(call, { realm: "@acme/c", holon: "9" });
+  assert.match(second, /Правило \(#31\)/);
+});
+
+test("retryingReads does not retry an unreachable server", async () => {
+  let n = 0;
+  const call = retryingReads(
+    async () => (n++, { isError: true, text: "connect ECONNREFUSED" }),
+    3,
+    1,
+  );
+  await call("x", {});
+  assert.equal(n, 1);
+});
+
+test("retryingReads retries a reset and returns the read", async () => {
+  let n = 0;
+  const call = retryingReads(
+    async () => {
+      n++;
+      if (n === 1) throw new Error("upstream stream broke mid-response: ECONNRESET");
+      if (n === 2) return { isError: true, text: "socket hang up" };
+      return { text: "ok" };
+    },
+    3,
+    1,
+  );
+  assert.deepEqual(await call("iskron_search", {}), { text: "ok" });
+  assert.equal(n, 3);
+  assert.ok(!isTransient("Недостаточно прав"));
+});
+
+test("retryingReads does not repeat a refusal", async () => {
+  let n = 0;
+  const call = retryingReads(async () => (n++, { isError: true, text: "403 forbidden" }), 3, 1);
+  assert.equal((await call("x", {})).text, "403 forbidden");
+  assert.equal(n, 1);
+});
