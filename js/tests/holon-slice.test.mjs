@@ -7,6 +7,8 @@ import { test } from "node:test";
 import { holonSlice } from "../shared/holonslice.ts";
 import { isTransient, retryingReads } from "../shared/transient.ts";
 
+// Row form of live iskron_search (observed 27.11.2026, the same form fake-nks.mjs serves for the
+// mind and standards slices): "  name (#N, type, Ep/On/Vo, vK) · стрелки N→ M← — fragment".
 const page = (rows) => ({ isError: false, text: `Найдено ${rows.length} узлов:\n${rows.join("\n")}` });
 
 test("holonSlice lists active rules and acceptance of the holon itself", async () => {

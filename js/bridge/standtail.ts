@@ -32,8 +32,10 @@ import { state } from "./transport.ts";
 import { readLatest, staleNotice } from "./update.ts";
 
 const HELLO_MS = 4000;
-/** Every read of the tail survives a network reset by retrying (#13631): slices are reads only. */
-// Late-bound: call.ts sits in an import cycle and is not yet defined while this module loads.
+/**
+ * Every read of the tail survives a network reset by retrying (#13631): slices are reads only.
+ * Late-bound: call.ts sits in an import cycle and is not yet defined while this module loads.
+ */
 const callTool: MindCall = retryingReads((name, args) => rawCallTool(name, args));
 
 /** The account's handle from this seat's own address; a seat without one — null. */
