@@ -405,7 +405,7 @@ test("what the manifest promises is on disk", () => {
 // node #13618). `required` makes it wait. A required server whose handshake fails ends the
 // whole thread/start, the way to sign in with it (#14517; observed on codex-cli 0.179.0 with a
 // clean CODEX_HOME) — so it stands only because the bridge answers Codex's handshake before
-// the sign-in and within a limit (bridge/earlyanswer.ts, probe codex-handshake.test.mjs).
+// the sign-in and within a limit (bridge/handshakeanswer.ts, probe codex-handshake.test.mjs).
 test("the Codex bridge record is required, so spawned threads wait for it (#13618)", () => {
   const rec = readJson(join(ROOT, ".codex-plugin", "plugin.json")).mcpServers?.iskron;
   assert.equal(
