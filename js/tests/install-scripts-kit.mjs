@@ -37,9 +37,10 @@ process.exitCode = Number(process.env.FAKE_EXIT ?? 0);
 export async function startSource() {
   const s = { page: [302, `/x/releases/tag/${TAG}`], file: "whole", hits: [] };
   const server = createServer((req, res) => {
-    if (req.url === "/install.ps1") {
-      // As the raw host serves it.
-      res.setHeader("content-type", "text/plain; charset=utf-8");
+    // As GitHub serves an asset of a release: from another address, naming no encoding.
+    if (req.url === "/install.ps1") return res.writeHead(302, { location: "/asset" }).end();
+    if (req.url === "/asset") {
+      res.setHeader("content-type", "application/octet-stream");
       return res.end(readFileSync(SCRIPTS.ps));
     }
     s.hits.push(req.url);

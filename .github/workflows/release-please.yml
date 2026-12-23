@@ -74,6 +74,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
+      # A person's first line takes them from the latest release, never from main: a script must
+      # not run ahead of the bridge it calls. First, for until then that address answers 404;
+      # --clobber, for a rerun of this job lays the same bytes of the tag again.
+      - name: Attach the installation scripts
+        env:
+          RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" install.sh install.ps1 --clobber
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc

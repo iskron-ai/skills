@@ -1,6 +1,6 @@
 # Iskron on Windows, the first installation (Windows PowerShell 5.1 and PowerShell 7):
-#   irm https://raw.githubusercontent.com/iskron-ai/skills/main/install.ps1 | iex
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/iskron-ai/skills/main/install.ps1))) --no-modify-path
+#   irm https://github.com/iskron-ai/skills/releases/latest/download/install.ps1 | iex
+#   & ([scriptblock]::Create((irm https://github.com/iskron-ai/skills/releases/latest/download/install.ps1))) --no-modify-path
 # It checks Node, takes the bridge of the latest published release and runs the bridge's own
 # `install` with your flags. Everything else - checking the bytes, laying the files, PATH,
 # updates, removal - is that command's.

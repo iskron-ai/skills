@@ -1,7 +1,7 @@
 #!/bin/sh
 # Iskron on macOS and Linux, the first installation:
-#   curl -fsSL https://raw.githubusercontent.com/iskron-ai/skills/main/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/iskron-ai/skills/main/install.sh | sh -s -- --no-modify-path
+#   curl -fsSL https://github.com/iskron-ai/skills/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/iskron-ai/skills/releases/latest/download/install.sh | sh -s -- --no-modify-path
 # It checks Node, takes the bridge of the latest published release and runs the bridge's own
 # `install` with your flags. Everything else — checking the bytes, laying the files, PATH,
 # updates, removal — is that command's.

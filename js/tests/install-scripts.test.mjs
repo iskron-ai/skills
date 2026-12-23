@@ -3,10 +3,11 @@
 // own `install` does is not judged here.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 
 import { BRIDGE_FILE, BRIDGE_SKILL, envName, SKILL_SET } from "../delivery/index.ts";
+import { REPO } from "./built.mjs";
 import {
   BRIDGE_PATH,
   hasTool,
@@ -65,6 +66,23 @@ test("the scripts name the delivery's own addresses and variables", () => {
       assert.ok(text.includes(part), `${path}: ${part}`);
     assert.doesNotMatch(text, /api\.github\.com|npx|sudo/);
     assert.doesNotMatch(text, /\r|^\uFEFF/);
+  }
+});
+
+test("a person takes the scripts from the published release, and the release carries them", () => {
+  const workflow = readFileSync(join(REPO, ".github", "workflows", "release-please.yml"), "utf8");
+  const uploads = workflow.split("\n").filter((l) => l.includes("gh release upload"));
+  for (const path of Object.values(SCRIPTS)) {
+    const [name, text] = [basename(path), readFileSync(path, "utf8")];
+    assert.ok(
+      uploads.some((l) => l.split(" ").includes(name)),
+      `${name} is not an asset`,
+    );
+    const address = `https://github.com/${SKILL_SET}/releases/latest/download/${name}`;
+    const lines = text.split("\n").filter((l) => /^# .*(curl|irm) /.test(l));
+    assert.equal(lines.length, 2, "the line and the line with flags");
+    for (const line of lines) assert.ok(line.includes(address), line);
+    assert.doesNotMatch(text, /\/main\//);
   }
 });
 
