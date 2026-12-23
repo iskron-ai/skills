@@ -28,6 +28,8 @@ export interface StageAsk {
   limit?: number;
   /** The word stops a call: a record too long for it is named, so the call does not go without it. */
   stops?: boolean;
+  /** Only the records no word holds: they are to be read at their node before even an edit. */
+  longOnly?: boolean;
   startKriya?: "body" | "name";
   /** Told of the sources the graph did not give whole. */
   onUnread?: (sources: Source[]) => void;
@@ -47,6 +49,10 @@ export interface Feed {
 }
 
 const size = (s: string): number => Buffer.byteLength(s, "utf8");
+
+/** Too long for the widest word, with room for its head and the personal line. */
+const noWordHolds = (r: AgentRecord): boolean =>
+  size(`${r.name} (#${r.seq})\n${r.body}`) > WORD_BYTES - 500;
 
 /** The numbers on the path line of a card read with its breadcrumb, the root first. */
 const pathOf = (card: string): string[] => {
@@ -133,7 +139,9 @@ export function createFeed(store: AgentStore, now: () => number = Date.now): Fee
           const key = `${r.realm}#${r.seq}`;
           return !seen.has(key) && !!seen.add(key);
         });
-      const fresh = o.given.fresh(pickFor(all, o.stage, o.can));
+      const fresh = o.given
+        .fresh(pickFor(all, o.stage, o.can))
+        .filter((r) => !o.longOnly || noWordHolds(r));
       if (!fresh.length) return null;
 
       const W = words(AGENT_RECORDS);
@@ -151,7 +159,9 @@ export function createFeed(store: AgentStore, now: () => number = Date.now): Fee
         let text = [...lead, body].join("\n\n");
         // Longer than any word of this size, and never cut (#13631): the widest word names it and
         // sends to the node; a narrow one leaves it, not given yet, to a wider one.
-        const long = size(W.head(o.stage, 1)) + size(text) + 2 > limit;
+        const long =
+          size(W.head(o.stage, 1)) + size(text) + 2 > limit ||
+          (limit === WORD_BYTES && noWordHolds(r));
         const later = long && limit < WORD_BYTES;
         if (later && !o.stops) continue;
         if (long) {

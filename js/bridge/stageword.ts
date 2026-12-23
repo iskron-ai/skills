@@ -141,6 +141,7 @@ export interface Asked {
   waitMs?: number;
   limit?: number;
   stops?: boolean;
+  longOnly?: boolean;
 }
 export interface Answered {
   word: StageWord | null;
@@ -174,6 +175,7 @@ export async function wordOf(a: Asked): Promise<Answered> {
       given: S.given,
       limit: a.limit,
       stops: a.stops,
+      longOnly: a.longOnly,
       onUnread: (s) => (sources = s),
     });
     const holons = sources.flatMap((s) => (s.kind === "mind" ? [] : (s.holon ?? [])));
@@ -196,6 +198,8 @@ export async function wordOf(a: Asked): Promise<Answered> {
     S.given.note(got.word.laid);
     log(`stage ${a.stage}: ${got.word.laid.length} record(s) given, ${left} left`);
   }
+  // The other records of the stage were not looked at: what waits of them goes on waiting.
+  if (a.longOnly) return got;
   if (left || (start && got.unread)) S.waiting.set(a.stage, a.cwd ?? null);
   else S.waiting.delete(a.stage);
   if (start && got.word) S.started = true;

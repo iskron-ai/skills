@@ -2,7 +2,7 @@
 // itself tells two stages — a word to a human and the leave from the last case; the rest are told by
 // the harness's half (localStage) or its hooks (stagehook.ts). The first call of a stage is not
 // made: its answer carries the records not given yet and asks to repeat; the repeat goes. An edit is
-// not stopped: its records come with the first edit's answer. What did not fit an answer rides the
+// not stopped, but for a rule no word holds: its records come with the first edit's answer. What did not fit an answer rides the
 // next ones. A slow or silent graph never holds a call.
 import { AGENT_RECORDS, method, tool } from "../delivery/index.ts";
 import type { Stage } from "../delivery/stages.ts";
@@ -77,8 +77,12 @@ export async function stageOfHarness(c: StageCall): Promise<StageAnswer | null> 
   );
   const W = words(AGENT_RECORDS);
   for (const stage of opened) {
-    // An edit is only told after; before it the harness's half has nothing to ask for.
-    if (stage === "edit" && c.phase === "before") continue;
+    // An edit is told after; only a rule too long for any word stops it: it is read at its node.
+    if (stage === "edit" && c.phase === "before") {
+      const { word } = await wordOf({ stage, cwd: c.cwd, waitMs: c.waitMs, longOnly: true });
+      if (!word) continue;
+      return { text: `${word.text}\n\n${W.halted()}`, halt: true };
+    }
     const halt = c.phase === "before";
     if (halt && S.halted.has(stage)) {
       recheck(stage, c.cwd);

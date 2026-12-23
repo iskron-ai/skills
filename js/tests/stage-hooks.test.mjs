@@ -147,6 +147,27 @@ test("codex: a rule longer than its hook's cap still stops the call, and comes w
   });
 });
 
+for (const [kind, client] of HARNESSES)
+  test(`${client}: a rule no word holds stops the edit once, to be read at its node`, async (t) => {
+    const cwd = bound(t);
+    await withMux(async ({ fake, dir, session }) => {
+      fake.state.agentRecords = [rule(91, "edit", "M".repeat(21_000)), rule(92, "edit", "Кратко.")];
+      const of = caller(kind, dir, cwd);
+      await of("SessionStart");
+      const a = await session([], initOf(client));
+      assert.ok(!(await a.stand({ realm: "nks-dev", karta: 931, name: "long-edit" })).error);
+      const edit = { file_path: "a.ts" };
+      const first = await of("PreToolUse", "Edit", edit);
+      assert.equal(first?.permissionDecision, "deny");
+      assert.match(first.permissionDecisionReason, /прочти узел \S+ #91 целиком/);
+      assert.doesNotMatch(first.permissionDecisionReason, /#92|MMMM/);
+      assert.equal(await of("PreToolUse", "Edit", edit), null, "the repeat goes");
+      const after = (await of("PostToolUse", "Edit", edit))?.additionalContext ?? "";
+      assert.match(after, /Кратко\./);
+      assert.doesNotMatch(after, /#91/);
+    });
+  });
+
 test("one daemon, two servers: the same address and number are another graph's rule", async (t) => {
   const cwd = bound(t);
   const other = await startFakeNks({ pat: PAT });

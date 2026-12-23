@@ -22,6 +22,7 @@ test("OpenCode: the first call of a stage waits for its rules, an edit is told a
     rule(62, "subagent", "Дай референсы."),
     rule(63, "edit", "Файл не длиннее 150 строк."),
     rule(64, "merge", "Дождись CI."),
+    rule(65, "edit", "д".repeat(12_000)),
   ];
   const rec = await plugin(
     {
@@ -79,8 +80,15 @@ async function scene(rec) {
   await assert.rejects(before("subagent", { prompt: "x" }), /Дай референсы\./);
   await before("subagent", { prompt: "x" });
 
+  // Longer than any word of the bridge (#14597): read at its node before the edit, not after.
+  await assert.rejects(before("edit", { path: "a.ts" }), (e) => {
+    assert.match(e.message, /\(#65\)[\s\S]*прочти узел \S+ #65 целиком[\s\S]*Вызов не исполнен/);
+    assert.doesNotMatch(e.message, /#63/);
+    return true;
+  });
   await before("edit", { path: "a.ts" });
   const edited = await after("edit", { path: "a.ts" });
   assert.match(edited, /^ok\n\n[\s\S]*150 строк[\s\S]*Правка уже сделана/);
+  assert.doesNotMatch(edited, /#65/);
   assert.equal(await after("edit", { path: "b.ts" }), "ok");
 }

@@ -21,8 +21,8 @@ export async function setupStages(
     const args = (input ?? {}) as Record<string, unknown>;
     const bridge = opts.bridgeOf(session);
     const told = stagesOfCall(tool, args, null);
-    // An edit is told only after, the rest only before.
-    if (!bridge || !told.length || (phase === "before") === (told[0] === "edit")) return null;
+    // After a call only an edit is told.
+    if (!bridge || !told.length || (phase === "after" && told[0] !== "edit")) return null;
     const cwd = typeof args.workdir === "string" ? args.workdir : await opts.directoryOf(session);
     const got = (await bridge
       .request(

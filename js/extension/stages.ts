@@ -27,7 +27,7 @@ export function setupStages(pi: ExtensionAPI, bridgeOf: () => Bridge | null): vo
     const input = (raw ?? {}) as Record<string, unknown>;
     const told = stagesOfCall(tool, input, null);
     const bridge = bridgeOf();
-    if (!bridge || !told.length || (phase === "before") === (told[0] === "edit")) return null;
+    if (!bridge || !told.length || (phase === "after" && told[0] !== "edit")) return null;
     const cwd = (ctx as { cwd?: unknown } | null)?.cwd ?? process.cwd();
     const asked = { tool, input: { command: input.command }, cwd, phase };
     const got = (await bridge
