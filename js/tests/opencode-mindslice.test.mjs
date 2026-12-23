@@ -194,6 +194,26 @@ test("rules taken off before a compaction are gone after it; an ended session ge
   }
 });
 
+test("a root back from the archive reads its rules anew, not those kept from before", async (t) => {
+  const s = await setup(t);
+  const project = realpathSync(s.cwd);
+  writeAgents(project);
+  await s.fake.control({ mind: { rules: [{ seq: 31, name: "Прежнее", body: "Снятое правило" }] } });
+  const oc = await rootPlugin(s, project);
+  try {
+    oc.create("back");
+    assert.match((await oc.turn("back", "go")).system, /Снятое правило/);
+    oc.archive("back", true);
+    await new Promise((r) => setTimeout(r, 300));
+    await s.fake.control({ mind: { rules: [] } });
+    oc.archive("back", false);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.doesNotMatch((await oc.turn("back", "again")).system, /Снятое правило/);
+  } finally {
+    await oc.stop();
+  }
+});
+
 // A bridge older than the plugin does not know the question (observed on LAB with 8.41.1).
 for (const [how, reply] of [
   ["passes the question on", "__OLD__"],

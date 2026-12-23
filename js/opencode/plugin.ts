@@ -353,7 +353,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
     turns.flushEnd(id);
     for (const x of [hookContext, spawnStarts, commands, pulse, turns, compaction, rootSeats])
       x.forget(id);
-    for (const x of [onboard, rites]) x.forget(id);
+    for (const x of [onboard, rites, startRules]) x.forget(id);
     for (const m of [roots, seen, parents]) m.delete(id);
     st.forgetTurns(id);
     ch?.gone(id);
@@ -385,7 +385,6 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
           case "session.deleted":
             if (!id) break;
             archive.forget(id);
-            startRules.forget(id);
             ended(id, "session_deleted");
             break;
           case "session.created": {
