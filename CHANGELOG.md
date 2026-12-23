@@ -1,5 +1,18 @@
 # Changelog
 
+## [8.40.0](https://github.com/iskron-ai/skills/compare/v8.39.4...v8.40.0) (2026-12-23)
+
+
+### Features
+
+* **orchestra:** тред поднятого агента стоит под тредом позвавшего, заголовок — роль и суть дела ([#1126](https://github.com/iskron-ai/skills/issues/1126)) ([eb17216](https://github.com/iskron-ai/skills/commit/eb172166dc75e4b9226759052fe87132c48c7039))
+
+
+### Bug Fixes
+
+* **bb:** the BB plugin refuses a seat whose harness hears itself, and lets go of one bound before ([#1127](https://github.com/iskron-ai/skills/issues/1127)) ([9867aa2](https://github.com/iskron-ai/skills/commit/9867aa2e11b81ca615bfa5a66d92db4f0ba82ea6))
+* **orchestra:** a dsh run's end written just before its exit is read — a clean end sleeps instead of being torn down ([#1124](https://github.com/iskron-ai/skills/issues/1124)) ([c016f47](https://github.com/iskron-ai/skills/commit/c016f47828f8e4450232a3c0446eaa565d55012e))
+
 ## [8.39.4](https://github.com/iskron-ai/skills/compare/v8.39.3...v8.39.4) (2026-12-23)
 
 
