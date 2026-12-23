@@ -93,9 +93,13 @@ export async function laySet(): Promise<Done | Done[]> {
   try {
     const r = await laySkills({ version: VERSION });
     const done: Done = { code: r.updated ? "skills.laid" : "skills.same", path };
-    return r.edited.length
-      ? [done, { code: "skills.edited", path, why: r.edited.join(", ") }]
-      : done;
+    const left = r.stranded.map((s): Done => ({
+      code: "skills.edited",
+      path: s.path,
+      why: s.from,
+    }));
+    if (r.edited.length) left.unshift({ code: "skills.edited", path, why: r.edited.join(", ") });
+    return [done, ...left];
   } catch (e) {
     if (e instanceof ForeignSkills)
       return { code: "skills.foreign", path, why: e.names.join(", ") };

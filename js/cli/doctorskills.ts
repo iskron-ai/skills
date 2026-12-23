@@ -9,10 +9,17 @@ import { basename, join, resolve } from "node:path";
 import { CFG } from "../bridge/config.ts";
 import { pinnedSkillManifest } from "../bridge/skillcatchup-manifest.ts";
 import { readLegacyLock } from "../bridge/skilllegacy.ts";
+import { strandedNow } from "../bridge/skillpark.ts";
 import { planSkills } from "../bridge/skillplan.ts";
 import { skillsRoot } from "../bridge/skillset.ts";
 import { readLatest, skillMoves } from "../bridge/update.ts";
-import { BRIDGE_FILE, BRIDGE_SKILL, HARNESS, type HarnessWords } from "../delivery/index.ts";
+import {
+  BRIDGE_FILE,
+  BRIDGE_SKILL,
+  HARNESS,
+  type HarnessWords,
+  SKILLS,
+} from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { compareVersions } from "../shared/semver.ts";
 import {
@@ -108,6 +115,8 @@ async function flatReport(out: Out): Promise<void> {
   if (skillsUnfinished(ledger)) out(`${todo()} ${hw().skillsUnfinished(skillMoves().flat)}`);
   const { edited } = planSkills(root, ledger, legacy, null);
   if (edited.length) out(hw().skillsEdited(edited.join(", ")));
+  for (const s of strandedNow(root))
+    out(`${todo()} ${words(SKILLS).stranded(s.path, s.from || "?")}`);
   const ours = new Set([
     ...Object.keys(ledger?.skills ?? {}),
     ...Object.keys(legacy?.skills ?? {}).filter((n) => ownedSkillEntry(n, legacy?.skills[n])),

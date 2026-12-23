@@ -102,6 +102,9 @@ export async function releaseSource(releases, latest = releases.at(-1).version) 
     before: async () => {},
   };
   const server = createServer(async (req, res) => {
+    // A probe that works on the disk for seconds holds the loop this server shares with its client:
+    // a connection kept for the next request is closed for its age just as that request takes it.
+    res.setHeader("connection", "close");
     s.hits.push(req.url);
     await s.before(req.url);
     const end = (code, body) => {
