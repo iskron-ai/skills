@@ -6,7 +6,7 @@
 # updates, removal - is that command's.
 # One closed block: a script cut short by the network does not parse and runs nothing. No `exit`:
 # under `iex` it would close the person's window; a failure is a `throw`, the code is in
-# $LASTEXITCODE. Words live in here-strings: read in a wrong encoding, they still parse.
+# $LASTEXITCODE. Words live in here-strings: read as Latin-1, they still parse.
 if ($true) { & {
   $ErrorActionPreference = 'Stop'
   $flags = $args
@@ -37,6 +37,10 @@ the latest release is not known from {0}
 not downloaded: {0}
 Check the network or the proxy and run the same command again.
 '@ }
+  # Windows PowerShell reads an asset of a release as Latin-1: then one letter came as two.
+  if ('Я'.Length -gt 1) {
+    $words = [Text.Encoding]::UTF8.GetString([Text.Encoding]::GetEncoding(28591).GetBytes($words))
+  }
   $words = $words -split '\r?\n'
 
   function Stop-Install([string]$what, [string]$todo, $cause) {
