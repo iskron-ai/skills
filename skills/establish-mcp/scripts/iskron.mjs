@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // js/delivery/version.ts
-var VERSION = "8.39.2";
+var VERSION = "8.39.3";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -11380,6 +11380,35 @@ async function withRestoredCarrier(run3, request2) {
   }
 }
 
+// js/bridge/giveway.ts
+var Unsent = class extends Error {
+  answer;
+  constructor(answer4 = null) {
+    super("the knock left the return gate unsent");
+    this.answer = answer4;
+  }
+};
+async function givingWay(enter, knock2, held2 = () => null) {
+  for (; ; ) {
+    await awaitPreinitialize();
+    const before = held2();
+    if (before) {
+      await before;
+      continue;
+    }
+    try {
+      return await enter(async () => {
+        if (preinitializeWaiting() || held2()) throw new Unsent();
+        return knock2();
+      });
+    } catch (e) {
+      if (!(e instanceof Unsent)) throw e;
+      if (e.answer) return e.answer.value;
+      log("return gate: gave way unsent — this return waits outside the gate and comes again");
+    }
+  }
+}
+
 // js/bridge/returngate.ts
 var envMs = (name2, dflt) => {
   const v = Number(process.env[envName(name2)]);
@@ -11402,7 +11431,10 @@ async function probeOutcome(g2) {
 var gates = /* @__PURE__ */ new Map();
 var gateOf = (server2) => {
   let g2 = gates.get(server2);
-  if (!g2) gates.set(server2, g2 = { probe: null, waiting: 0, returns: 0, out: 0, turns: [] });
+  if (!g2) {
+    g2 = { probe: null, vacant: false, waiting: 0, returns: 0, out: 0, turns: [] };
+    gates.set(server2, g2);
+  }
   return g2;
 };
 async function turn(g2) {
@@ -11430,48 +11462,57 @@ async function knocked(g2, knock2) {
     done(g2);
   }
 }
+async function asProbe(g2, knock2) {
+  log("return gate: this session is the machine's probe");
+  g2.vacant = false;
+  const run3 = slot(g2).then(() => knocked(g2, knock2));
+  const over2 = (e) => {
+    g2.probe = null;
+    g2.vacant = e instanceof Unsent;
+    return e instanceof DownError ? e : null;
+  };
+  const outcome = g2.probe = run3.then(() => over2(null), over2);
+  try {
+    return await run3;
+  } finally {
+    await outcome;
+  }
+}
 async function throughGate(server2, knock2, kind2 = "return") {
   const g2 = gateOf(server2);
   if (kind2 === "tail") {
     const end = stayAt(() => 0);
     try {
-      await probeOutcome(g2);
+      while (g2.probe) await probeOutcome(g2);
+      if (g2.vacant) return await asProbe(g2, knock2);
       await turn(g2);
     } finally {
       end();
     }
     return knocked(g2, knock2);
   }
-  if (kind2 === "open" && !g2.probe && g2.waiting === 0 && g2.out < AT_ONCE) {
+  if (kind2 === "open" && !g2.probe && !g2.vacant && g2.waiting === 0 && g2.out < AT_ONCE) {
     g2.out++;
     return knocked(g2, knock2);
   }
-  if (kind2 === "return" && !g2.probe && g2.returns === 0) {
-    log("return gate: this session is the machine's probe");
-    g2.returns++;
-    const run3 = slot(g2).then(() => knocked(g2, knock2));
-    g2.probe = run3.then(
-      () => null,
-      (e) => e instanceof DownError ? e : null
-    );
-    try {
-      return await run3;
-    } finally {
-      await g2.probe;
-      g2.probe = null;
-      g2.returns--;
-    }
-  }
+  const first2 = kind2 === "return" && !g2.probe && g2.returns === 0;
   if (kind2 === "return") g2.returns++;
   const came = Date.now();
   try {
+    if (first2) return await asProbe(g2, knock2);
     g2.waiting++;
+    let waits = true;
     try {
       const forProbe = stayAt(() => kind2 === "return" ? drawnLater(g2) : 0);
       try {
-        await probeOutcome(g2);
+        while (g2.probe) await probeOutcome(g2);
       } finally {
         forProbe();
+      }
+      if (g2.vacant) {
+        g2.waiting--;
+        waits = false;
+        return await asProbe(g2, knock2);
       }
       if (kind2 === "return" || g2.waiting > AT_ONCE) {
         const window = Math.min(CAP_MS, STEP_MS * g2.waiting);
@@ -11492,7 +11533,7 @@ async function throughGate(server2, knock2, kind2 = "return") {
       const now2 = Date.now();
       log(`return gate: admitted after ${now2 - came} ms (waited for slot ${now2 - from} ms)`);
     } finally {
-      g2.waiting--;
+      if (waits) g2.waiting--;
     }
     return await knocked(g2, knock2);
   } finally {
@@ -12909,10 +12950,11 @@ var TellQueue = class {
   push(item) {
     if (this.stopped) return item.done(false, true);
     if (item.terminal) {
-      for (const waiting2 of this.items.splice(0)) waiting2.done(false);
+      const key3 = item.owner.door.key;
+      this.dropWhere((w14) => w14.owner.door.key === key3 || isCut(w14.owner.door.key));
       this.stopLooking();
-    }
-    this.items.push(item);
+      this.items.splice(this.items.filter((w14) => w14.terminal).length, 0, item);
+    } else this.items.push(item);
     this.drain();
   }
   /** Includes an in-flight tell from any predecessor door of this seat. */
@@ -12927,8 +12969,11 @@ var TellQueue = class {
   }
   /** A consumer left: its waiting messages are not delivered (their frames stay unmarked). */
   drop(owner) {
+    this.dropWhere((w14) => w14.owner === owner);
+  }
+  dropWhere(gone) {
     for (let i = this.items.length - 1; i >= 0; i--) {
-      if (this.items[i].owner !== owner) continue;
+      if (!gone(this.items[i])) continue;
       const [item] = this.items.splice(i, 1);
       item.done(false);
     }
@@ -14157,9 +14202,10 @@ function boardRead(realm2, karta, why, call = false) {
   const read6 = () => {
     if (!gone) return callTool(tool("channel"), { action: "list", realm: realm2, karta });
     log(`board read (${why}) not sent: its call was answered meanwhile`);
-    return Promise.resolve({ isError: true, text: "board read not sent: its call was answered" });
+    const value = { isError: true, text: "board read not sent: its call was answered" };
+    return Promise.reject(new Unsent({ value }));
   };
-  const gated2 = throughReturn(read6);
+  const gated2 = givingWay(throughReturn, read6);
   return call ? notPast(gated2, () => void (gone = true)) : gated2;
 }
 
@@ -17329,11 +17375,17 @@ var fragment2 = (tail2) => {
   const at3 = t.indexOf(" — ");
   return at3 < 0 ? "" : t.slice(at3 + 3);
 };
+var ACTIVE_MODES = {
+  epistemic_mode: "pratyakshita,anumita,pramanita,kalpita",
+  ontic_mode: "vartamana,anagata",
+  volitive_mode: "chanda,adhimoksha,upeksha"
+};
 async function activeRows(call, args) {
   const got = await call(tool("search"), {
     q: "",
     limit: LIMIT5,
     include_description: true,
+    ...ACTIVE_MODES,
     ...args
   });
   if (got.isError) return null;
@@ -17601,6 +17653,7 @@ ${options.narrow ? "narrow" : "wide"}`;
       q: "",
       node_type: "holon",
       attrs_filter: "kind:standards",
+      ...ACTIVE_MODES,
       limit: 10
     });
     if (holons.isError) return null;
@@ -17621,6 +17674,7 @@ ${options.narrow ? "narrow" : "wide"}`;
       q: "",
       node_type: "phenomenon",
       context_holon: `#${holonSeq}`,
+      ...ACTIVE_MODES,
       limit: LIMIT6,
       include_description: true
     });
@@ -20036,6 +20090,7 @@ function refuseUnbound(msg) {
 // js/bridge/registerlock.ts
 var tails2 = /* @__PURE__ */ new Map();
 var registerKey = (realm2, karta, name2) => `${String(realm2 ?? "").trim().toLowerCase()}|${normKarta(karta)}|${normName(name2)}`;
+var registerInFlight = (key3) => tails2.get(key3) ?? null;
 function oneRegisterAtATime(key3, send3) {
   const before = tails2.get(key3) ?? Promise.resolve();
   const run3 = before.then(send3);
@@ -20056,18 +20111,19 @@ var MAIN_SEAT = Object.freeze({ id: null, main: true });
 var markRefused = /* @__PURE__ */ new WeakSet();
 var secretaryRefused = /* @__PURE__ */ new WeakSet();
 var gateShut = (move2, seat2) => move2.stopped() ?? (endedSince(seatIdOf(seat2), move2.since) ? "the seat ended in this move" : null);
-async function returning(move2, seat2, send3, dropped) {
+async function returning(move2, seat2, key3, send3, dropped) {
   const go = () => {
     const shut = gateShut(move2, seat2) ?? (H2.parked ? "the seat was left meanwhile" : null);
     if (!shut) return send3();
     log(`register not sent: ${shut}`);
-    return Promise.resolve(dropped(shut));
+    return Promise.reject(new Unsent({ value: dropped(shut) }));
   };
-  if (move2.regate) {
-    await awaitPreinitialize();
-    return throughReturn(go);
-  }
-  return go();
+  const once = () => oneRegisterAtATime(key3, go);
+  if (move2.regate) return givingWay(throughReturn, once, () => registerInFlight(key3));
+  return once().catch((e) => {
+    if (e instanceof Unsent && e.answer) return e.answer.value;
+    throw e;
+  });
 }
 async function onceMoreIfRaced(first2, raced, claim, move2, seat2, again) {
   if (claim || !raced(first2)) return first2;
@@ -20084,10 +20140,10 @@ async function registerByCall(move2, seat2, args) {
   if (shut) return { isError: true, text: shut };
   const sent = { ...args };
   const key3 = registerKey(sent.realm, sent.karta, sent.name);
-  const send3 = () => oneRegisterAtATime(key3, () => callTool(tool("channel"), { ...sent, action: "register" }));
+  const send3 = () => callTool(tool("channel"), { ...sent, action: "register" });
   const claim = !!(args.spawned_for || launchBasis(args));
   const raced = (a) => a.isError && racedOpening(a.refusal);
-  const gated2 = () => returning(move2, seat2, send3, (text13) => ({ isError: true, text: text13 }));
+  const gated2 = () => returning(move2, seat2, key3, send3, (text13) => ({ isError: true, text: text13 }));
   const once = async () => onceMoreIfRaced(await gated2(), raced, claim, move2, seat2, gated2);
   let ans = await once();
   if (settleSecretary(sent, !ans.isError, ans.structured, ans.text, ans.refusal?.rule)) {
@@ -20101,8 +20157,8 @@ async function registerByCall(move2, seat2, args) {
 async function registerRaw(move2, seat2, place, freshSkills) {
   if (gateShut(move2, seat2) || claimRefusal()) return null;
   const key3 = registerKey(place?.realm, place?.karta, place?.name);
-  const send3 = () => oneRegisterAtATime(key3, () => postRegister(place, freshSkills));
-  const gated2 = () => returning(move2, seat2, send3, () => null);
+  const send3 = () => postRegister(place, freshSkills);
+  const gated2 = () => returning(move2, seat2, key3, send3, () => null);
   const first2 = await gated2();
   const claim = !!registeredBasis(place ?? {}).spawned_for;
   const raced = (m) => !!m?.result?.isError && racedOpening(refusalOf(m));

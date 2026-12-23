@@ -605,7 +605,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.39.2";
+var VERSION = "8.39.3";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/absorb.ts
@@ -8633,10 +8633,11 @@ var TellQueue = class {
   push(item) {
     if (this.stopped) return item.done(false, true);
     if (item.terminal) {
-      for (const waiting2 of this.items.splice(0)) waiting2.done(false);
+      const key3 = item.owner.door.key;
+      this.dropWhere((w) => w.owner.door.key === key3 || isCut(w.owner.door.key));
       this.stopLooking();
-    }
-    this.items.push(item);
+      this.items.splice(this.items.filter((w) => w.terminal).length, 0, item);
+    } else this.items.push(item);
     this.drain();
   }
   /** Includes an in-flight tell from any predecessor door of this seat. */
@@ -8651,8 +8652,11 @@ var TellQueue = class {
   }
   /** A consumer left: its waiting messages are not delivered (their frames stay unmarked). */
   drop(owner) {
+    this.dropWhere((w) => w.owner === owner);
+  }
+  dropWhere(gone) {
     for (let i = this.items.length - 1; i >= 0; i--) {
-      if (this.items[i].owner !== owner) continue;
+      if (!gone(this.items[i])) continue;
       const [item] = this.items.splice(i, 1);
       item.done(false);
     }
@@ -10300,6 +10304,15 @@ async function withRestoredCarrier(run2, request) {
   }
 }
 
+// js/bridge/giveway.ts
+var Unsent = class extends Error {
+  answer;
+  constructor(answer2 = null) {
+    super("the knock left the return gate unsent");
+    this.answer = answer2;
+  }
+};
+
 // js/bridge/returngate.ts
 var envMs = (name, dflt) => {
   const v = Number(process.env[envName(name)]);
@@ -10322,7 +10335,10 @@ async function probeOutcome(g2) {
 var gates = /* @__PURE__ */ new Map();
 var gateOf = (server3) => {
   let g2 = gates.get(server3);
-  if (!g2) gates.set(server3, g2 = { probe: null, waiting: 0, returns: 0, out: 0, turns: [] });
+  if (!g2) {
+    g2 = { probe: null, vacant: false, waiting: 0, returns: 0, out: 0, turns: [] };
+    gates.set(server3, g2);
+  }
   return g2;
 };
 async function turn(g2) {
@@ -10350,48 +10366,57 @@ async function knocked(g2, knock) {
     done(g2);
   }
 }
+async function asProbe(g2, knock) {
+  log("return gate: this session is the machine's probe");
+  g2.vacant = false;
+  const run2 = slot(g2).then(() => knocked(g2, knock));
+  const over = (e) => {
+    g2.probe = null;
+    g2.vacant = e instanceof Unsent;
+    return e instanceof DownError ? e : null;
+  };
+  const outcome2 = g2.probe = run2.then(() => over(null), over);
+  try {
+    return await run2;
+  } finally {
+    await outcome2;
+  }
+}
 async function throughGate(server3, knock, kind2 = "return") {
   const g2 = gateOf(server3);
   if (kind2 === "tail") {
     const end = stayAt(() => 0);
     try {
-      await probeOutcome(g2);
+      while (g2.probe) await probeOutcome(g2);
+      if (g2.vacant) return await asProbe(g2, knock);
       await turn(g2);
     } finally {
       end();
     }
     return knocked(g2, knock);
   }
-  if (kind2 === "open" && !g2.probe && g2.waiting === 0 && g2.out < AT_ONCE) {
+  if (kind2 === "open" && !g2.probe && !g2.vacant && g2.waiting === 0 && g2.out < AT_ONCE) {
     g2.out++;
     return knocked(g2, knock);
   }
-  if (kind2 === "return" && !g2.probe && g2.returns === 0) {
-    log("return gate: this session is the machine's probe");
-    g2.returns++;
-    const run2 = slot(g2).then(() => knocked(g2, knock));
-    g2.probe = run2.then(
-      () => null,
-      (e) => e instanceof DownError ? e : null
-    );
-    try {
-      return await run2;
-    } finally {
-      await g2.probe;
-      g2.probe = null;
-      g2.returns--;
-    }
-  }
+  const first = kind2 === "return" && !g2.probe && g2.returns === 0;
   if (kind2 === "return") g2.returns++;
   const came = Date.now();
   try {
+    if (first) return await asProbe(g2, knock);
     g2.waiting++;
+    let waits = true;
     try {
       const forProbe = stayAt(() => kind2 === "return" ? drawnLater(g2) : 0);
       try {
-        await probeOutcome(g2);
+        while (g2.probe) await probeOutcome(g2);
       } finally {
         forProbe();
+      }
+      if (g2.vacant) {
+        g2.waiting--;
+        waits = false;
+        return await asProbe(g2, knock);
       }
       if (kind2 === "return" || g2.waiting > AT_ONCE) {
         const window = Math.min(CAP_MS, STEP_MS * g2.waiting);
@@ -10412,7 +10437,7 @@ async function throughGate(server3, knock, kind2 = "return") {
       const now2 = Date.now();
       log(`return gate: admitted after ${now2 - came} ms (waited for slot ${now2 - from} ms)`);
     } finally {
-      g2.waiting--;
+      if (waits) g2.waiting--;
     }
     return await knocked(g2, knock);
   } finally {
@@ -13185,11 +13210,17 @@ var fragment2 = (tail2) => {
   const at3 = t.indexOf(" — ");
   return at3 < 0 ? "" : t.slice(at3 + 3);
 };
+var ACTIVE_MODES = {
+  epistemic_mode: "pratyakshita,anumita,pramanita,kalpita",
+  ontic_mode: "vartamana,anagata",
+  volitive_mode: "chanda,adhimoksha,upeksha"
+};
 async function activeRows(call, args) {
   const got = await call(tool("search"), {
     q: "",
     limit: LIMIT4,
     include_description: true,
+    ...ACTIVE_MODES,
     ...args
   });
   if (got.isError) return null;
@@ -13400,6 +13431,7 @@ ${options.narrow ? "narrow" : "wide"}`;
       q: "",
       node_type: "holon",
       attrs_filter: "kind:standards",
+      ...ACTIVE_MODES,
       limit: 10
     });
     if (holons.isError) return null;
@@ -13420,6 +13452,7 @@ ${options.narrow ? "narrow" : "wide"}`;
       q: "",
       node_type: "phenomenon",
       context_holon: `#${holonSeq}`,
+      ...ACTIVE_MODES,
       limit: LIMIT5,
       include_description: true
     });
