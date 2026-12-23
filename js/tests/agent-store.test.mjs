@@ -62,7 +62,7 @@ test("past the term only a changed or a new node's card is read; a gone one leav
     { seq: 1, v: 1, slice: "agents" },
     { seq: 2, v: 1, slice: "agents" },
   ]);
-  const store = createAgentStore({ now: () => now, ttlMs: 10 });
+  const store = createAgentStore({ now: () => now, ttlMs: 10, staleMs: 0 });
   await store.read(g.call, HOLON);
   g.nodes = [
     { seq: 2, v: 2, slice: "agents", body: "Новое" },
@@ -78,7 +78,7 @@ test("past the term only a changed or a new node's card is read; a gone one leav
 test("a graph that does not answer leaves the former records; with none it says unread", async () => {
   let now = 0;
   const g = graph([{ seq: 1, v: 1, slice: "agents" }]);
-  const store = createAgentStore({ now: () => now, ttlMs: 10, retryMs: 5 });
+  const store = createAgentStore({ now: () => now, ttlMs: 10, retryMs: 5, staleMs: 0 });
   g.down = true;
   assert.equal(await store.read(g.call, HOLON), null);
   g.down = false;
@@ -132,4 +132,20 @@ test("each source asks for its own; the pages are read to the end", async () => 
   ]);
   const norms = await store.read(std.call, { kind: "standards", realm: "@acme/a", holon: "9" });
   assert.deepEqual(seqs(norms).sort(), ["1", "2"]);
+});
+
+test("past the term the former records answer at once, the new ones the next time", async () => {
+  let now = 0;
+  const g = graph([{ seq: 1, v: 1, slice: "agents" }]);
+  const store = createAgentStore({ now: () => now, ttlMs: 10, staleMs: 100 });
+  await store.read(g.call, HOLON);
+  g.nodes = [{ seq: 2, v: 1, slice: "agents" }];
+  now = 11;
+  assert.deepEqual(seqs(await store.read(g.call, HOLON)), ["1"]);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(seqs(await store.read(g.call, HOLON)), ["2"]);
+  // Too old to stand for the present: the read is waited for.
+  g.nodes = [{ seq: 3, v: 1, slice: "agents" }];
+  now = 500;
+  assert.deepEqual(seqs(await store.read(g.call, HOLON)), ["3"]);
 });

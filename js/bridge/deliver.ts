@@ -76,7 +76,7 @@ import { withCallOrigin } from "./seatorigin.ts";
 import { localServiceSlice } from "./serviceslice.ts";
 import { refreshSkills } from "./skillrefresh.ts";
 import { rememberBasis } from "./spawned-for.ts";
-import { haltForStage, withWaiting } from "./stagegate.ts";
+import { haltForStage, localStage, withWaiting } from "./stagegate.ts";
 import { isStandCall } from "./stand.ts";
 import { resumeByOrigin, seedReturnHandshake, standForHarness } from "./standdelivery.ts";
 import { ensureStanding, isUnattributed, noteStanding, replyText } from "./standing.ts";
@@ -134,6 +134,7 @@ const LOCAL = [
   localHints,
   localContextRestored,
   localServiceSlice,
+  localStage,
 ];
 async function deliverOne(
   msg: JsonRpcMessage,

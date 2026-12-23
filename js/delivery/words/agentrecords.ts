@@ -15,6 +15,8 @@ export interface AgentRecordsWords {
   halted: () => string;
   /** Записи правки приходят после неё. */
   after: () => string;
+  /** Харнес остановить вызов не даёт: слово пришло после действия. */
+  late: () => string;
 }
 
 const RU: Record<Stage, string> = {
@@ -49,6 +51,7 @@ export const AGENT_RECORDS: Readonly<Record<Lang, AgentRecordsWords>> = {
     left: (n) => `Ещё записей этого этапа: ${n} — придут со следующим словом моста.`,
     halted: () => "Вызов не исполнен: прочти правила выше и повтори его. Второй раз он пройдёт.",
     after: () => "Правка уже сделана: сверь её с правилами выше.",
+    late: () => "Действие уже сделано: сверь его с правилами выше и поправь, если разошлось.",
   },
   en: {
     mark: () => "Iskron · rules of the stage:",
@@ -59,5 +62,7 @@ export const AGENT_RECORDS: Readonly<Record<Lang, AgentRecordsWords>> = {
     halted: () =>
       "The call was not made: read the rules above and repeat it. It will pass next time.",
     after: () => "The edit is already made: check it against the rules above.",
+    late: () =>
+      "The action is already done: check it against the rules above and mend what differs.",
   },
 };

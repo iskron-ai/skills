@@ -38,7 +38,7 @@ import { eraOf, HOLD_RECORD_MAX_AGE_MS, holdRecordsWhere } from "./holdrecord.ts
 import { beginHandover, beginSessionHandover, H } from "./holdstate.ts";
 import { freshBearer, refreshFilePat } from "./hot-config.ts";
 import { foldInto } from "./journal-fold.ts";
-import { handleDaemonHook } from "./lifecycle-hook-host.ts";
+import { answerDaemonHook } from "./lifecycle-hook-host.ts";
 import { openOrchestra, orchestraLeading, orchestraServe } from "./orchestra.ts";
 import { seatNotify } from "./orchestra-notify-seat.ts";
 import { flushRefusals } from "./orchestra-refusal-store.ts";
@@ -253,7 +253,7 @@ export async function daemonMain(argv: string[]): Promise<void> {
     }),
     hook: (req) => (
       refreshFilePat(),
-      handleDaemonHook(engines, (id) => attached.has(id), authDir, req)
+      answerDaemonHook(engines, (id) => attached.has(id), authDir, req)
     ),
     draining: () => draining,
     // A pause asked during handover becomes a harness pause (suspend.ts), not a refusal.

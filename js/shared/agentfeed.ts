@@ -58,6 +58,22 @@ export function createFeed(store: AgentStore, now: () => number = Date.now): Fee
     const key = `${realm}#${holon}`;
     const had = chains.get(key);
     if (had && now() < had.until) return had.sources;
+    // The former chain answers at once and is read anew beside: holons move rarely.
+    if (had) {
+      had.until = now() + CHAIN_RETRY_MS;
+      void readChain(call, realm, holon, key);
+      return had.sources;
+    }
+    return readChain(call, realm, holon, key);
+  }
+
+  async function readChain(
+    call: MindCall,
+    realm: string,
+    holon: string,
+    key: string,
+  ): Promise<Source[]> {
+    const had = chains.get(key);
     const quiet = () => ({ isError: true, text: "" });
     const [card, norms] = await Promise.all([
       call(tool("look"), { realm, node_id: `#${holon}`, breadcrumb: true }).catch(quiet),

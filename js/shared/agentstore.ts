@@ -27,12 +27,16 @@ const MAX_PAGES = 10;
 const PARALLEL = 4;
 const TTL_MS = 10 * 60_000;
 const RETRY_MS = 60_000;
+/** Past the term the former records still answer at once while they are read anew: a hook waits 300 ms. */
+const STALE_MS = 60 * 60_000;
 
 type Seen = Map<string, { version: number; record: AgentRecord | null; touched: string[] }>;
 interface Entry {
   records: AgentRecord[] | null;
   seen: Seen;
   until: number;
+  /** The last read was whole: a half-read one is waited for, never served as the former. */
+  whole: boolean;
   flight: Promise<AgentRecord[] | null> | null;
 }
 
@@ -85,7 +89,7 @@ const phenomena = (call: MindCall, s: Source): Promise<[string, number][]> =>
   listed(call, s.realm, { ...scopeOf(s), node_type: "phenomenon" });
 
 export function createAgentStore(
-  o: { now?: () => number; ttlMs?: number; retryMs?: number } = {},
+  o: { now?: () => number; ttlMs?: number; retryMs?: number; staleMs?: number } = {},
 ): AgentStore {
   const now = o.now ?? Date.now;
   const entries = new Map<string, Entry>();
@@ -131,6 +135,7 @@ export function createAgentStore(
     } catch {
       whole = false;
     }
+    e.whole = whole;
     e.until = now() + (whole ? (o.ttlMs ?? TTL_MS) : (o.retryMs ?? RETRY_MS));
     return e.records;
   }
@@ -140,16 +145,22 @@ export function createAgentStore(
       const key = [s.kind, s.realm, s.holon ?? "", s.own ? "own" : "all"].join("\n");
       let e = entries.get(key);
       if (!e) {
-        e = { records: null, seen: new Map(), until: Number.NEGATIVE_INFINITY, flight: null };
+        e = {
+          records: null,
+          seen: new Map(),
+          until: Number.NEGATIVE_INFINITY,
+          whole: false,
+          flight: null,
+        };
         entries.set(key, e);
       }
-      if (e.flight) return e.flight;
-      if (now() < e.until) return e.records;
       const entry = e;
-      entry.flight = refresh(call, s, entry).finally(() => {
-        entry.flight = null;
-      });
-      return entry.flight;
+      const stale = entry.whole && now() < entry.until + (o.staleMs ?? STALE_MS);
+      if (!entry.flight && now() >= entry.until)
+        entry.flight = refresh(call, s, entry).finally(() => {
+          entry.flight = null;
+        });
+      return entry.flight && !stale ? entry.flight : entry.records;
     },
   };
 }

@@ -84,7 +84,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   });
   // The session rituals by the repository's cover: start word, memory guard, push and merge (rites.ts).
   // rootOf — the hidden-skill fence is the root session's alone (#13267).
-  const rites = createRites(ctx, authDir, rootOf);
+  const rites = createRites(ctx, authDir, rootOf, (s) => half.bridgeOf(s));
   // A frame's turn that left its word in the console is woken once (turnend.ts, #9342) — unless
   // the cover's rituals field leaves `turn` out.
   const turns = createTurnEnds(ctx, {
