@@ -67,7 +67,7 @@ export const AGENT_RECORDS: Readonly<Record<Lang, AgentRecordsWords>> = {
     unread: (holons, mind) =>
       `Искрон · правила не прочитаны: ${[holons && `контур ${holons}`, mind && "личный граф человека"].filter(Boolean).join(", ")} — мост прочтёт их к следующему слову, работа идёт без них.`,
     noAnswer: () =>
-      "Искрон: мост не отдал правил проекта и человека. Скажи об этом человеку: мост, вероятно, старше плагина — нужны обновление (`node ~/.iskron-bridge/iskron-bridge.mjs update`) и перезапуск сессии. До того правила несёт ответ `iskron_stand` на твоём месте.",
+      "Искрон: мост не отдал правил проекта и человека. Скажи об этом человеку: мост, вероятно, старше плагина — нужны обновление (`node ~/.iskron-bridge/iskron-bridge.mjs update`) и перезапуск сессии. До того правила проекта прочти в графе сам: записи с признаком `slice:agents` в контуре `holon` из `.iskron.yaml`.",
     absent: () =>
       "Искрон · правила человека: личная память не готова (нет своего графа mind) — личных правил нет.",
     repeated: () =>
@@ -89,7 +89,7 @@ export const AGENT_RECORDS: Readonly<Record<Lang, AgentRecordsWords>> = {
     unread: (holons, mind) =>
       `Iskron · rules not read: ${[holons && `holon ${holons}`, mind && "the human's own graph"].filter(Boolean).join(", ")} — the bridge reads them for its next word; the work goes on without them.`,
     noAnswer: () =>
-      "Iskron: the bridge gave no rules of the project and the human. Tell the human: the bridge is probably older than the plugin — an update (`node ~/.iskron-bridge/iskron-bridge.mjs update`) and a restart of the session are needed. Until then the answer of `iskron_stand` on your seat carries the rules.",
+      "Iskron: the bridge gave no rules of the project and the human. Tell the human: the bridge is probably older than the plugin — an update (`node ~/.iskron-bridge/iskron-bridge.mjs update`) and a restart of the session are needed. Until then read the project's rules in the graph yourself: the records marked `slice:agents` in the `holon` of `.iskron.yaml`.",
     absent: () =>
       "Iskron · rules of the human: personal memory is not ready (no own mind graph) — no personal rules.",
     repeated: () =>
