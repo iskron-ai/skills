@@ -10,6 +10,7 @@ import { ORCHESTRA, type OrchestraWords } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import type { OpenOrder } from "./demand-rows.ts";
 import { archiveEndedBb } from "./orchestra-bb-proc.ts";
+import { relaunchBb } from "./orchestra-bb-relaunch.ts";
 import { readDemands, type TactInvites } from "./orchestra-demands.ts";
 import { dormantFromEnds, stepDormant } from "./orchestra-dsh-dormant.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
@@ -134,10 +135,16 @@ export function leadAct(
       const canon = realmCanon(base, token);
       const account = accountOfLaunchers(launchers);
       const post = refuseCall(base, token);
+      const take = takeCall(base, token);
+      const role = (row: Record<string, unknown>): Promise<string | null> =>
+        roleRefusal(base, token, row, Object.values(runs));
       // A frozen graph's live rows still hold their launchers' limit slots: in sight while
       // raising (never written — out of this view's delta), out of sight again after it.
       for (const [key, r] of frozen) runs[key] ??= r;
       try {
+        // A bb launch that failed after its take goes again by its own row, before any new call.
+        const gates = { ls: launchers, role, canon, take, led };
+        said.push(...(await relaunchBb(authDir, runs, gates, unread, gone)));
         said.push(
           ...(await raiseRows(
             authDir,
@@ -145,9 +152,9 @@ export function leadAct(
             launchers,
             runs,
             canon,
-            (row) => roleRefusal(base, token, row, Object.values(runs)),
+            role,
             gone,
-            takeCall(base, token),
+            take,
             caseRefuser(account, post, authDir, base),
           )),
         );

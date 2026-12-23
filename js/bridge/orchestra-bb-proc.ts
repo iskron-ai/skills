@@ -14,9 +14,10 @@ import { freshLife } from "./orchestra-own-slept.ts";
 import { homeLine, homeOf } from "./orchestra-raise-gates.ts";
 import { readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
 import { rememberRuns } from "./orchestra-runs-delta.ts";
-import { dropUnlaunched } from "./orchestra-tree-drop.ts";
 
 const STARTUP_GRACE_MS = 15_000;
+/** Failed launches of one taken call that end it. */
+export const LAUNCH_TRIES = 3;
 
 interface ShownThread {
   id?: string;
@@ -44,6 +45,34 @@ function parseThread(raw: string): ShownThread | null {
   }
 }
 
+/** The thread's title: names the call, so a launch whose answer was lost is found by it. */
+export const bbTitle = (r: Run): string =>
+  `${r.realm} #${r.karta} (${r.room.slice(0, 8)}#${r.invite})`;
+
+/** The launch did not happen: the taken call's row and tree stay, and the next tact launches the
+ * row again (orchestra-bb-relaunch.ts) — the queue no longer hands a taken call out (#13826). */
+export function unlaunchedBb(
+  authDir: string,
+  runs: Record<string, Run>,
+  key: string,
+  why: string,
+  by?: { project: string; provider: string; bin?: string; unsure?: boolean },
+): string {
+  const run = runs[key];
+  const past = run.relaunch;
+  delete run.bb;
+  run.state = "preparing";
+  run.why = why;
+  const fails = (past?.fails ?? 0) + 1;
+  run.relaunch = {
+    ...(by ?? past ?? { project: "", provider: "" }),
+    fails,
+    taken: past?.taken ?? run.at,
+  };
+  writeRuns(authDir, runs);
+  return fails < LAUNCH_TRIES ? `${why}, retry` : why;
+}
+
 export async function launchBb(
   authDir: string,
   runs: Record<string, Run>,
@@ -55,21 +84,10 @@ export async function launchBb(
 ): Promise<string> {
   const run = runs[key];
   const bin = bbBin(spec.bin);
-  if (!bin) {
-    const kept = await dropUnlaunched(authDir, runs, key);
-    if (!kept) return "bb_missing, retry";
-    run.state = "ambiguity";
-    run.why = kept;
-    writeRuns(authDir, runs);
-    return `bb_missing, ${kept}`;
-  }
+  const by = { project, provider: spec.provider, ...(spec.bin ? { bin: spec.bin } : {}) };
+  if (!bin) return unlaunchedBb(authDir, runs, key, "bb_missing", by);
   // Persist run.bb before spawning so a fast agent stand inside run.worktree sees its pair at once.
-  run.bb = {
-    provider: spec.provider,
-    project,
-    ...(spec.bin ? { bin: spec.bin } : {}),
-    dispatched_at: new Date().toISOString(),
-  };
+  run.bb = { ...by, dispatched_at: new Date().toISOString() };
   writeRuns(authDir, runs);
   const home = !!homeOf(own, run.realm, run.karta);
   const pair = { invite: run.invite, room: run.room, ...(home ? { karta: run.karta } : {}) };
@@ -78,10 +96,9 @@ export async function launchBb(
     run.harness === "opencode"
       ? `${SPAWN_LINE} ${JSON.stringify(pair)}\n${brief}`
       : `${homeLine(own, run)}${brief}`;
-  const title = `${run.realm} #${run.karta} (${run.room.slice(0, 8)}#${run.invite})`;
   const res = await bbRun(
     bin,
-    bbSpawnArgv(spec, project, run.worktree, run.model, title),
+    bbSpawnArgv(spec, project, run.worktree, run.model, bbTitle(run)),
     prompt,
     60_000,
   );
@@ -116,6 +133,9 @@ export async function launchBb(
     };
     target.state =
       target.state === "stopping" ? "stopping" : target.standing_id ? "raised" : "launched";
+    // An earlier failure of this launch is over.
+    delete target.why;
+    delete target.relaunch;
     writeRuns(authDir, targetRuns);
     syncCaller();
     return "launched";
@@ -132,14 +152,13 @@ export async function launchBb(
     syncCaller();
     return target.why;
   }
-  delete run.bb;
-  const kept = await dropUnlaunched(authDir, runs, key);
-  const why = `bb_spawn_failed_${res.code}`;
-  if (!kept) return `${why}, retry`;
-  run.state = "ambiguity";
-  run.why = `${why}, ${kept}`;
-  writeRuns(authDir, runs);
-  return run.why;
+  // No thread for certain: the CLI did not start, bb was not reached, or bb refused the request.
+  const sure =
+    typeof res.code === "string" || /ECONNREFUSED|HTTP 4\d\d/.test(`${res.out}\n${res.err}`);
+  return unlaunchedBb(authDir, runs, key, `bb_spawn_failed_${res.code}`, {
+    ...by,
+    ...(sure ? {} : { unsure: true }),
+  });
 }
 
 export async function wakeBb(
