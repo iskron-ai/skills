@@ -606,7 +606,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.41.0";
+var VERSION = "8.41.1";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/absorb.ts
@@ -14960,7 +14960,7 @@ function slotMapOf(raw) {
     const s = slotOf(map[key3]);
     if (s) parsed[key3] = s;
   }
-  return Object.keys(parsed).length > 0 ? parsed : void 0;
+  return parsed;
 }
 function companionProfileOf(v) {
   const x = rowOf(v);
@@ -14989,8 +14989,8 @@ function completeChat(base, body, init) {
 
 // js/bridge/oracle-slots.ts
 function personalByokOf(slot2) {
-  if (slot2?.backup_model && isPersonalByokModel(slot2.backup_model)) return slot2.backup_model;
   if (slot2?.model && isPersonalByokModel(slot2.model)) return slot2.model;
+  if (slot2?.backup_model && isPersonalByokModel(slot2.backup_model)) return slot2.backup_model;
   return null;
 }
 function slotPairFor(profile, tier, usageSource) {
