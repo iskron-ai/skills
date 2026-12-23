@@ -145,7 +145,7 @@ for (const [client, plugin, command] of [
       assert.match(first, /SKILLS BEHIND/);
       assert.ok(first.includes("0.1.0") && first.includes(version), first);
       assert.ok(first.includes(command), first);
-      assert.doesNotMatch(first, /npx/);
+      assert.doesNotMatch(first, /\bnpx\b/); // a temporary name may hold the letters
       assert.match(first, /not updated/);
       const key = response.result.structuredContent.key;
       const returned = await rpc(link, "iskron/resume", { key }, 3);
@@ -159,7 +159,7 @@ test("skills catchup: fork refuses canonical updater and names source", async ()
     const first = text(response).split("\n")[0];
     assert.match(first, /SKILLS BEHIND.*someone\/fork.*not updated/);
     assert.match(first, /doctor/);
-    assert.doesNotMatch(first, /npx|mjs update/);
+    assert.doesNotMatch(first, /\bnpx\b|mjs update/);
   });
 });
 
@@ -244,6 +244,6 @@ test("skills catchup: unknown source ownership refuses a canonical updater", asy
   await fixture("opencode-iskron", "0.1.0", null, false, async ({ response }) => {
     const first = text(response).split("\n")[0];
     assert.match(first, /source ownership is not proven.*not updated/);
-    assert.doesNotMatch(first, /npx|mjs update/);
+    assert.doesNotMatch(first, /\bnpx\b|mjs update/);
   });
 });

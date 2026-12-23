@@ -56,28 +56,35 @@ Check the network or the proxy and run the same command again.
     $request.GetResponse()
   }
 
-  $node = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-  if (-not $node) { Stop-Install $words[2] $words[5] }
-  try { $version = [string](& $node.Source -p process.versions.node) } catch { $version = '' }
-  if ($version -notmatch '^(\d+)\.') { Stop-Install $words[3] $words[5] }
-  if ([int]$Matches[1] -lt 22) { Stop-Install ($words[4] -f $version) $words[5] }
-
-  # The releases page redirects to the latest tag; GitHub's API would count requests per address.
-  $to = ''
-  $cause = $null
-  try {
-    $response = Open-Url $page $false
-    $to = [string]$response.Headers['Location']
-    $response.Close()
-  } catch { $cause = $_ }
-  if ($to -notmatch '/releases/tag/(v\d+\.\d+\.\d+[0-9A-Za-z.-]*)$') {
-    Stop-Install ($words[6] -f $page) $words[8] $cause
-  }
-  $url = "$raw/$($Matches[1])/skills/establish-mcp/scripts/iskron.mjs"
-
-  $dir = Join-Path ([IO.Path]::GetTempPath()) ('iskron-install.' + [Guid]::NewGuid().ToString('N'))
+  # The bridge speaks UTF-8, and redirected words go through this console's encoding.
+  $dir = $null
   $encoding = $null
   try {
+    try {
+      $encoding = [Console]::OutputEncoding
+      [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+    } catch { $encoding = $null }
+
+    $node = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $node) { Stop-Install $words[2] $words[5] }
+    try { $version = [string](& $node.Source -p process.versions.node) } catch { $version = '' }
+    if ($version -notmatch '^(\d+)\.') { Stop-Install $words[3] $words[5] }
+    if ([int]$Matches[1] -lt 22) { Stop-Install ($words[4] -f $version) $words[5] }
+
+    # The releases page redirects to the latest tag; GitHub's API would count requests per address.
+    $to = ''
+    $cause = $null
+    try {
+      $response = Open-Url $page $false
+      $to = [string]$response.Headers['Location']
+      $response.Close()
+    } catch { $cause = $_ }
+    if ($to -notmatch '/releases/tag/(v\d+\.\d+\.\d+[0-9A-Za-z.-]*)$') {
+      Stop-Install ($words[6] -f $page) $words[8] $cause
+    }
+    $url = "$raw/$($Matches[1])/skills/establish-mcp/scripts/iskron.mjs"
+
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ('iskron-install.' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $dir | Out-Null
     $file = Join-Path $dir 'iskron.mjs'
     try {
@@ -89,16 +96,11 @@ Check the network or the proxy and run the same command again.
       $have = (Get-Item -LiteralPath $file).Length
       if ($size -ge 0 -and $have -ne $size) { throw "$have / $size" }
     } catch { Stop-Install ($words[7] -f $url) $words[8] $_ }
-    # The bridge speaks UTF-8, and under `iex` its words come through this console's encoding.
-    try {
-      $encoding = [Console]::OutputEncoding
-      [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
-    } catch { $encoding = $null }
     & $node.Source $file install @flags
     $code = $LASTEXITCODE
   } finally {
     if ($encoding) { [Console]::OutputEncoding = $encoding }
-    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    if ($dir) { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
   }
   if ($code -ne 0) { throw "Iskron install: code $code" }
 } @args }

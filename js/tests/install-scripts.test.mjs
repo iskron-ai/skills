@@ -168,9 +168,11 @@ for (const shell of SHELLS.filter((s) => s.kind === "sh")) {
       refused(await s.run(), /latest release/, NETWORK);
     });
 
-  scene(shell, "neither curl nor wget", { without: ["curl", "wget"] }, async (s) => {
-    refused(await s.run(), /neither curl nor wget/, /Install curl/);
-  });
+  // BusyBox's shell may carry a wget of its own, whatever PATH holds.
+  if (!shell.args.length)
+    scene(shell, "neither curl nor wget", { without: ["curl", "wget"] }, async (s) => {
+      refused(await s.run(), /neither curl nor wget/, /Install curl/);
+    });
 
   scene(shell, "interrupted in the middle of the download", {}, async (s) => {
     s.source.file = "stuck";
