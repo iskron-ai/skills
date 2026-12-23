@@ -30,13 +30,13 @@ function told(r: LayResult): string[] {
     lines.push(w.newer(r.root, stands ?? "?", r.version));
   else if (r.version)
     lines.push(
-      r.written.length ? w.laid(r.root, r.version, list(r.written)) : w.current(r.root, r.version),
+      r.updated ? w.laid(r.root, r.version, list(r.written)) : w.current(r.root, r.version),
     );
   else if (!r.removed.length) lines.push(w.nothingOurs(r.root));
   if (r.adopted.length && r.version) lines.push(w.adopted(r.adopted.length));
   if (r.removed.length) lines.push(w.removed(list(r.removed)));
   if (r.edited.length) lines.push(w.edited(list(r.edited)));
-  if (r.written.length) lines.push(w.newSession());
+  if (r.version && r.updated) lines.push(w.newSession());
   return lines;
 }
 

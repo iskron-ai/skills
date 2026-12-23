@@ -23,7 +23,7 @@ interface SkillCatchupWords {
   foreign: (root: string, installed: string, target: string, names: string) => string;
   /**
    * reread — сменился хоть один текст, который читает агент; edited — изменены человеком и
-   * оставлены.
+   * оставлены. installed равен target — прежний номер потерян вместе с прерванной укладкой.
    */
   updated: (
     root: string,
@@ -43,7 +43,7 @@ export const SKILL_CATCHUP: Readonly<Record<Lang, SkillCatchupWords>> = {
     foreign: (root, installed, target, names) =>
       `SKILLS BEHIND: ${JSON.stringify(root)} v${installed} < bridge v${target}; not updated, nothing was written: directories this delivery did not lay hold the names ${names}. Tell the person: whether to rename or remove them is theirs to decide; the bridge tries again at the next stand.`,
     updated: (root, installed, target, stamp, reread, removed, edited) =>
-      `SKILLS UPDATED: ${JSON.stringify(root)} v${installed} → v${target}, stamp ${stamp}; ` +
+      `SKILLS UPDATED: ${JSON.stringify(root)} ${installed === target ? `the interrupted laying of v${target} is finished` : `v${installed} → v${target}`}, stamp ${stamp}; ` +
       `${reread ? "reread the entry and role skills now: disk installation is not loaded context." : "their texts did not change, no rereading is needed."}` +
       `${removed ? ` Retired names removed: ${removed}.` : ""}` +
       `${edited ? ` Changed on this machine and left as they are: ${edited}.` : ""}`,
@@ -64,7 +64,7 @@ export const SKILL_CATCHUP: Readonly<Record<Lang, SkillCatchupWords>> = {
     foreign: (root, installed, target, names) =>
       `СКИЛЛЫ ОТСТАЛИ: ${JSON.stringify(root)} v${installed} < мост v${target}; не обновлено, ничего не записано: имена ${names} заняты каталогами, которых эта поставка не клала. Скажи человеку: переименовать или убрать их решает он; мост попробует снова при следующем занятии места.`,
     updated: (root, installed, target, stamp, reread, removed, edited) =>
-      `СКИЛЛЫ ОБНОВЛЕНЫ: ${JSON.stringify(root)} v${installed} → v${target}, штамп ${stamp}; ` +
+      `СКИЛЛЫ ОБНОВЛЕНЫ: ${JSON.stringify(root)} ${installed === target ? `закончена прерванная укладка v${target}` : `v${installed} → v${target}`}, штамп ${stamp}; ` +
       `${reread ? "перечитай дверь и скилл роли сейчас: установка на диске не означает загрузку в контекст." : "тексты прежние, перечитывать не нужно."}` +
       `${removed ? ` Снятые из набора убраны: ${removed}.` : ""}` +
       `${edited ? ` Изменены на этой машине и оставлены как есть: ${edited}.` : ""}`,

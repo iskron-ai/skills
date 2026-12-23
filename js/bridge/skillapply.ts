@@ -75,7 +75,9 @@ export function apply(root: string, release: Release | null, platform: string): 
     if (release) {
       const { manifest, bytes } = release;
       if (!plan.write.every((n) => filesOf(manifest, n).every((p) => bytes.has(p)))) return null;
-      layRelease(root, release, plan.write, skills, done, stage);
+      // Begun before anything moves, a removal as well: a break anywhere is then seen by the next run.
+      if (plan.write.length + plan.remove.length)
+        layRelease(root, release, plan.write, skills, done, stage);
     }
     for (const name of plan.remove) {
       const links = linksOf(root, name);
@@ -121,7 +123,6 @@ function layRelease(
   done: Applied,
   stage: () => string,
 ): void {
-  if (!names.length) return;
   const { version } = manifest;
   mkdirSync(root, { recursive: true });
   const fresh = names.map((name) => ({

@@ -7,6 +7,7 @@ import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { SKILL_CATCHUP } from "../delivery/index.ts";
 import { connectSeam, helloFrame, patShaOf } from "../shared/seam.ts";
 import { seamSocketPath } from "../shared/seam-entrance.ts";
 import { startFakeNks } from "./fake-nks.mjs";
@@ -21,6 +22,7 @@ import {
   release,
   releaseSource,
   snapshot,
+  unfinish,
   VERSION,
   write,
 } from "./skill-release.mjs";
@@ -226,7 +228,13 @@ test("seat: a laying broken after its last replacement is still told, once", asy
     [OLD, NOW],
     async (s) => {
       const before = snapshot(s.root);
-      assert.match(first(await s.stand()), /^SKILLS UPDATED.*reread the entry/);
+      const word = first(await s.stand());
+      assert.match(word, /^SKILLS UPDATED.*reread the entry/);
+      assert.ok(word.includes(`the interrupted laying of v${VERSION} is finished`), word);
+      assert.ok(!word.includes("→"), "the earlier number is not known, and none is made up");
+      const ru = SKILL_CATCHUP.ru.updated("/r", VERSION, VERSION, "s", true, "", "");
+      assert.match(ru, /закончена прерванная укладка v\d/);
+      assert.doesNotMatch(ru, /→/);
       assert.deepEqual(snapshot(s.root), before, "nothing was left to replace");
       assert.equal(ledger(s.home).version, VERSION);
       assert.doesNotMatch(first(await s.stand()), /SKILLS/, "finished and told: silent");
@@ -234,14 +242,7 @@ test("seat: a laying broken after its last replacement is still told, once", asy
     {
       up: async ({ home, source }) => {
         assert.equal((await install(home, source)).code, 0);
-        // Every directory is the new release's; the record still says "begun".
-        const record = ledger(home);
-        record.version = "";
-        for (const [name, r] of Object.entries(record.skills)) {
-          const next = { version: r.version, tree: r.tree };
-          Object.assign(r, { version: OLDER, tree: OLD.hashes[name] ?? r.tree, next });
-        }
-        writeFileSync(ledgerPath(home), JSON.stringify(record));
+        unfinish(home, OLD);
       },
     },
   );

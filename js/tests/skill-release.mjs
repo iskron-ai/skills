@@ -202,3 +202,14 @@ export const install = (home, source, extra) =>
   cli(home, source, ["skills", "install", "--json"], extra);
 export const ledgerPath = (home) => join(home, ".iskron-bridge", "skills.json");
 export const ledger = (home) => JSON.parse(readFileSync(ledgerPath(home), "utf8"));
+
+/** The state of a laying over `old` broken after its last replacement: only the record is behind. */
+export function unfinish(home, old) {
+  const record = ledger(home);
+  record.version = "";
+  for (const [name, r] of Object.entries(record.skills)) {
+    const next = { version: r.version, tree: r.tree };
+    Object.assign(r, { version: old.version, tree: old.hashes[name] ?? r.tree, next });
+  }
+  writeFileSync(ledgerPath(home), JSON.stringify(record));
+}

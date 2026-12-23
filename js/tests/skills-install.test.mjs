@@ -30,6 +30,7 @@ import {
   release,
   releaseSource,
   snapshot,
+  unfinish,
   VERSION,
   write,
 } from "./skill-release.mjs";
@@ -429,6 +430,62 @@ scene("break: whoever finishes a broken laying calls for rereading", "5.1.0", as
     assert.deepEqual([level.json.written, level.json.reread], [[], false]);
   } finally {
     await source.stop();
+  }
+});
+
+scene(
+  "break: a release that only retires skills is told after any break too",
+  "5.1.0",
+  async (s) => {
+    const kept = {
+      entry: same,
+      "establish-mcp": {
+        "SKILL.md": "carrier\n",
+        "scripts/iskron.mjs": 'const VERSION = "6.0.0";\n',
+      },
+    };
+    const text = { "SKILL.md": "gone\n" };
+    const one = release("6.0.0", { ...kept, gone: text, "gone-too": text });
+    const two = release("6.0.1", kept);
+    const source = await releaseSource([one, two]);
+    try {
+      let points = 0;
+      for (let n = 1; ; n++) {
+        for (const d of [".agents", ".iskron-bridge"])
+          rmSync(join(s.home, d), { recursive: true, force: true });
+        source.latest = one.version;
+        await install(s.home, source);
+        source.latest = two.version;
+        if ((await killedInstall(s.home, source, n)).signal !== "SIGKILL") break;
+        points++;
+        const got = await install(s.home, source);
+        assert.deepEqual(got.json.written, []);
+        assert.deepEqual([got.json.updated, got.json.reread], [true, true], `at rename ${n}`);
+        assert.deepEqual(snapshot(s.root), laid(two));
+        assert.equal(ledger(s.home).version, "6.0.1");
+      }
+      assert.ok(points >= 4, `only ${points} break points`);
+    } finally {
+      await source.stop();
+    }
+  },
+);
+
+scene("break: skills install says what the word at a seat says", "5.1.0", async (s) => {
+  for (const [lang, laidWord, current, session] of [
+    ["en", /release v5\.1\.0 laid into/, /nothing to change/, /new harness session/],
+    ["ru", /положен выпуск v5\.1\.0/, /менять нечего/, /новая сессия/],
+  ]) {
+    await install(s.home, s.source);
+    unfinish(s.home, B);
+    const say = () => cli(s.home, s.source, ["skills", "install"], { ISKRON_BRIDGE_LANG: lang });
+    const { out } = await say();
+    assert.match(out, laidWord);
+    assert.match(out, session);
+    assert.doesNotMatch(out, current);
+    const level = (await say()).out;
+    assert.match(level, current);
+    assert.doesNotMatch(level, session);
   }
 });
 

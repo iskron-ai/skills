@@ -5,6 +5,7 @@ import type { Lang } from "../lang.ts";
 /** Списки имён и путей приходят готовой строкой через ", ". */
 export interface SkillsWords {
   usage: () => string;
+  /** written пуст — этому запуску замен не осталось: снятие, конец прерванной укладки. */
   laid: (root: string, version: string, written: string) => string;
   current: (root: string, version: string) => string;
   /** Стоит набор новее выпуска, который просили положить. */
@@ -29,7 +30,8 @@ export interface SkillsWords {
 export const SKILLS: Readonly<Record<Lang, SkillsWords>> = {
   ru: {
     usage: () => "skills <install|status|remove> [--json] [--lang en|ru]",
-    laid: (root, version, written) => `скиллы: положен выпуск v${version} в ${root} — ${written}`,
+    laid: (root, version, written) =>
+      `скиллы: положен выпуск v${version} в ${root}${written && ` — ${written}`}`,
     current: (root, version) => `скиллы: ${root} — выпуск v${version} уже стоит, менять нечего`,
     newer: (root, installed, version) =>
       `скиллы: ${root} — стоит v${installed}, новее выпуска v${version}; не тронуто`,
@@ -54,7 +56,8 @@ export const SKILLS: Readonly<Record<Lang, SkillsWords>> = {
   },
   en: {
     usage: () => "skills <install|status|remove> [--json] [--lang en|ru]",
-    laid: (root, version, written) => `skills: release v${version} laid into ${root} — ${written}`,
+    laid: (root, version, written) =>
+      `skills: release v${version} laid into ${root}${written && ` — ${written}`}`,
     current: (root, version) =>
       `skills: ${root} — release v${version} already stands, nothing to change`,
     newer: (root, installed, version) =>
