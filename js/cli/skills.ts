@@ -36,6 +36,7 @@ function told(r: LayResult): string[] {
   if (r.adopted.length && r.version) lines.push(w.adopted(r.adopted.length));
   if (r.removed.length) lines.push(w.removed(list(r.removed)));
   if (r.edited.length) lines.push(w.edited(list(r.edited)));
+  for (const s of r.stranded) lines.push(w.stranded(s.path, s.from || "?"));
   if (r.version && r.updated) lines.push(w.newSession());
   return lines;
 }
