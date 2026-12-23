@@ -22,6 +22,7 @@ const STEP_NEEDS: Partial<Record<StepCode, Needs>> = {
   "path.written": "new_terminal",
   "path.unknown": "person",
   "path.torn": "person",
+  "path.edited": "person",
   "path.failed": "person",
   "opencode.failed": "retry",
   "setup.failed": "retry",

@@ -1,13 +1,12 @@
-// `uninstall [--purge]`: takes away what the delivery put into the home, by its record (#14570,
-// @nks/nks-dev). The command and the bridge go last, and only when the rest is gone: until then
-// the same command can be repeated.
+// `uninstall [--purge]`: takes away what the delivery put into the home, by its record (#14654,
+// @nks/nks-dev). What is not provably ours stays and is named, by every run and under --purge too.
+// The daemon and the bridge go last, and only when all the rest is gone: while the bridge stands,
+// the removal can be repeated.
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { readArgs, setConfig } from "../bridge/config.ts";
-import { opencodePluginPath } from "../bridge/homelay.ts";
 import { asWriter, dropFile, record } from "../bridge/homewriter.ts";
-import { setupPathOf } from "../bridge/update.ts";
 import { envName, LANGS } from "../delivery/index.ts";
 import { homeBridgePath } from "../shared/home.ts";
 import { readHomeLedger } from "../shared/homeledger.ts";
@@ -18,37 +17,58 @@ import { stopDaemon } from "./daemonstop.ts";
 import { EXIT, flagsOf, iw, type Reporter, reporter } from "./installsay.ts";
 import { commandDir, shimFiles } from "./shim.ts";
 import { takeOver } from "./takeover.ts";
-import { dropPathEdit, emptyDirs, purgeHome, take, takeSkills } from "./uninstallsteps.ts";
+import {
+  dropPathEdit,
+  emptyDirs,
+  nameKept,
+  partOf,
+  purgeHome,
+  take,
+  takeSkills,
+} from "./uninstallsteps.ts";
 import { powershell, type RunScript } from "./winpath.ts";
 
-const partOf = (path: string): string => {
-  if (path === opencodePluginPath()) return "opencode";
-  if (path === setupPathOf(authDirFromEnv())) return "setup";
-  return /[\\/]agents[\\/]/.test(path) ? "roles" : "path"; // the fish file is the rest
-};
-
 export async function uninstall(
-  say: Reporter,
+  reported: Reporter,
   o: { purge: boolean; platform: string; run?: RunScript },
 ): Promise<number> {
   const home = homeBridgePath();
+  const authDir = authDirFromEnv();
   const command = shimFiles(o.platform).map((f) => f.path);
-  await asWriter(takeOver);
+  let left = false;
+  const say: Reporter = {
+    ...reported,
+    event(name, code, more) {
+      left ||= code.endsWith(".edited");
+      reported.event(name, code, more);
+    },
+  };
+  const undecided = await takeOver();
+  for (const { path, why } of undecided) {
+    say.event("step", `${partOf(path)}.failed`, { path, needs: "network" });
+    say.words(iw().notRemoved(path, why));
+  }
+  let ok = !undecided.length;
+  const kept = await nameKept(say);
   const { files, path: edits } = readHomeLedger();
-  const last = [...command, home];
-  let ok = await takeSkills(say);
-  for (const path of Object.keys(files).filter((p) => !last.includes(p)))
-    ok = (await take(say, partOf(path), path, () => dropFile(path))) && ok;
+  const drop = (path: string): Promise<boolean> =>
+    kept.includes(path)
+      ? Promise.resolve(true)
+      : take(say, partOf(path), path, () => dropFile(path));
+  ok = (await takeSkills(say)) && ok;
+  for (const path of Object.keys(files).filter((p) => ![...command, home].includes(p)))
+    ok = (await drop(path)) && ok;
   for (const e of edits) {
     const place = e.kind === "shell" ? e.file : e.dir;
     ok = (await take(say, "path", place, () => dropPathEdit(e, o.run ?? powershell))) && ok;
   }
+  if (ok) for (const path of command) ok = (await drop(path)) && ok;
+  ok &&= await stopDaemon(authDir, say);
+  ok &&= await drop(home);
   if (ok) {
-    for (const path of command) ok = (await take(say, "command", path, () => dropFile(path))) && ok;
+    // A session's thin bridge may have raised the daemon again while the file was there.
+    ok = await stopDaemon(authDir, say);
     if (o.platform === "win32") emptyDirs(commandDir(o.platform), 2);
-    ok = (await take(say, "bridge", home, () => dropFile(home))) && ok;
-    // After the bridge: a session's thin bridge raises a stopped daemon again while the file is there.
-    ok = (await stopDaemon(authDirFromEnv(), say)) && ok;
     await asWriter(() =>
       record((l) => {
         delete l.version;
@@ -60,17 +80,17 @@ export async function uninstall(
   if (ok && o.purge) {
     ok = await take(say, "state", dirname(home), purgeHome);
     // A sign-in kept elsewhere by the variable: a directory of the person's choice is not swept.
-    const elsewhere = authDirFromEnv();
-    if (elsewhere !== defaultAuthDir() && existsSync(elsewhere)) {
+    if (authDir !== defaultAuthDir() && existsSync(authDir)) {
       ok = false;
-      say.event("step", "state.failed", { path: elsewhere, needs: "person" });
-      say.words(iw().notRemoved(elsewhere, envName("BRIDGE_AUTH_DIR")));
+      say.event("step", "state.failed", { path: authDir, needs: "person" });
+      say.words(iw().notRemoved(authDir, envName("BRIDGE_AUTH_DIR")));
     }
   }
   emptyDirs(dirname(home), 1);
   say.event("done", ok ? "uninstalled" : "partial", ok ? {} : { needs: "person" });
   if (ok) say.words(iw().notOurs());
-  say.words(ok ? iw().uninstalled(o.purge, dirname(home)) : iw().uninstallPartial());
+  const again = existsSync(home) ? `node ${JSON.stringify(home)} uninstall` : null;
+  say.words(ok ? iw().uninstalled(o.purge, dirname(home), left) : iw().uninstallPartial(again));
   return ok ? EXIT.ok : EXIT.partial;
 }
 

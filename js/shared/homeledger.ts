@@ -44,6 +44,11 @@ export interface HomeLedger {
   door?: string;
   files: Record<string, LaidFile>;
   path: PathEdit[];
+  /**
+   * Files left as the person's: not written and not removed any more, whatever mark is in them.
+   * Only an emptied place is free again.
+   */
+  kept?: string[];
 }
 
 export const homeLedgerPath = (): string => join(dirname(homeBridgePath()), INSTALL_LEDGER_FILE);
@@ -71,7 +76,8 @@ export function readHomeLedger(): HomeLedger {
       source !== SKILL_SET ||
       ![raw.version, raw.begun, raw.door].every(optional) ||
       !Object.values(raw.files).every(isFile) ||
-      !raw.path.every(isEdit)
+      !raw.path.every(isEdit) ||
+      !(raw.kept ?? []).every(isText)
     )
       throw new Error("invalid");
     return raw;
@@ -84,13 +90,14 @@ export function readHomeLedger(): HomeLedger {
 export function writeHomeLedger(ledger: HomeLedger): void {
   const path = homeLedgerPath();
   const { files, path: edits, version, begun, door } = ledger;
-  if (!version && !begun && !Object.keys(files).length && !edits.length) {
+  const kept = ledger.kept?.length ? [...new Set(ledger.kept)].sort() : undefined;
+  if (!version && !begun && !Object.keys(files).length && !edits.length && !kept) {
     clearTemps(path);
     return rmSync(path, { force: true });
   }
   const sorted = Object.fromEntries(Object.keys(files).map((p) => [p, files[p]]));
   const head = { format: FORMAT, source: SKILL_SET, version, begun, door };
-  const text = JSON.stringify({ ...head, files: sorted, path: edits }, null, 2) + "\n";
+  const text = JSON.stringify({ ...head, files: sorted, path: edits, kept }, null, 2) + "\n";
   try {
     if (readFileSync(path, "utf8") === text) return;
   } catch {

@@ -18,7 +18,7 @@ import {
 import { type Lang, lang } from "../shared/lang.ts";
 import { type Outcome } from "./preparehooks.ts";
 import { readyEntry } from "./satform.ts";
-import { parentBridges, TEMPLATE_PARENTS } from "./subagents.ts";
+import { parentBridges, projectRoot, TEMPLATE_PARENTS } from "./subagents.ts";
 
 const ROLE_MARK = () => `<!-- ${PRODUCT}-role -->`;
 
@@ -75,6 +75,12 @@ function writeRoleFile(
   (laid ? out.done : out.kept).push(`${tag}:${roleName}`);
 }
 
+/** The bridges a role is rendered to hide: of the project around, and of none. */
+export const roleParents = (root = projectRoot()): string[][] => [
+  [...new Set([...TEMPLATE_PARENTS, ...parentBridges(root)])],
+  [...TEMPLATE_PARENTS],
+];
+
 /** Under the home writer's lock (bridge/homewriter.ts). */
 export function projectHomeRoles(
   root: string,
@@ -82,7 +88,7 @@ export function projectHomeRoles(
   home = process.env.HOME || homedir(),
 ): void {
   const l = lang();
-  const disallowed = [...new Set([...TEMPLATE_PARENTS, ...parentBridges(root)])];
+  const [disallowed] = roleParents(root);
   const claudeDir = join(home, ".claude", "agents");
   mkdirSync(claudeDir, { recursive: true });
   for (const role of ROLES) {

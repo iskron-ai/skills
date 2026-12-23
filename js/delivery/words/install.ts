@@ -8,10 +8,10 @@ import { COMMAND } from "../product.ts";
 export type StepCode =
   | `bridge.${"laid" | "same"}`
   | `command.${"laid" | "same" | "foreign" | "failed"}`
-  | `path.${"written" | "same" | "present" | "skipped" | "unknown" | "torn" | "failed"}`
-  | `opencode.${"laid" | "same" | "absent" | "package" | "link" | "failed"}`
-  | `setup.${"laid" | "same" | "link" | "failed"}`
-  | `roles.${"laid" | "same" | "failed"}`
+  | `path.${"written" | "same" | "present" | "skipped" | "unknown" | "torn" | "edited" | "failed"}`
+  | `opencode.${"laid" | "same" | "absent" | "package" | "link" | "edited" | "failed"}`
+  | `setup.${"laid" | "same" | "link" | "edited" | "failed"}`
+  | `roles.${"laid" | "same" | "edited" | "failed"}`
   | `skills.${"laid" | "same" | "edited" | "foreign" | "failed"}`
   | `orchestra.${"off" | "same" | "failed"}`;
 
@@ -46,13 +46,15 @@ export interface InstallWords {
   /** Новое окно нужно: этот терминал команды ещё не видит; command — путь к ней. */
   newTerminal: (command: string) => string;
   partial: () => string;
-  /** Снятие: что снято, что изменено человеком и оставлено, что не вышло. */
+  /** Снятие: что снято, что не наше или изменено человеком и оставлено, что не вышло. */
   removed: (path: string) => string;
   edited: (path: string) => string;
   notRemoved: (path: string, why: string) => string;
   daemonStopped: (pid: number) => string;
-  uninstalled: (purged: boolean, home: string) => string;
-  uninstallPartial: () => string;
+  /** left — что-то оставлено человеку и названо выше. */
+  uninstalled: (purged: boolean, home: string, left: boolean) => string;
+  /** again — команда повтора; null — моста уже нет. */
+  uninstallPartial: (again: string | null) => string;
   /** Записи, которых поставка не клала и не снимает. */
   notOurs: () => string;
 }
@@ -71,7 +73,7 @@ const STEP: Readonly<Record<Lang, Readonly<Record<StepCode, (s: Said) => string>
     "command.laid": (s) => `✓ команда ${COMMAND}: ${s.path}`,
     "command.same": (s) => `= команда ${COMMAND} уже стоит: ${s.path}`,
     "command.foreign": (s) =>
-      `! команда ${COMMAND} не поставлена: по пути ${s.path} лежит файл, которого Искрон не клал, — он не тронут. ${rest.ru} Уберите или переименуйте его и повторите ту же команду.`,
+      `! команда ${COMMAND} не поставлена: по пути ${s.path} лежит файл, которого Искрон не клал или который вы изменили, — он не тронут. ${rest.ru} Уберите или переименуйте его и повторите ту же команду.`,
     "command.failed": (s) =>
       `! команда ${COMMAND} не поставлена: ${s.path} — ${s.why}. ${rest.ru} Проверьте права на каталог и повторите ту же команду.`,
     "path.written": (s) => `✓ PATH: каталог команды добавлен — ${s.path}`,
@@ -82,6 +84,11 @@ const STEP: Readonly<Record<Lang, Readonly<Record<StepCode, (s: Said) => string>
       `! PATH не изменён: оболочка не узнана (${s.path || "SHELL пуст"}). ${rest.ru} Добавьте в её файл сами: ${s.why}`,
     "path.torn": (s) =>
       `! PATH не изменён: в ${s.path} есть начало блока Искрона без конца — файл не тронут. ${rest.ru} Уберите остаток блока и повторите ту же команду.`,
+    "path.edited": (s) =>
+      `! PATH не изменён: блок Искрона в ${s.path} изменён вами и не тронут. ${rest.ru} Проверьте, что новое окно видит команду; строка для PATH: ${s.why}`,
+    "opencode.edited": (s) => `– плагин OpenCode изменён вами и оставлен как есть: ${s.path}`,
+    "setup.edited": (s) => `– инструкция для агента изменена вами и оставлена как есть: ${s.path}`,
+    "roles.edited": (s) => `– роль изменена вами и оставлена как есть: ${s.path}`,
     "path.failed": (s) =>
       `! PATH не изменён: ${s.path} — ${s.why}. ${rest.ru} Добавьте каталог команды в PATH сами или исправьте причину и повторите ту же команду.`,
     "opencode.laid": (s) => `✓ плагин OpenCode: ${s.path}`,
@@ -121,7 +128,7 @@ const STEP: Readonly<Record<Lang, Readonly<Record<StepCode, (s: Said) => string>
     "command.laid": (s) => `✓ the ${COMMAND} command: ${s.path}`,
     "command.same": (s) => `= the ${COMMAND} command already stands: ${s.path}`,
     "command.foreign": (s) =>
-      `! the ${COMMAND} command is not installed: ${s.path} is a file Iskron did not put there, it is left alone. ${rest.en} Remove or rename it and repeat the same command.`,
+      `! the ${COMMAND} command is not installed: ${s.path} is a file Iskron did not put there or you changed, it is left alone. ${rest.en} Remove or rename it and repeat the same command.`,
     "command.failed": (s) =>
       `! the ${COMMAND} command is not installed: ${s.path} — ${s.why}. ${rest.en} Check the rights to the directory and repeat the same command.`,
     "path.written": (s) => `✓ PATH: the command's directory is added — ${s.path}`,
@@ -132,6 +139,12 @@ const STEP: Readonly<Record<Lang, Readonly<Record<StepCode, (s: Said) => string>
       `! PATH is not changed: the shell is not known (${s.path || "SHELL is empty"}). ${rest.en} Add this to its file yourself: ${s.why}`,
     "path.torn": (s) =>
       `! PATH is not changed: ${s.path} holds the beginning of Iskron's block without its end, the file is left alone. ${rest.en} Remove what is left of the block and repeat the same command.`,
+    "path.edited": (s) =>
+      `! PATH is not changed: you changed Iskron's block in ${s.path}, it is left alone. ${rest.en} Check that a new window sees the command; the line for PATH: ${s.why}`,
+    "opencode.edited": (s) => `– you changed the OpenCode plugin, it is left as it is: ${s.path}`,
+    "setup.edited": (s) =>
+      `– you changed the instructions for the agent, they are left as they are: ${s.path}`,
+    "roles.edited": (s) => `– you changed the role, it is left as it is: ${s.path}`,
     "path.failed": (s) =>
       `! PATH is not changed: ${s.path} — ${s.why}. ${rest.en} Add the command's directory to PATH yourself, or fix the cause and repeat the same command.`,
     "opencode.laid": (s) => `✓ OpenCode plugin: ${s.path}`,
@@ -237,15 +250,19 @@ export const INSTALL: Readonly<Record<Lang, InstallWords>> = {
     partial: () =>
       "Установлено не всё: строки с «!» выше говорят, что именно и что сделать. Остальное работает.",
     removed: (path) => `✓ снято: ${path}`,
-    edited: (path) => `– оставлено, вы это меняли: ${path}`,
+    edited: (path) => `– оставлено, содержимое не то, что клал Искрон: ${path}`,
     notRemoved: (path, why) => `! не снято: ${path} — ${why}`,
     daemonStopped: (pid) => `✓ демон остановлен (pid ${pid})`,
-    uninstalled: (purged, home) =>
-      purged
+    uninstalled: (purged, home, left) =>
+      (purged
         ? "Готово: снято всё, что ставил Искрон, вместе со входом и состоянием."
-        : `Готово: снято всё, что ставил Искрон. Вход и состояние остались в ${home}; убрать и их — uninstall --purge.`,
-    uninstallPartial: () =>
-      "Снято не всё: строки с «!» выше говорят, что осталось. Исправьте причину и повторите ту же команду.",
+        : `Готово: снято всё, что ставил Искрон. Вход и состояние остались в ${home}; убрать и их — uninstall --purge.`) +
+      (left ? " Не наше осталось на месте и названо выше: уберите сами, если не нужно." : ""),
+    uninstallPartial: (again) =>
+      "Снято не всё: строки с «!» выше говорят, что осталось. " +
+      (again
+        ? `Исправьте причину и повторите: ${again}`
+        : "Моста на машине уже нет: названное уберите сами."),
     notOurs: () =>
       "Плагины харнесов (Claude Code, Codex, pi, BB) и записи MCP, внесённые вами, снимаются в самих харнесах: плагин с мостом внутри при следующем запуске вернёт мост в дом.",
   },
@@ -265,15 +282,21 @@ export const INSTALL: Readonly<Record<Lang, InstallWords>> = {
     partial: () =>
       'Not everything is installed: the lines with "!" above say what and what to do. The rest works.',
     removed: (path) => `✓ removed: ${path}`,
-    edited: (path) => `– left, you changed it: ${path}`,
+    edited: (path) => `– left, its content is not what Iskron put there: ${path}`,
     notRemoved: (path, why) => `! not removed: ${path} — ${why}`,
     daemonStopped: (pid) => `✓ the daemon is stopped (pid ${pid})`,
-    uninstalled: (purged, home) =>
-      purged
+    uninstalled: (purged, home, left) =>
+      (purged
         ? "Done: everything Iskron installed is removed, with the sign-in and the state."
-        : `Done: everything Iskron installed is removed. The sign-in and the state stay in ${home}; to remove them too — uninstall --purge.`,
-    uninstallPartial: () =>
-      'Not everything is removed: the lines with "!" above say what is left. Fix the cause and repeat the same command.',
+        : `Done: everything Iskron installed is removed. The sign-in and the state stay in ${home}; to remove them too — uninstall --purge.`) +
+      (left
+        ? " And what is not ours stays, named above: remove it yourself if you do not need it."
+        : ""),
+    uninstallPartial: (again) =>
+      'Not everything is removed: the lines with "!" above say what is left. ' +
+      (again
+        ? `Fix the cause and repeat: ${again}`
+        : "The bridge is gone already: remove what is named yourself."),
     notOurs: () =>
       "Harness plugins (Claude Code, Codex, pi, BB) and the MCP entries you made are removed in the harnesses themselves: a plugin that carries the bridge puts it home again at its next start.",
   },

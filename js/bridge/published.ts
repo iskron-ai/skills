@@ -19,6 +19,28 @@ export async function publishedHash(version: string, file: string): Promise<stri
   return sha;
 }
 
+/**
+ * The git hash of the file as the release published it, for releases before the manifest too: those
+ * are asked for the file itself. null — there is no such release or no such file in it.
+ */
+export async function publishedBlob(version: string, file: string): Promise<string | null> {
+  try {
+    return await publishedHash(version, file);
+  } catch (e) {
+    if (e instanceof NotPublished) return null;
+    if ((e as Error).message !== "release_not_published") throw e;
+  }
+  const res = await rawFile(version, file);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`file_http_${res.status}: ${file}`);
+  return blobHash(Buffer.from(await res.arrayBuffer()));
+}
+
+const rawFile = (version: string, file: string): Promise<Response> =>
+  namedFetch(releaseFileUrl(version, `skills/${inSkills(file)}`), {
+    signal: AbortSignal.timeout(60_000),
+  });
+
 export async function assertPublished(version: string, file: string, body: Buffer): Promise<void> {
   if (blobHash(body) !== (await publishedHash(version, file)))
     throw new NotPublished(`file_hash_mismatch: ${file} v${version}`);
@@ -27,9 +49,7 @@ export async function assertPublished(version: string, file: string, body: Buffe
 /** Download the file by the release's tag; other bytes than the release's are refused. */
 export async function fetchPublished(version: string, file: string): Promise<Buffer> {
   await publishedHash(version, file);
-  const res = await namedFetch(releaseFileUrl(version, `skills/${inSkills(file)}`), {
-    signal: AbortSignal.timeout(60_000),
-  });
+  const res = await rawFile(version, file);
   if (!res.ok) throw new Error(`file_http_${res.status}: ${file}`);
   const body = Buffer.from(await res.arrayBuffer());
   await assertPublished(version, file, body);

@@ -2,7 +2,7 @@
 // (shellpath.ts, winpath.ts). Each is safe to repeat: what stands is judged under the writer's
 // lock, and the same is not written again.
 import { errorMessage } from "../bridge/errors.ts";
-import { asWriter, layFile, record, standing } from "../bridge/homewriter.ts";
+import { asWriter, isKept, layFile, record, standing } from "../bridge/homewriter.ts";
 import { readHomeLedger, type RegistryEdit } from "../shared/homeledger.ts";
 import { type Done } from "./installsay.ts";
 import { FISH_FILE, inPath, layBlock, PATH_LINE, shellFiles } from "./shellpath.ts";
@@ -15,10 +15,11 @@ export interface Surroundings {
   run?: RunScript;
 }
 
-/** Nothing stands there, or a file with our mark does. */
+/** Nothing stands there, or a file with our mark that was not left as the person's. */
 function maybeOurs(path: string): boolean {
   const now = standing(path);
-  return now === null || (now !== "other" && now.toString("utf8").includes(SHIM_MARK));
+  if (now === null) return true;
+  return now !== "other" && now.toString("utf8").includes(SHIM_MARK) && !isKept(path);
 }
 
 export async function layCommand({ platform }: Surroundings): Promise<Done> {
@@ -61,7 +62,8 @@ export async function layPath(o: Surroundings & { modify: boolean }): Promise<Do
       for (const file of shell.files) {
         at = file;
         const got = layBlock(file);
-        if (got === "torn") return { code: "path.torn", path: file };
+        if (got === "torn" || got === "edited")
+          return { code: `path.${got}`, path: file, why: PATH_LINE };
         if (got === "written") code = "path.written";
       }
       return { code, path: shown };

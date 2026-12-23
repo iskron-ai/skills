@@ -50,7 +50,7 @@ const ABOUT: Readonly<Record<Lang, ReadonlyMap<string, string>>> = {
     install:
       "Кладёт мост, команду, плагин OpenCode, роли и скиллы этого выпуска. Повтор безопасен: что стоит, не переписывается.",
     uninstall:
-      "Снимает положенное; изменённое вами оставляет и называет. --purge убирает ещё вход и состояние.",
+      "Снимает положенное; изменённое вами оставляет и называет, и с --purge тоже. --purge убирает ещё вход и состояние.",
     version: `${COMMAND} version — версия моста и работающего демона.`,
   }),
   en: about({
@@ -67,7 +67,7 @@ const ABOUT: Readonly<Record<Lang, ReadonlyMap<string, string>>> = {
     install:
       "Puts the bridge, the command, the OpenCode plugin, the roles and the skills of this release in place. Safe to repeat: what stands is not written again.",
     uninstall:
-      "Removes what was installed; what you changed is left and named. --purge also removes the sign-in and the state.",
+      "Removes what was installed; what you changed is left and named, with --purge as well. --purge also removes the sign-in and the state.",
     version: `${COMMAND} version — the version of the bridge and of the running daemon.`,
   }),
 };

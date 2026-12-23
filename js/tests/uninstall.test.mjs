@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -18,11 +19,14 @@ import {
   envOf,
   last,
   MINE,
+  NEWER,
+  NEXT,
   ownRc,
   RC,
   RELEASE,
   scene,
   snapshot,
+  VERSION,
   write,
 } from "./install-kit.mjs";
 import { NODE } from "./status-kit.mjs";
@@ -98,14 +102,141 @@ scene("lines the person added around the block stay", async (s) => {
   assert.equal(readFileSync(s.at(RC), "utf8"), "A=1\nB=2\n");
 });
 
-scene("a home of releases before the record is taken away by its marks", async (s) => {
+/** What the person made of a file of ours, with its mark and version still in it. */
+const edit = (path) => {
+  const mine = `${readFileSync(path, "utf8")}\n// my changes\n`;
+  writeFileSync(path, mine);
+  return mine;
+};
+
+scene(
+  "a file once left as the person's is never taken back: uninstall, install, update",
+  async (s) => {
+    mkdirSync(s.at(".config", "opencode"), { recursive: true });
+    await s.install();
+    const setup = s.at(".iskron-bridge", "SETUP.md");
+    const mine = new Map([s.role, s.plugin, setup].map((p) => [p, edit(p)]));
+    const stand = (when) => {
+      for (const [path, text] of mine)
+        assert.equal(existsSync(path) && readFileSync(path, "utf8"), text, `${path} ${when}`);
+    };
+    const named = (r) =>
+      codes(r)
+        .filter((c) => c.endsWith(".edited"))
+        .sort();
+    for (const turn of ["first", "second", "third"]) {
+      const got = await uninstall(s);
+      assert.equal(got.code, 0, got.all);
+      assert.deepEqual(named(got), ["opencode.edited", "roles.edited", "setup.edited"], turn);
+      stand(`after the ${turn} uninstall`);
+    }
+    const again = await s.install();
+    assert.equal(again.code, 0, again.all);
+    assert.deepEqual(named(again), ["opencode.edited", "roles.edited", "setup.edited"]);
+    stand("after an installation");
+    s.source.latest = NEWER;
+    const env = { ISKRON_BRIDGE_NO_UPDATE: "" };
+    const updated = await s.run(["update"], { file: s.bridge, env });
+    assert.equal(readFileSync(s.bridge, "utf8"), NEXT, updated.all);
+    stand("after an update");
+    assert.equal((await uninstall(s)).code, 0);
+    stand("after the removal of the update");
+    // Put away by the person, the place is free again.
+    for (const path of mine.keys()) rmSync(path);
+    s.source.latest = VERSION;
+    assert.equal((await s.install()).code, 0);
+    for (const path of mine.keys()) assert.ok(existsSync(path), path);
+    await uninstall(s);
+    for (const path of mine.keys()) assert.equal(existsSync(path), false, path);
+  },
+);
+
+scene("an edited bridge and command are left by every next run", async (s) => {
+  await s.install();
+  const [bridge, command] = [edit(s.bridge), edit(s.command)];
+  for (let i = 0; i < 2; i++) {
+    const got = await uninstall(s);
+    assert.equal(got.code, 0, got.all);
+    for (const c of ["bridge.edited", "command.edited"]) assert.ok(codes(got).includes(c), c);
+  }
+  const got = await s.install();
+  assert.equal(got.code, 3, got.all);
+  assert.deepEqual(last(got), ["failed", "home_foreign"]);
+  assert.equal(readFileSync(s.bridge, "utf8"), bridge);
+  assert.equal(readFileSync(s.command, "utf8"), command);
+});
+
+scene("a home before the record: what is provably ours goes, the rest is left", async (s) => {
+  mkdirSync(s.at(".config", "opencode"), { recursive: true });
   await s.install();
   rmSync(s.record);
+  const mine = edit(s.role);
   const got = await uninstall(s);
   assert.equal(got.code, 0, got.all);
-  assert.equal(existsSync(s.bridge), false);
-  assert.equal(existsSync(s.role), false);
+  for (const path of [s.bridge, s.plugin, s.at(".iskron-bridge", "SETUP.md")])
+    assert.equal(existsSync(path), false, path);
+  assert.ok(codes(got).includes("roles.edited"));
+  assert.equal(readFileSync(s.role, "utf8"), mine);
+  await uninstall(s);
+  assert.equal(readFileSync(s.role, "utf8"), mine);
 });
+
+scene(
+  "a home before the record, no release source: nothing is guessed, a repeat ends it",
+  async (s) => {
+    await s.install();
+    rmSync(s.record);
+    s.source.down = true;
+    const got = await uninstall(s);
+    assert.equal(got.code, 4, got.all);
+    assert.ok(codes(got).includes("bridge.failed"));
+    assert.equal(readFileSync(s.bridge, "utf8"), RELEASE);
+    s.source.down = false;
+    const again = await uninstall(s);
+    assert.equal(again.code, 0, again.all);
+    assert.equal(existsSync(s.bridge), false);
+  },
+);
+
+scene("--purge leaves what the same run named as the person's", async (s) => {
+  await s.install();
+  signIn(s);
+  const setup = s.at(".iskron-bridge", "SETUP.md");
+  writeFileSync(setup, "my notes\n");
+  const role = edit(s.role);
+  for (let i = 0; i < 2; i++) {
+    const got = await uninstall(s, ["--purge"]);
+    assert.equal(got.code, 0, got.all);
+    assert.ok(codes(got).includes("setup.edited") && codes(got).includes("roles.edited"));
+    assert.equal(existsSync(setup) && readFileSync(setup, "utf8"), "my notes\n");
+    assert.equal(readFileSync(s.role, "utf8"), role);
+    assert.equal(existsSync(s.at(".iskron-bridge", "grant.json")), false, "the sign-in is gone");
+    assert.match(got.err, /what is not ours stays, named above/);
+  }
+});
+
+scene(
+  "a command that cannot be removed keeps the bridge and the daemon for the repeat",
+  async (s) => {
+    if (process.getuid?.() === 0) return; // root is refused nothing
+    await s.install();
+    const dir = s.at(".local", "bin");
+    chmodSync(dir, 0o555);
+    let got;
+    try {
+      got = await uninstall(s);
+    } finally {
+      chmodSync(dir, 0o755);
+    }
+    assert.equal(got.code, 4, got.all);
+    assert.ok(codes(got).includes("command.failed"));
+    assert.equal(existsSync(s.bridge), true, "the bridge is there to repeat with");
+    assert.match(got.err, /repeat: node ".*iskron-bridge\.mjs" uninstall/);
+    const again = await uninstall(s, [], { file: s.bridge });
+    assert.equal(again.code, 0, again.all);
+    assert.equal(existsSync(s.command) || existsSync(s.bridge), false);
+  },
+);
 
 scene("a bridge the person linked is left, with --purge as well", async (s) => {
   mkdirSync(s.at(".iskron-bridge"));

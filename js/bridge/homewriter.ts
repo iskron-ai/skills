@@ -74,33 +74,62 @@ export function replace(path: string, body: Buffer, mode: number): void {
   }
 }
 
+/** The person's by an earlier judgement, and still there. */
+export const isKept = (path: string): boolean =>
+  !!readHomeLedger().kept?.includes(path) && standing(path) !== null;
+const disown = (l: HomeLedger, path: string): void => {
+  delete l.files[path];
+  l.kept = [...(l.kept ?? []), path];
+};
+const free = (l: HomeLedger, path: string): void =>
+  void (l.kept = l.kept?.filter((p) => p !== path));
+
 /**
  * Put a file of ours; whether the place may be ours is the caller's judgement. `same` — it
- * stands already; `link` — a link or a directory stands there and is left alone.
+ * stands already; `link` — a link or a directory stands there; `kept` — the person's file does:
+ * both are left alone.
  */
 export function layFile(path: string, body: Buffer | string, mode = 0o644) {
   const next = Buffer.from(body);
   const now = standing(path);
   if (now === "other") return "link";
+  if (isKept(path)) return "kept";
   const sha = blobHash(next);
+  const before = readHomeLedger().files[path];
   const runs = !(mode & 0o100) || process.platform === "win32" || !!(modeOf(path) & 0o100);
   if (now?.equals(next) && runs) {
-    if (readHomeLedger().files[path]?.sha !== sha) record((l) => void (l.files[path] = { sha }));
+    if (before?.sha !== sha) record((l) => void (l.files[path] = { sha }));
     return "same";
   }
-  record((l) => void (l.files[path] = { sha, ...(now ? { was: blobHash(now) } : {}) }));
+  // The bytes replaced are remembered as ours only when they were.
+  const was = now && before && [before.sha, before.was].includes(blobHash(now));
+  record((l) => {
+    free(l, path);
+    l.files[path] = { sha, ...(was ? { was: blobHash(now) } : {}) };
+  });
   replace(path, next, mode);
   return "laid";
 }
 const modeOf = (path: string): number => lstatSync(path, { throwIfNoEntry: false })?.mode ?? 0;
 
-/** Take a recorded file away; bytes that are not ours stay, and only the record of them goes. */
+/** Take a recorded file away; bytes that are not ours stay, and are the person's from now on. */
 export function dropFile(path: string): "removed" | "absent" | "edited" {
   const laid = readHomeLedger().files[path];
   clearTemps(path); // a write broken before its rename
   const now = standing(path);
   const ours = !!laid && !!now && now !== "other" && [laid.sha, laid.was].includes(blobHash(now));
   if (ours) rmSync(path);
-  record((l) => void delete l.files[path]);
+  record((l) => {
+    if (laid && now && !ours) disown(l, path);
+    else delete l.files[path];
+  });
   return ours ? "removed" : now ? "edited" : "absent";
+}
+
+/** The person's files that still stand; places they emptied are forgotten. */
+export function keptFiles(): string[] {
+  const { kept = [] } = readHomeLedger();
+  const gone = kept.filter((p) => standing(p) === null);
+  if (gone.length) record((l) => gone.forEach((p) => free(l, p)));
+  return kept.filter((p) => !gone.includes(p));
 }

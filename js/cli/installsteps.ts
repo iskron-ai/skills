@@ -3,7 +3,7 @@
 // orchestrator. A step tells its outcome and never breaks the ones after it.
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { errorMessage } from "../bridge/errors.ts";
 import { layPlugin, opencodePluginPath, opencodeStands, pluginState } from "../bridge/homelay.ts";
@@ -14,6 +14,7 @@ import { fetchPublished } from "../bridge/published.ts";
 import { ForeignSkills, laySkills } from "../bridge/skilllay.ts";
 import { fetchSetup, setupPathOf } from "../bridge/update.ts";
 import { PLUGIN_FILE, PRODUCT } from "../delivery/index.ts";
+import { readHomeLedger } from "../shared/homeledger.ts";
 import { sharedSkillRoot } from "../shared/skillroots.ts";
 import { authDirFromEnv } from "../shared/standings.ts";
 import { VERSION } from "../shared/version.ts";
@@ -43,6 +44,7 @@ export function opencodeUntouched(): Done | null {
   const path = opencodePluginPath();
   const state = pluginState(VERSION);
   if (state === "link") return { code: "opencode.link", path };
+  if (state === "kept") return { code: "opencode.edited", path };
   if (state !== "absent") return null;
   if (!opencodeStands()) return { code: "opencode.absent", path };
   const inConfig = packaged();
@@ -67,18 +69,20 @@ export async function laySetup(): Promise<Done> {
   try {
     const text = await fetchSetup(`v${VERSION}`);
     const got = await asWriter(() => layFile(path, text));
-    return { code: `setup.${got}`, path };
+    return { code: got === "kept" ? "setup.edited" : `setup.${got}`, path };
   } catch (e) {
     return { code: "setup.failed", path, why: errorMessage(e) };
   }
 }
 
-export async function layRoles(): Promise<Done> {
+export async function layRoles(): Promise<Done | Done[]> {
   const path = rolesDir();
   try {
     const out = { done: [] as string[], kept: [], left: [] };
     await asWriter(() => projectHomeRoles(projectRoot(), out));
-    return { code: out.done.length ? "roles.laid" : "roles.same", path };
+    const kept = (readHomeLedger().kept ?? []).filter((p) => basename(dirname(p)) === "agents");
+    const done: Done = { code: out.done.length ? "roles.laid" : "roles.same", path };
+    return [done, ...kept.map((p): Done => ({ code: "roles.edited", path: p }))];
   } catch (e) {
     return { code: "roles.failed", path, why: errorMessage(e) };
   }

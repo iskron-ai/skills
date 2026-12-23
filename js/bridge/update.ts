@@ -107,9 +107,13 @@ export function readLatest(authDir: string): Latest | null {
 }
 
 /** The installer text of a release; the manifest lists only skills/, so its bytes are not checked. */
-export async function fetchSetup(tag: string): Promise<string> {
+export function fetchSetup(tag: string): Promise<string>;
+/** `missing` — a release without it is null, not an error. */
+export function fetchSetup(tag: string, missing: true): Promise<string | null>;
+export async function fetchSetup(tag: string, missing = false): Promise<string | null> {
   const url = `${RAW_URL}/${tag}/SETUP.md`;
   const res = await namedFetch(url, { signal: AbortSignal.timeout(15_000) });
+  if (missing && res.status === 404) return null;
   if (!res.ok) throw new Error(words(RELEASES).httpFrom(res.status, url));
   return res.text();
 }
@@ -139,8 +143,8 @@ export async function downloadRelease(
     const was = plugin && layPlugin(version, plugin);
     if (was === "older" || was === "unread") written.push(opencodePluginPath());
     if (was === "unread") notes.push(uw().pluginUnread(opencodePluginPath(), version));
-    layFile(setupPathOf(authDir), setup);
-    written.push(setupPathOf(authDir));
+    if (["laid", "same"].includes(layFile(setupPathOf(authDir), setup)))
+      written.push(setupPathOf(authDir));
     return written;
   });
 }

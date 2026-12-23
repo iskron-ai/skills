@@ -9,7 +9,7 @@ import { PLUGIN_COPY_FILE } from "../delivery/index.ts";
 import { homeBridgePath } from "../shared/home.ts";
 import { compareVersions } from "../shared/semver.ts";
 import { versionIn } from "../shared/version.ts";
-import { layFile, standing } from "./homewriter.ts";
+import { isKept, layFile, standing } from "./homewriter.ts";
 
 export const opencodePluginPath = (): string =>
   join(homedir(), ".config", "opencode", "plugins", PLUGIN_COPY_FILE);
@@ -18,7 +18,7 @@ export const opencodeStands = (): boolean => existsSync(join(homedir(), ".config
 
 /**
  * What stands in the bridge's place against the bytes offered. `link` — pointed by hand at another
- * copy; `foreign` — a file that names no version of this delivery: both are the person's.
+ * copy; `foreign` — a file that names no version of this delivery, or one left as the person's.
  */
 export type HomeState = "empty" | "older" | "newer" | "same" | "other-bytes" | "link" | "foreign";
 
@@ -26,6 +26,7 @@ export function homeState(version: string, body: Buffer): HomeState {
   const now = standing(homeBridgePath());
   if (now === "other") return "link";
   if (!now?.length) return "empty";
+  if (isKept(homeBridgePath())) return "foreign";
   const have = versionIn(now.toString("utf8"));
   if (!have) return "foreign";
   const cmp = compareVersions(version, have);
@@ -47,12 +48,13 @@ export const wasLaid = (s: HomeState): boolean => ["empty", "older", "other-byte
  * than the release is laid; the same or a newer one stays; one of no readable version is laid,
  * and that is said. `absent` — not installed, and only an installation puts it (`fresh`).
  */
-export type PluginState = "absent" | "current" | "older" | "unread" | "link";
+export type PluginState = "absent" | "current" | "older" | "unread" | "link" | "kept";
 
 export function pluginState(version: string): PluginState {
   const now = standing(opencodePluginPath());
   if (now === "other") return "link";
   if (!now) return "absent";
+  if (isKept(opencodePluginPath())) return "kept";
   const have = versionIn(now.toString("utf8"));
   if (!have) return "unread";
   return compareVersions(have, version) >= 0 ? "current" : "older";

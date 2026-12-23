@@ -1,16 +1,20 @@
 // The steps of `uninstall` (#14570, @nks/nks-dev): one thing taken away at a time, under the home
 // writer's lock, and told; bytes the person changed stay.
-import { lstatSync, readdirSync, rmdirSync, rmSync } from "node:fs";
+import { readdirSync, rmdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { errorMessage } from "../bridge/errors.ts";
-import { asWriter, record } from "../bridge/homewriter.ts";
+import { opencodePluginPath } from "../bridge/homelay.ts";
+import { asWriter, keptFiles, record } from "../bridge/homewriter.ts";
 import { removeSkills } from "../bridge/skilllay.ts";
+import { setupPathOf } from "../bridge/update.ts";
 import { homeBridgePath } from "../shared/home.ts";
-import { type PathEdit } from "../shared/homeledger.ts";
+import { homeLedgerPath, type PathEdit } from "../shared/homeledger.ts";
 import { skillLedgerPath } from "../shared/skillledger.ts";
+import { authDirFromEnv } from "../shared/standings.ts";
 import { iw, type Reporter } from "./installsay.ts";
 import { dropBlock } from "./shellpath.ts";
+import { shimFiles } from "./shim.ts";
 import { dropDir, powershell, readUserPath, type RunScript, writeUserPath } from "./winpath.ts";
 
 export type Outcome = "removed" | "edited" | "absent";
@@ -70,14 +74,34 @@ export async function takeSkills(say: Reporter): Promise<boolean> {
   }
 }
 
-/** The sign-in and the state: everything of the home but a bridge file that is the person's. */
+/** The files left as the person's by earlier runs: named by this one too. */
+export async function nameKept(say: Reporter): Promise<string[]> {
+  const kept = await asWriter(keptFiles);
+  for (const path of kept) {
+    say.event("step", `${partOf(path)}.edited`, { path });
+    say.words(iw().edited(path));
+  }
+  return kept;
+}
+
+export function partOf(path: string): string {
+  if (path === homeBridgePath()) return "bridge";
+  if (path === opencodePluginPath()) return "opencode";
+  if (path === setupPathOf(authDirFromEnv())) return "setup";
+  if (shimFiles(process.platform).some((f) => f.path === path)) return "command";
+  return /[\\/]agents[\\/]/.test(path) ? "roles" : "path"; // the fish file is the rest
+}
+
+/**
+ * The sign-in and the state: everything of the home but what is the person's — a bridge file that
+ * still stands, the files left as theirs — and the record that says so.
+ */
 export function purgeHome(): Outcome {
-  const bridge = homeBridgePath();
-  const home = dirname(bridge);
-  const kept = lstatSync(bridge, { throwIfNoEntry: false }) ? bridge : null;
+  const home = dirname(homeBridgePath());
+  const kept = keptFiles();
+  const stay = new Set([homeBridgePath(), ...kept, ...(kept.length ? [homeLedgerPath()] : [])]);
   for (const name of readdirSync(home))
-    if (join(home, name) !== kept) rmSync(join(home, name), { recursive: true, force: true });
-  if (!kept) rmdirSync(home);
+    if (!stay.has(join(home, name))) rmSync(join(home, name), { recursive: true, force: true });
   return "removed";
 }
 
