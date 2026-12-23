@@ -10,7 +10,15 @@
 //   run/daemon.raising     raise election lock: one thin bridge raises
 //   run/pipe               Windows: the random part of the pipe name (0600)
 import { randomBytes } from "node:crypto";
-import { linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 
 import { RUNTIME_PREFIX } from "../delivery/product.ts";
@@ -105,6 +113,33 @@ const readLock = (path: string): LockBody | null => {
   }
 };
 
+/** How long an empty lock may be one just being written: only a disk without hard links has such. */
+const BIRTH_MS = 1_000;
+
+/** Put a written file at `path` unless something lies there; false — it does. A disk without hard
+ * links creates it exclusively instead: for a moment it lies there empty. */
+function publish(tmp: string, path: string): boolean {
+  const taken = (e: unknown): boolean => (e as NodeJS.ErrnoException).code === "EEXIST";
+  try {
+    linkSync(tmp, path);
+    return true;
+  } catch (e) {
+    if (taken(e)) return false;
+  }
+  try {
+    writeFileSync(path, readFileSync(tmp), { mode: 0o600, flag: "wx" });
+    return true;
+  } catch (e) {
+    if (taken(e)) return false;
+    throw e;
+  }
+}
+
+const beingBorn = (path: string): boolean => {
+  const s = statSync(path, { throwIfNoEntry: false });
+  return s?.size === 0 && Math.abs(Date.now() - s.mtimeMs) < BIRTH_MS;
+};
+
 /**
  * Take the lock: link() publishes an already written file atomically (EEXIST — taken).
  * An abandoned one (owner not a live own process, or older than staleMs) is renamed
@@ -126,11 +161,7 @@ export function takeFileLock(path: string, staleMs: number): FileLock {
     const tmp = `${path}.${token}`;
     writeFileSync(tmp, body, { mode: 0o600 });
     try {
-      linkSync(tmp, path);
-      return true;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
-      throw e;
+      return publish(tmp, path);
     } finally {
       try {
         unlinkSync(tmp);
@@ -142,6 +173,7 @@ export function takeFileLock(path: string, staleMs: number): FileLock {
     const held = readLock(path);
     if (held && ownPidAlive(held.pid) && Date.now() - held.started_at < staleMs)
       return { held: false, fault: null, holder: { pid: held.pid, started_at: held.started_at } };
+    if (!held && beingBorn(path)) return { held: false, fault: null };
     const mistake = carryAwayStale(path, held?.token);
     if (mistake) return { held: false, fault: mistake.putBack ? null : mistake.word };
     return claim() ? { held: true, release, owned } : { held: false, fault: null };
@@ -166,11 +198,13 @@ export function carryAwayStale(
     return null; // another carried it — it will take it
   }
   if (readLock(away)?.token !== staleToken) {
-    // A live lock replaced the abandoned one before rename: link() it back — never
+    // A live lock replaced the abandoned one before rename: publish it back — never
     // over a lock a third party took meanwhile.
+    let back = false;
     try {
-      linkSync(away, path);
-    } catch {
+      back = publish(away, path);
+    } catch {}
+    if (!back) {
       return {
         putBack: false,
         word: `a live lock was carried away by mistake and could not be put back (${path} is taken again); it is left as ${away}`,
