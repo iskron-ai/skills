@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { ledger, newHome, release, releaseSource, snapshot } from "./skill-release.mjs";
+import { homeEnv, ledger, newHome, release, releaseSource, snapshot } from "./skill-release.mjs";
 
 test("win32: harness directories get copies, kept level and never over the person's", async () => {
   const home = newHome();
@@ -13,7 +13,7 @@ test("win32: harness directories get copies, kept level and never over the perso
   const source = await releaseSource([A, B]);
   const saved = { ...process.env };
   try {
-    Object.assign(process.env, source.env, { HOME: home });
+    Object.assign(process.env, source.env, homeEnv(home));
     delete process.env.XDG_STATE_HOME;
     mkdirSync(join(home, ".gemini", "config"), { recursive: true });
     mkdirSync(join(home, ".cursor"));

@@ -30,6 +30,7 @@ import { seamSocketPath } from "../shared/seam-entrance.ts";
 import { socketPathOf } from "../shared/standings.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { pastRelease, startFakeNks } from "./fake-nks.mjs";
+import { publishedBytes, VERSION } from "./skill-release.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -706,10 +707,13 @@ test("the daemon dies mid-call: the taken call gets a verdict, the call it never
 function releaseBridge(home) {
   const path = join(home, "release", "iskron.mjs");
   mkdirSync(dirname(path), { recursive: true });
-  const text = readFileSync(BRIDGE, "utf8");
-  writeFileSync(path, text.replaceAll('"iskron-build:dev"', '"iskron-build:release"'));
+  writeFileSync(path, RELEASE_TEXT);
   return path;
 }
+const RELEASE_TEXT = readFileSync(BRIDGE, "utf8").replaceAll(
+  '"iskron-build:dev"',
+  '"iskron-build:release"',
+);
 
 test("the daemon updates under live sessions: the places stay, the thin bridges stay the same processes", async () => {
   await withFake(async ({ fake, dir, bridge }) => {
@@ -718,6 +722,8 @@ test("the daemon updates under live sessions: the places stay, the thin bridges 
     delete env.ISKRON_BRIDGE_NO_UPDATE; // обновления — дело демона; дом — временный
     env.ISKRON_BRIDGE_DAEMON_HOME_CHECK_MS = "200";
     env.ISKRON_BRIDGE_DAEMON_TRACE = "1";
+    const source = await publishedBytes(VERSION, RELEASE_TEXT);
+    Object.assign(env, source.env);
     const d = spawn(NODE, [releaseBridge(home), "daemon", "--auth-dir", dir], {
       env,
       stdio: "ignore",
@@ -801,6 +807,7 @@ test("the daemon updates under live sessions: the places stay, the thin bridges 
       await waitFor("the watchdog to print the frame", () => /после смены/.test(wdOut), 10_000);
       assert.doesNotMatch(journalOf(dir), /emit outside of a session/, journalOf(dir));
     } finally {
+      await source.stop();
       watchdog?.kill("SIGKILL");
       for (const pid of daemonPids(dir)) {
         try {
@@ -820,10 +827,13 @@ async function updatableDaemon(dir, extra = {}) {
   delete env.ISKRON_BRIDGE_NO_UPDATE;
   env.ISKRON_BRIDGE_DAEMON_HOME_CHECK_MS = "200";
   env.ISKRON_BRIDGE_DAEMON_TRACE = "1";
+  const source = await publishedBytes(VERSION, RELEASE_TEXT);
+  Object.assign(env, source.env);
   spawn(NODE, [releaseBridge(home), "daemon", "--auth-dir", dir], { env, stdio: "ignore" }).unref();
   const homeCopy = join(home, ".iskron-bridge", "iskron-bridge.mjs");
   await waitFor("the daemon", () => daemonPids(dir)[0]);
   await waitFor("the daemon to put itself home", () => existsSync(homeCopy));
+  await source.stop();
   return {
     // rise — через сколько мс преемник встанет: окно смены, в котором места ни у кого.
     bump(rise = 0) {
