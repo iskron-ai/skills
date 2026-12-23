@@ -17,9 +17,10 @@ const LAUNCH_NAME = /\.run-[0-9a-f]{12}$/u;
 /**
  * Handshake names of the harnesses the bridge notifies itself (js/shared/clients.ts,
  * NOTIFIED_CLIENTS): the OpenCode plugin and the pi extension. A plain MCP entry of the same
- * harness (`opencode`) is not notified and needs a watcher.
+ * harness (`opencode`) is not notified and needs a watcher. A copy: BB builds this directory
+ * alone; js/tests/bb-plugin-selfhear.test.mjs holds the two together.
  */
-const NOTIFIED_HARNESSES: ReadonlySet<string> = new Set(["opencode-iskron", "pi-iskron"]);
+export const NOTIFIED_HARNESSES: ReadonlySet<string> = new Set(["opencode-iskron", "pi-iskron"]);
 
 /** The harness takes its seat's frames itself (the bridge notifies it): a watcher would wake it twice. */
 const hearsItself = (place: BridgePlace): boolean => NOTIFIED_HARNESSES.has(place.harness);
@@ -49,11 +50,8 @@ export function refuseAttach(standingKey: string, place: BridgePlace | undefined
   return null;
 }
 
-/** Of the bound seats, those now held by a harness that hears itself: the plugin lets them go. */
-export function selfHeardKeys(places: readonly BridgePlace[], bound: readonly string[]): string[] {
-  const own = new Set(places.filter(hearsItself).map((p) => p.standingKey));
-  return bound.filter((key) => own.has(key));
-}
+/** The seats held now by a harness that hears itself: the plugin lets go of those it had bound. */
+export const selfHeard = (places: readonly BridgePlace[]): BridgePlace[] => places.filter(hearsItself);
 
 /**
  * The bridge's places for an attach. Unreadable, nothing attaches: without them the plugin

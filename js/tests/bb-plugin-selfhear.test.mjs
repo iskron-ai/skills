@@ -1,13 +1,14 @@
 // Probes for the BB plugin beside a harness that takes its seat's frames itself (graph
 // @nks/nks-dev, #14531, #14373): the bridge notifies the OpenCode plugin and the pi extension,
 // so a watcher of the BB plugin at the same door wakes the thread a second time. The plugin
-// refuses such a seat by its key too, and lets go of one bound before.
+// refuses such a seat by its key too; letting go of one bound before is server.test.ts there.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import * as attach from "../../extensions/bb-iskron/attach.ts";
 import { listBridgePlaces } from "../../extensions/bb-iskron/bridge.ts";
 import { WatcherManager } from "../../extensions/bb-iskron/watcher.ts";
+import { NOTIFIED_CLIENTS } from "../shared/clients.ts";
 import { bbEnv, CLAUDE_INIT, count } from "./bb-tell-kit.mjs";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { sleep, waitFor, withMux } from "./mux-kit.mjs";
@@ -59,7 +60,7 @@ async function seatOf(client, name, fn) {
   });
 }
 
-for (const client of ["opencode-iskron", "pi-iskron"]) {
+for (const client of NOTIFIED_CLIENTS) {
   test(`${client}: a seat attached by its key gets each frame once`, async () => {
     const name = client.replace("-iskron", "-once");
     await seatOf(client, name, async ({ c, mux, place, wakes, watch }) => {
@@ -76,22 +77,8 @@ for (const client of ["opencode-iskron", "pi-iskron"]) {
   });
 }
 
-test("a seat bound before its harness was known to hear itself is let go, and wakes once after", async () => {
-  await seatOf(
-    "opencode-iskron",
-    "oc-old",
-    async ({ c, mux, place, places, plugin, wakes, watch }) => {
-      await watch();
-      const drop = attach.selfHeardKeys(places, [place.standingKey, "other--931--_nks_nks-dev"]);
-      assert.deepEqual(drop, [place.standingKey]);
-      plugin.stopKey(place.standingKey);
-      mux.say("oc-old", "after the release", "frame-oc-old");
-      await waitFor("the harness's own notice", () => c.heard("after the release") > 0, 10_000);
-      await sleep(SETTLE_MS);
-      assert.equal(count(wakes, "after the release"), 0);
-      assert.equal(c.heard("after the release"), 1);
-    },
-  );
+test("the plugin's list of harnesses that hear themselves is the bridge's", () => {
+  assert.deepEqual([...attach.NOTIFIED_HARNESSES].sort(), [...NOTIFIED_CLIENTS].sort());
 });
 
 test("an OpenCode with a plain MCP entry is not notified by the bridge: its seat still attaches", async () => {

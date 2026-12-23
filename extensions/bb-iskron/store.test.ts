@@ -71,15 +71,18 @@ test("a hand detach drops the seat's kept frames and outlives a BB restart; atta
   }
 });
 
-test("a seat let go drops its kept repeats, but is not remembered as detached by hand", () => {
+test("a seat let go drops the repeats kept for its thread, no other's, and is not remembered as detached by hand", () => {
   const l = lives();
   try {
     const store = wakeStore(l.open());
     store.outbox.hold(seat("a"), "taken by the harness already");
     store.outbox.hold(seat("a"), "this one too");
     store.outbox.hold(seat("b"), "stays");
-    assert.equal(store.dropSeat(seat("a").standingKey), 2);
+    const elsewhere = { ...seat("a"), threadId: "thr_before" };
+    store.outbox.hold(elsewhere, "printed for the thread before");
+    assert.equal(store.dropRepeats(seat("a").standingKey, seat("a").threadId), 2);
     assert.deepEqual(store.outbox.pending(seat("a")), []);
+    assert.equal(store.outbox.pending(elsewhere).length, 1);
     assert.equal(store.outbox.pending(seat("b")).length, 1);
     assert.deepEqual([...store.detachedKeys()], []);
   } finally {

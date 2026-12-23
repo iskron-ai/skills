@@ -23,7 +23,7 @@ In BB, running `node ~/.iskron-bridge/iskron-bridge.mjs watchdog-exit ...` insid
 
 ## Seats of a harness that hears itself
 
-The bridge notifies the Iskron plugin of OpenCode and the pi extension itself, so a watcher here would wake their thread a second time. Such a seat (`harness` `opencode-iskron` or `pi-iskron` in `iskron-bridge status --json`) is refused with `hears_itself`, with a key or without one, and auto-attach skips it. A seat already bound — by an older plugin, or before such a harness took it — is let go at start and within 15 seconds afterwards; its kept frames go too (the harness has had them), and the log says so. This is not a hand detach: taken later by a harness without its own hearing, the seat attaches again. An OpenCode with a plain MCP entry (`opencode`) is not notified and attaches as usual.
+The bridge notifies the Iskron plugin of OpenCode and the pi extension itself, so a watcher here would wake their thread a second time. Such a seat (`harness` `opencode-iskron` or `pi-iskron` in `iskron-bridge status --json`) is refused with `hears_itself`, with a key or without one, and auto-attach skips it. A seat already bound — by an older plugin, or before such a harness took it — is let go at start, or within 15 seconds after the bridge lists it; the frames kept for that harness's thread go too (it has had them). Frames kept for another thread the seat was bound to before stay in `pending_wakes`, unsent: the log names them. This is not a hand detach: taken later by a harness without its own hearing, the seat attaches again. An OpenCode with a plain MCP entry (`opencode`) is not notified and attaches as usual.
 
 ## Beside the bridge's own BB wake
 

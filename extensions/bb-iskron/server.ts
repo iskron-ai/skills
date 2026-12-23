@@ -14,7 +14,8 @@ import {
   autoAttachable,
   pickSeat,
   refuseAttach,
-  selfHeardKeys,
+  selfHeard,
+  threadOf,
   type Refusal,
 } from "./attach.ts";
 import { formerBase, importFormer } from "./import.ts";
@@ -412,13 +413,22 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
 
   /** Let go of a bound seat whose harness hears itself: bound by an older version, or before the harness took it. */
   const releaseSelfHeard = (places: readonly BridgePlace[]): void => {
-    for (const key of selfHeardKeys(places, listBindings().map((r) => r.standing_key))) {
-      stmtDeleteKey.run(key);
-      manager.stopKey(key);
-      const repeats = store.dropSeat(key);
-      bb.log.info(
-        `let go of ${key}: its harness takes the frames itself${repeats ? `; ${repeats} kept repeat(s) dropped` : ""}`,
-      );
+    for (const place of selfHeard(places)) {
+      const key = place.standingKey;
+      const row = stmtGet.get(key);
+      if (row) {
+        stmtDeleteKey.run(key);
+        manager.stopKey(key);
+        bb.log.info(`let go of ${key}: its harness (${place.harness}) takes the frames itself`);
+      }
+      // Bound or not: a watcher killed as it printed keeps its frame after the seat is let go.
+      const threadId = threadOf(place);
+      const repeats = threadId ? store.dropRepeats(key, threadId) : 0;
+      if (repeats) bb.log.info(`${repeats} kept repeat(s) of ${key} dropped: ${threadId} has had them`);
+      // Printed while the seat was another thread's: nothing proves this harness has had them.
+      const owed = row ? store.outbox.pending(toWatchBindings([row])[0]!).length : 0;
+      if (owed)
+        bb.log.warn(`${owed} frame(s) kept for ${row!.thread_id} by ${key}: not sent, still in pending_wakes`);
     }
   };
 
