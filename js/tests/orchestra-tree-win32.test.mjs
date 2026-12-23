@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 import { prepareTree } from "../bridge/orchestra-tree.ts";
 import * as check from "../bridge/orchestra-tree-check.ts";
 import { cleanupTree } from "../bridge/orchestra-tree-clean.ts";
-import { dropUnlaunched } from "../bridge/orchestra-tree-drop.ts";
+import { removeUnlaunched } from "../bridge/orchestra-tree-drop.ts";
 import { fixture, stopped } from "./tree-fixture.mjs";
 
 test("Windows preparation reaches Git instead of refusing the platform", (t) => {
@@ -71,7 +71,7 @@ test("Windows unlaunched tree is also retained without Git", async (t) => {
     return { code: 1, out: "" };
   };
   assert.equal(
-    await dropUnlaunched(f.auth, f.runs, "own", execute, "win32"),
+    await removeUnlaunched(f.auth, f.runs, "own", execute, "win32"),
     "tree_clean_win32_unverified",
   );
   assert.equal(f.row.tree.state, "retained");
