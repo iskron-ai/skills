@@ -1,5 +1,6 @@
 // The door's answers laid out for a person: the core's words first, the plugin's around them.
 import {
+  envName,
   homeCore,
   PRODUCT,
   TITLE,
@@ -119,10 +120,23 @@ export function sayStatus(s: Standing, lang: Lang): string {
   );
 }
 
+/** With --json the core gives these two failures as bare codes, without words. */
+const LOGIN_WHY: Readonly<Record<Lang, Readonly<Record<string, string>>>> = {
+  ru: {
+    declined: "в нём отказано, или страница закрылась.",
+    token_refused: `сервер не принял личный токен. Замените его или уберите (~/.${PRODUCT}-bridge/token или ${envName("BRIDGE_TOKEN")}) — тогда вход пойдёт через браузер.`,
+  },
+  en: {
+    declined: "it was declined, or its page closed.",
+    token_refused: `the server refused the personal token. Replace or remove it (~/.${PRODUCT}-bridge/token or ${envName("BRIDGE_TOKEN")}) to sign in through the browser.`,
+  },
+};
+
 export function sayLogin(s: LoginState, lang: Lang): string {
   const w = WORDS[lang];
   if (s.kind === "done") return s.already ? w.login.already(s.account) : w.login.done(s.account);
-  if (s.kind === "failed") return w.login.failed(s.newer ? `${w.newer}\n${s.why}` : s.why);
+  if (s.kind === "failed")
+    return w.login.failed(s.newer ? `${w.newer}\n${s.why}` : (LOGIN_WHY[lang][s.why] ?? s.why));
   const device = s.code && w.login.device(s.deviceUrl ?? s.url, s.code);
   return lines(w.login.open(s.url), device || w.login.noDevice, w.login.waits);
 }

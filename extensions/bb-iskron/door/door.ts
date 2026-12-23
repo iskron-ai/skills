@@ -95,7 +95,6 @@ export class Door {
   }
 
   private async installOnce(atHome: boolean): Promise<Outcome> {
-    const { memory } = this.o;
     const node = await this.node();
     if (node.state !== "ready") return this.end(failed("node", { node }));
     const { path } = await this.o.bridge();
@@ -107,7 +106,7 @@ export class Door {
     } catch (e) {
       return this.end(failed("network", { why: (e as Error).message }));
     }
-    await memory.set({ begun: true, ...(existsSync(path) ? { seen: true } : {}) });
+    await this.o.memory.set({ begun: true, ...(existsSync(path) ? { seen: true } : {}) });
     let o: Outcome;
     try {
       o = await install(node.bin, got.file, await this.ask(false), this.stopped.signal);

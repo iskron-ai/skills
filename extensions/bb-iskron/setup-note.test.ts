@@ -87,3 +87,20 @@ test("in Russian the action is said in Russian; a passing failure names itself a
     },
   );
 });
+
+test("a sign-in that failed is explained in words, not by the core's bare code", async () => {
+  for (const [error, lang, says] of [
+    ["declined", "ru", /отказано/u],
+    ["token_refused", "en", /personal token[\s\S]*~\/\.iskron-bridge\/token/u],
+    ["discovery failed", "en", /discovery failed/u],
+  ] as const)
+    await onMachine(async (m) => {
+      m.stands();
+      m.control({ login: [{ protocol: 1, event: "failed", error }], loginExit: 1 });
+      await onBb(m, { enabled: false, lang }, async ({ cli }) => {
+        const { stdout, exitCode } = await cli("login");
+        assert.equal(exitCode, 1);
+        assert.match(stdout!, says);
+      });
+    });
+});
