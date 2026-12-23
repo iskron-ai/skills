@@ -14,7 +14,6 @@ const FORMAT = 1;
 
 export interface SkillOrigin {
   version: string;
-  commit: string;
   tree: string;
 }
 export interface SkillLink {
@@ -32,7 +31,6 @@ export interface SkillRecord extends SkillOrigin {
 export interface SkillLedger {
   /** The release last laid whole. */
   version: string;
-  commit: string;
   skills: Record<string, SkillRecord>;
 }
 
@@ -73,7 +71,7 @@ export function readSkillLedger(): SkillLedger | null {
       !skills.every(([name, r]) => safeSkillName(name) && isRecord(r))
     )
       throw new Error("invalid");
-    return { version: raw.version, commit: raw.commit, skills: Object.fromEntries(skills) };
+    return { version: raw.version, skills: Object.fromEntries(skills) };
   } catch (e) {
     throw new Error("skill_record_unreadable", { cause: e });
   }

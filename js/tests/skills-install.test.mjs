@@ -24,6 +24,7 @@ import {
   layLegacy,
   ledger,
   ledgerPath,
+  MANIFEST,
   newHome,
   OLDER,
   release,
@@ -72,17 +73,38 @@ scene("install: an empty home gets the whole published set and its record", "5.1
   assert.deepEqual(got.json.written.sort(), A.names);
   const record = ledger(s.home);
   assert.equal(record.version, "5.1.0");
-  assert.equal(record.commit, A.sha);
   for (const n of A.names) {
     assert.equal(record.skills[n].tree, A.hashes[n]);
     assert.equal(record.skills[n].path, join(s.root, n));
   }
   assert.equal(existsSync(join(s.home, ".agents", ".skill-lock.json")), false);
   assert.ok(
-    s.source.raw().every((u) => u.includes(A.sha)),
-    "bytes are taken by the tag's commit",
+    s.source.raw().every((u) => u.startsWith("/raw/v5.1.0/skills/")),
+    "bytes are taken by the release's tag",
   );
+  assert.equal(s.source.manifests().length, 1);
   tidy(s.home);
+});
+
+test("GitHub's REST API is not asked: install, catch-up and doctor work with its limit spent", async () => {
+  const home = newHome();
+  const source = await releaseSource([release(OLDER), release(VERSION)]);
+  try {
+    source.limited = true;
+    source.latest = OLDER;
+    assert.equal((await install(home, source)).code, 0);
+    source.latest = VERSION;
+    const got = await install(home, source);
+    assert.equal(got.code, 0, got.out);
+    assert.equal(ledger(home).version, VERSION);
+    const asked = source.manifests().length;
+    await cli(home, source, ["doctor", "http://127.0.0.1:9/mcp"]);
+    assert.equal(source.manifests().length, asked + 1, "doctor asks the manifest");
+    assert.deepEqual(source.rest(), []);
+  } finally {
+    await source.stop();
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 for (const [kind, to] of [
@@ -269,31 +291,52 @@ scene("fault: a file whose bytes are not the tag's is never laid", "5.1.0", asyn
   tidy(s.home);
 });
 
-const odd = (path, mode) => (entries) => [
-  ...entries,
-  { path, type: "blob", mode, sha: "a".repeat(40) },
-];
-for (const [name, fault] of [
-  ["a truncated tree", { truncated: true }],
-  ["a path that climbs out", { tree: odd("skills/../x", "100644") }],
-  ["a link inside the set", { tree: odd("skills/entry/l", "120000") }],
-  ["a skill name that is no name", { tree: odd("skills/Entry Two/SKILL.md", "100644") }],
-  ["a silent source", { down: true }],
+const sha = "a".repeat(40);
+const files = (change) => (body) => JSON.stringify({ ...body, files: change(body.files) });
+const plus = (path, mode = "100644") => files((all) => [...all, { path, mode, sha }]);
+const many = Array.from({ length: 129 }, (_, i) => ({
+  path: `skills/s${i}/SKILL.md`,
+  mode: "100644",
+  sha,
+}));
+for (const [name, manifest, error] of [
+  ["of another version", (b) => JSON.stringify({ ...b, version: "5.1.1" }), /version_mismatch/],
+  ["that is no JSON", (b) => JSON.stringify(b).slice(0, -9), /manifest_unreadable/],
+  ["that is no object", () => "null", /manifest_unreadable/],
+  ["without its files", (b) => JSON.stringify({ version: b.version }), /manifest_unreadable/],
+  ["with a path that climbs out", plus("skills/../x"), /invalid_manifest_path/],
+  ["with a path outside skills/", plus("hooks/x.mjs"), /invalid_manifest_path/],
+  ["with a backslash in a path", plus("skills/entry\\x"), /invalid_manifest_path/],
+  ["with a link", plus("skills/entry/l", "120000"), /source_link_or_submodule/],
+  ["with a path twice", plus("skills/entry/SKILL.md"), /invalid_or_duplicate_source_blob/],
+  ["with a file that is a directory too", plus("skills/entry/references"), /invalid_tree_name/],
+  ["with a skill name that is no name", plus("skills/Entry Two/SKILL.md"), /unsafe_or_ambiguous/],
+  ["of more skills than a set has", files((all) => [...all, ...many]), /incomplete_skill/],
+  [
+    "without the door",
+    files((all) => all.filter((f) => !f.path.startsWith("skills/iskron/"))),
+    /incomplete_skill/,
+  ],
+  [
+    "with a hash that is no hash",
+    files((all) => all.map((f) => ({ ...f, sha: "x" }))),
+    /invalid_or_dup/,
+  ],
 ])
-  scene(`fault: ${name} lays nothing`, "5.1.0", async (s) => {
-    Object.assign(s.source, fault);
+  scene(`fault: a manifest ${name} lays nothing`, "5.1.0", async (s) => {
+    s.source.manifest = manifest;
     const got = await install(s.home, s.source);
     assert.equal(got.code, 1);
-    assert.equal(got.json.ok, false);
+    assert.match(got.json.error, error);
     assert.equal(existsSync(join(s.home, ".agents")), false);
     assert.deepEqual(s.source.raw(), []);
   });
 
-scene("fault: a spent GitHub limit is told with its reset", "5.1.0", async (s) => {
-  s.source.limited = true;
+scene("fault: a silent source lays nothing", "5.1.0", async (s) => {
+  s.source.down = true;
   const got = await install(s.home, s.source);
   assert.equal(got.code, 1);
-  assert.match(got.json.error, /60 .*reset/);
+  assert.match(got.json.error, /manifest_http_503/);
   assert.equal(existsSync(join(s.home, ".agents")), false);
 });
 
@@ -404,7 +447,7 @@ scene("writer: of two at once one lays, the other finds it ready", "5.1.0", asyn
   let open;
   const both = new Promise((r) => (open = r));
   s.source.before = (url) => {
-    if (!url.includes("/git/trees/")) return undefined;
+    if (!url.endsWith(MANIFEST)) return undefined;
     if (++asked === 2) open();
     return both;
   };

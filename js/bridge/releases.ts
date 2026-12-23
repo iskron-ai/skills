@@ -107,6 +107,13 @@ async function tagFromPage(url: string): Promise<string> {
   return decodeURIComponent(m[1] as string);
 }
 
+/**
+ * The latest tag for laying the skills: the page, which the API's limit does not touch. Only an
+ * API pointed elsewhere without a page of its own is asked itself.
+ */
+export const publishedTag = async (): Promise<string | null> =>
+  RELEASES_PAGE_URL ? tagFromPage(RELEASES_PAGE_URL) : tagFromApi();
+
 interface ReleaseTag {
   /** The API address this answers for: a bridge pointed elsewhere ignores it. */
   source: string;

@@ -102,7 +102,6 @@ async function catchUp(root: string, before: string): Promise<string | null> {
       root,
       before,
       VERSION,
-      done.commit ?? "",
       skillsAttr().stamp ?? "?",
       done.reread,
       listed(done.removed),

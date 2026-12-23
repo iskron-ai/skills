@@ -1,14 +1,13 @@
-// The bytes of a release's skills (#14570, @nks/nks-dev): from the raw host by the tag's commit
-// SHA, every file checked against the commit's git tree before anyone writes it. A file that
+// The bytes of a release's skills (#14570, @nks/nks-dev): from the raw host by the release's
+// tag, every file checked against the release's manifest before anyone writes it. A file that
 // already lies on disk with the needed hash is taken from there.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { namedFetch } from "../shared/http.ts";
 import { blobHash } from "../shared/skilltree.ts";
-import { type SkillManifest } from "./skillcatchup-manifest.ts";
+import { releaseFileUrl, type SkillManifest } from "./skillcatchup-manifest.ts";
 import { filesOf } from "./skillstage.ts";
-import { RAW_URL } from "./update.ts";
 
 const PARALLEL = 8;
 
@@ -33,8 +32,8 @@ export async function fetchSkills(
     const need = manifest.files[path];
     let body = onDisk(root, path);
     if (!body || blobHash(body) !== need) {
-      const at = path.split("/").map(encodeURIComponent).join("/");
-      const res = await namedFetch(`${RAW_URL}/${manifest.sha}/skills/${at}`, { signal });
+      const url = releaseFileUrl(manifest.version, `skills/${path}`);
+      const res = await namedFetch(url, { signal });
       if (!res.ok) throw new Error(`file_http_${res.status}: ${path}`);
       body = Buffer.from(await res.arrayBuffer());
       if (blobHash(body) !== need) throw new Error(`file_hash_mismatch: ${path}`);

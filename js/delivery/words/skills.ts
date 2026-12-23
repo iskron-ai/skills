@@ -18,7 +18,7 @@ export interface SkillsWords {
   /** update: плоского набора поставки нет — ставить не просили. */
   notInstalled: (command: string) => string;
   newSession: () => string;
-  status: (root: string, version: string, commit: string, n: number) => string;
+  status: (root: string, version: string, n: number) => string;
   unfinished: () => string;
   missing: (names: string) => string;
   links: (paths: string) => string;
@@ -45,8 +45,7 @@ export const SKILLS: Readonly<Record<Lang, SkillsWords>> = {
     notInstalled: (command) =>
       `скиллы: плоского набора поставки на машине нет; нужен (OpenCode, Antigravity, dsh, Cursor) — ${command}`,
     newSession: () => "Новые скиллы видит новая сессия харнеса.",
-    status: (root, version, commit, n) =>
-      `скиллы: ${root} — v${version || "?"} (${commit.slice(0, 12) || "?"}), положено ${n}`,
+    status: (root, version, n) => `скиллы: ${root} — v${version || "?"}, положено ${n}`,
     unfinished: () => "скиллы: прошлая укладка оборвалась — повтори skills install",
     missing: (names) => `скиллы: каталогов нет на месте — ${names}`,
     links: (paths) => `скиллы: каталоги харнесов со ссылками или копиями — ${paths}`,
@@ -72,8 +71,7 @@ export const SKILLS: Readonly<Record<Lang, SkillsWords>> = {
     notInstalled: (command) =>
       `skills: no flat set of this delivery on the machine; if one is needed (OpenCode, Antigravity, dsh, Cursor) — ${command}`,
     newSession: () => "A new harness session sees the new skills.",
-    status: (root, version, commit, n) =>
-      `skills: ${root} — v${version || "?"} (${commit.slice(0, 12) || "?"}), ${n} laid`,
+    status: (root, version, n) => `skills: ${root} — v${version || "?"}, ${n} laid`,
     unfinished: () => "skills: the last laying broke off — repeat skills install",
     missing: (names) => `skills: directories not in place — ${names}`,
     links: (paths) => `skills: harness directories with links or copies — ${paths}`,

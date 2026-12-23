@@ -30,10 +30,10 @@ test("the record is read before the lock: source, stamp and the palette", async 
     const skills = Object.fromEntries(
       ["establish-mcp", "entry"].map((n) => [
         n,
-        { version: "1.0.0", commit: "", tree: "a".repeat(40), path: join(root, n), links: [] },
+        { version: "1.0.0", tree: "a".repeat(40), path: join(root, n), links: [] },
       ]),
     );
-    const record = { format: 1, source: SET, version: "1.0.0", commit: "", skills };
+    const record = { format: 1, source: SET, version: "1.0.0", skills };
     write(ledgerPath(home), JSON.stringify(record));
     write(
       join(home, ".agents", ".skill-lock.json"),

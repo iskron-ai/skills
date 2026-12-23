@@ -84,7 +84,7 @@ node ~/.iskron-bridge/iskron-bridge.mjs skills install
 
 Что стоит, говорит `skills status`, снимает всё своё `skills remove`.
 
-Мост берёт набор последнего выпуска с GitHub, сверяет каждый файл с деревом тега и кладёт
+Мост берёт набор последнего выпуска с GitHub, сверяет каждый файл со списком выпуска и кладёт
 содержимое однажды — в `~/.agents/skills/`; что положил, помнит в `~/.iskron-bridge/skills.json`.
 OpenCode, Codex и dsh читают этот каталог сами; Antigravity, Cursor и Windsurf, если они есть на
 машине, получают в свои каталоги ссылки (на Windows — копии). Прочий харнесс, который

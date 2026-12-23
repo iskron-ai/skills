@@ -4,7 +4,7 @@
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { resolveTag } from "../bridge/releases.ts";
+import { publishedTag } from "../bridge/releases.ts";
 import { ForeignSkills, type LayResult, laySkills, removeSkills } from "../bridge/skilllay.ts";
 import { readLegacyLock } from "../bridge/skilllegacy.ts";
 import { ourSetStands, planSkills, setVersion } from "../bridge/skillplan.ts";
@@ -68,7 +68,7 @@ export async function updateSkills(version: string): Promise<void> {
 }
 
 async function latest(): Promise<string> {
-  const tag = await resolveTag(true);
+  const tag = await publishedTag();
   if (!tag) throw new Error("release_tag_unknown");
   return tag.replace(/^v/, "");
 }
@@ -85,7 +85,7 @@ function status(json: boolean): void {
   const old = Object.entries(legacy?.skills ?? {}).filter(([n, e]) => ownedSkillEntry(n, e));
   const unfinished = skillsUnfinished(ledger);
   if (json) {
-    const { version = null, commit = null } = ledger ?? {};
+    const { version = null } = ledger ?? {};
     const names = skills.map(([n]) => n);
     const legacyNames = old.map(([n]) => n);
     return out(
@@ -93,7 +93,6 @@ function status(json: boolean): void {
         {
           root,
           version,
-          commit,
           unfinished,
           skills: names,
           edited,
@@ -106,7 +105,7 @@ function status(json: boolean): void {
       ),
     );
   }
-  if (ledger) out(w.status(root, ledger.version, ledger.commit, skills.length));
+  if (ledger) out(w.status(root, ledger.version, skills.length));
   else if (!old.length) out(w.nothingOurs(root));
   if (unfinished) out(w.unfinished());
   if (missing.length) out(w.missing(list(missing)));

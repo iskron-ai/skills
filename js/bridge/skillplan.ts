@@ -36,11 +36,10 @@ export function setVersion(root: string): string | null {
 }
 
 function fromEntry(root: string, name: string, entry: unknown): SkillRecord {
-  const e = (entry ?? {}) as { ref?: unknown; commit?: unknown; skillFolderHash?: unknown };
+  const e = (entry ?? {}) as { ref?: unknown; skillFolderHash?: unknown };
   const tag = /^v(\d+\.\d+\.\d+)$/.exec(String(e.ref ?? ""))?.[1];
   return {
     version: tag ?? setVersion(root) ?? "",
-    commit: typeof e.commit === "string" ? e.commit : "",
     tree: String(e.skillFolderHash ?? ""),
     path: join(root, name),
     links: [],

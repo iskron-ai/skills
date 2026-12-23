@@ -134,6 +134,7 @@ for (const client of ["opencode-iskron", "claude-code", "antigravity-client"])
           await new Promise((r) => setTimeout(r, 20));
         assert.deepEqual(declared(), { name: "iskron-ai/skills", version: VERSION, stamp });
         assert.doesNotMatch(first(await s.stand()), /SKILLS/, "level: the next stand is silent");
+        assert.deepEqual(s.source.rest(), [], "GitHub's REST API is not asked");
       },
       { client, up: legacy },
     );
@@ -205,12 +206,12 @@ test("seat: a laying begun and broken is finished even under a fresh bridge file
         assert.equal((await install(home, source)).code, 0);
         // The state between two renames: the record says "begun", one skill is still the old one.
         const record = ledger(home);
-        const { version, commit, tree } = record.skills.entry;
+        const { version, tree } = record.skills.entry;
         Object.assign(record, { version: "" });
         Object.assign(record.skills.entry, {
           version: OLDER,
           tree: OLD.hashes.entry,
-          next: { version, commit, tree },
+          next: { version, tree },
         });
         writeFileSync(ledgerPath(home), JSON.stringify(record));
         write(join(root, "entry", "SKILL.md"), OLD.set.entry["SKILL.md"]);
@@ -227,7 +228,7 @@ test("seat: two sessions at once — one download is written once, both are told
       const got = await Promise.all([s.stand("one"), other.stand("two")]);
       for (const g of got) assert.match(first(g), /^SKILLS UPDATED.*reread the entry/);
       assert.deepEqual(texts(s.root, NOW), files(NOW, "SKILL.md"));
-      assert.equal(s.source.hits.filter((u) => u.includes("/git/trees/")).length, 1);
+      assert.equal(s.source.manifests().length, 1);
     },
     { up: legacy },
   );
@@ -239,7 +240,7 @@ test("seat: an owner's stop during the download — nothing is written", async (
     async (s) => {
       let asked = false;
       s.source.before = async (url) => {
-        if (!url.startsWith("/raw/") || asked) return;
+        if (!url.includes("/skills/") || !url.startsWith("/raw/") || asked) return;
         asked = true;
         await s.fake.control({ ws_close: 4001, ws_close_reason: "revoked:person" });
         await new Promise((r) => setTimeout(r, 200));

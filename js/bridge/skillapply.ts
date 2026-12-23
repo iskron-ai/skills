@@ -91,10 +91,9 @@ export function apply(root: string, release: Release | null, platform: string): 
   const same = !done.written.length && !done.removed.length && !done.adopted.length;
   // Level by content: the record keeps the release it names, and nothing is written.
   const keep = same && !done.edited.length && !!ledger?.version;
-  if (!release) writeSkillLedger({ version: "", commit: "", skills: {} });
+  if (!release) writeSkillLedger({ version: "", skills: {} });
   else if (keep) writeSkillLedger({ ...ledger, skills });
-  else
-    writeSkillLedger({ version: release.manifest.version, commit: release.manifest.sha, skills });
+  else writeSkillLedger({ version: release.manifest.version, skills });
   if (legacy && done.adopted.length) dropFromLegacy(legacy, done.adopted);
   return done;
 }
@@ -108,18 +107,18 @@ function layRelease(
   stage: () => string,
 ): void {
   if (!names.length) return;
-  const { version, sha: commit } = manifest;
+  const { version } = manifest;
   mkdirSync(root, { recursive: true });
   const fresh = names.map((name) => ({
     name,
     was: skills[name],
-    next: { version, commit, tree: manifest.hashes[name] },
+    next: { version, tree: manifest.hashes[name] },
     dir: stageSkill(stage(), name, manifest, bytes),
     texts: textsDiffer(root, manifest, name),
   }));
   for (const { name, was, next } of fresh)
     skills[name] = { ...(was ?? { ...next, path: join(root, name), links: [] }), next };
-  writeSkillLedger({ version: "", commit, skills }); // no version: begun, not finished
+  writeSkillLedger({ version: "", skills }); // no version: begun, not finished
   for (const { name, was, next, dir, texts } of fresh) {
     const path = join(root, name);
     if (swap(stage(), path, dir, [was?.tree, next.tree])) {

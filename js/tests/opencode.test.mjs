@@ -5416,7 +5416,7 @@ test("a delivery skill is told by the bridge's own record: reads and the palette
   const skills = [skill("establish-mcp"), skill("iskron"), skill("foreign")];
   mkdirSync(join(root, "establish-mcp", "scripts"));
   writeFileSync(join(root, "establish-mcp", "scripts", "iskron.mjs"), "");
-  const origin = { version: "1.0.0", commit: "c".repeat(40), tree: "a".repeat(40), links: [] };
+  const origin = { version: "1.0.0", tree: "a".repeat(40), links: [] };
   mkdirSync(join(h, ".iskron-bridge"));
   writeFileSync(
     join(h, ".iskron-bridge", "skills.json"),
@@ -5424,7 +5424,6 @@ test("a delivery skill is told by the bridge's own record: reads and the palette
       format: 1,
       source: "iskron-ai/skills",
       version: "1.0.0",
-      commit: "c".repeat(40),
       skills: Object.fromEntries(
         ["establish-mcp", "iskron"].map((n) => [n, { ...origin, path: join(root, n) }]),
       ),

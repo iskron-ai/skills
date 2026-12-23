@@ -13,7 +13,6 @@ export interface LayResult extends Applied {
   root: string;
   /** The release asked for; null — a removal. */
   version: string | null;
-  commit: string | null;
   /** Another writer laid the set while this one was getting ready. */
   byOther: boolean;
 }
@@ -44,8 +43,7 @@ export async function laySkills(o: LayOptions): Promise<LayResult> {
     });
     if (!done) continue;
     const byOther = needed && !done.written.length && !done.removed.length && !done.edited.length;
-    const { version, sha: commit } = manifest;
-    return { root, version, commit, ...done, byOther, reread: done.reread || byOther };
+    return { root, version: o.version, ...done, byOther, reread: done.reread || byOther };
   }
   throw new Error("set_changed_meanwhile");
 }
@@ -55,5 +53,5 @@ export async function removeSkills(): Promise<LayResult> {
   const root = sharedSkillRoot();
   realPlace(root);
   const done = (await asWriter(root, () => apply(root, null, process.platform))) as Applied;
-  return { root, version: null, commit: null, ...done, byOther: false };
+  return { root, version: null, ...done, byOther: false };
 }

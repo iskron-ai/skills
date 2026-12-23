@@ -1,6 +1,6 @@
 // Published releases of the skill set for the probes (#14570, @nks/nks-dev): the trees and
 // hashes come from git itself, not from the code under probe; one local server stands in for
-// the releases API, the git trees API and the raw host. Nothing here reaches GitHub.
+// the releases API, the releases page and the raw host. Nothing here reaches GitHub.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { BRIDGE, NODE } from "./status-kit.mjs";
 
 export const SET = "iskron-ai/skills";
+export const MANIFEST = "skills-manifest.json";
 export const VERSION = /(?:const|var|let) VERSION = "([^"]+)"/.exec(
   readFileSync(BRIDGE, "utf8"),
 )[1];
@@ -53,15 +54,17 @@ export function release(version, skills = {}) {
         write(join(dir, "skills", name, path), body);
     write(join(dir, "SKILL.md"), "outside skills/\n");
     git("add", "-A");
-    const sha = git("commit-tree", git("write-tree"), "-m", version);
-    const tree = git("ls-tree", "-r", "-t", sha)
+    const tree = git("ls-tree", "-r", "-t", git("write-tree"))
       .split("\n")
       .map((l) => /^(\d+) (\w+) ([0-9a-f]+)\t(.+)$/.exec(l))
       .map(([, mode, type, hash, path]) => ({ mode, type, sha: hash, path }));
     const hashes = Object.fromEntries(
       Object.keys(set).map((n) => [n, tree.find((e) => e.path === `skills/${n}`).sha]),
     );
-    return { version, sha, tree, set, hashes, names: Object.keys(set).sort() };
+    const files = tree
+      .filter((e) => e.type === "blob" && e.path.startsWith("skills/"))
+      .map(({ path, mode, sha }) => ({ path, mode, sha }));
+    return { version, files, set, hashes, names: Object.keys(set).sort() };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -75,10 +78,10 @@ export async function releaseSource(releases, latest = releases.at(-1).version) 
     down: false,
     /** The API's anonymous limit is spent. */
     limited: false,
-    truncated: false,
     /** Paths under skills/ whose raw bytes come wrong. */
     corrupt: new Set(),
-    tree: (entries) => entries,
+    /** The text of the release's manifest as it is served. */
+    manifest: (body) => JSON.stringify(body),
     /** Awaited before each answer. */
     before: async () => {},
   };
@@ -89,26 +92,25 @@ export async function releaseSource(releases, latest = releases.at(-1).version) 
       res.statusCode = code;
       res.end(body);
     };
-    const json = (body) => end(200, JSON.stringify(body));
-    if (req.url.endsWith("/releases/latest")) return json({ tag_name: `v${s.latest}` });
+    if (req.url === "/page") {
+      res.setHeader("location", `/${SET}/releases/tag/v${s.latest}`);
+      return end(302, "");
+    }
     if (s.limited && req.url.startsWith("/repos/")) {
       res.setHeader("x-ratelimit-remaining", "0");
       res.setHeader("x-ratelimit-limit", "60");
       res.setHeader("x-ratelimit-reset", String(Math.floor(Date.now() / 1000) + 600));
       return end(403, "{}");
     }
+    if (req.url.endsWith("/releases/latest"))
+      return end(200, JSON.stringify({ tag_name: `v${s.latest}` }));
     if (s.down) return end(503, "{}");
-    const commit = /\/commits\/(?:tags\/)?v(.+)$/.exec(req.url)?.[1];
-    if (commit) {
-      const r = releases.find((x) => x.version === commit);
-      return r ? json({ sha: r.sha }) : end(422, "{}");
-    }
-    const tree = releases.find((r) => req.url.includes(`/git/trees/${r.sha}`));
-    if (tree) return json({ sha: tree.sha, truncated: s.truncated, tree: s.tree(tree.tree) });
     const raw = /^\/raw\/([^/]+)\/(.+)$/.exec(decodeURIComponent(req.url));
-    const from = raw && releases.find((r) => r.sha === raw[1] || `v${r.version}` === raw[1]);
+    const from = raw && releases.find((r) => `v${r.version}` === raw[1]);
     if (!from) return end(404, "no");
     if (raw[2] === "SETUP.md") return end(200, "# setup\n");
+    if (raw[2] === MANIFEST)
+      return end(200, s.manifest({ version: from.version, files: from.files }));
     const [, name, path] = /^skills\/([^/]+)\/(.+)$/.exec(raw[2]) ?? [];
     const body = from.set[name]?.[path];
     if (body === undefined) return end(404, "no");
@@ -116,9 +118,12 @@ export async function releaseSource(releases, latest = releases.at(-1).version) 
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${server.address().port}`;
-  s.raw = () => s.hits.filter((u) => u.startsWith("/raw/"));
+  s.raw = () => s.hits.filter((u) => u.startsWith("/raw/") && !u.endsWith(MANIFEST));
+  s.manifests = () => s.hits.filter((u) => u.endsWith(MANIFEST));
+  s.rest = () => s.hits.filter((u) => u.startsWith("/repos/"));
   s.env = {
     ISKRON_BRIDGE_RELEASES_URL: `${base}/repos/${SET}/releases/latest`,
+    ISKRON_BRIDGE_RELEASES_PAGE_URL: `${base}/page`,
     ISKRON_BRIDGE_RAW_URL: `${base}/raw`,
   };
   s.stop = () => {
