@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import { codes, NEWER, RC, RELEASE, scene, VERSION, write } from "./install-kit.mjs";
@@ -138,7 +138,7 @@ for (const [shell, before, files] of [
 ])
   scene(
     `the block goes to the files of ${shell} (${before.join(", ") || "none yet"})`,
-    async (s) => {
+    async (s, t) => {
       for (const f of before) write(s.at(f), "# mine\n");
       const env = { SHELL: shell };
       const got = await s.install([], { env });
@@ -150,7 +150,8 @@ for (const [shell, before, files] of [
       assert.deepEqual([...new Set(laid)].sort(), [...files].sort());
       assert.ok(codes(await s.install([], { env })).includes("path.same"));
       const name = shell.split("/").at(-1);
-      if (name !== "fish" && existsSync(shell)) {
+      if (!existsSync(shell)) t.diagnostic(`${shell} is not here: only its files are checked`);
+      else if (name !== "fish") {
         const args = name === "bash" ? ["-lc"] : ["-c"];
         const bare = { ...env, PATH: "/usr/bin:/bin" };
         const seen = await s.run([...args, "command -v iskron"], { bin: shell, env: bare });
@@ -177,12 +178,46 @@ scene("a block whose end is gone is left alone", async (s) => {
   assert.equal(readFileSync(s.at(RC), "utf8"), "# >>> iskron >>>\nexport A=1\n");
 });
 
-scene("ZDOTDIR: its .zshenv when the home has none", async (s) => {
-  mkdirSync(s.at("zsh"));
-  await s.install([], { env: { SHELL: "/bin/zsh", ZDOTDIR: s.at("zsh") } });
-  assert.equal(existsSync(s.at("zsh", ".zshenv")), true);
-  assert.equal(existsSync(s.at(".zshenv")), false);
-  assert.equal(dirname(s.command), s.at(".local", "bin"));
+for (const [what, home, exported] of [
+  // The home file sets it: a new window starts without the variable and reads the home file.
+  ["set by ~/.zshenv itself", (zdot) => `export ZDOTDIR="${zdot}"\n`, false],
+  // From outside — a session, a terminal: only $ZDOTDIR/.zshenv is read.
+  ["come from outside, a home file beside", () => "# mine\n", true],
+  ["come from outside, no home file", null, true],
+])
+  scene(`ZDOTDIR ${what}: a new zsh finds the command`, async (s, t) => {
+    const zdot = s.at("zsh");
+    mkdirSync(zdot);
+    if (home) write(s.at(".zshenv"), home(zdot));
+    // The installation itself runs in a terminal, where the variable is set either way.
+    const env = { SHELL: "/bin/zsh", ZDOTDIR: zdot };
+    const got = await s.install([], { env });
+    assert.equal(got.code, 0, got.all);
+    const zsh = ["/bin/zsh", "/usr/bin/zsh"].find((p) => existsSync(p));
+    if (zsh) {
+      const fresh = { PATH: "/usr/bin:/bin", ...(exported ? { ZDOTDIR: zdot } : {}) };
+      const seen = await s.run(["-c", "command -v iskron"], { bin: zsh, env: fresh });
+      assert.equal(seen.out.trim(), s.command, seen.all);
+    } else t.diagnostic("zsh is not here: only its files are checked");
+    const read = exported ? join(zdot, ".zshenv") : s.at(".zshenv");
+    assert.match(readFileSync(read, "utf8"), />>> iskron >>>/);
+    assert.equal((await s.run(["uninstall"], { env })).code, 0);
+    assert.equal(existsSync(join(zdot, ".zshenv")), false);
+    assert.equal(existsSync(s.at(".zshenv")), !!home);
+    if (home) assert.equal(readFileSync(s.at(".zshenv"), "utf8"), home(zdot));
+  });
+
+scene("a block the person changed is theirs: the next installation leaves it", async (s) => {
+  await s.install();
+  const mine = readFileSync(s.at(RC), "utf8").replace("case ", "# mine\ncase ");
+  writeFileSync(s.at(RC), mine);
+  for (const args of [["install"], ["uninstall"], ["uninstall"], ["install"]]) {
+    await s.run(args);
+    assert.equal(readFileSync(s.at(RC), "utf8"), mine, args[0]);
+  }
+  const got = await s.install();
+  assert.equal(got.code, 4, got.all);
+  assert.ok(codes(got).includes("path.edited"));
 });
 
 test("every outcome has its words in both languages", async () => {

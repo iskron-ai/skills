@@ -59,8 +59,10 @@ export function withoutBlock(text: string, laid: ShellEdit): string | "absent" |
 }
 
 /**
- * The files the person's shell reads in every terminal. zsh — .zshenv: the one file it reads for
- * any run. bash — .bashrc (a terminal window on Linux) and the first login file that stands (a
+ * The files the person's shell reads in every terminal. zsh — .zshenv, the one file it reads for any
+ * run: of $ZDOTDIR when the variable comes from outside, of the home when it does not, or when that
+ * very file sets it. Which it is cannot be told from inside a terminal, so both get the block —
+ * a new shell reads one of them, and the block adds nothing twice. bash — .bashrc (a terminal window on Linux) and the first login file that stands (a
  * terminal window on macOS, ssh). fish — a file of its own in conf.d. Other shells — null.
  */
 export function shellFiles(
@@ -69,12 +71,9 @@ export function shellFiles(
   const at = (name: string): string => join(homedir(), name);
   const name = basename(shell);
   if (name === "zsh") {
-    // ZDOTDIR is most often set in ~/.zshenv itself: then that is the file a new terminal reads.
     const dot = process.env.ZDOTDIR?.trim();
-    return {
-      fish: false,
-      files: [dot && !existsSync(at(".zshenv")) ? join(dot, ".zshenv") : at(".zshenv")],
-    };
+    const dirs = dot && existsSync(dot) ? [homedir(), resolve(dot)] : [homedir()];
+    return { fish: false, files: [...new Set(dirs)].map((d) => join(d, ".zshenv")) };
   }
   const login = [".bash_profile", ".bash_login", ".profile"].map(at);
   if (name === "bash")
@@ -93,13 +92,21 @@ export const inPath = (dir: string, path = process.env.PATH ?? ""): boolean =>
   path.split(delimiter).some((p) => p && resolve(p) === resolve(dir));
 
 /** Put the block into one file; under the writer's lock. */
-export function layBlock(file: string): "written" | "same" | "torn" {
+export function layBlock(file: string): "written" | "same" | "torn" | "edited" {
   const made = !existsSync(file);
   const target = made ? file : realpathSync(file);
   const was = made ? "" : readFileSync(target, "latin1");
   const next = withBlock(was);
   if (!next) return "torn";
-  const known = readHomeLedger().path.some((e) => e.kind === "shell" && e.file === file);
+  const known = readHomeLedger().path.find(
+    (e): e is ShellEdit => e.kind === "shell" && e.file === file,
+  );
+  const found = blockIn(was);
+  if (found && found !== "torn") {
+    const block = was.slice(found.at, found.end).trimEnd();
+    // Between the marks stands neither this block nor the one that was laid: the person's.
+    if (![SHELL_BLOCK, known?.block].some((b) => b?.trimEnd() === block)) return "edited";
+  }
   if (next.text === was && known) return "same";
   record((l) => {
     const before = l.path.find((e): e is ShellEdit => e.kind === "shell" && e.file === file);

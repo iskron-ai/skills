@@ -82,13 +82,13 @@ const NOT_HERE =
 
 /** fn(s): `s` — the paths above, `source`, and run(args, {file, env}). */
 export const scene = (name, fn) =>
-  test(name, { skip: NOT_HERE }, async () => {
+  test(name, { skip: NOT_HERE }, async (t) => {
     const s = stage();
     s.source = await releaseSource([NOW, THEN], VERSION);
     s.run = (args, o = {}) => run(s, args, o);
     s.install = (args = [], o) => s.run(["install", "--json", ...args], o);
     try {
-      await fn(s);
+      await fn(s, t);
     } finally {
       await s.source.stop();
       rmSync(s.root, { recursive: true, force: true });
