@@ -21,6 +21,31 @@ import { throughWindow } from "./windowfetch.ts";
 /** A refused writing (a quota, a server's no) is not knocked at every tact. */
 const RETRY_MS = 10 * 60_000;
 const notBefore = new Map<string, number>();
+/** Mind asked for the comparison alone and unread: not asked for it again before this. */
+const askAfter = new Map<string, number>();
+/** The ways of raising mind had no description of when it was last compared with this machine;
+ * absent — not compared yet, or the writing was refused. The daemon's memory alone: a new daemon
+ * compares once anew (#14681). */
+const compared = new Map<string, string>();
+
+const undescribed = async (memory: OrchestraMemory): Promise<Capability[]> =>
+  (await capabilities((a: Adapter) => !!memory.settled[a])).filter((c) => c.harnesses.length);
+
+/** Whether a tact with nothing to raise still reads mind: once per daemon, then only when this
+ * machine can raise by a way not described and not seen at the last comparison. */
+export async function registrationDue(authDir: string): Promise<boolean> {
+  const held = Math.max(notBefore.get(authDir) ?? 0, askAfter.get(authDir) ?? 0);
+  if (defaultRefused() || held > Date.now()) return false;
+  const last = compared.get(authDir);
+  if (last === undefined) return true;
+  const now = JSON.stringify(await undescribed(readMemory(authDir)));
+  if (now === "[]") compared.set(authDir, now);
+  return now !== "[]" && now !== last;
+}
+
+/** Mind did not answer the comparison: the next tacts leave it alone for a while. */
+export const registrationUnread = (authDir: string): void =>
+  void askAfter.set(authDir, Date.now() + RETRY_MS);
 
 /** The card of one capability as the defaults have it. */
 export function defaultCard(c: Capability, host = hostname()): Record<string, unknown> {
@@ -63,12 +88,11 @@ export async function registerDefaults(
 ): Promise<string[]> {
   if (defaultRefused()) return [];
   const memory = settle(authDir, ls);
-  // A card whose adapter or machine cannot be read may be this very one: nothing beside it.
-  if (!ls.whole || ls.here.some((c) => !c.adapter)) return [];
   if ((notBefore.get(authDir) ?? 0) > Date.now()) return [];
-  const found = await capabilities((a: Adapter) => !!memory.settled[a]);
-  const missing = found.filter((c) => c.harnesses.length);
-  if (!missing.length) return [];
+  const missing = await undescribed(memory);
+  compared.set(authDir, JSON.stringify(missing));
+  // A card whose adapter or machine cannot be read may be this very one: nothing beside it.
+  if (!missing.length || !ls.whole || ls.here.some((c) => !c.adapter)) return [];
   const w = words(ORCHESTRA);
   const said: string[] = [];
   const s = mcpSession(mcpUrl, token, "orchestra", throughWindow);
@@ -89,6 +113,7 @@ export async function registerDefaults(
   } catch (e) {
     // Written or not, the next reading of mind says; it comes before any second writing.
     notBefore.set(authDir, Date.now() + RETRY_MS);
+    compared.delete(authDir);
     said.push(w.registerFailed(launcher, (e as Error).message));
   } finally {
     await s.close();

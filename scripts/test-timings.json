@@ -106,7 +106,7 @@
   "js/tests/linelimit.test.mjs": 2.3,
   "js/tests/lost-answer.test.mjs": 9.6,
   "js/tests/memory-paths.test.mjs": 0.6,
-  "js/tests/mind-slice.test.mjs": 2.5,
+  "js/tests/start-rules.test.mjs": 2.5,
   "js/tests/minding-text.test.mjs": 0,
   "js/tests/muxtick-mark.test.mjs": 0.7,
   "js/tests/onboardstart.test.mjs": 1.3,

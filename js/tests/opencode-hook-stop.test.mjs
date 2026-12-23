@@ -202,7 +202,9 @@ test("stop→held invalidates a late async put and ride even after a new prepara
       await cb(req);
       requests.push(...req.system);
     }
-    assert.deepEqual(requests, [], "late word and stale command are cancelled");
+    // The start's rules, with the cover's migration, belong to the session, not to an admission.
+    const words = requests.filter((p) => !p.text.startsWith("[миграция .iskron.yaml]"));
+    assert.deepEqual(words, [], "late word and stale command are cancelled");
     assert.match(
       await rec.context("root", "context", [{ role: "user", id: "fresh" }]),
       /№7/,

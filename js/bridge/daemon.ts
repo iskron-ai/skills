@@ -39,7 +39,7 @@ import { beginHandover, beginSessionHandover, H } from "./holdstate.ts";
 import { alignBeside, newerHome } from "./homealign.ts";
 import { freshBearer, refreshFilePat } from "./hot-config.ts";
 import { foldInto } from "./journal-fold.ts";
-import { handleDaemonHook } from "./lifecycle-hook-host.ts";
+import { answerDaemonHook } from "./lifecycle-hook-host.ts";
 import { openOrchestra, orchestraLeading, orchestraServe } from "./orchestra.ts";
 import { leaveOrchestra } from "./orchestra-leave.ts";
 import { seatNotify } from "./orchestra-notify-seat.ts";
@@ -256,7 +256,7 @@ export async function daemonMain(argv: string[]): Promise<void> {
     }),
     hook: (req) => (
       refreshFilePat(),
-      handleDaemonHook(engines, (id) => attached.has(id), authDir, req)
+      answerDaemonHook(engines, (id) => attached.has(id), authDir, req)
     ),
     draining: () => draining,
     // A pause asked during handover becomes a harness pause (suspend.ts), not a refusal.
