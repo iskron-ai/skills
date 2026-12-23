@@ -65,7 +65,9 @@ const edit = (dir, text) => writeFileSync(join(dir, "skills", "entry", "SKILL.md
 test("check: on the release branch the manifest is skills/ on the disk, or red", (t) => {
   const { dir, put, fault } = onRelease(t);
   assert.equal(fault(), null);
-  assert.equal(JSON.parse(readFileSync(join(dir, SKILL_MANIFEST_FILE))).files[1].mode, "100755");
+  // Windows keeps no executable bit; the release is built on Linux.
+  const mode = process.platform === "win32" ? "100644" : "100755";
+  assert.equal(JSON.parse(readFileSync(join(dir, SKILL_MANIFEST_FILE))).files[1].mode, mode);
   commit(dir, "release");
   assert.equal(fault(), null);
   edit(dir, "moved on\n");

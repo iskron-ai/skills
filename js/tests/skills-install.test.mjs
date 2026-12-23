@@ -17,6 +17,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 import {
   cli,
@@ -35,6 +36,7 @@ import {
   write,
 } from "./skill-release.mjs";
 
+const WIN = process.platform === "win32";
 const A = release("5.1.0", { gone: { "SKILL.md": "gone\n" } });
 const B = release("5.1.1");
 const C = release("5.2.0", { fresh: { "SKILL.md": "fresh\n" } });
@@ -275,13 +277,19 @@ scene("adoption: a level npx install moves into the record untouched", "5.1.0", 
   assert.equal(ledger(s.home).version, "5.1.0");
 });
 
+/** A harness directory shows the skill: by a relative link, on Windows by a copy. */
+function assertSeen(root, path, link) {
+  if (WIN) assert.deepEqual(snapshot(path), snapshot(join(root, "entry")));
+  else assert.equal(readlinkSync(path), link);
+}
+
 scene("layout: a harness without the shared root gets links, others none", "5.1.0", async (s) => {
   for (const d of [".gemini/config", ".claude", ".codex", ".pi/agent"])
     mkdirSync(join(s.home, d), { recursive: true });
   write(join(s.home, ".gemini", "config", "skills", "iskron", "SKILL.md"), "by hand\n");
   await install(s.home, s.source);
   const agy = join(s.home, ".gemini", "config", "skills");
-  assert.equal(readlinkSync(join(agy, "entry")), "../../../.agents/skills/entry");
+  assertSeen(s.root, join(agy, "entry"), "../../../.agents/skills/entry");
   assert.equal(readFileSync(join(agy, "iskron", "SKILL.md"), "utf8"), "by hand\n");
   for (const d of [".claude", ".codex", ".pi/agent", ".codeium", ".cursor"])
     assert.equal(existsSync(join(s.home, d, "skills")), false, d);
@@ -294,9 +302,12 @@ scene("layout: Cursor on the machine gets links, taken away with the set", "5.1.
   await install(s.home, s.source);
   const cursor = join(s.home, ".cursor", "skills");
   assert.deepEqual(existsSync(cursor) && readdirSync(cursor).sort(), A.names);
-  assert.equal(readlinkSync(join(cursor, "entry")), "../../.agents/skills/entry");
+  assertSeen(s.root, join(cursor, "entry"), "../../.agents/skills/entry");
   assert.deepEqual(ledger(s.home).skills.entry.links, [
-    { path: join(cursor, "entry"), kind: "link" },
+    {
+      path: join(cursor, "entry"),
+      ...(WIN ? { kind: "copy", tree: A.hashes.entry } : { kind: "link" }),
+    },
   ]);
   await cli(s.home, s.source, ["skills", "remove"]);
   assert.deepEqual(readdirSync(cursor), []);
@@ -395,17 +406,27 @@ scene("fault: an unreadable record is refused, not overwritten", "5.1.0", async 
   assert.equal(readFileSync(ledgerPath(s.home), "utf8"), "{");
 });
 
-/** Dies by SIGKILL in place of its n-th rename: every point between two states of the disk. */
-function killedInstall(home, source, n) {
-  const kill = join(home, "kill.mjs");
+/**
+ * Dies by SIGKILL in place of its n-th rename: every point between two states of the disk.
+ * True — it did die there; the mark tells it, for Windows reports no signal.
+ */
+async function killedInstall(home, source, n) {
+  const [kill, mark] = [join(home, "kill.mjs"), join(home, "killed")];
+  rmSync(mark, { force: true });
   writeFileSync(
     kill,
     `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
 const real = fs.renameSync; let n = Number(process.env.KILL_AT);
-fs.renameSync = (...a) => { if (--n === 0) process.kill(process.pid, "SIGKILL"); return real(...a); };
+fs.renameSync = (...a) => {
+  if (--n !== 0) return real(...a);
+  fs.writeFileSync(process.env.KILL_MARK, "");
+  process.kill(process.pid, "SIGKILL");
+};
 syncBuiltinESMExports();`,
   );
-  return install(home, source, { NODE_OPTIONS: `--import ${kill}`, KILL_AT: String(n) });
+  const NODE_OPTIONS = `--import ${pathToFileURL(kill)}`;
+  await install(home, source, { NODE_OPTIONS, KILL_AT: String(n), KILL_MARK: mark });
+  return existsSync(mark);
 }
 
 scene("break: whoever finishes a broken laying calls for rereading", "5.1.0", async (s) => {
@@ -421,7 +442,7 @@ scene("break: whoever finishes a broken laying calls for rereading", "5.1.0", as
       await install(s.home, source);
       source.latest = two.version;
       const died = await killedInstall(s.home, source, n);
-      assert.equal(died.signal, "SIGKILL", "no break leaves only code to lay");
+      assert.ok(died, "no break leaves only code to lay");
       if (has(two, "entry", "SKILL.md") && has(one, "establish-mcp", "scripts/iskron.mjs")) break;
     }
     const got = await install(s.home, source);
@@ -456,7 +477,7 @@ scene(
         source.latest = one.version;
         await install(s.home, source);
         source.latest = two.version;
-        if ((await killedInstall(s.home, source, n)).signal !== "SIGKILL") break;
+        if (!(await killedInstall(s.home, source, n))) break;
         points++;
         const got = await install(s.home, source);
         assert.deepEqual(got.json.written, []);
@@ -504,8 +525,7 @@ scene("break: killed at any rename, the next run finishes the set", "5.1.0", asy
         await install(s.home, s.source);
       }
       s.source.latest = to.version;
-      const died = await killedInstall(s.home, s.source, n);
-      if (died.signal !== "SIGKILL") break;
+      if (!(await killedInstall(s.home, s.source, n))) break;
       points++;
       // Whatever the point, each skill on the disk is one release's or absent, never a mix.
       const mid = existsSync(s.root) ? snapshot(s.root) : {};
