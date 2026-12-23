@@ -53,13 +53,13 @@ test("an installation cut by a stop of BB is finished at the next start", async 
     await kept(doorOn(m, {}, memory).door, async () => {
       await until("half-way", () => existsSync(m.core));
     });
-    assert.equal(memory.now.running, true);
+    assert.equal(memory.now.begun, true);
     m.control({ out: [event("done", "installed")] });
     await kept(doorOn(m, {}, memory).door, async () => {
       await until("finished", () => memory.now.outcome?.kind === "done");
     });
     assert.deepEqual([m.calls().length, m.calls()[1]!.self], [2, m.core]);
-    assert.equal(memory.now.running, undefined);
+    assert.equal(memory.now.begun, undefined);
   });
 });
 

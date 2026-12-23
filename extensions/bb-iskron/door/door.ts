@@ -5,12 +5,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { download, dropDownload, failed, install, type Ask, type Outcome } from "./install.ts";
 import { findNode, look, type CoreLook, type NodeLook } from "./look.ts";
-import { rest, sign, unfinished, type Answer, type DoorOptions } from "./memory.ts";
-
-const RETRY_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000] as const;
-const LOOK_MS = 60_000;
-/** Outcomes after which the door goes on by itself. */
-const PASSING = new Set(["network", "node"]);
+import { LOOK_MS, PASSING, rest, RETRY_MS, sign, type Answer, type DoorOptions } from "./memory.ts";
 
 export class Door {
   private readonly o: DoorOptions;
@@ -35,7 +30,7 @@ export class Door {
     if (this.current) return this.current;
     const { core, own } = await this.look();
     if (own) return { kind: "own_path" };
-    if (core.state === "ready" && !unfinished(await this.o.memory.get()))
+    if (core.state === "ready" && !(await this.o.memory.get()).begun)
       return { kind: "stands", version: core.version };
     return this.attempt(core.state === "ready");
   }
@@ -85,12 +80,12 @@ export class Door {
   private async may(): Promise<"install" | "finish" | false> {
     const [{ path, own }, { auto }, m] = await Promise.all([this.o.bridge(), this.o.choices(), this.o.memory.get()]);
     if (own || !auto) return false;
+    const passing = !m.outcome || PASSING.has(m.outcome.kind);
     if (existsSync(path)) {
       if (!m.seen) await this.o.memory.set({ ...m, seen: true });
-      return m.running ? "finish" : false;
+      return m.begun && passing ? "finish" : false;
     }
-    if (m.running) return "install";
-    return !m.seen && (!m.outcome || PASSING.has(m.outcome.kind)) ? "install" : false;
+    return !m.seen && passing ? "install" : false;
   }
 
   /** One installation at a time; `atHome` — by the core that lies home, without a download. */
@@ -112,7 +107,7 @@ export class Door {
     } catch (e) {
       return this.end(failed("network", { why: (e as Error).message }));
     }
-    await memory.set({ ...(await memory.get()), running: true });
+    await memory.set({ begun: true, ...(existsSync(path) ? { seen: true } : {}) });
     let o: Outcome;
     try {
       o = await install(node.bin, got.file, await this.ask(false), this.stopped.signal);
@@ -120,18 +115,25 @@ export class Door {
       dropDownload(dir);
     }
     if (got.tag) o.tag = got.tag;
-    if (this.stopped.signal.aborted) return o; // `running` stays: the next start finishes it
+    if (this.stopped.signal.aborted) return o; // `begun` stays: the next start finishes it
     if (o.kind === "done" && !existsSync(path))
       o = { ...o, kind: "refused", why: `the core said done, but it is not at ${path}` };
-    return this.end(o);
+    return this.end(o, true);
   }
 
-  private async end(outcome: Outcome): Promise<Outcome> {
+  /** `ran` — the core's own `install` was run, and `begun` is its to settle. */
+  private async end(outcome: Outcome, ran = false): Promise<Outcome> {
     if (this.stopped.signal.aborted) return outcome;
     const { path } = await this.o.bridge();
-    const { seen, outcome: last } = await this.o.memory.get();
+    const { seen, begun: had, outcome: last } = await this.o.memory.get();
     const stands = existsSync(path);
-    await this.o.memory.set({ ...(seen || stands ? { seen: true } : {}), outcome, at: Date.now() });
+    const begun = ran ? stands && outcome.kind !== "done" : had;
+    await this.o.memory.set({
+      ...(seen || stands ? { seen: true } : {}),
+      ...(begun ? { begun } : {}),
+      outcome,
+      at: Date.now(),
+    });
     if (sign(outcome) !== sign(last))
       this.o.log(`installation of the core: ${outcome.kind}${outcome.why ? ` — ${outcome.why}` : ""}`);
     if (stands) await this.o.onReady();

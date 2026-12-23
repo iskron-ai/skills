@@ -6,8 +6,12 @@ import type { Lang } from "./product.ts";
 export interface DoorMemory {
   /** The core has stood here: gone now, it was taken away by the person. */
   seen?: boolean;
-  /** An installation was begun and its end is not known: BB stopped in the middle. */
-  running?: boolean;
+  /**
+   * The door's own installation was begun and is not whole: cut by a stop of BB, or ended short
+   * with the core's file already home. The file by itself is no proof of an installation.
+   */
+  begun?: boolean;
+  /** The last one that came to an end; none while one is under way. */
   outcome?: Outcome;
   at?: number;
 }
@@ -33,11 +37,10 @@ export interface DoorOptions {
   lookMs?: number;
 }
 
-/** The core stands, but its installation did not come to its end. */
-export const unfinished = ({ running, outcome: o }: DoorMemory): boolean =>
-  running === true ||
-  o?.kind === "partial" ||
-  (!!o && ["person", "refused"].includes(o.kind) && o.events.some((e) => e.event === "step"));
+export const RETRY_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000] as const;
+export const LOOK_MS = 60_000;
+/** Outcomes after which the door goes on by itself. */
+export const PASSING = new Set(["network", "node"]);
 
 /** What makes an outcome another one for the person. */
 export const sign = (o: Outcome | undefined): string =>

@@ -3,7 +3,6 @@ import {
   homeCore,
   PRODUCT,
   TITLE,
-  unfinished,
   type Answer,
   type CoreLook,
   type DoorMemory,
@@ -98,7 +97,7 @@ export function sayStatus(s: Standing, lang: Lang): string {
   const { core, node, memory } = s;
   const { outcome: o } = memory;
   const coreWord = {
-    absent: () => (memory.seen && !memory.running ? w.status.removed : w.status.absent),
+    absent: () => (memory.seen ? w.status.removed : w.status.absent),
     ready: () => `${core.state === "ready" ? core.version : ""} — ${s.path}`,
     broken: () => `${s.path} ${w.status.broken(core.state === "broken" ? core.why : "")}`,
     unchecked: () => `${s.path} — ${w.status.unchecked}`,
@@ -108,7 +107,7 @@ export function sayStatus(s: Standing, lang: Lang): string {
       ? w.status.noNode
       : `${node.version} — ${node.bin}${node.state === "old" ? ` — ${w.status.old}` : ""}`;
   // A failure the machine has got over by another way is not news.
-  const tells = o && (o.kind === "done" || core.state !== "ready" || unfinished(memory));
+  const tells = o && (o.kind === "done" || core.state !== "ready" || memory.begun);
   return lines(
     `${w.status.core}: ${coreWord}`,
     `Node: ${nodeWord}`,

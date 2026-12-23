@@ -51,6 +51,8 @@ export interface Machine {
   asked: string[];
   /** The way to GitHub is cut. */
   offline: boolean;
+  /** Run when the probe ends, passed or not. */
+  after: Array<() => Promise<void>>;
   /** The core is home already. */
   stands(text?: string): void;
 }
@@ -73,6 +75,7 @@ export async function onMachine(fn: (m: Machine) => Promise<void>): Promise<void
       return readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Call);
     },
     asked: [],
+    after: [],
     offline: false,
     stands: (text = CORE) => {
       mkdirSync(dirname(core), { recursive: true });
@@ -104,6 +107,7 @@ export async function onMachine(fn: (m: Machine) => Promise<void>): Promise<void
   try {
     await fn(m);
   } finally {
+    for (const end of m.after) await end();
     for (const [k, v] of was)
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;

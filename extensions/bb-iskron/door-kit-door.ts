@@ -49,17 +49,19 @@ export function doorOn(m: Machine, o: DoorSet = {}, memory = paperMemory()) {
   });
   const abort = new AbortController();
   let kept: Promise<void> | undefined;
+  const stop = async (): Promise<void> => {
+    abort.abort();
+    door.stop();
+    await kept;
+  };
+  m.after.push(stop);
   return {
     door,
     memory,
     told,
     ready: () => ready,
     keep: () => void (kept = door.keep(abort.signal)),
-    stop: async () => {
-      abort.abort();
-      door.stop();
-      await kept;
-    },
+    stop,
   };
 }
 

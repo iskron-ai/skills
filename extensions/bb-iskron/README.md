@@ -27,12 +27,12 @@ In BB, running `node ~/.iskron-bridge/iskron-bridge.mjs watchdog-exit ...` insid
 | 0 | removes the downloaded file, attaches and listens at once, shows the core's words, how to undo it and how to sign in |
 | 4 | the same, and names what is left; `bb iskron setup` finishes it by the installed core, without a download |
 | 3 | shows what is needed from the person; repeats only by `bb iskron setup` |
-| 1, `failed` with `needs` `network` or `retry`; GitHub not reached | repeats itself after 1, 5, 15, then every 60 minutes |
+| 1, `failed` with `needs` `network` or `retry`; GitHub not reached | repeats itself after 1, 5, 15, then every 60 minutes; if the core's file is home already — by that core, without a download |
 | 1 otherwise, 2, any other code | shows it; repeats only by `bb iskron setup` |
 | no Node, or an older one | downloads nothing, says what to install, looks again every minute |
 | lines of another `protocol` or an unknown event | judges by the exit code, says the core is newer and shows the lines as they came |
 
-An installation cut by a stop of BB goes on at the next start. A core that has stood here and is gone was removed by the person: only `bb iskron setup` brings it back. Outcomes nobody asked for come once as a BB notification (`push-notifications`). BB clears `needs-configuration` only by a reload, so the plugin sets it only for a `bridgePath` of the person's own that is not there; a missing core shows in `bb iskron status`.
+The core's file at home is no proof of an installation: the door remembers its own one that was begun and did not come whole (`begun` in `door/memory.ts`), and one cut by a stop of BB goes on at the next start. A core that has stood here and is gone was removed by the person: only `bb iskron setup` brings it back. Outcomes nobody asked for come once as a BB notification (`push-notifications`). BB clears `needs-configuration` only by a reload, so the plugin sets it only for a `bridgePath` of the person's own that is not there; a missing core shows in `bb iskron status`.
 
 Everything runs on the machine of the BB server. A core on another enrolled machine needs a `bb.host` entry, which the plugin does not have. The sources are pointed elsewhere for probes by `ISKRON_BRIDGE_RELEASES_PAGE_URL` and `ISKRON_BRIDGE_RAW_URL`. The names in `door/product.ts` are a copy of `js/delivery/product.ts`, held by `js/tests/bb-door-names.test.mjs`.
 
