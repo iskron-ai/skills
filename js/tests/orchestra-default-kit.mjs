@@ -16,6 +16,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
+import { SERVICE_ID } from "../shared/serviceid.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { cli, REALM, ROOM } from "./dsh-kit.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
@@ -128,7 +129,7 @@ export async function machine(t, { cards = [], key = true, root = key, flag, env
    * what `args`, `more` (the stand's) and `env` make of it. */
   let stood = 0;
   const seats = [];
-  const seat = async ({ args = [], more = {}, env: over = {}, graph = REALM } = {}) => {
+  const seat = async ({ args = [], more = {}, env: over = {}, graph = REALM, auto } = {}) => {
     const name = `seat-${++stood}`;
     const file = [BRIDGE, `${fake.base}/mcp`, "--no-browser", "--auth-dir", dir, ...args];
     const child = spawn(NODE, file, {
@@ -150,9 +151,11 @@ export async function machine(t, { cards = [], key = true, root = key, flag, env
     let id = 0;
     const call = (method, params) =>
       new Promise((resolve, reject) => {
-        waiting.set(++id, resolve);
+        // A plugin's own seating, no agent's call (shared/serviceid.ts).
+        const own = auto && method === "tools/call" ? `${SERVICE_ID}${++id}` : ++id;
+        waiting.set(own, resolve);
         setTimeout(() => reject(new Error(`no answer for ${method}`)), 20_000).unref();
-        child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+        child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: own, method, params }) + "\n");
       });
     const capabilities = { experimental: { "iskron/structured": {} } };
     const clientInfo = { name: "default-probe", version: "0" };
@@ -160,7 +163,7 @@ export async function machine(t, { cards = [], key = true, root = key, flag, env
     const where = { realm: graph, karta: "931", ...(more.satellite_of ? {} : { name }), ...more };
     const r = await call("tools/call", { name: "iskron_stand", arguments: where });
     if (!r.result || r.result.isError) throw new Error(`not stood: ${JSON.stringify(r)}`);
-    return { name, leave };
+    return { name, leave, text: r.result.content[0].text };
   };
   /** A bridge that loses its daemon raises another: the seats go before the daemon does. */
   const leaveAll = async () => {

@@ -10,7 +10,7 @@ import { envAdmitted, readOrchestraFlag } from "./orchestra-flag.ts";
 import { harnessRefusal } from "./orchestra-harnesses.ts";
 import { isOrchestraLaunch } from "./orchestra-launch.ts";
 import { type Adapter, HARNESS_ADAPTER } from "./orchestra-launcher-types.ts";
-import { readMemory, type Settled, writeMemory } from "./orchestra-memory.ts";
+import { claimTold, readMemory, type Settled } from "./orchestra-memory.ts";
 import { automaticSeat } from "./seatorigin.ts";
 import { log } from "./streams.ts";
 
@@ -45,10 +45,8 @@ export function defaultNotice(key: string | null): string | null {
   const { authDir, satellite } = CFG;
   if (!authDir || satellite || automaticSeat() || isOrchestraLaunch(key)) return null;
   if (!onByDefault(authDir)) return null;
-  const memory = readMemory(authDir);
-  if (memory.told) return null;
   try {
-    writeMemory(authDir, { ...memory, told: new Date().toISOString() });
+    if (!claimTold(authDir)) return null;
   } catch (e) {
     log(`the orchestrator's default is not told, its mark is not kept: ${(e as Error).message}`);
     return null;

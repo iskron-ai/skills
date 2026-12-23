@@ -182,6 +182,7 @@ if (argv[0] === "--worker") {
 } else if (argv[0] === "provider" && argv[1] === "list") {
   // `bb provider list --json` of 0.52.0: a bare array; an uninstalled harness is available: false.
   recordCall({ cmd: "provider list" });
+  if (control.providersMs) await new Promise((r) => setTimeout(r, control.providersMs));
   const all = Object.keys(PERMISSION_MODES).map((id) => ({ id, available: true }));
   process.stdout.write(JSON.stringify(control.providers ?? all) + "\n");
 } else if (argv[0] === "machine" && argv[1] === "list") {

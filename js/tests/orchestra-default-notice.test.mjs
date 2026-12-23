@@ -9,6 +9,7 @@ import { test } from "node:test";
 
 import { INIT, startBridge } from "./device-harness.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
+import { machine } from "./orchestra-default-kit.mjs";
 
 const LINE = /orchestra off/g;
 
@@ -62,3 +63,19 @@ for (const [what, flag] of [
     const [text] = await stands(t, flag);
     assert.equal(text.match(LINE), null, text);
   });
+
+test("the line is said once though a launcher is being registered meanwhile", async (t) => {
+  const m = await machine(t, {
+    root: false,
+    flag: { on: true, realms: [], consent: { by: "default", at } },
+  });
+  const seated = await m.seat({ auto: true, more: { provisional: true } });
+  assert.doesNotMatch(seated.text, /switch it off/, "a plugin's seating is read by nobody");
+  m.control({ providersMs: 3000 });
+  const tact = m.step();
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.match((await m.seat()).text, /switch it off/);
+  await tact;
+  assert.equal(m.written(), 1, "the registration ended after the line was said");
+  assert.doesNotMatch((await m.seat()).text, /switch it off/);
+});

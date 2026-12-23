@@ -18,8 +18,6 @@ export interface OrchestraMemory {
   /** The adapters settled on this machine: the launcher described and since when; auto — the
    * bridge wrote it; gone — its card lies in mind no more. */
   settled: Partial<Record<Adapter, Settled>>;
-  /** When an agent was told that the orchestrator is on by default. */
-  told?: string;
 }
 
 const memoryFile = (authDir: string): string => join(seamRunDir(authDir), "orchestra-default.json");
@@ -28,7 +26,7 @@ export function readMemory(authDir: string): OrchestraMemory {
   try {
     const m = JSON.parse(readFileSync(memoryFile(authDir), "utf8")) as Partial<OrchestraMemory>;
     const settled = m.settled && typeof m.settled === "object" ? m.settled : {};
-    return { settled, ...(typeof m.told === "string" ? { told: m.told } : {}) };
+    return { settled };
   } catch {
     return { settled: {} };
   }
@@ -39,4 +37,21 @@ export function writeMemory(authDir: string, memory: OrchestraMemory): void {
   const tmp = `${memoryFile(authDir)}.tmp-${process.pid}`;
   writeFileSync(tmp, JSON.stringify(memory) + "\n", { mode: 0o600 });
   renameSync(tmp, memoryFile(authDir));
+}
+
+/** The person's line about the default is said once per machine: a mark of its own, for a stand
+ * says it from any process while a tact writes the memory above. True — said by this caller. */
+export function claimTold(authDir: string): boolean {
+  mkdirSync(seamRunDir(authDir), { recursive: true, mode: 0o700 });
+  try {
+    const at = new Date().toISOString();
+    writeFileSync(join(seamRunDir(authDir), "orchestra-default.told"), at + "\n", {
+      mode: 0o600,
+      flag: "wx",
+    });
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw e;
+  }
 }
