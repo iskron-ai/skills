@@ -95,6 +95,7 @@ export { ROLES, type RoleSpec } from "./roles.ts";
 export { SPAWNED_FOR, SPAWNED_FOR_ENV, spawnedForSchema } from "./spawned-for.ts";
 export { BUILD_MARK, CHANNEL_MARK, VERSION } from "./version.ts";
 export { ABSORB, type AbsorbWords } from "./words/absorb.ts";
+export { AGENT_RECORDS, type AgentRecordsWords } from "./words/agentrecords.ts";
 export { APPSERVER, type AppServerWords } from "./words/appserver.ts";
 export { ASK, type AskWords } from "./words/asks.ts";
 export { BACKLOG, type BacklogWords } from "./words/backlog.ts";

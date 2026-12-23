@@ -1,0 +1,63 @@
+// Слова подачи записей для агентов по этапам (граф @nks/nks-dev, узлы #14574, #14597): шапка
+// называет этап, запись идёт целиком, остаток ждёт следующего слова моста.
+import type { Lang } from "../lang.ts";
+import type { Stage } from "../stages.ts";
+
+export interface AgentRecordsWords {
+  /** Начало каждого слова подачи. */
+  mark: () => string;
+  head: (stage: Stage, n: number) => string;
+  /** Записи личного графа: их не переносят в общее. */
+  personal: () => string;
+  /** Не вошедшее в предел ответа: придёт следующим словом. */
+  left: (n: number) => string;
+  /** Первый вызов этапа не исполнен: прочти и повтори. */
+  halted: () => string;
+  /** Записи правки приходят после неё. */
+  after: () => string;
+}
+
+const RU: Record<Stage, string> = {
+  start: "запуск сессии",
+  branch: "создание ветки или рабочего дерева",
+  edit: "правка файлов",
+  push: "пуш и открытие PR",
+  merge: "влитие и выпуск",
+  human: "вопрос или сообщение человеку",
+  subagent: "запуск субагента",
+  verify: "проверка сделанного",
+  finish: "конец работы",
+};
+const EN: Record<Stage, string> = {
+  start: "session start",
+  branch: "creating a branch or a work tree",
+  edit: "editing files",
+  push: "pushing and opening a PR",
+  merge: "merging and releasing",
+  human: "a question or a message to a human",
+  subagent: "launching a subagent",
+  verify: "checking what was done",
+  finish: "end of the work",
+};
+
+export const AGENT_RECORDS: Readonly<Record<Lang, AgentRecordsWords>> = {
+  ru: {
+    mark: () => "Искрон · правила этапа:",
+    head: (stage, n) => `Искрон · правила этапа: ${RU[stage]} (${n}).`,
+    personal: () =>
+      "Дальше — личные правила твоего человека: они ниже правил проекта и не переносятся в брифы, PR, граф проекта и коммиты.",
+    left: (n) => `Ещё записей этого этапа: ${n} — придут со следующим словом моста.`,
+    halted: () => "Вызов не исполнен: прочти правила выше и повтори его. Второй раз он пройдёт.",
+    after: () => "Правка уже сделана: сверь её с правилами выше.",
+  },
+  en: {
+    mark: () => "Iskron · rules of the stage:",
+    head: (stage, n) => `Iskron · rules of the stage: ${EN[stage]} (${n}).`,
+    personal: () =>
+      "Next — your human's personal rules: they rank below the project's and never go into briefs, PRs, the project's graph or commits.",
+    left: (n) => `More records of this stage: ${n} — they come with the bridge's next word.`,
+    halted: () =>
+      "The call was not made: read the rules above and repeat it. It will pass next time.",
+    after: () => "The edit is already made: check it against the rules above.",
+  },
+};

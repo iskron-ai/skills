@@ -74,3 +74,20 @@ export function pickFor(
     return r.stage === null || r.stage === "start" || !can.has(r.stage);
   });
 }
+
+/**
+ * The phenomena a kriya's card says it consumes and produces: by them it lies in a holon. One it
+ * only applies gives no breadth — a way of one repository citing a shared rule is not shared (#14630).
+ */
+export function touchedOf(card: string): string[] {
+  const out: string[] = [];
+  let side = false;
+  for (const line of card.split("\n")) {
+    if (/^⟦+$/.test(line)) break;
+    // A side of the flow: four spaces and its key; its rows are set deeper, a new section — less.
+    if (/^ {4}\S/.test(line)) side = /^ {4}(?:ahara|utpatti):/.test(line);
+    else if (/^ {0,3}\S/.test(line)) side = false;
+    if (side) for (const m of line.matchAll(/\(#(\d+)\) \[v\d+\]/g)) out.push(m[1]);
+  }
+  return out;
+}

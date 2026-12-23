@@ -4,7 +4,7 @@
 // the former records stand; none yet — null, which is "unread", not "no rules".
 import { MIND_ROW, tool } from "../delivery/index.ts";
 import { AGENTS_SLICE, FORMER_AGENTS_SLICES } from "../delivery/stages.ts";
-import { type AgentRecord, recordOf, type RecordSource } from "./agentrecords.ts";
+import { type AgentRecord, recordOf, type RecordSource, touchedOf } from "./agentrecords.ts";
 import { ACTIVE_MODES } from "./holonslice.ts";
 import type { MindCall } from "./mindslice.ts";
 
@@ -28,7 +28,7 @@ const PARALLEL = 4;
 const TTL_MS = 10 * 60_000;
 const RETRY_MS = 60_000;
 
-type Seen = Map<string, { version: number; record: AgentRecord | null }>;
+type Seen = Map<string, { version: number; record: AgentRecord | null; touched: string[] }>;
 interface Entry {
   records: AgentRecord[] | null;
   seen: Seen;
@@ -36,11 +36,13 @@ interface Entry {
   flight: Promise<AgentRecord[] | null> | null;
 }
 
+const scopeOf = (s: Source): Record<string, unknown> => ({
+  ...(s.holon ? { context_holon: `#${s.holon.replace(/^#/, "")}` } : {}),
+  ...(s.own ? { transitive: false } : {}),
+});
+
 const queriesOf = (s: Source): Record<string, unknown>[] => {
-  const scope = {
-    ...(s.holon ? { context_holon: `#${s.holon.replace(/^#/, "")}` } : {}),
-    ...(s.own ? { transitive: false } : {}),
-  };
+  const scope = scopeOf(s);
   const slices = s.kind === "mind" ? [AGENTS_SLICE, ...FORMER_AGENTS_SLICES] : [AGENTS_SLICE];
   const marked = { ...scope, attrs_filter: `slice:${slices.join(",")}` };
   return s.kind === "standards"
@@ -76,6 +78,12 @@ async function listed(
   return out;
 }
 
+/** Laid into turns at all: the verifier reads the ways of its stage itself. */
+const isFed = (r: AgentRecord): boolean => r.stage !== "verify";
+
+const phenomena = (call: MindCall, s: Source): Promise<[string, number][]> =>
+  listed(call, s.realm, { ...scopeOf(s), node_type: "phenomenon" });
+
 export function createAgentStore(
   o: { now?: () => number; ttlMs?: number; retryMs?: number } = {},
 ): AgentStore {
@@ -93,7 +101,7 @@ export function createAgentStore(
       for (const [seq, version] of nodes) {
         const had = e.seen.get(seq);
         // Set before the cards arrive: the order of the search stays the order of the records.
-        seen.set(seq, had ?? { version: 0, record: null });
+        seen.set(seq, had ?? { version: 0, record: null, touched: [] });
         if (had?.version !== version) todo.push([seq, version]);
       }
       const worker = async (): Promise<void> => {
@@ -103,12 +111,23 @@ export function createAgentStore(
             () => null,
           );
           if (!card || card.isError) whole = false;
-          else seen.set(seq, { version, record: recordOf(card.text, s.realm, s.kind) });
+          else {
+            const record = recordOf(card.text, s.realm, s.kind);
+            const touched = record?.type === "kriya" ? touchedOf(card.text) : [];
+            seen.set(seq, { version, record, touched });
+          }
         }
       };
       await Promise.all(Array.from({ length: PARALLEL }, worker));
       e.seen = seen;
-      e.records = [...seen.values()].flatMap((x) => (x.record ? [x.record] : []));
+      // The search counts a kriya as the holon's by any phenomenon it touches, the applied too.
+      const ways = [...seen.values()].some((x) => x.record?.type === "kriya" && isFed(x.record));
+      const own = s.holon && ways ? new Set((await phenomena(call, s)).map(([seq]) => seq)) : null;
+      e.records = [...seen.values()].flatMap(({ record, touched }) => {
+        if (!record) return [];
+        const foreign = own && record.type === "kriya" && isFed(record);
+        return foreign && !touched.some((seq) => own.has(seq)) ? [] : [record];
+      });
     } catch {
       whole = false;
     }

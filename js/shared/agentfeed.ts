@@ -1,0 +1,136 @@
+// The word a stage of work brings to the agent (graph @nks/nks-dev, node #14597): the records of the
+// folder's holon with its parts, of the holons above it and of the graph's standards by their own,
+// and of the human's mind — those not given yet, each whole, as many as one answer of the harness
+// holds. The rest waits for the next word. No record, no place or a silent graph — null.
+import { AGENT_RECORDS, MIND_ROW, tool } from "../delivery/index.ts";
+import { type Stage, START_KRIYA } from "../delivery/stages.ts";
+import type { Given } from "./agentgiven.ts";
+import { type AgentRecord, pickFor } from "./agentrecords.ts";
+import type { AgentStore, Source } from "./agentstore.ts";
+import { words } from "./lang.ts";
+import type { MindCall } from "./mindslice.ts";
+
+/** OpenCode cuts a tool's answer at 30 KB, the smallest known: the word leaves room for the answer. */
+export const WORD_BYTES = 20_000;
+const CHAIN_MS = 10 * 60_000;
+const CHAIN_RETRY_MS = 60_000;
+
+export interface StageAsk {
+  call: MindCall;
+  /** The folder's binding; none — only the human's own records. */
+  place: { realm: string; holon: string } | null;
+  /** The full address of the human's own graph; none — null. */
+  mind: string | null;
+  stage: Stage;
+  /** The stages this harness can tell. */
+  can: ReadonlySet<Stage>;
+  given: Given;
+  limit?: number;
+  startKriya?: "body" | "name";
+}
+
+export interface StageWord {
+  text: string;
+  /** To be noted as given once the word has gone into the turn. */
+  laid: AgentRecord[];
+  /** How many of the stage wait for the next word. */
+  left: number;
+}
+
+export interface Feed {
+  word: (ask: StageAsk) => Promise<StageWord | null>;
+}
+
+const size = (s: string): number => Buffer.byteLength(s, "utf8");
+
+/** The numbers on the path line of a card read with its breadcrumb, the root first. */
+const pathOf = (card: string): string[] => {
+  const first = card.split("\n", 1)[0];
+  // A holon at the top has no path line: its card begins with its own head, `(#N, holon, vK)`.
+  return /\(#\d+, /.test(first) ? [] : [...first.matchAll(/\(#(\d+)\)/g)].map((m) => m[1]);
+};
+
+export function createFeed(store: AgentStore, now: () => number = Date.now): Feed {
+  const chains = new Map<string, { sources: Source[]; until: number }>();
+
+  /** The holon, those above it from the nearest, the graph's standards. */
+  async function sourcesOf(call: MindCall, realm: string, holon: string): Promise<Source[]> {
+    const key = `${realm}#${holon}`;
+    const had = chains.get(key);
+    if (had && now() < had.until) return had.sources;
+    const quiet = () => ({ isError: true, text: "" });
+    const [card, norms] = await Promise.all([
+      call(tool("look"), { realm, node_id: `#${holon}`, breadcrumb: true }).catch(quiet),
+      call(tool("search"), {
+        realm,
+        q: "",
+        node_type: "holon",
+        attrs_filter: "kind:standards",
+        limit: 10,
+      }).catch(quiet),
+    ]);
+    const own = (kind: Source["kind"]) => (seq: string) => ({ kind, realm, holon: seq, own: true });
+    const standards = norms.isError
+      ? []
+      : norms.text.split("\n").flatMap((l) => MIND_ROW.exec(l)?.[2] ?? []);
+    const above = card.isError ? [] : pathOf(card.text).reverse();
+    const sources: Source[] = [
+      { kind: "holon", realm, holon },
+      ...above.filter((seq) => !standards.includes(seq)).map(own("holon")),
+      ...standards.map(own("standards")),
+    ];
+    const whole = !card.isError && !norms.isError;
+    if (!whole && had) return had.sources;
+    chains.set(key, { sources, until: now() + (whole ? CHAIN_MS : CHAIN_RETRY_MS) });
+    return sources;
+  }
+
+  return {
+    async word(o) {
+      const holon = o.place?.holon.replace(/^#/, "");
+      const sources: Source[] = [
+        ...(o.place && holon ? await sourcesOf(o.call, o.place.realm, holon) : []),
+        ...(o.mind ? [{ kind: "mind", realm: o.mind } as const] : []),
+      ];
+      const read = await Promise.all(sources.map((s) => store.read(o.call, s)));
+      const seen = new Set<string>();
+      const all = read
+        .flatMap((r) => r ?? [])
+        .filter((r) => {
+          const key = `${r.realm}#${r.seq}`;
+          return !seen.has(key) && !!seen.add(key);
+        });
+      const fresh = o.given.fresh(pickFor(all, o.stage, o.can));
+      if (!fresh.length) return null;
+
+      const W = words(AGENT_RECORDS);
+      const byName = o.stage === "start" && (o.startKriya ?? START_KRIYA) === "name";
+      const lines: string[] = [];
+      const laid: AgentRecord[] = [];
+      let bytes = size(W.head(o.stage, fresh.length));
+      let personal = false;
+      for (const r of fresh) {
+        const head = `${r.name} (#${r.seq})`;
+        const own = r.realm === o.mind;
+        const text = [
+          ...(own && !personal ? [W.personal()] : []),
+          byName && r.type === "kriya" ? head : `${head}\n${r.body}`,
+        ].join("\n\n");
+        // The first goes even when longer than the limit: a record is never cut (#13631).
+        if (laid.length && bytes + size(text) + 2 > (o.limit ?? WORD_BYTES)) break;
+        lines.push(text);
+        laid.push(r);
+        bytes += size(text) + 2;
+        personal ||= own;
+      }
+      const left = fresh.length - laid.length;
+      return {
+        text: [W.head(o.stage, laid.length), ...lines, ...(left ? [W.left(left)] : [])].join(
+          "\n\n",
+        ),
+        laid,
+        left,
+      };
+    },
+  };
+}
