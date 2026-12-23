@@ -219,15 +219,13 @@ export function createRelist(d: RelistDoors) {
     landed,
     /**
      * Before a refusal by the slot's last list: ask its bridge once more — a 402 answer opens
-     * tools a moment before the relist it starts lands (#14618). True — the profile changed.
+     * tools a moment before the relist it starts lands (#14618).
      */
-    async reprofiled(s: Slot | undefined): Promise<boolean> {
-      if (!s?.listedProfile || s.bridge.failure) return false;
+    async reprofiled(s: Slot | undefined): Promise<void> {
+      if (!s?.listedProfile || s.bridge.failure) return;
       const askedAt = Date.now();
       const list = await within(listTools(s.bridge), REPROFILE_MS);
-      if (!list || profileFromListed(list) === s.listedProfile) return false;
-      void landed(list, askedAt, s);
-      return true;
+      if (list && profileFromListed(list) !== s.listedProfile) void landed(list, askedAt, s);
     },
     relist(s: Slot): void {
       void catalogSlot(s, d.slots, d.spare(), d.rootOf).then((b) => (b ? run(b) : mark()));

@@ -196,7 +196,7 @@ export async function rootProfileRefusal(
   live: {
     profile: () => string | undefined;
     listed: readonly unknown[];
-    refresh: () => Promise<boolean>;
+    refresh: () => Promise<void>;
   },
 ): Promise<string | null> {
   const names = new Set(live.listed.map(nameOf));
@@ -205,8 +205,9 @@ export async function rootProfileRefusal(
     outsideProfile(name, profile === "raw" ? undefined : profile);
   const listed = live.profile();
   if (listed !== undefined) {
-    const refusal = byProfile(listed);
-    return refusal && (await live.refresh()) ? byProfile(live.profile() ?? listed) : refusal;
+    if (!byProfile(listed)) return null;
+    await live.refresh(); // or the ordinary relist lands meanwhile: judged anew either way
+    return byProfile(live.profile() ?? listed);
   }
   const d = await dir();
   const profile = resolveSessionCapabilities(

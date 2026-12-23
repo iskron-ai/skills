@@ -23,7 +23,9 @@ export function withHiddenToolsNote(reply: JsonRpcMessage): JsonRpcMessage {
   const hidden = hiddenToolsIn(result.content.map((c) => String(c?.text ?? "")).join("\n"));
   if (!hidden.length) return reply;
   const set = toolSet();
-  const open = set ? [...set].sort().join(", ") : visibleCapabilitySummary();
+  const open = set
+    ? [...set].filter(downstreamCapabilityAllows).sort().join(", ")
+    : visibleCapabilitySummary();
   const text = words(ORACLE_WORDS).hiddenToolsNote(hidden.join(", "), open);
   return { ...reply, result: { ...result, content: [...result.content, { type: "text", text }] } };
 }

@@ -119,6 +119,55 @@ test("under ISKRON_DEV_ORACLE=collab a 402 opens the direct tools its note names
   assert.ok(bridge.notifications.some((n) => n.method === "notifications/tools/list_changed"));
 });
 
+test("the note names as open only what both --tools and --capabilities let through (#14618)", async (t) => {
+  const bridge = await narrowBridge(t, refusal("Run was aborted; use iskron_look."), [
+    "--capabilities",
+    "oracle",
+    "--tools",
+    "iskron_oracle,iskron_case",
+  ]);
+  const res = await bridge.call("tools/call", { name: "iskron_oracle", arguments: ARGS });
+  assert.match(textOf(res), /Открыты: iskron_oracle, iskron_stand\./);
+});
+
+test("the human's part of a 402 is said once an episode; an answer of the paused mediator ends it (#13190)", async (t) => {
+  let empty = true;
+  const byok = "HTTP 402: balance_out. Свой ключ — /me/providers.";
+  const answer = () => (empty ? refusal(byok)() : { content: [{ type: "text", text: "готово" }] });
+  const bridge = await narrowBridge(t, answer, ["--capabilities", "oracle,collab"]);
+  const ask = async (name) => textOf(await bridge.call("tools/call", { name, arguments: ARGS }));
+  assert.match(await ask("iskron_oracle"), /\/me\/providers/);
+  for (const name of ["iskron_oracle", "iskron_collab"]) {
+    const again = await ask(name);
+    assert.match(again, /уже сказано/);
+    assert.doesNotMatch(again, /\/me\//);
+    assert.ok(again.length < 300, again);
+  }
+  empty = false;
+  assert.match(await ask("iskron_oracle"), /готово/);
+  empty = true;
+  assert.match(await ask("iskron_oracle"), /уже сказано/, "the secretary is still paused");
+  empty = false;
+  for (const name of MEDIATORS) assert.match(await ask(name), /готово/);
+  empty = true;
+  assert.match(await ask("iskron_collab"), /\/me\/providers/, "a new episode is told anew");
+});
+
+test("a chosen model's own refusal is named first and in every repeat, never hidden behind the balance (#13190)", () => {
+  const byokErrors = ["@p/m (личный провайдер BYOK @p, HTTP 404: not served)"];
+  for (const lang of ["ru", "en"])
+    for (const repeated of [false, true]) {
+      const said = ORACLE_WORDS[lang].quotaExhausted({
+        kind: "secretary",
+        byokErrors,
+        unlocked: true,
+        repeated,
+      });
+      assert.match(said, /@p\/m .*HTTP 404/);
+      assert.ok(repeated || said.startsWith(lang === "ru" ? "Выбранная" : "The model"), said);
+    }
+});
+
 test("the 402 note says what to do when the harness has not reread its tool list (#14618)", () => {
   assert.match(ORACLE_WORDS.ru.directToolsUnlockedNote(), /нет в списке[^.]*перезапуст/);
   assert.match(ORACLE_WORDS.en.directToolsUnlockedNote(), /not in your tool list[^.]*restart/);

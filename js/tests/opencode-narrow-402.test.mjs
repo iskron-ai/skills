@@ -9,6 +9,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { rootProfileRefusal } from "../opencode/narrow-catalog.ts";
 import { startFakeNks } from "./fake-nks.mjs";
 import { plugin, REAL_BRIDGE, SANDBOX, until } from "./opencode-kit.mjs";
 import { PAT } from "./ownseat-kit.mjs";
@@ -96,6 +97,19 @@ test("a direct read right after the 402 answer that opened it is not refused by 
     );
   assert.match(said, /iskron_orient/, "the answer names the tools it opened");
   assert.match(JSON.stringify(await rec.call("iskron_look", READ, "root")), /узел прочитан/);
+});
+
+test("a relist landing while the refusal waits is judged by, though the refresh itself brought nothing", async () => {
+  let profile = "oracle,collab";
+  const listed = [{ name: "iskron_oracle" }, { name: "iskron_collab" }];
+  const judge = (refresh) =>
+    rootProfileRefusal("iskron_look", "root", async () => null, SANDBOX, {
+      profile: () => profile,
+      listed,
+      refresh,
+    });
+  assert.match(await judge(async () => {}), /скрыт профилем/);
+  assert.equal(await judge(async () => void (profile = "raw")), null);
 });
 
 test("a narrow root is not told to call the graph reads directly; its child and a full root are", async (t) => {
