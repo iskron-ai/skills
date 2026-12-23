@@ -1,7 +1,10 @@
 // What a launcher description says when the bridge writes it by itself (graph @nks/nks-dev, nodes
-// #14646, #10096): the one table of its values. A harness absent from its adapter's row is not
-// offered by default: pi has no confirmations at all and bb knows only its full mode; agy
-// outside bb rises only with its confirmations skipped. The person widens their own card.
+// #14646, #10096): the one table of its values. Every offer names its careful mode itself (#14655):
+// a launch that names none takes the person's own settings, and those may confirm nothing. So a
+// harness absent from its adapter's row is not offered by default: `orca agent launch` carries no
+// mode at all, and OpenCode under it runs by the person's config; pi has no confirmations and bb
+// knows only its full mode; agy outside bb rises only with them skipped. The person describes
+// those themselves.
 import type { Adapter } from "./orchestra-launcher-types.ts";
 
 /** The reserved model of an offer: the harness takes its own, the launch names none. */
@@ -22,11 +25,11 @@ export const LAUNCHER_DEFAULTS: {
       claude: { permission_mode: "auto" },
       codex: { permission_mode: "auto" },
     },
-    orca: { opencode: {} },
+    orca: {},
     bridge: {
       claude: { permission_mode: "acceptEdits" },
       codex: { sandbox: "workspace-write" },
-      dsh: {},
+      dsh: { permission_mode: "workspace-write" },
     },
   },
 };

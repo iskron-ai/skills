@@ -8,7 +8,7 @@ import { defaultCard } from "../bridge/orchestra-autoreg.ts";
 import { bbSpawnArgv } from "../bridge/orchestra-bb.ts";
 import { capabilities } from "../bridge/orchestra-capabilities.ts";
 import { DEFAULT_MODEL, LAUNCHER_DEFAULTS } from "../bridge/orchestra-defaults.ts";
-import { modelPatch } from "../bridge/orchestra-dsh.ts";
+import { dshArgv, modelPatch } from "../bridge/orchestra-dsh.ts";
 import { harnessRefusal } from "../bridge/orchestra-harnesses.ts";
 import { HEADLESS } from "../bridge/orchestra-headless.ts";
 import { parseLauncher } from "../bridge/orchestra-launchers.ts";
@@ -44,15 +44,36 @@ for (const adapter of Object.keys(LAUNCHER_DEFAULTS.offers))
     }
   });
 
-test("no default offer raises an agent without confirmations", () => {
-  const bb = cardOf("bb").harnesses;
-  assert.deepEqual(Object.keys(bb).sort(), ["agy", "claude", "codex", "opencode"], "pi is out");
-  for (const [h, o] of Object.entries(bb)) assert.notEqual(o.bb.permission_mode, "full", h);
-  const bridge = cardOf("bridge").harnesses;
-  assert.deepEqual(Object.keys(bridge).sort(), ["claude", "codex", "dsh"], "agy and pi are out");
-  const free = /dangerous|bypass|danger-full-access|dontAsk/i;
-  for (const h of ["claude", "codex"])
-    assert.doesNotMatch(launch(h, bridge[h].headless, DEFAULT_MODEL).join(" "), free, h);
+/** The careful mode as each launch names it itself: what a launch does not say, the harness takes
+ * from the person's own settings, and those may confirm nothing. */
+const CAREFUL = {
+  "bb opencode": ["--permission-mode", "accept-edits"],
+  "bb agy": ["--permission-mode", "accept-edits"],
+  "bb claude": ["--permission-mode", "auto"],
+  "bb codex": ["--permission-mode", "auto"],
+  "bridge claude": ["--permission-mode", "acceptEdits"],
+  "bridge codex": ["-s", "workspace-write"],
+  "bridge dsh": ["--permission-mode", "workspace-write"],
+};
+const launchOf = (adapter, h, offer) =>
+  adapter === "bb"
+    ? bbSpawnArgv(offer.bb, "p", "/w", DEFAULT_MODEL, "t")
+    : adapter === "orca"
+      ? launchArgv(h, "/w", DEFAULT_MODEL, "brief")
+      : h === "dsh"
+        ? dshArgv("p.yml", "m.yml", "brief", undefined, null, offer.dsh)
+        : launch(h, offer.headless, DEFAULT_MODEL);
+
+test("every default launch names its careful mode itself (#14655)", () => {
+  const seen = {};
+  for (const adapter of Object.keys(LAUNCHER_DEFAULTS.offers))
+    for (const [h, offer] of Object.entries(cardOf(adapter).harnesses)) {
+      const argv = launchOf(adapter, h, offer);
+      const [flag] = CAREFUL[`${adapter} ${h}`] ?? ["--permission-mode"];
+      const at = argv.indexOf(flag);
+      seen[`${adapter} ${h}`] = at < 0 ? "inherited from the person" : argv.slice(at, at + 2);
+    }
+  assert.deepEqual(seen, CAREFUL);
 });
 
 test("the default model is no model flag at any adapter; a named one still goes", () => {
@@ -74,7 +95,7 @@ test("the default model is no model flag at any adapter; a named one still goes"
   assert.match(modelPatch(named), /model: "one"/);
 });
 
-test("bb alone where it stands; else Orca and the harnesses found; nothing — nothing", async () => {
+test("bb alone where it stands; else the harnesses found; Orca alone — nothing", async () => {
   const look = (over) => ({
     bb: () => null,
     providers: async () => null,
@@ -86,10 +107,9 @@ test("bb alone where it stands; else Orca and the harnesses found; nothing — n
   const of = async (over) =>
     (await capabilities(undefined, look(over))).map((c) => [c.adapter, c.harnesses]);
   assert.deepEqual(await of({}), []);
-  assert.deepEqual(await of(both), [
-    ["orca", ["opencode"]],
-    ["bridge", ["claude", "codex"]],
-  ]);
+  // Orca carries no mode of its own to a launch: its card is the person's to write (#14655).
+  assert.deepEqual(await of({ orca: async () => true }), []);
+  assert.deepEqual(await of(both), [["bridge", ["claude", "codex"]]]);
   const withBb = { ...both, bb: () => "/bb", providers: async () => ["codex", "pi"] };
   assert.deepEqual(await of(withBb), [["bb", ["codex"]]]);
 });

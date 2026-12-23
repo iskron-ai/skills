@@ -1,7 +1,7 @@
 // What this machine can raise agents by (graph @nks/nks-dev, node #14646): bb alone where it
-// stands — its threads cover the harnesses, in sight of the person; else Orca, when it answers and
-// OpenCode is there to raise, and the harnesses the bridge raises itself. Only what the table of
-// defaults offers counts. An adapter already settled on this machine is not looked at again.
+// stands — its threads cover the harnesses, in sight of the person; else the harnesses the bridge
+// raises itself, and Orca, when it answers and OpenCode is there to raise. Only what the table of
+// defaults offers counts — nothing through Orca now (orchestra-defaults.ts). An adapter already settled on this machine is not looked at again.
 import { BB_PROVIDER, bbBin, bbRun, isBbHarness } from "./orchestra-bb.ts";
 import { binOf } from "./orchestra-bin.ts";
 import { LAUNCHER_DEFAULTS } from "./orchestra-defaults.ts";
@@ -63,8 +63,9 @@ export async function capabilities(
     return [{ adapter: "bb", harnesses }];
   }
   const out: Capability[] = [];
-  if (!settled("orca") && (await look.orca()))
-    out.push({ adapter: "orca", harnesses: offered("orca") });
+  const orca = offered("orca");
+  if (orca.length && !settled("orca") && (await look.orca()))
+    out.push({ adapter: "orca", harnesses: orca });
   const bridged = settled("bridge") ? [] : offered("bridge").filter(look.bridged);
   if (bridged.length) out.push({ adapter: "bridge", harnesses: bridged });
   return out;

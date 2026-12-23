@@ -32,7 +32,14 @@ export function launchDsh(
     writeModelPatch(files.model, files.dir, model);
     return {
       bin: ready.bin,
-      argv: dshArgv(ready.patch, files.model, brief, session, sharedGitDir(run.tree.commonDir)),
+      argv: dshArgv(
+        ready.patch,
+        files.model,
+        brief,
+        session,
+        sharedGitDir(run.tree.commonDir),
+        spec,
+      ),
       events: files.events,
       stderr: files.stderr,
       model: files.model,
