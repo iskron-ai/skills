@@ -3,12 +3,13 @@
 // living on a reused pid gets no signal and is not taken for ours.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import * as proc from "../bridge/orchestra-dsh-proc.ts";
+import { dshSleepable } from "../bridge/orchestra-sleepable.ts";
 
 const { birthOf, dshExit, dshTerminate, exits, observeDsh } = proc;
 const servesOther = (...a) => proc.servesOther(...a);
@@ -56,6 +57,22 @@ test("dsh proc: after a restart the process whose command line carries the run's
   await dshTerminate(run, "no_seat");
   assert.equal(await own.exited, "SIGTERM");
   assert.equal(run.dsh.terminated, "no_seat");
+});
+
+test("dsh proc: a final written between the event read and the exit is not lost — the clean end stays sleepable", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-dsh-proc-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const own = await started(t, ["-e", "setInterval(() => {}, 1000)"]);
+  const events = join(dir, "op.events.ndjson");
+  writeFileSync(events, JSON.stringify({ type: "session", sessionId: "s-1" }) + "\n");
+  const run = { dsh: { pid: own.pid, born: "Mon Jan  1 00:00:00 2001", events } };
+  // The events are read before the first await; the turn ends while the process is being asked.
+  const seen = observeDsh(run);
+  appendFileSync(events, JSON.stringify({ type: "final", reason: { kind: "completed" } }) + "\n");
+  exits.set(`${run.dsh.pid} ${run.dsh.born}`, "0");
+  assert.equal(await seen, true, "the exit is seen");
+  assert.deepEqual([run.dsh.exit, run.dsh.session, run.dsh.final], ["0", "s-1", "completed"]);
+  assert.equal(dshSleepable(run), true);
 });
 
 test("dsh proc: the run's pid born at another time is not ours — even with the model overlay in its command line (#12752)", async (t) => {

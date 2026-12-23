@@ -266,9 +266,12 @@ export async function leadingDsh(
           frame: false,
         },
       }),
-    /** A new daemon over the same registry and the same fake — a slept row must survive it. */
-    restart: async () => {
+    /** A new daemon over the same registry and the same fake — a slept row must survive it.
+     * `down` runs between the two: the only time a probe's own write to the registry cannot be
+     * lost — a living daemon reads, fsyncs and renames the file with no lock (#8075). */
+    restart: async (down) => {
       await stopDaemon();
+      down?.();
       spawnDaemon();
       await ready();
     },
