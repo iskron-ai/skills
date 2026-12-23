@@ -22,6 +22,7 @@ import { accountOfLaunchers, refusedAlready } from "./orchestra-refuse.ts";
 import { resolveInvite } from "./orchestra-resolve.ts";
 import { roleRefusal } from "./orchestra-role.ts";
 import { readClones, readRuns, runKey } from "./orchestra-runs.ts";
+import { stoodCheckouts } from "./orchestra-stood.ts";
 import { realmCanon, stepTact, tactBoundary } from "./orchestra-tact.ts";
 import { unclearLaunch } from "./orchestra-unclear.ts";
 
@@ -145,8 +146,8 @@ async function planResolved(
     const own = resolved.own;
     const repository = String(row.repository ?? "").trim();
     const home = homeOf(own, realm, Number(row.karta));
-    // A dsh or headless call is never Orca's (#10777, #12904): only the description's checkouts
-    // or homes.
+    // A dsh or headless call is never Orca's (#10777, #12904): the description's checkouts or
+    // homes, else a folder agents stood in.
     const offer = own.harnesses[String(row.harness).trim()];
     const dsh = !!(offer.dsh ?? offer.headless);
     const ready = offer.dsh
@@ -165,7 +166,9 @@ async function planResolved(
     const got = checkoutFor(
       own,
       repository,
-      () => ({ code: dsh ? "no_checkout" : offer.bb ? "bb" : ORCA }),
+      dsh
+        ? await stoodCheckouts(own, realm, repository, canon)
+        : () => ({ code: offer.bb ? "bb" : ORCA }),
       home,
     );
     if (typeof got === "string") {

@@ -22,7 +22,10 @@ export async function switchOrchestra(
   const prior = readOrchestraFlag(authDir);
   const terminal = extra?.consent === true;
   const widens = realms.some((r) => !(prior?.on ? prior.realms : []).includes(r));
-  if (!envAdmitted() && !terminal && (!prior?.consent || widens))
+  // The default is no person's word: it admits neither another graph nor a launcher of the
+  // caller's own making (#14646, #14655).
+  const describes = prior?.consent?.by === "default" && !!extra?.launcher;
+  if (!envAdmitted() && !terminal && (!prior?.consent || widens || describes))
     return { ok: false, said: w.notAdmitted() };
   const short = realms.filter((r) => /^r\d+$/i.test(r.trim()));
   if (short.length) return { ok: false, said: w.onShortRealm(short.join(", ")) };

@@ -11,7 +11,7 @@ import { dormantShare } from "./orchestra-dsh-reinvite.ts";
 import type { Launcher, Launchers } from "./orchestra-launchers.ts";
 import { type CheckoutOf, orcaCheckouts, orcaReady } from "./orchestra-orca.ts";
 import { checkoutFor, coverRefusal, homeOf } from "./orchestra-raise-gates.ts";
-import { resolveInvite } from "./orchestra-resolve.ts";
+import { namedHere, resolveInvite } from "./orchestra-resolve.ts";
 import { type Run, runKey } from "./orchestra-runs.ts";
 import { startRun } from "./orchestra-start.ts";
 import { type Take } from "./orchestra-take.ts";
@@ -32,6 +32,9 @@ export async function raiseRows(
   take?: Take,
   /** A refusal before the take named in the call's case (#12929): the tact line's code. */
   refuse?: (source: Row, code: string) => Promise<string>,
+  /** The person has not switched the orchestrator on themselves: a call that names no launcher
+   * of this machine and fits none is passed by without a word (#14646). */
+  quiet = false,
 ): Promise<string[]> {
   const said: string[] = [];
   let ready: string | null | undefined;
@@ -57,9 +60,10 @@ export async function raiseRows(
       await no("launch_unclear");
       continue;
     }
+    const unasked = quiet && !namedHere(source, ls);
     const roleWhy = await role(source);
     if (roleWhy) {
-      await no(roleWhy);
+      if (!unasked) await no(roleWhy);
       continue;
     }
     // Homes narrow the choice by who reaches the call's repository as the launch would — Orca's
@@ -87,7 +91,7 @@ export async function raiseRows(
       ) === "string";
     const resolved = resolveInvite(source, ls, runs, homes ? reach : undefined);
     if ("code" in resolved) {
-      await no(resolved.code);
+      if (!unasked) await no(resolved.code);
       continue;
     }
     if (resolved.choice) said.push(w().leadRow(realm, room, invite, resolved.choice));

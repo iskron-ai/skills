@@ -4,6 +4,7 @@
 // `orca` is found on the daemon's PATH.
 import { execFile } from "node:child_process";
 
+import { modelFlag } from "./orchestra-defaults.ts";
 import { answerCode, answerObject, safeCode } from "./orchestra-orca-answer.ts";
 import { sshRepository } from "./orchestra-remote.ts";
 
@@ -176,8 +177,7 @@ export function launchArgv(
     agent,
     "--worktree",
     `path:${worktree}`,
-    "--model",
-    model,
+    ...modelFlag(model),
     "--surface",
     "terminal",
     "--prompt",

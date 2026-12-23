@@ -47,6 +47,7 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
   node iskron.mjs update [--auth-dir <dir>]   (мост, плагин OpenCode и плоский набор скиллов)
   node iskron.mjs skills <install|status|remove> [--json] [--lang en|ru]   (плоский набор в ~/.agents/skills: последний выпуск, сверенный по файлам)
   node iskron.mjs use <en|ru|url> [--auth-dir <dir>]   (en — mcp.iskron.ai, ru — mcp.iskron.ru)
+  node iskron.mjs login [--json] [--no-browser] [--auth-dir <dir>] [--lang en|ru]   (вход человеком: ссылка в браузере, код для другого устройства; ждёт конца; --json — события строками)
   ${rituals}
   node iskron.mjs daemon --auth-dir <dir>   (демон машины; его поднимает тонкий мост — мост по умолчанию)
   node iskron.mjs version   (или --version)
@@ -101,6 +102,7 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
   node iskron.mjs update [--auth-dir <dir>]   (the bridge, the OpenCode plugin and the flat skill set)
   node iskron.mjs skills <install|status|remove> [--json] [--lang en|ru]   (the flat set in ~/.agents/skills: the latest release, checked file by file)
   node iskron.mjs use <en|ru|url> [--auth-dir <dir>]   (en — mcp.iskron.ai, ru — mcp.iskron.ru)
+  node iskron.mjs login [--json] [--no-browser] [--auth-dir <dir>] [--lang en|ru]   (a person's sign-in: a link in the browser, a code for another device; waits for its end; --json — events, one a line)
   ${rituals}
   node iskron.mjs daemon --auth-dir <dir>   (the machine daemon; the thin bridge raises it — the default bridge)
   node iskron.mjs version   (or --version)

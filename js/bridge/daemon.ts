@@ -424,7 +424,7 @@ export async function daemonMain(argv: string[]): Promise<void> {
       },
     });
     const doorWait = successor ? SUCCESSOR_WAIT_MS : 0; // the former daemon may still hold the name
-    door = await openOrchestra(authDir, serve, () => draining, log, doorWait);
+    door = await openOrchestra(authDir, serve, () => draining, log, doorWait, armIdle);
   } catch (e) {
     log(`the orchestration door does not open: ${errorMessage(e)}`);
   }

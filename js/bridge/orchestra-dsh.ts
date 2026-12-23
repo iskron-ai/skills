@@ -10,6 +10,7 @@ import { isAbsolute, join } from "node:path";
 import { BRIDGE_SKILL, DSH_PROFILE } from "../delivery/index.ts";
 import { seamRunDir } from "../shared/seam-entrance.ts";
 import { binOf } from "./orchestra-bin.ts";
+import { DEFAULT_MODEL } from "./orchestra-defaults.ts";
 
 export interface DshSpec {
   bin: string | null;
@@ -44,8 +45,10 @@ export function dshReady(
   return { bin, patch };
 }
 
-/** `provider/model` → the overlay of agent-default-model; anything else — null. */
+/** `provider/model` → the overlay of agent-default-model; dsh's own model — an overlay that
+ * changes nothing, for its path still proves the pid ours; anything else — null. */
 export function modelPatch(model: string): string | null {
+  if (model === DEFAULT_MODEL) return "[]\n";
   const at = model.indexOf("/");
   if (at <= 0 || at === model.length - 1 || /[\r\n]/.test(model)) return null;
   return (

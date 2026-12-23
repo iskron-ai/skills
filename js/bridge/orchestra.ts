@@ -1,7 +1,8 @@
 // The daemon's orchestration: the flag and the named graph boundary (graph @nks/nks-dev,
 // nodes #7513, #7514, #8202). The daemon is the owner of runs: the flag lives in its hand and
 // persists next to the grant, so a restarted daemon keeps it. The door these ops ride is
-// orchestra-door.ts; this file is what they mean. Enabling needs the machine's consent — the
+// orchestra-door.ts; this file is what they mean. A machine nobody decided for is on by default
+// (orchestra-default.ts, #14646). Enabling by hand needs the machine's consent — the
 // daemon's environment or `on` typed at a terminal (orchestra-flag.ts) — and without it the
 // enabling is refused aloud, the flag untouched. The tact (`step`, and the daemon's own timer
 // while leading) reads in orchestra-tact.ts and leads in orchestra-lead.ts; the run registry
@@ -11,6 +12,7 @@ import type { Server } from "node:net";
 import { ORCHESTRA, type OrchestraWords } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { execPending, observeExec } from "./exec-exit.ts";
+import { orchestraByDefault } from "./orchestra-default.ts";
 import { readDemands } from "./orchestra-demands.ts";
 import { type OrchestraAnswer, type OrchestraServe } from "./orchestra-door.ts";
 import { envAdmitted, orchestraAdmitted, readOrchestraFlag } from "./orchestra-flag.ts";
@@ -62,8 +64,9 @@ export async function openOrchestra(
   paused: () => boolean,
   say: (line: string) => void,
   waitMs: number,
+  changed: () => void,
 ): Promise<Server> {
-  return openOrchestraWatch(
+  const door = await openOrchestraWatch(
     authDir,
     serve,
     paused,
@@ -71,6 +74,12 @@ export async function openOrchestra(
     () => orchestraAdmitted(authDir) && readOrchestraFlag(authDir)?.on === true,
     waitMs,
   );
+  // Nobody decided yet: on by default where the machine can raise agents (#14646).
+  void orchestraByDefault(authDir, paused, say).then(
+    (on) => on && changed(),
+    (e: Error) => say(`the orchestrator's default is not laid: ${e.message}`),
+  );
+  return door;
 }
 
 /**

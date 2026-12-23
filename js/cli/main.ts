@@ -21,6 +21,7 @@ import { runWatchdog } from "../watchdog/watchdog.ts";
 import { runWatchdogExit } from "../watchdog/watchdog-exit.ts";
 import { runCodexHook } from "./codex-hook.ts";
 import { runDoctor } from "./doctor.ts";
+import { runLogin } from "./login.ts";
 import { runOrchestra } from "./orchestra.ts";
 import { runPrepare } from "./prepare.ts";
 import { RITUALS_USAGE, runCheckRituals } from "./rituals.ts";
@@ -63,6 +64,7 @@ const longLived =
       "doctor",
       "status",
       "skills",
+      "login",
       "stop",
       "orchestra",
       "prepare",
@@ -113,6 +115,9 @@ function dispatch(): void {
       break;
     case "skills":
       void runSkills(rest);
+      break;
+    case "login":
+      void runLogin(rest);
       break;
     case "stop":
       void runStop(rest);
