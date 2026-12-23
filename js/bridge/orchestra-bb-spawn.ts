@@ -4,6 +4,7 @@
 // once, no failure of the launch. bb checks the parent before it makes a thread (0.52.0, HTTP 400
 // parent_thread_invalid), so the second spawn never makes a second one.
 import { bbRun, bbSpawnArgv, type BbSpec } from "./orchestra-bb.ts";
+import type { LaunchPass } from "./orchestra-pass.ts";
 
 const PARENT_REFUSED = /parent_thread_invalid|Parent thread is invalid|error: .*--parent-/;
 
@@ -25,6 +26,7 @@ export async function spawnThread(
   spec: BbSpec,
   launch: { project: string; worktree: string; model: string; title: string; parent?: string },
   prompt: string,
+  _pass: LaunchPass,
 ): Promise<{ code: number | string; out: string; err: string }> {
   const { project, worktree, model, title } = launch;
   const parent = launch.parent ? await liveParent(bin, launch.parent) : null;

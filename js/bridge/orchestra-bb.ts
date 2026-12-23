@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
 import { binOf, runnable } from "./orchestra-bin.ts";
+import { modelFlag } from "./orchestra-defaults.ts";
 import { type CheckoutOf, remoteKey, run as runCmd } from "./orchestra-orca.ts";
 import { sshRepository } from "./orchestra-remote.ts";
 import { sameTreePath } from "./orchestra-tree-path.ts";
@@ -272,8 +273,7 @@ export const bbSpawnArgv = (
   worktree,
   "--provider",
   spec.provider,
-  "--model",
-  model,
+  ...modelFlag(model),
   "--permission-mode",
   spec.permission_mode,
   ...(spec.reasoning_level ? ["--reasoning-level", spec.reasoning_level] : []),

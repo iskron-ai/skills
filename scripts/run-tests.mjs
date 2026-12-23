@@ -42,7 +42,14 @@ const {
 } = process.env;
 const run = spawnSync(process.execPath, ["--test", ...process.argv.slice(2)], {
   stdio: "inherit",
-  env: { ...env, ISKRON_BRIDGE_NO_UPDATE: "1", PATH: `${shim}${delimiter}${process.env.PATH}` },
+  // ISKRON_ORCHESTRA_DEFAULT: this machine's bb or Orca must not switch a probe's daemon on
+  // (js/bridge/orchestra-default.ts); the default's own probe puts it back.
+  env: {
+    ...env,
+    ISKRON_BRIDGE_NO_UPDATE: "1",
+    ISKRON_ORCHESTRA_DEFAULT: "0",
+    PATH: `${shim}${delimiter}${process.env.PATH}`,
+  },
 });
 
 function leakedDaemons() {

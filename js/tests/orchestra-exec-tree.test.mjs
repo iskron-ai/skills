@@ -13,9 +13,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { launchExec } from "../bridge/exec-launch.ts";
+import { passNew } from "../bridge/orchestra-pass.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 import { startRun } from "../bridge/orchestra-start.ts";
 import { execFixture } from "./exec-fixture.mjs";
+
+/** The person's word: no scope of the default (bridge/orchestra-pass.ts). */
+const { pass: PASS } = passNew({}, null, null);
 
 async function startFixture(t, change = () => {}) {
   const f = await execFixture(t);
@@ -36,10 +40,20 @@ async function startFixture(t, change = () => {}) {
   let outcome;
   try {
     process.argv[1] = f.bridge;
-    outcome = await startRun(f.auth, row, own, row.repository, source, f.runs, f.key, async () => {
-      await change(f, source, git);
-      return row.realm;
-    });
+    outcome = await startRun(
+      f.auth,
+      PASS,
+      row,
+      own,
+      row.repository,
+      source,
+      f.runs,
+      f.key,
+      async () => {
+        await change(f, source, git);
+        return row.realm;
+      },
+    );
   } finally {
     process.argv[1] = previousBridge;
   }
@@ -50,7 +64,7 @@ test("legacy launchExec without tree still rejects a path other than Orca setup"
   const f = await execFixture(t);
   f.runs[f.key].worktree = f.root;
   assert.equal(
-    await launchExec(f.auth, f.runs, f.key, f.host, f.spec, "brief", f.bridge),
+    await launchExec(f.auth, PASS, f.runs, f.key, f.host, f.spec, "brief", f.bridge),
     "exec_checkout_unverified",
   );
   assert.equal(f.runs[f.key].exec, undefined);

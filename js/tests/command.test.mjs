@@ -50,6 +50,18 @@ scene("a mistyped word: no such command, the usage, exit 2", async (s) => {
   assert.doesNotMatch(got.err, /node iskron\.mjs|not a URL/);
 });
 
+scene(
+  "login by the command's name is a command, and out of a terminal says what to type",
+  async (s) => {
+    await s.install();
+    const env = { ISKRON_BRIDGE_URL: "http://127.0.0.1:9/mcp", ISKRON_BRIDGE_TOKEN: "" };
+    const got = await typed(s, ["login"], env);
+    assert.equal(got.code, 3, got.all);
+    assert.equal(got.out, "");
+    assert.match(got.err, /Run it in a terminal yourself: iskron login\n/);
+  },
+);
+
 scene("--help speaks as the person types; each command has its own", async (s) => {
   await s.install();
   const all = await typed(s, ["--help"]);
@@ -61,6 +73,7 @@ scene("--help speaks as the person types; each command has its own", async (s) =
     ["uninstall", /usage: iskron uninstall \[--purge\]/],
     ["orchestra", /usage: iskron orchestra <on\|off/],
     ["stop", /usage: iskron stop <seat/],
+    ["login", /iskron login \[--json\]/],
     ["skills", /iskron skills <install/],
     ["status", /iskron status \[--json\]/],
     ["doctor", /iskron doctor/],

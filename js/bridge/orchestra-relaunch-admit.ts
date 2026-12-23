@@ -7,6 +7,7 @@ import { bbGate, type BbSeen } from "./orchestra-bb-gate.ts";
 import { dshCheckout } from "./orchestra-dsh-gate.ts";
 import type { Launcher } from "./orchestra-launcher-types.ts";
 import { orcaCheckouts, orcaReady } from "./orchestra-orca.ts";
+import { type LaunchPass, passNew } from "./orchestra-pass.ts";
 import { checkoutFor, coverRefusal, homeOf } from "./orchestra-raise-gates.ts";
 import type { RelaunchGates } from "./orchestra-relaunch.ts";
 import { resolveInvite } from "./orchestra-resolve.ts";
@@ -25,8 +26,14 @@ export async function admit(
   g: RelaunchGates,
   seen: BbSeen,
   noTake = false,
-): Promise<{ own: Launcher; project?: string } | { code: string; hint?: string }> {
+): Promise<
+  { own: Launcher; pass: LaunchPass; project?: string } | { code: string; hint?: string }
+> {
   const r = runs[key];
+  // Its first launch never began: a new agent by the consent as it is now (#14646).
+  const may = passNew({ ...r }, g.ls, g.scope);
+  if ("code" in may) return may;
+  const { pass } = may;
   const roleWhy = await g.role({ ...r });
   if (roleWhy) return { code: roleWhy };
   const running = Object.fromEntries(
@@ -73,8 +80,8 @@ export async function admit(
   if (!(await readyTree(authDir, key, r, source))) return { code: "tree_identity_unverified" };
   const uncovered = await coverRefusal(r.worktree, r.realm, r.karta, g.canon, home);
   if (uncovered) return { code: uncovered };
-  if (noTake) return { own, project };
+  if (noTake) return { own, pass, project };
   const notOurs = await g.take(r.realm, r.room, r.invite);
   if (notOurs) return { code: notOurs };
-  return { own, project };
+  return { own, pass, project };
 }
