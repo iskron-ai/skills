@@ -27,6 +27,10 @@ export interface RoomWords {
   lateObjection: (author: string) => string;
   /** Строка гроссбуха — ровно «[было] [сделал] = вердикт», примечание к не-ok, автор хвостом. */
   progress: (key: string, done: string, verdict: string, note: string, author: string) => string;
+  /** Перед строкой исхода: взятое по твоей карточке [ask] кончено, verdict — ok или bad. */
+  errand: (ask: string, verdict: string) => string;
+  /** Хвост ухода: ты, ведущий, остался в деле один. */
+  leftToYou: () => string;
   opened: (author: string) => string;
   joined: (who: string) => string;
   /** reason — голое значение. */
@@ -106,6 +110,9 @@ export const ROOM: Readonly<Record<Lang, RoomWords>> = {
     lateObjection: (author) => `${author} возразил после закрытия`,
     progress: (key, done, verdict, note, author) =>
       `[${key}] [${done}] = ${verdict}${note} · ${author}`,
+    errand: (ask, verdict) =>
+      `${verdict === "ok" ? "✓" : "✗"} твоё поручение [${ask}] = ${verdict}: `,
+    leftToYou: () => "; в деле остался один ты, ведущий",
     opened: (author) => `дело открыл ${author}`,
     joined: (who) => `вошёл ${who}`,
     left: (who, reason) => `вышел ${who}${reason ? `; причина: ${reason}` : ""}`,
@@ -157,6 +164,8 @@ export const ROOM: Readonly<Record<Lang, RoomWords>> = {
     lateObjection: (author) => `${author} objected after the close`,
     progress: (key, done, verdict, note, author) =>
       `[${key}] [${done}] = ${verdict}${note} · ${author}`,
+    errand: (ask, verdict) => `${verdict === "ok" ? "✓" : "✗"} your errand [${ask}] = ${verdict}: `,
+    leftToYou: () => "; you, the lead, are alone in the case",
     opened: (author) => `case opened by ${author}`,
     joined: (who) => `entered ${who}`,
     left: (who, reason) => `left ${who}${reason ? `; reason: ${reason}` : ""}`,

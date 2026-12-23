@@ -105,8 +105,9 @@ if (count === 0) {
     assert.equal(wakes[0]?.threadId, "thr_test123");
     assert.equal(wakes[0]?.payload, "Дело №2541: ответ yes");
 
-    // Give respawn a brief moment to enter listening state on run #2.
-    await new Promise((r) => setTimeout(r, 150));
+    // Run #2 comes up listening: awaited by its state, a loaded machine starts node slowly.
+    for (const end = Date.now() + 5_000; Date.now() < end; await new Promise((r) => setTimeout(r, 20)))
+      if (manager.getState(binding.standingKey)?.status === "listening") break;
     const st = manager.getState(binding.standingKey);
     assert.ok(st);
     assert.equal(st.status, "listening");

@@ -1,6 +1,7 @@
 // One bb tell at a time per BB thread for the bridge's own wake (graph @nks/nks-dev,
 // #4057, #13626): which bb and how it is called live in bbcli.ts, the consumer in bbconsumer.ts.
 import { scoped } from "../shared/scope.ts";
+import { type WakeParts, wakePartsText } from "../shared/wakeparts.ts";
 import { bbChildEnv, TELL_MODE, threadGone } from "./bbcli.ts";
 import { type Door } from "./door.ts";
 import { isCut } from "./endedseats.ts";
@@ -22,6 +23,8 @@ export interface TellOwner {
 export interface Tell {
   owner: TellOwner;
   text: string;
+  /** What the text was laid out from: a seat's gathered wakes are laid out together (#14555). */
+  parts?: WakeParts;
   terminal: boolean;
   /** `gone` (optional): the thread is gone or archived, the owner detaches too. */
   done: (delivered: boolean, gone?: boolean) => void;
@@ -152,7 +155,9 @@ export class TellQueue {
     const done = (delivered: boolean, gone?: boolean): void => {
       for (const one of batch) one.done(delivered, gone);
     };
-    const text = batch.map((one) => one.text).filter((t) => t.trim());
+    const laid = batch.flatMap((one) => one.parts ?? []);
+    const words = batch.filter((one) => laid.length < 2 || !one.parts).map((one) => one.text);
+    const text = [laid.length > 1 ? wakePartsText(laid) : "", ...words].filter((t) => t.trim());
     const abort = new AbortController();
     const result = bbRun(
       this.bin,

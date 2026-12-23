@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { bridgeJoin, PARTS_ENV } from "./parts.ts";
 import { DeliveryPump } from "./pump.ts";
 
 export interface WatchBinding {
@@ -84,7 +85,8 @@ export interface WatcherCallbacks {
 
 const DEFAULT_BACKOFF_MS = [2_000, 5_000, 15_000, 30_000] as const;
 const DEFAULT_RESPAWN_DELAY_MS = 250;
-const DEFAULT_MAX_OUTPUT_BYTES = 256 * 1024;
+/** Above the longest line the bridge gives as parts (a million signs, js/shared/wakeparts.ts). */
+const DEFAULT_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 const DEFAULT_KILL_GRACE_MS = 2_000;
 
 interface ManagedWatcher {
@@ -210,6 +212,10 @@ export class WatcherManager {
       binding,
       onWake: this.callbacks.onWake,
       ready: this.callbacks.ready,
+      join: bridgeJoin(
+        () => ({ ...this.config, env: childEnv() }),
+        (msg) => this.callbacks.log?.warn(`${binding.standingKey}: ${msg}`),
+      ),
       signal: abort.signal,
       retryMs: this.config.retryMs,
       holdMs: this.config.holdMs,
@@ -300,7 +306,7 @@ export class WatcherManager {
       let child: ChildProcess;
       try {
         child = spawn(nodeBin, args, {
-          env: childEnv(),
+          env: { ...childEnv(), ...PARTS_ENV },
           stdio: ["ignore", "pipe", "pipe"],
           windowsHide: true,
         });

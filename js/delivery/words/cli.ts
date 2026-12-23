@@ -34,6 +34,7 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
       (--tools — какие тулы видит харнес, iskron_stand всегда; без флага — все)
   node iskron.mjs watchdog [ключ] [--auth-dir <dir>] [--lang en|ru]
   node iskron.mjs watchdog-exit [ключ] [--auth-dir <dir>] [--lang en|ru]
+  node iskron.mjs wake-text [--lang en|ru]   (для плагина BB: накопленные побудки watchdog-exit со stdin — одним текстом)
   node iskron.mjs watchdog-codex [ключ] [--auth-dir <dir>] [--lang en|ru]   (из оболочки Codex: CODEX_THREAD_ID, CODEX_HOME)
   node iskron.mjs watchdog-openclaw [ключ] --url <url> --token <token> [--session-key <key>] [--agent-id <id>] [--realm <граф> --karta <роль> [--name <имя>]] [--auth-dir <dir>] [--lang en|ru]   (под launchd для OpenClaw /hooks/agent)
       (--lang — язык поверхности; команду сторожа с ним печатает блок моста)
@@ -86,6 +87,7 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
       (--tools — which tools the harness sees, iskron_stand always; without the flag — all)
   node iskron.mjs watchdog [key] [--auth-dir <dir>] [--lang en|ru]
   node iskron.mjs watchdog-exit [key] [--auth-dir <dir>] [--lang en|ru]
+  node iskron.mjs wake-text [--lang en|ru]   (for the BB plugin: watchdog-exit wakes gathered, from stdin, as one text)
   node iskron.mjs watchdog-codex [key] [--auth-dir <dir>] [--lang en|ru]   (from the Codex shell: CODEX_THREAD_ID, CODEX_HOME)
   node iskron.mjs watchdog-openclaw [key] --url <url> --token <token> [--session-key <key>] [--agent-id <id>] [--realm <graph> --karta <role> [--name <name>]] [--auth-dir <dir>] [--lang en|ru]   (under launchd for OpenClaw /hooks/agent)
       (--lang — the surface language; the bridge block prints the watchdog command with it)

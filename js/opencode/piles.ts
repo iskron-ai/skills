@@ -126,7 +126,8 @@ export function handRiders<T extends Riders>(
   const got = batches.flatMap((b) => b.out.kept);
   const cut = batches.flatMap((b) => b.out.cut);
   if (!got.length && !cut.length) return;
-  put(withCut(cut, got.length ? batchText(got) : ""));
+  const text = withCut(cut, got.length ? batchText(got) : "");
+  if (text) put(text);
   receiptGraph(got);
   for (const { p, preview, out } of batches) {
     p.riders = preview.riders;

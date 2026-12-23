@@ -20,6 +20,7 @@ import { CFG } from "./config.ts";
 import { type ChannelEvent, Door, type DoorHooks, ENV_KEY } from "./door.ts";
 import { batchOut, frameEvent, keyed, notify } from "./doorout.ts";
 import { isDelivered, redundantCopy } from "./fanout.ts";
+import { unknownType } from "./frametypes.ts";
 import { holdStray, letGo, takeSpool } from "./handoff.ts";
 import { restoreHints } from "./hints.ts";
 import { dropOwnHoldRecord, keyOf, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
@@ -347,6 +348,7 @@ export function resumeStanding(): boolean {
 
 /** One door's frame: ring, broadcast to its clients, notification. */
 function deliverTo(d: Door, raw: string, frame: Frame | null, full: Frame | null): void {
+  if (unknownType(full)) return;
   const seenPath = d.seenPath;
   const id = full?.type === "message" && typeof full.id === "string" ? full.id : "";
   if (giveOut(d, full, () => deliverTo(d, raw, frame, full), [raw])) return; // stop heard, seat gone, gate closed (ordergate.ts)
