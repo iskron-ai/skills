@@ -27,6 +27,7 @@ import { withFullCapMindCall } from "./ownmind.ts";
 import { apiRealmList } from "./realmapi.ts";
 import { canonRealm, sameRealm } from "./realms.ts";
 import { automaticSeat } from "./seatorigin.ts";
+import { forgetStages } from "./stagegate.ts";
 import { log } from "./streams.ts";
 import { state } from "./transport.ts";
 import { readLatest, staleNotice } from "./update.ts";
@@ -100,6 +101,7 @@ export const forgetGiven = (): void => {
   forgetStandardsCache();
   forgetHolonSliceCache();
   forgetRealityMigrateCache();
+  forgetStages();
 };
 
 /** Mark mind rules already delivered by the OpenCode plugin's service slice read (#13152). */

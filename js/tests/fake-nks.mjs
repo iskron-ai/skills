@@ -1657,6 +1657,33 @@ export async function startFakeNks(opts = {}) {
           extra,
         );
       }
+      // Записи для агентов (граф @nks/nks-dev, #14574): st.agentRecords = [{seq, v, type, holon,
+      // slice, stage, body}] — поиск по признаку и карточка узла в форме живых iskron_search и
+      // iskron_look (сняты 23.12.2026); agentRecordsRefuse — отказ всех этих чтений.
+      if (msg.method === "tools/call" && st.agentRecords) {
+        const a = msg.params.arguments ?? {};
+        const asked = /^slice:(agents(?:,ways)?)$/.exec(a.attrs_filter ?? "")?.[1].split(",");
+        const seq = String(a.node_id ?? "").replace(/^#/, "");
+        const node = st.agentRecords.find((r) => String(r.seq) === seq);
+        const search = msg.params.name === "iskron_search" && asked;
+        if (search || (msg.params.name === "iskron_look" && node)) {
+          const at = a.context_holon ? a.context_holon.slice(1) : "mind";
+          const row = (r) =>
+            `  📏 Запись ${r.seq} (#${r.seq}, ${r.type ?? "phenomenon"}, An/Va/Ad, v${r.v ?? 1}) · стрелки 1→ 0←`;
+          const text = search
+            ? st.agentRecords
+                .filter((r) => r.holon === at && asked.includes(r.slice) && !a.offset)
+                .map(row)
+                .join("\n") || "По этому фильтру узлы не найдены."
+            : `📏 Запись ${seq} (#${seq}, ${node.type ?? "phenomenon"}, v${node.v ?? 1})\n  ОПИСАНИЕ:\n⟦\n` +
+              `${node.body ?? `Тело ${seq}`}\n⟧\n\n  АТРИБУТЫ:\n  slice: ${node.slice}` +
+              (node.stage ? `\n  stage: ${node.stage}` : "");
+          const result = st.agentRecordsRefuse
+            ? { isError: true, content: [{ type: "text", text: "Ошибка: 503" }] }
+            : { content: [{ type: "text", text }] };
+          return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
+        }
+      }
       // A test-supplied reply for a named tool, transported by the same HTTP leg.
       if (msg.method === "tools/call" && opts.callResults?.[msg.params?.name]) {
         const handler = opts.callResults[msg.params.name];
