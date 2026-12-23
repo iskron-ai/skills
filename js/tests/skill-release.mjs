@@ -190,11 +190,24 @@ export function snapshot(dir) {
   return out;
 }
 
+/** The home of a probe by every name a platform knows it: Windows does not read HOME. */
+export const homeEnv = (home) => ({
+  HOME: home,
+  USERPROFILE: home,
+  APPDATA: join(home, "AppData", "Roaming"),
+  LOCALAPPDATA: join(home, "AppData", "Local"),
+});
 export const newHome = () => mkdtempSync(join(tmpdir(), "skills-home-"));
 
 /** The built bridge's subcommand in an isolated home against the stand-in source. */
 export function cli(home, source, args, extra = {}) {
-  const env = { ...process.env, ...source.env, HOME: home, ISKRON_BRIDGE_LANG: "en", ...extra };
+  const env = {
+    ...process.env,
+    ...source.env,
+    ...homeEnv(home),
+    ISKRON_BRIDGE_LANG: "en",
+    ...extra,
+  };
   if (!("XDG_STATE_HOME" in extra)) delete env.XDG_STATE_HOME;
   return new Promise((resolve) => {
     const child = spawn(NODE, [BRIDGE, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });

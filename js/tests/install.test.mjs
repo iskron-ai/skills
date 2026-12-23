@@ -24,10 +24,13 @@ import {
   NOW,
   ownRc,
   RC,
+  RCS,
   RELEASE,
   scene,
+  SHELL,
   snapshot,
   stamps,
+  TERMINAL,
   VERSION,
   write,
 } from "./install-kit.mjs";
@@ -38,7 +41,14 @@ scene("an empty home gets the whole delivery, and the command works", async (s) 
   const got = await s.install();
   assert.equal(got.code, 0, got.all);
   installedWhole(s);
-  assert.deepEqual(codes(got, "plan"), ["bridge", "command", "path", "setup", "roles", "skills"]);
+  assert.deepEqual(codes(got, "plan"), [
+    "bridge",
+    "command",
+    ...RCS.map(() => "path"),
+    "setup",
+    "roles",
+    "skills",
+  ]);
   assert.deepEqual(codes(got), [
     "bridge.laid",
     "command.laid",
@@ -58,7 +68,7 @@ scene("an empty home gets the whole delivery, and the command works", async (s) 
   // In a new terminal the command is found by its name and runs the home bridge.
   const env = { PATH: "/usr/bin:/bin", NODE_DIR: join(process.execPath, "..") };
   const line = 'PATH="$PATH:$NODE_DIR"; iskron --version';
-  const called = await s.run(["-c", line], { bin: "/bin/zsh", env });
+  const called = await s.run([TERMINAL, line], { bin: SHELL, env });
   assert.equal(called.code, 0, called.all);
   assert.match(called.out, new RegExp(`^v${VERSION.replaceAll(".", "\\.")}`));
 });
@@ -102,7 +112,7 @@ scene("--plan names every place and writes nothing", async (s) => {
     [
       ["bridge", s.bridge],
       ["command", s.command],
-      ["path", s.at(RC)],
+      ...RCS.map((f) => ["path", s.at(f)]),
       ["opencode", s.plugin],
       ["setup", s.at(".iskron-bridge", "SETUP.md")],
       ["roles", s.at(".claude", "agents")],
@@ -202,32 +212,32 @@ syncBuiltinESMExports();`,
 
 scene("broken at any point, the next run finishes, and uninstall returns the home", async (s) => {
   let points = 0;
-  // Each write is a rename of the record and one of the file: the first ones whole, then every fifth.
-  for (let n = 1; ; n += n < 12 ? 1 : 5) {
+  const breakAt = async (n) => {
     rmSync(s.home, { recursive: true });
     mkdirSync(s.at(".config", "opencode"), { recursive: true });
     ownRc(s);
     const died = await killedAt(s, n);
-    if (died.signal !== "SIGKILL") break;
-    points++;
     const mid = existsSync(s.bridge) ? readFileSync(s.bridge, "utf8") : RELEASE;
     assert.equal(mid, RELEASE, `the bridge is whole or absent at rename ${n}`);
-    if (points % 3 === 0) {
-      const gone = await s.run(["uninstall", "--json"]);
-      assert.equal(gone.code, 0, gone.all);
-      assert.deepEqual(
-        codes(gone).filter((c) => /edited|failed/.test(c)),
-        [],
-        `at rename ${n}`,
-      );
-      assert.deepEqual(readFileSync(s.at(RC)), MINE, `at rename ${n}`);
-      assert.equal(existsSync(s.at(".iskron-bridge")), false, `at rename ${n}`);
-    } else {
-      const got = await s.install();
-      assert.equal(got.code, 0, `at rename ${n}: ${got.all}`);
-      installedWhole(s);
-      assert.equal(count(readFileSync(s.at(RC), "latin1"), ">>> iskron >>>"), 1);
-    }
+    return died.signal === "SIGKILL";
+  };
+  // Each write is a rename of the record and one of the file: the first ones whole, then every fifth.
+  for (let n = 1; await breakAt(n); n += n < 16 ? 1 : 5) {
+    points++;
+    const got = await s.install();
+    assert.equal(got.code, 0, `at rename ${n}: ${got.all}`);
+    installedWhole(s);
+    assert.equal(count(readFileSync(s.at(RC), "latin1"), ">>> iskron >>>"), 1);
+    const left = Object.keys(snapshot(s.home)).filter((f) => f.endsWith(".tmp"));
+    assert.deepEqual(left, [], `the installation left at rename ${n}`);
+
+    await breakAt(n);
+    const gone = await s.run(["uninstall", "--json"]);
+    assert.equal(gone.code, 0, gone.all);
+    const kept = codes(gone).filter((c) => /edited|failed/.test(c));
+    assert.deepEqual(kept, [], `at rename ${n}`);
+    assert.deepEqual(readFileSync(s.at(RC)), MINE, `at rename ${n}`);
+    assert.deepEqual(Object.keys(snapshot(s.home)), [RC], `uninstall left at rename ${n}`);
   }
   assert.ok(points >= 15, `only ${points} break points`);
 });

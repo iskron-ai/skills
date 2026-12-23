@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
-import { codes, NEWER, RELEASE, scene, VERSION, write } from "./install-kit.mjs";
+import { codes, NEWER, RC, RELEASE, scene, VERSION, write } from "./install-kit.mjs";
 import { NODE } from "./status-kit.mjs";
 
 /** The person's call by the command's name. */
@@ -170,16 +170,16 @@ scene("an unknown shell: the line to add is said, the rest is installed", async 
 });
 
 scene("a block whose end is gone is left alone", async (s) => {
-  write(s.at(".zshenv"), "# >>> iskron >>>\nexport A=1\n");
+  write(s.at(RC), "# >>> iskron >>>\nexport A=1\n");
   const got = await s.install();
   assert.equal(got.code, 4, got.all);
   assert.ok(codes(got).includes("path.torn"));
-  assert.equal(readFileSync(s.at(".zshenv"), "utf8"), "# >>> iskron >>>\nexport A=1\n");
+  assert.equal(readFileSync(s.at(RC), "utf8"), "# >>> iskron >>>\nexport A=1\n");
 });
 
 scene("ZDOTDIR: its .zshenv when the home has none", async (s) => {
   mkdirSync(s.at("zsh"));
-  await s.install([], { env: { ZDOTDIR: s.at("zsh") } });
+  await s.install([], { env: { SHELL: "/bin/zsh", ZDOTDIR: s.at("zsh") } });
   assert.equal(existsSync(s.at("zsh", ".zshenv")), true);
   assert.equal(existsSync(s.at(".zshenv")), false);
   assert.equal(dirname(s.command), s.at(".local", "bin"));
@@ -203,4 +203,10 @@ test("every outcome has its words in both languages", async () => {
         assert.notEqual(out, code, `${lang} ${code}`);
         assert.equal(/\p{Script=Cyrillic}/u.test(out), lang === "ru", `${lang} ${code}: ${out}`);
       }
+});
+
+scene("a program that is not there ends the probe's run at once", async (s) => {
+  const got = await s.run([], { bin: "/nowhere/sh" });
+  assert.deepEqual([got.code, got.signal], [null, null]);
+  assert.match(got.err, /ENOENT/);
 });

@@ -42,11 +42,10 @@ scene("everything installed goes; the sign-in stays", async (s) => {
   const parts = new Set(codes(got));
   for (const p of ["skills", "opencode", "setup", "roles", "path", "command", "bridge"])
     assert.ok(parts.has(`${p}.removed`), p);
-  assert.deepEqual(Object.keys(snapshot(s.home)).sort(), [
-    ".claude/agents/mine.md",
-    ".iskron-bridge/grant.json",
-    RC,
-  ]);
+  assert.deepEqual(
+    Object.keys(snapshot(s.home)).sort(),
+    [".claude/agents/mine.md", ".iskron-bridge/grant.json", RC].sort(),
+  );
   assert.deepEqual(readFileSync(s.at(RC)), MINE);
   assert.match(got.err, /The sign-in and the state stay in .*uninstall --purge/);
   // Nothing is left to take: the repeat, by another copy of the bridge, is a success too.

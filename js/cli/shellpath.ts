@@ -6,9 +6,10 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { basename, delimiter, join, resolve } from "node:path";
 
-import { record, replace, standing } from "../bridge/homewriter.ts";
+import { record, replace } from "../bridge/homewriter.ts";
 import { COMMAND } from "../delivery/index.ts";
 import { readHomeLedger, type ShellEdit } from "../shared/homeledger.ts";
+import { clearTemps } from "../shared/skillledger.ts";
 import { SHIM_MARK } from "./shim.ts";
 
 const BEGIN = `# >>> ${COMMAND} >>>`;
@@ -117,8 +118,10 @@ export function layBlock(file: string): "written" | "same" | "torn" {
 
 /** Take the block away; a file this delivery made and nobody added to goes whole. */
 export function dropBlock(edit: ShellEdit, remove: (path: string) => void) {
-  if (standing(edit.file) === null) return "absent";
-  const target = realpathSync(edit.file);
+  const stands = existsSync(edit.file);
+  const target = stands ? realpathSync(edit.file) : edit.file;
+  clearTemps(target); // a write broken before its rename
+  if (!stands) return "absent";
   const next = withoutBlock(readFileSync(target, "latin1"), edit);
   if (next === "absent" || next === "edited") return next;
   if (edit.made && !next) remove(edit.file);

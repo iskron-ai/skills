@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import { homeBridgePath } from "../shared/home.ts";
 import { type HomeLedger, readHomeLedger, writeHomeLedger } from "../shared/homeledger.ts";
 import { takeFileLock } from "../shared/seam-entrance.ts";
-import { tempBeside } from "../shared/skillledger.ts";
+import { clearTemps, tempBeside } from "../shared/skillledger.ts";
 import { blobHash } from "../shared/skilltree.ts";
 
 const STALE_MS = 5 * 60_000;
@@ -97,6 +97,7 @@ const modeOf = (path: string): number => lstatSync(path, { throwIfNoEntry: false
 /** Take a recorded file away; bytes that are not ours stay, and only the record of them goes. */
 export function dropFile(path: string): "removed" | "absent" | "edited" {
   const laid = readHomeLedger().files[path];
+  clearTemps(path); // a write broken before its rename
   const now = standing(path);
   const ours = !!laid && !!now && now !== "other" && [laid.sha, laid.was].includes(blobHash(now));
   if (ours) rmSync(path);

@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
-import { published, releaseSource, snapshot, VERSION, write } from "./skill-release.mjs";
+import { homeEnv, published, releaseSource, snapshot, VERSION, write } from "./skill-release.mjs";
 import { BRIDGE, NODE } from "./status-kit.mjs";
 
 export { snapshot, VERSION, write };
@@ -31,6 +31,24 @@ export const RELEASE = DEV.replaceAll('"iskron-build:dev"', '"iskron-build:relea
 export const NEXT = RELEASE.replace(/^((?:const|let|var) VERSION = ")[^"]+(")/m, `$1${NEWER}$2`);
 export const NOW = published(VERSION, RELEASE);
 export const THEN = published(NEWER, NEXT);
+
+/**
+ * The person's shell is one that stands on the machine of the probe: a Linux runner has no zsh.
+ * ISKRON_PROBE_SHELL names it outright, to run the bash half where zsh stands.
+ */
+export const SHELL =
+  process.env.ISKRON_PROBE_SHELL ||
+  ["/bin/zsh", "/usr/bin/zsh", "/bin/bash"].find((p) => existsSync(p)) ||
+  "/bin/sh";
+const ZSH = SHELL.endsWith("/zsh");
+/** The files it gets the block in, and how a new terminal of it runs a line. */
+export const RCS = ZSH
+  ? [".zshenv"]
+  : SHELL.endsWith("/bash")
+    ? [".bashrc", ".profile"]
+    : [".profile"];
+export const RC = RCS[0];
+export const TERMINAL = ZSH ? "-c" : "-lc";
 
 /** The home of one probe and what lies in it. */
 function stage() {
@@ -57,9 +75,14 @@ function stage() {
   };
 }
 
+// The scenes call the Unix command and shell files; of Windows the branch is judged by
+// command-win32.test.mjs and by a live installation in CI.
+const NOT_HERE =
+  process.platform === "win32" && "a Unix shell and its files: not on Windows (command-win32)";
+
 /** fn(s): `s` — the paths above, `source`, and run(args, {file, env}). */
 export const scene = (name, fn) =>
-  test(name, async () => {
+  test(name, { skip: NOT_HERE }, async () => {
     const s = stage();
     s.source = await releaseSource([NOW, THEN], VERSION);
     s.run = (args, o = {}) => run(s, args, o);
@@ -77,8 +100,8 @@ export function envOf(s, extra = {}) {
   for (const k of ["ZDOTDIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "ISKRON_CLI"]) delete env[k];
   return {
     ...env,
-    HOME: s.home,
-    SHELL: "/bin/zsh",
+    ...homeEnv(s.home),
+    SHELL,
     PATH: `${dirname(NODE)}:/usr/bin:/bin`,
     ISKRON_BRIDGE_LANG: "en",
     ...extra,
@@ -99,6 +122,11 @@ export function run(s, args, { file = s.downloaded, env = {}, bin = NODE, stdin 
     child.stdout.on("data", (c) => (out += c));
     child.stderr.on("data", (c) => (err += c));
     const timer = setTimeout(() => child.kill("SIGKILL"), 60_000);
+    // Not started: told as an outcome, or the run would wait for a close that never comes.
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      resolve({ code: null, signal: null, out, err: e.message, all: e.message, events: () => [] });
+    });
     child.on("close", (code, signal) => {
       clearTimeout(timer);
       resolve({ code, signal, out, err, all: out + err, events: () => eventsOf(out) });
@@ -149,7 +177,6 @@ export function stamps(home) {
   return out;
 }
 
-export const RC = ".zshenv";
 /** A person's shell file: bytes that are no UTF-8, no line end, own rights. */
 export const MINE = Buffer.from([0x23, 0x20, 0xff, 0xfe, 0x0a, 0x61, 0x3d, 0x31]);
 export function ownRc(s, name = RC) {

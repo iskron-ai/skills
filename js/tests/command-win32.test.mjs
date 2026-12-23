@@ -3,11 +3,12 @@
 // arithmetic, not cmd.exe, PowerShell or the registry itself.
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { addDir, dropDir, readUserPath, writeUserPath } from "../cli/winpath.ts";
+import { homeEnv } from "./skill-release.mjs";
 
 const DIR = "C:\\Users\\Мария\\AppData\\Local\\Programs\\Iskron\\bin";
 const ENV = { USERPROFILE: "C:\\Users\\Мария", LocalAppData: "C:\\Users\\Мария\\AppData\\Local" };
@@ -84,11 +85,12 @@ async function atHome(fn) {
   const home = mkdtempSync(join(tmpdir(), "win-"));
   const saved = { ...process.env };
   Object.assign(process.env, {
-    HOME: home,
+    ...homeEnv(home),
     LOCALAPPDATA: join(home, "Local"),
     ISKRON_BRIDGE_LANG: "ru",
   });
   try {
+    assert.equal(homedir(), home, "never the machine's own home");
     await fn(home, join(home, "Local", "Programs", "Iskron", "bin"));
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];

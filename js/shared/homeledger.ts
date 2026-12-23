@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 
 import { INSTALL_LEDGER_FILE, SKILL_SET } from "../delivery/index.ts";
 import { homeBridgePath } from "./home.ts";
-import { tempBeside } from "./skillledger.ts";
+import { clearTemps, tempBeside } from "./skillledger.ts";
 
 const FORMAT = 1;
 
@@ -84,8 +84,10 @@ export function readHomeLedger(): HomeLedger {
 export function writeHomeLedger(ledger: HomeLedger): void {
   const path = homeLedgerPath();
   const { files, path: edits, version, begun, door } = ledger;
-  if (!version && !begun && !Object.keys(files).length && !edits.length)
+  if (!version && !begun && !Object.keys(files).length && !edits.length) {
+    clearTemps(path);
     return rmSync(path, { force: true });
+  }
   const sorted = Object.fromEntries(Object.keys(files).map((p) => [p, files[p]]));
   const head = { format: FORMAT, source: SKILL_SET, version, begun, door };
   const text = JSON.stringify({ ...head, files: sorted, path: edits }, null, 2) + "\n";
