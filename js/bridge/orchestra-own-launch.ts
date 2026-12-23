@@ -80,15 +80,15 @@ export async function launchOwn(
     got = { code: `${tag}_prepare_failed` };
   }
   if ("code" in got) return unstarted(got.code);
-  const withheld = pass.withheld();
-  if (withheld) return unlaunched(authDir, runs, key, withheld, undefined, false);
   if (session) {
     run.wakes = (run.wakes ?? 0) + 1;
     writeRuns(authDir, runs);
     freshLife(run);
   }
-  const spawned = await spawnOwn(run, got);
+  const spawned = await spawnOwn(pass, run, got);
   if (!spawned) return unstarted(`${tag}_spawn_failed`);
+  if ("withheld" in spawned)
+    return unlaunched(authDir, runs, key, spawned.withheld, undefined, false);
   // The process is named by pid and birth time (#12752): a later end is recognised by both.
   const { pid: started, born } = spawned;
   run.dsh = {

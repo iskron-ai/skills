@@ -3,8 +3,8 @@
 // for a LaunchPass, and a pass is made only here: `passNew` for an agent that was not there,
 // `passOn` for the return to a session that already ran. A new branch that launches does not
 // compile without one of them. A pass is no snapshot: the call is taken, its tree laid, the harness
-// asked meanwhile, and the person's root may leave — the maker calls `withheld` right before the
-// birth, with nothing awaited between the two.
+// asked meanwhile, and the person's root may leave — orchestra-birth.ts calls `withheld` in the very
+// tick of the birth, for every try of every maker.
 import { authorOf, sameAccount } from "./orchestra-account.ts";
 import type { Launchers } from "./orchestra-launcher-types.ts";
 import type { Run } from "./orchestra-runs.ts";

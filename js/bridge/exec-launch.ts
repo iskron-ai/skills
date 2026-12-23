@@ -4,9 +4,10 @@ import { resolve } from "node:path";
 
 import { seamRunDir } from "../shared/seam-entrance.ts";
 import { execHost, execRuntime, parseOrca } from "./exec-preflight.ts";
-import { newAttempt, receiptFor } from "./exec-receipt.ts";
+import { dropAttempt, newAttempt, receiptFor } from "./exec-receipt.ts";
 import type { ExecSpec } from "./exec-spec.ts";
-import { orcaCheckouts, run } from "./orchestra-orca.ts";
+import { bearBy } from "./orchestra-birth.ts";
+import { ORCA_BINS, orcaCheckouts } from "./orchestra-orca.ts";
 import type { LaunchPass } from "./orchestra-pass.ts";
 import { type Run, writeRuns } from "./orchestra-runs.ts";
 import { readyTree } from "./orchestra-tree-check.ts";
@@ -74,8 +75,6 @@ export async function launchExec(
   if (gone?.gone) return "exec_caller_left";
   if (r.tree && !(await readyTree(authDir, key, r, source))) return "exec_checkout_unverified";
   if (gone?.gone) return "exec_caller_left";
-  const withheld = pass.withheld(); // nothing is awaited from here to terminal-create
-  if (withheld) return withheld;
   mkdirSync(seamRunDir(authDir), { recursive: true, mode: 0o700 });
   newAttempt(authDir, r, spec.server, model, prompt);
   r.state = "preparing";
@@ -95,7 +94,11 @@ export async function launchExec(
     `exec /bin/sh -c '${inner}'`,
     "--json",
   ];
-  const made = await run(args, 120_000);
+  const made = await bearBy(pass, ORCA_BINS, args, 120_000);
+  if (made.withheld) {
+    dropAttempt(r); // no terminal: nobody read the attempt
+    return made.withheld;
+  }
   const reply = parseOrca(made.out);
   const terminal = reply.result?.terminal as
     | { handle?: string; incarnationId?: string; executionHostId?: string; hostPlatform?: string }

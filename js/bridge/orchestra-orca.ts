@@ -4,6 +4,7 @@
 // `orca` is found on the daemon's PATH.
 import { execFile } from "node:child_process";
 
+import { bearBy, bears, NOT_HERE } from "./orchestra-birth.ts";
 import { modelFlag } from "./orchestra-defaults.ts";
 import { answerCode, answerObject, safeCode } from "./orchestra-orca-answer.ts";
 import type { LaunchPass } from "./orchestra-pass.ts";
@@ -11,12 +12,17 @@ import { sshRepository } from "./orchestra-remote.ts";
 
 const FLAGS = ["agent", "worktree", "model", "prompt", "surface", "json"];
 
+/** Orca's client by either of its names. */
+export const ORCA_BINS = ["orca", "orca-ide"] as const;
+
+/** A client asked or told to tidy; an agent is born in orchestra-birth.ts alone. */
 export function run(
   args: string[],
   timeoutMs: number,
   command: "orca" | "orca-ide" | "ssh" | "git" = "orca",
   cwd?: string,
 ): Promise<{ code: number | string; out: string; err: string }> {
+  if (bears(args)) return Promise.resolve(NOT_HERE);
   return new Promise((resolve) => {
     execFile(
       command,
@@ -283,9 +289,8 @@ export async function orcaLaunch(
     runtime?: string;
   } & LaunchWords
 > {
-  const withheld = pass.withheld();
-  if (withheld) return { outcome: "withheld", why: withheld };
-  const r = await run(argv, 120_000);
+  const r = await bearBy(pass, ORCA_BINS, argv, 120_000);
+  if (r.withheld) return { outcome: "withheld", why: r.withheld };
   if (r.code === 0) {
     const w = launchWords(r.out);
     return {
