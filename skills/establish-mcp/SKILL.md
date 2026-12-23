@@ -45,7 +45,7 @@ curl -fsSL https://github.com/iskron-ai/skills/releases/latest/download/install.
 curl -fsSL https://github.com/iskron-ai/skills/releases/latest/download/install.sh | sh
 ```
 
-Windows, ключи, где что ложится — `SETUP.md`, шаг 1. Мост уже в доме — то же делает `node ~/.iskron-bridge/iskron-bridge.mjs install`. Человеку остаётся команда `iskron` (в новом окне терминала); ты зови мост полным путём. Регистрируй его stdio-сервером в **пользовательском** конфиге харнеса, не проектном, тоже полным путём: ни `iskron`, ни путь внутрь версионированной установки в конфиг не пиши:
+Windows, ключи, где что ложится — `SETUP.md`, шаг 1. Мост уже в доме — то же делает `node ~/.iskron-bridge/iskron-bridge.mjs install`. Руками (`cp`) мост и плагин OpenCode в дом не клади: их кладут и снимают только `install`, `update` и `uninstall`, по своему учёту и со сверкой с выпуском. Человеку остаётся команда `iskron` (в новом окне терминала); ты зови мост полным путём. Регистрируй его stdio-сервером в **пользовательском** конфиге харнеса, не проектном, тоже полным путём: ни `iskron`, ни путь внутрь версионированной установки в конфиг не пиши:
 
 ```sh
 claude mcp add --scope user iskron-bridge -- node ~/.iskron-bridge/iskron-bridge.mjs     # Claude Code без плагина
@@ -70,7 +70,7 @@ codex plugin add iskron@iskron
 
 Манифест плагина несёт запись MCP `iskron` — сам мост: `node ./skills/establish-mcp/scripts/iskron.mjs` от корня плагина. Копировать и править `config.toml` не нужно. Проверка — `codex mcp list`: `iskron` с `command node` и `Auth: Unsupported`. Это норма, а не поломка: грант держит мост (вход — ниже, «Вход»), `codex mcp login` здесь не нужен. После первого запуска мост лежит и домашней копией `~/.iskron-bridge/iskron-bridge.mjs` — по ней зови `doctor` и `update`. Первый вызов тула в сессии Codex — проверка, как и везде.
 
-- **Без плагина:** после копии в дом — `codex mcp add iskron-bridge -- node "$HOME/.iskron-bridge/iskron-bridge.mjs"`.
+- **Без плагина:** мост кладёт `install` (выше, «Моста или записи нет — поставь»), затем `codex mcp add iskron-bridge -- node "$HOME/.iskron-bridge/iskron-bridge.mjs"`.
 - **`codex exec`:** вызовы MCP требуют одобрения, и без него отбиваются словами `approval policy is never` — тулы видны, но не зовутся. Разрешай ровно нужное на один прогон: своя запись моста через `-c 'mcp_servers.iskron={…}'` с `enabled_tools` (перечень тулов этой задачи, для чтения — `iskron_look`, `iskron_orient`, `iskron_search`) и `default_tools_approval_mode="approve"`; плагины на этот прогон — `--disable plugins`, иначе мостов два (проверено на 0.179.0 с `iskron_look`; тот же ключ под `plugins."iskron@iskron"` не сработал). Флаги, снимающие песочницу и все подтверждения разом, для тулов графа не нужны.
 - **Обновление плагина:** `codex plugin marketplace upgrade iskron`, затем `codex plugin remove iskron@iskron` (без `@iskron` отказывает) и `codex plugin add iskron@iskron`; новая сессия.
 - **Хуки жизненного цикла:** `node ~/.iskron-bridge/iskron-bridge.mjs codex-hook --install` идемпотентно ставит в `$CODEX_HOME/hooks.json` делегированные в демон `SessionStart`, `PreToolUse` (опросники после привязки и `memory-guard`), `PostToolUse` (пуш/мерж и `repository`) и `Stop` рядом с чужими хуками, вне проекта.
