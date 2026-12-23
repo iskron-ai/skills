@@ -1,0 +1,56 @@
+name: Platforms
+
+# The person's machine is macOS or Windows, and ci.yml runs on Linux only. Here run the suites
+# whose subject depends on the system: the first-installation scripts in the shells the system
+# has, and the bridge's own laying of the skills — real directories, links or copies, renames
+# over standing files (graph @nks/nks-dev, #14570). It is a named list, not the whole suite of
+# the repository: a new suite joins it when what it judges differs between systems.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# As in ci.yml: a new head of a PR cancels the run of the old one, pushes to main all run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    name: Portable suites — ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      # What fails on one system says nothing of the other.
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The suites judge the bytes of the release; Git on the Windows image would make them CRLF.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --no-fund --no-audit
+        working-directory: js
+      - name: Dev build of js/ in dist/dev
+        run: node js/build.mjs
+      - name: Installation scripts and the laying of the skills
+        run: >-
+          node scripts/run-tests.mjs --test-timeout=600000
+          js/tests/install-scripts.test.mjs
+          js/tests/skill-links.test.mjs
+          js/tests/skill-readers.test.mjs
+          js/tests/skillcatchup-seat.test.mjs
+          js/tests/skillcatchup.test.mjs
+          js/tests/skills-install.test.mjs
+          js/tests/skills-manifest.test.mjs
+          js/tests/skilltree.test.mjs

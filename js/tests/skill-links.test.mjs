@@ -13,7 +13,7 @@ test("win32: harness directories get copies, kept level and never over the perso
   const source = await releaseSource([A, B]);
   const saved = { ...process.env };
   try {
-    Object.assign(process.env, source.env, { HOME: home });
+    Object.assign(process.env, source.env, { HOME: home, USERPROFILE: home });
     delete process.env.XDG_STATE_HOME;
     mkdirSync(join(home, ".gemini", "config"), { recursive: true });
     mkdirSync(join(home, ".cursor"));

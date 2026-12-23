@@ -78,7 +78,7 @@ async function fixture(client, installed, source, plugin, fn, target = version) 
   const before = [readFileSync(script, "utf8"), lockBytes()];
   const fake = await startFakeNks({ pat: "status-pat" });
   const child = spawn(NODE, [bridge, "daemon", "--auth-dir", join(dir, "auth")], {
-    env: { ...env, HOME: dir, XDG_CONFIG_HOME: dir, XDG_STATE_HOME: dir },
+    env: { ...env, HOME: dir, USERPROFILE: dir, XDG_CONFIG_HOME: dir, XDG_STATE_HOME: dir },
     stdio: "ignore",
   });
   let link;

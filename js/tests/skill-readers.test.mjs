@@ -11,9 +11,10 @@ const SET = "iskron-ai/skills";
 
 test("the record is read before the lock: source, stamp and the palette", async () => {
   const home = newHome();
-  const saved = { HOME: process.env.HOME, XDG_STATE_HOME: process.env.XDG_STATE_HOME };
+  const { HOME, USERPROFILE, XDG_STATE_HOME } = process.env;
+  const saved = { HOME, USERPROFILE, XDG_STATE_HOME };
   try {
-    process.env.HOME = home;
+    Object.assign(process.env, { HOME: home, USERPROFILE: home });
     delete process.env.XDG_STATE_HOME;
     const { hasSkillLock, skillLock } = await import("../shared/skilllock.ts");
     const { skillCommands } = await import("../opencode/commands.ts");

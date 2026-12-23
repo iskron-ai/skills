@@ -178,7 +178,8 @@ export const newHome = () => mkdtempSync(join(tmpdir(), "skills-home-"));
 
 /** The built bridge's subcommand in an isolated home against the stand-in source. */
 export function cli(home, source, args, extra = {}) {
-  const env = { ...process.env, ...source.env, HOME: home, ISKRON_BRIDGE_LANG: "en", ...extra };
+  const own = { HOME: home, USERPROFILE: home, ISKRON_BRIDGE_LANG: "en" };
+  const env = { ...process.env, ...source.env, ...own, ...extra };
   if (!("XDG_STATE_HOME" in extra)) delete env.XDG_STATE_HOME;
   return new Promise((resolve) => {
     const child = spawn(NODE, [BRIDGE, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });

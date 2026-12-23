@@ -57,6 +57,7 @@ async function seat(releases, fn, { client = "opencode-iskron", target = VERSION
       ...env,
       ...source.env,
       HOME: home,
+      USERPROFILE: home,
       PATH: "/usr/bin:/bin",
       XDG_STATE_HOME: "",
       XDG_CONFIG_HOME: join(home, "config"),
