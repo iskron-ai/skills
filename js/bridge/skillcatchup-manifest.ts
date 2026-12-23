@@ -4,7 +4,7 @@
 import { BRIDGE_SKILL, PRODUCT, SKILL_SET } from "../delivery/index.ts";
 import { namedFetch } from "../shared/http.ts";
 import { safeSkillName } from "../shared/skillroots.ts";
-import { RELEASES_URL } from "./releases.ts";
+import { rateLimitOf, RELEASES_URL } from "./releases.ts";
 
 export interface SkillManifest {
   version: string;
@@ -32,6 +32,8 @@ async function json(path: string): Promise<unknown> {
   });
   if (path.startsWith("commits/") && (r.status === 404 || r.status === 422))
     throw new Error("release_not_published");
+  const limited = rateLimitOf(r);
+  if (limited) throw limited;
   if (!r.ok) throw new Error(`manifest_http_${r.status}`);
   return r.json();
 }

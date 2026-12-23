@@ -73,6 +73,8 @@ export async function releaseSource(releases, latest = releases.at(-1).version) 
     latest,
     hits: [],
     down: false,
+    /** The API's anonymous limit is spent. */
+    limited: false,
     truncated: false,
     /** Paths under skills/ whose raw bytes come wrong. */
     corrupt: new Set(),
@@ -89,6 +91,12 @@ export async function releaseSource(releases, latest = releases.at(-1).version) 
     };
     const json = (body) => end(200, JSON.stringify(body));
     if (req.url.endsWith("/releases/latest")) return json({ tag_name: `v${s.latest}` });
+    if (s.limited && req.url.startsWith("/repos/")) {
+      res.setHeader("x-ratelimit-remaining", "0");
+      res.setHeader("x-ratelimit-limit", "60");
+      res.setHeader("x-ratelimit-reset", String(Math.floor(Date.now() / 1000) + 600));
+      return end(403, "{}");
+    }
     if (s.down) return end(503, "{}");
     const commit = /\/commits\/(?:tags\/)?v(.+)$/.exec(req.url)?.[1];
     if (commit) {

@@ -1,4 +1,5 @@
-// Built bridge, real daemon/seam, fake API. No updater or live delivery is certified.
+// Built bridge, real daemon/seam, fake API, updates off: what the first line says of a lagging
+// set the bridge does not lay itself. The laying at a seat — skillcatchup-seat.test.mjs.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import {
@@ -53,7 +54,20 @@ async function fixture(client, installed, source, plugin, fn, target = version) 
     execFileSync("git", ["init", "--quiet", packageRoot]);
     if (source.git) execFileSync("git", ["-C", packageRoot, "remote", "add", "origin", source.git]);
   } else if (!carrier)
-    writeFileSync(lock, JSON.stringify({ skills: { "establish-mcp": { source } } }));
+    writeFileSync(
+      lock,
+      JSON.stringify({
+        skills: {
+          "establish-mcp": source
+            ? {
+                source,
+                sourceUrl: `https://github.com/${source}.git`,
+                skillPath: "skills/establish-mcp/SKILL.md",
+              }
+            : { source },
+        },
+      }),
+    );
   if (plugin === "sibling-manifests" && !carrier)
     for (const name of [".claude-plugin", ".codex-plugin"]) {
       mkdirSync(join(root, "..", name), { recursive: true });
@@ -119,9 +133,9 @@ async function fixture(client, installed, source, plugin, fn, target = version) 
 }
 
 for (const [client, plugin, command] of [
-  ["opencode-iskron", false, "npx skills add https://github.com/iskron-ai/skills/tree/"],
-  ["pi-iskron", false, "pi update git:github.com/iskron-ai/skills"],
-  ["pi-iskron", "sibling-manifests", "pi update git:github.com/iskron-ai/skills"],
+  ["opencode-iskron", false, "node ~/.iskron-bridge/iskron-bridge.mjs update"],
+  ["pi-iskron", false, "node ~/.iskron-bridge/iskron-bridge.mjs update"],
+  ["pi-iskron", "sibling-manifests", "node ~/.iskron-bridge/iskron-bridge.mjs update"],
   ["claude-code", true, "/plugin marketplace update iskron"],
   ["codex-mcp-client", true, "codex plugin marketplace upgrade iskron"],
 ])
@@ -131,11 +145,7 @@ for (const [client, plugin, command] of [
       assert.match(first, /SKILLS BEHIND/);
       assert.ok(first.includes("0.1.0") && first.includes(version), first);
       assert.ok(first.includes(command), first);
-      if (client === "opencode-iskron") {
-        assert.doesNotMatch(first, /--list\b/, "the suggested move must install, not list");
-        assert.ok(first.includes("--skill '*' --agent opencode --global"), first);
-        assert.doesNotMatch(first, /--all\b/);
-      }
+      assert.doesNotMatch(first, /npx/);
       assert.match(first, /not updated/);
       const key = response.result.structuredContent.key;
       const returned = await rpc(link, "iskron/resume", { key }, 3);
@@ -148,7 +158,8 @@ test("skills catchup: fork refuses canonical updater and names source", async ()
   await fixture("opencode-iskron", "0.1.0", "someone/fork", false, async ({ response }) => {
     const first = text(response).split("\n")[0];
     assert.match(first, /SKILLS BEHIND.*someone\/fork.*not updated/);
-    assert.ok(!first.includes("npx skills add iskron-ai/skills"), first);
+    assert.match(first, /doctor/);
+    assert.doesNotMatch(first, /npx|mjs update/);
   });
 });
 
@@ -207,13 +218,17 @@ test("skills catchup: current set produces no lag notice", async () => {
   });
 });
 
-test("skills catchup: patch-only lag is notification only (synthetic version marker)", async () => {
+test("skills catchup: with updates off a patch lag is told too (synthetic version marker)", async () => {
   await fixture(
     "opencode-iskron",
     version,
     "iskron-ai/skills",
     false,
-    async ({ response }) => assert.match(text(response).split("\n")[0], /patch-only.*not updated/),
+    async ({ response }) =>
+      assert.match(
+        text(response).split("\n")[0],
+        /SKILLS BEHIND.*does not update this set by itself.*not updated/,
+      ),
     `${major}.${minor}.${patch + 1}`,
   );
 });
@@ -229,6 +244,6 @@ test("skills catchup: unknown source ownership refuses a canonical updater", asy
   await fixture("opencode-iskron", "0.1.0", null, false, async ({ response }) => {
     const first = text(response).split("\n")[0];
     assert.match(first, /source ownership is not proven.*not updated/);
-    assert.ok(!first.includes("npx skills add iskron-ai/skills"), first);
+    assert.doesNotMatch(first, /npx|mjs update/);
   });
 });

@@ -5314,7 +5314,7 @@ test("a delivery skill's files outside the working copy are read without an ask 
 // Where npx skills 1.7.1 keeps its lock (getSkillLockPath, getLocalLockPath): the global
 // root ~/.agents/skills — in $XDG_STATE_HOME/skills/.skill-lock.json when that is set,
 // else beside the root; a project's <dir>/.agents/skills — in <dir>/skills-lock.json.
-test("a delivery skill is told by the lock where npx skills lays it — the XDG state lock, the project lock", async () => {
+test("a delivery skill is told by the lock where the earlier installer lays it — the XDG state lock, the project lock", async () => {
   const h = mkdtempSync(join(SANDBOX, "lock-places-"));
   const SET = "iskron-ai/skills";
   const skill = (root, id) => {
@@ -5394,6 +5394,54 @@ test("a delivery skill is told by the lock where npx skills lays it — the XDG 
       "ask",
       "without XDG_STATE_HOME the lock is beside the root — and there is none",
     );
+  } finally {
+    for (const [k, v] of Object.entries(saved))
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    await rec.stop();
+  }
+});
+
+// The bridge's own record of the flat set (#14570) is read before any installer's lock.
+test("a delivery skill is told by the bridge's own record: reads and the palette, no lock needed", async () => {
+  const h = realpathSync(mkdtempSync(join(SANDBOX, "own-record-")));
+  const root = join(h, ".agents", "skills");
+  const skill = (id) => {
+    mkdirSync(join(root, id, "references"), { recursive: true });
+    const path = join(root, id, "SKILL.md");
+    writeFileSync(path, `---\nname: ${id}\nslash: true\ndescription: "x"\n---\n`);
+    writeFileSync(join(root, id, "references", "a.md"), "a\n");
+    return { id, name: id, description: "x", path, content: "" };
+  };
+  const skills = [skill("establish-mcp"), skill("iskron"), skill("foreign")];
+  mkdirSync(join(root, "establish-mcp", "scripts"));
+  writeFileSync(join(root, "establish-mcp", "scripts", "iskron.mjs"), "");
+  const origin = { version: "1.0.0", commit: "c".repeat(40), tree: "a".repeat(40), links: [] };
+  mkdirSync(join(h, ".iskron-bridge"));
+  writeFileSync(
+    join(h, ".iskron-bridge", "skills.json"),
+    JSON.stringify({
+      format: 1,
+      source: "iskron-ai/skills",
+      version: "1.0.0",
+      commit: "c".repeat(40),
+      skills: Object.fromEntries(
+        ["establish-mcp", "iskron"].map((n) => [n, { ...origin, path: join(root, n) }]),
+      ),
+    }),
+  );
+  const saved = { HOME: process.env.HOME, XDG_STATE_HOME: process.env.XDG_STATE_HOME };
+  process.env.HOME = h;
+  delete process.env.XDG_STATE_HOME;
+  const rec = await plugin({ ISKRON_BRIDGE_PATH: join(SANDBOX, "no-such-bridge.mjs") }, { skills });
+  try {
+    const read = (id) => {
+      const path = join(root, id, "references", "a.md");
+      return rec.ask("read", { filePath: path }, "external_directory", [`${dirname(path)}/*`]);
+    };
+    assert.equal(await read("iskron"), "allow");
+    assert.equal(await read("foreign"), "ask", "a neighbour in the shared root keeps its ask");
+    assert.deepEqual([...rec.commands().keys()].sort(), ["establish-mcp", "iskron"]);
   } finally {
     for (const [k, v] of Object.entries(saved))
       if (v === undefined) delete process.env[k];

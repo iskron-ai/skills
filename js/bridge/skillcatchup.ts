@@ -26,7 +26,7 @@ import { skillsAttr, skillsRoot } from "./skillset.ts";
 import { installedSkills } from "./skillwatch.ts";
 import { skillMoves, updatesDisabled } from "./update.ts";
 
-/** A seat's answer waits for the catch-up no longer than this. */
+/** The download at a seat gets no longer than this: the seat's answer waits for it. */
 const CATCHUP_MS = 20_000;
 
 const real = (path: string): string => {

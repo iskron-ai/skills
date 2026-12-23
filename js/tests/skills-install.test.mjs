@@ -276,6 +276,14 @@ for (const [name, fault] of [
     assert.deepEqual(s.source.raw(), []);
   });
 
+scene("fault: a spent GitHub limit is told with its reset", "5.1.0", async (s) => {
+  s.source.limited = true;
+  const got = await install(s.home, s.source);
+  assert.equal(got.code, 1);
+  assert.match(got.json.error, /60 .*reset/);
+  assert.equal(existsSync(join(s.home, ".agents")), false);
+});
+
 scene("fault: a shared root behind a link is refused", "5.1.0", async (s) => {
   mkdirSync(join(s.home, "elsewhere"));
   symlinkSync(join(s.home, "elsewhere"), join(s.home, ".agents"));

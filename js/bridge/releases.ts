@@ -64,7 +64,7 @@ function rateLimitWord(limit: number | null, resetAt: number | null): string {
  * Secondary: 403 or 429 with retry-after while the primary remains. 429 with neither —
  * a limit without a named reset. Anything else — null.
  */
-function rateLimitOf(res: Response): RateLimitError | null {
+export function rateLimitOf(res: Response): RateLimitError | null {
   if (res.status !== 403 && res.status !== 429) return null;
   const remaining = res.headers.get("x-ratelimit-remaining");
   const retrySec = Number(res.headers.get("retry-after"));
