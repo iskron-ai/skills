@@ -27,16 +27,22 @@ const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)
 function pumped(o: { refuse?: string } = {}) {
   const outbox = memoryOutbox();
   const abort = new AbortController();
-  const t = { busy: true, sent: [] as string[] };
+  const t = { busy: true, down: false, refused: 0, sent: [] as string[] };
   const pump = new DeliveryPump({
     outbox,
     binding: BINDING,
     signal: abort.signal,
     retryMs: [20],
     holdMs: 20,
-    ready: async () => !t.busy,
+    ready: async () => {
+      if (t.down) throw new Error("HTTP 503");
+      return !t.busy;
+    },
     onWake: async (_b, payload) => {
-      if (o.refuse && payload.includes(o.refuse)) throw new Error("HTTP 409");
+      if (o.refuse && payload.includes(o.refuse)) {
+        t.refused += 1;
+        throw new Error("HTTP 409");
+      }
       t.sent.push(payload);
       t.busy = true;
     },
@@ -83,6 +89,116 @@ test("a frame BB refuses inside a joined message does not hold the others", asyn
     assert.deepEqual(p.outbox.pending(BINDING).map((h) => h.payload), ["poison"]);
   } finally {
     await p.stop();
+  }
+});
+
+test("after a refused frame is set apart, later frames are joined again (#14513)", async () => {
+  const p = pumped({ refuse: "poison" });
+  try {
+    for (const f of ["poison", "one", "two"]) p.frame(f);
+    for (let i = 0; i < 8; i++) {
+      p.t.busy = false;
+      await wait(40);
+    }
+    const before = p.t.sent.length;
+    p.t.busy = true;
+    for (const f of ["three", "four", "five"]) p.frame(f);
+    await wait(40);
+    p.t.busy = false;
+    p.pump.kick();
+    await wait(60);
+    assert.deepEqual(p.t.sent.slice(before), ["three\n\nfour\n\nfive"], "one turn, not three");
+    assert.deepEqual(p.outbox.pending(BINDING).map((h) => h.payload), ["poison"], "kept, not lost");
+    assert.ok(p.t.refused > 1, "and tried again");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("several refused frames are set apart one after another, the good ones all go once", async () => {
+  const p = pumped({ refuse: "poison" });
+  try {
+    for (const f of ["one", "poison 1", "two", "three", "poison 2", "four"]) p.frame(f);
+    for (let i = 0; i < 20; i++) {
+      p.t.busy = false;
+      await wait(30);
+    }
+    assert.deepEqual(p.t.sent.join("\n\n").split("\n\n"), ["one", "two", "three", "four"]);
+    assert.deepEqual(p.outbox.pending(BINDING).map((h) => h.payload), ["poison 1", "poison 2"]);
+  } finally {
+    await p.stop();
+  }
+});
+
+test("frames refused only while BB took nothing are joined again once it does (#14513)", async () => {
+  const o: { refuse?: string } = { refuse: "frame" };
+  const p = pumped(o);
+  try {
+    p.t.busy = false;
+    const frames = [1, 2, 3, 4, 5, 6].map((i) => `frame ${i}`);
+    for (const f of frames) p.frame(f);
+    await wait(300);
+    o.refuse = undefined;
+    for (let i = 0; i < 8; i++) {
+      await wait(40);
+      p.t.busy = false;
+    }
+    assert.deepEqual(p.t.sent.join("\n\n").split("\n\n"), frames);
+    assert.ok(p.t.sent.length <= 2, `one probing frame, then the rest together: ${p.t.sent.length} turns`);
+  } finally {
+    await p.stop();
+  }
+});
+
+test("BB not answering the check of the thread does not split the gathered frames", async () => {
+  const p = pumped();
+  try {
+    p.t.down = true;
+    for (const f of ["one", "two", "three"]) p.frame(f);
+    await wait(60);
+    p.t.down = false;
+    p.t.busy = false;
+    await wait(60);
+    assert.deepEqual(p.t.sent, ["one\n\ntwo\n\nthree"]);
+  } finally {
+    await p.stop();
+  }
+});
+
+test("two seats of one thread do not wake it together: the second waits for the turn's end (#14513)", async () => {
+  const t = { busy: false, sent: [] as string[] };
+  const outbox = memoryOutbox();
+  const abort = new AbortController();
+  const seats = ["a", "b"].map((name) => ({ ...BINDING, name, standingKey: `${name}--1--_o_r` }));
+  for (const b of seats) outbox.hold(b, `frame of ${b.name}`);
+  const pumps = seats.map(
+    (binding) =>
+      new DeliveryPump({
+        outbox,
+        binding,
+        signal: abort.signal,
+        holdMs: 20,
+        ready: async () => {
+          const free = !t.busy;
+          await wait(10);
+          return free;
+        },
+        onWake: async (_b, payload) => {
+          await wait(10);
+          t.sent.push(payload);
+          t.busy = true;
+        },
+      }),
+  );
+  try {
+    await wait(120);
+    assert.deepEqual(t.sent, ["frame of a"], "one wake, one turn");
+    t.busy = false;
+    await wait(120);
+    assert.deepEqual(t.sent, ["frame of a", "frame of b"]);
+  } finally {
+    abort.abort();
+    await Promise.all(pumps.map((p) => p.done));
   }
 });
 

@@ -62,16 +62,36 @@ export interface PumpOptions {
   onFailure?: (message: string) => void;
 }
 
+/** The last step of each thread's lane: seats of one thread have a pump each (#14513). */
+const lanes = new Map<string, Promise<unknown>>();
+
+/** One step at a time per thread: between the check and the send no other seat's pump looks. */
+function inLane<T>(threadId: string, step: () => Promise<T>): Promise<T> {
+  const turn = (lanes.get(threadId) ?? Promise.resolve()).then(step);
+  const tail = turn
+    .catch(() => undefined)
+    .then(() => {
+      if (lanes.get(threadId) === tail) lanes.delete(threadId);
+    });
+  lanes.set(threadId, tail);
+  return turn;
+}
+
 /**
  * Hands a standing's kept frames to BB, oldest first, beside its watcher: while the thread is
- * busy they gather, then go as one message. A refused message is retried frame by frame, so one
- * BB keeps refusing stays in the outbox on a capped schedule while later frames go on past it.
+ * busy they gather, then go as one message. A refused message is halved until the refused frame
+ * is alone; that one stays in the outbox, retried by itself on a capped schedule, and the others
+ * are joined again and go on past it.
  */
 export class DeliveryPump {
   readonly done: Promise<void>;
   private readonly o: PumpOptions;
   private kicked = false;
   private wake: (() => void) | null = null;
+  /** Frames BB refused alone: sent by themselves, out of the joined messages. */
+  private readonly apart = new Set<number>();
+  /** How many frames a joined message takes while a refused one is looked for. */
+  private most = Infinity;
 
   constructor(o: PumpOptions) {
     this.o = o;
@@ -85,46 +105,64 @@ export class DeliveryPump {
   }
 
   private async run(): Promise<void> {
-    const { outbox, binding, onWake, ready, signal } = this.o;
+    const { signal } = this.o;
     let failures = 0;
-    let single = false;
     while (!signal.aborted) {
       this.kicked = false;
-      let refused = 0;
-      let busy = false;
-      let split = false;
-      const held = outbox.pending(binding);
-      for (const unit of single ? held.map((h) => [h]) : batches(held)) {
-        try {
-          if (ready && !(await ready(binding))) {
-            busy = true;
-            break;
-          }
-          if (signal.aborted) return;
+      const { refused, busy } = await this.pass();
+      if (!refused && !busy) failures = 0;
+      if (this.kicked) continue;
+      if (busy) await this.pause(this.o.holdMs ?? DEFAULT_HOLD_MS);
+      else await this.pause(refused ? retryDelay(failures++, this.o.retryMs) : null);
+    }
+  }
+
+  /** Every kept frame once, until the thread is busy or BB refuses more than one new frame. */
+  private async pass(): Promise<{ refused: boolean; busy: boolean }> {
+    const { outbox, binding, onWake, ready, signal } = this.o;
+    const tried = new Set<number>();
+    let refused = false;
+    let isolated = false;
+    while (!signal.aborted) {
+      const held = outbox.pending(binding).filter((h) => !tried.has(h.id));
+      if (!held.length) {
+        this.most = Infinity;
+        break;
+      }
+      const known = this.apart.has(held[0].id);
+      const unit = known
+        ? [held[0]]
+        : batches(held.filter((h) => !this.apart.has(h.id)))[0].slice(0, this.most);
+      const step = { sending: false };
+      try {
+        const sent = await inLane(binding.threadId, async () => {
+          if (signal.aborted || (ready && !(await ready(binding))) || signal.aborted) return false;
+          step.sending = true;
           await onWake(binding, unit.map((h) => h.payload).join("\n\n"));
           for (const h of unit) outbox.release(h.id);
-        } catch (err) {
-          refused += 1;
-          this.o.onFailure?.(err instanceof Error ? err.message : String(err));
-          if (unit.length > 1) {
-            split = true;
-            break;
-          }
+          return true;
+        });
+        if (!sent) return { refused, busy: true };
+        // A frame refused before is taken now: BB was refusing, not the frames — join them all again.
+        if (known) this.apart.clear();
+        this.most *= 2;
+      } catch (err) {
+        refused = true;
+        this.o.onFailure?.(err instanceof Error ? err.message : String(err));
+        // The thread was not read, or BB refuses one new frame after another: not the frame's fault.
+        if (!step.sending || (isolated && !known)) break;
+        if (unit.length > 1) {
+          this.most = Math.floor(unit.length / 2);
+          continue;
         }
-        if (signal.aborted) return;
+        tried.add(unit[0].id);
+        if (known) continue;
+        isolated = true;
+        this.apart.add(unit[0].id);
+        this.most = Infinity;
       }
-      if (split) {
-        single = true;
-        continue;
-      }
-      if (refused === 0) {
-        failures = 0;
-        if (!busy) single = false;
-      }
-      if (this.kicked) continue;
-      if (refused > 0) await this.pause(retryDelay(failures++, this.o.retryMs));
-      else await this.pause(busy ? (this.o.holdMs ?? DEFAULT_HOLD_MS) : null);
     }
+    return { refused, busy: false };
   }
 
   /** Until a kick or the abort; `ms` also ends it. */

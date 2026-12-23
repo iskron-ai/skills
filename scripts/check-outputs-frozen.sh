@@ -17,6 +17,10 @@
 #     коммиттер GitHub — только слияние на GitHub (№147 [160]). before пуст, нулевой
 #     (новая ветка, force-push) или его нет в клоне — HEAD сверяется с последним релизным
 #     коммитом своей истории: грязный предпоследний коммит иначе прошёл бы.
+#
+# Второй замок там же (граф nks-dev: #14519): запись запуска моста (mcpServers в
+# .codex-plugin/plugin.json и .mcp.json) доходит до людей с мержем, а мост — только с
+# выпуском. PR, меняющий её при исходниках js/, отличных от последнего тега vX.Y.Z, — отказ.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -57,6 +61,39 @@ working_outputs() {
   list="$(printf '%s\n%s\n' "$left_outputs" "$right_outputs" | sort -u)"
   outputs=()
   while IFS= read -r output; do outputs+=("$output"); done <<< "$list"
+}
+# mcpServers манифеста из stdin одной строкой; пустой вход — файла на этой стороне нет.
+launch_entry() {
+  node -e '
+  const source = require("node:fs").readFileSync(0, "utf8");
+  console.log(source.trim() ? JSON.stringify(JSON.parse(source).mcpServers ?? null) : "нет файла");
+'
+}
+check_launch_entry() {
+  local left="$1" manifest was now tag ahead moved=()
+  for manifest in .codex-plugin/plugin.json .mcp.json; do
+    was="$( (git cat-file -e "$left:$manifest" 2>/dev/null && git show "$left:$manifest" || true) | launch_entry)" &&
+      now="$( (cat "$manifest" 2>/dev/null || true) | launch_entry)" || {
+      echo "✗ не удалось прочитать mcpServers из $manifest" >&2; return 1;
+    }
+    if [[ "$was" != "$now" ]]; then moved+=("$manifest"); fi
+  done
+  if ((${#moved[@]} == 0)); then return 0; fi
+  tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD 2>/dev/null)" || {
+    echo "✗ mcpServers изменён (${moved[*]}), а тега выпуска vX.Y.Z в истории ветки нет — сверить мост не с чем:" >&2
+    echo "  git fetch --tags origin (в мелком клоне ещё --unshallow) и повтори" >&2
+    return 1
+  }
+  ahead="$(git diff --name-only "$tag" -- js ':(exclude)js/tests' ':(exclude,glob)js/**/*.md' \
+    ':(exclude)js/eslint.config.js' ':(exclude,glob)js/.prettier*')"
+  if [[ -n "$ahead" ]]; then
+    echo "✗ mcpServers изменён (${moved[*]}), а исходники моста ушли вперёд последнего выпуска $tag:" >&2
+    echo "$ahead" | sed 's/^/    /' >&2
+    echo "  каналы ставят main: люди получат новую запись запуска раньше моста, который ей нужен." >&2
+    echo "  сначала выпусти мост (релизный PR и тег), потом отдельным PR меняй манифест" >&2
+    return 1
+  fi
+  echo "✓ mcpServers изменён (${moved[*]}), исходники моста = выпуск $tag"
 }
 release_branch() { [[ "$1" == release-please--* ]]; }
 if [[ "${1:-}" == "--staged" ]]; then
@@ -147,3 +184,4 @@ if [[ -n "$changed" ]]; then
   exit 1
 fi
 echo "✓ закоммиченные выходы JS не тронуты против $base"
+check_launch_entry "$from"
