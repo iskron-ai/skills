@@ -1,5 +1,14 @@
 # Changelog
 
+## [8.39.3](https://github.com/iskron-ai/skills/compare/v8.39.2...v8.39.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **bb:** one seat's stop spares its neighbour, seats of a thread wake it in turn; rules slice skips inactive rows on the server; a gate keeps the launch entry behind its bridge ([#1114](https://github.com/iskron-ai/skills/issues/1114)) ([a3e7865](https://github.com/iskron-ai/skills/commit/a3e7865905fc5feb362a7cd6c0f25ab66a69870a))
+* **bridge:** возврат мест и новое подключение больше не ждут друг друга; пробы ждут события, а не срока ([#1117](https://github.com/iskron-ai/skills/issues/1117)) ([8b33dbd](https://github.com/iskron-ai/skills/commit/8b33dbd0689043f76af64fba4087b4692ab46b02))
+* **skills:** агент говорит, что делает за человека; занятое место — только словом человека ([#1116](https://github.com/iskron-ai/skills/issues/1116)) ([b61fe27](https://github.com/iskron-ai/skills/commit/b61fe277f70bd23bcb2726ada8a4b6b0a523c925))
+
 ## [8.39.2](https://github.com/iskron-ai/skills/compare/v8.39.1...v8.39.2) (2026-12-22)
 
 
