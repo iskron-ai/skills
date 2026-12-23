@@ -11,7 +11,6 @@ import { words } from "../shared/lang.ts";
 import type { OpenOrder } from "./demand-rows.ts";
 import { bindParents } from "./orchestra-bb-parents.ts";
 import { archiveEndedBb } from "./orchestra-bb-proc.ts";
-import { relaunchBb } from "./orchestra-bb-relaunch.ts";
 import { readDemands, type TactInvites } from "./orchestra-demands.ts";
 import { dormantFromEnds, stepDormant } from "./orchestra-dsh-dormant.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
@@ -24,6 +23,7 @@ import { markAbsent } from "./orchestra-reap-absent.ts";
 import { type Held, noHeld, type SeatHolder } from "./orchestra-reap-held.ts";
 import { flushRefusals } from "./orchestra-refusal-store.ts";
 import { accountOfLaunchers, caseRefuser, refuseCall, refuseTaken } from "./orchestra-refuse.ts";
+import { relaunchRuns } from "./orchestra-relaunch.ts";
 import { roleRefusal } from "./orchestra-role.ts";
 import { readRuns, syncClosed, writeRuns } from "./orchestra-runs.ts";
 import { withoutRealms } from "./orchestra-runs-delta.ts";
@@ -146,7 +146,7 @@ export function leadAct(
       try {
         // A bb launch that failed after its take goes again by its own row, before any new call.
         const gates = { ls: launchers, role, canon, take, led };
-        said.push(...(await relaunchBb(authDir, runs, gates, unread, gone)));
+        said.push(...(await relaunchRuns(authDir, runs, gates, unread, gone)));
         said.push(
           ...(await raiseRows(
             authDir,

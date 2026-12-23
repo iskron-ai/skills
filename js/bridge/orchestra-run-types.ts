@@ -54,8 +54,8 @@ export interface Run {
    * `unsure` — the failure does not prove that bb made no thread. */
   relaunch?: {
     fails: number;
-    project: string;
-    provider: string;
+    project?: string;
+    provider?: string;
     bin?: string;
     taken: string;
     unsure?: boolean;
