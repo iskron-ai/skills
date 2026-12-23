@@ -115,7 +115,7 @@ test("win32: a .cmd and an sh file, PATH in the registry once, and all of it bac
     assert.doesNotMatch(cmd, /[^\x20-\x7e\r\n]/, "the console's code page is unknown");
     assert.match(
       cmd,
-      /node "%USERPROFILE%\\\.iskron-bridge\\iskron-bridge\.mjs" %\* & exit \/b\r\n/,
+      /\(goto\) 2>nul & .*node "%USERPROFILE%\\\.iskron-bridge\\iskron-bridge\.mjs" %\*"\r\n/,
     );
     assert.match(cmd, /set "ISKRON_CLI=1"/);
     assert.match(readFileSync(join(dir, "iskron"), "utf8"), /^#!\/bin\/sh\n[^\r]*\$USERPROFILE/);

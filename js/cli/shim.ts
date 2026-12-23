@@ -55,8 +55,9 @@ exit 3
 `;
 }
 
-// The last line is one line on purpose: uninstall deletes this very file, and cmd reads a batch
-// file line by line. The words are ASCII: the console's code page is not known here.
+// The line that runs the bridge leaves the batch file first ("(goto)"): uninstall deletes this very
+// file, and cmd would look for it again; and a bare "exit /b" there loses the exit code for
+// "cmd /c" and PowerShell. The inner cmd keeps the mark out of the person's window. The words are ASCII: the console's code page is not known here.
 function cmdText(): string {
   const w = words(PERSON);
   const bridge = `%USERPROFILE%\\${HOME_DIR}\\${HOME_BRIDGE_FILE}`;
@@ -69,8 +70,7 @@ function cmdText(): string {
     "if not defined NODE_MAJOR goto nonode",
     `if %NODE_MAJOR% LSS ${NODE_MIN} goto nonode`,
     `if not exist "${bridge}" goto nobridge`,
-    `set "${PERSON_MARK}=1"`,
-    `node "${bridge}" %* & exit /b`,
+    `(goto) 2>nul & cmd /d /s /c "set "${PERSON_MARK}=1"& node "${bridge}" %*"`,
     ":nonode",
     `echo ${w.cmdNoNode(NODE_MIN)} 1>&2`,
     "exit /b 3",
