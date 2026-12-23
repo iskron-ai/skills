@@ -28,7 +28,7 @@ import { entryCursor, judge, wakesBy } from "./orchestra-dsh-wake.ts";
 import { launchBridged } from "./orchestra-headless-run.ts";
 import type { Launchers } from "./orchestra-launcher-types.ts";
 import { markDue } from "./orchestra-own-revoke.ts";
-import { type LaunchPass, passOn } from "./orchestra-pass.ts";
+import { passOn, type ReturnPass } from "./orchestra-pass.ts";
 import { homeLine } from "./orchestra-raise-gates.ts";
 import { resolveInvite } from "./orchestra-resolve.ts";
 import { roleRefusal } from "./orchestra-role.ts";
@@ -240,7 +240,7 @@ async function stepSleeps(
   now = Date.now(),
   launch: typeof launchBridged = launchBridged,
   boundary?: string[],
-  oc: (r: Run, wake: number, pass: LaunchPass) => Promise<string> = continueOpenCode,
+  oc: (r: Run, wake: number, pass: ReturnPass) => Promise<string> = continueOpenCode,
 ): Promise<string[]> {
   const out: string[] = [];
   for (const [key, r] of Object.entries(runs)) {

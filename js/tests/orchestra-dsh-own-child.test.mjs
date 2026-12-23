@@ -13,6 +13,10 @@ import { alive, brokenPs, harness, settle } from "./headless-proc-kit.mjs";
 
 const proc = await import("../bridge/orchestra-dsh-proc.ts");
 const { spawnOwn } = await import("../bridge/orchestra-own-spawn.ts");
+const { passNew } = await import("../bridge/orchestra-pass.ts");
+
+/** The person's word: no scope of the default (bridge/orchestra-pass.ts). */
+const { pass: PASS } = passNew({}, null, null);
 const OTHER_BIRTH = "Mon Jan  1 00:00:00 2001";
 
 /** The child registered as the daemon's own, as either generation of the registry holds it. */
@@ -52,6 +56,7 @@ test("own child by pair: an old row on the new child's pid neither adopts it nor
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const events = join(dir, "new.events.ndjson");
   const s = await spawnOwn(
+    PASS,
     { worktree: dir, invite: "i", room: "r" },
     {
       bin: process.execPath,

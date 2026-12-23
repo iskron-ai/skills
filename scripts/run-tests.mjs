@@ -13,7 +13,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -48,7 +48,7 @@ const run = spawnSync(process.execPath, ["--test", ...process.argv.slice(2)], {
     ...env,
     ISKRON_BRIDGE_NO_UPDATE: "1",
     ISKRON_ORCHESTRA_DEFAULT: "0",
-    PATH: `${shim}:${process.env.PATH}`,
+    PATH: `${shim}${delimiter}${process.env.PATH}`,
   },
 });
 
