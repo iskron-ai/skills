@@ -23,6 +23,25 @@ export { checkoutFor, coverRefusal } from "./orchestra-raise-gates.ts";
 const w = (): OrchestraWords => words(ORCHESTRA);
 type Row = Record<string, unknown>;
 
+/** What a call asks of the tact before any description is read: nothing — it runs here already or
+ * lies outside the default; the word of a sleeping share; a raise. */
+export function callTurn(
+  source: Row,
+  runs: Record<string, Run>,
+  scope: DefaultScope,
+): "none" | "share" | "raise" {
+  const key = runKey(String(source.realm), String(source.room), Number(source.invite));
+  if (runs[key] || outsideDefault(source, scope)) return "none";
+  return dormantShare(source, runs) ? "share" : "raise";
+}
+
+const shareRow = (source: Row): string =>
+  w().leadRow(String(source.realm), String(source.room), Number(source.invite), "dormant_share");
+
+/** The rows of a tact that raises nothing: the sleeping shares, by their own word. */
+export const shareRows = (start: Row[], runs: Record<string, Run>, scope: DefaultScope): string[] =>
+  start.filter((s) => callTurn(s, runs, scope) === "share").map(shareRow);
+
 export async function raiseRows(
   authDir: string,
   start: Row[],
@@ -45,18 +64,18 @@ export async function raiseRows(
   let bbVersionSaid = false;
   for (const source of start) {
     if (gone?.gone) break;
-    if (outsideDefault(source, scope)) continue;
+    const turn = callTurn(source, runs, scope);
+    if (turn === "none") continue;
     const realm = String(source.realm),
       room = String(source.room),
       invite = Number(source.invite);
     const key = runKey(realm, room, invite);
-    if (runs[key]) continue;
     const no = async (code: string, hint = ""): Promise<void> => {
       const why = refuse ? await refuse(source, code) : code;
       said.push(w().leadRow(realm, room, invite, hint ? `${why} — ${hint}` : why));
     };
-    if (dormantShare(source, runs)) {
-      said.push(w().leadRow(realm, room, invite, "dormant_share"));
+    if (turn === "share") {
+      said.push(shareRow(source));
       continue;
     }
     if (unclearLaunch(source, runs)) {
