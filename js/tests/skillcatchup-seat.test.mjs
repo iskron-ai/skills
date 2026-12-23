@@ -12,6 +12,7 @@ import { connectSeam, helloFrame, patShaOf } from "../shared/seam.ts";
 import { seamSocketPath } from "../shared/seam-entrance.ts";
 import { startFakeNks } from "./fake-nks.mjs";
 import {
+  homeEnv,
   install,
   layLegacy,
   ledger,
@@ -56,7 +57,7 @@ async function seat(releases, fn, { client = "opencode-iskron", target = VERSION
     env: {
       ...env,
       ...source.env,
-      HOME: home,
+      ...homeEnv(home),
       PATH: "/usr/bin:/bin",
       XDG_STATE_HOME: "",
       XDG_CONFIG_HOME: join(home, "config"),
