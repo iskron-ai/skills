@@ -12,6 +12,10 @@ import { test } from "node:test";
 
 const proc = await import("../bridge/orchestra-dsh-proc.ts");
 const { spawnOwn } = await import("../bridge/orchestra-own-spawn.ts");
+const { passNew } = await import("../bridge/orchestra-pass.ts");
+
+/** The person's word: no scope of the default (bridge/orchestra-pass.ts). */
+const { pass: PASS } = passNew({}, null, null);
 const { PROC_IO } = await import("../bridge/orchestra-proc-state.ts");
 
 const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
@@ -21,6 +25,7 @@ async function child(t, ms, code) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const events = join(dir, "events.ndjson");
   const s = await spawnOwn(
+    PASS,
     { worktree: dir, invite: 1, room: "r" },
     {
       bin: process.execPath,

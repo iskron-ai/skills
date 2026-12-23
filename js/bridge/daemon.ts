@@ -400,8 +400,8 @@ export async function daemonMain(argv: string[]): Promise<void> {
       seats: () => seatHolders(engines, bridgePids, attached),
       notify: seatNotify(() => engines.values()),
       // The discovered half of the boundary, and where in it the default raises (orchestra-realms.ts).
-      realms: () => discoveredRealms(authDir, engines, bridgePids, attached),
-      roots: () => rootRealms(authDir, engines, bridgePids, attached),
+      realms: () => discoveredRealms(authDir, engines, bridgePids),
+      roots: () => rootRealms(authDir, engines, bridgePids),
     });
     const doorWait = successor ? SUCCESSOR_WAIT_MS : 0; // the former daemon may still hold the name
     door = await openOrchestra(authDir, serve, () => draining, log, doorWait, armIdle);
