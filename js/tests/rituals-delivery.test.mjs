@@ -51,14 +51,14 @@ test("the start word remains a repository start-hook marker in both languages", 
   }
 });
 
-test("hooks.json: the rituals entry on start (not compact) and after Bash", () => {
+test("hooks.json: the rituals entry on start (not compact), after Bash and an edit", () => {
   assert.deepEqual(
     ritesOf("SessionStart").map((e) => e.matcher),
     ["startup|resume|clear"],
   );
   assert.deepEqual(
     ritesOf("PostToolUse").map((e) => e.matcher),
-    ["Bash"],
+    ["Bash|Write|Edit|MultiEdit|NotebookEdit"],
   );
 });
 
@@ -420,10 +420,15 @@ test("opencode: a rituals plugin of the repository's own keeps the delivery sile
 
 // The disk floor is gone from the delivery (cleaning the disk is the user's own): its variable
 // set to 100 means nothing — a subagent and a build pass in both plugins.
-test("claude code: PreToolUse gates only AskUserQuestion, memory-guard and narrow skill fence; a subagent and a build pass at any ISKRON_DISK_FLOOR_PCT", (t) => {
+test("claude code: PreToolUse gates only AskUserQuestion, memory-guard, narrow skill fence and the rules of a stage; a subagent and a build pass at any ISKRON_DISK_FLOOR_PCT", (t) => {
   assert.deepEqual(
     ritesOf("PreToolUse").map((e) => e.matcher),
-    ["AskUserQuestion", "Write|Edit|MultiEdit|NotebookEdit", "Skill|Read|Bash|Grep|Glob"],
+    [
+      "AskUserQuestion",
+      "Write|Edit|MultiEdit|NotebookEdit",
+      "Skill|Read|Bash|Grep|Glob",
+      "Bash|Task|Agent",
+    ],
   );
   process.env.ISKRON_DISK_FLOOR_PCT = "100";
   t.after(() => delete process.env.ISKRON_DISK_FLOOR_PCT);

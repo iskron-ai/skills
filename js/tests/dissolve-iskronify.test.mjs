@@ -17,7 +17,7 @@ import { after, test } from "node:test";
 
 import { SATELLITE_CODE } from "../delivery/product.ts";
 import { startText } from "../dsh/start.ts";
-import { sliceBy } from "../opencode/mindslice.ts";
+import { rulesBy } from "../opencode/mindslice.ts";
 import { ritualCover } from "../shared/ritualcover.ts";
 import { connectSeam, helloFrame, patShaOf } from "../shared/seam.ts";
 import { seamSocketPath } from "../shared/seam-entrance.ts";
@@ -164,32 +164,19 @@ test("1. legacy AGENTS.md cover translation notifies the repo steward once with 
   const secondSteward = await standAs(931, "steward-mig-2");
   assert.doesNotMatch(secondSteward, /contract.*stamp/);
 
-  // OpenCode automatic root seating (`sliceBy` with `seatedRole`) and `dsh` (`startText` with `seat`)
+  // OpenCode automatic root seating (`rulesBy` with `seatedRole`) and `dsh` (`startText` with `seat`)
   // also deliver the one-time migration notice (#12940) without needing manual `iskron_stand`.
   const ocDir = gitRepo();
   writeFileSync(
     join(ocDir, "AGENTS.md"),
     "---\niskron:\n  graph: '@nks/nks-dev'\n  holon: 1506\n  agent_role: 931\n  contract: 44\n  stamp: 2026-12-02\n---\n# OC\n",
   );
-  const stubBridge = {
-    request: async (_m, p) => {
-      if (p?.name === "iskron_me")
-        return {
-          content: [
-            {
-              type: "text",
-              text: "id 11111111-1111-1111-1111-111111111111 @alari\npersonal_mind: absent",
-            },
-          ],
-        };
-      return { content: [{ type: "text", text: "" }] };
-    },
-  };
-  const ocForeign = await sliceBy(stubBridge, { dir: ocDir, authDir, seatedRole: "48" });
+  const stubBridge = { request: async () => ({}) };
+  const ocForeign = await rulesBy(stubBridge, { dir: ocDir, authDir, seatedRole: "48" });
   assert.doesNotMatch(ocForeign, /contract, stamp/);
-  const ocSteward1 = await sliceBy(stubBridge, { dir: ocDir, authDir, seatedRole: "#931" });
+  const ocSteward1 = await rulesBy(stubBridge, { dir: ocDir, authDir, seatedRole: "#931" });
   assert.match(ocSteward1, /\.iskron\.yaml[\s\S]*contract, stamp[\s\S]*git status/);
-  const ocSteward2 = await sliceBy(stubBridge, { dir: ocDir, authDir, seatedRole: "#931" });
+  const ocSteward2 = await rulesBy(stubBridge, { dir: ocDir, authDir, seatedRole: "#931" });
   assert.doesNotMatch(ocSteward2, /contract, stamp/);
 
   const dshDir = gitRepo();
