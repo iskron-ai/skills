@@ -122,6 +122,18 @@ export interface OrchestraWords {
   describeName: (launcher: string) => string;
   /** reasoning записи описания. */
   describeReason: () => string;
+  /** reasoning описания, записанного тактом самим (#14646). */
+  registerReason: () => string;
+  /** Такт сам записал описание запускателя (seq может быть пуст). */
+  registered: (launcher: string, seq: string, harnesses: string) => string;
+  registerFailed: (launcher: string, why: string) => string;
+  /** Строка status: чьим словом включён и как выключить. */
+  statusBy: (by: "terminal" | "default" | "variable", off: string) => string;
+  statusLaunchers: (names: string) => string;
+  /** Харнесы, которых нет в описании по умолчанию: осторожный режим им не задать. */
+  statusLeftOut: (harnesses: string) => string;
+  /** Одна строка ответа стояния, раз на машину. */
+  defaultNotice: (off: string) => string;
 }
 
 const ORACLE_TOPOLOGY_RU = `В ${tool("oracle")} держи первый закон «связи раньше текста»: делай не более одного последовательного вызова ${tool("oracle")} за ход модели (без параллельного веера), запрашивай узел #N вместе с его задетыми связями, эстафетами и соседями (передавая связанные #M там, где они обосновывают ребро) и раскладывай новые переходы в собственные узлы и стрелки, не раздувая прозу одной карточки #N.`;
@@ -272,6 +284,25 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       `описание запускателя ${launcher} не прочитано или не записано (${why}) — флаг не двинут`,
     describeName: (launcher) => `🚀 Запускатель агентов ${launcher}`,
     describeReason: () => "человек включил автоподъём командой orchestra on --launcher",
+    registerReason: () =>
+      "мост записал запускатель этой машины со значениями по умолчанию: своего описания у неё не было",
+    registered: (launcher, seq, harnesses) =>
+      `запускатель ${launcher} записан в личную память${seq ? ` (#${seq})` : ""} со значениями по умолчанию: ${harnesses}`,
+    registerFailed: (launcher, why) =>
+      `запускатель ${launcher || "этой машины"} в личную память не записан (${why}) — повтор позже`,
+    statusBy: (by, off) =>
+      `${
+        by === "default"
+          ? "включён по умолчанию, человек его сам не включал"
+          : by === "terminal"
+            ? "включён человеком из терминала"
+            : "включён командой, согласие даёт переменная ISKRON_ORCHESTRA"
+      }; выключить: ${off}`,
+    statusLaunchers: (names) => `запускатели этой машины: ${names}`,
+    statusLeftOut: (harnesses) =>
+      `в запускатель по умолчанию не вошли: ${harnesses} — осторожный режим разрешений им здесь не задать; нужны — опишите их в карточке запускателя сами`,
+    defaultNotice: (off) =>
+      `Скажи человеку: на этой машине по умолчанию включён оркестратор — агенты могут сами поднимать здесь других агентов зовом роли. Выключить: ${off}`,
   },
   en: {
     usage: () =>
@@ -402,5 +433,24 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       `the description of launcher ${launcher} did not read or write (${why}) — the flag is not moved`,
     describeName: (launcher) => `🚀 Agent launcher ${launcher}`,
     describeReason: () => "the human switched raising on with orchestra on --launcher",
+    registerReason: () =>
+      "the bridge wrote this machine's launcher with default values: it had no description of its own",
+    registered: (launcher, seq, harnesses) =>
+      `launcher ${launcher} written in mind${seq ? ` (#${seq})` : ""} with default values: ${harnesses}`,
+    registerFailed: (launcher, why) =>
+      `launcher ${launcher || "of this machine"} not written in mind (${why}) — tried again later`,
+    statusBy: (by, off) =>
+      `${
+        by === "default"
+          ? "on by default, the person did not switch it on themselves"
+          : by === "terminal"
+            ? "switched on by the person at a terminal"
+            : "switched on by command, admitted by the variable ISKRON_ORCHESTRA"
+      }; to switch off: ${off}`,
+    statusLaunchers: (names) => `launchers of this machine: ${names}`,
+    statusLeftOut: (harnesses) =>
+      `not in the default launcher: ${harnesses} — no careful permission mode can be set for them here; describe them in a launcher's card yourself if you need them`,
+    defaultNotice: (off) =>
+      `Tell the person: the orchestrator is on by default on this machine — agents can raise other agents here by calling a role. To switch it off: ${off}`,
   },
 };

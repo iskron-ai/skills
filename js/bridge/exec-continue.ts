@@ -10,6 +10,7 @@
 import { namedFetch } from "../shared/http.ts";
 import { execRuntime, parseOrca } from "./exec-preflight.ts";
 import { run } from "./orchestra-orca.ts";
+import type { LaunchPass } from "./orchestra-pass.ts";
 import type { Run } from "./orchestra-run-types.ts";
 
 export type ServerState = "alive" | "gone" | "unknown";
@@ -83,6 +84,7 @@ export const OC_CONTINUE: OcContinue = { probe: serverState, raise: raiseTermina
 export async function continueOpenCode(
   r: Run,
   wake: number,
+  _pass: LaunchPass,
   oc: OcContinue = OC_CONTINUE,
 ): Promise<string> {
   const session = r.exec?.session ?? r.process_end?.session;

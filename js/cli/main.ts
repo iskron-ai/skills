@@ -25,6 +25,7 @@ import { runWatchdogExit } from "../watchdog/watchdog-exit.ts";
 import { runCodexHook } from "./codex-hook.ts";
 import { runDoctor } from "./doctor.ts";
 import { runInstall } from "./install.ts";
+import { runLogin } from "./login.ts";
 import { runOrchestra } from "./orchestra.ts";
 import { answerPerson } from "./person.ts";
 import { runPrepare } from "./prepare.ts";
@@ -52,6 +53,7 @@ const SHORT = new Set<string | undefined>([
   "doctor",
   "status",
   "skills",
+  "login",
   "stop",
   "orchestra",
   "prepare",
@@ -129,6 +131,9 @@ function dispatch(): void {
       break;
     case "skills":
       void runSkills(rest);
+      break;
+    case "login":
+      void runLogin(rest);
       break;
     case "stop":
       void runStop(rest);

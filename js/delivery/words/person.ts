@@ -38,6 +38,8 @@ const about = (o: Record<string, string>): ReadonlyMap<string, string> =>
   new Map(Object.entries(o));
 const ABOUT: Readonly<Record<Lang, ReadonlyMap<string, string>>> = {
   ru: about({
+    login:
+      "Вход: открывает ссылку в браузере, даёт код для другого устройства и ждёт конца. Уже вошли — скажет, кто.",
     status: `${COMMAND} status [--json] — демон машины, сессии агентов и их места. Ничего не меняет.`,
     doctor: `${COMMAND} doctor — какая сборка стоит, есть ли вход, что с харнесами и скиллами. Ничего не меняет.`,
     update: `${COMMAND} update — кладёт свежий выпуск: мост, плагин OpenCode и скиллы, если они стоят, сверяя каждый файл с выпуском.`,
@@ -54,6 +56,8 @@ const ABOUT: Readonly<Record<Lang, ReadonlyMap<string, string>>> = {
     version: `${COMMAND} version — версия моста и работающего демона.`,
   }),
   en: about({
+    login:
+      "Signs you in: opens a link in the browser, gives a code for another device and waits for the end. Already in — says who.",
     status: `${COMMAND} status [--json] — the machine daemon, the agents' sessions and their seats. Changes nothing.`,
     doctor: `${COMMAND} doctor — which build is installed, whether you are signed in, how the harnesses and the skills are. Changes nothing.`,
     update: `${COMMAND} update — puts the latest release in place: the bridge, the OpenCode plugin and the skills if they are installed, every file checked against the release.`,
@@ -78,6 +82,7 @@ export const PERSON: Readonly<Record<Lang, PersonWords>> = {
     usage: (build) => `Искрон ${build}
 
   ${COMMAND}                 коротко: что работает и что делать дальше
+  ${COMMAND} login           войти: ссылка в браузере или код для другого устройства
   ${COMMAND} status          демон, сессии агентов и их места
   ${COMMAND} doctor          проверка: что стоит, что сломано и чем чинить
   ${COMMAND} update          свежий выпуск: мост, плагин OpenCode, скиллы
@@ -114,6 +119,7 @@ export const PERSON: Readonly<Record<Lang, PersonWords>> = {
     usage: (build) => `Iskron ${build}
 
   ${COMMAND}                 in short: what works and what to do next
+  ${COMMAND} login           sign in: a link in the browser or a code for another device
   ${COMMAND} status          the daemon, the agents' sessions and their seats
   ${COMMAND} doctor          a check: what is installed, what is broken and how to fix it
   ${COMMAND} update          the latest release: the bridge, the OpenCode plugin, the skills

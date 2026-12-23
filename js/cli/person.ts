@@ -7,6 +7,7 @@ import { readLatest } from "../bridge/update.ts";
 import {
   COMMAND,
   INSTALL,
+  LOGIN,
   ORCHESTRA,
   PERSON,
   type PersonWords,
@@ -26,6 +27,7 @@ const pw = (): PersonWords => words(PERSON);
 
 /** Usage lines of the commands that keep their own; the rest is in the word `about` whole. */
 const FORMS: Readonly<Record<string, () => string>> = {
+  login: () => words(LOGIN).usage(),
   install: () => words(INSTALL).usage(),
   uninstall: () => words(INSTALL).uninstallUsage(),
   orchestra: () => words(ORCHESTRA).usage(),

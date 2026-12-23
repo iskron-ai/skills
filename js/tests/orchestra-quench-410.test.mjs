@@ -3,14 +3,18 @@ import { test } from "node:test";
 
 import { execPending, observeExec } from "../bridge/exec-exit.ts";
 import { launchExec } from "../bridge/exec-launch.ts";
+import { passNew } from "../bridge/orchestra-pass.ts";
 import { quench } from "../bridge/orchestra-quench.ts";
 import { LIVE, readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 import { execFixture } from "./exec-fixture.mjs";
 
+/** The person's word: no scope of the default (bridge/orchestra-pass.ts). */
+const { pass: PASS } = passNew({}, null, null);
+
 async function emptySeat(f, exec = true) {
   if (exec)
     assert.equal(
-      await launchExec(f.auth, f.runs, f.key, f.host, f.spec, "brief", f.bridge),
+      await launchExec(f.auth, PASS, f.runs, f.key, f.host, f.spec, "brief", f.bridge),
       "exec_launched",
     );
   const runs = readRuns(f.auth);

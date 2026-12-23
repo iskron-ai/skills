@@ -12,6 +12,7 @@ import { dshExit, dshTerminate, runEvents } from "./orchestra-dsh-proc.ts";
 import { exitOf } from "./orchestra-own-proof.ts";
 import { freshLife, restoreSlept, sleptOf } from "./orchestra-own-slept.ts";
 import { spawnOwn } from "./orchestra-own-spawn.ts";
+import type { LaunchPass } from "./orchestra-pass.ts";
 import { type Run, writeRuns } from "./orchestra-runs.ts";
 import { rememberRuns } from "./orchestra-runs-delta.ts";
 import { unlaunched } from "./orchestra-unlaunched.ts";
@@ -39,6 +40,7 @@ export type OwnPrepare = (run: Run, session: string | undefined) => OwnPrepared 
 
 export async function launchOwn(
   authDir: string,
+  _pass: LaunchPass,
   runs: Record<string, Run>,
   key: string,
   tag: string,
