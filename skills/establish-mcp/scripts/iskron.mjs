@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // js/delivery/version.ts
-var VERSION = "8.41.0";
+var VERSION = "8.41.1";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -22828,7 +22828,7 @@ function slotMapOf(raw) {
     const s2 = slotOf(map[key3]);
     if (s2) parsed[key3] = s2;
   }
-  return Object.keys(parsed).length > 0 ? parsed : void 0;
+  return parsed;
 }
 function companionProfileOf(v) {
   const x = rowOf(v);
@@ -22857,8 +22857,8 @@ function completeChat(base, body, init) {
 
 // js/bridge/oracle-slots.ts
 function personalByokOf(slot2) {
-  if (slot2?.backup_model && isPersonalByokModel(slot2.backup_model)) return slot2.backup_model;
   if (slot2?.model && isPersonalByokModel(slot2.model)) return slot2.model;
+  if (slot2?.backup_model && isPersonalByokModel(slot2.backup_model)) return slot2.backup_model;
   return null;
 }
 var appendUnique = (out7, id) => {
