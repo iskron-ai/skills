@@ -81,7 +81,11 @@ function which(name) {
 const sh = (name, cmd, args = []) => ({ name, kind: "sh", cmd, args });
 const ps = (name) => ({ name, kind: "ps", cmd: which(name) });
 /** The shells a probe of this machine must meet; one absent from a CI image is a failure. */
-const REQUIRED = { win32: ["powershell", "pwsh"], darwin: ["sh"], linux: ["sh", "dash"] };
+const REQUIRED = {
+  win32: ["powershell", "pwsh"],
+  darwin: ["sh", "pwsh"],
+  linux: ["sh", "dash", "pwsh"],
+};
 export const missingShells = () =>
   (REQUIRED[process.platform] ?? []).filter((n) => !SHELLS.some((s) => s.name === n));
 export const SHELLS = [
@@ -120,6 +124,12 @@ export function machine({ node = "here", without = [] } = {}) {
     home: at("home"),
     path: path.join(delimiter),
     tmp: at("tmp"),
+    /** Files in the home; the cache PowerShell keeps for itself there is not ours. */
+    written: () =>
+      readdirSync(at("home"), { recursive: true, withFileTypes: true })
+        .filter((e) => !e.isDirectory())
+        .map((e) => join(e.parentPath, e.name).slice(at("home").length + 1))
+        .filter((p) => !/(^|[\\/])(powershell|PSReadLine)[\\/]/i.test(p)),
     /** What of ours is left in the temporary directory. */
     left: () => readdirSync(at("tmp")).filter((n) => n.includes("iskron")),
     drop: () => rmSync(dir, { recursive: true, force: true }),
@@ -131,6 +141,8 @@ function envOf(m, source, extra) {
   return {
     ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !drop.test(k))),
     ...{ HOME: m.home, USERPROFILE: m.home, TMPDIR: m.tmp, TEMP: m.tmp, TMP: m.tmp },
+    APPDATA: join(m.home, "AppData", "Roaming"),
+    LOCALAPPDATA: join(m.home, "AppData", "Local"),
     PATH: m.path,
     POWERSHELL_TELEMETRY_OPTOUT: "1",
     LANG: "en_US.UTF-8",

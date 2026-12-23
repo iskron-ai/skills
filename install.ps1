@@ -26,6 +26,7 @@ if ($true) { & {
 не удалось узнать свежий выпуск по адресу {0}
 не скачался файл {0}
 Проверьте сеть или прокси и повторите ту же команду.
+Источник задан переменными окружения: ISKRON_BRIDGE_RELEASES_PAGE_URL - {0}, ISKRON_BRIDGE_RAW_URL - {1}
 '@ } else { @'
 Iskron is not installed: {0}.
 Nothing on this computer was changed.
@@ -36,6 +37,7 @@ Install Node 22 or newer (https://nodejs.org/), open a new PowerShell window and
 the latest release is not known from {0}
 not downloaded: {0}
 Check the network or the proxy and run the same command again.
+The source is set by the environment: ISKRON_BRIDGE_RELEASES_PAGE_URL - {0}, ISKRON_BRIDGE_RAW_URL - {1}
 '@ }
   # Windows PowerShell reads an asset of a release as Latin-1: then one letter came as two.
   if ('Я'.Length -gt 1) {
@@ -68,6 +70,11 @@ Check the network or the proxy and run the same command again.
       $encoding = [Console]::OutputEncoding
       [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
     } catch { $encoding = $null }
+
+    # A forgotten variable must not lead the line to another source in silence.
+    if ($env:ISKRON_BRIDGE_RELEASES_PAGE_URL -or $env:ISKRON_BRIDGE_RAW_URL) {
+      [Console]::Error.WriteLine(($words[9] -f $page, $raw))
+    }
 
     $node = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $node) { Stop-Install $words[2] $words[5] }

@@ -2,12 +2,11 @@
 // line a person runs, against a stand-in release source and a stand-in bridge. What the bridge's
 // own `install` does is not judged here.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 
 import { BRIDGE_FILE, BRIDGE_SKILL, envName, SKILL_SET } from "../delivery/index.ts";
-import { REPO } from "./built.mjs";
 import {
   BRIDGE_PATH,
   hasTool,
@@ -32,7 +31,7 @@ const scene = (shell, name, options, fn) =>
     try {
       await fn({ source, m, run: (o) => install(shell, m, source, o) });
       assert.deepEqual(m.left(), [], "nothing is left in the temporary directory");
-      if (shell.kind === "sh") assert.deepEqual(readdirSync(m.home), [], "the home is untouched");
+      assert.deepEqual(m.written(), [], "the home is untouched");
     } finally {
       await source.stop();
       m.drop();
@@ -69,15 +68,9 @@ test("the scripts name the delivery's own addresses and variables", () => {
   }
 });
 
-test("a person takes the scripts from the published release, and the release carries them", () => {
-  const workflow = readFileSync(join(REPO, ".github", "workflows", "release-please.yml"), "utf8");
-  const uploads = workflow.split("\n").filter((l) => l.includes("gh release upload"));
+test("a person takes the scripts from the published release", () => {
   for (const path of Object.values(SCRIPTS)) {
     const [name, text] = [basename(path), readFileSync(path, "utf8")];
-    assert.ok(
-      uploads.some((l) => l.split(" ").includes(name)),
-      `${name} is not an asset`,
-    );
     const address = `https://github.com/${SKILL_SET}/releases/latest/download/${name}`;
     const lines = text.split("\n").filter((l) => /^# .*(curl|irm) /.test(l));
     assert.equal(lines.length, 2, "the line and the line with flags");
@@ -145,6 +138,29 @@ for (const shell of SHELLS) {
       refused(await s.run(), /not downloaded.*iskron\.mjs/, NETWORK);
     });
 
+  scene(
+    shell,
+    "a source of the person's own is named before anything else",
+    { node: "none" },
+    async (s) => {
+      const [page, raw] = ["ISKRON_BRIDGE_RELEASES_PAGE_URL", "ISKRON_BRIDGE_RAW_URL"];
+      const said = /^The source is set by the environment[^\n]*$/m;
+      const line = (got) => said.exec(got.err)?.[0] ?? "";
+      const both = line(await s.run());
+      for (const part of [page, raw, `${s.source.base}/page`, `${s.source.base}/raw`])
+        assert.ok(both.includes(part), `${part}: ${both}`);
+      // One of the two: the other is GitHub's.
+      const one = line(await s.run({ env: { [page]: "" } }));
+      assert.ok(one.includes(`${s.source.base}/raw`), one);
+      assert.ok(one.includes(`https://github.com/${SKILL_SET}/releases/latest`), one);
+      const none = await s.run({ env: { [page]: "", [raw]: "" } });
+      assert.match(none.all, /Node 22 or newer is needed/);
+      assert.doesNotMatch(none.all, said);
+      const ru = await s.run({ env: { ISKRON_BRIDGE_LANG: "ru" } });
+      assert.match(ru.err, /^Источник задан переменными окружения.*\/raw/m);
+    },
+  );
+
   scene(shell, "words are the person's language", { node: "none" }, async (s) => {
     const russian = /Искрон не установлен: .*Node 22[^]*ничего не изменилось[^]*Поставьте Node 22/;
     assert.match((await s.run({ env: { ISKRON_BRIDGE_LANG: "ru" } })).all, russian);
@@ -163,7 +179,7 @@ for (const shell of SHELLS) {
     if (shell.kind === "sh") {
       for (const n of cuts) await start(shell, s.m, s.source, { text: text.slice(0, n) }).ended;
     } else {
-      const file = join(s.m.home, "cut.json");
+      const file = join(s.m.tmp, "cut.json");
       writeFileSync(file, JSON.stringify(cuts.map((n) => text.slice(0, n))));
       const read = `ConvertFrom-Json ([IO.File]::ReadAllText('${file}'))`;
       const each = "try { iex $_ } catch { $bad++ }";

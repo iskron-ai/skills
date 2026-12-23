@@ -32,6 +32,12 @@ iskron_install() {
       'Check the network or the proxy and run the same command again.'
   }
 
+  # A forgotten variable must not lead the line to another source in silence.
+  if [ "${ISKRON_BRIDGE_RELEASES_PAGE_URL:-}${ISKRON_BRIDGE_RAW_URL:-}" ]; then
+    if [ "$ru" ]; then said='Источник задан переменными окружения'; else said='The source is set by the environment'; fi
+    printf '%s: ISKRON_BRIDGE_RELEASES_PAGE_URL — %s, ISKRON_BRIDGE_RAW_URL — %s\n' "$said" "$page" "$raw" >&2
+  fi
+
   command -v node >/dev/null || no_node 'в PATH его нет' 'it is not in PATH'
   node=$(node -p process.versions.node </dev/null 2>/dev/null)
   case ${node%%.*} in
