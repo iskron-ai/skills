@@ -52,8 +52,10 @@ export const PLUGIN_COPY_FILE = `${PRODUCT}.js`;
  * скилла или `**` — все файлы скилла. Здесь меряется SKILL.md каждого скилла.
  */
 export const SKILL_STAMP_MASK = "*/SKILL.md";
-/** Набор скиллов поставки: источник `npx skills`, репозиторий выпусков. */
+/** Набор скиллов поставки: репозиторий выпусков, из тега которого мост кладёт плоский набор. */
 export const SKILL_SET = "iskron-ai/skills";
+/** Учёт положенных мостом скиллов — файл в доме моста (#14570). */
+export const SKILL_LEDGER_FILE = "skills.json";
 
 /** Плагин Claude Code и Codex: `<имя>@<маркетплейс>`; имя MCP-записи — то же имя продукта. */
 export const PLUGIN_NAME = PRODUCT;

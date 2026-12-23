@@ -1,0 +1,141 @@
+// The write itself, alone on the machine and synchronous (#14570, @nks/nks-dev): look again,
+// stage, swap whole directories, keep the record. The record names what is about to be ours
+// before the first byte moves, so a broken run is finished by the next one and never mistaken
+// for a person's edit.
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+
+import { compareVersions } from "../shared/semver.ts";
+import { readSkillLedger, type SkillRecord, writeSkillLedger } from "../shared/skillledger.ts";
+import { linksOf } from "../shared/skillroots.ts";
+import { blobHash } from "../shared/skilltree.ts";
+import { type SkillManifest } from "./skillcatchup-manifest.ts";
+import { onDisk } from "./skillfetch.ts";
+import { dropFromLegacy, readLegacyLock } from "./skilllegacy.ts";
+import { dropLinks, layLinks } from "./skilllinks.ts";
+import { planSkills, setVersion } from "./skillplan.ts";
+import { clearStages, filesOf, newStage, stageSkill, swap } from "./skillstage.ts";
+
+export interface Applied {
+  written: string[];
+  removed: string[];
+  /** Taken over from the earlier installer's lock. */
+  adopted: string[];
+  /** Changed by the person: left as they are. */
+  edited: string[];
+  /** A text an agent reads differs from what stood here. */
+  reread: boolean;
+}
+export interface Release {
+  manifest: SkillManifest;
+  bytes: ReadonlyMap<string, Buffer>;
+}
+
+/** Names the set needs are another set's: nothing of it is laid. */
+export class ForeignSkills extends Error {
+  readonly names: string[];
+  constructor(names: string[]) {
+    super(`foreign_skill_name: ${names.join(", ")}`);
+    this.names = names;
+  }
+}
+
+export function lookAt(root: string, manifest: SkillManifest | null) {
+  const ledger = readSkillLedger();
+  const legacy = readLegacyLock(root);
+  const plan = planSkills(root, ledger, legacy, manifest);
+  if (plan.foreign.length) throw new ForeignSkills(plan.foreign);
+  return { ledger, legacy, plan };
+}
+
+/** A set newer than the asked release stands: a late older bridge never lowers it. */
+export const newerStands = (root: string, version: string): boolean =>
+  compareVersions(setVersion(root), version) > 0 ||
+  compareVersions(readSkillLedger()?.version, version) > 0;
+
+/** `release` null — take everything of ours away. null — the disk changed since the download. */
+export function apply(root: string, release: Release | null, platform: string): Applied | null {
+  clearStages(root);
+  const done: Applied = { written: [], removed: [], adopted: [], edited: [], reread: false };
+  if (release && newerStands(root, release.manifest.version)) return done;
+  const { ledger, legacy, plan } = lookAt(root, release?.manifest ?? null);
+  const { skills } = plan;
+  done.edited = plan.edited;
+  let made: string | null = null;
+  const stage = (): string => (made ??= newStage(root));
+  try {
+    if (release) {
+      const { manifest, bytes } = release;
+      if (!plan.write.every((n) => filesOf(manifest, n).every((p) => bytes.has(p)))) return null;
+      layRelease(root, release, plan.write, skills, done, stage);
+    }
+    for (const name of plan.remove) {
+      const links = linksOf(root, name);
+      if (!swap(stage(), join(root, name), null, [skills[name]?.tree])) {
+        done.edited.push(name);
+        continue;
+      }
+      dropLinks(links, skills[name], stage);
+      delete skills[name];
+      done.removed.push(name);
+    }
+    for (const name of release?.manifest.names ?? []) {
+      const r = skills[name];
+      if (r && !done.edited.includes(name))
+        skills[name] = { ...r, links: layLinks(root, name, r, stage, platform) };
+    }
+  } finally {
+    clearStages(root);
+  }
+  done.adopted = plan.adopted.filter((n) => !done.edited.includes(n));
+  const same = !done.written.length && !done.removed.length && !done.adopted.length;
+  // Level by content: the record keeps the release it names, and nothing is written.
+  const keep = same && !done.edited.length && !!ledger?.version;
+  if (!release) writeSkillLedger({ version: "", commit: "", skills: {} });
+  else if (keep) writeSkillLedger({ ...ledger, skills });
+  else
+    writeSkillLedger({ version: release.manifest.version, commit: release.manifest.sha, skills });
+  if (legacy && done.adopted.length) dropFromLegacy(legacy, done.adopted);
+  return done;
+}
+
+function layRelease(
+  root: string,
+  { manifest, bytes }: Release,
+  names: string[],
+  skills: Record<string, SkillRecord>,
+  done: Applied,
+  stage: () => string,
+): void {
+  if (!names.length) return;
+  const { version, sha: commit } = manifest;
+  mkdirSync(root, { recursive: true });
+  const fresh = names.map((name) => ({
+    name,
+    was: skills[name],
+    next: { version, commit, tree: manifest.hashes[name] },
+    dir: stageSkill(stage(), name, manifest, bytes),
+    texts: textsDiffer(root, manifest, name),
+  }));
+  for (const { name, was, next } of fresh)
+    skills[name] = { ...(was ?? { ...next, path: join(root, name), links: [] }), next };
+  writeSkillLedger({ version: "", commit, skills }); // no version: begun, not finished
+  for (const { name, was, next, dir, texts } of fresh) {
+    const path = join(root, name);
+    if (swap(stage(), path, dir, [was?.tree, next.tree])) {
+      skills[name] = { ...next, path, links: was?.links ?? [] };
+      done.written.push(name);
+      done.reread ||= texts;
+    } else {
+      done.edited.push(name);
+      if (was) skills[name] = was;
+      else delete skills[name];
+    }
+  }
+}
+
+const textsDiffer = (root: string, manifest: SkillManifest, name: string): boolean =>
+  filesOf(manifest, name).some((p) => {
+    const body = p.endsWith(".md") ? onDisk(root, p) : null;
+    return p.endsWith(".md") && (!body || blobHash(body) !== manifest.files[p]);
+  });

@@ -24,6 +24,7 @@ import { runDoctor } from "./doctor.ts";
 import { runOrchestra } from "./orchestra.ts";
 import { runPrepare } from "./prepare.ts";
 import { RITUALS_USAGE, runCheckRituals } from "./rituals.ts";
+import { runSkills } from "./skills.ts";
 import { runStatus } from "./status.ts";
 import { runStop } from "./stop.ts";
 import { runUpdate } from "./update.ts";
@@ -61,6 +62,7 @@ const longLived =
     ![
       "doctor",
       "status",
+      "skills",
       "stop",
       "orchestra",
       "prepare",
@@ -108,6 +110,9 @@ function dispatch(): void {
       break;
     case "status":
       void runStatus(rest);
+      break;
+    case "skills":
+      void runSkills(rest);
       break;
     case "stop":
       void runStop(rest);

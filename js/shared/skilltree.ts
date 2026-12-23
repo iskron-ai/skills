@@ -21,8 +21,12 @@ function objectHash(type: string, body: Buffer): Buffer {
   return createHash("sha1").update(`${type} ${body.length}\0`).update(body).digest();
 }
 
+export const blobHash = (body: Buffer): string => objectHash("blob", body).toString("hex");
+
 export function gitTreeHash(dir: string): string {
-  const entries = readdirSync(dir, { encoding: "buffer" }).map((name) => {
+  // The Finder drops its file into any directory it shows: that is no edit of the skill.
+  const listed = readdirSync(dir, { encoding: "buffer" }).filter((n) => String(n) !== ".DS_Store");
+  const entries = listed.map((name) => {
     if (!Buffer.from(name.toString()).equals(name)) throw new Error("invalid_tree_name");
     const path = join(dir, name.toString());
     const stat = lstatSync(path);
@@ -56,13 +60,11 @@ export function gitTreeHash(dir: string): string {
   return objectHash("tree", body).toString("hex");
 }
 
-export function matchesInstalledTree(dir: string, value: unknown): boolean {
-  if (!value || typeof value !== "object") return false;
-  const hash = (value as { skillFolderHash?: unknown }).skillFolderHash;
-  if (typeof hash !== "string" || !/^[a-f0-9]{40}$/.test(hash)) return false;
+/** The tree of a real directory; not one, or a tree git would not store as it lies — null. */
+export function treeOf(dir: string): string | null {
   try {
-    return gitTreeHash(dir) === hash;
+    return lstatSync(dir).isDirectory() ? gitTreeHash(dir) : null;
   } catch {
-    return false;
+    return null;
   }
 }
