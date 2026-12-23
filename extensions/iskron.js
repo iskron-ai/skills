@@ -598,7 +598,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.39.1";
+var VERSION = "8.39.2";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/absorb.ts
@@ -6882,6 +6882,7 @@ var PI_CLIENT = CLIENTS.pi;
 var NOTIFIED_CLIENTS = /* @__PURE__ */ new Set([PI_CLIENT, OPENCODE_CLIENT]);
 var HARNESS_VERSION_ENV = envName("HARNESS_VERSION");
 var SKILLS_ROOT_ENV = envName("SKILLS_ROOT");
+var isCodexClient = (name) => /codex/i.test(name);
 
 // js/bridge/clock.ts
 var SKEW_NOISE_MS = 5e3;
@@ -10681,7 +10682,7 @@ function listenLine(key3) {
   if (bbWakeHeld(doorOf(key3))) return W5.bbWake();
   if (bbThread()) return W5.bbPlugin(key3);
   if (client === "claude-code") return W5.claude(monitor, exit);
-  if (/codex/i.test(client)) return W5.codexLine(codex, exit);
+  if (isCodexClient(client)) return W5.codexLine(codex, exit);
   if (/antigravity|\bagy\b/i.test(client)) return W5.agyLine(agy);
   return W5.any(monitor, exit, codex, agy);
 }

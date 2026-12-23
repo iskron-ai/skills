@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.39.2](https://github.com/iskron-ai/skills/compare/v8.39.1...v8.39.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **codex:** the bridge answers Codex's handshake before the sign-in, so spawned subagents wait for it ([#1112](https://github.com/iskron-ai/skills/issues/1112)) ([abe94bf](https://github.com/iskron-ai/skills/commit/abe94bff683e2970b4369666f2743dd4ca938a43))
+
 ## [8.39.1](https://github.com/iskron-ai/skills/compare/v8.39.0...v8.39.1) (2026-12-22)
 
 
