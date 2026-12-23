@@ -2,6 +2,7 @@
 import { envName } from "../delivery/index.ts";
 import { scoped } from "../shared/scope.ts";
 import { UpstreamError } from "./errors.ts";
+import { log } from "./streams.ts";
 
 type Waiter = { resolve: () => void; reject: (error: Error) => void };
 const g = scoped(() => ({
@@ -48,6 +49,26 @@ export function closePreinitialize(): void {
   if (g.phase === "open" || g.phase === "inactive" || g.phase === "failed") return;
   g.phase = "closed";
   finish("session closed before initialize");
+}
+
+/**
+ * `knock` through the machine's return gate (`enter`), behind this session's initialize: waiting
+ * for it in a slot, or as the gate's probe, the knock holds back the very initialize it waits
+ * for. One that began while the knock queued gets the turn — the knock leaves the gate unsent
+ * and comes again after it.
+ */
+export async function behindInitialize<T>(
+  enter: <R>(knock: () => Promise<R>) => Promise<R>,
+  knock: () => Promise<T>,
+): Promise<T> {
+  for (;;) {
+    await awaitPreinitialize();
+    const got = await enter(async () =>
+      preinitializeWaiting() ? null : { answer: await knock() },
+    );
+    if (got) return got.answer;
+    log("return gate: an initialize began meanwhile — this return waits for it outside the gate");
+  }
 }
 
 /** Wait only at the MCP exit; local answers never enter this gate. */

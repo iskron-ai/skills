@@ -1150,7 +1150,13 @@ for (const [how, gone] of [
         assert.ok(!r.result?.isError, textOf(r));
         await caseJoin(s, "№71");
         d.bump(3000); // преемник встаёт не сразу — окно, в котором места ни у кого
-        await waitFor("the handover", () => /handing over to/.test(journalOf(dir)), 10_000);
+        // Событие окна — сама пауза, а не «handing over»: между ними демон ждёт вызовов в полёте,
+        // и мост, ушедший там, кончает прогон обычным концом — событием, без отзыва по имени.
+        await waitFor(
+          "the handover pause",
+          () => /satellite paused for the daemon handover/.test(journalOf(dir)),
+          10_000,
+        );
         await gone(s);
         await waitFor("the run's case left", () => caseLeaves(fake).length > 0, 20_000).catch(
           (e) => {

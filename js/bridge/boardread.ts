@@ -12,6 +12,7 @@
 import { tool } from "../delivery/index.ts";
 import { type Answer, callTool } from "./call.ts";
 import { notPast } from "./gatestay.ts";
+import { behindInitialize } from "./preinitialize.ts";
 import { log } from "./streams.ts";
 import { throughReturn } from "./transport.ts";
 
@@ -32,6 +33,6 @@ export function boardRead(
     log(`board read (${why}) not sent: its call was answered meanwhile`);
     return Promise.resolve({ isError: true, text: "board read not sent: its call was answered" });
   };
-  const gated = throughReturn(read);
+  const gated = behindInitialize(throughReturn, read);
   return call ? notPast(gated, () => void (gone = true)) : gated;
 }
