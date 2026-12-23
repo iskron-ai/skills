@@ -6,6 +6,7 @@ import { execHost } from "./exec-preflight.ts";
 import { bbProjects, bbReady } from "./orchestra-bb.ts";
 import { bbGate, type BbSeen } from "./orchestra-bb-gate.ts";
 import { cloneFound, cloneTaken, cloneTurn, specOf } from "./orchestra-cloning.ts";
+import { type DefaultScope, withinDefault } from "./orchestra-default.ts";
 import { dshCheckout } from "./orchestra-dsh-gate.ts";
 import { dormantShare } from "./orchestra-dsh-reinvite.ts";
 import type { Launcher, Launchers } from "./orchestra-launchers.ts";
@@ -29,20 +30,20 @@ export async function raiseRows(
   runs: Record<string, Run>,
   canon: (name: string) => Promise<string | null>,
   role: (row: Row) => Promise<string | null>,
+  /** Only the default switched the orchestrator on: its graphs, and a call that names no launcher of
+   * this machine and fits none is passed by without a word (#14646); null — the person's word. */
+  scope: DefaultScope,
   gone?: { gone: boolean },
   take?: Take,
   /** A refusal before the take named in the call's case (#12929): the tact line's code. */
   refuse?: (source: Row, code: string) => Promise<string>,
-  /** The person has not switched the orchestrator on themselves: a call that names no launcher
-   * of this machine and fits none is passed by without a word (#14646). */
-  quiet = false,
 ): Promise<string[]> {
   const said: string[] = [];
   let ready: string | null | undefined;
   let orca: CheckoutOf | string | undefined;
   const bb: BbSeen = {};
   let bbVersionSaid = false;
-  for (const source of start) {
+  for (const source of withinDefault(start, ls, scope)) {
     if (gone?.gone) break;
     const realm = String(source.realm),
       room = String(source.room),
@@ -61,7 +62,7 @@ export async function raiseRows(
       await no("launch_unclear");
       continue;
     }
-    const unasked = quiet && !namedHere(source, ls);
+    const unasked = !!scope && !namedHere(source, ls);
     const roleWhy = await role(source);
     if (roleWhy) {
       if (!unasked) await no(roleWhy);

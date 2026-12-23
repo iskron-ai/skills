@@ -74,3 +74,36 @@ test("another account's call: a card's callers wait for the person's word", asyn
     assert.match(r.out, flag === WORD ? /invite 1: launched/ : /invite 1: caller_not_allowed/);
   }
 });
+
+const only = (m, n, ...more) =>
+  m.cli(["step", "--only", `${ROOM}/${n}`, "--realm", REALM, ...more]);
+
+test("one chosen call goes no further than the tact: neither the graph the root left nor another account", async (t) => {
+  const m = await machine(t, { root: false, flag: DEFAULT });
+  const root = await m.seat();
+  const named = { launcher: `bb-${HOST}`, harness: "claude", model: "default" };
+  await m.queue([invite(1, named)]);
+  assert.match((await m.step()).out, /invite 1: launched/);
+  await root.leave();
+  await m.queue([invite(2, named)]);
+  const left = await only(m, 2);
+  assert.equal(left.code, 1, left.out);
+  assert.match(left.err, /only_outside_default/);
+  assert.doesNotMatch((await only(m, 2, "--dry-run")).out, /would launch/);
+  assert.equal(m.spawns().length, 1);
+
+  const p = await machine(t, { flag: DEFAULT, cards: [card(77, manual({ callers: ["@pal"] }))] });
+  const call = invite(1, { launcher: "mine", harness: "claude", model: "m" });
+  await p.queue([{ ...call, author: "@pal:lead" }]);
+  assert.match((await only(p, 1)).err, /caller_not_allowed/);
+  assert.match((await only(p, 1, "--dry-run")).out, /caller_not_allowed/);
+  assert.deepEqual(p.spawns(), []);
+});
+
+test("one chosen call by the person's word is raised as before", async (t) => {
+  const m = await machine(t, { flag: WORD, cards: [card(77, manual({ callers: ["@pal"] }))] });
+  const call = invite(1, { launcher: "mine", harness: "claude", model: "m" });
+  await m.queue([{ ...call, author: "@pal:lead" }]);
+  const r = await only(m, 1);
+  assert.match(r.out, /invite 1: launched/, r.err);
+});

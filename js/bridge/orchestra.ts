@@ -12,13 +12,13 @@ import type { Server } from "node:net";
 import { ORCHESTRA, type OrchestraWords } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { execPending, observeExec } from "./exec-exit.ts";
-import { orchestraByDefault } from "./orchestra-default.ts";
+import { type DefaultScope, defaultScope, orchestraByDefault } from "./orchestra-default.ts";
 import { readDemands } from "./orchestra-demands.ts";
 import { type OrchestraAnswer, type OrchestraServe } from "./orchestra-door.ts";
 import { envAdmitted, orchestraAdmitted, readOrchestraFlag } from "./orchestra-flag.ts";
 import { setServedServer } from "./orchestra-headless-bridge.ts";
 import { setSeatHolders } from "./orchestra-holders.ts";
-import { leadAct, raisedIn } from "./orchestra-lead.ts";
+import { leadAct } from "./orchestra-lead.ts";
 import { goneOrLeaving, isLeaving, settledBy } from "./orchestra-leave.ts";
 import { type Notify, tellFailures } from "./orchestra-notify.ts";
 import { parseOnly, selectedStep } from "./orchestra-only.ts";
@@ -97,6 +97,13 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
   if (net?.seats) setSeatHolders(net.seats);
   // A headless run's bridge is handed this server outright, never left to a default (#12904).
   if (net?.mcp) setServedServer(net.mcp);
+  /** Where the default raises now; null — the person's word (orchestra-default.ts). */
+  const scopeNow = (): Promise<DefaultScope> =>
+    defaultScope(
+      readOrchestraFlag(authDir)?.realms ?? [],
+      net?.roots?.() ?? null,
+      realmCanon(net?.base() ?? "", net?.token() ?? ""),
+    );
   // One tact at a time: the timer's and a caller's step never interleave their launches.
   let tacting: Promise<unknown> = Promise.resolve();
   settledBy(() => tacting);
@@ -160,7 +167,7 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
             orchestraAdmitted(authDir),
             heldBy(n.seats ?? (() => [])),
             n.seats,
-            raisedIn(flag.realms, n.roots?.() ?? null, realmCanon(base, token)),
+            scopeNow(),
           )
         : undefined;
     const own = (): Promise<string | null> =>
@@ -188,6 +195,8 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
           realms,
           boundary,
           only,
+          // Typed at a terminal, this one step is the person's word.
+          extra?.consent === true ? null : await scopeNow(),
           goneOrLeaving(gone),
           net?.seats?.(),
         );
@@ -226,6 +235,7 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
           const token = net?.token();
           return token ? ownHandle(net?.mcp?.() ?? "", token) : Promise.resolve(null);
         },
+        await scopeNow(),
       );
       return { ...plan, said: `${admission}\n${plan.said}` };
     }

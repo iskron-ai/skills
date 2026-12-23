@@ -1,5 +1,6 @@
 // A one-shot UUID/invite selector never rewrites a complete demands snapshot (#8202).
 import { bindParents } from "./orchestra-bb-parents.ts";
+import type { DefaultScope } from "./orchestra-default.ts";
 import { readDemands } from "./orchestra-demands.ts";
 import type { OrchestraAnswer } from "./orchestra-door.ts";
 import { readLaunchers } from "./orchestra-launchers.ts";
@@ -41,6 +42,7 @@ export async function selectedStep(
   realms: string[],
   boundary: string[],
   only: OnlyInvite,
+  scope: DefaultScope,
   gone?: { gone: boolean },
   seats: SeatHolder[] = [],
 ): Promise<OrchestraAnswer> {
@@ -48,6 +50,8 @@ export async function selectedStep(
   if (!snapshot.complete || !token) return { ok: false, said: "only_snapshot_incomplete" };
   const row = selectInvite(snapshot.start, only);
   if ("code" in row) return { ok: false, said: String(row.code) };
+  if (scope && !scope.includes(String(row.realm)))
+    return { ok: false, said: "only_outside_default" };
   const runs = readRuns(authDir);
   const key = runKey(String(row.realm), String(row.room), Number(row.invite));
   if (runs[key]) return { ok: false, said: "only_invite_already_run" };
@@ -63,6 +67,7 @@ export async function selectedStep(
     runs,
     realmCanon(base, token),
     async () => null,
+    scope,
     gone,
     takeCall(base, token),
     caseRefuser(accountOfLaunchers(ls), refuseCall(base, token), authDir, base),
@@ -70,6 +75,6 @@ export async function selectedStep(
   const launched = readRuns(authDir)[key];
   return {
     ok: launched?.state === "launched" || launched?.state === "raised",
-    said: said.join("; "),
+    said: said.join("; ") || "only_not_raised_by_default",
   };
 }

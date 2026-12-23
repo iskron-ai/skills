@@ -10,7 +10,7 @@ import { words } from "../shared/lang.ts";
 import { bbBin } from "./orchestra-bb.ts";
 import { cloneTarget } from "./orchestra-clone.ts";
 import { runtimeOver, specOf } from "./orchestra-cloning.ts";
-import { ownCallsOnly } from "./orchestra-default.ts";
+import { type DefaultScope, withinDefault } from "./orchestra-default.ts";
 import { readDemands } from "./orchestra-demands.ts";
 import type { OrchestraAnswer } from "./orchestra-door.ts";
 import { dshReady } from "./orchestra-dsh.ts";
@@ -39,12 +39,13 @@ export async function planTact(
   boundary: string[],
   only?: OnlyInvite,
   own?: () => Promise<string | null>,
+  scope: DefaultScope = null,
 ): Promise<OrchestraAnswer> {
   if (!base || !token) return { ok: false, said: w().stepNoApi() };
   if (!requested.length) return { ok: true, said: w().stepEmpty() };
   // A selected call is judged on exactly what its execution reads (orchestra-only.ts): the named
   // graph's snapshot under the same boundary check — no other graph is read or can refuse it.
-  if (only) return planResolved(authDir, base, token, mcpUrl, requested, boundary, only);
+  if (only) return planResolved(authDir, base, token, mcpUrl, requested, boundary, scope, only);
   return stepTact(
     authDir,
     base,
@@ -60,7 +61,16 @@ export async function planTact(
         return { said: [w().stepUnresolvedRealm(unnamed.realm, unnamed.code)], hold: true };
       const read = new Set(reads.map((r) => r.realm));
       const realms = named.realms.filter((r) => read.has(r) || !canonical.includes(r));
-      const result = await planResolved(authDir, base, token, mcpUrl, realms, canonical, only);
+      const result = await planResolved(
+        authDir,
+        base,
+        token,
+        mcpUrl,
+        realms,
+        canonical,
+        scope,
+        only,
+      );
       return { said: [result.said], hold: !result.ok };
     },
     true,
@@ -75,6 +85,7 @@ async function planResolved(
   mcpUrl: string,
   realms: string[],
   boundary: string[],
+  scope: DefaultScope,
   only?: OnlyInvite,
 ): Promise<OrchestraAnswer> {
   if (!realms.length) return { ok: true, said: w().plan("") };
@@ -90,7 +101,6 @@ async function planResolved(
   let ls: Launchers;
   try {
     ls = await readLaunchers(mcpUrl, token);
-    ownCallsOnly(authDir, ls);
   } catch (e) {
     return { ok: false, said: w().leadNoLaunchers((e as Error).message) };
   }
@@ -99,7 +109,7 @@ async function planResolved(
   const clones = readClones(authDir);
   const rows = ls.refused.map((r) => w().leadDescription(r.what, r.code, r.nodes?.join(", ")));
   const account = accountOfLaunchers(ls);
-  for (const source of selected ? [selected] : demands.start) {
+  for (const source of withinDefault(selected ? [selected] : demands.start, ls, scope)) {
     let row = source;
     const realm = String(row.realm);
     const room = String(row.room);
