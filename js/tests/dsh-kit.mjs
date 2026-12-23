@@ -67,7 +67,7 @@ const lines = (f) =>
  * beside — more bodies (patch) => description, checkouts filled in; orca: false — no orca at all
  * on the daemon's PATH; bridge — the daemon's bridge file instead of the built one (a
  * delivery copy with its own constants, e.g. DSH_PROFILE null); homes(checkout) — the
- * description's homes (#10096). */
+ * description's homes (#10096); mapped: false — no checkouts map in it. */
 export async function leadingDsh(
   t,
   {
@@ -84,6 +84,7 @@ export async function leadingDsh(
     homes,
     processes = () => [],
     serverFile = true,
+    mapped = true,
   } = {},
 ) {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "iskron-dsh-")));
@@ -102,7 +103,7 @@ export async function leadingDsh(
     adapter,
     limit,
     harnesses: harnesses?.(patch) ?? { dsh: { models: [MODEL], patch, ...offer } },
-    checkouts: { [REPO]: checkout },
+    ...(mapped ? { checkouts: { [REPO]: checkout } } : {}),
     ...(homes ? { homes: homes(checkout) } : {}),
   };
   const bodies = [body, ...beside.map((b) => ({ ...b(patch), checkouts: { [REPO]: checkout } }))];
@@ -150,6 +151,8 @@ export async function leadingDsh(
     PATH: orca ? `${bin}:${process.env.PATH}` : withoutOrca(bin),
     FAKE_DSH_LOG: dshLog,
     FAKE_ORCA_LOG: orcaLog,
+    // Never the id of the machine the probe runs on: bb's data dir is the probe's own.
+    BB_DATA_DIR: join(dir, "bb-data"),
     // A stand-in harness that stands a real seat through this daemon (fake-seat.mjs).
     FAKE_SEAT_SERVER: `${fake.base}/mcp`,
     FAKE_SEAT_REALM: REALM,

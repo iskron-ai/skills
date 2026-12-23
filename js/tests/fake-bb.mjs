@@ -19,6 +19,15 @@ const VISIBILITIES = new Set(["visible", "hidden"]);
 
 const stateFile = process.env.FAKE_BB_STATE;
 const logFile = process.env.FAKE_BB_LOG;
+/** What a probe changes between calls: {projects, machines, spawn: "refuse"|"lost"|"garbage",
+ * list: "down"} — read anew on every call. */
+const control = (() => {
+  try {
+    return JSON.parse(readFileSync(process.env.FAKE_BB_CONTROL, "utf8"));
+  } catch {
+    return {};
+  }
+})();
 
 function loadState() {
   if (!stateFile || !existsSync(stateFile)) return { threads: {} };
@@ -157,12 +166,23 @@ if (argv[0] === "--worker") {
           kind: "repository",
           name: "one",
           gitRemoteUrl: repoUrl,
-          sources: [{ id: "src_1", hostId: "local", path: source, isDefault: true }],
+          sources: [{ id: "src_1", hostId: "host_probe", path: source, isDefault: true }],
         },
       ]
     : [];
   recordCall({ cmd: "project list" });
-  process.stdout.write(JSON.stringify(projects) + "\n");
+  process.stdout.write(JSON.stringify(control.projects ?? projects) + "\n");
+} else if (argv[0] === "machine" && argv[1] === "list") {
+  recordCall({ cmd: "machine list" });
+  process.stdout.write(JSON.stringify(control.machines ?? [{ id: "host_probe" }]) + "\n");
+} else if (argv[0] === "thread" && argv[1] === "list") {
+  recordCall({ cmd: "thread list" });
+  if (control.list === "down") failJson("error", "fetch failed: socket hang up");
+  const threads = Object.values(loadState().threads);
+  process.stdout.write(
+    JSON.stringify(threads.map(({ worktree, ...t }) => ({ ...t, environmentPath: worktree }))) +
+      "\n",
+  );
 } else if (argv[0] === "thread" && argv[1] === "spawn") {
   const provider = flagOf(argv, "--provider") ?? "";
   const permissionMode = flagOf(argv, "--permission-mode") ?? "full";
@@ -180,6 +200,14 @@ if (argv[0] === "--worker") {
   const project = flagOf(argv, "--project") ?? "";
   const environment = flagOf(argv, "--environment") ?? "";
   const model = flagOf(argv, "--model") ?? "";
+  // Observed on 0.52.0 (#13826): an unmanaged path is a project checkout, never projectless.
+  if (project === "proj_personal" || control.spawn === "refuse") {
+    recordCall({ cmd: "thread spawn", error: "refused", project, environment });
+    failJson(
+      "invalid_request",
+      'HTTP 400: The "project-checkout" environment provider does not serve projectless threads',
+    );
+  }
   const title = flagOf(argv, "--title") ?? null;
   const prompt =
     flagOf(argv, "--prompt-file") === "-" ? readStdin() : (flagOf(argv, "--prompt") ?? "");
@@ -232,6 +260,11 @@ if (argv[0] === "--worker") {
     prompt,
     leakedThreadEnv: Boolean(process.env.BB_THREAD_ID || process.env.BB_THREAD_TOKEN),
   });
+  if (control.spawn === "lost") failJson("error", "fetch failed: socket hang up");
+  if (control.spawn === "garbage") {
+    process.stdout.write("not json\n");
+    process.exit(0);
+  }
   // `bb thread spawn --json` prints the flat created thread object (`bb guide json`, #13430 v1 p.4).
   process.stdout.write(JSON.stringify(thread) + "\n");
 } else if (argv[0] === "thread" && argv[1] === "show") {

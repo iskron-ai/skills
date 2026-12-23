@@ -44,6 +44,8 @@ export function prepareAutoSet(dir, mode) {
           ? "someone/else"
           : "iskron-ai/skills",
       skillFolderHash: hash(`old-${name}`),
+      // An entry laid by skills 1.12.2 carries the ref it came from; older ones have none.
+      ...(mode === "minor" ? { ref: "c".repeat(40) } : {}),
     };
   }
   mkdirSync(join(root, "establish-mcp", "scripts"));
@@ -135,7 +137,18 @@ import {join} from 'node:path';
 const args=process.argv.slice(2), dir=process.env.HOME, root=join(dir,'.agents','skills');
 writeFileSync(join(dir,'token-present'),String(Boolean(process.env.ISKRON_BRIDGE_TOKEN)));
 appendFileSync(join(dir,'calls'),JSON.stringify(args)+'\\n');
-if(args.includes('--version')) { console.error('npm notice (not version stdout)'); console.log('1.7.6'); process.exit(0); }
+// npx: a bare package name brings the latest release, not the one the bridge was observed with.
+const cli=args[1]==='skills'?'9.9.9':args[1].replace(/^skills@/,'');
+if(args.includes('--version')) { console.error('npm notice (not version stdout)'); console.log(cli); process.exit(0); }
+// Observed on skills 1.12.2: --json asks for --yes or a detected agent; a critical audit finding
+// refuses before any write (the code on stderr alone) unless --yes or --bypass-audit follows add.
+const add=args.slice(args.indexOf('add')), consent=add.includes('--yes')||add.includes('--bypass-audit');
+if(!consent&&!process.env.AI_AGENT) { console.log('[{"error":"The --json flag requires --yes"}]'); process.exit(1); }
+if(${JSON.stringify(mode)}==='audit'&&!consent) {
+ console.error('[SKILLS_AUDIT_BLOCKED] Blocked due to critical security audit findings on skills.sh: entry');
+ console.log('[{"status":"failed","error":"Blocked due to critical security audit findings on skills.sh: entry"}]');
+ process.exit(1);
+}
 if(${JSON.stringify(mode)}==='concurrent') {
  writeFileSync(join(dir,'updater-pid'),String(process.pid));
  await new Promise(resolve=>{const end=Date.now()+3000,t=setInterval(()=>{
@@ -156,7 +169,7 @@ const lockPath=process.env.XDG_STATE_HOME?join(process.env.XDG_STATE_HOME,'skill
 for(const name of ${JSON.stringify(names)}) {
  mkdirSync(join(root,name),{recursive:true});
  if(!(${JSON.stringify(mode)}==='missing-skill' && name==='iskron') && !(${JSON.stringify(mode)}==='stale-file' && name==='entry')) writeFileSync(join(root,name,'SKILL.md'),'after:'+name);
- lock.skills[name]={source:'iskron-ai/skills',ref:${JSON.stringify(mode === "bad-ref" ? "b".repeat(40) : sha)},skillFolderHash:${JSON.stringify(Object.fromEntries(names.map((n) => [n, hash(n)])))}[name],skillPath:'skills/'+name+'/SKILL.md'};
+ lock.skills[name]={source:'iskron-ai/skills',sourceType:'github',sourceUrl:'https://github.com/iskron-ai/skills.git',commit:${JSON.stringify(sha)},ref:${JSON.stringify(mode === "bad-ref" ? "b".repeat(40) : sha)},skillFolderHash:${JSON.stringify(Object.fromEntries(names.map((n) => [n, hash(n)])))}[name],skillPath:'skills/'+name+'/SKILL.md'};
 }
 writeFileSync(join(root,'establish-mcp','scripts','iskron.mjs'),'const VERSION = "${version}";');
 if(${JSON.stringify(mode)}==='missing-bridge') unlinkSync(join(root,'establish-mcp','scripts','iskron.mjs'));

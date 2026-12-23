@@ -25,6 +25,7 @@ test("skills catchup auto: all explicit owned names at exact SHA, never all agen
     assert.deepEqual(add.slice(add.indexOf("--skill") + 1, add.indexOf("--agent")), names);
     assert.equal(add[add.indexOf("--agent") + 1], "opencode");
     assert.ok(!add.includes("--all") && !add.includes("*"));
+    for (const call of calls()) assert.deepEqual(call.slice(0, 2), ["--yes", "skills@1.12.2"]);
     assert.equal(
       readFileSync(join(dir, "token-present"), "utf8"),
       "false",
@@ -33,6 +34,23 @@ test("skills catchup auto: all explicit owned names at exact SHA, never all agen
     const lock = JSON.parse(readFileSync(lockPath, "utf8"));
     for (const name of names) assert.equal(lock.skills[name].ref, sha);
     assert.equal(readFileSync(join(root, "stranger", "SKILL.md"), "utf8"), "before");
+  });
+});
+
+test("skills catchup auto: an audit refusal is told to the person, the set and the gate untouched", async () => {
+  await autoFixture("audit", async ({ text, calls, root, lockPath }) => {
+    const line = text.split("\n")[0];
+    assert.match(line, /SKILLS BEHIND.*security audit.*nothing was written/);
+    assert.match(line, /https:\/\/skills\.sh\/iskron-ai\/skills/);
+    assert.doesNotMatch(text, /bypass-audit|SKILLS UPDATED|updater_exit/);
+    const add = calls().find((a) => a.includes("add"));
+    assert.ok(add, JSON.stringify(calls()));
+    // Both are the installer's consent to critical findings: a person's, never the bridge's.
+    const flags = add.slice(add.indexOf("add"));
+    assert.ok(!flags.includes("--yes") && !flags.includes("--bypass-audit"), flags.join(" "));
+    assert.equal(readFileSync(join(root, "entry", "SKILL.md"), "utf8"), "before");
+    assert.equal(JSON.parse(readFileSync(lockPath, "utf8")).skills.entry.ref, undefined);
+    assert.equal(existsSync(join(root, "..", ".skill-catchup.lock")), false);
   });
 });
 

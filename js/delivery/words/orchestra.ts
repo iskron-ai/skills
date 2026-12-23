@@ -58,6 +58,10 @@ export interface OrchestraWords {
   leadRow: (realm: string, room: string, invite: number, code: string) => string;
   /** Отказ подъёма назван в деле зова сейчас (#12929). */
   caseRefused: (code: string) => string;
+  /** bb_project_missing: команда, которой человек сам добавит проект копии в bb (#13826). */
+  bbProjectHint: (name: string, root: string) => string;
+  /** bb_host_unknown: file — где bb хранит id своей машины. */
+  bbHostHint: (file: string) => string;
   /** Отказ тем же кодом этой учёткой уже стоит в деле: ни взятия, ни повторного отказа. */
   caseRefusedAlready: (code: string) => string;
   seatEnded: () => string;
@@ -133,6 +137,10 @@ const SENT_RU = (brief: string): string =>
 const SENT_EN = (brief: string): string =>
   `${brief} Address a person whose answer you need only by an ask card in your case (the person's karta and standing, with a recommendation), never by a direct channel message: a person never writes into cases and a channel reply cannot wake a sleeping run, while the card's answer lands in the case and wakes it. Never end a turn on a question to a person or a role without having sent it that way.`;
 
+/** Слово команды, которое человек скопирует в терминал: с пробелом или знаком — в кавычках. */
+const shellWord = (s: string): string =>
+  /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`;
+
 export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
   ru: {
     usage: () =>
@@ -187,6 +195,10 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
     leadRow: (realm, room, invite, code) => `${realm} дело ${room} зов ${invite}: ${code}`,
     caseRefused: (code) => `${code} (отказ назван в деле)`,
     caseRefusedAlready: (code) => `${code} (отказ уже в деле)`,
+    bbProjectHint: (name, root) =>
+      `в bb нет проекта этой копии, добавь его сам: bb project create --name ${shellWord(name)} --root ${shellWord(root)}`,
+    bbHostHint: (file) =>
+      `мост не узнал, какая из машин bb — эта: файла ${file} нет, а bb machine list --json не называет ровно одну; запусти на этой машине приложение bb`,
     seatEnded: () => "seat_ended",
     dormant: (cursor) => `dormant, ждёт после ${cursor || "начала журнала"}`,
     leadNotAdmitted: () =>
@@ -310,6 +322,10 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
     leadRow: (realm, room, invite, code) => `${realm} case ${room} invite ${invite}: ${code}`,
     caseRefused: (code) => `${code} (refused in the case)`,
     caseRefusedAlready: (code) => `${code} (refused in the case already)`,
+    bbProjectHint: (name, root) =>
+      `bb has no project for this checkout, add it yourself: bb project create --name ${shellWord(name)} --root ${shellWord(root)}`,
+    bbHostHint: (file) =>
+      `the bridge does not know which of bb's machines is this one: no file ${file}, and bb machine list --json does not name exactly one; start the bb app on this machine`,
     seatEnded: () => "seat_ended",
     dormant: (cursor) => `dormant, waiting after ${cursor || "journal start"}`,
     leadNotAdmitted: () =>
