@@ -1,5 +1,16 @@
 # Changelog
 
+## [8.39.4](https://github.com/iskron-ai/skills/compare/v8.39.3...v8.39.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **bridge:** при лежащем сервере стучит один мост; три пробы ждут события, а не срока ([#1120](https://github.com/iskron-ai/skills/issues/1120)) ([3c34f73](https://github.com/iskron-ai/skills/commit/3c34f733faf607fccf966470f291030a2e94aa0e))
+* **orchestra:** запуск через bb не теряет взятый зов; догон скиллов закреплён за установщиком ([#1118](https://github.com/iskron-ai/skills/issues/1118)) ([b0796fe](https://github.com/iskron-ai/skills/commit/b0796febda59af09bd6d140d3e8a7f4759c4191c))
+* **skills:** вернуть тексты до [#1116](https://github.com/iskron-ai/skills/issues/1116); механика срезов убрана из скиллов ([#1122](https://github.com/iskron-ai/skills/issues/1122)) ([55cc40a](https://github.com/iskron-ai/skills/commit/55cc40a9985d3c7ab65f9442faea022be6d8d9f1))
+* **skills:** проба держателя и подхват своего имени по молчанию убраны до конца ([#1125](https://github.com/iskron-ai/skills/issues/1125)) ([35947dc](https://github.com/iskron-ai/skills/commit/35947dcd36ac5d6a592878a2c81f104cdbfa5e9d))
+* **skills:** узкий запуск codex exec и тексты о местах снова сходятся с мостом ([#1123](https://github.com/iskron-ai/skills/issues/1123)) ([5f1547c](https://github.com/iskron-ai/skills/commit/5f1547c6ae49baafc583a75b9352451761b48b39))
+
 ## [8.39.3](https://github.com/iskron-ai/skills/compare/v8.39.2...v8.39.3) (2026-12-23)
 
 
