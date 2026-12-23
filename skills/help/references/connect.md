@@ -28,11 +28,16 @@ codex plugin add iskron@iskron
 pi install git:github.com/iskron-ai/skills
 ```
 
-**OpenCode, Antigravity, Cursor и другие** — скиллы одной командой, а подключение доделает сам агент:
+**OpenCode, Antigravity, Cursor и другие** — нужен Node 22+; эти строки кладут мост и скиллы, а подключение доделает сам агент:
 
 ```sh
-npx skills add iskron-ai/skills --all --global
+TAG=$(curl -fsSI https://github.com/iskron-ai/skills/releases/latest | tr -d '\r' | sed -n 's|^[Ll]ocation: .*/releases/tag/||p')
+mkdir -p ~/.iskron-bridge
+curl -fsSL "https://raw.githubusercontent.com/iskron-ai/skills/$TAG/skills/establish-mcp/scripts/iskron.mjs" -o ~/.iskron-bridge/iskron-bridge.mjs
+node ~/.iskron-bridge/iskron-bridge.mjs skills install
 ```
+
+На Windows мост скачивается командами PowerShell из `SETUP.md` (ветка Claude Desktop), последняя строка та же.
 
 Затем в новой сессии агента — словами: «подключи граф Искрона».
 
