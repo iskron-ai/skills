@@ -393,10 +393,9 @@ scene("fault: an unreadable record is refused, not overwritten", "5.1.0", async 
   assert.equal(readFileSync(ledgerPath(s.home), "utf8"), "{");
 });
 
-scene("break: killed at any rename, the next run finishes the set", "5.1.0", async (s) => {
-  mkdirSync(join(s.home, ".gemini", "config"), { recursive: true });
-  // Dies by SIGKILL in place of its n-th rename: every point between two states of the disk.
-  const kill = join(s.home, "kill.mjs");
+/** Dies by SIGKILL in place of its n-th rename: every point between two states of the disk. */
+function killedInstall(home, source, n) {
+  const kill = join(home, "kill.mjs");
   writeFileSync(
     kill,
     `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
@@ -404,6 +403,36 @@ const real = fs.renameSync; let n = Number(process.env.KILL_AT);
 fs.renameSync = (...a) => { if (--n === 0) process.kill(process.pid, "SIGKILL"); return real(...a); };
 syncBuiltinESMExports();`,
   );
+  return install(home, source, { NODE_OPTIONS: `--import ${kill}`, KILL_AT: String(n) });
+}
+
+scene("break: whoever finishes a broken laying calls for rereading", "5.1.0", async (s) => {
+  const [one, two] = ["6.0.0", "6.0.1"].map((v) => release(v));
+  const source = await releaseSource([one, two]);
+  const has = (r, name, path) => snapshot(s.root)[`${name}/${path}`] === r.set[name][path];
+  try {
+    // To the point where the text is already the new one, and only code is left to lay.
+    for (let n = 1; ; n++) {
+      for (const d of [".agents", ".iskron-bridge"])
+        rmSync(join(s.home, d), { recursive: true, force: true });
+      source.latest = one.version;
+      await install(s.home, source);
+      source.latest = two.version;
+      const died = await killedInstall(s.home, source, n);
+      assert.equal(died.signal, "SIGKILL", "no break leaves only code to lay");
+      if (has(two, "entry", "SKILL.md") && has(one, "establish-mcp", "scripts/iskron.mjs")) break;
+    }
+    const got = await install(s.home, source);
+    assert.deepEqual([got.json.written, got.json.reread], [["establish-mcp"], true]);
+    const level = await install(s.home, source);
+    assert.deepEqual([level.json.written, level.json.reread], [[], false]);
+  } finally {
+    await source.stop();
+  }
+});
+
+scene("break: killed at any rename, the next run finishes the set", "5.1.0", async (s) => {
+  mkdirSync(join(s.home, ".gemini", "config"), { recursive: true });
   let points = 0;
   for (const [from, to] of [
     [null, A],
@@ -417,8 +446,7 @@ syncBuiltinESMExports();`,
         await install(s.home, s.source);
       }
       s.source.latest = to.version;
-      const NODE_OPTIONS = `--import ${kill}`;
-      const died = await install(s.home, s.source, { NODE_OPTIONS, KILL_AT: String(n) });
+      const died = await killedInstall(s.home, s.source, n);
       if (died.signal !== "SIGKILL") break;
       points++;
       // Whatever the point, each skill on the disk is one release's or absent, never a mix.

@@ -6,7 +6,12 @@ import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { compareVersions } from "../shared/semver.ts";
-import { readSkillLedger, type SkillRecord, writeSkillLedger } from "../shared/skillledger.ts";
+import {
+  readSkillLedger,
+  type SkillRecord,
+  skillsUnfinished,
+  writeSkillLedger,
+} from "../shared/skillledger.ts";
 import { linksOf } from "../shared/skillroots.ts";
 import { blobHash } from "../shared/skilltree.ts";
 import { type SkillManifest } from "./skillcatchup-manifest.ts";
@@ -23,7 +28,7 @@ export interface Applied {
   adopted: string[];
   /** Changed by the person: left as they are. */
   edited: string[];
-  /** A text an agent reads differs from what stood here. */
+  /** A text an agent reads differs from what stood here, or may: a broken laying was finished. */
   reread: boolean;
 }
 export interface Release {
@@ -90,7 +95,10 @@ export function apply(root: string, release: Release | null, platform: string): 
     clearStages(root);
   }
   done.adopted = plan.adopted.filter((n) => !done.edited.includes(n));
-  const same = !done.written.length && !done.removed.length && !done.adopted.length;
+  const moved = done.written.length + done.removed.length > 0;
+  // What a broken laying had already changed is unknown to the one that finishes it.
+  done.reread ||= moved && skillsUnfinished(ledger);
+  const same = !moved && !done.adopted.length;
   // Level by content: the record keeps the release it names, and nothing is written.
   const keep = same && !done.edited.length && !!ledger?.version;
   if (!release) writeSkillLedger({ version: "", skills: {} });
