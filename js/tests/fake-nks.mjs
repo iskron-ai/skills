@@ -1657,6 +1657,21 @@ export async function startFakeNks(opts = {}) {
           extra,
         );
       }
+      // Карточка правила из st.mind.rules и st.standards.rules — той же формы, что у agentRecords.
+      if (msg.method === "tools/call" && msg.params.name === "iskron_look") {
+        const { realm, node_id } = msg.params.arguments ?? {};
+        const own = ["mind", "@tester/mind"].includes(realm);
+        const rules = (own ? st.mind?.rules : st.standards?.rules) ?? [];
+        const r = rules.find((x) => `#${x.seq}` === node_id || String(x.seq) === node_id);
+        if (r) {
+          const text =
+            `${own ? `📌 ${r.name}` : r.name} (#${r.seq}, phenomenon, v1)\n  ОПИСАНИЕ:\n⟦\n` +
+            `${r.body ?? r.text ?? r.fragment ?? ""}\n⟧\n\n  АТРИБУТЫ:\n  slice: agents` +
+            (r.stage ? `\n  stage: ${r.stage}` : "");
+          const result = { content: [{ type: "text", text }] };
+          return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
+        }
+      }
       // Записи для агентов (граф @nks/nks-dev, #14574): st.agentRecords = [{seq, v, type, holon,
       // slice, stage, body}] — поиск по признаку и карточка узла в форме живых iskron_search и
       // iskron_look (сняты 23.12.2026); agentRecordsRefuse — отказ всех этих чтений.

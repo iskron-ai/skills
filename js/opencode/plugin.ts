@@ -204,13 +204,10 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   );
   const started = startWords(rootSeats, (s) => onboard.prompt(s), closed);
   const rulesOf = createRulesReader({
-    satellite: (s) => half.satellite(s),
     bridgeOf: (s) => half.bridgeOf(s),
     heldRole: (s) => half.held(s)?.place?.karta ?? null,
-    rootOf,
     directoryOf: (s) => archive.directoryOf(s),
     authDir,
-    noSatelliteSlice: (s) => say(W.satelliteNoSlice(s), "info"),
   });
   const hookContext = createHookContext(closed);
   cancelContext = () => {

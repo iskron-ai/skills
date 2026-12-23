@@ -70,9 +70,8 @@
 - `words/usage.ts` — почему расход не лёг в attrs места (`USAGE`).
 - `patterns/mine.ts` — проза сервера в ответе `iskron_case` mine (`MINE_ROW` — строка дела, `MINE_NONE` — дел нет), по ней плагин OpenCode решает, последнее ли дело покинул ведущий субагент; наблюдена только русская форма.
 - `patterns/mind.ts` — проза сервера для подачи правил человека (#9817): признак `personal_mind` readiness (`MIND_PRESENT`, `MIND_MISSING`) и строка выдачи `iskron_search` с группами имени, номера и фрагмента (`MIND_ROW`); наблюдена только русская форма.
-- `words/mindslice.ts` — слова подачи правил человека из mind (`MIND_SLICE`): метка «личное», шапка, хвост с телом по номеру, пусто, личная память не готова, признак не подтверждён, отказ.
+- `stages.ts`, `words/agentrecords.ts` — этапы работы и слова подачи правил по ним (`AGENT_RECORDS`, #14574, #14597).
 - `patterns/cover.ts` — привязка рабочей папки (`COVER.bindingFile`: `.iskron.yaml`, `COVER.registryFile`: `folders.json`, #12877) и прежняя обложка `AGENTS.md` для невидимой авто-трансляции (`COVER.file`, `root`: `iskron`, прежние языковые формы `forms` и `stampShape` чужой поставки, #12884).
-- `words/standards.ts` — слова подачи общих норм кода из контура `kind:standards` рабочего графа (`STANDARDS_SLICE`, #12880, #12887).
 - `patterns/reality.ts` — проза сервера в ответах `look` (`REALITY_NOT_FOUND_RE`) и `history(action="delta")` (`REALITY_DELTA_HEADER_RE`) для охраны `slice:reality` (#12886, #12889).
 - `words/realityguard.ts` — слова отказа не-стюарду на создание и правку узлов `slice:reality` (`REALITY_GUARD`, #12886, #12889).
 - `roles.ts`, `roles-2.ts` — определения десяти стандартных ролей субагентов, включая `oracle-architect`, на языках поставки (`ROLES`, #12948) без пина `model:`, которые `prepare --roles` и `update` проецируют в домашние каталоги Claude Code и OpenCode.

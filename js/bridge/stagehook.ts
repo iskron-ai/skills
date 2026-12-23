@@ -1,18 +1,22 @@
 // The rules of a stage by the harness's hooks (graph @nks/nks-dev, nodes #14597, #14600): Claude
 // Code and Codex ask before a call runs and may stop it; Antigravity tells its shell calls after.
 // The hook is answered by the session whose bridge the same harness process raised; a hook that
-// matches none or several says nothing — a rule told to a neighbour would be lost to its own.
+// matches none says nothing.
 import { isAntigravityClient, isCodexClient } from "../shared/clients.ts";
 import { runIn, sessionCwd, sessionParentPid } from "../shared/scope.ts";
 import type { SeamHookResponse, SeamLifecycleHookRequest } from "../shared/seam.ts";
 import { sessionOfRefs } from "./agy-hook-host.ts";
 import { harnessName } from "./client.ts";
 import { CFG } from "./config.ts";
+import { noteHook } from "./hookproof.ts";
 import type { BridgeSession } from "./session.ts";
-import { noteHooked, type StageAnswer, stageOfHarness } from "./stagegate.ts";
+import { type StageAnswer, stageOfHarness } from "./stagegate.ts";
 
 /** The hook's client waits 300 ms: a colder read is not waited for, and the call goes. */
 const WAIT_MS = 220;
+
+/** Bridge session → the Codex thread its hooks spoke for. */
+const threads = new Map<string, string>();
 
 /** The root session of the harness process above the hook; its subagents' bridges do not count. */
 function sessionAbove(
@@ -31,12 +35,17 @@ function sessionAbove(
         () => !CFG.satellite && ofHarness(harnessName()) && above.has(sessionParentPid()),
       ),
   );
-  // One Codex process holds a bridge per thread: the folder tells them apart.
-  const here =
-    found.length > 1
-      ? found.filter(([, e]) => e.scope && runIn(e.scope, sessionCwd) === req.cwd)
-      : found;
-  return here.length === 1 ? here[0][1] : null;
+  if (found.length < 2) return found[0]?.[1] ?? null;
+  // One Codex process holds a bridge per thread and the hook names the thread, not its bridge: of
+  // those in one folder any will do — the rules are the same — as long as it is the same one next time.
+  const thread = req.session_id ?? "";
+  const here = found.filter(([, e]) => e.scope && runIn(e.scope, sessionCwd) === req.cwd);
+  const taken = here.find(([id]) => threads.get(id) === thread);
+  const [id, engine] = taken ?? here.find(([i]) => !threads.has(i)) ?? [];
+  if (!thread || !id || !engine) return null;
+  for (const k of threads.keys()) if (!engines.has(k)) threads.delete(k);
+  threads.set(id, thread);
+  return engine;
 }
 
 export async function stageHook(
@@ -44,13 +53,14 @@ export async function stageHook(
   attached: (id: string) => boolean,
   req: SeamLifecycleHookRequest,
 ): Promise<Partial<SeamHookResponse>> {
+  noteHook(req);
   const agy = req.harness === "antigravity";
   if (req.harness !== "claude-code" && req.harness !== "codex" && !agy) return {};
+  if (!req.stages) return {};
   const engine = agy ? sessionOfRefs(engines, req) : sessionAbove(engines, attached, req);
   if (!engine?.scope) return {};
   return runIn(engine.scope, async () => {
     if (agy && !isAntigravityClient(harnessName())) return {};
-    noteHooked();
     const cwd = req.cwd ?? null;
     let got: StageAnswer | null = null;
     if (agy) {

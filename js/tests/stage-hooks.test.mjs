@@ -12,7 +12,11 @@ import { BUILT_BRIDGE, BUILT_RITUALS_HOOK } from "./built.mjs";
 import { sleep, textOf, withMux } from "./mux-kit.mjs";
 
 const rule = (seq, stage, body) => ({ seq, holon: "1506", slice: "agents", stage, body });
-const RULES = [rule(71, "push", "Прогони гейт."), rule(72, "edit", "Не длиннее 150 строк.")];
+const RULES = [
+  rule(70, "start", "Читай граф до кода."),
+  rule(71, "push", "Прогони гейт."),
+  rule(72, "edit", "Не длиннее 150 строк."),
+];
 
 /** A hook as the harness runs it: JSON on stdin, this process above it. */
 async function hook(kind, dir, input) {
@@ -49,17 +53,22 @@ for (const [kind, client] of [
         capabilities: {},
         clientInfo: { name: client, version: "1" },
       };
-      const a = await session([], init);
-      assert.ok(!(await a.stand({ realm: "nks-dev", karta: 931, name: "hooked" })).error);
       const of = (event, tool, input) =>
         hook(kind, dir, {
           hook_event_name: event,
           cwd,
+          source: "startup",
           session_id: "s-1",
           tool_name: tool,
           tool_input: input,
           tool_response: { stdout: "", exit_code: 0 },
         });
+      // The start's hook comes before the seat: the seat's answer leaves the calls to their hooks.
+      await of("SessionStart");
+      const a = await session([], init);
+      const seat = textOf(await a.stand({ realm: "nks-dev", karta: 931, name: "hooked" }));
+      assert.match(seat, /Читай граф до кода/);
+      assert.doesNotMatch(seat, /Прогони гейт|150 строк/);
       const push = { command: "git push -u origin fix/x" };
       const first = await of("PreToolUse", "Bash", push);
       assert.equal(first?.permissionDecision, "deny", textOf(first));
@@ -72,3 +81,19 @@ for (const [kind, client] of [
       await sleep(50);
     });
   });
+
+test("no hook has come from this harness process: the rules of its calls go with the seat", async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "stage-hook-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  writeFileSync(join(cwd, ".iskron.yaml"), "graph: nks-dev\nholon: 1506\nagent_role: 931\n");
+  await withMux(async ({ fake, session }) => {
+    fake.state.agentRecords = RULES;
+    const a = await session([], {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "claude-code", version: "1" },
+    });
+    const seat = textOf(await a.stand({ realm: "nks-dev", karta: 931, name: "bare" }));
+    assert.match(seat, /Прогони гейт[\s\S]*150 строк/);
+  });
+});

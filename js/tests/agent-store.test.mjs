@@ -2,9 +2,10 @@
 // read for all the sessions of the machine, a card only for a new or changed node, the former
 // records kept when the graph does not answer.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { createAgentStore } from "../shared/agentstore.ts";
+import { ACTIVE_MODES, createAgentStore } from "../shared/agentstore.ts";
 
 const HOLON = { kind: "holon", realm: "@acme/a", holon: "5" };
 
@@ -148,4 +149,17 @@ test("past the term the former records answer at once, the new ones the next tim
   g.nodes = [{ seq: 3, v: 1, slice: "agents" }];
   now = 500;
   assert.deepEqual(seqs(await store.read(g.call, HOLON)), ["3"]);
+});
+
+// #14515: the server drops the inactive before it cuts the page, so none hides an active record.
+test("a search names the active modes, by the server's own words", async () => {
+  const { enums } = JSON.parse(
+    readFileSync(new URL("../../fixtures/surface.json", import.meta.url), "utf8"),
+  );
+  for (const [key, csv] of Object.entries(ACTIVE_MODES))
+    for (const mode of csv.split(",")) assert.ok(enums[key].includes(mode), `${key}: ${mode}`);
+  const asked = [];
+  const call = async (_name, args) => (asked.push(args), { text: "" });
+  await createAgentStore().read(call, { kind: "holon", realm: "@a/b", holon: "1" });
+  assert.ok(asked.length && asked.every((a) => a.volitive_mode === ACTIVE_MODES.volitive_mode));
 });

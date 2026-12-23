@@ -27,6 +27,8 @@ export interface StageAsk {
   given: Given;
   limit?: number;
   startKriya?: "body" | "name";
+  /** Told of the sources the graph did not give whole. */
+  onUnread?: (sources: Source[]) => void;
 }
 
 export interface StageWord {
@@ -109,6 +111,8 @@ export function createFeed(store: AgentStore, now: () => number = Date.now): Fee
         ...(o.mind ? [{ kind: "mind", realm: o.mind } as const] : []),
       ];
       const read = await Promise.all(sources.map((s) => store.read(o.call, s)));
+      const unread = sources.filter((s) => store.partial(s));
+      if (unread.length) o.onUnread?.(unread);
       const seen = new Set<string>();
       const all = read
         .flatMap((r) => r ?? [])

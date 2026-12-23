@@ -5,8 +5,14 @@
 import { MIND_ROW, tool } from "../delivery/index.ts";
 import { AGENTS_SLICE, FORMER_AGENTS_SLICES } from "../delivery/stages.ts";
 import { type AgentRecord, recordOf, type RecordSource, touchedOf } from "./agentrecords.ts";
-import { ACTIVE_MODES } from "./holonslice.ts";
 import type { MindCall } from "./mindslice.ts";
+
+/** The other modes of each axis: the server drops the inactive before it cuts the page (#14515). */
+export const ACTIVE_MODES = {
+  epistemic_mode: "pratyakshita,anumita,pramanita,kalpita",
+  ontic_mode: "vartamana,anagata",
+  volitive_mode: "chanda,adhimoksha,upeksha",
+};
 
 export interface Source {
   kind: RecordSource;
@@ -20,6 +26,8 @@ export interface Source {
 
 export interface AgentStore {
   read: (call: MindCall, source: Source) => Promise<AgentRecord[] | null>;
+  /** The last read of the source was not whole: some of its records are not here. */
+  partial: (source: Source) => boolean;
 }
 
 const PAGE = 100;
@@ -140,9 +148,13 @@ export function createAgentStore(
     return e.records;
   }
 
+  const keyOf = (s: Source): string =>
+    [s.kind, s.realm, s.holon ?? "", s.own ? "own" : "all"].join("\n");
+
   return {
+    partial: (s) => entries.get(keyOf(s))?.whole === false,
     async read(call, s) {
-      const key = [s.kind, s.realm, s.holon ?? "", s.own ? "own" : "all"].join("\n");
+      const key = keyOf(s);
       let e = entries.get(key);
       if (!e) {
         e = {

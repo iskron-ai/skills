@@ -39,6 +39,8 @@ interface HookInput {
   tool_response?: unknown;
   transcript_path?: unknown;
   stop_hook_active?: unknown;
+  session_id?: unknown;
+  agent_id?: unknown;
 }
 
 function readInput(): HookInput {
@@ -165,6 +167,8 @@ export async function runCodexHook(argv: string[]): Promise<void> {
       cwd: dir,
       source: typeof input.source === "string" ? input.source : "startup",
       ...(event !== "Stop" && event !== "SessionEnd" ? { ancestors: ancestors() } : {}),
+      ...(input.agent_id ? {} : { stages: true }),
+      ...(typeof input.session_id === "string" ? { session_id: input.session_id } : {}),
       ...(lang ? { lang } : {}),
       ...(userPrompt !== undefined ? { user_prompt: userPrompt } : {}),
       ...(toolName ? { tool_name: toolName } : {}),

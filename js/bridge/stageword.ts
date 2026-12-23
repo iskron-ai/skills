@@ -1,0 +1,187 @@
+// One word of a stage for this session (graph @nks/nks-dev, node #14597): whose folder, whose mind,
+// which stages are told here, and what was given already. The gate (stagegate.ts), the hooks
+// (stagehook.ts) and the start (stagestart.ts) all ask here.
+import { COVER } from "../delivery/index.ts";
+import type { Stage } from "../delivery/stages.ts";
+import { createFeed, type StageWord } from "../shared/agentfeed.ts";
+import { createGiven } from "../shared/agentgiven.ts";
+import { createAgentStore, type Source } from "../shared/agentstore.ts";
+import { findBindingUpward } from "../shared/binding.ts";
+import { isAntigravityClient, isCodexClient } from "../shared/clients.ts";
+import { findOwnMind, type MindCall, resolveMindListedRealm } from "../shared/mindslice.ts";
+import { scoped, sessionCwd, sessionParentPid } from "../shared/scope.ts";
+import { BRIDGE_STAGES, CALL_STAGES, declaredStages } from "../shared/stagecan.ts";
+import { retryingReads } from "../shared/transient.ts";
+import { callTool } from "./call.ts";
+import { hasSettings, isNarrowOracle } from "./capabilities.ts";
+import { harnessName } from "./client.ts";
+import { CFG } from "./config.ts";
+import { awaitHello } from "./hold.ts";
+import { H } from "./holdstate.ts";
+import { hasHook } from "./hookproof.ts";
+import { withFullCapMindCall } from "./ownmind.ts";
+import { apiRealmList } from "./realmapi.ts";
+import { canonRealm } from "./realms.ts";
+import { log } from "./streams.ts";
+import { state } from "./transport.ts";
+
+/** One for all the sessions of the daemon: a term's read is made once (#11351). */
+const feed = createFeed(createAgentStore());
+/** A call waits for a cold read no longer than this; the read goes on for the next one. */
+const WAIT_MS = 4000;
+const HELLO_MS = 4000;
+/** Late-bound: call.ts sits in an import cycle and is not yet defined while this module loads. */
+const call: MindCall = retryingReads((name, args) => callTool(name, args));
+
+export const S = scoped(() => ({
+  given: createGiven(),
+  halted: new Set<Stage>(),
+  /** Stages with records that wait for the next answer. */
+  waiting: new Set<Stage>(),
+  /** The start was given to this session. */
+  started: false,
+  /** A narrow session's first oracle answer has asked for the start. */
+  oracled: false,
+  mind: null as string | null,
+}));
+
+/** A restored context starts the count anew; the start then rides the next answer by itself. */
+export function forgetStages(): void {
+  S.given.forget();
+  S.halted.clear();
+  S.waiting.clear();
+  if (S.started) S.waiting.add("start");
+  S.started = false;
+}
+
+/** The stages told in this session; a record of any other goes with the start. */
+function told(): ReadonlySet<Stage> {
+  const name = harnessName();
+  const agy = isAntigravityClient(name);
+  const codex = isCodexClient(name);
+  // Codex names no subagent call to its hooks; Antigravity's show finished shell commands only.
+  const unseen: Stage[] = agy ? ["edit", "subagent"] : codex ? ["subagent"] : [];
+  const harness = agy ? "antigravity" : codex ? "codex" : name;
+  // A satellite's calls are not told: its hooks name the process of the root session.
+  const calls =
+    !CFG.satellite && hasHook(harness, sessionParentPid())
+      ? CALL_STAGES.filter((s) => !unseen.includes(s))
+      : declaredStages(state.initParams);
+  // A narrow session speaks to a human and leaves a case through the secretary, not by these tools.
+  return new Set<Stage>([...(isNarrowOracle() ? (["start"] as const) : BRIDGE_STAGES), ...calls]);
+}
+
+/** The folder of the session: as the harness named it, else at the stand, else the bridge's own. */
+function place(named?: string | null): { realm: string; holon: string } | null {
+  const cwd = named || H.standCwd || sessionCwd();
+  const bound = cwd ? findBindingUpward(cwd, { ...COVER, noMigrate: true }, CFG.authDir) : null;
+  const { graph, holon } = bound?.data ?? {};
+  if (!graph || !holon) return null;
+  return { realm: resolveMindListedRealm(canonRealm(graph) || graph), holon };
+}
+
+const handleOf = (address: string): string | null =>
+  /^@([A-Za-z0-9_.-]+):/.exec(address)?.[1] ?? null;
+
+/** The account's handle from this seat's own address; a seat without one — null. */
+async function ownHandle(): Promise<string | null> {
+  if (H.door?.address) return handleOf(H.door.address);
+  const name = state.standing?.name ?? "";
+  const hello = (await awaitHello(HELLO_MS)) as { standings?: { standing?: unknown }[] } | null;
+  const named = (hello?.standings ?? [])
+    .map((s) => (typeof s.standing === "string" ? s.standing : ""))
+    .find((a) => a === name || a.endsWith(`:${name}`));
+  return handleOf(H.door?.address ?? named ?? "");
+}
+
+/** The human's own graph, established once a session; none — null; not established — throws. */
+async function ownMind(): Promise<string | null> {
+  if (S.mind) return S.mind;
+  if (hasSettings()) S.mind = await findOwnMind(call, { cacheKey: S });
+  else if (CFG.satellite) {
+    // A satellite has no settings tools (#12111): the handle is on its seat, the list — the api's.
+    const handle = await ownHandle();
+    if (!handle) return null;
+    const list = async () => {
+      const api = await apiRealmList();
+      if (!("text" in api)) return null;
+      const structured = { action: "list", realms: api.refs.map((ref) => ({ ref })) };
+      return { text: api.text, structured };
+    };
+    S.mind = await findOwnMind(call, { cacheKey: S, handle, list });
+  } else
+    S.mind = await withFullCapMindCall(
+      (c) => findOwnMind(retryingReads(c), { cacheKey: S }),
+      "stand-slice",
+    );
+  return S.mind;
+}
+
+/** Before the start has established it, a seat's own handle names the graph. */
+const mindAtHand = (): string | null => {
+  const handle = handleOf(H.door?.address ?? "");
+  return S.mind ?? (handle ? `@${handle}/mind` : null);
+};
+
+export interface Asked {
+  stage: Stage;
+  cwd?: string | null;
+  waitMs?: number;
+  limit?: number;
+}
+export interface Answered {
+  word: StageWord | null;
+  /** Holons the graph did not give, and whether the human's graph is among the unread. */
+  unread: { holons: string[]; mind: boolean } | null;
+  /** The human has no own graph. */
+  absent: boolean;
+}
+
+export async function wordOf(a: Asked): Promise<Answered> {
+  const at = place(a.cwd);
+  const start = a.stage === "start";
+  const none: Answered = { word: null, unread: null, absent: false };
+  // An unbound folder has no stages: the human's own records all go with the start.
+  if (!at && !start) return none;
+  const read = async (): Promise<Answered> => {
+    let missed = false;
+    let absent = false;
+    const mind = start
+      ? await ownMind()
+          .then((m) => ((absent = !m), m))
+          .catch(() => ((missed = true), null))
+      : mindAtHand();
+    let sources: Source[] = [];
+    const word = await feed.word({
+      call,
+      place: at,
+      mind,
+      stage: a.stage,
+      can: at ? told() : new Set<Stage>(["start"]),
+      given: S.given,
+      limit: a.limit,
+      onUnread: (s) => (sources = s),
+    });
+    const holons = sources.flatMap((s) => (s.kind === "mind" ? [] : (s.holon ?? [])));
+    const unread = { holons, mind: missed || sources.some((s) => s.kind === "mind") };
+    return { word, unread: holons.length || unread.mind ? unread : null, absent };
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<Answered>(
+    (r) =>
+      (timer = setTimeout(
+        () => r({ ...none, unread: { holons: at ? [at.holon] : [], mind: start } }),
+        a.waitMs ?? WAIT_MS,
+      )),
+  );
+  const got = await Promise.race([read().catch(() => none), late]);
+  clearTimeout(timer);
+  if (got.word) {
+    S.given.note(got.word.laid);
+    log(`stage ${a.stage}: ${got.word.laid.length} record(s) given, ${got.word.left} left`);
+  }
+  if (got.word?.left || (start && got.unread)) S.waiting.add(a.stage);
+  else S.waiting.delete(a.stage);
+  if (start && got.word) S.started = true;
+  return got;
+}
