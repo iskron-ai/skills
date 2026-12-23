@@ -1,12 +1,12 @@
-// A bb launch that failed after its call was taken (graph @nks/nks-dev, #13826): the queue no
+// A launch that failed after its call was taken (graph @nks/nks-dev, #14522): the queue no
 // longer hands the call out, so the row itself is what a later tact launches again. A failed
 // `bb thread spawn` may still have made its thread (a lost answer): bb's own list is asked first
 // (orchestra-bb-threads.ts) — a thread found is adopted, an unread list launches nothing. The
 // repeat passes a fresh raise's own gates against the descriptions of this tact: an admission
 // withdrawn refuses the row, a full limit waits. After LAUNCH_TRIES failures, or near the api's
 // own return of an unseated take as a new call (10 min, #12746), the row is refused too: its tree
-// goes, its slot is free, the case is told (refuseTaken). Only a lost answer whose list never
-// reads stays in ambiguity, as a spawn timeout does.
+// goes, its slot is free, the case is told (refuseTaken). An unread bb thread list keeps the
+// row in ambiguity at the bound, as a spawn timeout does.
 import { ORCHESTRA } from "../delivery/index.ts";
 import { devOracleCapabilities } from "../shared/dev-oracle.ts";
 import { words } from "../shared/lang.ts";
@@ -72,27 +72,42 @@ async function relaunch(
   if ("id" in made && made.id) {
     const at = new Date().toISOString();
     const { bin } = past;
-    const provider = past.provider!,
-      project = past.project!;
+    const provider = past.provider ?? "",
+      project = past.project ?? "";
     r.bb = { provider, project, ...(bin ? { bin } : {}), thread: made.id, dispatched_at: at };
     r.at = at;
     r.state = "launched";
     delete r.why;
     delete r.relaunch;
+    delete r.launch_unclear;
     writeRuns(authDir, runs);
     return "launched (bb_thread_found)";
   }
-  if ("id" in made) delete past.unsure; // bb's whole list says there is no thread
+  if ("id" in made) {
+    delete past.unsure; // bb's whole list says there is no thread
+    delete r.launch_unclear;
+  } else if (past.unsure || (isBb && made.code === "bb_threads_unreadable")) {
+    r.launch_unclear = true;
+  }
   writeRuns(authDir, runs);
   const last = r.why && refusable(r.why) ? r.why : isBb ? "bb_spawn_failed" : "launch_failed";
   if (past.fails >= LAUNCH_TRIES || Date.now() - Date.parse(past.taken) > TAKE_MS) {
-    if (!past.unsure) return refuseRun(authDir, runs, key, last);
+    if (!past.unsure && !("code" in made && made.code === "bb_threads_unreadable"))
+      return refuseRun(authDir, runs, key, last);
     r.state = "ambiguity";
+    r.launch_unclear = true;
     writeRuns(authDir, runs);
     return `${last}, bb_threads_unreadable`;
   }
   if (!g.led.includes(r.realm)) return "outside_boundary";
-  const got = await admit(authDir, runs, key, g, seen);
+  const got = await admit(
+    authDir,
+    runs,
+    key,
+    g,
+    seen,
+    isBb && "code" in made && made.code === "bb_threads_unreadable",
+  );
   if ("own" in got) {
     if ("code" in made) return unlaunched(authDir, runs, key, made.code);
     r.at = new Date().toISOString();
@@ -101,7 +116,6 @@ async function relaunch(
       const narrow = narrowBriefMode(devOracleCapabilities(r.worktree, authDir));
       return launchBb(authDir, runs, key, got.own, spec, got.project ?? "", narrow);
     }
-    if (isBb || spec) return refuseRun(authDir, runs, key, "harness_not_offered");
     const outcome = await launchAdmitted(authDir, runs, key, got.own, gone);
     if (r.state === "preparing" && r.relaunch && r.relaunch.fails >= LAUNCH_TRIES)
       return refuseRun(authDir, runs, key, r.why ?? "launch_failed");
@@ -110,6 +124,8 @@ async function relaunch(
   }
   if (got.code === "limit_reached") return got.code;
   // A thread that may exist keeps the row until the list is read: no refusal over a live agent.
+  if (isBb && "code" in made && made.code === "bb_threads_unreadable")
+    return unlaunched(authDir, runs, key, made.code);
   if (past.unsure && "code" in made) return unlaunched(authDir, runs, key, made.code);
   if (unanswered(got.code)) {
     const result = unlaunched(authDir, runs, key, got.code);

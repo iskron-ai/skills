@@ -1,6 +1,8 @@
 // Re-admit a taken call against this tact's launcher, role, checkout and tree.
 import { realpathSync } from "node:fs";
 
+import { execRuntime } from "./exec-launch.ts";
+import { execHost } from "./exec-preflight.ts";
 import { bbGate, type BbSeen } from "./orchestra-bb-gate.ts";
 import { dshCheckout } from "./orchestra-dsh-gate.ts";
 import type { Launcher } from "./orchestra-launcher-types.ts";
@@ -11,6 +13,7 @@ import { resolveInvite } from "./orchestra-resolve.ts";
 import type { Run } from "./orchestra-runs.ts";
 import { readyTree } from "./orchestra-tree-check.ts";
 import { sameTreePath, treePath } from "./orchestra-tree-path.ts";
+import { unresolvedLaunch } from "./orchestra-unclear.ts";
 
 export const waiting = (r: Run): boolean =>
   r.state === "preparing" && !!r.relaunch && !r.bb && !r.dsh && !r.terminal && !r.exec;
@@ -21,16 +24,23 @@ export async function admit(
   key: string,
   g: RelaunchGates,
   seen: BbSeen,
+  noTake = false,
 ): Promise<{ own: Launcher; project?: string } | { code: string; hint?: string }> {
   const r = runs[key];
   const roleWhy = await g.role({ ...r });
   if (roleWhy) return { code: roleWhy };
-  const running = Object.fromEntries(Object.entries(runs).filter(([, x]) => !waiting(x)));
+  const running = Object.fromEntries(
+    Object.entries(runs).filter(
+      ([other, x]) => other !== key && (!waiting(x) || unresolvedLaunch(x)),
+    ),
+  );
   const resolved = resolveInvite({ ...r }, g.ls, running);
   if ("code" in resolved)
     return resolved.code.endsWith("_elsewhere") ? { code: "launcher_host_moved" } : resolved;
   const { own } = resolved;
   const offer = own.harnesses[r.harness];
+  const wasBb = r.relaunch?.provider !== undefined && r.relaunch?.project !== undefined;
+  if (wasBb !== !!offer.bb) return { code: "harness_not_offered" };
   const home = !!homeOf(own, r.realm, r.karta);
   let worktree: string;
   let project: string | undefined;
@@ -40,12 +50,16 @@ export async function admit(
     worktree = gate.worktree;
     project = gate.project;
   } else if (offer.dsh || offer.headless) {
-    const gate = await dshCheckout(own, (offer.dsh ?? offer.headless)!, { ...r }, g.canon);
+    const spec = offer.dsh ?? offer.headless;
+    if (!spec) return { code: "harness_not_offered" };
+    const gate = await dshCheckout(own, spec, { ...r }, g.canon);
     if ("code" in gate) return gate;
     worktree = gate.worktree;
   } else {
     const ready = await orcaReady();
     if (ready) return { code: ready };
+    if (offer.exec && !execHost(own.host)) return { code: "exec_host_unverified" };
+    if (offer.exec && !(await execRuntime())) return { code: "exec_runtime_unverified" };
     const checkouts = await orcaCheckouts();
     if (typeof checkouts === "string") return { code: checkouts };
     const got = checkoutFor(own, r.repository, checkouts, homeOf(own, r.realm, r.karta));
@@ -57,6 +71,7 @@ export async function admit(
   if (!(await readyTree(authDir, key, r, source))) return { code: "tree_identity_unverified" };
   const uncovered = await coverRefusal(r.worktree, r.realm, r.karta, g.canon, home);
   if (uncovered) return { code: uncovered };
+  if (noTake) return { own, project };
   const notOurs = await g.take(r.realm, r.room, r.invite);
   if (notOurs) return { code: notOurs };
   return { own, project };

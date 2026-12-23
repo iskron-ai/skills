@@ -10,7 +10,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { ASKS_PER_TACT, markAbsent, ROWS_PER_TACT } from "../bridge/orchestra-reap-absent.ts";
+import {
+  ASKS_PER_TACT,
+  markAbsent,
+  markHolds,
+  ROWS_PER_TACT,
+} from "../bridge/orchestra-reap-absent.ts";
 import { heldBy } from "../bridge/orchestra-reap-held.ts";
 import {
   cli,
@@ -67,6 +72,30 @@ const STOPPING = {
   reaped: "reap_exhausted",
   reap_tries: 3,
 };
+
+test("absent: an unseated unclear launch keeps its slot until the process is known gone", async () => {
+  const r = row({
+    state: "ambiguity",
+    standing_id: undefined,
+    terminal_absent: "now",
+    launch_unclear: true,
+  });
+  assert.equal(markHolds(r, {}), false);
+  let asks = 0;
+  await markAbsent(
+    { [DEAD]: r },
+    undefined,
+    async () => {
+      asks++;
+      return "stale";
+    },
+    undefined,
+    {},
+  );
+  assert.equal(asks, 0);
+  assert.equal(r.terminal_absent, undefined);
+  assert.equal(markHolds({ ...r, terminal_absent: "now", closed: "client_exited" }, {}), true);
+});
 
 test("absent: an unreadable holder is read only once across all rows", async () => {
   let reads = 0;

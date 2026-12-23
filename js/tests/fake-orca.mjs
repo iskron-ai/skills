@@ -210,6 +210,26 @@ if (args[0] === "worktree" && args[1] === "show") {
   process.exit(0);
 }
 appendFileSync(process.env.FAKE_ORCA_LOG, JSON.stringify(args) + "\n");
+if (
+  args[0] === "agent" &&
+  process.env.FAKE_ORCA_REFUSE_ONCE &&
+  existsSync(process.env.FAKE_ORCA_REFUSE_ONCE)
+) {
+  unlinkSync(process.env.FAKE_ORCA_REFUSE_ONCE);
+  refuse("selector_not_found", "x");
+}
+if (args[0] === "agent" && process.env.FAKE_ORCA_REFUSE_HANDLE) {
+  if (process.env.FAKE_ORCA_REFUSE_BANNER) process.stdout.write("notice\n");
+  process.stdout.write(
+    JSON.stringify({
+      ok: false,
+      error: { code: "selector_not_found" },
+      result: { outcome: { kind: "terminal", handle: "term_fake" } },
+      _meta: { runtimeId: "rt_fake" },
+    }),
+  );
+  process.exit(1);
+}
 // FAKE_ORCA_REFUSE=<code> — the launch is refused as 1.4.258 refuses it (#9966).
 if (args[0] === "agent" && process.env.FAKE_ORCA_REFUSE) refuse(process.env.FAKE_ORCA_REFUSE, "x");
 if (args[0] === "agent" && process.env.FAKE_ORCA_ERROR_TEXT) {

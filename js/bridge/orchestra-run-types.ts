@@ -172,6 +172,8 @@ export interface Run {
   state: RunState;
   at: string;
   why?: string;
+  /** Launch may have started, even if a later observer replaces why. */
+  launch_unclear?: boolean;
   /** The refusal code named in the call's case after the take (#12929): never named again. */
   case_refused?: string;
   /** The lasting end (#11556): its class, when it was first seen terminal, and `why` as it was

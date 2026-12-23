@@ -12,10 +12,12 @@ import { bindTerminal } from "./orchestra-orca-bind.ts";
 import { orcaSeesTree } from "./orchestra-orca-seen.ts";
 import { homeLine, homeOf } from "./orchestra-raise-gates.ts";
 import { orcaLocal } from "./orchestra-reap-absent.ts";
+import { refuseRun } from "./orchestra-relaunch-refuse.ts";
 import { type Run, writeRuns } from "./orchestra-runs.ts";
 import { unlaunched } from "./orchestra-unlaunched.ts";
 
-/** Orca's terminal can fail to submit a longer one-line prompt (#9966). */
+/** Observed on OpenCode 2.2.7 under Orca: a 439-character line was pasted unsent, ~230 were
+ * sent (#9966) — the ordinary launch refuses a longer line rather than paste it. */
 export const BRIEF_MAX = 220;
 
 export function launchPrompt(run: Run, own: Launcher, narrow?: NarrowBriefMode): string {
@@ -40,7 +42,10 @@ export async function launchAdmitted(
   const bridged = dsh ?? headless;
   const narrow = narrowBriefMode(devOracleCapabilities(run.worktree, authDir));
   const prompt = launchPrompt(run, own, narrow);
-  if (!exec && !bridged && !bb && prompt.length > BRIEF_MAX) return "brief_too_long";
+  if (!exec && !bridged && !bb && prompt.length > BRIEF_MAX) {
+    delete run.relaunch;
+    return refuseRun(authDir, runs, key, "brief_too_long");
+  }
   if (bb) return launchBb(authDir, runs, key, own, bb, bbProject ?? "", narrow);
   if (bridged)
     return launchBridged(
@@ -74,14 +79,20 @@ export async function launchAdmitted(
     const why = gone?.gone ? "caller_gone_before_launch" : (unseen ?? "orca_tree_unseen");
     return unlaunched(authDir, runs, key, why, undefined, why !== "caller_gone_before_launch");
   }
+  // Whether this very call could reach only the local Orca — its terminal is asked about there.
   const local = orcaLocal();
   const got = await orcaLaunch(launchArgv(run.harness, run.worktree, run.model, prompt));
+  if (got.outcome === "failed" && got.why?.startsWith("launch_refused_") && !got.handle) {
+    delete run.relaunch;
+    return refuseRun(authDir, runs, key, got.why);
+  }
   if (got.handle) run.terminal = got.handle;
   if (got.handle && local) run.orca_local = true;
   if (got.runtime) run.runtime = got.runtime;
   if (got.prompt) run.prompt = got.prompt;
   if (got.receipt) run.receipt = got.receipt;
   run.state = got.outcome === "ok" ? "launched" : "ambiguity";
+  if (run.state === "ambiguity") run.launch_unclear = true;
   if (got.outcome === "failed") {
     run.why = got.why;
   } else if (got.why) run.why = got.why;

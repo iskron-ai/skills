@@ -144,7 +144,7 @@ export function leadAct(
       // raising (never written — out of this view's delta), out of sight again after it.
       for (const [key, r] of frozen) runs[key] ??= r;
       try {
-        // A bb launch that failed after its take goes again by its own row, before any new call.
+        // A launch that never started goes again by its own row, before any new call.
         const gates = { ls: launchers, role, canon, take, led };
         said.push(...(await relaunchRuns(authDir, runs, gates, unread, gone)));
         said.push(

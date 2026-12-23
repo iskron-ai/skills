@@ -107,6 +107,7 @@ export async function launchBb(
   }
   if (res.code === "timeout" || res.code === 0 || target.standing_id) {
     target.state = "ambiguity";
+    target.launch_unclear = true;
     target.why =
       res.code === "timeout"
         ? "bb_spawn_timeout"
