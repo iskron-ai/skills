@@ -41,6 +41,7 @@ import { freshBearer, refreshFilePat } from "./hot-config.ts";
 import { foldInto } from "./journal-fold.ts";
 import { handleDaemonHook } from "./lifecycle-hook-host.ts";
 import { openOrchestra, orchestraLeading, orchestraServe } from "./orchestra.ts";
+import { leaveOrchestra } from "./orchestra-leave.ts";
 import { seatNotify } from "./orchestra-notify-seat.ts";
 import { flushRefusals } from "./orchestra-refusal-store.ts";
 import { pauseForHandover } from "./pauserecord.ts";
@@ -167,6 +168,7 @@ export async function daemonMain(argv: string[]): Promise<void> {
     log(`handing over to ${to}: ${why} — ${sessions.size} session(s)`);
     // Thin bridges wait for the successor instead of raising a daemon themselves.
     for (const so of sockets) writeFrame(so, { t: "handover", why });
+    answering.add(leaveOrchestra()); // a tact in flight ends before the successor rises (#14533)
     await drainEngines(); // drain active calls across all sessions before starting HANDOFF_MS (#13220)
     beginHandover(why);
     // A satellite with a live thin bridge is paused, not ended (pauserecord.ts); one whose
@@ -374,10 +376,8 @@ export async function daemonMain(argv: string[]): Promise<void> {
     }
   }
   log(`listening ${seamSocketPath(authDir)}${successor ? " (successor)" : ""}`);
-  // The orchestration door (bridge/orchestra-door.ts): on, off, status, step; no daemon — refusal.
-  // It listens with the seam. The tact reads the api BESIDE THE CHANNEL with the daemon's bearer:
-  // a live session's channel, else the freshest hold record; neither — "" and refusal, never mcp url
-  // (live probe 2026-10-20: api beside the channel answers, mcp origin does not).
+  // The orchestration door (orchestra-door.ts) listens with the seam. The tact reads the api beside
+  // the channel (live session's, else the freshest hold record's; neither — refusal), never mcp url.
   try {
     const serve = orchestraServe(authDir, {
       mcp: (): string => cfg.serverUrl,

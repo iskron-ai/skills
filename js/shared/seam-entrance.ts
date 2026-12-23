@@ -72,7 +72,11 @@ interface LockBody {
 }
 
 export type FileLock =
-  | { held: true; release(): void }
+  | {
+      held: true;
+      release(): void;
+      /** false — another took it over meanwhile */ owned(): boolean;
+    }
   | {
       held: false;
       /** held by a live process — null; otherwise why the lock cannot be taken */ fault:
@@ -110,8 +114,9 @@ const readLock = (path: string): LockBody | null => {
 export function takeFileLock(path: string, staleMs: number): FileLock {
   const token = `${process.pid}-${randomBytes(8).toString("hex")}`;
   const body = JSON.stringify({ pid: process.pid, token, started_at: Date.now() });
+  const owned = (): boolean => readLock(path)?.token === token;
   const release = () => {
-    if (readLock(path)?.token === token) {
+    if (owned()) {
       try {
         unlinkSync(path);
       } catch {}
@@ -133,13 +138,13 @@ export function takeFileLock(path: string, staleMs: number): FileLock {
     }
   };
   try {
-    if (claim()) return { held: true, release };
+    if (claim()) return { held: true, release, owned };
     const held = readLock(path);
     if (held && ownPidAlive(held.pid) && Date.now() - held.started_at < staleMs)
       return { held: false, fault: null, holder: { pid: held.pid, started_at: held.started_at } };
     const mistake = carryAwayStale(path, held?.token);
     if (mistake) return { held: false, fault: mistake.putBack ? null : mistake.word };
-    return claim() ? { held: true, release } : { held: false, fault: null };
+    return claim() ? { held: true, release, owned } : { held: false, fault: null };
   } catch (e) {
     return { held: false, fault: `${path}: ${(e as Error).message}` };
   }
