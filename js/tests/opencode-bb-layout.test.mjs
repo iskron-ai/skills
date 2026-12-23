@@ -66,7 +66,7 @@ test("in a BB thread: a taken call prompts nothing, the words after it come as o
   assert.ok(text.startsWith(`[iskron · @nks/nks-dev · ${ME} (#931)]\n\n📬 Тебе в делах\n`), text);
   assert.match(text, /№7 «Стенд» \[20\.\.23\]\n\[21\][^]*\n\[23\]/, text);
   assert.match(text, /🔇 фоном \(тебе 0\): №7 \+2 \(since 19\)/, text);
-  assert.ok(!text.includes("карточек") && !text.includes("iskron_case("), text);
+  assert.ok(!text.includes("карточек"), text);
   assert.ok(marked(text) && !quiet(text), "the turn's end knows it for a frame");
 });
 

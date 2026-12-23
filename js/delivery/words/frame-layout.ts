@@ -1,5 +1,6 @@
 // Слова раскладки кадра по секциям (ядро shared/frame-layout.ts; граф @nks/nks-dev, #14555).
 import type { Lang } from "../lang.ts";
+import { tool } from "../protocol.ts";
 
 export interface VimarshaFacts {
   seq: number;
@@ -15,7 +16,7 @@ export interface FrameLayoutWords {
   urgent: () => string;
   /** Секция прочего адресованного месту. */
   yours: () => string;
-  /** Строка неадресованного: cases — куски backgroundCase через запятую. */
+  /** Строка неадресованного: cases — куски backgroundCase через запятую; подсказка чтения — одна на пачку (#14590). */
   background: (cases: string) => string;
   backgroundCase: (label: string, n: number, since: number | null) => string;
   /** Метка реального усечения: сколько знаков не вошло и откуда читать историю дела. */
@@ -29,7 +30,8 @@ export const FRAME_LAYOUT: Readonly<Record<Lang, FrameLayoutWords>> = {
   ru: {
     urgent: () => "⚡ Человек / ждёт ответа",
     yours: () => "📬 Тебе в делах",
-    background: (cases) => `🔇 фоном (тебе 0): ${cases}`,
+    background: (cases) =>
+      `🔇 фоном (тебе 0): ${cases} — дочитать: ${tool("case")}(action="history", room, since)`,
     backgroundCase: (label, n, since) =>
       `${label} +${n}${since === null ? "" : ` (since ${since})`}`,
     cut: (rest, since) => `… [+${rest} зн.${since === null ? "" : `, since=${since}`}]`,
@@ -40,7 +42,8 @@ export const FRAME_LAYOUT: Readonly<Record<Lang, FrameLayoutWords>> = {
   en: {
     urgent: () => "⚡ Human / awaits an answer",
     yours: () => "📬 To you in cases",
-    background: (cases) => `🔇 background (yours 0): ${cases}`,
+    background: (cases) =>
+      `🔇 background (yours 0): ${cases} — to read: ${tool("case")}(action="history", room, since)`,
     backgroundCase: (label, n, since) =>
       `${label} +${n}${since === null ? "" : ` (since ${since})`}`,
     cut: (rest, since) => `… [+${rest} chars${since === null ? "" : `, since=${since}`}]`,

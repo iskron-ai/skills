@@ -95,7 +95,7 @@ test("no envelope noise: the graph is named in the head alone, no history call, 
   const a = { ...word(48), my_open_cards: cards() };
   const text = layoutText([a, inCase(progress(12), 8)]);
   assert.ok(!text.includes("realm="), text);
-  assert.ok(!text.includes("iskron_case("), text);
+  assert.equal(times(text, "iskron_case("), 1, "one hint how to read, for the whole wake");
   assert.ok(!text.includes("карточек"), text);
   const foreign = layoutText([a, inCase(progress(12), 8, "@other/graph")]);
   assert.equal(times(foreign, 'realm="@other/graph"'), 1, foreign);
@@ -277,6 +277,7 @@ test("frames given for their snapshot alone are never shown", () => {
     const all = Array.from({ length: 25 }, (_, i) =>
       word(100 + i, `тело-${100 + i} ${"я".repeat(2000)}`),
     );
+    all[0].my_open_cards = cards();
     all[24].my_open_cards = cards(cardOf(inCase(ask(41)), "свежая"));
     const { text } = staleBatch(all, () => false);
     assert.equal((text.match(/тело-\d+/g) ?? []).length, 20, "the batch's limit holds");
@@ -293,4 +294,9 @@ test("one case in two sections is named once; two cases keep their labels", () =
   assert.equal(times(one, "№7"), 1, one);
   const two = layoutText([question, word(61), inCase(progress(5), 8)]);
   assert.equal(times(two, "№7"), 2, two);
+});
+
+test("no snapshot in any frame is said as unknown, a zero is not said", () => {
+  assert.match(layoutText([word(48)]), /карточек к тебе без ответа: неизвестно/);
+  assert.doesNotMatch(layoutText([{ ...word(48), my_open_cards: cards() }]), /карточек/);
 });

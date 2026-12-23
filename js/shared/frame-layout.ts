@@ -145,7 +145,7 @@ function vimarshaLine(f: Frame): string {
  * The seat's own graph is in the head and not repeated by each card.
  */
 function cardLines(carrier: Frame | null, shown: readonly Frame[], realm: string): string {
-  if (!carrier) return "";
+  if (!carrier) return openCardsText({}); // no snapshot is not a zero: it says «unknown» (#14591)
   const cards = openCards(carrier.my_open_cards);
   if (!cards) return openCardsText(carrier);
   if (!cards.count) return "";
@@ -160,8 +160,11 @@ function cardLines(carrier: Frame | null, shown: readonly Frame[], realm: string
 /** The text of one wake over all its frames; "" — nothing to say (a hello with no open card). */
 export function layoutText(all: readonly Frame[], o: LayoutOptions = {}): string {
   const frames = uniqueFrames(all.filter((f) => f.type !== "hello"));
-  const carrier = freshestCards([...(o.cards ?? []), ...all]);
+  // Of equal times the last wins, so the given ones keep their order and stand last.
+  const given = new Set(o.cards ?? []);
+  const carrier = freshestCards([...all.filter((f) => !given.has(f)), ...given]);
   if (!frames.length) {
+    if (!carrier) return "";
     const open = cardLines(carrier, [], seatOf(all).realm);
     return open && [headOf(seatOf(all)), open].filter(Boolean).join("\n\n");
   }
