@@ -5,6 +5,7 @@ import { narrowBriefMode } from "../shared/mediator-lifecycle.ts";
 import { bbTitle } from "./orchestra-bb-title.ts";
 import { BRIEF_MAX, launchAdmitted, launchPrompt } from "./orchestra-launch-admitted.ts";
 import type { Launcher } from "./orchestra-launchers.ts";
+import type { LaunchPass } from "./orchestra-pass.ts";
 import { coverRefusal, homeOf } from "./orchestra-raise-gates.ts";
 import { type Run, writeRuns } from "./orchestra-runs.ts";
 import { type Take } from "./orchestra-take.ts";
@@ -15,6 +16,7 @@ export { BRIEF_MAX } from "./orchestra-launch-admitted.ts";
 
 export async function startRun(
   authDir: string,
+  pass: LaunchPass,
   row: Record<string, unknown>,
   own: Launcher,
   repository: string,
@@ -97,5 +99,5 @@ export async function startRun(
       : undefined;
     return unlaunched(authDir, runs, key, "caller_gone_before_launch", by, false);
   }
-  return launchAdmitted(authDir, runs, key, own, gone, bbProject);
+  return launchAdmitted(authDir, pass, runs, key, own, gone, bbProject);
 }

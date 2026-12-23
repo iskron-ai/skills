@@ -10,10 +10,12 @@ import { dshCheckout } from "./orchestra-dsh-gate.ts";
 import { dormantShare } from "./orchestra-dsh-reinvite.ts";
 import type { Launcher, Launchers } from "./orchestra-launchers.ts";
 import { type CheckoutOf, orcaCheckouts, orcaReady } from "./orchestra-orca.ts";
+import { type DefaultScope, outsideDefault, passNew } from "./orchestra-pass.ts";
 import { checkoutFor, coverRefusal, homeOf } from "./orchestra-raise-gates.ts";
-import { resolveInvite } from "./orchestra-resolve.ts";
+import { namedHere, resolveInvite } from "./orchestra-resolve.ts";
 import { type Run, runKey } from "./orchestra-runs.ts";
 import { startRun } from "./orchestra-start.ts";
+import { stoodOf } from "./orchestra-stood.ts";
 import { type Take } from "./orchestra-take.ts";
 import { unclearLaunch } from "./orchestra-unclear.ts";
 
@@ -28,6 +30,9 @@ export async function raiseRows(
   runs: Record<string, Run>,
   canon: (name: string) => Promise<string | null>,
   role: (row: Row) => Promise<string | null>,
+  /** Only the default switched the orchestrator on: its graphs, and a call that names no launcher of
+   * this machine and fits none is passed by without a word (#14646); null — the person's word. */
+  scope: DefaultScope,
   gone?: { gone: boolean },
   take?: Take,
   /** A refusal before the take named in the call's case (#12929): the tact line's code. */
@@ -40,6 +45,7 @@ export async function raiseRows(
   let bbVersionSaid = false;
   for (const source of start) {
     if (gone?.gone) break;
+    if (outsideDefault(source, scope)) continue;
     const realm = String(source.realm),
       room = String(source.room),
       invite = Number(source.invite);
@@ -57,9 +63,10 @@ export async function raiseRows(
       await no("launch_unclear");
       continue;
     }
+    const unasked = !!scope && !namedHere(source, ls);
     const roleWhy = await role(source);
     if (roleWhy) {
-      await no(roleWhy);
+      if (!unasked) await no(roleWhy);
       continue;
     }
     // Homes narrow the choice by who reaches the call's repository as the launch would — Orca's
@@ -75,6 +82,9 @@ export async function raiseRows(
         if ("bin" in br) bb.projects = await bbProjects(br.bin);
       }
     }
+    const stood = homes
+      ? await stoodOf(ls, realm, String(source.repository ?? "").trim(), canon)
+      : null;
     const reach = (l: Launcher, repository: string): boolean =>
       typeof checkoutFor(
         l,
@@ -83,11 +93,16 @@ export async function raiseRows(
           ? orca
           : l.adapter === "bb" && typeof bb.projects === "object"
             ? bb.projects.checkouts
-            : () => ({ code: "no_checkout" }),
+            : (stood?.(l) ?? (() => ({ code: "no_checkout" }))),
       ) === "string";
     const resolved = resolveInvite(source, ls, runs, homes ? reach : undefined);
     if ("code" in resolved) {
-      await no(resolved.code);
+      if (!unasked) await no(resolved.code);
+      continue;
+    }
+    const may = passNew(resolved.row, ls, scope);
+    if ("code" in may) {
+      if (!unasked) await no(may.code);
       continue;
     }
     if (resolved.choice) said.push(w().leadRow(realm, room, invite, resolved.choice));
@@ -95,6 +110,7 @@ export async function raiseRows(
     const start = async (repo: string, tree: string, bbProject?: string): Promise<string> => {
       const got = await startRun(
         authDir,
+        may.pass,
         row,
         own,
         repo,

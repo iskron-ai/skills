@@ -43,10 +43,12 @@ export { REPO_SIGNS } from "./patterns/reposigns.ts";
 export { SAT_LOGIN_RE, SAT_OLD_FLAG_RE } from "./patterns/satprobe.ts";
 export { LAYOUT_LABEL, SECTIONS } from "./patterns/sections.ts";
 export {
+  APP_DIR,
   BRIDGE_FILE,
   BRIDGE_NAME,
   BRIDGE_SKILL,
   CLIENTS,
+  COMMAND,
   CONNECTOR_PATTERN,
   DEFAULT_SERVER_URL,
   DSH_PROFILE,
@@ -56,6 +58,7 @@ export {
   HOME_BRIDGE_FILE,
   HOME_DIR,
   HOOKS_SECTION,
+  INSTALL_LEDGER_FILE,
   OPENCLAW_SESSION_KEY,
   PI_EXTENSION_FILE,
   PLUGIN_COPY_FILE,
@@ -129,11 +132,13 @@ export { HEARING, type HearingWords } from "./words/hearing.ts";
 export { HINTS, type HintWords } from "./words/hints.ts";
 export { HOLD, type HoldWords } from "./words/hold.ts";
 export { HOLON_SLICE, type HolonSliceWords } from "./words/holonslice.ts";
+export { INSTALL, type InstallWords, type RefusalCode, type StepCode } from "./words/install.ts";
 export { LAUNCH, type LaunchWords } from "./words/launch.ts";
 export { LEAD, type LeadWords } from "./words/leads.ts";
 export { LEAVE, type LeaveWords } from "./words/leave.ts";
 export { LINE_LIMIT, type LineCut, type LineLimitWords } from "./words/linelimit.ts";
 export { LISTEN, type ListenWords } from "./words/listen.ts";
+export { LOGIN, type LoginWords } from "./words/login.ts";
 export { LOST, type LostWords } from "./words/lostplaces.ts";
 export { MACHINE_STATUS, type MachineStatusWords } from "./words/machinestatus.ts";
 export { MCP_ENTRY } from "./words/mcpentry.ts";
@@ -154,6 +159,7 @@ export { OPENCODE_KEEP, type OpencodeKeepWords } from "./words/opencode-keep.ts"
 export { ORACLE_WORDS, type OracleToolWords } from "./words/oracle.ts";
 export { type NarrowBriefMode, ORCHESTRA, type OrchestraWords } from "./words/orchestra.ts";
 export { OWNER, type OwnerWords } from "./words/owner.ts";
+export { PERSON, type PersonWords } from "./words/person.ts";
 export { PI, type PiWords } from "./words/pi.ts";
 export { PLACES, type PlacesWords } from "./words/places.ts";
 export { PLUGIN, type PluginWords } from "./words/plugin.ts";

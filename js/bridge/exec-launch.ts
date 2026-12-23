@@ -7,6 +7,7 @@ import { execHost, execRuntime, parseOrca } from "./exec-preflight.ts";
 import { newAttempt, receiptFor } from "./exec-receipt.ts";
 import type { ExecSpec } from "./exec-spec.ts";
 import { orcaCheckouts, run } from "./orchestra-orca.ts";
+import type { LaunchPass } from "./orchestra-pass.ts";
 import { type Run, writeRuns } from "./orchestra-runs.ts";
 import { readyTree } from "./orchestra-tree-check.ts";
 export { execRuntime } from "./exec-preflight.ts";
@@ -43,6 +44,7 @@ export function importAttempt(r: Run, authDir: string): void {
 
 export async function launchExec(
   authDir: string,
+  _pass: LaunchPass,
   runs: Record<string, Run>,
   key: string,
   host: string | null,

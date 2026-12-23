@@ -123,8 +123,12 @@ async function standingsRoute(st, req, res, p, authed, { json, body, wsFrame }) 
   });
   if (!authed) return (json(res, 401, { error: "unauthorized" }), true);
   // orders_stop_answer {status, body}: a seat on no channel is answered so (the orchestrator's probes).
-  if (m[2] && st.orders.stopAnswer && !seatOf(st, id))
-    return (json(res, st.orders.stopAnswer.status, st.orders.stopAnswer.body), true);
+  // Its `delay` (ms): the order is taken at once and answered so much later.
+  if (m[2] && st.orders.stopAnswer && !seatOf(st, id)) {
+    const { status, body: said, delay } = st.orders.stopAnswer;
+    if (delay) await new Promise((r) => setTimeout(r, delay));
+    return (json(res, status, said), true);
+  }
   if (!seatOf(st, id)) return (json(res, 410, { error: "standing ended" }), true);
   if (m[2] && req.method === "POST") {
     if (st.orders.routeMissing) return (json(res, 404, { error: "not found" }), true);

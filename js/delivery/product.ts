@@ -58,6 +58,13 @@ export const SKILL_SET = "iskron-ai/skills";
 export const SKILL_MANIFEST_FILE = "skills-manifest.json";
 /** Учёт положенных мостом скиллов — файл в доме моста (#14570). */
 export const SKILL_LEDGER_FILE = "skills.json";
+/** Учёт остального положенного — моста, команды, плагина, ролей, правок PATH (#14570). */
+export const INSTALL_LEDGER_FILE = "install.json";
+
+/** Команда в PATH — для человека; агентам, хукам и записям MCP её не дают (#14570). */
+export const COMMAND = PRODUCT;
+/** Каталог приложения Windows под `%LOCALAPPDATA%\Programs`: `Iskron`. */
+export const APP_DIR = `${PRODUCT[0].toUpperCase()}${PRODUCT.slice(1)}`;
 
 /** Плагин Claude Code и Codex: `<имя>@<маркетплейс>`; имя MCP-записи — то же имя продукта. */
 export const PLUGIN_NAME = PRODUCT;

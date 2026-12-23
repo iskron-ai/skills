@@ -9,12 +9,16 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 
 import { observeExec } from "../bridge/exec-exit.ts";
+import { passNew } from "../bridge/orchestra-pass.ts";
 import { LIVE, readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 import { BRIEF_MAX, startRun } from "../bridge/orchestra-start.ts";
 import { prepareTree } from "../bridge/orchestra-tree.ts";
 import { ORCHESTRA, SPAWN_LINE } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { fixture } from "./tree-fixture.mjs";
+
+/** The person's word: no scope of the default (bridge/orchestra-pass.ts). */
+const { pass: PASS } = passNew({}, null, null);
 
 async function api(t, answer, orders = () => []) {
   const stops = [];
@@ -191,7 +195,17 @@ test("brief: a line past the paste limit is refused before any tree or run", asy
     harness: "opencode",
     model: "m",
   };
-  const why = await startRun("/nonexistent", row, own, "repo", "/nonexistent", runs, "k", null);
+  const why = await startRun(
+    "/nonexistent",
+    PASS,
+    row,
+    own,
+    "repo",
+    "/nonexistent",
+    runs,
+    "k",
+    null,
+  );
   assert.equal(why, "brief_too_long");
   assert.deepEqual(runs, {});
 });

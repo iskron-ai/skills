@@ -2,13 +2,15 @@
 // case №4050): fold the raised tape into the registry, read the complete demands snapshot, settle
 // closed stops (our own and someone else's stop on demand of our seat — orchestra-foreign.ts),
 // extinguish empty compositions of our own launches, raise what the human's
-// launcher descriptions answer. A graph the tact or the snapshot did not read is held alone —
+// launcher descriptions answer — those the machine lacks are written first (orchestra-autoreg.ts).
+// A graph the tact or the snapshot did not read is held alone —
 // no call of it raised, no stop of it ordered — and the fully read graphs are led (#8202); an
 // error of no graph acts on nothing; without the machine's consent nothing is raised or
 // extinguished.
 import { ORCHESTRA, type OrchestraWords } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import type { OpenOrder } from "./demand-rows.ts";
+import { registerDefaults } from "./orchestra-autoreg.ts";
 import { bindParents } from "./orchestra-bb-parents.ts";
 import { archiveEndedBb } from "./orchestra-bb-proc.ts";
 import { readDemands, type TactInvites } from "./orchestra-demands.ts";
@@ -16,6 +18,7 @@ import { dormantFromEnds, stepDormant } from "./orchestra-dsh-dormant.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
 import { bindOwnSeats } from "./orchestra-headless-seat.ts";
 import { readLaunchers } from "./orchestra-launchers.ts";
+import type { DefaultScope } from "./orchestra-pass.ts";
 import { closeEnded, expireLaunches, foldTape, quench, settleStops } from "./orchestra-quench.ts";
 import { raiseRows } from "./orchestra-raise.ts";
 import { reapOwn } from "./orchestra-reap.ts";
@@ -42,6 +45,7 @@ export function leadAct(
   admitted: boolean,
   held: Held = noHeld,
   seats?: () => SeatHolder[],
+  scope: Promise<DefaultScope> = Promise.resolve(null),
 ): TactAct {
   // Without consent the tape is not folded, so its cursors hold: the signals of our own
   // launches wait for the consent's return instead of being lost (#7514, #8202).
@@ -132,6 +136,8 @@ export function leadAct(
         said.push(w().leadNoLaunchers((e as Error).message));
         return said;
       }
+      if (gone?.gone) return said;
+      said.push(...(await registerDefaults(authDir, mcpUrl, token, launchers)));
       for (const r of launchers.refused)
         said.push(w().leadDescription(r.what, r.code, r.nodes?.join(", ")));
       const canon = realmCanon(base, token);
@@ -145,7 +151,7 @@ export function leadAct(
       for (const [key, r] of frozen) runs[key] ??= r;
       try {
         // A launch that never started goes again by its own row, before any new call.
-        const gates = { ls: launchers, role, canon, take, led };
+        const gates = { ls: launchers, role, canon, take, led, scope: await scope };
         said.push(...(await relaunchRuns(authDir, runs, gates, unread, gone)));
         said.push(
           ...(await raiseRows(
@@ -155,6 +161,7 @@ export function leadAct(
             runs,
             canon,
             role,
+            gates.scope,
             gone,
             take,
             caseRefuser(account, post, authDir, base),
