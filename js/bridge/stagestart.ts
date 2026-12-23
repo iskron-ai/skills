@@ -15,7 +15,9 @@ export async function startLines(o: Omit<Asked, "stage"> = {}): Promise<string[]
   const got = await wordOf({ waitMs: START_MS, ...o, stage: "start" });
   return [
     ...(got.word ? [got.word.text] : before && !got.unread ? [W.repeated()] : []),
-    ...(got.unread ? [W.unread(got.unread.holons, got.unread.mind)] : []),
+    ...(got.unread
+      ? [W.unread(got.unread.holons.map((h) => `#${h}`).join(", "), got.unread.mind)]
+      : []),
     ...(got.absent && !CFG.satellite && !before ? [W.absent()] : []),
   ];
 }

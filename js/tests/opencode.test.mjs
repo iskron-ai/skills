@@ -525,6 +525,8 @@ test("the plugin asks the bridge for response fields in its handshake and declar
           "compact-counts": { version: 1 },
           // its wakes close with the missed hints (#6751): the bridge-local key, never the server's
           "iskron/hints-wake": {},
+          // the stages of work its calls are told by (#14597): the rest go with the start
+          stages: { calls: ["branch", "edit", "push", "merge", "subagent"] },
         },
       },
       JSON.stringify(seen),

@@ -101,7 +101,10 @@ async function ownMind(): Promise<string | null> {
   else if (CFG.satellite) {
     // A satellite has no settings tools (#12111): the handle is on its seat, the list — the api's.
     const handle = await ownHandle();
-    if (!handle) return null;
+    if (!handle) {
+      log("the satellite's seat address has no handle — the human's rules are not read for it");
+      return null;
+    }
     const list = async () => {
       const api = await apiRealmList();
       if (!("text" in api)) return null;

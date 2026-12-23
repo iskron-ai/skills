@@ -104,7 +104,7 @@ test("an own mind without rules says nothing", async (t) => {
 
 test("a refused read is named and the seat stands", async (t) => {
   const { b } = await up(t, { mind: { refuse: "Ошибка: поиск недоступен" } });
-  assert.equal(sliceIn(await stood(b)), W.unread([], true));
+  assert.equal(sliceIn(await stood(b)), W.unread("", true));
 });
 
 // #12076, #12081.

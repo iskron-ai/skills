@@ -173,7 +173,7 @@ test("a root start names the human's graph it could not read", async (t) => {
   try {
     oc.create("soft-root");
     const r = await oc.turn("soft-root", "go");
-    assert.ok(r.system.includes(W.unread([], true)), `${r.system}\n${oc.said()}`);
+    assert.ok(r.system.includes(W.unread("", true)), `${r.system}\n${oc.said()}`);
   } finally {
     await oc.stop();
   }
