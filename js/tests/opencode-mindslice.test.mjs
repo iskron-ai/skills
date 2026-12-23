@@ -166,25 +166,29 @@ test("a root keeps the start's rules in every request, its creation heard or not
 });
 
 // A bridge older than the plugin does not know the question (observed on LAB with 8.41.1).
-test("a bridge that refuses the question of the rules is named, once", async () => {
-  const { files, env } = lay("old-bridge");
-  writeFileSync(`${files.reply}.stage`, "__ERROR__Method not found");
-  const rec = await plugin(env);
-  try {
-    await until(() => rec.tools().has("iskron_channel"), "the server's tools", 8000);
-    await rec.call("iskron_channel", { action: "connect" }, "s-old");
-    const pid = Number(readFileSync(files.log, "utf8").trim().split(/\s+/)[1]);
-    appendFileSync(
-      `${files.events}.${pid}`,
-      JSON.stringify({ kind: "held", automatic: false, key: "k-old", place: PLACE }) + "\n",
-    );
-    await until(() => rec.said().includes("мост держит место k-old"), "held");
-    assert.ok((await rec.context("s-old")).includes(W.noAnswer()));
-    assert.ok(!(await rec.context("s-old")).includes(W.noAnswer()));
-  } finally {
-    await rec.stop();
-  }
-});
+for (const [how, reply] of [
+  ["passes the question on", "__OLD__"],
+  ["refuses it", "__ERROR__Method not found"],
+])
+  test(`a bridge that does not know the question of the rules is named, once: ${how}`, async () => {
+    const { files, env } = lay(`old-bridge-${reply.length}`);
+    writeFileSync(`${files.reply}.stage`, reply);
+    const rec = await plugin(env);
+    try {
+      await until(() => rec.tools().has("iskron_channel"), "the server's tools", 8000);
+      await rec.call("iskron_channel", { action: "connect" }, "s-old");
+      const pid = Number(readFileSync(files.log, "utf8").trim().split(/\s+/)[1]);
+      appendFileSync(
+        `${files.events}.${pid}`,
+        JSON.stringify({ kind: "held", automatic: false, key: "k-old", place: PLACE }) + "\n",
+      );
+      await until(() => rec.said().includes("мост держит место k-old"), "held");
+      assert.ok((await rec.context("s-old")).includes(W.noAnswer()));
+      assert.ok(!(await rec.context("s-old")).includes(W.noAnswer()));
+    } finally {
+      await rec.stop();
+    }
+  });
 
 // The bridge lays what it could not give now with a later tool answer: the return is not held.
 test("a compaction whose rules the bridge did not give still returns the role", async () => {

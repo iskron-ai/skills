@@ -23,10 +23,9 @@ export async function rulesBy(
   o: { dir?: string | null; authDir?: string; seatedRole?: string | null } = {},
 ): Promise<string> {
   const ask = { phase: "start", cwd: o.dir, limit: SYSTEM_BYTES, whole: true };
-  // A bridge older than this plugin refuses the question: said aloud, not passed in silence.
   const got = (await bridge
     .request(method("stage"), ask, { timeoutMs: RULES_MS })
-    .catch(() => ({ text: words(AGENT_RECORDS).noAnswer() }))) as { text?: unknown };
+    .catch(() => null)) as { text?: unknown } | null;
   const role = o.seatedRole?.replace(/^#/, "");
   const bound = role && o.dir ? findBindingUpward(o.dir, COVER, o.authDir) : null;
   const steward = String(bound?.data.agent_role ?? "").replace(/^#/, "");
@@ -38,7 +37,9 @@ export async function rulesBy(
     mig && COVER.bindingFile
       ? words(COVER_MIGRATE).notice(COVER.bindingFile, COVER.file, mig.dropped.join(", "))
       : null;
-  const rules = typeof got.text === "string" ? got.text : null;
+  // A bridge older than this plugin passes the question on to the server and brings no text of its
+  // own: said aloud, not passed in silence.
+  const rules = typeof got?.text === "string" ? got.text : words(AGENT_RECORDS).noAnswer();
   return [migWord, rules].filter(Boolean).join("\n\n");
 }
 

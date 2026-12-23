@@ -435,7 +435,7 @@ process.stdin.on("data", (chunk) => {
         }, 20);
       }
     } else if (msg.method === "iskron/stage") {
-      // Слово этапа (#14597): текст — файл `${FB_REPLY}.stage`; «__ERROR__…» — отказ; нет — пусто.
+      // Слово этапа (#14597): текст — файл `${FB_REPLY}.stage`; «__ERROR__…» — отказ; «__OLD__» — ответ моста, который вопроса не знает; нет — пусто.
       if (process.env.FB_CALLS)
         appendFileSync(
           process.env.FB_CALLS,
@@ -445,7 +445,8 @@ process.stdin.on("data", (chunk) => {
       const text = existsSync(file) ? readFileSync(file, "utf8") : "";
       if (text.startsWith("__ERROR__"))
         send({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: text.slice(9) } });
-      else ok(msg.id, text ? { text } : {});
+      else if (text === "__OLD__") ok(msg.id, { ok: true });
+      else ok(msg.id, { text });
     } else if (msg.method === "iskron/realm") {
       // A graph's name as the bridge's table names it (js/bridge/realmask.ts); unknown — as given.
       const realm = String(msg.params?.realm ?? "").trim();
