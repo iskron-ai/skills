@@ -218,7 +218,10 @@ test("a call refused before it left is resent", async (t) => {
   const reply = await within(r.ask(3), 10000, "refused");
   assert.equal(reply.result?.content?.[0]?.text, "answer");
   assert.equal(r.oracle.length, 1, "the resend reached the gateway");
-  assert.match(r.stderr(), /ECONNREFUSED|ConnectionRefused/);
+  // The journal is another pipe: it may land after the answer.
+  const refused = /ECONNREFUSED|ConnectionRefused/;
+  for (let i = 0; i < 50 && !refused.test(r.stderr()); i++) await sleep(20);
+  assert.match(r.stderr(), refused);
 });
 
 test("a client key the gateway would not take is replaced by the bridge's, aloud", async (t) => {

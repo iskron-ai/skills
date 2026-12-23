@@ -25,10 +25,6 @@
 
 - `models.ts` — прокси моделей и рабочие настройки Спутника (#1772, #12953, #13171): `GET /models/v1/models` (`listModels` → `ModelsList`), `POST /models/v1/chat/completions` (`completeChat` → `ChatCompletion`), `GET /models/v1/me/companion` (`myCompanion` → `CompanionProfile`).
 
-Область `money` (`/money/v1`):
-
-- `money.ts` — расход и биллинг учётки (`nks-api 0.231.0`, #13163 v5, №6540 [34]): `GET /money/v1/me/usage?expand=service` (`myServiceUsage` → `ServiceUsage`, срез `by_service.items[]` по службам `oracle`, `secretary` и др. со встроенными и `byok_*` токенами).
-
 Область `people` (`/people/v1`):
 
 - `people.ts` — `GET /people/v1/whoami` (`whoami` → id учётки), без заголовка графа.

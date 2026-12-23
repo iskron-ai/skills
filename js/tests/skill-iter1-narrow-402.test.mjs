@@ -455,7 +455,7 @@ test("completeWithTier skips remaining platform models on 402, falls back to per
   );
 });
 
-test("full 402 (local and upstream iskron_oracle / iskron_collab) fetches GET /money/v1/me/usage?expand=service and formats human BYOK + subscription guidance (#13163 v5, #13192, №6540 [34])", async (t) => {
+test("full 402 (local and upstream iskron_oracle / iskron_collab) tells the ways on shortly, without a usage breakdown, once an episode (#13190 v8, #13192)", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iskron-402-auth-"));
   const cwd = mkdtempSync(join(tmpdir(), "iskron-402-cwd-"));
   t.after(() => {
@@ -467,65 +467,13 @@ test("full 402 (local and upstream iskron_oracle / iskron_collab) fetches GET /m
     "graph: '@nks/nks-dev'\nholon: '1506'\nagent_role: '931'\n",
   );
 
-  let planMode = "free";
   let usageRequests = 0;
   const api = createServer(async (req, res) => {
     for await (const _ of req) {
       /* drain */
     }
     res.setHeader("content-type", "application/json");
-    if (req.method === "GET" && req.url === "/api/money/v1/me/usage?expand=service") {
-      // Observed /money/v1/me/usage?expand=service contract (nks-api 0.231.0 #13195 v1, #13163 v5, #1377):
-      usageRequests++;
-      res.end(
-        JSON.stringify({
-          plan: planMode,
-          by_service: {
-            items:
-              planMode === "paid"
-                ? [
-                    {
-                      service: "oracle",
-                      tokens_in: 120_000,
-                      tokens_out: 30_000,
-                      amount: "12.50",
-                      byok_tokens_in: 40_000,
-                      byok_tokens_out: 10_000,
-                    },
-                    {
-                      service: "secretary",
-                      tokens_in: 60_000,
-                      tokens_out: 15_000,
-                      amount: "0.25",
-                      byok_tokens_in: 5_000,
-                      byok_tokens_out: 0,
-                    },
-                  ]
-                : planMode === "zero"
-                  ? []
-                  : [
-                      {
-                        service: "oracle",
-                        tokens_in: 14_000,
-                        tokens_out: 4_000,
-                        amount: 0,
-                        byok_tokens_in: 0,
-                        byok_tokens_out: 0,
-                      },
-                      {
-                        service: "secretary",
-                        tokens_in: 7_000,
-                        tokens_out: 2_000,
-                        amount: 0,
-                        byok_tokens_in: 0,
-                        byok_tokens_out: 0,
-                      },
-                    ],
-          },
-        }),
-      );
-      return;
-    }
+    if (req.url?.startsWith("/api/money/")) usageRequests++;
     if (req.method === "GET" && req.url?.startsWith("/api/models/v1/me/companion")) {
       res.end(
         JSON.stringify({
@@ -558,36 +506,17 @@ test("full 402 (local and upstream iskron_oracle / iskron_collab) fetches GET /m
   });
   const apiBase = `http://127.0.0.1:${api.address().port}/api`;
 
-  function assertHumanGuidance(
-    text,
-    expectedOracleTokens,
-    expectedSecretaryTokens,
-    expectByokNote,
-  ) {
-    assert.ok(
-      text.includes(expectedOracleTokens),
-      `expected oracle tokens ${expectedOracleTokens} in:\n${text}`,
-    );
-    assert.ok(
-      text.includes(expectedSecretaryTokens),
-      `expected secretary tokens ${expectedSecretaryTokens} in:\n${text}`,
-    );
-    if (expectByokNote) {
-      assert.match(text, /оплачено по своему ключу/);
-    }
-    assert.doesNotMatch(text, /(?:~|,\s*)0\s*₽|0\s*₽\s*·\s*свой ключ|за\s+0\s*₽\s+встроенного/);
-    assert.match(text, /Оракул памяти/);
-    assert.match(text, /Секретарь дел/);
-    assert.match(text, /когнитивн/i);
+  function assertHumanGuidance(text) {
     assert.match(text, /\/me\/billing\?tab=plans/);
     assert.match(text, /\/me\/billing\?tab=pay/);
     assert.match(text, /\/me\/providers/);
     assert.match(text, /\/me\/companion#byok/);
     assert.match(text, /BYOK/);
+    assert.doesNotMatch(text, /0\s*₽/);
     assert.doesNotMatch(text, /at completeWithTier|Error:\s+deepseek/i);
   }
 
-  // 1. Local 402 (free plan usage snapshot).
+  // 1. Local 402.
   const localFake = await startFakeNks({ pat: PAT });
   t.after(async () => {
     await localFake.stop();
@@ -609,29 +538,25 @@ test("full 402 (local and upstream iskron_oracle / iskron_collab) fetches GET /m
     clientInfo: { name: "local-402-probe", version: "0" },
   });
 
-  planMode = "free";
   const localOracle = await localBridge.call("tools/call", {
     name: "iskron_oracle",
     arguments: { realm: REALM, what: "Обзор", why: "старт задачи" },
   });
   assert.equal(localOracle.result?.isError, true);
-  // 14_000 + 4_000 = 18 000; 7_000 + 2_000 = 9 000
-  assertHumanGuidance(textOf(localOracle), "18 000", "9 000", false);
+  assertHumanGuidance(textOf(localOracle));
+  assert.match(
+    textOf(localOracle),
+    /@z\.ai\/glm-5\.3-flash/,
+    "the chosen model's refusal is named",
+  );
 
-  // 2. Local 402 (paid plan usage snapshot with BYOK tokens included).
-  planMode = "paid";
+  // 2. The next 402 of the same episode: one line.
   const localCollab = await localBridge.call("tools/call", {
     name: "iskron_collab",
     arguments: { realm: REALM, what: "Сводка дел" },
   });
   assert.equal(localCollab.result?.isError, true);
-  // oracle: 120k + 30k + 40k + 10k = 200 000; secretary: 60k + 15k + 5k + 0 = 80 000
-  assertHumanGuidance(textOf(localCollab), "200 000", "80 000", true);
-  assert.match(textOf(localCollab), /< 1 ₽/);
-  assert.ok(
-    usageRequests >= 2,
-    `expected /money/v1/me/usage?expand=service calls, got ${usageRequests}`,
-  );
+  assert.match(textOf(localCollab), /уже сказано/);
 
   // 3. Upstream 402 from nks-mcp advertising iskron_oracle and iskron_collab.
   const upDir = mkdtempSync(join(tmpdir(), "iskron-up-402-auth-"));
@@ -678,23 +603,15 @@ test("full 402 (local and upstream iskron_oracle / iskron_collab) fetches GET /m
     arguments: { realm: REALM, what: "Обзор", why: "старт" },
   });
   assert.equal(upOracle.result?.isError, true);
-  assertHumanGuidance(textOf(upOracle), "200 000", "80 000", true);
+  assertHumanGuidance(textOf(upOracle));
 
   const upCollab = await upBridge.call("tools/call", {
     name: "iskron_collab",
     arguments: { realm: REALM, what: "Сводка дел" },
   });
   assert.equal(upCollab.result?.isError, true);
-  assertHumanGuidance(textOf(upCollab), "200 000", "80 000", true);
-
-  // 4. Zero-usage window: graceful branch without invented numbers.
-  planMode = "zero";
-  const zeroAns = await upBridge.call("tools/call", {
-    name: "iskron_oracle",
-    arguments: { realm: REALM, what: "Обзор", why: "старт" },
-  });
-  assert.equal(zeroAns.result?.isError, true);
-  assertHumanGuidance(textOf(zeroAns), "0 токенов", "0 токенов", true);
+  assert.match(textOf(upCollab), /уже сказано/);
+  assert.equal(usageRequests, 0, "no usage is read for a refusal");
 });
 
 test("dsh plugin in narrow mode emits oracleStart + narrow DSH tail (never telling model to load raw iskron door), blocks hidden skills on tools/pre-execute, and emits oracleCompact (#13185)", async (t) => {

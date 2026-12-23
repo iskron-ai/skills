@@ -19,7 +19,7 @@ import { setupChannel } from "./channel.ts";
 import { setupCommands } from "./commands.ts";
 import { createCompaction } from "./compaction.ts";
 import { setupContextGate } from "./context-gate.ts";
-import { directWord, standDirect } from "./direct.ts";
+import { directWord, readsHidden, standDirect } from "./direct.ts";
 import { idleHalf, type Listed } from "./half.ts";
 import { createHalts } from "./halts.ts";
 import { createHookContext } from "./hook-context.ts";
@@ -260,13 +260,13 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   } catch (e) {
     say(W.launchDown((e as Error).message), "error");
   }
-
+  const capsOf = (s: string): string | undefined => half.profileOf(s) ?? rites.capsOf(s);
   // A compacted session with a seat keeps its role (compaction.ts).
   const compaction = createCompaction({
     placeOf: (s) => half.held(s)?.place ?? null,
     closed,
     slice: (s) => rulesOf(s, true),
-    capsOf: (s) => half.profileOf(s) ?? rites.capsOf(s),
+    capsOf,
     say,
   });
   cancelCompaction = () => compaction.sweep();
@@ -294,9 +294,9 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
           }
           if (spawnStarts.has(sid)) half.finishSeat(sid);
           const ready = hookContext.take(sid, req.messages);
-          const direct = directWord(req.tools);
+          const direct = await directWord(req.tools, () => readsHidden(sid, rootOf, capsOf));
           // A word laid by two prompts of one request goes into it once (#9654).
-          for (const text of new Set(direct ? [...ready.words, direct] : ready.words))
+          for (const text of new Set([...ready.words, ...direct]))
             req.system.push({ type: "text", text });
           spawnStarts.delivered(sid, ready.words);
           // Counts wake no turn; take them only when their own root actually requests a model.
