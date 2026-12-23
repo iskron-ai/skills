@@ -156,6 +156,25 @@ test("an ownerless platform invite is not rejected by the unclear-launch gate", 
   assert.doesNotMatch(r.out, /launch_unclear/);
 });
 
+test("a returned authorless invite is blocked even beside an ended prior run", async (t) => {
+  const o = await leading(t, { env: { FAKE_ORCA_PROMPT_DELIVERY: "none" } });
+  await o.queue([invite(9, GOOD)]);
+  await o.step();
+  const f = join(o.dir, "run", "orchestra-runs.json");
+  const registry = JSON.parse(readFileSync(f, "utf8"));
+  const { tree, terminal, runtime, launch_unclear, ...old } = registry.runs[`${REALM}|${ROOM}|9`];
+  registry.runs[`${REALM}|${ROOM}|8`] = { ...old, invite: 8, state: "ended" };
+  writeFileSync(f, JSON.stringify(registry));
+  const returned = invite(10, GOOD);
+  returned.author = null;
+  returned.payload = { ...returned.payload, returned: true };
+  await o.queue([returned]);
+  const r = await o.step();
+  assert.match(r.out, /invite 10: launch_unclear/);
+  assert.equal(o.fake.state.takes.length, 1);
+  assert.equal(o.launches().length, 1);
+});
+
 test("an authored invite cannot bypass the unclear gate with ownerless metadata", async (t) => {
   const o = await leading(t, { env: { FAKE_ORCA_PROMPT_DELIVERY: "none" } });
   await o.queue([invite(9, GOOD)]);

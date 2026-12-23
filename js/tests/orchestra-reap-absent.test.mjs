@@ -73,14 +73,14 @@ const STOPPING = {
   reap_tries: 3,
 };
 
-test("absent: an unseated unclear launch keeps its slot until the process is known gone", async () => {
+test("absent: an unseated unclear launch frees its slot when its terminal is stale", async () => {
   const r = row({
     state: "ambiguity",
     standing_id: undefined,
     terminal_absent: "now",
     launch_unclear: true,
   });
-  assert.equal(markHolds(r, {}), false);
+  assert.equal(markHolds(r, {}), true);
   let asks = 0;
   await markAbsent(
     { [DEAD]: r },
@@ -92,10 +92,35 @@ test("absent: an unseated unclear launch keeps its slot until the process is kno
     undefined,
     {},
   );
-  assert.equal(asks, 0);
-  assert.equal(r.terminal_absent, undefined);
+  assert.equal(asks, 1);
+  assert.ok(r.terminal_absent);
   assert.equal(markHolds({ ...r, terminal_absent: "now", closed: "client_exited" }, {}), true);
 });
+
+for (const stale of [false, true])
+  test(`absent: an unclear launch's ${stale ? "stale" : "shown"} terminal ${stale ? "frees" : "keeps"} its slot`, async (t) => {
+    const o = await leading(t, {
+      descriptions: () => [describe({ body: { limit: 1 } })],
+      env: {
+        FAKE_ORCA_PROMPT_DELIVERY: "none",
+        ...(stale ? { FAKE_ORCA_TERMINALS_GONE: "term_fake" } : {}),
+      },
+    });
+    await o.queue([invite(9, GOOD)]);
+    await o.step();
+    await o.queue([invite(10, GOOD)]);
+    const r = await o.step();
+    if (stale) {
+      assert.match(r.out, /invite 9: terminal_absent/);
+      assert.ok(o.runs()[`${REALM}|${ROOM}|9`].terminal_absent);
+      // The fake names every terminal alike, so the second launch's own binding fails too.
+      assert.doesNotMatch(r.out, /invite 10: (launch_unclear|limit_reached)/);
+      assert.equal(o.launches().length, 2);
+    } else {
+      assert.match(r.out, /invite 10: launch_unclear/);
+      assert.equal(o.launches().length, 1);
+    }
+  });
 
 test("absent: an unreadable holder is read only once across all rows", async () => {
   let reads = 0;

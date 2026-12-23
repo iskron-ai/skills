@@ -8,15 +8,16 @@
 // recorded local at its call (`orca_local`) is asked about and only its mark frees a slot.
 // Only Orca's own `terminal_handle_stale` answer proves the absence; an Orca that does not answer
 // proves nothing. A native exec run is never marked: its session lives on the shared server, not
-// in the terminal (#9256). An unclear unseated launch remains counted until its process is known
-// gone, even if its terminal is stale (#14522).
+// in the terminal (#9256).
 import { ORCHESTRA } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { run } from "./orchestra-orca.ts";
 import { answerCode } from "./orchestra-orca-answer.ts";
 import { type Held, noHeld } from "./orchestra-reap-held.ts";
 import type { Run, RunState } from "./orchestra-runs.ts";
-import { unresolvedLaunch } from "./orchestra-unclear.ts";
+import { orcaLocal } from "./orchestra-terminal-mark.ts";
+
+export { markHolds, orcaLocal } from "./orchestra-terminal-mark.ts";
 
 /** The live states a launch that once had a terminal may be stuck in; a launched row within its
  * window is expireLaunches', a preparing one has no terminal yet. */
@@ -51,15 +52,6 @@ export const orcaTerminalShown: Ask = async (handle) => {
     : "unknown";
 };
 
-/** Variables by which the Orca CLI targets a paired server instead of the local one (#9966). */
-const PAIRED = ["ORCA_ENVIRONMENT", "ORCA_PAIRING_CODE"];
-/** Whether an Orca call made with this environment reaches only the local Orca. */
-export const orcaLocal = (env: NodeJS.ProcessEnv = process.env): boolean =>
-  !PAIRED.some((k) => env[k]);
-/** Whether the row's mark frees its slot now — the one reading of the mark (#11685): only for a
- * launch recorded local, and only while the daemon's Orca calls are local; otherwise it counts. */
-export const markHolds = (r: Run, env: NodeJS.ProcessEnv = process.env): boolean =>
-  !!r.terminal_absent && r.orca_local === true && orcaLocal(env) && !unresolvedLaunch(r);
 /** Orca asks one tact makes here; the rest wait for the next tact. */
 export const ASKS_PER_TACT = 4;
 /** Rows one tact looks at here; the rest wait for the next tact. */
@@ -98,18 +90,10 @@ export async function markAbsent(
     for (const r of Object.values(runs)) unmark(r, "orca_not_local");
     return said;
   }
-  for (const r of Object.values(runs)) if (unresolvedLaunch(r)) unmark(r, "launch_unclear");
   // Only a launch recorded local is asked about: a stale answer of the local Orca says nothing
   // of a terminal a paired one issued, and rows launched before the record never carry it.
   const due = Object.entries(runs)
-    .filter(
-      ([, r]) =>
-        STUCK.includes(r.state) &&
-        !r.dsh &&
-        !r.exec &&
-        r.orca_local === true &&
-        !unresolvedLaunch(r),
-    )
+    .filter(([, r]) => STUCK.includes(r.state) && !r.dsh && !r.exec && r.orca_local === true)
     .sort(([a], [b]) => (asked.get(a) ?? 0) - (asked.get(b) ?? 0));
   let asks = 0,
     rows = 0;
