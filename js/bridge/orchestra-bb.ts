@@ -262,6 +262,7 @@ export const bbSpawnArgv = (
   worktree: string,
   model: string,
   title: string,
+  parent?: string | null,
 ): string[] => [
   "thread",
   "spawn",
@@ -280,6 +281,8 @@ export const bbSpawnArgv = (
   ...(spec.visibility ? ["--visibility", spec.visibility] : []),
   "--title",
   title,
+  // A place in bb's list alone: the parent's thread is never woken by its child's turns (#14523).
+  ...(parent ? ["--parent-thread", parent, "--parent-notifications", "off"] : []),
   "--prompt-file",
   "-",
   "--json",

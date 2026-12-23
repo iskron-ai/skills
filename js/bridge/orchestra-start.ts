@@ -6,6 +6,7 @@ import { words } from "../shared/lang.ts";
 import { narrowBriefMode } from "../shared/mediator-lifecycle.ts";
 import { launchExec } from "./exec-launch.ts";
 import { launchBb } from "./orchestra-bb-proc.ts";
+import { bbTitle } from "./orchestra-bb-title.ts";
 import { launchBridged } from "./orchestra-headless-run.ts";
 import type { Launcher } from "./orchestra-launchers.ts";
 import { launchArgv, orcaLaunch } from "./orchestra-orca.ts";
@@ -47,6 +48,12 @@ export async function startRun(
     model: String(row.model).trim(),
     repository,
     worktree,
+    ...(own.harnesses[String(row.harness).trim()].bb
+      ? {
+          bb_title: bbTitle(row),
+          ...(typeof row.bb_parent === "string" ? { bb_parent: row.bb_parent } : {}),
+        }
+      : {}),
     state: "preparing",
     at: new Date().toISOString(),
   };

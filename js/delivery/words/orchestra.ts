@@ -86,6 +86,8 @@ export interface OrchestraWords {
   ) => string;
   /** Бриф агента dsh (#10777): строка запуска с ролью — место модель занимает сама. */
   dshBrief: (realm: string, karta: number, room: string, narrowMode?: NarrowBriefMode) => string;
+  /** К брифу поднятого в bb (#14523): родительский тред — место в списке, не адресат. */
+  bbParentBrief: () => string;
   /** Бриф продолжения дремоты (#10995): слово в деле поднимает ту же сессию dsh. */
   dshContinue: (room: string, n: number, narrowMode?: NarrowBriefMode) => string;
   /** Бриф продолжения по слову месту (#13573): words — слов, пришедших запаркованному месту. */
@@ -229,6 +231,8 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
               ? `start ${realm} #${karta} дело ${room}. Сначала займи своё место по «Старту» (${tool("stand")}), загрузи скилл collab и войди в дело ${room} через ${tool("collab")}. ${HEADLESS_CONTINUITY_RU}`
               : `start ${realm} #${karta} дело ${room}. Сначала — своё место по «Старту», затем ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
       ),
+    bbParentBrief: () =>
+      "Связь с родительским тредом в BB нужна только для дерева в интерфейсе: отчёты и вопросы веди через своё дело Искрона, никогда через `bb thread tell`.",
     dshContinue: (room, n, narrowMode) =>
       SENT_RU(
         narrowMode === "oracle_collab"
@@ -357,6 +361,8 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
               ? `start ${realm} #${karta} case ${room}. First take your seat by the Start (${tool("stand")}), load skill collab, and enter case ${room} via ${tool("collab")}. ${HEADLESS_CONTINUITY_EN}`
               : `start ${realm} #${karta} case ${room}. First your seat by the Start, then ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
       ),
+    bbParentBrief: () =>
+      "The parent thread link in BB is only for the tree in its interface: reports and questions go through your Iskron case, never through `bb thread tell`.",
     dshContinue: (room, n, narrowMode) =>
       SENT_EN(
         narrowMode === "oracle_collab"

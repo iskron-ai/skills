@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { leadingDsh, MODEL } from "./dsh-kit.mjs";
-import { removeDir } from "./teardown-kit.mjs";
+import { bornOf, removeDir } from "./teardown-kit.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
 const FAKE_BB = join(dirname(fileURLToPath(import.meta.url)), "fake-bb.mjs");
@@ -19,7 +19,6 @@ export async function bb(
   { sources, limit, mapped = false, hostFile = true, machines, env = {} } = {},
 ) {
   const box = mkdtempSync(join(tmpdir(), "iskron-bbr-"));
-  t.after(() => removeDir(box));
   const [bin, state, log, control] = ["bb", "state", "log", "control"].map((n) => join(box, n));
   writeFileSync(bin, `#!/bin/sh\nexec "${NODE}" "${FAKE_BB}" "$@"\n`, { mode: 0o755 });
   const o = await leadingDsh(t, {
@@ -31,11 +30,13 @@ export async function bb(
     env: { FAKE_BB_STATE: state, FAKE_BB_LOG: log, FAKE_BB_CONTROL: control, ...env },
     processes: () =>
       existsSync(state)
-        ? Object.values(JSON.parse(readFileSync(state, "utf8")).threads).map((th) => ({
-            pid: th.runtimePid,
-          }))
+        ? Object.values(JSON.parse(readFileSync(state, "utf8")).threads)
+            .filter((th) => th.runtimePid)
+            .map((th) => ({ pid: th.runtimePid, born: bornOf(th.runtimePid) }))
         : [],
   });
+  // After the kit's own cleanup: it reads the threads' processes out of the state here.
+  t.after(() => removeDir(box));
   if (hostFile) {
     mkdirSync(join(o.dir, "bb-data"));
     writeFileSync(join(o.dir, "bb-data", "host-id"), `${HERE}\n`);
