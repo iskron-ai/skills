@@ -10,7 +10,7 @@ import { envAdmitted, readOrchestraFlag } from "./orchestra-flag.ts";
 import { harnessRefusal } from "./orchestra-harnesses.ts";
 import { isOrchestraLaunch } from "./orchestra-launch.ts";
 import { type Adapter, HARNESS_ADAPTER } from "./orchestra-launcher-types.ts";
-import { readMemory, writeMemory } from "./orchestra-memory.ts";
+import { readMemory, type Settled, writeMemory } from "./orchestra-memory.ts";
 import { automaticSeat } from "./seatorigin.ts";
 import { log } from "./streams.ts";
 
@@ -24,10 +24,9 @@ export function defaultStatus(authDir: string): string[] {
   const flag = readOrchestraFlag(authDir);
   if (!flag?.on) return [];
   const w = words(ORCHESTRA);
-  const settled = Object.entries(readMemory(authDir).settled) as [
-    Adapter,
-    { launcher: string; auto?: boolean },
-  ][];
+  const settled = (Object.entries(readMemory(authDir).settled) as [Adapter, Settled][]).filter(
+    ([, s]) => !s.gone,
+  );
   const out = [
     ...new Set(settled.filter(([, s]) => s.auto).flatMap(([adapter]) => leftOut(adapter))),
   ];

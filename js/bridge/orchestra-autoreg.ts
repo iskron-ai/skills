@@ -35,16 +35,22 @@ export function defaultCard(c: Capability, host = hostname()): Record<string, un
   };
 }
 
-/** The adapters whose description lies in mind for this machine, remembered as settled. */
+/** The adapters whose description lies in mind for this machine, remembered as settled; a card
+ * renamed since is known by its new name, an erased one as gone — settled all the same. */
 function settle(authDir: string, ls: Launchers): OrchestraMemory {
   const memory = readMemory(authDir);
-  let moved = false;
-  for (const { adapter, launcher } of ls.here) {
-    if (!adapter || memory.settled[adapter]) continue;
-    memory.settled[adapter] = { launcher, at: new Date().toISOString() };
-    moved = true;
+  const before = JSON.stringify(memory.settled);
+  for (const { adapter, launcher } of ls.here)
+    if (adapter) memory.settled[adapter] ??= { launcher, at: new Date().toISOString() };
+  const readable = ls.whole && ls.here.every((c) => c.adapter);
+  for (const [adapter, s] of Object.entries(memory.settled)) {
+    const cards = ls.here.filter((c) => c.adapter === adapter);
+    if (!cards.length && readable) s.gone = true;
+    if (!cards.length) continue;
+    delete s.gone;
+    if (!cards.some((c) => c.launcher === s.launcher)) s.launcher = cards[0].launcher;
   }
-  if (moved) writeMemory(authDir, memory);
+  if (JSON.stringify(memory.settled) !== before) writeMemory(authDir, memory);
   return memory;
 }
 

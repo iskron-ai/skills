@@ -121,10 +121,12 @@ test("a card erased by the person is not written again — the bridge's or their
     m.erase();
     await m.restart();
     await m.step();
+    const gone = await m.status();
     await m.cli(["off"]);
     await m.step();
     assert.equal(m.written(), before);
     assert.deepEqual(m.cards(), []);
+    assert.doesNotMatch(gone, /launchers of this machine/, "an erased card is not claimed");
   }
 });
 

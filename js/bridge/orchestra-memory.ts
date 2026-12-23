@@ -8,10 +8,16 @@ import { join } from "node:path";
 import { seamRunDir } from "../shared/seam-entrance.ts";
 import type { Adapter } from "./orchestra-launcher-types.ts";
 
+export interface Settled {
+  launcher: string;
+  at: string;
+  auto?: boolean;
+  gone?: boolean;
+}
 export interface OrchestraMemory {
   /** The adapters settled on this machine: the launcher described and since when; auto — the
-   * bridge wrote it. */
-  settled: Partial<Record<Adapter, { launcher: string; at: string; auto?: boolean }>>;
+   * bridge wrote it; gone — its card lies in mind no more. */
+  settled: Partial<Record<Adapter, Settled>>;
   /** When an agent was told that the orchestrator is on by default. */
   told?: string;
 }
