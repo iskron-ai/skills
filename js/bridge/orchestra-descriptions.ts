@@ -12,6 +12,7 @@ import { callTurn } from "./orchestra-raise.ts";
 import { untold } from "./orchestra-refuse.ts";
 import { waiting } from "./orchestra-relaunch-admit.ts";
 import type { Run } from "./orchestra-runs.ts";
+import type { Reading } from "./orchestra-tact.ts";
 
 /** `said` — the tact's lines: what was registered and which descriptions are refused; the latter
  * go to `seen` too, for status keeps them until the next reading. */
@@ -20,12 +21,13 @@ export function descriptions(
   mcpUrl: string,
   token: string,
   said: string[],
-  seen: { cards?: string[] },
+  seen: Reading,
 ): () => Promise<Launchers> {
   let reading: Promise<Launchers> | undefined;
   const read = async (): Promise<Launchers> => {
     const ls = await readLaunchers(mcpUrl, token);
     said.push(...(await registerDefaults(authDir, mcpUrl, token, ls)));
+    seen.read = new Date().toISOString();
     seen.cards = ls.refused.map((r) =>
       words(ORCHESTRA).leadDescription(r.what, r.code, r.nodes?.join(", ")),
     );

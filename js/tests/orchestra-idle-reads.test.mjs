@@ -2,6 +2,8 @@
 // #14681, #11351): the built daemon on its timer against the fake NKS, which counts the mcp
 // sessions opened. What the tact has to do reads the descriptions fresh, in that very tact.
 import assert from "node:assert/strict";
+import { renameSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import { wanted } from "../bridge/orchestra-descriptions.ts";
@@ -143,6 +145,31 @@ test("a call that names another machine hangs: read once for it, and a new call 
   assert.equal(w.now().reads - before, 2);
 });
 
+test("a call refused for the machine's own fault is read for once; mended, a step raises it at once", async (t) => {
+  const { m, w } = await settled(t, { cards: [card(77, manual({ limit: 3 }))] });
+  const [bb, away] = [join(m.dir, "bin", "bb"), join(m.dir, "bin", "bb-away")];
+  renameSync(bb, away);
+  const elsewhere = { holon: { seq: 4057, repository: "https://github.com/x/none" } };
+  const before = w.now().reads;
+  await m.queue([invite(1, call("mine"))]);
+  await w.over(8);
+  const read = w.now().reads - before;
+  assert.equal(read, 1, `${read} readings for a call this machine cannot raise`);
+  const said = await m.status();
+  assert.match(said, /invite 1: bb_unavailable/, said);
+  assert.match(said, /last read \S+Z,.*orchestra step.*within 10 min/, said);
+  renameSync(away, bb);
+  assert.deepEqual(await w.over(4), NOTHING, "the window is not over");
+  await m.step();
+  assert.equal(m.spawns().length, 1, "the person's step judges at once");
+  // No fitting checkout is such a fault too.
+  await m.queue([invite(1, call("mine")), { ...invite(2, call("mine")), payload: elsewhere }]);
+  await w.over(4);
+  assert.deepEqual(await w.over(4), NOTHING);
+  assert.match(await m.status(), /invite 2: \w+/);
+  assert.equal(m.fake.state.refuses.length, 2, "each is told in its case once");
+});
+
 test("a description written for a hanging call raises it within the window", async (t) => {
   const env = { ...TIMER.env, ISKRON_ORCHESTRA_REREAD_MS: "3000" };
   const { m, w } = await settled(t, { env });
@@ -165,11 +192,18 @@ test("status keeps saying a broken description until it is read anew", async (t)
   const line = /launcher description mine in mind: limit_missing/;
   const said = await m.status();
   assert.match(said, line, said);
+  // The hour of the reading and the way to a fresh one stand beside it.
+  const hour = /last read (\S+Z),.*orchestra step/.exec(said)?.[1];
+  assert.ok(Date.parse(hour) <= Date.now(), said);
+  await w.over(3);
+  assert.ok((await m.status()).includes(hour), "an idle tact moves no hour");
   m.fake.state.mind.orchestra[0].body = JSON.stringify(manual());
   assert.match(await m.status(), line, "nobody has read it yet");
   await m.step();
   await w.over(2);
-  assert.doesNotMatch(await m.status(), line);
+  const mended = await m.status();
+  assert.doesNotMatch(mended, line);
+  assert.doesNotMatch(mended, /last read/, "nothing old is said — nothing to date");
 });
 
 test("what counts as judged: not a wait, not an unread role, not a refusal the case lacks", () => {
@@ -183,6 +217,8 @@ test("what counts as judged: not a wait, not an unread role, not a refusal the c
     [row(3), "role_inactive", false, true], // the case did not take the refusal
     [row(4), "limit_reached", true, true],
     [row(5), "role_unreadable", true, true],
+    [row(7), "launch_unclear", true, true],
+    [row(8), "seat_history_unreadable", true, true],
     [row(6), "launcher_unknown", true, false],
   ];
   for (const [r, code, silent] of seen) judge(r, code, silent);

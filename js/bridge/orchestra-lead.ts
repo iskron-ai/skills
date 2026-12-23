@@ -19,7 +19,7 @@ import { descriptions, wanted } from "./orchestra-descriptions.ts";
 import { dormantFromEnds, stepDormant } from "./orchestra-dsh-dormant.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
 import { bindOwnSeats } from "./orchestra-headless-seat.ts";
-import { judging, rereadLater } from "./orchestra-judged.ts";
+import { judgedRows, judging, rereadLater } from "./orchestra-judged.ts";
 import type { Launchers } from "./orchestra-launchers.ts";
 import type { DefaultScope } from "./orchestra-pass.ts";
 import { closeEnded, expireLaunches, foldTape, quench, settleStops } from "./orchestra-quench.ts";
@@ -40,7 +40,13 @@ import { roleRefusal } from "./orchestra-role.ts";
 import { readRuns, type Run, syncClosed, writeRuns } from "./orchestra-runs.ts";
 import { takeBackRows, withoutRealms } from "./orchestra-runs-delta.ts";
 import type { TactFailure } from "./orchestra-scope.ts";
-import { readTape, realmCanon, type TactAct, type TactRead } from "./orchestra-tact.ts";
+import {
+  type Reading,
+  readTape,
+  realmCanon,
+  type TactAct,
+  type TactRead,
+} from "./orchestra-tact.ts";
 import { takeCall } from "./orchestra-take.ts";
 import { cleanupEndedTrees } from "./orchestra-tree-clean.ts";
 
@@ -63,7 +69,7 @@ export function leadAct(
   return async (reads, boundary, gone, invited, failed) => {
     if (!admitted) return { said: [w().leadNotAdmitted()], hold: true };
     const unled: TactFailure[] = [];
-    const seen: { cards?: string[] } = {};
+    const seen: Reading = {};
     const said = await lead(reads, boundary, unled, seen, failed ?? [], gone, invited);
     return { said, held: unled, ...seen };
   };
@@ -71,7 +77,7 @@ export function leadAct(
     reads: TactRead[],
     boundary: string[],
     unled: TactFailure[],
-    seen: { cards?: string[] },
+    seen: Reading,
     failed: string[],
     gone?: { gone: boolean },
     invited?: TactInvites,
@@ -159,6 +165,7 @@ export function leadAct(
       if (gone?.gone) return said;
       if (launchers) await raise(demands.start, launchers, runs, area, led, frozen, said, gone);
       else said.push(...quietRows(authDir, demands.start, runs, area));
+      seen.hanging = judgedRows(authDir, demands.start, runs).length;
       // The dormant rows take their turn after the new calls: a word in the case wakes the
       // continuation, a closed case or a passed window ends the sleep (#10995).
       said.push(

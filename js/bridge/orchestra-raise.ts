@@ -66,8 +66,8 @@ export async function raiseRows(
   take?: Take,
   /** A refusal before the take named in the call's case (#12929): the tact line's code. */
   refuse?: (source: Row, code: string) => Promise<string>,
-  /** Told of each call that is not this machine's to raise (orchestra-judged.ts). */
-  judged?: (source: Row, code: string, silent: boolean) => void,
+  /** Told of each call this machine did not raise and why (orchestra-judged.ts). */
+  judged?: (source: Row, code: string, silent: boolean, hint?: string) => void,
 ): Promise<string[]> {
   const said: string[] = [];
   let ready: string | null | undefined;
@@ -85,6 +85,7 @@ export async function raiseRows(
     const no = async (code: string, hint = ""): Promise<void> => {
       const why = refuse ? await refuse(source, code) : code;
       said.push(w().leadRow(realm, room, invite, hint ? `${why} — ${hint}` : why));
+      judged?.(source, code, false, hint);
     };
     if (turn === "share") {
       said.push(shareRow(source));
@@ -96,8 +97,8 @@ export async function raiseRows(
     }
     const unasked = !!scope && !namedHere(source, ls);
     const notOurs = async (code: string): Promise<void> => {
-      if (!unasked) await no(code);
-      judged?.(source, code, unasked);
+      if (unasked) judged?.(source, code, true);
+      else await no(code);
     };
     const roleWhy = await role(source);
     if (roleWhy) {
@@ -159,7 +160,10 @@ export async function raiseRows(
       );
       // No row left to speak for a call already taken (its tree was not laid): the case is told,
       // and the refusal returns the call to the queue (#13826).
-      return !runs[key] && refuse && got !== OUTSIDE_DEFAULT ? refuse(source, got) : got;
+      if (runs[key] || !refuse || got === OUTSIDE_DEFAULT) return got;
+      const why = await refuse(source, got);
+      judged?.(source, got, false);
+      return why;
     };
     const offer = own.harnesses[String(row.harness).trim()];
     if (offer.bb) {

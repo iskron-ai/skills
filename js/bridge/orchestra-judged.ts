@@ -1,8 +1,10 @@
-// The calls this machine has judged as not its own to raise (graph @nks/nks-dev, node #14681): by
-// the role's kind, by the choice of a description, by the default's measure, or named to another
-// machine. Such a call may hang in the queue for days; for its sake alone the timer's tact reads
-// mind once per window, so that the person's edit of a description still reaches it. A wait for a
-// slot, an unread role, a refusal the case has not taken yet are no judgements. The daemon's
+// The calls this machine has judged and did not raise (graph @nks/nks-dev, node #14681): not its
+// own — by the role's kind, the choice of a description, the default's measure, or named to
+// another machine — or its own fault: no fitting checkout, no bb, no Orca. Such a call may hang in
+// the queue for days; for its sake alone the timer's tact reads mind once per window, so that a
+// mended description or machine still reaches it — by up to a window late, which status says; a
+// person's `step` judges at once. What passes by itself is no judgement: a wait for a slot or for
+// a launch of unclear outcome, an unread role, a refusal the case has not taken yet. The daemon's
 // memory alone: every raising tact judges all hanging calls anew.
 import { envName, ORCHESTRA } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
@@ -13,12 +15,21 @@ import { type Run, runKey } from "./orchestra-runs.ts";
 type Row = Record<string, unknown>;
 type Runs = Record<string, Run>;
 
-const REREAD_MS = Number(process.env[envName("ORCHESTRA_REREAD_MS")]) || 10 * 60_000;
+export const REREAD_MS = Number(process.env[envName("ORCHESTRA_REREAD_MS")]) || 10 * 60_000;
 
+/** Refusals that stand only until something answers. */
+const PASSING = new Set(["launch_unclear", "seat_history_unreadable"]);
+
+interface Verdict {
+  form: string;
+  /** null — passed by in silence. */
+  code: string | null;
+  hint?: string;
+}
 interface Page {
   at: number;
-  /** By the call's key: the row as it was judged, and its code; null — passed by in silence. */
-  calls: Map<string, { form: string; code: string | null }>;
+  /** By the call's key: the row as it was judged, and its code. */
+  calls: Map<string, Verdict>;
 }
 const pages = new Map<string, Page>();
 
@@ -38,16 +49,17 @@ export function judging(
   authDir: string,
   runs: Runs,
   told: (row: Row, code: string) => boolean,
-): (row: Row, code: string, silent: boolean) => void {
+): (row: Row, code: string, silent: boolean, hint?: string) => void {
   const calls: Page["calls"] = new Map();
   pages.set(authDir, { at: Date.now(), calls });
-  return (row, code, silent) => {
+  return (row, code, silent, hint) => {
+    if (PASSING.has(code)) return;
     if (code.endsWith("_elsewhere") || (refusable(code) && (silent || told(row, code))))
-      calls.set(keyOf(row), { form: formOf(row, runs), code: silent ? null : code });
+      calls.set(keyOf(row), { form: formOf(row, runs), code: silent ? null : code, hint });
   };
 }
 
-const verdict = (authDir: string, row: Row, runs: Runs): { code: string | null } | undefined => {
+const verdict = (authDir: string, row: Row, runs: Runs): Verdict | undefined => {
   const known = pages.get(authDir)?.calls.get(keyOf(row));
   return known?.form === formOf(row, runs) ? known : undefined;
 };
@@ -66,9 +78,10 @@ export function rereadLater(authDir: string): void {
 /** The judged calls' rows in a tact that read nothing: said as they were, for status. */
 export const judgedRows = (authDir: string, calls: Row[], runs: Runs): string[] =>
   calls.flatMap((row) => {
-    const code = verdict(authDir, row, runs)?.code;
+    const { code, hint } = verdict(authDir, row, runs) ?? {};
     if (!code) return [];
     const w = words(ORCHESTRA);
     const why = refusable(code) ? w.caseRefusedAlready(code) : code;
-    return [w.leadRow(String(row.realm), String(row.room), Number(row.invite), why)];
+    const line = hint ? `${why} — ${hint}` : why;
+    return [w.leadRow(String(row.realm), String(row.room), Number(row.invite), line)];
   });

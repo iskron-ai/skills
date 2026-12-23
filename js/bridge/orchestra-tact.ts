@@ -55,6 +55,9 @@ interface TactState {
   /** The refused descriptions as the last reading of mind said them: a tact that reads none leaves
    * them (#14681). */
   cards?: string[];
+  /** When mind was last read, and how many calls of the last tact hang judged by that reading. */
+  read?: string;
+  hanging?: number;
   /** The graphs the last tact did not read or lead, with their codes and its time (#8202). */
   failed?: (TactFailure & { at: string })[];
   /** The failure set last told to the notified role (orchestra-notify.ts). */
@@ -62,18 +65,19 @@ interface TactState {
   /** The word to the notified role that did not go out: to whom and why. */
   unsent?: { target: string; why: string };
 }
+/** What a tact read of the descriptions: `cards`, `read` — only when it did. */
+export type Reading = Pick<TactState, "cards" | "read" | "hanging">;
 /** The leading half of a tact (orchestra-lead.ts): acts on the reads before the cursors move;
  * a caller gone mid-act stops it before its next launch or stop order (#8202). `hold` — the
  * act did not take the tape in, so its cursors stay where they lay; `held` — the graphs it did
- * not lead, whose cursors stay; `cards` — among `said`, the refused descriptions, when they were
- * read. `failed` — the graphs the tact did not read: no stop there. */
+ * not lead, whose cursors stay; `cards` — among `said`, the refused descriptions. `failed` — the graphs the tact did not read: no stop there. */
 export type TactAct = (
   reads: TactRead[],
   boundary: string[],
   gone?: { gone: boolean },
   invited?: TactInvites,
   failed?: string[],
-) => Promise<{ said: string[]; hold?: boolean; held?: TactFailure[]; cards?: string[] }>;
+) => Promise<{ said: string[]; hold?: boolean; held?: TactFailure[] } & Reading>;
 function readTactState(authDir: string): TactState {
   try {
     const f = JSON.parse(readFileSync(cursorsFile(authDir), "utf8")) as TactState;
@@ -222,7 +226,7 @@ export async function stepTact(
     }
   }
   if (gone?.gone) return { ok: false, said: w().stepGone() };
-  const lead =
+  const lead: Awaited<ReturnType<TactAct>> =
     act && reads.length
       ? await act(
           reads,
@@ -235,12 +239,14 @@ export async function stepTact(
           },
           failed.map((f) => f.realm),
         )
-      : { said: [] as string[] };
+      : { said: [] };
   for (const h of lead.held ?? []) if (!failed.some((f) => f.realm === h.realm)) failed.push(h);
   const failures = failed.map((f) => w().stepReadError(f.realm, f.code));
   if (dry)
     return { ok: !lead.hold && !failed.length, said: [...failures, ...lead.said].join("\n") };
   if (lead.cards) state.cards = lead.cards;
+  if (lead.read) state.read = lead.read;
+  state.hanging = lead.hanging ?? 0;
   state.lead = lead.said.filter((line) => !lead.cards?.includes(line)).join("; ");
   // Left during the act: what it did stays said for status, the cursors stay where they lay.
   const left = gone?.gone === true;

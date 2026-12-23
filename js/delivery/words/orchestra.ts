@@ -74,6 +74,9 @@ export interface OrchestraWords {
   leadNoLaunchers: (why: string) => string;
   /** Описание запускателя в mind не годится — по нему ничего не поднимается; nodes — узлы mind отказа строкой «#76, #79». */
   leadDescription: (what: string, code: string, nodes?: string) => string;
+  /** Час последнего чтения описаний под строками status о карточках и висящих зовах: они на этот
+   * час; починка доходит до висящего зова с задержкой до minutes, step — сразу. */
+  leadRead: (at: string, minutes: number, step: string) => string;
   /** Приказы учётки не прочитаны — останов по требованию не замечен в этом такте. */
   leadOrdersUnread: (why: string) => string;
   /** Бриф поднимаемого агента после строки spawned_for. */
@@ -222,6 +225,8 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
     leadNoLaunchers: (why) => `описания запускателей в mind не прочитаны (${why}) — подъёма нет`,
     leadDescription: (what, code, nodes) =>
       `описание запускателя ${what} в mind: ${code}${nodes ? ` (${nodes})` : ""} — по нему подъёма нет`,
+    leadRead: (at, minutes, step) =>
+      `описания запускателей прочитаны в последний раз ${at}, строки о карточках и висящих зовах — на этот час; починили карточку или машину — «${step}» прочтёт и рассудит сразу; сам мост вернётся к висящему зову в пределах ${minutes} мин, к карточке без зовов — при следующем чтении`,
     leadOrdersUnread: (why) =>
       `приказы учётки не прочитаны (${why}) — останов поднятых по требованию увидит следующий такт`,
     // Short: a long line reaches the terminal as a paste that is never sent (#9966, #13185).
@@ -371,6 +376,8 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       `the launcher descriptions in mind did not read (${why}) — nothing is raised`,
     leadDescription: (what, code, nodes) =>
       `the launcher description ${what} in mind: ${code}${nodes ? ` (${nodes})` : ""} — nothing is raised by it`,
+    leadRead: (at, minutes, step) =>
+      `the launcher descriptions were last read ${at}, the rows of cards and hanging calls are of that hour; a card or the machine mended — «${step}» reads and judges at once; the bridge itself returns to a hanging call within ${minutes} min, to a card with no call at its next reading`,
     leadOrdersUnread: (why) =>
       `the account's orders did not read (${why}) — a stop on demand of a raised seat is seen by the next tact`,
     // Short: a long line reaches the terminal as a paste that is never sent (#9966, #13185).
