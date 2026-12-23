@@ -2,7 +2,7 @@
 // stage, swap whole directories, keep the record. The record names what is about to be ours
 // before the first byte moves, so a broken run is finished by the next one and never mistaken
 // for a person's edit.
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { compareVersions } from "../shared/semver.ts";
@@ -71,6 +71,7 @@ export function apply(root: string, release: Release | null, platform: string): 
     }
     for (const name of plan.remove) {
       const links = linksOf(root, name);
+      const texts = textsOn(root, name) > 0;
       if (!swap(stage(), join(root, name), null, [skills[name]?.tree])) {
         done.edited.push(name);
         continue;
@@ -78,6 +79,7 @@ export function apply(root: string, release: Release | null, platform: string): 
       dropLinks(links, skills[name], stage);
       delete skills[name];
       done.removed.push(name);
+      done.reread ||= texts;
     }
     for (const name of release?.manifest.names ?? []) {
       const r = skills[name];
@@ -133,8 +135,20 @@ function layRelease(
   }
 }
 
-const textsDiffer = (root: string, manifest: SkillManifest, name: string): boolean =>
-  filesOf(manifest, name).some((p) => {
-    const body = p.endsWith(".md") ? onDisk(root, p) : null;
-    return p.endsWith(".md") && (!body || blobHash(body) !== manifest.files[p]);
+/** How many texts of the skill lie on the disk. */
+function textsOn(root: string, name: string): number {
+  const dir = join(root, name);
+  if (!existsSync(dir)) return 0;
+  const inside = readdirSync(dir, { recursive: true, withFileTypes: true });
+  return inside.filter((e) => e.isFile() && e.name.endsWith(".md")).length;
+}
+
+/** The texts on the disk are not the release's: one was added, changed or is gone. */
+function textsDiffer(root: string, manifest: SkillManifest, name: string): boolean {
+  const next = filesOf(manifest, name).filter((p) => p.endsWith(".md"));
+  const kept = next.filter((p) => {
+    const body = onDisk(root, p);
+    return !!body && blobHash(body) === manifest.files[p];
   });
+  return kept.length !== next.length || textsOn(root, name) !== next.length;
+}

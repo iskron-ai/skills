@@ -161,6 +161,28 @@ scene("install: only code changed — the texts need no rereading", "5.1.0", asy
   }
 });
 
+const same = { "SKILL.md": "same\n" };
+for (const [what, before, removed] of [
+  ["a reference", { entry: { ...same, "references/old.md": "old\n" } }, []],
+  ["a whole skill", { entry: same, gone: { "SKILL.md": "gone\n" } }, ["gone"]],
+])
+  scene(`install: ${what} gone from the release calls for rereading`, "5.1.0", async (s) => {
+    const source = await releaseSource(
+      [release("6.0.0", before), release("6.0.1", { entry: same })],
+      "6.0.0",
+    );
+    try {
+      await install(s.home, source);
+      source.latest = "6.0.1";
+      const got = await install(s.home, source);
+      assert.equal(got.code, 0, got.out);
+      assert.deepEqual(snapshot(join(s.root, "entry")), same);
+      assert.deepEqual([got.json.removed, got.json.reread], [removed, true]);
+    } finally {
+      await source.stop();
+    }
+  });
+
 scene("install: what the person changed is kept and named", "5.1.0", async (s) => {
   await install(s.home, s.source);
   writeFileSync(join(s.root, "entry", "SKILL.md"), "my own words\n");
