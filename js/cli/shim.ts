@@ -57,7 +57,8 @@ exit 3
 
 // The line that runs the bridge leaves the batch file first ("(goto)"): uninstall deletes this very
 // file, and cmd would look for it again; and a bare "exit /b" there loses the exit code for
-// "cmd /c" and PowerShell. The inner cmd keeps the mark out of the person's window. The words are ASCII: the console's code page is not known here.
+// "cmd /c" and PowerShell. The inner cmd keeps the mark out of the person's window. The words are
+// ASCII: the console's code page is not known here.
 function cmdText(): string {
   const w = words(PERSON);
   const bridge = `%USERPROFILE%\\${HOME_DIR}\\${HOME_BRIDGE_FILE}`;
