@@ -20,6 +20,14 @@ import { unlaunched } from "./orchestra-unlaunched.ts";
  * sent (#9966) — the ordinary launch refuses a longer line rather than paste it. */
 export const BRIEF_MAX = 220;
 
+/** Orca's codes known to be answered before anything starts (#9966): the path is none of its
+ * worktrees, the arguments are refused. Any other — its client's own timeout, a runtime error, a
+ * code never seen — leaves the launch unclear: the runtime may have gone on with it. */
+const NOT_STARTED = new Set([
+  "launch_refused_selector_not_found",
+  "launch_refused_invalid_argument",
+]);
+
 export function launchPrompt(run: Run, own: Launcher, narrow?: NarrowBriefMode): string {
   const home = !!homeOf(own, run.realm, run.karta);
   const pair = { invite: run.invite, room: run.room, ...(home ? { karta: run.karta } : {}) };
@@ -82,7 +90,7 @@ export async function launchAdmitted(
   // Whether this very call could reach only the local Orca — its terminal is asked about there.
   const local = orcaLocal();
   const got = await orcaLaunch(launchArgv(run.harness, run.worktree, run.model, prompt));
-  if (got.outcome === "failed" && got.why?.startsWith("launch_refused_") && !got.handle) {
+  if (got.outcome === "failed" && got.why && NOT_STARTED.has(got.why) && !got.handle) {
     delete run.relaunch;
     return refuseRun(authDir, runs, key, got.why);
   }

@@ -212,3 +212,18 @@ test("an unseen Orca retry refuses a switch to bb before a second take", async (
   assert.match(r.out, /invite 9: harness_not_offered/);
   assert.equal(o.fake.state.takes.length, before);
 });
+
+for (const code of ["runtime_timeout", "runtime_error", "never_seen_code"])
+  test(`an Orca answer ${code} proves no refusal: tree and slot stay, no second agent`, async (t) => {
+    const o = await leading(t, { env: { FAKE_ORCA_REFUSE: code } });
+    await o.queue([invite(9, GOOD)]);
+    await o.step();
+    const row = o.runs()[`${REALM}|${ROOM}|9`];
+    assert.equal(row.state, "ambiguity");
+    assert.equal(row.launch_unclear, true);
+    assert.equal(existsSync(row.worktree), true);
+    assert.deepEqual(o.fake.state.refuses ?? [], []);
+    await o.queue([invite(10, GOOD)]);
+    assert.match((await o.step()).out, /invite 10: launch_unclear/);
+    assert.equal(o.launches().length, 1);
+  });
