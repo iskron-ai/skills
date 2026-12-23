@@ -2,7 +2,7 @@ import type { WakeOutbox } from "./watcher.ts";
 
 /** The slice of the plugin's SQLite handle this store uses (bb.storage.database(), node:sqlite). */
 export interface SqlStatement {
-  run(...params: any[]): { lastInsertRowid: number | bigint };
+  run(...params: any[]): { lastInsertRowid: number | bigint; changes: number | bigint };
   all(...params: any[]): unknown[];
 }
 export interface SqlDb {
@@ -37,6 +37,8 @@ export interface WakeStore {
   outbox: WakeOutbox;
   /** The thread is gone: the frames kept for it go, whatever seat they came by. */
   dropThread(threadId: string): void;
+  /** The seat's harness takes its frames itself: the ones kept here are repeats. Says how many went. */
+  dropSeat(standingKey: string): number;
   /** Detached by hand: kept frames go (no thread wants them), and auto-attach stays away. */
   detach(standingKey: string): void;
   /** Attached by hand again: auto-attach may see it again. */
@@ -77,6 +79,7 @@ export function wakeStore(db: SqlDb): WakeStore {
         })),
     },
     dropThread: (threadId) => void dropThread.run(threadId),
+    dropSeat: (key) => Number(dropPending.run(key).changes),
     detach: (key) => {
       dropPending.run(key);
       detach.run(key, Date.now());

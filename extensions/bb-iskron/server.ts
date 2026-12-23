@@ -9,7 +9,14 @@ import {
   type BbPluginApi,
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { attachPlaces, autoAttachable, pickSeat, refuseAttach, type Refusal } from "./attach.ts";
+import {
+  attachPlaces,
+  autoAttachable,
+  pickSeat,
+  refuseAttach,
+  selfHeardKeys,
+  type Refusal,
+} from "./attach.ts";
 import { formerBase, importFormer } from "./import.ts";
 import { MAX_WAKE_CHARS, threadFree } from "./pump.ts";
 import { STORE_MIGRATIONS, wakeStore } from "./store.ts";
@@ -317,7 +324,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
       standingKey = buildStandingKey(name, karta, realm);
     }
 
-    // The bridge's places pick the seat and tell an orchestrator launch's; unreadable — no attach.
+    // The bridge's places pick the seat and tell one that is not ours to wake; unreadable — no attach.
     const read = await attachPlaces(() => listBridgePlaces(resolveNodeBin(), bridgePath, opts.signal));
     if (!Array.isArray(read)) throw refused(read);
     const places: BridgePlace[] = read;
@@ -403,9 +410,22 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     });
   };
 
-  const autoDiscoverOnce = async (signal: AbortSignal): Promise<void> => {
+  /** Let go of a bound seat whose harness hears itself: bound by an older version, or before the harness took it. */
+  const releaseSelfHeard = (places: readonly BridgePlace[]): void => {
+    for (const key of selfHeardKeys(places, listBindings().map((r) => r.standing_key))) {
+      stmtDeleteKey.run(key);
+      manager.stopKey(key);
+      const repeats = store.dropSeat(key);
+      bb.log.info(
+        `let go of ${key}: its harness takes the frames itself${repeats ? `; ${repeats} kept repeat(s) dropped` : ""}`,
+      );
+    }
+  };
+
+  const reconcileOnce = async (signal: AbortSignal): Promise<void> => {
     const cfg = await settings.get();
-    if (!cfg.enabled || !cfg.autoAttachWorkspaceThreads) return;
+    if (!cfg.enabled) return;
+    if (!cfg.autoAttachWorkspaceThreads && listBindings().length === 0) return;
     const bridgePath = cfg.bridgePath.trim() || DEFAULT_BRIDGE_PATH;
     if (!existsSync(bridgePath)) return;
 
@@ -415,6 +435,9 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     } catch {
       return;
     }
+
+    releaseSelfHeard(places);
+    if (!cfg.autoAttachWorkspaceThreads) return;
 
     let changed = false;
     const isBound = (key: string): boolean => stmtGet.get(key) !== undefined;
@@ -470,12 +493,13 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
 
   bb.background.service("iskron-watchers", {
     async start(signal) {
+      // First let go of what is not ours: a started watcher would send its kept repeats.
+      await reconcileOnce(signal);
       await syncWatchers();
-      await autoDiscoverOnce(signal);
       while (!signal.aborted) {
         await sleep(RECONCILE_INTERVAL_MS, signal);
         if (signal.aborted) break;
-        await autoDiscoverOnce(signal);
+        await reconcileOnce(signal);
       }
       await manager.stopAll();
     },
@@ -659,7 +683,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     description:
       "Attach or detach an Iskron bridge standing to a BB thread so incoming Iskron frames wake the thread without running blocking watchdog-exit commands.",
     instructions:
-      "In BB, NEVER run `iskron-bridge.mjs watchdog-exit` inside a tool command (it locks the BB thread). Use `iskron_bb_watch` (or `bb iskron attach`) after `iskron_stand` so BB wakes this thread automatically.",
+      "In BB, NEVER run `iskron-bridge.mjs watchdog-exit` inside a tool command (it locks the BB thread). Use `iskron_bb_watch` (or `bb iskron attach`) after `iskron_stand` so BB wakes this thread automatically. In OpenCode and pi do not attach: the harness takes the frames itself — just end your turn.",
     presentation: {
       label: {
         pending: "Updating Iskron BB watcher",

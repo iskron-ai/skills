@@ -15,20 +15,44 @@ export interface Refusal {
 const LAUNCH_NAME = /\.run-[0-9a-f]{12}$/u;
 
 /**
+ * Handshake names of the harnesses the bridge notifies itself (js/shared/clients.ts,
+ * NOTIFIED_CLIENTS): the OpenCode plugin and the pi extension. A plain MCP entry of the same
+ * harness (`opencode`) is not notified and needs a watcher.
+ */
+const NOTIFIED_HARNESSES: ReadonlySet<string> = new Set(["opencode-iskron", "pi-iskron"]);
+
+/** The harness takes its seat's frames itself (the bridge notifies it): a watcher would wake it twice. */
+const hearsItself = (place: BridgePlace): boolean => NOTIFIED_HARNESSES.has(place.harness);
+
+/**
  * Whether this plugin may hold a seat's door. An orchestrator launch's seat is not its: the
  * bridge's orchestrator wakes that thread itself, and a second watcher would wake it twice.
  * A bridge newer than 8.38.1 says so (`orchestra` in status); an older one says nothing, and
- * then the launch's seat name tells — as it does for a seat status does not list.
+ * then the launch's seat name tells — as it does for a seat status does not list. Nor is the
+ * seat of a harness that hears itself (#14531).
  */
 export function refuseAttach(standingKey: string, place: BridgePlace | undefined): Refusal | null {
   const name = place?.name ?? parseStandingKey(standingKey)?.name ?? "";
   const launch = place?.orchestra ?? LAUNCH_NAME.test(name);
-  if (!launch) return null;
-  return {
-    code: "orchestra_run",
-    message: `${standingKey} is an orchestrator launch's seat: the bridge's orchestrator wakes its thread`,
-    hint: "Nothing to attach: end your turn, the orchestrator wakes this thread on the next word.",
-  };
+  if (launch)
+    return {
+      code: "orchestra_run",
+      message: `${standingKey} is an orchestrator launch's seat: the bridge's orchestrator wakes its thread`,
+      hint: "Nothing to attach: end your turn, the orchestrator wakes this thread on the next word.",
+    };
+  if (place && hearsItself(place))
+    return {
+      code: "hears_itself",
+      message: `${standingKey}: its harness (${place.harness}) takes the frames itself, a watcher here would wake the thread twice`,
+      hint: "Nothing to attach: just end your turn.",
+    };
+  return null;
+}
+
+/** Of the bound seats, those now held by a harness that hears itself: the plugin lets them go. */
+export function selfHeardKeys(places: readonly BridgePlace[], bound: readonly string[]): string[] {
+  const own = new Set(places.filter(hearsItself).map((p) => p.standingKey));
+  return bound.filter((key) => own.has(key));
 }
 
 /**
@@ -50,9 +74,6 @@ export async function attachPlaces(read: () => Promise<BridgePlace[]>): Promise<
 /** The BB thread a seat's session runs for: by the bridge's word, else by a personal-workspace path. */
 export const threadOf = (place: BridgePlace): string | null =>
   place.bbThread ?? extractThreadIdFromCwd(place.cwd);
-
-/** The harness takes its seat's frames itself (the bridge notifies it): a watcher would wake it twice. */
-const hearsItself = (place: BridgePlace): boolean => /^(?:opencode|pi)(?:-|$)/u.test(place.harness);
 
 /** What the caller of a keyless attach knows: its thread, the thread's folder, optional filters. */
 export interface SeatQuery {
@@ -98,18 +119,10 @@ export function pickSeat(
       message: `this thread holds ${attachable.length} Iskron standings`,
       hint: `Attach each you want woken: ${attachCommands(attachable)}.`,
     };
-  if (mine.length)
-    return {
-      code: "hears_itself",
-      message: `${mine[0]!.standingKey}: its harness (${mine[0]!.harness}) takes the frames itself`,
-      hint: "Nothing to attach: just end your turn.",
-    };
+  const own = mine[0] && refuseAttach(mine[0].standingKey, mine[0]);
+  if (own) return own;
   const unknown = asked.filter(
-    (p) =>
-      threadOf(p) === null &&
-      !hearsItself(p) &&
-      !refuseAttach(p.standingKey, p) &&
-      !elsewhere(p),
+    (p) => threadOf(p) === null && !refuseAttach(p.standingKey, p) && !elsewhere(p),
   );
   // The folder tells only on a bridge that names no threads: a newer one's null is a session
   // outside BB, whose seat in the same folder is not this thread's.
@@ -132,7 +145,7 @@ export function pickSeat(
 }
 
 /**
- * Seats to attach on their own: held, nobody listening, not an orchestrator launch nor a
+ * Seats to attach on their own: held, nobody listening, not refused (`refuseAttach`) nor a
  * subagent's satellite, of a known BB thread, not bound yet and not detached by hand.
  */
 export function autoAttachable(
@@ -142,7 +155,7 @@ export function autoAttachable(
 ): Array<{ place: BridgePlace; threadId: string }> {
   const out: Array<{ place: BridgePlace; threadId: string }> = [];
   for (const place of places) {
-    if (place.listening || place.satellite || hearsItself(place)) continue;
+    if (place.listening || place.satellite) continue;
     if (refuseAttach(place.standingKey, place)) continue;
     if (detached.has(place.standingKey) || isBound(place.standingKey)) continue;
     const threadId = threadOf(place);
