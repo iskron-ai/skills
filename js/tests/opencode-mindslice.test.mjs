@@ -98,17 +98,24 @@ test("a seated session after a compaction reads the human's rules in the first r
       for (const cb of rec.hooks[hook] ?? []) await cb(req);
       return req.system.map((p) => p.text).join("\n");
     };
-    assert.ok(!(await system("context")).includes(MARK), "no compaction — no rules");
+    assert.ok((await system("context")).includes(BLOCK), "seated: the start's rules");
+    const NEXT = BLOCK.replace("Тело правила", "Тело после сжатия");
+    writeFileSync(`${files.reply}.stage`, NEXT);
     const order = await system("compaction");
     assert.ok(!order.includes(MARK), "the compaction request itself gets no rules");
     const first = await system("context");
-    assert.ok(first.includes(BLOCK), first);
-    assert.ok(!(await system("context")).includes(MARK), "the next request — none");
+    assert.ok(first.includes(NEXT), first);
+    for (const n of [2, 3])
+      assert.equal(
+        (await system("context")).split(NEXT).length,
+        2,
+        `request ${n}: once, still there`,
+      );
     const asked = sent(files.calls).filter((c) => c.name === "iskron/stage");
     assert.deepEqual(
       asked.map((c) => c.arguments.phase),
-      ["start"],
-      "one question, no reads of its own",
+      ["start", "start"],
+      "one question at the start and one after the compaction, no reads of its own",
     );
   } finally {
     await rec.stop();
@@ -136,26 +143,46 @@ test(
   },
 );
 
-// Observed on LAB (OpenCode 2, PR #1139): the first session of a folder is created before the plugin
-// is loaded into it, so no session.created is heard.
-test("a root whose creation was not heard reads the rules too; one with a past does not", async (t) => {
+// Observed on LAB (OpenCode 2, PR #1139): a system block lives for one request, the history does not
+// hold it; the first session of a folder is created before the plugin is loaded into it.
+test("a root keeps the start's rules in every request, its creation heard or not", async (t) => {
   const s = await setup(t);
   const project = realpathSync(s.cwd);
   writeAgents(project);
   await s.fake.control({
     mind: { rules: [{ seq: 31, name: "Итог — одной строкой", body: "Тело правила" }] },
   });
-  const oc = await rootPlugin(s, project, {}, [{ id: "early" }, { id: "old" }]);
+  const oc = await rootPlugin(s, project, {}, [{ id: "early" }]);
   try {
-    const first = await oc.turn("early", "go");
-    assert.ok(first.system.includes(BLOCK), `${first.system}\n${oc.said()}`);
-    oc.priorContext("old", [
-      { id: "m1", type: "user", text: "было" },
-      { id: "m2", type: "assistant" },
-    ]);
-    assert.ok(!(await oc.turn("old", "дальше")).system.includes(MARK));
+    oc.create("heard");
+    for (const id of ["early", "heard"])
+      for (const n of [1, 2, 3]) {
+        const { system } = await oc.turn(id, `ход ${n}`);
+        assert.equal(system.split(BLOCK).length, 2, `${id}, request ${n}:\n${system}`);
+      }
   } finally {
     await oc.stop();
+  }
+});
+
+// A bridge older than the plugin does not know the question (observed on LAB with 8.41.1).
+test("a bridge that refuses the question of the rules is named, once", async () => {
+  const { files, env } = lay("old-bridge");
+  writeFileSync(`${files.reply}.stage`, "__ERROR__Method not found");
+  const rec = await plugin(env);
+  try {
+    await until(() => rec.tools().has("iskron_channel"), "the server's tools", 8000);
+    await rec.call("iskron_channel", { action: "connect" }, "s-old");
+    const pid = Number(readFileSync(files.log, "utf8").trim().split(/\s+/)[1]);
+    appendFileSync(
+      `${files.events}.${pid}`,
+      JSON.stringify({ kind: "held", automatic: false, key: "k-old", place: PLACE }) + "\n",
+    );
+    await until(() => rec.said().includes("мост держит место k-old"), "held");
+    assert.ok((await rec.context("s-old")).includes(W.noAnswer()));
+    assert.ok(!(await rec.context("s-old")).includes(W.noAnswer()));
+  } finally {
+    await rec.stop();
   }
 });
 

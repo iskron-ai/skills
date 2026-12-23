@@ -3,7 +3,7 @@
 // The hook is answered by the session whose bridge the same harness process raised; a hook that
 // matches none says nothing.
 import { isAntigravityClient, isCodexClient } from "../shared/clients.ts";
-import { runIn, sessionCwd, sessionParentPid } from "../shared/scope.ts";
+import { runIn, sessionParentPid } from "../shared/scope.ts";
 import type { SeamHookResponse, SeamLifecycleHookRequest } from "../shared/seam.ts";
 import { sessionOfRefs } from "./agy-hook-host.ts";
 import { harnessName } from "./client.ts";
@@ -11,6 +11,7 @@ import { CFG } from "./config.ts";
 import { noteHook } from "./hookproof.ts";
 import type { BridgeSession } from "./session.ts";
 import { type StageAnswer, stageOfHarness } from "./stagegate.ts";
+import { ofFolder } from "./stageword.ts";
 
 /** The hook's client waits 300 ms: a colder read is not waited for, and the call goes. */
 const WAIT_MS = 220;
@@ -46,7 +47,7 @@ function sessionAbove(
   // One Codex process holds a bridge per thread and the hook names the thread, not its bridge: of
   // those in one folder any will do — the rules are the same — as long as it is the same one next time.
   const thread = req.session_id ?? "";
-  const here = found.filter(([, e]) => e.scope && runIn(e.scope, sessionCwd) === req.cwd);
+  const here = found.filter(([, e]) => e.scope && runIn(e.scope, () => ofFolder(req.cwd)));
   const taken = here.find(([id]) => threads.get(id) === thread);
   const [id, engine] = taken ?? here.find(([i]) => !threads.has(i)) ?? [];
   if (!thread || !id || !engine) return null;

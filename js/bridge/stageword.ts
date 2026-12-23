@@ -18,7 +18,7 @@ import { harnessName } from "./client.ts";
 import { CFG } from "./config.ts";
 import { awaitHello } from "./hold.ts";
 import { H } from "./holdstate.ts";
-import { hasHook } from "./hookproof.ts";
+import { hasHook, hookFolder } from "./hookproof.ts";
 import { withFullCapMindCall } from "./ownmind.ts";
 import { apiRealmList } from "./realmapi.ts";
 import { canonRealm } from "./realms.ts";
@@ -52,6 +52,8 @@ export const S = scoped(() => ({
   /** A narrow session's first oracle answer has asked for the start. */
   oracled: false,
   mind: null as string | null,
+  /** The project's folder by the harness's hooks, once it was needed. */
+  folder: null as string | null,
 }));
 
 /** A restored context starts the count anew; the start then rides the next answer by itself. */
@@ -67,23 +69,42 @@ export function forgetStages(): void {
 function told(): ReadonlySet<Stage> {
   const name = harnessName();
   const agy = isAntigravityClient(name);
-  const codex = isCodexClient(name);
   // Codex names no subagent call to its hooks; Antigravity's show finished shell commands only.
-  const unseen: Stage[] = agy ? ["edit", "subagent"] : codex ? ["subagent"] : [];
-  const harness = agy ? "antigravity" : codex ? "codex" : name;
+  const unseen: Stage[] = agy ? ["edit", "subagent"] : isCodexClient(name) ? ["subagent"] : [];
   // A satellite's calls are not told: its hooks name the process of the root session.
   const calls =
-    !CFG.satellite && hasHook(harness, sessionParentPid())
+    !CFG.satellite && hasHook(hookHarness(), sessionParentPid())
       ? CALL_STAGES.filter((s) => !unseen.includes(s))
       : declaredStages(state.initParams);
   // A narrow session speaks to a human and leaves a case through the secretary, not by these tools.
   return new Set<Stage>([...(isNarrowOracle() ? (["start"] as const) : BRIDGE_STAGES), ...calls]);
 }
 
+const bindingOf = (cwd: string | null | undefined) =>
+  cwd ? findBindingUpward(cwd, { ...COVER, noMigrate: true }, CFG.authDir) : null;
+
+/** The harness whose hooks speak for this session, as they name it. */
+function hookHarness(): string {
+  const name = harnessName();
+  return isAntigravityClient(name) ? "antigravity" : isCodexClient(name) ? "codex" : name;
+}
+
+/** Codex raises the bridge in its plugin's own folder: there the project is the one its hooks name. */
+export function sessionFolder(): string {
+  const own = sessionCwd();
+  if (bindingOf(own)) return own;
+  S.folder ??= hookFolder(hookHarness(), sessionParentPid());
+  return S.folder ?? own;
+}
+
+/** Is it a session of this folder? One that has not needed its folder yet may be. */
+export const ofFolder = (cwd: string | undefined): boolean =>
+  bindingOf(sessionCwd()) ? sessionCwd() === cwd : S.folder === null || S.folder === cwd;
+
 /** The folder of the session: as the harness named it, else at the stand, else the bridge's own. */
 function place(named?: string | null): { realm: string; holon: string } | null {
-  const cwd = named || H.standCwd || sessionCwd();
-  const bound = cwd ? findBindingUpward(cwd, { ...COVER, noMigrate: true }, CFG.authDir) : null;
+  // A stand that named no folder holds the bridge's own: unbound, it stands for nothing.
+  const bound = named ? bindingOf(named) : (bindingOf(H.standCwd) ?? bindingOf(sessionFolder()));
   const { graph, holon } = bound?.data ?? {};
   if (!graph || !holon) return null;
   return { realm: resolveMindListedRealm(canonRealm(graph) || graph), holon };
@@ -142,6 +163,8 @@ export interface Asked {
   limit?: number;
   stops?: boolean;
   longOnly?: boolean;
+  /** For a block the asker keeps itself: what was given before is not left out. */
+  whole?: boolean;
 }
 export interface Answered {
   word: StageWord | null;
@@ -172,7 +195,7 @@ export async function wordOf(a: Asked): Promise<Answered> {
       mind,
       stage: a.stage,
       can: at ? told() : new Set<Stage>(["start"]),
-      given: S.given,
+      given: a.whole ? createGiven() : S.given,
       limit: a.limit,
       stops: a.stops,
       longOnly: a.longOnly,

@@ -1,7 +1,7 @@
 // The rules of the start into an OpenCode session's system (graph @nks/nks-dev, #9817, #14597): the
-// session's own bridge composes them — at a root's start and after a compaction. The bridge silent —
-// nothing here: it lays them with a later tool answer itself.
-import { COVER, COVER_MIGRATE, method } from "../delivery/index.ts";
+// session's own bridge composes them — at a root's start and after a compaction. startrules.ts keeps
+// them in every request. What the graph did not give the bridge lays with a later tool answer itself.
+import { AGENT_RECORDS, COVER, COVER_MIGRATE, method } from "../delivery/index.ts";
 import { findBindingUpward } from "../shared/binding.ts";
 import type { Bridge } from "../shared/bridge-client.ts";
 import { consumeCoverMigrationNotice } from "../shared/folderreg.ts";
@@ -22,10 +22,11 @@ export async function rulesBy(
   bridge: Pick<Bridge, "request">,
   o: { dir?: string | null; authDir?: string; seatedRole?: string | null } = {},
 ): Promise<string> {
-  const ask = { phase: "start", cwd: o.dir, limit: SYSTEM_BYTES };
+  const ask = { phase: "start", cwd: o.dir, limit: SYSTEM_BYTES, whole: true };
+  // A bridge older than this plugin refuses the question: said aloud, not passed in silence.
   const got = (await bridge
     .request(method("stage"), ask, { timeoutMs: RULES_MS })
-    .catch(() => null)) as { text?: unknown } | null;
+    .catch(() => ({ text: words(AGENT_RECORDS).noAnswer() }))) as { text?: unknown };
   const role = o.seatedRole?.replace(/^#/, "");
   const bound = role && o.dir ? findBindingUpward(o.dir, COVER, o.authDir) : null;
   const steward = String(bound?.data.agent_role ?? "").replace(/^#/, "");
@@ -37,7 +38,7 @@ export async function rulesBy(
     mig && COVER.bindingFile
       ? words(COVER_MIGRATE).notice(COVER.bindingFile, COVER.file, mig.dropped.join(", "))
       : null;
-  const rules = typeof got?.text === "string" ? got.text : null;
+  const rules = typeof got.text === "string" ? got.text : null;
   return [migWord, rules].filter(Boolean).join("\n\n");
 }
 
@@ -63,19 +64,4 @@ export function createRulesReader(
       }),
     );
   };
-}
-
-/**
- * Has the session just begun? Seen created here — yes. The first one of a folder is created before
- * OpenCode loads the plugin into it, so its birth is not heard: no answer of the model yet is the
- * same. A session with a past keeps its rules in its context (#11351); unreadable — not new.
- */
-export async function justBegun(
-  session: string,
-  created: ReadonlySet<string>,
-  history: (session: string) => Promise<unknown>,
-): Promise<boolean> {
-  if (created.has(session)) return true;
-  const past = await history(session).catch(() => null);
-  return Array.isArray(past) && !past.some((m: { type?: unknown }) => m?.type === "assistant");
 }

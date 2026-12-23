@@ -4,7 +4,7 @@
 import type { SeamLifecycleHookRequest } from "../shared/seam.ts";
 
 const KEPT = 512;
-const seen = new Set<string>();
+const seen = new Map<string, string | null>();
 
 /** Antigravity names no process: its one plugin on the machine speaks for all its sessions. */
 const keyOf = (harness: string, pid: number): string =>
@@ -16,10 +16,14 @@ export function noteHook(req: SeamLifecycleHookRequest): void {
   for (const pid of pids.filter(Number.isSafeInteger)) {
     const key = keyOf(req.harness, pid);
     seen.delete(key);
-    seen.add(key);
+    seen.set(key, req.cwd ?? null);
   }
-  for (const old of seen) if (seen.size > KEPT) seen.delete(old);
+  for (const old of seen.keys()) if (seen.size > KEPT) seen.delete(old);
 }
 
 /** Has a hook of this harness process come? */
 export const hasHook = (harness: string, pid: number): boolean => seen.has(keyOf(harness, pid));
+
+/** The folder its last hook named; Antigravity's conversations share one key, so theirs is not told. */
+export const hookFolder = (harness: string, pid: number): string | null =>
+  harness === "antigravity" ? null : (seen.get(keyOf(harness, pid)) ?? null);

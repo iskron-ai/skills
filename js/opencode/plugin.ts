@@ -29,7 +29,7 @@ import { teller } from "./leaddoors.ts";
 import { channelEnds } from "./leadends.ts";
 import { leadsOf } from "./leadframes.ts";
 import { guardMcpEntries } from "./mcp-entries.ts";
-import { armCompaction, createRulesReader, justBegun } from "./mindslice.ts";
+import { armCompaction, createRulesReader } from "./mindslice.ts";
 import { annotate } from "./notice.ts";
 import { createOnboardStart } from "./onboardstart.ts";
 import { createPulseFeed } from "./pulse.ts";
@@ -43,6 +43,7 @@ import { startWords, watchCover } from "./rootseat-start.ts";
 import { createRoots } from "./sessionroots.ts";
 import { setupSkillReads } from "./skillread.ts";
 import { createSpawnStarts } from "./spawned-for.ts";
+import { createStartRules } from "./startrules.ts";
 import * as st from "./stopturn.ts";
 import { type Say, setupTools } from "./tools.ts";
 import { createTurnEnds } from "./turnend.ts";
@@ -67,9 +68,10 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
 
   // Root sessions, their parents and when each was seen (sessionroots.ts).
   const { roots, seen, parents, rootOf, freshestRoot } = createRoots(ctx);
-  const createdHere = new Set<string>();
-  const history = async (sessionID: string) => ctx.session.context({ sessionID } as any);
-  const spawnStarts = createSpawnStarts(history, (word) => say(word, "error"));
+  const spawnStarts = createSpawnStarts(
+    (sessionID) => ctx.session.context({ sessionID } as any),
+    (word) => say(word, "error"),
+  );
   // Each half under its own try: a failed one takes neither the other nor the plugin's load.
   let onChannel: (session: string | null, params: unknown, child?: boolean) => void = () => {};
   let ch: ReturnType<typeof setupChannel> | null = null;
@@ -207,6 +209,10 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
     directoryOf: (s) => archive.directoryOf(s),
     authDir,
   });
+  const startRules = createStartRules({
+    seated: (s) => !closed(s) && !!half.held(s)?.place,
+    read: (s) => rulesOf(s),
+  });
   const hookContext = createHookContext(closed);
   cancelContext = () => {
     hookContext.sweep();
@@ -241,9 +247,6 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         for (const w of start) ready.put(w);
         // Raised for an invite: the case it was taken for, by the delivery, not the brief (#10043).
         ready.put(spawnStarts.taken(sid, half.collabOnly() || rites.collabOnly(sid)));
-        // A service seating's stand was not read by the model; its rules go beside it.
-        if (start.length && (await justBegun(sid, createdHere, history)))
-          ready.put(await (rulesOf(sid) ?? null));
         spawnStarts.guard(sid);
         if (root) await st.personSaid(p, launch, closed(sid), half.bridgeOf(sid), ready.ride);
       } catch (e) {
@@ -299,6 +302,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
           if (ready.ride)
             ch?.ride(sid, (counts) => req.system.push({ type: "text", text: markFrame(counts) }));
         }
+        if (hook === "context" && !stops.halted(sid)) await startRules.lay(sid, req);
         const stop = hook === "context" ? ch?.stopWord(String(req.sessionID)) : null;
         if (stop) req.system.push({ type: "text", text: stop });
       });
@@ -352,7 +356,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
     for (const x of [hookContext, spawnStarts, commands, pulse, turns, compaction, rootSeats])
       x.forget(id);
     for (const x of [onboard, rites]) x.forget(id);
-    for (const m of [roots, seen, createdHere, parents]) m.delete(id);
+    for (const m of [roots, seen, parents]) m.delete(id);
     st.forgetTurns(id);
     ch?.gone(id);
     void usage.flush(id).finally(() => {
@@ -383,13 +387,13 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
           case "session.deleted":
             if (!id) break;
             archive.forget(id);
+            startRules.forget(id);
             ended(id, "session_deleted");
             break;
           case "session.created": {
             // data.parentID is the parent, not the root: a grandchild takes its parent's root.
             if (!id) break;
             if (ev.data?.title === keepaliveTitle()) break; // the keepalive service session is no activity
-            createdHere.add(id);
             const parent = ev.data?.parentID;
             if (typeof parent === "string") {
               parents.set(id, parent);

@@ -21,6 +21,8 @@ export interface AgentRecordsWords {
   late: () => string;
   /** Источники, которых граф не отдал: мост прочтёт их к следующему слову. */
   unread: (holons: string, mind: boolean) => string;
+  /** Мост не ответил на вопрос плагина о правилах запуска: старше его или не отвечает. */
+  noAnswer: () => string;
   /** Своего графа mind у человека нет: дверь заводит его на старте. */
   absent: () => string;
   /** Правила запуска уже поданы этой сессии. */
@@ -64,6 +66,8 @@ export const AGENT_RECORDS: Readonly<Record<Lang, AgentRecordsWords>> = {
     late: () => "Действие уже сделано: сверь его с правилами выше и поправь, если разошлось.",
     unread: (holons, mind) =>
       `Искрон · правила не прочитаны: ${[holons && `контур ${holons}`, mind && "личный граф человека"].filter(Boolean).join(", ")} — мост прочтёт их к следующему слову, работа идёт без них.`,
+    noAnswer: () =>
+      "Искрон: мост не отдал правил проекта и человека. Скажи об этом человеку: мост, вероятно, старше плагина — нужны обновление (`node ~/.iskron-bridge/iskron-bridge.mjs update`) и перезапуск сессии. До того правила несёт ответ `iskron_stand` на твоём месте.",
     absent: () =>
       "Искрон · правила человека: личная память не готова (нет своего графа mind) — личных правил нет.",
     repeated: () =>
@@ -84,6 +88,8 @@ export const AGENT_RECORDS: Readonly<Record<Lang, AgentRecordsWords>> = {
       "The action is already done: check it against the rules above and mend what differs.",
     unread: (holons, mind) =>
       `Iskron · rules not read: ${[holons && `holon ${holons}`, mind && "the human's own graph"].filter(Boolean).join(", ")} — the bridge reads them for its next word; the work goes on without them.`,
+    noAnswer: () =>
+      "Iskron: the bridge gave no rules of the project and the human. Tell the human: the bridge is probably older than the plugin — an update (`node ~/.iskron-bridge/iskron-bridge.mjs update`) and a restart of the session are needed. Until then the answer of `iskron_stand` on your seat carries the rules.",
     absent: () =>
       "Iskron · rules of the human: personal memory is not ready (no own mind graph) — no personal rules.",
     repeated: () =>

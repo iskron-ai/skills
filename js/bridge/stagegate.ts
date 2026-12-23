@@ -110,6 +110,7 @@ export function localStage(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null 
   const p = (msg.params ?? {}) as Partial<Omit<StageCall, "phase">> & {
     phase?: unknown;
     limit?: unknown;
+    whole?: unknown;
   };
   const cwd = typeof p.cwd === "string" ? p.cwd : null;
   const answer = (got: object | null): JsonRpcMessage => ({
@@ -119,7 +120,11 @@ export function localStage(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null 
   });
   // The start's word into a system block: its size is the asker's to name.
   if (p.phase === "start")
-    return startLines({ cwd, ...(typeof p.limit === "number" ? { limit: p.limit } : {}) })
+    return startLines({
+      cwd,
+      whole: p.whole === true,
+      ...(typeof p.limit === "number" ? { limit: p.limit } : {}),
+    })
       .catch(() => [])
       .then((lines) => answer(lines.length ? { text: lines.join("\n\n") } : null));
   const call: StageCall = {

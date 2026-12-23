@@ -168,6 +168,39 @@ for (const [kind, client] of HARNESSES)
     });
   });
 
+// Codex raises the bridge in the plugin's own folder (.codex-plugin/plugin.json: cwd "."), and an
+// agent names no cwd in its stand: the project is known by the hooks (observed on LAB, PR #1139).
+test("codex: the project is the folder its hooks name, whatever folder the bridge was raised in", async (t) => {
+  const cwd = bound(t);
+  const cache = mkdtempSync(join(tmpdir(), "stage-cache-"));
+  t.after(() => rmSync(cache, { recursive: true, force: true }));
+  await withMux(async ({ fake, dir }) => {
+    fake.state.agentRecords = [...RULES, rule(73, "human", "Спроси карточкой.")];
+    const of = caller("codex", dir, cwd);
+    await of("SessionStart");
+    const hello = helloFrame({
+      build: "v8.41.1+test",
+      path: BRIDGE,
+      argv: [fake.mcpUrl, "--auth-dir", dir],
+      patSha: patShaOf(PAT),
+    });
+    hello.cwd = cache;
+    const link = await connectSeam(seamSocketPath(dir), hello, 3000);
+    const call = (name, args, id) => rpc(link, "tools/call", { name, arguments: args }, id);
+    try {
+      await rpc(link, "initialize", initOf("codex-mcp-client"), 1);
+      const seat = await call("iskron_stand", { realm: "nks-dev", karta: 931, name: "cached" }, 2);
+      assert.match(textOf(seat), /Читай граф до кода/);
+      const push = await of("PreToolUse", "Bash", { command: "git push -u origin fix/x" });
+      assert.match(push?.permissionDecisionReason ?? "", /Прогони гейт/);
+      const ask = { action: "ask", realm: "nks-dev", room: "7", karta: "#1", key: "k", text: "?" };
+      assert.match(textOf(await call("iskron_case", ask, 3)), /Спроси карточкой/);
+    } finally {
+      link.close();
+    }
+  });
+});
+
 test("one daemon, two servers: the same address and number are another graph's rule", async (t) => {
   const cwd = bound(t);
   const other = await startFakeNks({ pat: PAT });
