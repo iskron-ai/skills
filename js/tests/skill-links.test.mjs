@@ -16,12 +16,16 @@ test("win32: harness directories get copies, kept level and never over the perso
     Object.assign(process.env, source.env, { HOME: home });
     delete process.env.XDG_STATE_HOME;
     mkdirSync(join(home, ".gemini", "config"), { recursive: true });
+    mkdirSync(join(home, ".cursor"));
+    const cursor = join(home, ".cursor", "skills");
     const { laySkills, removeSkills } = await import("../bridge/skilllay.ts");
     const agy = join(home, ".gemini", "config", "skills");
     await laySkills({ version: "5.1.0", platform: "win32" });
     const shared = join(home, ".agents", "skills");
     assert.deepEqual(snapshot(agy), snapshot(shared));
+    assert.deepEqual(snapshot(cursor), snapshot(shared));
     assert.deepEqual(ledger(home).skills.entry.links, [
+      { path: join(cursor, "entry"), kind: "copy", tree: A.hashes.entry },
       { path: join(agy, "entry"), kind: "copy", tree: A.hashes.entry },
     ]);
     writeFileSync(join(agy, "iskron", "SKILL.md"), "mine\n");
@@ -31,6 +35,7 @@ test("win32: harness directories get copies, kept level and never over the perso
     assert.equal(readFileSync(join(shared, "iskron", "SKILL.md"), "utf8"), "door 2\n");
     await removeSkills();
     assert.deepEqual(snapshot(agy), { "iskron/SKILL.md": "mine\n" });
+    assert.deepEqual(snapshot(cursor), {});
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);

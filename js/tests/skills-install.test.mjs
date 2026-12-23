@@ -237,10 +237,23 @@ scene("layout: a harness without the shared root gets links, others none", "5.1.
   const agy = join(s.home, ".gemini", "config", "skills");
   assert.equal(readlinkSync(join(agy, "entry")), "../../../.agents/skills/entry");
   assert.equal(readFileSync(join(agy, "iskron", "SKILL.md"), "utf8"), "by hand\n");
-  for (const d of [".claude", ".codex", ".pi/agent", ".codeium"])
+  for (const d of [".claude", ".codex", ".pi/agent", ".codeium", ".cursor"])
     assert.equal(existsSync(join(s.home, d, "skills")), false, d);
   await cli(s.home, s.source, ["skills", "remove"]);
   assert.deepEqual(snapshot(agy), { "iskron/SKILL.md": "by hand\n" });
+});
+
+scene("layout: Cursor on the machine gets links, taken away with the set", "5.1.0", async (s) => {
+  mkdirSync(join(s.home, ".cursor"));
+  await install(s.home, s.source);
+  const cursor = join(s.home, ".cursor", "skills");
+  assert.deepEqual(existsSync(cursor) && readdirSync(cursor).sort(), A.names);
+  assert.equal(readlinkSync(join(cursor, "entry")), "../../.agents/skills/entry");
+  assert.deepEqual(ledger(s.home).skills.entry.links, [
+    { path: join(cursor, "entry"), kind: "link" },
+  ]);
+  await cli(s.home, s.source, ["skills", "remove"]);
+  assert.deepEqual(readdirSync(cursor), []);
 });
 
 scene("fault: a file whose bytes are not the tag's is never laid", "5.1.0", async (s) => {

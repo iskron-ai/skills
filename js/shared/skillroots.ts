@@ -23,6 +23,7 @@ export function harnessRoots(): HarnessRoot[] {
   };
   return [
     at(".gemini/config", true), // Antigravity (cli/doctoragy.ts, #11593)
+    at(".cursor", true),
     at(".codeium/windsurf", true),
     at(".claude"),
     at(".pi/agent"),
