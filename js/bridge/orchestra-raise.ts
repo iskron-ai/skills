@@ -14,6 +14,7 @@ import { checkoutFor, coverRefusal, homeOf } from "./orchestra-raise-gates.ts";
 import { namedHere, resolveInvite } from "./orchestra-resolve.ts";
 import { type Run, runKey } from "./orchestra-runs.ts";
 import { startRun } from "./orchestra-start.ts";
+import { stoodOf } from "./orchestra-stood.ts";
 import { type Take } from "./orchestra-take.ts";
 import { unclearLaunch } from "./orchestra-unclear.ts";
 
@@ -79,6 +80,9 @@ export async function raiseRows(
         if ("bin" in br) bb.projects = await bbProjects(br.bin);
       }
     }
+    const stood = homes
+      ? await stoodOf(ls, realm, String(source.repository ?? "").trim(), canon)
+      : null;
     const reach = (l: Launcher, repository: string): boolean =>
       typeof checkoutFor(
         l,
@@ -87,7 +91,7 @@ export async function raiseRows(
           ? orca
           : l.adapter === "bb" && typeof bb.projects === "object"
             ? bb.projects.checkouts
-            : () => ({ code: "no_checkout" }),
+            : (stood?.(l) ?? (() => ({ code: "no_checkout" }))),
       ) === "string";
     const resolved = resolveInvite(source, ls, runs, homes ? reach : undefined);
     if ("code" in resolved) {

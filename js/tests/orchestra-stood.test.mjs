@@ -4,13 +4,16 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { REALM, REPO } from "./dsh-kit.mjs";
+import { cli, REALM, REPO } from "./dsh-kit.mjs";
 import { headlessInvite, leadingHeadless } from "./headless-kit.mjs";
 
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, stdio: "ignore" });
+
+const CARD = { host: hostname(), adapter: "bridge", limit: 1 };
 
 async function setup(t, options = {}) {
   const o = await leadingHeadless(t, "claude", { mapped: false, seat: false, ...options });
@@ -29,9 +32,9 @@ async function setup(t, options = {}) {
       git(path, "remote", "set-url", "origin", `git@${REPO.replace("/", ":")}.git`);
       return path;
     },
-    async called() {
-      await o.queue([headlessInvite("claude", 1)]);
-      return (await o.step()).out;
+    async called(attrs, args = []) {
+      await o.queue([headlessInvite("claude", 1, attrs)]);
+      return (await cli(o.dir, ["step", ...args])).out;
     },
   };
 }
@@ -72,4 +75,26 @@ test("the person's checkouts are older than the search", async (t) => {
   o.stood(o.clone("second"));
   assert.match(await o.called(), /invite 1: launched/);
   assert.ok(o.run(1).worktree.startsWith(o.checkout));
+});
+
+test("a card with another role's home beside it does not hide the folder found", async (t) => {
+  const homes = (o) => ({ [`${REALM}#5`]: o });
+  const o = await setup(t, {
+    beside: [
+      () => ({
+        ...CARD,
+        launcher: "other-role",
+        harnesses: { codex: { models: ["m"] } },
+        homes: homes("/nowhere"),
+      }),
+    ],
+  });
+  // The kit maps the card beside; the person's names a home alone.
+  const beside = o.fake.state.mind.orchestra[1];
+  const { checkouts: _, ...body } = JSON.parse(beside.body);
+  beside.body = JSON.stringify(body);
+  o.stood(o.checkout);
+  const bare = { launcher: undefined, harness: undefined, model: undefined };
+  assert.match(await o.called(bare, ["--dry-run"]), /invite 1: would launch/);
+  assert.match(await o.called(bare), /invite 1: launched/);
 });

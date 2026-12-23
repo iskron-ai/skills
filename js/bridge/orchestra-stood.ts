@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import { basename, dirname } from "node:path";
 
 import { holdRecordsWhere } from "./holdrecord.ts";
-import type { Launcher } from "./orchestra-launcher-types.ts";
+import type { Launcher, Launchers } from "./orchestra-launcher-types.ts";
 import { type CheckoutOf, remoteKey, run } from "./orchestra-orca.ts";
 import { sshRepository } from "./orchestra-remote.ts";
 import { treePath } from "./orchestra-tree-path.ts";
@@ -32,6 +32,20 @@ async function checkoutOf(cwd: string): Promise<{ path: string; repository: stri
   const ssh = await sshRepository(url, run);
   if (ssh && typeof ssh !== "string") return null;
   return { path: treePath(dirname(common)), repository: hostFolded(ssh ?? remoteKey(url)) };
+}
+
+/** The folder found for each description of adapter bridge, as the choice of a description asks it
+ * (orchestra-resolve.ts): beside a card with homes a card that reaches nothing is left out. */
+export async function stoodOf(
+  ls: Launchers,
+  realm: string,
+  repository: string,
+  canon: (name: string) => Promise<string | null>,
+): Promise<(l: Launcher) => CheckoutOf> {
+  const found = new Map<Launcher, CheckoutOf>();
+  for (const l of ls.own.values())
+    if (l.adapter === "bridge") found.set(l, await stoodCheckouts(l, realm, repository, canon));
+  return (l) => found.get(l) ?? (() => ({ code: "no_checkout" }));
 }
 
 /** The checkouts a call of this graph may be raised in; the description's own map or homes are

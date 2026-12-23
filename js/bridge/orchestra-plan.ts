@@ -23,7 +23,7 @@ import { accountOfLaunchers, refusedAlready } from "./orchestra-refuse.ts";
 import { resolveInvite } from "./orchestra-resolve.ts";
 import { roleRefusal } from "./orchestra-role.ts";
 import { readClones, readRuns, runKey } from "./orchestra-runs.ts";
-import { stoodCheckouts } from "./orchestra-stood.ts";
+import { stoodCheckouts, stoodOf } from "./orchestra-stood.ts";
 import { realmCanon, stepTact, tactBoundary } from "./orchestra-tact.ts";
 import { unclearLaunch } from "./orchestra-unclear.ts";
 
@@ -130,6 +130,7 @@ async function planResolved(
       continue;
     }
     // Orca and bb are not asked for checkouts in a dry run: their descriptions are judged able to name the checkout.
+    const stood = await stoodOf(ls, realm, String(row.repository ?? "").trim(), canon);
     const resolved = resolveInvite(
       row,
       ls,
@@ -137,7 +138,7 @@ async function planResolved(
       (l, repo) =>
         l.adapter === "orca" ||
         l.adapter === "bb" ||
-        typeof checkoutFor(l, repo, () => ({ code: "no_checkout" })) === "string",
+        typeof checkoutFor(l, repo, stood(l)) === "string",
     );
     if ("code" in resolved) {
       refuse(resolved.code);
