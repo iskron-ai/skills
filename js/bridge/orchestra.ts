@@ -19,6 +19,7 @@ import { envAdmitted, orchestraAdmitted, readOrchestraFlag } from "./orchestra-f
 import { setServedServer } from "./orchestra-headless-bridge.ts";
 import { setSeatHolders } from "./orchestra-holders.ts";
 import { leadAct } from "./orchestra-lead.ts";
+import { goneOrLeaving, isLeaving, settledBy } from "./orchestra-leave.ts";
 import { type Notify, tellFailures } from "./orchestra-notify.ts";
 import { parseOnly, selectedStep } from "./orchestra-only.ts";
 import { orcaAdmission } from "./orchestra-orca.ts";
@@ -96,6 +97,7 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
   if (net?.mcp) setServedServer(net.mcp);
   // One tact at a time: the timer's and a caller's step never interleave their launches.
   let tacting: Promise<unknown> = Promise.resolve();
+  settledBy(() => tacting);
   // A headless run's seat bound at its own session's registration: proven then, written in the
   // tact's order (orchestra-register-bind.ts).
   // Every exit pass and tact settles the proofs in flight first (orchestra-register-settle.ts).
@@ -107,7 +109,7 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
   // A previously launched client's lifecycle survives `off`; this grants no raising consent.
   let observing = false;
   setInterval(() => {
-    if (observing || !execPending(authDir)) return;
+    if (isLeaving() || observing || !execPending(authDir)) return;
     observing = true;
     // The boundary as the tact keeps it, read at the exit: a narrowed one arms no sleep (#10995).
     const next = tacting.then(() =>
@@ -128,12 +130,13 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
       });
   }, 5_000).unref();
   const step = (gone?: { gone: boolean }): Promise<OrchestraAnswer> => {
-    const next = tacting.then(() => stepOnce(gone));
+    const next = tacting.then(() => stepOnce(goneOrLeaving(gone)));
     tacting = next.catch(() => {});
     return next;
   };
   const stepOnce = async (gone?: { gone: boolean }): Promise<OrchestraAnswer> => {
     const flag = readOrchestraFlag(authDir);
+    if (isLeaving()) return { ok: false, said: "daemon_leaving" };
     if (!flag?.on) return { ok: true, said: w().stepEmpty() };
     await settleRegistrations(authDir);
     const n = net ?? {
@@ -169,6 +172,7 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
       return { ok: false, said: "only_requires_step_UUID/invite_and_one_realm" };
     if (only && op === "step") {
       const next = tacting.then(async () => {
+        if (isLeaving()) return { ok: false, said: "daemon_leaving" };
         const flag = readOrchestraFlag(authDir);
         if (!(extra?.consent === true || envAdmitted() || (flag?.on && orchestraAdmitted(authDir))))
           return { ok: false, said: "only_not_admitted" };
@@ -181,7 +185,7 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
           realms,
           boundary,
           only,
-          gone,
+          goneOrLeaving(gone),
           net?.seats?.(),
         );
       });
