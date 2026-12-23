@@ -44,7 +44,7 @@ export function importAttempt(r: Run, authDir: string): void {
 
 export async function launchExec(
   authDir: string,
-  _pass: LaunchPass,
+  pass: LaunchPass,
   runs: Record<string, Run>,
   key: string,
   host: string | null,
@@ -74,6 +74,8 @@ export async function launchExec(
   if (gone?.gone) return "exec_caller_left";
   if (r.tree && !(await readyTree(authDir, key, r, source))) return "exec_checkout_unverified";
   if (gone?.gone) return "exec_caller_left";
+  const withheld = pass.withheld(); // nothing is awaited from here to terminal-create
+  if (withheld) return withheld;
   mkdirSync(seamRunDir(authDir), { recursive: true, mode: 0o700 });
   newAttempt(authDir, r, spec.server, model, prompt);
   r.state = "preparing";

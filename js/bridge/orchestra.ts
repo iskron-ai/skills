@@ -101,8 +101,11 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
   /** Where the default raises now; null — the person's word (orchestra-pass.ts). */
   const scopeNow = (): Promise<DefaultScope> =>
     defaultScope(
-      readOrchestraFlag(authDir)?.realms ?? [],
-      net?.roots?.() ?? null,
+      () => {
+        const roots = net?.roots?.() ?? null;
+        return roots && [...(readOrchestraFlag(authDir)?.realms ?? []), ...roots];
+      },
+      () => readOrchestraFlag(authDir)?.on === true,
       realmCanon(net?.base() ?? "", net?.token() ?? ""),
     );
   // One tact at a time: the timer's and a caller's step never interleave their launches.

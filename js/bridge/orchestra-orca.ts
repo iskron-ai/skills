@@ -274,15 +274,17 @@ function launchWords(out: string): LaunchWords & { submitted: boolean } {
 /** ok — the harness was started and the prompt submitted; ambiguous — do not launch again. */
 export async function orcaLaunch(
   argv: string[],
-  _pass: LaunchPass,
+  pass: LaunchPass,
 ): Promise<
   {
-    outcome: "ok" | "ambiguous" | "failed";
+    outcome: "ok" | "ambiguous" | "failed" | "withheld";
     why?: string;
     handle?: string;
     runtime?: string;
   } & LaunchWords
 > {
+  const withheld = pass.withheld();
+  if (withheld) return { outcome: "withheld", why: withheld };
   const r = await run(argv, 120_000);
   if (r.code === 0) {
     const w = launchWords(r.out);

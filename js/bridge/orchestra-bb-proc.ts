@@ -6,7 +6,7 @@ import { spawnThread } from "./orchestra-bb-spawn.ts";
 import { bbTitle } from "./orchestra-bb-title.ts";
 import type { Launcher } from "./orchestra-launcher-types.ts";
 import { freshLife } from "./orchestra-own-slept.ts";
-import type { LaunchPass } from "./orchestra-pass.ts";
+import type { LaunchPass, ReturnPass } from "./orchestra-pass.ts";
 import { homeLine, homeOf } from "./orchestra-raise-gates.ts";
 import { readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
 import { rememberRuns } from "./orchestra-runs-delta.ts";
@@ -75,6 +75,7 @@ export async function launchBb(
     prompt,
     pass,
   );
+  if (res.withheld) return unlaunched(authDir, runs, key, res.withheld, by, false);
   const thread = res.code === 0 ? parseThread(res.out) : null;
   // Re-read the registry synchronously after `bb thread spawn`: a fast worker inside the thread
   // may have registered its seat while `run.state` was still `preparing` (#13431).
@@ -137,7 +138,7 @@ export async function launchBb(
 
 export async function wakeBb(
   authDir: string,
-  _pass: LaunchPass,
+  _pass: ReturnPass,
   runs: Record<string, Run>,
   key: string,
   spec: BbSpec,

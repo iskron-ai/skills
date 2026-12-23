@@ -40,7 +40,7 @@ export type OwnPrepare = (run: Run, session: string | undefined) => OwnPrepared 
 
 export async function launchOwn(
   authDir: string,
-  _pass: LaunchPass,
+  pass: LaunchPass,
   runs: Record<string, Run>,
   key: string,
   tag: string,
@@ -80,6 +80,8 @@ export async function launchOwn(
     got = { code: `${tag}_prepare_failed` };
   }
   if ("code" in got) return unstarted(got.code);
+  const withheld = pass.withheld();
+  if (withheld) return unlaunched(authDir, runs, key, withheld, undefined, false);
   if (session) {
     run.wakes = (run.wakes ?? 0) + 1;
     writeRuns(authDir, runs);

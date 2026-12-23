@@ -62,6 +62,9 @@ export async function startRun(
   const { exec, dsh, headless, bb } = own.harnesses[run.harness];
   const bridged = dsh ?? headless;
   if (!exec && !bridged && !bb && prePrompt.length > BRIEF_MAX) return "brief_too_long";
+  // Nothing is taken that would not be raised.
+  const withheld = pass.withheld();
+  if (withheld) return withheld;
   // The call is taken before its tree and launch (#12742): not ours — the row stays refused
   // with the api's code, no tree; an api without the door — launched as before.
   const notOurs = (await take?.(run.realm, run.room, run.invite)) ?? null;

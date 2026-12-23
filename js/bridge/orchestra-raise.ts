@@ -10,7 +10,7 @@ import { dshCheckout } from "./orchestra-dsh-gate.ts";
 import { dormantShare } from "./orchestra-dsh-reinvite.ts";
 import type { Launcher, Launchers } from "./orchestra-launchers.ts";
 import { type CheckoutOf, orcaCheckouts, orcaReady } from "./orchestra-orca.ts";
-import { type DefaultScope, outsideDefault, passNew } from "./orchestra-pass.ts";
+import { type DefaultScope, OUTSIDE_DEFAULT, outsideDefault, passNew } from "./orchestra-pass.ts";
 import { checkoutFor, coverRefusal, homeOf } from "./orchestra-raise-gates.ts";
 import { namedHere, resolveInvite } from "./orchestra-resolve.ts";
 import { type Run, runKey } from "./orchestra-runs.ts";
@@ -124,7 +124,7 @@ export async function raiseRows(
       );
       // No row left to speak for a call already taken (its tree was not laid): the case is told,
       // and the refusal returns the call to the queue (#13826).
-      return !runs[key] && refuse ? refuse(source, got) : got;
+      return !runs[key] && refuse && got !== OUTSIDE_DEFAULT ? refuse(source, got) : got;
     };
     const offer = own.harnesses[String(row.harness).trim()];
     if (offer.bb) {

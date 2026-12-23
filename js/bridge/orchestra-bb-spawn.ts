@@ -26,12 +26,16 @@ export async function spawnThread(
   spec: BbSpec,
   launch: { project: string; worktree: string; model: string; title: string; parent?: string },
   prompt: string,
-  _pass: LaunchPass,
-): Promise<{ code: number | string; out: string; err: string }> {
+  pass: LaunchPass,
+): Promise<{ code: number | string; out: string; err: string; withheld?: string }> {
   const { project, worktree, model, title } = launch;
   const parent = launch.parent ? await liveParent(bin, launch.parent) : null;
-  const spawn = (under: string | null): ReturnType<typeof bbRun> =>
-    bbRun(bin, bbSpawnArgv(spec, project, worktree, model, title, under), prompt, 60_000);
+  // Looked at again for each spawn: a refused one may have taken its minute.
+  const spawn = async (under: string | null): ReturnType<typeof spawnThread> => {
+    const withheld = pass.withheld();
+    if (withheld) return { code: 1, out: "", err: "", withheld };
+    return bbRun(bin, bbSpawnArgv(spec, project, worktree, model, title, under), prompt, 60_000);
+  };
   const res = await spawn(parent);
   const refused =
     !!parent &&
