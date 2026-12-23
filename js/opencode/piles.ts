@@ -7,7 +7,7 @@ import { batchShown, batchText, countsWithShown, frameToText } from "../shared/f
 import { isGraphInbox } from "../shared/graph-inbox.ts";
 import { receiptGraph } from "../shared/graph-receipt.ts";
 import { withHintBlock } from "../shared/hints.ts";
-import { roomKind, stackOf } from "../shared/room-kinds.ts";
+import { launchStep, roomKind, stackOf } from "../shared/room-kinds.ts";
 import { eventIn, eventKeyOf, splitBatch } from "../shared/seen.ts";
 import { batchBodyText, ridesIn } from "../shared/stalebatch.ts";
 import { type Cuts, withCut } from "./pilecuts.ts";
@@ -21,6 +21,7 @@ export function toPile(frame: Frame | null): boolean {
     (frame.origin ?? classifyOrigin(frame)) === "human" &&
     !rk?.phase &&
     !rk?.aside &&
+    !launchStep(frame) &&
     !askFromPerson(frame)
   )
     return false;

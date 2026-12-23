@@ -5,16 +5,22 @@ import { ASK_KINDS, askedMine, askFromPerson } from "./asks.ts";
 import { classifyOrigin, type Frame } from "./channel.ts";
 import { errandOf, leftToMe } from "./errand.ts";
 import { numberedKey } from "./numbering.ts";
-import { byKind, inviteMine, mineOf, obj, roomKind, seatIs, str } from "./room-kinds.ts";
+import {
+  byKind,
+  inviteMine,
+  launchStep,
+  mineOf,
+  obj,
+  roomKind,
+  seatIs,
+  str,
+} from "./room-kinds.ts";
 import { namesAddress, ownRecord, seatOf } from "./seats.ts";
 
 type Rec = Record<string, unknown>;
 
 /** Kinds important by themselves: they require the reader's action (objection window — #4928). */
 const LOUD_KINDS = new Set(["closing", "closed", "objection", "late_objection"]);
-
-/** Steps of a launch nobody has to act on, whoever they answer. */
-const QUIET_STEPS = new Set(["taken", "joined"]);
 
 /** Words in flight addressed to the seat: key — seat, case, word record. */
 const addressedWords = new Set<string>();
@@ -96,7 +102,7 @@ export function addressedToMine(frame: Frame | null | undefined): boolean {
   // A call taken and a seat's entry are steps of a launch: they answer my invite, yet ask nothing
   // of me — counted, never a wake (#14553). A launch that failed says so by `refused` and by the
   // platform's notice of an unanswered card (#10167), and those wake.
-  if (rk && QUIET_STEPS.has(rk.kind)) return false;
+  if (launchStep(frame)) return false;
   // What the seat waits for as the one who gave the work: its errand's end, a case left to it alone.
   if (rk && (errandOf(f) || leftToMe(f))) return true;
   // The named seat, by id first (seatIs): mine, another's, or none named. Another's wins

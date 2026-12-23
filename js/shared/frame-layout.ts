@@ -24,7 +24,12 @@ const CAPS = [Infinity, 4000, 2000, 1000, 500, 250];
 export interface LayoutOptions {
   /** The text's budget: over it the longest records are cut, each with its own mark. */
   maxChars?: number;
+  /** Frames read for their card snapshot alone, never shown: what a batch left out stays out. */
+  cards?: readonly Frame[];
 }
+
+/** One gathered wake carries at most this much; the BB plugin holds the same limit (pump.ts). */
+export const WAKE_CHARS = 16_000;
 
 /** Number of the record in its case; null — the frame names none. */
 function entryOf(frame: Frame): number | null {
@@ -155,7 +160,7 @@ function cardLines(carrier: Frame | null, shown: readonly Frame[], realm: string
 /** The text of one wake over all its frames; "" — nothing to say (a hello with no open card). */
 export function layoutText(all: readonly Frame[], o: LayoutOptions = {}): string {
   const frames = uniqueFrames(all.filter((f) => f.type !== "hello"));
-  const carrier = freshestCards(all);
+  const carrier = freshestCards([...(o.cards ?? []), ...all]);
   if (!frames.length) {
     const open = cardLines(carrier, [], seatOf(all).realm);
     return open && [headOf(seatOf(all)), open].filter(Boolean).join("\n\n");
@@ -195,7 +200,8 @@ export function layoutText(all: readonly Frame[], o: LayoutOptions = {}): string
         const first = !introduced.has(name);
         introduced.add(name);
         const head = first ? `${name}${zachin ? ` «${zachin}»` : ""}${windowOf(g[0])}` : name;
-        return [head, ...g.map(record)].join("\n");
+        // With one case in the wake its records need no second label in the next section.
+        return [...(first || groups.length > 1 ? [head] : []), ...g.map(record)].join("\n");
       });
       return [title, ...part.filter((f) => !caseOf(f)).map(record), ...cases].join("\n");
     };

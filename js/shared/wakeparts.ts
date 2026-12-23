@@ -3,7 +3,7 @@
 // the exit watchdog as one JSON line, keeps them and hands them back to `wake-text`
 // (watchdog/waketext.ts); the bridge's own BB wake joins them in its queue (bridge/bbtell.ts).
 import { type Frame } from "./channel.ts";
-import { layoutText } from "./frame-layout.ts";
+import { layoutText, WAKE_CHARS } from "./frame-layout.ts";
 
 export interface WakeParts {
   frames: Frame[];
@@ -11,14 +11,12 @@ export interface WakeParts {
   raw: string[];
 }
 
-/** One message to a BB thread carries at most this much; the plugin holds the same limit (pump.ts). */
-export const BB_WAKE_CHARS = 16_000;
 /** Over this the line goes as text: a reader cuts its input, and half a JSON is nobody's word. */
 const LINE_CHARS = 1_000_000;
 
 export function wakePartsText(parts: readonly WakeParts[]): string {
   const frames = parts.flatMap((p) => p.frames);
-  const text = layoutText(frames, { maxChars: BB_WAKE_CHARS });
+  const text = layoutText(frames, { maxChars: WAKE_CHARS });
   return [text, ...parts.flatMap((p) => p.raw)].filter(Boolean).join("\n\n");
 }
 

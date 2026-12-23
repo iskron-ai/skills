@@ -8,10 +8,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { batchForWatchdogs } from "../bridge/roomstack.ts";
+import { toPile } from "../opencode/piles.ts";
 import { addressedToMine } from "../shared/addressed.ts";
+import { setSectionsLayout } from "../shared/frame-format.ts";
 import { layoutText } from "../shared/frame-layout.ts";
 import { setLang } from "../shared/lang.ts";
 import { seenIds } from "../shared/seen.ts";
+import { staleBatch } from "../shared/stalebatch.ts";
 import { WakeFeed } from "../shared/wake.ts";
 import { joinPayloads, wakeLine } from "../shared/wakeparts.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
@@ -243,4 +247,50 @@ test("wake-text of the built bridge: parts laid out together, a plain text kept 
   assert.ok(r.stdout.trimEnd().endsWith("plain text of an older bridge"), r.stdout);
   const bad = spawnSync(process.execPath, [BUILT_BRIDGE, "wake-text"], { input: "{}" });
   assert.equal(bad.status, 2);
+});
+
+test("a person entering a case goes to the count at every door: the bridge's batch and the pile", () => {
+  const joined = inCase(
+    roomFrame("joined", {
+      entry_id: 11,
+      author: HUMAN,
+      fields: { standing: { id: "s", standing: HUMAN.standing } },
+    }),
+  );
+  joined.provenance.from_person = true;
+  assert.equal(toPile(joined), true, "OpenCode would steer the turn");
+  const batched = [];
+  const door = {
+    roomBatch: { add: (_raw, f) => batched.push(f), flushNow: () => {}, humanWords: {} },
+  };
+  assert.equal(
+    batchForWatchdogs(door, "", joined, () => {}),
+    true,
+    "a watchdog would wake",
+  );
+  assert.deepEqual(batched, [joined]);
+});
+
+test("frames given for their snapshot alone are never shown", () => {
+  setSectionsLayout(true);
+  try {
+    const all = Array.from({ length: 25 }, (_, i) =>
+      word(100 + i, `тело-${100 + i} ${"я".repeat(2000)}`),
+    );
+    all[24].my_open_cards = cards(cardOf(inCase(ask(41)), "свежая"));
+    const { text } = staleBatch(all, () => false);
+    assert.equal((text.match(/тело-\d+/g) ?? []).length, 20, "the batch's limit holds");
+    assert.ok(text.includes("ключ свежая"), "the freshest snapshot is still read");
+    assert.ok(text.length < 17_000, String(text.length));
+  } finally {
+    setSectionsLayout(false);
+  }
+});
+
+test("one case in two sections is named once; two cases keep their labels", () => {
+  const question = inCase(ask(60));
+  const one = layoutText([question, word(61)]);
+  assert.equal(times(one, "№7"), 1, one);
+  const two = layoutText([question, word(61), inCase(progress(5), 8)]);
+  assert.equal(times(two, "№7"), 2, two);
 });

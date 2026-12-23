@@ -320,6 +320,10 @@ export function roomKind(frame: Frame | null | undefined): RoomKind | null {
   };
 }
 
+/** Steps of a launch nobody has to act on, whoever they answer and whoever takes them (#14553). */
+export const launchStep = (frame: Frame | null | undefined): boolean =>
+  frame?.event_kind === "room.taken" || frame?.event_kind === "room.joined";
+
 export const byKind = (frame: Frame | null | undefined): boolean => roomKind(frame) !== null;
 
 export function deferredDirect(frame: Frame | null | undefined): boolean {

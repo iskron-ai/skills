@@ -4,7 +4,7 @@ import { addressedToMine, closedQuestion } from "./addressed.ts";
 import { classifyOrigin, type Frame, type FrameOrigin, isDirectWord } from "./channel.ts";
 import { clockNoticeText } from "./clock-notices.ts";
 import { compactCounts, sectionsLayout } from "./frame-format.ts";
-import { layoutText } from "./frame-layout.ts";
+import { layoutText, WAKE_CHARS } from "./frame-layout.ts";
 import { superseded } from "./keyfold.ts";
 import { words as wordsOf } from "./lang.ts";
 import { personTag, signedAuthor, signOf } from "./on-behalf.ts";
@@ -332,7 +332,10 @@ export function underCounts(
     ...shown.map((s) => s.frame).filter((f) => !counted.includes(f)),
   ],
 ): string[] {
-  if (sectionsLayout()) return [layoutText([...cardFrames, ...counted, ...shown.map(frameIn)])];
+  if (sectionsLayout()) {
+    const frames = [...counted, ...shown.map(frameIn)];
+    return [layoutText(frames, { cards: cardFrames, maxChars: WAKE_CHARS })];
+  }
   const lines = groupedCounts(counted, shown, incomplete);
   const cards = cardsIn(cardFrames);
   return cards && !lines.some((line) => hasCards(line, cards)) ? [...lines, cards] : lines;
