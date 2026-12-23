@@ -313,6 +313,7 @@
   "js/tests/sessionless.test.mjs": 3.6,
   "js/tests/skill-links.test.mjs": 0.7,
   "js/tests/skill-readers.test.mjs": 0.1,
+  "js/tests/skill-stage-break.test.mjs": 45,
   "js/tests/skillcatchup-seat.test.mjs": 4.5,
   "js/tests/skillcatchup.test.mjs": 3.7,
   "js/tests/skillrefresh-checks.test.mjs": 0,

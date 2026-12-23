@@ -44,13 +44,13 @@ export function rootRealms(
   authDir: string,
   sessions: Sessions,
   pids: Map<string, number>,
-  attached: Set<string>,
 ): string[] | null {
   if (!onByDefault(authDir)) return null;
   const ofRoot = (): string[] => (CFG.satellite || isOrchestraLaunch(ledKey()) ? [] : stoodIn());
   const out = new Set<string>();
   for (const [id, e] of sessions) {
-    if (!attached.has(id) && !ownPidAlive(pids.get(id))) continue;
+    // By the bridge's process alone: one just killed is still attached until its socket closes.
+    if (!ownPidAlive(pids.get(id))) continue;
     for (const r of e.scope ? runIn(e.scope, ofRoot) : ofRoot()) out.add(r);
   }
   return [...out];
@@ -60,9 +60,8 @@ export function discoveredRealms(
   authDir: string,
   sessions: Sessions,
   pids: Map<string, number>,
-  attached: Set<string>,
 ): string[] {
-  const roots = rootRealms(authDir, sessions, pids, attached);
+  const roots = rootRealms(authDir, sessions, pids);
   if (!roots) return everyPlace(sessions);
   const led = Object.values(readRuns(authDir)).filter(
     (r) => LIVE.includes(r.state) || r.state === "dormant",

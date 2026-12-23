@@ -40,7 +40,7 @@ export type OwnPrepare = (run: Run, session: string | undefined) => OwnPrepared 
 
 export async function launchOwn(
   authDir: string,
-  _pass: LaunchPass,
+  pass: LaunchPass,
   runs: Record<string, Run>,
   key: string,
   tag: string,
@@ -85,8 +85,10 @@ export async function launchOwn(
     writeRuns(authDir, runs);
     freshLife(run);
   }
-  const spawned = await spawnOwn(run, got);
+  const spawned = await spawnOwn(pass, run, got);
   if (!spawned) return unstarted(`${tag}_spawn_failed`);
+  if ("withheld" in spawned)
+    return unlaunched(authDir, runs, key, spawned.withheld, undefined, false);
   // The process is named by pid and birth time (#12752): a later end is recognised by both.
   const { pid: started, born } = spawned;
   run.dsh = {

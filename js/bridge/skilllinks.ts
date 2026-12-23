@@ -43,7 +43,7 @@ export function layLinks(
       }
     }
     const at = stage();
-    if (swap(at, path, stageCopy(at, dest), [known?.tree], "copies"))
+    if (swap(at, path, stageCopy(at, dest), [known?.tree]))
       links.set(path, { path, kind: "copy", tree: record.tree });
   }
   for (const path of linksOf(root, name)) links.set(path, { path, kind: "link" });
@@ -58,5 +58,5 @@ export function dropLinks(
 ): void {
   for (const path of links) unlinkSync(path);
   for (const copy of record?.links.filter(isCopy) ?? [])
-    swap(stage(), copy.path, null, [copy.tree], "copies");
+    swap(stage(), copy.path, null, [copy.tree]);
 }
