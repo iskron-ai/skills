@@ -14,6 +14,8 @@ export interface SkillsWords {
   nothingOurs: (root: string) => string;
   adopted: (n: number) => string;
   edited: (names: string) => string;
+  /** Изменённый человеком скилл не вернулся на место после обрыва. */
+  stranded: (path: string, from: string) => string;
   foreign: (names: string) => string;
   failed: (error: string) => string;
   /** update: плоского набора поставки нет — ставить не просили. */
@@ -40,6 +42,8 @@ export const SKILLS: Readonly<Record<Lang, SkillsWords>> = {
     adopted: (n) => `скиллы: взято в свой учёт от прежнего установщика — ${n}`,
     edited: (names) =>
       `скиллы: изменены на этой машине, оставлены как есть — ${names}. Вернуть выпускной текст: убери каталог скилла и повтори команду`,
+    stranded: (path, from) =>
+      `скиллы: ваша изменённая копия не вернулась на место после обрыва — ${from} занято или недоступно. Она цела: ${path}. Верните её сами или удалите, если не нужна`,
     foreign: (names) =>
       `скиллы: не поставлены, ничего не записано — имена заняты каталогами, которых эта поставка не клала: ${names}. Переименуй или убери их и повтори`,
     failed: (error) =>
@@ -67,6 +71,8 @@ export const SKILLS: Readonly<Record<Lang, SkillsWords>> = {
     adopted: (n) => `skills: taken over from the earlier installer — ${n}`,
     edited: (names) =>
       `skills: changed on this machine, left as they are — ${names}. To return to the release's text, remove the skill's directory and repeat the command`,
+    stranded: (path, from) =>
+      `skills: your changed copy did not return to its place after a break — ${from} is taken or cannot be reached. It is whole: ${path}. Put it back yourself, or delete it if you do not need it`,
     foreign: (names) =>
       `skills: not installed, nothing was written — directories this delivery did not lay hold the names: ${names}. Rename or remove them and repeat`,
     failed: (error) =>

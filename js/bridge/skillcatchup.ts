@@ -105,7 +105,7 @@ async function catchUp(root: string, before: string): Promise<string | null> {
       skillsAttr().stamp ?? "?",
       done.reread,
       listed(done.removed),
-      listed(done.edited),
+      listed([...done.edited, ...done.stranded.map((s) => s.path)]),
     );
   } catch (e) {
     if (e instanceof ForeignSkills) return w.foreign(root, before, VERSION, listed(e.names));

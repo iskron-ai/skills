@@ -57,14 +57,14 @@ export function dropPathEdit(edit: PathEdit, run: RunScript = powershell): Outco
 
 export async function takeSkills(say: Reporter): Promise<boolean> {
   try {
-    const { root, removed, edited } = await removeSkills();
+    const { root, removed, edited, stranded } = await removeSkills();
     if (removed.length) {
       say.event("step", "skills.removed", { path: root });
       say.words(iw().removed(`${root} — ${removed.join(", ")}`));
     }
-    for (const name of edited) {
-      say.event("step", "skills.edited", { path: join(root, name) });
-      say.words(iw().edited(join(root, name)));
+    for (const path of [...edited.map((n) => join(root, n)), ...stranded.map((s) => s.path)]) {
+      say.event("step", "skills.edited", { path });
+      say.words(iw().edited(path));
     }
     return true;
   } catch (e) {
