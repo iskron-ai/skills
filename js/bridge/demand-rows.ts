@@ -29,6 +29,9 @@ export function startRow(v: unknown, realm: string): Row {
     room: required(x.room_id),
     invite: seq(x.entry_id),
     karta: seq(x.karta_seq),
+    // The role's name and the case's opening, for the title of a raised thread (#14523).
+    ...(text(x.karta_name) ? { karta_name: text(x.karta_name) } : {}),
+    ...(text(x.zachin) ? { zachin: text(x.zachin) } : {}),
     holon: typeof h.seq === "number" ? h.seq : null,
     repository: text(h.repository),
     model: a.model == null ? null : (text(a.model) ?? ""),

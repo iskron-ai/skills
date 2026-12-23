@@ -9,6 +9,7 @@
 import { ORCHESTRA, type OrchestraWords } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import type { OpenOrder } from "./demand-rows.ts";
+import { bindParents } from "./orchestra-bb-parents.ts";
 import { archiveEndedBb } from "./orchestra-bb-proc.ts";
 import { relaunchBb } from "./orchestra-bb-relaunch.ts";
 import { readDemands, type TactInvites } from "./orchestra-demands.ts";
@@ -123,6 +124,7 @@ export function leadAct(
       writeRuns(authDir, runs);
       if (await archiveEndedBb(runs)) writeRuns(authDir, runs);
       await cleanupEndedTrees(authDir, runs);
+      bindParents(authDir, demands.start, runs, seats?.() ?? [], led);
       let launchers;
       try {
         launchers = await readLaunchers(mcpUrl, token);

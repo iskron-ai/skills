@@ -1,14 +1,9 @@
 // Lifecycle of a thread raised through the local `bb` CLI (graph @nks/nks-dev, #13430, #13431).
 import { type NarrowBriefMode, ORCHESTRA, SPAWN_LINE } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
-import {
-  BB_ARCHIVED_OR_GONE_RE,
-  BB_GONE_RE,
-  bbBin,
-  bbRun,
-  bbSpawnArgv,
-  type BbSpec,
-} from "./orchestra-bb.ts";
+import { BB_ARCHIVED_OR_GONE_RE, BB_GONE_RE, bbBin, bbRun, type BbSpec } from "./orchestra-bb.ts";
+import { spawnThread } from "./orchestra-bb-spawn.ts";
+import { bbTitle } from "./orchestra-bb-title.ts";
 import type { Launcher } from "./orchestra-launcher-types.ts";
 import { freshLife } from "./orchestra-own-slept.ts";
 import { homeLine, homeOf } from "./orchestra-raise-gates.ts";
@@ -44,10 +39,6 @@ function parseThread(raw: string): ShownThread | null {
     return null;
   }
 }
-
-/** The thread's title: names the call, so a launch whose answer was lost is found by it. */
-export const bbTitle = (r: Run): string =>
-  `${r.realm} #${r.karta} (${r.room.slice(0, 8)}#${r.invite})`;
 
 /** The launch did not happen: the taken call's row and tree stay, and the next tact launches the
  * row again (orchestra-bb-relaunch.ts) — the queue no longer hands a taken call out (#13826). */
@@ -91,17 +82,16 @@ export async function launchBb(
   writeRuns(authDir, runs);
   const home = !!homeOf(own, run.realm, run.karta);
   const pair = { invite: run.invite, room: run.room, ...(home ? { karta: run.karta } : {}) };
-  const brief = words(ORCHESTRA).dshBrief(run.realm, run.karta, run.room, narrow);
+  const w = words(ORCHESTRA);
+  const brief = `${w.dshBrief(run.realm, run.karta, run.room, narrow)} ${w.bbParentBrief()}`;
   const prompt =
     run.harness === "opencode"
       ? `${SPAWN_LINE} ${JSON.stringify(pair)}\n${brief}`
       : `${homeLine(own, run)}${brief}`;
-  const res = await bbRun(
-    bin,
-    bbSpawnArgv(spec, project, run.worktree, run.model, bbTitle(run)),
-    prompt,
-    60_000,
-  );
+  // A row laid by an earlier build carries no title.
+  const title = run.bb_title ?? bbTitle({ karta: run.karta });
+  const { worktree, model, bb_parent: parent } = run;
+  const res = await spawnThread(bin, spec, { project, worktree, model, title, parent }, prompt);
   const thread = res.code === 0 ? parseThread(res.out) : null;
   // Re-read the registry synchronously after `bb thread spawn`: a fast worker inside the thread
   // may have registered its seat while `run.state` was still `preparing` (#13431).

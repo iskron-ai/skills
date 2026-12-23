@@ -20,8 +20,9 @@ const VISIBILITIES = new Set(["visible", "hidden"]);
 const stateFile = process.env.FAKE_BB_STATE;
 const logFile = process.env.FAKE_BB_LOG;
 /** What a probe changes between calls: {projects, machines, spawn: "refuse"|"lost"|"garbage",
- * list: "down" | "moving", others: how many newer threads the list has} — read anew on every
- * call. */
+ * list: "down" | "moving", others: how many newer threads the list has, threads: {id: thread},
+ * parent: "refuse" — a parent bb shows alive is refused at the spawn (its depth bound)} — read
+ * anew on every call. */
 const control = (() => {
   try {
     return JSON.parse(readFileSync(process.env.FAKE_BB_CONTROL, "utf8"));
@@ -30,9 +31,14 @@ const control = (() => {
   }
 })();
 
+/** control.threads — threads bb has beside those spawned here (a caller's, a stranger's), as the
+ * probe says they are now. */
 function loadState() {
-  if (!stateFile || !existsSync(stateFile)) return { threads: {} };
-  return JSON.parse(readFileSync(stateFile, "utf8"));
+  const own =
+    stateFile && existsSync(stateFile)
+      ? JSON.parse(readFileSync(stateFile, "utf8"))
+      : { threads: {} };
+  return { threads: { ...own.threads, ...control.threads } };
 }
 
 function saveState(s) {
@@ -217,6 +223,13 @@ if (argv[0] === "--worker") {
     );
   }
   const title = flagOf(argv, "--title") ?? null;
+  // As assertValidParentThread of 0.52.0: before any thread is made.
+  const parent = flagOf(argv, "--parent-thread") ?? null;
+  const above = parent ? loadState().threads[parent] : null;
+  if (parent && (!above || above.archivedAt || above.deletedAt || control.parent === "refuse")) {
+    recordCall({ cmd: "thread spawn", error: "parent_thread_invalid", parent, environment, title });
+    failJson("parent_thread_invalid", "HTTP 400: Parent thread is invalid");
+  }
   const prompt =
     flagOf(argv, "--prompt-file") === "-" ? readStdin() : (flagOf(argv, "--prompt") ?? "");
   const id = `thr_${randomBytes(5).toString("hex")}`;
@@ -265,6 +278,10 @@ if (argv[0] === "--worker") {
     model,
     permissionMode,
     visibility: rawVis ?? null,
+    title,
+    parent,
+    notifications: flagOf(argv, "--parent-notifications") ?? null,
+    argv,
     prompt,
     leakedThreadEnv: Boolean(process.env.BB_THREAD_ID || process.env.BB_THREAD_TOKEN),
   });

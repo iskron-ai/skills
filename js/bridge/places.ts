@@ -6,8 +6,9 @@
 import { LOGGERS, PLACES } from "../delivery/index.ts";
 import { type Frame } from "../shared/channel.ts";
 import { words } from "../shared/lang.ts";
-import { runIn, type Scope, scoped } from "../shared/scope.ts";
+import { runIn, type Scope, scoped, sessionCwd } from "../shared/scope.ts";
 import { ownPidAlive } from "../shared/seam-entrance.ts";
+import { bbThread } from "./bbrun.ts";
 import { attachBbWake, detachBbWake } from "./bbwake.ts";
 import { bridgeBorn } from "./bridge-births.ts";
 import { harnessName } from "./client.ts";
@@ -61,6 +62,19 @@ const standingIds = (): (string | null)[] => [
   ...extraPlaces().map((x) => x.door.standingId ?? null),
 ];
 
+/** The addresses of those seats, as a call's author names them; one not known yet is left out. */
+export const standingAddresses = (): string[] =>
+  [state.standing ? H.door?.address : null, ...extraPlaces().map((x) => x.door.address)].filter(
+    (a): a is string => !!a,
+  );
+
+/** Whose session it is for a raise it calls (orchestra-bb-parents.ts). */
+const callerFields = (): Pick<SeatHolder, "addresses" | "thread" | "cwd"> => ({
+  addresses: standingAddresses(),
+  thread: bbThread(),
+  cwd: sessionCwd(),
+});
+
 /** The daemon's sessions whose thin bridge lives and stands a seat, by the bridge's pid: a
  * launch's terminal whose client stands here is not reaped (orchestra-reap-held.ts). */
 export function seatHolders(
@@ -75,7 +89,8 @@ export function seatHolders(
     const seats = s.scope ? runIn(s.scope, standingNames) : standingNames();
     const ids = s.scope ? runIn(s.scope, standingIds) : standingIds();
     const born = bridgeBorn(pids, id, pid, attached.has(id));
-    if (seats.length) out.push({ pid, ...(born ? { born } : {}), seats, ids });
+    const caller = s.scope ? runIn(s.scope, callerFields) : callerFields();
+    if (seats.length) out.push({ pid, ...(born ? { born } : {}), seats, ids, ...caller });
   }
   return out;
 }

@@ -45,6 +45,7 @@ export function inheritCall(
       repository: source.repository ?? heir.repository,
       author: heir.author ?? null,
       ...(heir.author_user_id ? { author_user_id: heir.author_user_id } : {}),
+      ...(heir.bb_parent ? { bb_parent: heir.bb_parent } : {}),
     },
   };
 }

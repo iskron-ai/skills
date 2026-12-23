@@ -60,6 +60,10 @@ export interface Run {
     taken: string;
     unsure?: boolean;
   };
+  /** The bb thread that called this agent, and the title of its own (#14523): local alone, kept
+   * for a repeat of the launch and for the platform's call after this run's end. */
+  bb_parent?: string;
+  bb_title?: string;
   /** A thread raised and managed through the local `bb` CLI (#13430, #13431). */
   bb?: {
     thread?: string;

@@ -3,7 +3,6 @@
 // none. Each page starts at the last thread of the page before it; another thread there means the
 // list moved between the reads, and one may have been missed — the list is unread then.
 import { bbRun } from "./orchestra-bb.ts";
-import { bbTitle } from "./orchestra-bb-proc.ts";
 import type { Run } from "./orchestra-runs.ts";
 import { sameTreePath } from "./orchestra-tree-path.ts";
 
@@ -13,18 +12,19 @@ const UNREAD = { code: "bb_threads_unreadable" };
 
 interface Listed {
   id?: unknown;
-  title?: unknown;
   environmentPath?: unknown;
 }
 
-/** The launch's thread by its own tree or title: its id, null — none, or an unread list's code. */
+/** The launch's thread by its own tree alone — a title is no launch's own (#14523), a caller's
+ * thread is never the launch's: its id, null — none, or an unread list's code. */
 export async function madeThread(
   bin: string,
   r: Run,
 ): Promise<{ id: string | null } | { code: string }> {
   const ours = (t: Listed): boolean =>
-    t.title === bbTitle(r) ||
-    (typeof t.environmentPath === "string" && sameTreePath(t.environmentPath, r.worktree));
+    typeof t.environmentPath === "string" &&
+    sameTreePath(t.environmentPath, r.worktree) &&
+    t.id !== r.bb_parent;
   let offset = 0;
   let last: unknown;
   for (let n = 0; n < PAGES; n++) {
