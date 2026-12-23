@@ -114,9 +114,19 @@ export async function machine(t, { cards = [], key = true, flag, env = {} } = {}
     daemon.kill("SIGKILL");
     await ended;
   };
-  const read = (f) => (existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null);
+  /** A file its writer may hold half-written: read again until it parses. */
+  const read = async (f) => {
+    for (let i = 0; existsSync(f); i++)
+      try {
+        return JSON.parse(readFileSync(f, "utf8"));
+      } catch (e) {
+        if (i > 40) throw e;
+        await pause(50);
+      }
+    return null;
+  };
   t.after(async () => {
-    const threads = Object.values(read(state)?.threads ?? {}).filter((x) => x.runtimePid);
+    const threads = Object.values((await read(state))?.threads ?? {}).filter((x) => x.runtimePid);
     await killAndWait(threads.map((x) => ({ pid: x.runtimePid, born: bornOf(x.runtimePid) })));
     await stop();
     await putDownRaised(dir);
@@ -124,7 +134,10 @@ export async function machine(t, { cards = [], key = true, flag, env = {} } = {}
     removeDir(dir);
   });
   await start();
-  const flagNow = () => read(join(run, "orchestra.json"));
+  const flagNow = () => {
+    const f = join(run, "orchestra.json");
+    return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null;
+  };
   const calls = () =>
     existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean) : [];
   return {
