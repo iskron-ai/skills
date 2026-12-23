@@ -1916,7 +1916,28 @@ test("a deleted session takes its bridge — and so its standing — down with i
 test("a bridge that stands is never reaped for idleness: holding comes from the tool's answer, from «held» and from hello — not from a local attach", async () => {
   // Every call below raises a bridge with a handshake (~150 ms): the idle
   // threshold must outlast that, or the word would land on a reaped bridge.
-  const b = bridgeEnv("hold-keep", { ISKRON_BRIDGE_IDLE_MS: 1000, ISKRON_BRIDGE_REAP_MS: 100 });
+  // The hearing watchdog's first beat is random within WATCH_MS (keep.ts; 5 min by default): now
+  // and then it came inside the probe, and the fake's default answer — no seat — gave the holding
+  // bridge back to the reaper. The watchdog runs at once here, and its answers agree with what
+  // each bridge holds.
+  const calls = join(SANDBOX, "hold-keep.calls");
+  const resume = join(SANDBOX, "hold-keep.resume");
+  const holds = (...sessions) =>
+    rewrite(
+      resume,
+      JSON.stringify({
+        bySession: Object.fromEntries(sessions.map((s) => [s, { resumed: false, holding: true }])),
+      }),
+    );
+  writeFileSync(calls, "");
+  holds("s-answer", "s-word", "s-hello");
+  const b = bridgeEnv("hold-keep", {
+    ISKRON_BRIDGE_IDLE_MS: 1000,
+    ISKRON_BRIDGE_REAP_MS: 100,
+    ISKRON_BRIDGE_WATCH_MS: 300,
+    FB_CALLS: calls,
+    FB_RESUME: resume,
+  });
   const rec = await plugin(b.env);
   try {
     await serverTools(rec);
@@ -1924,22 +1945,28 @@ test("a bridge that stands is never reaped for idleness: holding comes from the 
     await rec.call("iskron_orient", {}, "s-word");
     const byWord = pidsOf(b.log).at(-1);
     appendFileSync(`${b.events}.${byWord}`, event("held", { key: "proba--931--nks-dev" }));
+    // Each word is taken before the next bridge is raised: its slot does not idle meanwhile.
+    await until(() => /мост держит место proba--931--nks-dev/.test(rec.said()), "the held line");
     await rec.call("iskron_orient", {}, "s-hello");
     const byHello = pidsOf(b.log).at(-1);
     appendFileSync(
       `${b.events}.${byHello}`,
       event("frame", { frame: { type: "hello", pending: 0 }, raw: "{}" }),
     );
+    await until(() => /канал слушает/.test(rec.said()), "the hello line");
     await rec.call("iskron_orient", {}, "s-idle");
     const [byAnswer, , , idle] = pidsOf(b.log);
-    await until(() => /мост держит место proba--931--nks-dev/.test(rec.said()), "the held line");
-    await until(() => /канал слушает/.test(rec.said()), "the hello line");
+    await until(
+      () => callsIn(calls).some((c) => c.name === "iskron/check" && c.pid === byAnswer),
+      "the watchdog's check of the bridge whose connect succeeded",
+    );
     await until(() => !alive(idle), "the idle bridge to be reaped", 4000);
     await delay(300);
     assert.ok(alive(byAnswer), "the bridge whose connect succeeded must survive the idle reaper");
     assert.ok(alive(byWord), "the bridge that said «held» must survive the idle reaper");
     assert.ok(alive(byHello), "the bridge whose hello arrived must survive the idle reaper");
     // «released» hands the bridge back to the reaper.
+    holds("s-answer", "s-hello");
     appendFileSync(`${b.events}.${byWord}`, event("released", { text: "снято" }));
     await until(() => !alive(byWord), "a released bridge to be reaped again", 4000);
   } finally {

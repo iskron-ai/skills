@@ -174,6 +174,10 @@ const standingsLog = () => {
   return existsSync(p) ? readFileSync(p, "utf8") : "";
 };
 const noteText = (n) => JSON.stringify(n.m.params ?? {});
+/** How long step 3 waits for the word on the seat beside taken off. */
+const BESIDE_GONE_MS = 90_000;
+/** A word about the main seat: it names it, or it is `stopped` — said of the main seat only. */
+const aboutMain = (n) => noteText(n).includes(nameA) || n.m.params?.data?.kind === "stopped";
 const seatId = (board, name) => channelId(board, name);
 const channelId = (board, name) => {
   const lines = board.split("\n");
@@ -371,7 +375,13 @@ try {
     const before3 = A.notes.length;
     const rvB = await person.revoke(realm2Arg, idB);
     check(!rvB.error, "person takes the seat beside off", rvB.text.slice(0, 160));
+    const t3 = Date.now();
     await sleep(20_000);
+    // The word on the removed seat comes later than that now and then: it is waited for here, or it
+    // lands among the next step's words.
+    const gone3 = () => A.notes.slice(before3).find((n) => n.m.params?.data?.kind === "beside-gone" && noteText(n).includes(nameB));
+    while (!gone3() && Date.now() - t3 < BESIDE_GONE_MS) await sleep(250);
+    report.push(`INFO seat beside: the word on its removal ${gone3() ? `came in ${gone3().at - t3} ms` : `did NOT come in ${BESIDE_GONE_MS} ms`}`);
     const notes3 = A.notes.slice(before3).map(noteText);
     check(!notes3.some((t) => /остановлен/.test(t) && t.includes(nameA)), "main seat not stopped by the beside removal", notes3.join(" | ").slice(0, 200));
     const board3 = (await readBoard(realm, karta));
@@ -402,13 +412,13 @@ try {
         own4.text.split("\n")[0].slice(0, 160),
       );
       await sleep(2_000);
-      const notes4 = A.notes.slice(before4).map(noteText);
+      const notes4 = A.notes.slice(before4).filter(aboutMain).map(noteText);
       check(!notes4.some((t) => /остановлен/.test(t)), `own revoke (${label}): no stop word`, notes4.join(" | ").slice(0, 200));
       check(!!seatId((await readBoard(realm, karta)), nameA), `own revoke (${label}): the seat stays`);
     } else {
       check(!own4.error, `own revoke (${label}) answered`, own4.text.split("\n")[0].slice(0, 160));
       await sleep(12_000);
-      const notes4 = A.notes.slice(before4).map(noteText);
+      const notes4 = A.notes.slice(before4).filter(aboutMain).map(noteText);
       check(!notes4.some((t) => /остановлен/.test(t)), `own revoke (${label}): no stop word`, notes4.join(" | ").slice(0, 200));
       check(!seatId((await readBoard(realm, karta)), nameA), `own revoke (${label}): the seat is gone`);
     }
