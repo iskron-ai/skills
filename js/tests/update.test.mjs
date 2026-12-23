@@ -43,6 +43,12 @@ const NEWER = "99.0.0";
 /** An OpenCode plugin build of version v, as the release lays it and versionIn reads it. */
 const pluginBuild = (v) => `const VERSION = "${v}";\n// plugin ${v}\n`;
 /** Та же сборка, назвавшаяся новее: версия — единственное, чем дом судит о старшинстве. */
+const blob = (text) =>
+  createHash("sha1")
+    .update(`blob ${Buffer.byteLength(text)}\0`)
+    .update(text)
+    .digest("hex");
+const SCRIPTS = "skills/establish-mcp/scripts";
 const newerBuild = () => SELF.replace(/^((?:const|let|var) VERSION = ")[^"]+(")/m, `$1${NEWER}$2`);
 
 function home(t) {
@@ -60,14 +66,37 @@ const RESET = Math.floor(Date.now() / 1000) + 17 * 60;
  * 302 на тег) и сырые файлы тега. limited — API отвечает исчерпанным анонимным
  * лимитом, как GitHub (true — со сбросом RESET; число — до этого мгновения, мс
  * эпохи, и сброс назван им); reset — назвать этот сброс (секунды эпохи) вместо
- * своего; secondary — вторичный лимит: 403 с retry-after в секундах при
+ * своего; bridge — текст моста, опубликованный в этом теге; served — чем подменены по дороге
+ * файлы scripts/ (по имени); manifest: false — тега нет: выпуск не опубликован; secondary — вторичный лимит: 403 с retry-after в секундах при
  * оставшемся первичном; page: false — страница релизов тега не отдаёт.
  */
 async function releases(
   t,
   tag = `v${NEWER}`,
-  { limited = false, reset = null, secondary = null, page = true } = {},
+  {
+    limited = false,
+    reset = null,
+    secondary = null,
+    page = true,
+    bridge = newerBuild(),
+    served = {},
+    manifest = true,
+  } = {},
 ) {
+  const scripts = {
+    "iskron.mjs": bridge,
+    "opencode-plugin.js": pluginBuild(tag.replace(/^v/, "")),
+  };
+  const listed = {
+    "skills/establish-mcp/SKILL.md": "carrier\n",
+    "skills/iskron/SKILL.md": "door\n",
+    ...Object.fromEntries(Object.entries(scripts).map(([n, text]) => [`${SCRIPTS}/${n}`, text])),
+  };
+  const files = Object.entries(listed).map(([path, text]) => ({
+    path,
+    mode: "100644",
+    sha: blob(text),
+  }));
   const hits = [];
   const srv = createServer((req, res) => {
     hits.push(req.url);
@@ -102,10 +131,10 @@ async function releases(
       res.writeHead(302, { location: `http://${req.headers.host}/releases/tag/${tag}` });
       return res.end();
     }
-    if (req.url === `/raw/${tag}/skills/establish-mcp/scripts/iskron.mjs`)
-      return end(200, newerBuild());
-    if (req.url === `/raw/${tag}/skills/establish-mcp/scripts/opencode-plugin.js`)
-      return end(200, pluginBuild(tag.replace(/^v/, "")));
+    if (manifest && req.url === `/raw/${tag}/skills-manifest.json`)
+      return end(200, JSON.stringify({ version: tag.replace(/^v/, ""), files }));
+    for (const [name, text] of Object.entries(scripts))
+      if (req.url === `/raw/${tag}/${SCRIPTS}/${name}`) return end(200, served[name] ?? text);
     if (req.url === `/raw/${tag}/SETUP.md`) return end(200, "# Установка 99\n");
     end(404, "нет");
   });
@@ -379,7 +408,9 @@ for (const populated of [false, true]) {
   });
 }
 
-test("admitted watchdog grammars still align the release home before runtime checks", (t) => {
+// Going home asks the release source first (#14570), and that is the bridge's and the daemon's: a
+// watchdog never waits for the network and never writes the home.
+test("an admitted watchdog leaves an older home to the bridge", (t) => {
   const root = mkdtempSync(join(tmpdir(), "iskron-admitted-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const release = join(root, "iskron.mjs");
@@ -410,7 +441,7 @@ test("admitted watchdog grammars still align the release home before runtime che
       { env, cwd: home, encoding: "utf8", timeout: 3000 },
     );
     assert.equal(result.status, 2, result.stderr); // no held seat / no Codex thread
-    assert.equal(readFileSync(installed, "utf8"), releaseBuildOf(SELF), cmd);
+    assert.equal(readFileSync(installed, "utf8"), OLD_HOME, cmd);
   }
 });
 
@@ -421,19 +452,54 @@ test("a newer release build lays itself into an older home at start", async (t) 
   const release = join(h.root, "release", "iskron.mjs");
   mkdirSync(dirname(release), { recursive: true });
   writeFileSync(release, releaseBuildOf(SELF));
-  const bridge = startBridge(fake.mcpUrl, join(h.root, "auth"), { HOME: h.root }, release);
+  const rel = await releases(t, `v${MINE}`, { bridge: releaseBuildOf(SELF) });
+  const env = { HOME: h.root, ...rel.env };
+  const bridge = startBridge(fake.mcpUrl, join(h.root, "auth"), env, release);
   t.after(async () => {
     await bridge.stop();
     await fake.stop();
   });
   assert.ok((await bridge.call("initialize", INIT)).result);
+  await waitFor(() => /дом обновлён этой сборкой/.test(bridge.stderr), "the word of the home");
   assert.equal(
     readFileSync(h.bridgePath, "utf8"),
     releaseBuildOf(SELF),
     "the home copy must now be this very build",
   );
-  assert.match(bridge.stderr, /дом обновлён этой сборкой/, bridge.stderr);
 });
+
+// 23.12.2026: a candidate built as a release and run with the real home lay down there before its
+// release, became the machine's daemon, and living thin bridges stopped passing initialize (#14570).
+for (const [what, options] of [
+  ["whose version has no tag", { manifest: false }],
+  ["with other bytes than its tag published", { bridge: "another build\n" }],
+])
+  test(`a build marked as a release ${what} never goes home`, async (t) => {
+    const fake = await startFakeNks({ pat: PAT });
+    const h = home(t);
+    writeFileSync(h.bridgePath, OLD_HOME);
+    const plugin = join(h.root, ".config", "opencode", "plugins", "iskron.js");
+    mkdirSync(dirname(plugin), { recursive: true });
+    writeFileSync(plugin, pluginBuild("0.0.1"));
+    const candidate = join(h.root, "candidate", "iskron.mjs");
+    mkdirSync(dirname(candidate), { recursive: true });
+    writeFileSync(candidate, releaseBuildOf(SELF));
+    writeFileSync(join(dirname(candidate), "opencode-plugin.js"), pluginBuild(MINE));
+    const rel = await releases(t, `v${MINE}`, options);
+    const env = { HOME: h.root, ...rel.env };
+    const bridge = startBridge(fake.mcpUrl, join(h.root, "auth"), env, candidate);
+    t.after(async () => {
+      await bridge.stop();
+      await fake.stop();
+    });
+    assert.ok((await bridge.call("initialize", INIT)).result, "the bridge itself works");
+    await waitFor(
+      () => /home is not aligned|дом обновлён/.test(bridge.stderr),
+      "the judgement of the home",
+    );
+    assert.equal(readFileSync(h.bridgePath, "utf8"), OLD_HOME, "the home stays");
+    assert.equal(readFileSync(plugin, "utf8"), pluginBuild("0.0.1"), "and the plugin");
+  });
 
 // #147 [140] 2: a machine whose home caught a dev build (#6650) is healed by the release
 // of the same version — at an equal version the channel decides; a dev starter leaves a
@@ -454,7 +520,9 @@ test("at an equal version a release build replaces only an explicit dev home —
   // version from main — other bytes, release mark — never rewrites it.
   const unmarked = devText.replaceAll('"iskron-build:dev"', '"no-mark"');
   writeFileSync(h.bridgePath, unmarked);
-  const main = startBridge(fake.mcpUrl, join(h.root, "a0"), { HOME: h.root }, at("main", relText));
+  const rel = await releases(t, `v${MINE}`, { bridge: relText });
+  const env = { HOME: h.root, ...rel.env };
+  const main = startBridge(fake.mcpUrl, join(h.root, "a0"), env, at("main", relText));
   try {
     assert.ok((await main.call("initialize", INIT)).result);
     assert.equal(readFileSync(h.bridgePath, "utf8"), unmarked, "an unmarked release home stays");
@@ -462,14 +530,17 @@ test("at an equal version a release build replaces only an explicit dev home —
     await main.stop();
   }
   writeFileSync(h.bridgePath, devText);
-  const healer = startBridge(fake.mcpUrl, join(h.root, "a1"), { HOME: h.root }, at("rel", relText));
+  const healer = startBridge(fake.mcpUrl, join(h.root, "a1"), env, at("rel", relText));
   try {
     assert.ok((await healer.call("initialize", INIT)).result);
-    assert.equal(readFileSync(h.bridgePath, "utf8"), relText, "the release healed the dev home");
+    await waitFor(
+      () => readFileSync(h.bridgePath, "utf8") === relText,
+      "the release to heal the dev home",
+    );
   } finally {
     await healer.stop();
   }
-  const dev = startBridge(fake.mcpUrl, join(h.root, "a2"), { HOME: h.root }, at("dev", devText));
+  const dev = startBridge(fake.mcpUrl, join(h.root, "a2"), env, at("dev", devText));
   t.after(() => dev.stop());
   assert.ok((await dev.call("initialize", INIT)).result);
   assert.equal(
@@ -625,6 +696,43 @@ for (const [what, before, laid] of [
     const unread = !versionIn(before);
     assert.equal(/версии не прочесть/.test(r.out), unread, r.out);
   });
+
+// #14570: the version inside a file proves nothing of its bytes; the release's manifest does.
+for (const [what, name, body] of [
+  ["bridge", "iskron.mjs", `${newerBuild()}// tampered\n`],
+  ["OpenCode plugin", "opencode-plugin.js", `${pluginBuild(NEWER)}// tampered\n`],
+])
+  test(`update: a ${what} whose bytes are not the release's is not laid, nor anything beside it`, async (t) => {
+    const h = home(t);
+    const rel = await releases(t, `v${NEWER}`, { served: { [name]: body } });
+    const plugin = join(h.root, ".config", "opencode", "plugins", "iskron.js");
+    mkdirSync(dirname(plugin), { recursive: true });
+    writeFileSync(plugin, pluginBuild("0.0.1"));
+    writeFileSync(h.bridgePath, OLD_HOME);
+    const r = await runUpdate(h, rel, join(h.root, "auth"));
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /file_hash_mismatch/);
+    assert.equal(readFileSync(h.bridgePath, "utf8"), OLD_HOME);
+    assert.equal(readFileSync(plugin, "utf8"), pluginBuild("0.0.1"));
+    assert.equal(existsSync(join(h.root, "auth", "SETUP.md")), false);
+  });
+
+test("the background check lays no bytes the release's manifest does not name", async (t) => {
+  const fake = await startFakeNks({ pat: PAT });
+  const h = home(t);
+  writeFileSync(h.bridgePath, OLD_HOME);
+  const served = { "iskron.mjs": `${newerBuild()}// tampered\n` };
+  const rel = await releases(t, `v${NEWER}`, { served });
+  const authDir = join(h.root, "auth");
+  const bridge = startBridge(fake.mcpUrl, authDir, { HOME: h.root, ...rel.env });
+  t.after(async () => {
+    await bridge.stop();
+    await fake.stop();
+  });
+  assert.ok((await bridge.call("initialize", INIT)).result);
+  await waitFor(() => existsSync(join(authDir, "latest.json")), "the check");
+  assert.equal(readFileSync(h.bridgePath, "utf8"), OLD_HOME);
+});
 
 test("update to a newer release keeps a plugin newer than that release — no downgrade", async (t) => {
   const h = home(t);

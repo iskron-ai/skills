@@ -13,7 +13,7 @@ import { COMPACT_COUNTS } from "../shared/frame-format.ts";
 import { words } from "../shared/lang.ts";
 import { enterCase, type LaunchCall, parseLaunch, withWord } from "../shared/launch.ts";
 import { createSeatRealms, type SeatRealms, withHarnessModel } from "../shared/seatmodel.ts";
-import { findBridge, type Notify, packagedBridgePath, refreshHomeBridge } from "./home-copy.ts";
+import { findBridge, type Notify, packagedBridgePath, tellHomeBridge } from "./home-copy.ts";
 import { type PulseWord, seatedBy, setupPulse } from "./pulse.ts";
 import { setupUsage } from "./usage.ts";
 
@@ -102,8 +102,6 @@ export function setupBridge(
   const offByUs = new Set<string>(),
     known = new Set<string>();
   let notify: Notify = () => {};
-  // The session's voice: without UI there is nobody to tell, and that is a reason to refuse the bridge swap (refreshHomeBridge).
-  let canSpeak = false;
 
   /** The seat the bridge holds — from its "held" word; the launch line names it. */
   let heldName: string | null = null;
@@ -131,8 +129,7 @@ export function setupBridge(
   };
 
   async function raise(args: string[] = []): Promise<void> {
-    // Before the search: a delivery bridge newer than the home one is updated, aloud — before raising.
-    refreshHomeBridge(notify, canSpeak);
+    tellHomeBridge(notify);
     const found = findBridge();
     if (!found.path) {
       notify(P.noBridge(found.tried.join(", ")), "error");
@@ -438,7 +435,6 @@ export function setupBridge(
   pi.on("session_start", async (_event, ctx) => {
     generation++;
     notify = ctx.hasUI ? (t, l) => ctx.ui.notify(t, l ?? "info") : () => {};
-    canSpeak = Boolean(ctx.hasUI);
     bridge?.stop();
     bridge = null;
     pulse.reset(); // the old session's turn and read clocks are not the new one's (pulse.ts)

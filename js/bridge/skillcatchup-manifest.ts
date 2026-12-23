@@ -6,7 +6,7 @@ import { BRIDGE_SKILL, PRODUCT, SKILL_MANIFEST_FILE } from "../delivery/index.ts
 import { namedFetch } from "../shared/http.ts";
 import { safeSkillName } from "../shared/skillroots.ts";
 import { type TreeBlob, treeOfBlobs } from "../shared/skilltree.ts";
-import { RAW_URL } from "./update.ts";
+import { RAW_URL } from "./releases.ts";
 
 export interface SkillManifest {
   version: string;

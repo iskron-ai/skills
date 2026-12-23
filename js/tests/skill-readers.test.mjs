@@ -5,16 +5,17 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { ledgerPath, newHome, write } from "./skill-release.mjs";
+import { homeEnv, ledgerPath, newHome, write } from "./skill-release.mjs";
 
 const SET = "iskron-ai/skills";
 
 test("the record is read before the lock: source, stamp and the palette", async () => {
   const home = newHome();
-  const { HOME, USERPROFILE, XDG_STATE_HOME } = process.env;
-  const saved = { HOME, USERPROFILE, XDG_STATE_HOME };
+  const saved = Object.fromEntries(
+    [...Object.keys(homeEnv("")), "XDG_STATE_HOME"].map((k) => [k, process.env[k]]),
+  );
   try {
-    Object.assign(process.env, { HOME: home, USERPROFILE: home });
+    Object.assign(process.env, homeEnv(home));
     delete process.env.XDG_STATE_HOME;
     const { hasSkillLock, skillLock } = await import("../shared/skilllock.ts");
     const { skillCommands } = await import("../opencode/commands.ts");

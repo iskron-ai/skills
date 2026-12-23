@@ -552,7 +552,7 @@ scene("break: killed at any rename, the next run finishes the set", "5.1.0", asy
 });
 
 scene("writer: a dead owner's lock is carried away", "5.1.0", async (s) => {
-  const lock = `${ledgerPath(s.home)}.lock`;
+  const lock = join(s.home, ".iskron-bridge", "delivery.lock");
   write(lock, JSON.stringify({ pid: 2 ** 22 + 1, token: "dead", started_at: Date.now() }));
   const got = await install(s.home, s.source);
   assert.equal(got.code, 0, got.out);

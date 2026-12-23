@@ -36,10 +36,12 @@ import { pruneFallbacks } from "./fallback.ts";
 import { handoffsSettled } from "./handoff.ts";
 import { eraOf, HOLD_RECORD_MAX_AGE_MS, holdRecordsWhere } from "./holdrecord.ts";
 import { beginHandover, beginSessionHandover, H } from "./holdstate.ts";
+import { alignBeside, newerHome } from "./homealign.ts";
 import { freshBearer, refreshFilePat } from "./hot-config.ts";
 import { foldInto } from "./journal-fold.ts";
 import { handleDaemonHook } from "./lifecycle-hook-host.ts";
 import { openOrchestra, orchestraLeading, orchestraServe } from "./orchestra.ts";
+import { leaveOrchestra } from "./orchestra-leave.ts";
 import { seatNotify } from "./orchestra-notify-seat.ts";
 import { flushRefusals } from "./orchestra-refusal-store.ts";
 import { pauseForHandover } from "./pauserecord.ts";
@@ -53,7 +55,7 @@ import { log, setProcessLog } from "./streams.ts";
 import { localSuspend, pauseSettled } from "./suspend.ts";
 import { noteSessionLag } from "./thinlag.ts";
 import { letGo, state } from "./transport.ts";
-import { startFreshnessWatch, syncHome, tellNotice, updatesDisabled } from "./update.ts";
+import { startFreshnessWatch, tellNotice, updatesDisabled } from "./update.ts";
 
 /** A duration in ms from the environment variable `name`, else `dflt` (thin.ts reads it too). */
 export const ms = (name: string, dflt: number): number => {
@@ -113,15 +115,14 @@ export async function daemonMain(argv: string[]): Promise<void> {
   setProcessLog(journal);
   installCrashWords();
 
-  // Home against self: a newer own build goes home; a newer home copy rises as successor.
   if (!updatesDisabled()) {
-    const sync = syncHome();
-    for (const p of sync.copied) log(`home updated by this build: ${p}`);
-    if (sync.reexec) {
-      log(`the home copy is newer — the daemon rises from it: ${sync.reexec}`);
-      spawnDaemon(sync.reexec, authDir, successor);
+    const newer = newerHome(); // rises as successor; a newer own build goes home (homealign.ts)
+    if (newer) {
+      log(`the home copy is newer — the daemon rises from it: ${newer}`);
+      spawnDaemon(newer, authDir, successor);
       process.exit(0);
     }
+    alignBeside((p) => log(`home updated by this build: ${p}`));
   }
 
   const sessions = new Map<string, SeamSession>();
@@ -167,6 +168,7 @@ export async function daemonMain(argv: string[]): Promise<void> {
     log(`handing over to ${to}: ${why} — ${sessions.size} session(s)`);
     // Thin bridges wait for the successor instead of raising a daemon themselves.
     for (const so of sockets) writeFrame(so, { t: "handover", why });
+    answering.add(leaveOrchestra()); // a tact in flight ends before the successor rises (#14533)
     await drainEngines(); // drain active calls across all sessions before starting HANDOFF_MS (#13220)
     beginHandover(why);
     // A satellite with a live thin bridge is paused, not ended (pauserecord.ts); one whose
@@ -374,10 +376,8 @@ export async function daemonMain(argv: string[]): Promise<void> {
     }
   }
   log(`listening ${seamSocketPath(authDir)}${successor ? " (successor)" : ""}`);
-  // The orchestration door (bridge/orchestra-door.ts): on, off, status, step; no daemon — refusal.
-  // It listens with the seam. The tact reads the api BESIDE THE CHANNEL with the daemon's bearer:
-  // a live session's channel, else the freshest hold record; neither — "" and refusal, never mcp url
-  // (live probe 2026-10-20: api beside the channel answers, mcp origin does not).
+  // The orchestration door (orchestra-door.ts) listens with the seam. The tact reads the api beside
+  // the channel (live session's, else the freshest hold record's; neither — refusal), never mcp url.
   try {
     const serve = orchestraServe(authDir, {
       mcp: (): string => cfg.serverUrl,
