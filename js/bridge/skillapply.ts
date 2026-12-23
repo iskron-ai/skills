@@ -18,8 +18,9 @@ import { type SkillManifest } from "./skillcatchup-manifest.ts";
 import { onDisk } from "./skillfetch.ts";
 import { dropFromLegacy, readLegacyLock } from "./skilllegacy.ts";
 import { dropLinks, layLinks } from "./skilllinks.ts";
+import { clearStages, newStage, type Stranded } from "./skillpark.ts";
 import { planSkills, setVersion } from "./skillplan.ts";
-import { clearStages, filesOf, newStage, stageSkill, swap } from "./skillstage.ts";
+import { filesOf, stageSkill, swap } from "./skillstage.ts";
 
 export interface Applied {
   written: string[];
@@ -28,6 +29,8 @@ export interface Applied {
   adopted: string[];
   /** Changed by the person: left as they are. */
   edited: string[];
+  /** Changed by the person and not returned to its place after a break: whole, and named. */
+  stranded: Stranded[];
   /** The set changed and the agent was not told yet, whichever run moved the directories. */
   updated: boolean;
   /** A text an agent reads differs from what stood here, or may: a broken laying was finished. */
@@ -62,8 +65,8 @@ export const newerStands = (root: string, version: string): boolean =>
 
 /** `release` null — take everything of ours away. null — the disk changed since the download. */
 export function apply(root: string, release: Release | null, platform: string): Applied | null {
-  clearStages(root);
-  const lists = { written: [], removed: [], adopted: [], edited: [] };
+  const stranded = clearStages(root);
+  const lists = { written: [], removed: [], adopted: [], edited: [], stranded };
   const done: Applied = { ...lists, updated: false, reread: false };
   if (release && newerStands(root, release.manifest.version)) return done;
   const { ledger, legacy, plan } = lookAt(root, release?.manifest ?? null);
@@ -97,7 +100,7 @@ export function apply(root: string, release: Release | null, platform: string): 
         skills[name] = { ...r, links: layLinks(root, name, r, stage, platform) };
     }
   } finally {
-    clearStages(root);
+    done.stranded = clearStages(root);
   }
   done.adopted = plan.adopted.filter((n) => !done.edited.includes(n));
   const moved = done.written.length + done.removed.length > 0;

@@ -55,6 +55,7 @@ jobs:
           js/tests/install.test.mjs
           js/tests/skill-links.test.mjs
           js/tests/skill-readers.test.mjs
+          js/tests/skill-stage-break.test.mjs
           js/tests/skillcatchup-seat.test.mjs
           js/tests/skillcatchup.test.mjs
           js/tests/skills-install.test.mjs
