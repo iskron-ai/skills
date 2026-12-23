@@ -273,14 +273,13 @@ const alive = (pid) => {
 };
 
 /** A bridge script text distinguishable by version and, optionally, a trailing comment. */
-// A packaged bridge is a release build unless said otherwise: only such refreshes the home (#6650).
 // channel null — копия без метки, как выпуски до 7.2.8.
 const bridgeText = (v, note = "", channel = "release") =>
   `#!/usr/bin/env node\nconst VERSION = "${v}"; // x-release-please-version${note}\n` +
   (channel ? `var CHANNEL_MARK = "iskron-build:${channel}";\n` : "");
 
 /**
- * A package sandbox for `refreshHomeBridge()`, own to one test: `extensions/iskron.mjs`
+ * A package sandbox of the extension with its bridge, own to one test: `extensions/iskron.mjs`
  * (a fresh copy, so its own `import.meta.url` resolves upward into THIS sandbox's
  * `skills/…`, never the real repo) with its own `skills/establish-mcp/scripts/
  * iskron.mjs` ("packaged") and its own `HOME` holding `~/.iskron-bridge/
@@ -308,7 +307,7 @@ function packageSandbox() {
 
 /**
  * One session_start + session_shutdown against a package sandbox's own extension
- * copy — refreshHomeBridge() runs as the first line of raise(), on session_start.
+ * copy — the word about the home copy is the first line of raise(), on session_start.
  * HOME is pointed at the sandbox for the call and put back after, win or throw:
  * a test that left HOME on a scratch dir would make every test after it, not just
  * the next one, silently pass or fail against the wrong home.
@@ -2619,31 +2618,12 @@ test("a session without UI neither prints nor throws", async () => {
   }
 });
 
-// ── refreshHomeBridge(): каждая ветка правила — отдельным тестом ──────────────
+// ── домашняя копия моста: расширение о ней говорит, но её не пишет ────────────
 //
-// Прежде здесь стоял один тест на три ограды разом: падение первой прятало две
-// другие целиком. Обновление поставки НЕ обновляло мост (наблюдено на штатной
-// установке: код 6.0.0 поднял мост 5.0.0) — вот что чинит это правило; каждый
-// тест ниже топит один его пункт и не смотрит на остальные.
-//
-// runRefresh() гонит полную session_start (refreshHomeBridge — её первая
-// строка), поэтому вниз по потоку findBridge() и raise() тоже отработают и
-// могут добавить СВОИ notice — молчащий домашний мост как файл не значит
-// молчащую сессию целиком. Поэтому тесты на «молчание» проверяют не пустоту
-// rec.said(), а отсутствие СЛОВ refreshHomeBridge в нём, и байты домашней
-// копии — то, что функция реально решает.
+// Пишет в дом один писатель — сам привезённый мост, и только байты опубликованного выпуска
+// (граф @nks/nks-dev, #14570; пробы — update.test.mjs). Здесь «мосты» — строки с версией, они
+// никого не кладут: любая перемена домашней копии была бы делом расширения.
 
-const REFRESH_WORDS = [
-  /версия не читается — домашнюю копию не трогаю/,
-  /домашний новее, не трогаю/,
-  /заменён на привезённый поставкой/,
-  /мост дома обновлён/,
-];
-const saidNoneOf = (rec) => REFRESH_WORDS.every((re) => !re.test(rec.said()));
-
-// Rule 1: путь задан руками — выбор человека старше нашей заботы, и его не
-// проверяют версией: тронуть домашнюю копию здесь значило бы переписать то,
-// что человек мог положить сам.
 // The bridge that came with the package is the one this extension speaks the
 // notification protocol with; the home copy serves other harnesses' configs and
 // lags whenever a voiceless session may not refresh it. Seen live: home first,
@@ -2663,231 +2643,36 @@ test("the packaged bridge is preferred over a stale home copy, also without UI",
   assert.equal(rec.tools.size, 2, "расширение подняло домашнюю копию, а не привезённый мост");
 });
 
-test("refreshHomeBridge: ISKRON_BRIDGE_PATH set leaves the home copy untouched", async () => {
+const HOME_WORDS = [/версия не читается — домашнюю копию не трогаю/, /домашний новее, не трогаю/];
+
+for (const [what, packaged, home, said] of [
+  ["a newer packaged bridge", bridgeText("6.0.0"), bridgeText("5.0.0"), null],
+  ["a dev home of the same version", bridgeText("6.0.0"), bridgeText("6.0.0", "", "dev"), null],
+  ["identical bytes", bridgeText("6.0.0"), bridgeText("6.0.0"), null],
+  ["no packaged bridge", null, bridgeText("5.0.0"), null],
+  ["no home copy", bridgeText("6.0.0"), null, null],
+  ["a newer home copy", bridgeText("6.0.0"), bridgeText("7.1.0"), HOME_WORDS[1]],
+  ["an unreadable packaged version", "// версии тут нет\n", bridgeText("5.0.0"), HOME_WORDS[0]],
+])
+  test(`the home copy is not the extension's to write, ${said ? "and it says why" : "in silence"}: ${what}`, async () => {
+    const box = packageSandbox();
+    if (packaged) writeFileSync(box.packaged, packaged);
+    if (home) writeFileSync(box.homeBridge, home);
+    const rec = await runRefresh(box, { ISKRON_MCP_READY_WAIT_MS: 1 });
+    assert.deepEqual(readdirSync(box.homeBridgeDir), home ? ["iskron-bridge.mjs"] : []);
+    if (home) assert.equal(readFileSync(box.homeBridge, "utf8"), home);
+    for (const re of HOME_WORDS) assert.equal(re.test(rec.said()), re === said, rec.said());
+  });
+
+test("a bridge path named by hand: nothing is said of the home copy", async () => {
   const box = packageSandbox();
   writeFileSync(box.packaged, bridgeText("6.0.0"));
-  writeFileSync(box.homeBridge, bridgeText("5.0.0"));
+  writeFileSync(box.homeBridge, bridgeText("7.1.0"));
   const rec = await runRefresh(box, {
     ISKRON_BRIDGE_PATH: MISSING_BRIDGE,
     ISKRON_MCP_READY_WAIT_MS: 1,
   });
-  assert.match(
-    readFileSync(box.homeBridge, "utf8"),
-    /VERSION = "5\.0\.0"/,
-    "тронули домашний мост при заданном пути",
-  );
-  assert.ok(saidNoneOf(rec), "заговорили о домашнем мосте, хотя путь задан руками");
-});
-
-// Rule 2: нет UI — нет голоса, а голосом стоит сама ограда: подмена без права
-// сказать о ней запрещена, не только не озвучена.
-test("refreshHomeBridge: a session without UI leaves the home copy untouched", async () => {
-  const box = packageSandbox();
-  writeFileSync(box.packaged, bridgeText("6.0.0"));
-  writeFileSync(box.homeBridge, bridgeText("5.0.0"));
-  const rec = await runRefresh(box, { ISKRON_MCP_READY_WAIT_MS: 1 }, { hasUI: false });
-  assert.match(
-    readFileSync(box.homeBridge, "utf8"),
-    /VERSION = "5\.0\.0"/,
-    "домашняя копия заменена без UI",
-  );
-  assert.equal(rec.notices.length, 0, "notify сказал что-то без UI");
-});
-
-// Rule 3: поставка не несёт моста вовсе — это дело establish-mcp, не расширения.
-test("refreshHomeBridge: no packaged bridge leaves silently", async () => {
-  const box = packageSandbox();
-  writeFileSync(box.homeBridge, bridgeText("5.0.0"));
-  const rec = await runRefresh(box, { ISKRON_MCP_READY_WAIT_MS: 1 });
-  assert.match(
-    readFileSync(box.homeBridge, "utf8"),
-    /VERSION = "5\.0\.0"/,
-    "домашняя копия тронута без пакета",
-  );
-  assert.ok(saidNoneOf(rec), "заговорили о домашнем мосте без пакета");
-});
-
-// Rule 4: файл на месте, а версию прочесть нечем — сама починка мертва, и об
-// этом обязаны сказать, а не молча оставить старое.
-test("refreshHomeBridge: an unreadable packaged version warns and leaves the home copy untouched", async () => {
-  const box = packageSandbox();
-  writeFileSync(box.packaged, "#!/usr/bin/env node\n// версии тут нет\n");
-  writeFileSync(box.homeBridge, bridgeText("5.0.0"));
-  const rec = await runRefresh(box, { ISKRON_MCP_READY_WAIT_MS: 1 });
-  assert.match(
-    readFileSync(box.homeBridge, "utf8"),
-    /VERSION = "5\.0\.0"/,
-    "домашняя копия тронута при нечитаемой версии",
-  );
-  assert.match(
-    rec.said(),
-    /в поставке мост есть, но его версия не читается — домашнюю копию не трогаю/,
-  );
-});
-
-// Rule 5: домашней копии ещё нет — её заводит establish-mcp, не это правило;
-// молчание здесь не отказ, а «нечего сравнивать».
-test("refreshHomeBridge: no home copy yet leaves silently and creates nothing", async () => {
-  const box = packageSandbox();
-  writeFileSync(box.packaged, bridgeText("6.0.0"));
-  const rec = await runRefresh(box, { ISKRON_MCP_READY_WAIT_MS: 1 });
-  assert.deepEqual(readdirSync(box.homeBridgeDir), [], "домашняя копия заведена, хотя её не было");
-  assert.ok(saidNoneOf(rec), "заговорили о домашнем мосте при его отсутствии");
-});
-
-// Rule 6: байт в байт — говорить не о чем, и трогать нечего.
-test("refreshHomeBridge: identical bytes leave the home copy untouched and silent", async () => {
-  const box = packageSandbox();
-  const bytes = bridgeText("6.0.0");
-  writeFileSync(box.packaged, bytes);
-  writeFileSync(box.homeBridge, bytes);
-  const rec = await runRefresh(box, { ISKRON_MCP_READY_WAIT_MS: 1 });
-  assert.equal(readFileSync(box.homeBridge, "utf8"), bytes, "байт-в-байт копия переписана");
-  assert.ok(saidNoneOf(rec), "заговорили о домашнем мосте при совпавших байтах");
-});
-
-// Rule 7: версия дома строго новее — не трогаем (мог быть свежий мост, положенный
-// человеком руками), но об этом отказе говорим, а не молчим.
-test("refreshHomeBridge: a strictly newer home copy is kept, aloud", async () => {
-  const box = packageSandbox();
-  writeFileSync(box.packaged, bridgeText("6.0.0"));
-  writeFileSync(box.homeBridge, bridgeText("7.1.0"));
-  const rec = await runRefresh(box, { ISKRON_MCP_READY_WAIT_MS: 1 });
-  assert.match(
-    readFileSync(box.homeBridge, "utf8"),
-    /VERSION = "7\.1\.0"/,
-    "домашний мост откачен назад",
-  );
-  assert.match(rec.said(), /дома мост 7\.1\.0, в поставке 6\.0\.0 — домашний новее, не трогаю/);
-});
-
-// Rule 8, главный случай: версии равны, а байты нет. Замена — только поверх явной
-// dev-сборки (#147 [145]); дом-выпуск той же версии — и без метки, как выпуски до
-// 7.2.8, — не переписывается: иначе мост main прошёл бы мимо релиза по всем машинам.
-test("refreshHomeBridge: equal versions replace only a dev home; a release or unmarked home of that version stays", async () => {
-  for (const kept of [bridgeText("6.0.0", " — выпуск"), bridgeText("6.0.0", " — до меток", null)]) {
-    const box = packageSandbox();
-    writeFileSync(box.packaged, bridgeText("6.0.0", " — из ветки А"));
-    writeFileSync(box.homeBridge, kept);
-    const rec = await runRefresh(box, { ISKRON_MCP_READY_WAIT_MS: 1 });
-    assert.equal(readFileSync(box.homeBridge, "utf8"), kept, "дом-выпуск переписан той же версией");
-    assert.ok(saidNoneOf(rec), "заговорили о подмене, которой нет");
-  }
-  const box = packageSandbox();
-  writeFileSync(box.packaged, bridgeText("6.0.0", " — из ветки А"));
-  writeFileSync(box.homeBridge, bridgeText("6.0.0", " — из ветки Б", "dev"));
-  const rec = await runRefresh(box, { ISKRON_MCP_READY_WAIT_MS: 1 });
-  assert.equal(
-    readFileSync(box.homeBridge, "utf8"),
-    readFileSync(box.packaged, "utf8"),
-    "домашняя копия не стала зеркалом поставки при разных байтах той же версии",
-  );
-  assert.match(
-    rec.said(),
-    /мост дома заменён на привезённый поставкой — версия та же \(6\.0\.0\), байты другие\. Грант не тронут\./,
-  );
-  assert.doesNotMatch(
-    rec.said(),
-    /мост дома обновлён/,
-    "сказано слово случая версии-скачка, а не совпавшей версии",
-  );
-});
-
-// Rule 8, случай подъёма версии: текст РАЗНЫЙ — не «версия та же», а стрелка
-// старое→новое.
-test("refreshHomeBridge: a version bump replaces the home copy with its own wording", async () => {
-  const box = packageSandbox();
-  writeFileSync(box.packaged, bridgeText("6.0.0"));
-  writeFileSync(box.homeBridge, bridgeText("5.0.0"));
-  const rec = await runRefresh(box, { ISKRON_MCP_READY_WAIT_MS: 1 });
-  assert.match(
-    readFileSync(box.homeBridge, "utf8"),
-    /VERSION = "6\.0\.0"/,
-    "домашний мост не обновлён",
-  );
-  assert.match(
-    rec.said(),
-    /мост дома обновлён 5\.0\.0 → 6\.0\.0\. Грант не тронут, он лежит рядом отдельными файлами\./,
-  );
-  assert.doesNotMatch(
-    rec.said(),
-    /версия та же/,
-    "сказано слово случая совпавшей версии, а не версии-скачка",
-  );
-});
-
-// #6650: a packaged bridge built in a working copy (channel dev) never writes the home —
-// neither by a version bump nor by different bytes — and says nothing about it.
-test("refreshHomeBridge: a packaged dev build leaves the home copy untouched", async () => {
-  const box = packageSandbox();
-  for (const [packaged, home] of [
-    [bridgeText("6.0.0", "", "dev"), bridgeText("5.0.0")],
-    [bridgeText("6.0.0", " — из ветки А", "dev"), bridgeText("6.0.0", " — из ветки Б")],
-  ]) {
-    writeFileSync(box.packaged, packaged);
-    writeFileSync(box.homeBridge, home);
-    const rec = await runRefresh(box, { ISKRON_MCP_READY_WAIT_MS: 1 });
-    assert.equal(readFileSync(box.homeBridge, "utf8"), home, "dev-сборка переписала дом");
-    assert.ok(saidNoneOf(rec), "заговорили о подмене, которой нет");
-  }
-});
-
-// #147 [140] 2: at an equal version the channel decides — a release packaged bridge
-// replaces a dev home (a machine caught as in #6650 is healed).
-test("refreshHomeBridge: a release packaged bridge replaces a dev home of the same version", async () => {
-  const box = packageSandbox();
-  writeFileSync(box.packaged, bridgeText("6.0.0"));
-  writeFileSync(box.homeBridge, bridgeText("6.0.0", "", "dev"));
-  await runRefresh(box, { ISKRON_MCP_READY_WAIT_MS: 1 });
-  assert.equal(readFileSync(box.homeBridge, "utf8"), bridgeText("6.0.0"), "дом остался dev");
-});
-
-// Rule 8, побочное условие обеих замен: временный файл — `.tmp-<pid>` — существует
-// ровно между записью и rename; после успеха в каталоге не должно остаться ничего,
-// кроме итогового iskron-bridge.mjs.
-test("refreshHomeBridge: a successful replacement leaves no temp file behind", async () => {
-  const box = packageSandbox();
-  writeFileSync(box.packaged, bridgeText("6.0.0", " — новые байты"));
-  writeFileSync(box.homeBridge, bridgeText("6.0.0", " — старые байты", "dev"));
-  await runRefresh(box, { ISKRON_MCP_READY_WAIT_MS: 1 });
-  const left = readdirSync(box.homeBridgeDir);
-  assert.deepEqual(left, ["iskron-bridge.mjs"], `каталог держит лишнее: ${left.join(", ")}`);
-  // Одного листинга каталога мало: он зелен и там, где подмены нет вовсе —
-  // замерено на origin/main, эта проба прошла среди 17 прошедших. Байты и есть
-  // то, ради чего проба названа, поэтому их и требуем.
-  assert.equal(
-    readFileSync(box.homeBridge, "utf8"),
-    readFileSync(box.packaged, "utf8"),
-    "домашняя копия не стала привезённой — подмены не было",
-  );
-});
-
-// Rule 9: запись не удалась — временный файл убирается, и об отказе говорят
-// вслух, работая тем, что было. Ограда воспроизведена правами каталога: без
-// root-байпаса writeFileSync внутрь read-only каталога бросает.
-test("refreshHomeBridge: a failed write cleans up the temp file and warns", async () => {
-  const box = packageSandbox();
-  writeFileSync(box.packaged, bridgeText("6.0.0"));
-  writeFileSync(box.homeBridge, bridgeText("5.0.0"));
-  const { chmodSync } = await import("node:fs");
-  chmodSync(box.homeBridgeDir, 0o555); // read+exec, no write
-  let rec;
-  try {
-    rec = await runRefresh(box, { ISKRON_MCP_READY_WAIT_MS: 1 });
-  } finally {
-    chmodSync(box.homeBridgeDir, 0o755); // иначе временную директорию потом не убрать
-  }
-  assert.match(
-    readFileSync(box.homeBridge, "utf8"),
-    /VERSION = "5\.0\.0"/,
-    "домашний мост изменился при отказавшей записи",
-  );
-  assert.match(rec.said(), /заменить не вышло/);
-  assert.deepEqual(
-    readdirSync(box.homeBridgeDir),
-    ["iskron-bridge.mjs"],
-    "временный файл остался после отказа",
-  );
+  assert.ok(HOME_WORDS.every((re) => !re.test(rec.said())));
 });
 
 // ── the session language (graph @nks/nks-dev, node #6806 item 7) ─────────────

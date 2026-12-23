@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { BUILT_BRIDGE } from "./built.mjs";
+import { publishedBytes, VERSION } from "./skill-release.mjs";
 
 const bridge = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
 const preload = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "orchestra-pipe.cjs");
@@ -51,12 +52,15 @@ test(
       door = join(auth, "run", "orchestra.sock");
     mkdirSync(auth, { recursive: true });
     const code = readFileSync(bridge, "utf8");
-    writeFileSync(source, code.replaceAll('"iskron-build:dev"', '"iskron-build:release"'));
+    const release = code.replaceAll('"iskron-build:dev"', '"iskron-build:release"');
+    writeFileSync(source, release);
+    const bytes = await publishedBytes(VERSION, release);
     const env = {
       ...process.env,
       HOME: home,
       USERPROFILE: home,
       ISKRON_BRIDGE_DAEMON_HOME_CHECK_MS: "200",
+      ...bytes.env,
     };
     delete env.ISKRON_BRIDGE_NO_UPDATE;
     if (!process.env.ORCHESTRA_TEST_NO_PRELOAD)
@@ -67,6 +71,7 @@ test(
     });
     const logs = () => (existsSync(journal) ? readFileSync(journal, "utf8") : "");
     t.after(async () => {
+      await bytes.stop();
       daemon.kill("SIGKILL");
       for (const m of logs().matchAll(/ pid=(\d+) \S+ listening /g)) {
         try {

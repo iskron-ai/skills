@@ -1,6 +1,7 @@
 // Current named residues stay visible even when automatic raising is OFF (#7517, #8202).
 import { ORCHESTRA } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
+import { defaultStatus } from "./orchestra-default-words.ts";
 import type { OrchestraAnswer } from "./orchestra-door.ts";
 import { dshFailure } from "./orchestra-dsh-proc.ts";
 import { readOrchestraFlag } from "./orchestra-flag.ts";
@@ -60,6 +61,9 @@ export function orchestraStatus(authDir: string, discovered: string[]): Orchestr
   const found = [...new Set(discovered)].filter((r) => !named.includes(r));
   return {
     ok: true,
-    said: w.status(!!flag?.on, named.join(", "), found.join(", "), lines.join("; ")),
+    said: [
+      w.status(!!flag?.on, named.join(", "), found.join(", "), lines.join("; ")),
+      ...defaultStatus(authDir),
+    ].join("\n"),
   };
 }

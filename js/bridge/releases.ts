@@ -26,6 +26,10 @@ export const RELEASES_PAGE_URL: string | null =
   (process.env[envName("BRIDGE_RELEASES_URL")]?.trim()
     ? null
     : `https://github.com/${SKILL_SET}/releases/latest`);
+/** Files of a release by its tag, outside the REST API and its limit. */
+export const RAW_URL =
+  process.env[envName("BRIDGE_RAW_URL")]?.trim() ||
+  `https://raw.githubusercontent.com/${SKILL_SET}`;
 /** How long the machine-wide cached tag serves any bridge's background check. */
 export const TAG_TTL_MS = 60 * 60 * 1000;
 /** The machine-wide tag answer lives in the bridge home, not the grant directory. */

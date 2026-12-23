@@ -11,7 +11,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { launchOwn } from "../bridge/orchestra-own-launch.ts";
+import { passNew } from "../bridge/orchestra-pass.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
+
+/** The person's word: no scope of the default (bridge/orchestra-pass.ts). */
+const { pass: PASS } = passNew({}, null, null);
 
 const AT = "2026-12-01T10:00:00.000Z";
 
@@ -71,7 +75,7 @@ for (const [name, prepare] of [
   test(`own launch rollback: ${name} — the sleep stands whole, no descriptor left open`, async (t) => {
     const s = slept(t);
     const before = fds();
-    const why = await launchOwn(s.auth, s.runs, "own", "pi", prepare(s.auth));
+    const why = await launchOwn(s.auth, PASS, s.runs, "own", "pi", prepare(s.auth));
     assert.match(why, /^pi_(prepare|spawn)_failed$/, why);
     const r = s.row();
     assert.equal(r.state, "dormant", JSON.stringify(r));

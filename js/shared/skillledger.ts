@@ -3,7 +3,15 @@
 // tree hash, where it lies and which harness links or copies are ours. A directory whose hash is
 // the recorded one is ours to update and remove; any other bytes are the person's.
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { SKILL_LEDGER_FILE, SKILL_SET } from "../delivery/index.ts";
@@ -86,12 +94,18 @@ export function skillLedger(): SkillLedger | null {
   }
 }
 
-/** A name beside path for its next bytes; those a killed writer left there go. Only under the writer's lock. */
-export function tempBeside(path: string): string {
+/** The next bytes of path that a killed writer left beside it go. Only under the writer's lock. */
+export function clearTemps(path: string): void {
   const [dir, head] = [dirname(path), `${basename(path)}.`];
+  if (!existsSync(dir)) return;
   for (const n of readdirSync(dir))
     if (n.startsWith(head) && /^[a-f0-9]{12}\.tmp$/.test(n.slice(head.length)))
       rmSync(join(dir, n), { force: true });
+}
+
+/** A name beside path for its next bytes. Only under the writer's lock. */
+export function tempBeside(path: string): string {
+  clearTemps(path);
   return `${path}.${randomBytes(6).toString("hex")}.tmp`;
 }
 
@@ -99,7 +113,10 @@ export function tempBeside(path: string): string {
 export function writeSkillLedger(ledger: SkillLedger): void {
   const path = skillLedgerPath();
   const names = Object.keys(ledger.skills).sort();
-  if (!names.length) return rmSync(path, { force: true });
+  if (!names.length) {
+    clearTemps(path);
+    return rmSync(path, { force: true });
+  }
   const next = { ...ledger, skills: Object.fromEntries(names.map((n) => [n, ledger.skills[n]])) };
   if (JSON.stringify(next) === JSON.stringify(skillLedger())) return;
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });

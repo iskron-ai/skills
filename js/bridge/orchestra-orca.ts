@@ -4,7 +4,9 @@
 // `orca` is found on the daemon's PATH.
 import { execFile } from "node:child_process";
 
+import { modelFlag } from "./orchestra-defaults.ts";
 import { answerCode, answerObject, safeCode } from "./orchestra-orca-answer.ts";
+import type { LaunchPass } from "./orchestra-pass.ts";
 import { sshRepository } from "./orchestra-remote.ts";
 
 const FLAGS = ["agent", "worktree", "model", "prompt", "surface", "json"];
@@ -176,8 +178,7 @@ export function launchArgv(
     agent,
     "--worktree",
     `path:${worktree}`,
-    "--model",
-    model,
+    ...modelFlag(model),
     "--surface",
     "terminal",
     "--prompt",
@@ -271,7 +272,10 @@ function launchWords(out: string): LaunchWords & { submitted: boolean } {
 }
 
 /** ok — the harness was started and the prompt submitted; ambiguous — do not launch again. */
-export async function orcaLaunch(argv: string[]): Promise<
+export async function orcaLaunch(
+  argv: string[],
+  _pass: LaunchPass,
+): Promise<
   {
     outcome: "ok" | "ambiguous" | "failed";
     why?: string;

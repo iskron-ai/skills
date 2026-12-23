@@ -20,10 +20,6 @@ export interface PiWords {
   stillRaising: () => string;
   versionUnreadable: () => string;
   homeNewer: (home: string, packaged: string) => string;
-  noVersion: () => string;
-  replacedSame: (version: string) => string;
-  updated: (was: string, version: string) => string;
-  replaceFailed: (was: string, version: string, message: string) => string;
 }
 
 export const PI: Readonly<Record<Lang, PiWords>> = {
@@ -49,13 +45,6 @@ export const PI: Readonly<Record<Lang, PiWords>> = {
       "Искрон: в поставке мост есть, но его версия не читается — домашнюю копию не трогаю.",
     homeNewer: (home, packaged) =>
       `Искрон: дома мост ${home}, в поставке ${packaged} — домашний новее, не трогаю.`,
-    noVersion: () => "версия не читается",
-    replacedSame: (version) =>
-      `Искрон: мост дома заменён на привезённый поставкой — версия та же (${version}), байты другие. Грант не тронут.`,
-    updated: (was, version) =>
-      `Искрон: мост дома обновлён ${was} → ${version}. Грант не тронут, он лежит рядом отдельными файлами.`,
-    replaceFailed: (was, version, message) =>
-      `Искрон: мост дома ${was}, в поставке ${version}, заменить не вышло (${message}). Работаю тем, что есть.`,
   },
   en: {
     broken: (list) => `Iskron: did not come up — ${list}`,
@@ -80,12 +69,5 @@ export const PI: Readonly<Record<Lang, PiWords>> = {
       "Iskron: the delivery carries a bridge, but its version is unreadable — leaving the home copy alone.",
     homeNewer: (home, packaged) =>
       `Iskron: the home bridge is ${home}, the delivery's is ${packaged} — the home one is newer, leaving it alone.`,
-    noVersion: () => "version unreadable",
-    replacedSame: (version) =>
-      `Iskron: the home bridge was replaced with the one the delivery brought — same version (${version}), different bytes. The grant is untouched.`,
-    updated: (was, version) =>
-      `Iskron: the home bridge was updated ${was} → ${version}. The grant is untouched, it lies beside it in separate files.`,
-    replaceFailed: (was, version, message) =>
-      `Iskron: the home bridge is ${was}, the delivery's is ${version}, replacing it failed (${message}). Working with what there is.`,
   },
 };
