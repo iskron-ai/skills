@@ -61,7 +61,7 @@ export const WORDS: Readonly<Record<Lang, SetupWords>> = {
       `В настройке bridgePath назван ваш файл моста: ${path}. Плагин ставит ядро только на обычное место. Вернуть его: bb plugin config ${PRODUCT} unset bridgePath`,
     undo: (home) => `Снять всё положенное: node "${home}" uninstall. Снять сам плагин: bb plugin remove ${PRODUCT}`,
     next: `Войти: ${LOGIN}`,
-    plan: (tag) => `Установка ${TITLE.ru} ${tag} положит:`,
+    plan: (tag) => `${TITLE.ru} ${tag} — установка положит:`,
     noPlan: "Этот выпуск показать план заранее не умеет. Установка пишет сюда:",
     part: {
       bridge: "мост",
