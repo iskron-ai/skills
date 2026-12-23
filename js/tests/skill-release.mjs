@@ -70,6 +70,22 @@ export function release(version, skills = {}) {
   }
 }
 
+/** A release that published this bridge text, with the OpenCode plugin of its version beside it. */
+export const pluginText = (v) => `const VERSION = "${v}";\n// plugin ${v}\n`;
+export const published = (version, bridge) =>
+  release(version, {
+    "establish-mcp": {
+      "SKILL.md": "carrier\n",
+      "scripts/iskron.mjs": bridge,
+      "scripts/opencode-plugin.js": pluginText(version),
+    },
+  });
+/** Only the release's files, no release to discover: what a bridge asks before it goes home. */
+export async function publishedBytes(version, bridge) {
+  const s = await releaseSource([published(version, bridge)]);
+  return { env: { ISKRON_BRIDGE_RAW_URL: s.env.ISKRON_BRIDGE_RAW_URL }, stop: s.stop };
+}
+
 /** The server; its fields are the faults: change them between runs. */
 export async function releaseSource(releases, latest = releases.at(-1).version) {
   const s = {

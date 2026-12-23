@@ -36,6 +36,7 @@ import { pruneFallbacks } from "./fallback.ts";
 import { handoffsSettled } from "./handoff.ts";
 import { eraOf, HOLD_RECORD_MAX_AGE_MS, holdRecordsWhere } from "./holdrecord.ts";
 import { beginHandover, beginSessionHandover, H } from "./holdstate.ts";
+import { alignBeside, newerHome } from "./homealign.ts";
 import { freshBearer, refreshFilePat } from "./hot-config.ts";
 import { foldInto } from "./journal-fold.ts";
 import { handleDaemonHook } from "./lifecycle-hook-host.ts";
@@ -53,7 +54,7 @@ import { log, setProcessLog } from "./streams.ts";
 import { localSuspend, pauseSettled } from "./suspend.ts";
 import { noteSessionLag } from "./thinlag.ts";
 import { letGo, state } from "./transport.ts";
-import { startFreshnessWatch, syncHome, tellNotice, updatesDisabled } from "./update.ts";
+import { startFreshnessWatch, tellNotice, updatesDisabled } from "./update.ts";
 
 /** A duration in ms from the environment variable `name`, else `dflt` (thin.ts reads it too). */
 export const ms = (name: string, dflt: number): number => {
@@ -113,15 +114,14 @@ export async function daemonMain(argv: string[]): Promise<void> {
   setProcessLog(journal);
   installCrashWords();
 
-  // Home against self: a newer own build goes home; a newer home copy rises as successor.
   if (!updatesDisabled()) {
-    const sync = syncHome();
-    for (const p of sync.copied) log(`home updated by this build: ${p}`);
-    if (sync.reexec) {
-      log(`the home copy is newer — the daemon rises from it: ${sync.reexec}`);
-      spawnDaemon(sync.reexec, authDir, successor);
+    const newer = newerHome(); // rises as successor; a newer own build goes home (homealign.ts)
+    if (newer) {
+      log(`the home copy is newer — the daemon rises from it: ${newer}`);
+      spawnDaemon(newer, authDir, successor);
       process.exit(0);
     }
+    alignBeside((p) => log(`home updated by this build: ${p}`));
   }
 
   const sessions = new Map<string, SeamSession>();

@@ -44,6 +44,8 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
   node iskron.mjs orchestra <on|off|status|step|demands> [--realm <граф>]… [--auth-dir <dir>] [--lang en|ru]   (on — согласие машины, с --launcher <имя> --model <id> — и описание запускателя в mind; step — такт, step --dry-run — что поднял бы, без действий; demands — JSON очередей без исполнения)
   node iskron.mjs prepare [--dir <папка>] [--graph <@owner/slug|rN>] [--holon N] [--agent-role N] [--mode repo|stealth|registry] [--ensure] [--json] [--lang en|ru]
   node iskron.mjs codex-hook [--install [--codex-home <dir>]]   (делегированный хук жизненного цикла для $CODEX_HOME/hooks.json)
+  node iskron.mjs install [--json] [--door <хост>@<версия>] [--no-modify-path] [--no-orchestra] [--lang en|ru]   (этот файл — в дом: мост, команда iskron в PATH, плагин OpenCode, роли, скиллы; только опубликованный выпуск)
+  node iskron.mjs uninstall [--purge] [--json] [--lang en|ru]   (снять положенное; --purge — ещё вход и состояние)
   node iskron.mjs update [--auth-dir <dir>]   (мост, плагин OpenCode и плоский набор скиллов)
   node iskron.mjs skills <install|status|remove> [--json] [--lang en|ru]   (плоский набор в ~/.agents/skills: последний выпуск, сверенный по файлам)
   node iskron.mjs use <en|ru|url> [--auth-dir <dir>]   (en — mcp.iskron.ai, ru — mcp.iskron.ru)
@@ -98,6 +100,8 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
   node iskron.mjs orchestra <on|off|status|step|demands> [--realm <graph>]… [--auth-dir <dir>] [--lang en|ru]   (on — machine consent, with --launcher <name> --model <id> also the launcher's description in mind; step — one tact, step --dry-run — what it would raise, acting on nothing; demands — queue JSON without execution)
   node iskron.mjs prepare [--dir <folder>] [--graph <@owner/slug|rN>] [--holon N] [--agent-role N] [--mode repo|stealth|registry] [--ensure] [--json] [--lang en|ru]
   node iskron.mjs codex-hook [--install [--codex-home <dir>]]   (daemon-delegated lifecycle hook for $CODEX_HOME/hooks.json)
+  node iskron.mjs install [--json] [--door <host>@<version>] [--no-modify-path] [--no-orchestra] [--lang en|ru]   (this file goes home: the bridge, the iskron command in PATH, the OpenCode plugin, the roles, the skills; a published release only)
+  node iskron.mjs uninstall [--purge] [--json] [--lang en|ru]   (take away what was installed; --purge — the sign-in and the state too)
   node iskron.mjs update [--auth-dir <dir>]   (the bridge, the OpenCode plugin and the flat skill set)
   node iskron.mjs skills <install|status|remove> [--json] [--lang en|ru]   (the flat set in ~/.agents/skills: the latest release, checked file by file)
   node iskron.mjs use <en|ru|url> [--auth-dir <dir>]   (en — mcp.iskron.ai, ru — mcp.iskron.ru)

@@ -5,6 +5,7 @@
 import { BUILD } from "../bridge/build.ts";
 import { parseArgs, setConfig } from "../bridge/config.ts";
 import { CFG } from "../bridge/config.ts";
+import { asWriter } from "../bridge/homewriter.ts";
 import { checkLatest, setupPathOf } from "../bridge/update.ts";
 import { CLI, type CliWords } from "../delivery/index.ts";
 import { homeBridgePath } from "../shared/home.ts";
@@ -38,13 +39,16 @@ export async function runUpdate(argv: string[]): Promise<void> {
   }
   const lag = cw().lag(compareVersions(latest.version, VERSION));
   out(cw().latest(latest.version, latest.tag, VERSION, lag));
-  if (latest.error) out(cw().downloadFailed(latest.error));
+  if (latest.error) {
+    out(cw().downloadFailed(latest.error));
+    process.exitCode = 1;
+  }
   if (latest.downloaded.length) for (const p of latest.downloaded) out(cw().placed(p));
   else out(cw().nothingPlaced(homeBridgePath()));
   for (const note of latest.notes ?? []) out(note);
   await updateSkills(latest.version);
   try {
-    projectHomeRoles(projectRoot(), { done: [], kept: [], left: [] });
+    await asWriter(() => projectHomeRoles(projectRoot(), { done: [], kept: [], left: [] }));
   } catch {}
   harnessReport();
   out("");
