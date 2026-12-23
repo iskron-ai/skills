@@ -1,5 +1,5 @@
 // The verifier takes its ways of checking from the graph (graph @nks/nks-dev, node #14539): the role
-// file and the skill name the same mark, stage and reach, and neither sends it to REALITY.md alone.
+// file and the skill name the same mark, stage and reach, and the folder's REALITY.md is read after it.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -20,7 +20,8 @@ test("the verifier's role reads the ways of stage verify, parts of the holon inc
     assert.match(body, /slice="reality"/, `${lang}: the former mark until the nodes are re-marked`);
     // A holon's ways often live in its parts: its own nodes alone gave none of #1506's 34.
     assert.doesNotMatch(body, /transitive=false/);
-    assert.doesNotMatch(body, /REALITY\.md/);
+    // The folder's file is the second source: a human's REALITY.md must not go unread.
+    assert.ok(body.indexOf("REALITY.md") > body.indexOf('stage="verify"'), `${lang}: graph first`);
   }
 });
 
@@ -29,4 +30,5 @@ test("the skills name the delivery's closed list of stages and no other", () => 
   assert.deepEqual(rows, [...STAGES]);
   assert.match(skill("verifier"), /slice:agents;stage:verify/);
   assert.match(skill("verifier"), /slice:reality/);
+  assert.match(skill("verifier"), /REALITY\.md/);
 });
