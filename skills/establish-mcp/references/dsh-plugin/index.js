@@ -598,7 +598,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.39.3";
+var VERSION = "8.39.4";
 
 // js/delivery/words/absorb.ts
 var ABSORB = {
@@ -7555,7 +7555,15 @@ function admit() {
   if (!lock.held) {
     if (lock.fault === null) return { refused: true, waitMs: PROBE_WAIT_MS };
     log(`down window: the probe lock is out of reach (${lock.fault}) — knocking anyway`);
-  } else log("down window: its time is up — this knock is the machine's one probe");
+  } else {
+    const now2 = loadDown();
+    const wait = now2 ? now2.notBefore - Date.now() : 0;
+    if (!now2 || wait > 0) {
+      lock.release();
+      return now2 ? { refused: true, waitMs: wait } : { refused: false, knock: FREE };
+    }
+    log("down window: its time is up — this knock is the machine's one probe");
+  }
   return {
     refused: false,
     knock: { probe: true, release: lock.held ? lock.release : FREE.release }
