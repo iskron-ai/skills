@@ -1,12 +1,20 @@
 // Lifecycle of a thread raised through the local `bb` CLI (graph @nks/nks-dev, #13430, #13431).
 import { type NarrowBriefMode, ORCHESTRA, SPAWN_LINE } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
-import { BB_ARCHIVED_OR_GONE_RE, BB_GONE_RE, bbBin, bbRun, type BbSpec } from "./orchestra-bb.ts";
+import {
+  BB_ARCHIVED_OR_GONE_RE,
+  BB_GONE_RE,
+  bbBin,
+  bbEnv,
+  bbRun,
+  type BbSpec,
+} from "./orchestra-bb.ts";
 import { spawnThread } from "./orchestra-bb-spawn.ts";
 import { bbTitle } from "./orchestra-bb-title.ts";
+import { bearBy } from "./orchestra-birth.ts";
 import type { Launcher } from "./orchestra-launcher-types.ts";
 import { freshLife } from "./orchestra-own-slept.ts";
-import type { LaunchPass } from "./orchestra-pass.ts";
+import type { LaunchPass, ReturnPass } from "./orchestra-pass.ts";
 import { homeLine, homeOf } from "./orchestra-raise-gates.ts";
 import { readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
 import { rememberRuns } from "./orchestra-runs-delta.ts";
@@ -75,6 +83,7 @@ export async function launchBb(
     prompt,
     pass,
   );
+  if (res.withheld) return unlaunched(authDir, runs, key, res.withheld, by, false);
   const thread = res.code === 0 ? parseThread(res.out) : null;
   // Re-read the registry synchronously after `bb thread spawn`: a fast worker inside the thread
   // may have registered its seat while `run.state` was still `preparing` (#13431).
@@ -137,7 +146,7 @@ export async function launchBb(
 
 export async function wakeBb(
   authDir: string,
-  _pass: LaunchPass,
+  pass: ReturnPass,
   runs: Record<string, Run>,
   key: string,
   spec: BbSpec,
@@ -166,12 +175,13 @@ export async function wakeBb(
   delete run.bb.stopped;
   run.state = "launched";
   writeRuns(authDir, runs);
-  const res = await bbRun(
-    bin,
+  const res = await bearBy(
+    pass,
+    [bin],
     // queue, not auto: auto steers a turn a person started meanwhile (bb thread tell --help, 0.52.0)
     ["thread", "tell", thread, "--mode", "queue", "--message-file", "-", "--json"],
-    task,
     30_000,
+    { env: bbEnv(), input: task },
   );
   if (res.code === 0) {
     run.bb.dispatched_at = new Date().toISOString();
