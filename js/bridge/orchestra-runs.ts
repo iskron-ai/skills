@@ -9,8 +9,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
-  renameSync,
-  unlinkSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -20,7 +19,7 @@ import { processEnd } from "./orchestra-process-end.ts";
 import { markEnds } from "./orchestra-run-end.ts";
 import type { Run, RunState } from "./orchestra-run-types.ts";
 import { mergeRuns, rememberRuns, runIdentity } from "./orchestra-runs-delta.ts";
-import { locked, LockLost } from "./orchestra-runs-lock.ts";
+import { commitStaged, locked, stagedPath } from "./orchestra-runs-lock.ts";
 
 export type { Run, RunState } from "./orchestra-run-types.ts";
 export { runIdentity } from "./orchestra-runs-delta.ts";
@@ -85,7 +84,7 @@ function writeFile(
   owned: () => boolean,
 ): void {
   mkdirSync(seamRunDir(authDir), { recursive: true, mode: 0o700 });
-  const tmp = `${file(authDir)}.${randomUUID()}.tmp`;
+  const tmp = stagedPath(file(authDir), randomUUID());
   const fd = openSync(tmp, "wx", 0o600);
   try {
     writeFileSync(fd, JSON.stringify(f) + "\n");
@@ -94,11 +93,9 @@ function writeFile(
     closeSync(fd);
   }
   try {
-    // Asked after the slow part, the fsync: only the rename is left.
-    if (!owned()) throw new LockLost();
-    renameSync(tmp, file(authDir));
+    commitStaged(tmp, file(authDir), owned);
   } catch (e) {
-    unlinkSync(tmp);
+    rmSync(tmp, { force: true });
     throw e;
   }
   if (process.platform !== "win32") {

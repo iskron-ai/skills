@@ -69,35 +69,36 @@ test("registry: a lock left by a dead process holds no write", async (t) => {
   assert.equal(Object.keys(readRuns(dir)).length, 1);
 });
 
-test(
-  "registry: a holder stopped past its lock's term does not write over the one that took it",
-  { skip: process.platform === "win32" },
-  async (t) => {
-    const dir = mkdtempSync(join(tmpdir(), "iskron-reg-"));
-    t.after(() => rmSync(dir, { recursive: true, force: true }));
-    const write = (name, env = {}) => {
-      const w = spawn(process.execPath, [WRITER, dir, name, "1"], {
-        stdio: ["pipe", "ignore", "inherit"],
-        env: { ...process.env, ...env },
-      });
-      t.after(() => w.kill("SIGKILL"));
-      w.stdin.write("go\n");
-      return { w, end: new Promise((resolve) => w.once("exit", resolve)) };
-    };
-    assert.equal(await write("first").end, 0);
-    const stopped = write("a", { STOP_IN_WRITE: "1" });
-    await until("the lock taken", () => existsSync(join(dir, "run", "orchestra-runs.json.lock")));
-    assert.equal(await write("b").end, 0);
-    assert.deepEqual(Object.keys(readRuns(dir)).sort(), ["b-0", "first-0"]);
-    stopped.w.kill("SIGCONT");
-    assert.equal(await stopped.end, 0);
-    assert.deepEqual(Object.keys(readRuns(dir)).sort(), ["a-0", "b-0", "first-0"]);
-    assert.deepEqual(
-      readdirSync(join(dir, "run")).filter((f) => /lock|tmp/.test(f)),
-      [],
-    );
-  },
-);
+for (const at of ["read", "rename"])
+  test(
+    `registry: a holder stopped at its ${at} past the lock's term does not write over the one that took it`,
+    { skip: process.platform === "win32" },
+    async (t) => {
+      const dir = mkdtempSync(join(tmpdir(), "iskron-reg-"));
+      t.after(() => rmSync(dir, { recursive: true, force: true }));
+      const write = (name, env = {}) => {
+        const w = spawn(process.execPath, [WRITER, dir, name, "1"], {
+          stdio: ["pipe", "ignore", "inherit"],
+          env: { ...process.env, ...env },
+        });
+        t.after(() => w.kill("SIGKILL"));
+        w.stdin.write("go\n");
+        return { w, end: new Promise((resolve) => w.once("exit", resolve)) };
+      };
+      assert.equal(await write("first").end, 0);
+      const stopped = write("a", { STOP_IN_WRITE: at });
+      await until("the lock taken", () => existsSync(join(dir, "run", "orchestra-runs.json.lock")));
+      assert.equal(await write("b").end, 0);
+      assert.deepEqual(Object.keys(readRuns(dir)).sort(), ["b-0", "first-0"]);
+      stopped.w.kill("SIGCONT");
+      assert.equal(await stopped.end, 0);
+      assert.deepEqual(Object.keys(readRuns(dir)).sort(), ["a-0", "b-0", "first-0"]);
+      assert.deepEqual(
+        readdirSync(join(dir, "run")).filter((f) => /lock|staged/.test(f)),
+        [],
+      );
+    },
+  );
 
 test("registry: the successor rises after our stop order in flight is written", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "iskron-reg-home-"));
