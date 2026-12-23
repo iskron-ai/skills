@@ -10,7 +10,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { ASKS_PER_TACT, markAbsent, ROWS_PER_TACT } from "../bridge/orchestra-reap-absent.ts";
+import {
+  ASKS_PER_TACT,
+  markAbsent,
+  markHolds,
+  ROWS_PER_TACT,
+} from "../bridge/orchestra-reap-absent.ts";
 import { heldBy } from "../bridge/orchestra-reap-held.ts";
 import {
   cli,
@@ -67,6 +72,56 @@ const STOPPING = {
   reaped: "reap_exhausted",
   reap_tries: 3,
 };
+
+test("absent: an unseated unclear launch frees its slot when its terminal is stale", async () => {
+  const r = row({
+    state: "ambiguity",
+    standing_id: undefined,
+    terminal_absent: "now",
+    launch_unclear: true,
+  });
+  assert.equal(markHolds(r, {}), true);
+  let asks = 0;
+  await markAbsent(
+    { [DEAD]: r },
+    undefined,
+    async () => {
+      asks++;
+      return "stale";
+    },
+    undefined,
+    {},
+  );
+  assert.equal(asks, 1);
+  assert.ok(r.terminal_absent);
+  assert.equal(markHolds({ ...r, terminal_absent: "now", closed: "client_exited" }, {}), true);
+});
+
+for (const stale of [false, true])
+  test(`absent: an unclear launch's ${stale ? "stale" : "shown"} terminal ${stale ? "frees" : "keeps"} its slot`, async (t) => {
+    const o = await leading(t, {
+      descriptions: () => [describe({ body: { limit: 1 } })],
+      env: {
+        FAKE_ORCA_PROMPT_DELIVERY: "none",
+        FAKE_ORCA_WAIT_EXIT: "0",
+        ...(stale ? { FAKE_ORCA_TERMINALS_GONE: "term_fake" } : {}),
+      },
+    });
+    await o.queue([invite(9, GOOD)]);
+    await o.step();
+    await o.queue([invite(10, GOOD)]);
+    const r = await o.step();
+    if (stale) {
+      assert.match(r.out, /invite 9: terminal_absent/);
+      assert.ok(o.runs()[`${REALM}|${ROOM}|9`].terminal_absent);
+      // The fake names every terminal alike, so the second launch's own binding fails too.
+      assert.doesNotMatch(r.out, /invite 10: (launch_unclear|limit_reached)/);
+      assert.equal(o.launches().length, 2);
+    } else {
+      assert.match(r.out, /invite 10: launch_unclear/);
+      assert.equal(o.launches().length, 1);
+    }
+  });
 
 test("absent: an unreadable holder is read only once across all rows", async () => {
   let reads = 0;

@@ -69,6 +69,15 @@ test("bb repeat: a model withdrawn from the description refuses the call", async
   await withdrawn(o, "model_not_offered");
 });
 
+test("bb repeat: switching adapter refuses before an Orca gate or a second take", async (t) => {
+  const o = await failed(t);
+  const before = o.fake.state.takes.length;
+  o.describe((d) => (d.adapter = "orca"));
+  await withdrawn(o, "harness_not_offered");
+  assert.equal(o.fake.state.takes.length, before);
+  assert.equal(o.orcaCalls().length, 0);
+});
+
 test("bb repeat: a caller no longer named by the description refuses the call", async (t) => {
   const calls = [{ ...invite(1, CALL), author: "@other:lead" }];
   const o = await bb(t, { mapped: true });
@@ -116,6 +125,16 @@ test("bb repeat: two waiting rows under a limit cut to one — one goes, the oth
   assert.equal(o.spawns().length, 3);
 });
 
+test("bb repeat: a waiting row with an unread list still holds its slot for another repeat", async (t) => {
+  const o = await failed(t, { calls: [invite(1, CALL), invite(2, CALL)] });
+  o.describe((d) => (d.limit = 1));
+  o.set({ list: "down" });
+  const r = await o.step();
+  assert.match(r.out, /invite 1: bb_threads_unreadable, retry/);
+  assert.match(r.out, /invite 2: limit_reached/);
+  assert.equal(o.spawns().length, 2);
+});
+
 test("bb repeat: a wait past the take's term is refused in the case", async (t) => {
   const o = await failed(t);
   o.describe((d) => (d.limit = 0));
@@ -145,6 +164,24 @@ test("bb repeat: a withdrawn admission does not refuse over a thread that may ex
   assert.match((await o.step()).out, /invite 1: launched \(bb_thread_found\)/);
   assert.equal(o.spawns().length, 1);
 });
+
+for (const how of ["lost", "refuse"])
+  test(`bb repeat: an unread thread list after ${how} blocks a second call before its take`, async (t) => {
+    const o = await failed(t, { how });
+    o.set({ list: "down" });
+    await o.queue([invite(2, CALL)]);
+    const r = await o.step();
+    assert.match(r.out, /invite 2: launch_unclear/);
+    assert.deepEqual(o.reasons(), ["launch_unclear"]);
+    assert.equal(o.fake.state.takes.length, 1);
+    assert.equal(o.spawns().length, 1);
+    await o.queue([]);
+    await o.step();
+    await o.step();
+    assert.equal(o.run(1).state, "ambiguity");
+    assert.equal(o.run(1).launch_unclear, true);
+    assert.deepEqual(o.reasons(), ["launch_unclear"]);
+  });
 
 test("bb repeat: a role no longer an agent's refuses the call; an unread one is only a failure", async (t) => {
   const o = await failed(t);

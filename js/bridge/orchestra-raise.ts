@@ -15,6 +15,7 @@ import { resolveInvite } from "./orchestra-resolve.ts";
 import { type Run, runKey } from "./orchestra-runs.ts";
 import { startRun } from "./orchestra-start.ts";
 import { type Take } from "./orchestra-take.ts";
+import { unclearLaunch } from "./orchestra-unclear.ts";
 
 export { checkoutFor, coverRefusal } from "./orchestra-raise-gates.ts";
 const w = (): OrchestraWords => words(ORCHESTRA);
@@ -50,6 +51,10 @@ export async function raiseRows(
     };
     if (dormantShare(source, runs)) {
       said.push(w().leadRow(realm, room, invite, "dormant_share"));
+      continue;
+    }
+    if (unclearLaunch(source, runs)) {
+      await no("launch_unclear");
       continue;
     }
     const roleWhy = await role(source);
