@@ -6,11 +6,11 @@ import { execHost } from "./exec-preflight.ts";
 import { bbProjects, bbReady } from "./orchestra-bb.ts";
 import { bbGate, type BbSeen } from "./orchestra-bb-gate.ts";
 import { cloneFound, cloneTaken, cloneTurn, specOf } from "./orchestra-cloning.ts";
-import { type DefaultScope, withinDefault } from "./orchestra-default.ts";
 import { dshCheckout } from "./orchestra-dsh-gate.ts";
 import { dormantShare } from "./orchestra-dsh-reinvite.ts";
 import type { Launcher, Launchers } from "./orchestra-launchers.ts";
 import { type CheckoutOf, orcaCheckouts, orcaReady } from "./orchestra-orca.ts";
+import { type DefaultScope, outsideDefault, passNew } from "./orchestra-pass.ts";
 import { checkoutFor, coverRefusal, homeOf } from "./orchestra-raise-gates.ts";
 import { namedHere, resolveInvite } from "./orchestra-resolve.ts";
 import { type Run, runKey } from "./orchestra-runs.ts";
@@ -43,8 +43,9 @@ export async function raiseRows(
   let orca: CheckoutOf | string | undefined;
   const bb: BbSeen = {};
   let bbVersionSaid = false;
-  for (const source of withinDefault(start, ls, scope)) {
+  for (const source of start) {
     if (gone?.gone) break;
+    if (outsideDefault(source, scope)) continue;
     const realm = String(source.realm),
       room = String(source.room),
       invite = Number(source.invite);
@@ -99,11 +100,17 @@ export async function raiseRows(
       if (!unasked) await no(resolved.code);
       continue;
     }
+    const may = passNew(resolved.row, ls, scope);
+    if ("code" in may) {
+      if (!unasked) await no(may.code);
+      continue;
+    }
     if (resolved.choice) said.push(w().leadRow(realm, room, invite, resolved.choice));
     const { row, own } = resolved;
     const start = async (repo: string, tree: string, bbProject?: string): Promise<string> => {
       const got = await startRun(
         authDir,
+        may.pass,
         row,
         own,
         repo,

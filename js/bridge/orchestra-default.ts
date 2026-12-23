@@ -14,7 +14,6 @@ import {
   orchestraFlagLies,
   readOrchestraFlag,
 } from "./orchestra-flag.ts";
-import type { Launchers } from "./orchestra-launcher-types.ts";
 
 const refused = (name: string): boolean =>
   ["0", "false", "no"].includes(process.env[name]?.trim().toLowerCase() ?? "");
@@ -39,32 +38,6 @@ export async function orchestraByDefault(
 /** Only the default switched it on: neither the person at a terminal nor the variable they set. */
 export const onByDefault = (authDir: string): boolean =>
   !envAdmitted() && readOrchestraFlag(authDir)?.consent?.by === "default";
-
-/** The graphs new calls are raised in while only the default switched the orchestrator on, in full
- * addresses; null — the person's word: the whole boundary, a card's callers and all. */
-export type DefaultScope = string[] | null;
-
-export async function defaultScope(
-  named: string[],
-  roots: string[] | null,
-  canon: (name: string) => Promise<string | null>,
-): Promise<DefaultScope> {
-  if (!roots) return null;
-  const full = await Promise.all(roots.map((r) => (r.startsWith("@") ? r : canon(r))));
-  return [...named, ...full.filter((r): r is string => !!r)];
-}
-
-/** What the default raises: the calls of its graphs, by the account itself — a card's callers wait
- * for the person's word. Everything raised passes here (orchestra-raise.ts), and the dry run. */
-export function withinDefault<R extends { realm?: unknown }>(
-  rows: R[],
-  ls: Launchers,
-  scope: DefaultScope,
-): R[] {
-  if (!scope) return rows;
-  for (const l of ls.own.values()) l.callers = [];
-  return rows.filter((row) => scope.includes(String(row.realm)));
-}
 
 /** The command that switches the orchestrator of this grant off. */
 export const offCommand = (authDir: string): string =>

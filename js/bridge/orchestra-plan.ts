@@ -10,13 +10,13 @@ import { words } from "../shared/lang.ts";
 import { bbBin } from "./orchestra-bb.ts";
 import { cloneTarget } from "./orchestra-clone.ts";
 import { runtimeOver, specOf } from "./orchestra-cloning.ts";
-import { type DefaultScope, withinDefault } from "./orchestra-default.ts";
 import { readDemands } from "./orchestra-demands.ts";
 import type { OrchestraAnswer } from "./orchestra-door.ts";
 import { dshReady } from "./orchestra-dsh.ts";
 import { headlessReady } from "./orchestra-headless.ts";
 import { type Launchers, readLaunchers } from "./orchestra-launchers.ts";
 import { type OnlyInvite, selectInvite } from "./orchestra-only.ts";
+import { type DefaultScope, outsideDefault, passNew } from "./orchestra-pass.ts";
 import { planLine } from "./orchestra-plan-line.ts";
 import { checkoutFor, coverRefusal, homeOf } from "./orchestra-raise-gates.ts";
 import { accountOfLaunchers, refusedAlready } from "./orchestra-refuse.ts";
@@ -109,7 +109,8 @@ async function planResolved(
   const clones = readClones(authDir);
   const rows = ls.refused.map((r) => w().leadDescription(r.what, r.code, r.nodes?.join(", ")));
   const account = accountOfLaunchers(ls);
-  for (const source of withinDefault(selected ? [selected] : demands.start, ls, scope)) {
+  for (const source of selected ? [selected] : demands.start) {
+    if (outsideDefault(source, scope)) continue;
     let row = source;
     const realm = String(row.realm);
     const room = String(row.room);
@@ -152,6 +153,11 @@ async function planResolved(
     );
     if ("code" in resolved) {
       refuse(resolved.code);
+      continue;
+    }
+    const may = passNew(resolved.row, ls, scope);
+    if ("code" in may) {
+      refuse(may.code);
       continue;
     }
     if (resolved.choice) say(resolved.choice);

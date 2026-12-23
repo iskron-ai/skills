@@ -12,7 +12,7 @@ import type { Server } from "node:net";
 import { ORCHESTRA, type OrchestraWords } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { execPending, observeExec } from "./exec-exit.ts";
-import { type DefaultScope, defaultScope, orchestraByDefault } from "./orchestra-default.ts";
+import { orchestraByDefault } from "./orchestra-default.ts";
 import { readDemands } from "./orchestra-demands.ts";
 import { type OrchestraAnswer, type OrchestraServe } from "./orchestra-door.ts";
 import { envAdmitted, orchestraAdmitted, readOrchestraFlag } from "./orchestra-flag.ts";
@@ -24,6 +24,7 @@ import { type Notify, tellFailures } from "./orchestra-notify.ts";
 import { parseOnly, selectedStep } from "./orchestra-only.ts";
 import { orcaAdmission } from "./orchestra-orca.ts";
 import { ownHandle } from "./orchestra-own.ts";
+import { type DefaultScope, defaultScope } from "./orchestra-pass.ts";
 import { planTact } from "./orchestra-plan.ts";
 import { heldBy, type SeatHolder } from "./orchestra-reap-held.ts";
 import { noteRegistered, settleRegistrations } from "./orchestra-register-settle.ts";
@@ -97,7 +98,7 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
   if (net?.seats) setSeatHolders(net.seats);
   // A headless run's bridge is handed this server outright, never left to a default (#12904).
   if (net?.mcp) setServedServer(net.mcp);
-  /** Where the default raises now; null — the person's word (orchestra-default.ts). */
+  /** Where the default raises now; null — the person's word (orchestra-pass.ts). */
   const scopeNow = (): Promise<DefaultScope> =>
     defaultScope(
       readOrchestraFlag(authDir)?.realms ?? [],

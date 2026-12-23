@@ -88,6 +88,8 @@ export async function machine(t, { cards = [], key = true, root = key, flag, env
     FAKE_BB_LOG: log,
     FAKE_BB_CONTROL: control,
     FAKE_BB_SOURCE: checkout,
+    // A raised agent works on until the probe ends: its turn over would end its run.
+    FAKE_BB_HOLD_MS: "60000",
     ...env,
   };
   mkdirSync(daemonEnv.HOME);
@@ -218,14 +220,15 @@ export async function machine(t, { cards = [], key = true, root = key, flag, env
       if (root) await seat();
     },
     queue: (invites) => {
-      fake.state.caseRooms[ROOM] = {
-        status: "open",
-        entries: invites.map((i) => ({
-          id: i.entry_id,
-          kind: "invite",
-          to_karta_node_id: `role-${i.karta_seq}`,
-        })),
-      };
+      // The case keeps the entry of a call the queue no longer hands out.
+      const { entries } = (fake.state.caseRooms[ROOM] ??= { status: "open", entries: [] });
+      for (const i of invites)
+        if (!entries.some((e) => e.id === i.entry_id))
+          entries.push({
+            id: i.entry_id,
+            kind: "invite",
+            to_karta_node_id: `role-${i.karta_seq}`,
+          });
       return fake.control({ orchestra: { realms: { [REALM]: { invites, signals: [] } } } });
     },
     forget: () => rmSync(join(run, "orchestra.json")),

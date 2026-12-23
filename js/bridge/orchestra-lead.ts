@@ -13,12 +13,12 @@ import type { OpenOrder } from "./demand-rows.ts";
 import { registerDefaults } from "./orchestra-autoreg.ts";
 import { bindParents } from "./orchestra-bb-parents.ts";
 import { archiveEndedBb } from "./orchestra-bb-proc.ts";
-import type { DefaultScope } from "./orchestra-default.ts";
 import { readDemands, type TactInvites } from "./orchestra-demands.ts";
 import { dormantFromEnds, stepDormant } from "./orchestra-dsh-dormant.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
 import { bindOwnSeats } from "./orchestra-headless-seat.ts";
 import { readLaunchers } from "./orchestra-launchers.ts";
+import type { DefaultScope } from "./orchestra-pass.ts";
 import { closeEnded, expireLaunches, foldTape, quench, settleStops } from "./orchestra-quench.ts";
 import { raiseRows } from "./orchestra-raise.ts";
 import { reapOwn } from "./orchestra-reap.ts";
@@ -151,7 +151,7 @@ export function leadAct(
       for (const [key, r] of frozen) runs[key] ??= r;
       try {
         // A launch that never started goes again by its own row, before any new call.
-        const gates = { ls: launchers, role, canon, take, led };
+        const gates = { ls: launchers, role, canon, take, led, scope: await scope };
         said.push(...(await relaunchRuns(authDir, runs, gates, unread, gone)));
         said.push(
           ...(await raiseRows(
@@ -161,7 +161,7 @@ export function leadAct(
             runs,
             canon,
             role,
-            await scope,
+            gates.scope,
             gone,
             take,
             caseRefuser(account, post, authDir, base),

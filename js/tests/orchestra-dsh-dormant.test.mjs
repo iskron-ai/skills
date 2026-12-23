@@ -160,7 +160,7 @@ const launchStub = () => {
   const calls = [];
   return {
     calls,
-    run: async (_authDir, runs, key, spec, brief) => {
+    run: async (_authDir, _pass, runs, key, spec, brief) => {
       calls.push({ key, spec, brief, row: runs[key] });
       runs[key].state = "launched";
       return "launched";

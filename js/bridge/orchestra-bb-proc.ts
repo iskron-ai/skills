@@ -6,6 +6,7 @@ import { spawnThread } from "./orchestra-bb-spawn.ts";
 import { bbTitle } from "./orchestra-bb-title.ts";
 import type { Launcher } from "./orchestra-launcher-types.ts";
 import { freshLife } from "./orchestra-own-slept.ts";
+import type { LaunchPass } from "./orchestra-pass.ts";
 import { homeLine, homeOf } from "./orchestra-raise-gates.ts";
 import { readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
 import { rememberRuns } from "./orchestra-runs-delta.ts";
@@ -41,6 +42,7 @@ function parseThread(raw: string): ShownThread | null {
 
 export async function launchBb(
   authDir: string,
+  pass: LaunchPass,
   runs: Record<string, Run>,
   key: string,
   own: Launcher,
@@ -66,7 +68,13 @@ export async function launchBb(
   // A row laid by an earlier build carries no title.
   const title = run.bb_title ?? bbTitle({ karta: run.karta });
   const { worktree, model, bb_parent: parent } = run;
-  const res = await spawnThread(bin, spec, { project, worktree, model, title, parent }, prompt);
+  const res = await spawnThread(
+    bin,
+    spec,
+    { project, worktree, model, title, parent },
+    prompt,
+    pass,
+  );
   const thread = res.code === 0 ? parseThread(res.out) : null;
   // Re-read the registry synchronously after `bb thread spawn`: a fast worker inside the thread
   // may have registered its seat while `run.state` was still `preparing` (#13431).
@@ -129,6 +137,7 @@ export async function launchBb(
 
 export async function wakeBb(
   authDir: string,
+  _pass: LaunchPass,
   runs: Record<string, Run>,
   key: string,
   spec: BbSpec,

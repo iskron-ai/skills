@@ -1,9 +1,9 @@
 // A one-shot UUID/invite selector never rewrites a complete demands snapshot (#8202).
 import { bindParents } from "./orchestra-bb-parents.ts";
-import type { DefaultScope } from "./orchestra-default.ts";
 import { readDemands } from "./orchestra-demands.ts";
 import type { OrchestraAnswer } from "./orchestra-door.ts";
 import { readLaunchers } from "./orchestra-launchers.ts";
+import { type DefaultScope, OUTSIDE_DEFAULT, outsideDefault } from "./orchestra-pass.ts";
 import { raiseRows } from "./orchestra-raise.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import { accountOfLaunchers, caseRefuser, refuseCall } from "./orchestra-refuse.ts";
@@ -50,8 +50,7 @@ export async function selectedStep(
   if (!snapshot.complete || !token) return { ok: false, said: "only_snapshot_incomplete" };
   const row = selectInvite(snapshot.start, only);
   if ("code" in row) return { ok: false, said: String(row.code) };
-  if (scope && !scope.includes(String(row.realm)))
-    return { ok: false, said: "only_outside_default" };
+  if (outsideDefault(row, scope)) return { ok: false, said: OUTSIDE_DEFAULT };
   const runs = readRuns(authDir);
   const key = runKey(String(row.realm), String(row.room), Number(row.invite));
   if (runs[key]) return { ok: false, said: "only_invite_already_run" };

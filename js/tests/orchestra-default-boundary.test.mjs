@@ -88,7 +88,7 @@ test("one chosen call goes no further than the tact: neither the graph the root 
   await m.queue([invite(2, named)]);
   const left = await only(m, 2);
   assert.equal(left.code, 1, left.out);
-  assert.match(left.err, /only_outside_default/);
+  assert.match(left.err, /^outside_default/);
   assert.doesNotMatch((await only(m, 2, "--dry-run")).out, /would launch/);
   assert.equal(m.spawns().length, 1);
 
@@ -106,4 +106,41 @@ test("one chosen call by the person's word is raised as before", async (t) => {
   await m.queue([{ ...call, author: "@pal:lead" }]);
   const r = await only(m, 1);
   assert.match(r.out, /invite 1: launched/, r.err);
+});
+
+const raisedBy = (m) => m.spawns().filter((s) => !s.error);
+
+test("a launch that never began is not begun once the root left; the root back, it is", async (t) => {
+  const m = await machine(t, { root: false, flag: DEFAULT });
+  const root = await m.seat();
+  const named = { launcher: `bb-${HOST}`, harness: "claude", model: "default" };
+  m.control({ spawn: "refuse" });
+  await m.queue([invite(1, named)]);
+  assert.match((await m.step()).out, /invite 1: bb_spawn_failed_1, retry/);
+  await m.queue([]); // a taken call is not handed out again
+  m.control({});
+  await root.leave();
+  assert.match((await m.step()).out, /invite 1: outside_default/);
+  assert.deepEqual(raisedBy(m), [], "a process that was not there is a new agent");
+  await m.seat();
+  assert.match((await m.step()).out, /invite 1: launched/);
+  assert.equal(raisedBy(m).length, 1);
+});
+
+test("another account's launch that never began is not begun by the default", async (t) => {
+  const cards = [card(77, manual({ callers: ["@pal"] }))];
+  const m = await machine(t, { flag: WORD, cards });
+  m.control({ spawn: "refuse" });
+  const call = invite(1, { launcher: "mine", harness: "claude", model: "m" });
+  await m.queue([{ ...call, author: "@pal:lead" }]);
+  assert.match((await m.step()).out, /invite 1: bb_spawn_failed_1, retry/);
+  await m.queue([]);
+  m.control({});
+  writeFileSync(join(m.dir, "run", "orchestra.json"), JSON.stringify(DEFAULT));
+  assert.match((await m.step()).out, /invite 1: caller_not_allowed/);
+  assert.deepEqual(raisedBy(m), []);
+  assert.deepEqual(
+    m.fake.state.refuses.map((r) => r.body.reason),
+    ["caller_not_allowed"],
+  );
 });

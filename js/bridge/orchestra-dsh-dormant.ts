@@ -28,6 +28,7 @@ import { entryCursor, judge, wakesBy } from "./orchestra-dsh-wake.ts";
 import { launchBridged } from "./orchestra-headless-run.ts";
 import type { Launchers } from "./orchestra-launcher-types.ts";
 import { markDue } from "./orchestra-own-revoke.ts";
+import { type LaunchPass, passOn } from "./orchestra-pass.ts";
 import { homeLine } from "./orchestra-raise-gates.ts";
 import { resolveInvite } from "./orchestra-resolve.ts";
 import { roleRefusal } from "./orchestra-role.ts";
@@ -239,7 +240,7 @@ async function stepSleeps(
   now = Date.now(),
   launch: typeof launchBridged = launchBridged,
   boundary?: string[],
-  oc: (r: Run, wake: number) => Promise<string> = continueOpenCode,
+  oc: (r: Run, wake: number, pass: LaunchPass) => Promise<string> = continueOpenCode,
 ): Promise<string[]> {
   const out: string[] = [];
   for (const [key, r] of Object.entries(runs)) {
@@ -364,7 +365,7 @@ async function stepSleeps(
           runIdentity(latest) !== runIdentity(r)
         )
           continue;
-        const why = await oc(r, wakeN);
+        const why = await oc(r, wakeN, passOn(sleep));
         if (why.startsWith("server_")) continue;
         out.push(w().leadRow(r.realm, r.room, r.invite, `dormant_woken_${wakeN}, ${why}`));
         continue;
@@ -467,9 +468,9 @@ async function stepSleeps(
       const task = offer.bb && r.harness === "opencode" ? cont : homeLine(resolved.own, r) + cont;
       parkToContinuation(r, seatWords);
       const why = offer.bb
-        ? await wakeBb(authDir, runs, key, offer.bb, task)
+        ? await wakeBb(authDir, passOn(sleep), runs, key, offer.bb, task)
         : spec
-          ? await launch(authDir, runs, key, spec, task)
+          ? await launch(authDir, passOn(sleep), runs, key, spec, task)
           : "harness_not_offered";
       // The cursor lands on the waking entry only when the continuation truly launched: a
       // refused one keeps the sleep, and the same word is tried again next tact (#10995).
