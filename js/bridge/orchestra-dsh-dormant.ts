@@ -28,7 +28,7 @@ import { entryCursor, judge, wakesBy } from "./orchestra-dsh-wake.ts";
 import { launchBridged } from "./orchestra-headless-run.ts";
 import type { Launchers } from "./orchestra-launcher-types.ts";
 import { markDue } from "./orchestra-own-revoke.ts";
-import { type LaunchPass, passOn } from "./orchestra-pass.ts";
+import { passOn, type ReturnPass } from "./orchestra-pass.ts";
 import { homeLine } from "./orchestra-raise-gates.ts";
 import { resolveInvite } from "./orchestra-resolve.ts";
 import { roleRefusal } from "./orchestra-role.ts";
@@ -42,8 +42,7 @@ const w = () => words(ORCHESTRA);
 /** An exit end that is a stop order's (exec-exit.ts): our own exit stop ended the seat. */
 const SEAT_GONE = new Set(["own_stop_expired"]);
 
-/** The status word of a foreign stop's end: an open order was merely ordered, a closed one
- * says its outcome (#10995). */
+/** A foreign stop's status word: an open order was merely ordered, a closed one has its outcome. */
 const stopElsewhere = (state: string): string =>
   state === "issued" || state === "accepted" ? "stop_ordered_elsewhere" : `stop_${state}_elsewhere`;
 
@@ -235,12 +234,13 @@ async function stepSleeps(
   base: string,
   token: string,
   runs: Record<string, Run>,
-  ls: Launchers,
+  /** Read already, or read here once a word wakes a run (#14681). */
+  cards: Launchers | (() => Promise<Launchers>),
   gone?: { gone: boolean },
   now = Date.now(),
   launch: typeof launchBridged = launchBridged,
   boundary?: string[],
-  oc: (r: Run, wake: number, pass: LaunchPass) => Promise<string> = continueOpenCode,
+  oc: (r: Run, wake: number, pass: ReturnPass) => Promise<string> = continueOpenCode,
 ): Promise<string[]> {
   const out: string[] = [];
   for (const [key, r] of Object.entries(runs)) {
@@ -397,8 +397,9 @@ async function stepSleeps(
           continue;
         }
       }
-      let claimed: string | null;
+      let claimed: string | null, ls: Launchers;
       try {
+        ls = typeof cards === "function" ? await cards() : cards;
         claimed = await pairFor(base, token, r, Object.values(runs));
       } catch (e) {
         r.why = readErrorWhy(e);

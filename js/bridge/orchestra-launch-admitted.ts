@@ -10,7 +10,7 @@ import type { Launcher } from "./orchestra-launchers.ts";
 import { launchArgv, orcaLaunch } from "./orchestra-orca.ts";
 import { bindTerminal } from "./orchestra-orca-bind.ts";
 import { orcaSeesTree } from "./orchestra-orca-seen.ts";
-import type { LaunchPass } from "./orchestra-pass.ts";
+import { type LaunchPass, OUTSIDE_DEFAULT } from "./orchestra-pass.ts";
 import { homeLine, homeOf } from "./orchestra-raise-gates.ts";
 import { orcaLocal } from "./orchestra-reap-absent.ts";
 import { refuseRun } from "./orchestra-relaunch-refuse.ts";
@@ -77,6 +77,8 @@ export async function launchAdmitted(
         writeRuns(authDir, runs);
       }
     }
+    if (outcome === OUTSIDE_DEFAULT)
+      return unlaunched(authDir, runs, key, outcome, undefined, false);
     if (!run.exec) {
       run.state = "ambiguity";
       run.why = outcome;
@@ -93,6 +95,8 @@ export async function launchAdmitted(
   // Whether this very call could reach only the local Orca — its terminal is asked about there.
   const local = orcaLocal();
   const got = await orcaLaunch(launchArgv(run.harness, run.worktree, run.model, prompt), pass);
+  if (got.outcome === "withheld")
+    return unlaunched(authDir, runs, key, got.why ?? OUTSIDE_DEFAULT, undefined, false);
   if (got.outcome === "failed" && got.why && NOT_STARTED.has(got.why) && !got.handle) {
     delete run.relaunch;
     return refuseRun(authDir, runs, key, got.why);

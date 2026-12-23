@@ -8,9 +8,10 @@ import { bbGate, type BbSeen } from "./orchestra-bb-gate.ts";
 import { cloneFound, cloneTaken, cloneTurn, specOf } from "./orchestra-cloning.ts";
 import { dshCheckout } from "./orchestra-dsh-gate.ts";
 import { dormantShare } from "./orchestra-dsh-reinvite.ts";
+import { judgedRows } from "./orchestra-judged.ts";
 import type { Launcher, Launchers } from "./orchestra-launchers.ts";
 import { type CheckoutOf, orcaCheckouts, orcaReady } from "./orchestra-orca.ts";
-import { type DefaultScope, outsideDefault, passNew } from "./orchestra-pass.ts";
+import { type DefaultScope, OUTSIDE_DEFAULT, outsideDefault, passNew } from "./orchestra-pass.ts";
 import { checkoutFor, coverRefusal, homeOf } from "./orchestra-raise-gates.ts";
 import { namedHere, resolveInvite } from "./orchestra-resolve.ts";
 import { type Run, runKey } from "./orchestra-runs.ts";
@@ -22,6 +23,34 @@ import { unclearLaunch } from "./orchestra-unclear.ts";
 export { checkoutFor, coverRefusal } from "./orchestra-raise-gates.ts";
 const w = (): OrchestraWords => words(ORCHESTRA);
 type Row = Record<string, unknown>;
+
+/** What a call asks of the tact before any description is read: nothing — it runs here already or
+ * lies outside the default; the word of a sleeping share; a raise. */
+export function callTurn(
+  source: Row,
+  runs: Record<string, Run>,
+  scope: DefaultScope,
+): "none" | "share" | "raise" {
+  const key = runKey(String(source.realm), String(source.room), Number(source.invite));
+  if (runs[key] || outsideDefault(source, scope)) return "none";
+  return dormantShare(source, runs) ? "share" : "raise";
+}
+
+const shareRow = (source: Row): string =>
+  w().leadRow(String(source.realm), String(source.room), Number(source.invite), "dormant_share");
+
+/** The rows of a tact that raises nothing: the sleeping shares, and the calls judged before. */
+export const quietRows = (
+  authDir: string,
+  start: Row[],
+  runs: Record<string, Run>,
+  scope: DefaultScope,
+): string[] =>
+  start.flatMap((source) => {
+    const turn = callTurn(source, runs, scope);
+    if (turn === "share") return [shareRow(source)];
+    return turn === "raise" ? judgedRows(authDir, [source], runs) : [];
+  });
 
 export async function raiseRows(
   authDir: string,
@@ -37,6 +66,8 @@ export async function raiseRows(
   take?: Take,
   /** A refusal before the take named in the call's case (#12929): the tact line's code. */
   refuse?: (source: Row, code: string) => Promise<string>,
+  /** Told of each call this machine did not raise and why (orchestra-judged.ts). */
+  judged?: (source: Row, code: string, silent: boolean, hint?: string) => void,
 ): Promise<string[]> {
   const said: string[] = [];
   let ready: string | null | undefined;
@@ -45,18 +76,19 @@ export async function raiseRows(
   let bbVersionSaid = false;
   for (const source of start) {
     if (gone?.gone) break;
-    if (outsideDefault(source, scope)) continue;
+    const turn = callTurn(source, runs, scope);
+    if (turn === "none") continue;
     const realm = String(source.realm),
       room = String(source.room),
       invite = Number(source.invite);
     const key = runKey(realm, room, invite);
-    if (runs[key]) continue;
     const no = async (code: string, hint = ""): Promise<void> => {
       const why = refuse ? await refuse(source, code) : code;
       said.push(w().leadRow(realm, room, invite, hint ? `${why} — ${hint}` : why));
+      judged?.(source, code, false, hint);
     };
-    if (dormantShare(source, runs)) {
-      said.push(w().leadRow(realm, room, invite, "dormant_share"));
+    if (turn === "share") {
+      said.push(shareRow(source));
       continue;
     }
     if (unclearLaunch(source, runs)) {
@@ -64,9 +96,13 @@ export async function raiseRows(
       continue;
     }
     const unasked = !!scope && !namedHere(source, ls);
+    const notOurs = async (code: string): Promise<void> => {
+      if (unasked) judged?.(source, code, true);
+      else await no(code);
+    };
     const roleWhy = await role(source);
     if (roleWhy) {
-      if (!unasked) await no(roleWhy);
+      await notOurs(roleWhy);
       continue;
     }
     // Homes narrow the choice by who reaches the call's repository as the launch would — Orca's
@@ -97,12 +133,12 @@ export async function raiseRows(
       ) === "string";
     const resolved = resolveInvite(source, ls, runs, homes ? reach : undefined);
     if ("code" in resolved) {
-      if (!unasked) await no(resolved.code);
+      await notOurs(resolved.code);
       continue;
     }
     const may = passNew(resolved.row, ls, scope);
     if ("code" in may) {
-      if (!unasked) await no(may.code);
+      await notOurs(may.code);
       continue;
     }
     if (resolved.choice) said.push(w().leadRow(realm, room, invite, resolved.choice));
@@ -124,7 +160,10 @@ export async function raiseRows(
       );
       // No row left to speak for a call already taken (its tree was not laid): the case is told,
       // and the refusal returns the call to the queue (#13826).
-      return !runs[key] && refuse ? refuse(source, got) : got;
+      if (runs[key] || !refuse || got === OUTSIDE_DEFAULT) return got;
+      const why = await refuse(source, got);
+      judged?.(source, got, false);
+      return why;
     };
     const offer = own.harnesses[String(row.harness).trim()];
     if (offer.bb) {

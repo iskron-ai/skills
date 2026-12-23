@@ -39,7 +39,10 @@ export async function orchestraByDefault(
 export const onByDefault = (authDir: string): boolean =>
   !envAdmitted() && readOrchestraFlag(authDir)?.consent?.by === "default";
 
-/** The command that switches the orchestrator of this grant off. */
-export const offCommand = (authDir: string): string =>
-  `node ${JSON.stringify(homeBridgePath())} orchestra off` +
+const command = (op: "off" | "step", authDir: string): string =>
+  `node ${JSON.stringify(homeBridgePath())} orchestra ${op}` +
   (authDir === defaultAuthDir() ? "" : ` --auth-dir ${JSON.stringify(authDir)}`);
+/** The command that switches the orchestrator of this grant off. */
+export const offCommand = (authDir: string): string => command("off", authDir);
+/** The person's own tact: it reads the descriptions fresh (#14681). */
+export const stepCommand = (authDir: string): string => command("step", authDir);

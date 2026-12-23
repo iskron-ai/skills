@@ -5,25 +5,29 @@ import { test } from "node:test";
 import { setup } from "./ownseat-kit.mjs";
 import { rootPlugin, writeAgents } from "./rootseat-kit.mjs";
 
-test("an existing root's next request after a plugin reload does not read the slice", async (t) => {
+// The rules stand in the request, not in the history (graph @nks/nks-dev, #14574): a plugin loaded
+// anew has them no more. Its bridge gives them again by one read, however many requests follow; the
+// sessions of one daemon share that read (#11351, agent-store.test.mjs).
+test("after a plugin reload an existing root has its rules again, by one read", async (t) => {
   const s = await setup(t);
   const project = realpathSync(s.cwd);
   writeAgents(project);
-  await s.fake.control({ mind: { rules: [] } });
+  await s.fake.control({ mind: { rules: [{ seq: 31, name: "Правило", body: "Тело правила" }] } });
   const first = await rootPlugin(s, project);
   first.create("root");
-  await first.turn("root", "first");
+  assert.match((await first.turn("root", "first")).system, /Тело правила/);
   await first.stop();
   const count = () =>
     s.fake.state.calls.filter(
       (c) => c.name === "iskron_search" && c.arguments?.attrs_filter === "slice:agents,ways",
     ).length;
   const before = count();
-  assert.ok(before > 0, "the new root read its slice");
+  assert.equal(before, 1);
   const next = await rootPlugin(s, project, {}, [{ id: "root" }]);
   try {
-    await next.turn("root", "after reload");
-    assert.equal(count(), before);
+    for (const text of ["after reload", "and on"])
+      assert.match((await next.turn("root", text)).system, /Тело правила/);
+    assert.equal(count(), before + 1);
   } finally {
     await next.stop();
   }

@@ -1,7 +1,7 @@
 // Личные способы человека и стандарты графа в узкой сессии оракула
 // (граф @nks/nks-dev: #13150, #13152, #13154, #9817, #12887, #12994):
-//   1. узкие подвалы MIND_SLICE, STANDARDS_SLICE и REALITY_MIGRATE ведут на iskron_oracle (включая provenance), не на скрытые тулы;
-//   2. первый ответ iskron_oracle узкой сессии до iskron_stand однократно несёт стандарты графа и срез
+//   1. поручение REALITY_MIGRATE узкой сессии ведёт на iskron_oracle, а не на скрытые тулы;
+//   2. первый ответ iskron_oracle узкой сессии до iskron_stand однократно несёт правила запуска: стандарты графа и записи
 //      собственного @handle/mind (в том числе по client_context.cwd) без дубля на последующем iskron_stand и с переподачей после context_restored;
 //   3. обращение к личному графу mind / @handle/mind из привязанной папки не протекает проектными holon, role и seat;
 //   4. чужой общий @other/mind при отсутствии собственного @handle/mind никогда не читается по псевдониму mind;
@@ -20,44 +20,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { MIND_SLICE, ORACLE_PROMPTS, REALITY_MIGRATE, STANDARDS_SLICE } from "../delivery/index.ts";
+import { AGENT_RECORDS, ORACLE_PROMPTS, REALITY_MIGRATE } from "../delivery/index.ts";
 import { startFakeNks } from "./fake-nks.mjs";
 import { FILE, NODE, PAT, setup, stand, startBridge, textOf } from "./ownseat-kit.mjs";
 import { rootPlugin } from "./rootseat-kit.mjs";
 
-const W = MIND_SLICE.ru;
-const WS = STANDARDS_SLICE.ru;
-const ORACLE_MIND_FOOT = /iskron_oracle\(realm="mind"/;
+const W = AGENT_RECORDS.ru;
+const STANDARD = /Явные константы \(#12881\)\n+Без магических чисел/;
 const ORACLE_STD_FOOT = /iskron_oracle\(realm="@nks\/nks-dev"/;
 
 function writeBinding(dir) {
   writeFileSync(join(dir, ".iskron.yaml"), "graph: @nks/nks-dev\nholon: 1506\nagent_role: 931\n");
 }
 
-test("narrow slice footers (MIND_SLICE, STANDARDS_SLICE, REALITY_MIGRATE) point at iskron_oracle", () => {
+test("the REALITY.md errand of a narrow session points at iskron_oracle", () => {
   for (const lang of ["ru", "en"]) {
-    const narrowMind = MIND_SLICE[lang].foot(true, 100, true);
-    assert.match(narrowMind, ORACLE_MIND_FOOT, narrowMind);
-    assert.doesNotMatch(narrowMind, /iskron_look|iskron_search/, narrowMind);
-    const wideMind = MIND_SLICE[lang].foot(false, 100, false);
-    assert.match(wideMind, /iskron_look\(realm="mind"/, wideMind);
-
-    const narrowStd = STANDARDS_SLICE[lang].foot("@nks/nks-dev", "12880", true, 50, true);
-    assert.match(narrowStd, ORACLE_STD_FOOT, narrowStd);
-    assert.doesNotMatch(narrowStd, /iskron_look|iskron_search/, narrowStd);
-    const stdOracleCalls = [...narrowStd.matchAll(/iskron_oracle\([^)]*\)/g)].map((m) => m[0]);
-    assert.equal(
-      stdOracleCalls.length,
-      2,
-      `expected 2 oracle templates when cut=true: ${narrowStd}`,
-    );
-    for (const call of stdOracleCalls) {
-      assert.match(call, /\bprovenance="[^"]+"/, `missing mandatory provenance in: ${call}`);
-    }
-    const wideStd = STANDARDS_SLICE[lang].foot("@nks/nks-dev", "12880", true, 50, false);
-    assert.match(wideStd, /iskron_look\(realm="@nks\/nks-dev"/, wideStd);
-    assert.match(wideStd, /iskron_search\(realm="@nks\/nks-dev"/, wideStd);
-
     const narrowReality = REALITY_MIGRATE[lang].notice("@nks/nks-dev", "1506", "931", true);
     assert.match(narrowReality, ORACLE_STD_FOOT, narrowReality);
     assert.doesNotMatch(narrowReality, /ahara\/utpatti/, narrowReality);
@@ -71,7 +48,7 @@ test("narrow slice footers (MIND_SLICE, STANDARDS_SLICE, REALITY_MIGRATE) point 
 
 // Форма ответов моков внешних поверхностей снята с наблюдённых контрактов (#4313, #3600 п. 5):
 //   - OpenAI-совместимый прокси моделей nks-api (/api/models/v1/models и /api/models/v1/chat/completions): узел #12958, дело №6465;
-//   - fake-nks.mjs (iskron_me whoami, iskron_realm list, iskron_search slice:agents,ways и kind:standards): узлы #9817, #12887, #12111.
+//   - fake-nks.mjs (iskron_me whoami, iskron_realm list, iskron_search slice:agents,ways и kind:standards, iskron_look): узлы #9817, #12887, #12111.
 async function llmProxy(t, onChat = () => "Ответ оракула.") {
   const srv = createServer(async (req, res) => {
     let body = "";
@@ -140,12 +117,9 @@ test("narrow session's first oracle answer delivers standards and verified @hand
   const first = await ask(b, "Устройство подачи правил");
   const firstText = textOf(first);
   assert.ok(!first.result?.isError, `${firstText}\n${b.stderr}`);
-  assert.ok(firstText.includes(WS.mark()), `missing standards block:\n${firstText}`);
-  assert.match(firstText, /Явные константы \(#12881\)/);
-  assert.match(firstText, ORACLE_STD_FOOT);
-  assert.ok(firstText.includes(W.head(2)), `missing mind block:\n${firstText}`);
-  assert.match(firstText, /Способ ревью \(#41\)/);
-  assert.match(firstText, ORACLE_MIND_FOOT);
+  assert.match(firstText, STANDARD);
+  assert.match(firstText, /Способ ревью \(#41\)\n+Шаги ревью/);
+  assert.match(firstText, /Итог одной строкой \(#42\)/);
   assert.doesNotMatch(firstText, /iskron_look|iskron_search/);
   assert.equal(mindReads().length, 1);
   assert.equal(mindReads()[0].arguments.realm, "@tester/mind", "never bare 'mind' alias");
@@ -154,34 +128,25 @@ test("narrow session's first oracle answer delivers standards and verified @hand
   const secondText = textOf(second);
   assert.ok(!second.result?.isError, secondText);
   assert.ok(!secondText.includes(W.mark()), secondText);
-  assert.ok(!secondText.includes(WS.mark()), secondText);
   assert.equal(mindReads().length, 1, "the slice is read once a session");
 
   const stood = await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
   const stoodText = textOf(stood);
   assert.ok(!stood.result?.isError, `${stoodText}\n${b.stderr}`);
   assert.ok(stoodText.includes(W.repeated()), stoodText);
-  assert.ok(!stoodText.includes(WS.mark()), `standards duplicated on first stand:\n${stoodText}`);
-  assert.equal(mindReads().length, 1, "the stand after oracleFirstTail reads no second time");
+  assert.doesNotMatch(stoodText, STANDARD);
+  assert.equal(mindReads().length, 1, "the stand after the oracle reads no second time");
 
   const restored = await stand(b, { realm: "@nks/nks-dev", context_restored: true });
   assert.ok(!restored.result?.isError, textOf(restored));
   const afterRestore = await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
   const afterText = textOf(afterRestore);
   assert.ok(!afterRestore.result?.isError, afterText);
-  assert.ok(
-    afterText.includes(WS.mark()),
-    `standards not re-delivered after restore:\n${afterText}`,
-  );
-  assert.ok(
-    afterText.includes(W.head(2)),
-    `mind rules not re-delivered after restore:\n${afterText}`,
-  );
-  assert.match(afterText, ORACLE_STD_FOOT);
-  assert.match(afterText, ORACLE_MIND_FOOT);
+  assert.match(afterText, STANDARD);
+  assert.match(afterText, /Способ ревью \(#41\)/);
 });
 
-test("iskron_oracle(realm='mind') isolates project holon/role/seat and client_context.cwd aligns oracleFirstTail", async (t) => {
+test("iskron_oracle(realm='mind') isolates project holon/role/seat and client_context.cwd names the folder", async (t) => {
   const prevApi = process.env.ISKRON_ORACLE_API_BASE;
   const prevMode = process.env.ISKRON_ORACLE_DECISION_MODE;
   t.after(() => {
@@ -197,7 +162,7 @@ test("iskron_oracle(realm='mind') isolates project holon/role/seat and client_co
   });
   process.env.ISKRON_ORACLE_DECISION_MODE = "heuristic";
 
-  // 1. Local oracle + oracleFirstTail(hints.cwd): bridge process runs in an unbound dir, caller passes client_context.cwd.
+  // 1. Local oracle + client_context.cwd: bridge process runs in an unbound dir, caller passes client_context.cwd.
   const { fake, dir, cwd, up } = await setup(t);
   writeBinding(cwd);
   const unboundStart = mkdtempSync(join(tmpdir(), "iskron-unbound-bridge-cwd-"));
@@ -223,10 +188,7 @@ test("iskron_oracle(realm='mind') isolates project holon/role/seat and client_co
   });
   const firstHintText = textOf(firstWithHint);
   assert.ok(!firstWithHint.result?.isError, `${firstHintText}\n${b.stderr}`);
-  assert.ok(
-    firstHintText.includes(WS.mark()),
-    `oracleFirstTail must resolve standards from client_context.cwd:\n${firstHintText}`,
-  );
+  assert.match(firstHintText, STANDARD, "the folder is the one the caller named");
 
   // Seat the bridge on @nks/nks-dev #931, then query realm="mind" from bound cwd.
   const stood = await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba-mind" });
@@ -338,7 +300,7 @@ test("iskron_oracle(realm='mind') isolates project holon/role/seat and client_co
   }
 });
 
-test("narrow oracleFirstTail never reads a foreign @other/mind when the account has no @handle/mind", async (t) => {
+test("a narrow session never reads a foreign @other/mind when the account has no @handle/mind", async (t) => {
   const prevApi = process.env.ISKRON_ORACLE_API_BASE;
   const prevMode = process.env.ISKRON_ORACLE_DECISION_MODE;
   t.after(() => {
@@ -585,7 +547,7 @@ async function slowSliceProxy(t, targetMcpUrl, delayMs = 320) {
       }
     }
     const isSliceInit =
-      msg?.method === "initialize" && msg?.params?.clientInfo?.name === "opencode-slice";
+      msg?.method === "initialize" && msg?.params?.clientInfo?.name === "stand-slice";
     if (isSliceInit) stats.sliceInits++;
     const isSliceToolCall = Boolean(msg?.method === "tools/call" && sid && sliceSids.has(sid));
 
@@ -678,11 +640,8 @@ test(
       oc.create("narrow-root");
       const r1 = await oc.turn("narrow-root", "go");
       assert.doesNotMatch(r1.system, /скрыт профилем|не прочитаны/, `${r1.system}\n${oc.said()}`);
-      assert.ok(r1.system.includes(W.head(1)), `missing mind slice on start:\n${r1.system}`);
-      assert.match(r1.system, /Способ проектирования \(#31\)/);
-      assert.match(r1.system, ORACLE_MIND_FOOT);
-      assert.ok(r1.system.includes(WS.mark()), `missing standards slice on start:\n${r1.system}`);
-      assert.match(r1.system, ORACLE_STD_FOOT);
+      assert.match(r1.system, /Способ проектирования \(#31\)\n+Сначала граф, потом код/);
+      assert.match(r1.system, STANDARD);
       assert.doesNotMatch(r1.system, /iskron_look|iskron_search/);
       assert.equal(
         proxy.stats.midFlightDeletes,
@@ -704,9 +663,8 @@ test(
       ]);
       assert.equal(stoodTurn.calls.length, 1);
       const standOut = String(stoodTurn.calls[0]?.content ?? "");
-      assert.ok(standOut.includes(W.repeated()), `expected repeated mind notice:\n${standOut}`);
-      assert.ok(!standOut.includes(W.head(1)), `mind slice duplicated on stand:\n${standOut}`);
-      assert.ok(!standOut.includes(WS.mark()), `standards duplicated on stand:\n${standOut}`);
+      assert.ok(standOut.includes(W.repeated()), `expected the repeated notice:\n${standOut}`);
+      assert.doesNotMatch(standOut, /Способ проектирования|Явные константы/);
 
       // Let the idle timer close the first burst session cleanly before compaction starts a new burst.
       await new Promise((r) => setTimeout(r, 320));
@@ -718,16 +676,8 @@ test(
       const r2 = await oc.turn("narrow-root", "continue after compaction");
       assert.doesNotMatch(r2.system, /скрыт профилем|не прочитаны/, `${r2.system}\n${oc.said()}`);
       assert.match(r2.system, /контекст сжат/);
-      assert.ok(
-        r2.system.includes(W.head(1)),
-        `missing mind slice after compaction:\n${r2.system}`,
-      );
-      assert.match(r2.system, ORACLE_MIND_FOOT);
-      assert.ok(
-        r2.system.includes(WS.mark()),
-        `missing standards slice after compaction:\n${r2.system}`,
-      );
-      assert.match(r2.system, ORACLE_STD_FOOT);
+      assert.match(r2.system, /Способ проектирования \(#31\)/);
+      assert.match(r2.system, STANDARD);
       assert.equal(
         proxy.stats.midFlightDeletes,
         0,
@@ -735,8 +685,8 @@ test(
       );
       assert.equal(
         proxy.stats.sliceInits - initsBeforeCompact,
-        1,
-        "1 full-capability session shared across compaction burst",
+        0,
+        "the human's graph is known by then: no more full-capability sessions",
       );
     } finally {
       await oc.stop();

@@ -101,8 +101,11 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
   /** Where the default raises now; null — the person's word (orchestra-pass.ts). */
   const scopeNow = (): Promise<DefaultScope> =>
     defaultScope(
-      readOrchestraFlag(authDir)?.realms ?? [],
-      net?.roots?.() ?? null,
+      () => {
+        const roots = net?.roots?.() ?? null;
+        return roots && [...(readOrchestraFlag(authDir)?.realms ?? []), ...roots];
+      },
+      () => readOrchestraFlag(authDir)?.on === true,
       realmCanon(net?.base() ?? "", net?.token() ?? ""),
     );
   // One tact at a time: the timer's and a caller's step never interleave their launches.
@@ -139,12 +142,12 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
         observing = false;
       });
   }, 5_000).unref();
-  const step = (gone?: { gone: boolean }): Promise<OrchestraAnswer> => {
-    const next = tacting.then(() => stepOnce(goneOrLeaving(gone)));
+  const step = (gone?: { gone: boolean }, timer = false): Promise<OrchestraAnswer> => {
+    const next = tacting.then(() => stepOnce(goneOrLeaving(gone), timer));
     tacting = next.catch(() => {});
     return next;
   };
-  const stepOnce = async (gone?: { gone: boolean }): Promise<OrchestraAnswer> => {
+  const stepOnce = async (gone?: { gone: boolean }, timer = false): Promise<OrchestraAnswer> => {
     const flag = readOrchestraFlag(authDir);
     if (isLeaving()) return { ok: false, said: "daemon_leaving" };
     if (!flag?.on) return { ok: true, said: w().stepEmpty() };
@@ -169,10 +172,11 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
             heldBy(n.seats ?? (() => [])),
             n.seats,
             scopeNow(),
+            timer,
           )
         : undefined;
     const own = (): Promise<string | null> =>
-      token ? ownHandle(n.mcp?.() ?? "", token) : Promise.resolve(null);
+      token ? ownHandle(n.mcp?.() ?? "", token, timer) : Promise.resolve(null);
     const answer = await stepTact(authDir, base, token, boundary, gone, act, false, own);
     await tellFailures(authDir, flag, n.notify, n.realms?.() ?? []);
     return answer;
@@ -218,7 +222,7 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
       return { ok: demands.complete, said: "", demands };
     }
     if (op === "on" || op === "off") return switchOrchestra(authDir, net, op, realms, extra);
-    if (op === "step") return step(gone);
+    if (op === "step") return step(gone, extra?.timer === true);
     if (op === "plan") {
       const flag = readOrchestraFlag(authDir);
       // The machine's boundary as demands keeps it (#8202): a named graph narrows, never widens.

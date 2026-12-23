@@ -1469,3 +1469,36 @@ test("dormant from ends: an ordinary ended row sleeps, a stop ordered elsewhere 
   await dormantFromEnds(api.base, "key", { elsewhere });
   assert.equal(elsewhere.state, "ended", "a foreign stop is a wind-down, not a sleep");
 });
+
+test("a sleep asks for the descriptions only once a word wakes it; unread, it keeps the word (#14681)", async (t) => {
+  const api = await caseApi(t, { entries: [entry(10, "said", { to_standing_id: OTHER })] });
+  const r = sleepingRow();
+  const runs = { k: r };
+  const dir = await dormantDir(t, runs);
+  const stub = launchStub();
+  let asked = 0;
+  let mind = async () => launchers();
+  const step = () =>
+    stepDormant(
+      dir,
+      api.base,
+      "key",
+      runs,
+      () => (asked++, mind()),
+      undefined,
+      AWAKE_NOW,
+      stub.run,
+    );
+  await step();
+  assert.deepEqual([asked, r.state], [0, "dormant"]);
+  api.state.entries.push(entry(11, "said", { to_standing_id: SEAT }));
+  mind = async () => {
+    throw new Error("mind is away");
+  };
+  await step();
+  assert.deepEqual([asked, r.state, stub.calls.length], [1, "dormant", 0]);
+  assert.ok(r.dormant.cursor < 11, "the word is still ahead");
+  mind = async () => launchers();
+  await step();
+  assert.deepEqual([asked, stub.calls.length, r.dormant.cursor], [2, 1, 11]);
+});

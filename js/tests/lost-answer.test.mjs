@@ -109,7 +109,12 @@ test("a 200 whose body was cut is a lost answer: nothing stored, the same refres
     assert.equal(emptied, false, "nothing stored from the cut answer");
     assert.ok(readStore(dir).tokens.access_token, "the grant in hand carries its access token");
     assert.equal(published(dir) - logins, 0, "no login");
-    assert.equal(grantState(dir).lost_refresh, undefined, "the outcome is known now");
+    // The bridge stores the grant first and clears its memory of the lost answer right after.
+    await waitFor(
+      () => grantState(dir).lost_refresh === undefined,
+      "the outcome is known now",
+      2000,
+    );
     assert.match(grantLog(dir), /refresh answer lost/);
   });
 });
