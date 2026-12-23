@@ -23,6 +23,7 @@ import { resolveInvite } from "./orchestra-resolve.ts";
 import { roleRefusal } from "./orchestra-role.ts";
 import { readClones, readRuns, runKey } from "./orchestra-runs.ts";
 import { realmCanon, stepTact, tactBoundary } from "./orchestra-tact.ts";
+import { unclearLaunch } from "./orchestra-unclear.ts";
 
 const w = (): OrchestraWords => words(ORCHESTRA);
 const ORCA = "orca";
@@ -114,6 +115,10 @@ async function planResolved(
     const had = runs[key];
     if (had) {
       say(w().planAlready(had.state));
+      continue;
+    }
+    if (unclearLaunch(source, runs)) {
+      refuse("launch_unclear");
       continue;
     }
     const roleWhy = await roleRefusal(base, token, row, Object.values(runs));
