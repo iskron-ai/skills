@@ -18,6 +18,7 @@ import { madeThread } from "./orchestra-bb-threads.ts";
 import { orchestraAdmitted, readOrchestraFlag } from "./orchestra-flag.ts";
 import { launchAdmitted } from "./orchestra-launch-admitted.ts";
 import type { Launchers } from "./orchestra-launcher-types.ts";
+import { type DefaultScope, OUTSIDE_DEFAULT } from "./orchestra-pass.ts";
 import { refusable } from "./orchestra-refuse.ts";
 import { admit, waiting } from "./orchestra-relaunch-admit.ts";
 import { refuseRun } from "./orchestra-relaunch-refuse.ts";
@@ -36,6 +37,8 @@ export interface RelaunchGates {
   take: Take;
   /** The graphs this tact leads: a row of another one only waits for its term. */
   led: readonly string[];
+  /** What the present consent raises: a launch that never began is a new agent. */
+  scope: DefaultScope;
 }
 
 /** Nothing said of the admission: something did not answer this time. It counts as a failure. */
@@ -114,15 +117,16 @@ async function relaunch(
     const spec = got.own.harnesses[r.harness].bb;
     if (isBb && spec) {
       const narrow = narrowBriefMode(devOracleCapabilities(r.worktree, authDir));
-      return launchBb(authDir, runs, key, got.own, spec, got.project ?? "", narrow);
+      return launchBb(authDir, got.pass, runs, key, got.own, spec, got.project ?? "", narrow);
     }
-    const outcome = await launchAdmitted(authDir, runs, key, got.own, gone);
+    const outcome = await launchAdmitted(authDir, got.pass, runs, key, got.own, gone);
     if (r.state === "preparing" && r.relaunch && r.relaunch.fails >= LAUNCH_TRIES)
       return refuseRun(authDir, runs, key, r.why ?? "launch_failed");
     if (r.state !== "preparing") delete r.relaunch;
     return outcome;
   }
-  if (got.code === "limit_reached") return got.code;
+  // The person's root may come back within the take's term.
+  if (got.code === "limit_reached" || got.code === OUTSIDE_DEFAULT) return got.code;
   // A thread that may exist keeps the row until the list is read: no refusal over a live agent.
   if (isBb && "code" in made && made.code === "bb_threads_unreadable")
     return unlaunched(authDir, runs, key, made.code);

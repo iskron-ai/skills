@@ -4,12 +4,16 @@ import { test } from "node:test";
 
 import { exitClientId, observeExec } from "../bridge/exec-exit.ts";
 import { launchExec } from "../bridge/exec-launch.ts";
+import { passNew } from "../bridge/orchestra-pass.ts";
 import { readRuns } from "../bridge/orchestra-runs.ts";
 import { execFixture } from "./exec-fixture.mjs";
 
+/** The person's word: no scope of the default (bridge/orchestra-pass.ts). */
+const { pass: PASS } = passNew({}, null, null);
+
 const brief =
   'iskron/spawned_for: {"room":"room","invite":1}\nquotes: \' " $HOME `not-a-command`\nsecond line';
-const launch = (f) => launchExec(f.auth, f.runs, f.key, f.host, f.spec, brief, f.bridge);
+const launch = (f) => launchExec(f.auth, PASS, f.runs, f.key, f.host, f.spec, brief, f.bridge);
 test("one integrated API brief → exec session → durable exit → ordinary stop, no close", async (t) => {
   const f = await execFixture(t);
   assert.equal(await launch(f), "exec_launched");

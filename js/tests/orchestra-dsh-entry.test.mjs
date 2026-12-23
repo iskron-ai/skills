@@ -117,7 +117,7 @@ test("entry: a said still waiting for its body before the seat's partial wakes o
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeRuns(dir, runs);
   const calls = [];
-  const launch = async (_a, rs, key, _s, brief) => {
+  const launch = async (_a, _pass, rs, key, _s, brief) => {
     calls.push(brief);
     rs[key].state = "launched";
     return "launched";
