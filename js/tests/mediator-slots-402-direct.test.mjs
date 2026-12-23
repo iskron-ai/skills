@@ -415,9 +415,8 @@ test("402 without working BYOK unlocks direct classic tools, emits notifications
   });
   assert.equal(on402.result?.isError, true);
   const errText = textOf(on402);
-  assert.match(errText, /ведут граф памяти проекта/);
-  assert.match(errText, /Спутник/);
-  assert.match(errText, /доступно на любой платной подписке/);
+  assert.match(errText, /токены на модели закончились/);
+  assert.match(errText, /на любой платной подписке/);
   assert.doesNotMatch(errText, /на любом тарифе/i);
   assert.doesNotMatch(errText, /подписка со своей подпиской/i);
   assert.match(errText, /iskron_orient/);
@@ -488,18 +487,20 @@ test("role-based slots (#13161 v6, #13164 v13): empty classifier never burns hea
   });
 });
 
-test("402 quotaExhausted wording (#13190 v7, #13192 v5): BYOK requires paid plan in both RU and EN", () => {
-  const ru = ORACLE_WORDS.ru.quotaExhausted("oracle", null, undefined, true);
-  assert.match(ru, /Спутник/);
-  assert.match(ru, /ведут граф памяти проекта/);
-  assert.match(ru, /доступно на любой платной подписке/);
-  assert.doesNotMatch(ru, /на любом тарифе|подписка со своей подпиской/i);
-
-  const en = ORACLE_WORDS.en.quotaExhausted("secretary", null, undefined, true);
-  assert.match(en, /Companion/);
-  assert.match(en, /maintain the project memory graph/);
+test("402 quotaExhausted wording (#13190 v8, #13192): short, BYOK requires a paid plan, in both RU and EN", () => {
+  const of = (lang, kind) =>
+    ORACLE_WORDS[lang].quotaExhausted({ kind, unlocked: false, repeated: false });
+  const ru = of("ru", "oracle");
+  assert.match(ru, /на любой платной подписке/);
+  assert.doesNotMatch(ru, /на любом тарифе|подписка со своей подпиской|0\s*₽/i);
+  const en = of("en", "secretary");
   assert.match(en, /available on any paid plan/i);
   assert.doesNotMatch(en, /available on any plan\b/i);
+  for (const text of [ru, en]) {
+    assert.ok(text.length < 500, String(text.length));
+    for (const path of ["billing?tab=pay", "billing?tab=plans", "providers", "companion#byok"])
+      assert.ok(text.includes(`/me/${path}`), path);
+  }
 });
 
 test("ready server 402 with BYOK guidance (/me/providers) still unlocks direct tools and emits list_changed for both oracle and collab (#13190, #13192)", async (t) => {

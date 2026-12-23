@@ -1,9 +1,11 @@
 // Unified dispatcher for downstream narrow mediators (graph @nks/nks-dev: #12953, #12979).
+import { withHiddenToolsNote } from "./mediator-hidden.ts";
 import {
   MediatorNotEstablished,
   notEstablishedReply,
   stampMediatorKey,
 } from "./mediator-outcome.ts";
+import { noteMediatorAnswered } from "./mediator-quota.ts";
 import { isOracleCall, runOracleCall } from "./oracle.ts";
 import { extractInternalClientHints } from "./oracle-context.ts";
 import { isSecretaryCall, runSecretaryCall } from "./secretary.ts";
@@ -17,15 +19,21 @@ export const runMediatorCall = async (msg: JsonRpcMessage): Promise<JsonRpcMessa
   // One key for the call, carried by every resend of it (mediator-outcome.ts, #13545).
   stampMediatorKey(msg);
   try {
-    if (isSecretaryCall(msg)) return await runSecretaryCall(msg);
+    if (isSecretaryCall(msg)) return settled("secretary", await runSecretaryCall(msg));
     const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
     const hints = extractInternalClientHints(raw.client_context);
-    return withFirstTail(await runOracleCall(msg), hints.cwd);
+    return withFirstTail(settled("oracle", await runOracleCall(msg)), hints.cwd);
   } catch (e) {
     if (e instanceof MediatorNotEstablished) return notEstablishedReply(msg.id, e);
     throw e;
   }
 };
+
+/** An answer ends the mediator's pause; a refusal is checked for tools hidden here. */
+function settled(kind: "oracle" | "secretary", reply: JsonRpcMessage): JsonRpcMessage {
+  if (reply.result && !reply.result.isError) noteMediatorAnswered(kind);
+  return withHiddenToolsNote(reply);
+}
 
 /** A narrow session's first oracle answer carries the human's rules and ways once (#13150). */
 async function withFirstTail(reply: JsonRpcMessage, argCwd?: string): Promise<JsonRpcMessage> {
