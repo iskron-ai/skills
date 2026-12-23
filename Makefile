@@ -145,7 +145,8 @@ build-release:
 	@bash scripts/build-skills.sh
 
 # The committed outputs are the release build: no dev mark, the bridge marked release
-# (the bytes of releases up to 7.2.7, unmarked, pass as their legacy).
+# (the bytes of releases up to 7.2.7, unmarked, pass as their legacy); skills-manifest.json is
+# skills/ as the release commits it (js/skills-manifest.mjs).
 check-js:
 	@node js/build.mjs --check
 

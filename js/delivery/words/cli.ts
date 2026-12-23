@@ -44,7 +44,8 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
   node iskron.mjs orchestra <on|off|status|step|demands> [--realm <граф>]… [--auth-dir <dir>] [--lang en|ru]   (on — согласие машины, с --launcher <имя> --model <id> — и описание запускателя в mind; step — такт, step --dry-run — что поднял бы, без действий; demands — JSON очередей без исполнения)
   node iskron.mjs prepare [--dir <папка>] [--graph <@owner/slug|rN>] [--holon N] [--agent-role N] [--mode repo|stealth|registry] [--ensure] [--json] [--lang en|ru]
   node iskron.mjs codex-hook [--install [--codex-home <dir>]]   (делегированный хук жизненного цикла для $CODEX_HOME/hooks.json)
-  node iskron.mjs update [--auth-dir <dir>]
+  node iskron.mjs update [--auth-dir <dir>]   (мост, плагин OpenCode и плоский набор скиллов)
+  node iskron.mjs skills <install|status|remove> [--json] [--lang en|ru]   (плоский набор в ~/.agents/skills: последний выпуск, сверенный по файлам)
   node iskron.mjs use <en|ru|url> [--auth-dir <dir>]   (en — mcp.iskron.ai, ru — mcp.iskron.ru)
   ${rituals}
   node iskron.mjs daemon --auth-dir <dir>   (демон машины; его поднимает тонкий мост — мост по умолчанию)
@@ -69,7 +70,7 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
     nothingPlaced: (home) => `в дом ничего не клалось: ${home} не старше релиза`,
     next: () => "Дальше:",
     stepSkills: (setup, fetched) =>
-      `  1. Скиллы обновляет канал харнеса — порядок в свежем установщике ${setup}${fetched ? "" : " (не скачан — возьмите из релиза)"}: прочтите его и выполните шаги обновления для этого харнеса.`,
+      `  1. Скиллы плагинов (Claude Code, Codex, pi) обновляет канал харнеса — порядок в свежем установщике ${setup}${fetched ? "" : " (не скачан — возьмите из релиза)"}: прочтите его и выполните шаги обновления для этого харнеса.`,
     stepRestart: () =>
       "  2. Перезапустите сессии харнеса: мост, поднятый прежней сборкой, живёт до конца своей сессии.",
     stepDoctor: () =>
@@ -97,7 +98,8 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
   node iskron.mjs orchestra <on|off|status|step|demands> [--realm <graph>]… [--auth-dir <dir>] [--lang en|ru]   (on — machine consent, with --launcher <name> --model <id> also the launcher's description in mind; step — one tact, step --dry-run — what it would raise, acting on nothing; demands — queue JSON without execution)
   node iskron.mjs prepare [--dir <folder>] [--graph <@owner/slug|rN>] [--holon N] [--agent-role N] [--mode repo|stealth|registry] [--ensure] [--json] [--lang en|ru]
   node iskron.mjs codex-hook [--install [--codex-home <dir>]]   (daemon-delegated lifecycle hook for $CODEX_HOME/hooks.json)
-  node iskron.mjs update [--auth-dir <dir>]
+  node iskron.mjs update [--auth-dir <dir>]   (the bridge, the OpenCode plugin and the flat skill set)
+  node iskron.mjs skills <install|status|remove> [--json] [--lang en|ru]   (the flat set in ~/.agents/skills: the latest release, checked file by file)
   node iskron.mjs use <en|ru|url> [--auth-dir <dir>]   (en — mcp.iskron.ai, ru — mcp.iskron.ru)
   ${rituals}
   node iskron.mjs daemon --auth-dir <dir>   (the machine daemon; the thin bridge raises it — the default bridge)
@@ -127,7 +129,7 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
       `nothing was placed in the home: ${home} is not older than the release`,
     next: () => "Next:",
     stepSkills: (setup, fetched) =>
-      `  1. Skills are updated by the harness channel — the order is in the fresh installer ${setup}${fetched ? "" : " (not downloaded — take it from the release)"}: read it and carry out the update steps for this harness.`,
+      `  1. Plugin skills (Claude Code, Codex, pi) are updated by the harness channel — the order is in the fresh installer ${setup}${fetched ? "" : " (not downloaded — take it from the release)"}: read it and carry out the update steps for this harness.`,
     stepRestart: () =>
       "  2. Restart the harness sessions: a bridge started by the previous build lives until the end of its session.",
     stepDoctor: () =>

@@ -66,6 +66,8 @@ export {
   RUNTIME_PREFIX,
   SATELLITE_CODE,
   SERVER_URLS,
+  SKILL_LEDGER_FILE,
+  SKILL_MANIFEST_FILE,
   SKILL_SET,
   SKILL_STAMP_MASK,
   SUB_ENTRY_PREFIX,
@@ -186,6 +188,7 @@ export { type Kin, SEPARATE, type SeparateWords } from "./words/separate.ts";
 export { SESSION_CHANGE } from "./words/sessionchange.ts";
 export { SIGN_IN_TOOL, type SignInToolWords } from "./words/signin.ts";
 export { SKILL_CATCHUP } from "./words/skillcatchup.ts";
+export { SKILLS, type SkillsWords } from "./words/skills.ts";
 export { STALE, type StaleWords } from "./words/stalebatch.ts";
 export { STAND, type StandWords } from "./words/stand.ts";
 export { STANDARDS_SLICE, type StandardsSliceWords } from "./words/standards.ts";

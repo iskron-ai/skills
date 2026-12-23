@@ -17,6 +17,8 @@ import { fileURLToPath } from "node:url";
 
 import * as esbuild from "esbuild";
 
+import { filesOnDisk, manifestFault, manifestText } from "./skills-manifest.mjs";
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CHECK = process.argv.includes("--check");
 /** Выходы сборки — пути от корня репо (закоммиченные) и от dist/dev (dev). */
@@ -29,6 +31,7 @@ const OUTPUTS = [
   "skills/product-roadmap/references/roadmap-template.html",
   "hooks/onboard.mjs",
   "hooks/rituals.mjs",
+  "skills-manifest.json",
 ];
 /**
  * Выход, ещё не бывший ни в одном выпуске: до выпуска этой версии (по VERSION закоммиченного
@@ -39,6 +42,7 @@ const PENDING = new Map([
   ["hooks/rituals.mjs", [7, 30, 0]],
   ["skills/establish-mcp/references/dsh-plugin/index.js", [8, 6, 0]],
   ["skills/establish-mcp/references/agy-plugin/hook.mjs", [8, 16, 11]],
+  ["skills-manifest.json", [8, 42, 0]],
 ]);
 
 const common = {
@@ -151,6 +155,11 @@ const RELEASE_MARK = `"${markDev.replace(/:dev$/, ":release")}"`;
 const RELEASE = process.env.ISKRON_BUILD_CHANNEL === "release";
 const DEV_DIR = join(ROOT, "dist", "dev");
 const BRIDGE = "skills/establish-mcp/scripts/iskron.mjs";
+const MANIFEST = /^export const SKILL_MANIFEST_FILE = "([^"]+)";$/m.exec(
+  readFileSync(join(ROOT, "js/delivery/product.ts"), "utf8"),
+)?.[1];
+if (!OUTPUTS.includes(MANIFEST))
+  throw new Error(`js/delivery/product.ts: SKILL_MANIFEST_FILE (${MANIFEST}) нет среди OUTPUTS`);
 
 // Наследие выпуска (#147 [145]): выпуски по 7.2.7 метки не несли, а main до первого
 // выпуска с меткой несёт байты, закоммиченные прежним правилом (у моста — метка dev).
@@ -186,7 +195,14 @@ if (CHECK) {
             ? "несёт метку dev"
             : rel === BRIDGE && !have.includes(RELEASE_MARK)
               ? "без метки выпуска"
-              : null;
+              : rel === MANIFEST
+                ? manifestFault(
+                    ROOT,
+                    rel,
+                    versionOf(bridge)?.join("."),
+                    process.env.GITHUB_HEAD_REF,
+                  )
+                : null;
     if (why) {
       bad++;
       console.error(`✗ ${rel}: ${why} — его пишет make build-release (джоб выпуска)`);
@@ -200,17 +216,22 @@ if (CHECK) {
   );
 } else {
   const outputs = await produce();
+  if (!outputs.get(BRIDGE).includes(DEV_MARK))
+    throw new Error(`iskron.mjs: нет метки канала ${DEV_MARK} (${MARK_SOURCE})`);
+  if (RELEASE)
+    for (const [rel, built] of outputs) outputs.set(rel, built.replaceAll(DEV_MARK, RELEASE_MARK));
+  // Последним: хеши берутся с тех байт, что лягут на диск.
+  const version = versionOf(outputs.get(BRIDGE)).join(".");
+  outputs.set(MANIFEST, manifestText(version, filesOnDisk(ROOT, outputs)));
   if ([...outputs.keys()].join() !== OUTPUTS.join())
     throw new Error(
       `выходы сборки разошлись со списком OUTPUTS: ${[...outputs.keys()].join(", ")}`,
     );
-  if (!outputs.get(BRIDGE).includes(DEV_MARK))
-    throw new Error(`iskron.mjs: нет метки канала ${DEV_MARK} (${MARK_SOURCE})`);
   const base = RELEASE ? ROOT : DEV_DIR;
   for (const [rel, built] of outputs) {
     const path = join(base, rel);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, RELEASE ? built.replaceAll(DEV_MARK, RELEASE_MARK) : built);
+    writeFileSync(path, built);
   }
   process.stdout.write(
     `Built (${RELEASE ? "release, committed paths" : `dev, ${DEV_DIR}`}): ${[...outputs.keys()].join(" ")}\n`,

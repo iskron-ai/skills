@@ -64,7 +64,7 @@ function rateLimitWord(limit: number | null, resetAt: number | null): string {
  * Secondary: 403 or 429 with retry-after while the primary remains. 429 with neither —
  * a limit without a named reset. Anything else — null.
  */
-function rateLimitOf(res: Response): RateLimitError | null {
+export function rateLimitOf(res: Response): RateLimitError | null {
   if (res.status !== 403 && res.status !== 429) return null;
   const remaining = res.headers.get("x-ratelimit-remaining");
   const retrySec = Number(res.headers.get("retry-after"));
@@ -106,6 +106,13 @@ async function tagFromPage(url: string): Promise<string> {
     throw new Error(rw().noTag(res.status, url, location));
   return decodeURIComponent(m[1] as string);
 }
+
+/**
+ * The latest tag for laying the skills: the page, which the API's limit does not touch. Only an
+ * API pointed elsewhere without a page of its own is asked itself.
+ */
+export const publishedTag = async (): Promise<string | null> =>
+  RELEASES_PAGE_URL ? tagFromPage(RELEASES_PAGE_URL) : tagFromApi();
 
 interface ReleaseTag {
   /** The API address this answers for: a bridge pointed elsewhere ignores it. */
