@@ -19,6 +19,7 @@ import { ownedSkillEntry } from "../shared/skilltree.ts";
 type Out = (s: string) => void;
 const out: Out = (s) => void process.stdout.write(s + "\n");
 const sw = (): SkillsWords => words(SKILLS);
+const list = (names: string[]): string => names.join(", ");
 const installCommand = (): string => `node ${JSON.stringify(homeBridgePath())} skills install`;
 
 function told(r: LayResult): string[] {
@@ -29,12 +30,12 @@ function told(r: LayResult): string[] {
     lines.push(w.newer(r.root, stands ?? "?", r.version));
   else if (r.version)
     lines.push(
-      r.written.length ? w.laid(r.root, r.version, r.written) : w.current(r.root, r.version),
+      r.written.length ? w.laid(r.root, r.version, list(r.written)) : w.current(r.root, r.version),
     );
   else if (!r.removed.length) lines.push(w.nothingOurs(r.root));
   if (r.adopted.length && r.version) lines.push(w.adopted(r.adopted.length));
-  if (r.removed.length) lines.push(w.removed(r.removed));
-  if (r.edited.length) lines.push(w.edited(r.edited));
+  if (r.removed.length) lines.push(w.removed(list(r.removed)));
+  if (r.edited.length) lines.push(w.edited(list(r.edited)));
   if (r.written.length) lines.push(w.newSession());
   return lines;
 }
@@ -50,7 +51,7 @@ async function run(move: () => Promise<LayResult>, json: boolean): Promise<void>
     const error = (e as Error).message;
     const names = e instanceof ForeignSkills ? e.names : null;
     if (json) out(JSON.stringify({ ok: false, error, ...(names ? { names } : {}) }, null, 2));
-    else out(names ? sw().foreign(names) : sw().failed(error));
+    else out(names ? sw().foreign(list(names)) : sw().failed(error));
   }
 }
 
@@ -108,9 +109,9 @@ function status(json: boolean): void {
   if (ledger) out(w.status(root, ledger.version, ledger.commit, skills.length));
   else if (!old.length) out(w.nothingOurs(root));
   if (unfinished) out(w.unfinished());
-  if (missing.length) out(w.missing(missing));
-  if (edited.length) out(w.edited(edited));
-  if (links.length) out(w.links(links));
+  if (missing.length) out(w.missing(list(missing)));
+  if (edited.length) out(w.edited(list(edited)));
+  if (links.length) out(w.links(list(links)));
   if (old.length) out(w.legacy(old.length, installCommand()));
 }
 

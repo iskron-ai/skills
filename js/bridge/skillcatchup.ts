@@ -83,6 +83,8 @@ export async function skillCatchupNotice(): Promise<string | null> {
 const doctor = (): string =>
   `node ${JSON.stringify(currentScope().origin?.path || process.argv[1])} doctor`;
 
+const listed = (names: string[]): string => (names.length ? JSON.stringify(names) : "");
+
 async function catchUp(root: string, before: string): Promise<string | null> {
   const w = words(SKILL_CATCHUP);
   const stops = stopsNow();
@@ -96,18 +98,18 @@ async function catchUp(root: string, before: string): Promise<string | null> {
     installedSkills({}, true); // queue the existing metadata refresh, not a second register path
     // stand/resume own the serialization queue: enqueue, do not await it from inside itself.
     void refreshSkills();
-    return w.updated({
+    return w.updated(
       root,
-      installed: before,
-      target: VERSION,
-      sha: done.commit ?? "",
-      stamp: skillsAttr().stamp ?? "?",
-      removed: done.removed,
-      edited: done.edited,
-      reread: done.reread,
-    });
+      before,
+      VERSION,
+      done.commit ?? "",
+      skillsAttr().stamp ?? "?",
+      done.reread,
+      listed(done.removed),
+      listed(done.edited),
+    );
   } catch (e) {
-    if (e instanceof ForeignSkills) return w.foreign(root, before, VERSION, e.names);
+    if (e instanceof ForeignSkills) return w.foreign(root, before, VERSION, listed(e.names));
     const command = `node ${JSON.stringify(homeBridgePath())} skills install`;
     return w.failed(root, before, VERSION, (e as Error).message, command);
   }
