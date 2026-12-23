@@ -92,6 +92,7 @@ var TOOL_PREFIX = `${PRODUCT}_`;
 var tool = (name) => `${TOOL_PREFIX}${name}`;
 var LOGGERS = { channel: `${PRODUCT}-channel`, bridge: BRIDGE_NAME };
 var FRAME_MARK = `[${PRODUCT}]`;
+var LAYOUT_HEAD = `[${PRODUCT} · `;
 var ID_PREFIX = `${PRODUCT}-`;
 var STRUCTURED_CAPABILITY = `${PRODUCT}/structured`;
 var SPAWN_LINE = `${PRODUCT}/spawned_for:`;
@@ -490,7 +491,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.40.0";
+var VERSION = "8.41.0";
 
 // js/delivery/words/compaction.ts
 var role = (karta, none) => {
@@ -2678,7 +2679,7 @@ var SPEAKING = /* @__PURE__ */ new Map([
   [tool("case"), /* @__PURE__ */ new Set(["ask", "say", "answer", "talk", "line"])],
   [tool("channel"), /* @__PURE__ */ new Set(["send"])]
 ]);
-var marked = (text2) => text2.trimStart().startsWith(FRAME_MARK);
+var marked = (text2) => [FRAME_MARK, LAYOUT_HEAD].some((m) => text2.trimStart().startsWith(m));
 function isClaudeHumanPrompt(req) {
   const prompt = req.user_prompt?.trimStart();
   return !!(prompt && !req.non_user && !marked(prompt) && !/^(?:<task-notification>|<event>|\[Monitor )/.test(prompt));

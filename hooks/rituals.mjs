@@ -92,6 +92,7 @@ var TOOL_PREFIX = `${PRODUCT}_`;
 var tool = (name) => `${TOOL_PREFIX}${name}`;
 var LOGGERS = { channel: `${PRODUCT}-channel`, bridge: BRIDGE_NAME };
 var FRAME_MARK = `[${PRODUCT}]`;
+var LAYOUT_HEAD = `[${PRODUCT} · `;
 var ID_PREFIX = `${PRODUCT}-`;
 var STRUCTURED_CAPABILITY = `${PRODUCT}/structured`;
 var SPAWN_LINE = `${PRODUCT}/spawned_for:`;
@@ -490,7 +491,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.40.0";
+var VERSION = "8.41.0";
 
 // js/delivery/words/frame-text.ts
 function openCard(lang2, c) {
@@ -618,6 +619,28 @@ var COMPACTION = {
     restand: (karta, name, realm) => ` As the first move call iskron_stand(realm="${realm}", context_restored=true) — the bridge and the server learn of the compaction — then iskron_stand(realm="${realm}", karta="${role(karta, "<role>")}", name="${name}") without take: the seat stays, and its answer carries the human's rules.`,
     agyTail: () => AGY_TAIL_EN,
     returned: (sessionID) => `Iskron: the role word after the compaction was inserted into the current request's system for session ${sessionID}`
+  }
+};
+
+// js/delivery/words/frame-layout.ts
+var FRAME_LAYOUT = {
+  ru: {
+    urgent: () => "⚡ Человек / ждёт ответа",
+    yours: () => "📬 Тебе в делах",
+    background: (cases) => `🔇 фоном (тебе 0): ${cases} — дочитать: ${tool("case")}(action="history", room, since)`,
+    backgroundCase: (label, n, since) => `${label} +${n}${since === null ? "" : ` (since ${since})`}`,
+    cut: (rest, since) => `… [+${rest} зн.${since === null ? "" : `, since=${since}`}]`,
+    askSettled: () => "(ответа уже не ждёт)",
+    vimarsha: (v) => `❔ вимарша #${v.seq}${v.name ? ` «${v.name}»` : ""} (${v.realm}${v.version === null ? "" : `, v${v.version}`}) ${v.posed ? "поставлена твоей роли" : "изменена"}`
+  },
+  en: {
+    urgent: () => "⚡ Human / awaits an answer",
+    yours: () => "📬 To you in cases",
+    background: (cases) => `🔇 background (yours 0): ${cases} — to read: ${tool("case")}(action="history", room, since)`,
+    backgroundCase: (label, n, since) => `${label} +${n}${since === null ? "" : ` (since ${since})`}`,
+    cut: (rest, since) => `… [+${rest} chars${since === null ? "" : `, since=${since}`}]`,
+    askSettled: () => "(no longer awaits an answer)",
+    vimarsha: (v) => `❔ vimarsha #${v.seq}${v.name ? ` “${v.name}”` : ""} (${v.realm}${v.version === null ? "" : `, v${v.version}`}) ${v.posed ? "posed to your role" : "changed"}`
   }
 };
 
@@ -881,6 +904,8 @@ var ROOM = {
     objection: (author, reason) => `${author} возражает против закрытия: ${reason}`,
     lateObjection: (author) => `${author} возразил после закрытия`,
     progress: (key, done, verdict, note, author) => `[${key}] [${done}] = ${verdict}${note} · ${author}`,
+    errand: (ask, verdict) => `${verdict === "ok" ? "✓" : "✗"} твоё поручение [${ask}] = ${verdict}: `,
+    leftToYou: () => "; в деле остался один ты, ведущий",
     opened: (author) => `дело открыл ${author}`,
     joined: (who) => `вошёл ${who}`,
     left: (who, reason) => `вышел ${who}${reason ? `; причина: ${reason}` : ""}`,
@@ -927,6 +952,8 @@ var ROOM = {
     objection: (author, reason) => `${author} objects to closing: ${reason}`,
     lateObjection: (author) => `${author} objected after the close`,
     progress: (key, done, verdict, note, author) => `[${key}] [${done}] = ${verdict}${note} · ${author}`,
+    errand: (ask, verdict) => `${verdict === "ok" ? "✓" : "✗"} your errand [${ask}] = ${verdict}: `,
+    leftToYou: () => "; you, the lead, are alone in the case",
     opened: (author) => `case opened by ${author}`,
     joined: (who) => `entered ${who}`,
     left: (who, reason) => `left ${who}${reason ? `; reason: ${reason}` : ""}`,
@@ -3007,7 +3034,7 @@ function speaks(name, input) {
     if (is(t)) return typeof i?.action === "string" && acts.has(i.action);
   return false;
 }
-var marked = (text3) => text3.trimStart().startsWith(FRAME_MARK);
+var marked = (text3) => [FRAME_MARK, LAYOUT_HEAD].some((m) => text3.trimStart().startsWith(m));
 function isClaudeHumanPrompt(req) {
   const prompt2 = req.user_prompt?.trimStart();
   return !!(prompt2 && !req.non_user && !marked(prompt2) && !/^(?:<task-notification>|<event>|\[Monitor )/.test(prompt2));
@@ -3428,7 +3455,9 @@ var unmarked = (text3) => {
   const t = flat2(text3);
   return t.startsWith(FRAME_MARK) ? t.slice(FRAME_MARK.length) : t;
 };
+var MINE = new Set(LANGS.flatMap((l) => [FRAME_LAYOUT[l].urgent(), FRAME_LAYOUT[l].yours()]));
 function quiet2(text3) {
+  if (text3.trimStart().startsWith(LAYOUT_HEAD)) return !text3.split("\n").some((l) => MINE.has(l));
   const whole = unmarked(text3);
   const body = unmarked(withoutHintBlock(text3));
   const withoutCards = body.replace(CARDS, "");
