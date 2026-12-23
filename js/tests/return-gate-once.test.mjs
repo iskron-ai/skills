@@ -60,8 +60,9 @@ async function lostTogether({ fake, journal }, all) {
     );
     const came = () => (journal().slice(mark).match(LOST)?.length ?? 0) >= all.length;
     await waitFor(`all ${all.length} sessions at the return gate`, came, 20_000);
-    await fake.control({ init_hold: false });
+    // Taken before the word: the handshakes go before its answer comes back, however late that is.
     const released = Date.now();
+    await fake.control({ init_hold: false });
     return { got: await going, at, t0, released };
   } finally {
     await fake.control({ init_hold: false });

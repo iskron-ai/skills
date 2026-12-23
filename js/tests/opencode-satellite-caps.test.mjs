@@ -50,6 +50,21 @@ function ownBridges() {
   }
 }
 
+/**
+ * A plugin whose hearing watchdog stays out of the probe. Its first tact falls anywhere in
+ * 0–300 s after the setup (keep.ts), and a tact raises a root's dead bridge — rightly, but a
+ * probe of «no full bridge stands» needs it dead: the draw is pinned to the period's end.
+ */
+async function unwatched(env, opts) {
+  const draw = Math.random;
+  Math.random = () => 0.999;
+  try {
+    return await plugin(env, opts);
+  } finally {
+    Math.random = draw;
+  }
+}
+
 /** A root seated and its child stood as a satellite, both through the real bridge. */
 async function pair(t, { stand = true, beforeSetup } = {}) {
   const { fake, cwd } = await scene(t);
@@ -221,7 +236,7 @@ test("a moved satellite's change heard while the root is down reaches both catal
     ISKRON_BRIDGE_IDLE_MS: "800",
     ISKRON_BRIDGE_REAP_MS: "100",
   };
-  const A = await plugin(env, { location: { directory: cwd }, sessions });
+  const A = await unwatched(env, { location: { directory: cwd }, sessions });
   const B = await plugin(env, { location: { directory: elsewhere }, sessions });
   t.after(async () => (await B.stop(), await A.stop()));
   await until(() => A.tools().has("iskron_stand") && B.tools().has("iskron_stand"), "tools");
@@ -267,7 +282,7 @@ test("a pending change in A is settled by B's first list", async (t) => {
     ISKRON_BRIDGE_IDLE_MS: "800",
     ISKRON_BRIDGE_REAP_MS: "100",
   };
-  const A = await plugin(env, { location: { directory: cwd }, sessions });
+  const A = await unwatched(env, { location: { directory: cwd }, sessions });
   t.after(() => A.stop());
   await until(() => A.tools().has("iskron_stand"), "tools");
   await new Promise((r) => setTimeout(r, 1500)); // A's spare is reaped
@@ -419,7 +434,7 @@ test("a relist whose reload rejects once is published by the next call", async (
 test("a satellite's list_changed while the root's bridge is down reaches the catalog once it is back", async (t) => {
   const { fake, cwd } = await scene(t);
   fake.state.tools = TOOLS;
-  const rec = await plugin(
+  const rec = await unwatched(
     {
       ISKRON_BRIDGE_PATH: REAL_BRIDGE,
       ISKRON_BRIDGE_URL: fake.mcpUrl,
