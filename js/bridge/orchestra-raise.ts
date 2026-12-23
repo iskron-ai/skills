@@ -8,6 +8,7 @@ import { bbGate, type BbSeen } from "./orchestra-bb-gate.ts";
 import { cloneFound, cloneTaken, cloneTurn, specOf } from "./orchestra-cloning.ts";
 import { dshCheckout } from "./orchestra-dsh-gate.ts";
 import { dormantShare } from "./orchestra-dsh-reinvite.ts";
+import { judgedRows } from "./orchestra-judged.ts";
 import type { Launcher, Launchers } from "./orchestra-launchers.ts";
 import { type CheckoutOf, orcaCheckouts, orcaReady } from "./orchestra-orca.ts";
 import { type DefaultScope, OUTSIDE_DEFAULT, outsideDefault, passNew } from "./orchestra-pass.ts";
@@ -38,9 +39,18 @@ export function callTurn(
 const shareRow = (source: Row): string =>
   w().leadRow(String(source.realm), String(source.room), Number(source.invite), "dormant_share");
 
-/** The rows of a tact that raises nothing: the sleeping shares, by their own word. */
-export const shareRows = (start: Row[], runs: Record<string, Run>, scope: DefaultScope): string[] =>
-  start.filter((s) => callTurn(s, runs, scope) === "share").map(shareRow);
+/** The rows of a tact that raises nothing: the sleeping shares, and the calls judged before. */
+export const quietRows = (
+  authDir: string,
+  start: Row[],
+  runs: Record<string, Run>,
+  scope: DefaultScope,
+): string[] =>
+  start.flatMap((source) => {
+    const turn = callTurn(source, runs, scope);
+    if (turn === "share") return [shareRow(source)];
+    return turn === "raise" ? judgedRows(authDir, [source], runs) : [];
+  });
 
 export async function raiseRows(
   authDir: string,
@@ -56,6 +66,8 @@ export async function raiseRows(
   take?: Take,
   /** A refusal before the take named in the call's case (#12929): the tact line's code. */
   refuse?: (source: Row, code: string) => Promise<string>,
+  /** Told of each call that is not this machine's to raise (orchestra-judged.ts). */
+  judged?: (source: Row, code: string, silent: boolean) => void,
 ): Promise<string[]> {
   const said: string[] = [];
   let ready: string | null | undefined;
@@ -83,9 +95,13 @@ export async function raiseRows(
       continue;
     }
     const unasked = !!scope && !namedHere(source, ls);
+    const notOurs = async (code: string): Promise<void> => {
+      if (!unasked) await no(code);
+      judged?.(source, code, unasked);
+    };
     const roleWhy = await role(source);
     if (roleWhy) {
-      if (!unasked) await no(roleWhy);
+      await notOurs(roleWhy);
       continue;
     }
     // Homes narrow the choice by who reaches the call's repository as the launch would — Orca's
@@ -116,12 +132,12 @@ export async function raiseRows(
       ) === "string";
     const resolved = resolveInvite(source, ls, runs, homes ? reach : undefined);
     if ("code" in resolved) {
-      if (!unasked) await no(resolved.code);
+      await notOurs(resolved.code);
       continue;
     }
     const may = passNew(resolved.row, ls, scope);
     if ("code" in may) {
-      if (!unasked) await no(may.code);
+      await notOurs(may.code);
       continue;
     }
     if (resolved.choice) said.push(w().leadRow(realm, room, invite, resolved.choice));

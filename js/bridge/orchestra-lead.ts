@@ -19,15 +19,22 @@ import { descriptions, wanted } from "./orchestra-descriptions.ts";
 import { dormantFromEnds, stepDormant } from "./orchestra-dsh-dormant.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
 import { bindOwnSeats } from "./orchestra-headless-seat.ts";
+import { judging, rereadLater } from "./orchestra-judged.ts";
 import type { Launchers } from "./orchestra-launchers.ts";
 import type { DefaultScope } from "./orchestra-pass.ts";
 import { closeEnded, expireLaunches, foldTape, quench, settleStops } from "./orchestra-quench.ts";
-import { raiseRows, shareRows } from "./orchestra-raise.ts";
+import { quietRows, raiseRows } from "./orchestra-raise.ts";
 import { reapOwn } from "./orchestra-reap.ts";
 import { markAbsent } from "./orchestra-reap-absent.ts";
 import { type Held, noHeld, type SeatHolder } from "./orchestra-reap-held.ts";
 import { flushRefusals } from "./orchestra-refusal-store.ts";
-import { accountOfLaunchers, caseRefuser, refuseCall, refuseTaken } from "./orchestra-refuse.ts";
+import {
+  accountOfLaunchers,
+  caseRefuser,
+  refuseCall,
+  refusedAlready,
+  refuseTaken,
+} from "./orchestra-refuse.ts";
 import { relaunchRuns } from "./orchestra-relaunch.ts";
 import { roleRefusal } from "./orchestra-role.ts";
 import { readRuns, type Run, syncClosed, writeRuns } from "./orchestra-runs.ts";
@@ -56,12 +63,15 @@ export function leadAct(
   return async (reads, boundary, gone, invited, failed) => {
     if (!admitted) return { said: [w().leadNotAdmitted()], hold: true };
     const unled: TactFailure[] = [];
-    return { said: await lead(reads, boundary, unled, failed ?? [], gone, invited), held: unled };
+    const seen: { cards?: string[] } = {};
+    const said = await lead(reads, boundary, unled, seen, failed ?? [], gone, invited);
+    return { said, held: unled, ...seen };
   };
   async function lead(
     reads: TactRead[],
     boundary: string[],
     unled: TactFailure[],
+    seen: { cards?: string[] },
     failed: string[],
     gone?: { gone: boolean },
     invited?: TactInvites,
@@ -134,20 +144,21 @@ export function leadAct(
       await cleanupEndedTrees(authDir, runs);
       bindParents(authDir, demands.start, runs, seats?.() ?? [], led);
       const area = await scope;
-      const cards = descriptions(authDir, mcpUrl, token, said);
-      const need = !timer || wanted(demands.start, runs, area, led);
+      const cards = descriptions(authDir, mcpUrl, token, said, seen);
+      const need = !timer || wanted(authDir, demands.start, runs, area, led);
       let launchers: Launchers | null = null;
       if (need || (await registrationDue(authDir)))
         try {
           launchers = await cards();
         } catch (e) {
           said.push(w().leadNoLaunchers((e as Error).message));
+          rereadLater(authDir);
           if (need) return said;
           registrationUnread(authDir);
         }
       if (gone?.gone) return said;
       if (launchers) await raise(demands.start, launchers, runs, area, led, frozen, said, gone);
-      else said.push(...shareRows(demands.start, runs, area));
+      else said.push(...quietRows(authDir, demands.start, runs, area));
       // The dormant rows take their turn after the new calls: a word in the case wakes the
       // continuation, a closed case or a passed window ends the sleep (#10995).
       said.push(
@@ -189,6 +200,9 @@ export function leadAct(
     const role = (row: Record<string, unknown>): Promise<string | null> =>
       roleRefusal(base, token, row, Object.values(runs));
     const refuse = caseRefuser(account, post, authDir, base);
+    const judged = judging(authDir, runs, (row, code) =>
+      refusedAlready(row, code, account, authDir, base),
+    );
     // A frozen graph's live rows still hold their launchers' limit slots: in sight while
     // raising (never written — out of this view's delta), out of sight again after it.
     for (const [key, r] of frozen) runs[key] ??= r;
@@ -198,7 +212,19 @@ export function leadAct(
       const gates = { ls, role, canon, take, led, scope: area };
       said.push(...(await relaunchRuns(authDir, runs, gates, unread, gone)));
       said.push(
-        ...(await raiseRows(authDir, start, ls, runs, canon, role, area, gone, take, refuse)),
+        ...(await raiseRows(
+          authDir,
+          start,
+          ls,
+          runs,
+          canon,
+          role,
+          area,
+          gone,
+          take,
+          refuse,
+          judged,
+        )),
       );
     } finally {
       takeBackRows(runs, frozen);

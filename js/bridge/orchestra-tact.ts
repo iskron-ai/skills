@@ -52,6 +52,9 @@ interface TactState {
   realms: Record<string, { cursor: string | null; at: string; invites: number; signals: number }>;
   /** The last tact's leading outcomes — raising and extinguishing — as said. */
   lead?: string;
+  /** The refused descriptions as the last reading of mind said them: a tact that reads none leaves
+   * them (#14681). */
+  cards?: string[];
   /** The graphs the last tact did not read or lead, with their codes and its time (#8202). */
   failed?: (TactFailure & { at: string })[];
   /** The failure set last told to the notified role (orchestra-notify.ts). */
@@ -62,14 +65,15 @@ interface TactState {
 /** The leading half of a tact (orchestra-lead.ts): acts on the reads before the cursors move;
  * a caller gone mid-act stops it before its next launch or stop order (#8202). `hold` — the
  * act did not take the tape in, so its cursors stay where they lay; `held` — the graphs it did
- * not lead, whose cursors stay. `failed` — the graphs the tact did not read: no stop there. */
+ * not lead, whose cursors stay; `cards` — among `said`, the refused descriptions, when they were
+ * read. `failed` — the graphs the tact did not read: no stop there. */
 export type TactAct = (
   reads: TactRead[],
   boundary: string[],
   gone?: { gone: boolean },
   invited?: TactInvites,
   failed?: string[],
-) => Promise<{ said: string[]; hold?: boolean; held?: TactFailure[] }>;
+) => Promise<{ said: string[]; hold?: boolean; held?: TactFailure[]; cards?: string[] }>;
 function readTactState(authDir: string): TactState {
   try {
     const f = JSON.parse(readFileSync(cursorsFile(authDir), "utf8")) as TactState;
@@ -231,12 +235,13 @@ export async function stepTact(
           },
           failed.map((f) => f.realm),
         )
-      : { said: [] };
+      : { said: [] as string[] };
   for (const h of lead.held ?? []) if (!failed.some((f) => f.realm === h.realm)) failed.push(h);
   const failures = failed.map((f) => w().stepReadError(f.realm, f.code));
   if (dry)
     return { ok: !lead.hold && !failed.length, said: [...failures, ...lead.said].join("\n") };
-  state.lead = lead.said.join("; ");
+  if (lead.cards) state.cards = lead.cards;
+  state.lead = lead.said.filter((line) => !lead.cards?.includes(line)).join("; ");
   // Left during the act: what it did stays said for status, the cursors stay where they lay.
   const left = gone?.gone === true;
   const at = new Date().toISOString();
@@ -273,7 +278,7 @@ export async function stepTact(
           ]
         : []),
       ...failures,
-      ...(state.lead ? [w().lead(state.lead)] : []),
+      ...(lead.said.length ? [w().lead(lead.said.join("; "))] : []),
     ].join("\n"),
   };
 }

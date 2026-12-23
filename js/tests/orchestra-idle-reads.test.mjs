@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { wanted } from "../bridge/orchestra-descriptions.ts";
+import { judgedRows, judging, unjudged } from "../bridge/orchestra-judged.ts";
 import { runKey } from "../bridge/orchestra-runs.ts";
 import { invite, REALM } from "./dsh-kit.mjs";
 import { card, HOST, machine, manual } from "./orchestra-default-kit.mjs";
@@ -112,11 +113,107 @@ test("what a broken card keeps from being described is not asked about again", a
   assert.deepEqual(await w.over(4), NOTHING);
 });
 
+const WINDOW = 10 * 60_000;
+const theirs = manual({ launcher: "theirs", host: "other-machine" });
+const call = (launcher) => ({ launcher, harness: "claude", model: "m" });
+
+test("a call that names another machine hangs: read once for it, and a new call judges it anew", async (t) => {
+  const cards = [card(77, manual({ limit: 3 })), card(78, theirs)];
+  // The person's word: the call is answered aloud, its row stays in status.
+  const consent = { by: "terminal", at: "2026-12-23T00:00:00Z" };
+  const { m, w } = await settled(t, { cards, flag: { on: true, realms: [], consent } });
+  const before = w.now().reads;
+  await m.queue([invite(1, call("theirs")), invite(2, call("nobody"))]);
+  await w.over(8);
+  const read = w.now().reads - before;
+  // The refusal of the second call comes back with the queue; no tact more is spent on it.
+  assert.equal(read, 1, `${read} readings for hanging calls`);
+  assert.deepEqual(await w.over(4), NOTHING);
+  const said = await m.status();
+  assert.match(said, /invite 1: host_elsewhere/);
+  assert.match(said, /invite 2: .*launcher_unknown/);
+  assert.deepEqual(
+    m.fake.state.refuses.map((r) => r.body.reason),
+    ["launcher_unknown"],
+  );
+  await m.queue([invite(1, call("theirs")), invite(2, call("nobody")), invite(3, call("mine"))]);
+  await w.until("the new call's launch", () => m.spawns().length === 1);
+  await w.over(2);
+  assert.deepEqual(await w.over(4), NOTHING);
+  assert.equal(w.now().reads - before, 2);
+});
+
+test("a description written for a hanging call raises it within the window", async (t) => {
+  const env = { ...TIMER.env, ISKRON_ORCHESTRA_REREAD_MS: "3000" };
+  const { m, w } = await settled(t, { env });
+  await m.queue([invite(1, call("later"))]);
+  const [before, began] = [w.now().reads, Date.now()];
+  await w.over(10);
+  const windows = Math.floor((Date.now() - began) / 3000) + 1;
+  const read = w.now().reads - before;
+  assert.ok(read >= 1 && read <= windows, `${read} readings in ${windows} window(s)`);
+  m.fake.state.mind.orchestra.push(card(79, manual({ launcher: "later" })));
+  const written = Date.now();
+  await w.until("the launch", () => m.spawns().length === 1);
+  assert.ok(Date.now() - written < 3000 + 5000, "no later than the next window");
+});
+
+test("status keeps saying a broken description until it is read anew", async (t) => {
+  const broken = card(77, manual({ limit: "many" }));
+  const { m, w } = await settled(t, { cards: [broken] });
+  assert.deepEqual(await w.over(4), NOTHING);
+  const line = /launcher description mine in mind: limit_missing/;
+  const said = await m.status();
+  assert.match(said, line, said);
+  m.fake.state.mind.orchestra[0].body = JSON.stringify(manual());
+  assert.match(await m.status(), line, "nobody has read it yet");
+  await m.step();
+  await w.over(2);
+  assert.doesNotMatch(await m.status(), line);
+});
+
+test("what counts as judged: not a wait, not an unread role, not a refusal the case lacks", () => {
+  const dir = "/judged";
+  const row = (n, over = {}) => ({ realm: REALM, room: "c", invite: n, author: "@a:b", ...over });
+  const told = new Set(["caller_not_allowed"]);
+  const judge = judging(dir, {}, (_row, code) => told.has(code));
+  const seen = [
+    [row(1), "host_elsewhere", false, false],
+    [row(2), "caller_not_allowed", false, false],
+    [row(3), "role_inactive", false, true], // the case did not take the refusal
+    [row(4), "limit_reached", true, true],
+    [row(5), "role_unreadable", true, true],
+    [row(6), "launcher_unknown", true, false],
+  ];
+  for (const [r, code, silent] of seen) judge(r, code, silent);
+  assert.deepEqual(
+    seen.map(([r]) => unjudged(dir, [r], {})),
+    seen.map((x) => x[3]),
+  );
+  const quiet = judgedRows(dir, [row(1), row(2), row(6)], {});
+  assert.equal(quiet.length, 2, "what was passed by in silence stays so");
+  // Our own refusal in the queue is no change; another launcher is; the window opens them all.
+  assert.equal(unjudged(dir, [row(2, { refusals: [{ reason: "x" }] })], {}), false);
+  assert.equal(unjudged(dir, [row(2, { launcher: "other" })], {}), true);
+  assert.equal(unjudged(dir, [row(1)], {}, Date.now() + WINDOW), true);
+  assert.equal(unjudged(dir, [], {}, Date.now() + WINDOW), false);
+});
+
+test("the platform's call is judged anew once our own run has ended", () => {
+  const dir = "/platform";
+  const row = { realm: REALM, room: "c", invite: 9, karta: 931, author: null, cause: "ownerless" };
+  judging(dir, {}, () => true)(row, "caller_unknown (platform_call, no_own_run)", false);
+  assert.equal(unjudged(dir, [row], {}), false);
+  const run = { realm: REALM, room: "c", karta: 931, launcher: "mine", author: "@a:b" };
+  const ended = { ...run, invite: 1, state: "ended", at: new Date().toISOString() };
+  assert.equal(unjudged(dir, [row], { k: ended }), true);
+});
+
 test("a call outside the default's boundary and a sleeping share ask for no description", () => {
   const row = { realm: REALM, room: "c", invite: 1 };
   const base = { realm: REALM, room: "c", invite: 2, karta: 1 };
   const taken = { fails: 1, taken: new Date().toISOString() };
-  const asks = (start, runs = {}, scope = null) => wanted(start, runs, scope, [REALM]);
+  const asks = (start, runs = {}, scope = null) => wanted("/none", start, runs, scope, [REALM]);
   assert.equal(asks([row]), true);
   assert.equal(asks([row], {}, { open: () => [] }), false);
   assert.equal(asks([row], { [runKey(REALM, "c", 1)]: { ...base, state: "launched" } }), false);

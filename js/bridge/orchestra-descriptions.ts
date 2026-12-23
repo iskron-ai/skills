@@ -5,6 +5,7 @@
 import { ORCHESTRA } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { registerDefaults } from "./orchestra-autoreg.ts";
+import { unjudged } from "./orchestra-judged.ts";
 import { type Launchers, readLaunchers } from "./orchestra-launchers.ts";
 import type { DefaultScope } from "./orchestra-pass.ts";
 import { callTurn } from "./orchestra-raise.ts";
@@ -12,19 +13,23 @@ import { untold } from "./orchestra-refuse.ts";
 import { waiting } from "./orchestra-relaunch-admit.ts";
 import type { Run } from "./orchestra-runs.ts";
 
-/** `said` — the tact's lines: what was registered and which descriptions are refused. */
+/** `said` — the tact's lines: what was registered and which descriptions are refused; the latter
+ * go to `seen` too, for status keeps them until the next reading. */
 export function descriptions(
   authDir: string,
   mcpUrl: string,
   token: string,
   said: string[],
+  seen: { cards?: string[] },
 ): () => Promise<Launchers> {
   let reading: Promise<Launchers> | undefined;
   const read = async (): Promise<Launchers> => {
     const ls = await readLaunchers(mcpUrl, token);
     said.push(...(await registerDefaults(authDir, mcpUrl, token, ls)));
-    for (const r of ls.refused)
-      said.push(words(ORCHESTRA).leadDescription(r.what, r.code, r.nodes?.join(", ")));
+    seen.cards = ls.refused.map((r) =>
+      words(ORCHESTRA).leadDescription(r.what, r.code, r.nodes?.join(", ")),
+    );
+    said.push(...seen.cards);
     return ls;
   };
   return () => (reading ??= read());
@@ -32,10 +37,14 @@ export function descriptions(
 
 /** Whether the queue or the rows ask for the descriptions before any slept run is looked at. */
 export const wanted = (
+  authDir: string,
   start: Record<string, unknown>[],
   runs: Record<string, Run>,
   scope: DefaultScope,
   led: readonly string[],
 ): boolean =>
-  start.some((row) => callTurn(row, runs, scope) === "raise") ||
-  Object.values(runs).some((r) => waiting(r) || untold(r, led) !== null);
+  unjudged(
+    authDir,
+    start.filter((row) => callTurn(row, runs, scope) === "raise"),
+    runs,
+  ) || Object.values(runs).some((r) => waiting(r) || untold(r, led) !== null);

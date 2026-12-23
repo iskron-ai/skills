@@ -20,7 +20,8 @@ export function orchestraStatus(authDir: string, discovered: string[]): Orchestr
   if (tact.unsent) lines.push(w.noticeUnsent(tact.unsent.target, tact.unsent.why));
   for (const [repo, c] of Object.entries(readClones(authDir)))
     lines.push(w.cloneOut(repo, c.state, c.why ?? "", c.at));
-  if (tact.lead) lines.push(w.lead(tact.lead));
+  const led = [...(tact.cards ?? []), ...(tact.lead ? [tact.lead] : [])];
+  if (led.length) lines.push(w.lead(led.join("; ")));
   for (const r of Object.values(readRuns(authDir))) {
     if (r.state === "dormant") {
       lines.push(w.leadRow(r.realm, r.room, r.invite, w.dormant(String(r.dormant?.cursor ?? ""))));
