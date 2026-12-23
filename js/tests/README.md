@@ -7,6 +7,12 @@
 
 `oracle-wave1-hooks.test.mjs`, `skill-iter1-narrow-402.test.mjs` и `opencode-context-gate.test.mjs` проверяют доступность двери в узком профиле, ограду остальных скиллов и восстановление после сжатия в OpenCode. `stand-narrow-secretary.test.mjs` и `opencode-narrow-flow-mode.test.mjs` проверяют узкий режим `flow_mode=mediated` (`oracle,collab`): собственное ролевое место через `iskron_stand` с `secretary: "auto"` рядом с `:secretary` и синхронизацию `secretary: null`/`"auto"` при смене режима, сохранение активных тулов при переключении `classic ↔ mediated` в OpenCode, `pi` и `agy`, а также узкие слова хуков сжатия без требования `iskron` и `recall`.
 
+`bb-tell-queue.test.mjs` — очередь слов одному треду BB (`TellQueue`, подставной `bb` из `bb-tell-kit.mjs`):
+останов места снимает только его ждущие слова, слово соседа доходит один раз (#14512).
+
+`manifest-order.test.mjs` — замок записи запуска моста (`scripts/check-outputs-frozen.sh`, #14519) на временных
+git-репозиториях и на случае PR #1112 (в мелком клоне — пропуск по имени).
+
 `opencode-real-bridges.test.mjs` — пять проб настоящих мостов: снятие спутника,
 подтверждение снятия, модель дочерней сессии и одно имя в двух графах.
 Они используют `opencode-kit.mjs` и `fake-nks.mjs`, но отдельный процесс и каталог

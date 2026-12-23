@@ -2,10 +2,12 @@
 // grundsatz phenomena and active slice:reality kriyas of the holon from .iskron.yaml, any role;
 // slice reads survive a transport reset by retrying.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { holonSlice, holonSliceWhole } from "../shared/holonslice.ts";
+import { ACTIVE_MODES, holonSlice, holonSliceWhole } from "../shared/holonslice.ts";
 import { fencedBody, withBodies } from "../shared/slicebodies.ts";
+import { standardsSlice } from "../shared/standardslice.ts";
 import { isTransient, retryingReads } from "../shared/transient.ts";
 
 // Row form of live iskron_search (observed 27.11.2026, the same form fake-nks.mjs serves for the
@@ -103,6 +105,61 @@ test("holonSlice does not count the arrow lines under a rule as rules", async ()
   assert.match(block, /правила контура \(@acme\/h, #3; 26\)/);
   assert.doesNotMatch(block, /↳|Правка кода|первая страница/);
   assert.match(block, /Правило 19 \(#119\) — Тело/, "the body budget goes to rules only");
+});
+
+/** The server's page (limit, offset) of `rows`, the mode filters applied before it, as live. */
+const paged = (rows) => (a) => {
+  const kept = rows.filter(
+    (r) =>
+      !(
+        a.volitive_mode &&
+        / ..\/..\/Vs,/.test(r) &&
+        !a.volitive_mode.split(",").includes("visarjana")
+      ) && !(a.ontic_mode && / ..\/At\/..,/.test(r) && !a.ontic_mode.split(",").includes("atita")),
+  );
+  const from = a.offset ?? 0;
+  return page(kept.slice(from, from + a.limit));
+};
+const behindInactive = (type, name) => [
+  ...Array.from(
+    { length: 50 },
+    (_, i) => `  📏 Прежнее ${i} (#${300 + i}, ${type}, Pt/${i % 2 ? "Va/Vs" : "At/Ad"}, v1)`,
+  ),
+  `  📏 ${name} (#400, ${type}, Pt/Va/Ad, v1)`,
+];
+
+// #14515: a full first page of released nodes must not hide the active one behind it.
+test("holonSlice serves an active rule and check that stand behind a full page of inactive ones", async () => {
+  const rules = paged(behindInactive("phenomenon", "Действующее правило"));
+  const checks = paged(behindInactive("kriya", "Действующая проверка"));
+  const block = await holonSlice(
+    async (_n, a) => (a.node_id ? { text: "⟦\nТело\n⟧" } : (a.given_as ? rules : checks)(a)),
+    { realm: "@acme/j", holon: "4" },
+  );
+  assert.match(block ?? "", /Действующее правило \(#400\) — Тело/);
+  assert.match(block, /Действующая проверка \(#400\) — Тело/);
+  assert.doesNotMatch(block, /Прежнее|нет помеченных правил/);
+});
+
+test("standardsSlice serves an active standard behind a full page of inactive ones", async () => {
+  const holons = paged([
+    ...behindInactive("holon", "Прежний контур").slice(0, 10),
+    "  📚 Стандарты (#500, holon, Pt/Va/Ad, v1)",
+  ]);
+  const rules = paged(behindInactive("phenomenon", "Действующий стандарт"));
+  const block = await standardsSlice(async (_n, a) => {
+    if (a.node_id) return { text: "⟦\nТело\n⟧" };
+    return a.node_type === "holon" ? holons(a) : rules(a);
+  }, "@acme/k");
+  assert.match(block ?? "", /Действующий стандарт \(#400\) — Тело/);
+});
+
+test("the active modes are the server's own mode names", () => {
+  const { enums } = JSON.parse(
+    readFileSync(new URL("../../fixtures/surface.json", import.meta.url), "utf8"),
+  );
+  for (const [key, csv] of Object.entries(ACTIVE_MODES))
+    for (const mode of csv.split(",")) assert.ok(enums[key].includes(mode), `${key}: ${mode}`);
 });
 
 test("holonSlice does not cache an empty rule set whose second read was refused", async () => {

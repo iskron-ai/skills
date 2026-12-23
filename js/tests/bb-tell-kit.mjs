@@ -1,18 +1,26 @@
 // A stand-in `bb` CLI for the BB wake probes: records each `bb thread tell` message, answers
-// queued, exits 0 (bb 0.52.0 flags: --mode, --message-file -, --json).
+// queued, exits 0 (bb 0.52.0 flags: --mode, --message-file -, --json). The thread is busy while
+// the probe keeps `busyFile`.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export function tellRecorder(box) {
   const path = join(box, "bb");
   const log = join(box, "tells.log");
+  const busyFile = join(box, "busy");
   writeFileSync(
     path,
     `#!${process.execPath}
-const { appendFileSync } = require("node:fs");
+const { appendFileSync, existsSync } = require("node:fs");
+const busy = () => existsSync(${JSON.stringify(busyFile)});
 if (process.argv[3] === "show") {
-  process.stdout.write(JSON.stringify({ thread: { id: process.argv[4], status: "idle" } }));
+  const status = busy() ? "active" : "idle";
+  process.stdout.write(JSON.stringify({ thread: { id: process.argv[4], status } }));
   process.exit(0);
+}
+if (process.argv[3] === "wait") {
+  setInterval(() => busy() || process.exit(0), 20);
+  return;
 }
 let msg = "";
 process.stdin.on("data", (c) => (msg += c));
@@ -31,7 +39,7 @@ process.stdin.on("end", () => {
           .filter(Boolean)
           .map((l) => JSON.parse(l).msg)
       : [];
-  return { path, tells };
+  return { path, tells, busyFile };
 }
 
 export const count = (texts, needle) => texts.filter((t) => t.includes(needle)).length;

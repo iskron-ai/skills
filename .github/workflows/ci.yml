@@ -68,7 +68,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # the outputs lock walks the whole push (github.event.before..HEAD)
+          fetch-depth: 0 # the outputs lock walks the whole push (github.event.before..HEAD) and reads the last vX.Y.Z tag
       - uses: actions/setup-node@v4
         with:
           # The floor the shipped file claims (global WebSocket): the suites run
