@@ -64,34 +64,13 @@ claude plugin install iskron@iskron
 (В интерактивной сессии: `/plugin marketplace add iskron-ai/skills`, затем
 `/plugin install iskron@iskron`.)
 
-**Antigravity (`agy`) / Cursor / DeepSeek Harness (`dsh`) / любой другой агент** — плоская
-установка: скиллы кладёт сам мост. Нужен Node 22+. Домашнего моста
-(`~/.iskron-bridge/iskron-bridge.mjs`) ещё нет — скачай его из последнего выпуска (на
-Windows — команды PowerShell из шага 2, ветка Claude Desktop):
+**Antigravity (`agy`) / Cursor / DeepSeek Harness (`dsh`) / любой другой агент** (плоская установка, десятки харнессов):
 
 ```sh
-TAG=$(curl -fsSI https://github.com/iskron-ai/skills/releases/latest | tr -d '\r' | sed -n 's|^[Ll]ocation: .*/releases/tag/||p')
-mkdir -p ~/.iskron-bridge
-curl -fsSL "https://raw.githubusercontent.com/iskron-ai/skills/$TAG/skills/establish-mcp/scripts/iskron.mjs" -o ~/.iskron-bridge/iskron-bridge.mjs
+npx skills add iskron-ai/skills --all --global
 ```
 
-Мост уже стоит — вместо этого освежи его: `node ~/.iskron-bridge/iskron-bridge.mjs update`.
-Затем:
-
-```sh
-node ~/.iskron-bridge/iskron-bridge.mjs skills install
-```
-
-Что стоит, говорит `skills status`, снимает всё своё `skills remove`.
-
-Мост берёт набор последнего выпуска с GitHub, сверяет каждый файл со списком выпуска и кладёт
-содержимое однажды — в `~/.agents/skills/`; что положил, помнит в `~/.iskron-bridge/skills.json`.
-OpenCode, Codex и dsh читают этот каталог сами; Antigravity, Cursor и Windsurf, если они есть на
-машине, получают в свои каталоги ссылки (на Windows — копии). Прочий харнесс, который
-`~/.agents/skills/` не читает, подключи ссылкой на нужные каталоги сам. Набор, поставленный прежде сторонним установщиком, мост
-берёт в свой учёт. Скилл, который ты изменил, он не обновляет и не снимает, а называет; имя,
-занятое чужим каталогом, — отказ до первой записи. Дальше набор обновляется сам — при занятии
-места агентом и командой `update`: новые скиллы приходят, выбывшие снимаются.
+`--all` уже значит «все скиллы всем харнессам» (`--skill '*' --agent '*' -y`), так что сужать его через `--agent` не нужно — этим его только отменяют. `--global` обязателен: без него скиллы ставятся **в текущий репозиторий**, а не пользователю. Содержимое ляжет однажды в `~/.agents/skills/`, каталоги харнессов получат симлинки на него; обновление — повторный `npx skills add iskron-ai/skills --all --global`: он приносит скиллы, появившиеся в поставке, и освежает стоящие (`npx skills update --global` ходит только по lock-файлу `~/.agents/.skill-lock.json` (при заданном `XDG_STATE_HOME` — `$XDG_STATE_HOME/skills/.skill-lock.json`) и новых не приносит; снятый из поставки скилл удаляй руками — `npx skills remove <имя> --global`).
 
 **Pi — своя одна команда, и она же ставит расширение:**
 
@@ -227,7 +206,7 @@ approval, but approval policy is never`: тулы видны и не зовут�
 ```sh
 mkdir -p ~/.iskron-bridge ~/.config/opencode/plugins
 src=$(dirname "$(find -L ~/.agents/skills ~/.claude -path '*establish-mcp/scripts/opencode-plugin.js' 2>/dev/null | head -1)")
-[ -n "$src" ] && [ -f "$src/iskron.mjs" ] || { echo "в установленных скиллах нет плагина OpenCode — обнови поставку (node ~/.iskron-bridge/iskron-bridge.mjs skills install или плагин) и повтори"; false; }
+[ -n "$src" ] && [ -f "$src/iskron.mjs" ] || { echo "в установленных скиллах нет плагина OpenCode — обнови поставку (повторный npx skills add iskron-ai/skills --all --global или плагин) и повтори"; false; }
 cp "$src/iskron.mjs" ~/.iskron-bridge/iskron-bridge.mjs
 cp "$src/opencode-plugin.js" ~/.config/opencode/plugins/iskron.js
 ```
@@ -328,9 +307,9 @@ src=$(find -L ~/.agents/skills ~/.claude -path '*establish-mcp/scripts/iskron.mj
 cp "$src" ~/.iskron-bridge/iskron-bridge.mjs && echo "скопирован из $src"
 ```
 
-`-L` здесь несущий, а не украшение: содержимое плоской установки лежит в
-`~/.agents/skills/`, а в каталоге скиллов харнесса может стоять лишь симлинк на него,
-и `find` без `-L` внутрь симлинка не заходит и не находит ничего.
+`-L` здесь несущий, а не украшение: при глобальной установке через `npx skills`
+содержимое лежит в `~/.agents/skills/`, а каталог скиллов каждого харнесса —
+симлинк на него, и `find` без `-L` внутрь симлинка не заходит и не находит ничего.
 Плагинный канал кладёт настоящие файлы под `~/.claude/plugins/cache/`, поэтому
 ищем в обоих местах и берём первое попавшееся.
 
@@ -497,8 +476,7 @@ node ~/.iskron-bridge/iskron-bridge.mjs doctor    # «грант: личный �
 `~/.iskron-bridge/iskron-bridge.mjs` — своя новее ложится в дом, домашняя новее
 запускается вместо него; раз в шесть часов он спрашивает релизы этого репозитория и,
 если есть свежее, скачивает мост, плагин OpenCode и этот файл в дом, а агенту говорит
-строкой `ПОСТАВКА ОТСТАЛА` в ответе тула. По требованию то же, вместе с плоским набором
-скиллов, делает одна команда:
+строкой `ПОСТАВКА ОТСТАЛА` в ответе тула. По требованию то же делает одна команда:
 
 ```sh
 node ~/.iskron-bridge/iskron-bridge.mjs update
@@ -511,10 +489,12 @@ Code без плагина, Codex без плагина, Claude Desktop, Cursor 
 `iskron_stand` и `connect`, и `update`/`doctor` зовутся по нему; в пакетной поставке
 OpenCode мост живёт в пакете и обновляется вместе с пакетом, а не сам.
 
-Плоский набор скиллов `update` обновляет тем же ходом: приносит появившиеся в поставке,
-освежает стоящие, снимает выбывшие. Скиллы плагинов кладёт канал харнесса, и после
-`update` пройди его шаг заново (`/plugin marketplace update iskron` и `/reload-plugins` в
-Claude Code; `pi update git:github.com/iskron-ai/skills`;
+Скиллы мост не обновляет — их кладёт канал харнесса, и после `update` пройди шаг 1
+своей ветки заново (`/plugin marketplace update iskron` и `/reload-plugins` в Claude
+Code; повторный `npx skills add iskron-ai/skills --all --global` — приносит появившиеся
+в поставке скиллы и освежает стоящие, а `npx skills update --global` ходит только по
+lock-файлу `~/.agents/.skill-lock.json` (или `$XDG_STATE_HOME/skills/.skill-lock.json`) и новых не приносит, снятый из поставки скилл
+удаляй руками — `npx skills remove <имя> --global`; `pi update git:github.com/iskron-ai/skills`;
 `codex plugin marketplace upgrade iskron`, затем `codex plugin remove iskron@iskron` и
 `codex plugin add iskron@iskron`), затем перезапусти сессию: мост прежней сборки живёт
 до её конца. Человеку достаточно сказать агенту «обнови» — дверь `iskron` исполняет этот

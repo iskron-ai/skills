@@ -43,9 +43,8 @@
 Установи мне скиллы iskron каналом своего харнесса: в Claude Code — плагин
 (`claude plugin marketplace add iskron-ai/skills`, затем `claude plugin install iskron@iskron`),
 в Codex — его плагин (ветка Codex в `SETUP.md`), в OpenCode — плоско и плагин
-моста копией по ветке OpenCode в `SETUP.md`, иначе плоско — командами плоской
-установки из шага 1 `SETUP.md`. Репозиторий — https://github.com/iskron-ai/skills.
-Затем выполни «/iskron подключи граф».
+моста копией по ветке OpenCode в `SETUP.md`, иначе плоско —
+`npx skills add iskron-ai/skills --all --global`. Затем выполни «/iskron подключи граф».
 ```
 
 Граф подключает скилл `establish-mcp` из поставленных — по слову «/iskron подключи граф». [`SETUP.md`](SETUP.md) — справочник путей по харнессам, его читают, а не скачивают на исполнение. Ручные пути ниже — по харнессу.
@@ -79,7 +78,7 @@ codex plugin add iskron@iskron
 
 ### OpenCode
 
-Плагин из той же поставки (форма OpenCode 2 — `default export {id, setup(ctx)}`, без импортов): тулы `iskron_*` под своими именами, кадры живого канала промптом в сессию, стояние держит мост, каждый скилл — команда палитры `/`. После плоской установки скиллов (ниже) скопируй два файла из скилла `establish-mcp` — мост в `~/.iskron-bridge/iskron-bridge.mjs` и `scripts/opencode-plugin.js` в `~/.config/opencode/plugins/iskron.js`; команды — в `SETUP.md`, ветка OpenCode. Мост принимает и личный токен доступа вместо OAuth (`~/.iskron-bridge/token` или `ISKRON_BRIDGE_TOKEN`) — для безголовых машин и харнессов, чей OAuth не доходит; адрес входа OAuth локальный для машины OpenCode, с другой — `ssh -L`.
+Плагин из той же поставки (форма OpenCode 2 — `default export {id, setup(ctx)}`, без импортов): тулы `iskron_*` под своими именами, кадры живого канала промптом в сессию, стояние держит мост, каждый скилл — команда палитры `/`. После плоской установки скиллов (npx, ниже) скопируй два файла из скилла `establish-mcp` — мост в `~/.iskron-bridge/iskron-bridge.mjs` и `scripts/opencode-plugin.js` в `~/.config/opencode/plugins/iskron.js`; команды — в `SETUP.md`, ветка OpenCode. Мост принимает и личный токен доступа вместо OAuth (`~/.iskron-bridge/token` или `ISKRON_BRIDGE_TOKEN`) — для безголовых машин и харнессов, чей OAuth не доходит; адрес входа OAuth локальный для машины OpenCode, с другой — `ssh -L`.
 
 #### Облачная установка из версионного архива
 
@@ -144,7 +143,7 @@ node ~/.iskron-bridge/iskron-bridge.mjs orchestra on --realm @owner/slug \
 
 ### Antigravity (`agy`) и DeepSeek Harness (`dsh`)
 
-- **Antigravity (`agy`)**: скиллы ставятся плоской установкой (ниже; мост сам кладёт ссылки в `~/.gemini/config/skills/`), домашний мост `iskron-bridge` прописывается в `~/.gemini/config/mcp_config.json`, а глобальный плагин хуков (`plugin.json`, `hooks.json`, `hook.mjs` из `skills/establish-mcp/references/agy-plugin`) кладётся в `~/.gemini/config/plugins/iskron-agy/` и делегирует жизненный цикл сессии в демон моста. Полную проверку всех трёх поверхностей делает `node ~/.iskron-bridge/iskron-bridge.mjs doctor`.
+- **Antigravity (`agy`)**: скиллы ставятся плоской установкой (`npx skills add iskron-ai/skills --all --global` либо в `~/.gemini/config/skills/`), домашний мост `iskron-bridge` прописывается в `~/.gemini/config/mcp_config.json`, а глобальный плагин хуков (`plugin.json`, `hooks.json`, `hook.mjs` из `skills/establish-mcp/references/agy-plugin`) кладётся в `~/.gemini/config/plugins/iskron-agy/` и делегирует жизненный цикл сессии в демон моста. Полную проверку всех трёх поверхностей делает `node ~/.iskron-bridge/iskron-bridge.mjs doctor`.
 - **DeepSeek Harness (`dsh`)**: скиллы подхватываются из `~/.agents/skills`, а домашний мост и автопосадку подключает профиль-патч `skills/establish-mcp/references/dsh-profile.yml` (см. скилл `establish-mcp`, раздел `DeepSeek Harness`).
 
 ### Claude Desktop
@@ -155,24 +154,21 @@ node ~/.iskron-bridge/iskron-bridge.mjs orchestra on --realm @owner/slug \
 
 claude.ai и ChatGPT в браузере моста не поднимут: локальных stdio-серверов MCP там нет. Подключить граф они могут своим коннектором MCP напрямую — адрес и порядок в `SETUP.md`, шаг 2, «Веб-клиент напрямую». Тулы ответят, но этот путь не даёт того, что держит только мост: места агента нет, кадры живого канала не доходят, записи подписаны ключом человека без места, слышимого ожидания в деле нет. Для работы с графом поставь плагин с мостом в харнессе со stdio-серверами — ветки выше и ниже.
 
-### Любой другой агент: плоская установка
+### Любой другой агент: плоская установка (npx)
 
-Cursor, Windsurf и другие харнессы — и скиллы для OpenCode. Набор кладёт сам мост; нужен Node 22+, первые три строки — только если домашнего моста ещё нет:
+Cursor, Windsurf и ещё полсотни харнессов — и скиллы для OpenCode:
 
 ```sh
-TAG=$(curl -fsSI https://github.com/iskron-ai/skills/releases/latest | tr -d '\r' | sed -n 's|^[Ll]ocation: .*/releases/tag/||p')
-mkdir -p ~/.iskron-bridge
-curl -fsSL "https://raw.githubusercontent.com/iskron-ai/skills/$TAG/skills/establish-mcp/scripts/iskron.mjs" -o ~/.iskron-bridge/iskron-bridge.mjs
-node ~/.iskron-bridge/iskron-bridge.mjs skills install
+npx skills add iskron-ai/skills --all --global
 ```
 
-Ставит **плоско**, в общую директорию скиллов под голыми именами (`design`, `writing`, …) — возможны коллизии с одноимёнными скиллами других паков; тогда мост отказывает до первой записи и называет имена: переименуй или убери чужую директорию и повтори. Плагины Claude Code и Codex неймспейсят скиллы (`/iskron:design`) и таких коллизий не знают; на их установку плоская не влияет.
+Ставит **плоско**, в общую директорию скиллов под голыми именами (`design`, `writing`, …) — возможны коллизии с одноимёнными скиллами других паков; в этом случае переименуй целевую директорию. Плагины Claude Code и Codex неймспейсят скиллы (`/iskron:design`) и таких коллизий не знают; на их установку плоская не влияет.
 
-Источник — только опубликованный выпуск на GitHub: каждый файл сверяется со списком выпуска (`skills-manifest.json` его тега) до записи.
+Два флага, и оба несущие. `--all` — это `--skill '*' --agent '*' -y`: все скиллы всем харнессам сразу, поэтому дописывать к нему `--agent claude` значит его же и отменить, сузив установку до одного агента. `--global` кладёт всё на уровень пользователя; **без него установка проектная** — скиллы лягут в текущий репозиторий, чего в чужом репозитории делать не надо.
 
-Содержимое лежит **однажды** — в `~/.agents/skills/<имя>/`: это универсальное место, которое читают OpenCode, Codex, dsh и другие агенты. Antigravity, Cursor и Windsurf, если они есть на машине, получают на него симлинки в `~/.gemini/config/skills/`, `~/.cursor/skills/` и `~/.codeium/windsurf/skills/` (на Windows — копии). В Claude Code, Codex и pi скиллы несёт плагин или пакет, ссылок им мост не кладёт; ссылки, оставшиеся от прежнего установщика, сохраняет.
+Содержимое при этом лежит **однажды** — в `~/.agents/skills/<имя>/`, — а каталоги отдельных харнессов получают на него симлинки: `~/.claude/skills/`, `~/.pi/agent/skills/`, `~/.codeium/windsurf/skills/` и далее (замерено: 56 каталогов за один прогон). Сам `~/.agents/skills` — не запасной путь, а универсальное место, которое читают Codex и ещё полтора десятка агентов. Обновлять — повторный `npx skills add iskron-ai/skills --all --global`: приносит скиллы, появившиеся в поставке, и освежает стоящие (`npx skills update --global` ходит только по lock-файлу и новых не приносит; снятый из поставки скилл удаляй руками — `npx skills remove <имя> --global`).
 
-Дальше набор обновляется сам, когда агент занимает место, и командой `node ~/.iskron-bridge/iskron-bridge.mjs update`: новые скиллы приходят, выбывшие снимаются. Скилл, который ты изменил, мост не трогает и называет в `doctor`. Что стоит — `skills status`, снять всё — `skills remove`. Набор прежнего стороннего установщика мост берёт в свой учёт сам.
+Две записи в выводе будут отказами (`Eve`, `PromptScript`): эти харнессы глобальной установки не умеют вовсе, и на остальные это не влияет.
 
 ### Отдельные скиллы вручную
 
