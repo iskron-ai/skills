@@ -1,6 +1,7 @@
 // update: the latest release into the home on demand — the bridge, the OpenCode plugin
-// (if installed), SETUP.md beside them — and a report of what to do next. Skills are
-// not updated here: the harness channel places them, the order is in the fresh SETUP.md.
+// (if installed), SETUP.md beside them and the flat skill set (if installed, #14570) — and a
+// report of what to do next. A plugin's skills are the harness channel's: the order is in the
+// fresh SETUP.md.
 import { BUILD } from "../bridge/build.ts";
 import { parseArgs, setConfig } from "../bridge/config.ts";
 import { CFG } from "../bridge/config.ts";
@@ -12,6 +13,7 @@ import { compareVersions } from "../shared/semver.ts";
 import { VERSION } from "../shared/version.ts";
 import { freshnessWord, harnessReport, serverSourceWord } from "./doctor.ts";
 import { projectHomeRoles } from "./prepareroles.ts";
+import { updateSkills } from "./skills.ts";
 import { projectRoot } from "./subagents.ts";
 
 const out = (s: string): void => {
@@ -40,6 +42,7 @@ export async function runUpdate(argv: string[]): Promise<void> {
   if (latest.downloaded.length) for (const p of latest.downloaded) out(cw().placed(p));
   else out(cw().nothingPlaced(homeBridgePath()));
   for (const note of latest.notes ?? []) out(note);
+  await updateSkills(latest.version);
   try {
     projectHomeRoles(projectRoot(), { done: [], kept: [], left: [] });
   } catch {}

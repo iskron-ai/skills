@@ -26,7 +26,9 @@ export interface HarnessWords {
   skillsBelowRelease: (release: string) => string;
   skillsBehind: (root: string, v: string, why: string, how: string) => string;
   skillsRetired: (names: string, dangling: string) => string;
-  skillsRetiredChanged: (names: string) => string;
+  skillsEdited: (names: string) => string;
+  skillsUnfinished: (command: string) => string;
+  skillsRecordBad: (path: string) => string;
   ocUnreadable: (file: string) => string;
   ocDisabled: (name: string, file: string) => string;
   ocBridge: (name: string, file: string, path: string) => string;
@@ -70,8 +72,13 @@ export const HARNESS: Readonly<Record<Lang, HarnessWords>> = {
     skillsBehind: (root, v, why, how) =>
       `скиллы: ${root} — v${v}, ${why} → обновите набор: ${how}; затем новая сессия`,
     skillsRetired: (names, dangling) =>
-      `скиллы: снятые из набора: ${names || "нет"}; висячие ссылки: ${dangling || "нет"}; проверь вручную — автоматическая уборка проходит только при догоне набора`,
-    skillsRetiredChanged: (names) => `скиллы: сняты, локально изменены — оставлены: ${names}`,
+      `скиллы: снятые из набора: ${names || "нет"}; висячие ссылки: ${dangling || "нет"}; уберёт следующий догон или update`,
+    skillsEdited: (names) =>
+      `скиллы: изменены на этой машине — мост их не обновляет и не снимает: ${names}. Вернуть выпускной текст: убери каталог скилла и запусти update`,
+    skillsUnfinished: (command) =>
+      `скиллы: прошлая укладка оборвалась — доделает следующее занятие места или ${command}`,
+    skillsRecordBad: (path) =>
+      `скиллы: учёт ${path} не читается — мост скиллов не трогает; убери файл, и набор придётся поставить заново`,
     ocUnreadable: (file) => `OpenCode: ${file} не читается`,
     ocDisabled: (name, file) =>
       `OpenCode: запись mcp «${name}» в ${file} ведёт Искрон, но выключена — не в игре`,
@@ -119,8 +126,13 @@ export const HARNESS: Readonly<Record<Lang, HarnessWords>> = {
     skillsBehind: (root, v, why, how) =>
       `skills: ${root} — v${v}, ${why} → update the set: ${how}; then a new session`,
     skillsRetired: (names, dangling) =>
-      `skills: retired from the set: ${names || "none"}; dangling links: ${dangling || "none"}; review manually — automatic cleanup runs only during catch-up`,
-    skillsRetiredChanged: (names) => `skills: retired, locally changed — left in place: ${names}`,
+      `skills: retired from the set: ${names || "none"}; dangling links: ${dangling || "none"}; the next catch-up or update takes them away`,
+    skillsEdited: (names) =>
+      `skills: changed on this machine — the bridge neither updates nor removes them: ${names}. To return to the release's text, remove the skill's directory and run update`,
+    skillsUnfinished: (command) =>
+      `skills: the last laying broke off — the next taking of a seat finishes it, or ${command}`,
+    skillsRecordBad: (path) =>
+      `skills: the record ${path} is unreadable — the bridge leaves the skills alone; remove the file, and the set has to be installed anew`,
     ocUnreadable: (file) => `OpenCode: ${file} is unreadable`,
     ocDisabled: (name, file) =>
       `OpenCode: the mcp entry "${name}" in ${file} leads to Iskron but is disabled — not in play`,

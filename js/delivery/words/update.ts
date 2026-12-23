@@ -1,7 +1,7 @@
 // Слова обновления поставки (граф @nks/nks-dev, узел #4509): перезапуск домашней
 // копией, отказ скачивания, строка отставания и ходы обновления скиллов по каналам.
 import type { Lang } from "../lang.ts";
-import { BRIDGE_NAME, HOME_DIR } from "../product.ts";
+import { BRIDGE_NAME, HOME_BRIDGE_FILE, HOME_DIR } from "../product.ts";
 
 export interface UpdateWords {
   reexecNewer: (homeVersion: string, version: string, path: string) => string;
@@ -57,7 +57,7 @@ export const UPDATE: Readonly<Record<Lang, UpdateWords>> = {
       `Полный порядок — свежий установщик ${setup} (кладёт update); по слову человека «обнови» исполни его.`,
     moveClaude: () => "/plugin marketplace update iskron, затем /reload-plugins",
     moveFlat: () =>
-      "повторный npx skills add iskron-ai/skills --all --global (приносит новые скиллы и освежает стоящие: npx skills update --global ходит только по lock-файлу и новых не приносит, снятое убирается руками — npx skills remove <имя> --global)",
+      `node ~/${HOME_DIR}/${HOME_BRIDGE_FILE} update (кладёт и скиллы: новые приносит, стоящие освежает, выбывшие снимает; мост делает то же сам при занятии места)`,
     movePi: () => "pi update git:github.com/iskron-ai/skills",
     moveCodex: () =>
       "codex plugin marketplace upgrade iskron, затем codex plugin remove iskron@iskron и codex plugin add iskron@iskron",
@@ -87,7 +87,7 @@ export const UPDATE: Readonly<Record<Lang, UpdateWords>> = {
       `The full order — the fresh installer ${setup} (update puts it); on the human's word "update" run it.`,
     moveClaude: () => "/plugin marketplace update iskron, then /reload-plugins",
     moveFlat: () =>
-      "repeat npx skills add iskron-ai/skills --all --global (it brings new skills and refreshes standing ones: npx skills update --global walks only the lock file and brings none, a dropped skill is removed by hand — npx skills remove <name> --global)",
+      `node ~/${HOME_DIR}/${HOME_BRIDGE_FILE} update (it lays the skills too: brings new ones, refreshes standing ones, takes retired ones away; the bridge does the same itself when a seat is taken)`,
     movePi: () => "pi update git:github.com/iskron-ai/skills",
     moveCodex: () =>
       "codex plugin marketplace upgrade iskron, then codex plugin remove iskron@iskron and codex plugin add iskron@iskron",
