@@ -1,7 +1,7 @@
 // The steps of `uninstall` (#14570, @nks/nks-dev): one thing taken away at a time, under the home
 // writer's lock, and told; bytes the person changed stay.
-import { readdirSync, rmdirSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readdirSync, realpathSync, rmdirSync, rmSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import { errorMessage } from "../bridge/errors.ts";
 import { opencodePluginPath } from "../bridge/homelay.ts";
@@ -92,17 +92,43 @@ export function partOf(path: string): string {
   return /[\\/]agents[\\/]/.test(path) ? "roles" : "path"; // the fish file is the rest
 }
 
+/** Where a file lies, whatever links its directory is reached by; the file's own link is not followed. */
+const placeOf = (path: string): string => join(realpathSync(dirname(path)), basename(path));
+
+/** Take away everything below dir but the files that stay; a directory goes only once it is empty. */
+function sweep(dir: string, stay: ReadonlySet<string>): void {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, e.name);
+    if (stay.has(path)) continue;
+    if (!e.isDirectory()) rmSync(path, { force: true });
+    else {
+      sweep(path, stay);
+      if (!readdirSync(path).length) rmdirSync(path);
+    }
+  }
+}
+
 /**
  * The sign-in and the state: everything of the home but what is the person's — a bridge file that
- * still stands, the files left as theirs — and the record that says so.
+ * still stands, the files left as theirs, at any depth — and the record that says so.
  */
 export function purgeHome(): Outcome {
-  const home = dirname(homeBridgePath());
   const kept = keptFiles();
-  const stay = new Set([homeBridgePath(), ...kept, ...(kept.length ? [homeLedgerPath()] : [])]);
-  for (const name of readdirSync(home))
-    if (!stay.has(join(home, name))) rmSync(join(home, name), { recursive: true, force: true });
+  const bridge = homeBridgePath();
+  const stay = [bridge, ...kept, ...(kept.length ? [homeLedgerPath()] : [])];
+  sweep(
+    realpathSync(dirname(bridge)),
+    new Set(stay.filter((p) => existsSync(dirname(p))).map(placeOf)),
+  );
   return "removed";
+}
+
+/** A directory that is not the home and not in it: --purge does not sweep it. */
+export function outsideHome(dir: string): boolean {
+  const home = dirname(homeBridgePath());
+  if (!existsSync(dir) || !existsSync(home)) return existsSync(dir);
+  const way = relative(realpathSync(home), realpathSync(dir));
+  return way === ".." || way.startsWith(`..${sep}`) || isAbsolute(way);
 }
 
 /** Directories nothing is left in; `levels` — how many up. */

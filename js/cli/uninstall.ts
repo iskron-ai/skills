@@ -11,7 +11,7 @@ import { envName, LANGS } from "../delivery/index.ts";
 import { homeBridgePath } from "../shared/home.ts";
 import { readHomeLedger } from "../shared/homeledger.ts";
 import { setLang } from "../shared/lang.ts";
-import { authDirFromEnv, defaultAuthDir } from "../shared/standings.ts";
+import { authDirFromEnv } from "../shared/standings.ts";
 import { REFUSAL, writerRefusal } from "./admission.ts";
 import { stopDaemon } from "./daemonstop.ts";
 import { EXIT, flagsOf, iw, type Reporter, reporter } from "./installsay.ts";
@@ -21,6 +21,7 @@ import {
   dropPathEdit,
   emptyDirs,
   nameKept,
+  outsideHome,
   partOf,
   purgeHome,
   take,
@@ -78,9 +79,10 @@ export async function uninstall(
     );
   }
   if (ok && o.purge) {
+    const elsewhere = outsideHome(authDir);
     ok = await take(say, "state", dirname(home), purgeHome);
     // A sign-in kept elsewhere by the variable: a directory of the person's choice is not swept.
-    if (authDir !== defaultAuthDir() && existsSync(authDir)) {
+    if (elsewhere) {
       ok = false;
       say.event("step", "state.failed", { path: authDir, needs: "person" });
       say.words(iw().notRemoved(authDir, envName("BRIDGE_AUTH_DIR")));

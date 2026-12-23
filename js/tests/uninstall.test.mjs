@@ -215,6 +215,66 @@ scene("--purge leaves what the same run named as the person's", async (s) => {
   }
 });
 
+// What was left to the person stays at any depth and under any name of its directory (#14654).
+for (const [what, auth, prepare] of [
+  ["a directory inside the home", (s) => s.at(".iskron-bridge", "alternate"), () => {}],
+  ["a place deeper than one level", (s) => s.at(".iskron-bridge", "a", "b", "c"), () => {}],
+  [
+    "a link that leads inside the home",
+    (s) => s.at("state"),
+    (s) => {
+      mkdirSync(s.at(".iskron-bridge", "real"), { recursive: true });
+      symlinkSync(s.at(".iskron-bridge", "real"), s.at("state"));
+    },
+  ],
+])
+  scene(`--purge, the sign-in kept in ${what}: the edited file there stays`, async (s) => {
+    prepare(s);
+    const dir = auth(s);
+    const env = { ISKRON_BRIDGE_AUTH_DIR: dir };
+    assert.equal((await s.install([], { env })).code, 0);
+    const setup = join(dir, "SETUP.md");
+    writeFileSync(setup, "my notes\n");
+    write(join(dir, "grant.json"), "{}");
+    write(join(dir, "standings", "x.key"), "k");
+    write(s.at(".iskron-bridge", "old", "deep", "state.json"), "{}");
+    for (let i = 0; i < 2; i++) {
+      const got = await uninstall(s, ["--purge"], { env });
+      assert.equal(existsSync(setup) && readFileSync(setup, "utf8"), "my notes\n", got.all);
+      assert.equal(got.code, 0, got.all);
+      assert.ok(codes(got).includes("setup.edited"), got.all);
+      assert.deepEqual(readdirSync(dir), ["SETUP.md"], "the state around it is gone");
+      const top = readdirSync(s.at(".iskron-bridge"));
+      assert.equal(top.length, 2, `the record and the way to the file only: ${top}`);
+      assert.ok(top.includes("install.json"));
+    }
+  });
+
+scene("--purge, a sign-in outside the home: nothing there goes but what was laid", async (s) => {
+  const auth = join(s.root, "auth");
+  const env = { ISKRON_BRIDGE_AUTH_DIR: auth };
+  await s.install([], { env });
+  writeFileSync(join(auth, "SETUP.md"), "my notes\n");
+  write(join(auth, "grant.json"), "{}");
+  for (let i = 0; i < 2; i++) {
+    const got = await uninstall(s, ["--purge"], { env });
+    assert.equal(got.code, 4, got.all);
+    assert.ok(codes(got).includes("setup.edited") && codes(got).includes("state.failed"));
+    assert.deepEqual(readdirSync(auth).sort(), ["SETUP.md", "grant.json"]);
+    assert.deepEqual(readdirSync(s.at(".iskron-bridge")), ["install.json"]);
+  }
+});
+
+scene("--purge follows no link out of the home", async (s) => {
+  await s.install();
+  write(join(s.root, "work", "notes.md"), "mine\n");
+  symlinkSync(join(s.root, "work"), s.at(".iskron-bridge", "work"));
+  const got = await uninstall(s, ["--purge"]);
+  assert.equal(got.code, 0, got.all);
+  assert.equal(readFileSync(join(s.root, "work", "notes.md"), "utf8"), "mine\n");
+  assert.equal(existsSync(s.at(".iskron-bridge")), false);
+});
+
 scene(
   "a command that cannot be removed keeps the bridge and the daemon for the repeat",
   async (s) => {
