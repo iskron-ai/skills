@@ -136,6 +136,29 @@ test(
   },
 );
 
+// Observed on LAB (OpenCode 2, PR #1139): the first session of a folder is created before the plugin
+// is loaded into it, so no session.created is heard.
+test("a root whose creation was not heard reads the rules too; one with a past does not", async (t) => {
+  const s = await setup(t);
+  const project = realpathSync(s.cwd);
+  writeAgents(project);
+  await s.fake.control({
+    mind: { rules: [{ seq: 31, name: "Итог — одной строкой", body: "Тело правила" }] },
+  });
+  const oc = await rootPlugin(s, project, {}, [{ id: "early" }, { id: "old" }]);
+  try {
+    const first = await oc.turn("early", "go");
+    assert.ok(first.system.includes(BLOCK), `${first.system}\n${oc.said()}`);
+    oc.priorContext("old", [
+      { id: "m1", type: "user", text: "было" },
+      { id: "m2", type: "assistant" },
+    ]);
+    assert.ok(!(await oc.turn("old", "дальше")).system.includes(MARK));
+  } finally {
+    await oc.stop();
+  }
+});
+
 // The bridge lays what it could not give now with a later tool answer: the return is not held.
 test("a compaction whose rules the bridge did not give still returns the role", async () => {
   const { files, env } = lay("compact-refused");

@@ -29,7 +29,7 @@ import { teller } from "./leaddoors.ts";
 import { channelEnds } from "./leadends.ts";
 import { leadsOf } from "./leadframes.ts";
 import { guardMcpEntries } from "./mcp-entries.ts";
-import { armCompaction, createRulesReader } from "./mindslice.ts";
+import { armCompaction, createRulesReader, justBegun } from "./mindslice.ts";
 import { annotate } from "./notice.ts";
 import { createOnboardStart } from "./onboardstart.ts";
 import { createPulseFeed } from "./pulse.ts";
@@ -68,10 +68,8 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   // Root sessions, their parents and when each was seen (sessionroots.ts).
   const { roots, seen, parents, rootOf, freshestRoot } = createRoots(ctx);
   const createdHere = new Set<string>();
-  const spawnStarts = createSpawnStarts(
-    (sessionID) => ctx.session.context({ sessionID } as any),
-    (word) => say(word, "error"),
-  );
+  const history = async (sessionID: string) => ctx.session.context({ sessionID } as any);
+  const spawnStarts = createSpawnStarts(history, (word) => say(word, "error"));
   // Each half under its own try: a failed one takes neither the other nor the plugin's load.
   let onChannel: (session: string | null, params: unknown, child?: boolean) => void = () => {};
   let ch: ReturnType<typeof setupChannel> | null = null;
@@ -244,7 +242,8 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         // Raised for an invite: the case it was taken for, by the delivery, not the brief (#10043).
         ready.put(spawnStarts.taken(sid, half.collabOnly() || rites.collabOnly(sid)));
         // A service seating's stand was not read by the model; its rules go beside it.
-        if (start.length && createdHere.has(sid)) ready.put(await (rulesOf(sid) ?? null));
+        if (start.length && (await justBegun(sid, createdHere, history)))
+          ready.put(await (rulesOf(sid) ?? null));
         spawnStarts.guard(sid);
         if (root) await st.personSaid(p, launch, closed(sid), half.bridgeOf(sid), ready.ride);
       } catch (e) {

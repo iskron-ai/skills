@@ -75,7 +75,8 @@ test(
       const pair = { invite: 7, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
       const text = `iskron/spawned_for: ${JSON.stringify(pair)}\nstart @nks/nks-dev #931 дело №3952`;
       await oc.turn("spawn-root", text);
-      assert.deepEqual(oc.contextCalls, ["spawn-root"]);
+      // Once by the admission, once by the start: its creation was not heard (mindslice.ts).
+      assert.deepEqual(oc.contextCalls, ["spawn-root", "spawn-root"]);
       const calls = s.fake.state.calls.filter((c) => c.name === "iskron_channel");
       const regs = calls.filter((c) => c.arguments.action === "register");
       assert.ok(regs.length);
@@ -354,7 +355,7 @@ test("spawned_for admission historical prompt without marker stays ordinary", T,
   try {
     const r = await oc.turn("existing", "ordinary historical prompt");
     assert.equal(r.atRequest.seats.length, 1);
-    assert.deepEqual(oc.contextCalls, []);
+    assert.deepEqual(oc.contextCalls, ["existing"], "the start's look alone, no admission");
   } finally {
     await oc.stop();
   }

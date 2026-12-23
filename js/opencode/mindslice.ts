@@ -64,3 +64,18 @@ export function createRulesReader(
     );
   };
 }
+
+/**
+ * Has the session just begun? Seen created here — yes. The first one of a folder is created before
+ * OpenCode loads the plugin into it, so its birth is not heard: no answer of the model yet is the
+ * same. A session with a past keeps its rules in its context (#11351); unreadable — not new.
+ */
+export async function justBegun(
+  session: string,
+  created: ReadonlySet<string>,
+  history: (session: string) => Promise<unknown>,
+): Promise<boolean> {
+  if (created.has(session)) return true;
+  const past = await history(session).catch(() => null);
+  return Array.isArray(past) && !past.some((m: { type?: unknown }) => m?.type === "assistant");
+}
