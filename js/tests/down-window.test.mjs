@@ -10,8 +10,9 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -277,11 +278,11 @@ test("a down server is ONE window for the whole machine: the other bridges answe
 });
 
 test("when the window's time is up exactly ONE knock goes out for the whole machine, and its failure steps the ladder", async (t) => {
-  await machine(t, async ({ door, seat }) => {
+  await machine(t, async ({ door, dir, seat }) => {
     const [a, b] = [await seat(), await seat()];
-    await door.set("down", { retryAfter: 1 });
+    await door.set("down", { retryAfter: 30 }); // no load outlasts the window a failed probe opens
     await a.call("tools/call", 2, ORIENT); // opens the window
-    await pause(1100); // its time is up
+    lapse(dir); // its time is up
     const knocked = sessionKnocks(door);
     const answers = await Promise.all([
       a.call("tools/call", 3, ORIENT),
@@ -309,7 +310,7 @@ test("when the window's time is up exactly ONE knock goes out for the whole mach
     assert.equal(sessionKnocks(door) - knocked, 1, "and nothing else is knocked");
 
     await door.set("open");
-    await pause(1100);
+    lapse(dir);
     for (const x of [a, b]) {
       const back = await x.call("tools/call", 5, ORIENT);
       assert.ok(
@@ -440,4 +441,46 @@ test("the window on disk: one probe at a time, an answer closes it, a failure st
   answered(again.knock);
   assert.equal(downRecord(dir), null, "any answer under 500 closes the window");
   assert.equal(admit().knock.probe, false, "and the next knock is free again");
+});
+
+// Two bridges read one lapsed window; the other's whole probe — knock, outcome, lock released —
+// fits between this one's read and its lock. The other runs inside the first link() of the
+// lock, so the order is exact and not a matter of load.
+test("a probe that ran between the read and the lock: its outcome is judged, no second probe goes", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-down-race-"));
+  const link = fs.linkSync;
+  const patch = (f) => {
+    fs.linkSync = f;
+    syncBuiltinESMExports();
+  };
+  t.after(() => {
+    patch(link);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const { readArgs, setConfig } = await import("../bridge/config.ts");
+  const { admit, answered, failed } = await window_();
+  setConfig(readArgs(["http://127.0.0.1:9/mcp", "--auth-dir", dir]));
+  const behind = (outcome) => {
+    let probed = null;
+    patch((...a) => {
+      patch(link);
+      const other = admit();
+      probed = other.knock?.probe;
+      outcome(other.knock);
+      return link(...a);
+    });
+    const gate = admit();
+    assert.equal(probed, true, "precondition: the other bridge's probe went in between");
+    return gate;
+  };
+  failed(admit().knock, 30_000);
+  lapse(dir);
+  const refused = behind((knock) => failed(knock, 30_000));
+  assert.equal(refused.refused, true, "the other's probe failed: no second one goes");
+  assert.ok(refused.waitMs > 20_000, `the wait is the new window's: ${refused.waitMs}ms`);
+  lapse(dir);
+  const free = behind(answered);
+  assert.equal(free.refused, false, "the other's probe was answered: the window is closed");
+  assert.equal(free.knock.probe, false, "and this knock is free, not a probe");
+  assert.deepEqual(readdirSync(dir), [], "neither the record nor the lock is left");
 });
