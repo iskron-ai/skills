@@ -127,6 +127,26 @@ for (const [kind, client] of HARNESSES)
     });
   });
 
+test("codex: a rule longer than its hook's cap still stops the call, and comes whole with the next answer", async (t) => {
+  const cwd = bound(t);
+  await withMux(async ({ fake, dir, session }) => {
+    const body = "M".repeat(9500);
+    fake.state.agentRecords = [rule(90, "merge", body)];
+    const of = caller("codex", dir, cwd);
+    await of("SessionStart");
+    const a = await session([], initOf("codex-mcp-client"));
+    assert.ok(!(await a.stand({ realm: "nks-dev", karta: 931, name: "long" })).error);
+    const merge = { command: "gh pr merge 7 --squash" };
+    const first = await of("PreToolUse", "Bash", merge);
+    assert.equal(first?.permissionDecision, "deny");
+    assert.match(first.permissionDecisionReason, /\(#90\)[\s\S]*прочти узел \S+ #90 целиком/);
+    assert.ok(Buffer.byteLength(first.permissionDecisionReason) < 10_000);
+    assert.equal(await of("PreToolUse", "Bash", merge), null, "stopped once");
+    const list = { name: "iskron_channel", arguments: { action: "list", realm: "nks-dev" } };
+    assert.ok(textOf(await a.rpc("tools/call", list)).includes(body), "the text is not lost");
+  });
+});
+
 test("one daemon, two servers: the same address and number are another graph's rule", async (t) => {
   const cwd = bound(t);
   const other = await startFakeNks({ pat: PAT });

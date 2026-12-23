@@ -26,14 +26,17 @@ export interface StageAsk {
   can: ReadonlySet<Stage>;
   given: Given;
   limit?: number;
+  /** The word stops a call: a record too long for it is named, so the call does not go without it. */
+  stops?: boolean;
   startKriya?: "body" | "name";
   /** Told of the sources the graph did not give whole. */
   onUnread?: (sources: Source[]) => void;
 }
 
 export interface StageWord {
+  /** Empty — nothing of what is left goes into a word of this size. */
   text: string;
-  /** To be noted as given once the word has gone into the turn; none — the word is empty. */
+  /** To be noted as given once the word has gone into the turn; a record only named is not here. */
   laid: AgentRecord[];
   /** How many of the stage wait for the next word. */
   left: number;
@@ -146,27 +149,25 @@ export function createFeed(store: AgentStore, now: () => number = Date.now): Fee
         const lead = own && !personal ? [W.personal()] : [];
         const body = byName && r.type === "kriya" ? head : `${head}\n${r.body}`.trimEnd();
         let text = [...lead, body].join("\n\n");
-        // Longer than any word of this size, and never cut (#13631): a narrow word leaves it to a
-        // wider one, the widest names it and sends to the node.
-        if (size(W.head(o.stage, 1)) + size(text) + 2 > limit) {
-          if (limit < WORD_BYTES) continue;
-          const long = W.tooLong(`${r.realm} #${r.seq}`, String(Math.ceil(size(r.body) / 1000)));
-          text = [...lead, `${head}\n${long}`].join("\n\n");
+        // Longer than any word of this size, and never cut (#13631): the widest word names it and
+        // sends to the node; a narrow one leaves it, not given yet, to a wider one.
+        const long = size(W.head(o.stage, 1)) + size(text) + 2 > limit;
+        const later = long && limit < WORD_BYTES;
+        if (later && !o.stops) continue;
+        if (long) {
+          const kb = String(Math.ceil(size(r.body) / 1000));
+          text = [...lead, `${head}\n${W.tooLong(`${r.realm} #${r.seq}`, kb)}`].join("\n\n");
         }
-        if (laid.length && bytes + size(text) + 2 > limit) break;
+        if (lines.length && bytes + size(text) + 2 > limit) break;
         lines.push(text);
-        laid.push(r);
+        if (!later) laid.push(r);
         bytes += size(text) + 2;
         personal ||= own;
       }
       const left = fresh.length - laid.length;
-      return {
-        text: [W.head(o.stage, laid.length), ...lines, ...(left ? [W.left(left)] : [])].join(
-          "\n\n",
-        ),
-        laid,
-        left,
-      };
+      const tail = left ? [W.left(left)] : [];
+      const text = [W.head(o.stage, lines.length), ...lines, ...tail].join("\n\n");
+      return { text: lines.length ? text : "", laid, left };
     },
   };
 }

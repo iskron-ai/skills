@@ -140,6 +140,7 @@ export interface Asked {
   cwd?: string | null;
   waitMs?: number;
   limit?: number;
+  stops?: boolean;
 }
 export interface Answered {
   word: StageWord | null;
@@ -172,6 +173,7 @@ export async function wordOf(a: Asked): Promise<Answered> {
       can: at ? told() : new Set<Stage>(["start"]),
       given: S.given,
       limit: a.limit,
+      stops: a.stops,
       onUnread: (s) => (sources = s),
     });
     const holons = sources.flatMap((s) => (s.kind === "mind" ? [] : (s.holon ?? [])));
@@ -189,7 +191,7 @@ export async function wordOf(a: Asked): Promise<Answered> {
   const got = await Promise.race([read().catch(() => none), late]);
   clearTimeout(timer);
   const left = got.word?.left ?? 0;
-  if (!got.word?.laid.length) got.word = null;
+  if (!got.word?.text) got.word = null;
   if (got.word) {
     S.given.note(got.word.laid);
     log(`stage ${a.stage}: ${got.word.laid.length} record(s) given, ${left} left`);

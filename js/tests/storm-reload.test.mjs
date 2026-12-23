@@ -20,7 +20,13 @@ test("an existing root's next request after a plugin reload does not read the sl
     ).length;
   const before = count();
   assert.ok(before > 0, "the new root read its slice");
-  const next = await rootPlugin(s, project, {}, [{ id: "root" }]);
+  // What OpenCode answers of a session with a past (observed on 2.2.5, rootseat-kit.mjs).
+  const context = [
+    { id: "m1", type: "user", text: "first" },
+    { id: "m2", type: "assistant" },
+    { id: "m3", type: "idle" },
+  ];
+  const next = await rootPlugin(s, project, {}, [{ id: "root", context }]);
   try {
     await next.turn("root", "after reload");
     assert.equal(count(), before);

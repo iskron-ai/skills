@@ -85,7 +85,13 @@ export async function stageOfHarness(c: StageCall): Promise<StageAnswer | null> 
       continue;
     }
     // Told after, a stage goes on giving what is left with each of its calls: nothing is stopped.
-    const { word } = await wordOf({ stage, cwd: c.cwd, waitMs: c.waitMs, limit: c.limit });
+    const { word } = await wordOf({
+      stage,
+      cwd: c.cwd,
+      waitMs: c.waitMs,
+      limit: c.limit,
+      stops: halt,
+    });
     if (!word) continue;
     S.halted.add(stage);
     const tail = halt ? W.halted() : stage === "edit" ? W.after() : W.late();
