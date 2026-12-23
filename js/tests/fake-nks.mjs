@@ -193,6 +193,7 @@ export async function startFakeNks(opts = {}) {
     listChangedSent: [], // метод каждого запроса, в чьём ответе ушло уведомление
     initSids: [], // Mcp-Session-Id каждого рукопожатия, как пришло (null — без заголовка)
     initAt: [], // мгновение каждого рукопожатия
+    initReleasedAt: null, // мгновение снятия init_hold, в тех же часах, что initAt
     registerAt: [], // мгновение каждого register места
     initDelayMs: 0,
     initRefuse: null,
@@ -1145,6 +1146,7 @@ export async function startFakeNks(opts = {}) {
       // Every handshake waits until the probe lets go (init_hold: false): which ones meet each other
       // at the bridge's return gate is the probe's choice, not the machine's speed.
       if ("init_hold" in patch && !patch.init_hold) {
+        if (st.initHold) st.initReleasedAt = Date.now(); // a repeat with nothing held keeps the moment
         st.initRelease?.();
         st.initHold = null;
       } else if (patch.init_hold) st.initHold ??= new Promise((r) => (st.initRelease = r));

@@ -43,7 +43,8 @@ const LOST = /upstream session lost — re-initializing transparently/g;
  * held until each session has come to the return gate (its «re-initializing» line in the
  * journal, logged in the same step as its entry to the gate) — so they meet there however slow
  * the machine. Returns { got, at, t0, released }: the answers, each one's time from the loss,
- * the loss's moment and the moment the handshakes were let go.
+ * the loss's moment and the moment the fake itself let the handshakes go — neither the way of
+ * the command to it nor of its answer back is in any count from there.
  */
 async function lostTogether({ fake, journal }, all) {
   const mark = journal().length;
@@ -60,10 +61,8 @@ async function lostTogether({ fake, journal }, all) {
     );
     const came = () => (journal().slice(mark).match(LOST)?.length ?? 0) >= all.length;
     await waitFor(`all ${all.length} sessions at the return gate`, came, 20_000);
-    // Taken before the word: the handshakes go before its answer comes back, however late that is.
-    const released = Date.now();
     await fake.control({ init_hold: false });
-    return { got: await going, at, t0, released };
+    return { got: await going, at, t0, released: fake.state.initReleasedAt };
   } finally {
     await fake.control({ init_hold: false });
   }
@@ -186,10 +185,13 @@ test("a call whose turn is under the limit waits and goes as before", async () =
   await withMux(
     async ({ fake, session, journal }) => {
       const all = await sessions(session, 2);
-      const { got, at, t0, released } = await lostTogether({ fake, journal }, all);
+      const inits = fake.state.initAt.length;
+      const { got, released } = await lostTogether({ fake, journal }, all);
       for (const r of got) assert.ok(ok(r), JSON.stringify(r));
-      // From the probe's outcome: the hold before it is the probe's, not the turn's.
-      const last = Math.max(...at) - (released - t0);
+      assert.equal(fake.state.initAt.length - inits, 2, "one initialize each");
+      // From the probe's outcome to the second's knock, both by the fake's clock: the hold before
+      // it is the probe's, not the turn's, and a slow answer after it is not the turn's either.
+      const last = Math.max(...fake.state.initAt.slice(inits)) - released;
       assert.ok(last >= 1900, `the second waited its turn: ${last} ms`);
     },
     { daemonEnv: { ISKRON_BRIDGE_RETURN_STEP_MS: "4000", ISKRON_BRIDGE_RETURN_DRAW: "0.5" } },
