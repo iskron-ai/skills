@@ -513,7 +513,7 @@ iskron orchestra on --realm @owner/slug \
 доступом; осторожный — ключом `permission_mode` в карточке. Карточка по умолчанию уже лежит — правь
 её, а не заводи вторую: из двух подходящих зов, не назвавший запускателя, берёт новейшую.
 
-Проверить сухой план без запуска: `node ~/.iskron-bridge/iskron-bridge.mjs orchestra step --dry-run --realm @owner/slug`; статус: `… orchestra status`. Чтобы разрешить сразу несколько харнесов (`opencode`, `agy`, `pi`, `claude`, `codex`) и моделей в одном запускателе, отредактируй JSON-карточку `slice:orchestra` в личном графе `mind` (скилл `minding`, справка `references/launcher.md`).
+Проверить сухой план без запуска: `node ~/.iskron-bridge/iskron-bridge.mjs orchestra step --dry-run --realm @owner/slug`; статус: `… orchestra status`. Чтобы разрешить сразу несколько харнесов (`opencode`, `agy`, `pi`, `claude`, `codex`) и моделей в одном запускателе, отредактируй JSON-карточку `slice:orchestra` в личном графе `mind` (скилл `minding`, справка `references/launcher.md`). Зов уже висит с отказом, а человек поправил карточку или добавил проект — мост вернётся к нему сам в пределах 10 минут; `iskron orchestra step` — сразу.
 
 **Путь токена — когда OAuth отсутствует, не может до тебя дотянуться или не
 проходит.** Сюда ведут два случая. Первый — структурный: браузера нет вовсе — CI,

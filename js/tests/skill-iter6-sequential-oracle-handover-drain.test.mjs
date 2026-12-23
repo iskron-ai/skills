@@ -787,7 +787,8 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
       },
       iskron_look: (msg) => {
         const id = String(msg.params?.arguments?.node_id ?? "");
-        lookIds.push(id);
+        // The bridge's own read of the holons above the folder (#14597) is not the oracle's.
+        if (!msg.params?.arguments?.breadcrumb) lookIds.push(id);
         if (id.replace(/^#/, "") === "13200") {
           return { isError: true, content: [{ type: "text", text: "Node #13200 not found" }] };
         }

@@ -4,7 +4,6 @@
 // once per compaction, none after session.compaction.failed, only for a session whose bridge
 // holds a seat, none for a stopped one. Fake bridge, stand-in context (opencode-kit.mjs);
 // ISKRON_OPENCODE_PLUGIN aims it at any copy.
-import "./opencode-compaction-read.mjs";
 
 import assert from "node:assert/strict";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";

@@ -66,8 +66,9 @@ async function unwatched(env, opts) {
 }
 
 /** A root seated and its child stood as a satellite, both through the real bridge. */
-async function pair(t, { stand = true, beforeSetup } = {}) {
+async function pair(t, { stand = true, beforeSetup, mind } = {}) {
   const { fake, cwd } = await scene(t);
+  if (mind) await fake.control({ mind });
   fake.state.tools = TOOLS;
   const rec = await plugin(
     {
@@ -144,11 +145,10 @@ test("a stood satellite's settings-tool call goes through its own bridge and mee
 });
 
 test("a satellite's compaction reads the human's rules by the root's bridge: no settings call on its own", async (t) => {
-  const { fake, rec } = await pair(t);
-  assert.ok(fake.state.capsHeaders.includes("graph,case"), "the child's bridge is a satellite");
-  await fake.control({
+  const { fake, rec } = await pair(t, {
     mind: { rules: [{ name: "Итог одной строкой", seq: 31, text: "Фрагмент правила" }] },
   });
+  assert.ok(fake.state.capsHeaders.includes("graph,case"), "the child's bridge is a satellite");
   await rec.context("child", "compaction");
   const system = await Promise.race([
     rec.context("child"),

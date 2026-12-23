@@ -1,36 +1,29 @@
-// The human's rules from mind in an OpenCode session (graph @nks/nks-dev: kriya #9817, outcome
-// #9816, risk #9818): a child launched with a case reads them in its launch word — taken from its
-// own stand answer, not from the launcher's brief; a seated session after a compaction reads them
-// in the first request's system, read by its own bridge as a service move; a root seated by its
-// cover reads them beside its seating word. Fake bridge (opencode-kit.mjs) and the real bridge
-// over the fake server (rootseat-kit.mjs); ISKRON_OPENCODE_PLUGIN aims it at any copy.
+// The rules of the start in an OpenCode session (graph @nks/nks-dev: kriya #9817, outcome #9816, risk
+// #9818, node #14597): a child launched with a case reads them in its launch word — taken from its own
+// stand answer, not from the launcher's brief; a seated session reads them after a compaction in the
+// first request's system, a root seated by its cover beside its seating word: the bridge composes
+// them, the plugin asks. Fake bridge (opencode-kit.mjs) and the real bridge over the fake server
+// (rootseat-kit.mjs); ISKRON_OPENCODE_PLUGIN aims it at any copy.
 import assert from "node:assert/strict";
 import { appendFileSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { MIND_SLICE } from "../delivery/index.ts";
+import { AGENT_RECORDS } from "../delivery/index.ts";
 import { plugin, SANDBOX, until } from "./opencode-kit.mjs";
 import { setup } from "./ownseat-kit.mjs";
 import { rootPlugin, writeAgents } from "./rootseat-kit.mjs";
 
 const FAKE_BRIDGE = join(dirname(fileURLToPath(import.meta.url)), "fake-bridge.mjs");
 const PLACE = { realm: "@nks/nks-dev", karta: "931", name: "host.repo.opus-5" };
-const W = MIND_SLICE.ru;
+const W = AGENT_RECORDS.ru;
 const MARK = W.mark();
 const BLOCK = [
-  W.head(1),
-  "  📌 Итог — одной строкой (#31) — Фрагмент правила",
-  W.foot(false, 100),
-].join("\n");
-const READINESS = "Вызывающая идентичность: @tester · handle @tester";
-const REALMS =
-  "Доступные графы (1) — адресуй их как @owner/slug:\n    @tester/mind  r204  mind · 2026-09-23";
-// The server's row of the live form: the arrow count and a mark before the description's fragment.
-const SEARCH =
-  "Найдено 1 узлов:\n  📌 Итог — одной строкой (#31, phenomenon, Pt/Va/Ad, v1) · стрелки 1→ 0← · принято — Фрагмент правила\n\n" +
-  '↳ Выбери один узел и иди по стрелкам: iskron_look(realm="mind", node_id="#31")';
+  W.head("start", 1),
+  W.personal(),
+  "📌 Итог — одной строкой (#31)\nТело правила",
+].join("\n\n");
 
 function lay(name, extra = {}) {
   const files = Object.fromEntries(
@@ -54,7 +47,7 @@ const sent = (file) =>
     .split("\n")
     .filter(Boolean)
     .map((l) => JSON.parse(l))
-    .filter((c) => c.name?.startsWith("iskron_"));
+    .filter((c) => c.name);
 
 test("a launched child reads the human's rules from its own stand answer, under its launch word", async () => {
   const { files, env } = lay("launch", {
@@ -82,21 +75,14 @@ test("a launched child reads the human's rules from its own stand answer, under 
       ),
       read,
     );
-    assert.match(
-      read,
-      /Личное: в дело правило приводи, только когда оно описывает это дело/,
-      "the rules carry the personal mark",
-    );
   } finally {
     await rec.stop();
   }
 });
 
-test("a seated session after a compaction reads the human's rules in the first request's system, by service calls of its bridge", async () => {
+test("a seated session after a compaction reads the human's rules in the first request's system, composed by its bridge", async () => {
   const { files, env } = lay("compact");
-  writeFileSync(`${files.reply}.iskron_me`, READINESS);
-  writeFileSync(`${files.reply}.iskron_realm`, REALMS);
-  writeFileSync(`${files.reply}.iskron_search`, SEARCH);
+  writeFileSync(`${files.reply}.stage`, BLOCK);
   const rec = await plugin(env);
   try {
     await until(() => rec.tools().has("iskron_channel"), "the server's tools", 8000);
@@ -112,23 +98,24 @@ test("a seated session after a compaction reads the human's rules in the first r
       for (const cb of rec.hooks[hook] ?? []) await cb(req);
       return req.system.map((p) => p.text).join("\n");
     };
-    assert.ok(!(await system("context")).includes(MARK), "no compaction — no rules");
+    assert.ok((await system("context")).includes(BLOCK), "seated: the start's rules");
+    const NEXT = BLOCK.replace("Тело правила", "Тело после сжатия");
+    writeFileSync(`${files.reply}.stage`, NEXT);
     const order = await system("compaction");
     assert.ok(!order.includes(MARK), "the compaction request itself gets no rules");
     const first = await system("context");
-    assert.ok(first.includes(BLOCK), first);
-    assert.ok(!(await system("context")).includes(MARK), "the next request — none");
-    const mind = sent(files.calls).filter((c) => c.name !== "iskron_channel");
+    assert.ok(first.includes(NEXT), first);
+    for (const n of [2, 3])
+      assert.equal(
+        (await system("context")).split(NEXT).length,
+        2,
+        `request ${n}: once, still there`,
+      );
+    const asked = sent(files.calls).filter((c) => c.name === "iskron/stage");
     assert.deepEqual(
-      mind.map((c) => c.name),
-      // The last read takes the rule's whole body by its number (#13631).
-      ["iskron_me", "iskron_realm", "iskron_search", "iskron_look"],
-    );
-    assert.equal(mind[2].arguments.realm, "@tester/mind");
-    assert.equal(mind[2].arguments.attrs_filter, "slice:agents,ways");
-    assert.ok(
-      mind.every((c) => String(c.id).startsWith("iskron-service-")),
-      "a service move, not the agent's work",
+      asked.map((c) => c.arguments.phase),
+      ["start", "start"],
+      "one question at the start and one after the compaction, no reads of its own",
     );
   } finally {
     await rec.stop();
@@ -143,7 +130,7 @@ test(
     const project = realpathSync(s.cwd);
     writeAgents(project);
     await s.fake.control({
-      mind: { rules: [{ seq: 31, name: "Итог — одной строкой", text: "Фрагмент правила" }] },
+      mind: { rules: [{ seq: 31, name: "Итог — одной строкой", body: "Тело правила" }] },
     });
     const oc = await rootPlugin(s, project);
     try {
@@ -156,11 +143,106 @@ test(
   },
 );
 
-test("the plugin uses strict production reads only for compaction and retries a refused read", async () => {
+// Observed on LAB (OpenCode 2, PR #1139): a system block lives for one request, the history does not
+// hold it; the first session of a folder is created before the plugin is loaded into it.
+test("a root keeps the start's rules in every request, its creation heard or not", async (t) => {
+  const s = await setup(t);
+  const project = realpathSync(s.cwd);
+  writeAgents(project);
+  await s.fake.control({
+    mind: { rules: [{ seq: 31, name: "Итог — одной строкой", body: "Тело правила" }] },
+  });
+  const oc = await rootPlugin(s, project, {}, [{ id: "early" }]);
+  try {
+    oc.create("heard");
+    for (const id of ["early", "heard"])
+      for (const n of [1, 2, 3]) {
+        const { system } = await oc.turn(id, `ход ${n}`);
+        assert.equal(system.split(BLOCK).length, 2, `${id}, request ${n}:\n${system}`);
+      }
+  } finally {
+    await oc.stop();
+  }
+});
+
+test("rules taken off before a compaction are gone after it; an ended session gets none", async () => {
+  const { files, env } = lay("withdrawn");
+  writeFileSync(`${files.reply}.stage`, BLOCK);
+  const rec = await plugin(env);
+  try {
+    await until(() => rec.tools().has("iskron_channel"), "the server's tools", 8000);
+    await rec.call("iskron_channel", { action: "connect" }, "s-w");
+    const pid = Number(readFileSync(files.log, "utf8").trim().split(/\s+/)[1]);
+    appendFileSync(
+      `${files.events}.${pid}`,
+      JSON.stringify({ kind: "held", automatic: false, key: "k-w", place: PLACE }) + "\n",
+    );
+    await until(() => rec.said().includes("мост держит место k-w"), "held");
+    assert.ok((await rec.context("s-w")).includes(BLOCK));
+    writeFileSync(`${files.reply}.stage`, "");
+    await rec.context("s-w", "compaction");
+    for (const n of [1, 2])
+      assert.ok(!(await rec.context("s-w")).includes(MARK), `request ${n} after the compaction`);
+    writeFileSync(`${files.reply}.stage`, BLOCK);
+    await rec.context("s-w", "compaction");
+    assert.ok((await rec.context("s-w")).includes(BLOCK));
+    rec.emit({ type: "session.archived", data: { sessionID: "s-w" } });
+    await new Promise((r) => setTimeout(r, 200));
+    assert.ok(!(await rec.context("s-w")).includes(MARK), "archived");
+  } finally {
+    await rec.stop();
+  }
+});
+
+test("a root back from the archive reads its rules anew, not those kept from before", async (t) => {
+  const s = await setup(t);
+  const project = realpathSync(s.cwd);
+  writeAgents(project);
+  await s.fake.control({ mind: { rules: [{ seq: 31, name: "Прежнее", body: "Снятое правило" }] } });
+  const oc = await rootPlugin(s, project);
+  try {
+    oc.create("back");
+    assert.match((await oc.turn("back", "go")).system, /Снятое правило/);
+    oc.archive("back", true);
+    await new Promise((r) => setTimeout(r, 300));
+    await s.fake.control({ mind: { rules: [] } });
+    oc.archive("back", false);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.doesNotMatch((await oc.turn("back", "again")).system, /Снятое правило/);
+  } finally {
+    await oc.stop();
+  }
+});
+
+// A bridge older than the plugin does not know the question (observed on LAB with 8.41.1).
+for (const [how, reply] of [
+  ["passes the question on", "__OLD__"],
+  ["refuses it", "__ERROR__Method not found"],
+])
+  test(`a bridge that does not know the question of the rules is named, once: ${how}`, async () => {
+    const { files, env } = lay(`old-bridge-${reply.length}`);
+    writeFileSync(`${files.reply}.stage`, reply);
+    const rec = await plugin(env);
+    try {
+      await until(() => rec.tools().has("iskron_channel"), "the server's tools", 8000);
+      await rec.call("iskron_channel", { action: "connect" }, "s-old");
+      const pid = Number(readFileSync(files.log, "utf8").trim().split(/\s+/)[1]);
+      appendFileSync(
+        `${files.events}.${pid}`,
+        JSON.stringify({ kind: "held", automatic: false, key: "k-old", place: PLACE }) + "\n",
+      );
+      await until(() => rec.said().includes("мост держит место k-old"), "held");
+      assert.ok((await rec.context("s-old")).includes(W.noAnswer()));
+      assert.ok(!(await rec.context("s-old")).includes(W.noAnswer()));
+    } finally {
+      await rec.stop();
+    }
+  });
+
+// The bridge lays what it could not give now with a later tool answer: the return is not held.
+test("a compaction whose rules the bridge did not give still returns the role", async () => {
   const { files, env } = lay("compact-refused");
-  writeFileSync(`${files.reply}.iskron_me`, "__ERROR__READ_REFUSED");
-  writeFileSync(`${files.reply}.iskron_realm`, REALMS);
-  writeFileSync(`${files.reply}.iskron_search`, SEARCH);
+  writeFileSync(`${files.reply}.stage`, "__ERROR__READ_REFUSED");
   const rec = await plugin(env);
   try {
     await until(() => rec.tools().has("iskron_channel"), "the server's tools", 8000);
@@ -176,24 +258,16 @@ test("the plugin uses strict production reads only for compaction and retries a 
     };
     await run("compaction", { sessionID: "s-refused", system: [] });
     const first = { sessionID: "s-refused", system: [], messages: [] };
-    await assert.rejects(run("context", first), /READ_REFUSED/);
-    assert.deepEqual(first.system, []);
-    writeFileSync(`${files.reply}.iskron_me`, READINESS);
-    const retry = { sessionID: "s-refused", system: [], messages: [] };
-    await run("context", retry);
-    assert.ok(retry.system.some((p) => p.text.includes(BLOCK)));
-    assert.deepEqual(
-      sent(files.calls)
-        .filter((c) => c.name !== "iskron_channel")
-        .map((c) => c.name),
-      ["iskron_me", "iskron_me", "iskron_realm", "iskron_search", "iskron_look"],
-    );
+    await run("context", first);
+    const text = first.system.map((p) => p.text).join("\n");
+    assert.match(text, /контекст сжат/);
+    assert.ok(!text.includes(MARK), text);
   } finally {
     await rec.stop();
   }
 });
 
-test("a root start keeps a refused production mind read as a soft diagnostic", async (t) => {
+test("a root start names the human's graph it could not read", async (t) => {
   const s = await setup(t);
   const project = realpathSync(s.cwd);
   writeAgents(project);
@@ -202,7 +276,7 @@ test("a root start keeps a refused production mind read as a soft diagnostic", a
   try {
     oc.create("soft-root");
     const r = await oc.turn("soft-root", "go");
-    assert.ok(r.system.includes(W.unread("READ_REFUSED")), `${r.system}\n${oc.said()}`);
+    assert.ok(r.system.includes(W.unread("", true)), `${r.system}\n${oc.said()}`);
   } finally {
     await oc.stop();
   }
