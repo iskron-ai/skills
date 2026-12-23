@@ -743,7 +743,8 @@ test("BB wake: a soft graph question waits for the next arm", async () => {
     await roundTrip();
     await waitFor("graph delivery mark", () => seenText(dir).includes("bb-soft-graph"), 2000);
     assert.equal(tells().length, 1);
-    assert.match(tells()[0].msg, /"vimarsha_seq":5829/);
+    assert.match(tells()[0].msg, /❔ (вимарша|vimarsha) #5829 /);
+    assert.doesNotMatch(tells()[0].msg, /"vimarsha_seq"/, "one readable line, not raw JSON");
     assert.equal(tells()[0].mode, "queue");
   });
 });

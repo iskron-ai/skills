@@ -362,6 +362,7 @@ function fakeCtx({
 }
 
 const ENV_KEYS = [
+  "BB_THREAD_ID",
   "ISKRON_BRIDGE_PATH",
   "ISKRON_OPENCODE_CLIENT_PID",
   "ISKRON_MCP_HANDSHAKE_MS",

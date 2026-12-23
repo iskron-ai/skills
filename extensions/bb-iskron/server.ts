@@ -211,10 +211,12 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
         ? `${rawPayload.slice(0, MAX_WAKE_CHARS)}\n\n[truncated ${rawPayload.length - MAX_WAKE_CHARS} chars]`
         : rawPayload;
 
+    // The bridge's layout opens with this head itself; a text of an older one gets it here.
     const header =
       binding.realm && binding.karta
-        ? `[iskron frame · ${binding.realm} · #${binding.karta} · ${binding.standingKey}]`
-        : `[iskron frame · ${binding.standingKey}]`;
+        ? `[iskron · ${binding.realm} · ${binding.name || binding.standingKey} (#${binding.karta})]`
+        : `[iskron · ${binding.standingKey}]`;
+    const text = clipped.startsWith("[iskron · ") ? clipped : `${header}\n\n${clipped}`;
 
     await bb.sdk.threads.send({
       threadId: binding.threadId,
@@ -222,7 +224,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
       input: [
         {
           type: "text",
-          text: `${header}\n\n${clipped}`,
+          text,
           mentions: [],
         },
       ],

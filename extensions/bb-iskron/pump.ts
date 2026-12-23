@@ -1,3 +1,4 @@
+import { joinTexts, textOf, type JoinWakes } from "./parts.ts";
 import type { WakeOutbox, WatchBinding } from "./watcher.ts";
 
 /** Retry schedule of a refused send; its last step is the cap (5 min). */
@@ -37,13 +38,13 @@ export function batches(held: readonly Held[], maxChars: number = MAX_WAKE_CHARS
   let size = 0;
   for (const h of held) {
     const last = out.at(-1);
-    const added = h.payload.length + 2;
-    if (last && size + added <= maxChars) {
+    const length = textOf(h.payload).length;
+    if (last && size + length + 2 <= maxChars) {
       last.push(h);
-      size += added;
+      size += length + 2;
     } else {
       out.push([h]);
-      size = h.payload.length;
+      size = length;
     }
   }
   return out;
@@ -54,6 +55,8 @@ export interface PumpOptions {
   binding: WatchBinding;
   /** Resolves when BB accepted the message (or the thread is gone); throws to keep its frames. */
   onWake: (binding: WatchBinding, payload: string) => Promise<void>;
+  /** One text of the kept wakes that go together (parts.ts). Absent — their texts in a row. */
+  join?: JoinWakes;
   /** Whether the thread takes a wake now; false holds the frames here. Absent — always. */
   ready?: (binding: WatchBinding) => Promise<boolean>;
   signal: AbortSignal;
@@ -137,8 +140,10 @@ export class DeliveryPump {
       try {
         const sent = await inLane(binding.threadId, async () => {
           if (signal.aborted || (ready && !(await ready(binding))) || signal.aborted) return false;
+          const text = await (this.o.join ?? joinTexts)(unit.map((h) => h.payload));
+          if (signal.aborted) return false;
           step.sending = true;
-          await onWake(binding, unit.map((h) => h.payload).join("\n\n"));
+          await onWake(binding, text);
           for (const h of unit) outbox.release(h.id);
           return true;
         });

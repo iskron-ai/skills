@@ -21,6 +21,9 @@ export const LOGGERS = { channel: `${PRODUCT}-channel`, bridge: BRIDGE_NAME } as
  */
 export const FRAME_MARK = `[${PRODUCT}]`;
 
+/** Начало шапки кадра, разложенного по секциям (shared/frame-layout.ts): она же метка поставки. */
+export const LAYOUT_HEAD = `[${PRODUCT} · `;
+
 /** Префикс внутренних id JSON-RPC моста и его клиентов — по нему мост узнаёт свои вызовы. */
 export const ID_PREFIX = `${PRODUCT}-`;
 
