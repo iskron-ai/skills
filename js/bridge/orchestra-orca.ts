@@ -4,7 +4,7 @@
 // `orca` is found on the daemon's PATH.
 import { execFile } from "node:child_process";
 
-import { answerCode, safeCode } from "./orchestra-orca-answer.ts";
+import { answerCode, answerObject, safeCode } from "./orchestra-orca-answer.ts";
 import { sshRepository } from "./orchestra-remote.ts";
 
 const FLAGS = ["agent", "worktree", "model", "prompt", "surface", "json"];
@@ -192,7 +192,7 @@ export function launchArgv(
  * kept unobserved. Anything else — no handle. */
 export function launchHandle(out: string): string | undefined {
   try {
-    const r = (JSON.parse(out) as { result?: Record<string, unknown> }).result ?? {};
+    const r = (answerObject(out)?.result as Record<string, unknown> | undefined) ?? {};
     for (const o of [r.outcome, (r.launch as { outcome?: unknown } | undefined)?.outcome]) {
       const x = o as { kind?: unknown; handle?: unknown } | undefined;
       if (x?.kind === "terminal" && typeof x.handle === "string" && x.handle) return x.handle;
@@ -209,7 +209,8 @@ export function launchHandle(out: string): string | undefined {
  * included (№4050 [74]; #9966). */
 function runtimeOf(out: string): string | undefined {
   try {
-    const id = (JSON.parse(out) as { _meta?: { runtimeId?: unknown } })._meta?.runtimeId;
+    const meta = answerObject(out)?._meta as { runtimeId?: unknown } | undefined;
+    const id = meta?.runtimeId;
     return typeof id === "string" && id ? id : undefined;
   } catch {
     return undefined;
@@ -306,6 +307,8 @@ export async function orcaLaunch(argv: string[]): Promise<
   return {
     outcome: "failed",
     why: code ? `launch_refused_${code}` : `launch_exit_${r.code}${detail ? ` (${detail})` : ""}`,
+    handle: launchHandle(r.out),
+    runtime: runtimeOf(r.out),
   };
 }
 

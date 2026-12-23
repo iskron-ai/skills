@@ -9,10 +9,9 @@ import { freshLife } from "./orchestra-own-slept.ts";
 import { homeLine, homeOf } from "./orchestra-raise-gates.ts";
 import { readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
 import { rememberRuns } from "./orchestra-runs-delta.ts";
+import { unlaunched } from "./orchestra-unlaunched.ts";
 
 const STARTUP_GRACE_MS = 15_000;
-/** Failed launches of one taken call that end it. */
-export const LAUNCH_TRIES = 3;
 
 interface ShownThread {
   id?: string;
@@ -40,30 +39,6 @@ function parseThread(raw: string): ShownThread | null {
   }
 }
 
-/** The launch did not happen: the taken call's row and tree stay, and the next tact launches the
- * row again (orchestra-bb-relaunch.ts) — the queue no longer hands a taken call out (#13826). */
-export function unlaunchedBb(
-  authDir: string,
-  runs: Record<string, Run>,
-  key: string,
-  why: string,
-  by?: { project: string; provider: string; bin?: string; unsure?: boolean },
-): string {
-  const run = runs[key];
-  const past = run.relaunch;
-  delete run.bb;
-  run.state = "preparing";
-  run.why = why;
-  const fails = (past?.fails ?? 0) + 1;
-  run.relaunch = {
-    ...(by ?? past ?? { project: "", provider: "" }),
-    fails,
-    taken: past?.taken ?? run.at,
-  };
-  writeRuns(authDir, runs);
-  return fails < LAUNCH_TRIES ? `${why}, retry` : why;
-}
-
 export async function launchBb(
   authDir: string,
   runs: Record<string, Run>,
@@ -76,7 +51,7 @@ export async function launchBb(
   const run = runs[key];
   const bin = bbBin(spec.bin);
   const by = { project, provider: spec.provider, ...(spec.bin ? { bin: spec.bin } : {}) };
-  if (!bin) return unlaunchedBb(authDir, runs, key, "bb_missing", by);
+  if (!bin) return unlaunched(authDir, runs, key, "bb_missing", by);
   // Persist run.bb before spawning so a fast agent stand inside run.worktree sees its pair at once.
   run.bb = { ...by, dispatched_at: new Date().toISOString() };
   writeRuns(authDir, runs);
@@ -132,6 +107,7 @@ export async function launchBb(
   }
   if (res.code === "timeout" || res.code === 0 || target.standing_id) {
     target.state = "ambiguity";
+    target.launch_unclear = true;
     target.why =
       res.code === "timeout"
         ? "bb_spawn_timeout"
@@ -145,7 +121,7 @@ export async function launchBb(
   // No thread for certain: the CLI did not start, bb was not reached, or bb refused the request.
   const sure =
     typeof res.code === "string" || /ECONNREFUSED|HTTP 4\d\d/.test(`${res.out}\n${res.err}`);
-  return unlaunchedBb(authDir, runs, key, `bb_spawn_failed_${res.code}`, {
+  return unlaunched(authDir, runs, key, `bb_spawn_failed_${res.code}`, {
     ...by,
     ...(sure ? {} : { unsure: true }),
   });

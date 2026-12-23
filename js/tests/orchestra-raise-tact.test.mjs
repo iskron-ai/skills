@@ -8,7 +8,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -56,8 +55,8 @@ test("raise: the launch waits until Orca shows the new tree", async (t) => {
   assert.equal(o.launches().length, 1);
 });
 
-// The clean review of PR #754: an unseen tree held its call and a limit slot for good.
-test("raise: a tree Orca never shows is not launched in, freed, and the call is raised later", async (t) => {
+// The taken call is no longer returned by the queue: the retained row drives the retry.
+test("raise: an unseen tree retains the taken call for the next tact", async (t) => {
   const hide = join(mkdtempSync(join(tmpdir(), "iskron-hide-")), "hide");
   writeFileSync(hide, "");
   t.after(() => rmSync(dirname(hide), { recursive: true, force: true }));
@@ -67,14 +66,12 @@ test("raise: a tree Orca never shows is not launched in, freed, and the call is 
   await o.queue([invite(9, GOOD)]);
   const r = await o.step();
   assert.match(r.out, /invite 9: orca_tree_unseen, retry/, r.out);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`], undefined, "no row holds the slot");
+  const row = o.runs()[`${REALM}|${ROOM}|9`];
+  assert.equal(row.state, "preparing", "the taken call waits for a retry");
   assert.ok(shows(o).length >= 2, "asked more than once");
   assert.equal(o.launches().length, 0, "nothing launched");
-  assert.ok(
-    !existsSync(join(o.checkout, ".worktrees")) ||
-      readdirSync(join(o.checkout, ".worktrees")).length === 0,
-    "the tree is gone",
-  );
+  assert.ok(existsSync(row.worktree), "the tree remains for the retry");
+  await o.queue([]);
   rmSync(hide);
   const again = await o.step();
   assert.match(again.out, /invite 9: launched/, again.out);

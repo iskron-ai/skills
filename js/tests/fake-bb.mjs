@@ -285,6 +285,8 @@ if (argv[0] === "--worker") {
     prompt,
     leakedThreadEnv: Boolean(process.env.BB_THREAD_ID || process.env.BB_THREAD_TOKEN),
   });
+  if ((!control.spawn || control.spawn === "delay") && process.env.FAKE_BB_SPAWN_DELAY_MS)
+    await new Promise((resolve) => setTimeout(resolve, Number(process.env.FAKE_BB_SPAWN_DELAY_MS)));
   if (control.spawn === "lost") failJson("error", "fetch failed: socket hang up");
   if (control.spawn === "garbage") {
     process.stdout.write("not json\n");
