@@ -141,6 +141,7 @@ scene("install: a set without changes writes nothing at all", "5.1.0", async (s)
     const got = await install(s.home, source);
     assert.equal(got.code, 0, got.out);
     assert.deepEqual([got.json.written, got.json.removed, got.json.reread], [[], [], false]);
+    assert.equal(got.json.updated, false);
     assert.deepEqual(stamp(), before);
     assert.deepEqual(source.raw(), []);
   } finally {
@@ -464,6 +465,7 @@ scene("break: killed at any rename, the next run finishes the set", "5.1.0", asy
       const got = await install(s.home, s.source);
       assert.equal(got.code, 0, `${to.version} at rename ${n}: ${got.out}`);
       assert.deepEqual(got.json.edited, [], `at rename ${n} nothing is taken for an edit`);
+      assert.equal(got.json.reread, true, `${to.version} at rename ${n}: nobody was told yet`);
       assert.deepEqual(snapshot(s.root), laid(to), `${to.version} at rename ${n}`);
       assert.equal(ledger(s.home).version, to.version);
       assert.deepEqual(readdirSync(join(s.home, ".gemini/config/skills")).sort(), to.names);

@@ -1,6 +1,7 @@
 // Everything that puts skills into the home goes through here (#14570, @nks/nks-dev): the set
 // of one published release, only the skills whose tree differs, whole directories at a time.
 // Looking and downloading come first; the write (skillapply.ts) looks again under the lock.
+import { skillLedger } from "../shared/skillledger.ts";
 import { sharedSkillRoot } from "../shared/skillroots.ts";
 import { type Applied, apply, lookAt, newerStands } from "./skillapply.ts";
 import { pinnedSkillManifest } from "./skillcatchup-manifest.ts";
@@ -28,22 +29,23 @@ export async function laySkills(o: LayOptions): Promise<LayResult> {
   const root = sharedSkillRoot();
   realPlace(root);
   const signal = AbortSignal.timeout(o.timeoutMs ?? 300_000);
+  const record = (): string => JSON.stringify(skillLedger());
+  const asked = record(); // another writer's laying shows as a change of the record since here
   const manifest = await pinnedSkillManifest(o.version);
   const bytes = new Map<string, Buffer>();
-  let needed = false;
   for (let turn = 0; turn < 3; turn++) {
-    if (!newerStands(root, o.version)) {
-      const { plan } = lookAt(root, manifest);
-      needed ||= plan.write.length + plan.remove.length > 0;
-      await fetchSkills(root, manifest, plan.write, bytes, signal);
-    }
+    if (!newerStands(root, o.version))
+      await fetchSkills(root, manifest, lookAt(root, manifest).plan.write, bytes, signal);
+    let changed = false;
     const done = await asWriter(root, () => {
       if (o.allowed && !o.allowed()) throw new Error("stopped_by_owner");
+      changed = record() !== asked;
       return apply(root, { manifest, bytes }, o.platform ?? process.platform);
     });
     if (!done) continue;
-    const byOther = needed && !done.written.length && !done.removed.length && !done.edited.length;
-    return { root, version: o.version, ...done, byOther, reread: done.reread || byOther };
+    const byOther = changed && !done.updated;
+    const told = { updated: done.updated || byOther, reread: done.reread || byOther };
+    return { root, version: o.version, ...done, ...told, byOther };
   }
   throw new Error("set_changed_meanwhile");
 }

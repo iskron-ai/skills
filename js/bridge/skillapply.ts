@@ -28,6 +28,8 @@ export interface Applied {
   adopted: string[];
   /** Changed by the person: left as they are. */
   edited: string[];
+  /** The set changed and the agent was not told yet, whichever run moved the directories. */
+  updated: boolean;
   /** A text an agent reads differs from what stood here, or may: a broken laying was finished. */
   reread: boolean;
 }
@@ -61,7 +63,8 @@ export const newerStands = (root: string, version: string): boolean =>
 /** `release` null — take everything of ours away. null — the disk changed since the download. */
 export function apply(root: string, release: Release | null, platform: string): Applied | null {
   clearStages(root);
-  const done: Applied = { written: [], removed: [], adopted: [], edited: [], reread: false };
+  const lists = { written: [], removed: [], adopted: [], edited: [] };
+  const done: Applied = { ...lists, updated: false, reread: false };
   if (release && newerStands(root, release.manifest.version)) return done;
   const { ledger, legacy, plan } = lookAt(root, release?.manifest ?? null);
   const { skills } = plan;
@@ -96,8 +99,10 @@ export function apply(root: string, release: Release | null, platform: string): 
   }
   done.adopted = plan.adopted.filter((n) => !done.edited.includes(n));
   const moved = done.written.length + done.removed.length > 0;
-  // What a broken laying had already changed is unknown to the one that finishes it.
-  done.reread ||= moved && skillsUnfinished(ledger);
+  // Nobody was told of a broken laying, and what it had changed is unknown to the one that ends it.
+  const ended = skillsUnfinished(ledger);
+  done.updated = moved || ended;
+  done.reread ||= ended;
   const same = !moved && !done.adopted.length;
   // Level by content: the record keeps the release it names, and nothing is written.
   const keep = same && !done.edited.length && !!ledger?.version;

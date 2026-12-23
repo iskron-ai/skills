@@ -15,6 +15,7 @@ import {
   layLegacy,
   ledger,
   ledgerPath,
+  MANIFEST,
   newHome,
   OLDER,
   release,
@@ -217,6 +218,49 @@ test("seat: a laying begun and broken is finished even under a fresh bridge file
         write(join(root, "entry", "SKILL.md"), OLD.set.entry["SKILL.md"]);
       },
     },
+  );
+});
+
+test("seat: a laying broken after its last replacement is still told, once", async () => {
+  await seat(
+    [OLD, NOW],
+    async (s) => {
+      const before = snapshot(s.root);
+      assert.match(first(await s.stand()), /^SKILLS UPDATED.*reread the entry/);
+      assert.deepEqual(snapshot(s.root), before, "nothing was left to replace");
+      assert.equal(ledger(s.home).version, VERSION);
+      assert.doesNotMatch(first(await s.stand()), /SKILLS/, "finished and told: silent");
+    },
+    {
+      up: async ({ home, source }) => {
+        assert.equal((await install(home, source)).code, 0);
+        // Every directory is the new release's; the record still says "begun".
+        const record = ledger(home);
+        record.version = "";
+        for (const [name, r] of Object.entries(record.skills)) {
+          const next = { version: r.version, tree: r.tree };
+          Object.assign(r, { version: OLDER, tree: OLD.hashes[name] ?? r.tree, next });
+        }
+        writeFileSync(ledgerPath(home), JSON.stringify(record));
+      },
+    },
+  );
+});
+
+test("seat: a set another process laid while this one asked for the release is told too", async () => {
+  await seat(
+    [OLD, NOW],
+    async (s) => {
+      let asked = false;
+      s.source.before = async (url) => {
+        if (!url.endsWith(MANIFEST) || asked) return;
+        asked = true;
+        assert.equal((await install(s.home, s.source)).code, 0);
+      };
+      assert.match(first(await s.stand()), /^SKILLS UPDATED.*reread the entry/);
+      assert.equal(asked, true);
+    },
+    { up: legacy },
   );
 });
 

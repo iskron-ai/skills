@@ -94,7 +94,7 @@ async function catchUp(root: string, before: string): Promise<string | null> {
       timeoutMs: Number(process.env[envName("SKILLS_UPDATE_TIMEOUT_MS")]) || CATCHUP_MS,
       allowed: () => !stoppedDuring(stops),
     });
-    if (!done.written.length && !done.removed.length && !done.byOther) return null;
+    if (!done.updated) return null;
     installedSkills({}, true); // queue the existing metadata refresh, not a second register path
     // stand/resume own the serialization queue: enqueue, do not await it from inside itself.
     void refreshSkills();
