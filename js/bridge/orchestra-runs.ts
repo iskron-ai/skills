@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import { seamRunDir } from "../shared/seam-entrance.ts";
+import { seamRunDir, takeFileLock } from "../shared/seam-entrance.ts";
 import { processEnd } from "./orchestra-process-end.ts";
 import { markEnds } from "./orchestra-run-end.ts";
 import type { Run, RunState } from "./orchestra-run-types.ts";
@@ -50,6 +50,27 @@ export interface CloneRow {
 }
 
 const file = (authDir: string): string => join(seamRunDir(authDir), "orchestra-runs.json");
+
+const LOCK_STALE_MS = 5_000;
+const LOCK_PAUSE = new Int32Array(new SharedArrayBuffer(4));
+
+/** One read-merge-write of the registry at a time across processes (#14533): a daemon leaving for
+ * its successor and a full bridge past the daemon write it too. Held for a few milliseconds; a
+ * holder that died, or a lock the filesystem refuses, never keeps a run from being recorded. */
+function locked<T>(authDir: string, act: () => T): T {
+  mkdirSync(seamRunDir(authDir), { recursive: true, mode: 0o700 });
+  const until = Date.now() + 2 * LOCK_STALE_MS;
+  let lock = takeFileLock(`${file(authDir)}.lock`, LOCK_STALE_MS);
+  while (!lock.held && !lock.fault && Date.now() < until) {
+    Atomics.wait(LOCK_PAUSE, 0, 0, 5);
+    lock = takeFileLock(`${file(authDir)}.lock`, LOCK_STALE_MS);
+  }
+  try {
+    return act();
+  } finally {
+    if (lock.held) lock.release();
+  }
+}
 
 function readFile(authDir: string): {
   runs: Record<string, Run>;
@@ -124,23 +145,27 @@ export function syncClosed(runs: Record<string, Run>, latest: Record<string, Run
 /** Patch only this still-current Run, synchronously against the latest registry, before ack.
  * `by` — the daemon's own confirmed close (orchestra-process-end.ts). */
 export function recordRunClosed(authDir: string, key: string, expected: Run, by?: string): boolean {
-  const f = readFile(authDir);
-  const r = f.runs[key];
-  if (!r || !LIVE.includes(r.state) || runIdentity(r) !== runIdentity(expected)) return false;
-  r.closed = "client_exited";
-  const at = new Date().toISOString();
-  if (r.exec) r.exec.exit = at;
-  if (r.tree) r.tree.exit = at;
-  r.process_end ??= processEnd(r, at, by);
-  writeFile(authDir, f);
-  return true;
+  return locked(authDir, () => {
+    const f = readFile(authDir);
+    const r = f.runs[key];
+    if (!r || !LIVE.includes(r.state) || runIdentity(r) !== runIdentity(expected)) return false;
+    r.closed = "client_exited";
+    const at = new Date().toISOString();
+    if (r.exec) r.exec.exit = at;
+    if (r.tree) r.tree.exit = at;
+    r.process_end ??= processEnd(r, at, by);
+    writeFile(authDir, f);
+    return true;
+  });
 }
 
 export function writeRuns(authDir: string, runs: Record<string, Run>): void {
   markEnds(runs);
-  const f = readFile(authDir);
-  syncClosed(runs, f.runs);
-  writeFile(authDir, { runs: mergeRuns(authDir, runs, f.runs), clones: f.clones });
+  locked(authDir, () => {
+    const f = readFile(authDir);
+    syncClosed(runs, f.runs);
+    writeFile(authDir, { runs: mergeRuns(authDir, runs, f.runs), clones: f.clones });
+  });
   rememberRuns(authDir, runs, true);
 }
 
@@ -148,8 +173,10 @@ export const readClones = (authDir: string): Record<string, CloneRow> => readFil
 
 /** One clone row set, or dropped with null; the runs on disk stay as they lie. */
 export function writeClone(authDir: string, repository: string, row: CloneRow | null): void {
-  const f = readFile(authDir);
-  if (row) f.clones[repository] = row;
-  else delete f.clones[repository];
-  writeFile(authDir, f);
+  locked(authDir, () => {
+    const f = readFile(authDir);
+    if (row) f.clones[repository] = row;
+    else delete f.clones[repository];
+    writeFile(authDir, f);
+  });
 }
