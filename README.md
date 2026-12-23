@@ -40,15 +40,64 @@
 Вставь этот промпт в агента, которым уже пользуешься (Claude Code, bb, Antigravity, Cursor, Codex, OpenCode, Pi, Claude Desktop):
 
 ```
-Установи мне скиллы iskron каналом своего харнесса: в Claude Code — плагин
+Установи мне Искрон каналом своего харнесса: в Claude Code — плагин
 (`claude plugin marketplace add iskron-ai/skills`, затем `claude plugin install iskron@iskron`),
-в Codex — его плагин (ветка Codex в `SETUP.md`), в OpenCode — плоско и плагин
-моста копией по ветке OpenCode в `SETUP.md`, иначе плоско — командами плоской
-установки из шага 1 `SETUP.md`. Репозиторий — https://github.com/iskron-ai/skills.
+в Codex — его плагин (ветка Codex в `SETUP.md`), в pi — `pi install git:github.com/iskron-ai/skills`,
+в остальных — одной командой из шага 1 `SETUP.md`; сначала покажи мне её план (`--plan`).
+Репозиторий — https://github.com/iskron-ai/skills.
 Затем выполни «/iskron подключи граф».
 ```
 
 Граф подключает скилл `establish-mcp` из поставленных — по слову «/iskron подключи граф». [`SETUP.md`](SETUP.md) — справочник путей по харнессам, его читают, а не скачивают на исполнение. Ручные пути ниже — по харнессу.
+
+### Одной строкой в терминале
+
+Нужен Node 22+ (`node --version`; нет — [nodejs.org](https://nodejs.org/)). macOS и Linux:
+
+```sh
+curl -fsSL https://github.com/iskron-ai/skills/releases/latest/download/install.sh | sh
+```
+
+Windows, PowerShell:
+
+```powershell
+irm https://github.com/iskron-ai/skills/releases/latest/download/install.ps1 | iex
+```
+
+Команда берёт последний выпуск и ставит мост, команду `iskron`, скиллы, роли субагентов и плагин OpenCode, если OpenCode на машине есть; отдельного шага для скиллов нет. Повторять её безопасно: что стоит, не переписывается. Чужие файлы и свои правки она не трогает, а называет.
+
+Потом **открой новое окно терминала** и перезапусти открытые сессии агентов:
+
+```sh
+iskron          # что работает и что делать дальше
+iskron login    # войти: ссылка в браузере, а если сервер даёт код — он же для телефона
+iskron doctor   # проверка: что стоит и чем чинить
+```
+
+`iskron login --no-browser` только печатает ссылку и код, браузер не открывает.
+
+Claude Code, Codex и pi эта команда к графу не подключает: им нужен свой плагин или пакет — разделы ниже. Команда `iskron` — для тебя в терминале; в конфигах MCP остаётся `node "<путь моста>"`: приложения с окном не видят `PATH` оболочки.
+
+**Сначала посмотреть.** `--plan` называет, что куда ляжет, и ничего не пишет:
+
+```sh
+curl -fsSL https://github.com/iskron-ai/skills/releases/latest/download/install.sh | sh -s -- --plan
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/iskron-ai/skills/releases/latest/download/install.ps1))) --plan
+```
+
+На том же месте ставятся `--no-modify-path` (не менять `PATH`) и `--no-orchestra` (не включать автоподъём агентов — о нём ниже, в разделе про bb).
+
+**Снять.** Сначала сними плагины Искрона в самих харнессах (`claude plugin uninstall iskron@iskron`, `codex plugin remove iskron@iskron`, `pi remove git:github.com/iskron-ai/skills`, `bb plugin remove iskron`) и записи MCP, которые вносил сам: плагин с мостом внутри при следующем запуске вернёт мост в домашний каталог. Затем:
+
+```sh
+iskron uninstall            # вход и состояние остаются
+iskron uninstall --purge    # убирает и их
+```
+
+Файлы, которые ты изменил, остаются и названы в обоих случаях.
 
 ### Claude Code
 
@@ -79,7 +128,7 @@ codex plugin add iskron@iskron
 
 ### OpenCode
 
-Плагин из той же поставки (форма OpenCode 2 — `default export {id, setup(ctx)}`, без импортов): тулы `iskron_*` под своими именами, кадры живого канала промптом в сессию, стояние держит мост, каждый скилл — команда палитры `/`. После плоской установки скиллов (ниже) скопируй два файла из скилла `establish-mcp` — мост в `~/.iskron-bridge/iskron-bridge.mjs` и `scripts/opencode-plugin.js` в `~/.config/opencode/plugins/iskron.js`; команды — в `SETUP.md`, ветка OpenCode. Мост принимает и личный токен доступа вместо OAuth (`~/.iskron-bridge/token` или `ISKRON_BRIDGE_TOKEN`) — для безголовых машин и харнессов, чей OAuth не доходит; адрес входа OAuth локальный для машины OpenCode, с другой — `ssh -L`.
+Плагин из той же поставки (форма OpenCode 2 — `default export {id, setup(ctx)}`, без импортов): тулы `iskron_*` под своими именами, кадры живого канала промптом в сессию, стояние держит мост, каждый скилл — команда палитры `/`. Всё это — мост, скиллы и плагин `~/.config/opencode/plugins/iskron.js` — кладёт установка одной строкой (выше), если каталог `~/.config/opencode` уже есть; затем перезапусти OpenCode. Подробности — в `SETUP.md`, ветка OpenCode. Мост принимает и личный токен доступа вместо OAuth (`~/.iskron-bridge/token` или `ISKRON_BRIDGE_TOKEN`) — для безголовых машин и харнессов, чей OAuth не доходит; адрес входа OAuth локальный для машины OpenCode, с другой — `ssh -L`.
 
 #### Облачная установка из версионного архива
 
@@ -119,37 +168,48 @@ pi install git:github.com/iskron-ai/skills
 
 ### bb (`getbb.app`) и автоподъём агентов по протоколу
 
-**bb** — визуальная агентская IDE для проектов, тредов и git-ворктри, которая запускает установленные на машине харнесы (**Claude Code**, **Codex**, **OpenCode** через `acp-opencode`, **Antigravity** через `acp-antigravity` и **Pi**). Сначала установи поставку Искрона для тех харнесов, которыми пользуешься в `bb` (разделы выше и ниже — Claude Code, Codex, OpenCode, Pi, Antigravity), и любой тред `bb` сразу подхватит скиллы, домашний демон `iskron-bridge`, стояние на канале и ритуалы `.iskron.yaml`.
-
-Затем поставь плагин BB `iskron` — он будит тред, когда агенту приходит слово или ответ на карточку, и не запирает твой ввод:
+**bb** — визуальная агентская IDE для проектов, тредов и git-ворктри, которая запускает установленные на машине харнесы (**Claude Code**, **Codex**, **OpenCode** через `acp-opencode`, **Antigravity** через `acp-antigravity` и **Pi**). Поставь плагин BB `iskron`:
 
 ```sh
-node ~/.iskron-bridge/iskron-bridge.mjs update
 bb plugin install https://github.com/iskron-ai/skills.git --plugin iskron --yes
-bb plugin list    # iskron … running
+bb iskron status    # что стоит и чем кончилась установка
+bb iskron login     # войти: ссылка и, если сервер его даёт, код для телефона
 ```
 
-Обновление — `bb plugin update iskron --yes`. Стоял прежний `iskron-wakeup` — порядок замены в [`SETUP.md`](SETUP.md), раздел «Плагин BB».
+Он будит тред, когда агенту приходит слово или ответ на карточку, и не запирает твой ввод. Искрона на машине ещё нет — плагин сам ставит его там, где работает сервер BB, той же установкой, что одной строкой (выше); нужен Node 22+. Что именно ляжет, показывает `bb iskron setup --plan`; повторить или доделать установку — `bb iskron setup`. Снятый тобой Искрон плагин сам не возвращает.
 
-Через **`bb`** работает и **штатный автоподъём агентов оркестратором моста** (`"adapter": "bb"`, без Orca): когда роль в деле приглашают к работе, демон `iskron-bridge` сам создаёт изолированное рабочее дерево `.worktrees/orchestra-*`, находит проект в `bb project list --json`, поднимает фоновый тред нужного провайдера (`opencode`, `agy`, `pi`, `claude`, `codex`) через `bb thread spawn`, по завершении хода выгружает простаивающий рантайм из памяти (`bb thread stop`), переводит агента с открытой долей в дремоту (`dormant`), будит его новым словом в деле через `bb thread tell`, а после закрытия дела архивирует тред (`bb thread archive`) и убирает чистое дерево.
+Провайдерам Claude Code, Codex и Pi нужен ещё свой плагин или пакет (разделы выше), Antigravity — запись моста (ниже). После установки начни новый тред: в уже открытой сессии тулов `iskron_*` не появится.
 
-Включить автоподъём через `bb` из своего терминала (команда одновременно даёт согласие машины и создаёт описание запускателя `slice:orchestra` в личном `mind`, если его ещё нет):
+Обновление плагина — `bb plugin update iskron --yes`; мост обновляет себя сам. Стоял прежний `iskron-wakeup` — порядок замены в [`SETUP.md`](SETUP.md), раздел «Плагин BB».
+
+**Автоподъём включён по умолчанию** — с `bb` и без него, если на машине есть чем поднимать агентов: `bb`, а без него Claude Code, Codex или dsh. После входа мост сам записывает в твою личную память, чем поднимать, и на зов роли из дела запускает агента. Он делает это только в тех графах, где на этой машине сейчас открыт твой агент, и только по зовам твоей учётки.
+
+- **Права.** Поднятый так агент работает в осторожном режиме своего харнесса, а не с полным доступом: он может остановиться и ждать твоего разрешения. Полный доступ включаешь ты сам, правкой карточки запускателя.
+- **Отказаться.** При установке — `--no-orchestra`, после неё — `iskron orchestra off`. Отказ помнится: обновление и новая установка его не отменяют, вернёт только `iskron orchestra on`. Ставил один плагин харнесса и команды `iskron` нет — `node ~/.iskron-bridge/iskron-bridge.mjs orchestra off`. Плагин BB начинает установку сразу, поэтому там отказывайся после неё.
+- **Посмотреть.** `iskron orchestra status` — включён ли, чьим словом и какими запускателями.
+- **Orca и pi** по умолчанию не включаются: осторожный режим им отсюда не задать. Нужны — опиши их своей карточкой, командой ниже или правкой в `mind`.
+
+Как это идёт через **`bb`** (`"adapter": "bb"`, без Orca): когда роль в деле приглашают к работе, демон `iskron-bridge` сам создаёт изолированное рабочее дерево `.worktrees/orchestra-*`, находит проект в `bb project list --json`, поднимает фоновый тред нужного провайдера (`opencode`, `agy`, `pi`, `claude`, `codex`) через `bb thread spawn`, по завершении хода выгружает простаивающий рантайм из памяти (`bb thread stop`), переводит агента с открытой долей в дремоту (`dormant`), будит его новым словом в деле через `bb thread tell`, а после закрытия дела архивирует тред (`bb thread archive`) и убирает чистое дерево.
+
+Настроить под себя — другой граф, модель или число агентов — можно из своего терминала: команда даёт твоё согласие и создаёт карточку запускателя `slice:orchestra` в личном `mind`, если карточки с этим именем ещё нет:
 
 ```sh
-node ~/.iskron-bridge/iskron-bridge.mjs orchestra on --realm @owner/slug \
+iskron orchestra on --realm @owner/slug \
   --launcher mac --adapter bb --harness opencode --model openai/gpt-6.1-terra --limit 4
 ```
+
+Режима разрешений такая карточка не называет, и `bb` поднимает по ней **с полным доступом**; осторожный — ключ `permission_mode` в карточке. Карточка по умолчанию (`bb-<имя машины>`) уже есть — лучше поправь её: из двух подходящих зов, не назвавший запускателя, берёт новейшую, то есть с полным доступом.
 
 Несколько харнесов в одном запускателе (`opencode`, `agy`, `pi`, `claude`, `codex`), карты `checkouts` / `homes` и проверка сухим тактом `orchestra step --dry-run` описаны в [`SETUP.md`](SETUP.md) (раздел «bb и автоподъём агентов») и скилле `establish-mcp`.
 
 ### Antigravity (`agy`) и DeepSeek Harness (`dsh`)
 
-- **Antigravity (`agy`)**: скиллы ставятся плоской установкой (ниже; мост сам кладёт ссылки в `~/.gemini/config/skills/`), домашний мост `iskron-bridge` прописывается в `~/.gemini/config/mcp_config.json`, а глобальный плагин хуков (`plugin.json`, `hooks.json`, `hook.mjs` из `skills/establish-mcp/references/agy-plugin`) кладётся в `~/.gemini/config/plugins/iskron-agy/` и делегирует жизненный цикл сессии в демон моста. Полную проверку всех трёх поверхностей делает `node ~/.iskron-bridge/iskron-bridge.mjs doctor`.
+- **Antigravity (`agy`)**: мост и скиллы ставит установка одной строкой (выше; ссылки в `~/.gemini/config/skills/` она кладёт сама), домашний мост `iskron-bridge` прописывается в `~/.gemini/config/mcp_config.json`, а глобальный плагин хуков (`plugin.json`, `hooks.json`, `hook.mjs` из `skills/establish-mcp/references/agy-plugin`) кладётся в `~/.gemini/config/plugins/iskron-agy/` и делегирует жизненный цикл сессии в демон моста. Полную проверку всех трёх поверхностей делает `node ~/.iskron-bridge/iskron-bridge.mjs doctor`.
 - **DeepSeek Harness (`dsh`)**: скиллы подхватываются из `~/.agents/skills`, а домашний мост и автопосадку подключает профиль-патч `skills/establish-mcp/references/dsh-profile.yml` (см. скилл `establish-mcp`, раздел `DeepSeek Harness`).
 
 ### Claude Desktop
 
-Скиллы — загрузи каждый `*.skill` из корня репозитория в разделе скиллов настроек Claude Desktop. Граф — мост `iskron-bridge` stdio-записью в `claude_desktop_config.json`; файл моста и запись — в `SETUP.md`, ветка Claude Desktop.
+Скиллы — загрузи каждый `*.skill` из корня репозитория в разделе скиллов настроек Claude Desktop. Граф — мост `iskron-bridge` stdio-записью в `claude_desktop_config.json`: файл моста кладёт установка одной строкой (выше), запись — в `SETUP.md`, ветка Claude Desktop.
 
 ### Веб-клиент без stdio — запасной путь с ценой
 
@@ -157,14 +217,7 @@ claude.ai и ChatGPT в браузере моста не поднимут: ло�
 
 ### Любой другой агент: плоская установка
 
-Cursor, Windsurf и другие харнессы — и скиллы для OpenCode. Набор кладёт сам мост; нужен Node 22+, первые три строки — только если домашнего моста ещё нет:
-
-```sh
-TAG=$(curl -fsSI https://github.com/iskron-ai/skills/releases/latest | tr -d '\r' | sed -n 's|^[Ll]ocation: .*/releases/tag/||p')
-mkdir -p ~/.iskron-bridge
-curl -fsSL "https://raw.githubusercontent.com/iskron-ai/skills/$TAG/skills/establish-mcp/scripts/iskron.mjs" -o ~/.iskron-bridge/iskron-bridge.mjs
-node ~/.iskron-bridge/iskron-bridge.mjs skills install
-```
+Cursor, Windsurf и другие харнессы, а также OpenCode и Antigravity берут скиллы из общей директории. Набор кладёт установка одной строкой (выше); только скиллы, без остального, — `iskron skills install`.
 
 Ставит **плоско**, в общую директорию скиллов под голыми именами (`design`, `writing`, …) — возможны коллизии с одноимёнными скиллами других паков; тогда мост отказывает до первой записи и называет имена: переименуй или убери чужую директорию и повтори. Плагины Claude Code и Codex неймспейсят скиллы (`/iskron:design`) и таких коллизий не знают; на их установку плоская не влияет.
 
@@ -172,7 +225,7 @@ node ~/.iskron-bridge/iskron-bridge.mjs skills install
 
 Содержимое лежит **однажды** — в `~/.agents/skills/<имя>/`: это универсальное место, которое читают OpenCode, Codex, dsh и другие агенты. Antigravity, Cursor и Windsurf, если они есть на машине, получают на него симлинки в `~/.gemini/config/skills/`, `~/.cursor/skills/` и `~/.codeium/windsurf/skills/` (на Windows — копии). В Claude Code, Codex и pi скиллы несёт плагин или пакет, ссылок им мост не кладёт; ссылки, оставшиеся от прежнего установщика, сохраняет.
 
-Дальше набор обновляется сам, когда агент занимает место, и командой `node ~/.iskron-bridge/iskron-bridge.mjs update`: новые скиллы приходят, выбывшие снимаются. Скилл, который ты изменил, мост не трогает и называет в `doctor`. Что стоит — `skills status`, снять всё — `skills remove`. Набор прежнего стороннего установщика мост берёт в свой учёт сам.
+Дальше набор обновляется сам, когда агент занимает место, и командой `iskron update`: новые скиллы приходят, выбывшие снимаются. Скилл, который ты изменил, мост не трогает и называет в `iskron doctor`. Что стоит — `iskron skills status`, снять только скиллы — `iskron skills remove`. Набор прежнего стороннего установщика мост берёт в свой учёт сам.
 
 ### Отдельные скиллы вручную
 

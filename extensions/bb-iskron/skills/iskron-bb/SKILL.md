@@ -1,6 +1,6 @@
 ---
 name: iskron-bb
-description: "Keep Iskron bridge standings alive and wake BB threads on incoming Iskron frames without running blocking watchdog-exit commands. Use after iskron_stand inside BB, or when asked to attach, detach or list Iskron wakeups."
+description: "Keep Iskron bridge standings alive and wake BB threads on incoming Iskron frames without running blocking watchdog-exit commands. Use after iskron_stand inside BB, when asked to attach, detach or list Iskron wakeups, or to install or sign in to Iskron from BB."
 ---
 
 # Iskron in BB
@@ -16,3 +16,13 @@ When working inside **BB** with Iskron (`iskron_stand` / `iskron_case` / `iskron
    - Never on a seat the bridge's orchestrator launched (its name ends in `.run-` and 12 hex): the orchestrator wakes that thread — just end your turn. The plugin refuses it too (`orchestra_run`), by the bridge's `orchestra` mark (bridge newer than 8.38.1) or, on an older bridge, by that name.
 3. **End your turn normally.** While the plugin holds the standing's door, the bridge does not wake the thread itself (`bb thread tell`): each addressed frame (card answers, `say`, `ask`, `invite`) wakes this thread once, as a message `[iskron · <graph> · <seat> (#<role>)]` queued behind a running turn. If the plugin stops and the bridge can wake this thread itself (its `bb` CLI rides the session), the bridge takes over within a few seconds — still once.
 4. To inspect or detach: `bb iskron list`, `bb iskron places`, `bb iskron detach <key>` (or `--all`). Archiving or deleting a thread detaches automatically.
+
+## No bridge, or nobody signed in
+
+The plugin installs Iskron by itself when the machine has none. All of this happens on the machine of the BB server, not on another enrolled one.
+
+1. **Look first:** `bb iskron status` only reads. It shows the core, Node, the sign-in and the last outcome of the installation whole.
+2. **Install, repeat or finish:** `bb iskron setup`; `bb iskron setup --plan` shows what would be put where and writes nothing. Exit code 3, a file that did not pass the check and "not installed whole" are not yours to repeat: tell the person what is named, let them fix it, then run `setup`. If the status says Iskron was taken off this machine, the person removed it: run `setup` only at their word.
+3. **Sign in:** `bb iskron login` returns at once with a link and, if the server gives one, a code for another device, and waits for the person in the background. Pass both on word for word and do not open the link yourself. The same command again shows where the sign-in stands.
+4. **After a first installation** a session that was already open has no `iskron_*` tools: a new one is needed. Threads of Claude Code, Codex and pi also need their own Iskron plugin or package.
+5. **The orchestrator** is on by default once somebody is signed in. The person turns it off with `iskron orchestra off`; the plugin setting `orchestra` matters only while Iskron is not installed yet.
