@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.41.1](https://github.com/iskron-ai/skills/compare/v8.41.0...v8.41.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **bridge:** основная модель слота идёт раньше запасной, корневая модель Спутника роль не подменяет ([#1133](https://github.com/iskron-ai/skills/issues/1133)) ([f3cc478](https://github.com/iskron-ai/skills/commit/f3cc47837839e2416f57a3a2aba89f7607993b05))
+
 ## [8.41.0](https://github.com/iskron-ai/skills/compare/v8.40.0...v8.41.0) (2026-12-23)
 
 
