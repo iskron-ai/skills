@@ -148,6 +148,10 @@ test("a call that names another machine hangs: read once for it, and a new call 
 test("a call refused for the machine's own fault is read for once; mended, a step raises it at once", async (t) => {
   const { m, w } = await settled(t, { cards: [card(77, manual({ limit: 3 }))] });
   const [bb, away] = [join(m.dir, "bin", "bb"), join(m.dir, "bin", "bb-away")];
+  // Named by the card: an unnamed bb is looked for in the machine's applications too, and the
+  // one installed there would answer instead of none.
+  const claude = { models: ["m"], permission_mode: "full", bin: bb };
+  m.fake.state.mind.orchestra[0].body = JSON.stringify(manual({ limit: 3, harnesses: { claude } }));
   renameSync(bb, away);
   const elsewhere = { holon: { seq: 4057, repository: "https://github.com/x/none" } };
   const before = w.now().reads;
@@ -156,7 +160,7 @@ test("a call refused for the machine's own fault is read for once; mended, a ste
   const read = w.now().reads - before;
   assert.equal(read, 1, `${read} readings for a call this machine cannot raise`);
   const said = await m.status();
-  assert.match(said, /invite 1: bb_unavailable/, said);
+  assert.match(said, /invite 1: bb_missing/, said);
   assert.match(said, /last read \S+Z,.*orchestra step.*within 10 min/, said);
   renameSync(away, bb);
   assert.deepEqual(await w.over(4), NOTHING, "the window is not over");
