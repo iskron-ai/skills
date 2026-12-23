@@ -53,7 +53,7 @@ export const WORDS: Readonly<Record<Lang, SetupWords>> = {
     person: `${TITLE.ru} не установлен: нужно ваше действие. После него повторите: ${SETUP}`,
     refused: (why) => `${TITLE.ru} не установлен (${why}). Сам плагин этого не повторит. Повторить: ${SETUP}`,
     network: (why, itself) =>
-      `${TITLE.ru} ещё не установлен, до GitHub не дошли: ${why}. ${itself ? "Плагин повторит сам; сразу" : "Повторить"}: ${SETUP}`,
+      `Установка ${TITLE.ru} не закончена: ${why}. ${itself ? "Плагин повторит сам; сразу" : "Повторить"}: ${SETUP}`,
     noNode: (old, itself) =>
       `${TITLE.ru} не установлен: нужен Node ${NODE_MIN} или новее, а ${old ? `здесь ${old}` : "его здесь не нашлось"}. Ничего не скачано и не изменено. Поставьте Node с https://nodejs.org/${itself ? " — дальше плагин продолжит сам; сразу" : " и повторите"}: ${SETUP}`,
     newer: "Ядро новее плагина, и часть его ответа плагин не понимает. Вот она как есть:",
@@ -103,7 +103,7 @@ export const WORDS: Readonly<Record<Lang, SetupWords>> = {
     person: `${TITLE.en} is not installed: it needs you. After that repeat: ${SETUP}`,
     refused: (why) => `${TITLE.en} is not installed (${why}). The plugin will not repeat this itself. Repeat: ${SETUP}`,
     network: (why, itself) =>
-      `${TITLE.en} is not installed yet, GitHub was not reached: ${why}. ${itself ? "The plugin will try again itself; at once" : "Repeat"}: ${SETUP}`,
+      `The installation of ${TITLE.en} is not finished: ${why}. ${itself ? "The plugin will try again itself; at once" : "Repeat"}: ${SETUP}`,
     noNode: (old, itself) =>
       `${TITLE.en} is not installed: it needs Node ${NODE_MIN} or newer, ${old ? `this one is ${old}` : "and none was found here"}. Nothing was downloaded or changed. Install Node from https://nodejs.org/${itself ? " — the plugin then goes on itself; at once" : " and repeat"}: ${SETUP}`,
     newer: "The core is newer than this plugin, which does not understand a part of its answer. Here it is as it came:",

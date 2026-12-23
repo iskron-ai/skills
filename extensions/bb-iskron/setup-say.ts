@@ -27,8 +27,8 @@ const lines = (...parts: Array<string | false | null | undefined>): string => pa
 const old = (node: NodeLook | undefined): string | null =>
   node?.state === "old" ? `${node.version} (${node.bin})` : null;
 
-/** The first line of an outcome; it is also the body of its notification. */
-export function headOf(o: Outcome, lang: Lang, itself: boolean): string {
+/** The plugin's own line of an outcome; what exactly happened is in the core's words before it. */
+function headOf(o: Outcome, lang: Lang, itself: boolean): string {
   const w = WORDS[lang];
   switch (o.kind) {
     case "done":
@@ -111,9 +111,11 @@ export function sayStatus(s: Standing, lang: Lang): string {
   return lines(
     `${w.status.core}: ${coreWord}`,
     `Node: ${nodeWord}`,
-    tells && `${w.status.last(new Date(memory.at ?? 0).toLocaleString(lang))}: ${headOf(o, lang, s.itself)}`,
     w.status.seats(s.seats.bound, s.seats.listening),
     s.login && `${w.status.login}: ${sayLogin(s.login, lang)}`,
+    // Whole, as `setup` said it: this command reads, and the person must not repeat a writing one.
+    tells &&
+      `\n${w.status.last(new Date(memory.at ?? 0).toLocaleString(lang))}:\n${sayAnswer(o, lang, s.itself, s.path)}`,
   );
 }
 

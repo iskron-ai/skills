@@ -55,10 +55,10 @@ export class Door {
     const onAbort = (): void => this.stop();
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) this.stop();
-    const retry = this.o.retryMs ?? RETRY_MS;
+    const { retryMs: retry = RETRY_MS, lookMs = LOOK_MS } = this.o;
     let failures = 0;
     while (!this.stopped.signal.aborted) {
-      let pause = this.o.lookMs ?? LOOK_MS;
+      let pause = lookMs;
       try {
         const go = await this.may();
         if (go && !this.current) {
@@ -134,8 +134,8 @@ export class Door {
       outcome,
       at: Date.now(),
     });
-    if (sign(outcome) !== sign(last))
-      this.o.log(`installation of the core: ${outcome.kind}${outcome.why ? ` — ${outcome.why}` : ""}`);
+    const why = outcome.why ? ` — ${outcome.why}` : "";
+    if (sign(outcome) !== sign(last)) this.o.log(`installation of the core: ${outcome.kind}${why}`);
     if (stands) await this.o.onReady();
     return outcome;
   }

@@ -7,14 +7,14 @@ import {
   homeCore,
   Login,
   PRODUCT,
-  TITLE,
   type Answer,
   type DoorMemory,
   type Lang,
   type Outcome,
 } from "./door/index.ts";
 import pkg from "./package.json" with { type: "json" };
-import { headOf, sayAnswer, sayLogin, sayPlan, sayStatus } from "./setup-say.ts";
+import { noteOf } from "./setup-note.ts";
+import { sayAnswer, sayLogin, sayPlan, sayStatus } from "./setup-say.ts";
 import { WORDS } from "./setup-words.ts";
 
 export interface SetupOptions {
@@ -53,7 +53,11 @@ export function registerSetup(bb: BbPluginApi, o: SetupOptions) {
     },
     memory,
     onReady: o.onReady,
-    tell: (outcome) => void lang().then((l) => note(titleOf(outcome, l), headOf(outcome, l, true))),
+    tell: (outcome) =>
+      void lang().then((l) => {
+        const { title, body } = noteOf(outcome, l);
+        note(title, body);
+      }),
     log: (m) => bb.log.info(m),
   });
   const login = new Login({
@@ -109,8 +113,6 @@ export function registerSetup(bb: BbPluginApi, o: SetupOptions) {
     }),
   };
 }
-
-const titleOf = (o: Outcome, l: Lang): string => (o.kind === "done" ? WORDS[l].installed : TITLE[l]);
 
 /** The core's own exit codes where it was run: 1 — failed, 3 — needs the person, 4 — partly. */
 function exitOf(a: Answer): number {
