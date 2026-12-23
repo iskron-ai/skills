@@ -70,6 +70,22 @@ export function release(version, skills = {}) {
   }
 }
 
+/** A release that published this bridge text, with the OpenCode plugin of its version beside it. */
+export const pluginText = (v) => `const VERSION = "${v}";\n// plugin ${v}\n`;
+export const published = (version, bridge) =>
+  release(version, {
+    "establish-mcp": {
+      "SKILL.md": "carrier\n",
+      "scripts/iskron.mjs": bridge,
+      "scripts/opencode-plugin.js": pluginText(version),
+    },
+  });
+/** Only the release's files, no release to discover: what a bridge asks before it goes home. */
+export async function publishedBytes(version, bridge) {
+  const s = await releaseSource([published(version, bridge)]);
+  return { env: { ISKRON_BRIDGE_RAW_URL: s.env.ISKRON_BRIDGE_RAW_URL }, stop: s.stop };
+}
+
 /** The server; its fields are the faults: change them between runs. */
 export async function releaseSource(releases, latest = releases.at(-1).version) {
   const s = {
@@ -174,11 +190,24 @@ export function snapshot(dir) {
   return out;
 }
 
+/** The home of a probe by every name a platform knows it: Windows does not read HOME. */
+export const homeEnv = (home) => ({
+  HOME: home,
+  USERPROFILE: home,
+  APPDATA: join(home, "AppData", "Roaming"),
+  LOCALAPPDATA: join(home, "AppData", "Local"),
+});
 export const newHome = () => mkdtempSync(join(tmpdir(), "skills-home-"));
 
 /** The built bridge's subcommand in an isolated home against the stand-in source. */
 export function cli(home, source, args, extra = {}) {
-  const env = { ...process.env, ...source.env, HOME: home, ISKRON_BRIDGE_LANG: "en", ...extra };
+  const env = {
+    ...process.env,
+    ...source.env,
+    ...homeEnv(home),
+    ISKRON_BRIDGE_LANG: "en",
+    ...extra,
+  };
   if (!("XDG_STATE_HOME" in extra)) delete env.XDG_STATE_HOME;
   return new Promise((resolve) => {
     const child = spawn(NODE, [BRIDGE, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });

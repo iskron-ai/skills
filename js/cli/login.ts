@@ -12,7 +12,8 @@ import { accountOfWhoami } from "../bridge/orchestra-account.ts";
 import { sleep } from "../bridge/store.ts";
 import { setProcessLog } from "../bridge/streams.ts";
 import { usableTokens } from "../bridge/tokens.ts";
-import { LOGIN, type LoginWords, tool } from "../delivery/index.ts";
+import { COMMAND, LOGIN, type LoginWords, tool } from "../delivery/index.ts";
+import { called } from "../shared/caller.ts";
 import { homeBridgePath } from "../shared/home.ts";
 import { setLang, words } from "../shared/lang.ts";
 import { mcpSession } from "../shared/mcpsession.ts";
@@ -132,7 +133,9 @@ export async function runLogin(argv: string[]): Promise<void> {
     const got = await signedIn();
     if ("account" in got) return done(got.account, true);
     if (!json && !(process.stdin.isTTY && process.stdout.isTTY)) {
-      const command = `node ${JSON.stringify(homeBridgePath())} login`;
+      const command = called.byPerson
+        ? `${COMMAND} login`
+        : `node ${JSON.stringify(homeBridgePath())} login`;
       return fail("no_terminal", w().noTerminal(command), NO_TERMINAL);
     }
     const landed = await waitLogin(got.rejected, tell);
