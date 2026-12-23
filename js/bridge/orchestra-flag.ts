@@ -7,7 +7,15 @@
 // terminal or write the door itself — a bypass, as editing the profile and restarting is.
 // No flag at all — the person has not decided, and the daemon lays one with the consent
 // `default` (orchestra-default.ts, #14646); on:false is their refusal and stays.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { envName } from "../delivery/index.ts";
@@ -60,36 +68,47 @@ export function readOrchestraFlag(authDir: string): OrchestraFlag | null {
   }
 }
 
-export function writeOrchestraFlag(authDir: string, flag: OrchestraFlag): void {
+/** The flag's only way to the disk: written whole beside its place, then `put` there at once. A
+ * writer killed on the way leaves what lay before — an empty file would be a refusal nobody gave. */
+function layWhole(
+  authDir: string,
+  flag: OrchestraFlag,
+  put: (tmp: string, file: string) => void,
+): void {
   mkdirSync(seamRunDir(authDir), { recursive: true, mode: 0o700 });
   const { on, realms, consent, notify } = flag;
-  writeFileSync(
-    flagFile(authDir),
-    JSON.stringify({ on, realms, ...(consent ? { consent } : {}), ...(notify ? { notify } : {}) }) +
-      "\n",
-    {
-      mode: 0o600,
-    },
-  );
+  const body = { on, realms, ...(consent ? { consent } : {}), ...(notify ? { notify } : {}) };
+  const file = flagFile(authDir);
+  const tmp = `${file}.tmp-${process.pid}`;
+  try {
+    writeFileSync(tmp, JSON.stringify(body) + "\n", { mode: 0o600 });
+    put(tmp, file);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
 }
+
+export const writeOrchestraFlag = (authDir: string, flag: OrchestraFlag): void =>
+  layWhole(authDir, flag, renameSync);
 
 /** Whatever lies there, readable or not, is not ours to decide over. */
 export const orchestraFlagLies = (authDir: string): boolean => existsSync(flagFile(authDir));
 
 /** The default's flag, laid only where none lies; false — one lay there. */
 export function layDefaultFlag(authDir: string): boolean {
-  const consent = { by: "default", at: new Date().toISOString() };
-  mkdirSync(seamRunDir(authDir), { recursive: true, mode: 0o700 });
-  try {
-    writeFileSync(flagFile(authDir), JSON.stringify({ on: true, realms: [], consent }) + "\n", {
-      mode: 0o600,
-      flag: "wx",
-    });
-    return true;
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
-    throw e;
-  }
+  const consent = { by: "default" as const, at: new Date().toISOString() };
+  let laid = true;
+  // A link, not a rename: it refuses a place where the person's word has just landed.
+  layWhole(authDir, { on: true, realms: [], consent }, (tmp, file) => {
+    try {
+      linkSync(tmp, file);
+    } catch {
+      // Taken — or a disk without hard links: then looked at and renamed.
+      if (existsSync(file)) laid = false;
+      else renameSync(tmp, file);
+    }
+  });
+  return laid;
 }
 
 /** The machine admits the orchestrator: its environment, or the consent lying in the flag. */
