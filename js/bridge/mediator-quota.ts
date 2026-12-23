@@ -102,15 +102,28 @@ export function oracleQuotaTrace(
   };
 }
 
+type Mediator = "oracle" | "secretary";
+
 /**
- * The episode of a run-out balance in this session (#13190): from the first 402 told to the agent
- * until every mediator it paused has answered again.
+ * The episode of a run-out balance in this session (#13190). A mediator that answered and was then
+ * refused begins a new one; the one still paused does not — a working oracle must not make every
+ * refusal of a paused secretary news again.
  */
-const episode = scoped(() => ({ paused: new Set<"oracle" | "secretary">() }));
+const episode = scoped(() => ({ paused: new Set<Mediator>(), answered: new Set<Mediator>() }));
+
+/** Whether the human's part was already said for a refusal of this mediator. */
+const toldBefore = (kind: Mediator): boolean =>
+  episode.paused.size > 0 && !episode.answered.has(kind);
+
+function noteTold(kind: Mediator): void {
+  episode.answered.delete(kind);
+  episode.paused.add(kind);
+}
 
 /** A mediator answered: its pause is over; the last one ends the episode. */
-export function noteMediatorAnswered(kind: "oracle" | "secretary"): void {
-  episode.paused.delete(kind);
+export function noteMediatorAnswered(kind: Mediator): void {
+  if (episode.paused.delete(kind)) episode.answered.add(kind);
+  if (!episode.paused.size) episode.answered.clear();
 }
 
 function unlockDirectToolsOnTerminalQuota(bgTrigger: boolean): boolean {
@@ -123,7 +136,7 @@ function unlockDirectToolsOnTerminalQuota(bgTrigger: boolean): boolean {
 export async function handleUpstreamQuotaReply(
   upstreamReply: JsonRpcMessage,
   id: JsonRpcMessage["id"],
-  kind: "oracle" | "secretary",
+  kind: Mediator,
   trace?: Record<string, unknown>,
 ): Promise<JsonRpcMessage | null> {
   const text = extractErrorText(upstreamReply);
@@ -133,9 +146,9 @@ export async function handleUpstreamQuotaReply(
     const unlocked = unlockDirectToolsOnTerminalQuota(bgTrigger);
     // Nothing was opened (a satellite), yet the server's text sends to hidden tools (#14618).
     // A repeat within the episode is the bridge's one line, not the server's full text (#13190).
-    if (episode.paused.size || (!unlocked && hiddenToolsIn(text).length))
+    if (toldBefore(kind) || (!unlocked && hiddenToolsIn(text).length))
       return quotaExhaustedReply(id, kind, trace);
-    if (!bgTrigger) episode.paused.add(kind);
+    if (!bgTrigger) noteTold(kind);
     if (trace) recordOracleTrace(trace);
     const directNote = unlocked ? words(ORACLE_WORDS).directToolsUnlockedNote() : "";
     const finalText = directNote ? `${text.trimEnd()}\n\n${directNote}` : text;
@@ -170,15 +183,15 @@ export async function handleUpstreamOracleReply(
 
 export function quotaExhaustedReply(
   id: JsonRpcMessage["id"],
-  kind: "oracle" | "secretary",
+  kind: Mediator,
   trace?: Record<string, unknown>,
   byokErrors?: readonly string[],
 ): JsonRpcMessage {
   if (trace) recordOracleTrace(trace);
   const bgTrigger = trace?.trigger === "user_word" || trace?.trigger === "session_end";
   const unlocked = unlockDirectToolsOnTerminalQuota(bgTrigger);
-  const repeated = episode.paused.size > 0;
-  if (!bgTrigger) episode.paused.add(kind); // a background call's answer reaches nobody
+  const repeated = toldBefore(kind);
+  if (!bgTrigger) noteTold(kind); // a background call's answer reaches nobody
   const text = words(ORACLE_WORDS).quotaExhausted({ kind, byokErrors, unlocked, repeated });
   return {
     jsonrpc: "2.0",

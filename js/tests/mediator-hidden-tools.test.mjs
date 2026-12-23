@@ -130,7 +130,7 @@ test("the note names as open only what both --tools and --capabilities let throu
   assert.match(textOf(res), /Открыты: iskron_oracle, iskron_stand\./);
 });
 
-test("the human's part of a 402 is said once an episode; an answer of the paused mediator ends it (#13190)", async (t) => {
+test("the human's part of a 402 is said once an episode; a mediator that answered begins a new one, a paused one does not (#13190)", async (t) => {
   let empty = true;
   const byok = "HTTP 402: balance_out. Свой ключ — /me/providers.";
   const answer = () => (empty ? refusal(byok)() : { content: [{ type: "text", text: "готово" }] });
@@ -146,7 +146,13 @@ test("the human's part of a 402 is said once an episode; an answer of the paused
   empty = false;
   assert.match(await ask("iskron_oracle"), /готово/);
   empty = true;
-  assert.match(await ask("iskron_oracle"), /уже сказано/, "the secretary is still paused");
+  assert.match(await ask("iskron_collab"), /уже сказано/, "the secretary never answered: no news");
+  assert.match(
+    await ask("iskron_oracle"),
+    /\/me\/providers/,
+    "the oracle had answered: news again",
+  );
+  assert.match(await ask("iskron_oracle"), /уже сказано/);
   empty = false;
   for (const name of MEDIATORS) assert.match(await ask(name), /готово/);
   empty = true;
