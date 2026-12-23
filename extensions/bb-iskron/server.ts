@@ -1,6 +1,4 @@
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import {
   PluginCliError,
   cliCommand,
@@ -18,8 +16,10 @@ import {
   threadOf,
   type Refusal,
 } from "./attach.ts";
+import { homeCore } from "./door/index.ts";
 import { formerBase, importFormer } from "./import.ts";
 import { MAX_WAKE_CHARS, threadFree } from "./pump.ts";
+import { registerSetup } from "./setup.ts";
 import { STORE_MIGRATIONS, wakeStore } from "./store.ts";
 import {
   buildStandingKey,
@@ -44,7 +44,6 @@ interface BindingRow {
   last_error: string | null;
 }
 
-const DEFAULT_BRIDGE_PATH = join(homedir(), ".iskron-bridge", "iskron-bridge.mjs");
 const RECONCILE_INTERVAL_MS = 15_000;
 /** This plugin's id, as BB stamps it on the queue rows it sent. */
 const PLUGIN_ID = "iskron";
@@ -54,6 +53,7 @@ const refused = (r: Refusal): PluginCliError =>
   new PluginCliError(`${r.message}. ${r.hint}`, { code: r.code });
 
 export default async function plugin(bb: BbPluginApi): Promise<void> {
+  const DEFAULT_BRIDGE_PATH = homeCore();
   const settings = bb.settings.define({
     enabled: {
       type: "boolean",
@@ -74,6 +74,11 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     autoAttachWorkspaceThreads: {
       type: "boolean",
       label: "Auto-attach seats of known BB threads nobody listens to",
+      default: true,
+    },
+    orchestra: {
+      type: "boolean",
+      label: "Leave the orchestrator on when the plugin installs Iskron (later: iskron orchestra on|off)",
       default: true,
     },
   });
@@ -172,7 +177,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
 
   const updatePluginStatus = () => {
     // Status is exposed cleanly via `bb iskron list` and plugin logs;
-    // bb.status only signals `needsConfiguration` when bridgePath is missing.
+    // bb.status only signals `needsConfiguration` for a bridgePath of the person's own.
   };
 
   const takesWake = async ({ threadId }: WatchBinding): Promise<boolean> => {
@@ -266,16 +271,21 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     },
   );
 
+  /** Whether the bridge stood at the last sync: when that changes the watchers are synced again. */
+  let stood = false;
   const syncWatchers = async (): Promise<void> => {
     const cfg = await settings.get();
     const bridgePath = cfg.bridgePath.trim() || DEFAULT_BRIDGE_PATH;
+    stood = existsSync(bridgePath);
     if (!cfg.enabled) {
       manager.sync([]);
       return;
     }
-    if (!existsSync(bridgePath)) {
+    if (!stood) {
       manager.sync([]);
-      bb.status.needsConfiguration(`iskron-bridge.mjs not found at ${bridgePath}`);
+      // BB takes this mark off only by a reload, so it is not for a core the door installs itself.
+      if (bridgePath !== DEFAULT_BRIDGE_PATH)
+        bb.status.needsConfiguration(`iskron-bridge.mjs not found at ${bridgePath}`);
       return;
     }
     manager.updateConfig(
@@ -314,7 +324,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     if (!existsSync(bridgePath)) {
       throw new PluginCliError(`iskron-bridge.mjs not found at ${bridgePath}`, {
         code: "bridge_not_found",
-        hint: "Set bridgePath via `bb plugin config iskron set bridgePath <path>`.",
+        hint: "Run `bb iskron status` to see why, `bb iskron setup` to install it.",
       });
     }
 
@@ -512,6 +522,8 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
         await sleep(RECONCILE_INTERVAL_MS, signal);
         if (signal.aborted) break;
         await reconcileOnce(signal);
+        const { bridgePath } = await settings.get();
+        if (existsSync(bridgePath.trim() || DEFAULT_BRIDGE_PATH) !== stood) await syncWatchers();
       }
       await manager.stopAll();
     },
@@ -521,11 +533,34 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     await manager.stopAll();
   });
 
+  const unloaded = new AbortController();
+  bb.onDispose(() => unloaded.abort());
+  const setup = registerSetup(bb, {
+    choices: async () => {
+      const { enabled, bridgePath, lang, orchestra } = await settings.get();
+      return {
+        enabled,
+        bridgePath: bridgePath.trim() || DEFAULT_BRIDGE_PATH,
+        lang: lang === "en" ? "en" : "ru",
+        orchestra,
+      };
+    },
+    onReady: async () => {
+      await reconcileOnce(unloaded.signal);
+      await syncWatchers();
+    },
+    seats: () => ({
+      bound: listBindings().length,
+      listening: manager.getStates().filter((s) => s.status === "listening").length,
+    }),
+  });
+
   bb.cli.register(
     defineCli({
       name: "iskron",
       summary: "Wake BB threads on Iskron bridge frames without locking turns",
       commands: {
+        ...setup,
         attach: cliCommand({
           summary: "Attach an Iskron standing to a BB thread",
           positionals: [
