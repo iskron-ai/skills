@@ -74,13 +74,18 @@ async function check(t, state, own, phase = "dormant") {
     assert.ok(before.tree.exit, "the process exit was observed");
   else assert.equal(before.tree.exit, undefined, "the live process has not exited");
 
-  // The fake has no seat to accept our exit stop; seed the known own id on the persisted run,
-  // then let its orders API serve that id and the foreign one on the same page.
-  const registry = join(o.dir, "run", "orchestra-runs.json");
-  const data = JSON.parse(readFileSync(registry, "utf8"));
-  const row = Object.values(data.runs).find((r) => r.invite === 31);
-  if (own) row.orders = [...(row.orders ?? []), "ord-own"];
-  writeFileSync(registry, JSON.stringify(data));
+  // The fake has no seat to accept our exit stop; seed the known own id on the persisted run
+  // while no daemon runs — the pass that wrote the state awaited above writes the registry once
+  // more, over a write of ours —, then let its orders API serve that id and the foreign one on
+  // the same page.
+  if (own)
+    await o.restart(() => {
+      const registry = join(o.dir, "run", "orchestra-runs.json");
+      const data = JSON.parse(readFileSync(registry, "utf8"));
+      const row = Object.values(data.runs).find((r) => r.invite === 31);
+      row.orders = [...(row.orders ?? []), "ord-own"];
+      writeFileSync(registry, JSON.stringify(data));
+    });
   await fetch(`${base}/control`, {
     method: "POST",
     body: JSON.stringify({
