@@ -1,10 +1,15 @@
 // Which bb thread called an agent (graph @nks/nks-dev, #14523): bb's list shows a raised thread
 // under its caller's. The machine's own knowledge — it lies beside the run registry, survives the
-// daemon and the caller's session, and never goes to the server. `callers` — the thread behind a
-// seat address, `asks` — the thread that invited a role from that address, both kept a week past
-// the last sight; `calls` — a queued call bound to its thread the first time a tact sees it, so a
-// later holder of the address is not taken for the caller. A bound call leaves when its run row
-// carries the parent (Run.bb_parent) or the call is gone from its graph's queue.
+// daemon and the caller's session, and never goes to the server. One rule over all of it: a doubt
+// is a root thread, never another's parent. An address is held by one session after another, so
+// it proves a caller only at the moment of the call:
+//   asks    — an accepted invite by its own case, role and moment: the thread that made it;
+//   holders — who held an address and when; a call with no ask of its own takes the holder of its
+//             moment only when no other could be it within the clocks' margin;
+//   calls   — the first tact that sees a call decides for good, "no thread known" included.
+// Threads that are none are kept as null: a session outside bb is a holder and a caller too. A
+// call leaves when its run row carries the parent (Run.bb_parent) or it is gone from its graph's
+// queue; an ask when its call is decided; the rest after a week.
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,30 +20,36 @@ import { platformCall } from "./orchestra-inherit.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-run-types.ts";
 import { runKey } from "./orchestra-runs.ts";
-import { sameTreePath } from "./orchestra-tree-path.ts";
 import { log } from "./streams.ts";
 
 type Row = Record<string, unknown>;
-interface Seen {
-  thread: string;
-  at: number;
+type Thread = string | null;
+interface Holder {
+  thread: Thread;
+  from: number;
+  /** When it let the address go; absent — not seen to: then until the next holder. */
+  to?: number;
+  /** The last sight of it, renewed at most hourly. */
+  seen: number;
 }
 interface Known {
-  callers: Record<string, Seen>;
-  asks: Record<string, Seen>;
-  /** null — seen in the queue with no thread known: it stays a root one. */
-  calls: Record<string, string | null>;
+  /** Since when this file has followed the holders: nothing earlier is known. */
+  since: number;
+  holders: Record<string, Holder[]>;
+  asks: Record<string, { thread: Thread; at: number }>;
+  calls: Record<string, Thread>;
 }
 
 const KEEP_MS = 7 * 24 * 60 * 60_000;
-/** A thread seen again renews its record no oftener than this. */
 const RENEW_MS = 60 * 60_000;
+/** The server names a call's moment, this machine a holder's: how far their clocks may differ. */
+const MARGIN_MS = 60_000;
 
 const file = (authDir: string): string => join(seamRunDir(authDir), "orchestra-bb-parents.json");
 const obj = <T>(v: unknown): Record<string, T> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, T>) : {};
 
-/** Unreadable is nothing known: a thread goes to the root of the list, no launch is lost. */
+/** Unreadable is nothing known, from now on. */
 function read(authDir: string): Known {
   let f: Row = {};
   try {
@@ -46,80 +57,116 @@ function read(authDir: string): Known {
   } catch {
     /* none yet */
   }
-  return { callers: obj(f.callers), asks: obj(f.asks), calls: obj(f.calls) };
+  const since = typeof f.since === "number" ? f.since : Date.now();
+  return { since, holders: obj(f.holders), asks: obj(f.asks), calls: obj(f.calls) };
 }
 
 /** One change of the file, written only when something moved. */
 function change(authDir: string, act: (k: Known) => void): void {
   try {
     const k = read(authDir);
-    const before = JSON.stringify(k);
+    const before = JSON.stringify([k.holders, k.asks, k.calls]);
     act(k);
-    const after = JSON.stringify(k);
-    if (after === before) return;
+    if (JSON.stringify([k.holders, k.asks, k.calls]) === before) return;
     mkdirSync(seamRunDir(authDir), { recursive: true, mode: 0o700 });
     const tmp = `${file(authDir)}.${randomUUID()}.tmp`;
-    writeFileSync(tmp, after + "\n", { mode: 0o600 });
+    writeFileSync(tmp, JSON.stringify(k) + "\n", { mode: 0o600 });
     renameSync(tmp, file(authDir));
   } catch (e) {
     log(`the callers' bb threads are not kept: ${(e as Error).message}`);
   }
 }
 
-function seen(at: Record<string, Seen>, key: string, thread: string | null): void {
-  const had = at[key];
-  if (!thread) delete at[key];
-  else if (had?.thread !== thread || Date.now() - had.at > RENEW_MS)
-    at[key] = { thread, at: Date.now() };
+/** The last holder is here still, or again with nobody between. */
+function sighted(h: Holder): void {
+  if (h.to === undefined && Date.now() - h.seen <= RENEW_MS) return;
+  delete h.to;
+  h.seen = Date.now();
 }
 
-const askKey = (address: string, realm: string, karta: number): string =>
-  `${address}|${realm}|${karta}`;
-
-/** A session's own seats and its thread (null — not under bb: the address is no thread's now);
- * `asked` — the roles its accepted invite named. */
-export function noteCaller(
-  authDir: string,
-  addresses: readonly string[],
-  thread: string | null,
-  asked?: { realm: string; kartas: readonly number[] },
-): void {
+/** A session holds the address from now on (null — it runs under no bb thread). */
+export function noteHeld(authDir: string, address: string, thread: Thread): void {
   change(authDir, (k) => {
-    for (const a of addresses) {
-      seen(k.callers, a, thread);
-      for (const karta of asked?.kartas ?? []) seen(k.asks, askKey(a, asked!.realm, karta), thread);
-    }
+    const all = (k.holders[address] ??= []);
+    const last = all.at(-1);
+    if (last?.thread === thread) sighted(last);
+    else all.push({ thread, from: Date.now(), seen: Date.now() });
   });
 }
 
-/** The thread of a session: its own environment's, else the launch whose tree it works in — a
- * provider that hands its bridge no environment (#13431). */
-export const threadOf = (
-  runs: Record<string, Run>,
-  thread: string | null | undefined,
-  cwd: string | null | undefined,
-): string | null =>
-  thread ||
-  (cwd &&
-    Object.values(runs).find((r) => r.bb?.thread && sameTreePath(r.worktree, cwd))?.bb?.thread) ||
-  null;
+/** The session let the address go. */
+export function noteLeft(authDir: string, address: string, thread: Thread): void {
+  change(authDir, (k) => {
+    const last = k.holders[address]?.at(-1);
+    if (last && last.thread === thread && last.to === undefined) last.to = last.seen = Date.now();
+  });
+}
 
-function callerOf(k: Known, row: Row, runs: Record<string, Run>): string | null {
+const askKey = (address: string, room: string, karta: number): string =>
+  `${address}|${room.toLowerCase()}|${karta}`;
+
+/** An invite of roles into a case, accepted by the server just now: one role stands invited into
+ * one case once at a time, so with its moment this names the call. */
+export function noteAsk(
+  authDir: string,
+  addresses: readonly string[],
+  thread: Thread,
+  room: string,
+  kartas: readonly number[],
+): void {
+  change(authDir, (k) => {
+    for (const a of addresses)
+      for (const karta of kartas) k.asks[askKey(a, room, karta)] = { thread, at: Date.now() };
+  });
+}
+
+/** The one holder that could have called at that moment; null — none under bb, or a doubt. */
+function holderAt(k: Known, address: string, at: number): Thread {
+  if (at - MARGIN_MS < k.since || at > Date.now() + MARGIN_MS) return null;
+  const all = k.holders[address] ?? [];
+  const could = new Set<Thread>();
+  for (const [i, h] of all.entries()) {
+    const to = h.to ?? all[i + 1]?.from ?? Infinity;
+    if (h.from - MARGIN_MS <= at && at <= to + MARGIN_MS) could.add(h.thread);
+  }
+  return could.size === 1 ? [...could][0] : null;
+}
+
+function callerOf(k: Known, row: Row, runs: Record<string, Run>): Thread {
   const author = typeof row.author === "string" ? row.author : "";
   if (!author) return null;
-  // A launch's seat carries its call's own suffix: the registry names its thread by itself.
+  // A launch's seat carries its call's own suffix. The row must have been seated here: a call
+  // handed out again is seated under the same suffix by another machine.
   const own = Object.values(runs).find(
     (r) =>
       r.bb?.thread &&
+      r.standing_id &&
       [r.invite, r.pair].some(
         (n) => n && author.endsWith(launchSuffix({ room: r.room, invite: n })),
       ),
   );
   if (own) return own.bb?.thread ?? null;
-  const ask = askKey(author, String(row.realm), Number(row.karta));
-  const thread = k.asks[ask]?.thread ?? k.callers[author]?.thread ?? null;
-  delete k.asks[ask];
-  return thread;
+  const at = Date.parse(String(row.at));
+  if (!Number.isFinite(at)) return null;
+  const key = askKey(author, String(row.room), Number(row.karta));
+  const ask = k.asks[key];
+  if (!ask) return holderAt(k, author, at);
+  // Another moment than the ask's: an earlier call into the same case, or clocks too far apart to
+  // judge by moments at all.
+  delete k.asks[key];
+  return Math.abs(ask.at - at) <= MARGIN_MS ? ask.thread : null;
+}
+
+/** What a week has passed over; the history then begins there. */
+function forget(k: Known): void {
+  const old = Date.now() - KEEP_MS;
+  k.since = Math.max(k.since, old);
+  for (const [key, a] of Object.entries(k.asks)) if (!(a.at > old)) delete k.asks[key];
+  for (const [address, all] of Object.entries(k.holders)) {
+    const kept = all.filter((h, i) => Math.max(h.seen, h.to ?? all[i + 1]?.from ?? 0) > old);
+    if (kept.length) k.holders[address] = kept;
+    else delete k.holders[address];
+  }
 }
 
 /** The queue's rows of this tact get their caller's thread (`bb_parent`); the platform's own call
@@ -132,24 +179,23 @@ export function bindParents(
   whole: readonly string[],
 ): void {
   change(authDir, (k) => {
+    // A sight only: a new holder is said by the holding itself (bbcaller.ts).
     for (const h of holders)
-      for (const a of h.addresses ?? []) seen(k.callers, a, threadOf(runs, h.thread, h.cwd));
+      for (const a of h.addresses ?? []) {
+        const last = k.holders[a]?.at(-1);
+        if (last && last.thread === h.thread) sighted(last);
+      }
+    forget(k);
     const queued = new Set<string>();
     for (const row of start) {
       const key = runKey(String(row.realm), String(row.room), Number(row.invite));
       if (runs[key] || platformCall(row)) continue;
       queued.add(key);
-      if (!Object.hasOwn(k.calls, key)) {
-        const thread = callerOf(k, row, runs);
-        // A machine with no bb thread seen keeps no file.
-        if (thread || Object.keys(k.callers).length) k.calls[key] = thread;
-      }
+      if (!Object.hasOwn(k.calls, key)) k.calls[key] = callerOf(k, row, runs);
       if (k.calls[key]) row.bb_parent = k.calls[key];
     }
     for (const key of Object.keys(k.calls))
       if (runs[key] || (!queued.has(key) && whole.some((r) => key.startsWith(`${r}|`))))
         delete k.calls[key];
-    for (const at of [k.callers, k.asks])
-      for (const [key, s] of Object.entries(at)) if (!(Date.now() - s.at < KEEP_MS)) delete at[key];
   });
 }

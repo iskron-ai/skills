@@ -11,6 +11,7 @@ import { isGraphInbox } from "../shared/graph-inbox.ts";
 import { bindAll } from "../shared/scope.ts";
 import { deliveryKeys, isLifeCheck, noteSeen } from "../shared/seen.ts";
 import { socketPathOf } from "../shared/standings.ts";
+import { seatLeft } from "./bbcaller.ts";
 import { attachBbWake, bbHandover, bbWakePossible, detachBbWake } from "./bbwake.ts";
 import { countedBefore } from "./caseseen.ts";
 import { harnessName, notifiedClient } from "./client.ts";
@@ -260,6 +261,7 @@ export function releaseStanding(
   Object.assign(H, { holder: null, proven: false }); // no holder — no proven hearing
   for (const w of [...H.helloWaiters]) w(null); // no hello will come from a released socket
   if (H.door) detachBbWake(H.door);
+  if (!keepBeside) seatLeft(H.door?.address);
   H.door?.close();
   H.door = null;
   Object.assign(H, { parked: false, unheard: false, currentKey: null, currentUrl: null });
@@ -448,6 +450,7 @@ function openHolder(url: string, key: string): void {
       onEvicted: (code) => {
         standingLog(`evicted ${key}: close ${code}`);
         H.evictedKey = key;
+        for (const d of doors()) seatLeft(d.address);
         dropOwnHoldRecord(key, url); // address rotated: own record is dead, the evictor's stays
         E.next?.(key, url, code); // the eviction word and the next move: evicted.ts
       },

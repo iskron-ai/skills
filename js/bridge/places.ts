@@ -6,8 +6,9 @@
 import { LOGGERS, PLACES } from "../delivery/index.ts";
 import { type Frame } from "../shared/channel.ts";
 import { words } from "../shared/lang.ts";
-import { runIn, type Scope, scoped, sessionCwd } from "../shared/scope.ts";
+import { runIn, type Scope, scoped } from "../shared/scope.ts";
 import { ownPidAlive } from "../shared/seam-entrance.ts";
+import { seatHeld, seatLeft } from "./bbcaller.ts";
 import { bbThread } from "./bbrun.ts";
 import { attachBbWake, detachBbWake } from "./bbwake.ts";
 import { bridgeBorn } from "./bridge-births.ts";
@@ -69,10 +70,9 @@ export const standingAddresses = (): string[] =>
   );
 
 /** Whose session it is for a raise it calls (orchestra-bb-parents.ts). */
-const callerFields = (): Pick<SeatHolder, "addresses" | "thread" | "cwd"> => ({
+const callerFields = (): Pick<SeatHolder, "addresses" | "thread"> => ({
   addresses: standingAddresses(),
   thread: bbThread(),
-  cwd: sessionCwd(),
 });
 
 /** The daemon's sessions whose thin bridge lives and stands a seat, by the bridge's pid: a
@@ -216,6 +216,7 @@ export function dropExtra(
   const p = extras.get(key);
   if (!p) return;
   extras.delete(key);
+  seatLeft(p.door.address);
   const former = formerKeysOf(key); // read before the record may go
   // Handed to the successor with the main seat (#7602): its record stays, its watchdog waits.
   const handover = !forget && !as ? handoverReason() : null;
@@ -285,6 +286,7 @@ export function learnFromHello(hello: Frame | null, primary: Place | null): void
     }
     noteServerSecretary(p.standing, typeof e.secretary === "string" ? e.secretary : null, true);
   }
+  for (const p of all(primary)) seatHeld(p.door.address); // whose calls they are (#14523)
 }
 
 /** Seats a frame is addressed to (by id when known, else by its address, learning the id); null — no address. */

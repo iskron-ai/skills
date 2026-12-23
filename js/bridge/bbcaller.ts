@@ -1,51 +1,40 @@
-// The session's half of "who called" (graph @nks/nks-dev, #14523): after a tool call the server
-// accepted, the bridge keeps on this machine which bb thread stands behind the session's seats and,
-// for an invite of a role, that this thread called it. The tact reads it (orchestra-bb-parents.ts);
-// nothing of it goes into the call itself.
+// The session's half of "who called" (graph @nks/nks-dev, #14523): the bridge keeps on this
+// machine which bb thread — or none — holds a seat's address and when, and, for an invite the
+// server accepted, that this thread made it. The tact reads it (orchestra-bb-parents.ts); nothing
+// of it goes into the call itself.
 import { tool } from "../delivery/index.ts";
-import { sessionCwd } from "../shared/scope.ts";
 import { bbThread } from "./bbrun.ts";
 import { CFG } from "./config.ts";
-import { noteCaller, threadOf } from "./orchestra-bb-parents.ts";
-import { readRuns } from "./orchestra-runs.ts";
-import { standingAddresses } from "./places.ts";
-import { canonRealm } from "./realms.ts";
+import { noteAsk, noteHeld, noteLeft } from "./orchestra-bb-parents.ts";
 import type { JsonRpcMessage } from "./types.ts";
 
-/** What this process last kept of each address: a session's every call does not read the disk. */
-const kept = new Map<string, string | null>();
+export const seatHeld = (address: string | null): void => {
+  if (address) noteHeld(CFG.authDir, address, bbThread());
+};
+export const seatLeft = (address: string | null | undefined): void => {
+  if (address) noteLeft(CFG.authDir, address, bbThread());
+};
 
-function threadHere(): string | null {
-  const own = bbThread();
-  if (own) return own;
-  try {
-    return threadOf(readRuns(CFG.authDir), null, sessionCwd());
-  } catch {
-    return null; // an unread registry is no launch of ours
-  }
-}
+const CASE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The roles an accepted invite named: `#931`, a list of them in a string or an array. */
+/** The roles an invite names: `#931`, a list of them in a string or an array. */
 const kartasOf = (v: unknown): number[] =>
   (Array.isArray(v) ? v.map(String) : typeof v === "string" ? v.split(",") : [String(v ?? "")])
     .map((s) => Number(/^\s*#?(\d+)\s*$/.exec(s)?.[1]))
     .filter((n) => n > 0);
 
-export function noteBbCaller(msg: JsonRpcMessage, reply: JsonRpcMessage): void {
-  if (reply.error || reply.result?.isError) return;
-  const addresses = standingAddresses();
-  if (!addresses.length) return;
+/** `addresses` — the session's seats. A case named by its number in the graph is not the queue's
+ * case id: such a call is judged by who held the address at its moment. */
+export function noteInvite(
+  msg: JsonRpcMessage,
+  reply: JsonRpcMessage,
+  addresses: readonly string[],
+): void {
   const a = msg.params?.arguments ?? {};
-  const kartas =
-    msg.params?.name === tool("case") && a.action === "invite" ? kartasOf(a.karta) : [];
-  const own = bbThread();
-  if (!kartas.length && addresses.every((x) => kept.has(x) && kept.get(x) === own)) return;
-  const thread = threadHere();
-  noteCaller(
-    CFG.authDir,
-    addresses,
-    thread,
-    kartas.length ? { realm: canonRealm(a.realm), kartas } : undefined,
-  );
-  for (const x of addresses) kept.set(x, own);
+  if (msg.params?.name !== tool("case") || a.action !== "invite") return;
+  if (reply.error || reply.result?.isError) return;
+  const room = String(a.room ?? "").trim();
+  const kartas = kartasOf(a.karta);
+  if (CASE_ID.test(room) && kartas.length && addresses.length)
+    noteAsk(CFG.authDir, addresses, bbThread(), room, kartas);
 }

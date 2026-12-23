@@ -19,7 +19,8 @@ const ROLE = "📜 Iskron Skills Dev";
 const OPENING = "Доставка каталога скиллов в RU-дом";
 const TITLED = { karta_name: ROLE, zachin: OPENING };
 const thread = (id, over = {}) => ({ [id]: { id, status: "idle", ...over } });
-const call = (n, over = {}) => ({ ...invite(n, CALL), ...TITLED, ...over });
+const now = () => new Date().toISOString();
+const call = (n, over = {}) => ({ ...invite(n, CALL), ...TITLED, at: now(), ...over });
 const HOLD = { env: { FAKE_BB_HOLD_MS: "20000" }, mapped: true };
 
 /** The kit, the probe's sessions put down before its daemon: one left would raise another. */
@@ -66,10 +67,30 @@ const callRole = (s) =>
   });
 
 const placed = (s) => [s.parent, s.notifications];
-const known = (o) => {
-  const f = join(o.dir, "run", "orchestra-bb-parents.json");
-  return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null;
-};
+const store = (o) => join(o.dir, "run", "orchestra-bb-parents.json");
+const known = (o) => (existsSync(store(o)) ? JSON.parse(readFileSync(store(o), "utf8")) : null);
+function lay(file, value) {
+  writeFileSync(`${file}.probe`, JSON.stringify(value));
+  renameSync(`${file}.probe`, file);
+}
+/** What the machine knows, `min` minutes older. */
+function age(o, min) {
+  const k = known(o);
+  if (!k?.holders) return; // a build that keeps no moments
+  const back = min * 60_000;
+  k.since -= back;
+  for (const a of Object.values(k.asks)) a.at -= back;
+  for (const h of Object.values(k.holders).flat())
+    for (const f of ["from", "to", "seen"]) if (h[f] !== undefined) h[f] -= back;
+  lay(store(o), k);
+}
+/** The registry row as the daemon would have moved it. */
+function layRun(o, n, over) {
+  const file = join(o.dir, "run", "orchestra-runs.json");
+  const f = JSON.parse(readFileSync(file, "utf8"));
+  Object.assign(f.runs[`${REALM}|${ROOM}|${n}`], over);
+  lay(file, f);
+}
 
 test("bb tree: the call of a session in a bb thread rises under it, notifications off; the server hears no thread", async (t) => {
   const o = await start(t);
@@ -98,6 +119,7 @@ test("bb tree: a live seat's thread is enough — no invite tool call seen", asy
   const o = await start(t);
   o.set({ threads: thread("thr_window") });
   await session(t, o, "window", "thr_window");
+  age(o, 10);
   await o.queue([call(1, { author: "@tester:window" })]);
   await o.step();
   assert.deepEqual(placed(o.spawns()[0]), ["thr_window", "off"]);
@@ -128,6 +150,7 @@ test("bb tree: a raised agent's own call rises under its thread by the registry 
   await o.step();
   const b = o.spawns()[0];
   assert.equal(b.parent, "thr_a");
+  layRun(o, 1, { standing_id: "seat-b" });
   // B's seat as the bridge names a launch's one (launchSeatName, #12942).
   const id = createHash("sha256").update(`${ROOM}|1`).digest("hex").slice(0, 12);
   await o.queue([call(2, { author: `@tester:mac.one.model.run-${id}` })]);
@@ -142,11 +165,7 @@ test("bb tree: the platform's call after a seat's end takes the earlier run's pa
   await o.queue([call(1, { author: "@tester:a" })]);
   await o.step();
   // The run ended: its row stays in the registry (#12741).
-  const file = join(o.dir, "run", "orchestra-runs.json");
-  const lay = JSON.parse(readFileSync(file, "utf8"));
-  Object.assign(lay.runs[`${REALM}|${ROOM}|1`], { state: "ended", closed: "client_exited" });
-  writeFileSync(`${file}.probe`, JSON.stringify(lay));
-  renameSync(`${file}.probe`, file);
+  layRun(o, 1, { state: "ended", closed: "client_exited", standing_id: "seat-gone" });
   const payload = { cause: "ownerless", gone_standing: "seat-gone", holon: null };
   await o.queue([call(5, { author: null, payload, attrs: {} })]);
   const r = await o.step();
@@ -169,6 +188,32 @@ test("bb tree: a caller outside bb, or on another machine — a root thread with
     assert.deepEqual(placed(s), [null, null]);
     assert.ok(s.title.startsWith(ROLE));
   }
+});
+
+test("bb tree: a queued call from outside bb stays root when a bb session holds its seat later", async (t) => {
+  const o = await start(t);
+  o.describe((d) => (d.limit = 0));
+  await o.queue([call(1)]);
+  assert.match((await o.step()).out, /limit_reached/);
+  o.set({ threads: thread("thr_later") });
+  await session(t, o, "lead", "thr_later");
+  age(o, 10);
+  o.describe((d) => (d.limit = 2));
+  assert.match((await o.step()).out, /invite 1: launched/);
+  assert.deepEqual(placed(o.spawns()[0]), [null, null]);
+});
+
+test("bb tree: the platform's call for a seat of no known run is a root thread", async (t) => {
+  const o = await start(t);
+  o.set({ threads: thread("thr_a") });
+  await callRole(await session(t, o, "a", "thr_a"));
+  await o.queue([call(1, { author: "@tester:a" })]);
+  await o.step();
+  layRun(o, 1, { state: "ended", closed: "client_exited", standing_id: "seat-one" });
+  const payload = { cause: "ownerless", gone_standing: "seat-other", holon: null };
+  await o.queue([call(5, { author: null, payload, attrs: {} })]);
+  assert.match((await o.step()).out, /invite 5: launched/);
+  assert.deepEqual(placed(o.spawns()[1]), [null, null]);
 });
 
 for (const [what, over] of [
