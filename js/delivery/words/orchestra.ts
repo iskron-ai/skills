@@ -130,7 +130,7 @@ export interface OrchestraWords {
   /** Строка status: чьим словом включён и как выключить. */
   statusBy: (by: "terminal" | "default" | "variable", off: string) => string;
   statusLaunchers: (names: string) => string;
-  /** Харнесы, которых нет в описании по умолчанию: подтверждений у них нет. */
+  /** Харнесы, которых нет в описании по умолчанию: осторожный режим им не задать. */
   statusLeftOut: (harnesses: string) => string;
   /** Одна строка ответа стояния, раз на машину. */
   defaultNotice: (off: string) => string;
@@ -300,7 +300,7 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       }; выключить: ${off}`,
     statusLaunchers: (names) => `запускатели этой машины: ${names}`,
     statusLeftOut: (harnesses) =>
-      `в запускатель по умолчанию не вошли: ${harnesses} — здесь они поднимаются только без подтверждений; нужны — впишите их в карточку запускателя сами`,
+      `в запускатель по умолчанию не вошли: ${harnesses} — осторожный режим разрешений им здесь не задать; нужны — опишите их в карточке запускателя сами`,
     defaultNotice: (off) =>
       `Скажи человеку: на этой машине по умолчанию включён оркестратор — агенты могут сами поднимать здесь других агентов зовом роли. Выключить: ${off}`,
   },
@@ -449,7 +449,7 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       }; to switch off: ${off}`,
     statusLaunchers: (names) => `launchers of this machine: ${names}`,
     statusLeftOut: (harnesses) =>
-      `not in the default launcher: ${harnesses} — here they rise only without confirmations; add them to the launcher's card yourself if you need them`,
+      `not in the default launcher: ${harnesses} — no careful permission mode can be set for them here; describe them in a launcher's card yourself if you need them`,
     defaultNotice: (off) =>
       `Tell the person: the orchestrator is on by default on this machine — agents can raise other agents here by calling a role. To switch it off: ${off}`,
   },

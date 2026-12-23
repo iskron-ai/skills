@@ -2,6 +2,8 @@
 // raise lies in mind without a manual step (graph @nks/nks-dev, #14646, #7507, #10096). A real
 // daemon against the fake NKS and a substitute bb; ISKRON_BRIDGE_PATH points at another build.
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import { invite } from "./dsh-kit.mjs";
@@ -221,4 +223,14 @@ test("a call that names no launcher goes to the person's card before the bridge'
   // Orca is the person's choice: absent here, it refuses, and bb is not taken in its stead.
   assert.match(r.out, /invite 1: orca_/, r.out);
   assert.deepEqual(m.spawns(), []);
+});
+
+test("status names what the default leaves out: Orca and the harnesses with no careful mode", async (t) => {
+  const m = await machine(t);
+  await m.enabled();
+  await m.step();
+  assert.match(await m.status(), /not in the default launcher: pi —/);
+  const memory = { settled: { bridge: { launcher: "bridge-x", at: "2026-12-23", auto: true } } };
+  writeFileSync(join(m.dir, "run", "orchestra-default.json"), JSON.stringify(memory));
+  assert.match(await m.status(), /not in the default launcher: opencode \(Orca\), pi, agy —/);
 });

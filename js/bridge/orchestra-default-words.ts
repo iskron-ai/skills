@@ -14,11 +14,13 @@ import { claimTold, readMemory, type Settled } from "./orchestra-memory.ts";
 import { automaticSeat } from "./seatorigin.ts";
 import { log } from "./streams.ts";
 
-/** The harnesses the adapter raises and the table of defaults does not offer. */
+/** The harnesses the adapter raises and the table of defaults does not offer; beside the bridge's
+ * own — what only Orca raises, for the default never describes Orca. */
 const leftOut = (adapter: Adapter): string[] =>
-  Object.keys(HARNESS_ADAPTER).filter(
-    (h) => !harnessRefusal(adapter, h) && !LAUNCHER_DEFAULTS.offers[adapter][h],
-  );
+  Object.keys(HARNESS_ADAPTER).flatMap((h) => {
+    if (adapter === "bridge" && HARNESS_ADAPTER[h] === "orca") return [`${h} (Orca)`];
+    return harnessRefusal(adapter, h) || LAUNCHER_DEFAULTS.offers[adapter][h] ? [] : [h];
+  });
 
 export function defaultStatus(authDir: string): string[] {
   const flag = readOrchestraFlag(authDir);
