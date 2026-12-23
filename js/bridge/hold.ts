@@ -348,12 +348,11 @@ export function resumeStanding(): boolean {
 
 /** One door's frame: ring, broadcast to its clients, notification. */
 function deliverTo(d: Door, raw: string, frame: Frame | null, full: Frame | null): void {
-  if (unknownType(full)) return;
   const seenPath = d.seenPath;
   const id = full?.type === "message" && typeof full.id === "string" ? full.id : "";
   if (giveOut(d, full, () => deliverTo(d, raw, frame, full), [raw])) return; // stop heard, seat gone, gate closed (ordergate.ts)
   if (!d.approveGraph(raw, full) || redundantCopy(full, d)) return; // a graph event offered or given (fanout.ts)
-  if (countedBefore(full, d)) return; // addressing marked; a record counted before goes to no one
+  if (unknownType(full) || countedBefore(full, d)) return; // addressing marked; a record counted before goes to no one
   // A repeat of a delivered frame (same id, re-sent after the place returned) is broadcast to no one; clients mark delivered frames themselves, in the file.
   const again = isDelivered(id ? [id] : [], d.seen, seenPath);
   // A stale frame (accepted while unheard, e.g. the predecessor's mail after revoke, or a
