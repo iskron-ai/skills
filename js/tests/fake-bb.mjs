@@ -20,7 +20,8 @@ const VISIBILITIES = new Set(["visible", "hidden"]);
 const stateFile = process.env.FAKE_BB_STATE;
 const logFile = process.env.FAKE_BB_LOG;
 /** What a probe changes between calls: {projects, machines, spawn: "refuse"|"lost"|"garbage",
- * list: "down"} — read anew on every call. */
+ * list: "down" | "moving", others: how many newer threads the list has} — read anew on every
+ * call. */
 const control = (() => {
   try {
     return JSON.parse(readFileSync(process.env.FAKE_BB_CONTROL, "utf8"));
@@ -178,11 +179,18 @@ if (argv[0] === "--worker") {
 } else if (argv[0] === "thread" && argv[1] === "list") {
   recordCall({ cmd: "thread list" });
   if (control.list === "down") failJson("error", "fetch failed: socket hang up");
-  const threads = Object.values(loadState().threads);
-  process.stdout.write(
-    JSON.stringify(threads.map(({ worktree, ...t }) => ({ ...t, environmentPath: worktree }))) +
-      "\n",
-  );
+  // Pages as 0.52.0 gives them: the newest first, --limit 200 by default, --offset skipping.
+  const [limit, offset] = ["--limit", "--offset"].map((f) => Number(flagOf(argv, f) ?? NaN));
+  const own = Object.values(loadState().threads).reverse();
+  const others = (n, name) => Array.from({ length: n }, (_, i) => ({ id: `thr_${name}_${i}` }));
+  const all = [
+    // The list moved between two reads of it: threads left its head.
+    ...others((control.others ?? 0) - (control.list === "moving" && offset > 0 ? 60 : 0), "other"),
+    ...own.map(({ worktree, ...t }) => ({ ...t, environmentPath: worktree })),
+    ...others(control.others ? 200 : 0, "older"),
+  ];
+  const from = offset || 0;
+  process.stdout.write(JSON.stringify(all.slice(from, from + (limit || 200))) + "\n");
 } else if (argv[0] === "thread" && argv[1] === "spawn") {
   const provider = flagOf(argv, "--provider") ?? "";
   const permissionMode = flagOf(argv, "--permission-mode") ?? "full";

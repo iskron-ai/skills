@@ -1,11 +1,10 @@
 // Raising half of the tact (#7517, #9968–#9970): unchanged shared gates before either adapter.
-import { basename } from "node:path";
-
 import { ORCHESTRA, type OrchestraWords } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { execRuntime } from "./exec-launch.ts";
 import { execHost } from "./exec-preflight.ts";
-import { bbHostFile, type BbProjects, bbProjects, bbReady } from "./orchestra-bb.ts";
+import { bbProjects, bbReady } from "./orchestra-bb.ts";
+import { bbGate, type BbSeen } from "./orchestra-bb-gate.ts";
 import { cloneFound, cloneTaken, cloneTurn, specOf } from "./orchestra-cloning.ts";
 import { dshCheckout } from "./orchestra-dsh-gate.ts";
 import { dormantShare } from "./orchestra-dsh-reinvite.ts";
@@ -36,7 +35,7 @@ export async function raiseRows(
   const said: string[] = [];
   let ready: string | null | undefined;
   let orca: CheckoutOf | string | undefined;
-  let bbProjs: BbProjects | string | undefined;
+  const bb: BbSeen = {};
   let bbVersionSaid = false;
   for (const source of start) {
     if (gone?.gone) break;
@@ -63,12 +62,12 @@ export async function raiseRows(
     const homes = [...ls.own.values()].some((l) => l.homes !== undefined);
     if (homes && orca === undefined && [...ls.own.values()].some((l) => l.adapter === "orca"))
       orca = await orcaCheckouts();
-    if (homes && bbProjs === undefined) {
+    if (homes && bb.projects === undefined) {
       const bbDesc = [...ls.own.values()].find((l) => l.adapter === "bb");
       if (bbDesc) {
         const firstSpec = Object.values(bbDesc.harnesses).find((h) => h.bb)?.bb;
         const br = await bbReady(firstSpec ?? { bin: bbDesc.bin });
-        if ("bin" in br) bbProjs = await bbProjects(br.bin);
+        if ("bin" in br) bb.projects = await bbProjects(br.bin);
       }
     }
     const reach = (l: Launcher, repository: string): boolean =>
@@ -77,8 +76,8 @@ export async function raiseRows(
         repository,
         l.adapter === "orca" && typeof orca === "function"
           ? orca
-          : l.adapter === "bb" && typeof bbProjs === "object"
-            ? bbProjs.checkouts
+          : l.adapter === "bb" && typeof bb.projects === "object"
+            ? bb.projects.checkouts
             : () => ({ code: "no_checkout" }),
       ) === "string";
     const resolved = resolveInvite(source, ls, runs, homes ? reach : undefined);
@@ -108,40 +107,18 @@ export async function raiseRows(
     };
     const offer = own.harnesses[String(row.harness).trim()];
     if (offer.bb) {
-      const br = await bbReady(offer.bb, (v) => {
+      const got = await bbGate(own, offer.bb, row, canon, bb, (v) => {
         if (!bbVersionSaid) {
           bbVersionSaid = true;
           said.push(`bb ${v}`);
         }
       });
-      if ("code" in br) {
-        await no(br.code);
-        continue;
-      }
-      bbProjs ??= await bbProjects(br.bin);
-      if (typeof bbProjs === "string") {
-        await no(bbProjs, bbProjs === "bb_host_unknown" ? w().bbHostHint(bbHostFile()) : "");
-        continue;
-      }
-      const repository = String(row.repository ?? "").trim();
-      const home = homeOf(own, realm, Number(row.karta));
-      const worktree = checkoutFor(own, repository, bbProjs.checkouts, home);
-      if (typeof worktree !== "string") {
-        await no(worktree.code);
-        continue;
-      }
-      const uncovered = await coverRefusal(worktree, realm, Number(row.karta), canon, !!home);
-      if (uncovered) {
-        await no(uncovered);
-        continue;
-      }
-      const project = bbProjs.projectOf(worktree, repository);
-      if (!project) {
-        await no("bb_project_missing", w().bbProjectHint(basename(worktree), worktree));
-        continue;
-      }
       if (gone?.gone) break;
-      said.push(w().leadRow(realm, room, invite, await start(repository, worktree, project)));
+      if ("code" in got) await no(got.code, got.hint);
+      else
+        said.push(
+          w().leadRow(realm, room, invite, await start(got.repository, got.worktree, got.project)),
+        );
       continue;
     }
     const bridged = offer.dsh ?? offer.headless;

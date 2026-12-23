@@ -136,12 +136,15 @@ export function leadAct(
       const account = accountOfLaunchers(launchers);
       const post = refuseCall(base, token);
       const take = takeCall(base, token);
-      // A bb launch that failed after its take goes again by its own row, before any new call.
-      said.push(...(await relaunchBb(authDir, runs, launchers, take, led, gone)));
+      const role = (row: Record<string, unknown>): Promise<string | null> =>
+        roleRefusal(base, token, row, Object.values(runs));
       // A frozen graph's live rows still hold their launchers' limit slots: in sight while
       // raising (never written — out of this view's delta), out of sight again after it.
       for (const [key, r] of frozen) runs[key] ??= r;
       try {
+        // A bb launch that failed after its take goes again by its own row, before any new call.
+        const gates = { ls: launchers, role, canon, take, led };
+        said.push(...(await relaunchBb(authDir, runs, gates, unread, gone)));
         said.push(
           ...(await raiseRows(
             authDir,
@@ -149,7 +152,7 @@ export function leadAct(
             launchers,
             runs,
             canon,
-            (row) => roleRefusal(base, token, row, Object.values(runs)),
+            role,
             gone,
             take,
             caseRefuser(account, post, authDir, base),
