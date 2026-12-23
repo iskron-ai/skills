@@ -15,6 +15,13 @@ import { type StageAnswer, stageOfHarness } from "./stagegate.ts";
 /** The hook's client waits 300 ms: a colder read is not waited for, and the call goes. */
 const WAIT_MS = 220;
 
+/**
+ * What a hook lays whole: Claude Code moves an additionalContext past 10,000 characters to a file and
+ * shows a preview, but not the reason of a refusal; Codex does so with either past about 2,500 tokens
+ * (10 KB). The word leaves room for its closing line.
+ */
+const HOOK_BYTES = 9_000;
+
 /** Bridge session → the Codex thread its hooks spoke for. */
 const threads = new Map<string, string>();
 
@@ -81,6 +88,7 @@ export async function stageHook(
         cwd,
         phase,
         waitMs: WAIT_MS,
+        ...(req.harness === "codex" || phase === "after" ? { limit: HOOK_BYTES } : {}),
       });
     }
     if (!got) return {};

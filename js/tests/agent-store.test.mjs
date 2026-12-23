@@ -107,6 +107,22 @@ test("a card refused once is read again next time, the rest is given meanwhile",
   assert.deepEqual(seqs(await store.read(g.call, HOLON)), ["1", "2"]);
 });
 
+test("a card cut short is read again at the same version", async () => {
+  let now = 0;
+  const g = graph([{ seq: 1, v: 1, slice: "agents" }]);
+  let cut = true;
+  const call = async (name, a) => {
+    const got = await g.call(name, a);
+    return a.node_id && cut ? { text: got.text.slice(0, got.text.indexOf("⟧")) } : got;
+  };
+  const store = createAgentStore({ now: () => now, ttlMs: 1000, retryMs: 5 });
+  assert.deepEqual(await store.read(call, HOLON), []);
+  assert.ok(store.partial(HOLON), "said as unread");
+  cut = false;
+  now = 6;
+  assert.deepEqual(seqs(await store.read(call, HOLON)), ["1"]);
+});
+
 test("each source asks for its own; the pages are read to the end", async () => {
   const many = Array.from({ length: 130 }, (_, i) => ({ seq: i + 1, v: 1, slice: "agents" }));
   const g = graph(many);

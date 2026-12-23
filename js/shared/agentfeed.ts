@@ -10,7 +10,7 @@ import type { AgentStore, Source } from "./agentstore.ts";
 import { words } from "./lang.ts";
 import type { MindCall } from "./mindslice.ts";
 
-/** OpenCode cuts a tool's answer at 30 KB, the smallest known: the word leaves room for the answer. */
+/** OpenCode cuts a tool's answer at 30 KB: the word leaves room for the answer. */
 export const WORD_BYTES = 20_000;
 const CHAIN_MS = 10 * 60_000;
 const CHAIN_RETRY_MS = 60_000;
@@ -33,7 +33,7 @@ export interface StageAsk {
 
 export interface StageWord {
   text: string;
-  /** To be noted as given once the word has gone into the turn. */
+  /** To be noted as given once the word has gone into the turn; none — the word is empty. */
   laid: AgentRecord[];
   /** How many of the stage wait for the next word. */
   left: number;
@@ -54,6 +54,7 @@ const pathOf = (card: string): string[] => {
 
 export function createFeed(store: AgentStore, now: () => number = Date.now): Feed {
   const chains = new Map<string, { sources: Source[]; until: number }>();
+  const flights = new Map<string, Promise<Source[]>>();
 
   /** The holon, those above it from the nearest, the graph's standards. */
   async function sourcesOf(call: MindCall, realm: string, holon: string): Promise<Source[]> {
@@ -63,10 +64,19 @@ export function createFeed(store: AgentStore, now: () => number = Date.now): Fee
     // The former chain answers at once and is read anew beside: holons move rarely.
     if (had) {
       had.until = now() + CHAIN_RETRY_MS;
-      void readChain(call, realm, holon, key);
+      void readOnce(call, realm, holon, key);
       return had.sources;
     }
-    return readChain(call, realm, holon, key);
+    return readOnce(call, realm, holon, key);
+  }
+
+  /** Sessions that start at once share one read (#11351). */
+  function readOnce(call: MindCall, realm: string, holon: string, key: string): Promise<Source[]> {
+    const out = flights.get(key);
+    if (out) return out;
+    const flight = readChain(call, realm, holon, key).finally(() => flights.delete(key));
+    flights.set(key, flight);
+    return flight;
   }
 
   async function readChain(
@@ -127,17 +137,23 @@ export function createFeed(store: AgentStore, now: () => number = Date.now): Fee
       const byName = o.stage === "start" && (o.startKriya ?? START_KRIYA) === "name";
       const lines: string[] = [];
       const laid: AgentRecord[] = [];
+      const limit = o.limit ?? WORD_BYTES;
       let bytes = size(W.head(o.stage, fresh.length));
       let personal = false;
       for (const r of fresh) {
         const head = `${r.name} (#${r.seq})`;
         const own = r.realm === o.mind;
-        const text = [
-          ...(own && !personal ? [W.personal()] : []),
-          byName && r.type === "kriya" ? head : `${head}\n${r.body}`,
-        ].join("\n\n");
-        // The first goes even when longer than the limit: a record is never cut (#13631).
-        if (laid.length && bytes + size(text) + 2 > (o.limit ?? WORD_BYTES)) break;
+        const lead = own && !personal ? [W.personal()] : [];
+        const body = byName && r.type === "kriya" ? head : `${head}\n${r.body}`.trimEnd();
+        let text = [...lead, body].join("\n\n");
+        // Longer than any word of this size, and never cut (#13631): a narrow word leaves it to a
+        // wider one, the widest names it and sends to the node.
+        if (size(W.head(o.stage, 1)) + size(text) + 2 > limit) {
+          if (limit < WORD_BYTES) continue;
+          const long = W.tooLong(`${r.realm} #${r.seq}`, String(Math.ceil(size(r.body) / 1000)));
+          text = [...lead, `${head}\n${long}`].join("\n\n");
+        }
+        if (laid.length && bytes + size(text) + 2 > limit) break;
         lines.push(text);
         laid.push(r);
         bytes += size(text) + 2;

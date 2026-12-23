@@ -3,7 +3,7 @@
 // (stagehook.ts) and the start (stagestart.ts) all ask here.
 import { COVER } from "../delivery/index.ts";
 import type { Stage } from "../delivery/stages.ts";
-import { createFeed, type StageWord } from "../shared/agentfeed.ts";
+import { createFeed, type Feed, type StageWord } from "../shared/agentfeed.ts";
 import { createGiven } from "../shared/agentgiven.ts";
 import { createAgentStore, type Source } from "../shared/agentstore.ts";
 import { findBindingUpward } from "../shared/binding.ts";
@@ -25,8 +25,17 @@ import { canonRealm } from "./realms.ts";
 import { log } from "./streams.ts";
 import { state } from "./transport.ts";
 
-/** One for all the sessions of the daemon: a term's read is made once (#11351). */
-const feed = createFeed(createAgentStore());
+/**
+ * One for all the sessions of the daemon on one server: a term's read is made once (#11351). The same
+ * address on another server is another graph.
+ */
+const feeds = new Map<string, Feed>();
+function feedHere(): Feed {
+  const server = CFG.serverUrl ?? "";
+  const feed = feeds.get(server) ?? createFeed(createAgentStore());
+  feeds.set(server, feed);
+  return feed;
+}
 /** A call waits for a cold read no longer than this; the read goes on for the next one. */
 const WAIT_MS = 4000;
 const HELLO_MS = 4000;
@@ -36,8 +45,8 @@ const call: MindCall = retryingReads((name, args) => callTool(name, args));
 export const S = scoped(() => ({
   given: createGiven(),
   halted: new Set<Stage>(),
-  /** Stages with records that wait for the next answer. */
-  waiting: new Set<Stage>(),
+  /** Stages with records that wait for the next answer, and the folder they were asked for. */
+  waiting: new Map<Stage, string | null>(),
   /** The start was given to this session. */
   started: false,
   /** A narrow session's first oracle answer has asked for the start. */
@@ -50,7 +59,7 @@ export function forgetStages(): void {
   S.given.forget();
   S.halted.clear();
   S.waiting.clear();
-  if (S.started) S.waiting.add("start");
+  if (S.started) S.waiting.set("start", null);
   S.started = false;
 }
 
@@ -155,7 +164,7 @@ export async function wordOf(a: Asked): Promise<Answered> {
           .catch(() => ((missed = true), null))
       : mindAtHand();
     let sources: Source[] = [];
-    const word = await feed.word({
+    const word = await feedHere().word({
       call,
       place: at,
       mind,
@@ -179,12 +188,27 @@ export async function wordOf(a: Asked): Promise<Answered> {
   );
   const got = await Promise.race([read().catch(() => none), late]);
   clearTimeout(timer);
+  const left = got.word?.left ?? 0;
+  if (!got.word?.laid.length) got.word = null;
   if (got.word) {
     S.given.note(got.word.laid);
-    log(`stage ${a.stage}: ${got.word.laid.length} record(s) given, ${got.word.left} left`);
+    log(`stage ${a.stage}: ${got.word.laid.length} record(s) given, ${left} left`);
   }
-  if (got.word?.left || (start && got.unread)) S.waiting.add(a.stage);
+  if (left || (start && got.unread)) S.waiting.set(a.stage, a.cwd ?? null);
   else S.waiting.delete(a.stage);
   if (start && got.word) S.started = true;
   return got;
+}
+
+/**
+ * A stage that has had its stop is not stopped again, but a record new or changed since is not lost:
+ * it waits for the next answer. The call itself is not held.
+ */
+export function recheck(stage: Stage, cwd?: string | null): void {
+  const at = place(cwd);
+  if (!at) return;
+  void feedHere()
+    .word({ call, place: at, mind: mindAtHand(), stage, can: told(), given: S.given })
+    .then((word) => word && S.waiting.set(stage, cwd ?? null))
+    .catch(() => {});
 }

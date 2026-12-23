@@ -14,7 +14,7 @@ import { stagesOfCall } from "../shared/stagejudge.ts";
 import { isNarrowOracle } from "./capabilities.ts";
 import { joinedCases } from "./caseexit.ts";
 import { startLines } from "./stagestart.ts";
-import { S, wordOf } from "./stageword.ts";
+import { recheck, S, wordOf } from "./stageword.ts";
 import type { JsonRpcMessage } from "./types.ts";
 
 /** An answer with the word stays under OpenCode's 30 KB. */
@@ -39,7 +39,8 @@ function stageOf(msg: JsonRpcMessage): Stage | null {
 /** The answer in place of the first call of a stage; null — the call goes. */
 export async function haltForStage(msg: JsonRpcMessage): Promise<JsonRpcMessage | null> {
   const stage = stageOf(msg);
-  if (!stage || S.halted.has(stage)) return null;
+  if (!stage) return null;
+  if (S.halted.has(stage)) return (recheck(stage), null);
   const { word } = await wordOf({ stage });
   if (!word) return null;
   S.halted.add(stage);
@@ -59,6 +60,8 @@ export interface StageCall {
   /** The harness asks before the call runs, or tells after it has. */
   phase: "before" | "after";
   waitMs?: number;
+  /** The longest word this harness lays whole; none — the bridge's own. */
+  limit?: number;
 }
 export interface StageAnswer {
   text: string;
@@ -70,16 +73,21 @@ export interface StageAnswer {
 export async function stageOfHarness(c: StageCall): Promise<StageAnswer | null> {
   // The bridge's own tools are told on their way through it (haltForStage).
   const opened = stagesOfCall(c.tool, c.input, c.cwd ?? null).filter(
-    (s) => !BRIDGE_STAGES.includes(s) && !S.halted.has(s),
+    (s) => !BRIDGE_STAGES.includes(s),
   );
   const W = words(AGENT_RECORDS);
   for (const stage of opened) {
     // An edit is only told after; before it the harness's half has nothing to ask for.
     if (stage === "edit" && c.phase === "before") continue;
-    const { word } = await wordOf({ stage, cwd: c.cwd, waitMs: c.waitMs });
+    const halt = c.phase === "before";
+    if (halt && S.halted.has(stage)) {
+      recheck(stage, c.cwd);
+      continue;
+    }
+    // Told after, a stage goes on giving what is left with each of its calls: nothing is stopped.
+    const { word } = await wordOf({ stage, cwd: c.cwd, waitMs: c.waitMs, limit: c.limit });
     if (!word) continue;
     S.halted.add(stage);
-    const halt = c.phase === "before";
     const tail = halt ? W.halted() : stage === "edit" ? W.after() : W.late();
     return { text: `${word.text}\n\n${tail}`, halt };
   }
@@ -119,7 +127,7 @@ export function localStage(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null 
 export function startWithOracle(): void {
   if (!isNarrowOracle() || S.started || S.oracled) return;
   S.oracled = true;
-  S.waiting.add("start");
+  S.waiting.set("start", null);
 }
 
 /** The waiting records ride a harness call's answer, where it leaves room for them. */
@@ -128,14 +136,18 @@ export async function withWaiting(
   reply: JsonRpcMessage,
   cwd?: string | null,
 ): Promise<JsonRpcMessage> {
-  const stage = [...S.waiting][0];
+  const [stage, asked] = S.waiting.entries().next().value ?? [];
   const content = reply.result?.content as { type: string; text?: string }[] | undefined;
   if (!stage || !Array.isArray(content) || msg.method !== "tools/call") return reply;
   if (typeof msg.id === "string" && msg.id.startsWith(SERVICE_ID)) return reply;
   const taken = content.reduce((n, c) => n + Buffer.byteLength(c.text ?? "", "utf8"), 0);
   // Only an answer short enough for a whole word beside it: a record is never cut by the harness.
   if (taken + WORD_BYTES > ANSWER_BYTES) return reply;
-  const { word } = await wordOf({ stage, cwd, ...(S.started ? { waitMs: RIDE_MS } : {}) });
+  const { word } = await wordOf({
+    stage,
+    cwd: cwd ?? asked,
+    ...(S.started ? { waitMs: RIDE_MS } : {}),
+  });
   if (word) content.push({ type: "text", text: word.text });
   return reply;
 }

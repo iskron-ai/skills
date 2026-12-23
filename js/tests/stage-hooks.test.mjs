@@ -8,8 +8,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
+import { connectSeam, helloFrame, patShaOf } from "../shared/seam.ts";
+import { seamSocketPath } from "../shared/seam-entrance.ts";
 import { BUILT_BRIDGE, BUILT_RITUALS_HOOK } from "./built.mjs";
-import { sleep, textOf, withMux } from "./mux-kit.mjs";
+import { startFakeNks } from "./fake-nks.mjs";
+import { PAT, sleep, textOf, withMux } from "./mux-kit.mjs";
+import { BRIDGE, rpc } from "./status-kit.mjs";
 
 const rule = (seq, stage, body) => ({ seq, holon: "1506", slice: "agents", stage, body });
 const RULES = [
@@ -38,34 +42,42 @@ async function hook(kind, dir, input) {
   return out.trim() ? JSON.parse(out.trim().split("\n").at(-1)).hookSpecificOutput : null;
 }
 
-for (const [kind, client] of [
+const HARNESSES = [
   ["claude", "claude-code"],
   ["codex", "codex-mcp-client"],
-])
+];
+const initOf = (name) => ({
+  protocolVersion: "2025-06-18",
+  capabilities: {},
+  clientInfo: { name, version: "1" },
+});
+/** A folder bound to the graph, gone with the probe. */
+function bound(t) {
+  const cwd = mkdtempSync(join(tmpdir(), "stage-hook-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  writeFileSync(join(cwd, ".iskron.yaml"), "graph: nks-dev\nholon: 1506\nagent_role: 931\n");
+  return cwd;
+}
+const caller = (kind, dir, cwd) => (event, tool, input) =>
+  hook(kind, dir, {
+    hook_event_name: event,
+    cwd,
+    source: "startup",
+    session_id: "s-1",
+    tool_name: tool,
+    tool_input: input,
+    tool_response: { stdout: "", exit_code: 0 },
+  });
+
+for (const [kind, client] of HARNESSES)
   test(`${client}: the first push waits for its rules, an edit is told after`, async (t) => {
-    const cwd = mkdtempSync(join(tmpdir(), "stage-hook-"));
-    t.after(() => rmSync(cwd, { recursive: true, force: true }));
-    writeFileSync(join(cwd, ".iskron.yaml"), "graph: nks-dev\nholon: 1506\nagent_role: 931\n");
+    const cwd = bound(t);
     await withMux(async ({ fake, dir, session }) => {
       fake.state.agentRecords = RULES;
-      const init = {
-        protocolVersion: "2025-06-18",
-        capabilities: {},
-        clientInfo: { name: client, version: "1" },
-      };
-      const of = (event, tool, input) =>
-        hook(kind, dir, {
-          hook_event_name: event,
-          cwd,
-          source: "startup",
-          session_id: "s-1",
-          tool_name: tool,
-          tool_input: input,
-          tool_response: { stdout: "", exit_code: 0 },
-        });
+      const of = caller(kind, dir, cwd);
       // The start's hook comes before the seat: the seat's answer leaves the calls to their hooks.
       await of("SessionStart");
-      const a = await session([], init);
+      const a = await session([], initOf(client));
       const seat = textOf(await a.stand({ realm: "nks-dev", karta: 931, name: "hooked" }));
       assert.match(seat, /Читай граф до кода/);
       assert.doesNotMatch(seat, /Прогони гейт|150 строк/);
@@ -83,17 +95,64 @@ for (const [kind, client] of [
   });
 
 test("no hook has come from this harness process: the rules of its calls go with the seat", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "stage-hook-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  writeFileSync(join(cwd, ".iskron.yaml"), "graph: nks-dev\nholon: 1506\nagent_role: 931\n");
+  const cwd = bound(t);
   await withMux(async ({ fake, session }) => {
     fake.state.agentRecords = RULES;
-    const a = await session([], {
-      protocolVersion: "2025-06-18",
-      capabilities: {},
-      clientInfo: { name: "claude-code", version: "1" },
-    });
+    const a = await session([], initOf("claude-code"));
     const seat = textOf(await a.stand({ realm: "nks-dev", karta: 931, name: "bare" }));
     assert.match(seat, /Прогони гейт[\s\S]*150 строк/);
+  });
+});
+
+// Claude Code shows only a preview of an additionalContext past 10,000 characters, Codex of any hook
+// text past about 10 KB (their hooks references, read 23.12.2026).
+for (const [kind, client] of HARNESSES)
+  test(`${client}: a hook's text stays under the harness's cap, the rest comes with the next edits`, async (t) => {
+    const cwd = bound(t);
+    await withMux(async ({ fake, dir, session }) => {
+      const body = (n) => `${String(n).repeat(3500)}конец${n}`;
+      fake.state.agentRecords = [1, 2, 3, 4].map((n) => rule(80 + n, "edit", body(n)));
+      const of = caller(kind, dir, cwd);
+      await of("SessionStart");
+      const a = await session([], initOf(client));
+      assert.ok(!(await a.stand({ realm: "nks-dev", karta: 931, name: "capped" })).error);
+      const got = [];
+      for (let i = 0; i < 3; i++)
+        got.push((await of("PostToolUse", "Edit", { file_path: "a.ts" }))?.additionalContext ?? "");
+      for (const text of got) assert.ok(Buffer.byteLength(text) < 10_000);
+      assert.deepEqual(
+        got.map((text) => [1, 2, 3, 4].filter((n) => text.includes(body(n)))),
+        [[1, 2], [3, 4], []],
+      );
+    });
+  });
+
+test("one daemon, two servers: the same address and number are another graph's rule", async (t) => {
+  const cwd = bound(t);
+  const other = await startFakeNks({ pat: PAT });
+  t.after(() => other.stop());
+  other.state.agentRecords = [rule(70, "start", "Правило второго сервера.")];
+  await withMux(async ({ fake, dir }) => {
+    fake.state.agentRecords = [rule(70, "start", "Правило первого сервера.")];
+    const startOn = async (url) => {
+      const hello = helloFrame({
+        build: "v8.41.1+test",
+        path: BRIDGE,
+        argv: [url, "--auth-dir", dir],
+        patSha: patShaOf(PAT),
+      });
+      hello.cwd = cwd;
+      const link = await connectSeam(seamSocketPath(dir), hello, 3000);
+      try {
+        await rpc(link, "initialize", initOf("claude-code"), 1);
+        return (await rpc(link, "iskron/stage", { phase: "start", cwd }, 2)).result.text;
+      } finally {
+        link.close();
+      }
+    };
+    assert.match(await startOn(fake.mcpUrl), /Правило первого сервера/);
+    const second = await startOn(other.mcpUrl);
+    assert.match(second, /Правило второго сервера/);
+    assert.doesNotMatch(second, /первого/);
   });
 });

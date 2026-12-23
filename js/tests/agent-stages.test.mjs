@@ -44,11 +44,18 @@ test("the former marks read as the pair until the nodes are marked anew", () => 
 });
 
 test("what is not for agents is no record; an unknown stage word loses nothing", () => {
-  assert.equal(rec({ attrs: {} }), null);
   assert.equal(rec({ attrs: { slice: "orchestra" } }, "mind"), null);
-  assert.equal(rec({ attrs: { stage: "push" } }), null);
+  assert.equal(rec({ attrs: { slice: "orchestra" } }, "standards"), null);
   assert.equal(rec({ attrs: { slice: "agents", stage: "deploy" } }).stage, null);
-  assert.equal(recordOf("Ошибка: узел не найден", "@acme/a", "holon"), null);
+});
+
+test("a card cut short is unread, not a node without a rule", () => {
+  const whole = card({ attrs: { slice: "agents" } });
+  const cut = (upTo) => recordOf(whole.slice(0, whole.indexOf(upTo)), "@acme/a", "holon");
+  for (const upTo of ["⟦", "⟧", "  АТРИБУТЫ:"]) assert.equal(cut(upTo), undefined, upTo);
+  assert.equal(recordOf("Ошибка: узел не найден", "@acme/a", "holon"), undefined);
+  const bare = "📏 Без тела (#7, phenomenon, v1)\n  АТРИБУТЫ:\n  slice: agents";
+  assert.equal(recordOf(bare, "@acme/a", "holon").body, "", "its name alone is the rule");
 });
 
 test("start takes the unstaged and what this harness cannot tell; verify never enters a turn", () => {

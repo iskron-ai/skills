@@ -15,6 +15,10 @@ import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
 const ASK = { action: "ask", realm: "r5", room: "7", karta: "#1", key: "k", text: "?" };
 const LEAVE = { action: "leave", realm: "r5", room: "7" };
 
+/** The bridge's clock two hours on at each SIGUSR2: past every term of its store. */
+const CLOCK =
+  "data:text/javascript,const n=Date.now;let s=0;process.on('SIGUSR2',()=>{s+=7200000});Date.now=()=>n()+s";
+
 async function bridge(t, records, { bound = true, client = "claude-code" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "stage-gate-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -33,17 +37,21 @@ async function bridge(t, records, { bound = true, client = "claude-code" } = {})
   });
   t.after(() => fake.stop());
   fake.state.agentRecords = records;
-  const proc = spawn(NODE, [FILE, fake.mcpUrl, "--no-browser", "--auth-dir", join(dir, "auth")], {
-    cwd: dir,
-    stdio: ["pipe", "pipe", "ignore"],
-    env: {
-      ...process.env,
-      ISKRON_BRIDGE_NO_BROWSER: "1",
-      ISKRON_BRIDGE_NO_UPDATE: "1",
-      ISKRON_BRIDGE_DAEMON: "0",
-      ISKRON_BRIDGE_TOKEN: PAT,
+  const proc = spawn(
+    NODE,
+    ["--import", CLOCK, FILE, fake.mcpUrl, "--no-browser", "--auth-dir", join(dir, "auth")],
+    {
+      cwd: dir,
+      stdio: ["pipe", "pipe", "ignore"],
+      env: {
+        ...process.env,
+        ISKRON_BRIDGE_NO_BROWSER: "1",
+        ISKRON_BRIDGE_NO_UPDATE: "1",
+        ISKRON_BRIDGE_DAEMON: "0",
+        ISKRON_BRIDGE_TOKEN: PAT,
+      },
     },
-  });
+  );
   const ended = new Promise((r) => proc.once("exit", r));
   t.after(async () => {
     proc.stdin.end();
@@ -68,7 +76,13 @@ async function bridge(t, records, { bound = true, client = "claude-code" } = {})
     clientInfo: { name: client, version: "1" },
   });
   const call = (name, args) => rpc("tools/call", { name, arguments: args });
-  return Object.assign(b, { fake, sent, rpc, kase: (args) => call("iskron_case", args) });
+  return Object.assign(b, {
+    fake,
+    sent,
+    rpc,
+    later: () => proc.kill("SIGUSR2"),
+    kase: (args) => call("iskron_case", args),
+  });
 }
 const rule = (seq, stage, more = {}) => ({ seq, holon: "1506", slice: "agents", stage, ...more });
 
@@ -139,4 +153,21 @@ test("a graph that does not answer the read never holds the call", async (t) => 
   const b = await bridge(t, [rule(41, "human")]);
   b.fake.state.agentRecordsRefuse = true;
   assert.ok(!(await b.kase(ASK)).result.isError);
+});
+
+test("a rule changed after its stage had its stop rides the next answers; nothing is stopped", async (t) => {
+  const b = await bridge(t, [rule(41, "human", { body: "Прежнее." })]);
+  assert.equal((await b.kase(ASK)).result.isError, true);
+  assert.ok(!(await b.kase(ASK)).result.isError);
+  b.fake.state.agentRecords = [rule(41, "human", { body: "Новое.", v: 2 })];
+  b.later();
+  let text = "";
+  for (let i = 0; i < 20 && !text.includes("Новое."); i++) {
+    const r = await b.kase(ASK);
+    assert.ok(!r.result.isError, "the stage is not stopped twice");
+    text = textOf(r);
+    await new Promise((ok) => setTimeout(ok, 25));
+  }
+  assert.match(text, /^сделано: ask[\s\S]*Новое\./);
+  assert.doesNotMatch(textOf(await b.kase(ASK)), /правила этапа/);
 });

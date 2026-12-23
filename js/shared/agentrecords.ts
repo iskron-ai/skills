@@ -29,15 +29,22 @@ const ATTR = /^\s+(slice|stage): (\S+)\s*$/;
 const stageOf = (word: string | undefined): Stage | null =>
   (STAGES as readonly string[]).includes(word ?? "") ? (word as Stage) : null;
 
-/** The record on a card; a refusal, a card cut short or a node not meant for agents — null. */
-export function recordOf(card: string, realm: string, source: RecordSource): AgentRecord | null {
+/**
+ * The record on a card; a node not meant for agents — null; a refusal or a card cut short —
+ * undefined: it is to be read again, not remembered as no rule.
+ */
+export function recordOf(
+  card: string,
+  realm: string,
+  source: RecordSource,
+): AgentRecord | null | undefined {
   const lines = card.split("\n");
   const head = HEAD.exec(lines.find((l) => l.trim()) ?? "");
   const open = lines.findIndex((l) => /^⟦+$/.test(l));
-  if (!head || open < 0) return null;
-  const close = "⟧".repeat(lines[open].length);
-  const end = lines.findIndex((l, i) => i > open && l === close);
-  if (end < 0) return null;
+  if (!head) return undefined;
+  const close = open < 0 ? "" : "⟧".repeat(lines[open].length);
+  const end = open < 0 ? -1 : lines.findIndex((l, i) => i > open && l === close);
+  if (open >= 0 && end < 0) return undefined;
   // Attributes stand after the body: a line of the body that looks like one is not read.
   const attrs: Record<string, string> = {};
   for (const l of lines.slice(end + 1)) {
@@ -47,14 +54,17 @@ export function recordOf(card: string, realm: string, source: RecordSource): Age
   const verify = attrs.slice === FORMER_VERIFY_SLICE;
   const marked =
     verify || attrs.slice === AGENTS_SLICE || FORMER_AGENTS_SLICES.includes(attrs.slice ?? "");
-  if (!marked && !(source === "standards" && attrs.slice === undefined)) return null;
+  // The search named it by its mark: a card without one ended before its attributes. A principle of
+  // the standards holon needs no mark, only its body.
+  if (attrs.slice === undefined && (source !== "standards" || open < 0)) return undefined;
+  if (!marked && attrs.slice !== undefined) return null;
   return {
     realm,
     seq: head[2],
     version: Number(head[4]),
     type: head[3],
     name: head[1],
-    body: lines.slice(open + 1, end).join("\n"),
+    body: open < 0 ? "" : lines.slice(open + 1, end).join("\n"),
     stage: verify ? "verify" : stageOf(attrs.stage),
   };
 }

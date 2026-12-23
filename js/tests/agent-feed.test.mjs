@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createFeed } from "../shared/agentfeed.ts";
+import { createFeed, WORD_BYTES } from "../shared/agentfeed.ts";
 import { createGiven } from "../shared/agentgiven.ts";
 import { touchedOf } from "../shared/agentrecords.ts";
 import { createAgentStore } from "../shared/agentstore.ts";
@@ -119,12 +119,36 @@ test("a record is laid whole; what does not fit goes with the next word, nothing
   assert.equal(await ask(feed, g, "push", given, { limit: 1000 }), null);
 });
 
-test("a record longer than the limit still goes whole, alone", async () => {
-  const long = "д".repeat(5000);
+test("a record longer than the widest word is named, never cut; the word keeps its limit", async () => {
+  const g = graph([rule(1, "5", "edit", { body: "д".repeat(15_000) }), rule(2, "5", "edit")]);
+  const got = await ask(feedOf(), g, "edit", createGiven());
+  assert.deepEqual(seqs(got.text), ["1", "2"]);
+  assert.match(got.text, /30 КБ\)[^\n]*прочти узел @acme\/a #1 целиком/);
+  assert.doesNotMatch(got.text, /дддд/);
+  assert.ok(Buffer.byteLength(got.text) <= WORD_BYTES);
+});
+
+test("a narrow word leaves the record it cannot hold to a wider one", async () => {
+  const long = "д".repeat(3000);
   const g = graph([rule(1, "5", "edit", { body: long }), rule(2, "5", "edit")]);
-  const got = await ask(feedOf(), g, "edit", createGiven(), { limit: 1000 });
-  assert.deepEqual(seqs(got.text), ["1"]);
-  assert.ok(got.text.includes(long));
+  const feed = feedOf();
+  const given = createGiven();
+  const narrow = await ask(feed, g, "edit", given, { limit: 2000 });
+  assert.deepEqual(seqs(narrow.text), ["2"]);
+  assert.equal(narrow.left, 1);
+  given.note(narrow.laid);
+  const none = await ask(feed, g, "edit", given, { limit: 2000 });
+  assert.deepEqual([none.laid.length, none.left], [0, 1]);
+  assert.ok((await ask(feed, g, "edit", given)).text.includes(long));
+});
+
+test("sessions that start at once read the holons above and the standards once", async () => {
+  const g = graph([rule(1, "5", "push")]);
+  const slow = async (name, a) => (await new Promise((r) => setTimeout(r, 5)), g.call(name, a));
+  const feed = feedOf();
+  await Promise.all([1, 2, 3].map(() => ask(feed, { call: slow }, "push", createGiven())));
+  const chain = g.calls.filter((a) => a.breadcrumb || a.attrs_filter === "kind:standards");
+  assert.equal(chain.length, 2);
 });
 
 test("a way on the start goes by the delivery's one switch; elsewhere always whole", async () => {

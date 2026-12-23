@@ -122,9 +122,9 @@ export function createAgentStore(
           const card = await call(tool("look"), { realm: s.realm, node_id: `#${seq}` }).catch(
             () => null,
           );
-          if (!card || card.isError) whole = false;
+          const record = card && !card.isError ? recordOf(card.text, s.realm, s.kind) : undefined;
+          if (!card || record === undefined) whole = false;
           else {
-            const record = recordOf(card.text, s.realm, s.kind);
             const touched = record?.type === "kriya" ? touchedOf(card.text) : [];
             seen.set(seq, { version, record, touched });
           }

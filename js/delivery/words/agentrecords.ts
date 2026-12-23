@@ -11,6 +11,8 @@ export interface AgentRecordsWords {
   personal: () => string;
   /** Не вошедшее в предел ответа: придёт следующим словом. */
   left: (n: number) => string;
+  /** Запись длиннее самого широкого слова: её не режут, а называют. */
+  tooLong: (node: string, kb: string) => string;
   /** Первый вызов этапа не исполнен: прочти и повтори. */
   halted: () => string;
   /** Записи правки приходят после неё. */
@@ -55,6 +57,8 @@ export const AGENT_RECORDS: Readonly<Record<Lang, AgentRecordsWords>> = {
     personal: () =>
       "Дальше — личные правила твоего человека: они ниже правил проекта и не переносятся в брифы, PR, граф проекта и коммиты.",
     left: (n) => `Ещё записей этого этапа: ${n} — придут со следующим словом моста.`,
+    tooLong: (node, kb) =>
+      `Текст этого правила (${kb} КБ) длиннее ответа моста и здесь не приведён: до работы прочти узел ${node} целиком.`,
     halted: () => "Вызов не исполнен: прочти правила выше и повтори его. Второй раз он пройдёт.",
     after: () => "Правка уже сделана: сверь её с правилами выше.",
     late: () => "Действие уже сделано: сверь его с правилами выше и поправь, если разошлось.",
@@ -71,6 +75,8 @@ export const AGENT_RECORDS: Readonly<Record<Lang, AgentRecordsWords>> = {
     personal: () =>
       "Next — your human's personal rules: they rank below the project's and never go into briefs, PRs, the project's graph or commits.",
     left: (n) => `More records of this stage: ${n} — they come with the bridge's next word.`,
+    tooLong: (node, kb) =>
+      `The text of this rule (${kb} KB) is longer than an answer of the bridge and is not given here: read the node ${node} whole before the work.`,
     halted: () =>
       "The call was not made: read the rules above and repeat it. It will pass next time.",
     after: () => "The edit is already made: check it against the rules above.",
