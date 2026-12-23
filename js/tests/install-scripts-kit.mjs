@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 
 import { REPO } from "./built.mjs";
 
@@ -33,16 +33,21 @@ process.exitCode = Number(process.env.FAKE_EXIT ?? 0);
 //${"-".repeat(300_000)}
 `;
 
+/** The scripts as GitHub serves an asset of a release: from another address, naming no encoding. */
+export function serveScript(req, res) {
+  const path = Object.values(SCRIPTS).find((p) => req.url.endsWith(`/${basename(p)}`));
+  if (!path) return false;
+  if (!req.url.startsWith("/asset/"))
+    return !!res.writeHead(302, { location: `/asset/${basename(path)}` }).end();
+  res.setHeader("content-type", "application/octet-stream");
+  return !!res.end(readFileSync(path));
+}
+
 /** The server; its fields are the faults: change them between runs. */
 export async function startSource() {
   const s = { page: [302, `/x/releases/tag/${TAG}`], file: "whole", hits: [] };
   const server = createServer((req, res) => {
-    // As GitHub serves an asset of a release: from another address, naming no encoding.
-    if (req.url === "/install.ps1") return res.writeHead(302, { location: "/asset" }).end();
-    if (req.url === "/asset") {
-      res.setHeader("content-type", "application/octet-stream");
-      return res.end(readFileSync(SCRIPTS.ps));
-    }
+    if (serveScript(req, res)) return undefined;
     s.hits.push(req.url);
     if (req.url === "/page") {
       const [code, location] = s.page;
@@ -177,12 +182,15 @@ export function start(shell, m, source, { text, flags = [], env = {}, group = fa
   return { child, ended };
 }
 
-/** The very line a person runs: the script comes through a pipe, or from the address by `irm`. */
+/** The line of PowerShell a person runs, the script being at `base`. */
+export const psLine = (base, flags) =>
+  flags.length
+    ? `& ([scriptblock]::Create((irm ${base}/install.ps1))) ${flags.join(" ")}`
+    : `irm ${base}/install.ps1 | iex`;
+
+/** The person's run: the script comes through a pipe, or from the address by `irm`. */
 export function install(shell, m, source, { flags = [], env } = {}) {
-  const url = `${source.base}/install.ps1`;
-  const line = flags.length
-    ? `& ([scriptblock]::Create((irm ${url}))) ${flags.join(" ")}`
-    : `irm ${url} | iex`;
+  const line = psLine(source.base, flags);
   const text = shell.kind === "sh" ? readFileSync(SCRIPTS.sh, "utf8") : line;
   return start(shell, m, source, { text, flags, env }).ended;
 }

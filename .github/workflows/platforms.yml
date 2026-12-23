@@ -43,10 +43,16 @@ jobs:
         working-directory: js
       - name: Dev build of js/ in dist/dev
         run: node js/build.mjs
-      - name: Installation scripts and the laying of the skills
+      # command, install and uninstall judge a POSIX home and skip themselves on Windows by name:
+      # there command-win32 and install-live speak, the latter over the runner's own registry.
+      - name: The first installation, the command and the laying of the skills
         run: >-
           node scripts/run-tests.mjs --test-timeout=600000
+          js/tests/command-win32.test.mjs
+          js/tests/command.test.mjs
+          js/tests/install-live.test.mjs
           js/tests/install-scripts.test.mjs
+          js/tests/install.test.mjs
           js/tests/skill-links.test.mjs
           js/tests/skill-readers.test.mjs
           js/tests/skillcatchup-seat.test.mjs
@@ -54,3 +60,4 @@ jobs:
           js/tests/skills-install.test.mjs
           js/tests/skills-manifest.test.mjs
           js/tests/skilltree.test.mjs
+          js/tests/uninstall.test.mjs
