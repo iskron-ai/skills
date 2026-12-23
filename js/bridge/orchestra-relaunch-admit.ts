@@ -13,7 +13,7 @@ import { resolveInvite } from "./orchestra-resolve.ts";
 import type { Run } from "./orchestra-runs.ts";
 import { readyTree } from "./orchestra-tree-check.ts";
 import { sameTreePath, treePath } from "./orchestra-tree-path.ts";
-import { unresolvedLaunch } from "./orchestra-unclear.ts";
+import { unclearLaunch, unresolvedLaunch } from "./orchestra-unclear.ts";
 
 export const waiting = (r: Run): boolean =>
   r.state === "preparing" && !!r.relaunch && !r.bb && !r.dsh && !r.terminal && !r.exec;
@@ -37,6 +37,8 @@ export async function admit(
   const resolved = resolveInvite({ ...r }, g.ls, running);
   if ("code" in resolved)
     return resolved.code.endsWith("_elsewhere") ? { code: "launcher_host_moved" } : resolved;
+  // Another launch of the role in this case may have started: this one waits for its outcome.
+  if (unclearLaunch({ ...r }, running)) return { code: "launch_unclear" };
   const { own } = resolved;
   const offer = own.harnesses[r.harness];
   const wasBb = r.relaunch?.provider !== undefined && r.relaunch?.project !== undefined;

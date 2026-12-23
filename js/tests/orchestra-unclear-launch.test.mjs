@@ -54,7 +54,7 @@ test("a brief that becomes too long after take refuses and removes its tree", as
 
 test("an Orca refusal carrying a terminal remains unclear", async (t) => {
   const o = await leading(t, {
-    env: { FAKE_ORCA_REFUSE_HANDLE: "1", FAKE_ORCA_REFUSE_BANNER: "1" },
+    env: { FAKE_ORCA_REFUSE_HANDLE: "1", FAKE_ORCA_WAIT_EXIT: "0", FAKE_ORCA_REFUSE_BANNER: "1" },
   });
   await o.queue([invite(9, GOOD)]);
   await o.step();
@@ -69,7 +69,9 @@ test("an Orca refusal carrying a terminal remains unclear", async (t) => {
 });
 
 test("an Orca launch with an unsubmitted prompt blocks the same role before take", async (t) => {
-  const o = await leading(t, { env: { FAKE_ORCA_PROMPT_DELIVERY: "none" } });
+  const o = await leading(t, {
+    env: { FAKE_ORCA_PROMPT_DELIVERY: "none", FAKE_ORCA_WAIT_EXIT: "0" },
+  });
   await o.queue([invite(9, GOOD)]);
   await o.step();
   await o.queue([invite(10, GOOD)]);
@@ -117,7 +119,7 @@ test("an unparsed bb spawn blocks the same role before take", async (t) => {
 
 test("a different role is not blocked by an unclear Orca launch", async (t) => {
   const o = await leading(t, {
-    env: { FAKE_ORCA_PROMPT_DELIVERY: "none" },
+    env: { FAKE_ORCA_PROMPT_DELIVERY: "none", FAKE_ORCA_WAIT_EXIT: "0" },
     descriptions: (checkout) => [
       describe({ body: { homes: { [`${REALM}#931`]: checkout, [`${REALM}#932`]: checkout } } }),
     ],
@@ -131,7 +133,9 @@ test("a different role is not blocked by an unclear Orca launch", async (t) => {
 });
 
 test("an unclear launch with a standing does not block a new invite", async (t) => {
-  const o = await leading(t, { env: { FAKE_ORCA_PROMPT_DELIVERY: "none" } });
+  const o = await leading(t, {
+    env: { FAKE_ORCA_PROMPT_DELIVERY: "none", FAKE_ORCA_WAIT_EXIT: "0" },
+  });
   await o.queue([invite(9, GOOD)]);
   await o.step();
   const f = join(o.dir, "run", "orchestra-runs.json");
@@ -145,7 +149,9 @@ test("an unclear launch with a standing does not block a new invite", async (t) 
 });
 
 test("an ownerless platform invite is not rejected by the unclear-launch gate", async (t) => {
-  const o = await leading(t, { env: { FAKE_ORCA_PROMPT_DELIVERY: "none" } });
+  const o = await leading(t, {
+    env: { FAKE_ORCA_PROMPT_DELIVERY: "none", FAKE_ORCA_WAIT_EXIT: "0" },
+  });
   await o.queue([invite(9, GOOD)]);
   await o.step();
   const next = invite(10, GOOD);
@@ -157,7 +163,9 @@ test("an ownerless platform invite is not rejected by the unclear-launch gate", 
 });
 
 test("a returned authorless invite is blocked even beside an ended prior run", async (t) => {
-  const o = await leading(t, { env: { FAKE_ORCA_PROMPT_DELIVERY: "none" } });
+  const o = await leading(t, {
+    env: { FAKE_ORCA_PROMPT_DELIVERY: "none", FAKE_ORCA_WAIT_EXIT: "0" },
+  });
   await o.queue([invite(9, GOOD)]);
   await o.step();
   const f = join(o.dir, "run", "orchestra-runs.json");
@@ -176,7 +184,9 @@ test("a returned authorless invite is blocked even beside an ended prior run", a
 });
 
 test("an authored invite cannot bypass the unclear gate with ownerless metadata", async (t) => {
-  const o = await leading(t, { env: { FAKE_ORCA_PROMPT_DELIVERY: "none" } });
+  const o = await leading(t, {
+    env: { FAKE_ORCA_PROMPT_DELIVERY: "none", FAKE_ORCA_WAIT_EXIT: "0" },
+  });
   await o.queue([invite(9, GOOD)]);
   await o.step();
   const next = invite(10, GOOD);

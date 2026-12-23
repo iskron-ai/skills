@@ -103,6 +103,7 @@ for (const stale of [false, true])
       descriptions: () => [describe({ body: { limit: 1 } })],
       env: {
         FAKE_ORCA_PROMPT_DELIVERY: "none",
+        FAKE_ORCA_WAIT_EXIT: "0",
         ...(stale ? { FAKE_ORCA_TERMINALS_GONE: "term_fake" } : {}),
       },
     });

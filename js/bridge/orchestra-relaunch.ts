@@ -127,6 +127,8 @@ async function relaunch(
   if (isBb && "code" in made && made.code === "bb_threads_unreadable")
     return unlaunched(authDir, runs, key, made.code);
   if (past.unsure && "code" in made) return unlaunched(authDir, runs, key, made.code);
+  // Not a failure of this launch: it waits, at most until its take's term.
+  if (got.code === "launch_unclear") return got.code;
   if (unanswered(got.code)) {
     const result = unlaunched(authDir, runs, key, got.code);
     if (!isBb && r.relaunch && r.relaunch.fails >= LAUNCH_TRIES)

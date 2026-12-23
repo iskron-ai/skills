@@ -92,12 +92,12 @@ export async function launchAdmitted(
   if (got.prompt) run.prompt = got.prompt;
   if (got.receipt) run.receipt = got.receipt;
   run.state = got.outcome === "ok" ? "launched" : "ambiguity";
-  if (run.state === "ambiguity") run.launch_unclear = true;
   if (got.outcome === "failed") {
     run.why = got.why;
   } else if (got.why) run.why = got.why;
   await bindTerminal(run, got.handle, got.runtime);
   if (!run.tree?.incarnation) run.state = "ambiguity";
+  if (run.state === "ambiguity") run.launch_unclear = true;
   writeRuns(authDir, runs);
   if (run.state === "ambiguity") return run.why ?? "launch_unverified";
   return got.outcome === "failed"
