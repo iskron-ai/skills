@@ -10,6 +10,7 @@ import { words } from "../shared/lang.ts";
 import { bbBin } from "./orchestra-bb.ts";
 import { cloneTarget } from "./orchestra-clone.ts";
 import { runtimeOver, specOf } from "./orchestra-cloning.ts";
+import { ownCallsOnly } from "./orchestra-default.ts";
 import { readDemands } from "./orchestra-demands.ts";
 import type { OrchestraAnswer } from "./orchestra-door.ts";
 import { dshReady } from "./orchestra-dsh.ts";
@@ -89,6 +90,7 @@ async function planResolved(
   let ls: Launchers;
   try {
     ls = await readLaunchers(mcpUrl, token);
+    ownCallsOnly(authDir, ls);
   } catch (e) {
     return { ok: false, said: w().leadNoLaunchers((e as Error).message) };
   }

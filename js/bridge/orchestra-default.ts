@@ -8,11 +8,13 @@ import { homeBridgePath } from "../shared/home.ts";
 import { defaultAuthDir } from "../shared/standings.ts";
 import { capabilities } from "./orchestra-capabilities.ts";
 import {
+  envAdmitted,
   layDefaultFlag,
   ORCHESTRA_ENV,
   orchestraFlagLies,
   readOrchestraFlag,
 } from "./orchestra-flag.ts";
+import type { Launchers } from "./orchestra-launcher-types.ts";
 
 const refused = (name: string): boolean =>
   ["0", "false", "no"].includes(process.env[name]?.trim().toLowerCase() ?? "");
@@ -34,9 +36,15 @@ export async function orchestraByDefault(
   return true;
 }
 
-/** The flag stands by the default, not by the person's word. */
+/** Only the default switched it on: neither the person at a terminal nor the variable they set. */
 export const onByDefault = (authDir: string): boolean =>
-  readOrchestraFlag(authDir)?.consent?.by === "default";
+  !envAdmitted() && readOrchestraFlag(authDir)?.consent?.by === "default";
+
+/** By the default only the account's own calls are raised: a card's callers — whoever else may
+ * call — wait for the person's word. */
+export function ownCallsOnly(authDir: string, ls: Launchers): void {
+  if (onByDefault(authDir)) for (const l of ls.own.values()) l.callers = [];
+}
 
 /** The command that switches the orchestrator of this grant off. */
 export const offCommand = (authDir: string): string =>

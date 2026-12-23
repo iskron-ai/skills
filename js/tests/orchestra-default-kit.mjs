@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 import { BUILT_BRIDGE } from "./built.mjs";
@@ -42,8 +43,8 @@ export const manual = (over = {}) => ({
 });
 
 /** cards — mind's launcher cards; key: false — nobody signed in; flag — orchestra.json as it
- * lies; env — over the daemon's. */
-export async function machine(t, { cards = [], key = true, flag, env = {} } = {}) {
+ * lies; root: false — no agent of the person's stands here; env — over the daemon's. */
+export async function machine(t, { cards = [], key = true, root = key, flag, env = {} } = {}) {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "iskron-def-")));
   const checkout = join(dir, "checkout");
   mkdirSync(checkout);
@@ -53,15 +54,13 @@ export async function machine(t, { cards = [], key = true, flag, env = {} } = {}
   );
   initCheckout(checkout);
   const fake = await startFakeNks({ pat: "probe-pat", mind: { orchestra: cards } });
+  // The register carries the launch pair and the satellite's caller, and answers fields.
+  fake.state.structured = true;
+  fake.state.futureArgs.iskron_channel = ["spawned_for", "satellite_of"];
   writeFileSync(join(dir, "server"), `${fake.base}/mcp\n`);
   const signIn = () => writeFileSync(join(dir, "token"), "probe-pat");
   if (key) signIn();
   mkdirSync(join(dir, "standings"));
-  const hold = { realm: REALM, karta: 931, name: "probe-1", url: `${fake.base}/channel/ws/p` };
-  writeFileSync(
-    join(dir, "standings", "probe-1.hold"),
-    JSON.stringify({ ...hold, at: Date.now() }) + "\n",
-  );
   const run = join(dir, "run");
   mkdirSync(run, { mode: 0o700 });
   if (flag) writeFileSync(join(run, "orchestra.json"), JSON.stringify(flag));
@@ -125,7 +124,50 @@ export async function machine(t, { cards = [], key = true, flag, env = {} } = {}
       }
     return null;
   };
+  /** An agent's thin bridge of this daemon with a seat in the probe's graph: a person's root, or
+   * what `args`, `more` (the stand's) and `env` make of it. */
+  let stood = 0;
+  const seats = [];
+  const seat = async ({ args = [], more = {}, env: over = {}, graph = REALM } = {}) => {
+    const name = `seat-${++stood}`;
+    const file = [BRIDGE, `${fake.base}/mcp`, "--no-browser", "--auth-dir", dir, ...args];
+    const child = spawn(NODE, file, {
+      env: { ...daemonEnv, ISKRON_BRIDGE_NO_BROWSER: "1", ...over },
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    const ended = new Promise((r) => child.once("exit", r));
+    const leave = async () => {
+      child.kill("SIGKILL");
+      await ended;
+      await pause(300);
+    };
+    seats.push(leave);
+    const waiting = new Map();
+    createInterface({ input: child.stdout }).on("line", (l) => {
+      const m = JSON.parse(l);
+      waiting.get(m.id)?.(m);
+    });
+    let id = 0;
+    const call = (method, params) =>
+      new Promise((resolve, reject) => {
+        waiting.set(++id, resolve);
+        setTimeout(() => reject(new Error(`no answer for ${method}`)), 20_000).unref();
+        child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+      });
+    const capabilities = { experimental: { "iskron/structured": {} } };
+    const clientInfo = { name: "default-probe", version: "0" };
+    await call("initialize", { protocolVersion: "2025-06-18", capabilities, clientInfo });
+    const where = { realm: graph, karta: "931", ...(more.satellite_of ? {} : { name }), ...more };
+    const r = await call("tools/call", { name: "iskron_stand", arguments: where });
+    if (!r.result || r.result.isError) throw new Error(`not stood: ${JSON.stringify(r)}`);
+    return { name, leave };
+  };
+  /** A bridge that loses its daemon raises another: the seats go before the daemon does. */
+  const leaveAll = async () => {
+    for (const leave of seats.splice(0)) await leave();
+  };
   t.after(async () => {
+    await leaveAll();
     const threads = Object.values((await read(state))?.threads ?? {}).filter((x) => x.runtimePid);
     await killAndWait(threads.map((x) => ({ pid: x.runtimePid, born: bornOf(x.runtimePid) })));
     await stop();
@@ -134,6 +176,7 @@ export async function machine(t, { cards = [], key = true, flag, env = {} } = {}
     removeDir(dir);
   });
   await start();
+  if (root) await seat();
   const flagNow = () => {
     const f = join(run, "orchestra.json");
     return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null;
@@ -145,6 +188,7 @@ export async function machine(t, { cards = [], key = true, flag, env = {} } = {}
     fake,
     checkout,
     signIn,
+    seat,
     flag: flagNow,
     /** The daemon's own switching on, awaited. */
     async enabled(ms = 15_000) {
@@ -165,8 +209,10 @@ export async function machine(t, { cards = [], key = true, flag, env = {} } = {}
         .map(JSON.parse)
         .filter((c) => c.cmd === "thread spawn"),
     restart: async () => {
+      await leaveAll();
       await stop();
       await start();
+      if (root) await seat();
     },
     queue: (invites) => {
       fake.state.caseRooms[ROOM] = {

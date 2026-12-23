@@ -136,6 +136,7 @@ test("nobody signed in: nothing is written; the first key brings the registratio
   await m.step();
   assert.equal(m.written(), 0);
   m.signIn();
+  await m.seat();
   await m.step();
   assert.deepEqual(
     m.cards().map((c) => c.launcher),

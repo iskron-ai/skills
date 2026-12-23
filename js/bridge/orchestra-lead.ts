@@ -13,7 +13,7 @@ import type { OpenOrder } from "./demand-rows.ts";
 import { registerDefaults } from "./orchestra-autoreg.ts";
 import { bindParents } from "./orchestra-bb-parents.ts";
 import { archiveEndedBb } from "./orchestra-bb-proc.ts";
-import { onByDefault } from "./orchestra-default.ts";
+import { onByDefault, ownCallsOnly } from "./orchestra-default.ts";
 import { readDemands, type TactInvites } from "./orchestra-demands.ts";
 import { dormantFromEnds, stepDormant } from "./orchestra-dsh-dormant.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
@@ -37,6 +37,17 @@ import { cleanupEndedTrees } from "./orchestra-tree-clean.ts";
 
 const w = (): OrchestraWords => words(ORCHESTRA);
 
+/** The graphs new calls are raised in, in full addresses; null — the whole boundary. */
+export async function raisedIn(
+  named: string[],
+  roots: string[] | null,
+  canon: (name: string) => Promise<string | null>,
+): Promise<string[] | null> {
+  if (!roots) return null;
+  const full = await Promise.all(roots.map((r) => (r.startsWith("@") ? r : canon(r))));
+  return [...named, ...full.filter((r): r is string => !!r)];
+}
+
 export function leadAct(
   authDir: string,
   base: string,
@@ -45,6 +56,7 @@ export function leadAct(
   admitted: boolean,
   held: Held = noHeld,
   seats?: () => SeatHolder[],
+  raises: Promise<string[] | null> = Promise.resolve(null),
 ): TactAct {
   // Without consent the tape is not folded, so its cursors hold: the signals of our own
   // launches wait for the consent's return instead of being lost (#7514, #8202).
@@ -93,7 +105,10 @@ export function leadAct(
       fold(unread);
       const frozen = Object.entries(disk).filter(([, r]) => unread.has(r.realm));
       const led = boundary.filter((r) => !unread.has(r));
-      demands.start = demands.start.filter((row) => !unread.has(String(row.realm)));
+      const open = await raises;
+      demands.start = demands.start.filter(
+        ({ realm }) => !unread.has(String(realm)) && (!open || open.includes(String(realm))),
+      );
       // An order put between the open-orders read above and this one is absent from `owned`:
       // the run it marks stopping now waits for the next tact's read (review of №4050 [105]).
       // An order naming a frozen seat is read again next tact, not consumed.
@@ -136,6 +151,7 @@ export function leadAct(
         return said;
       }
       if (gone?.gone) return said;
+      ownCallsOnly(authDir, launchers);
       said.push(...(await registerDefaults(authDir, mcpUrl, token, launchers)));
       for (const r of launchers.refused)
         said.push(w().leadDescription(r.what, r.code, r.nodes?.join(", ")));

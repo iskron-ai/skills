@@ -30,7 +30,8 @@ export function defaultStatus(authDir: string): string[] {
   const out = [
     ...new Set(settled.filter(([, s]) => s.auto).flatMap(([adapter]) => leftOut(adapter))),
   ];
-  const by = flag.consent?.by ?? (envAdmitted() ? "variable" : null);
+  const word = flag.consent?.by;
+  const by = envAdmitted() && word !== "terminal" ? "variable" : word;
   return [
     ...(by ? [w.statusBy(by, offCommand(authDir))] : []),
     ...(settled.length ? [w.statusLaunchers(settled.map(([, s]) => s.launcher).join(", "))] : []),

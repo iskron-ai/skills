@@ -18,7 +18,7 @@ import { type OrchestraAnswer, type OrchestraServe } from "./orchestra-door.ts";
 import { envAdmitted, orchestraAdmitted, readOrchestraFlag } from "./orchestra-flag.ts";
 import { setServedServer } from "./orchestra-headless-bridge.ts";
 import { setSeatHolders } from "./orchestra-holders.ts";
-import { leadAct } from "./orchestra-lead.ts";
+import { leadAct, raisedIn } from "./orchestra-lead.ts";
 import { goneOrLeaving, isLeaving, settledBy } from "./orchestra-leave.ts";
 import { type Notify, tellFailures } from "./orchestra-notify.ts";
 import { parseOnly, selectedStep } from "./orchestra-only.ts";
@@ -29,7 +29,7 @@ import { heldBy, type SeatHolder } from "./orchestra-reap-held.ts";
 import { noteRegistered, settleRegistrations } from "./orchestra-register-settle.ts";
 import { orchestraStatus } from "./orchestra-status.ts";
 import { switchOrchestra } from "./orchestra-switch.ts";
-import { stepTact } from "./orchestra-tact.ts";
+import { realmCanon, stepTact } from "./orchestra-tact.ts";
 import { openOrchestraWatch } from "./orchestra-watch.ts";
 import { onRegistered } from "./register-hook.ts";
 
@@ -44,6 +44,8 @@ export interface OrchestraNet {
   token: () => string | null;
   /** The discovered half of the boundary: realms of the machine's live places (#8202). */
   realms?: () => string[];
+  /** Where in that half new agents are raised; null — everywhere (orchestra-realms.ts). */
+  roots?: () => string[] | null;
   /** The mcp server url — the launcher descriptions are read there, in mind (#5042). */
   mcp?: () => string;
   /** The flag moved: the daemon re-reads whether it is held by leading. */
@@ -158,6 +160,7 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
             orchestraAdmitted(authDir),
             heldBy(n.seats ?? (() => [])),
             n.seats,
+            raisedIn(flag.realms, n.roots?.() ?? null, realmCanon(base, token)),
           )
         : undefined;
     const own = (): Promise<string | null> =>
