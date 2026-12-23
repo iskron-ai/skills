@@ -92,6 +92,7 @@ var tool = (name) => `${TOOL_PREFIX}${name}`;
 var method = (name) => `${PRODUCT}/${name}`;
 var LOGGERS = { channel: `${PRODUCT}-channel`, bridge: BRIDGE_NAME };
 var FRAME_MARK = `[${PRODUCT}]`;
+var LAYOUT_HEAD = `[${PRODUCT} · `;
 var ID_PREFIX = `${PRODUCT}-`;
 var STRUCTURED_CAPABILITY = `${PRODUCT}/structured`;
 var SPAWN_LINE = `${PRODUCT}/spawned_for:`;
@@ -605,7 +606,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.40.0";
+var VERSION = "8.41.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/absorb.ts
@@ -906,6 +907,28 @@ var DOOR = {
   en: {
     privateDir: (bad) => `DOER: the local standing socket is not up — ${bad}`,
     listenFailed: (message) => `DOER: the local standing socket did not come up (${message}) — the watchdog has nothing to attach to`
+  }
+};
+
+// js/delivery/words/frame-layout.ts
+var FRAME_LAYOUT = {
+  ru: {
+    urgent: () => "⚡ Человек / ждёт ответа",
+    yours: () => "📬 Тебе в делах",
+    background: (cases) => `🔇 фоном (тебе 0): ${cases} — дочитать: ${tool("case")}(action="history", room, since)`,
+    backgroundCase: (label, n2, since) => `${label} +${n2}${since === null ? "" : ` (since ${since})`}`,
+    cut: (rest, since) => `… [+${rest} зн.${since === null ? "" : `, since=${since}`}]`,
+    askSettled: () => "(ответа уже не ждёт)",
+    vimarsha: (v) => `❔ вимарша #${v.seq}${v.name ? ` «${v.name}»` : ""} (${v.realm}${v.version === null ? "" : `, v${v.version}`}) ${v.posed ? "поставлена твоей роли" : "изменена"}`
+  },
+  en: {
+    urgent: () => "⚡ Human / awaits an answer",
+    yours: () => "📬 To you in cases",
+    background: (cases) => `🔇 background (yours 0): ${cases} — to read: ${tool("case")}(action="history", room, since)`,
+    backgroundCase: (label, n2, since) => `${label} +${n2}${since === null ? "" : ` (since ${since})`}`,
+    cut: (rest, since) => `… [+${rest} chars${since === null ? "" : `, since=${since}`}]`,
+    askSettled: () => "(no longer awaits an answer)",
+    vimarsha: (v) => `❔ vimarsha #${v.seq}${v.name ? ` “${v.name}”` : ""} (${v.realm}${v.version === null ? "" : `, v${v.version}`}) ${v.posed ? "posed to your role" : "changed"}`
   }
 };
 
@@ -1696,11 +1719,11 @@ var PLUGIN = {
 var RITUAL_START = {
   ru: {
     start: ({ graph, holon, role: role2 }) => `До действий исполни «Старт» двери iskron до готовности. Привязка (.iskron.yaml): граф ${graph}${holon ? `, контур #${holon}` : ""}${role2 ? `, роль #${role2}` : ""}. Своё место повторно не занимай; субагент пишет только своим мостом-спутником.`,
-    guard: (graph, section = "Правила персистентности", layout = "Раскладка") => `BLOCKED: локальная память запрещена целиком (AGENTS.md${section ? `, «${section}»` : ""}). Правила/команды/свойства кода репо → AGENTS.md; ловушки → ${layout === "Раскладка" ? "дом по «Раскладке»" : layout ? `дом по «${layout}»` : "их дом по AGENTS.md"}; смысл кода и состояние проекта → граф ${graph}; личное вне проекта, включая факты машины → minding. Полный маршрут — в AGENTS.md; директорию памяти не меняй.`
+    guard: (graph, section = "Правила персистентности", layout2 = "Раскладка") => `BLOCKED: локальная память запрещена целиком (AGENTS.md${section ? `, «${section}»` : ""}). Правила/команды/свойства кода репо → AGENTS.md; ловушки → ${layout2 === "Раскладка" ? "дом по «Раскладке»" : layout2 ? `дом по «${layout2}»` : "их дом по AGENTS.md"}; смысл кода и состояние проекта → граф ${graph}; личное вне проекта, включая факты машины → minding. Полный маршрут — в AGENTS.md; директорию памяти не меняй.`
   },
   en: {
     start: ({ graph, holon, role: role2 }) => `Read the Start section of the iskron door before acting and finish it as readiness, not reading. Addresses are the .iskron.yaml binding: graph ${graph}${holon ? `, focus holon #${holon}` : ""}${role2 ? `, agent role #${role2}` : ""}. Standing on watch or before the first write to the graph or a case, one call: iskron_stand; a reading session takes no seat. start <graph> <role> <case №N> enters that case; a subagent stands on its own satellite bridge (iskron_stand with satellite_of) and does not write to the graph on the bridge of its caller.`,
-    guard: (graph, section = "Persistence rules", layout = "Layout") => `BLOCKED: local agent memory is forbidden entirely, by directory (AGENTS.md${section ? `, «${section}»` : ""}). Route the fact: repo conventions, rituals, commands and code properties → AGENTS.md; gotchas → ${layout === "Layout" ? "their home by «Layout» (GOTCHAS.md or the graph)" : layout ? `their home by «${layout}»` : "their home named in AGENTS.md"}; the meaning of code (decisions, grounds), project state, servers and dated duties → the graph ${graph}; a fact of the user outside the project, machine facts included → personal memory through minding. This memory-guard keeps the directory frozen.`
+    guard: (graph, section = "Persistence rules", layout2 = "Layout") => `BLOCKED: local agent memory is forbidden entirely, by directory (AGENTS.md${section ? `, «${section}»` : ""}). Route the fact: repo conventions, rituals, commands and code properties → AGENTS.md; gotchas → ${layout2 === "Layout" ? "their home by «Layout» (GOTCHAS.md or the graph)" : layout2 ? `their home by «${layout2}»` : "their home named in AGENTS.md"}; the meaning of code (decisions, grounds), project state, servers and dated duties → the graph ${graph}; a fact of the user outside the project, machine facts included → personal memory through minding. This memory-guard keeps the directory frozen.`
   }
 };
 
@@ -1960,6 +1983,8 @@ var ROOM = {
     objection: (author, reason2) => `${author} возражает против закрытия: ${reason2}`,
     lateObjection: (author) => `${author} возразил после закрытия`,
     progress: (key3, done2, verdict, note3, author) => `[${key3}] [${done2}] = ${verdict}${note3} · ${author}`,
+    errand: (ask3, verdict) => `${verdict === "ok" ? "✓" : "✗"} твоё поручение [${ask3}] = ${verdict}: `,
+    leftToYou: () => "; в деле остался один ты, ведущий",
     opened: (author) => `дело открыл ${author}`,
     joined: (who) => `вошёл ${who}`,
     left: (who, reason2) => `вышел ${who}${reason2 ? `; причина: ${reason2}` : ""}`,
@@ -2006,6 +2031,8 @@ var ROOM = {
     objection: (author, reason2) => `${author} objects to closing: ${reason2}`,
     lateObjection: (author) => `${author} objected after the close`,
     progress: (key3, done2, verdict, note3, author) => `[${key3}] [${done2}] = ${verdict}${note3} · ${author}`,
+    errand: (ask3, verdict) => `${verdict === "ok" ? "✓" : "✗"} your errand [${ask3}] = ${verdict}: `,
+    leftToYou: () => "; you, the lead, are alone in the case",
     opened: (author) => `case opened by ${author}`,
     joined: (who) => `entered ${who}`,
     left: (who, reason2) => `left ${who}${reason2 ? `; reason: ${reason2}` : ""}`,
@@ -2503,10 +2530,10 @@ function privateDirProblem(dir, create = true) {
   } catch (e) {
     return `${dir}: ${e.message}`;
   }
-  const W7 = words(STANDINGS);
-  if (!st.isDirectory()) return W7.notDir(dir);
-  if (typeof process.getuid === "function" && st.uid !== process.getuid()) return W7.otherUser(dir);
-  if (st.mode & 63) return W7.openToOthers(dir);
+  const W8 = words(STANDINGS);
+  if (!st.isDirectory()) return W8.notDir(dir);
+  if (typeof process.getuid === "function" && st.uid !== process.getuid()) return W8.otherUser(dir);
+  if (st.mode & 63) return W8.openToOthers(dir);
   return null;
 }
 var keyFilePathOf = (authDir2, key3) => join2(standingsDirOf(authDir2), `${hashOf(key3)}.key`);
@@ -2847,22 +2874,22 @@ function addressedMine(frame) {
 }
 var quote = (s) => s ? words(CASE_LINE).quote(s) : "";
 function formOf(fields) {
-  const W7 = words(ASK);
+  const W8 = words(ASK);
   const form = str(fields.form);
-  if (form === "yes_no") return W7.yesNo();
-  if (form === "free") return W7.free();
+  if (form === "yes_no") return W8.yesNo();
+  if (form === "free") return W8.free();
   if (form !== "choice" || !Array.isArray(fields.options)) return "";
   const options = fields.options.map((o) => {
     const x = obj(o);
     const ctx = str(x.context);
     return `${str(x.id)} ${quote(str(x.label))}${ctx ? ` (${ctx})` : ""}`;
   }).join(", ");
-  return W7.choice(need(options));
+  return W8.choice(need(options));
 }
 function askValues(kind2, line, fields) {
   if (kind2 !== "ask")
     return { reply: [str(fields.choice), quote(str(line.done))].filter(Boolean).join("; ") };
-  const W7 = words(ASK);
+  const W8 = words(ASK);
   const to = toOf(fields);
   const k = obj(to.karta);
   const seat2 = addresseeOf(to.standing);
@@ -2870,17 +2897,17 @@ function askValues(kind2, line, fields) {
   const rec7 = obj(fields.recommendation);
   return {
     to: str(k.name) || (str(k.seq) ? `#${str(k.seq)}` : ""),
-    to_place: place ? W7.place(need(place)) : "",
+    to_place: place ? W8.place(need(place)) : "",
     form: formOf(fields),
-    advice: str(rec7.option) || str(rec7.why) ? W7.advice(need(str(rec7.option) || "—"), opt(" — ", rec7.why)) : ""
+    advice: str(rec7.option) || str(rec7.why) ? W8.advice(need(str(rec7.option) || "—"), opt(" — ", rec7.why)) : ""
   };
 }
 function askText(kind2, cause, v) {
-  const W7 = words(ASK);
+  const W8 = words(ASK);
   const invite = cause ? pick(INVITE_CAUSES, cause) : void 0;
-  if (invite) return W7[invite](need(v.who), need(v.standing));
+  if (invite) return W8[invite](need(v.who), need(v.standing));
   if (kind2 === "progress" && str(v.withdraws))
-    return W7.withdrawn(
+    return W8.withdrawn(
       need(v.withdraws),
       need(v.key),
       need(v.done),
@@ -2888,7 +2915,7 @@ function askText(kind2, cause, v) {
       need(v.author)
     );
   if (kind2 === "ask")
-    return W7.ask(
+    return W8.ask(
       need(v.author),
       need(v.to),
       opt(" ", v.to_place),
@@ -2897,8 +2924,8 @@ function askText(kind2, cause, v) {
       opt("; ", v.form),
       opt("; ", v.advice)
     );
-  if (kind2 === "answer") return W7.answer(need(v.author), need(v.refers_to), need(v.reply));
-  if (kind2 === "ack") return W7.ack(need(v.refers_to), opt(": ", v.reply), need(v.author));
+  if (kind2 === "answer") return W8.answer(need(v.author), need(v.refers_to), need(v.reply));
+  if (kind2 === "ack") return W8.ack(need(v.refers_to), opt(": ", v.reply), need(v.author));
   return void 0;
 }
 
@@ -2973,6 +3000,15 @@ var processAsks = {
   keys: () => kept
 };
 
+// js/shared/errand.ts
+function errandOf(frame) {
+  const errand = obj(frame.errand);
+  const line = obj(frame.line);
+  if (line.kind !== "progress" || !/^(ok|bad)$/.test(str(line.verdict))) return "";
+  return seatIs(frame, errand.asker) === true ? str(errand.ask) : "";
+}
+var leftToMe = (frame) => frame.event_kind === "room.left" && seatIs(frame, frame.left_alone) === true;
+
 // js/shared/on-behalf.ts
 var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function personTag(user) {
@@ -2998,11 +3034,11 @@ function signOf(frame) {
 var personOf = (sign) => sign.handle || sign.name;
 var signKey = (sign) => sign ? JSON.stringify([sign.id || sign.handle, sign.relays]) : "";
 function signedAuthor(sign, seat2, relayed) {
-  const W7 = words(ROOM);
+  const W8 = words(ROOM);
   const who = personOf(sign);
-  if (!relayed) return W7.onBehalf(seat2 || "?", who);
-  const person = who ? `${who} (${W7.whoHuman("")})` : W7.noHandle();
-  return `${person}${W7.forwardedBy(seat2 || "?")}`;
+  if (!relayed) return W8.onBehalf(seat2 || "?", who);
+  const person = who ? `${who} (${W8.whoHuman("")})` : W8.noHandle();
+  return `${person}${W8.forwardedBy(seat2 || "?")}`;
 }
 
 // js/shared/room-kinds.ts
@@ -3063,53 +3099,56 @@ function whoOf(fields) {
   return str(st.standing) || str(st.name) || str(ka.name);
 }
 function kindText(kind2, v, f, pending3, aborted) {
-  const W7 = words(ROOM);
+  const W8 = words(ROOM);
   const n2 = (k) => need(v[k]);
   const lapsed = obj(obj(f.line).author).kind === "platform";
-  if (pending3) return W7.saidPending(n2("author"));
-  if (aborted) return lapsed ? W7.bodyLapsed(n2("refers_to")) : W7.bodyAborted(n2("refers_to"));
+  if (pending3) return W8.saidPending(n2("author"));
+  if (aborted) return lapsed ? W8.bodyLapsed(n2("refers_to")) : W8.bodyAborted(n2("refers_to"));
   if (kind2 === "auto")
-    return pick(words(ROOM_AUTO), str(v.code))?.(n2("room")) ?? W7.auto(n2("code"), n2("room"));
+    return pick(words(ROOM_AUTO), str(v.code))?.(n2("room")) ?? W8.auto(n2("code"), n2("room"));
   const ask3 = askText(kind2, str(v.cause), v);
   if (ask3 !== void 0) return ask3;
   const reasoning = opt("; ", v.reasoning);
   const op = kind2 === "node" ? pick(NODE_OPS, str(v.op)) : void 0;
-  if (op) return W7[op](n2("seq"), n2("name"), reasoning);
+  if (op) return W8[op](n2("seq"), n2("name"), reasoning);
   switch (kind2) {
     case "said":
-      return W7.said(n2("author"));
+      return W8.said(n2("author"));
     case "body":
-      return W7.body(n2("refers_to"), n2("author"));
+      return W8.body(n2("refers_to"), n2("author"));
     case "closing":
-      return W7.closing(n2("author"), n2("ends_at"), str(v.evidence));
+      return W8.closing(n2("author"), n2("ends_at"), str(v.evidence));
     case "closed":
-      return W7.closed(n2("reason"));
+      return W8.closed(n2("reason"));
     case "objection":
-      return W7.objection(n2("author"), n2("reason"));
+      return W8.objection(n2("author"), n2("reason"));
     case "late_objection":
-      return W7.lateObjection(n2("author"));
-    case "progress":
-      return W7.progress(n2("key"), n2("done"), n2("verdict"), opt(" — ", v.note), n2("author"));
+      return W8.lateObjection(n2("author"));
+    case "progress": {
+      const errand = errandOf(f);
+      const said3 = W8.progress(n2("key"), n2("done"), n2("verdict"), opt(" — ", v.note), n2("author"));
+      return errand ? W8.errand(errand, str(obj(f.line).verdict)) + said3 : said3;
+    }
     case "opened":
-      return W7.opened(n2("author"));
+      return W8.opened(n2("author"));
     case "joined":
-      return W7.joined(n2("who"));
+      return W8.joined(n2("who"));
     case "left":
-      return W7.left(n2("who"), str(v.reason));
+      return W8.left(n2("who"), str(v.reason)) + (leftToMe(f) ? W8.leftToYou() : "");
     case "invite":
-      return W7.invite(n2("author"), n2("who"));
+      return W8.invite(n2("author"), n2("who"));
     case "withdraw":
-      return W7.withdraw(n2("author"));
+      return W8.withdraw(n2("author"));
     case "retract":
-      return W7.retract(n2("author"), n2("refers_to"), v.after_ack === true);
+      return W8.retract(n2("author"), n2("refers_to"), v.after_ack === true);
     case "node":
-      return W7.node(n2("seq"), n2("name"), n2("realm"), reasoning);
+      return W8.node(n2("seq"), n2("name"), n2("realm"), reasoning);
     case "link":
-      return W7.link(n2("room"), n2("rel"));
+      return W8.link(n2("room"), n2("rel"));
     case "taken":
-      return W7.taken(n2("refers_to"));
+      return W8.taken(n2("refers_to"));
     case "refused":
-      return W7.refused(n2("refers_to"), str(v.reason) || str(f.reason) || "?");
+      return W8.refused(n2("refers_to"), str(v.reason) || str(f.reason) || "?");
     default:
       return "";
   }
@@ -3164,14 +3203,14 @@ function roomKind(frame) {
     // Observed on the wire (#5893 §4.2, case №1010 [8]): line.fields.after_ack.
     after_ack: fields.after_ack === true
   };
-  const W7 = words(ROOM);
+  const W8 = words(ROOM);
   const rule = RULES[kind2];
   const author = str(values.author);
   if (!rule)
     return {
       kind: kind2,
       rule: "batch",
-      words: W7.unknown(need(kind2)),
+      words: W8.unknown(need(kind2)),
       author,
       phase: null,
       known: false
@@ -3186,7 +3225,7 @@ function roomKind(frame) {
     const id = need(counts ? values.entry_id : values.refers_to);
     const by = need(values.author);
     const addressee = need(to.label);
-    const run2 = (n2) => n2 === 0 ? W7.asideBody(by, addressee, id) : n2 > 1 ? W7.asideRun(by, addressee, W7.messages(n2), id) : W7.aside(by, addressee, id);
+    const run2 = (n2) => n2 === 0 ? W8.asideBody(by, addressee, id) : n2 > 1 ? W8.asideRun(by, addressee, W8.messages(n2), id) : W8.aside(by, addressee, id);
     const aside = { pair, counts, run: run2 };
     const words4 = run2(counts ? 1 : 0);
     return { kind: kind2, rule: "batch", words: words4, author, phase: null, known: true, aside };
@@ -3198,7 +3237,7 @@ function roomKind(frame) {
     const may = Array.isArray(fields.may_object) ? fields.may_object.map((m) => typeof m === "string" ? m : str(obj(m).id)) : [];
     const myId = str(f.to_standing_id);
     const mayI = !!myId && may.includes(myId);
-    text5 += "; " + (mayI ? W7.closingMay(need(values.entry_id)) : W7.closingNot());
+    text5 += "; " + (mayI ? W8.closingMay(need(values.entry_id)) : W8.closingNot());
   }
   const stack = rule === "stack" ? f.stack === "defer" ? "batch" : "interrupt" : rule === "mine" ? inviteMine(f) ? "interrupt" : "batch" : rule === "addressed" ? addressedMine(f) ? "interrupt" : "batch" : rule;
   const phase = pending3 ? "pending" : aborted ? "aborted" : null;
@@ -3213,6 +3252,7 @@ function roomKind(frame) {
     known: true
   };
 }
+var launchStep = (frame) => frame?.event_kind === "room.taken" || frame?.event_kind === "room.joined";
 var byKind = (frame) => roomKind(frame) !== null;
 function deferredDirect(frame) {
   return !!frame && isDirectWord(frame) && (frame.origin ?? classifyOrigin(frame)) !== "human" && typeof frame.body === "string" && /^\[stack:defer\]\r?\n/.test(frame.body);
@@ -3311,6 +3351,8 @@ function addressedToMine(frame) {
   }
   const closed = rk && ASK_CLOSERS.has(rk.kind) ? askMemory(f) : "";
   if (ownRecord(frame)) return false;
+  if (launchStep(frame)) return false;
+  if (rk && (errandOf(f) || leftToMe(f))) return true;
   const seat2 = rk ? seatOf(frame, rk.kind) : null;
   if (rk?.kind === "body") {
     const word2 = obj(f.word);
@@ -3431,114 +3473,11 @@ var COMPACT_COUNTS_CAPABILITY = "compact-counts";
 var COMPACT_COUNTS = { [COMPACT_COUNTS_CAPABILITY]: { version: 1 } };
 var format = scoped(() => ({ compact: true }));
 var compactCounts = () => format.compact;
-
-// js/shared/keyfold.ts
-var rec2 = (v) => v && typeof v === "object" ? v : {};
-var idOf = (v) => typeof v === "number" || typeof v === "string" && v ? String(v) : "";
-function superseded(frames) {
-  const last = /* @__PURE__ */ new Map();
-  const out2 = /* @__PURE__ */ new Set();
-  frames.forEach((f, i) => {
-    const r = f;
-    const line = rec2(r.line);
-    const key3 = typeof line.key === "string" ? line.key : "";
-    if (line.kind !== "progress" || !key3 || line.verdict === "bad" || addressedToMine(f)) return;
-    const k = `${idOf(rec2(r.room).id) || idOf(rec2(r.room).seq)}|${key3}`;
-    const e = Number(r.entry_id ?? line.entry_id);
-    const at3 = Number.isFinite(e) ? e : i;
-    const was = last.get(k);
-    if (!was) return void last.set(k, { frame: f, at: at3 });
-    if (at3 >= was.at) {
-      out2.add(was.frame);
-      last.set(k, { frame: f, at: at3 });
-    } else out2.add(f);
-  });
-  return out2;
-}
-
-// js/shared/open-cards.ts
-var MAX_ITEMS = 5;
-var repeatNumber = (n2) => typeof n2 === "number" && Number.isSafeInteger(n2) && n2 > 0 ? n2 : null;
-function cardFrame(frame) {
-  if (!frame) return null;
-  frame = clockNoticeFrame(frame);
-  const checked = {};
-  if (Object.hasOwn(frame, "my_open_cards")) checked.my_open_cards = openCards(frame.my_open_cards);
-  if (Object.hasOwn(frame, "repeat")) checked.repeat = frame.repeat === true;
-  if (Object.hasOwn(frame, "repeat_n")) checked.repeat_n = repeatNumber(frame.repeat_n);
-  return Object.keys(checked).length ? { ...frame, ...checked } : frame;
-}
-var cardRepeatText = (frame) => {
-  if (frame.repeat !== true) return "";
-  return words(FRAME_TEXT).cardRepeat(repeatNumber(frame.repeat_n));
+var layout = scoped(() => ({ on: false }));
+var sectionsLayout = () => layout.on;
+var setSectionsLayout = (on) => {
+  layout.on = on;
 };
-var orNull = (v, read4) => v === null || v === void 0 ? null : read4(v) ?? void 0;
-function card(value) {
-  const c = rec(value);
-  const r = rec(c.room);
-  const a = rec(c.asker);
-  const [id, num2, realm] = [text2(r.id), number(r.number), text2(r.realm)];
-  const [entry, key3, at3] = [number(c.entry_id), text2(c.key), timestamp(c.asked_at)];
-  const standing_id = orNull(a.standing_id, text2);
-  const standing2 = orNull(a.standing, text2);
-  const karta_seq = orNull(a.karta_seq, number);
-  if (!id || !num2 || !realm || !entry || !key3 || !at3 || c.asker !== a) return null;
-  if (standing_id === void 0 || standing2 === void 0 || karta_seq === void 0) return null;
-  return {
-    room: { id, number: num2, realm },
-    entry_id: entry,
-    key: key3,
-    asked_at: at3,
-    asker: { standing_id, standing: standing2, karta_seq }
-  };
-}
-function itemsOf(v) {
-  const before = number(v.malformed_items) ?? 0;
-  if (v.items === void 0) return before ? { malformed_items: before } : {};
-  const list = Array.isArray(v.items) ? v.items : null;
-  const items = (list ?? []).slice(0, MAX_ITEMS).flatMap((x) => card(x) ?? []);
-  const bad = before + (list ? list.length - items.length : 1);
-  return bad ? { items, malformed_items: bad } : { items };
-}
-function openCards(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const v = value;
-  const { count, oldest_at: at3 } = v;
-  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) return null;
-  if (count === 0) return at3 === null ? { count, oldest_at: null, ...itemsOf(v) } : null;
-  const oldest = timestamp(at3);
-  return oldest ? { count, oldest_at: oldest, ...itemsOf(v) } : null;
-}
-var openCardsText = (frame) => {
-  const value = frame.my_open_cards;
-  const cards = openCards(value);
-  const T5 = words(FRAME_TEXT);
-  const lines = [
-    T5.openCards(cards?.count ?? null, cards?.oldest_at ?? null, value !== void 0 && !cards)
-  ];
-  for (const c of cards?.items ?? [])
-    lines.push(
-      T5.openCard({
-        room: caseRealm(`№${c.room.number}`, c.room.realm),
-        entry: c.entry_id,
-        key: c.key,
-        standing: c.asker.standing,
-        karta: c.asker.karta_seq,
-        askedAt: c.asked_at
-      })
-    );
-  if (cards?.malformed_items) lines.push(T5.cardsMalformed(cards.malformed_items));
-  return lines.join("\n");
-};
-var cardsIn = (frames) => frames.length ? openCardsText(frames[frames.length - 1]) : "";
-var hasCards = (text5, cards) => `
-${text5}
-`.includes(`
-${cards}
-`);
-
-// js/shared/seen.ts
-import { appendFileSync, readFileSync as readFileSync3, renameSync, writeFileSync } from "node:fs";
 
 // js/shared/graph-inbox.ts
 function graphInboxKey(frame) {
@@ -3572,7 +3511,113 @@ function graphFolds(frames) {
 }
 var foldedGraph = (frames) => new Set(graphFolds(frames).flatMap((g2) => g2.superseded));
 
+// js/shared/keyfold.ts
+var rec2 = (v) => v && typeof v === "object" ? v : {};
+var idOf = (v) => typeof v === "number" || typeof v === "string" && v ? String(v) : "";
+function superseded(frames) {
+  const last = /* @__PURE__ */ new Map();
+  const out2 = /* @__PURE__ */ new Set();
+  frames.forEach((f, i) => {
+    const r = f;
+    const line = rec2(r.line);
+    const key3 = typeof line.key === "string" ? line.key : "";
+    if (line.kind !== "progress" || !key3 || line.verdict === "bad" || addressedToMine(f)) return;
+    const k = `${idOf(rec2(r.room).id) || idOf(rec2(r.room).seq)}|${key3}`;
+    const e = Number(r.entry_id ?? line.entry_id);
+    const at4 = Number.isFinite(e) ? e : i;
+    const was = last.get(k);
+    if (!was) return void last.set(k, { frame: f, at: at4 });
+    if (at4 >= was.at) {
+      out2.add(was.frame);
+      last.set(k, { frame: f, at: at4 });
+    } else out2.add(f);
+  });
+  return out2;
+}
+
+// js/shared/open-cards.ts
+var MAX_ITEMS = 5;
+var repeatNumber = (n2) => typeof n2 === "number" && Number.isSafeInteger(n2) && n2 > 0 ? n2 : null;
+function cardFrame(frame) {
+  if (!frame) return null;
+  frame = clockNoticeFrame(frame);
+  const checked = {};
+  if (Object.hasOwn(frame, "my_open_cards")) checked.my_open_cards = openCards(frame.my_open_cards);
+  if (Object.hasOwn(frame, "repeat")) checked.repeat = frame.repeat === true;
+  if (Object.hasOwn(frame, "repeat_n")) checked.repeat_n = repeatNumber(frame.repeat_n);
+  return Object.keys(checked).length ? { ...frame, ...checked } : frame;
+}
+var cardRepeatText = (frame) => {
+  if (frame.repeat !== true) return "";
+  return words(FRAME_TEXT).cardRepeat(repeatNumber(frame.repeat_n));
+};
+var orNull = (v, read4) => v === null || v === void 0 ? null : read4(v) ?? void 0;
+function card(value) {
+  const c = rec(value);
+  const r = rec(c.room);
+  const a = rec(c.asker);
+  const [id, num2, realm] = [text2(r.id), number(r.number), text2(r.realm)];
+  const [entry, key3, at4] = [number(c.entry_id), text2(c.key), timestamp(c.asked_at)];
+  const standing_id = orNull(a.standing_id, text2);
+  const standing2 = orNull(a.standing, text2);
+  const karta_seq = orNull(a.karta_seq, number);
+  if (!id || !num2 || !realm || !entry || !key3 || !at4 || c.asker !== a) return null;
+  if (standing_id === void 0 || standing2 === void 0 || karta_seq === void 0) return null;
+  return {
+    room: { id, number: num2, realm },
+    entry_id: entry,
+    key: key3,
+    asked_at: at4,
+    asker: { standing_id, standing: standing2, karta_seq }
+  };
+}
+function itemsOf(v) {
+  const before = number(v.malformed_items) ?? 0;
+  if (v.items === void 0) return before ? { malformed_items: before } : {};
+  const list = Array.isArray(v.items) ? v.items : null;
+  const items = (list ?? []).slice(0, MAX_ITEMS).flatMap((x) => card(x) ?? []);
+  const bad = before + (list ? list.length - items.length : 1);
+  return bad ? { items, malformed_items: bad } : { items };
+}
+function openCards(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const v = value;
+  const { count, oldest_at: at4 } = v;
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) return null;
+  if (count === 0) return at4 === null ? { count, oldest_at: null, ...itemsOf(v) } : null;
+  const oldest = timestamp(at4);
+  return oldest ? { count, oldest_at: oldest, ...itemsOf(v) } : null;
+}
+var openCardsText = (frame) => {
+  const value = frame.my_open_cards;
+  const cards = openCards(value);
+  const T5 = words(FRAME_TEXT);
+  const lines = [
+    T5.openCards(cards?.count ?? null, cards?.oldest_at ?? null, value !== void 0 && !cards)
+  ];
+  for (const c of cards?.items ?? [])
+    lines.push(
+      T5.openCard({
+        room: caseRealm(`№${c.room.number}`, c.room.realm),
+        entry: c.entry_id,
+        key: c.key,
+        standing: c.asker.standing,
+        karta: c.asker.karta_seq,
+        askedAt: c.asked_at
+      })
+    );
+  if (cards?.malformed_items) lines.push(T5.cardsMalformed(cards.malformed_items));
+  return lines.join("\n");
+};
+var cardsIn = (frames) => frames.length ? openCardsText(frames[frames.length - 1]) : "";
+var hasCards = (text5, cards) => `
+${text5}
+`.includes(`
+${cards}
+`);
+
 // js/shared/seen.ts
+import { appendFileSync, readFileSync as readFileSync3, renameSync, writeFileSync } from "node:fs";
 var SEEN_KEEP = 5e3;
 var SEEN_SLACK = 1e3;
 var graphMarks = /* @__PURE__ */ new WeakMap();
@@ -3706,6 +3751,175 @@ function compact(seenPath, seen2) {
   for (const x of tail2) seen2.add(x);
 }
 
+// js/shared/frame-layout.ts
+var W = () => words(FRAME_LAYOUT);
+var CAPS = [Infinity, 4e3, 2e3, 1e3, 500, 250];
+var WAKE_CHARS = 16e3;
+function entryOf(frame) {
+  const n2 = Number(frame.entry_id ?? obj(frame.line).entry_id);
+  return Number.isSafeInteger(n2) && n2 > 0 ? n2 : null;
+}
+function recordId(frame) {
+  const room = obj(frame.room);
+  const id = str(room.id) || `${str(room.realm)}|${str(room.seq)}`;
+  const entry = entryOf(frame);
+  return caseOf(frame) && entry !== null ? `${id}|${entry}` : "";
+}
+function uniqueFrames(all2) {
+  const by = /* @__PURE__ */ new Map();
+  splitBatch(all2, Infinity, () => false).kept.forEach((f, i) => {
+    const key3 = recordId(f) || str(f.id) || `?${i}`;
+    const was = by.get(key3);
+    if (!was || addressedToMine(f) || !addressedToMine(was)) by.set(key3, f);
+  });
+  return [...by.values()];
+}
+var at = (f) => typeof f.received_at === "string" ? f.received_at : "";
+function freshestCards(frames) {
+  return frames.filter((f) => f.my_open_cards !== void 0).reduce((a, f) => a && at(a) > at(f) ? a : f, null);
+}
+var isCard = (c, f) => {
+  const room = obj(f.room);
+  return c.entry_id === entryOf(f) && (str(room.id) ? c.room.id === str(room.id) : String(c.room.number) === str(room.seq));
+};
+function settled(f, cards) {
+  if (!cards || cards.count > 0 && cards.items?.length !== cards.count) return false;
+  return !(cards.items ?? []).some((c) => isCard(c, f));
+}
+var SPOKEN = /* @__PURE__ */ new Set(["said", "body", "ask", "answer", "ack", "retract", "objection"]);
+function urgent(f, cards) {
+  const kind2 = roomKind(f)?.kind;
+  if (kind2 === "ask") return !settled(f, cards);
+  if ((f.origin ?? classifyOrigin(f)) === "human") return !kind2 || SPOKEN.has(kind2);
+  return isLifeCheck(f);
+}
+function seatOf2(frames) {
+  const first = (read4) => frames.map(read4).find(Boolean) ?? "";
+  return {
+    realm: first((f) => str(f.realm)) || first((f) => str(obj(f.room).realm)),
+    place: first((f) => str(f.to_standing)),
+    karta: first((f) => str(f.karta_seq))
+  };
+}
+var sameRealm = (a, b) => a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
+function headOf(seat2) {
+  const place = [seat2.place, seat2.karta && `(#${seat2.karta})`].filter(Boolean).join(" ");
+  const parts2 = [seat2.realm, place].filter(Boolean);
+  return parts2.length ? `${LAYOUT_HEAD}${parts2.join(" · ")}]` : "";
+}
+function cutText(text5, cap, since) {
+  const chars = [...text5];
+  if (chars.length <= cap) return text5;
+  return chars.slice(0, cap).join("").trimEnd() + W().cut(chars.length - cap, since);
+}
+function byCase(frames) {
+  const by = /* @__PURE__ */ new Map();
+  for (const f of frames) {
+    const c = caseOf(f);
+    if (!c) continue;
+    const key3 = JSON.stringify([c.realm, c.room]);
+    by.set(key3, [...by.get(key3) ?? [], f]);
+  }
+  return [...by.values()].map((g2) => g2.sort((a, b) => (entryOf(a) ?? 0) - (entryOf(b) ?? 0)));
+}
+function vimarshaLine(f) {
+  const b = obj(f.body);
+  const [realm, seq2] = JSON.parse(graphInboxKey(f));
+  const version = Number(b.vimarsha_version);
+  return W().vimarsha({
+    seq: seq2,
+    realm,
+    version: Number.isSafeInteger(version) && version > 0 ? version : null,
+    name: str(b.vimarsha_name) || str(b.name),
+    posed: b.event_kind === "posed_to"
+  });
+}
+function cardLines(carrier, shown, realm) {
+  if (!carrier) return openCardsText({});
+  const cards = openCards(carrier.my_open_cards);
+  if (!cards) return openCardsText(carrier);
+  if (!cards.count) return "";
+  const items = cards.items?.filter((c) => !shown.some((f) => isCard(c, f)));
+  const text5 = openCardsText({
+    ...carrier,
+    my_open_cards: { ...cards, ...items ? { items } : {} }
+  });
+  return realm ? text5.replaceAll(caseRealm("", realm), "") : text5;
+}
+function layoutText(all2, o = {}) {
+  const frames = uniqueFrames(all2.filter((f) => f.type !== "hello"));
+  const given2 = new Set(o.cards ?? []);
+  const carrier = freshestCards([...all2.filter((f) => !given2.has(f)), ...given2]);
+  if (!frames.length) {
+    if (!carrier) return "";
+    const open = cardLines(carrier, [], seatOf2(all2).realm);
+    return open && [headOf(seatOf2(all2)), open].filter(Boolean).join("\n\n");
+  }
+  const cards = carrier ? openCards(carrier.my_open_cards) : null;
+  const seat2 = seatOf2(all2);
+  const graph = frames.filter(isGraphInbox);
+  const mine = frames.filter((f) => !isGraphInbox(f) && addressedToMine(f));
+  const rest = frames.filter((f) => !isGraphInbox(f) && !mine.includes(f));
+  const top = mine.filter((f) => urgent(f, cards));
+  const groups = byCase(frames);
+  const label = (f) => {
+    const c = caseOf(f);
+    const own = !c?.realm || sameRealm(c.realm, seat2.realm);
+    return caseRealm(words(ROOM).case(need(c?.room)), own ? "" : c?.realm);
+  };
+  const windowOf = (f) => {
+    const entries2 = (groups.find((g2) => g2.includes(f)) ?? []).flatMap((x) => entryOf(x) ?? []);
+    const [min, max] = [Math.min(...entries2), Math.max(...entries2)];
+    return entries2.length && min !== max ? ` [${min}..${max}]` : "";
+  };
+  const render = (cap) => {
+    const introduced = /* @__PURE__ */ new Set();
+    const record3 = (f) => {
+      const entry = entryOf(f);
+      const text6 = cutText(recordText(f), cap, entry === null ? null : entry - 1);
+      const gone = roomKind(f)?.kind === "ask" && !top.includes(f);
+      return gone ? `${text6} ${W().askSettled()}` : text6;
+    };
+    const section = (title, part) => {
+      if (!part.length) return "";
+      const cases = byCase(part).map((g2) => {
+        const name = label(g2[0]);
+        const zachin = caseOf(g2[0])?.zachin;
+        const first = !introduced.has(name);
+        introduced.add(name);
+        const head2 = first ? `${name}${zachin ? ` «${zachin}»` : ""}${windowOf(g2[0])}` : name;
+        return [...first || groups.length > 1 ? [head2] : [], ...g2.map(record3)].join("\n");
+      });
+      return [title, ...part.filter((f) => !caseOf(f)).map(record3), ...cases].join("\n");
+    };
+    const quiet4 = byCase(rest).map((g2) => {
+      const entries2 = g2.flatMap((f) => entryOf(f) ?? []);
+      const since = entries2.length ? Math.min(...entries2) - 1 : null;
+      const n2 = g2.length - superseded(g2).size;
+      return W().backgroundCase(label(g2[0]), n2, since) + g2.map(closingOf).join("");
+    });
+    return [
+      headOf(seat2),
+      section(W().urgent(), top),
+      section(
+        W().yours(),
+        mine.filter((f) => !top.includes(f))
+      ),
+      [
+        ...quiet4.length ? [W().background(quiet4.join(", "))] : [],
+        ...graph.map(vimarshaLine)
+      ].join("\n"),
+      cardLines(carrier, top, seat2.realm)
+    ].filter(Boolean).join("\n\n");
+  };
+  let text5 = "";
+  for (const cap of CAPS) {
+    text5 = render(cap);
+    if (text5.length <= (o.maxChars ?? Infinity)) break;
+  }
+  return text5;
+}
+
 // js/shared/hints.ts
 var str2 = (v) => typeof v === "string" ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : "";
 function hintOf(v) {
@@ -3743,15 +3957,15 @@ function seal(body) {
 function hintsText(hints, repeats = /* @__PURE__ */ new Set(), stamp3 = "") {
   const by = new Map(hints.map((h) => [h.id, h]));
   if (!by.size) return "";
-  const W7 = words(HINTS);
+  const W8 = words(HINTS);
   const lines = [];
   for (const h of by.values()) {
     lines.push(`— ${hintLine(h, repeats.has(h.id))}`);
-    if (h.nodes.length && !/#\d/.test(h.text)) lines.push(W7.nodes(h.nodes.map(node).join(", ")));
+    if (h.nodes.length && !/#\d/.test(h.text)) lines.push(W8.nodes(h.nodes.map(node).join(", ")));
   }
   const body = lines.join("\n");
   const mark = /^[0-9a-f]{1,8}$/.test(stamp3) ? `${stamp3}-` : "";
-  return `${W7.head()} ⟨${mark}${seal(mark + body)}⟩
+  return `${W8.head()} ⟨${mark}${seal(mark + body)}⟩
 ${body}`;
 }
 var esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -3795,7 +4009,7 @@ function hinted(frame, ev) {
 var heldHints = (frames) => [...frames].reverse().map((f) => f[HINTS_KEY]).find((h) => typeof h === "string");
 
 // js/shared/frame-text.ts
-var W = () => words(ROOM);
+var W2 = () => words(ROOM);
 var T = () => words(FRAME_TEXT);
 var CAPTION_REPLY = /* @__PURE__ */ new Set(["body", "answer", "ack", "retract", "taken", "refused"]);
 var rec3 = (v) => v && typeof v === "object" ? v : {};
@@ -3829,7 +4043,7 @@ var caseKey = (frame) => caseOf(frame)?.room ?? "";
 function caseHead(frame, withZachin, realm) {
   const c = caseOf(frame);
   if (!c) return "";
-  const no = caseRealm(W().case(need(c.room)), c.realm || realm);
+  const no = caseRealm(W2().case(need(c.room)), c.realm || realm);
   return withZachin && c.zachin ? `${no} «${c.zachin}»` : no;
 }
 function userTag(user) {
@@ -3839,20 +4053,20 @@ function userTag(user) {
 function whoOf2(frame, withPlace) {
   const p = frame.provenance ?? {};
   const origin2 = frame.origin ?? classifyOrigin(frame);
-  if (origin2 === "platform") return W().whoPlatform();
+  if (origin2 === "platform") return W2().whoPlatform();
   const sign = signOf(frame);
   if (sign) return signedAuthor(sign, p.from_standing ?? "", sign.relays);
-  if (p.via === "graph" && p.from_karta_seq == null && !p.from_standing) return W().whoGraph();
+  if (p.via === "graph" && p.from_karta_seq == null && !p.from_standing) return W2().whoGraph();
   const place = withPlace && p.from_standing ? ` (${p.from_standing})` : "";
   if (origin2 === "human") {
     const user = typeof p.user === "string" ? p.user.trim().replace(/^@/, "") : "";
     const seat2 = (p.from_standing ?? "").trim();
     const repeats = !!user && !seat2.includes(":") && seat2.replace(/^@/, "") === user;
-    return W().whoHuman(userTag(p.user)) + (repeats ? "" : place);
+    return W2().whoHuman(userTag(p.user)) + (repeats ? "" : place);
   }
   const karta = p.from_karta_seq;
   if (karta == null) return p.from_standing ?? "";
-  return (origin2 === "sibling" ? W().whoSibling : W().whoRole)(need(karta)) + place;
+  return (origin2 === "sibling" ? W2().whoSibling : W2().whoRole)(need(karta)) + place;
 }
 function textOf(frame) {
   const rk = roomKind(frame);
@@ -3864,15 +4078,15 @@ function tail(frame, withReply) {
   const f = frame;
   const parts2 = [];
   const to = idOf3(f.in_reply_to) || idOf3(frame.provenance?.in_reply_to);
-  if (withReply && to) parts2.push(W().replyTo(need(to)));
-  if (frame.stale === true) parts2.push(W().stale());
+  if (withReply && to) parts2.push(W2().replyTo(need(to)));
+  if (frame.stale === true) parts2.push(W2().stale());
   const repeat = cardRepeatText(frame);
   if (repeat) parts2.push(repeat);
   if (typeof frame.body_read === "string" && frame.body_read !== "history")
-    parts2.push(W().bodyRead(need(frame.body_read)));
+    parts2.push(W2().bodyRead(need(frame.body_read)));
   return parts2.length ? `, ${parts2.join(", ")}` : "";
 }
-var markFrame = (text5) => `${FRAME_MARK} ${text5}`;
+var markFrame = (text5) => text5.startsWith(LAYOUT_HEAD) ? text5 : `${FRAME_MARK} ${text5}`;
 function directWordReply(frame, origin2) {
   if (!isDirectWord({ ...frame, origin: origin2 })) return "";
   const person = origin2 === "human";
@@ -3895,6 +4109,7 @@ function frameToText(frame, raw, withCase = true, realm) {
   return hasCards(text5, cards) ? text5 : `${text5}
 ${cards}`;
 }
+var recordText = (frame) => frameText(frame, JSON.stringify(frame), false);
 function frameText(frame, raw, withCase, realm) {
   if (!frame) return raw;
   const notice = clockNoticeText(frame);
@@ -3908,7 +4123,7 @@ function frameText(frame, raw, withCase, realm) {
     const rk = roomKind(frame);
     const line = rec3(f.line);
     const entry = idOf3(f.entry_id) || idOf3(line.entry_id);
-    const words4 = rk ? rk.words : W().legacy(need(f.kind), typeof f.stack === "string" ? f.stack : "");
+    const words4 = rk ? rk.words : W2().legacy(need(f.kind), typeof f.stack === "string" ? f.stack : "");
     const author = rk?.author && !words4.includes(rk.author) ? rk.author : "";
     const who = rk || origin2 === "platform" ? "" : whoOf2(frame, false);
     const by = [author, who].filter(Boolean).join(", ");
@@ -3959,6 +4174,7 @@ function foldAsides(frames) {
   });
   return out2;
 }
+var frameIn = (s) => s.frame;
 function batchShown(frames) {
   const seen2 = /* @__PURE__ */ new Set();
   return frames.flatMap((f) => {
@@ -3981,6 +4197,10 @@ function underCounts(counted, shown, incomplete2 = false, cardFrames = [
   ...counted,
   ...shown.map((s) => s.frame).filter((f) => !counted.includes(f))
 ]) {
+  if (sectionsLayout()) {
+    const frames = [...counted, ...shown.map(frameIn)];
+    return [layoutText(frames, { cards: cardFrames, maxChars: WAKE_CHARS })];
+  }
   const lines = groupedCounts(counted, shown, incomplete2);
   const cards = cardsIn(cardFrames);
   return cards && !lines.some((line) => hasCards(line, cards)) ? [...lines, cards] : lines;
@@ -4004,6 +4224,7 @@ function groupedCounts(counted, shown, incomplete2) {
   return [...groups.flatMap((g2) => [countText(g2, true), ...under(g2)]), `${pointer}.`, ...rest()];
 }
 function countsWithShown(counted, shown) {
+  if (sectionsLayout()) return [layoutText([...counted, ...shown.map(frameIn)])];
   const asCount = shown.filter((s) => caseOf(s.frame) && !addressedToMine(s.frame));
   const lines = shown.filter((s) => !asCount.includes(s));
   const all2 = [...counted, ...asCount.map((s) => s.frame).filter((f) => !counted.includes(f))];
@@ -4095,7 +4316,7 @@ function bridgeRuntime() {
 var SERVICE_ID = `${ID_PREFIX}service-`;
 
 // js/shared/bridge-client.ts
-var W2 = () => words(BRIDGE_CLIENT);
+var W3 = () => words(BRIDGE_CLIENT);
 var STOP_GRACE_MS = 5e3;
 var Bridge = class {
   proc = null;
@@ -4148,11 +4369,11 @@ var Bridge = class {
         this.onLog(line);
       }
     });
-    proc.on("error", (e) => this.die(new Error(W2().failedToStart(e.message))));
-    proc.on("exit", (code2, signal2) => this.die(new Error(W2().exited(code2, signal2, this.why()))));
+    proc.on("error", (e) => this.die(new Error(W3().failedToStart(e.message))));
+    proc.on("exit", (code2, signal2) => this.die(new Error(W3().exited(code2, signal2, this.why()))));
   }
   why() {
-    return this.tail.length ? W2().lastFromBridge(this.tail.slice(-3).join(" | ")) : "";
+    return this.tail.length ? W3().lastFromBridge(this.tail.slice(-3).join(" | ")) : "";
   }
   die(e) {
     if (this.dead) return;
@@ -4211,7 +4432,7 @@ var Bridge = class {
       const resolve17 = settle2(res);
       const reject = settle2(rej);
       function onAbort() {
-        reject(new Error(W2().aborted()));
+        reject(new Error(W3().aborted()));
       }
       this.pending.set(id, { resolve: resolve17, reject });
       if (opts.signal) {
@@ -4222,16 +4443,16 @@ var Bridge = class {
       if (ms) {
         timer = setTimeout(() => {
           this.pending.delete(id);
-          reject(new Error(W2().noAnswer(method2, ms, this.why())));
+          reject(new Error(W3().noAnswer(method2, ms, this.why())));
         }, ms);
         timer.unref?.();
       }
-      if (!this.proc?.stdin?.writable) return reject(new Error(W2().noWrites()));
+      if (!this.proc?.stdin?.writable) return reject(new Error(W3().noWrites()));
       this.proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method: method2, params }) + "\n");
     });
   }
   stop() {
-    this.die(new Error(W2().sessionClosed()));
+    this.die(new Error(W3().sessionClosed()));
     const proc = this.proc;
     this.proc = null;
     if (!proc || proc.killed || proc.exitCode !== null) return;
@@ -4280,7 +4501,7 @@ function resultToContent(result) {
   return [
     {
       type: "text",
-      text: structured ? JSON.stringify(structured) : W2().emptyAnswer()
+      text: structured ? JSON.stringify(structured) : W3().emptyAnswer()
     }
   ];
 }
@@ -4371,8 +4592,8 @@ function createHalts(parentOf2, dir, unwritten, unlifted) {
       lifted().delete(session);
       try {
         mkdirSync2(dir(), { recursive: true, mode: 448 });
-        const at3 = (/* @__PURE__ */ new Date()).toISOString();
-        const record3 = JSON.stringify({ session, at: at3, id, word: word2, ...alone ? { alone } : {}, full });
+        const at4 = (/* @__PURE__ */ new Date()).toISOString();
+        const record3 = JSON.stringify({ session, at: at4, id, word: word2, ...alone ? { alone } : {}, full });
         writeFileSync2(fileOf(dir(), session), record3, { mode: 384 });
       } catch (e) {
         unwritten(session, e.message);
@@ -4810,8 +5031,8 @@ function findBridge() {
   return { path: null, tried };
 }
 function buildsLine(bridgePath, pluginUrl) {
-  const W7 = words(OPENCODE);
-  return W7.builds(buildOfFile(bridgePath) ?? W7.unreadable(), buildOf(pluginUrl));
+  const W8 = words(OPENCODE);
+  return W8.builds(buildOfFile(bridgePath) ?? W8.unreadable(), buildOf(pluginUrl));
 }
 function authDir() {
   return process.env[envName("BRIDGE_AUTH_DIR")] || join7(homedir3(), HOME_DIR);
@@ -4828,7 +5049,7 @@ function grantStamp() {
   }
 }
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-var listReplaces = (at3, held2) => at3 >= held2;
+var listReplaces = (at4, held2) => at4 >= held2;
 function readCacheFile() {
   try {
     const v = JSON.parse(readFileSync5(cachePath(), "utf8"));
@@ -4969,8 +5190,8 @@ function psStart(pid) {
     windowsHide: true,
     timeout: 2e3
   }).trim();
-  const at3 = Date.parse(out2);
-  return Number.isNaN(at3) ? null : at3;
+  const at4 = Date.parse(out2);
+  return Number.isNaN(at4) ? null : at4;
 }
 function processStart(pid) {
   try {
@@ -4981,7 +5202,7 @@ function processStart(pid) {
 }
 
 // js/opencode/records.ts
-var entryOf = (e) => ({
+var entryOf2 = (e) => ({
   session: e.session,
   dir: e.dir ?? null,
   key: e.key ?? null,
@@ -5019,15 +5240,15 @@ var otherLive = (f, path2) => {
 };
 function stoodAtOf(authDir2, key3) {
   try {
-    const at3 = JSON.parse(readFileSync7(holdFilePathOf(authDir2, key3), "utf8"))?.stoodAt;
-    return typeof at3 === "number" ? at3 : void 0;
+    const at4 = JSON.parse(readFileSync7(holdFilePathOf(authDir2, key3), "utf8"))?.stoodAt;
+    return typeof at4 === "number" ? at4 : void 0;
   } catch {
     return void 0;
   }
 }
 function writeLostMarker(authDir2, slots, home) {
   const entries2 = [...slots].filter((s) => s.holding && s.session).map(
-    (s) => entryOf({
+    (s) => entryOf2({
       ...s,
       session: s.session,
       of: s.satelliteOf,
@@ -5078,7 +5299,7 @@ function readOwn(path2, tag, home) {
 }
 function takeLostMarker(authDir2, home) {
   const entries2 = [];
-  let at3 = "";
+  let at4 = "";
   let files;
   try {
     files = readdirSync3(authDir2).filter((f) => f.startsWith(PREFIX2) && f.endsWith(".json"));
@@ -5107,12 +5328,12 @@ function takeLostMarker(authDir2, home) {
     }
   }
   for (const { e, lost } of best.values()) {
-    if (lost.at > at3) at3 = lost.at;
-    entries2.push(entryOf(e));
+    if (lost.at > at4) at4 = lost.at;
+    entries2.push(entryOf2(e));
   }
   if (!entries2.length) return null;
-  const when = new Date(at3);
-  const hhmm = Number.isNaN(when.getTime()) ? at3 : when.toTimeString().slice(0, 5);
+  const when = new Date(at4);
+  const hhmm = Number.isNaN(when.getTime()) ? at4 : when.toTimeString().slice(0, 5);
   const word2 = (of) => {
     const where = of.filter((e) => !e.child && !e.moved).map((e) => e.key ?? e.dir ?? e.session).join(", ");
     return where ? words(OPENCODE_KEEP).lostWord(hhmm, where) : null;
@@ -5185,10 +5406,10 @@ function heldInProcess(root) {
 }
 var spellingUp = (h) => [...registry()].some((t) => t.home && sameSpelling(t.home, h));
 var seatings = () => globalThis[`${GLOBAL_PREFIX}Seating`] ??= /* @__PURE__ */ new Map();
-function seatClaim(root, settled, owner) {
+function seatClaim(root, settled2, owner) {
   const held2 = seatings().get(root) ?? /* @__PURE__ */ new Set();
   seatings().set(root, held2);
-  const seating = { owner, settled };
+  const seating = { owner, settled: settled2 };
   held2.add(seating);
   return () => {
     held2.delete(seating);
@@ -5214,7 +5435,7 @@ var folderOf = (h) => `${canonDir(h.directory)}\0${h.workspace ?? ""}`;
 var sameSpelling = (a, b) => a.directory === b.directory && (a.workspace ?? null) === (b.workspace ?? null);
 var sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
 function createTwins(ctx, home, d) {
-  const W7 = words(OPENCODE_KEEP);
+  const W8 = words(OPENCODE_KEEP);
   let gone = false;
   const me = {
     home,
@@ -5245,16 +5466,16 @@ function createTwins(ctx, home, d) {
     if (!why) {
       await sleep2(WAKE_MS);
       if (!markerWaits(authDir(), h)) {
-        d.say(W7.twinUp(h.directory), "info");
+        d.say(W8.twinUp(h.directory), "info");
         return;
       }
-      why = W7.markerUntaken(Math.round(WAKE_MS / 1e3));
+      why = W8.markerUntaken(Math.round(WAKE_MS / 1e3));
     }
     if (gone) return;
     const named3 = roots.map((e) => e.key ?? e.session).join(", ");
-    d.say(W7.unloaded(h.directory, named3, why), "error");
+    d.say(W8.unloaded(h.directory, named3, why), "error");
     for (const e of roots)
-      toldAside(d.say)(e.session, W7.seatLost(e.key ?? W7.thisSession(), h.directory, why));
+      toldAside(d.say)(e.session, W8.seatLost(e.key ?? W8.thisSession(), h.directory, why));
   }
   return {
     /** The instance stops — out of the registry, nobody to wake it and no need. */
@@ -5340,16 +5561,16 @@ var absent = (p) => {
 };
 function canonReach(p) {
   const tail2 = [];
-  let at3 = p;
+  let at4 = p;
   for (; ; ) {
-    const c = canon2(at3);
+    const c = canon2(at4);
     if (c) return tail2.length ? join10(c, ...tail2.reverse()) : c;
-    if (!absent(at3)) return null;
-    const name = basename3(at3);
-    const up = dirname2(at3);
-    if (up === at3 || name === "." || name === "..") return null;
+    if (!absent(at4)) return null;
+    const name = basename3(at4);
+    const up = dirname2(at4);
+    if (up === at4 || name === "." || name === "..") return null;
     tail2.push(name);
-    at3 = up;
+    at4 = up;
   }
 }
 function resourceDir(resource) {
@@ -5530,7 +5751,7 @@ async function accepting(ctx, id) {
 }
 var CLOSE_AFTER_MS = 1e3;
 function archiver(ctx, tell3) {
-  const W7 = words(OPENCODE);
+  const W8 = words(OPENCODE);
   const session = ctx.session;
   const global = globalThis;
   const { turns, updating } = global[`${GLOBAL_PREFIX}ArchiveQueue`] ??= {
@@ -5543,7 +5764,7 @@ function archiver(ctx, tell3) {
     const current = () => turns.get(id) === turn2 && active();
     if (!archives(ctx) || typeof session.update !== "function") {
       if (!on) return;
-      tell3(W7.sessionLeftOpen(id, "archive_missing"));
+      tell3(W8.sessionLeftOpen(id, "archive_missing"));
       throw new Error("archive_missing");
     }
     const update = (updating.get(id) ?? Promise.resolve()).catch(() => {
@@ -5555,7 +5776,7 @@ function archiver(ctx, tell3) {
     try {
       await update;
     } catch {
-      tell3(W7.sessionLeftOpen(id, "archive_refused"));
+      tell3(W8.sessionLeftOpen(id, "archive_refused"));
       throw new Error("archive_refused");
     } finally {
       if (updating.get(id) === update) updating.delete(id);
@@ -5569,17 +5790,17 @@ function archiver(ctx, tell3) {
     const client = root ? clientOf(id) : null;
     if (!root) return;
     if (client === null) {
-      tell3(W7.sessionLeftOpen(id, null));
+      tell3(W8.sessionLeftOpen(id, null));
       throw new Error("client_unbound");
     }
     await new Promise((r) => setTimeout(r, CLOSE_AFTER_MS));
     if (!current()) return;
     const kept5 = seatsOfClient(id, client.pid);
-    if (kept5.length) return tell3(W7.clientKept(id, client.pid, kept5.join(", ")));
+    if (kept5.length) return tell3(W8.clientKept(id, client.pid, kept5.join(", ")));
     const closed = await closeClient(client, current);
     if (!current()) return;
     tell3(
-      closed ? W7.clientClosed(id, client.pid) : W7.sessionLeftOpen(id, "client_exit_unconfirmed")
+      closed ? W8.clientClosed(id, client.pid) : W8.sessionLeftOpen(id, "client_exit_unconfirmed")
     );
     if (!closed) throw new Error("client_exit_unconfirmed");
   };
@@ -5791,13 +6012,13 @@ function repeatedKeys(text5) {
   let block = null;
   for (const line of f ? f.lines.slice(1, f.end) : []) {
     const kv = PAIR.exec(line);
-    const at3 = line.search(/\S/);
-    if (!kv || line[at3] === "-") continue;
+    const at4 = line.search(/\S/);
+    if (!kv || line[at4] === "-") continue;
     const name = unquote(kv[1]);
-    if (at3 === 0) block = TOP.test(line) ? { root: name, at: -1 } : null;
-    else if (!block || block.at >= 0 && block.at !== at3) continue;
-    else block.at = at3;
-    const key3 = at3 === 0 ? name : `${block?.root}.${name}`;
+    if (at4 === 0) block = TOP.test(line) ? { root: name, at: -1 } : null;
+    else if (!block || block.at >= 0 && block.at !== at4) continue;
+    else block.at = at4;
+    const key3 = at4 === 0 ? name : `${block?.root}.${name}`;
     (seen2.has(key3) ? twice : seen2).add(key3);
   }
   return [...twice];
@@ -5859,12 +6080,12 @@ function isOnboardMuted(dir, authDir2 = authDirFromEnv(), file4 = COVER.registry
   if (store.muteAll === true) return true;
   const muted = store.muted;
   if (!muted) return false;
-  let at3 = canonFolder(dir);
+  let at4 = canonFolder(dir);
   for (; ; ) {
-    if (muted[at3] === true) return true;
-    const up = dirname3(at3);
-    if (up === at3) return false;
-    at3 = up;
+    if (muted[at4] === true) return true;
+    const up = dirname3(at4);
+    if (up === at4) return false;
+    at4 = up;
   }
 }
 function recordCoverMigrationNotice(dir, dropped, authDir2 = authDirFromEnv(), file4 = COVER.registryFile) {
@@ -5956,24 +6177,24 @@ function findBindingUpwardOnly(dir, cover = COVER, authDir2, ceiling, beforeStep
   const start = resolve8(dir);
   const stop = ceiling ? resolve8(ceiling) : null;
   const home = resolve8(homedir6());
-  let at3 = start;
+  let at4 = start;
   for (; ; ) {
-    if (!stop && at3 !== start && (at3 === home || at3 === dirname4(at3))) return null;
-    beforeStep?.(at3, Boolean(stop || at3 === start));
-    const hit = readDirectBindingOnly(at3, cover, authDir2);
+    if (!stop && at4 !== start && (at4 === home || at4 === dirname4(at4))) return null;
+    beforeStep?.(at4, Boolean(stop || at4 === start));
+    const hit = readDirectBindingOnly(at4, cover, authDir2);
     if (hit) {
-      const rel = at3 === start ? "" : relative2(at3, start).split(sep2).join("/");
+      const rel = at4 === start ? "" : relative2(at4, start).split(sep2).join("/");
       return {
-        dir: at3,
+        dir: at4,
         source: hit.source,
         data: hit.data,
         ...rel ? { inheritedSubpath: rel } : {}
       };
     }
-    if (stop && at3 === stop) return null;
-    const up = dirname4(at3);
-    if (up === at3) return null;
-    at3 = up;
+    if (stop && at4 === stop) return null;
+    const up = dirname4(at4);
+    if (up === at4) return null;
+    at4 = up;
   }
 }
 
@@ -6151,8 +6372,8 @@ function readDirectBinding(dir, cover = COVER, authDir2) {
   return readDirectBindingOnly(dir, cover, authDir2);
 }
 function findBindingUpward(dir, cover = COVER, authDir2, ceiling) {
-  return findBindingUpwardOnly(dir, cover, authDir2, ceiling, (at3, canMigrate) => {
-    if (canMigrate) migrateLegacyCover(at3, cover, authDir2);
+  return findBindingUpwardOnly(dir, cover, authDir2, ceiling, (at4, canMigrate) => {
+    if (canMigrate) migrateLegacyCover(at4, cover, authDir2);
   });
 }
 function writeBindingFile(dir, data, bindingFile = COVER.bindingFile) {
@@ -6449,9 +6670,9 @@ var HoldOffError = class extends Error {
 };
 var DeadGrantError = class extends Error {
   settled;
-  constructor(message, settled = false) {
+  constructor(message, settled2 = false) {
     super(message);
-    this.settled = settled;
+    this.settled = settled2;
   }
 };
 var CLOSED = /* @__PURE__ */ new Set(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]);
@@ -6784,13 +7005,13 @@ function firstLineSpawn(text5) {
   const first = text5.split(/\r?\n/, 1)[0];
   if (!first.startsWith(SPAWN_LINE)) return void 0;
   const body = first.slice(SPAWN_LINE.length);
-  const at3 = body.indexOf("{");
-  if (at3 < 0 || body.slice(0, at3).trim() !== "") return invalid();
+  const at4 = body.indexOf("{");
+  if (at4 < 0 || body.slice(0, at4).trim() !== "") return invalid();
   let end = -1;
   let depth = 0;
   let quoted = false;
   let escaped = false;
-  for (let i = at3; i < body.length; i++) {
+  for (let i = at4; i < body.length; i++) {
     const ch = body[i];
     if (escaped) escaped = false;
     else if (quoted && ch === "\\") escaped = true;
@@ -6803,7 +7024,7 @@ function firstLineSpawn(text5) {
     }
   }
   if (end < 0) return invalid();
-  const { pair, karta } = spawnLine(body.slice(at3, end + 1), true);
+  const { pair, karta } = spawnLine(body.slice(at4, end + 1), true);
   const role2 = karta === void 0 ? {} : { karta };
   const below = (() => {
     if (text5.length === first.length) return "";
@@ -6984,7 +7205,16 @@ var seatLeft = (address) => {
 
 // js/shared/wake.ts
 import { createHash as createHash5 } from "node:crypto";
-var W3 = () => words(WATCHDOG);
+
+// js/shared/wakeparts.ts
+function wakePartsText(parts2) {
+  const frames = parts2.flatMap((p) => p.frames);
+  const text5 = layoutText(frames, { maxChars: WAKE_CHARS });
+  return [text5, ...parts2.flatMap((p) => p.raw)].filter(Boolean).join("\n\n");
+}
+
+// js/shared/wake.ts
+var W4 = () => words(WATCHDOG);
 function frameId(ev) {
   const id = ev.frame?.id;
   return typeof id === "string" && id ? id : `raw:${createHash5("sha256").update(ev.raw ?? "").digest("hex").slice(0, 16)}`;
@@ -7038,12 +7268,12 @@ var WakeFeed = class {
     const type = ev.frame?.type;
     if (type !== "message") {
       if (type === "hello" && ev.frame) this.sink.note(openCardsText(ev.frame));
-      return this.sink.note(W3().notWakeup(type));
+      return this.sink.note(W4().notWakeup(type));
     }
     const id = frameId(ev);
     const f = ev.frame ?? null;
     if (!ev.batch) {
-      if (this.has(id)) return this.sink.note(W3().seenEarlier(id));
+      if (this.has(id)) return this.sink.note(W4().seenEarlier(id));
       const raw = ev.raw ?? "";
       const one = f ? [{ frame: f, text: (w) => frameToText(f, raw, w) }] : [];
       return this.deliver(this.riders.splice(0), one, [id], f ? null : raw);
@@ -7055,7 +7285,7 @@ var WakeFeed = class {
       this.fresh = false;
     }
     if (f) this.batch.push(f);
-    if (this.has(id)) this.sink.note(W3().seenEarlier(id));
+    if (this.has(id)) this.sink.note(W4().seenEarlier(id));
     else {
       this.fresh = true;
       if (ev.batch.folded) this.folded.push(id);
@@ -7072,7 +7302,7 @@ var WakeFeed = class {
     if (!this.fresh) this.head = false;
     if (!this.block.shown.length) {
       this.hold();
-      return this.sink.note(W3().unaddressed());
+      return this.sink.note(W4().unaddressed());
     }
     const groups = [...this.riders.splice(0), ...this.head ? [this.batch] : []];
     this.head = false;
@@ -7108,19 +7338,22 @@ var WakeFeed = class {
   flush() {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    const byCase = /* @__PURE__ */ new Map();
+    const byCase2 = /* @__PURE__ */ new Map();
     for (const { frame } of this.pendingShown) {
       const room = frame.room;
       const number2 = room?.seq ?? room?.id;
       if (number2 == null) continue;
       const key3 = JSON.stringify([room?.realm ?? frame.realm ?? "", number2]);
-      const group = byCase.get(key3) ?? [];
+      const group = byCase2.get(key3) ?? [];
       group.push(frame);
-      byCase.set(key3, group);
+      byCase2.set(key3, group);
     }
     const counted = new Set(this.pendingGroups.flat());
-    for (const group of byCase.values())
+    for (const group of byCase2.values())
       if (group.length > 1) this.pendingGroups.push(group.filter((frame) => !counted.has(frame)));
+    const shown = this.pendingShown.map((s) => s.frame);
+    const waiting2 = this.pendingGroups.flat().filter((f) => shown.includes(f) || !eventIn(f, (k) => this.seen.has(k)));
+    const parts2 = { frames: [.../* @__PURE__ */ new Set([...waiting2, ...shown])], raw: this.pendingRaw };
     const lines = [
       ...heldText(this.pendingGroups, (k) => this.seen.has(k), this.pendingShown),
       ...this.pendingRaw
@@ -7138,7 +7371,7 @@ var WakeFeed = class {
     };
     let res;
     try {
-      res = this.sink.deliver(lines, ids2);
+      res = this.sink.deliver(lines, ids2, parts2);
     } catch {
       res = false;
     }
@@ -7171,7 +7404,6 @@ var WakeFeed = class {
     this.fresh = false;
   }
 };
-var wakeText = (lines) => lines.join("\n");
 
 // js/bridge/bbcli.ts
 import { isAbsolute as isAbsolute3, resolve as resolve10 } from "node:path";
@@ -7346,7 +7578,7 @@ function logBatch(kind2, seat2, frames) {
 // js/bridge/backlog.ts
 var BACKLOG_MS = Number(process.env[envName("BRIDGE_BACKLOG_MS")]) || 1500;
 var BACKLOG_KEEP = 20;
-var at = (f) => typeof f.received_at === "string" ? f.received_at : "";
+var at2 = (f) => typeof f.received_at === "string" ? f.received_at : "";
 var Backlog = class {
   /** Shows the first BACKLOG_KEEP, marks all as given (graph @nks/nks-dev, node #5831). */
   all = [];
@@ -7401,7 +7633,7 @@ var Backlog = class {
     this.timer = null;
     const all2 = this.all.splice(0);
     const { shown, kept: kept5, keys: keys2 } = splitBatch(all2, BACKLOG_KEEP, this.has);
-    const got = shown.sort((a, b) => at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0);
+    const got = shown.sort((a, b) => at2(a) < at2(b) ? -1 : at2(a) > at2(b) ? 1 : 0);
     const count = kept5.length;
     const expected = this.pending;
     this.pending = 0;
@@ -7627,8 +7859,8 @@ function appendJournal(path2, msg) {
     if (!lines.length) return;
     mkdirSync11(CFG.authDir, { recursive: true, mode: 448 });
     rotateJournal(path2, 128e3);
-    const at3 = `${(/* @__PURE__ */ new Date()).toISOString()} pid=${process.pid} ${BUILD}`;
-    appendFileSync2(path2, lines.map((l) => `${at3} ${l}
+    const at4 = `${(/* @__PURE__ */ new Date()).toISOString()} pid=${process.pid} ${BUILD}`;
+    appendFileSync2(path2, lines.map((l) => `${at4} ${l}
 `).join(""), { mode: 384 });
   } catch {
   }
@@ -7972,7 +8204,7 @@ function realmRelation(a, b) {
   if (!resolvedRealm(x) || !resolvedRealm(y)) return "unknown";
   return canonRealm(x) === canonRealm(y) ? "same" : "other";
 }
-var sameRealm = (a, b) => realmRelation(a, b) === "same";
+var sameRealm2 = (a, b) => realmRelation(a, b) === "same";
 var otherRealm = (a, b) => !!trimmed(a) && !!trimmed(b) && realmRelation(a, b) === "other";
 function learnRealm(alias, canonical2) {
   const t = trimmed(alias);
@@ -8203,8 +8435,8 @@ function formerKeysIn(rec7, key3 = "") {
   return [...new Set(all2.filter((k) => typeof k === "string" && k && k !== key3))];
 }
 var S4 = scoped(() => /* @__PURE__ */ new Map());
-function noteStoodAt(key3, at3) {
-  if (typeof at3 === "number") S4.set(key3, at3);
+function noteStoodAt(key3, at4) {
+  if (typeof at4 === "number") S4.set(key3, at4);
 }
 var H2 = scoped(() => ({ session: null }));
 var sessionOfBridge = () => H2.session ?? (envOf(HARNESS_SESSION_ENV)?.trim() || null);
@@ -8237,7 +8469,7 @@ function seatBaseOf(key3) {
   if (base) B.set(key3, base);
   return base ?? null;
 }
-function writeHoldRecord(key3, rec7, paused = false, at3 = Date.now()) {
+function writeHoldRecord(key3, rec7, paused = false, at4 = Date.now()) {
   if (CFG.satellite && !paused) return;
   try {
     const was = onDisk(key3);
@@ -8259,7 +8491,7 @@ function writeHoldRecord(key3, rec7, paused = false, at3 = Date.now()) {
         person_tracked: rec7.person_tracked ?? (was?.url === rec7.url ? was.person_tracked : void 0),
         spawned_for: rec7.spawned_for ?? (was?.url === rec7.url ? was.spawned_for : void 0),
         server: CFG.serverUrl,
-        at: at3
+        at: at4
       }) + "\n"
     );
   } catch (e) {
@@ -8313,7 +8545,7 @@ function dropHoldRecord(key3) {
 var HUMAN_WORDS_KEEP = 200;
 var rec5 = (v) => v && typeof v === "object" ? v : {};
 var idOf4 = (v) => typeof v === "number" || typeof v === "string" && v ? String(v) : "";
-var entryOf2 = (frame) => {
+var entryOf3 = (frame) => {
   const f = rec5(frame);
   return idOf4(rec5(f.line).entry_id ?? f.entry_id);
 };
@@ -8322,12 +8554,12 @@ var caseOf2 = (frame) => {
   return idOf4(room.id) || idOf4(room.seq);
 };
 var wordKey = (frame, entry) => entry ? numberedKey(frame, `${caseOf2(frame)}|${entry}`) : "";
-var isWordOf = (held2, body, word2) => !!word2 && wordKey(held2, entryOf2(held2)) === wordKey(body, word2);
+var isWordOf = (held2, body, word2) => !!word2 && wordKey(held2, entryOf3(held2)) === wordKey(body, word2);
 var HumanWords = class {
   words = /* @__PURE__ */ new Set();
   /** A human word in flight — by its own entry. */
   remember(said3) {
-    const key3 = wordKey(said3, entryOf2(said3));
+    const key3 = wordKey(said3, entryOf3(said3));
     if (!key3) return;
     this.words.add(key3);
     const oldest = this.words.values().next();
@@ -8446,7 +8678,7 @@ function batchForWatchdogs(d, raw, frame, emit2) {
   }
   const rk = roomKind(frame);
   const f = rec6(frame);
-  let human = (frame.origin ?? classifyOrigin(frame)) === "human" && !askFromPerson(frame) && !ownRecord(frame) && !(frame.addressed === false && /^room\.clos(ing|ed)$/.test(String(f.event_kind)));
+  let human = (frame.origin ?? classifyOrigin(frame)) === "human" && !askFromPerson(frame) && !launchStep(frame) && !ownRecord(frame) && !(frame.addressed === false && /^room\.clos(ing|ed)$/.test(String(f.event_kind)));
   if (rk?.kind === "said" && rk.phase === "pending" && human)
     d.roomBatch.humanWords.remember(frame);
   if (rk?.kind === "body") {
@@ -9066,7 +9298,9 @@ var TellQueue = class {
     const done2 = (delivered, gone) => {
       for (const one of batch) one.done(delivered, gone);
     };
-    const text5 = batch.map((one) => one.text).filter((t) => t.trim());
+    const laid2 = batch.flatMap((one) => one.parts ?? []);
+    const words4 = batch.filter((one) => laid2.length < 2 || !one.parts).map((one) => one.text);
+    const text5 = [laid2.length > 1 ? wakePartsText(laid2) : "", ...words4].filter((t) => t.trim());
     const abort = new AbortController();
     const result = bbRun(
       this.bin,
@@ -9135,13 +9369,13 @@ var BbWake = class {
       sink: {
         // A watchdog here (BB plugin or by hand) wakes by its exit: stand down, leave unmarked —
         // also in the grace after it left, where the next one re-arms and meets it in the ring.
-        deliver: (lines) => {
+        deliver: (lines, _ids, parts2) => {
           if (door.clients.size > 0 || this.regain) {
             log(`bb wake: a watchdog listens at ${door.key} — it delivers, no tell`);
             this.deferred = true;
             return false;
           }
-          return lines.length ? this.tell(wakeText(lines)) : true;
+          return lines.length ? this.tell(wakePartsText([parts2]), false, parts2) : true;
         },
         quiet: (ids2) => ids2.forEach((k) => noteSeen(door.seenPath, k, door.seen)),
         note: (text5) => log(text5)
@@ -9175,11 +9409,12 @@ var BbWake = class {
     if (pending3) void pending3.then(replay2);
     else replay2();
   }
-  tell(text5, terminal = false) {
+  tell(text5, terminal = false, parts2) {
     return new Promise(
       (done2) => this.queue.push({
         owner: this,
         text: text5,
+        ...parts2 ? { parts: parts2 } : {},
         terminal,
         done: (delivered, gone) => {
           if (gone) this.stop(false);
@@ -10922,15 +11157,15 @@ function toldTrim(doing) {
   for (const d of told) if (told.size > MAX) told.delete(d);
 }
 function heardStatus(f) {
-  const W7 = words(STATUS_POST);
+  const W8 = words(STATUS_POST);
   const doing = str4(f.doing);
   const message = str4(f.message) || str4(f.reason);
   let text5;
   if (f.type === "status_trimmed") {
     if (doing && S7.told.delete(doing)) return;
     const max = typeof f.max === "number" && f.max > 0 ? f.max : null;
-    text5 = W7.serverTrimmed(doing, max, message);
-  } else text5 = W7.serverRejected(str4(f.code), message);
+    text5 = W8.serverTrimmed(doing, max, message);
+  } else text5 = W8.serverRejected(str4(f.code), message);
   S7.later = [...S7.later.filter((t) => t !== text5), text5].slice(-MAX);
 }
 
@@ -11427,7 +11662,7 @@ function matchLiveBbRun(a) {
     const cr = canonRealm(a.realm);
     if (cr === "mind" && r.realm !== "mind") return void 0;
     if (cr.startsWith("@") && cr !== r.realm) return void 0;
-    if (!cr.startsWith("@") && !/^r\d+$/i.test(cr) && !sameRealm(a.realm, r.realm) && cr !== r.realm.split("/")[1])
+    if (!cr.startsWith("@") && !/^r\d+$/i.test(cr) && !sameRealm2(a.realm, r.realm) && cr !== r.realm.split("/")[1])
       return void 0;
   }
   return r;
@@ -11520,8 +11755,8 @@ var kept3 = () => Number(process.env[envName("BRIDGE_ASKS_KEPT")]) || 2048;
 var DECIDED = /^(hit|closes):/;
 var loaded = /* @__PURE__ */ new Map();
 function note2(m, k) {
-  const at3 = k.indexOf("=");
-  if (at3 > 0) m.index.set(k.slice(0, at3), k.slice(at3 + 1));
+  const at4 = k.indexOf("=");
+  if (at4 > 0) m.index.set(k.slice(0, at4), k.slice(at4 + 1));
 }
 function load(path2) {
   const m = { set: /* @__PURE__ */ new Set(), index: /* @__PURE__ */ new Map(), room: 0 };
@@ -11537,8 +11772,8 @@ function load(path2) {
 function trim(path2, m) {
   const drop2 = (k) => {
     m.set.delete(k);
-    const at3 = k.indexOf("=");
-    if (at3 > 0) m.index.delete(k.slice(0, at3));
+    const at4 = k.indexOf("=");
+    if (at4 > 0) m.index.delete(k.slice(0, at4));
   };
   const decided = [...m.set].filter((k) => DECIDED.test(k));
   const closed = [...m.set].filter((k) => k.startsWith("off:"));
@@ -11754,19 +11989,19 @@ var RELEASED = /\b[A-Z][a-z]\/[A-Z][a-z]\/Vs\b/;
 var fragment = (tail2) => {
   const t = tail2.trimStart();
   if (t.startsWith("— ")) return t.slice(2);
-  const at3 = t.indexOf(" — ");
-  return at3 < 0 ? "" : t.slice(at3 + 3);
+  const at4 = t.indexOf(" — ");
+  return at4 < 0 ? "" : t.slice(at4 + 3);
 };
 async function mindSlice(call, options = {}) {
-  const W7 = words(MIND_SLICE);
+  const W8 = words(MIND_SLICE);
   const unread = (text5) => {
     if (options.strict) throw new Error(brief(text5));
     options.onUnread?.();
-    return W7.unread(brief(text5));
+    return W8.unread(brief(text5));
   };
   try {
     const realm = await ownMind(call, options.cacheKey ?? call, options);
-    if (!realm) return W7.absent();
+    if (!realm) return W8.absent();
     const got = await call(tool("search"), { ...SLICE_ARGS, realm });
     if (got.isError) return unread(got.text);
     const listed = got.text.split("\n").filter((l) => NODE_ROW.test(l)).length;
@@ -11776,12 +12011,12 @@ async function mindSlice(call, options = {}) {
       const line = tail2 ? fragment(tail2) : "";
       return [`  ${name} (#${seq2})${line ? ` — ${line}` : ""}`];
     });
-    const foot = (cut) => W7.foot(cut, LIMIT2, options.narrow);
-    if (!rows.length) return listed >= LIMIT2 ? `${W7.empty()}
-${foot(true)}` : W7.empty();
+    const foot = (cut) => W8.foot(cut, LIMIT2, options.narrow);
+    if (!rows.length) return listed >= LIMIT2 ? `${W8.empty()}
+${foot(true)}` : W8.empty();
     options.onRules?.(rows.length);
     const whole = (await withBodies(call, realm, rows)).rows;
-    return [W7.head(rows.length), ...whole, foot(listed >= LIMIT2)].join("\n");
+    return [W8.head(rows.length), ...whole, foot(listed >= LIMIT2)].join("\n");
   } catch (e) {
     if (options.strict) throw e;
     return unread(e.message);
@@ -11792,9 +12027,9 @@ function sliceIn(text5) {
   for (const lang2 of LANGS) {
     for (const mark of [STANDARDS_SLICE[lang2].mark(), MIND_SLICE[lang2].mark()]) {
       if (text5.startsWith(mark)) return text5;
-      const at3 = text5.indexOf(`
+      const at4 = text5.indexOf(`
 ${mark}`);
-      if (at3 >= 0 && (best < 0 || at3 < best)) best = at3;
+      if (at4 >= 0 && (best < 0 || at4 < best)) best = at4;
     }
   }
   return best >= 0 ? text5.slice(best + 1) : null;
@@ -11811,13 +12046,13 @@ function noteChannelSession(secret, session) {
 var extras = scoped(() => /* @__PURE__ */ new Map());
 var keyOfPlace = (s) => keyOf(s.realm, s.karta, s.name ?? "");
 var extraPlaces = () => [...extras.values()];
-var extraIn = (realm) => extraPlaces().find((p) => sameRealm(p.standing.realm, realm));
+var extraIn = (realm) => extraPlaces().find((p) => sameRealm2(p.standing.realm, realm));
 function extraOf(realm, karta, name) {
   const p = extraIn(realm);
   return p && String(p.standing.karta) === normKarta(karta) && (p.standing.name ?? "") === normName(name) ? p : void 0;
 }
 function rememberPlace(s) {
-  state3.places = state3.places.filter((p) => !sameRealm(p.realm, s.realm));
+  state3.places = state3.places.filter((p) => !sameRealm2(p.realm, s.realm));
   state3.places.push(s);
 }
 function writeRecord(p, ch, status) {
@@ -11846,7 +12081,7 @@ function addExtra(s, ch, hooks, primaryAddress = null) {
   const have = extras.get(key3);
   if (have) return key3;
   for (const p of extraPlaces())
-    if (sameRealm(p.standing.realm, s.realm))
+    if (sameRealm2(p.standing.realm, s.realm))
       dropExtra(p.door.key, words(PLACES).anotherSeat(), true);
   const door = new Door(key3, hooks);
   const place = { standing: s, door };
@@ -11912,7 +12147,7 @@ function learnFromHello(hello, primary) {
     const same2 = listed.filter(
       (e2) => nameOfAddress(e2.standing) === (p.standing.name ?? "") && (e2.karta_seq == null || String(e2.karta_seq) === String(p.standing.karta))
     );
-    const mine = same2.filter((e2) => sameRealm(e2.realm, p.standing.realm));
+    const mine = same2.filter((e2) => sameRealm2(e2.realm, p.standing.realm));
     const e = mine.length === 1 ? mine[0] : unresolved(p.standing.realm) && same2.length === 1 ? same2[0] : null;
     if (!e) continue;
     if (e.realm && unresolved(p.standing.realm)) learnRealm(p.standing.realm, e.realm);
@@ -11932,14 +12167,14 @@ function fitsOf(frame, places) {
   const to = nameOfAddress(frame.to_standing);
   if (!id && !to && frame.realm == null && frame.karta_seq == null) return null;
   const fits = places.filter(
-    (p) => (frame.realm == null || sameRealm(frame.realm, p.standing.realm)) && (!to || to === (p.standing.name ?? "")) && (frame.karta_seq == null || String(frame.karta_seq) === String(p.standing.karta))
+    (p) => (frame.realm == null || sameRealm2(frame.realm, p.standing.realm)) && (!to || to === (p.standing.name ?? "")) && (frame.karta_seq == null || String(frame.karta_seq) === String(p.standing.karta))
   );
   if (fits.length === 1 && id && !fits[0].door.standingId) fits[0].door.standingId = id;
   return fits;
 }
 function strayOf(frame, primary) {
   if (frame?.type !== "message" || fitsOf(frame, all(primary))?.length !== 0) return null;
-  const back = state3.places.find((s) => frame.realm != null && sameRealm(s.realm, frame.realm));
+  const back = state3.places.find((s) => frame.realm != null && sameRealm2(s.realm, frame.realm));
   return back ? keyOfPlace(back) : `${String(frame.to_standing ?? "—")}, ${words(PLACES).graph()} ${String(frame.realm ?? "—")}`;
 }
 function routeFrame(frame, primary) {
@@ -12066,14 +12301,14 @@ ${e.standing_id ?? ""}`;
   const ofChannel = (channel2) => [...waiting2].filter(([, e]) => e.channel_id === channel2);
   const forget3 = (k) => void (waiting2.delete(k), losts.delete(k), receipts2.delete(k));
   function confirm(entries2) {
-    const at3 = Date.now();
+    const at4 = Date.now();
     for (const e of entries2) marked3.sent(e, keyOf5(e));
     for (const e of entries2) {
       const k = keyOf5(e);
       const receipt2 = receipts2.get(k);
       forget3(k);
       try {
-        receipt2?.(at3);
+        receipt2?.(at4);
       } catch {
       }
     }
@@ -12172,8 +12407,8 @@ function noteMarkSent(mark) {
 function withdraw(key3, mark) {
   for (const [k, m] of [...M.handed]) if (m === mark) M.handed.delete(k);
   const taken = takenOf(key3);
-  const at3 = taken.indexOf(mark);
-  if (at3 >= 0) taken.splice(at3, 1);
+  const at4 = taken.indexOf(mark);
+  if (at4 >= 0) taken.splice(at4, 1);
   return acceptedOf(key3);
 }
 function noteMarksPending(marks, why, key3 = H.currentKey) {
@@ -12200,7 +12435,7 @@ function seatsFor(s, scope) {
   if (s.standings.length === 1) return s.standings;
   return s.seats <= 1 && !s.standings.length ? [null] : [];
 }
-var entryOf3 = (channel2, id, fields) => ({
+var entryOf4 = (channel2, id, fields) => ({
   channel_id: channel2,
   ...id ? { standing_id: id } : {},
   ...fields
@@ -12251,7 +12486,7 @@ function deliver(s, f) {
 }
 function earlyLines(s, channel2) {
   return s.early.splice(0).flatMap(
-    ({ scope, fields, lost }) => seatsFor(s, scope).map((id) => [entryOf3(channel2, id, fields), lost])
+    ({ scope, fields, lost }) => seatsFor(s, scope).map((id) => [entryOf4(channel2, id, fields), lost])
   );
 }
 function asSeatFrame(f) {
@@ -12333,19 +12568,19 @@ function listen() {
   listening = true;
   diagnostics2.subscribe?.(HEADERS, (m) => {
     const r = m;
-    const at3 = `${String(r?.request?.origin ?? "")}${String(r?.request?.path ?? "")}`;
-    if (watched.has(at3)) answered2.set(at3, Number(r?.response?.statusCode));
+    const at4 = `${String(r?.request?.origin ?? "")}${String(r?.request?.path ?? "")}`;
+    if (watched.has(at4)) answered2.set(at4, Number(r?.response?.statusCode));
   });
 }
 function watchAnswer(wsUrl) {
-  const at3 = wsUrl.replace(/^ws/, "http");
+  const at4 = wsUrl.replace(/^ws/, "http");
   listen();
-  answered2.delete(at3);
-  watched.add(at3);
+  answered2.delete(at4);
+  watched.add(at4);
   return () => {
-    watched.delete(at3);
-    const status = answered2.get(at3);
-    answered2.delete(at3);
+    watched.delete(at4);
+    const status = answered2.get(at4);
+    answered2.delete(at4);
     return status;
   };
 }
@@ -12810,26 +13045,26 @@ function holdChannel(o) {
     }
   };
 }
-var at2 = (url) => {
+var at3 = (url) => {
   const secret = url ? secretOf(url) : null;
   const m = url && secret ? muxes.get(muxUrlOf(url)) : void 0;
   return m && secret ? { m, secret } : null;
 };
 function tickFor(url, scope, fields, lost) {
-  const h = at2(url);
+  const h = at3(url);
   const s = h?.m.heldOf(h.secret);
   if (!h || !s || !h.m.carries(h.secret)) return false;
   if (!s.live || !s.channel) return holdEarly(s, { url: url ?? "", scope, fields, lost }), true;
   const seats2 = seatsFor(s, scope);
-  for (const id of seats2) h.m.ticker.put(entryOf3(s.channel, id, fields), lost);
+  for (const id of seats2) h.m.ticker.put(entryOf4(s.channel, id, fields), lost);
   return seats2.length > 0;
 }
 var onDispatcher = (url) => {
-  const h = at2(url);
+  const h = at3(url);
   return !!h && h.m.carries(h.secret);
 };
 var liveOnDispatcher = (url) => {
-  const h = at2(url);
+  const h = at3(url);
   return !!h && h.m.carries(h.secret) && !!h.m.liveOf(h.secret);
 };
 
@@ -12965,23 +13200,23 @@ function listenBlock(realm) {
 }
 var doorOf = (key3) => doors().find((d) => d.key === key3);
 function listenLine(key3) {
-  const W7 = words(LISTEN);
+  const W8 = words(LISTEN);
   const self = fileURLToPath3(import.meta.url);
   const authArg = CFG.authDir === defaultAuthDir() ? "" : ` --auth-dir "${CFG.authDir}"`;
   const where = `${authArg} --lang ${lang()}`;
   const client = clientName();
-  const monitor = W7.monitor(self, key3, where);
-  const exit = W7.exit(self, key3, where);
-  const codex = W7.codex(self, key3, where);
-  const agy = W7.agy(self, key3, where);
-  if (NOTIFIED_CLIENTS.has(client)) return W7.self(client === PI_CLIENT);
-  if (isOrchestraLaunch(key3)) return W7.orchestra();
-  if (bbWakeHeld(doorOf(key3))) return W7.bbWake();
-  if (bbThread()) return W7.bbPlugin(key3);
-  if (client === "claude-code") return W7.claude(monitor, exit);
-  if (isCodexClient(client)) return W7.codexLine(codex, exit);
-  if (/antigravity|\bagy\b/i.test(client)) return W7.agyLine(agy);
-  return W7.any(monitor, exit, codex, agy);
+  const monitor = W8.monitor(self, key3, where);
+  const exit = W8.exit(self, key3, where);
+  const codex = W8.codex(self, key3, where);
+  const agy = W8.agy(self, key3, where);
+  if (NOTIFIED_CLIENTS.has(client)) return W8.self(client === PI_CLIENT);
+  if (isOrchestraLaunch(key3)) return W8.orchestra();
+  if (bbWakeHeld(doorOf(key3))) return W8.bbWake();
+  if (bbThread()) return W8.bbPlugin(key3);
+  if (client === "claude-code") return W8.claude(monitor, exit);
+  if (isCodexClient(client)) return W8.codexLine(codex, exit);
+  if (/antigravity|\bagy\b/i.test(client)) return W8.agyLine(agy);
+  return W8.any(monitor, exit, codex, agy);
 }
 
 // js/bridge/away.ts
@@ -13053,15 +13288,15 @@ function entries(path2) {
     }
   });
 }
-function aged(raw, at3) {
+function aged(raw, at4) {
   const frame = parseFrame(raw);
-  if (Date.now() - at3 <= SPOOL_LIVE_MS || frame?.type !== "message") return [raw, frame];
+  if (Date.now() - at4 <= SPOOL_LIVE_MS || frame?.type !== "message") return [raw, frame];
   const stale = { ...frame, stale: true };
   return [JSON.stringify(stale), stale];
 }
 function drainSpool(path2, feed) {
   if (draining.has(path2)) return;
-  const give = bindScope((raw, at3) => feed(...aged(raw, at3)));
+  const give = bindScope((raw, at4) => feed(...aged(raw, at4)));
   const until = Date.now() + DRAIN_MS;
   let taken = 0;
   let openedAt = 0;
@@ -13074,7 +13309,7 @@ function drainSpool(path2, feed) {
       if (typeof e.frame === "string") fresh.push([e.frame, e.at ?? openedAt]);
     }
     if (fresh.length) log(`handover spool: ${fresh.length} frame(s) of the outgoing daemon`);
-    for (const [raw, at3] of fresh) give(raw, at3);
+    for (const [raw, at4] of fresh) give(raw, at4);
     taken = all2.length;
     const opened2 = all2.filter((e) => e.open).length;
     const done2 = all2.filter((e) => e.done).length;
@@ -13166,7 +13401,7 @@ var BRIDGE_IN_SET = join28(BRIDGE_SKILL, "scripts", BRIDGE_FILE);
 var R2 = scoped(() => ({ identity: "", root: null, missing: "" }));
 
 // js/bridge/skillwatch.ts
-var W4 = scoped(() => ({
+var W5 = scoped(() => ({
   announced: /* @__PURE__ */ new Map(),
   checkedAt: 0,
   disk: "",
@@ -13178,7 +13413,7 @@ var W4 = scoped(() => ({
 var key2 = (p) => `${p.realm ?? ""}|${normKarta(p.karta)}|${normName(p.name)}`;
 function noteSkills(p, skills) {
   const s = safeSkills(skills);
-  if (s) W4.announced.set(key2(p), s);
+  if (s) W5.announced.set(key2(p), s);
 }
 
 // js/bridge/placefields.ts
@@ -13278,8 +13513,8 @@ var INACTIVE = /\b(?:Bd\/[A-Z][a-z]\/[A-Z][a-z]|[A-Z][a-z]\/(?:At|Vk|Ns)\/[A-Z][
 var fragment2 = (tail2) => {
   const t = tail2.trimStart();
   if (t.startsWith("— ")) return t.slice(2);
-  const at3 = t.indexOf(" — ");
-  return at3 < 0 ? "" : t.slice(at3 + 3);
+  const at4 = t.indexOf(" — ");
+  return at4 < 0 ? "" : t.slice(at4 + 3);
 };
 var ACTIVE_MODES = {
   epistemic_mode: "pratyakshita,anumita,pramanita,kalpita",
@@ -13326,7 +13561,7 @@ async function holonSlice(call, o) {
     ]);
     if (!rules && !checks) return null;
     const unmarked2 = rules && !rules.rows.length ? await activeRows(call, principles).catch(() => null) : void 0;
-    const W7 = words(HOLON_SLICE);
+    const W8 = words(HOLON_SLICE);
     let bodiesRead = unmarked2 !== null;
     const whole = async (rows) => {
       const got = await withBodies(call, realm, rows);
@@ -13335,12 +13570,12 @@ async function holonSlice(call, o) {
     };
     const parts2 = [];
     if (rules?.rows.length)
-      parts2.push(W7.rules(realm, holon, rules.rows.length), ...await whole(rules.rows));
-    if (unmarked2?.rows.length) parts2.push(W7.unmarked(realm, holon));
+      parts2.push(W8.rules(realm, holon, rules.rows.length), ...await whole(rules.rows));
+    if (unmarked2?.rows.length) parts2.push(W8.unmarked(realm, holon));
     if (checks?.rows.length)
-      parts2.push(W7.checks(realm, holon, checks.rows.length), ...await whole(checks.rows));
+      parts2.push(W8.checks(realm, holon, checks.rows.length), ...await whole(checks.rows));
     if (rules?.rows.length || checks?.rows.length)
-      parts2.push(W7.foot(realm, holon, Boolean(rules?.cut || checks?.cut), o.narrow));
+      parts2.push(W8.foot(realm, holon, Boolean(rules?.cut || checks?.cut), o.narrow));
     const block = parts2.length ? parts2.join("\n") : null;
     if (rules && checks && bodiesRead)
       C3.byKey.set(key3, { block, expires: Date.now() + 10 * 6e4 });
@@ -13390,12 +13625,12 @@ var text4 = (path2) => {
   }
 };
 function repoRoot(dir) {
-  let at3 = resolve12(dir);
+  let at4 = resolve12(dir);
   for (; ; ) {
-    if (exists(join30(at3, ".git"))) return at3;
-    const up = dirname11(at3);
-    if (up === at3) return null;
-    at3 = up;
+    if (exists(join30(at4, ".git"))) return at4;
+    const up = dirname11(at4);
+    if (up === at4) return null;
+    at4 = up;
   }
 }
 function startHook(settings, mark) {
@@ -13469,8 +13704,8 @@ var INACTIVE2 = /\b(?:Bd\/[A-Z][a-z]\/[A-Z][a-z]|[A-Z][a-z]\/(?:At|Vk|Ns)\/[A-Z]
 var fragment3 = (tail2) => {
   const t = tail2.trimStart();
   if (t.startsWith("— ")) return t.slice(2);
-  const at3 = t.indexOf(" — ");
-  return at3 < 0 ? "" : t.slice(at3 + 3);
+  const at4 = t.indexOf(" — ");
+  return at4 < 0 ? "" : t.slice(at4 + 3);
 };
 var C5 = scoped(() => ({
   byRealm: /* @__PURE__ */ new Map(),
@@ -13535,12 +13770,12 @@ ${options.narrow ? "narrow" : "wide"}`;
       const line = tail2 ? fragment3(tail2) : "";
       return [`  ${name} (#${seq2})${line ? ` — ${line}` : ""}`];
     });
-    const W7 = words(STANDARDS_SLICE);
+    const W8 = words(STANDARDS_SLICE);
     const whole = !rows.length ? { rows, complete: true } : await withBodies(call, target, rows);
     const block = rows.length ? [
-      W7.head(target, holonSeq, rows.length),
+      W8.head(target, holonSeq, rows.length),
       ...whole.rows,
-      W7.foot(target, holonSeq, listed >= LIMIT5, LIMIT5, options.narrow)
+      W8.foot(target, holonSeq, listed >= LIMIT5, LIMIT5, options.narrow)
     ].join("\n") : null;
     if (whole.complete) store.set(cacheKey, { block, expires: Date.now() + 10 * 6e4 });
     return block;
@@ -13825,8 +14060,8 @@ function noteRefusal(reason2) {
   if (first) grantLog(`grant refused: ${reason2}`);
 }
 function refusalStands() {
-  const at3 = loadGrantState().refused_at;
-  return !!at3 && Date.now() - at3 < REFUSED_KNOCK_MS;
+  const at4 = loadGrantState().refused_at;
+  return !!at4 && Date.now() - at4 < REFUSED_KNOCK_MS;
 }
 
 // js/bridge/auth.ts
@@ -13982,7 +14217,7 @@ var S12 = scoped(() => ({ last: null }));
 
 // js/bridge/passportmodel.ts
 var S13 = scoped(() => /* @__PURE__ */ new Map());
-var seatOf2 = (id) => {
+var seatOf3 = (id) => {
   let s = S13.get(id);
   if (!s) S13.set(id, s = { want: "", confirmed: "", owed: false, busy: false });
   return s;
@@ -14006,7 +14241,7 @@ async function patch(id, url, realm, model) {
   }
 }
 async function drain(id, realm) {
-  const s = seatOf2(id);
+  const s = seatOf3(id);
   const url = H.currentUrl;
   if (s.busy || !url) return;
   s.busy = true;
@@ -14028,7 +14263,7 @@ function heldSeatOf(args, reply) {
   if (named3) return held2.find((h) => h.id === named3) ?? null;
   const want = rememberedPlace(args.realm, args.karta, args.name);
   const seat2 = [state3.standing, ...state3.places].find(
-    (p) => !!p && sameRealm(p.realm, want.realm) && String(p.karta) === want.karta && (p.name ?? "") === (want.name ?? "")
+    (p) => !!p && sameRealm2(p.realm, want.realm) && String(p.karta) === want.karta && (p.name ?? "") === (want.name ?? "")
   );
   return (seat2 && held2.find((h) => h.realm === seat2.realm)) ?? null;
 }
@@ -14037,7 +14272,7 @@ function seatCallModel(args, reply) {
   const seat2 = sent ? heldSeatOf(args, reply) : null;
   if (!seat2) return;
   const { id, realm } = seat2;
-  const s = seatOf2(id);
+  const s = seatOf3(id);
   s.confirmed = sent;
   if (!s.want || sent === s.want) return;
   s.owed = true;
@@ -14328,7 +14563,7 @@ function seatKarta(realm, karta, name = "") {
   const k = normKarta(karta);
   if (k !== "agent") return k;
   const r = String(realm ?? "").trim();
-  const here = (x) => x === r || sameRealm(r, x);
+  const here = (x) => x === r || sameRealm2(r, x);
   const led = [state3.standing, ...state3.places].find((p) => p && here(p.realm));
   if (led) return String(led.karta);
   const me = sessionOfBridge();
@@ -15605,6 +15840,14 @@ var batchOut = (d, marks, doors3) => (ev, carried) => {
   if (!giveOut(d, null, give, raws, true)) give();
 };
 
+// js/bridge/frametypes.ts
+var PASSED_ON = /* @__PURE__ */ new Set(["message", "hello", "status", "life_check"]);
+function unknownType(frame) {
+  if (typeof frame?.type !== "string" || PASSED_ON.has(frame.type)) return false;
+  log(`frame of an unknown type ${frame.type} — passed to no one`);
+  return true;
+}
+
 // js/bridge/handoff.ts
 var pending = /* @__PURE__ */ new Set();
 function keepUntilEvicted(holder, key3, statusUrl2, spillNative) {
@@ -15728,7 +15971,7 @@ function isOwn(realm, karta, name) {
   const s = state3.standing;
   if (!H.currentKey) return false;
   if (extraOf(realm, karta, name)) return true;
-  return !!s && (s.realm === realm || sameRealm(s.realm, realm)) && String(s.karta) === String(karta) && (s.name ?? "") === name && H.currentKey === keyFor();
+  return !!s && (s.realm === realm || sameRealm2(s.realm, realm)) && String(s.karta) === String(karta) && (s.name ?? "") === name && H.currentKey === keyFor();
 }
 function holdsStanding(realm, karta, name) {
   return !!H.holder?.alive && !H.unheard && isOwn(realm, karta, name);
@@ -15845,7 +16088,7 @@ function deliverTo(d, raw, frame, full) {
   const id = full?.type === "message" && typeof full.id === "string" ? full.id : "";
   if (giveOut(d, full, () => deliverTo(d, raw, frame, full), [raw])) return;
   if (!d.approveGraph(raw, full) || redundantCopy(full, d)) return;
-  if (countedBefore(full, d)) return;
+  if (unknownType(full) || countedBefore(full, d)) return;
   const again = isDelivered(id ? [id] : [], d.seen, seenPath);
   const live2 = isDirectWord(full) || isLifeCheck(full) || isGraphInbox(full);
   if (full?.type === "message" && full.stale === true && !live2)
@@ -16268,14 +16511,14 @@ function createAdopt(d) {
 }
 
 // js/opencode/leadwords.ts
-var W5 = () => words(LEAD);
+var W6 = () => words(LEAD);
 var revokeArgs = (first, seats2) => {
   const s = seats2?.find((k) => k.name === first) ?? seats2?.[0];
   if (!s) return `standing="${first}"`;
   const target = s.id ? `channel="${s.id}"` : `standing="${s.name}"`;
   return `realm="${s.realm}", karta="${s.karta}", ${target}`;
 };
-var unrevokedWord = (who, failed2, seats2) => failed2 === null ? W5().unrevokedUnknown(who) : W5().unrevoked(who, failed2.join(", "), revokeArgs(String(failed2[0]), seats2));
+var unrevokedWord = (who, failed2, seats2) => failed2 === null ? W6().unrevokedUnknown(who) : W6().unrevoked(who, failed2.join(", "), revokeArgs(String(failed2[0]), seats2));
 
 // js/opencode/children.ts
 var BACK_MS = Number(process.env[envName("CHILD_BACK_MS")]) || 75e3;
@@ -16359,8 +16602,8 @@ function createChildren(d) {
     d.leads.back(e.session, e);
     const ready = (async () => {
       if (!await d.exists(e.session))
-        return void await d.leads.fail(e.session, W5().reloadUnreadable());
-      if (!e.key) return void await d.leads.fail(e.session, W5().reloadNoKey());
+        return void await d.leads.fail(e.session, W6().reloadUnreadable());
+      if (!e.key) return void await d.leads.fail(e.session, W6().reloadNoKey());
       return childSlot(e.session, null, e);
     })();
     coming.set(e.session, ready);
@@ -16378,7 +16621,7 @@ function createChildren(d) {
     if (!own.holding)
       await d.leads.fail(
         e.session,
-        own.refused?.length ? W5().reloadStale(own.refused.join(", ")) : W5().reloadNotBack()
+        own.refused?.length ? W6().reloadStale(own.refused.join(", ")) : W6().reloadNotBack()
       );
   }
   async function pause3() {
@@ -16397,14 +16640,14 @@ function createChildren(d) {
       )
     );
   }
-  const settled = async (session) => {
+  const settled2 = async (session) => {
     await handedOver(session);
     await narrowing.get(session)?.catch(() => {
     });
     return coming.get(session)?.catch(() => {
     });
   };
-  return { childSlot, narrowOracle, back, pause: pause3, settled };
+  return { childSlot, narrowOracle, back, pause: pause3, settled: settled2 };
 }
 
 // js/opencode/satellite.ts
@@ -16440,7 +16683,7 @@ var PATIENCE_MS = Number(process.env[envName("RESUME_PATIENCE_MS")] || 1e4);
 var STEP_MS2 = 500;
 var elsewhereWord = (keys2) => words(OPENCODE_KEEP).elsewhere(keys2.join(", "));
 function createKeeper(doors3) {
-  const W7 = words(OPENCODE_KEEP);
+  const W8 = words(OPENCODE_KEEP);
   const roots = /* @__PURE__ */ new Set();
   const hints = /* @__PURE__ */ new Map();
   const marked3 = /* @__PURE__ */ new Map();
@@ -16453,7 +16696,7 @@ function createKeeper(doors3) {
     const place = mark.key ?? mark.dir ?? root;
     roots.add(root);
     retrying.set(root, place);
-    doors3.tell(root, W7.notBack(place, why));
+    doors3.tell(root, W8.notBack(place, why));
   }
   function tellLost(root, text5) {
     if (lostTold.has(root)) return;
@@ -16463,14 +16706,14 @@ function createKeeper(doors3) {
   function stillLost(root, place, why) {
     if (!lostSeats.has(root)) return;
     roots.add(root);
-    tellLost(root, W7.lostNotBack(place, why));
+    tellLost(root, W8.lostNotBack(place, why));
   }
   const unlost = (root) => void (lostSeats.delete(root), lostTold.delete(root));
   function stoppedRoot(root, word2) {
     roots.delete(root);
     retrying.delete(root);
     unlost(root);
-    doors3.say(typeof word2 === "string" ? word2 : W7.noWhy(), "warning");
+    doors3.say(typeof word2 === "string" ? word2 : W8.noWhy(), "warning");
     return "none";
   }
   function selector(slot2) {
@@ -16497,7 +16740,7 @@ function createKeeper(doors3) {
       if (stopped || doors3.ended(root)) return "none";
       if (!slot2.dir && !slot2.key || slot2.child && !slot2.key) {
         marked3.delete(root);
-        if (mark) notBack(root, mark, W7.noKeyNoDir());
+        if (mark) notBack(root, mark, W8.noKeyNoDir());
         return "none";
       }
       const r = await slot2.bridge.request(
@@ -16513,12 +16756,12 @@ function createKeeper(doors3) {
       marked3.delete(root);
       if (r?.stopped) return stoppedRoot(root, r.word);
       if (!r?.resumed) {
-        const why = typeof r?.word === "string" ? r.word : W7.noAnswer();
+        const why = typeof r?.word === "string" ? r.word : W8.noAnswer();
         if (mark) notBack(root, mark, why);
         else if (elsewhere2) {
           if (!quiet4) doors3.tell(root, elsewhereWord(elsewhere2), slot2.child);
         } else if (Array.isArray(r?.legacy) && r.legacy.length && typeof r.word === "string")
-          doors3.tell(root, W7.legacy(r.word), slot2.child);
+          doors3.tell(root, W8.legacy(r.word), slot2.child);
         else stillLost(root, slot2.key ?? slot2.dir ?? root, why);
         return elsewhere2 ? "elsewhere" : "none";
       }
@@ -16528,12 +16771,12 @@ function createKeeper(doors3) {
       if (typeof r.key === "string") slot2.key = r.key;
       roots.add(root);
       unlost(root);
-      doors3.say(W7.sessionResumed(root, r.word), "info");
+      doors3.say(W8.sessionResumed(root, r.word), "info");
       return "held";
     } catch (e) {
       const why = e.message;
       marked3.delete(root);
-      doors3.say(W7.resumeFailed(root, why), "warning");
+      doors3.say(W8.resumeFailed(root, why), "warning");
       if (mark && !stopped) notBack(root, mark, why);
       else if (!stopped) stillLost(root, slot2.key ?? slot2.dir ?? root, why);
       return "none";
@@ -16567,12 +16810,12 @@ function createKeeper(doors3) {
       if (!(lostSeats.has(root) && lostTold.has(root))) roots.delete(root);
       const place = retrying.get(root);
       if (place && !r?.resumed)
-        doors3.tell(root, W7.retryFailed(place, r?.word ?? W7.noWhy()), slot2.child);
+        doors3.tell(root, W8.retryFailed(place, r?.word ?? W8.noWhy()), slot2.child);
     }
     retrying.delete(root);
     if (r?.resumed) {
-      doors3.say(W7.watchResumed(root, r.word), "info");
-    } else if (r?.reopened) doors3.say(W7.watchReopened(root, r.word), "warning");
+      doors3.say(W8.watchResumed(root, r.word), "info");
+    } else if (r?.reopened) doors3.say(W8.watchReopened(root, r.word), "warning");
     else if (r?.stuck) {
       doors3.say(r.word, "error");
       if (!stuckTold.has(root)) {
@@ -16590,7 +16833,7 @@ function createKeeper(doors3) {
     if (stopped) return;
     for (const root of roots)
       void check(root).catch((e) => {
-        const text5 = W7.watchFailed(root, e.message);
+        const text5 = W8.watchFailed(root, e.message);
         doors3.say(text5, "warning");
         tellLost(root, text5);
       });
@@ -16659,7 +16902,7 @@ function listedKind(seen2, list) {
 }
 var COLD_LIST_MS = 1e4;
 async function listInBackground(o) {
-  const W7 = words(OPENCODE);
+  const W8 = words(OPENCODE);
   let first = o.spawn();
   o.spare.set(first);
   let [misses, deaths, unpublished] = [0, 0, 0];
@@ -16675,13 +16918,13 @@ async function listInBackground(o) {
         await sleep(retryPause(unpublished++));
         continue;
       }
-      o.say(W7.raised(list.length), "info");
+      o.say(W8.raised(list.length), "info");
       return;
     } catch (e) {
       if (o.stopped()) return;
       o.missed();
       if (first.bridge.failure) {
-        if (first.session === null) o.say(W7.died(e.message), "warning");
+        if (first.session === null) o.say(W8.died(e.message), "warning");
         if (o.spare.get() === first) o.spare.set(null);
         first = o.spare.get() ?? o.spawn();
         o.spare.set(first);
@@ -17025,7 +17268,7 @@ function createKeepAlive(ctx, d) {
   if (EVERY_MS <= 0) return { onEvent() {
   }, stop() {
   } };
-  const W7 = words(OPENCODE_KEEP);
+  const W8 = words(OPENCODE_KEEP);
   const title = keepaliveTitle();
   let last = Date.now();
   let busy = false;
@@ -17035,7 +17278,7 @@ function createKeepAlive(ctx, d) {
   async function removeOnce(id) {
     const fn = ctx.session.remove;
     if (typeof fn !== "function") {
-      if (!noRemoveSaid) d.say(W7.noRemove(title), "error");
+      if (!noRemoveSaid) d.say(W8.noRemove(title), "error");
       noRemoveSaid = true;
       return false;
     }
@@ -17051,7 +17294,7 @@ function createKeepAlive(ctx, d) {
     if (leftover.size <= LEFTOVER_MAX) return;
     const oldest = leftover.values().next().value;
     leftover.delete(oldest);
-    if (!capSaid) d.say(W7.cap(LEFTOVER_MAX, title), "error");
+    if (!capSaid) d.say(W8.cap(LEFTOVER_MAX, title), "error");
     capSaid = true;
   }
   async function touch(session) {
@@ -17059,12 +17302,12 @@ function createKeepAlive(ctx, d) {
     try {
       s = await ctx.session.create({ parentID: session, title });
     } catch (e) {
-      d.say(W7.notCreated(e.message));
+      d.say(W8.notCreated(e.message));
       return null;
     }
     const id = s?.id ?? s?.data?.id;
     if (typeof id === "string") return id;
-    d.say(W7.noId(JSON.stringify(s ?? null).slice(0, 160), title), "error");
+    d.say(W8.noId(JSON.stringify(s ?? null).slice(0, 160), title), "error");
     return null;
   }
   async function tidy(fresh) {
@@ -17072,7 +17315,7 @@ function createKeepAlive(ctx, d) {
     if (!fresh) return;
     if (await removeOnce(fresh) || await removeOnce(fresh)) return;
     remember2(fresh);
-    if (!noRemoveSaid) d.say(W7.notRemoved(fresh));
+    if (!noRemoveSaid) d.say(W8.notRemoved(fresh));
   }
   async function tick() {
     let fresh = null;
@@ -17087,7 +17330,7 @@ function createKeepAlive(ctx, d) {
     () => {
       if (busy) return;
       busy = true;
-      void tick().catch((e) => d.say(W7.tickFailed(e.message))).finally(() => busy = false);
+      void tick().catch((e) => d.say(W8.tickFailed(e.message))).finally(() => busy = false);
     },
     Math.max(50, Math.min(6e4, EVERY_MS / 5))
   );
@@ -17109,7 +17352,7 @@ function parseLaunch(text5) {
   return realm && karta && no ? { realm, karta, no, of: of ?? null } : null;
 }
 async function enterCase(l, call, satelliteOf, placeName) {
-  const W7 = words(LAUNCH);
+  const W8 = words(LAUNCH);
   const room = `#${l.no}`;
   const stand = { realm: l.realm, karta: l.karta };
   if (satelliteOf) stand.satellite_of = satelliteOf;
@@ -17121,15 +17364,15 @@ ${rules}` : word2;
   } catch (e) {
     const why = e.message;
     const join43 = `${tool("case")}(action="join", room="${room}")`;
-    return W7.notSeated(why, l.no, join43);
+    return W8.notSeated(why, l.no, join43);
   }
-  const place = placeName() || W7.ownSeat();
+  const place = placeName() || W8.ownSeat();
   try {
     await call(tool("case"), { action: "join", realm: l.realm, room });
   } catch (e) {
-    return said3(W7.notEntered(place, l.no, e.message));
+    return said3(W8.notEntered(place, l.no, e.message));
   }
-  return said3(W7.entered(place, l.no));
+  return said3(W8.entered(place, l.no));
 }
 
 // js/opencode/launch.ts
@@ -17231,8 +17474,8 @@ function createEnds(dir, unwritten, unlifted) {
 }
 var channelEnds = (dir, say) => createEnds(
   dir,
-  (id, message) => say(W5().endUnwritten(id, message), "warning"),
-  (id, message) => say(W5().endUnlifted(id, message), "warning")
+  (id, message) => say(W6().endUnwritten(id, message), "warning"),
+  (id, message) => say(W6().endUnlifted(id, message), "warning")
 );
 
 // js/opencode/stopturn.ts
@@ -17361,11 +17604,11 @@ function seated(session, pulse, bridge) {
   void Promise.resolve().then(() => flushPersonSaid(session, bridge()));
 }
 async function flushPersonSaid(session, bridge) {
-  const at3 = pendingPerson.get(session);
-  if (!at3 || !bridge) return;
+  const at4 = pendingPerson.get(session);
+  if (!at4 || !bridge) return;
   try {
-    await bridge.request(method("person_said"), { observed_at: at3 }, { timeoutMs: 1500 });
-    if (pendingPerson.get(session) === at3) pendingPerson.delete(session);
+    await bridge.request(method("person_said"), { observed_at: at4 }, { timeoutMs: 1500 });
+    if (pendingPerson.get(session) === at4) pendingPerson.delete(session);
   } catch {
   }
 }
@@ -17374,10 +17617,10 @@ async function personSaid(p, launch, closed, bridge, ride) {
   const session = String(p.sessionID);
   const key3 = `${session}
 ${String(p.messageID)}`;
-  const at3 = observed.get(key3) ?? (/* @__PURE__ */ new Date()).toISOString();
+  const at4 = observed.get(key3) ?? (/* @__PURE__ */ new Date()).toISOString();
   observed.delete(key3);
   if (launch !== p.prompt.text || p.metadata?.[CHANNEL_PROMPT] === true) return;
-  pendingPerson.set(session, at3);
+  pendingPerson.set(session, at4);
   if (!closed) await flushPersonSaid(session, bridge);
 }
 var KEPT3 = 1e3;
@@ -17491,8 +17734,8 @@ function leadDoors(ctx, say, flush, end, slots, closed = () => false) {
     tell: teller(ctx, say, closed),
     ends: createEnds(
       authDir,
-      (s, message) => say(W5().endUnwritten(s, message), "warning"),
-      (s, message) => say(W5().endUnlifted(s, message), "warning")
+      (s, message) => say(W6().endUnwritten(s, message), "warning"),
+      (s, message) => say(W6().endUnlifted(s, message), "warning")
     )
   };
 }
@@ -17507,19 +17750,19 @@ function teller(ctx, say, closed = () => false) {
     for (const seen2 = /* @__PURE__ */ new Set(); closed(sessionID) || !await live(ctx, sessionID); wake2 = false) {
       seen2.add(sessionID);
       const up = await parentOf(ctx, sessionID).catch(() => null);
-      if (!up || seen2.has(up)) return say(W5().noLiveAncestor(text5), "warning");
+      if (!up || seen2.has(up)) return say(W6().noLiveAncestor(text5), "warning");
       sessionID = up;
     }
-    if (closed(sessionID)) return say(W5().noLiveAncestor(text5), "warning");
+    if (closed(sessionID)) return say(W6().noLiveAncestor(text5), "warning");
     text5 = markFrame(text5);
     const metadata = { [CHANNEL_PROMPT]: true };
     try {
       if (typeof s.synthetic === "function")
         await s.synthetic({ sessionID, text: text5, delivery, resume: wake2, metadata });
       else await s.prompt({ sessionID, text: text5, delivery, resume: wake2, metadata });
-      say(W5().tellDone(sessionID), "info");
+      say(W6().tellDone(sessionID), "info");
     } catch (e) {
-      say(W5().tellFailed(sessionID, e.message), "error");
+      say(W6().tellFailed(sessionID, e.message), "error");
     }
   };
 }
@@ -17556,15 +17799,15 @@ function createCascade() {
       if (ev?.type !== "session.execution.interrupted" || ev.data?.reason !== "user") return;
       if (typeof s !== "string") return;
       const now2 = Date.now();
-      for (const [k, at3] of cut) if (now2 - at3 > 2 * WINDOW_MS3) cut.delete(k);
+      for (const [k, at4] of cut) if (now2 - at4 > 2 * WINDOW_MS3) cut.delete(k);
       cut.set(s, now2);
     },
     async byParent(parent, t) {
       const p = await parent.catch(() => null);
       if (!p) return false;
       const near = () => {
-        const at3 = cut.get(p);
-        return at3 !== void 0 && Math.abs(at3 - t) <= WINDOW_MS3;
+        const at4 = cut.get(p);
+        return at4 !== void 0 && Math.abs(at4 - t) <= WINDOW_MS3;
       };
       while (!near() && Date.now() - t < WINDOW_MS3) await sleep(50);
       return near();
@@ -17594,7 +17837,7 @@ function createLeads(d) {
   const gone = /* @__PURE__ */ new Map();
   const over = d.ends;
   const cascade = createCascade();
-  const who = (l, child) => l.place?.name ?? W5().sessionOf(child);
+  const who = (l, child) => l.place?.name ?? W6().sessionOf(child);
   const parentOf2 = (child) => d.parentOf(child).catch(() => null);
   async function finish2(child, why, ended3 = true, wake2 = true, kind2 = "end", own = false) {
     const l = leads.get(child);
@@ -17602,18 +17845,18 @@ function createLeads(d) {
     leads.delete(child);
     over.end(child);
     const kept5 = ended3 && kind2 === "end" ? d.ownPlace(child) : null;
-    if (kept5) d.say(W5().keptSaid(who(l, child), kept5), "warning");
+    if (kept5) d.say(W6().keptSaid(who(l, child), kept5), "warning");
     if (ended3 && !kept5) d.seal(child);
     const parent = await l.parent;
     const tell3 = async (text5, wakes) => {
       if (parent) await d.tell(parent, text5, wakes);
-      else d.say(W5().noParent(text5), "warning");
+      else d.say(W6().noParent(text5), "warning");
     };
-    d.say(W5().endSaid(who(l, child), why), "info");
-    if (kind2 === "lost") await tell3(W5().lost(who(l, child), why), wake2);
+    d.say(W6().endSaid(who(l, child), why), "info");
+    if (kind2 === "lost") await tell3(W6().lost(who(l, child), why), wake2);
     if (!ended3 || kept5) return null;
     const run2 = await d.close(child).catch(() => null);
-    await d.end(child).catch((e) => d.say(W5().notDown(who(l, child), e.message), "warning"));
+    await d.end(child).catch((e) => d.say(W6().notDown(who(l, child), e.message), "warning"));
     const failed3 = run2?.failed ?? null;
     if (kind2 !== "lost" && !own && (failed3 === null || failed3.length))
       await tell3(unrevokedWord(who(l, child), failed3, run2?.seats), false);
@@ -17624,24 +17867,24 @@ function createLeads(d) {
     l.failing = true;
     l.noted = true;
     const e = error;
-    const why = String(e?.message ?? e?.type ?? "").trim().slice(0, 400) || W5().noError();
+    const why = String(e?.message ?? e?.type ?? "").trim().slice(0, 400) || W6().noError();
     const p = await l.parent;
-    if (p && leads.get(child) === l) await d.tell(p, W5().failed(who(l, child), why), true);
+    if (p && leads.get(child) === l) await d.tell(p, W6().failed(who(l, child), why), true);
   }
   function leave(child, l, why) {
     l.leaving = why;
     if (!l.running) void finish2(child, why);
   }
   async function lastLeave(child, l, room, realm) {
-    const at3 = l.moves;
+    const at4 = l.moves;
     const left2 = await d.sits(child, realm).catch((e) => e);
-    if (leads.get(child) !== l || l.moves !== at3 || l.leaving) return;
-    if (left2 === 0) return leave(child, l, W5().leftCase(room));
+    if (leads.get(child) !== l || l.moves !== at4 || l.leaving) return;
+    if (left2 === 0) return leave(child, l, W6().leftCase(room));
     if (typeof left2 === "number") return;
-    const text5 = W5().lastUnknown(who(l, child), room, left2.message);
+    const text5 = W6().lastUnknown(who(l, child), room, left2.message);
     const parent = await l.parent;
     if (parent) await d.tell(parent, text5, false);
-    else d.say(W5().noParent(text5), "warning");
+    else d.say(W6().noParent(text5), "warning");
   }
   function stood(child, lift = true) {
     let l = leads.get(child);
@@ -17675,8 +17918,8 @@ function createLeads(d) {
       if (!touch(l, place)) return;
       const room = name === tool("case") ? roomNo2(args.room) : null;
       if (args.action !== "leave") return;
-      if (name === tool("channel")) leave(child, l, W5().leftSeat());
-      else if (room === "") leave(child, l, W5().leftCases());
+      if (name === tool("channel")) leave(child, l, W6().leftSeat());
+      else if (room === "") leave(child, l, W6().leftCases());
       else if (room)
         void lastLeave(child, l, room, String(args.realm ?? "").trim() || l.place?.realm || "");
     },
@@ -17688,7 +17931,7 @@ function createLeads(d) {
         if (d.ownPlace(child)) return null;
         gone.set(child, void 0);
         const place = l.place ?? null;
-        const run2 = await finish2(child, W5().releasedByLauncher(), true, true, "end", true);
+        const run2 = await finish2(child, W6().releasedByLauncher(), true, true, "end", true);
         const asked = String(args.realm ?? "").trim();
         const realm = asked && !asked.startsWith("@") && (run2?.revoked.length || run2?.seats?.length) ? await canon4(asked) : asked;
         const seat2 = place && {
@@ -17698,7 +17941,7 @@ function createLeads(d) {
         };
         const off = !!seat2 && !!run2?.revoked.some((k) => sameSeat(k, seat2));
         const id = seat2 && run2?.seats?.find((k) => k.id && sameSeat(k, seat2))?.id || null;
-        return { word: W5().release(who(l, child)), place, off, ...id ? { id } : {} };
+        return { word: W6().release(who(l, child)), place, off, ...id ? { id } : {} };
       }
       return null;
     },
@@ -17709,8 +17952,8 @@ function createLeads(d) {
       const down = kind2 === "evicted" || kind2 === "dead" || kind2 === "stopped";
       if (down && leads.has(child) && !d.ownPlace(child)) {
         const evicted = kind2 === "evicted";
-        gone.set(child, evicted ? W5().placeEvictedRefusal() : W5().placeClosedRefusal());
-        void finish2(child, evicted ? W5().placeEvicted() : W5().placeClosed(), true, false);
+        gone.set(child, evicted ? W6().placeEvictedRefusal() : W6().placeClosedRefusal());
+        void finish2(child, evicted ? W6().placeEvicted() : W6().placeClosed(), true, false);
         return true;
       }
       if (gone.has(child)) return true;
@@ -17756,7 +17999,7 @@ function createLeads(d) {
           if (ev.data?.reason !== "user") return;
           void cascade.byParent(l.parent, Date.now()).then(async (byParent) => {
             const p = byParent && leads.has(child) ? await l.parent : null;
-            if (p) await d.tell(p, W5().cascade(who(l, child)), false);
+            if (p) await d.tell(p, W6().cascade(who(l, child)), false);
           });
           return;
         case "session.execution.succeeded":
@@ -17768,11 +18011,11 @@ function createLeads(d) {
           if (l.noted) return;
           l.noted = true;
           void l.parent.then(async (p) => {
-            if (p && leads.has(child)) await d.tell(p, W5().turn(l.place?.name ?? child), false);
+            if (p && leads.has(child)) await d.tell(p, W6().turn(l.place?.name ?? child), false);
           });
           return;
         case "session.deleted":
-          void finish2(child, W5().deleted(), false);
+          void finish2(child, W6().deleted(), false);
           return;
       }
     }
@@ -17781,11 +18024,11 @@ function createLeads(d) {
 
 // js/opencode/login.ts
 function elsewhere(device) {
-  const W7 = words(OPENCODE_KEEP);
-  return device && /^https?:/.test(device) ? W7.elsewhereDevice(device) : W7.elsewhereTunnel(device ?? "");
+  const W8 = words(OPENCODE_KEEP);
+  return device && /^https?:/.test(device) ? W8.elsewhereDevice(device) : W8.elsewhereTunnel(device ?? "");
 }
 function createLogin(say) {
-  const W7 = words(OPENCODE_KEEP);
+  const W8 = words(OPENCODE_KEEP);
   let pending3 = false;
   let url = null;
   let device = null;
@@ -17802,7 +18045,7 @@ function createLogin(say) {
   function error() {
     const O = words(OPENCODE);
     return new Error(
-      W7.needLoginError(url ? O.openInBrowser(url) : O.finishInBrowser(), elsewhere(device))
+      W8.needLoginError(url ? O.openInBrowser(url) : O.finishInBrowser(), elsewhere(device))
     );
   }
   return {
@@ -17823,7 +18066,7 @@ function createLogin(say) {
       url = next;
       device = nextDevice;
       say(
-        W7.needLogin(next ? W7.openAndFinish(next) : W7.finishItInBrowser(), elsewhere(device)),
+        W8.needLogin(next ? W8.openAndFinish(next) : W8.finishItInBrowser(), elsewhere(device)),
         "warning"
       );
     },
@@ -17930,7 +18173,7 @@ function createModels(ctx) {
 // js/opencode/moves.ts
 var ADOPT_MS = Number(process.env[envName("MOVE_ADOPT_MS")]) || 1e3;
 function createMoves(ctx, say) {
-  const W7 = words(OPENCODE_KEEP);
+  const W8 = words(OPENCODE_KEEP);
   const home = homeOf(ctx);
   const ends = channelEnds(authDir, say);
   const directoryOf = (sessionID) => sessionDirectory(ctx, sessionID);
@@ -17959,7 +18202,7 @@ function createMoves(ctx, say) {
       const root = d.slots.get(s);
       if (!root) return;
       writeLostMarker(authDir(), [{ ...root, dir: to.directory, moved: true }], to);
-      d.say(W7.movedAway(s, to.directory), "info");
+      d.say(W8.movedAway(s, to.directory), "info");
       left2.set(s, to);
       handRoot(s, d.slots, to, spellingUp(to));
       return d.forget(s, "away");
@@ -17971,12 +18214,12 @@ function createMoves(ctx, say) {
   function relay(on, say2) {
     return (s, params, child) => {
       if (params?.data?.kind !== "evicted" || !home || !s || child) return on(s, params, child);
-      void ours(s).then((mine) => mine ? on(s, params, child) : say2(W7.takenFromNew(s), "info"));
+      void ours(s).then((mine) => mine ? on(s, params, child) : say2(W8.takenFromNew(s), "info"));
     };
   }
   function guard(root, session) {
     if (root === session || !left2.has(root)) return;
-    throw new Error(W7.parentMoved());
+    throw new Error(W8.parentMoved());
   }
   async function farRoot(root) {
     const held2 = heldInProcess(root);
@@ -17984,7 +18227,7 @@ function createMoves(ctx, say) {
     const dir = home ? await directoryOf(root) : null;
     return home && dir && dir !== home.directory ? "foreign" : null;
   }
-  const farRefusal = async (root) => root && await farRoot(root) === "foreign" ? W7.farRefusal() : null;
+  const farRefusal = async (root) => root && await farRoot(root) === "foreign" ? W8.farRefusal() : null;
   return {
     home,
     directoryOf,
@@ -18283,10 +18526,10 @@ var knownOf = () => globalThis[`${GLOBAL_PREFIX}SatelliteKnown`] ??= /* @__PURE_
 function knownSatellite(grant) {
   return knownOf().get(grant)?.tools ?? [];
 }
-function rememberSatellite(grant, listing2, at3) {
+function rememberSatellite(grant, listing2, at4) {
   const known = knownOf().get(grant);
-  if (known && !listReplaces(at3, known.at)) return;
-  knownOf().set(grant, { at: at3, tools: listing2.filter((t) => SATELLITE_SET.has(nameOf2(t))) });
+  if (known && !listReplaces(at4, known.at)) return;
+  knownOf().set(grant, { at: at4, tools: listing2.filter((t) => SATELLITE_SET.has(nameOf2(t))) });
 }
 var SAT_LIST_MS = 15e3;
 function satelliteLister(doors3) {
@@ -18464,7 +18707,7 @@ async function revokeAsLauncher(freed, args, call) {
   } catch (e) {
     if (seatGone(e)) return freed.word;
     const why = reason(e.message);
-    throw new Error(W5().unreleased(p?.name ?? String(args.standing ?? ""), why), { cause: e });
+    throw new Error(W6().unreleased(p?.name ?? String(args.standing ?? ""), why), { cause: e });
   }
 }
 
@@ -18510,9 +18753,9 @@ function createRelist(d) {
     live: d.live,
     settle(list, askedAt, always = false, hold = false) {
       const pending3 = pendingAt > 0 && listReplaces(askedAt, pendingAt);
-      const settled = pending3 && !hold;
-      if (settled) pendingAt = 0;
-      if (settled || always || hold && pending3) void publish(list, askedAt);
+      const settled2 = pending3 && !hold;
+      if (settled2) pendingAt = 0;
+      if (settled2 || always || hold && pending3) void publish(list, askedAt);
     }
   };
   doors2().add(self);
@@ -18893,7 +19136,7 @@ function identityRefusal(name, args, asks) {
   const of = IDENTITY[name];
   if (!of || asks && action === "?") return null;
   if (of !== "all" && !of.has(action)) return null;
-  return W5().identity(name, action);
+  return W6().identity(name, action);
 }
 function childWriteRefusal(of, name, args, asks) {
   const notYours = identityRefusal(name, args, asks);
@@ -18902,7 +19145,7 @@ function childWriteRefusal(of, name, args, asks) {
     asChildRead(name, args);
     return null;
   }
-  return of ? W5().writeUnderParent(name, of) : W5().writeNoParent();
+  return of ? W6().writeUnderParent(name, of) : W6().writeNoParent();
 }
 function createRunEnds() {
   const ended3 = /* @__PURE__ */ new Map();
@@ -18927,17 +19170,17 @@ function createRunEnds() {
       const final = released2.has(session);
       if ((final || sealed2.has(session)) && !READ_TOOLS2.has(name) && !READ_ACTIONS[name]?.has(String(args.action ?? "")))
         throw new Error(
-          W5().finalRefusal(
-            whys.get(session) ?? (final ? W5().releasedChild() : W5().endedChild()),
+          W6().finalRefusal(
+            whys.get(session) ?? (final ? W6().releasedChild() : W6().endedChild()),
             name
           )
         );
       if (!ended3.has(session) || name === STAND_TOOL2 || READ_TOOLS2.has(name)) return;
       const action = String(args.action ?? "");
       if (asks && action === "?" || READ_ACTIONS[name]?.has(action)) return;
-      const of = ended3.get(session)?.name ?? W5().launcherSeat();
+      const of = ended3.get(session)?.name ?? W6().launcherSeat();
       throw new Error(
-        W5().endedRefusal(whys.get(session) ?? W5().endedSatellite(), name, action, of)
+        W6().endedRefusal(whys.get(session) ?? W6().endedSatellite(), name, action, of)
       );
     }
   };
@@ -18957,7 +19200,7 @@ async function inSlot(slot2, call) {
 // js/opencode/spawnslot.ts
 function createSpawnSlot(d) {
   const P4 = words(PLUGIN);
-  const W7 = words(OPENCODE);
+  const W8 = words(OPENCODE);
   return function spawn5(args = []) {
     const slot2 = {
       bridge: null,
@@ -19002,7 +19245,7 @@ function createSpawnSlot(d) {
         if (slot2.ownStop || d.stopped() || !slot2.holding) return;
         slot2.holding = false;
         if (slot2.session && !slot2.child) d.seatLost(slot2.session);
-        const text5 = W7.hearingLost((/* @__PURE__ */ new Date()).toTimeString().slice(0, 5), e.message);
+        const text5 = W8.hearingLost((/* @__PURE__ */ new Date()).toTimeString().slice(0, 5), e.message);
         d.say(text5, "warning");
       },
       args
@@ -19031,16 +19274,16 @@ var statusTool = (text5) => ({
   }
 });
 function statusLines(path2, builds, login, state4, sessions, spare) {
-  const W7 = words(OPENCODE);
+  const W8 = words(OPENCODE);
   return [
-    W7.statusBridge(path2),
+    W8.statusBridge(path2),
     builds,
-    login.pending ? W7.statusLoginPending(
-      login.url ? W7.openInBrowser(login.url) : W7.finishInBrowser(),
+    login.pending ? W8.statusLoginPending(
+      login.url ? W8.openInBrowser(login.url) : W8.finishInBrowser(),
       elsewhere(login.device)
-    ) : state4.serverSeen ? W7.statusLoginDone() : W7.statusLoginWaiting(),
-    W7.statusTools(state4.listed.length, state4.source),
-    W7.statusBridges(sessions + spare, sessions)
+    ) : state4.serverSeen ? W8.statusLoginDone() : W8.statusLoginWaiting(),
+    W8.statusTools(state4.listed.length, state4.source),
+    W8.statusBridges(sessions + spare, sessions)
   ].join("\n");
 }
 
@@ -19048,7 +19291,7 @@ function statusLines(path2, builds, login, state4, sessions, spare) {
 async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () => {
 }, closed = () => false, halted = async () => null, launchBasis2 = () => void 0, claiming = () => false, verifyClaim = () => {
 }) {
-  const W7 = words(OPENCODE);
+  const W8 = words(OPENCODE);
   const P4 = words(PLUGIN);
   const found = findBridge();
   if (!found.path) {
@@ -19193,7 +19436,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
   );
   const state4 = {
     listed: readCache() ?? [],
-    source: W7.fromCache(),
+    source: W8.fromCache(),
     askedAt: 0,
     // when the catalog's list was asked (bridge-io.ts applyList)
     serverSeen: false
@@ -19351,7 +19594,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     return out2;
   }
   const cold = !state4.listed.length;
-  if (!cold) say(W7.cached(state4.listed.length), "info");
+  if (!cold) say(W8.cached(state4.listed.length), "info");
   let missed = false;
   const firstListed = listInBackground({
     spawn: spawn5,
@@ -19433,19 +19676,19 @@ var HOLD_CAP = 50;
 async function live(ctx, session) {
   return await accepting(ctx, session) === "live";
 }
-function createHolds(ctx, say, W7) {
+function createHolds(ctx, say, W8) {
   const holds = /* @__PURE__ */ new Map();
-  const dropped = (w, session) => w.child ? say(W7.childGone(w.frame, session ?? "?", w.text.slice(0, 120)), "error") : say(W7.sessionClosed(session ?? "?", w.frame), "warning");
+  const dropped = (w, session) => w.child ? say(W8.childGone(w.frame, session ?? "?", w.text.slice(0, 120)), "error") : say(W8.sessionClosed(session ?? "?", w.frame), "warning");
   function hold(session, w) {
     const h = holds.get(session) ?? { words: [], tries: 0, timer: null, asking: false };
     holds.set(session, h);
     const got = new Promise((done2) => h.words.push({ w, done: done2 }));
     while (h.words.length > HOLD_CAP) {
       const old = h.words.shift();
-      say(W7.holdFull(session, old.w.frame), "warning");
+      say(W8.holdFull(session, old.w.frame), "warning");
       old.done(false);
     }
-    say(W7.sessionUnknown(session, w.frame), "warning");
+    say(W8.sessionUnknown(session, w.frame), "warning");
     if (!h.timer && !h.asking) schedule(session, h);
     return got;
   }
@@ -19542,7 +19785,7 @@ function toPile(frame) {
   if (isGraphInbox(frame)) return true;
   if (!frame || frame.type !== "message" || isDirectWord(frame)) return false;
   const rk = roomKind(frame);
-  if ((frame.origin ?? classifyOrigin(frame)) === "human" && !rk?.phase && !rk?.aside && !askFromPerson(frame))
+  if ((frame.origin ?? classifyOrigin(frame)) === "human" && !rk?.phase && !rk?.aside && !launchStep(frame) && !askFromPerson(frame))
     return false;
   return !addressedToMine(frame) || stackOf(frame) === "batch";
 }
@@ -19606,7 +19849,8 @@ function handRiders(ps, put, note3) {
   const got = batches.flatMap((b) => b.out.kept);
   const cut = batches.flatMap((b) => b.out.cut);
   if (!got.length && !cut.length) return;
-  put(withCut(cut, got.length ? batchText(got) : ""));
+  const text5 = withCut(cut, got.length ? batchText(got) : "");
+  if (text5) put(text5);
   receiptGraph(got);
   for (const { p, preview, out: out2 } of batches) {
     p.riders = preview.riders;
@@ -19619,7 +19863,7 @@ function handRiders(ps, put, note3) {
 // js/opencode/tacts.ts
 var WAKE_HOLD_MS = Number(process.env[envName("OPENCODE_WAKE_HOLD_MS")]) || 6 * 36e5;
 function setupTacts(send2, takenEarly, freshestRoot, say) {
-  const W7 = words(OPENCODE);
+  const W8 = words(OPENCODE);
   const busy = /* @__PURE__ */ new Set();
   const queued = /* @__PURE__ */ new Map();
   const held2 = /* @__PURE__ */ new Map();
@@ -19639,16 +19883,16 @@ function setupTacts(send2, takenEarly, freshestRoot, say) {
     if (!t) return;
     held2.delete(id);
     clearTimeout(t.timer);
-    put(t.session, t.child, t.ev, W7.tact());
+    put(t.session, t.child, t.ev, W8.tact());
   }
   return {
     offer(session, child, ev, what) {
       const id = session ?? freshestRoot();
       if (!id || !ev.frames?.some(isTact)) return false;
       const prev = held2.get(id);
-      const at3 = tactAt(ev.frames);
+      const at4 = tactAt(ev.frames);
       const was = prev ? tactAt(prev.ev.frames) : "";
-      const older2 = !!at3 && !!was && at3 < was;
+      const older2 = !!at4 && !!was && at4 < was;
       if (!onlyTacts(ev.frames) || !occupied(id)) {
         if (prev && !older2) {
           clearTimeout(prev.timer);
@@ -19661,7 +19905,7 @@ function setupTacts(send2, takenEarly, freshestRoot, say) {
       const timer = prev?.timer ?? setTimeout(() => release2(id), WAKE_HOLD_MS);
       timer.unref?.();
       held2.set(id, { session, child, ev, timer });
-      say(prev ? W7.tactWaitsFolded() : W7.tactWaits(), "info");
+      say(prev ? W8.tactWaitsFolded() : W8.tactWaits(), "info");
       return true;
     },
     busy(session) {
@@ -19687,7 +19931,7 @@ function setupTacts(send2, takenEarly, freshestRoot, say) {
 }
 
 // js/opencode/wakehints.ts
-function wakeText2(text5, joins) {
+function wakeText(text5, joins) {
   const seal2 = sealOf(text5);
   if (!seal2) return { text: text5, seal: null };
   if (joins) return { text: withoutHintBlock(text5).trimEnd(), seal: null };
@@ -19733,50 +19977,51 @@ var MARKS_KEPT = 500;
 function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(), onStop = () => {
 }, leads = NO_LEADS, prompted = () => {
 }) {
-  const W7 = words(OPENCODE);
+  const W8 = words(OPENCODE);
   const P4 = words(PLUGIN);
+  setSectionsLayout(!!process.env.BB_THREAD_ID?.trim());
   const unshare = shareLineage(parents);
   const halts = createHalts(
     (s) => parents.get(s) ?? processParent(s),
     authDir,
-    (id, message) => say(W7.haltUnwritten(id, message), "warning"),
-    (id, message, kept5) => say(W7.haltUnlifted(id, message, kept5), "warning")
+    (id, message) => say(W8.haltUnwritten(id, message), "warning"),
+    (id, message, kept5) => say(W8.haltUnlifted(id, message, kept5), "warning")
   );
   const ends = channelEnds(authDir, say);
-  const holds = createHolds(ctx, say, W7);
-  async function deliver2(session2, text5, frame = W7.frame(), delivery = "steer", child = false) {
+  const holds = createHolds(ctx, say, W8);
+  async function deliver2(session2, text5, frame = W8.frame(), delivery = "steer", child = false) {
     let id = session2;
     if (id && ends.has(id)) return null;
     if (!await holds.admit({ session: id, text: text5, frame, delivery, child })) return null;
     id ??= freshestRoot();
     if (id && id !== session2 && !await live(ctx, id)) id = null;
     if (!id) {
-      say(W7.nowhere(frame, text5.slice(0, 120)), "error");
+      say(W8.nowhere(frame, text5.slice(0, 120)), "error");
       return null;
     }
     if (ends.has(id)) return null;
     if (halts.halted(id)) {
-      say(W7.halted(frame, id), "warning");
+      say(W8.halted(frame, id), "warning");
       return null;
     }
     if (child && leads.ended(id)) {
-      say(W7.childEnded(frame, id, text5.slice(0, 120)), "info");
+      say(W8.childEnded(frame, id, text5.slice(0, 120)), "info");
       return null;
     }
-    const wake2 = wakeText2(text5, delivery === "steer" && tacts.occupied(id));
+    const wake2 = wakeText(text5, delivery === "steer" && tacts.occupied(id));
     text5 = rideEnds(id, wake2.text);
     try {
       const metadata = { [CHANNEL_PROMPT]: true };
       const p = { sessionID: id, text: markFrame(text5), delivery, metadata };
       const r = await ctx.session.prompt(p);
-      say(W7.delivered(frame, id), "info");
+      say(W8.delivered(frame, id), "info");
       const inbox = r?.id ?? r?.data?.id;
       const got = { session: id, inbox: typeof inbox === "string" ? inbox : null };
       prompted(got.session, got.inbox, delivery, laidEnds(id, text5));
       wakes.laid(got.session, got.inbox, wake2.seal);
       return got;
     } catch (e) {
-      say(W7.notDelivered(frame, id, e.message), "error");
+      say(W8.notDelivered(frame, id, e.message), "error");
       return null;
     }
   }
@@ -19807,20 +20052,20 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
     const frames = fresh(p, p.held.splice(0));
     if (!frames.length) return;
     if (!frames.some((f) => addressedToMine(f))) return toRiders(p, frames, RIDERS_MAX);
-    const at3 = Date.now();
-    p.pending = { session: "", inbox: null, at: at3 };
+    const at4 = Date.now();
+    p.pending = { session: "", inbox: null, at: at4 };
     const t = takeRiders(p, false);
     const text5 = await pileText(t, frames, ask3 ? leads.bridgeOf?.(p.session ?? "") : null, p);
-    void deliver2(p.session, text5, W7.caseBatch(frames.length), "queue", p.child).then((got) => {
+    void deliver2(p.session, text5, W8.caseBatch(frames.length), "queue", p.child).then((got) => {
       const inbox = got?.inbox && !takenEarly.delete(got.inbox) ? got.inbox : null;
-      p.pending = got && inbox ? { session: got.session, inbox, at: at3 } : null;
+      p.pending = got && inbox ? { session: got.session, inbox, at: at4 } : null;
       if (p.held.length) schedule(p);
     });
   }
   function pile(session2, child, frame) {
     if (session2 && halts.halted(session2)) {
-      const what = frame.id != null ? W7.frameId(String(frame.id)) : W7.frameNoId();
-      return say(W7.halted(what, session2), "warning");
+      const what = frame.id != null ? W8.frameId(String(frame.id)) : W8.frameNoId();
+      return say(W8.halted(what, session2), "warning");
     }
     const key3 = `${child ? "child" : "root"}:${session2 ?? ""}`;
     let p = piles.get(key3);
@@ -19849,7 +20094,7 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
     noteOwn,
     (id, { frame, raw, hints, child }, p) => {
       const text5 = ridingOf2([p], frame, raw, hints);
-      void deliver2(id, text5, W7.frameId(String(frame.id ?? "?")), "queue", child);
+      void deliver2(id, text5, W8.frameId(String(frame.id ?? "?")), "queue", child);
     }
   );
   function noteOwn(p, keys2) {
@@ -19860,7 +20105,7 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
   const fresh = freshRiders;
   function loud(session2, text5, child = false) {
     say(text5, "error");
-    void deliver2(session2, text5, W7.frame(), "steer", child);
+    void deliver2(session2, text5, W8.frame(), "steer", child);
   }
   function batch(session2, child, ev, what) {
     const parts2 = separateGraphBatch(ev);
@@ -19900,7 +20145,7 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
       for (const k of ["child", "root"]) dropPile(`${k}:${id}`);
       tacts.gone(id);
     },
-    refused: (id, why, last) => say(W7.notDelivered(W7.frame(), id, why), last ? "error" : "warning"),
+    refused: (id, why, last) => say(W8.notDelivered(W8.frame(), id, why), last ? "error" : "warning"),
     archive: archiver(ctx, (text5) => say(text5, "warning"))
   });
   const cut = cuts.cut;
@@ -19915,7 +20160,7 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
     halts.stop(session2, child ? null : text5, alone, full);
     for (const s of [session2, ...covered(descendantsOf(session2, parents))]) {
       const unkept = persistTurns(s);
-      if (unkept) say(W7.haltUnwritten(s, unkept), "warning");
+      if (unkept) say(W8.haltUnwritten(s, unkept), "warning");
     }
     cut(session2);
     cutBelow(session2);
@@ -20004,7 +20249,7 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
         if (ev.kind === "held" && params?.data?.automatic === false) ends.lift(session2);
         else {
           say(
-            halts.halted(session2) ? W7.halted(W7.frame(), session2) : W7.sessionClosed(session2, W7.frame()),
+            halts.halted(session2) ? W8.halted(W8.frame(), session2) : W8.sessionClosed(session2, W8.frame()),
             "warning"
           );
           return;
@@ -20027,7 +20272,7 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
             const id = session2 ?? freshestRoot();
             if (id && halts.halted(id))
               return say(
-                W7.halted(frame.id != null ? W7.frameId(String(frame.id)) : W7.frameNoId(), id),
+                W8.halted(frame.id != null ? W8.frameId(String(frame.id)) : W8.frameNoId(), id),
                 "warning"
               );
             if (id) digests.offer(id, child, frame, ev);
@@ -20039,7 +20284,7 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
           void deliver2(
             session2,
             ridingOf2(own ? [own] : [], frame, ev.raw ?? "", ev.hints),
-            frame?.id != null ? W7.frameId(String(frame.id)) : W7.frameNoId(),
+            frame?.id != null ? W8.frameId(String(frame.id)) : W8.frameNoId(),
             "steer",
             child
           );
@@ -20053,9 +20298,9 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
           stopped(session2, P4.stopped(ev.text ?? ""), child, ev);
           return;
         case "stale":
-          return batch(session2, child, ev, W7.staleBatch());
+          return batch(session2, child, ev, W8.staleBatch());
         case "backlog":
-          return batch(session2, child, ev, W7.wakeBatch(ev.frames?.length ?? 0));
+          return batch(session2, child, ev, W8.wakeBatch(ev.frames?.length ?? 0));
         case "lost":
           if (ev.text) say(ev.text, "warning");
           return;
@@ -20067,7 +20312,7 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
         case "seat_result":
           if (ev.text) {
             say(ev.text, "warning");
-            const label = ev.kind === "return_failed" ? W7.returnFailedLabel() : W7.resumedLabel();
+            const label = ev.kind === "return_failed" ? W8.returnFailedLabel() : W8.resumedLabel();
             void deliver2(session2, ev.text, label, "steer", child);
           }
           return;
@@ -20078,10 +20323,10 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
             for (const s of session2 ? [session2, ...descendantsOf(session2, parents)] : [])
               if (!halts.halted(s)) cuts.forget(s, true);
           }
-          say(W7.held(ev.key ?? ""), "info");
+          say(W8.held(ev.key ?? ""), "info");
           return;
         case "released":
-          say(W7.released(ev.key ?? "", ev.text ?? ""), "warning");
+          say(W8.released(ev.key ?? "", ev.text ?? ""), "warning");
           return;
         case "evicted":
           loud(session2, P4.evicted(String(ev.code)), child);
@@ -20207,7 +20452,7 @@ async function setupCommands(ctx, say) {
 // js/opencode/compaction.ts
 var FAILED = "session.compaction.failed";
 function createCompaction(doors3) {
-  const W7 = () => words(COMPACTION);
+  const W8 = () => words(COMPACTION);
   const pending3 = /* @__PURE__ */ new Map();
   const seated2 = (s) => doors3.closed(s) ? null : doors3.placeOf(s);
   const read4 = (s) => {
@@ -20230,12 +20475,12 @@ function createCompaction(doors3) {
       const caps = doors3.capsOf?.(s);
       const narrow = caps && caps !== "raw" && isNarrowMediatorCaps(caps);
       const capSet = narrow ? parseCapSet(caps) : null;
-      const keepText = narrow ? W7().keepNarrow(
+      const keepText = narrow ? W8().keepNarrow(
         p.karta,
         p.name,
         p.realm,
         Boolean(capSet?.has("secretary") || capSet?.has("collab"))
-      ) : W7().keep(p.karta, p.name, p.realm);
+      ) : W8().keep(p.karta, p.name, p.realm);
       req.system.push({ type: "text", text: keepText });
       if (!pending3.has(s)) pending3.set(s, { rules: read4(s) });
     },
@@ -20279,12 +20524,12 @@ function createCompaction(doors3) {
         seatName: p.name,
         hasSecretary: Boolean(capSet?.has("secretary") || capSet?.has("collab")),
         hasOracle: true
-      }) : W7().back(p.karta, p.name, p.realm);
+      }) : W8().back(p.karta, p.name, p.realm);
       const block = [{ type: "text", text: backText }];
       if (text5) block.push({ type: "text", text: text5 });
       req.system.push(...block);
       pending3.delete(s);
-      doors3.say(W7().returned(s), "info");
+      doors3.say(W8().returned(s), "info");
     },
     onEvent(ev) {
       if (ev?.type === FAILED && typeof ev.data?.sessionID === "string")
@@ -20517,7 +20762,7 @@ function annotate(req, nameOf3) {
       if (!child || seen2.has(child)) continue;
       seen2.add(child);
       const name = nameOf3(child);
-      if (name) req.system.push({ type: "text", text: W5().notice(child, name) });
+      if (name) req.system.push({ type: "text", text: W6().notice(child, name) });
     }
 }
 
@@ -20680,10 +20925,10 @@ function createPulseFeed(opts) {
     if (!line) lines.set(session, line = wordLine(() => opts.bridgeOf(session)));
     line.tell(change2);
   };
-  const at3 = () => (/* @__PURE__ */ new Date()).toISOString();
+  const at4 = () => (/* @__PURE__ */ new Date()).toISOString();
   const ended3 = (session, to) => {
     const was = lines.get(session)?.word().state;
-    if (to !== "idle" || was === "busy") return tell3(session, { state: to, turn_at: at3() });
+    if (to !== "idle" || was === "busy") return tell3(session, { state: to, turn_at: at4() });
     tell3(session, was === void 0 ? { state: "idle" } : {});
   };
   return {
@@ -20691,7 +20936,7 @@ function createPulseFeed(opts) {
       const session = ev?.data?.sessionID;
       if (typeof session !== "string") return;
       const type = ev?.type;
-      if (ACTS.has(type)) return tell3(session, { act_at: at3() });
+      if (ACTS.has(type)) return tell3(session, { act_at: at4() });
       const end = ENDS2.get(type);
       if (end) return ended3(session, end);
       switch (type) {
@@ -20709,7 +20954,7 @@ function createPulseFeed(opts) {
         case "session.inbox.delivered": {
           const inbox = ev.data?.inboxID;
           if (typeof inbox === "string" && inboxes.delivered(session, inbox))
-            tell3(session, { read_at: at3() });
+            tell3(session, { read_at: at4() });
           return;
         }
         case "session.inbox.cancelled": {
@@ -20720,7 +20965,7 @@ function createPulseFeed(opts) {
       }
     },
     prompted(session, inbox) {
-      if (inbox && inboxes.prompted(session, inbox)) tell3(session, { read_at: at3() });
+      if (inbox && inboxes.prompted(session, inbox)) tell3(session, { read_at: at4() });
     },
     seated(session) {
       lines.get(session)?.again();
@@ -20756,7 +21001,7 @@ async function setupQuestionGuard(ctx) {
 var lineOf2 = (f) => f.line && typeof f.line === "object" ? f.line : {};
 var kindOf4 = (f) => typeof f.event_kind === "string" && f.event_kind.startsWith("room.") ? f.event_kind.slice(5) : String(lineOf2(f).kind ?? "");
 var callKey = (f) => `${caseKey(f)}|${String(lineOf2(f).key ?? "")}`;
-var entryOf4 = (f) => Number(lineOf2(f).entry_id ?? f.entry_id) || 0;
+var entryOf5 = (f) => Number(lineOf2(f).entry_id ?? f.entry_id) || 0;
 var callsMySeat = (f) => {
   const seat2 = obj(lineOf2(f).fields).standing;
   if (Object.keys(obj(seat2)).length > 0 || str(seat2)) return seatIs(f, seat2) !== false;
@@ -20766,13 +21011,13 @@ function quiet(frames, spawned) {
   const withdrawn = /* @__PURE__ */ new Map();
   for (const f of frames)
     if (kindOf4(f) === "withdraw")
-      withdrawn.set(callKey(f), Math.max(withdrawn.get(callKey(f)) ?? 0, entryOf4(f)));
+      withdrawn.set(callKey(f), Math.max(withdrawn.get(callKey(f)) ?? 0, entryOf5(f)));
   return new Set(
     frames.filter((f) => {
       const kind2 = kindOf4(f);
       if (kind2 === "withdraw") return true;
       if (kind2 !== "invite") return false;
-      if (entryOf4(f) < (withdrawn.get(callKey(f)) ?? 0)) return true;
+      if (entryOf5(f) < (withdrawn.get(callKey(f)) ?? 0)) return true;
       return spawned && !callsMySeat(f);
     })
   );
@@ -20828,14 +21073,14 @@ function graphOfSlot(value, joins) {
 
 // js/shared/cover.ts
 function formOf2(pairs, cover = COVER) {
-  const W7 = words(ROOT_SEAT);
+  const W8 = words(ROOT_SEAT);
   const listed = (keys2) => keys2.map((k) => `'${k}'`).join(", ");
   const found = formsIn(pairs, cover);
   if (found.length > 1)
-    return { why: W7.manyForms(cover.file, listed(found.map(([, f]) => f.graph))) };
+    return { why: W8.manyForms(cover.file, listed(found.map(([, f]) => f.graph))) };
   const [lang2, form] = found[0] ?? [];
   const all2 = [cover.root, ...Object.values(cover.forms).map((f) => f.graph)];
-  if (!lang2 || !form) return { why: W7.noForm(cover.file, listed(all2)) };
+  if (!lang2 || !form) return { why: W8.noForm(cover.file, listed(all2)) };
   return { lang: lang2, form };
 }
 var LEAD2 = /^[\s`'"<]*/;
@@ -20848,37 +21093,37 @@ var distinct = (re, v) => [
   ...new Set([...v.matchAll(re)].map((m) => m[1]))
 ];
 function seatOfBlock(block, cover = COVER, flatKeys = false) {
-  const W7 = words(ROOT_SEAT);
+  const W8 = words(ROOT_SEAT);
   const key3 = (f) => flatKeys ? f : `${cover.root}.${f}`;
   const graph = block.get("graph")?.trim();
-  if (!graph) return { why: W7.noKey(cover.file, key3("graph")) };
+  if (!graph) return { why: W8.noKey(cover.file, key3("graph")) };
   if (!/^(?:r\d+|@[\w.-]+\/[\w.-]*\w)$/.test(graph))
-    return { why: W7.noGraph(cover.file, key3("graph")) };
+    return { why: W8.noGraph(cover.file, key3("graph")) };
   const role2 = block.get("agent_role")?.trim();
-  if (!role2) return { why: W7.noKey(cover.file, key3("agent_role")) };
-  if (!/^\d+$/.test(role2)) return { why: W7.notNumber(cover.file, key3("agent_role")) };
+  if (!role2) return { why: W8.noKey(cover.file, key3("agent_role")) };
+  if (!/^\d+$/.test(role2)) return { why: W8.notNumber(cover.file, key3("agent_role")) };
   return { realm: graph, karta: role2 };
 }
 function seatOfPairs(pairs, cover = COVER) {
-  const W7 = words(ROOT_SEAT);
+  const W8 = words(ROOT_SEAT);
   const of = formOf2(pairs, cover);
   if ("why" in of) return of;
   const keys2 = of.form;
   const graph = pairs.get(keys2.graph)?.trim();
-  if (!graph) return { why: W7.noKey(cover.file, keys2.graph) };
+  if (!graph) return { why: W8.noKey(cover.file, keys2.graph) };
   const role2 = pairs.get(keys2.role)?.trim();
-  if (!role2) return { why: W7.noKey(cover.file, keys2.role) };
+  if (!role2) return { why: W8.noKey(cover.file, keys2.role) };
   const g2 = graphOfSlot(graph.replace(LEAD2, ""), keys2.graphJoins ?? []);
-  if (!g2) return { why: W7.noGraph(cover.file, keys2.graph) };
-  if ("many" in g2) return { why: W7.manyGraphs(cover.file, keys2.graph, g2.many.join(", ")) };
+  if (!g2) return { why: W8.noGraph(cover.file, keys2.graph) };
+  if ("many" in g2) return { why: W8.manyGraphs(cover.file, keys2.graph, g2.many.join(", ")) };
   const r = role2.replace(LEAD2, "");
   const roles = distinct(roleRef(keys2.roleQuotes, "g"), r);
   if (roles.length > 1)
-    return { why: W7.manyRoles(cover.file, keys2.role, roles.map((n2) => `#${n2}`).join(", ")) };
+    return { why: W8.manyRoles(cover.file, keys2.role, roles.map((n2) => `#${n2}`).join(", ")) };
   const first = roleRef(keys2.roleQuotes).exec(r);
   if (!first)
     return {
-      why: W7.noRoleRef(cover.file, keys2.role, `#N ${keys2.roleQuotes[0]}…${keys2.roleQuotes[1]}`)
+      why: W8.noRoleRef(cover.file, keys2.role, `#N ${keys2.roleQuotes[0]}…${keys2.roleQuotes[1]}`)
     };
   return { realm: g2.realm, karta: first[1] };
 }
@@ -21372,13 +21617,13 @@ function merged(c) {
 
 // js/shared/ritenotes.ts
 function shellNotes(cover, call, dir, skip = () => false) {
-  const W7 = wordsIn(RITES, cover.lang);
+  const W8 = wordsIn(RITES, cover.lang);
   const { on, holon, sections } = cover;
   const push = on.has("push") && !skip("push") ? pushedTo(call, dir) : null;
   const said3 = [];
-  if (push === "branch") said3.push((pushedAgain(call) ? W7.again : W7.push)(sections.check));
+  if (push === "branch") said3.push((pushedAgain(call) ? W8.again : W8.push)(sections.check));
   if (push === "trunk" || on.has("merge") && !skip("merge") && merged(call))
-    said3.push(W7.merge(holon, ...mergeHeads(sections, push === "trunk")));
+    said3.push(W8.merge(holon, ...mergeHeads(sections, push === "trunk")));
   return said3;
 }
 
@@ -21397,7 +21642,7 @@ function speaks(name, input) {
     if (is2(t)) return typeof i?.action === "string" && acts.has(i.action);
   return false;
 }
-var marked2 = (text5) => text5.trimStart().startsWith(FRAME_MARK);
+var marked2 = (text5) => [FRAME_MARK, LAYOUT_HEAD].some((m) => text5.trimStart().startsWith(m));
 var WATCHED_MS = 30 * 6e4;
 var RECEIPT_MAX = 280;
 var receipt = (text5) => [...text5.trim()].length <= RECEIPT_MAX && !text5.includes("?");
@@ -21549,21 +21794,21 @@ ${note3}` : [...content ?? [], { type: "text", text: note3 }]
 }
 
 // js/shared/rootseat-say.ts
-var W6 = () => words(ROOT_SEAT);
+var W7 = () => words(ROOT_SEAT);
 var oneLine = (text5) => {
   const t = text5.replace(/\s+/g, " ").trim();
   return t.length > 300 ? `${t.slice(0, 299)}…` : t;
 };
-var notSeatedWord = (why) => W6().notSeated(why);
-var refusedWord2 = (text5) => W6().notSeated(W6().refused(oneLine(text5)));
-var lateWord = (ms) => W6().notSeated(W6().late(Math.round(ms / 100) / 10));
-var realignWord = (why) => W6().realign(why, COVER.bindingFile || COVER.file);
+var notSeatedWord = (why) => W7().notSeated(why);
+var refusedWord2 = (text5) => W7().notSeated(W7().refused(oneLine(text5)));
+var lateWord = (ms) => W7().notSeated(W7().late(Math.round(ms / 100) / 10));
+var realignWord = (why) => W7().realign(why, COVER.bindingFile || COVER.file);
 function heldWord(r, realm, karta) {
   if ("other" in r) {
     const { name, karta: k, realm: held2 } = r.other;
-    return r.uncompared ? W6().heldUncompared(name, k, held2 || W6().unknownRealm(), r.uncompared) : W6().ownOther(name, k, held2 || W6().unknownRealm());
+    return r.uncompared ? W7().heldUncompared(name, k, held2 || W7().unknownRealm(), r.uncompared) : W7().ownOther(name, k, held2 || W7().unknownRealm());
   }
-  return (r.provisional === true ? W6().seated : W6().ownSeated)(
+  return (r.provisional === true ? W7().seated : W7().ownSeated)(
     r.place,
     karta,
     r.realm ?? realm,
@@ -21873,11 +22118,11 @@ function createRoots(ctx) {
   }
   function freshestRoot() {
     let best = null;
-    let at3 = -1;
+    let at4 = -1;
     for (const [id, t] of seen2) {
-      if (t <= at3) continue;
+      if (t <= at4) continue;
       best = id;
-      at3 = t;
+      at4 = t;
     }
     return best;
   }
@@ -21888,7 +22133,7 @@ function createRoots(ctx) {
 function spawnAdmission(starts, readContext, before = async () => {
 }) {
   return async (session, text5, message) => {
-    if (text5.startsWith(FRAME_MARK)) return text5;
+    if (marked2(text5)) return text5;
     const spawn5 = firstLineSpawn(text5);
     const pair = spawn5?.pair;
     let entry = starts.get(session);
@@ -22176,7 +22421,9 @@ var unmarked = (text5) => {
   const t = flat2(text5);
   return t.startsWith(FRAME_MARK) ? t.slice(FRAME_MARK.length) : t;
 };
+var MINE = new Set(LANGS.flatMap((l) => [FRAME_LAYOUT[l].urgent(), FRAME_LAYOUT[l].yours()]));
 function quiet3(text5) {
+  if (text5.trimStart().startsWith(LAYOUT_HEAD)) return !text5.split("\n").some((l) => MINE.has(l));
   const whole = unmarked(text5);
   const body = unmarked(withoutHintBlock(text5));
   const withoutCards = body.replace(CARDS, "");
@@ -22426,11 +22673,11 @@ var askWord = (who, action, resources) => {
     return one.length > RESOURCE_MAX ? `${one.slice(0, RESOURCE_MAX)}…` : one;
   });
   const n2 = resources.length - RESOURCES;
-  const more = n2 > 0 ? W5().more(n2) : "";
+  const more = n2 > 0 ? W6().more(n2) : "";
   const what = cut.length ? `${action}: ${cut.join("; ")}${more}` : action;
-  return W5().ask(who, what);
+  return W6().ask(who, what);
 };
-var interruptWord = (who, reason2) => W5().interrupt(who, reason2);
+var interruptWord = (who, reason2) => W6().interrupt(who, reason2);
 function createWaits(ctx, d) {
   const home = homeOf(ctx);
   const answered3 = /* @__PURE__ */ new Set();
@@ -22460,7 +22707,7 @@ function createWaits(ctx, d) {
     const kid = await childOf(sessionID, ev);
     if (!kid || answered3.has(id) || !once2(id)) return;
     const list = Array.isArray(resources) ? resources.map(String) : [];
-    await d.tell(kid.parent, askWord(kid.who, String(action ?? W5().action()), list), true);
+    await d.tell(kid.parent, askWord(kid.who, String(action ?? W6().action()), list), true);
   }
   async function interrupted(ev) {
     const { sessionID, reason: reason2 } = ev?.data ?? {};
@@ -22500,7 +22747,7 @@ var nothing = () => {
 };
 async function setup(ctx) {
   await setupQuestionGuard(ctx);
-  const W7 = words(OPENCODE);
+  const W8 = words(OPENCODE);
   const say = (text5, level) => {
     process.stderr.write(`[${PRODUCT}${level === "info" ? "" : "/" + level}] ${text5}
 `);
@@ -22518,7 +22765,7 @@ async function setup(ctx) {
   let cancelCompaction = nothing;
   const pulse = createPulseFeed({
     bridgeOf: (s) => half.bridgeOf(s),
-    overflow: (s, n2) => say(W7.pulseOverflow(s, n2), "warning")
+    overflow: (s, n2) => say(W8.pulseOverflow(s, n2), "warning")
   });
   const rites = createRites(ctx, authDir, rootOf);
   const turns = createTurnEnds(ctx, {
@@ -22547,7 +22794,7 @@ async function setup(ctx) {
     ch = c0;
     onChannel = (s, p, c) => c0.onEvent(s, p?.data ? { ...p, data: quietCalls(p.data, !!s && spawnStarts.has(s)) } : p, c);
   } catch (e) {
-    say(W7.channelDown(e.message), "error");
+    say(W8.channelDown(e.message), "error");
   }
   let half = idleHalf();
   const stops2 = createHalts((s) => parents.get(s), authDir, nothing, nothing);
@@ -22622,7 +22869,7 @@ async function setup(ctx) {
     rootOf,
     directoryOf: (s) => archive.directoryOf(s),
     authDir,
-    noSatelliteSlice: (s) => say(W7.satelliteNoSlice(s), "info")
+    noSatelliteSlice: (s) => say(W8.satelliteNoSlice(s), "info")
   });
   const hookContext = createHookContext(closed);
   cancelContext = () => {
@@ -22633,13 +22880,13 @@ async function setup(ctx) {
     await rites.wire();
     await turns.wire();
   } catch (e) {
-    say(W7.ritesDown(e.message), "error");
+    say(W8.ritesDown(e.message), "error");
   }
   try {
     await ctx.session.hook("prompt", async (p) => {
       const sid = String(p.sessionID);
       const unkept = admitted(sid, String(p.messageID), p.metadata);
-      if (unkept) say(W7.haltUnwritten(sid, unkept), "warning");
+      if (unkept) say(W8.haltUnwritten(sid, unkept), "warning");
       const ready = hookContext.prepare(sid, String(p.messageID));
       ready.put(commands.word(sid, p.metadata));
       const root = await rootOf(sid) === sid;
@@ -22665,7 +22912,7 @@ async function setup(ctx) {
       }
     });
   } catch (e) {
-    say(W7.launchDown(e.message), "error");
+    say(W8.launchDown(e.message), "error");
   }
   const compaction = createCompaction({
     placeOf: (s) => half.held(s)?.place ?? null,
@@ -22679,7 +22926,7 @@ async function setup(ctx) {
     for (const hook2 of ["context", "compaction"])
       await ctx.session.hook(hook2, async (req) => {
         const sid = String(req.sessionID);
-        if (stops2.halted(sid) && channelTurn(sid, req.messages)) throw Error(W7.haltedTurn(sid));
+        if (stops2.halted(sid) && channelTurn(sid, req.messages)) throw Error(W8.haltedTurn(sid));
         if (hook2 === "context" && !stops2.halted(sid)) turnStarted(sid, req.messages);
         annotate(req, (s) => half.leadOf(s));
         if (hook2 === "compaction") {
@@ -22707,7 +22954,7 @@ async function setup(ctx) {
         if (stop) req.system.push({ type: "text", text: stop });
       });
   } catch (e) {
-    say(W7.noticeDown(e.message), "error");
+    say(W8.noticeDown(e.message), "error");
   }
   let commands = {
     refresh: async () => {
@@ -22719,12 +22966,12 @@ async function setup(ctx) {
   try {
     commands = await setupCommands(ctx, say);
   } catch (e) {
-    say(W7.commandsDown(e.message), "error");
+    say(W8.commandsDown(e.message), "error");
   }
   try {
-    if (!await setupSkillReads(ctx)) say(W7.noPermissionHooks(), "warning");
+    if (!await setupSkillReads(ctx)) say(W8.noPermissionHooks(), "warning");
   } catch (e) {
-    say(W7.skillReadsDown(e.message), "error");
+    say(W8.skillReadsDown(e.message), "error");
   }
   const usage = createUsageFeed({
     listModels: () => ctx.model.list(),
@@ -22768,7 +23015,7 @@ async function setup(ctx) {
         compaction.onEvent(ev);
         turns.onEvent(ev);
         const unkept = turnEnded(ev, (s) => stops2.halted(s));
-        if (id && unkept) say(W7.haltUnwritten(id, unkept), "warning");
+        if (id && unkept) say(W8.haltUnwritten(id, unkept), "warning");
         archive.onEvent(ev);
         switch (ev?.type) {
           case "session.compaction.failed":

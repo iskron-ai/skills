@@ -92,6 +92,7 @@ var tool = (name) => `${TOOL_PREFIX}${name}`;
 var method = (name) => `${PRODUCT}/${name}`;
 var LOGGERS = { channel: `${PRODUCT}-channel`, bridge: BRIDGE_NAME };
 var FRAME_MARK = `[${PRODUCT}]`;
+var LAYOUT_HEAD = `[${PRODUCT} · `;
 var ID_PREFIX = `${PRODUCT}-`;
 var STRUCTURED_CAPABILITY = `${PRODUCT}/structured`;
 var SPAWN_LINE = `${PRODUCT}/spawned_for:`;
@@ -598,7 +599,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.40.0";
+var VERSION = "8.41.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/absorb.ts
@@ -879,6 +880,28 @@ var DOOR = {
   en: {
     privateDir: (bad) => `DOER: the local standing socket is not up — ${bad}`,
     listenFailed: (message) => `DOER: the local standing socket did not come up (${message}) — the watchdog has nothing to attach to`
+  }
+};
+
+// js/delivery/words/frame-layout.ts
+var FRAME_LAYOUT = {
+  ru: {
+    urgent: () => "⚡ Человек / ждёт ответа",
+    yours: () => "📬 Тебе в делах",
+    background: (cases) => `🔇 фоном (тебе 0): ${cases} — дочитать: ${tool("case")}(action="history", room, since)`,
+    backgroundCase: (label, n2, since) => `${label} +${n2}${since === null ? "" : ` (since ${since})`}`,
+    cut: (rest, since) => `… [+${rest} зн.${since === null ? "" : `, since=${since}`}]`,
+    askSettled: () => "(ответа уже не ждёт)",
+    vimarsha: (v) => `❔ вимарша #${v.seq}${v.name ? ` «${v.name}»` : ""} (${v.realm}${v.version === null ? "" : `, v${v.version}`}) ${v.posed ? "поставлена твоей роли" : "изменена"}`
+  },
+  en: {
+    urgent: () => "⚡ Human / awaits an answer",
+    yours: () => "📬 To you in cases",
+    background: (cases) => `🔇 background (yours 0): ${cases} — to read: ${tool("case")}(action="history", room, since)`,
+    backgroundCase: (label, n2, since) => `${label} +${n2}${since === null ? "" : ` (since ${since})`}`,
+    cut: (rest, since) => `… [+${rest} chars${since === null ? "" : `, since=${since}`}]`,
+    askSettled: () => "(no longer awaits an answer)",
+    vimarsha: (v) => `❔ vimarsha #${v.seq}${v.name ? ` “${v.name}”` : ""} (${v.realm}${v.version === null ? "" : `, v${v.version}`}) ${v.posed ? "posed to your role" : "changed"}`
   }
 };
 
@@ -1348,11 +1371,11 @@ var PLUGIN = {
 var RITUAL_START = {
   ru: {
     start: ({ graph, holon, role: role2 }) => `До действий исполни «Старт» двери iskron до готовности. Привязка (.iskron.yaml): граф ${graph}${holon ? `, контур #${holon}` : ""}${role2 ? `, роль #${role2}` : ""}. Своё место повторно не занимай; субагент пишет только своим мостом-спутником.`,
-    guard: (graph, section = "Правила персистентности", layout = "Раскладка") => `BLOCKED: локальная память запрещена целиком (AGENTS.md${section ? `, «${section}»` : ""}). Правила/команды/свойства кода репо → AGENTS.md; ловушки → ${layout === "Раскладка" ? "дом по «Раскладке»" : layout ? `дом по «${layout}»` : "их дом по AGENTS.md"}; смысл кода и состояние проекта → граф ${graph}; личное вне проекта, включая факты машины → minding. Полный маршрут — в AGENTS.md; директорию памяти не меняй.`
+    guard: (graph, section = "Правила персистентности", layout2 = "Раскладка") => `BLOCKED: локальная память запрещена целиком (AGENTS.md${section ? `, «${section}»` : ""}). Правила/команды/свойства кода репо → AGENTS.md; ловушки → ${layout2 === "Раскладка" ? "дом по «Раскладке»" : layout2 ? `дом по «${layout2}»` : "их дом по AGENTS.md"}; смысл кода и состояние проекта → граф ${graph}; личное вне проекта, включая факты машины → minding. Полный маршрут — в AGENTS.md; директорию памяти не меняй.`
   },
   en: {
     start: ({ graph, holon, role: role2 }) => `Read the Start section of the iskron door before acting and finish it as readiness, not reading. Addresses are the .iskron.yaml binding: graph ${graph}${holon ? `, focus holon #${holon}` : ""}${role2 ? `, agent role #${role2}` : ""}. Standing on watch or before the first write to the graph or a case, one call: iskron_stand; a reading session takes no seat. start <graph> <role> <case №N> enters that case; a subagent stands on its own satellite bridge (iskron_stand with satellite_of) and does not write to the graph on the bridge of its caller.`,
-    guard: (graph, section = "Persistence rules", layout = "Layout") => `BLOCKED: local agent memory is forbidden entirely, by directory (AGENTS.md${section ? `, «${section}»` : ""}). Route the fact: repo conventions, rituals, commands and code properties → AGENTS.md; gotchas → ${layout === "Layout" ? "their home by «Layout» (GOTCHAS.md or the graph)" : layout ? `their home by «${layout}»` : "their home named in AGENTS.md"}; the meaning of code (decisions, grounds), project state, servers and dated duties → the graph ${graph}; a fact of the user outside the project, machine facts included → personal memory through minding. This memory-guard keeps the directory frozen.`
+    guard: (graph, section = "Persistence rules", layout2 = "Layout") => `BLOCKED: local agent memory is forbidden entirely, by directory (AGENTS.md${section ? `, «${section}»` : ""}). Route the fact: repo conventions, rituals, commands and code properties → AGENTS.md; gotchas → ${layout2 === "Layout" ? "their home by «Layout» (GOTCHAS.md or the graph)" : layout2 ? `their home by «${layout2}»` : "their home named in AGENTS.md"}; the meaning of code (decisions, grounds), project state, servers and dated duties → the graph ${graph}; a fact of the user outside the project, machine facts included → personal memory through minding. This memory-guard keeps the directory frozen.`
   }
 };
 
@@ -1534,6 +1557,8 @@ var ROOM = {
     objection: (author, reason) => `${author} возражает против закрытия: ${reason}`,
     lateObjection: (author) => `${author} возразил после закрытия`,
     progress: (key3, done2, verdict, note3, author) => `[${key3}] [${done2}] = ${verdict}${note3} · ${author}`,
+    errand: (ask3, verdict) => `${verdict === "ok" ? "✓" : "✗"} твоё поручение [${ask3}] = ${verdict}: `,
+    leftToYou: () => "; в деле остался один ты, ведущий",
     opened: (author) => `дело открыл ${author}`,
     joined: (who) => `вошёл ${who}`,
     left: (who, reason) => `вышел ${who}${reason ? `; причина: ${reason}` : ""}`,
@@ -1580,6 +1605,8 @@ var ROOM = {
     objection: (author, reason) => `${author} objects to closing: ${reason}`,
     lateObjection: (author) => `${author} objected after the close`,
     progress: (key3, done2, verdict, note3, author) => `[${key3}] [${done2}] = ${verdict}${note3} · ${author}`,
+    errand: (ask3, verdict) => `${verdict === "ok" ? "✓" : "✗"} your errand [${ask3}] = ${verdict}: `,
+    leftToYou: () => "; you, the lead, are alone in the case",
     opened: (author) => `case opened by ${author}`,
     joined: (who) => `entered ${who}`,
     left: (who, reason) => `left ${who}${reason ? `; reason: ${reason}` : ""}`,
@@ -2035,10 +2062,10 @@ function privateDirProblem(dir, create = true) {
   } catch (e) {
     return `${dir}: ${e.message}`;
   }
-  const W5 = words(STANDINGS);
-  if (!st.isDirectory()) return W5.notDir(dir);
-  if (typeof process.getuid === "function" && st.uid !== process.getuid()) return W5.otherUser(dir);
-  if (st.mode & 63) return W5.openToOthers(dir);
+  const W6 = words(STANDINGS);
+  if (!st.isDirectory()) return W6.notDir(dir);
+  if (typeof process.getuid === "function" && st.uid !== process.getuid()) return W6.otherUser(dir);
+  if (st.mode & 63) return W6.openToOthers(dir);
   return null;
 }
 var keyFilePathOf = (authDir, key3) => join2(standingsDirOf(authDir), `${hashOf(key3)}.key`);
@@ -2498,22 +2525,22 @@ function addressedMine(frame) {
 }
 var quote = (s) => s ? words(CASE_LINE).quote(s) : "";
 function formOf(fields) {
-  const W5 = words(ASK);
+  const W6 = words(ASK);
   const form = str(fields.form);
-  if (form === "yes_no") return W5.yesNo();
-  if (form === "free") return W5.free();
+  if (form === "yes_no") return W6.yesNo();
+  if (form === "free") return W6.free();
   if (form !== "choice" || !Array.isArray(fields.options)) return "";
   const options = fields.options.map((o) => {
     const x = obj(o);
     const ctx = str(x.context);
     return `${str(x.id)} ${quote(str(x.label))}${ctx ? ` (${ctx})` : ""}`;
   }).join(", ");
-  return W5.choice(need(options));
+  return W6.choice(need(options));
 }
 function askValues(kind2, line, fields) {
   if (kind2 !== "ask")
     return { reply: [str(fields.choice), quote(str(line.done))].filter(Boolean).join("; ") };
-  const W5 = words(ASK);
+  const W6 = words(ASK);
   const to = toOf(fields);
   const k = obj(to.karta);
   const seat2 = addresseeOf(to.standing);
@@ -2521,17 +2548,17 @@ function askValues(kind2, line, fields) {
   const rec7 = obj(fields.recommendation);
   return {
     to: str(k.name) || (str(k.seq) ? `#${str(k.seq)}` : ""),
-    to_place: place ? W5.place(need(place)) : "",
+    to_place: place ? W6.place(need(place)) : "",
     form: formOf(fields),
-    advice: str(rec7.option) || str(rec7.why) ? W5.advice(need(str(rec7.option) || "—"), opt(" — ", rec7.why)) : ""
+    advice: str(rec7.option) || str(rec7.why) ? W6.advice(need(str(rec7.option) || "—"), opt(" — ", rec7.why)) : ""
   };
 }
 function askText(kind2, cause, v) {
-  const W5 = words(ASK);
+  const W6 = words(ASK);
   const invite = cause ? pick(INVITE_CAUSES, cause) : void 0;
-  if (invite) return W5[invite](need(v.who), need(v.standing));
+  if (invite) return W6[invite](need(v.who), need(v.standing));
   if (kind2 === "progress" && str(v.withdraws))
-    return W5.withdrawn(
+    return W6.withdrawn(
       need(v.withdraws),
       need(v.key),
       need(v.done),
@@ -2539,7 +2566,7 @@ function askText(kind2, cause, v) {
       need(v.author)
     );
   if (kind2 === "ask")
-    return W5.ask(
+    return W6.ask(
       need(v.author),
       need(v.to),
       opt(" ", v.to_place),
@@ -2548,8 +2575,8 @@ function askText(kind2, cause, v) {
       opt("; ", v.form),
       opt("; ", v.advice)
     );
-  if (kind2 === "answer") return W5.answer(need(v.author), need(v.refers_to), need(v.reply));
-  if (kind2 === "ack") return W5.ack(need(v.refers_to), opt(": ", v.reply), need(v.author));
+  if (kind2 === "answer") return W6.answer(need(v.author), need(v.refers_to), need(v.reply));
+  if (kind2 === "ack") return W6.ack(need(v.refers_to), opt(": ", v.reply), need(v.author));
   return void 0;
 }
 
@@ -2624,6 +2651,15 @@ var processAsks = {
   keys: () => kept
 };
 
+// js/shared/errand.ts
+function errandOf(frame) {
+  const errand = obj(frame.errand);
+  const line = obj(frame.line);
+  if (line.kind !== "progress" || !/^(ok|bad)$/.test(str(line.verdict))) return "";
+  return seatIs(frame, errand.asker) === true ? str(errand.ask) : "";
+}
+var leftToMe = (frame) => frame.event_kind === "room.left" && seatIs(frame, frame.left_alone) === true;
+
 // js/shared/on-behalf.ts
 var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function personTag(user) {
@@ -2649,11 +2685,11 @@ function signOf(frame) {
 var personOf = (sign) => sign.handle || sign.name;
 var signKey = (sign) => sign ? JSON.stringify([sign.id || sign.handle, sign.relays]) : "";
 function signedAuthor(sign, seat2, relayed) {
-  const W5 = words(ROOM);
+  const W6 = words(ROOM);
   const who = personOf(sign);
-  if (!relayed) return W5.onBehalf(seat2 || "?", who);
-  const person = who ? `${who} (${W5.whoHuman("")})` : W5.noHandle();
-  return `${person}${W5.forwardedBy(seat2 || "?")}`;
+  if (!relayed) return W6.onBehalf(seat2 || "?", who);
+  const person = who ? `${who} (${W6.whoHuman("")})` : W6.noHandle();
+  return `${person}${W6.forwardedBy(seat2 || "?")}`;
 }
 
 // js/shared/room-kinds.ts
@@ -2714,53 +2750,56 @@ function whoOf(fields) {
   return str(st.standing) || str(st.name) || str(ka.name);
 }
 function kindText(kind2, v, f, pending2, aborted) {
-  const W5 = words(ROOM);
+  const W6 = words(ROOM);
   const n2 = (k) => need(v[k]);
   const lapsed = obj(obj(f.line).author).kind === "platform";
-  if (pending2) return W5.saidPending(n2("author"));
-  if (aborted) return lapsed ? W5.bodyLapsed(n2("refers_to")) : W5.bodyAborted(n2("refers_to"));
+  if (pending2) return W6.saidPending(n2("author"));
+  if (aborted) return lapsed ? W6.bodyLapsed(n2("refers_to")) : W6.bodyAborted(n2("refers_to"));
   if (kind2 === "auto")
-    return pick(words(ROOM_AUTO), str(v.code))?.(n2("room")) ?? W5.auto(n2("code"), n2("room"));
+    return pick(words(ROOM_AUTO), str(v.code))?.(n2("room")) ?? W6.auto(n2("code"), n2("room"));
   const ask3 = askText(kind2, str(v.cause), v);
   if (ask3 !== void 0) return ask3;
   const reasoning = opt("; ", v.reasoning);
   const op = kind2 === "node" ? pick(NODE_OPS, str(v.op)) : void 0;
-  if (op) return W5[op](n2("seq"), n2("name"), reasoning);
+  if (op) return W6[op](n2("seq"), n2("name"), reasoning);
   switch (kind2) {
     case "said":
-      return W5.said(n2("author"));
+      return W6.said(n2("author"));
     case "body":
-      return W5.body(n2("refers_to"), n2("author"));
+      return W6.body(n2("refers_to"), n2("author"));
     case "closing":
-      return W5.closing(n2("author"), n2("ends_at"), str(v.evidence));
+      return W6.closing(n2("author"), n2("ends_at"), str(v.evidence));
     case "closed":
-      return W5.closed(n2("reason"));
+      return W6.closed(n2("reason"));
     case "objection":
-      return W5.objection(n2("author"), n2("reason"));
+      return W6.objection(n2("author"), n2("reason"));
     case "late_objection":
-      return W5.lateObjection(n2("author"));
-    case "progress":
-      return W5.progress(n2("key"), n2("done"), n2("verdict"), opt(" — ", v.note), n2("author"));
+      return W6.lateObjection(n2("author"));
+    case "progress": {
+      const errand = errandOf(f);
+      const said2 = W6.progress(n2("key"), n2("done"), n2("verdict"), opt(" — ", v.note), n2("author"));
+      return errand ? W6.errand(errand, str(obj(f.line).verdict)) + said2 : said2;
+    }
     case "opened":
-      return W5.opened(n2("author"));
+      return W6.opened(n2("author"));
     case "joined":
-      return W5.joined(n2("who"));
+      return W6.joined(n2("who"));
     case "left":
-      return W5.left(n2("who"), str(v.reason));
+      return W6.left(n2("who"), str(v.reason)) + (leftToMe(f) ? W6.leftToYou() : "");
     case "invite":
-      return W5.invite(n2("author"), n2("who"));
+      return W6.invite(n2("author"), n2("who"));
     case "withdraw":
-      return W5.withdraw(n2("author"));
+      return W6.withdraw(n2("author"));
     case "retract":
-      return W5.retract(n2("author"), n2("refers_to"), v.after_ack === true);
+      return W6.retract(n2("author"), n2("refers_to"), v.after_ack === true);
     case "node":
-      return W5.node(n2("seq"), n2("name"), n2("realm"), reasoning);
+      return W6.node(n2("seq"), n2("name"), n2("realm"), reasoning);
     case "link":
-      return W5.link(n2("room"), n2("rel"));
+      return W6.link(n2("room"), n2("rel"));
     case "taken":
-      return W5.taken(n2("refers_to"));
+      return W6.taken(n2("refers_to"));
     case "refused":
-      return W5.refused(n2("refers_to"), str(v.reason) || str(f.reason) || "?");
+      return W6.refused(n2("refers_to"), str(v.reason) || str(f.reason) || "?");
     default:
       return "";
   }
@@ -2815,14 +2854,14 @@ function roomKind(frame) {
     // Observed on the wire (#5893 §4.2, case №1010 [8]): line.fields.after_ack.
     after_ack: fields.after_ack === true
   };
-  const W5 = words(ROOM);
+  const W6 = words(ROOM);
   const rule = RULES[kind2];
   const author = str(values.author);
   if (!rule)
     return {
       kind: kind2,
       rule: "batch",
-      words: W5.unknown(need(kind2)),
+      words: W6.unknown(need(kind2)),
       author,
       phase: null,
       known: false
@@ -2837,7 +2876,7 @@ function roomKind(frame) {
     const id = need(counts ? values.entry_id : values.refers_to);
     const by = need(values.author);
     const addressee = need(to.label);
-    const run2 = (n2) => n2 === 0 ? W5.asideBody(by, addressee, id) : n2 > 1 ? W5.asideRun(by, addressee, W5.messages(n2), id) : W5.aside(by, addressee, id);
+    const run2 = (n2) => n2 === 0 ? W6.asideBody(by, addressee, id) : n2 > 1 ? W6.asideRun(by, addressee, W6.messages(n2), id) : W6.aside(by, addressee, id);
     const aside = { pair, counts, run: run2 };
     const words3 = run2(counts ? 1 : 0);
     return { kind: kind2, rule: "batch", words: words3, author, phase: null, known: true, aside };
@@ -2849,7 +2888,7 @@ function roomKind(frame) {
     const may = Array.isArray(fields.may_object) ? fields.may_object.map((m) => typeof m === "string" ? m : str(obj(m).id)) : [];
     const myId = str(f.to_standing_id);
     const mayI = !!myId && may.includes(myId);
-    text5 += "; " + (mayI ? W5.closingMay(need(values.entry_id)) : W5.closingNot());
+    text5 += "; " + (mayI ? W6.closingMay(need(values.entry_id)) : W6.closingNot());
   }
   const stack = rule === "stack" ? f.stack === "defer" ? "batch" : "interrupt" : rule === "mine" ? inviteMine(f) ? "interrupt" : "batch" : rule === "addressed" ? addressedMine(f) ? "interrupt" : "batch" : rule;
   const phase = pending2 ? "pending" : aborted ? "aborted" : null;
@@ -2864,6 +2903,7 @@ function roomKind(frame) {
     known: true
   };
 }
+var launchStep = (frame) => frame?.event_kind === "room.taken" || frame?.event_kind === "room.joined";
 var byKind = (frame) => roomKind(frame) !== null;
 function deferredDirect(frame) {
   return !!frame && isDirectWord(frame) && (frame.origin ?? classifyOrigin(frame)) !== "human" && typeof frame.body === "string" && /^\[stack:defer\]\r?\n/.test(frame.body);
@@ -2962,6 +3002,8 @@ function addressedToMine(frame) {
   }
   const closed = rk && ASK_CLOSERS.has(rk.kind) ? askMemory(f) : "";
   if (ownRecord(frame)) return false;
+  if (launchStep(frame)) return false;
+  if (rk && (errandOf(f) || leftToMe(f))) return true;
   const seat2 = rk ? seatOf(frame, rk.kind) : null;
   if (rk?.kind === "body") {
     const word2 = obj(f.word);
@@ -3207,13 +3249,13 @@ function repeatedKeys(text5) {
   let block = null;
   for (const line of f ? f.lines.slice(1, f.end) : []) {
     const kv = PAIR.exec(line);
-    const at3 = line.search(/\S/);
-    if (!kv || line[at3] === "-") continue;
+    const at4 = line.search(/\S/);
+    if (!kv || line[at4] === "-") continue;
     const name = unquote(kv[1]);
-    if (at3 === 0) block = TOP.test(line) ? { root: name, at: -1 } : null;
-    else if (!block || block.at >= 0 && block.at !== at3) continue;
-    else block.at = at3;
-    const key3 = at3 === 0 ? name : `${block?.root}.${name}`;
+    if (at4 === 0) block = TOP.test(line) ? { root: name, at: -1 } : null;
+    else if (!block || block.at >= 0 && block.at !== at4) continue;
+    else block.at = at4;
+    const key3 = at4 === 0 ? name : `${block?.root}.${name}`;
     (seen2.has(key3) ? twice : seen2).add(key3);
   }
   return [...twice];
@@ -3275,12 +3317,12 @@ function isOnboardMuted(dir, authDir = authDirFromEnv(), file4 = COVER.registryF
   if (store.muteAll === true) return true;
   const muted = store.muted;
   if (!muted) return false;
-  let at3 = canonFolder(dir);
+  let at4 = canonFolder(dir);
   for (; ; ) {
-    if (muted[at3] === true) return true;
-    const up = dirname(at3);
-    if (up === at3) return false;
-    at3 = up;
+    if (muted[at4] === true) return true;
+    const up = dirname(at4);
+    if (up === at4) return false;
+    at4 = up;
   }
 }
 function recordCoverMigrationNotice(dir, dropped, authDir = authDirFromEnv(), file4 = COVER.registryFile) {
@@ -3361,24 +3403,24 @@ function findBindingUpwardOnly(dir, cover = COVER, authDir, ceiling, beforeStep)
   const start = resolve5(dir);
   const stop = ceiling ? resolve5(ceiling) : null;
   const home = resolve5(homedir2());
-  let at3 = start;
+  let at4 = start;
   for (; ; ) {
-    if (!stop && at3 !== start && (at3 === home || at3 === dirname2(at3))) return null;
-    beforeStep?.(at3, Boolean(stop || at3 === start));
-    const hit = readDirectBindingOnly(at3, cover, authDir);
+    if (!stop && at4 !== start && (at4 === home || at4 === dirname2(at4))) return null;
+    beforeStep?.(at4, Boolean(stop || at4 === start));
+    const hit = readDirectBindingOnly(at4, cover, authDir);
     if (hit) {
-      const rel = at3 === start ? "" : relative(at3, start).split(sep).join("/");
+      const rel = at4 === start ? "" : relative(at4, start).split(sep).join("/");
       return {
-        dir: at3,
+        dir: at4,
         source: hit.source,
         data: hit.data,
         ...rel ? { inheritedSubpath: rel } : {}
       };
     }
-    if (stop && at3 === stop) return null;
-    const up = dirname2(at3);
-    if (up === at3) return null;
-    at3 = up;
+    if (stop && at4 === stop) return null;
+    const up = dirname2(at4);
+    if (up === at4) return null;
+    at4 = up;
   }
 }
 
@@ -3556,8 +3598,8 @@ function readDirectBinding(dir, cover = COVER, authDir) {
   return readDirectBindingOnly(dir, cover, authDir);
 }
 function findBindingUpward(dir, cover = COVER, authDir, ceiling) {
-  return findBindingUpwardOnly(dir, cover, authDir, ceiling, (at3, canMigrate) => {
-    if (canMigrate) migrateLegacyCover(at3, cover, authDir);
+  return findBindingUpwardOnly(dir, cover, authDir, ceiling, (at4, canMigrate) => {
+    if (canMigrate) migrateLegacyCover(at4, cover, authDir);
   });
 }
 function writeBindingFile(dir, data, bindingFile = COVER.bindingFile) {
@@ -3849,9 +3891,9 @@ var HoldOffError = class extends Error {
 };
 var DeadGrantError = class extends Error {
   settled;
-  constructor(message, settled = false) {
+  constructor(message, settled2 = false) {
     super(message);
-    this.settled = settled;
+    this.settled = settled2;
   }
 };
 var CLOSED = /* @__PURE__ */ new Set(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]);
@@ -4440,6 +4482,8 @@ var COMPACT_COUNTS_CAPABILITY = "compact-counts";
 var COMPACT_COUNTS = { [COMPACT_COUNTS_CAPABILITY]: { version: 1 } };
 var format = scoped(() => ({ compact: true }));
 var compactCounts = () => format.compact;
+var layout = scoped(() => ({ on: false }));
+var sectionsLayout = () => layout.on;
 
 // js/shared/keyfold.ts
 var rec2 = (v) => v && typeof v === "object" ? v : {};
@@ -4454,12 +4498,12 @@ function superseded(frames) {
     if (line.kind !== "progress" || !key3 || line.verdict === "bad" || addressedToMine(f)) return;
     const k = `${idOf2(rec2(r.room).id) || idOf2(rec2(r.room).seq)}|${key3}`;
     const e = Number(r.entry_id ?? line.entry_id);
-    const at3 = Number.isFinite(e) ? e : i;
+    const at4 = Number.isFinite(e) ? e : i;
     const was = last.get(k);
-    if (!was) return void last.set(k, { frame: f, at: at3 });
-    if (at3 >= was.at) {
+    if (!was) return void last.set(k, { frame: f, at: at4 });
+    if (at4 >= was.at) {
       out2.add(was.frame);
-      last.set(k, { frame: f, at: at3 });
+      last.set(k, { frame: f, at: at4 });
     } else out2.add(f);
   });
   return out2;
@@ -4487,17 +4531,17 @@ function card(value) {
   const r = rec(c.room);
   const a = rec(c.asker);
   const [id, num2, realm] = [text2(r.id), number(r.number), text2(r.realm)];
-  const [entry, key3, at3] = [number(c.entry_id), text2(c.key), timestamp(c.asked_at)];
+  const [entry, key3, at4] = [number(c.entry_id), text2(c.key), timestamp(c.asked_at)];
   const standing_id = orNull(a.standing_id, text2);
   const standing2 = orNull(a.standing, text2);
   const karta_seq = orNull(a.karta_seq, number);
-  if (!id || !num2 || !realm || !entry || !key3 || !at3 || c.asker !== a) return null;
+  if (!id || !num2 || !realm || !entry || !key3 || !at4 || c.asker !== a) return null;
   if (standing_id === void 0 || standing2 === void 0 || karta_seq === void 0) return null;
   return {
     room: { id, number: num2, realm },
     entry_id: entry,
     key: key3,
-    asked_at: at3,
+    asked_at: at4,
     asker: { standing_id, standing: standing2, karta_seq }
   };
 }
@@ -4512,10 +4556,10 @@ function itemsOf(v) {
 function openCards(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const v = value;
-  const { count, oldest_at: at3 } = v;
+  const { count, oldest_at: at4 } = v;
   if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) return null;
-  if (count === 0) return at3 === null ? { count, oldest_at: null, ...itemsOf(v) } : null;
-  const oldest = timestamp(at3);
+  if (count === 0) return at4 === null ? { count, oldest_at: null, ...itemsOf(v) } : null;
+  const oldest = timestamp(at4);
   return oldest ? { count, oldest_at: oldest, ...itemsOf(v) } : null;
 }
 var openCardsText = (frame) => {
@@ -4545,6 +4589,175 @@ ${text5}
 `.includes(`
 ${cards}
 `);
+
+// js/shared/frame-layout.ts
+var W = () => words(FRAME_LAYOUT);
+var CAPS = [Infinity, 4e3, 2e3, 1e3, 500, 250];
+var WAKE_CHARS = 16e3;
+function entryOf(frame) {
+  const n2 = Number(frame.entry_id ?? obj(frame.line).entry_id);
+  return Number.isSafeInteger(n2) && n2 > 0 ? n2 : null;
+}
+function recordId(frame) {
+  const room = obj(frame.room);
+  const id = str(room.id) || `${str(room.realm)}|${str(room.seq)}`;
+  const entry = entryOf(frame);
+  return caseOf(frame) && entry !== null ? `${id}|${entry}` : "";
+}
+function uniqueFrames(all2) {
+  const by = /* @__PURE__ */ new Map();
+  splitBatch(all2, Infinity, () => false).kept.forEach((f, i) => {
+    const key3 = recordId(f) || str(f.id) || `?${i}`;
+    const was = by.get(key3);
+    if (!was || addressedToMine(f) || !addressedToMine(was)) by.set(key3, f);
+  });
+  return [...by.values()];
+}
+var at = (f) => typeof f.received_at === "string" ? f.received_at : "";
+function freshestCards(frames) {
+  return frames.filter((f) => f.my_open_cards !== void 0).reduce((a, f) => a && at(a) > at(f) ? a : f, null);
+}
+var isCard = (c, f) => {
+  const room = obj(f.room);
+  return c.entry_id === entryOf(f) && (str(room.id) ? c.room.id === str(room.id) : String(c.room.number) === str(room.seq));
+};
+function settled(f, cards) {
+  if (!cards || cards.count > 0 && cards.items?.length !== cards.count) return false;
+  return !(cards.items ?? []).some((c) => isCard(c, f));
+}
+var SPOKEN = /* @__PURE__ */ new Set(["said", "body", "ask", "answer", "ack", "retract", "objection"]);
+function urgent(f, cards) {
+  const kind2 = roomKind(f)?.kind;
+  if (kind2 === "ask") return !settled(f, cards);
+  if ((f.origin ?? classifyOrigin(f)) === "human") return !kind2 || SPOKEN.has(kind2);
+  return isLifeCheck(f);
+}
+function seatOf2(frames) {
+  const first = (read4) => frames.map(read4).find(Boolean) ?? "";
+  return {
+    realm: first((f) => str(f.realm)) || first((f) => str(obj(f.room).realm)),
+    place: first((f) => str(f.to_standing)),
+    karta: first((f) => str(f.karta_seq))
+  };
+}
+var sameRealm = (a, b) => a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
+function headOf(seat2) {
+  const place = [seat2.place, seat2.karta && `(#${seat2.karta})`].filter(Boolean).join(" ");
+  const parts2 = [seat2.realm, place].filter(Boolean);
+  return parts2.length ? `${LAYOUT_HEAD}${parts2.join(" · ")}]` : "";
+}
+function cutText(text5, cap, since) {
+  const chars = [...text5];
+  if (chars.length <= cap) return text5;
+  return chars.slice(0, cap).join("").trimEnd() + W().cut(chars.length - cap, since);
+}
+function byCase(frames) {
+  const by = /* @__PURE__ */ new Map();
+  for (const f of frames) {
+    const c = caseOf(f);
+    if (!c) continue;
+    const key3 = JSON.stringify([c.realm, c.room]);
+    by.set(key3, [...by.get(key3) ?? [], f]);
+  }
+  return [...by.values()].map((g2) => g2.sort((a, b) => (entryOf(a) ?? 0) - (entryOf(b) ?? 0)));
+}
+function vimarshaLine(f) {
+  const b = obj(f.body);
+  const [realm, seq2] = JSON.parse(graphInboxKey(f));
+  const version = Number(b.vimarsha_version);
+  return W().vimarsha({
+    seq: seq2,
+    realm,
+    version: Number.isSafeInteger(version) && version > 0 ? version : null,
+    name: str(b.vimarsha_name) || str(b.name),
+    posed: b.event_kind === "posed_to"
+  });
+}
+function cardLines(carrier, shown, realm) {
+  if (!carrier) return openCardsText({});
+  const cards = openCards(carrier.my_open_cards);
+  if (!cards) return openCardsText(carrier);
+  if (!cards.count) return "";
+  const items = cards.items?.filter((c) => !shown.some((f) => isCard(c, f)));
+  const text5 = openCardsText({
+    ...carrier,
+    my_open_cards: { ...cards, ...items ? { items } : {} }
+  });
+  return realm ? text5.replaceAll(caseRealm("", realm), "") : text5;
+}
+function layoutText(all2, o = {}) {
+  const frames = uniqueFrames(all2.filter((f) => f.type !== "hello"));
+  const given2 = new Set(o.cards ?? []);
+  const carrier = freshestCards([...all2.filter((f) => !given2.has(f)), ...given2]);
+  if (!frames.length) {
+    if (!carrier) return "";
+    const open = cardLines(carrier, [], seatOf2(all2).realm);
+    return open && [headOf(seatOf2(all2)), open].filter(Boolean).join("\n\n");
+  }
+  const cards = carrier ? openCards(carrier.my_open_cards) : null;
+  const seat2 = seatOf2(all2);
+  const graph = frames.filter(isGraphInbox);
+  const mine = frames.filter((f) => !isGraphInbox(f) && addressedToMine(f));
+  const rest = frames.filter((f) => !isGraphInbox(f) && !mine.includes(f));
+  const top = mine.filter((f) => urgent(f, cards));
+  const groups = byCase(frames);
+  const label = (f) => {
+    const c = caseOf(f);
+    const own = !c?.realm || sameRealm(c.realm, seat2.realm);
+    return caseRealm(words(ROOM).case(need(c?.room)), own ? "" : c?.realm);
+  };
+  const windowOf = (f) => {
+    const entries2 = (groups.find((g2) => g2.includes(f)) ?? []).flatMap((x) => entryOf(x) ?? []);
+    const [min, max] = [Math.min(...entries2), Math.max(...entries2)];
+    return entries2.length && min !== max ? ` [${min}..${max}]` : "";
+  };
+  const render = (cap) => {
+    const introduced = /* @__PURE__ */ new Set();
+    const record2 = (f) => {
+      const entry = entryOf(f);
+      const text6 = cutText(recordText(f), cap, entry === null ? null : entry - 1);
+      const gone = roomKind(f)?.kind === "ask" && !top.includes(f);
+      return gone ? `${text6} ${W().askSettled()}` : text6;
+    };
+    const section = (title, part) => {
+      if (!part.length) return "";
+      const cases = byCase(part).map((g2) => {
+        const name = label(g2[0]);
+        const zachin = caseOf(g2[0])?.zachin;
+        const first = !introduced.has(name);
+        introduced.add(name);
+        const head = first ? `${name}${zachin ? ` «${zachin}»` : ""}${windowOf(g2[0])}` : name;
+        return [...first || groups.length > 1 ? [head] : [], ...g2.map(record2)].join("\n");
+      });
+      return [title, ...part.filter((f) => !caseOf(f)).map(record2), ...cases].join("\n");
+    };
+    const quiet2 = byCase(rest).map((g2) => {
+      const entries2 = g2.flatMap((f) => entryOf(f) ?? []);
+      const since = entries2.length ? Math.min(...entries2) - 1 : null;
+      const n2 = g2.length - superseded(g2).size;
+      return W().backgroundCase(label(g2[0]), n2, since) + g2.map(closingOf).join("");
+    });
+    return [
+      headOf(seat2),
+      section(W().urgent(), top),
+      section(
+        W().yours(),
+        mine.filter((f) => !top.includes(f))
+      ),
+      [
+        ...quiet2.length ? [W().background(quiet2.join(", "))] : [],
+        ...graph.map(vimarshaLine)
+      ].join("\n"),
+      cardLines(carrier, top, seat2.realm)
+    ].filter(Boolean).join("\n\n");
+  };
+  let text5 = "";
+  for (const cap of CAPS) {
+    text5 = render(cap);
+    if (text5.length <= (o.maxChars ?? Infinity)) break;
+  }
+  return text5;
+}
 
 // js/shared/hints.ts
 var str2 = (v) => typeof v === "string" ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : "";
@@ -4583,15 +4796,15 @@ function seal(body) {
 function hintsText(hints, repeats = /* @__PURE__ */ new Set(), stamp = "") {
   const by = new Map(hints.map((h) => [h.id, h]));
   if (!by.size) return "";
-  const W5 = words(HINTS);
+  const W6 = words(HINTS);
   const lines = [];
   for (const h of by.values()) {
     lines.push(`— ${hintLine(h, repeats.has(h.id))}`);
-    if (h.nodes.length && !/#\d/.test(h.text)) lines.push(W5.nodes(h.nodes.map(node).join(", ")));
+    if (h.nodes.length && !/#\d/.test(h.text)) lines.push(W6.nodes(h.nodes.map(node).join(", ")));
   }
   const body = lines.join("\n");
   const mark = /^[0-9a-f]{1,8}$/.test(stamp) ? `${stamp}-` : "";
-  return `${W5.head()} ⟨${mark}${seal(mark + body)}⟩
+  return `${W6.head()} ⟨${mark}${seal(mark + body)}⟩
 ${body}`;
 }
 var esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -4624,7 +4837,7 @@ function takesHints(line) {
 }
 
 // js/shared/frame-text.ts
-var W = () => words(ROOM);
+var W2 = () => words(ROOM);
 var T2 = () => words(FRAME_TEXT);
 var CAPTION_REPLY = /* @__PURE__ */ new Set(["body", "answer", "ack", "retract", "taken", "refused"]);
 var rec3 = (v) => v && typeof v === "object" ? v : {};
@@ -4658,7 +4871,7 @@ var caseKey = (frame) => caseOf(frame)?.room ?? "";
 function caseHead(frame, withZachin, realm) {
   const c = caseOf(frame);
   if (!c) return "";
-  const no = caseRealm(W().case(need(c.room)), c.realm || realm);
+  const no = caseRealm(W2().case(need(c.room)), c.realm || realm);
   return withZachin && c.zachin ? `${no} «${c.zachin}»` : no;
 }
 function userTag(user) {
@@ -4668,20 +4881,20 @@ function userTag(user) {
 function whoOf2(frame, withPlace) {
   const p = frame.provenance ?? {};
   const origin2 = frame.origin ?? classifyOrigin(frame);
-  if (origin2 === "platform") return W().whoPlatform();
+  if (origin2 === "platform") return W2().whoPlatform();
   const sign = signOf(frame);
   if (sign) return signedAuthor(sign, p.from_standing ?? "", sign.relays);
-  if (p.via === "graph" && p.from_karta_seq == null && !p.from_standing) return W().whoGraph();
+  if (p.via === "graph" && p.from_karta_seq == null && !p.from_standing) return W2().whoGraph();
   const place = withPlace && p.from_standing ? ` (${p.from_standing})` : "";
   if (origin2 === "human") {
     const user = typeof p.user === "string" ? p.user.trim().replace(/^@/, "") : "";
     const seat2 = (p.from_standing ?? "").trim();
     const repeats = !!user && !seat2.includes(":") && seat2.replace(/^@/, "") === user;
-    return W().whoHuman(userTag(p.user)) + (repeats ? "" : place);
+    return W2().whoHuman(userTag(p.user)) + (repeats ? "" : place);
   }
   const karta = p.from_karta_seq;
   if (karta == null) return p.from_standing ?? "";
-  return (origin2 === "sibling" ? W().whoSibling : W().whoRole)(need(karta)) + place;
+  return (origin2 === "sibling" ? W2().whoSibling : W2().whoRole)(need(karta)) + place;
 }
 function textOf(frame) {
   const rk = roomKind(frame);
@@ -4693,15 +4906,15 @@ function tail(frame, withReply) {
   const f = frame;
   const parts2 = [];
   const to = idOf3(f.in_reply_to) || idOf3(frame.provenance?.in_reply_to);
-  if (withReply && to) parts2.push(W().replyTo(need(to)));
-  if (frame.stale === true) parts2.push(W().stale());
+  if (withReply && to) parts2.push(W2().replyTo(need(to)));
+  if (frame.stale === true) parts2.push(W2().stale());
   const repeat = cardRepeatText(frame);
   if (repeat) parts2.push(repeat);
   if (typeof frame.body_read === "string" && frame.body_read !== "history")
-    parts2.push(W().bodyRead(need(frame.body_read)));
+    parts2.push(W2().bodyRead(need(frame.body_read)));
   return parts2.length ? `, ${parts2.join(", ")}` : "";
 }
-var markFrame = (text5) => `${FRAME_MARK} ${text5}`;
+var markFrame = (text5) => text5.startsWith(LAYOUT_HEAD) ? text5 : `${FRAME_MARK} ${text5}`;
 function directWordReply(frame, origin2) {
   if (!isDirectWord({ ...frame, origin: origin2 })) return "";
   const person = origin2 === "human";
@@ -4724,6 +4937,7 @@ function frameToText(frame, raw, withCase = true, realm) {
   return hasCards(text5, cards) ? text5 : `${text5}
 ${cards}`;
 }
+var recordText = (frame) => frameText(frame, JSON.stringify(frame), false);
 function frameText(frame, raw, withCase, realm) {
   if (!frame) return raw;
   const notice = clockNoticeText(frame);
@@ -4737,7 +4951,7 @@ function frameText(frame, raw, withCase, realm) {
     const rk = roomKind(frame);
     const line = rec3(f.line);
     const entry = idOf3(f.entry_id) || idOf3(line.entry_id);
-    const words3 = rk ? rk.words : W().legacy(need(f.kind), typeof f.stack === "string" ? f.stack : "");
+    const words3 = rk ? rk.words : W2().legacy(need(f.kind), typeof f.stack === "string" ? f.stack : "");
     const author = rk?.author && !words3.includes(rk.author) ? rk.author : "";
     const who = rk || origin2 === "platform" ? "" : whoOf2(frame, false);
     const by = [author, who].filter(Boolean).join(", ");
@@ -4788,6 +5002,7 @@ function foldAsides(frames) {
   });
   return out2;
 }
+var frameIn = (s) => s.frame;
 function batchShown(frames) {
   const seen2 = /* @__PURE__ */ new Set();
   return frames.flatMap((f) => {
@@ -4810,6 +5025,10 @@ function underCounts(counted, shown, incomplete2 = false, cardFrames = [
   ...counted,
   ...shown.map((s) => s.frame).filter((f) => !counted.includes(f))
 ]) {
+  if (sectionsLayout()) {
+    const frames = [...counted, ...shown.map(frameIn)];
+    return [layoutText(frames, { cards: cardFrames, maxChars: WAKE_CHARS })];
+  }
   const lines = groupedCounts(counted, shown, incomplete2);
   const cards = cardsIn(cardFrames);
   return cards && !lines.some((line) => hasCards(line, cards)) ? [...lines, cards] : lines;
@@ -4833,6 +5052,7 @@ function groupedCounts(counted, shown, incomplete2) {
   return [...groups.flatMap((g2) => [countText(g2, true), ...under(g2)]), `${pointer}.`, ...rest()];
 }
 function countsWithShown(counted, shown) {
+  if (sectionsLayout()) return [layoutText([...counted, ...shown.map(frameIn)])];
   const asCount = shown.filter((s) => caseOf(s.frame) && !addressedToMine(s.frame));
   const lines = shown.filter((s) => !asCount.includes(s));
   const all2 = [...counted, ...asCount.map((s) => s.frame).filter((f) => !counted.includes(f))];
@@ -4906,8 +5126,15 @@ function batchPointer(frames) {
   );
 }
 
+// js/shared/wakeparts.ts
+function wakePartsText(parts2) {
+  const frames = parts2.flatMap((p) => p.frames);
+  const text5 = layoutText(frames, { maxChars: WAKE_CHARS });
+  return [text5, ...parts2.flatMap((p) => p.raw)].filter(Boolean).join("\n\n");
+}
+
 // js/shared/wake.ts
-var W2 = () => words(WATCHDOG);
+var W3 = () => words(WATCHDOG);
 function frameId(ev) {
   const id = ev.frame?.id;
   return typeof id === "string" && id ? id : `raw:${createHash4("sha256").update(ev.raw ?? "").digest("hex").slice(0, 16)}`;
@@ -4961,12 +5188,12 @@ var WakeFeed = class {
     const type = ev.frame?.type;
     if (type !== "message") {
       if (type === "hello" && ev.frame) this.sink.note(openCardsText(ev.frame));
-      return this.sink.note(W2().notWakeup(type));
+      return this.sink.note(W3().notWakeup(type));
     }
     const id = frameId(ev);
     const f = ev.frame ?? null;
     if (!ev.batch) {
-      if (this.has(id)) return this.sink.note(W2().seenEarlier(id));
+      if (this.has(id)) return this.sink.note(W3().seenEarlier(id));
       const raw = ev.raw ?? "";
       const one = f ? [{ frame: f, text: (w) => frameToText(f, raw, w) }] : [];
       return this.deliver(this.riders.splice(0), one, [id], f ? null : raw);
@@ -4978,7 +5205,7 @@ var WakeFeed = class {
       this.fresh = false;
     }
     if (f) this.batch.push(f);
-    if (this.has(id)) this.sink.note(W2().seenEarlier(id));
+    if (this.has(id)) this.sink.note(W3().seenEarlier(id));
     else {
       this.fresh = true;
       if (ev.batch.folded) this.folded.push(id);
@@ -4995,7 +5222,7 @@ var WakeFeed = class {
     if (!this.fresh) this.head = false;
     if (!this.block.shown.length) {
       this.hold();
-      return this.sink.note(W2().unaddressed());
+      return this.sink.note(W3().unaddressed());
     }
     const groups = [...this.riders.splice(0), ...this.head ? [this.batch] : []];
     this.head = false;
@@ -5031,19 +5258,22 @@ var WakeFeed = class {
   flush() {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    const byCase = /* @__PURE__ */ new Map();
+    const byCase2 = /* @__PURE__ */ new Map();
     for (const { frame } of this.pendingShown) {
       const room = frame.room;
       const number2 = room?.seq ?? room?.id;
       if (number2 == null) continue;
       const key3 = JSON.stringify([room?.realm ?? frame.realm ?? "", number2]);
-      const group = byCase.get(key3) ?? [];
+      const group = byCase2.get(key3) ?? [];
       group.push(frame);
-      byCase.set(key3, group);
+      byCase2.set(key3, group);
     }
     const counted = new Set(this.pendingGroups.flat());
-    for (const group of byCase.values())
+    for (const group of byCase2.values())
       if (group.length > 1) this.pendingGroups.push(group.filter((frame) => !counted.has(frame)));
+    const shown = this.pendingShown.map((s) => s.frame);
+    const waiting = this.pendingGroups.flat().filter((f) => shown.includes(f) || !eventIn(f, (k) => this.seen.has(k)));
+    const parts2 = { frames: [.../* @__PURE__ */ new Set([...waiting, ...shown])], raw: this.pendingRaw };
     const lines = [
       ...heldText(this.pendingGroups, (k) => this.seen.has(k), this.pendingShown),
       ...this.pendingRaw
@@ -5061,7 +5291,7 @@ var WakeFeed = class {
     };
     let res;
     try {
-      res = this.sink.deliver(lines, ids);
+      res = this.sink.deliver(lines, ids, parts2);
     } catch {
       res = false;
     }
@@ -5094,7 +5324,6 @@ var WakeFeed = class {
     this.fresh = false;
   }
 };
-var wakeText = (lines) => lines.join("\n");
 
 // js/bridge/bbcli.ts
 import { isAbsolute as isAbsolute2, resolve as resolve7 } from "node:path";
@@ -5269,7 +5498,7 @@ function logBatch(kind2, seat2, frames) {
 // js/bridge/backlog.ts
 var BACKLOG_MS = Number(process.env[envName("BRIDGE_BACKLOG_MS")]) || 1500;
 var BACKLOG_KEEP = 20;
-var at = (f) => typeof f.received_at === "string" ? f.received_at : "";
+var at2 = (f) => typeof f.received_at === "string" ? f.received_at : "";
 var Backlog = class {
   /** Shows the first BACKLOG_KEEP, marks all as given (graph @nks/nks-dev, node #5831). */
   all = [];
@@ -5324,7 +5553,7 @@ var Backlog = class {
     this.timer = null;
     const all2 = this.all.splice(0);
     const { shown, kept: kept5, keys } = splitBatch(all2, BACKLOG_KEEP, this.has);
-    const got = shown.sort((a, b) => at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0);
+    const got = shown.sort((a, b) => at2(a) < at2(b) ? -1 : at2(a) > at2(b) ? 1 : 0);
     const count = kept5.length;
     const expected = this.pending;
     this.pending = 0;
@@ -5563,8 +5792,8 @@ function appendJournal(path2, msg) {
     if (!lines.length) return;
     mkdirSync9(CFG.authDir, { recursive: true, mode: 448 });
     rotateJournal(path2, 128e3);
-    const at3 = `${(/* @__PURE__ */ new Date()).toISOString()} pid=${process.pid} ${BUILD}`;
-    appendFileSync2(path2, lines.map((l) => `${at3} ${l}
+    const at4 = `${(/* @__PURE__ */ new Date()).toISOString()} pid=${process.pid} ${BUILD}`;
+    appendFileSync2(path2, lines.map((l) => `${at4} ${l}
 `).join(""), { mode: 384 });
   } catch {
   }
@@ -5908,7 +6137,7 @@ function realmRelation(a, b) {
   if (!resolvedRealm(x) || !resolvedRealm(y)) return "unknown";
   return canonRealm(x) === canonRealm(y) ? "same" : "other";
 }
-var sameRealm = (a, b) => realmRelation(a, b) === "same";
+var sameRealm2 = (a, b) => realmRelation(a, b) === "same";
 var otherRealm = (a, b) => !!trimmed(a) && !!trimmed(b) && realmRelation(a, b) === "other";
 function learnRealm(alias, canonical) {
   const t = trimmed(alias);
@@ -6142,8 +6371,8 @@ function formerKeysIn(rec7, key3 = "") {
   return [...new Set(all2.filter((k) => typeof k === "string" && k && k !== key3))];
 }
 var S4 = scoped(() => /* @__PURE__ */ new Map());
-function noteStoodAt(key3, at3) {
-  if (typeof at3 === "number") S4.set(key3, at3);
+function noteStoodAt(key3, at4) {
+  if (typeof at4 === "number") S4.set(key3, at4);
 }
 var H2 = scoped(() => ({ session: null }));
 var sessionOfBridge = () => H2.session ?? (envOf(HARNESS_SESSION_ENV)?.trim() || null);
@@ -6176,7 +6405,7 @@ function seatBaseOf(key3) {
   if (base) B.set(key3, base);
   return base ?? null;
 }
-function writeHoldRecord(key3, rec7, paused = false, at3 = Date.now()) {
+function writeHoldRecord(key3, rec7, paused = false, at4 = Date.now()) {
   if (CFG.satellite && !paused) return;
   try {
     const was = onDisk(key3);
@@ -6198,7 +6427,7 @@ function writeHoldRecord(key3, rec7, paused = false, at3 = Date.now()) {
         person_tracked: rec7.person_tracked ?? (was?.url === rec7.url ? was.person_tracked : void 0),
         spawned_for: rec7.spawned_for ?? (was?.url === rec7.url ? was.spawned_for : void 0),
         server: CFG.serverUrl,
-        at: at3
+        at: at4
       }) + "\n"
     );
   } catch (e) {
@@ -6252,7 +6481,7 @@ function dropHoldRecord(key3) {
 var HUMAN_WORDS_KEEP = 200;
 var rec5 = (v) => v && typeof v === "object" ? v : {};
 var idOf4 = (v) => typeof v === "number" || typeof v === "string" && v ? String(v) : "";
-var entryOf = (frame) => {
+var entryOf2 = (frame) => {
   const f = rec5(frame);
   return idOf4(rec5(f.line).entry_id ?? f.entry_id);
 };
@@ -6261,12 +6490,12 @@ var caseOf2 = (frame) => {
   return idOf4(room.id) || idOf4(room.seq);
 };
 var wordKey = (frame, entry) => entry ? numberedKey(frame, `${caseOf2(frame)}|${entry}`) : "";
-var isWordOf = (held2, body, word2) => !!word2 && wordKey(held2, entryOf(held2)) === wordKey(body, word2);
+var isWordOf = (held2, body, word2) => !!word2 && wordKey(held2, entryOf2(held2)) === wordKey(body, word2);
 var HumanWords = class {
   words = /* @__PURE__ */ new Set();
   /** A human word in flight — by its own entry. */
   remember(said2) {
-    const key3 = wordKey(said2, entryOf(said2));
+    const key3 = wordKey(said2, entryOf2(said2));
     if (!key3) return;
     this.words.add(key3);
     const oldest = this.words.values().next();
@@ -6385,7 +6614,7 @@ function batchForWatchdogs(d, raw, frame, emit2) {
   }
   const rk = roomKind(frame);
   const f = rec6(frame);
-  let human = (frame.origin ?? classifyOrigin(frame)) === "human" && !askFromPerson(frame) && !ownRecord(frame) && !(frame.addressed === false && /^room\.clos(ing|ed)$/.test(String(f.event_kind)));
+  let human = (frame.origin ?? classifyOrigin(frame)) === "human" && !askFromPerson(frame) && !launchStep(frame) && !ownRecord(frame) && !(frame.addressed === false && /^room\.clos(ing|ed)$/.test(String(f.event_kind)));
   if (rk?.kind === "said" && rk.phase === "pending" && human)
     d.roomBatch.humanWords.remember(frame);
   if (rk?.kind === "body") {
@@ -7005,7 +7234,9 @@ var TellQueue = class {
     const done2 = (delivered, gone) => {
       for (const one of batch) one.done(delivered, gone);
     };
-    const text5 = batch.map((one) => one.text).filter((t) => t.trim());
+    const laid = batch.flatMap((one) => one.parts ?? []);
+    const words3 = batch.filter((one) => laid.length < 2 || !one.parts).map((one) => one.text);
+    const text5 = [laid.length > 1 ? wakePartsText(laid) : "", ...words3].filter((t) => t.trim());
     const abort = new AbortController();
     const result = bbRun(
       this.bin,
@@ -7074,13 +7305,13 @@ var BbWake = class {
       sink: {
         // A watchdog here (BB plugin or by hand) wakes by its exit: stand down, leave unmarked —
         // also in the grace after it left, where the next one re-arms and meets it in the ring.
-        deliver: (lines) => {
+        deliver: (lines, _ids, parts2) => {
           if (door.clients.size > 0 || this.regain) {
             log(`bb wake: a watchdog listens at ${door.key} — it delivers, no tell`);
             this.deferred = true;
             return false;
           }
-          return lines.length ? this.tell(wakeText(lines)) : true;
+          return lines.length ? this.tell(wakePartsText([parts2]), false, parts2) : true;
         },
         quiet: (ids) => ids.forEach((k) => noteSeen(door.seenPath, k, door.seen)),
         note: (text5) => log(text5)
@@ -7114,11 +7345,12 @@ var BbWake = class {
     if (pending2) void pending2.then(replay2);
     else replay2();
   }
-  tell(text5, terminal = false) {
+  tell(text5, terminal = false, parts2) {
     return new Promise(
       (done2) => this.queue.push({
         owner: this,
         text: text5,
+        ...parts2 ? { parts: parts2 } : {},
         terminal,
         done: (delivered, gone) => {
           if (gone) this.stop(false);
@@ -8869,15 +9101,15 @@ function toldTrim(doing) {
   for (const d of told) if (told.size > MAX) told.delete(d);
 }
 function heardStatus(f) {
-  const W5 = words(STATUS_POST);
+  const W6 = words(STATUS_POST);
   const doing = str4(f.doing);
   const message = str4(f.message) || str4(f.reason);
   let text5;
   if (f.type === "status_trimmed") {
     if (doing && S7.told.delete(doing)) return;
     const max = typeof f.max === "number" && f.max > 0 ? f.max : null;
-    text5 = W5.serverTrimmed(doing, max, message);
-  } else text5 = W5.serverRejected(str4(f.code), message);
+    text5 = W6.serverTrimmed(doing, max, message);
+  } else text5 = W6.serverRejected(str4(f.code), message);
   S7.later = [...S7.later.filter((t) => t !== text5), text5].slice(-MAX);
 }
 
@@ -9357,7 +9589,7 @@ function matchLiveBbRun(a) {
     const cr = canonRealm(a.realm);
     if (cr === "mind" && r.realm !== "mind") return void 0;
     if (cr.startsWith("@") && cr !== r.realm) return void 0;
-    if (!cr.startsWith("@") && !/^r\d+$/i.test(cr) && !sameRealm(a.realm, r.realm) && cr !== r.realm.split("/")[1])
+    if (!cr.startsWith("@") && !/^r\d+$/i.test(cr) && !sameRealm2(a.realm, r.realm) && cr !== r.realm.split("/")[1])
       return void 0;
   }
   return r;
@@ -9450,8 +9682,8 @@ var kept3 = () => Number(process.env[envName("BRIDGE_ASKS_KEPT")]) || 2048;
 var DECIDED = /^(hit|closes):/;
 var loaded = /* @__PURE__ */ new Map();
 function note2(m, k) {
-  const at3 = k.indexOf("=");
-  if (at3 > 0) m.index.set(k.slice(0, at3), k.slice(at3 + 1));
+  const at4 = k.indexOf("=");
+  if (at4 > 0) m.index.set(k.slice(0, at4), k.slice(at4 + 1));
 }
 function load(path2) {
   const m = { set: /* @__PURE__ */ new Set(), index: /* @__PURE__ */ new Map(), room: 0 };
@@ -9467,8 +9699,8 @@ function load(path2) {
 function trim(path2, m) {
   const drop = (k) => {
     m.set.delete(k);
-    const at3 = k.indexOf("=");
-    if (at3 > 0) m.index.delete(k.slice(0, at3));
+    const at4 = k.indexOf("=");
+    if (at4 > 0) m.index.delete(k.slice(0, at4));
   };
   const decided = [...m.set].filter((k) => DECIDED.test(k));
   const closed = [...m.set].filter((k) => k.startsWith("off:"));
@@ -9597,9 +9829,9 @@ function sliceIn(text5) {
   for (const lang2 of LANGS) {
     for (const mark of [STANDARDS_SLICE[lang2].mark(), MIND_SLICE[lang2].mark()]) {
       if (text5.startsWith(mark)) return text5;
-      const at3 = text5.indexOf(`
+      const at4 = text5.indexOf(`
 ${mark}`);
-      if (at3 >= 0 && (best < 0 || at3 < best)) best = at3;
+      if (at4 >= 0 && (best < 0 || at4 < best)) best = at4;
     }
   }
   return best >= 0 ? text5.slice(best + 1) : null;
@@ -9616,13 +9848,13 @@ function noteChannelSession(secret, session) {
 var extras = scoped(() => /* @__PURE__ */ new Map());
 var keyOfPlace = (s) => keyOf(s.realm, s.karta, s.name ?? "");
 var extraPlaces = () => [...extras.values()];
-var extraIn = (realm) => extraPlaces().find((p) => sameRealm(p.standing.realm, realm));
+var extraIn = (realm) => extraPlaces().find((p) => sameRealm2(p.standing.realm, realm));
 function extraOf(realm, karta, name) {
   const p = extraIn(realm);
   return p && String(p.standing.karta) === normKarta(karta) && (p.standing.name ?? "") === normName(name) ? p : void 0;
 }
 function rememberPlace(s) {
-  state3.places = state3.places.filter((p) => !sameRealm(p.realm, s.realm));
+  state3.places = state3.places.filter((p) => !sameRealm2(p.realm, s.realm));
   state3.places.push(s);
 }
 function writeRecord(p, ch, status) {
@@ -9651,7 +9883,7 @@ function addExtra(s, ch, hooks, primaryAddress = null) {
   const have = extras.get(key3);
   if (have) return key3;
   for (const p of extraPlaces())
-    if (sameRealm(p.standing.realm, s.realm))
+    if (sameRealm2(p.standing.realm, s.realm))
       dropExtra(p.door.key, words(PLACES).anotherSeat(), true);
   const door = new Door(key3, hooks);
   const place = { standing: s, door };
@@ -9717,7 +9949,7 @@ function learnFromHello(hello, primary) {
     const same = listed.filter(
       (e2) => nameOfAddress(e2.standing) === (p.standing.name ?? "") && (e2.karta_seq == null || String(e2.karta_seq) === String(p.standing.karta))
     );
-    const mine = same.filter((e2) => sameRealm(e2.realm, p.standing.realm));
+    const mine = same.filter((e2) => sameRealm2(e2.realm, p.standing.realm));
     const e = mine.length === 1 ? mine[0] : unresolved(p.standing.realm) && same.length === 1 ? same[0] : null;
     if (!e) continue;
     if (e.realm && unresolved(p.standing.realm)) learnRealm(p.standing.realm, e.realm);
@@ -9737,14 +9969,14 @@ function fitsOf(frame, places) {
   const to = nameOfAddress(frame.to_standing);
   if (!id && !to && frame.realm == null && frame.karta_seq == null) return null;
   const fits = places.filter(
-    (p) => (frame.realm == null || sameRealm(frame.realm, p.standing.realm)) && (!to || to === (p.standing.name ?? "")) && (frame.karta_seq == null || String(frame.karta_seq) === String(p.standing.karta))
+    (p) => (frame.realm == null || sameRealm2(frame.realm, p.standing.realm)) && (!to || to === (p.standing.name ?? "")) && (frame.karta_seq == null || String(frame.karta_seq) === String(p.standing.karta))
   );
   if (fits.length === 1 && id && !fits[0].door.standingId) fits[0].door.standingId = id;
   return fits;
 }
 function strayOf(frame, primary) {
   if (frame?.type !== "message" || fitsOf(frame, all(primary))?.length !== 0) return null;
-  const back = state3.places.find((s) => frame.realm != null && sameRealm(s.realm, frame.realm));
+  const back = state3.places.find((s) => frame.realm != null && sameRealm2(s.realm, frame.realm));
   return back ? keyOfPlace(back) : `${String(frame.to_standing ?? "—")}, ${words(PLACES).graph()} ${String(frame.realm ?? "—")}`;
 }
 function routeFrame(frame, primary) {
@@ -9865,14 +10097,14 @@ ${e.standing_id ?? ""}`;
   const ofChannel = (channel2) => [...waiting].filter(([, e]) => e.channel_id === channel2);
   const forget2 = (k) => void (waiting.delete(k), losts.delete(k), receipts2.delete(k));
   function confirm(entries2) {
-    const at3 = Date.now();
+    const at4 = Date.now();
     for (const e of entries2) marked3.sent(e, keyOf3(e));
     for (const e of entries2) {
       const k = keyOf3(e);
       const receipt = receipts2.get(k);
       forget2(k);
       try {
-        receipt?.(at3);
+        receipt?.(at4);
       } catch {
       }
     }
@@ -9971,8 +10203,8 @@ function noteMarkSent(mark) {
 function withdraw(key3, mark) {
   for (const [k, m] of [...M.handed]) if (m === mark) M.handed.delete(k);
   const taken = takenOf(key3);
-  const at3 = taken.indexOf(mark);
-  if (at3 >= 0) taken.splice(at3, 1);
+  const at4 = taken.indexOf(mark);
+  if (at4 >= 0) taken.splice(at4, 1);
   return acceptedOf(key3);
 }
 function noteMarksPending(marks, why, key3 = H.currentKey) {
@@ -9999,7 +10231,7 @@ function seatsFor(s, scope) {
   if (s.standings.length === 1) return s.standings;
   return s.seats <= 1 && !s.standings.length ? [null] : [];
 }
-var entryOf2 = (channel2, id, fields) => ({
+var entryOf3 = (channel2, id, fields) => ({
   channel_id: channel2,
   ...id ? { standing_id: id } : {},
   ...fields
@@ -10050,7 +10282,7 @@ function deliver(s, f) {
 }
 function earlyLines(s, channel2) {
   return s.early.splice(0).flatMap(
-    ({ scope, fields, lost }) => seatsFor(s, scope).map((id) => [entryOf2(channel2, id, fields), lost])
+    ({ scope, fields, lost }) => seatsFor(s, scope).map((id) => [entryOf3(channel2, id, fields), lost])
   );
 }
 function asSeatFrame(f) {
@@ -10132,19 +10364,19 @@ function listen() {
   listening = true;
   diagnostics2.subscribe?.(HEADERS, (m) => {
     const r = m;
-    const at3 = `${String(r?.request?.origin ?? "")}${String(r?.request?.path ?? "")}`;
-    if (watched.has(at3)) answered2.set(at3, Number(r?.response?.statusCode));
+    const at4 = `${String(r?.request?.origin ?? "")}${String(r?.request?.path ?? "")}`;
+    if (watched.has(at4)) answered2.set(at4, Number(r?.response?.statusCode));
   });
 }
 function watchAnswer(wsUrl) {
-  const at3 = wsUrl.replace(/^ws/, "http");
+  const at4 = wsUrl.replace(/^ws/, "http");
   listen();
-  answered2.delete(at3);
-  watched.add(at3);
+  answered2.delete(at4);
+  watched.add(at4);
   return () => {
-    watched.delete(at3);
-    const status = answered2.get(at3);
-    answered2.delete(at3);
+    watched.delete(at4);
+    const status = answered2.get(at4);
+    answered2.delete(at4);
     return status;
   };
 }
@@ -10609,26 +10841,26 @@ function holdChannel(o) {
     }
   };
 }
-var at2 = (url) => {
+var at3 = (url) => {
   const secret = url ? secretOf(url) : null;
   const m = url && secret ? muxes.get(muxUrlOf(url)) : void 0;
   return m && secret ? { m, secret } : null;
 };
 function tickFor(url, scope, fields, lost) {
-  const h = at2(url);
+  const h = at3(url);
   const s = h?.m.heldOf(h.secret);
   if (!h || !s || !h.m.carries(h.secret)) return false;
   if (!s.live || !s.channel) return holdEarly(s, { url: url ?? "", scope, fields, lost }), true;
   const seats2 = seatsFor(s, scope);
-  for (const id of seats2) h.m.ticker.put(entryOf2(s.channel, id, fields), lost);
+  for (const id of seats2) h.m.ticker.put(entryOf3(s.channel, id, fields), lost);
   return seats2.length > 0;
 }
 var onDispatcher = (url) => {
-  const h = at2(url);
+  const h = at3(url);
   return !!h && h.m.carries(h.secret);
 };
 var liveOnDispatcher = (url) => {
-  const h = at2(url);
+  const h = at3(url);
   return !!h && h.m.carries(h.secret) && !!h.m.liveOf(h.secret);
 };
 
@@ -10764,23 +10996,23 @@ function listenBlock(realm) {
 }
 var doorOf = (key3) => doors().find((d) => d.key === key3);
 function listenLine(key3) {
-  const W5 = words(LISTEN);
+  const W6 = words(LISTEN);
   const self = fileURLToPath2(import.meta.url);
   const authArg = CFG.authDir === defaultAuthDir() ? "" : ` --auth-dir "${CFG.authDir}"`;
   const where = `${authArg} --lang ${lang()}`;
   const client = clientName();
-  const monitor = W5.monitor(self, key3, where);
-  const exit = W5.exit(self, key3, where);
-  const codex = W5.codex(self, key3, where);
-  const agy = W5.agy(self, key3, where);
-  if (NOTIFIED_CLIENTS.has(client)) return W5.self(client === PI_CLIENT);
-  if (isOrchestraLaunch(key3)) return W5.orchestra();
-  if (bbWakeHeld(doorOf(key3))) return W5.bbWake();
-  if (bbThread()) return W5.bbPlugin(key3);
-  if (client === "claude-code") return W5.claude(monitor, exit);
-  if (isCodexClient(client)) return W5.codexLine(codex, exit);
-  if (/antigravity|\bagy\b/i.test(client)) return W5.agyLine(agy);
-  return W5.any(monitor, exit, codex, agy);
+  const monitor = W6.monitor(self, key3, where);
+  const exit = W6.exit(self, key3, where);
+  const codex = W6.codex(self, key3, where);
+  const agy = W6.agy(self, key3, where);
+  if (NOTIFIED_CLIENTS.has(client)) return W6.self(client === PI_CLIENT);
+  if (isOrchestraLaunch(key3)) return W6.orchestra();
+  if (bbWakeHeld(doorOf(key3))) return W6.bbWake();
+  if (bbThread()) return W6.bbPlugin(key3);
+  if (client === "claude-code") return W6.claude(monitor, exit);
+  if (isCodexClient(client)) return W6.codexLine(codex, exit);
+  if (/antigravity|\bagy\b/i.test(client)) return W6.agyLine(agy);
+  return W6.any(monitor, exit, codex, agy);
 }
 
 // js/bridge/away.ts
@@ -10852,15 +11084,15 @@ function entries(path2) {
     }
   });
 }
-function aged(raw, at3) {
+function aged(raw, at4) {
   const frame = parseFrame(raw);
-  if (Date.now() - at3 <= SPOOL_LIVE_MS || frame?.type !== "message") return [raw, frame];
+  if (Date.now() - at4 <= SPOOL_LIVE_MS || frame?.type !== "message") return [raw, frame];
   const stale = { ...frame, stale: true };
   return [JSON.stringify(stale), stale];
 }
 function drainSpool(path2, feed) {
   if (draining.has(path2)) return;
-  const give = bindScope((raw, at3) => feed(...aged(raw, at3)));
+  const give = bindScope((raw, at4) => feed(...aged(raw, at4)));
   const until = Date.now() + DRAIN_MS;
   let taken = 0;
   let openedAt = 0;
@@ -10873,7 +11105,7 @@ function drainSpool(path2, feed) {
       if (typeof e.frame === "string") fresh.push([e.frame, e.at ?? openedAt]);
     }
     if (fresh.length) log(`handover spool: ${fresh.length} frame(s) of the outgoing daemon`);
-    for (const [raw, at3] of fresh) give(raw, at3);
+    for (const [raw, at4] of fresh) give(raw, at4);
     taken = all2.length;
     const opened2 = all2.filter((e) => e.open).length;
     const done2 = all2.filter((e) => e.done).length;
@@ -10965,7 +11197,7 @@ var BRIDGE_IN_SET = join20(BRIDGE_SKILL, "scripts", BRIDGE_FILE);
 var R2 = scoped(() => ({ identity: "", root: null, missing: "" }));
 
 // js/bridge/skillwatch.ts
-var W3 = scoped(() => ({
+var W4 = scoped(() => ({
   announced: /* @__PURE__ */ new Map(),
   checkedAt: 0,
   disk: "",
@@ -10977,7 +11209,7 @@ var W3 = scoped(() => ({
 var key2 = (p) => `${p.realm ?? ""}|${normKarta(p.karta)}|${normName(p.name)}`;
 function noteSkills(p, skills) {
   const s = safeSkills(skills);
-  if (s) W3.announced.set(key2(p), s);
+  if (s) W4.announced.set(key2(p), s);
 }
 
 // js/bridge/placefields.ts
@@ -11111,12 +11343,12 @@ var text4 = (path2) => {
   }
 };
 function repoRoot(dir) {
-  let at3 = resolve9(dir);
+  let at4 = resolve9(dir);
   for (; ; ) {
-    if (exists(join22(at3, ".git"))) return at3;
-    const up = dirname9(at3);
-    if (up === at3) return null;
-    at3 = up;
+    if (exists(join22(at4, ".git"))) return at4;
+    const up = dirname9(at4);
+    if (up === at4) return null;
+    at4 = up;
   }
 }
 function startHook(settings, mark) {
@@ -11464,8 +11696,8 @@ function noteRefusal(reason) {
   if (first) grantLog(`grant refused: ${reason}`);
 }
 function refusalStands() {
-  const at3 = loadGrantState().refused_at;
-  return !!at3 && Date.now() - at3 < REFUSED_KNOCK_MS;
+  const at4 = loadGrantState().refused_at;
+  return !!at4 && Date.now() - at4 < REFUSED_KNOCK_MS;
 }
 
 // js/bridge/auth.ts
@@ -11631,7 +11863,7 @@ var S12 = scoped(() => ({ last: null }));
 
 // js/bridge/passportmodel.ts
 var S13 = scoped(() => /* @__PURE__ */ new Map());
-var seatOf2 = (id) => {
+var seatOf3 = (id) => {
   let s = S13.get(id);
   if (!s) S13.set(id, s = { want: "", confirmed: "", owed: false, busy: false });
   return s;
@@ -11655,7 +11887,7 @@ async function patch(id, url, realm, model) {
   }
 }
 async function drain(id, realm) {
-  const s = seatOf2(id);
+  const s = seatOf3(id);
   const url = H.currentUrl;
   if (s.busy || !url) return;
   s.busy = true;
@@ -11677,7 +11909,7 @@ function heldSeatOf(args, reply) {
   if (named3) return held2.find((h) => h.id === named3) ?? null;
   const want = rememberedPlace(args.realm, args.karta, args.name);
   const seat2 = [state3.standing, ...state3.places].find(
-    (p) => !!p && sameRealm(p.realm, want.realm) && String(p.karta) === want.karta && (p.name ?? "") === (want.name ?? "")
+    (p) => !!p && sameRealm2(p.realm, want.realm) && String(p.karta) === want.karta && (p.name ?? "") === (want.name ?? "")
   );
   return (seat2 && held2.find((h) => h.realm === seat2.realm)) ?? null;
 }
@@ -11686,7 +11918,7 @@ function seatCallModel(args, reply) {
   const seat2 = sent ? heldSeatOf(args, reply) : null;
   if (!seat2) return;
   const { id, realm } = seat2;
-  const s = seatOf2(id);
+  const s = seatOf3(id);
   s.confirmed = sent;
   if (!s.want || sent === s.want) return;
   s.owed = true;
@@ -11977,7 +12209,7 @@ function seatKarta(realm, karta, name = "") {
   const k = normKarta(karta);
   if (k !== "agent") return k;
   const r = String(realm ?? "").trim();
-  const here = (x) => x === r || sameRealm(r, x);
+  const here = (x) => x === r || sameRealm2(r, x);
   const led = [state3.standing, ...state3.places].find((p) => p && here(p.realm));
   if (led) return String(led.karta);
   const me = sessionOfBridge();
@@ -13254,6 +13486,14 @@ var batchOut = (d, marks, doors2) => (ev, carried) => {
   if (!giveOut(d, null, give, raws, true)) give();
 };
 
+// js/bridge/frametypes.ts
+var PASSED_ON = /* @__PURE__ */ new Set(["message", "hello", "status", "life_check"]);
+function unknownType(frame) {
+  if (typeof frame?.type !== "string" || PASSED_ON.has(frame.type)) return false;
+  log(`frame of an unknown type ${frame.type} — passed to no one`);
+  return true;
+}
+
 // js/bridge/handoff.ts
 var pending = /* @__PURE__ */ new Set();
 function keepUntilEvicted(holder, key3, statusUrl2, spillNative) {
@@ -13377,7 +13617,7 @@ function isOwn(realm, karta, name) {
   const s = state3.standing;
   if (!H.currentKey) return false;
   if (extraOf(realm, karta, name)) return true;
-  return !!s && (s.realm === realm || sameRealm(s.realm, realm)) && String(s.karta) === String(karta) && (s.name ?? "") === name && H.currentKey === keyFor();
+  return !!s && (s.realm === realm || sameRealm2(s.realm, realm)) && String(s.karta) === String(karta) && (s.name ?? "") === name && H.currentKey === keyFor();
 }
 function holdsStanding(realm, karta, name) {
   return !!H.holder?.alive && !H.unheard && isOwn(realm, karta, name);
@@ -13494,7 +13734,7 @@ function deliverTo(d, raw, frame, full) {
   const id = full?.type === "message" && typeof full.id === "string" ? full.id : "";
   if (giveOut(d, full, () => deliverTo(d, raw, frame, full), [raw])) return;
   if (!d.approveGraph(raw, full) || redundantCopy(full, d)) return;
-  if (countedBefore(full, d)) return;
+  if (unknownType(full) || countedBefore(full, d)) return;
   const again = isDelivered(id ? [id] : [], d.seen, seenPath);
   const live = isDirectWord(full) || isLifeCheck(full) || isGraphInbox(full);
   if (full?.type === "message" && full.stale === true && !live)
@@ -13814,9 +14054,9 @@ function setupChannel(pi) {
     if (t && !ended2) sendBatch(t);
   }
   function olderTact(ev) {
-    const at3 = tactAt(ev.frames);
+    const at4 = tactAt(ev.frames);
     const was = tact ? tactAt(tact.frames) : "";
-    return !!at3 && !!was && at3 < was;
+    return !!at4 && !!was && at4 < was;
   }
   function holdTact(ev) {
     if (olderTact(ev)) return;
@@ -14288,13 +14528,13 @@ function merged(c) {
 
 // js/shared/ritenotes.ts
 function shellNotes(cover, call, dir, skip = () => false) {
-  const W5 = wordsIn(RITES, cover.lang);
+  const W6 = wordsIn(RITES, cover.lang);
   const { on, holon, sections } = cover;
   const push = on.has("push") && !skip("push") ? pushedTo(call, dir) : null;
   const said2 = [];
-  if (push === "branch") said2.push((pushedAgain(call) ? W5.again : W5.push)(sections.check));
+  if (push === "branch") said2.push((pushedAgain(call) ? W6.again : W6.push)(sections.check));
   if (push === "trunk" || on.has("merge") && !skip("merge") && merged(call))
-    said2.push(W5.merge(holon, ...mergeHeads(sections, push === "trunk")));
+    said2.push(W6.merge(holon, ...mergeHeads(sections, push === "trunk")));
   return said2;
 }
 
@@ -14372,14 +14612,14 @@ var PROSE = new RegExp("^[—–\\-:.(]*\\s*(?!r\\d)\\p{L}", "u");
 
 // js/shared/cover.ts
 function formOf2(pairs, cover = COVER) {
-  const W5 = words(ROOT_SEAT);
+  const W6 = words(ROOT_SEAT);
   const listed = (keys) => keys.map((k) => `'${k}'`).join(", ");
   const found = formsIn(pairs, cover);
   if (found.length > 1)
-    return { why: W5.manyForms(cover.file, listed(found.map(([, f]) => f.graph))) };
+    return { why: W6.manyForms(cover.file, listed(found.map(([, f]) => f.graph))) };
   const [lang2, form] = found[0] ?? [];
   const all2 = [cover.root, ...Object.values(cover.forms).map((f) => f.graph)];
-  if (!lang2 || !form) return { why: W5.noForm(cover.file, listed(all2)) };
+  if (!lang2 || !form) return { why: W6.noForm(cover.file, listed(all2)) };
   return { lang: lang2, form };
 }
 
@@ -14964,7 +15204,7 @@ var SPEAKING = /* @__PURE__ */ new Map([
   [tool("case"), /* @__PURE__ */ new Set(["ask", "say", "answer", "talk", "line"])],
   [tool("channel"), /* @__PURE__ */ new Set(["send"])]
 ]);
-var marked2 = (text5) => text5.trimStart().startsWith(FRAME_MARK);
+var marked2 = (text5) => [FRAME_MARK, LAYOUT_HEAD].some((m) => text5.trimStart().startsWith(m));
 function isClaudeHumanPrompt(req) {
   const prompt = req.user_prompt?.trimStart();
   return !!(prompt && !req.non_user && !marked2(prompt) && !/^(?:<task-notification>|<event>|\[Monitor )/.test(prompt));
@@ -15045,17 +15285,17 @@ function evaluateLifecycleHook(req, deps = {}) {
     return { decision: "allow" };
   }
   if (req.event === "SessionStart" && (req.source || "startup") === "compact") {
-    const W5 = wordsIn(COMPACTION, reqLang);
+    const W6 = wordsIn(COMPACTION, reqLang);
     const seat2 = seatByDir(authDir, dir, req.harness);
     if (seat2) {
       return {
         messages: [
-          W5.back(seat2.karta, seat2.name, seat2.realm) + W5.restand(seat2.karta, seat2.name, seat2.realm)
+          W6.back(seat2.karta, seat2.name, seat2.realm) + W6.restand(seat2.karta, seat2.name, seat2.realm)
         ]
       };
     }
     const { verdict } = repoSigns(dir, harness, REPO_SIGNS, COVER, authDir);
-    return verdict === "aligned" || verdict === "partial" ? { messages: [W5.bare()] } : {};
+    return verdict === "aligned" || verdict === "partial" ? { messages: [W6.bare()] } : {};
   }
   const sessionId = req.session_id?.trim() || req.conversation_id?.trim() || void 0;
   const effectiveCaps = req.capabilities !== void 0 ? resolveEffectiveCaps(req.capabilities, dir, authDir) : resolveSessionCapabilities(
@@ -15376,7 +15616,7 @@ import { dirname as dirname15 } from "node:path";
 
 // js/shared/bridge-client.ts
 import { spawn as spawn4 } from "node:child_process";
-var W4 = () => words(BRIDGE_CLIENT);
+var W5 = () => words(BRIDGE_CLIENT);
 var STOP_GRACE_MS = 5e3;
 var Bridge = class {
   proc = null;
@@ -15429,11 +15669,11 @@ var Bridge = class {
         this.onLog(line);
       }
     });
-    proc.on("error", (e) => this.die(new Error(W4().failedToStart(e.message))));
-    proc.on("exit", (code, signal) => this.die(new Error(W4().exited(code, signal, this.why()))));
+    proc.on("error", (e) => this.die(new Error(W5().failedToStart(e.message))));
+    proc.on("exit", (code, signal) => this.die(new Error(W5().exited(code, signal, this.why()))));
   }
   why() {
-    return this.tail.length ? W4().lastFromBridge(this.tail.slice(-3).join(" | ")) : "";
+    return this.tail.length ? W5().lastFromBridge(this.tail.slice(-3).join(" | ")) : "";
   }
   die(e) {
     if (this.dead) return;
@@ -15492,7 +15732,7 @@ var Bridge = class {
       const resolve14 = settle(res);
       const reject = settle(rej);
       function onAbort() {
-        reject(new Error(W4().aborted()));
+        reject(new Error(W5().aborted()));
       }
       this.pending.set(id, { resolve: resolve14, reject });
       if (opts.signal) {
@@ -15503,16 +15743,16 @@ var Bridge = class {
       if (ms) {
         timer = setTimeout(() => {
           this.pending.delete(id);
-          reject(new Error(W4().noAnswer(method2, ms, this.why())));
+          reject(new Error(W5().noAnswer(method2, ms, this.why())));
         }, ms);
         timer.unref?.();
       }
-      if (!this.proc?.stdin?.writable) return reject(new Error(W4().noWrites()));
+      if (!this.proc?.stdin?.writable) return reject(new Error(W5().noWrites()));
       this.proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method: method2, params }) + "\n");
     });
   }
   stop() {
-    this.die(new Error(W4().sessionClosed()));
+    this.die(new Error(W5().sessionClosed()));
     const proc = this.proc;
     this.proc = null;
     if (!proc || proc.killed || proc.exitCode !== null) return;
@@ -15561,7 +15801,7 @@ function resultToContent(result) {
   return [
     {
       type: "text",
-      text: structured ? JSON.stringify(structured) : W4().emptyAnswer()
+      text: structured ? JSON.stringify(structured) : W5().emptyAnswer()
     }
   ];
 }
@@ -15582,7 +15822,7 @@ ${word2}` : `${text5.slice(0, nl)}
 ${word2}${text5.slice(nl)}`;
 }
 async function enterCase(l, call, satelliteOf, placeName) {
-  const W5 = words(LAUNCH);
+  const W6 = words(LAUNCH);
   const room = `#${l.no}`;
   const stand = { realm: l.realm, karta: l.karta };
   if (satelliteOf) stand.satellite_of = satelliteOf;
@@ -15594,15 +15834,15 @@ ${rules}` : word2;
   } catch (e) {
     const why = e.message;
     const join32 = `${tool("case")}(action="join", room="${room}")`;
-    return W5.notSeated(why, l.no, join32);
+    return W6.notSeated(why, l.no, join32);
   }
-  const place = placeName() || W5.ownSeat();
+  const place = placeName() || W6.ownSeat();
   try {
     await call(tool("case"), { action: "join", realm: l.realm, room });
   } catch (e) {
-    return said2(W5.notEntered(place, l.no, e.message));
+    return said2(W6.notEntered(place, l.no, e.message));
   }
-  return said2(W5.entered(place, l.no));
+  return said2(W6.entered(place, l.no));
 }
 
 // js/shared/seatmodel.ts
@@ -15674,7 +15914,7 @@ function packagedBridgePath() {
 function refreshHomeBridge(notify2, canSpeak) {
   if (process.env[BRIDGE_PATH_ENV]?.trim()) return;
   if (!canSpeak) return;
-  const W5 = words(PI);
+  const W6 = words(PI);
   let packagedPath;
   try {
     packagedPath = packagedBridgePath();
@@ -15690,7 +15930,7 @@ function refreshHomeBridge(notify2, canSpeak) {
   }
   const vPackaged = versionIn(packaged.toString("utf8"));
   if (!vPackaged) {
-    notify2(W5.versionUnreadable(), "warning");
+    notify2(W6.versionUnreadable(), "warning");
     return;
   }
   if (!releaseBuildIn(packaged.toString("utf8"))) return;
@@ -15703,23 +15943,23 @@ function refreshHomeBridge(notify2, canSpeak) {
   if (home.equals(packaged)) return;
   const vHome = versionIn(home.toString("utf8"));
   if (vHome && newer(vHome, vPackaged) > 0) {
-    notify2(W5.homeNewer(vHome, vPackaged), "warning");
+    notify2(W6.homeNewer(vHome, vPackaged), "warning");
     return;
   }
   if (vHome === vPackaged && !devBuildIn(home.toString("utf8"))) return;
-  const was = vHome ?? W5.noVersion();
+  const was = vHome ?? W6.noVersion();
   const tmp = `${homePath}.tmp-${process.pid}`;
   try {
     writeFileSync23(tmp, packaged);
     chmodSync2(tmp, 493);
     renameSync14(tmp, homePath);
-    notify2(vHome === vPackaged ? W5.replacedSame(vPackaged) : W5.updated(was, vPackaged), "info");
+    notify2(vHome === vPackaged ? W6.replacedSame(vPackaged) : W6.updated(was, vPackaged), "info");
   } catch (e) {
     try {
       unlinkSync17(tmp);
     } catch {
     }
-    notify2(W5.replaceFailed(was, vPackaged, e.message), "warning");
+    notify2(W6.replaceFailed(was, vPackaged, e.message), "warning");
   }
 }
 function findBridge() {
@@ -15812,16 +16052,16 @@ var seatedBy = (ev) => ev?.kind === "held" || ev?.kind === "attached" || ev?.kin
 function setupPulse(pi, live) {
   let line = wordLine(live);
   const tell3 = (change2) => line.tell(change2);
-  const at3 = () => (/* @__PURE__ */ new Date()).toISOString();
-  const acted = async () => tell3({ act_at: at3() });
+  const at4 = () => (/* @__PURE__ */ new Date()).toISOString();
+  const acted = async () => tell3({ act_at: at4() });
   const output = async (event) => {
-    if (event?.message?.role === "assistant") tell3({ act_at: at3() });
+    if (event?.message?.role === "assistant") tell3({ act_at: at4() });
   };
   pi.on("agent_start", async () => tell3({ state: "busy" }));
-  pi.on("agent_end", async (event) => tell3({ state: endOf(event.messages), turn_at: at3() }));
+  pi.on("agent_end", async (event) => tell3({ state: endOf(event.messages), turn_at: at4() }));
   pi.on("message_start", async (event) => {
     const m = event.message;
-    if (m?.role === "custom" && m.customType === LOGGERS.channel) tell3({ read_at: at3() });
+    if (m?.role === "custom" && m.customType === LOGGERS.channel) tell3({ read_at: at4() });
   });
   pi.on("tool_execution_start", acted);
   pi.on("tool_execution_update", acted);
@@ -15911,7 +16151,7 @@ var callVia = (b, ctx, seats2) => async (name, args) => textOrThrow(
 );
 function setupBridge(pi, onChannel, onListed = () => {
 }) {
-  const W5 = words(PI), P4 = words(PLUGIN);
+  const W6 = words(PI), P4 = words(PLUGIN);
   let bridge = null;
   const offByUs = /* @__PURE__ */ new Set(), known = /* @__PURE__ */ new Set();
   let notify2 = () => {
@@ -15982,7 +16222,7 @@ function setupBridge(pi, onChannel, onListed = () => {
           if (!toldLogin || links !== toldLinks) {
             toldLogin = true;
             toldLinks = links;
-            notify2(W5.needLogin(message), "warning");
+            notify2(W6.needLogin(message), "warning");
           }
           await new Promise((r) => setTimeout(r, AUTH_POLL_MS));
         }
@@ -16027,15 +16267,15 @@ function setupBridge(pi, onChannel, onListed = () => {
           parameters: toParameters(tool2.inputSchema),
           async execute(_toolCallId, params, signal, onUpdate, c) {
             const live = bridge;
-            if (!live) throw new Error(W5.notUp(name));
+            if (!live) throw new Error(W6.notUp(name));
             const started = Date.now();
-            onUpdate?.({ content: [{ type: "text", text: W5.calling(name) }], details: {} });
+            onUpdate?.({ content: [{ type: "text", text: W6.calling(name) }], details: {} });
             const tick = setInterval(() => {
               onUpdate?.({
                 content: [
                   {
                     type: "text",
-                    text: W5.stillWaiting(name, Math.round((Date.now() - started) / 1e3))
+                    text: W6.stillWaiting(name, Math.round((Date.now() - started) / 1e3))
                   }
                 ],
                 details: {}
@@ -16093,7 +16333,7 @@ function setupBridge(pi, onChannel, onListed = () => {
           ]);
         tools.splice(0, tools.length, ...fresh);
         onListed([...kept5]);
-        notify2(W5.serverChanged(fresh.length), "info");
+        notify2(W6.serverChanged(fresh.length), "info");
       } catch (e) {
         if (bridge !== from) return;
         notify2(P4.relistFailed(e.message), "warning");
@@ -16119,8 +16359,8 @@ function setupBridge(pi, onChannel, onListed = () => {
       ]);
     onListed([...listed]);
     const server2 = init?.serverInfo;
-    const raised = toldLogin ? W5.raisedSignedIn : W5.raised;
-    notify2(raised(server2?.name ?? W5.server(), server2?.version ?? "", tools.length), "info");
+    const raised = toldLogin ? W6.raisedSignedIn : W6.raised;
+    notify2(raised(server2?.name ?? W6.server(), server2?.version ?? "", tools.length), "info");
   }
   let raising = Promise.resolve();
   const raiseLoud = (args = []) => raise(args).catch((e) => {
@@ -16142,21 +16382,21 @@ function setupBridge(pi, onChannel, onListed = () => {
       retryPerson = true;
       return;
     }
-    const at3 = personAt;
+    const at4 = personAt;
     const live = bridge;
-    if (!at3 || !live) return;
+    if (!at4 || !live) return;
     const token = {};
     sendingPerson = token;
     try {
       const reply = await live.request(
         method("person_said"),
-        { observed_at: at3 },
+        { observed_at: at4 },
         { timeoutMs: 1500 }
       );
-      if (sendingPerson === token && bridge === live && personAt === at3 && (reply?.person_refused === true || reply?.person_said_at >= at3))
+      if (sendingPerson === token && bridge === live && personAt === at4 && (reply?.person_refused === true || reply?.person_said_at >= at4))
         personAt = null;
     } catch (e) {
-      if (sendingPerson === token && personAt === at3 && e.code === -32602)
+      if (sendingPerson === token && personAt === at4 && e.code === -32602)
         personAt = null;
     } finally {
       if (sendingPerson === token) {
@@ -16196,7 +16436,7 @@ function setupBridge(pi, onChannel, onListed = () => {
     if (mine !== generation) return { action: "continue" };
     void flushPerson();
     const live = bridge;
-    const word2 = live ? await enterCase(l, callVia(live, ctx, seats2), of, () => heldName) : W5.launchNoBridge(String(l.no));
+    const word2 = live ? await enterCase(l, callVia(live, ctx, seats2), of, () => heldName) : W6.launchNoBridge(String(l.no));
     return { action: "transform", text: withWord(event.text, word2) };
   });
   pi.on("session_start", async (_event, ctx) => {
@@ -16227,7 +16467,7 @@ function setupBridge(pi, onChannel, onListed = () => {
       work,
       new Promise((r) => {
         const t = setTimeout(() => {
-          if (!done2) notify2(W5.stillRaising(), "info");
+          if (!done2) notify2(W6.stillRaising(), "info");
           r();
         }, READY_WAIT_MS);
         t.unref?.();

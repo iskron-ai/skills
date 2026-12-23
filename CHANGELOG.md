@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.41.0](https://github.com/iskron-ai/skills/compare/v8.40.0...v8.41.0) (2026-12-23)
+
+
+### Features
+
+* **bridge:** накопленные кадры ложатся в тред BB одной раскладкой по секциям ([#1129](https://github.com/iskron-ai/skills/issues/1129)) ([ea062af](https://github.com/iskron-ai/skills/commit/ea062af2d1cf616e53d5ba1cb52bdb5a52f81ce7))
+
 ## [8.40.0](https://github.com/iskron-ai/skills/compare/v8.39.4...v8.40.0) (2026-12-23)
 
 
