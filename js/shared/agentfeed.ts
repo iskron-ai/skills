@@ -162,7 +162,7 @@ export function createFeed(store: AgentStore, now: () => number = Date.now): Fee
         const long =
           size(W.head(o.stage, 1)) + size(text) + 2 > limit ||
           (limit === WORD_BYTES && noWordHolds(r));
-        const later = long && limit < WORD_BYTES;
+        const later = long && !noWordHolds(r);
         if (later && !o.stops) continue;
         if (long) {
           const kb = String(Math.ceil(size(r.body) / 1000));

@@ -165,6 +165,35 @@ test("a root keeps the start's rules in every request, its creation heard or not
   }
 });
 
+test("rules taken off before a compaction are gone after it; an ended session gets none", async () => {
+  const { files, env } = lay("withdrawn");
+  writeFileSync(`${files.reply}.stage`, BLOCK);
+  const rec = await plugin(env);
+  try {
+    await until(() => rec.tools().has("iskron_channel"), "the server's tools", 8000);
+    await rec.call("iskron_channel", { action: "connect" }, "s-w");
+    const pid = Number(readFileSync(files.log, "utf8").trim().split(/\s+/)[1]);
+    appendFileSync(
+      `${files.events}.${pid}`,
+      JSON.stringify({ kind: "held", automatic: false, key: "k-w", place: PLACE }) + "\n",
+    );
+    await until(() => rec.said().includes("мост держит место k-w"), "held");
+    assert.ok((await rec.context("s-w")).includes(BLOCK));
+    writeFileSync(`${files.reply}.stage`, "");
+    await rec.context("s-w", "compaction");
+    for (const n of [1, 2])
+      assert.ok(!(await rec.context("s-w")).includes(MARK), `request ${n} after the compaction`);
+    writeFileSync(`${files.reply}.stage`, BLOCK);
+    await rec.context("s-w", "compaction");
+    assert.ok((await rec.context("s-w")).includes(BLOCK));
+    rec.emit({ type: "session.archived", data: { sessionID: "s-w" } });
+    await new Promise((r) => setTimeout(r, 200));
+    assert.ok(!(await rec.context("s-w")).includes(MARK), "archived");
+  } finally {
+    await rec.stop();
+  }
+});
+
 // A bridge older than the plugin does not know the question (observed on LAB with 8.41.1).
 for (const [how, reply] of [
   ["passes the question on", "__OLD__"],

@@ -23,34 +23,38 @@ function rulesIn(text: string): string | null {
   return parts.join("\n\n");
 }
 
-export function createStartRules(d: {
-  /** The session has a seat of its own and is not ended. */
-  seated: (session: string) => boolean;
-  read: (session: string) => Promise<string> | null;
-}) {
+export function createStartRules(
+  /** The session has a seat of its own. */
+  seated: (session: string) => boolean,
+  ended: (session: string) => boolean,
+  read: (session: string) => Promise<string> | null,
+) {
   const held = new Map<string, string>();
   const asked = new Set<string>();
+  /** Ended, gone or compacted: what is laid next is read anew. */
+  const forget = (session: string): void => {
+    held.delete(session);
+    asked.delete(session);
+  };
   return {
+    forget,
     /** The last touch on a request to the model. */
     async lay(session: string, req: Req): Promise<void> {
+      if (ended(session)) return forget(session);
       const brought = req.system.map((p) => rulesIn(p.text ?? "")).find(Boolean);
       if (brought) return void held.set(session, brought);
       const kept = held.get(session);
       if (kept) return void req.system.push({ type: "text", text: kept } as Req["system"][number]);
-      if (asked.has(session) || !d.seated(session)) return;
+      if (asked.has(session) || !seated(session)) return;
       asked.add(session);
       // The agent took the seat itself: the rules stand in that tool's answer.
       const past = JSON.stringify(req.messages ?? []);
       if (HEADS.some((h) => past.includes(h))) return;
-      const text = await d.read(session);
+      const text = await read(session);
       if (!text) return;
       const rules = rulesIn(text);
       if (rules) held.set(session, rules);
       req.system.push({ type: "text", text } as Req["system"][number]);
-    },
-    forget(session: string): void {
-      held.delete(session);
-      asked.delete(session);
     },
   };
 }

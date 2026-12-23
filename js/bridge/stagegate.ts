@@ -79,7 +79,13 @@ export async function stageOfHarness(c: StageCall): Promise<StageAnswer | null> 
   for (const stage of opened) {
     // An edit is told after; only a rule too long for any word stops it: it is read at its node.
     if (stage === "edit" && c.phase === "before") {
-      const { word } = await wordOf({ stage, cwd: c.cwd, waitMs: c.waitMs, longOnly: true });
+      const { word } = await wordOf({
+        stage,
+        cwd: c.cwd,
+        waitMs: c.waitMs,
+        limit: c.limit,
+        longOnly: true,
+      });
       if (!word) continue;
       return { text: `${word.text}\n\n${W.halted()}`, halt: true };
     }

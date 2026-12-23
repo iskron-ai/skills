@@ -3,7 +3,7 @@
 // The hook is answered by the session whose bridge the same harness process raised; a hook that
 // matches none says nothing.
 import { isAntigravityClient, isCodexClient } from "../shared/clients.ts";
-import { runIn, sessionParentPid } from "../shared/scope.ts";
+import { runIn, sessionCwd, sessionParentPid } from "../shared/scope.ts";
 import type { SeamHookResponse, SeamLifecycleHookRequest } from "../shared/seam.ts";
 import { sessionOfRefs } from "./agy-hook-host.ts";
 import { harnessName } from "./client.ts";
@@ -11,7 +11,7 @@ import { CFG } from "./config.ts";
 import { noteHook } from "./hookproof.ts";
 import type { BridgeSession } from "./session.ts";
 import { type StageAnswer, stageOfHarness } from "./stagegate.ts";
-import { ofFolder } from "./stageword.ts";
+import { S } from "./stageword.ts";
 
 /** The hook's client waits 300 ms: a colder read is not waited for, and the call goes. */
 const WAIT_MS = 220;
@@ -34,25 +34,28 @@ function sessionAbove(
 ): BridgeSession | null {
   const above = new Set((req.ancestors ?? []).filter((p) => Number.isSafeInteger(p) && p > 1));
   const ofHarness = req.harness === "codex" ? isCodexClient : (n: string) => n === req.harness;
-  const found = [...engines].filter(
+  const roots = [...engines].filter(
     ([id, e]) =>
-      e.scope &&
-      attached(id) &&
-      runIn(
-        e.scope,
-        () => !CFG.satellite && ofHarness(harnessName()) && above.has(sessionParentPid()),
-      ),
+      e.scope && attached(id) && runIn(e.scope, () => !CFG.satellite && ofHarness(harnessName())),
   );
-  if (found.length < 2) return found[0]?.[1] ?? null;
-  // One Codex process holds a bridge per thread and the hook names the thread, not its bridge: of
-  // those in one folder any will do — the rules are the same — as long as it is the same one next time.
-  const thread = req.session_id ?? "";
-  const here = found.filter(([, e]) => e.scope && runIn(e.scope, () => ofFolder(req.cwd)));
-  const taken = here.find(([id]) => threads.get(id) === thread);
+  const session = req.session_id ?? null;
+  const known = (e: BridgeSession): string | null =>
+    e.scope ? runIn(e.scope, () => S.session) : null;
+  // One Codex process holds a bridge per thread, told apart by the number its calls carry — whatever
+  // process stands between the harness and the bridge.
+  const own = roots.find(([, e]) => session && known(e) === session);
+  if (own) return own[1];
+  const found = roots.filter(([, e]) => e.scope && above.has(runIn(e.scope, sessionParentPid)));
+  const unnamed = found.filter(([, e]) => known(e) === null);
+  if (unnamed.length < 2) return unnamed[0]?.[1] ?? null;
+  // An older Codex names none: of those raised in the hook's folder any will do — the rules are the
+  // same — as long as it is the same one next time.
+  const here = unnamed.filter(([, e]) => e.scope && runIn(e.scope, sessionCwd) === req.cwd);
+  const taken = here.find(([id]) => threads.get(id) === session);
   const [id, engine] = taken ?? here.find(([i]) => !threads.has(i)) ?? [];
-  if (!thread || !id || !engine) return null;
+  if (!session || !id || !engine) return null;
   for (const k of threads.keys()) if (!engines.has(k)) threads.delete(k);
-  threads.set(id, thread);
+  threads.set(id, session);
   return engine;
 }
 

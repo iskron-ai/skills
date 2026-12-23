@@ -77,6 +77,7 @@ import { localServiceSlice } from "./serviceslice.ts";
 import { refreshSkills } from "./skillrefresh.ts";
 import { rememberBasis } from "./spawned-for.ts";
 import { haltForStage, localStage, withWaiting } from "./stagegate.ts";
+import { noteCall } from "./stageword.ts";
 import { isStandCall } from "./stand.ts";
 import { resumeByOrigin, seedReturnHandshake, standForHarness } from "./standdelivery.ts";
 import { ensureStanding, isUnattributed, noteStanding, replyText } from "./standing.ts";
@@ -146,6 +147,7 @@ async function deliverOne(
   } else if (msg?.method === "initialize") {
     syncHotConfig(emit, false);
   }
+  noteCall(msg);
   if (refuseLaunch(msg)) return;
   const local = LOCAL.reduce((got, f) => got ?? f(msg), localSeatless(msg) ?? contextCall(msg));
   if (local) {

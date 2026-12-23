@@ -4,26 +4,48 @@
 import type { SeamLifecycleHookRequest } from "../shared/seam.ts";
 
 const KEPT = 512;
-const seen = new Map<string, string | null>();
+/** Harness process or named session → the folders its hooks spoke from. */
+const seen = new Map<string, Set<string>>();
 
 /** Antigravity names no process: its one plugin on the machine speaks for all its sessions. */
-const keyOf = (harness: string, pid: number): string =>
+const processKey = (harness: string, pid: number): string =>
   harness === "antigravity" ? harness : `${harness}:${pid}`;
+const sessionKey = (harness: string, session: string): string => `${harness}#${session}`;
 
 export function noteHook(req: SeamLifecycleHookRequest): void {
   if (!req.stages) return;
-  const pids = req.harness === "antigravity" ? [0] : (req.ancestors ?? []);
-  for (const pid of pids.filter(Number.isSafeInteger)) {
-    const key = keyOf(req.harness, pid);
+  const agy = req.harness === "antigravity";
+  const pids = agy ? [0] : (req.ancestors ?? []).filter(Number.isSafeInteger);
+  const keys = pids.map((pid) => processKey(req.harness, pid));
+  if (req.session_id && !agy) keys.push(sessionKey(req.harness, req.session_id));
+  for (const key of keys) {
+    const folders = seen.get(key) ?? new Set();
+    if (req.cwd) {
+      folders.delete(req.cwd); // the last named stands last
+      folders.add(req.cwd);
+    }
     seen.delete(key);
-    seen.set(key, req.cwd ?? null);
+    seen.set(key, folders);
   }
   for (const old of seen.keys()) if (seen.size > KEPT) seen.delete(old);
 }
 
-/** Has a hook of this harness process come? */
-export const hasHook = (harness: string, pid: number): boolean => seen.has(keyOf(harness, pid));
+/** A session of a harness: its process, and its own number where its calls name one (Codex). */
+export interface Hooked {
+  harness: string;
+  pid: number;
+  session: string | null;
+}
+/** Has a hook of this session, or of its harness process, come? */
+export const hasHook = (h: Hooked): boolean =>
+  seen.has(processKey(h.harness, h.pid)) ||
+  (h.session !== null && seen.has(sessionKey(h.harness, h.session)));
 
-/** The folder its last hook named; Antigravity's conversations share one key, so theirs is not told. */
-export const hookFolder = (harness: string, pid: number): string | null =>
-  harness === "antigravity" ? null : (seen.get(keyOf(harness, pid)) ?? null);
+/** The folder its hooks named; a process whose hooks named several — of many sessions — tells none. */
+export function hookFolder(h: Hooked): string | null {
+  if (h.harness === "antigravity") return null;
+  const own = h.session ? seen.get(sessionKey(h.harness, h.session)) : undefined;
+  if (own) return [...own].at(-1) ?? null;
+  const all = seen.get(processKey(h.harness, h.pid));
+  return all?.size === 1 ? [...all][0] : null;
+}

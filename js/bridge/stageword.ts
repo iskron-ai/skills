@@ -7,7 +7,7 @@ import { createFeed, type Feed, type StageWord } from "../shared/agentfeed.ts";
 import { createGiven } from "../shared/agentgiven.ts";
 import { createAgentStore, type Source } from "../shared/agentstore.ts";
 import { findBindingUpward } from "../shared/binding.ts";
-import { isAntigravityClient, isCodexClient } from "../shared/clients.ts";
+import { codexSession, isAntigravityClient, isCodexClient } from "../shared/clients.ts";
 import { findOwnMind, type MindCall, resolveMindListedRealm } from "../shared/mindslice.ts";
 import { scoped, sessionCwd, sessionParentPid } from "../shared/scope.ts";
 import { BRIDGE_STAGES, CALL_STAGES, declaredStages } from "../shared/stagecan.ts";
@@ -18,12 +18,13 @@ import { harnessName } from "./client.ts";
 import { CFG } from "./config.ts";
 import { awaitHello } from "./hold.ts";
 import { H } from "./holdstate.ts";
-import { hasHook, hookFolder } from "./hookproof.ts";
+import { hasHook, type Hooked, hookFolder } from "./hookproof.ts";
 import { withFullCapMindCall } from "./ownmind.ts";
 import { apiRealmList } from "./realmapi.ts";
 import { canonRealm } from "./realms.ts";
 import { log } from "./streams.ts";
 import { state } from "./transport.ts";
+import type { JsonRpcMessage } from "./types.ts";
 
 /**
  * One for all the sessions of the daemon on one server: a term's read is made once (#11351). The same
@@ -52,8 +53,8 @@ export const S = scoped(() => ({
   /** A narrow session's first oracle answer has asked for the start. */
   oracled: false,
   mind: null as string | null,
-  /** The project's folder by the harness's hooks, once it was needed. */
-  folder: null as string | null,
+  /** The harness's own number of the session, by its last call. */
+  session: null as string | null,
 }));
 
 /** A restored context starts the count anew; the start then rides the next answer by itself. */
@@ -73,7 +74,7 @@ function told(): ReadonlySet<Stage> {
   const unseen: Stage[] = agy ? ["edit", "subagent"] : isCodexClient(name) ? ["subagent"] : [];
   // A satellite's calls are not told: its hooks name the process of the root session.
   const calls =
-    !CFG.satellite && hasHook(hookHarness(), sessionParentPid())
+    !CFG.satellite && hasHook(hooked())
       ? CALL_STAGES.filter((s) => !unseen.includes(s))
       : declaredStages(state.initParams);
   // A narrow session speaks to a human and leaves a case through the secretary, not by these tools.
@@ -83,28 +84,25 @@ function told(): ReadonlySet<Stage> {
 const bindingOf = (cwd: string | null | undefined) =>
   cwd ? findBindingUpward(cwd, { ...COVER, noMigrate: true }, CFG.authDir) : null;
 
-/** The harness whose hooks speak for this session, as they name it. */
-function hookHarness(): string {
+/** This session as its harness's hooks name it. */
+function hooked(): Hooked {
   const name = harnessName();
-  return isAntigravityClient(name) ? "antigravity" : isCodexClient(name) ? "codex" : name;
+  const harness = isAntigravityClient(name) ? "antigravity" : isCodexClient(name) ? "codex" : name;
+  return { harness, pid: sessionParentPid(), session: S.session };
 }
 
-/** Codex raises the bridge in its plugin's own folder: there the project is the one its hooks name. */
-export function sessionFolder(): string {
-  const own = sessionCwd();
-  if (bindingOf(own)) return own;
-  S.folder ??= hookFolder(hookHarness(), sessionParentPid());
-  return S.folder ?? own;
+/** A tool call names its session where the harness has it do so. */
+export function noteCall(msg: JsonRpcMessage): void {
+  if (msg?.method === "tools/call") S.session = codexSession(msg.params) ?? S.session;
 }
-
-/** Is it a session of this folder? One that has not needed its folder yet may be. */
-export const ofFolder = (cwd: string | undefined): boolean =>
-  bindingOf(sessionCwd()) ? sessionCwd() === cwd : S.folder === null || S.folder === cwd;
 
 /** The folder of the session: as the harness named it, else at the stand, else the bridge's own. */
 function place(named?: string | null): { realm: string; holon: string } | null {
-  // A stand that named no folder holds the bridge's own: unbound, it stands for nothing.
-  const bound = named ? bindingOf(named) : (bindingOf(H.standCwd) ?? bindingOf(sessionFolder()));
+  // Codex raises the bridge in its plugin's own folder, and a stand that named none holds that one:
+  // unbound, it stands for nothing, and the project is the folder the hooks name.
+  const bound = named
+    ? bindingOf(named)
+    : (bindingOf(H.standCwd) ?? bindingOf(sessionCwd()) ?? bindingOf(hookFolder(hooked())));
   const { graph, holon } = bound?.data ?? {};
   if (!graph || !holon) return null;
   return { realm: resolveMindListedRealm(canonRealm(graph) || graph), holon };

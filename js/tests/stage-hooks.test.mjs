@@ -58,16 +58,18 @@ function bound(t) {
   writeFileSync(join(cwd, ".iskron.yaml"), "graph: nks-dev\nholon: 1506\nagent_role: 931\n");
   return cwd;
 }
-const caller = (kind, dir, cwd) => (event, tool, input) =>
-  hook(kind, dir, {
-    hook_event_name: event,
-    cwd,
-    source: "startup",
-    session_id: "s-1",
-    tool_name: tool,
-    tool_input: input,
-    tool_response: { stdout: "", exit_code: 0 },
-  });
+const caller =
+  (kind, dir, cwd, id = "s-1") =>
+  (event, tool, input) =>
+    hook(kind, dir, {
+      hook_event_name: event,
+      cwd,
+      source: "startup",
+      session_id: id,
+      tool_name: tool,
+      tool_input: input,
+      tool_response: { stdout: "", exit_code: 0 },
+    });
 
 for (const [kind, client] of HARNESSES)
   test(`${client}: the first push waits for its rules, an edit is told after`, async (t) => {
@@ -168,36 +170,118 @@ for (const [kind, client] of HARNESSES)
     });
   });
 
-// Codex raises the bridge in the plugin's own folder (.codex-plugin/plugin.json: cwd "."), and an
-// agent names no cwd in its stand: the project is known by the hooks (observed on LAB, PR #1139).
-test("codex: the project is the folder its hooks name, whatever folder the bridge was raised in", async (t) => {
-  const cwd = bound(t);
+// Codex raises the bridge in the plugin's own folder (.codex-plugin/plugin.json: cwd "."), an agent
+// names no cwd in its stand, and one process may hold several threads. A call names its thread in
+// _meta by the number the hooks carry (observed on LAB with codex-cli 0.179.0, PR #1139).
+const inCodex = (session, params) => ({
+  ...params,
+  _meta: { "x-codex-turn-metadata": { session_id: session, thread_id: session } },
+});
+async function codexThread(t, { dir, fake, cache, id, ppid }) {
+  const hello = helloFrame({
+    build: "v8.41.1+test",
+    path: BRIDGE,
+    argv: [fake.mcpUrl, "--auth-dir", dir],
+    patSha: patShaOf(PAT),
+  });
+  hello.cwd = cache;
+  if (ppid) hello.ppid = ppid;
+  const link = await connectSeam(seamSocketPath(dir), hello, 3000);
+  t.after(() => link.close());
+  await rpc(link, "initialize", initOf("codex-mcp-client"), 1);
+  let n = 1;
+  return async (name, args) =>
+    textOf(await rpc(link, "tools/call", inCodex(id, { name, arguments: args }), ++n));
+}
+const cacheOf = (t) => {
   const cache = mkdtempSync(join(tmpdir(), "stage-cache-"));
   t.after(() => rmSync(cache, { recursive: true, force: true }));
+  return cache;
+};
+
+test("codex: the project is the folder its hooks name, whatever folder the bridge was raised in", async (t) => {
+  const cwd = bound(t);
+  const cache = cacheOf(t);
   await withMux(async ({ fake, dir }) => {
     fake.state.agentRecords = [...RULES, rule(73, "human", "Спроси карточкой.")];
     const of = caller("codex", dir, cwd);
     await of("SessionStart");
-    const hello = helloFrame({
-      build: "v8.41.1+test",
-      path: BRIDGE,
-      argv: [fake.mcpUrl, "--auth-dir", dir],
-      patSha: patShaOf(PAT),
-    });
-    hello.cwd = cache;
-    const link = await connectSeam(seamSocketPath(dir), hello, 3000);
-    const call = (name, args, id) => rpc(link, "tools/call", { name, arguments: args }, id);
-    try {
-      await rpc(link, "initialize", initOf("codex-mcp-client"), 1);
-      const seat = await call("iskron_stand", { realm: "nks-dev", karta: 931, name: "cached" }, 2);
-      assert.match(textOf(seat), /Читай граф до кода/);
-      const push = await of("PreToolUse", "Bash", { command: "git push -u origin fix/x" });
-      assert.match(push?.permissionDecisionReason ?? "", /Прогони гейт/);
-      const ask = { action: "ask", realm: "nks-dev", room: "7", karta: "#1", key: "k", text: "?" };
-      assert.match(textOf(await call("iskron_case", ask, 3)), /Спроси карточкой/);
-    } finally {
-      link.close();
+    const call = await codexThread(t, { dir, fake, cache, id: "s-1" });
+    const seat = await call("iskron_stand", { realm: "nks-dev", karta: 931, name: "cached" });
+    assert.match(seat, /Читай граф до кода/);
+    const push = await of("PreToolUse", "Bash", { command: "git push -u origin fix/x" });
+    assert.match(push?.permissionDecisionReason ?? "", /Прогони гейт/);
+    const ask = { action: "ask", realm: "nks-dev", room: "7", karta: "#1", key: "k", text: "?" };
+    assert.match(await call("iskron_case", ask), /Спроси карточкой/);
+  });
+});
+
+test("codex: a process between the harness and the bridge loses no rule", async (t) => {
+  const cwd = bound(t);
+  await withMux(async ({ fake, dir }) => {
+    fake.state.agentRecords = RULES;
+    const of = caller("codex", dir, cwd);
+    await of("SessionStart");
+    const own = { dir, fake, cache: cacheOf(t), id: "s-1", ppid: 999_999 };
+    const call = await codexThread(t, own);
+    const seat = await call("iskron_stand", { realm: "nks-dev", karta: 931, name: "wrapped" });
+    assert.doesNotMatch(seat, /Прогони гейт/, "left to the hook, which must then tell it");
+    const push = await of("PreToolUse", "Bash", { command: "git push -u origin fix/x" });
+    assert.match(push?.permissionDecisionReason ?? "", /Прогони гейт/);
+  });
+});
+
+test("codex: two threads of one process keep each to its own project", async (t) => {
+  const cache = cacheOf(t);
+  const cwd = { a: bound(t), b: bound(t) };
+  writeFileSync(join(cwd.b, ".iskron.yaml"), "graph: nks-dev\nholon: 1507\nagent_role: 931\n");
+  await withMux(async ({ fake, dir }) => {
+    const of1507 = (seq, stage, body) => ({ ...rule(seq, stage, body), holon: "1507" });
+    fake.state.agentRecords = [
+      rule(70, "start", "Запуск А."),
+      rule(71, "push", "Пуш А."),
+      of1507(80, "start", "Запуск Б."),
+      of1507(81, "push", "Пуш Б."),
+    ];
+    const hookOf = (id) => caller("codex", dir, cwd[id], `s-${id}`);
+    const call = {};
+    for (const id of ["a", "b"]) {
+      await hookOf(id)("SessionStart");
+      call[id] = await codexThread(t, { dir, fake, cache, id: `s-${id}` });
     }
+    const stand = (id) =>
+      call[id]("iskron_stand", { realm: "nks-dev", karta: 931, name: `thread-${id}` });
+    const [a, b] = [await stand("a"), await stand("b")];
+    assert.ok(a.includes("Запуск А.") && !a.includes("Запуск Б."), a);
+    assert.ok(b.includes("Запуск Б.") && !b.includes("Запуск А."), b);
+    const push = { command: "git push -u origin fix/x" };
+    for (const [id, mine, other] of [
+      ["b", "Пуш Б.", "Пуш А."],
+      ["a", "Пуш А.", "Пуш Б."],
+    ]) {
+      const why = (await hookOf(id)("PreToolUse", "Bash", push))?.permissionDecisionReason ?? "";
+      assert.ok(why.includes(mine) && !why.includes(other), `${id}: ${why}`);
+    }
+  });
+});
+
+test("codex: many rules no word holds are all named before the edit, each stop under the cap", async (t) => {
+  const cwd = bound(t);
+  await withMux(async ({ fake, dir, session }) => {
+    const all = Array.from({ length: 60 }, (_, i) => 200 + i);
+    fake.state.agentRecords = all.map((n) => rule(n, "edit", "M".repeat(21_000)));
+    const of = caller("codex", dir, cwd);
+    await of("SessionStart");
+    const a = await session([], initOf("codex-mcp-client"));
+    assert.ok(!(await a.stand({ realm: "nks-dev", karta: 931, name: "many" })).error);
+    const named = [];
+    for (let i = 0; i < 5; i++) {
+      const got = await of("PreToolUse", "Edit", { file_path: "a.ts" });
+      if (!got) break;
+      assert.ok(Buffer.byteLength(got.permissionDecisionReason) < 10_000);
+      named.push(...[...got.permissionDecisionReason.matchAll(/\(#(\d+)\)/g)].map((m) => +m[1]));
+    }
+    assert.deepEqual(named, all);
   });
 });
 

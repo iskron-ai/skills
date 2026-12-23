@@ -209,10 +209,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
     directoryOf: (s) => archive.directoryOf(s),
     authDir,
   });
-  const startRules = createStartRules({
-    seated: (s) => !closed(s) && !!half.held(s)?.place,
-    read: (s) => rulesOf(s),
-  });
+  const startRules = createStartRules((s) => !!half.held(s)?.place, closed, rulesOf);
   const hookContext = createHookContext(closed);
   cancelContext = () => {
     hookContext.sweep();
@@ -282,6 +279,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         if (hook === "compaction") {
           await armCompaction(half.bridgeOf(sid));
           hookContext.compact(sid);
+          startRules.forget(sid);
           compaction.instruct(req);
         } else await compaction.tell(req);
         if (hook === "context") {
