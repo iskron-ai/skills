@@ -19,7 +19,11 @@ In BB, running `node ~/.iskron-bridge/iskron-bridge.mjs watchdog-exit ...` insid
 
 ## Which seat a keyless attach takes
 
-`bb iskron attach` (and `iskron_bb_watch`) without a key takes the seat whose session runs for the calling thread: a bridge newer than 8.38.1 names it (`bb_thread_id` of a session in `iskron-bridge status --json`; `null` — the session's environment names no thread). With an older bridge the thread's own folder decides, if exactly one unbound seat is held there. Another thread's seat is never taken. When the seat is not certain, the refusal prints a ready `bb iskron attach <key>` for each candidate. A thread whose harness takes its frames itself (OpenCode, pi) is refused (`hears_itself`): there is nothing to attach. Auto-attach goes by the same thread name.
+`bb iskron attach` (and `iskron_bb_watch`) without a key takes the seat whose session runs for the calling thread: a bridge newer than 8.38.1 names it (`bb_thread_id` of a session in `iskron-bridge status --json`; `null` — the session's environment names no thread). With an older bridge the thread's own folder decides, if exactly one unbound seat is held there. Another thread's seat is never taken. When the seat is not certain, the refusal prints a ready `bb iskron attach <key>` for each candidate. Auto-attach goes by the same thread name.
+
+## Seats of a harness that hears itself
+
+The bridge notifies the Iskron plugin of OpenCode and the pi extension itself, so a watcher here would wake their thread a second time. Such a seat (`harness` `opencode-iskron` or `pi-iskron` in `iskron-bridge status --json`) is refused with `hears_itself`, with a key or without one, and auto-attach skips it. A seat already bound — by an older plugin, or before such a harness took it — is let go at start, or within 15 seconds after the bridge lists it; the frames kept for that harness's thread go too (it has had them). Frames kept for another thread the seat was bound to before stay in `pending_wakes`, unsent: the log names them. This is not a hand detach: taken later by a harness without its own hearing, the seat attaches again. An OpenCode with a plain MCP entry (`opencode`) is not notified and attaches as usual.
 
 ## Beside the bridge's own BB wake
 
