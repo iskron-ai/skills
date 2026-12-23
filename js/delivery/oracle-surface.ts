@@ -57,7 +57,7 @@ export const ORACLE_PATTERNS = {
   hideRefs:
     /(?:без номеров|не показывай номера|скрой номера|без айди|without numbers|hide (?:ids|refs|numbers)|no ids)/i,
   quotaRefusal:
-    /(?:\b402\b|balance_out|usage_quota_exhausted|quota_exhausted|insufficient_balance|payment[\s_-]+required|закончились\s+(?:встроенные\s+)?токены|исчерпан\s+(?:лимит|баланс))/i,
+    /(?:\b(?:http|status|code|error)\W{0,5}402\b|^\s*402\b|balance_out|usage_quota_exhausted|quota_exhausted|insufficient_balance|payment[\s_-]+required|закончились\s+(?:встроенные\s+)?токены|исчерпан\s+(?:лимит|баланс))/i,
   hasByokGuidance: /(?:\/me\/providers|\/me\/companion#byok)/i,
   zeroWriteModelFailure: /not done:\s*the model failed\b[\s\S]*;\s*nothing was written\.?/i,
   byokModelFailure:

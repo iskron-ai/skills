@@ -13,6 +13,7 @@ import { words } from "../shared/lang.ts";
 import { BUILD } from "./build.ts";
 import { isDirectFallbackUnlocked, unlockDirectToolsOnQuota } from "./capabilities.ts";
 import { CFG } from "./config.ts";
+import { hiddenToolsIn } from "./mediator-hidden.ts";
 import {
   ModelFallbackExhaustedError,
   oracleApiBases,
@@ -182,9 +183,11 @@ export async function handleUpstreamQuotaReply(
   const text = extractErrorText(upstreamReply);
   if (!matchesPlatformQuotaReply(upstreamReply, text)) return null;
   if (ORACLE_PATTERNS.hasByokGuidance.test(text)) {
-    if (trace) recordOracleTrace(trace);
     const bgTrigger = trace?.trigger === "user_word" || trace?.trigger === "session_end";
     const unlocked = unlockDirectToolsOnTerminalQuota(bgTrigger);
+    // Nothing was opened (a satellite), yet the server's text sends to hidden tools (#14618).
+    if (!unlocked && hiddenToolsIn(text).length) return quotaExhaustedReply(id, kind, trace);
+    if (trace) recordOracleTrace(trace);
     const directNote = unlocked ? words(ORACLE_WORDS).directToolsUnlockedNote() : "";
     const finalText = directNote ? `${text.trimEnd()}\n\n${directNote}` : text;
     return {

@@ -1,4 +1,5 @@
 // Unified dispatcher for downstream narrow mediators (graph @nks/nks-dev: #12953, #12979).
+import { withHiddenToolsNote } from "./mediator-hidden.ts";
 import {
   MediatorNotEstablished,
   notEstablishedReply,
@@ -17,10 +18,10 @@ export const runMediatorCall = async (msg: JsonRpcMessage): Promise<JsonRpcMessa
   // One key for the call, carried by every resend of it (mediator-outcome.ts, #13545).
   stampMediatorKey(msg);
   try {
-    if (isSecretaryCall(msg)) return await runSecretaryCall(msg);
+    if (isSecretaryCall(msg)) return withHiddenToolsNote(await runSecretaryCall(msg));
     const raw = (msg.params?.arguments ?? {}) as Record<string, unknown>;
     const hints = extractInternalClientHints(raw.client_context);
-    return withFirstTail(await runOracleCall(msg), hints.cwd);
+    return withFirstTail(withHiddenToolsNote(await runOracleCall(msg)), hints.cwd);
   } catch (e) {
     if (e instanceof MediatorNotEstablished) return notEstablishedReply(msg.id, e);
     throw e;
