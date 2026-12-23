@@ -14,18 +14,12 @@ import { setLang } from "../shared/lang.ts";
 import { VERSION } from "../shared/version.ts";
 import { admit, assertHome, REFUSAL, Refused, writerRefusal } from "./admission.ts";
 import { layCommand, layPath, type Surroundings } from "./commandstep.ts";
+import { installPlan } from "./installplan.ts";
 import { type Done, EXIT, flagsOf, incomplete, iw, type Reporter, reporter } from "./installsay.ts";
-import {
-  deliveryPlan,
-  layOpencode,
-  layRoles,
-  laySet,
-  laySetup,
-  refuseOrchestra,
-} from "./installsteps.ts";
-import { commandDir, shimFiles } from "./shim.ts";
+import { layOpencode, layRoles, laySet, laySetup, refuseOrchestra } from "./installsteps.ts";
+import { shimFiles } from "./shim.ts";
 
-const FLAGS = ["--json", "--no-modify-path", "--no-orchestra"];
+const FLAGS = ["--json", "--plan", "--no-modify-path", "--no-orchestra"];
 const VALUES = {
   "--door": /^[a-z][a-z0-9_.-]*@[\w.+-]+$/i,
   "--lang": new RegExp(`^(${LANGS.join("|")})$`),
@@ -34,6 +28,8 @@ const VALUES = {
 export interface InstallOptions extends Surroundings {
   modify: boolean;
   orchestra: boolean;
+  /** Name the places and write nothing. */
+  plan: boolean;
   door?: string;
 }
 
@@ -57,6 +53,7 @@ export async function runInstall(argv: string[]): Promise<void> {
       platform: process.platform,
       modify: !on.has("--no-modify-path"),
       orchestra: !on.has("--no-orchestra"),
+      plan: on.has("--plan"),
       door: values["--door"],
     });
   } catch (e) {
@@ -73,13 +70,13 @@ export async function runInstall(argv: string[]): Promise<void> {
 export async function install(body: Buffer, say: Reporter, o: InstallOptions): Promise<number> {
   const home = homeBridgePath();
   const [command] = shimFiles(o.platform);
-  const plan: [string, string][] = [
-    ["bridge", home],
-    ["command", command.path],
-    ["path", commandDir(o.platform)],
-    ...deliveryPlan(o),
-  ];
+  const plan = installPlan(o);
   for (const [code, path] of plan) say.event("plan", code, { path });
+  if (o.plan) {
+    say.words(iw().planned(VERSION, plan.map(([, path]) => `  ${path}`).join("\n")));
+    say.event("done", "planned");
+    return EXIT.ok;
+  }
   say.words(iw().title(VERSION));
   beginInstall(VERSION);
   // The bridge first: everything else is of use only with it, and it can finish the rest.

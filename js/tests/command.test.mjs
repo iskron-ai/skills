@@ -57,7 +57,7 @@ scene("--help speaks as the person types; each command has its own", async (s) =
   assert.doesNotMatch(all.out, /node iskron\.mjs/);
   for (const [name, own] of [
     ["prepare", /usage: iskron prepare \[--dir/],
-    ["install", /usage: iskron install \[--json\]/],
+    ["install", /usage: iskron install \[--plan\] \[--json\]/],
     ["uninstall", /usage: iskron uninstall \[--purge\]/],
     ["orchestra", /usage: iskron orchestra <on\|off/],
     ["stop", /usage: iskron stop <seat/],

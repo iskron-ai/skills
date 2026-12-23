@@ -21,16 +21,8 @@ import { type Done } from "./installsay.ts";
 import { projectHomeRoles } from "./prepareroles.ts";
 import { projectRoot } from "./subagents.ts";
 
-const rolesDir = (): string => join(homedir(), ".claude", "agents");
-const flagPlace = (): string => join(authDirFromEnv(), "run", "orchestra.json");
-
-export const deliveryPlan = (o: { orchestra: boolean }): [string, string][] => [
-  ["opencode", opencodePluginPath()],
-  ["setup", setupPathOf(authDirFromEnv())],
-  ["roles", rolesDir()],
-  ["skills", sharedSkillRoot()],
-  ...(o.orchestra ? [] : [["orchestra", flagPlace()] as [string, string]]),
-];
+export const rolesDir = (): string => join(homedir(), ".claude", "agents");
+export const orchestraFlagPlace = (): string => join(authDirFromEnv(), "run", "orchestra.json");
 
 /** OpenCode loads the delivery as a package named in its configuration: a second plugin would double it. */
 function packaged(): string | null {
@@ -46,14 +38,22 @@ function packaged(): string | null {
   return null;
 }
 
+/** Why the plugin's place is not touched; null — it is laid. */
+export function opencodeUntouched(): Done | null {
+  const path = opencodePluginPath();
+  const state = pluginState(VERSION);
+  if (state === "link") return { code: "opencode.link", path };
+  if (state !== "absent") return null;
+  if (!opencodeStands()) return { code: "opencode.absent", path };
+  const inConfig = packaged();
+  return inConfig ? { code: "opencode.package", path: inConfig } : null;
+}
+
 export async function layOpencode(): Promise<Done> {
   const path = opencodePluginPath();
   try {
-    const state = pluginState(VERSION);
-    if (state === "link") return { code: "opencode.link", path };
-    if (state === "absent" && !opencodeStands()) return { code: "opencode.absent", path };
-    const inConfig = state === "absent" && packaged();
-    if (inConfig) return { code: "opencode.package", path: inConfig };
+    const untouched = opencodeUntouched();
+    if (untouched) return untouched;
     const body = await fetchPublished(VERSION, PLUGIN_FILE);
     const was = await asWriter(() => layPlugin(VERSION, body, true));
     return { code: was === "current" ? "opencode.same" : "opencode.laid", path };
@@ -102,7 +102,7 @@ export async function laySet(): Promise<Done | Done[]> {
 /** The same record `orchestra off` leaves: a living daemon writes it itself and acts at once. */
 export async function refuseOrchestra(): Promise<Done> {
   const authDir = authDirFromEnv();
-  const path = flagPlace();
+  const path = orchestraFlagPlace();
   try {
     if (readOrchestraFlag(authDir)?.on === false) return { code: "orchestra.same", path };
     await orchestraAsk(authDir, "off", []).catch(() => null);

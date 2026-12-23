@@ -38,15 +38,7 @@ scene("an empty home gets the whole delivery, and the command works", async (s) 
   const got = await s.install();
   assert.equal(got.code, 0, got.all);
   installedWhole(s);
-  assert.deepEqual(codes(got, "plan"), [
-    "bridge",
-    "command",
-    "path",
-    "opencode",
-    "setup",
-    "roles",
-    "skills",
-  ]);
+  assert.deepEqual(codes(got, "plan"), ["bridge", "command", "path", "setup", "roles", "skills"]);
   assert.deepEqual(codes(got), [
     "bridge.laid",
     "command.laid",
@@ -93,6 +85,50 @@ scene("a repeat writes nothing", async (s) => {
     );
   }
   assert.equal(count(readFileSync(s.at(RC), "utf8"), ">>> iskron >>>"), 1);
+});
+
+scene("--plan names every place and writes nothing", async (s) => {
+  for (const d of [".config/opencode", ".cursor"]) mkdirSync(s.at(d), { recursive: true });
+  const before = stamps(s.home);
+  const got = await s.install(["--plan", "--door", "bb@0.52.0", "--no-orchestra"]);
+  assert.equal(got.code, 0, got.all);
+  assert.deepEqual(last(got), ["done", "planned"]);
+  assert.deepEqual(codes(got), []);
+  assert.deepEqual(stamps(s.home), before);
+  assert.equal(existsSync(s.at(".iskron-bridge")), false, "not even the directory of the lock");
+  const plan = got.events().filter((e) => e.event === "plan");
+  assert.deepEqual(
+    plan.map((e) => [e.code, e.path]),
+    [
+      ["bridge", s.bridge],
+      ["command", s.command],
+      ["path", s.at(RC)],
+      ["opencode", s.plugin],
+      ["setup", s.at(".iskron-bridge", "SETUP.md")],
+      ["roles", s.at(".claude", "agents")],
+      ["roles", s.at(".config", "opencode", "agents")],
+      ["skills", s.at(".agents", "skills")],
+      ["skills", s.at(".cursor", "skills")],
+      ["orchestra", s.at(".iskron-bridge", "run", "orchestra.json")],
+    ],
+  );
+  const words = await s.run(["install", "--plan"]);
+  for (const { path } of plan.slice(0, -1)) assert.ok(words.out.includes(path), path);
+  assert.match(words.out, /Nothing is written/);
+  // The plan is what the installation does: every file it lays is under a named place.
+  await s.install(["--no-orchestra"]);
+  const own = s.at(".iskron-bridge");
+  for (const file of Object.keys(stamps(s.home)).map((f) => s.at(f)))
+    assert.ok(file.startsWith(own) || plan.some((e) => file.startsWith(e.path)), file);
+});
+
+scene("--plan is refused as the installation is, and a home without it is whole", async (s) => {
+  const got = await s.install(["--plan"], { file: s.file("dev", DEV) });
+  assert.deepEqual([got.code, ...last(got)], [1, "failed", "dev_build"]);
+  await s.install();
+  const before = stamps(s.home);
+  assert.deepEqual(last(await s.install(["--plan"])), ["done", "planned"]);
+  assert.deepEqual(stamps(s.home), before);
 });
 
 for (const [what, text, code, needs] of [

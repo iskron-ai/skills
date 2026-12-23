@@ -38,6 +38,8 @@ export interface InstallWords {
   usage: () => string;
   uninstallUsage: () => string;
   title: (version: string) => string;
+  /** --plan: places — пути построчно. */
+  planned: (version: string, places: string) => string;
   step: (code: StepCode, said: Said) => string;
   refused: (code: RefusalCode, said: Said) => string;
   installed: (version: string) => string;
@@ -221,9 +223,11 @@ const REFUSED: Readonly<Record<Lang, Readonly<Record<RefusalCode, (s: Said) => s
 export const INSTALL: Readonly<Record<Lang, InstallWords>> = {
   ru: {
     usage: () =>
-      "использование: install [--json] [--door <хост>@<версия>] [--no-modify-path] [--no-orchestra] [--lang en|ru]",
+      "использование: install [--plan] [--json] [--door <хост>@<версия>] [--no-modify-path] [--no-orchestra] [--lang en|ru]",
     uninstallUsage: () => "использование: uninstall [--purge] [--json] [--lang en|ru]",
     title: (version) => `Искрон ${version} — установка`,
+    planned: (version, places) =>
+      `Искрон ${version} ляжет сюда:\n${places}\nНичего не записано. Чужие файлы по этим путям не заменяются. Поставить — та же команда без --plan; снять потом — ${COMMAND} uninstall.`,
     step: (code, said) => STEP.ru[code]?.(said) ?? code,
     refused: (code, said) => REFUSED.ru[code]?.(said) ?? code,
     installed: (version) =>
@@ -247,9 +251,11 @@ export const INSTALL: Readonly<Record<Lang, InstallWords>> = {
   },
   en: {
     usage: () =>
-      "usage: install [--json] [--door <host>@<version>] [--no-modify-path] [--no-orchestra] [--lang en|ru]",
+      "usage: install [--plan] [--json] [--door <host>@<version>] [--no-modify-path] [--no-orchestra] [--lang en|ru]",
     uninstallUsage: () => "usage: uninstall [--purge] [--json] [--lang en|ru]",
     title: (version) => `Iskron ${version} — installation`,
+    planned: (version, places) =>
+      `Iskron ${version} would go here:\n${places}\nNothing is written. Files of others at these paths are not replaced. To install, repeat the command without --plan; to remove later — ${COMMAND} uninstall.`,
     step: (code, said) => STEP.en[code]?.(said) ?? code,
     refused: (code, said) => REFUSED.en[code]?.(said) ?? code,
     installed: (version) =>
