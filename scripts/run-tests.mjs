@@ -29,9 +29,11 @@ for (const name of ["open", "xdg-open"]) {
 }
 
 // The harness run the suites are launched from (an ACP client, a bb thread) is not the probes'
-// own: a bridge reads it as its seat's run (js/bridge/bbrun.ts).
+// own: a bridge reads it as its seat's run (js/bridge/bbrun.ts) — nor is the tool shell they were
+// called from (OPENCODE_SESSION_ID).
 const {
   OPENCODE_CLIENT: _client,
+  OPENCODE_SESSION_ID: _ocSession,
   BB_THREAD_ID: _thread,
   ISKRON_SPAWNED_FOR: _spawned,
   ISKRON_BRIDGE_AUTH_DIR: _authDir,

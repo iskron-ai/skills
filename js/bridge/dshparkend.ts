@@ -8,7 +8,7 @@
 import { inSessionScope } from "../shared/scope.ts";
 import { bbCli } from "./bbcli.ts";
 import { threadPark } from "./bbpark.ts";
-import { bbThread } from "./bbrun.ts";
+import { bbThread, raisedInShell } from "./bbrun.ts";
 import { notifiedClient } from "./client.ts";
 import { CFG } from "./config.ts";
 import { endPark, type Park, parked, parkOf, parkSeat, touchPark, unpark } from "./dshpark.ts";
@@ -60,6 +60,9 @@ function runPair(): Park["pair"] | null {
  * unloads it between turns, and only the daemon can hear and wake it then (bbpark.ts, #14829). */
 function personThread(): string | null {
   if (!inSessionScope() || !notifiedClient() || isOrchestraLaunch(H.currentKey ?? "")) return null;
+  // A server raised in another session's shell names that session's thread (bbrun.ts): the thread
+  // in the environment is not this one's, and the seat is not parked for it.
+  if (raisedInShell()) return null;
   return bbCli() ? bbThread() : null;
 }
 

@@ -12,9 +12,18 @@ export const BB_CLI_ENV = "BB_CLI";
 export const BB_SERVER_URL_ENV = "BB_SERVER_URL";
 export const BB_HOST_DAEMON_PORT_ENV = "BB_HOST_DAEMON_PORT";
 export const ACP_CLIENT_ENV = "OPENCODE_CLIENT";
+/** Set by OpenCode in the shell of a tool call; a process bb raised itself carries none. */
+export const SESSION_ENV = "OPENCODE_SESSION_ID";
 
 /** The bb thread the session runs for; null — not under bb. */
 export const bbThread = (): string | null => envOf(BB_THREAD_ENV)?.trim() || null;
+
+/**
+ * The harness was raised in the shell of a session's tool call — OpenCode's shared server is
+ * (`serve --service`), and it hands that session's thread to every session of its own: the thread
+ * in the environment names another's then (graph @nks/nks-dev, node #14886).
+ */
+export const raisedInShell = (): boolean => !!envOf(SESSION_ENV)?.trim();
 
 const T = scoped(() => ({ turned: false }));
 
