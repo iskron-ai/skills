@@ -2759,11 +2759,17 @@ export async function startFakeNks(opts = {}) {
       ) {
         const filter = msg.params.arguments?.attrs_filter;
         const wantHolon = String(msg.params.arguments?.context_holon ?? "").replace(/^#/, "");
-        // mark: "agents" — способ проверки под нынешним признаком (#14574); без mark — прежний slice:reality.
+        // attrs: {slice, stage} узла; без них mark: "agents" — способ под нынешним признаком (#14574),
+        // иначе — прежний slice:reality.
+        const attrsOf = (r) =>
+          r.attrs ??
+          (r.mark === "agents" ? { slice: "agents", stage: "verify" } : { slice: "reality" });
         const rows = [...(st.realityNodes?.values() ?? [])].filter(
           (r) =>
             (!wantHolon || String(r.holon ?? "") === wantHolon) &&
-            (filter === "slice:reality" ? r.mark !== "agents" : r.mark === "agents"),
+            (filter === "slice:reality"
+              ? attrsOf(r).slice === "reality"
+              : attrsOf(r).slice === "agents" && attrsOf(r).stage === "verify"),
         );
         const text = rows.length
           ? `Найдено ${rows.length} узлов:\n` +
@@ -2795,9 +2801,14 @@ export async function startFakeNks(opts = {}) {
             `    utpatti: ⚙️ Носитель (#${realityNode.phenomenon ?? 7702}) [v1]\n` +
             `  ТЕЛО:\n⟦\nДо: проба не запущена. После: поведение проверено.\n⟧\n\n` +
             `  АТРИБУТЫ:\n` +
-            (realityNode.mark === "agents"
-              ? `  slice: agents\n  stage: verify`
-              : `  slice: reality`);
+            Object.entries(
+              realityNode.attrs ??
+                (realityNode.mark === "agents"
+                  ? { slice: "agents", stage: "verify" }
+                  : { slice: "reality" }),
+            )
+              .map(([k, v]) => `  ${k}: ${v}`)
+              .join("\n");
           return json(
             res,
             200,

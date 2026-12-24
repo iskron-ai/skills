@@ -986,6 +986,22 @@ test("5b. the ways of verification under the current mark (slice:agents, stage:v
         mark: "agents",
       },
     ],
+    // Rules that are no way of verification yet: one stage short of it, one slice short.
+    ...Object.entries({
+      7712: { slice: "agents", stage: "edit" },
+      7713: { slice: "agents" },
+      7714: { stage: "verify" },
+    }).map(([seq, attrs]) => [
+      seq,
+      {
+        seq: Number(seq),
+        name: `🔄 Правило ${seq}`,
+        holon: "1506",
+        steward: "931",
+        phenomenon: 7702,
+        attrs,
+      },
+    ]),
   ]);
   fake.state.phenomenonHolons = new Map([["7702", "1506"]]);
   fake.state.kartaStewards = { 931: ["1506"], 48: ["40"] };
@@ -1129,6 +1145,34 @@ test("5b. the ways of verification under the current mark (slice:agents, stage:v
       }),
       why,
     );
+
+  // A way made key by key is a way all the same: the node's slice under a patch's stage, or its
+  // stage under a patch's slice, is refused to a foreign role — directly and in a batch.
+  const promote = (attrs) => ({ attrs, basis_version: 1, description: "Правка" });
+  for (const [node, attrs, how] of [
+    ["#7712", { stage: "verify" }, "iskron_update"],
+    ["#7713", { stage: "verify" }, "iskron_update"],
+    ["#7714", { slice: "agents" }, "iskron_update"],
+    ["#7713", { stage: "verify" }, "iskron_batch"],
+  ]) {
+    const args =
+      how === "iskron_batch"
+        ? { operations: [{ action: "update_node", params: { node_id: node, ...promote(attrs) } }] }
+        : { node_id: node, ...promote(attrs) };
+    refused(
+      await call(foreign, how, args),
+      `foreign makes a way of ${node} by ${JSON.stringify(attrs)} (${how})`,
+    );
+  }
+  // The rest of a rule is not the gate's; the steward makes a way of the steward's own rule.
+  passed(
+    await call(foreign, "iskron_update", { node_id: "#7713", ...promote({ ceiling: "x" }) }),
+    "a rule's other attribute",
+  );
+  passed(
+    await call(steward, "iskron_update", { node_id: "#7712", ...promote({ stage: "verify" }) }),
+    "the steward promotes the steward's rule",
+  );
 });
 
 test("11. prepare without --mode preserves existing registry or stealth binding mode", () => {
