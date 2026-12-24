@@ -241,24 +241,30 @@ test("an archived thread's seat ends: no wake, no holder", async () => {
   );
 });
 
-test("a server raised in another session's shell names a foreign thread: its seat is not parked", async () => {
-  await thread(
-    async ({ fake, dir, bb, unload, back, first }) => {
-      writeFileSync(bb.archivedFile, ""); // the thread the environment names is another's, and gone
-      await unload(first);
-      await delay(DEATH_MS + 1_500);
-      assert.ok(
-        !closed(fake, NAME) &&
-          !fake.state.endEvents.some((e) => e.reason === "harness_session_deleted"),
-        `the foreign thread's archive does not end this session's seat:\n${journalOf(dir)}`,
-      );
-      assert.deepEqual(bb.tells(), []);
-      assert.doesNotMatch(journalOf(dir), /parked seat/);
-      await back();
-    },
-    { env: { OPENCODE_SESSION_ID: "ses_foreign", ISKRON_BB_LOOK_MS: "500" } },
-  );
-});
+// Each sign of a process whose BB_THREAD_ID is not this session's (bbrun.ts foreignThread, #14886):
+// a harness raised in the shell of another session's tool call, and the machine's shared server.
+for (const [title, sign] of [
+  ["a server raised in another session's shell", { OPENCODE_SESSION_ID: "ses_foreign" }],
+  ["the shared server", { ISKRON_SHARED_SERVER: "1" }],
+])
+  test(`${title} names a foreign thread: its seat is not parked`, async () => {
+    await thread(
+      async ({ fake, dir, bb, unload, back, first }) => {
+        writeFileSync(bb.archivedFile, ""); // the thread the environment names is another's, and gone
+        await unload(first);
+        await delay(DEATH_MS + 1_500);
+        assert.ok(
+          !closed(fake, NAME) &&
+            !fake.state.endEvents.some((e) => e.reason === "harness_session_deleted"),
+          `the foreign thread's archive does not end this session's seat:\n${journalOf(dir)}`,
+        );
+        assert.deepEqual(bb.tells(), []);
+        assert.doesNotMatch(journalOf(dir), /parked seat/);
+        await back();
+      },
+      { env: { ...sign, ISKRON_BB_LOOK_MS: "500" } },
+    );
+  });
 
 test("a case word to a seat beside the main one wakes too; a word to another seat does not", () => {
   const room = (to) => ({ type: "message", room: "r", to_standing_id: to });

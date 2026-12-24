@@ -3,6 +3,7 @@
 // `opencode acp` without it (bb's daemon strips the variable) that makes no turn and is killed
 // in seconds. The thread id is today's carrier of the harness session behind the process, not a
 // contract: the target carrier is the daemon's binding (graph @nks/nks-dev, #6552).
+import { SHARED_SERVER_ENV } from "../delivery/index.ts";
 import { envOf, scoped } from "../shared/scope.ts";
 
 export const BB_THREAD_ENV = "BB_THREAD_ID";
@@ -19,11 +20,12 @@ export const SESSION_ENV = "OPENCODE_SESSION_ID";
 export const bbThread = (): string | null => envOf(BB_THREAD_ENV)?.trim() || null;
 
 /**
- * The harness was raised in the shell of a session's tool call — OpenCode's shared server is
- * (`serve --service`), and it hands that session's thread to every session of its own: the thread
- * in the environment names another's then (graph @nks/nks-dev, node #14886).
+ * The thread in the environment is another session's, not this one's (graph @nks/nks-dev,
+ * node #14886): the plugin named its process the shared server (ISKRON_SHARED_SERVER), or
+ * OpenCode raised the process in a tool call's shell (OPENCODE_SESSION_ID).
  */
-export const raisedInShell = (): boolean => !!envOf(SESSION_ENV)?.trim();
+export const foreignThread = (): boolean =>
+  !!(envOf(SHARED_SERVER_ENV)?.trim() || envOf(SESSION_ENV)?.trim());
 
 const T = scoped(() => ({ turned: false }));
 

@@ -50,7 +50,8 @@
 //   FB_INIT_CAPS  file to append the capabilities of every initialize to, one JSON line each.
 //   FB_ENV        file to append one JSON line to at start: the ISKRON_HARNESS_VERSION
 //                 and ISKRON_SKILLS_ROOT the launcher handed this bridge (null — none), #6226,
-//                 the harness session (#12751) and the orchestrator's call pair (#12904).
+//                 the harness session (#12751), the orchestrator's call pair (#12904) and the
+//                 shared server's name the plugin gave it (ISKRON_SHARED_SERVER, #14886).
 //   FB_PULSE_REFUSE file whose presence refuses the next iskron/pulse once (removed on it).
 //   FB_PULSE_HOLD file whose presence holds the answer to every iskron/pulse (logged on
 //                 arrival) until the file is removed: a request in flight.
@@ -69,6 +70,7 @@ if (process.env.FB_ENV)
       skills_root: process.env.ISKRON_SKILLS_ROOT ?? null,
       harness_session: process.env.ISKRON_HARNESS_SESSION ?? null,
       spawned_for: process.env.ISKRON_SPAWNED_FOR ?? null,
+      shared_server: process.env.ISKRON_SHARED_SERVER ?? null,
     }) + "\n",
   );
 // The flags follow the pid: the OpenCode probe reads `--satellite` off a child session's bridge (#6002).
