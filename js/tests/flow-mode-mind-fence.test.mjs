@@ -2603,6 +2603,7 @@ test("round-2 B3: unresolved r<N> under apiRealmsDown fails closed (mindTarget=t
     "unresolved r<N> under apiRealmsDown must NEVER be forwarded to upstream iskron_collab",
   );
   assert.equal(collabClosed.result?.isError, true);
+  assert.match(textOf(collabClosed), /закрыт целиком, и чтение тоже/);
   assert.equal(seenToolNames.length, 0, "no local run");
 });
 
