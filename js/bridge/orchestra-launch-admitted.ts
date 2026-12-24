@@ -48,7 +48,6 @@ export async function launchAdmitted(
   bbProject?: string,
 ): Promise<string> {
   const run = runs[key];
-  run.permission = pass.permission;
   const { exec, dsh, headless, bb } = own.harnesses[run.harness];
   const bridged = dsh ?? headless;
   const narrow = runBriefMode(run, authDir);
@@ -68,8 +67,6 @@ export async function launchAdmitted(
       homeLine(own, run) + words(ORCHESTRA).dshBrief(run.realm, run.karta, run.room, narrow),
     );
   if (exec) {
-    // The ready tree is admitted only by a row that lies on disk exactly so (readyTree).
-    writeRuns(authDir, runs);
     let outcome: string;
     try {
       outcome = await launchExec(authDir, pass, runs, key, own.host, exec, prompt, undefined, gone);
