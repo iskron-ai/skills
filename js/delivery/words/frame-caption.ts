@@ -13,15 +13,55 @@ export interface FrameCaptionWords {
   wake: () => string;
   counts: (n: number) => string;
   vimarsha: (seq: string) => string;
-  /** Роды записей дела; прочие — record. */
-  kinds: Readonly<Record<string, Said>>;
-  record: Said;
+  /** Запись дела по её роду; незнакомый род — просто запись. */
+  record: (kind: string, who: string) => string;
 }
 
 const by =
   (what: string, tail = ""): Said =>
   (who) =>
     [what, who && ` — ${who}`, tail && `, ${tail}`].join("");
+
+type Kinds = Readonly<Record<string, Said>> & { other: Said };
+
+const RU: Kinds = {
+  said: by("слово"),
+  body: by("слово"),
+  ask: by("вопрос", "ждёт ответа"),
+  answer: by("ответ"),
+  ack: by("ответ принят"),
+  retract: by("ответ отозван"),
+  invite: by("приглашение в дело"),
+  withdraw: by("приглашение отозвано"),
+  closing: by("предложено закрыть дело"),
+  closed: by("дело закрыто"),
+  objection: by("возражение против закрытия"),
+  late_objection: by("позднее возражение"),
+  progress: by("ход поручения"),
+  left: by("участник вышел"),
+  other: by("запись дела"),
+};
+
+const EN: Kinds = {
+  said: by("word"),
+  body: by("word"),
+  ask: by("question", "awaits an answer"),
+  answer: by("answer"),
+  ack: by("answer accepted"),
+  retract: by("answer taken back"),
+  invite: by("invitation to the case"),
+  withdraw: by("invitation withdrawn"),
+  closing: by("closing proposed"),
+  closed: by("case closed"),
+  objection: by("objection to closing"),
+  late_objection: by("late objection"),
+  progress: by("progress of an errand"),
+  left: by("a participant left"),
+  other: by("case record"),
+};
+
+const recordOf = (kinds: Kinds, kind: string, who: string): string =>
+  (Object.hasOwn(kinds, kind) ? kinds[kind] : kinds.other)(who);
 
 export const FRAME_CAPTION: Readonly<Record<Lang, FrameCaptionWords>> = {
   ru: {
@@ -33,23 +73,7 @@ export const FRAME_CAPTION: Readonly<Record<Lang, FrameCaptionWords>> = {
     wake: () => "побудка платформы",
     counts: (n) => `новых записей в делах: ${n}`,
     vimarsha: (seq) => `вопрос графа #${seq}`,
-    kinds: {
-      said: by("слово"),
-      body: by("слово"),
-      ask: by("вопрос", "ждёт ответа"),
-      answer: by("ответ"),
-      ack: by("ответ принят"),
-      retract: by("ответ отозван"),
-      invite: by("приглашение в дело"),
-      withdraw: by("приглашение отозвано"),
-      closing: by("предложено закрыть дело"),
-      closed: by("дело закрыто"),
-      objection: by("возражение против закрытия"),
-      late_objection: by("позднее возражение"),
-      progress: by("ход поручения"),
-      left: by("участник вышел"),
-    },
-    record: by("запись дела"),
+    record: (kind, who) => recordOf(RU, kind, who),
   },
   en: {
     line: (place, event, more) =>
@@ -60,22 +84,6 @@ export const FRAME_CAPTION: Readonly<Record<Lang, FrameCaptionWords>> = {
     wake: () => "platform wake-up",
     counts: (n) => `new case records: ${n}`,
     vimarsha: (seq) => `graph question #${seq}`,
-    kinds: {
-      said: by("word"),
-      body: by("word"),
-      ask: by("question", "awaits an answer"),
-      answer: by("answer"),
-      ack: by("answer accepted"),
-      retract: by("answer taken back"),
-      invite: by("invitation to the case"),
-      withdraw: by("invitation withdrawn"),
-      closing: by("closing proposed"),
-      closed: by("case closed"),
-      objection: by("objection to closing"),
-      late_objection: by("late objection"),
-      progress: by("progress of an errand"),
-      left: by("a participant left"),
-    },
-    record: by("case record"),
+    record: (kind, who) => recordOf(EN, kind, who),
   },
 };

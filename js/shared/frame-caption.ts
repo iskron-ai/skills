@@ -10,7 +10,7 @@ import { caseOf } from "./frame-text.ts";
 import { isGraphInbox } from "./graph-inbox.ts";
 import { words } from "./lang.ts";
 import { personTag, signOf } from "./on-behalf.ts";
-import { need, obj, pick, str } from "./room-fields.ts";
+import { need, obj, str } from "./room-fields.ts";
 import { roomKind } from "./room-kinds.ts";
 
 const W = () => words(FRAME_CAPTION);
@@ -28,13 +28,17 @@ const oneLine = (s: string, max: number): string => {
     : chars.join("");
 };
 
-/** The author by one name: a person by the account, a doer by the seat without its handle. */
+/**
+ * The author by one name: a person by the account, a forwarded word by the person it is from and
+ * not the seat that carries it, a doer by the seat without its handle.
+ */
 function whoOf(frame: Frame): string {
   const p = frame.provenance ?? {};
   const sign = signOf(frame);
-  const person = personTag(p.user);
-  if (sign || (frame.origin ?? classifyOrigin(frame)) === "human")
-    return [W().human(), person].filter(Boolean).join(" ");
+  const forwarded = sign?.relays ? sign.handle || sign.name : null;
+  if (forwarded !== null) return [W().human(), forwarded].filter(Boolean).join(" ");
+  if (!sign && (frame.origin ?? classifyOrigin(frame)) === "human")
+    return [W().human(), personTag(p.user)].filter(Boolean).join(" ");
   const author = obj(obj(frame.line).author);
   const seat = str(p.from_standing) || str(author.standing) || str(author.name);
   return seat.replace(/^@[^:]+:/, "") || (p.from_karta_seq == null ? "" : `#${p.from_karta_seq}`);
@@ -45,7 +49,7 @@ function eventOf(frame: Frame): string {
   const rk = roomKind(frame);
   const platform = (frame.origin ?? classifyOrigin(frame)) === "platform";
   if (!rk) return platform ? W().wake() : W().word(whoOf(frame));
-  return (pick(W().kinds, rk.kind) ?? W().record)(platform ? "" : whoOf(frame));
+  return W().record(rk.kind, platform ? "" : whoOf(frame));
 }
 
 /**

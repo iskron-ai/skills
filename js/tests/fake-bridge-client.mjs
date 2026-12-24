@@ -13,7 +13,7 @@ import { bornOf } from "./teardown-kit.mjs";
 const INIT = {
   protocolVersion: "2025-06-18",
   capabilities: { experimental: { "iskron/structured": {} } },
-  clientInfo: { name: "headless-probe", version: "0" },
+  clientInfo: { name: process.env.FAKE_CLIENT_NAME || "headless-probe", version: "0" },
 };
 
 /** Every process a stand-in starts, and the stand-in itself, as pairs (pid, birth) the moment it

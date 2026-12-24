@@ -1,6 +1,7 @@
-// Слова поверхности агента-секретаря дел и потока сообщений (iskron_collab; граф @nks/nks-dev: #12978–#12987, #13260).
+// Слова поверхности агента-секретаря дел (iskron_collab; граф @nks/nks-dev: #12978–#12987, #13260,
+// #14805): описание тула и отказы самого моста; ответы и отказы Секретаря приходят с сервера.
 import type { Lang } from "../lang.ts";
-import { envName, PRODUCT } from "../product.ts";
+import { PRODUCT } from "../product.ts";
 import { tool } from "../protocol.ts";
 
 export interface SecretaryToolWords {
@@ -12,18 +13,8 @@ export interface SecretaryToolWords {
   room: () => string;
   showRefs: () => string;
   noRealm: () => string;
-  noApi: (why: string) => string;
-  modelFallbackExhausted: (tierEnvVar: string, failures: string) => string;
-  needSeat: () => string;
-  guardAskTooLong: (len: number) => string;
-  guardAskNeedRec: () => string;
-  guardLineBadFormat: () => string;
-  guardNumericKey: (key: string) => string;
-  guardHistoryUnbounded: () => string;
-  guardInviteHuman: () => string;
-  guardUpdateOnlyRoom: () => string;
-  guardChannelAction: (action: string) => string;
-  guardChannelSendTarget: () => string;
+  /** The server does not list the Secretary's tool: nothing was sent. */
+  noServer: () => string;
 }
 
 export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
@@ -44,30 +35,8 @@ export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
       "Показывать ли номера дел (№N) и узлов (#N) в тексте ответа: по умолчанию false для личной памяти (mind) и true для проектных графов и Спутника; списки cases и nodes всегда возвращаются в _meta.",
     noRealm: () =>
       `Отказано (${tool("collab")}): граф не определён ни параметром realm, ни файлом .${PRODUCT}.yaml рабочей папки, ни занятым местом.`,
-    noApi: (why) =>
-      `Отказано (${tool("collab")}): сервис моделей недоступен (${why}). Проверь авторизацию моста или займи место через ${tool("stand")}.`,
-    modelFallbackExhausted: (tierEnvVar, failures) =>
-      `Отказано (${tool("collab")}): все модели уровня отказали — ${failures}. Следующий шаг: проверьте или переключите слот вспомогательной модели в настройках Спутника (/me/companion#byok) либо переменную ${tierEnvVar} (${envName("ORACLE_MODEL_")}*), или пополните личный ключ BYOK (/me/providers) / баланс платформы (/me/billing).`,
-    needSeat: () =>
-      `Отказано (${tool("collab")}): для записи в дело, постановки карточки или выхода из дела сначала займи место роли одним вызовом ${tool("stand")}.`,
-    guardAskTooLong: (len) =>
-      `ОГРАДА СЕКРЕТАРЯ: текст карточки ask (${len} знаков) превышает предел платформы (600 знаков). Сожми формулировку до ≤560 знаков (посылка одной фразой + вопрос + суть), оставив подробности в узлах #N, и повтори вызов.`,
-    guardAskNeedRec: () =>
-      `ОГРАДА СЕКРЕТАРЯ: карточка ask с формой yes_no или choice обязана содержать payload.recommendation = { option, why }. Добавь рекомендацию и повтори вызов.`,
-    guardLineBadFormat: () =>
-      `ОГРАДА СЕКРЕТАРЯ: поле done рабочей строки line должно быть одной фразой до 200 знаков без переводов строк и без «;». Сожми формулировку шага и повтори вызов.`,
-    guardNumericKey: (key) =>
-      `ОГРАДА СЕКРЕТАРЯ: поле key ("${key}") не может быть голым номером записи [N]. Поле key обязано быть смысловым именем темы предмета из сводки гроссбуха (${tool("case")} action="read"); передай имя темы и повтори вызов.`,
-    guardHistoryUnbounded: () =>
-      `ОГРАДА СЕКРЕТАРЯ: вызов ${tool("case")}(action="history") с from_start=true или без положительного since / нечислового именованного key перечитывает всю историю дела с начала. Используй action="read" (сводку гроссбуха) либо узкий добор с положительным since или смысловым key конкретной темы без from_start.`,
-    guardInviteHuman: () =>
-      `ОГРАДА СЕКРЕТАРЯ: человеческую роль или "me" никогда не зовут через invite — человеку ставь только карточку ask на номер его роли (у него приёмник в Телеграме/окне, строка «слушает» на доске ему не нужна).`,
-    guardUpdateOnlyRoom: () =>
-      `ОГРАДА СЕКРЕТАРЯ: из ${tool("collab")} инструмент ${tool("update")} разрешён только для открытия дела на узле предмета (поле open_room) без правки текста и модусов узла.`,
-    guardChannelAction: (action) =>
-      `ОГРАДА СЕКРЕТАРЯ: из ${tool("collab")} у инструмента ${tool("channel")} разрешены только чтение доски (action="list") и односторонний ответ собственному человеку или его Спутнику (action="send"); действие "${action || "(пусто)"}" запрещено — управление местами ведёт ${tool("stand")}, а обмен с агентами идёт через дела.`,
-    guardChannelSendTarget: () =>
-      `ОГРАДА СЕКРЕТАРЯ: односторонний ${tool("channel")}(action="send") из ${tool("collab")} разрешён только на подтверждённое место-приёмник собственного человека сессии (@handle) или его Спутника (@handle:companion*); отправка другим людям, другим агентам мимо дел или без подтверждённого @handle владельца запрещена.`,
+    noServer: () =>
+      `Отказано (${tool("collab")}): сервер не предлагает Секретаря, а на этой машине он не работает. Обращение не отправлено, ничего не записано; повтор не поможет — скажи об этом своему человеку.`,
   },
   en: {
     description: () =>
@@ -84,28 +53,7 @@ export const SECRETARY_WORDS: Readonly<Record<Lang, SecretaryToolWords>> = {
       "Whether to show №N case numbers and #N node numbers in prose (defaults to false for mind, true for project graphs and Companion; structured cases and nodes are always in _meta).",
     noRealm: () =>
       `Refused (${tool("collab")}): graph is not named by realm, .${PRODUCT}.yaml, or held seat.`,
-    noApi: (why) => `Refused (${tool("collab")}): model service unavailable (${why}).`,
-    modelFallbackExhausted: (tierEnvVar, failures) =>
-      `Refused (${tool("collab")}): all candidate models failed — ${failures}. Next action: check or switch the helper model slot in Companion settings (/me/companion#byok) or ${tierEnvVar} (${envName("ORACLE_MODEL_")}*), or top up your BYOK provider key (/me/providers) / platform balance (/me/billing).`,
-    needSeat: () =>
-      `Refused (${tool("collab")}): take a role seat via ${tool("stand")} before writing to cases.`,
-    guardAskTooLong: (len) =>
-      `SECRETARY GUARD: ask text (${len} chars) exceeds the 600-char limit. Condense to ≤560 chars and retry.`,
-    guardAskNeedRec: () =>
-      `SECRETARY GUARD: yes_no and choice ask cards require payload.recommendation with option and why.`,
-    guardLineBadFormat: () =>
-      `SECRETARY GUARD: line.done must be a single clause ≤200 chars without newlines or semicolons.`,
-    guardNumericKey: (key) =>
-      `SECRETARY GUARD: field key ("${key}") cannot be a bare entry number [N]. Field key must be a meaningful subject theme name from the case ledger summary (${tool("case")} action="read"); pass the theme name and retry.`,
-    guardHistoryUnbounded: () =>
-      `SECRETARY GUARD: ${tool("case")}(action="history") with from_start=true or without a positive since / non-numeric named key re-reads the entire case history from the start. Use action="read" (ledger summary) or a narrow fetch with a positive since cursor or semantic theme key without from_start.`,
-    guardInviteHuman: () =>
-      `SECRETARY GUARD: never call invite on human roles or karta="me" — place an ask card directly on the human's role #N.`,
-    guardUpdateOnlyRoom: () =>
-      `SECRETARY GUARD: ${tool("update")} inside ${tool("collab")} may only set open_room on an existing subject node.`,
-    guardChannelAction: (action) =>
-      `SECRETARY GUARD: inside ${tool("collab")}, ${tool("channel")} permits only action="list" and one-way action="send" to the session's own human or their Companion (action="${action || "(empty)"}" is forbidden — manage seats via ${tool("stand")} and coordinate with agents in cases).`,
-    guardChannelSendTarget: () =>
-      `SECRETARY GUARD: one-way ${tool("channel")}(action="send") inside ${tool("collab")} is permitted only to the confirmed receiver of the session's own human (@handle) or their Companion (@handle:companion*); direct sends to other humans, peer agents outside cases, or without a confirmed account @handle are forbidden.`,
+    noServer: () =>
+      `Refused (${tool("collab")}): the server does not offer the Secretary, and it does not run on this machine. Nothing was sent or written; a retry will not help — tell your human.`,
   },
 };

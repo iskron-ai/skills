@@ -84,6 +84,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
   const pulse = createPulseFeed({
     bridgeOf: (s) => half.bridgeOf(s),
     overflow: (s, n) => say(W.pulseOverflow(s, n), "warning"),
+    parents,
   });
   // The session rituals by the repository's cover: start word, memory guard, push and merge (rites.ts).
   // rootOf — the hidden-skill fence is the root session's alone (#13267).

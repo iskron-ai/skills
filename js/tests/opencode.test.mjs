@@ -2569,6 +2569,56 @@ test("turn events reach the holding session's bridge as iskron/pulse: busy, then
   }
 });
 
+// The work beside the turn (graph nks-dev: #14753): a root whose turn ended while its subagent or
+// background command runs says how many are left — the orchestrator keeps a bb runtime by it.
+// The shell.* events are as a live OpenCode 2.6.7 sent them on /api/event (#5048).
+test("work beside the turn reaches the root's bridge: subagents at any depth and background commands", async () => {
+  const calls = join(SANDBOX, "background.calls");
+  writeFileSync(calls, "");
+  const b = bridgeEnv("background", { FB_CALLS: calls });
+  const location = { directory: "/work/b" };
+  const rec = await plugin(b.env, { sessions: [{ id: "s-root", location }] });
+  const last = () => pulsesIn(calls).at(-1)?.background;
+  const turn = (sessionID, type) =>
+    rec.emit({ type: `session.execution.${type}`, data: { sessionID } });
+  const born = (sessionID, parentID) =>
+    rec.emit({ type: "session.created", data: { sessionID, parentID, location } });
+  try {
+    await serverTools(rec);
+    await rec.call("iskron_channel", { action: "connect" }, "s-root");
+    appendFileSync(`${b.events}.${pidOf(b.log)}`, event("held", { key: "bg--931--nks-dev" }));
+    await until(() => /мост держит место bg--931--nks-dev/.test(rec.said()), "the held line");
+    turn("s-root", "started");
+    born("s-child", "s-root");
+    turn("s-child", "started");
+    born("s-grand", "s-child");
+    turn("s-grand", "started");
+    turn("s-root", "succeeded");
+    await until(() => last() === 2, "two subagents at work");
+    turn("s-child", "succeeded");
+    await until(() => last() === 1, "the grandchild still works");
+    rec.emit({
+      type: "shell.created",
+      data: { info: { id: "sh-1", metadata: { sessionID: "s-root" } } },
+    });
+    await until(() => last() === 2, "a background command beside it");
+    rec.emit({ type: "session.deleted", data: { sessionID: "s-grand" } });
+    await until(() => last() === 1, "a deleted subagent works no more");
+    rec.emit({ type: "shell.exited", data: { id: "sh-1", status: "exited" } });
+    await until(() => last() === 0, "nothing left");
+    // A deleted child leaves the chain while its own child still runs: the end reaches the root.
+    born("s-mid", "s-root");
+    born("s-leaf", "s-mid");
+    turn("s-leaf", "started");
+    await until(() => last() === 1, "the leaf works");
+    rec.emit({ type: "session.deleted", data: { sessionID: "s-mid" } });
+    turn("s-leaf", "succeeded");
+    await until(() => last() === 0, "the leaf's end reaches the root");
+  } finally {
+    await rec.stop();
+  }
+});
+
 /** The iskron/pulse calls a bridge got, in order (FB_CALLS). */
 const pulsesIn = (calls) =>
   readFileSync(calls, "utf8")

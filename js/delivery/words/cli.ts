@@ -38,7 +38,7 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
   node iskron.mjs watchdog-codex [ключ] [--auth-dir <dir>] [--lang en|ru]   (из оболочки Codex: CODEX_THREAD_ID, CODEX_HOME)
   node iskron.mjs watchdog-openclaw [ключ] --url <url> --token <token> [--session-key <key>] [--agent-id <id>] [--realm <граф> --karta <роль> [--name <имя>]] [--auth-dir <dir>] [--lang en|ru]   (под launchd для OpenClaw /hooks/agent)
       (--lang — язык поверхности; команду сторожа с ним печатает блок моста)
-  node iskron.mjs doctor [server-url] [--auth-dir <dir>]
+  node iskron.mjs doctor [server-url] [--json] [--auth-dir <dir>]   (--json — только сводка по клиентам машины, данными: без сети и записи)
   node iskron.mjs status [--json] [--auth-dir <dir>] [--lang en|ru]
   node iskron.mjs stop <место|id сессии> [--realm <граф>] [--auth-dir <dir>] [--lang en|ru]   (приказ останова месту; старый api — снятие)
   node iskron.mjs orchestra <on|off|status|step|demands> [--realm <граф>]… [--auth-dir <dir>] [--lang en|ru]   (on — согласие машины, с --launcher <имя> --model <id> — и описание запускателя в mind; step — такт, step --dry-run — что поднял бы, без действий; demands — JSON очередей без исполнения)
@@ -95,7 +95,7 @@ export const CLI: Readonly<Record<Lang, CliWords>> = {
   node iskron.mjs watchdog-codex [key] [--auth-dir <dir>] [--lang en|ru]   (from the Codex shell: CODEX_THREAD_ID, CODEX_HOME)
   node iskron.mjs watchdog-openclaw [key] --url <url> --token <token> [--session-key <key>] [--agent-id <id>] [--realm <graph> --karta <role> [--name <name>]] [--auth-dir <dir>] [--lang en|ru]   (under launchd for OpenClaw /hooks/agent)
       (--lang — the surface language; the bridge block prints the watchdog command with it)
-  node iskron.mjs doctor [server-url] [--auth-dir <dir>]
+  node iskron.mjs doctor [server-url] [--json] [--auth-dir <dir>]   (--json — only the summary of this machine's clients, as data: no network, no writes)
   node iskron.mjs status [--json] [--auth-dir <dir>] [--lang en|ru]
   node iskron.mjs stop <seat|session id> [--realm <graph>] [--auth-dir <dir>] [--lang en|ru]   (a stop order to the seat; an older api — a revoke)
   node iskron.mjs orchestra <on|off|status|step|demands> [--realm <graph>]… [--auth-dir <dir>] [--lang en|ru]   (on — machine consent, with --launcher <name> --model <id> also the launcher's description in mind; step — one tact, step --dry-run — what it would raise, acting on nothing; demands — queue JSON without execution)
