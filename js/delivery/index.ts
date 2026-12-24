@@ -70,6 +70,7 @@ export {
   SUB_ENTRY_PREFIX,
 } from "./product.ts";
 export {
+  COLLAB_KEY,
   DONE_KEY,
   FRAME_MARK,
   HALTS_CAPABILITY,
@@ -116,6 +117,7 @@ export { HARNESS, type HarnessWords } from "./words/doctorharness.ts";
 export { DOOR, type DoorWords } from "./words/door.ts";
 export { DSH, type DshWords } from "./words/dsh.ts";
 export { FRAME_CAPTION, type FrameCaptionWords } from "./words/frame-caption.ts";
+export { FRAME_COLLAB, type FrameCollabWords } from "./words/frame-collab.ts";
 export { FRAME_LAYOUT, type FrameLayoutWords, type VimarshaFacts } from "./words/frame-layout.ts";
 export {
   CASE_LINE,

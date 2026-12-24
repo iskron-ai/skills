@@ -18,8 +18,8 @@ export interface FrameLayoutWords {
   platform: () => string;
   /** Секция прочего адресованного месту. */
   yours: () => string;
-  /** Строка неадресованного: cases — куски backgroundCase через запятую; подсказка чтения — одна на пачку (#14590). */
-  background: (cases: string) => string;
+  /** Строка неадресованного: cases — куски backgroundCase через запятую; подсказка чтения — одна на пачку (#14590), read — вместо обычной. */
+  background: (cases: string, read?: string) => string;
   backgroundCase: (label: string, n: number, since: number | null) => string;
   /** Метка реального усечения: сколько знаков не вошло и откуда читать историю дела. */
   cut: (rest: number, since: number | null) => string;
@@ -33,8 +33,8 @@ export const FRAME_LAYOUT: Readonly<Record<Lang, FrameLayoutWords>> = {
     urgent: () => "⚡ Человек / ждёт ответа",
     platform: () => "🔔 Платформа — побудка",
     yours: () => "📬 Тебе в делах",
-    background: (cases) =>
-      `🔇 фоном (тебе 0): ${cases} — дочитать: ${tool("case")}(action="history", room, since)`,
+    background: (cases, read = `${tool("case")}(action="history", room, since)`) =>
+      `🔇 фоном (тебе 0): ${cases} — дочитать: ${read}`,
     backgroundCase: (label, n, since) =>
       `${label} +${n}${since === null ? "" : ` (since ${since})`}`,
     cut: (rest, since) => `… [+${rest} зн.${since === null ? "" : `, since=${since}`}]`,
@@ -46,8 +46,8 @@ export const FRAME_LAYOUT: Readonly<Record<Lang, FrameLayoutWords>> = {
     urgent: () => "⚡ Human / awaits an answer",
     platform: () => "🔔 Platform — wake-up",
     yours: () => "📬 To you in cases",
-    background: (cases) =>
-      `🔇 background (yours 0): ${cases} — to read: ${tool("case")}(action="history", room, since)`,
+    background: (cases, read = `${tool("case")}(action="history", room, since)`) =>
+      `🔇 background (yours 0): ${cases} — to read: ${read}`,
     backgroundCase: (label, n, since) =>
       `${label} +${n}${since === null ? "" : ` (since ${since})`}`,
     cut: (rest, since) => `… [+${rest} chars${since === null ? "" : `, since=${since}`}]`,
