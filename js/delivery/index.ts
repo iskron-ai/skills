@@ -5,7 +5,6 @@ export { CONTEXT_DOOR, CONTEXT_GATE } from "./context-gate.ts";
 export { AGENTS_BUDGET, CONTRACT_SUPPORT, CONTRACT_WORDS } from "./contract.ts";
 export { DEFAULT_LANG, type Lang, langOfServer, LANGS } from "./lang.ts";
 export {
-  type DirectReplyAddress,
   ORACLE_AGENT_CAPSULES,
   ORACLE_ATTENTIONS,
   ORACLE_PROMPTS,
@@ -14,8 +13,6 @@ export {
   type OracleAttention,
   type OraclePromptWords,
   type OracleSkillSlice,
-  SECRETARY_PROMPTS,
-  type SecretaryPromptWords,
 } from "./mediator-prompts.ts";
 export {
   extractCaseRefs,
@@ -26,12 +23,7 @@ export {
 } from "./oracle-surface.ts";
 export { BOARD_FORM, BOARD_HEADER } from "./patterns/board.ts";
 export { CASE_EXIT_CLOSED } from "./patterns/caseexit.ts";
-export {
-  ACTION_LIST_RE,
-  isOwnHumanOrCompanionStanding,
-  SEAT_GONE_RE,
-  UNATTRIBUTED_RE,
-} from "./patterns/channel.ts";
+export { ACTION_LIST_RE, SEAT_GONE_RE, UNATTRIBUTED_RE } from "./patterns/channel.ts";
 export { SERVER_CHOICE } from "./patterns/config.ts";
 export { COVER } from "./patterns/cover.ts";
 export { NOTICE_MARK } from "./patterns/deliver.ts";

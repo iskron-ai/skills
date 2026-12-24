@@ -255,13 +255,6 @@ test("/models/v1/me/companion slots.{oracle,secretary} step across platform 402 
   assert.deepEqual(classifyHit.reasoning, { enabled: false });
   assert.equal(classifyHit.chat_template_kwargs, undefined);
 
-  const collabRes = await bridge.call("tools/call", {
-    name: "iskron_collab",
-    arguments: { realm: "@nks/nks-dev", what: "Сводка открытых дел" },
-  });
-  assert.ok(!collabRes.result?.isError, textOf(collabRes));
-  assert.match(textOf(collabRes), /OK via @fluence\/deepseek\/deepseek-v4\.1-flash/);
-
   // Forbidden unselected BYOK models must NEVER be called:
   for (const forbidden of [
     "@fluence/amazon/nova-2-lite-v1",
@@ -459,10 +452,6 @@ test("role-based slots (#13161 v6, #13164 v13): empty classifier never burns hea
   assert.deepEqual(slotPairFor(profile, "decision", "oracle.classify"), {
     primary: null,
     backup: "@fluence/deepseek/deepseek-v4.1-flash-1214",
-  });
-  assert.deepEqual(slotPairFor(profile, "decision", "secretary.triage"), {
-    primary: null,
-    backup: "@fluence/z-ai/glm-5.3-flash",
   });
   // oracle.read prefers slots.oracle_read over heavy slots.oracle:
   assert.deepEqual(slotPairFor(profile, "flash", "oracle.read"), {

@@ -36,8 +36,6 @@ export const ORACLE_PATTERNS = {
     /(?:(?<![а-яё])(?:запомни(?:ть)?|перезапиш[иа]|записать|сохранить|зафиксировать|запиши|зафиксируй|сохрани)(?![а-яё])|фиксаци|добавь в граф|создай узел|положи в граф|обнови узел|поставь вопрос|поставь риск|\brecord\b|\bpersist\b|\boverwrite\b|write to graph)/i,
   mindWriteImperative:
     /(?:(?<![а-яё])(?:запомни(?:те)?|запиши(?:те)?|зафиксируй(?:те)?|перезапиши(?:те)?|сохрани(?:те)?|поправь(?:те)?|уточни(?:те)?|исправь(?:те)?|измени(?:те)?|обнови(?:те)?|добавь(?:те)?|удали(?:те)?|сотри(?:те)?)(?![а-яё])|(?:^|[.!?;:|\n]\s*|,\s*)(?:remember\s+(?:that|this|my|user|to\b)|(?:record|persist|overwrite|save|add|update|edit|modify|change|delete|remove)\s+(?:in\s+mind|to\s+mind|from\s+mind|(?:the\s+|this\s+|my\s+|user(?:'s)?\s+)?(?:personal\s+)?(?:rule|preference|way|setting|record|memory|note)))\b)/i,
-  collabMindWrite:
-    /(?:(?<![а-яё])(?:открой|создай|заведи|напиши|ответь|спроси|задай|пригласи|позови|закрой|заверши|вступи|войди|выйди|отправь|пошли|зафиксируй|добавь)(?![а-яё])|\b(?:open|create|write|reply|answer|ask|say|talk|join|leave|invite|withdraw|line|propose_close|close|settle|object|send)\b)/i,
   realityQuery:
     /(?:проверк[аиу] реальност|критери[йи] реальност|фальсификатор|slice:reality|reality[- ]audit|чем проверить|удостовер)/i,
   realityRuleWrite:
