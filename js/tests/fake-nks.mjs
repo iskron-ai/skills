@@ -2755,11 +2755,21 @@ export async function startFakeNks(opts = {}) {
       if (
         msg.method === "tools/call" &&
         msg.params?.name === "iskron_search" &&
-        msg.params.arguments?.attrs_filter === "slice:reality"
+        ["slice:reality", "slice:agents;stage:verify"].includes(msg.params.arguments?.attrs_filter)
       ) {
+        const filter = msg.params.arguments?.attrs_filter;
         const wantHolon = String(msg.params.arguments?.context_holon ?? "").replace(/^#/, "");
+        // attrs: {slice, stage} узла; без них mark: "agents" — способ под нынешним признаком (#14574),
+        // иначе — прежний slice:reality.
+        const attrsOf = (r) =>
+          r.attrs ??
+          (r.mark === "agents" ? { slice: "agents", stage: "verify" } : { slice: "reality" });
         const rows = [...(st.realityNodes?.values() ?? [])].filter(
-          (r) => !wantHolon || String(r.holon ?? "") === wantHolon,
+          (r) =>
+            (!wantHolon || String(r.holon ?? "") === wantHolon) &&
+            (filter === "slice:reality"
+              ? attrsOf(r).slice === "reality"
+              : attrsOf(r).slice === "agents" && attrsOf(r).stage === "verify"),
         );
         const text = rows.length
           ? `Найдено ${rows.length} узлов:\n` +
@@ -2790,7 +2800,15 @@ export async function startFakeNks(opts = {}) {
             `    actor: 👤 Стюард (#${realityNode.steward}) [v1] — стюард контура (#${realityNode.holon ?? 1506})\n` +
             `    utpatti: ⚙️ Носитель (#${realityNode.phenomenon ?? 7702}) [v1]\n` +
             `  ТЕЛО:\n⟦\nДо: проба не запущена. После: поведение проверено.\n⟧\n\n` +
-            `  АТРИБУТЫ:\n  slice: reality`;
+            `  АТРИБУТЫ:\n` +
+            Object.entries(
+              realityNode.attrs ??
+                (realityNode.mark === "agents"
+                  ? { slice: "agents", stage: "verify" }
+                  : { slice: "reality" }),
+            )
+              .map(([k, v]) => `  ${k}: ${v}`)
+              .join("\n");
           return json(
             res,
             200,

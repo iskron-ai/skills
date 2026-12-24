@@ -97,6 +97,23 @@ test("no own mind: one line, mind is not read", async (t) => {
   );
 });
 
+// The start established that the human has no own graph: a stage after it asks by no handle.
+test("no own mind: the stages after the start do not ask @handle/mind either", async (t) => {
+  const { fake, b } = await up(t, { mind: { missing: true } });
+  await stood(b);
+  const reads = fake.state.calls.length;
+  await b.call("iskron/stage", { tool: "write", input: {}, phase: "before" }, true);
+  await new Promise((r) => setTimeout(r, 400));
+  const ofMind = fake.state.calls
+    .slice(reads)
+    .filter((c) => /\/mind$/.test(String(c.arguments?.realm ?? "")));
+  assert.deepEqual(
+    ofMind.map((c) => [c.name, c.arguments?.realm]),
+    [],
+    "a stage after the start read the absent mind",
+  );
+});
+
 test("an own mind without rules says nothing", async (t) => {
   const { b } = await up(t, { mind: { rules: [] } });
   assert.equal(sliceIn(await stood(b)), null);

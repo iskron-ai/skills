@@ -1,7 +1,8 @@
 // Behavioral suite for the holistic onboarding wave (graph @nks/nks-dev,
 // case №6452, nodes #12925..#12927):
-// 1. Automagic `REALITY.md` -> `slice:reality` migration directive on steward `iskron_stand`
-//    when `#holon` holds 0 `slice:reality` kriyas, and silent once `slice:reality` exists;
+// 1. Automagic `REALITY.md` migration directive on steward `iskron_stand` (#12925), into the ways
+//    of verification of the holon (`slice:agents` with `stage:verify`, #14574) when it holds none
+//    under either mark, and silent once one stands under either;
 // 2. `dsh` plugin dynamic question gate (`tools/pre-execute`), `origin` backfill, and registry authDir;
 // 3. `pi` extension delegated lifecycle hooks (`before_agent_start`, `tool_call`, `tool_result`, `session_compact`);
 // 4. `codex-hook` CLI subcommand (`--install` idempotent merge + daemon/offline lifecycle hooks).
@@ -18,6 +19,9 @@ import { seamSocketPath } from "../shared/seam-entrance.ts";
 import { BUILT, BUILT_BRIDGE, BUILT_EXTENSION } from "./built.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { entrance, env as kitEnv, NODE, rpc } from "./status-kit.mjs";
+
+/** The directive's own first words: the filter its ways of verification are asked by. */
+const MIGRATE = /\[slice:agents;stage:verify\]/;
 
 const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
 const EXT_SOURCE = process.env.ISKRON_EXTENSION || BUILT_EXTENSION;
@@ -85,7 +89,7 @@ async function startTestDaemon(t, authDir, pat) {
   (await entrance(authDir)).close();
 }
 
-test("1. automagic REALITY.md -> slice:reality directive fires on steward stand when holon has 0 slice:reality kriyas and goes silent once populated", async (t) => {
+test("1. automagic REALITY.md migration directive fires on steward stand when holon has 0 ways of verification under either mark and goes silent once populated", async (t) => {
   const authDir = join(scratch, "auth-reality-migrate");
   mkdirSync(authDir, { recursive: true });
   const fake = await startFakeNks({ pat: "nks_pat_rmig" });
@@ -134,17 +138,23 @@ test("1. automagic REALITY.md -> slice:reality directive fires on steward stand 
     return { text, link };
   };
 
-  // Non-steward standing in the folder does NOT get asked to write slice:reality into #1506
+  // Non-steward standing in the folder does NOT get asked to write ways of verification into #1506
   const foreign = await standAs(48, "foreign-visit");
-  assert.doesNotMatch(foreign.text, /\[slice:reality\]/);
+  assert.doesNotMatch(foreign.text, MIGRATE);
 
   // Standing with matching numeric role #931 in a DIFFERENT graph does NOT leak local REALITY.md there
   const otherGraph = await standAs(931, "other-graph-visit", "@other/project");
-  assert.doesNotMatch(otherGraph.text, /\[slice:reality\]/);
+  assert.doesNotMatch(otherGraph.text, MIGRATE);
 
-  // Steward #931 standing when #1506 has 0 slice:reality kriyas gets the automagic migration directive once per generation!
+  // Steward #931 standing when #1506 has no way of verification gets the directive once per generation.
   const stewardBefore = await standAs(931, "steward-before");
-  assert.match(stewardBefore.text, /\[slice:reality\].*REALITY\.md.*#1506.*actor → #931/);
+  assert.match(
+    stewardBefore.text,
+    /\[slice:agents;stage:verify\].*REALITY\.md.*#1506.*actor → #931/,
+  );
+  // The ways are recorded as the rules skill records them (#14574): never under the former slice.
+  assert.match(stewardBefore.text, /attrs=\{"slice":"agents","stage":"verify"\}/);
+  assert.doesNotMatch(stewardBefore.text, /slice="reality"|attrs\.slice="reality"/);
   const repeatSameGen = await rpc(
     stewardBefore.link,
     "tools/call",
@@ -155,7 +165,48 @@ test("1. automagic REALITY.md -> slice:reality directive fires on steward stand 
     3,
   );
   const repeatText = (repeatSameGen?.result?.content ?? []).map((c) => c.text ?? "").join("\n");
-  assert.doesNotMatch(repeatText, /\[slice:reality\]/, "must not repeat within holder generation");
+  assert.doesNotMatch(repeatText, MIGRATE, "must not repeat within holder generation");
+
+  // A way of verification under the current mark alone populates the holon: the former slice is not asked.
+  const asked = [];
+  const current = await realityMigrationSlice(
+    async (_name, args) => {
+      asked.push(args.attrs_filter);
+      return {
+        text: "Найдено 1 из 1 узлов:\n  проверка (#8802, kriya, Pt/Va/Ad, v1)",
+        isError: false,
+      };
+    },
+    { realm: "@acme/current", holon: "1506", role: "931", dirs: [dir] },
+  );
+  assert.equal(current, null, "a way under slice:agents;stage:verify suppresses the directive");
+  assert.deepEqual(asked, ["slice:agents;stage:verify"]);
+
+  // Both marks spent: the directive names the current one, and asks by neither in a narrow session.
+  const spent = [];
+  const none = async () => ({ text: "Найдено 0 из 0 узлов:", isError: false });
+  const directive = await realityMigrationSlice(
+    async (_name, args) => {
+      spent.push(args.attrs_filter);
+      return none();
+    },
+    { realm: "@acme/spent", holon: "1506", role: "931", dirs: [dir] },
+  );
+  assert.match(
+    directive,
+    /^\[slice:agents;stage:verify\].*REALITY\.md.*#1506.*attrs=\{"slice":"agents","stage":"verify"\}.*actor → #931/,
+  );
+  assert.doesNotMatch(directive, /slice="reality"/);
+  assert.deepEqual(spent, ["slice:agents;stage:verify", "slice:reality"]);
+  const narrowWord = await realityMigrationSlice(async () => none(), {
+    realm: "@acme/spent",
+    holon: "1506",
+    role: "931",
+    dirs: [dir],
+    narrow: true,
+  });
+  assert.match(narrowWord, /^\[slice:agents;stage:verify\].*iskron_oracle\(realm="@acme\/spent"/);
+  assert.doesNotMatch(narrowWord, /slice:reality|slice="reality"/);
 
   // A repository's checks live in its sub-holons (live r5: #1506 holds its slice:reality kriyas
   // only through sub-holons, #13631): a sub-holon's active kriya means the holon is populated.
@@ -207,7 +258,7 @@ test("1. automagic REALITY.md -> slice:reality directive fires on steward stand 
   assert.equal(capped, null, "unbounded retired history past 500 rows must fail closed (null)");
   assert.equal(capCalls, 10, "must stop at 10 pages (500 rows)");
 
-  // Once #1506 has an active slice:reality kriya, a fresh steward stand stays silent!
+  // Once #1506 has an active way of verification (here: the former mark), a fresh steward stand stays silent!
   fake.state.realityNodes.set("7701", {
     seq: 7701,
     name: "🔬 Прогон бандла",
@@ -216,7 +267,7 @@ test("1. automagic REALITY.md -> slice:reality directive fires on steward stand 
     phenomenon: 7702,
   });
   const stewardAfter = await standAs(931, "steward-after");
-  assert.doesNotMatch(stewardAfter.text, /\[slice:reality\]/);
+  assert.doesNotMatch(stewardAfter.text, MIGRATE);
   // The ways of acceptance are the verifier's to read (#14574): no stand carries them.
   assert.doesNotMatch(stewardAfter.text, /Прогон бандла/);
 });

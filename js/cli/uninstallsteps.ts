@@ -11,6 +11,7 @@ import { setupPathOf } from "../bridge/update.ts";
 import { homeBridgePath } from "../shared/home.ts";
 import { homeLedgerPath, type PathEdit } from "../shared/homeledger.ts";
 import { skillLedgerPath } from "../shared/skillledger.ts";
+import { sharedSkillRoot } from "../shared/skillroots.ts";
 import { authDirFromEnv } from "../shared/standings.ts";
 import { iw, type Reporter } from "./installsay.ts";
 import { dropBlock } from "./shellpath.ts";
@@ -55,14 +56,21 @@ export function dropPathEdit(edit: PathEdit, run: RunScript = powershell): Outco
   return got;
 }
 
-export async function takeSkills(say: Reporter): Promise<boolean> {
+export async function takeSkills(
+  say: Reporter,
+  namedBefore: readonly string[] = [],
+): Promise<boolean> {
   try {
     const { root, removed, edited, stranded } = await removeSkills();
     if (removed.length) {
       say.event("step", "skills.removed", { path: root });
       say.words(iw().removed(`${root} — ${removed.join(", ")}`));
     }
-    for (const path of [...edited.map((n) => join(root, n)), ...stranded.map((s) => s.path)]) {
+    // A skill an earlier run left as the person's was named before, with the kept files: once a run.
+    const left = edited
+      .filter((n) => !namedBefore.includes(join(root, n)))
+      .map((n) => join(root, n));
+    for (const path of [...left, ...stranded.map((s) => s.path)]) {
       say.event("step", "skills.edited", { path });
       say.words(iw().edited(path));
     }
@@ -89,6 +97,7 @@ export function partOf(path: string): string {
   if (path === opencodePluginPath()) return "opencode";
   if (path === setupPathOf(authDirFromEnv())) return "setup";
   if (shimFiles(process.platform).some((f) => f.path === path)) return "command";
+  if (dirname(path) === sharedSkillRoot()) return "skills";
   return /[\\/]agents[\\/]/.test(path) ? "roles" : "path"; // the fish file is the rest
 }
 

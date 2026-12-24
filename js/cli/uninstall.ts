@@ -56,7 +56,7 @@ export async function uninstall(
     kept.includes(path)
       ? Promise.resolve(true)
       : take(say, partOf(path), path, () => dropFile(path));
-  ok = (await takeSkills(say)) && ok;
+  ok = (await takeSkills(say, kept)) && ok;
   for (const path of Object.keys(files).filter((p) => ![...command, home].includes(p)))
     ok = (await drop(path)) && ok;
   for (const e of edits) {

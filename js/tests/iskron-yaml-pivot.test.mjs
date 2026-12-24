@@ -967,6 +967,214 @@ test("5. slice:reality steward-only write guard refuses foreign role edits while
   );
 });
 
+// The ways of verification carry `slice: agents` with `stage: verify` (#14574): the gate judges them
+// as it judges the former `slice: reality`. A rule of another stage is nobody's for the gate.
+test("5b. the ways of verification under the current mark (slice:agents, stage:verify) are guarded as slice:reality is", async (t) => {
+  const authDir = join(scratch, "auth-reality-current");
+  mkdirSync(authDir, { recursive: true });
+  const fake = await startFakeNks({ pat: "nks_pat_reality_now" });
+  t.after(() => fake.stop());
+  fake.state.realityNodes = new Map([
+    [
+      "7711",
+      {
+        seq: 7711,
+        name: "🔬 Прогон пробы",
+        holon: "1506",
+        steward: "931",
+        phenomenon: 7702,
+        mark: "agents",
+      },
+    ],
+    // Rules that are no way of verification yet: one stage short of it, one slice short.
+    ...Object.entries({
+      7712: { slice: "agents", stage: "edit" },
+      7713: { slice: "agents" },
+      7714: { stage: "verify" },
+    }).map(([seq, attrs]) => [
+      seq,
+      {
+        seq: Number(seq),
+        name: `🔄 Правило ${seq}`,
+        holon: "1506",
+        steward: "931",
+        phenomenon: 7702,
+        attrs,
+      },
+    ]),
+  ]);
+  fake.state.phenomenonHolons = new Map([["7702", "1506"]]);
+  fake.state.kartaStewards = { 931: ["1506"], 48: ["40"] };
+  await startTestDaemon(t, authDir, "nks_pat_reality_now");
+
+  const openRole = async (cwd, role, seatName) => {
+    const hello = helloFrame({
+      build: "v8.24.0+test",
+      path: BUILT_BRIDGE,
+      argv: [fake.mcpUrl, "--auth-dir", authDir],
+      patSha: patShaOf("nks_pat_reality_now"),
+    });
+    hello.cwd = cwd;
+    const link = await connectSeam(seamSocketPath(authDir), hello, 5000);
+    t.after(() => link.close());
+    await rpc(
+      link,
+      "initialize",
+      {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "antigravity-client", version: "v1.0.0" },
+      },
+      1,
+    );
+    const stood = await rpc(
+      link,
+      "tools/call",
+      { name: "iskron_stand", arguments: { realm: "nks-dev", karta: role, name: seatName, cwd } },
+      2,
+    );
+    const text = (stood?.result?.content ?? []).map((c) => c.text ?? "").join("\n");
+    assert.ok(!stood.result?.isError, text);
+    return link;
+  };
+  const stewardDir = gitRepo();
+  runPrepare(stewardDir, ["--graph", "@nks/nks-dev", "--holon", "1506", "--agent-role", "931"], {
+    ISKRON_BRIDGE_AUTH_DIR: authDir,
+  });
+  const foreignDir = gitRepo();
+  runPrepare(foreignDir, ["--graph", "@nks/nks-dev", "--holon", "40", "--agent-role", "48"], {
+    ISKRON_BRIDGE_AUTH_DIR: authDir,
+  });
+  const steward = await openRole(stewardDir, 931, "steward-seat");
+  const foreign = await openRole(foreignDir, 48, "foreign-seat");
+
+  let id = 2;
+  const call = (link, name, args) =>
+    rpc(link, "tools/call", { name, arguments: { realm: "nks-dev", ...args } }, ++id);
+  const text = (r) => (r.result?.content ?? []).map((c) => c.text ?? "").join("\n");
+  const GATE = /не является стюардом|требует занятого места роли-стюарда/;
+  const refused = (r, why) => {
+    assert.equal(r.result?.isError, true, why);
+    assert.match(text(r), GATE, `${why}: ${text(r)}`);
+  };
+  const passed = (r, why) => {
+    assert.doesNotMatch(text(r), GATE, `${why}: the gate held it`);
+    assert.ok(!r.result?.isError, `${why}: ${text(r)}`);
+  };
+  const modes = {
+    epistemic_mode: "pratyakshita",
+    ontic_mode: "vartamana",
+    volitive_mode: "adhimoksha",
+  };
+  const way = { slice: "agents", stage: "verify" };
+  const arrows = (actor) => [
+    { arrow_type: "actor", target: `#${actor}`, volitive_mode: "adhimoksha" },
+    { arrow_type: "utpatti", target: "#7702", volitive_mode: "adhimoksha" },
+  ];
+
+  // The steward records a way as the rules skill says, and keeps it.
+  passed(
+    await call(steward, "iskron_add_kriya", {
+      name: "🔬 Прогон тестов",
+      attrs: way,
+      arrows: arrows(931),
+      ...modes,
+    }),
+    "the steward creates a way",
+  );
+  passed(
+    await call(steward, "iskron_update", {
+      node_id: "#7711",
+      basis_version: 1,
+      description: "Обновление самим стюардом",
+    }),
+    "the steward updates the way",
+  );
+
+  // A foreign role: neither its own way over the steward's arrows, nor a change of the standing one.
+  refused(
+    await call(foreign, "iskron_add_kriya", {
+      name: "🔬 Поддельная проверка",
+      attrs: way,
+      arrows: arrows(931),
+      ...modes,
+    }),
+    "foreign create under the current mark",
+  );
+  refused(
+    await call(foreign, "iskron_update", {
+      node_id: "#7711",
+      basis_version: 1,
+      description: "Правка чужой проверки",
+    }),
+    "foreign update of a way under the current mark",
+  );
+  refused(
+    await call(foreign, "iskron_delete_node", { node_id: "#7711", basis_version: 1 }),
+    "foreign delete of a way under the current mark",
+  );
+  refused(
+    await call(foreign, "iskron_batch", {
+      operations: [
+        { action: "add_kriya", params: { name: "🔬 Обход через temp:0", attrs: way, ...modes } },
+        {
+          action: "arrow_link",
+          params: {
+            source: "temp:0",
+            target: "#931",
+            arrow_type: "actor",
+            volitive_mode: "adhimoksha",
+          },
+        },
+      ],
+    }),
+    "foreign batch create under the current mark",
+  );
+
+  // A rule of another stage, or of none, is not a way of verification: the gate lets it be.
+  for (const [attrs, why] of [
+    [{ slice: "agents", stage: "edit" }, "a rule of another stage"],
+    [{ slice: "agents" }, "a rule without a stage"],
+  ])
+    passed(
+      await call(foreign, "iskron_add_kriya", {
+        name: "🔄 Правило",
+        attrs,
+        arrows: arrows(48),
+        ...modes,
+      }),
+      why,
+    );
+
+  // A way made key by key is a way all the same: the node's slice under a patch's stage, or its
+  // stage under a patch's slice, is refused to a foreign role — directly and in a batch.
+  const promote = (attrs) => ({ attrs, basis_version: 1, description: "Правка" });
+  for (const [node, attrs, how] of [
+    ["#7712", { stage: "verify" }, "iskron_update"],
+    ["#7713", { stage: "verify" }, "iskron_update"],
+    ["#7714", { slice: "agents" }, "iskron_update"],
+    ["#7713", { stage: "verify" }, "iskron_batch"],
+  ]) {
+    const args =
+      how === "iskron_batch"
+        ? { operations: [{ action: "update_node", params: { node_id: node, ...promote(attrs) } }] }
+        : { node_id: node, ...promote(attrs) };
+    refused(
+      await call(foreign, how, args),
+      `foreign makes a way of ${node} by ${JSON.stringify(attrs)} (${how})`,
+    );
+  }
+  // The rest of a rule is not the gate's; the steward makes a way of the steward's own rule.
+  passed(
+    await call(foreign, "iskron_update", { node_id: "#7713", ...promote({ ceiling: "x" }) }),
+    "a rule's other attribute",
+  );
+  passed(
+    await call(steward, "iskron_update", { node_id: "#7712", ...promote({ stage: "verify" }) }),
+    "the steward promotes the steward's rule",
+  );
+});
+
 test("11. prepare without --mode preserves existing registry or stealth binding mode", () => {
   const regDir = nextDir("nongit-preserve");
   const r1 = runPrepare(regDir, [

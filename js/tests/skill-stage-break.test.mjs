@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { after, test } from "node:test";
 
 import { cli, homeEnv, newHome, release, releaseSource, snapshot } from "./skill-release.mjs";
@@ -85,12 +85,13 @@ const held = (words) =>
     .map(([p]) => p);
 
 const update = () => lay("5.2.0");
-/** The next run after a break. After a finished removal the person's skill holds its name, and an
- * installation is refused whole: a right answer, which has to lose nothing as well. */
-const recover = () =>
-  update().catch((e) => {
-    assert.match(e.message, /^foreign_skill_name/);
-  });
+/** The next run after a break. After a finished removal the person's skill holds its name by
+ * the home record, as a kept file does: the next laying goes around it — and in the shared root
+ * names it — and nothing of the set is refused for that name. */
+const recover = async (kept) => {
+  const { edited } = await update();
+  if (kept) assert.ok(edited.includes(kept), `the person's edit is not named: ${edited}`);
+};
 const cases = [
   ["the shared root, an update", join(shared, "entry"), update],
   ["the shared root, a retired skill", join(shared, "gone"), update],
@@ -103,6 +104,7 @@ const cases = [
 for (const [name, dir, act] of cases) {
   test(`break: an edit of the last moment comes back, whatever the step — ${name}`, async () => {
     await fresh();
+    const next = () => recover(dir.startsWith(shared) ? basename(dir) : null);
     const broken = await pictures(act, dir, true);
     assert.equal(text(dir), MINE, "without a break it stays too");
     assert.ok(broken.length >= 3, `only ${broken.length} steps`);
@@ -110,11 +112,11 @@ for (const [name, dir, act] of cases) {
       develop(picture);
       // While the edit lies parked, the recovery itself dies at its every step too.
       const parked = !real.existsSync(dir);
-      const again = parked ? await pictures(recover, null) : void (await recover());
+      const again = parked ? await pictures(next, null) : void (await next());
       for (const [j, second] of [null, ...(again ?? [])].entries()) {
         if (second) {
           develop(second);
-          await recover();
+          await next();
         }
         const at = `step ${i}, recovery ${j}`;
         assert.ok(real.existsSync(join(dir, "SKILL.md")), `${at}: the edit is lost`);

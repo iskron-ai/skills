@@ -205,6 +205,54 @@ scene("install: what the person changed is kept and named", "5.1.0", async (s) =
   assert.deepEqual((await install(s.home, s.source)).json.written, ["entry"]);
 });
 
+// A removal leaves what the person changed, and the record of the set is gone with the rest:
+// without a memory of that directory the next laying took it for a stranger's and refused it all.
+scene(
+  "remove: a skill the person changed, left by the removal, does not hold the next laying",
+  "5.1.0",
+  async (s) => {
+    await install(s.home, s.source);
+    writeFileSync(join(s.root, "entry", "SKILL.md"), "my own words\n");
+    const taken = await cli(s.home, s.source, ["skills", "remove", "--json"]);
+    assert.equal(taken.code, 0, taken.out + taken.err);
+    assert.deepEqual(taken.json.edited, ["entry"]);
+    assert.equal(existsSync(ledgerPath(s.home)), false, "the record of the set is gone");
+    assert.equal(readFileSync(join(s.root, "entry", "SKILL.md"), "utf8"), "my own words\n");
+    const status = await cli(s.home, s.source, ["skills", "status", "--json"]);
+    assert.deepEqual([status.json.version, status.json.edited], [null, ["entry"]]);
+    // The next laying goes around it and names it, as it does while the record stands.
+    const again = await install(s.home, s.source);
+    assert.equal(again.code, 0, again.out + again.err);
+    assert.deepEqual(again.json.edited, ["entry"]);
+    assert.ok(!again.json.written.includes("entry"));
+    assert.equal(readFileSync(join(s.root, "entry", "SKILL.md"), "utf8"), "my own words\n");
+    assert.equal(readFileSync(join(s.root, "iskron", "SKILL.md"), "utf8"), "door\n");
+    // A newer release does not take it back either.
+    s.source.latest = "5.2.0";
+    const newer = await install(s.home, s.source);
+    assert.equal(newer.code, 0, newer.out);
+    assert.deepEqual(newer.json.edited, ["entry"]);
+    assert.equal(readFileSync(join(s.root, "entry", "SKILL.md"), "utf8"), "my own words\n");
+    // Put away by the person, the place is free again.
+    rmSync(join(s.root, "entry"), { recursive: true });
+    assert.deepEqual((await install(s.home, s.source)).json.written, ["entry"]);
+    assert.equal(readFileSync(join(s.root, "entry", "SKILL.md"), "utf8"), "entry 5.2.0\n");
+    // Laid whole again, it is ours once more: a later removal takes it and names nothing kept.
+    const record = join(s.home, ".iskron-bridge", "install.json");
+    assert.deepEqual(
+      existsSync(record) ? (JSON.parse(readFileSync(record, "utf8")).kept ?? []) : [],
+      [],
+      "a directory laid whole again is kept no more",
+    );
+    const last = await cli(s.home, s.source, ["skills", "remove", "--json"]);
+    assert.deepEqual(
+      [last.json.removed, last.json.edited],
+      [["entry", "establish-mcp", "fresh", "iskron"], []],
+    );
+    assert.equal(existsSync(join(s.root, "entry")), false);
+  },
+);
+
 scene("install: another set's skills in the shared root are never touched", "5.1.0", async (s) => {
   write(join(s.root, "neighbour", "SKILL.md"), "theirs\n");
   await install(s.home, s.source);
