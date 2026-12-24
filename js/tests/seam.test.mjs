@@ -23,6 +23,7 @@ import { test } from "node:test";
 import {
   checkHello,
   connectSeam,
+  daemonEnv,
   helloFrame,
   patShaOf,
   SEAM_PROTOCOL,
@@ -172,6 +173,14 @@ test("the handshake carries what the session needs — not the personal token", 
     /"t"\}|ISKRON_BRIDGE_TOKEN/,
     "the token itself stays home",
   );
+});
+
+// The plugin names the shared server to its bridges (ISKRON_SHARED_SERVER, #14886): the name is
+// the session's, as the harness session is — a daemon raised by one thin bridge does not make it its own.
+test("the shared server's name is the session's: the handshake carries it, a raised daemon gets none", () => {
+  const env = { ...process.env, ISKRON_SHARED_SERVER: "1" };
+  assert.equal(seamEnv(env).ISKRON_SHARED_SERVER, "1");
+  assert.equal("ISKRON_SHARED_SERVER" in daemonEnv(env), false);
 });
 
 test("the socket is 0600; two daemons at once — one listens, the other is refused and unlinks nothing", async () => {

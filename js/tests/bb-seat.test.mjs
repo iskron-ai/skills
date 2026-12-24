@@ -85,7 +85,13 @@ test("an ACP run without a bb thread that makes a turn takes its seat as any ses
   });
 });
 
-const THREAD = { OPENCODE_CLIENT: "acp", BB_THREAD_ID: "thr-bb-1" };
+// No bb CLI in the session: the daemon cannot wake the thread, so it does not hold its seat either
+// (with one — bb-person-thread.test.mjs).
+const THREAD = {
+  OPENCODE_CLIENT: "acp",
+  BB_THREAD_ID: "thr-bb-1",
+  BB_CLI: "/nonexistent/bb",
+};
 
 test("under bb a SIGTERM without the harness's end is a transport restart: the seat waits and returns to the same session", async () => {
   await withFake(async ({ fake, dir, bridge }) => {

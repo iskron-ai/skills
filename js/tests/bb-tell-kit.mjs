@@ -1,6 +1,6 @@
 // A stand-in `bb` CLI for the BB wake probes: records each `bb thread tell` message, answers
 // queued, exits 0 (bb 0.52.0 flags: --mode, --message-file -, --json). The thread is busy while
-// the probe keeps `busyFile`.
+// the probe keeps `busyFile`, archived while it keeps `archivedFile`.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -8,6 +8,7 @@ export function tellRecorder(box) {
   const path = join(box, "bb");
   const log = join(box, "tells.log");
   const busyFile = join(box, "busy");
+  const archivedFile = join(box, "archived");
   writeFileSync(
     path,
     `#!${process.execPath}
@@ -15,7 +16,8 @@ const { appendFileSync, existsSync } = require("node:fs");
 const busy = () => existsSync(${JSON.stringify(busyFile)});
 if (process.argv[3] === "show") {
   const status = busy() ? "active" : "idle";
-  process.stdout.write(JSON.stringify({ thread: { id: process.argv[4], status } }));
+  const archivedAt = existsSync(${JSON.stringify(archivedFile)}) ? "2026-12-24T00:00:00Z" : null;
+  process.stdout.write(JSON.stringify({ thread: { id: process.argv[4], status, archivedAt } }));
   process.exit(0);
 }
 if (process.argv[3] === "wait") {
@@ -39,7 +41,7 @@ process.stdin.on("end", () => {
           .filter(Boolean)
           .map((l) => JSON.parse(l).msg)
       : [];
-  return { path, tells, busyFile };
+  return { path, tells, busyFile, archivedFile };
 }
 
 export const count = (texts, needle) => texts.filter((t) => t.includes(needle)).length;
