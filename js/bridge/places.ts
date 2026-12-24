@@ -9,7 +9,7 @@ import { words } from "../shared/lang.ts";
 import { runIn, type Scope, scoped } from "../shared/scope.ts";
 import { ownPidAlive } from "../shared/seam-entrance.ts";
 import { seatHeld, seatLeft } from "./bbcaller.ts";
-import { bbThread } from "./bbrun.ts";
+import { ownThread } from "./bbrun.ts";
 import { attachBbWake, detachBbWake } from "./bbwake.ts";
 import { bridgeBorn } from "./bridge-births.ts";
 import { harnessName } from "./client.ts";
@@ -79,7 +79,7 @@ const ownRealms = (): string[] =>
 const callerFields = (): Pick<SeatHolder, "addresses" | "realms" | "thread" | "works"> => ({
   addresses: standingAddresses(),
   realms: ownRealms(),
-  thread: bbThread(),
+  thread: ownThread(),
   works: CFG.satellite || harnessWorks(),
 });
 

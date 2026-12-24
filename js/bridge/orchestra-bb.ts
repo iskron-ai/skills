@@ -51,6 +51,10 @@ const STRIP_ENV = new Set([
 ]);
 /** A thread the CLI no longer knows; a tell to it is not retried, the wake ends. */
 export const BB_GONE_RE = /not found|thread_not_found/i;
+/** The CLI could not reach the bb server (graph @nks/nks-dev, node #14888): the word never
+ * left, the thread is not refused — a wake that bb itself never saw. A timeout is not this:
+ * it proves nothing about the word. */
+export const BB_UNREACHABLE_RE = /cannot connect to bb server|fetch failed/i;
 export const BB_ARCHIVED_OR_GONE_RE = /not found|thread_not_found|already archived/i;
 const str = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
 const hostFolded = (r: string): string => {

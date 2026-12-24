@@ -8,10 +8,19 @@
 import { inSessionScope } from "../shared/scope.ts";
 import { bbCli } from "./bbcli.ts";
 import { threadPark } from "./bbpark.ts";
-import { bbThread, foreignThread } from "./bbrun.ts";
-import { notifiedClient } from "./client.ts";
+import { ownThread } from "./bbrun.ts";
+import { bbHandover } from "./bbwake.ts";
 import { CFG } from "./config.ts";
-import { endPark, type Park, parked, parkOf, parkSeat, touchPark, unpark } from "./dshpark.ts";
+import {
+  endPark,
+  type Park,
+  parked,
+  parkFrame,
+  parkOf,
+  parkSeat,
+  touchPark,
+  unpark,
+} from "./dshpark.ts";
 import { handSeat } from "./dshparkhand.ts";
 import { doors, standingIdIn } from "./hold.ts";
 import { H } from "./holdstate.ts";
@@ -38,7 +47,7 @@ function runPair(): Park["pair"] | null {
     return null;
   }
   const live = runs.filter((r) => !OVER.has(r.state) && sameRealm(r.realm, s.realm));
-  const thread = bbThread();
+  const thread = ownThread();
   const raised = thread
     ? live.find((r) => r.bb?.thread === thread && String(r.karta) === String(s.karta))
     : undefined;
@@ -56,14 +65,12 @@ function runPair(): Park["pair"] | null {
   return own ? { invite: pair.invite, room: pair.room } : null;
 }
 
-/** The BB thread a person opened behind this session, whose harness takes its frames itself: bb
- * unloads it between turns, and only the daemon can hear and wake it then (bbpark.ts, #14829). */
+/** The BB thread a person opened behind this session, in whatever harness: bb unloads it between
+ * turns, and only the daemon can hear and wake it then (bbpark.ts, #14829, #14879). The thread in
+ * a foreign environment (bbrun.ts, #14886) is none: a park would wake the foreign thread. */
 function personThread(): string | null {
-  if (!inSessionScope() || !notifiedClient() || isOrchestraLaunch(H.currentKey ?? "")) return null;
-  // The thread in the environment is another session's (bbrun.ts, #14886): a park would wake the
-  // foreign thread, or end this seat by it.
-  if (foreignThread()) return null;
-  return bbCli() ? bbThread() : null;
+  if (!inSessionScope() || isOrchestraLaunch(H.currentKey ?? "")) return null;
+  return bbCli() ? ownThread() : null;
 }
 
 /** The session's main seat belongs to a live run of the orchestrator that may sleep, or to a
@@ -150,8 +157,10 @@ export function parkHeld(): boolean {
     ...(H.door?.address ? { address: H.door.address } : {}),
   };
   const beside = doors().flatMap((d) => (d.standingId && d.standingId !== id ? d.standingId : []));
+  const debt = bbHandover(doors()); // what the bridge's own wake has not told yet sleeps with the seat
   const person = thread ? threadPark({ key, url, standing: id, beside, seat, thread }) : undefined;
   parkSeat(holder, key, url, id, pair, seat, { beside, person });
+  void debt((raw) => parkFrame(id, raw));
   // The socket lives on in the park: the hold record's term counts from now (holdkeep.ts).
   H.heardAt = Date.now();
   H.holder = null;

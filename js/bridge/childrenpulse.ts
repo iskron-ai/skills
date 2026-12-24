@@ -5,7 +5,7 @@ import { CHILDREN } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { scoped } from "../shared/scope.ts";
 import { SERVICE_ID } from "../shared/serviceid.ts";
-import { bbThread } from "./bbrun.ts";
+import { ownThread } from "./bbrun.ts";
 import { CFG } from "./config.ts";
 import { pulseOf, type Unit } from "./orchestra-children.ts";
 import { statusCommand } from "./orchestra-default.ts";
@@ -34,7 +34,7 @@ export function withPulse(msg: JsonRpcMessage, reply: JsonRpcMessage): JsonRpcMe
   if (typeof msg.id === "string" && msg.id.startsWith(SERVICE_ID)) return reply;
   const content = reply.result?.content as { type: string; text?: string }[] | undefined;
   if (!Array.isArray(content)) return reply;
-  const units = pulseOf({ thread: bbThread(), addresses: standingAddresses() });
+  const units = pulseOf({ thread: ownThread(), addresses: standingAddresses() });
   const now = units
     .map((u) => `${u.kind} ${u.id}`)
     .sort()

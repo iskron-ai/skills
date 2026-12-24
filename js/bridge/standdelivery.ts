@@ -1,5 +1,6 @@
 // Local standing replies obey the same harness capability gate as upstream tool replies.
 import { serialized } from "./call.ts";
+import { noteReturned } from "./conversation.ts";
 import { forHarness } from "./fields.ts";
 import { noteHarnessSession, readHoldRecord } from "./holdrecord.ts";
 import { initializeSession } from "./initialize.ts";
@@ -53,7 +54,11 @@ export const standForHarness = async (
     notice(await (!standRealm(msg) && preinitializeWaiting() ? run() : serialized(run))),
   );
 };
-export const resumeByOrigin = (msg: JsonRpcMessage) =>
-  serialized(() =>
+export const resumeByOrigin = async (msg: JsonRpcMessage): Promise<JsonRpcMessage> => {
+  const reply = await serialized(() =>
     withSeatOrigin(true, () => (isResumeCall(msg) ? runResume(msg) : runCheck(msg))),
   );
+  const { resumed, key } = (reply.result ?? {}) as { resumed?: boolean; key?: string };
+  if (resumed && key) noteReturned(key);
+  return reply;
+};

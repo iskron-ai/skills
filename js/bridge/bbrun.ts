@@ -27,6 +27,9 @@ export const bbThread = (): string | null => envOf(BB_THREAD_ENV)?.trim() || nul
 export const foreignThread = (): boolean =>
   !!(envOf(SHARED_SERVER_ENV)?.trim() || envOf(SESSION_ENV)?.trim());
 
+/** The bb thread this very session runs for; null — none, or the environment names another's. */
+export const ownThread = (): string | null => (foreignThread() ? null : bbThread());
+
 const T = scoped(() => ({ turned: false }));
 
 /** The session's first turn came (seatlessgate.ts): from now on it is any OpenCode session. */

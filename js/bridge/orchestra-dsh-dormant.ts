@@ -441,13 +441,15 @@ async function stepSleeps(
       const room = caseRealm(`№${r.room}`, r.realm);
       const cont = wakeBrief(wake, room, runBriefMode(r, authDir));
       const task = offer.bb && r.harness === "opencode" ? cont : homeLine(resolved.own, r) + cont;
-      parkToContinuation(r, wake.seat);
       const pass = passOn(sleep, r, resolved.own, autoPermitted(authDir));
-      const why = offer.bb
-        ? await wakeBb(authDir, pass, runs, key, offer.bb, task)
-        : spec
-          ? await launch(authDir, pass, runs, key, spec, task)
-          : "harness_not_offered";
+      // The park is let go only after bb took the word (graph @nks/nks-dev, node #14888): a bb
+      // away keeps the sleep's socket and words — the same word goes again next tact — and the
+      // returning session takes a live park over itself (reclaimPark).
+      const told = offer.bb ? await wakeBb(authDir, pass, runs, key, offer.bb, task) : null;
+      if (told === null) parkToContinuation(r, wake.seat);
+      const why =
+        told ?? (spec ? await launch(authDir, pass, runs, key, spec, task) : "harness_not_offered");
+      if (told === "launched") parkToContinuation(r, wake.seat);
       // The cursor lands on the waking entry only when the continuation truly launched: a
       // refused one keeps the sleep, and the same word is tried again next tact (#10995).
       if (why === "launched") {
