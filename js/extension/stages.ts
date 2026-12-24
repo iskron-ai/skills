@@ -8,7 +8,7 @@ import { method } from "../delivery/index.ts";
 import type { Bridge } from "../shared/bridge-client.ts";
 import { FIELDS_CAPABILITIES } from "../shared/fields.ts";
 import { COMPACT_COUNTS } from "../shared/frame-format.ts";
-import { raisesThread } from "../shared/raisesthread.ts";
+import { clipOutput, raisesThread } from "../shared/raisesthread.ts";
 import { CALL_STAGES, tellsStages } from "../shared/stagecan.ts";
 import { stagesOfCall } from "../shared/stagejudge.ts";
 
@@ -22,18 +22,42 @@ export const PI_CAPABILITIES = {
   },
 };
 const ASK_MS = 5_000;
+/** What a call printed, as one text. */
+const printedOf = (content: unknown): string =>
+  (Array.isArray(content) ? content : [])
+    .map((c) =>
+      c && typeof c === "object" && "text" in c && typeof c.text === "string" ? c.text : "",
+    )
+    .join("\n");
 
 export function setupStages(pi: ExtensionAPI, bridgeOf: () => Bridge | null): void {
-  const ask = async (phase: "before" | "after", tool: string, raw: unknown, ctx: unknown) => {
+  const ask = async (
+    phase: "before" | "after",
+    tool: string,
+    raw: unknown,
+    ctx: unknown,
+    output?: string,
+  ) => {
     const input = (raw ?? {}) as Record<string, unknown>;
     const told = stagesOfCall(tool, input, null);
     const bridge = bridgeOf();
-    // An agent's own bb thread is noted by the bridge at its command (#14778).
-    const raises = phase === "before" && raisesThread(String(input.command ?? ""));
-    if (!bridge || (!told.length && !raises) || (phase === "after" && told[0] !== "edit"))
+    // After a call only an edit is told. An agent's own bb thread is proved by what its command
+    // printed (#14779): asked of the bridge before the command and after it, with that.
+    const raises = raisesThread(String(input.command ?? ""));
+    if (
+      !bridge ||
+      (!told.length && !raises) ||
+      (phase === "after" && told[0] !== "edit" && !raises)
+    )
       return null;
     const cwd = (ctx as { cwd?: unknown } | null)?.cwd ?? process.cwd();
-    const asked = { tool, input: { command: input.command }, cwd, phase };
+    const asked = {
+      tool,
+      input: { command: input.command },
+      cwd,
+      phase,
+      ...(output === undefined ? {} : { output }),
+    };
     const got = (await bridge
       .request(method("stage"), asked, { timeoutMs: ASK_MS })
       .catch(() => null)) as { text?: unknown; halt?: unknown } | null;
@@ -44,6 +68,17 @@ export function setupStages(pi: ExtensionAPI, bridgeOf: () => Bridge | null): vo
     if (got?.halt) return { block: true, reason: got.text };
   });
   pi.on("tool_result", async (event, ctx) => {
+    const input = (event?.input ?? {}) as Record<string, unknown>;
+    // The proof of a raised thread is the bridge's record alone, an error of the call notwithstanding:
+    // no word of it rides the result.
+    if (raisesThread(String(input.command ?? "")))
+      return void (await ask(
+        "after",
+        String(event?.toolName ?? ""),
+        input,
+        ctx,
+        clipOutput(printedOf(event?.content)),
+      ));
     if (event?.isError) return;
     const got = await ask("after", String(event?.toolName ?? ""), event?.input, ctx);
     if (!got) return;

@@ -3,12 +3,13 @@
 // rides the next answers. The bridge itself tells two stages — a word to a human and the end of work.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 
+import { seamRunDir } from "../shared/seam-entrance.ts";
 import { startFakeNks } from "./fake-nks.mjs";
 import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
 
@@ -19,7 +20,7 @@ const LEAVE = { action: "leave", realm: "r5", room: "7" };
 const CLOCK =
   "data:text/javascript,const n=Date.now;let s=0;process.on('SIGUSR2',()=>{s+=7200000});Date.now=()=>n()+s";
 
-async function bridge(t, records, { bound = true, client = "claude-code" } = {}) {
+async function bridge(t, records, { bound = true, client = "claude-code", env = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "stage-gate-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   if (bound) writeFileSync(join(dir, ".iskron.yaml"), "graph: r5\nholon: 1506\nagent_role: 931\n");
@@ -49,6 +50,7 @@ async function bridge(t, records, { bound = true, client = "claude-code" } = {})
         ISKRON_BRIDGE_NO_UPDATE: "1",
         ISKRON_BRIDGE_DAEMON: "0",
         ISKRON_BRIDGE_TOKEN: PAT,
+        ...env,
       },
     },
   );
@@ -80,11 +82,33 @@ async function bridge(t, records, { bound = true, client = "claude-code" } = {})
     fake,
     sent,
     rpc,
+    authDir: join(dir, "auth"),
     later: () => proc.kill("SIGUSR2"),
     kase: (args) => call("iskron_case", args),
   });
 }
 const rule = (seq, stage, more = {}) => ({ seq, holon: "1506", slice: "agents", stage, ...more });
+
+// #14779, end to end: a session under bb asks the bridge's own `stage` method of its raise command
+// before it runs and tells it after with what the command printed — the proof lies in the file.
+test("a raise command asked before and told after over the bridge's stage method lays its proof in the file", async (t) => {
+  const b = await bridge(t, [], { env: { BB_THREAD_ID: "thr_lead" } });
+  const command = "bb thread spawn --parent-self --prompt x";
+  const ask = (phase, output) =>
+    b.rpc("iskron/stage", {
+      tool: "shell",
+      input: { command },
+      cwd: null,
+      phase,
+      ...(output === undefined ? {} : { output }),
+    });
+  assert.deepEqual((await ask("before")).result, {}, "the call is not stopped");
+  assert.deepEqual((await ask("after", "✓ thr_abc123")).result, {}, "nothing is told after");
+  const { raised = {} } = JSON.parse(
+    readFileSync(join(seamRunDir(b.authDir), "orchestra-bb-spawns.json"), "utf8"),
+  );
+  assert.equal(raised.thr_abc123?.parent, "thr_lead", JSON.stringify(raised));
+});
 
 test("a question to a human waits for its rules once, then goes", async (t) => {
   const b = await bridge(t, [rule(41, "human", { body: "Спроси карточкой." }), rule(42, "push")]);

@@ -2658,6 +2658,54 @@ test("pi drops a definitively invalid mark rather than retrying it", async () =>
   }
 });
 
+// #14779: a thread is the agent's by the proof of its own raise command. The extension asks the
+// session's bridge of such a command after it ran too, with what it printed — for the bridge's
+// record alone: no word of it rides the result.
+test("pi asks the bridge of a raise command after it ran, with what it printed, an error too; nothing rides the result", async () => {
+  const calls = join(SANDBOX, "raise.calls");
+  const { env } = bridgeEnv("raise", { FB_CALLS: calls });
+  const rec = await session(env);
+  const asks = () =>
+    existsSync(calls)
+      ? readFileSync(calls, "utf8")
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => JSON.parse(l))
+          .filter((c) => c.name === "iskron/stage")
+          .map((c) => c.arguments)
+      : [];
+  const command = "bb thread spawn --parent-self --prompt x";
+  // More than the bridge is sent, the id at its very end.
+  const output = `${"log line\n".repeat(3_000)}✓ thr_abc123`;
+  const result = {
+    toolName: "bash",
+    input: { command },
+    content: [{ type: "text", text: output }],
+    isError: true,
+  };
+  try {
+    await rec.fire("tool_call", { toolName: "bash", input: { command } });
+    assert.deepEqual(
+      asks().map((a) => a.phase),
+      ["before"],
+      JSON.stringify(asks()),
+    );
+    const ridden = [];
+    for (const fn of rec.handlers.get("tool_result") ?? []) {
+      const got = await fn(result, rec.ctx);
+      if (got !== undefined) ridden.push(got);
+    }
+    assert.deepEqual(ridden, [], "the result is not touched");
+    const after = asks().filter((a) => a.phase === "after");
+    assert.equal(after.length, 1, JSON.stringify(asks()));
+    assert.ok(after[0].output.length <= 20 * 1024, "cut before it is sent");
+    assert.match(after[0].output, /thr_abc123$/, "its end kept");
+  } finally {
+    await rec.stop();
+  }
+});
+
 // hasUI is false in rpc mode, where stdout belongs to the protocol. Nothing may
 // be printed and nothing may throw for want of a UI.
 test("a session without UI neither prints nor throws", async () => {

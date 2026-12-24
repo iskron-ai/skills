@@ -7,7 +7,7 @@ import { type SeatHolds, seatHolds } from "../shared/api/places.ts";
 import { BB_GONE_RE, bbRun } from "./orchestra-bb.ts";
 import { archiveThread, stopRuntime } from "./orchestra-bb-proc.ts";
 import { caseGet } from "./orchestra-case-read.ts";
-import { atRest, type BbChild, type Known } from "./orchestra-children-bb.ts";
+import { agentsOwn, atRest, type BbChild, type Known } from "./orchestra-children-bb.ts";
 import { endSeat } from "./orchestra-children-seat.ts";
 import type { Run } from "./orchestra-run-types.ts";
 import { git } from "./orchestra-tree-check.ts";
@@ -83,7 +83,7 @@ export async function keptWhy(
   /** A session of its thread was seen holding a seat, its id known or not. */
   held: boolean,
 ): Promise<string | null> {
-  if (!k.children[c.id]?.agent) return "opener";
+  if (!agentsOwn(k, c)) return "opener";
   if (c.status === "error") return "error";
   if (c.wanted || !atRest(c)) return "wanted";
   // A seat known to have stood but not read is not a clean one; none ever seen holds nothing.

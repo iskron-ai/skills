@@ -1,8 +1,9 @@
 // The bb threads raised out of a lead's thread past a role's call (graph @nks/nks-dev, #14774): no
 // run row speaks of them, bb's own tree does (parentThreadId). bb keeps no word of who opened a
 // thread — a person in the app and an agent by `bb thread spawn` read the same — so an agent's
-// spawn is noted here at its own command (stagegate.ts), and only a thread that one such command
-// accounts for is known to be an agent's.
+// thread is known only by the proof of the command that raised it (#14779): the bridge remembers
+// in the session when a raise command started (stagegate.ts) and which thread ids that command
+// printed when it ended. Time and counts are no proof: all that is unclear is a person's.
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -91,24 +92,18 @@ export async function childThreads(
 }
 
 const KEEP_MS = 7 * 24 * 60 * 60_000;
-/** The command is noted before it runs; the thread is made within this of it. */
-const SPAWN_MS = 60_000;
 /** Clocks of one machine: the daemon's and bb's. */
 const SKEW_MS = 2_000;
-/** How long a command's moment outlives its group's decision: a thread of its window listed late
- * finds it. */
-const SPAWN_KEEP_MS = 4 * SPAWN_MS;
 
 /** What this machine knows of the threads agents raised and of the seats behind them. */
 export interface Known {
-  /** The moments an agent of the thread ran a spawn. */
-  spawns: Record<string, number[]>;
   /** The seats a thread's sessions held — id to graph; `sat` — one of them was seen in a case. */
   seats: Record<string, { ids: Record<string, string>; at: number; sat?: boolean }>;
   /** The threads whose agents raised others: their children are looked after once they are gone. */
   leads: Record<string, { at: number }>;
-  /** Whose a child thread is, decided once: true — an agent's own command made it. */
-  children: Record<string, { agent: boolean; at: number }>;
+  /** The threads a raise command printed as made: by whose session, between that command's start
+   * and end (`from`, `to`); `at` — when the bridge was told. */
+  raised: Record<string, { parent: string; from: number; to: number; at: number }>;
 }
 const file = (authDir: string): string => join(seamRunDir(authDir), "orchestra-bb-spawns.json");
 const obj = <T>(v: unknown): Record<string, T> =>
@@ -122,9 +117,8 @@ export function readKnown(authDir: string): Known {
     /* none yet */
   }
   return {
-    spawns: obj(v.spawns),
     seats: obj(v.seats),
-    children: obj(v.children),
+    raised: obj(v.raised),
     leads: obj(v.leads),
   };
 }
@@ -134,12 +128,7 @@ export function changeKnown(authDir: string, act: (k: Known) => void, now = Date
   try {
     const k = readKnown(authDir);
     const before = JSON.stringify(k);
-    for (const [t, at] of Object.entries(k.spawns)) {
-      const kept = at.filter((x) => now - x < KEEP_MS);
-      if (kept.length) k.spawns[t] = kept;
-      else delete k.spawns[t];
-    }
-    for (const all of [k.seats, k.children, k.leads])
+    for (const all of [k.seats, k.raised, k.leads])
       for (const [t, x] of Object.entries<{ at: number }>(all))
         if (now - x.at >= KEEP_MS) delete all[t];
     act(k);
@@ -154,15 +143,42 @@ export function changeKnown(authDir: string, act: (k: Known) => void, now = Date
 }
 
 /** An agent of this thread is about to raise another by its own command. */
-export const noteSpawn = (authDir: string, thread: string, now = Date.now()): void =>
+export const noteLead = (authDir: string, thread: string, now = Date.now()): void =>
   changeKnown(
     authDir,
     (k) => {
-      (k.spawns[thread] ??= []).push(now);
       k.leads[thread] = { at: now };
     },
     now,
   );
+
+/** What a raise command of the thread's agent proved: these are the threads it printed as made,
+ * between the command's `from` and `to`. */
+export function noteRaised(
+  authDir: string,
+  thread: string,
+  ids: readonly string[],
+  from: number,
+  to: number,
+  now = Date.now(),
+): void {
+  changeKnown(
+    authDir,
+    (k) => {
+      for (const id of ids) k.raised[id] = { parent: thread, from, to, at: now };
+    },
+    now,
+  );
+}
+
+/** Whether a thread is the agent's own: a command of its parent's session printed its id, and bb
+ * made the thread between that command's start and end. All else is a person's. */
+export const agentsOwn = (k: Known, c: BbChild): boolean => {
+  const r = k.raised[c.id];
+  return (
+    !!r && r.parent === c.parent && c.createdAt >= r.from - SKEW_MS && c.createdAt <= r.to + SKEW_MS
+  );
+};
 
 /** The seats these threads' live sessions stand now. */
 export function noteSeats(
@@ -177,60 +193,5 @@ export function noteSeats(
     for (const [n, id] of (h.ids ?? []).entries()) if (id) seat.ids[id] = h.realms?.[n] ?? "";
     // Hourly: the file is not rewritten each tact for a session that only goes on.
     if (now - seat.at > 60 * 60_000) seat.at = now;
-  }
-}
-
-/** Decides whose the new threads are: an agent's, when the spawn commands of the parent's agent
- * account for them. The commands and the threads of one parent joined by a thread's lying in a
- * command's window — the join carried over threads and commands alike — are a group, and a group
- * is decided whole, once closed: a window and a skew past its every thread and command, when
- * nothing can join it any more. All its threads are the agent's when it counts at least as many
- * commands as threads, none otherwise; a thread no command joins is a person's, by its own term.
- * What is decided is not revised by a thread that turns up later. A command is kept while its
- * group is undecided, then for SPAWN_KEEP_MS past the latest decision in it — a command that made
- * no listed thread, decided with its window, past it. */
-export function settleChildren(k: Known, all: readonly BbChild[], now = Date.now()): void {
-  const within = (c: BbChild, at: number): boolean =>
-    c.createdAt >= at - SKEW_MS && c.createdAt <= at + SPAWN_MS;
-  const past = (at: number): boolean => now - at > SPAWN_MS + SKEW_MS;
-  for (const p of new Set([...Object.keys(k.spawns), ...all.map((c) => c.parent)])) {
-    const threads = all.filter((c) => c.parent === p);
-    const commands = k.spawns[p] ?? [];
-    // Of this parent a thread is one of 0..threads.length, a command one of the numbers after it.
-    // A thread and a command are joined while the thread lies in the command's window, and `root`
-    // carries the join over; `group` — all that one of them is joined to, itself included.
-    const link = Array.from({ length: threads.length + commands.length }, (_, i) => i);
-    const root = (i: number): number => (link[i] === i ? i : (link[i] = root(link[i])));
-    threads.forEach((c, i) =>
-      commands.forEach((at, j) => {
-        if (within(c, at)) link[root(i)] = root(threads.length + j);
-      }),
-    );
-    const group = (i: number): number[] => link.map((_, x) => x).filter((x) => root(x) === root(i));
-    const moment = (x: number): number =>
-      x < threads.length ? threads[x].createdAt : commands[x - threads.length];
-    for (const [i, c] of threads.entries()) {
-      if (k.children[c.id]) continue;
-      const joined = group(i);
-      // Closed: a window and a skew past every thread and command of the group.
-      if (!joined.every((x) => past(moment(x)))) continue;
-      const mine = joined.filter((x) => x >= threads.length).length;
-      const made = joined.filter((x) => x < threads.length);
-      for (const x of made) k.children[threads[x].id] ??= { agent: mine >= made.length, at: now };
-    }
-    if (!k.spawns[p]) continue;
-    k.spawns[p] = commands.filter((at, j) => {
-      const made = group(threads.length + j).filter((x) => x < threads.length);
-      // When the threads of its group were decided — fewer of them than there are: it is undecided.
-      const told = made.flatMap((x) => {
-        const c = k.children[threads[x].id];
-        return c ? [c.at] : [];
-      });
-      // A command that made no listed thread is decided with its window.
-      return (
-        told.length < made.length ||
-        now - Math.max(at + SPAWN_MS + SKEW_MS, ...told) < SPAWN_KEEP_MS
-      );
-    });
   }
 }

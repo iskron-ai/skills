@@ -3,6 +3,7 @@
 // The hook is answered by the session whose bridge the same harness process raised; a hook that
 // matches none says nothing.
 import { isAntigravityClient, isCodexClient } from "../shared/clients.ts";
+import { clipOutput } from "../shared/raisesthread.ts";
 import { runIn, sessionCwd, sessionParentPid } from "../shared/scope.ts";
 import type { SeamHookResponse, SeamLifecycleHookRequest } from "../shared/seam.ts";
 import { sessionOfRefs } from "./agy-hook-host.ts";
@@ -86,11 +87,16 @@ export async function stageHook(
         });
     } else if (req.event === "PreToolUse" || req.event === "PostToolUse") {
       const phase = req.event === "PreToolUse" ? "before" : "after";
+      // What the shell call printed rides its hook, one call a request (Claude Code, Codex): the
+      // proof of a thread it raised stands on it (#14779) — the bridge's record alone, the answer
+      // is as it was.
+      const printed = req.shell_calls?.[0]?.output;
       got = await stageOfHarness({
         tool: String(req.tool_name ?? ""),
         input: req.tool_input,
         cwd,
         phase,
+        ...(printed === undefined ? {} : { output: clipOutput(printed) }),
         waitMs: WAIT_MS,
         ...(req.harness === "codex" || phase === "after" ? { limit: HOOK_BYTES } : {}),
       });

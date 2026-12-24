@@ -1,9 +1,11 @@
-// A lead's units that need its hand (graph @nks/nks-dev, #14774, #14775, #14778).
+// A lead's units that need its hand (graph @nks/nks-dev, #14774, #14775, #14778, #14779).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { readArgs, setConfig } from "../bridge/config.ts";
 import { pulseOf, stepChildren } from "../bridge/orchestra-children.ts";
-import { noteSpawn, readKnown, settleChildren } from "../bridge/orchestra-children-bb.ts";
+import { changeKnown, readKnown } from "../bridge/orchestra-children-bb.ts";
+import { stageOfHarness } from "../bridge/stagegate.ts";
 import { raisesThread } from "../shared/raisesthread.ts";
 import { checkout, child, HOUR, iso, line, machine, REALM, run } from "./children-kit.mjs";
 
@@ -99,21 +101,29 @@ test("a thread raised past a call is told when at rest and holding nothing; a le
       unit: child("unit"),
     },
   });
-  noteSpawn(m.dir, "lead", Date.now() - 2 * HOUR);
   const r = run(m.bin, { state: "raised", bb_parent: "x" });
   await step(m, { k: r });
   assert.deepEqual(kinds(), ["unreleased done"]);
   assert.equal(m.calls("thread archive").length, 0);
 });
 
-const gone = async (t, over = {}, seats = {}, spawned = true) => {
+/** The bridge's proof that the agent of `lead` raised these threads by a command run at `at`; the
+ * lead is known with it, as that command's start makes it. */
+const proved = (dir, ids, at) =>
+  changeKnown(dir, (k) => {
+    k.leads.lead ??= { at: Date.now() - 2 * HOUR };
+    for (const id of ids)
+      (k.raised ??= {})[id] = { parent: "lead", from: at, to: at, at: Date.now() };
+  });
+
+/** The scene of a lead that is gone; its thread `id` is the agent's own (`raised`) or not. */
+const gone = async (t, over = {}, seats = {}, raised = true, id = "done") => {
   const m = await machine(t, {
     seats,
     threads: { lead: { id: "lead", status: "idle", archivedAt: iso(HOUR) } },
   });
-  m.setThread("done", child("done", { worktree: checkout(m.dir, "tree", over.dirty), ...over }));
-  if (spawned) noteSpawn(m.dir, "lead", Date.now() - 2 * HOUR);
-  else noteSpawn(m.dir, "lead", Date.now() - 5 * HOUR);
+  m.setThread(id, child(id, { worktree: checkout(m.dir, "tree", over.dirty), ...over }));
+  proved(m.dir, raised ? [id] : [], m.thread(id).createdAt);
   return m;
 };
 const HERE = {
@@ -124,6 +134,7 @@ const HERE = {
   addresses: ["@a:c"],
   thread: "done",
 };
+const at = (thread) => ({ ...HERE, thread });
 const runs = (m) => ({ k: run(m.bin, { room: "none", state: "raised", bb_parent: "x" }) });
 
 test("a clean thread of a lead that is gone is ended: runtime, seat, archive", async (t) => {
@@ -135,16 +146,16 @@ test("a clean thread of a lead that is gone is ended: runtime, seat, archive", a
   assert.match(said.join(), /done/);
 });
 
-for (const [why, over, seats, spawned] of [
-  ["holds", {}, { "child-seat": { cases: 0, open_lines: [{}], asked_of: [] } }],
-  ["tree", { dirty: true }, { "child-seat": { cases: 0, open_lines: [], asked_of: [] } }],
+for (const [why, over, seats, raised] of [
+  ["holds", {}, { "child-seat": { cases: 0, open_lines: [{}], asked_of: [] } }, true],
+  ["tree", { dirty: true }, { "child-seat": { cases: 0, open_lines: [], asked_of: [] } }, true],
   ["opener", {}, { "child-seat": { cases: 0, open_lines: [], asked_of: [] } }, false],
-  ["seat", {}, { "child-seat": { odd: true } }],
-  ["error", { status: "error" }, {}],
-  ["wanted", { hasPendingInteraction: true }, {}],
+  ["seat", {}, { "child-seat": { odd: true } }, true],
+  ["error", { status: "error" }, {}, true],
+  ["wanted", { hasPendingInteraction: true }, {}, true],
 ])
   test(`a thread left with something is not touched, only named: ${why}`, async (t) => {
-    const m = await gone(t, over, seats, spawned);
+    const m = await gone(t, over, seats, raised);
     await step(m, runs(m), [HERE]);
     assert.ok(!m.thread("done").archivedAt);
     assert.deepEqual(m.revoked, []);
@@ -171,121 +182,168 @@ test("a lead that sat in cases and sits in none is gone; one that never sat is n
   assert.ok(m.thread("done").archivedAt);
 });
 
-test("one spawn answers for one thread: a rival beside it leaves both a person's", async (t) => {
+// #14779: a thread is the agent's only by the proof of its own raise command — the command asked
+// of the gate before it ran and told after with the ids it printed. Time and counts prove nothing.
+test("a person's thread beside the agent's own is kept as the opener's, the own one is ended", async (t) => {
   const m = await gone(t);
   m.setThread("byhand", child("byhand", { worktree: checkout(m.dir, "second") }));
   await step(m, runs(m), [HERE]);
-  assert.ok(!m.thread("done").archivedAt && !m.thread("byhand").archivedAt);
-  assert.equal(readKnown(m.dir).children.done.agent, false);
+  assert.ok(m.thread("done").archivedAt && !m.thread("byhand").archivedAt);
+  assert.equal(pulseOf({ thread: "lead" }).find((u) => u.thread === "byhand")?.kept, "opener");
 });
 
-// #14779: whose the new threads are is decided by whole groups — the commands and the threads of
-// one parent joined by a thread's lying in a command's window, the join carried over. A group is
-// decided once closed: a window and a skew past every thread and command of it.
-const groups = (spawns, ...threads) => {
-  const k = { spawns: { lead: spawns }, seats: {}, leads: {}, children: {} };
-  const all = threads.map(([id, at]) => child(id, { parent: "lead", createdAt: at }));
-  return {
-    k,
-    all,
-    /** One tact at `now` over `listed`; whose the threads are, by id. */
-    at: (now, listed = all) => {
-      settleChildren(k, listed, now);
-      return Object.fromEntries(Object.entries(k.children).map(([id, c]) => [id, c.agent]));
-    },
-  };
-};
-const tact = (after) => `T+${after / 1000} s`;
-
-test("two commands and two threads of one group are both the agent's, decided together once it is closed", () => {
-  const at = Date.now();
-  const s = groups([at, at + 10_000], ["first", at + 1_000], ["second", at + 11_000]);
-  for (const after of [61_000, 63_000, 73_000]) assert.deepEqual(s.at(at + after), {}, tact(after));
-  assert.deepEqual(s.at(at + 74_000), { first: true, second: true });
-});
-
-test("one command and two threads of its window leave both a person's, decided together", () => {
-  const at = Date.now();
-  const s = groups([at], ["first", at], ["second", at + 30_000]);
-  for (const [after, got] of [
-    [61_000, {}],
-    [63_000, {}],
-    [93_000, { first: false, second: false }],
-  ])
-    assert.deepEqual(s.at(at + after), got, tact(after));
-});
-
-test("a group joined over two commands waits for its last thread: nothing is decided before it is closed", () => {
-  const at = Date.now();
-  const s = groups(
-    [at, at + 58_000],
-    ["first", at + 1_000],
-    ["human", at + 59_000],
-    ["last", at + 100_000],
-  );
-  for (const after of [61_000, 63_000, 100_000, 122_000, 162_000])
-    assert.deepEqual(s.at(at + after), {}, tact(after));
-  assert.deepEqual(s.at(at + 163_000), { first: false, human: false, last: false });
-});
-
-test("a spawn is kept until the last thread its window could have made is decided", () => {
-  const at = Date.now();
-  const k = { spawns: { lead: [at] }, seats: {}, leads: {}, children: {} };
-  const late = child("late", { parent: "lead", createdAt: at + 60_000 });
-  for (const after of [61_000, 121_000, 123_000]) settleChildren(k, [late], at + after);
-  assert.equal(k.children.late?.agent, true, JSON.stringify(k));
-});
-
-test("a command is kept while its group is undecided, however long the chain of them runs", () => {
-  const at = Date.now();
-  // Each thread lies in the window of its own command and of the one before: all one group.
-  const spawns = Array.from({ length: 5 }, (_, i) => at + i * 58_000);
-  const threads = spawns.map((x, i) => [`t${i}`, x + 1_000]);
-  const s = groups(spawns, ...threads);
-  assert.deepEqual(s.at(at + 240_000), {}, "past four minutes of the first command");
-  assert.deepEqual(s.k.spawns.lead, spawns, "no command of an open group goes");
-  assert.deepEqual(s.at(at + 296_000), Object.fromEntries(threads.map(([id]) => [id, true])));
-});
-
-test("a decided group's commands stay four minutes past the decision, and no longer", () => {
-  const at = Date.now();
-  // The thread lies in the window of both commands: one group.
-  const s = groups([at, at + 10_000], ["first", at + 9_000]);
-  assert.deepEqual(s.at(at + 74_000), { first: true });
-  s.at(at + 313_000);
-  assert.deepEqual(s.k.spawns.lead, [at, at + 10_000]);
-  s.at(at + 314_000);
-  assert.deepEqual(s.k.spawns.lead, []);
-});
-
-test("a thread of a decided group's window, listed late, finds its command and is the agent's", () => {
-  const at = Date.now();
-  // The second command's thread is not listed yet: the command waits for it past four minutes.
-  const s = groups([at, at + 10_000], ["first", at + 1_000]);
-  assert.deepEqual(s.at(at + 74_000), { first: true });
-  for (const after of [150_000, 299_000]) {
-    s.at(at + after);
-    assert.deepEqual(s.k.spawns.lead, [at, at + 10_000], tact(after));
+/** In the session of `own` under bb, its bridge configured on `dir`. */
+const sessionOf = async (dir, own, fn) => {
+  setConfig(readArgs(["http://127.0.0.1:9/mcp", "--auth-dir", dir, "--no-browser"]));
+  const had = process.env.BB_THREAD_ID;
+  process.env.BB_THREAD_ID = own;
+  try {
+    return await fn();
+  } finally {
+    if (had === undefined) delete process.env.BB_THREAD_ID;
+    else process.env.BB_THREAD_ID = had;
   }
-  const late = child("second", { parent: "lead", createdAt: at + 11_000 });
-  assert.deepEqual(s.at(at + 300_000, [...s.all, late]), { first: true, second: true });
+};
+/** The session of `own` asks the gate of its raise command before it runs and tells it after,
+ * with what the command printed; `between` — what bb made meanwhile. */
+const raise = (dir, command, output, between = () => {}, own = "lead") =>
+  sessionOf(dir, own, async () => {
+    const call = { tool: "shell", input: { command } };
+    await stageOfHarness({ ...call, phase: "before" });
+    between();
+    return stageOfHarness({ ...call, phase: "after", output });
+  });
+const RAISE = "bb thread spawn --parent-self --prompt x";
+const kept = () => pulseOf({ thread: "lead" }).map((u) => `${u.kind} ${u.thread} ${u.kept ?? ""}`);
+/** A tact a minute on: time proves nothing, only the proof does. */
+const later = (m, holders = [HERE]) =>
+  stepChildren(m.dir, m.base, "key", runs(m), holders, [REALM], Date.now() + 70_000);
+
+// The review's counterexample: three commands in a minute, three threads, the early one a
+// person's — as many commands as threads proves no thread.
+test("three raise commands, three threads, an early one a person opened: only what a command printed is the agent's", async (t) => {
+  const m = await gone(t, {}, {}, false, "thr_done");
+  const now = () => Date.now();
+  await raise(m.dir, RAISE, "✓ thr_done", () => {
+    m.setThread("thr_done", { createdAt: now() });
+    m.setThread("early", child("early", { worktree: checkout(m.dir, "second"), createdAt: now() }));
+  });
+  await raise(m.dir, RAISE, "", () => {}); // failed: nothing made, nothing printed
+  await raise(m.dir, RAISE, "✓ thr_late", () =>
+    m.setThread(
+      "thr_late",
+      child("thr_late", { worktree: checkout(m.dir, "third"), createdAt: now() }),
+    ),
+  );
+  await later(m, [at("thr_done")]);
+  assert.ok(m.thread("thr_done").archivedAt && m.thread("thr_late").archivedAt, "the printed ones");
+  assert.ok(!m.thread("early").archivedAt, "the person's");
+  assert.deepEqual(kept(), ["unreleased early opener"]);
 });
 
-test("a command that made no listed thread goes four minutes past its window", () => {
-  const at = Date.now();
-  const s = groups([at]);
-  s.at(at + 301_000);
-  assert.deepEqual(s.k.spawns.lead, [at]);
-  s.at(at + 302_000);
-  assert.deepEqual(s.k.spawns.lead, []);
+test("a raise with another call of bb beside it proves nothing, whatever ids its output carries", async (t) => {
+  const m = await gone(t, {}, {}, false, "thr_done");
+  await raise(m.dir, `${RAISE}; bb thread list`, "thr_done thr_byhand", () =>
+    m.setThread("thr_done", { createdAt: Date.now() }),
+  );
+  assert.deepEqual(readKnown(m.dir).raised ?? {}, {});
+  await later(m, [at("thr_done")]);
+  assert.ok(!m.thread("thr_done").archivedAt);
+  assert.deepEqual(kept(), ["unreleased thr_done opener"]);
 });
 
-test("a thread turning up late joins a decided group and is decided by the count; the decided stay", () => {
-  const at = Date.now();
-  const s = groups([at], ["first", at + 1_000]);
-  assert.deepEqual(s.at(at + 64_000), { first: true });
-  const late = child("human", { parent: "lead", createdAt: at + 30_000 });
-  assert.deepEqual(s.at(at + 300_000, [...s.all, late]), { first: true, human: false });
+test("one raise that printed two new ids proves neither", async (t) => {
+  const m = await gone(t, {}, {}, false, "thr_done");
+  m.setThread("thr_byhand", child("thr_byhand", { worktree: checkout(m.dir, "second") }));
+  await raise(m.dir, RAISE, "✓ thr_done ✓ thr_byhand", () => {
+    m.setThread("thr_done", { createdAt: Date.now() });
+    m.setThread("thr_byhand", { createdAt: Date.now() });
+  });
+  assert.deepEqual(readKnown(m.dir).raised ?? {}, {});
+  await later(m, [at("thr_done")]);
+  assert.ok(!m.thread("thr_done").archivedAt && !m.thread("thr_byhand").archivedAt);
+});
+
+test("a raise that printed no id, or told after with no start before it, proves nothing", async (t) => {
+  const m = await gone(t, {}, {}, false, "thr_done");
+  m.setThread("thr_done", { createdAt: Date.now() });
+  await sessionOf(m.dir, "lead", () =>
+    stageOfHarness({
+      tool: "shell",
+      input: { command: RAISE },
+      phase: "after",
+      output: "✓ thr_done",
+    }),
+  );
+  await raise(m.dir, RAISE, "spawned in the background", () => {});
+  assert.deepEqual(readKnown(m.dir).raised ?? {}, {});
+  await later(m, [at("thr_done")]);
+  assert.ok(!m.thread("thr_done").archivedAt);
+  assert.deepEqual(kept(), ["unreleased thr_done opener"]);
+});
+
+test("the session's own thread and an id the command carries are no proof", async (t) => {
+  const m = await machine(t, {
+    threads: { thr_lead: { id: "thr_lead", status: "idle", archivedAt: iso(HOUR) } },
+  });
+  m.setThread(
+    "thr_new",
+    child("thr_new", {
+      parentThreadId: "thr_lead",
+      worktree: checkout(m.dir, "tree"),
+      createdAt: Date.now() - HOUR,
+    }),
+  );
+  await raise(
+    m.dir,
+    "bb thread fork thr_old --prompt x",
+    "thr_lead forked thr_old as thr_new",
+    () => m.setThread("thr_new", { createdAt: Date.now() }),
+    "thr_lead",
+  );
+  assert.deepEqual(Object.keys(readKnown(m.dir).raised ?? {}), ["thr_new"]);
+  await later(m, [at("thr_new")]);
+  assert.ok(m.thread("thr_new").archivedAt);
+});
+
+test("an id the command printed is no proof of a thread made before the command started", async (t) => {
+  const m = await gone(t, {}, {}, false, "thr_done");
+  await raise(m.dir, RAISE, "✓ thr_done", () =>
+    m.setThread("thr_done", { createdAt: Date.now() - 60_000 }),
+  );
+  await later(m, [at("thr_done")]);
+  assert.ok(!m.thread("thr_done").archivedAt);
+  assert.deepEqual(kept(), ["unreleased thr_done opener"]);
+});
+
+test("a proof of another parent is no proof", async (t) => {
+  const m = await gone(t, {}, {}, false);
+  const at = m.thread("done").createdAt;
+  proved(m.dir, [], at);
+  changeKnown(m.dir, (k) => {
+    (k.raised ??= {}).done = { parent: "someone", from: at, to: at, at: Date.now() };
+  });
+  await step(m, runs(m), [HERE]);
+  assert.ok(!m.thread("done").archivedAt);
+  assert.equal(pulseOf({ thread: "lead" })[0]?.kept, "opener");
+});
+
+test("a proof and its lead go after a week, as the rest", async (t) => {
+  const m = await gone(t);
+  changeKnown(m.dir, () => {}, Date.now() + 8 * 24 * HOUR);
+  assert.deepEqual(readKnown(m.dir).raised, {});
+  assert.deepEqual(readKnown(m.dir).leads, {});
+});
+
+test("a proof noted while the tact reads is not written over", async (t) => {
+  const m = await gone(t, {}, { "child-seat": { cases: 0, open_lines: [{}], asked_of: [] } });
+  const tact = step(m, runs(m), [HERE]);
+  const until = Date.now() + 10_000;
+  while (!m.reads.some((u) => u.includes("child-seat")) && Date.now() < until)
+    await new Promise((d) => setTimeout(d, 1));
+  await raise(m.dir, RAISE, "✓ thr_late", () => {});
+  await tact;
+  assert.ok(readKnown(m.dir).raised?.thr_late, JSON.stringify(readKnown(m.dir)));
 });
 
 test("a shell command that raises a bb thread", () => {
@@ -297,15 +355,4 @@ test("a shell command that raises a bb thread", () => {
     assert.ok(raisesThread(c), c);
   for (const c of ["bb thread list", "echo 'bb thread spawn'", "bb thread spawn --help", "ls"])
     assert.ok(!raisesThread(c), c);
-});
-
-test("a spawn noted while the tact reads is not written over", async (t) => {
-  const m = await gone(t, {}, { "child-seat": { cases: 0, open_lines: [{}], asked_of: [] } });
-  const tact = step(m, runs(m), [HERE]);
-  const until = Date.now() + 10_000;
-  while (!m.reads.some((u) => u.includes("child-seat")) && Date.now() < until)
-    await new Promise((d) => setTimeout(d, 1));
-  noteSpawn(m.dir, "late");
-  await tact;
-  assert.equal(readKnown(m.dir).spawns.late?.length, 1);
 });

@@ -12,7 +12,6 @@ import {
   childThreads,
   noteSeats,
   readKnown,
-  settleChildren,
 } from "./orchestra-children-bb.ts";
 import { endChild, holdsAny, keptWhy, leadGone, threadHolds } from "./orchestra-children-end.ts";
 import { readHeld } from "./orchestra-held-share.ts";
@@ -171,13 +170,12 @@ async function looseUnits(
   if (!listed) return null;
   const children = listed.children.filter((c) => !byThread.has(c.id));
   const works = new Set(holders.flatMap((h) => (h.works && h.thread ? [h.thread] : [])));
-  // Laid at once, not after the reads below: a spawn noted meanwhile must not be written over.
+  // Laid at once, not after the reads below: a lead or a proof noted meanwhile is not written over.
   let known = before;
   changeKnown(
     authDir,
     (k) => {
       noteSeats(k, holders, new Set([...parents, ...children.map((c) => c.id)]), now);
-      settleChildren(k, children, now);
       known = k;
     },
     now,

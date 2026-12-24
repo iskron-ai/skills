@@ -254,7 +254,7 @@ async function stepSleeps(
   now = Date.now(),
   launch: typeof launchBridged = launchBridged,
   boundary?: string[],
-  oc: (r: Run, wake: number, pass: ReturnPass) => Promise<string> = continueOpenCode,
+  oc: (r: Run, wake: number | null, pass: ReturnPass) => Promise<string> = continueOpenCode,
 ): Promise<string[]> {
   const out: string[] = [];
   for (const [key, r] of Object.entries(runs)) {
@@ -359,10 +359,11 @@ async function stepSleeps(
       // sleep stands; a server gone raises the same session anew (exec-continue.ts); a tree run
       // without exec keeps the word. A child case's word (#14776) goes the same way, and is told.
       if (!r.dsh && !r.bb) {
-        const on = wakeN ?? wake.child?.entry;
-        if (!r.exec || on === undefined) continue;
+        if (!r.exec || (wakeN === null && !wake.child)) continue;
         if (superseded(authDir, key, r, gone)) continue;
-        const why = await oc(r, on, passOn(sleep));
+        // The entry of the call's own case, or none when a child case's word woke it: the call's
+        // cursor then stands (#14776).
+        const why = await oc(r, wakeN, passOn(sleep));
         // Told: the live server's plugin carries the word, the raised continuation goes to it.
         if (wake.child && (why === "continued" || why === "server_alive")) childTold(r, wake.child);
         if (why.startsWith("server_")) continue;

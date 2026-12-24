@@ -3,13 +3,13 @@
 // edit is told after; a hook under another harness process, or a cold cache, stops nothing.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 import { connectSeam, helloFrame, patShaOf } from "../shared/seam.ts";
-import { seamSocketPath } from "../shared/seam-entrance.ts";
+import { seamRunDir, seamSocketPath } from "../shared/seam-entrance.ts";
 import { BUILT_BRIDGE, BUILT_RITUALS_HOOK } from "./built.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { PAT, sleep, textOf, withMux } from "./mux-kit.mjs";
@@ -103,6 +103,35 @@ test("no hook has come from this harness process: the rules of its calls go with
     const a = await session([], initOf("claude-code"));
     const seat = textOf(await a.stand({ realm: "nks-dev", karta: 931, name: "bare" }));
     assert.match(seat, /Прогони гейт[\s\S]*150 строк/);
+  });
+});
+
+// #14779: a thread is the agent's by the proof of its own raise command. Claude Code asks of a
+// Bash before it runs and tells after it with what it printed: the daemon lays the proof, and
+// the hook's answer stays empty — the raise prints no rule of a stage.
+test("claude-code: PostToolUse of a Bash that raised a bb thread carries what it printed; the proof is laid, the answer stays empty", async (t) => {
+  const cwd = bound(t);
+  await withMux(async ({ dir, session }) => {
+    await session([], initOf("claude-code"), { BB_THREAD_ID: "thr_lead" });
+    const command = "bb thread spawn --parent-self --prompt x";
+    const of = (event, response) =>
+      hook("claude", dir, {
+        hook_event_name: event,
+        cwd,
+        source: "startup",
+        session_id: "s-1",
+        tool_name: "Bash",
+        tool_input: { command },
+        tool_response: response,
+      });
+    assert.equal(await of("PreToolUse", {}), null);
+    // More than the bridge keeps, the id at its very end.
+    const output = `${"log line\n".repeat(3_000)}✓ thr_abc123`;
+    assert.equal(await of("PostToolUse", { stdout: output, exit_code: 0 }), null);
+    const { raised = {} } = JSON.parse(
+      readFileSync(join(seamRunDir(dir), "orchestra-bb-spawns.json"), "utf8"),
+    );
+    assert.equal(raised.thr_abc123?.parent, "thr_lead", JSON.stringify(raised));
   });
 });
 

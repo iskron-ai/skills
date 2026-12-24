@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { continueOpenCode } from "../bridge/exec-continue.ts";
 import { parseCasePage } from "../bridge/orchestra-case-read.ts";
 import { judgeChild } from "../bridge/orchestra-child-cases.ts";
 import { stepDormant } from "../bridge/orchestra-dsh-dormant.ts";
@@ -70,7 +71,8 @@ test("the seat's technical left is no word of its own: an outcome before it wake
 });
 
 /** A sleeping OpenCode run without bb, its child case holding `entries`; `asked` — what the tacts
- * took to the continuation gate, `step` — one tact, the gate answering it with `why`. */
+ * took to the continuation gate, `tact` — one tact over it: a stand-in answering `why`, unless the
+ * probe brings its own gate. */
 async function plain(t, entries = [line(1, "other", "ok")]) {
   const m = await machine(t, {
     cases: {
@@ -84,7 +86,7 @@ async function plain(t, entries = [line(1, "other", "ok")]) {
   const runs = { k: r };
   writeRuns(m.dir, runs);
   const asked = [];
-  const step = (why) =>
+  const tact = (why = "server_alive", gate) =>
     stepDormant(
       m.dir,
       m.base,
@@ -95,37 +97,56 @@ async function plain(t, entries = [line(1, "other", "ok")]) {
       Date.now(),
       undefined,
       undefined,
-      async (_r, on) => {
-        asked.push(on);
-        return why;
-      },
+      gate ??
+        (async (_r, on) => {
+          asked.push(on);
+          return why;
+        }),
     );
-  return { m, r, asked, step };
+  return { m, r, runs, asked, tact };
 }
 
 // #14776 on an ordinary OpenCode run (#12835): the child's word stands where a case word does —
 // the plugin of a live server carries it, a server gone raises the same session anew.
 test("an outcome in a child case reaches an ordinary OpenCode run's continuation gate, once", async (t) => {
-  const { m, r, asked, step } = await plain(t);
-  // A server alive: the gate is asked for the child's entry, and its plugin is left the word.
-  assert.deepEqual(await step("server_alive"), []);
-  assert.deepEqual(asked, [1]);
+  const { m, r, asked, tact } = await plain(t);
+  // A server alive: the gate is asked with no entry of the call's own, and its plugin is left the word.
+  assert.deepEqual(await tact("server_alive"), []);
+  assert.deepEqual(asked, [null]);
   assert.equal(r.dormant.children.kid.cursor, 1);
-  await step("server_alive");
-  assert.deepEqual(asked, [1], "told once: the next tact does not ask again");
+  await tact("server_alive");
+  assert.deepEqual(asked, [null], "told once: the next tact does not ask again");
   m.cases.kid.entries.push(line(2, "other", "ok"));
   // A server gone: the same session is raised anew, and the tact names the child's word.
-  const said = await step("continued");
-  assert.deepEqual(asked, [1, 2]);
+  const said = await tact("continued");
+  assert.deepEqual(asked, [null, null]);
   assert.match(said.join(), /dormant_woken_child_2, continued/);
   assert.equal(r.dormant.children.kid.cursor, 2);
 });
 
+test("a child case's word raises the session and leaves the call's own cursor where it stood", async (t) => {
+  // The child's numbering runs ahead of its parent's: 100 there is no entry of the call.
+  const { r, asked, tact } = await plain(t, [line(100, "other", "ok")]);
+  const gate = {
+    probe: async () => "gone",
+    raise: async () => ({ handle: "term_new", incarnation: "inc_new", runtime: "rt" }),
+  };
+  const said = await tact(undefined, async (row, wake, pass) => {
+    asked.push(wake);
+    return continueOpenCode(row, wake, pass, gate);
+  });
+  assert.equal(r.state, "raised");
+  assert.match(said.join(), /dormant_woken_child_100, continued/);
+  assert.equal(r.dormant.cursor, 10, "the call's own cursor");
+  assert.equal(r.dormant.children.kid.cursor, 100, "the child's word is told");
+  assert.deepEqual(asked, [null], "the gate is asked with no entry of the call's own");
+});
+
 test("a server unknown has not the child's word: the gate is asked again on the next tact", async (t) => {
-  const { r, asked, step } = await plain(t);
-  assert.deepEqual(await step("server_unknown"), []);
-  assert.deepEqual(await step("server_unknown"), []);
-  assert.deepEqual(asked, [1, 1]);
+  const { r, asked, tact } = await plain(t);
+  assert.deepEqual(await tact("server_unknown"), []);
+  assert.deepEqual(await tact("server_unknown"), []);
+  assert.deepEqual(asked, [null, null]);
   assert.equal(r.dormant.children.kid.cursor, 0, "the word waits");
 });
 
