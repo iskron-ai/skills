@@ -21,7 +21,7 @@ export const bbThread = (): string | null => envOf(BB_THREAD_ENV)?.trim() || nul
 
 /**
  * The thread in the environment is another session's, not this one's (graph @nks/nks-dev,
- * node #14886): the plugin named its process the shared server (ISKRON_SHARED_SERVER), or
+ * node #14886): the plugin named its process the shared server (SHARED_SERVER_ENV), or
  * OpenCode raised the process in a tool call's shell (OPENCODE_SESSION_ID).
  */
 export const foreignThread = (): boolean =>
