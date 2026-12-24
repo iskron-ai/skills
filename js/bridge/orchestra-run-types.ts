@@ -64,6 +64,8 @@ export interface Run {
    * for a repeat of the launch and for the platform's call after this run's end. */
   bb_parent?: string;
   bb_title?: string;
+  /** One explicitly narrowed pi launch, including retries of that invite (#14720). */
+  bb_capabilities?: "oracle,collab";
   /** A thread raised and managed through the local `bb` CLI (#13430, #13431). */
   bb?: {
     thread?: string;

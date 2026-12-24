@@ -11,6 +11,7 @@ import { HARNESS_VERSION_ENV, PI_CLIENT, SKILLS_ROOT_ENV } from "../shared/clien
 import { words } from "../shared/lang.ts";
 import { enterCase, type LaunchCall, parseLaunch, withWord } from "../shared/launch.ts";
 import { createSeatRealms, type SeatRealms, withHarnessModel } from "../shared/seatmodel.ts";
+import { bbProfile, checkBbTools } from "./bb-profile.ts";
 import { findBridge, type Notify, packagedBridgePath, tellHomeBridge } from "./home-copy.ts";
 import { type PulseWord, seatedBy, setupPulse } from "./pulse.ts";
 import { PI_CAPABILITIES, setupStages } from "./stages.ts";
@@ -135,13 +136,15 @@ export function setupBridge(
       return;
     }
 
-    const caps = activeCapabilities();
+    const profile = bbProfile(process.cwd());
+    const caps = profile ?? activeCapabilities();
     const spawnArgs =
       caps && !args.includes("--capabilities") ? [...args, "--capabilities", caps] : args;
 
     // The session this bridge serves, named to it (#12751): its subscribe and end carry pi's id.
     const env = {
       ...(await hostEnv()),
+      ...(profile ? { [envName("DEV_ORACLE")]: profile } : {}),
       ...(sessionId ? { [envName("HARNESS_SESSION")]: sessionId } : {}),
       ...(sessionFile ? { [envName("HARNESS_TRANSCRIPT")]: sessionFile } : {}),
     };
@@ -228,6 +231,7 @@ export function setupBridge(
     // Registering the list: first at start, again on the bridge's list_changed (#5406); pi keeps a
     // tool by name — a repeat replaces it; a tool the server dropped leaves the active set.
     function registerAll(list: any[]): void {
+      if (profile) checkBbTools(list);
       for (const t of list) known.add(String(t.name));
       for (const tool of list) {
         const name = String(tool.name);

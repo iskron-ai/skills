@@ -43,6 +43,9 @@ export async function startRun(
     ...(own.harnesses[String(row.harness).trim()].bb
       ? {
           bb_title: bbTitle(row),
+          ...(row.harness === "pi" && row.bb_capabilities === "oracle,collab"
+            ? { bb_capabilities: "oracle,collab" as const }
+            : {}),
           ...(typeof row.bb_parent === "string" ? { bb_parent: row.bb_parent } : {}),
         }
       : {}),

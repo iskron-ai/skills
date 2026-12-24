@@ -1,0 +1,71 @@
+// #14720: the bb CLI (#13430) and pi host (#4701) are stand-ins. The daemon, extension and its thin bridge
+// run the shipped protocol against fake NKS in the worktree chosen by the adapter.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { bb, CALL } from "./bb-raise-kit.mjs";
+import { BUILT_BRIDGE, BUILT_EXTENSION } from "./built.mjs";
+import { invite, REALM } from "./dsh-kit.mjs";
+
+test("bb pi: one invite pins the brief, the three tools and a seat on the same daemon", async (t) => {
+  const o = await bb(t);
+  o.describe((body) => {
+    body.harnesses.pi = body.harnesses.opencode;
+  });
+  o.fake.state.structured = true;
+  o.fake.state.futureArgs.iskron_channel = ["spawned_for"];
+  o.fake.state.tools = ["orient", "look", "case", "channel", "me", "stand", "oracle", "collab"].map(
+    (s) => ({
+      name: "iskron_" + s,
+      description: s,
+      inputSchema: { type: "object" },
+    }),
+  );
+  await o.queue([invite(1, { ...CALL, harness: "pi", capabilities: "oracle,collab" })]);
+  const result = await o.step();
+  assert.match(result.out, /invite 1: launched/);
+  const run = o.run(1);
+  assert.equal(run.bb_capabilities, "oracle,collab");
+  assert.match(o.spawns()[0].prompt, /iskron_collab/);
+  const cwd = process.cwd();
+  const saved = process.env;
+  process.env = {
+    ...saved,
+    HOME: o.dir,
+    BB_THREAD_ID: run.bb.thread,
+    ISKRON_BRIDGE_AUTH_DIR: o.dir,
+    ISKRON_BRIDGE_PATH: saved.ISKRON_BRIDGE_PATH || BUILT_BRIDGE,
+  };
+  process.chdir(run.worktree);
+  const handlers = {},
+    tools = new Map(),
+    notes = [];
+  const ctx = { cwd: run.worktree, hasUI: true, ui: { notify: (s) => notes.push(s) } };
+  try {
+    const factory = (await import(process.env.ISKRON_EXTENSION || BUILT_EXTENSION)).default;
+    factory({
+      on: (event, fn) => (handlers[event] ??= []).push(fn),
+      registerTool: (spec) => tools.set(spec.name, spec),
+      registerFlag: () => {},
+      getFlag: () => undefined,
+      getActiveTools: () => [...tools.keys()],
+      setActiveTools: () => {},
+    });
+    for (const fn of handlers.session_start) await fn({}, ctx);
+    assert.deepEqual(
+      [...tools.keys()].sort(),
+      ["iskron_collab", "iskron_oracle", "iskron_stand"],
+      notes.join("\n"),
+    );
+    const seat = await tools
+      .get("iskron_stand")
+      .execute("call", { realm: REALM, karta: "931" }, undefined, undefined, ctx);
+    const id = seat.details.structuredContent?.seats?.[0]?.seat_id;
+    assert.ok(id, JSON.stringify(seat.content));
+    assert.equal(o.run(1).standing_id, id);
+  } finally {
+    for (const fn of handlers.session_shutdown ?? []) await fn({}, ctx);
+    process.chdir(cwd);
+    process.env = saved;
+  }
+});
