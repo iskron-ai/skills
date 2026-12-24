@@ -53,6 +53,7 @@ function unframe(buf) {
 
 // mute: the socket is accepted, the upgrade is never answered — a hung daemon.
 // upgradeDelayMs: the upgrade is answered this late — a daemon slow to open the door.
+// userAgent: the version the daemon names; by it the watchdog picks the turn's form (codexturn.ts).
 // refuseTurns: the first this many turns are refused (after turnDelayMs, like an answer).
 // closeTurns: on the first this many turns the socket is destroyed instead of an answer.
 export function startFakeCodex(
@@ -65,6 +66,7 @@ export function startFakeCodex(
     refuseTurns = 0,
     closeTurns = 0,
     readDelayMs = 0,
+    userAgent = "fake-codex",
   } = {},
 ) {
   let refuse = refuseTurns;
@@ -103,7 +105,7 @@ export function startFakeCodex(
         appendFileSync(logFile, JSON.stringify(msg) + "\n");
         if (msg.id == null) continue;
         if (msg.method === "initialize") {
-          socket.write(frame(JSON.stringify({ id: msg.id, result: { userAgent: "fake-codex" } })));
+          socket.write(frame(JSON.stringify({ id: msg.id, result: { userAgent } })));
         } else if (msg.method === "turn/start" && msg.params?.threadId === "no-such-thread") {
           // A thread the daemon does not know: the turn is refused, nothing is delivered.
           // The shape of the refusal is assumed here — not observed on a live daemon (#4294).

@@ -39,7 +39,7 @@ import { markDue } from "./orchestra-own-revoke.ts";
 import { passOn, type ReturnPass } from "./orchestra-pass.ts";
 import { homeLine } from "./orchestra-raise-gates.ts";
 import { resolveInvite } from "./orchestra-resolve.ts";
-import { roleRefusal } from "./orchestra-role.ts";
+import { PASSING_READS, roleRefusal } from "./orchestra-role.ts";
 import { runBriefMode } from "./orchestra-run-mode.ts";
 import { readRuns, type Run, runIdentity } from "./orchestra-runs.ts";
 import { sessionSleepable } from "./orchestra-sleepable.ts";
@@ -416,8 +416,9 @@ async function stepSleeps(
         continue;
       }
       if (roleWhy) {
-        r.state = "ended";
+        // A transient read's refusal decides nothing (#14860): the row sleeps on, the next tact retries.
         r.why = roleWhy;
+        if (!PASSING_READS.has(roleWhy)) r.state = "ended";
         out.push(w().leadRow(r.realm, r.room, r.invite, roleWhy));
         continue;
       }

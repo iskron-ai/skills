@@ -22,7 +22,7 @@ const logFile = process.env.FAKE_BB_LOG;
 /** What a probe changes between calls: {projects, machines, spawn: "refuse"|"lost"|"garbage",
  * list: "down" | "moving", others: how many newer threads the list has, threads: {id: thread},
  * parent: "refuse" — a parent bb shows alive is refused at the spawn (its depth bound),
- * authDir: the auth dir a worker's bridge joins} — read
+ * authDir: the auth dir a worker's bridge joins, holdMs: this turn's hold, ms} — read
  * anew on every call. */
 const control = (() => {
   try {
@@ -155,7 +155,7 @@ async function runWorkerTurn(threadId, worktree, promptText) {
       }) + "\n",
     );
   }
-  const holdMs = Number(process.env.FAKE_BB_HOLD_MS || "80");
+  const holdMs = Number(control.holdMs ?? process.env.FAKE_BB_HOLD_MS ?? "80");
   await new Promise((r) => setTimeout(r, holdMs));
   // FAKE_BB_BACKGROUND_MS — the first turn ends with background work still running for so long.
   const backgroundMs = Number(process.env.FAKE_BB_BACKGROUND_MS || "0");

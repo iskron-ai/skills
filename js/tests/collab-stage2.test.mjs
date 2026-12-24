@@ -15,6 +15,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { frameToText } from "../shared/frame-text.ts";
 import { FILE, NODE, PAT, setup, stand, textOf, until } from "./ownseat-kit.mjs";
 
 const REALM = "@nks/nks-dev";
@@ -57,7 +58,10 @@ async function launch(t, opts = {}) {
   });
   const proc = spawn(
     NODE,
-    [FILE, fake.mcpUrl, "--no-browser", "--auth-dir", dir, "--capabilities", "oracle,collab"],
+    [
+      ...[FILE, fake.mcpUrl, "--no-browser", "--auth-dir", dir],
+      ...(opts.raw ? [] : ["--capabilities", "oracle,collab"]),
+    ],
     {
       cwd,
       env: {
@@ -127,7 +131,19 @@ async function launch(t, opts = {}) {
   };
   const collab = (args) =>
     bridge.call("tools/call", { name: "iskron_collab", arguments: { realm: REALM, ...args } });
-  return { fake, bridge, requests, seated, collab };
+  /** A watchdog on the seat's door, as a harness without notifications hears it. */
+  const watchdog = () => {
+    const wd = spawn(NODE, [FILE, "watchdog", "--auth-dir", dir, "--compact-counts"], {
+      cwd,
+      env: { ...process.env, ISKRON_BRIDGE_NO_UPDATE: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    t.after(() => wd.kill("SIGKILL"));
+    let printed = "";
+    wd.stdout.on("data", (chunk) => (printed += chunk));
+    return () => printed;
+  };
+  return { fake, bridge, requests, seated, collab, watchdog };
 }
 
 const send = (fake, frame) => fake.control({ ws_send: JSON.stringify(frame) });
@@ -186,6 +202,45 @@ test("frames reach the session as they came when the server screens nothing, wit
   assert.equal(data.frame.provenance.from_standing, "@alari", "the reply address is whole");
   assert.equal(requests.length, 0, "the bridge ran a model over the frames");
 });
+
+for (const [session, raw, hint, hidden] of [
+  [
+    "a narrow session is told to answer through the Secretary",
+    false,
+    /iskron_collab\(realm="@nks\/nks-dev", what="[^"]*@peer:api[^"]*#48[^"]*word-1/,
+    /iskron_(case|channel)/,
+  ],
+  [
+    "an ordinary session is told to answer over the channel",
+    true,
+    /iskron_channel\(action="send", realm=@nks\/nks-dev, karta=48, standing=@peer:api, in_reply_to=word-1/,
+    /iskron_collab/,
+  ],
+])
+  test(`${session}: the hint under a raw frame (#14848)`, async (t) => {
+    const { fake, bridge, seated, watchdog } = await launch(t, { raw, tools: RAW_TOOLS });
+    await bridge.call("tools/list");
+    await seated();
+    const printed = watchdog();
+    await until(() => printed().length, "the watchdog attached");
+    await send(fake, {
+      type: "message",
+      id: "word-1",
+      realm: REALM,
+      karta_seq: 931,
+      to_standing: "@tester:seat",
+      provenance: { via: "karta", from_standing: "@peer:api", from_karta_seq: 48 },
+      body: "какой у тебя срок?",
+    });
+    await until(() => delivered(bridge, "word-1").length, "the notified word");
+    await until(() => /in_reply_to=|iskron_collab/.test(printed()), "the printed word");
+    const { frame, raw: wire } = delivered(bridge, "word-1")[0].params.data;
+    // A line under Monitor is wrapped: whitespace aside, both readers say the same.
+    for (const text of [frameToText(frame, wire), printed().replace(/\s+/g, " ")]) {
+      assert.match(text, hint);
+      assert.doesNotMatch(text, hidden);
+    }
+  });
 
 test("a screened seat and one the Secretary left get their frames alike", async (t) => {
   const { fake, bridge, requests, seated } = await launch(t);
