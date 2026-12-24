@@ -6,6 +6,7 @@
 // ISKRON_BRIDGE_PATH aims the probe at any copy of the bridge.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -86,6 +87,36 @@ test("a bound folder: its records of the start and those nobody tells here, then
   );
   assert.ok(block.indexOf(W.personal()) > at[2] && block.indexOf(W.personal()) < at[3], block);
   assert.doesNotMatch(block, /#64|#65/);
+});
+
+// #14836, #14837: a record of one machine is laid on that machine only.
+test("the human's records of another machine are not in the stand answer", async (t) => {
+  const rec = (seq, more) => ({
+    seq,
+    holon: "mind",
+    slice: "agents",
+    body: `Тело ${seq}.`,
+    ...more,
+  });
+  const machine = (seq, host) => ({ seq, type: "holon", kind: "machine", host });
+  const { b } = await up(t, {
+    agentRecords: [
+      machine(50, hostname().toLowerCase()),
+      machine(60, "other-box"),
+      rec(71),
+      rec(72, { host: hostname().toUpperCase() }),
+      rec(73, { host: "other-box" }),
+      rec(74, { machine: "50" }),
+      rec(75, { machine: "60" }),
+    ],
+  });
+  const block = sliceIn(await stood(b));
+  assert.deepEqual(
+    [71, 72, 73, 74, 75].filter((n) => block.includes(`Тело ${n}.`)),
+    [71, 72, 74],
+    block,
+  );
+  assert.doesNotMatch(block, /#73|#75|other-box/);
 });
 
 test("no own mind: one line, mind is not read", async (t) => {
