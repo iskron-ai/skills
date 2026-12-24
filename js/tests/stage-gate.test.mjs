@@ -37,6 +37,7 @@ async function bridge(t, records, { bound = true, client = "claude-code" } = {})
   });
   t.after(() => fake.stop());
   fake.state.agentRecords = records;
+  fake.state.kartaTypes = { 1: "主" }; // the card's addressee is a human's role (#14835)
   const proc = spawn(
     NODE,
     ["--import", CLOCK, FILE, fake.mcpUrl, "--no-browser", "--auth-dir", join(dir, "auth")],
