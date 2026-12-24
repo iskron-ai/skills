@@ -46,7 +46,8 @@ const ABOUT: Readonly<Record<Lang, ReadonlyMap<string, string>>> = {
     skills:
       "Скиллы в ~/.agents/skills: install ставит последний выпуск, status говорит, что стоит, remove снимает своё.",
     stop: "Останавливает агента на его месте; имена мест печатает status.",
-    orchestra: "Подъём агентов по зову из дел: on включает, off выключает, status показывает.",
+    orchestra:
+      "Подъём агентов по зову из дел: on включает, off выключает, status показывает; auto on — агенты работают без подтверждений, auto off — снова осторожно.",
     prepare: "Привязывает папку к графу: записывает граф, контур и роль агента.",
     use: `${COMMAND} use <en|ru|url> — какой сервер слушает мост: en — mcp.iskron.ai, ru — mcp.iskron.ru.`,
     install:
@@ -65,7 +66,7 @@ const ABOUT: Readonly<Record<Lang, ReadonlyMap<string, string>>> = {
       "The skills in ~/.agents/skills: install puts the latest release, status tells what stands, remove takes ours away.",
     stop: "Stops an agent at its seat; status prints the names of the seats.",
     orchestra:
-      "Raising agents on a call from a case: on turns it on, off turns it off, status shows it.",
+      "Raising agents on a call from a case: on turns it on, off turns it off, status shows it; auto on — agents work without confirmations, auto off — carefully again.",
     prepare: "Attaches a folder to a graph: writes down the graph, the holon and the agent's role.",
     use: `${COMMAND} use <en|ru|url> — which server the bridge talks to: en — mcp.iskron.ai, ru — mcp.iskron.ru.`,
     install:

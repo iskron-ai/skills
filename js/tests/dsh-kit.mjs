@@ -148,6 +148,8 @@ export async function leadingDsh(
     ISKRON_ORCHESTRA_TACT_MS: "3600000",
     ISKRON_BRIDGE_LANG: "en",
     ISKRON_ORCHESTRA: "1",
+    // The machine lets its agents work without confirmations; a probe of the careful one says "".
+    ISKRON_ORCHESTRA_AUTO: "1",
     PATH: orca ? `${bin}:${process.env.PATH}` : withoutOrca(bin),
     FAKE_DSH_LOG: dshLog,
     FAKE_ORCA_LOG: orcaLog,

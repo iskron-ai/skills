@@ -6,6 +6,7 @@ import {
   BB_GONE_RE,
   bbBin,
   bbEnv,
+  type BbPermissionMode,
   bbRun,
   type BbSpec,
 } from "./orchestra-bb.ts";
@@ -66,6 +67,7 @@ export async function launchBb(
   if (!bin) return unlaunched(authDir, runs, key, "bb_missing", by);
   // Persist run.bb before spawning so a fast agent stand inside run.worktree sees its pair at once.
   run.bb = { ...by, dispatched_at: new Date().toISOString() };
+  run.permission = pass.permission;
   writeRuns(authDir, runs);
   const home = !!homeOf(own, run.realm, run.karta);
   const pair = { invite: run.invite, room: run.room, ...(home ? { karta: run.karta } : {}) };
@@ -80,7 +82,7 @@ export async function launchBb(
   const { worktree, model, bb_parent: parent } = run;
   const res = await spawnThread(
     bin,
-    spec,
+    { ...spec, permission_mode: pass.mode as BbPermissionMode },
     { project, worktree, model, title, parent },
     prompt,
     pass,

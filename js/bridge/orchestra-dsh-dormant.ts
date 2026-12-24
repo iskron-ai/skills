@@ -11,6 +11,7 @@ import { ORCHESTRA } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { parkGone, parkToContinuation } from "./dshparkend.ts";
 import { continueOpenCode } from "./exec-continue.ts";
+import { autoPermitted } from "./orchestra-auto.ts";
 import { seatLives } from "./orchestra-bb-idle.ts";
 import { archiveEndedBb, wakeBb } from "./orchestra-bb-proc.ts";
 import { type CaseEntry, readCaseHistory, readCaseStatus } from "./orchestra-case-read.ts";
@@ -363,7 +364,7 @@ async function stepSleeps(
         if (superseded(authDir, key, r, gone)) continue;
         // The entry of the call's own case, or none when a child case's word woke it: the call's
         // cursor then stands (#14776).
-        const why = await oc(r, wakeN, passOn(sleep));
+        const why = await oc(r, wakeN, passOn(sleep, r));
         // Told: the live server's plugin carries the word, the raised continuation goes to it.
         if (wake.child && (why === "continued" || why === "server_alive")) childTold(r, wake.child);
         if (why.startsWith("server_")) continue;
@@ -437,15 +438,15 @@ async function stepSleeps(
         out.push(w().leadRow(r.realm, r.room, r.invite, r.why));
         continue;
       }
-      const narrow = runBriefMode(r, authDir);
       const room = caseRealm(`№${r.room}`, r.realm);
-      const cont = wakeBrief(wake, room, narrow);
+      const cont = wakeBrief(wake, room, runBriefMode(r, authDir));
       const task = offer.bb && r.harness === "opencode" ? cont : homeLine(resolved.own, r) + cont;
       parkToContinuation(r, wake.seat);
+      const pass = passOn(sleep, r, resolved.own, autoPermitted(authDir));
       const why = offer.bb
-        ? await wakeBb(authDir, passOn(sleep), runs, key, offer.bb, task)
+        ? await wakeBb(authDir, pass, runs, key, offer.bb, task)
         : spec
-          ? await launch(authDir, passOn(sleep), runs, key, spec, task)
+          ? await launch(authDir, pass, runs, key, spec, task)
           : "harness_not_offered";
       // The cursor lands on the waking entry only when the continuation truly launched: a
       // refused one keeps the sleep, and the same word is tried again next tact (#10995).

@@ -1,6 +1,7 @@
 // Current named residues stay visible even when automatic raising is OFF (#7517, #8202).
 import { CHILDREN, ORCHESTRA } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
+import { modeStatus } from "./orchestra-auto-words.ts";
 import { pulsesNow } from "./orchestra-children.ts";
 import { stepCommand } from "./orchestra-default.ts";
 import { defaultStatus } from "./orchestra-default-words.ts";
@@ -74,6 +75,7 @@ export function orchestraStatus(authDir: string, discovered: string[]): Orchestr
       w.status(!!flag?.on, named.join(", "), found.join(", "), lines.join("; ")),
       ...pulse,
       ...defaultStatus(authDir),
+      ...modeStatus(authDir),
     ].join("\n"),
   };
 }

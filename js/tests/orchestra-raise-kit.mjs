@@ -213,6 +213,7 @@ export async function leading(
     ISKRON_BRIDGE_NO_UPDATE: "1",
     ISKRON_BRIDGE_DAEMON_IDLE_MS: "15000",
     ISKRON_ORCHESTRA_TACT_MS: "3600000",
+    ISKRON_ORCHESTRA_AUTO: "1", // Orca carries no careful mode: only the permission raises by it
     ISKRON_BRIDGE_LANG: "en", // the tact's words are the daemon's
     PATH: `${bin}:${env.FAKE_ORCA_IDE_ONLY ? "/usr/bin:/bin" : process.env.PATH}`,
     FAKE_ORCA_LOG: log,

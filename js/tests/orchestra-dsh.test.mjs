@@ -37,15 +37,18 @@ test("dsh: a call is raised as the bridge's own dsh process in its own tree, the
   assert.equal(call.argv[3], "--patch");
   assert.ok(!call.argv[4].startsWith(run.worktree), "the model patch lies outside the tree");
   // The tree's shared git-dir, physical, is writable for the run's commits (#10777).
-  assert.deepEqual(call.argv.slice(5, 7), [
+  // The mode is always named (#14845): this kit's machine lets its agents work unasked.
+  assert.deepEqual(call.argv.slice(5, 9), [
+    "--permission-mode",
+    "danger-full-access",
     "--add-dir",
     realpathSync.native(join(o.checkout, ".git")),
   ]);
-  assert.equal(call.argv[6], realpathSync.native(run.tree.commonDir));
-  assert.equal(call.argv[7], "--json");
+  assert.equal(call.argv[8], realpathSync.native(run.tree.commonDir));
+  assert.equal(call.argv[9], "--json");
   assert.match(call.model, /provider: "local-probe"\n {4}model: "mock"/);
   const brief = call.argv.at(-1);
-  assert.equal(call.argv.length, 9);
+  assert.equal(call.argv.length, 11);
   assert.doesNotMatch(brief, /spawned_for/, brief);
   assert.ok(brief.startsWith(`start ${REALM} #931 `), brief);
   assert.ok(brief.includes(`room="${ROOM}"`), brief);
