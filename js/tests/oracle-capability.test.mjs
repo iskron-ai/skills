@@ -8,11 +8,9 @@
 //   5. Механические ограды выводят потолок достоверности и полномочие владельца из provenance и запрещают git-мусор.
 //   6. Маршрутизатор разводит craft / critique / architect и пишет oracle-traces.jsonl.
 //   7. Decision Model (mode=auto) и избирательная предвыборка slice:reality (reality-check, #12976).
-//   8. --capabilities oracle,secretary (и синоним oracle,collab) выставляет iskron_oracle + iskron_collab + iskron_stand
-//      с механическими оградами места, длины ask ≤580, рекомендаций и запрета правки тела узла через update.
-//   9. Входящий фильтр агента-секретаря на живом WebSocket-канале (#12982): гасит фоновый шум (silent) в память секретаря
-//      и проактивно шлёт steer при живом слове человека или срочном столкновении.
-//  10. Герметичные хуки жизненного цикла (#12974) блокируют чтение скрытых соседних скиллов.
+//   8. --capabilities oracle,secretary (и синоним oracle,collab) выставляет iskron_oracle + iskron_collab + iskron_stand;
+//      сам вызов Секретаря и кадры при нём — collab-stage2.test.mjs (#14805).
+//   9. Герметичные хуки жизненного цикла (#12974) блокируют чтение скрытых соседних скиллов.
 // Форма моков внешних поверхностей снята с наблюдённых контрактов (#4313, #3600 п. 5):
 //   - каталог тулов nks-mcp (21 серверный тул + X-Capabilities: graph,case / graph,case,oracle): снимок surface.json и PR nks-mcp #629 (#12112, #12990);
 //   - OpenAI-совместимый прокси моделей nks-api (/api/models/v1/models и /api/models/v1/chat/completions): узел #12958, дело №6465;
@@ -26,7 +24,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { evaluateLifecycleHook as evaluateLifecycleCore } from "../shared/lifecycle-hook.ts";
-import { FILE, NODE, PAT, setup, stand, textOf, until } from "./ownseat-kit.mjs";
+import { FILE, NODE, PAT, setup, stand, textOf } from "./ownseat-kit.mjs";
 
 const FULL_TOOLS = [
   "iskron_orient",
@@ -721,228 +719,19 @@ test("Decision Model (mode=auto) prefetches area slice:reality catalog (#12976),
   ]);
 });
 
-test("--capabilities oracle,secretary exposes iskron_oracle + iskron_collab + iskron_stand, enforces card guards, and filters live WebSocket noise vs proactive human steer (#12979, #12982)", async (t) => {
+test("--capabilities oracle,secretary exposes iskron_oracle + iskron_collab + iskron_stand and hides raw cases (#12978)", async (t) => {
   const { fake, dir } = await setup(t);
   fake.state.tools = FULL_TOOLS;
   const repo = mkdtempSync(join(tmpdir(), "secretary-repo-"));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   writeFileSync(join(repo, ".iskron.yaml"), "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\n");
 
-  let secretaryStep = 0;
-  let lastDigestEnvelope = "";
-  const proxy = await startFakeLlmProxy(t, async (req) => {
-    const sys = String(req.body.messages[0]?.content ?? "");
-    const usr = String(req.body.messages[1]?.content ?? "");
-
-    // Inbound channel triage calls
-    if (sys.includes("#12982")) {
-      if (usr.includes("from_person=true")) {
-        return {
-          body: {
-            id: "triage-steer",
-            model: req.body.model,
-            choices: [
-              {
-                finish_reason: "stop",
-                message: {
-                  role: "assistant",
-                  content: JSON.stringify({
-                    posture: "steer",
-                    summary:
-                      "В деле №6459 владелец просит сохранить старый сценарий диалога и не менять публичный маршрут.",
-                  }),
-                },
-              },
-            ],
-            usage: { prompt_tokens: 110, completion_tokens: 35, total_tokens: 145 },
-          },
-        };
-      }
-      return {
-        body: {
-          id: "triage-silent",
-          model: req.body.model,
-          choices: [
-            {
-              finish_reason: "stop",
-              message: {
-                role: "assistant",
-                content: JSON.stringify({ posture: "silent", summary: "" }),
-              },
-            },
-          ],
-          usage: { prompt_tokens: 90, completion_tokens: 15, total_tokens: 105 },
-        },
-      };
-    }
-
-    // Outbound iskron_secretary calls
-    secretaryStep++;
-    if (secretaryStep === 1) {
-      return {
-        body: {
-          id: "sec-1",
-          model: req.body.model,
-          choices: [
-            {
-              finish_reason: "stop",
-              message: {
-                role: "assistant",
-                content: "Открыто дело №6459, новых карточек к вашей роли нет.",
-              },
-            },
-          ],
-        },
-      };
-    }
-    if (secretaryStep === 2) {
-      // Attempt 1 in ask_owner: illegal update + >580 char ask
-      return {
-        body: {
-          id: "sec-2",
-          model: req.body.model,
-          choices: [
-            {
-              finish_reason: "tool_calls",
-              message: {
-                role: "assistant",
-                content: null,
-                tool_calls: [
-                  {
-                    id: "bad-upd",
-                    type: "function",
-                    function: {
-                      name: "iskron_update",
-                      arguments: JSON.stringify({
-                        realm: "@nks/nks-dev",
-                        node_id: "12978",
-                        basis_version: 1,
-                        description: "Правка тела узла через секретаря запрещена",
-                        open_room: "Проверка",
-                      }),
-                    },
-                  },
-                  {
-                    id: "long-ask",
-                    type: "function",
-                    function: {
-                      name: "iskron_case",
-                      arguments: JSON.stringify({
-                        realm: "@nks/nks-dev",
-                        action: "ask",
-                        room: "6459",
-                        key: "перенос в Mastra",
-                        karta: "789",
-                        text: "А".repeat(610),
-                        payload: { form: "yes_no" },
-                      }),
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      };
-    }
-    if (secretaryStep === 3) {
-      const toolMsgs = req.body.messages
-        .filter((m) => m.role === "tool")
-        .map((m) => String(m.content));
-      assert.ok(
-        toolMsgs.some((m) => /open_room/i.test(m)),
-        "illegal update blocked",
-      );
-      assert.ok(
-        toolMsgs.some((m) => /600/.test(m)),
-        ">580 char ask blocked",
-      );
-      return {
-        body: {
-          id: "sec-3",
-          model: req.body.model,
-          choices: [
-            {
-              finish_reason: "tool_calls",
-              message: {
-                role: "assistant",
-                content: null,
-                tool_calls: [
-                  {
-                    id: "good-ask",
-                    type: "function",
-                    function: {
-                      name: "iskron_case",
-                      arguments: JSON.stringify({
-                        realm: "@nks/nks-dev",
-                        action: "ask",
-                        room: "6459",
-                        key: "перенос в Mastra",
-                        karta: "789",
-                        text: "Включаем ли секретаря и оракула флагом рядом со старыми скиллами?",
-                        payload: {
-                          form: "yes_no",
-                          recommendation: {
-                            option: "yes",
-                            why: "Позволяет безопасно обкатать режим в проде без отключения прежних маршрутов.",
-                          },
-                        },
-                      }),
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      };
-    }
-    if (secretaryStep === 4) {
-      return {
-        body: {
-          id: "sec-4",
-          model: req.body.model,
-          choices: [
-            {
-              finish_reason: "stop",
-              message: {
-                role: "assistant",
-                content: "Карточка решения поставлена владельцу в деле №6459.",
-              },
-            },
-          ],
-        },
-      };
-    }
-    // Step 5: second digest after live WebSocket events — must contain absorbed silent noise!
-    lastDigestEnvelope = usr;
-    return {
-      body: {
-        id: "sec-5",
-        model: req.body.model,
-        choices: [
-          {
-            finish_reason: "stop",
-            message: {
-              role: "assistant",
-              content:
-                "В фоне сосед обновил вёрстку иконки; срочное указание владельца уже доставлено.",
-            },
-          },
-        ],
-      },
-    };
-  });
-
   const b = startCustomBridge(
     t,
     fake.mcpUrl,
     dir,
     ["--capabilities", "oracle,secretary"],
-    {
-      ISKRON_ORACLE_API_BASE: proxy.apiBase,
-      ISKRON_SECRETARY_WINDOW_MS: "50",
-    },
+    {},
     repo,
   );
   await b.call("initialize", {
@@ -964,87 +753,6 @@ test("--capabilities oracle,secretary exposes iskron_oracle + iskron_collab + is
   });
   assert.equal(rawCase.result?.isError, true);
   assert.match(textOf(rawCase), /iskron_collab/);
-
-  // Digest before seat works and has no technical receipt footer
-  const digest1 = await b.call("tools/call", {
-    name: "iskron_collab",
-    arguments: { what: "Что сейчас по делам роли?" },
-  });
-  assert.ok(!digest1.result?.isError, `${textOf(digest1)}\n${b.stderr}`);
-  assert.doesNotMatch(textOf(digest1), /\[secretary:/i);
-  assert.equal(digest1.result?._meta?.["iskron/mediator"]?.kind, "collab");
-
-  // Hold seat so live WebSocket channel opens
-  const s = await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "sec-seat" });
-  assert.ok(!s.result?.isError, textOf(s));
-  await until(() => fake.state.ws.size > 0, "live standing websocket connected");
-
-  // Outbound ask_owner passes through inner guards cleanly
-  const askRes = await b.call("tools/call", {
-    name: "iskron_collab",
-    arguments: {
-      room: "6459",
-      what: "Спроси владельца по #12978 о поэтапном включении флагом в проде",
-    },
-  });
-  assert.ok(!askRes.result?.isError, textOf(askRes));
-  assert.equal(
-    fake.state.calls.filter((c) => c.name === "iskron_case" && c.arguments.action === "ask").length,
-    1,
-  );
-
-  // Inbound WebSocket Event 1: noisy sibling progress line -> Secretary absorbs as "silent" (0 notifications!)
-  const beforeCount = b.notifications.filter(
-    (n) => n.params?.data?.secretaryDelivery !== undefined,
-  ).length;
-  await fake.control({
-    ws_send: JSON.stringify({
-      type: "message",
-      id: "noise-1",
-      event_kind: "room.progress",
-      room: { seq: 6418, zachin: "Соседняя вёрстка" },
-      line: {
-        author: { standing: "@alari:ui-peer" },
-        key: "иконки",
-        done: "поправил отступ иконки в подвале",
-        verdict: "partial",
-      },
-    }),
-  });
-  await new Promise((r) => setTimeout(r, 220));
-  const afterSilentCount = b.notifications.filter(
-    (n) => n.params?.data?.secretaryDelivery !== undefined,
-  ).length;
-  assert.equal(afterSilentCount, beforeCount, "background sibling noise was silently absorbed");
-
-  // Inbound WebSocket Event 2: direct human word -> Secretary proactively delivers "steer"!
-  await fake.control({
-    ws_send: JSON.stringify({
-      type: "message",
-      id: "human-steer-1",
-      event_kind: "room.said",
-      room: { seq: 6459, zachin: "Сценарий диалога" },
-      provenance: { from_person: true, from_standing: "@alari" },
-      body: "Подожди, сохрани старый сценарий диалога и не меняй публичный маршрут!",
-    }),
-  });
-  await until(
-    () => b.notifications.some((n) => n.params?.data?.secretaryDelivery === "steer"),
-    "proactive secretary steer notification delivered",
-  );
-  const steerNote = b.notifications.find((n) => n.params?.data?.secretaryDelivery === "steer");
-  assert.equal(steerNote.params.data.kind, "frame");
-  assert.equal(steerNote.params.data.frame, null);
-  assert.match(steerNote.params.data.raw, /\[Секретарь · срочно\]/);
-  assert.match(steerNote.params.data.raw, /старый сценарий диалога/);
-
-  // Subsequent digest sees the silently absorbed event in prefetch!
-  const digest2 = await b.call("tools/call", {
-    name: "iskron_collab",
-    arguments: { what: "Что накопилось в фоне?" },
-  });
-  assert.ok(!digest2.result?.isError, textOf(digest2));
-  assert.match(lastDigestEnvelope, /поправил отступ иконки в подвале/);
 });
 
 test("evaluateLifecycleCore isolates narrow oracle,secretary sessions from legacy start prompt and sibling skills (#12974)", (t) => {

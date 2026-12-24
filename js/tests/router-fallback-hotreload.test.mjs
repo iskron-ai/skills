@@ -5,9 +5,9 @@
 //      platform models, caches dead/exhausted models with their failure reason in deadChatModels across turns,
 //      keys catalogCache by base + token fingerprint, and emits clean localized diagnostics without bogus
 //      iskron_stand auth advice when all candidates fail.
-//   3. Upstream iskron_oracle / iskron_collab zero-write model failures (including BYOK HTTP 402,
+//   3. Upstream iskron_oracle zero-write model failures (including BYOK HTTP 402,
 //      quota_exhausted, and "исчерпан лимит внешней подписки @...") fall back to local execution instead of
-//      triggering false platform 402 tariff pauses, while explicit platform _meta refusal rules trigger
+//      triggering false platform 402 tariff pauses (iskron_collab's come back as they are, #14805), while explicit platform _meta refusal rules trigger
 //      quotaExhaustedReply and partial-write errors ("Interrupted ... after N write(s)") never retry locally.
 //   4. Safe deliverOne-boundary hot-reload of dev-oracle.json, server-flow-mode.json, and standalone
 //      <authDir>/token (both in-process and across real thin ↔ daemon seam + pi extension): properly closes
@@ -625,16 +625,15 @@ test("upstream zero-write BYOK 402 / quota_exhausted / исчерпан лими
   assert.ok(!oracleQuotaCodeOk.result?.isError, textOf(oracleQuotaCodeOk));
   assert.match(textOf(oracleQuotaCodeOk), /Локальный фолбэк сработал на qwen3\.7-flash/);
 
-  // 3. "исчерпан лимит внешней подписки @justprosh" zero-write failure on iskron_collab -> local fallback succeeds.
-  const collabOk = await bridge.call("tools/call", {
+  // 3. The same zero-write failure on iskron_collab is the server's word: no local run (#14805).
+  const hitsBeforeCollab = localLlmHits;
+  const collabRefused = await bridge.call("tools/call", {
     name: "iskron_collab",
-    arguments: {
-      what: "Покажи сводку открытых дел",
-      why: "проверить откат секретаря при исчерпании лимита внешней подписки",
-    },
+    arguments: { what: "Покажи сводку открытых дел", why: "отказ Секретаря приходит как есть" },
   });
-  assert.ok(!collabOk.result?.isError, `${textOf(collabOk)}\n${bridge.stderr}`);
-  assert.match(textOf(collabOk), /Локальный фолбэк сработал на qwen3\.7-flash/);
+  assert.equal(collabRefused.result?.isError, true);
+  assert.equal(textOf(collabRefused), collabUpstreamText);
+  assert.equal(localLlmHits, hitsBeforeCollab, "the Secretary has no local run");
 
   // 4. Partial-write upstream failure (even with BYOK HTTP 402!) MUST NEVER retry locally AND must NOT mask partial write as 402 tariff pause.
   const hitsBeforePartial = localLlmHits;
@@ -670,11 +669,9 @@ test("upstream zero-write BYOK 402 / quota_exhausted / исчерпан лими
     "partial-write upstream failures must never trigger local LLM retry",
   );
 
-  // 5. When local fallback exhausts all models, oracle & collab return clean modelFallbackExhausted without bogus iskron_stand auth advice!
+  // 5. When local fallback exhausts all models, the oracle returns clean modelFallbackExhausted without bogus iskron_stand auth advice!
   localAllFail = true;
   oracleUpstreamText =
-    "Not done: the model failed (Weekly/Monthly Limit Exhausted); nothing was written.";
-  collabUpstreamText =
     "Not done: the model failed (Weekly/Monthly Limit Exhausted); nothing was written.";
 
   const oracleExhausted = await bridge.call("tools/call", {
@@ -691,20 +688,6 @@ test("upstream zero-write BYOK 402 / quota_exhausted / исчерпан лими
     /^Отказано \(iskron_oracle\): все модели уровня отказали —/,
   );
   assert.doesNotMatch(textOf(oracleExhausted), /Проверь авторизацию моста|iskron_stand/);
-
-  const collabExhausted = await bridge.call("tools/call", {
-    name: "iskron_collab",
-    arguments: {
-      what: "Покажи сводку открытых дел",
-      why: "проверить чистый текст отказа моделей секретаря",
-    },
-  });
-  assert.equal(collabExhausted.result?.isError, true);
-  assert.match(
-    textOf(collabExhausted),
-    /^Отказано \(iskron_collab\): все модели уровня отказали —/,
-  );
-  assert.doesNotMatch(textOf(collabExhausted), /Проверь авторизацию моста|iskron_stand/);
 });
 
 test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cleanup), handles standalone PAT rotation, and never drops sessionId mid-call (#13250)", async (t) => {
