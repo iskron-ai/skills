@@ -189,8 +189,9 @@ export function createAgentStore(
       e.records = lying.flatMap((seq) => {
         const record = seen.get(seq)?.record;
         if (!record) return [];
-        // The record's own name is older than its holon's.
-        const hosts = record.hosts ?? machines?.get(seq);
+        // The record's own name is older than its holon's, but it does not outlive a machine that is gone.
+        const lies = machines?.get(seq);
+        const hosts = lies?.every((host) => !host) ? lies : (record.hosts ?? lies);
         return [hosts ? { ...record, hosts } : record];
       });
     } catch {

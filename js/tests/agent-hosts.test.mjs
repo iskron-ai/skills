@@ -87,7 +87,12 @@ test("by the machine's holon; the record's own name is older than the holon's", 
 });
 
 test("a machine that is gone brings none of its records", async () => {
-  const g = graph([machine(50, HERE, { modes: "An/At/Ch" }), rule(1, { in: ["50"] }), rule(2)]);
+  const g = graph([
+    machine(50, HERE, { modes: "An/At/Ch" }),
+    rule(1, { in: ["50"] }),
+    rule(2),
+    rule(3, { in: ["50"], host: HERE }),
+  ]);
   assert.deepEqual(seqs(await ask(feedOf(), g)), ["2"]);
 });
 
