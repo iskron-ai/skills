@@ -361,14 +361,7 @@ async function stepSleeps(
       if (!r.dsh && !r.bb) {
         const on = wakeN ?? wake.child?.entry;
         if (!r.exec || on === undefined) continue;
-        const latest = readRuns(authDir)[key];
-        if (
-          gone?.gone ||
-          !latest ||
-          latest.state !== "dormant" ||
-          runIdentity(latest) !== runIdentity(r)
-        )
-          continue;
+        if (superseded(authDir, key, r, gone)) continue;
         const why = await oc(r, on, passOn(sleep));
         // Told: the live server's plugin carries the word, the raised continuation goes to it.
         if (wake.child && (why === "continued" || why === "server_alive")) childTold(r, wake.child);
