@@ -418,16 +418,6 @@ test("completeWithTier skips remaining platform models on 402, falls back to per
   assert.ok(!oracleAns.result?.isError, textOf(oracleAns));
   assert.match(textOf(oracleAns), /Ответ получен на личном ключе BYOK/);
 
-  const collabAns = await bridge.call("tools/call", {
-    name: "iskron_collab",
-    arguments: {
-      realm: REALM,
-      what: "Покажи сводку моих открытых дел",
-      why: "проверить работу секретаря на BYOK",
-    },
-  });
-  assert.ok(!collabAns.result?.isError, textOf(collabAns));
-
   // Platform models beyond the first 402 on that base must be skipped (`glm-5.3-flash` not hit),
   // and real personal BYOK `@z.ai/glm-5.3-flash` must be chosen ahead of `@my-byok/heavy-pro` (#1772 v12).
   assert.ok(
@@ -447,10 +437,6 @@ test("completeWithTier skips remaining platform models on 402, falls back to per
   );
   assert.ok(
     chatCalls.some((c) => c.usageSource === "oracle.read"),
-    JSON.stringify(chatCalls),
-  );
-  assert.ok(
-    chatCalls.some((c) => c.usageSource === "secretary.case_op"),
     JSON.stringify(chatCalls),
   );
 });
@@ -551,12 +537,12 @@ test("full 402 (local and upstream iskron_oracle / iskron_collab) tells the ways
   );
 
   // 2. The next 402 of the same episode: one line.
-  const localCollab = await localBridge.call("tools/call", {
-    name: "iskron_collab",
-    arguments: { realm: REALM, what: "Сводка дел" },
+  const localAgain = await localBridge.call("tools/call", {
+    name: "iskron_oracle",
+    arguments: { realm: REALM, what: "Обзор", why: "повтор" },
   });
-  assert.equal(localCollab.result?.isError, true);
-  assert.match(textOf(localCollab), /уже сказано/);
+  assert.equal(localAgain.result?.isError, true);
+  assert.match(textOf(localAgain), /уже сказано/);
 
   // 3. Upstream 402 from nks-mcp advertising iskron_oracle and iskron_collab.
   const upDir = mkdtempSync(join(tmpdir(), "iskron-up-402-auth-"));

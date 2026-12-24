@@ -24,7 +24,6 @@ const profile = (slots, more = {}) => companionProfileOf({ model: "root-model", 
 test("a role with an empty slot borrows the parent's main model, not its backup", () => {
   const p = profile({ classifier: EMPTY, oracle_read: EMPTY, oracle: both, secretary: both });
   assert.equal(slotPairFor(p, "decision", "oracle.classify").backup, GOOD);
-  assert.equal(slotPairFor(p, "decision", "secretary.triage").backup, GOOD);
   const read = profile({ classifier: EMPTY, oracle_read: both, oracle: EMPTY });
   assert.equal(slotPairFor(read, "decision", "oracle.classify").backup, GOOD);
 });
@@ -51,11 +50,9 @@ test("each configured role keeps its own pair in order", () => {
   });
   for (const [source, tier, n] of [
     ["oracle.classify", "decision", "classifier"],
-    ["secretary.triage", "decision", "classifier"],
     ["oracle.read", "flash", "read"],
     ["oracle.write", "craft", "oracle"],
     ["oracle.memory_sync", "flash", "oracle"],
-    ["secretary.case_op", "flash", "secretary"],
   ])
     assert.deepEqual(
       slotPairFor(p, tier, source),
@@ -73,10 +70,8 @@ test("each configured role keeps its own pair in order", () => {
 test("the root model stands in only for a server that sends no slots at all", () => {
   const sources = [
     ["decision", "oracle.classify"],
-    ["decision", "secretary.triage"],
     ["flash", "oracle.read"],
     ["craft", "oracle.write"],
-    ["flash", "secretary.case_op"],
   ];
   // An empty map is a profile with nothing chosen: the site's default answers, not the Companion's.
   for (const slots of [{}, { oracle: EMPTY }, { companion: { model: "root-model" } }]) {

@@ -30,7 +30,7 @@ import {
 } from "../bridge/memory-sync.ts";
 import { buildClientContext, buildOracleContext } from "../bridge/oracle-context.ts";
 import { guardOracleToolCall } from "../bridge/oracle-guards.ts";
-import { guardSecretaryInnerCall, runSecretaryCall } from "../bridge/secretary.ts";
+import { runSecretaryCall } from "../bridge/secretary.ts";
 import { openSession } from "../bridge/session.ts";
 import { saveStore } from "../bridge/store.ts";
 import { letGo, state } from "../bridge/transport.ts";
@@ -1861,7 +1861,7 @@ test("cold-review #4 & #5: history(revert|restore_*) inside oracle, collab/secre
     null,
   );
 
-  // 2. guardSecretaryInnerCall & runSecretaryCall block mutations on mind for delegated tiers
+  // 2. runSecretaryCall is closed on mind for delegated tiers
   const { fake, dir } = await setup(t);
   fake.state.tools = [
     ...FULL_TOOLS,
@@ -1879,23 +1879,7 @@ test("cold-review #4 & #5: history(revert|restore_*) inside oracle, collab/secre
     setConfig(readArgs([fake.mcpUrl, "--auth-dir", dir, "--satellite"]));
     state.standing = { realm: "@nks/nks-dev", karta: 931, name: "sat-sec" };
 
-    for (const [toolName, callArgs] of [
-      [
-        "iskron_update",
-        { realm: "mind", node_id: "#1", basis_version: 1, open_room: "Дело в mind" },
-      ],
-      ["iskron_case", { realm: "mind", action: "ask", room: "№1", karta: "931", text: "Вопрос" }],
-      ["iskron_case", { realm: "mind", action: "line", room: "№1", done: "Строка" }],
-      ["iskron_channel", { realm: "mind", action: "send", standing: "@tester:me", text: "Пинг" }],
-    ]) {
-      const gErr = await guardSecretaryInnerCall(toolName, callArgs, true, async () => "tester", {
-        actorTier: "subagent",
-        mindTarget: true,
-      });
-      assert.ok(gErr, `guardSecretaryInnerCall must block ${toolName} on mind for subagent`);
-    }
-
-    // Outer runSecretaryCall on mind with mutating intent must refuse and NEVER call upstream iskron_collab
+    // runSecretaryCall on mind must refuse and NEVER call upstream iskron_collab
     const upCollabBefore = fake.state.calls.filter((c) => c.name === "iskron_collab").length;
     const secReply = await runSecretaryCall({
       jsonrpc: "2.0",
@@ -2602,11 +2586,10 @@ test("round-2 B3: unresolved r<N> under apiRealmsDown fails closed (mindTarget=t
     );
   }
 
-  // 2. iskron_collab on unresolved `r555` with verb outside `wantsCollabWrite` regex ("Переименуй...")
-  //    MUST NOT forward to upstream `iskron_collab` and MUST keep local secretary strictly read-only!
+  // 2. iskron_collab on unresolved `r555` is refused here: neither forwarded nor run locally (#14805).
   const upCollabBefore = fake.state.calls.filter((c) => c.name === "iskron_collab").length;
   seenToolNames.length = 0;
-  await sat.call("tools/call", {
+  const collabClosed = await sat.call("tools/call", {
     name: "iskron_collab",
     arguments: {
       realm: "r555",
@@ -2619,12 +2602,9 @@ test("round-2 B3: unresolved r<N> under apiRealmsDown fails closed (mindTarget=t
     upCollabBefore,
     "unresolved r<N> under apiRealmsDown must NEVER be forwarded to upstream iskron_collab",
   );
-  for (const names of seenToolNames) {
-    assert.ok(
-      !names.includes("iskron_update") && !names.includes("iskron_channel"),
-      `unresolved r<N> secretary fallback must hide update & channel, saw tools: ${names.join(",")}`,
-    );
-  }
+  assert.equal(collabClosed.result?.isError, true);
+  assert.match(textOf(collabClosed), /закрыт целиком, и чтение тоже/);
+  assert.equal(seenToolNames.length, 0, "no local run");
 });
 
 test("round-2 B4: delegated sessions cannot mutate mind via iskron_channel(send/connect/...), cannot stand in mind via iskron_stand(realm='mind'|'r204'), and cannot create mind via iskron_realm(create, slug='', name='mind')", async (t) => {
