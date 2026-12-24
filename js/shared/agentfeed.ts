@@ -9,6 +9,7 @@ import { type AgentRecord, pickFor } from "./agentrecords.ts";
 import { ACTIVE_MODES, type AgentStore, INACTIVE, type Source } from "./agentstore.ts";
 import { words } from "./lang.ts";
 import type { MindCall } from "./mindslice.ts";
+import { aheadOf, type Picked } from "./stagesahead.ts";
 
 /** OpenCode cuts a tool's answer at 30 KB: the word leaves room for the answer. */
 export const WORD_BYTES = 20_000;
@@ -33,6 +34,8 @@ export interface StageAsk {
   startKriya?: "body" | "name";
   /** Told of the sources the graph did not give whole. */
   onUnread?: (sources: Source[]) => void;
+  /** Told what the stage has at all, given or not, and what the stages ahead have. */
+  onPicked?: (picked: Picked) => void;
 }
 
 export interface StageWord {
@@ -144,9 +147,9 @@ export function createFeed(store: AgentStore, now: () => number = Date.now): Fee
           const key = `${r.realm}#${r.seq}`;
           return !seen.has(key) && !!seen.add(key);
         });
-      const fresh = o.given
-        .fresh(pickFor(all, o.stage, o.can))
-        .filter((r) => !o.longOnly || noWordHolds(r));
+      const picked = pickFor(all, o.stage, o.can);
+      o.onPicked?.({ all: picked.length, ahead: aheadOf(all, o.can), sources });
+      const fresh = o.given.fresh(picked).filter((r) => !o.longOnly || noWordHolds(r));
       if (!fresh.length) return null;
 
       const W = words(AGENT_RECORDS);

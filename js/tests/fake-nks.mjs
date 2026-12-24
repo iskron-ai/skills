@@ -2874,8 +2874,10 @@ export async function startFakeNks(opts = {}) {
             extra,
           );
         }
-        const kind = { svatantra: "主", adhikarin: "能" }[a.manifested_as] ?? null;
-        const hits = Object.entries(st.kartaTypes).filter(([, t]) => !kind || t === kind);
+        // Список родов через запятую — ИЛИ, как у живого фильтра (наблюдено 24.12.2026).
+        const KINDS = { svatantra: "主", adhikarin: "能", agantuka: "客" };
+        const kinds = a.manifested_as?.split(",").map((k) => KINDS[k]);
+        const hits = Object.entries(st.kartaTypes).filter(([, t]) => !kinds || kinds.includes(t));
         const text = hits.length
           ? `Найдено ${hits.length} узлов:\n` +
             hits.map(([n, t]) => `  👑 Роль #${n} (#${n}, karta ${t}, An/Va/Ad, v1)`).join("\n")

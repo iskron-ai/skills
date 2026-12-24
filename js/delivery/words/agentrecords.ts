@@ -1,6 +1,7 @@
 // Слова подачи записей для агентов по этапам (граф @nks/nks-dev, узлы #14574, #14597): шапка
 // называет этап, запись идёт целиком, остаток ждёт следующего слова моста.
 import type { Lang } from "../lang.ts";
+import { tool } from "../protocol.ts";
 import type { Stage } from "../stages.ts";
 
 export interface AgentRecordsWords {
@@ -9,6 +10,14 @@ export interface AgentRecordsWords {
   head: (stage: Stage, n: number) => string;
   /** Записи личного графа: их не переносят в общее. */
   personal: () => string;
+  /** Этапы впереди, у которых есть записи: промах узнавания перестаёт быть немым (#14820). */
+  ahead: (stages: string, read: string) => string;
+  aheadStage: (stage: Stage, n: number) => string;
+  /** Как прочесть их самому: контур папки, контуры выше, личный граф; сессия без тулов графа. */
+  readSelf: (realm: string, holon: string, stage: Stage) => string;
+  readAbove: (holons: string) => string;
+  readMind: (realm: string) => string;
+  readNarrow: () => string;
   /** Не вошедшее в предел ответа: придёт следующим словом. */
   left: (n: number) => string;
   /** Запись длиннее самого широкого слова: её не режут, а называют. */
@@ -52,12 +61,23 @@ const EN: Record<Stage, string> = {
   finish: "end of the work",
 };
 
+/** Вызов, которым агент читает записи этапа сам. */
+const search = (realm: string, holon: string, stage: Stage): string =>
+  `${tool("search")}(realm="${realm}", q="", context_holon="${holon}", attrs_filter="slice:agents;stage:${stage}")`;
+
 export const AGENT_RECORDS: Readonly<Record<Lang, AgentRecordsWords>> = {
   ru: {
     mark: () => "Искрон · правила",
     head: (stage, n) => `Искрон · правила этапа: ${RU[stage]} (${n}).`,
     personal: () =>
       "Дальше — личные правила твоего человека: они ниже правил проекта и не переносятся в брифы, PR, граф проекта и коммиты.",
+    ahead: (stages, read) =>
+      `Искрон · правила есть и у других этапов: ${stages}. Мост принесёт их с первым таким действием. Не принёс — ${read}.`,
+    aheadStage: (stage, n) => `${stage} — ${RU[stage]} (${n})`,
+    readSelf: (realm, holon, stage) => `прочти сам: ${search(realm, holon, stage)}`,
+    readAbove: (holons) => `так же контуры ${holons}`,
+    readMind: (realm) => `личные — realm="${realm}" без context_holon`,
+    readNarrow: () => `спроси о правилах этого этапа через ${tool("oracle")}`,
     left: (n) => `Ещё записей этого этапа: ${n} — придут со следующим словом моста.`,
     tooLong: (node, kb) =>
       `Текст этого правила (${kb} КБ) длиннее ответа моста и здесь не приведён: до работы прочти узел ${node} целиком.`,
@@ -78,6 +98,13 @@ export const AGENT_RECORDS: Readonly<Record<Lang, AgentRecordsWords>> = {
     head: (stage, n) => `Iskron · rules of the stage: ${EN[stage]} (${n}).`,
     personal: () =>
       "Next — your human's personal rules: they rank below the project's and never go into briefs, PRs, the project's graph or commits.",
+    ahead: (stages, read) =>
+      `Iskron · rules stand for other stages too: ${stages}. The bridge brings them with the first such action. If it did not — ${read}.`,
+    aheadStage: (stage, n) => `${stage} — ${EN[stage]} (${n})`,
+    readSelf: (realm, holon, stage) => `read them yourself: ${search(realm, holon, stage)}`,
+    readAbove: (holons) => `the same for the holons ${holons}`,
+    readMind: (realm) => `the personal ones — realm="${realm}" without context_holon`,
+    readNarrow: () => `ask ${tool("oracle")} for the rules of that stage`,
     left: (n) => `More records of this stage: ${n} — they come with the bridge's next word.`,
     tooLong: (node, kb) =>
       `The text of this rule (${kb} KB) is longer than an answer of the bridge and is not given here: read the node ${node} whole before the work.`,

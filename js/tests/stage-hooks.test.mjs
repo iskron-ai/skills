@@ -10,7 +10,7 @@ import { test } from "node:test";
 
 import { connectSeam, helloFrame, patShaOf } from "../shared/seam.ts";
 import { seamSocketPath } from "../shared/seam-entrance.ts";
-import { BUILT_BRIDGE, BUILT_RITUALS_HOOK } from "./built.mjs";
+import { BUILT_BRIDGE, BUILT_ONBOARD_HOOK, BUILT_RITUALS_HOOK } from "./built.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { PAT, sleep, textOf, withMux } from "./mux-kit.mjs";
 import { BRIDGE, rpc } from "./status-kit.mjs";
@@ -24,7 +24,11 @@ const RULES = [
 
 /** A hook as the harness runs it: JSON on stdin, this process above it. */
 async function hook(kind, dir, input) {
-  const argv = kind === "codex" ? [BUILT_BRIDGE, "codex-hook"] : [BUILT_RITUALS_HOOK];
+  const argv = {
+    codex: [BUILT_BRIDGE, "codex-hook"],
+    onboard: [BUILT_ONBOARD_HOOK],
+    claude: [BUILT_RITUALS_HOOK],
+  }[kind];
   const p = spawn(process.execPath, argv, {
     cwd: input.cwd,
     env: {
@@ -39,6 +43,7 @@ async function hook(kind, dir, input) {
   p.stdout.on("data", (c) => (out += c));
   p.stdin.end(JSON.stringify(input));
   await new Promise((r) => p.once("close", r));
+  if (kind === "onboard") return null; // its word is plain text
   return out.trim() ? JSON.parse(out.trim().split("\n").at(-1)).hookSpecificOutput : null;
 }
 
@@ -93,6 +98,33 @@ for (const [kind, client] of HARNESSES)
       assert.match(edited?.additionalContext ?? "", /150 строк[\s\S]*Правка уже сделана/);
       assert.equal(await of("PostToolUse", "Edit", { file_path: "a.ts" }), null);
       await sleep(50);
+    });
+  });
+
+// What was given went with the compacted context: Claude Code tells it by the hook of the return
+// (onboard.mjs), /clear and /resume by the start's own; Codex by the source its hook names.
+for (const [kind, client, source] of [
+  ["claude", "claude-code", "compact"],
+  ["claude", "claude-code", "clear"],
+  ["codex", "codex-mcp-client", "compact"],
+])
+  test(`${client}: after ${source} the start rides the next answer and the stage stops again`, async (t) => {
+    const cwd = bound(t);
+    await withMux(async ({ fake, dir, session }) => {
+      fake.state.agentRecords = RULES;
+      const of = caller(kind, dir, cwd);
+      await of("SessionStart");
+      const a = await session([], initOf(client));
+      assert.ok(!(await a.stand({ realm: "nks-dev", karta: 931, name: "anew" })).error);
+      const push = { command: "git push -u origin fix/x" };
+      assert.equal((await of("PreToolUse", "Bash", push))?.permissionDecision, "deny");
+      assert.equal(await of("PreToolUse", "Bash", push), null);
+      const again = kind === "claude" && source === "compact" ? "onboard" : kind;
+      const start = { hook_event_name: "SessionStart", cwd, source, session_id: "s-1" };
+      await hook(again, dir, start);
+      const list = { name: "iskron_channel", arguments: { action: "list", realm: "nks-dev" } };
+      assert.match(textOf(await a.rpc("tools/call", list)), /Читай граф до кода/);
+      assert.equal((await of("PreToolUse", "Bash", push))?.permissionDecision, "deny");
     });
   });
 
@@ -204,6 +236,7 @@ test("codex: the project is the folder its hooks name, whatever folder the bridg
   const cache = cacheOf(t);
   await withMux(async ({ fake, dir }) => {
     fake.state.agentRecords = [...RULES, rule(73, "human", "Спроси карточкой.")];
+    fake.state.kartaTypes = { 1: "主" };
     const of = caller("codex", dir, cwd);
     await of("SessionStart");
     const call = await codexThread(t, { dir, fake, cache, id: "s-1" });
