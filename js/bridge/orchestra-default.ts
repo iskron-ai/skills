@@ -48,3 +48,5 @@ export const onCommand = (authDir: string): string => orchestraCommand("on", aut
 export const offCommand = (authDir: string): string => orchestraCommand("off", authDir);
 /** The person's own tact: it reads the descriptions fresh (#14681). */
 export const stepCommand = (authDir: string): string => orchestraCommand("step", authDir);
+
+export const statusCommand = (authDir: string): string => orchestraCommand("status", authDir);

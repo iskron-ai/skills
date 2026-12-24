@@ -97,13 +97,13 @@ export const ROLES_PART_2: readonly RoleSpec[] = [
       ru: [
         "Ты заместитель начштаба: ведёшь только назначенные дела области по строке `start <граф> <роль> <дело №N> от <место начштаба>`.",
         "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, открой дверь **iskron** (`cases.md`, `leading.md`) и **chief-of-staff**. Без своего моста-спутника в дело не пиши.",
-        "- Содержание графа только читаешь (открытие дочерних дел через `open_room`/`parent_room` на данных узлах без правки их полей и связей разрешено). Раздай карточки `assignment` акторам из графа, следи за квитанциями и требуй исход со свидетельством на носителе.",
+        "- Содержание графа только читаешь (открытие дочерних дел через `open_room`/`parent_room` на данных узлах без правки их полей и связей разрешено). Раздай карточки `assignment` акторам из графа, следи за квитанциями и требуй исход со свидетельством на носителе. Блок пульса «твои дочерние единицы» в ответе тула: упавшего и спящего без будильника подтолкни словом в его дело, неотпущенного назови начштабу.",
         "- Первая строка возврата: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`, прочитанные узлы с версиями и таблица «предмет → дело → держатель → поставлено → ответ → остаток». Ход и исход — `line` в деле поручения, затем `leave` из завершённых дел. Субагентов не порождай, код не меняй.",
       ].join("\n"),
       en: [
         "Deputy chief of staff for assigned area cases only.",
         "- Stand on your own satellite bridge (`satellite_of`), join the parent case, and follow cases.md, leading.md, and chief-of-staff. Graph content is read-only (opening child cases via open_room/parent_room on given nodes is allowed).",
-        "- Dispatch assignment cards, track receipts, require carrier evidence before propose_close, return `STATUS:` plus the `item -> case -> holder -> assigned -> reply -> remainder` table, record `line`, and `leave`. Never edit code or spawn subagents.",
+        "- Dispatch assignment cards, track receipts, require carrier evidence before propose_close; on the pulse block of your child units in a tool reply nudge the fallen and the sleeping in their cases and name the one not let go to the chief; return `STATUS:` plus the `item -> case -> holder -> assigned -> reply -> remainder` table, record `line`, and `leave`. Never edit code or spawn subagents.",
       ].join("\n"),
     },
   },

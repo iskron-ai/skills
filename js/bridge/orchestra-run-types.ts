@@ -11,6 +11,18 @@ export type RunState =
   | "ended"
   | "refused"
   | "no_seat";
+/** What a stopped run holds and waits for, as read at one state of it (orchestra-held-share.ts). */
+export interface HeldShare {
+  /** The state it was read at: the sleep's start and cursor, or the end. */
+  mark: string;
+  /** The open line taken, by its key; absent — none. */
+  key?: string;
+  /** Its own question stands unanswered, or the line's term has not come. */
+  waits: boolean;
+  /** When a wait by a term alone is over (epoch ms). */
+  until?: number;
+}
+
 export interface Run {
   /** The sleep of a cleanly exited dsh run (#10995): since when, the case journal cursor, and
    * what a word in the case must name to wake the continuation. */
@@ -26,6 +38,9 @@ export interface Run {
     /** Waking words the live agent had before the sleep, past a word still waiting for its
      * body at the sleep's entry: they never wake again. */
     seen?: number[];
+    /** The open cases this run's seats opened under the call's case (#14776), by case id: the
+     * platform's mark of the last entry seen and our cursor in the case's own numbering. */
+    children?: Record<string, { last: number; cursor: number }>;
     /** Entry share could not be read; retry once the journal is available. */
     share_pending?: boolean;
     /** An OpenCode run slept on such a failure before its exit stop: the live state it
@@ -199,6 +214,10 @@ export interface Run {
   /** The last judgment of the call's share at an exit or a sleep (orchestra-case-share.ts,
    * #12941): open, not, or unknown when not read, why, and when — the registry tells it alone. */
   share_judgment?: { open: boolean | "unknown"; why: string; at: string };
+  /** Open cases its seats opened under the call's, as last read (#14776): its share is not empty. */
+  children_open?: number;
+  /** What the stopped run holds, for its lead's pulse (#14774). */
+  held?: HeldShare;
   /** The one revoke of a gone process's seat by its own session (#12941): revoked, gone,
    * refused_<status>, failed …, no_seat_session — never repeated. */
   own_revoke?: string;
