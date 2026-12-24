@@ -13,6 +13,12 @@ export const ACTIVE_MODES = {
   ontic_mode: "vartamana,anagata",
   volitive_mode: "chanda,adhimoksha,upeksha",
 };
+/**
+ * The inactive as a row of a search prints them: refuted (Bd), past/construct/lost (At/Vk/Ns),
+ * deprecated/released (Vi/Vs).
+ */
+export const INACTIVE =
+  /\b(?:Bd\/[A-Z][a-z]\/[A-Z][a-z]|[A-Z][a-z]\/(?:At|Vk|Ns)\/[A-Z][a-z]|[A-Z][a-z]\/[A-Z][a-z]\/(?:Vi|Vs))\b/;
 
 export interface Source {
   kind: RecordSource;
