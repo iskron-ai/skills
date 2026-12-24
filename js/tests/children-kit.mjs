@@ -1,8 +1,7 @@
-// A machine for the probes of a lead's units (graph @nks/nks-dev, #14774–#14778): the fake bb with
+// A machine for the probes of a lead's units (graph @nks/nks-dev, #14774–#14777): the fake bb with
 // the threads the probe names, an api of cases and seats, an auth dir.
-import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -90,18 +89,6 @@ export async function machine(
       writeFileSync(state, JSON.stringify(s));
     },
   };
-}
-
-/** A checkout whose HEAD is in main; `dirty` — with a file of its own. */
-export function checkout(dir, name, dirty = false) {
-  const path = join(dir, name);
-  mkdirSync(path);
-  const git = (...a) =>
-    execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...a], { cwd: path });
-  git("init", "-q", "-b", "main");
-  git("-c", "user.name=p", "-c", "user.email=p@p", "commit", "-q", "--allow-empty", "-m", "x");
-  if (dirty) writeFileSync(join(path, "left.txt"), "left");
-  return path;
 }
 
 export const child = (id, over = {}) => ({
