@@ -60,7 +60,10 @@ export function parseLookCard(text: string): ParsedLook {
   const safe = withoutBody(text);
   const lines = safe.split(/\r?\n/);
   const seq = HEADER_SEQ_RE.exec(lines[0] ?? "")?.[1];
-  const isReality = /^\s*slice:\s*reality\s*$/m.test(safe);
+  // The ways of verification carry `slice: agents` with `stage: verify` (#14574), or the former `slice: reality`.
+  const isReality =
+    /^\s*slice:\s*reality\s*$/m.test(safe) ||
+    (/^\s*slice:\s*agents\s*$/m.test(safe) && /^\s*stage:\s*verify\s*$/m.test(safe));
   const stewards = collectSectionIds(lines, /^\s*→\s*steward\s*:/);
   const actors = collectSectionIds(lines, /^\s*(?:→\s*)?actor\s*:/);
   const contextHolons = collectSectionIds(lines, /^\s*→\s*context\s*:/);

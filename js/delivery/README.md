@@ -79,7 +79,7 @@
 - `words/realityguard.ts` — слова отказа не-стюарду на создание и правку узлов `slice:reality` (`REALITY_GUARD`, #12886, #12889).
 - `roles.ts`, `roles-2.ts` — определения десяти стандартных ролей субагентов, включая `oracle-architect`, на языках поставки (`ROLES`, #12948) без пина `model:`, которые `prepare --roles` и `update` проецируют в домашние каталоги Claude Code и OpenCode.
 - `words/covermigrate.ts` — однократное предупреждение стюарду о переводе старой обложки `AGENTS.md` в `.iskron.yaml` и отброшенных полях (`COVER_MIGRATE`, #12940, #12949).
-- `words/realitymigrate.ts` — слова автомагического переноса `REALITY.md` в крии `slice:reality` контура на стоянии роли-стюарда (`REALITY_MIGRATE`, #12925).
+- `words/realitymigrate.ts` — слова автомагического переноса `REALITY.md` в способы проверки сделанного контура (`slice:agents` с этапом `verify`, #14574) на стоянии роли-стюарда (`REALITY_MIGRATE`, #12925).
 - `words/ritualstart.ts` — слова стартового ритуала и `memory-guard` (`RITUAL_START`, #9319, #12883), выделенные из `words/prepare.ts` для малых автономных бандлов хуков.
 - `patterns/reposigns.ts` — признаки прежнего выравнивания репозитория (`REPO_SIGNS`), кроме привязки: файл настроек Claude Code и метка «Старт» двери в команде `SessionStart` (не имя продукта), локальный плагин ритуалов OpenCode.
 - `patterns/sections.ts` — роды разделов AGENTS.md, на которые ссылаются слова ритуалов (`SECTIONS`, #9351): самопроверка этапа, жизненный цикл, мерж, пуш в ствол (его слово мержа ищет сперва этот раздел), персистентность — узнаются по заголовку репо, двуязычно; ядро — `../shared/ritualcover.ts`.

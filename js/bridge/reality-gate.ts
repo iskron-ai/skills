@@ -1,7 +1,8 @@
-// Steward-only write gate for reality validation kriyas (`attrs.slice === "reality"`;
-// graph @nks/nks-dev, nodes #12886, #12889). Foreign roles can read `slice:reality` nodes and
+// Steward-only write gate for the ways of verification of a holon (graph @nks/nks-dev, nodes
+// #12886, #12889; the mark — #14574): a kriya `attrs.slice === "agents"` with `attrs.stage ===
+// "verify"`, and the former `attrs.slice === "reality"`. Foreign roles can read such nodes and
 // pose `vimarsha` questions on them, but cannot create, update, delete, rewire arrows, restore,
-// or revert `slice:reality` nodes belonging to another steward's holon (fail-closed across direct & batch).
+// or revert them when they belong to another steward's holon (fail-closed across direct & batch).
 import {
   COVER,
   REALITY_DELTA_HEADER_RE,
@@ -27,21 +28,26 @@ const S = scoped(() => ({
   stewardsOfRole: new Map<string, Set<string>>(),
 }));
 
+/** A number or a text stands for a node; anything else names none (an object is not "#[object Object]""). */
 const normId = (v: unknown): string =>
-  String(v ?? "")
-    .trim()
-    .replace(/^#/, "");
+  (typeof v === "string" || typeof v === "number" ? String(v) : "").trim().replace(/^#/, "");
 const isNodeId = (id: string): boolean =>
   /^\d+$/.test(id) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 const lookRef = (id: string): string => (/^\d+$/.test(id) ? `#${id}` : id);
 const realmKey = (realm: string): string => canonRealm(realm) || realm.trim();
 const nodeKey = (realm: string, id: string): string => `${realmKey(realm)}#${id}`;
 
-const isRealityAttrs = (attrs: unknown): boolean =>
-  !!attrs &&
-  typeof attrs === "object" &&
-  !Array.isArray(attrs) &&
-  (attrs as Record<string, unknown>).slice === "reality";
+/** The attrs of a way of verification: the current pair, or the former slice. */
+const isRealityAttrs = (attrs: unknown): boolean => {
+  if (!attrs || typeof attrs !== "object" || Array.isArray(attrs)) return false;
+  const a = attrs as Record<string, unknown>;
+  return a.slice === "reality" || (a.slice === "agents" && a.stage === "verify");
+};
+/** Whether a text names the mark of a way of verification: a history delta, as JSON or as printed. */
+const namesRealityMark = (text: string): boolean =>
+  /"slice"\s*:\s*"reality"|\bslice:\s*reality\b/.test(text) ||
+  (/(?:"slice"\s*:\s*"agents"|\bslice:\s*agents\b)/.test(text) &&
+    /(?:"stage"\s*:\s*"verify"|\bstage:\s*verify\b)/.test(text));
 
 export function observeRealityReply(msg: JsonRpcMessage, reply: JsonRpcMessage): void {
   if (msg.method !== "tools/call" || msg.params?.name !== tool("look")) return;
@@ -259,7 +265,7 @@ async function checkRevertEvent(
     .split(/\r?\n/)
     .filter((l) => !REALITY_DELTA_HEADER_RE.test(l))
     .join("\n");
-  const mentionsReality = /"slice"\s*:\s*"reality"|\bslice:\s*reality\b/.test(cleanLines);
+  const mentionsReality = namesRealityMark(cleanLines);
   const ids = new Set<string>();
   for (const m of cleanLines.matchAll(/#(\d+)\b/g)) {
     if (m[1] && m[1] !== ev) ids.add(m[1]);

@@ -4,7 +4,7 @@
 // Mock provenance (#3600 rows 5–6):
 // - premature dormant after `partial` & 14 mediator timeouts (`nothing was written` / `after K
 //   write(s)` / mixed reconcile-write): live `dsh 45688dc5, 60ea9785, 5b5c2573` on `dsh 0.2.2-rc.1` (#13209, #13211);
-// - spurious `watchdog-exit` spawn & 12.7 KB `[slice:reality]` directive under `ISKRON_SPAWNED_FOR`:
+// - spurious `watchdog-exit` spawn & 12.7 KB `[slice:agents;stage:verify]` directive under `ISKRON_SPAWNED_FOR`:
 //   live `agy 0b7d75fb, cf1a5f7c, fd38e4a8` on `agy 1.5.27` (#13209, #13210).
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -25,7 +25,7 @@ const ORCH_RU =
   "Слушает и будит сессию по id демон оркестратора моста — отдельный сторож watchdog-exit в автономном прогоне не запускай.";
 const ORCH_EN =
   /bridge orchestrator daemon listens and wakes.*do not start a separate watchdog-exit/i;
-const FORBID_WD = /node "[^"]+" watchdog|watchdog-codex|Monitor|\[slice:reality\]/;
+const FORBID_WD = /node "[^"]+" watchdog|watchdog-codex|Monitor|\[slice:agents;stage:verify\]/;
 const UNHEARD_RU = /Сторож к этому месту не прицеплен/;
 const standText = async (b, a) => textOf(await stand(b, a));
 const busyText = (b, status) => standText(b, { realm: REALM, status });
@@ -55,7 +55,7 @@ async function boot(t, url, authDir, cwd, client, { args = [], env = {} } = {}) 
   return b;
 }
 
-test("#13209 & #13210: spawned_for suppresses watchdog recipes, unheard spam, and [slice:reality], preserving interactive agy, --satellite, and NOTIFIED_CLIENTS", async (t) => {
+test("#13209 & #13210: spawned_for suppresses watchdog recipes, unheard spam, and the REALITY.md directive, preserving interactive agy, --satellite, and NOTIFIED_CLIENTS", async (t) => {
   const fake = await startFakeNks({ pat: PAT });
   fake.state.structured = true;
   fake.state.futureArgs.iskron_channel = ["spawned_for"];
@@ -97,7 +97,7 @@ test("#13209 & #13210: spawned_for suppresses watchdog recipes, unheard spam, an
   const rootAgy = await up("a-root", "antigravity-client");
   const rootText = await standText(rootAgy, seat("root-agy"));
   assert.match(rootText, /node "[^"]+" watchdog-exit root-agy--931--_nks_nks-dev/);
-  assert.match(rootText, /\[slice:reality\]/);
+  assert.match(rootText, /\[slice:agents;stage:verify\]/);
   assert.match(await busyText(rootAgy, "живой"), UNHEARD_RU);
 
   const satAgy = await up("a-sat", "antigravity-client", {
@@ -105,7 +105,7 @@ test("#13209 & #13210: spawned_for suppresses watchdog recipes, unheard spam, an
     env: spawnEnv(42),
   });
   const satStood = await standText(satAgy, seat("", { satellite_of: "@tester:root-agy" }));
-  assert.doesNotMatch(satStood, /демон оркестратора моста|\[slice:reality\]/);
+  assert.doesNotMatch(satStood, /демон оркестратора моста|\[slice:agents;stage:verify\]/);
   assert.match(await busyText(satAgy, "саб"), /watchdog-exit root-agy\.sub-1/);
 
   for (const [c, re] of [
