@@ -209,7 +209,11 @@ test("a new daemon keeps the parked seat's own server", async () => {
       assert.equal(snapshot.daemon.pid, daemon.proc.pid, "the daemon that answered is this one");
       const parked = snapshot.sessions.filter((s) => s.harness === "parked");
       assert.equal(parked.length, 1, JSON.stringify(snapshot.sessions));
-      assert.equal(parked[0].server, fake.mcpUrl, "the park is held under its own session's server");
+      assert.equal(
+        parked[0].server,
+        fake.mcpUrl,
+        "the park is held under its own session's server",
+      );
     } finally {
       daemon.proc.kill("SIGKILL");
       await daemon.gone();
