@@ -420,15 +420,37 @@ test("opencode: a rituals plugin of the repository's own keeps the delivery sile
 
 // The disk floor is gone from the delivery (cleaning the disk is the user's own): its variable
 // set to 100 means nothing — a subagent and a build pass in both plugins.
-test("claude code: PreToolUse gates only AskUserQuestion, memory-guard, narrow skill fence and the rules of a stage; a subagent and a build pass at any ISKRON_DISK_FLOOR_PCT", (t) => {
+// A call two matchers take runs the hook twice: in a narrow session the first Bash of a stage was
+// denied twice, its rule given twice. Bash is the stage hook's whatever the mode — the same file
+// holds the narrow fence — so the fence's matcher names the tools the stage hook does not.
+test("claude code: PreToolUse gates only AskUserQuestion, memory-guard, narrow skill fence and the rules of a stage, no tool twice; a subagent and a build pass at any ISKRON_DISK_FLOOR_PCT", (t) => {
+  const matchers = ritesOf("PreToolUse").map((e) => e.matcher);
+  assert.deepEqual(matchers, [
+    "AskUserQuestion",
+    "Write|Edit|MultiEdit|NotebookEdit",
+    "Skill|Read|Grep|Glob",
+    "Bash|Task|Agent",
+  ]);
+  const takers = (tool) => matchers.filter((m) => m.split("|").includes(tool));
+  for (const tool of [
+    "AskUserQuestion",
+    "Write",
+    "Edit",
+    "MultiEdit",
+    "NotebookEdit",
+    "Skill",
+    "Read",
+    "Bash",
+    "Grep",
+    "Glob",
+    "Task",
+    "Agent",
+  ])
+    assert.equal(takers(tool).length, 1, `${tool} is taken by ${takers(tool).length} matchers`);
   assert.deepEqual(
-    ritesOf("PreToolUse").map((e) => e.matcher),
-    [
-      "AskUserQuestion",
-      "Write|Edit|MultiEdit|NotebookEdit",
-      "Skill|Read|Bash|Grep|Glob",
-      "Bash|Task|Agent",
-    ],
+    [..."Write|Edit|MultiEdit|NotebookEdit|Skill|Read|Grep|Glob|Bash|Task|Agent".split("|")].sort(),
+    [...matchers.slice(1).join("|").split("|")].sort(),
+    "the three take the same tools as before",
   );
   process.env.ISKRON_DISK_FLOOR_PCT = "100";
   t.after(() => delete process.env.ISKRON_DISK_FLOOR_PCT);

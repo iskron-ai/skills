@@ -23,7 +23,7 @@
         ]
       },
       {
-        "matcher": "Skill|Read|Bash|Grep|Glob",
+        "matcher": "Skill|Read|Grep|Glob",
         "hooks": [
           {
             "type": "command",
