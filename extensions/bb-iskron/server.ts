@@ -48,6 +48,9 @@ const RECONCILE_INTERVAL_MS = 15_000;
 /** This plugin's id, as BB stamps it on the queue rows it sent. */
 const PLUGIN_ID = "iskron";
 
+/** One line whatever the bridge says: a line break would open the frame up in the timeline. */
+const captionLine = (caption: string | null): string => (caption ?? "").replace(/\s+/gu, " ").trim();
+
 /** The hint rides in the message too: an agent tool's failure shows only the message. */
 const refused = (r: Refusal): PluginCliError =>
   new PluginCliError(`${r.message}. ${r.hint}`, { code: r.code });
@@ -192,7 +195,11 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     }
   };
 
-  const deliverWakeup = async (binding: WatchBinding, rawPayload: string): Promise<void> => {
+  const deliverWakeup = async (
+    binding: WatchBinding,
+    rawPayload: string,
+    caption: string | null,
+  ): Promise<void> => {
     try {
       const thread = await bb.sdk.threads.get({ threadId: binding.threadId });
       if (thread.archivedAt !== null) {
@@ -223,15 +230,14 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
         : `[iskron · ${binding.standingKey}]`;
     const text = clipped.startsWith("[iskron · ") ? clipped : `${header}\n\n${clipped}`;
 
+    // The timeline shows the caption alone; the frame is for the agent (graph @nks/nks-dev, #14772).
+    // BB hands the agent the parts with nothing between them, so the gap is ours.
     await bb.sdk.threads.send({
       threadId: binding.threadId,
       mode: "queue-if-active",
       input: [
-        {
-          type: "text",
-          text,
-          mentions: [],
-        },
+        { type: "text", text: captionLine(caption) || header, mentions: [] },
+        { type: "text", text: `\n\n${text}`, mentions: [], visibility: "agent-only" },
       ],
     });
 
