@@ -250,6 +250,21 @@ test("wake-text of the built bridge: parts laid out together, a plain text kept 
   assert.equal(bad.status, 2);
 });
 
+test("wake-text --caption: the same text and one line that names the case, not the word (#14772)", () => {
+  const input = JSON.stringify([line(word(48)), "plain text of an older bridge", line(word(49))]);
+  const run = (...flags) =>
+    spawnSync(process.execPath, [BUILT_BRIDGE, "wake-text", "--lang", "en", ...flags], {
+      input,
+      encoding: "utf8",
+    }).stdout;
+  const { wake_text, caption, text } = JSON.parse(run("--caption"));
+  assert.equal(wake_text, 1);
+  assert.equal(text, run().trimEnd());
+  assert.ok(caption.includes("№7") && !caption.includes("\n"), caption);
+  assert.ok(!caption.includes("слово 48"), caption);
+  assert.ok(JSON.parse(line(word(48))).caption.includes("№7"), "one wake carries its own");
+});
+
 test("a person entering a case goes to the count at every door: the bridge's batch and the pile", () => {
   const joined = inCase(
     roomFrame("joined", {
