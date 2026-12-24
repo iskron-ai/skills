@@ -179,25 +179,53 @@ test("one spawn answers for one thread: a rival beside it leaves both a person's
   assert.equal(readKnown(m.dir).children.done.agent, false);
 });
 
-// #14779: the decision waits past the command's window, so a thread made in it is a rival on
-// whatever tact it is decided — one command never accounts for two threads.
-test("one spawn answers for one thread on every tact: a second thread of its window leaves both a person's", () => {
+// #14779: whose the new threads are is decided by whole groups — the commands and the threads of
+// one parent joined by a thread's lying in a command's window, the join carried over. A group is
+// decided once closed: a window and a skew past every thread and command of it.
+const groups = (spawns, ...threads) => {
+  const k = { spawns: { lead: spawns }, seats: {}, leads: {}, children: {} };
+  const all = threads.map(([id, at]) => child(id, { parent: "lead", createdAt: at }));
+  return {
+    k,
+    all,
+    /** One tact at `now` over `listed`; whose the threads are, by id. */
+    at: (now, listed = all) => {
+      settleChildren(k, listed, now);
+      return Object.fromEntries(Object.entries(k.children).map(([id, c]) => [id, c.agent]));
+    },
+  };
+};
+const tact = (after) => `T+${after / 1000} s`;
+
+test("two commands and two threads of one group are both the agent's, decided together once it is closed", () => {
   const at = Date.now();
-  const known = () => ({ spawns: { lead: [at] }, seats: {}, leads: {}, children: {} });
-  const first = child("agent", { parent: "lead", createdAt: at });
-  const second = child("human", { parent: "lead", createdAt: at + 30_000 });
-  const k = known();
-  for (const after of [61_000, 63_000, 93_000]) {
-    settleChildren(k, [first, second], at + after);
-    assert.ok(
-      !k.children.agent?.agent && !k.children.human?.agent,
-      `T+${after / 1000} s: ${JSON.stringify(k.children)}`,
-    );
-  }
-  assert.deepEqual(Object.keys(k.children), ["agent", "human"], "both decided by T+93 s");
-  const one = known();
-  settleChildren(one, [first], at + 63_000);
-  assert.equal(one.children.agent.agent, true, "one command, one thread: the agent's own");
+  const s = groups([at, at + 10_000], ["first", at + 1_000], ["second", at + 11_000]);
+  for (const after of [61_000, 63_000, 73_000]) assert.deepEqual(s.at(at + after), {}, tact(after));
+  assert.deepEqual(s.at(at + 74_000), { first: true, second: true });
+});
+
+test("one command and two threads of its window leave both a person's, decided together", () => {
+  const at = Date.now();
+  const s = groups([at], ["first", at], ["second", at + 30_000]);
+  for (const [after, got] of [
+    [61_000, {}],
+    [63_000, {}],
+    [93_000, { first: false, second: false }],
+  ])
+    assert.deepEqual(s.at(at + after), got, tact(after));
+});
+
+test("a group joined over two commands waits for its last thread: nothing is decided before it is closed", () => {
+  const at = Date.now();
+  const s = groups(
+    [at, at + 58_000],
+    ["first", at + 1_000],
+    ["human", at + 59_000],
+    ["last", at + 100_000],
+  );
+  for (const after of [61_000, 63_000, 100_000, 122_000, 162_000])
+    assert.deepEqual(s.at(at + after), {}, tact(after));
+  assert.deepEqual(s.at(at + 163_000), { first: false, human: false, last: false });
 });
 
 test("a spawn is kept until the last thread its window could have made is decided", () => {
@@ -206,6 +234,43 @@ test("a spawn is kept until the last thread its window could have made is decide
   const late = child("late", { parent: "lead", createdAt: at + 60_000 });
   for (const after of [61_000, 121_000, 123_000]) settleChildren(k, [late], at + after);
   assert.equal(k.children.late?.agent, true, JSON.stringify(k));
+});
+
+test("a command is kept while its group is undecided, however long the chain of them runs", () => {
+  const at = Date.now();
+  // Each thread lies in the window of its own command and of the one before: all one group.
+  const spawns = Array.from({ length: 5 }, (_, i) => at + i * 58_000);
+  const threads = spawns.map((x, i) => [`t${i}`, x + 1_000]);
+  const s = groups(spawns, ...threads);
+  assert.deepEqual(s.at(at + 240_000), {}, "past four minutes of the first command");
+  assert.deepEqual(s.k.spawns.lead, spawns, "no command of an open group goes");
+  assert.deepEqual(s.at(at + 296_000), Object.fromEntries(threads.map(([id]) => [id, true])));
+});
+
+test("a decided group's commands stay four minutes past the decision, and no longer", () => {
+  const at = Date.now();
+  const s = groups([at, at + 10_000], ["first", at + 1_000]);
+  assert.deepEqual(s.at(at + 74_000), { first: true }, "two commands, one thread listed");
+  s.at(at + 313_000);
+  assert.deepEqual(s.k.spawns.lead, [at, at + 10_000]);
+  s.at(at + 314_000);
+  assert.deepEqual(s.k.spawns.lead, []);
+});
+
+test("a thread of a decided group's window, listed late, finds its command and is the agent's", () => {
+  const at = Date.now();
+  const s = groups([at, at + 10_000], ["first", at + 1_000]);
+  assert.deepEqual(s.at(at + 74_000), { first: true });
+  const late = child("second", { parent: "lead", createdAt: at + 11_000 });
+  assert.deepEqual(s.at(at + 300_000, [...s.all, late]), { first: true, second: true });
+});
+
+test("a thread turning up late joins a decided group and is decided by the count; the decided stay", () => {
+  const at = Date.now();
+  const s = groups([at], ["first", at + 1_000]);
+  assert.deepEqual(s.at(at + 64_000), { first: true });
+  const late = child("human", { parent: "lead", createdAt: at + 30_000 });
+  assert.deepEqual(s.at(at + 300_000, [...s.all, late]), { first: true, human: false });
 });
 
 test("a shell command that raises a bb thread", () => {

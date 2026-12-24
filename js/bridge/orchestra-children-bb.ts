@@ -95,8 +95,8 @@ const KEEP_MS = 7 * 24 * 60 * 60_000;
 const SPAWN_MS = 60_000;
 /** Clocks of one machine: the daemon's and bb's. */
 const SKEW_MS = 2_000;
-/** How long a command's moment is kept: a thread of its window is decided a window and a skew
- * after its own making, which may be a window after the command. */
+/** How long a command's moment outlives the latest decision of its group: a thread of its window
+ * listed late finds it. A command whose window made no listed thread lives just this, of itself. */
 const SPAWN_KEEP_MS = 4 * SPAWN_MS;
 
 /** What this machine knows of the threads agents raised and of the seats behind them. */
@@ -180,19 +180,52 @@ export function noteSeats(
   }
 }
 
-/** Decides whose the new threads are: an agent's, when one spawn of the parent's agent accounts for
- * it and for no other. A thread is decided once its window is past: by then every thread the
- * commands that could have made it had made stands on the list, decided or not, and the rivals are
- * counted among all of them — a command answers for one thread on whatever tact they are decided. */
+/** Decides whose the new threads are: an agent's, when the spawn commands of the parent's agent
+ * account for them. The commands and the threads of one parent joined by a thread's lying in a
+ * command's window — the join carried over threads and commands alike — are a group, and a group
+ * is decided whole, once closed: a window and a skew past its every thread and command, when
+ * nothing can join it any more. All its threads are the agent's when it counts at least as many
+ * commands as threads, none otherwise; a thread no command joins is a person's, by its own term.
+ * What is decided is not revised by a thread that turns up later. A command is kept while its
+ * group is undecided, then for SPAWN_KEEP_MS past the latest decision in it. */
 export function settleChildren(k: Known, all: readonly BbChild[], now = Date.now()): void {
-  const open = all.filter((c) => !k.children[c.id] && now - c.createdAt > SPAWN_MS + SKEW_MS);
   const within = (c: BbChild, at: number): boolean =>
     c.createdAt >= at - SKEW_MS && c.createdAt <= at + SPAWN_MS;
-  for (const c of open) {
-    const mine = (k.spawns[c.parent] ?? []).filter((at) => within(c, at));
-    const rivals = all.filter((x) => x.parent === c.parent && mine.some((at) => within(x, at)));
-    k.children[c.id] = { agent: mine.length > 0 && mine.length >= rivals.length, at: now };
+  const past = (at: number): boolean => now - at > SPAWN_MS + SKEW_MS;
+  for (const p of new Set([...Object.keys(k.spawns), ...all.map((c) => c.parent)])) {
+    const threads = all.filter((c) => c.parent === p);
+    const commands = k.spawns[p] ?? [];
+    // Of this parent a thread is one of 0..threads.length, a command one of the numbers after it.
+    // A thread and a command are joined while the thread lies in the command's window, and `root`
+    // carries the join over; `group` — all that one of them is joined to, itself included.
+    const link = Array.from({ length: threads.length + commands.length }, (_, i) => i);
+    const root = (i: number): number => (link[i] === i ? i : (link[i] = root(link[i])));
+    threads.forEach((c, i) =>
+      commands.forEach((at, j) => {
+        if (within(c, at)) link[root(i)] = root(threads.length + j);
+      }),
+    );
+    const group = (i: number): number[] => link.map((_, x) => x).filter((x) => root(x) === root(i));
+    const moment = (x: number): number =>
+      x < threads.length ? threads[x].createdAt : commands[x - threads.length];
+    for (const [i, c] of threads.entries()) {
+      if (k.children[c.id]) continue;
+      const joined = group(i);
+      // Closed: a window and a skew past every thread and command of the group.
+      if (!joined.every((x) => past(moment(x)))) continue;
+      const mine = joined.filter((x) => x >= threads.length).length;
+      const made = joined.filter((x) => x < threads.length);
+      for (const x of made) k.children[threads[x].id] ??= { agent: mine >= made.length, at: now };
+    }
+    if (!k.spawns[p]) continue;
+    k.spawns[p] = commands.filter((at, j) => {
+      const made = group(threads.length + j).filter((x) => x < threads.length);
+      // When the threads of its group were decided — fewer of them than there are: it is undecided.
+      const told = made.flatMap((x) => {
+        const c = k.children[threads[x].id];
+        return c ? [c.at] : [];
+      });
+      return told.length < made.length || now - Math.max(at, ...told) < SPAWN_KEEP_MS;
+    });
   }
-  for (const [t, at] of Object.entries(k.spawns))
-    k.spawns[t] = at.filter((x) => now - x < SPAWN_KEEP_MS);
 }
