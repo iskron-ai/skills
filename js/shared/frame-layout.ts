@@ -85,7 +85,8 @@ function settled(f: Frame, cards: OpenCards | null): boolean {
 /** Kinds in which a person speaks; their joining or leaving a case is no word. */
 const SPOKEN = new Set(["said", "body", "ask", "answer", "ack", "retract", "objection"]);
 
-function urgent(f: Frame, cards: OpenCards | null): boolean {
+/** A person's word or a question awaiting an answer: what a wake and its caption name first. */
+export function urgent(f: Frame, cards: OpenCards | null): boolean {
   const kind = roomKind(f)?.kind;
   if (kind === "ask") return !settled(f, cards);
   return (f.origin ?? classifyOrigin(f)) === "human" && (!kind || SPOKEN.has(kind));
