@@ -90,6 +90,7 @@ export { BACKLOG, type BacklogWords } from "./words/backlog.ts";
 export { BRIDGE_CLIENT, type BridgeClientWords } from "./words/bridge-client.ts";
 export { CALL, type CallWords } from "./words/call.ts";
 export { CHANNEL, type ChannelWords } from "./words/channel.ts";
+export { CHILDREN, type ChildrenWords, type PulseUnit } from "./words/children.ts";
 export { CLI, type CliWords } from "./words/cli.ts";
 export {
   AGY_COMPACT_BARE,

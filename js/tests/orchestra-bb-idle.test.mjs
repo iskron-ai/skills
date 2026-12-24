@@ -170,3 +170,28 @@ test("bb opencode: a thread the person woke takes its seat back, and a case word
   assert.equal(o.run(1).state, "dormant", JSON.stringify(o.run(1)));
   assert.equal(o.calls("thread archive").length, 0, "a live turn is not archived");
 });
+
+test("bb opencode: an outcome in a case the sleeping run opened wakes the thread on the same seat, once", async (t) => {
+  const { o, seat, seats, entries, said } = await raised(t);
+  await o.until(1, (r) => r.state === "dormant", 30_000);
+  const [room] = Object.keys(o.fake.state.caseRooms);
+  const kid = "44444444-4444-4444-8444-444444444444";
+  const under = (list) =>
+    o.fake.control({
+      caseRooms: {
+        [room]: { status: "open", entries },
+        [kid]: { status: "open", parent: room, by: seat.standing, entries: list },
+      },
+    });
+  const taken = entry(1, "progress", { line: { key: "errand", verdict: "partial" } });
+  await under([taken]);
+  await o.step();
+  assert.equal(o.calls("thread tell").length, 0, "work still going on opens no turn");
+  await under([taken, entry(2, "progress", { line: { key: "errand", verdict: "ok" } })]);
+  await said(/invite 1: dormant_woken_child_2, launched/);
+  assert.match(o.calls("thread tell")[0].msg, new RegExp(kid));
+  await back(seats, seat);
+  await o.until(1, (r) => r.state === "dormant", 30_000);
+  await o.step();
+  assert.equal(o.calls("thread tell").length, 1, "one wake for one outcome");
+});
