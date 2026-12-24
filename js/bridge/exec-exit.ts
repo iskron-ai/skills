@@ -65,10 +65,17 @@ export async function observeExec(
     }
     writeRuns(authDir, runs);
     const identity = runIdentity(r);
-    if (
+    const seen = JSON.stringify(r.bb);
+    const exited =
       !(r.exec?.exit || r.tree?.exit) &&
-      (r.dsh ? await observeDsh(r, holders) : r.bb ? await observeBb(r) : await execExited(r))
-    ) {
+      (r.dsh
+        ? await observeDsh(r, holders)
+        : r.bb
+          ? await observeBb(r, holders)
+          : await execExited(r));
+    // What a pass saw of a living thread is kept for the next one (#14753).
+    if (!exited && r.bb && JSON.stringify(r.bb) !== seen) writeRuns(authDir, runs);
+    if (exited) {
       const latest = readRuns(authDir)[key];
       if (!latest || runIdentity(latest) !== identity) continue;
       const at = new Date().toISOString();

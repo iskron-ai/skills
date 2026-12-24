@@ -192,6 +192,14 @@ export function unpark(standing: string, why: string, drop = true): number {
   return p.words;
 }
 
+/** The seat's own session came back to it past the orchestrator — a person's word opened the bb
+ * thread (#14753): the park lets go first, or the return would evict it as a stranger; what it
+ * spooled goes to the session. */
+export function reclaimPark(key: string): void {
+  for (const p of [...parks.values()])
+    if (p.key === key) unpark(p.standing, "its session returned to it", false);
+}
+
 /**
  * The session is not returnable (#12741): the seat ends by its own token — the vest of a deleted
  * harness session ends the seats bound to it at once, by the seat itself (endreport.ts), as the
