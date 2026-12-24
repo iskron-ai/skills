@@ -569,7 +569,8 @@ test("the plugin asks the bridge for response fields in its handshake and declar
           // its wakes close with the missed hints (#6751): the bridge-local key, never the server's
           "iskron/hints-wake": {},
           // the stages of work its calls are told by (#14597): the rest go with the start
-          stages: { calls: ["branch", "edit", "push", "merge", "subagent"] },
+          // and that it keeps the start before the agent itself (#14818)
+          stages: { calls: ["branch", "edit", "push", "merge", "subagent"], start: "kept" },
         },
       },
       JSON.stringify(seen),
