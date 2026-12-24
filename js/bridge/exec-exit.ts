@@ -68,7 +68,11 @@ export async function observeExec(
     const identity = runIdentity(r);
     if (
       !(r.exec?.exit || r.tree?.exit) &&
-      (r.dsh ? await observeDsh(r, holders) : r.bb ? await observeBb(r) : await execExited(r))
+      (r.dsh
+        ? await observeDsh(r, holders)
+        : r.bb
+          ? await observeBb(r, Date.now(), holders)
+          : await execExited(r))
     ) {
       const latest = readRuns(authDir)[key];
       if (!latest || runIdentity(latest) !== identity) continue;
