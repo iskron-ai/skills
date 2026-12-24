@@ -8,6 +8,7 @@ import { caseRealm } from "../delivery/case-label.ts";
 import { FRAME_LAYOUT, LAYOUT_HEAD, ROOM } from "../delivery/index.ts";
 import { addressedToMine } from "./addressed.ts";
 import { classifyOrigin, type Frame } from "./channel.ts";
+import { collabWords } from "./frame-door.ts";
 import { wakeFragment } from "./frame-parts.ts";
 import { caseOf, closingOf, recordText } from "./frame-text.ts";
 import { graphInboxKey, isGraphInbox } from "./graph-inbox.ts";
@@ -273,7 +274,9 @@ export function layoutText(all: readonly Frame[], o: LayoutOptions = {}): string
         mine.filter((f) => !top.includes(f)),
       ),
       [
-        ...(quiet.length ? [W().background(quiet.join(", "))] : []),
+        ...(quiet.length
+          ? [W().background(quiet.join(", "), collabWords(rest)?.background())]
+          : []),
         ...graph.map(vimarshaLine),
       ].join("\n"),
       cardLines(carrier, top, seat.realm),
