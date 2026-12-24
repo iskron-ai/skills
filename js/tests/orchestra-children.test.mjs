@@ -249,8 +249,9 @@ test("a command is kept while its group is undecided, however long the chain of 
 
 test("a decided group's commands stay four minutes past the decision, and no longer", () => {
   const at = Date.now();
-  const s = groups([at, at + 10_000], ["first", at + 1_000]);
-  assert.deepEqual(s.at(at + 74_000), { first: true }, "two commands, one thread listed");
+  // The thread lies in the window of both commands: one group.
+  const s = groups([at, at + 10_000], ["first", at + 9_000]);
+  assert.deepEqual(s.at(at + 74_000), { first: true });
   s.at(at + 313_000);
   assert.deepEqual(s.k.spawns.lead, [at, at + 10_000]);
   s.at(at + 314_000);
@@ -259,10 +260,24 @@ test("a decided group's commands stay four minutes past the decision, and no lon
 
 test("a thread of a decided group's window, listed late, finds its command and is the agent's", () => {
   const at = Date.now();
+  // The second command's thread is not listed yet: the command waits for it past four minutes.
   const s = groups([at, at + 10_000], ["first", at + 1_000]);
   assert.deepEqual(s.at(at + 74_000), { first: true });
+  for (const after of [150_000, 299_000]) {
+    s.at(at + after);
+    assert.deepEqual(s.k.spawns.lead, [at, at + 10_000], tact(after));
+  }
   const late = child("second", { parent: "lead", createdAt: at + 11_000 });
   assert.deepEqual(s.at(at + 300_000, [...s.all, late]), { first: true, second: true });
+});
+
+test("a command that made no listed thread goes four minutes past its window", () => {
+  const at = Date.now();
+  const s = groups([at]);
+  s.at(at + 301_000);
+  assert.deepEqual(s.k.spawns.lead, [at]);
+  s.at(at + 302_000);
+  assert.deepEqual(s.k.spawns.lead, []);
 });
 
 test("a thread turning up late joins a decided group and is decided by the count; the decided stay", () => {

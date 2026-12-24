@@ -95,8 +95,8 @@ const KEEP_MS = 7 * 24 * 60 * 60_000;
 const SPAWN_MS = 60_000;
 /** Clocks of one machine: the daemon's and bb's. */
 const SKEW_MS = 2_000;
-/** How long a command's moment outlives the latest decision of its group: a thread of its window
- * listed late finds it. A command whose window made no listed thread lives just this, of itself. */
+/** How long a command's moment outlives its group's decision: a thread of its window listed late
+ * finds it. */
 const SPAWN_KEEP_MS = 4 * SPAWN_MS;
 
 /** What this machine knows of the threads agents raised and of the seats behind them. */
@@ -187,7 +187,8 @@ export function noteSeats(
  * nothing can join it any more. All its threads are the agent's when it counts at least as many
  * commands as threads, none otherwise; a thread no command joins is a person's, by its own term.
  * What is decided is not revised by a thread that turns up later. A command is kept while its
- * group is undecided, then for SPAWN_KEEP_MS past the latest decision in it. */
+ * group is undecided, then for SPAWN_KEEP_MS past the latest decision in it — a command that made
+ * no listed thread, decided with its window, past it. */
 export function settleChildren(k: Known, all: readonly BbChild[], now = Date.now()): void {
   const within = (c: BbChild, at: number): boolean =>
     c.createdAt >= at - SKEW_MS && c.createdAt <= at + SPAWN_MS;
@@ -225,7 +226,11 @@ export function settleChildren(k: Known, all: readonly BbChild[], now = Date.now
         const c = k.children[threads[x].id];
         return c ? [c.at] : [];
       });
-      return told.length < made.length || now - Math.max(at, ...told) < SPAWN_KEEP_MS;
+      // A command that made no listed thread is decided with its window.
+      return (
+        told.length < made.length ||
+        now - Math.max(at + SPAWN_MS + SKEW_MS, ...told) < SPAWN_KEEP_MS
+      );
     });
   }
 }
