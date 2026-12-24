@@ -14,6 +14,7 @@ import {
 } from "../shared/skillledger.ts";
 import { linksOf } from "../shared/skillroots.ts";
 import { blobHash } from "../shared/skilltree.ts";
+import { keepDir } from "./homewriter.ts";
 import { type SkillManifest } from "./skillcatchup-manifest.ts";
 import { onDisk } from "./skillfetch.ts";
 import { dropFromLegacy, readLegacyLock } from "./skilllegacy.ts";
@@ -111,8 +112,13 @@ export function apply(root: string, release: Release | null, platform: string): 
   const same = !moved && !done.adopted.length;
   // Level by content: the record keeps the release it names, and nothing is written.
   const keep = same && !done.edited.length && !!ledger?.version;
-  if (!release) writeSkillLedger({ version: "", skills: {} });
-  else if (keep) writeSkillLedger({ ...ledger, skills });
+  if (!release) {
+    // What the person changed stays, theirs from now on as a kept file is: the next laying names
+    // these and goes around them instead of refusing the whole set for a name it needs. Written
+    // before the record of the set is taken: a death between the two leaves the edit with a name.
+    for (const name of done.edited) keepDir(join(root, name));
+    writeSkillLedger({ version: "", skills: {} });
+  } else if (keep) writeSkillLedger({ ...ledger, skills });
   else writeSkillLedger({ version: release.manifest.version, skills });
   if (legacy && done.adopted.length) dropFromLegacy(legacy, done.adopted);
   return done;

@@ -77,6 +77,13 @@ export function replace(path: string, body: Buffer, mode: number): void {
 /** The person's by an earlier judgement, and still there. */
 export const isKept = (path: string): boolean =>
   !!readHomeLedger().kept?.includes(path) && standing(path) !== null;
+/**
+ * A directory of ours the person changed, left by a removal: theirs from now on, as a kept file
+ * is — not written and not removed any more. Only an emptied place is free again.
+ */
+export function keepDir(path: string): void {
+  record((l) => void (l.kept = [...new Set([...(l.kept ?? []), path])]));
+}
 const disown = (l: HomeLedger, path: string): void => {
   delete l.files[path];
   l.kept = [...(l.kept ?? []), path];

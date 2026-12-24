@@ -151,6 +151,32 @@ scene(
   },
 );
 
+// The set's record goes with the set; a directory the person changed is kept by the home record,
+// as a kept file is — without it the next installation refused the whole set for that name.
+scene("a skill once left as the person's is never taken back: uninstall, install", async (s) => {
+  await s.install();
+  const skill = s.at(".agents", "skills", "entry", "SKILL.md");
+  const mine = `${readFileSync(skill, "utf8")}\nmy words\n`;
+  writeFileSync(skill, mine);
+  const named = (r) => codes(r).filter((c) => c === "skills.edited");
+  for (const turn of ["first", "second"]) {
+    const got = await uninstall(s);
+    assert.equal(got.code, 0, got.all);
+    assert.deepEqual(named(got), ["skills.edited"], `${turn} uninstall: ${got.all}`);
+    assert.equal(readFileSync(skill, "utf8"), mine);
+  }
+  const again = await s.install();
+  assert.equal(again.code, 0, again.all);
+  assert.deepEqual(named(again), ["skills.edited"], again.all);
+  assert.equal(readFileSync(skill, "utf8"), mine);
+  assert.equal(readFileSync(s.at(".agents", "skills", "iskron", "SKILL.md"), "utf8"), "door\n");
+  // Put away by the person, the place is free again.
+  rmSync(s.at(".agents", "skills", "entry"), { recursive: true });
+  const back = await s.install();
+  assert.equal(back.code, 0, back.all);
+  assert.notEqual(readFileSync(skill, "utf8"), mine);
+});
+
 scene("an edited bridge and command are left by every next run", async (s) => {
   await s.install();
   const [bridge, command] = [edit(s.bridge), edit(s.command)];
