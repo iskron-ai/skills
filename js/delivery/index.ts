@@ -4,18 +4,8 @@
 export { CONTEXT_DOOR, CONTEXT_GATE } from "./context-gate.ts";
 export { AGENTS_BUDGET, CONTRACT_SUPPORT, CONTRACT_WORDS } from "./contract.ts";
 export { DEFAULT_LANG, type Lang, langOfServer, LANGS } from "./lang.ts";
+export { ORACLE_PROMPTS, type OraclePromptWords } from "./mediator-prompts.ts";
 export {
-  ORACLE_AGENT_CAPSULES,
-  ORACLE_ATTENTIONS,
-  ORACLE_PROMPTS,
-  ORACLE_SKILL_SLICES,
-  type OracleAgentCapsule,
-  type OracleAttention,
-  type OraclePromptWords,
-  type OracleSkillSlice,
-} from "./mediator-prompts.ts";
-export {
-  extractCaseRefs,
   ORACLE_PATTERNS,
   resolveShowRefs,
   sanitizeMediatorProse,
@@ -101,6 +91,7 @@ export { BACKLOG, type BacklogWords } from "./words/backlog.ts";
 export { BRIDGE_CLIENT, type BridgeClientWords } from "./words/bridge-client.ts";
 export { CALL, type CallWords } from "./words/call.ts";
 export { CHANNEL, type ChannelWords } from "./words/channel.ts";
+export { CHILDREN, type ChildrenWords, type PulseUnit } from "./words/children.ts";
 export { CLI, type CliWords } from "./words/cli.ts";
 export {
   AGY_COMPACT_BARE,

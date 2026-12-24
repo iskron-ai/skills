@@ -24,32 +24,10 @@ export const ORACLE_PATTERNS = {
     /(?:weave (?:is )?(?:complete|settled)|synthesis (?:is )?complete|reconciliation (?:is )?complete|сверка завершена|синтез завершён|ткачество завершено)/i,
   escalateSubagent:
     /(?:(?:сквозн|многоконтур|нескольк[ои]\s+(?:контур|област))[\s\S]{0,120}(?:архитектур|проектир)|(?:архитектур|проектир)[\s\S]{0,120}(?:сквозн|многоконтур|нескольк[ои]\s+(?:контур|област))|(?:полн|двусторонн)[\s\S]{0,100}(?:свер|свед)[\s\S]{0,100}(?:граф|код|репо)|(?:cross[- ]cutting|multi[- ](?:domain|contour))[\s\S]{0,100}(?:design|architect)|(?:full|two[- ]way)[\s\S]{0,100}(?:reconcil)[\s\S]{0,100}(?:graph|code|repo))/i,
-  orient:
-    /(?:сориентир|ориентир|обзор|карт[ауы]\s+област|что в области|очередь роли|\borient\b|\boverview\b)/i,
-  impact:
-    /(?:кого заденет|что сломается|последств|радиус|потребител|интеграци|трасс[ауы]|\bimpact\b|blast radius|\bconsumers\b)/i,
-  design:
-    /(?:спроектир|архитектур|продумай|разложи переходы|жизненный цикл|обратный ход|\bdesign\b|\barchitect\b)/i,
-  reconcile:
-    /(?:сведи|сверь|сверка|отдай долги|приведи в порядок|\breconcile\b|align with reality)/i,
   record:
     /(?:(?<![а-яё])(?:запомни(?:ть)?|перезапиш[иа]|записать|сохранить|зафиксировать|запиши|зафиксируй|сохрани)(?![а-яё])|фиксаци|добавь в граф|создай узел|положи в граф|обнови узел|поставь вопрос|поставь риск|\brecord\b|\bpersist\b|\boverwrite\b|write to graph)/i,
   mindWriteImperative:
     /(?:(?<![а-яё])(?:запомни(?:те)?|запиши(?:те)?|зафиксируй(?:те)?|перезапиши(?:те)?|сохрани(?:те)?|поправь(?:те)?|уточни(?:те)?|исправь(?:те)?|измени(?:те)?|обнови(?:те)?|добавь(?:те)?|удали(?:те)?|сотри(?:те)?)(?![а-яё])|(?:^|[.!?;:|\n]\s*|,\s*)(?:remember\s+(?:that|this|my|user|to\b)|(?:record|persist|overwrite|save|add|update|edit|modify|change|delete|remove)\s+(?:in\s+mind|to\s+mind|from\s+mind|(?:the\s+|this\s+|my\s+|user(?:'s)?\s+)?(?:personal\s+)?(?:rule|preference|way|setting|record|memory|note)))\b)/i,
-  realityQuery:
-    /(?:проверк[аиу] реальност|критери[йи] реальност|фальсификатор|slice:reality|reality[- ]audit|чем проверить|удостовер)/i,
-  realityRuleWrite:
-    /(?:правил[оа] проверки реальност|запиши проверку реальност|нов[ыйуюое] slice:reality|record reality rule)/i,
-  conflict: /(?:контртезис|противореч|чуж[аяой] област|чужой контур|конфликт с|сломает сосед)/i,
-  truncatedPage: /(?:…\s*ещё\s+\d+|Ещё\s+\d+\s+совпаден|\+\s*ещё\s+\d+)/i,
-  hypothesisProvenance:
-    /(?:гипотез|предполож|догадк|ещё не проверял|не проверен|ищу основан|чернов[аяой]|\bhypothesis\b|\bunverified\b|not yet checked|\bguess\b)/i,
-  ownerProvenance:
-    /(?:слов[оа] (?:человека|владельца|пользователя)|пользователь сказал|владелец решил|в чате сессии|в канале|пересла[лн]|правил[оа]\s*#\d+|цел[ьи]\s*#\d+|дел[оеа]\s*№?\s*\d+|owner(?:'s)? word|human said|standing rule)/i,
-  observedProvenance:
-    /(?:прогнал|прогон|запустил|выполнил|тест[ыа]?\s+прош|вывод команды|жив[ойоеым]\s+(?:прогон|стенд|ответ)|опубликован|лог[аеи]?[:\s]|датчик|observed|executed|ran\s+|exit\s*0|tests?\s+pass|http\s*200|witnessed)/i,
-  coldVerifiedProvenance:
-    /(?:холодн[ыйаяое]\s+проверяющ|независим[ыйаяое]\s+верификатор|cold[-_ ]verifier)\b[\s\S]*#\d+/i,
   wantRefs:
     /(?:с номерами|покажи номера|нужны номера|дай ссылки|назови номера|with numbers|show (?:ids|refs|numbers))/i,
   hideRefs:
@@ -99,15 +77,6 @@ export function resolveShowRefs(
   if (cleanRealm === "mind" || cleanRealm.endsWith("/mind")) return false;
   return true;
 }
-
-/** Extract unique numeric case sequences (`№6459` -> `6459`) mentioned in text. */
-export const extractCaseRefs = (text: string): number[] => [
-  ...new Set(
-    [...text.matchAll(/№\s*(\d+)/g)]
-      .map((m) => Number(m[1]))
-      .filter((n) => Number.isInteger(n) && n > 0),
-  ),
-];
 
 /** Strip `#N`, `№N`, `rN`, and `@owner/slug#N` surface identifiers when `show_refs=false` (#12983, #13536). */
 export function stripSurfaceRefs(text: string): string {

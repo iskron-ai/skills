@@ -1,8 +1,8 @@
 // Behavioral probes for #13161, #13164 v11, #13190 v7, #13192 v4, and #13393:
-//   1. Local router fetches GET /models/v1/me/companion (slots.oracle and slots.secretary),
-//      steps from platform 402 primary to the slot's personal @provider/... backup_model,
-//      and NEVER scrapes unselected @provider/* models (nova-lite, haiku, opus) from /v1/models.
-//   2. Upon terminal 402 (local or upstream) without working BYOK backup, the bridge returns
+//   1. The memory filter's completeDecision steps from platform 402 to the classifier slot's
+//      chosen personal @provider/... backup (retrying a 400 without reasoning) and NEVER scrapes
+//      unselected @provider/* models (nova-lite, haiku, opus) from /v1/models.
+//   2. Upon terminal 402 (upstream) without working BYOK backup, the bridge returns
 //      unified #13190 v7 guidance ("ведут граф памяти проекта", Спутник in web & Telegram bot),
 //      automatically unlocks direct classic tools (orient, look, case, channel) in the session,
 //      and emits notifications/tools/list_changed (#13192 v4).
@@ -18,7 +18,8 @@ import { test } from "node:test";
 
 import { downstreamCapabilityAllows, unlockDirectToolsOnQuota } from "../bridge/capabilities.ts";
 import { readArgs, setConfig } from "../bridge/config.ts";
-import { completeWithTier, QuotaExhaustedError, slotPairFor } from "../bridge/oracle-router.ts";
+import { completeDecision, QuotaExhaustedError } from "../bridge/oracle-router.ts";
+import { classifierPairFor } from "../bridge/oracle-slots.ts";
 import { serverProtocol } from "../delivery/index.ts";
 import { ORACLE_WORDS } from "../delivery/words/oracle.ts";
 import { companionProfileOf } from "../shared/api/models.ts";
@@ -105,23 +106,19 @@ function spawnBridge(t, serverUrl, authDir, cwd, extraArgs = [], extraEnv = {}) 
   };
 }
 
-test("/models/v1/me/companion slots.{oracle,secretary} step across platform 402 to chosen BYOK backup and never scrape unselected @provider/* models (#13161, #13164 v11)", async (t) => {
+test("completeDecision steps from platform 402 to the classifier slot's chosen BYOK backup, retries a 400 without reasoning, and never scrapes unselected @provider/* models (#13161, #13164 v11, #14859)", async (t) => {
   const authDir = mkdtempSync(join(tmpdir(), "slots-auth-"));
-  const cwd = mkdtempSync(join(tmpdir(), "slots-cwd-"));
-  t.after(() => {
-    rmSync(authDir, { recursive: true, force: true });
-    rmSync(cwd, { recursive: true, force: true });
-  });
-  writeFileSync(
-    join(cwd, ".iskron.yaml"),
-    "graph: '@nks/nks-dev'\nholon: '1506'\nagent_role: '931'\n",
-  );
+  t.after(() => rmSync(authDir, { recursive: true, force: true }));
+  writeFileSync(join(authDir, "token"), `${PAT}\n`, { mode: 0o600 });
 
   let companionPayload = {
     model: null,
     slots: {
-      companion: { model: null, backup_model: "@fluence/deepseek/deepseek-v4.1-flash-1214" },
-      summary: { model: null, backup_model: "@fluence/z-ai/glm-5.3-flash" },
+      companion: { model: null, backup_model: "@fluence/z-ai/glm-5.3-flash" },
+      classifier: {
+        model: "deepseek-v4.1-flash",
+        backup_model: "@fluence/deepseek/deepseek-v4.1-flash-1214",
+      },
       oracle: {
         model: "deepseek-v4.1-flash",
         backup_model: "@fluence/deepseek/deepseek-v4.1-flash-1214",
@@ -183,11 +180,8 @@ test("/models/v1/me/companion slots.{oracle,secretary} step across platform 402 
         );
         return;
       }
-      // Simulate a strict provider on secretary backup that rejects reasoning/chat_template_kwargs with 400:
-      if (
-        body.model === "@fluence/deepseek/deepseek-v4.1-flash" &&
-        (body.reasoning || body.chat_template_kwargs)
-      ) {
+      // Simulate a strict provider that rejects the optional reasoning field with 400:
+      if (body.model === "@fluence/deepseek/deepseek-v4.1-flash-1214" && body.reasoning) {
         res.statusCode = 400;
         res.end(JSON.stringify({ error: { message: "unknown field reasoning" } }));
         return;
@@ -201,10 +195,7 @@ test("/models/v1/me/companion slots.{oracle,secretary} step across platform 402 
               message: {
                 role: "assistant",
                 reasoning_content: "checking graph context",
-                content:
-                  source === "oracle.classify"
-                    ? '{"branch":"read_focus","focus":"1506","reason":"orient"}'
-                    : `OK via ${body.model}`,
+                content: `OK via ${body.model}`,
               },
             },
           ],
@@ -223,43 +214,49 @@ test("/models/v1/me/companion slots.{oracle,secretary} step across platform 402 
   });
   const apiBase = `http://127.0.0.1:${api.address().port}/api`;
 
-  const fake = await startFakeNks({ pat: PAT });
-  t.after(() => fake.stop());
-  fake.state.tools = FULL_TOOLS;
+  const scope = newScope(
+    "slots-probe",
+    { env: { ISKRON_ORACLE_API_BASE: apiBase }, cwd: process.cwd(), pid: process.pid, path: "" },
+    () => true,
+  );
+  await runIn(scope, async () => {
+    setConfig(readArgs(["http://127.0.0.1:9/mcp", "--auth-dir", authDir, "--no-browser"]));
+    const res = await completeDecision([{ role: "user", content: "ping" }], {
+      sessionKey: "slots-probe",
+      maxTokens: 320,
+      usageSource: "oracle.classify",
+      usageSurface: "mcp",
+    });
+    assert.equal(res.model, "@fluence/deepseek/deepseek-v4.1-flash-1214");
+    assert.match(
+      String(res.completion.choices[0]?.message?.content ?? ""),
+      /OK via @fluence\/deepseek\/deepseek-v4\.1-flash-1214/,
+    );
+  });
 
-  const bridge = spawnBridge(t, fake.mcpUrl, authDir, cwd, ["--capabilities", "oracle,collab"], {
-    ISKRON_ORACLE_LOCAL_ONLY: "1",
-    ISKRON_ORACLE_API_BASE: apiBase,
-  });
-  await bridge.call("initialize", {
-    protocolVersion: "2025-06-18",
-    capabilities: {},
-    clientInfo: { name: "slots-probe", version: "1" },
-  });
-
-  const oracleRes = await bridge.call("tools/call", {
-    name: "iskron_oracle",
-    arguments: { realm: "@nks/nks-dev", what: "Стюард #1506", why: "проверка слота oracle" },
-  });
-  assert.ok(!oracleRes.result?.isError, textOf(oracleRes));
-  assert.match(textOf(oracleRes), /OK via @fluence\/deepseek\/deepseek-v4\.1-flash-1214/);
-  const classifyHit = hitCalls.find(
+  // The platform primary 402s, the chosen BYOK backup answers after its 400 retry without reasoning:
+  const byokHits = hitCalls.filter(
     (c) =>
       c.model === "@fluence/deepseek/deepseek-v4.1-flash-1214" && c.source === "oracle.classify",
   );
-  assert.ok(classifyHit, `expected oracle.classify on -1214: ${JSON.stringify(hitCalls)}`);
-  assert.ok(
-    classifyHit.max_tokens >= 1024,
-    `expected max_tokens >= 1024: ${classifyHit.max_tokens}`,
+  assert.equal(
+    byokHits.length,
+    2,
+    `expected 400 retry on the BYOK backup: ${JSON.stringify(hitCalls)}`,
   );
-  assert.deepEqual(classifyHit.reasoning, { enabled: false });
-  assert.equal(classifyHit.chat_template_kwargs, undefined);
+  assert.ok(byokHits[0].reasoning, "first attempt disables thinking");
+  assert.equal(byokHits[1].reasoning, undefined, "400 must be retried without reasoning");
+  for (const hit of byokHits) {
+    assert.ok(hit.max_tokens >= 1024, `expected max_tokens >= 1024: ${hit.max_tokens}`);
+    assert.equal(hit.chat_template_kwargs, undefined);
+  }
 
   // Forbidden unselected BYOK models must NEVER be called:
   for (const forbidden of [
     "@fluence/amazon/nova-2-lite-v1",
     "@fluence/anthropic/claude-haiku-5.5",
     "@fluence/anthropic/claude-opus-5-5",
+    "@fluence/deepseek/deepseek-v4.1-flash",
   ]) {
     assert.ok(
       !hitCalls.some((c) => c.model === forbidden),
@@ -268,36 +265,40 @@ test("/models/v1/me/companion slots.{oracle,secretary} step across platform 402 
   }
 
   // Now test with NO BYOK selected in /me/companion (slots empty): platform 402 must NOT scrape @fluence/* from /v1/models!
+  // A fresh token (authDir2) keeps this leg's companion and catalog caches apart from the first.
   const authDir2 = mkdtempSync(join(tmpdir(), "slots-no-byok-"));
   t.after(() => rmSync(authDir2, { recursive: true, force: true }));
+  writeFileSync(join(authDir2, "token"), `nks_pat_slots_no_byok\n`, { mode: 0o600 });
   companionPayload = {
     model: null,
     slots: {
+      classifier: { model: null, backup_model: null },
       oracle: { model: null, backup_model: null },
-      secretary: { model: null, backup_model: null },
     },
     flow_mode: "classic",
   };
   hitCalls.length = 0;
-
-  const bridge2 = spawnBridge(t, fake.mcpUrl, authDir2, cwd, ["--capabilities", "oracle,collab"], {
-    ISKRON_ORACLE_LOCAL_ONLY: "1",
-    ISKRON_ORACLE_API_BASE: apiBase,
-    ISKRON_ORACLE_DECISION_MODE: "heuristic",
+  const scope2 = newScope(
+    "slots-no-byok",
+    { env: { ISKRON_ORACLE_API_BASE: apiBase }, cwd: process.cwd(), pid: process.pid, path: "" },
+    () => true,
+  );
+  await runIn(scope2, async () => {
+    setConfig(readArgs(["http://127.0.0.1:9/mcp", "--auth-dir", authDir2, "--no-browser"]));
+    await assert.rejects(
+      () =>
+        completeDecision([{ role: "user", content: "ping" }], {
+          sessionKey: "slots-no-byok",
+          maxTokens: 320,
+          usageSource: "oracle.classify",
+          usageSurface: "mcp",
+        }),
+      QuotaExhaustedError,
+      "no working BYOK selected: must raise QuotaExhaustedError",
+    );
   });
-  await bridge2.call("initialize", {
-    protocolVersion: "2025-06-18",
-    capabilities: {},
-    clientInfo: { name: "no-byok-scrape-probe", version: "1" },
-  });
-
-  const q402 = await bridge2.call("tools/call", {
-    name: "iskron_oracle",
-    arguments: { realm: "@nks/nks-dev", what: "Обзор", why: "проверка 402 без выбранного BYOK" },
-  });
-  assert.equal(q402.result?.isError, true);
   assert.ok(
-    !hitCalls.some((c) => String(c.model).startsWith("@")),
+    hitCalls.length >= 1 && !hitCalls.some((c) => String(c.model).startsWith("@")),
     `must never scrape unselected @fluence/* models when /me/companion has no BYOK selected: ${JSON.stringify(hitCalls)}`,
   );
 });
@@ -432,7 +433,7 @@ test("402 without working BYOK unlocks direct classic tools, emits notifications
   assert.match(textOf(directOrient), /Прямой iskron_orient ответил без траты токенов/);
 });
 
-test("role-based slots (#13161 v6, #13164 v13): empty classifier never burns heavy slots.oracle/secretary, while oracle_read and classifier slots route independently", () => {
+test("classifier slot pair (#13161 v6, #13164 v13): empty classifier never burns heavy slots.oracle, while an explicit classifier slot routes with its own backup", () => {
   const profile = companionProfileOf({
     model: "claude-opus-5-5",
     slots: {
@@ -447,30 +448,20 @@ test("role-based slots (#13161 v6, #13164 v13): empty classifier never burns hea
     },
   });
   assert.ok(profile?.slots?.subagent);
-  // Empty classifier slot must NOT pull heavy claude-opus-5-5 or gpt-6.1-terra as primary,
-  // while still inheriting personal BYOK backup for 402 survival:
-  assert.deepEqual(slotPairFor(profile, "decision", "oracle.classify"), {
+  // Empty classifier slot must NOT pull heavy claude-opus-5-5 as primary,
+  // while still inheriting the oracle slot's personal BYOK backup for 402 survival:
+  assert.deepEqual(classifierPairFor(profile), {
     primary: null,
     backup: "@fluence/deepseek/deepseek-v4.1-flash-1214",
   });
-  // oracle.read prefers slots.oracle_read over heavy slots.oracle:
-  assert.deepEqual(slotPairFor(profile, "flash", "oracle.read"), {
-    primary: "glm-5.3-flash",
-    backup: "@fluence/deepseek/deepseek-v4.1-flash-1214",
-  });
-  // oracle.write uses heavy slots.oracle:
-  assert.deepEqual(slotPairFor(profile, "craft", "oracle.write"), {
-    primary: "claude-opus-5-5",
-    backup: "@fluence/deepseek/deepseek-v4.1-flash-1214",
-  });
-  // Explicit classifier slot overrides fast classification primary:
+  // Explicit classifier slot routes with its own primary and backup:
   const withClassifier = companionProfileOf({
     slots: {
       classifier: { model: "deepseek-v4.1-flash", backup_model: "@fluence/qwen/qwen3.7-flash" },
       oracle: { model: "claude-opus-5-5", backup_model: null },
     },
   });
-  assert.deepEqual(slotPairFor(withClassifier, "decision", "oracle.classify"), {
+  assert.deepEqual(classifierPairFor(withClassifier), {
     primary: "deepseek-v4.1-flash",
     backup: "@fluence/qwen/qwen3.7-flash",
   });
@@ -650,9 +641,9 @@ test("companion profile 404, 503, or timeout fails closed — never scrapes unse
       setConfig(readArgs([`http://127.0.0.1:${port}/mcp`, "--auth-dir", authDir, "--no-browser"]));
       await assert.rejects(
         () =>
-          completeWithTier("flash", [{ role: "user", content: "ping" }], {
+          completeDecision([{ role: "user", content: "ping" }], {
             sessionKey: `comp-fail-${mode}`,
-            usageSource: "oracle.read",
+            usageSource: "oracle.classify",
             usageSurface: "mcp",
           }),
         QuotaExhaustedError,

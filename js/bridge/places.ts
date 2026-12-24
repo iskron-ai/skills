@@ -71,9 +71,14 @@ export const standingAddresses = (): string[] =>
     (a): a is string => !!a,
   );
 
+/** The graphs of the seats, in the order of their ids. */
+const ownRealms = (): string[] =>
+  [state.standing, ...extraPlaces().map((x) => x.standing)].flatMap((s) => (s ? [s.realm] : []));
+
 /** Whose session it is for a raise it calls (orchestra-bb-parents.ts). */
-const callerFields = (): Pick<SeatHolder, "addresses" | "thread" | "works"> => ({
+const callerFields = (): Pick<SeatHolder, "addresses" | "realms" | "thread" | "works"> => ({
   addresses: standingAddresses(),
+  realms: ownRealms(),
   thread: bbThread(),
   works: CFG.satellite || harnessWorks(),
 });
