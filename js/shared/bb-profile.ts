@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { Run } from "../bridge/orchestra-run-types.ts";
 import { sameTreePath } from "../bridge/orchestra-tree-path.ts";
 import { envName, tool } from "../delivery/index.ts";
-import { pinCapabilities } from "./dev-oracle.ts";
+import { pinCapabilities, pinnedCapabilities } from "./dev-oracle.ts";
 import { seamRunDir } from "./seam-path.ts";
 import { authDirFromEnv } from "./standings.ts";
 
@@ -23,9 +23,14 @@ export function checkBbTools(list: { name: string }[]): void {
 /** The profile of the launch this process runs for. Pinned for the process once found: bb
  * raises a harness process per thread, and its environment is left as it is — the thread's
  * shell commands would inherit it. */
-export function bbProfile(cwd: string): Run["bb_capabilities"] {
+export function bbProfile(
+  cwd = process.cwd(),
+  unread: (why: string) => void = () => {},
+): Run["bb_capabilities"] {
   const thread = process.env.BB_THREAD_ID?.trim();
   if (!thread) return;
+  // The process stays narrow past its row's end: a half raised again must not come up broad.
+  if (pinnedCapabilities() === "oracle,collab") return "oracle,collab";
   const file = join(seamRunDir(authDirFromEnv()), "orchestra-runs.json");
   try {
     const { runs } = JSON.parse(readFileSync(file, "utf8")) as { runs: Record<string, Run> };
@@ -39,7 +44,8 @@ export function bbProfile(cwd: string): Run["bb_capabilities"] {
     pinCapabilities(found[0].bb_capabilities);
     return found[0].bb_capabilities;
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    // An unread registry must not take the tools of every bb thread: said aloud, raised as usual.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") unread(`${file}: ${(e as Error).message}`);
   }
   return;
 }

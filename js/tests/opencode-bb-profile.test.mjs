@@ -49,7 +49,7 @@ async function scene(t, thread, run, cache) {
   const row = { harness: "opencode", worktree: cwd, bb_capabilities: "oracle,collab", ...run };
   writeFileSync(
     join(auth, "run", "orchestra-runs.json"),
-    JSON.stringify({ runs: { one: row }, clones: {} }),
+    run ? JSON.stringify({ runs: { one: row }, clones: {} }) : "{half",
   );
   const file = join(auth, "opencode-tools.json");
   if (cache) writeFileSync(file, cache);
@@ -120,6 +120,20 @@ for (const [what, run] of [
     assert.equal(process.env.ISKRON_DEV_ORACLE, undefined, "nothing for the thread's shell");
     assert.equal(process.env.ISKRON_BRIDGE_CAPABILITIES, undefined);
   });
+
+test("the plugin loaded again after the launch's row ended stays narrow", async (t) => {
+  const live = { state: "launched", bb: { thread: "thr_again" } };
+  await (await scene(t, "thr_again", live)).rec.stop();
+  const { rec } = await scene(t, "thr_again", { ...live, state: "ended" });
+  await until(() => rec.tools().has("iskron_oracle"), "the server's list");
+  assert.deepEqual(await offered(rec, "root"), THREE);
+});
+
+test("an unreadable registry is said aloud and leaves the thread its tools", async (t) => {
+  const { rec } = await scene(t, "thr_unread", null);
+  await until(() => rec.tools().has("iskron_add_vimarsha"), "the server's list");
+  assert.match(rec.said(), /orchestra-runs\.json/);
+});
 
 test("a neighbour thread in the same tree stays broad and keeps its cache", async (t) => {
   const { rec, file } = await scene(t, "thr_other", {

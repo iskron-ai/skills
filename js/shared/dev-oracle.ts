@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 import { COVER } from "../delivery/patterns/cover.ts";
-import { envName, HOME_DIR } from "../delivery/product.ts";
+import { envName, GLOBAL_PREFIX, HOME_DIR } from "../delivery/product.ts";
 import { findBindingUpward } from "./binding.ts";
 import { readServerFlowMode } from "./flow-mode.ts";
 import { canonFolder } from "./folderreg.ts";
@@ -89,10 +89,17 @@ function lookupFolderMode(
   return undefined;
 }
 
-let pinned: string | undefined;
-/** The profile of the one launch this harness process serves (bb-profile.ts, #14720). */
-export const pinCapabilities = (caps: string): void => void (pinned = caps);
-export const pinnedCapabilities = (): string | undefined => pinned;
+// On globalThis: a plugin reloaded in the same process is another copy of this module.
+const PIN = `${GLOBAL_PREFIX}BbProfile`;
+const pins = globalThis as unknown as Record<string, { thread?: string; caps: string } | undefined>;
+/** The profile of the one launch this harness process serves (bb-profile.ts, #14720), kept with
+ * the bb thread it was called for. */
+export const pinCapabilities = (caps: string): void =>
+  void (pins[PIN] = { thread: process.env.BB_THREAD_ID?.trim(), caps });
+export function pinnedCapabilities(): string | undefined {
+  const pin = pins[PIN];
+  return pin?.thread && pin.thread === process.env.BB_THREAD_ID?.trim() ? pin.caps : undefined;
+}
 
 /**
  * Resolve narrow developer capability profile for `dir` when no explicit `--capabilities` or
@@ -103,6 +110,7 @@ export function devOracleCapabilities(
   authDir = defaultAuthDir(),
   expectedServerUrl?: string,
 ): string | undefined {
+  const pinned = pinnedCapabilities();
   if (pinned) return pinned;
   const envVal = parseSwitchValue(envOf(envName("DEV_ORACLE")));
   if (envVal === null) return undefined;

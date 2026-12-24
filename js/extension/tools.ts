@@ -136,7 +136,7 @@ export function setupBridge(
       return;
     }
 
-    const profile = bbProfile(process.cwd());
+    const profile = bbProfile(process.cwd(), (m) => notify(P.profileUnread(m), "warning"));
     const caps = profile ?? activeCapabilities();
     const spawnArgs =
       caps && !args.includes("--capabilities") ? [...args, "--capabilities", caps] : args;

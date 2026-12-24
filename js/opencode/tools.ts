@@ -68,7 +68,7 @@ export async function setupTools(
   const path = found.path;
   const builds = buildsLine(path, import.meta.url);
   // OpenCode's version, the set's root and a bb launch's own profile (#14720) — once per plugin.
-  const profile = bbProfile(homeOf(ctx)?.directory ?? process.cwd());
+  const profile = bbProfile(homeOf(ctx)?.directory, (m) => say(P.profileUnread(m), "warning"));
   const hostEnv = { ...(await hostEnvOf(ctx)), ...profileEnv(profile) };
   await wireNotes(ctx); // the plugin's own words ride the next tool reply (replynotes.ts)
   const slots = new OwnedSlots(); // a dropped root's slot takes its reservation along (reserve.ts)

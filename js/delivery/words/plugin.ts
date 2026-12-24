@@ -9,6 +9,8 @@ export interface PluginWords {
   /** Строка stderr моста, поднятого плагином. */
   bridgeLine: (line: string) => string;
   notRaised: (message: string) => string;
+  /** Реестр запусков моста не прочитан: узкий профиль запуска bb, если он был, не применён (#14720). */
+  profileUnread: (message: string) => string;
   refusalNoText: (name: string) => string;
   relistFailed: (message: string) => string;
   listening: () => string;
@@ -32,6 +34,8 @@ export const PLUGIN: Readonly<Record<Lang, PluginWords>> = {
       ". Задай ISKRON_BRIDGE_PATH или поставь мост скиллом establish-mcp.",
     bridgeLine: (line) => `Искрон/мост: ${line}`,
     notRaised: (message) => `Искрон: мост не поднялся — ${message}`,
+    profileUnread: (message) =>
+      `Искрон: реестр запусков не прочитан (${message}) — узкий профиль этого запуска, если он был задан, не применён`,
     refusalNoText: (name) => `${name}: отказ без текста`,
     relistFailed: (message) =>
       `Искрон: список тулов после смены на сервере не перечитан — ${message}`,
@@ -58,6 +62,8 @@ export const PLUGIN: Readonly<Record<Lang, PluginWords>> = {
       ". Set ISKRON_BRIDGE_PATH or install the bridge with the establish-mcp skill.",
     bridgeLine: (line) => `Iskron/bridge: ${line}`,
     notRaised: (message) => `Iskron: the bridge did not come up — ${message}`,
+    profileUnread: (message) =>
+      `Iskron: the launch registry was not read (${message}) — this launch's narrow profile, if one was asked, is not applied`,
     refusalNoText: (name) => `${name}: refusal without text`,
     relistFailed: (message) =>
       `Iskron: the tool list was not reread after the change on the server — ${message}`,
