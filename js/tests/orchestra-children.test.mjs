@@ -126,6 +126,7 @@ for (const [why, over, seats, spawned] of [
   ["tree", { dirty: true }, { "child-seat": { cases: 0, open_lines: [], asked_of: [] } }],
   ["opener", {}, { "child-seat": { cases: 0, open_lines: [], asked_of: [] } }, false],
   ["seat", {}, { "child-seat": { odd: true } }],
+  ["error", { status: "error" }, {}],
   ["wanted", { hasPendingInteraction: true }, {}],
 ])
   test(`a thread left with something is not touched, only named: ${why}`, async (t) => {
@@ -173,4 +174,15 @@ test("a shell command that raises a bb thread", () => {
     assert.ok(raisesThread(c), c);
   for (const c of ["bb thread list", "echo 'bb thread spawn'", "bb thread spawn --help", "ls"])
     assert.ok(!raisesThread(c), c);
+});
+
+test("a spawn noted while the tact reads is not written over", async (t) => {
+  const m = await gone(t, {}, { "child-seat": { cases: 0, open_lines: [{}], asked_of: [] } });
+  const tact = step(m, runs(m), [HERE]);
+  const until = Date.now() + 10_000;
+  while (!m.reads.some((u) => u.includes("child-seat")) && Date.now() < until)
+    await new Promise((d) => setTimeout(d, 1));
+  noteSpawn(m.dir, "late");
+  await tact;
+  assert.equal(readKnown(m.dir).spawns.late?.length, 1);
 });

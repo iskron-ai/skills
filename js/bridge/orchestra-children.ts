@@ -149,10 +149,10 @@ async function looseUnits(
   const byThread = new Map(
     Object.values(runs).flatMap((r) => (r.bb?.thread ? [[r.bb.thread, r] as const] : [])),
   );
-  const known = readKnown(authDir);
+  const before = readKnown(authDir);
   const parents = new Set([
     ...holders.flatMap((h) => (h.thread ? [h.thread] : [])),
-    ...Object.keys(known.leads),
+    ...Object.keys(before.leads),
   ]);
   const bin = parents.size ? bbBin(binOf(runs)) : null;
   if (!bin) return [];
@@ -160,8 +160,17 @@ async function looseUnits(
   if (!listed) return null;
   const children = listed.children.filter((c) => !byThread.has(c.id));
   const works = new Set(holders.flatMap((h) => (h.works && h.thread ? [h.thread] : [])));
-  noteSeats(known, holders, new Set([...parents, ...children.map((c) => c.id)]), now);
-  settleChildren(known, children, now);
+  // Laid at once, not after the reads below: a spawn noted meanwhile must not be written over.
+  let known = before;
+  changeKnown(
+    authDir,
+    (k) => {
+      noteSeats(k, holders, new Set([...parents, ...children.map((c) => c.id)]), now);
+      settleChildren(k, children, now);
+      known = k;
+    },
+    now,
+  );
   const out: (Unit & { lead: string })[] = [];
   const gone = new Map<string, boolean>();
   for (const c of children) {
@@ -190,11 +199,9 @@ async function looseUnits(
       lead,
     });
   }
+  const sat = Object.keys(known.seats).filter((t) => known.seats[t].sat);
   changeKnown(authDir, (k) => {
-    k.seats = known.seats;
-    k.children = known.children;
-    k.leads = known.leads;
-    k.spawns = known.spawns;
+    for (const t of sat) if (k.seats[t]) k.seats[t].sat = true;
   });
   return out;
 }

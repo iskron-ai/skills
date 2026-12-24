@@ -84,7 +84,8 @@ export async function keptWhy(
   held: boolean,
 ): Promise<string | null> {
   if (!k.children[c.id]?.agent) return "opener";
-  if (c.wanted || !atRest(c) || c.status === "error") return "wanted";
+  if (c.status === "error") return "error";
+  if (c.wanted || !atRest(c)) return "wanted";
   // A seat known to have stood but not read is not a clean one; none ever seen holds nothing.
   if (!holds && (k.seats[c.id] || held)) return "seat";
   if (holdsAny(holds)) return "holds";
