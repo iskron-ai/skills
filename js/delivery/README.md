@@ -17,7 +17,7 @@
 - `index.ts` — набор экспортов слоя (контракт с ядром), по пути файла.
 - `contract.ts` — собственные пороги поддержки выравнивания, бюджет байтового размера `AGENTS.md` (`AGENTS_BUDGET`, потолок 24 000 байт под Antigravity `agy` и 32 768 байт `project_doc_max_bytes` Codex, #13258) и слова предупреждения (`CONTRACT_SUPPORT`, `CONTRACT_WORDS`, #9786); ядро читает их через index, номера соседней поставки не знает.
 - `version.ts` — `VERSION` (штампует release-please, `release-please-config.json`), `BUILD_MARK` и `CHANNEL_MARK`. Форма строки `export const CHANNEL_MARK: string = "<BUILD_MARK>:dev";` — часть контракта: `js/build.mjs` находит её регулярным выражением и в сборке выпуска заменяет `:dev` на `:release`.
-- `product.ts` — `PRODUCT` и выводимое из него: переменные окружения (`ENV_PREFIX`, `envName`), имя моста и дом (`BRIDGE_NAME`, `HOME_DIR`, `HOME_BRIDGE_FILE`), префиксы сокетов, pipes и реестров процесса (`RUNTIME_PREFIX`, `GLOBAL_PREFIX`), раскладка набора (`BRIDGE_SKILL`, `BRIDGE_FILE`, `SKILL_STAMP_MASK` — маска отпечатка набора `*/<файл>` или `*/**`, `PLUGIN_FILE`, `PLUGIN_COPY_FILE`, `SKILL_SET`, `SKILL_LEDGER_FILE`, `INSTALL_LEDGER_FILE`), имя команды в PATH и каталога Windows (`COMMAND`, `APP_DIR`), распознавание установки (`PLUGIN_NAME`, `SUB_ENTRY_PREFIX`, `CONNECTOR_PATTERN`), имена клиентов MCP (`CLIENTS`), адреса сервера (`SERVER_URLS`, `DEFAULT_SERVER_URL`).
+- `product.ts` — `PRODUCT` и выводимое из него: переменные окружения (`ENV_PREFIX`, `envName`), имя моста и дом (`BRIDGE_NAME`, `HOME_DIR`, `HOME_BRIDGE_FILE`), префиксы сокетов, pipes и реестров процесса (`RUNTIME_PREFIX`, `GLOBAL_PREFIX`), раскладка набора (`BRIDGE_SKILL`, `BRIDGE_FILE`, `SKILL_STAMP_MASK` — маска отпечатка набора `*/<файл>` или `*/**`, `PLUGIN_FILE`, `PLUGIN_COPY_FILE`, `SKILL_SET`, `SKILL_LEDGER_FILE`, `INSTALL_LEDGER_FILE`), имя команды в PATH и каталога Windows (`COMMAND`, `APP_DIR`), плагины BB и dsh (`BB_PLUGINS`, `DSH_PLUGIN`), распознавание установки (`PLUGIN_NAME`, `SUB_ENTRY_PREFIX`, `CONNECTOR_PATTERN`), имена клиентов MCP (`CLIENTS`), адреса сервера (`SERVER_URLS`, `DEFAULT_SERVER_URL`).
 - `lang.ts` — языки поставки (`LANGS`, `Lang`), умолчание (`DEFAULT_LANG`) и правило языка по адресу сервера (`langOfServer`); язык сессии и выбор слова (`words`) держит ядро `shared/lang.ts`.
 - `words/rooms.ts` — слова родов комнаты и короткого кадра (`ROOM`), записи платформы auto по code (`ROOM_AUTO`), связи дел по rel (`ROOM_REL`), вердикта строки (`VERDICT`); аргументы — готовые строки (`need`, `opt` ядра `shared/room-fields.ts`).
 - `words/asks.ts` — слова вопроса в деле (`ASK`): ask, answer, ack, снятие, зов роли платформой.
@@ -88,6 +88,7 @@
 - `words/bridge-client.ts` — отказы клиента MCP к дочернему мосту и пустой ответ (`BRIDGE_CLIENT`).
 - `words/channel.ts` — слова держателя живого канала (`CHANNEL`): совет на мёртвом токене, подвисшее соединение, раскатка.
 - `words/frame-text.ts` — строки счёта дела и указатель history (`FRAME_TEXT`), автор-платформа и кавычки ответа (`CASE_LINE`).
+- `words/frame-collab.ts` — те же подсказки кадра («ответ», «дочитать», «возразить», «мои дела») для узкой сессии: зовут секретаря с тем же адресом и номером записи (`FRAME_COLLAB`, #14848).
 - `words/rootseat.ts` — слова автопосадки корня (`ROOT_SEAT`): встал, не посажен и почему (причины обложки: нет фронтматтера, нет слота, нет или несколько графов и ролей), отказ посадки, срок вышел, моста нет.
 - `words/launch.ts` — слова входа в дело по строке запуска (`LAUNCH`).
 - `words/onboardstart.ts` — одна строка приглашения в onboarding для непривязанного репозитория (`ONBOARD_START`, ru/en), функции слов как у `ROOT_SEAT`.
@@ -96,6 +97,7 @@
 - `words/standings.ts` — отказы проверки личного каталога сокетов (`STANDINGS`).
 - `words/cli.ts` — слова подкоманд (`CLI`): справка `--help`, строка выравнивания дома, `update`, `use`.
 - `words/doctor.ts` — слова `doctor` (`DOCTOR`): сборка, дом, сервер, грант, релиз, плагины харнесов, демон машины.
+- `words/doctorclients.ts` — слова сводки `doctor` по клиентам машины (`DOCTOR_CLIENTS`, #14823); идентификаторы, состояния, части и роды — договор ядра, `../cli/doctorclients.ts`.
 - `words/doctorharness.ts` — слова `doctor` о харнесах (`HARNESS`): команда записи в PATH, второй путь мимо моста, отставание скиллов, записи mcp OpenCode.
 - `words/doctoragy.ts` — слова `doctor` об Antigravity и о тонком мосте старше демона (`AGY`), с ними же строка первого ответа сессии (#11593).
 - `words/subagents.ts` — слова раздела «субагенты» `doctor` (`SUBAGENT`), метка строки-действия и формы записи спутника; эталон кода записи — `SATELLITE_CODE` в `product.ts`.

@@ -36,6 +36,7 @@ export { SAT_LOGIN_RE, SAT_OLD_FLAG_RE } from "./patterns/satprobe.ts";
 export { LAYOUT_LABEL, SECTIONS } from "./patterns/sections.ts";
 export {
   APP_DIR,
+  BB_PLUGINS,
   BRIDGE_FILE,
   BRIDGE_NAME,
   BRIDGE_SKILL,
@@ -43,6 +44,7 @@ export {
   COMMAND,
   CONNECTOR_PATTERN,
   DEFAULT_SERVER_URL,
+  DSH_PLUGIN,
   DSH_PROFILE,
   ENV_PREFIX,
   envName,
@@ -68,6 +70,7 @@ export {
   SUB_ENTRY_PREFIX,
 } from "./product.ts";
 export {
+  COLLAB_KEY,
   DONE_KEY,
   FRAME_MARK,
   HALTS_CAPABILITY,
@@ -109,9 +112,11 @@ export { DEAF, type DeafWords } from "./words/deaf.ts";
 export { DIRECT_READ_WORD, type DirectReadWords } from "./words/direct-reads.ts";
 export { DOCTOR, type DoctorWords } from "./words/doctor.ts";
 export { AGY, type AgyWords } from "./words/doctoragy.ts";
+export { DOCTOR_CLIENTS, type DoctorClientsWords } from "./words/doctorclients.ts";
 export { HARNESS, type HarnessWords } from "./words/doctorharness.ts";
 export { DOOR, type DoorWords } from "./words/door.ts";
 export { DSH, type DshWords } from "./words/dsh.ts";
+export { FRAME_COLLAB, type FrameCollabWords } from "./words/frame-collab.ts";
 export { FRAME_LAYOUT, type FrameLayoutWords, type VimarshaFacts } from "./words/frame-layout.ts";
 export {
   CASE_LINE,
