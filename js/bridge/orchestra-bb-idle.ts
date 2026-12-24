@@ -5,6 +5,7 @@
 // an idle one itself after its own term (30 min by default), not seeing that work either: then the
 // work was cut, and the thread is woken to look at it — nothing else would open its turn.
 import { envName } from "../delivery/index.ts";
+import { bbHasSatellite } from "./orchestra-bb-satellites.ts";
 import { seatHoldersNow } from "./orchestra-holders.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-run-types.ts";
@@ -22,7 +23,7 @@ export function worksBeside(r: Run, holders?: () => SeatHolder[], now = Date.now
   const b = r.bb;
   if (!b?.thread) return false;
   const here = (holders?.() ?? []).filter((h) => h.thread === b.thread);
-  if (here.some((h) => h.works)) {
+  if (here.some((h) => h.works) || bbHasSatellite(r, holders)) {
     b.background = true;
     delete b.quiet_at;
     return true;

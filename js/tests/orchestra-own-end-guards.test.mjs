@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { readArgs, setConfig } from "../bridge/config.ts";
 import { observeExec } from "../bridge/exec-exit.ts";
 import { birthOf } from "../bridge/orchestra-dsh-proc.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
@@ -41,9 +42,13 @@ test("a process not proven ours (a session started by hand): untouched (#12941, 
 test("the seat's own session not known: never a revoke without it, no stop either (#12941)", async (t) => {
   const a = await api(t);
   const f = await crashed(t, a, {}, { session: null });
+  setConfig(readArgs([`${a.url}/mcp`, "--auth-dir", f.auth, "--no-browser"]));
   await observeExec(f.auth, a.url, "synthetic");
   assert.equal(a.revokes.length, 0, "a revoke without the seat's session is a person's");
-  assert.equal(a.stops.length + a.events.length, 0);
+  assert.equal(a.stops.length, 0);
+  assert.deepEqual(a.events, [
+    { event: "session_ended", harness_session_id: "ses", reason: "harness_session_deleted" },
+  ]);
   assert.equal(readRuns(f.auth).own.state, "ended");
 });
 

@@ -216,8 +216,8 @@ async function archiveThread(bin: string, id: string): Promise<boolean> {
 /** `holders` — the daemon's live sessions: one of this thread at work keeps the runtime. */
 export async function observeBb(
   r: Run,
-  holders?: () => SeatHolder[],
   now = Date.now(),
+  holders?: () => SeatHolder[],
 ): Promise<boolean> {
   const b = r.bb;
   if (!b?.thread || b.exit) return false;

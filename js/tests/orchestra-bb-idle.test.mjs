@@ -155,4 +155,18 @@ test("bb opencode: a thread the person woke takes its seat back, and a case word
   await o.step();
   assert.equal(o.run(1).state, "dormant", `the sleep stands: ${JSON.stringify(o.run(1))}`);
   assert.equal(o.calls("thread tell").length, tells, "the live session has the word already");
+  // Its share closed in that turn: the thread is not ended under the live session.
+  await o.room("open", [
+    ...entries,
+    entry(4, "ask", { to_standing_id: seat.standing }),
+    entry(5, "answer", { author_standing_id: seat.standing, in_reply_to: 4 }),
+    entry(6, "progress", {
+      author_standing_id: seat.standing,
+      line: { key: "probe", verdict: "ok" },
+      payload: { verdict: "ok" },
+    }),
+  ]);
+  await o.step();
+  assert.equal(o.run(1).state, "dormant", JSON.stringify(o.run(1)));
+  assert.equal(o.calls("thread archive").length, 0, "a live turn is not archived");
 });

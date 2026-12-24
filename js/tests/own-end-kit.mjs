@@ -43,7 +43,13 @@ const ownerless = entry(5, "invite", {
  * `closed` — the case closed; `unread` — its history answers 503. */
 export async function api(
   t,
-  { refuse = 0, verdict = "partial", closed = false, unread = false } = {},
+  {
+    refuse = 0,
+    verdict = "partial",
+    closed = false,
+    unread = false,
+    eventResponse = { ended: [], waiting: [SEAT] },
+  } = {},
 ) {
   const [stops, events, revokes] = [[], [], []];
   const entries = [
@@ -73,7 +79,7 @@ export async function api(
       if (!refuse) status = 204;
     } else if (/\/channel\/ws\/[^/]+\/event$/.test(url)) {
       events.push(JSON.parse(body || "{}"));
-      out = { ended: [], waiting: [SEAT] };
+      out = eventResponse;
     } else if (url.startsWith("/cases/v1/rooms/") && url.includes("/history") && unread) {
       [status, out] = [503, { title: "Unavailable" }];
     } else if (url.startsWith("/cases/v1/rooms/") && url.includes("/history")) {
