@@ -2624,6 +2624,25 @@ export async function startFakeNks(opts = {}) {
           extra,
         );
       }
+      // История карточки mind строкой живого сервера (снята 24.12.2026): changed — время последней
+      // правки «ГГГГ-ММ-ДД ЧЧ:ММ:ССZ», без него — давняя; null — истории без времени.
+      if (
+        msg.method === "tools/call" &&
+        msg.params.name === "iskron_history" &&
+        a0.action === "node" &&
+        a0.realm === "mind" &&
+        st.mind?.orchestra
+      ) {
+        const d = st.mind.orchestra.find((x) => `#${x.seq}` === a0.node_id);
+        const when = d?.changed === undefined ? "2026-12-01 00:00:00Z" : d.changed;
+        const text = `История узла (1):\n  версия графа 235${when ? ` (${when})` : ""} [s:fbb2] update_node — правка\n    event=147073`;
+        return json(
+          res,
+          200,
+          { jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text }] } },
+          extra,
+        );
+      }
       // Правка описания в mind: тело целиком, под оградой версии карточки (v, без него — 1).
       if (
         msg.method === "tools/call" &&

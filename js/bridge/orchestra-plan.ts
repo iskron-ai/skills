@@ -7,7 +7,8 @@
 // needed: it is the look before switching on. The caller reads Orca's version and schema.
 import { ORCHESTRA, type OrchestraWords } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
-import { autoPermitted, inheritsAuto } from "./orchestra-auto.ts";
+import { autoPermitted } from "./orchestra-auto.ts";
+import { inheritsAuto } from "./orchestra-auto-inherit.ts";
 import { bbBin } from "./orchestra-bb.ts";
 import { cloneTarget } from "./orchestra-clone.ts";
 import { runtimeOver, specOf } from "./orchestra-cloning.ts";
@@ -106,7 +107,8 @@ async function planResolved(
     return { ok: false, said: w().leadNoLaunchers((e as Error).message) };
   }
   // Nothing is written here: what the first acting reading would inherit is only counted on.
-  const permitted = (): boolean => autoPermitted(authDir) || inheritsAuto(authDir, ls);
+  const inherits = await inheritsAuto(authDir, mcpUrl, token, ls).catch(() => false);
+  const permitted = (): boolean => autoPermitted(authDir) || inherits === true;
   // A copy: the launches judged here take their limit slots in it, never on disk.
   const runs = structuredClone(readRuns(authDir));
   const clones = readClones(authDir);

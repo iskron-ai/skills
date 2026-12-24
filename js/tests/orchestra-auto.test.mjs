@@ -6,11 +6,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { writeAuto } from "../bridge/orchestra-auto.ts";
 import { orchestraAsk } from "../bridge/orchestra-door.ts";
 import { invite } from "./dsh-kit.mjs";
 import { scene } from "./install-kit.mjs";
 import { card, HOST, machine, manual } from "./orchestra-default-kit.mjs";
-import { atTerminal } from "./orchestra-raise-kit.mjs";
+import { atTerminal, cli, invite as orcaInvite, leading } from "./orchestra-raise-kit.mjs";
 
 const at = "2026-12-23T00:00:00Z";
 const WORD = { on: true, realms: [], consent: { by: "terminal", at } };
@@ -72,6 +73,9 @@ test("the daemon's variable permits, and the person's off outweighs it", async (
   assert.match(await m.status(), /without confirmations \(permitted by the variable/);
   assert.equal((await m.cli(["auto", "off"])).code, 0);
   assert.match(await m.status(), /work carefully/);
+  const agents = await m.cli(["auto", "on"]);
+  assert.equal(agents.code, 1, "the variable gives an agent's shell no way back over the person");
+  assert.equal(word(m).on, false);
 });
 
 for (const flag of [BY_DEFAULT, WORD])
@@ -111,7 +115,7 @@ test("a machine whose person had it so inherits the permission once; the default
   const full = bbCard({ claude: { models: ["m"], permission_mode: "full" } });
   const was = await machine(t, { flag: WORD, cards: [{ ...full }] });
   const dry = await was.cli(["step", "--dry-run"]);
-  assert.equal(word(was), null, `a dry run writes nothing: ${dry.err}`);
+  assert.equal(word(was).pending, true, `a dry run decides nothing: ${dry.err}`);
   await raise(was, call(1));
   assert.deepEqual(modes(was), [["claude-code", "full"]]);
   assert.equal(word(was).by, "inherited");
@@ -130,6 +134,47 @@ test("a machine whose person had it so inherits the permission once; the default
   assert.deepEqual(modes(fresh), [["claude-code", "auto"]]);
 });
 
+/** The history's own form of a time. */
+const printed = (ms) =>
+  new Date(ms)
+    .toISOString()
+    .replace("T", " ")
+    .replace(/\.\d+Z$/, "Z");
+for (const [what, changed] of [
+  ["edited after the daemon rose", () => printed(Date.now())],
+  ["whose history names no time", () => null],
+])
+  test(`a card ${what}, before its first reading, is no trace of the person's word`, async (t) => {
+    const careful = { claude: { models: ["m"], permission_mode: "accept-edits" } };
+    const m = await machine(t, { flag: WORD, cards: [bbCard(careful)] });
+    const wide = { claude: { models: ["m"], permission_mode: "full" } };
+    m.fake.state.mind.orchestra[0] = { ...bbCard(wide), changed: changed() };
+    await raise(m, call(1));
+    assert.deepEqual(modes(m), [["claude-code", "auto"]]);
+    assert.deepEqual([word(m).on, word(m).pending], [null, undefined], "settled for good");
+  });
+
+test("status counts the runs of the other side of the switch, not those a card narrows", async (t) => {
+  const careful = { claude: { models: ["m"], permission_mode: "accept-edits" } };
+  const m = await machine(t, { flag: WORD, cards: [bbCard(careful)] });
+  await auto(m, true);
+  await raise(m, call(1));
+  assert.deepEqual(modes(m), [["claude-code", "accept-edits"]]);
+  assert.doesNotMatch(await m.status(), /other mode/);
+  await m.cli(["auto", "off"]);
+  assert.doesNotMatch(await m.status(), /other mode/, "it asks before and after alike");
+});
+
+test("a run Orca raised keeps what it was born with, and status counts it after off", async (t) => {
+  const o = await leading(t);
+  await o.queue([orcaInvite(1, {})]);
+  assert.match((await o.step()).out, /invite 1: launched/);
+  const [run] = Object.values(o.runs());
+  assert.deepEqual(run.permission, { mode: null, unasked: true, permitted: true });
+  assert.equal((await cli(o.dir, ["auto", "off"])).code, 0);
+  assert.match((await cli(o.dir, ["status"])).out, /runs going on in the other mode: 1/);
+});
+
 test("the orchestrator switched on later by the person inherits nothing from a card changed meanwhile", async (t) => {
   const full = bbCard({ claude: { models: ["m"], permission_mode: "full" } });
   const m = await machine(t, { flag: { on: false, realms: [] }, cards: [full] });
@@ -142,10 +187,9 @@ test("the orchestrator switched on later by the person inherits nothing from a c
 test("the permission taken back while the call is being taken: the thread is born careful", async (t) => {
   const m = await machine(t, { flag: WORD, cards: [bbCard({ claude: { models: ["m"] } })] });
   await auto(m, true);
-  let off;
-  m.fake.state.onTake = () => (off ??= m.cli(["auto", "off"]));
+  // Laid at once, inside the take: a command of its own would race the launch.
+  m.fake.state.onTake = () => writeAuto(m.dir, { on: false, by: "command" });
   await raise(m, call(1));
-  await off;
   await m.step();
   assert.deepEqual(modes(m), [["claude-code", "auto"]]);
 });

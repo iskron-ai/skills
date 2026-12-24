@@ -17,8 +17,8 @@ export interface LaunchPass {
   withheld: () => string | null;
   /** The permission mode this birth is told, by the machine's permission (orchestra-modes.ts). */
   readonly mode: string | null;
-  /** The mode asks nobody. */
-  readonly unasked: boolean;
+  /** The same as the run's row keeps it. */
+  readonly permission: NonNullable<Run["permission"]>;
 }
 /** The pass back to a slept session: the ways that only return take no other. */
 export interface ReturnPass extends LaunchPass {
@@ -73,7 +73,8 @@ export function passNew(
   const harness = String(row.harness ?? "").trim();
   const own = ls?.own.get(String(row.launcher));
   const offered = own?.harnesses[harness] ? own : undefined;
-  const born = offered ? birthMode(offered, harness, permitted()) : AS_IT_IS;
+  const free = !!offered && permitted();
+  const born = offered ? birthMode(offered, harness, free) : AS_IT_IS;
   if ("code" in born) return born;
   // Without the permission this launch would be told another mode, or not be raised at all.
   const careful = offered ? birthMode(offered, harness, false) : AS_IT_IS;
@@ -83,7 +84,9 @@ export function passNew(
     if (outsideDefault({ realm }, scope)) return OUTSIDE_DEFAULT;
     return wider && !permitted() ? AUTO_WITHDRAWN : null;
   };
-  return { pass: { withheld, mode: born.mode, unasked: born.unasked } as LaunchPass };
+  const { mode, unasked } = born;
+  const permission = { mode, unasked, permitted: free };
+  return { pass: { withheld, mode, permission } as LaunchPass };
 }
 const AS_IT_IS: BirthMode = { mode: null, unasked: false };
 
@@ -101,6 +104,6 @@ export function passOn(
   // No careful mode is there to be told: it was born, and is continued, in the only one.
   const told =
     own && "code" in now ? (birthMode(own, run.harness, true) as BirthMode) : (now as BirthMode);
-  const { mode, unasked } = run.permission ?? told;
-  return { withheld: () => null, mode, unasked } as ReturnPass;
+  const permission = run.permission ?? { mode: told.mode, unasked: told.unasked, permitted };
+  return { withheld: () => null, mode: permission.mode, permission } as ReturnPass;
 }

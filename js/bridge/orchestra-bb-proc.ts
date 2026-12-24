@@ -67,7 +67,7 @@ export async function launchBb(
   if (!bin) return unlaunched(authDir, runs, key, "bb_missing", by);
   // Persist run.bb before spawning so a fast agent stand inside run.worktree sees its pair at once.
   run.bb = { ...by, dispatched_at: new Date().toISOString() };
-  run.permission = { mode: pass.mode, unasked: pass.unasked };
+  run.permission = pass.permission;
   writeRuns(authDir, runs);
   const home = !!homeOf(own, run.realm, run.karta);
   const pair = { invite: run.invite, room: run.room, ...(home ? { karta: run.karta } : {}) };

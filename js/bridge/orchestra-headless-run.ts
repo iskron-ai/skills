@@ -79,7 +79,7 @@ export function launchBridged(
   brief: string,
 ): Promise<string> {
   const spec = inMode(offer, pass.mode);
-  runs[key].permission = { mode: pass.mode, unasked: pass.unasked };
+  runs[key].permission = pass.permission;
   return "harness" in spec
     ? launchHeadless(authDir, pass, runs, key, spec, brief)
     : launchDsh(authDir, pass, runs, key, spec, brief);

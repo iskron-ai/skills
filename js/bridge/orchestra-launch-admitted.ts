@@ -48,6 +48,7 @@ export async function launchAdmitted(
   bbProject?: string,
 ): Promise<string> {
   const run = runs[key];
+  run.permission = pass.permission;
   const { exec, dsh, headless, bb } = own.harnesses[run.harness];
   const bridged = dsh ?? headless;
   const narrow = runBriefMode(run, authDir);

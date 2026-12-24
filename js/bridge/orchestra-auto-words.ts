@@ -37,6 +37,8 @@ export function modeStatus(authDir: string): string[] {
     (r) =>
       (LIVE.includes(r.state) || r.state === "dormant") &&
       r.permission &&
+      // Born before the switch; one narrowed by its own card was not changed by it.
+      r.permission.permitted !== permitted &&
       r.permission.unasked !== permitted,
   ).length;
   return [
