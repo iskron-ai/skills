@@ -52,7 +52,8 @@ export const S = scoped(() => ({
   started: false,
   /** A narrow session's first oracle answer has asked for the start. */
   oracled: false,
-  mind: null as string | null,
+  /** The human's own graph as the start established it; null — the human has none; undefined — not established. */
+  mind: undefined as string | null | undefined,
   /** The harness's own number of the session, by its last call. */
   session: null as string | null,
 }));
@@ -148,10 +149,11 @@ async function ownMind(): Promise<string | null> {
   return S.mind;
 }
 
-/** Before the start has established it, a seat's own handle names the graph. */
+/** Before the start has established it, a seat's own handle names the graph; established as none — none. */
 const mindAtHand = (): string | null => {
+  if (S.mind !== undefined) return S.mind;
   const handle = handleOf(H.door?.address ?? "");
-  return S.mind ?? (handle ? `@${handle}/mind` : null);
+  return handle ? `@${handle}/mind` : null;
 };
 
 export interface Asked {
