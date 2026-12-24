@@ -2,18 +2,10 @@
 // its seat stand and need its hand — fell, asleep with nothing to wake them, never let go. The
 // tact lays it in the daemon's memory for every lead whose session lives here; the session's next
 // tool reply carries it (childrenpulse.ts). A fact of this machine: nothing is woken or ended here.
-import { CHILDREN, type PulseUnit } from "../delivery/index.ts";
-import { words } from "../shared/lang.ts";
+import type { PulseUnit } from "../delivery/index.ts";
 import { bbBin } from "./orchestra-bb.ts";
-import { threadHeld } from "./orchestra-bb-parents.ts";
-import {
-  atRest,
-  changeKnown,
-  childThreads,
-  noteSeats,
-  readKnown,
-} from "./orchestra-children-bb.ts";
-import { endChild, holdsAny, keptWhy, leadGone, threadHolds } from "./orchestra-children-end.ts";
+import { atRest, childThreads } from "./orchestra-children-bb.ts";
+import { seatsOf, threadHolds } from "./orchestra-children-seat.ts";
 import { readHeld } from "./orchestra-held-share.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import type { Run } from "./orchestra-run-types.ts";
@@ -102,9 +94,8 @@ export const pulseOf = (l: Lead): Unit[] =>
 /** Every lead's pulse, for the orchestrator's status. */
 export const pulsesNow = (): [string, Unit[]][] => [...pulses].filter(([, u]) => u.length);
 
-/** One tact over every lead's units: the clean threads of a lead that is gone are ended
- * (orchestra-children-end.ts), the rest told. `holders` — the sessions living in this daemon;
- * `realms` — the graphs this tact read. An unread bb keeps what the last tact knew of it. */
+/** One tact's pulse of every lead whose session lives in this daemon (`holders`); `realms` — the
+ * graphs this tact read. An unread bb keeps what the last tact knew of it. */
 export async function stepChildren(
   authDir: string,
   base: string,
@@ -113,105 +104,64 @@ export async function stepChildren(
   holders: readonly SeatHolder[],
   realms: readonly string[],
   now = Date.now(),
-): Promise<string[]> {
-  const said: string[] = [];
-  const taken = new Map<string, Unit[]>();
-  const add = (l: Lead, u: Unit): void => {
-    const [name] = keysOf(l);
-    if (name && !taken.get(name)?.some((x) => x.id === u.id))
-      taken.set(name, [...(taken.get(name) ?? []), u]);
-  };
+): Promise<void> {
   const read = new Map<Run, Unit | null>();
-  for (const l of holders)
+  const loose = await looseUnits(authDir, base, token, runs, holders, now);
+  const taken = new Map<string, Unit[]>();
+  for (const l of holders) {
+    const units = new Map<string, Unit>();
     for (const [key, r] of Object.entries(runs)) {
       if (!realms.includes(r.realm) || !raisedBy(r, l)) continue;
       if (!read.has(r)) read.set(r, await runUnit(base, token, key, r, runs, holders, now));
       const u = read.get(r);
-      if (u) add(l, u);
+      if (u) units.set(u.id, u);
     }
-  const loose = await looseUnits(authDir, base, token, runs, holders, said, now);
-  for (const l of holders)
-    for (const u of loose ?? pulseOf(l).filter((x) => x.kind === "unreleased"))
-      if (!loose || (u as { lead?: string }).lead === l.thread) add(l, u);
-  pulses.clear();
-  for (const l of holders) {
-    const units = taken.get(keysOf(l)[0] ?? "");
-    for (const k of units ? keysOf(l) : []) pulses.set(k, units ?? []);
+    const past = loose
+      ? (loose.get(l.thread ?? "") ?? [])
+      : pulseOf(l).filter((u) => u.kind === "unreleased");
+    for (const u of past) units.set(u.id, u);
+    // Several sessions of one thread are one lead.
+    for (const k of keysOf(l)) {
+      const all = new Map([...(taken.get(k) ?? []).map((u) => [u.id, u] as const), ...units]);
+      taken.set(k, [...all.values()]);
+    }
   }
-  // Left by a lead with nobody above it here: the orchestrator's status still names them.
-  for (const u of loose ?? [])
-    if (!holders.some((l) => l.thread === u.lead))
-      pulses.set(u.lead, [...(pulses.get(u.lead) ?? []), u]);
-  return said;
+  pulses.clear();
+  for (const [k, units] of taken) pulses.set(k, units);
 }
 
-/** The threads raised past a role's call and not let go, each under the lead that hears of it;
- * null — bb was not read. */
+/** The threads raised past a role's call and not let go, by their lead's thread; null — bb was not
+ * read. Only named: a person may have opened one, and its end is its lead's (#14671, #14896). */
 async function looseUnits(
   authDir: string,
   base: string,
   token: string,
   runs: Record<string, Run>,
   holders: readonly SeatHolder[],
-  said: string[],
   now: number,
-): Promise<(Unit & { lead: string })[] | null> {
-  const byThread = new Map(
-    Object.values(runs).flatMap((r) => (r.bb?.thread ? [[r.bb.thread, r] as const] : [])),
-  );
-  const before = readKnown(authDir);
-  const parents = new Set([
-    ...holders.flatMap((h) => (h.thread ? [h.thread] : [])),
-    ...Object.keys(before.leads),
-  ]);
+): Promise<Map<string, Unit[]> | null> {
+  const known = new Set(Object.values(runs).flatMap((r) => (r.bb?.thread ? [r.bb.thread] : [])));
+  const parents = new Set(holders.flatMap((h) => (h.thread ? [h.thread] : [])));
   const bin = parents.size ? bbBin(binOf(runs)) : null;
-  if (!bin) return [];
+  const out = new Map<string, Unit[]>();
+  if (!bin) return out;
   const listed = await childThreads(bin, parents);
   if (!listed) return null;
-  const children = listed.children.filter((c) => !byThread.has(c.id));
+  const children = listed.filter((c) => !known.has(c.id));
   const works = new Set(holders.flatMap((h) => (h.works && h.thread ? [h.thread] : [])));
-  // Laid at once, not after the reads below: a lead or a proof noted meanwhile is not written over.
-  let known = before;
-  changeKnown(
-    authDir,
-    (k) => {
-      noteSeats(k, holders, new Set([...parents, ...children.map((c) => c.id)]), now);
-      known = k;
-    },
-    now,
-  );
-  const out: (Unit & { lead: string })[] = [];
-  const gone = new Map<string, boolean>();
+  const seats = seatsOf(authDir, holders, new Set(children.map((c) => c.id)), now);
   for (const c of children) {
     if (!atRest(c) || works.has(c.id) || now - Date.parse(c.since) < REST_MS) continue;
-    const run = byThread.get(c.parent);
-    if (!gone.has(c.parent))
-      gone.set(c.parent, await leadGone(base, token, known, bin, c.parent, listed.living, run));
-    const holds = await threadHolds(base, token, known, c.id);
-    let kept: string | null = null;
-    if (gone.get(c.parent)) {
-      kept = await keptWhy(known, c, holds, threadHeld(authDir, c.id));
-      kept ??= await endChild(base, token, known, bin, c);
-      if (!kept) {
-        said.push(words(CHILDREN).ended(c.id, c.title));
-        continue;
-      }
-    } else if (holdsAny(holds)) continue;
-    const lead = gone.get(c.parent) ? (run?.bb_parent ?? c.parent) : c.parent;
-    out.push({
+    if (await threadHolds(base, token, seats, c.id)) continue;
+    const unit: Unit = {
       kind: "unreleased",
       id: c.id,
       thread: c.id,
       title: c.title,
       since: c.since,
-      ...(kept ? { kept } : {}),
-      lead,
-    });
+    };
+    out.set(c.parent, [...(out.get(c.parent) ?? []), unit]);
   }
-  const sat = Object.keys(known.seats).filter((t) => known.seats[t].sat);
-  changeKnown(authDir, (k) => {
-    for (const t of sat) if (k.seats[t]) k.seats[t].sat = true;
-  });
   return out;
 }
 

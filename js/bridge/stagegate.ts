@@ -8,19 +8,13 @@ import { AGENT_RECORDS, method, tool } from "../delivery/index.ts";
 import type { Stage } from "../delivery/stages.ts";
 import { WORD_BYTES } from "../shared/agentfeed.ts";
 import { words } from "../shared/lang.ts";
-import { printedThreads, raisesThread } from "../shared/raisesthread.ts";
-import { scoped } from "../shared/scope.ts";
 import { SERVICE_ID } from "../shared/serviceid.ts";
 import { BRIDGE_STAGES } from "../shared/stagecan.ts";
 import { stagesOfCall } from "../shared/stagejudge.ts";
-import { bbThread } from "./bbrun.ts";
 import { isNarrowOracle } from "./capabilities.ts";
 import { joinedCases } from "./caseexit.ts";
-import { CFG } from "./config.ts";
-import { noteLead, noteRaised } from "./orchestra-children-bb.ts";
 import { startLines } from "./stagestart.ts";
 import { recheck, S, wordOf } from "./stageword.ts";
-import { log } from "./streams.ts";
 import type { JsonRpcMessage } from "./types.ts";
 
 /** An answer with the word stays under OpenCode's 30 KB. */
@@ -65,8 +59,6 @@ export interface StageCall {
   cwd?: string | null;
   /** The harness asks before the call runs, or tells after it has. */
   phase: "before" | "after";
-  /** What the call printed, when the harness tells after; at most clipOutput of it. */
-  output?: string;
   waitMs?: number;
   /** The longest word this harness lays whole; none — the bridge's own. */
   limit?: number;
@@ -77,44 +69,8 @@ export interface StageAnswer {
   halt: boolean;
 }
 
-/** The raise commands this session has started, by their text: when each began. */
-const started = scoped(() => new Map<string, number>());
-
-/**
- * The proof of what a raise command made (#14779): the threads its own output names. Asked before
- * the command, the start is remembered and the lead noted; told after, every thread the command
- * printed is recorded as its session's — only when the start is known, every call of bb in the
- * command is a raise, and the output names at least one new thread and not more than were raised.
- * A side effect alone: it answers nothing, and no failure of it reaches the call. A harness that
- * tells its calls only after (Antigravity) gives no start, so no proof.
- */
-function proveRaised(c: StageCall, thread: string, now: number): void {
-  try {
-    // The command as the stage of the call reads it (shared/stagejudge.ts).
-    const command = String(c.input?.command ?? c.input?.cmd ?? c.input?.CommandLine ?? "");
-    if (!raisesThread(command)) return;
-    if (c.phase === "before") {
-      // A start never told after is not a ledger: the oldest goes once many stand.
-      const first = started.keys().next().value;
-      if (started.size > 64 && first !== undefined) started.delete(first);
-      started.set(command, now);
-      noteLead(CFG.authDir, thread, now);
-      return;
-    }
-    const from = started.get(command);
-    if (from === undefined || c.output === undefined) return;
-    started.delete(command);
-    const ids = printedThreads(command, c.output, thread);
-    if (ids.length) noteRaised(CFG.authDir, thread, ids, from, now, now);
-  } catch (e) {
-    log(`the proof of a raised bb thread is not kept: ${(e as Error).message}`);
-  }
-}
-
 /** The word for such a call; null — nothing to say, the call goes. */
 export async function stageOfHarness(c: StageCall): Promise<StageAnswer | null> {
-  const thread = bbThread();
-  if (thread) proveRaised(c, thread, Date.now());
   // The bridge's own tools are told on their way through it (haltForStage).
   const opened = stagesOfCall(c.tool, c.input, c.cwd ?? null).filter(
     (s) => !BRIDGE_STAGES.includes(s),
@@ -183,7 +139,6 @@ export function localStage(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null 
     input: p.input && typeof p.input === "object" ? p.input : {},
     cwd,
     phase: p.phase === "after" ? "after" : "before",
-    ...(typeof p.output === "string" ? { output: p.output } : {}),
   };
   return stageOfHarness(call)
     .catch(() => null)

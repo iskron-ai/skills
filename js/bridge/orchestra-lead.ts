@@ -187,8 +187,7 @@ export function leadAct(
       writeRuns(authDir, runs);
       if (await archiveEndedBb(runs)) writeRuns(authDir, runs);
       await cleanupEndedTrees(authDir, runs);
-      if (!gone?.gone)
-        said.push(...(await stepChildren(authDir, base, token, runs, seats?.() ?? [], led)));
+      if (!gone?.gone) await stepChildren(authDir, base, token, runs, seats?.() ?? [], led);
       writeRuns(authDir, runs);
       return said;
     } finally {

@@ -102,10 +102,6 @@ export function noteLeft(authDir: string, address: string, thread: Thread): void
   });
 }
 
-/** Whether any session of this thread was seen holding a seat. */
-export const threadHeld = (authDir: string, thread: string): boolean =>
-  Object.values(read(authDir).holders).some((all) => all.some((h) => h.thread === thread));
-
 const askKey = (address: string, room: string, karta: number): string =>
   `${address}|${room.toLowerCase()}|${karta}`;
 

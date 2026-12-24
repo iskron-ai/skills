@@ -10,11 +10,7 @@ const TRUNKS = ["refs/remotes/origin/main", "refs/heads/main"];
 /** HEAD is an ancestor of a trunk — ancestry only. Patch equivalence is no proof: `git cherry`
  * does not see what a merge commit brings, and a squash merge stays kept, said, for the human
  * to decide (#11189). */
-export async function savedInTrunk(
-  tree: Pick<RunTree, "path">,
-  head: string,
-  execute: Git,
-): Promise<boolean> {
+export async function savedInTrunk(tree: RunTree, head: string, execute: Git): Promise<boolean> {
   for (const trunk of TRUNKS) {
     const found = await execute(tree.path, ["rev-parse", "--verify", "-q", `${trunk}^{commit}`]);
     if (found.code !== 0 || !OID.test(found.out.trim())) continue;
@@ -22,13 +18,4 @@ export async function savedInTrunk(
     if (kept.code === 0) return true;
   }
   return false;
-}
-
-/** Whether a folder keeps nothing that only it has: no change uncommitted, HEAD in a trunk. A folder
- * git does not answer for is not known to be so. */
-export async function savedAt(path: string, execute: Git): Promise<boolean> {
-  const head = await execute(path, ["rev-parse", "--verify", "HEAD^{commit}"]);
-  const dirty = await execute(path, ["status", "--porcelain=v1", "--untracked-files=all"]);
-  if (head.code !== 0 || dirty.code !== 0 || dirty.out.trim()) return false;
-  return savedInTrunk({ path }, head.out.trim(), execute);
 }

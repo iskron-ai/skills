@@ -1,17 +1,7 @@
 // The bb threads raised out of a lead's thread past a role's call (graph @nks/nks-dev, #14774): no
 // run row speaks of them, bb's own tree does (parentThreadId). bb keeps no word of who opened a
-// thread — a person in the app and an agent by `bb thread spawn` read the same — so an agent's
-// thread is known only by the proof of the command that raised it (#14779): the bridge remembers
-// in the session when a raise command started (stagegate.ts) and which thread ids that command
-// printed when it ended. Time and counts are no proof: all that is unclear is a person's.
-import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-
-import { seamRunDir } from "../shared/seam-entrance.ts";
+// thread, a person or an agent, and nothing else proves it (#14896): the bridge only names them.
 import { bbRun } from "./orchestra-bb.ts";
-import type { SeatHolder } from "./orchestra-reap-held.ts";
-import { log } from "./streams.ts";
 
 /** One child thread as `bb thread list` gives it. */
 export interface BbChild {
@@ -21,10 +11,6 @@ export interface BbChild {
   status: string;
   /** Since when its status stands. */
   since: string;
-  createdAt: number;
-  path: string | null;
-  /** A question to the person, a pin, a queued word: somebody still counts on the thread. */
-  wanted: boolean;
 }
 
 const PAGE = 200;
@@ -45,10 +31,6 @@ function childOf(t: Record<string, unknown>): BbChild | null {
     // Work beside the ended turn: the thread is not at rest.
     status: works ? "active" : String(t.status ?? ""),
     since: new Date(since ?? 0).toISOString(),
-    createdAt: time(t.createdAt),
-    path: typeof t.environmentPath === "string" ? t.environmentPath : null,
-    wanted:
-      !!t.hasPendingInteraction || !!t.pinnedAt || (!!t.queuedWork && t.queuedWork !== "none"),
   };
 }
 
@@ -60,8 +42,7 @@ export const atRest = (c: BbChild): boolean => c.status === "idle" || c.status =
 export async function childThreads(
   bin: string,
   parents: ReadonlySet<string>,
-): Promise<{ children: BbChild[]; living: Set<string> } | null> {
-  const living = new Set<string>();
+): Promise<BbChild[] | null> {
   const out = new Map<string, BbChild>();
   for (let n = 0; n < PAGES; n++) {
     const res = await bbRun(
@@ -82,116 +63,10 @@ export async function childThreads(
       return null;
     }
     for (const t of page) {
-      if (typeof t.id === "string" && !t.archivedAt && !t.deletedAt) living.add(t.id);
       const c = childOf(t);
       if (c && parents.has(c.parent)) out.set(c.id, c);
     }
-    if (page.length < PAGE) return { children: [...out.values()], living };
+    if (page.length < PAGE) return [...out.values()];
   }
   return null;
-}
-
-const KEEP_MS = 7 * 24 * 60 * 60_000;
-/** Clocks of one machine: the daemon's and bb's. */
-const SKEW_MS = 2_000;
-
-/** What this machine knows of the threads agents raised and of the seats behind them. */
-export interface Known {
-  /** The seats a thread's sessions held — id to graph; `sat` — one of them was seen in a case. */
-  seats: Record<string, { ids: Record<string, string>; at: number; sat?: boolean }>;
-  /** The threads whose agents raised others: their children are looked after once they are gone. */
-  leads: Record<string, { at: number }>;
-  /** The threads a raise command printed as made: by whose session, between that command's start
-   * and end (`from`, `to`); `at` — when the bridge was told. */
-  raised: Record<string, { parent: string; from: number; to: number; at: number }>;
-}
-const file = (authDir: string): string => join(seamRunDir(authDir), "orchestra-bb-spawns.json");
-const obj = <T>(v: unknown): Record<string, T> =>
-  v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, T>) : {};
-
-export function readKnown(authDir: string): Known {
-  let v: Record<string, unknown> = {};
-  try {
-    v = obj(JSON.parse(readFileSync(file(authDir), "utf8")));
-  } catch {
-    /* none yet */
-  }
-  return {
-    seats: obj(v.seats),
-    raised: obj(v.raised),
-    leads: obj(v.leads),
-  };
-}
-
-/** One change of the file; what a week has passed over goes. */
-export function changeKnown(authDir: string, act: (k: Known) => void, now = Date.now()): void {
-  try {
-    const k = readKnown(authDir);
-    const before = JSON.stringify(k);
-    for (const all of [k.seats, k.raised, k.leads])
-      for (const [t, x] of Object.entries<{ at: number }>(all))
-        if (now - x.at >= KEEP_MS) delete all[t];
-    act(k);
-    if (JSON.stringify(k) === before) return;
-    mkdirSync(seamRunDir(authDir), { recursive: true, mode: 0o700 });
-    const tmp = `${file(authDir)}.${randomUUID()}.tmp`;
-    writeFileSync(tmp, JSON.stringify(k) + "\n", { mode: 0o600 });
-    renameSync(tmp, file(authDir));
-  } catch (e) {
-    log(`the agents' bb spawns are not kept: ${(e as Error).message}`);
-  }
-}
-
-/** An agent of this thread is about to raise another by its own command. */
-export const noteLead = (authDir: string, thread: string, now = Date.now()): void =>
-  changeKnown(
-    authDir,
-    (k) => {
-      k.leads[thread] = { at: now };
-    },
-    now,
-  );
-
-/** What a raise command of the thread's agent proved: these are the threads it printed as made,
- * between the command's `from` and `to`. */
-export function noteRaised(
-  authDir: string,
-  thread: string,
-  ids: readonly string[],
-  from: number,
-  to: number,
-  now = Date.now(),
-): void {
-  changeKnown(
-    authDir,
-    (k) => {
-      for (const id of ids) k.raised[id] = { parent: thread, from, to, at: now };
-    },
-    now,
-  );
-}
-
-/** Whether a thread is the agent's own: a command of its parent's session printed its id, and bb
- * made the thread between that command's start and end. All else is a person's. */
-export const agentsOwn = (k: Known, c: BbChild): boolean => {
-  const r = k.raised[c.id];
-  return (
-    !!r && r.parent === c.parent && c.createdAt >= r.from - SKEW_MS && c.createdAt <= r.to + SKEW_MS
-  );
-};
-
-/** The seats these threads' live sessions stand now. */
-export function noteSeats(
-  k: Known,
-  holders: readonly SeatHolder[],
-  of: ReadonlySet<string>,
-  now = Date.now(),
-): void {
-  for (const h of holders) {
-    if (!h.thread || !of.has(h.thread) || !h.seats.length) continue;
-    const seat = (k.seats[h.thread] ??= { ids: {}, at: now });
-    for (const [n, id] of (h.ids ?? []).entries()) if (id) seat.ids[id] = h.realms?.[n] ?? "";
-    // Hourly: the file is not rewritten each tact for a session that only goes on.
-    if (now - seat.at > 60 * 60_000) seat.at = now;
-  }
 }
