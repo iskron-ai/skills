@@ -68,6 +68,13 @@ export const APP_DIR = `${PRODUCT[0].toUpperCase()}${PRODUCT.slice(1)}`;
 
 /** Плагин Claude Code и Codex: `<имя>@<маркетплейс>`; имя MCP-записи — то же имя продукта. */
 export const PLUGIN_NAME = PRODUCT;
+/**
+ * Плагины BB этой поставки: нынешний и прежнее имя (до 8.39.0). Для BB это разные плагины, и вдвоём
+ * они будят тред дважды; поставка без прежнего имени называет один.
+ */
+export const BB_PLUGINS: readonly string[] = [PRODUCT, `${PRODUCT}-wakeup`];
+/** Пакет плагина dsh поставки, каким его называет профиль. */
+export const DSH_PLUGIN = `@${PRODUCT}/dsh-plugin`;
 /** Запись моста-спутника субагента: `<префикс>-<роль>`. */
 export const SUB_ENTRY_PREFIX = `${PRODUCT}-sub`;
 /** Запись MCP, ведущая к этой поставке, — по имени или команде (doctor). */

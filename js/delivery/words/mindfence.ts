@@ -9,6 +9,8 @@ export interface MindFenceWords {
   refuseOracleWrite: (tier: DelegatedTier) => string;
   guardOracle: (toolName: string, tier: DelegatedTier) => string;
   refuseCompanionPromptWrite: (toolName: string) => string;
+  /** The Secretary's call is free text: the bridge cannot tell a read from a write, so all is closed. */
+  refuseCollab: (toolName: string, tier: DelegatedTier) => string;
 }
 
 const ruTier = (tier: DelegatedTier): string =>
@@ -27,6 +29,8 @@ export const MIND_FENCE: Readonly<Record<Lang, MindFenceWords>> = {
       `ОГРАДА ОРАКУЛА (mind): делегированная сессия (${ruTier(tier)}) имеет доступ к личной памяти mind только на чтение; пишущий инструмент ${toolName} в mind механически закрыт.`,
     refuseCompanionPromptWrite: (toolName) =>
       `Отказано (защита промта Спутника): системный промт и указания Спутнику (attrs.slice="companion") в личном графе mind ставит только сам человек (в настройках /me/companion или командой /prompt в Telegram); запись и правка через ${toolName} для агентов и посредников закрыты.`,
+    refuseCollab: (toolName, tier) =>
+      `Отказано (ограда личной памяти): делегированной сессии (${ruTier(tier)}) ${toolName} по личному графу mind закрыт целиком, и чтение тоже: просьбу словами мост не может отличить от записи. Обращение не отправлено, ничего не записано. Нужное из личных дел спроси у вызвавшего агента.`,
   },
   en: {
     refuseWrite: (toolName, tier) =>
@@ -37,5 +41,7 @@ export const MIND_FENCE: Readonly<Record<Lang, MindFenceWords>> = {
       `ORACLE GUARD (mind): delegated session (${enTier(tier)}) has read-only access to personal mind; write tool ${toolName} on mind is mechanically closed.`,
     refuseCompanionPromptWrite: (toolName) =>
       `Refused (Companion prompt protection): Companion instructions (attrs.slice="companion") in personal mind can only be set directly by the human (at /me/companion or via /prompt in Telegram); writing or editing via ${toolName} is mechanically closed for agents and mediators.`,
+    refuseCollab: (toolName, tier) =>
+      `Refused (personal memory fence): for a delegated session (${enTier(tier)}) ${toolName} on the personal mind graph is closed whole, reads included: the bridge cannot tell a request in words from a write. Nothing was sent or written. Ask your caller for what you need from the personal cases.`,
   },
 };

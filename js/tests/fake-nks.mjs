@@ -1713,6 +1713,9 @@ export async function startFakeNks(opts = {}) {
         const result = typeof handler === "function" ? await handler(msg, st) : handler;
         return fixtureReply(res, { jsonrpc: "2.0", id: msg.id, result }, extra);
       }
+      // The same reply set after the start (st.callReply(name) → result | null).
+      const later = msg.method === "tools/call" ? st.callReply?.(msg.params?.name) : null;
+      if (later) return fixtureReply(res, { jsonrpc: "2.0", id: msg.id, result: later }, extra);
       // A test-supplied JSON-RPC error for a named tool, by the same leg.
       if (msg.method === "tools/call" && opts.callErrors?.[msg.params?.name]) {
         return fixtureReply(

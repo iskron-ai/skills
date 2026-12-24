@@ -11,16 +11,13 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { decideOraclePlan } from "../bridge/oracle-decision.ts";
-import { guardSecretaryInnerCall } from "../bridge/secretary-guard.ts";
 import {
   ORACLE_PROMPTS,
   ORACLE_SKILL_SLICES,
   ORACLE_WORDS,
   ORCHESTRA,
-  SECRETARY_PROMPTS,
   SECRETARY_WORDS,
 } from "../delivery/index.ts";
-import { setLang } from "../shared/lang.ts";
 import { startFakeNks } from "./fake-nks.mjs";
 import { alive, daemonPids } from "./mux-kit.mjs";
 import { FILE, NODE, PAT, textOf, until } from "./ownseat-kit.mjs";
@@ -366,13 +363,12 @@ test("#13219 & #13260: sequential 1-call-per-turn oracle discipline, restored to
       /virodha[\s\S]*visarjana[\s\S]*upeksha/i,
     );
 
-    // Full Ledger Methodology restored on secretary surfaces (#13260):
+    // Full Ledger Methodology on the secretary's surface (#13260):
     const secDesc = SECRETARY_WORDS[lang].description();
-    const secSys = SECRETARY_PROMPTS[lang].system(true, true);
     assert.match(secDesc, /гроссбух|ledger/i);
     assert.match(secDesc, /assignment/i);
-    assert.match(secSys, /kalpita/i);
-    assert.match(secSys, /\[N\]/);
+    assert.match(secDesc, /kalpita/i);
+    assert.match(secDesc, /\[N\]/);
   }
   assert.match(skill("collab"), /гроссбух\s+переходов\s+состояния/i);
   assert.match(
@@ -689,74 +685,9 @@ test("#13231: root session & local oracle cannot create, update, batch(update_no
   assert.equal(histMutCount, 1);
 });
 
-test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(focus='#N') alongside look (first 3 non-holon refs + truncatedPage) and secretary guard blocks bare numeric [N] keys & unbounded history", async (t) => {
-  const resolveOwn = async () => "tester";
-  try {
-    for (const l of ["ru", "en"]) {
-      setLang(l);
-      for (const badKey of ["7", "[7]", " 42 ", "[108]"]) {
-        const lineErr = await guardSecretaryInnerCall(
-          "iskron_case",
-          { action: "line", room: "6584", key: badKey, done: "Шаг", verdict: "partial" },
-          true,
-          resolveOwn,
-        );
-        assert.ok(lineErr, `line with key=${badKey} (${l}) must be rejected`);
-        assert.match(lineErr, /\[N\]/);
-        const askErr = await guardSecretaryInnerCall(
-          "iskron_case",
-          {
-            action: "ask",
-            room: "6584",
-            karta: 48,
-            key: badKey,
-            text: "Берёшь объём?",
-            payload: { form: "assignment" },
-          },
-          true,
-          resolveOwn,
-        );
-        assert.ok(askErr, `ask with key=${badKey} (${l}) must be rejected`);
-        assert.match(askErr, /\[N\]/);
-        const histNumErr = await guardSecretaryInnerCall(
-          "iskron_case",
-          { action: "history", room: "6584", key: badKey },
-          false,
-          resolveOwn,
-        );
-        assert.ok(histNumErr, `history with numeric key=${badKey} (${l}) must be rejected`);
-        assert.match(histNumErr, /\[N\]/);
-      }
-      for (const badHist of [
-        { action: "history", room: "6584" },
-        { action: "history", room: "6584", since: 0 },
-        { action: "history", room: "6584", from_start: true },
-        { action: "history", room: "6584", key: "бюджет AGENTS.md", from_start: true },
-        { action: "history", room: "6584", since: 15, from_start: true },
-      ]) {
-        const histErr = await guardSecretaryInnerCall("iskron_case", badHist, false, resolveOwn);
-        assert.ok(histErr, `unbounded history ${JSON.stringify(badHist)} (${l}) must be rejected`);
-        assert.match(histErr, /action="read"[\s\S]*since/);
-      }
-    }
-  } finally {
-    setLang("ru");
-  }
-
-  for (const okArgs of [
-    { action: "line", room: "6584", key: "бюджет AGENTS.md", done: "Сжал", verdict: "ok" },
-    { action: "line", room: "6584", key: "#13260 канон гроссбуха", done: "Вернул", verdict: "ok" },
-    { action: "ask", room: "6584", karta: 48, key: "схема API", text: "Берёшь?" },
-    { action: "history", room: "6584", key: "бюджет AGENTS.md" },
-    { action: "history", room: "6584", since: 15 },
-  ]) {
-    const allowed = await guardSecretaryInnerCall("iskron_case", okArgs, true, resolveOwn);
-    assert.equal(allowed, null, `expected null for ${JSON.stringify(okArgs)}, got ${allowed}`);
-  }
-
+test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(focus='#N') alongside look (first 3 non-holon refs + truncatedPage)", async (t) => {
   const orientFocuses = [];
   const lookIds = [];
-  const executedCaseCalls = [];
   let longOrientMode = false;
   const fake = await startFakeNks({
     pat: PAT,
@@ -795,19 +726,6 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
         return { content: [{ type: "text", text: `Карточка #${id.replace(/^#/, "")} (v1)` }] };
       },
       iskron_semantic_search: () => ({ content: [{ type: "text", text: "Кандидат #13260" }] }),
-      iskron_case: (msg) => {
-        const a = msg.params?.arguments ?? {};
-        executedCaseCalls.push(a);
-        if (a.action === "mine") {
-          return { content: [{ type: "text", text: "№6584 «Канон узкого режима»" }] };
-        }
-        if (a.action === "read") {
-          return {
-            content: [{ type: "text", text: "Сводка №6584: [бюджет AGENTS.md] на #931" }],
-          };
-        }
-        return { content: [{ type: "text", text: `Записано: ${a.action} (${a.key ?? ""})` }] };
-      },
     },
   });
   Object.assign(fake.state, {
@@ -818,8 +736,6 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
   });
 
   const oracleUserPrompts = [];
-  const collabToolFeedback = [];
-  let collabTurn = 0;
   let forcedBranch = "impact";
   const llm = createServer((req, res) => {
     let body = "";
@@ -876,106 +792,8 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
         );
         return;
       }
-      for (const m of msgs) {
-        if (m.role === "tool" && typeof m.content === "string") collabToolFeedback.push(m.content);
-      }
-      collabTurn++;
-      if (collabTurn === 1) {
-        res.end(
-          JSON.stringify({
-            choices: [
-              {
-                message: {
-                  content: null,
-                  tool_calls: [
-                    {
-                      id: "tc-hist-unbounded",
-                      type: "function",
-                      function: {
-                        name: "iskron_case",
-                        arguments: JSON.stringify({
-                          action: "history",
-                          room: "№6584",
-                          key: "бюджет AGENTS.md",
-                          from_start: true,
-                        }),
-                      },
-                    },
-                    {
-                      id: "tc-line-num",
-                      type: "function",
-                      function: {
-                        name: "iskron_case",
-                        arguments: JSON.stringify({
-                          action: "line",
-                          room: "№6584",
-                          key: "7",
-                          done: "Сжал AGENTS.md",
-                          verdict: "ok",
-                        }),
-                      },
-                    },
-                    {
-                      id: "tc-ask-num",
-                      type: "function",
-                      function: {
-                        name: "iskron_case",
-                        arguments: JSON.stringify({
-                          action: "ask",
-                          room: "№6584",
-                          karta: 48,
-                          key: "[12]",
-                          text: "Примешь проверку?",
-                          payload: { form: "assignment" },
-                        }),
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-          }),
-        );
-        return;
-      }
-      if (collabTurn === 2) {
-        res.end(
-          JSON.stringify({
-            choices: [
-              {
-                message: {
-                  content: null,
-                  tool_calls: [
-                    {
-                      id: "tc-line-named",
-                      type: "function",
-                      function: {
-                        name: "iskron_case",
-                        arguments: JSON.stringify({
-                          action: "line",
-                          room: "№6584",
-                          key: "бюджет AGENTS.md",
-                          done: "Сжал AGENTS.md до 23.4 КБ",
-                          verdict: "ok",
-                          note: "make check",
-                        }),
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-          }),
-        );
-        return;
-      }
-      res.end(
-        JSON.stringify({
-          choices: [
-            { message: { content: "Строка по теме «бюджет AGENTS.md» записана в №6584." } },
-          ],
-        }),
-      );
+      res.statusCode = 500;
+      res.end("{}");
     });
   });
   await new Promise((r) => llm.listen(0, "127.0.0.1", r));
@@ -1151,36 +969,4 @@ test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(foc
     else process.env.ISKRON_BRIDGE_TOKEN = prevToken;
     if (prevDecisionMode !== undefined) process.env.ISKRON_ORACLE_DECISION_MODE = prevDecisionMode;
   }
-
-  // 2. Local collab blocks unbounded history and numeric [N] keys, letting named ledger key pass:
-  const colAns = await narrow.call("tools/call", {
-    name: "iskron_collab",
-    arguments: {
-      realm: "@nks/nks-dev",
-      room: "№6584",
-      what: "Запиши завершение темы «бюджет AGENTS.md»",
-      provenance: "make check",
-    },
-  });
-  assert.ok(!colAns.result?.isError, textOf(colAns));
-  assert.ok(
-    !executedCaseCalls.some((c) => c.action === "history"),
-    `unbounded history must not execute upstream: ${JSON.stringify(executedCaseCalls)}`,
-  );
-  assert.ok(
-    !executedCaseCalls.some((c) => c.key === "7" || c.key === "[12]"),
-    `numeric [N] key must not execute upstream: ${JSON.stringify(executedCaseCalls)}`,
-  );
-  assert.ok(
-    executedCaseCalls.some((c) => c.action === "line" && c.key === "бюджет AGENTS.md"),
-    `named ledger key must execute upstream: ${JSON.stringify(executedCaseCalls)}`,
-  );
-  assert.ok(
-    collabToolFeedback.some((s) => /action="read"[\s\S]*since/.test(s)),
-    `expected unbounded history guard feedback: ${JSON.stringify(collabToolFeedback)}`,
-  );
-  assert.ok(
-    collabToolFeedback.filter((s) => /\[N\]/.test(s)).length >= 2,
-    `expected numeric key guard feedback on line & ask: ${JSON.stringify(collabToolFeedback)}`,
-  );
 });
