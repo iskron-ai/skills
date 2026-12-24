@@ -50,3 +50,24 @@ test("only an unanswered invitation to the call's seat holds the share", () => {
   );
   assert.equal(share([e(1, "invite", { to_karta_node_id: role })]), false);
 });
+
+test("another seat continues the line, but a platform progress does not (#14725)", () => {
+  for (const verdict of ["partial", "ok"]) {
+    const later = { ...progress(2, "k1", verdict), author_standing_id: "other" };
+    assert.equal(share([progress(1, "k1", "partial"), later]), false);
+  }
+  assert.equal(
+    share([progress(1, "k1", "partial"), { ...progress(2, "k1", "ok"), author_standing_id: null }]),
+    true,
+  );
+});
+
+test("an answer from another seat satisfies a role's ask (#14725)", () => {
+  assert.equal(
+    share([
+      e(1, "ask", { author_standing_id: "other", to_karta_node_id: role }),
+      e(2, "answer", { author_standing_id: "other", in_reply_to: 1 }),
+    ]),
+    false,
+  );
+});

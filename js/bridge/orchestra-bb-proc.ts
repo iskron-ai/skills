@@ -9,6 +9,7 @@ import {
   bbRun,
   type BbSpec,
 } from "./orchestra-bb.ts";
+import { bbHasSatellite } from "./orchestra-bb-satellites.ts";
 import { spawnThread } from "./orchestra-bb-spawn.ts";
 import { bbTitle } from "./orchestra-bb-title.ts";
 import { bearBy } from "./orchestra-birth.ts";
@@ -16,6 +17,7 @@ import type { Launcher } from "./orchestra-launcher-types.ts";
 import { freshLife } from "./orchestra-own-slept.ts";
 import type { LaunchPass, ReturnPass } from "./orchestra-pass.ts";
 import { homeLine, homeOf } from "./orchestra-raise-gates.ts";
+import type { SeatHolder } from "./orchestra-reap-held.ts";
 import { readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
 import { rememberRuns } from "./orchestra-runs-delta.ts";
 import { unlaunched } from "./orchestra-unlaunched.ts";
@@ -209,7 +211,11 @@ async function archiveThread(bin: string, id: string): Promise<boolean> {
   return r.code === 0 || BB_ARCHIVED_OR_GONE_RE.test(`${r.err}\n${r.out}`);
 }
 
-export async function observeBb(r: Run, now = Date.now()): Promise<boolean> {
+export async function observeBb(
+  r: Run,
+  now = Date.now(),
+  holders?: () => SeatHolder[],
+): Promise<boolean> {
   const b = r.bb;
   if (!b?.thread || b.exit) return false;
   const bin = bbBin(b.bin);
@@ -264,6 +270,7 @@ export async function observeBb(r: Run, now = Date.now()): Promise<boolean> {
     !Number.isFinite(dispatchedMs) ||
     now - dispatchedMs >= STARTUP_GRACE_MS;
   if (!settled) return false;
+  if (bbHasSatellite(r, holders)) return false;
   if (!(await stopRuntime(bin, b.thread))) return false;
   return finish("completed", "0");
 }
