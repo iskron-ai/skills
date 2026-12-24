@@ -76,6 +76,20 @@ async function scene(t, thread, run, cache) {
 
 const wide = JSON.stringify({ asked_at: 1, tools: TOOLS });
 
+/** What a session's model request offers of the delivery, as OpenCode builds it: the code mode
+ * catalog is one for all sessions, the direct tools pass the request's hook. */
+async function offered(rec, sessionID, hook = "context") {
+  const all = [...rec.tools().values()].filter((x) => x.name.startsWith("iskron_"));
+  const direct = all.filter((x) => x.options?.codemode === false);
+  const tools = { execute: {}, ...Object.fromEntries(direct.map((x) => [x.name, {}])) };
+  const req = { sessionID, system: [], messages: [], tools, options: {} };
+  for (const cb of rec.hooks[hook] ?? []) await cb(req);
+  assert.ok(req.tools.execute, "another tool of the request stays");
+  const listed = all.filter((x) => !direct.includes(x)).map((x) => x.name);
+  return [...listed, ...Object.keys(req.tools).filter((n) => n !== "execute")].sort();
+}
+const THREE = ["iskron_collab", "iskron_oracle", "iskron_stand"];
+
 for (const [what, run] of [
   ["by its thread", { state: "launched", bb: { thread: "thr_one" } }],
   ["before the thread id is written", { state: "preparing", bb: {} }],
@@ -97,6 +111,11 @@ for (const [what, run] of [
     await rec.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931", name: "r" }, "root");
     await rec.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931" }, "child");
     assert.ok(await rec.call("iskron_look", LOOK, "child"), "the child reads by its satellite");
+    assert.deepEqual(await offered(rec, "root"), THREE, "the root is offered its three alone");
+    assert.deepEqual(await offered(rec, "root", "compaction"), THREE);
+    const child = await offered(rec, "child");
+    for (const s of ["look", "orient", "search", "semantic_search", "history", "case", "channel"])
+      assert.ok(child.includes(`iskron_${s}`), `the child is offered ${s}`);
     assert.equal(readFileSync(file, "utf8"), wide, "the machine's cache as it was");
     assert.equal(process.env.ISKRON_DEV_ORACLE, undefined, "nothing for the thread's shell");
     assert.equal(process.env.ISKRON_BRIDGE_CAPABILITIES, undefined);
@@ -110,5 +129,8 @@ test("a neighbour thread in the same tree stays broad and keeps its cache", asyn
   await until(() => rec.tools().has("iskron_add_vimarsha"), "the server's list");
   assert.ok(!rec.tools().has("iskron_oracle"));
   assert.ok(await rec.call("iskron_look", LOOK, "root"));
+  const names = await offered(rec, "root");
+  for (const t of TOOLS) assert.ok(names.includes(t.name), `${t.name} is offered as before`);
+  assert.equal(rec.tools().get("iskron_case").options?.codemode, undefined);
   await until(() => existsSync(file), "the cache");
 });

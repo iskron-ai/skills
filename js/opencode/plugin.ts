@@ -19,7 +19,7 @@ import { setupChannel } from "./channel.ts";
 import { setupCommands } from "./commands.ts";
 import { createCompaction } from "./compaction.ts";
 import { setupContextGate } from "./context-gate.ts";
-import { directWord, readsHidden, standDirect } from "./direct.ts";
+import { directWord, hideFromRoot, readsHidden, standDirect } from "./direct.ts";
 import { idleHalf, type Listed } from "./half.ts";
 import { createHalts } from "./halts.ts";
 import { createHookContext } from "./hook-context.ts";
@@ -276,6 +276,7 @@ async function setup(ctx: Context): Promise<() => Promise<void>> {
         if (stops.halted(sid) && st.channelTurn(sid, req.messages)) throw Error(W.haltedTurn(sid));
         if (hook === "context" && !stops.halted(sid)) st.turnStarted(sid, req.messages);
         annotate(req, (s) => half.leadOf(s));
+        await hideFromRoot(sid, req.tools, rootOf, capsOf);
         if (hook === "compaction") {
           await armCompaction(half.bridgeOf(sid));
           hookContext.compact(sid);
