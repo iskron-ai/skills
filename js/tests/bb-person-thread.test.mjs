@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { wakesSeat } from "../bridge/dshpark.ts";
+import { ownPidAlive } from "../shared/seam-entrance.ts";
 import { bbEnv, count, tellRecorder } from "./bb-tell-kit.mjs";
 import {
   closed,
@@ -17,10 +18,12 @@ import {
   DEATH_MS,
   delay,
   journalOf,
+  startDaemon,
   stood,
   waitFor,
   withFake,
 } from "./lifeend-kit.mjs";
+import { status } from "./status-kit.mjs";
 
 const NAME = "bb-own";
 const KEY = `${NAME}--931--_nks_nks-dev`;
@@ -184,6 +187,35 @@ for (const mux of [false, true])
       { mux },
     );
   });
+
+test("a new daemon keeps the parked seat's own server", async () => {
+  await thread(async ({ dir, fake, held, unload, first }) => {
+    await unload(first);
+    await waitFor("the park", () => /parked seat/.test(journalOf(dir)));
+    const former = daemonPids(dir).at(-1);
+    process.kill(former, "SIGTERM");
+    await waitFor("the seat let go", () => held().length === 0);
+    await waitFor("the former daemon gone", () => !ownPidAlive(former));
+    // Raised by hand, with another default server — no thin bridge names the fake to it: the
+    // park comes back under the parking session's server, not under the daemon's own.
+    const daemon = startDaemon(dir, { ISKRON_BRIDGE_URL: "http://127.0.0.1:9/mcp" });
+    try {
+      await waitFor("the seat held anew", () => held().length === 1).catch((e) => {
+        throw new Error(`${e.message}\n${journalOf(dir)}`);
+      });
+      const r = status(dir, ["--json"]);
+      assert.equal(r.status, 0, r.stderr);
+      const snapshot = JSON.parse(r.stdout);
+      assert.equal(snapshot.daemon.pid, daemon.proc.pid, "the daemon that answered is this one");
+      const parked = snapshot.sessions.filter((s) => s.harness === "parked");
+      assert.equal(parked.length, 1, JSON.stringify(snapshot.sessions));
+      assert.equal(parked[0].server, fake.mcpUrl, "the park is held under its own session's server");
+    } finally {
+      daemon.proc.kill("SIGKILL");
+      await daemon.gone();
+    }
+  });
+});
 
 test("an archived thread's seat ends: no wake, no holder", async () => {
   await thread(

@@ -127,13 +127,13 @@ function archived(out: string): boolean {
 }
 
 /** The thread parks: its row goes to disk. */
-export function threadPark(at: Omit<ThreadRow, "cwd" | "env">): Person {
+export function threadPark(at: Omit<ThreadRow, "cwd" | "env" | "server">): Person {
   const env: Record<string, string> = {};
   for (const k of [BB_THREAD_ENV, BB_CLI_ENV, BB_SERVER_URL_ENV, BB_HOST_DAEMON_PORT_ENV]) {
     const v = envOf(k);
     if (v) env[k] = v;
   }
-  const row: ThreadRow = { ...at, cwd: sessionCwd(), env };
+  const row: ThreadRow = { ...at, cwd: sessionCwd(), env, server: CFG.serverUrl };
   writeRows([...readRows().filter((r) => r.key !== row.key), row]);
   return personOf(row);
 }
@@ -152,7 +152,8 @@ export function takeParkedThreads(cfg: Config): void {
     }
     const origin = { env: row.env, cwd: row.cwd, pid: 0, path: "" };
     runIn(newScope(`parked-${row.key}`, origin, isSessionEnvKey), () => {
-      setConfig(cfg);
+      // The parking session's server, not the daemon's: the stop order and the hold record go by it.
+      setConfig({ ...cfg, serverUrl: row.server });
       noteHarnessSession(rec.session); // the channel stays its session's: the end names it (endreport.ts)
       const person = personOf(row);
       const waited = spooledFrames(spoolFilePathOf(CFG.authDir, row.key)).filter((f) =>

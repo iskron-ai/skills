@@ -19,6 +19,8 @@ export interface ThreadRow {
   thread: string;
   cwd: string;
   env: Record<string, string>;
+  /** The MCP server of the session that parked the seat: a later daemon takes it under this one, not under its own. */
+  server: string;
 }
 
 const rowsPath = (): string => join(seamRunDir(CFG.authDir), "bb-parks.json");
