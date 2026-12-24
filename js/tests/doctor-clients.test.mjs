@@ -11,6 +11,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -331,22 +332,35 @@ test("a broken hooks file of a plugin is unread, not connected or merely lacking
   assert.ok(all.antigravity.reason.includes(agy), all.antigravity.reason);
 });
 
-test("BB: a log left without its index is unread, and no index is made beside it", async (t) => {
+test("BB broken off: whatever is left of the log's index, nothing is written", async (t) => {
   if (noWin || !sqlite) return t.skip("no stub programs or no node:sqlite here");
-  const m = machine();
-  const db = bbBase(m, [["iskron", 1]]);
-  const base = join(m.home, ".bb", "bb.db");
-  const left = join(m.home, "left");
-  mkdirSync(left);
-  for (const f of ["bb.db", "bb.db-wal"]) cpSync(join(m.home, ".bb", f), join(left, f));
-  db.close();
-  rmSync(join(m.home, ".bb"), { recursive: true });
-  cpSync(left, join(m.home, ".bb"), { recursive: true });
-  const before = files(join(m.home, ".bb"));
-  const { bb } = await rows(m);
-  assert.deepEqual(files(join(m.home, ".bb")), before, "nothing appears beside the base");
-  assert.equal(bb.state, "unread");
-  assert.ok(bb.reason.includes(base), bb.reason);
+  const names = ["bb.db", "bb.db-wal", "bb.db-shm"];
+  const bytes = (m) =>
+    readdirSync(join(m.home, ".bb"))
+      .sort()
+      .map((f) => [f, readFileSync(join(m.home, ".bb", f)).toString("base64")]);
+  for (const [left, state] of [
+    ["none", "unread"],
+    ["empty", "connected"],
+    ["garbage", "connected"],
+    ["whole", "connected"],
+  ]) {
+    const live = machine();
+    const db = bbBase(live, [["iskron", 1]]);
+    const m = machine();
+    for (const f of names) m.put(`.bb/${f}`, "");
+    for (const f of names) cpSync(join(live.home, ".bb", f), join(m.home, ".bb", f));
+    db.close();
+    const shm = join(m.home, ".bb", "bb.db-shm");
+    if (left === "none") rmSync(shm);
+    if (left === "empty") writeFileSync(shm, "");
+    if (left === "garbage") writeFileSync(shm, Buffer.alloc(32768, 7));
+    const before = bytes(m);
+    const { bb } = await rows(m);
+    assert.deepEqual(bytes(m), before, `index ${left}: nothing is written beside the base`);
+    assert.equal(bb.state, state, `index ${left}`);
+    if (state === "unread") assert.ok(bb.reason.includes(join(m.home, ".bb", "bb.db")), bb.reason);
+  }
 });
 
 test("BB: rows still in the log of a running BB are seen; two plugins double", async (t) => {

@@ -2,8 +2,8 @@
 // the `plugins` table of <data dir>/bb.db and nowhere else on disk: a plugin's own directory stays
 // after its removal (observed on bb 0.52.0). The base is opened read-only. With a write-ahead log
 // beside it BB runs or broke off, and the log has the latest rows; without one the file is whole and
-// is opened as immutable, so that SQLite makes no file of its own next to it. A log without its
-// index (-shm) is not read: SQLite would make the index even for a read-only connection.
+// is opened as immutable, so that SQLite makes no file of its own next to it. The log's
+// index (-shm) SQLite would make or mend even for a read-only connection: readonly_shm forbids it.
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -33,8 +33,7 @@ function rows(file: string): Row[] {
     const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
     const url = pathToFileURL(file);
     const logged = (statSync(`${file}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0;
-    if (!logged) url.searchParams.set("immutable", "1");
-    else if (!existsSync(`${file}-shm`)) throw new Error("a log without its index");
+    url.searchParams.set(logged ? "readonly_shm" : "immutable", "1");
     const db = new DatabaseSync(url, { readOnly: true });
     try {
       const marks = BB_PLUGINS.map(() => "?").join(", ");
