@@ -8,9 +8,7 @@
 // (`pi --session`, `claude --resume`; orchestra-headless-run.ts, #12904).
 import { caseRealm } from "../delivery/case-label.ts";
 import { ORCHESTRA } from "../delivery/index.ts";
-import { devOracleCapabilities } from "../shared/dev-oracle.ts";
 import { words } from "../shared/lang.ts";
-import { narrowBriefMode } from "../shared/mediator-lifecycle.ts";
 import { parkGone, parkToContinuation, seatWordsOf } from "./dshparkend.ts";
 import { continueOpenCode } from "./exec-continue.ts";
 import { archiveEndedBb, wakeBb } from "./orchestra-bb-proc.ts";
@@ -32,6 +30,7 @@ import { passOn, type ReturnPass } from "./orchestra-pass.ts";
 import { homeLine } from "./orchestra-raise-gates.ts";
 import { resolveInvite } from "./orchestra-resolve.ts";
 import { roleRefusal } from "./orchestra-role.ts";
+import { runBriefMode } from "./orchestra-run-mode.ts";
 import { readRuns, type Run, runIdentity } from "./orchestra-runs.ts";
 import { sessionSleepable } from "./orchestra-sleepable.ts";
 import { wakeFailed } from "./orchestra-wake-fail.ts";
@@ -460,7 +459,7 @@ async function stepSleeps(
         out.push(w().leadRow(r.realm, r.room, r.invite, r.why));
         continue;
       }
-      const narrow = narrowBriefMode(devOracleCapabilities(r.worktree, authDir));
+      const narrow = runBriefMode(r, authDir);
       const room = caseRealm(`№${r.room}`, r.realm);
       const cont =
         wakeN !== null
