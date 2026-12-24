@@ -45,6 +45,7 @@ var PRODUCT = "iskron";
 var UPPER = PRODUCT.toUpperCase();
 var ENV_PREFIX = `${UPPER}_`;
 var envName = (suffix) => `${ENV_PREFIX}${suffix}`;
+var SHARED_SERVER_ENV = envName("SHARED_SERVER");
 var BRIDGE_NAME = `${PRODUCT}-bridge`;
 var HOME_DIR = `.${BRIDGE_NAME}`;
 var HOME_BRIDGE_FILE = `${BRIDGE_NAME}.mjs`;
@@ -55,6 +56,8 @@ var PI_EXTENSION_FILE = `${PRODUCT}.js`;
 var RUN_MARK_KEY = `${PRODUCT}_run`;
 var PLUGIN_COPY_FILE = `${PRODUCT}.js`;
 var APP_DIR = `${PRODUCT[0].toUpperCase()}${PRODUCT.slice(1)}`;
+var BB_PLUGINS = [PRODUCT, `${PRODUCT}-wakeup`];
+var DSH_PLUGIN = `@${PRODUCT}/dsh-plugin`;
 var SUB_ENTRY_PREFIX = `${PRODUCT}-sub`;
 var CLIENTS = {
   opencode: `opencode-${PRODUCT}`,
@@ -113,6 +116,7 @@ var STANDING_CAPABILITY = `${PRODUCT}/standing`;
 var HINTS_KEY = `${PRODUCT}/hints`;
 var DONE_KEY = `${PRODUCT}/done`;
 var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
+var COLLAB_KEY = `${PRODUCT}/collab`;
 
 // js/shared/agy-transcript.ts
 var STAND_TOOL = `${TOOL_PREFIX}stand`;
@@ -1421,7 +1425,7 @@ function sendHook(socketPath, cwd, build, req, timeoutMs) {
 }
 
 // js/delivery/version.ts
-var VERSION = "8.42.0";
+var VERSION = "8.43.0";
 
 // js/cli/agy-hook.ts
 var SOCKET_TIMEOUT_MS = Number(process.env[envName("AGY_HOOK_TIMEOUT_MS")]) || 300;

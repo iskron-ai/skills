@@ -1,5 +1,37 @@
 # Changelog
 
+## [8.43.0](https://github.com/iskron-ai/skills/compare/v8.42.0...v8.43.0) (2026-12-24)
+
+
+### Features
+
+* **bb:** кадр в треде BB — строкой-подписью, полный текст — только модели ([#1165](https://github.com/iskron-ai/skills/issues/1165)) ([f413b81](https://github.com/iskron-ai/skills/commit/f413b8122e5eb53e6e224c909574e581a8c605d4))
+* **bridge,bb:** место агента принадлежит беседе, а не процессу ([#1173](https://github.com/iskron-ai/skills/issues/1173)) ([1990d29](https://github.com/iskron-ai/skills/commit/1990d29eb1956dc491f00fc2bdd164a7be1d8420))
+* **bridge,opencode,pi:** правила доходят до каждой сессии папки, промах узнавания виден, у подачи есть след ([#1167](https://github.com/iskron-ai/skills/issues/1167)) ([c0dc5d5](https://github.com/iskron-ai/skills/commit/c0dc5d53bc84a5d8fe19ce018d6a3d6547e9103f))
+* **bridge,pi,opencode:** закрепить oracle,collab за одним запуском bb ([#1153](https://github.com/iskron-ai/skills/issues/1153)) ([ea41c76](https://github.com/iskron-ai/skills/commit/ea41c7626eb0016a6550255f9d62462f3c060587))
+* **bridge,skills:** личная запись одной машины подаётся агенту только на ней ([#1163](https://github.com/iskron-ai/skills/issues/1163)) ([702d599](https://github.com/iskron-ai/skills/commit/702d599736ae3455de07cae32ecbd7824745f5d6))
+* **bridge,skills:** мост показывает ведущему вставшие дочерние единицы, дочернее дело будит спящий запуск ([#1166](https://github.com/iskron-ai/skills/issues/1166)) ([f9e6e94](https://github.com/iskron-ai/skills/commit/f9e6e946fef621bf9934fd907b8b163be2f79854))
+* **bridge,skills:** поднятые агенты работают без подтверждений по одному шагу человека ([#1171](https://github.com/iskron-ai/skills/issues/1171)) ([2a414b9](https://github.com/iskron-ai/skills/commit/2a414b9852d98f2ee36f3a9090b06c33ec6d0bc0))
+* **bridge:** doctor сводит всех клиентов машины строкой на каждого и данными по --json ([#1160](https://github.com/iskron-ai/skills/issues/1160)) ([6a17dd6](https://github.com/iskron-ai/skills/commit/6a17dd6e32ee458530cd6a22fa81e9853c5f299e))
+* **bridge:** выборка правил контура просит у графа только собственные записи (membership=own) ([#1172](https://github.com/iskron-ai/skills/issues/1172)) ([bb24f88](https://github.com/iskron-ai/skills/commit/bb24f8881e78c599c72744b20a75b00e6e3152e2))
+* **bridge:** кадр в ленте человека — одной строкой-подписью, модели — весь текст (№6999) ([#1162](https://github.com/iskron-ai/skills/issues/1162)) ([18ebee9](https://github.com/iskron-ai/skills/commit/18ebee9d83cc94cc17329c6edbbb75cf92444b22))
+
+
+### Bug Fixes
+
+* **bridge,bb:** открытый человеком тред OpenCode или pi в BB не глохнет после выгрузки — место держит и будит демон ([#1161](https://github.com/iskron-ai/skills/issues/1161)) ([550c8a7](https://github.com/iskron-ai/skills/commit/550c8a7635de4eeebd757f8983711fe9062c284a))
+* **bridge,opencode:** тред bb не глохнет между ходами — рантайм живёт, пока работает фон, место спящего держит демон ([#1157](https://github.com/iskron-ai/skills/issues/1157)) ([d609b6c](https://github.com/iskron-ai/skills/commit/d609b6cbb73b6cb78215f983f72b1fa62f4c7d68))
+* **bridge,pi:** Секретарь работает только на бэкенде — мост проксирует iskron_collab и отдаёт кадры как пришли ([#1159](https://github.com/iskron-ai/skills/issues/1159)) ([a47cf5c](https://github.com/iskron-ai/skills/commit/a47cf5c55a869edd08001a6344861741e580985e))
+* **bridge,skills:** мост сам кончает свои запуски и снимает их места ([#1156](https://github.com/iskron-ai/skills/issues/1156)) ([bd8829d](https://github.com/iskron-ai/skills/commit/bd8829d7a7ce1f668f275d20746dc6354c0a3772))
+* **bridge:** запрос до initialize, которого мост не держит, сразу получает -32601 — Codex не ждёт server/discover ([#1154](https://github.com/iskron-ai/skills/issues/1154)) ([d29daab](https://github.com/iskron-ai/skills/commit/d29daabd0f37a483d07099c7147d88843420cae6))
+* **bridge:** оборванный ответ bb — попытка побудки, а не «bb недоступен»: слово не уйдёт в тред без счёта ([#1175](https://github.com/iskron-ai/skills/issues/1175)) ([e6ffc6d](https://github.com/iskron-ai/skills/commit/e6ffc6d46c3d2f5ba8bbd6d2632ef3e9ff88eac4))
+* **bridge:** Оракул работает только на бэкенде — ответ и отказ сервера приходят как есть ([#1169](https://github.com/iskron-ai/skills/issues/1169)) ([f3bef06](https://github.com/iskron-ai/skills/commit/f3bef06db722b42665ca0b693020425b21098ae8))
+* **bridge:** подсказка сырого кадра в узкой сессии зовёт iskron_collab, а не скрытые тулы дел ([#1164](https://github.com/iskron-ai/skills/issues/1164)) ([6124371](https://github.com/iskron-ai/skills/commit/6124371d82758216d46ff54e2661920b2b4087f1))
+* **bridge:** разбуженный тред bb с живым своим местом не гасится по окну подъёма ([#1158](https://github.com/iskron-ai/skills/issues/1158)) ([6804a2f](https://github.com/iskron-ai/skills/commit/6804a2ff5048c6aa074a922fbde7bac1078ac4a0))
+* **bridge:** спящий запуск не кончается от разового сбоя чтения и не будится чужой строкой ([#1168](https://github.com/iskron-ai/skills/issues/1168)) ([98b34bc](https://github.com/iskron-ai/skills/commit/98b34bc0a72533823f94eba7313a090bf7bd19c0))
+* **skills,bridge:** системные побудки пачки — один раздел под одной шапкой, все места в голове; шаг по кадру такта — в скилл двери ([#1151](https://github.com/iskron-ai/skills/issues/1151)) ([c5e6d06](https://github.com/iskron-ai/skills/commit/c5e6d060d6b47a53daa0bbf8bba66353ff4e16c5))
+* **skills:** SETUP.md настраивает все харнессы машины, а не один ([#1155](https://github.com/iskron-ai/skills/issues/1155)) ([50e396e](https://github.com/iskron-ai/skills/commit/50e396e31034876c1aebad82c0d43ae985ffd288))
+
 ## [8.42.0](https://github.com/iskron-ai/skills/compare/v8.41.1...v8.42.0) (2026-12-24)
 
 
