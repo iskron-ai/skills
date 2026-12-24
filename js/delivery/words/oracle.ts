@@ -33,19 +33,15 @@ export interface OracleToolWords {
   oracleCompact: (a: OracleStartAddr) => string;
   noRealm: () => string;
   emptyWhy: () => string;
-  noApi: (why: string) => string;
+  /** The server does not list the Oracle's tool: nothing was sent. */
+  noServer: () => string;
   modelOriginLabel: (provider: string | null, trippedLimit: boolean) => string;
   modelEmptyChoices: () => string;
   noRoutableModel: () => string;
   modelFallbackExhausted: (tierEnvVar: string, failures: string) => string;
-  guardEpistemic: (asked: string, ceiling: string, provenance: string) => string;
-  guardOwnerAct: (what: string) => string;
-  guardTimeless: (found: string) => string;
-  guardReadOnly: (name: string, branch: string) => string;
   guardHiddenSkill: () => string;
   graphOnlyNoCollab: () => string;
   refuseMediatorCycle: (chain: string) => string;
-  completenessNote: (showRefs?: boolean) => string;
   directToolsUnlockedNote: () => string;
   hiddenToolsNote: (hidden: string, open: string) => string;
   quotaExhausted: (o: {
@@ -114,8 +110,8 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
     noRealm: () =>
       `Отказано (${tool("oracle")}): граф не определён ни параметром realm, ни файлом .${PRODUCT}.yaml рабочей папки, ни занятым местом.`,
     emptyWhy: () => "Укажите, зачем нужно это обращение: поле why не может быть пустым.",
-    noApi: (why) =>
-      `Отказано (${tool("oracle")}): сервис моделей недоступен (${why}). Проверь авторизацию моста или займи место через ${tool("stand")}.`,
+    noServer: () =>
+      `Отказано (${tool("oracle")}): сервер не предлагает Оракула, а на этой машине он не работает. Обращение не отправлено, ничего не записано; повтор не поможет — скажи об этом своему человеку.`,
     modelOriginLabel: (provider, trippedLimit) =>
       provider
         ? trippedLimit
@@ -128,23 +124,11 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
     noRoutableModel: () => "ни одна модель не ответила",
     modelFallbackExhausted: (tierEnvVar, failures) =>
       `Отказано (${tool("oracle")}): все модели уровня отказали — ${failures}. Следующий шаг: проверьте или переключите слот вспомогательной модели в настройках Спутника (/me/companion#byok) либо переменную ${tierEnvVar} (${envName("ORACLE_MODEL_")}*), или пополните личный ключ BYOK (/me/providers) / баланс платформы (/me/billing).`,
-    guardEpistemic: (asked, ceiling, provenance) =>
-      `ОГРАДА ОРАКУЛА: уровень достоверности "${asked}" превышает допустимый потолок "${ceiling}" для переданного источника provenance="${provenance}". Чтение текста и рассуждение дают не выше "anumita", гипотеза — "kalpita", живое наблюдение самой сессии — "pratyakshita", а "pramanita" ставится только независимой холодной проверкой по правилу slice:reality. Повтори запись с epistemic_mode="${ceiling}".`,
-    guardOwnerAct: (what) =>
-      `ОГРАДА ОРАКУЛА: утверждение от лица владельца (${what}) запрещено ставить без проверяемого источника хозяйской воли в provenance (прямое слово человека в сессии или канале, ссылка на запись в деле №N либо номер стоящего утверждённого правила/цели #N). Поставь модус предложения ("chanda" или живой риск "virodha") и вынеси вопрос человеку.`,
-    guardTimeless: (found) =>
-      `ОГРАДА ОРАКУЛА: имя, описание и атрибуты узла должны описывать суть предмета вне времени, без git-механики и трекерного жаргона (обнаружено: ${found}). Перенеси историю и источник (PR, SHA, ветку, дату, автора) в поле reasoning и повтори запись.`,
-    guardReadOnly: (name, branch) =>
-      `ОГРАДА ОРАКУЛА: пишущий инструмент ${name} недоступен в читающей ветке "${branch}".`,
     guardHiddenSkill: () =>
       `Отказано (узкий режим): внутренние онтологические скиллы скрыты от главной сессии — используй узкие скиллы главного агента (\`oracle\`, \`collab\`, \`work\`) и инструменты ${tool("oracle")} / ${tool("collab")}.`,
     graphOnlyNoCollab: () => ` [Только граф: дело не читай и ${tool("collab")} не вызывай]`,
     refuseMediatorCycle: (chain) =>
       `ПРЕДОХРАНИТЕЛЬ ПЕТЕЛЬ: взаимный перекрёстный вызов посредников остановлен (${chain}) — повторный вход в уже пройденного посредника и цепочки глубже одного перехода запрещены.`,
-    completenessNote: (showRefs = true) =>
-      showRefs
-        ? `[Примечание о полноте: у части затронутых узлов есть дополнительные связи сверх первой страницы — если нужна исчерпывающая проверка конкретного узла, укажи его #N отдельно.]`
-        : `[Примечание о полноте: у части затронутых записей есть дополнительные связи сверх первой страницы — при необходимости уточните конкретную тему отдельно.]`,
     directToolsUnlockedNote: () =>
       `Эта сессия переведена на прямые инструменты графа и дел (${tool("orient")}, ${tool("look")}, ${tool("case")} и др.): загрузи скилл \`${PRODUCT}\` и продолжай сам, баланс Искрона они не тратят. Если их нет в списке твоих инструментов — харнес его не перечитал: скажи человеку, что сессию нужно перезапустить.`,
     hiddenToolsNote: (hidden, open) =>
@@ -222,7 +206,8 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
     noRealm: () =>
       `Refused (${tool("oracle")}): graph is not named by realm, .${PRODUCT}.yaml, or held seat.`,
     emptyWhy: () => "Provide the purpose of this request: why must not be empty.",
-    noApi: (why) => `Refused (${tool("oracle")}): model service unavailable (${why}).`,
+    noServer: () =>
+      `Refused (${tool("oracle")}): the server does not offer the Oracle, and it does not run on this machine. Nothing was sent or written; a retry will not help — tell your human.`,
     modelOriginLabel: (provider, trippedLimit) =>
       provider
         ? trippedLimit
@@ -235,23 +220,11 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
     noRoutableModel: () => "no routable model answered",
     modelFallbackExhausted: (tierEnvVar, failures) =>
       `Refused (${tool("oracle")}): all candidate models failed — ${failures}. Next action: check or switch the helper model slot in Companion settings (/me/companion#byok) or ${tierEnvVar} (${envName("ORACLE_MODEL_")}*), or top up your BYOK provider key (/me/providers) / platform balance (/me/billing).`,
-    guardEpistemic: (asked, ceiling, provenance) =>
-      `ORACLE GUARD: epistemic_mode "${asked}" exceeds ceiling "${ceiling}" for provenance="${provenance}". Retry with epistemic_mode="${ceiling}".`,
-    guardOwnerAct: (what) =>
-      `ORACLE GUARD: owner volitive act (${what}) requires verifiable human authority in provenance (session/channel word, case №N record, or standing rule/goal #N). Use "chanda" (or "virodha" for active risk) instead.`,
-    guardTimeless: (found) =>
-      `ORACLE GUARD: name, body, and attrs must be timeless and free of git mechanics or tracker loanwords (found: ${found}). Move provenance into reasoning.`,
-    guardReadOnly: (name, branch) =>
-      `ORACLE GUARD: write tool ${name} is forbidden in read-only branch "${branch}".`,
     guardHiddenSkill: () =>
       `Refused (narrow mode): internal ontological skills are hidden from the main session — use the slim main-agent skills/methods (\`oracle\`, \`collab\`, \`work\`) and ${tool("oracle")} / ${tool("collab")} instead.`,
     graphOnlyNoCollab: () => ` [Graph only: do not read cases or call ${tool("collab")}]`,
     refuseMediatorCycle: (chain) =>
       `MEDIATOR CIRCUIT BREAKER: cross-mediator recursion stopped (${chain}) — re-entering a visited mediator or exceeding one cross-mediator hop is forbidden.`,
-    completenessNote: (showRefs = true) =>
-      showRefs
-        ? `[Completeness note: some inspected nodes have additional connections beyond the first page — pass a specific #N directly if an exhaustive dependency check is needed.]`
-        : `[Completeness note: some inspected records have additional connections beyond the first page — ask about a specific topic if deeper traversal is needed.]`,
     directToolsUnlockedNote: () =>
       `This session is switched to direct graph and case tools (${tool("orient")}, ${tool("look")}, ${tool("case")}, etc.): load the \`${PRODUCT}\` skill and go on yourself, they spend no built-in balance. If they are not in your tool list, the harness has not reread it: tell the human to restart the session.`,
     hiddenToolsNote: (hidden, open) =>
