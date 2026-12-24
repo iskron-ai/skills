@@ -4,15 +4,16 @@
 // joins the conversation's seat — a register alone, no socket — so its writes are signed by the
 // same seat while the holder goes on hearing. Once the holder ends, the seat passes to the
 // neighbour that joined it, with no sleep between.
-import { ID_PREFIX, method, tool } from "../delivery/index.ts";
+import { ID_PREFIX, method } from "../delivery/index.ts";
 import { inSessionScope, runIn, type Scope, scoped } from "../shared/scope.ts";
-import { callTool, short } from "./call.ts";
 import { CFG } from "./config.ts";
 import { seatRealm } from "./hearing.ts";
 import { ledKey } from "./hold.ts";
 import { conversationSeat, keyOf } from "./holdrecord.ts";
 import { normKarta, normName } from "./names.ts";
+import { registerMove, seatOfPlace } from "./ratelimit.ts";
 import { sameRealm } from "./realms.ts";
+import { registerByCall } from "./registergate.ts";
 import { resumeWords } from "./resumewords.ts";
 import { neighbourHolds, neighboursWhere } from "./sessionlive.ts";
 import { launchBasis } from "./spawned-for.ts";
@@ -46,18 +47,16 @@ export async function joinSeat(msg: JsonRpcMessage): Promise<JsonRpcMessage | nu
   if (!neighbourHolds(key)) return null;
   // No seat fields: they are the holder's to say, and the server replaces them whole.
   const basis = launchBasis(a);
-  const r = await callTool(tool("channel"), {
-    action: "register",
-    realm: rec.realm,
-    karta,
-    name: rec.name,
+  const place = { realm: rec.realm, karta, name: rec.name };
+  const r = await registerByCall(registerMove("returns"), seatOfPlace(place, true), {
+    ...place,
     ...(basis ? { spawned_for: basis } : {}),
   });
   if (r.isError)
     return standAnswer(msg, [refusedWord("register", r, realm)], realm, basis, true, false);
   J.key = key;
   log(`${key}: joined, not taken — another live process of the conversation holds it`);
-  const head = sw().head(rec.name, karta, realm, short("register"));
+  const head = sw().head(rec.name, karta, realm, "register");
   return standAnswer(msg, [head, resumeWords.joined(rec.name)], realm, basis, false, false);
 }
 
