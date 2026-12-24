@@ -25,7 +25,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
-import { BUILT_BRIDGE, BUILT_CHANNEL, REPO } from "./built.mjs";
+import { BUILT_BRIDGE, REPO } from "./built.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
@@ -930,9 +930,12 @@ test("the first check over an expired cache waits a random pause up to ten minut
   t.after(() => fake.stop());
   const cold = await firstIn("no cache");
   assert.ok(cold >= 0 && cold <= 600, `within ten minutes: ${cold} s`);
-  // A release build asks the raw host beside its start whether its bytes are the published
-  // release's — the home's alignment (alignHome → assertPublished, #6650), not the release check.
-  const beside = BUILT_CHANNEL === "release" ? [`/raw/v${MINE}/skills-manifest.json`] : [];
+  // A release build — by the mark in the file under probe, whatever folder it was taken from — asks
+  // the raw host beside its start whether its bytes are the published release's: the home's
+  // alignment (alignHome → assertPublished, #6650), not the release check.
+  const beside = SELF.includes('"iskron-build:release"')
+    ? [`/raw/v${MINE}/skills-manifest.json`]
+    : [];
   if (cold > 3)
     assert.deepEqual(
       rel.hits.filter((u) => !beside.includes(u)),
