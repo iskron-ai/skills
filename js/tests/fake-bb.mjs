@@ -21,7 +21,8 @@ const stateFile = process.env.FAKE_BB_STATE;
 const logFile = process.env.FAKE_BB_LOG;
 /** What a probe changes between calls: {projects, machines, spawn: "refuse"|"lost"|"garbage",
  * list: "down" | "moving", others: how many newer threads the list has, threads: {id: thread},
- * parent: "refuse" — a parent bb shows alive is refused at the spawn (its depth bound)} — read
+ * parent: "refuse" — a parent bb shows alive is refused at the spawn (its depth bound),
+ * authDir: the auth dir a worker's bridge joins} — read
  * anew on every call. */
 const control = (() => {
   try {
@@ -82,18 +83,26 @@ async function runWorkerTurn(threadId, worktree, promptText) {
   const seatEnv = {
     ...process.env,
     BB_THREAD_ID: threadId,
-    ...(process.env.FAKE_BB_AUTH_DIR
-      ? { ISKRON_BRIDGE_AUTH_DIR: process.env.FAKE_BB_AUTH_DIR }
+    ...(process.env.FAKE_BB_AUTH_DIR || control.authDir
+      ? { ISKRON_BRIDGE_AUTH_DIR: process.env.FAKE_BB_AUTH_DIR || control.authDir }
       : {}),
   };
   delete seatEnv.ISKRON_SPAWNED_FOR;
   let standing = null;
   let seatName = null;
   let why;
+  let kept = null;
+  let resumed;
   if (process.env.FAKE_SEAT_BRIDGE) {
     if (process.env.FAKE_BB_PROVISIONAL === "1") {
       const client = await bridgeClient(seatEnv);
-      if (client.child) {
+      // As the plugin: the harness session's seat comes back by its hold record before any stand.
+      if (client.child && process.env.FAKE_BB_SEAT_KEEP === "1") {
+        const back = await client.call("iskron/resume", { session: threadId, cwd: worktree });
+        resumed = back.result?.resumed ? (back.result.key ?? true) : false;
+      }
+      if (resumed) kept = client;
+      else if (client.child) {
         const res = await client.call(
           "tools/call",
           {
@@ -110,7 +119,9 @@ async function runWorkerTurn(threadId, worktree, promptText) {
         standing = s?.seat_id ?? null;
         seatName = s?.standing ?? null;
         if (!standing) why = JSON.stringify(res);
-        client.child.stdin.end();
+        // FAKE_BB_SEAT_KEEP — the runtime's bridge lives until bb unloads the runtime, as real.
+        if (process.env.FAKE_BB_SEAT_KEEP === "1") kept = client;
+        else client.child.stdin.end();
       }
     } else {
       const client = await bridgeClient(seatEnv);
@@ -138,6 +149,7 @@ async function runWorkerTurn(threadId, worktree, promptText) {
         worktree,
         standing,
         seatName,
+        ...(resumed !== undefined ? { resumed } : {}),
         promptHead: promptText.slice(0, 120),
         ...(why ? { why: why.slice(0, 300) } : {}),
       }) + "\n",
@@ -145,6 +157,14 @@ async function runWorkerTurn(threadId, worktree, promptText) {
   }
   const holdMs = Number(process.env.FAKE_BB_HOLD_MS || "80");
   await new Promise((r) => setTimeout(r, holdMs));
+  // FAKE_BB_BACKGROUND_MS — the first turn ends with background work still running for so long.
+  const backgroundMs = Number(process.env.FAKE_BB_BACKGROUND_MS || "0");
+  if (kept) {
+    const first = backgroundMs > 0 && promptText.trimStart().startsWith("iskron/spawned_for:");
+    const word = (background) => kept.call("iskron/pulse", { state: "idle", background });
+    await word(first ? 1 : 0);
+    if (first) setTimeout(() => void word(0), backgroundMs);
+  }
   const cur = loadState();
   const t = cur.threads[threadId];
   if (t && !t.runtimeStopped && t.status !== "idle") {

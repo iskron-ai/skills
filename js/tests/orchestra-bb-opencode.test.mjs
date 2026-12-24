@@ -37,7 +37,8 @@ test("bb opencode: one invite narrows the root through the machine's daemon and 
     await until(() => rec.tools().has("iskron_collab"), "the root's profile", 10_000);
     assert.match(rec.said(), /through the machine's bridge daemon/);
     await rec.call("iskron_stand", { realm: REALM, karta: "931" }, "root");
-    assert.ok(o.run(1).standing_id, "the daemon bound the root's seat to the launch");
+    // The daemon lays the seat onto the row in its tact's order, after the stand's answer.
+    await o.until(1, (r) => !!r.standing_id);
     // The children's reads land after the root's own list, by a second bridge (#13267).
     await until(() => rec.tools().has("iskron_look"), "the children's reads", 20_000);
     await assert.rejects(

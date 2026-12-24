@@ -9,7 +9,7 @@ import {
   bbRun,
   type BbSpec,
 } from "./orchestra-bb.ts";
-import { bbHasSatellite } from "./orchestra-bb-satellites.ts";
+import { paceWake, worksBeside } from "./orchestra-bb-idle.ts";
 import { spawnThread } from "./orchestra-bb-spawn.ts";
 import { bbTitle } from "./orchestra-bb-title.ts";
 import { bearBy } from "./orchestra-birth.ts";
@@ -159,6 +159,7 @@ export async function wakeBb(
   const thread = curBb?.thread;
   const bin = bbBin(spec.bin ?? curBb?.bin);
   if (!curBb || !thread || !bin) return !thread ? "bb_thread_missing" : "bb_missing";
+  await paceWake();
   const before = structuredClone(run);
   const expected = runIdentity(run);
   const latest = readRuns(authDir)[key];
@@ -175,6 +176,7 @@ export async function wakeBb(
   delete run.bb.final;
   delete run.bb.exit;
   delete run.bb.stopped;
+  delete run.bb.cut;
   run.state = "launched";
   writeRuns(authDir, runs);
   const res = await bearBy(
@@ -211,6 +213,7 @@ async function archiveThread(bin: string, id: string): Promise<boolean> {
   return r.code === 0 || BB_ARCHIVED_OR_GONE_RE.test(`${r.err}\n${r.out}`);
 }
 
+/** `holders` — the daemon's live sessions: one of this thread at work keeps the runtime. */
 export async function observeBb(
   r: Run,
   now = Date.now(),
@@ -251,6 +254,7 @@ export async function observeBb(
     (t.activeBackgroundAgentCount ?? 0) > 0;
   if (busy) {
     b.active_seen = true;
+    delete b.quiet_at;
     return false;
   }
   if (t.status === "error") {
@@ -269,8 +273,7 @@ export async function observeBb(
       updatedMs > dispatchedMs) ||
     !Number.isFinite(dispatchedMs) ||
     now - dispatchedMs >= STARTUP_GRACE_MS;
-  if (!settled) return false;
-  if (bbHasSatellite(r, holders)) return false;
+  if (!settled || worksBeside(r, holders, now)) return false;
   if (!(await stopRuntime(bin, b.thread))) return false;
   return finish("completed", "0");
 }

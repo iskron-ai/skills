@@ -36,6 +36,21 @@ test("a question that waits and a person's word come before other words; the res
   assert.match(captionOf([said(41), person]), /человек @dmitry · и ещё 1$/);
 });
 
+test("a forwarded word is its person's, an answer on a person's behalf is the seat's", () => {
+  const signed = (relays_word) => {
+    const f = said(44);
+    f.provenance = { from_standing: "@boris:sputnik", user: "boris", from_karta_seq: 5 };
+    f.line.fields = {
+      ...f.line.fields,
+      on_behalf_of: { person: { id: "u-1", handle: "dmitry" } },
+      relays_word,
+    };
+    return captionOf([f]);
+  };
+  assert.match(signed(true), /слово — человек @dmitry$/);
+  assert.match(signed(false), /слово — sputnik$/);
+});
+
 test("the caption is one bounded line in the session's language", () => {
   const own = `${"длинное слово ".repeat(60)}\nвторая строка`;
   const line = captionOf([], own);
