@@ -14,15 +14,26 @@ import { DEAD_TOKEN_CODES, EVICTED_CODE, type Frame, type Holder } from "../shar
 import { currentScope, runIn, type Scope } from "../shared/scope.ts";
 import { type SessionSnapshot } from "../shared/snapshot.ts";
 import { spoolFilePathOf } from "../shared/standings.ts";
+import { forgetThread } from "./bbparkrows.ts";
 import { CFG } from "./config.ts";
 import { endOutcome } from "./dshparkhand.ts";
 import { carryParked, frameOrder } from "./dshparkstop.ts";
 import { reportEnd } from "./endreport.ts";
 import { dropOwnHoldRecord, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
+import { holdChannel } from "./muxhold.ts";
 import { windowEnd } from "./orderack.ts";
 import { ANSWER_WINDOW_MS } from "./orderjournal.ts";
 import { closeSpool, openSpool, spoolFrame } from "./spool.ts";
 import { log } from "./streams.ts";
+
+/** The BB thread a person opened behind the seat (bbpark.ts): no run of the orchestrator wakes it. */
+export interface Person {
+  thread: string;
+  /** A word to the seat came. */
+  word: () => void;
+  /** The park is over, whatever ended it. */
+  gone: () => void;
+}
 
 export interface Park {
   key: string;
@@ -34,8 +45,12 @@ export interface Park {
   /** Why the hold ended: evicted, stopped, dead, dropped; null — the daemon holds it. */
   gone: string | null;
   holder: Holder;
-  /** The launch pair the session stood for: the run's row is found by it before its seat binds. */
-  pair: { invite: number; room: string };
+  /** The launch pair the session stood for: the run's row is found by it before its seat binds;
+   * null — no run, a person's thread. */
+  pair: { invite: number; room: string } | null;
+  person?: Person;
+  /** The seats beside on the same channel: a word to one of them wakes too. */
+  beside: string[];
   /** Until when a stop order on this seat is carried, or ours awaited (orchestra-quench.ts): the
    * order's answer window — nothing else ends the seat meanwhile (dshparkstop.ts). */
   stopUntil?: number;
@@ -47,6 +62,13 @@ export interface Park {
 }
 
 const parks = new Map<string, Park>();
+const NO_HOLDER: Holder = {
+  close() {},
+  handOff() {},
+  send: () => false,
+  alive: false,
+  heardAt: 0,
+};
 const REVOKED = new Set([4001, 4004]);
 
 const goneWord = (code: number): string =>
@@ -60,11 +82,11 @@ const goneWord = (code: number): string =>
 
 /** A word that wakes the run: a message to the seat — a direct word, the platform's wake-up; a
  * case's frame only when addressed to the seat (the journal judges the rest), a graph event never. */
-export function wakesSeat(frame: Frame | null, seat: string): boolean {
+export function wakesSeat(frame: Frame | null, seat: string, beside: string[] = []): boolean {
   if (frame?.type !== "message" || frame.provenance?.via === "graph") return false;
   const f = frame as Record<string, unknown>;
   const room = !!f.room || (typeof f.event_kind === "string" && f.event_kind.startsWith("room."));
-  return !room || frame.to_standing_id === seat;
+  return !room || [seat, ...beside].includes(String(frame.to_standing_id));
 }
 
 function onRaw(p: Park, path: string, raw: string): void {
@@ -89,7 +111,9 @@ function onRaw(p: Park, path: string, raw: string): void {
   // The seat already ended by another's hand: nothing to carry.
   if (f?.type === "standing_ended") return void ended(p, path, "stopped", true);
   spoolFrame(path, raw);
-  if (wakesSeat(f, p.standing)) p.words++;
+  if (!wakesSeat(f, p.standing, p.beside)) return;
+  p.words++;
+  p.person?.word();
 }
 
 function carry(p: Park, path: string, f: Frame): void {
@@ -117,16 +141,37 @@ function ended(p: Park, path: string, why: string, close = false): void {
   closeSpool(path);
   if (close) p.holder.close(`parked seat ${why}`);
   log(`parked seat ${p.key}: ${why}`);
+  if (!p.person) return; // a run's: its tact reads how the hold ended (parkGone)
+  if (parks.get(p.standing) === p) parks.delete(p.standing);
+  p.person.gone();
 }
 
-/** Take the session's live socket of `standing` over (runend.ts): kept until let go or gone. */
+/** Hold the parked seat's channel by the park itself: a person's thread has no other road for a
+ * word, so a dropped connection (the machine slept, the server restarted) opens again. */
+function openPark(p: Park, path: string): void {
+  const open = (): Holder =>
+    holdChannel({
+      url: p.url,
+      onFrame: (raw) => onRaw(p, path, raw),
+      onDeadToken: (code) => ended(p, path, goneWord(code)),
+      onStopped: () => ended(p, path, "stopped"),
+      onEvicted: () => ended(p, path, "evicted"),
+      onServiceAlive: () => {},
+      onNote: (text) => log(`parked seat ${p.key}: ${text}`),
+    });
+  p.holder = runIn(p.scope, open);
+}
+
+/** Take the session's live socket of `standing` over (runend.ts): kept until let go or gone.
+ * `holder` null — the former daemon's park, its channel opened anew (bbpark.ts). */
 export function parkSeat(
-  holder: Holder,
+  holder: Holder | null,
   key: string,
   url: string,
   standing: string,
   pair: Park["pair"],
   seat: Park["seat"],
+  more: { beside?: string[]; person?: Person; words?: number } = {},
 ): void {
   const path = spoolFilePathOf(CFG.authDir, key);
   openSpool(path);
@@ -135,20 +180,32 @@ export function parkSeat(
     url,
     standing,
     since: Date.now(),
-    words: 0,
+    words: more.words ?? 0,
     gone: null,
-    holder,
+    holder: holder ?? NO_HOLDER,
     pair,
+    person: more.person,
+    beside: more.beside ?? [],
     seat,
     server: CFG.serverUrl,
     scope: currentScope(),
   };
   parks.set(standing, p);
-  holder.handOff(
-    (raw) => onRaw(p, path, raw),
-    (code) => ended(p, path, goneWord(code)),
+  if (holder)
+    holder.handOff(
+      (raw) => onRaw(p, path, raw),
+      (code) => {
+        const why = goneWord(code);
+        if (why === "dropped" && p.person && !p.gone) openPark(p, path);
+        else ended(p, path, why);
+      },
+    );
+  else openPark(p, path);
+  log(
+    p.person
+      ? `parked seat ${key} (${standing}): bb thread ${p.person.thread} is unloaded — the daemon holds it (#14829)`
+      : `parked seat ${key} (${standing}): its dsh run may sleep — the daemon holds it (#13573)`,
   );
-  log(`parked seat ${key} (${standing}): its dsh run may sleep — the daemon holds it (#13573)`);
 }
 
 export const parkOf = (standing: string | null | undefined): Park | undefined =>
@@ -196,6 +253,7 @@ export function unpark(standing: string, why: string, drop = true): number {
  * thread (#14753): the park lets go first, or the return would evict it as a stranger; what it
  * spooled goes to the session. */
 export function reclaimPark(key: string): void {
+  forgetThread(key); // a later daemon does not take it either (bbpark.ts)
   for (const p of [...parks.values()])
     if (p.key === key) unpark(p.standing, "its session returned to it", false);
 }
@@ -237,6 +295,7 @@ export const parkSnapshots = (build: string): SessionSnapshot[] =>
       attached: false,
       harness: "parked",
       harness_session: null,
+      ...(p.person ? { bb_thread_id: p.person.thread } : {}),
       cwd: "",
       build,
       server: p.server,

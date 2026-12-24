@@ -88,7 +88,7 @@ export const journalOf = (dir) => {
     return "";
   }
 };
-const daemonPids = (dir) =>
+export const daemonPids = (dir) =>
   [...journalOf(dir).matchAll(/ pid=(\d+) \S+ listening /g)].map((m) => +m[1]);
 
 export async function waitFor(what, fn, ms = 15_000) {
@@ -119,11 +119,15 @@ export async function withFake(fn, opts = {}) {
     homes.push(h);
     return h;
   };
-  // `env` — the harness's own variables; `unnamed` — the harness names no session (Claude Code, stdio).
-  const bridge = async (at = dir, args = [], { env, unnamed } = {}) => {
+  // `env` — the harness's own variables; `unnamed` — the harness names no session (Claude Code, stdio);
+  // `client` — the harness's name in the handshake, pi's extension by default.
+  const bridge = async (at = dir, args = [], { env, unnamed, client } = {}) => {
     const b = startBridge(fake.mcpUrl, at, args, env);
     procs.push(b);
-    const r = await b.request("initialize", INIT);
+    const r = await b.request("initialize", {
+      ...INIT,
+      ...(client ? { clientInfo: { name: client, version: "0" } } : {}),
+    });
     assert.ok(r.result, `initialize: ${JSON.stringify(r)}\n${b.stderr}`);
     b.send({ jsonrpc: "2.0", method: "notifications/initialized" });
     // Under the dispatcher each bridge names its own harness session, as the plugin does.

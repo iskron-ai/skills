@@ -106,7 +106,7 @@ export function closeRun(
     // same session again on the thread's next message — the seat waits as on an announced absence.
     // The seat of an orchestrator's own run is parked, neither closed by the window nor left
     // unheard: the run may sleep, and a word to its seat must reach the machine (dshparkend.ts,
-    // #13573, #14753). Parked here, at the decision: a holder gone between the check and the park
+    // #13573, #14753); so is a person's bb thread of a harness that hears itself (#14829). Parked here, at the decision: a holder gone between the check and the park
     // leaves the seat to the ordinary path, never to nobody (PR #1096 review).
     const park =
       !now &&
@@ -116,7 +116,7 @@ export function closeRun(
       !awayAnnounced() &&
       parkable() &&
       parkHeld();
-    if (park) log(`${why}: the seat parked for its run's sleep (#13573)`);
+    if (park) log(`${why}: the seat parked: its run or bb thread sleeps (#13573, #14829)`);
     const restart = !now && !!bbThread() && !park;
     if (restart && !CFG.satellite && !handover)
       log(

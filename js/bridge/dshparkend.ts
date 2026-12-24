@@ -5,13 +5,18 @@
 // bb thread, whatever its harness (#14753): its runtime is unloaded between turns. Its end is no
 // death: the run may sleep and a word to its seat must wake it, so the death window does not
 // close it — the orchestrator ends it, lets it go to the continuation, or a hand ends it.
+import { inSessionScope } from "../shared/scope.ts";
+import { bbCli } from "./bbcli.ts";
+import { threadPark } from "./bbpark.ts";
 import { bbThread } from "./bbrun.ts";
+import { notifiedClient } from "./client.ts";
 import { CFG } from "./config.ts";
 import { endPark, type Park, parked, parkOf, parkSeat, touchPark, unpark } from "./dshpark.ts";
 import { handSeat } from "./dshparkhand.ts";
-import { standingIdIn } from "./hold.ts";
+import { doors, standingIdIn } from "./hold.ts";
 import { H } from "./holdstate.ts";
 import { parkedHarness } from "./orchestra-dsh-cases.ts";
+import { isOrchestraLaunch } from "./orchestra-launch.ts";
 import { DUE, handEnd } from "./orchestra-own-revoke.ts";
 import { readRuns, type Run } from "./orchestra-runs.ts";
 import { sameRealm } from "./realms.ts";
@@ -51,11 +56,19 @@ function runPair(): Park["pair"] | null {
   return own ? { invite: pair.invite, room: pair.room } : null;
 }
 
-/** The session's main seat belongs to a live run of the orchestrator that may sleep. */
+/** The BB thread a person opened behind this session, whose harness takes its frames itself: bb
+ * unloads it between turns, and only the daemon can hear and wake it then (bbpark.ts, #14829). */
+function personThread(): string | null {
+  if (!inSessionScope() || !notifiedClient() || isOrchestraLaunch(H.currentKey ?? "")) return null;
+  return bbCli() ? bbThread() : null;
+}
+
+/** The session's main seat belongs to a live run of the orchestrator that may sleep, or to a
+ * person's BB thread. */
 export function parkable(): boolean {
   const s = state.standing;
   if (CFG.satellite || !s?.name || !H.holder?.alive || !H.currentKey || !H.currentUrl) return false;
-  return !!standingIdIn(s.realm) && !!runPair();
+  return !!standingIdIn(s.realm) && (!!runPair() || !!personThread());
 }
 
 /**
@@ -67,6 +80,7 @@ export function parkable(): boolean {
  */
 export async function settleParks(runs: Record<string, Run>): Promise<void> {
   for (const { standing: seat, pair } of parked()) {
+    if (!pair) continue; // a person's thread: bbpark.ts ends it
     const rows = Object.values(runs).filter(
       (r) =>
         r.standing_id === seat ||
@@ -122,14 +136,19 @@ export function parkHeld(): boolean {
   const s = state.standing;
   const id = s ? standingIdIn(s.realm) : null;
   const pair = runPair();
-  if (!H.holder?.alive || !H.currentKey || !H.currentUrl || !id || !pair) return false;
-  parkSeat(H.holder, H.currentKey, H.currentUrl, id, pair, {
+  const thread = pair ? null : personThread();
+  const { holder, currentKey: key, currentUrl: url } = H;
+  if (!holder?.alive || !key || !url || !id || !(pair || thread)) return false;
+  const seat = {
     name: s?.name ?? "",
     realm: s?.realm ?? "",
     karta: s?.karta ?? "",
     // `stop @handle:name` checks the owner by it (PlaceSnapshot, #7494; PR #1097 review).
     ...(H.door?.address ? { address: H.door.address } : {}),
-  });
+  };
+  const beside = doors().flatMap((d) => (d.standingId && d.standingId !== id ? d.standingId : []));
+  const person = thread ? threadPark({ key, url, standing: id, beside, seat, thread }) : undefined;
+  parkSeat(holder, key, url, id, pair, seat, { beside, person });
   // The socket lives on in the park: the hold record's term counts from now (holdkeep.ts).
   H.heardAt = Date.now();
   H.holder = null;
