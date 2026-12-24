@@ -84,6 +84,20 @@ export const isKept = (path: string): boolean =>
 export function keepDir(path: string): void {
   record((l) => void (l.kept = [...new Set([...(l.kept ?? []), path])]));
 }
+/**
+ * Directories kept earlier that the delivery laid whole again: its own once more, as `layFile`
+ * has a kept file back. A record not ours to understand is left alone here.
+ */
+export function takeDirsBack(paths: readonly string[]): void {
+  let kept: string[];
+  try {
+    kept = readHomeLedger().kept ?? [];
+  } catch {
+    return;
+  }
+  const back = paths.filter((p) => kept.includes(p));
+  if (back.length) record((l) => void (l.kept = l.kept?.filter((p) => !back.includes(p))));
+}
 const disown = (l: HomeLedger, path: string): void => {
   delete l.files[path];
   l.kept = [...(l.kept ?? []), path];

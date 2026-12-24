@@ -237,6 +237,19 @@ scene(
     rmSync(join(s.root, "entry"), { recursive: true });
     assert.deepEqual((await install(s.home, s.source)).json.written, ["entry"]);
     assert.equal(readFileSync(join(s.root, "entry", "SKILL.md"), "utf8"), "entry 5.2.0\n");
+    // Laid whole again, it is ours once more: a later removal takes it and names nothing kept.
+    const record = join(s.home, ".iskron-bridge", "install.json");
+    assert.deepEqual(
+      existsSync(record) ? (JSON.parse(readFileSync(record, "utf8")).kept ?? []) : [],
+      [],
+      "a directory laid whole again is kept no more",
+    );
+    const last = await cli(s.home, s.source, ["skills", "remove", "--json"]);
+    assert.deepEqual(
+      [last.json.removed, last.json.edited],
+      [["entry", "establish-mcp", "fresh", "iskron"], []],
+    );
+    assert.equal(existsSync(join(s.root, "entry")), false);
   },
 );
 

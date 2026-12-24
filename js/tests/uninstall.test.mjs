@@ -170,11 +170,16 @@ scene("a skill once left as the person's is never taken back: uninstall, install
   assert.deepEqual(named(again), ["skills.edited"], again.all);
   assert.equal(readFileSync(skill, "utf8"), mine);
   assert.equal(readFileSync(s.at(".agents", "skills", "iskron", "SKILL.md"), "utf8"), "door\n");
-  // Put away by the person, the place is free again.
+  // Put away by the person, the place is free again: laid whole, it goes with the next removal.
   rmSync(s.at(".agents", "skills", "entry"), { recursive: true });
   const back = await s.install();
   assert.equal(back.code, 0, back.all);
   assert.notEqual(readFileSync(skill, "utf8"), mine);
+  const last = await uninstall(s);
+  assert.equal(last.code, 0, last.all);
+  assert.ok(codes(last).includes("skills.removed"), last.all);
+  assert.deepEqual(named(last), [], `nothing is kept any more: ${last.all}`);
+  assert.equal(existsSync(skill), false);
 });
 
 scene("an edited bridge and command are left by every next run", async (s) => {
