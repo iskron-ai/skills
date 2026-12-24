@@ -36,16 +36,33 @@ const card = (n) =>
     ...(n.slice ? [`  slice: ${n.slice}`] : []),
     ...(n.stage ? [`  stage: ${n.stage}`] : []),
   ].join("\n");
-const row = (n) => `  📏 П${n.seq} (#${n.seq}, ${n.type ?? "phenomenon"}, An/Va/Ad, v${n.v ?? 1})`;
+const row = (n) =>
+  `  📏 П${n.seq} (#${n.seq}, ${n.type ?? "phenomenon"}, ${n.modes ?? "An/Va/Ad"}, v${n.v ?? 1})`;
 
-/** Holon 5 under 4 under 3; the standards holon 9; `in` — the holons a node is listed under. */
-function graph(nodes) {
+/** The short forms of a row, by the words a search is asked in. */
+const MODES = { Bd: "badhita", At: "atita", Vi: "virodha", Vs: "visarjana" };
+const AXES = ["epistemic_mode", "ontic_mode", "volitive_mode"];
+/** What the server does with the filters of modes: before the page is cut. */
+const kept = (a) => (n) =>
+  (n.modes ?? "").split("/").every((m, i) => {
+    const asked = a[AXES[i]];
+    return !MODES[m] || !asked || asked.split(",").includes(MODES[m]);
+  });
+
+/**
+ * Holon 5 under 4 under 3; the standards holon 9, unless `standards` names others; `in` — the
+ * holons a node is listed under. `deaf` — a server that takes no filter of modes.
+ */
+function graph(nodes, { standards = [{ seq: 9 }], deaf = false } = {}) {
   const calls = [];
   const call = async (_name, a) => {
     calls.push(a);
     if (a.node_id === "#5") return { text: card({ seq: 5, type: "holon", path: [3, 4] }) };
     if (a.node_id) return { text: card(nodes.find((n) => `#${n.seq}` === a.node_id)) };
-    if (a.attrs_filter === "kind:standards") return { text: row({ seq: 9, type: "holon" }) };
+    if (a.attrs_filter === "kind:standards") {
+      const found = standards.filter(deaf ? () => true : kept(a)).slice(0, a.limit);
+      return { text: found.map((n) => row({ ...n, type: "holon" })).join("\n") };
+    }
     const at = a.context_holon?.slice(1) ?? "mind";
     const slices = /^slice:(.+)$/.exec(a.attrs_filter ?? "")?.[1].split(",");
     const hit = nodes.filter(
@@ -88,6 +105,31 @@ test("the holon with its parts, the holons above and the standards by their own,
       .map((a) => [a.context_holon, a.transitive]),
   );
   assert.deepEqual(own, { "#5": undefined, "#4": false, "#3": false, "#9": false });
+});
+
+for (const deaf of [false, true])
+  test(`a standards holon let go is no source, a living one is: ${deaf ? "by its row" : "by the search"}`, async () => {
+    // The principles of the holon stand on their own: they are active, whatever the holon is.
+    const norm = { seq: 20, in: ["9"], given: "grundsatz" };
+    const nodes = [norm, rule(21, "9", "start"), rule(22, "5", "start")];
+    for (const [modes, want] of [
+      ["An/Va/Ad", ["22", "20", "21"]],
+      ["Pt/Va/Up", ["22", "20", "21"]],
+      ["An/Va/Vs", ["22"]],
+      ["An/Va/Vi", ["22"]],
+      ["An/At/Ad", ["22"]],
+      ["Bd/Va/Ad", ["22"]],
+    ]) {
+      const g = graph(nodes, { standards: [{ seq: 9, modes }], deaf });
+      const got = await ask(feedOf(), g, "start", createGiven());
+      assert.deepEqual(seqs(got.text).sort(), [...want].sort(), modes);
+    }
+  });
+
+test("a page of standards holons let go does not hide the living one behind them", async () => {
+  const gone = Array.from({ length: 10 }, (_, i) => ({ seq: 100 + i, modes: "An/Va/Vs" }));
+  const g = graph([rule(21, "9", "push")], { standards: [...gone, { seq: 9, modes: "An/Va/Ad" }] });
+  assert.deepEqual(seqs((await ask(feedOf(), g, "push", createGiven()))?.text), ["21"]);
 });
 
 test("a way of another holon that only applies this one's rule is not brought", async () => {

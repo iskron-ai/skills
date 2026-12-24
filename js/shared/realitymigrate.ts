@@ -5,14 +5,12 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { REALITY_MIGRATE, tool } from "../delivery/index.ts";
+import { INACTIVE } from "./agentstore.ts";
 import { words } from "./lang.ts";
 import type { MindCall } from "./mindslice.ts";
 import { scoped } from "./scope.ts";
 
 const KRIYA_ROW = /\(#(\d+),\s*kriya,\s*([^)]+)\)/;
-// Inactive modes: refuted (Bd), past/construct/lost (At/Vk/Ns), deprecated/released (Vi/Vs).
-const INACTIVE =
-  /\b(?:Bd\/[A-Z][a-z]\/[A-Z][a-z]|[A-Z][a-z]\/(?:At|Vk|Ns)\/[A-Z][a-z]|[A-Z][a-z]\/[A-Z][a-z]\/(?:Vi|Vs))\b/;
 
 const C = scoped(() => ({ populated: new Map<string, number>() }));
 
