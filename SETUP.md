@@ -128,6 +128,9 @@ Windows, PowerShell:
 Вывод — часть плана из шага 0. Скажи человеку и про оркестратор: он включается по умолчанию
 (раздел «bb и автоподъём агентов»), и отказаться можно сразу — `--no-orchestra`.
 
+Команда `opencode` есть, а каталога `~/.config/opencode` ещё нет — создай его до установки
+(`mkdir -p ~/.config/opencode`): без него ядро не положит плагин OpenCode.
+
 **Затем, с его согласия, установка.** macOS и Linux:
 
 ```sh
@@ -318,14 +321,37 @@ approval, but approval policy is never`: тулы видны и не зовут�
 `~/.gemini/config/plugins/iskron-agy/` из `references/agy-plugin` установленного скилла
 `establish-mcp` (`plugin.json`, `hooks.json`, `hook.mjs` — делегирует в демон моста
 `SessionStart`, запрет `ask_question` после привязки папки, `PreInvocation`,
-`PostInvocation` пуша/мержа и расхода, `Stop`). Состояние всех трёх поверхностей
-проверяет `node ~/.iskron-bridge/iskron-bridge.mjs doctor`.
+`PostInvocation` пуша/мержа и расхода, `Stop`). Каталог плагина свой, чужих хуков не задевает:
+
+```sh
+mkdir -p ~/.gemini/config/plugins/iskron-agy
+cp ~/.agents/skills/establish-mcp/references/agy-plugin/* ~/.gemini/config/plugins/iskron-agy/
+```
+
+Windows, PowerShell:
+
+```powershell
+New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins\iskron-agy" | Out-Null
+Copy-Item "$HOME\.agents\skills\establish-mcp\references\agy-plugin\*" "$HOME\.gemini\config\plugins\iskron-agy\"
+```
+
+Состояние всех трёх поверхностей проверяет `node ~/.iskron-bridge/iskron-bridge.mjs doctor`.
 
 **DeepSeek Harness (dsh)** — мост и скиллы командой из шага 1 (dsh читает
-`~/.agents/skills/`), подключение — профиль-патчем
-`references/dsh-profile.yml` из установленного скилла `establish-mcp`:
-`dsh headless --patch <файл>` или его записи в `$DSH_HOME/profiles/<профиль>/cordis.patch.yml`.
-Что патч несёт и почему токен идёт явно окружением dsh — раздел «DeepSeek Harness»
+`~/.agents/skills/`), подключение — записями файла
+`~/.agents/skills/establish-mcp/references/dsh-profile.yml` в слое патчей профиля,
+`$DSH_HOME/profiles/<профиль>/cordis.patch.yml` (без `DSH_HOME` дом — `~/.dsh`). Профили —
+каталоги `headless`, `web` и другие с файлом `cordis.yml`; пройди каждый, которым человек
+пользуется:
+
+- `id: mcp-iskron` в слое уже есть — подключено, не добавляй второй;
+- иначе допиши записи в конец списка, ничего не удаляя. Запись с тем же `id` (`tool-skill`,
+  `agent-instructions`) уже стоит — второй не заводи: добавь в её `config` недостающий ключ, а
+  значение, которое задал человек, оставь;
+- слуха и ритуалов патч не даёт — их несёт плагин:
+  `dsh plugin --profile <профиль> add ~/.agents/skills/establish-mcp/references/dsh-plugin`.
+
+На один прогон, без записи в профиль, — `dsh headless --patch <файл>`. Что патч несёт и почему токен идёт явно окружением dsh — раздел «DeepSeek Harness»
 скилла `establish-mcp`.
 
 **OpenCode** — не запись `mcp` в конфиге, а **плагин из поставки**: запись `mcp`
@@ -344,8 +370,7 @@ approval, but approval policy is never`: тулы видны и не зовут�
 пакетом (`README.md`, «Облачная установка из версионного архива») — второй рядом она не кладёт.
 
 Плагин лежит именно в `~/.config/opencode/plugins/`: оттуда OpenCode 2 грузит файловые
-плагины — по разу на каждую локацию сервиса, так что мостов на сервере столько, сколько
-локаций, а не сессий. Импортов у плагина нет: это модуль формы OpenCode 2
+плагины — по разу на каждую локацию сервиса; мост же у каждой сессии свой. Импортов у плагина нет: это модуль формы OpenCode 2
 (`default export {id, setup(ctx)}`), и пакет `@opencode/plugin` рядом класть не нужно
 (OpenCode 1.x этой формы не грузит — там нужна поставка до релиза с плагином
 OpenCode 2). Мост плагин берёт
@@ -384,7 +409,9 @@ opencode run --format json "Позови тул iskron_me с action whoami и н
 `node ~/.iskron-bridge/iskron-bridge.mjs doctor` называет плагин и мост одной сборки, а в
 журнале сервиса OpenCode есть строка `[iskron]` о демоне моста.
 
-**Codex слышит канал через дверь app-server.** Кадр стояния входит в идущий тред,
+**Codex слышит канал через дверь app-server — по желанию, после установки.** Тулы и записи работают
+и без неё; в общую установку этот шаг не входит, предложи его, когда человеку нужно, чтобы слово
+само входило в идущий тред Codex. Рецепт — для macOS и Linux, на Windows не проверен. Кадр стояния входит в идущий тред,
 если тред живёт под локальным демоном app-server. Демон стартует из managed-установки
 Codex — `$CODEX_HOME/packages/standalone/current/codex`, её кладут установщик
 (`curl -fsSL https://chatgpt.com/codex/install.sh | sh`) и приложение ChatGPT; голый
@@ -580,7 +607,7 @@ bb plugin remove iskron-wakeup
 Внутри **bb** треды исполняются установленными на машине провайдерами харнесов:
 `claude-code` (Claude Code), `codex` (Codex), `acp-opencode` (OpenCode),
 `acp-antigravity` (Antigravity) и `pi` (Pi). Чтобы Искрон работал во всех тредах
-`bb`, пройди шаги 1 и 2 для тех провайдеров, которыми пользуешься на машине:
+`bb`, пройди шаги 1 и 2 для каждого из этих провайдеров, найденного в шаге 0:
 никакой отдельной MCP-записи для самого `bb` не требуется — каждый провайдер
 поднимает свой штатный плагин/расширение и соединяется с общим демоном
 `~/.iskron-bridge`.
