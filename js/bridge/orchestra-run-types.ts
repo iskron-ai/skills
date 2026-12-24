@@ -68,9 +68,9 @@ export interface Run {
    * the platform's own call after its end keep it. */
   bb_capabilities?: "oracle,collab";
   /** The permission mode the agent was born with (#14845): its continuations keep it. mode: null —
-   * the launch was told none; unasked — none of its actions waits for a person; permitted — the machine
-   * permitted that when it was born. */
-  permission?: { mode: string | null; unasked: boolean; permitted: boolean };
+   * the launch was told none; permitted — the machine let its agents work without
+   * confirmations then; turns — that decided how this one was born. */
+  permission?: { mode: string | null; permitted: boolean; turns: boolean };
   /** A thread raised and managed through the local `bb` CLI (#13430, #13431). */
   bb?: {
     thread?: string;

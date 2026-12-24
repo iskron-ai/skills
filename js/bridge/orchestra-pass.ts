@@ -76,19 +76,24 @@ export function passNew(
   const free = !!offered && permitted();
   const born = offered ? birthMode(offered, harness, free) : AS_IT_IS;
   if ("code" in born) return born;
-  // Without the permission this launch would be told another mode, or not be raised at all.
-  const careful = offered ? birthMode(offered, harness, false) : AS_IT_IS;
-  const wider = "code" in careful || careful.mode !== born.mode;
+  const turns = !!offered && turnsOn(offered, harness);
   const { realm } = row;
   const withheld = (): string | null => {
     if (outsideDefault({ realm }, scope)) return OUTSIDE_DEFAULT;
-    return wider && !permitted() ? AUTO_WITHDRAWN : null;
+    return free && turns && !permitted() ? AUTO_WITHDRAWN : null;
   };
-  const { mode, unasked } = born;
-  const permission = { mode, unasked, permitted: free };
+  const { mode } = born;
+  const permission = { mode, permitted: free, turns };
   return { pass: { withheld, mode, permission } as LaunchPass };
 }
 const AS_IT_IS: BirthMode = { mode: null, unasked: false };
+
+/** Whether the permission changes anything for this launch: the mode it is told, or its being
+ * raised at all. One its own card narrows is born alike either way. */
+function turnsOn(own: Launcher, harness: string): boolean {
+  const [careful, free] = [false, true].map((p) => birthMode(own, harness, p));
+  return "code" in careful || "code" in free || careful.mode !== free.mode;
+}
 
 /** The return to a session already raised here, given for its row's sleep alone. No scope cuts it:
  * the agent was raised under the measure of its time and is led to its end — in the mode it was
@@ -104,6 +109,7 @@ export function passOn(
   // No careful mode is there to be told: it was born, and is continued, in the only one.
   const told =
     own && "code" in now ? (birthMode(own, run.harness, true) as BirthMode) : (now as BirthMode);
-  const permission = run.permission ?? { mode: told.mode, unasked: told.unasked, permitted };
+  const turns = !!own?.harnesses[run.harness] && turnsOn(own, run.harness);
+  const permission = run.permission ?? { mode: told.mode, permitted, turns };
   return { withheld: () => null, mode: permission.mode, permission } as ReturnPass;
 }

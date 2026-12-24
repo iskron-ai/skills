@@ -116,10 +116,10 @@ test("the permission taken back before the birth withholds it, and only where it
 
 test("a continuation keeps the mode of its birth, whatever is permitted now", () => {
   const own = one("bridge", "claude");
-  const careful = { mode: "acceptEdits", unasked: false, permitted: false };
+  const careful = { mode: "acceptEdits", permitted: false, turns: true };
   const born = { harness: "claude", permission: careful };
   assert.equal(passOn({}, born, own, true).mode, "acceptEdits");
-  const free = { harness: "claude", permission: { mode: "auto", unasked: true, permitted: true } };
+  const free = { harness: "claude", permission: { mode: "auto", permitted: true, turns: true } };
   assert.equal(passOn({}, free, own, false).mode, "auto");
   // A row of an earlier build says nothing: as a new launch would be told.
   assert.equal(passOn({}, { harness: "claude" }, own, false).mode, "acceptEdits");

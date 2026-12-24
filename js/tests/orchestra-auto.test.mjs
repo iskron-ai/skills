@@ -163,6 +163,10 @@ test("status counts the runs of the other side of the switch, not those a card n
   assert.doesNotMatch(await m.status(), /other mode/);
   await m.cli(["auto", "off"]);
   assert.doesNotMatch(await m.status(), /other mode/, "it asks before and after alike");
+  await raise(m, call(2));
+  assert.equal(modes(m).length, 2);
+  await auto(m, true);
+  assert.doesNotMatch(await m.status(), /other mode/, "nor one born before the permission");
 });
 
 test("a run Orca raised keeps what it was born with, and status counts it after off", async (t) => {
@@ -170,7 +174,7 @@ test("a run Orca raised keeps what it was born with, and status counts it after 
   await o.queue([orcaInvite(1, {})]);
   assert.match((await o.step()).out, /invite 1: launched/);
   const [run] = Object.values(o.runs());
-  assert.deepEqual(run.permission, { mode: null, unasked: true, permitted: true });
+  assert.deepEqual(run.permission, { mode: null, permitted: true, turns: true });
   assert.equal((await cli(o.dir, ["auto", "off"])).code, 0);
   assert.match((await cli(o.dir, ["status"])).out, /runs going on in the other mode: 1/);
 });
