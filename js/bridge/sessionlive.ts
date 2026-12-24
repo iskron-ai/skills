@@ -53,7 +53,9 @@ export function neighbourHolds(key: string): boolean {
   return others(() => H.currentKey === key && H.evictedKey !== key).some((s) => {
     const its = s.origin?.ppid;
     if (its && !ownPidAlive(its)) return false;
-    return !me || runIn(s, sessionOfBridge) !== me || (!!its && !!mine && its !== mine);
+    const theirs = runIn(s, sessionOfBridge); // unnamed: a thin bridge of an earlier build
+    const another = !me || (!!theirs && theirs !== me);
+    return another || (!!its && !!mine && its !== mine);
   });
 }
 
