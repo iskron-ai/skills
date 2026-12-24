@@ -1,5 +1,31 @@
 # Changelog
 
+## [8.42.0](https://github.com/iskron-ai/skills/compare/v8.41.1...v8.42.0) (2026-12-24)
+
+
+### Features
+
+* **bb:** плагин BB сам ставит ядро, показывает план и исход, отдаёт вход ссылкой и кодом ([#1141](https://github.com/iskron-ai/skills/issues/1141)) ([9c724c2](https://github.com/iskron-ai/skills/commit/9c724c22c636a94567289aca95e2bf0e944ff4ae))
+* **bridge,skills:** правила для агентов приходят на своём этапе работы ([#1139](https://github.com/iskron-ai/skills/issues/1139)) ([9b5c72d](https://github.com/iskron-ai/skills/commit/9b5c72d0e955a8285d8473aa79ccde3b88c27f04))
+* **bridge:** оркестратор включён по умолчанию, запускатели регистрируются сами, команда login ([#1143](https://github.com/iskron-ai/skills/issues/1143)) ([ea4cbbe](https://github.com/iskron-ai/skills/commit/ea4cbbe7277a51fc9bd9888f54b47fd21f146452))
+* **bridge:** скиллы кладёт и догоняет сам мост — без стороннего установщика ([#1131](https://github.com/iskron-ai/skills/issues/1131)) ([1733e87](https://github.com/iskron-ai/skills/commit/1733e878520615cbf2ed87d11bad6b36b3e89b19))
+* **bridge:** установка ядра командой install, команда iskron в PATH и снятие ([#1142](https://github.com/iskron-ai/skills/issues/1142)) ([caa9712](https://github.com/iskron-ai/skills/commit/caa97128168aa241fb11f0c4f9c50bbc49530356))
+* первая установка одной строкой — скрипты для macOS, Linux и Windows, живая проба в CI ([#1138](https://github.com/iskron-ai/skills/issues/1138)) ([d063fad](https://github.com/iskron-ai/skills/commit/d063fad830e7a73a246a6736747eea7c0b4e26c3))
+
+
+### Bug Fixes
+
+* **bridge,cli,hooks:** способы проверки под нынешним признаком, оставленный скилл, хук один раз, mind и пробы выпуска — по ревью кандидата 8.42.0 ([#1150](https://github.com/iskron-ai/skills/issues/1150)) ([fa6af39](https://github.com/iskron-ai/skills/commit/fa6af39317e94ba0e8c0c153c2bedb8383b674f5))
+* **bridge,opencode:** отказ посредника не заводит узкую сессию к скрытым тулам ([#1135](https://github.com/iskron-ai/skills/issues/1135)) ([34687a3](https://github.com/iskron-ai/skills/commit/34687a3c681cdf27cdc502ce1567dbae69818088))
+* **bridge:** граница согласия сверяется в миг рождения агента — сверка и запуск одно место ([#1144](https://github.com/iskron-ai/skills/issues/1144)) ([4785ea7](https://github.com/iskron-ai/skills/commit/4785ea7fee5cc176ddd8a6cb17870fd42a2bd677))
+* **bridge:** правка человека в скилле переживает обрыв укладки на любом шаге ([#1146](https://github.com/iskron-ai/skills/issues/1146)) ([42a87e2](https://github.com/iskron-ai/skills/commit/42a87e237c58c2d40e6cfdc7c162bdf72ec3b93d))
+* **bridge:** решение об оркестраторе ложится на диск целиком ([#1148](https://github.com/iskron-ai/skills/issues/1148)) ([f7a4855](https://github.com/iskron-ai/skills/commit/f7a4855c4bf18e82be67bda167e067ec32c4a20a))
+* **bridge:** такт оркестратора в покое не читает личную память ([#1147](https://github.com/iskron-ai/skills/issues/1147)) ([64495b2](https://github.com/iskron-ai/skills/commit/64495b226ba6e17eeed90703856702d957cf9942))
+* **bridge:** этап узнаёт команду git за путём в кавычках, отпущенный контур стандартов не подаёт правил ([#1149](https://github.com/iskron-ai/skills/issues/1149)) ([0d81487](https://github.com/iskron-ai/skills/commit/0d814870452bd83fc99a07cfb9ec849ce4eaa3a1))
+* **orchestra:** взятый зов не пропадает при сбое запуска ([#1132](https://github.com/iskron-ai/skills/issues/1132)) ([5b7f6e5](https://github.com/iskron-ai/skills/commit/5b7f6e5090c7030121202085d1a12403a4d7ae0a))
+* **orchestra:** два писателя реестра запусков не теряют записей ([#1140](https://github.com/iskron-ai/skills/issues/1140)) ([ac16491](https://github.com/iskron-ai/skills/commit/ac16491c51d2c50d05e85b538f501a4962d737b7))
+* **skills:** плоские скиллы ставит команда самого моста — тексты для людей ([#1137](https://github.com/iskron-ai/skills/issues/1137)) ([656c6c8](https://github.com/iskron-ai/skills/commit/656c6c89a46331cd8a27569a8f86d4ae16f47842))
+
 ## [8.41.1](https://github.com/iskron-ai/skills/compare/v8.41.0...v8.41.1) (2026-12-23)
 
 
