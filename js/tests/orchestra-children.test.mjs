@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { pulseOf, stepChildren } from "../bridge/orchestra-children.ts";
-import { noteSpawn, readKnown } from "../bridge/orchestra-children-bb.ts";
+import { noteSpawn, readKnown, settleChildren } from "../bridge/orchestra-children-bb.ts";
 import { raisesThread } from "../shared/raisesthread.ts";
 import { checkout, child, HOUR, iso, line, machine, REALM, run } from "./children-kit.mjs";
 
@@ -30,6 +30,20 @@ test("a sleeping run that holds its line and waits for nobody is told, one that 
   runs.k.dormant.cursor = 11;
   await step(m, runs);
   assert.deepEqual(kinds(), []);
+});
+
+// The row lags behind its thread (#14753): a person's word opened it and its session took the
+// seat back, while the row still says dormant.
+test("a sleeping run whose thread or seat a live session already holds is not asleep", async (t) => {
+  const m = await machine(t, { cases: { room: { entries: [line(10, "seat")] } } });
+  const r = run(m.bin, { bb_parent: "lead" });
+  const live = { pid: 2, seats: ["unit"], thread: "unit" };
+  await step(m, { k: r }, [LEAD, live]);
+  assert.deepEqual(kinds(), [], "its thread is held");
+  await step(m, { k: r }, [LEAD, { ...live, thread: null, ids: ["seat"] }]);
+  assert.deepEqual(kinds(), [], "its seat is held");
+  await step(m, { k: r });
+  assert.deepEqual(kinds(), ["asleep unit"]);
 });
 
 test("a line's own term is a wait until it comes", async (t) => {
@@ -163,6 +177,35 @@ test("one spawn answers for one thread: a rival beside it leaves both a person's
   await step(m, runs(m), [HERE]);
   assert.ok(!m.thread("done").archivedAt && !m.thread("byhand").archivedAt);
   assert.equal(readKnown(m.dir).children.done.agent, false);
+});
+
+// #14779: the decision waits past the command's window, so a thread made in it is a rival on
+// whatever tact it is decided — one command never accounts for two threads.
+test("one spawn answers for one thread on every tact: a second thread of its window leaves both a person's", () => {
+  const at = Date.now();
+  const known = () => ({ spawns: { lead: [at] }, seats: {}, leads: {}, children: {} });
+  const first = child("agent", { parent: "lead", createdAt: at });
+  const second = child("human", { parent: "lead", createdAt: at + 30_000 });
+  const k = known();
+  for (const after of [61_000, 63_000, 93_000]) {
+    settleChildren(k, [first, second], at + after);
+    assert.ok(
+      !k.children.agent?.agent && !k.children.human?.agent,
+      `T+${after / 1000} s: ${JSON.stringify(k.children)}`,
+    );
+  }
+  assert.deepEqual(Object.keys(k.children), ["agent", "human"], "both decided by T+93 s");
+  const one = known();
+  settleChildren(one, [first], at + 63_000);
+  assert.equal(one.children.agent.agent, true, "one command, one thread: the agent's own");
+});
+
+test("a spawn is kept until the last thread its window could have made is decided", () => {
+  const at = Date.now();
+  const k = { spawns: { lead: [at] }, seats: {}, leads: {}, children: {} };
+  const late = child("late", { parent: "lead", createdAt: at + 60_000 });
+  for (const after of [61_000, 121_000, 123_000]) settleChildren(k, [late], at + after);
+  assert.equal(k.children.late?.agent, true, JSON.stringify(k));
 });
 
 test("a shell command that raises a bb thread", () => {

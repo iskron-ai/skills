@@ -54,16 +54,27 @@ const followed = (r: Run, runs: Record<string, Run>): boolean =>
       (LIVE.includes(x.state) || x.state === "dormant"),
   );
 
+/** A live session of this daemon already holds the sleeping row's thread or its seat — a person's
+ * word opened the thread (#14753): the row lags behind, the thread is not asleep. */
+const inHand = (r: Run, holders: readonly SeatHolder[]): boolean =>
+  holders.some(
+    (h) =>
+      (!!r.bb?.thread && h.thread === r.bb.thread) ||
+      (!!r.standing_id && !!h.ids?.includes(r.standing_id)),
+  );
+
 async function runUnit(
   base: string,
   token: string,
   key: string,
   r: Run,
   runs: Record<string, Run>,
+  holders: readonly SeatHolder[],
   now: number,
 ): Promise<Unit | null> {
   const down = fell(r, now) && !followed(r, runs);
   if (!down && r.state !== "dormant") return null;
+  if (!down && inHand(r, holders)) return null;
   const held = await readHeld(base, token, r, now);
   if (!held?.key || (!down && held.waits)) return null;
   // Its own dispatched cases stand open: their entries wake it (orchestra-child-cases.ts).
@@ -115,7 +126,7 @@ export async function stepChildren(
   for (const l of holders)
     for (const [key, r] of Object.entries(runs)) {
       if (!realms.includes(r.realm) || !raisedBy(r, l)) continue;
-      if (!read.has(r)) read.set(r, await runUnit(base, token, key, r, runs, now));
+      if (!read.has(r)) read.set(r, await runUnit(base, token, key, r, runs, holders, now));
       const u = read.get(r);
       if (u) add(l, u);
     }

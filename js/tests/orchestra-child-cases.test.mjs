@@ -7,6 +7,7 @@ import { judgeChild } from "../bridge/orchestra-child-cases.ts";
 import { stepDormant } from "../bridge/orchestra-dsh-dormant.ts";
 import { dormantShare, pairFor } from "../bridge/orchestra-dsh-reinvite.ts";
 import { judge } from "../bridge/orchestra-dsh-wake.ts";
+import { setSeatHolders } from "../bridge/orchestra-holders.ts";
 import { writeRuns } from "../bridge/orchestra-runs.ts";
 import { line, machine, REALM, run } from "./children-kit.mjs";
 
@@ -53,6 +54,94 @@ test("a word without its body holds the child's cursor", () => {
     2,
   );
   assert.deepEqual(got, { cursor: 2 });
+});
+
+test("the seat's technical left is no word of its own: an outcome before it wakes on the first read", () => {
+  const got = judgeChild(
+    parse([
+      { id: 1, kind: "opened", author_standing_id: "seat" },
+      line(2, "other", "ok"),
+      { id: 3, kind: "left", author_standing_id: "seat", payload: { reason: "revoked" } },
+    ]),
+    ["seat"],
+    null,
+  );
+  assert.deepEqual(got, { wake: 2 });
+});
+
+/** A sleeping OpenCode run without bb, its child case holding `entries`; `asked` — what the tacts
+ * took to the continuation gate, `step` — one tact, the gate answering it with `why`. */
+async function plain(t, entries = [line(1, "other", "ok")]) {
+  const m = await machine(t, {
+    cases: {
+      room: { entries: [line(10, "seat")], children: ["kid"] },
+      kid: { by: "seat", entries },
+    },
+  });
+  const r = run(m.bin);
+  delete r.bb;
+  r.exec = { server: "http://127.0.0.1:1", session: "ses_probe" };
+  const runs = { k: r };
+  writeRuns(m.dir, runs);
+  const asked = [];
+  const step = (why) =>
+    stepDormant(
+      m.dir,
+      m.base,
+      "key",
+      runs,
+      {},
+      undefined,
+      Date.now(),
+      undefined,
+      undefined,
+      async (_r, on) => {
+        asked.push(on);
+        return why;
+      },
+    );
+  return { m, r, asked, step };
+}
+
+// #14776 on an ordinary OpenCode run (#12835): the child's word stands where a case word does —
+// the plugin of a live server carries it, a server gone raises the same session anew.
+test("an outcome in a child case reaches an ordinary OpenCode run's continuation gate, once", async (t) => {
+  const { m, r, asked, step } = await plain(t);
+  // A server alive: the gate is asked for the child's entry, and its plugin is left the word.
+  assert.deepEqual(await step("server_alive"), []);
+  assert.deepEqual(asked, [1]);
+  assert.equal(r.dormant.children.kid.cursor, 1);
+  await step("server_alive");
+  assert.deepEqual(asked, [1], "told once: the next tact does not ask again");
+  m.cases.kid.entries.push(line(2, "other", "ok"));
+  // A server gone: the same session is raised anew, and the tact names the child's word.
+  const said = await step("continued");
+  assert.deepEqual(asked, [1, 2]);
+  assert.match(said.join(), /dormant_woken_child_2, continued/);
+  assert.equal(r.dormant.children.kid.cursor, 2);
+});
+
+test("a server unknown has not the child's word: the gate is asked again on the next tact", async (t) => {
+  const { r, asked, step } = await plain(t);
+  assert.deepEqual(await step("server_unknown"), []);
+  assert.deepEqual(await step("server_unknown"), []);
+  assert.deepEqual(asked, [1, 1]);
+  assert.equal(r.dormant.children.kid.cursor, 0, "the word waits");
+});
+
+// The thread a person opened has its seat back in a live session (#14753): that session hears the
+// child case itself, and once it is gone the thread is not woken by the same word again.
+test("a live session holding the sleeping thread's seat has the child's word itself", async (t) => {
+  const s = await scene(t, { entries: [line(1, "other", "ok")] });
+  let live = true;
+  setSeatHolders(() => (live ? [{ pid: 2, seats: ["seat"], ids: ["seat"] }] : []));
+  t.after(() => setSeatHolders(() => []));
+  await s.step();
+  const told = { ...s.r.dormant.children.kid };
+  live = false;
+  await s.step();
+  assert.equal(s.r.dormant.children.kid.last, 1001, `no second wake: ${JSON.stringify(told)}`);
+  assert.deepEqual(told, { last: 0, cursor: 1 });
 });
 
 test("an open child case keeps a run whose own line is closed asleep", async (t) => {

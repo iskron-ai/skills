@@ -95,6 +95,9 @@ const KEEP_MS = 7 * 24 * 60 * 60_000;
 const SPAWN_MS = 60_000;
 /** Clocks of one machine: the daemon's and bb's. */
 const SKEW_MS = 2_000;
+/** How long a command's moment is kept: a thread of its window is decided a window and a skew
+ * after its own making, which may be a window after the command. */
+const SPAWN_KEEP_MS = 4 * SPAWN_MS;
 
 /** What this machine knows of the threads agents raised and of the seats behind them. */
 export interface Known {
@@ -178,16 +181,18 @@ export function noteSeats(
 }
 
 /** Decides whose the new threads are: an agent's, when one spawn of the parent's agent accounts for
- * it and for no other. Decided once the spawn's moment is past, and that spawn answers for no more. */
+ * it and for no other. A thread is decided once its window is past: by then every thread the
+ * commands that could have made it had made stands on the list, decided or not, and the rivals are
+ * counted among all of them — a command answers for one thread on whatever tact they are decided. */
 export function settleChildren(k: Known, all: readonly BbChild[], now = Date.now()): void {
-  const open = all.filter((c) => !k.children[c.id] && now - c.createdAt > SPAWN_MS);
+  const open = all.filter((c) => !k.children[c.id] && now - c.createdAt > SPAWN_MS + SKEW_MS);
   const within = (c: BbChild, at: number): boolean =>
     c.createdAt >= at - SKEW_MS && c.createdAt <= at + SPAWN_MS;
   for (const c of open) {
     const mine = (k.spawns[c.parent] ?? []).filter((at) => within(c, at));
-    const rivals = open.filter((x) => x.parent === c.parent && mine.some((at) => within(x, at)));
+    const rivals = all.filter((x) => x.parent === c.parent && mine.some((at) => within(x, at)));
     k.children[c.id] = { agent: mine.length > 0 && mine.length >= rivals.length, at: now };
   }
   for (const [t, at] of Object.entries(k.spawns))
-    k.spawns[t] = at.filter((x) => now - x < 2 * SPAWN_MS);
+    k.spawns[t] = at.filter((x) => now - x < SPAWN_KEEP_MS);
 }

@@ -63,10 +63,16 @@ export function judgeChild(
   from: number | null,
 ): { wake: number } | { cursor: number } {
   const own = new Set(seats);
-  // First seen: all before the run's own last word there it had known awake.
+  // First seen: all before the run's own last word there it had known awake. The seat's technical
+  // left is none of its words — a seat going says not that it read what came before it.
   let cursor =
     from ??
-    Math.max(0, ...entries.filter((e) => own.has(e.author_standing_id ?? "")).map((e) => e.n));
+    Math.max(
+      0,
+      ...entries
+        .filter((e) => e.kind !== "left" && own.has(e.author_standing_id ?? ""))
+        .map((e) => e.n),
+    );
   for (const e of entries) {
     if (e.n <= cursor) continue;
     if (speaks(e, own)) return e.body_pending ? { cursor } : { wake: e.n };

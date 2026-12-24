@@ -353,12 +353,14 @@ async function stepSleeps(
     const wake = "end" in verdict ? null : wakeOf(r, wakeN, child);
     if (wake && seatLives(r)) {
       if (wakeN !== null) r.dormant = { ...r.dormant, cursor: wakeN };
+      if (wake.child) childTold(r, wake.child);
     } else if (wake) {
       // OpenCode (#12835, #12845): while its server lives, its plugin carries the word — the
-      // sleep stands; a server gone raises the same session anew (exec-continue.ts). A tree run
-      // without exec keeps the word until the window.
+      // sleep stands; a server gone raises the same session anew (exec-continue.ts); a tree run
+      // without exec keeps the word. A child case's word (#14776) goes the same way, and is told.
       if (!r.dsh && !r.bb) {
-        if (!r.exec || wakeN === null) continue;
+        const on = wakeN ?? wake.child?.entry;
+        if (!r.exec || on === undefined) continue;
         const latest = readRuns(authDir)[key];
         if (
           gone?.gone ||
@@ -367,9 +369,11 @@ async function stepSleeps(
           runIdentity(latest) !== runIdentity(r)
         )
           continue;
-        const why = await oc(r, wakeN, passOn(sleep));
+        const why = await oc(r, on, passOn(sleep));
+        // Told: the live server's plugin carries the word, the raised continuation goes to it.
+        if (wake.child && (why === "continued" || why === "server_alive")) childTold(r, wake.child);
         if (why.startsWith("server_")) continue;
-        out.push(w().leadRow(r.realm, r.room, r.invite, `dormant_woken_${wakeN}, ${why}`));
+        out.push(w().leadRow(r.realm, r.room, r.invite, `dormant_woken_${wakeName(wake)}, ${why}`));
         continue;
       }
       // The reads above awaited: the row may have moved under them — another writer ended it,
