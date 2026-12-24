@@ -14,8 +14,9 @@ import { foreignStops } from "./orchestra-foreign.ts";
 import { endHung } from "./orchestra-headless-hang.ts";
 import { stopUnserved } from "./orchestra-headless-order.ts";
 import { bindOwnSeats } from "./orchestra-headless-seat.ts";
+import { holdSnapshot, retryOldHold } from "./orchestra-hold-end.ts";
 import { endOwnSeat } from "./orchestra-own-end.ts";
-import { revokeDue } from "./orchestra-own-revoke.ts";
+import { handEnd, revokeDue } from "./orchestra-own-revoke.ts";
 import { processEnd } from "./orchestra-process-end.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import { LIVE, readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
@@ -100,8 +101,11 @@ export async function observeExec(
     await finishExits(authDir, base, token, boundary);
     // Ended rows whose seat is still ours: the one own revoke (orchestra-own-revoke.ts, #12941).
     const ended = readRuns(authDir);
-    for (const r of Object.values(ended))
-      if (await revokeDue(base, token, r)) writeRuns(authDir, ended);
+    const records = holdSnapshot();
+    for (const r of Object.values(ended)) {
+      retryOldHold(r, handEnd(r), records);
+      if (await revokeDue(base, token, r, records)) writeRuns(authDir, ended);
+    }
     // A parked seat whose run is over is let go (dshparkend.ts, #13573).
     await settleParks(ended);
     writeRuns(authDir, ended);
