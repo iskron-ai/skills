@@ -4,6 +4,7 @@
 // The bridge's own tools are told by the bridge. No bridge or no answer — the call goes.
 import { method } from "../delivery/index.ts";
 import type { Bridge } from "../shared/bridge-client.ts";
+import { raisesThread } from "../shared/raisesthread.ts";
 import { stagesOfCall } from "../shared/stagejudge.ts";
 import type { Context } from "./plugin.ts";
 
@@ -22,7 +23,10 @@ export async function setupStages(
     const bridge = opts.bridgeOf(session);
     const told = stagesOfCall(tool, args, null);
     // After a call only an edit is told.
-    if (!bridge || !told.length || (phase === "after" && told[0] !== "edit")) return null;
+    // An agent's own bb thread is noted by the bridge at its command (#14778).
+    const raises = phase === "before" && raisesThread(String(args.command ?? ""));
+    if (!bridge || (!told.length && !raises) || (phase === "after" && told[0] !== "edit"))
+      return null;
     const cwd = typeof args.workdir === "string" ? args.workdir : await opts.directoryOf(session);
     const got = (await bridge
       .request(

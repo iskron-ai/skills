@@ -8,11 +8,15 @@ import { AGENT_RECORDS, method, tool } from "../delivery/index.ts";
 import type { Stage } from "../delivery/stages.ts";
 import { WORD_BYTES } from "../shared/agentfeed.ts";
 import { words } from "../shared/lang.ts";
+import { raisesThread } from "../shared/raisesthread.ts";
 import { SERVICE_ID } from "../shared/serviceid.ts";
 import { BRIDGE_STAGES } from "../shared/stagecan.ts";
 import { stagesOfCall } from "../shared/stagejudge.ts";
+import { bbThread } from "./bbrun.ts";
 import { isNarrowOracle } from "./capabilities.ts";
 import { joinedCases } from "./caseexit.ts";
+import { CFG } from "./config.ts";
+import { noteSpawn } from "./orchestra-children-bb.ts";
 import { startLines } from "./stagestart.ts";
 import { recheck, S, wordOf } from "./stageword.ts";
 import type { JsonRpcMessage } from "./types.ts";
@@ -71,6 +75,9 @@ export interface StageAnswer {
 
 /** The word for such a call; null — nothing to say, the call goes. */
 export async function stageOfHarness(c: StageCall): Promise<StageAnswer | null> {
+  const thread = bbThread();
+  if (thread && c.phase === "before" && raisesThread(String(c.input?.command ?? "")))
+    noteSpawn(CFG.authDir, thread);
   // The bridge's own tools are told on their way through it (haltForStage).
   const opened = stagesOfCall(c.tool, c.input, c.cwd ?? null).filter(
     (s) => !BRIDGE_STAGES.includes(s),

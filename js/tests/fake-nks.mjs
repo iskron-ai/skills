@@ -657,6 +657,14 @@ export async function startFakeNks(opts = {}) {
     }
     // The api's doors at their area addresses only (the address table, #12640): /<area>/v1/….
     const caseRoute = /^\/api\/cases\/v1\/rooms\/([^/]+)(\/history)?$/.exec(p);
+    // The open cases under one, by the api's word in case №6982 [46]: the filter's own name back.
+    if (p === "/api/cases/v1/rooms" && u.searchParams.has("parent") && req.method === "GET") {
+      const parent = u.searchParams.get("parent");
+      const items = Object.entries(st.caseRooms)
+        .filter(([, c]) => c.parent === parent && c.status === "open")
+        .map(([id, c]) => ({ id, opened_by_standing_id: c.by, last_entry_id: c.entries.length }));
+      return json(res, 200, { items, parent });
+    }
     if (caseRoute && req.method === "GET") {
       const bearer = (req.headers.authorization || "").replace(/^Bearer /, "");
       if ((!st.pat || bearer !== st.pat) && (!st.access || bearer !== st.access))

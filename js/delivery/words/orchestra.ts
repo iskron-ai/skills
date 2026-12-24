@@ -97,6 +97,8 @@ export interface OrchestraWords {
   dshContinueSeat: (room: string, words: number, narrowMode?: NarrowBriefMode) => string;
   /** Бриф продолжения треда bb, чью фоновую работу оборвала выгрузка рантайма (#14753). */
   bbContinueCut: (room: string, narrowMode?: NarrowBriefMode) => string;
+  /** child — дело, которое запуск сам открыл под делом зова (#14776); n — номер записи в нём. */
+  childContinue: (room: string, child: string, n: number, narrowMode?: NarrowBriefMode) => string;
   /** Сухой такт: rows — строки по зовам через перевод строки (может быть пуст). */
   plan: (rows: string) => string;
   /** Сухой такт: зов был бы поднят этой командой. */
@@ -270,6 +272,10 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       SENT_RU(
         `Продолжение зова: bb выгрузил рантайм треда, пока работали твои субагенты или фоновые команды, — их работа оборвана, итог сам не придёт${narrowMode ? ` (узкий режим: скиллы ${narrowMode === "graph_collab" ? "collab" : narrowMode === "oracle_case" ? "oracle, work" : "oracle, work, collab"})` : ""}. Встань на прежнее место, проверь, что они успели, и доведи свою долю в деле ${room} до исхода строки; долгое жди в рамках хода.`,
       ),
+    childContinue: (room, child, n, narrowMode) =>
+      SENT_RU(
+        `Продолжение зова: в деле ${child}, которое ты открыл под делом ${room}, легла запись №${n}${narrowMode ? ` (узкий режим: скиллы ${narrowMode === "graph_collab" ? "collab" : narrowMode === "oracle_case" ? "oracle, work" : "oracle, work, collab"})` : ""}. Встань на прежнее место, прочти её и новое в том деле, прими исход или ответь и доведи свою долю в деле ${room}.`,
+      ),
     plan: (rows) =>
       `сухой такт — ничего не поднято, не приказано и не сдвинуто (Orca не спрошена):${rows ? `\n${rows}` : " зовов нет"}`,
     planLaunch: (argv) => `поднял бы: ${argv}`,
@@ -424,6 +430,10 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
     bbContinueCut: (room, narrowMode) =>
       SENT_EN(
         `Call continuation: bb unloaded this thread's runtime while your subagents or background commands ran — their work was cut and no result will come by itself${narrowMode ? ` (narrow mode: skills ${narrowMode === "graph_collab" ? "collab" : narrowMode === "oracle_case" ? "oracle, work" : "oracle, work, collab"})` : ""}. Take your same seat, check what they finished and bring your share in case ${room} to its outcome; wait for long work inside the turn.`,
+      ),
+    childContinue: (room, child, n, narrowMode) =>
+      SENT_EN(
+        `Call continuation: entry №${n} landed in case ${child}, which you opened under case ${room}${narrowMode ? ` (narrow mode: skills ${narrowMode === "graph_collab" ? "collab" : narrowMode === "oracle_case" ? "oracle, work" : "oracle, work, collab"})` : ""}. Take your same seat, read it and what is new in that case, accept the outcome or answer, and bring your share in case ${room} on.`,
       ),
     plan: (rows) =>
       `dry run — nothing launched, ordered or moved (Orca not asked):${rows ? `\n${rows}` : " no invites"}`,

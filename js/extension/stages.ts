@@ -8,6 +8,7 @@ import { method } from "../delivery/index.ts";
 import type { Bridge } from "../shared/bridge-client.ts";
 import { FIELDS_CAPABILITIES } from "../shared/fields.ts";
 import { COMPACT_COUNTS } from "../shared/frame-format.ts";
+import { raisesThread } from "../shared/raisesthread.ts";
 import { CALL_STAGES, tellsStages } from "../shared/stagecan.ts";
 import { stagesOfCall } from "../shared/stagejudge.ts";
 
@@ -27,7 +28,10 @@ export function setupStages(pi: ExtensionAPI, bridgeOf: () => Bridge | null): vo
     const input = (raw ?? {}) as Record<string, unknown>;
     const told = stagesOfCall(tool, input, null);
     const bridge = bridgeOf();
-    if (!bridge || !told.length || (phase === "after" && told[0] !== "edit")) return null;
+    // An agent's own bb thread is noted by the bridge at its command (#14778).
+    const raises = phase === "before" && raisesThread(String(input.command ?? ""));
+    if (!bridge || (!told.length && !raises) || (phase === "after" && told[0] !== "edit"))
+      return null;
     const cwd = (ctx as { cwd?: unknown } | null)?.cwd ?? process.cwd();
     const asked = { tool, input: { command: input.command }, cwd, phase };
     const got = (await bridge

@@ -1,0 +1,176 @@
+// A lead's units that need its hand (graph @nks/nks-dev, #14774, #14775, #14778).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { pulseOf, stepChildren } from "../bridge/orchestra-children.ts";
+import { noteSpawn, readKnown } from "../bridge/orchestra-children-bb.ts";
+import { raisesThread } from "../shared/raisesthread.ts";
+import { checkout, child, HOUR, iso, line, machine, REALM, run } from "./children-kit.mjs";
+
+const LEAD = {
+  pid: 1,
+  seats: ["lead"],
+  ids: ["lead-seat"],
+  realms: [REALM],
+  addresses: ["@a:lead"],
+  thread: "lead",
+};
+const step = (m, runs, holders = [LEAD]) =>
+  stepChildren(m.dir, m.base, "key", runs, holders, [REALM]);
+const kinds = (l = LEAD) => pulseOf(l).map((u) => `${u.kind} ${u.thread}`);
+
+test("a sleeping run that holds its line and waits for nobody is told, one that waits is not", async (t) => {
+  const m = await machine(t, { cases: { room: { entries: [line(10, "seat")] } } });
+  const runs = { k: run(m.bin) };
+  await step(m, runs);
+  assert.deepEqual(kinds(), ["asleep unit"]);
+  assert.equal(pulseOf(LEAD)[0].key, "k");
+
+  m.cases.room.entries.push({ id: 11, kind: "ask", author_standing_id: "seat" });
+  runs.k.dormant.cursor = 11;
+  await step(m, runs);
+  assert.deepEqual(kinds(), []);
+});
+
+test("a line's own term is a wait until it comes", async (t) => {
+  const due = new Date(Date.now() + HOUR).toISOString();
+  const m = await machine(t, {
+    cases: { room: { entries: [line(10, "seat", "partial", { due })] } },
+  });
+  const runs = { k: run(m.bin) };
+  await step(m, runs);
+  assert.deepEqual(kinds(), []);
+  await stepChildren(m.dir, m.base, "key", runs, [LEAD], [REALM], Date.now() + 2 * HOUR);
+  assert.deepEqual(kinds(), ["asleep unit"]);
+});
+
+test("another lead's units are not told, a caller without a bb thread is found by its seat", async (t) => {
+  const m = await machine(t, { cases: { room: { entries: [line(10, "seat")] } } });
+  await step(m, { k: run(m.bin, { bb_parent: "other" }) });
+  assert.deepEqual(kinds(), []);
+  const seat = { ...LEAD, thread: null };
+  await step(m, { k: run(m.bin) }, [seat]);
+  assert.deepEqual(kinds(seat), ["asleep unit"]);
+});
+
+test("a run fallen with its line open is told until another seat goes on with it", async (t) => {
+  const m = await machine(t, { cases: { room: { entries: [line(10, "seat")] } } });
+  const r = run(m.bin, { state: "ended", end: { cause: "client_exited", at: iso(HOUR) } });
+  delete r.dormant;
+  r.bb.final = "error";
+  const runs = { k: r };
+  await step(m, runs);
+  assert.deepEqual(kinds(), ["fell unit"]);
+  m.cases.room.entries.push(line(11, "other"));
+  await step(m, runs);
+  assert.deepEqual(kinds(), []);
+});
+
+test("a run ended by its need or a person is no fallen one", async (t) => {
+  const m = await machine(t, { cases: { room: { entries: [line(10, "seat")] } } });
+  for (const cause of ["need_exhausted", "stopped_by_person"]) {
+    await step(m, { k: run(m.bin, { state: "ended", end: { cause, at: iso(HOUR) } }) });
+    assert.deepEqual(kinds(), []);
+  }
+});
+
+test("a thread raised past a call is told when at rest and holding nothing; a lead alive ends none", async (t) => {
+  const m = await machine(t, {
+    threads: {
+      lead: { id: "lead", status: "active" },
+      done: child("done"),
+      busy: child("busy", { status: "active" }),
+      background: child("background", { activity: { activeBackgroundCommandCount: 1 } }),
+      fresh: child("fresh", { statusChangedAt: Date.now() }),
+      unit: child("unit"),
+    },
+  });
+  noteSpawn(m.dir, "lead", Date.now() - 2 * HOUR);
+  const r = run(m.bin, { state: "raised", bb_parent: "x" });
+  await step(m, { k: r });
+  assert.deepEqual(kinds(), ["unreleased done"]);
+  assert.equal(m.calls("thread archive").length, 0);
+});
+
+const gone = async (t, over = {}, seats = {}, spawned = true) => {
+  const m = await machine(t, {
+    seats,
+    threads: { lead: { id: "lead", status: "idle", archivedAt: iso(HOUR) } },
+  });
+  m.setThread("done", child("done", { worktree: checkout(m.dir, "tree", over.dirty), ...over }));
+  if (spawned) noteSpawn(m.dir, "lead", Date.now() - 2 * HOUR);
+  else noteSpawn(m.dir, "lead", Date.now() - 5 * HOUR);
+  return m;
+};
+const HERE = {
+  pid: 2,
+  seats: ["c"],
+  ids: ["child-seat"],
+  realms: [REALM],
+  addresses: ["@a:c"],
+  thread: "done",
+};
+const runs = (m) => ({ k: run(m.bin, { room: "none", state: "raised", bb_parent: "x" }) });
+
+test("a clean thread of a lead that is gone is ended: runtime, seat, archive", async (t) => {
+  const m = await gone(t, {}, { "child-seat": { cases: 0, open_lines: [], asked_of: [] } });
+  const said = await step(m, runs(m), [HERE]);
+  assert.ok(m.thread("done").archivedAt);
+  assert.ok(m.thread("done").runtimeStopped);
+  assert.deepEqual(m.revoked, [{ id: "child-seat", realm: REALM }]);
+  assert.match(said.join(), /done/);
+});
+
+for (const [why, over, seats, spawned] of [
+  ["holds", {}, { "child-seat": { cases: 0, open_lines: [{}], asked_of: [] } }],
+  ["tree", { dirty: true }, { "child-seat": { cases: 0, open_lines: [], asked_of: [] } }],
+  ["opener", {}, { "child-seat": { cases: 0, open_lines: [], asked_of: [] } }, false],
+  ["seat", {}, { "child-seat": { odd: true } }],
+  ["wanted", { hasPendingInteraction: true }, {}],
+])
+  test(`a thread left with something is not touched, only named: ${why}`, async (t) => {
+    const m = await gone(t, over, seats, spawned);
+    await step(m, runs(m), [HERE]);
+    assert.ok(!m.thread("done").archivedAt);
+    assert.deepEqual(m.revoked, []);
+    assert.equal(pulseOf({ thread: "lead" })[0]?.kept, why);
+  });
+
+test("a lead off the list but alive by bb's own word ends none", async (t) => {
+  const m = await gone(t);
+  m.setThread("lead", { archivedAt: null, deletedAt: null });
+  await step(m, runs(m), [HERE]);
+  assert.ok(!m.thread("done").archivedAt);
+});
+
+test("a lead that sat in cases and sits in none is gone; one that never sat is not", async (t) => {
+  const m = await gone(t, {}, { "lead-seat": { cases: 0, open_lines: [], asked_of: [] } });
+  m.setThread("lead", { archivedAt: null });
+  await step(m, runs(m));
+  assert.ok(!m.thread("done").archivedAt);
+  m.seats["lead-seat"].cases = 1;
+  await step(m, runs(m));
+  assert.ok(!m.thread("done").archivedAt);
+  m.seats["lead-seat"].cases = 0;
+  await step(m, runs(m));
+  assert.ok(m.thread("done").archivedAt);
+});
+
+test("one spawn answers for one thread: a rival beside it leaves both a person's", async (t) => {
+  const m = await gone(t);
+  m.setThread("byhand", child("byhand", { worktree: checkout(m.dir, "second") }));
+  await step(m, runs(m), [HERE]);
+  assert.ok(!m.thread("done").archivedAt && !m.thread("byhand").archivedAt);
+  assert.equal(readKnown(m.dir).children.done.agent, false);
+});
+
+test("a shell command that raises a bb thread", () => {
+  for (const c of [
+    "bb thread spawn --parent-self --prompt x",
+    "cd /x && bb thread create --json",
+    "BB_CLI=1 /usr/local/bin/bb thread fork thr_1",
+  ])
+    assert.ok(raisesThread(c), c);
+  for (const c of ["bb thread list", "echo 'bb thread spawn'", "bb thread spawn --help", "ls"])
+    assert.ok(!raisesThread(c), c);
+});

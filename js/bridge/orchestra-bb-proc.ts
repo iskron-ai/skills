@@ -203,12 +203,12 @@ export async function wakeBb(
   return `bb_tell_${res.code}`;
 }
 
-async function stopRuntime(bin: string, id: string): Promise<boolean> {
+export async function stopRuntime(bin: string, id: string): Promise<boolean> {
   const r = await bbRun(bin, ["thread", "stop", id, "--json"], undefined, 15_000);
   return r.code === 0 || BB_GONE_RE.test(`${r.err}\n${r.out}`);
 }
 
-async function archiveThread(bin: string, id: string): Promise<boolean> {
+export async function archiveThread(bin: string, id: string): Promise<boolean> {
   const r = await bbRun(bin, ["thread", "archive", id, "--json"], undefined, 15_000);
   return r.code === 0 || BB_ARCHIVED_OR_GONE_RE.test(`${r.err}\n${r.out}`);
 }
