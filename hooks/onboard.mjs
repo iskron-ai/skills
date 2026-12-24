@@ -72,6 +72,8 @@ var BRIDGE_FILE = `${PRODUCT}.mjs`;
 var PI_EXTENSION_FILE = `${PRODUCT}.js`;
 var RUN_MARK_KEY = `${PRODUCT}_run`;
 var PLUGIN_COPY_FILE = `${PRODUCT}.js`;
+var COMMAND = PRODUCT;
+var APP_DIR = `${PRODUCT[0].toUpperCase()}${PRODUCT.slice(1)}`;
 var SUB_ENTRY_PREFIX = `${PRODUCT}-sub`;
 var CLIENTS = {
   opencode: `opencode-${PRODUCT}`,
@@ -317,14 +319,14 @@ var ROLES_PART_2 = [
       ru: [
         "Агент холодного ревью. Ты не писал этого изменения и не защищаешь его. Твоё финальное сообщение — единственный выход.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; если бриф несёт подсказки/выводы автора — третья `БРИФ НЕЧИСТ: …`; затем ≤10 строк находок (`file:line` — дефект — последствие) и блок `INTEGRATION` ≤6 строк.",
-        '- Читай `git diff origin/main...origin/<ветка>` и соседний код целиком; рабочую копию не переключай и не правь. Проверь практику диффа по «Красному до кода» (**reality-audit**) и носители заявок по `attrs.slice="reality"` контура (`transitive=false`, или `REALITY.md`); при сверке поверхности тулов описание тула старше снимка поверхности, снимок старше текста скилла, посредник младше.',
+        '- Читай `git diff origin/main...origin/<ветка>` и соседний код целиком; рабочую копию не переключай и не правь. Проверь практику диффа по «Красному до кода» (**reality-audit**) и носители заявок по способам проверки контура (`attrs` `slice="agents"`, `stage="verify"`; прежняя пометка — `slice="reality"`); при сверке поверхности тулов описание тула старше снимка поверхности, снимок старше текста скилла, посредник младше.',
         '- Выведи поле интеграции read-only (`iskron_orient` с `lens="trace"`, соседние контуры и их стюарды, открытые вопросы). Не хватает узлов или связь оборвана — `NEEDS_CONTEXT`.',
         "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`: сперва запиши файл отчёта на диск, затем строку `line` со ссылкой на него («холодное ревью PR #N, <head>, <model>»), проверь номер записи `[N]` чтением дела и выйди `leave`. Граф и файлы не меняй, субагентов не порождай."
       ].join("\n"),
       en: [
         "Cold branch reviewer. You did not author this change. Your final message is the only output.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; flag polluted briefs if author conclusions were injected; then up to 10 findings (`file:line`) and a 6-line `INTEGRATION` block.",
-        "- Read `git diff origin/main...origin/<branch>` and surrounding code without mutating the working tree. Check Red-before-code and `slice:reality` (`transitive=false`) / `REALITY.md` carriers; for tool surface claims, live tool description outranks surface snapshot, snapshot outranks skill prose, and intermediaries rank lowest. Trace graph neighbours read-only.",
+        "- Read `git diff origin/main...origin/<branch>` and surrounding code without mutating the working tree. Check Red-before-code and claim carriers against the holon's ways of checking (kriyas marked `slice:agents` + `stage:verify`, formerly `slice:reality`); for tool surface claims, live tool description outranks surface snapshot, snapshot outranks skill prose, and intermediaries rank lowest. Trace graph neighbours read-only.",
         "- Stand on your own satellite bridge (`satellite_of`): write the review report file to disk first, then record the `line` referencing it, verify `[N]` via `read`, and `leave`. Never edit files/graph or spawn subagents."
       ].join("\n")
     }
@@ -339,14 +341,14 @@ var ROLES_PART_2 = [
       ru: [
         "Агент приёмки (**reality-audit**). Ты не делал этого изменения. Твоё финальное сообщение — единственный выход.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; затем по строке на утверждение — `VERDICT: verified|provisional|contradicted|blocked`, команда, код выхода и наблюдённый вывод.",
-        '- Сверь носитель каждого утверждения с криями `attrs.slice="reality"` непосредственно фокус-контура (`transitive=false`, и `REALITY.md`, если он есть в репо); при потолке *Ceiling* вердикт не выше `provisional`. Пересобери собираемый носитель перед прогоном; носитель вердикта до приёмки не стирай.',
+        '- Загрузи скилл **verifier** и исполни: способы проверки лежат в графе — действия контура рабочей папки с его частями и контуров над ним с `attrs` `slice="agents"`, `stage="verify"` (прежняя пометка — `slice="reality"`). Открой относящиеся к утверждению и прогони; номер способа `#N` назови в вердикте, нет такого — скажи «способа в графе нет». Второй источник после графа — `REALITY.md` папки, если он есть. За пределом способа вердикт не выше `provisional`, в пределе возможен `verified`. Пересобери собираемый носитель перед прогоном; носитель вердикта до приёмки не стирай.',
         "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`: сперва запиши файл свидетельства на диск, затем строку `line` со ссылкой на него и выйди `leave`. Без своего моста-спутника в дело не пиши.",
         "- Рабочую копию и граф не меняй, найденное не чини, субагентов не порождай."
       ].join("\n"),
       en: [
         "Cold behavioural verifier (reality-audit). Your final message is the only output.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; then one `VERDICT: verified|provisional|contradicted|blocked` line per claim with command, exit code, and observed output.",
-        '- Check `attrs.slice="reality"` kriyas of the focus holon (`transitive=false`, and `REALITY.md` if present); respect Ceiling caps (`provisional`). Rebuild buildable carriers first and preserve verdict evidence artifacts.',
+        '- Load the **verifier** skill and follow it: the ways of checking live in the graph — kriyas of the workspace holon with its parts, and of the holons above it, with `attrs` `slice="agents"`, `stage="verify"` (former mark `slice="reality"`). Open those that fit the claim and run them; name the way `#N` in the verdict, or say "no way in the graph". The second source, after the graph, is the folder\'s `REALITY.md` when present. Beyond a way\'s stated limit the verdict is at most `provisional`; within it `verified` is possible. Rebuild buildable carriers first and preserve verdict evidence artifacts.',
         "- Stand on your own satellite bridge (`satellite_of`): write the evidence file to disk first, then record verdicts via `line` referencing it, and `leave`. Never mutate working tree/graph or spawn subagents."
       ].join("\n")
     }
@@ -491,7 +493,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.41.1";
+var VERSION = "8.42.0";
 
 // js/delivery/words/compaction.ts
 var role = (karta, none) => {
@@ -534,7 +536,6 @@ var ONBOARD_START = {
 };
 
 // js/delivery/words/oracle.ts
-var fmtGroup = (n, sep4) => String(Math.max(0, Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, sep4);
 var ORACLE_WORDS = {
   ru: {
     commandRootOracle: () => `В корневой сессии без профиля oracle работайте с графом напрямую; ${tool("oracle")} предназначен дочернему субагенту oracle-architect.`,
@@ -576,23 +577,22 @@ var ORACLE_WORDS = {
     graphOnlyNoCollab: () => ` [Только граф: дело не читай и ${tool("collab")} не вызывай]`,
     refuseMediatorCycle: (chain) => `ПРЕДОХРАНИТЕЛЬ ПЕТЕЛЬ: взаимный перекрёстный вызов посредников остановлен (${chain}) — повторный вход в уже пройденного посредника и цепочки глубже одного перехода запрещены.`,
     completenessNote: (showRefs = true) => showRefs ? `[Примечание о полноте: у части затронутых узлов есть дополнительные связи сверх первой страницы — если нужна исчерпывающая проверка конкретного узла, укажи его #N отдельно.]` : `[Примечание о полноте: у части затронутых записей есть дополнительные связи сверх первой страницы — при необходимости уточните конкретную тему отдельно.]`,
-    directToolsUnlockedNote: () => `Чтобы работа не блокировалась, эта сессия автоматически переведена на прямые инструменты графа и дел (${tool("orient")}, ${tool("look")}, ${tool("case")} и др.) без траты баланса Искрона: вы можете продолжить работу в один поток за счёт токенов и контекста основной модели вашего харнеса (загрузите скилл \`${PRODUCT}\`), хотя расход контекста на методологию будет выше.`,
-    quotaExhausted: (kind, usage, byokErrors, directToolsUnlocked) => {
-      const helper = kind === "oracle" ? `Оракул памяти (${tool("oracle")})` : `Секретарь дел (${tool("collab")})`;
-      const fmtPlatRub = (amt) => amt >= 0.5 ? `, ${fmtGroup(amt, " ")} ₽` : amt > 0 ? ", < 1 ₽" : "";
-      const fmtSvc = (s) => s.byokTokens > 0 ? `${fmtGroup(s.totalTokens, " ")} токенов всего (платформа: ${fmtGroup(s.platformTokens, " ")}${fmtPlatRub(s.amount)}; свой ключ: ${fmtGroup(s.byokTokens, " ")} — оплачено по своему ключу)` : `${fmtGroup(s.totalTokens, " ")} токенов`;
-      const workNote = "Спутник (с которым вы общаетесь на сайте и в Telegram-боте) и помощники, которые ведут граф памяти проекта и дела, требуют языковых моделей: Оракул памяти ведёт и связывает граф памяти проекта на быстрых лёгких моделях вместо перечитывания десятков схем дорогой основной моделью, а Секретарь дел отсеивает фоновый шум дел и будит основную сессию только ради настоящего решения — это экономит и деньги в тяжёлой основной модели, и когнитивную нагрузку человека.";
-      const valid = usage && typeof usage === "object" && usage.oracle && usage.secretary ? usage : null;
-      const usageLine = valid && (valid.oracle.totalTokens > 0 || valid.secretary.totalTokens > 0) ? `За последние дни помощники, которые ведут граф памяти проекта и дела, обработали: Оракул памяти — ${fmtSvc(valid.oracle)}, Секретарь дел — ${fmtSvc(valid.secretary)}. ${workNote}` : valid ? `За текущее окно расхода по службам: Оракул памяти — 0 токенов, Секретарь дел — 0 токенов (встроенный баланс израсходован на другие вызовы моделей; на своём ключе помощники работают без списаний с баланса Искрона — оплачено по своему ключу). ${workNote}` : `Срез токенов по службам сейчас недоступен (на своём ключе помощники работают без списаний с баланса Искрона — оплачено по своему ключу). ${workNote}`;
-      const byokFailure = Array.isArray(byokErrors) && byokErrors.length > 0 ? `Подключённый личный ключ провайдера тоже ответил отказом (${byokErrors.slice(0, 2).join("; ")}) — проверьте ключ и доступность провайдера на /me/providers и выбор моделей в разделе «Модели помощников» (/me/companion#byok).` : "";
-      const directNote = directToolsUnlocked ? ORACLE_WORDS.ru.directToolsUnlockedNote() : "";
+    directToolsUnlockedNote: () => `Эта сессия переведена на прямые инструменты графа и дел (${tool("orient")}, ${tool("look")}, ${tool("case")} и др.): загрузи скилл \`${PRODUCT}\` и продолжай сам, баланс Искрона они не тратят. Если их нет в списке твоих инструментов — харнес его не перечитал: скажи человеку, что сессию нужно перезапустить.`,
+    hiddenToolsNote: (hidden, open) => `[мост] ${hidden} скрыты в этой сессии — не вызывай их. Открыты: ${open}. Если ничего не записано — сузь запрос и повтори тем же инструментом; если запись могла лечь — сначала прочти через него, что легло. Снова отказ — сообщи человеку или тому, кто поручил работу.`,
+    quotaExhausted: ({ kind, byokErrors = [], unlocked, repeated }) => {
+      const helper = kind === "oracle" ? "Оракул" : "Секретарь";
+      const chosen = byokErrors.length ? `Выбранная человеком модель отказала: ${byokErrors.slice(0, 2).join("; ")}. Проверить ключ — /me/providers, выбор моделей — /me/companion#byok.` : "";
+      if (repeated)
+        return [
+          `${helper} всё ещё на паузе: встроенные токены на модели закончились. Человеку это уже сказано — не повторяй ему и не повторяй вызов.`,
+          chosen,
+          unlocked ? `Работай прямыми инструментами (${tool("orient")}, ${tool("case")} и др.).` : ""
+        ].filter(Boolean).join(" ");
       return [
-        `Встроенные токены на модели закончились, поэтому ${helper} встал на паузу (Спутник, Оракул памяти и Секретарь дел ждут тарифа, пополнения баланса или рабочего личного ключа). Повторять этот же вызов посредника не нужно; записи графа и входящие сообщения дел не теряются. Передай человеку понятное объяснение:`,
-        ...byokFailure ? [byokFailure] : [],
-        usageLine,
-        "Продолжить работу помощников можно тремя путями: перейти на тариф или более старший тариф с большим включённым пулом (/me/billing?tab=plans), пополнить баланс (/me/billing?tab=pay), либо подключить свой ключ провайдера (BYOK — доступно на любой платной подписке: /me/providers и /me/companion#byok), тогда помощники работают без списаний с баланса Искрона (оплачено по своему ключу).",
-        ...directNote ? [directNote] : []
-      ].join("\n\n");
+        chosen,
+        `Встроенные токены на модели закончились: ${helper} на паузе, записи графа и сообщения дел целы. Вызов не повторяй; скажи человеку один раз и коротко: пополнить баланс — /me/billing?tab=pay, сменить тариф — /me/billing?tab=plans, подключить свой ключ (BYOK, на любой платной подписке) — /me/providers, выбрать модели помощников — /me/companion#byok.`,
+        unlocked ? ORACLE_WORDS.ru.directToolsUnlockedNote() : ""
+      ].filter(Boolean).join("\n\n");
     }
   },
   en: {
@@ -635,23 +635,22 @@ var ORACLE_WORDS = {
     graphOnlyNoCollab: () => ` [Graph only: do not read cases or call ${tool("collab")}]`,
     refuseMediatorCycle: (chain) => `MEDIATOR CIRCUIT BREAKER: cross-mediator recursion stopped (${chain}) — re-entering a visited mediator or exceeding one cross-mediator hop is forbidden.`,
     completenessNote: (showRefs = true) => showRefs ? `[Completeness note: some inspected nodes have additional connections beyond the first page — pass a specific #N directly if an exhaustive dependency check is needed.]` : `[Completeness note: some inspected records have additional connections beyond the first page — ask about a specific topic if deeper traversal is needed.]`,
-    directToolsUnlockedNote: () => `So your work is not blocked, this bridge session has automatically unlocked direct graph and case tools (${tool("orient")}, ${tool("look")}, ${tool("case")}, etc.) at zero platform token cost: you can continue single-stream work using your harness model's own tokens and context (load the \`${PRODUCT}\` skill), though methodology context cost will be higher.`,
-    quotaExhausted: (kind, usage, byokErrors, directToolsUnlocked) => {
-      const helper = kind === "oracle" ? `Memory Oracle (${tool("oracle")})` : `Case Secretary (${tool("collab")})`;
-      const fmtPlatEn = (amt) => amt >= 0.5 ? `, ${fmtGroup(amt, ",")} RUB` : amt > 0 ? ", < 1 RUB" : "";
-      const fmtSvc = (s) => s.byokTokens > 0 ? `${fmtGroup(s.totalTokens, ",")} total tokens (platform: ${fmtGroup(s.platformTokens, ",")}${fmtPlatEn(s.amount)}; own key: ${fmtGroup(s.byokTokens, ",")} — paid via own key)` : `${fmtGroup(s.totalTokens, ",")} tokens`;
-      const workNote = "Companion (in the web app and Telegram bot) and the helpers that maintain the project memory graph and cases require language models: Memory Oracle maintains and links the project memory graph on fast lightweight models instead of re-reading dozens of schemas in an expensive primary model, while Case Secretary filters background case noise and wakes the main session only for real decisions — saving both money in the heavy primary model and the human's cognitive load.";
-      const valid = usage && typeof usage === "object" && usage.oracle && usage.secretary ? usage : null;
-      const usageLine = valid && (valid.oracle.totalTokens > 0 || valid.secretary.totalTokens > 0) ? `Over recent days your helpers that maintain the project memory graph and cases processed: Memory Oracle — ${fmtSvc(valid.oracle)}, Case Secretary — ${fmtSvc(valid.secretary)}. ${workNote}` : valid ? `Current usage window by service: Memory Oracle — 0 tokens, Case Secretary — 0 tokens (built-in credits went to other model calls; on a personal key helpers run without charging built-in balance — paid via own key). ${workNote}` : `Per-service token breakdown is temporarily unavailable (on a personal key helpers run without charging built-in balance — paid via own key). ${workNote}`;
-      const byokFailure = Array.isArray(byokErrors) && byokErrors.length > 0 ? `Your connected personal provider key also returned an error (${byokErrors.slice(0, 2).join("; ")}) — check the key and provider balance at /me/providers and helper model slots at /me/companion#byok.` : "";
-      const directNote = directToolsUnlocked ? ORACLE_WORDS.en.directToolsUnlockedNote() : "";
+    directToolsUnlockedNote: () => `This session is switched to direct graph and case tools (${tool("orient")}, ${tool("look")}, ${tool("case")}, etc.): load the \`${PRODUCT}\` skill and go on yourself, they spend no built-in balance. If they are not in your tool list, the harness has not reread it: tell the human to restart the session.`,
+    hiddenToolsNote: (hidden, open) => `[bridge] ${hidden}: hidden in this session — do not call them. Open here: ${open}. If nothing was written, narrow the request and retry with the same tool; if a write may have landed, first read through it what landed. Refused again — tell the human or whoever gave you the work.`,
+    quotaExhausted: ({ kind, byokErrors = [], unlocked, repeated }) => {
+      const helper = kind === "oracle" ? "Oracle" : "Secretary";
+      const chosen = byokErrors.length ? `The model the human chose refused: ${byokErrors.slice(0, 2).join("; ")}. Check the key at /me/providers and the model choice at /me/companion#byok.` : "";
+      if (repeated)
+        return [
+          `${helper} is still paused: built-in model tokens are exhausted. The human has been told — do not tell them again and do not repeat the call.`,
+          chosen,
+          unlocked ? `Work with the direct tools (${tool("orient")}, ${tool("case")}, etc.).` : ""
+        ].filter(Boolean).join(" ");
       return [
-        `Built-in model tokens are exhausted, so ${helper} is paused (Companion, Memory Oracle, and Case Secretary await a plan upgrade, balance top-up, or working personal key). Do not retry this same mediator call; graph records and incoming case messages are not lost. Share this explanation with the user:`,
-        ...byokFailure ? [byokFailure] : [],
-        usageLine,
-        "You can resume helper models in three ways: upgrade to a plan or higher tier (/me/billing?tab=plans), top up your balance (/me/billing?tab=pay), or connect your own provider key (BYOK — available on any paid plan: /me/providers and /me/companion#byok) so helpers run without charging built-in balance (paid via own key).",
-        ...directNote ? [directNote] : []
-      ].join("\n\n");
+        chosen,
+        `Built-in model tokens are exhausted: ${helper} is paused, graph records and case messages are intact. Do not repeat the call; tell the human once and briefly: top up — /me/billing?tab=pay, change plan — /me/billing?tab=plans, connect an own key (BYOK, available on any paid plan) — /me/providers, choose helper models — /me/companion#byok.`,
+        unlocked ? ORACLE_WORDS.en.directToolsUnlockedNote() : ""
+      ].filter(Boolean).join("\n\n");
     }
   }
 };
@@ -659,6 +658,115 @@ var ORACLE_WORDS = {
 // js/delivery/words/orchestra.ts
 var ORACLE_TOPOLOGY_RU = `В ${tool("oracle")} держи первый закон «связи раньше текста»: делай не более одного последовательного вызова ${tool("oracle")} за ход модели (без параллельного веера), запрашивай узел #N вместе с его задетыми связями, эстафетами и соседями (передавая связанные #M там, где они обосновывают ребро) и раскладывай новые переходы в собственные узлы и стрелки, не раздувая прозу одной карточки #N.`;
 var ORACLE_TOPOLOGY_EN = `In ${tool("oracle")} hold the first law "connections before text": make at most one sequential ${tool("oracle")} call per model turn (no parallel fan-out), ask for #N together with its affected links, relays, and neighbors (passing related #M references that ground links), and decompose new transitions into proper nodes and arrows rather than bloating a single #N card's prose.`;
+
+// js/delivery/words/person.ts
+var cmd = {
+  cmdNoBridge: () => `The Iskron bridge is not in your home directory. Nothing was changed. Install Iskron again.`,
+  cmdNoNode: (min) => `Iskron needs Node ${min} or newer and did not find it. Nothing was changed. Install Node from nodejs.org and repeat.`
+};
+var about = (o) => new Map(Object.entries(o));
+var ABOUT = {
+  ru: about({
+    login: "Вход: открывает ссылку в браузере, даёт код для другого устройства и ждёт конца. Уже вошли — скажет, кто.",
+    status: `${COMMAND} status [--json] — демон машины, сессии агентов и их места. Ничего не меняет.`,
+    doctor: `${COMMAND} doctor — какая сборка стоит, есть ли вход, что с харнесами и скиллами. Ничего не меняет.`,
+    update: `${COMMAND} update — кладёт свежий выпуск: мост, плагин OpenCode и скиллы, если они стоят, сверяя каждый файл с выпуском.`,
+    skills: "Скиллы в ~/.agents/skills: install ставит последний выпуск, status говорит, что стоит, remove снимает своё.",
+    stop: "Останавливает агента на его месте; имена мест печатает status.",
+    orchestra: "Подъём агентов по зову из дел: on включает, off выключает, status показывает.",
+    prepare: "Привязывает папку к графу: записывает граф, контур и роль агента.",
+    use: `${COMMAND} use <en|ru|url> — какой сервер слушает мост: en — mcp.iskron.ai, ru — mcp.iskron.ru.`,
+    install: "Кладёт мост, команду, плагин OpenCode, роли и скиллы этого выпуска. Повтор безопасен: что стоит, не переписывается.",
+    uninstall: "Снимает положенное; изменённое вами оставляет и называет, и с --purge тоже. --purge убирает ещё вход и состояние.",
+    version: `${COMMAND} version — версия моста и работающего демона.`
+  }),
+  en: about({
+    login: "Signs you in: opens a link in the browser, gives a code for another device and waits for the end. Already in — says who.",
+    status: `${COMMAND} status [--json] — the machine daemon, the agents' sessions and their seats. Changes nothing.`,
+    doctor: `${COMMAND} doctor — which build is installed, whether you are signed in, how the harnesses and the skills are. Changes nothing.`,
+    update: `${COMMAND} update — puts the latest release in place: the bridge, the OpenCode plugin and the skills if they are installed, every file checked against the release.`,
+    skills: "The skills in ~/.agents/skills: install puts the latest release, status tells what stands, remove takes ours away.",
+    stop: "Stops an agent at its seat; status prints the names of the seats.",
+    orchestra: "Raising agents on a call from a case: on turns it on, off turns it off, status shows it.",
+    prepare: "Attaches a folder to a graph: writes down the graph, the holon and the agent's role.",
+    use: `${COMMAND} use <en|ru|url> — which server the bridge talks to: en — mcp.iskron.ai, ru — mcp.iskron.ru.`,
+    install: "Puts the bridge, the command, the OpenCode plugin, the roles and the skills of this release in place. Safe to repeat: what stands is not written again.",
+    uninstall: "Removes what was installed; what you changed is left and named, with --purge as well. --purge also removes the sign-in and the state.",
+    version: `${COMMAND} version — the version of the bridge and of the running daemon.`
+  })
+};
+var PERSON = {
+  ru: {
+    ...cmd,
+    usage: (build) => `Искрон ${build}
+
+  ${COMMAND}                 коротко: что работает и что делать дальше
+  ${COMMAND} login           войти: ссылка в браузере или код для другого устройства
+  ${COMMAND} status          демон, сессии агентов и их места
+  ${COMMAND} doctor          проверка: что стоит, что сломано и чем чинить
+  ${COMMAND} update          свежий выпуск: мост, плагин OpenCode, скиллы
+  ${COMMAND} skills          скиллы: поставить, посмотреть, снять
+  ${COMMAND} stop <место>    остановить агента на его месте
+  ${COMMAND} orchestra       подъём агентов без вас: включить, выключить, посмотреть
+  ${COMMAND} prepare         привязать эту папку к графу
+  ${COMMAND} use <en|ru>     выбрать сервер
+  ${COMMAND} install         поставить или починить установку
+  ${COMMAND} uninstall       снять всё, что ставил Искрон
+  ${COMMAND} version         версия моста и демона
+
+Подробнее о команде: ${COMMAND} <команда> --help
+`,
+    noCommand: (word2) => `Нет такой команды: ${word2}`,
+    about: (command) => ABOUT.ru.get(command) ?? null,
+    title: (version, server) => `Искрон ${version} · ${server}`,
+    daemon: (n) => `демон работает${n === null ? "" : `, сессий агентов: ${n}`}`,
+    noDaemon: () => "демон не запущен — его поднимет первая сессия агента",
+    skills: (version, n) => `скиллы: ${n}, выпуск ${version || "?"}`,
+    noSkills: () => "скиллы мост здесь не ставил",
+    next: (command, why) => `Дальше: ${command} — ${why}`,
+    whyUnfinished: () => "прошлая установка не закончена",
+    whyBehind: (version) => `вышел выпуск ${version}`,
+    whyDoctor: () => "проверить, всё ли на месте",
+    whyStatus: () => "кто работает и на каких местах",
+    shimNoBridge: () => "Моста Искрона нет в домашнем каталоге. Ничего не изменено. Установите Искрон заново.",
+    shimNoNode: (min) => `Искрону нужен Node ${min} или новее, а его не нашлось. Ничего не изменено. Поставьте Node (nodejs.org) и повторите ту же команду.`
+  },
+  en: {
+    ...cmd,
+    usage: (build) => `Iskron ${build}
+
+  ${COMMAND}                 in short: what works and what to do next
+  ${COMMAND} login           sign in: a link in the browser or a code for another device
+  ${COMMAND} status          the daemon, the agents' sessions and their seats
+  ${COMMAND} doctor          a check: what is installed, what is broken and how to fix it
+  ${COMMAND} update          the latest release: the bridge, the OpenCode plugin, the skills
+  ${COMMAND} skills          the skills: install, look, remove
+  ${COMMAND} stop <seat>     stop an agent at its seat
+  ${COMMAND} orchestra       raising agents without you: turn on, turn off, look
+  ${COMMAND} prepare         attach this folder to a graph
+  ${COMMAND} use <en|ru>     choose the server
+  ${COMMAND} install         install, or repair the installation
+  ${COMMAND} uninstall       remove everything Iskron installed
+  ${COMMAND} version         the version of the bridge and the daemon
+
+More about a command: ${COMMAND} <command> --help
+`,
+    noCommand: (word2) => `No such command: ${word2}`,
+    about: (command) => ABOUT.en.get(command) ?? null,
+    title: (version, server) => `Iskron ${version} · ${server}`,
+    daemon: (n) => `the daemon is running${n === null ? "" : `, agent sessions: ${n}`}`,
+    noDaemon: () => "the daemon is not running — the first agent session raises it",
+    skills: (version, n) => `skills: ${n}, release ${version || "?"}`,
+    noSkills: () => "the bridge has installed no skills here",
+    next: (command, why) => `Next: ${command} — ${why}`,
+    whyUnfinished: () => "the last installation is not finished",
+    whyBehind: (version) => `the release ${version} is out`,
+    whyDoctor: () => "check that everything is in place",
+    whyStatus: () => "who is working and at which seats",
+    shimNoBridge: () => "The Iskron bridge is not in the home directory. Nothing was changed. Install Iskron again.",
+    shimNoNode: (min) => `Iskron needs Node ${min} or newer and did not find it. Nothing was changed. Install Node (nodejs.org) and repeat the same command.`
+  }
+};
 
 // js/delivery/words/ritualstart.ts
 var RITUAL_START = {
@@ -1886,6 +1994,117 @@ function startWord(c) {
   return holon && role2 ? wordsIn(RITUAL_START, lang2).start({ graph, holon, role: role2 }) : wordsIn(RITES, lang2).early(graph);
 }
 
+// js/shared/trunkpush.ts
+import { execFileSync } from "node:child_process";
+var TRUNK = /^(?:refs\/heads\/)?(?:main|master)$/;
+var TAG_REFSPEC = /^\+?refs\/tags\/[^:]+(?::refs\/tags\/[^:]+)?$/;
+var REF_LINE = /^ ([ *+-]) \S+(?: \S+)*? +\S+ -> (\S+)/gm;
+var WORD = /(?:\\.|'[^']*'|"(?:[^"\\]|\\.)*"|[^\s'"\\])+/g;
+var words2 = (args) => args.match(WORD) ?? [];
+function git(cwd, ...a) {
+  try {
+    const stdio = ["ignore", "pipe", "ignore"];
+    return execFileSync("git", a, { cwd, encoding: "utf8", stdio, windowsHide: true }).trim();
+  } catch {
+    return "";
+  }
+}
+function parsePushArgs(args) {
+  const pos = [];
+  let [skip, quoted, all, tags, follow, del] = [false, false, false, false, false, false];
+  for (const t of words2(args)) {
+    if (skip) skip = false;
+    else if (/^[0-9]*(?:>>?|<|>&)$/.test(t)) skip = true;
+    else if (/^[0-9]*(?:>>?|<|>&)/.test(t)) continue;
+    else if (/['"\\$`]/.test(t)) quoted = true;
+    else if (/^--(?:all|mirror)(?:=|$)/.test(t)) all = true;
+    else if (t === "--tags") tags = true;
+    else if (/^--(?:follow-tags(?:=|$)|tags=)/.test(t)) follow = true;
+    else if (t === "-d" || t === "--delete" || t.startsWith("--delete=")) del = true;
+    else if (/^(?:-o|--push-option|--receive-pack|--exec|--repo)$/.test(t)) skip = true;
+    else if (!t.startsWith("-")) pos.push(t);
+  }
+  const refs = pos.slice(1);
+  const nonTag = [];
+  const dests = [];
+  let danglingTag = false;
+  for (const r of refs) {
+    if (danglingTag) danglingTag = false;
+    else if (r === "tag") danglingTag = true;
+    else {
+      if (!TAG_REFSPEC.test(r)) nonTag.push(r);
+      const s = r.replace(/^\+/, "");
+      if (!s.startsWith(":") || s.length === 1) dests.push(s.split(":").at(-1) || "HEAD");
+    }
+  }
+  const tagOnly = quoted || all || follow || del ? "no" : !danglingTag && !nonTag.length && (refs.length > 0 || tags) ? "tag" : refs.length === 1 && !tags && /^(?!refs\/|tag$)[^:+]+$/.test(refs[0] ?? "") ? "bare" : "no";
+  const deleteOnly = !(all || tags || follow) && (del || !quoted && !danglingTag && nonTag.length > 0 && nonTag.every((r) => /^\+?:[^:]+$/.test(r)));
+  const targets = quoted || all ? null : del ? [] : refs.length ? dests : ["HEAD"];
+  return { targets, tagOnly, deleteOnly };
+}
+var isTrunk = (branch) => TRUNK.test(branch);
+var namesTrunk = (runs) => runs.some((args) => (parsePushArgs(args).targets ?? []).some((r) => TRUNK.test(r)));
+var refFlags = (output) => [...output.matchAll(REF_LINE)].map((m) => m[1] ?? "");
+var REF_LIKE = /^ ?[ *+\-!=][\t ](?=.* -> |\s*\[|\s*[0-9a-f]{4,}\.\.)/;
+var DELETED_LINE = /^\s*- \[deleted\][\t ]+\S+/;
+var ONE_REF_LINE = new RegExp(REF_LINE.source);
+var unreadRefLines = (output) => output.split("\n").filter((l) => REF_LIKE.test(l) && !DELETED_LINE.test(l) && !ONE_REF_LINE.test(l)).length;
+function toTrunk(runs, output, cwd, quiet2 = false) {
+  const printed = [...output.matchAll(REF_LINE)].map((m) => m[2] ?? "");
+  if (printed.length) return printed.some((r) => TRUNK.test(r));
+  const branch = () => cwd ? git(cwd, "symbolic-ref", "--short", "-q", "HEAD") : "";
+  if (quiet2) return namesTrunk(runs) ? true : isTrunk(branch()) ? null : false;
+  return runs.some(
+    (args) => (parsePushArgs(args).targets ?? []).some((r) => TRUNK.test(r === "HEAD" ? branch() : r))
+  );
+}
+
+// js/shared/gitcommand.ts
+var VALUED = /* @__PURE__ */ new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--super-prefix",
+  "--config-env",
+  "--attr-source"
+]);
+var ANSWERS = /^(?:-h|--help|-v|--version|--exec-path|--html-path|--man-path|--info-path|--list-cmds=.*)$/;
+var ASSIGNED = /^[A-Za-z_][A-Za-z0-9_]*=/;
+var BLANK = /^(?:\s|\\\n)*$/;
+function* read(text2) {
+  let end = 0;
+  for (const m of text2.matchAll(WORD)) {
+    if (!BLANK.test(text2.slice(end, m.index))) return;
+    end = m.index + m[0].length;
+    yield { word: m[0], at: m.index, end };
+  }
+}
+function program(text2) {
+  for (const { word: word2, at } of read(text2))
+    if (word2 !== "env" && !ASSIGNED.test(word2)) return text2.slice(at);
+  return "";
+}
+function gitCommand(text2) {
+  const command = program(text2);
+  let [first, value] = [true, false];
+  for (const { word: word2, end } of read(command)) {
+    if (first) {
+      if (word2 !== "git") return null;
+      first = false;
+    } else if (value) value = false;
+    else if (VALUED.has(word2)) value = true;
+    else if (ANSWERS.test(word2)) return null;
+    else if (!word2.startsWith("-")) return { sub: word2, args: command.slice(end) };
+  }
+  return null;
+}
+function gitArgs(text2, sub) {
+  const g = gitCommand(text2);
+  return g?.sub === sub ? g.args : null;
+}
+
 // js/shared/ritualsegments.ts
 function segments(command) {
   const out = [];
@@ -1949,93 +2168,30 @@ function segments(command) {
   return out;
 }
 
-// js/shared/trunkpush.ts
-import { execFileSync } from "node:child_process";
-var TRUNK = /^(?:refs\/heads\/)?(?:main|master)$/;
-var TAG_REFSPEC = /^\+?refs\/tags\/[^:]+(?::refs\/tags\/[^:]+)?$/;
-var REF_LINE = /^ ([ *+-]) \S+(?: \S+)*? +\S+ -> (\S+)/gm;
-var words2 = (args) => args.match(/(?:\\.|'[^']*'|"(?:[^"\\]|\\.)*"|[^ '"\\])+/g) ?? [];
-function git(cwd, ...a) {
-  try {
-    const stdio = ["ignore", "pipe", "ignore"];
-    return execFileSync("git", a, { cwd, encoding: "utf8", stdio, windowsHide: true }).trim();
-  } catch {
-    return "";
-  }
-}
-function parsePushArgs(args) {
-  const pos = [];
-  let [skip, quoted, all, tags, follow, del] = [false, false, false, false, false, false];
-  for (const t of words2(args)) {
-    if (skip) skip = false;
-    else if (/^[0-9]*(?:>>?|<|>&)$/.test(t)) skip = true;
-    else if (/^[0-9]*(?:>>?|<|>&)/.test(t)) continue;
-    else if (/['"\\$`]/.test(t)) quoted = true;
-    else if (/^--(?:all|mirror)(?:=|$)/.test(t)) all = true;
-    else if (t === "--tags") tags = true;
-    else if (/^--(?:follow-tags(?:=|$)|tags=)/.test(t)) follow = true;
-    else if (t === "-d" || t === "--delete" || t.startsWith("--delete=")) del = true;
-    else if (/^(?:-o|--push-option|--receive-pack|--exec|--repo)$/.test(t)) skip = true;
-    else if (!t.startsWith("-")) pos.push(t);
-  }
-  const refs = pos.slice(1);
-  const nonTag = [];
-  const dests = [];
-  let danglingTag = false;
-  for (const r of refs) {
-    if (danglingTag) danglingTag = false;
-    else if (r === "tag") danglingTag = true;
-    else {
-      if (!TAG_REFSPEC.test(r)) nonTag.push(r);
-      const s = r.replace(/^\+/, "");
-      if (!s.startsWith(":") || s.length === 1) dests.push(s.split(":").at(-1) || "HEAD");
-    }
-  }
-  const tagOnly = quoted || all || follow || del ? "no" : !danglingTag && !nonTag.length && (refs.length > 0 || tags) ? "tag" : refs.length === 1 && !tags && /^(?!refs\/|tag$)[^:+]+$/.test(refs[0] ?? "") ? "bare" : "no";
-  const deleteOnly = !(all || tags || follow) && (del || !quoted && !danglingTag && nonTag.length > 0 && nonTag.every((r) => /^\+?:[^:]+$/.test(r)));
-  const targets = quoted || all ? null : del ? [] : refs.length ? dests : ["HEAD"];
-  return { targets, tagOnly, deleteOnly };
-}
-var isTrunk = (branch) => TRUNK.test(branch);
-var namesTrunk = (runs) => runs.some((args) => (parsePushArgs(args).targets ?? []).some((r) => TRUNK.test(r)));
-var refFlags = (output) => [...output.matchAll(REF_LINE)].map((m) => m[1] ?? "");
-var REF_LIKE = /^ ?[ *+\-!=][\t ](?=.* -> |\s*\[|\s*[0-9a-f]{4,}\.\.)/;
-var DELETED_LINE = /^\s*- \[deleted\][\t ]+\S+/;
-var ONE_REF_LINE = new RegExp(REF_LINE.source);
-var unreadRefLines = (output) => output.split("\n").filter((l) => REF_LIKE.test(l) && !DELETED_LINE.test(l) && !ONE_REF_LINE.test(l)).length;
-function toTrunk(runs, output, cwd, quiet2 = false) {
-  const printed = [...output.matchAll(REF_LINE)].map((m) => m[2] ?? "");
-  if (printed.length) return printed.some((r) => TRUNK.test(r));
-  const branch = () => cwd ? git(cwd, "symbolic-ref", "--short", "-q", "HEAD") : "";
-  if (quiet2) return namesTrunk(runs) ? true : isTrunk(branch()) ? null : false;
-  return runs.some(
-    (args) => (parsePushArgs(args).targets ?? []).some((r) => TRUNK.test(r === "HEAD" ? branch() : r))
-  );
-}
-
 // js/shared/ritualjudge.ts
-var ENV = String.raw`(?:env +)?(?:[A-Za-z_]+=\S+ +)*`;
-var PUSH = String.raw`${ENV}git(?: -C \S+)* push`;
 var REFUSED = /^(?:fatal:|error:| ! \[(?:remote )?rejected\])/m;
 var PUSH_REPORT = /(?:^|\n)To [^\n]+(?:\n [!=-][\t ][^\n]*)*\n [ *+][\t ]/;
 var NOOP_REPORT = /(?:^|\n)To [^\n]+(?:\n [=-][\t ][^\n]*)+/;
 var HELD = /^(?:[Ee]rror:|fatal:|GraphQL:|X )|not mergeable|merge failed/m;
 var TAGS_OUT = /^(?=[\s\S]*\n [*] \[new tag\])(?![\s\S]*\n (?:[ +-] |\* (?!\[new tag\])))/;
-var pushHead = new RegExp(String.raw`^${PUSH}(?=[ \t]|$)`);
-var checkoutHead = new RegExp(
-  String.raw`^${ENV}git(?: -C \S+)* (?:checkout|switch) (?:main|master)(?=[ \t]|$)`
-);
-var pullHead = new RegExp(String.raw`^${ENV}git(?: -C \S+)* pull(?=[ \t]|$)`);
+var helps = (ws) => ws.some((w) => w === "-h" || w === "--help");
 var quiet = (c) => pushRuns(c).some((args) => {
   const ws = words2(args);
-  return !ws.some((w) => w === "-h" || w === "--help") && ws.some((w) => w === "-q" || w === "--quiet");
+  return !helps(ws) && ws.some((w) => w === "-q" || w === "--quiet");
 });
-function ran(c, head, noop, said) {
-  const re = new RegExp(String.raw`^${head}(?=[ \t]|$)`);
+var pushArgs = (text2) => gitArgs(text2, "push");
+var forgeMerge = (forge) => (text2) => new RegExp(String.raw`^${forge} pr merge(?=[ \t]|$)([^]*)`).exec(text2)?.[1] ?? null;
+function onTrunk(text2) {
+  const g = gitCommand(text2);
+  if (g?.sub !== "checkout" && g?.sub !== "switch") return false;
+  const [branch, ...rest] = words2(g.args);
+  return (branch === "main" || branch === "master") && !helps(rest);
+}
+function ran(c, argsOf, noop, said) {
   const noops = new Set(noop.split("|"));
   const found = segments(c.command.trimEnd()).filter((s) => {
-    const m = re.exec(s.text);
-    return m && !words2(s.text.slice(m[0].length)).some((w) => noops.has(w));
+    const args = argsOf(s.text);
+    return args !== null && !words2(args).some((w) => noops.has(w));
   });
   if (!found.length) return false;
   const last = found.some((s) => s.next === "&&" || s.next === "");
@@ -2043,10 +2199,7 @@ function ran(c, head, noop, said) {
 }
 var pushRuns = (c) => {
   if (!c.command.includes("push")) return [];
-  return segments(c.command).flatMap(({ text: text2 }) => {
-    const m = pushHead.exec(text2);
-    return m ? [text2.slice(m[0].length)] : [];
-  });
+  return segments(c.command).flatMap(({ text: text2 }) => pushArgs(text2) ?? []);
 };
 function tagsOnly(c) {
   const kinds = pushRuns(c).map((a) => parsePushArgs(a).tagOnly);
@@ -2064,14 +2217,15 @@ function quietLanded(c, cwd) {
   return head !== "" && head === git(cwd, "rev-parse", "@{push}") && (!trunk || namesTrunk(pushRuns(c)));
 }
 function exitRefused(c) {
-  return c.exit != null && c.exit !== 0 && segments(c.command.trimEnd()).some(
-    (s) => s.next === "" && pushHead.test(s.text) && !words2(s.text).some((w) => w === "-h" || w === "--help")
-  ) && !PUSH_REPORT.test(c.output);
+  return c.exit != null && c.exit !== 0 && segments(c.command.trimEnd()).some((s) => {
+    const args = s.next === "" ? pushArgs(s.text) : null;
+    return args !== null && !helps(words2(args));
+  }) && !PUSH_REPORT.test(c.output);
 }
 function pushed(c, cwd) {
   if (REFUSED.test(c.output) || tagsOnly(c) || deletesOnly(c) || NOOP_REPORT.test(c.output) && !PUSH_REPORT.test(c.output) || exitRefused(c))
     return false;
-  if (ran(c, PUSH, "-h|--help", PUSH_REPORT)) return true;
+  if (ran(c, pushArgs, "-h|--help", PUSH_REPORT)) return true;
   return !c.command.includes("<<") && quiet(c) && quietLanded(c, cwd);
 }
 function pushedTo(c, cwd) {
@@ -2087,13 +2241,16 @@ function pushedAgain(c) {
 function merged(c) {
   if (HELD.test(c.output)) return false;
   const noop = "-h|--help|--auto|--disable-auto";
-  return ran(c, "gh pr merge", noop, /(Merged|Squashed and merged|Rebased and merged) pull request/) || ran(c, "fj pr merge", noop, /Merged PR #/) || (c.exit ?? 0) === 0 && c.command.includes("pull") && (() => {
+  return ran(
+    c,
+    forgeMerge("gh"),
+    noop,
+    /(Merged|Squashed and merged|Rebased and merged) pull request/
+  ) || ran(c, forgeMerge("fj"), noop, /Merged PR #/) || (c.exit ?? 0) === 0 && c.command.includes("pull") && (() => {
     let checkout = false;
     for (const s of segments(c.command)) {
-      if (checkout && pullHead.test(s.text)) return true;
-      const match = checkoutHead.exec(s.text);
-      if (match && !words2(s.text.slice(match[0].length)).some((w) => w === "-h" || w === "--help"))
-        checkout = true;
+      if (checkout && gitArgs(s.text, "pull") !== null) return true;
+      if (onTrunk(s.text)) checkout = true;
       if (!["&&", ";", "\n"].includes(s.next)) checkout = false;
     }
     return false;
@@ -2241,7 +2398,7 @@ import { join as join15 } from "node:path";
 var cache = /* @__PURE__ */ new Map();
 var auth = (dir) => dir ?? (process.env[envName("BRIDGE_AUTH_DIR")]?.trim() || join15(homedir5(), HOME_DIR));
 var file = (dir) => join15(auth(dir), "run", "session-caps.json");
-function read(dir) {
+function read2(dir) {
   try {
     const data = JSON.parse(readFileSync13(file(dir), "utf8"));
     if (!data || typeof data !== "object" || Array.isArray(data)) return {};
@@ -2289,7 +2446,7 @@ function latchSessionCapabilities(id, caps, dir) {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
       }
     }
-    const entries = read(dir);
+    const entries = read2(dir);
     delete entries[id];
     entries[id] = caps;
     const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
@@ -2314,7 +2471,7 @@ function resolveSessionCapabilities(id, fallback, dir, opts = { isStart: false }
     latchSessionCapabilities(id, caps2 ?? "raw", dir);
     return caps2;
   }
-  const value = cache.get(`${file(dir)}:${id}`) ?? read(dir)[id];
+  const value = cache.get(`${file(dir)}:${id}`) ?? read2(dir)[id];
   if (value) return value === "raw" ? void 0 : value;
   const caps = fallback();
   latchSessionCapabilities(id, caps ?? "raw", dir);
@@ -2427,8 +2584,8 @@ function touchesHiddenSkill(toolName, input, allowCaseSkills, workspaceDir, sing
   if (lower === "bash" || lower === "shell" || lower === "run_command") {
     const rawCmd = String(input.command ?? input.CommandLine ?? "");
     const root = workspaceDir ? resolve9(workspaceDir) : "";
-    const cmd = root ? rawCmd.replaceAll(`${root}${sep3}`, "./workspace/").replaceAll(root, "./workspace") : rawCmd;
-    const inspected = withoutDoorReads(cmd);
+    const cmd2 = root ? rawCmd.replaceAll(`${root}${sep3}`, "./workspace/").replaceAll(root, "./workspace") : rawCmd;
+    const inspected = withoutDoorReads(cmd2);
     return pathRe.test(inspected) || shellRe.test(inspected);
   }
   return false;
