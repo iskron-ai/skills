@@ -26,6 +26,8 @@ export interface ResumeWords {
   byRecord: () => string;
   otherSeat: (key: string, led: string) => string;
   liveBridge: (key: string) => string;
+  /** Сосед: место беседы держит другой её живой процесс, этот к нему присоединился (#14878). */
+  joined: (name: string) => string;
   /** Сокет держит прежний мост этой сессии, а взять место не вышло. */
   ownNotTaken: (key: string, why: string) => string;
   noHello: (key: string) => string;
@@ -85,6 +87,8 @@ export const RESUME: Readonly<Record<Lang, ResumeWords>> = {
     byRecord: () => "возврат по записи",
     otherSeat: (key, led) => `${key}: мост ведёт другое место ${led}`,
     liveBridge: (key) => `${key}: держит живой мост`,
+    joined: (name) =>
+      `Место ${name} этой беседы держит другой её живой процесс: твои записи подписаны этим местом, кадры и занятость — у держателя. Кончится он — место перейдёт сюда само; другого места не занимай.`,
     ownNotTaken: (key, why) => `${key}: держит прежний мост этой сессии, взять не вышло — ${why}`,
     noHello: (key) =>
       `${key}: hello не пришёл — запись цела, сторож повторит возврат; не ждёшь — ${via}`,
@@ -143,6 +147,8 @@ export const RESUME: Readonly<Record<Lang, ResumeWords>> = {
     byRecord: () => "return by record",
     otherSeat: (key, led) => `${key}: the bridge leads another seat ${led}`,
     liveBridge: (key) => `${key}: held by a live bridge`,
+    joined: (name) =>
+      `Another live process of this conversation holds the seat ${name}: your writes are signed by it, the frames and the busy line are the holder's. When that one ends, the seat passes here by itself; take no other seat.`,
     ownNotTaken: (key, why) =>
       `${key}: a former bridge of this session holds it, taking it failed — ${why}`,
     noHello: (key) =>

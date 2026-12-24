@@ -49,7 +49,7 @@ import { MAIN_SEAT } from "./registergate.ts";
 import { recordsFor, type ResumeSelector } from "./resumepick.ts";
 import { resumeWords } from "./resumewords.ts";
 import { seatProof } from "./seatproof.ts";
-import { heldUnderAnotherHarness } from "./sessionlive.ts";
+import { neighbourHolds } from "./sessionlive.ts";
 import { skillCatchupNotice } from "./skillcatchup.ts";
 import { anotherLaunch } from "./spawned-for.ts";
 import { publishStatus } from "./status.ts";
@@ -271,7 +271,7 @@ export async function resumeBy(
     // same session means the seat is the session's, taken the stand-tool way without take
     // (#6702). Directory as in stand: the named one, else the session's, not the record's.
     const holder = await localHolder(key, sel.cwd ?? sessionCwd());
-    const former = holder === "session" && !heldUnderAnotherHarness(key);
+    const former = holder === "session" && !neighbourHolds(key);
     if (former && takeOwn && !CFG.satellite && T.takeOwn) {
       const said = await T.takeOwn(rec, sel.cwd);
       const stop = stoppedOutcome(before, key);

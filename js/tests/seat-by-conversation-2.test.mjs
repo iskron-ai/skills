@@ -59,7 +59,7 @@ test("a shared-server session parks nothing by a foreign thread's run", async ()
   await converse(
     async ({ dir, nameSession, open, standIn, unload }) => {
       writeRunRow(dir, { thread: "thr_run" });
-      const b = await open("thr_run", "opencode-iskron", { OPENCODE_SESSION_ID: "ses_foreign" });
+      const b = await open({ thread: "thr_run", env: { OPENCODE_SESSION_ID: "ses_foreign" } });
       await nameSession(b, "ses-shared");
       const r = await standIn(b);
       assert.ok(!r.result?.isError, textOf(r));
@@ -79,7 +79,7 @@ test("a shared-server session inherits no launch pair from a foreign thread's ru
   await converse(
     async ({ dir, open, standIn }) => {
       writeRunRow(dir, { thread: "thr_run" });
-      const b = await open("thr_run", "opencode-iskron", { ISKRON_SHARED_SERVER: "1" });
+      const b = await open({ thread: "thr_run", env: { ISKRON_SHARED_SERVER: "1" } });
       const r = await standIn(b);
       assert.ok(!r.result?.isError, textOf(r));
       assert.equal(
@@ -126,3 +126,37 @@ test("a shared-server session names no thread in the machine's status", async ()
     assert.equal(threadOf("ses-shared"), null);
   });
 });
+
+for (const [label, session] of [
+  ["one harness session under two harness processes", "ses-1"],
+  ["two harness sessions of one thread", "ses-2"],
+])
+  test(`a neighbour's stand joins the holder's seat, then inherits it: ${label}`, async () => {
+    await converse(
+      async ({ dir, fake, held, kept, heard, nameSession, open, say, standIn, unload }) => {
+        const client = "opencode-iskron";
+        const holder = await open({ client });
+        await nameSession(holder, "ses-1");
+        assert.ok(!(await standIn(holder)).result?.isError);
+        const other = await kept({ client });
+        await nameSession(other, session);
+        const r = await other.request("tools/call", {
+          name: "iskron_stand",
+          arguments: { realm: "nks-dev", karta: 931, model: "opus-5-6" },
+        });
+        assert.ok(!r.result?.isError, textOf(r));
+        assert.equal(placeOf(r), "conv", textOf(r));
+        assert.equal(fake.state.counts.connect, 1, "nothing connected over the live holder");
+        await say("a word while both live", "w-1");
+        await waitFor("the holder hears", () => heard(holder, "a word while both live") === 1);
+        assert.equal(heard(other, "a word while both live"), 0);
+        await unload(holder);
+        await waitFor("the seat passed", () => /held here now/.test(journalOf(dir)));
+        assert.doesNotMatch(journalOf(dir), /parked seat/, "no sleep between");
+        assert.equal(held().length, 1);
+        await say("a word to the heir", "w-2");
+        await waitFor("the heir hears", () => heard(other, "a word to the heir") === 1);
+        assert.equal(fake.state.counts.connect, 1, "the same seat, never taken anew");
+      },
+    );
+  });

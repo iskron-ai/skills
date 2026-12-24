@@ -42,15 +42,18 @@ export function watchSessions(
     );
 }
 
-/** The seat `key` is held by a live bridge of another harness process that itself lives (graph
- * @nks/nks-dev, node #14878); a former bridge of this same process, or one whose harness is gone,
- * is no such holder. */
-export function heldUnderAnotherHarness(key: string): boolean {
+/** The daemon's other live sessions that pass the test. */
+export const neighboursWhere = (keep: () => boolean): Scope[] => others(keep);
+
+/** The seat `key` is held by another live process (graph @nks/nks-dev, node #14878). A former
+ * bridge of this same harness session and process, or one whose harness is gone, is none (#6702). */
+export function neighbourHolds(key: string): boolean {
+  const me = sessionOfBridge();
   const mine = sessionParentPid();
-  if (!mine) return false; // an earlier thin bridge names no harness process
-  return others(() => H.currentKey === key).some((s) => {
+  return others(() => H.currentKey === key && H.evictedKey !== key).some((s) => {
     const its = s.origin?.ppid;
-    return !!its && its !== mine && ownPidAlive(its);
+    if (its && !ownPidAlive(its)) return false;
+    return !me || runIn(s, sessionOfBridge) !== me || (!!its && !!mine && its !== mine);
   });
 }
 
