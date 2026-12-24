@@ -68,6 +68,8 @@ export async function launchAdmitted(
       homeLine(own, run) + words(ORCHESTRA).dshBrief(run.realm, run.karta, run.room, narrow),
     );
   if (exec) {
+    // The ready tree is admitted only by a row that lies on disk exactly so (readyTree).
+    writeRuns(authDir, runs);
     let outcome: string;
     try {
       outcome = await launchExec(authDir, pass, runs, key, own.host, exec, prompt, undefined, gone);
