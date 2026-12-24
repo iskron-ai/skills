@@ -58,7 +58,9 @@ test("idle waits for its satellite, not a stranger or root; orders and errors pa
     calls().some((c) => c.cmd === "thread stop"),
     false,
   );
-  assert.equal(await observeBb(r, Date.now(), () => [root]), true);
+  // Its result may open the root's next turn: the runtime goes only after that pause (#14753).
+  assert.equal(await observeBb(r, Date.now(), () => [root]), false);
+  assert.equal(await observeBb(r, Date.now() + 11_000, () => [root]), true);
   assert.equal(r.bb.final, "completed");
   for (const holders of [
     [root, sat("other.sub-1", "other")],
