@@ -117,7 +117,9 @@ const readLock = (path: string): LockBody | null => {
 const BIRTH_MS = 1_000;
 
 /** Put a written file at `path` unless something lies there; false — it does. A disk without hard
- * links creates it exclusively instead: for a moment it lies there empty. */
+ * links creates it exclusively instead: for a moment it lies there empty, and whoever is stopped
+ * in that moment may fill a file already carried away — so it is asked whose the name is. A link
+ * needs no asking: what it puts there is whole from the first, never empty. */
 function publish(tmp: string, path: string): boolean {
   const taken = (e: unknown): boolean => (e as NodeJS.ErrnoException).code === "EEXIST";
   try {
@@ -126,12 +128,17 @@ function publish(tmp: string, path: string): boolean {
   } catch (e) {
     if (taken(e)) return false;
   }
+  const body = readFileSync(tmp, "utf8");
   try {
-    writeFileSync(path, readFileSync(tmp), { mode: 0o600, flag: "wx" });
-    return true;
+    writeFileSync(path, body, { mode: 0o600, flag: "wx" });
   } catch (e) {
     if (taken(e)) return false;
     throw e;
+  }
+  try {
+    return readFileSync(path, "utf8") === body;
+  } catch {
+    return false; // carried away and not taken yet
   }
 }
 
@@ -170,10 +177,12 @@ export function takeFileLock(path: string, staleMs: number): FileLock {
   };
   try {
     if (claim()) return { held: true, release, owned };
+    // Looked at before it is read: one filled in between is then read whole, not judged empty.
+    const newborn = beingBorn(path);
     const held = readLock(path);
     if (held && ownPidAlive(held.pid) && Date.now() - held.started_at < staleMs)
       return { held: false, fault: null, holder: { pid: held.pid, started_at: held.started_at } };
-    if (!held && beingBorn(path)) return { held: false, fault: null };
+    if (!held && newborn) return { held: false, fault: null };
     const mistake = carryAwayStale(path, held?.token);
     if (mistake) return { held: false, fault: mistake.putBack ? null : mistake.word };
     return claim() ? { held: true, release, owned } : { held: false, fault: null };
