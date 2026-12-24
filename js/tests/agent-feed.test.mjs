@@ -143,6 +143,56 @@ test("a way of another holon that only applies this one's rule is not brought", 
   assert.deepEqual(seqs(got.text), ["22"]);
 });
 
+// A server that knows membership=own (#14840): the wide set holds the foreign, the own one does not.
+const memberGraph = () => {
+  const wide = graph([
+    { seq: 20, in: ["9"], given: "grundsatz" },
+    rule(21, "9", "push", { type: "kriya", ahara: 77, upadhi: 20, foreign: true }),
+    rule(22, "9", "push", { type: "kriya", ahara: 20 }),
+    // Another holon's way producing what is nested in this one's umbrella.
+    rule(23, "5", "push", { type: "kriya", ahara: 30, foreign: true }),
+    { seq: 30, in: ["5"] },
+    rule(24, "5", "push"),
+    rule(25, "mind", "push"),
+  ]);
+  const foreign = new Set(["21", "23"]);
+  const call = async (name, a) => {
+    const got = await wide.call(name, a);
+    if (a.membership !== "own") return got;
+    if (!a.context_holon) return { isError: true, text: "Ошибка: 400" };
+    const rows = got.text.split("\n").filter((l) => !foreign.has(/\(#(\d+),/.exec(l)?.[1]));
+    return { text: rows.join("\n") };
+  };
+  return { call, calls: wide.calls };
+};
+const listsPhenomena = (a) => a.node_type === "phenomenon" && !a.given_as;
+
+test("a search that takes membership is asked for the holon's own, and once", async () => {
+  const g = memberGraph();
+  const feed = createFeed(createAgentStore({ now: () => 0, takesMembership: () => true }));
+  const got = await ask(feed, g, "push", createGiven(), { mind: "@ann/mind" });
+  assert.deepEqual(seqs(got.text), ["24", "22", "25"]);
+  const at = g.calls.filter((a) => a.context_holon);
+  assert.ok(at.length && at.every((a) => a.membership === "own"));
+  assert.deepEqual(
+    Object.fromEntries(at.map((a) => [a.context_holon, a.transitive])),
+    { "#5": undefined, "#4": false, "#3": false, "#9": false },
+    "the folder's holon with its parts, the others without",
+  );
+  assert.ok(!at.some(listsPhenomena), "no second search for the holon's phenomena");
+  assert.ok(g.calls.filter((a) => !a.context_holon).every((a) => !("membership" in a)));
+});
+
+test("a search that does not take membership is not sent it; the store sifts by itself", async () => {
+  const g = memberGraph();
+  const feed = createFeed(createAgentStore({ now: () => 0, takesMembership: () => false }));
+  const got = await ask(feed, g, "push", createGiven());
+  // The one nested in the umbrella stays: this path cannot tell it (#14630).
+  assert.deepEqual(seqs(got.text), ["23", "24", "22"]);
+  assert.ok(g.calls.every((a) => !("membership" in a)));
+  assert.ok(g.calls.some(listsPhenomena));
+});
+
 test("a record is laid whole; what does not fit goes with the next word, nothing twice", async () => {
   const body = (c) => `${c.repeat(300)}конец`;
   const g = graph([1, 2, 3].map((n) => rule(n, "5", "push", { body: body(String(n)) })));

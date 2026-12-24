@@ -1,7 +1,7 @@
 // One word of a stage for this session (graph @nks/nks-dev, node #14597): whose folder, whose mind,
 // which stages are told here, and what was given already. The gate (stagegate.ts), the hooks
 // (stagehook.ts) and the start (stagestart.ts) all ask here.
-import { COVER } from "../delivery/index.ts";
+import { COVER, tool } from "../delivery/index.ts";
 import type { Stage } from "../delivery/stages.ts";
 import { createFeed, type Feed, type StageWord } from "../shared/agentfeed.ts";
 import { createGiven } from "../shared/agentgiven.ts";
@@ -12,6 +12,7 @@ import { findOwnMind, type MindCall } from "../shared/mindslice.ts";
 import { sessionCwd, sessionParentPid } from "../shared/scope.ts";
 import { BRIDGE_STAGES, CALL_STAGES, declaredStages } from "../shared/stagecan.ts";
 import { aheadLine, type Picked } from "../shared/stagesahead.ts";
+import { declares } from "../shared/toolreads.ts";
 import { retryingReads } from "../shared/transient.ts";
 import { callTool } from "./call.ts";
 import { hasSettings, isNarrowOracle } from "./capabilities.ts";
@@ -25,6 +26,7 @@ import { withFullCapMindCall } from "./ownmind.ts";
 import { apiRealmList } from "./realmapi.ts";
 import { countOf, fullRealm, S } from "./stagecount.ts";
 import { log } from "./streams.ts";
+import { upstreamToolSchemas } from "./toolsync.ts";
 import { state } from "./transport.ts";
 import type { JsonRpcMessage } from "./types.ts";
 
@@ -33,9 +35,12 @@ import type { JsonRpcMessage } from "./types.ts";
  * address on another server is another graph.
  */
 const feeds = new Map<string, Feed>();
+/** By the list this session was served (#14887); none served yet — not known, so no. */
+const takesMembership = (): boolean =>
+  declares(upstreamToolSchemas().get(tool("search"))?.inputSchema, "membership");
 function feedHere(): Feed {
   const server = CFG.serverUrl ?? "";
-  const feed = feeds.get(server) ?? createFeed(createAgentStore());
+  const feed = feeds.get(server) ?? createFeed(createAgentStore({ takesMembership }));
   feeds.set(server, feed);
   return feed;
 }
