@@ -318,6 +318,37 @@ test("a file that does not read or parse is unread with its path, never absent",
   assert.equal(all["claude-code"].state, "found", "an empty file is an empty configuration");
 });
 
+test("a broken hooks file of a plugin is unread, not connected or merely lacking", async () => {
+  if (noWin) return;
+  const m = machine();
+  connectAll(m);
+  const claude = m.put(".claude/plugins/cache/iskron/iskron/1/hooks/hooks.json", "{ broken");
+  const agy = m.put(".gemini/config/plugins/iskron-agy/hooks.json", "{ broken");
+  const all = await rows(m);
+  assert.equal(all["claude-code"].state, "unread");
+  assert.ok(all["claude-code"].reason.includes(claude), all["claude-code"].reason);
+  assert.equal(all.antigravity.state, "unread");
+  assert.ok(all.antigravity.reason.includes(agy), all.antigravity.reason);
+});
+
+test("BB: a log left without its index is unread, and no index is made beside it", async (t) => {
+  if (noWin || !sqlite) return t.skip("no stub programs or no node:sqlite here");
+  const m = machine();
+  const db = bbBase(m, [["iskron", 1]]);
+  const base = join(m.home, ".bb", "bb.db");
+  const left = join(m.home, "left");
+  mkdirSync(left);
+  for (const f of ["bb.db", "bb.db-wal"]) cpSync(join(m.home, ".bb", f), join(left, f));
+  db.close();
+  rmSync(join(m.home, ".bb"), { recursive: true });
+  cpSync(left, join(m.home, ".bb"), { recursive: true });
+  const before = files(join(m.home, ".bb"));
+  const { bb } = await rows(m);
+  assert.deepEqual(files(join(m.home, ".bb")), before, "nothing appears beside the base");
+  assert.equal(bb.state, "unread");
+  assert.ok(bb.reason.includes(base), bb.reason);
+});
+
 test("BB: rows still in the log of a running BB are seen; two plugins double", async (t) => {
   if (noWin || !sqlite) return t.skip("no stub programs or no node:sqlite here");
   const m = machine();

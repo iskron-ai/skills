@@ -29,7 +29,10 @@ export function readClaudeCode(r: Reading): void {
     if (Object.values(r.object(r.json(manifest), "mcpServers", manifest)).some(ownEntry))
       add(place, "plugin", manifest, "bridge");
     const hooks = join(root, "hooks", "hooks.json");
-    if (existsSync(hooks)) add(place, "plugin", hooks, "hooks");
+    if (existsSync(hooks)) {
+      r.json(hooks); // a file that does not parse is noted as unread
+      add(place, "plugin", hooks, "hooks");
+    }
     if (existsSync(join(root, "skills"))) add(place, "plugin", join(root, "skills"), "skills");
   }
   const user = at(".claude.json");
@@ -62,11 +65,10 @@ export function readAntigravity(r: Reading): void {
   const config = join(home, "mcp_config.json");
   r.mcp(place, r.object(r.json(config), "mcpServers", config), config);
   // The neighbouring delivery's plugin runs a hook.mjs too: ours is told by its directory.
-  const hooks = hookFiles(home).find(
-    (f) =>
-      PRODUCT_RE.test(basename(dirname(f))) &&
-      ourEvents(f).length > 0 &&
-      existsSync(join(dirname(f), "hook.mjs")),
+  const own = hookFiles(home).filter((f) => PRODUCT_RE.test(basename(dirname(f))));
+  for (const f of own) r.json(f); // ourEvents is silent about a file that does not parse
+  const hooks = own.find(
+    (f) => ourEvents(f).length > 0 && existsSync(join(dirname(f), "hook.mjs")),
   );
   if (hooks) add(place, "plugin", hooks, "hooks");
   skillsIn(place, join(home, "skills"));
