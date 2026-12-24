@@ -50,7 +50,7 @@ else { process.stderr.write("listening on it\\n"); setInterval(() => {}, 1000); 
   const log = (m: string): void => void logs.push(m);
   let service: ((signal: AbortSignal) => Promise<void>) | null = null;
   let tool: { execute: (args: unknown, ctx: unknown) => Promise<unknown> } | null = null;
-  let dispose: (() => Promise<void>) | null = null;
+  const disposers: Array<() => Promise<void> | void> = [];
   const bb = {
     settings: {
       define: () => ({
@@ -66,9 +66,11 @@ else { process.stderr.write("listening on it\\n"); setInterval(() => {}, 1000); 
     status: { needsConfiguration: log },
     events: { on: () => undefined },
     background: {
-      service: (_name: string, s: { start: typeof service }) => void (service = s.start),
+      // The seats' service alone: the one that installs the core has its own probes (setup.test.ts).
+      service: (name: string, s: { start: typeof service }) =>
+        void (name === "iskron-watchers" && (service = s.start)),
     },
-    onDispose: (f: typeof dispose) => void (dispose = f),
+    onDispose: (f: () => Promise<void>) => void disposers.push(f),
     cli: { register: () => undefined },
     agents: { registerTool: (t: typeof tool) => void (tool = t) },
     sdk: {
@@ -95,7 +97,7 @@ else { process.stderr.write("listening on it\\n"); setInterval(() => {}, 1000); 
   } finally {
     abort.abort();
     await running;
-    await dispose!();
+    for (const dispose of disposers.reverse()) await dispose();
     db.close();
     rmSync(dir, { recursive: true, force: true });
   }
