@@ -77,6 +77,12 @@ export interface Run {
     dispatched_at: string;
     baseline_updated_at?: string;
     active_seen?: boolean;
+    /** The session worked beside its ended turn when last seen (orchestra-bb-idle.ts, #14753);
+     * `quiet_at` — since when it no longer does. */
+    background?: boolean;
+    quiet_at?: string;
+    /** That work was cut by the runtime's end, not finished: the thread is woken to look. */
+    cut?: boolean;
     final?: string;
     exit?: string;
     stopped?: string;

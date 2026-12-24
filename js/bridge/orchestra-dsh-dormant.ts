@@ -9,8 +9,9 @@
 import { caseRealm } from "../delivery/case-label.ts";
 import { ORCHESTRA } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
-import { parkGone, parkToContinuation, seatWordsOf } from "./dshparkend.ts";
+import { parkGone, parkToContinuation } from "./dshparkend.ts";
 import { continueOpenCode } from "./exec-continue.ts";
+import { seatLives } from "./orchestra-bb-idle.ts";
 import { archiveEndedBb, wakeBb } from "./orchestra-bb-proc.ts";
 import { type CaseEntry, readCaseHistory, readCaseStatus } from "./orchestra-case-read.ts";
 import { judgeShare } from "./orchestra-case-share.ts";
@@ -42,6 +43,7 @@ import { runBriefMode } from "./orchestra-run-mode.ts";
 import { readRuns, type Run, runIdentity } from "./orchestra-runs.ts";
 import { sessionSleepable } from "./orchestra-sleepable.ts";
 import { wakeFailed } from "./orchestra-wake-fail.ts";
+import { wakeBrief, wakeName, wakeOf } from "./orchestra-wake-word.ts";
 import { DORMANT_WINDOW_MS } from "./orchestra-window.ts";
 
 export { readErrorWhy } from "./orchestra-dormant-share.ts";
@@ -326,8 +328,10 @@ async function stepSleeps(
     const verdict = judge(entries, sleep.cursor ?? 0, r, !caseLed(r));
     // A word to the parked seat wakes as a waking entry does (#13573); an end on the page wins.
     const wakeN = "wake" in verdict ? verdict.wake.n : null;
-    const seatWords = seatWordsOf(r);
-    if (!("end" in verdict) && (wakeN !== null || seatWords > 0)) {
+    const wake = "end" in verdict ? null : wakeOf(r, wakeN);
+    if (wake && seatLives(r)) {
+      if (wakeN !== null) r.dormant = { ...r.dormant, cursor: wakeN };
+    } else if (wake) {
       // OpenCode (#12835, #12845): while its server lives, its plugin carries the word — the
       // sleep stands; a server gone raises the same session anew (exec-continue.ts). A tree run
       // without exec keeps the word until the window.
@@ -438,12 +442,9 @@ async function stepSleeps(
       }
       const narrow = runBriefMode(r, authDir);
       const room = caseRealm(`№${r.room}`, r.realm);
-      const cont =
-        wakeN !== null
-          ? w().dshContinue(room, wakeN, narrow)
-          : w().dshContinueSeat(room, seatWords, narrow);
+      const cont = wakeBrief(wake, room, narrow);
       const task = offer.bb && r.harness === "opencode" ? cont : homeLine(resolved.own, r) + cont;
-      parkToContinuation(r, seatWords);
+      parkToContinuation(r, wake.seat);
       const why = offer.bb
         ? await wakeBb(authDir, passOn(sleep), runs, key, offer.bb, task)
         : spec
@@ -459,8 +460,8 @@ async function stepSleeps(
       }
       // A return the harness refused, or the third failed one of this word, ends the run (#12946).
       else wakeFailed(r, wakeN ?? 0, why);
-      const word = wakeN ?? `seat_${seatWords}`;
-      out.push(w().leadRow(r.realm, r.room, r.invite, `dormant_woken_${word}, ${why}`));
+      const word = `dormant_woken_${wakeName(wake)}, ${why}`;
+      out.push(w().leadRow(r.realm, r.room, r.invite, word));
       continue;
     }
     if ("end" in verdict) {
@@ -471,7 +472,8 @@ async function stepSleeps(
       continue;
     }
     if (!("cursor" in verdict)) continue;
-    if (!caseLed(r) && otherCases(r)) continue;
+    // A live session on the seat works past the orchestrator (#14753): judged once it is gone.
+    if (!caseLed(r) && (otherCases(r) || seatLives(r))) continue;
     if (
       !caseLed(r) &&
       verdict.cursor > (sleep.cursor ?? 0) &&

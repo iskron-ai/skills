@@ -1,11 +1,13 @@
 // A leading daemon of adapter "bb" for the probes around the take (graph @nks/nks-dev, #13826):
 // the fake bb is steered between tacts by its control file (fake-bb.mjs).
+import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
-import { leadingDsh, MODEL } from "./dsh-kit.mjs";
+import { leadingDsh, MODEL, REALM } from "./dsh-kit.mjs";
 import { bornOf, removeDir } from "./teardown-kit.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
@@ -62,8 +64,25 @@ export async function bb(
     (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean) : [])
       .map(JSON.parse)
       .filter((c) => c.cmd === cmd);
+  /** A person's word into the thread, past the orchestrator. */
+  const tell = (thread, text) =>
+    promisify(execFile)(bin, ["thread", "tell", thread, "--message", text, "--json"], {
+      env: {
+        ...process.env,
+        FAKE_BB_STATE: state,
+        FAKE_BB_LOG: log,
+        FAKE_BB_CONTROL: control,
+        FAKE_SEAT_SERVER: `${o.fake.base}/mcp`,
+        FAKE_SEAT_REALM: REALM,
+        FAKE_SEAT_KARTA: "931",
+        ...env,
+      },
+    });
   return {
     ...o,
+    state,
+    log,
+    tell,
     set,
     describe,
     calls,

@@ -62,7 +62,8 @@ test("bb pi: one invite pins the brief, the three tools and a seat on the same d
       .execute("call", { realm: REALM, karta: "931" }, undefined, undefined, ctx);
     const id = seat.details.structuredContent?.seats?.[0]?.seat_id;
     assert.ok(id, JSON.stringify(seat.content));
-    assert.equal(o.run(1).standing_id, id);
+    // The daemon lays the seat onto the row in its tact's order, after the stand's answer.
+    await o.until(1, (r) => r.standing_id === id);
   } finally {
     for (const fn of handlers.session_shutdown ?? []) await fn({}, ctx);
     process.chdir(cwd);
