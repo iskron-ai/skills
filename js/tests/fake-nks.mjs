@@ -838,8 +838,11 @@ export async function startFakeNks(opts = {}) {
           errors: [{ rule: "event_unknown", message: "" }],
         });
       }
-      if (typeof e === "object" && e)
+      // e.delayMs — a probe holds the park's ending open to see the seat answer meanwhile.
+      if (typeof e === "object" && e) {
+        if (e.delayMs) await new Promise((r) => setTimeout(r, e.delayMs));
         return json(res, e.status, { title: "Refused", errors: [{ rule: e.rule, message: "" }] });
+      }
       if (e !== true) return json(res, e, { title: "Not Found" });
     }
     if (((p.startsWith(WS_DOOR) && p.endsWith("/stop")) || endRoute) && req.method === "POST") {

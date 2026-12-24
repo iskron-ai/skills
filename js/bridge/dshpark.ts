@@ -47,6 +47,8 @@ export interface Park {
   words: number;
   /** Why the hold ended: evicted, stopped, dead, dropped; null — the daemon holds it. */
   gone: string | null;
+  /** The conversation is over at its launcher: the seat is being ended (endPark). */
+  over?: true;
   holder: Holder;
   /** The launch pair the session stood for: the run's row is found by it before its seat binds;
    * null — no run, a person's thread. */
@@ -120,12 +122,19 @@ function onRaw(p: Park, path: string, raw: string): void {
     /* not JSON — spooled as is */
   }
   if (f?.type === "hello") return;
-  // The server asks whether the seat's session lives: it is away, as a paused one (lifeanswer.ts).
+  // The server asks whether the seat lives (graph @nks/nks-dev, node #14876): the park answers for
+  // the conversation, not for a process — one that can be woken is present, a word reaches it. A
+  // launcher out of reach changes nothing: two "unknown" in a row would end the seat by silence.
   if (f?.type === "life_check") {
     const ref = typeof f.ref === "string" ? f.ref : null;
     if (ref)
       p.holder.send(
-        JSON.stringify({ type: "life", standing_id: p.standing, ref, state: "unknown" }),
+        JSON.stringify({
+          type: "life",
+          standing_id: p.standing,
+          ref,
+          state: p.over ? "gone" : "present",
+        }),
       );
     return;
   }
@@ -231,6 +240,12 @@ export function parkSeat(
   );
 }
 
+/** A frame the leaving session had not handed on: it sleeps with the seat. */
+export function parkFrame(standing: string, raw: string): void {
+  const p = parks.get(standing);
+  if (p && !p.gone) onRaw(p, spoolFilePathOf(CFG.authDir, p.key), raw);
+}
+
 export const parkOf = (standing: string | null | undefined): Park | undefined =>
   standing ? parks.get(standing) : undefined;
 
@@ -241,7 +256,7 @@ export function touchPark(standing: string): void {
   const p = parks.get(standing);
   const rec = p && !p.gone ? readHoldRecord(p.key, true) : null;
   if (!p || !rec || rec.url !== p.url || Date.now() - (rec.at ?? 0) < TOUCH_MS) return;
-  writeHoldRecord(p.key, rec);
+  runIn(p.scope, () => writeHoldRecord(p.key, rec)); // signed by the parked session, not the daemon
 }
 
 export function expectOwnStop(standing: string): void {
@@ -291,6 +306,7 @@ export async function endPark(standing: string): Promise<string> {
   if (!p) return "no_park";
   // A stop order the park carries ends the seat itself: no second end over it.
   if (carrying(p)) return "order_carried";
+  p.over = true;
   parks.delete(standing);
   const r = p.gone ? null : await reportEnd(p.url, "session_deleted");
   const path = spoolFilePathOf(CFG.authDir, p.key);

@@ -183,6 +183,12 @@ if (argv[0] === "--worker") {
   await runWorkerTurn(argv[1], argv[2], argv[3] ?? "");
 } else if (argv[0] === "--version") {
   process.stdout.write("0.52.0\n");
+} else if (control.bb === "down") {
+  // bb's own server is not reachable (observed 0.52.0): nothing the CLI could do was done.
+  process.stderr.write(
+    "Cannot connect to BB server. Ensure it is running and BB_SERVER_URL is correct.: fetch failed: connect ECONNREFUSED 127.0.0.1:45999\n",
+  );
+  process.exit(1);
 } else if (argv[0] === "project" && argv[1] === "list") {
   const source = process.env.FAKE_BB_SOURCE;
   const repoUrl = process.env.FAKE_BB_REPO_URL || "https://github.com/probe/one.git";
@@ -327,6 +333,27 @@ if (argv[0] === "--worker") {
   if (!thread) failJson("thread_not_found", `Thread ${id} not found`);
   // `bb thread show <id> --json` wraps thread fields under `.thread` (`bb guide json`, #13430 v1 p.5).
   process.stdout.write(JSON.stringify({ thread }) + "\n");
+} else if (argv[0] === "thread" && argv[1] === "log") {
+  // `bb thread log <id> --json` (0.52.0): a bare array of events, oldest first; without --all
+  // only the FIRST 100, --after-seq <seq> skips past that seq. The thread's journal comes with
+  // the state's thread as `log` (probes write it, the worker keeps it).
+  const id = argv[2];
+  const state = loadState();
+  const thread = state.threads[id];
+  if (!thread) failJson("thread_not_found", `Thread ${id} not found`);
+  recordCall({
+    cmd: "thread log",
+    id,
+    all: argv.includes("--all"),
+    afterSeq: flagOf(argv, "--after-seq") ?? null,
+  });
+  if (control.log === "down") failJson("thread_log_failed", "Command thread.log failed");
+  let events = Array.isArray(thread.log) ? thread.log : [];
+  const after = Number(flagOf(argv, "--after-seq"));
+  if (Number.isFinite(after)) events = events.filter((e) => Number((e ?? {}).seq) > after);
+  process.stdout.write(
+    JSON.stringify(events.slice(0, argv.includes("--all") ? undefined : 100)) + "\n",
+  );
 } else if (argv[0] === "thread" && argv[1] === "tell") {
   const id = argv[2];
   const state = loadState();

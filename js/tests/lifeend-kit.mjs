@@ -23,9 +23,13 @@ const INIT = {
 };
 
 /** The environment of every bridge the probes raise, and of a daemon raised by hand (startDaemon):
- * the fake's token, no browser, no update, a quick daemon. */
+ * the fake's token, no browser, no update, a quick daemon. Hermetic from the shell the probes
+ * run in: an OpenCode session's shell exports its own markers, and a bridge inheriting them
+ * would read its bb thread as foreign (bbrun.ts, #14886). */
 const probeEnv = (extra = {}) => ({
   ...process.env,
+  OPENCODE_SESSION_ID: "",
+  ISKRON_SHARED_SERVER: "",
   ...extra,
   ISKRON_BRIDGE_NO_BROWSER: "1",
   ISKRON_BRIDGE_TOKEN: PAT,
@@ -43,10 +47,19 @@ const goneOf = (proc) =>
     : new Promise((r) => proc.once("exit", r));
 
 function startBridge(serverUrl, authDir, args = [], env = {}) {
-  const proc = spawn(NODE, [BRIDGE, serverUrl, "--no-browser", "--auth-dir", authDir, ...args], {
-    env: probeEnv(env),
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+  return plumb(
+    spawn(NODE, [BRIDGE, serverUrl, "--no-browser", "--auth-dir", authDir, ...args], {
+      env: probeEnv(env),
+      stdio: ["pipe", "pipe", "pipe"],
+    }),
+  );
+}
+
+/** The probes' bridge environment (the kit's token, no update, a quick daemon): exported for
+ * kits that raise bridges of their own shape (a keeper process). */
+export const bridgeProbeEnv = (extra = {}) => probeEnv(extra);
+
+function plumb(proc) {
   const waiters = new Map();
   const notifications = [];
   let out = "";
