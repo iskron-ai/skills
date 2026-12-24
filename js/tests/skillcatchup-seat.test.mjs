@@ -17,7 +17,6 @@ import {
   layLegacy,
   ledger,
   ledgerPath,
-  MANIFEST,
   newHome,
   OLDER,
   release,
@@ -167,7 +166,6 @@ test("seat: a return from disk catches up as well", async () => {
   await seat(
     [OLD, NOW],
     async (s) => {
-      s.source.down = true;
       const stood = await s.stand();
       assert.match(first(stood), /^SKILLS BEHIND.*manifest_http_503.*skills install/);
       assert.equal(ledgerThere(s), false, "a refusal writes nothing");
@@ -175,7 +173,15 @@ test("seat: a return from disk catches up as well", async () => {
       const back = await s.resume(stood.result.structuredContent.key);
       assert.match(back.result.word.split("\n")[0], /^SKILLS UPDATED/);
     },
-    { up: legacy },
+    {
+      // Down before the daemon starts, not at the stand: a release build asks the source beside
+      // its start for the manifest of its own version (alignHome, #6650), and one answer serves the
+      // daemon. The refusal under test is the manifest's, so nothing of the release was read ahead.
+      up: (h) => {
+        legacy(h);
+        h.source.down = true;
+      },
+    },
   );
 });
 const ledgerThere = (s) => existsSync(ledgerPath(s.home));
@@ -255,7 +261,9 @@ test("seat: a set another process laid while this one asked for the release is t
     async (s) => {
       let asked = false;
       s.source.before = async (url) => {
-        if (!url.endsWith(MANIFEST) || asked) return;
+        // The first file of the release this seat asks for: a release build has read the manifest
+        // beside its start (alignHome, #6650), so the stand asks for the manifest only in a dev build.
+        if (asked || !url.startsWith("/raw/") || !url.includes("/skills/")) return;
         asked = true;
         assert.equal((await install(s.home, s.source)).code, 0);
       };
