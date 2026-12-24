@@ -1,13 +1,14 @@
 // Поведенческие пробы Ступени 1 (#12983, #12984, #12990, #12992–#12994, #12997):
-//   1. show_refs: в разговорном режиме памяти (realm="mind") по умолчанию скрывает #N и №N из текста,
-//      сохраняя структурированные nodes/cases в _meta["iskron/mediator"], и включает их по запросу.
+//   1. show_refs: в разговорном режиме памяти (realm="mind") мост по умолчанию отправляет серверу
+//      show_refs=false, а явное show_refs=true уходит наверх как есть (#14859: ответ и чистка текста — сервера).
 //   2. Прямое делегирование на серверный iskron_oracle в nks-mcp (#12990, #12993) с автоматической
 //      упаковкой client_context (graph, holon, role, seat, git_status, transcript_tail, saw_exec, trigger).
 //   3. Непубличный dev-флаг разработчика (experimental: oracle в .iskron.yaml, ISKRON_DEV_ORACLE=1,
 //      команда dev-oracle) включает на Ступени 1 профиль oracle,case (только оракул вместо сырого графа).
 //   4. Фоновые страховочные хуки памяти (#12994) на слово человека (UserPromptSubmit: чистая пара
 //      «прошлый финальный ответ агента без thinking/tool логов + новое слово человека») и конец сессии
-//      (Stop / SessionEnd): отсекают бытовые реплики одним проходом flash-модели и фиксируют решения.
+//      (Stop / SessionEnd): отсекают бытовые реплики одним проходом фильтра и несут решение в серверный
+//      iskron_oracle.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -21,7 +22,6 @@ import { startEngine } from "../bridge/engine.ts";
 import { executeMemorySync } from "../bridge/memory-sync.ts";
 import { peekPendingTurn } from "../bridge/memory-turn-ledger.ts";
 import { buildClientContext, buildOracleContext } from "../bridge/oracle-context.ts";
-import { hasOwnerAuthority } from "../bridge/oracle-guards.ts";
 import { letGo } from "../bridge/transport.ts";
 import { setupLifecycle } from "../extension/lifecycle.ts";
 import { applySessionDirToCall } from "../opencode/oracle-guard.ts";
@@ -158,37 +158,27 @@ function startCustomBridge(t, serverUrl, authDir, args = [], extraEnv = {}, cwd 
   };
 }
 
-test("show_refs hides #N and №N in mind memory mode by default while keeping structured _meta.nodes/cases, and honors show_refs=true (#12983, #12984)", async (t) => {
+test("show_refs resolves per surface: mind defaults to false, an explicit true goes up as is (#12983, #12984, #14859)", async (t) => {
   const { fake, dir } = await setup(t);
-  fake.state.tools = FULL_TOOLS;
-  const proxy = await startFakeLlmProxy(t, async (req) => ({
-    body: {
-      id: "mind-1",
-      model: req.body.model,
-      choices: [
-        {
-          finish_reason: "stop",
-          message: {
-            role: "assistant",
-            content:
-              "Запускатель Orca (#76) настроен для работы с репозиториями (r5), обсуждение шло в деле №6466.",
-          },
-        },
-      ],
-    },
-  }));
+  fake.state.tools = [
+    ...FULL_TOOLS,
+    { name: "iskron_oracle", description: "Upstream oracle", inputSchema: { type: "object" } },
+  ];
+  fake.state.callReply = (name) =>
+    name === "iskron_oracle"
+      ? { content: [{ type: "text", text: "Ответ серверного оракула." }] }
+      : null;
+  const repo = mkdtempSync(join(tmpdir(), "mind-refs-repo-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
 
-  const b = startCustomBridge(t, fake.mcpUrl, dir, ["--capabilities", "oracle"], {
-    ISKRON_ORACLE_API_BASE: proxy.apiBase,
-    ISKRON_ORACLE_DECISION_MODE: "heuristic",
-  });
+  const b = startCustomBridge(t, fake.mcpUrl, dir, ["--capabilities", "oracle"], {}, repo);
   await b.call("initialize", {
     protocolVersion: "2025-06-18",
     capabilities: {},
     clientInfo: { name: "mind-probe", version: "1" },
   });
 
-  // 1. Default on realm="mind": surface prose has zero #76 / №6466 / r5, while _meta preserves them!
+  // 1. Default on realm="mind": the conversational memory surface asks the server without refs.
   const hidden = await b.call("tools/call", {
     name: "iskron_oracle",
     arguments: {
@@ -198,15 +188,16 @@ test("show_refs hides #N and №N in mind memory mode by default while keeping s
       provenance: "вопрос пользователя",
     },
   });
-  assert.ok(!hidden.result?.isError, textOf(hidden));
-  assert.doesNotMatch(textOf(hidden), /#76|№\s*6466|\br5\b/, `IDs leaked: ${textOf(hidden)}`);
-  assert.match(textOf(hidden), /Запускатель Orca настроен/);
-  const meta1 = hidden.result?._meta?.["iskron/mediator"];
-  assert.equal(meta1?.show_refs, false);
-  assert.ok(meta1?.nodes?.some((n) => n.seq === 76 && n.realm === "mind"));
-  assert.ok(meta1?.cases?.some((c) => c.seq === 6466 && c.realm === "mind"));
+  assert.ok(!hidden.result?.isError, `${textOf(hidden)}\n${b.stderr}`);
+  const oracleCalls = () => fake.state.calls.filter((c) => c.name === "iskron_oracle");
+  assert.equal(oracleCalls().length, 1);
+  assert.equal(
+    oracleCalls()[0].arguments?.show_refs,
+    false,
+    "mind defaults to show_refs=false upstream",
+  );
 
-  // 2. Explicit request with show_refs=true keeps #76 and №6466 for Companion links & widgets!
+  // 2. Explicit request with show_refs=true passes through for Companion links & widgets!
   const shown = await b.call("tools/call", {
     name: "iskron_oracle",
     arguments: {
@@ -218,9 +209,12 @@ test("show_refs hides #N and №N in mind memory mode by default while keeping s
     },
   });
   assert.ok(!shown.result?.isError, textOf(shown));
-  assert.match(textOf(shown), /#76/);
-  assert.match(textOf(shown), /№6466/);
-  assert.equal(shown.result?._meta?.["iskron/mediator"]?.show_refs, true);
+  assert.equal(oracleCalls().length, 2);
+  assert.equal(
+    oracleCalls().at(-1)?.arguments?.show_refs,
+    true,
+    "explicit show_refs=true must reach the server",
+  );
 });
 
 // Mock shape of upstream nks-mcp with X-Capabilities: graph,case,oracle and _meta["iskron/mediator"]
@@ -474,7 +468,14 @@ test("undocumented dev-oracle flag (experimental: oracle in .iskron.yaml and dev
 
 test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSubmit to Stop, strip thinking/tool logs, suppress duplicates after iskron_oracle, and recover unanswered turns", async (t) => {
   const { fake, dir } = await setup(t);
-  fake.state.tools = FULL_TOOLS;
+  fake.state.tools = [
+    ...FULL_TOOLS,
+    { name: "iskron_oracle", description: "Upstream oracle", inputSchema: { type: "object" } },
+  ];
+  fake.state.callReply = (name) =>
+    name === "iskron_oracle"
+      ? { content: [{ type: "text", text: "Решение сохранено серверным Оракулом." }] }
+      : null;
   const repo = mkdtempSync(join(tmpdir(), "mem-hook-repo-"));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   writeFileSync(
@@ -525,62 +526,12 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
         },
       };
     }
-    // Inner oracle execution: emit write tool_call on first step, then finish once tool reply arrives.
-    const hasToolReply = req.body.messages.some((m) => m.role === "tool");
-    if (!hasToolReply) {
-      return {
-        body: {
-          id: "orc-write",
-          model: req.body.model,
-          choices: [
-            {
-              finish_reason: "tool_calls",
-              message: {
-                role: "assistant",
-                content: null,
-                tool_calls: [
-                  {
-                    id: "tc-mem-1",
-                    type: "function",
-                    function: {
-                      name: "iskron_add_phenomenon",
-                      arguments: JSON.stringify({
-                        realm: "@nks/nks-dev",
-                        name: "⚙️ Флаг режима в собственных настройках Спутника",
-                        given_as: "sachverhalt",
-                        epistemic_mode: "anumita",
-                        ontic_mode: "anagata",
-                        volitive_mode: "adhimoksha",
-                        description:
-                          "Переключатель узкого режима Спутника хранится в условиях его собственной нити без записи в личный граф mind.",
-                        arrows: [
-                          {
-                            arrow_type: "context",
-                            target: "4057",
-                            volitive_mode: "adhimoksha",
-                            sense: "настройка переключения режима",
-                          },
-                        ],
-                        reasoning: "Слово владельца в сессии (страховочный хук памяти #12994)",
-                      }),
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      };
-    }
     return {
       body: {
-        id: "orc-done",
+        id: "flt-other",
         model: req.body.model,
         choices: [
-          {
-            finish_reason: "stop",
-            message: { role: "assistant", content: "Решение сохранено в графе." },
-          },
+          { finish_reason: "stop", message: { role: "assistant", content: "unexpected call" } },
         ],
       },
     };
@@ -619,7 +570,6 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
     ISKRON_BRIDGE_TOKEN: PAT,
     ISKRON_BRIDGE_NO_UPDATE: "1",
     ISKRON_ORACLE_API_BASE: proxy.apiBase,
-    ISKRON_ORACLE_DECISION_MODE: "heuristic",
   };
 
   const pendingTurnsPath = join(dir, "oracle-sessions", "pending-turns.json");
@@ -632,7 +582,7 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
       return null;
     }
   };
-  const phenomenonWrites = () => fake.state.calls.filter((c) => c.name === "iskron_add_phenomenon");
+  const oracleFlushes = () => fake.state.calls.filter((c) => c.name === "iskron_oracle");
 
   // 1a. Routine chatter at UserPromptSubmit (t=0): records pending watermark ONLY — 0 LLM filter calls, 0 graph writes!
   const routineHook = spawnSync(NODE, [BUILT_RITUALS_HOOK], {
@@ -657,7 +607,7 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
     0,
     "UserPromptSubmit on routine chatter must make 0 LLM filter calls at t=0",
   );
-  assert.equal(phenomenonWrites().length, 0, "0 graph writes at t=0 on routine chatter");
+  assert.equal(oracleFlushes().length, 0, "0 graph writes at t=0 on routine chatter");
   assert.equal(readPendingWatermark()?.calledOracle, false);
 
   // Stop flushes routine chatter through 1 filter pass (stripping thinking/tool logs), 0 graph writes.
@@ -676,7 +626,7 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
   assert.match(filterPrompts[0], /Предлагаю два варианта/);
   assert.match(filterPrompts[0], /ок, покажи логи/);
   assert.doesNotMatch(filterPrompts[0], /СЕКРЕТНАЯ МЫСЛЬ|Ещё скрытая мысль|companion\.ts/);
-  assert.equal(phenomenonWrites().length, 0, "zero graph writes on routine chatter");
+  assert.equal(oracleFlushes().length, 0, "zero graph writes on routine chatter");
   assert.equal(readPendingWatermark(), null, "pending watermark consumed on Stop");
 
   // 1b & 2. Confirmed owner decision: 0 LLM filter calls & 0 writes at UserPromptSubmit (t=0), then Stop flushes & commits!
@@ -704,7 +654,7 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
     1,
     "UserPromptSubmit on confirmed owner decision must make 0 LLM filter calls at t=0",
   );
-  assert.equal(phenomenonWrites().length, 0, "0 graph writes at t=0 on confirmed owner decision");
+  assert.equal(oracleFlushes().length, 0, "0 graph writes at t=0 on confirmed owner decision");
 
   // Main turn finishes in transcript without calling iskron_oracle, then Stop fires.
   writeFileSync(
@@ -742,16 +692,16 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
   });
   assert.equal(decisionStop.status, 0);
   await until(
-    () => phenomenonWrites().length === 1,
+    () => oracleFlushes().length === 1,
     "Stop flushed deferred owner decision through oracle",
   );
   assert.equal(filterPrompts.length, 2, "1 filter pass on Stop for deferred owner decision");
   assert.match(filterPrompts[1], /Предлагаю два варианта/);
   assert.match(filterPrompts[1], /Да, оставляем флаг/);
   assert.doesNotMatch(filterPrompts[1], /СЕКРЕТНАЯ МЫСЛЬ|Ещё скрытая мысль|companion\.ts/);
-  const written = phenomenonWrites()[0];
-  assert.equal(written.arguments.volitive_mode, "adhimoksha");
-  assert.match(written.arguments.name, /настройках Спутника/);
+  const written = oracleFlushes()[0];
+  assert.equal(written.arguments.realm, "@nks/nks-dev");
+  assert.match(written.arguments.what, /настройках Спутника/);
 
   // 2b. Subsequent SessionEnd (/exit) on the exact same transcript_path with no new user turn -> 0 extra LLM filter calls & 0 duplicate writes!
   const exitAfterStop = spawnSync(NODE, [BUILT_RITUALS_HOOK], {
@@ -772,7 +722,7 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
     "SessionEnd after Stop on same transcript must make 0 additional LLM filter calls",
   );
   assert.equal(
-    phenomenonWrites().length,
+    oracleFlushes().length,
     1,
     "SessionEnd after Stop on same transcript must make 0 duplicate phenomenon writes",
   );
@@ -895,7 +845,7 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
   );
 
   const beforeLiveStopFilters = filterPrompts.length;
-  const beforeLiveStopWrites = phenomenonWrites().length;
+  const beforeLiveStopWrites = oracleFlushes().length;
   spawnSync(NODE, [BUILT_RITUALS_HOOK], {
     cwd: repo,
     env: hookEnv,
@@ -914,14 +864,14 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
     "0 background filter calls on Stop when live iskron_oracle already ran",
   );
   assert.equal(
-    phenomenonWrites().length,
+    oracleFlushes().length,
     beforeLiveStopWrites,
     "0 duplicate writes on Stop when live iskron_oracle already ran",
   );
 
   // 3b. Pending decision + JSONL transcript showing calledOracle -> SessionEnd makes 0 filter calls and 0 duplicate writes!
   const beforeTranscriptFilters = filterPrompts.length;
-  const beforeTranscriptWrites = phenomenonWrites().length;
+  const beforeTranscriptWrites = oracleFlushes().length;
   spawnSync(NODE, [BUILT_RITUALS_HOOK], {
     cwd: repo,
     env: hookEnv,
@@ -981,16 +931,12 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
     beforeTranscriptFilters,
     "SessionEnd skipped when JSONL transcript already shows iskron_oracle call",
   );
-  assert.equal(
-    phenomenonWrites().length,
-    beforeTranscriptWrites,
-    "0 duplicate writes on SessionEnd",
-  );
+  assert.equal(oracleFlushes().length, beforeTranscriptWrites, "0 duplicate writes on SessionEnd");
 
   // 4. Crash / missing-Stop recovery: UserPromptSubmit #1 records unanswered decision, Stop never runs;
   // UserPromptSubmit #2 flushes turn #1 while deferring turn #2!
   const beforeCrashFilters = filterPrompts.length;
-  const beforeCrashWrites = phenomenonWrites().length;
+  const beforeCrashWrites = oracleFlushes().length;
   spawnSync(NODE, [BUILT_RITUALS_HOOK], {
     cwd: repo,
     env: hookEnv,
@@ -1006,7 +952,7 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
   const turn1Fp = readPendingWatermark().fingerprint;
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(filterPrompts.length, beforeCrashFilters, "0 filter calls at t=0 of turn #1");
-  assert.equal(phenomenonWrites().length, beforeCrashWrites, "0 writes at t=0 of turn #1");
+  assert.equal(oracleFlushes().length, beforeCrashWrites, "0 writes at t=0 of turn #1");
 
   // Turn #1 crashes without Stop; UserPromptSubmit #2 arrives with routine prompt.
   spawnSync(NODE, [BUILT_RITUALS_HOOK], {
@@ -1021,7 +967,7 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
     }),
   });
   await until(
-    () => phenomenonWrites().length === beforeCrashWrites + 1,
+    () => oracleFlushes().length === beforeCrashWrites + 1,
     "UserPromptSubmit #2 flushed unanswered turn #1 decision",
   );
   assert.equal(
@@ -1243,7 +1189,7 @@ test("mechanical circuit breaker (#12984 v2, #13007, #13008) allows one cross-me
   assert.equal(upstreamCalls, 4, "zero upstream calls when circuit breaker trips");
 });
 
-test("cold-review guards: hooks.json skips frozen pre-release rituals.mjs and non-dev dirs, hasOwnerAuthority verifies user turn witness, and dev-oracle off overrides global", (t) => {
+test("cold-review guards: hooks.json skips frozen pre-release rituals.mjs and non-dev dirs, and dev-oracle off overrides global", (t) => {
   const tmp = mkdtempSync(join(tmpdir(), "oracle-guards-"));
   const authDir = join(tmp, "auth");
   const folder = join(tmp, "repo");
@@ -1256,36 +1202,6 @@ test("cold-review guards: hooks.json skips frozen pre-release rituals.mjs and no
   assert.equal(devOracleCapabilities(folder, authDir), "oracle,case");
   setDevOracleMode("off", { dir: folder, authDir });
   assert.equal(devOracleCapabilities(folder, authDir), undefined);
-
-  // С3: self-asserted live human word without a user turn in transcript is rejected unless recorded ref or hook trigger
-  assert.equal(
-    hasOwnerAuthority(
-      "слово человека в сессии",
-      { present: true, sawExec: false, hasUserTurn: false },
-      "tool",
-    ),
-    false,
-  );
-  assert.equal(
-    hasOwnerAuthority(
-      "слово владельца в №6466 [22]",
-      { present: true, sawExec: false, hasUserTurn: false },
-      "tool",
-    ),
-    true,
-  );
-  assert.equal(
-    hasOwnerAuthority(
-      "слово человека в сессии",
-      { present: true, sawExec: false, hasUserTurn: true },
-      "tool",
-    ),
-    true,
-  );
-  assert.equal(
-    hasOwnerAuthority("", { present: true, sawExec: false, hasUserTurn: false }, "user_word"),
-    true,
-  );
 
   // Б1: hooks/hooks.json UserPromptSubmit does not misfire on old frozen rituals.mjs lacking UserPromptSubmit
   const hooksJson = JSON.parse(
@@ -1580,7 +1496,14 @@ test("narrow main-agent skill contour (#13003 v8, #13125): built Claude Code hoo
 
 test("cold-review round 1 (#13135, #13137): Stop/SessionEnd in-flight race, short/slash prompt stale flush, and per-session isolation", async (t) => {
   const { fake, dir } = await setup(t);
-  fake.state.tools = FULL_TOOLS;
+  fake.state.tools = [
+    ...FULL_TOOLS,
+    { name: "iskron_oracle", description: "Upstream oracle", inputSchema: { type: "object" } },
+  ];
+  fake.state.callReply = (name) =>
+    name === "iskron_oracle"
+      ? { content: [{ type: "text", text: "Решение сохранено серверным Оракулом." }] }
+      : null;
   const repo = mkdtempSync(join(tmpdir(), "mem-r1-repo-"));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   writeFileSync(
@@ -1633,56 +1556,13 @@ test("cold-review round 1 (#13135, #13137): Stop/SessionEnd in-flight race, shor
         },
       };
     }
-    const hasToolReply = req.body.messages.some((m) => m.role === "tool");
-    if (!hasToolReply) {
-      return {
-        body: {
-          id: "orc-r1-write",
-          model: req.body.model,
-          choices: [
-            {
-              finish_reason: "tool_calls",
-              message: {
-                role: "assistant",
-                content: null,
-                tool_calls: [
-                  {
-                    id: "tc-r1-1",
-                    type: "function",
-                    function: {
-                      name: "iskron_add_phenomenon",
-                      arguments: JSON.stringify({
-                        realm: "@nks/nks-dev",
-                        name: "⚙️ Решение владельца по Спутнику",
-                        given_as: "sachverhalt",
-                        epistemic_mode: "anumita",
-                        ontic_mode: "anagata",
-                        volitive_mode: "adhimoksha",
-                        description: "Зафиксировано страховочным хуком.",
-                        arrows: [
-                          {
-                            arrow_type: "context",
-                            target: "4057",
-                            volitive_mode: "adhimoksha",
-                            sense: "настройка Спутника",
-                          },
-                        ],
-                        reasoning: "Слово владельца (#13137)",
-                      }),
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      };
-    }
     return {
       body: {
-        id: "orc-r1-done",
+        id: "flt-r1-other",
         model: req.body.model,
-        choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Сохранено." } }],
+        choices: [
+          { finish_reason: "stop", message: { role: "assistant", content: "unexpected call" } },
+        ],
       },
     };
   });
@@ -1693,9 +1573,8 @@ test("cold-review round 1 (#13135, #13137): Stop/SessionEnd in-flight race, shor
     ISKRON_BRIDGE_TOKEN: PAT,
     ISKRON_BRIDGE_NO_UPDATE: "1",
     ISKRON_ORACLE_API_BASE: proxy.apiBase,
-    ISKRON_ORACLE_DECISION_MODE: "heuristic",
   };
-  const phenomenonWrites = () => fake.state.calls.filter((c) => c.name === "iskron_add_phenomenon");
+  const oracleFlushes = () => fake.state.calls.filter((c) => c.name === "iskron_oracle");
 
   const raceTranscript = join(repo, "race.jsonl");
   writeFileSync(
@@ -1757,7 +1636,7 @@ test("cold-review round 1 (#13135, #13137): Stop/SessionEnd in-flight race, shor
         "in-flight Stop + SessionEnd race must run exactly 1 filter pass, not 2",
       );
       assert.equal(
-        phenomenonWrites().length,
+        oracleFlushes().length,
         1,
         "in-flight Stop + SessionEnd race must commit 1 write, not 2",
       );
@@ -1785,7 +1664,7 @@ test("cold-review round 1 (#13135, #13137): Stop/SessionEnd in-flight race, shor
         "slash prompt must clear stale turn N watermark so turn N+1 oracle calls cannot poison it",
       );
       assert.equal(
-        phenomenonWrites().length,
+        oracleFlushes().length,
         2,
         "slash prompt on turn N+1 must flush unanswered turn N decision",
       );
@@ -1796,7 +1675,7 @@ test("cold-review round 1 (#13135, #13137): Stop/SessionEnd in-flight race, shor
 
   // Finding 3b: Two concurrent sessions A and B in the same repo folder do not overwrite or consume each other's watermarks!
   const hookEnv = { ...process.env, ...scopeEnv };
-  const beforeIsoWrites = phenomenonWrites().length;
+  const beforeIsoWrites = oracleFlushes().length;
   spawnSync(NODE, [BUILT_RITUALS_HOOK], {
     cwd: repo,
     env: hookEnv,
@@ -1864,7 +1743,7 @@ test("cold-review round 1 (#13135, #13137): Stop/SessionEnd in-flight race, shor
     }),
   });
   await until(
-    () => phenomenonWrites().length === beforeIsoWrites + 1,
+    () => oracleFlushes().length === beforeIsoWrites + 1,
     "Session A Stop flushed Session A's preserved decision",
   );
 });
@@ -1909,7 +1788,14 @@ test("cold-review round 1 (#13135, #13137): OpenCode turn-end flush & cwd alignm
 
   // Finding 4a (2) + 4b: OpenCode client_context.cwd/session_id alignment & pi first-turn UserPromptSubmit + agent_end Stop
   const { fake, dir } = await setup(t);
-  fake.state.tools = FULL_TOOLS;
+  fake.state.tools = [
+    ...FULL_TOOLS,
+    { name: "iskron_oracle", description: "Upstream oracle", inputSchema: { type: "object" } },
+  ];
+  fake.state.callReply = (name) =>
+    name === "iskron_oracle"
+      ? { content: [{ type: "text", text: "Решение сохранено серверным Оракулом." }] }
+      : null;
   const repo = mkdtempSync(join(tmpdir(), "mem-pi-oc-repo-"));
   const otherCwd = mkdtempSync(join(tmpdir(), "mem-other-cwd-"));
   t.after(() => {
@@ -1947,56 +1833,13 @@ test("cold-review round 1 (#13135, #13137): OpenCode turn-end flush & cwd alignm
         },
       };
     }
-    const hasToolReply = req.body.messages.some((m) => m.role === "tool");
-    if (!hasToolReply) {
-      return {
-        body: {
-          id: "orc-pi-write",
-          model: req.body.model,
-          choices: [
-            {
-              finish_reason: "tool_calls",
-              message: {
-                role: "assistant",
-                content: null,
-                tool_calls: [
-                  {
-                    id: "tc-pi-1",
-                    type: "function",
-                    function: {
-                      name: "iskron_add_phenomenon",
-                      arguments: JSON.stringify({
-                        realm: "@nks/nks-dev",
-                        name: "⚙️ Решение первого хода pi",
-                        given_as: "sachverhalt",
-                        epistemic_mode: "anumita",
-                        ontic_mode: "anagata",
-                        volitive_mode: "adhimoksha",
-                        description: "Зафиксировано на agent_end.",
-                        arrows: [
-                          {
-                            arrow_type: "context",
-                            target: "4057",
-                            volitive_mode: "adhimoksha",
-                            sense: "проверка pi",
-                          },
-                        ],
-                        reasoning: "Слово владельца (#13137)",
-                      }),
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      };
-    }
     return {
       body: {
-        id: "orc-pi-done",
+        id: "flt-pi-other",
         model: req.body.model,
-        choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Готово." } }],
+        choices: [
+          { finish_reason: "stop", message: { role: "assistant", content: "unexpected call" } },
+        ],
       },
     };
   });
@@ -2026,7 +1869,6 @@ test("cold-review round 1 (#13135, #13137): OpenCode turn-end flush & cwd alignm
     ["--capabilities", "oracle"],
     {
       ISKRON_ORACLE_API_BASE: proxy.apiBase,
-      ISKRON_ORACLE_DECISION_MODE: "heuristic",
     },
     otherCwd,
   );
@@ -2072,13 +1914,11 @@ test("cold-review round 1 (#13135, #13137): OpenCode turn-end flush & cwd alignm
     script: process.env.ISKRON_BRIDGE_SCRIPT,
     token: process.env.ISKRON_BRIDGE_TOKEN,
     api: process.env.ISKRON_ORACLE_API_BASE,
-    mode: process.env.ISKRON_ORACLE_DECISION_MODE,
   };
   process.env.ISKRON_BRIDGE_AUTH_DIR = dir;
   process.env.ISKRON_BRIDGE_SCRIPT = FILE;
   process.env.ISKRON_BRIDGE_TOKEN = PAT;
   process.env.ISKRON_ORACLE_API_BASE = proxy.apiBase;
-  process.env.ISKRON_ORACLE_DECISION_MODE = "heuristic";
   try {
     setupLifecycle(fakePiApi);
     const piCtx = {
@@ -2088,7 +1928,7 @@ test("cold-review round 1 (#13135, #13137): OpenCode turn-end flush & cwd alignm
         getSessionFile: () => piTranscript,
       },
     };
-    const beforeWrites = fake.state.calls.filter((c) => c.name === "iskron_add_phenomenon").length;
+    const beforeWrites = fake.state.calls.filter((c) => c.name === "iskron_oracle").length;
     for (const fn of piHandlers.get("before_agent_start") ?? []) {
       await fn(
         { prompt: "Да, на первом ходу pi оставляем флаг локальным", systemPrompt: "base" },
@@ -2114,8 +1954,7 @@ test("cold-review round 1 (#13135, #13137): OpenCode turn-end flush & cwd alignm
       await fn({ messages: [{ role: "assistant", stopReason: "stop" }] }, piCtx);
     }
     await until(
-      () =>
-        fake.state.calls.filter((c) => c.name === "iskron_add_phenomenon").length > beforeWrites,
+      () => fake.state.calls.filter((c) => c.name === "iskron_oracle").length > beforeWrites,
       "pi agent_end must flush deferred decision via Stop hook",
     );
   } finally {
@@ -2127,6 +1966,5 @@ test("cold-review round 1 (#13135, #13137): OpenCode turn-end flush & cwd alignm
     restore("ISKRON_BRIDGE_SCRIPT", prevEnv.script);
     restore("ISKRON_BRIDGE_TOKEN", prevEnv.token);
     restore("ISKRON_ORACLE_API_BASE", prevEnv.api);
-    restore("ISKRON_ORACLE_DECISION_MODE", prevEnv.mode);
   }
 });

@@ -1,18 +1,19 @@
 // Behavioral probes for #13250 items (2)–(4) and cold-review findings 1–5:
-//   1. candidatesForTier() keeps ordered platform + BYOK fallbacks behind pinned ISKRON_ORACLE_MODEL_<TIER>
-//      and prioritizes economical platform models (qwen3.7-flash, qwen4-35b-a3b-noreason, deepseek-v4.1-flash).
-//   2. completeWithTier() falls back past BYOK 400/402/403 ("Weekly/Monthly Limit Exhausted...") to healthy
+//   1. decisionCandidates() keeps ordered platform + BYOK fallbacks behind pinned
+//      ISKRON_ORACLE_MODEL_DECISION and prioritizes economical platform models
+//      (qwen3.7-flash, qwen4-35b-a3b-noreason, deepseek-v4.1-flash) — the only queue the bridge
+//      still runs models through is the memory hook's filter (completeDecision, #14859).
+//   2. completeDecision() falls back past BYOK 400/402/403 ("Weekly/Monthly Limit Exhausted...") to healthy
 //      platform models, caches dead/exhausted models with their failure reason in deadChatModels across turns,
 //      keys catalogCache by base + token fingerprint, and emits clean localized diagnostics without bogus
 //      iskron_stand auth advice when all candidates fail.
-//   3. Upstream iskron_oracle zero-write model failures (including BYOK HTTP 402,
-//      quota_exhausted, and "исчерпан лимит внешней подписки @...") fall back to local execution instead of
-//      triggering false platform 402 tariff pauses (iskron_collab's come back as they are, #14805), while explicit platform _meta refusal rules trigger
-//      quotaExhaustedReply and partial-write errors ("Interrupted ... after N write(s)") never retry locally.
+//   3. isUpstreamQuotaReply: BYOK and zero-write model failures of the server oracle are not a platform
+//      402; an explicit platform _meta refusal rule is. The refusals themselves come back word for word
+//      with no model run on this machine — that lives in oracle-server-only.test.mjs (#14859).
 //   4. Safe deliverOne-boundary hot-reload of dev-oracle.json, server-flow-mode.json, and standalone
 //      <authDir>/token (both in-process and across real thin ↔ daemon seam + pi extension): properly closes
 //      replaced upstream MCP sessions via letGo (HTTP DELETE + seatsession cleanup) and never mutates
-//      CFG.capabilities or state.sessionId mid-flight during active mediator calls.
+//      CFG.capabilities or state.sessionId mid-flight during active server oracle calls.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -24,10 +25,10 @@ import { test } from "node:test";
 
 import { readArgs, setConfig } from "../bridge/config.ts";
 import { refreshServerFlowMode } from "../bridge/flow-mode-sync.ts";
-import { isUpstreamQuotaReply, isZeroWriteUpstreamModelFailure } from "../bridge/mediator-quota.ts";
+import { isUpstreamQuotaReply } from "../bridge/mediator-quota.ts";
 import {
-  candidatesForTier,
-  completeWithTier,
+  completeDecision,
+  decisionCandidates,
   ModelFallbackExhaustedError,
   QuotaExhaustedError,
   resetOracleRouterCaches,
@@ -39,9 +40,8 @@ import { setupBridge } from "../extension/tools.ts";
 import { setDevOracleMode } from "../shared/dev-oracle.ts";
 import { writeServerFlowMode } from "../shared/flow-mode.ts";
 import { newScope, runIn } from "../shared/scope.ts";
-import { startFakeNks } from "./fake-nks.mjs";
 import { alive, daemonPids } from "./mux-kit.mjs";
-import { FILE, NODE, PAT, textOf, until } from "./ownseat-kit.mjs";
+import { FILE, NODE, textOf, until } from "./ownseat-kit.mjs";
 import { entrance } from "./status-kit.mjs";
 
 const FULL_TOOLS = [
@@ -148,7 +148,7 @@ function spawnLiveBridge(
   };
 }
 
-test("candidatesForTier places pinned ISKRON_ORACLE_MODEL_<TIER> first while keeping platform fallbacks and never scraping unselected BYOK (#13250, #13164 v14)", () => {
+test("decisionCandidates places pinned ISKRON_ORACLE_MODEL_DECISION first while keeping platform fallbacks and never scraping unselected BYOK (#13250, #13164 v14)", () => {
   const catalog = new Set([
     "deepseek-v4.1-flash",
     "qwen3.7-flash",
@@ -163,7 +163,7 @@ test("candidatesForTier places pinned ISKRON_ORACLE_MODEL_<TIER> first while kee
     { env: {}, cwd: process.cwd(), pid: process.pid, path: "" },
     () => true,
   );
-  const unpinned = runIn(unpinnedScope, () => candidatesForTier("craft", catalog));
+  const unpinned = runIn(unpinnedScope, () => decisionCandidates(catalog));
   assert.deepEqual(unpinned, [
     "qwen3.7-flash",
     "qwen4-35b-a3b-noreason",
@@ -174,8 +174,9 @@ test("candidatesForTier places pinned ISKRON_ORACLE_MODEL_<TIER> first while kee
   assert.ok(!unpinned.includes("@justprosh/claude-sonnet-5-5"));
 
   const withExplicitSlot = runIn(unpinnedScope, () =>
-    candidatesForTier("craft", catalog, {
-      slot: { primary: null, backup: "@justprosh/claude-sonnet-5-5" },
+    decisionCandidates(catalog, {
+      primary: null,
+      backup: "@justprosh/claude-sonnet-5-5",
     }),
   );
   assert.deepEqual(withExplicitSlot.slice(0, 2), ["qwen3.7-flash", "@justprosh/claude-sonnet-5-5"]);
@@ -184,14 +185,14 @@ test("candidatesForTier places pinned ISKRON_ORACLE_MODEL_<TIER> first while kee
   const pinnedScope = newScope(
     "router-pinned",
     {
-      env: { ISKRON_ORACLE_MODEL_CRAFT: "@justprosh/claude-sonnet-5-5" },
+      env: { ISKRON_ORACLE_MODEL_DECISION: "@justprosh/claude-sonnet-5-5" },
       cwd: process.cwd(),
       pid: process.pid,
       path: "",
     },
     () => true,
   );
-  const pinned = runIn(pinnedScope, () => candidatesForTier("craft", catalog));
+  const pinned = runIn(pinnedScope, () => decisionCandidates(catalog));
   assert.equal(pinned[0], "@justprosh/claude-sonnet-5-5");
   assert.ok(
     pinned.length > 1,
@@ -210,7 +211,7 @@ test("candidatesForTier places pinned ISKRON_ORACLE_MODEL_<TIER> first while kee
   );
 });
 
-test("completeWithTier preserves cooled-down BYOK failure reason across turns, isolates catalogCache by token, and localizes diagnostics in ru/en (#13250)", async (t) => {
+test("completeDecision preserves cooled-down BYOK failure reason across turns, isolates catalogCache by token, and localizes diagnostics in ru/en (#13250)", async (t) => {
   const authDir = mkdtempSync(join(tmpdir(), "router-tier-auth-"));
   t.after(() => rmSync(authDir, { recursive: true, force: true }));
   const PAT_A = "nks_pat_router_a";
@@ -301,7 +302,7 @@ test("completeWithTier preserves cooled-down BYOK failure reason across turns, i
     {
       env: {
         ISKRON_ORACLE_API_BASE: apiBase,
-        ISKRON_ORACLE_MODEL_CRAFT: "@justprosh/claude-sonnet-5-5",
+        ISKRON_ORACLE_MODEL_DECISION: "@justprosh/claude-sonnet-5-5",
       },
       cwd: process.cwd(),
       pid: process.pid,
@@ -314,13 +315,18 @@ test("completeWithTier preserves cooled-down BYOK failure reason across turns, i
     resetOracleRouterCaches();
     setConfig(readArgs([mcpUrl, "--auth-dir", authDir]));
 
-    // 1. Turn 1: pinned BYOK returns HTTP 400 limit exhausted -> falls back to qwen3.7-flash and caches failure reason.
+    // 1. Turn 1: pinned BYOK returns HTTP 400 limit exhausted (first with thinking-control fields,
+    //    retried once without them — the strict-provider retry) -> falls back to qwen3.7-flash and caches failure reason.
     byokStatus = 400;
-    const step1 = await completeWithTier("craft", [{ role: "user", content: "step 1" }], {
+    const step1 = await completeDecision([{ role: "user", content: "step 1" }], {
       sessionKey: "s-fallback-1",
     });
     assert.equal(step1.model, "qwen3.7-flash");
-    assert.deepEqual(hitModels, ["@justprosh/claude-sonnet-5-5", "qwen3.7-flash"]);
+    assert.deepEqual(hitModels, [
+      "@justprosh/claude-sonnet-5-5",
+      "@justprosh/claude-sonnet-5-5",
+      "qwen3.7-flash",
+    ]);
 
     // 2. Turn 2 (within cooldown, WITHOUT resetOracleRouterCaches): skips @justprosh/claude-sonnet-5-5 over HTTP,
     //    yet when qwen3.7-flash fails with 503, final Russian error STILL names cooled-down @justprosh/... and limit reason!
@@ -328,7 +334,7 @@ test("completeWithTier preserves cooled-down BYOK failure reason across turns, i
     mode = "all-fail";
     await assert.rejects(
       () =>
-        completeWithTier("craft", [{ role: "user", content: "step 2 fail" }], {
+        completeDecision([{ role: "user", content: "step 2 fail" }], {
           sessionKey: "s-fallback-1",
         }),
       (err) => {
@@ -345,7 +351,7 @@ test("completeWithTier preserves cooled-down BYOK failure reason across turns, i
         assert.match(msg, /Weekly\/Monthly Limit Exhausted/);
         assert.match(msg, /qwen3\.7-flash \(платформа, HTTP 503/);
         assert.doesNotMatch(msg, /BYOK provider|limit tripped|iskron_stand/);
-        assert.match(msg, /ISKRON_ORACLE_MODEL_CRAFT/);
+        assert.match(msg, /ISKRON_ORACLE_MODEL_DECISION/);
         assert.match(msg, /\/me\/companion#byok/);
         assert.match(msg, /\/me\/providers/);
         return true;
@@ -358,7 +364,7 @@ test("completeWithTier preserves cooled-down BYOK failure reason across turns, i
     mode = "platform-402";
     await assert.rejects(
       () =>
-        completeWithTier("craft", [{ role: "user", content: "step 3 quota" }], {
+        completeDecision([{ role: "user", content: "step 3 quota" }], {
           sessionKey: "s-fallback-1",
         }),
       (err) => {
@@ -376,7 +382,7 @@ test("completeWithTier preserves cooled-down BYOK failure reason across turns, i
     mode = "fallback-ok";
     hitModels.length = 0;
     byokStatus = 402;
-    const step402 = await completeWithTier("craft", [{ role: "user", content: "step 402" }], {
+    const step402 = await completeDecision([{ role: "user", content: "step 402" }], {
       sessionKey: "s-fallback-402",
     });
     assert.equal(step402.model, "qwen3.7-flash");
@@ -387,7 +393,7 @@ test("completeWithTier preserves cooled-down BYOK failure reason across turns, i
     writeFileSync(join(authDir, "token"), `${PAT_B}\n`, { mode: 0o600 });
     setConfig(readArgs([mcpUrl, "--auth-dir", authDir]));
     hitModels.length = 0;
-    const stepTokenB = await completeWithTier("flash", [{ role: "user", content: "token B" }], {
+    const stepTokenB = await completeDecision([{ role: "user", content: "token B" }], {
       sessionKey: "s-token-b",
     });
     assert.ok(catalogHits > hitsBeforeTokenB, "catalogCache must re-fetch for a different token");
@@ -402,7 +408,7 @@ test("completeWithTier preserves cooled-down BYOK failure reason across turns, i
       env: {
         ISKRON_BRIDGE_LANG: "en",
         ISKRON_ORACLE_API_BASE: apiBase,
-        ISKRON_ORACLE_MODEL_CRAFT: "@justprosh/claude-sonnet-5-5",
+        ISKRON_ORACLE_MODEL_DECISION: "@justprosh/claude-sonnet-5-5",
       },
       cwd: process.cwd(),
       pid: process.pid,
@@ -417,7 +423,7 @@ test("completeWithTier preserves cooled-down BYOK failure reason across turns, i
     byokStatus = 403;
     await assert.rejects(
       () =>
-        completeWithTier("craft", [{ role: "user", content: "en fail" }], {
+        completeDecision([{ role: "user", content: "en fail" }], {
           sessionKey: "s-en-fail",
         }),
       (err) => {
@@ -432,7 +438,7 @@ test("completeWithTier preserves cooled-down BYOK failure reason across turns, i
   });
 });
 
-test("upstream zero-write BYOK 402 / quota_exhausted / исчерпан лимит fall back locally without false platform 402, and local exhaustion omits bogus iskron_stand advice (#13250)", async (t) => {
+test("isUpstreamQuotaReply: BYOK and zero-write model failures of the server oracle are not a platform 402; an explicit _meta refusal rule is (#13250, #14859)", () => {
   // Unit classification checks for Finding 1 edge cases:
   // Observed mcp.iskron.ru (nks-agents 0.64.0) zero-write & partial-write mediator error envelopes
   // (#13250 v2, #13247 v2, request_id=f011afbc-80d9-4aa0-9da1-e7ff3dfe5bf6).
@@ -475,6 +481,19 @@ test("upstream zero-write BYOK 402 / quota_exhausted / исчерпан лими
       ],
     },
   };
+  const partialWriteFailure = {
+    jsonrpc: "2.0",
+    id: 5,
+    result: {
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: "Interrupted: the model failed (@justprosh/claude-sonnet-5-5 HTTP 402: Weekly/Monthly Limit Exhausted) after 1 write(s).",
+        },
+      ],
+    },
+  };
   const explicitPlatformMeta402 = {
     jsonrpc: "2.0",
     id: 4,
@@ -490,204 +509,17 @@ test("upstream zero-write BYOK 402 / quota_exhausted / исчерпан лими
     },
   };
 
+  // The server's word is the server's (#14859): a BYOK or zero-write model failure is not a
+  // platform 402, so no tariff pause unlocks the direct tools for it; the explicit _meta rule is.
   for (const sample of [byok402ZeroWrite, quotaCodeZeroWrite, ruExternalLimitZeroWrite]) {
     assert.equal(isUpstreamQuotaReply(sample), false, JSON.stringify(sample));
-    assert.equal(isZeroWriteUpstreamModelFailure(sample), true, JSON.stringify(sample));
   }
-  assert.equal(isUpstreamQuotaReply(explicitPlatformMeta402), true);
-  assert.equal(isZeroWriteUpstreamModelFailure(explicitPlatformMeta402), false);
-
-  // End-to-end live bridge fallback verification:
-  const authDir = mkdtempSync(join(tmpdir(), "zero-write-auth-"));
-  const repo = mkdtempSync(join(tmpdir(), "zero-write-repo-"));
-  t.after(() => {
-    rmSync(authDir, { recursive: true, force: true });
-    rmSync(repo, { recursive: true, force: true });
-  });
-  writeFileSync(join(authDir, "token"), `${PAT}\n`, { mode: 0o600 });
-  writeFileSync(
-    join(repo, ".iskron.yaml"),
-    "graph: '@nks/nks-dev'\nholon: '4057'\nagent_role: '931'\n",
-  );
-
-  // Observed mcp.iskron.ru (nks-agents 0.64.0) zero-write & partial-write mediator error envelopes
-  // (#13250 v2, #13247 v2, request_id=f011afbc-80d9-4aa0-9da1-e7ff3dfe5bf6).
-  let oracleUpstreamText =
-    "Not done: the model failed (@justprosh/claude-sonnet-5-5 HTTP 402: Weekly/Monthly Limit Exhausted); nothing was written.";
-  let collabUpstreamText =
-    "Not done: the model failed (исчерпан лимит внешней подписки @justprosh); nothing was written.";
-
-  const fake = await startFakeNks({
-    pat: PAT,
-    callResults: {
-      iskron_oracle: () => ({
-        isError: true,
-        content: [{ type: "text", text: oracleUpstreamText }],
-      }),
-      iskron_collab: () => ({
-        isError: true,
-        content: [{ type: "text", text: collabUpstreamText }],
-      }),
-    },
-  });
-  t.after(() => fake.stop());
-  fake.state.tools = [
-    ...FULL_TOOLS,
-    { name: "iskron_oracle", description: "Upstream oracle", inputSchema: { type: "object" } },
-    { name: "iskron_collab", description: "Upstream collab", inputSchema: { type: "object" } },
-  ];
-
-  let localLlmHits = 0;
-  let localAllFail = false;
-  const api = createServer(async (req, res) => {
-    const chunks = [];
-    for await (const c of req) chunks.push(c);
-    res.setHeader("content-type", "application/json");
-    if (req.method === "GET" && req.url?.startsWith("/api/models/v1/models")) {
-      // Observed /models/v1/models contract (nks-api 0.233.0, #4097 v4, #1772 v12).
-      res.end(JSON.stringify({ data: [{ id: "qwen3.7-flash", owned_by: "nks" }] }));
-      return;
-    }
-    if (req.method === "POST" && req.url?.startsWith("/api/models/v1/chat/completions")) {
-      // Observed /models/v1/chat/completions contract (nks-api 0.233.0, #1772 v12).
-      localLlmHits++;
-      if (localAllFail) {
-        res.statusCode = 503;
-        res.end(JSON.stringify({ error: { message: "provider overloaded" } }));
-        return;
-      }
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      res.end(
-        JSON.stringify({
-          model: body.model,
-          choices: [
-            {
-              message: {
-                role: "assistant",
-                content: `Локальный фолбэк сработал на ${body.model} без потери запроса.`,
-              },
-            },
-          ],
-          usage: { prompt_tokens: 80, completion_tokens: 25, total_tokens: 105 },
-        }),
-      );
-      return;
-    }
-    res.statusCode = 404;
-    res.end("{}");
-  });
-  await new Promise((r) => api.listen(0, "127.0.0.1", r));
-  t.after(() => {
-    api.closeAllConnections?.();
-    api.close();
-  });
-
-  const bridge = spawnLiveBridge(
-    t,
-    fake.mcpUrl,
-    authDir,
-    repo,
-    ["--capabilities", "oracle,collab"],
-    {
-      ISKRON_ORACLE_API_BASE: `http://127.0.0.1:${api.address().port}/api`,
-      ISKRON_ORACLE_DECISION_MODE: "heuristic",
-    },
-  );
-  await bridge.call("initialize", {
-    protocolVersion: "2025-06-18",
-    capabilities: {},
-    clientInfo: { name: "zero-write-probe", version: "1" },
-  });
-
-  // 1. BYOK HTTP 402 zero-write failure on iskron_oracle -> local fallback succeeds (NOT platform 402!).
-  const oracleOk = await bridge.call("tools/call", {
-    name: "iskron_oracle",
-    arguments: {
-      what: "Состояние контура #4057",
-      why: "проверить откат BYOK 402 с апстрима на локальный маршрутизатор",
-      provenance: "проба",
-    },
-  });
-  assert.ok(!oracleOk.result?.isError, `${textOf(oracleOk)}\n${bridge.stderr}`);
-  assert.match(textOf(oracleOk), /Локальный фолбэк сработал на qwen3\.7-flash/);
-
-  // 2. "quota_exhausted" zero-write failure on iskron_oracle -> local fallback succeeds.
-  oracleUpstreamText =
-    "Not done: the model failed (quota_exhausted: external key limit); nothing was written.";
-  const oracleQuotaCodeOk = await bridge.call("tools/call", {
-    name: "iskron_oracle",
-    arguments: {
-      what: "Проверка quota_exhausted в обёртке zero-write",
-      why: "убедиться что quota_exhausted без записей уходит в локальный фолбэк",
-      provenance: "проба",
-    },
-  });
-  assert.ok(!oracleQuotaCodeOk.result?.isError, textOf(oracleQuotaCodeOk));
-  assert.match(textOf(oracleQuotaCodeOk), /Локальный фолбэк сработал на qwen3\.7-flash/);
-
-  // 3. The same zero-write failure on iskron_collab is the server's word: no local run (#14805).
-  const hitsBeforeCollab = localLlmHits;
-  const collabRefused = await bridge.call("tools/call", {
-    name: "iskron_collab",
-    arguments: { what: "Покажи сводку открытых дел", why: "отказ Секретаря приходит как есть" },
-  });
-  assert.equal(collabRefused.result?.isError, true);
-  assert.equal(textOf(collabRefused), collabUpstreamText);
-  assert.equal(localLlmHits, hitsBeforeCollab, "the Secretary has no local run");
-
-  // 4. Partial-write upstream failure (even with BYOK HTTP 402!) MUST NEVER retry locally AND must NOT mask partial write as 402 tariff pause.
-  const hitsBeforePartial = localLlmHits;
-  oracleUpstreamText =
-    "Interrupted: the model failed (@justprosh/claude-sonnet-5-5 HTTP 402: Weekly/Monthly Limit Exhausted) after 1 write(s).";
-  collabUpstreamText =
-    "Interrupted: the model failed (Weekly/Monthly Limit Exhausted) after 2 write(s).";
-
-  const oraclePartial = await bridge.call("tools/call", {
-    name: "iskron_oracle",
-    arguments: {
-      what: "Запись решения в #4057",
-      why: "проверить отсутствие повторной записи при частичном сбое",
-      provenance: "слово владельца",
-    },
-  });
-  assert.equal(oraclePartial.result?.isError, true);
-  assert.match(textOf(oraclePartial), /after 1 write\(s\)/);
-  assert.doesNotMatch(textOf(oraclePartial), /Встроенные токены тарифа закончились/);
-
-  const collabPartial = await bridge.call("tools/call", {
-    name: "iskron_collab",
-    arguments: {
-      what: "Поставить карточку владельцу",
-      why: "проверить отсутствие повторной записи в дело при частичном сбое",
-    },
-  });
-  assert.equal(collabPartial.result?.isError, true);
-  assert.match(textOf(collabPartial), /after 2 write\(s\)/);
   assert.equal(
-    localLlmHits,
-    hitsBeforePartial,
-    "partial-write upstream failures must never trigger local LLM retry",
+    isUpstreamQuotaReply(partialWriteFailure),
+    false,
+    JSON.stringify(partialWriteFailure),
   );
-
-  // 5. When local fallback exhausts all models, the oracle returns clean modelFallbackExhausted without bogus iskron_stand auth advice!
-  localAllFail = true;
-  oracleUpstreamText =
-    "Not done: the model failed (Weekly/Monthly Limit Exhausted); nothing was written.";
-
-  const oracleExhausted = await bridge.call("tools/call", {
-    name: "iskron_oracle",
-    arguments: {
-      what: "Состояние #4057",
-      why: "проверить чистый текст отказа моделей без ложного совета про iskron_stand",
-      provenance: "проба",
-    },
-  });
-  assert.equal(oracleExhausted.result?.isError, true);
-  assert.match(
-    textOf(oracleExhausted),
-    /^Отказано \(iskron_oracle\): все модели уровня отказали —/,
-  );
-  assert.doesNotMatch(textOf(oracleExhausted), /Проверь авторизацию моста|iskron_stand/);
+  assert.equal(isUpstreamQuotaReply(explicitPlatformMeta402), true);
 });
 
 test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cleanup), handles standalone PAT rotation, and never drops sessionId mid-call (#13250)", async (t) => {
@@ -711,7 +543,7 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
   const seenCapsHeaders = [];
   const innerCallSessions = [];
   let sessionCounter = 0;
-  let onInnerOrient = null;
+  let onOracleCall = null;
 
   const mcpSrv = createServer(async (req, res) => {
     const chunks = [];
@@ -762,13 +594,28 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
     const sid = String(req.headers["mcp-session-id"] ?? "");
     if (msg.method === "tools/list") {
       res.writeHead(200, { "content-type": "application/json", "mcp-session-id": sid });
-      res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { tools: FULL_TOOLS } }));
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: msg.id,
+          result: {
+            tools: [
+              ...FULL_TOOLS,
+              {
+                name: "iskron_oracle",
+                description: "Upstream oracle",
+                inputSchema: { type: "object" },
+              },
+            ],
+          },
+        }),
+      );
       return;
     }
     if (msg.method === "tools/call") {
       innerCallSessions.push({ name: msg.params?.name, sid, auth });
-      if (msg.params?.name === "iskron_orient" && onInnerOrient) {
-        await onInnerOrient();
+      if (msg.params?.name === "iskron_oracle" && onOracleCall) {
+        await onOracleCall();
       }
       res.writeHead(200, { "content-type": "application/json", "mcp-session-id": sid });
       res.end(
@@ -797,9 +644,9 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
   });
   const mcpUrl = `http://127.0.0.1:${mcpSrv.address().port}/mcp`;
 
-  // Local /models/v1 fake for mid-call refreshServerFlowMode test:
+  // Local /models/v1 fake for mid-call refreshServerFlowMode test (no chat completions leg:
+  // the oracle's word comes from the server, no model runs on this machine — #14859):
   let companionFlowMode = "mediated";
-  let llmStep = 0;
   const api = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
@@ -807,50 +654,6 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
     if (req.method === "GET" && req.url === "/api/models/v1/me/companion") {
       // Observed /models/v1/me/companion contract (nks-api 0.233.0, #13171 v3).
       res.end(JSON.stringify({ flow_mode: companionFlowMode }));
-      return;
-    }
-    if (req.method === "GET" && req.url?.startsWith("/api/models/v1/models")) {
-      // Observed /models/v1/models contract (nks-api 0.233.0, #4097 v4, #1772 v12).
-      res.end(JSON.stringify({ data: [{ id: "qwen3.7-flash", owned_by: "nks" }] }));
-      return;
-    }
-    if (req.method === "POST" && req.url?.startsWith("/api/models/v1/chat/completions")) {
-      // Observed /models/v1/chat/completions contract (nks-api 0.233.0, #1772 v12).
-      llmStep++;
-      if (llmStep === 1) {
-        res.end(
-          JSON.stringify({
-            model: "qwen3.7-flash",
-            choices: [
-              {
-                message: {
-                  role: "assistant",
-                  content: "",
-                  tool_calls: [
-                    {
-                      id: "tc-look-1",
-                      type: "function",
-                      function: {
-                        name: "iskron_look",
-                        arguments: JSON.stringify({ realm: "r5", node_id: "4057" }),
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-            usage: { prompt_tokens: 30, completion_tokens: 15, total_tokens: 45 },
-          }),
-        );
-        return;
-      }
-      res.end(
-        JSON.stringify({
-          model: "qwen3.7-flash",
-          choices: [{ message: { role: "assistant", content: "Ответ без разрыва сессии." } }],
-          usage: { prompt_tokens: 40, completion_tokens: 12, total_tokens: 52 },
-        }),
-      );
       return;
     }
     res.statusCode = 404;
@@ -866,7 +669,6 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
   // 1. Standalone <authDir>/token rotation (WITHOUT touching dev-oracle.json!) closes old session via DELETE and re-opens with PAT_2.
   const bridge = spawnLiveBridge(t, mcpUrl, authDir, repo, [], {
     ISKRON_ORACLE_API_BASE: apiBase,
-    ISKRON_ORACLE_DECISION_MODE: "heuristic",
   });
   await bridge.call("initialize", {
     protocolVersion: "2025-06-18",
@@ -955,7 +757,6 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
       argv: [mcpUrl, "--auth-dir", authDir, "--no-browser"],
       env: {
         ISKRON_ORACLE_API_BASE: apiBase,
-        ISKRON_ORACLE_DECISION_MODE: "heuristic",
       },
       cwd: repo,
       pid: process.pid,
@@ -983,10 +784,11 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
   seatBoundIn(activeSid, "seat-midcall-13250");
   assert.equal(seatSessionOf("seat-midcall-13250"), activeSid);
 
-  // Trigger refreshServerFlowMode("classic") MID-FLIGHT while iskron_oracle's inner orient -> LLM -> look loop is running!
-  llmStep = 0;
+  // Trigger refreshServerFlowMode("classic") MID-FLIGHT while the server's iskron_oracle reply is
+  // held: the flip runs inside the server's request handler, so the oracle call is in flight.
   innerCallSessions.length = 0;
-  onInnerOrient = async () => {
+  let midFlightDeletes = -1;
+  onOracleCall = async () => {
     companionFlowMode = "classic";
     await refreshServerFlowMode({
       authDir,
@@ -994,6 +796,7 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
       token: PAT_3,
       apiBases: [apiBase],
     });
+    midFlightDeletes = deletedSessions.filter((d) => d.sid === activeSid).length;
   };
   inStream.write(
     `${JSON.stringify({
@@ -1011,25 +814,30 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
     })}\n`,
   );
   await until(() => emitted.some((m) => m.id === 2), "mid-call oracle finished");
-  onInnerOrient = null;
+  onOracleCall = null;
 
   const midOracleReply = emitted.find((m) => m.id === 2);
   assert.ok(!midOracleReply.result?.isError, JSON.stringify(midOracleReply));
-  // Both inner calls (iskron_orient AND the subsequent LLM tool_call iskron_look AFTER refreshServerFlowMode ran!)
-  // MUST have carried the exact same Mcp-Session-Id without mid-call drop or mid-call DELETE!
-  const lookAfterMidSync = innerCallSessions.find((c) => c.name === "iskron_look");
+  // The in-flight server oracle call kept the exact same Mcp-Session-Id, and no DELETE of the
+  // active upstream session happened before its reply (observed mid-flight and after the reply).
+  const oracleCallSession = innerCallSessions.find((c) => c.name === "iskron_oracle");
   assert.ok(
-    lookAfterMidSync,
-    `expected inner iskron_look call, got ${JSON.stringify(innerCallSessions)}`,
+    oracleCallSession,
+    `expected upstream iskron_oracle call, got ${JSON.stringify(innerCallSessions)}`,
   );
   assert.equal(
-    lookAfterMidSync.sid,
+    oracleCallSession.sid,
     activeSid,
-    "inner callTool after mid-call refreshServerFlowMode must retain active Mcp-Session-Id",
+    "the in-flight server oracle call must retain the active Mcp-Session-Id",
+  );
+  assert.equal(
+    midFlightDeletes,
+    0,
+    `must not DELETE active upstream session ${activeSid} while the oracle call is in flight (deleted: ${JSON.stringify(deletedSessions)})`,
   );
   assert.ok(
     !deletedSessions.some((d) => d.sid === activeSid),
-    `must not DELETE active upstream session ${activeSid} while a request is in flight (deleted: ${JSON.stringify(deletedSessions)})`,
+    `must not DELETE active upstream session ${activeSid} before its reply (deleted: ${JSON.stringify(deletedSessions)})`,
   );
   assert.equal(seatSessionOf("seat-midcall-13250"), activeSid);
 

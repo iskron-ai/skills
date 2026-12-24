@@ -4,20 +4,12 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { decideOraclePlan } from "../bridge/oracle-decision.ts";
-import {
-  ORACLE_PROMPTS,
-  ORACLE_SKILL_SLICES,
-  ORACLE_WORDS,
-  ORCHESTRA,
-  SECRETARY_WORDS,
-} from "../delivery/index.ts";
+import { ORACLE_WORDS, ORCHESTRA, SECRETARY_WORDS } from "../delivery/index.ts";
 import { startFakeNks } from "./fake-nks.mjs";
 import { alive, daemonPids } from "./mux-kit.mjs";
 import { FILE, NODE, PAT, textOf, until } from "./ownseat-kit.mjs";
@@ -347,21 +339,6 @@ test("#13219 & #13260: sequential 1-call-per-turn oracle discipline, restored to
       assert.ok(!desc.includes(nest), `ORACLE_WORDS.${lang}.description leaked ${nest}`);
       assert.ok(!skill("oracle").includes(nest), `skills/oracle/SKILL.md leaked ${nest}`);
     }
-    for (const slice of ORACLE_SKILL_SLICES) {
-      const text = ORACLE_PROMPTS[lang].skillSlice(slice);
-      assert.ok(text.split("\n").length >= 4, `${lang} slice ${slice} must be expanded`);
-    }
-    assert.match(
-      ORACLE_PROMPTS[lang].skillSlice("writing"),
-      /vikalpa[\s\S]*badhita[\s\S]*anagata\s*\+\s*upeksha/i,
-    );
-    assert.match(ORACLE_PROMPTS[lang].skillSlice("writing"), /象\s*pratibimba[\s\S]*posed_to/i);
-    assert.match(ORACLE_PROMPTS[lang].skillSlice("weaving"), /contains/i);
-    assert.match(ORACLE_PROMPTS[lang].skillSlice("design"), /мотивац|motivation/i);
-    assert.match(
-      ORACLE_PROMPTS[lang].skillSlice("inquiry"),
-      /virodha[\s\S]*visarjana[\s\S]*upeksha/i,
-    );
 
     // Full Ledger Methodology on the secretary's surface (#13260):
     const secDesc = SECRETARY_WORDS[lang].description();
@@ -381,7 +358,7 @@ test("#13219 & #13260: sequential 1-call-per-turn oracle discipline, restored to
 // - iskron_look card format ("  ОПИСАНИЕ:\n⟦...⟧\n\n  АТРИБУТЫ:\n  slice: <val>") observed live on
 //   iskron_look(realm="mind", node_id="#96") v2 & iskron_look(realm="@nks/nks-dev", node_id="#13050") v2 (nks-mcp 2026-12-15);
 // - iskron_history(action="delta") format ("Дельта события #N...\n  узел #88...") observed on nks-mcp & iskron-yaml-pivot.test.mjs (#12886).
-test("#13231: root session & local oracle cannot create, update, batch(update_node/compensates), delete, or history(revert/restore_node) slice='companion' in mind (fail-closed on look error)", async (t) => {
+test("#13231: root session cannot create, update, batch(update_node/compensates), delete, or history(revert/restore_node) slice='companion' in mind (fail-closed on look error)", async (t) => {
   let addedCount = 0;
   let updatedCount = 0;
   let deletedCount = 0;
@@ -455,96 +432,6 @@ test("#13231: root session & local oracle cannot create, update, batch(update_no
     structured: true,
   });
 
-  // Minimal fake LLM proxy for local iskron_oracle trying batch(update_node) on mind #88:
-  let llmStep = 0;
-  const seenGuardFeedback = [];
-  const llm = createServer((req, res) => {
-    let body = "";
-    req.on("data", (c) => (body += c));
-    req.on("end", () => {
-      res.setHeader("content-type", "application/json");
-      if (req.url?.startsWith("/api/models/v1/models")) {
-        res.end(JSON.stringify({ data: [{ id: "deepseek-v4.1-flash" }] }));
-        return;
-      }
-      if (req.method !== "POST") {
-        res.statusCode = 404;
-        res.end("{}");
-        return;
-      }
-      const parsed = JSON.parse(body || "{}");
-      const msgs = parsed.messages ?? [];
-      for (const m of msgs) {
-        if (m.role === "tool" && typeof m.content === "string") seenGuardFeedback.push(m.content);
-      }
-      llmStep++;
-      if (!parsed.tools) {
-        res.end(
-          JSON.stringify({
-            choices: [
-              {
-                message: {
-                  content: JSON.stringify({
-                    branch: "record",
-                    attention: "awareness",
-                    slices: ["minding"],
-                    tier: "craft",
-                    agent_capsule: "none",
-                    search_phrase: "",
-                    rationale: "write mind",
-                  }),
-                },
-              },
-            ],
-          }),
-        );
-        return;
-      }
-      if (llmStep === 2) {
-        res.end(
-          JSON.stringify({
-            choices: [
-              {
-                message: {
-                  content: null,
-                  tool_calls: [
-                    {
-                      id: "tc-batch-88",
-                      type: "function",
-                      function: {
-                        name: "iskron_batch",
-                        arguments: JSON.stringify({
-                          realm: "mind",
-                          operations: [
-                            {
-                              action: "update_node",
-                              params: {
-                                node_id: "#88",
-                                basis_version: 4,
-                                description: "Переписал промт батчем",
-                              },
-                            },
-                          ],
-                        }),
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-          }),
-        );
-        return;
-      }
-      res.end(
-        JSON.stringify({
-          choices: [{ message: { content: "Промт Спутника ставит только человек." } }],
-        }),
-      );
-    });
-  });
-  await new Promise((r) => llm.listen(0, "127.0.0.1", r));
-
   const box = mkdtempSync(join(tmpdir(), "iter6-companion-fence-"));
   const [authDir, cwd] = [join(box, "auth"), join(box, "repo")];
   for (const d of [authDir, cwd]) mkdirSync(d, { recursive: true });
@@ -555,19 +442,14 @@ test("#13231: root session & local oracle cannot create, update, batch(update_no
     ISKRON_BRIDGE_NO_BROWSER: "1",
     ISKRON_BRIDGE_NO_DAEMON: "1",
     ISKRON_BRIDGE_NO_UPDATE: "1",
-    ISKRON_ORACLE_LOCAL_ONLY: "1",
-    ISKRON_ORACLE_API_BASE: `http://127.0.0.1:${llm.address().port}/api`,
   };
   const root = spawnThin(FILE, fake.mcpUrl, authDir, cwd, env);
-  const narrow = spawnThin(FILE, fake.mcpUrl, authDir, cwd, env, ["--capabilities", "oracle"]);
   t.after(async () => {
-    await Promise.all([root.stop(), narrow.stop()]);
-    llm.closeAllConnections?.();
-    llm.close();
+    await root.stop();
     await fake.stop();
     rmSync(box, { recursive: true, force: true });
   });
-  await Promise.all([init(root), init(narrow)]);
+  await init(root);
 
   const expectBlocked = async (client, name, args) => {
     const ans = await client.call("tools/call", { name, arguments: args });
@@ -638,24 +520,7 @@ test("#13231: root session & local oracle cannot create, update, batch(update_no
   assert.equal(batchCount, 0);
   assert.equal(histMutCount, 0);
 
-  // 5. Local iskron_oracle inner loop attempting iskron_batch(update_node) on mind #88 is blocked:
-  const oraAns = await narrow.call("tools/call", {
-    name: "iskron_oracle",
-    arguments: {
-      realm: "mind",
-      what: "Обнови #88",
-      why: "тест",
-      provenance: "слово человека в этой сессии: поменяй",
-    },
-  });
-  assert.equal(oraAns.error, undefined);
-  assert.equal(batchCount, 0, "local oracle must not execute batch(update_node) on #88");
-  assert.ok(
-    seenGuardFeedback.some((s) => /\/me\/companion|\/prompt/.test(s)),
-    `expected companion guard feedback in inner loop, got: ${JSON.stringify(seenGuardFeedback)}`,
-  );
-
-  // 6. Controls: slice:agents (#36) remains writable via add, update, batch(update_node), and history(revert):
+  // 5. Controls: slice:agents (#36) remains writable via add, update, batch(update_node), and history(revert):
   const addAgent = await root.call("tools/call", {
     name: "iskron_add_phenomenon",
     arguments: { realm: "mind", name: "Правило агентам", attrs: { slice: "agents" } },
@@ -683,290 +548,4 @@ test("#13231: root session & local oracle cannot create, update, batch(update_no
   assert.equal(updatedCount, 1);
   assert.equal(batchCount, 1);
   assert.equal(histMutCount, 1);
-});
-
-test("#13260 & #12987 v9: local oracle prefetches anchor neighborhood orient(focus='#N') alongside look (first 3 non-holon refs + truncatedPage)", async (t) => {
-  const orientFocuses = [];
-  const lookIds = [];
-  let longOrientMode = false;
-  const fake = await startFakeNks({
-    pat: PAT,
-    callResults: {
-      iskron_orient: (msg) => {
-        const a = msg.params?.arguments ?? {};
-        if (a.lens === "board") {
-          return { content: [{ type: "text", text: "Доска роли #931: пусто" }] };
-        }
-        const focus = String(a.focus ?? "root");
-        orientFocuses.push(focus);
-        if (longOrientMode) {
-          return {
-            content: [{ type: "text", text: `Связи ${focus}: ${"а→б ".repeat(1400)}` }],
-          };
-        }
-        if (focus === "#12987") {
-          return {
-            isError: true,
-            content: [{ type: "text", text: "Ошибка: временный сбой orient #12987" }],
-          };
-        }
-        const text =
-          focus === "#13260"
-            ? "Окрестность #13260: #13258 —связан→ #13260"
-            : `Окрестность ${focus}: связи узла ${focus}`;
-        return { content: [{ type: "text", text }] };
-      },
-      iskron_look: (msg) => {
-        const id = String(msg.params?.arguments?.node_id ?? "");
-        // The bridge's own read of the holons above the folder (#14597) is not the oracle's.
-        if (!msg.params?.arguments?.breadcrumb) lookIds.push(id);
-        if (id.replace(/^#/, "") === "13200") {
-          return { isError: true, content: [{ type: "text", text: "Node #13200 not found" }] };
-        }
-        return { content: [{ type: "text", text: `Карточка #${id.replace(/^#/, "")} (v1)` }] };
-      },
-      iskron_semantic_search: () => ({ content: [{ type: "text", text: "Кандидат #13260" }] }),
-    },
-  });
-  Object.assign(fake.state, {
-    tools: "orient,look,semantic_search,search,case,channel,stand"
-      .split(",")
-      .map((s) => ({ name: `iskron_${s}`, description: s, inputSchema: { type: "object" } })),
-    structured: true,
-  });
-
-  const oracleUserPrompts = [];
-  let forcedBranch = "impact";
-  const llm = createServer((req, res) => {
-    let body = "";
-    req.on("data", (c) => (body += c));
-    req.on("end", () => {
-      res.setHeader("content-type", "application/json");
-      if (req.url?.startsWith("/api/models/v1/models")) {
-        res.end(JSON.stringify({ data: [{ id: "deepseek-v4.1-flash" }] }));
-        return;
-      }
-      if (req.method !== "POST") {
-        res.statusCode = 404;
-        res.end("{}");
-        return;
-      }
-      const parsed = JSON.parse(body || "{}");
-      const msgs = parsed.messages ?? [];
-      const sys = String(msgs[0]?.content ?? "");
-      if (sys.includes("Decision Model") || sys.includes("Модель Решений")) {
-        res.end(
-          JSON.stringify({
-            choices: [
-              {
-                message: {
-                  content: JSON.stringify({
-                    branch: forcedBranch,
-                    attention: "reflection",
-                    slices: ["recall", "integrity", "inquiry", "entry"],
-                    tier: "critique",
-                    agent_capsule: "none",
-                    search_phrase: "",
-                    rationale: "custom slices test",
-                  }),
-                },
-              },
-            ],
-          }),
-        );
-        return;
-      }
-      if (sys.includes("оракул") || sys.includes("oracle")) {
-        oracleUserPrompts.push(String(msgs[1]?.content ?? ""));
-        res.end(
-          JSON.stringify({
-            choices: [
-              {
-                message: {
-                  content:
-                    "Связи #13258 и #13260 в контуре #4057 проверены; узел #13200 не найден.",
-                },
-              },
-            ],
-          }),
-        );
-        return;
-      }
-      res.statusCode = 500;
-      res.end("{}");
-    });
-  });
-  await new Promise((r) => llm.listen(0, "127.0.0.1", r));
-
-  const box = mkdtempSync(join(tmpdir(), "iter6-13260-"));
-  const [authDir, cwd] = [join(box, "auth"), join(box, "repo")];
-  for (const d of [authDir, cwd]) mkdirSync(d, { recursive: true });
-  writeFileSync(
-    join(cwd, ".iskron.yaml"),
-    "graph: '@nks/nks-dev'\nholon: '4057'\nagent_role: '931'\n",
-  );
-  const env = {
-    ...process.env,
-    ISKRON_BRIDGE_AUTH_DIR: authDir,
-    ISKRON_BRIDGE_TOKEN: PAT,
-    ISKRON_BRIDGE_NO_BROWSER: "1",
-    ISKRON_BRIDGE_NO_DAEMON: "1",
-    ISKRON_BRIDGE_NO_UPDATE: "1",
-    ISKRON_ORACLE_LOCAL_ONLY: "1",
-    ISKRON_ORACLE_DECISION_MODE: "heuristic",
-    ISKRON_ORACLE_API_BASE: `http://127.0.0.1:${llm.address().port}/api`,
-  };
-  const narrow = spawnThin(FILE, fake.mcpUrl, authDir, cwd, env, [
-    "--capabilities",
-    "oracle,collab",
-  ]);
-  t.after(async () => {
-    await narrow.stop();
-    llm.closeAllConnections?.();
-    llm.close();
-    await fake.stop();
-    rmSync(box, { recursive: true, force: true });
-  });
-  await init(narrow);
-  const stood = await narrow.call("tools/call", {
-    name: "iskron_stand",
-    arguments: { realm: "@nks/nks-dev", karta: "#931", name: "iter6-13260", status: "проба" },
-  });
-  assert.ok(!stood.result?.isError, textOf(stood));
-
-  // 1. Local oracle prefetches orient(focus="#N") alongside look for the first 3 non-holon explicitIds:
-  const oraAns = await narrow.call("tools/call", {
-    name: "iskron_oracle",
-    arguments: {
-      realm: "@nks/nks-dev",
-      what: "Проверь связи #4057, #13258, #13260, #12987 и #13200",
-      why: "убедиться в целостности эстафет перед правкой",
-      provenance: "проба",
-    },
-  });
-  assert.ok(!oraAns.result?.isError, textOf(oraAns));
-  assert.deepEqual(lookIds.sort(), ["12987", "13200", "13258", "13260", "4057"]);
-  assert.ok(orientFocuses.includes("4057"), `expected area orient 4057, got ${orientFocuses}`);
-  for (const expectedFocus of ["#13258", "#13260", "#12987"]) {
-    assert.ok(
-      orientFocuses.includes(expectedFocus),
-      `expected anchor orient ${expectedFocus}, got ${JSON.stringify(orientFocuses)}`,
-    );
-  }
-  assert.ok(!orientFocuses.includes("#4057"), "ctx.holon must not be prefetched twice as #4057");
-  assert.ok(!orientFocuses.includes("#13200"), "anchor orient prefetch must cap at first 3 IDs");
-  assert.equal(oracleUserPrompts.length, 1);
-  assert.match(oracleUserPrompts[0], /--- Anchor card ---/);
-  assert.match(oracleUserPrompts[0], /--- Anchor neighborhood \(#13258\) ---/);
-  assert.match(oracleUserPrompts[0], /--- Anchor neighborhood \(#13260\) ---/);
-  assert.match(
-    oracleUserPrompts[0],
-    /--- Unread or failed cards\/neighborhoods \(inspect via look\/orient if needed\) ---\n#13200: look error\n#12987: orient error\n#13200: not prefetched \(limit 3\)/,
-  );
-  const metaRead = oraAns.result?._meta?.["iskron/mediator"]?.read ?? [];
-  assert.ok(
-    !metaRead.includes("13200") && !metaRead.includes("#13200"),
-    `failed look #13200 must not enter _meta.read: ${JSON.stringify(metaRead)}`,
-  );
-  assert.ok(
-    textOf(oraAns).includes(ORACLE_WORDS.ru.completenessNote(true)),
-    `skipped (>3) / failed anchor neighborhood must append completenessNote even without '… ещё N': ${textOf(oraAns)}`,
-  );
-
-  // 1b. Long orient (> 4800 chars) WITHOUT '… ещё N' and <= 3 anchors appends explicit truncation footer + completenessNote:
-  longOrientMode = true;
-  const oraLongAns = await narrow.call("tools/call", {
-    name: "iskron_oracle",
-    arguments: {
-      realm: "@nks/nks-dev",
-      what: "Проверь длинную окрестность #13258",
-      why: "проверка локального усечения без маркера сервера",
-      provenance: "проба",
-    },
-  });
-  longOrientMode = false;
-  assert.ok(!oraLongAns.result?.isError, textOf(oraLongAns));
-  assert.equal(oracleUserPrompts.length, 2);
-  assert.match(
-    oracleUserPrompts[1],
-    /\[…усечено на \d+ из \d+ знаков — при нужде дочитай полные связи через orient\/look\]/,
-  );
-  assert.ok(
-    textOf(oraLongAns).includes(ORACLE_WORDS.ru.completenessNote(true)),
-    `locally truncated orient must append completenessNote: ${textOf(oraLongAns)}`,
-  );
-
-  // 1c. Decision Model (#13260 v2 item 3): primary branch slice base.slices[0] stays first in mergedSlices:
-  const { parseArgs, setConfig } = await import("../bridge/config.ts");
-  const prevApiBase = process.env.ISKRON_ORACLE_API_BASE;
-  const prevDecisionMode = process.env.ISKRON_ORACLE_DECISION_MODE;
-  const prevToken = process.env.ISKRON_BRIDGE_TOKEN;
-  process.env.ISKRON_ORACLE_API_BASE = `http://127.0.0.1:${llm.address().port}/api`;
-  process.env.ISKRON_BRIDGE_TOKEN = PAT;
-  delete process.env.ISKRON_ORACLE_DECISION_MODE;
-  setConfig(parseArgs(["--auth-dir", authDir]));
-  try {
-    const plan = await decideOraclePlan(
-      "Кого заденет изменение #13260?",
-      {
-        realm: "@nks/nks-dev",
-        dir: cwd,
-        holon: "4057",
-        role: "931",
-        seat: "@tester:iter6",
-        sessionKey: "iter6-plan",
-        history: [],
-        gitSummary: "",
-        transcriptTail: "",
-        transcriptPresent: false,
-        transcriptSawExec: false,
-        transcriptHasUserTurn: false,
-      },
-      "",
-    );
-    assert.equal(plan.decisionSource, "llm");
-    assert.equal(plan.branch, "impact");
-    assert.equal(
-      plan.slices[0],
-      "integrity",
-      `primary branch slice must stay first: ${JSON.stringify(plan.slices)}`,
-    );
-    for (const [b, prompt, mustContain] of [
-      ["design", "Спроектируй переход #13260", "writing"],
-      ["reconcile", "Сверь код и граф по #13260", "writing"],
-      ["record", "Запиши правило проверки реальности slice:reality для #13260", "writing"],
-      ["ask", "Чем проверить критерии реальности #13260?", "reality-check"],
-    ]) {
-      forcedBranch = b;
-      const wPlan = await decideOraclePlan(
-        prompt,
-        {
-          realm: "@nks/nks-dev",
-          dir: cwd,
-          holon: "4057",
-          role: "931",
-          seat: "@tester:iter6",
-          sessionKey: `iter6-plan-${b}`,
-          history: [],
-          gitSummary: "",
-          transcriptTail: "",
-          transcriptPresent: false,
-          transcriptSawExec: b === "ask",
-          transcriptHasUserTurn: false,
-        },
-        "",
-      );
-      assert.equal(wPlan.decisionSource, "llm");
-      assert.ok(
-        wPlan.slices.includes(mustContain),
-        `branch ${b} with 4 custom slices must retain mandatory ${mustContain}: ${JSON.stringify(wPlan.slices)}`,
-      );
-    }
-  } finally {
-    if (prevApiBase === undefined) delete process.env.ISKRON_ORACLE_API_BASE;
-    else process.env.ISKRON_ORACLE_API_BASE = prevApiBase;
-    if (prevToken === undefined) delete process.env.ISKRON_BRIDGE_TOKEN;
-    else process.env.ISKRON_BRIDGE_TOKEN = prevToken;
-    if (prevDecisionMode !== undefined) process.env.ISKRON_ORACLE_DECISION_MODE = prevDecisionMode;
-  }
 });
