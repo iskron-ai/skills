@@ -186,6 +186,7 @@ function fakePi({ hasUI = true } = {}) {
 }
 
 const ENV_KEYS = [
+  "BB_THREAD_ID",
   "ISKRON_BRIDGE_PATH",
   "ISKRON_CHANNEL_SOCKET",
   "ISKRON_CHANNEL_SOCKET_FILE",
@@ -330,6 +331,58 @@ async function runRefresh(box, env = {}, opts = {}) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+
+// #14718: the list, not the profile's name, determines the actual surface.
+test("bb pi: the launch pins only its own bridge before the first list", async () => {
+  const dir = join(SANDBOX, "pi-run");
+  mkdirSync(join(dir, "run"), { recursive: true });
+  const run = {
+    harness: "pi",
+    state: "launched",
+    worktree: process.cwd(),
+    bb: { thread: "thr_one" },
+    bb_capabilities: "oracle,collab",
+  };
+  writeFileSync(join(dir, "run", "orchestra-runs.json"), JSON.stringify({ runs: { one: run } }));
+  for (const id of ["thr_one", "thr_other", "thr_early"]) {
+    if (id === "thr_early") {
+      run.bb = {};
+      run.state = "preparing";
+      writeFileSync(
+        join(dir, "run", "orchestra-runs.json"),
+        JSON.stringify({ runs: { one: run } }),
+      );
+    }
+    const { log, env } = bridgeEnv(id, {
+      BB_THREAD_ID: id,
+      ISKRON_BRIDGE_AUTH_DIR: dir,
+      FB_TOOLS: JSON.stringify(
+        ["iskron_stand", "iskron_oracle", "iskron_collab"].map((name) => ({
+          name,
+          inputSchema: { type: "object" },
+        })),
+      ),
+    });
+    const rec = await session(env);
+    try {
+      assert.equal(
+        readFileSync(log, "utf8").includes("--capabilities oracle,collab"),
+        id !== "thr_other",
+      );
+      assert.equal(rec.tools.size, 3);
+    } finally {
+      await rec.stop();
+    }
+  }
+  const { env } = bridgeEnv("bb-broad", { BB_THREAD_ID: "thr_early", ISKRON_BRIDGE_AUTH_DIR: dir });
+  const rec = await session(env);
+  try {
+    assert.equal(rec.tools.size, 0);
+    assert.match(rec.said(), /tools\/list/);
+  } finally {
+    await rec.stop();
+  }
+});
 
 // The file's own opening claim: pi calls the factory on paths where no session
 // follows, so the factory must be inert. A socket, a child process or a timer
