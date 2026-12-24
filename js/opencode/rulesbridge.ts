@@ -29,14 +29,17 @@ export function createRulesBridge(d: {
   directoryOf: (session: string) => Promise<string | null>;
   closed: (session: string) => boolean;
 }) {
-  const carried = new WeakSet<Slot>();
+  /** Children the root's bridge has spoken for: only of them does it hold a count to hand over. */
+  const spoken = new Set<string>();
   /** Sessions whose bridge did not come up in time, and when it is waited for again. */
   const hung = new Map<string, number>();
 
   async function raised(session: string): Promise<RulesBridge> {
     const slot = await d.slotFor(session);
     await d.awaitReady(slot);
-    return { bridge: slot.bridge, child: slot.session === session ? null : session };
+    if (slot.session === session) return { bridge: slot.bridge, child: null };
+    spoken.add(session);
+    return { bridge: slot.bridge, child: session };
   }
 
   const door: RulesDoor = async (session) => {
@@ -63,8 +66,7 @@ export function createRulesBridge(d: {
    * stand does not lay the same rules a second time.
    */
   async function carry(slot: Slot, session: string): Promise<void> {
-    if (!slot.child || slot.session !== session || carried.has(slot)) return;
-    carried.add(slot);
+    if (!slot.child || slot.session !== session || !spoken.delete(session)) return;
     const from = d.slots.get(await d.rootOf(session));
     if (!from || from === slot || from.bridge.failure) return;
     const ask = (b: Bridge, params: object): Promise<unknown> =>
