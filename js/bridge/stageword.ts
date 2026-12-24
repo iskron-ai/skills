@@ -159,14 +159,21 @@ export interface Answered {
 
 /**
  * The trace of a giving (#14804): by it a live session's journal says whether the rules came, without
- * the agent's word. No text of a record and no word of a human goes here.
+ * the agent's word — and how many were withheld as another machine's (#14836). No text of a record
+ * and no word of a human goes here.
  */
-function trace(a: Asked, given: number, left: number, picked: Picked | null, late: boolean): void {
+function trace(
+  a: Asked,
+  n: { given: number; left: number; foreign: Record<string, number> },
+  picked: Picked | null,
+  late: boolean,
+): void {
   const root = sessionOfBridge() ?? S.session ?? "unnamed";
   const seat = state.standing?.name;
   const who = [a.child ? `${a.child} (child of ${root})` : root, seat && `seat ${seat}`];
-  const known = picked ? picked.all - given - left : 0;
-  const what = `${given} given, ${known} known already, ${left} left`;
+  const known = picked ? picked.all - n.given - n.left : 0;
+  const elsewhere = Object.entries(n.foreign).map(([host, k]) => `, ${k} foreign (${host})`);
+  const what = `${n.given} given, ${known} known already, ${n.left} left${elsewhere.join("")}`;
   log(
     `rules: stage ${a.stage}, session ${who.filter(Boolean).join(", ")}: ${what}${late ? ", not all read" : ""}`,
   );
@@ -175,6 +182,7 @@ function trace(a: Asked, given: number, left: number, picked: Picked | null, lat
 export async function wordOf(a: Asked): Promise<Answered> {
   const count = countOf(a.child);
   let picked: Picked | null = null;
+  let foreign: Record<string, number> = {};
   const at = place(a.cwd);
   const start = a.stage === "start";
   const none: Answered = { word: null, unread: null, absent: false };
@@ -201,6 +209,7 @@ export async function wordOf(a: Asked): Promise<Answered> {
       longOnly: a.longOnly,
       onUnread: (s) => (sources = s),
       onPicked: (p) => (picked = p),
+      onForeign: (byHost) => (foreign = byHost),
     });
     const holons = sources.flatMap((s) => (s.kind === "mind" ? [] : (s.holon ?? [])));
     const unread = { holons, mind: missed || sources.some((s) => s.kind === "mind") };
@@ -222,10 +231,10 @@ export async function wordOf(a: Asked): Promise<Answered> {
   count.given.note(laid);
   // The other records of the stage were not looked at: what waits of them goes on waiting.
   if (a.longOnly) {
-    if (got.word) trace(a, laid.length, left, null, false);
+    if (got.word) trace(a, { given: laid.length, left, foreign }, null, false);
     return got;
   }
-  trace(a, laid.length, left, picked, !picked || !!got.unread);
+  trace(a, { given: laid.length, left, foreign }, picked, !picked || !!got.unread);
   // The start names the stages ahead that have records: once, and again if not all was read (#14820).
   const ahead =
     start && picked && (a.whole || !count.named) ? aheadLine(picked, isNarrowOracle()) : null;

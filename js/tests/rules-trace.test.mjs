@@ -67,6 +67,8 @@ test("the start names the stages ahead with their counts and how to read them; n
     line,
     /iskron_search\(realm="[^"]+", q="", context_holon="#1506", attrs_filter="slice:agents;stage:push"\)/,
   );
+  // A search prints names and numbers, not the text (live iskron_search, observed 24.12.2026).
+  assert.match(line, /текст каждой записи прочти целиком через iskron_look/);
   assert.doesNotMatch(text, /Прогони гейт|Спроси карточкой/);
   assert.doesNotMatch(textOf(await stand(b, { ...SEAT, realm: "@nks/drugoy" })), /у других этапов/);
 });
@@ -88,6 +90,25 @@ test("every giving leaves a line in the journal, a stage without records too; no
   assert.equal(of("push"), "2 given, 0 known already, 0 left");
   assert.equal(of("subagent"), "0 given, 0 known already, 0 left");
   assert.doesNotMatch(b.stderr, /Прогони гейт|Читай граф/);
+});
+
+test("the journal says how many personal records were withheld as another machine's", async (t) => {
+  const other = { holon: "mind", host: "other-box" };
+  const { b } = await up(t, {
+    records: [...RECORDS, rule(50, "start", "Чужое.", other), rule(51, "push", "Чужое.", other)],
+  });
+  await stand(b, SEAT);
+  await push(b);
+  await until(() => /rules: stage push/.test(b.stderr), "the trace of the push");
+  assert.match(
+    b.stderr,
+    /stage start, .*: 1 given, 0 known already, 0 left, 1 foreign \(other-box\)/,
+  );
+  assert.match(
+    b.stderr,
+    /stage push, .*: 2 given, 0 known already, 0 left, 1 foreign \(other-box\)/,
+  );
+  assert.doesNotMatch(b.stderr, /Чужое/);
 });
 
 test("a collapse seen by the fill begins the count anew: the stage stops again", async (t) => {

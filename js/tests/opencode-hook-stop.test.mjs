@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 
 import { FRAME_MARK } from "../delivery/index.ts";
 import { delay, plugin, SANDBOX, until } from "./opencode-kit.mjs";
-import { said } from "./room-frames.mjs";
+import { ME, said } from "./room-frames.mjs";
 
 after(() => rmSync(SANDBOX, { recursive: true, force: true }));
 
@@ -463,5 +463,31 @@ test("a channel word queued before the stop opens no turn of the stopped session
     );
   } finally {
     await rec.stop();
+  }
+});
+
+// #14768: a frame is laid past the host's prompt hook — the plugin opens it itself, so a stop that
+// comes before its turn still refuses the turn by the message's own id.
+test("a frame laid as a synthetic message is known to a later stop by its id, under a caption", async () => {
+  const s = await setup("synthetic-stop");
+  try {
+    const before = s.rec.prompts.length;
+    s.send("frame", { frame: { ...said("interrupt", 71), addressee: ME }, raw: "" });
+    await until(() => s.rec.prompts.length > before, "the frame");
+    const laid = s.rec.prompts.at(-1);
+    assert.match(laid.description, /^Искрон · дело №/);
+    assert.match(laid.id, /^msg_iskron_/);
+    const turn = [{ role: "user", id: laid.id, content: [{ type: "text", text: laid.text }] }];
+    await s.rec.context("root", "context", turn);
+    s.send("frame", { frame: { ...said("interrupt", 72), addressee: ME }, raw: "" });
+    await until(() => s.rec.prompts.length > before + 1, "the next frame");
+    const next = s.rec.prompts.at(-1);
+    await s.stop();
+    await assert.rejects(
+      s.rec.context("root", "context", [{ ...turn[0], id: next.id }]),
+      "the stopped session's channel turn is refused",
+    );
+  } finally {
+    await s.rec.stop();
   }
 });

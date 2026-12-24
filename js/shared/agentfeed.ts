@@ -10,6 +10,7 @@ import { ACTIVE_MODES, type AgentStore, INACTIVE, type Source } from "./agentsto
 import { words } from "./lang.ts";
 import type { MindCall } from "./mindslice.ts";
 import { aheadOf, type Picked } from "./stagesahead.ts";
+import { isThisHost } from "./thishost.ts";
 
 /** OpenCode cuts a tool's answer at 30 KB: the word leaves room for the answer. */
 export const WORD_BYTES = 20_000;
@@ -36,6 +37,8 @@ export interface StageAsk {
   onUnread?: (sources: Source[]) => void;
   /** Told what the stage has at all, given or not, and what the stages ahead have. */
   onPicked?: (picked: Picked) => void;
+  /** Told how many records of the stage were withheld as another machine's, by its name (#14836). */
+  onForeign?: (byHost: Record<string, number>) => void;
 }
 
 export interface StageWord {
@@ -56,6 +59,16 @@ const size = (s: string): number => Buffer.byteLength(s, "utf8");
 /** Too long for the widest word, with room for its head and the personal line. */
 const noWordHolds = (r: AgentRecord): boolean =>
   size(`${r.name} (#${r.seq})\n${r.body}`) > WORD_BYTES - 500;
+
+/** A machine that is gone has no name left. */
+function countByHost(records: readonly AgentRecord[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const r of records) {
+    const host = r.hosts?.find(Boolean) ?? "gone";
+    out[host] = (out[host] ?? 0) + 1;
+  }
+  return out;
+}
 
 /** The numbers on the path line of a card read with its breadcrumb, the root first. */
 const pathOf = (card: string): string[] => {
@@ -141,12 +154,17 @@ export function createFeed(store: AgentStore, now: () => number = Date.now): Fee
       const unread = sources.filter((s) => store.partial(s));
       if (unread.length) o.onUnread?.(unread);
       const seen = new Set<string>();
-      const all = read
-        .flatMap((r) => r ?? [])
-        .filter((r) => {
-          const key = `${r.realm}#${r.seq}`;
-          return !seen.has(key) && !!seen.add(key);
-        });
+      const keyOf = (r: AgentRecord): string => `${r.realm}#${r.seq}`;
+      const every = read.flatMap((r) => r ?? []);
+      const foreign = every.filter((r) => r.hosts && !r.hosts.some(isThisHost));
+      // By the number, not the copy: a folder bound to the personal graph reads the record twice.
+      const elsewhere = new Set(foreign.map(keyOf));
+      const all = every.filter((r) => {
+        const key = keyOf(r);
+        return !elsewhere.has(key) && !seen.has(key) && !!seen.add(key);
+      });
+      const withheld = o.given.fresh(pickFor(foreign, o.stage, o.can));
+      if (withheld.length) o.onForeign?.(countByHost(withheld));
       const picked = pickFor(all, o.stage, o.can);
       o.onPicked?.({ all: picked.length, ahead: aheadOf(all, o.can), sources });
       const fresh = o.given.fresh(picked).filter((r) => !o.longOnly || noWordHolds(r));

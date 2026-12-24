@@ -668,6 +668,15 @@ export async function startFakeNks(opts = {}) {
       // covered entry's number, or the former one when nothing new; entries carry the case's
       // own numbers as `id` (#10995).
       const since = Number(u.searchParams.get("since") ?? 0) || 0;
+      // st.fullHistoryRefuse — разовый сбой чтения истории у ворот: n-е по счёту полное чтение
+      // (since=0) отвечает 503 и гасит счётчик (probe: orchestra-dsh-wake-reads, #14860).
+      if (!since && st.fullHistoryRefuse > 0) {
+        st.fullHistoryRefuse--;
+        if (st.fullHistoryRefuse === 0) {
+          st.fullHistoryRefuse = -1;
+          return json(res, 503, { error: "unavailable" });
+        }
+      }
       const limit = Math.min(Number(u.searchParams.get("limit")) || 200, 200);
       const items = room.entries.filter((entry) => Number(entry.id) > since).slice(0, limit);
       const cursor = items.length ? Number(items[items.length - 1].id) : since;
@@ -1680,19 +1689,28 @@ export async function startFakeNks(opts = {}) {
         const asked = /^slice:(agents(?:,ways)?)$/.exec(a.attrs_filter ?? "")?.[1].split(",");
         const seq = String(a.node_id ?? "").replace(/^#/, "");
         const node = st.agentRecords.find((r) => String(r.seq) === seq);
-        const search = msg.params.name === "iskron_search" && asked;
+        // Контур машины личного графа (#14832): {type: "holon", kind: "machine", host}; запись в нём
+        // лежит в mind и несёт machine — номер контура.
+        const machines = a.attrs_filter === "kind:machine";
+        const search = msg.params.name === "iskron_search" && (asked || machines);
         if (search || (msg.params.name === "iskron_look" && node)) {
           const at = a.context_holon ? a.context_holon.slice(1) : "mind";
           const row = (r) =>
             `  📏 Запись ${r.seq} (#${r.seq}, ${r.type ?? "phenomenon"}, An/Va/Ad, v${r.v ?? 1}) · стрелки 1→ 0←`;
           const text = search
             ? st.agentRecords
-                .filter((r) => r.holon === at && asked.includes(r.slice) && !a.offset)
+                .filter((r) =>
+                  machines
+                    ? r.kind === "machine"
+                    : [r.holon, r.machine].includes(at) && asked.includes(r.slice) && !a.offset,
+                )
                 .map(row)
                 .join("\n") || "По этому фильтру узлы не найдены."
             : `📏 Запись ${seq} (#${seq}, ${node.type ?? "phenomenon"}, v${node.v ?? 1})\n  ОПИСАНИЕ:\n⟦\n` +
               `${node.body ?? `Тело ${seq}`}\n⟧\n\n  АТРИБУТЫ:\n  slice: ${node.slice}` +
-              (node.stage ? `\n  stage: ${node.stage}` : "");
+              (node.stage ? `\n  stage: ${node.stage}` : "") +
+              (node.kind ? `\n  kind: ${node.kind}` : "") +
+              (node.host ? `\n  host: ${node.host}` : "");
           const result = st.agentRecordsRefuse
             ? { isError: true, content: [{ type: "text", text: "Ошибка: 503" }] }
             : { content: [{ type: "text", text }] };

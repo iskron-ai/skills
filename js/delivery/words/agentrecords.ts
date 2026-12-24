@@ -74,7 +74,8 @@ export const AGENT_RECORDS: Readonly<Record<Lang, AgentRecordsWords>> = {
     ahead: (stages, read) =>
       `Искрон · правила есть и у других этапов: ${stages}. Мост принесёт их с первым таким действием. Не принёс — ${read}.`,
     aheadStage: (stage, n) => `${stage} — ${RU[stage]} (${n})`,
-    readSelf: (realm, holon, stage) => `прочти сам: ${search(realm, holon, stage)}`,
+    readSelf: (realm, holon, stage) =>
+      `найди сам: ${search(realm, holon, stage)} — поиск даёт номера, текст каждой записи прочти целиком через ${tool("look")}`,
     readAbove: (holons) => `так же контуры ${holons}`,
     readMind: (realm) => `личные — realm="${realm}" без context_holon`,
     readNarrow: () => `спроси о правилах этого этапа через ${tool("oracle")}`,
@@ -101,7 +102,8 @@ export const AGENT_RECORDS: Readonly<Record<Lang, AgentRecordsWords>> = {
     ahead: (stages, read) =>
       `Iskron · rules stand for other stages too: ${stages}. The bridge brings them with the first such action. If it did not — ${read}.`,
     aheadStage: (stage, n) => `${stage} — ${EN[stage]} (${n})`,
-    readSelf: (realm, holon, stage) => `read them yourself: ${search(realm, holon, stage)}`,
+    readSelf: (realm, holon, stage) =>
+      `find them yourself: ${search(realm, holon, stage)} — the search gives the numbers, read the text of each record whole with ${tool("look")}`,
     readAbove: (holons) => `the same for the holons ${holons}`,
     readMind: (realm) => `the personal ones — realm="${realm}" without context_holon`,
     readNarrow: () => `ask ${tool("oracle")} for the rules of that stage`,

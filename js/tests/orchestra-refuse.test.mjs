@@ -46,6 +46,27 @@ test("a refused raise is named in the case once: our code, the machine's account
   assert.equal(o.launches().length, 0);
 });
 
+// A one-off 503 of the seat history read at a fresh raise (graph @nks/nks-dev, node #14872):
+// the code names no refusal of the call — nothing is posted, nothing taken, and the next tact
+// judges the call anew and raises the agent.
+test("a one-off 503 of the seat history read names no refusal: the next tact raises the call", async (t) => {
+  const o = await leading(t);
+  await o.queue([invite(9, GOOD)]);
+  // The raise's own full history read — the seat revoke check under the role gate — 503s once.
+  o.fake.state.fullHistoryRefuse = 1;
+  const r = await o.step();
+  assert.match(r.out, /invite 9: seat_history_unreadable/, r.out);
+  assert.doesNotMatch(r.out, /named in the case/, r.out);
+  assert.deepEqual(o.fake.state.refuses, [], "nothing sent to the case");
+  assert.deepEqual(o.fake.state.takes, [], "the call is not taken");
+  assert.equal(o.launches().length, 0, "nothing raised");
+  const again = await o.step();
+  assert.match(again.out, /invite 9: launched/, again.out);
+  assert.equal(o.fake.state.takes.length, 1);
+  assert.equal(o.launches().length, 1, "the next tact raises the agent");
+  assert.equal(o.fake.state.refuses.length, 0, "still nothing refused");
+});
+
 test("a refusal of ours already in the queue with the same code: nothing posted, nothing taken", async (t) => {
   const o = await leading(t, { descriptions: withAider });
   await o.queue([{ ...invite(3, AIDER), refusals: [refused("harness_unsupported")] }]);

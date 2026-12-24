@@ -260,7 +260,9 @@ function fakeCtx({
         return { interrupted: true };
       },
       // A synthetic message — how OpenCode's own subagent tool reports to the parent.
+      // One with an id is a frame the channel laid (lay.ts): kept with the prompts, answered as one.
       synthetic: async (o) => {
+        if (o.id) return ctx.session.prompt(o);
         const marked = typeof o.text === "string" && o.text.startsWith(`${FRAME_MARK} `);
         synthetics.push(marked ? { ...o, text: o.text.slice(FRAME_MARK.length + 1), marked } : o);
         return { id: `synthetic-${synthetics.length}`, type: "synthetic" };

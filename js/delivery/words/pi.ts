@@ -20,10 +20,13 @@ export interface PiWords {
   stillRaising: () => string;
   versionUnreadable: () => string;
   homeNewer: (home: string, packaged: string) => string;
+  /** Подсказка клавиши под свёрнутым кадром. */
+  expand: () => string;
 }
 
 export const PI: Readonly<Record<Lang, PiWords>> = {
   ru: {
+    expand: () => "развернуть",
     broken: (list) => `Искрон: не встало — ${list}`,
     channelPart: (message) => `канал: ${message}`,
     toolsPart: (message) => `тулы: ${message}`,
@@ -47,6 +50,7 @@ export const PI: Readonly<Record<Lang, PiWords>> = {
       `Искрон: дома мост ${home}, в поставке ${packaged} — домашний новее, не трогаю.`,
   },
   en: {
+    expand: () => "to expand",
     broken: (list) => `Iskron: did not come up — ${list}`,
     channelPart: (message) => `channel: ${message}`,
     toolsPart: (message) => `tools: ${message}`,
