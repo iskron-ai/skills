@@ -4,6 +4,7 @@ import { words } from "../shared/lang.ts";
 import {
   BB_ARCHIVED_OR_GONE_RE,
   BB_GONE_RE,
+  BB_LOST_RE,
   BB_UNREACHABLE_RE,
   bbBin,
   bbEnv,
@@ -199,19 +200,19 @@ export async function wakeBb(
   // bb was never reached (graph @nks/nks-dev, node #14888): the word did not leave, the thread
   // was not refused — no attempt, no wake counted. A timeout stays an attempt: it proves nothing
   // about the word.
-  const unreachable =
-    typeof res.code === "number" &&
-    !BB_GONE_RE.test(`${res.err}\n${res.out}`) &&
-    BB_UNREACHABLE_RE.test(`${res.err}\n${res.out}`);
+  const text = `${res.err}\n${res.out}`;
+  const answered = typeof res.code !== "number" || BB_GONE_RE.test(text);
+  const unreachable = !answered && BB_UNREACHABLE_RE.test(text);
+  const code = !answered && BB_LOST_RE.test(text) ? "lost" : res.code;
   const wakes = run.wakes;
   const foreignStop = run.foreign_stop;
   Object.assign(run, before);
   for (const k of Object.keys(run) as (keyof Run)[]) if (!(k in before)) delete run[k];
   if (wakes !== undefined && !unreachable) run.wakes = wakes;
   if (foreignStop !== undefined) run.foreign_stop = foreignStop;
-  run.why = unreachable ? "dormant_wake_bb_unreachable" : `dormant_wake_bb_tell_${res.code}`;
+  run.why = unreachable ? "dormant_wake_bb_unreachable" : `dormant_wake_bb_tell_${code}`;
   writeRuns(authDir, runs);
-  return unreachable ? "bb_unreachable" : `bb_tell_${res.code}`;
+  return unreachable ? "bb_unreachable" : `bb_tell_${code}`;
 }
 
 async function stopRuntime(bin: string, id: string): Promise<boolean> {
