@@ -123,6 +123,7 @@ export async function converse(fn, opts = {}) {
   const key = `${name}--931--_nks_nks-dev`;
   const box = mkdtempSync(join(tmpdir(), "iskron-conv-"));
   const bb = tellRecorder(box);
+  const keepers = [];
   try {
     await withFake(
       async (ctx) => {
@@ -136,6 +137,7 @@ export async function converse(fn, opts = {}) {
         const open = (o = {}) => bridge(dir, [], { client: o.client, env: env(o) });
         const kept = async (o = {}) => {
           const b = keptBridge(box, fake.mcpUrl, dir, env(o));
+          keepers.push(b);
           if (!o.client) return b;
           await b.request("initialize", {
             protocolVersion: "2025-06-18",
@@ -203,6 +205,8 @@ export async function converse(fn, opts = {}) {
       { endVest: true, mux: opts.mux },
     );
   } finally {
+    for (const b of keepers) b.proc.kill("SIGKILL"); // its bridge goes with its closed input
+    await Promise.all(keepers.map((b) => b.gone()));
     rmSync(box, { recursive: true, force: true });
   }
 }

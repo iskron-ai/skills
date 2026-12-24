@@ -6532,6 +6532,7 @@ for (const [label, pair, resumes] of [
     } else {
       assert.doesNotMatch(log, /resumed-from-disk/, "another launch's seat is not taken");
       assert.equal(fake.state.counts.connect, connects + 1, "the new launch takes its own seat");
-      assert.match(next.stderr, /stood for another launch — not returned/);
+      // Another conversation's seat: this one stands beside, under the next number (#14878).
+      assert.equal(placeOf(r), "bot.2", textOf(r));
     }
   });
