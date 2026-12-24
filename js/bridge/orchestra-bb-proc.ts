@@ -68,8 +68,7 @@ export async function launchBb(
   const home = !!homeOf(own, run.realm, run.karta);
   const pair = { invite: run.invite, room: run.room, ...(home ? { karta: run.karta } : {}) };
   const w = words(ORCHESTRA);
-  const mode = run.bb_capabilities ? "oracle_collab" : narrow;
-  const brief = `${w.dshBrief(run.realm, run.karta, run.room, mode)} ${w.bbParentBrief()}`;
+  const brief = `${w.dshBrief(run.realm, run.karta, run.room, narrow)} ${w.bbParentBrief()}`;
   const prompt =
     run.harness === "opencode"
       ? `${SPAWN_LINE} ${JSON.stringify(pair)}\n${brief}`

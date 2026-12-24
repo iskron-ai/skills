@@ -89,6 +89,11 @@ function lookupFolderMode(
   return undefined;
 }
 
+let pinned: string | undefined;
+/** The profile of the one launch this harness process serves (bb-profile.ts, #14720). */
+export const pinCapabilities = (caps: string): void => void (pinned = caps);
+export const pinnedCapabilities = (): string | undefined => pinned;
+
 /**
  * Resolve narrow developer capability profile for `dir` when no explicit `--capabilities` or
  * `BRIDGE_CAPABILITIES` override was passed; returns undefined when standard mode is active.
@@ -98,6 +103,7 @@ export function devOracleCapabilities(
   authDir = defaultAuthDir(),
   expectedServerUrl?: string,
 ): string | undefined {
+  if (pinned) return pinned;
   const envVal = parseSwitchValue(envOf(envName("DEV_ORACLE")));
   if (envVal === null) return undefined;
 
