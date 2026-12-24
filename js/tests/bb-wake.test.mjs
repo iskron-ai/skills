@@ -899,7 +899,8 @@ for (const own of [true, false]) {
       }
       await sleep(350);
       assert.equal(tells().length, own ? 1 : 0);
-      if (own) assert.match(tells()[0].msg, /last secondary word/);
+      // One line for the person's timeline: the case and the call that reads its records (#14772).
+      if (own) assert.match(tells()[0].msg, /^[^\n]*№7[^\n]*iskron_case\([^\n]*history[^\n]*$/);
       else assert.ok(!seenText(dir).includes(frame.id));
     });
   });
