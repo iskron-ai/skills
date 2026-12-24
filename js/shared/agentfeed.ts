@@ -6,7 +6,7 @@ import { AGENT_RECORDS, MIND_ROW, tool } from "../delivery/index.ts";
 import { type Stage, START_KRIYA } from "../delivery/stages.ts";
 import type { Given } from "./agentgiven.ts";
 import { type AgentRecord, pickFor } from "./agentrecords.ts";
-import type { AgentStore, Source } from "./agentstore.ts";
+import { ACTIVE_MODES, type AgentStore, INACTIVE, type Source } from "./agentstore.ts";
 import { words } from "./lang.ts";
 import type { MindCall } from "./mindslice.ts";
 
@@ -103,13 +103,18 @@ export function createFeed(store: AgentStore, now: () => number = Date.now): Fee
         q: "",
         node_type: "holon",
         attrs_filter: "kind:standards",
+        ...ACTIVE_MODES,
         limit: 10,
       }).catch(quiet),
     ]);
     const own = (kind: Source["kind"]) => (seq: string) => ({ kind, realm, holon: seq, own: true });
+    // A standards holon let go gives no rules, though its principles stand active each by itself.
     const standards = norms.isError
       ? []
-      : norms.text.split("\n").flatMap((l) => MIND_ROW.exec(l)?.[2] ?? []);
+      : norms.text.split("\n").flatMap((l) => {
+          const [, , seq, head] = MIND_ROW.exec(l) ?? [];
+          return seq && !INACTIVE.test(head ?? "") ? [seq] : [];
+        });
     const above = card.isError ? [] : pathOf(card.text).reverse();
     const sources: Source[] = [
       { kind: "holon", realm, holon },

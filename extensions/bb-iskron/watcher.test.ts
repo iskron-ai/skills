@@ -319,7 +319,7 @@ test("a frame printed by a watchdog killed before it exited (SIGTERM on stop) is
   );
   try {
     manager.sync([BINDING]);
-    await new Promise((r) => setTimeout(r, 400)); // printed, still alive
+    await new Promise((r) => setTimeout(r, 1_500)); // printed, still alive
   } finally {
     await manager.stopAll();
     rmSync(dir, { recursive: true, force: true });

@@ -3,6 +3,7 @@
 // verification and the end of the work are no tool calls of the agent and are not told here.
 import { tool } from "../delivery/protocol.ts";
 import type { Stage } from "../delivery/stages.ts";
+import { gitCommand, program } from "./gitcommand.ts";
 import { segments } from "./ritualsegments.ts";
 import { parsePushArgs, toTrunk, words } from "./trunkpush.ts";
 
@@ -25,19 +26,15 @@ const EDIT = new Set([
 ]);
 const SUBAGENT = new Set(["Agent", "Task", "subagent", "task"]);
 
-const ENV = String.raw`^(?:env +)?(?:[A-Za-z_]+=\S+ +)*`;
-const GIT = new RegExp(
-  String.raw`${ENV}git(?: -C \S+)* (push|checkout|switch|worktree|branch)(?=\s|$)`,
-);
-const FORGE = new RegExp(String.raw`${ENV}(?:gh|fj) (pr|release) (create|merge)(?=\s|$)`);
+const FORGE = /^(?:gh|fj) (pr|release) (create|merge)(?=\s|$)/;
 
 /** One command of a chain: the stage it opens, if any. */
 function ofCommand(text: string, cwd: string | null): Stage | null {
-  const forge = FORGE.exec(text);
-  const git = forge ? null : GIT.exec(text);
-  const head = forge ?? git;
-  if (!head) return null;
-  const args = text.slice(head[0].length);
+  const command = program(text);
+  const forge = FORGE.exec(command);
+  const git = forge ? null : gitCommand(command);
+  const args = forge ? command.slice(forge[0].length) : git?.args;
+  if (args === undefined) return null;
   const ws = words(args);
   const has = (...flags: string[]): boolean => ws.some((w) => flags.includes(w));
   if (has("-h", "--help")) return null;
@@ -46,7 +43,7 @@ function ofCommand(text: string, cwd: string | null): Stage | null {
     if (forge[2] === "create") return "push";
     return has("--disable-auto") ? null : "merge";
   }
-  switch (git?.[1]) {
+  switch (git?.sub) {
     case "push": {
       const push = parsePushArgs(args);
       if (push.deleteOnly || has("-n", "--dry-run")) return null;
@@ -58,12 +55,14 @@ function ofCommand(text: string, cwd: string | null): Stage | null {
       return has("-c", "-C", "--create", "--force-create") ? "branch" : null;
     case "worktree":
       return ws[0] === "add" ? "branch" : null;
-    default:
+    case "branch":
       // A name alone creates; any other flag of `git branch` lists, renames or deletes.
       return ws.length > 0 &&
         ws.every((w) => !w.startsWith("-") || /^(?:-f|--force|-t|--track)$/.test(w))
         ? "branch"
         : null;
+    default:
+      return null;
   }
 }
 
