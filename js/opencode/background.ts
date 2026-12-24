@@ -22,23 +22,27 @@ export interface BackgroundWork {
 export function createBackgroundWork(parents: ReadonlyMap<string, string>): BackgroundWork {
   const running = new Set<string>(); // sessions in a turn
   const shells = new Map<string, string>(); // a command's id → the session it runs for
+  // A session's root as it was known while its chain stood: a deleted ancestor leaves the chain,
+  // and the end of what ran below it must still reach the root that was told of it.
+  const roots = new Map<string, string>();
 
-  const under = (session: string, root: string): boolean => {
-    const seen = new Set<string>();
-    for (let s: string | undefined = session; s && !seen.has(s); s = parents.get(s)) {
-      if (s === root) return true;
-      seen.add(s);
-    }
-    return false;
-  };
   const rootOf = (session: string): string => {
+    const known = roots.get(session);
+    if (known) return known;
     const seen = new Set<string>();
     let s = session;
     for (let up = parents.get(s); up && !seen.has(up); up = parents.get(s)) {
       seen.add(s);
       s = up;
     }
+    if (s !== session) roots.set(session, s);
     return s;
+  };
+  /** Nothing of the session is counted any more: its root is forgotten once answered. */
+  const settled = (session: string): string[] => {
+    const root = rootOf(session);
+    if (!running.has(session) && ![...shells.values()].includes(session)) roots.delete(session);
+    return [root];
   };
 
   return {
@@ -55,7 +59,7 @@ export function createBackgroundWork(parents: ReadonlyMap<string, string>): Back
         const session = shells.get(ev.data?.id);
         if (session === undefined) return [];
         shells.delete(ev.data.id);
-        return [rootOf(session)];
+        return settled(session);
       }
       const session: unknown = ev?.data?.sessionID;
       if (typeof session !== "string") return [];
@@ -64,14 +68,14 @@ export function createBackgroundWork(parents: ReadonlyMap<string, string>): Back
         if (running.has(session)) return [];
         running.add(session);
       } else if (ENDS.has(type) || status === "idle") {
-        if (!running.delete(session)) return [];
+        return running.delete(session) ? settled(session) : [];
       } else return [];
       return [rootOf(session)];
     },
     of(root) {
       let n = 0;
-      for (const s of running) if (s !== root && under(s, root)) n++;
-      for (const s of shells.values()) if (under(s, root)) n++;
+      for (const s of running) if (s !== root && rootOf(s) === root) n++;
+      for (const s of shells.values()) if (rootOf(s) === root) n++;
       return n;
     },
   };

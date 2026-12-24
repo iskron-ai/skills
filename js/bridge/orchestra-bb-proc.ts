@@ -9,7 +9,7 @@ import {
   bbRun,
   type BbSpec,
 } from "./orchestra-bb.ts";
-import { worksBeside } from "./orchestra-bb-idle.ts";
+import { paceWake, worksBeside } from "./orchestra-bb-idle.ts";
 import { spawnThread } from "./orchestra-bb-spawn.ts";
 import { bbTitle } from "./orchestra-bb-title.ts";
 import { bearBy } from "./orchestra-birth.ts";
@@ -159,6 +159,7 @@ export async function wakeBb(
   const thread = curBb?.thread;
   const bin = bbBin(spec.bin ?? curBb?.bin);
   if (!curBb || !thread || !bin) return !thread ? "bb_thread_missing" : "bb_missing";
+  await paceWake();
   const before = structuredClone(run);
   const expected = runIdentity(run);
   const latest = readRuns(authDir)[key];

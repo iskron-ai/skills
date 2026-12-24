@@ -36,6 +36,17 @@ export function worksBeside(r: Run, holders?: () => SeatHolder[], now = Date.now
   return false;
 }
 
+/** Wakes go this far apart: raised at once, several OpenCode threads wait for one another past
+ * bb's 60 s for a thread's return and fail (seven at once on a live machine, #14753). */
+const PACE_MS = 6_000;
+let lastWake = 0;
+
+export async function paceWake(): Promise<void> {
+  const wait = lastWake + PACE_MS - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastWake = Date.now();
+}
+
 /** A live session of this daemon holds the sleeping run's seat — a person's word opened the
  * thread: its harness takes the seat's frames itself, a wake would tell them twice. */
 export function seatLives(r: Run, now = Date.now()): boolean {
