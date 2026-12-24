@@ -50,6 +50,8 @@ const draining = (fn, { saved = false } = {}) =>
   scene(
     async ({ fake, dir, bridge }) => {
       mkdirSync(join(dir, "home"));
+      // The Oracle is the server's (#14859): unless the server offers it, the call never leaves.
+      fake.state.tools = [{ name: "nks_orient" }, { name: "iskron_oracle" }];
       const env = daemonEnv(dir, { ...SIGNED, ISKRON_BRIDGE_NO_UPDATE: "" });
       const next = join(dir, "next.mjs");
       const text = readFileSync(BRIDGE, "utf8");
