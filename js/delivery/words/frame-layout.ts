@@ -14,6 +14,8 @@ export interface VimarshaFacts {
 export interface FrameLayoutWords {
   /** Секция слов человека и вопросов, ждущих ответа. */
   urgent: () => string;
+  /** Секция системных побудок: одна шапка на все фрагменты (#14710). */
+  platform: () => string;
   /** Секция прочего адресованного месту. */
   yours: () => string;
   /** Строка неадресованного: cases — куски backgroundCase через запятую; подсказка чтения — одна на пачку (#14590). */
@@ -29,6 +31,7 @@ export interface FrameLayoutWords {
 export const FRAME_LAYOUT: Readonly<Record<Lang, FrameLayoutWords>> = {
   ru: {
     urgent: () => "⚡ Человек / ждёт ответа",
+    platform: () => "🔔 Платформа — побудка",
     yours: () => "📬 Тебе в делах",
     background: (cases) =>
       `🔇 фоном (тебе 0): ${cases} — дочитать: ${tool("case")}(action="history", room, since)`,
@@ -41,6 +44,7 @@ export const FRAME_LAYOUT: Readonly<Record<Lang, FrameLayoutWords>> = {
   },
   en: {
     urgent: () => "⚡ Human / awaits an answer",
+    platform: () => "🔔 Platform — wake-up",
     yours: () => "📬 To you in cases",
     background: (cases) =>
       `🔇 background (yours 0): ${cases} — to read: ${tool("case")}(action="history", room, since)`,
