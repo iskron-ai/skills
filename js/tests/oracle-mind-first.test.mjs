@@ -3,14 +3,17 @@
 //   1. поручение REALITY_MIGRATE узкой сессии ведёт на iskron_oracle, а не на скрытые тулы;
 //   2. первый ответ iskron_oracle узкой сессии до iskron_stand однократно несёт правила запуска: стандарты графа и записи
 //      собственного @handle/mind (в том числе по client_context.cwd) без дубля на последующем iskron_stand и с переподачей после context_restored;
-//   3. обращение к личному графу mind / @handle/mind из привязанной папки не протекает проектными holon, role и seat;
+//   3. обращение к личному графу mind / @handle/mind из привязанной папки не протекает проектными holon, role и seat
+//      в client_context серверного вызова iskron_oracle;
 //   4. чужой общий @other/mind при отсутствии собственного @handle/mind никогда не читается по псевдониму mind;
-//   5. отсоединённый CLI `iskron.mjs memory-sync` под узким профилем `dev-oracle: "collab"` подтверждает
-//      собственный @handle/mind лениво (0 MCP-вызовов в непривязанной папке при should_record: false) и без утечки holon проекта;
+//   5. отсоединённый CLI `iskron.mjs memory-sync` под узким профилем `dev-oracle: "collab"` несёт личное решение
+//      в серверный iskron_oracle по подтверждённому @handle/mind (client_context без holon/role), 0 вызовов при чужом mind,
+//      и лениво подтверждает @handle/mind (0 MCP-вызовов в непривязанной папке при should_record: false);
 //   6. собранный `opencode-plugin.js` + собранный `iskron.mjs` в узком профиле `dev-oracle: "collab"`
 //      подают срезы на старте корня и после сжатия (`compact -> turn`) даже на медленной сети (>250ms на tools/call)
 //      ровно через 1 полноправную сессию на всплеск и 0 mid-flight DELETE.
 //
+// Оракул отвечает только сервером (#12978, #14859): ответ узкой сессии даёт бэкенд, мост лишь подаёт правила.
 // Все поведенческие пробы бьют по собранным артефактам ISKRON_BRIDGE_PATH и ISKRON_OPENCODE_PLUGIN.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -21,8 +24,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { AGENT_RECORDS, ORACLE_PROMPTS, REALITY_MIGRATE } from "../delivery/index.ts";
-import { startFakeNks } from "./fake-nks.mjs";
-import { FILE, NODE, PAT, setup, stand, startBridge, textOf } from "./ownseat-kit.mjs";
+import { FILE, NODE, PAT, setup, stand, textOf } from "./ownseat-kit.mjs";
 import { rootPlugin } from "./rootseat-kit.mjs";
 
 const W = AGENT_RECORDS.ru;
@@ -83,19 +85,16 @@ const ask = (b, what) =>
   });
 
 test("narrow session's first oracle answer delivers standards and verified @handle/mind ways once, without stand duplication", async (t) => {
-  const prevApi = process.env.ISKRON_ORACLE_API_BASE;
-  const prevMode = process.env.ISKRON_ORACLE_DECISION_MODE;
-  t.after(() => {
-    if (prevApi === undefined) delete process.env.ISKRON_ORACLE_API_BASE;
-    else process.env.ISKRON_ORACLE_API_BASE = prevApi;
-    if (prevMode === undefined) delete process.env.ISKRON_ORACLE_DECISION_MODE;
-    else process.env.ISKRON_ORACLE_DECISION_MODE = prevMode;
-  });
-  process.env.ISKRON_ORACLE_API_BASE = await llmProxy(t);
-  process.env.ISKRON_ORACLE_DECISION_MODE = "heuristic";
-
   const { fake, dir, cwd, up } = await setup(t);
   writeBinding(cwd);
+  fake.state.tools = [
+    { name: "iskron_orient", description: "Orient", inputSchema: { type: "object" } },
+    { name: "iskron_oracle", description: "Upstream oracle", inputSchema: { type: "object" } },
+  ];
+  fake.state.callReply = (name) =>
+    name === "iskron_oracle"
+      ? { content: [{ type: "text", text: "Ответ серверного оракула." }] }
+      : null;
   fake.state.standards = {
     holon: { seq: 12880, name: "📐 Стандарты кода" },
     rules: [{ seq: 12881, name: "📐 Явные константы", fragment: "Без магических чисел" }],
@@ -147,24 +146,18 @@ test("narrow session's first oracle answer delivers standards and verified @hand
 });
 
 test("iskron_oracle(realm='mind') isolates project holon/role/seat and client_context.cwd names the folder", async (t) => {
-  const prevApi = process.env.ISKRON_ORACLE_API_BASE;
-  const prevMode = process.env.ISKRON_ORACLE_DECISION_MODE;
-  t.after(() => {
-    if (prevApi === undefined) delete process.env.ISKRON_ORACLE_API_BASE;
-    else process.env.ISKRON_ORACLE_API_BASE = prevApi;
-    if (prevMode === undefined) delete process.env.ISKRON_ORACLE_DECISION_MODE;
-    else process.env.ISKRON_ORACLE_DECISION_MODE = prevMode;
-  });
-  const llmRequests = [];
-  process.env.ISKRON_ORACLE_API_BASE = await llmProxy(t, (req) => {
-    llmRequests.push(req);
-    return "Ответ по личному способу.";
-  });
-  process.env.ISKRON_ORACLE_DECISION_MODE = "heuristic";
-
-  // 1. Local oracle + client_context.cwd: bridge process runs in an unbound dir, caller passes client_context.cwd.
+  // The bridge process runs in an unbound dir, the caller names the folder via client_context.cwd,
+  // and the Oracle's word comes from the server (#14859): what the bridge adds is client_context.
   const { fake, dir, cwd, up } = await setup(t);
   writeBinding(cwd);
+  fake.state.tools = [
+    { name: "iskron_orient", description: "Orient", inputSchema: { type: "object" } },
+    { name: "iskron_oracle", description: "Upstream oracle", inputSchema: { type: "object" } },
+  ];
+  fake.state.callReply = (name) =>
+    name === "iskron_oracle"
+      ? { content: [{ type: "text", text: "Ответ серверного оракула." }] }
+      : null;
   const unboundStart = mkdtempSync(join(tmpdir(), "iskron-unbound-bridge-cwd-"));
   t.after(() => rmSync(unboundStart, { recursive: true, force: true }));
   fake.state.standards = {
@@ -194,8 +187,7 @@ test("iskron_oracle(realm='mind') isolates project holon/role/seat and client_co
   const stood = await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba-mind" });
   assert.ok(!stood.result?.isError, textOf(stood));
 
-  const beforeMindCalls = fake.state.calls.length;
-  const beforeLlm = llmRequests.length;
+  const beforeCalls = fake.state.calls.length;
   const mindReply = await b.call("tools/call", {
     name: "iskron_oracle",
     arguments: {
@@ -207,112 +199,60 @@ test("iskron_oracle(realm='mind') isolates project holon/role/seat and client_co
     },
   });
   assert.ok(!mindReply.result?.isError, `${textOf(mindReply)}\n${b.stderr}`);
-  const mindOrients = fake.state.calls
-    .slice(beforeMindCalls)
-    .filter((c) => c.name === "iskron_orient" && c.arguments?.realm === "mind");
-  assert.ok(
-    mindOrients.every((c) => !String(c.arguments?.focus ?? "").includes("1506")),
-    `project holon leaked into mind orient: ${JSON.stringify(mindOrients)}`,
+  const upstreamMindCall = fake.state.calls
+    .slice(beforeCalls)
+    .find((c) => c.name === "iskron_oracle" && c.arguments?.realm === "mind");
+  assert.ok(upstreamMindCall, "expected upstream iskron_oracle call for realm=mind");
+  assert.equal(upstreamMindCall.arguments.client_context?.graph, "mind");
+  assert.equal(
+    upstreamMindCall.arguments.client_context?.holon,
+    undefined,
+    "project holon leaked into mind client_context",
   );
   assert.equal(
-    mindOrients.length,
-    2,
-    `expected root + #41 mind orients: ${JSON.stringify(mindOrients)}`,
+    upstreamMindCall.arguments.client_context?.role,
+    undefined,
+    "seat role leaked into mind client_context",
   );
-  assert.deepEqual(
-    new Set(mindOrients.map((c) => c.arguments?.focus)),
-    new Set([undefined, "#41"]),
-    `unexpected mind orient focuses: ${JSON.stringify(mindOrients)}`,
+  assert.equal(
+    upstreamMindCall.arguments.client_context?.seat,
+    undefined,
+    "seat leaked into mind client_context",
   );
-  const mindPrompt = JSON.stringify(llmRequests.slice(beforeLlm));
-  assert.doesNotMatch(mindPrompt, /Area=#1506|Role=#931|Seat=@nks\/nks-dev/);
 
-  // 2. Upstream iskron_oracle delegation: client_context must omit project holon/role/seat when realm="mind".
-  const upFake = await startFakeNks({
-    pat: PAT,
-    callResults: {
-      iskron_oracle: {
-        content: [{ type: "text", text: "Ответ серверного оракула." }],
-        _meta: { "iskron/mediator": { kind: "oracle", branch: "orient", nodes: [], cases: [] } },
-      },
+  const upProj = await b.call("tools/call", {
+    name: "iskron_oracle",
+    arguments: {
+      realm: "@nks/nks-dev",
+      what: "Контур моста",
+      why: "проверить контур",
+      provenance: "начало работы",
+      client_context: { cwd },
     },
   });
-  upFake.state.tools = [
-    { name: "iskron_orient", description: "Orient", inputSchema: { type: "object" } },
-    { name: "iskron_channel", description: "Channel", inputSchema: { type: "object" } },
-    { name: "iskron_oracle", description: "Upstream oracle", inputSchema: { type: "object" } },
-  ];
-  const upDir = mkdtempSync(join(tmpdir(), "iskron-up-mind-auth-"));
-  await upFake.control({ mind: { rules: [] } });
-  const ub = startBridge(upFake.mcpUrl, upDir, ["--capabilities", "oracle,collab"], cwd);
-  try {
-    await ub.call("initialize", {
-      protocolVersion: "2025-06-18",
-      capabilities: {},
-      clientInfo: { name: "upstream-mind-probe", version: "0" },
-    });
-    const upStood = await stand(ub, { realm: "@nks/nks-dev", karta: 931, name: "up-seat" });
-    assert.ok(!upStood.result?.isError, textOf(upStood));
-
-    const upMind = await ub.call("tools/call", {
-      name: "iskron_oracle",
-      arguments: {
-        realm: "mind",
-        what: "Мои личные правила",
-        why: "проверить правила",
-        provenance: "срез личной памяти",
-      },
-    });
-    assert.ok(!upMind.result?.isError, textOf(upMind));
-    const upstreamMindCall = upFake.state.calls.find(
-      (c) => c.name === "iskron_oracle" && c.arguments?.realm === "mind",
-    );
-    assert.ok(upstreamMindCall, "expected upstream iskron_oracle call for realm=mind");
-    assert.equal(upstreamMindCall.arguments.client_context?.graph, "mind");
-    assert.equal(upstreamMindCall.arguments.client_context?.holon, undefined);
-    assert.equal(upstreamMindCall.arguments.client_context?.role, undefined);
-    assert.equal(upstreamMindCall.arguments.client_context?.seat, undefined);
-
-    const upProj = await ub.call("tools/call", {
-      name: "iskron_oracle",
-      arguments: {
-        realm: "@nks/nks-dev",
-        what: "Контур моста",
-        why: "проверить контур",
-        provenance: "начало работы",
-      },
-    });
-    assert.ok(!upProj.result?.isError, textOf(upProj));
-    const upstreamProjCall = upFake.state.calls.find(
-      (c) => c.name === "iskron_oracle" && c.arguments?.realm === "@nks/nks-dev",
-    );
-    assert.ok(upstreamProjCall, "expected upstream iskron_oracle call for project realm");
-    assert.equal(upstreamProjCall.arguments.client_context?.holon, "1506");
-    assert.equal(upstreamProjCall.arguments.client_context?.role, "931");
-    assert.match(
-      String(upstreamProjCall.arguments.client_context?.seat ?? ""),
-      /^@nks\/nks-dev #931 /,
-    );
-  } finally {
-    await upFake.stop();
-    await ub.stop();
-    rmSync(upDir, { recursive: true, force: true });
-  }
+  assert.ok(!upProj.result?.isError, textOf(upProj));
+  const upstreamProjCall = fake.state.calls
+    .slice(beforeCalls)
+    .find((c) => c.name === "iskron_oracle" && c.arguments?.realm === "@nks/nks-dev");
+  assert.ok(upstreamProjCall, "expected upstream iskron_oracle call for project realm");
+  assert.equal(upstreamProjCall.arguments.client_context?.holon, "1506");
+  assert.equal(upstreamProjCall.arguments.client_context?.role, "931");
+  assert.match(
+    String(upstreamProjCall.arguments.client_context?.seat ?? ""),
+    /^@nks\/nks-dev #931 /,
+  );
 });
 
 test("a narrow session never reads a foreign @other/mind when the account has no @handle/mind", async (t) => {
-  const prevApi = process.env.ISKRON_ORACLE_API_BASE;
-  const prevMode = process.env.ISKRON_ORACLE_DECISION_MODE;
-  t.after(() => {
-    if (prevApi === undefined) delete process.env.ISKRON_ORACLE_API_BASE;
-    else process.env.ISKRON_ORACLE_API_BASE = prevApi;
-    if (prevMode === undefined) delete process.env.ISKRON_ORACLE_DECISION_MODE;
-    else process.env.ISKRON_ORACLE_DECISION_MODE = prevMode;
-  });
-  process.env.ISKRON_ORACLE_API_BASE = await llmProxy(t);
-  process.env.ISKRON_ORACLE_DECISION_MODE = "heuristic";
-
   const { fake, dir, up } = await setup(t);
+  fake.state.tools = [
+    { name: "iskron_orient", description: "Orient", inputSchema: { type: "object" } },
+    { name: "iskron_oracle", description: "Upstream oracle", inputSchema: { type: "object" } },
+  ];
+  fake.state.callReply = (name) =>
+    name === "iskron_oracle"
+      ? { content: [{ type: "text", text: "Ответ серверного оракула." }] }
+      : null;
   fake.state.realms.push({ canon: "@other/mind", short: "r35", name: "mind" });
   await fake.control({
     mind: {
@@ -332,8 +272,7 @@ test("a narrow session never reads a foreign @other/mind when the account has no
   assert.equal(mindReads.length, 0, "no search against foreign or bare mind");
 });
 
-test("built `memory-sync` CLI under narrow dev-oracle routes personal ways to confirmed @handle/mind in bound and unbound folders", async (t) => {
-  const craftPrompts = [];
+test("built `memory-sync` CLI under narrow dev-oracle carries personal ways to the server oracle at confirmed @handle/mind in bound and unbound folders", async (t) => {
   const proxy = await llmProxy(t, (req) => {
     const sys = String(req?.messages?.[0]?.content ?? "");
     if (sys.includes("target_realm")) {
@@ -345,11 +284,18 @@ test("built `memory-sync` CLI under narrow dev-oracle routes personal ways to co
         provenance: "Прямое слово человека в диалоге",
       });
     }
-    craftPrompts.push(JSON.stringify(req?.messages ?? []));
     return "Записано в личную память.";
   });
   const { fake, dir, cwd } = await setup(t);
   writeBinding(cwd);
+  fake.state.tools = [
+    { name: "iskron_orient", description: "Orient", inputSchema: { type: "object" } },
+    { name: "iskron_oracle", description: "Upstream oracle", inputSchema: { type: "object" } },
+  ];
+  fake.state.callReply = (name) =>
+    name === "iskron_oracle"
+      ? { content: [{ type: "text", text: "Записано серверным Оракулом." }] }
+      : null;
   writeFileSync(join(dir, "token"), `${PAT}\n`);
   writeFileSync(join(dir, "server"), `${fake.mcpUrl}\n`);
   writeFileSync(join(dir, "dev-oracle.json"), JSON.stringify({ global: "collab" }));
@@ -363,7 +309,6 @@ test("built `memory-sync` CLI under narrow dev-oracle routes personal ways to co
           ISKRON_BRIDGE_DAEMON: "0",
           ISKRON_BRIDGE_TOKEN: PAT,
           ISKRON_ORACLE_API_BASE: proxy,
-          ISKRON_ORACLE_DECISION_MODE: "heuristic",
         },
         stdio: ["pipe", "pipe", "pipe"],
       });
@@ -383,7 +328,8 @@ test("built `memory-sync` CLI under narrow dev-oracle routes personal ways to co
       );
     });
 
-  // 1. Bound project folder: target_realm="mind" routes to @tester/mind, NOT @nks/nks-dev.
+  // 1. Bound project folder: target_realm="mind" goes to the server oracle at @tester/mind,
+  //    NOT @nks/nks-dev, and the project's holon/role do not leak into its client_context.
   await runSync(cwd, {
     trigger: "user_word",
     sessionId: "s-bound",
@@ -391,31 +337,25 @@ test("built `memory-sync` CLI under narrow dev-oracle routes personal ways to co
     userPrompt: "Запомни мой личный способ ревью для всех проектов: дифф, пробы, сверка.",
   });
   await runSync(cwd, { trigger: "session_end", sessionId: "s-bound" });
-  const boundOracleReads = fake.state.calls.filter(
-    (c) =>
-      (c.name === "iskron_orient" || c.name === "iskron_search") &&
-      c.arguments?.realm === "@tester/mind",
+  const boundOracleCalls = fake.state.calls.filter(
+    (c) => c.name === "iskron_oracle" && c.arguments?.realm === "@tester/mind",
   );
   assert.ok(
-    boundOracleReads.length >= 1,
-    `expected oracle execution on @tester/mind in bound folder, got calls: ${JSON.stringify(fake.state.calls)}`,
+    boundOracleCalls.length >= 1,
+    `expected server oracle call on @tester/mind in bound folder, got calls: ${JSON.stringify(fake.state.calls.map((c) => c.name))}`,
   );
-  const boundMindOrients = fake.state.calls.filter(
-    (c) => c.name === "iskron_orient" && c.arguments?.realm === "@tester/mind",
-  );
-  assert.ok(boundMindOrients.length >= 1);
-  for (const c of boundMindOrients) {
+  for (const c of boundOracleCalls) {
     assert.equal(
-      c.arguments.focus,
+      c.arguments.client_context?.holon,
       undefined,
-      `project holon leaked into @tester/mind orient during memory-sync: ${JSON.stringify(c)}`,
+      `project holon leaked into mind oracle client_context: ${JSON.stringify(c)}`,
+    );
+    assert.equal(
+      c.arguments.client_context?.role,
+      undefined,
+      `project role leaked into mind oracle client_context: ${JSON.stringify(c)}`,
     );
   }
-  assert.doesNotMatch(
-    craftPrompts.join("\n"),
-    /Area=#1506|Role=#931/,
-    `project holon/role leaked into memory-sync oracle prompt: ${craftPrompts.join("\n")}`,
-  );
 
   // 2. Unbound folder (no .iskron.yaml): target_realm="mind" still routes to @tester/mind.
   const unbound = mkdtempSync(join(tmpdir(), "iskron-unbound-mind-"));
@@ -428,16 +368,12 @@ test("built `memory-sync` CLI under narrow dev-oracle routes personal ways to co
     userPrompt: "Запомни личное правило: всегда запускать пробы до коммита.",
   });
   await runSync(unbound, { trigger: "session_end", sessionId: "s-unbound" });
-  const unboundOracleReads = fake.state.calls
+  const unboundOracleCalls = fake.state.calls
     .slice(beforeUnbound)
-    .filter(
-      (c) =>
-        (c.name === "iskron_orient" || c.name === "iskron_search") &&
-        c.arguments?.realm === "@tester/mind",
-    );
-  assert.ok(unboundOracleReads.length >= 1, "unbound folder routed personal way to @tester/mind");
+    .filter((c) => c.name === "iskron_oracle" && c.arguments?.realm === "@tester/mind");
+  assert.ok(unboundOracleCalls.length >= 1, "unbound folder routed personal way to @tester/mind");
 
-  // 3. Unbound folder when own @tester/mind is absent and only @other/mind exists: refuses cleanly.
+  // 3. Unbound folder when own @tester/mind is absent and only @other/mind exists: no oracle call at all.
   fake.state.realms.push({ canon: "@other/mind", short: "r35", name: "mind" });
   await fake.control({ mind: { missing: true } });
   const unboundForeign = mkdtempSync(join(tmpdir(), "iskron-unbound-foreign-"));
@@ -452,8 +388,8 @@ test("built `memory-sync` CLI under narrow dev-oracle routes personal ways to co
   await runSync(unboundForeign, { trigger: "session_end", sessionId: "s-foreign" });
   const foreignOracleCalls = fake.state.calls
     .slice(beforeForeign)
-    .filter((c) => c.name === "iskron_orient" || c.name === "iskron_search");
-  assert.equal(foreignOracleCalls.length, 0, "never writes to foreign @other/mind");
+    .filter((c) => c.name === "iskron_oracle");
+  assert.equal(foreignOracleCalls.length, 0, "never sends the oracle to a foreign @other/mind");
 });
 
 test("built `memory-sync` CLI in an unbound folder makes 0 MCP calls when memoryHookFilter returns should_record: false", async (t) => {
@@ -483,7 +419,6 @@ test("built `memory-sync` CLI in an unbound folder makes 0 MCP calls when memory
           ISKRON_BRIDGE_DAEMON: "0",
           ISKRON_BRIDGE_TOKEN: PAT,
           ISKRON_ORACLE_API_BASE: proxy,
-          ISKRON_ORACLE_DECISION_MODE: "heuristic",
         },
         stdio: ["pipe", "pipe", "pipe"],
       });

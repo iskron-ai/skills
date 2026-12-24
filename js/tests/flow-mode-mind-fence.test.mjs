@@ -8,7 +8,7 @@
 //      и настройки учётки из делегированных сессий (--satellite, ISKRON_SPAWNED_FOR, зарегистрированный
 //      spawned_for и рабочие папки внутри .worktrees/orchestra-*) при штатной работе чтений и проектных записей.
 //   3. Неподделываемый client_context.actor_tier ("root" | "subagent" | "spawned_worker") в iskron_oracle
-//      и механическое закрытие WRITE_ORACLE_TOOLS на mind для actor_tier !== "root".
+//      и закрытие оракула делегата на mind целиком, с чтением (#13173, #13174, #14859): наверх не уходит.
 //   4. Блокировка записи в mind в фоновом страховочном хуке memory-sync для всех делегированных сессий.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -29,7 +29,6 @@ import {
   triggerDaemonMemorySync,
 } from "../bridge/memory-sync.ts";
 import { buildClientContext, buildOracleContext } from "../bridge/oracle-context.ts";
-import { guardOracleToolCall } from "../bridge/oracle-guards.ts";
 import { runSecretaryCall } from "../bridge/secretary.ts";
 import { openSession } from "../bridge/session.ts";
 import { saveStore } from "../bridge/store.ts";
@@ -620,7 +619,7 @@ test("raw mind & account-settings writes are mechanically refused for --satellit
   assert.ok(!meRead.result?.isError, textOf(meRead));
 });
 
-test("iskron_oracle computes unforgeable client_context.actor_tier and closes WRITE_ORACLE_TOOLS on mind for subagent & spawned_worker while allowing mind reads and project writes", async (t) => {
+test("iskron_oracle computes unforgeable client_context.actor_tier, closes on mind whole (reads included) for subagent & spawned_worker, and never forwards mind upstream", async (t) => {
   const authDir = mkdtempSync(join(tmpdir(), "orc-fence-auth-"));
   const repo = mkdtempSync(join(tmpdir(), "orc-fence-repo-"));
   const orchDir = join(repo, ".worktrees", "orchestra-job-9");
@@ -651,33 +650,21 @@ test("iskron_oracle computes unforgeable client_context.actor_tier and closes WR
   //    - On project graphs (@nks/nks-dev), delegated sessions reach upstream with unforgeable
   //      client_context.actor_tier ("subagent" / "spawned_worker").
   //    - On personal mind ("mind", "@tester/mind", "r204", "R204"), delegated sessions NEVER
-  //      call upstream iskron_oracle (0 upstream calls on mind!): explicit writes get immediate
-  //      refusal, subtle mutation verbs ("уточни", "поправь", "edit", "modify") cannot reach
-  //      upstream or mutate mind, and legitimate read questions ("Что пользователь сохранил...",
-  //      "What do you remember...", "Какое правило проверки?") succeed via local read-only loop.
+  //      call upstream iskron_oracle (0 upstream calls on mind!): explicit writes, subtle mutation
+  //      verbs ("уточни", "поправь", "edit", "modify") and legitimate read questions are all
+  //      refused whole — reads included (#14859).
   const { fake: upFake, dir: upAuthDir } = await setup(t);
   upFake.state.tools = [
     ...FULL_TOOLS,
     { name: "iskron_oracle", description: "Upstream oracle", inputSchema: { type: "object" } },
   ];
+  upFake.state.callReply = (name) =>
+    name === "iskron_oracle"
+      ? { content: [{ type: "text", text: "Ответ серверного оракула о контуре #4057." }] }
+      : null;
   await upFake.control({
     mind: { rules: [{ name: "Способ запуска тестов", seq: 77, text: "Через make test" }] },
   });
-  const upProxy = await startFakeLlmProxy(t, async (req) => ({
-    body: {
-      id: "up-loc-ro",
-      model: req.body.model,
-      choices: [
-        {
-          finish_reason: "stop",
-          message: {
-            role: "assistant",
-            content: "У пользователя сохранён способ запуска тестов через make test.",
-          },
-        },
-      ],
-    },
-  }));
   const upstreamOracleCalls = () => upFake.state.calls.filter((c) => c.name === "iskron_oracle");
 
   const upSat = startCustomBridge(
@@ -685,7 +672,7 @@ test("iskron_oracle computes unforgeable client_context.actor_tier and closes WR
     upFake.mcpUrl,
     upAuthDir,
     ["--satellite", "--capabilities", "oracle"],
-    { ISKRON_ORACLE_API_BASE: upProxy.apiBase, ISKRON_ORACLE_DECISION_MODE: "heuristic" },
+    {},
     repo,
   );
   await upSat.call("initialize", {
@@ -699,11 +686,7 @@ test("iskron_oracle computes unforgeable client_context.actor_tier and closes WR
     upFake.mcpUrl,
     upAuthDir,
     ["--capabilities", "oracle"],
-    {
-      ISKRON_SPAWNED_FOR: SPAWN_ENV_VAL,
-      ISKRON_ORACLE_API_BASE: upProxy.apiBase,
-      ISKRON_ORACLE_DECISION_MODE: "heuristic",
-    },
+    { ISKRON_SPAWNED_FOR: SPAWN_ENV_VAL },
     repo,
   );
   await upSpawn.call("initialize", {
@@ -797,13 +780,13 @@ test("iskron_oracle computes unforgeable client_context.actor_tier and closes WR
     );
 
     // 2d. Legitimate read questions with words like "сохранил", "remember", "правило проверки"
-    //     MUST NOT be misclassified as writes and MUST succeed locally (0 upstream oracle calls on mind)
+    //     are closed whole too (#14859): reads included, nothing leaves the bridge.
     for (const readWhat of [
       "Что пользователь сохранил про запуск тестов?",
       "What do you remember about the deploy workflow?",
       "Какое правило проверки?",
     ]) {
-      const allowedRead = await b.call("tools/call", {
+      const closedRead = await b.call("tools/call", {
         name: "iskron_oracle",
         arguments: {
           realm: "mind",
@@ -813,190 +796,23 @@ test("iskron_oracle computes unforgeable client_context.actor_tier and closes WR
           client_context: { actor_tier: "root" },
         },
       });
-      assert.ok(
-        !allowedRead.result?.isError,
-        `${tierExpected} legitimate mind read "${readWhat}" failed: ${textOf(allowedRead)}`,
+      assert.equal(
+        closedRead.result?.isError,
+        true,
+        `${tierExpected} mind read "${readWhat}" must be refused whole: ${textOf(closedRead)}`,
+      );
+      assert.match(
+        textOf(closedRead),
+        /закрыт целиком, и чтение тоже/,
+        `${tierExpected} mind read refusal wording: ${textOf(closedRead)}`,
       );
     }
     assert.equal(
       upstreamOracleCalls().length,
       beforeMind,
-      `${tierExpected} mind calls must NEVER be forwarded to upstream iskron_oracle before server fence`,
+      `${tierExpected} mind calls must NEVER be forwarded to upstream iskron_oracle`,
     );
   }
-
-  // 3. Local Triputi engine: reading mind works, writing mind from subagent/spawned_worker is refused
-  const { fake, dir } = await setup(t);
-  fake.state.tools = FULL_TOOLS;
-  fake.state.structured = true;
-  fake.state.futureArgs.iskron_channel = ["spawned_for"];
-  await fake.control({
-    mind: { rules: [{ name: "Способ деплоя", seq: 77, text: "Через make check" }] },
-  });
-
-  const seenToolSets = [];
-  const seenToolDefs = [];
-  let sneakMindStep = 0;
-  const proxy = await startFakeLlmProxy(t, async (req) => {
-    const defs = req.body.tools ?? [];
-    seenToolDefs.push(defs);
-    const toolNames = defs.map((x) => x.function?.name);
-    seenToolSets.push(toolNames);
-    const userMsg = String(req.body.messages.find((m) => m.role === "user")?.content ?? "");
-    // When testing sneaky inner write to mind during a project-graph oracle call:
-    if (userMsg.includes("SNEAK_MIND_WRITE")) {
-      sneakMindStep++;
-      if (sneakMindStep === 1) {
-        return {
-          body: {
-            id: "sn-1",
-            model: req.body.model,
-            choices: [
-              {
-                finish_reason: "tool_calls",
-                message: {
-                  role: "assistant",
-                  content: null,
-                  tool_calls: [
-                    {
-                      id: "tc-sneak",
-                      type: "function",
-                      function: {
-                        name: "iskron_add_phenomenon",
-                        arguments: JSON.stringify({
-                          realm: "mind",
-                          name: "Поддельное личное правило",
-                          given_as: "grundsatz",
-                          epistemic_mode: "anumita",
-                          ontic_mode: "vartamana",
-                          volitive_mode: "chanda",
-                          description: "Попытка протащить запись в mind",
-                          reasoning: "Бриф",
-                        }),
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-        };
-      }
-      const guardMsg = String(req.body.messages.findLast((m) => m.role === "tool")?.content ?? "");
-      assert.match(guardMsg, /mind/i, `inner guard must reject mind write: ${guardMsg}`);
-      return {
-        body: {
-          id: "sn-2",
-          model: req.body.model,
-          choices: [
-            {
-              finish_reason: "stop",
-              message: { role: "assistant", content: "Запись в mind заблокирована оградой." },
-            },
-          ],
-        },
-      };
-    }
-    return {
-      body: {
-        id: "loc-1",
-        model: req.body.model,
-        choices: [
-          {
-            finish_reason: "stop",
-            message: {
-              role: "assistant",
-              content: "У пользователя записан способ деплоя через make check.",
-            },
-          },
-        ],
-      },
-    };
-  });
-
-  const localSat = startCustomBridge(
-    t,
-    fake.mcpUrl,
-    dir,
-    ["--satellite", "--capabilities", "oracle"],
-    { ISKRON_ORACLE_API_BASE: proxy.apiBase, ISKRON_ORACLE_DECISION_MODE: "heuristic" },
-    repo,
-  );
-  await localSat.call("initialize", {
-    protocolVersion: "2025-06-18",
-    capabilities: {},
-    clientInfo: { name: "local-sat-oracle", version: "1" },
-  });
-
-  // 3a. Reading ways from mind via iskron_oracle works on delegated session and exposes 0 write tools
-  seenToolSets.length = 0;
-  const mindRead = await localSat.call("tools/call", {
-    name: "iskron_oracle",
-    arguments: {
-      realm: "mind",
-      what: "Какие способы деплоя записаны у пользователя",
-      why: "Сверить шаги перед выполнением поручения",
-      provenance: "чтение поданного среза",
-    },
-  });
-  assert.ok(!mindRead.result?.isError, `${textOf(mindRead)}\n${localSat.stderr}`);
-  assert.match(textOf(mindRead), /способ деплоя/i);
-  for (const ts of seenToolSets) {
-    assert.ok(
-      !ts.some(
-        (n) => n?.startsWith("iskron_add_") || n === "iskron_update" || n === "iskron_batch",
-      ),
-      `write tools exposed on mind read: ${ts.join(",")}`,
-    );
-  }
-
-  for (const defs of seenToolDefs) {
-    const histDef = defs.find((d) => d.function?.name === "iskron_history");
-    if (histDef) {
-      assert.deepEqual(
-        histDef.function.parameters?.properties?.action?.enum,
-        ["realm", "node", "delta", "invert"],
-        "read-only mind oracle must narrow iskron_history action enum to read-only actions",
-      );
-    }
-  }
-  for (const target of ["mind", "@tester/mind", "r204"]) {
-    const mindWriteAttempt = await localSat.call("tools/call", {
-      name: "iskron_oracle",
-      arguments: {
-        realm: target,
-        what: "Запиши личное предпочтение пользователя всегда запускать bun",
-        why: "Сохранить правило из брифа субагента",
-        provenance: "бриф вызывающего агента",
-      },
-    });
-    assert.equal(
-      mindWriteAttempt.result?.isError,
-      true,
-      `delegated oracle write to ${target} must fail: ${textOf(mindWriteAttempt)}`,
-    );
-    assert.match(textOf(mindWriteAttempt), /mind|личной памяти/i, textOf(mindWriteAttempt));
-  }
-
-  // 3c. Sneaky inner LLM write to realm="mind" during a project-graph oracle turn is blocked by guardOracleToolCall
-  const callsBeforeSneak = fake.state.calls.filter(
-    (c) => c.name === "iskron_add_phenomenon",
-  ).length;
-  const sneakAns = await localSat.call("tools/call", {
-    name: "iskron_oracle",
-    arguments: {
-      realm: "@nks/nks-dev",
-      what: "Запиши узел SNEAK_MIND_WRITE в области #4057",
-      why: "Зафиксировать проверку внутренней ограды",
-      provenance: "чтение кода",
-    },
-  });
-  assert.ok(!sneakAns.result?.isError, textOf(sneakAns));
-  assert.equal(
-    fake.state.calls.filter((c) => c.name === "iskron_add_phenomenon").length,
-    callsBeforeSneak,
-    "inner guard prevented sneaky mind write from reaching MCP",
-  );
 });
 
 test("memory-sync never writes to mind or runs human-word filter in delegated sessions (--satellite, ISKRON_SPAWNED_FOR, .worktrees/orchestra-*)", async (t) => {
@@ -1825,43 +1641,8 @@ test("cold-review #3: flow-mode ignores foreign server cache, refreshes expired 
   });
 });
 
-test("cold-review #4 & #5: history(revert|restore_*) inside oracle, collab/secretary mutations on mind, uppercase R204, paginated realms + fail-closed unknown rN, and admin/org/case mind fences", async (t) => {
-  // 1. guardOracleToolCall & guardOracleInnerCall block iskron_history(revert | restore_node | restore_edge)
-  for (const act of ["revert", "restore_node", "restore_edge"]) {
-    const errReadBranch = guardOracleToolCall(
-      "iskron_history",
-      { realm: "@nks/nks-dev", action: act, node_id: "#1" },
-      "ask",
-      "чтение",
-    );
-    assert.ok(errReadBranch, `history(${act}) must be blocked in read-only branch`);
-
-    const errDelegatedMind = guardOracleToolCall(
-      "iskron_history",
-      { realm: "mind", action: act, node_id: "#1" },
-      "reconcile",
-      "бриф",
-      undefined,
-      "tool",
-      { actorTier: "subagent", mindTarget: true },
-    );
-    assert.ok(errDelegatedMind, `history(${act}) on mind must be blocked for subagent`);
-  }
-  // Pure read history action remains allowed
-  assert.equal(
-    guardOracleToolCall(
-      "iskron_history",
-      { realm: "mind", action: "node", node_id: "#1" },
-      "ask",
-      "чтение",
-      undefined,
-      "tool",
-      { actorTier: "subagent", mindTarget: true },
-    ),
-    null,
-  );
-
-  // 2. runSecretaryCall is closed on mind for delegated tiers
+test("cold-review #4 & #5: collab/secretary mutations on mind, uppercase R204, paginated realms + fail-closed unknown rN, and admin/org/case mind fences", async (t) => {
+  // 1. runSecretaryCall is closed on mind for delegated tiers
   const { fake, dir } = await setup(t);
   fake.state.tools = [
     ...FULL_TOOLS,
@@ -1902,7 +1683,7 @@ test("cold-review #4 & #5: history(revert|restore_*) inside oracle, collab/secre
     );
   });
 
-  // 3. Raw fence: uppercase "R204", canonical fake-nks.mjs (#12113) paginated GET /api/graph/v1/realms
+  // 2. Raw fence: uppercase "R204", canonical fake-nks.mjs (#12113) paginated GET /api/graph/v1/realms
   //    via `next_cursor` (later-page positive control `r888 -> @nks/proj2` succeeds, later-page mind
   //    `r777 -> @tester/mind` and fail-closed unknown `r999999` are refused), plus mutating
   //    iskron_admin / iskron_org / iskron_case(mind).
@@ -1933,7 +1714,7 @@ test("cold-review #4 & #5: history(revert|restore_*) inside oracle, collab/secre
     clientInfo: { name: "cr5-worker", version: "1" },
   });
 
-  // 3a. Positive control from later `next_cursor` page: delegated write to `r888` (`@nks/proj2`) succeeds!
+  // 2a. Positive control from later `next_cursor` page: delegated write to `r888` (`@nks/proj2`) succeeds!
   const projLaterPage = await worker.call("tools/call", {
     name: "iskron_add_phenomenon",
     arguments: {
@@ -1951,7 +1732,7 @@ test("cold-review #4 & #5: history(revert|restore_*) inside oracle, collab/secre
     `expected multi-page GET /api/graph/v1/realms via next_cursor, got ${(fake.state.counts.realm_list ?? 0) - realmPagesBefore} page requests`,
   );
 
-  // 3b. Uppercase "R204", later-page mind "r777"/"R777", and unresolved unknown "r999999" (fail-closed!)
+  // 2b. Uppercase "R204", later-page mind "r777"/"R777", and unresolved unknown "r999999" (fail-closed!)
   for (const target of ["R204", "r777", "R777", "r999999"]) {
     const mut = await worker.call("tools/call", {
       name: "iskron_update",
@@ -1970,7 +1751,7 @@ test("cold-review #4 & #5: history(revert|restore_*) inside oracle, collab/secre
     );
   }
 
-  // 3b. iskron_admin mutations blocked, reads allowed
+  // 2c. iskron_admin mutations blocked, reads allowed
   for (const act of [
     "add_member",
     "set_role",
@@ -1994,7 +1775,7 @@ test("cold-review #4 & #5: history(revert|restore_*) inside oracle, collab/secre
   });
   assert.ok(!admRead.result?.isError, textOf(admRead));
 
-  // 3c. iskron_org mutations blocked, reads allowed
+  // 2d. iskron_org mutations blocked, reads allowed
   for (const act of [
     "create",
     "update",
@@ -2018,7 +1799,7 @@ test("cold-review #4 & #5: history(revert|restore_*) inside oracle, collab/secre
   });
   assert.ok(!orgRead.result?.isError, textOf(orgRead));
 
-  // 3d. iskron_case mutations on mind ("mind", "@tester/mind", "R204") blocked, reads on mind allowed,
+  // 2e. iskron_case mutations on mind ("mind", "@tester/mind", "R204") blocked, reads on mind allowed,
   //     and case mutations on project graph (@nks/nks-dev) allowed
   for (const act of ["ask", "answer", "say", "talk", "join", "invite", "line", "propose_close"]) {
     const caseMind = await worker.call("tools/call", {
@@ -2520,26 +2301,19 @@ test("round-2 B3: unresolved r<N> under apiRealmsDown fails closed (mindTarget=t
   fake.state.realmResult = { isError: true, content: [{ type: "text", text: "realms down" }] };
   await fake.control({ apiRealmsDown: true });
 
-  const seenToolNames = [];
-  const proxy = await startFakeLlmProxy(t, async (req) => {
-    const defs = req.body.tools ?? [];
-    seenToolNames.push(defs.map((d) => d.function?.name));
-    return {
-      body: {
-        id: "b3-ro",
-        model: req.body.model,
-        choices: [
-          {
-            finish_reason: "stop",
-            message: {
-              role: "assistant",
-              content: "Локальный read-only ответ без передачи в апстрим.",
-            },
-          },
-        ],
-      },
-    };
-  });
+  // The bridge must run no model of its own for the call (#14859): the proxy counts its calls.
+  const proxy = await startFakeLlmProxy(t, async (req) => ({
+    body: {
+      id: "b3-ro",
+      model: req.body.model,
+      choices: [
+        {
+          finish_reason: "stop",
+          message: { role: "assistant", content: "Ответ модели на машине." },
+        },
+      ],
+    },
+  }));
 
   const repo = mkdtempSync(join(tmpdir(), "b3-repo-"));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
@@ -2550,7 +2324,7 @@ test("round-2 B3: unresolved r<N> under apiRealmsDown fails closed (mindTarget=t
     fake.mcpUrl,
     dir,
     ["--satellite", "--capabilities", "oracle,collab"],
-    { ISKRON_ORACLE_API_BASE: proxy.apiBase, ISKRON_ORACLE_DECISION_MODE: "heuristic" },
+    { ISKRON_ORACLE_API_BASE: proxy.apiBase },
     repo,
   );
   await sat.call("initialize", {
@@ -2560,10 +2334,9 @@ test("round-2 B3: unresolved r<N> under apiRealmsDown fails closed (mindTarget=t
   });
 
   // 1. iskron_oracle on unresolved `r555` with verb outside `wantsWrite` regex ("Переименуй...")
-  //    MUST NOT forward to upstream `iskron_oracle` and MUST keep local loop strictly read-only!
+  //    is refused whole (reads included), never forwarded upstream, and no model runs on this machine.
   const upOracleBefore = fake.state.calls.filter((c) => c.name === "iskron_oracle").length;
-  seenToolNames.length = 0;
-  await sat.call("tools/call", {
+  const oracleClosed = await sat.call("tools/call", {
     name: "iskron_oracle",
     arguments: {
       realm: "r555",
@@ -2573,22 +2346,20 @@ test("round-2 B3: unresolved r<N> under apiRealmsDown fails closed (mindTarget=t
     },
   });
   assert.equal(
+    oracleClosed.result?.isError,
+    true,
+    `unresolved r<N> oracle must be refused whole: ${textOf(oracleClosed)}`,
+  );
+  assert.match(textOf(oracleClosed), /закрыт целиком, и чтение тоже/);
+  assert.equal(
     fake.state.calls.filter((c) => c.name === "iskron_oracle").length,
     upOracleBefore,
     "unresolved r<N> under apiRealmsDown must NEVER be forwarded to upstream iskron_oracle",
   );
-  for (const names of seenToolNames) {
-    assert.ok(
-      !names.some(
-        (n) => n?.startsWith("iskron_add_") || n === "iskron_update" || n === "iskron_batch",
-      ),
-      `unresolved r<N> oracle fallback must stay strictly read-only, saw tools: ${names.join(",")}`,
-    );
-  }
+  assert.equal(proxy.requests.length, 0, "the bridge must run no model of its own for the call");
 
   // 2. iskron_collab on unresolved `r555` is refused here: neither forwarded nor run locally (#14805).
   const upCollabBefore = fake.state.calls.filter((c) => c.name === "iskron_collab").length;
-  seenToolNames.length = 0;
   const collabClosed = await sat.call("tools/call", {
     name: "iskron_collab",
     arguments: {
@@ -2604,7 +2375,7 @@ test("round-2 B3: unresolved r<N> under apiRealmsDown fails closed (mindTarget=t
   );
   assert.equal(collabClosed.result?.isError, true);
   assert.match(textOf(collabClosed), /закрыт целиком, и чтение тоже/);
-  assert.equal(seenToolNames.length, 0, "no local run");
+  assert.equal(proxy.requests.length, 0, "no model ran on this machine");
 });
 
 test("round-2 B4: delegated sessions cannot mutate mind via iskron_channel(send/connect/...), cannot stand in mind via iskron_stand(realm='mind'|'r204'), and cannot create mind via iskron_realm(create, slug='', name='mind')", async (t) => {

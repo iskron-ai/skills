@@ -9,13 +9,16 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { readArgs, setConfig } from "../bridge/config.ts";
+import { completeDecision } from "../bridge/oracle-router.ts";
 import { BRIEF_MAX } from "../bridge/orchestra-start.ts";
 import { ORCHESTRA, SPAWN_LINE, SPAWNED_FOR } from "../delivery/index.ts";
 import { createSpawnStarts } from "../opencode/spawned-for.ts";
+import { newScope, runIn } from "../shared/scope.ts";
 import { BUILT } from "./built.mjs";
 import { invite, leadingDsh, REALM, ROOM } from "./dsh-kit.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
-import { FILE, NODE, PAT, stand, textOf } from "./ownseat-kit.mjs";
+import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
@@ -308,23 +311,11 @@ test("orchestra dsh raises and wakes with narrow oracle_collab brief when worktr
   assert.match(wakeBrief, /iskron_collab/);
 });
 
-test("completeWithTier skips remaining platform models on 402, falls back to personal BYOK '@my-byok/ flash', and sends X-NKS-Usage-* headers (#13160, #13192)", async (t) => {
+test("completeDecision skips remaining platform models on 402, falls back to the chosen personal BYOK '@z.ai/glm-5.3-flash', and sends the passed X-NKS-Usage-* headers (#13160, #13192)", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iskron-byok-auth-"));
-  const cwd = mkdtempSync(join(tmpdir(), "iskron-byok-cwd-"));
-  t.after(() => {
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(cwd, { recursive: true, force: true });
-  });
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    join(cwd, ".iskron.yaml"),
-    "graph: '@nks/nks-dev'\nholon: '1506'\nagent_role: '931'\n",
-  );
-
-  const fake = await startFakeNks({ pat: PAT });
-  t.after(async () => {
-    await fake.stop();
-  });
+  writeFileSync(join(dir, "token"), `${PAT}\n`, { mode: 0o600 });
 
   const chatCalls = [];
   const api = createServer(async (req, res) => {
@@ -372,14 +363,17 @@ test("completeWithTier skips remaining platform models on 402, falls back to per
         );
         return;
       }
-      const sys = String(body.messages?.[0]?.content ?? "");
-      const content = sys.includes('"branch"')
-        ? '{"branch":"orient","attention":"awareness","slices":["entry"],"tier":"craft"}'
-        : "Ответ получен на личном ключе BYOK без остановки работы.";
       res.end(
         JSON.stringify({
           model: body.model,
-          choices: [{ message: { role: "assistant", content } }],
+          choices: [
+            {
+              message: {
+                role: "assistant",
+                content: "Ответ получен на личном ключе BYOK без остановки работы.",
+              },
+            },
+          ],
           usage: { prompt_tokens: 100, completion_tokens: 40, total_tokens: 140 },
         }),
       );
@@ -394,60 +388,50 @@ test("completeWithTier skips remaining platform models on 402, falls back to per
     api.close();
   });
 
-  const bridge = spawnTestBridge(t, fake.mcpUrl, dir, cwd, ["--capabilities", "oracle,collab"], {
-    ISKRON_ORACLE_LOCAL_ONLY: "1",
-    ISKRON_ORACLE_API_BASE: `http://127.0.0.1:${api.address().port}/api`,
-  });
-  await bridge.call("initialize", {
-    protocolVersion: "2025-06-18",
-    capabilities: {},
-    clientInfo: { name: "byok-probe", version: "0" },
-  });
-  const stood = await stand(bridge, { realm: REALM, karta: 931, name: "byok-seat" });
-  assert.ok(!stood.result?.isError, textOf(stood));
-
-  const oracleAns = await bridge.call("tools/call", {
-    name: "iskron_oracle",
-    arguments: {
-      realm: REALM,
-      what: "Обзор области #1506",
-      why: "проверить работу через BYOK при 402 платформенного баланса",
-      provenance: "проба",
+  const scope = newScope(
+    "byok-probe",
+    {
+      env: { ISKRON_ORACLE_API_BASE: `http://127.0.0.1:${api.address().port}/api` },
+      cwd: process.cwd(),
+      pid: process.pid,
+      path: "",
     },
+    () => true,
+  );
+  await runIn(scope, async () => {
+    setConfig(readArgs(["http://127.0.0.1:9/mcp", "--auth-dir", dir, "--no-browser"]));
+    const res = await completeDecision([{ role: "user", content: "Обзор области #1506" }], {
+      sessionKey: "s-byok-402",
+      maxTokens: 320,
+      usageSource: "oracle.classify",
+      usageSurface: "mcp",
+    });
+    assert.equal(res.model, "@z.ai/glm-5.3-flash");
+    assert.match(
+      String(res.completion.choices[0]?.message?.content ?? ""),
+      /Ответ получен на личном ключе BYOK/,
+    );
   });
-  assert.ok(!oracleAns.result?.isError, textOf(oracleAns));
-  assert.match(textOf(oracleAns), /Ответ получен на личном ключе BYOK/);
 
   // Platform models beyond the first 402 on that base must be skipped (`glm-5.3-flash` not hit),
-  // and real personal BYOK `@z.ai/glm-5.3-flash` must be chosen ahead of `@my-byok/heavy-pro` (#1772 v12).
+  // and the chosen personal BYOK `@z.ai/glm-5.3-flash` must be called ahead of `@my-byok/heavy-pro` (#1772 v12).
   assert.ok(
     chatCalls.some((c) => c.model === "@z.ai/glm-5.3-flash"),
     JSON.stringify(chatCalls),
   );
   assert.ok(!chatCalls.some((c) => c.model === "glm-5.3-flash"), JSON.stringify(chatCalls));
   assert.ok(!chatCalls.some((c) => c.model === "@my-byok/heavy-pro"), JSON.stringify(chatCalls));
-  assert.ok(
-    chatCalls.every((c) => c.usageSurface === "mcp"),
-    JSON.stringify(chatCalls),
-  );
-  // Closed X-NKS-Usage-Source vocabulary (#13160 v4, nks-api 0.231.0 #13163 v5):
-  assert.ok(
-    chatCalls.some((c) => c.usageSource === "oracle.classify"),
-    JSON.stringify(chatCalls),
-  );
-  assert.ok(
-    chatCalls.some((c) => c.usageSource === "oracle.read"),
-    JSON.stringify(chatCalls),
-  );
+  // The usage headers are exactly the ones the caller passed (#13160 v4, nks-api 0.231.0 #13163 v5):
+  assert.ok(chatCalls.length >= 1, JSON.stringify(chatCalls));
+  for (const c of chatCalls) {
+    assert.equal(c.usageSource, "oracle.classify", JSON.stringify(chatCalls));
+    assert.equal(c.usageSurface, "mcp", JSON.stringify(chatCalls));
+  }
 });
 
-test("full 402 (local and upstream iskron_oracle / iskron_collab) tells the ways on shortly, without a usage breakdown, once an episode (#13190 v8, #13192)", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "iskron-402-auth-"));
+test("full 402 (upstream iskron_oracle / iskron_collab) tells the ways on shortly, without a usage breakdown, once an episode (#13190 v8, #13192)", async (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "iskron-402-cwd-"));
-  t.after(() => {
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(cwd, { recursive: true, force: true });
-  });
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
   writeFileSync(
     join(cwd, ".iskron.yaml"),
     "graph: '@nks/nks-dev'\nholon: '1506'\nagent_role: '931'\n",
@@ -460,28 +444,6 @@ test("full 402 (local and upstream iskron_oracle / iskron_collab) tells the ways
     }
     res.setHeader("content-type", "application/json");
     if (req.url?.startsWith("/api/money/")) usageRequests++;
-    if (req.method === "GET" && req.url?.startsWith("/api/models/v1/me/companion")) {
-      res.end(
-        JSON.stringify({
-          slots: {
-            oracle: { model: null, backup_model: "@z.ai/glm-5.3-flash" },
-            secretary: { model: null, backup_model: "@z.ai/glm-5.3-flash" },
-          },
-        }),
-      );
-      return;
-    }
-    if (req.method === "GET" && req.url?.startsWith("/api/models/v1/models")) {
-      res.end(JSON.stringify({ data: [{ id: "deepseek-v4.1-flash" }] }));
-      return;
-    }
-    if (req.method === "POST" && req.url?.startsWith("/api/models/v1/chat/completions")) {
-      res.statusCode = 402;
-      res.end(
-        JSON.stringify({ errors: [{ rule: "usage_quota_exhausted", message: "402 balance_out" }] }),
-      );
-      return;
-    }
     res.statusCode = 404;
     res.end("{}");
   });
@@ -499,52 +461,12 @@ test("full 402 (local and upstream iskron_oracle / iskron_collab) tells the ways
     assert.match(text, /\/me\/companion#byok/);
     assert.match(text, /BYOK/);
     assert.doesNotMatch(text, /0\s*₽/);
-    assert.doesNotMatch(text, /at completeWithTier|Error:\s+deepseek/i);
+    assert.doesNotMatch(text, /at completeDecision|Error:\s+deepseek/i);
   }
 
-  // 1. Local 402.
-  const localFake = await startFakeNks({ pat: PAT });
-  t.after(async () => {
-    await localFake.stop();
-  });
-  const localBridge = spawnTestBridge(
-    t,
-    localFake.mcpUrl,
-    dir,
-    cwd,
-    ["--capabilities", "oracle,collab"],
-    {
-      ISKRON_ORACLE_LOCAL_ONLY: "1",
-      ISKRON_ORACLE_API_BASE: apiBase,
-    },
-  );
-  await localBridge.call("initialize", {
-    protocolVersion: "2025-06-18",
-    capabilities: {},
-    clientInfo: { name: "local-402-probe", version: "0" },
-  });
-
-  const localOracle = await localBridge.call("tools/call", {
-    name: "iskron_oracle",
-    arguments: { realm: REALM, what: "Обзор", why: "старт задачи" },
-  });
-  assert.equal(localOracle.result?.isError, true);
-  assertHumanGuidance(textOf(localOracle));
-  assert.match(
-    textOf(localOracle),
-    /@z\.ai\/glm-5\.3-flash/,
-    "the chosen model's refusal is named",
-  );
-
-  // 2. The next 402 of the same episode: one line.
-  const localAgain = await localBridge.call("tools/call", {
-    name: "iskron_oracle",
-    arguments: { realm: REALM, what: "Обзор", why: "повтор" },
-  });
-  assert.equal(localAgain.result?.isError, true);
-  assert.match(textOf(localAgain), /уже сказано/);
-
-  // 3. Upstream 402 from nks-mcp advertising iskron_oracle and iskron_collab.
+  // Upstream 402 from nks-mcp advertising iskron_oracle and iskron_collab: the bridge runs no
+  // model of its own (#14859), the refusal carries the human guidance, and repeats of the same
+  // episode collapse to one line — across both mediators of the session.
   const upDir = mkdtempSync(join(tmpdir(), "iskron-up-402-auth-"));
   t.after(() => rmSync(upDir, { recursive: true, force: true }));
   const upFake = await startFakeNks({
@@ -590,6 +512,14 @@ test("full 402 (local and upstream iskron_oracle / iskron_collab) tells the ways
   });
   assert.equal(upOracle.result?.isError, true);
   assertHumanGuidance(textOf(upOracle));
+
+  // 2. The next 402 of the same episode: one line.
+  const upAgain = await upBridge.call("tools/call", {
+    name: "iskron_oracle",
+    arguments: { realm: REALM, what: "Обзор", why: "повтор" },
+  });
+  assert.equal(upAgain.result?.isError, true);
+  assert.match(textOf(upAgain), /уже сказано/);
 
   const upCollab = await upBridge.call("tools/call", {
     name: "iskron_collab",
