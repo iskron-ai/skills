@@ -155,6 +155,7 @@ export { OPENCODE, type OpencodeWords } from "./words/opencode.ts";
 export { OPENCODE_KEEP, type OpencodeKeepWords } from "./words/opencode-keep.ts";
 export { ORACLE_WORDS, type OracleToolWords } from "./words/oracle.ts";
 export { type NarrowBriefMode, ORCHESTRA, type OrchestraWords } from "./words/orchestra.ts";
+export { ORCHESTRA_AUTO, type OrchestraAutoWords } from "./words/orchestraauto.ts";
 export { OWNER, type OwnerWords } from "./words/owner.ts";
 export { PERSON, type PersonWords } from "./words/person.ts";
 export { PI, type PiWords } from "./words/pi.ts";

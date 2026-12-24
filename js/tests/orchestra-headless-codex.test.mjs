@@ -66,12 +66,12 @@ test("codex describe: an offer of adapter bridge with an optional sandbox; any o
 });
 
 test("codex: exec --json in the run's tree, the pair in the MCP server's env, the mark in -c; the thread id on the row", async (t) => {
-  const o = await raised(t, 54);
+  const o = await raised(t, 54, { ISKRON_ORCHESTRA_AUTO: "" });
   const run = o.run(54);
   const [call, ...more] = o.calls();
   assert.equal(more.length, 0);
   assert.deepEqual(call.argv.slice(0, 4), ["exec", "--json", "-m", MODELS.codex]);
-  assert.equal(flag(call.argv, "-s"), "workspace-write", "the default sandbox");
+  assert.equal(flag(call.argv, "-s"), "workspace-write", "the careful sandbox");
   assert.equal(
     flag(call.argv, "--add-dir"),
     realpathSync.native(join(o.checkout, ".git")),
@@ -110,7 +110,7 @@ test("codex: exec --json in the run's tree, the pair in the MCP server's env, th
 });
 
 test("codex: turn.completed with an open partial sleeps; a word resumes the same thread — exec resume, sandbox by -c", async (t) => {
-  const o = await raised(t, 64);
+  const o = await raised(t, 64, { ISKRON_ORCHESTRA_AUTO: "" });
   const slept = await o.until(64, (r) => r.state === "dormant", 30_000);
   assert.equal(slept.dsh.final, "completed");
   await o.share([entry(65, "said", { to_standing_id: o.seatId })]);

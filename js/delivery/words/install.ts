@@ -13,7 +13,8 @@ export type StepCode =
   | `setup.${"laid" | "same" | "link" | "edited" | "failed"}`
   | `roles.${"laid" | "same" | "edited" | "failed"}`
   | `skills.${"laid" | "same" | "edited" | "foreign" | "failed"}`
-  | `orchestra.${"off" | "same" | "failed"}`;
+  | `orchestra.${"off" | "same" | "failed"}`
+  | `auto.${"on" | "refused" | "failed"}`;
 
 /** Отказ до первой записи или сбой укладки моста. */
 export type RefusalCode =
@@ -121,6 +122,11 @@ const STEP: Readonly<Record<Lang, Readonly<Record<StepCode, (s: Said) => string>
     "orchestra.same": () => "= оркестратор уже выключен",
     "orchestra.failed": (s) =>
       `! отказ от оркестратора не записан: ${s.path} — ${s.why}. ${rest.ru} Выключите сами: ${COMMAND} orchestra off`,
+    "auto.on": () => "✓ поднятые агенты работают без подтверждений, как просили",
+    "auto.refused": (s) =>
+      `– работа поднятых агентов без подтверждений не разрешена: это слово человека, а команда запущена не из терминала. ${rest.ru} Человек набирает сам: ${s.why}`,
+    "auto.failed": (s) =>
+      `! разрешение поднятым агентам не записано: ${s.path} — ${s.why}. ${rest.ru} Наберите сами: ${COMMAND} orchestra auto on`,
   },
   en: {
     "bridge.laid": (s) => `✓ bridge: ${s.path}`,
@@ -177,6 +183,11 @@ const STEP: Readonly<Record<Lang, Readonly<Record<StepCode, (s: Said) => string>
     "orchestra.same": () => "= the orchestrator is already off",
     "orchestra.failed": (s) =>
       `! the refusal of the orchestrator is not written: ${s.path} — ${s.why}. ${rest.en} Turn it off yourself: ${COMMAND} orchestra off`,
+    "auto.on": () => "✓ raised agents work without confirmations, as asked",
+    "auto.refused": (s) =>
+      `– raised agents are not permitted to work without confirmations: that is the person's word, and this was not run at a terminal. ${rest.en} The person types it themselves: ${s.why}`,
+    "auto.failed": (s) =>
+      `! the permission of raised agents is not written: ${s.path} — ${s.why}. ${rest.en} Type it yourself: ${COMMAND} orchestra auto on`,
   },
 };
 
@@ -236,7 +247,7 @@ const REFUSED: Readonly<Record<Lang, Readonly<Record<RefusalCode, (s: Said) => s
 export const INSTALL: Readonly<Record<Lang, InstallWords>> = {
   ru: {
     usage: () =>
-      "использование: install [--plan] [--json] [--door <хост>@<версия>] [--no-modify-path] [--no-orchestra] [--lang en|ru]",
+      "использование: install [--plan] [--json] [--door <хост>@<версия>] [--no-modify-path] [--no-orchestra | --auto] [--lang en|ru]",
     uninstallUsage: () => "использование: uninstall [--purge] [--json] [--lang en|ru]",
     title: (version) => `Искрон ${version} — установка`,
     planned: (version, places) =>
@@ -268,7 +279,7 @@ export const INSTALL: Readonly<Record<Lang, InstallWords>> = {
   },
   en: {
     usage: () =>
-      "usage: install [--plan] [--json] [--door <host>@<version>] [--no-modify-path] [--no-orchestra] [--lang en|ru]",
+      "usage: install [--plan] [--json] [--door <host>@<version>] [--no-modify-path] [--no-orchestra | --auto] [--lang en|ru]",
     uninstallUsage: () => "usage: uninstall [--purge] [--json] [--lang en|ru]",
     title: (version) => `Iskron ${version} — installation`,
     planned: (version, places) =>

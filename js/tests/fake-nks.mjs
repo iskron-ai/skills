@@ -2624,6 +2624,28 @@ export async function startFakeNks(opts = {}) {
           extra,
         );
       }
+      // Правка описания в mind: тело целиком, под оградой версии карточки (v, без него — 1).
+      if (
+        msg.method === "tools/call" &&
+        msg.params.name === "iskron_update" &&
+        a0.realm === "mind" &&
+        st.mind?.orchestra
+      ) {
+        const d = st.mind.orchestra.find((x) => `#${x.seq}` === a0.node_id);
+        const fits = d && Number(a0.basis_version) === (d.v ?? 1) && a0.reasoning;
+        if (fits) Object.assign(d, { body: String(a0.description), v: (d.v ?? 1) + 1 });
+        const text = fits ? `Обновлён (${a0.node_id})` : "Отказано (409): версия узла другая";
+        return json(
+          res,
+          200,
+          {
+            jsonrpc: "2.0",
+            id: msg.id,
+            result: { ...(fits ? {} : { isError: true }), content: [{ type: "text", text }] },
+          },
+          extra,
+        );
+      }
       if (
         msg.method === "tools/call" &&
         a0.realm === "mind" &&
@@ -2648,7 +2670,7 @@ export async function startFakeNks(opts = {}) {
               ? "raw снят: тело — на карточке"
               : a0.raw === true
                 ? body
-                : `🚀 Запускатель (#${seq}, phenomenon, v1)\n  СТРЕЛКИ: —\n\n  ОПИСАНИЕ:\n⟦\n${body}\n⟧\n`;
+                : `🚀 Запускатель (#${seq}, phenomenon, v${list.find((d) => String(d.seq) === seq)?.v ?? 1})\n  СТРЕЛКИ: —\n\n  ОПИСАНИЕ:\n⟦\n${body}\n⟧\n`;
         return json(
           res,
           200,

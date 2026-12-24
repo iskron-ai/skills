@@ -11,6 +11,7 @@ import { ORCHESTRA } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { parkGone, parkToContinuation } from "./dshparkend.ts";
 import { continueOpenCode } from "./exec-continue.ts";
+import { autoPermitted } from "./orchestra-auto.ts";
 import { seatLives } from "./orchestra-bb-idle.ts";
 import { archiveEndedBb, wakeBb } from "./orchestra-bb-proc.ts";
 import { type CaseEntry, readCaseHistory, readCaseStatus } from "./orchestra-case-read.ts";
@@ -345,7 +346,7 @@ async function stepSleeps(
           runIdentity(latest) !== runIdentity(r)
         )
           continue;
-        const why = await oc(r, wakeN, passOn(sleep));
+        const why = await oc(r, wakeN, passOn(sleep, r));
         if (why.startsWith("server_")) continue;
         out.push(w().leadRow(r.realm, r.room, r.invite, `dormant_woken_${wakeN}, ${why}`));
         continue;
@@ -441,15 +442,15 @@ async function stepSleeps(
         out.push(w().leadRow(r.realm, r.room, r.invite, r.why));
         continue;
       }
-      const narrow = runBriefMode(r, authDir);
       const room = caseRealm(`№${r.room}`, r.realm);
-      const cont = wakeBrief(wake, room, narrow);
+      const cont = wakeBrief(wake, room, runBriefMode(r, authDir));
       const task = offer.bb && r.harness === "opencode" ? cont : homeLine(resolved.own, r) + cont;
       parkToContinuation(r, wake.seat);
+      const pass = passOn(sleep, r, resolved.own, autoPermitted(authDir));
       const why = offer.bb
-        ? await wakeBb(authDir, passOn(sleep), runs, key, offer.bb, task)
+        ? await wakeBb(authDir, pass, runs, key, offer.bb, task)
         : spec
-          ? await launch(authDir, passOn(sleep), runs, key, spec, task)
+          ? await launch(authDir, pass, runs, key, spec, task)
           : "harness_not_offered";
       // The cursor lands on the waking entry only when the continuation truly launched: a
       // refused one keeps the sleep, and the same word is tried again next tact (#10995).

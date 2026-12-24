@@ -67,6 +67,9 @@ export interface Run {
   /** The narrow profile this one launch was called with (#14720): its repeats, continuations and
    * the platform's own call after its end keep it. */
   bb_capabilities?: "oracle,collab";
+  /** The permission mode the agent was born with (#14845): its continuations keep it. mode: null —
+   * the launch was told none; unasked — none of its actions waits for a person. */
+  permission?: { mode: string | null; unasked: boolean };
   /** A thread raised and managed through the local `bb` CLI (#13430, #13431). */
   bb?: {
     thread?: string;

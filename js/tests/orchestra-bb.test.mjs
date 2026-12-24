@@ -58,7 +58,11 @@ test("adapter bb: parseLauncher validates provider permission modes, visibility,
   );
   assert.equal(ok.adapter, "bb");
   assert.equal(ok.harnesses.opencode.bb?.provider, "acp-opencode");
-  assert.equal(ok.harnesses.opencode.bb?.permission_mode, "full");
+  assert.equal(
+    ok.harnesses.opencode.bb?.permission_mode,
+    undefined,
+    "the machine decides (#14845)",
+  );
   assert.equal(ok.harnesses.opencode.bb?.visibility, "hidden");
   assert.equal(ok.harnesses.agy.bb?.provider, "acp-antigravity");
   assert.equal(ok.harnesses.agy.bb?.permission_mode, "accept-edits");

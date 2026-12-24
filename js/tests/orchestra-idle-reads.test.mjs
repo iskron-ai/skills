@@ -75,14 +75,14 @@ test("a call is raised by its first tact, by the descriptions as they lie then",
   assert.deepEqual(await w.over(3), NOTHING);
   await m.queue([invite(1, call)]);
   await w.until("the first launch", () => m.spawns().length === 1);
-  assert.equal(m.spawns()[0].permissionMode, "full");
+  assert.equal(m.spawns()[0].permissionMode, "auto", "the card's full mode is not permitted here");
   await w.over(2);
   assert.deepEqual(await w.over(4), NOTHING, "a running call asks for nothing");
-  const mended = { claude: { models: ["m"], permission_mode: "auto" } };
+  const mended = { claude: { models: ["m"], permission_mode: "accept-edits" } };
   m.fake.state.mind.orchestra[0].body = JSON.stringify(manual({ limit: 3, harnesses: mended }));
   await m.queue([invite(1, call), invite(2, call)]);
   await w.until("the second launch", () => m.spawns().length === 2);
-  assert.equal(m.spawns()[1].permissionMode, "auto", "the edit is seen by the next call");
+  assert.equal(m.spawns()[1].permissionMode, "accept-edits", "the edit is seen by the next call");
 });
 
 test("a harness that appears brings one comparison and its description", async (t) => {

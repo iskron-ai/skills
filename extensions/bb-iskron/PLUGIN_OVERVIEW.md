@@ -23,7 +23,7 @@ Installing this plugin also installs Iskron on the machine where the BB server r
 - `~/.claude/agents` — subagent roles;
 - `~/.agents/skills` — skills, with links to them in `~/.gemini/config/skills`, `~/.cursor/skills` and `~/.codeium/windsurf/skills` where those programs are installed.
 
-The plugin itself writes only to its own BB data directory. Files of yours in those places are left alone and named. Once you sign in, Iskron's orchestrator is on by default: it can start agents on this machine when your own roles are called. Turn it off with `iskron orchestra off`; the plugin setting `orchestra` (off) makes an installation started by `bb iskron setup` refuse it from the start.
+The plugin itself writes only to its own BB data directory. Files of yours in those places are left alone and named. Once you sign in, Iskron's orchestrator is on by default: it can start agents on this machine when your own roles are called. These agents work carefully and may stop for your confirmation; to let them work without it, type `iskron orchestra auto on` at your own terminal (`auto off` takes it back). Turn it off with `iskron orchestra off`; the plugin setting `orchestra` (off) makes an installation started by `bb iskron setup` refuse it from the start.
 
 - `bb iskron setup --plan` shows what would be put where and writes nothing; `bb iskron setup` installs, repeats or finishes an installation; `bb iskron status` shows what stands.
 - The installed Iskron updates itself; the plugin never updates it and does not bring it back after you remove it.

@@ -220,8 +220,9 @@ test("a call that names no launcher goes to the person's card before the bridge'
   await m.queue([unnamed]);
   const r = await m.step();
   assert.equal(m.written(), 1, "bb is described beside the person's Orca");
-  // Orca is the person's choice: absent here, it refuses, and bb is not taken in its stead.
-  assert.match(r.out, /invite 1: orca_/, r.out);
+  // Orca is the person's choice: with no careful mode and no permission here (#14845) it refuses,
+  // and bb is not taken in its stead.
+  assert.match(r.out, /invite 1: needs_orchestra_auto_on/, r.out);
   assert.deepEqual(m.spawns(), []);
 });
 

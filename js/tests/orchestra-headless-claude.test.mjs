@@ -58,7 +58,7 @@ async function raised(t, n, { env = {}, offer = {} } = {}) {
 }
 
 test("claude: launched -p stream-json with its own session uuid, our bridge alone over MCP, hooks kept", async (t) => {
-  const o = await raised(t, 52);
+  const o = await raised(t, 52, { env: { ISKRON_ORCHESTRA_AUTO: "" } });
   const run = o.run(52);
   assert.equal(run.harness, "claude");
   const [call, ...more] = o.calls();
@@ -73,7 +73,7 @@ test("claude: launched -p stream-json with its own session uuid, our bridge alon
   const id = flag(call.argv, "--session-id");
   assert.match(id, UUID);
   assert.equal(flag(call.argv, "--model"), MODELS.claude);
-  assert.equal(flag(call.argv, "--permission-mode"), "acceptEdits", "the default mode");
+  assert.equal(flag(call.argv, "--permission-mode"), "acceptEdits", "the careful mode");
   assert.ok(call.argv.includes("--strict-mcp-config"));
   assert.ok(!call.argv.includes("--bare") && !call.argv.includes("--safe-mode"));
   const servers = Object.values(call.mcp?.mcpServers ?? {});

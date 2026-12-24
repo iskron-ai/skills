@@ -165,7 +165,8 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
     usage: () =>
       "использование: orchestra <on|off|status|step [--dry-run] [--only UUID/номер]|demands> [--realm <граф>]… [--auth-dir <dir>] [--lang en|ru]\nДля --only нужен ровно один --realm; дело задаётся UUID, номер зова — положительным целым.\n" +
       "              orchestra on --launcher <имя> [--model <id>]… [--limit N] [--host <машина>] — описание запускателя в mind, если его нет\n" +
-      "              orchestra on --notify <карта|@владелец/граф#карта> — роль, которой одно слово на каждую перемену неполного такта\n",
+      "              orchestra on --notify <карта|@владелец/граф#карта> — роль, которой одно слово на каждую перемену неполного такта\n" +
+      "              orchestra auto <on|off> — поднятые агенты работают без подтверждений либо осторожно; on набирает сам человек в терминале\n",
     noDaemon: () =>
       "демона машины нет — оркестратор живёт демоном и его локальным входом; поднимите мост (любая сессия харнеса поднимает демона) и повторите",
     doorSilent: () =>
@@ -311,7 +312,7 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       }; выключить: ${off}`,
     statusLaunchers: (names) => `запускатели этой машины: ${names}`,
     statusLeftOut: (harnesses) =>
-      `в запускатель по умолчанию не вошли: ${harnesses} — осторожный режим разрешений им здесь не задать; нужны — опишите их в карточке запускателя сами`,
+      `в запускатель по умолчанию не вошли: ${harnesses} — осторожный режим разрешений им здесь не задать, поднимает их только разрешение работать без подтверждений; Orca сверх него нужна своя карточка запускателя`,
     defaultNotice: (off) =>
       `Скажи человеку: на этой машине по умолчанию включён оркестратор — агенты могут сами поднимать здесь других агентов зовом роли. Выключить: ${off}`,
   },
@@ -319,7 +320,8 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
     usage: () =>
       "usage: orchestra <on|off|status|step [--dry-run] [--only UUID/invite]|demands> [--realm <graph>]… [--auth-dir <dir>] [--lang en|ru]\n--only requires exactly one --realm, a case UUID and a positive invite number.\n" +
       "       orchestra on --launcher <name> [--model <id>]… [--limit N] [--host <machine>] — describes the launcher in mind unless one lies there\n" +
-      "       orchestra on --notify <karta|@owner/graph#karta> — the role told once per change of an incomplete tact\n",
+      "       orchestra on --notify <karta|@owner/graph#karta> — the role told once per change of an incomplete tact\n" +
+      "       orchestra auto <on|off> — raised agents work without confirmations, or carefully; on is typed by the person at a terminal\n",
     noDaemon: () =>
       "the machine daemon is not running — the orchestrator lives by the daemon and its local entrance; raise a bridge (any harness session raises the daemon) and retry",
     doorSilent: () =>
@@ -466,7 +468,7 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       }; to switch off: ${off}`,
     statusLaunchers: (names) => `launchers of this machine: ${names}`,
     statusLeftOut: (harnesses) =>
-      `not in the default launcher: ${harnesses} — no careful permission mode can be set for them here; describe them in a launcher's card yourself if you need them`,
+      `not in the default launcher: ${harnesses} — no careful permission mode can be set for them here, only the permission to work without confirmations raises them; Orca also needs a launcher's card of its own`,
     defaultNotice: (off) =>
       `Tell the person: the orchestrator is on by default on this machine — agents can raise other agents here by calling a role. To switch it off: ${off}`,
   },
