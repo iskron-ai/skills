@@ -46,6 +46,7 @@ import { test as nodeTest } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { Backlog } from "../bridge/backlog.ts";
+import { sharedServer } from "../opencode/shared-server.ts";
 import { staleBatch } from "../shared/stalebatch.ts";
 import { startFakeNks } from "./fake-nks.mjs";
 import {
@@ -266,6 +267,48 @@ test("the plugin hands the bridge the root of the skill set that carries establi
     await until(() => envLines(envLog).length, "the raised bridge");
     const seen = envLines(envLog);
     assert.equal(seen[0]?.skills_root, root, JSON.stringify(seen));
+  } finally {
+    await rec.stop();
+  }
+});
+
+// The machine's shared OpenCode server (graph @nks/nks-dev, node #14886): `opencode serve
+// --service` hands the thread of the environment it was raised in to every session of its own.
+// The plugin knows its process by its command line and names it to every bridge it raises.
+test("the shared server is known by its command line alone", () => {
+  assert.equal(sharedServer(["/opencode", "serve", "--service"]), true);
+  assert.equal(sharedServer(["/opencode", "serve", "--stdio", "--port", "0"]), false);
+  assert.equal(sharedServer(["/opencode", "--session", "ses_x"]), false);
+});
+
+test("the plugin of a shared server names it to the bridge it raises", async () => {
+  const envLog = join(SANDBOX, "shared-server.env");
+  const argv = process.argv;
+  // What OpenCode's shared server is started with — read once, at the plugin's setup.
+  process.argv = [argv[0], "/opencode", "serve", "--service"];
+  const rec = await plugin(bridgeEnv("shared-server", { FB_ENV: envLog }).env).finally(
+    () => (process.argv = argv),
+  );
+  try {
+    await until(() => envLines(envLog).length, "the raised bridge");
+    assert.equal(envLines(envLog)[0]?.shared_server, "1", JSON.stringify(envLines(envLog)));
+  } finally {
+    await rec.stop();
+  }
+});
+
+test("a plugin that is not the shared server erases the name a shell left it", async (t) => {
+  const was = process.env.ISKRON_SHARED_SERVER;
+  process.env.ISKRON_SHARED_SERVER = "1"; // the shell's word is not this process's
+  t.after(() => {
+    if (was === undefined) delete process.env.ISKRON_SHARED_SERVER;
+    else process.env.ISKRON_SHARED_SERVER = was;
+  });
+  const envLog = join(SANDBOX, "shared-server-inherited.env");
+  const rec = await plugin(bridgeEnv("shared-server-inherited", { FB_ENV: envLog }).env);
+  try {
+    await until(() => envLines(envLog).length, "the raised bridge");
+    assert.equal(envLines(envLog)[0]?.shared_server, null, JSON.stringify(envLines(envLog)));
   } finally {
     await rec.stop();
   }

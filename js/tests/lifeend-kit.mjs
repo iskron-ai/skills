@@ -22,19 +22,29 @@ const INIT = {
   clientInfo: { name: "pi-iskron", version: "0" },
 };
 
+/** The environment of every bridge the probes raise, and of a daemon raised by hand (startDaemon):
+ * the fake's token, no browser, no update, a quick daemon. */
+const probeEnv = (extra = {}) => ({
+  ...process.env,
+  ...extra,
+  ISKRON_BRIDGE_NO_BROWSER: "1",
+  ISKRON_BRIDGE_TOKEN: PAT,
+  ISKRON_BRIDGE_NO_UPDATE: "1",
+  ISKRON_BRIDGE_DAEMON: "1",
+  ISKRON_BRIDGE_DAEMON_WAIT_MS: "10000",
+  ISKRON_BRIDGE_DAEMON_GRACE_MS: "300",
+  ISKRON_BRIDGE_DEATH_MS: String(DEATH_MS),
+});
+
+/** A process already over, or once it ends: awaited after a signal. */
+const goneOf = (proc) =>
+  proc.exitCode !== null || proc.signalCode !== null
+    ? Promise.resolve()
+    : new Promise((r) => proc.once("exit", r));
+
 function startBridge(serverUrl, authDir, args = [], env = {}) {
   const proc = spawn(NODE, [BRIDGE, serverUrl, "--no-browser", "--auth-dir", authDir, ...args], {
-    env: {
-      ...process.env,
-      ...env,
-      ISKRON_BRIDGE_NO_BROWSER: "1",
-      ISKRON_BRIDGE_TOKEN: PAT,
-      ISKRON_BRIDGE_NO_UPDATE: "1",
-      ISKRON_BRIDGE_DAEMON: "1",
-      ISKRON_BRIDGE_DAEMON_WAIT_MS: "10000",
-      ISKRON_BRIDGE_DAEMON_GRACE_MS: "300",
-      ISKRON_BRIDGE_DEATH_MS: String(DEATH_MS),
-    },
+    env: probeEnv(env),
     stdio: ["pipe", "pipe", "pipe"],
   });
   const waiters = new Map();
@@ -72,11 +82,20 @@ function startBridge(serverUrl, authDir, args = [], env = {}) {
       send({ jsonrpc: "2.0", id, method, params });
       return p;
     },
-    gone: () =>
-      proc.exitCode !== null || proc.signalCode !== null
-        ? Promise.resolve()
-        : new Promise((r) => proc.once("exit", r)),
+    gone: () => goneOf(proc),
   };
+}
+
+/**
+ * A daemon raised by hand — as a thin bridge raises it (bridge/raise.ts), not through one — in
+ * the bridges' environment plus `extra`. The caller ends it: a signal, then `gone()`.
+ */
+export function startDaemon(authDir, extra = {}) {
+  const proc = spawn(NODE, [BRIDGE, "daemon", "--auth-dir", authDir], {
+    env: probeEnv(extra),
+    stdio: "ignore",
+  });
+  return { proc, gone: () => goneOf(proc) };
 }
 
 export const delay = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -88,7 +107,7 @@ export const journalOf = (dir) => {
     return "";
   }
 };
-const daemonPids = (dir) =>
+export const daemonPids = (dir) =>
   [...journalOf(dir).matchAll(/ pid=(\d+) \S+ listening /g)].map((m) => +m[1]);
 
 export async function waitFor(what, fn, ms = 15_000) {
@@ -119,11 +138,15 @@ export async function withFake(fn, opts = {}) {
     homes.push(h);
     return h;
   };
-  // `env` — the harness's own variables; `unnamed` — the harness names no session (Claude Code, stdio).
-  const bridge = async (at = dir, args = [], { env, unnamed } = {}) => {
+  // `env` — the harness's own variables; `unnamed` — the harness names no session (Claude Code, stdio);
+  // `client` — the harness's name in the handshake, pi's extension by default.
+  const bridge = async (at = dir, args = [], { env, unnamed, client } = {}) => {
     const b = startBridge(fake.mcpUrl, at, args, env);
     procs.push(b);
-    const r = await b.request("initialize", INIT);
+    const r = await b.request("initialize", {
+      ...INIT,
+      ...(client ? { clientInfo: { name: client, version: "0" } } : {}),
+    });
     assert.ok(r.result, `initialize: ${JSON.stringify(r)}\n${b.stderr}`);
     b.send({ jsonrpc: "2.0", method: "notifications/initialized" });
     // Under the dispatcher each bridge names its own harness session, as the plugin does.

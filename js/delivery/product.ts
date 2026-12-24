@@ -12,6 +12,13 @@ const UPPER = PRODUCT.toUpperCase();
 export const ENV_PREFIX = `${UPPER}_`;
 /** Имя переменной окружения поставки: `envName("BRIDGE_URL")` — `ISKRON_BRIDGE_URL`. */
 export const envName = (suffix: string): string => `${ENV_PREFIX}${suffix}`;
+/**
+ * Плагин OpenCode ставит "1" в окружение каждого своего моста, когда его процесс — общий сервер
+ * машины (`opencode serve --service`, граф @nks/nks-dev, узел #14886): тред BB в окружении тогда
+ * не этой сессии. По префиксу — ключ сессии; демону, поднятому мостом, не наследуется
+ * (shared/seam.ts).
+ */
+export const SHARED_SERVER_ENV = envName("SHARED_SERVER");
 
 /** Имя моста — клиент MCP, user-agent, каталог дома. */
 export const BRIDGE_NAME = `${PRODUCT}-bridge`;
