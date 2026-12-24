@@ -111,6 +111,24 @@ test("the journal says how many personal records were withheld as another machin
   assert.doesNotMatch(b.stderr, /Чужое/);
 });
 
+// #14812, #14887: whether the search takes membership is said by its schema in the server's list.
+for (const [what, listed, want] of [
+  ["declares membership", { membership: { type: "string" } }, "own"],
+  ["does not declare it", {}, undefined],
+])
+  test(`the search ${what}: the records are asked for accordingly`, async (t) => {
+    const { b, fake } = await up(t);
+    const properties = { realm: { type: "string" }, ...listed };
+    fake.state.tools = [{ name: "iskron_search", inputSchema: { type: "object", properties } }];
+    assert.ok((await b.call("tools/list")).result);
+    assert.match(textOf(await stand(b, SEAT)), /Читай граф до кода/);
+    const asked = fake.state.calls
+      .map((c) => c.arguments)
+      .filter((a) => a.attrs_filter === "slice:agents" && a.context_holon);
+    assert.ok(asked.length);
+    for (const a of asked) assert.equal(a.membership, want);
+  });
+
 test("a collapse seen by the fill begins the count anew: the stage stops again", async (t) => {
   const { b } = await up(t, { client: OPENCODE, caps: KEPT });
   await stand(b, SEAT);
