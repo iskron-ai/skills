@@ -189,6 +189,14 @@ if (argv[0] === "--worker") {
     "Cannot connect to BB server. Ensure it is running and BB_SERVER_URL is correct.: fetch failed: connect ECONNREFUSED 127.0.0.1:45999\n",
   );
   process.exit(1);
+} else if (control.bb === "hangup" && argv[1] === "tell") {
+  // The connection broke with no answer: the word may have been taken (the shape is derived from
+  // Node's fetch, not observed on bb).
+  recordCall({ cmd: "thread tell", id: argv[2], hangup: true });
+  process.stderr.write(
+    "Cannot connect to BB server. Ensure it is running and BB_SERVER_URL is correct.: fetch failed: other side closed\n",
+  );
+  process.exit(1);
 } else if (argv[0] === "project" && argv[1] === "list") {
   const source = process.env.FAKE_BB_SOURCE;
   const repoUrl = process.env.FAKE_BB_REPO_URL || "https://github.com/probe/one.git";

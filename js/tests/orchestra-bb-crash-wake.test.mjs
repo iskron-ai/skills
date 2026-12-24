@@ -44,3 +44,16 @@ test("bb away: a thread bb no longer knows ends the run at once, as before", asy
   const r = await o.until(1, (x) => x.state === "ended", 30_000);
   assert.match(r.why ?? "", /wake_failed_bb_tell_1/, JSON.stringify(r));
 });
+
+test("bb hangs up on the tell: the word may have gone — an attempt, neither unreachable nor a refusal", async (t) => {
+  const { o, seat, held, said } = await raised(t);
+  o.set({ bb: "hangup" });
+  await o.fake.control({
+    ws_say: { name: seat.name, text: "a word into a broken answer", id: "w-e4" },
+  });
+  await said(/invite 1: dormant_woken_seat_1, bb_tell_lost/);
+  const r = o.run(1);
+  assert.equal(r.state, "dormant", "one lost answer does not end the run");
+  assert.equal(r.dormant.wake_fails?.count, 1, "it is counted: the retries are bounded");
+  assert.equal(held(), 1, "the park holds the seat's socket");
+});
