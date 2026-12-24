@@ -668,6 +668,15 @@ export async function startFakeNks(opts = {}) {
       // covered entry's number, or the former one when nothing new; entries carry the case's
       // own numbers as `id` (#10995).
       const since = Number(u.searchParams.get("since") ?? 0) || 0;
+      // st.fullHistoryRefuse — разовый сбой чтения истории у ворот: n-е по счёту полное чтение
+      // (since=0) отвечает 503 и гасит счётчик (probe: orchestra-dsh-wake-reads, #14860).
+      if (!since && st.fullHistoryRefuse > 0) {
+        st.fullHistoryRefuse--;
+        if (st.fullHistoryRefuse === 0) {
+          st.fullHistoryRefuse = -1;
+          return json(res, 503, { error: "unavailable" });
+        }
+      }
       const limit = Math.min(Number(u.searchParams.get("limit")) || 200, 200);
       const items = room.entries.filter((entry) => Number(entry.id) > since).slice(0, limit);
       const cursor = items.length ? Number(items[items.length - 1].id) : since;
