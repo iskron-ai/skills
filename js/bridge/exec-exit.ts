@@ -102,11 +102,15 @@ export async function observeExec(
     await foreignStops(authDir, base, token, latest);
     writeRuns(authDir, latest);
     await settle();
+    const beforeExit = readRuns(authDir);
     await finishExits(authDir, base, token, boundary);
     // Ended rows whose seat is still ours: the one own revoke (orchestra-own-revoke.ts, #12941).
     const ended = readRuns(authDir);
     const records = holdSnapshot();
-    for (const r of Object.values(ended)) {
+    for (const [key, r] of Object.entries(ended)) {
+      // A retry laid by finishExits waits for the next pass, rather than retrying the same
+      // uncertain event twice in one observer pass (#14726).
+      if (r.own_revoke === "due" && beforeExit[key]?.own_revoke !== "due") continue;
       retryOldHold(r, handEnd(r), records);
       if (await revokeDue(base, token, r, records)) writeRuns(authDir, ended);
     }

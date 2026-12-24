@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { readArgs, setConfig } from "../bridge/config.ts";
 import { observeExec } from "../bridge/exec-exit.ts";
 import { execPending } from "../bridge/exec-pending.ts";
-import { keyOf } from "../bridge/holdrecord.ts";
+import { HOLD_RECORD_MAX_AGE_MS, keyOf } from "../bridge/holdrecord.ts";
 import { endHold, retryOldHold } from "../bridge/orchestra-hold-end.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 import { holdFilePathOf, socketPathOf } from "../shared/standings.ts";
@@ -35,6 +35,39 @@ test("ended seat: named vest and erase only its record", async (t) => {
   assert.equal(readRuns(x.f.auth).own.own_revoke, "revoked");
   assert.equal(existsSync(x.path), false);
 });
+
+test("review: temporary 503 retries the vest on the next pass", async (t) => {
+  const x = await setup(t, { eventResponse: { ended: [SEAT], waiting: [] } });
+  const original = globalThis.fetch;
+  let events = 0;
+  globalThis.fetch = async (url, options) => {
+    if (String(url).endsWith("/event") && ++events === 1)
+      return new Response("{}", { status: 503 });
+    return original(url, options);
+  };
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  await x.pass();
+  assert.equal(readRuns(x.f.auth).own.own_revoke, "due");
+  await x.pass();
+  assert.equal(readRuns(x.f.auth).own.own_revoke, "revoked");
+  assert.equal(events, 2);
+});
+
+for (const at of ["old", "missing"]) {
+  test(`unknown event on ${at} hold is not retried`, async (t) => {
+    const x = await setup(t);
+    if (at === "old") x.record.at = Date.now() - HOLD_RECORD_MAX_AGE_MS - 1;
+    else delete x.record.at;
+    const original = globalThis.fetch;
+    globalThis.fetch = async () => new Response("{}", { status: 503 });
+    t.after(() => {
+      globalThis.fetch = original;
+    });
+    assert.equal(await endHold(x.f.row, () => [x.record]), "hold_end_unknown");
+  });
+}
 
 test("waiting retains the record", async (t) => {
   const x = await setup(t);

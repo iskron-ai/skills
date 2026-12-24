@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { stepDormant } from "../bridge/orchestra-dsh-dormant.ts";
+import { goDormant, stepDormant } from "../bridge/orchestra-dsh-dormant.ts";
 import { endCause } from "../bridge/orchestra-run-end.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 
@@ -178,7 +178,14 @@ async function scene(
         return "woken";
       },
     );
-  return { r, step, full: () => full, wakes: () => wakes, dir };
+  return {
+    r,
+    step,
+    full: () => full,
+    wakes: () => wakes,
+    dir,
+    base: `http://127.0.0.1:${server.address().port}`,
+  };
 }
 
 for (const verdict of ["partial", "ok"]) {
@@ -264,3 +271,57 @@ test("case-led dsh is not ended by loss of share", async (t) => {
   assert.equal(s.r.state, "dormant");
   assert.equal(s.full(), 0);
 });
+
+test("review: another live case holds the run until rooms falls to one", async (t) => {
+  const s = await scene(t, {
+    carrier: "oc",
+    rooms: 2,
+    entries: [line(10, "seat"), line(11, "other", "ok")],
+  });
+  await s.step();
+  assert.equal(s.r.state, "dormant");
+  assert.equal(s.r.dormant.cursor, 10);
+  assert.equal(s.full(), 0);
+  s.r.rooms = 1;
+  writeRuns(s.dir, { k: s.r });
+  await s.step();
+  assert.equal(s.r.state, "ended");
+  assert.equal(s.r.why, "dormant_no_open_share");
+});
+
+test("another case holds cursor without hiding a later waking word", async (t) => {
+  const entries = [line(10, "seat"), line(11, "other", "ok")];
+  const s = await scene(t, { carrier: "oc", rooms: 2, entries });
+  await s.step();
+  assert.equal(s.r.dormant.cursor, 10);
+  entries.push(said(12, "seat"));
+  await s.step();
+  assert.equal(s.wakes(), 1);
+  assert.equal(s.full(), 0);
+});
+
+test("pending share without work in calling case sleeps while another case holds the seat", async (t) => {
+  const s = await scene(t, {
+    carrier: "oc",
+    rooms: 2,
+    entries: [line(10, "seat"), line(11, "other", "ok")],
+  });
+  s.r.dormant.share_pending = true;
+  await s.step();
+  assert.equal(s.r.state, "dormant");
+  assert.match(s.r.share_judgment.why, /another case/);
+});
+
+for (const rooms of [1, 2]) {
+  test(`entering sleep without calling share, rooms=${rooms}`, async (t) => {
+    const s = await scene(t, {
+      carrier: "oc",
+      rooms,
+      entries: [line(10, "seat"), line(11, "other", "ok")],
+    });
+    s.r.state = "raised";
+    s.r.process_end = { kind: "exited", code: 0, at: "t", session: "s" };
+    assert.equal(await goDormant(s.base, "key", s.r), rooms === 2);
+    if (rooms === 2) assert.match(s.r.share_judgment.why, /another case/);
+  });
+}

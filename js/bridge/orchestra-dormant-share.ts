@@ -8,6 +8,25 @@ import { readRuns, type Run, runIdentity } from "./orchestra-runs.ts";
 export const pageConsumed = (entries: CaseEntry[], cursor: number): boolean =>
   cursor >= Math.max(0, ...entries.map((e) => e.n));
 
+/** A second case holds this seat even if the calling case has no share (#14725). */
+export const otherCases = (r: Run): boolean => (r.rooms ?? 0) > 1;
+
+export function judgeCallShare(
+  r: Run,
+  entries: CaseEntry[],
+  seats: string[],
+  karta?: string,
+): boolean {
+  const share = shareJudgment(entries, seats, karta);
+  if (!share.open && otherCases(r)) {
+    judgeShare(r, true, "the seat holds another case");
+    return true;
+  }
+  if (!share.open && !seats.length) judgeShare(r, "unknown", "the run's seat is not known");
+  else judgeShare(r, share.open, share.why);
+  return share.open;
+}
+
 /** A 409 standing_required under advance=false is an API defect, not an ordinary refusal. */
 export const readErrorWhy = (e: unknown): string =>
   (e as Error).message === "api_defect_standing_required"
@@ -22,9 +41,7 @@ export async function pendingDormantShare(base: string, token: string, r: Run): 
   else {
     const history = await readCaseHistory(base, token, r.room);
     const karta = history.entries.find((e) => e.n === r.invite)?.to_karta_node_id;
-    const share = shareJudgment(history.entries, sleep.seats ?? [], karta ?? sleep.karta);
-    judgeShare(r, share.open, share.why);
-    if (!share.open) {
+    if (!judgeCallShare(r, history.entries, sleep.seats ?? [], karta ?? sleep.karta)) {
       endWithoutShare(r);
       return false;
     }
@@ -58,6 +75,7 @@ export async function rejudgeDormantShare(
     latest.state !== "dormant" ||
     latest.foreign_stop ||
     r.foreign_stop ||
+    otherCases(latest) ||
     runIdentity(latest) !== runIdentity(r)
   )
     return "superseded";

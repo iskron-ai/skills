@@ -13,8 +13,10 @@ import { parkGone, parkToContinuation, seatWordsOf } from "./dshparkend.ts";
 import { continueOpenCode } from "./exec-continue.ts";
 import { archiveEndedBb, wakeBb } from "./orchestra-bb-proc.ts";
 import { type CaseEntry, readCaseHistory, readCaseStatus } from "./orchestra-case-read.ts";
-import { judgeShare, shareJudgment } from "./orchestra-case-share.ts";
+import { judgeShare } from "./orchestra-case-share.ts";
 import {
+  judgeCallShare,
+  otherCases,
   pageConsumed,
   pendingDormantShare,
   readErrorWhy,
@@ -166,11 +168,7 @@ export async function goDormant(
   if (caseLed(r)) judgeShare(r, true, "retired only by the platform's composition signal");
   else
     try {
-      const share = shareJudgment(read.entries, seats, karta ?? r.dormant?.karta);
-      // No seat of the run known: no line of it can be read — not «no line» (#12941).
-      if (!share.open && !seats.length) judgeShare(r, "unknown", "the run's seat is not known");
-      else judgeShare(r, share.open, share.why);
-      if (!share.open) return false;
+      if (!judgeCallShare(r, read.entries, seats, karta ?? r.dormant?.karta)) return false;
     } catch (e) {
       return sleepOnError(e);
     }
@@ -473,6 +471,7 @@ async function stepSleeps(
       continue;
     }
     if (!("cursor" in verdict)) continue;
+    if (!caseLed(r) && otherCases(r)) continue;
     if (
       !caseLed(r) &&
       verdict.cursor > (sleep.cursor ?? 0) &&

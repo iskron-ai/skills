@@ -3,7 +3,13 @@ import { channelTokenOf } from "../shared/api/channel.ts";
 import { channelSessionOf } from "./channelnamed.ts";
 import { reportEnd } from "./endreport.ts";
 import { localSocketPathOf } from "./hold.ts";
-import { dropOwnHoldRecord, type HoldRecord, holdRecordsWhere, keyOf } from "./holdrecord.ts";
+import {
+  dropOwnHoldRecord,
+  HOLD_RECORD_MAX_AGE_MS,
+  type HoldRecord,
+  holdRecordsWhere,
+  keyOf,
+} from "./holdrecord.ts";
 import type { Run } from "./orchestra-runs.ts";
 import { sameRealm } from "./realms.ts";
 import { localSocketAlive } from "./sweep.ts";
@@ -48,6 +54,12 @@ async function endReadableHold(r: Run, records?: () => HoldRecord[]): Promise<st
     return "revoked";
   }
   if (r.standing_id && result.waiting.includes(r.standing_id)) return "held_still_waiting";
+  if (
+    result.how === "unknown" &&
+    typeof rec.at === "number" &&
+    Date.now() - rec.at < HOLD_RECORD_MAX_AGE_MS
+  )
+    return "due";
   return result.how === "moved" ? "gone" : `hold_end_${result.how}`;
 }
 
