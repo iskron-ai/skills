@@ -14,6 +14,7 @@ import { addressedToMine } from "../shared/addressed.ts";
 import { setSectionsLayout } from "../shared/frame-format.ts";
 import { layoutText } from "../shared/frame-layout.ts";
 import { setLang } from "../shared/lang.ts";
+import { quiet } from "../shared/quietframe.ts";
 import { seenIds } from "../shared/seen.ts";
 import { staleBatch } from "../shared/stalebatch.ts";
 import { WakeFeed } from "../shared/wake.ts";
@@ -299,4 +300,102 @@ test("one case in two sections is named once; two cases keep their labels", () =
 test("no snapshot in any frame is said as unknown, a zero is not said", () => {
   assert.match(layoutText([word(48)]), /карточек к тебе без ответа: неизвестно/);
   assert.doesNotMatch(layoutText([{ ...word(48), my_open_cards: cards() }]), /карточек/);
+});
+
+// System wake-ups of one batch are one section under one head for all their fragments, each
+// fragment as it came — no «платформа — побудка» line before every one of them (#14710); a batch
+// of two graphs names both seats in the head, never the first one's alone, and tags the other
+// graph's fragments once (#14708).
+const OTHER_SEAT = {
+  realm: "@other/graph",
+  to_standing: "@tester:other",
+  to_standing_id: "id-other",
+  karta_seq: 4632,
+};
+const wake = (id, body, extra = {}) => ({
+  type: "message",
+  id,
+  origin: "platform",
+  provenance: { via: "platform" },
+  body,
+  to_standing: ME,
+  to_standing_id: ME_ID,
+  realm: MY_REALM,
+  karta_seq: MY_KARTA,
+  ...extra,
+});
+const inOrder = (text, parts) => {
+  const at = parts.map((p) => text.indexOf(p));
+  assert.ok(
+    at.every((x, i) => x >= 0 && (i === 0 || x > at[i - 1])),
+    `${at}\n${text}`,
+  );
+};
+
+test("three platform wake-ups of two graphs: one head with both seats, one platform line, fragments as they are", () => {
+  const text = layoutText([
+    wake("post-1", "ПОСТУ-1"),
+    wake("post-2", "ПОСТУ-2", OTHER_SEAT),
+    wake("tact-3", "ТАКТ-3", { ...OTHER_SEAT, provenance: { via: "platform", wake: "look_up" } }),
+  ]);
+  assert.ok(
+    text.startsWith(
+      `[iskron · ${MY_REALM} · ${ME} (#${MY_KARTA}); @other/graph · @tester:other (#4632)]\n`,
+    ),
+    text,
+  );
+  assert.equal(times(text, "[iskron · "), 1, text);
+  assert.equal(times(text, "🔔 Платформа — побудка"), 1, text);
+  assert.doesNotMatch(text, /платформа — побудка/, "no «who» line per fragment");
+  for (const p of ["ПОСТУ-1", "ПОСТУ-2", "ТАКТ-3"]) assert.equal(times(text, p), 1, text);
+  inOrder(text, ["🔔", "ПОСТУ-1", '(realm="@other/graph")', "ПОСТУ-2", "ТАКТ-3"]);
+  assert.equal(times(text, "@other/graph"), 2, "the head and one tag of its fragments");
+  assert.ok(!quiet(text), "a wake of the platform alone is addressed to the seat");
+});
+
+test("platform wake-ups of one graph: one platform line, no graph tag, before the case's records", () => {
+  const text = layoutText([wake("post-1", "ПОСТУ-1"), word(48), wake("post-2", "ПОСТУ-2")]);
+  assert.ok(text.startsWith(`[iskron · ${MY_REALM} · ${ME} (#${MY_KARTA})]\n`), text);
+  inOrder(text, ["🔔 Платформа — побудка", "ПОСТУ-1", "ПОСТУ-2", "📬", "слово 48"]);
+  assert.ok(!text.includes("realm="), text);
+  assert.equal(times(text, "🔔"), 1, text);
+});
+
+test("a life check and a stale wake-up keep their marks and advice under the one platform head", () => {
+  const life = wake("life-1", "8 ч нет твоего действия", {
+    provenance: { via: "platform", wake: "life_check", force: true },
+  });
+  const text = layoutText([life, wake("post-1", "ПОСТУ-1", { stale: true })]);
+  assert.equal(times(text, "🔔 Платформа — побудка"), 1, text);
+  inOrder(text, [
+    "8 ч нет твоего действия",
+    "Предупреждено место",
+    "Ответь действием",
+    "(лежалый)",
+    "ПОСТУ-1",
+  ]);
+  assert.ok(!text.includes("⚡"), "a platform's word is not a person's");
+  assert.ok(!quiet(text), "the life check wakes the seat");
+});
+
+test("wake-text of the built bridge: three gathered wakes of two graphs leave it as one layout", () => {
+  const tact = { ...OTHER_SEAT, provenance: { via: "platform", wake: "look_up" } };
+  const parts = [
+    wake("post-1", "ПОСТУ-1"),
+    wake("post-2", "ПОСТУ-2", OTHER_SEAT),
+    wake("tact-3", "ТАКТ-3", tact),
+  ].map((f) => line(f));
+  const r = spawnSync(process.execPath, [BUILT_BRIDGE, "wake-text", "--lang", "ru"], {
+    input: JSON.stringify(parts),
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(
+    r.stdout.startsWith(
+      `[iskron · ${MY_REALM} · ${ME} (#${MY_KARTA}); @other/graph · @tester:other (#4632)]\n\n🔔 Платформа — побудка\nПОСТУ-1\n(realm="@other/graph")\nПОСТУ-2\nТАКТ-3`,
+    ),
+    r.stdout,
+  );
+  assert.equal(times(r.stdout, "🔔"), 1, r.stdout);
+  assert.doesNotMatch(r.stdout, /платформа — побудка/, r.stdout);
 });
