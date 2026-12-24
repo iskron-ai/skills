@@ -195,6 +195,8 @@ export interface Run {
    * holding one binds it as `standing_id` (orchestra-headless-seat.ts); the rest are not ours. */
   seat_claims?: Record<string, { n?: number; rooms?: number; sat?: boolean; idle_due?: boolean }>;
   n?: number;
+  /** Last signal n whose parked empty-composition stop was refused (#14725). */
+  park_empty_refused_n?: number;
   rooms?: number;
   sat?: boolean;
   /** The platform's idle_due for this seat stands, not yet followed by any other signal (#6010). */

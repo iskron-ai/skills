@@ -11,6 +11,7 @@ import { readArgs, setConfig } from "../bridge/config.ts";
 import { observeExec } from "../bridge/exec-exit.ts";
 import { execPending } from "../bridge/exec-pending.ts";
 import { keyOf } from "../bridge/holdrecord.ts";
+import { endHold, retryOldHold } from "../bridge/orchestra-hold-end.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 import { holdFilePathOf, socketPathOf } from "../shared/standings.ts";
 import { api, crashed, SEAT } from "./own-end-kit.mjs";
@@ -183,4 +184,41 @@ test("person's end sends nothing", async (t) => {
   const x = await setup(t, {}, { foreign_stop: { id: "p1", state: "issued", at: "t" } });
   await x.pass();
   assert.equal(x.a.events.length + x.a.revokes.length + x.a.stops.length, 0);
+});
+
+test("malformed spawned pair does not hide a valid hold", async (t) => {
+  const x = await setup(t, { eventResponse: { ended: [SEAT], waiting: [] } });
+  for (const [i, spawned_for] of [{ invite: 1 }, { invite: 1, room: 12 }].entries()) {
+    writeFileSync(
+      holdFilePathOf(x.f.auth, `bad-${i}`),
+      JSON.stringify({ ...x.record, spawned_for }),
+    );
+  }
+  await x.pass();
+  assert.equal(readRuns(x.f.auth).own.own_revoke, "revoked");
+});
+
+test("unreadable hold and invalid URL stay local to the row", async (t) => {
+  const x = await setup(t);
+  const bad = { ...x.record, url: "not a url" };
+  assert.equal(await endHold(x.f.row, () => [bad]), "hold_unreadable");
+  assert.equal(
+    await endHold(x.f.row, () => {
+      throw new Error("unreadable");
+    }),
+    "hold_unreadable",
+  );
+  const old = { ...x.f.row, state: "ended", own_revoke: "no_seat_session" };
+  retryOldHold(old, false, () => {
+    throw new Error("unreadable");
+  });
+  assert.equal(old.own_revoke, "no_seat_session");
+  const good = { ...x.record, spawned_for: { ...x.record.spawned_for, invite: 2 } };
+  writeFileSync(x.path, JSON.stringify(bad));
+  writeFileSync(holdFilePathOf(x.f.auth, "good"), JSON.stringify(good));
+  x.f.runs.next = { ...x.f.row, invite: 2, tree: undefined, state: "ended", own_revoke: "due" };
+  writeRuns(x.f.auth, x.f.runs);
+  await x.pass();
+  assert.equal(readRuns(x.f.auth).own.own_revoke, "hold_unreadable");
+  assert.equal(readRuns(x.f.auth).next.own_revoke, "held_still_waiting");
 });

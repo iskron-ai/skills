@@ -17,14 +17,24 @@ export function holdSnapshot(): () => HoldRecord[] {
 export function holdOf(r: Run, records: () => HoldRecord[] = holdSnapshot()) {
   const found = records().filter(
     (h) =>
+      typeof h.realm === "string" &&
+      typeof h.spawned_for?.room === "string" &&
       sameRealm(h.realm, r.realm) &&
-      h.spawned_for?.room.toLowerCase() === r.room.toLowerCase() &&
+      h.spawned_for.room.toLowerCase() === r.room.toLowerCase() &&
       h.spawned_for?.invite === (r.pair ?? r.invite),
   );
   return found.length === 1 ? found[0] : null;
 }
 
 export async function endHold(r: Run, records?: () => HoldRecord[]): Promise<string> {
+  try {
+    return await endReadableHold(r, records);
+  } catch {
+    return "hold_unreadable";
+  }
+}
+
+async function endReadableHold(r: Run, records?: () => HoldRecord[]): Promise<string> {
   const rec = holdOf(r, records);
   if (!rec) return "no_seat_session";
   const key = rec.key ?? keyOf(rec.realm, rec.karta, rec.name);
@@ -52,7 +62,11 @@ export function retryOldHold(r: Run, hand: boolean, records: () => HoldRecord[])
     r.standing_id &&
     !hand
   ) {
-    const rec = holdOf(r, records);
-    if (rec && (rec.at == null || Date.now() - rec.at > RETURN_GRACE_MS)) r.own_revoke = "due";
+    try {
+      const rec = holdOf(r, records);
+      if (rec && (rec.at == null || Date.now() - rec.at > RETURN_GRACE_MS)) r.own_revoke = "due";
+    } catch {
+      // An unreadable snapshot must not prevent the rest of the pass (#14726).
+    }
   }
 }
