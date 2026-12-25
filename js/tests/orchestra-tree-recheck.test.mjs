@@ -53,17 +53,15 @@ test("tree recheck: a commit fast-forwarded into main lets the next look remove 
   assert.notEqual(r.why, "tree_commits_retained");
 });
 
-// A squash merge: another commit in main carries the same patch, the tree's own is no ancestor.
-// Saved means ancestry only — the squash stays kept, said, for the human to decide.
-test("tree recheck: a commit squashed into main keeps the tree, said", async (t) => {
+// A squash merge: every path changed since merge-base matches main byte-for-byte (#15067).
+test("tree recheck: a commit squashed into main removes the tree (#15067)", async (t) => {
   const f = await kept(t, "commit");
   command(f.source, "merge", "--squash", f.head);
   command(f.source, ...ID, "commit", "-m", "squashed (#1)");
   assert.throws(() => command(f.source, "merge-base", "--is-ancestor", f.head, "main"));
   const r = await tact(f, T0 + RECHECK_MS);
-  assert.equal(r.tree.state, "retained", JSON.stringify(r));
-  assert.equal(r.tree.why, "tree_commits_retained");
-  assert.equal(existsSync(join(f.tree, "work.txt")), true);
+  assert.equal(r.tree.state, "removed", JSON.stringify(r));
+  assert.equal(existsSync(f.tree), false);
 });
 
 // The review's counter-case: every ordinary commit's patch is in main, but a merge in the tree
