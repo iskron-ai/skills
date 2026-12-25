@@ -39,7 +39,10 @@ test("#14982: non-OpenCode BB spawn prompt passes explicit cwd and spawned_for",
     spawned.prompt.includes(JSON.stringify({ invite: 7, room: o.run(7).room })),
     spawned.prompt,
   );
-  assert.match(ORCHESTRA.en.bbStandBrief("/wt", 7, ROOM), /spawned_for=.*"invite":7/);
+  assert.match(
+    ORCHESTRA.en.bbStandBrief("/wt", JSON.stringify({ invite: 7, room: ROOM })),
+    /spawned_for=.*"invite":7/,
+  );
 });
 
 test("#14982: global Codex MCP from non-git cache dir resolves unique unseated codex BB run and worktree", (t) => {

@@ -76,7 +76,9 @@ export async function launchBb(
   const pair = { invite: run.invite, room: run.room, ...(home ? { karta: run.karta } : {}) };
   const w = words(ORCHESTRA);
   const standHint =
-    run.harness !== "opencode" ? ` ${w.bbStandBrief(run.worktree, run.invite, run.room)}` : "";
+    run.harness !== "opencode"
+      ? ` ${w.bbStandBrief(run.worktree, JSON.stringify({ invite: run.invite, room: run.room }))}`
+      : "";
   const brief = `${w.dshBrief(run.realm, run.karta, run.room, narrow)}${standHint} ${w.bbParentBrief()}`;
   const prompt =
     run.harness === "opencode"

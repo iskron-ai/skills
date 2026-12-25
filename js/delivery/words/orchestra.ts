@@ -92,7 +92,7 @@ export interface OrchestraWords {
   /** К брифу поднятого в bb (#14523): родительский тред — место в списке, не адресат. */
   bbParentBrief: () => string;
   /** К брифу поднятого в bb вне OpenCode (#14982): явные cwd и spawned_for для iskron_stand. */
-  bbStandBrief: (worktree: string, invite: number, room: string) => string;
+  bbStandBrief: (worktree: string, spawnedFor: string) => string;
   /** Бриф продолжения дремоты (#10995): слово в деле поднимает ту же сессию dsh. */
   dshContinue: (room: string, n: number, narrowMode?: NarrowBriefMode) => string;
   /** Бриф продолжения по слову месту (#13573): words — слов, пришедших запаркованному месту. */
@@ -257,8 +257,8 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       ),
     bbParentBrief: () =>
       "Связь с родительским тредом в BB нужна только для дерева в интерфейсе: отчёты и вопросы веди через своё дело Искрона, никогда через `bb thread tell`.",
-    bbStandBrief: (worktree, invite, room) =>
-      `При вызове ${tool("stand")} обязательно передай cwd=${JSON.stringify(worktree)} и spawned_for=${JSON.stringify({ invite, room })}.`,
+    bbStandBrief: (worktree, spawnedFor) =>
+      `При вызове ${tool("stand")} обязательно передай cwd=${JSON.stringify(worktree)} и spawned_for=${spawnedFor}.`,
     dshContinue: (room, n, narrowMode) =>
       SENT_RU(
         narrowMode === "oracle_collab"
@@ -419,8 +419,8 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       ),
     bbParentBrief: () =>
       "The parent thread link in BB is only for the tree in its interface: reports and questions go through your Iskron case, never through `bb thread tell`.",
-    bbStandBrief: (worktree, invite, room) =>
-      `When calling ${tool("stand")}, pass cwd=${JSON.stringify(worktree)} and spawned_for=${JSON.stringify({ invite, room })}.`,
+    bbStandBrief: (worktree, spawnedFor) =>
+      `When calling ${tool("stand")}, pass cwd=${JSON.stringify(worktree)} and spawned_for=${spawnedFor}.`,
     dshContinue: (room, n, narrowMode) =>
       SENT_EN(
         narrowMode === "oracle_collab"
