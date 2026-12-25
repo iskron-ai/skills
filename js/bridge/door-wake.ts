@@ -29,9 +29,7 @@ export const unregisterDoor = (d: LiveDoor): void => {
 export function sendWakeToSeat(standingId: string, text: string): boolean {
   for (const [d, scope] of liveDoors) {
     if (d.closed || d.standingId !== standingId) continue;
-    const frame = { type: "message", text };
-    const raw = JSON.stringify(frame);
-    const ev: ChannelEvent = { kind: "frame", key: d.key, raw, frame, text };
+    const ev: ChannelEvent = { kind: "frame", key: d.key, raw: text, text };
     const hasLocal = d.readyClients() > 0 || d.taps.size > 0;
     const hasNotify = runIn(scope, () => hasSessionOutput());
     if (!hasLocal && !hasNotify) continue;

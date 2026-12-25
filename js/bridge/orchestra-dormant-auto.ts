@@ -133,7 +133,10 @@ export async function escalateUnfinished(
           client_id: stalledClientId(r, u.key),
           body: words(ORCHESTRA_AUTO).stalledSignal(u.key, MAX_UNFINISHED_RETRIES).slice(0, 600),
         },
-        { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) },
+        {
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          signal: AbortSignal.timeout(10_000),
+        },
       );
       if (!res.ok) return false;
     } catch {

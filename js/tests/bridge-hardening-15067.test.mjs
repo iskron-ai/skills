@@ -558,8 +558,36 @@ test("sendWakeToSeat and deliverAliveWake deliver raw+text via notifications/mes
     const rpc = JSON.parse(chunks[0]);
     assert.equal(rpc.method, "notifications/message");
     assert.equal(rpc.params.data.kind, "frame");
+    assert.equal(rpc.params.data.frame, undefined);
     assert.match(rpc.params.data.raw, /k1/);
-    assert.match(JSON.parse(rpc.params.data.raw).text, /k1/);
+    assert.equal(rpc.params.data.raw, rpc.params.data.text);
+
+    // End-to-end OpenCode channel delivery probe: notifications/message -> setupChannel.onEvent -> session.prompt
+    const { setupChannel } = await import("../opencode/channel.ts");
+    const prompts = [];
+    const ch = setupChannel(
+      {
+        session: {
+          get: async ({ sessionID }) => ({ id: sessionID }),
+          prompt: async (p) => {
+            prompts.push({ id: p.sessionID, text: p.text });
+            return {};
+          },
+        },
+        directory: "/tmp",
+      },
+      () => {},
+      () => "ses-A",
+    );
+    try {
+      ch.onEvent("ses-A", rpc.params);
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(prompts.length, 1);
+      assert.match(prompts[0].text, /k1/);
+      assert.doesNotMatch(prompts[0].text, /^\[iskron\] \?$/);
+    } finally {
+      ch.stop();
+    }
   } finally {
     unregisterDoor(attachingOnlyDoor);
     unregisterDoor(notifyDoor);
@@ -571,7 +599,13 @@ test("sendWakeToSeat and deliverAliveWake deliver raw+text via notifications/mes
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
-      entries.push({ url: req.url, body: JSON.parse(body || "{}") });
+      const ct = String(req.headers["content-type"] ?? "");
+      if (!ct.toLowerCase().includes("application/json")) {
+        res.writeHead(415, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "unsupported_media_type" }));
+        return;
+      }
+      entries.push({ url: req.url, ct, body: JSON.parse(body || "{}") });
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify({ ok: status < 300 }));
     });
