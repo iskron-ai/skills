@@ -7,6 +7,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { BUILT_CHANNEL } from "./built.mjs";
 import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
 
 // graph @nks/nks-dev #13357 v10 — producer declaration artifact v0.73.
@@ -19,6 +20,8 @@ test("producer declaration bytes stay pinned", () => {
 });
 
 test("local dev engine uses createModelPort + createOracleEngine, callerStanding/showRefs, RoutingReceipt, mind fence, cancellation, and never delegates (#13312, #14980)", async (t) => {
+  if (BUILT_CHANNEL === "release")
+    return t.skip("dev-only local oracle delegation is stripped in release build (#14980)");
   const dir = mkdtempSync(join(tmpdir(), "oracle-engine-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, ".iskron.yaml"), "graph: r5\nholon: 1506\nagent_role: 931\n");

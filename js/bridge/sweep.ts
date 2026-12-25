@@ -115,6 +115,17 @@ export function sweepStale(authDir: string, mine: string): void {
       unlinkSync(join(dir, f));
     } catch {}
   }
+  // Root authDir GC: stale opencode marker files past 7 days (#15067).
+  const OPENCODE_MARKER_RE = /^opencode-(?:ended|stopped|lost|stopped-input)\..+\.json$/;
+  try {
+    for (const f of readdirSync(authDir)) {
+      if (!OPENCODE_MARKER_RE.test(f)) continue;
+      const p = join(authDir, f);
+      try {
+        if (now - statSync(p).mtimeMs > SEEN_FILE_MAX_AGE_MS) unlinkSync(p);
+      } catch {}
+    }
+  } catch {}
   if (process.platform === "win32") return;
   for (const f of entries) {
     if (!f.endsWith(".key")) continue;

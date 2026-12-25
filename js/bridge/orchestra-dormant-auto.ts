@@ -1,6 +1,13 @@
 // Unfinished-turn auto-continuation and local due-alarm state for dormant runs (#15067).
+import { createHash } from "node:crypto";
+
 import { caseRealm } from "../delivery/case-label.ts";
+import { ORCHESTRA_AUTO } from "../delivery/words/orchestra-auto.ts";
+import { caseSay } from "../shared/api/cases.ts";
+import { channelTokenOf } from "../shared/api/channel.ts";
+import { words } from "../shared/lang.ts";
 import { sendWakeToSeat } from "./door-wake.ts";
+import type { HoldRecord } from "./holdrecord.ts";
 import { seatLives } from "./orchestra-bb-idle.ts";
 import type { CaseEntry } from "./orchestra-case-read.ts";
 import {
@@ -10,9 +17,11 @@ import {
   rejudgeDormantShare,
 } from "./orchestra-dormant-share.ts";
 import { caseLed } from "./orchestra-dsh-cases.ts";
+import { holdOf } from "./orchestra-hold-end.ts";
 import { refuseCall } from "./orchestra-refuse-post.ts";
 import { runBriefMode } from "./orchestra-run-mode.ts";
 import type { Run } from "./orchestra-run-types.ts";
+import { runIdentity } from "./orchestra-runs-delta.ts";
 import { MAX_UNFINISHED_RETRIES, type Wake, wakeBrief } from "./orchestra-wake-word.ts";
 
 export async function rejudgeUnfinished(p: {
@@ -92,12 +101,45 @@ export function dormantAutoFields(
   };
 }
 
-export async function escalateUnfinished(base: string, token: string, r: Run): Promise<boolean> {
+function stalledClientId(r: Run, key: string): string {
+  const h = createHash("sha256")
+    .update(`${runIdentity(r)}|unfinished_turn_stalled|${key}`)
+    .digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+export async function escalateUnfinished(
+  base: string,
+  token: string,
+  r: Run,
+  records?: () => HoldRecord[],
+): Promise<boolean> {
   const u = r.dormant?.unfinished;
   if (!r.dormant || !u || u.escalated || u.retries < MAX_UNFINISHED_RETRIES) return false;
-  // Never call invites/refuse on a seated run (it cancels the take); only for unseated runs,
-  // and only mark escalated once the API confirms told/already (never on 409/503/unreached, #15067).
-  if (!r.standing_id && base && token) {
+  if (!base || !token) return false;
+  if (r.standing_id) {
+    // Post-join stall signal attested by the seat's channel secret, idempotent by client_id (#15067).
+    const rec = holdOf(r, records);
+    const secret = rec ? channelTokenOf(rec.url) : null;
+    if (!secret) return false;
+    try {
+      const res = await caseSay(
+        base,
+        r.room,
+        {
+          kind: "said",
+          standing_secret: secret,
+          from_standing_id: r.standing_id,
+          client_id: stalledClientId(r, u.key),
+          body: words(ORCHESTRA_AUTO).stalledSignal(u.key, MAX_UNFINISHED_RETRIES).slice(0, 600),
+        },
+        { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) },
+      );
+      if (!res.ok) return false;
+    } catch {
+      return false;
+    }
+  } else {
     const got = await refuseCall(base, token)(r.realm, r.room, r.invite, "unfinished_turn_stalled");
     if (got.fate !== "told") return false;
   }
