@@ -217,6 +217,7 @@ test("localOracleReply passes tier=person only for root mind with this turn's pe
     export const TACT_PROMPT_CATALOG = { ru: { locale: "ru" }, en: { locale: "en" } };
     export const createGraphPort = (raw) => raw;
     export const createOverlayGraphPort = (base) => base;
+    export const createModelPort = () => ({ async generate() { return { text: "{}", model: "stub", usage: {} }; } });
     export function createOracleEngine({ graph }) {
       return {
         routes: ["locator", "assert"],

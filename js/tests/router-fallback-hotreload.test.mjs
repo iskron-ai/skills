@@ -173,15 +173,6 @@ test("decisionCandidates places pinned ISKRON_ORACLE_MODEL_DECISION first while 
   assert.ok(!unpinned.includes("@z.ai/glm-5.3-flash"));
   assert.ok(!unpinned.includes("@justprosh/claude-sonnet-5-5"));
 
-  const withExplicitSlot = runIn(unpinnedScope, () =>
-    decisionCandidates(catalog, {
-      primary: null,
-      backup: "@justprosh/claude-sonnet-5-5",
-    }),
-  );
-  assert.deepEqual(withExplicitSlot.slice(0, 2), ["qwen3.7-flash", "@justprosh/claude-sonnet-5-5"]);
-  assert.ok(!withExplicitSlot.includes("@z.ai/glm-5.3-flash"));
-
   const pinnedScope = newScope(
     "router-pinned",
     {

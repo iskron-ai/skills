@@ -23,7 +23,7 @@
 
 Область `models` (`/models/v1`):
 
-- `models.ts` — прокси моделей и рабочие настройки Спутника (#1772, #12953, #13171): `GET /models/v1/models` (`listModels` → `ModelsList`), `POST /models/v1/chat/completions` (`completeChat` → `ChatCompletion`), `GET /models/v1/me/companion` (`myCompanion` → `CompanionProfile`).
+- `models.ts` — прокси моделей и `flow_mode` Спутника (#1772, #12953, #13171, #14980): `GET /models/v1/models` (`listModels` → `ModelsList`), `POST /models/v1/chat/completions` (`completeChat` → `ChatCompletion`), `GET /models/v1/me/companion` (`myCompanion` → `CompanionProfile`, только `flow_mode`, без слотов и моделей).
 
 Область `people` (`/people/v1`):
 
