@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { rmSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { DEATH_MS, delay, journalOf, textOf, waitFor } from "./lifeend-kit.mjs";
+import { daemonPids, DEATH_MS, delay, journalOf, textOf, waitFor } from "./lifeend-kit.mjs";
 import { converse, writeRunRow } from "./seat-conversation-kit.mjs";
 import { status } from "./status-kit.mjs";
 
@@ -160,3 +160,60 @@ for (const [label, session] of [
       },
     );
   });
+
+test("after a daemon restart a neighbour keeps calling into the seat's graph without refusal (#14972)", async () => {
+  await converse(async ({ dir, heard, held, kept, nameSession, open, say, standIn }) => {
+    const client = "opencode-iskron";
+    const holder = await open({ client });
+    await nameSession(holder, "ses-1");
+    assert.ok(!(await standIn(holder)).result?.isError);
+    const other = await kept({ client });
+    await nameSession(other, "ses-1");
+    const joined = await other.request("tools/call", {
+      name: "iskron_stand",
+      arguments: { realm: "nks-dev", karta: 931, name: "conv" },
+    });
+    assert.ok(!joined.result?.isError, textOf(joined));
+    assert.ok(
+      other.notifications.some(
+        (n) => n.params?.data?.kind === "held" && n.params?.data?.place?.name === "conv",
+      ),
+      "joinSeat emits held so lostplaces lifts any prior refusal",
+    );
+    const before = daemonPids(dir);
+    assert.ok(before.length >= 1, "daemon pid known");
+    for (const pid of before) process.kill(pid, "SIGKILL");
+    await waitFor("new daemon", () => {
+      const now = daemonPids(dir);
+      return now.length > 0 && now.some((p) => !before.includes(p));
+    });
+    const call = await other.request("tools/call", {
+      name: "iskron_channel",
+      arguments: { action: "list", realm: "nks-dev" },
+    });
+    assert.ok(!call.result?.isError, `neighbour refused after daemon change: ${textOf(call)}`);
+    assert.equal(held().length, 1, "holder still holds the single socket");
+    await say("still heard after daemon restart", "w-restart");
+    await waitFor("holder hears", () => heard(holder, "still heard after daemon restart") === 1);
+  });
+});
+
+test("keyed resume does not report an unrelated live role seat in skipped (#14972)", async () => {
+  await converse(async ({ key, kept, nameSession, open, standIn }) => {
+    const holder = await open();
+    await nameSession(holder, "ses-1");
+    assert.ok(!(await standIn(holder)).result?.isError);
+    const otherRole = await kept();
+    await nameSession(otherRole, "ses-1");
+    const r2 = await otherRole.request("tools/call", {
+      name: "iskron_stand",
+      arguments: { realm: "nks-dev", karta: 2270, name: "other-role" },
+    });
+    assert.ok(!r2.result?.isError, textOf(r2));
+    const probe = await kept();
+    await nameSession(probe, "ses-1");
+    const back = (await probe.request("iskron/resume", { key })).result;
+    assert.equal(back?.resumed, false, JSON.stringify(back));
+    assert.doesNotMatch(back?.word ?? "", /other-role/, `unrelated role leaked: ${back?.word}`);
+  });
+});
