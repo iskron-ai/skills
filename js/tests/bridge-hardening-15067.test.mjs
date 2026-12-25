@@ -958,6 +958,39 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
       realOcGone,
     );
     assert.equal(sent.length, 1);
+
+    // Negative guards for raised_auto (#15067, Astra [128]): foreign_stop, gone.gone, and out-of-boundary realm must not deliver
+    for (const [label, patch, goneArg, boundaryArg] of [
+      [
+        "foreign_stop",
+        { foreign_stop: { id: "ord-1", state: "stopped", at: new Date(t0).toISOString() } },
+        undefined,
+        undefined,
+      ],
+      ["gone", {}, { gone: true }, undefined],
+      ["boundary", {}, undefined, ["@other/realm"]],
+    ]) {
+      sent.length = 0;
+      const rn = mkOcRun({ due_at: due30, due_key: "X", raised_auto: true });
+      rn.state = "raised";
+      rn.exec = { ...rn.exec, server: "http://127.0.0.1:1" };
+      Object.assign(rn, patch);
+      const runsN = { kn: rn };
+      await stepDormant(
+        authDir,
+        base,
+        "tok",
+        runsN,
+        { entries: [] },
+        goneArg,
+        t0 + 64_000,
+        undefined,
+        boundaryArg,
+        realOcGone,
+      );
+      assert.equal(sent.length, 0, `${label} must block raised_auto delivery`);
+      assert.equal(rn.dormant.due_at, due30, `${label} must not consume due_at`);
+    }
   } finally {
     unregisterDoor(door);
     rmSync(authDir, { recursive: true, force: true });

@@ -231,12 +231,12 @@ async function stepSleeps(
 ): Promise<string[]> {
   const out: string[] = [];
   for (const [key, r] of Object.entries(runs)) {
+    if (boundary && !boundary.includes(r.realm)) continue;
+    if (gone?.gone) break;
     const raisedLine = auto.deliverRaisedAuto(authDir, r, now);
     if (raisedLine) out.push(w().leadRow(r.realm, r.room, r.invite, raisedLine));
     if (r.state !== "dormant" || (!r.dsh && !r.bb && r.harness !== "opencode") || !r.dormant)
       continue;
-    if (boundary && !boundary.includes(r.realm)) continue;
-    if (gone?.gone) break;
     // The sticky foreign stop ends the sleep before anything else: no read, no wake, no
     // window — the row ends by the field alone (#10995 review 5).
     if (r.foreign_stop) {

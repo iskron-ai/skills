@@ -244,6 +244,7 @@ export function deliverAliveWake(
 export function deliverRaisedAuto(authDir: string, r: Run, now = Date.now()): string | null {
   if (
     r.state !== "raised" ||
+    r.foreign_stop ||
     r.dsh ||
     r.bb ||
     r.harness !== "opencode" ||
