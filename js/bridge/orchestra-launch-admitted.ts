@@ -79,9 +79,10 @@ export async function launchAdmitted(
     }
     if (outcome === OUTSIDE_DEFAULT || outcome === AUTO_WITHDRAWN)
       return unlaunched(authDir, runs, key, outcome, undefined, false);
-    if (!run.exec) {
-      run.state = "ambiguity";
-      run.why = outcome;
+    if (!run.exec || run.state === "refused") return refuseRun(authDir, runs, key, outcome);
+    if (run.state === "ambiguity") {
+      run.launch_unclear = true;
+      run.why ??= outcome;
       writeRuns(authDir, runs);
     }
     return outcome;

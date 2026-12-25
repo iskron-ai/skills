@@ -22,9 +22,19 @@ import { freshLife } from "./orchestra-own-slept.ts";
 import type { LaunchPass, ReturnPass } from "./orchestra-pass.ts";
 import { homeLine, homeOf } from "./orchestra-raise-gates.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
+import { refuseRun } from "./orchestra-relaunch-refuse.ts";
 import { readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
 import { rememberRuns } from "./orchestra-runs-delta.ts";
 import { unlaunched } from "./orchestra-unlaunched.ts";
+
+function providerRefused(body: string): boolean {
+  try {
+    const reply = JSON.parse(body) as { ok?: boolean; error?: { code?: string }; thread?: unknown };
+    return reply.ok === false && !reply.thread && reply.error?.code === "unauthenticated";
+  } catch {
+    return false;
+  }
+}
 
 const STARTUP_GRACE_MS = 15_000;
 
@@ -145,6 +155,17 @@ export async function launchBb(
     writeRuns(authDir, targetRuns);
     syncCaller();
     return target.why;
+  }
+  if (
+    sameLaunch &&
+    typeof res.code === "number" &&
+    !target.bb?.thread &&
+    !Object.keys(target.seat_claims ?? {}).length &&
+    [res.out, res.err].some(providerRefused)
+  ) {
+    const why = await refuseRun(authDir, targetRuns, key, "bb_provider_unauthenticated");
+    syncCaller();
+    return why;
   }
   // No thread for certain: the CLI did not start, bb was not reached, or bb refused the request.
   const sure =

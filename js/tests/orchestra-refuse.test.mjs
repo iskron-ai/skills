@@ -290,3 +290,16 @@ test("a harness that did not rise after the take: its code is named in the case 
   await o.step();
   assert.equal(o.fake.state.refuses.length, 1, "never the same code twice");
 });
+
+test("failed BB turn before seat reports once even after cleanup, never for a seated run", async () => {
+  const { untold } = await import("../bridge/orchestra-refuse.ts");
+  const row = {
+    realm: REALM,
+    state: "ended",
+    bb: { exit: "1" },
+    end: { why: "bb_failed_error", at: new Date().toISOString() },
+  };
+  assert.equal(untold(row, [REALM]), "bb_failed_error");
+  assert.equal(untold({ ...row, standing_id: "s" }, [REALM]), null);
+  assert.equal(untold({ ...row, case_refused: "bb_failed_error" }, [REALM]), null);
+});

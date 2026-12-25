@@ -28,7 +28,7 @@ test("told once, again on a change, silent when empty or for the bridge's own ca
   await step();
   const [text] = told();
   assert.match(text, /one/);
-  assert.match(text, /orchestra status/);
+  assert.doesNotMatch(text, /orchestra status/);
   await step();
   assert.deepEqual(told(), []);
   m.setThread("two", child("two"));
@@ -40,4 +40,35 @@ test("told once, again on a change, silent when empty or for the bridge's own ca
   m.setThread("two", { archivedAt: "2026-01-01T00:00:00Z" });
   await step();
   assert.deepEqual(told(), []);
+});
+
+test("ambiguous launch and retry reach the caller before a seat exists", async (t) => {
+  const m = await machine(t, {});
+  const r = {
+    realm: "@a/b",
+    room: "r",
+    invite: 7,
+    karta: 5,
+    author: "@u:lead",
+    at: new Date().toISOString(),
+    state: "ambiguity",
+    launch_unclear: true,
+    why: "exec_terminal_create_unknown",
+  };
+  const lead = { pid: 1, seats: ["l"], addresses: [r.author] };
+  const { pulseOf } = await import("../bridge/orchestra-children.ts");
+  const step = async () => {
+    await stepChildren(m.dir, m.base, "key", { k: r }, [lead], [r.realm]);
+    return pulseOf(lead)[0];
+  };
+  assert.equal((await step())?.kind, "unclear");
+  Object.assign(r, {
+    state: "preparing",
+    launch_unclear: false,
+    relaunch: { fails: 1 },
+    why: "bb_spawn_failed_1",
+  });
+  assert.equal((await step())?.kind, "retry");
+  r.standing_id = "s";
+  assert.equal(await step(), undefined);
 });

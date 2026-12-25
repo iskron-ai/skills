@@ -432,3 +432,18 @@ for (const [what, fields, blocked] of ENDS)
     assert.doesNotMatch(r.out, blocked ? /launched/ : /seat_revoked/, r.out);
     assert.equal(o.launches().length, blocked ? 0 : 1);
   });
+
+test("only the stopping seat's later explicit invite can replace a stopped worker", () => {
+  const rows = entries("revoked");
+  rows[1].by_standing = other;
+  const call = rows[2];
+  call.author_standing_id = other;
+  const blocked = (e) => revokedForRole(rows, role, undefined, undefined, [], e).revoked;
+  assert.equal(blocked(call), false);
+  assert.equal(blocked({ ...call, n: 1 }), true);
+  assert.equal(blocked({ ...call, author_standing_id: null }), true);
+  assert.equal(blocked({ ...call, author_standing_id: stranger }), true);
+  assert.equal(blocked({ ...call, cause: "ownerless" }), true);
+  rows[1].by_standing = null;
+  assert.equal(blocked(call), true);
+});

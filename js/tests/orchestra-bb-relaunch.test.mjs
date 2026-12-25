@@ -216,3 +216,12 @@ test("bb repeat: a graph out of the boundary is not launched in; past the term t
   pastTerm(o);
   await withdrawn(o, "bb_spawn_failed_1");
 });
+
+test("provider rejected before spawn: immediate case refusal", async (t) => {
+  const o = await bb(t, { mapped: true });
+  o.set({ spawn: "auth" });
+  await o.queue([invite(1, CALL)]);
+  await o.step();
+  assert.deepEqual(o.reasons(), ["bb_provider_unauthenticated"]);
+  assert.equal(o.run(1).state, "refused");
+});
