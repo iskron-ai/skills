@@ -168,7 +168,7 @@ async function guardUnseatedBbCleanExit(
     const after = entries.filter((e) => e.n > r.invite);
     const joinedAt = new Map<string, number>();
     const leftAt = new Map<string, number>();
-    let roleActed = false;
+    const lastProgress = new Map<string, string | null>();
     for (const e of after) {
       const seat = e.author_standing_id;
       if (e.kind === "joined" && seat && (!invitedRole || e.author_karta_node_id === invitedRole))
@@ -176,14 +176,16 @@ async function guardUnseatedBbCleanExit(
       if (e.kind === "left" && e.reason === "leave" && seat)
         leftAt.set(seat, Math.max(leftAt.get(seat) ?? 0, e.n));
       if (
-        (e.kind === "answer" || (e.kind === "line" && e.verdict === "partial")) &&
+        e.kind === "progress" &&
+        e.key &&
         seat &&
         (!invitedRole || e.author_karta_node_id === invitedRole)
       )
-        roleActed = true;
+        lastProgress.set(e.key, e.verdict ?? null);
     }
     const stillIn = [...joinedAt.entries()].some(([seat, n]) => (leftAt.get(seat) ?? 0) < n);
-    if (stillIn || roleActed) {
+    const openPartial = [...lastProgress.values()].some((v) => v === "partial");
+    if (stillIn || openPartial) {
       r.state = "ambiguity";
       r.why = "bb_unseated_case_active";
       return "active";

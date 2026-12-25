@@ -193,7 +193,7 @@ export function writeRuns(authDir: string, runs: Record<string, Run>): void {
     lastPruned.set(authDir, now);
     if (!pruneTerminalRuns({ ...runs }, now)) return;
   }
-  let written: Record<string, Run> | null = null;
+  let didWrite = false;
   locked(file(authDir), (owned) => {
     const f = readFile(authDir);
     syncClosed(runs, f.runs);
@@ -201,10 +201,10 @@ export function writeRuns(authDir: string, runs: Record<string, Run>): void {
     const pruned = duePrune && pruneTerminalRuns(merged, now);
     if (duePrune) lastPruned.set(authDir, now);
     if (!dirty && !pruned) return;
-    written = merged;
+    didWrite = true;
     writeFile(authDir, { runs: merged, clones: f.clones }, owned);
   });
-  if (written) rememberRuns(authDir, written, true);
+  if (didWrite) rememberRuns(authDir, runs, true);
 }
 
 export const readClones = (authDir: string): Record<string, CloneRow> => readFile(authDir).clones;

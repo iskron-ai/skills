@@ -946,6 +946,19 @@ test("wakeOf does not mix external entry with auto reasons, and writeRuns preser
     const after = readRuns(dir);
     assert.ok(after["old-1"], "concurrent own_revoke=due row must not be pruned by stale snapshot");
     assert.equal(after["old-1"].own_revoke, "due");
+
+    // Astra [118] regression check: writeRuns(A) must refresh WeakMap baseline on A so runsDirty(A)
+    // becomes false and a subsequent no-op writeRuns(A) does not overwrite B's newer change.
+    const { runsDirty } = await import("../bridge/orchestra-runs-delta.ts");
+    const A = readRuns(dir);
+    A["old-1"].why = "first";
+    writeRuns(dir, A);
+    assert.equal(runsDirty(dir, A), false, "runsDirty(A) must be false after writeRuns(A)");
+    const B = readRuns(dir);
+    B["old-1"].why = "second";
+    writeRuns(dir, B);
+    writeRuns(dir, A);
+    assert.equal(readRuns(dir)["old-1"].why, "second", "no-op writeRuns(A) must not revert B");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

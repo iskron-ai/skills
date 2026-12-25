@@ -553,9 +553,28 @@ try {
       const l0 = standingsLog().length;
       K.child.kill("SIGKILL");
       await sleep(deathMs / 2);
-      check(!!seatId(await boardOf(), nameK), `end: before the death window (${deathMs} ms) the killed agent's seat stands`);
+      const kId = seatId(await boardOf(), nameK);
+      check(!!kId, `end: before the death window (${deathMs} ms) the killed agent's seat stands`);
       await sleep(deathMs / 2 + 20_000);
-      check(!seatId(await boardOf(), nameK), "end: after the death window the seat is gone");
+      const afterId = seatId(await boardOf(), nameK);
+      const dLog = daemonLog().slice(d0);
+      const reportLine = dLog
+        .split("\n")
+        .find(
+          (l) =>
+            /the end \((?:session_ended bridge_input_closed|process_died)\) reported by the socket's token: 200 /.test(l) &&
+            !!kId &&
+            l.includes(kId),
+        );
+      const reportedWaiting =
+        !!reportLine && new RegExp(`"waiting"\\s*:\\s*\\[[^\\]]*"${kId}"`).test(reportLine);
+      const reportedEnded =
+        !!reportLine && new RegExp(`"ended"\\s*:\\s*\\[[^\\]]*"${kId}"`).test(reportLine);
+      check(
+        (reportedWaiting && afterId === kId) || (reportedEnded && !afterId),
+        "end: after the death window the seat either waits (#12730 bridge_input_closed) or is ended (legacy API)",
+        `kId=${kId ?? "none"} afterId=${afterId ?? "none"} report=${reportLine?.slice(0, 180) ?? "none"}`,
+      );
       const died = daemonLog().slice(d0).split("\n").find((l) => /without an announced absence — closing its seats/.test(l));
       check(!!died, "end: the daemon closes it as a death (daemon.log)", died?.slice(0, 200) ?? "none");
       check(!standingsLog().slice(l0).split("\n").some((l) => l.includes(nameK) && / stopped /.test(l)), "end: no stop on a death (standings.log)");
