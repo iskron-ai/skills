@@ -139,6 +139,7 @@ var HINTS_KEY = `${PRODUCT}/hints`;
 var DONE_KEY = `${PRODUCT}/done`;
 var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 var COLLAB_KEY = `${PRODUCT}/collab`;
+var ORCHESTRA_HEADER = `X-${PRODUCT[0].toUpperCase()}${PRODUCT.slice(1)}-Orchestra`;
 
 // js/delivery/questions.ts
 var QUESTION_SCOPE = "repo";
@@ -369,7 +370,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.43.0";
+var VERSION = "8.44.0";
 
 // js/delivery/words/frame-text.ts
 function openCard(lang2, c) {

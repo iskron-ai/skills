@@ -117,6 +117,7 @@ var HINTS_KEY = `${PRODUCT}/hints`;
 var DONE_KEY = `${PRODUCT}/done`;
 var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 var COLLAB_KEY = `${PRODUCT}/collab`;
+var ORCHESTRA_HEADER = `X-${PRODUCT[0].toUpperCase()}${PRODUCT.slice(1)}-Orchestra`;
 
 // js/shared/agy-transcript.ts
 var STAND_TOOL = `${TOOL_PREFIX}stand`;
@@ -1425,7 +1426,7 @@ function sendHook(socketPath, cwd, build, req, timeoutMs) {
 }
 
 // js/delivery/version.ts
-var VERSION = "8.43.0";
+var VERSION = "8.44.0";
 
 // js/cli/agy-hook.ts
 var SOCKET_TIMEOUT_MS = Number(process.env[envName("AGY_HOOK_TIMEOUT_MS")]) || 300;

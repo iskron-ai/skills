@@ -151,6 +151,7 @@ var HINTS_KEY = `${PRODUCT}/hints`;
 var DONE_KEY = `${PRODUCT}/done`;
 var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 var COLLAB_KEY = `${PRODUCT}/collab`;
+var ORCHESTRA_HEADER = `X-${PRODUCT[0].toUpperCase()}${PRODUCT.slice(1)}-Orchestra`;
 var serverProtocol = {
   refusal: "iskron/refusal"
 };
@@ -411,7 +412,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.43.0";
+var VERSION = "8.44.0";
 
 // js/delivery/words/absorb.ts
 var ABSORB = {
@@ -5651,6 +5652,7 @@ function spawnReceipt(structured, expected, identity2) {
 // js/bridge/orchestra-runs.ts
 import {
   closeSync,
+  existsSync as existsSync6,
   fsyncSync,
   mkdirSync as mkdirSync7,
   openSync,
@@ -5735,6 +5737,8 @@ function readFile(authDir) {
   }
 }
 var readRuns = (authDir) => rememberRuns(authDir, readFile(authDir).runs);
+var RUN_RETENTION_MS = 7 * 24 * 60 * 60 * 1e3;
+var PRUNE_INTERVAL_MS = 5 * 6e4;
 
 // js/bridge/orchestra-bb-parents.ts
 var KEEP_MS = 7 * 24 * 60 * 6e4;
@@ -6636,6 +6640,107 @@ var Backlog = class {
   }
 };
 
+// js/bridge/endedseats.ts
+var KEEP_MS2 = 10 * 6e4;
+var J = scoped(() => ({ ended: /* @__PURE__ */ new Map() }));
+var endedSince = (id, since) => !!id && (J.ended.get(id) ?? -1) >= since;
+var C = scoped(() => ({ cut: /* @__PURE__ */ new Map() }));
+var WHOLE = "";
+var marked2 = (key3) => Date.now() - (C.cut.get(key3) ?? -KEEP_MS2) < KEEP_MS2;
+var isCut = (key3) => marked2(key3) || marked2(WHOLE);
+
+// js/bridge/ordergate.ts
+var G = scoped(() => ({
+  open: true,
+  /** each drop and hello begins an epoch: only the read of the latest one opens the gate */
+  epoch: 0,
+  held: [],
+  draining: false,
+  retry: null
+}));
+function closeOnDrop() {
+  G.epoch++;
+  G.open = false;
+}
+function cutFor(door, frame) {
+  if (frame?.type === "hello" || !(door.closed || isCut(door.key))) return false;
+  const id = typeof frame?.id === "string" ? frame.id : "?";
+  const why = door.closed ? "its seat is gone" : "its stop order is heard";
+  standingLog(`frame ${id} for ${door.key} not given: ${why}`);
+  return true;
+}
+function giveOut(door, frame, give, raws = [], batch = false) {
+  if (frame?.type === "hello") return false;
+  if (door && cutFor(door, frame)) return true;
+  if (G.draining || G.open && !G.held.length) return false;
+  G.held.push({ door, frame, give, raws, batch });
+  return true;
+}
+function spillHeld(put) {
+  let n = 0;
+  for (const h of G.held.splice(0)) {
+    if (h.door && (isCut(h.door.key) || h.door.closed && !h.door.handedOver)) continue;
+    for (const raw of h.raws) {
+      put(raw);
+      n++;
+    }
+  }
+  return n;
+}
+function heldIds() {
+  const ids = /* @__PURE__ */ new Set();
+  for (const h of G.held.filter((x) => x.batch))
+    for (const raw of h.raws) {
+      try {
+        const id = JSON.parse(raw).id;
+        if (typeof id === "string") ids.add(id);
+      } catch {
+      }
+    }
+  return ids;
+}
+function whenOrdersRead(then) {
+  if (G.draining || G.open && !G.held.length) return then();
+  G.held.unshift({ door: null, frame: null, give: then, raws: [], batch: false });
+}
+
+// js/bridge/doorout.ts
+function notify(level, data) {
+  emit({
+    jsonrpc: "2.0",
+    method: "notifications/message",
+    // A wake takes the session's missed hints open now (hints.ts).
+    params: { level, logger: LOGGERS.channel, data: stampHints(data) }
+  });
+}
+var keyed = (d, ev) => d === H.door ? ev : { ...ev, key: d.key };
+function frameEvent(raw, frame, seen2) {
+  return {
+    kind: "frame",
+    raw,
+    frame,
+    ...isGraphInbox(frame) ? { seen: seen2, marks: deliveryKeys(frame) } : {}
+  };
+}
+var batchOut = (d, marks, doors2) => (ev, carried) => {
+  const give = () => {
+    if (marks) for (const k of ev.marks ?? []) noteSeen(d.seenPath, k, d.seen);
+    if (doors2) d.broadcast(ev);
+    notify("info", keyed(d, ev));
+  };
+  const raws = ev.raw ? [ev.raw] : (carried ?? ev.frames ?? []).map((f) => JSON.stringify(f));
+  if (!giveOut(d, null, give, raws, true)) give();
+};
+
+// js/bridge/door-wake.ts
+var liveDoors = /* @__PURE__ */ new Map();
+var registerDoor = (d, scope) => {
+  liveDoors.set(d, scope);
+};
+var unregisterDoor = (d) => {
+  liveDoors.delete(d);
+};
+
 // js/bridge/doorfiles.ts
 import { lstatSync as lstatSync3, renameSync as renameSync6, unlinkSync as unlinkSync5, writeFileSync as writeFileSync12 } from "node:fs";
 function stampOf2(path2) {
@@ -7019,8 +7124,8 @@ var S3 = scoped(() => /* @__PURE__ */ new Map());
 function noteStoodAt(key3, at4) {
   if (typeof at4 === "number") S3.set(key3, at4);
 }
-var H = scoped(() => ({ session: null }));
-var sessionOfBridge = () => H.session ?? (envOf(HARNESS_SESSION_ENV)?.trim() || null);
+var H2 = scoped(() => ({ session: null }));
+var sessionOfBridge = () => H2.session ?? (envOf(HARNESS_SESSION_ENV)?.trim() || null);
 var STARTED = Date.now().toString(36);
 var channelSession = () => {
   const named3 = sessionOfBridge();
@@ -7054,7 +7159,7 @@ function writeHoldRecord(key3, rec7, paused = false, at4 = Date.now()) {
   if (CFG.satellite && !paused) return;
   try {
     const was = onDisk(key3);
-    const session = H.session ?? rec7.session ?? (was?.url === rec7.url ? was.session : void 0);
+    const session = H2.session ?? rec7.session ?? (was?.url === rec7.url ? was.session : void 0);
     const left2 = rec7.left ?? was?.left === true;
     writeOwned(
       holdFilePathFor(key3),
@@ -7124,70 +7229,6 @@ function dropHoldRecord(key3) {
     unlinkSync7(holdFilePathFor(key3));
   } catch {
   }
-}
-
-// js/bridge/endedseats.ts
-var KEEP_MS2 = 10 * 6e4;
-var J = scoped(() => ({ ended: /* @__PURE__ */ new Map() }));
-var endedSince = (id, since) => !!id && (J.ended.get(id) ?? -1) >= since;
-var C = scoped(() => ({ cut: /* @__PURE__ */ new Map() }));
-var WHOLE = "";
-var marked2 = (key3) => Date.now() - (C.cut.get(key3) ?? -KEEP_MS2) < KEEP_MS2;
-var isCut = (key3) => marked2(key3) || marked2(WHOLE);
-
-// js/bridge/ordergate.ts
-var G = scoped(() => ({
-  open: true,
-  /** each drop and hello begins an epoch: only the read of the latest one opens the gate */
-  epoch: 0,
-  held: [],
-  draining: false,
-  retry: null
-}));
-function closeOnDrop() {
-  G.epoch++;
-  G.open = false;
-}
-function cutFor(door, frame) {
-  if (frame?.type === "hello" || !(door.closed || isCut(door.key))) return false;
-  const id = typeof frame?.id === "string" ? frame.id : "?";
-  const why = door.closed ? "its seat is gone" : "its stop order is heard";
-  standingLog(`frame ${id} for ${door.key} not given: ${why}`);
-  return true;
-}
-function giveOut(door, frame, give, raws = [], batch = false) {
-  if (frame?.type === "hello") return false;
-  if (door && cutFor(door, frame)) return true;
-  if (G.draining || G.open && !G.held.length) return false;
-  G.held.push({ door, frame, give, raws, batch });
-  return true;
-}
-function spillHeld(put) {
-  let n = 0;
-  for (const h of G.held.splice(0)) {
-    if (h.door && (isCut(h.door.key) || h.door.closed && !h.door.handedOver)) continue;
-    for (const raw of h.raws) {
-      put(raw);
-      n++;
-    }
-  }
-  return n;
-}
-function heldIds() {
-  const ids = /* @__PURE__ */ new Set();
-  for (const h of G.held.filter((x) => x.batch))
-    for (const raw of h.raws) {
-      try {
-        const id = JSON.parse(raw).id;
-        if (typeof id === "string") ids.add(id);
-      } catch {
-      }
-    }
-  return ids;
-}
-function whenOrdersRead(then) {
-  if (G.draining || G.open && !G.held.length) return then();
-  G.held.unshift({ door: null, frame: null, give: then, raws: [], batch: false });
 }
 
 // js/bridge/humanwords.ts
@@ -7399,12 +7440,12 @@ var StaleBurst = class {
 };
 
 // js/bridge/sweep.ts
-import { existsSync as existsSync6, readdirSync as readdirSync3, readFileSync as readFileSync20, statSync as statSync7, unlinkSync as unlinkSync8 } from "node:fs";
+import { existsSync as existsSync7, readdirSync as readdirSync3, readFileSync as readFileSync20, statSync as statSync7, unlinkSync as unlinkSync8 } from "node:fs";
 import { connect as connectLocal } from "node:net";
 import { basename, join as join19 } from "node:path";
 function localSocketAlive(sock) {
   return new Promise((resolve12) => {
-    if (process.platform !== "win32" && !existsSync6(sock)) return resolve12(false);
+    if (process.platform !== "win32" && !existsSync7(sock)) return resolve12(false);
     const probe = connectLocal(sock);
     const done2 = (v) => {
       probe.destroy();
@@ -7418,58 +7459,90 @@ function localSocketAlive(sock) {
 var SEEN_FILE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1e3;
 function sweepStale(authDir, mine) {
   const dir = standingsDirOf(authDir);
-  if (!existsSync6(dir)) return;
+  if (!existsSync7(dir)) return;
+  let entries2;
+  try {
+    entries2 = readdirSync3(dir);
+  } catch {
+    return;
+  }
+  const entrySet = new Set(entries2);
+  const now2 = Date.now();
   const mineHash = basename(seenFilePathOf(authDir, mine), ".seen");
-  for (const f of readdirSync3(dir).filter((x) => x.endsWith(".seen"))) {
+  const hasKey = (keyHash) => entrySet.has(`${keyHash}.key`);
+  const hasHold = (keyHash) => entrySet.has(`${keyHash}.hold`);
+  const dropIfOlder = (f, maxAgeMs) => {
     const p = join19(dir, f);
-    const [keyHash, serverHash] = f.split(".");
-    if (keyHash === mineHash || existsSync6(join19(dir, `${keyHash}.key`))) continue;
     try {
-      if (serverHash === "seen" || Date.now() - statSync7(p).mtimeMs > SEEN_FILE_MAX_AGE_MS)
-        unlinkSync8(p);
+      if (now2 - statSync7(p).mtimeMs > maxAgeMs) unlinkSync8(p);
     } catch {
     }
+  };
+  for (const f of entries2) {
+    if (f.endsWith(".seen")) {
+      const [keyHash, serverHash] = f.split(".");
+      if (keyHash === mineHash || hasKey(keyHash)) continue;
+      const p = join19(dir, f);
+      try {
+        if (serverHash === "seen" || now2 - statSync7(p).mtimeMs > SEEN_FILE_MAX_AGE_MS) {
+          unlinkSync8(p);
+          entrySet.delete(f);
+        }
+      } catch {
+      }
+    } else if (f.endsWith(".seen.graph-retirements.json") || f.endsWith(".context-gate.json") || f.endsWith(".confirmed")) {
+      const keyHash = f.split(".")[0];
+      if (keyHash === mineHash || hasKey(keyHash)) continue;
+      dropIfOlder(f, SEEN_FILE_MAX_AGE_MS);
+    } else if (f.endsWith(".base")) {
+      const keyHash = basename(f, ".base");
+      if (keyHash === mineHash || hasKey(keyHash) || hasHold(keyHash)) continue;
+      dropIfOlder(f, SEEN_FILE_MAX_AGE_MS);
+    } else if (f.endsWith(".hints")) {
+      const keyHash = f.split(".")[0];
+      if (keyHash === mineHash || hasKey(keyHash) || hasHold(keyHash)) continue;
+      dropIfOlder(f, HOLD_RECORD_MAX_AGE_MS);
+    } else if (f.endsWith(".hold")) {
+      if (hasKey(basename(f, ".hold"))) continue;
+      try {
+        const rec7 = JSON.parse(readFileSync20(join19(dir, f), "utf8"));
+        if (typeof rec7.at !== "number" || now2 - rec7.at > HOLD_RECORD_MAX_AGE_MS)
+          unlinkSync8(join19(dir, f));
+      } catch {
+        try {
+          unlinkSync8(join19(dir, f));
+        } catch {
+        }
+      }
+    } else if (f.endsWith(".spool")) {
+      dropIfOlder(f, HOLD_RECORD_MAX_AGE_MS);
+    }
   }
-  for (const f of readdirSync3(dir).filter((x) => x.endsWith(".asks"))) {
+  for (const f of entries2) {
+    if (!f.endsWith(".asks")) continue;
     const keyHash = f.split(".")[0];
-    if (keyHash === mineHash || existsSync6(join19(dir, `${keyHash}.key`))) continue;
-    if (existsSync6(join19(dir, `${basename(f, ".asks")}.seen`))) continue;
+    if (keyHash === mineHash || hasKey(keyHash)) continue;
+    if (entrySet.has(`${basename(f, ".asks")}.seen`)) continue;
     try {
       unlinkSync8(join19(dir, f));
     } catch {
     }
   }
-  for (const f of readdirSync3(dir).filter((x) => x.endsWith(".seen.graph-retirements.json"))) {
-    const keyHash = f.split(".")[0];
-    if (keyHash === mineHash || existsSync6(join19(dir, `${keyHash}.key`))) continue;
-    try {
-      if (Date.now() - statSync7(join19(dir, f)).mtimeMs > SEEN_FILE_MAX_AGE_MS)
-        unlinkSync8(join19(dir, f));
-    } catch {
-    }
-  }
-  for (const f of readdirSync3(dir).filter((x) => x.endsWith(".hold"))) {
-    if (existsSync6(join19(dir, `${basename(f, ".hold")}.key`))) continue;
-    try {
-      const rec7 = JSON.parse(readFileSync20(join19(dir, f), "utf8"));
-      if (typeof rec7.at !== "number" || Date.now() - rec7.at > HOLD_RECORD_MAX_AGE_MS)
-        unlinkSync8(join19(dir, f));
-    } catch {
+  const OPENCODE_MARKER_RE = /^opencode-(?:ended|stopped|lost|stopped-input)\..+\.json$/;
+  try {
+    for (const f of readdirSync3(authDir)) {
+      if (!OPENCODE_MARKER_RE.test(f)) continue;
+      const p = join19(authDir, f);
       try {
-        unlinkSync8(join19(dir, f));
+        if (now2 - statSync7(p).mtimeMs > SEEN_FILE_MAX_AGE_MS) unlinkSync8(p);
       } catch {
       }
     }
-  }
-  for (const f of readdirSync3(dir).filter((x) => x.endsWith(".spool"))) {
-    try {
-      if (Date.now() - statSync7(join19(dir, f)).mtimeMs > HOLD_RECORD_MAX_AGE_MS)
-        unlinkSync8(join19(dir, f));
-    } catch {
-    }
+  } catch {
   }
   if (process.platform === "win32") return;
-  for (const f of readdirSync3(dir).filter((x) => x.endsWith(".key"))) {
+  for (const f of entries2) {
+    if (!f.endsWith(".key")) continue;
     const keyFile = join19(dir, f);
     let key3;
     try {
@@ -7487,7 +7560,7 @@ function sweepStale(authDir, mine) {
         }
       }
     };
-    if (!existsSync6(sock)) {
+    if (!existsSync7(sock)) {
       drop();
       continue;
     }
@@ -7614,6 +7687,8 @@ var Door = class {
       return !excluded.has(id) && !this.marks(id);
     });
   }
+  /** Connected local clients past the initial attach gate (#15067). */
+  readyClients = () => [...this.clients].filter((c) => !this.attaching.has(c)).length;
   broadcast(ev) {
     const out2 = stampHints(ev);
     for (const tap of this.taps) {
@@ -7673,6 +7748,7 @@ var Door = class {
       }
     }
     sweepStale(authDir, key3);
+    registerDoor(this, currentScope());
     this.stamps = { key: writeOwned(keyFilePathOf(authDir, key3), key3 + "\n"), sock: null };
     if (process.platform !== "win32") {
       try {
@@ -7781,14 +7857,11 @@ var Door = class {
     }
     return this.backlog.drop() + this.roomBatch.drop() + blocked;
   }
-  /**
-   * Close the door: clients, server, key and socket files. Idempotent. A seat's
-   * delivered memory stays: a new bridge gets the same queue again (#5831); sweep.ts
-   * removes old files by age.
-   */
+  /** Close the door: clients, server, key and socket files. Idempotent (#5831). */
   close() {
     this.flushBatches();
     this.closed = true;
+    unregisterDoor(this);
     this.stale.drop();
     for (const c of this.clients) {
       try {
@@ -7837,7 +7910,7 @@ var Door = class {
 };
 
 // js/bridge/holdstate.ts
-var H2 = scoped(() => ({
+var H = scoped(() => ({
   personSaidAt: null,
   /** session dir the place is taken from (stand cwd), kept in the hold record for cwd resume (resume.ts) */
   standCwd: null,
@@ -7891,17 +7964,17 @@ var H2 = scoped(() => ({
 }));
 var holderGenOf = (url) => url ? createHash6("sha256").update(url).digest("hex").slice(0, 16) : null;
 function noteTaken(a) {
-  if (!H2.taken || a.action !== "connect" && a.action !== "register") return;
+  if (!H.taken || a.action !== "connect" && a.action !== "register") return;
   const seat2 = {
     realm: String(a.realm ?? ""),
     karta: String(a.karta ?? ""),
     name: String(a.name ?? "")
   };
-  if (!H2.taken.some((s) => s.realm === seat2.realm && s.karta === seat2.karta && s.name === seat2.name))
-    H2.taken.push(seat2);
+  if (!H.taken.some((s) => s.realm === seat2.realm && s.karta === seat2.karta && s.name === seat2.name))
+    H.taken.push(seat2);
 }
-var stoppedDuring = (before) => H2.stopped.n !== before ? H2.stopped.text : null;
-var stoppedInMove = () => H2.moveSince !== null && stoppedDuring(H2.moveSince) !== null;
+var stoppedDuring = (before) => H.stopped.n !== before ? H.stopped.text : null;
+var stoppedInMove = () => H.moveSince !== null && stoppedDuring(H.moveSince) !== null;
 var E = {
   next: null,
   stop: null,
@@ -7913,16 +7986,16 @@ function whenEvicted(fn) {
   E.next = fn;
 }
 function drainWhenFree(drain2) {
-  if (H2.spoolHeld > 0) H2.spoolLater = drain2;
+  if (H.spoolHeld > 0) H.spoolLater = drain2;
   else drain2();
 }
 function liveWhenFree(judge) {
-  if (H2.spoolHeld === 0) return false;
-  H2.liveLater.push(judge);
+  if (H.spoolHeld === 0) return false;
+  H.liveLater.push(judge);
   return true;
 }
 var handingOver = null;
-var handoverReason = () => handingOver ?? H2.handingOver;
+var handoverReason = () => handingOver ?? H.handingOver;
 
 // js/bridge/hints.ts
 var WAIT_MS = Number(process.env[envName("BRIDGE_HINTS_WAIT_MS")]) || 3e5;
@@ -9386,10 +9459,20 @@ var refuseClaim = (text5) => {
   S9.refused = text5;
 };
 var targetOf = (a) => `${canonRealm(a.realm)}#${String(a.karta).replace(/^#/, "")}`;
+function realmMatchesRun(askRealm, runRealm) {
+  if (askRealm === void 0 || askRealm === null || String(askRealm).trim() === "") return true;
+  const cr = canonRealm(askRealm);
+  if (cr === "mind" && runRealm !== "mind") return false;
+  if (cr.startsWith("@") && cr !== runRealm) return false;
+  if (!cr.startsWith("@") && !/^r\d+$/i.test(cr) && !sameRealm2(askRealm, runRealm) && cr !== runRealm.split("/")[1])
+    return false;
+  return true;
+}
 function matchLiveBbRun(a) {
   if (CFG.satellite) return void 0;
   const thr = ownThread();
-  const cwd = typeof a.cwd === "string" && a.cwd ? a.cwd : sessionCwd();
+  const askedCwd = typeof a.cwd === "string" && a.cwd.trim() ? a.cwd.trim() : "";
+  const cwd = askedCwd || sessionCwd();
   if (!thr && !cwd) return void 0;
   let runs;
   try {
@@ -9398,18 +9481,13 @@ function matchLiveBbRun(a) {
     return void 0;
   }
   const candidates = Object.values(runs).filter(
-    (r2) => r2.bb !== void 0 && LIVE.includes(r2.state) && (thr && r2.bb.thread === thr || cwd && sameTreePath(cwd, r2.worktree))
+    (r) => r.bb !== void 0 && LIVE.includes(r.state) && (thr && r.bb.thread === thr || cwd && sameTreePath(cwd, r.worktree))
   );
-  if (candidates.length !== 1) return void 0;
-  const r = candidates[0];
-  if (a.realm !== void 0 && a.realm !== null && String(a.realm).trim() !== "") {
-    const cr = canonRealm(a.realm);
-    if (cr === "mind" && r.realm !== "mind") return void 0;
-    if (cr.startsWith("@") && cr !== r.realm) return void 0;
-    if (!cr.startsWith("@") && !/^r\d+$/i.test(cr) && !sameRealm2(a.realm, r.realm) && cr !== r.realm.split("/")[1])
-      return void 0;
+  if (candidates.length === 1) {
+    const r = candidates[0];
+    return realmMatchesRun(a.realm, r.realm) ? r : void 0;
   }
-  return r;
+  return void 0;
 }
 function bbLaunchBasis(a) {
   const r = matchLiveBbRun(a);
@@ -10001,7 +10079,7 @@ function withdraw(key3, mark) {
   if (at4 >= 0) taken.splice(at4, 1);
   return acceptedOf(key3);
 }
-function noteMarksPending(marks, why, key3 = H2.currentKey) {
+function noteMarksPending(marks, why, key3 = H.currentKey) {
   if (!key3 || !marks.length) return;
   let accepted = acceptedOf(key3);
   for (const mark of marks) accepted = withdraw(key3, mark);
@@ -10851,6 +10929,12 @@ function claimResult(a, reply, replay2 = false) {
   return m;
 }
 
+// js/bridge/orchestra-flag.ts
+var ORCHESTRA_ENV = envName("ORCHESTRA");
+
+// js/bridge/orchestra-auto.ts
+var AUTO_ENV = envName("ORCHESTRA_AUTO");
+
 // js/bridge/orderhalt.ts
 var HALT_WAIT_MS = Number(process.env[envName("ORDER_HALT_MS")]) || 2e4;
 var hookHalt = scoped(() => ({
@@ -10909,12 +10993,6 @@ var MAIN_SEAT = Object.freeze({ id: null, main: true });
 var resumeWords = new Proxy({}, {
   get: (_, k) => words(RESUME)[k]
 });
-
-// js/bridge/orchestra-flag.ts
-var ORCHESTRA_ENV = envName("ORCHESTRA");
-
-// js/bridge/orchestra-auto.ts
-var AUTO_ENV = envName("ORCHESTRA_AUTO");
 
 // js/bridge/seatorigin.ts
 import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
@@ -10976,6 +11054,17 @@ var N = scoped(() => ({ pending: null }));
 
 // js/bridge/conversationjoin.ts
 var J2 = scoped(() => ({ key: null }));
+
+// js/shared/api/places.ts
+var standing2 = (base, id) => `${areaRoot(base, "places")}/standings/${encodeURIComponent(id)}`;
+function standingViewOf(v) {
+  const x = rowOf(v);
+  if (typeof x?.id !== "string" || typeof x.status !== "string") return null;
+  return { id: x.id, status: x.status, model: typeof x.model === "string" ? x.model : null };
+}
+function patchStanding(base, id, body, init) {
+  return read(standing2(base, id), "PATCH", init, standingViewOf, body);
+}
 
 // js/bridge/dshparkhand.ts
 var handed = /* @__PURE__ */ new Map();
@@ -11088,17 +11177,14 @@ var TOUCH_MS = 60 * 6e4;
 // js/bridge/bbpark.ts
 var LOOK_MS = Number(process.env[envName("BB_LOOK_MS")]) || 10 * 6e4;
 var FIRST_LOOK_MS = Math.min(LOOK_MS, 3e4);
-
-// js/shared/api/places.ts
-var standing2 = (base, id) => `${areaRoot(base, "places")}/standings/${encodeURIComponent(id)}`;
-function standingViewOf(v) {
-  const x = rowOf(v);
-  if (typeof x?.id !== "string" || typeof x.status !== "string") return null;
-  return { id: x.id, status: x.status, model: typeof x.model === "string" ? x.model : null };
-}
-function patchStanding(base, id, body, init) {
-  return read(standing2(base, id), "PATCH", init, standingViewOf, body);
-}
+var PARK_EMPTY_TTL_MS = (() => {
+  const raw = process.env[envName("PARK_EMPTY_TTL_MS")];
+  if (raw !== void 0 && raw.trim() !== "") {
+    const n = Number(raw);
+    if (Number.isFinite(n) && n >= 0) return n;
+  }
+  return 30 * 6e4;
+})();
 
 // js/bridge/orchestra-hold-end.ts
 var RETURN_GRACE_MS = 5 * 6e4;
@@ -11139,7 +11225,7 @@ function holdLate(seat2, url, statusUrl2) {
       name: seat2.name ?? "",
       url,
       statusUrl: statusUrl2,
-      cwd: H2.standCwd ?? was?.cwd,
+      cwd: H.standCwd ?? was?.cwd,
       client: harnessName(),
       key: key3,
       left: false
@@ -11303,7 +11389,7 @@ async function patch(id, url, realm, model) {
 }
 async function drain(id, realm) {
   const s = seatOf2(id);
-  const url = H2.currentUrl;
+  const url = H.currentUrl;
   if (s.busy || !url) return;
   s.busy = true;
   try {
@@ -11461,7 +11547,7 @@ function absorbChannelReply(msg, reply) {
   );
   if (!late2) {
     const s = state.standing;
-    if (s && keyOf(s.realm, s.karta, s.name ?? "") !== H2.currentKey)
+    if (s && keyOf(s.realm, s.karta, s.name ?? "") !== H.currentKey)
       noteStoodAt(keyOf(s.realm, s.karta, s.name ?? ""), Date.now());
     holdStanding(url, statusUrl2);
   }
@@ -11641,13 +11727,13 @@ var RETRY_MS2 = 2e3;
 function announceEvicted(code, text5) {
   log(text5);
   const ev = { kind: "evicted", code, text: text5 };
-  H2.evictedEvent = ev;
+  H.evictedEvent = ev;
   broadcast(ev);
   notify("warning", ev);
 }
 async function takenBySession(key3, url) {
   const me = sessionOfBridge();
-  const ours = (r) => me ? r.session === me : !!r.session && r.client === harnessName() && sameDir(r.cwd, H2.standCwd ?? void 0);
+  const ours = (r) => me ? r.session === me : !!r.session && r.client === harnessName() && sameDir(r.cwd, H.standCwd ?? void 0);
   const changed = () => {
     const r = readHoldRecord(key3, true);
     return r && r.url !== url ? ours(r) : null;
@@ -11667,7 +11753,7 @@ async function standBeside(key3, s, name, beside, once = false) {
   for (; ; ) {
     if (!moved2 && !wasEvicted(s.realm, s.karta, name)) return null;
     try {
-      return await beside(s, H2.standCwd);
+      return await beside(s, H.standCwd);
     } catch (e) {
       moved2 ||= ledKey() !== key3;
       if (e instanceof UpstreamError && e.kind === "session" && !reopened) {
@@ -11690,7 +11776,7 @@ async function yieldPlace(key3, url, code) {
   const own = ownTaking(key3);
   if (own) {
     await own;
-    if (H2.currentUrl !== url) return;
+    if (H.currentUrl !== url) return;
   }
   const s = state.standing;
   const beside = B2.beside;
@@ -11714,7 +11800,7 @@ async function besideAndSay(key3, s, name, base, beside, extras3, once = false) 
   const others = [];
   if (r.ok)
     for (const x of extras3) {
-      const again = await beside(x, H2.standCwd).catch((e) => ({
+      const again = await beside(x, H.standCwd).catch((e) => ({
         ok: false,
         text: e instanceof Error ? e.message : String(e)
       }));
@@ -11868,34 +11954,6 @@ function stampOrigin(frame) {
   return { ...frame, origin: origin2, ...collabMark(collabOnly()) };
 }
 
-// js/bridge/doorout.ts
-function notify(level, data) {
-  emit({
-    jsonrpc: "2.0",
-    method: "notifications/message",
-    // A wake takes the session's missed hints open now (hints.ts).
-    params: { level, logger: LOGGERS.channel, data: stampHints(data) }
-  });
-}
-var keyed = (d, ev) => d === H2.door ? ev : { ...ev, key: d.key };
-function frameEvent(raw, frame, seen2) {
-  return {
-    kind: "frame",
-    raw,
-    frame,
-    ...isGraphInbox(frame) ? { seen: seen2, marks: deliveryKeys(frame) } : {}
-  };
-}
-var batchOut = (d, marks, doors2) => (ev, carried) => {
-  const give = () => {
-    if (marks) for (const k of ev.marks ?? []) noteSeen(d.seenPath, k, d.seen);
-    if (doors2) d.broadcast(ev);
-    notify("info", keyed(d, ev));
-  };
-  const raws = ev.raw ? [ev.raw] : (carried ?? ev.frames ?? []).map((f) => JSON.stringify(f));
-  if (!giveOut(d, null, give, raws, true)) give();
-};
-
 // js/bridge/frametypes.ts
 var PASSED_ON = /* @__PURE__ */ new Set(["message", "hello", "status", "life_check"]);
 function unknownType(frame) {
@@ -12007,71 +12065,71 @@ function keyFor() {
   const s = state.standing;
   return s ? keyOf(s.realm, s.karta, s.name ?? "") : ENV_KEY;
 }
-var channel = () => H2.currentUrl ? { url: H2.currentUrl, statusUrl: H2.currentStatusUrl, cwd: H2.standCwd } : null;
-var ledKey = () => H2.currentKey;
+var channel = () => H.currentUrl ? { url: H.currentUrl, statusUrl: H.currentStatusUrl, cwd: H.standCwd } : null;
+var ledKey = () => H.currentKey;
 var doorHooks = {
   onAttach: () => {
-    for (const fn of H2.attachHooks) fn();
+    for (const fn of H.attachHooks) fn();
   },
-  lateEvent: () => H2.evictedKey ? H2.evictedEvent : null,
+  lateEvent: () => H.evictedKey ? H.evictedEvent : null,
   onError: (text5) => {
     log(text5);
     notify("error", { kind: "note", text: text5 });
   }
 };
 var doors = () => [
-  ...H2.door ? [H2.door] : [],
+  ...H.door ? [H.door] : [],
   ...extraPlaces().map((p) => p.door)
 ];
 function isOwn(realm, karta, name) {
   const s = state.standing;
-  if (!H2.currentKey) return false;
+  if (!H.currentKey) return false;
   if (extraOf(realm, karta, name)) return true;
-  return !!s && (s.realm === realm || sameRealm2(s.realm, realm)) && String(s.karta) === String(karta) && (s.name ?? "") === name && H2.currentKey === keyFor();
+  return !!s && (s.realm === realm || sameRealm2(s.realm, realm)) && String(s.karta) === String(karta) && (s.name ?? "") === name && H.currentKey === keyFor();
 }
 function holdsStanding(realm, karta, name) {
-  return !!H2.holder?.alive && !H2.unheard && isOwn(realm, karta, name);
+  return !!H.holder?.alive && !H.unheard && isOwn(realm, karta, name);
 }
 function wasEvicted(realm, karta, name) {
-  return !!H2.evictedKey && H2.evictedKey === H2.currentKey && isOwn(realm, karta, name);
+  return !!H.evictedKey && H.evictedKey === H.currentKey && isOwn(realm, karta, name);
 }
 var heldPlaces = () => [
-  ...H2.door && state.standing ? [{ key: H2.door.key, realm: state.standing.realm, primary: true }] : [],
+  ...H.door && state.standing ? [{ key: H.door.key, realm: state.standing.realm, primary: true }] : [],
   ...extraPlaces().map((p) => ({ key: p.door.key, realm: p.standing.realm, primary: false }))
 ];
 var besideKeyIn = (realm) => extraIn(realm)?.door.key ?? null;
-var isParked = (realm, karta, name) => H2.parked && isOwn(realm, karta, name);
-var heldKey = (realm) => (realm ? besideKeyIn(realm) : null) ?? H2.currentKey;
+var isParked = (realm, karta, name) => H.parked && isOwn(realm, karta, name);
+var heldKey = (realm) => (realm ? besideKeyIn(realm) : null) ?? H.currentKey;
 function broadcast(ev) {
   for (const d of doors()) d.broadcast(ev);
 }
 function addPlace(s) {
   const ch = channel();
   const primary = state.standing;
-  if (!H2.holder?.alive || !ch || !primary || !otherRealm(primary.realm, s.realm)) return null;
-  return addExtra(s, ch, doorHooks, H2.door?.address ?? null);
+  if (!H.holder?.alive || !ch || !primary || !otherRealm(primary.realm, s.realm)) return null;
+  return addExtra(s, ch, doorHooks, H.door?.address ?? null);
 }
-var standingIdIn = (realm) => (extraIn(realm)?.door ?? H2.door)?.standingId ?? null;
+var standingIdIn = (realm) => (extraIn(realm)?.door ?? H.door)?.standingId ?? null;
 function noteStandingId(realm, id) {
-  const d = extraIn(realm)?.door ?? (state.standing && !otherRealm(realm, state.standing.realm) ? H2.door : null);
+  const d = extraIn(realm)?.door ?? (state.standing && !otherRealm(realm, state.standing.realm) ? H.door : null);
   if (d && id) d.standingId = id;
 }
-var held = () => H2.door && state.standing ? { standing: state.standing, door: H2.door } : null;
+var held = () => H.door && state.standing ? { standing: state.standing, door: H.door } : null;
 function releaseStanding(reason, forget2 = false, keepBeside = false, own = false, keepBusy = false, ended2 = false) {
-  if (forget2 && H2.currentKey) dropOwnHoldRecord(H2.currentKey, H2.currentUrl);
+  if (forget2 && H.currentKey) dropOwnHoldRecord(H.currentKey, H.currentUrl);
   const handover = !forget2 ? handoverReason() : null;
   const outgoing = handover && !ended2 ? doors() : [];
   for (const d of outgoing) d.flushBatches();
   const spillNative = outgoing.length ? bbHandover(outgoing) : void 0;
   if (!keepBeside) dropAllExtras(reason, forget2, own, ended2);
-  if (!H2.holder && !H2.door) return;
-  void (ended2 ? H2.door?.dropBatches() : H2.door?.flushBatches());
-  const key3 = H2.currentKey ?? void 0;
+  if (!H.holder && !H.door) return;
+  void (ended2 ? H.door?.dropBatches() : H.door?.flushBatches());
+  const key3 = H.currentKey ?? void 0;
   if (handover) {
-    standingLog(`handed over ${H2.currentKey ?? "?"}: ${handover}`);
-    H2.door?.broadcast({ kind: "handover", key: key3, text: handover });
+    standingLog(`handed over ${H.currentKey ?? "?"}: ${handover}`);
+    H.door?.broadcast({ kind: "handover", key: key3, text: handover });
   } else {
-    standingLog(`released ${H2.currentKey ?? "?"}: ${reason}${forget2 ? " (record dropped)" : ""}`);
+    standingLog(`released ${H.currentKey ?? "?"}: ${reason}${forget2 ? " (record dropped)" : ""}`);
     const released2 = {
       kind: "released",
       key: key3,
@@ -12079,33 +12137,33 @@ function releaseStanding(reason, forget2 = false, keepBeside = false, own = fals
       ...own && { own },
       ...ended2 && { ended: ended2 }
     };
-    H2.door?.broadcast(released2);
+    H.door?.broadcast(released2);
     notify("info", released2);
   }
-  const busy = keepBusy ? null : H2.currentStatusUrl;
-  letGo2(H2.holder, handover ? key3 ?? null : null, reason, busy, spillNative);
-  Object.assign(H2, { holder: null, proven: false });
-  for (const w of [...H2.helloWaiters]) w(null);
-  if (H2.door) detachBbWake(H2.door);
-  if (!keepBeside) seatLeft(H2.door?.address);
-  H2.door?.close();
-  H2.door = null;
-  Object.assign(H2, { parked: false, unheard: false, currentKey: null, currentUrl: null });
-  Object.assign(H2, { currentStatusUrl: null, evictedKey: null, evictedEvent: null });
+  const busy = keepBusy ? null : H.currentStatusUrl;
+  letGo2(H.holder, handover ? key3 ?? null : null, reason, busy, spillNative);
+  Object.assign(H, { holder: null, proven: false });
+  for (const w of [...H.helloWaiters]) w(null);
+  if (H.door) detachBbWake(H.door);
+  if (!keepBeside) seatLeft(H.door?.address);
+  H.door?.close();
+  H.door = null;
+  Object.assign(H, { parked: false, unheard: false, currentKey: null, currentUrl: null });
+  Object.assign(H, { currentStatusUrl: null, evictedKey: null, evictedEvent: null });
 }
 function holdStanding(url, statusUrl2) {
   const key3 = keyFor();
-  if (url === H2.currentUrl && key3 === H2.currentKey && H2.holder?.alive) return key3;
-  const same = !!H2.currentKey && H2.currentKey === key3;
-  const previous = same && bbWakePossible(key3) ? H2.door : null;
+  if (url === H.currentUrl && key3 === H.currentKey && H.holder?.alive) return key3;
+  const same = !!H.currentKey && H.currentKey === key3;
+  const previous = same && bbWakePossible(key3) ? H.door : null;
   const replay2 = previous?.unmarkedMessages() ?? [];
-  releaseStanding(holdWords().newSocket(), !!H2.currentKey && H2.currentKey !== key3, same);
+  releaseStanding(holdWords().newSocket(), !!H.currentKey && H.currentKey !== key3, same);
   const status = statusUrl2 || statusUrl(url);
-  Object.assign(H2, { currentKey: key3, currentUrl: url, currentStatusUrl: status });
-  H2.door = new Door(key3, doorHooks);
-  if (previous) H2.door.seen = previous.seen;
-  for (const { raw, frame } of replay2) H2.door.push(raw, frame);
-  H2.door.open();
+  Object.assign(H, { currentKey: key3, currentUrl: url, currentStatusUrl: status });
+  H.door = new Door(key3, doorHooks);
+  if (previous) H.door.seen = previous.seen;
+  for (const { raw, frame } of replay2) H.door.push(raw, frame);
+  H.door.open();
   restoreHints(CFG.authDir, key3, url);
   const s = state.standing;
   if (s)
@@ -12115,8 +12173,8 @@ function holdStanding(url, statusUrl2) {
       karta: s.karta,
       name: s.name ?? "",
       url,
-      statusUrl: H2.currentStatusUrl,
-      cwd: H2.standCwd ?? readHoldRecord(key3)?.cwd,
+      statusUrl: H.currentStatusUrl,
+      cwd: H.standCwd ?? readHoldRecord(key3)?.cwd,
       client: harnessName(),
       key: key3,
       left: false,
@@ -12128,14 +12186,14 @@ function holdStanding(url, statusUrl2) {
   if (replay2.length) expectHello();
   openHolder(url, key3);
   for (const d of doors()) attachBbWake(d);
-  standingLog(`held ${key3}${H2.standCwd ? ` cwd=${H2.standCwd}` : ""}`);
+  standingLog(`held ${key3}${H.standCwd ? ` cwd=${H.standCwd}` : ""}`);
   const place = s ? { realm: s.realm, karta: String(s.karta), name: s.name ?? "" } : void 0;
   notify("info", heldProof(key3, place));
   return key3;
 }
 function expectHello() {
   closeOnDrop();
-  Object.assign(H2, { unheard: true, proven: false });
+  Object.assign(H, { unheard: true, proven: false });
   for (const d of doors())
     d.ring.splice(0, d.ring.length, ...d.ring.filter((r) => r.frame?.type !== "hello"));
 }
@@ -12152,8 +12210,8 @@ function deliverTo(d, raw, frame, full) {
   const text5 = full === frame && full?.addressed === void 0 ? raw : JSON.stringify(full);
   const hello = full?.type === "hello";
   for (const x of hello ? doors() : [d]) x.push(text5, full);
-  if (hello) Object.assign(H2, { unheard: false, deafKey: null, proven: true });
-  if (hello) for (const w of [...H2.helloWaiters]) w(full);
+  if (hello) Object.assign(H, { unheard: false, deafKey: null, proven: true });
+  if (hello) for (const w of [...H.helloWaiters]) w(full);
   const ev = frameEvent(text5, full, seenPath);
   const msg = full?.type === "message" && !again ? full : null;
   if (msg) noteRoomKind(msg);
@@ -12179,14 +12237,14 @@ function forgetSeat2(reason) {
   state.standingSession = null;
 }
 function releasedAsOwn(what) {
-  if (H2.revokingOwn) {
+  if (H.revokingOwn) {
     log(
       `standing revoked by this session — released quietly, binding forgotten (${state.standing?.name ?? "unnamed"}; ${what} arrived before the answer)`
     );
     forgetSeat2(holdWords().revokedOwn());
     return true;
   }
-  if (H2.closingOwn) {
+  if (H.closingOwn) {
     log(`channel closed by this session — released quietly (${what} arrived before the answer)`);
     forgetSeat2(holdWords().closedOwn());
     return true;
@@ -12194,7 +12252,7 @@ function releasedAsOwn(what) {
   return false;
 }
 function openHolder(url, key3) {
-  H2.holder = holdChannel(
+  H.holder = holdChannel(
     bindAll({
       url,
       onDropped: expectHello,
@@ -12204,7 +12262,7 @@ function openHolder(url, key3) {
           if (full?.type === "standing_ended") return E.stop?.(key3, 0, "", full);
           if (E.order?.(url, full)) return;
           const primary = held();
-          if (!primary) return H2.door ? deliverTo(H2.door, raw, frame, full) : void 0;
+          if (!primary) return H.door ? deliverTo(H.door, raw, frame, full) : void 0;
           if (full?.type === "hello") learnFromHello(full, primary);
           if (holdStray(raw, full, held, () => onFrame(raw, frame))) return;
           const { door: d, note: note3 } = routeNamed(full?.type === "hello" ? null : full, primary);
@@ -12220,7 +12278,7 @@ function openHolder(url, key3) {
       },
       onEvicted: (code) => {
         standingLog(`evicted ${key3}: close ${code}`);
-        H2.evictedKey = key3;
+        H.evictedKey = key3;
         for (const d of doors()) seatLeft(d.address);
         dropOwnHoldRecord(key3, url);
         E.next?.(key3, url, code);
@@ -12231,7 +12289,7 @@ function openHolder(url, key3) {
         else forgetSeat2(`close ${code}`);
       },
       onDeadToken: (code) => {
-        if (H2.resuming > 0) {
+        if (H.resuming > 0) {
           log(`hold record for ${key3} is dead at the platform (close ${code}) — dropped`);
           releaseStanding(holdWords().resumeFailed(), true);
           return;
@@ -12242,7 +12300,7 @@ function openHolder(url, key3) {
         const ev = { kind: "dead", code, text: text5 };
         broadcast(ev);
         notify("error", ev);
-        Object.assign(H2, { deafKey: key3, deadPlaces: [...state.places] });
+        Object.assign(H, { deafKey: key3, deadPlaces: [...state.places] });
         releaseStanding(holdWords().tokenDead(), true);
       },
       onServiceAlive: (version) => {
