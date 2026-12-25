@@ -20,23 +20,23 @@ description: "Подключение и обслуживание iskron-bridge (
 
 ## Что стоит на машине
 
-Сервер удалённый; на машину ставится только эта поставка, и она несёт свой транспорт — **мост iskron-bridge**: файл `scripts/iskron.mjs` рядом с этим скиллом (далее `<мост>`). Один файл несёт stdio-MCP-мост, сторожей стояния и служебные подкоманды; их перечень и флаги печатает `node <мост> --help`. Мост держит грант сам (один вход на всю машину) и привязку стояния: только он держит место, слух канала и подпись записей местом — без него записи агента уходят без автора. Прямое подключение сервера коннектором — запасной путь веб-клиента, и называется он всегда с ценой (ниже, «Мост не поднять»).
+Сервер удалённый; на машину ставится только эта поставка, и она несёт свой транспорт — **мост iskron-bridge** (команда `iskron` в PATH; сам файл — `~/.iskron-bridge/iskron-bridge.mjs`, а в поставке — `scripts/iskron.mjs`). Один бинарь несёт stdio-MCP-мост, сторожей стояния и служебные подкоманды; их перечень и флаги печатает `iskron --help`. Мост держит грант сам (один вход на всю машину) и привязку стояния: только он держит место, слух канала и подпись записей местом — без него записи агента уходят без автора. Прямое подключение сервера коннектором — запасной путь веб-клиента, и называется он всегда с ценой (ниже, «Мост не поднять»).
 
-Мост приходит сам: плагин Claude Code и плагин Codex несут его записью MCP (`claude mcp list` → `plugin:iskron:iskron`; `codex mcp list` → `iskron`, `command node`, `Auth: Unsupported` — так и должно быть, грант у моста свой), в pi его поднимает расширение пакета, в OpenCode — плагин поставки. Где `<мост>` на этой машине: домашняя копия `~/.iskron-bridge/iskron-bridge.mjs` (мост, однажды поднятый харнесом, кладёт её сам); путь, который печатает `claude mcp list` или `codex mcp list`; путь в блоке `[iskron-bridge]` ответа `iskron_stand`; в крайнем случае `$SKILL_DIR/scripts/iskron.mjs` (`$SKILL_DIR` печатается при загрузке скилла).
+Мост приходит сам: плагин Claude Code и плагин Codex несут его записью MCP (`claude mcp list` → `plugin:iskron:iskron`; `codex mcp list` → `iskron`, `command node`, `Auth: Unsupported` — так и должно быть, грант у моста свой), в pi его поднимает расширение пакета, в OpenCode — плагин поставки. Все shell-подкоманды (`doctor`, `update`, `prepare`, `use` и др.) и человек, и агент зовут командой `iskron` из PATH; абсолютный путь к файлу моста (`~/.iskron-bridge/iskron-bridge.mjs`) нужен только в статических JSON-конфигах регистрации stdio-MCP.
 
 ## Первый ход — doctor
 
 **Локальный автоподъём агентов (`bb`, `dsh` и др.):** раздел «Оркестратор моста» ниже (Orca не требуется; ручной рецепт только для Orca — `references/orca.md`).
 
 ```sh
-node ~/.iskron-bridge/iskron-bridge.mjs doctor      # или node <мост> doctor
+iskron doctor
 ```
 
 Одна команда, ничего не правящая: сборка, адрес сервера и его ответ, грант или токен, записи в конфигах харнесов, раздел «клиенты машины» — строка на каждого из десяти клиентов, стоит ли он и целиком ли подключён (данными — `doctor --json`), — и раздел «субагенты» — запись моста-спутника у каждого файла агента проекта и его пробный запуск. Зови его из каталога проекта: записи OpenCode и файлы агентов он ищет вверх по дереву от своего каталога. **Делай, что он сказал**: каждая его строка называет факт и путь, а расхождение — командой починки. Цитируй сборку из его первой строки (`vX.Y.Z+хеш`) в любом разговоре о поломке.
 
 ## Моста или записи нет — поставь
 
-Порядок по харнесам — `~/.iskron-bridge/SETUP.md` (его кладёт `update`; нет файла — `node <мост> update` положит, или прочти `SETUP.md` в корне `github.com/iskron-ai/skills`). Штатный путь — плагин: Claude Code `claude plugin marketplace add iskron-ai/skills` и `claude plugin install iskron@iskron`; pi `pi install git:github.com/iskron-ai/skills`; Codex — ниже, своим разделом. После — новая сессия (в Claude Code можно `/reload-plugins`).
+Порядок по харнесам — `~/.iskron-bridge/SETUP.md` (его кладёт `update`; нет файла — `iskron update` положит, или прочти `SETUP.md` в корне `github.com/iskron-ai/skills`). Штатный путь — плагин: Claude Code `claude plugin marketplace add iskron-ai/skills` и `claude plugin install iskron@iskron`; pi `pi install git:github.com/iskron-ai/skills`; Codex — ниже, своим разделом. После — новая сессия (в Claude Code можно `/reload-plugins`).
 
 Прочим харнесам мост, скиллы, роли и плагин OpenCode кладёт одна команда; нужен Node 22+. Сперва покажи человеку, что куда ляжет (`--plan` не пишет), и скажи, что оркестратор включится сам и отказ — `--no-orchestra`:
 
@@ -45,7 +45,7 @@ curl -fsSL https://github.com/iskron-ai/skills/releases/latest/download/install.
 curl -fsSL https://github.com/iskron-ai/skills/releases/latest/download/install.sh | sh
 ```
 
-Windows, ключи, где что ложится — `SETUP.md`, шаг 1. Мост уже в доме — то же делает `node ~/.iskron-bridge/iskron-bridge.mjs install`. Руками (`cp`) мост и плагин OpenCode в дом не клади: их кладут и снимают только `install`, `update` и `uninstall`, по своему учёту и со сверкой с выпуском. Человеку остаётся команда `iskron` (в новом окне терминала); ты зови мост полным путём. Регистрируй его stdio-сервером в **пользовательском** конфиге харнеса, не проектном, тоже полным путём: ни `iskron`, ни путь внутрь версионированной установки в конфиг не пиши:
+Windows, ключи, где что ложится — `SETUP.md`, шаг 1. Мост уже в доме — то же делает `iskron install`. Руками (`cp`) мост и плагин OpenCode в дом не клади: их кладут и снимают только `install`, `update` и `uninstall`, по своему учёту и со сверкой с выпуском. Для всех shell-подкоманд (`doctor`, `update`, `prepare`, `use` и др.) и человек, и агент зовут команду `iskron` из PATH. Полный путь к файлу моста нужен только в статических JSON-конфигах регистрации stdio-MCP (где у GUI-клиентов может не быть пользовательского PATH) — регистрируй его в **пользовательском** конфиге харнеса, не проектном, ни `iskron`, ни путь внутрь версионированной установки в конфиг не пиши:
 
 ```sh
 claude mcp add --scope user iskron-bridge -- node ~/.iskron-bridge/iskron-bridge.mjs     # Claude Code без плагина
@@ -57,7 +57,7 @@ claude mcp add --scope user iskron-bridge -- node ~/.iskron-bridge/iskron-bridge
 
 **OpenCode** — не запись `mcp` в конфиге (она переименует тулы и смешает сессии), а плагин поставки `~/.config/opencode/plugins/iskron.js`: его кладёт та же команда, если есть каталог `~/.config/opencode`. Плагин поднимает мост из домашней копии на Bun самого OpenCode (Node не нужен); пока входа нет, тул `iskron_bridge` называет адрес входа. Запись `mcp`, которую назвал `doctor`, убирает человек правкой названного файла.
 
-**Antigravity (`agy`)** — запись моста в `~/.gemini/config/mcp_config.json` (`mcpServers.iskron-bridge` → `node ~/.iskron-bridge/iskron-bridge.mjs`), скиллы в `~/.gemini/config/skills/` и плагин `~/.gemini/config/plugins/iskron-agy/` из `references/agy-plugin` (делегирует в демон `SessionStart`, `PreToolUse` для `ask_question`, `PreInvocation` стопа, `PostInvocation` расхода и пуша/мержа, `Stop`); проверяет `node ~/.iskron-bridge/iskron-bridge.mjs doctor`.
+**Antigravity (`agy`)** — запись моста в `~/.gemini/config/mcp_config.json` (`mcpServers.iskron-bridge` → `node ~/.iskron-bridge/iskron-bridge.mjs`), скиллы в `~/.gemini/config/skills/` и плагин `~/.gemini/config/plugins/iskron-agy/` из `references/agy-plugin` (делегирует в демон `SessionStart`, `PreToolUse` для `ask_question`, `PreInvocation` стопа, `PostInvocation` расхода и пуша/мержа, `Stop`); проверяет `iskron doctor`.
 
 Проверяй вызовом, не конфигом: перезапусти MCP-слой харнеса и позови `iskron_me(action="whoami")` или `iskron_realm(action="list")`. Ответил — подключено; всё меньшее — нет.
 
@@ -68,13 +68,13 @@ codex plugin marketplace add https://github.com/iskron-ai/skills
 codex plugin add iskron@iskron
 ```
 
-Манифест плагина несёт запись MCP `iskron` — сам мост: `node ./skills/establish-mcp/scripts/iskron.mjs` от корня плагина. Копировать и править `config.toml` не нужно. Проверка — `codex mcp list`: `iskron` с `command node` и `Auth: Unsupported`. Это норма, а не поломка: грант держит мост (вход — ниже, «Вход»), `codex mcp login` здесь не нужен. После первого запуска мост лежит и домашней копией `~/.iskron-bridge/iskron-bridge.mjs` — по ней зови `doctor` и `update`. Первый вызов тула в сессии Codex — проверка, как и везде.
+Манифест плагина несёт запись MCP `iskron` — сам мост: `node ./skills/establish-mcp/scripts/iskron.mjs` от корня плагина. Копировать и править `config.toml` не нужно. Проверка — `codex mcp list`: `iskron` с `command node` и `Auth: Unsupported`. Это норма, а не поломка: грант держит мост (вход — ниже, «Вход»), `codex mcp login` здесь не нужен. Служебные подкоманды (`doctor`, `update`) зови через `iskron`. Первый вызов тула в сессии Codex — проверка, как и везде.
 
 - **Без плагина:** мост кладёт `install` (выше, «Моста или записи нет — поставь»), затем `codex mcp add iskron-bridge -- node "$HOME/.iskron-bridge/iskron-bridge.mjs"`.
 - **`codex exec`:** вызовы MCP требуют одобрения, и без него отбиваются словами `approval policy is never` — тулы видны, но не зовутся. Разрешай ровно нужное на один прогон: своя запись моста через `-c 'mcp_servers.iskron={…}'` с `enabled_tools` (перечень тулов этой задачи, для чтения — `iskron_look`, `iskron_orient`, `iskron_search`) и `default_tools_approval_mode="approve"`; плагины на этот прогон — `--disable plugins`, иначе мостов два (проверено на 0.179.0 с `iskron_look`; тот же ключ под `plugins."iskron@iskron"` не сработал). Флаги, снимающие песочницу и все подтверждения разом, для тулов графа не нужны.
 - **Обновление плагина:** `codex plugin marketplace upgrade iskron`, затем `codex plugin remove iskron@iskron` (без `@iskron` отказывает) и `codex plugin add iskron@iskron`; новая сессия.
-- **Хуки жизненного цикла:** `node ~/.iskron-bridge/iskron-bridge.mjs codex-hook --install` идемпотентно ставит в `$CODEX_HOME/hooks.json` делегированные в демон `SessionStart`, `PreToolUse` (опросники после привязки и `memory-guard`), `PostToolUse` (пуш/мерж и `repository`) и `Stop` рядом с чужими хуками, вне проекта.
-- **Слух канала:** сторож `node "<мост>" watchdog-codex <ключ>` из оболочки сессии Codex. Ему нужна дверь — демон `codex app-server` и песочница треда, пускающая к `~/.iskron-bridge`: ход человека до запуска сессии, порядок — `SETUP.md`; открыта ли — говорит `doctor`. Код 2 и держание сторожа — **standing**, «Выбор сторожа».
+- **Хуки жизненного цикла:** `iskron codex-hook --install` идемпотентно ставит в `$CODEX_HOME/hooks.json` делегированные в демон `SessionStart`, `PreToolUse` (опросники после привязки и `memory-guard`), `PostToolUse` (пуш/мерж и `repository`) и `Stop` рядом с чужими хуками, вне проекта.
+- **Слух канала:** сторож `iskron watchdog-codex <ключ>` из оболочки сессии Codex. Ему нужна дверь — демон `codex app-server` и песочница треда, пускающая к `~/.iskron-bridge`: ход человека до запуска сессии, порядок — `SETUP.md`; открыта ли — говорит `doctor`. Код 2 и держание сторожа — **standing**, «Выбор сторожа».
 
 ## DeepSeek Harness
 
@@ -104,7 +104,7 @@ dsh headless --patch "$SKILL_DIR/references/dsh-profile.yml" "<задача>"
 
 ```sh
 mkdir -p ~/.iskron-bridge && (umask 077; printf '%s\n' "$ISKRON_TOKEN" > ~/.iskron-bridge/token)
-node ~/.iskron-bridge/iskron-bridge.mjs doctor      # скажет, принят ли токен
+iskron doctor      # скажет, принят ли токен
 ```
 
 Либо переменная `ISKRON_BRIDGE_TOKEN` в окружении процесса моста — она старше файла. С токеном мост не ходит в браузер вовсе; токен отвергнут — новый от человека в тот источник, что назван в ошибке; убран токен — мост вернётся к OAuth. В конфиг харнеса и в URL токен не пишется никогда.
@@ -114,7 +114,7 @@ node ~/.iskron-bridge/iskron-bridge.mjs doctor      # скажет, принят
 Без аргумента мост смотрит в `https://mcp.iskron.ru`. Человек говорит не по-русски — один раз, до первого входа, спроси, хочет ли он английскую версию Искрона:
 
 ```sh
-node ~/.iskron-bridge/iskron-bridge.mjs use en      # mcp.iskron.ai; use ru — обратно; use <url> — другой сервер
+iskron use en      # mcp.iskron.ai; use ru — обратно; use <url> — другой сервер
 ```
 
 Выбор пишется в `~/.iskron-bridge/server` и доезжает до плагинной записи без аргументов. Грант у моста раздельный по адресу: смена адреса — новый вход. `ISKRON_BRIDGE_URL` или URL аргументом старше файла. Сервер не по умолчанию не угадывай — возьми у человека или из инструкций репозитория (`AGENTS.md`).
@@ -124,30 +124,30 @@ node ~/.iskron-bridge/iskron-bridge.mjs use en      # mcp.iskron.ai; use ru — 
 На рабочих адресах (`mcp.iskron.ru`, `mcp.iskron.ai`) мост обновляет себя сам и о свежем релизе говорит строкой `ПОСТАВКА ОТСТАЛА` в ответе тула — передай её человеку. После `use <url>` другого сервера релизы он не спрашивает вовсе — только по требованию:
 
 ```sh
-node ~/.iskron-bridge/iskron-bridge.mjs update
+iskron update
 ```
 
-Кладёт свежий мост, плагин OpenCode (если стоит), `SETUP.md` и домашний комплект ролевых файлов субагентов без пина модели (`~/.claude/agents/*.md`, `~/.config/opencode/agents/*.md`; отдельно без обновления моста — `node ~/.iskron-bridge/iskron-bridge.mjs prepare --roles`) в дом, обновляет плоский набор скиллов в `~/.agents/skills/`, если он стоит (что стоит — `skills status`), и печатает «Дальше»: скиллы плагинов обновляет канал харнеса по свежему `SETUP.md`, затем **перезапусти сессии** — мост прежней сборки живёт до конца своей. В рабочей папке `node ~/.iskron-bridge/iskron-bridge.mjs prepare` снимает устаревшие проектные копии наших хуков из `.claude/settings.json` и чистый `.opencode/plugins/iskron-rituals.js` (сохраняя пользовательские хуки и скрипты с собственными ветками), а старую плоскую YAML-обложку `AGENTS.md` переводит на месте в `.iskron.yaml`. Какая сборка стоит — `node <мост> --version`.
+Кладёт свежий мост, плагин OpenCode (если стоит), `SETUP.md` и домашний комплект ролевых файлов субагентов без пина модели (`~/.claude/agents/*.md`, `~/.config/opencode/agents/*.md`; отдельно без обновления моста — `iskron prepare --roles`) в дом, обновляет плоский набор скиллов в `~/.agents/skills/`, если он стоит (что стоит — `iskron skills status`), и печатает «Дальше»: скиллы плагинов обновляет канал харнеса по свежему `SETUP.md`, затем **перезапусти сессии** — мост прежней сборки живёт до конца своей. В рабочей папке `iskron prepare` снимает устаревшие проектные копии наших хуков из `.claude/settings.json` и чистый `.opencode/plugins/iskron-rituals.js` (сохраняя пользовательские хуки и скрипты с собственными ветками), а старую плоскую YAML-обложку `AGENTS.md` переводит на месте в `.iskron.yaml`. Какая сборка стоит — `iskron --version`.
 
-**Снять** — только по слову человека и сперва плагины в самих харнесах, иначе они вернут мост; затем `node <мост> uninstall`, с `--purge` — ещё вход и состояние. Порядок и команды — `SETUP.md`, «Обновление и снятие».
+**Снять** — только по слову человека и сперва плагины в самих харнесах, иначе они вернут мост; затем `iskron uninstall`, с `--purge` — ещё вход и состояние. Порядок и команды — `SETUP.md`, «Обновление и снятие».
 
 ## Оркестратор моста — агенты поднимаются сами
 
 Демон моста машины сам поднимает агента на приглашение роли в дело — через локальный `bb` без Orca (`"adapter":"bb"`, харнесы `opencode`, `agy`, `pi`, `claude`, `codex`), своей Orca (`"adapter":"orca"`, харнес `opencode`) или своим процессом без Orca (`"adapter":"bridge"`, харнес `dsh` и безоконные `pi`/`claude`/`codex`/`agy`) — и гасит его, когда дело опустело; агент `dsh` или безоконного харнеса, завершивший ход чисто, а у `bb` — ещё и с открытой долей в деле, не гаснет, а дремлет (у `bb` рантайм выгружается через `bb thread stop`), и слово ему в деле продолжает ту же сессию (`bb thread tell` / продолжение сессии), а по закрытии дела или завершении доли тред `bb` архивируется и чистое дерево `.worktrees/orchestra-*` убирается.
 
-**По умолчанию он включён**, если человек не отказался и поднимать есть чем (`bb`, без него — Claude Code, Codex, dsh): мост сам пишет в mind карточку `<адаптер>-<имя машины>` с осторожным режимом прав. Такое согласие действует только в графах, где на машине сейчас живёт корневой агент человека, и только на зовы его учётки. Ответ стояния один раз говорит об этом — передай человеку. Отказ — `node <мост> orchestra off` (при установке `--no-orchestra`) — помнится, сам его не отменяй. **Подтверждения** на всей машине снимает `node <мост> orchestra auto on` — набирает сам человек в терминале, тебе откажет; карточка режим лишь сужает. Без него Orca, pi и `agy` вне `bb` не поднимаются. Подробно — `SETUP.md`, «bb и автоподъём агентов».
+**По умолчанию он включён**, если человек не отказался и поднимать есть чем (`bb`, без него — Claude Code, Codex, dsh): мост сам пишет в mind карточку `<адаптер>-<имя машины>` с осторожным режимом прав. Такое согласие действует только в графах, где на машине сейчас живёт корневой агент человека, и только на зовы его учётки. Ответ стояния один раз говорит об этом — передай человеку. Отказ — `iskron orchestra off` (при установке `--no-orchestra`) — помнится, сам его не отменяй. **Подтверждения** на всей машине снимает `iskron orchestra auto on` — набирает сам человек в терминале, тебе откажет; карточка режим лишь сужает. Без него Orca, pi и `agy` вне `bb` не поднимаются. Подробно — `SETUP.md`, «bb и автоподъём агентов».
 
 **Два основных локальных пути автоподъёма** (без Orca):
 - **`bb`** (`"adapter":"bb"`): локальный `bb` поднимает и ведёт фоновые треды установленных провайдеров (`opencode`, `agy`, `pi`, `claude`, `codex`); проекты находит через `bb project list --json` или `checkouts`/`homes`.
 - **`DeepSeek Harness` (`dsh`)** (`"adapter":"bridge"`, `"dsh"`): локальный фоновый запуск без `bb` и без Orca; человеку **не нужно** работать внутри `dsh`, править `cordis.patch.yml` или ставить `dsh-plugin` — достаточно локального бинаря `dsh` с настроенной моделью и файла `~/.agents/skills/establish-mcp/references/dsh-profile.yml` из ядра. Если `bb` тоже стоит на машине, авто-карточка создаётся только под `bb`, поэтому для `dsh` карточку `slice:orchestra` с `"adapter":"bridge"` заводят явно (в `mind` или через `orchestra on --adapter bridge --harness dsh --model default`).
 
-**Проверка настройки перед докладом человеку:** проверь наличие запускателя (`bb --version`, `bb provider list --json`, `bb project list --json` для `bb`; `command -v dsh` и `~/.agents/skills/establish-mcp/references/dsh-profile.yml` для `dsh`), состояние `node <мост> doctor`, `node <мост> orchestra status`, карточку `slice:orchestra` в `mind` (отсутствие карточки в `mind` не означает, что оркестратор выключен на машине — сверь оба) и сухой план `node <мост> orchestra step --dry-run --realm <граф>`, если граф назван.
+**Проверка настройки перед докладом человеку:** проверь наличие запускателя (`bb --version`, `bb provider list --json`, `bb project list --json` для `bb`; `command -v dsh` и `~/.agents/skills/establish-mcp/references/dsh-profile.yml` для `dsh`), состояние `iskron doctor`, `iskron orchestra status`, карточку `slice:orchestra` в `mind` (отсутствие карточки в `mind` не означает, что оркестратор выключен на машине — сверь оба) и сухой план `iskron orchestra step --dry-run --realm <граф>`, если граф назван.
 
 Больше этого — выбор человека:
 
 1. **Своё описание запускателя** в его личном mind (`slice:orchestra`) — записывает **minding**, «Агенты поднимаются сами», либо сам человек той же командой включения с `--launcher <имя> --model <id>` (пункт 3; описание с этим именем уже есть — берётся как лежит).
 2. **Согласие машины** на названный граф или свой запускатель — даёт только человек: команда `orchestra on`, набранная им в терминале, либо `ISKRON_ORCHESTRA=1` в окружении процесса демона. Из оболочки агента (без терминала) согласия нет — не обходи: не подделывай терминал, не пиши в сокет демона, не ставь переменную в профиль. `orchestra off` снимает флаг и согласие из терминала; согласие переменной живёт, пока она в окружении демона.
-3. **Включение**: `node <мост> orchestra on --realm @owner/slug` — граница его графов полным адресом (короткая форма `rN` отказывает); без `--realm` граница — графы живых агентов машины; новый граф в границе требует того же согласия, что включение (пункт 2). Отказ «машина не допустила оркестратора» — пункт 2: назови человеку команду, сам не обходи. Выключение — `orchestra off`; поднятых оно не гасит.
+3. **Включение**: `iskron orchestra on --realm @owner/slug` — граница его графов полным адресом (короткая форма `rN` отказывает); без `--realm` граница — графы живых агентов машины; новый граф в границе требует того же согласия, что включение (пункт 2). Отказ «машина не допустила оркестратора» — пункт 2: назови человеку команду, сам не обходи. Выключение — `iskron orchestra off`; поднятых оно не гасит.
 
 Включение без агента для человека — справка `references/orca.md`, «Включить автоподъём без агента». Дальше демон идёт тактом сам. Агент проверяет вход места и отказ по номеру приглашения через `iskron_case(action="history")`. Взятие ещё не подтверждает вход. При сбое обратись к стюарду моста в деле, не запускай такт или тред вручную. После починки описания или машины мост сам пересмотрит прежний отказ в пределах 10 минут. Каким зов должен быть, чтобы подняться, — справка двери **iskron** `cases.md`, «Зов роли — с запускателем человека». Коды отказа и что они значат:
 
@@ -164,7 +164,7 @@ node ~/.iskron-bridge/iskron-bridge.mjs update
 - `checkout_uncovered`, `checkout_other_seat`, `checkout_cover_unresolved` — в копии нет привязки `.iskron.yaml` (и нет старой обложки `AGENTS.md`), привязка называет другой граф или роль, чем зов (у роли из карты `homes` сверяется только граф — садится она ролью зова), либо её `rN` не нашёлся в списке графов: поднятый агент садится по привязке папки, поэтому запуска нет. Копию привязывает **onboarding** или `prepare`;
 - `limit_reached` — запущено сколько разрешено, зов ждёт следующего такта;
 - `no_join` — поднятый агент не вошёл в дело за 15 минут: демон гасит его приказом останова, нужен новый зов;
-- `stop_ordered_elsewhere`, `stopped_elsewhere` — поднятого остановили по требованию (`iskron_channel` или `<мост> stop`), не оркестратор. **Для пути со своим `tree` или exec это не обещание завершения**: истечение окна `no_seat` оставляет `ambiguity` (`exec_no_seat_unverified` при exec, иначе `tree_no_seat_unverified`); таймаут, HTTP 410 или один серверный ack не доказывают выход клиента, `ended` или свободный слот. Нужны наблюдённый exit точного handle/runtime/incarnation/path и подтверждённый stop; при неизвестном исходе дерево сохраняется;
+- `stop_ordered_elsewhere`, `stopped_elsewhere` — поднятого остановили по требованию (`iskron_channel` или `iskron stop`), не оркестратор. **Для пути со своим `tree` или exec это не обещание завершения**: истечение окна `no_seat` оставляет `ambiguity` (`exec_no_seat_unverified` при exec, иначе `tree_no_seat_unverified`); таймаут, HTTP 410 или один серверный ack не доказывают выход клиента, `ended` или свободный слот. Нужны наблюдённый exit точного handle/runtime/incarnation/path и подтверждённый stop; при неизвестном исходе дерево сохраняется;
 - коды отказа Orca (`orca_missing`, `orca_schema_unverified`, `launch_exit_N`, `clone_refused`/`clone_failed`, прежние запуски без `tree`/exec с `terminal_closed`) — справка `references/orca.md`, «Коды отказа Orca»;
 - «description … in mind: код» — описание битое или их два на один запускатель: правь по **minding**.
 

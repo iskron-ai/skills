@@ -7,7 +7,7 @@
 | Claude Code | `CLAUDE.md` | **да** — указатель (симлинк, иначе копия или `@AGENTS.md`) | старт, пуш, мерж, запрет `AskUserQuestion` и memory-guard — глобальные хуки плагина поставки (`hooks/hooks.json`) через демон моста по `.iskron.yaml` |
 | Antigravity (`agy`) | `AGENTS.md` | нет | старт, пуш, мерж, запрет `ask_question`, расход и стоп — глобальный плагин `~/.gemini/config/plugins/iskron-agy/` (`hooks.json` и тонкий бандл хука из `establish-mcp`) через демон моста по `.iskron.yaml` |
 | OpenCode | `AGENTS.md` | нет | старт, пуш, мерж, запрет `question`, автопосадка и memory-guard — глобальный плагин поставки `~/.config/opencode/plugins/iskron.js` по `.iskron.yaml` |
-| Codex CLI | `AGENTS.md` | нет | старт, пуш, мерж, запрет блокирующих опросников и memory-guard — пользовательский `hooks.json` в `CODEX_HOME` (`node ~/.iskron-bridge/iskron-bridge.mjs codex-hook --install`) через демон моста по `.iskron.yaml`, вне worktree |
+| Codex CLI | `AGENTS.md` | нет | старт, пуш, мерж, запрет блокирующих опросников и memory-guard — пользовательский `hooks.json` в `CODEX_HOME` (`iskron codex-hook --install`) через демон моста по `.iskron.yaml`, вне worktree |
 | pi | `AGENTS.md` | нет | расширение пакета поставки держит тулы, слух канала и делегированные в демон хуки старта, пуша/мержа, запрета опросников и memory-guard по `.iskron.yaml` |
 | DeepSeek Harness (`dsh`) | `AGENTS.md` | нет | плагин поставки из `establish-mcp` держит слух канала, автопосадку, старт, пуш/мерж с дозаписью `repository` и динамический запрет `ask_user_question` после привязки по `.iskron.yaml` |
 
@@ -25,7 +25,7 @@
 
 **Читает `AGENTS.md` нативно — файл-указатель не создавать.** Обнаружение идёт от корня проекта вниз до cwd и мержит каждый найденный `AGENTS.md` поверх пользовательского `~/.codex/AGENTS.md`; пользовательский файл поведение агента не настраивает. `AGENTS.override.md` — локальный оверрайд с приоритетом над `AGENTS.md` той же директории: дом машинно-локальных заметок; коммитить его нельзя.
 
-**Хуки Codex живут в `hooks.json` в CODEX_HOME — вне worktree, и в репозиторий ничего не пишется**: машинно-локальная команда `node ~/.iskron-bridge/iskron-bridge.mjs codex-hook --install` идемпотентно добавляет делегированные в демон моста записи `SessionStart`, `PreToolUse`, `PostToolUse` и `Stop` рядом с существующими пользовательскими хуками (Orca и др.), а привязку рабочей папки даёт `.iskron.yaml` (или реестр моста). CODEX_HOME — не обязательно `~/.codex`: его печатает строкой `codex doctor`.
+**Хуки Codex живут в `hooks.json` в CODEX_HOME — вне worktree, и в репозиторий ничего не пишется**: машинно-локальная команда `iskron codex-hook --install` идемпотентно добавляет делегированные в демон моста записи `SessionStart`, `PreToolUse`, `PostToolUse` и `Stop` рядом с существующими пользовательскими хуками (Orca и др.), а привязку рабочей папки даёт `.iskron.yaml` (или реестр моста). CODEX_HOME — не обязательно `~/.codex`: его печатает строкой `codex doctor`.
 
 ## OpenCode
 
