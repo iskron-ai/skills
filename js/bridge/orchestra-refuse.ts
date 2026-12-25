@@ -179,14 +179,13 @@ export function untold(r: Run, led: readonly string[]): string | null {
     r.state !== "refused" &&
     !(
       r.state === "ended" &&
+      r.bb_unseated &&
       r.bb?.exit &&
       !r.standing_id &&
       !r.foreign_stop &&
       !r.dormant &&
       !Object.keys(r.seat_claims ?? {}).length &&
-      (why.startsWith("bb_failed_") || why === "bb_ended_unseated") &&
-      r.end &&
-      Date.now() - Date.parse(r.end.at) < 10 * 60_000
+      (why.startsWith("bb_failed_") || why === "bb_ended_unseated")
     )
   )
     return null;

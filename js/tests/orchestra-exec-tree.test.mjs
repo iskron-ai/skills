@@ -126,6 +126,8 @@ for (const fault of [
       assert.equal(git("rev-parse", "--show-toplevel"), source);
     });
     assert.equal(f.outcome, "exec_checkout_unverified");
+    assert.equal(f.runs[f.key].state, "refused");
+    assert.equal(f.runs[f.key].why, f.outcome);
     assert.equal(f.runs[f.key].exec, undefined);
     assert.equal(f.calls.length, 0);
     assert.equal(
