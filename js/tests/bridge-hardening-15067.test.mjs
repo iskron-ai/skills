@@ -847,9 +847,211 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
       async () => "server_alive",
     );
     assert.equal(sent.length, 0, "ok closing key X must cancel due alarm");
+
+    // Case 4: OpenCode exec server gone (oc returns "continued") must NOT consume unfinished or due (#15067)
+    sent.length = 0;
+    historyEntries = [
+      { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+      {
+        id: 10,
+        kind: "progress",
+        line: { key: "X", verdict: "partial" },
+        author_standing_id: seat,
+      },
+    ];
+    const r4 = mkOcRun({ unfinished: { key: "X", retries: 0 }, due_at: due30, due_key: "X" });
+    const runs4 = { k4: r4 };
+    writeRuns(authDir, runs4);
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs4,
+      { entries: [] },
+      undefined,
+      t0 + 60_000,
+      undefined,
+      undefined,
+      async () => "continued",
+    );
+    assert.equal(r4.dormant.due_at, due30, "continued without prompt text must keep due_at");
+    assert.equal(
+      r4.dormant.unfinished.retries,
+      0,
+      "continued without prompt text must keep retries",
+    );
   } finally {
     unregisterDoor(door);
     rmSync(authDir, { recursive: true, force: true });
+    await new Promise((r) => srv.close(r));
+  }
+});
+
+test("wakeOf does not mix external entry with auto reasons, and writeRuns preserves concurrent own_revoke=due on duePrune (#15067)", async () => {
+  const { wakeOf } = await import("../bridge/orchestra-wake-word.ts");
+  const { applyAutoWake } = await import("../bridge/orchestra-dormant-auto.ts");
+  const { readRuns, writeRuns, RUN_RETENTION_MS } = await import("../bridge/orchestra-runs.ts");
+
+  const t0 = Date.now();
+  const pastDue = new Date(t0 - 10_000).toISOString();
+  const r = makeRun({
+    state: "dormant",
+    dormant: {
+      since: new Date(t0 - 60_000).toISOString(),
+      cursor: 10,
+      due_at: pastDue,
+      due_key: "X",
+      unfinished: { key: "Y", retries: 0 },
+    },
+  });
+  const wEntry = wakeOf(r, 42, null, t0);
+  assert.equal(wEntry?.entry, 42);
+  assert.equal(wEntry?.due, undefined);
+  assert.equal(wEntry?.unfinished, undefined);
+  const afterEntry = applyAutoWake(r.dormant, wEntry, 42);
+  assert.equal(afterEntry.cursor, 42);
+  assert.equal(afterEntry.due_at, pastDue);
+  assert.equal(afterEntry.due_key, "X");
+  assert.equal(afterEntry.unfinished?.retries, 0);
+
+  const wDue = wakeOf(r, null, null, t0);
+  assert.equal(wDue?.due?.key, "X");
+  assert.equal(wDue?.unfinished, undefined);
+  const afterDue = applyAutoWake(r.dormant, wDue, null);
+  assert.equal(afterDue.due_at, undefined);
+  assert.equal(afterDue.unfinished?.retries, 0);
+
+  // Concurrent writer adds own_revoke=due while reader holds clean old snapshot before duePrune
+  const dir = mkdtempSync(join(tmpdir(), "iskron-15067-race-"));
+  try {
+    const runDir = join(dir, "run");
+    mkdirSync(runDir, { recursive: true });
+    const oldAt = new Date(t0 - RUN_RETENTION_MS - 3_600_000).toISOString();
+    const oldRow = makeRun({ state: "ended", at: oldAt, end: { at: oldAt, why: "done" } });
+    const regFile = join(runDir, "orchestra-runs.json");
+    writeFileSync(regFile, JSON.stringify({ runs: { "old-1": oldRow }, clones: {} }) + "\n");
+
+    const snap = readRuns(dir);
+    assert.ok(snap["old-1"]);
+    // Simulate second writer updating disk with own_revoke="due"
+    writeFileSync(
+      regFile,
+      JSON.stringify({
+        runs: { "old-1": { ...oldRow, own_revoke: "due" } },
+        clones: {},
+      }) + "\n",
+    );
+    // First writer calls writeRuns with clean old snapshot while duePrune is true
+    writeRuns(dir, snap);
+    const after = readRuns(dir);
+    assert.ok(after["old-1"], "concurrent own_revoke=due row must not be pruned by stale snapshot");
+    assert.equal(after["old-1"].own_revoke, "due");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("bbpark look timer survives when a word arrives while seatEmpty is in flight (#15067)", async () => {
+  const { createServer } = await import("node:http");
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const execFileAsync = promisify(execFile);
+
+  const dir = mkdtempSync(join(tmpdir(), "iskron-15067-bbpark-"));
+  const bbLog = join(dir, "bb-calls.log");
+  const fakeBb = join(dir, "bb");
+  writeFileSync(fakeBb, `#!/bin/sh\necho "$*" >> "${bbLog}"\necho '{"archived":false}'\n`, {
+    mode: 0o755,
+  });
+
+  const inFlightMarker = join(dir, "seat-in-flight");
+  let seatHoldsHits = 0;
+  const srv = createServer((req, res) => {
+    if (req.url?.includes("/places/v1/me/standings")) {
+      seatHoldsHits++;
+      writeFileSync(inFlightMarker, "1");
+      setTimeout(() => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            items: [{ id: "st-bbpark-1", holds: { cases: 0, open_lines: [], asked_of: [] } }],
+          }),
+        );
+      }, 60);
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end("{}");
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const port = srv.address().port;
+  const authDir = join(dir, "auth");
+  mkdirSync(authDir, { recursive: true });
+  writeFileSync(join(authDir, "token"), "tok-test\n");
+  const url = `ws://127.0.0.1:${port}/channel/ws/sec1`;
+  const row = {
+    key: "park-test--931--@nks/nks-dev",
+    thread: "thr_test_1",
+    standing: "st-bbpark-1",
+    url,
+    seat: {
+      realm: "@nks/nks-dev",
+      karta: "#931",
+      name: "park-test",
+    },
+  };
+
+  const script = `
+    import { existsSync, readFileSync } from "node:fs";
+    import { setConfig } from "./js/bridge/config.ts";
+    import { saveStore } from "./js/bridge/store.ts";
+    import { parkOf, parkSeat, endPark } from "./js/bridge/dshpark.ts";
+    import { threadPark } from "./js/bridge/bbpark.ts";
+    import { newScope, runIn } from "./js/shared/scope.ts";
+    const row = ${JSON.stringify(row)};
+    const scope = newScope("bbpark-probe", { env: { BB_CLI: ${JSON.stringify(fakeBb)} }, cwd: ${JSON.stringify(dir)}, pid: 0, path: "" }, () => true);
+    runIn(scope, () => {
+      setConfig({ authDir: ${JSON.stringify(authDir)}, serverUrl: "http://127.0.0.1:${port}" });
+      saveStore({ tokens: { access_token: "tok-test", expires_at: Date.now() + 3_600_000 } });
+      const person = threadPark(row);
+      parkSeat(null, row.key, row.url, row.standing, null, row.seat, { person, words: 0 });
+    });
+    // Bump p.words the instant seatEmpty request is observed in flight on the server
+    const poll = setInterval(() => {
+      if (!existsSync(${JSON.stringify(inFlightMarker)})) return;
+      clearInterval(poll);
+      const p = parkOf(row.standing);
+      if (p) p.words = 1;
+    }, 5);
+    setTimeout(async () => {
+      clearInterval(poll);
+      const lines = readFileSync(${JSON.stringify(bbLog)}, "utf8").trim().split("\\n").filter(Boolean);
+      await runIn(scope, () => endPark(row.standing));
+      console.log(JSON.stringify({ calls: lines.length }));
+      process.exit(0);
+    }, 350);
+  `;
+  try {
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      ["--experimental-strip-types", "--input-type=module", "-e", script],
+      {
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          ISKRON_BB_LOOK_MS: "40",
+          ISKRON_PARK_EMPTY_TTL_MS: "1",
+          ISKRON_BRIDGE_TOKEN: "tok-test",
+          BB_CLI: fakeBb,
+        },
+        timeout: 10_000,
+      },
+    );
+    const out = JSON.parse(stdout.trim().split("\n").pop());
+    assert.ok(seatHoldsHits >= 1, "seatEmpty must have been called on first look");
+    assert.ok(out.calls >= 2, `expected >= 2 look tacts after p.words > 0, got ${out.calls}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
     await new Promise((r) => srv.close(r));
   }
 });

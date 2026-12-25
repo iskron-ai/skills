@@ -129,10 +129,12 @@ function personOf(row: ThreadRow): Person {
     }
     if (PARK_EMPTY_TTL_MS > 0 && p.words === 0 && Date.now() - p.since >= PARK_EMPTY_TTL_MS) {
       if (await seatEmpty(row)) {
-        // Re-verify the exact park instance and that no word arrived while seatEmpty was in flight (#15067).
-        if (park() !== p || p.words > 0) return;
-        log(`parked seat ${row.key}: empty past TTL (${PARK_EMPTY_TTL_MS}ms) — ending park`);
-        return void endPark(row.standing);
+        // Re-verify the exact park instance; if a word arrived in flight, keep the look timer alive (#15067).
+        if (park() !== p) return;
+        if (p.words === 0) {
+          log(`parked seat ${row.key}: empty past TTL (${PARK_EMPTY_TTL_MS}ms) — ending park`);
+          return void endPark(row.standing);
+        }
       }
       if (park() !== p) return;
     }

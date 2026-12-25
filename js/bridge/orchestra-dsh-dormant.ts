@@ -356,7 +356,10 @@ async function stepSleeps(
         // The entry of the call's own case, or none when a child case's word woke it: the call's
         // cursor then stands (#14776).
         const why = await oc(r, wakeN, passOn(sleep, r));
-        if (why === "continued") r.dormant = auto.applyAutoWake(r.dormant ?? sleep, wake, wakeN);
+        // Raising a gone OpenCode server carries no synthetic auto-wake text; keep due/unfinished
+        // until the live plugin actually receives them via server_alive -> deliverAliveWake (#15067).
+        if (why === "continued" && wakeN !== null)
+          r.dormant = { ...(r.dormant ?? sleep), cursor: wakeN };
         // Told: the live server's plugin carries the word, the raised continuation goes to it.
         if (wake.child && (why === "continued" || why === "server_alive")) childTold(r, wake.child);
         if (why === "server_alive" && auto.deliverAliveWake(authDir, r, sleep, wake, wakeN)) {
