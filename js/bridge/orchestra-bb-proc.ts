@@ -12,7 +12,7 @@ import {
   bbRun,
   type BbSpec,
 } from "./orchestra-bb.ts";
-import { paceWake, worksBeside } from "./orchestra-bb-idle.ts";
+import { paceWake, seatHeldLive, worksBeside } from "./orchestra-bb-idle.ts";
 import { bbInterrupted } from "./orchestra-bb-interrupt.ts";
 import { spawnThread } from "./orchestra-bb-spawn.ts";
 import { bbTitle } from "./orchestra-bb-title.ts";
@@ -75,7 +75,11 @@ export async function launchBb(
   const home = !!homeOf(own, run.realm, run.karta);
   const pair = { invite: run.invite, room: run.room, ...(home ? { karta: run.karta } : {}) };
   const w = words(ORCHESTRA);
-  const brief = `${w.dshBrief(run.realm, run.karta, run.room, narrow)} ${w.bbParentBrief()}`;
+  const standHint =
+    run.harness !== "opencode"
+      ? ` ${w.bbStandBrief(run.worktree, JSON.stringify({ invite: run.invite, room: run.room }))}`
+      : "";
+  const brief = `${w.dshBrief(run.realm, run.karta, run.room, narrow)}${standHint} ${w.bbParentBrief()}`;
   const prompt =
     run.harness === "opencode"
       ? `${SPAWN_LINE} ${JSON.stringify(pair)}\n${brief}`
@@ -328,6 +332,7 @@ export async function archiveEndedBb(
   for (const r of Object.values(runs)) {
     const b = r.bb;
     if ((r.state !== "ended" && r.state !== "no_seat") || !b?.thread || b.archived) continue;
+    if (seatHeldLive(r)) continue;
     const bin = bbBin(b.bin);
     if (!bin) continue;
     if (!b.stopped && !(await stopRuntime(bin, b.thread))) continue;
