@@ -22,7 +22,13 @@ import { refuseCall } from "./orchestra-refuse-post.ts";
 import { runBriefMode } from "./orchestra-run-mode.ts";
 import type { Run } from "./orchestra-run-types.ts";
 import { runIdentity } from "./orchestra-runs-delta.ts";
-import { MAX_UNFINISHED_RETRIES, type Wake, wakeBrief } from "./orchestra-wake-word.ts";
+import {
+  MAX_UNFINISHED_RETRIES,
+  type Wake,
+  wakeBrief,
+  wakeName,
+  wakeOf,
+} from "./orchestra-wake-word.ts";
 
 export function refreshAutoExpectations(r: Run, entries: CaseEntry[], now = Date.now()): void {
   const d = r.dormant;
@@ -195,7 +201,7 @@ export function applyAutoWake(
   wake: Wake,
   wakeN: number | null,
 ): NonNullable<Run["dormant"]> {
-  const { seat_words: _taken, due_at: _due, due_key: _dk, ...rest } = base;
+  const { seat_words: _taken, due_at: _due, due_key: _dk, raised_auto: _ra, ...rest } = base;
   const nextUnfinished = wake.unfinished
     ? { key: wake.unfinished.key, retries: wake.unfinished.attempt }
     : rest.unfinished;
@@ -205,6 +211,16 @@ export function applyAutoWake(
     ...(nextUnfinished ? { unfinished: nextUnfinished } : {}),
     ...(!wake.due && _due ? { due_at: _due, ...(_dk ? { due_key: _dk } : {}) } : {}),
   };
+}
+
+export function markContinuedAuto(
+  r: Run,
+  sleep: NonNullable<Run["dormant"]>,
+  wake: Wake,
+  wakeN: number | null,
+): void {
+  if (wakeN !== null) r.dormant = { ...(r.dormant ?? sleep), cursor: wakeN };
+  else if (wake.due || wake.unfinished) r.dormant = { ...(r.dormant ?? sleep), raised_auto: true };
 }
 
 /** Delivers a synthetic unfinished/due wake through a live seat door when OpenCode server_alive (#15067). */
@@ -222,4 +238,26 @@ export function deliverAliveWake(
   if (!deliver(r.standing_id, text)) return false;
   r.dormant = applyAutoWake(r.dormant ?? sleep, wake, wakeN);
   return true;
+}
+
+/** Delivers a pending synthetic due/unfinished wake once a raised OpenCode server's door connects (#15067). */
+export function deliverRaisedAuto(authDir: string, r: Run, now = Date.now()): string | null {
+  if (
+    r.state !== "raised" ||
+    r.dsh ||
+    r.bb ||
+    r.harness !== "opencode" ||
+    !r.exec ||
+    !r.dormant?.raised_auto ||
+    !r.standing_id
+  )
+    return null;
+  const wake = wakeOf(r, null, null, now);
+  if (!wake || (!wake.due && !wake.unfinished)) {
+    const { raised_auto: _ra, ...rest } = r.dormant;
+    r.dormant = rest;
+    return null;
+  }
+  if (!deliverAliveWake(authDir, r, r.dormant, wake, null)) return null;
+  return `dormant_woken_${wakeName(wake)}, raised_auto`;
 }

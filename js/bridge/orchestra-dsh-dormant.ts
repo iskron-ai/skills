@@ -231,6 +231,8 @@ async function stepSleeps(
 ): Promise<string[]> {
   const out: string[] = [];
   for (const [key, r] of Object.entries(runs)) {
+    const raisedLine = auto.deliverRaisedAuto(authDir, r, now);
+    if (raisedLine) out.push(w().leadRow(r.realm, r.room, r.invite, raisedLine));
     if (r.state !== "dormant" || (!r.dsh && !r.bb && r.harness !== "opencode") || !r.dormant)
       continue;
     if (boundary && !boundary.includes(r.realm)) continue;
@@ -356,10 +358,7 @@ async function stepSleeps(
         // The entry of the call's own case, or none when a child case's word woke it: the call's
         // cursor then stands (#14776).
         const why = await oc(r, wakeN, passOn(sleep, r));
-        // Raising a gone OpenCode server carries no synthetic auto-wake text; keep due/unfinished
-        // until the live plugin actually receives them via server_alive -> deliverAliveWake (#15067).
-        if (why === "continued" && wakeN !== null)
-          r.dormant = { ...(r.dormant ?? sleep), cursor: wakeN };
+        if (why === "continued") auto.markContinuedAuto(r, sleep, wake, wakeN);
         // Told: the live server's plugin carries the word, the raised continuation goes to it.
         if (wake.child && (why === "continued" || why === "server_alive")) childTold(r, wake.child);
         if (why === "server_alive" && auto.deliverAliveWake(authDir, r, sleep, wake, wakeN)) {

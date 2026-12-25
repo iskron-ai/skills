@@ -848,20 +848,32 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
     );
     assert.equal(sent.length, 0, "ok closing key X must cancel due alarm");
 
-    // Case 4: OpenCode exec server gone (oc returns "continued") must NOT consume unfinished or due (#15067)
+    // Case 4: real continueOpenCode (probe=gone, raise=ok) transitions state->raised without text;
+    // once the Door connects, next stepDormant delivers the pending due/unfinished to session.prompt
+    // exactly once with no duplicates on subsequent tacts (#15067, Astra [123]).
+    const { continueOpenCode } = await import("../bridge/exec-continue.ts");
+    const { setupChannel } = await import("../opencode/channel.ts");
     sent.length = 0;
+    unregisterDoor(door);
     historyEntries = [
       { id: 1, kind: "invite", to_karta_node_id: "k-931" },
       {
         id: 10,
         kind: "progress",
-        line: { key: "X", verdict: "partial" },
+        line: { key: "X", verdict: "partial", due: due30 },
         author_standing_id: seat,
       },
     ];
-    const r4 = mkOcRun({ unfinished: { key: "X", retries: 0 }, due_at: due30, due_key: "X" });
+    const r4 = mkOcRun({ due_at: due30, due_key: "X" });
+    r4.exec = { ...r4.exec, server: "http://127.0.0.1:1" };
     const runs4 = { k4: r4 };
     writeRuns(authDir, runs4);
+    const realOcGone = (run, wakeN, pass) =>
+      continueOpenCode(run, wakeN, pass, {
+        probe: async () => "gone",
+        raise: async () => ({ handle: "t-raised", incarnation: "inc-1", runtime: "rt-1" }),
+      });
+    // Tact 1: server gone -> raised, no Door yet, due_key preserved, 0 sends
     await stepDormant(
       authDir,
       base,
@@ -872,14 +884,80 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
       t0 + 60_000,
       undefined,
       undefined,
-      async () => "continued",
+      realOcGone,
     );
-    assert.equal(r4.dormant.due_at, due30, "continued without prompt text must keep due_at");
-    assert.equal(
-      r4.dormant.unfinished.retries,
-      0,
-      "continued without prompt text must keep retries",
+    assert.equal(r4.state, "raised");
+    assert.equal(r4.dormant.due_key, "X");
+    assert.equal(r4.dormant.raised_auto, true);
+    assert.equal(sent.length, 0);
+    // Tact 2: still no Door -> still waiting, 0 sends
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs4,
+      { entries: [] },
+      undefined,
+      t0 + 61_000,
+      undefined,
+      undefined,
+      realOcGone,
     );
+    assert.equal(sent.length, 0);
+    // Door connects -> Tact 3 delivers exactly once all the way to OpenCode session.prompt
+    registerDoor(door, scope);
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs4,
+      { entries: [] },
+      undefined,
+      t0 + 62_000,
+      undefined,
+      undefined,
+      realOcGone,
+    );
+    assert.equal(sent.length, 1);
+    assert.equal(r4.dormant.due_at, undefined);
+    assert.equal(r4.dormant.raised_auto, undefined);
+    const prompts4 = [];
+    const ch4 = setupChannel(
+      {
+        session: {
+          get: async ({ sessionID }) => ({ id: sessionID }),
+          prompt: async (p) => {
+            prompts4.push(p.text);
+            return {};
+          },
+        },
+        directory: "/tmp",
+      },
+      () => {},
+      () => "ses-alive",
+    );
+    try {
+      ch4.onEvent("ses-alive", JSON.parse(sent[0]).params);
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(prompts4.length, 1);
+      assert.match(prompts4[0], /X/);
+    } finally {
+      ch4.stop();
+    }
+    // Tact 4: no duplicate delivery
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs4,
+      { entries: [] },
+      undefined,
+      t0 + 63_000,
+      undefined,
+      undefined,
+      realOcGone,
+    );
+    assert.equal(sent.length, 1);
   } finally {
     unregisterDoor(door);
     rmSync(authDir, { recursive: true, force: true });
@@ -1036,13 +1114,18 @@ test("bbpark look timer survives when a word arrives while seatEmpty is in fligh
       const p = parkOf(row.standing);
       if (p) p.words = 1;
     }, 5);
-    setTimeout(async () => {
+    const deadline = Date.now() + 2000;
+    const wait2 = setInterval(async () => {
+      const calls = existsSync(${JSON.stringify(bbLog)})
+        ? readFileSync(${JSON.stringify(bbLog)}, "utf8").trim().split("\\n").filter(Boolean).length
+        : 0;
+      if (calls < 2 && Date.now() < deadline) return;
+      clearInterval(wait2);
       clearInterval(poll);
-      const lines = readFileSync(${JSON.stringify(bbLog)}, "utf8").trim().split("\\n").filter(Boolean);
       await runIn(scope, () => endPark(row.standing));
-      console.log(JSON.stringify({ calls: lines.length }));
+      console.log(JSON.stringify({ calls }));
       process.exit(0);
-    }, 350);
+    }, 25);
   `;
   try {
     const { stdout } = await execFileAsync(
