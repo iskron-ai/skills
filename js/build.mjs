@@ -56,6 +56,21 @@ const common = {
   logLevel: "silent",
 };
 
+const RELEASE = process.env.ISKRON_BUILD_CHANNEL === "release";
+
+/** In release builds, strip the local oracle-engine dev delegation completely (#14980). */
+const stripDevOraclePlugin = {
+  name: "strip-dev-oracle-engine",
+  setup(build) {
+    build.onResolve({ filter: /^\.\/oracle-engine\.ts$/ }, (args) => {
+      if (args.resolveDir.endsWith("/js/bridge") || args.resolveDir.endsWith("\\js\\bridge")) {
+        return { path: join(ROOT, "js/bridge/oracle-engine-release.ts") };
+      }
+      return null;
+    });
+  },
+};
+
 async function bundleNode(entry, banner, external = []) {
   const r = await esbuild.build({
     ...common,
@@ -65,6 +80,7 @@ async function bundleNode(entry, banner, external = []) {
     target: "node22",
     banner: banner ? { js: banner } : undefined,
     external: ["@earendil-works/pi-coding-agent", ...external],
+    plugins: RELEASE ? [stripDevOraclePlugin] : [],
     outfile: "out.mjs",
   });
   return r.outputFiles[0].text;
@@ -152,7 +168,6 @@ const markDev = /^export const CHANNEL_MARK: string = "([^"]+:dev)";$/m.exec(
 if (!markDev) throw new Error(`${MARK_SOURCE}: нет строки CHANNEL_MARK с меткой :dev`);
 const DEV_MARK = `"${markDev}"`;
 const RELEASE_MARK = `"${markDev.replace(/:dev$/, ":release")}"`;
-const RELEASE = process.env.ISKRON_BUILD_CHANNEL === "release";
 const DEV_DIR = join(ROOT, "dist", "dev");
 const BRIDGE = "skills/establish-mcp/scripts/iskron.mjs";
 const MANIFEST = /^export const SKILL_MANIFEST_FILE = "([^"]+)";$/m.exec(
@@ -227,7 +242,7 @@ if (CHECK) {
     throw new Error(
       `выходы сборки разошлись со списком OUTPUTS: ${[...outputs.keys()].join(", ")}`,
     );
-  const base = RELEASE ? ROOT : DEV_DIR;
+  const base = process.env.ISKRON_BUILD_OUT_DIR || (RELEASE ? ROOT : DEV_DIR);
   for (const [rel, built] of outputs) {
     const path = join(base, rel);
     mkdirSync(dirname(path), { recursive: true });

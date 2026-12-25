@@ -311,26 +311,21 @@ test("orchestra dsh raises and wakes with narrow oracle_collab brief when worktr
   assert.match(wakeBrief, /iskron_collab/);
 });
 
-test("completeDecision skips remaining platform models on 402, falls back to the chosen personal BYOK '@z.ai/glm-5.3-flash', and sends the passed X-NKS-Usage-* headers (#13160, #13192)", async (t) => {
+test("completeDecision ignores /me/companion slots, uses pinned ISKRON_ORACLE_MODEL_DECISION or platform models, and sends X-NKS-Usage-* headers (#13160, #13192, #14980)", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iskron-byok-auth-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "token"), `${PAT}\n`, { mode: 0o600 });
 
   const chatCalls = [];
+  let companionHits = 0;
   const api = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
     res.setHeader("content-type", "application/json");
     if (req.method === "GET" && req.url?.startsWith("/api/models/v1/me/companion")) {
-      res.end(
-        JSON.stringify({
-          slots: {
-            oracle: { model: null, backup_model: "@z.ai/glm-5.3-flash" },
-            secretary: { model: null, backup_model: "@z.ai/glm-5.3-flash" },
-          },
-        }),
-      );
+      companionHits++;
+      res.end(JSON.stringify({ flow_mode: "mediated" }));
       return;
     }
     if (req.method === "GET" && req.url?.startsWith("/api/models/v1/models")) {
@@ -391,7 +386,10 @@ test("completeDecision skips remaining platform models on 402, falls back to the
   const scope = newScope(
     "byok-probe",
     {
-      env: { ISKRON_ORACLE_API_BASE: `http://127.0.0.1:${api.address().port}/api` },
+      env: {
+        ISKRON_ORACLE_API_BASE: `http://127.0.0.1:${api.address().port}/api`,
+        ISKRON_ORACLE_MODEL_DECISION: "@z.ai/glm-5.3-flash",
+      },
       cwd: process.cwd(),
       pid: process.pid,
       path: "",
@@ -412,6 +410,7 @@ test("completeDecision skips remaining platform models on 402, falls back to the
       /Ответ получен на личном ключе BYOK/,
     );
   });
+  assert.equal(companionHits, 0, "completeDecision must not read /me/companion slots");
 
   // Platform models beyond the first 402 on that base must be skipped (`glm-5.3-flash` not hit),
   // and the chosen personal BYOK `@z.ai/glm-5.3-flash` must be called ahead of `@my-byok/heavy-pro` (#1772 v12).

@@ -19,7 +19,6 @@ import { test } from "node:test";
 import { downstreamCapabilityAllows, unlockDirectToolsOnQuota } from "../bridge/capabilities.ts";
 import { readArgs, setConfig } from "../bridge/config.ts";
 import { completeDecision, QuotaExhaustedError } from "../bridge/oracle-router.ts";
-import { classifierPairFor } from "../bridge/oracle-slots.ts";
 import { serverProtocol } from "../delivery/index.ts";
 import { ORACLE_WORDS } from "../delivery/words/oracle.ts";
 import { companionProfileOf } from "../shared/api/models.ts";
@@ -106,38 +105,20 @@ function spawnBridge(t, serverUrl, authDir, cwd, extraArgs = [], extraEnv = {}) 
   };
 }
 
-test("completeDecision steps from platform 402 to the classifier slot's chosen BYOK backup, retries a 400 without reasoning, and never scrapes unselected @provider/* models (#13161, #13164 v11, #14859)", async (t) => {
+test("completeDecision ignores /me/companion slots, uses pinned ISKRON_ORACLE_MODEL_DECISION (retrying 400 without reasoning), and never scrapes unselected @provider/* models (#13164, #14859, #14980)", async (t) => {
   const authDir = mkdtempSync(join(tmpdir(), "slots-auth-"));
   t.after(() => rmSync(authDir, { recursive: true, force: true }));
   writeFileSync(join(authDir, "token"), `${PAT}\n`, { mode: 0o600 });
 
-  let companionPayload = {
-    model: null,
-    slots: {
-      companion: { model: null, backup_model: "@fluence/z-ai/glm-5.3-flash" },
-      classifier: {
-        model: "deepseek-v4.1-flash",
-        backup_model: "@fluence/deepseek/deepseek-v4.1-flash-1214",
-      },
-      oracle: {
-        model: "deepseek-v4.1-flash",
-        backup_model: "@fluence/deepseek/deepseek-v4.1-flash-1214",
-      },
-      secretary: {
-        model: "glm-5.3-flash",
-        backup_model: "@fluence/deepseek/deepseek-v4.1-flash",
-      },
-    },
-    flow_mode: "classic",
-  };
-
+  let companionHits = 0;
   const hitCalls = [];
   const api = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
     res.setHeader("content-type", "application/json");
     if (req.method === "GET" && req.url?.startsWith("/api/models/v1/me/companion")) {
-      res.end(JSON.stringify(companionPayload));
+      companionHits++;
+      res.end(JSON.stringify({ flow_mode: "classic" }));
       return;
     }
     if (req.method === "GET" && req.url?.startsWith("/api/models/v1/models")) {
@@ -216,7 +197,15 @@ test("completeDecision steps from platform 402 to the classifier slot's chosen B
 
   const scope = newScope(
     "slots-probe",
-    { env: { ISKRON_ORACLE_API_BASE: apiBase }, cwd: process.cwd(), pid: process.pid, path: "" },
+    {
+      env: {
+        ISKRON_ORACLE_API_BASE: apiBase,
+        ISKRON_ORACLE_MODEL_DECISION: "@fluence/deepseek/deepseek-v4.1-flash-1214",
+      },
+      cwd: process.cwd(),
+      pid: process.pid,
+      path: "",
+    },
     () => true,
   );
   await runIn(scope, async () => {
@@ -264,19 +253,10 @@ test("completeDecision steps from platform 402 to the classifier slot's chosen B
     );
   }
 
-  // Now test with NO BYOK selected in /me/companion (slots empty): platform 402 must NOT scrape @fluence/* from /v1/models!
-  // A fresh token (authDir2) keeps this leg's companion and catalog caches apart from the first.
+  // Now test without a pinned model: platform 402 must NOT scrape @fluence/* from /v1/models or read /me/companion!
   const authDir2 = mkdtempSync(join(tmpdir(), "slots-no-byok-"));
   t.after(() => rmSync(authDir2, { recursive: true, force: true }));
   writeFileSync(join(authDir2, "token"), `nks_pat_slots_no_byok\n`, { mode: 0o600 });
-  companionPayload = {
-    model: null,
-    slots: {
-      classifier: { model: null, backup_model: null },
-      oracle: { model: null, backup_model: null },
-    },
-    flow_mode: "classic",
-  };
   hitCalls.length = 0;
   const scope2 = newScope(
     "slots-no-byok",
@@ -299,8 +279,9 @@ test("completeDecision steps from platform 402 to the classifier slot's chosen B
   });
   assert.ok(
     hitCalls.length >= 1 && !hitCalls.some((c) => String(c.model).startsWith("@")),
-    `must never scrape unselected @fluence/* models when /me/companion has no BYOK selected: ${JSON.stringify(hitCalls)}`,
+    `must never scrape unselected @fluence/* models: ${JSON.stringify(hitCalls)}`,
   );
+  assert.equal(companionHits, 0, "completeDecision must never fetch /me/companion");
 });
 
 test("402 without working BYOK unlocks direct classic tools, emits notifications/tools/list_changed, and includes #13190 v7 + #13192 v4 guidance; narrow compaction never locks mediators (#13192 v4, #13393)", async (t) => {
@@ -433,38 +414,21 @@ test("402 without working BYOK unlocks direct classic tools, emits notifications
   assert.match(textOf(directOrient), /Прямой iskron_orient ответил без траты токенов/);
 });
 
-test("classifier slot pair (#13161 v6, #13164 v13): empty classifier never burns heavy slots.oracle, while an explicit classifier slot routes with its own backup", () => {
+test("companionProfileOf reads only flow_mode and ignores model/slots/defaults (#14980)", () => {
   const profile = companionProfileOf({
+    flow_mode: "mediated",
     model: "claude-opus-5-5",
     slots: {
-      companion: { model: "claude-opus-5-5", backup_model: null },
-      oracle_read: { model: "glm-5.3-flash", backup_model: null },
       oracle: {
         model: "claude-opus-5-5",
         backup_model: "@fluence/deepseek/deepseek-v4.1-flash-1214",
       },
-      secretary: { model: "gpt-6.1-terra", backup_model: "@fluence/z-ai/glm-5.3-flash" },
-      subagent: { model: "gpt-6.1-terra", backup_model: null },
+    },
+    defaults: {
+      classifier: { model: "deepseek-v4.1-flash", backup_model: null },
     },
   });
-  assert.ok(profile?.slots?.subagent);
-  // Empty classifier slot must NOT pull heavy claude-opus-5-5 as primary,
-  // while still inheriting the oracle slot's personal BYOK backup for 402 survival:
-  assert.deepEqual(classifierPairFor(profile), {
-    primary: null,
-    backup: "@fluence/deepseek/deepseek-v4.1-flash-1214",
-  });
-  // Explicit classifier slot routes with its own primary and backup:
-  const withClassifier = companionProfileOf({
-    slots: {
-      classifier: { model: "deepseek-v4.1-flash", backup_model: "@fluence/qwen/qwen3.7-flash" },
-      oracle: { model: "claude-opus-5-5", backup_model: null },
-    },
-  });
-  assert.deepEqual(classifierPairFor(withClassifier), {
-    primary: "deepseek-v4.1-flash",
-    backup: "@fluence/qwen/qwen3.7-flash",
-  });
+  assert.deepEqual(profile, { flow_mode: "mediated" });
 });
 
 test("402 quotaExhausted wording (#13190 v8, #13192): short, BYOK requires a paid plan, in both RU and EN", () => {

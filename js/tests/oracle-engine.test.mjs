@@ -7,9 +7,6 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { parseEngineModelResult, sendEngineCompletion } from "../bridge/oracle-engine-http.ts";
-import { roleQueueFor } from "../bridge/oracle-slots.ts";
-import { companionProfileOf } from "../shared/api/models.ts";
 import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
 
 // graph @nks/nks-dev #13357 v10 — producer declaration artifact v0.73.
@@ -21,45 +18,7 @@ test("producer declaration bytes stay pinned", () => {
   );
 });
 
-test("roleQueueFor resolves /me/companion slots + admin defaults with zero hardcoded models (#13164, #13449)", () => {
-  const profile = companionProfileOf({
-    slots: {
-      classifier: { model: null, backup_model: null },
-      oracle_read: { model: "user-read-plat", backup_model: null },
-      oracle: { model: null, backup_model: "@prov/user-ora-byok" },
-    },
-    defaults: {
-      classifier: { model: "adm-cls-1", backup_model: "adm-cls-2" },
-      oracle_read: { model: "adm-read-1", backup_model: "adm-read-2" },
-      oracle: { model: "adm-ora-1", backup_model: "adm-ora-2" },
-    },
-  });
-  assert.deepEqual(roleQueueFor(profile, "classifier"), ["adm-cls-1", "adm-cls-2"]);
-  assert.deepEqual(roleQueueFor(profile, "oracle_read"), [
-    "user-read-plat",
-    "@prov/user-ora-byok",
-    "adm-read-1",
-    "adm-read-2",
-  ]);
-  assert.deepEqual(roleQueueFor(profile, "oracle"), [
-    "adm-ora-1",
-    "@prov/user-ora-byok",
-    "adm-ora-2",
-  ]);
-  // Empty oracle_read falls back to slots.oracle, then defaults.oracle_read:
-  const readFallback = companionProfileOf({
-    slots: { oracle: { model: "@prov/ora-primary", backup_model: null } },
-    defaults: { oracle_read: { model: "adm-read-1", backup_model: null } },
-  });
-  assert.deepEqual(roleQueueFor(readFallback, "oracle_read"), ["@prov/ora-primary", "adm-read-1"]);
-  // Unconfigured role yields empty queue — never substitutes hardcoded model names:
-  const empty = companionProfileOf({ slots: {}, defaults: {} });
-  assert.deepEqual(roleQueueFor(empty, "classifier"), []);
-  assert.deepEqual(roleQueueFor(empty, "oracle_read"), []);
-  assert.deepEqual(roleQueueFor(empty, "oracle"), []);
-});
-
-test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStanding/showRefs, RoutingReceipt, and never delegates", async (t) => {
+test("local dev engine uses createModelPort + createOracleEngine, callerStanding/showRefs, RoutingReceipt, mind fence, cancellation, and never delegates (#13312, #14980)", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "oracle-engine-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, ".iskron.yaml"), "graph: r5\nholon: 1506\nagent_role: 931\n");
@@ -77,6 +36,14 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
     export const TACT_PROMPT_CATALOG = { ru: { locale: "ru" }, en: { locale: "en" } };
     export const createGraphPort = (raw) => raw;
     export const createOverlayGraphPort = (base) => base;
+    export function createModelPort(auth) {
+      return {
+        async generate(req) {
+          const token = await auth.resolveBearer();
+          return { text: JSON.stringify({ role: req.role, hasToken: Boolean(token) }), model: "dev-" + req.role, usage: { inputTokens: 10, outputTokens: 5 } };
+        },
+      };
+    }
     export function createOracleEngine({ graph, model, skills, prompts }) {
       return { routes: ["locator"], async run(input, control) {
         const reply = await graph.read({ op: "look", args: { realm: input.realm, node_id: "42" } }, control.signal);
@@ -330,25 +297,14 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
   assert.deepEqual(data.skills, ["situation", "L0", "L2", "L3", "L4"]);
   assert.deepEqual(data.prompts, ["ru", "en"]);
   assert.deepEqual(data.reply.structuredContent, { node: 42 });
-  assert.equal(data.cls.model, "adm-cls-flash");
-  assert.equal(data.rd.model, "@prov/read-byok");
-  assert.equal(companionGets, 1, "one GET /models/v1/me/companion per engine run");
-  assert.equal(calls.find((c) => c.name === "iskron_look").raw, "v1");
-  const clsCall = calls.find((c) => c.source === "oracle.classify");
-  assert.equal(clsCall.model, "adm-cls-flash");
-  assert.equal(clsCall.maxTokens, 120);
-  assert.deepEqual(clsCall.reasoning, { enabled: false });
+  assert.equal(data.cls.model, "dev-classifier");
+  assert.equal(data.rd.model, "dev-oracle_read");
   assert.equal(
-    clsCall.chatTemplateKwargs,
-    undefined,
-    "primary classifier request must not send chat_template_kwargs (#13565)",
+    companionGets,
+    0,
+    "dev engine delegation must never fetch /models/v1/me/companion from bridge",
   );
-  // Platform 402 on adm-read-plat skipped adm-read-plat-2 and stepped straight to @prov/read-byok,
-  // and respected request.maxOutputTokens (200) without inflating above reserved budget:
-  assert.ok(!calls.some((c) => c.model === "adm-read-plat-2"));
-  const readCall = calls.find((c) => c.model === "@prov/read-byok" && c.source === "oracle.read");
-  assert.ok(readCall);
-  assert.equal(readCall.maxTokens, 200);
+  assert.equal(calls.find((c) => c.name === "iskron_look").raw, "v1");
   assert.ok(!calls.some((c) => c.name === "iskron_oracle"));
   const ledger = join(dir, "oracle-sessions", readdirSync(join(dir, "oracle-sessions"))[0]);
   assert.equal(JSON.parse(readFileSync(ledger, "utf8")).turns[0].answer, "local answer");
@@ -371,24 +327,6 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
       },
     });
   };
-
-  // BYOK 402 -> platform default fallback (#13443):
-  forcePlatform402OnRead = false;
-  companionPayload = {
-    slots: {
-      classifier: { model: null, backup_model: null },
-      oracle_read: { model: "@prov/dead-byok", backup_model: null },
-      oracle: { model: null, backup_model: null },
-    },
-    defaults: {
-      classifier: { model: "adm-cls-flash", backup_model: null },
-      oracle_read: { model: "adm-read-plat", backup_model: null },
-      oracle: { model: null, backup_model: null },
-    },
-  };
-  const byokFallback = await invoke(bundle);
-  assert.equal(Boolean(byokFallback.result.isError), false, textOf(byokFallback));
-  assert.equal(JSON.parse(readFileSync(received, "utf8")).rd.model, "adm-read-plat");
 
   // Upstream delegation stays intact when ISKRON_ORACLE_ENGINE_PATH is unset:
   const before = calls.length;
@@ -499,15 +437,9 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
       true,
     ],
     [
-      "bad-role",
-      original.replace('role: "classifier"', 'role: "unknown-role"'),
-      /unsupported model role: unknown-role/,
-      true,
-    ],
-    [
-      "unconfigured-role",
-      original.replace('role: "oracle_read"', 'role: "oracle"'),
-      /unconfigured model role oracle/,
+      "missing-model-port",
+      original.replace("export function createModelPort", "function createModelPort"),
+      /bridge carries no ModelPort/,
       true,
     ],
     [
@@ -616,6 +548,7 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
     export const TACT_PROMPT_CATALOG = { ru: { locale: "ru" }, en: { locale: "en" } };
     export const createGraphPort = (raw) => raw;
     export const createOverlayGraphPort = (base) => base;
+    export const createModelPort = () => ({ async generate() { return { text: "{}", model: "stub", usage: {} }; } });
     export function createOracleEngine({ graph }) {
       return { routes: ["locator", "assert"], async run(input, control) {
         const writeReply = await graph.write({
@@ -701,6 +634,7 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
     export const TACT_PROMPT_CATALOG = { ru: { locale: "ru" }, en: { locale: "en" } };
     export const createGraphPort = (raw) => raw;
     export const createOverlayGraphPort = (base) => base;
+    export const createModelPort = () => ({ async generate() { return { text: "{}", model: "stub", usage: {} }; } });
     export function createOracleEngine({ graph }) {
       return { routes: ["locator"], async run(input) {
         const routing = { route_id: "locator", maturity: "pramanita", fell_back: false, fallback_reason: null, intent_cluster: null };
@@ -785,6 +719,7 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
     export const TACT_PROMPT_CATALOG = { ru: { locale: "ru" }, en: { locale: "en" } };
     export const createGraphPort = (raw) => raw;
     export const createOverlayGraphPort = (base) => base;
+    export const createModelPort = () => ({ async generate() { return { text: "{}", model: "stub", usage: {} }; } });
     export function createOracleEngine({ graph }) {
       return { routes: ["assert"], async run(_input, control) {
         await graph.write({
@@ -867,6 +802,7 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
     export const TACT_PROMPT_CATALOG = { ru: { locale: "ru" }, en: { locale: "en" } };
     export const createGraphPort = (raw) => raw;
     export const createOverlayGraphPort = (base) => base;
+    export const createModelPort = () => ({ async generate() { return { text: "{}", model: "stub", usage: {} }; } });
     export function createOracleEngine({ graph }) {
       return { routes: ["assert"], async run(_input, control) {
         await graph.write({
@@ -899,187 +835,22 @@ test("local engine uses 6 exports, 5 skills, role-based ModelPort, callerStandin
   assert.equal(spoofData.input.callerStanding.holon, undefined);
   assert.equal(spoofData.input.callerStanding.tier, "unknown");
 
-  // Review findings #3 & #4: platform 402 rescued by BYOK on tact 1 still surfaces QuotaExhaustedError
-  // through mapOracleModelError (/me/companion BYOK hint) on tact 2 without BYOK (#13164, #13192):
-  forcePlatform402OnRead = true;
-  companionPayload = {
-    slots: {
-      classifier: { model: null, backup_model: null },
-      oracle_read: { model: null, backup_model: "@prov/read-byok" },
-      oracle: { model: null, backup_model: null },
-    },
-    defaults: {
-      classifier: { model: "adm-cls-flash", backup_model: null },
-      oracle_read: { model: "adm-read-plat", backup_model: null },
-      oracle: { model: "adm-ora-plat", backup_model: null },
-    },
-  };
-  const multiTact402Bundle = join(dir, "multi-tact-402.mjs");
+  // A 402 error thrown by the dev module's ModelPort still surfaces the bridge's quotaExhaustedReply (#13192):
+  const quotaBundle = join(dir, "quota-402.mjs");
   writeFileSync(
-    multiTact402Bundle,
+    quotaBundle,
     original.replace(
-      'const rd = await model.generate({ role: "oracle_read", system: "read", input: {}, outputSchema: {}, maxOutputTokens: 200 }, control.signal);',
-      'const rd = await model.generate({ role: "oracle_read", system: "read", input: {}, outputSchema: {}, maxOutputTokens: 200 }, control.signal);\n        await model.generate({ role: "oracle", system: "write", input: {}, outputSchema: {}, maxOutputTokens: 200 }, control.signal);',
+      'return { text: JSON.stringify({ role: req.role, hasToken: Boolean(token) }), model: "dev-" + req.role, usage: { inputTokens: 10, outputTokens: 5 } };',
+      'const err = new Error("usage_quota_exhausted"); err.status = 402; throw err;',
     ),
   );
-  const quotaRes = await invoke(multiTact402Bundle);
+  const quotaRes = await invoke(quotaBundle);
   assert.equal(quotaRes.result.isError, true);
-  assert.match(textOf(quotaRes), /\/me\/companion/, textOf(quotaRes));
-  assert.ok(!/no base/.test(textOf(quotaRes)), textOf(quotaRes));
-
-  // Review finding #6: whitespace-only model content falls back to next model in role queue:
-  forcePlatform402OnRead = false;
-  companionPayload = {
-    slots: {
-      classifier: { model: null, backup_model: null },
-      oracle_read: { model: "adm-whitespace", backup_model: "adm-read-plat" },
-      oracle: { model: null, backup_model: null },
-    },
-    defaults: {
-      classifier: { model: "adm-cls-flash", backup_model: null },
-      oracle_read: { model: "adm-read-plat", backup_model: null },
-      oracle: { model: null, backup_model: null },
-    },
-  };
-  const wsRes = await invoke(bundle);
-  assert.equal(Boolean(wsRes.result.isError), false, textOf(wsRes));
-  assert.equal(JSON.parse(readFileSync(received, "utf8")).rd.model, "adm-read-plat");
-
-  // Markdown ```json ... ``` fences from flash models are cleanly stripped for JSON.parse:
-  companionPayload = {
-    slots: {
-      classifier: { model: null, backup_model: null },
-      oracle_read: { model: "adm-fenced-json", backup_model: null },
-      oracle: { model: null, backup_model: null },
-    },
-    defaults: {
-      classifier: { model: "adm-cls-flash", backup_model: null },
-      oracle_read: { model: "adm-fenced-json", backup_model: null },
-      oracle: { model: null, backup_model: null },
-    },
-  };
-  const fencedRes = await invoke(bundle);
-  assert.equal(Boolean(fencedRes.result.isError), false, textOf(fencedRes));
-  assert.equal(JSON.parse(readFileSync(received, "utf8")).rd.text, '{"fenced":true}');
-
-  // Empty/whitespace markdown ```json ... ``` fence is rejected and falls back to backup model:
-  companionPayload = {
-    slots: {
-      classifier: { model: null, backup_model: null },
-      oracle_read: { model: "adm-empty-fenced-json", backup_model: "adm-read-plat" },
-      oracle: { model: null, backup_model: null },
-    },
-    defaults: {
-      classifier: { model: "adm-cls-flash", backup_model: null },
-      oracle_read: { model: "adm-read-plat", backup_model: null },
-      oracle: { model: null, backup_model: null },
-    },
-  };
-  const emptyFencedRes = await invoke(bundle);
-  assert.equal(Boolean(emptyFencedRes.result.isError), false, textOf(emptyFencedRes));
-  assert.equal(JSON.parse(readFileSync(received, "utf8")).rd.model, "adm-read-plat");
-
-  // #13565: reasoning_tokens inside completion_tokens are subtracted for visible outputTokens,
-  // and strict providers rejecting chat_template_kwargs succeed in 1 request with reasoning.enabled=false:
-  companionPayload = {
-    slots: {
-      classifier: { model: "adm-strict-cls", backup_model: null },
-      oracle_read: { model: "adm-reasoning-model", backup_model: null },
-      oracle: { model: null, backup_model: null },
-    },
-    defaults: {
-      classifier: { model: "adm-strict-cls", backup_model: null },
-      oracle_read: { model: "adm-reasoning-model", backup_model: null },
-      oracle: { model: null, backup_model: null },
-    },
-  };
-  const beforeReason = calls.length;
-  const reasonRes = await invoke(bundle);
-  assert.equal(Boolean(reasonRes.result.isError), false, textOf(reasonRes));
-  const reasonData = JSON.parse(readFileSync(received, "utf8"));
-  assert.equal(reasonData.cls.model, "adm-strict-cls");
-  assert.equal(
-    calls.slice(beforeReason).filter((c) => c.model === "adm-strict-cls").length,
-    1,
-    "strict provider must succeed in 1 call without 400 retry from chat_template_kwargs (#13565)",
+  assert.match(
+    textOf(quotaRes),
+    /\/me\/companion|токены на модели закончились|out of model tokens/i,
+    textOf(quotaRes),
   );
-  assert.deepEqual(reasonData.rd.usage, { inputTokens: 120, outputTokens: 13 });
-
-  // Direct edge-case coverage for parseEngineModelResult & sendEngineCompletion (#13565):
-  assert.deepEqual(
-    parseEngineModelResult(
-      JSON.stringify({
-        model: "m",
-        choices: [{ message: { role: "assistant", content: '{"a":1}' } }],
-        usage: {
-          prompt_tokens: 10,
-          completion_tokens: 5,
-          completion_tokens_details: { reasoning_tokens: 20 },
-        },
-      }),
-      "fb",
-    )?.usage,
-    { inputTokens: 10, outputTokens: 0 },
-  );
-  assert.deepEqual(
-    parseEngineModelResult(
-      JSON.stringify({
-        model: "m",
-        choices: [{ message: { role: "assistant", content: '{"a":1}' } }],
-        usage: { prompt_tokens: -3, completion_tokens: 4.5 },
-      }),
-      "fb",
-    )?.usage,
-    { inputTokens: null, outputTokens: null },
-  );
-  const retryHits = [];
-  const retrySrv = createServer(async (req, res) => {
-    const chunks = [];
-    for await (const c of req) chunks.push(c);
-    const body = JSON.parse(Buffer.concat(chunks).toString());
-    retryHits.push({ reasoning: body.reasoning, kwargs: body.chat_template_kwargs });
-    res.setHeader("content-type", "application/json");
-    if (body.reasoning) {
-      res.statusCode = 400;
-      return res.end(JSON.stringify({ error: { message: "unknown field reasoning" } }));
-    }
-    if (body.model === "always-400") {
-      res.statusCode = 400;
-      return res.end(JSON.stringify({ error: { message: "bad request" } }));
-    }
-    res.end(
-      JSON.stringify({
-        model: body.model,
-        choices: [{ message: { role: "assistant", content: "ok" } }],
-        usage: { prompt_tokens: 4, completion_tokens: 2 },
-      }),
-    );
-  });
-  await new Promise((r) => retrySrv.listen(0, "127.0.0.1", r));
-  t.after(() => retrySrv.close());
-  const retryBase = `http://127.0.0.1:${retrySrv.address().port}/api`;
-  const retried = await sendEngineCompletion(
-    retryBase,
-    { model: "strict-no-reasoning", messages: [{ role: "user", content: "hi" }] },
-    { "content-type": "application/json" },
-    true,
-    AbortSignal.timeout(5_000),
-  );
-  assert.equal(retried.ok, true);
-  assert.deepEqual(retryHits, [
-    { reasoning: { enabled: false }, kwargs: undefined },
-    { reasoning: undefined, kwargs: undefined },
-  ]);
-  retryHits.length = 0;
-  const noRetry = await sendEngineCompletion(
-    retryBase,
-    { model: "always-400", messages: [{ role: "user", content: "hi" }] },
-    { "content-type": "application/json" },
-    false,
-    AbortSignal.timeout(5_000),
-  );
-  assert.equal(noRetry.status, 400);
-  assert.equal(retryHits.length, 1);
 
   const importReady = join(dir, "import-ready");
   const importRelease = join(dir, "import-release");
@@ -1533,6 +1304,32 @@ test("real built oracle-engine.mjs bundle executes end-to-end through the bridge
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => server.close());
   const url = `http://127.0.0.1:${server.address().port}`;
+  // Wrap the real oracle-engine bundle with a developer-side ModelPort shim (bridge carries no ModelPort, #14980):
+  const devRunner = join(dir, "real-dev-runner.mjs");
+  writeFileSync(
+    devRunner,
+    `import * as engine from ${JSON.stringify(realBundle)};
+     export const { ORACLE_ENGINE_API_VERSION, ORACLE_ENGINE_MICRO_SKILLS, TACT_PROMPT_CATALOG, createGraphPort, createOverlayGraphPort, createOracleEngine } = engine;
+     const ROLE_MODEL = { classifier: "synth-cls", oracle_read: "synth-read", oracle: "synth-oracle" };
+     const ROLE_SOURCE = { classifier: "oracle.classify", oracle_read: "oracle.read", oracle: "oracle.write" };
+     export function createModelPort(auth) {
+       return {
+         async generate(req, signal) {
+           const token = await auth.resolveBearer();
+           const base = auth.apiBases()[0];
+           const model = ROLE_MODEL[req.role];
+           const res = await fetch(base + "/models/v1/chat/completions", {
+             method: "POST",
+             headers: { authorization: "Bearer " + token, "content-type": "application/json", "x-nks-usage-source": ROLE_SOURCE[req.role] },
+             body: JSON.stringify({ model, messages: [{ role: "system", content: req.system }, { role: "user", content: JSON.stringify(req.input) }], max_tokens: req.maxOutputTokens }),
+             signal,
+           });
+           const json = await res.json();
+           return { text: json.choices[0].message.content, model: json.model || model, usage: { inputTokens: json.usage?.prompt_tokens ?? null, outputTokens: json.usage?.completion_tokens ?? null } };
+         },
+       };
+     }`,
+  );
   const cleanEnv = { ...process.env };
   delete cleanEnv.ISKRON_SPAWNED_FOR;
   delete cleanEnv.ISKRON_BRIDGE_AUTH_DIR;
@@ -1546,7 +1343,7 @@ test("real built oracle-engine.mjs bundle executes end-to-end through the bridge
         ISKRON_BRIDGE_TOKEN: PAT,
         ISKRON_BRIDGE_DAEMON: "0",
         ISKRON_BRIDGE_NO_UPDATE: "1",
-        ISKRON_ORACLE_ENGINE_PATH: realBundle,
+        ISKRON_ORACLE_ENGINE_PATH: devRunner,
         ISKRON_ORACLE_API_BASE: `${url}/api`,
       },
       stdio: ["pipe", "pipe", "pipe"],
