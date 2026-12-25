@@ -351,7 +351,7 @@ async function stepSleeps(
         )
       : null;
     const wake = "end" in verdict ? null : wakeOf(r, wakeN, child, now);
-    if (!wake && !("end" in verdict) && auto.escalateUnfinished(r))
+    if (!wake && !("end" in verdict) && (await auto.escalateUnfinished(base, token, r)))
       out.push(w().leadRow(r.realm, r.room, r.invite, r.why ?? "unfinished_turn_stalled"));
     if (wake && seatLives(r)) {
       if (wakeN !== null) r.dormant = { ...r.dormant, cursor: wakeN };
@@ -361,7 +361,7 @@ async function stepSleeps(
       // sleep stands; a server gone raises the same session anew (exec-continue.ts); a tree run
       // without exec keeps the word. A child case's word (#14776) goes the same way, and is told.
       if (!r.dsh && !r.bb) {
-        if (!r.exec || (wakeN === null && !wake.child)) continue;
+        if (!r.exec || (wakeN === null && !wake.child && !wake.unfinished && !wake.due)) continue;
         if (superseded(authDir, key, r, gone)) continue;
         // The entry of the call's own case, or none when a child case's word woke it: the call's
         // cursor then stands (#14776).

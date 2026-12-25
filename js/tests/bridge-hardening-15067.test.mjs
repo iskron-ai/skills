@@ -11,12 +11,14 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { bbErrorKind } from "../bridge/orchestra-bb-interrupt.ts";
 import { archiveEndedBb } from "../bridge/orchestra-bb-proc.ts";
+import { dormantAutoFields, escalateUnfinished } from "../bridge/orchestra-dormant-auto.ts";
 import {
   pruneTerminalRuns,
   readRuns,
@@ -121,7 +123,8 @@ test("recheckDue backs off by run age and stops after 7 days (#15067)", () => {
   assert.equal(recheckDue(retained(12 * h, 65 * 60_000), now), true);
   assert.equal(recheckDue(retained(3 * 24 * h, 2 * h), now), false);
   assert.equal(recheckDue(retained(3 * 24 * h, 7 * h), now), true);
-  assert.equal(recheckDue(retained(8 * 24 * h, 24 * h), now), false);
+  assert.equal(recheckDue(retained(8 * 24 * h, 12 * h), now), false);
+  assert.equal(recheckDue(retained(8 * 24 * h, 25 * h), now), true);
 });
 
 test("sweepStale sweeps old .base, .context-gate.json, .confirmed, and .hints files (#15067)", () => {
@@ -296,4 +299,112 @@ test("pruneTerminalRuns preserves newest foreign_stop row when an older row in t
     seatHoldsOf({ items: [{ id: "s1", cases: 0, open_lines: [], asked_of: [] }] }, "s1"),
     { cases: 0, lines: 0, asked: 0 },
   );
+});
+
+test("dormantAutoFields covers dsh/pi/claude/codex/agy, preserves due key with ask or second partial, and escalateUnfinished posts to case (#15067)", async () => {
+  const now = Date.now();
+  const seat = "seat-1";
+  const futureDue = new Date(now + 120_000).toISOString();
+  const entry = (n, kind, extra = {}) => ({
+    n,
+    kind,
+    to_standing_id: null,
+    to_karta_node_id: null,
+    in_reply_to: null,
+    author_standing_id: seat,
+    author_karta_node_id: null,
+    author_user_id: null,
+    author: null,
+    key: null,
+    verdict: null,
+    due: null,
+    body_pending: false,
+    aborted: false,
+    reason: null,
+    karta_id: null,
+    by_user: null,
+    by_standing: null,
+    satellite_of: null,
+    ended_by: null,
+    ended_reason: null,
+    harness_event: null,
+    cause: null,
+    gone_standing: null,
+    ...extra,
+  });
+
+  for (const harness of ["dsh", "pi", "claude", "codex", "agy"]) {
+    const r = makeRun({ harness, dsh: { pid: 1, events: "/tmp/e" } });
+    const f1 = dormantAutoFields(
+      r,
+      [entry(1, "progress", { key: "k", verdict: "partial" })],
+      [seat],
+      now,
+    );
+    assert.deepEqual(f1.unfinished, { key: "k", retries: 0 }, harness);
+    const f2 = dormantAutoFields(
+      r,
+      [entry(1, "progress", { key: "k", verdict: "partial", due: futureDue })],
+      [seat],
+      now,
+    );
+    assert.equal(f2.due_key, "k", harness);
+    assert.equal(f2.due_at, futureDue, harness);
+  }
+
+  // due X + outgoing ask preserves due_key X and due_at
+  const withAsk = dormantAutoFields(
+    makeRun(),
+    [entry(1, "progress", { key: "X", verdict: "partial", due: futureDue }), entry(2, "ask")],
+    [seat],
+    now,
+  );
+  assert.equal(withAsk.due_key, "X");
+  assert.equal(withAsk.due_at, futureDue);
+  assert.equal(withAsk.unfinished, undefined);
+
+  // due X + partial Y keeps due_key X for X's due AND flags Y as unfinished
+  const multi = dormantAutoFields(
+    makeRun(),
+    [
+      entry(1, "progress", { key: "X", verdict: "partial", due: futureDue }),
+      entry(2, "progress", { key: "Y", verdict: "partial" }),
+    ],
+    [seat],
+    now,
+  );
+  assert.equal(multi.due_key, "X");
+  assert.equal(multi.due_at, futureDue);
+  assert.deepEqual(multi.unfinished, { key: "Y", retries: 0 });
+
+  // escalateUnfinished posts unfinished_turn_stalled to the case API
+  const posted = [];
+  const srv = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      posted.push({ url: req.url, body: JSON.parse(body || "{}") });
+      res.writeHead(201, { "content-type": "application/json" });
+      res.end(JSON.stringify({ room: "r", entry_id: 99 }));
+    });
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  try {
+    const port = srv.address().port;
+    const stalled = makeRun({
+      state: "dormant",
+      dormant: {
+        since: new Date(now).toISOString(),
+        cursor: 2,
+        unfinished: { key: "Y", retries: MAX_UNFINISHED_RETRIES },
+      },
+    });
+    const ok = await escalateUnfinished(`http://127.0.0.1:${port}`, "tok", stalled);
+    assert.equal(ok, true);
+    assert.equal(stalled.dormant.unfinished.escalated, true);
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].body.reason, "unfinished_turn_stalled");
+  } finally {
+    await new Promise((r) => srv.close(r));
+  }
 });

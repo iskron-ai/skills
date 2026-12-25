@@ -8,7 +8,7 @@ import {
   rejudgeDormantShare,
 } from "./orchestra-dormant-share.ts";
 import { caseLed } from "./orchestra-dsh-cases.ts";
-import { heldShare } from "./orchestra-held-share.ts";
+import { refuseCall } from "./orchestra-refuse-post.ts";
 import type { Run } from "./orchestra-run-types.ts";
 import { MAX_UNFINISHED_RETRIES, type Wake } from "./orchestra-wake-word.ts";
 
@@ -46,33 +46,58 @@ export function dormantAutoFields(
   r: Run,
   entries: CaseEntry[],
   seats: readonly string[],
+  now = Date.now(),
 ): Pick<NonNullable<Run["dormant"]>, "unfinished" | "due_at" | "due_key"> {
-  if (caseLed(r)) return {};
-  const held = heldShare(entries, seats);
+  const own = new Set(seats);
+  const ours = (e: CaseEntry): boolean => !!e.author_standing_id && own.has(e.author_standing_id);
+  const last = new Map<string, CaseEntry>();
+  for (const e of entries) if (e.kind === "progress" && e.key) last.set(e.key, e);
+  const open = [...last.values()].filter((e) => ours(e) && e.verdict === "partial");
+  if (!open.length) return {};
+
+  // Earliest future due keeps its own exact key even when an outgoing ask or another partial exists.
+  let earliestDue: { key: string; at: number } | undefined;
+  for (const e of open) {
+    if (!e.due || !e.key) continue;
+    const at = Date.parse(e.due);
+    if (Number.isFinite(at) && at > now && (!earliestDue || at < earliestDue.at))
+      earliestDue = { key: e.key, at };
+  }
+
+  const answered = new Set(entries.filter((e) => e.kind === "answer").map((e) => e.in_reply_to));
+  const asked = entries.some((e) => e.kind === "ask" && ours(e) && !answered.has(e.n));
+  const noChildren = !(r.children_open && r.children_open > 0);
+  const unwaited =
+    !asked && noChildren
+      ? open.filter((e) => !e.due || !(Date.parse(e.due) > now)).at(-1)
+      : undefined;
+
   const prev = r.dormant?.unfinished;
-  if (held.key && !held.waits && !(r.children_open && r.children_open > 0)) {
-    return {
-      unfinished: {
-        key: held.key,
-        retries: prev?.key === held.key ? prev.retries : 0,
-        ...(prev?.key === held.key && prev.escalated ? { escalated: true } : {}),
-      },
-    };
-  }
-  if (held.until) {
-    return {
-      due_at: new Date(held.until).toISOString(),
-      ...(held.key ? { due_key: held.key } : {}),
-    };
-  }
-  return {};
+  const unfinished = unwaited?.key
+    ? {
+        key: unwaited.key,
+        retries: prev?.key === unwaited.key ? prev.retries : 0,
+        ...(prev?.key === unwaited.key && prev.escalated ? { escalated: true } : {}),
+      }
+    : undefined;
+
+  return {
+    ...(unfinished ? { unfinished } : {}),
+    ...(earliestDue
+      ? { due_at: new Date(earliestDue.at).toISOString(), due_key: earliestDue.key }
+      : {}),
+  };
 }
 
-export function escalateUnfinished(r: Run): boolean {
+export async function escalateUnfinished(base: string, token: string, r: Run): Promise<boolean> {
   const u = r.dormant?.unfinished;
   if (!r.dormant || !u || u.escalated || u.retries < MAX_UNFINISHED_RETRIES) return false;
   r.dormant = { ...r.dormant, unfinished: { ...u, escalated: true } };
   r.why = "unfinished_turn_stalled";
+  if (base && token)
+    await refuseCall(base, token)(r.realm, r.room, r.invite, "unfinished_turn_stalled").catch(
+      () => {},
+    );
   return true;
 }
 

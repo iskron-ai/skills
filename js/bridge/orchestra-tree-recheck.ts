@@ -18,12 +18,12 @@ const passing = (why = ""): boolean =>
   why === "tree_not_detached" ||
   why.endsWith("_unverified");
 
-/** Exponentially backed-off interval by run age so ancient retained trees do not stall tacts (#15067). */
-function recheckInterval(r: Run, now: number): number | null {
+/** Exponentially backed-off interval by run age (capped at 24h so old retained trees still clean up when merged, #15067). */
+function recheckInterval(r: Run, now: number): number {
   const endedAt = Date.parse(r.end?.at ?? r.tree?.exit ?? r.at);
   if (!Number.isFinite(endedAt)) return RECHECK_MS;
   const age = now - endedAt;
-  if (age > RECHECK_MAX_AGE_MS) return null;
+  if (age > RECHECK_MAX_AGE_MS) return 24 * RECHECK_HOUR_MS;
   if (age > 24 * RECHECK_HOUR_MS) return RECHECK_6H_MS;
   if (age > 6 * RECHECK_HOUR_MS) return RECHECK_HOUR_MS;
   return RECHECK_MS;
@@ -32,9 +32,7 @@ function recheckInterval(r: Run, now: number): number | null {
 /** A kept tree whose reason may have gone, not looked at within its backed-off interval. */
 export const recheckDue = (r: Run, now: number): boolean => {
   if (r.tree?.state !== "retained" || !passing(r.tree.why)) return false;
-  const interval = recheckInterval(r, now);
-  if (interval === null) return false;
-  return !(now - Date.parse(r.tree.checked ?? "") < interval);
+  return !(now - Date.parse(r.tree.checked ?? "") < recheckInterval(r, now));
 };
 
 type Cleanup = (authDir: string, runs: Record<string, Run>, key: string) => Promise<string | null>;
