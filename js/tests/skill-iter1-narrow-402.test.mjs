@@ -84,7 +84,7 @@ test("dsh-profile.yml sets toolCallTimeoutMs and ISKRON_BRIDGE_TIMEOUT >= 240000
   assert.ok(Number(b[1]) >= 240_000, `expected ISKRON_BRIDGE_TIMEOUT >= 240000, got ${b[1]}`);
 });
 
-test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_collab and preserve raw byte-for-byte (#13185)", async () => {
+test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_collab and use both mediators by default (#13185)", async () => {
   const uuid = "70efab85-1f3b-46a2-a279-c9e806a9b371";
   const karta = 12345;
   const inv = 987;
@@ -94,11 +94,11 @@ test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_col
   // 1. Raw mode (undefined) stays byte-for-byte identical.
   assert.equal(
     ORCHESTRA.ru.brief(REALM, karta, uuid, inv),
-    `Сначала: iskron_case(action="join", realm="${REALM}", room="${uuid}").`,
+    `oracle, work, collab. iskron_collab: войди в ${uuid} (${REALM}).`,
   );
   assert.equal(
     ORCHESTRA.en.brief(REALM, karta, uuid, inv),
-    `First: iskron_case(action="join", realm="${REALM}", room="${uuid}").`,
+    `oracle, work, collab. iskron_collab: join ${uuid} (${REALM}).`,
   );
   // Every bridge-raised brief and continuation ends with the rule: a person only by an ask card
   // in the case, never a channel message, and no turn ends on an unsent question (#13573).
@@ -108,11 +108,11 @@ test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_col
     " Address a person whose answer you need only by an ask card in your case (the person's karta and standing, with a recommendation), never by a direct channel message: a person never writes into cases and a channel reply cannot wake a sleeping run, while the card's answer lands in the case and wakes it. Never end a turn on a question to a person or a role without having sent it that way.";
   assert.equal(
     ORCHESTRA.ru.dshBrief(REALM, karta, uuid),
-    `start ${REALM} #${karta} дело ${uuid}. Сначала — своё место по «Старту», затем iskron_case(action="join", realm="${REALM}", room="${uuid}").${SENT_RU}`,
+    `start ${REALM} #${karta} дело ${uuid}. Загрузи oracle, work и collab. Займи своё место по «Старту», затем через iskron_collab войди в дело и прочти поручение.${SENT_RU}`,
   );
   assert.equal(
     ORCHESTRA.en.dshBrief(REALM, karta, uuid),
-    `start ${REALM} #${karta} case ${uuid}. First your seat by the Start, then iskron_case(action="join", realm="${REALM}", room="${uuid}").${SENT_EN}`,
+    `start ${REALM} #${karta} case ${uuid}. Load oracle, work and collab. Take your seat per Start, then join the case and read the assignment via iskron_collab.${SENT_EN}`,
   );
   assert.equal(
     ORCHESTRA.ru.dshContinue(`№${uuid}`, 42),

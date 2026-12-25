@@ -182,10 +182,11 @@ test("a platform 402 of the server opens the direct tools and still runs no mode
 
 test("a server without the Oracle is said so, and nothing runs in its place", async (t) => {
   // The retired override must not bring the local run back either.
-  const { oracle, names, runs } = await launch(t, {
+  const { call, oracle, names, runs } = await launch(t, {
     tools: RAW_TOOLS,
     env: { ISKRON_ORACLE_LOCAL_ONLY: "1" },
   });
+  assert.ok(!(await call("tools/list")).result.tools.some((t) => t.name === "iskron_oracle"));
   const got = await oracle({ what: "Запиши решение по узлу #4057" });
   assert.equal(got.result?.isError, true);
   assert.match(textOf(got), /сервер не предлагает Оракула/);

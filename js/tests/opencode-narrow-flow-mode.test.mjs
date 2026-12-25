@@ -1,9 +1,9 @@
-// Built OpenCode plugin + built bridge integration probes for flow_mode=mediated (oracle+collab)
+// Built OpenCode plugin + built bridge integration probes for explicit profile=mediated (oracle+collab)
 // (#12993, #13003, #13172, #13046):
-//   1. Live flow_mode switches (mediated -> classic -> mediated) never lock out both raw tools
+//   1. Live explicit profile switches (mediated -> classic -> mediated) never lock out both raw tools
 //      and oracle/collab simultaneously in OpenCode (rootProfileRefusal, oracle-guard, and rites
 //      all follow the root bridge's relisted profile).
-//   2. OpenCode compaction + context hooks in narrow flow_mode=mediated instruct loading
+//   2. OpenCode compaction + context hooks in narrow explicit profile=mediated instruct loading
 //      oracle/work/collab and re-verifying via iskron_oracle/iskron_collab — never demanding
 //      raw iskron + recall.
 import assert from "node:assert/strict";
@@ -11,13 +11,15 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { writeServerFlowMode } from "../shared/flow-mode.ts";
+import { setDevOracleMode } from "../shared/dev-oracle.ts";
 import { plugin, REAL_BRIDGE, SANDBOX, until } from "./opencode-kit.mjs";
 import { setup } from "./ownseat-kit.mjs";
 
 process.on("exit", () => rmSync(SANDBOX, { recursive: true, force: true }));
 
 const TOOLS = [
+  "iskron_oracle",
+  "iskron_collab",
   "iskron_stand",
   "iskron_orient",
   "iskron_look",
@@ -49,7 +51,7 @@ async function runSkillBefore(rec, sessionID, id) {
   for (const cb of rec.hooks["tool.execute.before"] ?? []) await cb(call);
 }
 
-test("OpenCode live flow_mode switch mediated -> classic -> mediated keeps callable tools and updates rites + compaction", async (t) => {
+test("OpenCode live explicit profile switch mediated -> classic -> mediated keeps callable tools and updates rites + compaction", async (t) => {
   const wasAuth = process.env.ISKRON_BRIDGE_AUTH_DIR;
   const wasDev = process.env.ISKRON_DEV_ORACLE;
   const wasCaps = process.env.ISKRON_BRIDGE_CAPABILITIES;
@@ -69,7 +71,7 @@ test("OpenCode live flow_mode switch mediated -> classic -> mediated keeps calla
   const { fake, cwd } = await setup(t);
   fake.state.tools = TOOLS;
   writeFileSync(join(cwd, ".iskron.yaml"), "graph: nks-dev\nholon: 4057\nagent_role: 931\n");
-  writeServerFlowMode(authDir, "mediated", fake.mcpUrl);
+  setDevOracleMode("collab", { global: true, authDir });
 
   const rec = await plugin(
     {
@@ -134,20 +136,20 @@ test("OpenCode live flow_mode switch mediated -> classic -> mediated keeps calla
     `narrow post-compaction context must not demand raw iskron or recall: ${narrowBack}`,
   );
 
-  // 3. Switch flow_mode: mediated -> classic while session is live.
-  writeServerFlowMode(authDir, "classic", fake.mcpUrl);
+  // 3. Switch explicit profile: mediated -> classic while session is live.
+  setDevOracleMode("off", { global: true, authDir });
   // Trigger bridge hot-reload on root's bridge (calling oracle returns refusal + list_changed).
-  await assert.rejects(
-    rec.call(
-      "iskron_oracle",
-      { realm: "@nks/nks-dev", what: "карта", why: "проба", provenance: "проба" },
-      "root",
-    ),
-    /скрыт профилем|hidden under this session/i,
+  await rec.call(
+    "iskron_oracle",
+    { realm: "@nks/nks-dev", what: "карта", why: "проба", provenance: "проба" },
+    "root",
   );
   await until(
-    () => !rec.tools().has("iskron_oracle") && !rec.tools().has("iskron_collab"),
-    "oracle/collab dropped from OpenCode catalog after switch to classic",
+    () =>
+      rec.tools().has("iskron_oracle") &&
+      rec.tools().has("iskron_collab") &&
+      rec.tools().has("iskron_add_vimarsha"),
+    "mixed OpenCode catalog after switch to classic",
     8000,
   );
   assert.ok(rec.tools().has("iskron_look"), "raw iskron_look present in classic catalog");
@@ -161,15 +163,15 @@ test("OpenCode live flow_mode switch mediated -> classic -> mediated keeps calla
   // Raw skills are unfenced in classic mode.
   await runSkillBefore(rec, "root", "writing");
 
-  // Compaction in classic mode uses standard iskron + recall wording.
+  // Compaction teaches mediation even while the reserve stays callable.
   const classicOrder = await runHook(rec, "compaction", "root");
-  assert.match(classicOrder, /загрузить iskron|reread the door/i, classicOrder);
+  assert.match(classicOrder, /oracle/i, classicOrder);
   const classicBack = await runHook(rec, "context", "root");
-  assert.match(classicBack, /загрузи iskron|load the door/i, classicBack);
-  assert.match(classicBack, /recall/i, classicBack);
+  assert.match(classicBack, /oracle/i, classicBack);
+  assert.match(classicBack, /collab/i, classicBack);
 
-  // 4. Switch flow_mode back: classic -> mediated while session is live.
-  writeServerFlowMode(authDir, "mediated", fake.mcpUrl);
+  // 4. Switch explicit profile back: classic -> mediated while session is live.
+  setDevOracleMode("collab", { global: true, authDir });
   await assert.rejects(
     rec.call("iskron_look", { realm: "@nks/nks-dev", node_id: "#1" }, "root"),
     /скрыт профилем|hidden under this session/i,
@@ -180,17 +182,10 @@ test("OpenCode live flow_mode switch mediated -> classic -> mediated keeps calla
     8000,
   );
   // Oracle call must NOT be blocked by stale classic/command guard; raw look is fenced again for root.
-  await assert.rejects(
-    rec.call(
-      "iskron_oracle",
-      { realm: "@nks/nks-dev", what: "карта", why: "проба", provenance: "проба" },
-      "root",
-    ),
-    (err) =>
-      !/скрыт профилем|предназначен дочернему|reserved for the oracle-architect/i.test(
-        String(err?.message ?? err),
-      ),
-    "iskron_oracle reaches oracle execution after classic -> mediated",
+  await rec.call(
+    "iskron_oracle",
+    { realm: "@nks/nks-dev", what: "карта", why: "проба", provenance: "проба" },
+    "root",
   );
   await assert.rejects(
     rec.call("iskron_look", { realm: "@nks/nks-dev", node_id: "#1" }, "root"),

@@ -1683,7 +1683,10 @@ test("tools/list passes write and read tool descriptions byte for byte; only the
 // Without the bridge's line the door's moment map carries the writing moment (#7557):
 // the row stands, with the wait by kind and CHECKS as integrity, not execution.
 test("the door's moment map carries the writing row", () => {
-  const door = readFileSync(join(HERE, "..", "..", "skills", "iskron", "SKILL.md"), "utf8");
+  const door = readFileSync(
+    join(HERE, "..", "..", "skills", "iskron", "references", "direct.md"),
+    "utf8",
+  );
   const row = door.match(/^\| перед `iskron_add_\*`[^|]*\| \*\*writing\*\*: (.+) \|$/m)?.[1];
   assert.ok(row, "the door's moment map lacks the writing row");
   assert.match(row, /вопрос по сути или обязательство — вимаршей `posed_to`/);

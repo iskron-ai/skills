@@ -170,11 +170,16 @@ test("#13212: narrow bridge attaches to daemon, binds headless seat, and isolate
   closers.push(classic.stop, sat.stop);
   await Promise.all([init(classic, "c"), init(sat, "s")]);
   const [cTools, sTools] = await Promise.all([listOf(classic), listOf(sat)]);
-  assert.ok(cTools.includes("iskron_realm") && !cTools.includes("iskron_oracle"));
+  assert.ok(
+    cTools.includes("iskron_realm") &&
+      cTools.includes("iskron_oracle") &&
+      cTools.includes("iskron_collab"),
+  );
   assert.ok(
     sTools.includes("iskron_orient") &&
       !sTools.includes("iskron_realm") &&
-      !sTools.includes("iskron_oracle"),
+      sTools.includes("iskron_oracle") &&
+      sTools.includes("iskron_collab"),
   );
   assert.equal(readdirSync(authDir).filter((f) => f.includes(".server-answers")).length, 3);
 });

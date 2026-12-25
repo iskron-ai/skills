@@ -25,6 +25,8 @@ const READ = [
   "iskron_history",
 ];
 const TOOLS = [
+  "iskron_oracle",
+  "iskron_collab",
   "iskron_stand",
   ...READ,
   "iskron_add_vimarsha",
@@ -134,14 +136,10 @@ test("a narrow root's catalog carries the satellite set; the root's own call out
     "no call reached the server — refused before any bridge",
   );
   // The oracle keeps its own path: its refusal, when one comes, is the oracle's, not the profile's.
-  await assert.rejects(
-    rec.call(
-      "iskron_oracle",
-      { realm: "@nks/nks-dev", what: "карта", why: "проба", provenance: "проба" },
-      "root",
-    ),
-    (err) => !/скрыт профилем/.test(String(err?.message ?? err)),
-    "the oracle call fails for the oracle's own reason",
+  await rec.call(
+    "iskron_oracle",
+    { realm: "@nks/nks-dev", what: "карта", why: "проба", provenance: "проба" },
+    "root",
   );
 });
 
@@ -211,7 +209,7 @@ test("a full root is unchanged: no listing bridge, the catalog the server's, the
   const { rec } = await scene(t, null);
   await until(() => rec.tools().has("iskron_look"), "the server's list");
   for (const s of ["iskron_realm", "iskron_me"]) assert.ok(rec.tools().has(s), `${s} kept`);
-  assert.ok(!rec.tools().has("iskron_oracle"), "no oracle profile, no oracle tool");
+  assert.ok(rec.tools().has("iskron_oracle"), "mixed default");
   await rec.call(
     "iskron_stand",
     { realm: "@nks/nks-dev", karta: "931", name: "full-root" },

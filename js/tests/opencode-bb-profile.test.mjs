@@ -13,6 +13,8 @@ import { setup } from "./ownseat-kit.mjs";
 process.on("exit", () => rmSync(SANDBOX, { recursive: true, force: true }));
 
 const TOOLS = [
+  "oracle",
+  "collab",
   "stand",
   "orient",
   "look",
@@ -141,7 +143,7 @@ test("a neighbour thread in the same tree stays broad and keeps its cache", asyn
     bb: { thread: "thr_one" },
   });
   await until(() => rec.tools().has("iskron_add_vimarsha"), "the server's list");
-  assert.ok(!rec.tools().has("iskron_oracle"));
+  assert.ok(rec.tools().has("iskron_oracle"));
   assert.ok(await rec.call("iskron_look", LOOK, "root"));
   const names = await offered(rec, "root");
   for (const t of TOOLS) assert.ok(names.includes(t.name), `${t.name} is offered as before`);

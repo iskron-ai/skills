@@ -3,7 +3,7 @@ import { CONTEXT_DOOR, CONTEXT_GATE, method, tool } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { scoped } from "../shared/scope.ts";
 import { readsOnly } from "../shared/toolreads.ts";
-import { isNarrowOracle } from "./capabilities.ts";
+import { hasOracle, isNarrowOracle } from "./capabilities.ts";
 import {
   beginRecovery,
   currentRecovery as current,
@@ -69,7 +69,7 @@ export async function observeSkill(p: unknown): Promise<void> {
   const skill = r.calls.get(v.id);
   r.calls.delete(v.id);
   if (v.phase !== "end" || v.ok !== true || skill !== v.skill) return;
-  if (isNarrowOracle() && (skill === "oracle" || skill === "work" || skill === CONTEXT_DOOR)) {
+  if (hasOracle() && (skill === "oracle" || skill === "work" || skill === CONTEXT_DOOR)) {
     finishRecovery(r);
     return;
   }

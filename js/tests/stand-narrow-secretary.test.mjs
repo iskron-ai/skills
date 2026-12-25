@@ -1,10 +1,10 @@
-// Integration probes for narrow flow_mode=mediated (oracle+collab) (#12993, #12999, #13003,
+// Integration probes for narrow explicit profile=mediated (oracle+collab) (#12993, #12999, #13003,
 // #13172, #13046):
 //   1. iskron_stand takes its own visible role seat (never losing it behind @tester:secretary)
-//      with secretary: "auto", and syncs secretary: null / "auto" across live flow_mode switches
+//      with secretary: "auto", and syncs secretary: null / "auto" across live explicit profile switches
 //      even when the reopened MCP session binds via X-NKS-Standing handshake.
 //   2. pi extension and Antigravity (agy) bridge never lose both raw tools and oracle/collab at
-//      the same time across live flow_mode classic <-> mediated transitions.
+//      the same time across live explicit profile classic <-> mediated transitions.
 //   3. Antigravity (agy) offline/unbound compaction and pi session_compact in a bound narrow repo
 //      do not demand loading raw iskron / recall / iskron_look / iskron_case.
 import assert from "node:assert/strict";
@@ -16,13 +16,15 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
 import { isServerScreened, noteServerSecretary } from "../bridge/secretary-seat.ts";
-import { writeServerFlowMode } from "../shared/flow-mode.ts";
+import { setDevOracleMode } from "../shared/dev-oracle.ts";
 import { newScope, runIn } from "../shared/scope.ts";
 import { BUILT_AGY_HOOK, BUILT_EXTENSION } from "./built.mjs";
 import { FILE, NODE, PAT, setup, stand, textOf, until } from "./ownseat-kit.mjs";
 
 const SECRETARY_UUID = "00000000-0000-4000-8000-000000000777";
 const FULL_TOOLS = [
+  "iskron_oracle",
+  "iskron_collab",
   "iskron_orient",
   "iskron_look",
   "iskron_search",
@@ -107,7 +109,7 @@ function spawnBridge(t, mcpUrl, authDir, cwd, clientInfo, extraEnv = {}) {
     .then(() => bridge);
 }
 
-test("iskron_stand under flow_mode=mediated takes own role seat with secretary='auto' alongside @tester:secretary and syncs secretary across flow_mode flips", async (t) => {
+test("iskron_stand under explicit profile=mediated takes own role seat with secretary='auto' alongside @tester:secretary and syncs secretary across explicit profile flips", async (t) => {
   const { fake, dir, cwd } = await setup(t);
   writeFileSync(join(cwd, ".iskron.yaml"), "graph: nks-dev\nholon: 4057\nagent_role: 931\n");
   fake.state.tools = FULL_TOOLS;
@@ -143,7 +145,7 @@ test("iskron_stand under flow_mode=mediated takes own role seat with secretary='
     };
   };
 
-  writeServerFlowMode(dir, "mediated", fake.mcpUrl);
+  setDevOracleMode("collab", { global: true, authDir: dir });
   const bridge = await spawnBridge(t, fake.mcpUrl, dir, cwd, {
     name: "antigravity-client",
     version: "v1.0.0",
@@ -182,11 +184,15 @@ test("iskron_stand under flow_mode=mediated takes own role seat with secretary='
   assert.doesNotMatch(textOf(stood), new RegExp(SECRETARY_UUID));
   assert.match(textOf(stood), /standing_id:\s*[0-9a-f-]{16,}\s+holder_gen:/);
 
-  // Flip flow_mode: mediated -> classic while the seat is held.
+  // Flip explicit profile: mediated -> classic while the seat is held.
   // Even when the server binds the reopened MCP session by X-NKS-Standing handshake, the bridge
   // MUST register secretary: null so the seat stops being screened behind @tester:secretary.
   const regsBeforeClassic = chanCalls().filter((c) => c.arguments.action === "register").length;
-  writeServerFlowMode(dir, "classic", fake.mcpUrl);
+  setDevOracleMode("off", { global: true, authDir: dir });
+  const mixedList = await bridge.call("tools/list");
+  assert.ok(mixedList.result.tools.some((t) => t.name === "iskron_oracle"));
+  assert.equal(currentSecretary, SECRETARY_UUID, "mixed seats remain screened");
+  writeFileSync(join(dir, "dev-oracle.json"), JSON.stringify({ global: "graph,case,settings" }));
   const classicList = await bridge.call("tools/list");
   const classicNames = classicList.result.tools.map((x) => x.name);
   assert.ok(classicNames.includes("iskron_look"), `expected raw tools in classic: ${classicNames}`);
@@ -208,10 +214,10 @@ test("iskron_stand under flow_mode=mediated takes own role seat with secretary='
   );
   assert.equal(currentSecretary, null);
 
-  // Flip flow_mode back: classic -> mediated while the seat is held.
+  // Flip explicit profile back: classic -> mediated while the seat is held.
   // Next call must re-register secretary: "auto" (even with handshake header binding).
   const regsBeforeMediated = regsAfterClassic.length;
-  writeServerFlowMode(dir, "mediated", fake.mcpUrl);
+  setDevOracleMode("collab", { global: true, authDir: dir });
   const backList = await bridge.call("tools/list");
   assert.deepEqual(backList.result.tools.map((x) => x.name).sort(), [
     "iskron_collab",
@@ -246,11 +252,11 @@ test("iskron_stand under flow_mode=mediated takes own role seat with secretary='
   );
 });
 
-test("pi extension keeps active tools non-empty across classic <-> mediated flow_mode switches even when registerTool does not auto-activate", async (t) => {
+test("pi extension keeps active tools non-empty across classic <-> mediated explicit profile switches even when registerTool does not auto-activate", async (t) => {
   const { fake, dir, cwd } = await setup(t);
   writeFileSync(join(cwd, ".iskron.yaml"), "graph: nks-dev\nholon: 4057\nagent_role: 931\n");
   fake.state.tools = FULL_TOOLS;
-  writeServerFlowMode(dir, "classic", fake.mcpUrl);
+  setDevOracleMode("off", { global: true, authDir: dir });
 
   const prevEnv = {
     ISKRON_BRIDGE_PATH: process.env.ISKRON_BRIDGE_PATH,
@@ -328,11 +334,11 @@ test("pi extension keeps active tools non-empty across classic <-> mediated flow
   });
 
   assert.ok(active.has("iskron_look"), "classic start exposes iskron_look");
-  assert.ok(!active.has("iskron_oracle"), "classic start hides iskron_oracle");
+  assert.ok(active.has("iskron_oracle"), "mixed start includes iskron_oracle");
   initializedActive = true;
 
   // Flip classic -> mediated and trigger hot-reload via an agent call.
-  writeServerFlowMode(dir, "mediated", fake.mcpUrl);
+  setDevOracleMode("collab", { global: true, authDir: dir });
   await assert.rejects(
     registered
       .get("iskron_look")
@@ -340,37 +346,34 @@ test("pi extension keeps active tools non-empty across classic <-> mediated flow
     /скрыт профилем|hidden under this session/i,
   );
   await until(
-    () => active.has("iskron_oracle") && active.has("iskron_collab"),
+    () => active.has("iskron_oracle") && active.has("iskron_collab") && !active.has("iskron_look"),
     `pi active tools must include oracle & collab after classic -> mediated, got ${[...active].join(",")} (notices: ${notices.join(" | ")})`,
     5000,
   );
   assert.ok(!active.has("iskron_look"), "raw iskron_look dropped from active set in mediated mode");
 
   // Flip mediated -> classic and trigger hot-reload.
-  writeServerFlowMode(dir, "classic", fake.mcpUrl);
-  await assert.rejects(
-    registered
-      .get("iskron_oracle")
-      .execute(
-        "c2",
-        { what: "check", why: "check", provenance: "check" },
-        undefined,
-        undefined,
-        ctx,
-      ),
-    /скрыт профилем|hidden under this session/i,
-  );
+  setDevOracleMode("off", { global: true, authDir: dir });
+  await registered
+    .get("iskron_oracle")
+    .execute(
+      "c2",
+      { realm: "@nks/nks-dev", what: "check", why: "check", provenance: "check" },
+      undefined,
+      undefined,
+      ctx,
+    );
   await until(
     () => active.has("iskron_look") && active.has("iskron_case"),
     `pi active tools must restore raw tools after mediated -> classic, got ${[...active].join(",")}`,
     5000,
   );
-  assert.ok(!active.has("iskron_oracle"), "iskron_oracle dropped from active set in classic mode");
-  assert.ok(!active.has("iskron_collab"), "iskron_collab dropped from active set in classic mode");
+  assert.ok(active.has("iskron_oracle"), "mixed mode keeps oracle");
+  assert.ok(active.has("iskron_collab"), "mixed mode keeps collab");
 
-  // Even if server-flow-mode.json still says mediated (e.g. after 402 direct-mode unlock),
+  // Even if dev-oracle.json still says mediated (e.g. after 402 direct-mode unlock),
   // once live tools include iskron_look + iskron_case, pi lifecycle must allow reading raw skills (#13192).
-  writeServerFlowMode(dir, "mediated", fake.mcpUrl);
+  setDevOracleMode("collab", { global: true, authDir: dir });
   for (const fn of handlers.get("tool_call") ?? []) {
     const verdict = await fn(
       { toolName: "read", input: { path: "/tmp/.agents/skills/writing/SKILL.md" } },
@@ -403,7 +406,7 @@ test("noteServerSecretary ignores at most one stale hello(null) right after regi
   });
 });
 
-test("agy offline/unbound compaction and pi session_compact under flow_mode=mediated do not demand raw iskron or recall", async (t) => {
+test("agy offline/unbound compaction and pi session_compact under explicit profile=mediated do not demand raw iskron or recall", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "narrow-compact-"));
   const authDir = join(dir, "auth");
   const repo = join(dir, "repo");
@@ -414,7 +417,7 @@ test("agy offline/unbound compaction and pi session_compact under flow_mode=medi
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 
   writeFileSync(join(repo, ".iskron.yaml"), "graph: r5\nholon: 4057\nagent_role: 931\n");
-  writeServerFlowMode(authDir, "mediated");
+  setDevOracleMode("collab", { global: true, authDir: authDir });
 
   // 1. Antigravity PreInvocation compaction offline (no daemon running) + live-daemon unbound fallback.
   const agyEnv = {
@@ -423,7 +426,7 @@ test("agy offline/unbound compaction and pi session_compact under flow_mode=medi
     ISKRON_BRIDGE_NO_UPDATE: "1",
   };
   delete agyEnv.ISKRON_BRIDGE_URL;
-  delete agyEnv.ISKRON_DEV_ORACLE;
+  agyEnv.ISKRON_DEV_ORACLE = "collab";
   delete agyEnv.ISKRON_BRIDGE_CAPABILITIES;
   const transcript = join(dir, "agy-compact.jsonl");
   writeFileSync(

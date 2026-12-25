@@ -51,7 +51,7 @@ test("dsh: a call is raised as the bridge's own dsh process in its own tree, the
   assert.equal(call.argv.length, 11);
   assert.doesNotMatch(brief, /spawned_for/, brief);
   assert.ok(brief.startsWith(`start ${REALM} #931 `), brief);
-  assert.ok(brief.includes(`room="${ROOM}"`), brief);
+  assert.ok(brief.includes(ROOM) && brief.includes("iskron_collab"), brief);
   assert.ok(!call.argv.includes("--model"), "dsh headless has no --model");
   // final and the exit: the slot is free, the tree goes by the ordinary cleanup.
   const ended = await o.until(9, (r) => r.state === "ended" && r.tree?.state === "removed");

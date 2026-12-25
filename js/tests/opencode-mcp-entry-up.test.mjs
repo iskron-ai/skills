@@ -71,7 +71,16 @@ for (const [label, tools] of [
 test("a bridge that answered with graph tools: the connected entries go on the reload", async () => {
   const cache = join(process.env.ISKRON_BRIDGE_AUTH_DIR, "opencode-tools.json");
   mkdirSync(dirname(cache), { recursive: true });
-  writeFileSync(cache, JSON.stringify([{ name: "iskron_look", inputSchema: { type: "object" } }]));
+  writeFileSync(
+    cache,
+    JSON.stringify({
+      catalogVersion: 2,
+      tools: ["iskron_look", "iskron_case", "iskron_oracle", "iskron_collab"].map((name) => ({
+        name,
+        inputSchema: { type: "object" },
+      })),
+    }),
+  );
   const rec = await raise({ ISKRON_BRIDGE_PATH: BRIDGE, FB_LIST_DELAY_MS: "400" });
   try {
     assert.deepEqual([...rec.mcp().keys()], ["local", "remote"], "connected before the list");

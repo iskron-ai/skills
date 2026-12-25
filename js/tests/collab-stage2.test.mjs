@@ -174,7 +174,10 @@ const answer = (id, body) => ({
 });
 
 test("frames reach the session as they came when the server screens nothing, without a model call", async (t) => {
-  const { fake, bridge, requests, seated } = await launch(t, { refuse: true });
+  const { fake, bridge, requests, seated } = await launch(t, {
+    refuse: true,
+    tools: ["iskron_oracle", "iskron_collab"].map(schema),
+  });
   const names = (await bridge.call("tools/list")).result.tools.map((tool) => tool.name).sort();
   assert.deepEqual(names, ["iskron_collab", "iskron_oracle", "iskron_stand"]);
   await seated();

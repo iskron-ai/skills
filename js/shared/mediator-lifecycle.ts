@@ -245,7 +245,7 @@ export function evaluateMediatorLifecycle(
       hasOracle: capSet.has("oracle"),
     };
     if (source === "compact") {
-      if (!isNarrowMediatorCaps(caps)) return null;
+      if (!capSet.has("oracle")) return null;
       const seat = seatByDir(authDir ?? "", dir, req.harness);
       if (!cover && !seat) {
         const { verdict } = repoSigns(dir, req.harness as HookHarness, REPO_SIGNS, COVER, authDir);

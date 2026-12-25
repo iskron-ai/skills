@@ -2793,14 +2793,17 @@ test("a call outside the served profile is refused at once, before any initializ
   });
 });
 
-test("default and satellite capability refusals list actually available raw tools (#13261)", async (t) => {
+test("explicit classic and satellite capability refusals list actually available raw tools (#13261)", async (t) => {
   await withFake(t, { pat: "nks_pat_probe" }, async ({ fake, dir }) => {
-    const def = startBridge(fake.mcpUrl, dir, { ISKRON_BRIDGE_TOKEN: "nks_pat_probe" });
+    const def = startBridge(fake.mcpUrl, dir, {
+      ISKRON_BRIDGE_TOKEN: "nks_pat_probe",
+      ISKRON_BRIDGE_CAPABILITIES: "graph,case,settings",
+    });
     const sat = startBridge(
       fake.mcpUrl,
       dir,
       { ISKRON_BRIDGE_TOKEN: "nks_pat_probe" },
-      { args: ["--satellite"] },
+      { args: ["--satellite", "--capabilities", "graph,case"] },
     );
     try {
       const defRefusal = await def.call("tools/call", 1, {

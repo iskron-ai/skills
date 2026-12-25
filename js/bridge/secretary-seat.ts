@@ -1,15 +1,15 @@
 // Server-screened seat lifecycle under the agent-secretary (#12998, #12999 v3):
-// when the session runs with only the secretary for coordination, `register` asks the server
+// when the session runs with the secretary for coordination, `register` asks the server
 // (`secretary: "auto"`) to bind the seat to the user's house secretary seat (`standings.secretary_id`).
 // An older server that refuses the `secretary` field triggers one retry without it. Screening is
 // the server's alone: a screened seat gets personal pushes and direct human words, an unscreened
 // one gets every frame, and the bridge delivers either as it came (#14805).
 import { scoped } from "../shared/scope.ts";
 import { normKarta } from "../shared/seat.ts";
+import { hasSecretary } from "./capabilities.ts";
 import { CFG } from "./config.ts";
 import { seatField } from "./fields.ts";
 import { keyOf } from "./holdrecord.ts";
-import { collabOnly } from "./narrow.ts";
 import { log } from "./streams.ts";
 
 type Seat = { realm?: unknown; karta?: unknown; name?: unknown };
@@ -27,13 +27,13 @@ const seatKey = (p: Seat | string): string =>
     : keyOf(String(p.realm ?? ""), normKarta(p.karta), String(p.name ?? ""));
 
 /**
- * The `secretary` field carried on `register` (#12999 v3): `"auto"` when narrow secretary mode is
+ * The `secretary` field carried on `register` (#12999 v3): `"auto"` when secretary mode is
  * active; `null` when leaving secretary mode on a seat previously confirmed screened so the server
  * clears `standings.secretary_id` instead of keeping the seat behind `:secretary`.
  */
 export function secretaryFor(place: Seat): { secretary?: "auto" | null } {
   if (CFG.satellite || S.refused) return {};
-  if (collabOnly()) return { secretary: "auto" };
+  if (hasSecretary()) return { secretary: "auto" };
   if (isServerScreened(place)) return { secretary: null };
   return {};
 }
@@ -41,7 +41,7 @@ export function secretaryFor(place: Seat): { secretary?: "auto" | null } {
 /** True when the held seat's server-side secretary screening differs from the active profile. */
 export function needsSecretarySync(place?: Seat | null): boolean {
   if (!place || CFG.satellite || S.refused) return false;
-  return collabOnly() !== isServerScreened(place);
+  return hasSecretary() !== isServerScreened(place);
 }
 
 /** Record whether `place` is screened by a server secretary UUID (`hello` or `register` echo). */

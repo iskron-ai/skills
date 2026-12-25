@@ -585,7 +585,13 @@ test("a delayed first list after a fresh relist: the catalog stays new", async (
   // A cached catalog: setup does not wait for the first list.
   const cache = join(process.env.ISKRON_BRIDGE_AUTH_DIR, "opencode-tools.json");
   mkdirSync(dirname(cache), { recursive: true });
-  writeFileSync(cache, JSON.stringify(TOOLS));
+  writeFileSync(
+    cache,
+    JSON.stringify({
+      catalogVersion: 2,
+      tools: [...TOOLS, tool("iskron_oracle"), tool("iskron_collab")],
+    }),
+  );
   const rec = await plugin(
     {
       ISKRON_BRIDGE_PATH: REAL_BRIDGE,
