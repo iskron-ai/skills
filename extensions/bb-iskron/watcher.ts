@@ -70,8 +70,8 @@ export function childEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessE
 }
 
 export interface WatcherCallbacks {
-  /** Resolves when BB accepted the frame (or the thread is gone); throws to have it retried. */
-  onWake: (binding: WatchBinding, text: string, caption: string | null) => Promise<void>;
+  /** Resolves when BB accepted the frame (or the thread is gone); returns false if busy; throws to retry. */
+  onWake: (binding: WatchBinding, text: string, caption: string | null) => Promise<boolean | void>;
   /** Whether the thread takes a wake now; false holds its frames (pump.ts). */
   ready?: (binding: WatchBinding) => Promise<boolean>;
   outbox?: WakeOutbox;

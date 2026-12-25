@@ -170,15 +170,15 @@ test("a start lets a bound self-hearing seat go before its kept repeats are sent
   );
 });
 
-test("the timeline gets one caption line, the whole frame goes to the agent alone (#14772)", async () => {
+test("wakes go strictly as agent-only input with zero visible user bubbles (#14981)", async () => {
   const body = "Case №7\nthe whole word of the frame";
   const parts = (caption?: string): string =>
     JSON.stringify({ wake_parts: 1, text: body, ...(caption ? { caption } : {}), frames: [{}], raw: [] });
-  const cases: Array<[string, string]> = [
+  const cases: Array<[string, string | null]> = [
     [parts("Anna · case №7\n· awaits an answer"), "Anna · case №7 · awaits an answer"],
-    // An older bridge names no caption, and a plain text has none: the seat's head stands for it.
-    [parts(), "[iskron · cc--931--_nks_nks-dev]"],
-    [body, "[iskron · cc--931--_nks_nks-dev]"],
+    // An older bridge names no caption, and a plain text has none: the seat's head opens the text.
+    [parts(), null],
+    [body, null],
   ];
   for (const [payload, caption] of cases)
     await onBb([{ name: "cc", harness: "claude-code", thread: "thr_cc" }], async ({ db, sent, start }) => {
@@ -186,8 +186,9 @@ test("the timeline gets one caption line, the whole frame goes to the agent alon
       hold(db, "cc", "thr_cc", payload);
       start();
       await until("the frame sent", () => sent.length > 0 && kept(db).length === 0);
-      assert.deepEqual(sent.map((s) => s.seen), [[caption]]);
-      assert.ok(sent[0]!.text.startsWith("\n\n"), "BB joins the parts without a gap of its own");
+      assert.deepEqual(sent.map((s) => s.seen), [[]], "no visible user-role part in the timeline");
+      if (caption) assert.ok(sent[0]!.text.startsWith(`${caption}\n\n`), sent[0]!.text);
+      else assert.ok(sent[0]!.text.startsWith("[iskron · cc--931--_nks_nks-dev]\n\n"), sent[0]!.text);
       assert.ok(sent[0]!.text.endsWith(body), sent[0]!.text);
     });
 });

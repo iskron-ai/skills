@@ -45,6 +45,8 @@ interface BindingRow {
 }
 
 const RECONCILE_INTERVAL_MS = 15_000;
+/** Brief settle pause after thread.idle so a wake does not race with a just-finished reply (#14981). */
+const IDLE_SETTLE_MS = 1_500;
 /** This plugin's id, as BB stamps it on the queue rows it sent. */
 const PLUGIN_ID = "iskron";
 
@@ -199,21 +201,23 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     binding: WatchBinding,
     rawPayload: string,
     caption: string | null,
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     try {
       const thread = await bb.sdk.threads.get({ threadId: binding.threadId });
       if (thread.archivedAt !== null) {
         bb.log.info(`thread ${binding.threadId} is archived; detaching ${binding.standingKey}`);
         forgetGone(binding.standingKey, binding.threadId);
         updatePluginStatus();
-        return;
+        return true;
       }
+      const queue = await bb.sdk.threads.queuedMessages.list({ threadId: binding.threadId });
+      if (!threadFree(thread.status, queue, PLUGIN_ID)) return false;
     } catch (err) {
       if (err instanceof experimental_BbHttpError && err.status === 404) {
         bb.log.info(`thread ${binding.threadId} no longer exists; detaching ${binding.standingKey}`);
         forgetGone(binding.standingKey, binding.threadId);
         updatePluginStatus();
-        return;
+        return true;
       }
       throw err; // transient: the watcher keeps the frame and retries (watcher.ts drain)
     }
@@ -229,20 +233,20 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
         ? `[iskron · ${binding.realm} · ${binding.name || binding.standingKey} (#${binding.karta})]`
         : `[iskron · ${binding.standingKey}]`;
     const text = clipped.startsWith("[iskron · ") ? clipped : `${header}\n\n${clipped}`;
+    const line = captionLine(caption);
+    const agentText = line && !text.startsWith(line) ? `${line}\n\n${text}` : text;
 
-    // The timeline shows the caption alone; the frame is for the agent (graph @nks/nks-dev, #14772).
-    // BB hands the agent the parts with nothing between them, so the gap is ours.
+    // Pure agent-only input: BB starts the turn for the agent without rendering a user bubble
+    // in the human's timeline (graph @nks/nks-dev, #14981, #14766).
     await bb.sdk.threads.send({
       threadId: binding.threadId,
       mode: "queue-if-active",
-      input: [
-        { type: "text", text: captionLine(caption) || header, mentions: [] },
-        { type: "text", text: `\n\n${text}`, mentions: [], visibility: "agent-only" },
-      ],
+      input: [{ type: "text", text: agentText, mentions: [], visibility: "agent-only" }],
     });
 
     stmtRecordWake.run({ standing_key: binding.standingKey, now: Date.now() });
     bb.log.info(`delivered Iskron frame (${clipped.length} chars) for ${binding.standingKey} -> ${binding.threadId}`);
+    return true;
   };
 
   const manager = new WatcherManager(
@@ -498,10 +502,29 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     void syncWatchers();
   });
 
-  bb.events.on("thread.idle", ({ thread }) => manager.kickThread(thread.id));
-  bb.events.on("thread.failed", ({ thread }) => manager.kickThread(thread.id));
+  const idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const clearIdleTimer = (threadId: string): void => {
+    const t = idleTimers.get(threadId);
+    if (t) {
+      clearTimeout(t);
+      idleTimers.delete(threadId);
+    }
+  };
+  const scheduleKick = (threadId: string): void => {
+    clearIdleTimer(threadId);
+    const t = setTimeout(() => {
+      idleTimers.delete(threadId);
+      manager.kickThread(threadId);
+    }, IDLE_SETTLE_MS);
+    t.unref();
+    idleTimers.set(threadId, t);
+  };
+
+  bb.events.on("thread.idle", ({ thread }) => scheduleKick(thread.id));
+  bb.events.on("thread.failed", ({ thread }) => scheduleKick(thread.id));
 
   bb.events.on("thread.archived", ({ thread }) => {
+    clearIdleTimer(thread.id);
     store.dropThread(thread.id);
     const existing = stmtByThread.all(thread.id);
     if (existing.length === 0) return;
@@ -511,6 +534,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
   });
 
   bb.events.on("thread.deleted", ({ thread }) => {
+    clearIdleTimer(thread.id);
     store.dropThread(thread.id);
     const existing = stmtByThread.all(thread.id);
     if (existing.length === 0) return;
@@ -536,6 +560,8 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
   });
 
   bb.onDispose(async () => {
+    for (const t of idleTimers.values()) clearTimeout(t);
+    idleTimers.clear();
     await manager.stopAll();
   });
 
