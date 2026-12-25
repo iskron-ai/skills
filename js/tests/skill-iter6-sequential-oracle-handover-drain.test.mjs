@@ -350,7 +350,7 @@ test("#13219 & #13260: sequential 1-call-per-turn oracle discipline, restored to
   assert.match(skill("collab"), /гроссбух\s+переходов\s+состояния/i);
   assert.match(
     skill("collab"),
-    /оценк\S*\s+обстановки[\s\S]*`?kalpita`?[\s\S]*признак\s+фальсификации/i,
+    /оценк\S*\s+обстановки[\s\S]*допущени\S*[\s\S]*признак\s+фальсификации/i,
   );
 });
 

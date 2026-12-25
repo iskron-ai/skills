@@ -250,6 +250,7 @@ test("graph and collab profile exposes graph and hides raw case tools", async (t
     "graph: r5\nagent_role: '931'\nrole_tier: command\nexperimental: collab\n",
   );
   fake.state.tools = [
+    "iskron_collab",
     "iskron_orient",
     "iskron_look",
     "iskron_realm",

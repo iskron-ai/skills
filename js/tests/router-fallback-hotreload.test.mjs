@@ -45,6 +45,7 @@ import { FILE, NODE, textOf, until } from "./ownseat-kit.mjs";
 import { entrance } from "./status-kit.mjs";
 
 const FULL_TOOLS = [
+  "iskron_collab",
   "iskron_orient",
   "iskron_look",
   "iskron_search",
@@ -696,7 +697,7 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
     `expected inner calls under hot-sid-2 with PAT_2, got ${JSON.stringify(innerCallSessions)}`,
   );
 
-  // 2. Flip dev-oracle.json to off AND rotate token to PAT_3 -> DELETE hot-sid-2, emit list_changed, re-open hot-sid-3 without X-Capabilities.
+  // 2. Flip dev-oracle.json to off AND rotate token to PAT_3 -> DELETE hot-sid-2, emit list_changed, re-open hot-sid-3 with all capabilities.
   setDevOracleMode("off", { dir: repo, authDir });
   writeFileSync(join(authDir, "token"), `${PAT_3}\n`, { mode: 0o600 });
   acceptedPats = new Set([PAT_3]);
@@ -718,12 +719,12 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
     () => bridge.notifications.some((n) => n.method === "notifications/tools/list_changed"),
     "expected notifications/tools/list_changed after hot-reload to classic",
   );
-  assert.equal(seenCapsHeaders.at(-1), null);
+  assert.equal(seenCapsHeaders.at(-1), "graph,case,settings,oracle,collab");
   await bridge.stop();
 
   // 3. In-process openSession verification of Finding 2:
   //    a) Mid-call refreshServerFlowMode NEVER clears state.sessionId or mutates CFG.capabilities mid-flight!
-  //    b) Next deliverOne boundary applies the flow_mode change, calls letGo (HTTP DELETE + seatsession cleanup), and emits list_changed!
+  //    b) Next deliverOne boundary applies the flow_mode change, preserves identical transport, and emits list_changed!
   //    c) Idle openSession applies refreshServerFlowMode immediately, while ended session emits nothing.
   rmSync(join(repo, ".iskron"), { recursive: true, force: true });
   rmSync(join(authDir, "dev-oracle.json"), { force: true });
@@ -832,7 +833,7 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
   );
   assert.equal(seatSessionOf("seat-midcall-13250"), activeSid);
 
-  // Now the very next deliverOne call safely applies classic flow_mode, sends DELETE for activeSid, clears seatSessionOf, and emits list_changed!
+  // Now the very next deliverOne call safely applies classic flow_mode, keeps the transport and seat, and emits list_changed!
   inStream.write(
     `${JSON.stringify({
       jsonrpc: "2.0",
@@ -844,15 +845,11 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
   await until(() => emitted.some((m) => m.id === 3), "post-switch look finished");
   const lookReply = emitted.find((m) => m.id === 3);
   assert.ok(!lookReply.result?.isError, JSON.stringify(lookReply));
-  await until(
-    () => deletedSessions.some((d) => d.sid === activeSid),
-    `expected DELETE of ${activeSid} at next deliverOne boundary`,
+  assert.ok(
+    !deletedSessions.some((d) => d.sid === activeSid),
+    "account change retains the mixed transport",
   );
-  assert.equal(
-    seatSessionOf("seat-midcall-13250"),
-    null,
-    "closeSession via letGo must clear seatsession binding (#12941)",
-  );
+  assert.equal(seatSessionOf("seat-midcall-13250"), activeSid);
   assert.ok(emitted.some((m) => m.method === "notifications/tools/list_changed"));
 
   // While idle, refreshServerFlowMode("mediated") immediately notifies openSession; after leave(), it emits nothing.
@@ -945,7 +942,15 @@ test("real thin ↔ daemon seam hot-reloads dev-oracle.json and rotated <authDir
     const sid = String(req.headers["mcp-session-id"] ?? `seam-sid-${sidSeq}`);
     if (msg.method === "tools/list") {
       res.writeHead(200, { "content-type": "application/json", "mcp-session-id": sid });
-      res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { tools: FULL_TOOLS } }));
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: msg.id,
+          result: {
+            tools: [...FULL_TOOLS, { name: "iskron_oracle", inputSchema: { type: "object" } }],
+          },
+        }),
+      );
       return;
     }
     if (msg.method === "tools/call") {

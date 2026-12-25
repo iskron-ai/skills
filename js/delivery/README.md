@@ -77,6 +77,7 @@
 - `patterns/cover.ts` — привязка рабочей папки (`COVER.bindingFile`: `.iskron.yaml`, `COVER.registryFile`: `folders.json`, #12877) и прежняя обложка `AGENTS.md` для невидимой авто-трансляции (`COVER.file`, `root`: `iskron`, прежние языковые формы `forms` и `stampShape` чужой поставки, #12884).
 - `patterns/reality.ts` — проза сервера в ответах `look` (`REALITY_NOT_FOUND_RE`) и `history(action="delta")` (`REALITY_DELTA_HEADER_RE`) для охраны `slice:reality` (#12886, #12889).
 - `words/realityguard.ts` — слова отказа не-стюарду на создание и правку узлов `slice:reality` (`REALITY_GUARD`, #12886, #12889).
+- По #15084 обычный вызов из `words/orchestra.ts` ведёт к Оракулу и Секретарю. Общий текст `mediated` различает чтение и участие в деле. Ограничения конкретной роли сохраняются.
 - `roles.ts`, `roles-2.ts` — определения десяти стандартных ролей субагентов, включая `oracle-architect`, на языках поставки (`ROLES`, #12948) без пина `model:`, которые `prepare --roles` и `update` проецируют в домашние каталоги Claude Code и OpenCode.
 - `words/covermigrate.ts` — однократное предупреждение стюарду о переводе старой обложки `AGENTS.md` в `.iskron.yaml` и отброшенных полях (`COVER_MIGRATE`, #12940, #12949).
 - `words/realitymigrate.ts` — слова автомагического переноса `REALITY.md` в способы проверки сделанного контура (`slice:agents` с этапом `verify`, #14574) на стоянии роли-стюарда (`REALITY_MIGRATE`, #12925).

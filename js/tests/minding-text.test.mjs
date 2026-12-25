@@ -11,9 +11,10 @@ import { mutants } from "./minding-mutants.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const paths = {
-  mind: "skills/minding/SKILL.md",
+  main: "skills/minding/SKILL.md",
+  mind: "skills/minding/references/direct.md",
   personal: "skills/minding/references/personal-realm.md",
-  door: "skills/iskron/SKILL.md",
+  door: "skills/iskron/references/direct.md",
   phrases: "skills/iskron/references/phrasebook.md",
   align: "skills/onboarding/SKILL.md",
   template: "skills/iskron/references/repo-setup.md",
@@ -95,7 +96,7 @@ test("injected and bootstrap routes retain personal/project distinction", () => 
 });
 
 test("minding description keeps recall triggers inside the delivery limit", () => {
-  const description = texts.mind.split("\n").find((line) => line.startsWith("description:"));
+  const description = texts.main.split("\n").find((line) => line.startsWith("description:"));
   for (const trigger of [
     "вспомни",
     "что ты знаешь обо мне",

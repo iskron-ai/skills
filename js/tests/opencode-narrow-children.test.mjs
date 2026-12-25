@@ -25,6 +25,8 @@ const READ = [
   "iskron_history",
 ];
 const TOOLS = [
+  "iskron_oracle",
+  "iskron_collab",
   "iskron_stand",
   ...READ,
   "iskron_add_vimarsha",
@@ -134,14 +136,10 @@ test("a narrow root's catalog carries the satellite set; the root's own call out
     "no call reached the server — refused before any bridge",
   );
   // The oracle keeps its own path: its refusal, when one comes, is the oracle's, not the profile's.
-  await assert.rejects(
-    rec.call(
-      "iskron_oracle",
-      { realm: "@nks/nks-dev", what: "карта", why: "проба", provenance: "проба" },
-      "root",
-    ),
-    (err) => !/скрыт профилем/.test(String(err?.message ?? err)),
-    "the oracle call fails for the oracle's own reason",
+  await rec.call(
+    "iskron_oracle",
+    { realm: "@nks/nks-dev", what: "карта", why: "проба", provenance: "проба" },
+    "root",
   );
 });
 
@@ -156,10 +154,10 @@ test("a stood child reads the graph by its own satellite bridge and loads a door
     { realm: "@nks/nks-dev", karta: "931", name: "narrow-root" },
     "root",
   );
-  const sats = fake.state.capsHeaders.filter((h) => h === "graph,case").length;
+  const sats = fake.state.capsHeaders.filter((h) => h === "graph,case,collab,oracle").length;
   await rec.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931" }, "child");
   assert.ok(
-    fake.state.capsHeaders.filter((h) => h === "graph,case").length > sats,
+    fake.state.capsHeaders.filter((h) => h === "graph,case,collab,oracle").length > sats,
     "the child's bridge came up as a satellite (graph,case)",
   );
   const before = fake.state.calls.filter((c) => c.name === "iskron_look").length;
@@ -211,7 +209,7 @@ test("a full root is unchanged: no listing bridge, the catalog the server's, the
   const { rec } = await scene(t, null);
   await until(() => rec.tools().has("iskron_look"), "the server's list");
   for (const s of ["iskron_realm", "iskron_me"]) assert.ok(rec.tools().has(s), `${s} kept`);
-  assert.ok(!rec.tools().has("iskron_oracle"), "no oracle profile, no oracle tool");
+  assert.ok(rec.tools().has("iskron_oracle"), "mixed default");
   await rec.call(
     "iskron_stand",
     { realm: "@nks/nks-dev", karta: "931", name: "full-root" },
@@ -237,10 +235,10 @@ test("a pinned environment narrows the root alone: satellites still open graph,c
   const { fake, rec } = await scene(t, null);
   await until(() => rec.tools().has("iskron_look"), "the merged catalog", 8000);
   await rec.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931", name: "pin-root" }, "root");
-  const sats = fake.state.capsHeaders.filter((h) => h === "graph,case").length;
+  const sats = fake.state.capsHeaders.filter((h) => h === "graph,case,collab,oracle").length;
   await rec.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931" }, "child");
   assert.ok(
-    fake.state.capsHeaders.filter((h) => h === "graph,case").length > sats,
+    fake.state.capsHeaders.filter((h) => h === "graph,case,collab,oracle").length > sats,
     "the child's bridge came up as a satellite (graph,case)",
   );
   const out = await rec.call("iskron_look", { realm: "@nks/nks-dev", node_id: "#1" }, "child");
@@ -261,14 +259,10 @@ test("a pinned environment narrows the root alone: satellites still open graph,c
 // behind it, landing when (if) the listing answers.
 test("a hanging catalogue bridge delays no root tool: the cold window gets the root's list at once", async (t) => {
   const { rec } = await scene(t, "collab", (fake) => {
-    // Hold every satellite's opening (X-Capabilities exactly graph,case) but the root's own
-    // fallback try, which follows its refused wider set: the catalogue bridge's listing
-    // never answers.
+    // Hold only the satellite catalogue request.
     fake.state.requestHook = (req, _res, u) => {
       if (u.pathname !== "/mcp" || req.method !== "POST") return false;
-      if (req.headers["x-capabilities"] !== "graph,case") return false;
-      const history = fake.state.capsHeaders;
-      return history[history.length - 1] !== "graph,case,oracle,collab";
+      return req.headers["x-capabilities"] === "graph,case,collab,oracle";
     };
   });
   assert.ok(
@@ -331,9 +325,7 @@ test("a warm relist keeps the merged reads: the last known satellite set rides t
   // the root's bridge relists fine (its tools/list carries no capability header).
   fake.state.requestHook = (req, _res, u) => {
     if (u.pathname !== "/mcp" || req.method !== "POST") return false;
-    if (req.headers["x-capabilities"] !== "graph,case") return false;
-    const history = fake.state.capsHeaders;
-    return history[history.length - 1] !== "graph,case,oracle,collab";
+    return req.headers["x-capabilities"] === "graph,case,collab,oracle";
   };
   const lists = () => fake.state.mcpRequests.filter((r) => r.msg?.method === "tools/list").length;
   const before = lists();

@@ -64,10 +64,7 @@ test("raise: an invite naming this machine's launcher is launched once through o
   assert.ok(prompt.startsWith(`iskron/spawned_for: {"invite":9,"room":"${ROOM}"} `), prompt);
   assert.ok(!/[\r\n]/.test(prompt), `the brief is one line: ${JSON.stringify(prompt)}`);
   // The brief is the join before work (#10043); the plugin tells the taken word itself.
-  assert.ok(
-    prompt.includes(`iskron_case(action="join", realm="${REALM}", room="${ROOM}")`),
-    prompt,
-  );
+  assert.ok(prompt.includes(`iskron_collab: join ${ROOM}`), prompt);
   // The root took the seat by the spawned_for pair (№4050 [55]): no start line, no word to
   // stand or confirm the claim again — a second registration of the same pair.
   assert.doesNotMatch(prompt, /(^|\s)start /);

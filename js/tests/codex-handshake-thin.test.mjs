@@ -16,7 +16,6 @@ import {
   names,
   once,
   PAT,
-  pause,
   scene,
   SIGNED,
   waitFor,
@@ -109,16 +108,17 @@ test("a daemon handing over behind a mediator call: Codex is answered at the lim
     once(b);
   }));
 
-test("a daemon handing over, the server's list saved before: Codex gets it at the limit, and the same list is no change", () =>
+test("handover discards the old release catalog and advertises the mixed list when ready", () =>
   draining(
     async ({ b }) => {
       const init = await b.initialize();
-      assert.equal(init.result?.serverInfo?.name, "fake-nks");
+      assert.ok(init.result, JSON.stringify(init));
       assert.ok(init.took < 1500, `initialize answered in ${init.took}ms`);
-      assert.ok(names(await b.request("tools/list")).includes("iskron_stand"));
+      assert.deepEqual(names(await b.request("tools/list")), BUILT_IN);
       assert.ok((await b.call()).result);
-      await pause(500);
-      assert.equal(b.changes(), 0);
+      await waitFor("mixed catalog", () => b.changes() > 0);
+      assert.ok(names(await b.request("tools/list")).includes("iskron_oracle"));
+      assert.equal(b.changes(), 1);
       once(b);
     },
     { saved: true },

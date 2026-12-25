@@ -1,6 +1,6 @@
 // Поведенческие пробы крии #13173 v3 (риск #13174 v1, феномен #13171 v2, дело №6543):
 //   1. Подхват серверного flow_mode из кэша <authDir>/server-flow-mode.json в devOracleCapabilities
-//      ("mediated" -> "oracle,collab", для command-роли -> "graph,collab"; "classic" / отсутствие -> undefined),
+//      ("mediated" -> полный набор; "classic" / отсутствие -> undefined),
 //      строгий приоритет локальных ISKRON_DEV_ORACLE / .iskron.yaml experimental / dev-oracle.json,
 //      стартовая наводка oracleStart с явным указанием загрузить oracle, work и collab,
 //      и неблокирующее фоновое обновление кэша с GET <apiBase>/models/v1/me/companion при старте движка.
@@ -52,6 +52,8 @@ import { FILE, NODE, PAT, setup, stand, textOf, until } from "./ownseat-kit.mjs"
 import { entrance } from "./status-kit.mjs";
 
 const FULL_TOOLS = [
+  "iskron_oracle",
+  "iskron_collab",
   "iskron_orient",
   "iskron_look",
   "iskron_search",
@@ -204,7 +206,7 @@ async function startFakeLlmProxy(t, responder, companionState = null) {
   };
 }
 
-test("server flow_mode cache drives devOracleCapabilities (mediated -> oracle,collab / graph,collab, classic -> undefined), respects local overrides, and emits explicit load hint on SessionStart", async (t) => {
+test("server flow_mode cache drives devOracleCapabilities (mediated -> mixed, classic -> undefined), respects local overrides, and emits explicit load hint on SessionStart", async (t) => {
   const authDir = mkdtempSync(join(tmpdir(), "flow-auth-"));
   const normalRepo = mkdtempSync(join(tmpdir(), "flow-repo-"));
   const cmdTierRepo = mkdtempSync(join(tmpdir(), "flow-cmd-tier-"));
@@ -237,11 +239,11 @@ test("server flow_mode cache drives devOracleCapabilities (mediated -> oracle,co
   assert.equal(devOracleCapabilities(normalRepo, authDir), undefined);
   assert.equal(devOracleCapabilities(cmdTierRepo, authDir), undefined);
 
-  // 3. flow_mode: "mediated" -> "oracle,collab" (and "graph,collab" for command folders)
+  // 3. flow_mode: "mediated" keeps both routes for every role
   writeFileSync(flowFile, JSON.stringify({ flow_mode: "mediated" }));
-  assert.equal(devOracleCapabilities(normalRepo, authDir), "oracle,collab");
-  assert.equal(devOracleCapabilities(cmdTierRepo, authDir), "graph,collab");
-  assert.equal(devOracleCapabilities(cmdListRepo, authDir), "graph,collab");
+  assert.equal(devOracleCapabilities(normalRepo, authDir), "graph,case,settings,oracle,collab");
+  assert.equal(devOracleCapabilities(cmdTierRepo, authDir), "graph,case,settings,oracle,collab");
+  assert.equal(devOracleCapabilities(cmdListRepo, authDir), "graph,case,settings,oracle,collab");
 
   // SessionStart in mediated mode explicitly instructs the agent to load `oracle`, `work`, and `collab`
   const startMsg =
@@ -306,7 +308,7 @@ test("server flow_mode cache drives devOracleCapabilities (mediated -> oracle,co
   });
   const listed = await b.call("tools/list", {});
   const names = (listed.result?.tools ?? []).map((x) => x.name).sort();
-  assert.deepEqual(names, ["iskron_collab", "iskron_oracle", "iskron_stand"]);
+  assert.deepEqual(names, [...FULL_TOOLS.map((t) => t.name), "iskron_stand"].sort());
 });
 
 test("startEngine refreshes <authDir>/server-flow-mode.json non-blockingly from GET <apiBase>/models/v1/me/companion and skips satellites or missing endpoints", async (t) => {
@@ -365,7 +367,7 @@ test("startEngine refreshes <authDir>/server-flow-mode.json non-blockingly from 
     setConfig(cfg);
     startEngine(cfg, { freshness: false });
     await until(
-      () => devOracleCapabilities(repo, authDir) === "oracle,collab",
+      () => devOracleCapabilities(repo, authDir) === "graph,case,settings,oracle,collab",
       "background sync wrote flow_mode=mediated",
     );
     await letGo("root-1").catch(() => {});
@@ -591,7 +593,13 @@ test("raw mind & account-settings writes are mechanically refused for --satellit
           true,
           `${label} ${toolName} on ${target} must be refused, got: ${textOf(ans)}`,
         );
-        assert.match(textOf(ans), expectRe, `${label} ${toolName} refusal wording: ${textOf(ans)}`);
+        assert.match(
+          textOf(ans),
+          label === "satellite" && /^iskron_(realm|org|me|admin)$/.test(toolName)
+            ? /скрыт профилем|hidden under this session/i
+            : expectRe,
+          `${label} ${toolName} refusal wording: ${textOf(ans)}`,
+        );
       }
     }
     const leakedWrites = fake.state.calls
@@ -1019,18 +1027,14 @@ test("cold-review #1: hooks/hooks.json PreToolUse, UserPromptSubmit, and Session
       timeout: 5000,
     });
 
-  // 1. PreToolUse denies raw ontology skill `writing` under server-flow-mode.json alone
+  // Only an explicit narrow profile hides the reserve.
   const denied = runHookCmd(preCmd, {
     hook_event_name: "PreToolUse",
     tool_name: "Skill",
     tool_input: { skill: "writing" },
   });
   assert.equal(denied.status, 0, denied.stderr);
-  assert.ok(
-    denied.stdout.trim(),
-    "PreToolUse must not fast-exit when server-flow-mode.json exists",
-  );
-  assert.equal(JSON.parse(denied.stdout).hookSpecificOutput?.permissionDecision, "deny");
+  assert.doesNotMatch(denied.stdout, /"deny"/);
 
   // 2. UserPromptSubmit and SessionEnd enter rituals.mjs (verified via sentinel marker in rituals.mjs copy)
   const hitFile = join(authDir, "rituals-hits.log");
@@ -1461,7 +1465,7 @@ test("cold-review #3: flow-mode ignores foreign server cache, refreshes expired 
   assert.equal(devOracleCapabilities(repo, authDir), undefined);
   writeFileSync(join(authDir, "server"), "https://server-a.example.test/mcp\n");
   assert.equal(readServerFlowMode(authDir), "mediated");
-  assert.equal(devOracleCapabilities(repo, authDir), "oracle,collab");
+  assert.equal(devOracleCapabilities(repo, authDir), "graph,case,settings,oracle,collab");
   rmSync(join(authDir, "server-flow-mode.json"), { force: true });
 
   // 2. Expired access_token on disk + valid refresh_token refreshes silently instead of sending expired bearer (401)
@@ -2124,8 +2128,8 @@ test("round-2 B2: ISKRON_DEV_ORACLE=0 overrides server-flow-mode.json='mediated'
     };
   };
 
-  // 1. Positive control against the live daemon WITHOUT ISKRON_DEV_ORACLE: mediated profile is active
-  const mediatedThin = startThinBridge();
+  // 1. Positive control against the live daemon with explicit narrow opt-in
+  const mediatedThin = startThinBridge({ ISKRON_DEV_ORACLE: "collab" });
   await mediatedThin.call("initialize", {
     protocolVersion: "2025-06-18",
     capabilities: {},
@@ -2138,7 +2142,7 @@ test("round-2 B2: ISKRON_DEV_ORACLE=0 overrides server-flow-mode.json='mediated'
 
   const mediatedHook = spawnSync(NODE, [BUILT_RITUALS_HOOK], {
     cwd: repo,
-    env: baseEnv,
+    env: { ...baseEnv, ISKRON_DEV_ORACLE: "collab" },
     encoding: "utf8",
     input: JSON.stringify({
       hook_event_name: "PreToolUse",
@@ -2166,7 +2170,7 @@ test("round-2 B2: ISKRON_DEV_ORACLE=0 overrides server-flow-mode.json='mediated'
       classicTools.includes("iskron_add_phenomenon") &&
       classicTools.includes("iskron_case") &&
       classicTools.includes("iskron_stand") &&
-      !classicTools.includes("iskron_oracle"),
+      classicTools.includes("iskron_oracle"),
     `expected full classic tool list with live daemon under ISKRON_DEV_ORACLE=0, got: ${classicTools.join(", ")}`,
   );
 
@@ -2209,11 +2213,11 @@ test("round-2 B2: ISKRON_DEV_ORACLE=0 overrides server-flow-mode.json='mediated'
   );
 
   // 4. codex-hook and agy-hook against the SAME live daemon:
-  //    mediated without ISKRON_DEV_ORACLE -> denies hidden skill read;
+  //    explicitly narrowed -> denies hidden skill read;
   //    with ISKRON_DEV_ORACLE=0 -> allows hidden skill read and emits classic SessionStart!
   const codexMediated = spawnSync(NODE, [FILE, "codex-hook"], {
     cwd: repo,
-    env: baseEnv,
+    env: { ...baseEnv, ISKRON_DEV_ORACLE: "collab" },
     encoding: "utf8",
     input: JSON.stringify({
       hook_event_name: "PreToolUse",
@@ -2245,7 +2249,7 @@ test("round-2 B2: ISKRON_DEV_ORACLE=0 overrides server-flow-mode.json='mediated'
 
   const agyMediated = spawnSync(NODE, [BUILT_AGY_HOOK, "PreToolUse"], {
     cwd: repo,
-    env: baseEnv,
+    env: { ...baseEnv, ISKRON_DEV_ORACLE: "collab" },
     encoding: "utf8",
     input: JSON.stringify({
       conversationId: "b2-agy-mediated",

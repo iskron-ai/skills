@@ -108,14 +108,17 @@ test("#13213 bridge: upstream iskron_oracle appends localized graphOnlyNoCollab 
 
 test("#13213 & #13215: narrow dshBrief (preserving raw #13185) and skills/{oracle,collab,work} drop the retired 1–2 node and case-number crutches, keep [N] join->take", () => {
   // The rule of a person only by an ask card closes every brief (#13573; skill-iter1 holds its text).
-  const sent = (l) => ORCHESTRA[l].dshBrief(REALM, 931, ROOM).replace(/^.*?\)\.(?= )/, "");
+  const sent = (l) =>
+    ORCHESTRA[l]
+      .dshBrief(REALM, 931, ROOM)
+      .replace(/^.*?(?= К человеку, чей ответ| Address a person whose answer)/, "");
   assert.equal(
     ORCHESTRA.ru.dshBrief(REALM, 931, ROOM),
-    `start ${REALM} #931 дело ${ROOM}. Сначала — своё место по «Старту», затем iskron_case(action="join", realm="${REALM}", room="${ROOM}").${sent("ru")}`,
+    `start ${REALM} #931 дело ${ROOM}. Загрузи oracle, work и collab. Займи своё место по «Старту», затем через iskron_collab войди в дело и прочти поручение.${sent("ru")}`,
   );
   assert.equal(
     ORCHESTRA.en.dshBrief(REALM, 931, ROOM),
-    `start ${REALM} #931 case ${ROOM}. First your seat by the Start, then iskron_case(action="join", realm="${REALM}", room="${ROOM}").${sent("en")}`,
+    `start ${REALM} #931 case ${ROOM}. Load oracle, work and collab. Take your seat per Start, then join the case and read the assignment via iskron_collab.${sent("en")}`,
   );
   assert.match(sent("ru"), /^ К человеку, чей ответ нужен, обращайся только карточкой ask/);
   assert.match(sent("en"), /^ Address a person whose answer you need only by an ask card/);

@@ -38,7 +38,7 @@ test("a brief that becomes too long after take refuses and removes its tree", as
   const setting = join(o.dir, "dev-oracle.json");
   writeFileSync(setting, JSON.stringify({ global: "graph,collab" }));
   o.fake.state.onTake = () => writeFileSync(setting, JSON.stringify({ global: false }));
-  const room = `${ROOM}${"a".repeat(21)}`;
+  const room = `${ROOM}${"a".repeat(27)}`;
   await o.queue([{ ...invite(9, GOOD), room_id: room }]);
   const r = await o.step();
   assert.match(r.out, /invite 9: brief_too_long/);

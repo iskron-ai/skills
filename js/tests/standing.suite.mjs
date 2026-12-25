@@ -1122,7 +1122,9 @@ test("a tool list changed under a re-opened session is announced as list_changed
 test("a cached list serves this build's iskron_stand, not the one another build cached", async (t) => {
   const { fake, dir, bridge } = await connected(t);
   await bridge.call("tools/list", 20, {});
-  const cacheFile = readdirSync(dir).find((f) => f.endsWith(".server-answers"));
+  const cacheFile = readdirSync(dir).find((f) =>
+    f.endsWith(".server-answers.graph-case-settings-oracle-collab"),
+  );
   const cache = JSON.parse(readFileSync(join(dir, cacheFile), "utf8"));
   for (const tool of cache.tools.tools)
     if (tool.name === "iskron_stand") tool.description = "ПРЕЖНЯЯ СБОРКА";
@@ -1154,7 +1156,9 @@ test("a cached list written by a former bridge serves write tools without its mo
   const { fake, dir, bridge } = await connected(t);
   await fake.control({ richTools: true });
   await bridge.call("tools/list", 20, {});
-  const cacheFile = readdirSync(dir).find((f) => f.endsWith(".server-answers"));
+  const cacheFile = readdirSync(dir).find((f) =>
+    f.endsWith(".server-answers.graph-case-settings-oracle-collab"),
+  );
   const cache = JSON.parse(readFileSync(join(dir, cacheFile), "utf8"));
   const like = "[мост] Момент скилла writing: это собственное объяснение сервера.";
   const cached = {
@@ -1204,7 +1208,9 @@ test("the re-check keeps the bridge's own tool in the cache and a cached list is
     arguments: { realm: "nks-dev", action: "list" },
   });
   await new Promise((r) => setTimeout(r, 800));
-  const cacheFile = readdirSync(dir).find((f) => f.endsWith(".server-answers"));
+  const cacheFile = readdirSync(dir).find((f) =>
+    f.endsWith(".server-answers.graph-case-settings-oracle-collab"),
+  );
   assert.ok(cacheFile, readdirSync(dir).join(","));
   assert.match(
     readFileSync(join(dir, cacheFile), "utf8"),
@@ -1677,7 +1683,10 @@ test("tools/list passes write and read tool descriptions byte for byte; only the
 // Without the bridge's line the door's moment map carries the writing moment (#7557):
 // the row stands, with the wait by kind and CHECKS as integrity, not execution.
 test("the door's moment map carries the writing row", () => {
-  const door = readFileSync(join(HERE, "..", "..", "skills", "iskron", "SKILL.md"), "utf8");
+  const door = readFileSync(
+    join(HERE, "..", "..", "skills", "iskron", "references", "direct.md"),
+    "utf8",
+  );
   const row = door.match(/^\| перед `iskron_add_\*`[^|]*\| \*\*writing\*\*: (.+) \|$/m)?.[1];
   assert.ok(row, "the door's moment map lacks the writing row");
   assert.match(row, /вопрос по сути или обязательство — вимаршей `posed_to`/);

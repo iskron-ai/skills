@@ -18,6 +18,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { oracleTool } from "../bridge/oracle-tool.ts";
+import { secretaryTool } from "../bridge/secretary-tool.ts";
 import { evaluateLifecycleHook as evaluateLifecycleCore } from "../shared/lifecycle-hook.ts";
 import { FILE, NODE, PAT, setup, textOf } from "./ownseat-kit.mjs";
 
@@ -132,7 +134,7 @@ function startCustomBridge(t, serverUrl, authDir, args = [], extraEnv = {}, cwd 
 
 test("--capabilities oracle hides all 15 raw graph tools, exposes iskron_oracle + iskron_stand, and opens server with graph,case", async (t) => {
   const { fake, up } = await setup(t);
-  fake.state.tools = FULL_TOOLS;
+  fake.state.tools = [...FULL_TOOLS, oracleTool(), secretaryTool()];
   const b = await up(undefined, undefined, ["--capabilities", "oracle"]);
   const r = await b.call("tools/list", {});
   const names = (r.result?.tools ?? []).map((x) => x.name).sort();
@@ -141,7 +143,7 @@ test("--capabilities oracle hides all 15 raw graph tools, exposes iskron_oracle 
     ["iskron_oracle", "iskron_stand"],
     `unexpected tools: ${names.join(",")}`,
   );
-  assert.deepEqual(fake.state.capsHeaders, ["graph,case,oracle", "graph,case"]);
+  assert.deepEqual(fake.state.capsHeaders, ["graph,case,oracle"]);
 
   const oracleSchema = (r.result?.tools ?? []).find((x) => x.name === "iskron_oracle");
   assert.deepEqual(oracleSchema.inputSchema.required, ["what", "why", "provenance"]);
@@ -166,7 +168,7 @@ test("--capabilities oracle,case adds case and channel while keeping raw graph t
   assert.equal(bad.status, 2, bad.stderr);
 
   const { fake, up } = await setup(t);
-  fake.state.tools = FULL_TOOLS;
+  fake.state.tools = [...FULL_TOOLS, oracleTool(), secretaryTool()];
   const b = await up(undefined, undefined, ["--capabilities", "oracle,case"]);
   const r = await b.call("tools/list", {});
   const names = (r.result?.tools ?? []).map((x) => x.name).sort();
@@ -180,7 +182,7 @@ test("--capabilities oracle,case adds case and channel while keeping raw graph t
 
 test("--capabilities oracle,secretary exposes iskron_oracle + iskron_collab + iskron_stand and hides raw cases (#12978)", async (t) => {
   const { fake, dir } = await setup(t);
-  fake.state.tools = FULL_TOOLS;
+  fake.state.tools = [...FULL_TOOLS, oracleTool(), secretaryTool()];
   const repo = mkdtempSync(join(tmpdir(), "secretary-repo-"));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   writeFileSync(join(repo, ".iskron.yaml"), "graph: @nks/nks-dev\nholon: 4057\nagent_role: 931\n");

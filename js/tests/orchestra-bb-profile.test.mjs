@@ -46,7 +46,7 @@ for (const harness of ["pi", "opencode"]) {
     await o.queue([invite(6, { ...CALL, harness })]);
     assert.match((await o.step()).out, /invite 6: launched/);
     assert.equal(o.run(6).bb_capabilities, undefined);
-    assert.doesNotMatch(o.spawns()[2].prompt, /iskron_collab/);
+    assert.match(o.spawns()[2].prompt, /iskron_collab/);
   });
 
   test(`${harness}: a woken run is continued in the words of its own profile`, async (t) => {

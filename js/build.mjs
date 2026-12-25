@@ -62,7 +62,7 @@ const RELEASE = process.env.ISKRON_BUILD_CHANNEL === "release";
 const stripDevOraclePlugin = {
   name: "strip-dev-oracle-engine",
   setup(build) {
-    build.onResolve({ filter: /^\.\/oracle-engine\.ts$/ }, (args) => {
+    build.onResolve({ filter: /^\.\/oracle-engine(?:-load)?\.ts$/ }, (args) => {
       if (args.resolveDir.endsWith("/js/bridge") || args.resolveDir.endsWith("\\js\\bridge")) {
         return { path: join(ROOT, "js/bridge/oracle-engine-release.ts") };
       }

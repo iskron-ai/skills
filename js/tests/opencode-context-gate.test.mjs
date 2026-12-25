@@ -110,7 +110,10 @@ test("context gate: OpenCode preserves adjacent fill samples and observes succes
 test("context gate + rites in narrow oracle,collab mode: door stays available and its load releases recovery", async (t) => {
   const { fake, cwd } = await setup(t);
   writeFileSync(join(cwd, ".iskron.yaml"), "graph: nks-dev\nholon: 4057\nagent_role: 931\n");
-  fake.state.richTools = true;
+  fake.state.tools = ["oracle", "collab", "case", "channel", "orient", "look"].map((s) => ({
+    name: "iskron_" + s,
+    inputSchema: { type: "object" },
+  }));
   const rec = await plugin(
     {
       ISKRON_BRIDGE_PATH: REAL_BRIDGE,
@@ -202,14 +205,12 @@ test("context gate + rites in narrow oracle,collab mode: door stays available an
       String(statusOut).length > 0,
       "loading door skill must release narrow context-gate recovery",
     );
-    await assert.rejects(
-      rec.call(
-        "iskron_oracle",
-        { realm: "nks-dev", what: "карта", why: "старт", provenance: "старт" },
-        "sn",
-      ),
-      (err) => !/контекст сжат|context.*compact/i.test(String(err?.message ?? err)),
+    const result = await rec.call(
+      "iskron_oracle",
+      { realm: "nks-dev", what: "карта", why: "старт", provenance: "старт" },
+      "sn",
     );
+    assert.doesNotMatch(String(result), /контекст сжат|context.*compact/i);
   } finally {
     await rec.stop();
     await until(() => fake.state.sessions.size === 0, "isolated bridge closed its MCP session");

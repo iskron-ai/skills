@@ -391,7 +391,7 @@ test("iskron_oracle delegates directly to upstream nks-mcp when available and au
 
 test("undocumented dev-oracle flag (experimental: oracle in .iskron.yaml and dev-oracle CLI) activates Wave 1 oracle,case without --capabilities (#12993, #12997)", async (t) => {
   const { fake, dir } = await setup(t);
-  fake.state.tools = FULL_TOOLS;
+  fake.state.tools = [...FULL_TOOLS, { name: "iskron_oracle", inputSchema: { type: "object" } }];
   const repo = mkdtempSync(join(tmpdir(), "dev-flag-repo-"));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   writeFileSync(
@@ -1300,11 +1300,21 @@ test("narrow main-agent skill contour (#13003 v8, #13125): built Claude Code hoo
       `expected allowed in oracle,collab: ${allowedPath}`,
     );
   }
-  for (const allowedSkill of ["oracle", "collab", "work", "reality-audit", "impeccable"]) {
+  for (const allowedSkill of [
+    "oracle",
+    "collab",
+    "work",
+    "reality-audit",
+    "impeccable",
+    "weaving",
+    "vahta",
+    "minding",
+    "feedback",
+  ]) {
     assert.equal(touchesHiddenSkill("Skill", { skill: allowedSkill }, false, repo), false);
     assert.equal(touchesHiddenSkill("skill", { id: allowedSkill }, false, repo), false);
   }
-  for (const blockedSkill of ["writing", "weaving", "standing", "vahta", "minding", "feedback"]) {
+  for (const blockedSkill of ["writing", "standing", "entry", "recall"]) {
     assert.equal(
       touchesHiddenSkill("Skill", { skill: blockedSkill }, false, repo),
       true,
@@ -1341,7 +1351,12 @@ test("narrow main-agent skill contour (#13003 v8, #13125): built Claude Code hoo
     "grep outside workspace on hidden skill dir must be blocked",
   );
   assert.equal(
-    touchesHiddenSkill("glob", { path: "/opt/plugin/skills/vahta", pattern: "*.md" }, false, repo),
+    touchesHiddenSkill(
+      "glob",
+      { path: "/opt/plugin/skills/standing", pattern: "*.md" },
+      false,
+      repo,
+    ),
     true,
     "glob outside workspace on hidden skill dir must be blocked",
   );

@@ -1,12 +1,7 @@
-// Группы тулов сессии (граф @nks/nks-dev, #12111): клиент называет их заголовком
-// X-Capabilities на initialize; без заголовка — все группы. По #12111 v6 канал несёт группа case;
-// набор из одной graph законен (только граф: ни дела, ни канала). Отказ 400, называющий группы, —
-// только набору без graph или с незнакомой группой. capsRefuse эмулирует отказ заголовку:
-// "rpc" — ошибка JSON-RPC, "http" — 400.
-
+// All non-empty subsets are valid (#15084). capsRefuse forces HTTP or RPC refusal.
 const CASE = new Set(["iskron_case", "iskron_channel"]);
 const SETTINGS = new Set(["iskron_realm", "iskron_org", "iskron_admin", "iskron_me"]);
-const KNOWN = ["graph", "case", "settings"];
+const KNOWN = ["graph", "case", "settings", "oracle", "collab"];
 
 export const capsState = () => ({
   capsRefuse: null, // /control {capsRefuse: "rpc" | "http"}
@@ -14,7 +9,16 @@ export const capsState = () => ({
   sessionCaps: new Map(), // сессия → набор групп; нет записи — все группы
 });
 
-const groupOf = (name) => (CASE.has(name) ? "case" : SETTINGS.has(name) ? "settings" : "graph");
+const groupOf = (name) =>
+  name === "iskron_oracle"
+    ? "oracle"
+    : name === "iskron_collab"
+      ? "collab"
+      : CASE.has(name)
+        ? "case"
+        : SETTINGS.has(name)
+          ? "settings"
+          : "graph";
 
 /** Рукопожатие: { refuse } — ответ отказа (status, body), иначе { groups } — набор или null. */
 export function capsOpen(st, req, msg) {
@@ -26,9 +30,8 @@ export function capsOpen(st, req, msg) {
     .map((s) => s.trim())
     .filter(Boolean);
   const unknown = named.filter((g) => !KNOWN.includes(g));
-  // Как требует #12111 v6: 400 — набор без graph или с незнакомой группой.
-  const invalid = unknown.length > 0 || !named.includes("graph");
-  const message = `capability set refused: ${raw}; groups: ${KNOWN.join(", ")}, graph required`;
+  const invalid = unknown.length > 0 || !named.length;
+  const message = `capability set refused: ${raw}; groups: ${KNOWN.join(", ")}`;
   if (st.capsRefuse === "http" || (invalid && st.capsRefuse !== "rpc"))
     return { refuse: { status: 400, body: { error: "capabilities_invalid", message } } };
   if (st.capsRefuse === "rpc")

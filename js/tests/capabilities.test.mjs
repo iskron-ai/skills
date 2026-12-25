@@ -1,5 +1,4 @@
-// Группы тулов сессии (граф @nks/nks-dev, #12111, #12113): мост места-спутника открывает
-// сессию с X-Capabilities: graph,case; корень — без заголовка; отказ набору — громко, без повтора.
+// #15084: first-list visibility and no silent retry.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -17,6 +16,8 @@ import { startFakeNks } from "./fake-nks.mjs";
 import { FILE, NODE, otherDir, PAT, setup, stand, textOf } from "./ownseat-kit.mjs";
 
 const TOOLS = [
+  "iskron_oracle",
+  "iskron_collab",
   "iskron_orient",
   "iskron_look",
   "iskron_add_vimarsha",
@@ -41,15 +42,23 @@ async function listed(t, extra, refuse = null) {
 
 test("a satellite session opens with graph,case: no settings tools listed", async (t) => {
   const { fake, names, r } = await listed(t, ["--satellite"]);
-  assert.deepEqual(fake.state.capsHeaders, ["graph,case"]);
+  assert.deepEqual(fake.state.capsHeaders, ["graph,case,collab,oracle"]);
   assert.ok(names.includes("iskron_orient") && names.includes("iskron_case"), JSON.stringify(r));
   assert.ok(names.includes("iskron_channel"), names.join(","));
   for (const s of SETTINGS) assert.ok(!names.includes(s), `${s} listed: ${names.join(",")}`);
 });
 
-test("a root session sends no capabilities: all groups listed", async (t) => {
+test("root advertises both mediators and the direct tools at first list (#15084)", async (t) => {
   const { fake, names } = await listed(t, []);
-  assert.deepEqual(fake.state.capsHeaders, [null]);
+  assert.deepEqual(fake.state.capsHeaders, ["graph,case,settings,oracle,collab"]);
+  for (const name of [
+    "iskron_oracle",
+    "iskron_collab",
+    "iskron_case",
+    "iskron_look",
+    "iskron_stand",
+  ])
+    assert.ok(names.includes(name), name);
   for (const s of SETTINGS) assert.ok(names.includes(s), `${s} missing: ${names.join(",")}`);
 });
 
@@ -65,7 +74,7 @@ test("a satellite under graph,case resolves a short graph name to @owner/slug", 
   const before = fake.state.calls.length;
   const s = await stand(sat, { realm: "nks-dev", karta: 931, satellite_of: "@tester:caps-root" });
   assert.ok(!s.result?.isError, `${textOf(s)}\n${sat.stderr}`);
-  assert.ok(fake.state.capsHeaders.includes("graph,case"));
+  assert.ok(fake.state.capsHeaders.includes("graph,case,collab,oracle"));
   const seat = fake.state.calls
     .slice(before)
     .filter((c) => c.name === "iskron_channel" && /\.sub-/.test(String(c.arguments?.name ?? "")));
@@ -124,13 +133,12 @@ test("a satellite's tool list does not overwrite the root's cached catalog", asy
   for (const s of ["iskron_realm", "iskron_me"]) assert.ok(names.includes(s), names.join(","));
 });
 
-// The fake keeps the server's rule of #12111 v6: a set needs graph, every name known; graph alone
-// is legal (graph only — no case, no channel); case carries the channel.
-test("the fake refuses only a capability set without graph or with an unknown group", () => {
+test("the fake accepts all known nonempty combinations", () => {
   const open = (header) =>
     capsOpen(capsState(), { headers: { "x-capabilities": header } }, { id: 1 });
-  for (const bad of ["case", "settings", "case,settings", "graph,nope", "graph,case,nope"])
+  for (const bad of ["", "graph,nope", "graph,case,nope"])
     assert.equal(open(bad).refuse?.status, 400, bad);
+  assert.deepEqual([...open("oracle,collab").groups], ["oracle", "collab"]);
   assert.deepEqual([...open("graph").groups], ["graph"]);
   assert.deepEqual([...open("graph,settings").groups], ["graph", "settings"]);
   assert.deepEqual([...open("graph,case").groups], ["graph", "case"]);
@@ -366,15 +374,20 @@ for (const refuse of ["rpc", "http"]) {
     assert.ok(answer.error, JSON.stringify(answer));
     assert.match(answer.error.message, /refused the satellite's capability set graph,case/);
     await new Promise((r) => setTimeout(r, 300));
-    assert.deepEqual(fake.state.capsHeaders, ["graph,case"], "never sent without the header");
+    assert.deepEqual(
+      fake.state.capsHeaders,
+      ["graph,case,collab,oracle"],
+      "never sent without the header",
+    );
     assert.match(stderr(), /refused the satellite's capability set graph,case/);
   });
 }
 
-test("a root session under a refusing server opens as before: no header, all groups", async (t) => {
-  const { fake } = await setup(t);
-  await fake.control({ capsRefuse: "http" });
-  const { answer } = await opened(t, fake, []);
-  assert.ok(answer.result, JSON.stringify(answer));
-  assert.deepEqual(fake.state.capsHeaders, [null]);
-});
+for (const refuse of ["rpc", "http"])
+  test(`root surfaces ${refuse} refusal without dropping mediators`, async (t) => {
+    const { fake } = await setup(t);
+    await fake.control({ capsRefuse: refuse });
+    const { answer } = await opened(t, fake, []);
+    assert.match(answer.error.message, /refused capability set graph,case,settings,oracle,collab/);
+    assert.deepEqual(fake.state.capsHeaders, ["graph,case,settings,oracle,collab"]);
+  });
