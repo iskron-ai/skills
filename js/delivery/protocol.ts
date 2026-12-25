@@ -70,6 +70,12 @@ export const HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 export const COLLAB_KEY = `${PRODUCT}/collab`;
 
 /**
+ * Заголовок такта оркестратора (граф @nks/nks-dev, узел #14921): имя машины, режим без
+ * подтверждений и версия моста на уже идущих запросах invites/raised — сервер отмечает живость.
+ */
+export const ORCHESTRA_HEADER = `X-${PRODUCT[0].toUpperCase()}${PRODUCT.slice(1)}-Orchestra`;
+
+/**
  * Ключи протокола сервера, которые из имени продукта не выводятся: их значение
  * называет поверхность своего сервера (отказ api — `_meta[refusal]`).
  */
