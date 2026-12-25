@@ -8,10 +8,10 @@ import { REPO } from "./built.mjs";
 
 const root = process.env.MINDING_ENTRY_ROOT || REPO;
 const files = {
-  mind: "skills/minding/SKILL.md",
+  mind: "skills/minding/references/direct.md",
   reference: "skills/minding/references/personal-realm.md",
   onboarding: "skills/onboarding/SKILL.md",
-  door: "skills/iskron/SKILL.md",
+  door: "skills/iskron/references/direct.md",
   start: "skills/iskron/references/start.md",
 };
 const texts = Object.fromEntries(

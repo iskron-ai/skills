@@ -110,7 +110,10 @@ test("a stood satellite loads a formerly hidden skill (establish-mcp) without re
       };
     },
   });
-  assert.ok(fake.state.capsHeaders.includes("graph,case"), "the child stood as a satellite");
+  assert.ok(
+    fake.state.capsHeaders.includes("graph,case,collab,oracle"),
+    "the child stood as a satellite",
+  );
   const by = { sessionID: "child", agent: "general" };
   for (const skill of ["establish-mcp", "minding", "writing"])
     assert.equal(
@@ -123,32 +126,24 @@ test("a stood satellite loads a formerly hidden skill (establish-mcp) without re
     assert.equal(rec.tools().get(s)?.options?.permission, undefined, `${s} names no action`);
 });
 
-// The satellite is narrowed by the server alone: its explicit settings-tool call goes through its
-// own bridge (graph,case) and the server answers Unknown tool — never rerouted by the root's bridge.
-test("a stood satellite's settings-tool call goes through its own bridge and meets Unknown tool", async (t) => {
+test("satellite settings calls are blocked before transport, never routed via root", async (t) => {
   const { fake, rec } = await pair(t);
   const before = fake.state.calls.length;
-  const refused = (fake.state.capsUnknown ?? []).length;
   await assert.rejects(
     rec.call("iskron_realm", { action: "list" }, "child"),
-    /Unknown tool: iskron_realm/,
+    /iskron_realm скрыт профилем/,
   );
-  // Every call reaching the server is logged before its session's groups are judged: one call in
-  // all, and that one refused on the narrowed session — no second one through the root's bridge.
-  const reached = fake.state.calls.slice(before).filter((c) => c.name === "iskron_realm");
-  assert.equal(reached.length, 1, "one call reached the server");
-  assert.deepEqual(
-    fake.state.capsUnknown.slice(refused),
-    ["iskron_realm"],
-    "refused as graph,case",
-  );
+  assert.equal(fake.state.calls.slice(before).filter((c) => c.name === "iskron_realm").length, 0);
 });
 
 test("a satellite's compaction reads the human's rules by the root's bridge: no settings call on its own", async (t) => {
   const { fake, rec } = await pair(t, {
     mind: { rules: [{ name: "Итог одной строкой", seq: 31, text: "Фрагмент правила" }] },
   });
-  assert.ok(fake.state.capsHeaders.includes("graph,case"), "the child's bridge is a satellite");
+  assert.ok(
+    fake.state.capsHeaders.includes("graph,case,collab,oracle"),
+    "the child's bridge is a satellite",
+  );
   await rec.context("child", "compaction");
   const system = await Promise.race([
     rec.context("child"),
@@ -205,7 +200,10 @@ test("a moved satellite's list_changed relists by its root's bridge in the other
   await until(() => A.tools().has("iskron_stand") && B.tools().has("iskron_stand"), "tools");
   await A.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931", name: "moved-root" }, "root");
   await B.call("iskron_stand", { realm: "@nks/nks-dev", karta: "931" }, "child");
-  assert.ok(fake.state.capsHeaders.includes("graph,case"), "the child stood as a satellite in B");
+  assert.ok(
+    fake.state.capsHeaders.includes("graph,case,collab,oracle"),
+    "the child stood as a satellite in B",
+  );
   await new Promise((r) => setTimeout(r, 1500)); // B's spare is reaped
   const fresh = { name: "iskron_moved", description: "moved", inputSchema: { type: "object" } };
   fake.state.tools = [...TOOLS, fresh];

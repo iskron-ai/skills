@@ -144,10 +144,10 @@ export function narrowToolList(reply: JsonRpcMessage): JsonRpcMessage {
   const set = toolSet();
   const fields = harnessAsksFields();
   const base = [...(tools as Tool[])];
-  if (hasOracle() && !base.some((t) => t?.name === ORACLE_TOOL_NAME)) {
+  if (CFG.capabilities && hasOracle() && !base.some((t) => t?.name === ORACLE_TOOL_NAME)) {
     base.push(oracleTool());
   }
-  if (hasSecretary() && !base.some((t) => t?.name === SECRETARY_TOOL_NAME)) {
+  if (CFG.capabilities && hasSecretary() && !base.some((t) => t?.name === SECRETARY_TOOL_NAME)) {
     base.push(secretaryTool());
   }
   const shown = base

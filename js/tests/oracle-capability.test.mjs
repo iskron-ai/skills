@@ -141,7 +141,7 @@ test("--capabilities oracle hides all 15 raw graph tools, exposes iskron_oracle 
     ["iskron_oracle", "iskron_stand"],
     `unexpected tools: ${names.join(",")}`,
   );
-  assert.deepEqual(fake.state.capsHeaders, ["graph,case,oracle", "graph,case"]);
+  assert.deepEqual(fake.state.capsHeaders, ["graph,case,oracle"]);
 
   const oracleSchema = (r.result?.tools ?? []).find((x) => x.name === "iskron_oracle");
   assert.deepEqual(oracleSchema.inputSchema.required, ["what", "why", "provenance"]);

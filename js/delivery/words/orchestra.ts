@@ -244,7 +244,7 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
           ? `Скиллы oracle,work: ${tool("stand")}, затем join ${room} в ${tool("case")}.`
           : narrowMode === "graph_collab"
             ? `Скилл collab: ${tool("stand")}, затем ${tool("collab")} в ${room}.`
-            : `Сначала: ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
+            : `oracle, work, collab. ${tool("collab")}: войди в ${room} (${realm}).`,
     dshBrief: (realm, karta, room, narrowMode) =>
       SENT_RU(
         narrowMode === "oracle_collab"
@@ -253,7 +253,7 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
             ? `start ${realm} #${karta} дело ${room}. Узкий режим: сразу загрузи скиллы oracle и work (дверь ${PRODUCT} не грузи). Если плагин харнеса уже занял место на старте (системный промпт уже называет занятое место), повторно вызывать ${tool("stand")} для посадки не нужно; иначе один раз вызови ${tool("stand")}(realm="${realm}", karta="#${karta}"), никогда не передавая пустые заглушки вроде spawned_for={invite:0,room:""}, и войди в дело ${tool("case")}(action="join", realm="${realm}", room="${room}"). ${ORACLE_TOPOLOGY_RU} ${HEADLESS_CONTINUITY_RU}`
             : narrowMode === "graph_collab"
               ? `start ${realm} #${karta} дело ${room}. Сначала займи своё место по «Старту» (${tool("stand")}), загрузи скилл collab и войди в дело ${room} через ${tool("collab")}. ${HEADLESS_CONTINUITY_RU}`
-              : `start ${realm} #${karta} дело ${room}. Сначала — своё место по «Старту», затем ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
+              : `start ${realm} #${karta} дело ${room}. Загрузи oracle, work и collab. Займи своё место по «Старту», затем через ${tool("collab")} войди в дело и прочти поручение.`,
       ),
     bbParentBrief: () =>
       "Связь с родительским тредом в BB нужна только для дерева в интерфейсе: отчёты и вопросы веди через своё дело Искрона, никогда через `bb thread tell`.",
@@ -406,7 +406,7 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
           ? `Skills oracle,work: ${tool("stand")}, then join ${room} via ${tool("case")}.`
           : narrowMode === "graph_collab"
             ? `Skill collab: ${tool("stand")}, then ${tool("collab")} in ${room}.`
-            : `First: ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
+            : `oracle, work, collab. ${tool("collab")}: join ${room} (${realm}).`,
     dshBrief: (realm, karta, room, narrowMode) =>
       SENT_EN(
         narrowMode === "oracle_collab"
@@ -415,7 +415,7 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
             ? `start ${realm} #${karta} case ${room}. Narrow mode: immediately load skills oracle and work (do not load the ${PRODUCT} door). If the harness plugin already took your seat at startup (the system prompt already names the taken seat), do not call ${tool("stand")} again for seating; otherwise call ${tool("stand")}(realm="${realm}", karta="#${karta}") once (never pass empty placeholders like spawned_for={invite:0,room:""}), and join via ${tool("case")}(action="join", realm="${realm}", room="${room}"). ${ORACLE_TOPOLOGY_EN} ${HEADLESS_CONTINUITY_EN}`
             : narrowMode === "graph_collab"
               ? `start ${realm} #${karta} case ${room}. First take your seat by the Start (${tool("stand")}), load skill collab, and enter case ${room} via ${tool("collab")}. ${HEADLESS_CONTINUITY_EN}`
-              : `start ${realm} #${karta} case ${room}. First your seat by the Start, then ${tool("case")}(action="join", realm="${realm}", room="${room}").`,
+              : `start ${realm} #${karta} case ${room}. Load oracle, work and collab. Take your seat per Start, then join the case and read the assignment via ${tool("collab")}.`,
       ),
     bbParentBrief: () =>
       "The parent thread link in BB is only for the tree in its interface: reports and questions go through your Iskron case, never through `bb thread tell`.",

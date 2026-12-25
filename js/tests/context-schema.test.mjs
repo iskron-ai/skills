@@ -93,7 +93,7 @@ test("context gate: help uses a list actually served from cache, not an unrelate
   await usage(b, 10000);
   const path = join(
     dir,
-    readdirSync(dir).find((f) => f.endsWith(".server-answers")),
+    readdirSync(dir).find((f) => f.endsWith(".server-answers.graph-case-settings-oracle-collab")),
   );
   const cache = JSON.parse(readFileSync(path, "utf8"));
   cache.tools.tools.push(tool("iskron_arrow"));

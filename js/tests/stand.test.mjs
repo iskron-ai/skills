@@ -5186,7 +5186,9 @@ test("every bridge: the harness sees iskron_channel without the place moves and 
     readFileSync(
       join(
         dir,
-        readdirSync(dir).find((f) => f.endsWith(".server-answers")),
+        readdirSync(dir).find((f) =>
+          f.endsWith(".server-answers.graph-case-settings-oracle-collab"),
+        ),
       ),
       "utf8",
     ),

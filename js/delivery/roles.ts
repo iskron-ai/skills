@@ -45,13 +45,13 @@ const ROLES_PART_1: readonly RoleSpec[] = [
         "Агент поиска по графу для лестницы **recall**. Твоё финальное сообщение — единственный выход.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤12 строк: найденные `#N` (суть и модус, где он меняет доверие), `ГДЕ ИСКАЛ:` (формулировки, приборы, ожидаемое место), `ВОПРОСЫ:` (замеченное к правке). Не нашёл — «не вижу» с перечнем заходов, не «нет».",
         "- Нет критерия «что считается ответом» в брифе — `NEEDS_CONTEXT`.",
-        '- Поиск (`iskron_search` + `iskron_semantic_search`) → чтение карточек (`iskron_look`) → связи (`iskron_orient` с `focus` и `lens="trace"`).',
+        "- Запроси у Оракула прежнее решение и его основания, затем найди возражения и границы применимости.",
         "- Только чтение: узлов и дел не пишешь, `iskron_stand`, `join`, `leave` не зовёшь, к брату и человеку не обращаешься. Мост не поднялся — чужим не читай, скажи на месте `УЗЛЫ:`. Субагентов не порождай.",
       ].join("\n"),
       en: [
         "Graph recall scout. Your final message is the only output.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then up to 12 lines: matching `#N` summaries with modes, `SEARCHED:` queries/tools/contours, and `QUESTIONS:`.",
-        "- Require what counts as an answer (`NEEDS_CONTEXT` if missing). Search by text and semantics, inspect via look, and follow arrows via orient/trace.",
+        "- Require what counts as an answer (`NEEDS_CONTEXT` if missing). Ask the oracle for the decision and its basis, then seek objections and limits.",
         "- Read-only: never write nodes or cases, never call stand/join/leave, never spawn subagents.",
       ].join("\n"),
     },
@@ -68,7 +68,7 @@ const ROLES_PART_1: readonly RoleSpec[] = [
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем пути артефактов, краткий итог по каждому и сомнения.",
         "- Граф только читаешь: узлов, стрелок и модусов не пишешь — нужное в графе отдай вопросом в возврат и словом в деле.",
         "- Бриф начинается строкой `start <граф> <роль> <дело №N>`. Встань своим мостом-спутником `iskron_stand(realm, karta, satellite_of=<место позвавшего>)`, войди в дело `join`, веди ход и исход строкой `line` по справке двери **iskron** `cases.md`, в конце `leave`. Мост-спутник не поднялся или отказал как мост сессии — чужим мостом не пиши, `stand`/`join`/`leave` не зови, скажи об этом на месте `УЗЛЫ:`.",
-        "- До кода исполни «Красное до кода» скилла **reality-audit**: назови фальсификатор до правки и доложи красное (или почему его не было). Многострочный текст и текст со спецзнаками в аргумент шелла не подставляй — пиши файлом и перечитай до пуша. Проверяй реальный файл/дифф перед отчётом. Субагентов не порождай.",
+        "- До кода исполни проверку исходного поведения по **reality-audit**: назови фальсификатор до правки и доложи красное (или почему его не было). Многострочный текст и текст со спецзнаками в аргумент шелла не подставляй — пиши файлом и перечитай до пуша. Проверяй реальный файл/дифф перед отчётом. Субагентов не порождай.",
       ].join("\n"),
       en: [
         "Brief execution agent. Your final message is the only output.",
@@ -89,7 +89,7 @@ const ROLES_PART_1: readonly RoleSpec[] = [
       ru: [
         "Агент объёмного суждения по брифу. Твоё финальное сообщение — единственный выход.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤16 строк: что сделано, на каких артефактах и узлах стоит, открытое — вопросом.",
-        "- Встань своим мостом-спутником (`satellite_of`) по строке запуска `start <граф> <роль> <дело №N>`, войди в дело `join`, веди ход/исход через `line` по `cases.md`, по завершении `leave`. Мост не свой — в дело не пиши, скажи на месте `УЗЛЫ:`.",
+        "- Встань своим мостом-спутником (`satellite_of`) по строке запуска `start <граф> <роль> <дело №N>`, войди в дело `join`, веди ход/исход через `line` через Секретаря, по завершении `leave`. Мост не свой — в дело не пиши, скажи на месте `УЗЛЫ:`.",
         "- В граф не пишешь: решения владельца и развилки вне мандата возвращай вопросом. Проверяй произведённый файл/дифф перед отчётом. Субагентов не порождай.",
       ].join("\n"),
       en: [
@@ -111,15 +111,40 @@ const ROLES_PART_1: readonly RoleSpec[] = [
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤16 строк: что изменено, на каком решении стоит, расхождения и открытые вопросы.",
         "- Не хватает референсов или всплыла новая развилка решения — `NEEDS_CONTEXT`, сам решение не достраивай.",
         "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, веди `answer`/`line` по `cases.md`, в конце `leave`. Без своего моста-спутника в граф и дело не пиши.",
-        "- До записи загрузи **writing** и **weaving**; бери `basis_version` из свежего `iskron_look`, перечитай изменённые узлы перед итогом. Правь только назначенный проектный граф: к поданному срезу личной памяти `mind` у субагента `satellite_of` доступ только на чтение и ноль прав на запись в `mind` и настройки аккаунта. Код и git не трогай; суббагентов не порождай.",
+        "- По **weaving** запроси у Оракула передачи до правки, передай принятое решение, затем проверь восстановленный путь. Правь только назначенный проектный граф: к поданному срезу личной памяти `mind` у субагента `satellite_of` доступ только на чтение и ноль прав на запись в `mind` и настройки аккаунта. Код и git не трогай; суббагентов не порождай.",
       ].join("\n"),
       en: [
         "Bulk graph weaver acting on a settled decision. Decisions and acceptance belong to the caller.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then up to 16 lines of updated nodes, basis, and open questions.",
-        "- Return `NEEDS_CONTEXT` if references are insufficient. Require your own satellite bridge (`satellite_of`), load writing/weaving rules before mutating project nodes, reread updated nodes, never write to personal `mind` or account settings (read-only slice access only), never touch code/git, and never spawn subagents.",
+        "- Return `NEEDS_CONTEXT` if references are insufficient. Require your own satellite bridge (`satellite_of`), follow weaving with the oracle before changing project records, reread updated nodes, never write to personal `mind` or account settings (read-only slice access only), never touch code/git, and never spawn subagents.",
       ].join("\n"),
     },
   },
 ];
-
-export const ROLES: readonly RoleSpec[] = [...ROLES_PART_1, ...ROLES_PART_2];
+// Graph @nks/nks-dev #15084. Visibility of the reserve never selects the workflow.
+function mediated(role: RoleSpec): RoleSpec {
+  if (role.name === "oracle-architect") return role;
+  const readsOnly = role.name === "reader" || role.name === "recaller";
+  const ru = readsOnly
+    ? "Через iskron_oracle только читай. Назови предмет, зачем он нужен и что известно. Сверь основания с контрпримером."
+    : "После посадки через iskron_collab восстанови поручение и проверь держателя. Через iskron_oracle уточни основания и зависимости, сопоставь с результатом своей проверки. Верни итог в дело через iskron_collab и убедись, что он записан.";
+  const en = readsOnly
+    ? "Use iskron_oracle for reading only. State the question, purpose and evidence. Check for counterexamples."
+    : "After seating, recover the assignment and holder via iskron_collab. Ask iskron_oracle for grounds and dependencies, compare against evidence. Report via iskron_collab and verify receipt.";
+  return {
+    ...role,
+    body: {
+      ru: [
+        ru,
+        "Если посредник недоступен, истёк срок, исчерпан баланс или уточнение не помогло, прочти iskron/references/direct.md.",
+        role.body.ru,
+      ].join("\n"),
+      en: [
+        en,
+        "If a mediator is unavailable, times out, runs out of credit or cannot resolve a clarified request, read iskron/references/direct.md.",
+        role.body.en,
+      ].join("\n"),
+    },
+  };
+}
+export const ROLES: readonly RoleSpec[] = [...ROLES_PART_1, ...ROLES_PART_2].map(mediated);

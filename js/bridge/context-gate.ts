@@ -3,7 +3,7 @@ import { CONTEXT_DOOR, CONTEXT_GATE, method, tool } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
 import { scoped } from "../shared/scope.ts";
 import { readsOnly } from "../shared/toolreads.ts";
-import { hasOracle } from "./capabilities.ts";
+import { isNarrowOracle } from "./capabilities.ts";
 import {
   beginRecovery,
   currentRecovery as current,
@@ -69,7 +69,7 @@ export async function observeSkill(p: unknown): Promise<void> {
   const skill = r.calls.get(v.id);
   r.calls.delete(v.id);
   if (v.phase !== "end" || v.ok !== true || skill !== v.skill) return;
-  if (hasOracle() && (skill === "oracle" || skill === "work" || skill === CONTEXT_DOOR)) {
+  if (isNarrowOracle() && (skill === "oracle" || skill === "work" || skill === CONTEXT_DOOR)) {
     finishRecovery(r);
     return;
   }
@@ -86,7 +86,7 @@ const answer = (msg: JsonRpcMessage, text: string, isError = false): JsonRpcMess
 const refusalReason = (): string => {
   const fault = recoveryFault();
   if (fault) return words(CONTEXT_GATE).storage(fault);
-  return hasOracle() ? words(CONTEXT_GATE).narrowRefused : words(CONTEXT_GATE).refused;
+  return isNarrowOracle() ? words(CONTEXT_GATE).narrowRefused : words(CONTEXT_GATE).refused;
 };
 
 export function localContextRestored(msg: JsonRpcMessage): Promise<JsonRpcMessage> | null {
