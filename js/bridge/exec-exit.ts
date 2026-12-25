@@ -163,6 +163,7 @@ export async function guardUnseatedBbCleanExit(
   if (
     !r.bb?.exit ||
     r.standing_id ||
+    r.bb.archived ||
     (r.bb.final !== "completed" && r.bb.final !== "error" && r.bb.final !== "provider_429")
   )
     return "proceed";
