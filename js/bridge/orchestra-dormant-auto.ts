@@ -6,10 +6,10 @@ import { ORCHESTRA_AUTO } from "../delivery/words/orchestra-auto.ts";
 import { caseSay } from "../shared/api/cases.ts";
 import { channelTokenOf } from "../shared/api/channel.ts";
 import { words } from "../shared/lang.ts";
-import { sendWakeToSeat } from "./door-wake.ts";
+import { hasLiveDoor, sendWakeToSeat } from "./door-wake.ts";
 import type { HoldRecord } from "./holdrecord.ts";
 import { seatLives } from "./orchestra-bb-idle.ts";
-import { type CaseEntry, readCaseHistory } from "./orchestra-case-read.ts";
+import { type CaseEntry, readCaseHistory, readCaseStatus } from "./orchestra-case-read.ts";
 import {
   otherCases,
   pageConsumed,
@@ -21,6 +21,7 @@ import { holdOf } from "./orchestra-hold-end.ts";
 import { refuseCall } from "./orchestra-refuse-post.ts";
 import { runBriefMode } from "./orchestra-run-mode.ts";
 import type { Run } from "./orchestra-run-types.ts";
+import { readRuns } from "./orchestra-runs.ts";
 import { runIdentity } from "./orchestra-runs-delta.ts";
 import {
   MAX_UNFINISHED_RETRIES,
@@ -240,8 +241,18 @@ export function deliverAliveWake(
   return true;
 }
 
-/** Delivers a pending synthetic due/unfinished wake once a raised OpenCode server's door connects (#15067). */
-export function deliverRaisedAuto(authDir: string, r: Run, now = Date.now()): string | null {
+/** Delivers a pending synthetic due/unfinished wake once a raised OpenCode server's door connects,
+ * after re-verifying case status, current share expectations, and registry row freshness (#15067). */
+export async function deliverRaisedAuto(p: {
+  authDir: string;
+  base: string;
+  token: string;
+  key: string;
+  r: Run;
+  gone?: { gone: boolean };
+  now?: number;
+}): Promise<string | null> {
+  const { authDir, base, token, key, r, gone, now = Date.now() } = p;
   if (
     r.state !== "raised" ||
     r.foreign_stop ||
@@ -250,9 +261,31 @@ export function deliverRaisedAuto(authDir: string, r: Run, now = Date.now()): st
     r.harness !== "opencode" ||
     !r.exec ||
     !r.dormant?.raised_auto ||
-    !r.standing_id
+    !r.standing_id ||
+    !hasLiveDoor(r.standing_id)
   )
     return null;
+  try {
+    if ((await readCaseStatus(base, token, r.room)) !== "open") {
+      const { raised_auto: _ra, due_at: _da, due_key: _dk, unfinished: _u, ...rest } = r.dormant;
+      r.dormant = rest;
+      return null;
+    }
+    const history = await readCaseHistory(base, token, r.room);
+    const latest = readRuns(authDir)[key];
+    if (
+      gone?.gone ||
+      !latest ||
+      latest.state !== "raised" ||
+      latest.foreign_stop ||
+      r.foreign_stop ||
+      runIdentity(latest) !== runIdentity(r)
+    )
+      return null;
+    refreshAutoExpectations(r, history.entries, now);
+  } catch {
+    return null;
+  }
   const wake = wakeOf(r, null, null, now);
   if (!wake || (!wake.due && !wake.unfinished)) {
     const { raised_auto: _ra, ...rest } = r.dormant;

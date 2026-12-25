@@ -558,22 +558,26 @@ try {
       await sleep(deathMs / 2 + 20_000);
       const afterId = seatId(await boardOf(), nameK);
       const dLog = daemonLog().slice(d0);
-      const reportLine = dLog
+      const waitLine = dLog
         .split("\n")
         .find(
           (l) =>
-            /the end \((?:session_ended bridge_input_closed|process_died)\) reported by the socket's token: 200 /.test(l) &&
+            /the end \(session_ended bridge_input_closed\) reported by the socket's token: 200 /.test(l) &&
             !!kId &&
-            l.includes(kId),
+            new RegExp(`"waiting"\\s*:\\s*\\[[^\\]]*"${kId}"`).test(l),
         );
-      const reportedWaiting =
-        !!reportLine && new RegExp(`"waiting"\\s*:\\s*\\[[^\\]]*"${kId}"`).test(reportLine);
-      const reportedEnded =
-        !!reportLine && new RegExp(`"ended"\\s*:\\s*\\[[^\\]]*"${kId}"`).test(reportLine);
+      const endLine = dLog
+        .split("\n")
+        .find(
+          (l) =>
+            /the end \(process_died\) reported by the socket's token: 200 /.test(l) &&
+            !!kId &&
+            new RegExp(`"ended"\\s*:\\s*\\[[^\\]]*"${kId}"`).test(l),
+        );
       check(
-        (reportedWaiting && afterId === kId) || (reportedEnded && !afterId),
-        "end: after the death window the seat either waits (#12730 bridge_input_closed) or is ended (legacy API)",
-        `kId=${kId ?? "none"} afterId=${afterId ?? "none"} report=${reportLine?.slice(0, 180) ?? "none"}`,
+        (!!waitLine && afterId === kId) || (!!endLine && !afterId),
+        "end: after the death window bridge_input_closed keeps kId waiting (#12730) or legacy process_died ends it",
+        `kId=${kId ?? "none"} afterId=${afterId ?? "none"} wait=${waitLine?.slice(0, 140) ?? "none"} end=${endLine?.slice(0, 140) ?? "none"}`,
       );
       const died = daemonLog().slice(d0).split("\n").find((l) => /without an announced absence — closing its seats/.test(l));
       check(!!died, "end: the daemon closes it as a death (daemon.log)", died?.slice(0, 200) ?? "none");

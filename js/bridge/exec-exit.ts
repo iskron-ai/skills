@@ -155,7 +155,7 @@ function endBbUnseated(r: Run, live: boolean): boolean {
  * stand (e.g. Codex) may have joined and taken work in the case, and archiving its thread or
  * deleting `.worktrees/orchestra-*` would destroy a live agent. Fail-closed on unread case.
  */
-async function guardUnseatedBbCleanExit(
+export async function guardUnseatedBbCleanExit(
   base: string,
   token: string,
   r: Run,

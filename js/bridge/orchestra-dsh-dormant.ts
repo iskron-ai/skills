@@ -233,7 +233,7 @@ async function stepSleeps(
   for (const [key, r] of Object.entries(runs)) {
     if (boundary && !boundary.includes(r.realm)) continue;
     if (gone?.gone) break;
-    const raisedLine = auto.deliverRaisedAuto(authDir, r, now);
+    const raisedLine = await auto.deliverRaisedAuto({ authDir, base, token, key, r, gone, now });
     if (raisedLine) out.push(w().leadRow(r.realm, r.room, r.invite, raisedLine));
     if (r.state !== "dormant" || (!r.dsh && !r.bb && r.harness !== "opencode") || !r.dormant)
       continue;

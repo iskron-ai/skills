@@ -661,12 +661,19 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
   const t0 = Date.now();
   const seat = "seat-oc-alive-1";
   const room = "00000000-0000-4000-8000-000000000077";
+  let caseStatus = "open";
+  let failReads = false;
   let historyEntries = [];
   const srv = createServer((req, res) => {
+    if (failReads) {
+      res.writeHead(503, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "transient" }));
+      return;
+    }
     const u = new URL(req.url, "http://127.0.0.1");
     res.writeHead(200, { "content-type": "application/json" });
     if (u.pathname.endsWith(`/rooms/${room}`)) {
-      res.end(JSON.stringify({ status: "open" }));
+      res.end(JSON.stringify({ status: caseStatus }));
       return;
     }
     if (u.pathname.endsWith("/rooms")) {
@@ -890,6 +897,7 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
     assert.equal(r4.dormant.due_key, "X");
     assert.equal(r4.dormant.raised_auto, true);
     assert.equal(sent.length, 0);
+    writeRuns(authDir, runs4);
     // Tact 2: still no Door -> still waiting, 0 sends
     await stepDormant(
       authDir,
@@ -991,6 +999,175 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
       assert.equal(sent.length, 0, `${label} must block raised_auto delivery`);
       assert.equal(rn.dormant.due_at, due30, `${label} must not consume due_at`);
     }
+
+    // Freshness checks before raised_auto delivery (#15067, Sol/Astra [132]):
+    // 1) read error must not send and must NOT clear due_at; 2) X=ok, 3) rescheduled future due, 4) closed case must not send.
+    for (const [label, setup, checkAfter] of [
+      [
+        "read_error",
+        () => {
+          failReads = true;
+        },
+        (rn) => {
+          assert.equal(rn.dormant.due_at, due30);
+          assert.equal(rn.dormant.raised_auto, true);
+        },
+      ],
+      [
+        "closed_key_ok",
+        () => {
+          historyEntries = [
+            { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+            {
+              id: 10,
+              kind: "progress",
+              line: { key: "X", verdict: "partial", due: due30 },
+              author_standing_id: seat,
+            },
+            {
+              id: 11,
+              kind: "progress",
+              line: { key: "X", verdict: "ok" },
+              author_standing_id: seat,
+            },
+          ];
+        },
+        (rn) => {
+          assert.equal(rn.dormant.due_at, undefined);
+          assert.equal(rn.dormant.raised_auto, undefined);
+        },
+      ],
+      [
+        "rescheduled_due",
+        () => {
+          const moved = new Date(t0 + 600_000).toISOString();
+          historyEntries = [
+            { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+            {
+              id: 10,
+              kind: "progress",
+              line: { key: "X", verdict: "partial", due: moved },
+              author_standing_id: seat,
+            },
+          ];
+        },
+        (rn) => {
+          assert.equal(rn.dormant.due_at, new Date(t0 + 600_000).toISOString());
+          assert.equal(rn.dormant.raised_auto, undefined);
+        },
+      ],
+      [
+        "case_closed",
+        () => {
+          caseStatus = "closed";
+          historyEntries = [
+            { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+            {
+              id: 10,
+              kind: "progress",
+              line: { key: "X", verdict: "partial", due: due30 },
+              author_standing_id: seat,
+            },
+          ];
+        },
+        (rn) => {
+          assert.equal(rn.dormant.due_at, undefined);
+          assert.equal(rn.dormant.raised_auto, undefined);
+        },
+      ],
+    ]) {
+      sent.length = 0;
+      caseStatus = "open";
+      failReads = false;
+      unregisterDoor(door);
+      historyEntries = [
+        { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+        {
+          id: 10,
+          kind: "progress",
+          line: { key: "X", verdict: "partial", due: due30 },
+          author_standing_id: seat,
+        },
+      ];
+      const rn = mkOcRun({ due_at: due30, due_key: "X" });
+      rn.exec = { ...rn.exec, server: "http://127.0.0.1:1" };
+      const runsN = { kf: rn };
+      writeRuns(authDir, runsN);
+      await stepDormant(
+        authDir,
+        base,
+        "tok",
+        runsN,
+        { entries: [] },
+        undefined,
+        t0 + 60_000,
+        undefined,
+        undefined,
+        realOcGone,
+      );
+      assert.equal(rn.state, "raised");
+      writeRuns(authDir, runsN);
+      setup();
+      registerDoor(door, scope);
+      await stepDormant(
+        authDir,
+        base,
+        "tok",
+        runsN,
+        { entries: [] },
+        undefined,
+        t0 + 65_000,
+        undefined,
+        undefined,
+        realOcGone,
+      );
+      assert.equal(sent.length, 0, `${label} must not send stale raised_auto`);
+      checkAfter(rn);
+      caseStatus = "open";
+      failReads = false;
+    }
+
+    // #14982 probe: guardUnseatedBbCleanExit holds on open progress partial without joined, and proceeds after ok or old answer
+    const { guardUnseatedBbCleanExit } = await import("../bridge/exec-exit.ts");
+    const mkUnseated = () =>
+      makeRun({
+        room,
+        invite: 1,
+        state: "launched",
+        standing_id: undefined,
+        bb: {
+          project: "p",
+          provider: "codex",
+          dispatched_at: new Date(t0).toISOString(),
+          final: "completed",
+          exit: new Date(t0).toISOString(),
+        },
+      });
+    historyEntries = [
+      { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+      {
+        id: 2,
+        kind: "progress",
+        line: { key: "K1", verdict: "partial" },
+        author_standing_id: seat,
+        author_karta_node_id: "k-931",
+      },
+    ];
+    assert.equal(await guardUnseatedBbCleanExit(base, "tok", mkUnseated()), "active");
+    historyEntries.push({
+      id: 3,
+      kind: "progress",
+      line: { key: "K1", verdict: "ok" },
+      author_standing_id: seat,
+      author_karta_node_id: "k-931",
+    });
+    historyEntries.push({
+      id: 4,
+      kind: "answer",
+      author_standing_id: seat,
+      author_karta_node_id: "k-931",
+    });
+    assert.equal(await guardUnseatedBbCleanExit(base, "tok", mkUnseated()), "proceed");
   } finally {
     unregisterDoor(door);
     rmSync(authDir, { recursive: true, force: true });
