@@ -42,11 +42,11 @@ export function refreshAutoExpectations(r: Run, entries: CaseEntry[], now = Date
     if (e.kind === "ask" && e.author_standing_id && own.has(e.author_standing_id))
       asks[e.n] = e.author_standing_id;
   const fresh = dormantAutoFields(r, entries, seats, now);
-  // Preserve an elapsed due alarm only when its own key is still an open partial with elapsed due;
+  // Preserve an already-elapsed due alarm even when another open key has a later future due;
   // closing the key (ok/bad/moved) or rescheduling it cancels the stale alarm (#15067).
   let dueAt = fresh.due_at;
   let dueKey = fresh.due_key;
-  if (!dueAt && d.due_at && d.due_key) {
+  if (d.due_at && d.due_key) {
     const last = [...entries].reverse().find((e) => e.kind === "progress" && e.key === d.due_key);
     if (
       last &&

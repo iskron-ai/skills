@@ -313,8 +313,6 @@ export async function observeBb(
       return true;
     }
     if (!(await stopRuntime(bin, b.thread))) return false;
-    if (!r.standing_id && (await archiveThread(bin, b.thread)))
-      b.archived = new Date(now).toISOString();
     return finish(providerError ?? "error", "1");
   }
   if (t.status !== "idle") return false;

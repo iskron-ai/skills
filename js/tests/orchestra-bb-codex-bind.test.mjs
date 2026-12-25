@@ -49,7 +49,8 @@ test("#14982: global Codex MCP from non-git cache dir resolves unique unseated c
   const box = mkdtempSync(join(tmpdir(), "iskron-codex-bind-"));
   t.after(() => removeDir(box));
   const authDir = join(box, "auth");
-  const cacheDir = join(box, "cache", "8.43.0");
+  const cacheDir = join(box, ".codex", "plugins", "cache", "iskron", "8.43.0");
+  const homeDir = join(box, "home");
   const repoDir = join(box, "human-repo");
   const worktree = join(
     box,
@@ -59,6 +60,7 @@ test("#14982: global Codex MCP from non-git cache dir resolves unique unseated c
   );
   mkdirSync(authDir, { recursive: true });
   mkdirSync(cacheDir, { recursive: true });
+  mkdirSync(homeDir, { recursive: true });
   mkdirSync(join(repoDir, ".git"), { recursive: true });
   mkdirSync(worktree, { recursive: true });
 
@@ -101,6 +103,11 @@ test("#14982: global Codex MCP from non-git cache dir resolves unique unseated c
     const basis = launchBasis({ realm: "@nks/nks-dev", karta: "#2816" });
     assert.deepEqual(basis, { invite: 9, room: ROOM });
     assert.equal(runWorktreeForBasis(basis), worktree);
+  });
+
+  // Ordinary human session in a non-git dir (~, /tmp) -> must NOT steal the unseated codex BB run.
+  inScope(homeDir, {}, () => {
+    assert.equal(launchBasis({ realm: "@nks/nks-dev", karta: "#2816" }), undefined);
   });
 
   // Normal human checkout (.git present) -> must NOT steal the unseated codex BB run.

@@ -34,6 +34,14 @@ const targetOf = (a: { realm?: unknown; karta?: unknown }): string =>
 
 /** Unseated Codex BB runs started within this window may bind from a global plugin-cache cwd (#14982). */
 const CODEX_FALLBACK_WINDOW_MS = 10 * 60_000;
+const CODEX_CACHE_RE = /[\\/](?:\.codex[\\/].*cache|plugins[\\/]cache)[\\/]/i;
+
+function isCodexPluginContext(cwd: string): boolean {
+  return (
+    Boolean(envOf("CODEX_THREAD_ID") || envOf("CODEX_SANDBOX")) ||
+    (cwd !== "" && CODEX_CACHE_RE.test(cwd))
+  );
+}
 
 function insideGitTree(dir: string): boolean {
   let cur = dir;
@@ -85,9 +93,15 @@ function matchLiveBbRun(a: Record<string, unknown>) {
   }
   if (candidates.length > 1) return undefined;
   // Global Codex MCP starts from the plugin cache dir without worktree cwd or BB_THREAD_ID (#14982):
-  // when cwd is not a git repo, match a unique fresh unseated codex BB run for the same (realm, karta).
+  // require a positive Codex/plugin-cache signal so an ordinary non-git session never steals a run.
   const askKarta = a.karta != null ? Number(String(a.karta).replace(/^#/, "")) : NaN;
-  if (thr || askedCwd || !Number.isFinite(askKarta) || (cwd && insideGitTree(cwd)))
+  if (
+    thr ||
+    askedCwd ||
+    !Number.isFinite(askKarta) ||
+    (cwd && insideGitTree(cwd)) ||
+    !isCodexPluginContext(cwd)
+  )
     return undefined;
   const now = Date.now();
   const codex = Object.values(runs).filter((r) => {
