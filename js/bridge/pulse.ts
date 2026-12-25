@@ -20,6 +20,7 @@ import { H, whenPulsed } from "./holdstate.ts";
 import { onDispatcher } from "./muxhold.ts";
 import { oracleEnginePath, recordDevTurnEnd } from "./oracle-engine.ts";
 import { pendingFrames } from "./pending.ts";
+import { providerPulse } from "./provider-failure.ts";
 import { log } from "./streams.ts";
 import { type JsonRpcMessage } from "./types.ts";
 import { lastAgentWork, onAgentWork } from "./work.ts";
@@ -157,6 +158,7 @@ export function runPulse(msg: JsonRpcMessage): JsonRpcMessage {
     if (v && (!said[k] || v > said[k])) said[k] = v;
   }
   P.said = said;
+  providerPulse(p);
   noteHarnessWork(said.state, p.background);
   try {
     consider();

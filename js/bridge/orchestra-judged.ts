@@ -8,6 +8,7 @@
 // memory alone: every raising tact judges all hanging calls anew.
 import { envName, ORCHESTRA } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
+import { RATE_LIMIT } from "../shared/provider-limit.ts";
 import { inheritCall, platformCall } from "./orchestra-inherit.ts";
 import { refusable } from "./orchestra-refuse.ts";
 import { type Run, runKey } from "./orchestra-runs.ts";
@@ -67,7 +68,10 @@ const verdict = (authDir: string, row: Row, runs: Runs): Verdict | undefined => 
 
 /** Whether these calls ask for the descriptions: one is new, or the window of the judged is over. */
 export const unjudged = (authDir: string, calls: Row[], runs: Runs, now = Date.now()): boolean =>
-  calls.some((row) => !verdict(authDir, row, runs)) ||
+  calls.some((row) => {
+    const v = verdict(authDir, row, runs);
+    return !v || (v.code === RATE_LIMIT && !(Date.parse(v.hint ?? "") > now));
+  }) ||
   (calls.length > 0 && now - (pages.get(authDir)?.at ?? 0) >= REREAD_MS);
 
 /** Mind did not answer: for the judged calls it is asked again a window later, not at every tact. */

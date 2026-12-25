@@ -1,6 +1,7 @@
 // Raising half of the tact (#7517, #9968–#9970): unchanged shared gates before either adapter.
 import { ORCHESTRA, type OrchestraWords } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
+import { limitedUntil, RATE_LIMIT } from "../shared/provider-limit.ts";
 import { execRuntime } from "./exec-launch.ts";
 import { execHost } from "./exec-preflight.ts";
 import { autoPermitted } from "./orchestra-auto.ts";
@@ -144,6 +145,11 @@ export async function raiseRows(
       // A chosen description this machine cannot raise carefully: the person has to hear of it.
       if (may.code === NEEDS_AUTO) await no(may.code, modeLine(authDir));
       else await notOurs(may.code);
+      continue;
+    }
+    const until = limitedUntil(authDir, resolved.row.harness, resolved.row.model);
+    if (until) {
+      await no(RATE_LIMIT, new Date(until).toISOString());
       continue;
     }
     if (resolved.choice) said.push(w().leadRow(realm, room, invite, resolved.choice));

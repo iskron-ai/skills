@@ -9,6 +9,7 @@
 // row in ambiguity at the bound, as a spawn timeout does.
 import { ORCHESTRA } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
+import { limitedUntil, RATE_LIMIT } from "../shared/provider-limit.ts";
 import { bbReady } from "./orchestra-bb.ts";
 import type { BbSeen } from "./orchestra-bb-gate.ts";
 import { launchBb } from "./orchestra-bb-proc.ts";
@@ -99,6 +100,7 @@ async function relaunch(
     return `${last}, bb_threads_unreadable`;
   }
   if (!g.led.includes(r.realm)) return "outside_boundary";
+  if (limitedUntil(authDir, r.harness, r.model)) return refuseRun(authDir, runs, key, RATE_LIMIT);
   const got = await admit(
     authDir,
     runs,

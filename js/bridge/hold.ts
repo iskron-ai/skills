@@ -48,6 +48,7 @@ import {
   rememberExtraStatus,
   repointExtras,
 } from "./places.ts";
+import { noteProviderInvite } from "./provider-failure.ts";
 import { otherRealm, sameRealm } from "./realms.ts";
 import { batchForWatchdogs, noteRoomKind } from "./roomstack.ts";
 import { heldProof } from "./seatproof.ts";
@@ -355,9 +356,8 @@ function deliverTo(d: Door, raw: string, frame: Frame | null, full: Frame | null
   if (unknownType(full) || countedBefore(full, d)) return; // addressing marked; a record counted before goes to no one
   // A repeat of a delivered frame (same id, re-sent after the place returned) is broadcast to no one; clients mark delivered frames themselves, in the file.
   const again = isDelivered(id ? [id] : [], d.seen, seenPath);
-  // A stale frame (accepted while unheard, e.g. the predecessor's mail after revoke, or a
-  // service repeat after a session rebuild) costs no turn but is not lost: one batch per lane;
-  // a stale copy of a delivered frame is skipped. In pi and OpenCode the batch notification is
+  if (!again && full?.type === "message") noteProviderInvite(full);
+  // Stale frames go once per lane, skipping delivered copies. In pi and OpenCode the batch notification is
   // the delivery, so every frame of the lane is marked seen, else the platform re-sends and
   // wakes again after reconnect (#5831). A direct word and a life check skip it and go live.
   const live = isDirectWord(full) || isLifeCheck(full) || isGraphInbox(full);
