@@ -49,7 +49,8 @@ test("#14982: global Codex MCP from non-git cache dir resolves unique unseated c
   const box = mkdtempSync(join(tmpdir(), "iskron-codex-bind-"));
   t.after(() => removeDir(box));
   const authDir = join(box, "auth");
-  const cacheDir = join(box, "cache", "8.43.0");
+  const cacheDir = join(box, ".codex", "plugins", "cache", "iskron", "8.43.0");
+  const homeDir = join(box, "home");
   const repoDir = join(box, "human-repo");
   const worktree = join(
     box,
@@ -59,6 +60,7 @@ test("#14982: global Codex MCP from non-git cache dir resolves unique unseated c
   );
   mkdirSync(authDir, { recursive: true });
   mkdirSync(cacheDir, { recursive: true });
+  mkdirSync(homeDir, { recursive: true });
   mkdirSync(join(repoDir, ".git"), { recursive: true });
   mkdirSync(worktree, { recursive: true });
 
@@ -96,16 +98,25 @@ test("#14982: global Codex MCP from non-git cache dir resolves unique unseated c
       },
     );
 
-  // Non-git plugin cache dir, no BB_THREAD_ID, no cwd/spawned_for -> matches & resolves worktree.
+  // Without proven pair/thread/worktree, plugin cache dir, ordinary non-git dir, and human repo
+  // must NEVER steal an unseated codex BB run by (realm, karta) alone (#14982).
   inScope(cacheDir, {}, () => {
+    assert.equal(launchBasis({ realm: "@nks/nks-dev", karta: "#2816" }), undefined);
+  });
+
+  inScope(homeDir, { CODEX_THREAD_ID: "ordinary", CODEX_SANDBOX: "yes" }, () => {
+    assert.equal(launchBasis({ realm: "@nks/nks-dev", karta: "#2816" }), undefined);
+  });
+
+  inScope(repoDir, {}, () => {
+    assert.equal(launchBasis({ realm: "@nks/nks-dev", karta: "#2816" }), undefined);
+  });
+
+  // Proven thread or worktree cwd -> matches & resolves worktree.
+  inScope(cacheDir, { BB_THREAD_ID: "thr_9" }, () => {
     const basis = launchBasis({ realm: "@nks/nks-dev", karta: "#2816" });
     assert.deepEqual(basis, { invite: 9, room: ROOM });
     assert.equal(runWorktreeForBasis(basis), worktree);
-  });
-
-  // Normal human checkout (.git present) -> must NOT steal the unseated codex BB run.
-  inScope(repoDir, {}, () => {
-    assert.equal(launchBasis({ realm: "@nks/nks-dev", karta: "#2816" }), undefined);
   });
 
   // Explicit spawned_for without cwd -> still resolves worktree.

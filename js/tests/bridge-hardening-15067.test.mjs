@@ -1168,10 +1168,198 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
       author_karta_node_id: "k-931",
     });
     assert.equal(await guardUnseatedBbCleanExit(base, "tok", mkUnseated()), "proceed");
+
+    // #14982 error guard: unseated BB error with active unlinked seat -> "active" (keeps thread/worktree);
+    // countercase 429 before join (no seat joined/acted) -> "proceed" (allows archive/refusal).
+    const mkUnseatedErr = (final) =>
+      makeRun({
+        room,
+        invite: 1,
+        state: "launched",
+        standing_id: undefined,
+        bb: {
+          project: "p",
+          provider: "codex",
+          dispatched_at: new Date(t0).toISOString(),
+          final,
+          exit: "1",
+        },
+      });
+    historyEntries = [
+      { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+      { id: 2, kind: "joined", author_standing_id: seat, author_karta_node_id: "k-931" },
+    ];
+    assert.equal(await guardUnseatedBbCleanExit(base, "tok", mkUnseatedErr("error")), "active");
+    historyEntries = [{ id: 1, kind: "invite", to_karta_node_id: "k-931" }];
+    assert.equal(
+      await guardUnseatedBbCleanExit(base, "tok", mkUnseatedErr("provider_429")),
+      "proceed",
+    );
+
+    // Sol/Astra [140] item 2: elapsed due A (10:00) must be preserved over later future due B (11:00) + live ask at 10:01
+    const { refreshAutoExpectations } = await import("../bridge/orchestra-dormant-auto.ts");
+    const { wakeOf } = await import("../bridge/orchestra-wake-word.ts");
+    const dueA = new Date(t0 - 60_000).toISOString();
+    const dueB = new Date(t0 + 3_540_000).toISOString();
+    const rDue = mkOcRun({ due_at: dueA, due_key: "A" });
+    refreshAutoExpectations(
+      rDue,
+      [
+        { n: 1, kind: "invite", to_karta_node_id: "k-931" },
+        {
+          n: 10,
+          kind: "progress",
+          key: "A",
+          verdict: "partial",
+          due: dueA,
+          author_standing_id: seat,
+        },
+        {
+          n: 11,
+          kind: "progress",
+          key: "B",
+          verdict: "partial",
+          due: dueB,
+          author_standing_id: seat,
+        },
+        { n: 12, kind: "ask", author_standing_id: seat },
+      ],
+      t0,
+    );
+    assert.equal(
+      rDue.dormant.due_key,
+      "A",
+      "elapsed due A must not be overwritten by future due B",
+    );
+    assert.equal(rDue.dormant.due_at, dueA);
+    const wA = wakeOf(rDue, null, null, t0);
+    assert.equal(wA?.due?.key, "A");
+    // Delivering A promotes queued B without requiring any new case history (#15067, Astra [148])
+    const { applyAutoWake } = await import("../bridge/orchestra-dormant-auto.ts");
+    rDue.dormant = applyAutoWake(rDue.dormant, wA, null);
+    assert.equal(rDue.dormant.due_key, "B");
+    assert.equal(rDue.dormant.due_at, dueB);
+    assert.equal(wakeOf(rDue, null, null, t0 + 1_000), null, "B must not fire before its due");
+    const wB = wakeOf(rDue, null, null, t0 + 3_600_000);
+    assert.equal(wB?.due?.key, "B");
+    rDue.dormant = applyAutoWake(rDue.dormant, wB, null);
+    assert.equal(wakeOf(rDue, null, null, t0 + 3_601_000), null, "B must fire only once");
+
+    // Sol/Astra [152]: 1) both A and B elapsed before refresh at 11:01 -> A fires, then B fires (no loss)
+    const tAfterBoth = t0 + 3_600_000;
+    const baseEntriesAB = [
+      { n: 1, kind: "invite", to_karta_node_id: "k-931" },
+      {
+        n: 10,
+        kind: "progress",
+        key: "A",
+        verdict: "partial",
+        due: dueA,
+        author_standing_id: seat,
+      },
+      {
+        n: 11,
+        kind: "progress",
+        key: "B",
+        verdict: "partial",
+        due: dueB,
+        author_standing_id: seat,
+      },
+      { n: 12, kind: "ask", author_standing_id: seat },
+    ];
+    const rBoth = mkOcRun({ due_at: dueA, due_key: "A", due_more: [{ at: dueB, key: "B" }] });
+    refreshAutoExpectations(rBoth, baseEntriesAB, tAfterBoth);
+    const wBothA = wakeOf(rBoth, null, null, tAfterBoth);
+    assert.equal(wBothA?.due?.key, "A");
+    rBoth.dormant = applyAutoWake(rBoth.dormant, wBothA, null);
+    const wBothB = wakeOf(rBoth, null, null, tAfterBoth);
+    assert.equal(wBothB?.due?.key, "B", "B must survive refresh when both A and B elapsed");
+    rBoth.dormant = applyAutoWake(rBoth.dormant, wBothB, null);
+    assert.equal(wakeOf(rBoth, null, null, tAfterBoth), null);
+
+    // 2) A already ok, B elapsed -> B fires once, A does not
+    const rAOk = mkOcRun({ due_at: dueA, due_key: "A", due_more: [{ at: dueB, key: "B" }] });
+    refreshAutoExpectations(
+      rAOk,
+      [
+        ...baseEntriesAB,
+        { n: 13, kind: "progress", key: "A", verdict: "ok", author_standing_id: seat },
+      ],
+      tAfterBoth,
+    );
+    assert.equal(wakeOf(rAOk, null, null, tAfterBoth)?.due?.key, "B");
+
+    // 3) B elapsed while A was being processed (A already delivered & popped; re-sleep via dormantAutoFields) -> B fires, A NOT revived
+    const { dormantAutoFields } = await import("../bridge/orchestra-dormant-auto.ts");
+    const rDuringA = mkOcRun({ due_at: dueB, due_key: "B" });
+    const reFields = dormantAutoFields(rDuringA, baseEntriesAB, [seat], tAfterBoth);
+    assert.equal(reFields.due_key, "B");
+    assert.equal(reFields.due_more, undefined, "already-delivered A must not be revived");
   } finally {
     unregisterDoor(door);
     rmSync(authDir, { recursive: true, force: true });
     await new Promise((r) => srv.close(r));
+  }
+});
+
+test("savedInTrunk detects gitlink change even when diff.ignoreSubmodules=all (#15067, Sol/Astra [140])", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { savedInTrunk } = await import("../bridge/orchestra-tree-saved.ts");
+  const { git } = await import("../bridge/orchestra-tree-check.ts");
+
+  const dir = mkdtempSync(join(tmpdir(), "iskron-15067-gitlink-"));
+  const sub = join(dir, "sub");
+  const repo = join(dir, "repo");
+  const run = (cwd, args) =>
+    execFileSync("git", args, {
+      cwd,
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "t",
+        GIT_AUTHOR_EMAIL: "t@t",
+        GIT_COMMITTER_NAME: "t",
+        GIT_COMMITTER_EMAIL: "t@t",
+      },
+      stdio: "pipe",
+    })
+      .toString()
+      .trim();
+  try {
+    mkdirSync(sub, { recursive: true });
+    run(sub, ["init", "-b", "main"]);
+    writeFileSync(join(sub, "s.txt"), "v1\n");
+    run(sub, ["add", "s.txt"]);
+    run(sub, ["commit", "-m", "s1"]);
+    const sub1 = run(sub, ["rev-parse", "HEAD"]);
+    writeFileSync(join(sub, "s.txt"), "v2\n");
+    run(sub, ["add", "s.txt"]);
+    run(sub, ["commit", "-m", "s2"]);
+    const sub2 = run(sub, ["rev-parse", "HEAD"]);
+
+    mkdirSync(repo, { recursive: true });
+    run(repo, ["init", "-b", "main"]);
+    run(repo, ["config", "diff.ignoreSubmodules", "all"]);
+    writeFileSync(join(repo, "f.txt"), "base\n");
+    run(repo, ["add", "f.txt"]);
+    run(repo, ["update-index", "--add", "--cacheinfo", `160000,${sub1},vendor`]);
+    run(repo, ["commit", "-m", "init"]);
+
+    run(repo, ["checkout", "-b", "work"]);
+    writeFileSync(join(repo, "f.txt"), "changed\n");
+    run(repo, ["add", "f.txt"]);
+    run(repo, ["update-index", "--cacheinfo", `160000,${sub2},vendor`]);
+    run(repo, ["commit", "-m", "work changes file and gitlink"]);
+    const workHead = run(repo, ["rev-parse", "HEAD"]);
+
+    run(repo, ["checkout", "main"]);
+    writeFileSync(join(repo, "f.txt"), "changed\n");
+    run(repo, ["add", "f.txt"]);
+    run(repo, ["commit", "-m", "main takes only file, not gitlink"]);
+
+    const saved = await savedInTrunk({ path: repo, state: "ready" }, workHead, git);
+    assert.equal(saved, false, "unmerged gitlink change must not be treated as saved in trunk");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

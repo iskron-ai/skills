@@ -83,7 +83,7 @@ test("bb: a failed spawn keeps the taken call's row, and the next tact launches 
 });
 
 test("bb: a spawn that keeps failing is refused in the case and frees its slot and tree", async (t) => {
-  const o = await bb(t, { mapped: true, limit: 1 });
+  const o = await bb(t, { mapped: true, limit: 1, env: { FAKE_BB_HOLD_MS: "20000" } });
   o.set({ spawn: "refuse" });
   await o.queue([invite(1, CALL)]);
   await o.step();

@@ -160,7 +160,13 @@ export async function guardUnseatedBbCleanExit(
   token: string,
   r: Run,
 ): Promise<"proceed" | "unread" | "active"> {
-  if (!r.bb?.exit || r.standing_id || r.bb.final !== "completed") return "proceed";
+  if (
+    !r.bb?.exit ||
+    r.standing_id ||
+    r.bb.archived ||
+    (r.bb.final !== "completed" && r.bb.final !== "error" && r.bb.final !== "provider_429")
+  )
+    return "proceed";
   try {
     if ((await readCaseStatus(base, token, r.room)) !== "open") return "proceed";
     const { entries } = await readCaseHistory(base, token, r.room, Math.max(0, r.invite - 1));
@@ -205,7 +211,12 @@ async function finishExits(
 ): Promise<void> {
   const runs = readRuns(authDir);
   for (const [key, r] of Object.entries(runs)) {
-    if (LIVE.includes(r.state) && r.bb?.exit && !r.standing_id && r.bb.final === "completed") {
+    if (
+      LIVE.includes(r.state) &&
+      r.bb?.exit &&
+      !r.standing_id &&
+      (r.bb.final === "completed" || r.bb.final === "error" || r.bb.final === "provider_429")
+    ) {
       const guarded = await guardUnseatedBbCleanExit(base, token, r);
       if (guarded !== "proceed") {
         writeRuns(authDir, runs);
@@ -216,7 +227,7 @@ async function finishExits(
       // A clean exit with the case still open sleeps instead of ending (#10995); the row's
       // recorded end proof stays on it for the sleep's own end.
       await goDormant(base, token, r, boundary);
-      if (r.state === "ended") await archiveEndedBb(runs);
+      if (r.state === "ended" || r.state === "refused") await archiveEndedBb(runs);
       writeRuns(authDir, runs);
       await cleanupEndedTrees(authDir, runs);
       continue;
