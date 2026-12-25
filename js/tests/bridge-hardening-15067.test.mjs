@@ -1232,7 +1232,18 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
       "elapsed due A must not be overwritten by future due B",
     );
     assert.equal(rDue.dormant.due_at, dueA);
-    assert.equal(wakeOf(rDue, null, null, t0)?.due?.key, "A");
+    const wA = wakeOf(rDue, null, null, t0);
+    assert.equal(wA?.due?.key, "A");
+    // Delivering A promotes queued B without requiring any new case history (#15067, Astra [148])
+    const { applyAutoWake } = await import("../bridge/orchestra-dormant-auto.ts");
+    rDue.dormant = applyAutoWake(rDue.dormant, wA, null);
+    assert.equal(rDue.dormant.due_key, "B");
+    assert.equal(rDue.dormant.due_at, dueB);
+    assert.equal(wakeOf(rDue, null, null, t0 + 1_000), null, "B must not fire before its due");
+    const wB = wakeOf(rDue, null, null, t0 + 3_600_000);
+    assert.equal(wB?.due?.key, "B");
+    rDue.dormant = applyAutoWake(rDue.dormant, wB, null);
+    assert.equal(wakeOf(rDue, null, null, t0 + 3_601_000), null, "B must fire only once");
   } finally {
     unregisterDoor(door);
     rmSync(authDir, { recursive: true, force: true });

@@ -1,7 +1,4 @@
 // Per-session launch basis; never read the daemon process's launch environment (#9959).
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
-
 import { SPAWNED_FOR_ENV } from "../delivery/index.ts";
 import { envOf, scoped } from "../shared/scope.ts";
 import { sessionCwd } from "../shared/scope.ts";
@@ -31,28 +28,6 @@ export const refuseClaim = (text: string): void => {
 export const claimRefusal = (): string | null => S.refused;
 const targetOf = (a: { realm?: unknown; karta?: unknown }): string =>
   `${canonRealm(a.realm)}#${String(a.karta).replace(/^#/, "")}`;
-
-/** Unseated Codex BB runs started within this window may bind from a global plugin-cache cwd (#14982). */
-const CODEX_FALLBACK_WINDOW_MS = 10 * 60_000;
-const CODEX_CACHE_RE = /[\\/](?:\.codex[\\/].*cache|plugins[\\/]cache)[\\/]/i;
-
-function isCodexPluginContext(cwd: string): boolean {
-  return (
-    Boolean(envOf("CODEX_THREAD_ID") || envOf("CODEX_SANDBOX")) ||
-    (cwd !== "" && CODEX_CACHE_RE.test(cwd))
-  );
-}
-
-function insideGitTree(dir: string): boolean {
-  let cur = dir;
-  for (let i = 0; i < 12; i++) {
-    if (existsSync(join(cur, ".git"))) return true;
-    const parent = dirname(cur);
-    if (parent === cur) break;
-    cur = parent;
-  }
-  return false;
-}
 
 function realmMatchesRun(askRealm: unknown, runRealm: string): boolean {
   if (askRealm === undefined || askRealm === null || String(askRealm).trim() === "") return true;
@@ -91,33 +66,7 @@ function matchLiveBbRun(a: Record<string, unknown>) {
     const r = candidates[0];
     return realmMatchesRun(a.realm, r.realm) ? r : undefined;
   }
-  if (candidates.length > 1) return undefined;
-  // Global Codex MCP starts from the plugin cache dir without worktree cwd or BB_THREAD_ID (#14982):
-  // require a positive Codex/plugin-cache signal so an ordinary non-git session never steals a run.
-  const askKarta = a.karta != null ? Number(String(a.karta).replace(/^#/, "")) : NaN;
-  if (
-    thr ||
-    askedCwd ||
-    !Number.isFinite(askKarta) ||
-    (cwd && insideGitTree(cwd)) ||
-    !isCodexPluginContext(cwd)
-  )
-    return undefined;
-  const now = Date.now();
-  const codex = Object.values(runs).filter((r) => {
-    if (
-      !r.bb ||
-      r.standing_id ||
-      r.harness !== "codex" ||
-      (r.state !== "launched" && r.state !== "preparing") ||
-      r.karta !== askKarta ||
-      !realmMatchesRun(a.realm, r.realm)
-    )
-      return false;
-    const at = Date.parse(r.bb.dispatched_at || r.at);
-    return Number.isFinite(at) && now - at <= CODEX_FALLBACK_WINDOW_MS;
-  });
-  return codex.length === 1 ? codex[0] : undefined;
+  return undefined;
 }
 
 /** Worktree path of the live BB run matching `basis`, when the caller omitted `cwd` (#14982). */

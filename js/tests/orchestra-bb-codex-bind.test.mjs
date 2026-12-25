@@ -98,21 +98,25 @@ test("#14982: global Codex MCP from non-git cache dir resolves unique unseated c
       },
     );
 
-  // Non-git plugin cache dir, no BB_THREAD_ID, no cwd/spawned_for -> matches & resolves worktree.
+  // Without proven pair/thread/worktree, plugin cache dir, ordinary non-git dir, and human repo
+  // must NEVER steal an unseated codex BB run by (realm, karta) alone (#14982).
   inScope(cacheDir, {}, () => {
+    assert.equal(launchBasis({ realm: "@nks/nks-dev", karta: "#2816" }), undefined);
+  });
+
+  inScope(homeDir, { CODEX_THREAD_ID: "ordinary", CODEX_SANDBOX: "yes" }, () => {
+    assert.equal(launchBasis({ realm: "@nks/nks-dev", karta: "#2816" }), undefined);
+  });
+
+  inScope(repoDir, {}, () => {
+    assert.equal(launchBasis({ realm: "@nks/nks-dev", karta: "#2816" }), undefined);
+  });
+
+  // Proven thread or worktree cwd -> matches & resolves worktree.
+  inScope(cacheDir, { BB_THREAD_ID: "thr_9" }, () => {
     const basis = launchBasis({ realm: "@nks/nks-dev", karta: "#2816" });
     assert.deepEqual(basis, { invite: 9, room: ROOM });
     assert.equal(runWorktreeForBasis(basis), worktree);
-  });
-
-  // Ordinary human session in a non-git dir (~, /tmp) -> must NOT steal the unseated codex BB run.
-  inScope(homeDir, {}, () => {
-    assert.equal(launchBasis({ realm: "@nks/nks-dev", karta: "#2816" }), undefined);
-  });
-
-  // Normal human checkout (.git present) -> must NOT steal the unseated codex BB run.
-  inScope(repoDir, {}, () => {
-    assert.equal(launchBasis({ realm: "@nks/nks-dev", karta: "#2816" }), undefined);
   });
 
   // Explicit spawned_for without cwd -> still resolves worktree.
