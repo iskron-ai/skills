@@ -1367,7 +1367,12 @@ test("narrow main-agent skill contour (#13003 v8, #13125): built Claude Code hoo
     false,
     "single-door delivery must allow loading its single door skill",
   );
+  for (const id of ["foreman", "autonomous"]) {
+    assert.equal(touchesHiddenSkill("skill", { id }, false, repo, true), false, id);
+  }
   for (const allowedSingleDoorPath of [
+    "/opt/plugin/skills/iskron/methods/foreman.md",
+    "/opt/plugin/skills/iskron/methods/autonomous.md",
     "/opt/plugin/skills/iskron/SKILL.md",
     "/opt/plugin/skills/iskron/methods/oracle.md",
     "/opt/plugin/skills/iskron/methods/collab.md",
@@ -1383,7 +1388,6 @@ test("narrow main-agent skill contour (#13003 v8, #13125): built Claude Code hoo
   for (const blockedSingleDoorPath of [
     "/opt/plugin/skills/iskron/methods/writing.md",
     "/opt/plugin/skills/iskron/methods/collaborate.md",
-    "/opt/plugin/skills/iskron/methods/autonomous.md",
   ]) {
     assert.equal(
       touchesHiddenSkill("read", { filePath: blockedSingleDoorPath }, false, repo, true),
