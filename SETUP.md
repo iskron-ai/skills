@@ -343,7 +343,15 @@ Copy-Item "$HOME\.agents\skills\establish-mcp\references\agy-plugin\*" "$HOME\.g
 Состояние всех трёх поверхностей проверяет `node ~/.iskron-bridge/iskron-bridge.mjs doctor`.
 
 **DeepSeek Harness (dsh)** — мост и скиллы командой из шага 1 (dsh читает
-`~/.agents/skills/`), подключение — записями файла
+`~/.agents/skills/`).
+
+Если `dsh` ставится **только для фонового автозапуска агентов оркестратором Искрона** (самому
+человеку работать внутри `dsh` **не нужно**), править профиль `cordis.patch.yml` и ставить
+`dsh-plugin` не требуется: достаточно локального бинаря `dsh` с настроенным провайдером и моделью
+и файла `~/.agents/skills/establish-mcp/references/dsh-profile.yml`, который кладёт ядро из шага 1
+(раздел «bb и автоподъём агентов», ветка `DeepSeek Harness (dsh)`).
+
+Для **интерактивной работы** внутри `dsh` подключение делается записями файла
 `~/.agents/skills/establish-mcp/references/dsh-profile.yml` в слое патчей профиля,
 `$DSH_HOME/profiles/<профиль>/cordis.patch.yml` (без `DSH_HOME` дом — `~/.dsh`). Профили —
 каталоги `headless`, `web` и другие с файлом `cordis.yml`; пройди каждый, которым человек
@@ -656,7 +664,51 @@ iskron orchestra on --realm @owner/slug \
 Режима разрешений такая карточка не называет: его решает `iskron orchestra auto on|off`. Карточка по умолчанию уже лежит — правь
 её, а не заводи вторую: из двух подходящих зов, не назвавший запускателя, берёт новейшую.
 
-Проверить сухой план без запуска: `node ~/.iskron-bridge/iskron-bridge.mjs orchestra step --dry-run --realm @owner/slug`; статус: `… orchestra status`. Чтобы разрешить сразу несколько харнесов (`opencode`, `agy`, `pi`, `claude`, `codex`) и моделей в одном запускателе, отредактируй JSON-карточку `slice:orchestra` в личном графе `mind` (скилл `minding`, справка `references/launcher.md`). Зов уже висит с отказом, а человек поправил карточку или добавил проект — мост вернётся к нему сам в пределах 10 минут; `iskron orchestra step` — сразу.
+Проверить готовность `bb` и оркестратора: `bb --version`, `bb plugin list` (`iskron … running`),
+`bb provider list --json`, `bb project list --json`, карточка `slice:orchestra` в `mind`,
+`node ~/.iskron-bridge/iskron-bridge.mjs orchestra status` и сухой план
+`node ~/.iskron-bridge/iskron-bridge.mjs orchestra step --dry-run --realm @owner/slug`. Чтобы
+разрешить сразу несколько харнесов (`opencode`, `agy`, `pi`, `claude`, `codex`) и моделей в одном
+запускателе, отредактируй JSON-карточку `slice:orchestra` в личном графе `mind` (скилл `minding`,
+справка `references/launcher.md`). Зов уже висит с отказом, а человек поправил карточку или добавил
+проект — мост вернётся к нему сам в пределах 10 минут; `iskron orchestra step` — сразу.
+
+**DeepSeek Harness (`dsh`) как локальный фоновый запускатель (`adapter: "bridge"`).**
+Если на машине нет `bb` (или человек хочет фоновый автозапуск без `bb` и без Orca), оркестратор
+Искрона умеет поднимать агентов напрямую через локальный `dsh`. **Человеку не нужно переходить в
+`dsh` и работать внутри него** — `dsh` нужен на машине только как локальный фоновый исполнитель,
+а править интерактивный профиль `cordis.patch.yml` и ставить `dsh-plugin` для этого не требуется.
+
+Что нужно на машине:
+- установленный локально бинарь `dsh` (в `PATH` либо абсолютным путём `bin` в карточке запускателя)
+  с настроенным провайдером и моделью, чтобы `dsh headless` мог запускаться;
+- ядро Искрона из шага 1: оно кладёт мост `~/.iskron-bridge/iskron-bridge.mjs` и профиль-патч
+  `~/.agents/skills/establish-mcp/references/dsh-profile.yml`, который мост передаёт в
+  `dsh headless --patch …` сам.
+
+По приглашению роли в дело демон `iskron-bridge` сам находит копию репозитория (по картам
+`checkouts` / `homes` карточки запускателя или по единственной папке этой машины, где уже стояли
+агенты того же графа с тем же `origin`), создаёт запертое рабочее дерево
+`.worktrees/orchestra-<uuid>`, запускает `dsh headless` в фоне, а после чистого хода держит
+сессию в дремоте (`dormant`) и продолжает её тем же `--session-id` при новом слове дела.
+
+Если `bb` на машине нет, мост на первом такте сам запишет в личный `mind` карточку
+`bridge-<имя машины>` с `"adapter": "bridge"`, `"dsh": {"models": ["default"], "permission_mode":
+"workspace-write"}` и `limit: 3` (`"default"` берёт модель по умолчанию самого `dsh`; конкретную
+модель задают видом `"<провайдер>/<модель>"`). Если `bb` тоже стоит на машине (тогда авто-карточка
+создаётся только под `bb`) или нужны свои модель, лимит или `checkouts` — запишите или поправьте
+карточку `slice:orchestra` в `mind` либо выполните в терминале человека:
+
+```sh
+iskron orchestra on --realm @owner/slug \
+  --launcher dsh-mac --adapter bridge --harness dsh --model default --limit 3
+```
+
+Проверить готовность `dsh` и оркестратора: `command -v dsh` (или путь `bin`), наличие
+`~/.agents/skills/establish-mcp/references/dsh-profile.yml`, карточка `slice:orchestra` в `mind`
+(отсутствие карточки в `mind` не означает, что оркестратор выключен на машине — проверяйте оба),
+`node ~/.iskron-bridge/iskron-bridge.mjs orchestra status` и сухой план
+`node ~/.iskron-bridge/iskron-bridge.mjs orchestra step --dry-run --realm @owner/slug`.
 
 **Путь токена — когда OAuth отсутствует, не может до тебя дотянуться или не
 проходит.** Сюда ведут два случая. Первый — структурный: браузера нет вовсе — CI,
@@ -716,7 +768,7 @@ node ~/.iskron-bridge/iskron-bridge.mjs doctor --json    # то же слова�
 | `antigravity` | `bridge` — запись моста, `hooks` — плагин хуков: шаг 2, «Antigravity»; `skills` — команда ядра |
 | `bb` | `bridge` — плагин BB: «Плагин BB»; `duplicate` — рядом стоит прежний `iskron-wakeup`, там же; провайдеры тредов — своими строками |
 | `pi` | `bridge`, `hooks`, `skills` — пакет: шаг 1, «Pi» |
-| `dsh` | `bridge` — записи профиля, `hooks` — плагин профиля: шаг 2, «DeepSeek Harness»; `skills` — команда ядра |
+| `dsh` | `bridge` — записи профиля, `hooks` — плагин профиля: шаг 2, «DeepSeek Harness» (только для интерактивной работы в `dsh`; для фонового автозапуска не нужны); `skills` — команда ядра |
 | `cursor`, `windsurf` | `bridge` — запись моста: шаг 2, «Как поднять мост»; `skills` — команда ядра |
 | `claude-desktop` | `bridge` — запись моста: шаг 2, «Как поднять мост»; скиллы загружает человек, сводка их не видит: шаг 1 |
 
