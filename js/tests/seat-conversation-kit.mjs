@@ -180,33 +180,38 @@ export async function converse(fn, opts = {}) {
             name: "iskron_channel",
             arguments: { action: "list", realm: "nks-dev", karta: 931 },
           });
-        await fn({
-          ...ctx,
-          open,
-          kept,
-          bb,
-          say,
-          held,
-          heard,
-          unload,
-          park,
-          told,
-          seatId,
-          askLife,
-          said,
-          nameSession,
-          standIn,
-          firstTurn,
-          name,
-          key,
-          record: () => recordIn(dir, key),
-        });
+        try {
+          await fn({
+            ...ctx,
+            open,
+            kept,
+            bb,
+            say,
+            held,
+            heard,
+            unload,
+            park,
+            told,
+            seatId,
+            askLife,
+            said,
+            nameSession,
+            standIn,
+            firstTurn,
+            name,
+            key,
+            record: () => recordIn(dir, key),
+          });
+        } finally {
+          // Finish each keeper's bridge before withFake stops the daemon and removes its home.
+          // A live bridge would start another daemon in the directory being removed.
+          for (const b of keepers) b.proc.stdin.end();
+          await Promise.all(keepers.map((b) => b.gone()));
+        }
       },
       { endVest: true, mux: opts.mux },
     );
   } finally {
-    for (const b of keepers) b.proc.kill("SIGKILL"); // its bridge goes with its closed input
-    await Promise.all(keepers.map((b) => b.gone()));
     rmSync(box, { recursive: true, force: true });
   }
 }
