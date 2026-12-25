@@ -1,7 +1,5 @@
 // While the provider refuses turns, invitations get an explicit refusal in the
 // bridge. Other words wait for recovery, leaving stop and teardown live (#15091).
-import type { Frame } from "../shared/channel.ts";
-import { providerInvite } from "../shared/provider-limit.ts";
 
 export function createDelayedWakes(until: (id: string) => number) {
   const pending = new Map<
@@ -21,18 +19,17 @@ export function createDelayedWakes(until: (id: string) => number) {
   return {
     forget,
     resume,
-    delay(id: string, frames: readonly Frame[], word: (kept: readonly Frame[]) => void): boolean {
+    delay(id: string, word: () => void): boolean {
       const wait = until(id) - Date.now();
       if (wait <= 0) return false;
-      const kept = frames.filter((f) => !providerInvite(f));
-      if (stopped || (frames.length && !kept.length)) return true;
+      if (stopped) return true;
       let batch = pending.get(id);
       if (!batch) {
         const timer = setTimeout(() => resume(id), wait);
         timer.unref?.();
         pending.set(id, (batch = { timer, words: [] }));
       }
-      batch.words.push(() => word(kept));
+      batch.words.push(word);
       return true;
     },
     stop() {

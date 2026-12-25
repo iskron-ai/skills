@@ -123,6 +123,10 @@ for (const launch of [false, true])
         })),
       );
       assert.equal(rec.prompts.length, count);
+      fake.state.refuseAnswer = { status: 503 };
+      const before = fake.state.refuses.length;
+      await invite(9);
+      await until(() => fake.state.refuses.length > before, "unconfirmed refusal");
       for (const c of fake.state.orchestra.realms[REALM].invites)
         assert.equal(c.refusals[0].reason, "provider.rate-limit");
       const paused = () => limitedUntil(process.env.ISKRON_BRIDGE_AUTH_DIR, "opencode", GOOD.model);
@@ -131,6 +135,7 @@ for (const launch of [false, true])
       emit("step.started", { model: { providerID: "anthropic", id: "claude-opus-5-5" } });
       emit("execution.succeeded");
       await until(() => !fake.state.status?.includes("provider.rate-limit"), "recovered");
+      await until(() => rec.prompts.length >= count + 2, "unconfirmed invitation returned", 8000);
       assert.equal(paused(), 0);
       await until(
         () => rec.prompts.some((p) => p.text?.includes("after-pause")),
@@ -141,19 +146,11 @@ for (const launch of [false, true])
     }
   });
 
-test("delayed mixed batch keeps other seats and words, omits only refused invitations", () => {
+test("delayed wake preserves the original message with its riders", () => {
   const gate = createDelayedWakes(() => Date.now() + 10000);
-  const mine = {
-    event_kind: "room.invite",
-    to_standing: "@a:me",
-    realm: "r1",
-    room: { id: "room" },
-    line: { key: "invite:@a:me", entry_id: 7 },
-  };
-  const other = { ...mine, to_standing: "@a:other" };
-  const word = { type: "message", body: "kept" };
   const got = [];
-  gate.delay("s", [mine, other, word], (frames) => got.push(frames));
+  gate.delay("s", () => got.push("riders and body"));
+  assert.deepEqual(got, []);
   gate.resume("s");
-  assert.deepEqual(got, [[other, word]]);
+  assert.deepEqual(got, ["riders and body"]);
 });

@@ -15,7 +15,6 @@ import { cardFrame } from "../shared/open-cards.ts";
 import { deferredDirect } from "../shared/room-kinds.ts";
 import { carryGraphMarks, deliveryKeys, isLifeCheck } from "../shared/seen.ts";
 import { separateGraphBatch } from "../shared/softbatch.ts";
-import { staleBatch } from "../shared/stalebatch.ts";
 import { authDir } from "./bridge-io.ts";
 import { laidEnds, noteEnds, rideEnds } from "./childendride.ts";
 import { createCuts } from "./cuts.ts";
@@ -66,11 +65,7 @@ export function setupChannel(
   leads: ChildLeads = NO_LEADS,
   prompted: Laid = () => {},
   opening: (p: Opening) => Promise<void> = async () => {},
-  delayed: (
-    id: string,
-    frames: readonly Frame[],
-    resume: (kept: readonly Frame[]) => void,
-  ) => boolean = () => false,
+  delayed: (id: string, resume: () => void) => boolean = () => false,
 ): Channel {
   const W = words(OPENCODE);
   const P = words(PLUGIN);
@@ -116,14 +111,7 @@ export function setupChannel(
       return null;
     }
     const target = id;
-    if (
-      delayed(id, frames, (kept) => {
-        const body =
-          kept.length === frames.length ? text : staleBatch(kept, () => false, [], false).text;
-        void deliver(target, body, frame, "queue", child, kept);
-      })
-    )
-      return null;
+    if (delayed(id, () => void deliver(target, text, frame, "queue", child, frames))) return null;
     const wake = wakeText(text, delivery === "steer" && tacts.occupied(id)); // a queued one: new turn
     text = rideEnds(id, wake.text); // a child_ended not yet in a prompt rides this one (childendride.ts)
     try {

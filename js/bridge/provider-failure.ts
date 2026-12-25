@@ -16,7 +16,8 @@ import { bearer, state } from "./transport.ts";
 type Call = { realm: string; room: string; invite: number };
 const S = scoped(() => ({
   calls: new Map<string, Call>(),
-  sent: new Set<string>(),
+  sent: new Map<string, Promise<boolean>>(),
+  returned: new WeakSet<Frame>(),
   until: 0,
   first: true,
   previous: "",
@@ -25,37 +26,59 @@ const S = scoped(() => ({
   publishing: Promise.resolve(),
 }));
 
-function refuse(key: string, c: Call, attempt = 0): void {
+async function post(c: Call): Promise<boolean> {
   const url = H.currentUrl;
-  const token = bearer();
-  if (!url || !token || S.sent.has(key)) return;
-  S.sent.add(key);
-  void refuseCall(apiBase(url), token)(c.realm, c.room, c.invite, RATE_LIMIT)
-    .then(({ fate }) => {
-      if (fate === "unreached" && attempt < 2) {
-        const delay = 1000 * (attempt + 1);
-        setTimeout(() => {
-          if (H.currentUrl !== url || S.until <= Date.now() || S.calls.get(key) !== c) return;
-          S.sent.delete(key);
-          refuse(key, c, attempt + 1);
-        }, delay).unref();
-      } else S.calls.delete(key);
+  if (!url) return false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise<void>((resolve) => setTimeout(resolve, attempt * 1000).unref());
+    const token = bearer();
+    if (!token || H.currentUrl !== url) return false;
+    const { fate } = await refuseCall(apiBase(url), token)(c.realm, c.room, c.invite, RATE_LIMIT);
+    if (fate !== "unreached") return fate === "told";
+  }
+  return false;
+}
+
+const keyOf = (c: Call) => JSON.stringify([c.realm, c.room, c.invite]);
+
+function refuse(key: string, c: Call): Promise<boolean> {
+  const existing = S.sent.get(key);
+  if (existing) return existing;
+  S.calls.delete(key);
+  const result = post(c).catch((e) => {
+    log(String(e));
+    return false;
+  });
+  S.sent.set(key, result);
+  return result;
+}
+
+// Decide before batching. Only a confirmed case entry replaces delivery.
+// On failure re-enter the usual stop, seen and seat gates once with the original frame.
+export function noteProviderInvite(frame: Frame, resume: () => void): boolean {
+  if (
+    frame.event_kind !== "room.invite" ||
+    harnessName() !== OPENCODE_CLIENT ||
+    S.returned.has(frame)
+  )
+    return false;
+  const call = providerInvite(frame);
+  if (!call) return false;
+  const key = keyOf(call);
+  if (S.until <= Date.now()) {
+    S.calls.set(key, call);
+    return false;
+  }
+  const seat = H.currentKey;
+  void refuse(key, call)
+    .then((told) => {
+      if (!told && seat && seat === H.currentKey) {
+        S.returned.add(frame);
+        resume();
+      }
     })
     .catch((e) => log(String(e)));
-}
-
-function remember(c: Call): void {
-  if (!c.realm || !c.room || !Number.isSafeInteger(c.invite) || c.invite <= 0) return;
-  const key = JSON.stringify([c.realm, c.room, c.invite]);
-  if (S.sent.has(key) || S.calls.has(key)) return;
-  S.calls.set(key, c);
-  if (S.until > Date.now()) refuse(key, c);
-}
-
-export function noteProviderInvite(frame: Frame): void {
-  if (frame.event_kind !== "room.invite" || harnessName() !== OPENCODE_CLIENT) return;
-  const call = providerInvite(frame);
-  if (call) remember(call);
+  return true;
 }
 
 function status(line: string): void {
@@ -96,7 +119,10 @@ export function providerPulse(p: Record<string, unknown>): void {
   if (!Number.isFinite(until) || until <= Date.now() || until > Date.now() + LIMIT_MS) return;
   if (S.first && state.standing) {
     const pair = launchPairOf(state.standing);
-    if (pair) remember({ realm: state.standing.realm, ...pair });
+    if (pair) {
+      const call = { realm: state.standing.realm, ...pair };
+      S.calls.set(keyOf(call), call);
+    }
     S.first = false;
   }
   if (until !== S.until) {
@@ -106,5 +132,5 @@ export function providerPulse(p: Record<string, unknown>): void {
     S.timer.unref?.();
     status(RATE_LIMIT + " → " + new Date(until).toISOString());
   }
-  for (const [key, c] of S.calls) refuse(key, c);
+  for (const [key, c] of S.calls) void refuse(key, c);
 }
