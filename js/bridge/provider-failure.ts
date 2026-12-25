@@ -3,8 +3,7 @@
 import { apiBase } from "../shared/api/door.ts";
 import type { Frame } from "../shared/channel.ts";
 import { OPENCODE_CLIENT } from "../shared/clients.ts";
-import { LIMIT_MS, RATE_LIMIT } from "../shared/provider-limit.ts";
-import { inviteMine, obj, str } from "../shared/room-fields.ts";
+import { LIMIT_MS, providerInvite, RATE_LIMIT } from "../shared/provider-limit.ts";
 import { scoped } from "../shared/scope.ts";
 import { harnessName } from "./client.ts";
 import { H } from "./holdstate.ts";
@@ -26,36 +25,37 @@ const S = scoped(() => ({
   publishing: Promise.resolve(),
 }));
 
-function refuse(key: string, c: Call): void {
+function refuse(key: string, c: Call, attempt = 0): void {
   const url = H.currentUrl;
   const token = bearer();
   if (!url || !token || S.sent.has(key)) return;
   S.sent.add(key);
   void refuseCall(apiBase(url), token)(c.realm, c.room, c.invite, RATE_LIMIT)
     .then(({ fate }) => {
-      if (fate === "unreached") S.sent.delete(key);
-      else S.calls.delete(key);
+      if (fate === "unreached" && attempt < 2) {
+        const delay = 1000 * (attempt + 1);
+        setTimeout(() => {
+          if (H.currentUrl !== url || S.until <= Date.now() || S.calls.get(key) !== c) return;
+          S.sent.delete(key);
+          refuse(key, c, attempt + 1);
+        }, delay).unref();
+      } else S.calls.delete(key);
     })
     .catch((e) => log(String(e)));
 }
 
 function remember(c: Call): void {
   if (!c.realm || !c.room || !Number.isSafeInteger(c.invite) || c.invite <= 0) return;
-  const key = JSON.stringify(c);
-  if (S.sent.has(key)) return;
+  const key = JSON.stringify([c.realm, c.room, c.invite]);
+  if (S.sent.has(key) || S.calls.has(key)) return;
   S.calls.set(key, c);
   if (S.until > Date.now()) refuse(key, c);
 }
 
 export function noteProviderInvite(frame: Frame): void {
-  const f = obj(frame);
-  if (f.event_kind !== "room.invite" || harnessName() !== OPENCODE_CLIENT || !inviteMine(f)) return;
-  const room = obj(f.room);
-  remember({
-    realm: str(f.realm) || str(room.realm),
-    room: str(room.id),
-    invite: Number(obj(f.line).entry_id ?? f.entry_id),
-  });
+  if (frame.event_kind !== "room.invite" || harnessName() !== OPENCODE_CLIENT) return;
+  const call = providerInvite(frame);
+  if (call) remember(call);
 }
 
 function status(line: string): void {
@@ -91,7 +91,7 @@ export function providerPulse(p: Record<string, unknown>): void {
     if (S.until) recover();
     return;
   }
-  if (p.state !== "failed") return;
+  if (p.state !== "failed" && !p.limited_until) return;
   const until = Number(p.limited_until);
   if (!Number.isFinite(until) || until <= Date.now() || until > Date.now() + LIMIT_MS) return;
   if (S.first && state.standing) {

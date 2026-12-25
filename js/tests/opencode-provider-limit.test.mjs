@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { createDelayedWakes } from "../opencode/delayed-wakes.ts";
+import { limitedUntil } from "../shared/provider-limit.ts";
 import { startFakeNks } from "./fake-nks.mjs";
 import { plugin, REAL_BRIDGE, until } from "./opencode-kit.mjs";
 import { GOOD, invite as call, leading, REALM } from "./orchestra-raise-kit.mjs";
@@ -94,6 +96,7 @@ for (const launch of [false, true])
       await until(() => fake.state.refuses.length > 0, "rate-limit refusal", 4000);
       await until(() => fake.state.status?.includes("provider.rate-limit"), "degraded");
       const count = rec.prompts.length;
+      if (launch) fake.state.refuseAnswer = { status: 503 };
       await invite(8);
       await fake.control({
         ws_send: JSON.stringify({
@@ -106,18 +109,29 @@ for (const launch of [false, true])
         }),
       });
       await until(() => fake.state.refuses.length >= 2, "second refusal");
+      if (launch) {
+        fake.state.refuseAnswer = null;
+        await until(() => fake.state.refuses.length === 3, "temporary refusal retried", 4000);
+      }
       await new Promise((resolve) => setTimeout(resolve, 300));
       assert.deepEqual(
         fake.state.refuses.map((r) => r.body),
-        [7, 8].map((invite) => ({ room: room.id, invite, reason: "provider.rate-limit" })),
+        (launch ? [7, 8, 8] : [7, 8]).map((invite) => ({
+          room: room.id,
+          invite,
+          reason: "provider.rate-limit",
+        })),
       );
       assert.equal(rec.prompts.length, count);
       for (const c of fake.state.orchestra.realms[REALM].invites)
         assert.equal(c.refusals[0].reason, "provider.rate-limit");
-      utimesSync(marker(process.env.ISKRON_BRIDGE_AUTH_DIR, GOOD.model), 1, 1);
+      const paused = () => limitedUntil(process.env.ISKRON_BRIDGE_AUTH_DIR, "opencode", GOOD.model);
+      assert.ok(paused());
       emit("execution.started");
+      emit("step.started", { model: { providerID: "anthropic", id: "claude-opus-5-5" } });
       emit("execution.succeeded");
       await until(() => !fake.state.status?.includes("provider.rate-limit"), "recovered");
+      assert.equal(paused(), 0);
       await until(
         () => rec.prompts.some((p) => p.text?.includes("after-pause")),
         "waiting word delivered",
@@ -126,3 +140,20 @@ for (const launch of [false, true])
       await rec.stop();
     }
   });
+
+test("delayed mixed batch keeps other seats and words, omits only refused invitations", () => {
+  const gate = createDelayedWakes(() => Date.now() + 10000);
+  const mine = {
+    event_kind: "room.invite",
+    to_standing: "@a:me",
+    realm: "r1",
+    room: { id: "room" },
+    line: { key: "invite:@a:me", entry_id: 7 },
+  };
+  const other = { ...mine, to_standing: "@a:other" };
+  const word = { type: "message", body: "kept" };
+  const got = [];
+  gate.delay("s", [mine, other, word], (frames) => got.push(frames));
+  gate.resume("s");
+  assert.deepEqual(got, [[other, word]]);
+});

@@ -10,7 +10,7 @@
 // a turn heard before the seat is not lost; a word the bridge refused goes again.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { type Bridge } from "../shared/bridge-client.ts";
-import { pauseModel, RATE_LIMIT } from "../shared/provider-limit.ts";
+import { pauseModel, RATE_LIMIT, recoveredModel } from "../shared/provider-limit.ts";
 import { type TurnWord, type WordLine, wordLine } from "../shared/pulseword.ts";
 import { createBackgroundWork } from "./background.ts";
 import { authDir } from "./bridge-io.ts";
@@ -96,6 +96,7 @@ export function createPulseFeed(opts: {
       const session: unknown = ev?.data?.sessionID;
       if (typeof session !== "string") return;
       const type: unknown = ev?.type;
+      if (type === "session.execution.started") models.delete(session);
       if (type === "session.step.started") {
         const m = ev.data.model;
         if (typeof m?.providerID === "string" && typeof m.id === "string" && m.providerID && m.id)
@@ -114,7 +115,10 @@ export function createPulseFeed(opts: {
           return tell(session, { state: "failed", turn_at: at(), limited_until });
         }
       }
-      if (type === "session.execution.succeeded" && lines.get(session)?.word().limited_until) {
+      const deadline =
+        type === "session.execution.succeeded" && lines.get(session)?.word().limited_until;
+      if (type === "session.execution.succeeded" && deadline) {
+        recoveredModel(authDir(), models.get(session) ?? "", deadline);
         tell(session, { state: "idle", turn_at: at(), limited_until: undefined });
         return delayed.resume(session);
       }

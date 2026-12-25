@@ -100,7 +100,6 @@ async function relaunch(
     return `${last}, bb_threads_unreadable`;
   }
   if (!g.led.includes(r.realm)) return "outside_boundary";
-  if (limitedUntil(authDir, r.harness, r.model)) return refuseRun(authDir, runs, key, RATE_LIMIT);
   const got = await admit(
     authDir,
     runs,
@@ -111,6 +110,7 @@ async function relaunch(
   );
   if ("own" in got) {
     if ("code" in made) return unlaunched(authDir, runs, key, made.code);
+    if (limitedUntil(authDir, r.harness, r.model)) return refuseRun(authDir, runs, key, RATE_LIMIT);
     r.at = new Date().toISOString();
     r.permission = got.pass.permission;
     // The admission has just found the tree by the row on disk; the launch looks at it again.

@@ -8,7 +8,7 @@
 // memory alone: every raising tact judges all hanging calls anew.
 import { envName, ORCHESTRA } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
-import { RATE_LIMIT } from "../shared/provider-limit.ts";
+import { limitedUntil, RATE_LIMIT } from "../shared/provider-limit.ts";
 import { inheritCall, platformCall } from "./orchestra-inherit.ts";
 import { refusable } from "./orchestra-refuse.ts";
 import { type Run, runKey } from "./orchestra-runs.ts";
@@ -27,6 +27,7 @@ interface Verdict {
   /** null — passed by in silence. */
   code: string | null;
   hint?: string;
+  limitedModel?: string;
 }
 interface Page {
   at: number;
@@ -51,13 +52,18 @@ export function judging(
   authDir: string,
   runs: Runs,
   told: (row: Row, code: string) => boolean,
-): (row: Row, code: string, silent: boolean, hint?: string) => void {
+): (row: Row, code: string, silent: boolean, hint?: string, limitedModel?: string) => void {
   const calls: Page["calls"] = new Map();
   pages.set(authDir, { at: Date.now(), calls });
-  return (row, code, silent, hint) => {
+  return (row, code, silent, hint, limitedModel) => {
     if (PASSING.has(code)) return;
     if (code.endsWith("_elsewhere") || (refusable(code) && (silent || told(row, code))))
-      calls.set(keyOf(row), { form: formOf(row, runs), code: silent ? null : code, hint });
+      calls.set(keyOf(row), {
+        form: formOf(row, runs),
+        code: silent ? null : code,
+        hint,
+        limitedModel,
+      });
   };
 }
 
@@ -70,7 +76,7 @@ const verdict = (authDir: string, row: Row, runs: Runs): Verdict | undefined => 
 export const unjudged = (authDir: string, calls: Row[], runs: Runs, now = Date.now()): boolean =>
   calls.some((row) => {
     const v = verdict(authDir, row, runs);
-    return !v || (v.code === RATE_LIMIT && !(Date.parse(v.hint ?? "") > now));
+    return !v || (v.code === RATE_LIMIT && !limitedUntil(authDir, "opencode", v.limitedModel));
   }) ||
   (calls.length > 0 && now - (pages.get(authDir)?.at ?? 0) >= REREAD_MS);
 
