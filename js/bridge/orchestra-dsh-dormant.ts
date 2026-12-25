@@ -231,10 +231,12 @@ async function stepSleeps(
 ): Promise<string[]> {
   const out: string[] = [];
   for (const [key, r] of Object.entries(runs)) {
-    if (r.state !== "dormant" || (!r.dsh && !r.bb && r.harness !== "opencode") || !r.dormant)
-      continue;
     if (boundary && !boundary.includes(r.realm)) continue;
     if (gone?.gone) break;
+    const raisedLine = await auto.deliverRaisedAuto({ authDir, base, token, key, r, gone, now });
+    if (raisedLine) out.push(w().leadRow(r.realm, r.room, r.invite, raisedLine));
+    if (r.state !== "dormant" || (!r.dsh && !r.bb && r.harness !== "opencode") || !r.dormant)
+      continue;
     // The sticky foreign stop ends the sleep before anything else: no read, no wake, no
     // window — the row ends by the field alone (#10995 review 5).
     if (r.foreign_stop) {
@@ -356,7 +358,7 @@ async function stepSleeps(
         // The entry of the call's own case, or none when a child case's word woke it: the call's
         // cursor then stands (#14776).
         const why = await oc(r, wakeN, passOn(sleep, r));
-        if (why === "continued") r.dormant = auto.applyAutoWake(r.dormant ?? sleep, wake, wakeN);
+        if (why === "continued") auto.markContinuedAuto(r, sleep, wake, wakeN);
         // Told: the live server's plugin carries the word, the raised continuation goes to it.
         if (wake.child && (why === "continued" || why === "server_alive")) childTold(r, wake.child);
         if (why === "server_alive" && auto.deliverAliveWake(authDir, r, sleep, wake, wakeN)) {

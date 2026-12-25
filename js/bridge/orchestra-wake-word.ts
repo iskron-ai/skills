@@ -33,27 +33,25 @@ export function wakeOf(
   now = Date.now(),
 ): Wake | null {
   const seat = seatWordsOf(r);
+  // External wakes take precedence without attaching auto reasons: wakeBrief only speaks the
+  // primary reason, so unmentioned due/unfinished stay untouched on r.dormant (#15067).
+  if (entry !== null || seat > 0 || r.bb?.cut || child) {
+    return { entry, seat, ...(child ? { child } : {}) };
+  }
+  const dueAt = r.dormant?.due_at ? Date.parse(r.dormant.due_at) : NaN;
+  if (Number.isFinite(dueAt) && now >= dueAt) {
+    return { entry: null, seat: 0, due: { key: r.dormant?.due_key ?? "" } };
+  }
   const u = r.dormant?.unfinished;
-  const unfinished =
-    !r.bb?.cut &&
+  if (
     !(r.children_open && r.children_open > 0) &&
     u &&
     !u.escalated &&
     u.retries < MAX_UNFINISHED_RETRIES
-      ? { key: u.key, attempt: u.retries + 1 }
-      : undefined;
-  const dueAt = r.dormant?.due_at ? Date.parse(r.dormant.due_at) : NaN;
-  const due =
-    Number.isFinite(dueAt) && now >= dueAt ? { key: r.dormant?.due_key ?? "" } : undefined;
-  return entry !== null || seat > 0 || r.bb?.cut || child || unfinished || due
-    ? {
-        entry,
-        seat,
-        ...(child ? { child } : {}),
-        ...(unfinished ? { unfinished } : {}),
-        ...(due ? { due } : {}),
-      }
-    : null;
+  ) {
+    return { entry: null, seat: 0, unfinished: { key: u.key, attempt: u.retries + 1 } };
+  }
+  return null;
 }
 
 /** The wake as the tact's row names it. */

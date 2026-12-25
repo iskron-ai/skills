@@ -661,12 +661,19 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
   const t0 = Date.now();
   const seat = "seat-oc-alive-1";
   const room = "00000000-0000-4000-8000-000000000077";
+  let caseStatus = "open";
+  let failReads = false;
   let historyEntries = [];
   const srv = createServer((req, res) => {
+    if (failReads) {
+      res.writeHead(503, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "transient" }));
+      return;
+    }
     const u = new URL(req.url, "http://127.0.0.1");
     res.writeHead(200, { "content-type": "application/json" });
     if (u.pathname.endsWith(`/rooms/${room}`)) {
-      res.end(JSON.stringify({ status: "open" }));
+      res.end(JSON.stringify({ status: caseStatus }));
       return;
     }
     if (u.pathname.endsWith("/rooms")) {
@@ -847,9 +854,510 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
       async () => "server_alive",
     );
     assert.equal(sent.length, 0, "ok closing key X must cancel due alarm");
+
+    // Case 4: real continueOpenCode (probe=gone, raise=ok) transitions state->raised without text;
+    // once the Door connects, next stepDormant delivers the pending due/unfinished to session.prompt
+    // exactly once with no duplicates on subsequent tacts (#15067, Astra [123]).
+    const { continueOpenCode } = await import("../bridge/exec-continue.ts");
+    const { setupChannel } = await import("../opencode/channel.ts");
+    sent.length = 0;
+    unregisterDoor(door);
+    historyEntries = [
+      { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+      {
+        id: 10,
+        kind: "progress",
+        line: { key: "X", verdict: "partial", due: due30 },
+        author_standing_id: seat,
+      },
+    ];
+    const r4 = mkOcRun({ due_at: due30, due_key: "X" });
+    r4.exec = { ...r4.exec, server: "http://127.0.0.1:1" };
+    const runs4 = { k4: r4 };
+    writeRuns(authDir, runs4);
+    const realOcGone = (run, wakeN, pass) =>
+      continueOpenCode(run, wakeN, pass, {
+        probe: async () => "gone",
+        raise: async () => ({ handle: "t-raised", incarnation: "inc-1", runtime: "rt-1" }),
+      });
+    // Tact 1: server gone -> raised, no Door yet, due_key preserved, 0 sends
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs4,
+      { entries: [] },
+      undefined,
+      t0 + 60_000,
+      undefined,
+      undefined,
+      realOcGone,
+    );
+    assert.equal(r4.state, "raised");
+    assert.equal(r4.dormant.due_key, "X");
+    assert.equal(r4.dormant.raised_auto, true);
+    assert.equal(sent.length, 0);
+    writeRuns(authDir, runs4);
+    // Tact 2: still no Door -> still waiting, 0 sends
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs4,
+      { entries: [] },
+      undefined,
+      t0 + 61_000,
+      undefined,
+      undefined,
+      realOcGone,
+    );
+    assert.equal(sent.length, 0);
+    // Door connects -> Tact 3 delivers exactly once all the way to OpenCode session.prompt
+    registerDoor(door, scope);
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs4,
+      { entries: [] },
+      undefined,
+      t0 + 62_000,
+      undefined,
+      undefined,
+      realOcGone,
+    );
+    assert.equal(sent.length, 1);
+    assert.equal(r4.dormant.due_at, undefined);
+    assert.equal(r4.dormant.raised_auto, undefined);
+    const prompts4 = [];
+    const ch4 = setupChannel(
+      {
+        session: {
+          get: async ({ sessionID }) => ({ id: sessionID }),
+          prompt: async (p) => {
+            prompts4.push(p.text);
+            return {};
+          },
+        },
+        directory: "/tmp",
+      },
+      () => {},
+      () => "ses-alive",
+    );
+    try {
+      ch4.onEvent("ses-alive", JSON.parse(sent[0]).params);
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(prompts4.length, 1);
+      assert.match(prompts4[0], /X/);
+    } finally {
+      ch4.stop();
+    }
+    // Tact 4: no duplicate delivery
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs4,
+      { entries: [] },
+      undefined,
+      t0 + 63_000,
+      undefined,
+      undefined,
+      realOcGone,
+    );
+    assert.equal(sent.length, 1);
+
+    // Negative guards for raised_auto (#15067, Astra [128]): foreign_stop, gone.gone, and out-of-boundary realm must not deliver
+    for (const [label, patch, goneArg, boundaryArg] of [
+      [
+        "foreign_stop",
+        { foreign_stop: { id: "ord-1", state: "stopped", at: new Date(t0).toISOString() } },
+        undefined,
+        undefined,
+      ],
+      ["gone", {}, { gone: true }, undefined],
+      ["boundary", {}, undefined, ["@other/realm"]],
+    ]) {
+      sent.length = 0;
+      const rn = mkOcRun({ due_at: due30, due_key: "X", raised_auto: true });
+      rn.state = "raised";
+      rn.exec = { ...rn.exec, server: "http://127.0.0.1:1" };
+      Object.assign(rn, patch);
+      const runsN = { kn: rn };
+      await stepDormant(
+        authDir,
+        base,
+        "tok",
+        runsN,
+        { entries: [] },
+        goneArg,
+        t0 + 64_000,
+        undefined,
+        boundaryArg,
+        realOcGone,
+      );
+      assert.equal(sent.length, 0, `${label} must block raised_auto delivery`);
+      assert.equal(rn.dormant.due_at, due30, `${label} must not consume due_at`);
+    }
+
+    // Freshness checks before raised_auto delivery (#15067, Sol/Astra [132]):
+    // 1) read error must not send and must NOT clear due_at; 2) X=ok, 3) rescheduled future due, 4) closed case must not send.
+    for (const [label, setup, checkAfter] of [
+      [
+        "read_error",
+        () => {
+          failReads = true;
+        },
+        (rn) => {
+          assert.equal(rn.dormant.due_at, due30);
+          assert.equal(rn.dormant.raised_auto, true);
+        },
+      ],
+      [
+        "closed_key_ok",
+        () => {
+          historyEntries = [
+            { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+            {
+              id: 10,
+              kind: "progress",
+              line: { key: "X", verdict: "partial", due: due30 },
+              author_standing_id: seat,
+            },
+            {
+              id: 11,
+              kind: "progress",
+              line: { key: "X", verdict: "ok" },
+              author_standing_id: seat,
+            },
+          ];
+        },
+        (rn) => {
+          assert.equal(rn.dormant.due_at, undefined);
+          assert.equal(rn.dormant.raised_auto, undefined);
+        },
+      ],
+      [
+        "rescheduled_due",
+        () => {
+          const moved = new Date(t0 + 600_000).toISOString();
+          historyEntries = [
+            { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+            {
+              id: 10,
+              kind: "progress",
+              line: { key: "X", verdict: "partial", due: moved },
+              author_standing_id: seat,
+            },
+          ];
+        },
+        (rn) => {
+          assert.equal(rn.dormant.due_at, new Date(t0 + 600_000).toISOString());
+          assert.equal(rn.dormant.raised_auto, undefined);
+        },
+      ],
+      [
+        "case_closed",
+        () => {
+          caseStatus = "closed";
+          historyEntries = [
+            { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+            {
+              id: 10,
+              kind: "progress",
+              line: { key: "X", verdict: "partial", due: due30 },
+              author_standing_id: seat,
+            },
+          ];
+        },
+        (rn) => {
+          assert.equal(rn.dormant.due_at, undefined);
+          assert.equal(rn.dormant.raised_auto, undefined);
+        },
+      ],
+    ]) {
+      sent.length = 0;
+      caseStatus = "open";
+      failReads = false;
+      unregisterDoor(door);
+      historyEntries = [
+        { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+        {
+          id: 10,
+          kind: "progress",
+          line: { key: "X", verdict: "partial", due: due30 },
+          author_standing_id: seat,
+        },
+      ];
+      const rn = mkOcRun({ due_at: due30, due_key: "X" });
+      rn.exec = { ...rn.exec, server: "http://127.0.0.1:1" };
+      const runsN = { kf: rn };
+      writeRuns(authDir, runsN);
+      await stepDormant(
+        authDir,
+        base,
+        "tok",
+        runsN,
+        { entries: [] },
+        undefined,
+        t0 + 60_000,
+        undefined,
+        undefined,
+        realOcGone,
+      );
+      assert.equal(rn.state, "raised");
+      writeRuns(authDir, runsN);
+      setup();
+      registerDoor(door, scope);
+      await stepDormant(
+        authDir,
+        base,
+        "tok",
+        runsN,
+        { entries: [] },
+        undefined,
+        t0 + 65_000,
+        undefined,
+        undefined,
+        realOcGone,
+      );
+      assert.equal(sent.length, 0, `${label} must not send stale raised_auto`);
+      checkAfter(rn);
+      caseStatus = "open";
+      failReads = false;
+    }
+
+    // #14982 probe: guardUnseatedBbCleanExit holds on open progress partial without joined, and proceeds after ok or old answer
+    const { guardUnseatedBbCleanExit } = await import("../bridge/exec-exit.ts");
+    const mkUnseated = () =>
+      makeRun({
+        room,
+        invite: 1,
+        state: "launched",
+        standing_id: undefined,
+        bb: {
+          project: "p",
+          provider: "codex",
+          dispatched_at: new Date(t0).toISOString(),
+          final: "completed",
+          exit: new Date(t0).toISOString(),
+        },
+      });
+    historyEntries = [
+      { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+      {
+        id: 2,
+        kind: "progress",
+        line: { key: "K1", verdict: "partial" },
+        author_standing_id: seat,
+        author_karta_node_id: "k-931",
+      },
+    ];
+    assert.equal(await guardUnseatedBbCleanExit(base, "tok", mkUnseated()), "active");
+    historyEntries.push({
+      id: 3,
+      kind: "progress",
+      line: { key: "K1", verdict: "ok" },
+      author_standing_id: seat,
+      author_karta_node_id: "k-931",
+    });
+    historyEntries.push({
+      id: 4,
+      kind: "answer",
+      author_standing_id: seat,
+      author_karta_node_id: "k-931",
+    });
+    assert.equal(await guardUnseatedBbCleanExit(base, "tok", mkUnseated()), "proceed");
   } finally {
     unregisterDoor(door);
     rmSync(authDir, { recursive: true, force: true });
+    await new Promise((r) => srv.close(r));
+  }
+});
+
+test("wakeOf does not mix external entry with auto reasons, and writeRuns preserves concurrent own_revoke=due on duePrune (#15067)", async () => {
+  const { wakeOf } = await import("../bridge/orchestra-wake-word.ts");
+  const { applyAutoWake } = await import("../bridge/orchestra-dormant-auto.ts");
+  const { readRuns, writeRuns, RUN_RETENTION_MS } = await import("../bridge/orchestra-runs.ts");
+
+  const t0 = Date.now();
+  const pastDue = new Date(t0 - 10_000).toISOString();
+  const r = makeRun({
+    state: "dormant",
+    dormant: {
+      since: new Date(t0 - 60_000).toISOString(),
+      cursor: 10,
+      due_at: pastDue,
+      due_key: "X",
+      unfinished: { key: "Y", retries: 0 },
+    },
+  });
+  const wEntry = wakeOf(r, 42, null, t0);
+  assert.equal(wEntry?.entry, 42);
+  assert.equal(wEntry?.due, undefined);
+  assert.equal(wEntry?.unfinished, undefined);
+  const afterEntry = applyAutoWake(r.dormant, wEntry, 42);
+  assert.equal(afterEntry.cursor, 42);
+  assert.equal(afterEntry.due_at, pastDue);
+  assert.equal(afterEntry.due_key, "X");
+  assert.equal(afterEntry.unfinished?.retries, 0);
+
+  const wDue = wakeOf(r, null, null, t0);
+  assert.equal(wDue?.due?.key, "X");
+  assert.equal(wDue?.unfinished, undefined);
+  const afterDue = applyAutoWake(r.dormant, wDue, null);
+  assert.equal(afterDue.due_at, undefined);
+  assert.equal(afterDue.unfinished?.retries, 0);
+
+  // Concurrent writer adds own_revoke=due while reader holds clean old snapshot before duePrune
+  const dir = mkdtempSync(join(tmpdir(), "iskron-15067-race-"));
+  try {
+    const runDir = join(dir, "run");
+    mkdirSync(runDir, { recursive: true });
+    const oldAt = new Date(t0 - RUN_RETENTION_MS - 3_600_000).toISOString();
+    const oldRow = makeRun({ state: "ended", at: oldAt, end: { at: oldAt, why: "done" } });
+    const regFile = join(runDir, "orchestra-runs.json");
+    writeFileSync(regFile, JSON.stringify({ runs: { "old-1": oldRow }, clones: {} }) + "\n");
+
+    const snap = readRuns(dir);
+    assert.ok(snap["old-1"]);
+    // Simulate second writer updating disk with own_revoke="due"
+    writeFileSync(
+      regFile,
+      JSON.stringify({
+        runs: { "old-1": { ...oldRow, own_revoke: "due" } },
+        clones: {},
+      }) + "\n",
+    );
+    // First writer calls writeRuns with clean old snapshot while duePrune is true
+    writeRuns(dir, snap);
+    const after = readRuns(dir);
+    assert.ok(after["old-1"], "concurrent own_revoke=due row must not be pruned by stale snapshot");
+    assert.equal(after["old-1"].own_revoke, "due");
+
+    // Astra [118] regression check: writeRuns(A) must refresh WeakMap baseline on A so runsDirty(A)
+    // becomes false and a subsequent no-op writeRuns(A) does not overwrite B's newer change.
+    const { runsDirty } = await import("../bridge/orchestra-runs-delta.ts");
+    const A = readRuns(dir);
+    A["old-1"].why = "first";
+    writeRuns(dir, A);
+    assert.equal(runsDirty(dir, A), false, "runsDirty(A) must be false after writeRuns(A)");
+    const B = readRuns(dir);
+    B["old-1"].why = "second";
+    writeRuns(dir, B);
+    writeRuns(dir, A);
+    assert.equal(readRuns(dir)["old-1"].why, "second", "no-op writeRuns(A) must not revert B");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("bbpark look timer survives when a word arrives while seatEmpty is in flight (#15067)", async () => {
+  const { createServer } = await import("node:http");
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const execFileAsync = promisify(execFile);
+
+  const dir = mkdtempSync(join(tmpdir(), "iskron-15067-bbpark-"));
+  const bbLog = join(dir, "bb-calls.log");
+  const fakeBb = join(dir, "bb");
+  writeFileSync(fakeBb, `#!/bin/sh\necho "$*" >> "${bbLog}"\necho '{"archived":false}'\n`, {
+    mode: 0o755,
+  });
+
+  const inFlightMarker = join(dir, "seat-in-flight");
+  let seatHoldsHits = 0;
+  const srv = createServer((req, res) => {
+    if (req.url?.includes("/places/v1/me/standings")) {
+      seatHoldsHits++;
+      writeFileSync(inFlightMarker, "1");
+      setTimeout(() => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            items: [{ id: "st-bbpark-1", holds: { cases: 0, open_lines: [], asked_of: [] } }],
+          }),
+        );
+      }, 60);
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end("{}");
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const port = srv.address().port;
+  const authDir = join(dir, "auth");
+  mkdirSync(authDir, { recursive: true });
+  writeFileSync(join(authDir, "token"), "tok-test\n");
+  const url = `ws://127.0.0.1:${port}/channel/ws/sec1`;
+  const row = {
+    key: "park-test--931--@nks/nks-dev",
+    thread: "thr_test_1",
+    standing: "st-bbpark-1",
+    url,
+    seat: {
+      realm: "@nks/nks-dev",
+      karta: "#931",
+      name: "park-test",
+    },
+  };
+
+  const script = `
+    import { existsSync, readFileSync } from "node:fs";
+    import { setConfig } from "./js/bridge/config.ts";
+    import { saveStore } from "./js/bridge/store.ts";
+    import { parkOf, parkSeat, endPark } from "./js/bridge/dshpark.ts";
+    import { threadPark } from "./js/bridge/bbpark.ts";
+    import { newScope, runIn } from "./js/shared/scope.ts";
+    const row = ${JSON.stringify(row)};
+    const scope = newScope("bbpark-probe", { env: { BB_CLI: ${JSON.stringify(fakeBb)} }, cwd: ${JSON.stringify(dir)}, pid: 0, path: "" }, () => true);
+    runIn(scope, () => {
+      setConfig({ authDir: ${JSON.stringify(authDir)}, serverUrl: "http://127.0.0.1:${port}" });
+      saveStore({ tokens: { access_token: "tok-test", expires_at: Date.now() + 3_600_000 } });
+      const person = threadPark(row);
+      parkSeat(null, row.key, row.url, row.standing, null, row.seat, { person, words: 0 });
+    });
+    // Bump p.words the instant seatEmpty request is observed in flight on the server
+    const poll = setInterval(() => {
+      if (!existsSync(${JSON.stringify(inFlightMarker)})) return;
+      clearInterval(poll);
+      const p = parkOf(row.standing);
+      if (p) p.words = 1;
+    }, 5);
+    const deadline = Date.now() + 2000;
+    const wait2 = setInterval(async () => {
+      const calls = existsSync(${JSON.stringify(bbLog)})
+        ? readFileSync(${JSON.stringify(bbLog)}, "utf8").trim().split("\\n").filter(Boolean).length
+        : 0;
+      if (calls < 2 && Date.now() < deadline) return;
+      clearInterval(wait2);
+      clearInterval(poll);
+      await runIn(scope, () => endPark(row.standing));
+      console.log(JSON.stringify({ calls }));
+      process.exit(0);
+    }, 25);
+  `;
+  try {
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      ["--experimental-strip-types", "--input-type=module", "-e", script],
+      {
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          ISKRON_BB_LOOK_MS: "40",
+          ISKRON_PARK_EMPTY_TTL_MS: "1",
+          ISKRON_BRIDGE_TOKEN: "tok-test",
+          BB_CLI: fakeBb,
+        },
+        timeout: 10_000,
+      },
+    );
+    const out = JSON.parse(stdout.trim().split("\n").pop());
+    assert.ok(seatHoldsHits >= 1, "seatEmpty must have been called on first look");
+    assert.ok(out.calls >= 2, `expected >= 2 look tacts after p.words > 0, got ${out.calls}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
     await new Promise((r) => srv.close(r));
   }
 });

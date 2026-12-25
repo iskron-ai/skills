@@ -23,6 +23,16 @@ export const unregisterDoor = (d: LiveDoor): void => {
   liveDoors.delete(d);
 };
 
+/** Whether `standingId` currently has a ready local client, tap, or MCP notifications/message listener (#15067). */
+export function hasLiveDoor(standingId: string): boolean {
+  for (const [d, scope] of liveDoors) {
+    if (d.closed || d.standingId !== standingId) continue;
+    if (d.readyClients() > 0 || d.taps.size > 0 || runIn(scope, () => hasSessionOutput()))
+      return true;
+  }
+  return false;
+}
+
 /** Delivers a synthetic wake frame (carrying raw + text) to a ready local client, tap, or
  * MCP notifications/message listener (OpenCode/pi) on `standingId`. Never counts an attaching
  * socket or absent listener as delivered (#15067). */

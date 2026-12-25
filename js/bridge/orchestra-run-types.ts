@@ -57,6 +57,8 @@ export interface Run {
     /** Local due alarm timestamp (ISO) for a partial line waiting on due alone (#15067). */
     due_at?: string;
     due_key?: string;
+    /** Pending synthetic due/unfinished wake awaiting a raised OpenCode server's door (#15067). */
+    raised_auto?: boolean;
   };
   tree?: RunTree;
   exec?: {
