@@ -215,3 +215,55 @@ test("a thread takes a wake only out of a turn and with no wake of the plugin st
   assert.equal(threadFree("idle", [row("me")], "me"), false);
   assert.equal(threadFree("idle", [row(null), row("other"), row("me", "failed_exhausted")], "me"), true);
 });
+
+test("a thread that becomes busy during join or right before send holds the batch without splitting (#14981)", async () => {
+  const outbox = memoryOutbox();
+  const abort = new AbortController();
+  let busy = false;
+  let joinRuns = 0;
+  let returnBusyOnce = true;
+  const sent: string[] = [];
+  const pump = new DeliveryPump({
+    outbox,
+    binding: BINDING,
+    signal: abort.signal,
+    holdMs: 20,
+    ready: async () => !busy,
+    join: async (payloads) => {
+      joinRuns += 1;
+      if (joinRuns === 1) busy = true; // thread turned active while join was running
+      return { text: payloads.join("\n\n"), caption: null };
+    },
+    onWake: async (_b, text) => {
+      if (returnBusyOnce) {
+        returnBusyOnce = false;
+        busy = true;
+        return false; // thread turned active right before send
+      }
+      sent.push(text);
+      busy = true;
+      return true;
+    },
+  });
+  try {
+    outbox.hold(BINDING, "f1");
+    outbox.hold(BINDING, "f2");
+    pump.kick();
+    await wait(60);
+    assert.deepEqual(sent, [], "held when thread became busy during join");
+    assert.equal(outbox.pending(BINDING).length, 2);
+    busy = false;
+    pump.kick();
+    await wait(60);
+    assert.deepEqual(sent, [], "held when onWake reported busy");
+    assert.equal(outbox.pending(BINDING).length, 2);
+    busy = false;
+    pump.kick();
+    await wait(60);
+    assert.deepEqual(sent, ["f1\n\nf2"], "delivered whole batch once thread stayed free");
+    assert.deepEqual(outbox.pending(BINDING), []);
+  } finally {
+    abort.abort();
+    await pump.done;
+  }
+});

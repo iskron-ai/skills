@@ -53,8 +53,8 @@ export function batches(held: readonly Held[], maxChars: number = MAX_WAKE_CHARS
 export interface PumpOptions {
   outbox: WakeOutbox;
   binding: WatchBinding;
-  /** Resolves when BB accepted the message (or the thread is gone); throws to keep its frames. */
-  onWake: (binding: WatchBinding, text: string, caption: string | null) => Promise<void>;
+  /** Resolves when BB accepted the message (or the thread is gone); returns false if busy; throws to retry. */
+  onWake: (binding: WatchBinding, text: string, caption: string | null) => Promise<boolean | void>;
   /** One text of the kept wakes that go together (parts.ts). Absent — their texts in a row. */
   join?: JoinWakes;
   /** Whether the thread takes a wake now; false holds the frames here. Absent — always. */
@@ -144,9 +144,11 @@ export class DeliveryPump {
           const wake = this.o.join
             ? await this.o.join(payloads)
             : { text: joinTexts(payloads), caption: null };
-          if (signal.aborted) return false;
+          // Re-check after join (wake-text spawns node): a turn may have started while laying out.
+          if (signal.aborted || (this.o.join && ready && !(await ready(binding))) || signal.aborted) return false;
           step.sending = true;
-          await onWake(binding, wake.text, wake.caption);
+          const accepted = await onWake(binding, wake.text, wake.caption);
+          if (accepted === false) return false;
           for (const h of unit) outbox.release(h.id);
           return true;
         });
