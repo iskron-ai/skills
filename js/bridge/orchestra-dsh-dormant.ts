@@ -329,9 +329,11 @@ async function stepSleeps(
         cursor: verdict.cursor,
         prevCursor: sleep.cursor ?? 0,
         gone,
+        now,
       });
       if (checked.line) out.push(w().leadRow(r.realm, r.room, r.invite, checked.line));
       if (checked.stop) continue;
+      sleep = r.dormant ?? sleep;
     }
     const child = quiet
       ? await childWake(base, token, r, (why) =>

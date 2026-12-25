@@ -648,3 +648,208 @@ test("sendWakeToSeat and deliverAliveWake deliver raw+text via notifications/mes
     await new Promise((r) => srv.close(r));
   }
 });
+
+test("stepDormant server_alive refreshes expectations between tacts: future due, ask, and ok cancel stale wake (#15067)", async () => {
+  const { createServer } = await import("node:http");
+  const { Writable } = await import("node:stream");
+  const { stepDormant } = await import("../bridge/orchestra-dsh-dormant.ts");
+  const { registerDoor, unregisterDoor } = await import("../bridge/door-wake.ts");
+  const { setSessionOutput } = await import("../bridge/streams.ts");
+  const { newScope, runIn } = await import("../shared/scope.ts");
+  const { writeRuns } = await import("../bridge/orchestra-runs.ts");
+
+  const t0 = Date.now();
+  const seat = "seat-oc-alive-1";
+  const room = "00000000-0000-4000-8000-000000000077";
+  let historyEntries = [];
+  const srv = createServer((req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    res.writeHead(200, { "content-type": "application/json" });
+    if (u.pathname.endsWith(`/rooms/${room}`)) {
+      res.end(JSON.stringify({ status: "open" }));
+      return;
+    }
+    if (u.pathname.endsWith("/rooms")) {
+      res.end(JSON.stringify({ parent: room, items: [] }));
+      return;
+    }
+    const since = Number(u.searchParams.get("since") ?? "0");
+    const items = historyEntries.filter((e) => e.id > since);
+    const cursor = items.length ? items[items.length - 1].id : since;
+    res.end(JSON.stringify({ items, cursor }));
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+
+  const sent = [];
+  const sink = new Writable({
+    write(chunk, _enc, cb) {
+      sent.push(chunk.toString());
+      cb();
+    },
+  });
+  const scope = newScope("oc-refresh-probe", undefined, () => false);
+  runIn(scope, () => setSessionOutput(sink));
+  const door = {
+    key: "k-oc-refresh--931--@nks/nks-dev",
+    standingId: seat,
+    taps: new Set(),
+    closed: false,
+    readyClients: () => 0,
+    broadcast: () => {},
+  };
+  registerDoor(door, scope);
+
+  const authDir = mkdtempSync(join(tmpdir(), "iskron-15067-refresh-"));
+  const mkOcRun = (dormant) =>
+    makeRun({
+      realm: "@nks/nks-dev",
+      room,
+      invite: 1,
+      state: "dormant",
+      harness: "opencode",
+      standing_id: seat,
+      exec: { dir: authDir, session: "ses-alive", prompt_file: "" },
+      dormant: {
+        since: new Date(t0).toISOString(),
+        cursor: 10,
+        seats: [seat],
+        asks: {},
+        ...dormant,
+      },
+    });
+
+  try {
+    // Case 1: unfinished X -> attempt 1 delivered -> [11] own partial X with future due -> tact 2 does NOT wake
+    historyEntries = [
+      { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+      {
+        id: 10,
+        kind: "progress",
+        line: { key: "X", verdict: "partial" },
+        author_standing_id: seat,
+      },
+    ];
+    const r1 = mkOcRun({ unfinished: { key: "X", retries: 0 } });
+    const runs1 = { k1: r1 };
+    writeRuns(authDir, runs1);
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs1,
+      { entries: [] },
+      undefined,
+      t0,
+      undefined,
+      undefined,
+      async () => "server_alive",
+    );
+    assert.equal(sent.length, 1);
+    assert.equal(r1.dormant.unfinished.retries, 1);
+
+    const futureDue = new Date(t0 + 300_000).toISOString();
+    historyEntries.push({
+      id: 11,
+      kind: "progress",
+      line: { key: "X", verdict: "partial", due: futureDue },
+      author_standing_id: seat,
+    });
+    writeRuns(authDir, runs1);
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs1,
+      { entries: [] },
+      undefined,
+      t0 + 1000,
+      undefined,
+      undefined,
+      async () => "server_alive",
+    );
+    assert.equal(sent.length, 1, "future due must suppress attempt 2");
+    assert.equal(r1.dormant.unfinished, undefined);
+    assert.equal(r1.dormant.due_at, futureDue);
+
+    // Case 2: unfinished X -> attempt 1 delivered -> [11] own outgoing ask -> tact 2 does NOT wake
+    sent.length = 0;
+    historyEntries = [
+      { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+      {
+        id: 10,
+        kind: "progress",
+        line: { key: "X", verdict: "partial" },
+        author_standing_id: seat,
+      },
+    ];
+    const r2 = mkOcRun({ unfinished: { key: "X", retries: 0 } });
+    const runs2 = { k2: r2 };
+    writeRuns(authDir, runs2);
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs2,
+      { entries: [] },
+      undefined,
+      t0,
+      undefined,
+      undefined,
+      async () => "server_alive",
+    );
+    assert.equal(sent.length, 1);
+
+    historyEntries.push({ id: 11, kind: "ask", line: { key: "Q1" }, author_standing_id: seat });
+    writeRuns(authDir, runs2);
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs2,
+      { entries: [] },
+      undefined,
+      t0 + 1000,
+      undefined,
+      undefined,
+      async () => "server_alive",
+    );
+    assert.equal(sent.length, 1, "outgoing ask must suppress attempt 2");
+    assert.equal(r2.dormant.unfinished, undefined);
+    assert.equal(r2.dormant.asks[11], seat);
+
+    // Case 3: due in +30s at cursor=10 -> [11] own ok closes X -> tact 2 at +60s must NOT fire due alarm
+    sent.length = 0;
+    const due30 = new Date(t0 + 30_000).toISOString();
+    historyEntries = [
+      { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+      {
+        id: 10,
+        kind: "progress",
+        line: { key: "X", verdict: "partial", due: due30 },
+        author_standing_id: seat,
+      },
+      { id: 11, kind: "progress", line: { key: "X", verdict: "ok" }, author_standing_id: seat },
+    ];
+    const r3 = mkOcRun({ due_at: due30, due_key: "X" });
+    const runs3 = { k3: r3 };
+    writeRuns(authDir, runs3);
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs3,
+      { entries: [] },
+      undefined,
+      t0 + 60_000,
+      undefined,
+      undefined,
+      async () => "server_alive",
+    );
+    assert.equal(sent.length, 0, "ok closing key X must cancel due alarm");
+  } finally {
+    unregisterDoor(door);
+    rmSync(authDir, { recursive: true, force: true });
+    await new Promise((r) => srv.close(r));
+  }
+});

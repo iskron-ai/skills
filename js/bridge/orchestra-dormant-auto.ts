@@ -9,7 +9,7 @@ import { words } from "../shared/lang.ts";
 import { sendWakeToSeat } from "./door-wake.ts";
 import type { HoldRecord } from "./holdrecord.ts";
 import { seatLives } from "./orchestra-bb-idle.ts";
-import type { CaseEntry } from "./orchestra-case-read.ts";
+import { type CaseEntry, readCaseHistory } from "./orchestra-case-read.ts";
 import {
   otherCases,
   pageConsumed,
@@ -24,6 +24,45 @@ import type { Run } from "./orchestra-run-types.ts";
 import { runIdentity } from "./orchestra-runs-delta.ts";
 import { MAX_UNFINISHED_RETRIES, type Wake, wakeBrief } from "./orchestra-wake-word.ts";
 
+export function refreshAutoExpectations(r: Run, entries: CaseEntry[], now = Date.now()): void {
+  const d = r.dormant;
+  if (!d) return;
+  const seats = [...new Set([...(d.seats ?? []), ...(r.standing_id ? [r.standing_id] : [])])];
+  if (!seats.length) return;
+  const own = new Set(seats);
+  const asks: Record<string, string> = { ...(d.asks ?? {}) };
+  for (const e of entries)
+    if (e.kind === "ask" && e.author_standing_id && own.has(e.author_standing_id))
+      asks[e.n] = e.author_standing_id;
+  const fresh = dormantAutoFields(r, entries, seats, now);
+  // Preserve an elapsed due alarm only when its own key is still an open partial with elapsed due;
+  // closing the key (ok/bad/moved) or rescheduling it cancels the stale alarm (#15067).
+  let dueAt = fresh.due_at;
+  let dueKey = fresh.due_key;
+  if (!dueAt && d.due_at && d.due_key) {
+    const last = [...entries].reverse().find((e) => e.kind === "progress" && e.key === d.due_key);
+    if (
+      last &&
+      last.author_standing_id &&
+      own.has(last.author_standing_id) &&
+      last.verdict === "partial" &&
+      last.due &&
+      Number.isFinite(Date.parse(last.due)) &&
+      Date.parse(last.due) <= now
+    ) {
+      dueAt = last.due;
+      dueKey = d.due_key;
+    }
+  }
+  const { unfinished: _u, due_at: _da, due_key: _dk, ...rest } = d;
+  r.dormant = {
+    ...rest,
+    asks,
+    ...(fresh.unfinished ? { unfinished: fresh.unfinished } : {}),
+    ...(dueAt ? { due_at: dueAt, ...(dueKey ? { due_key: dueKey } : {}) } : {}),
+  };
+}
+
 export async function rejudgeUnfinished(p: {
   authDir: string;
   base: string;
@@ -34,20 +73,20 @@ export async function rejudgeUnfinished(p: {
   cursor: number;
   prevCursor: number;
   gone?: { gone: boolean };
+  now?: number;
 }): Promise<{ stop: boolean; line?: string }> {
-  if (
-    caseLed(p.r) ||
-    otherCases(p.r) ||
-    seatLives(p.r) ||
-    !p.r.dormant?.unfinished ||
-    p.cursor <= p.prevCursor ||
-    !pageConsumed(p.entries, p.cursor)
-  )
+  const hasAuto = !!(p.r.dormant?.unfinished || p.r.dormant?.due_at);
+  if (!hasAuto || p.cursor <= p.prevCursor || !pageConsumed(p.entries, p.cursor))
     return { stop: false };
   try {
-    const share = await rejudgeDormantShare(p.authDir, p.base, p.token, p.key, p.r, p.gone);
-    if (share === "ended") return { stop: true, line: p.r.why ?? "" };
-    return { stop: share === "superseded" };
+    if (!caseLed(p.r) && !otherCases(p.r) && !seatLives(p.r)) {
+      const share = await rejudgeDormantShare(p.authDir, p.base, p.token, p.key, p.r, p.gone);
+      if (share === "ended") return { stop: true, line: p.r.why ?? "" };
+      if (share === "superseded") return { stop: true };
+    }
+    const history = await readCaseHistory(p.base, p.token, p.r.room);
+    refreshAutoExpectations(p.r, history.entries, p.now);
+    return { stop: false };
   } catch (e) {
     p.r.why = readErrorWhy(e);
     return { stop: true, line: `${p.r.why} (${(e as Error).message})` };
