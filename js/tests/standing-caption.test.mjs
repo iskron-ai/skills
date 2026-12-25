@@ -40,8 +40,14 @@ test("watchdog: a batch opens with its caption, the whole text after it; a singl
 for (const [userAgent, asTool] of [
   ["codex-tui/0.180.0-alpha.5.1 (Mac OS 27.2.1; arm64)", true],
   ["codex-tui/0.170.0 (Mac OS 27.2.1; arm64)", false],
+  [
+    "Codex Desktop/0.180.0-alpha.5.1 (Mac OS 27.2.1; arm64) xterm-256color (probe-7047-version; 1)",
+    true,
+  ],
+  ["Codex Desktop/0.179.0 (…)", false],
+  ["Codex Desktop (foo/0.180.0)", false],
 ])
-  test(`watchdog-codex: ${userAgent.split(" ")[0]} takes the frame as ${asTool ? "a tool's output" : "input"}`, async (t) => {
+  test(`watchdog-codex: ${userAgent} takes the frame as ${asTool ? "a tool's output" : "input"}`, async (t) => {
     const { fake, dir, key } = await connected(t);
     await waitFor(() => fake.state.ws.size === 1, "the socket");
     const door = await codexDoor(t, { userAgent });

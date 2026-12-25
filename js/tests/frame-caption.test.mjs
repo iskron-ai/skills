@@ -119,6 +119,14 @@ test("OpenCode without synthetic: the frame goes as a prompt, the host calls its
 test("Codex: a daemon of 0.180 takes the frame as a tool's output, an older or unnamed one as input", () => {
   const by = (userAgent) => takesToolOutput({ result: { userAgent } });
   assert.equal(by("codex-tui/0.180.0-alpha.5.1 (Mac OS 27.2.1; arm64)"), true);
+  assert.equal(
+    by(
+      "Codex Desktop/0.180.0-alpha.5.1 (Mac OS 27.2.1; arm64) xterm-256color (probe-7047-version; 1)",
+    ),
+    true,
+  );
+  assert.equal(by("Codex Desktop/0.179.0 (…)"), false);
+  assert.equal(by("Codex Desktop (foo/0.180.0)"), false);
   assert.equal(by("codex-tui/1.0.0"), true);
   assert.equal(by("codex-tui/0.179.3"), false);
   assert.equal(by("fake-codex"), false);
