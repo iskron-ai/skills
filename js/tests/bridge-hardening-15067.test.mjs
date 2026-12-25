@@ -1244,6 +1244,57 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
     assert.equal(wB?.due?.key, "B");
     rDue.dormant = applyAutoWake(rDue.dormant, wB, null);
     assert.equal(wakeOf(rDue, null, null, t0 + 3_601_000), null, "B must fire only once");
+
+    // Sol/Astra [152]: 1) both A and B elapsed before refresh at 11:01 -> A fires, then B fires (no loss)
+    const tAfterBoth = t0 + 3_600_000;
+    const baseEntriesAB = [
+      { n: 1, kind: "invite", to_karta_node_id: "k-931" },
+      {
+        n: 10,
+        kind: "progress",
+        key: "A",
+        verdict: "partial",
+        due: dueA,
+        author_standing_id: seat,
+      },
+      {
+        n: 11,
+        kind: "progress",
+        key: "B",
+        verdict: "partial",
+        due: dueB,
+        author_standing_id: seat,
+      },
+      { n: 12, kind: "ask", author_standing_id: seat },
+    ];
+    const rBoth = mkOcRun({ due_at: dueA, due_key: "A", due_more: [{ at: dueB, key: "B" }] });
+    refreshAutoExpectations(rBoth, baseEntriesAB, tAfterBoth);
+    const wBothA = wakeOf(rBoth, null, null, tAfterBoth);
+    assert.equal(wBothA?.due?.key, "A");
+    rBoth.dormant = applyAutoWake(rBoth.dormant, wBothA, null);
+    const wBothB = wakeOf(rBoth, null, null, tAfterBoth);
+    assert.equal(wBothB?.due?.key, "B", "B must survive refresh when both A and B elapsed");
+    rBoth.dormant = applyAutoWake(rBoth.dormant, wBothB, null);
+    assert.equal(wakeOf(rBoth, null, null, tAfterBoth), null);
+
+    // 2) A already ok, B elapsed -> B fires once, A does not
+    const rAOk = mkOcRun({ due_at: dueA, due_key: "A", due_more: [{ at: dueB, key: "B" }] });
+    refreshAutoExpectations(
+      rAOk,
+      [
+        ...baseEntriesAB,
+        { n: 13, kind: "progress", key: "A", verdict: "ok", author_standing_id: seat },
+      ],
+      tAfterBoth,
+    );
+    assert.equal(wakeOf(rAOk, null, null, tAfterBoth)?.due?.key, "B");
+
+    // 3) B elapsed while A was being processed (A already delivered & popped; re-sleep via dormantAutoFields) -> B fires, A NOT revived
+    const { dormantAutoFields } = await import("../bridge/orchestra-dormant-auto.ts");
+    const rDuringA = mkOcRun({ due_at: dueB, due_key: "B" });
+    const reFields = dormantAutoFields(rDuringA, baseEntriesAB, [seat], tAfterBoth);
+    assert.equal(reFields.due_key, "B");
+    assert.equal(reFields.due_more, undefined, "already-delivered A must not be revived");
   } finally {
     unregisterDoor(door);
     rmSync(authDir, { recursive: true, force: true });
