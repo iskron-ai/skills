@@ -1,0 +1,299 @@
+// Counter-tests for #15067: registry compaction/no-op write skip, standings GC,
+// BB error 429 + refused/stopping archival, tree recheck backoff, auto-continuation + due alarm.
+import assert from "node:assert/strict";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { bbErrorKind } from "../bridge/orchestra-bb-interrupt.ts";
+import { archiveEndedBb } from "../bridge/orchestra-bb-proc.ts";
+import {
+  pruneTerminalRuns,
+  readRuns,
+  RUN_RETENTION_MS,
+  writeRuns,
+} from "../bridge/orchestra-runs.ts";
+import { runsDirty } from "../bridge/orchestra-runs-delta.ts";
+import { recheckDue } from "../bridge/orchestra-tree-recheck.ts";
+import {
+  MAX_UNFINISHED_RETRIES,
+  wakeBrief,
+  wakeName,
+  wakeOf,
+} from "../bridge/orchestra-wake-word.ts";
+import { sweepStale } from "../bridge/sweep.ts";
+import { seatHoldsOf } from "../shared/api/places.ts";
+import { seamRunDir } from "../shared/seam-entrance.ts";
+import { standingsDirOf } from "../shared/standings.ts";
+
+const makeRun = (overrides = {}) => ({
+  realm: "@nks/nks-dev",
+  room: "00000000-0000-4000-8000-000000000001",
+  invite: 1,
+  karta: 931,
+  launcher: "bb",
+  harness: "opencode",
+  model: "m",
+  repository: "github.com/iskron-ai/skills",
+  worktree: "/tmp/nonexistent-worktree-15067",
+  state: "ended",
+  at: new Date().toISOString(),
+  ...overrides,
+});
+
+test("no-op writeRuns skips disk rewrite and fsync when delta is empty (#15067)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-15067-runs-"));
+  try {
+    const k = "@nks/nks-dev|00000000-0000-4000-8000-000000000001|1";
+    writeRuns(dir, { [k]: makeRun({ state: "raised" }) });
+    const regFile = join(seamRunDir(dir), "orchestra-runs.json");
+    const before = statSync(regFile);
+    const runs = readRuns(dir);
+    assert.equal(runsDirty(dir, runs), false);
+    writeRuns(dir, runs);
+    const after = statSync(regFile);
+    assert.equal(after.ino, before.ino);
+    assert.equal(after.mtimeMs, before.mtimeMs);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pruneTerminalRuns compacts old terminal rows while preserving active/unarchived ones (#15067)", () => {
+  const now = Date.now();
+  const old = new Date(now - RUN_RETENTION_MS - 60_000).toISOString();
+  const fresh = new Date(now - 60_000).toISOString();
+  const runs = {
+    oldEnded: makeRun({ state: "ended", at: old, end: { cause: "done", at: old } }),
+    oldRefused: makeRun({ state: "refused", at: old }),
+    oldUnarchivedBb: makeRun({
+      state: "ended",
+      at: old,
+      bb: { project: "p", provider: "pi", dispatched_at: old, thread: "thr_1" },
+    }),
+    oldRevokeDue: makeRun({ state: "ended", at: old, own_revoke: "due" }),
+    freshEnded: makeRun({ state: "ended", at: fresh }),
+    liveRun: makeRun({ state: "raised", at: old }),
+  };
+  assert.equal(pruneTerminalRuns(runs, now), true);
+  assert.equal("oldEnded" in runs, false);
+  assert.equal("oldRefused" in runs, false);
+  assert.equal("oldUnarchivedBb" in runs, true);
+  assert.equal("oldRevokeDue" in runs, true);
+  assert.equal("freshEnded" in runs, true);
+  assert.equal("liveRun" in runs, true);
+});
+
+test("recheckDue backs off by run age and stops after 7 days (#15067)", () => {
+  const now = Date.now();
+  const h = 60 * 60_000;
+  const retained = (endedAgoMs, checkedAgoMs) =>
+    makeRun({
+      state: "ended",
+      at: new Date(now - endedAgoMs).toISOString(),
+      end: { cause: "done", at: new Date(now - endedAgoMs).toISOString() },
+      tree: {
+        operation: "00000000-0000-4000-8000-000000000001",
+        source: "/tmp/s",
+        path: "/tmp/p",
+        commonDir: "/tmp/c",
+        baseOID: "a".repeat(40),
+        realm: "@nks/nks-dev",
+        room: "r",
+        invite: 1,
+        state: "retained",
+        why: "tree_commits_retained",
+        checked: new Date(now - checkedAgoMs).toISOString(),
+      },
+    });
+  assert.equal(recheckDue(retained(1 * h, 15 * 60_000), now), true);
+  assert.equal(recheckDue(retained(12 * h, 15 * 60_000), now), false);
+  assert.equal(recheckDue(retained(12 * h, 65 * 60_000), now), true);
+  assert.equal(recheckDue(retained(3 * 24 * h, 2 * h), now), false);
+  assert.equal(recheckDue(retained(3 * 24 * h, 7 * h), now), true);
+  assert.equal(recheckDue(retained(8 * 24 * h, 24 * h), now), false);
+});
+
+test("sweepStale sweeps old .base, .context-gate.json, .confirmed, and .hints files (#15067)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-15067-sweep-"));
+  try {
+    const sdir = standingsDirOf(dir);
+    mkdirSync(sdir, { recursive: true });
+    const oldTime = new Date(Date.now() - 8 * 24 * 60 * 60_000);
+    const makeOld = (name) => {
+      const p = join(sdir, name);
+      writeFileSync(p, "x");
+      utimesSync(p, oldTime, oldTime);
+      return p;
+    };
+    const oldBase = makeOld("aaaa1111bbbb2222.base");
+    const oldGate = makeOld("aaaa1111bbbb2222.11112222.seen.context-gate.json");
+    const oldConfirmed = makeOld("aaaa1111bbbb2222.11112222.seen.context-gate.json.gen.confirmed");
+    const oldHints = makeOld("aaaa1111bbbb2222.hold.gen.hints");
+    const freshBase = join(sdir, "cccc3333dddd4444.base");
+    writeFileSync(freshBase, "y");
+
+    sweepStale(dir, "mine--931--@nks/nks-dev");
+
+    assert.equal(existsSync(oldBase), false);
+    assert.equal(existsSync(oldGate), false);
+    assert.equal(existsSync(oldConfirmed), false);
+    assert.equal(existsSync(oldHints), false);
+    assert.equal(existsSync(freshBase), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("wakeOf wakes immediately on unfinished partial (bounded) and elapsed due alarm (#15067)", () => {
+  const now = Date.now();
+  const unfinishedRun = makeRun({
+    state: "dormant",
+    dormant: {
+      since: new Date(now).toISOString(),
+      cursor: 5,
+      unfinished: { key: "k1", retries: 0 },
+    },
+  });
+  const w1 = wakeOf(unfinishedRun, null, null, now);
+  assert.ok(w1?.unfinished);
+  assert.equal(w1.unfinished.attempt, 1);
+  assert.equal(wakeName(w1), "unfinished_1");
+  assert.match(wakeBrief(w1, "№7115"), /k1/);
+
+  const exhaustedRun = makeRun({
+    state: "dormant",
+    dormant: {
+      since: new Date(now).toISOString(),
+      cursor: 5,
+      unfinished: { key: "k1", retries: MAX_UNFINISHED_RETRIES },
+    },
+  });
+  assert.equal(wakeOf(exhaustedRun, null, null, now), null);
+
+  const futureDue = makeRun({
+    state: "dormant",
+    dormant: {
+      since: new Date(now).toISOString(),
+      cursor: 5,
+      due_at: new Date(now + 60_000).toISOString(),
+      due_key: "k2",
+    },
+  });
+  assert.equal(wakeOf(futureDue, null, null, now), null);
+
+  const elapsedDue = makeRun({
+    state: "dormant",
+    dormant: {
+      since: new Date(now).toISOString(),
+      cursor: 5,
+      due_at: new Date(now - 1_000).toISOString(),
+      due_key: "k2",
+    },
+  });
+  const wd = wakeOf(elapsedDue, null, null, now);
+  assert.ok(wd?.due);
+  assert.equal(wakeName(wd), "due");
+  assert.match(wakeBrief(wd, "№7115"), /k2/);
+});
+
+test("bbErrorKind detects provider 429 and archiveEndedBb archives refused and stopping BB runs (#15067)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-15067-bb-"));
+  try {
+    const fakeBb = join(dir, "bb");
+    writeFileSync(
+      fakeBb,
+      `#!/usr/bin/env node
+const args = process.argv.slice(2);
+if (args[0] === "thread" && args[1] === "log") {
+  console.log(JSON.stringify([
+    { type: "turn/started", createdAt: "2026-12-25T15:47:32Z" },
+    { type: "provider/error", createdAt: "2026-12-25T15:47:50Z", data: { status: 429, message: "Weekly/Monthly Limit Exhausted" } }
+  ]));
+  process.exit(0);
+}
+console.log(JSON.stringify({ ok: true }));
+`,
+    );
+    chmodSync(fakeBb, 0o755);
+
+    const kind = await bbErrorKind(fakeBb, "thr_test", Date.parse("2026-12-25T15:47:30Z"));
+    assert.equal(kind.interrupted, false);
+    assert.equal(kind.providerError, "provider_429");
+
+    const runs = {
+      refusedRun: makeRun({
+        state: "refused",
+        bb: {
+          project: "p",
+          provider: "pi",
+          bin: fakeBb,
+          dispatched_at: new Date().toISOString(),
+          thread: "thr_refused",
+        },
+      }),
+      stoppingRun: makeRun({
+        state: "stopping",
+        bb: {
+          project: "p",
+          provider: "pi",
+          bin: fakeBb,
+          dispatched_at: new Date().toISOString(),
+          thread: "thr_stopping",
+          exit: "0",
+          stopped: new Date().toISOString(),
+        },
+      }),
+    };
+    const moved = await archiveEndedBb(runs);
+    assert.equal(moved, true);
+    assert.ok(runs.refusedRun.bb.archived);
+    assert.ok(runs.stoppingRun.bb.archived);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pruneTerminalRuns preserves newest foreign_stop row when an older row in the group survives, and seatHoldsOf rejects negative cases (#15067)", () => {
+  const now = Date.now();
+  const old1 = new Date(now - RUN_RETENTION_MS - 120_000).toISOString();
+  const old2 = new Date(now - RUN_RETENTION_MS - 60_000).toISOString();
+  const runs = {
+    olderAdmittedWithRevoke: makeRun({
+      state: "ended",
+      invite: 1,
+      at: old1,
+      own_revoke: "due",
+      author: "@alari",
+    }),
+    newerForeignStop: makeRun({
+      state: "ended",
+      invite: 2,
+      at: old2,
+      foreign_stop: { id: "ord-1", state: "stopped", at: old2 },
+      why: "stop_stopped_elsewhere",
+    }),
+  };
+  pruneTerminalRuns(runs, now);
+  assert.equal("olderAdmittedWithRevoke" in runs, true);
+  assert.equal("newerForeignStop" in runs, true);
+
+  assert.equal(
+    seatHoldsOf({ items: [{ id: "s1", cases: -1, open_lines: [], asked_of: [] }] }, "s1"),
+    null,
+  );
+  assert.deepEqual(
+    seatHoldsOf({ items: [{ id: "s1", cases: 0, open_lines: [], asked_of: [] }] }, "s1"),
+    { cases: 0, lines: 0, asked: 0 },
+  );
+});

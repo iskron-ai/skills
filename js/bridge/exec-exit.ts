@@ -58,14 +58,17 @@ export async function observeExec(
     // An order on a headless run's own seat that nobody carried out: the daemon's force stop.
     if (await stopUnserved(r, holders)) writeRuns(authDir, runs);
     if (!(r.exec || r.tree) || !LIVE.includes(r.state)) continue;
-    if (r.exec) importAttempt(r, authDir);
-    if (r.exec?.session && !execBound(r, authDir)) {
-      r.state = "ambiguity";
-      r.why = "exec_receipt_binding_unverified";
-      writeRuns(authDir, runs);
-      continue;
+    if (r.exec) {
+      const beforeExec = JSON.stringify(r.exec);
+      importAttempt(r, authDir);
+      if (r.exec.session && !execBound(r, authDir)) {
+        r.state = "ambiguity";
+        r.why = "exec_receipt_binding_unverified";
+        writeRuns(authDir, runs);
+        continue;
+      }
+      if (JSON.stringify(r.exec) !== beforeExec) writeRuns(authDir, runs);
     }
-    writeRuns(authDir, runs);
     const identity = runIdentity(r);
     const seen = JSON.stringify(r.bb);
     const exited =

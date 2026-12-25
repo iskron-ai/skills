@@ -1,11 +1,4 @@
-// The dormancy of a raised dsh run (graph @nks/nks-dev, node #10995): a clean exit — final
-// completed, exit 0, a session in hand — with the call's case still open does not end the run.
-// It sleeps: the tree and the dsh session stay, the slot frees, and the tact watches the case
-// journal until a word wakes the continuation `dsh --session-id` (orchestra-dsh-run.ts) or the
-// sleep ends — a closed case, a revoked seat, a stop order on the seat, the window. The seat's
-// own stop at the exit is not touched: the sleep arms only where the run would end anyway. A
-// headless harness's run sleeps and wakes the same way, by its own return to the session
-// (`pi --session`, `claude --resume`; orchestra-headless-run.ts, #12904).
+// Dormancy of raised dsh/headless/bb runs (#10995, #12904, #15067).
 import { caseRealm } from "../delivery/case-label.ts";
 import { ORCHESTRA } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
@@ -17,6 +10,7 @@ import { archiveEndedBb, wakeBb } from "./orchestra-bb-proc.ts";
 import { type CaseEntry, readCaseHistory, readCaseStatus } from "./orchestra-case-read.ts";
 import { judgeShare } from "./orchestra-case-share.ts";
 import { childTold, childWake, noteChildren } from "./orchestra-child-cases.ts";
+import * as auto from "./orchestra-dormant-auto.ts";
 import {
   judgeCallShare,
   otherCases,
@@ -113,9 +107,7 @@ export async function goDormant(
   }
   if (r.foreign_stop) return (judgeShare(r, "unknown", "a stop order of another hand"), false);
   // The seat walked out of the case by itself: a left with reason leave after the call's
-  // last joined is the agent's own farewell, and a leave does not end the standing (#4929) —
-  // our stop after it may even answer stopped. No sleep either way; our own exit stop's left
-  // is revoked, never leave, and never blocks (#10995 review 2).
+  // last joined is the agent's own farewell (#4929, #10995 review 2).
   const lastJoined = Math.max(
     0,
     ...read.entries
@@ -196,6 +188,7 @@ export async function goDormant(
     asks,
     ...(seen.length ? { seen } : {}),
     ...(r.dormant?.children ? { children: r.dormant.children } : {}),
+    ...auto.dormantAutoFields(r, read.entries, seats),
   };
   return true;
 }
@@ -214,16 +207,7 @@ export async function dormantFromEnds(
       await goDormant(base, token, r, boundary);
 }
 
-/**
- * One tact over the dormant rows (#10995): each case is read from its cursor after its status.
- * A waking word launches the continuation on the slept session — the cursor lands on the waking
- * entry; while the continuation lives, the journal is not read (the row is no longer dormant).
- * The launcher's slot taken or gone holds the cursor where it lay. A closed case, a revoked
- * seat, a passed window ends the sleep, and the ordinary tree cleanup takes the tree. A failed
- * read leaves the cursor standing and names itself in the row. A sleep this tact ended — any end
- * but a hand's (a person's stop, a revoked seat) — is «session not returnable» (#12741): its
- * seat's own revoke is due (orchestra-own-revoke.ts, #12941).
- */
+/** One tact over dormant rows (#10995): read cases, wake continuations, end closed/revoked sleeps. */
 export async function stepDormant(...args: Parameters<typeof stepSleeps>): Promise<string[]> {
   const sleeping = Object.values(args[3]).filter((r) => r.state === "dormant");
   const out = await stepSleeps(...args);
@@ -346,12 +330,29 @@ async function stepSleeps(
     // A word to the parked seat wakes as a waking entry does (#13573); an end on the page wins.
     const wakeN = "wake" in verdict ? verdict.wake.n : null;
     const quiet = wakeN === null && !("end" in verdict);
+    if (quiet && "cursor" in verdict) {
+      const checked = await auto.rejudgeUnfinished({
+        authDir,
+        base,
+        token,
+        key,
+        r,
+        entries,
+        cursor: verdict.cursor,
+        prevCursor: sleep.cursor ?? 0,
+        gone,
+      });
+      if (checked.line) out.push(w().leadRow(r.realm, r.room, r.invite, checked.line));
+      if (checked.stop) continue;
+    }
     const child = quiet
       ? await childWake(base, token, r, (why) =>
           out.push(w().leadRow(r.realm, r.room, r.invite, why)),
         )
       : null;
-    const wake = "end" in verdict ? null : wakeOf(r, wakeN, child);
+    const wake = "end" in verdict ? null : wakeOf(r, wakeN, child, now);
+    if (!wake && !("end" in verdict) && auto.escalateUnfinished(r))
+      out.push(w().leadRow(r.realm, r.room, r.invite, r.why ?? "unfinished_turn_stalled"));
     if (wake && seatLives(r)) {
       if (wakeN !== null) r.dormant = { ...r.dormant, cursor: wakeN };
       if (wake.child) childTold(r, wake.child);
@@ -453,8 +454,7 @@ async function stepSleeps(
       // The cursor lands on the waking entry only when the continuation truly launched: a
       // refused one keeps the sleep, and the same word is tried again next tact (#10995).
       if (why === "launched") {
-        const { seat_words: _taken, ...rest } = r.dormant ?? sleep;
-        r.dormant = wakeN !== null ? { ...rest, cursor: wakeN } : rest;
+        r.dormant = auto.applyAutoWake(r.dormant ?? sleep, wake, wakeN);
         if (wake.child) childTold(r, wake.child);
         // A word woke it: the platform's idleness read before the word no longer stands.
         delete r.idle_due;

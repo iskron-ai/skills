@@ -52,6 +52,11 @@ export interface Run {
     /** Words the parked seat took (dshpark.ts, #13573) not yet handed to a launched
      * continuation: a refused launch keeps them, and the next tact wakes on them again. */
     seat_words?: number;
+    /** Open partial line with no outgoing ask, open child case, or future due (#15067). */
+    unfinished?: { key: string; retries: number; escalated?: boolean };
+    /** Local due alarm timestamp (ISO) for a partial line waiting on due alone (#15067). */
+    due_at?: string;
+    due_key?: string;
   };
   tree?: RunTree;
   exec?: {
