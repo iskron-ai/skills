@@ -1,5 +1,27 @@
 # Changelog
 
+## [8.44.0](https://github.com/iskron-ai/skills/compare/v8.43.0...v8.44.0) (2026-12-25)
+
+
+### Features
+
+* **bridge:** orchestra liveness signals ([#14921](https://github.com/iskron-ai/skills/issues/14921)) and bb/dsh triggers ([#14987](https://github.com/iskron-ai/skills/issues/14987)) ([#1182](https://github.com/iskron-ai/skills/issues/1182)) ([2da9495](https://github.com/iskron-ai/skills/commit/2da9495e56f2cff4c0f9c5b6a7f59fdf69c69d8a))
+* **oracle:** distinguish memory revision intents in what/why/provenance ([#1184](https://github.com/iskron-ai/skills/issues/1184)) ([34875f9](https://github.com/iskron-ai/skills/commit/34875f9a0e6af52bde2c65d13b11b3a9d8f2fa6f))
+
+
+### Bug Fixes
+
+* **bb:** deliver iskron wakes strictly as agent-only and guard idle/join send races ([#1179](https://github.com/iskron-ai/skills/issues/1179)) ([cdfaa5b](https://github.com/iskron-ai/skills/commit/cdfaa5bde515fc0f57165174b8d64966fda0e3c5))
+* **bridge:** bind codex/bb launches to orchestra registry and guard live worktrees ([#1181](https://github.com/iskron-ai/skills/issues/1181)) ([a47c0da](https://github.com/iskron-ai/skills/commit/a47c0da99fe495dc155faab2fd08724144ffc74e))
+* **bridge:** gitlink diff, elapsed due precedence, [#14982](https://github.com/iskron-ai/skills/issues/14982) Codex & error-exit guards ([#15067](https://github.com/iskron-ai/skills/issues/15067)) ([#1189](https://github.com/iskron-ai/skills/issues/1189)) ([460d378](https://github.com/iskron-ai/skills/commit/460d37876df4beae844c58db0b48db8c376c3c9a))
+* **bridge:** harden daemon CPU/fsync, standings GC, BB archival, auto-continue, and empty park TTL ([#15067](https://github.com/iskron-ai/skills/issues/15067)) ([#1187](https://github.com/iskron-ai/skills/issues/1187)) ([faac989](https://github.com/iskron-ai/skills/commit/faac989d3ca0e6447434093ac31a32060e7485a6))
+* **bridge:** rejoin conversation seat on daemon restart for neighbour ([#14972](https://github.com/iskron-ai/skills/issues/14972)) ([#1178](https://github.com/iskron-ai/skills/issues/1178)) ([2f1aec8](https://github.com/iskron-ai/skills/commit/2f1aec8ed58592b3c053b91a99979d398fe85ed6))
+* **bridge:** release delta — auto-wake accounting, prune race, bbpark look timer ([#15067](https://github.com/iskron-ai/skills/issues/15067)) ([#1188](https://github.com/iskron-ai/skills/issues/1188)) ([808c43e](https://github.com/iskron-ai/skills/commit/808c43e0d0cf793536c8699da733b0d25d670af5))
+* **bridge:** show invite outcomes and allow explicit replacement after stop ([#1183](https://github.com/iskron-ai/skills/issues/1183)) ([0a1d801](https://github.com/iskron-ai/skills/commit/0a1d801b366b437f0ffa957346866f6eaa225ee0))
+* **skills:** clarify local background orchestrator setup for bb and dsh ([#1185](https://github.com/iskron-ai/skills/issues/1185)) ([f05973d](https://github.com/iskron-ai/skills/commit/f05973df233d4e9e99d32df3ed87a365c5d64881))
+* **skills:** enforce protocol-only agent launch and iskron CLI in PATH ([#1186](https://github.com/iskron-ai/skills/issues/1186)) ([7742da3](https://github.com/iskron-ai/skills/commit/7742da3f6e3d09af7d5a9c036a4ef6cd2036c660))
+* **watchdog:** разбирать версию Codex с пробелом в имени ([#1176](https://github.com/iskron-ai/skills/issues/1176)) ([9d722e8](https://github.com/iskron-ai/skills/commit/9d722e84f2af93058d079274450808b07c0997c5))
+
 ## [8.43.0](https://github.com/iskron-ai/skills/compare/v8.42.0...v8.43.0) (2026-12-24)
 
 
