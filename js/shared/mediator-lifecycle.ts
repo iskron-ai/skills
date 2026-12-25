@@ -59,10 +59,9 @@ export function narrowBriefMode(raw: string | undefined): NarrowBriefMode | unde
 
 const DEFAULT_SINGLE_DOOR = String(BRIDGE_SKILL) === String(PRODUCT);
 
-const RAW_GRAPH_NAMES =
-  "entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|architect|product-roadmap";
-const RAW_CASE_NAMES =
-  "standing|assistant|chief-of-staff|foreman|lead|collaborate|vahta|autonomous|code-work|minding|feedback";
+// Applied workflows use the mediators even in the optional restricted profile (#15084).
+const RAW_GRAPH_NAMES = "entry|recall|writing|methodology-work|product-roadmap";
+const RAW_CASE_NAMES = "standing|assistant|foreman|lead|collaborate|autonomous|code-work";
 const RAW_DOOR_REFS =
   "cases|leading|session-reading|measure|forks|phrasebook|phrasebook-2|door-cases|collaborate-[a-z0-9-]+";
 
