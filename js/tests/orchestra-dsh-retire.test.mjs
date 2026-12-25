@@ -27,7 +27,11 @@ const inviteEntry = (n) => entry(n, "invite", { to_karta_node_id: KARTA });
 const share = (n) =>
   entry(n, "progress", {
     author_standing_id: SEAT,
-    line: { key: "probe-share", verdict: "partial" },
+    line: {
+      key: "probe-share",
+      verdict: "partial",
+      due: new Date(Date.now() + 60 * 60_000).toISOString(),
+    },
     payload: { verdict: "partial" },
   });
 

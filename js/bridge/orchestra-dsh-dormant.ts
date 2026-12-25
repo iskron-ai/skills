@@ -52,14 +52,7 @@ const SEAT_GONE = new Set(["own_stop_expired"]);
 const stopElsewhere = (state: string): string =>
   state === "issued" || state === "accepted" ? "stop_ordered_elsewhere" : `stop_${state}_elsewhere`;
 
-/**
- * Arm the sleep on a run whose end was already decided: the case must still be open, and the
- * journal is read whole once — the cursor takes its last number, the wake keeps the seat ids
- * (the row's own and every earlier one), the invite entry's role uuid and the seat's own asks.
- * True — the row sleeps; false — the end stands as it was decided. A failed read decides
- * nothing: the row sleeps with the share pending and the tact reads again. A graph outside the daemon's present `boundary` is not read
- * at all: its call ends as it was decided.
- */
+/** Arm dormancy on a cleanly exited run whose case is open (#10995). */
 export async function goDormant(
   base: string,
   token: string,
@@ -75,12 +68,7 @@ export async function goDormant(
   const seats = callSeats(r);
   const sleepOnError = (e: unknown): boolean => {
     judgeShare(r, "unknown", `read failed: ${(e as Error).message}`);
-    // A transient refusal names neither open nor closed: only a definitive closed|abandoned,
-    // or a confirmed read without an open share, may end the run — for an OpenCode run too,
-    // whose exit stop waits on this answer (PR #999 review). The row sleeps on the invite floor with the error named, the tree
-    // stays, the tact retries the read — and the window counts this sleep like any other.
-    // The wake caches are left unset: the tact establishes them from the invite itself
-    // before its first judgement (#10995 review 2).
+    // Transient refusal: sleep on the invite floor with share_pending; tact retries (#10995).
     const exitFrom = !r.dsh && !r.bb && r.state !== "ended" ? r.state : undefined;
     r.state = "dormant";
     r.why = readErrorWhy(e);
@@ -369,6 +357,12 @@ async function stepSleeps(
         if (why === "continued") r.dormant = auto.applyAutoWake(r.dormant ?? sleep, wake, wakeN);
         // Told: the live server's plugin carries the word, the raised continuation goes to it.
         if (wake.child && (why === "continued" || why === "server_alive")) childTold(r, wake.child);
+        if (why === "server_alive" && auto.deliverAliveWake(authDir, r, sleep, wake, wakeN)) {
+          out.push(
+            w().leadRow(r.realm, r.room, r.invite, `dormant_woken_${wakeName(wake)}, ${why}`),
+          );
+          continue;
+        }
         if (why.startsWith("server_")) continue;
         out.push(w().leadRow(r.realm, r.room, r.invite, `dormant_woken_${wakeName(wake)}, ${why}`));
         continue;

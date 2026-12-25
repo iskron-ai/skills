@@ -30,6 +30,7 @@ import {
 import { frameId } from "../shared/wake.ts";
 import { Backlog } from "./backlog.ts";
 import { CFG } from "./config.ts";
+import { registerDoor, unregisterDoor } from "./door-wake.ts";
 import { closeServerKeeping, stampOf, unlinkOwned, writeOwned } from "./doorfiles.ts";
 import { HintAsks } from "./doorhints.ts";
 import { marksOf } from "./fanout.ts";
@@ -330,6 +331,7 @@ export class Door {
       }
     }
     sweepStale(authDir, key);
+    registerDoor(this);
     this.stamps = { key: writeOwned(keyFilePathOf(authDir, key), key + "\n"), sock: null };
     if (process.platform !== "win32") {
       try {
@@ -450,6 +452,7 @@ export class Door {
     // An undelivered batch goes out now rather than being lost silently; then the door is closed.
     this.flushBatches();
     this.closed = true;
+    unregisterDoor(this);
     this.stale.drop();
     for (const c of this.clients) {
       try {

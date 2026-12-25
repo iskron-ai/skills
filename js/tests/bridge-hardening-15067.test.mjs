@@ -16,9 +16,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { registerDoor, sendWakeToSeat, unregisterDoor } from "../bridge/door-wake.ts";
 import { bbErrorKind } from "../bridge/orchestra-bb-interrupt.ts";
 import { archiveEndedBb } from "../bridge/orchestra-bb-proc.ts";
-import { dormantAutoFields, escalateUnfinished } from "../bridge/orchestra-dormant-auto.ts";
+import {
+  deliverAliveWake,
+  dormantAutoFields,
+  escalateUnfinished,
+} from "../bridge/orchestra-dormant-auto.ts";
 import {
   pruneTerminalRuns,
   readRuns,
@@ -478,5 +483,54 @@ test("savedInTrunk rejects rename when main copied old->new while keeping old (#
     assert.equal(await savedInTrunk(fakeTree, head, git), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("sendWakeToSeat and deliverAliveWake deliver synthetic unfinished/due wakes to live door and advance retries (#15067)", () => {
+  const received = [];
+  const fakeDoor = {
+    key: "k--931--@nks/nks-dev",
+    standingId: "seat-live-1",
+    clients: new Set([{}]),
+    taps: new Set(),
+    closed: false,
+    broadcast: (ev) => received.push(ev),
+  };
+  registerDoor(fakeDoor);
+  try {
+    const r = makeRun({
+      state: "dormant",
+      standing_id: "seat-live-1",
+      dormant: {
+        since: new Date().toISOString(),
+        cursor: 5,
+        unfinished: { key: "k1", retries: 0 },
+      },
+    });
+    const wake = wakeOf(r, null, null, Date.now());
+    assert.ok(wake?.unfinished);
+    assert.equal(deliverAliveWake("/tmp", r, r.dormant, wake, null, sendWakeToSeat), true);
+    assert.equal(received.length, 1);
+    assert.equal(received[0].kind, "frame");
+    assert.match(received[0].text, /k1/);
+    assert.equal(r.dormant.unfinished.retries, 1);
+
+    // No live listener -> returns false and does not advance retries
+    const orphan = makeRun({
+      state: "dormant",
+      standing_id: "seat-missing",
+      dormant: {
+        since: new Date().toISOString(),
+        cursor: 5,
+        unfinished: { key: "k1", retries: 0 },
+      },
+    });
+    assert.equal(
+      deliverAliveWake("/tmp", orphan, orphan.dormant, wake, null, sendWakeToSeat),
+      false,
+    );
+    assert.equal(orphan.dormant.unfinished.retries, 0);
+  } finally {
+    unregisterDoor(fakeDoor);
   }
 });

@@ -1,4 +1,6 @@
 // Unfinished-turn auto-continuation and local due-alarm state for dormant runs (#15067).
+import { caseRealm } from "../delivery/case-label.ts";
+import { sendWakeToSeat } from "./door-wake.ts";
 import { seatLives } from "./orchestra-bb-idle.ts";
 import type { CaseEntry } from "./orchestra-case-read.ts";
 import {
@@ -9,8 +11,9 @@ import {
 } from "./orchestra-dormant-share.ts";
 import { caseLed } from "./orchestra-dsh-cases.ts";
 import { refuseCall } from "./orchestra-refuse-post.ts";
+import { runBriefMode } from "./orchestra-run-mode.ts";
 import type { Run } from "./orchestra-run-types.ts";
-import { MAX_UNFINISHED_RETRIES, type Wake } from "./orchestra-wake-word.ts";
+import { MAX_UNFINISHED_RETRIES, type Wake, wakeBrief } from "./orchestra-wake-word.ts";
 
 export async function rejudgeUnfinished(p: {
   authDir: string;
@@ -118,4 +121,21 @@ export function applyAutoWake(
     ...(nextUnfinished ? { unfinished: nextUnfinished } : {}),
     ...(!wake.due && _due ? { due_at: _due, ...(_dk ? { due_key: _dk } : {}) } : {}),
   };
+}
+
+/** Delivers a synthetic unfinished/due wake through a live seat door when OpenCode server_alive (#15067). */
+export function deliverAliveWake(
+  authDir: string,
+  r: Run,
+  sleep: NonNullable<Run["dormant"]>,
+  wake: Wake,
+  wakeN: number | null,
+  deliver: (standingId: string, text: string) => boolean = sendWakeToSeat,
+): boolean {
+  if ((!wake.unfinished && !wake.due) || !r.standing_id) return false;
+  const room = caseRealm(`№${r.room}`, r.realm);
+  const text = wakeBrief(wake, room, runBriefMode(r, authDir));
+  if (!deliver(r.standing_id, text)) return false;
+  r.dormant = applyAutoWake(r.dormant ?? sleep, wake, wakeN);
+  return true;
 }
