@@ -161,7 +161,7 @@ test("a call refused for the machine's own fault is read for once; mended, a ste
   assert.equal(read, 1, `${read} readings for a call this machine cannot raise`);
   const said = await m.status();
   assert.match(said, /invite 1: bb_missing/, said);
-  assert.match(said, /last read \S+Z,.*orchestra step.*within 10 min/, said);
+  assert.match(said, /last read \S+Z,(?!.*orchestra step).*within 10 min/, said);
   renameSync(away, bb);
   assert.deepEqual(await w.over(4), NOTHING, "the window is not over");
   await m.step();
@@ -197,7 +197,7 @@ test("status keeps saying a broken description until it is read anew", async (t)
   const said = await m.status();
   assert.match(said, line, said);
   // The hour of the reading and the way to a fresh one stand beside it.
-  const hour = /last read (\S+Z),.*orchestra step/.exec(said)?.[1];
+  const hour = /last read (\S+Z),/.exec(said)?.[1];
   assert.ok(Date.parse(hour) <= Date.now(), said);
   await w.over(3);
   assert.ok((await m.status()).includes(hour), "an idle tact moves no hour");

@@ -140,6 +140,7 @@ const ownProcess = (r: Run): boolean =>
 
 function endBbUnseated(r: Run, live: boolean): boolean {
   if (!live || !r.bb?.exit || r.standing_id) return false;
+  if (!r.wakes && !r.dormant) r.bb_unseated = true;
   r.state = "ended";
   r.why = r.bb.final === "completed" ? "bb_ended_unseated" : `bb_failed_${r.bb.final ?? "exit"}`;
   return true;

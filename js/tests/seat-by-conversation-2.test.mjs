@@ -187,14 +187,25 @@ test("after a daemon restart a neighbour keeps calling into the seat's graph wit
       const now = daemonPids(dir);
       return now.length > 0 && now.some((p) => !before.includes(p));
     });
-    const call = await other.request("tools/call", {
-      name: "iskron_channel",
-      arguments: { action: "list", realm: "nks-dev" },
-    });
-    assert.ok(!call.result?.isError, `neighbour refused after daemon change: ${textOf(call)}`);
-    assert.equal(held().length, 1, "holder still holds the single socket");
-    await say("still heard after daemon restart", "w-restart");
-    await waitFor("holder hears", () => heard(holder, "still heard after daemon restart") === 1);
+    // Both bridges reconnect. Either may reach the new daemon first (#14878).
+    for (const bridge of [other, holder]) {
+      const call = await bridge.request("tools/call", {
+        name: "iskron_channel",
+        arguments: { action: "list", realm: "nks-dev" },
+      });
+      assert.ok(!call.result?.isError, `refused after daemon change: ${textOf(call)}`);
+    }
+    const { sessions } = JSON.parse(status(dir, ["--json"]).stdout);
+    const live = sessions.filter((s) => s.harness_session === "ses-1" && s.attached);
+    assert.equal(live.length, 2);
+    const owners = live.filter((s) => s.places.some((p) => p.name === "conv" && p.listening));
+    assert.equal(owners.length, 1);
+    assert.equal(held().length, 1, "one socket after restart");
+    const listener = owners[0].thin_pid === holder.proc.pid ? holder : other;
+    const word = "still heard after daemon restart";
+    await say(word, "w-restart");
+    await waitFor("current holder hears", () => heard(listener, word) === 1);
+    assert.equal(heard(holder, word) + heard(other, word), 1);
   });
 });
 

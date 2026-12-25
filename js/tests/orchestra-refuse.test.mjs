@@ -290,3 +290,72 @@ test("a harness that did not rise after the take: its code is named in the case 
   await o.step();
   assert.equal(o.fake.state.refuses.length, 1, "never the same code twice");
 });
+
+test("failed BB turn before seat reports once even after cleanup, never for a seated run", async () => {
+  const { untold } = await import("../bridge/orchestra-refuse.ts");
+  const row = {
+    realm: REALM,
+    state: "ended",
+    bb: { exit: "1" },
+    bb_unseated: true,
+    end: { why: "bb_failed_error", at: new Date().toISOString() },
+  };
+  assert.equal(untold(row, [REALM]), "bb_failed_error");
+  assert.equal(untold({ ...row, standing_id: "s" }, [REALM]), null);
+  assert.equal(untold({ ...row, case_refused: "bb_failed_error" }, [REALM]), null);
+  assert.equal(untold({ ...row, bb_unseated: undefined }, [REALM]), null);
+});
+
+test("pi exit before stand survives an outage past the take term and reports once", async (t) => {
+  const { machine } = await import("./children-kit.mjs");
+  const { observeExec } = await import("../bridge/exec-exit.ts");
+  const { readRuns, writeRuns } = await import("../bridge/orchestra-runs.ts");
+  const { createServer } = await import("node:http");
+  const { refuseTaken, refuseCall } = await import("../bridge/orchestra-refuse.ts");
+  const m = await machine(t);
+  const at = new Date().toISOString();
+  writeRuns(m.dir, {
+    pi: {
+      realm: REALM,
+      room: ROOM,
+      invite: 5,
+      karta: 931,
+      harness: "pi",
+      state: "launched",
+      at,
+      bb: { final: "error", exit: "1", archived: at },
+      closed: "client_exited",
+    },
+  });
+  await observeExec(m.dir, m.base, "tok");
+  const runs = readRuns(m.dir);
+  assert.equal(runs.pi.state, "ended");
+  const posts = [];
+  const server = createServer(async (req, res) => {
+    let json = "";
+    for await (const chunk of req) json += chunk;
+    posts.push(JSON.parse(json));
+    res.writeHead(posts.length === 1 ? 503 : 201).end("{}");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const send = async (rows) => {
+    await refuseTaken(
+      rows,
+      { id: "", handle: "tester" },
+      refuseCall(base, "tok"),
+      [REALM],
+      m.dir,
+      base,
+    );
+    writeRuns(m.dir, rows);
+  };
+  await send(runs);
+  const later = readRuns(m.dir);
+  assert.equal(later.pi.case_refused, undefined);
+  later.pi.end.at = new Date(Date.now() - 601000).toISOString();
+  await send(later);
+  await send(readRuns(m.dir));
+  assert.deepEqual(posts, Array(2).fill({ room: ROOM, invite: 5, reason: "bb_failed_error" }));
+});

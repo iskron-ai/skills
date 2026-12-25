@@ -255,6 +255,7 @@ if (argv[0] === "--worker") {
   const environment = flagOf(argv, "--environment") ?? "";
   const model = flagOf(argv, "--model") ?? "";
   // Observed on 0.52.0 (#13826): an unmanaged path is a project checkout, never projectless.
+  if (control.spawn === "auth") failJson("unauthenticated", "provider auth required");
   if (project === "proj_personal" || control.spawn === "refuse") {
     recordCall({ cmd: "thread spawn", error: "refused", project, environment });
     failJson(

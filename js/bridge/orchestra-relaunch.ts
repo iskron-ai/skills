@@ -23,10 +23,7 @@ import { refuseRun } from "./orchestra-relaunch-refuse.ts";
 import { runBriefMode } from "./orchestra-run-mode.ts";
 import { type Run, writeRuns } from "./orchestra-runs.ts";
 import type { Take } from "./orchestra-take.ts";
-import { LAUNCH_TRIES, unlaunched } from "./orchestra-unlaunched.ts";
-
-/** No launch past this from the take: the api hands an unseated take out anew after 10 min. */
-const TAKE_MS = 8 * 60_000;
+import { LAUNCH_TRIES, TAKE_MS, unlaunched } from "./orchestra-unlaunched.ts";
 
 /** What a fresh raise is judged by, handed to the repeat (orchestra-lead.ts). */
 export interface RelaunchGates {

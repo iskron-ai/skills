@@ -26,8 +26,9 @@ PowerShell и не сам реестр. Общее — `install-kit.mjs`: дом
 
 `install-scripts.test.mjs` — `install.sh` и `install.ps1` из корня (#14570) той строкой, которую набирает
 человек, в каждой оболочке этой машины: `sh`, `dash`, `busybox sh`, `pwsh`, Windows PowerShell. Источник выпусков и
-мост подставные (`install-scripts-kit.mjs`): что делает сама команда `install`, судит `install-live`. На macOS и Windows
-эту пробу и пробы укладки скиллов гоняет `.github/workflows/platforms.yml` — названным списком, не всем набором.
+мост подставные (`install-scripts-kit.mjs`): что делает сама команда `install`, судит `install-live`.
+На Windows эти пробы запускает `.github/workflows/platforms.yml`. На macOS тот же список файлов
+проверяют локально после `make build-js` командой раннера из последнего шага этого workflow.
 
 `install-live.test.mjs` — вся первая установка: `curl … | sh` и `irm … | iex` с подставного адреса, настоящая команда
 `install` собранного моста, команда по имени и `uninstall`; источник выпусков подставной. После строки нет ни процесса,
