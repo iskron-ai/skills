@@ -38,7 +38,11 @@ const openShare = (n) => ({
   id: n - 1,
   kind: "progress",
   author_standing_id: SEAT,
-  line: { key: "probe-share", verdict: "partial" },
+  line: {
+    key: "probe-share",
+    verdict: "partial",
+    due: new Date(Date.now() + 60 * 60_000).toISOString(),
+  },
   payload: { verdict: "partial" },
 });
 /** The seat signal folds the run's standing id in before the process exits. */

@@ -1,0 +1,855 @@
+// Counter-tests for #15067: registry compaction/no-op write skip, standings GC,
+// BB error 429 + refused/stopping archival, tree recheck backoff, auto-continuation + due alarm.
+import assert from "node:assert/strict";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Writable } from "node:stream";
+import { test } from "node:test";
+
+import { registerDoor, sendWakeToSeat, unregisterDoor } from "../bridge/door-wake.ts";
+import { bbErrorKind } from "../bridge/orchestra-bb-interrupt.ts";
+import { archiveEndedBb } from "../bridge/orchestra-bb-proc.ts";
+import {
+  deliverAliveWake,
+  dormantAutoFields,
+  escalateUnfinished,
+} from "../bridge/orchestra-dormant-auto.ts";
+import {
+  pruneTerminalRuns,
+  readRuns,
+  RUN_RETENTION_MS,
+  writeRuns,
+} from "../bridge/orchestra-runs.ts";
+import { runsDirty } from "../bridge/orchestra-runs-delta.ts";
+import { git } from "../bridge/orchestra-tree-check.ts";
+import { recheckDue } from "../bridge/orchestra-tree-recheck.ts";
+import { savedInTrunk } from "../bridge/orchestra-tree-saved.ts";
+import {
+  MAX_UNFINISHED_RETRIES,
+  wakeBrief,
+  wakeName,
+  wakeOf,
+} from "../bridge/orchestra-wake-word.ts";
+import { setSessionOutput } from "../bridge/streams.ts";
+import { sweepStale } from "../bridge/sweep.ts";
+import { seatHoldsOf } from "../shared/api/places.ts";
+import { newScope, runIn } from "../shared/scope.ts";
+import { seamRunDir } from "../shared/seam-entrance.ts";
+import { standingsDirOf } from "../shared/standings.ts";
+
+const makeRun = (overrides = {}) => ({
+  realm: "@nks/nks-dev",
+  room: "00000000-0000-4000-8000-000000000001",
+  invite: 1,
+  karta: 931,
+  launcher: "bb",
+  harness: "opencode",
+  model: "m",
+  repository: "github.com/iskron-ai/skills",
+  worktree: "/tmp/nonexistent-worktree-15067",
+  state: "ended",
+  at: new Date().toISOString(),
+  ...overrides,
+});
+
+test("no-op writeRuns skips disk rewrite and fsync when delta is empty (#15067)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-15067-runs-"));
+  try {
+    const k = "@nks/nks-dev|00000000-0000-4000-8000-000000000001|1";
+    writeRuns(dir, { [k]: makeRun({ state: "raised" }) });
+    const regFile = join(seamRunDir(dir), "orchestra-runs.json");
+    const before = statSync(regFile);
+    const runs = readRuns(dir);
+    assert.equal(runsDirty(dir, runs), false);
+    writeRuns(dir, runs);
+    const after = statSync(regFile);
+    assert.equal(after.ino, before.ino);
+    assert.equal(after.mtimeMs, before.mtimeMs);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pruneTerminalRuns compacts old terminal rows while preserving active/unarchived ones (#15067)", () => {
+  const now = Date.now();
+  const old = new Date(now - RUN_RETENTION_MS - 60_000).toISOString();
+  const fresh = new Date(now - 60_000).toISOString();
+  const runs = {
+    oldEnded: makeRun({ state: "ended", at: old, end: { cause: "done", at: old } }),
+    oldRefused: makeRun({ state: "refused", at: old }),
+    oldUnarchivedBb: makeRun({
+      state: "ended",
+      at: old,
+      bb: { project: "p", provider: "pi", dispatched_at: old, thread: "thr_1" },
+    }),
+    oldRevokeDue: makeRun({ state: "ended", at: old, own_revoke: "due" }),
+    freshEnded: makeRun({ state: "ended", at: fresh }),
+    liveRun: makeRun({ state: "raised", at: old }),
+  };
+  assert.equal(pruneTerminalRuns(runs, now), true);
+  assert.equal("oldEnded" in runs, false);
+  assert.equal("oldRefused" in runs, false);
+  assert.equal("oldUnarchivedBb" in runs, true);
+  assert.equal("oldRevokeDue" in runs, true);
+  assert.equal("freshEnded" in runs, true);
+  assert.equal("liveRun" in runs, true);
+});
+
+test("recheckDue backs off by run age and stops after 7 days (#15067)", () => {
+  const now = Date.now();
+  const h = 60 * 60_000;
+  const retained = (endedAgoMs, checkedAgoMs) =>
+    makeRun({
+      state: "ended",
+      at: new Date(now - endedAgoMs).toISOString(),
+      end: { cause: "done", at: new Date(now - endedAgoMs).toISOString() },
+      tree: {
+        operation: "00000000-0000-4000-8000-000000000001",
+        source: "/tmp/s",
+        path: "/tmp/p",
+        commonDir: "/tmp/c",
+        baseOID: "a".repeat(40),
+        realm: "@nks/nks-dev",
+        room: "r",
+        invite: 1,
+        state: "retained",
+        why: "tree_commits_retained",
+        checked: new Date(now - checkedAgoMs).toISOString(),
+      },
+    });
+  assert.equal(recheckDue(retained(1 * h, 15 * 60_000), now), true);
+  assert.equal(recheckDue(retained(12 * h, 15 * 60_000), now), false);
+  assert.equal(recheckDue(retained(12 * h, 65 * 60_000), now), true);
+  assert.equal(recheckDue(retained(3 * 24 * h, 2 * h), now), false);
+  assert.equal(recheckDue(retained(3 * 24 * h, 7 * h), now), true);
+  assert.equal(recheckDue(retained(8 * 24 * h, 12 * h), now), false);
+  assert.equal(recheckDue(retained(8 * 24 * h, 25 * h), now), true);
+});
+
+test("sweepStale sweeps old .base, .context-gate.json, .confirmed, and .hints files (#15067)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-15067-sweep-"));
+  try {
+    const sdir = standingsDirOf(dir);
+    mkdirSync(sdir, { recursive: true });
+    const oldTime = new Date(Date.now() - 8 * 24 * 60 * 60_000);
+    const makeOld = (name) => {
+      const p = join(sdir, name);
+      writeFileSync(p, "x");
+      utimesSync(p, oldTime, oldTime);
+      return p;
+    };
+    const oldBase = makeOld("aaaa1111bbbb2222.base");
+    const oldGate = makeOld("aaaa1111bbbb2222.11112222.seen.context-gate.json");
+    const oldConfirmed = makeOld("aaaa1111bbbb2222.11112222.seen.context-gate.json.gen.confirmed");
+    const oldHints = makeOld("aaaa1111bbbb2222.hold.gen.hints");
+    const freshBase = join(sdir, "cccc3333dddd4444.base");
+    writeFileSync(freshBase, "y");
+    const oldOcEnded = join(dir, "opencode-ended.aaaa1111.json");
+    writeFileSync(oldOcEnded, "{}");
+    utimesSync(oldOcEnded, oldTime, oldTime);
+    const freshOcEnded = join(dir, "opencode-ended.bbbb2222.json");
+    writeFileSync(freshOcEnded, "{}");
+
+    sweepStale(dir, "mine--931--@nks/nks-dev");
+
+    assert.equal(existsSync(oldBase), false);
+    assert.equal(existsSync(oldGate), false);
+    assert.equal(existsSync(oldConfirmed), false);
+    assert.equal(existsSync(oldHints), false);
+    assert.equal(existsSync(freshBase), true);
+    assert.equal(existsSync(oldOcEnded), false);
+    assert.equal(existsSync(freshOcEnded), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("wakeOf wakes immediately on unfinished partial (bounded) and elapsed due alarm (#15067)", () => {
+  const now = Date.now();
+  const unfinishedRun = makeRun({
+    state: "dormant",
+    dormant: {
+      since: new Date(now).toISOString(),
+      cursor: 5,
+      unfinished: { key: "k1", retries: 0 },
+    },
+  });
+  const w1 = wakeOf(unfinishedRun, null, null, now);
+  assert.ok(w1?.unfinished);
+  assert.equal(w1.unfinished.attempt, 1);
+  assert.equal(wakeName(w1), "unfinished_1");
+  assert.match(wakeBrief(w1, "№7115"), /k1/);
+
+  const exhaustedRun = makeRun({
+    state: "dormant",
+    dormant: {
+      since: new Date(now).toISOString(),
+      cursor: 5,
+      unfinished: { key: "k1", retries: MAX_UNFINISHED_RETRIES },
+    },
+  });
+  assert.equal(wakeOf(exhaustedRun, null, null, now), null);
+
+  const futureDue = makeRun({
+    state: "dormant",
+    dormant: {
+      since: new Date(now).toISOString(),
+      cursor: 5,
+      due_at: new Date(now + 60_000).toISOString(),
+      due_key: "k2",
+    },
+  });
+  assert.equal(wakeOf(futureDue, null, null, now), null);
+
+  const elapsedDue = makeRun({
+    state: "dormant",
+    dormant: {
+      since: new Date(now).toISOString(),
+      cursor: 5,
+      due_at: new Date(now - 1_000).toISOString(),
+      due_key: "k2",
+    },
+  });
+  const wd = wakeOf(elapsedDue, null, null, now);
+  assert.ok(wd?.due);
+  assert.equal(wakeName(wd), "due");
+  assert.match(wakeBrief(wd, "№7115"), /k2/);
+});
+
+test("bbErrorKind detects provider 429 and archiveEndedBb archives refused and stopping BB runs (#15067)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-15067-bb-"));
+  try {
+    const fakeBb = join(dir, "bb");
+    writeFileSync(
+      fakeBb,
+      `#!/usr/bin/env node
+const args = process.argv.slice(2);
+if (args[0] === "thread" && args[1] === "log") {
+  console.log(JSON.stringify([
+    { type: "turn/started", createdAt: "2026-12-25T15:47:32Z" },
+    { type: "provider/error", createdAt: "2026-12-25T15:47:50Z", data: { status: 429, message: "Weekly/Monthly Limit Exhausted" } }
+  ]));
+  process.exit(0);
+}
+console.log(JSON.stringify({ ok: true }));
+`,
+    );
+    chmodSync(fakeBb, 0o755);
+
+    const kind = await bbErrorKind(fakeBb, "thr_test", Date.parse("2026-12-25T15:47:30Z"));
+    assert.equal(kind.interrupted, false);
+    assert.equal(kind.providerError, "provider_429");
+
+    const runs = {
+      refusedRun: makeRun({
+        state: "refused",
+        bb: {
+          project: "p",
+          provider: "pi",
+          bin: fakeBb,
+          dispatched_at: new Date().toISOString(),
+          thread: "thr_refused",
+        },
+      }),
+      stoppingRun: makeRun({
+        state: "stopping",
+        bb: {
+          project: "p",
+          provider: "pi",
+          bin: fakeBb,
+          dispatched_at: new Date().toISOString(),
+          thread: "thr_stopping",
+          exit: "0",
+          stopped: new Date().toISOString(),
+        },
+      }),
+    };
+    const moved = await archiveEndedBb(runs);
+    assert.equal(moved, true);
+    assert.ok(runs.refusedRun.bb.archived);
+    assert.ok(runs.stoppingRun.bb.archived);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pruneTerminalRuns preserves newest foreign_stop row when an older row in the group survives, and seatHoldsOf rejects negative cases (#15067)", () => {
+  const now = Date.now();
+  const old1 = new Date(now - RUN_RETENTION_MS - 120_000).toISOString();
+  const old2 = new Date(now - RUN_RETENTION_MS - 60_000).toISOString();
+  const runs = {
+    olderAdmittedWithRevoke: makeRun({
+      state: "ended",
+      invite: 1,
+      at: old1,
+      own_revoke: "due",
+      author: "@alari",
+    }),
+    newerForeignStop: makeRun({
+      state: "ended",
+      invite: 2,
+      at: old2,
+      foreign_stop: { id: "ord-1", state: "stopped", at: old2 },
+      why: "stop_stopped_elsewhere",
+    }),
+  };
+  pruneTerminalRuns(runs, now);
+  assert.equal("olderAdmittedWithRevoke" in runs, true);
+  assert.equal("newerForeignStop" in runs, true);
+
+  assert.equal(
+    seatHoldsOf({ items: [{ id: "s1", cases: -1, open_lines: [], asked_of: [] }] }, "s1"),
+    null,
+  );
+  assert.deepEqual(
+    seatHoldsOf({ items: [{ id: "s1", cases: 0, open_lines: [], asked_of: [] }] }, "s1"),
+    { cases: 0, lines: 0, asked: 0 },
+  );
+});
+
+test("dormantAutoFields covers dsh/pi/claude/codex/agy, preserves due key with ask or second partial, and escalateUnfinished posts to case (#15067)", async () => {
+  const now = Date.now();
+  const seat = "seat-1";
+  const futureDue = new Date(now + 120_000).toISOString();
+  const entry = (n, kind, extra = {}) => ({
+    n,
+    kind,
+    to_standing_id: null,
+    to_karta_node_id: null,
+    in_reply_to: null,
+    author_standing_id: seat,
+    author_karta_node_id: null,
+    author_user_id: null,
+    author: null,
+    key: null,
+    verdict: null,
+    due: null,
+    body_pending: false,
+    aborted: false,
+    reason: null,
+    karta_id: null,
+    by_user: null,
+    by_standing: null,
+    satellite_of: null,
+    ended_by: null,
+    ended_reason: null,
+    harness_event: null,
+    cause: null,
+    gone_standing: null,
+    ...extra,
+  });
+
+  for (const harness of ["dsh", "pi", "claude", "codex", "agy"]) {
+    const r = makeRun({ harness, dsh: { pid: 1, events: "/tmp/e" } });
+    const f1 = dormantAutoFields(
+      r,
+      [entry(1, "progress", { key: "k", verdict: "partial" })],
+      [seat],
+      now,
+    );
+    assert.deepEqual(f1.unfinished, { key: "k", retries: 0 }, harness);
+    const f2 = dormantAutoFields(
+      r,
+      [entry(1, "progress", { key: "k", verdict: "partial", due: futureDue })],
+      [seat],
+      now,
+    );
+    assert.equal(f2.due_key, "k", harness);
+    assert.equal(f2.due_at, futureDue, harness);
+  }
+
+  // due X + outgoing ask preserves due_key X and due_at
+  const withAsk = dormantAutoFields(
+    makeRun(),
+    [entry(1, "progress", { key: "X", verdict: "partial", due: futureDue }), entry(2, "ask")],
+    [seat],
+    now,
+  );
+  assert.equal(withAsk.due_key, "X");
+  assert.equal(withAsk.due_at, futureDue);
+  assert.equal(withAsk.unfinished, undefined);
+
+  // due X + partial Y keeps due_key X for X's due AND flags Y as unfinished
+  const multi = dormantAutoFields(
+    makeRun(),
+    [
+      entry(1, "progress", { key: "X", verdict: "partial", due: futureDue }),
+      entry(2, "progress", { key: "Y", verdict: "partial" }),
+    ],
+    [seat],
+    now,
+  );
+  assert.equal(multi.due_key, "X");
+  assert.equal(multi.due_at, futureDue);
+  assert.deepEqual(multi.unfinished, { key: "Y", retries: 0 });
+
+  // escalateUnfinished posts unfinished_turn_stalled to the case API
+  const posted = [];
+  const srv = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      posted.push({ url: req.url, body: JSON.parse(body || "{}") });
+      res.writeHead(201, { "content-type": "application/json" });
+      res.end(JSON.stringify({ room: "r", entry_id: 99 }));
+    });
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  try {
+    const port = srv.address().port;
+    const stalled = makeRun({
+      state: "dormant",
+      dormant: {
+        since: new Date(now).toISOString(),
+        cursor: 2,
+        unfinished: { key: "Y", retries: MAX_UNFINISHED_RETRIES },
+      },
+    });
+    const ok = await escalateUnfinished(`http://127.0.0.1:${port}`, "tok", stalled);
+    assert.equal(ok, true);
+    assert.equal(stalled.dormant.unfinished.escalated, true);
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].body.reason, "unfinished_turn_stalled");
+  } finally {
+    await new Promise((r) => srv.close(r));
+  }
+
+  // On 503/409 from API, escalateUnfinished returns false and does NOT mark escalated (#15067)
+  for (const status of [409, 503]) {
+    const errSrv = createServer((_req, res) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify({ errors: [{ rule: "transient" }] }));
+    });
+    await new Promise((r) => errSrv.listen(0, "127.0.0.1", r));
+    try {
+      const port = errSrv.address().port;
+      const stalled = makeRun({
+        state: "dormant",
+        dormant: {
+          since: new Date(now).toISOString(),
+          cursor: 2,
+          unfinished: { key: "Y", retries: MAX_UNFINISHED_RETRIES },
+        },
+      });
+      const ok = await escalateUnfinished(`http://127.0.0.1:${port}`, "tok", stalled);
+      assert.equal(ok, false, `HTTP ${status} must not escalate`);
+      assert.equal(stalled.dormant.unfinished.escalated, undefined);
+    } finally {
+      await new Promise((r) => errSrv.close(r));
+    }
+  }
+});
+
+test("savedInTrunk rejects rename when main copied old->new while keeping old (#15067)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-15067-rename-"));
+  try {
+    const g = async (...args) => {
+      const r = await git(dir, args);
+      assert.equal(r.code, 0, `${args.join(" ")}: ${r.err}`);
+      return r.out.trim();
+    };
+    await g("init", "-b", "main");
+    await g("config", "user.email", "t@example.com");
+    await g("config", "user.name", "T");
+    writeFileSync(join(dir, "old.txt"), "same content\n");
+    await g("add", "old.txt");
+    await g("commit", "-m", "base");
+    const base = await g("rev-parse", "HEAD");
+
+    // Branch renames old.txt -> new.txt (deletes old.txt)
+    await g("checkout", "-b", "work");
+    await g("mv", "old.txt", "new.txt");
+    await g("commit", "-m", "rename");
+    const head = await g("rev-parse", "HEAD");
+
+    // Main copies old.txt -> new.txt while keeping old.txt
+    await g("checkout", "main");
+    writeFileSync(join(dir, "new.txt"), "same content\n");
+    await g("add", "new.txt");
+    await g("commit", "-m", "copy");
+
+    const fakeTree = {
+      operation: "00000000-0000-4000-8000-000000000001",
+      source: dir,
+      path: dir,
+      commonDir: join(dir, ".git"),
+      baseOID: base,
+      realm: "@nks/nks-dev",
+      room: "r",
+      invite: 1,
+      state: "retained",
+    };
+    assert.equal(await savedInTrunk(fakeTree, head, git), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("sendWakeToSeat and deliverAliveWake deliver raw+text via notifications/message, ignore attaching-only doors, and seated escalateUnfinished posts idempotent said (#15067)", async () => {
+  const chunks = [];
+  const sink = new Writable({
+    write(chunk, _enc, cb) {
+      chunks.push(String(chunk));
+      cb();
+    },
+  });
+  const notifyScope = newScope("notify-probe", undefined, () => false);
+  runIn(notifyScope, () => setSessionOutput(sink));
+  const silentScope = newScope("silent-probe", undefined, () => false);
+
+  const attachingOnlyDoor = {
+    key: "k-att--931--@nks/nks-dev",
+    standingId: "seat-attaching",
+    taps: new Set(),
+    closed: false,
+    readyClients: () => 0,
+    broadcast: () => {
+      throw new Error("must not broadcast to attaching-only door");
+    },
+  };
+  const notifyDoor = {
+    key: "k-oc--931--@nks/nks-dev",
+    standingId: "seat-oc-1",
+    taps: new Set(),
+    closed: false,
+    readyClients: () => 0,
+    broadcast: () => {},
+  };
+  registerDoor(attachingOnlyDoor, silentScope);
+  registerDoor(notifyDoor, notifyScope);
+  try {
+    const rAtt = makeRun({
+      state: "dormant",
+      standing_id: "seat-attaching",
+      dormant: {
+        since: new Date().toISOString(),
+        cursor: 5,
+        unfinished: { key: "k1", retries: 0 },
+      },
+    });
+    const wake = wakeOf(rAtt, null, null, Date.now());
+    assert.ok(wake?.unfinished);
+    assert.equal(deliverAliveWake("/tmp", rAtt, rAtt.dormant, wake, null, sendWakeToSeat), false);
+    assert.equal(rAtt.dormant.unfinished.retries, 0);
+
+    const rOc = makeRun({
+      state: "dormant",
+      standing_id: "seat-oc-1",
+      dormant: {
+        since: new Date().toISOString(),
+        cursor: 5,
+        unfinished: { key: "k1", retries: 0 },
+      },
+    });
+    assert.equal(deliverAliveWake("/tmp", rOc, rOc.dormant, wake, null, sendWakeToSeat), true);
+    assert.equal(rOc.dormant.unfinished.retries, 1);
+    assert.equal(chunks.length, 1);
+    const rpc = JSON.parse(chunks[0]);
+    assert.equal(rpc.method, "notifications/message");
+    assert.equal(rpc.params.data.kind, "frame");
+    assert.equal(rpc.params.data.frame, undefined);
+    assert.match(rpc.params.data.raw, /k1/);
+    assert.equal(rpc.params.data.raw, rpc.params.data.text);
+
+    // End-to-end OpenCode channel delivery probe: notifications/message -> setupChannel.onEvent -> session.prompt
+    const { setupChannel } = await import("../opencode/channel.ts");
+    const prompts = [];
+    const ch = setupChannel(
+      {
+        session: {
+          get: async ({ sessionID }) => ({ id: sessionID }),
+          prompt: async (p) => {
+            prompts.push({ id: p.sessionID, text: p.text });
+            return {};
+          },
+        },
+        directory: "/tmp",
+      },
+      () => {},
+      () => "ses-A",
+    );
+    try {
+      ch.onEvent("ses-A", rpc.params);
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(prompts.length, 1);
+      assert.match(prompts[0].text, /k1/);
+      assert.doesNotMatch(prompts[0].text, /^\[iskron\] \?$/);
+    } finally {
+      ch.stop();
+    }
+  } finally {
+    unregisterDoor(attachingOnlyDoor);
+    unregisterDoor(notifyDoor);
+  }
+
+  let status = 503;
+  const entries = [];
+  const srv = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      const ct = String(req.headers["content-type"] ?? "");
+      if (!ct.toLowerCase().includes("application/json")) {
+        res.writeHead(415, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "unsupported_media_type" }));
+        return;
+      }
+      entries.push({ url: req.url, ct, body: JSON.parse(body || "{}") });
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: status < 300 }));
+    });
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  try {
+    const port = srv.address().port;
+    const base = `http://127.0.0.1:${port}`;
+    const r = makeRun({
+      state: "dormant",
+      standing_id: "seat-joined-1",
+      dormant: {
+        since: new Date().toISOString(),
+        cursor: 5,
+        unfinished: { key: "k-seat", retries: MAX_UNFINISHED_RETRIES },
+      },
+    });
+    const records = () => [
+      {
+        realm: r.realm,
+        karta: r.karta,
+        name: "s",
+        url: "wss://example.test/channel/ws/nks_chw_secret123",
+        statusUrl: null,
+        spawned_for: { invite: r.invite, room: r.room },
+      },
+    ];
+    assert.equal(await escalateUnfinished(base, "tok", r, records), false);
+    assert.equal(r.dormant.unfinished.escalated, undefined);
+    status = 201;
+    assert.equal(await escalateUnfinished(base, "tok", r, records), true);
+    assert.equal(r.dormant.unfinished.escalated, true);
+    assert.equal(entries.length, 2);
+    assert.equal(entries[0].body.client_id, entries[1].body.client_id);
+    assert.equal(entries[1].body.kind, "said");
+    assert.equal(entries[1].body.standing_secret, "nks_chw_secret123");
+    assert.equal(entries[1].body.from_standing_id, "seat-joined-1");
+    assert.match(entries[1].body.body, /k-seat/);
+  } finally {
+    await new Promise((r) => srv.close(r));
+  }
+});
+
+test("stepDormant server_alive refreshes expectations between tacts: future due, ask, and ok cancel stale wake (#15067)", async () => {
+  const { createServer } = await import("node:http");
+  const { Writable } = await import("node:stream");
+  const { stepDormant } = await import("../bridge/orchestra-dsh-dormant.ts");
+  const { registerDoor, unregisterDoor } = await import("../bridge/door-wake.ts");
+  const { setSessionOutput } = await import("../bridge/streams.ts");
+  const { newScope, runIn } = await import("../shared/scope.ts");
+  const { writeRuns } = await import("../bridge/orchestra-runs.ts");
+
+  const t0 = Date.now();
+  const seat = "seat-oc-alive-1";
+  const room = "00000000-0000-4000-8000-000000000077";
+  let historyEntries = [];
+  const srv = createServer((req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    res.writeHead(200, { "content-type": "application/json" });
+    if (u.pathname.endsWith(`/rooms/${room}`)) {
+      res.end(JSON.stringify({ status: "open" }));
+      return;
+    }
+    if (u.pathname.endsWith("/rooms")) {
+      res.end(JSON.stringify({ parent: room, items: [] }));
+      return;
+    }
+    const since = Number(u.searchParams.get("since") ?? "0");
+    const items = historyEntries.filter((e) => e.id > since);
+    const cursor = items.length ? items[items.length - 1].id : since;
+    res.end(JSON.stringify({ items, cursor }));
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+
+  const sent = [];
+  const sink = new Writable({
+    write(chunk, _enc, cb) {
+      sent.push(chunk.toString());
+      cb();
+    },
+  });
+  const scope = newScope("oc-refresh-probe", undefined, () => false);
+  runIn(scope, () => setSessionOutput(sink));
+  const door = {
+    key: "k-oc-refresh--931--@nks/nks-dev",
+    standingId: seat,
+    taps: new Set(),
+    closed: false,
+    readyClients: () => 0,
+    broadcast: () => {},
+  };
+  registerDoor(door, scope);
+
+  const authDir = mkdtempSync(join(tmpdir(), "iskron-15067-refresh-"));
+  const mkOcRun = (dormant) =>
+    makeRun({
+      realm: "@nks/nks-dev",
+      room,
+      invite: 1,
+      state: "dormant",
+      harness: "opencode",
+      standing_id: seat,
+      exec: { dir: authDir, session: "ses-alive", prompt_file: "" },
+      dormant: {
+        since: new Date(t0).toISOString(),
+        cursor: 10,
+        seats: [seat],
+        asks: {},
+        ...dormant,
+      },
+    });
+
+  try {
+    // Case 1: unfinished X -> attempt 1 delivered -> [11] own partial X with future due -> tact 2 does NOT wake
+    historyEntries = [
+      { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+      {
+        id: 10,
+        kind: "progress",
+        line: { key: "X", verdict: "partial" },
+        author_standing_id: seat,
+      },
+    ];
+    const r1 = mkOcRun({ unfinished: { key: "X", retries: 0 } });
+    const runs1 = { k1: r1 };
+    writeRuns(authDir, runs1);
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs1,
+      { entries: [] },
+      undefined,
+      t0,
+      undefined,
+      undefined,
+      async () => "server_alive",
+    );
+    assert.equal(sent.length, 1);
+    assert.equal(r1.dormant.unfinished.retries, 1);
+
+    const futureDue = new Date(t0 + 300_000).toISOString();
+    historyEntries.push({
+      id: 11,
+      kind: "progress",
+      line: { key: "X", verdict: "partial", due: futureDue },
+      author_standing_id: seat,
+    });
+    writeRuns(authDir, runs1);
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs1,
+      { entries: [] },
+      undefined,
+      t0 + 1000,
+      undefined,
+      undefined,
+      async () => "server_alive",
+    );
+    assert.equal(sent.length, 1, "future due must suppress attempt 2");
+    assert.equal(r1.dormant.unfinished, undefined);
+    assert.equal(r1.dormant.due_at, futureDue);
+
+    // Case 2: unfinished X -> attempt 1 delivered -> [11] own outgoing ask -> tact 2 does NOT wake
+    sent.length = 0;
+    historyEntries = [
+      { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+      {
+        id: 10,
+        kind: "progress",
+        line: { key: "X", verdict: "partial" },
+        author_standing_id: seat,
+      },
+    ];
+    const r2 = mkOcRun({ unfinished: { key: "X", retries: 0 } });
+    const runs2 = { k2: r2 };
+    writeRuns(authDir, runs2);
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs2,
+      { entries: [] },
+      undefined,
+      t0,
+      undefined,
+      undefined,
+      async () => "server_alive",
+    );
+    assert.equal(sent.length, 1);
+
+    historyEntries.push({ id: 11, kind: "ask", line: { key: "Q1" }, author_standing_id: seat });
+    writeRuns(authDir, runs2);
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs2,
+      { entries: [] },
+      undefined,
+      t0 + 1000,
+      undefined,
+      undefined,
+      async () => "server_alive",
+    );
+    assert.equal(sent.length, 1, "outgoing ask must suppress attempt 2");
+    assert.equal(r2.dormant.unfinished, undefined);
+    assert.equal(r2.dormant.asks[11], seat);
+
+    // Case 3: due in +30s at cursor=10 -> [11] own ok closes X -> tact 2 at +60s must NOT fire due alarm
+    sent.length = 0;
+    const due30 = new Date(t0 + 30_000).toISOString();
+    historyEntries = [
+      { id: 1, kind: "invite", to_karta_node_id: "k-931" },
+      {
+        id: 10,
+        kind: "progress",
+        line: { key: "X", verdict: "partial", due: due30 },
+        author_standing_id: seat,
+      },
+      { id: 11, kind: "progress", line: { key: "X", verdict: "ok" }, author_standing_id: seat },
+    ];
+    const r3 = mkOcRun({ due_at: due30, due_key: "X" });
+    const runs3 = { k3: r3 };
+    writeRuns(authDir, runs3);
+    await stepDormant(
+      authDir,
+      base,
+      "tok",
+      runs3,
+      { entries: [] },
+      undefined,
+      t0 + 60_000,
+      undefined,
+      undefined,
+      async () => "server_alive",
+    );
+    assert.equal(sent.length, 0, "ok closing key X must cancel due alarm");
+  } finally {
+    unregisterDoor(door);
+    rmSync(authDir, { recursive: true, force: true });
+    await new Promise((r) => srv.close(r));
+  }
+});

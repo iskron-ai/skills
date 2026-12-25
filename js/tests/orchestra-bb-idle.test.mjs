@@ -70,7 +70,11 @@ async function raised(t, env = {}) {
     entry(2, "joined", { author_standing_id: seat.standing, in_reply_to: 1 }),
     entry(3, "progress", {
       author_standing_id: seat.standing,
-      line: { key: "probe", verdict: "partial" },
+      line: {
+        key: "probe",
+        verdict: "partial",
+        due: new Date(Date.now() + 60 * 60_000).toISOString(),
+      },
       payload: { verdict: "partial" },
     }),
   ];

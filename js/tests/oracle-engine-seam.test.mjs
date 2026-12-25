@@ -196,6 +196,8 @@ test("extractMemoryHookDialogue does not suppress session_end when the only iskr
 });
 
 test("localOracleReply passes tier=person only for root mind with this turn's person mark, never from provenance text, surfaces assert failure without marking pending turn, and sanitizes showRefs=false on every path (#13312, #13536, #13537)", async (t) => {
+  if (process.env.ISKRON_BUILT_DIR)
+    return t.skip("dev-only local oracle delegation is stripped in release build (#14980)");
   const dir = mkdtempSync(join(tmpdir(), "oracle-seam-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, ".iskron.yaml"), "graph: r5\nholon: 1506\nagent_role: 931\n");

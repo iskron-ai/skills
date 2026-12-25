@@ -101,7 +101,11 @@ test("entry: a said still waiting for its body before the seat's partial wakes o
   const pending = entry(902, "said", { to_standing_id: SEAT, body_pending: true });
   const partial = entry(903, "progress", {
     author_standing_id: SEAT,
-    line: { key: "share", verdict: "partial" },
+    line: {
+      key: "share",
+      verdict: "partial",
+      due: new Date(Date.now() + 60 * 60_000).toISOString(),
+    },
   });
   const api = await caseApi(t, [
     entry(900, "invite", { to_karta_node_id: KARTA }),

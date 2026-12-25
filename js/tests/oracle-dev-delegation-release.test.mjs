@@ -243,6 +243,8 @@ test("release build strips ModelPort, slot resolution, and all local oracle-engi
 });
 
 test("dev build has zero client ModelPort/slots and runs thin dev delegation via runLocalOracle, createModelPort, or refuses missing ModelPort (#14980)", async (t) => {
+  if (process.env.ISKRON_BUILT_DIR)
+    return t.skip("dev-only local oracle delegation is stripped in release build (#14980)");
   const devCode = readFileSync(FILE, "utf8");
   for (const forbidden of FORBIDDEN_IN_DEV) {
     assert.equal(
