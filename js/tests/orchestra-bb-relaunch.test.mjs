@@ -6,6 +6,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { pauseModel } from "../shared/provider-limit.ts";
 import { bb, CALL } from "./bb-raise-kit.mjs";
 import { invite, REALM } from "./dsh-kit.mjs";
 import { coverOf } from "./orchestra-raise-kit.mjs";
@@ -56,6 +57,7 @@ test("bb repeat: a list that moved between its pages is unread, not a missing th
   const o = await failed(t, { how: "lost" });
   // 200 newer threads fill the first page; 60 of them leave, and ours slips into the read part.
   o.set({ others: 210, list: "moving" });
+  pauseModel(o.dir, o.run(1).model);
   assert.match((await o.step()).out, /invite 1: bb_threads_unreadable, retry/);
   assert.equal(o.spawns().length, 1);
   o.set({ list: undefined });
