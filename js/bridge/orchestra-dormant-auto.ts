@@ -92,12 +92,14 @@ export function dormantAutoFields(
 export async function escalateUnfinished(base: string, token: string, r: Run): Promise<boolean> {
   const u = r.dormant?.unfinished;
   if (!r.dormant || !u || u.escalated || u.retries < MAX_UNFINISHED_RETRIES) return false;
+  // Never call invites/refuse on a seated run (it cancels the take); only for unseated runs,
+  // and only mark escalated once the API confirms told/already (never on 409/503/unreached, #15067).
+  if (!r.standing_id && base && token) {
+    const got = await refuseCall(base, token)(r.realm, r.room, r.invite, "unfinished_turn_stalled");
+    if (got.fate !== "told") return false;
+  }
   r.dormant = { ...r.dormant, unfinished: { ...u, escalated: true } };
   r.why = "unfinished_turn_stalled";
-  if (base && token)
-    await refuseCall(base, token)(r.realm, r.room, r.invite, "unfinished_turn_stalled").catch(
-      () => {},
-    );
   return true;
 }
 

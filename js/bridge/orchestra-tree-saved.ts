@@ -7,9 +7,9 @@ const OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 /** The trunk refs a tree's commits may already live in. */
 const TRUNKS = ["refs/remotes/origin/main", "refs/heads/main"];
 
-/** HEAD is an ancestor of a trunk, or every path changed since merge-base matches trunk byte-for-byte
- * (squash-merged PR, #15067). A merge commit bringing an extra file absent from trunk fails the diff
- * check and keeps the tree safely. */
+/** HEAD is an ancestor of a trunk, or every path changed since merge-base (--no-renames) matches
+ * trunk byte-for-byte (--literal-pathspecs, #15067). A rename whose old path still exists in trunk,
+ * or a merge commit bringing an extra file absent from trunk, fails the diff and keeps the tree. */
 async function squashedInTrunk(
   tree: RunTree,
   head: string,
@@ -18,11 +18,31 @@ async function squashedInTrunk(
 ): Promise<boolean> {
   const mb = await execute(tree.path, ["merge-base", trunk, head]);
   if (mb.code !== 0 || !OID.test(mb.out.trim())) return false;
-  const changed = await execute(tree.path, ["diff", "--name-only", "-z", mb.out.trim(), head]);
+  const base = mb.out.trim();
+  const changed = await execute(tree.path, [
+    "--literal-pathspecs",
+    "diff",
+    "--no-renames",
+    "--name-only",
+    "-z",
+    base,
+    head,
+  ]);
   if (changed.code !== 0) return false;
+  if (!changed.out) return false;
+  if (!changed.out.endsWith("\0")) return false;
   const paths = changed.out.split("\0").filter(Boolean);
-  if (!paths.length) return true;
-  const same = await execute(tree.path, ["diff", "--quiet", trunk, head, "--", ...paths]);
+  if (!paths.length) return false;
+  const same = await execute(tree.path, [
+    "--literal-pathspecs",
+    "diff",
+    "--no-renames",
+    "--quiet",
+    trunk,
+    head,
+    "--",
+    ...paths,
+  ]);
   return same.code === 0;
 }
 

@@ -26,7 +26,9 @@ import {
   writeRuns,
 } from "../bridge/orchestra-runs.ts";
 import { runsDirty } from "../bridge/orchestra-runs-delta.ts";
+import { git } from "../bridge/orchestra-tree-check.ts";
 import { recheckDue } from "../bridge/orchestra-tree-recheck.ts";
+import { savedInTrunk } from "../bridge/orchestra-tree-saved.ts";
 import {
   MAX_UNFINISHED_RETRIES,
   wakeBrief,
@@ -406,5 +408,75 @@ test("dormantAutoFields covers dsh/pi/claude/codex/agy, preserves due key with a
     assert.equal(posted[0].body.reason, "unfinished_turn_stalled");
   } finally {
     await new Promise((r) => srv.close(r));
+  }
+
+  // On 503/409 from API, escalateUnfinished returns false and does NOT mark escalated (#15067)
+  for (const status of [409, 503]) {
+    const errSrv = createServer((_req, res) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify({ errors: [{ rule: "transient" }] }));
+    });
+    await new Promise((r) => errSrv.listen(0, "127.0.0.1", r));
+    try {
+      const port = errSrv.address().port;
+      const stalled = makeRun({
+        state: "dormant",
+        dormant: {
+          since: new Date(now).toISOString(),
+          cursor: 2,
+          unfinished: { key: "Y", retries: MAX_UNFINISHED_RETRIES },
+        },
+      });
+      const ok = await escalateUnfinished(`http://127.0.0.1:${port}`, "tok", stalled);
+      assert.equal(ok, false, `HTTP ${status} must not escalate`);
+      assert.equal(stalled.dormant.unfinished.escalated, undefined);
+    } finally {
+      await new Promise((r) => errSrv.close(r));
+    }
+  }
+});
+
+test("savedInTrunk rejects rename when main copied old->new while keeping old (#15067)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-15067-rename-"));
+  try {
+    const g = async (...args) => {
+      const r = await git(dir, args);
+      assert.equal(r.code, 0, `${args.join(" ")}: ${r.err}`);
+      return r.out.trim();
+    };
+    await g("init", "-b", "main");
+    await g("config", "user.email", "t@example.com");
+    await g("config", "user.name", "T");
+    writeFileSync(join(dir, "old.txt"), "same content\n");
+    await g("add", "old.txt");
+    await g("commit", "-m", "base");
+    const base = await g("rev-parse", "HEAD");
+
+    // Branch renames old.txt -> new.txt (deletes old.txt)
+    await g("checkout", "-b", "work");
+    await g("mv", "old.txt", "new.txt");
+    await g("commit", "-m", "rename");
+    const head = await g("rev-parse", "HEAD");
+
+    // Main copies old.txt -> new.txt while keeping old.txt
+    await g("checkout", "main");
+    writeFileSync(join(dir, "new.txt"), "same content\n");
+    await g("add", "new.txt");
+    await g("commit", "-m", "copy");
+
+    const fakeTree = {
+      operation: "00000000-0000-4000-8000-000000000001",
+      source: dir,
+      path: dir,
+      commonDir: join(dir, ".git"),
+      baseOID: base,
+      realm: "@nks/nks-dev",
+      room: "r",
+      invite: 1,
+      state: "retained",
+    };
+    assert.equal(await savedInTrunk(fakeTree, head, git), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

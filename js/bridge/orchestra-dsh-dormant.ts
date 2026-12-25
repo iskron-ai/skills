@@ -366,6 +366,7 @@ async function stepSleeps(
         // The entry of the call's own case, or none when a child case's word woke it: the call's
         // cursor then stands (#14776).
         const why = await oc(r, wakeN, passOn(sleep, r));
+        if (why === "continued") r.dormant = auto.applyAutoWake(r.dormant ?? sleep, wake, wakeN);
         // Told: the live server's plugin carries the word, the raised continuation goes to it.
         if (wake.child && (why === "continued" || why === "server_alive")) childTold(r, wake.child);
         if (why.startsWith("server_")) continue;
