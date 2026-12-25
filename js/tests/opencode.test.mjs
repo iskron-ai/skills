@@ -170,6 +170,19 @@ const rewrite = (path, text) => {
   renameSync(`${path}.next`, path);
 };
 
+const mixedCatalog = ["orient", "channel", "look", "case", "oracle", "collab"].map((name) => ({
+  name: "iskron_" + name,
+  description: name,
+  inputSchema: { type: "object" },
+}));
+function seedMixedCatalog() {
+  const dir = process.env.ISKRON_BRIDGE_AUTH_DIR;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "opencode-tools.json"),
+    JSON.stringify({ catalogVersion: 2, tools: mixedCatalog }),
+  );
+}
 const BRIDGE_TOOLS = ["iskron_bridge", "iskron_channel", "iskron_orient"];
 const names = (rec) => [...rec.tools().keys()].sort();
 const serverTools = (rec) => until(() => names(rec).length === 3, "the server's tools", 8000);
@@ -482,14 +495,18 @@ test("no bridge on the machine: no tools, and the plugin says where it looked", 
 
 test("a bridge stuck in someone's browser: tools come from the last list at once, a call waits for it", async () => {
   // First a good run to leave a tools list behind.
-  const ok = bridgeEnv("cache-fill");
+  const ok = bridgeEnv("cache-fill", { FB_TOOLS: JSON.stringify(mixedCatalog) });
   const filled = await plugin(ok.env);
-  await serverTools(filled);
+  await until(() => filled.tools().has("iskron_collab"), "mixed catalog");
   await filled.stop();
   const b = bridgeEnv("cache-use", { FB_MODE: "mute" });
   const rec = await plugin(b.env);
   try {
-    assert.deepEqual(names(rec), BRIDGE_TOOLS, "setup must not wait for the bridge");
+    assert.deepEqual(
+      names(rec),
+      ["iskron_bridge", ...mixedCatalog.map((t) => t.name)].sort(),
+      "setup must not wait for the bridge",
+    );
     assert.match(rec.said(), /из прошлого списка/);
     // The call must not answer before the bridge does — here, never.
     const call = rec.call("iskron_orient", {}, "s-2");
@@ -632,6 +649,7 @@ test("once the network is back, the tools come right after the handshake that su
 // A bridge that died is replaced at once, not after the retry pause: meanwhile the
 // dead one would be the spare a new session gets, and its first call would fail.
 test("a spare bridge that died is replaced at once: the next session's call goes through a live bridge", async () => {
+  seedMixedCatalog();
   const once = join(SANDBOX, "die-once.flag");
   writeFileSync(once, "");
   const b = bridgeEnv("die-once", { FB_DIE_ONCE: once, ISKRON_MCP_AUTH_POLL_MS: 5000 });
@@ -863,6 +881,7 @@ test("a code past its end: the plugin asks again and tells the fresh page", asyn
 });
 
 test("a last list and no grant: tools come from the list, a call refuses with the address instead of hanging, and passes after the login", async () => {
+  seedMixedCatalog();
   const authed = join(SANDBOX, "cached-login.authed");
   const b = bridgeEnv("cached-login", {
     FB_MODE: "auth",
@@ -9593,10 +9612,10 @@ test("a child's held place in the loss marker is flagged and never hints the roo
       { session: "root", dir: "/work/same", key: "root--2816--nks-dev", child: false },
     ],
   );
+  writeFileSync(calls, "");
   const second = await plugin(b.env, { keepMarker: true, sessions });
   try {
     await until(() => second.tools().has("iskron_orient"), "the tools", 8000);
-    writeFileSync(calls, "");
     await second.call("iskron_orient", {}, "root");
     const sent = readFileSync(calls, "utf8")
       .trim()

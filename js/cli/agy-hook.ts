@@ -227,10 +227,10 @@ async function main(): Promise<void> {
                   .filter(Boolean),
               )
             : null;
-        const narrow = Boolean(capSet?.has("oracle") && !capSet.has("graph"));
-        const hasSec = Boolean(capSet?.has("collab") || capSet?.has("secretary"));
+        const mediated = capSet?.has("oracle") ?? !rawCaps;
+        const hasSec = !rawCaps || Boolean(capSet?.has("collab") || capSet?.has("secretary"));
         const w = wordsIn(AGY_COMPACT_BARE, cover.lang);
-        msgs = [narrow ? w.bareNarrow(hasSec) : w.bare()];
+        msgs = [mediated ? w.bareNarrow(hasSec) : w.bare()];
       }
       if (msgs.length) return void out({ injectSteps: sysSteps(msgs), terminationBehavior: "" });
       return void out(fallback);

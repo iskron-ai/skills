@@ -110,7 +110,7 @@ export function createRites(
       if (session.trim()) latchSessionCapabilities(session, devCaps ?? "raw", resolveAuthDir?.());
       const capSet = parseCapSet(devCaps);
       const start = c?.cover.on.has("start")
-        ? isMediatorCaps(devCaps)
+        ? c.cover.holon && c.cover.role && isMediatorCaps(devCaps)
           ? wordsIn(ORACLE_WORDS, c.cover.lang).oracleStart({
               graph: c.cover.graph,
               holon: c.cover.holon,

@@ -107,7 +107,9 @@ export function handleAgyHook(
                 seatName: place?.name,
                 hasSecretary: useSecretary,
                 hasOracle: true,
-              }),
+              }) +
+                " " +
+                words(COMPACTION).agyTail(),
             ],
           };
         }

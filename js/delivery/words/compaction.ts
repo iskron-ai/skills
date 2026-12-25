@@ -27,11 +27,11 @@ const role = (karta: string, none: string): string => {
 const BARE_RU =
   "Искрон: контекст сжат. До работы загрузи iskron и названные им скиллы роли; факты-основания сводки перечитай в графе через recall.";
 const AGY_TAIL_RU =
-  "В Antigravity сводка ссылается на transcript.jsonl — за основаниями решений, планами и историей работы иди в граф (recall, iskron_look, iskron_history) и дела (iskron_case), а не в transcript.jsonl.";
+  "В Antigravity сводка ссылается на transcript.jsonl — за основаниями решений, планами и историей работы иди к Оракулу и Секретарю, а не в transcript.jsonl.";
 const BARE_EN =
   "Iskron: the context was compacted. Before the first substantive move load the door (the iskron skill) and the role's skills — the door names them; only those, not all the earlier ones. The summary is a pointer, not the record: a decision, ground or fact from it you lean on — read it in the graph again (the recall skill).";
 const AGY_TAIL_EN =
-  "In Antigravity the summary points to transcript.jsonl — recover decision grounds, plans, and work history from the graph (recall, iskron_look, iskron_history) and cases (iskron_case), not from transcript.jsonl.";
+  "In Antigravity the summary points to transcript.jsonl — recover decision grounds, plans, and work history via the oracle and secretary, not from transcript.jsonl.";
 
 export interface AgyCompactBareWords {
   bare: () => string;
@@ -42,12 +42,12 @@ export const AGY_COMPACT_BARE: Readonly<Record<Lang, AgyCompactBareWords>> = {
   ru: {
     bare: () => `${BARE_RU} ${AGY_TAIL_RU}`,
     bareNarrow: (hasSecretary) =>
-      `Искрон (узкий режим): контекст сжат. Загрузи \`oracle\` и \`work\`${hasSecretary ? " (и `collab`)" : ""}, вызови iskron_stand(realm=<свой граф>, context_restored=true). В Antigravity сводка ссылается на transcript.jsonl — за основаниями решений, планами и историей работы иди через iskron_oracle${hasSecretary ? " и iskron_collab" : ""}, а не в transcript.jsonl.`,
+      `Искрон: контекст сжат. Загрузи \`oracle\` и \`work\`${hasSecretary ? " (и `collab`)" : ""}, вызови iskron_stand(realm=<свой граф>, context_restored=true). В Antigravity сводка ссылается на transcript.jsonl — за основаниями решений, планами и историей работы иди через iskron_oracle${hasSecretary ? " и iskron_collab" : ""}, а не в transcript.jsonl.`,
   },
   en: {
     bare: () => `${BARE_EN} ${AGY_TAIL_EN}`,
     bareNarrow: (hasSecretary) =>
-      `Iskron (narrow mode): context was compacted. Load \`oracle\` and \`work\`${hasSecretary ? " (and `collab`)" : ""} and call iskron_stand(realm=<your graph>, context_restored=true). In Antigravity the summary points to transcript.jsonl — recover decision grounds, plans, and work history via iskron_oracle${hasSecretary ? " and iskron_collab" : ""}, not from transcript.jsonl.`,
+      `Iskron: context was compacted. Load \`oracle\` and \`work\`${hasSecretary ? " (and `collab`)" : ""} and call iskron_stand(realm=<your graph>, context_restored=true). In Antigravity the summary points to transcript.jsonl — recover decision grounds, plans, and work history via iskron_oracle${hasSecretary ? " and iskron_collab" : ""}, not from transcript.jsonl.`,
   },
 };
 

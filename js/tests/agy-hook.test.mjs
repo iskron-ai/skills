@@ -1314,7 +1314,7 @@ test("PreInvocation after CHECKPOINT arms X-Context-Restored: 1 once, resets giv
   const sysMsg = pre1.injectSteps[0]?.systemMessage?.systemMessage ?? "";
   assert.match(sysMsg, /#931/);
   assert.match(sysMsg, /agy-compact-seat/);
-  assert.match(sysMsg, /recall/);
+  assert.match(sysMsg, /oracle.*collab/);
   assert.match(sysMsg, /не в transcript\.jsonl|not from transcript\.jsonl/);
 
   // Follow-up PreInvocation in the same turn (invocationNum=1) without a new CHECKPOINT stays silent.

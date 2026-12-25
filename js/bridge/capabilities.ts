@@ -62,7 +62,7 @@ export const hasSettings = (): boolean =>
 export const hasOracle = (): boolean =>
   mixed() || Boolean(CFG.capabilities?.has("oracle") || CFG.tools?.has(tool("oracle")));
 
-/** A secretary-only surface uses server screening. A mixed seat retains all frames (#15084). */
+/** Frame hints name the secretary only when direct coordination is hidden (#15084). */
 export function collabOnly(): boolean {
   const shows = (name: string) =>
     downstreamCapabilityAllows(name) && (CFG.tools?.has(name) ?? true);
