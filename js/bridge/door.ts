@@ -257,24 +257,30 @@ export class Door {
   }
   /** Connected local clients past the initial attach gate (#15067). */
   readyClients = (): number => [...this.clients].filter((c) => !this.attaching.has(c)).length;
-  broadcast(ev: ChannelEvent): void {
-    const out = stampHints(ev); // a wake: the hints still open (hints.ts), stamped once
+  private notifyTaps(out: ChannelEvent): void {
     for (const tap of this.taps) {
       try {
         tap(out);
       } catch {}
     }
+  }
+  broadcast(ev: ChannelEvent): void {
+    const out = stampHints(ev); // a wake: the hints still open (hints.ts), stamped once
+    // BB decides whether to send the terminal word after failed writers leave (#15184).
+    if (ev.kind !== "stopped") this.notifyTaps(out);
     for (const c of this.clients) {
       // A client waiting for its ring gets a frame with it — only a hello reaches here while the gate
       // is closed, and the ring holds it; what the gate holds comes after the ring (ordergate.ts).
       if (ev.kind === "frame" && this.attaching.has(c)) continue;
       try {
+        if (ev.kind === "stopped" && (c.destroyed || c.writableEnded)) throw new Error("closed");
         c.write(JSON.stringify(out) + "\n");
       } catch {
         this.clients.delete(c);
         for (const fn of this.onGone) fn();
       }
     }
+    if (ev.kind === "stopped") this.notifyTaps(out);
   }
   /** A new listener gets only undelivered frames, then joins live delivery. */
   replay(put: (ev: ChannelEvent) => void, attached?: (buffered: number) => void): void {
