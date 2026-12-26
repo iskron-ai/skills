@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.45.0](https://github.com/iskron-ai/skills/compare/v8.44.0...v8.45.0) (2026-12-26)
+
+
+### Features
+
+* bind Oracle evidence to the current turn and verify delegated mind targets ([#1194](https://github.com/iskron-ai/skills/issues/1194)) ([08ad984](https://github.com/iskron-ai/skills/commit/08ad984e9a673b117334e31e9b71700def8a1e49))
+* report local harness readiness and model pauses on live invite reads ([#1195](https://github.com/iskron-ai/skills/issues/1195)) ([e05d3a7](https://github.com/iskron-ai/skills/commit/e05d3a72796a6a2e957a3a141cbbfa4140598283))
+* teach skills through oracle and collab with a stable mixed catalog ([#1191](https://github.com/iskron-ai/skills/issues/1191)) ([d85ff60](https://github.com/iskron-ai/skills/commit/d85ff6085bc2aca2f73be74aab34a54c724b0844))
+
+
+### Bug Fixes
+
+* allow mediated foreman and autonomous methods in the single-door layout ([#1193](https://github.com/iskron-ai/skills/issues/1193)) ([202895c](https://github.com/iskron-ai/skills/commit/202895c95b649086144976ca56273e47f110397e))
+* **opencode:** report provider rate limits and pause wakes and launches ([e2cf11b](https://github.com/iskron-ai/skills/commit/e2cf11b0c33ebe75b843c78a67a1844e55bb7150))
+
 ## [8.44.0](https://github.com/iskron-ai/skills/compare/v8.43.0...v8.44.0) (2026-12-25)
 
 
