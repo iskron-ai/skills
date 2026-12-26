@@ -7,14 +7,62 @@ import { test } from "node:test";
 
 import { ROLES } from "../delivery/roles.ts";
 import { readCache, writeCache } from "../opencode/bridge-io.ts";
-import { devOracleCapabilities } from "../shared/dev-oracle.ts";
+import { devOracleCapabilities, setDevOracleMode } from "../shared/dev-oracle.ts";
+import { evaluateLifecycleHook } from "../shared/lifecycle-hook.ts";
 import { touchesHiddenSkill } from "../shared/mediator-lifecycle.ts";
+
+test("first bound start and compact teach both mediators before the account cache exists", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "first-mixed-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  writeFileSync(join(cwd, ".iskron.yaml"), "graph: @test/demo\nholon: 42\nagent_role: 7\n");
+  for (const harness of ["claude-code", "codex", "antigravity"]) {
+    const word = (source, capabilities) =>
+      evaluateLifecycleHook(
+        { cwd, harness, event: "SessionStart", source, session_id: harness, capabilities },
+        { authDir: cwd },
+      ).messages?.join("\n") ?? "";
+    assert.match(word("startup"), /oracle.*work.*collab/);
+    const text = word("compact");
+    assert.match(text, /iskron_oracle/);
+    assert.match(text, /iskron_collab/);
+    assert.doesNotMatch(word("startup", "raw"), /iskron_oracle/);
+    assert.doesNotMatch(word("compact"), /iskron_oracle/);
+  }
+});
+
+for (const mode of ["folder", "global", "classic"]) {
+  test(`bound hooks respect explicit off on fresh sessions (${mode})`, (t) => {
+    const cwd = mkdtempSync(join(tmpdir(), "bound-off-"));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    writeFileSync(join(cwd, ".iskron.yaml"), "graph: @test/demo\nholon: 42\nagent_role: 7\n");
+    if (mode === "classic") {
+      writeFileSync(join(cwd, "server-flow-mode.json"), JSON.stringify({ flow_mode: mode }));
+      const { messages } = evaluateLifecycleHook(
+        { cwd, harness: "claude-code", event: "SessionStart", source: "compact", session_id: mode },
+        { authDir: cwd },
+      );
+      assert.match(messages?.join("\n") ?? "", /iskron_oracle/);
+      assert.match(messages?.join("\n") ?? "", /iskron_collab/);
+    }
+    setDevOracleMode("off", { dir: cwd, authDir: cwd, global: mode === "global" });
+    for (const source of ["startup", "compact"]) {
+      const { messages } = evaluateLifecycleHook(
+        { cwd, harness: "claude-code", event: "SessionStart", source, session_id: source },
+        { authDir: cwd },
+      );
+      assert.doesNotMatch(messages?.join("\n") ?? "", /iskron_oracle|iskron_collab/);
+    }
+  });
+}
 
 test("the operational roles start with mediators, without teaching raw calls", () => {
   for (const role of ROLES)
     for (const lang of ["ru", "en"]) {
       const body = role.body[lang];
       assert.match(body, /iskron_oracle/, role.name);
+      assert.match(body, /iskron\/references\/direct\.md/, role.name);
+      if (["reader", "recaller"].includes(role.name)) assert.doesNotMatch(body, /slice:companion/);
+      if (role.name === "reviewer") assert.match(body, /graph-gap/);
       if (!["reader", "recaller", "oracle-architect"].includes(role.name))
         assert.match(body, /iskron_collab/, role.name);
       assert.doesNotMatch(

@@ -45,7 +45,7 @@ function hold(auth, rec) {
   writeFileSync(join(auth, "standings", `r${n++}.hold`), JSON.stringify(full));
 }
 
-function hook(s, source, lang = "ru") {
+function hook(s, source, lang = "ru", overrides = {}) {
   return spawnSync(COMMAND, {
     shell: true,
     input: JSON.stringify({
@@ -63,6 +63,7 @@ function hook(s, source, lang = "ru") {
       ISKRON_BRIDGE_LANG: lang,
       ISKRON_BRIDGE_AUTH_DIR: s.auth,
       CLAUDE_PROJECT_DIR: "",
+      ...overrides,
     },
     encoding: "utf8",
     timeout: 5000,
@@ -75,6 +76,17 @@ const ok = (r) => {
   assert.equal(r.stdout.trimEnd().split("\n").length, 1, r.stdout);
   return r.stdout;
 };
+
+test("compact hook: a bound client with an explicit server still teaches both mediators unless disabled", (t) => {
+  const s = lay(t);
+  writeFileSync(join(s.cwd, ".iskron.yaml"), "graph: @tester/work\nholon: 42\nagent_role: 7\n");
+  const env = { ISKRON_BRIDGE_URL: "https://example.invalid/mcp" };
+  const out = ok(hook(s, "compact", "ru", env));
+  assert.match(out, /iskron_oracle/);
+  assert.match(out, /iskron_collab/);
+  const off = ok(hook(s, "compact", "ru", { ...env, ISKRON_DEV_ORACLE: "0" }));
+  assert.doesNotMatch(off, /iskron_oracle/);
+});
 
 test("compact hook: one seat for the directory — role, seat, door and recall", (t) => {
   const s = lay(t);

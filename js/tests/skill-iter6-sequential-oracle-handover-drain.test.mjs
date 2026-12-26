@@ -283,7 +283,7 @@ test("#13219 & #13260: sequential 1-call-per-turn oracle discipline, restored to
     const md = skill(n);
     assert.doesNotMatch(md, /параллельно\s+или\s+последовательно|в\s+том\s+числе\s+параллельно/i);
     const oneCallRe =
-      /не\s+более\s+одного\s+последовательного\s+вызова\s+`?iskron_oracle`?\s+за\s+ход|без\s+параллельного\s+веера/i;
+      /следующий вызов `iskron_oracle` делай только после чтения всего предыдущего ответа/i;
     if (n === "oracle") assert.match(md, oneCallRe);
     else
       assert.doesNotMatch(
