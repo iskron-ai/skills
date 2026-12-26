@@ -6,17 +6,18 @@
 // 3. An unseated BB run whose turn ends cleanly while a seat is active in the open case is marked
 //    ambiguity (bb_unseated_case_active) and never archives its thread or deletes its worktree.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { claimResult } from "../bridge/claimdelivery.ts";
 import { readArgs, setConfig } from "../bridge/config.ts";
 import { observeExec } from "../bridge/exec-exit.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 import { launchBasis, runWorktreeForBasis } from "../bridge/spawned-for.ts";
-import { ORCHESTRA } from "../delivery/index.ts";
+import { ORCHESTRA, serverProtocol } from "../delivery/index.ts";
 import { newScope, runIn } from "../shared/scope.ts";
 import { bb, CALL } from "./bb-raise-kit.mjs";
 import { invite } from "./dsh-kit.mjs";
@@ -238,4 +239,43 @@ test("#14982: unseated BB clean exit with active joined seat in open case keeps 
   assert.equal(after.why, "bb_unseated_case_active");
   assert.equal(after.bb?.archived, undefined, "live thread must not be archived");
   assert.equal(after.tree?.state, "ready", "live worktree must not be removed");
+
+  // Another seat took the invite. A terminal refusal for this exact thread distinguishes
+  // the losing launch from the unlinked winner (#15196).
+  const bin = join(box, "bb");
+  writeFileSync(bin, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const runs = readRuns(authDir);
+  runs[key].bb.bin = bin;
+  writeRuns(authDir, runs);
+  const reject = (thread, status) =>
+    runIn(
+      newScope(
+        "s",
+        { cwd: box, env: { BB_THREAD_ID: thread }, pid: process.pid, path: "" },
+        () => true,
+      ),
+      () => {
+        setConfig(readArgs(["--auth-dir", authDir]));
+        claimResult(
+          { action: "register", realm: "@nks/nks-dev", spawned_for: { invite: 5, room: ROOM } },
+          {
+            result: {
+              isError: true,
+              content: [],
+              _meta: { [serverProtocol.refusal]: { status, rule: "spawned_for_unknown" } },
+            },
+          },
+        );
+      },
+    );
+  reject("thr_other", 422);
+  reject("thr_codex_live", 503);
+  await observeExec(authDir, base, "tok");
+  assert.equal(readRuns(authDir)[key].state, "ambiguity");
+  reject("thr_codex_live", 422);
+  await observeExec(authDir, base, "tok");
+  const ended = readRuns(authDir)[key];
+  assert.equal(ended.state, "ended");
+  assert.ok(ended.bb.archived);
+  assert.equal(ended.tree.state, "retained", "unverified tree protected");
 });

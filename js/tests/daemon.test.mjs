@@ -31,7 +31,7 @@ import { seamSocketPath } from "../shared/seam-entrance.ts";
 import { socketPathOf } from "../shared/standings.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { pastRelease, startFakeNks } from "./fake-nks.mjs";
-import { publishedBytes, VERSION } from "./skill-release.mjs";
+import { published, publishedBytes, releaseSource, VERSION } from "./skill-release.mjs";
 import { status } from "./status-kit.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
@@ -837,6 +837,7 @@ async function updatableDaemon(dir, extra = {}) {
   await waitFor("the daemon to put itself home", () => existsSync(homeCopy));
   await source.stop();
   return {
+    homeCopy,
     // rise — через сколько мс преемник встанет: окно смены, в котором места ни у кого.
     bump(rise = 0) {
       const v99 = readFileSync(BRIDGE, "utf8").replace(
@@ -856,6 +857,35 @@ async function updatableDaemon(dir, extra = {}) {
     },
   };
 }
+test("daemon adopts a recorded equal-version release over a candidate", async () => {
+  await withFake(async ({ dir }) => {
+    const d = await updatableDaemon(dir);
+    try {
+      const release = `${RELEASE_TEXT}\n// final\n`;
+      const home = dirname(dirname(d.homeCopy));
+      const source = await releaseSource([published(VERSION, release)]);
+      try {
+        const updater = spawn(NODE, [BRIDGE, "update", "--auth-dir", dir], {
+          env: {
+            ...process.env,
+            HOME: home,
+            USERPROFILE: home,
+            ...source.env,
+            ISKRON_BRIDGE_NO_UPDATE: "",
+          },
+          stdio: "ignore",
+        });
+        assert.equal(await new Promise((resolve) => updater.once("exit", resolve)), 0);
+        assert.ok(readFileSync(d.homeCopy, "utf8") === release);
+        await waitFor("successor of the same version", () => daemonPids(dir).length === 2, 10_000);
+      } finally {
+        await source.stop();
+      }
+    } finally {
+      d.cleanup();
+    }
+  });
+});
 const write = (x, name) =>
   x.request("tools/call", { name: "iskron_add_phenomenon", arguments: { realm: "nks-dev", name } });
 // Место рядом возвращается с основным по своей записи держания (#7602); без записи — теряется.
@@ -956,6 +986,30 @@ const endBridge = (b) =>
     b.proc.once("exit", r);
     b.proc.stdin.end();
   });
+
+test("SIGTERM pauses a satellite whose thin bridge lives", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    await fake.control({ places: [{ karta: "931", name: SAT_CALLER, listening: true }] });
+    const s = bridge({}, ["--satellite"]);
+    await handshake(s);
+    const r = await stand(s, { ...satStand, realm: "@nks/nks-dev" });
+    assert.ok(!r.result?.isError, textOf(r));
+    await caseJoin(s, "№44");
+    const first = daemonPids(dir)[0];
+    process.kill(first, "SIGTERM");
+    await waitFor("old daemon gone", () => !alive(first), 30_000);
+    assert.deepEqual(endEventsOf(fake), []);
+    assert.deepEqual(caseLeaves(fake), []);
+    const w = await write(s, "after-term");
+    assert.ok(w.result && !w.result.isError, JSON.stringify(w));
+    assert.equal(fake.state.counts.unattributed, 0);
+    assert.ok(fake.state.places.has(SAT_SEAT));
+    await endBridge(s);
+    await waitFor("the satellite ends", () => endEventsOf(fake).length > 0, 10_000);
+    assert.deepEqual(endEventsOf(fake), ["subagent_ended"]);
+    assert.deepEqual(caseLeaves(fake), ["№44"]);
+  });
+});
 
 test("a planned daemon change pauses a satellite whose bridge lives: its place and case stay and come back on the successor", async () => {
   await withFake(async ({ fake, dir, bridge }) => {

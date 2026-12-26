@@ -175,7 +175,11 @@ for (const mode of ["stop", "attaching", "no-client"]) {
       if (mode === "stop") {
         assert.deepEqual(received, []);
         door.broadcast({ kind: "stopped", key, text: "terminal" });
-        assert.equal(queued.filter((item) => item.terminal).length, 1);
+        assert.deepEqual(
+          received.map((ev) => ev.kind),
+          ["stopped"],
+        );
+        assert.equal(queued.filter((item) => item.terminal).length, 0);
         return;
       }
       if (sock) {
