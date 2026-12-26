@@ -71,7 +71,8 @@ function flagOf(argv, name) {
 }
 
 /** Every runtime a thread ever had, as pairs beside the state: a tell starts another one and the
- * state keeps only the latest pid (#14902). */
+ * state keeps only the latest pid (#14902). After the state is saved: ps is slow on a busy machine,
+ * and the runtime rewrites that state meanwhile. */
 function logRuntime(thread, pid) {
   if (stateFile)
     appendFileSync(`${stateFile}.procs`, JSON.stringify({ thread, pid, born: bornOf(pid) }) + "\n");
@@ -297,7 +298,6 @@ if (argv[0] === "--worker") {
     },
   );
   worker.unref();
-  logRuntime(id, worker.pid);
   const state = loadState();
   const thread = {
     id,
@@ -322,6 +322,7 @@ if (argv[0] === "--worker") {
   };
   state.threads[id] = thread;
   saveState(state);
+  logRuntime(id, worker.pid);
   recordCall({
     cmd: "thread spawn",
     id,
@@ -400,12 +401,12 @@ if (argv[0] === "--worker") {
     },
   );
   worker.unref();
-  logRuntime(id, worker.pid);
   thread.status = coldIdle ? "idle" : "active";
   thread.runtimePid = worker.pid;
   thread.runtimeStopped = false;
   thread.updatedAt = new Date().toISOString();
   saveState(state);
+  logRuntime(id, worker.pid);
   recordCall({ cmd: "thread tell", id, mode: flagOf(argv, "--mode"), msg });
   process.stdout.write(JSON.stringify({ threadId: id, delivery: "started" }) + "\n");
 } else if (argv[0] === "thread" && argv[1] === "stop") {
@@ -420,7 +421,6 @@ if (argv[0] === "--worker") {
       /* already exited */
     }
   }
-  if (stateFile) await killAndWait(procsIn(`${stateFile}.procs`).filter((p) => p.thread === id));
   thread.runtimeStopped = true;
   if (thread.status === "active" || thread.status === "starting" || thread.status === "pending") {
     thread.status = "idle";
@@ -428,6 +428,7 @@ if (argv[0] === "--worker") {
   thread.updatedAt = new Date().toISOString();
   saveState(state);
   recordCall({ cmd: "thread stop", id });
+  if (stateFile) await killAndWait(procsIn(`${stateFile}.procs`).filter((p) => p.thread === id));
   process.stdout.write(JSON.stringify({ ok: true, progress: "complete", threadId: id }) + "\n");
 } else if (argv[0] === "thread" && argv[1] === "archive") {
   const id = argv[2];
