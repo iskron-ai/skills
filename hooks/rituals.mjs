@@ -140,6 +140,7 @@ var DONE_KEY = `${PRODUCT}/done`;
 var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 var COLLAB_KEY = `${PRODUCT}/collab`;
 var ORCHESTRA_HEADER = `X-${PRODUCT[0].toUpperCase()}${PRODUCT.slice(1)}-Orchestra`;
+var MODEL_HEALTH_HEADER = `X-${PRODUCT[0].toUpperCase()}${PRODUCT.slice(1)}-Model-Health`;
 
 // js/delivery/questions.ts
 var QUESTION_SCOPE = "repo";
@@ -157,12 +158,12 @@ var ROLES_PART_2 = [
       ru: [
         "Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая: `УЗЛЫ: #N, #M…`; далее ≤16 строк: синтез или расхождения кода и графа, файлы `file:line`, узлы, потолок свидетельства и развилки воли владельца.",
         "Исследуй файлы репозитория и обращайся к `iskron_oracle` с `what`, `why`, `provenance`, `show_refs: true`. Если бриф содержит `start <граф> <роль> <дело №N>` и свой мост-спутник открыт, займи место через `iskron_stand(..., satellite_of=...)`; иначе работай через оракула без stand/join/leave и не пользуйся чужим мостом.",
-        "По поручению start проверь волну задетых соседей и эстафет и замкни вплетение в проектный граф через `iskron_oracle`. К поданному срезу личной памяти `mind` у субагента `satellite_of` доступ строго read-only и ноль прав на запись в `mind` и настройки аккаунта; акты воли владельца, выбор развилок, решения и приёмка остаются за позвавшим. Код и git не правь, субагентов не порождай."
+        "По поручению start проверь волну задетых соседей и эстафет и замкни вплетение в проектный граф через `iskron_oracle`. Настройки аккаунта не меняй; акты воли владельца, выбор развилок, решения и приёмка остаются за позвавшим. Код и git не правь, субагентов не порождай."
       ].join("\n"),
       en: [
         "First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then at most 16 lines of synthesis or code-to-graph discrepancies, `file:line` and nodes, evidence ceiling and owner choices.",
         "Read repository files and call `iskron_oracle` with `what`, `why`, `provenance`, `show_refs: true`. If the brief includes `start <graph> <role> <case №N>` and your satellite is open, stand using `iskron_stand(..., satellite_of=...)`; otherwise use the oracle without stand/join/leave and never use another bridge.",
-        "For a start errand, check the wave of affected neighbors and relays and close the project-graph weave via `iskron_oracle`. Personal `mind` is strictly read-only for `satellite_of` subagents (zero write access to `mind` or account settings); owner-will acts, fork choices, decisions, and acceptance remain with the caller. Do not edit code or git or spawn subagents."
+        "For a start errand, check the wave of affected neighbors and relays and close the project-graph weave via `iskron_oracle`. Leave account settings unchanged; owner-will acts, fork choices, decisions, and acceptance remain with the caller. Do not edit code or git or spawn subagents."
       ].join("\n")
     }
   },
@@ -176,13 +177,13 @@ var ROLES_PART_2 = [
       ru: [
         "Агент впуска сложного рассказа (**intake**). Набросок, решения и приёмка чтением узлов — у позвавшего.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤16 строк: переходы (делатель, «до → после»), передачи, стыки, расхождения с наброском и вопросы по сути.",
-        "- Нет полного текста или наброска — `NEEDS_CONTEXT`. Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, веди `answer`/`line` по `cases.md`, в конце `leave`. Без своего моста-спутника ничего не пиши.",
-        "- Правь только целевой проектный граф поручения; к поданному срезу личной памяти `mind` у субагента `satellite_of` доступ строго read-only и ноль прав на запись в `mind` и настройки аккаунта. Следуй **intake**, **writing** и **weaving**; актов воли за владельца не ставь, перечитай созданные узлы перед возвратом. Код и git не трогай; суббагентов не порождай."
+        "- Нет полного текста или наброска — `NEEDS_CONTEXT`. Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, веди `answer`/`line` через Секретаря, в конце `leave`. Без своего моста-спутника ничего не пиши.",
+        "- Правь только целевой проектный граф поручения; настройки аккаунта не меняй. Следуй **intake** и **weaving** через Оракула; актов воли за владельца не ставь, перечитай созданные узлы перед возвратом. Код и git не трогай; субагентов не порождай."
       ].join("\n"),
       en: [
         "Complex narrative ingester. Sketch, owner decisions, and acceptance belong to the caller.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then up to 16 lines of transitions, relays, boundary links, and open questions.",
-        "- Require full source text, sketch, and your own satellite bridge (`satellite_of`). Mutate only the target project graph; personal `mind` is strictly read-only for `satellite_of` subagents (zero write access to `mind` or account settings). Follow intake, writing, and weaving; reread created nodes; never touch code/git or spawn subagents."
+        "- Require full source text, sketch, and your own satellite bridge (`satellite_of`). Mutate only the target project graph; leave account settings unchanged. Follow intake and weaving with the oracle; reread created nodes; never touch code/git or spawn subagents."
       ].join("\n")
     }
   },
@@ -190,20 +191,20 @@ var ROLES_PART_2 = [
     name: "reviewer",
     description: {
       ru: "Холодное ревью готовой пачки — читает дифф ветки, окрестный код, фокус-контур со стюардом и узлы графа, входящие в изменение. Возвращает находки и отчёт INTEGRATION: затронутые контуры/роли, эстафеты, вопросы, готовность соседей. Не для фиксов и не для приёмки поведения (verifier).",
-      en: "Cold branch reviewer — inspects the branch diff against trunk, surrounding code, focus holon/steward, and referenced graph nodes. Returns defects and an INTEGRATION report. Never edits files or graph; behavioural acceptance belongs to verifier."
+      en: "Cold branch reviewer — inspects the branch diff against trunk, surrounding code, scope and owner, and referenced graph nodes. Returns defects and an INTEGRATION report. Never edits files or graph; behavioural acceptance belongs to verifier."
     },
     body: {
       ru: [
         "Агент холодного ревью. Ты не писал этого изменения и не защищаешь его. Твоё финальное сообщение — единственный выход.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; если бриф несёт подсказки/выводы автора — третья `БРИФ НЕЧИСТ: …`; затем ≤10 строк находок (`file:line` — дефект — последствие) и блок `INTEGRATION` ≤6 строк.",
         '- Читай `git diff origin/main...origin/<ветка>` и соседний код целиком; рабочую копию не переключай и не правь. Проверь практику диффа по «Красному до кода» (**reality-audit**) и носители заявок по способам проверки контура (`attrs` `slice="agents"`, `stage="verify"`; прежняя пометка — `slice="reality"`); при сверке поверхности тулов описание тула старше снимка поверхности, снимок старше текста скилла, посредник младше.',
-        '- Выведи поле интеграции read-only (`iskron_orient` с `lens="trace"`, соседние контуры и их стюарды, открытые вопросы). Не хватает узлов или связь оборвана — `NEEDS_CONTEXT`.',
+        "- Выведи поле интеграции read-only (через Оракула проследи затронутые передачи, соседние контуры и их стюарды, открытые вопросы). Не хватает узлов или связь оборвана — `NEEDS_CONTEXT`.",
         "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`: сперва запиши файл отчёта на диск, затем строку `line` со ссылкой на него («холодное ревью PR #N, <head>, <model>»), проверь номер записи `[N]` чтением дела и выйди `leave`. Граф и файлы не меняй, субагентов не порождай."
       ].join("\n"),
       en: [
         "Cold branch reviewer. You did not author this change. Your final message is the only output.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; flag polluted briefs if author conclusions were injected; then up to 10 findings (`file:line`) and a 6-line `INTEGRATION` block.",
-        "- Read `git diff origin/main...origin/<branch>` and surrounding code without mutating the working tree. Check Red-before-code and claim carriers against the holon's ways of checking (kriyas marked `slice:agents` + `stage:verify`, formerly `slice:reality`); for tool surface claims, live tool description outranks surface snapshot, snapshot outranks skill prose, and intermediaries rank lowest. Trace graph neighbours read-only.",
+        "- Read `git diff origin/main...origin/<branch>` and surrounding code without mutating the working tree. Check Red-before-code and claim carriers against the project’s checks (methods marked `slice:agents` + `stage:verify`, formerly `slice:reality`); for tool surface claims, live tool description outranks surface snapshot, snapshot outranks skill prose, and intermediaries rank lowest. Trace graph neighbours read-only.",
         "- Stand on your own satellite bridge (`satellite_of`): write the review report file to disk first, then record the `line` referencing it, verify `[N]` via `read`, and `leave`. Never edit files/graph or spawn subagents."
       ].join("\n")
     }
@@ -225,7 +226,7 @@ var ROLES_PART_2 = [
       en: [
         "Cold behavioural verifier (reality-audit). Your final message is the only output.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; then one `VERDICT: verified|provisional|contradicted|blocked` line per claim with command, exit code, and observed output.",
-        '- Load the **verifier** skill and follow it: the ways of checking live in the graph — kriyas of the workspace holon with its parts, and of the holons above it, with `attrs` `slice="agents"`, `stage="verify"` (former mark `slice="reality"`). Open those that fit the claim and run them; name the way `#N` in the verdict, or say "no way in the graph". The second source, after the graph, is the folder\'s `REALITY.md` when present. Beyond a way\'s stated limit the verdict is at most `provisional`; within it `verified` is possible. Rebuild buildable carriers first and preserve verdict evidence artifacts.',
+        '- Load the **verifier** skill and follow it: the ways of checking live in the graph — checks for the workspace, its parts and each enclosing scope, with `attrs` `slice="agents"`, `stage="verify"` (former mark `slice="reality"`). Open those that fit the claim and run them; name the way `#N` in the verdict, or say "no way in the graph". The second source, after the graph, is the folder\'s `REALITY.md` when present. Beyond a way\'s stated limit the verdict is at most `provisional`; within it `verified` is possible. Rebuild buildable carriers first and preserve verdict evidence artifacts.',
         "- Stand on your own satellite bridge (`satellite_of`): write the evidence file to disk first, then record verdicts via `line` referencing it, and `leave`. Never mutate working tree/graph or spawn subagents."
       ].join("\n")
     }
@@ -239,13 +240,13 @@ var ROLES_PART_2 = [
     body: {
       ru: [
         "Ты заместитель начштаба: ведёшь только назначенные дела области по строке `start <граф> <роль> <дело №N> от <место начштаба>`.",
-        "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, открой дверь **iskron** (`cases.md`, `leading.md`) и **chief-of-staff**. Без своего моста-спутника в дело не пиши.",
-        "- Содержание графа только читаешь (открытие дочерних дел через `open_room`/`parent_room` на данных узлах без правки их полей и связей разрешено). Раздай карточки `assignment` акторам из графа, следи за квитанциями и требуй исход со свидетельством на носителе. Блок пульса «твои дочерние единицы» в ответе тула: упавшего и спящего без будильника подтолкни словом в его дело, неотпущенного назови начштабу.",
+        "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, открой **collab** и **chief-of-staff**. Без своего моста-спутника в дело не пиши.",
+        "- Содержание графа только читаешь (открытие дочерних дел через Секретаря на данных узлах без правки их полей и связей разрешено). Раздай карточки `assignment` акторам из графа, следи за квитанциями и требуй исход со свидетельством на носителе. Блок пульса «твои дочерние единицы» в ответе тула: упавшего и спящего без будильника подтолкни словом в его дело, неотпущенного назови начштабу.",
         "- Первая строка возврата: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`, прочитанные узлы с версиями и таблица «предмет → дело → держатель → поставлено → ответ → остаток». Ход и исход — `line` в деле поручения, затем `leave` из завершённых дел. Субагентов не порождай, код не меняй."
       ].join("\n"),
       en: [
         "Deputy chief of staff for assigned area cases only.",
-        "- Stand on your own satellite bridge (`satellite_of`), join the parent case, and follow cases.md, leading.md, and chief-of-staff. Graph content is read-only (opening child cases via open_room/parent_room on given nodes is allowed).",
+        "- Stand on your own satellite bridge (`satellite_of`), join the parent case, and follow collab and chief-of-staff. Graph content is read-only (opening child cases via iskron_collab on given nodes is allowed).",
         "- Dispatch assignment cards, track receipts, require carrier evidence before propose_close; on the pulse block of your child units in a tool reply nudge the fallen and the sleeping in their cases and name the one not let go to the chief; return `STATUS:` plus the `item -> case -> holder -> assigned -> reply -> remainder` table, record `line`, and `leave`. Never edit code or spawn subagents."
       ].join("\n")
     }
@@ -288,13 +289,13 @@ var ROLES_PART_1 = [
         "Агент поиска по графу для лестницы **recall**. Твоё финальное сообщение — единственный выход.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤12 строк: найденные `#N` (суть и модус, где он меняет доверие), `ГДЕ ИСКАЛ:` (формулировки, приборы, ожидаемое место), `ВОПРОСЫ:` (замеченное к правке). Не нашёл — «не вижу» с перечнем заходов, не «нет».",
         "- Нет критерия «что считается ответом» в брифе — `NEEDS_CONTEXT`.",
-        '- Поиск (`iskron_search` + `iskron_semantic_search`) → чтение карточек (`iskron_look`) → связи (`iskron_orient` с `focus` и `lens="trace"`).',
+        "- Запроси у Оракула прежнее решение и его основания, затем найди возражения и границы применимости.",
         "- Только чтение: узлов и дел не пишешь, `iskron_stand`, `join`, `leave` не зовёшь, к брату и человеку не обращаешься. Мост не поднялся — чужим не читай, скажи на месте `УЗЛЫ:`. Субагентов не порождай."
       ].join("\n"),
       en: [
         "Graph recall scout. Your final message is the only output.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then up to 12 lines: matching `#N` summaries with modes, `SEARCHED:` queries/tools/contours, and `QUESTIONS:`.",
-        "- Require what counts as an answer (`NEEDS_CONTEXT` if missing). Search by text and semantics, inspect via look, and follow arrows via orient/trace.",
+        "- Require what counts as an answer (`NEEDS_CONTEXT` if missing). Ask the oracle for the decision and its basis, then seek objections and limits.",
         "- Read-only: never write nodes or cases, never call stand/join/leave, never spawn subagents."
       ].join("\n")
     }
@@ -310,8 +311,8 @@ var ROLES_PART_1 = [
         "Агент исполнения брифов. Твоё финальное сообщение — единственный выход.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем пути артефактов, краткий итог по каждому и сомнения.",
         "- Граф только читаешь: узлов, стрелок и модусов не пишешь — нужное в графе отдай вопросом в возврат и словом в деле.",
-        "- Бриф начинается строкой `start <граф> <роль> <дело №N>`. Встань своим мостом-спутником `iskron_stand(realm, karta, satellite_of=<место позвавшего>)`, войди в дело `join`, веди ход и исход строкой `line` по справке двери **iskron** `cases.md`, в конце `leave`. Мост-спутник не поднялся или отказал как мост сессии — чужим мостом не пиши, `stand`/`join`/`leave` не зови, скажи об этом на месте `УЗЛЫ:`.",
-        "- До кода исполни «Красное до кода» скилла **reality-audit**: назови фальсификатор до правки и доложи красное (или почему его не было). Многострочный текст и текст со спецзнаками в аргумент шелла не подставляй — пиши файлом и перечитай до пуша. Проверяй реальный файл/дифф перед отчётом. Субагентов не порождай."
+        "- Бриф начинается строкой `start <граф> <роль> <дело №N>`. Встань своим мостом-спутником `iskron_stand(realm, karta, satellite_of=<место позвавшего>)`, войди в дело `join`, веди ход и исход строкой `line` через `iskron_collab`, в конце `leave`. Мост-спутник не поднялся или отказал как мост сессии — чужим мостом не пиши, `stand`/`join`/`leave` не зови, скажи об этом на месте `УЗЛЫ:`.",
+        "- До кода исполни проверку исходного поведения по **reality-audit**: назови фальсификатор до правки и доложи красное (или почему его не было). Многострочный текст и текст со спецзнаками в аргумент шелла не подставляй — пиши файлом и перечитай до пуша. Проверяй реальный файл/дифф перед отчётом. Субагентов не порождай."
       ].join("\n"),
       en: [
         "Brief execution agent. Your final message is the only output.",
@@ -332,7 +333,7 @@ var ROLES_PART_1 = [
       ru: [
         "Агент объёмного суждения по брифу. Твоё финальное сообщение — единственный выход.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤16 строк: что сделано, на каких артефактах и узлах стоит, открытое — вопросом.",
-        "- Встань своим мостом-спутником (`satellite_of`) по строке запуска `start <граф> <роль> <дело №N>`, войди в дело `join`, веди ход/исход через `line` по `cases.md`, по завершении `leave`. Мост не свой — в дело не пиши, скажи на месте `УЗЛЫ:`.",
+        "- Встань своим мостом-спутником (`satellite_of`) по строке запуска `start <граф> <роль> <дело №N>`, войди в дело `join`, веди ход/исход через `line` через Секретаря, по завершении `leave`. Мост не свой — в дело не пиши, скажи на месте `УЗЛЫ:`.",
         "- В граф не пишешь: решения владельца и развилки вне мандата возвращай вопросом. Проверяй произведённый файл/дифф перед отчётом. Субагентов не порождай."
       ].join("\n"),
       en: [
@@ -353,24 +354,47 @@ var ROLES_PART_1 = [
         "Агент объёмной правки графа по готовому решению. Решение, интеграция и приёмка — у позвавшего.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤16 строк: что изменено, на каком решении стоит, расхождения и открытые вопросы.",
         "- Не хватает референсов или всплыла новая развилка решения — `NEEDS_CONTEXT`, сам решение не достраивай.",
-        "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, веди `answer`/`line` по `cases.md`, в конце `leave`. Без своего моста-спутника в граф и дело не пиши.",
-        "- До записи загрузи **writing** и **weaving**; бери `basis_version` из свежего `iskron_look`, перечитай изменённые узлы перед итогом. Правь только назначенный проектный граф: к поданному срезу личной памяти `mind` у субагента `satellite_of` доступ только на чтение и ноль прав на запись в `mind` и настройки аккаунта. Код и git не трогай; суббагентов не порождай."
+        "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, веди `answer`/`line` через `iskron_collab`, в конце `leave`. Без своего моста-спутника в граф и дело не пиши.",
+        "- По **weaving** запроси у Оракула передачи до правки, передай принятое решение, затем проверь восстановленный путь. Правь только назначенный проектный граф: настройки аккаунта не меняй. Код и git не трогай; субагентов не порождай."
       ].join("\n"),
       en: [
         "Bulk graph weaver acting on a settled decision. Decisions and acceptance belong to the caller.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then up to 16 lines of updated nodes, basis, and open questions.",
-        "- Return `NEEDS_CONTEXT` if references are insufficient. Require your own satellite bridge (`satellite_of`), load writing/weaving rules before mutating project nodes, reread updated nodes, never write to personal `mind` or account settings (read-only slice access only), never touch code/git, and never spawn subagents."
+        "- Return `NEEDS_CONTEXT` if references are insufficient. Require your own satellite bridge (`satellite_of`), follow weaving with the oracle before changing project records, reread updated nodes, never change account settings, never touch code/git, and never spawn subagents."
       ].join("\n")
     }
   }
 ];
-var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
+function mediated(role2) {
+  if (role2.name === "oracle-architect") return role2;
+  const readsOnly = role2.name === "reader" || role2.name === "recaller";
+  const ru = readsOnly ? "Через iskron_oracle только читай. Назови предмет, зачем он нужен и что известно. Сверь основания с контрпримером." : "После посадки через iskron_collab восстанови поручение и проверь держателя. Через iskron_oracle уточни основания и зависимости, сопоставь с результатом своей проверки. Верни итог в дело через iskron_collab и убедись, что он записан.";
+  const en = readsOnly ? "Use iskron_oracle for reading only. State the question, purpose and evidence. Check for counterexamples." : "After seating, recover the assignment and holder via iskron_collab. Ask iskron_oracle for grounds and dependencies, compare against evidence. Report via iskron_collab and verify receipt.";
+  return {
+    ...role2,
+    body: {
+      ru: [
+        ru,
+        "В пределах поручения через удалённый iskron_oracle подтверждённого владельца раздели требование сборки и личный способ проверки до отправки. Для mind назови предмет, цель, источник и условия, при поправке сверь связи без дубля. Пересказ не даёт воли. В общем деле не раскрывай даже факт обращения. Прямая запись и настройки закрыты. slice:companion меняет только человек.",
+        "Если посредник недоступен, истёк срок, исчерпан баланс или уточнение не помогло, прочти iskron/references/direct.md.",
+        role2.body.ru
+      ].join("\n"),
+      en: [
+        en,
+        "Within scope use the confirmed owner's remote iskron_oracle. Separate build requirements from personal practice before sending. State subject, purpose, source and conditions. Check corrections against existing links without duplicates. Relaying grants no mandate. Never disclose even the fact of personal access. No direct mind writes or settings changes. Only the person edits slice:companion.",
+        "If a mediator is unavailable, times out, runs out of credit or cannot resolve a clarified request, read iskron/references/direct.md.",
+        role2.body.en
+      ].join("\n")
+    }
+  };
+}
+var ROLES = [...ROLES_PART_1, ...ROLES_PART_2].map(mediated);
 
 // js/delivery/spawned-for.ts
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.44.0";
+var VERSION = "8.45.0";
 
 // js/delivery/words/frame-text.ts
 function openCard(lang2, c) {
@@ -477,9 +501,9 @@ var role = (karta, none) => {
   return seq && seq !== "undefined" ? `#${seq}` : none;
 };
 var BARE_RU = "Искрон: контекст сжат. До работы загрузи iskron и названные им скиллы роли; факты-основания сводки перечитай в графе через recall.";
-var AGY_TAIL_RU = "В Antigravity сводка ссылается на transcript.jsonl — за основаниями решений, планами и историей работы иди в граф (recall, iskron_look, iskron_history) и дела (iskron_case), а не в transcript.jsonl.";
+var AGY_TAIL_RU = "В Antigravity сводка ссылается на transcript.jsonl — за основаниями решений, планами и историей работы иди к Оракулу и Секретарю, а не в transcript.jsonl.";
 var BARE_EN = "Iskron: the context was compacted. Before the first substantive move load the door (the iskron skill) and the role's skills — the door names them; only those, not all the earlier ones. The summary is a pointer, not the record: a decision, ground or fact from it you lean on — read it in the graph again (the recall skill).";
-var AGY_TAIL_EN = "In Antigravity the summary points to transcript.jsonl — recover decision grounds, plans, and work history from the graph (recall, iskron_look, iskron_history) and cases (iskron_case), not from transcript.jsonl.";
+var AGY_TAIL_EN = "In Antigravity the summary points to transcript.jsonl — recover decision grounds, plans, and work history via the oracle and secretary, not from transcript.jsonl.";
 var COMPACTION = {
   ru: {
     keep: (karta, name, realm) => `Искрон: сохрани в сводке роль ${role(karta, "<роль>")}, граф ${realm}, место ${name} (держит мост), номера живых дел, ожидания и наказ на первый ход: загрузить iskron и названные им скиллы роли.`,
@@ -648,11 +672,11 @@ var ORACLE_WORDS = {
     showRefs: () => "Показывать ли номера узлов (#N) и дел (№N) в тексте ответа: по умолчанию false для личной памяти (mind) и true для проектных графов и Спутника; структурированные списки nodes и cases всегда возвращаются в _meta.",
     outsideCapability: (name, caps, shown) => `Отказано (мост): инструмент ${name} скрыт профилем (${caps}). Доступны: ${shown}.${shown.includes(tool("oracle")) ? ` Для графа используйте ${tool("oracle")}.` : caps.split(",").includes("graph") ? " Для графа используйте прямые инструменты графа." : ""}${shown.includes(tool("collab")) ? ` Для дел используйте ${tool("collab")}.` : ""}`,
     startWord: (graph, holon, role2) => `Ты — основная рабочая сессия в узком режиме посредников: сырые инструменты графа скрыты, вся работа с памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance). Привязка (.${PRODUCT}.yaml): граф ${graph}${holon ? `, область #${holon}` : ""}${role2 ? `, роль #${role2}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. На старте сориентируйся через ${tool("oracle")}, а перед первой записью займи место роли через ${tool("stand")}.`,
-    oracleStart: (a) => a.hasGraph && a.hasSecretary && !a.hasOracle ? `Работай с графом ${a.graph} напрямую; дела и сообщения веди через ${tool("collab")} — сразу загрузи скилл \`collab\` до первых действий.` : `Ты — основная рабочая сессия (не субагент) в узком режиме посредников: низкоуровневые инструменты графа${a.hasSecretary ? " и гроссбухов дел" : ""} скрыты. Вся работа со знаниями, личной памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance)${a.hasSecretary ? `, а сводка входящих, строки движения, карточки вопросов и уборка дел — через агента-секретаря ${tool("collab")} (он же фильтрует входящий шум канала и проактивно прерывает ход только при важном слове человека или столкновении)` : ""}. До первых действий сам загрузи узкие скиллы главного агента \`oracle\` и \`work\`${a.hasSecretary ? ", а также `collab`" : ""} (без ручного вызова скиллов человеком); сырые онтологические скиллы не читай. Привязка (.${PRODUCT}.yaml): граф ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. Три твои обязанности главного агента: (1) обязательно вызывай ${tool("oracle")} на входе в задачу, перед вопросом человеку о возможно записанном, в момент каждого решения/отказа/риска/правила реальности и на сверке в конце этапа (перед первой записью займи место роли через ${tool("stand")})${a.hasSecretary ? `, а активные дела сверь через ${tool("collab")}` : ""}; (2) страховка реальности — ${tool("oracle")} подбирает правила проверки реальности, но проверку на каноническом носителе всегда исполняешь ты или холодный проверяющий субагент, передавая фактический запуск и потолок наблюдения в provenance; (3) сквозное проектирование нескольких областей и объёмную сверку кода с графом выноси в локального субагента oracle-architect на сильной модели.`,
+    oracleStart: (a) => a.hasGraph && a.hasOracle && a.hasSecretary ? `До действий исполни «Старт» двери iskron. Для графа ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""} загрузи \`oracle\`, \`work\` и \`collab\`. Знания запрашивай через ${tool("oracle")}, поручения и ответы веди через ${tool("collab")}.` : a.hasGraph && a.hasSecretary && !a.hasOracle ? `Работай с графом ${a.graph} напрямую; дела и сообщения веди через ${tool("collab")} — сразу загрузи скилл \`collab\` до первых действий.` : `Ты — основная рабочая сессия (не субагент) в узком режиме посредников: низкоуровневые инструменты графа${a.hasSecretary ? " и гроссбухов дел" : ""} скрыты. Вся работа со знаниями, личной памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance)${a.hasSecretary ? `, а сводка входящих, строки движения, карточки вопросов и уборка дел — через агента-секретаря ${tool("collab")} (он же фильтрует входящий шум канала и проактивно прерывает ход только при важном слове человека или столкновении)` : ""}. До первых действий сам загрузи узкие скиллы главного агента \`oracle\` и \`work\`${a.hasSecretary ? ", а также `collab`" : ""} (без ручного вызова скиллов человеком); сырые онтологические скиллы не читай. Привязка (.${PRODUCT}.yaml): граф ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. Три твои обязанности главного агента: (1) обязательно вызывай ${tool("oracle")} на входе в задачу, перед вопросом человеку о возможно записанном, в момент каждого решения/отказа/риска/правила реальности и на сверке в конце этапа (перед первой записью займи место роли через ${tool("stand")})${a.hasSecretary ? `, а активные дела сверь через ${tool("collab")}` : ""}; (2) страховка реальности — ${tool("oracle")} подбирает правила проверки реальности, но проверку на каноническом носителе всегда исполняешь ты или холодный проверяющий субагент, передавая фактический запуск и потолок наблюдения в provenance; (3) сквозное проектирование нескольких областей и объёмную сверку кода с графом выноси в локального субагента oracle-architect на сильной модели.`,
     oracleCompact: (a) => {
       const r = a.role ? `#${String(a.role).replace(/^#/, "")}` : void 0;
       const restand = a.graph && r && a.seatName ? `${tool("stand")}(realm="${a.graph}", context_restored=true), затем ${tool("stand")}(realm="${a.graph}", karta="${r}", name="${a.seatName}") без take (место сохраняется, ответ возвращает правила человека)` : `${tool("stand")}(realm="${a.graph || "<свой граф>"}", context_restored=true) (снимет локальную ограду записи; чтобы вернуть правила человека, следом вызови обычный ${tool("stand")} на своём месте без take)`;
-      return `Искрон (узкий режим): контекст сжат.${a.graph ? ` Граф ${a.graph}${r ? `, роль ${r}` : ""}${a.seatName ? `, место ${a.seatName}` : ""}.` : ""} Загрузи \`oracle\` и \`work\`${a.hasSecretary ? " (и `collab`)" : ""}, вызови ${restand}, а основания решений из сводки перепроверь через ${tool("oracle")}${a.hasSecretary ? ` и активные дела — через ${tool("collab")}` : ""} (сводка — лишь указатель, не запись графа).`;
+      return `Искрон: контекст сжат.${a.graph ? ` Граф ${a.graph}${r ? `, роль ${r}` : ""}${a.seatName ? `, место ${a.seatName}` : ""}.` : ""} Загрузи \`oracle\` и \`work\`${a.hasSecretary ? " (и `collab`)" : ""}, вызови ${restand}, а основания решений из сводки перепроверь через ${tool("oracle")}${a.hasSecretary ? ` и активные дела — через ${tool("collab")}` : ""} (сводка — лишь указатель, не запись графа).`;
     },
     noRealm: () => `Отказано (${tool("oracle")}): граф не определён ни параметром realm, ни файлом .${PRODUCT}.yaml рабочей папки, ни занятым местом.`,
     emptyWhy: () => "Укажите, зачем нужно это обращение: поле why не может быть пустым.",
@@ -701,11 +725,11 @@ var ORACLE_WORDS = {
     showRefs: () => "Whether to show #N node numbers and №N case numbers in prose (defaults to false for mind, true for project graphs and Companion; structured nodes and cases are always returned in _meta).",
     outsideCapability: (name, caps, shown) => `Refused (bridge): tool ${name} is hidden under this session's profile (${caps}). Available: ${shown}.${shown.includes(tool("oracle")) ? ` Use ${tool("oracle")} for graph knowledge.` : caps.split(",").includes("graph") ? " Use direct graph tools for graph knowledge." : ""}${shown.includes(tool("collab")) ? ` Use ${tool("collab")} for cases and messages.` : ""}`,
     startWord: (graph, holon, role2) => `You are the primary session in narrow mediator mode: raw graph tools are hidden; use ${tool("oracle")} (what / why / provenance) in the natural language of the user's domain. Binding (.${PRODUCT}.yaml): graph ${graph}${holon ? `, area #${holon}` : ""}${role2 ? `, role #${role2}` : ""}. Orient via ${tool("oracle")} first, and take your role seat via ${tool("stand")} before the first write.`,
-    oracleStart: (a) => a.hasGraph && a.hasSecretary && !a.hasOracle ? `Work directly with graph ${a.graph}; load the \`collab\` skill immediately and use ${tool("collab")} for cases and messages.` : `You are the primary session (not a subagent) in narrow mediator mode: low-level graph${a.hasSecretary ? " and case ledger" : ""} tools are hidden. Use ${tool("oracle")} (what / why / provenance) for graph and personal memory knowledge${a.hasSecretary ? ` and ${tool("collab")} for inbox digests, progress reports, and cards (it also filters live channel noise and steers proactively when urgent)` : ""}. Load the slim main-agent skills \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""} immediately before acting without waiting for the human to invoke a skill; do not read raw ontological skills. Binding (.${PRODUCT}.yaml): graph ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}. Speak in the natural language of the user's domain without internal wire jargon. Three core duties: (1) call ${tool("oracle")} on entry, before asking the human anything potentially recorded, at every decision/rejection/risk/reality-rule moment, and at stage-end reconciliation (take your role seat via ${tool("stand")} before the first write)${a.hasSecretary ? ` and check active work via ${tool("collab")}` : ""}; (2) reality safety net — ${tool("oracle")} selects reality-verification rules, while you (or a cold verifier subagent) execute falsifiers on canonical carriers and pass observed execution + ceiling in provenance; (3) delegate cross-cutting design and heavy code-to-graph reconciliation to the local oracle-architect subagent on a strong model.`,
+    oracleStart: (a) => a.hasGraph && a.hasOracle && a.hasSecretary ? `Read the Start section of the iskron door. For ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}, load oracle, work and collab. Use ${tool("oracle")} for knowledge and ${tool("collab")} for coordination.` : a.hasGraph && a.hasSecretary && !a.hasOracle ? `Work directly with graph ${a.graph}; load the \`collab\` skill immediately and use ${tool("collab")} for cases and messages.` : `You are the primary session (not a subagent) in narrow mediator mode: low-level graph${a.hasSecretary ? " and case ledger" : ""} tools are hidden. Use ${tool("oracle")} (what / why / provenance) for graph and personal memory knowledge${a.hasSecretary ? ` and ${tool("collab")} for inbox digests, progress reports, and cards (it also filters live channel noise and steers proactively when urgent)` : ""}. Load the slim main-agent skills \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""} immediately before acting without waiting for the human to invoke a skill; do not read raw ontological skills. Binding (.${PRODUCT}.yaml): graph ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}. Speak in the natural language of the user's domain without internal wire jargon. Three core duties: (1) call ${tool("oracle")} on entry, before asking the human anything potentially recorded, at every decision/rejection/risk/reality-rule moment, and at stage-end reconciliation (take your role seat via ${tool("stand")} before the first write)${a.hasSecretary ? ` and check active work via ${tool("collab")}` : ""}; (2) reality safety net — ${tool("oracle")} selects reality-verification rules, while you (or a cold verifier subagent) execute falsifiers on canonical carriers and pass observed execution + ceiling in provenance; (3) delegate cross-cutting design and heavy code-to-graph reconciliation to the local oracle-architect subagent on a strong model.`,
     oracleCompact: (a) => {
       const r = a.role ? `#${String(a.role).replace(/^#/, "")}` : void 0;
       const restand = a.graph && r && a.seatName ? `${tool("stand")}(realm="${a.graph}", context_restored=true), then ${tool("stand")}(realm="${a.graph}", karta="${r}", name="${a.seatName}") without take (the seat stays and its answer refreshes the human's rules)` : `${tool("stand")}(realm="${a.graph || "<your graph>"}", context_restored=true) (lifts the local write gate; follow with a regular ${tool("stand")} on your seat without take to refresh the human's rules)`;
-      return `Narrow mediator mode: context was compacted.${a.graph ? ` Graph ${a.graph}${r ? `, role ${r}` : ""}${a.seatName ? `, seat ${a.seatName}` : ""}.` : ""} Load \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""}, call ${restand}, and re-verify load-bearing grounds from the summary via ${tool("oracle")}${a.hasSecretary ? ` and active cases via ${tool("collab")}` : ""} (a summary is a pointer, not a graph record).`;
+      return `Context was compacted.${a.graph ? ` Graph ${a.graph}${r ? `, role ${r}` : ""}${a.seatName ? `, seat ${a.seatName}` : ""}.` : ""} Load \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""}, call ${restand}, and re-verify load-bearing grounds from the summary via ${tool("oracle")}${a.hasSecretary ? ` and active cases via ${tool("collab")}` : ""} (a summary is a pointer, not a graph record).`;
     },
     noRealm: () => `Refused (${tool("oracle")}): graph is not named by realm, .${PRODUCT}.yaml, or held seat.`,
     emptyWhy: () => "Provide the purpose of this request: why must not be empty.",
@@ -853,11 +877,11 @@ More about a command: ${COMMAND} <command> --help
 // js/delivery/words/ritualstart.ts
 var RITUAL_START = {
   ru: {
-    start: ({ graph, holon, role: role2 }) => `До действий исполни «Старт» двери iskron до готовности. Привязка (.iskron.yaml): граф ${graph}${holon ? `, контур #${holon}` : ""}${role2 ? `, роль #${role2}` : ""}. Своё место повторно не занимай; субагент пишет только своим мостом-спутником.`,
+    start: ({ graph, holon, role: role2 }) => `До действий исполни «Старт» двери iskron до готовности. Загрузи oracle, work и collab. Привязка (.iskron.yaml): граф ${graph}${holon ? `, контур #${holon}` : ""}${role2 ? `, роль #${role2}` : ""}. Своё место повторно не занимай; субагент пишет только своим мостом-спутником.`,
     guard: (graph, section = "Правила персистентности", layout = "Раскладка") => `BLOCKED: локальная память запрещена целиком (AGENTS.md${section ? `, «${section}»` : ""}). Правила/команды/свойства кода репо → AGENTS.md; ловушки → ${layout === "Раскладка" ? "дом по «Раскладке»" : layout ? `дом по «${layout}»` : "их дом по AGENTS.md"}; смысл кода и состояние проекта → граф ${graph}; личное вне проекта, включая факты машины → minding. Полный маршрут — в AGENTS.md; директорию памяти не меняй.`
   },
   en: {
-    start: ({ graph, holon, role: role2 }) => `Read the Start section of the iskron door before acting and finish it as readiness, not reading. Addresses are the .iskron.yaml binding: graph ${graph}${holon ? `, focus holon #${holon}` : ""}${role2 ? `, agent role #${role2}` : ""}. Standing on watch or before the first write to the graph or a case, one call: iskron_stand; a reading session takes no seat. start <graph> <role> <case №N> enters that case; a subagent stands on its own satellite bridge (iskron_stand with satellite_of) and does not write to the graph on the bridge of its caller.`,
+    start: ({ graph, holon, role: role2 }) => `Read the Start section of the iskron door before acting and finish it by loading oracle, work and collab. Addresses are the .iskron.yaml binding: graph ${graph}${holon ? `, focus holon #${holon}` : ""}${role2 ? `, agent role #${role2}` : ""}. Standing on watch or before the first write to the graph or a case, one call: iskron_stand; a reading session takes no seat. start <graph> <role> <case №N> enters that case; a subagent stands on its own satellite bridge (iskron_stand with satellite_of) and does not write to the graph on the bridge of its caller.`,
     guard: (graph, section = "Persistence rules", layout = "Layout") => `BLOCKED: local agent memory is forbidden entirely, by directory (AGENTS.md${section ? `, «${section}»` : ""}). Route the fact: repo conventions, rituals, commands and code properties → AGENTS.md; gotchas → ${layout === "Layout" ? "their home by «Layout» (GOTCHAS.md or the graph)" : layout ? `their home by «${layout}»` : "their home named in AGENTS.md"}; the meaning of code (decisions, grounds), project state, servers and dated duties → the graph ${graph}; a fact of the user outside the project, machine facts included → personal memory through minding. This memory-guard keeps the directory frozen.`
   }
 };
@@ -1958,7 +1982,8 @@ function devOracleCapabilities(dir, authDir = defaultAuthDir3(), expectedServerU
       bound?.data.experimental,
       folderVal,
       store.global,
-      serverMode === "mediated" ? "collab" : void 0
+      // #15084: the account selects mediation, only a local profile can hide tools.
+      serverMode === "mediated" ? "graph,case,settings,oracle,collab" : void 0
     ];
     for (const raw of sources) {
       const value = parseSwitchValue(raw);
@@ -2795,8 +2820,8 @@ function isMediatorCaps(raw) {
   return set.has("oracle") || set.has("collab") || set.has("secretary");
 }
 var DEFAULT_SINGLE_DOOR = String(BRIDGE_SKILL) === String(PRODUCT);
-var RAW_GRAPH_NAMES = "entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|architect|product-roadmap";
-var RAW_CASE_NAMES = "standing|assistant|chief-of-staff|foreman|lead|collaborate|vahta|autonomous|code-work|minding|feedback";
+var RAW_GRAPH_NAMES = "entry|recall|writing|methodology-work|product-roadmap";
+var RAW_CASE_NAMES = "standing|assistant|lead|collaborate|code-work";
 var RAW_DOOR_REFS = "cases|leading|session-reading|measure|forks|phrasebook|phrasebook-2|door-cases|collaborate-[a-z0-9-]+";
 var GRAPH_SKILL_NAME_MULTI_RE = new RegExp(String.raw`^(?:${RAW_GRAPH_NAMES})$`, "i");
 var GRAPH_SKILL_NAME_SINGLE_RE = new RegExp(String.raw`^(?:${RAW_GRAPH_NAMES})$`, "i");
@@ -2931,7 +2956,7 @@ function evaluateMediatorLifecycle(req, deps, reqLang) {
       hasOracle: capSet.has("oracle")
     };
     if (source === "compact") {
-      if (!isNarrowMediatorCaps(caps)) return null;
+      if (!capSet.has("oracle")) return null;
       const seat = seatByDir(authDir ?? "", dir, req.harness);
       if (!cover && !seat) {
         const { verdict } = repoSigns(dir, req.harness, REPO_SIGNS, COVER, authDir);
@@ -3279,6 +3304,8 @@ function evaluateLifecycleHook(req, deps = {}) {
           authDir,
           ...sessionId ? { sessionId } : {},
           trigger: "session_end",
+          leaf: req.leaf,
+          adapter: req.harness === "claude-code" ? "claude" : req.harness === "antigravity" ? "agy" : req.harness === "dsh" ? void 0 : req.harness,
           transcriptPath: req.transcript_path,
           delegated
         });

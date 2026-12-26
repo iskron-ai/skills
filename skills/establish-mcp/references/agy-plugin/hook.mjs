@@ -1,6 +1,6 @@
 // js/cli/agy-hook.ts
-import { homedir as homedir4 } from "node:os";
-import { join as join11 } from "node:path";
+import { homedir as homedir3 } from "node:os";
+import { join as join10 } from "node:path";
 
 // js/delivery/patterns/cover.ts
 var COVER = {
@@ -75,17 +75,17 @@ var OPENCLAW_SESSION_KEY = `agent:main:${PRODUCT}`;
 
 // js/delivery/words/compaction.ts
 var BARE_RU = "Искрон: контекст сжат. До работы загрузи iskron и названные им скиллы роли; факты-основания сводки перечитай в графе через recall.";
-var AGY_TAIL_RU = "В Antigravity сводка ссылается на transcript.jsonl — за основаниями решений, планами и историей работы иди в граф (recall, iskron_look, iskron_history) и дела (iskron_case), а не в transcript.jsonl.";
+var AGY_TAIL_RU = "В Antigravity сводка ссылается на transcript.jsonl — за основаниями решений, планами и историей работы иди к Оракулу и Секретарю, а не в transcript.jsonl.";
 var BARE_EN = "Iskron: the context was compacted. Before the first substantive move load the door (the iskron skill) and the role's skills — the door names them; only those, not all the earlier ones. The summary is a pointer, not the record: a decision, ground or fact from it you lean on — read it in the graph again (the recall skill).";
-var AGY_TAIL_EN = "In Antigravity the summary points to transcript.jsonl — recover decision grounds, plans, and work history from the graph (recall, iskron_look, iskron_history) and cases (iskron_case), not from transcript.jsonl.";
+var AGY_TAIL_EN = "In Antigravity the summary points to transcript.jsonl — recover decision grounds, plans, and work history via the oracle and secretary, not from transcript.jsonl.";
 var AGY_COMPACT_BARE = {
   ru: {
     bare: () => `${BARE_RU} ${AGY_TAIL_RU}`,
-    bareNarrow: (hasSecretary) => `Искрон (узкий режим): контекст сжат. Загрузи \`oracle\` и \`work\`${hasSecretary ? " (и `collab`)" : ""}, вызови iskron_stand(realm=<свой граф>, context_restored=true). В Antigravity сводка ссылается на transcript.jsonl — за основаниями решений, планами и историей работы иди через iskron_oracle${hasSecretary ? " и iskron_collab" : ""}, а не в transcript.jsonl.`
+    bareNarrow: (hasSecretary) => `Искрон: контекст сжат. Загрузи \`oracle\` и \`work\`${hasSecretary ? " (и `collab`)" : ""}, вызови iskron_stand(realm=<свой граф>, context_restored=true). В Antigravity сводка ссылается на transcript.jsonl — за основаниями решений, планами и историей работы иди через iskron_oracle${hasSecretary ? " и iskron_collab" : ""}, а не в transcript.jsonl.`
   },
   en: {
     bare: () => `${BARE_EN} ${AGY_TAIL_EN}`,
-    bareNarrow: (hasSecretary) => `Iskron (narrow mode): context was compacted. Load \`oracle\` and \`work\`${hasSecretary ? " (and `collab`)" : ""} and call iskron_stand(realm=<your graph>, context_restored=true). In Antigravity the summary points to transcript.jsonl — recover decision grounds, plans, and work history via iskron_oracle${hasSecretary ? " and iskron_collab" : ""}, not from transcript.jsonl.`
+    bareNarrow: (hasSecretary) => `Iskron: context was compacted. Load \`oracle\` and \`work\`${hasSecretary ? " (and `collab`)" : ""} and call iskron_stand(realm=<your graph>, context_restored=true). In Antigravity the summary points to transcript.jsonl — recover decision grounds, plans, and work history via iskron_oracle${hasSecretary ? " and iskron_collab" : ""}, not from transcript.jsonl.`
   }
 };
 
@@ -118,6 +118,7 @@ var DONE_KEY = `${PRODUCT}/done`;
 var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 var COLLAB_KEY = `${PRODUCT}/collab`;
 var ORCHESTRA_HEADER = `X-${PRODUCT[0].toUpperCase()}${PRODUCT.slice(1)}-Orchestra`;
+var MODEL_HEALTH_HEADER = `X-${PRODUCT[0].toUpperCase()}${PRODUCT.slice(1)}-Model-Health`;
 
 // js/shared/agy-transcript.ts
 var STAND_TOOL = `${TOOL_PREFIX}stand`;
@@ -385,111 +386,14 @@ function advanceTranscript(path, prev, completedCmds) {
   }
 }
 
-// js/shared/flow-mode.ts
-import { existsSync, mkdirSync as mkdirSync3, readFileSync as readFileSync3, renameSync as renameSync2, writeFileSync as writeFileSync3 } from "node:fs";
-import { homedir } from "node:os";
-import { join as join3 } from "node:path";
-
-// js/shared/scope.ts
-import { AsyncLocalStorage } from "node:async_hooks";
-var als = new AsyncLocalStorage();
-var PROCESS = {
-  id: "process",
-  origin: null,
-  sessionKey: () => false,
-  slots: /* @__PURE__ */ new Map(),
-  log: null
-};
-var currentScope = () => als.getStore() ?? PROCESS;
-function scoped(init) {
-  const key = {};
-  const own = () => {
-    const slots = currentScope().slots;
-    let v = slots.get(key);
-    if (v === void 0) {
-      v = init();
-      slots.set(key, v);
-    }
-    return v;
-  };
-  return new Proxy({}, {
-    get: (_, k) => {
-      const t = own();
-      const v = Reflect.get(t, k, t);
-      return typeof v === "function" ? v.bind(t) : v;
-    },
-    set: (_, k, v) => Reflect.set(own(), k, v),
-    has: (_, k) => Reflect.has(own(), k),
-    deleteProperty: (_, k) => Reflect.deleteProperty(own(), k),
-    ownKeys: () => Reflect.ownKeys(own()),
-    getOwnPropertyDescriptor: (_, k) => {
-      const d = Reflect.getOwnPropertyDescriptor(own(), k);
-      if (d) d.configurable = true;
-      return d;
-    }
-  });
-}
-function envOf(k) {
-  const s = currentScope();
-  if (s.origin && s.sessionKey(k)) return s.origin.env[k];
-  return process.env[k];
-}
-
-// js/shared/flow-mode.ts
-var SERVER_FLOW_MODE_FILE = "server-flow-mode.json";
-var defaultAuthDir = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || join3(homedir(), HOME_DIR);
-function normalizeServerOrigin(url) {
-  try {
-    if (typeof url !== "string" || !url.trim()) return null;
-    const u = new URL(url.trim());
-    return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, "")}`;
-  } catch {
-    return null;
-  }
-}
-function readSavedServerChoice(authDir) {
-  try {
-    const text2 = readFileSync3(join3(authDir, "server"), "utf8").trim();
-    return text2 || null;
-  } catch {
-    return null;
-  }
-}
-function parseServerFlowMode(raw) {
-  if (typeof raw !== "string") return void 0;
-  const clean = raw.trim().toLowerCase();
-  if (clean === "mediated" || clean === "classic") return clean;
-  return void 0;
-}
-function readServerFlowMode(authDir = defaultAuthDir(), expectedServerUrl) {
-  const file = join3(authDir, SERVER_FLOW_MODE_FILE);
-  if (!existsSync(file)) return void 0;
-  try {
-    const parsed = JSON.parse(readFileSync3(file, "utf8"));
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return void 0;
-    const rec = parsed;
-    if (typeof rec.server === "string" && rec.server.trim()) {
-      const target = expectedServerUrl?.trim() || envOf(envName("BRIDGE_URL"))?.trim() || readSavedServerChoice(authDir);
-      if (target) {
-        const recKey = normalizeServerOrigin(rec.server);
-        const tgtKey = normalizeServerOrigin(target);
-        if (!recKey || !tgtKey || recKey !== tgtKey) return void 0;
-      }
-    }
-    return parseServerFlowMode(rec.flow_mode);
-  } catch {
-    return void 0;
-  }
-}
-
 // js/shared/hook-client-caps.ts
-import { readFileSync as readFileSync7 } from "node:fs";
-import { join as join8 } from "node:path";
+import { readFileSync as readFileSync6 } from "node:fs";
+import { join as join7 } from "node:path";
 
 // js/shared/binding-read.ts
-import { existsSync as existsSync3, readFileSync as readFileSync6 } from "node:fs";
-import { homedir as homedir3 } from "node:os";
-import { dirname as dirname2, join as join7, relative, resolve as resolve5, sep } from "node:path";
+import { existsSync as existsSync2, readFileSync as readFileSync5 } from "node:fs";
+import { homedir as homedir2 } from "node:os";
+import { dirname as dirname2, join as join6, relative, resolve as resolve5, sep } from "node:path";
 
 // js/shared/coverblock.ts
 var unquote = (v) => {
@@ -559,16 +463,63 @@ function ritualsOf(block) {
 }
 
 // js/shared/folderreg.ts
-import { existsSync as existsSync2, mkdirSync as mkdirSync4, readFileSync as readFileSync5, realpathSync, writeFileSync as writeFileSync4 } from "node:fs";
-import { dirname, join as join6, resolve as resolve4 } from "node:path";
+import { existsSync, mkdirSync as mkdirSync3, readFileSync as readFileSync4, realpathSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { dirname, join as join5, resolve as resolve4 } from "node:path";
 
 // js/shared/standings.ts
-import { homedir as homedir2 } from "node:os";
-import { join as join5, resolve as resolve3 } from "node:path";
+import { homedir } from "node:os";
+import { join as join4, resolve as resolve3 } from "node:path";
 
 // js/shared/lang.ts
-import { readFileSync as readFileSync4 } from "node:fs";
-import { join as join4 } from "node:path";
+import { readFileSync as readFileSync3 } from "node:fs";
+import { join as join3 } from "node:path";
+
+// js/shared/scope.ts
+import { AsyncLocalStorage } from "node:async_hooks";
+var als = new AsyncLocalStorage();
+var PROCESS = {
+  id: "process",
+  origin: null,
+  sessionKey: () => false,
+  slots: /* @__PURE__ */ new Map(),
+  log: null
+};
+var currentScope = () => als.getStore() ?? PROCESS;
+function scoped(init) {
+  const key = {};
+  const own = () => {
+    const slots = currentScope().slots;
+    let v = slots.get(key);
+    if (v === void 0) {
+      v = init();
+      slots.set(key, v);
+    }
+    return v;
+  };
+  return new Proxy({}, {
+    get: (_, k) => {
+      const t = own();
+      const v = Reflect.get(t, k, t);
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+    set: (_, k, v) => Reflect.set(own(), k, v),
+    has: (_, k) => Reflect.has(own(), k),
+    deleteProperty: (_, k) => Reflect.deleteProperty(own(), k),
+    ownKeys: () => Reflect.ownKeys(own()),
+    getOwnPropertyDescriptor: (_, k) => {
+      const d = Reflect.getOwnPropertyDescriptor(own(), k);
+      if (d) d.configurable = true;
+      return d;
+    }
+  });
+}
+function envOf(k) {
+  const s = currentScope();
+  if (s.origin && s.sessionKey(k)) return s.origin.env[k];
+  return process.env[k];
+}
+
+// js/shared/lang.ts
 var isLang = (v) => LANGS.includes(v ?? "");
 function forcedLang() {
   const v = envOf(envName("BRIDGE_LANG"))?.trim().toLowerCase();
@@ -580,7 +531,7 @@ function resolve2() {
   const fromEnv = envOf(envName("BRIDGE_URL"))?.trim();
   if (fromEnv) return langOfServer(fromEnv);
   try {
-    const text2 = readFileSync4(join4(authDirFromEnv(), "server"), "utf8").trim();
+    const text2 = readFileSync3(join3(authDirFromEnv(), "server"), "utf8").trim();
     if (text2) return langOfServer(text2);
   } catch {
   }
@@ -591,8 +542,8 @@ var lang = () => S.current ??= resolve2();
 var wordsIn = (dict, l) => dict[l ?? lang()];
 
 // js/shared/standings.ts
-var defaultAuthDir2 = () => join5(homedir2(), HOME_DIR);
-var authDirFromEnv = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || defaultAuthDir2();
+var defaultAuthDir = () => join4(homedir(), HOME_DIR);
+var authDirFromEnv = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || defaultAuthDir();
 var HOLD_RECORD_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
 
 // js/shared/folderreg.ts
@@ -604,13 +555,13 @@ function canonFolder(dir) {
   }
 }
 function registryPath(authDir = authDirFromEnv(), file = COVER.registryFile) {
-  return join6(authDir, file);
+  return join5(authDir, file);
 }
 function loadStore(authDir = authDirFromEnv(), file = COVER.registryFile) {
   const path = registryPath(authDir, file);
-  if (!existsSync2(path)) return {};
+  if (!existsSync(path)) return {};
   try {
-    const parsed = JSON.parse(readFileSync5(path, "utf8"));
+    const parsed = JSON.parse(readFileSync4(path, "utf8"));
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
   } catch {
     return {};
@@ -690,10 +641,10 @@ function bindingDataToMap(data) {
 }
 function readDirectBindingOnly(dir, cover = COVER, authDir) {
   if (!cover.bindingFile) return null;
-  const file = join7(dir, cover.bindingFile);
-  if (existsSync3(file)) {
+  const file = join6(dir, cover.bindingFile);
+  if (existsSync2(file)) {
     try {
-      const raw = parseBindingYaml(readFileSync6(file, "utf8"), cover.root);
+      const raw = parseBindingYaml(readFileSync5(file, "utf8"), cover.root);
       return { source: "file", data: mapToBindingData(raw), raw };
     } catch {
       return { source: "file", data: {} };
@@ -706,7 +657,7 @@ function findBindingUpwardOnly(dir, cover = COVER, authDir, ceiling, beforeStep)
   if (!cover.bindingFile) return null;
   const start = resolve5(dir);
   const stop = ceiling ? resolve5(ceiling) : null;
-  const home = resolve5(homedir3());
+  const home = resolve5(homedir2());
   let at = start;
   for (; ; ) {
     if (!stop && at !== start && (at === home || at === dirname2(at))) return null;
@@ -748,7 +699,7 @@ function parseSwitchValue(raw) {
 function isCommandBinding(b) {
   if (b?.source !== "file") return false;
   try {
-    const y = readFileSync7(join8(b.dir, COVER.bindingFile), "utf8");
+    const y = readFileSync6(join7(b.dir, COVER.bindingFile), "utf8");
     if (/^\s*role_tier:\s*["']?command\b/im.test(y)) return true;
     const m = /^(?:command_roles):\s*(?:\[([^\]]*)\]|\n((?:[ \t]+-[^\n]*\n?)*))/m.exec(y);
     const r = b.data.agent_role?.replace(/^#/, "");
@@ -799,8 +750,8 @@ var QUESTION_GUARD = {
 };
 
 // js/shared/reposigns-read.ts
-import { readFileSync as readFileSync8, statSync } from "node:fs";
-import { dirname as dirname3, join as join9, resolve as resolve6 } from "node:path";
+import { readFileSync as readFileSync7, statSync } from "node:fs";
+import { dirname as dirname3, join as join8, resolve as resolve6 } from "node:path";
 
 // js/shared/cover-stamp.ts
 var formsIn = (pairs, cover) => Object.entries(cover.forms).filter(([, f]) => pairs.has(f.graph) || pairs.has(f.role));
@@ -828,7 +779,7 @@ var exists = (path) => {
 };
 var text = (path) => {
   try {
-    return readFileSync8(path, "utf8");
+    return readFileSync7(path, "utf8");
   } catch {
     return null;
   }
@@ -836,7 +787,7 @@ var text = (path) => {
 function repoRoot(dir) {
   let at = resolve6(dir);
   for (; ; ) {
-    if (exists(join9(at, ".git"))) return at;
+    if (exists(join8(at, ".git"))) return at;
     const up = dirname3(at);
     if (up === at) return null;
     at = up;
@@ -864,8 +815,8 @@ function readRepoSigns(dir, harness, keys = REPO_SIGNS, cover = COVER, authDir, 
   if (bound) {
     const base = root ?? bound.dir;
     const hooked2 = {
-      "claude-code": startHook(text(join9(base, keys.settings)), keys.startMark),
-      opencode: exists(join9(base, keys.rituals))
+      "claude-code": startHook(text(join8(base, keys.settings)), keys.startMark),
+      opencode: exists(join8(base, keys.rituals))
     };
     const hasGraph = !!bound.data.graph;
     const full = hasGraph && !!bound.data.holon && !!bound.data.agent_role;
@@ -878,14 +829,14 @@ function readRepoSigns(dir, harness, keys = REPO_SIGNS, cover = COVER, authDir, 
     };
   }
   if (root === null) return { root, cover: false, stamp: false, hooks, verdict: "outside" };
-  const agents = text(join9(root, cover.file));
+  const agents = text(join8(root, cover.file));
   const stamped2 = agents === null ? null : stampOf(agents, cover);
   const signs = {
     cover: agents !== null && stamped2 !== "foreign" && hasCover(agents, cover),
     stamp: stamped2 === "own",
     hooks: {
-      "claude-code": startHook(text(join9(root, keys.settings)), keys.startMark),
-      opencode: exists(join9(root, keys.rituals))
+      "claude-code": startHook(text(join8(root, keys.settings)), keys.startMark),
+      opencode: exists(join8(root, keys.rituals))
     }
   };
   const hooked = signs.hooks["claude-code"] || signs.hooks.opencode;
@@ -917,8 +868,8 @@ var RITES = {
 };
 
 // js/shared/ritualcover-read.ts
-import { readdirSync, readFileSync as readFileSync9 } from "node:fs";
-import { join as join10 } from "node:path";
+import { readdirSync, readFileSync as readFileSync8 } from "node:fs";
+import { join as join9 } from "node:path";
 
 // js/delivery/patterns/sections.ts
 var SECTIONS = {
@@ -932,11 +883,11 @@ var SECTIONS = {
 // js/delivery/words/ritualstart.ts
 var RITUAL_START = {
   ru: {
-    start: ({ graph, holon, role }) => `До действий исполни «Старт» двери iskron до готовности. Привязка (.iskron.yaml): граф ${graph}${holon ? `, контур #${holon}` : ""}${role ? `, роль #${role}` : ""}. Своё место повторно не занимай; субагент пишет только своим мостом-спутником.`,
+    start: ({ graph, holon, role }) => `До действий исполни «Старт» двери iskron до готовности. Загрузи oracle, work и collab. Привязка (.iskron.yaml): граф ${graph}${holon ? `, контур #${holon}` : ""}${role ? `, роль #${role}` : ""}. Своё место повторно не занимай; субагент пишет только своим мостом-спутником.`,
     guard: (graph, section = "Правила персистентности", layout = "Раскладка") => `BLOCKED: локальная память запрещена целиком (AGENTS.md${section ? `, «${section}»` : ""}). Правила/команды/свойства кода репо → AGENTS.md; ловушки → ${layout === "Раскладка" ? "дом по «Раскладке»" : layout ? `дом по «${layout}»` : "их дом по AGENTS.md"}; смысл кода и состояние проекта → граф ${graph}; личное вне проекта, включая факты машины → minding. Полный маршрут — в AGENTS.md; директорию памяти не меняй.`
   },
   en: {
-    start: ({ graph, holon, role }) => `Read the Start section of the iskron door before acting and finish it as readiness, not reading. Addresses are the .iskron.yaml binding: graph ${graph}${holon ? `, focus holon #${holon}` : ""}${role ? `, agent role #${role}` : ""}. Standing on watch or before the first write to the graph or a case, one call: iskron_stand; a reading session takes no seat. start <graph> <role> <case №N> enters that case; a subagent stands on its own satellite bridge (iskron_stand with satellite_of) and does not write to the graph on the bridge of its caller.`,
+    start: ({ graph, holon, role }) => `Read the Start section of the iskron door before acting and finish it by loading oracle, work and collab. Addresses are the .iskron.yaml binding: graph ${graph}${holon ? `, focus holon #${holon}` : ""}${role ? `, agent role #${role}` : ""}. Standing on watch or before the first write to the graph or a case, one call: iskron_stand; a reading session takes no seat. start <graph> <role> <case №N> enters that case; a subagent stands on its own satellite bridge (iskron_stand with satellite_of) and does not write to the graph on the bridge of its caller.`,
     guard: (graph, section = "Persistence rules", layout = "Layout") => `BLOCKED: local agent memory is forbidden entirely, by directory (AGENTS.md${section ? `, «${section}»` : ""}). Route the fact: repo conventions, rituals, commands and code properties → AGENTS.md; gotchas → ${layout === "Layout" ? "their home by «Layout» (GOTCHAS.md or the graph)" : layout ? `their home by «${layout}»` : "their home named in AGENTS.md"}; the meaning of code (decisions, grounds), project state, servers and dated duties → the graph ${graph}; a fact of the user outside the project, machine facts included → personal memory through minding. This memory-guard keeps the directory frozen.`
   }
 };
@@ -978,11 +929,11 @@ function readRitualCover(dir, cover = COVER, authDir, findBinding = findBindingU
       const role2 = bound.data.agent_role || void 0;
       let md = "";
       try {
-        md = readFileSync9(join10(bound.dir, cover.file), "utf8");
+        md = readFileSync8(join9(bound.dir, cover.file), "utf8");
       } catch {
         if (gitTop && gitTop !== bound.dir) {
           try {
-            md = readFileSync9(join10(gitTop, cover.file), "utf8");
+            md = readFileSync8(join9(gitTop, cover.file), "utf8");
           } catch {
           }
         }
@@ -1005,7 +956,7 @@ function readRitualCover(dir, cover = COVER, authDir, findBinding = findBindingU
   if (!root) return null;
   let text2;
   try {
-    text2 = readFileSync9(join10(root, cover.file), "utf8");
+    text2 = readFileSync8(join9(root, cover.file), "utf8");
   } catch {
     return null;
   }
@@ -1426,7 +1377,7 @@ function sendHook(socketPath, cwd, build, req, timeoutMs) {
 }
 
 // js/delivery/version.ts
-var VERSION = "8.44.0";
+var VERSION = "8.45.0";
 
 // js/cli/agy-hook.ts
 var SOCKET_TIMEOUT_MS = Number(process.env[envName("AGY_HOOK_TIMEOUT_MS")]) || 300;
@@ -1463,7 +1414,7 @@ async function main() {
   const out = (v) => process.stdout.write(JSON.stringify(v));
   try {
     const conv = typeof input.conversationId === "string" ? input.conversationId.trim() : "";
-    const authDir = process.env[envName("BRIDGE_AUTH_DIR")] || join11(homedir4(), HOME_DIR);
+    const authDir = process.env[envName("BRIDGE_AUTH_DIR")] || join10(homedir3(), HOME_DIR);
     const cwd = resolveHookCwd(input);
     const hasExplicitTarget = Boolean(
       typeof input.cwd === "string" && input.cwd.trim() || Array.isArray(input.workspacePaths) && input.workspacePaths.length > 0
@@ -1511,6 +1462,7 @@ async function main() {
       harness: "antigravity",
       event,
       conversation_id: conv,
+      ...input.transcriptPath ? { transcript_path: input.transcriptPath } : {},
       cwd,
       stages: true,
       ...lang2 ? { lang: lang2 } : {},
@@ -1555,14 +1507,14 @@ async function main() {
       const cover = hasExplicitTarget ? readRitualCover(cwd, COVER, authDir) : null;
       let msgs = reply?.messages ?? [];
       if (!msgs.length && cover) {
-        const rawCaps = capabilities ?? (readServerFlowMode(authDir) === "mediated" ? "oracle,collab" : "");
+        const rawCaps = capabilities;
         const capSet = rawCaps && rawCaps !== "raw" ? new Set(
           rawCaps.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)
         ) : null;
-        const narrow = Boolean(capSet?.has("oracle") && !capSet.has("graph"));
-        const hasSec = Boolean(capSet?.has("collab") || capSet?.has("secretary"));
+        const mediated = capSet?.has("oracle") ?? !rawCaps;
+        const hasSec = !rawCaps || Boolean(capSet?.has("collab") || capSet?.has("secretary"));
         const w = wordsIn(AGY_COMPACT_BARE, cover.lang);
-        msgs = [narrow ? w.bareNarrow(hasSec) : w.bare()];
+        msgs = [mediated ? w.bareNarrow(hasSec) : w.bare()];
       }
       if (msgs.length) return void out({ injectSteps: sysSteps(msgs), terminationBehavior: "" });
       return void out(fallback);
