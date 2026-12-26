@@ -436,7 +436,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.45.0";
+var VERSION = "8.46.0";
 
 // js/delivery/words/absorb.ts
 var ABSORB = {
@@ -5323,7 +5323,15 @@ function log(msg) {
 function debug(msg) {
   if (CFG?.debug) log(`debug: ${msg}`);
 }
+var replies = scoped(() => /* @__PURE__ */ new Map());
 function emit(msg) {
+  if (msg.id != null && !msg.method) {
+    const fn = replies.get(msg.id);
+    if (fn) {
+      replies.delete(msg.id);
+      fn(msg);
+    }
+  }
   if (!out.stream && processLog)
     return processLog(`emit outside of a session, dropped: ${JSON.stringify(msg).slice(0, 200)}
 `);
