@@ -3,7 +3,7 @@
 // another session's mediator call and takes no request, or one that refuses before the sign-in —
 // and Codex is answered all the same. ISKRON_BRIDGE_PATH points the thin bridge at another copy.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -16,6 +16,7 @@ import {
   names,
   once,
   PAT,
+  pause,
   scene,
   SIGNED,
   waitFor,
@@ -62,11 +63,15 @@ const draining = (fn, { saved = false } = {}) =>
         const busy = bridge(env, undefined, ["--capabilities", "oracle"], RELEASE);
         await busy.initialize("busy-probe");
         await busy.request("tools/list");
+        let hasMixedCache = false;
         if (saved) {
           const before = bridge(env, undefined, [], RELEASE);
           await before.initialize("busy-probe");
           await before.request("tools/list");
           await before.stop();
+          hasMixedCache = readdirSync(dir).some((f) =>
+            f.endsWith(".server-answers.graph-case-settings-oracle-collab"),
+          );
         }
         await fake.control({ mcpHangMs: HANG });
         const sent = fake.state.counts.mcp;
@@ -78,7 +83,7 @@ const draining = (fn, { saved = false } = {}) =>
         });
         await waitFor("the mediator call upstream", () => fake.state.counts.mcp > sent);
         await fake.control({ mcpHangMs: 0 });
-        await fn({ fake, b: bridge(env, undefined, [], next), mediator });
+        await fn({ fake, b: bridge(env, undefined, [], next), mediator, hasMixedCache });
       } finally {
         killDaemons(dir);
       }
@@ -108,17 +113,26 @@ test("a daemon handing over behind a mediator call: Codex is answered at the lim
     once(b);
   }));
 
-test("handover discards the old release catalog and advertises the mixed list when ready", () =>
+test("handover keeps a matching mixed catalog or discards an older release catalog", () =>
   draining(
-    async ({ b }) => {
+    async ({ b, hasMixedCache }) => {
       const init = await b.initialize();
       assert.ok(init.result, JSON.stringify(init));
       assert.ok(init.took < 1500, `initialize answered in ${init.took}ms`);
-      assert.deepEqual(names(await b.request("tools/list")), BUILT_IN);
-      assert.ok((await b.call()).result);
-      await waitFor("mixed catalog", () => b.changes() > 0);
-      assert.ok(names(await b.request("tools/list")).includes("iskron_oracle"));
-      assert.equal(b.changes(), 1);
+      const initial = names(await b.request("tools/list"));
+      if (hasMixedCache) {
+        assert.ok(initial.includes("iskron_stand"));
+        assert.ok(initial.includes("iskron_oracle"));
+        assert.ok((await b.call()).result);
+        await pause(500);
+        assert.equal(b.changes(), 0);
+      } else {
+        assert.deepEqual(initial, BUILT_IN);
+        assert.ok((await b.call()).result);
+        await waitFor("mixed catalog", () => b.changes() > 0);
+        assert.ok(names(await b.request("tools/list")).includes("iskron_oracle"));
+        assert.equal(b.changes(), 1);
+      }
       once(b);
     },
     { saved: true },
