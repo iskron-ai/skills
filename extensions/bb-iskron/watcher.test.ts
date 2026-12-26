@@ -354,6 +354,15 @@ test("the bridge's status tells a sleeping seat from one that is over, and never
     assert.deepEqual(await states({ ...whole, fallback: [{ pid: 1 }] }), unsure, "a bridge past the daemon");
     assert.deepEqual(await states({ ...whole, snapshot_available: false }), unsure, "no snapshot");
     assert.deepEqual(await states({ sessions }), unsure, "an older bridge");
+    const none = async (over: object): Promise<SeatState | undefined> =>
+      (await states({ ...whole, sessions: [], disk_only: [], ...over })).none;
+    const other = { attached: true, harness: "x", places: [at("none", "@other/project")] };
+    assert.equal(await none({ sessions: [other] }), "gone", "the same name in another graph");
+    assert.equal(await none({ disk_only: [at("none", "other")] }), "gone", "another graph's bare slug");
+    assert.equal(await none({ disk_only: [at("none", "r5")] }), "waiting", "rN may be this graph");
+    const record = at("none");
+    assert.equal(await none({ disk_only: [{ ...record, expired: false }] }), "waiting");
+    assert.equal(await none({ disk_only: [{ ...record, expired: true }] }), "gone", "nobody returns by it");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

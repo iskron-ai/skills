@@ -87,7 +87,7 @@ export interface MachineSeats {
 interface RawBridgeStatus {
   snapshot_available?: boolean;
   fallback?: unknown[];
-  disk_only?: Array<{ name?: string; realm?: string; karta?: string | number }>;
+  disk_only?: Array<{ name?: string; realm?: string; karta?: string | number; expired?: boolean }>;
   sessions?: Array<{
     attached?: boolean;
     harness?: string;
@@ -114,16 +114,24 @@ export async function listBridgePlaces(
   return (await readSeats(nodeBin, bridgePath, signal)).places;
 }
 
-/** The state of each seat the status names; a record may name its graph in a short form, so a key
- * that matches nothing whole is looked up by name and role before it is called gone. */
+/** Whether a graph written short (a bare slug or rN, as earlier builds wrote it) may be the key's
+ * one; rN tells no slug, so it may be any. A full @owner/slug is never short. */
+function mayBeGraph(short: string, realmSlug: string): boolean {
+  if (short.startsWith("@") || !short) return false;
+  return /^r?\d+$/u.test(short) || realmSlug.endsWith(`_${normalizeRealmForKey(short)}`);
+}
+
+/** The state of each seat the status names; a key that matches nothing whole is looked up among
+ * the seats whose graph is written short before it is called gone. */
 function seatStates(status: RawBridgeStatus): (standingKey: string) => SeatState {
   const exact = new Map<string, SeatState>();
-  const loose = new Map<string, SeatState>();
+  const loose: Array<{ seat: string; realm: string; state: SeatState }> = [];
   const note = (p: { name?: string; realm?: string; karta?: string | number }, state: SeatState): void => {
-    const short = `${p.name ?? ""}--${normalizeKarta(String(p.karta ?? ""))}`;
-    const key = `${short}--${normalizeRealmForKey(p.realm ?? "")}`;
+    const seat = `${p.name ?? ""}--${normalizeKarta(String(p.karta ?? ""))}`;
+    const realm = p.realm ?? "";
+    const key = `${seat}--${normalizeRealmForKey(realm)}`;
     if (!exact.has(key)) exact.set(key, state);
-    if (!loose.has(short)) loose.set(short, state);
+    loose.push({ seat, realm, state });
   };
   const sessions = status.sessions ?? [];
   const each = (pick: (s: (typeof sessions)[number]) => boolean, state: SeatState): void => {
@@ -135,9 +143,14 @@ function seatStates(status: RawBridgeStatus): (standingKey: string) => SeatState
   // A bridge past the daemon holds a door the snapshot does not list: a record alone says nothing then.
   const whole =
     status.snapshot_available === true && Array.isArray(status.disk_only) && !status.fallback?.length;
-  for (const r of status.disk_only ?? []) note(r, whole ? "waiting" : "unknown");
-  return (key) =>
-    exact.get(key) ?? loose.get(key.split("--").slice(0, 2).join("--")) ?? (whole ? "gone" : "unknown");
+  // An expired record is no trace: nobody returns by it, and only a later door sweeps the file.
+  for (const r of status.disk_only ?? []) if (!r.expired) note(r, whole ? "waiting" : "unknown");
+  return (key) => {
+    const at = key.lastIndexOf("--");
+    const [seat, realmSlug] = [key.slice(0, at), key.slice(at + 2)];
+    const short = loose.find((l) => l.seat === seat && mayBeGraph(l.realm, realmSlug));
+    return exact.get(key) ?? short?.state ?? (whole ? "gone" : "unknown");
+  };
 }
 
 /** The machine's seats by one `status --json`: the live ones, and what is known of any key. */

@@ -56,6 +56,27 @@ test("status reports disk records and live fallback without secrets when no daem
     rmSync(dir, { recursive: true, force: true });
   }
 });
+test("status names a record too old to return a seat by (#14957)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "status-expired-"));
+  try {
+    mkdirSync(join(dir, "standings"), { recursive: true });
+    const hour = 60 * 60 * 1000;
+    const ages = { fresh: Date.now() - 5 * hour, old: Date.now() - 7 * hour, undated: undefined };
+    for (const [name, at] of Object.entries(ages))
+      writeFileSync(
+        join(dir, "standings", `${name}.hold`),
+        JSON.stringify({ name, realm: "r5", karta: 931, at }),
+      );
+    const rows = JSON.parse(status(dir, ["--json"]).stdout).disk_only;
+    assert.deepEqual(Object.fromEntries(rows.map((r) => [r.name, r.expired])), {
+      fresh: false,
+      old: true,
+      undated: true,
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 test("status allowlists a fake daemon snapshot before either output format", async () => {
   const dir = mkdtempSync(join(tmpdir(), "status-secret-"));
   mkdirSync(join(dir, "run"), { mode: 0o700 });
