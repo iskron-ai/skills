@@ -57,6 +57,7 @@ const offered = (adapter: Adapter): string[] => Object.keys(LAUNCHER_DEFAULTS.of
 export async function readyHarnesses(look: Look = MACHINE) {
   const bb = look.bb();
   const providers = bb ? await look.providers(bb) : null;
+  if (bb && !providers) throw new Error("bb_providers_unreadable");
   const names = Object.keys(HARNESS_ADAPTER);
   return [
     ...names

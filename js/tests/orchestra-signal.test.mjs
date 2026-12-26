@@ -174,6 +174,18 @@ test("model pause on live invites keeps the source deadline and disappears on re
   assert.equal(await step(), undefined, "missing run state is not a free slot");
   writeFileSync(registry, '{"runs":{}}');
   assert.ok(await step());
+  writeFileSync(bin, "#!/bin/sh\nexit 1\n");
+  const failed = await step();
+  writeFileSync(
+    bin,
+    `#!/bin/sh\necho '{"on":false}' > "${dir}/run/orchestra-auto.json"\necho '[]'\n`,
+  );
+  const revoked = await step();
+  assert.deepEqual([!!failed, !!revoked], [false, false]);
+  assert.match(api.seen[0].headers["x-iskron-orchestra"], /;auto=0;/);
+  writeAuto(dir, { on: true, by: "terminal" });
+  writeFileSync(bin, "#!/bin/sh\necho '[]'\n");
+  assert.ok(await step());
   for (let i = 0; i < 40; i++) pauseModel(dir, "provider/" + i);
   assert.equal(await step(), undefined, "overflow must not truncate exclusions");
 });

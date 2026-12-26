@@ -6,11 +6,14 @@ import { holdsSlot } from "./orchestra-resolve.ts";
 import { terminalState } from "./orchestra-run-end.ts";
 import { LIVE, readRuns } from "./orchestra-runs.ts";
 
+export const machineAdmitted = (dir: string): boolean =>
+  !!readOrchestraFlag(dir)?.on && orchestraAdmitted(dir);
+
 /** Machine-wide occupancy is conservative. Admission still checks the individual launcher.
  * A missing snapshot leaves the queues usable and proves no readiness. */
 export async function healthHeader(authDir: string): Promise<string | undefined> {
   try {
-    if (!readOrchestraFlag(authDir)?.on || !orchestraAdmitted(authDir)) return undefined;
+    if (!machineAdmitted(authDir)) return undefined;
     const observedAt = Date.now();
     const validUntil = observedAt + 180_000;
     const harnesses = (await readyHarnesses()).map((h) => ({

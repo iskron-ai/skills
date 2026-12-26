@@ -35,7 +35,7 @@ import { VERSION } from "../shared/version.ts";
 import { autoPermitted } from "./orchestra-auto.ts";
 import type { TactInvites } from "./orchestra-demands.ts";
 import type { OrchestraAnswer } from "./orchestra-door.ts";
-import { healthHeader } from "./orchestra-health.ts";
+import { healthHeader, machineAdmitted } from "./orchestra-health.ts";
 import { resolveBoundary, type TactFailure } from "./orchestra-scope.ts";
 import { ORCHESTRA_SESSION_HEADER, ORCHESTRA_SESSION_ID } from "./orchestra-session.ts";
 import { canonIn, type RealmIndex, realmIndexOf } from "./realmindex.ts";
@@ -189,22 +189,24 @@ async function readRealm(
   token: string,
   realm: string,
   since: string | null,
-  orchestra?: string,
+  liveDir?: string,
   health?: string,
 ): Promise<TactRead> {
+  // The provider probe and each queue read may outlive local consent.
+  const auto = !!liveDir && autoPermitted(liveDir);
   const inviteResponse = await getJson(
     token,
     (i) => realmInvites(base, realm, i),
     "error",
-    orchestra,
-    health,
+    liveDir ? orchestraHeader(auto) : undefined,
+    auto && liveDir && health && machineAdmitted(liveDir) ? health : undefined,
   );
   if (!inviteResponse) throw new Error("invites: not a list");
   const raised = await getJson(
     token,
     (i) => realmRaised(base, realm, { limit: LIMIT, since }, i),
     undefined,
-    orchestra,
+    liveDir ? orchestraHeader(autoPermitted(liveDir)) : undefined,
   );
   if (!raised) throw new Error("raised: not a list");
   return {
@@ -249,7 +251,7 @@ export async function stepTact(
   const state = readTactState(authDir);
   const reads: TactRead[] = [];
   const auto = !dry && autoPermitted(authDir);
-  const orchestra = dry ? undefined : orchestraHeader(auto);
+  const liveDir = dry ? undefined : authDir;
   const health =
     token && scope.realms.length && !gone?.gone && auto ? await healthHeader(authDir) : undefined;
   for (const realm of scope.realms) {
@@ -260,7 +262,7 @@ export async function stepTact(
     try {
       if (!token) throw new Error("no_key");
       reads.push(
-        await readRealm(base, token, realm, state.realms[realm]?.cursor ?? null, orchestra, health),
+        await readRealm(base, token, realm, state.realms[realm]?.cursor ?? null, liveDir, health),
       );
     } catch (e) {
       failed.push({ realm, code: (e as Error).message });
