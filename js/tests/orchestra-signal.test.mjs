@@ -170,6 +170,8 @@ test("model pause on live invites keeps the source deadline and disappears on re
   writeAuto(dir, { on: true, by: "terminal" });
   writeFileSync(registry, "{");
   assert.equal(await step(), undefined);
+  writeFileSync(registry, '{"runs":{"a":{}}}');
+  assert.equal(await step(), undefined, "missing run state is not a free slot");
   writeFileSync(registry, '{"runs":{}}');
   assert.ok(await step());
   for (let i = 0; i < 40; i++) pauseModel(dir, "provider/" + i);

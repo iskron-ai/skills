@@ -3,7 +3,8 @@ import { modelPauses } from "../shared/provider-limit.ts";
 import { readyHarnesses } from "./orchestra-capabilities.ts";
 import { orchestraAdmitted, readOrchestraFlag } from "./orchestra-flag.ts";
 import { holdsSlot } from "./orchestra-resolve.ts";
-import { readRuns } from "./orchestra-runs.ts";
+import { terminalState } from "./orchestra-run-end.ts";
+import { LIVE, readRuns } from "./orchestra-runs.ts";
 
 /** Machine-wide occupancy is conservative. Admission still checks the individual launcher.
  * A missing snapshot leaves the queues usable and proves no readiness. */
@@ -18,7 +19,11 @@ export async function healthHeader(authDir: string): Promise<string | undefined>
       observedAt,
       validUntil,
     }));
-    const active_runs = Object.values(readRuns(authDir)).filter(holdsSlot).length;
+    const runs = Object.values(readRuns(authDir));
+    for (const { state } of runs) {
+      if (!LIVE.includes(state) && state !== "dormant" && !terminalState(state)) return undefined;
+    }
+    const active_runs = runs.filter(holdsSlot).length;
     const paused = modelPauses(authDir, Date.now());
     const encoded = Buffer.from(JSON.stringify({ active_runs, harnesses, paused })).toString(
       "base64url",
