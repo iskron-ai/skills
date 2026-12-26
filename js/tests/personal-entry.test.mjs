@@ -17,6 +17,9 @@ const files = {
 const texts = Object.fromEntries(
   Object.entries(files).map(([key, path]) => [key, readFileSync(join(root, path), "utf8")]),
 );
+// Every folder path converges on step 4; earlier steps are skipped by a bound folder.
+files.folderFinal = "skills/onboarding/references/folder.md";
+texts.folderFinal = readFileSync(join(root, files.folderFinal), "utf8").split("\n## 4. ")[1] ?? "";
 const cases = [
   ["personal mind is always addressed as mind", "mind", 'пиши `realm="mind"` во всех вызовах'],
   [
@@ -88,6 +91,11 @@ const cases = [
     "without a prepared role one is created by name",
     "onboarding",
     "подходящей нет — сразу заведи одну роль `svatantra` по имени человека",
+  ],
+  [
+    "an already bound folder ensures the person's role too",
+    "folderFinal",
+    "обеспечь её без вопроса по правилу «Роль человека»",
   ],
   [
     "persona is not a progress predicate",
